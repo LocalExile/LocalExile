@@ -72,7 +72,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   - Defences: official fractional/group arithmetic, the remaining prohibitions and conversions, all-source immediate
     Life publication, other Shaper's Touch effects, Ward and the conditional/more pool operators.
   - Attributes: signed equipment cycles, attribute conversions, conditional/more operators and mercenary gates.
-  - On kill and flasks: per-level, percentage and conditional on-kill recovery still need world rules. Remaining parity
+  - Recovery on poisoned, cursed or Withered kills still needs world rules. Remaining on-kill and flask parity
     checks include recovery prohibitions, block-animation timing, conditional flask sources and queued timer/predictor presentation.
   - Leech ([20](../docs/protocol/20-damage.md) §5b): other conversions, conditional and weapon-family sources,
     skill-specific recovery speeds and the speed/defence/ailment/DoT leech-state consumers; other Life-retention

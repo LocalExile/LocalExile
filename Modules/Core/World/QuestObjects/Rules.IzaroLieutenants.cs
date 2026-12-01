@@ -84,7 +84,7 @@ static partial class QuestobjectsRules
                 if (k > 0) await AreaDelay(player, IzaroLieutenants.RiseInterval);
                 var l = order[k];
                 if (arena.Over || !here()) return;
-                await Send(player, [.. LiftState(player, l.Lift!.Value.Id, l.Lift.Value.At, IzaroFights.Raising),
+                await BroadcastIzaro(player, [.. LiftState(player, l.Lift!.Value.Id, l.Lift.Value.At, IzaroFights.Raising),
                     .. InstanceEntities.TransitionableUpdate(l.Id, l.Transitionable, LieutenantRaising),
                     .. InstanceProtocol.AnimationUpdate(l.Id, 0, LieutenantRaise(l), 1)], $"0x02bc {l.Effect.Id} 0x{l.Id:x} rises");
                 _ = IzaroLieutenantRisen(player, l, here);
@@ -101,7 +101,7 @@ static partial class QuestobjectsRules
         {
             await AreaDelay(player, IzaroStatues.RiseSeconds);
             if (!here()) return;
-            await Send(player, [.. LiftState(player, l.Lift!.Value.Id, l.Lift.Value.At, IzaroFights.Raised),
+            await BroadcastIzaro(player, [.. LiftState(player, l.Lift!.Value.Id, l.Lift.Value.At, IzaroFights.Raised),
                 .. InstanceEntities.TransitionableUpdate(l.Id, l.Transitionable, LieutenantRaised)], $"0x02bc {l.Effect.Id} 0x{l.Id:x} up");
             WakeIzaroLieutenant(player, l, 0, here);
         }

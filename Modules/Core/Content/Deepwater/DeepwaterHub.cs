@@ -76,6 +76,7 @@ public sealed partial class DeepwaterModule
         GameEvents.InventoryPlace.Add(id, (player, place) => Task.FromResult(
             DeepwaterLocker.RefusedPlace(module, player, place)
             || DeepwaterCursedDucats.RefusedPlace(module, player, place)));
+        GameEvents.LockerAffinityStore.Add(id, DeepwaterLocker.StoreFromAffinityAsync);
         // Refuse 0x0028 pickups from server-managed Deepwater grids (ActiveRow 109, ChartedRow 104, OutputRow 106).
         GameEvents.InventoryPick.Add(id, (player, pick) => Task.FromResult(
             PlayerInventories.Row(pick.InventoryId) is DeepwaterLocker.ActiveRow or DeepwaterLocker.ChartedRow or DeepwaterCrafting.OutputRow));
@@ -210,6 +211,22 @@ public sealed partial class DeepwaterModule
             if (!IsOnDeck(member) || !_states.TryGetValue(PlayerOf(member), out var state)) continue;
             if (state.Portal != 0) await SetState(member, state.Portal, ChartPortal, "ready", ready);
             if (state.Locator != 0) await SetState(member, state.Locator, ChartPortalLocator, "ready", ready);
+        }
+    }
+
+    /// <summary>Plays the Bathysphere close animation clip (<c>close</c>, clip 0 on <c>MainBathysphere01.ao</c>) on every
+    /// member's deck portal without triggering <c>chartportal.ot</c>'s <c>ready = 0</c> <c>GoToAnimationEnd()</c> snap,
+    /// while clearing the minimap locator.</summary>
+    internal async Task PlayDeckPortalClose(Player player)
+    {
+        foreach (var member in DeepwaterLoot.Members(player))
+        {
+            if (!IsOnDeck(member) || !_states.TryGetValue(PlayerOf(member), out var state)) continue;
+            if (state.Portal != 0)
+                await global::Game.SendWorldRecord(PlayerOf(member), state.Portal,
+                    InstanceProtocol.AnimationUpdate(state.Portal, 0, 0, 1f),
+                    $"0x01b2 ChartPortal 0x{state.Portal:x} close clip");
+            if (state.Locator != 0) await SetState(member, state.Locator, ChartPortalLocator, "ready", 0);
         }
     }
 

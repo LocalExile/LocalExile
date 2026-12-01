@@ -27,7 +27,17 @@ static partial class Game
             caster.GetValueOrDefault, Own);
         double witherSeconds = WitherDurationSeconds(
             SkillDurationModifiers.Seconds(Own(Stat.ActiveSkillWitheredBaseDurationMs), caster.GetValueOrDefault, Own), Get);
-        int radius = SkillRadius(player, SkillArea.BaseRadius(WitherEffect, Own), skill.Stats, spell: true, skill.Effect, caster);
+        int extraChannelAoe = !totem && player.PaidChannel is { } paid && paid.Effect == skill.Effect
+            && ChannelCurrent(player, paid.Skill, paid.Action, paid.Generation, now)
+            && Get(Stat.WitherAreaOfEffectPlusPctEverySecondWhileChannellingUpToPlus200Pct) is int perSec and > 0
+            ? Math.Min(200, (int)Math.Floor(Math.Max(0, now - paid.StartedAt)) * perSec) : 0;
+        var areaOwn = extraChannelAoe > 0
+            ? new Dictionary<uint, int>(skill.Stats)
+            {
+                [Stat.BaseSkillAreaOfEffectPlusPct] = Own(Stat.BaseSkillAreaOfEffectPlusPct) + extraChannelAoe,
+            }
+            : skill.Stats;
+        int radius = SkillRadius(player, SkillArea.BaseRadius(WitherEffect, Own), areaOwn, spell: true, skill.Effect, caster);
         foreach (var (_, monster) in player.Area.MonstersNear(centre, radius))
         {
             if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.WorldHidden || monster.Invulnerable

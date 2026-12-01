@@ -206,6 +206,9 @@ public static class GameEvents
     /// (with the game seconds since the last), or null when it has none there. <see cref="InArea"/> and <see cref="Always"/> build one.</summary>
     public static readonly GameEvent<Func<Player, Func<Player, double, Task>?>> AreaTick = new();
 
+    /// <summary>Real-time decisions while an area's simulation clock is held. Gameplay time stays unchanged.</summary>
+    public static readonly GameEvent<Func<Player, Task>> PausedTick = new();
+
     /// <summary>An <see cref="AreaTick"/> whose work runs only in the area <paramref name="areaId"/>.</summary>
     public static Func<Player, Func<Player, double, Task>?> InArea(string areaId, Func<Player, Task> run) =>
         player => player.Layout.Id == areaId ? (c, _) => run(c) : null;
@@ -686,6 +689,8 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, IReadOnlyCollection<uint>>> RequirementExemptions = new();
     public static readonly GameEvent<Action<Player, Dictionary<uint, int>>> FinalStatsBuilding = new();
     public static readonly GameEvent<Func<Player, int, int>> IncomingDamage = new();
+    /// <summary>An admitted monster contact, including a blocked contact; avoided attacks do not raise it.</summary>
+    public static readonly GameEvent<Action<Player, SpawnedMonster, MonsterAttack, bool>> HitReceived = new();
     /// <summary>False suppresses drops, ground publication and automatic gold collection.</summary>
     public static readonly GameEvent<Func<Player, bool>> LootAllowed = new();
     /// <summary>True when an optional system handled closing the native reward dialogue.</summary>
@@ -786,6 +791,9 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, IReadOnlyList<ushort>, Task>> MessagesHandled = new();
     public static readonly GameEvent<Func<Player, InstanceItems.PickUpItem, Task<bool>>> InventoryPick = new();
     public static readonly GameEvent<Func<Player, InstanceItems.PlaceItem, Task<bool>>> InventoryPlace = new();
+    /// <summary>C→S 0x00e1 with tab 0xffff: stores an inventory item directly into the league locker matching the affinity
+    /// byte (22..28). The first subscriber returning a non-null result owns that affinity.</summary>
+    public static readonly GameEvent<Func<Player, byte, uint, Task<LockerAffinityResult?>>> LockerAffinityStore = new();
     /// <summary>A held item clicked onto an item in an inventory (C→S 0x4a); true when handled.</summary>
     public static readonly GameEvent<Func<Player, InstanceItems.ItemAction, Task<bool>>> InventoryItemAction = new();
     /// <summary>Fired after an inventory row's items changed (pickup, place, swap, or quick-move).</summary>
@@ -817,6 +825,8 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, byte, InventoryItem, ItemCatalog.BaseType, Task<bool>>> ItemUse = new();
     /// <summary>A warcry with open_nearby_chests_on_warcry went off: a module opens its chests within the radius (cells).</summary>
     public static readonly GameEvent<Func<Player, (int X, int Y), int, Task>> ChestsOpened = new();
+    /// <summary>A named container has opened and advanced its instance state.</summary>
+    public static readonly GameEvent<Func<Player, string, Task>> ContainerOpened = new();
     /// <summary>A party line ("%…"), cleaned: the party is a module's to know, the text is the Chat module's; true when
     /// the module delivered it to the party.</summary>
     public static readonly GameEvent<Func<Player, string, IReadOnlyList<ChatLineItem>?, Task<bool>>> PartyChat = new();
@@ -895,6 +905,28 @@ public static class GameEvents
 
     /// <summary>An NPCTalk row's end script ran (e.g. a custom script verb or screen action); return true when handled.</summary>
     public static readonly GameEvent<Func<Player, uint, SpawnedNpc, NpcCatalog.Talk, Task<bool>>> NpcTalkScript = new();
+    /// <summary>Fired under the combat lock when a player hit lands on a living monster: (player, targetId, monster, now).</summary>
+    public static readonly GameEvent<Action<Player, uint, SpawnedMonster, double>> PlayerHitMonster = new();
+    /// <summary>Fired under the combat lock when a monster hit lands on a player: (player, attackerId, attacker, now).</summary>
+    public static readonly GameEvent<Action<Player, uint, SpawnedMonster, double>> MonsterHitPlayer = new();
+
+    public static void RunPlayerHitMonster(Player player, uint targetId, SpawnedMonster monster, double now)
+    {
+        var snapshot = PlayerHitMonster.Snapshot;
+        if (snapshot.IsEmpty) return;
+        var league = Program.LeagueFor(player);
+        for (int i = 0; i < snapshot.Length; i++)
+            if (snapshot[i].AppliesTo(league)) snapshot[i].Run(player, targetId, monster, now);
+    }
+
+    public static void RunMonsterHitPlayer(Player player, uint attackerId, SpawnedMonster attacker, double now)
+    {
+        var snapshot = MonsterHitPlayer.Snapshot;
+        if (snapshot.IsEmpty) return;
+        var league = Program.LeagueFor(player);
+        for (int i = 0; i < snapshot.Length; i++)
+            if (snapshot[i].AppliesTo(league)) snapshot[i].Run(player, attackerId, attacker, now);
+    }
 
     public static async Task<bool> AnyNpcTalk(Player player, uint id, SpawnedNpc npc)
     {
@@ -1008,6 +1040,18 @@ public static class GameEvents
         return false;
     }
 
+    public static async Task<LockerAffinityResult?> TryStoreLockerAffinity(Player player, byte affinity, uint itemId)
+    {
+        if (!LockerAffinityStore.Any) return null;
+        foreach (var (owner, run) in LockerAffinityStore.Subscribers(player))
+        {
+            LockerAffinityResult? result = null;
+            await GameEventOwners.Guard(owner, nameof(LockerAffinityStore), async () => result = await run(player, affinity, itemId));
+            if (result is not null) return result;
+        }
+        return null;
+    }
+
     public static async Task<bool> AnyInventoryItemAction(Player player, InstanceItems.ItemAction action)
     {
         if (!InventoryItemAction.Any) return false;
@@ -1110,6 +1154,11 @@ public static class GameEvents
     public static async Task RunChestsOpened(Player player, (int X, int Y) at, int radius)
     {
         foreach (var run in ChestsOpened.For(player)) await run(player, at, radius);
+    }
+
+    public static async Task RunContainerOpened(Player player, string id)
+    {
+        foreach (var run in ContainerOpened.For(player)) await run(player, id);
     }
 
     public static async Task RunNpcDialogueClosing(Player player)

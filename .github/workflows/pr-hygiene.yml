@@ -5,14 +5,20 @@ name: PR hygiene
 
 on:
   pull_request_target:
-    types: [opened, edited, reopened, synchronize, ready_for_review]
+    types: [opened, edited, reopened, synchronize, ready_for_review, labeled, unlabeled]
 
 permissions:
   contents: read
   pull-requests: write
 
+concurrency:
+  group: pr-hygiene-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   pr-hygiene:
+    # A merged pull request has an empty diff: a label change there would drop its labels and rewrite its comment.
+    if: github.event.pull_request.state == 'open'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -24,7 +30,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          # GitHub keeps base.sha from the pull request's last push, so it can be older than this file.
+          ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -39,14 +46,20 @@ jobs:
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
+          PR_LABELS_JSON: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
           python3 -I -c 'import os, pathlib; pathlib.Path("pr_body.txt").write_text(os.environ.get("PR_BODY", ""), encoding="utf-8")'
+          label_args=()
+          while IFS= read -r lbl; do
+            [ -n "$lbl" ] && label_args+=(--label "$lbl")
+          done < <(python3 -I -c 'import json, os; [print(x) for x in json.loads(os.environ.get("PR_LABELS_JSON") or "[]") if isinstance(x, str)]')
           code=0
           python3 -I .github/scripts/check-pr.py \
             --base "origin/$BASE_REF" \
             --head "$HEAD_SHA" \
             --title="$PR_TITLE" \
             --body-file pr_body.txt \
+            "${label_args[@]}" \
             --json-out result.json \
             --report report.md || code=$?
           if [ "$code" -gt 1 ] || [ ! -f result.json ]; then exit 1; fi

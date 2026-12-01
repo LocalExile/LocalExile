@@ -7,12 +7,12 @@ static partial class Game
     }
 
     internal static async Task ReleaseTriggeredSummon(Player player, ProjectileSession session, ushort source,
-        (int X, int Y) aim, Func<bool> current, bool useProxyOrigin = false)
+        (int X, int Y) aim, Func<bool> current, bool useProxyOrigin = false, bool allowDead = false)
     {
         var gem = SupportedSkill(player, source);
         var lifetime = CombatLifetime;
         bool Current() => current() && session.Active && CurrentGameWork && ReferenceEquals(lifetime, CombatLifetime)
-            && !player.Closed && !player.LeavingArea && player.PendingTransfer is null && !player.Paused && player.PlayerLife > 0
+            && !player.Closed && !player.LeavingArea && player.PendingTransfer is null && !player.Paused && (allowDead || player.PlayerLife > 0)
             && SameTriggerSource(gem, SupportedSkill(player, source));
         if (!Current() || !gem.RequirementsMet) return;
         string? effect = SkillsFor(player).EffectId(gem.Effect);

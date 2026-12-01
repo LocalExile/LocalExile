@@ -200,7 +200,7 @@ public static partial class Game
     static (uint Life, bool StageStarts) TakeAreaDamageLocked(GameArea area, SpawnedMonster monster, int damage, double now)
     {
         uint before = monster.Life;
-        var result = TakeDamageLocked(monster, damage);
+        var result = TakeDamageLocked(monster, damage, area);
         GainFrenzyFromQuarterLifeLostLocked(area, monster, before, result.Life, now);
         return result;
     }
@@ -259,6 +259,22 @@ public static partial class Game
             source.Power--;
             recipient.Enqueue(new ChargeEvent.Grant(ChargeType.Power, 1, "stolen from a monster"));
         }
+        SyncMonsterChargeStatsLocked(player.Area, monster.ObjectId, monster, source, now);
+    }
+
+    /// <summary>Player hits with stolen <c>remove_charges_on_hit_%</c> ("of Enervation"): removes one Endurance, Frenzy
+    /// and Power charge from the hit monster on roll.</summary>
+    static void RemoveMonsterChargesOnHitLocked(Player player, SpawnedMonster monster, double now, int chance, Random random)
+    {
+        if (chance <= 0 || player.PlayerLife == 0 || !monster.Hostile || monster.Dead || monster.Life == 0
+            || monster.Invulnerable || !MonsterCharges.TryGetValue(monster, out var source)) return;
+        bool endurance = source.Endurance > 0 && source.EnduranceUntil > now;
+        bool frenzy = source.Frenzy > 0 && source.FrenzyUntil > now;
+        bool power = source.Power > 0 && source.PowerUntil > now;
+        if (!(endurance || frenzy || power) || !RandomRolls.Chance(chance, 100, random)) return;
+        if (endurance) source.Endurance--;
+        if (frenzy) source.Frenzy--;
+        if (power) source.Power--;
         SyncMonsterChargeStatsLocked(player.Area, monster.ObjectId, monster, source, now);
     }
 

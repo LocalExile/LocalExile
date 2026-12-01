@@ -459,8 +459,15 @@ public static class RitualFavours
     /// <summary>Sends Manager-1 shop inventory (<c>0x00c1</c> if previously sent + <c>0x00c0</c>), <c>0x0166</c>, and <c>0x0167</c> to one client.</summary>
     public static async Task SendShopState(Player player, RitualEncounter.State state, bool openWindow)
     {
+        if (player.Closed || player.LeavingArea)
+        {
+            lock (state.ShopSentTo) state.ShopSentTo.Remove(player.Id);
+            return;
+        }
         var items = BuildInventoryItems(state);
-        if (!state.ShopSentTo.Add(player.Id))
+        bool firstSend;
+        lock (state.ShopSentTo) firstSend = state.ShopSentTo.Add(player.Id);
+        if (!firstSend)
             await Send(player, InstanceInventories.RemoveInventory(RitualWire.ShopInventoryId, NpcShops.Manager), null);
         await Send(player, InstanceInventories.AddInventory(RitualWire.ShopInventoryId, RitualWire.ShopSlot,
             NpcShops.Manager, items, flags: 0x60),
@@ -471,6 +478,26 @@ public static class RitualFavours
         if (openWindow)
             await Send(player, RitualWire.OpenFavoursWindow(RitualWire.ShopInventoryId),
                 $"0x007b open Ritual favours window (inv 0x{RitualWire.ShopInventoryId:x})");
+    }
+
+    static void PruneShopSentTo(RitualEncounter.State state, IReadOnlyList<Player> activePeers)
+    {
+        lock (state.ShopSentTo)
+        {
+            if (state.ShopSentTo.Count == 0) return;
+            state.ShopSentTo.RemoveWhere(id =>
+            {
+                for (int i = 0; i < activePeers.Count; i++)
+                    if (activePeers[i].Id == id && !activePeers[i].Closed && !activePeers[i].LeavingArea)
+                        return false;
+                return true;
+            });
+        }
+    }
+
+    static bool HasShopSent(RitualEncounter.State state, uint playerId)
+    {
+        lock (state.ShopSentTo) return state.ShopSentTo.Contains(playerId);
     }
 
     sealed class SavedRowSync
@@ -533,9 +560,11 @@ public static class RitualFavours
         var removedIds = newlyRevealed.Select(o => o.ItemId).ToList();
         var addedItems = newlyRevealed.Select(o => new InventoryItem(o.ItemId, o.X, o.Y, o.RealItem)).ToList();
         var change = InstanceItems.InventoryChange(RitualWire.ShopInventoryId, rev, removedIds, addedItems, NpcShops.Manager);
-        foreach (var peer in clients(player))
+        var peers = clients(player).ToList();
+        PruneShopSentTo(state, peers);
+        foreach (var peer in peers)
         {
-            if (!state.ShopSentTo.Contains(peer.Id)) continue;
+            if (!HasShopSent(state, peer.Id)) continue;
             await Send(peer, change.ToArray(), $"0x00bf Ritual favours reveal {newlyRevealed.Count} item(s)");
         }
     }
@@ -652,14 +681,16 @@ public static class RitualFavours
             var removeShop = InstanceItems.InventoryChange(RitualWire.ShopInventoryId, rev, [offer.ItemId], [], NpcShops.Manager);
             var favoursMsg = RitualWire.Favours(state.Tribute, state.RerollsUsed, BuildRows(state), state.Altars.Count, state.Completed);
             var tributeMsg = RitualWire.Tribute(state.Tribute);
-            foreach (var peer in encounter.InstanceClients(player))
+            var peers = encounter.InstanceClients(player).ToList();
+            PruneShopSentTo(state, peers);
+            foreach (var peer in peers)
             {
                 // The 0x00bf shop remove touches inventory 0x620: send it only to clients that already
                 // received the stock (ShopSentTo). A client that never opened the window has no stock to
                 // remove from; it receives the whole stock with the window (HandleOpen → SendShopState).
                 // 0x0166 / 0x0167 carry no stock and every client already got the entry pair, so they
                 // still go to everyone, as before.
-                if (state.ShopSentTo.Contains(peer.Id))
+                if (HasShopSent(state, peer.Id))
                     await Send(peer, removeShop.ToArray(), $"0x00bf Ritual shop remove 0x{offer.ItemId:x}");
                 await Send(peer, favoursMsg.ToArray(), $"0x0166 Ritual favours after buy");
                 await Send(peer, tributeMsg.ToArray(), $"0x0167 Ritual tribute {state.Tribute}");
@@ -788,16 +819,31 @@ public static class RitualFavours
 
             state.Tribute -= cost;
             state.RerollsUsed++;
+            var oldIds = state.Offers.Where(o => !o.Purchased).Select(o => o.ItemId).ToList();
             var rng = new Random(HashCode.Combine(state.Seed, state.RerollsUsed, 0x5245524F));
             state.Offers = GeneratePage(player, state, rng, isReroll: true);
+            var newItems = BuildInventoryItems(state);
+            uint rev = ++state.ShopRevision;
+            var rerollChange = InstanceItems.InventoryChange(RitualWire.ShopInventoryId, rev, oldIds, newItems, NpcShops.Manager);
             var favoursMsg = RitualWire.Favours(state.Tribute, state.RerollsUsed, BuildRows(state), state.Altars.Count, state.Completed);
             var tributeMsg = RitualWire.Tribute(state.Tribute);
-            foreach (var peer in encounter.InstanceClients(player))
+            var peers = encounter.InstanceClients(player).ToList();
+            PruneShopSentTo(state, peers);
+            foreach (var peer in peers)
             {
-                // Push 0x00c0 stock only to the opener and peers that already received it; other peers
-                // get only 0x0166/0x0167 until they open the favour window (HandleOpen -> SendShopState).
-                if (ReferenceEquals(peer, player) || state.ShopSentTo.Contains(peer.Id))
-                    await SendShopState(peer, state, openWindow: ReferenceEquals(peer, player));
+                // Update inventory 0x620 in place via 0x00bf for every client that already received stock so
+                // neither the reroller nor co-op peers with the favour window open lose their window to a 0x00c1
+                // RemoveInventory. Peers that never opened the window get only 0x0166/0x0167 until HandleOpen.
+                if (HasShopSent(state, peer.Id))
+                {
+                    await Send(peer, rerollChange.ToArray(), $"0x00bf Ritual favours reroll ({newItems.Count} item(s))");
+                    await Send(peer, favoursMsg.ToArray(), "0x0166 Ritual favours after reroll");
+                    await Send(peer, tributeMsg.ToArray(), $"0x0167 Ritual tribute {state.Tribute}");
+                }
+                else if (ReferenceEquals(peer, player))
+                {
+                    await SendShopState(peer, state, openWindow: true);
+                }
                 else
                 {
                     await Send(peer, favoursMsg.ToArray(), "0x0166 Ritual favours after reroll");

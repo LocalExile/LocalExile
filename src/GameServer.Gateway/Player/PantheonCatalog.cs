@@ -28,7 +28,10 @@ public sealed class PantheonCatalog
     /// <summary>One PantheonSouls row: the Atlas map whose boss fills a Divine Vessel into <see cref="VesselItemId"/>,
     /// which Sin exchanges for <see cref="UpgradeFlag"/> on <see cref="PanelRow"/>.</summary>
     public sealed record Soul(int Row, string WorldAreaId, ushort WorldAreaHash16, string VesselItemId,
-        int VesselItemRow, int PanelRow, string UpgradeFlag, string Description);
+        int VesselItemRow, int PanelRow, string UpgradeFlag, string Description)
+    {
+        public string? DowngradeFlag { get; init; }
+    }
 
     /// <summary>A panel row: its Id (TheBrineKing …), whether it is a major god, the flag that unlocks it, the god's name
     /// (GodName1), its power (Effect1: Stats keys = row + 1, values) and its upgrades (Effect2–4, each with the PantheonSouls
@@ -125,7 +128,10 @@ public sealed class PantheonCatalog
                             string vesselId = baseItems[itemRow].Text("Id") ?? "";
                             if (vesselId.Length > 0)
                                 souls.Add(new Soul(currentRow, wa.Text("Id") ?? "", (ushort)(wa.IntOrNull("HASH16") ?? 0),
-                                    vesselId, itemRow, p, upgradeFlag, s.TextOrNull("CapturedMonsterDescription") ?? ""));
+                                    vesselId, itemRow, p, upgradeFlag, s.TextOrNull("CapturedMonsterDescription") ?? "")
+                                {
+                                    DowngradeFlag = Flag(s.IntOrNull("QuestFlagDowngrade")),
+                                });
                         }
                     }
                 }

@@ -297,7 +297,7 @@ public sealed class RitualEncounter
         if (player.Instance is not { } instance) return "no instance";
         if (_states.TryGetValue(instance, out _)) return "the instance has its Ritual already";
         var layout = player.Layout;
-        if (IsNonCombatHub(player)) return "town, hideout, or hub";
+        if (!AllowsRandomLeagueEncounters(player)) return "random league encounters disabled for area";
         if (layout.Walkable is null || !RitualTables.Loaded) return "no walk map or no Ritual tables";
 
         bool isMap = MapDevices.IsMapArea(layout.Hash);
@@ -463,6 +463,13 @@ public sealed class RitualEncounter
 
     // ---- Entering & Re-entry Replay ------------------------------------------------------------------------------------
 
+    public void Leaving(Player player)
+    {
+        if (Of(player) is not { } state) return;
+        lock (state.EntryPairSentTo) state.EntryPairSentTo.Remove(player.Id);
+        lock (state.ShopSentTo) state.ShopSentTo.Remove(player.Id);
+    }
+
     public async Task Entered(Player player)
     {
         if (Of(player) is not { } state || !Current(player)) return;
@@ -474,9 +481,11 @@ public sealed class RitualEncounter
             // Safety net only (e.g. concurrent co-op join before Populate published state): send the
             // entry pair (0x0167 -> 0x0166, without 0x00c0 stock) if this player got neither the pair
             // nor a previous shop state.
+            bool hasShop;
+            lock (state.ShopSentTo) hasShop = state.ShopSentTo.Contains(player.Id);
             bool needPair;
             lock (state.EntryPairSentTo)
-                needPair = !state.ShopSentTo.Contains(player.Id) && state.EntryPairSentTo.Add(player.Id);
+                needPair = !hasShop && state.EntryPairSentTo.Add(player.Id);
             if (needPair)
                 foreach (var (log, message) in Entry(state))
                     await Send(player, message, log);
@@ -934,6 +943,7 @@ public sealed class RitualEncounter
             var added = new List<InventoryItem>();
             if (consumed.Left is { } left) added.Add(left);
 
+            uint srcInvId = PlayerInventories.InventoryId(row);
             byte depositRow = row == PlayerInventories.ExpandedInventory && !ExpandedInventoryGranted(player)
                 ? PlayerInventories.MainInventory : row;
             if (depositRow == row && items.Fits(row, vesselItem, ShapeOf))
@@ -942,12 +952,12 @@ public sealed class RitualEncounter
                 removed.AddRange(placed.Changed.Select(i => i.Id));
                 added.AddRange(placed.Changed);
                 added.AddRange(placed.Added);
-                await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), removed, added),
+                await Send(player, InstanceItems.InventoryChange(srcInvId, items.NextRevision(row), removed, added),
                     "0x00bf Ritual Vessel bottled -> Blood-filled Vessel");
             }
             else
             {
-                await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), removed, added),
+                await Send(player, InstanceItems.InventoryChange(srcInvId, items.NextRevision(row), removed, added),
                     "0x00bf Ritual Vessel consumed");
                 if (depositRow != row && items.Fits(depositRow, vesselItem, ShapeOf))
                 {
@@ -962,6 +972,8 @@ public sealed class RitualEncounter
                     await DropMadeItem(player, vesselItem, altar.Cell, "Ritual Vessel bottling");
                 }
             }
+            await Send(player, InstanceItems.ItemUsed(stack.Item.TypeHash, srcInvId, stack.Id),
+                $"0x0263 Ritual Vessel ({stack.Id}) used");
             await Send(player, InstanceChat.ChatLine("Captured the monsters of this Ritual Altar in a Blood-filled Vessel."),
                 "0x0017 Ritual Vessel bottled chat");
         }

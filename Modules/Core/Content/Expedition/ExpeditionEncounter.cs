@@ -58,6 +58,7 @@ public sealed class ExpeditionEncounter : IDisposable
         public IReadOnlyList<(uint Stat, int Value)> Mods = [];
         public bool Ready;
         public bool Opened;
+        public uint VisualId;
     }
 
     /// <summary>An object of the encounter and how its create is written, so a new area of the instance gets it again.</summary>
@@ -185,7 +186,7 @@ public sealed class ExpeditionEncounter : IDisposable
             if (piece.Type == DetonatorType && state.Plan is { } plan)
                 blob = () => ExpeditionWire.Object(DetonatorType, plan.Detonator, plan.Rotation, animated: 0x40,
                     interaction: (byte)(state.Stage < Stage.Chain ? 1 : 0), stateValues: DetonatorStates(state));
-            else if (state.Chests.TryGetValue(piece.Id, out var chest))
+            else if ((state.Chests.TryGetValue(piece.Id, out var chestById) ? chestById : state.Chests.Values.FirstOrDefault(c => c.VisualId == piece.Id)) is { } chest)
                 blob = () => ExpeditionWire.Object(chest.Type, chest.Cell, 0, areaLevel,
                     interaction: (byte)(chest.Ready && !chest.Opened ? 1 : 0), stateValues: [chest.Opened ? 3 : chest.Ready ? 2 : 1],
                     hideMinimapIcon: chest.Opened, opened: chest.Opened);
@@ -511,16 +512,18 @@ public sealed class ExpeditionEncounter : IDisposable
     const int LeaderCellDx = 17, LeaderCellDy = 3;
     const float LeaderFacing = 5.2360f;
 
-    /// <summary>The leader's type for a measured faction, else null: an unmeasured faction spawns no leader.</summary>
+    /// <summary>The leader's monster variety for each of the four Expedition factions.</summary>
     static string? LeaderType(string factionId) => factionId switch
     {
+        "Faction1" => "Metadata/Monsters/LeagueExpedition/NPC/ExpeditionGwennen_",
         "Faction2" => "Metadata/Monsters/LeagueExpedition/NPC/ExpeditionTujen",
+        "Faction3" => "Metadata/Monsters/LeagueExpedition/NPC/ExpeditionRog",
         "Faction4" => "Metadata/Monsters/LeagueExpedition/NPC/ExpeditionDannig",
         _ => null,
     };
 
     /// <summary>The talk entry for a leader spawned as a monster: the talk-owning NPC row of the faction
-    /// (Haggler for Faction2, Saga for Faction4), so TalkSource resolves its dialogue options. Only when the
+    /// (Gambler for Faction1, Haggler for Faction2, Dealer for Faction3, Saga for Faction4), so TalkSource resolves its dialogue options. Only when the
     /// catalog has no such row does the entry fall back to the synthetic one, whose Row -1 resolves nothing;
     /// the interaction size comes from the monster body, not the entry.</summary>
     static NpcCatalog.Npc LeaderNpc(string factionId, MonsterCatalog.Variety variety)
@@ -529,11 +532,12 @@ public sealed class ExpeditionEncounter : IDisposable
         return new(-1, variety.Id, variety.Name, null, null, 1);
     }
 
-    /// <summary>The talk-owning NPC row for a measured faction, else null: the row the leader's own NPCs row
-    /// points at with __col10 (ExpeditionTujen 517 → Haggler 513, ExpeditionDannig 515 → Saga 511).</summary>
+    /// <summary>The talk-owning NPC row for each Expedition faction.</summary>
     static string? LeaderTalkId(string factionId) => factionId switch
     {
+        "Faction1" => "Metadata/NPC/League/Expedition/Gambler",
         "Faction2" => "Metadata/NPC/League/Expedition/Haggler",
+        "Faction3" => "Metadata/NPC/League/Expedition/Dealer",
         "Faction4" => "Metadata/NPC/League/Expedition/Saga",
         _ => null,
     };
@@ -893,10 +897,7 @@ public sealed class ExpeditionEncounter : IDisposable
 
         static void AwardOnSettlement(DropRoll roll, Dictionary<uint, int> amounts) =>
             roll.OnAward(() =>
-            {
-                ExpeditionArtifacts.Credit(roll.Player, amounts);
-                _ = NotifyArtifactsCreditedAsync(roll.Player, amounts);
-            });
+                _ = ExpeditionLocker.AwardArtifactsAsync(roll.Player, amounts, (roll.Monster.X, roll.Monster.Y)));
 
         // 3. Monster vendor refresh currency drops and monster-only Logbook conversion.
         double rerollChance = (reward.Runic ? 0.10 : 0.015) * rerollScale;
@@ -932,8 +933,8 @@ public sealed class ExpeditionEncounter : IDisposable
     // ---- The owner's actions ---------------------------------------------------------------------------------------------
 
     /// <summary>C→S 0x2ca for ExpeditionRules: type 00 places an explosive. Only the map owner places them (the client
-    /// sends placements only with the IsMapOwner quest flag, which <see cref="QuestFlags"/> gives it). True when the action was
-    /// this ruleset's.</summary>
+    /// sends placements only with the IsMapOwner quest flag, which <see cref="QuestFlags"/> gives it). Invalid placements
+    /// and unsupported undo actions resync the current 0x02c9 ruleset state so the client's explosive UI never drifts.</summary>
     public async Task<bool> RulesetAction(Player player, byte[] message)
     {
         if (ExpeditionTables.RulesetRow is not { } rules) return false;
@@ -942,13 +943,28 @@ public sealed class ExpeditionEncounter : IDisposable
         try { (row, payload) = InstanceRulesets.ReadAction(message); }
         catch (InvalidDataException) { return false; }
         if (row != rules) return false;
-        if (player.Instance is null || !_states.TryGetValue(player.Instance, out var state) || state.Plan is null
-            || ExpeditionWire.ReadPlacement(payload) is not { } cell) return true;
-        if (!Current(player) || player.PlayerLife == 0 || !ClientHasQuestFlag(player, MapOwnerFlag) || !IsOwner(player, state)) return true;
+        if (player.Instance is null || !_states.TryGetValue(player.Instance, out var state) || state.Plan is null) return true;
+        if (!Current(player)) return true;
         await state.Gate.WaitAsync();
-        try { await Place(player, state, cell); }
+        try
+        {
+            if (player.PlayerLife == 0 || !ClientHasQuestFlag(player, MapOwnerFlag) || !IsOwner(player, state)
+                || ExpeditionWire.ReadPlacement(payload) is not { } cell)
+            {
+                await ResyncRuleset(player, state);
+                return true;
+            }
+            await Place(player, state, cell);
+        }
         finally { Persist(player, state); state.Gate.Release(); }
         return true;
+    }
+
+    static async Task ResyncRuleset(Player player, State state)
+    {
+        if (!Current(player) || state.Plan is not { } plan) return;
+        foreach (var (what, msg) in Replay(state, plan))
+            await Send(player, msg, $"{what} (resync)");
     }
 
     static bool InMap(AreaLayout layout, (int X, int Y) cell) => cell.X >= 0 && cell.Y >= 0 && cell.X < layout.GridW && cell.Y < layout.GridH;
@@ -962,12 +978,20 @@ public sealed class ExpeditionEncounter : IDisposable
 
     /// <summary>An explosive: clamped to 90 cells from the chain's end, a pole every 17.5 cells of the chain as placed and
     /// a fuse per gap, then 0x74 01 and 03 [capture: 15 placements]. The client's cell is checked first: inside the map and on
-    /// floor, or the placement is dropped.</summary>
+    /// floor, or the placement is refused and 0x02c9 resynced.</summary>
     async Task Place(Player player, State state, (int X, int Y) want)
     {
-        if (state.Plan is not { } plan || state.Stage != Stage.Placing || state.Left <= 0) return;
+        if (state.Plan is not { } plan || state.Stage != Stage.Placing || state.Left <= 0)
+        {
+            await ResyncRuleset(player, state);
+            return;
+        }
         var layout = player.Layout;
-        if (!InMap(layout, want) || !layout.WalkableFor(want.X, want.Y, 0)) return;
+        if (!InMap(layout, want) || !layout.WalkableFor(want.X, want.Y, 0))
+        {
+            await ResyncRuleset(player, state);
+            return;
+        }
         var end = state.Explosives.Count == 0 ? plan.Detonator : state.Explosives[^1];
         double d = Distance(end, want);
         double maxRange = plan.PlaceRange > 0 ? plan.PlaceRange : ExpeditionTables.PlaceRange;
@@ -1150,8 +1174,9 @@ public sealed class ExpeditionEncounter : IDisposable
             await Raise(player, state, marker, broken, rng, level);
         }
         // The explosive, its poles and its fuses are spent: poles transition to exploded = 1 (scorched visual) before removal,
-        // while the explosive and its fuses are dropped with the blast.
-        await Update(player, state.ExplosiveIds[index], ExpeditionWire.StateUpdate(state.ExplosiveIds[index], ExplosiveType, [1, 2], false),
+        // and the explosive stays visible through its detonation blast animation before delayed removal.
+        uint explosiveId = state.ExplosiveIds[index];
+        await Update(player, explosiveId, ExpeditionWire.StateUpdate(explosiveId, ExplosiveType, [1, 2], false),
             "Expedition explosive state");
         foreach (uint id in state.Chains[index])
         {
@@ -1166,7 +1191,9 @@ public sealed class ExpeditionEncounter : IDisposable
                 gone.Add(Drop(player, state, id));
             }
         }
-        gone.Add(Drop(player, state, state.ExplosiveIds[index]));
+        state.Pieces.Remove(explosiveId);
+        RemoveAfterDelay(player, explosiveId, BlastFrames / ExpeditionTables.FramesPerSecond,
+            $"Expedition explosive 0x{explosiveId:x} removed after blast");
         await Task.WhenAll(gone);
         if (state.Blasts >= state.Explosives.Count) await UpdateDetonator(player, state);
     }
@@ -1210,6 +1237,7 @@ public sealed class ExpeditionEncounter : IDisposable
                 owned: (spawned, body) =>
                 {
                     body.Aggro = true;
+                    body.PerTypeHitAvoidancePct = effects.GetValueOrDefault(Stat.AvoidDamagePct);
                     state.Monsters[spawned] = body;
                     state.Rewards[spawned] = new(elite, enhanced);
                 });
@@ -1221,24 +1249,36 @@ public sealed class ExpeditionEncounter : IDisposable
     {
         if (!state.Chests.TryGetValue(chestId, out var chest) || chest.Opened) return;
         chest.Ready = true;
-        // InteractionAction on, then the StateMachine's full update (4 bytes: 01 00 02 02).
-        await Update(player, chestId, ExpeditionWire.ComponentUpdate(chestId, chest.Type, "InteractionAction", 0x01), "Expedition chest interaction on");
-        await Update(player, chestId, ExpeditionWire.StateUpdate(chestId, chest.Type, [2], true), "Expedition chest ready");
+        // Recreate under a fresh object id with InteractionAction = 0x01 and StateMachine = [2] so the client
+        // always treats the unearthed chest as clickable (matching Detonator and CampaignChests).
+        byte level = AreaLevel(player);
+        uint readyId = player.TakeObjectId();
+        state.Chests.Remove(chestId);
+        state.Chests[readyId] = chest;
+        chest.VisualId = readyId;
+        await Drop(player, state, chestId);
+        await Keep(player, state, readyId, chest.Type, "chest ready", () => ExpeditionWire.Object(chest.Type, chest.Cell, 0, level,
+            interaction: (byte)(chest.Opened ? 0x00 : 0x01), stateValues: [chest.Opened ? 3 : 2],
+            hideMinimapIcon: chest.Opened, opened: chest.Opened));
     }
 
-    /// <summary>A click on a ready chest: ObjectMagicProperties 08000000 and the StateMachine at 3 [capture], then its items on
-    /// the floor.</summary>
-    async Task OpenChest(Player player, State state, uint chestId)
+    /// <summary>A click (or warcry/mastery open) on an unearthed chest: recreates it opened so Chest.Opened and nameplate
+    /// removal sync cleanly (Chest has no 0x2bc update reader), then drops its rewards.</summary>
+    async Task OpenChest(Player player, State state, uint chestId, bool allowBeforeReady = false)
     {
-        if (!state.Chests.TryGetValue(chestId, out var chest) || !chest.Ready || chest.Opened) return;
+        if (!state.Chests.TryGetValue(chestId, out var chest) || chest.Opened) return;
+        if (!chest.Ready && !allowBeforeReady) return;
+        chest.Ready = true;
         chest.Opened = true;
-        await Update(player, chestId, ExpeditionWire.ComponentUpdate(chestId, chest.Type, "InteractionAction", 0x00), "Expedition chest interaction off");
-        await Update(player, chestId, ExpeditionWire.ComponentUpdate(chestId, chest.Type, "MinimapIcon", 0x06), "Expedition chest hide minimap icon");
-        await Update(player, chestId, ExpeditionWire.ComponentUpdate(chestId, chest.Type, "ObjectMagicProperties", 0x08, 0x00, 0x00, 0x00),
-            "Expedition chest opened");
-        await Update(player, chestId, ExpeditionWire.ComponentUpdate(chestId, chest.Type, "Chest", 0x01, AreaLevel(player), 0x00),
-            "Expedition chest opened state");
-        await Update(player, chestId, ExpeditionWire.StateUpdate(chestId, chest.Type, [3], true), "Expedition chest state 3");
+        byte level = AreaLevel(player);
+        uint oldVisualId = chest.VisualId != 0 ? chest.VisualId : chestId;
+        uint openedId = player.TakeObjectId();
+        chest.VisualId = openedId;
+        // Chest has no 0x2bc update reader in PoE (CampaignChests.Open / MapStrongboxes.OpenPresentation):
+        // remove the closed chest and recreate under a fresh object id with opened = true so the blue nameplate vanishes.
+        await Drop(player, state, oldVisualId);
+        await Keep(player, state, openedId, chest.Type, "chest opened", () => ExpeditionWire.Object(chest.Type, chest.Cell, 0, level,
+            interaction: 0x00, stateValues: [3], hideMinimapIcon: true, opened: true));
         await DropReward(player, state, chest, chestId);
     }
 
@@ -1267,8 +1307,8 @@ public sealed class ExpeditionEncounter : IDisposable
         int level = AreaLevel(player);
         string factionId = state.Plan?.FactionId ?? FactionIdFromChest(chest.Type);
         var items = RollChestRewards(player, factionId, chest.Tier, chest.Mods, level, rng, out var artifacts);
-        ExpeditionArtifacts.Credit(player, artifacts);
-        await NotifyArtifactsCreditedAsync(player, artifacts);
+        await ExpeditionLocker.AwardArtifactsAsync(player, artifacts, chest.Cell);
+        Console.WriteLine($"[gateway] {player.Connection.Remote} Expedition chest 0x{chestId:x} ({factionId} {chest.Tier}): dropped {items.Count} item(s), credited {artifacts.Values.Sum()} artifact(s)");
         var layout = player.Layout;
         for (int i = 0; i < items.Count; i++)
         {
@@ -1287,24 +1327,6 @@ public sealed class ExpeditionEncounter : IDisposable
                 || chestType.Contains($"LeagueFaction{i + 1}", StringComparison.Ordinal))
                 return ExpeditionTables.FactionIds[i];
         return ExpeditionTables.FactionIds[0];
-    }
-
-    public static async Task NotifyArtifactsCreditedAsync(Player player, IReadOnlyDictionary<uint, int> artifacts)
-    {
-        if (artifacts.Count == 0 || player.Closed || player.LeavingArea) return;
-        var catalog = ItemsFor(player);
-        System.Text.StringBuilder? sb = null;
-        foreach (var (hash, count) in artifacts)
-        {
-            if (count <= 0) continue;
-            if (sb is null) sb = new("Collected Expedition artifacts: ");
-            else sb.Append(", ");
-            string name = catalog.ByHash(hash)?.Name ?? $"Artifact #{hash}";
-            sb.Append(count).Append("x ").Append(name).Append(" (total: ").Append(ExpeditionArtifacts.Balance(player, hash)).Append(')');
-        }
-        if (sb is null) return;
-        try { await Send(player, InstanceChat.ChatLine(sb.ToString()), "0x0017 expedition artifacts credited"); }
-        catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
     }
 
     static readonly ItemInfluence[] ConquerorAndAtlasInfluences =
@@ -1559,6 +1581,36 @@ public sealed class ExpeditionEncounter : IDisposable
             rolled.Add(new(item with { Identified = false }, type));
         });
 
+        // Guaranteed tier-appropriate bonus currency/league drops so unearthed chests always yield meaningful loot.
+        int bonusCurrency = tier switch
+        {
+            ExpeditionTables.ChestTier.High => 3,
+            ExpeditionTables.ChestTier.Mid => 2,
+            _ => 1,
+        };
+        for (int c = 0; c < bonusCurrency; c++)
+            if (drops.CurrencyDrop(level, rng, weights: null, context: context) is { } d) rolled.Add(d);
+        if (tier >= ExpeditionTables.ChestTier.Mid && rng.NextDouble() < (tier == ExpeditionTables.ChestTier.High ? 0.65 : 0.35))
+            AddStackable(pools.StackedDeck, tier == ExpeditionTables.ChestTier.High ? rng.Next(1, 3) : 1);
+        if (tier == ExpeditionTables.ChestTier.High)
+        {
+            switch (rng.Next(4))
+            {
+                case 0:
+                    if (drops.Scarab(rng, level, mapMods, factors: null, context: context) is { } sc) rolled.Add(sc);
+                    break;
+                case 1:
+                    PickFrom(pools.Essences, t => AddStackable(t, 1));
+                    break;
+                case 2:
+                    PickFrom(pools.Fossils, t => AddStackable(t, 1));
+                    break;
+                default:
+                    if (drops.Card(rng, level, factors: null, context: context) is { } cd) rolled.Add(cd);
+                    break;
+            }
+        }
+
         if (mapStat(Stat.MapExpeditionChestDoubleDropsChancePct) is int doubleChance && doubleChance > 0 && rng.Next(100) < doubleChance)
         {
             rolled.AddRange(rolled.ToArray());
@@ -1586,7 +1638,7 @@ public sealed class ExpeditionEncounter : IDisposable
             }
             return true;
         }
-        return await Interact(player, state, use, requestedAt, chest.Cell, 8, () => OpenChest(player, state, use.TargetId));
+        return await Interact(player, state, use, requestedAt, chest.Cell, 10, () => OpenChest(player, state, use.TargetId, allowBeforeReady: true));
     }
 
     /// <summary>A click on an object as the other walked-up objects take it (MapStrongboxes.Use): the walk up, the action's start
@@ -1681,6 +1733,7 @@ public sealed class ExpeditionEncounter : IDisposable
             string chestType = kind == ExpeditionTables.MarkerKind.Chest ? ExpeditionTables.ChestPath(factionId, tier) : "";
             markers.Add(new Marker(cell.Value, kind, tier, chestType, 0, rng.NextDouble() * Math.Tau, ExpeditionTables.MarkerAo(kind, rng)));
         }
+        var relicTags = ExpeditionTables.RelicTags(layout.Id);
         remnantCount = ScaleCount(remnantCount + Math.Max(0, S(Stat.MapExpeditionRelicsPlus)), S(Stat.MapExpeditionRelicsPlusPct));
         for (int i = 0; i < remnantCount; i++)
         {
@@ -1689,7 +1742,9 @@ public sealed class ExpeditionEncounter : IDisposable
             if (cell is null) continue;
             int extraSuffixes = S(Stat.MapExpeditionXExtraRelicSuffixes)
                 + (S(Stat.MapExpeditionExtraRelicSuffixChancePct) is int sc && sc > 0 && rng.Next(100) < sc ? 1 : 0);
-            remnants.Add(new Remnant(cell.Value, ExpeditionTables.RollRelicMods(rng, S(Stat.MapExpeditionXExtraRelicPrefixes), extraSuffixes), 0, rng.NextDouble() * Math.Tau));
+            remnants.Add(new Remnant(cell.Value, ExpeditionTables.RollRelicMods(rng,
+                S(Stat.MapExpeditionXExtraRelicPrefixes), extraSuffixes, level, LeagueFor(player).HardMode, relicTags),
+                0, rng.NextDouble() * Math.Tau));
         }
         var all = markers.Select(m => m.Cell).Concat(remnants.Select(r => r.Cell)).ToList();
         if (all.Count == 0) return null;

@@ -22,6 +22,7 @@ static partial class Game
     static DegenLootSource? EarliestChaosDebuffLootAt(GameArea area, SpawnedMonster monster, double at)
     {
         var earliest = DegenLootSource.Earliest(monster.Bane?.EarliestLootAt(at), FromArea(SoulrendDots));
+        earliest = DegenLootSource.Earliest(earliest, FromArea(DarktongueKissDots));
         return DegenLootSource.Earliest(earliest, FromArea(PestilentDots));
 
         DegenLootSource? FromArea(RuleTable<GameArea, Dictionary<uint, AreaChaosDot>> index) =>
@@ -271,8 +272,8 @@ static partial class Game
     internal static async Task TickContagions(Player player)
     {
         if (!MonsterContagion.AnyApplied && !HasPestilentDamage(player.Area) && !HasSoulrendDamage(player.Area)
-            && !HasFleshrendDamage(player.Area) && !HasBlightDamage(player.Area) && !HasScorchingRayDamage(player.Area)
-            && !HasBloodSpellDamage(player.Area)) return;
+            && !HasDarktongueKissDamage(player.Area) && !HasFleshrendDamage(player.Area) && !HasBlightDamage(player.Area)
+            && !HasScorchingRayDamage(player.Area) && !HasBloodSpellDamage(player.Area)) return;
         var hits = new List<(uint Id, SpawnedMonster M, uint Life, int Damage, Player? Owner, string Effect)>();
         using (ProjectileMutation(player))
         {
@@ -292,6 +293,8 @@ static partial class Game
                 TickIndexed(pestilent, "Pestilent Strike", PestilentStrikeDamageRow);
             if (SoulrendDots.TryGetValue(player.Area, out var soulrend))
                 TickIndexed(soulrend, "Soulrend", SoulrendBuffRow);
+            if (DarktongueKissDots.TryGetValue(player.Area, out var darktongue))
+                TickIndexed(darktongue, "Darktongue's Kiss", DarktongueKissBuffRow);
             if (FleshrendMonsters.TryGetValue(player.Area, out var fleshrend))
                 foreach (var (id, m) in fleshrend)
                 {
@@ -425,7 +428,7 @@ static partial class Game
             void Tick(uint id, SpawnedMonster m, MonsterContagion dot, string by, ushort row = 0)
             {
                 if (dot.Idle) return;
-                var previous = row is PestilentStrikeDamageRow or SoulrendBuffRow ? dot.Active : null;
+                var previous = row is PestilentStrikeDamageRow or SoulrendBuffRow or DarktongueKissBuffRow ? dot.Active : null;
                 int damage = 0;
                 if (m.Dead || m.Life == 0) dot.Clear();
                 else if (MaimDotTaken.TryGetValue(m, out _))
@@ -454,6 +457,12 @@ static partial class Game
                 {
                     if (m.Dead || m.Life == 0 || !ReferenceEquals(previous, dot.Active))
                         PresentSoulrendDamage(player, id, dot, now);
+                    return;
+                }
+                if (row == DarktongueKissBuffRow)
+                {
+                    if (m.Dead || m.Life == 0 || !ReferenceEquals(previous, dot.Active))
+                        PresentDarktongueKissDamage(player, id, dot, now);
                     return;
                 }
                 if (row != ContagionBuffRow) return;

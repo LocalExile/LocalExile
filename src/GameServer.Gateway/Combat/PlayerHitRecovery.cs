@@ -17,6 +17,8 @@ public sealed class PlayerHitRecovery
         bool Attack = true, bool Spell = false, bool Suppressed = false, bool OnlyPhysical = true,
         bool Blocked = false, bool HasCurrentEnergyShield = false, bool AlwaysStun = false)
     {
+        public uint MaximumEnergyShield { get; init; }
+
         public static readonly HitContext Default = new(Melee: true, PhysicalShare: 1.0);
         public HitContext() : this(Melee: true, PhysicalShare: 1.0) { }
     }
@@ -49,8 +51,7 @@ public sealed class PlayerHitRecovery
         if (get(Stat.StunThresholdBasedOnPctManaInsteadOfLife) != 0
             || get(Stat.StunThresholdBasedOnPctEnergyShieldInsteadOfLife) != 0
             || get(Stat.StunThresholdBasedOnEnergyShieldInsteadOfLife) != 0
-            || get(Stat.OccultistStunThresholdIsBasedOnEnergyShieldInsteadOfLife) != 0
-            || get(Stat.AdditionalStunThresholdBasedOnPctOfEnergyShield) != 0) return 0;
+            || get(Stat.OccultistStunThresholdIsBasedOnEnergyShieldInsteadOfLife) != 0) return 0;
         double chance;
         if (hit.AlwaysStun)
         {
@@ -58,7 +59,8 @@ public sealed class PlayerHitRecovery
         }
         else
         {
-            double threshold = maximumLife * (1 + get(Stat.StunThresholdPlusPct) / 100.0);
+            double threshold = (maximumLife + hit.MaximumEnergyShield * (double)get(Stat.AdditionalStunThresholdBasedOnPctOfEnergyShield) / 100)
+                * (1 + get(Stat.StunThresholdPlusPct) / 100.0);
             if (threshold <= 0) return 0;
             double physShare = Math.Clamp(hit.PhysicalShare, 0.0, 1.0);
             double inherent = hit.Melee ? 1.25 : 1.0;
@@ -86,10 +88,12 @@ public sealed class PlayerHitRecovery
         name.StartsWith("cannot_be_stunned_", StringComparison.Ordinal)
             && id is not (Stat.CannotBeStunnedByAttacks or Stat.CannotBeStunnedByHitsOfOnlyPhysicalDamage
                 or Stat.CannotBeStunnedBySpells or Stat.CannotBeStunnedBySuppressedSpellDamage or Stat.CannotBeStunnedByBlockedHits
-                or Stat.CannotBeStunnedWhileLeeching
+                or Stat.CannotBeStunnedWhileLeeching or Stat.CannotBeStunnedWith25Rage
+                or Stat.CannotBeStunnedWhileNoGemsInHelmet
                 or Stat.CannotBeStunnedIfHaveBeenStunnedOrBlockedStunningHitInPast2Seconds)
         || name.StartsWith("base_cannot_be_stunned_", StringComparison.Ordinal)
-        || name.Contains("avoid_stun", StringComparison.Ordinal) && id is not (Stat.AvoidStunPct or Stat.BaseAvoidStunPct)
+        || name.Contains("avoid_stun", StringComparison.Ordinal)
+            && id is not (Stat.AvoidStunPct or Stat.BaseAvoidStunPct or Stat.AvoidStun35PctPerActiveHerald)
         || name.Contains("stun_avoid", StringComparison.Ordinal)
         // The per-charge threshold and recovery stats ChargeEffects expands (Brutal's threshold, Frenzy's recovery) are
         // already in stun_threshold_+% / stun_recovery_+% with the charges held.

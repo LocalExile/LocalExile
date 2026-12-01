@@ -126,7 +126,7 @@ public static partial class Game
             damage = state.Carry = 0;
         else if (damage > 0)
             damage *= PlayerAilmentDamageTakenFactor(player, now, 0) * letheFactor;
-        int whole = IncomingResourceDefences.TakenOverTime(damage, Get, ref state.Carry,
+        int whole = PlayerTakenOverTime(player, damage, Get, ref state.Carry,
             IncomingResourceDefences.LessTakenPct(player.Pools, Get),
             typedIncreasedPct: Get(Stat.PhysicalDamageTakenPlusPct)
                 + (player.Walk.Moving(now) ? Get(Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving) : 0),

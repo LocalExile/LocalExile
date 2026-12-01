@@ -360,6 +360,7 @@ public sealed class BossKitsTests
             Assert.NotNull(books);
             Assert.Equal("Metadata/Monsters/Totems/ShavronneTowerLightningBook", Game.Monsters.Find(books.Variety.ToString())?.Id);
             Assert.Equal(2, books.Count);
+            CheckAulenFormation(player);
         });
     }
 
@@ -465,6 +466,40 @@ public sealed class BossKitsTests
                 Assert.NotEmpty(entry.Object.Blob());
             }
         });
+    }
+
+    static void CheckAulenFormation(Player player)
+    {
+        const uint parentId = 0x500;
+        var skills = Game.SkillsFor(player);
+        var aulen = new SpawnedMonster("Aulen", new(10, 10, 0), 50, 0, 100)
+        {
+            Level = 68,
+            EncounterStats = new Dictionary<uint, int> { [Stat.NumberOfAdditionalTotemsAllowed] = 3 },
+        };
+        var formation = Assert.IsType<SkillCatalog.MonsterSummonInfo>(Game.MonsterTotemOf(skills, 5555, aulen.Level));
+        Assert.True(formation.FillTotemFormation);
+        var resolved = Game.ResolveMonsterSummon(player, aulen, formation);
+        Assert.Equal(4, resolved.Count);
+        Assert.Equal(4, resolved.Limit);
+        var variety = Assert.IsType<MonsterCatalog.Variety>(Game.Monsters.Find(resolved.Variety.ToString()));
+        var attack = new MonsterAttack(0x4000, formation.CastSeconds, 20, GameServer.Core.World.DamagePacket.Empty)
+        {
+            Summon = formation,
+        };
+        Assert.True(MonsterSkills.Usable(player, parentId, aulen, attack, 0));
+        for (uint i = 0; i < 4; i++)
+        {
+            var child = new SpawnedMonster("Ancestral Protector", new(10, 10, 0), 50, 0, 100) { Variety = variety };
+            Game.RegisterMonsterSummonLocked(child, parentId, aulen, resolved);
+            player.Area.Monsters.Add(parentId + i + 1, child);
+            Assert.Equal(i < 3, MonsterSkills.Usable(player, parentId, aulen, attack, 0));
+        }
+
+        var oak = new SpawnedMonster("Oak", new(10, 10, 0), 50, 0, 100) { Level = 68 };
+        var single = Assert.IsType<SkillCatalog.MonsterSummonInfo>(Game.MonsterTotemOf(skills, 5556, oak.Level));
+        Assert.False(single.FillTotemFormation);
+        Assert.Equal(1, Game.ResolveMonsterSummon(player, oak, single).Count);
     }
 
     /// <summary>Runs the body with the game module mounted on a connection of its own, as BossStageTests does.</summary>

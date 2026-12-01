@@ -74,18 +74,24 @@ public static partial class Game
     public static void UnhingedHitRecoveryLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
     {
         if (player.PlayerLife == 0) return;
-        var state = UnhingedAt(player, now);
-        if (!state.Exists || state.Enabled) return;
         int Get(uint key) => stats.GetValueOrDefault(key);
-        int percent = Get(SaneHitRecovery);
+        var state = UnhingedAt(player, now);
+        if (state.Exists && !state.Enabled)
+            BeginOneSecondHitRecovery(player, state.HitRecovery, now, Get(SaneHitRecovery), Get);
+        BeginOneSecondHitRecovery(player, player.HitRegenRecovery, now,
+            Get(Stat.VirtualRegeneratePctLifeOver1SecondWhenHit), Get);
+    }
+
+    static void BeginOneSecondHitRecovery(Player player, TimedLifeRecovery recovery, double now, int percent, Func<uint, int> get)
+    {
         if (percent <= 0) return;
-        bool oath = PanelStats.ZealotsOath(Get);
+        bool oath = PanelStats.ZealotsOath(get);
         uint pool = oath ? player.Pools.EnergyShield : player.PlayerMaxLife;
         double multiplier = oath
-            ? (PanelStats.LifeRegenerationBlocked(Get) || !EnergyShield.ConversionAllowed(Get) ? 0 : EnergyShield.RegenerationMultiplier(Get))
-            : PanelStats.LifeRegenerationMultiplier(Get);
+            ? (PanelStats.LifeRegenerationBlocked(get) || !EnergyShield.ConversionAllowed(get) ? 0 : EnergyShield.RegenerationMultiplier(get))
+            : PanelStats.LifeRegenerationMultiplier(get);
         double perSecond = pool * (double)percent / 100 * multiplier;
-        if (perSecond > 0) state.HitRecovery.Begin(now, 1, perSecond);
+        if (perSecond > 0) recovery.Begin(now, 1, perSecond);
     }
 
     public static bool UnhingedCorpseDestruction(Player player)
@@ -151,6 +157,28 @@ public static partial class Game
         player.ReleaseCorpseBody(id, m);
         foreach (var peer in player.Frames.Players()) peer.ReleaseCorpseBody(id, m);
         return !m.Ailments.Shattered;
+    }
+
+    /// <summary>The gore burst a corpse destroyed on hit kill leaves where it was, for as long as Deathrattle's corpse
+    /// explosion shows the same art (<see cref="CorpseExplosionAo"/>): without it the monster only vanished.</summary>
+    public static async Task SendDestroyedCorpseArt(Player player, (int X, int Y) at)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
+        uint effect = player.TakeObjectId();
+        if (!await SendWorldCreate(player, effect, () => InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                new EffectObject(at.X, at.Y, CorpseExplosionAo).Blob()),
+                $"0x02bb create effect 0x{effect:x} {CorpseExplosionAo} at ({at.X}, {at.Y}) (corpse destroyed on hit kill)",
+                wake: true, awaitBirth: false))
+            return;
+        var area = player.Area;
+        SendAfter(player, CorpseExplosionArtMs / 1000.0, async () =>
+        {
+            if (!CurrentGameWork) return;
+            if (!player.Closed && !player.LeavingArea) { await SendWorldRemoval(player, effect, null); return; }
+            var remove = InstanceProtocol.RemoveObject(effect);
+            if (area.Owned) area.Delta.RemoveSharedObject(effect, remove);
+            else area.Objects.RecordDirect(effect, remove, AreaDelta.Kind.Remove, player);
+        });
     }
 
     public static Task PublishUnhingedCorpseDestruction(Player player, uint id, SpawnedMonster m, bool committed)

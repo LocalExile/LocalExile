@@ -635,21 +635,40 @@ public sealed class ExpeditionTests
         uint expectedReroll = ExpeditionTables.RewardsFor(Program.Items).Rerolls[1]!.Hash;
         Assert.Contains(items, i => i.TypeHash == expectedReroll && i.StackSize > 0);
 
-        // Verify artifact credit and 0x0017 chat notification path.
+        // Verify native artifact credit emits S→C 0x028a (balance array) + S→C 0x028b (auto-loot popup), with zero 0x0017 chat spam.
         var packets = new List<byte[]>();
         var previousOutgoing = Program.Outgoing;
         Program.Outgoing = (owner, bytes) => { if (ReferenceEquals(owner, player)) lock (packets) packets.Add(bytes); };
         try
         {
-            ExpeditionArtifacts.Credit(player, artifacts);
-            await ExpeditionEncounter.NotifyArtifactsCreditedAsync(player, artifacts);
-            Assert.Contains(packets, b =>
+            await ExpeditionLocker.AwardArtifactsAsync(player, artifacts, (321, 654));
+
+            var balancesPkt = Assert.Single(packets, b => b.Length == 34 && b[0] == 0x02 && b[1] == 0x8a);
+            foreach (var (hash, count) in artifacts)
             {
-                if (b.Length < 6 || b[0] != 0x00 || b[1] != 0x17) return false;
-                var r = new GameServer.Core.Protocol.Login.LoginReader(b[2..]);
-                _ = r.WStr();
-                return r.WStr().StartsWith("Collected Expedition artifacts:", StringComparison.Ordinal);
-            });
+                var meta = ExpeditionLocker.CurrencyOf(hash);
+                Assert.NotNull(meta);
+                Assert.Equal((ushort)ExpeditionArtifacts.Balance(player, hash),
+                    BinaryPrimitives.ReadUInt16LittleEndian(balancesPkt.AsSpan(2 + meta.Value.BalanceSlot * 2)));
+                Assert.True(ExpeditionArtifacts.Balance(player, hash) >= count);
+            }
+
+            var popupPkt = Assert.Single(packets, b => b.Length >= 12 && b[0] == 0x02 && b[1] == 0x8b);
+            ushort entryCount = BinaryPrimitives.ReadUInt16BigEndian(popupPkt.AsSpan(2));
+            Assert.Equal(artifacts.Count, entryCount);
+            Assert.Equal(12 + entryCount * 4, popupPkt.Length);
+            Assert.Equal(321, BinaryPrimitives.ReadInt32BigEndian(popupPkt.AsSpan(4 + entryCount * 4)));
+            Assert.Equal(654, BinaryPrimitives.ReadInt32BigEndian(popupPkt.AsSpan(8 + entryCount * 4)));
+            for (int i = 0; i < entryCount; i++)
+            {
+                byte row = popupPkt[4 + i * 4];
+                ushort qty = BinaryPrimitives.ReadUInt16LittleEndian(popupPkt.AsSpan(6 + i * 4));
+                var matched = ExpeditionLocker.CurrenciesByHash.Values.FirstOrDefault(m => m.CurrencyRow == row);
+                Assert.True(matched.TypeHash != 0);
+                Assert.Equal((ushort)artifacts[matched.TypeHash], qty);
+            }
+
+            Assert.DoesNotContain(packets, b => b.Length >= 2 && b[0] == 0x00 && b[1] == 0x17);
         }
         finally { Program.Outgoing = previousOutgoing; }
     }

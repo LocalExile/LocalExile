@@ -18,13 +18,18 @@ public static partial class Game
     const string AmuletEvasionCondition = "_if_amulet_has_evasion_mod";
     // The Evasion and Energy Shield Mastery's "while you have Energy Shield" (ItemConditionFlags sets it).
     public const string HaveEnergyShieldCondition = "_while_you_have_energy_shield";
+    const string NoGemsInBodyArmourCondition = "_while_no_gems_in_body_armour";
+    const string NoGemsInBootsCondition = "_while_no_gems_in_boots";
+    const string NoGemsInGlovesCondition = "_while_no_gems_in_gloves";
+    const string NoGemsInHelmetCondition = "_while_no_gems_in_helmet";
     public static readonly IReadOnlySet<string> NamedItemConditionSuffixes =
         new HashSet<string>(StringComparer.Ordinal)
         {
             BurningItemCondition, NoOtherLifeModifiersCondition, AllPiecesHaveArmour, AllPiecesHaveEvasion,
             ArmourAndEnergyShieldCondition, HelmetEvasionCondition, HelmetArmourCondition, NoBodyLifeModifiersCondition,
             StaffRedBlueCondition, MainHandRedGreenCondition, RingsEvasionCondition, AmuletEvasionCondition,
-            HaveEnergyShieldCondition,
+            HaveEnergyShieldCondition, NoGemsInBodyArmourCondition, NoGemsInBootsCondition, NoGemsInGlovesCondition,
+            NoGemsInHelmetCondition,
         };
 
     // Item records are immutable. Rechecking a condition does not need to recalculate their tooltip defences or tags.
@@ -61,7 +66,7 @@ public static partial class Game
         bool lifeModifier = false;
         WornItemFacts helmet = NoItem, body = NoItem, gloves = NoItem, boots = NoItem, amulet = NoItem,
             ring1 = NoItem, ring2 = NoItem;
-        Item? mainHand = null;
+        Item? helmetItem = null, bodyItem = null, glovesItem = null, bootsItem = null, mainHand = null;
         for (int i = 0; i < equipment.Count; i++)
         {
             var (row, worn) = equipment[i];
@@ -70,15 +75,22 @@ public static partial class Game
             if (row != PlayerInventories.BodyArmour) lifeModifier |= facts.LifeModifier;
             switch (row)
             {
-                case PlayerInventories.Helmet: helmet = facts; break;
-                case PlayerInventories.BodyArmour: body = facts; break;
-                case PlayerInventories.Gloves: gloves = facts; break;
-                case PlayerInventories.Boots: boots = facts; break;
+                case PlayerInventories.Helmet: helmet = facts; helmetItem = worn.Item; break;
+                case PlayerInventories.BodyArmour: body = facts; bodyItem = worn.Item; break;
+                case PlayerInventories.Gloves: gloves = facts; glovesItem = worn.Item; break;
+                case PlayerInventories.Boots: boots = facts; bootsItem = worn.Item; break;
                 case PlayerInventories.Amulet: amulet = facts; break;
                 case PlayerInventories.Ring1: ring1 = facts; break;
                 case PlayerInventories.Ring2: ring2 = facts; break;
                 case PlayerInventories.Weapon1: mainHand = worn.Item; break;
             }
+        }
+        static bool NoGems(Item? item)
+        {
+            if (item is null) return false;
+            for (int i = 0; i < item.Sockets.Count; i++)
+                if (item.Sockets[i].Gem is not null) return false;
+            return true;
         }
         bool Sockets(SocketColour a, SocketColour b)
         {
@@ -104,6 +116,10 @@ public static partial class Game
             (StaffRedBlueCondition, staff && Sockets(SocketColour.Red, SocketColour.Blue)),
             (MainHandRedGreenCondition, Sockets(SocketColour.Red, SocketColour.Green)),
             (RingsEvasionCondition, ring1.EvasionModifier && ring2.EvasionModifier),
-            (AmuletEvasionCondition, amulet.EvasionModifier));
+            (AmuletEvasionCondition, amulet.EvasionModifier),
+            (NoGemsInBodyArmourCondition, NoGems(bodyItem)),
+            (NoGemsInBootsCondition, NoGems(bootsItem)),
+            (NoGemsInGlovesCondition, NoGems(glovesItem)),
+            (NoGemsInHelmetCondition, NoGems(helmetItem)));
     }
 }

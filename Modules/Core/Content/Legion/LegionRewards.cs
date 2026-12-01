@@ -220,7 +220,8 @@ static class LegionRewards
 
     static bool Eligible(string kind, ItemCatalog.BaseType t, IReadOnlySet<int>? gems) => kind switch
     {
-        "gems" => gems!.Contains(t.Row) || t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal),
+        "gems" => t.Id != "Metadata/Items/Gems/SkillGemVaalPortal"
+            && (gems!.Contains(t.Row) || t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)),
         "abyss" => AbyssItems.Any(a => t.Id.EndsWith(a.Id, StringComparison.Ordinal)),
         "harbinger" => HarbingerItems.Any(h => t.Id.EndsWith(h.Id, StringComparison.Ordinal)),
         "breach" => t.Id.Contains("/Currency/CurrencyBreach", StringComparison.Ordinal) && (t.Id.EndsWith("Shard", StringComparison.Ordinal) || t.Id.Contains("UpgradeUnique", StringComparison.Ordinal)),

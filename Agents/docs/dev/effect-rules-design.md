@@ -150,8 +150,9 @@ Each step is its own pull request with its tests.
    and the event's stats and weapon are still read when the charge queue rolls. Charges a cursed enemy or a nearby ally
    grants, and those taken from the player, stay C# until step 2.
 2. Recover, debuff, ailment and remove actions, with the on-kill and on-block recovery.
-   Player flat Life, Mana and Energy Shield gained on kill use rules. Per-level, percentage and conditional recovery
-   on kill, and recovery on block, still use their existing C# sources.
+   Flat, per-level and percentage recovery on player kill use rules for Life, Mana and Energy Shield.
+   Recovery from ignited, chilled, shocked and frozen kills also uses rules. Poison, curse and Wither recovery,
+   separate losses on kill and recovery on block still use their C# sources.
 3. The triggered-skill pipeline, one source family at a time.
 4. Minions, monsters and totems as actors.
 5. Stat contributions, then tasks.

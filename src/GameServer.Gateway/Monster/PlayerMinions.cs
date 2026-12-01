@@ -77,6 +77,7 @@ public sealed class PlayerMinions
     public sealed record FlaskReward(MonsterRarity Rarity, IReadOnlyDictionary<uint, double>? CritGains = null)
     {
         public int KillChargesPct { get; init; }
+        public int KillGainIncrease { get; init; }
     }
     public readonly List<Output> OutputQueue = [];
     public readonly List<FlaskReward> FlaskRewards = [];

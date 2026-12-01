@@ -180,7 +180,10 @@ public static class BreachHub
             return;
         }
         if (AreaTransitionCatalog.HashOf(HubAreaId) is { } monastery && player.Layout.Hash != monastery)
-            await ChangeArea(player, new PendingTransfer(monastery, 0, false, AtSpawn: true), why);
+            await ChangeArea(player, new PendingTransfer(monastery, 0, false, AtSpawn: true)
+            {
+                TransitionType = InstanceTransfer.TransitionWaypoint,
+            }, why);
     }
 
     /// <summary>Unlocks the Monastery of the Keepers and Hideout Wombgift Locker on Breach/Hive completion.</summary>
@@ -454,9 +457,15 @@ public static class BreachHub
         // 1. Ailith Hideout: "Visit the Monastery" (NPCTalk 3822, GoToBrequelHub()).
         if (talk.Script.Contains("GoToBrequelHub", StringComparison.Ordinal))
         {
+            player.TalkingTo = 0;
+            player.InNpcTalk = false;
             WorldOf(player).NpcEndTalk();
             await modPlayer.Send(InstanceNpcs.Talk(0), $"0x0084 end Ailith chat (NPCTalk {talk.Row} GoToBrequelHub)");
-            await WorldOf(player).TravelTo(HubAreaId, "Ailith Visit the Monastery");
+            if (AreaTransitionCatalog.HashOf(HubAreaId) is { } monastery && player.Layout.Hash != monastery)
+                await ChangeArea(player, new PendingTransfer(monastery, 0, false, AtSpawn: true)
+                {
+                    TransitionType = InstanceTransfer.TransitionWaypoint,
+                }, "Ailith Visit the Monastery");
             return false;
         }
 

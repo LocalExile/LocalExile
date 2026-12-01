@@ -131,12 +131,16 @@ public static partial class Game
             var combined = MergeSkillStats(caster, own);
             int Get(uint stat) => GolemStat(combined, stat);
             int perMille = Get(Stat.CorpseExplosionMonsterLifePermillageFire);
-            // Some effects, including Royale Cremation, store the same base as a whole percent.
+            int chaosPct = minionExplosion ? 0 : Get(Stat.CorpseExplosionMonsterLifePctChaos);
+            // Some effects, including Royale Cremation, store the same base as a whole percent; Stalking Pustule deals chaos.
+            bool chaosExplosion = !minionExplosion && perMille == 0 && chaosPct > 0;
             double fraction = minionExplosion ? Get(Stat.SkillMinionExplosionLifePct) / 100d
-                : perMille != 0 ? perMille / 1000d : Get(Stat.CorpseExplosionMonsterLifePct) / 100d;
+                : perMille != 0 ? perMille / 1000d
+                : chaosExplosion ? chaosPct / 100d
+                : Get(Stat.CorpseExplosionMonsterLifePct) / 100d;
             double basis = life * fraction;
             if (basis <= 0) return;
-            var packet = DamagePacket.Of(DamageType.Fire, basis, basis);
+            var packet = DamagePacket.Of(chaosExplosion ? DamageType.Chaos : DamageType.Fire, basis, basis);
             var conversion = DamageStats.Conversion(combined, Stats, attack: null);
             var modifiers = supported.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value)).ToList();
             var types = Supports.Of(supported.Effect)?.Types.ToHashSet() ?? [];

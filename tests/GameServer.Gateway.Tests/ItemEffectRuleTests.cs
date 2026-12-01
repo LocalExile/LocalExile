@@ -6,7 +6,7 @@ namespace GameServer.Gateway.Tests;
 public sealed class ItemEffectRuleTests
 {
     [Fact]
-    public void A_world_reload_changes_flat_kill_recovery_on_the_next_stat_frame()
+    public void A_world_reload_changes_kill_recovery_on_the_next_stat_frame()
     {
         ChargeWorldRuleTests.InTestWorld(edit =>
         {
@@ -15,33 +15,77 @@ public sealed class ItemEffectRuleTests
             battle.StatOverrides[Stat.BaseLifeGainedOnEnemyDeath] = 7;
             battle.StatOverrides[Stat.BaseManaGainedOnEnemyDeath] = 11;
             battle.StatOverrides[Stat.BaseEnergyShieldGainedOnEnemyDeath] = 13;
+            battle.StatOverrides[Stat.LifeGainedOnEnemyDeathPerLevel] = 1;
+            battle.StatOverrides[Stat.ManaGainedOnEnemyDeathPerLevel] = 2;
+            battle.StatOverrides[Stat.EnergyShieldGainedOnEnemyDeathPerLevel] = 3;
+            battle.StatOverrides[Stat.RecoverPctMaximumLifeOnKill] = 4;
+            battle.StatOverrides[Stat.RecoverPctMaximumManaOnKill] = 5;
+            battle.StatOverrides[Stat.MaximumManaPctGainedOnKill] = 6;
+            battle.StatOverrides[Stat.RecoverEnergyShieldPctOnKill] = 7;
+            battle.StatOverrides[Stat.LifeGainedOnKillingIgnitedEnemies] = 17;
+            battle.StatOverrides[Stat.RecoverPctMaximumLifeOnKillingChilledEnemy] = 2;
+            battle.StatOverrides[Stat.GainXEnergyShieldOnKillingShockedEnemy] = 19;
+            battle.StatOverrides[Stat.RecoverXManaOnKillingFrozenEnemy] = 23;
             var updates = new PlayerUpdatesState(Game.CombatLifetime!, Game.PlayerUpdatesSchedule);
             player.Connection.PlayerSent = true;
             player.PlayerUpdatesState = updates;
             Assert.True(player.PlayerUpdatesWorker.TryStart(player, updates.Rules, null, updates, out updates.Generation));
 
-            void Check((int Life, int Mana, int EnergyShield) expected)
+            var original = new KillRecovery(107, 4, 211, 11, 313, 7) { When = new(17, 2, 19, 23) };
+            void Check(KillRecovery expected)
             {
                 Game.StepPlayerStats(player);
-                var amounts = Game.LeechOf(player).OnKill;
-                Assert.Equal(ItemEffectRules.Enabled ? expected : (7, 11, 13), (amounts.Life, amounts.Mana, amounts.EnergyShield));
+                Assert.Equal(ItemEffectRules.Enabled ? expected : original, Game.LeechOf(player).OnKill);
             }
 
             try
             {
-                Check((7, 11, 13));
-                edit("""UPDATE fx_rule_do SET args = '{"pool":"mana"}' WHERE rule = 'flat_energy_shield_on_kill';""");
-                Check((7, 24, 0));
-                edit("UPDATE fx_rules SET enabled = 0 WHERE id = 'flat_mana_on_kill';");
-                Check((7, 13, 0));
+                Check(original);
+                edit("""
+                    UPDATE fx_rule_do SET args = '{"pool":"mana"}' WHERE rule = 'flat_energy_shield_on_kill';
+                    UPDATE fx_rule_do SET args = '{"pool":"life","of":"maximum"}' WHERE rule = 'percent_mana_on_kill';
+                    """);
+                var redirected = original with { LifePct = 9, Mana = 224, ManaPct = 6, EnergyShield = 300 };
+                Check(redirected);
+                edit("UPDATE fx_rules SET enabled = 0 WHERE id IN ('flat_mana_on_kill', 'mana_on_kill_per_level');");
+                var disabled = redirected with { Mana = 13 };
+                Check(disabled);
+
+                edit("UPDATE fx_rule_sources SET key = 'base_mana_gained_on_enemy_death' WHERE rule = 'mana_on_frozen_kill';");
+                disabled = disabled with { When = disabled.When with { FrozenMana = 11 } };
+                Check(disabled);
+                edit("UPDATE fx_rules SET enabled = 0 WHERE id = 'energy_shield_on_shocked_kill';");
+                disabled = disabled with { When = disabled.When with { ShockedEnergyShield = 0 } };
+                Check(disabled);
+                edit("""
+                    UPDATE fx_rules SET enabled = 0 WHERE id IN ('life_on_ignited_kill', 'percent_life_on_chilled_kill');
+                    INSERT INTO fx_rule_sources (rule, ord, kind, key)
+                    VALUES ('mana_on_frozen_kill', 1, 'stat', 'recover_X_mana_on_killing_frozen_enemy');
+                    """);
+                disabled = disabled with { When = new(0, 0, 0, 34) };
+                Check(disabled);
 
                 using var validation = GameData.Validating.Add("Game", ItemEffectRules.Validate);
                 var active = GameData.Current;
+                var flat = Assert.Single(active.FxRules, row => row.Id == "flat_life_on_kill");
+                var perLevel = Assert.Single(active.FxRules, row => row.Id == "life_on_kill_per_level");
+                Assert.Throws<InvalidDataException>(() => ItemEffectRules.Validate(active with
+                    { FxRules = [flat, perLevel with { Sources = flat.Sources }] }));
                 Assert.Throws<InvalidDataException>(() => edit("""
-                    UPDATE fx_rule_do SET args = '{"pool":"rage"}' WHERE rule = 'flat_energy_shield_on_kill';
+                    UPDATE fx_rule_do SET args = '{"pool":"rage"}' WHERE rule = 'life_on_kill_per_level';
                     """));
                 Assert.Same(active, GameData.Current);
-                Check((7, 13, 0));
+                Assert.Throws<InvalidDataException>(() => edit("""
+                    UPDATE fx_rule_do SET args = '{"pool":"life","of":"maximum"}' WHERE rule = 'life_on_kill_per_level';
+                    """));
+                Assert.Same(active, GameData.Current);
+                var error = Assert.Throws<InvalidDataException>(() => edit("""
+                    UPDATE fx_rule_do SET args = '{"pool":"life"}' WHERE rule = 'life_on_kill_per_level';
+                    UPDATE fx_rule_if SET condition = 'enemy_ignited_at_death' WHERE rule = 'mana_on_frozen_kill';
+                    """));
+                Assert.Contains("mana_on_frozen_kill", error.Message);
+                Assert.Same(active, GameData.Current);
+                Check(disabled);
             }
             finally { player.RetirePlayerUpdates(); }
         });

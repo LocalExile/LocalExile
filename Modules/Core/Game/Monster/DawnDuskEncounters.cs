@@ -43,7 +43,8 @@ public static class DawnDuskEncounters
 
     static readonly RuleTable<InstanceState, DawnFight> DawnFights = new();
     static readonly RuleTable<InstanceState, DuskFight> DuskFights = new();
-    static readonly RuleTable<Player, ArenaHazards.Exposure> ColdGroundExposures = new();
+    static readonly RuleTable<Player, object> ColdGroundHolders = new();
+    const ushort ChilledGroundBuff = 168;
 
     public static async Task Tick(Player player)
     {
@@ -87,11 +88,8 @@ public static class DawnDuskEncounters
         finally { fight.Gate.Release(); }
     }
 
-    public static Task Leaving(Player player)
-    {
-        if (ColdGroundExposures.TryGetValue(player, out var exp)) exp.Last = double.NaN;
-        return Task.CompletedTask;
-    }
+    public static Task Leaving(Player player) => ColdGroundHolders.TryGetValue(player, out var holder)
+        ? ReleasePlayerDebuff(player, holder) : Task.CompletedTask;
 
     public static IDisposable CleanupOnUnload() => new Cleanup();
     sealed class Cleanup : IDisposable
@@ -100,7 +98,8 @@ public static class DawnDuskEncounters
         {
             foreach (var p in DawnFights) p.Value.Stop();
             foreach (var p in DuskFights) p.Value.Stop();
-            foreach (var p in ColdGroundExposures) p.Value.Last = double.NaN;
+            foreach (var (player, holder) in ColdGroundHolders)
+                _ = ReleasePlayerDebuff(player, holder);
         }
     }
 
@@ -365,20 +364,18 @@ public static class DawnDuskEncounters
             coldGround.RemoveAll(c => now >= c.Ends);
 
             var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == Dusk);
-            if (entry.Value is not { } boss) return;
-            bossId = entry.Key;
-
-            if (!Alive(boss))
+            if (entry.Value is not { } boss || !Alive(boss))
             {
                 if (!cleaned) await Cleanup(runner);
                 return;
             }
+            bossId = entry.Key;
 
             var pos = boss.Walk.Position(now);
             var target = NearestLivingTarget(runner, pos, now, maxRange: 135, awakeId: bossId);
             if (target is null)
             {
-                ResetColdExposures(runner);
+                await ClearColdGround(runner);
                 return;
             }
 
@@ -413,7 +410,7 @@ public static class DawnDuskEncounters
             }
 
             await StepGlaives(runner, boss, now);
-            await StepColdGround(runner, boss, now);
+            await StepColdGround(runner, now);
 
             if (!CanAct(boss, now)) return;
 
@@ -486,19 +483,27 @@ public static class DawnDuskEncounters
             // ColdFlameDashDusk[4978] reposition + chilled ground trail
             if (now >= nextDashAt)
             {
+                const int dashEffect = 4978;
                 nextDashAt = now + 8.0;
                 double escapeAngle = Math.Atan2(pos.Y - aim.Y, pos.X - aim.X) + (AreaRng(runner).NextDouble() - 0.5) * 1.4;
                 var dest = RingSpot(runner, aim, escapeAngle, 28);
-                if (await CastAction(runner, bossId, boss, 4978, dest, 0.85, now, "[Dusk] Cold Flame Dash") is not null)
+                if (await CastAction(runner, bossId, boss, dashEffect, dest, 0.85, now, "[Dusk] Cold Flame Dash") is { } gen)
                 {
+                    var native = GolemData.Skill(SkillsFor(runner), dashEffect, boss.Level);
+                    int hitRadius = native.Stats.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius);
+                    var hit = BossKits.AttackFor(runner, boss.Variety!, boss.Level, dashEffect, SkillIdFor(boss, dashEffect))
+                        with { Spell = true, Effect = dashEffect };
+                    hits.Add(new(now + .75, bossId, boss, dest, hitRadius > 0 ? hitRadius : 8.5, hit, gen));
+                    int durationMs = native.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration);
+                    double expires = now + (durationMs > 0 ? durationMs / 1000d : 4);
                     for (int s = 0; s <= 2; s++)
                     {
                         double t = s / 2.0;
                         var pt = WalkableNear(runner, (
                             (int)Math.Round(pos.X + (dest.X - pos.X) * t),
                             (int)Math.Round(pos.Y + (dest.Y - pos.Y) * t)));
-                        await SpawnTimedEffect(runner, effects, pt, ColdDashArt, now + 6.0, scale: 1.0f);
-                        coldGround.Add(new(pt, now + 6.0, 8.5));
+                        await SpawnTimedEffect(runner, effects, pt, ColdDashArt, expires, scale: 1.0f);
+                        coldGround.Add(new(pt, expires, 8.5));
                     }
                     boss.Walk.Teleport(dest.X, dest.Y, now);
                     await SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, dest.X, dest.Y), null);
@@ -540,30 +545,35 @@ public static class DawnDuskEncounters
             }
         }
 
-        async Task StepColdGround(Player runner, SpawnedMonster boss, double now)
+        async Task StepColdGround(Player runner, double now)
         {
-            if (coldGround.Count == 0)
+            foreach (var p in ActivePlayers(runner))
             {
-                ResetColdExposures(runner);
-                return;
-            }
-            var (min, max) = Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (28, 38);
-            double dps = (min + max) * 0.4;
-            foreach (var p in ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)))
-            {
-                var exp = ColdGroundExposures.GetValue(p, _ => new());
-                await ArenaHazards.Ground(p, exp, now, (at, _) =>
-                    coldGround.Any(c => Distance(at, c.At) <= c.Radius)
-                        ? DamagePacket.Of(DamageType.Cold, dps, dps)
-                        : DamagePacket.Empty,
-                    () => !stopped && Alive(boss));
+                if (p.PlayerLife == 0 || p.Paused || InGracePeriod(p)
+                    || !coldGround.Any(c => Distance(p.Walk.Position(now), c.At) <= c.Radius))
+                {
+                    await Leaving(p);
+                    continue;
+                }
+                var stats = PlayerStatValues(p);
+                if (UnaffectedByGround(p).Chilled || stats.GetValueOrDefault(Stat.CannotBeChilled) != 0
+                    || stats.GetValueOrDefault(Stat.ImmuneToChill) != 0)
+                {
+                    await Leaving(p);
+                    continue;
+                }
+                int slow = (int)Math.Clamp(10 * (1 + (stats.GetValueOrDefault(Stat.ChilledGroundEffectOnSelfPlusPct)
+                    + (long)stats.GetValueOrDefault(Stat.ChillEffectivenessOnSelfPlusPct)) / 100d), 0, 30);
+                var holder = ColdGroundHolders.GetValue(p, _ => new());
+                await HoldPlayerDebuff(p, holder, ChilledGroundBuff, bossId,
+                    new Dictionary<uint, int> { [Stat.ActionSpeedMinusPctFromChill] = slow });
             }
         }
 
-        static void ResetColdExposures(Player runner)
+        static async Task ClearColdGround(Player runner)
         {
             foreach (var p in ActivePlayers(runner))
-                if (ColdGroundExposures.TryGetValue(p, out var exp)) exp.Last = double.NaN;
+                await Leaving(p);
         }
 
         async Task Cleanup(Player runner)
@@ -572,9 +582,9 @@ public static class DawnDuskEncounters
             glaives.Clear();
             coldGround.Clear();
             hits.Clear();
-            ResetColdExposures(runner);
+            await ClearColdGround(runner);
             await ClearAllEffects(runner, effects);
-            Console.WriteLine("[gateway] Dusk defeated; glaives and hazards cleared");
+            Console.WriteLine("[gateway] Dusk is no longer active; glaives and hazards cleared");
         }
     }
 }

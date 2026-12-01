@@ -38,6 +38,7 @@ public static partial class Game
             PlayerInventories.InventoryId(PlayerInventories.Flask), flask.Id), $"0x0263 flask {slot} used (native use sound)"));
         double now = AreaTime(player);
         QueueMapFlaskMeteor(player, now);
+        TriggerTauntingContraptionOnFlaskUseLocked(player, now);
         QueueWrithingWorms(player, local.GetValueOrDefault(Stat.LocalNumberOfBloodwormsToSpawnOnFlaskUse), now);
         TryRestoreBrokenWard(player, now, character(Stat.WardPctChanceToRestoreOnFlaskUse), AreaRng(player));
         if (appliesToPlayer) ProtectFlaskMovementDebuffsLocked(player, local, now);
@@ -101,7 +102,8 @@ public static partial class Game
         ApplyConditionalFlaskAilmentProtectionLocked(player, local, now);
         bool hadRecoveryFlask = player.FlaskEffects.Any;
         if (recovery.ExtraLife > 0)
-            player.FlaskEffects.Start(new((byte)slot, 0, 0, recovery.ExtraLife / FlaskRecovery.ExtraLifeSeconds, 0, now, now + FlaskRecovery.ExtraLifeSeconds)
+            player.FlaskEffects.Start(new((byte)slot, 0, 0, recovery.ExtraLife / FlaskRecovery.ExtraLifeSeconds, 0, now, now + FlaskRecovery.ExtraLifeSeconds,
+                LifeStays: recovery.LifeStaysAtFull)
                 { ItemId = flask.Id });
         var effects = Flasks.RecoveryEffects(recovery, (byte)slot, now, () => player.NextBuff++, FlaskEffectLifeBuffRow, FlaskEffectManaBuffRow, flask.Id);
         int recoveryAtEnd = local.GetValueOrDefault(Stat.LocalUniqueFlaskRecoverPctMaximumLifeWhenEffectReachesDuration);
@@ -190,6 +192,15 @@ public static partial class Game
         local.GetValueOrDefault(Stat.LocalFlaskDispelsBurningAndIgniteImmunityDuringEffect) != 0
         || local.GetValueOrDefault(Stat.LocalFlaskIgniteImmunityIfIgnitedAndRemoveBurning) != 0
         || local.GetValueOrDefault(Stat.LocalFlaskIgniteImmunityIfIgnitedAndRemoveBurningS) > 0;
+
+    static void ApplyFlaskUseHinderLocked(Player player, double now)
+    {
+        int milliseconds = PlayerStatValues(player).GetValueOrDefault(Stat.HinderedMsOnFlaskUse);
+        if (milliseconds <= 0 || FlaskMovementImmune(player, HinderedBuffRow, now)) return;
+        // Payment and the flask's cleansing/immunity precede this new application.
+        _ = AreaFrames.Start(() => AddPlayerDebuff(player, HinderedBuffRow, player.Id,
+            new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -50 }, milliseconds / 1000d));
+    }
 
     static void ApplyEquipmentFlaskUseEffectsLocked(Player player, double now)
     {

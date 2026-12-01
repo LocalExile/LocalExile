@@ -134,22 +134,32 @@ public static class VoidbornReliquary
             oldId = chest.Id;
             chest.Id = player.TakeObjectId();
         }
+        var targetInstance = player.Instance;
+        var targetArea = player.Area;
         await SendWorldRecord(player, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, 0, 1),
             $"0x02bc Voidborn Relic Vault 0x{oldId:x} opens");
-        await SendWorldRemoval(player, oldId, null);
-        if (QuestObjectTypes.Find(ChestPath) is { } info)
-            await SendChest(player, info, chest, "opened");
+        await AreaDelay(player, 0.8);
+        bool stillHere = CurrentGameWork && !player.Closed && !player.LeavingArea
+            && ReferenceEquals(player.Instance, targetInstance) && ReferenceEquals(player.Area, targetArea);
+        if (stillHere)
+        {
+            await SendWorldRemoval(player, oldId, null);
+            if (QuestObjectTypes.Find(ChestPath) is { } info)
+                await SendChest(player, info, chest, "opened");
+        }
+        if (!ReferenceEquals(player.Instance, targetInstance)) return true;
         var random = AreaRng(player);
         if (Roll(random) is not { } outcome || Create(player, outcome, random) is not { } item)
         {
             Console.WriteLine($"[voidborn] {player.Connection.Remote} Relic Vault opened: no reward ({_outcomes.Count} outcomes in world.db)");
-            await PlayerOf(player).Tell("The Relic Vault is empty: the Voidborn outcomes are missing from world.db.");
+            if (stillHere) await PlayerOf(player).Tell("The Relic Vault is empty: the Voidborn outcomes are missing from world.db.");
             return true;
         }
         var at = player.Layout.Near((chest.X + 1, chest.Y + 1));
         var ground = new WorldItemObject(at.X, at.Y, item);
-        uint id = player.Instance.Ground.Add(ground, player);
-        await SendGroundItem(player, id, ground, $"Voidborn Reliquary reward {outcome.Reward} (foil {outcome.Foil})", justDropped: true);
+        uint id = targetInstance.Ground.Add(ground, player);
+        if (stillHere)
+            await SendGroundItem(player, id, ground, $"Voidborn Reliquary reward {outcome.Reward} (foil {outcome.Foil})", justDropped: true);
         Console.WriteLine($"[voidborn] {player.Connection.Remote} Relic Vault opened: {outcome.Reward} (foil {outcome.Foil}) at ({at.X}, {at.Y})");
         return true;
     }

@@ -12,7 +12,8 @@ public static partial class Game
         internal void ScheduleTimedAreaSpell(
             (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             (int X, int Y) aim, uint target, double windup, ushort sequence, Func<bool> commit,
-            SkillCriticalRoll? critical, SacrificeUse sacrifice, double more, int repeat, (int X, int Y)? origin = null)
+            SkillCriticalRoll? critical, SacrificeUse sacrifice, double more, int repeat, (int X, int Y)? origin = null,
+            bool allowDead = false)
         {
             var intensity = CastingIntensity(Player, gem.Id);
             double beidatMore = CastingBeidatSpell(Player, gem.Id)?.More ?? 1;
@@ -20,7 +21,7 @@ public static partial class Game
             string? effect = SkillsFor(Player).EffectId(gem.Effect);
             var lifetime = CombatLifetime;
             var sourceLifetime = CaptureGemSourceLifetimeLocked(Player, gem.Id, gem.Effect);
-            bool Current() => Active && ReferenceEquals(lifetime, CombatLifetime) && Player.PlayerLife > 0
+            bool Current() => Active && ReferenceEquals(lifetime, CombatLifetime) && (allowDead || Player.PlayerLife > 0)
                 && sourceLifetime is not null && Player.GemSourceLifetimes.IsCurrent(sourceLifetime)
                 && sacrifice.Current && SameTriggerSource(source, SupportedSkill(Player, gem.Id));
             long release = Math.Max(Runtime.Now, ProjectileRuntime.Time(AreaTime(Player))) + ProjectileRuntime.Time(windup);

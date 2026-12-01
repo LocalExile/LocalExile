@@ -304,6 +304,21 @@ public static class InstanceNpcs
     /// </summary>
     public static byte[] TextAudio(uint objectId, ushort npcRow, ushort textAudioRow, uint delayMs = 0) =>
         new LoginWriter().U16(TextAudioId).U32(objectId).U32(0).U16(0).U16(npcRow).U16(textAudioRow).U32(delayMs).U8(0).U8(0).ToArray();
+
+    public const ushort ConversationId = 0x01c8, VendorDialogueStateId = 0x02af;
+
+    /// <summary>S→C 0x01c8 (world group, vtable 0x1435e8588, read 0x1421cc110, handler 0x14218df09 → 0x1415a83e0):
+    /// plays a multi-NPC scripted <c>Data/NPCConversations.dat</c> conversation (0-based row) among the listed participant entity IDs.</summary>
+    public static byte[] Conversation(uint objectId, IReadOnlyList<uint> participants, ushort conversationRow, byte trailing = 0)
+    {
+        var w = new LoginWriter().U16(ConversationId).U32(objectId).U32(0).U16(0).U16((ushort)participants.Count);
+        foreach (uint p in participants) w.U32(p);
+        return w.U16(conversationRow).U8(trailing).ToArray();
+    }
+
+    /// <summary>S→C 0x02af (instance group, vtable 0x1435c9fd8, read 0x141f98260, handler 0x14215b0b3 → instance+0xc5d0 / 0x141640831):
+    /// updates client <c>Data/NPCVendorDialogue.dat</c> / proximity-trigger dialogue state.</summary>
+    public static byte[] VendorDialogueState(bool enabled) => [0x02, 0xaf, (byte)(enabled ? 1 : 0)];
 }
 
 /// <summary>

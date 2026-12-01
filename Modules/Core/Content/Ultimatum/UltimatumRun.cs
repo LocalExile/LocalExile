@@ -73,6 +73,12 @@ public sealed class UltimatumRun
         return Ready;
     }
 
+    public void AddEnemies(IEnumerable<uint> ids)
+    {
+        if (Current != Stage.Fighting || Ready) return;
+        living.UnionWith(ids);
+    }
+
     public void CancelBuild()
     {
         if (Current != Stage.Building) return;

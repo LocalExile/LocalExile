@@ -332,6 +332,8 @@ public static partial class Game
         player.Degens.Set(buff, DamageType.Physical, rate);
     }
 
+    static double BloodRageDegen(Player player) =>
+        SelfBuffs.TryGetValue(player, out var buffs) && buffs.BloodRage is { } rage ? player.Degens[rage] : 0;
     static void QueueBloodRageOnKillLocked(Player player, SpawnedMonster victim, EquipmentKillSource[] sources)
     {
         if (sources.Length == 0 || KingInMists.IsFetish(victim.Variety)) return;

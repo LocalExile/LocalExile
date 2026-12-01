@@ -15,6 +15,15 @@ static class VendorsFeature
     {
         if (!CampaignLilly(npc.Npc.Id) || LeagueFor(player).HardMode || player.Character.LeagueQuestFlags.Contains(LillyGemShopLeagueFlag)) return false;
         var flags = player.Character.QuestFlagsSnapshot();
+        // Epilogue Lilly (NPC row 313/314) has no Virtue Gems NPCTalk intro row (row 1503 Purchase Items still requires
+        // LQF 1163), and characters that already hold UnlockedLillyGemShop need LQF 1163 synced immediately.
+        if (npc.Npc.Row is 313 or 314
+            || npc.Npc.Id is "Metadata/NPC/Epilogue/Lilly" or "Metadata/NPC/Epilogue/Lilly2"
+            || flags.Contains(GemVendorStock.LillyUnlock))
+        {
+            await SetLeagueQuestFlags(player, [LillyGemShopLeagueFlag]);
+            return false;
+        }
         // These rows have an account context, so the generic automatic-conversation selector leaves them to a module.
         var talk = Npcs.TalksOf(npc.Npc).FirstOrDefault(t => t.Introduction
             && t.StartFlag == GemVendorStock.LillyUnlock && t.Available(flags));
@@ -228,6 +237,9 @@ static class VendorsFeature
         Console.WriteLine($"[gateway] {player.Connection.Remote} vendor purchased and socketed {buy.OfferItemId} into item {buy.TargetItemId} socket {buy.Socket} from {shop.Npc.Npc.Name}; finite={finite}");
     }
 
+    internal static bool IsQuestItem(Player player, Item item) =>
+        item.Components.Contains("Quest") || ItemsFor(player).Stash.IsQuestItem(item.TypeHash);
+
     // An item goes into the sell offer (C→S 0xb2, or 0x2a on the offer inventory) from the inventory it is in (the cursor, or
     // the main inventory on a Ctrl-click); the NPC answers with one Scroll Fragment per offered item in its own offer. As in
     // the saved item and its inventory cell remain reserved until the sale ends (PlayerInventories.Offer).
@@ -236,7 +248,18 @@ static class VendorsFeature
         uint fromInventory, uint itemId, byte x, byte y, bool sendReward = true)
     {
         var items = ItemsOf(player);
-        if (PlayerInventories.Row(fromInventory) is not byte row || items.Offer(row, itemId, x, y, ShapeOf) is not var (waits, offered))
+        if (PlayerInventories.Row(fromInventory) is not byte row)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} sell offer: item {itemId} is not in inventory {fromInventory} (or no cell to wait in)");
+            return;
+        }
+        var candidate = items.Items(row).FirstOrDefault(i => i.Id == itemId);
+        if (candidate is not null && IsQuestItem(player, candidate.Item))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} sell offer refused: item {itemId} is a quest item");
+            return;
+        }
+        if (items.Offer(row, itemId, x, y, ShapeOf) is not var (waits, offered))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} sell offer: item {itemId} is not in inventory {fromInventory} (or no cell to wait in)");
             return;
@@ -325,6 +348,7 @@ static class VendorsFeature
         byte? row = PlayerInventories.Row(inventory);
         var it = row is byte r ? items.Items(r).FirstOrDefault(i => i.Id == itemId) : null;
         if (it is null || ShapeOf(it.Item) is not { } shape) { Console.WriteLine($"[gateway] {player.Connection.Remote} sell offer: item {itemId} not in inventory {inventory}"); return; }
+        if (IsQuestItem(player, it.Item)) { Console.WriteLine($"[gateway] {player.Connection.Remote} sell offer refused: item {itemId} is a quest item"); return; }
         List<(InventoryItem Item, PlayerInventories.Shape? Shape)> offered = [.. items.Offered().Select(o => (o, ShapeOf(o.Item)))];
         (byte X, byte Y)? cell = null;
         for (int x = 0; x + shape.Width <= NpcShops.Offer.Width && cell is null; x++)
@@ -351,7 +375,9 @@ static class VendorsFeature
             if (offered.Count == 0) { await CloseSale(player, accepted: false); return; }
             bool sameQuote = sale!.QuotedItems.Select(i => (i.Id, i.Item)).SequenceEqual(offered.Select(i => (i.Id, i.Item)));
             PlayerInventories.Stacking? added = null;
-            string? refused = sale.QuoteError ?? (!sameQuote ? "The offer has changed. Review the vendor's new offer before accepting." : null);
+            string? refused = sale.QuoteError
+                ?? (offered.Any(o => IsQuestItem(player, o.Item)) ? "Quest items cannot be sold to vendors." : null)
+                ?? (!sameQuote ? "The offer has changed. Review the vendor's new offer before accepting." : null);
             if (refused is null && (added = items.Sell(sale.QuotedRewards, ShapeOf)) is null)
                 refused = "Not enough room in your inventory for the complete vendor reward.";
             if (refused is not null)
@@ -402,8 +428,9 @@ static class VendorsFeature
         await Send(player, InstanceInventories.AddInventory(mine, NpcShops.Offer, NpcShops.Manager), $"0x00c0 sell offer {mine} (manager {NpcShops.Manager})");
         await Send(player, InstanceInventories.AddInventory(theirs, NpcShops.Offer, NpcShops.Manager), $"0x00c0 {npc.Npc.Name}'s offer {theirs} (manager {NpcShops.Manager})");
         player.InNpcTalk = false;
-        await Send(player, InstanceNpcs.TradeOpen(0, mine, theirs, InstanceNpcs.TradeActive | InstanceNpcs.TradeNoMouseOver, npc.Npc.Name, npc.Npc.Row),
-            $"0x00b8 open the sell window with {npc.Npc.Name} (offers {mine}, {theirs})");
+        int visualsRow = CharacterPlayerStats(player).GetValueOrDefault(Stat.MtxKrampusArmourAlternateTradeWindowVisuals) > 0 ? 1 : 0;
+        await Send(player, InstanceNpcs.TradeOpen(0, mine, theirs, InstanceNpcs.TradeActive | InstanceNpcs.TradeNoMouseOver, npc.Npc.Name, npc.Npc.Row, visualsRow),
+            $"0x00b8 open the sell window with {npc.Npc.Name} (offers {mine}, {theirs}, visuals {visualsRow})");
     }
 
     // Purchase Items: the NPC's stock as one shop tab (S→C 0xc0, inventory manager 1), then S→C 0x8c opens the buy window on it.

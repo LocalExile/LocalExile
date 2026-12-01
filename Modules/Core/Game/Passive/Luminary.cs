@@ -296,6 +296,7 @@ public static partial class Game
 
         if (distance > attack.Range + LivingCollision.Size(comp.Monster))
         {
+            if (MonsterImmobile(enemy)) return false;
             double factor = distance > 0 ? Math.Max(1, attack.Range - 1) / distance : 0;
             var aim = ((int)Math.Round(to.X + (here.X - to.X) * factor), (int)Math.Round(to.Y + (here.Y - to.Y) * factor));
             if (enemy.LastTarget is { } old && (Dist(old, to) < 5 || Dist(old, aim) < 5) && now < enemy.Walk.ArrivesAt) return true;
@@ -333,6 +334,7 @@ public static partial class Game
             || !CompanionAliveInArea(player, hit.Target))
             return null;
         double now = LockstepOrderStart(player, AreaTime(player));
+        if (!MonsterSummonMayAct(player, hit.Monster, now)) return null;
         var from = hit.Monster.Walk.Position(now);
         var to = hit.Target.Monster.Walk.Position(now);
         hit.Started = true;
@@ -349,7 +351,8 @@ public static partial class Game
         foreach (var hit in list.ToArray())
         {
             if (player.Area.Monsters.GetValueOrDefault(hit.Enemy) != hit.Monster || hit.Monster.Dead
-                || hit.Monster.ActionGeneration != hit.Generation || !CompanionAliveInArea(player, hit.Target))
+                || hit.Monster.ActionGeneration != hit.Generation || !CompanionAliveInArea(player, hit.Target)
+                || !MonsterSummonMayAct(player, hit.Monster, now))
             {
                 list.Remove(hit);
                 if (hit.Monster.ActionGeneration == hit.Generation && double.IsPositiveInfinity(hit.Monster.BusyUntil))
@@ -410,9 +413,9 @@ public static partial class Game
             }
             return false;
         }
-        var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, random).Roll(random),
+        var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, random, !attack.Spell && !attack.Secondary).Roll(random),
             m.Life, m.MaxLife, random, out bool critical, now: now,
-            cannotCrit: VaalOversoul.CannotCrit(source, attack), additionalCritical: BrittleCriticalChance(m, now))
+            cannotCrit: MonsterAttackCannotCrit(player, source, attack), additionalCritical: BrittleCriticalChance(m, now))
             .Scale(SappedDamageFactor(source, now) * SigilEnemyDamageFactor(player, source, now));
         double total = 0;
         var mitigated = DamagePacket.Empty;
@@ -463,6 +466,7 @@ public static partial class Game
                 player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
             }
         }
+        EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
         var from = source.Walk.Position(now);
         var to = m.Walk.Position(now);
         player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionHit(attacker, 0xffff, comp.EntityId,

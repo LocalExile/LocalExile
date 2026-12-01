@@ -48,8 +48,11 @@ public sealed class BreachFortress
     /// <summary>The escape's burning pulse: a fire hit of this share of the player's maximum life, each pulse, through
     /// their resistances ("continuous pulses of damage", PoE Vault). ESTIMATED.</summary>
     const double EscapePulseLifeShare = 0.15;
-    /// <summary>How often Ailith's pulse goes out in the escape: at 2 s it repeated too fast (live 2026-11-30). ESTIMATED.</summary>
-    const double EscapePulseSeconds = 5.0;
+    /// <summary>How often Ailith's pulse goes out in the escape: 2 s was too fast and 5 s too slow (live 2026-11-30). ESTIMATED.</summary>
+    const double EscapePulseSeconds = 3.0;
+    /// <summary>How many blasts each pulse scatters over the Fortress's walkable cells, besides the core and every player
+    /// inside: the core's blast alone never reached the far corridors (live 2026-11-30). ESTIMATED.</summary>
+    const int EscapeBlastsPerPulse = 12;
     /// <summary>SoundEffects rows: BreachBombSucceed (the defence won), BreachBombFail (lost).</summary>
     const ushort BombSucceedSound = 751, BombFailSound = 752;
     /// <summary>MainHive_Breach_Portal.ao's clips: idle_01, close_01.</summary>
@@ -405,6 +408,9 @@ public sealed class BreachFortress
             if (!state.ObjectsCreated) await PresentObjects(player, state);
             await EnsureFortressAiliths(player, state);
             SyncBlockers(player, state);
+            if (state.EnvironmentOn && EnvRow is { } env)
+                AreaEnvironments.EnsureState(player, "breach", (env, (float)EnvSeconds));
+            await AreaEnvironments.Sync(player, "0x00df Fortress environment sync on entry");
             await SendFortressRulesetUpdate([player], state);
             if (state.Phase == PhaseEscaping)
             {
@@ -584,7 +590,7 @@ public sealed class BreachFortress
         var members = Members(player);
         if (!state.EnvironmentOn && EnvRow is { } env)
         {
-            await Broadcast(members, InstanceEnvironments.Data((env, EnvSeconds)), "0x00df Fortress environment override");
+            await AreaEnvironments.Set(player, "breach", env, (float)EnvSeconds, "0x00df Fortress environment override");
             state.EnvironmentOn = true;
         }
 
@@ -796,7 +802,6 @@ public sealed class BreachFortress
                         state.WaveKills = 0;
                         state.WaveSpawned = 0;
                         await SendFortressRulesetUpdate(members, state);
-                        foreach (var m in members) await PlayerOf(m).Tell($"Hive Fortress Wave {state.Wave}/{state.TotalWaves}");
                         // Final wave spawns Vruun or enraged champion pack!
                         if (state.Wave == state.TotalWaves && !atlas.NoBosses)
                         {
@@ -836,7 +841,7 @@ public sealed class BreachFortress
                     state.NextPulseAt = now + EscapePulseSeconds;
                     // Ailith's pulse from the core (explosion_end.ao, ChannelEnd_Nova: "Ailith is still just pulsing", the
                     // forum), and its burn on whoever is inside. Wave_Hard.ao, used first, is a defence wave's start stinger.
-                    await BreachHive.ShowArt(runner, (state.CoreX, state.CoreY), EndExplosionArt, 6.0, EndExplosionScale);
+                    await ShowEscapeBlasts(runner, members, state, now);
                     await BurnEscapers(members, state, now);
                 }
                 if (now >= state.NextSpawnAt)
@@ -886,7 +891,7 @@ public sealed class BreachFortress
                         "0x0163 Hive Fortress escape timer cleared");
                     if (state.EnvironmentOn)
                     {
-                        await Broadcast(members, InstanceEnvironments.Data(), "0x00df Fortress environment override cleared");
+                        await AreaEnvironments.Clear(runner, "breach", -1.0f, "0x00df Fortress environment override cleared");
                         state.EnvironmentOn = false;
                     }
                     if (state.WholeArea)
@@ -996,7 +1001,7 @@ public sealed class BreachFortress
         }
         if (state.EnvironmentOn)
         {
-            await Broadcast(members, InstanceEnvironments.Data(), "0x00df Fortress environment override cleared");
+            await AreaEnvironments.Clear(runner, "breach", -1.0f, "0x00df Fortress environment override cleared");
             state.EnvironmentOn = false;
         }
         await BreachHive.ClearMonsters(runner, state.Monsters, state.AllMonsterIds);
@@ -1159,8 +1164,14 @@ public sealed class BreachFortress
     static readonly ConditionalWeakTable<MonsterCatalog.Variety, MonsterCatalog.Variety> Hunters = new();
 
     /// <summary>A wave monster: risen (no emerge), and hunting across the Fortress.</summary>
-    static MonsterCatalog.Variety Hunter(MonsterCatalog.Variety variety) =>
-        Hunters.GetValue(variety, v => BreachEncounter.Risen(v) with { AggroRange = HunterAggroRange, MinAgroRange = 0 });
+    internal static MonsterCatalog.Variety Hunter(MonsterCatalog.Variety variety) =>
+        Hunters.GetValue(variety, v => BreachEncounter.Risen(v) with
+        {
+            AggroRange = HunterAggroRange, MinAgroRange = 0,
+            // Its red minimap dot from birth (BrequelMonster.ot: on_or_create_state_minimap_icon_1 = ShowMinimapIcon), so
+            // no separate update can miss it: some wave monsters showed none (live 2026-11-30).
+            StateMachine = v.StateMachine is { } sm && sm.IndexOf("minimap_icon") >= 0 ? sm.Set("minimap_icon", 1) : v.StateMachine,
+        });
 
     async Task ActivateFortressSkill(Player player, FortressState state, FortressSkill pad)
     {
@@ -1453,7 +1464,33 @@ public sealed class BreachFortress
 
     static readonly (int, int)[] Steps = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 
-    /// <summary>The escape's burning pulse on every player still inside the Fortress.</summary>
+    /// <summary>The escape pulse's art over the whole Fortress: at the core, on every player inside, and at random walkable
+    /// cells the core reaches inside the Fortress.</summary>
+    async Task ShowEscapeBlasts(Player runner, List<Player> members, FortressState state, double now)
+    {
+        await BreachHive.ShowArt(runner, (state.CoreX, state.CoreY), EndExplosionArt, 4.0, EndExplosionScale * 1.5f);
+        foreach (var m in members)
+        {
+            var at = m.Walk.Position(now);
+            if (m.PlayerLife > 0 && InSubArea(state, at)) await BreachHive.ShowArt(runner, at, EndExplosionArt, 4.0, EndExplosionScale);
+        }
+        var layout = runner.Layout;
+        var reach = _reach.GetValue(state, _ => layout.Walkable is { } w
+            ? AreaPopulation.Reachable(layout.GridW, layout.GridH, w, (state.CoreX, state.CoreY)) : null);
+        int x0 = state.WholeArea ? 0 : Math.Max(0, state.SubX0), y0 = state.WholeArea ? 0 : Math.Max(0, state.SubY0);
+        int x1 = state.WholeArea ? layout.GridW : Math.Min(layout.GridW, state.SubX1), y1 = state.WholeArea ? layout.GridH : Math.Min(layout.GridH, state.SubY1);
+        if (x1 <= x0 || y1 <= y0) return;
+        var rng = AreaRng(runner);
+        int shown = 0;
+        for (int attempt = 0; attempt < EscapeBlastsPerPulse * 20 && shown < EscapeBlastsPerPulse; attempt++)
+        {
+            int x = rng.Next(x0, x1), y = rng.Next(y0, y1);
+            if (!layout.WalkableFor(x, y, 1) || (reach is not null && !reach[y * layout.GridW + x])) continue;
+            await BreachHive.ShowArt(runner, (x, y), EndExplosionArt, 4.0, EndExplosionScale);
+            shown++;
+        }
+    }
+
     async Task BurnEscapers(List<Player> members, FortressState state, double now)
     {
         foreach (var target in members)
@@ -1498,6 +1535,7 @@ public sealed class BreachFortress
         try
         {
             if (!state.CreditedDeaths.Add(kill.Monster.ObjectId)) return;
+            BreachHive.ScheduleCorpseRemoval(player, kill.Monster.ObjectId);
             state.Kills++;
             if (state.Phase == PhaseDefense) state.WaveKills++;
             var atlas = AtlasOf(player, state);

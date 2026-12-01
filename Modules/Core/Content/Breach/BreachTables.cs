@@ -181,6 +181,10 @@ public static class BreachTables
 
     /// <summary>The environment's row: BreachArtVariations row 0's Encounter (Environments 1187 LeagueBrequelEncounter).</summary>
     public static ushort? EnvRow { get; private set; }
+    /// <summary>The map Hive's environments: its ambient zone (LeagueBrequelHiveEncounter, else the Breach's) and its defence
+    /// music (LeagueBrequelHiveEncounter_Music).</summary>
+    public static ushort? HiveEnvRow { get; private set; }
+    public static ushort? HiveMusicEnvRow { get; private set; }
 
     /// <summary>Rulesets rows: 164 Expanding, 165 Established, 166 Barrier.</summary>
     public static byte? RulesetRow { get; private set; }
@@ -262,6 +266,10 @@ public static class BreachTables
     {
         EnvRow = ClientTables.TableOrEmpty("BreachArtVariations").Where(r => r.Index == 0).Select(r => r.IntOrNull("Encounter")).FirstOrDefault()
             is int env and >= 0 and <= ushort.MaxValue ? (ushort)env : null;
+        ushort? EnvRowById(string id) => ClientTables.TableOrEmpty("Environments").Where(r => r.TextOrNull("Id") == id)
+            .Select(r => (int?)r.Index).FirstOrDefault() is int row and >= 0 and <= ushort.MaxValue ? (ushort)row : null;
+        HiveEnvRow = EnvRowById("LeagueBrequelHiveEncounter") ?? EnvRow;
+        HiveMusicEnvRow = EnvRowById("LeagueBrequelHiveEncounter_Music");
 
         byte? FindRuleset(string id) => ClientTables.TableOrEmpty("Rulesets")
             .Where(r => r.TextOrNull("Id") == id)
@@ -430,6 +438,7 @@ public static class BreachTables
             await SendWorldRemoval(member, oldId, null);
             await CreateWorldObject(member, id, ChestBaseType, x, y, rotation, model: model, opened: true,
                 log: log, states: [("open", 1)]);
+            await ChestAnimations.PlayOpen(member, id, 0);
         });
         return id;
     }
@@ -467,15 +476,22 @@ public static class BreachTables
         await global::Game.SendToAreaMembers(Members(runner), member => SendWorldRecord(member, id, bytes.ToArray(), null));
     }
 
-    public static async Task SetObjectBlocked(Player runner, uint id, string type, bool blocked)
+    public static async Task SetObjectBlocked(Player runner, uint id, string type, bool blocked, (int X, int Y)? at = null)
     {
-        if (Spec(type) is not { TriggerableBlockageIndex: >= 0 }) return;
+        if (Spec(type) is not { TriggerableBlockageIndex: >= 0 } spec) return;
         // S->C 0x1c6: TriggerableBlockage has no 0x2bc reader (its slot 20 is ret, InstanceEntities.BlockageUpdate).
         var members = Members(runner);
         var bytes = InstanceEntities.BlockageUpdate(id, blocked);
         await global::Game.SendToAreaMembers(members, member => SendWorldRecord(member, id, bytes.ToArray(), null));
-        if (!blocked)
+        if (blocked)
+        {
+            if (at is { } pos && spec.Size > 0)
+                foreach (var m in members) m.SetObjectBlocker(id, pos.X, pos.Y, spec.Size, false);
+        }
+        else
+        {
             foreach (var m in members) m.RemoveBlocker(id);
+        }
     }
 
     public static async Task SetObjectTransition(Player runner, uint id, string type, byte state)
