@@ -605,6 +605,23 @@ public sealed class SkillCatalog
             ? null : new(r.ManaFlat, r.ManaPercent, r.LifeFlat, r.LifePercent);
     }
 
+    private readonly ClientTable? _activeSkillsTable = ClientTables.TableOrNull("ActiveSkills");
+    private System.Collections.Concurrent.ConcurrentDictionary<int, uint?>? _reservationInputs;
+
+    /// <summary>The input paired with base_skill_no_reservation on this effect's ActiveSkills row.</summary>
+    public uint? ReservationExemptionInput(int effectRow)
+    {
+        if (_activeSkillsTable is null || !_activeSkillOfEffect.TryGetValue(effectRow, out int active)) return null;
+        return System.Threading.LazyInitializer.EnsureInitialized(ref _reservationInputs).GetOrAdd(active, static (row, table) =>
+        {
+            if (table.Row(row) is not { } skill) return null;
+            int slot = Array.IndexOf(skill.Ints("Output_StatKeys"), (int)Stat.BaseSkillNoReservation - 1);
+            if (slot < 0) return null;
+            int[] inputs = skill.Ints("Input_StatKeys");
+            return slot < inputs.Length && inputs[slot] >= 0 ? (uint)inputs[slot] + 1 : null;
+        }, _activeSkillsTable);
+    }
+
     // Unmodified mana and life costs from GrantedEffectsPerLevel. Percentage costs use whole percentage points.
     public (int ManaFlat, int ManaPercent, int LifeFlat, int LifePercent) BaseResourceCosts(int effectRow, int level)
     {

@@ -171,17 +171,6 @@ public static class AuraCatalog
             ["PurityOfLightning"] = Stat.PurityOfLightningAuraEffectPlusPct,
         };
 
-    /// <summary>The no-Mana-reservation stat for each aura family whose stat is not the one derived from the
-    /// family name, by the client's Stats ids (Stat.g.cs is generated from the client's Stats table). One place,
-    /// next to PerAuraEffectStats. Only families whose data-side stat name differs from the skill name are
-    /// listed; families with no reservation-exempting stat are not listed. Malevolence's stat is named after
-    /// Delirium.</summary>
-    public static readonly IReadOnlyDictionary<string, uint> NoManaReservationStats =
-        new Dictionary<string, uint>(StringComparer.Ordinal)
-        {
-            ["Malevolence"] = Stat.DeliriumReservesNoMana,
-        };
-
     /// <summary>One aura's own named effect term from the caster's raw sources (the reconcile stamps it, so
     /// the value rides the record to allies and minions). 0 when the family has no named stat or the caster
     /// has none.</summary>
@@ -192,15 +181,12 @@ public static class AuraCatalog
     public static int PerAuraEffectPctFor(string effectId, IReadOnlyDictionary<uint, int> sources) =>
         PerAuraEffectStats.TryGetValue(Family(effectId), out uint key) ? sources.GetValueOrDefault(key) : 0;
 
-    /// <summary>The character stat that exempts a supported aura family from Mana reservation. The shipped rows use the
-    /// lower snake-case effect family (for example EnvyNoReservationUnique__1 carries envy_reserves_no_mana).
-    /// The families listed in NoManaReservationStats are the exception.</summary>
+    /// <summary>The reservation exemption input by effect name. Preserve the derived key for mod-defined families.</summary>
     public static uint NoManaReservationStat(string effectId)
     {
+        if (Program.Skills is { } skills && skills.ReservationExemptionInput(skills.EffectRow(effectId)) is uint input)
+            return input;
         if (Family(effectId) == "AspectOfTheCrab") return Stat.Of("crab_aspect_reserves_no_mana");
-        // Some families share one stat or carry a stat named after something else, so the
-        // derived name never matches; return the real stat directly.
-        if (NoManaReservationStats.TryGetValue(Family(effectId), out uint key)) return key;
         string family = Family(effectId);
         var stat = new System.Text.StringBuilder(family.Length + 16);
         for (int i = 0; i < family.Length; i++)
