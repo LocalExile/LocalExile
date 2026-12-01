@@ -90,6 +90,14 @@ public sealed class SanctumEncounter
     {
         var state = For(player);
         await Clear(player, state);
+        // A previous run's granted effects belong to that run: publish them off before Reset wipes the list, in the
+        // same order every other ending uses (OnAreaGenerated, End, Next, Hit).
+        if (state.Running)
+        {
+            state.Running = false;
+            state.At = -1;
+            await DropGranted(player, state, "a new Sanctum run starts");
+        }
         Reset(state);
         var want = floor is { Length: > 0 }
             ? SanctumTables.FindFloor(floor)
