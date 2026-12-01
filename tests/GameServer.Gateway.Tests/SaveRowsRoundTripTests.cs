@@ -44,7 +44,7 @@ public sealed class SaveRowsRoundTripTests : IDisposable
             Links: [2],
             GemExperience: 99999,
             Rarity: ItemRarity.Rare,
-            Identified: true,
+            Identified: false,
             Mods: [new("Strength1", ModSection.Explicit, [42])],
             Name: [101u, 202u],
             GemVariant: 1,
@@ -172,20 +172,21 @@ public sealed class SaveRowsRoundTripTests : IDisposable
 
         var readChar = SaveRows.LoadCharacter(Saves.Db, "RoundTripHero");
         Assert.NotNull(readChar);
-        AssertEveryPropertyRoundTripped(writtenChar, readChar!, []);
-        AssertEveryPropertyRoundTripped(fullItem, readChar!.Inventories[1][0].Item, SavedItemExcluded);
+        var itemDefaults = new CharacterSaves.SavedItem(0);
+        AssertEveryPropertyRoundTripped(writtenChar, readChar!, new([]), []);
+        AssertEveryPropertyRoundTripped(fullItem, readChar!.Inventories[1][0].Item, itemDefaults, SavedItemExcluded);
 
         var readStash = SaveRows.LoadStash(Saves.Db, "RoundTripAccount");
         Assert.NotNull(readStash);
-        AssertEveryPropertyRoundTripped(writtenStash, readStash!, []);
-        AssertEveryPropertyRoundTripped(writtenTab, readStash!.Tabs[0], SavedTabExcluded);
+        AssertEveryPropertyRoundTripped(writtenStash, readStash!, new([]), []);
+        AssertEveryPropertyRoundTripped(writtenTab, readStash!.Tabs[0], new("", 0, 0, 0, 0, []), SavedTabExcluded);
 
         var readTabItems = SaveRows.LoadStashTab(Saves.Db, "RoundTripAccount", 0);
         Assert.NotNull(readTabItems);
-        AssertEveryPropertyRoundTripped(fullItem, Assert.Single(readTabItems!).Item, SavedItemExcluded);
+        AssertEveryPropertyRoundTripped(fullItem, Assert.Single(readTabItems!).Item, itemDefaults, SavedItemExcluded);
     }
 
-    static void AssertEveryPropertyRoundTripped<T>(T written, T read, HashSet<string> excluded)
+    static void AssertEveryPropertyRoundTripped<T>(T written, T read, T defaults, HashSet<string> excluded)
     {
         var opts = CharacterSaves.Opts;
         foreach (var prop in typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance))
@@ -193,24 +194,15 @@ public sealed class SaveRowsRoundTripTests : IDisposable
             if (!prop.CanRead || prop.GetIndexParameters().Length != 0 || excluded.Contains(prop.Name))
                 continue;
 
-            object? expected = prop.GetValue(written);
-            object? actual = prop.GetValue(read);
+            string expectedJson = JsonSerializer.Serialize(prop.GetValue(written), prop.PropertyType, opts);
+            string defaultJson = JsonSerializer.Serialize(prop.GetValue(defaults), prop.PropertyType, opts);
+            Assert.True(expectedJson != defaultJson,
+                $"{typeof(T).Name}.{prop.Name} matches the record default. Give the fixture a different value.");
 
-            string expectedJson = JsonSerializer.Serialize(expected, prop.PropertyType, opts);
-            Assert.False(IsDefaultValue(expected, expectedJson),
-                $"{typeof(T).Name}.{prop.Name} is default/null in SaveRowsRoundTripTests; populate a non-default value " +
-                $"and wire it into SaveRows.cs (or add it to the documented exclusion list if persisted elsewhere).");
-
-            string actualJson = JsonSerializer.Serialize(actual, prop.PropertyType, opts);
+            string actualJson = JsonSerializer.Serialize(prop.GetValue(read), prop.PropertyType, opts);
             Assert.True(expectedJson == actualJson,
                 $"{typeof(T).Name}.{prop.Name} did not round-trip through SaveRows.\n" +
                 $"  Written: {expectedJson}\n  Read:    {actualJson}");
         }
     }
-
-    static bool IsDefaultValue(object? value, string json) =>
-        value is null
-        || (value is string s && s.Length == 0)
-        || (value is Enum e && Convert.ToInt64(e) == 0)
-        || json is "null" or "false" or "0" or "0.0" or "\"\"" or "\"00000000-0000-0000-0000-000000000000\"";
 }
