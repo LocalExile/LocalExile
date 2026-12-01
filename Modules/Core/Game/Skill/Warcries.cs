@@ -498,9 +498,11 @@ public static partial class Game
                 await DropLoot(player, monster, corpseAt);
     }
 
-    // A corpse the engine has: a monster killed in this area visit whose Life type allows corpse use, not yet consumed.
+    // A corpse the engine has: a hostile monster killed in this area visit whose Life type allows corpse use, not yet consumed.
+    // A dead summon owns its body for a while (the death clip), and owned actors are no corpses (MonsterLifeData.IsUsableAsCorpse);
+    // the rampage and Raise Zombie both agree only hostile bodies are corpses.
     static bool IsCorpse(SpawnedMonster m) =>
-        m.Dead && m.Life == 0 && !m.CorpseConsumed && CorpseTypeAllowsUse(m);
+        m.Hostile && m.Dead && m.Life == 0 && !m.CorpseConsumed && CorpseTypeAllowsUse(m);
 
     // The explosion's hit before the target's mitigation: the corpse's maximum Life x percent as physical damage, with the
     // owner's global increases and more multipliers, then his global conversion and gain as extra (poewiki Explode: global,
