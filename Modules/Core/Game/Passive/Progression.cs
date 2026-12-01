@@ -634,7 +634,7 @@ public static partial class Game
                     if (!allocated.Contains(node) || conquered.Contains(node) || !nodeStats.TryGetValue(node, out var stats)) continue;
                     if (tree.Find(node) is not { IsAscendancy: false, IsStart: false, IsJewelSocket: false,
                         IsMastery: false, IsProxy: false, IsExpansion: false, IsKeystone: false }) continue;
-                    nodeStats[node] = RadiusJewelCatalogue.TransformDamageTypesToFire(stats, ngamahuStrength, ngamahuFire);
+                    nodeStats[node] = NgamahuTransformed(stats, ngamahuStrength, ngamahuFire);
                 }
             }
         }
@@ -1434,6 +1434,32 @@ public static partial class Game
     /// must not discard the cached sum. The pools layer tracks the count separately
     /// (ConditionalItemPoolState.AppliedPoisonStacks): the pools are built from the post-cache layers that do
     /// read it, so a poison change still rebuilds the pools even though the sum itself is reused.
+    static readonly HashSet<uint> NgamahuNonFireDamageStats =
+        [Stat.PhysicalDamagePlusPct, Stat.ColdDamagePlusPct, Stat.LightningDamagePlusPct, Stat.ChaosDamagePlusPct];
+
+    /// <summary>Chieftain Ngamahu, Flame's Advance: non-fire additive damage modifiers on a passive in a non-unique jewel's
+    /// Large radius apply to Fire Damage instead, and the passive grants additional Strength; <paramref name="stats"/> is
+    /// returned unchanged when neither applies.</summary>
+    static IReadOnlyList<(uint Key, int Value)> NgamahuTransformed(
+        IReadOnlyList<(uint Key, int Value)> stats, int addStrength, bool transformDamage)
+    {
+        bool needsTransform = false;
+        if (transformDamage)
+            for (int i = 0; i < stats.Count; i++)
+                if (NgamahuNonFireDamageStats.Contains(stats[i].Key)) { needsTransform = true; break; }
+        if (!needsTransform && addStrength == 0) return stats;
+
+        var result = new List<(uint Key, int Value)>(stats.Count + (addStrength != 0 ? 1 : 0));
+        for (int i = 0; i < stats.Count; i++)
+        {
+            var entry = stats[i];
+            uint key = transformDamage && NgamahuNonFireDamageStats.Contains(entry.Key) ? Stat.FireDamagePlusPct : entry.Key;
+            result.Add((key, entry.Value));
+        }
+        if (addStrength != 0) result.Add((Stat.BaseStrength, addStrength));
+        return result;
+    }
+
     public sealed record StatSourcesKey(ushort[] Nodes, IReadOnlyDictionary<ushort, ushort> Masteries,
         GameServer.Core.Protocol.Instance.InventoryItem[] Worn, int ClassRow, bool God, int Level,
         IReadOnlySet<uint>? Before, ushort[] ClusterPassives, int TattooRevision, uint[] RunItems,
