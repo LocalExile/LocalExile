@@ -628,6 +628,7 @@ public static partial class Game
             still: () => PlayerActionCurrent(player, action));
         RecordUsedSkillLocked(player, begun);
         player.RecentEvents.Record("attacked", begun);
+        RecordFanaticismAttack(player, begun);
         bool eligibleWarcry = weapon.Melee && !ranged && !ConsumeAmbush(player, weapon, criticalRoll);
         var warcries = eligibleWarcry ? CryOf(player) : null;
         bool consumeWarcry = eligibleWarcry && !ExertedAttackKeepsCountLocked(player);
@@ -811,6 +812,12 @@ public static partial class Game
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, ownPenetration);
                 var ownRolled = GameEvents.WithOutgoingDamage(player, playerStats, m,
                     damageRoll.RollBeforeCritical(hit, AreaRng(player), criticalDoubleDamage));
+                if (ownRolled[DamageType.Physical].Min is > 0 and var flamePhys
+                    && ConsumeHallowingFlamePctLocked(m, player, isMinion: false, contactAt) is > 0 and var flamePct)
+                {
+                    double flameFire = flamePhys * flamePct / 100.0;
+                    ownRolled = ownRolled.Add(DamageType.Fire, new(flameFire, flameFire));
+                }
                 int defaultExertedBaseCrit = ActorScale.Saturate((long)ExertedAttackBonusCritPermyriad(defaultTotalWarcries, playerStats, ownPenetration)
                     + criticalRoll.AmbushBaseCrit);
                 int defaultCritChance = TargetStateCriticalChance(player, m, CriticalChanceOn(player, targetId,
@@ -910,6 +917,7 @@ public static partial class Game
                     GainValourFromMeleeLocked(player, m, life == 0, at, playerStats);
                     if (GoreShockwaveForHit(player, playerStats) is { } gore)
                         TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(at), at);
+                    HallowOnMeleeHit(player, m, ownPenetration, contactAt, playerStats);
                 }
                 m.PlayerHitAt = AreaTime(player);
                 RecordOwnerEnemyHitLocked(player, m, m.PlayerHitAt);
@@ -2501,6 +2509,7 @@ public static partial class Game
         if (SkillsFor(player).IsAttack(effect))
         {
             player.RecentEvents.Record("attacked", acceptedAt);
+            RecordFanaticismAttack(player, acceptedAt);
             if (activated && manualSkill is ushort attack && !IsTotemSkill(player, attack))
             {
                 TriggerStormCascade(player, aim);
@@ -5348,7 +5357,7 @@ public static partial class Game
                         sweepDamageRoll = WithExertedAttackRollModifiers(hitRolls.WithoutDamageScaling()
                             .ForSkill(Stat, spell, finalRepeat: finalSpellRepeat,
                                 intelligence: player.Pools.Intelligence, elementalSkill: IsElementalSkill(player, gem.Effect),
-                                effectId: effectId),
+                                effectId: effectId, area: skillCatalog.IsArea(gem.Effect)),
                             cryExerted == true, hitExertWarcries, playerStats, skillStats)
                             .ForWeapon(weaponLocal).WithSkillLuck(extraArcRolls);
                         criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
@@ -5551,13 +5560,13 @@ public static partial class Game
                     double targetHitMore = hex is null ? 1
                         : Math.Max(0, 1 + Stat(global::Stat.HexblastHitDamagePlusPctFinalIfHexed) / 100d);
                     if (targetHitMore != 1) rolled = rolled.Scale(targetHitMore);
-                    // Hallow: an attack against an enemy affected by Hallowing Flame gains its share of physical damage as
-                    // extra fire, and removes the flame.
-                    if (!spell && m.HallowingFlameUntil > ProjectileWorldTime(player) && rolled[DamageType.Physical].Min is > 0 and var flamePhys)
+                    // Hallow / Marshal of Divinity: an attack against an enemy affected by Hallowing Flame gains its share
+                    // of physical damage as extra fire and consumes an eligible stack.
+                    if (!spell && rolled[DamageType.Physical].Min is > 0 and var flamePhys
+                        && ConsumeHallowingFlamePctLocked(m, player, isMinion: false, ProjectileWorldTime(player)) is > 0 and var flamePct)
                     {
-                        double flameFire = flamePhys * m.HallowingFlamePct / 100.0;
+                        double flameFire = flamePhys * flamePct / 100.0;
                         rolled = rolled.Add(DamageType.Fire, new(flameFire, flameFire));
-                        m.HallowingFlameUntil = 0;
                     }
                     if (attack)
                         rolled = WithExertedAttackDamage(rolled, skillStats, cryExerted == true, otherWarcries, rallyingDamage,

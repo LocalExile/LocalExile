@@ -1840,7 +1840,7 @@ public static partial class Game
         Player player, IReadOnlyDictionary<uint, int> stats, SupportedGem gem)
     {
         var ordinary = HitRollsFor(stats).ForSkill(gem.Stats.GetValueOrDefault, spell: true,
-            elementalSkill: IsElementalSkill(player, gem.Effect));
+            elementalSkill: IsElementalSkill(player, gem.Effect), area: SkillsFor(player).IsArea(gem.Effect));
         return (ordinary, ordinary.ForCriticalStrike(true, stats, gem.Stats));
     }
 

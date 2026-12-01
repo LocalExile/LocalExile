@@ -486,7 +486,7 @@ public static partial class Game
             ClearTrarthus();
             ClearKineticAnomalies();
             while (somaticShells is { Count: > 0 }) RemoveSomaticShell(somaticShells[^1]);
-            if (archer is { } currentArcher) EndMirage(currentArcher, retire: true);
+            EndAllMirages(retire: true);
             EndSacredWisps(retire: true);
             if (ShaperMemories.TryGetValue(Player, out var memory)) memory.RemoveActor?.Invoke(true);
             lock (flaskBarGate)
@@ -1263,6 +1263,8 @@ public static partial class Game
                 more *= Math.Max(0, 1 + GolemStat(shot.SkillStats, Stat.TriggerBrandSupportHitDamagePlusPctFinalVsBrandedEnemy) / 100.0);
             if (!shot.Spell && shot.FarShot) more *= WardBreakEffects.FarShot(contact.Projectile.Distance);
             if (!shot.Spell && shot.PointBlank) more *= WardBreakEffects.PointBlank(contact.Projectile.Distance);
+            if (player.GetValueOrDefault(Stat.DeadeyeProjectileDamagePlusPctFinalMaxAsDistanceTravelledIncreases) is int deadeyeFarShot and > 0)
+                more *= 1 + (deadeyeFarShot / 100.0) * Math.Clamp((contact.Projectile.Distance - 35.0) / 35.0, 0.0, 1.0);
             if (shot.ShatteringSteelAmmoHitBonus > 0)
                 more *= 1 + shot.ShatteringSteelAmmoHitBonus * Math.Clamp((70 - contact.Projectile.Distance) / 60, 0, 1);
             var baseHit = contact.IsArea ? shot.AreaHit ?? shot.Hit : shot.Hit;
@@ -1272,7 +1274,7 @@ public static partial class Game
                 .ForSkill(name => name is var k ? shot.SkillStats.GetValueOrDefault(k) : 0, shot.Spell,
                     finalRepeat: contact.Projectile.Use.RepeatsLeft == 0,
                     elementalSkill: IsElementalSkill(Player, shot.Effect),
-                    effectId: shotEffectId), shot.IntimidatingCryExerted,
+                    effectId: shotEffectId, area: contact.IsArea), shot.IntimidatingCryExerted,
                 shotExertWarcries, player, shot.SkillStats).ForWeapon(shot.WeaponLocal).Against(target, at);
             long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(player, shot.SkillStats);
             var rolled = WithConditionalSupportDamageLocked(Player, shot.SkillStats, !shot.Spell, target,
@@ -1291,6 +1293,11 @@ public static partial class Game
                     shot.VsGroundCriticalChance, applyTargetStateFactors: false);
             chance = TargetStateCriticalChance(Player, target, chance, player, shot.SkillStats, shot.Spell, includeFullLifeIncrease: true,
                 at: at, targetId: contact.Target.Id, melee: false);
+            if (player.GetValueOrDefault(Stat.PiercingProjectilesCriticalStrikeChancePlusPct) is int pierceCrit and not 0
+                && !contact.Projectile.Profile.CannotPierce
+                && (contact.Projectile.PiercesRemaining != 0 || contact.Projectile.EnemiesPierced > 0
+                    || (contact.Projectile.Profile.PierceAllNearbyDistance > 0 && contact.Projectile.Distance <= contact.Projectile.Profile.PierceAllNearbyDistance)))
+                chance = (int)Math.Clamp((long)Math.Round(chance * Math.Max(0, 1 + pierceCrit / 100.0)), 0, 10000);
             // Base chance/multiplier belong to release; conditional owner state is read at this contact.
             var weaponLocal = shot.WeaponAttack ? shot.WeaponLocal : null;
             bool critical = RollCriticalStrike(Player, WeaponCriticalChanceOverride(chance, weaponLocal), shot.SkillStats, attack: !shot.Spell, skillRoll: shot.CriticalRoll, playerStats: player)

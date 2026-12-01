@@ -11,7 +11,7 @@ public static class ManaRecoveryRules
     internal static int Cost(int supportedBase, Func<uint, int> player, bool? channelled, double more, bool applyManaEfficiency,
         int focusedPercent)
     {
-        decimal scaled = ScaledCost(supportedBase, player, more, focusedPercent);
+        decimal scaled = ScaledCost(supportedBase, player, channelled, more, focusedPercent);
         // Resource conversion precedes resource-specific efficiency. Mana efficiency cannot reduce a Life cost,
         // while generic/skill Cost Efficiency reduces both Mana and Life costs.
         if (!ConvertsManaToLife(player))
@@ -34,7 +34,7 @@ public static class ManaRecoveryRules
         return (int)Math.Clamp(scaled + FlatManaCost(player, channelled), 0m, int.MaxValue);
     }
 
-    static decimal ScaledCost(int supportedBase, Func<uint, int> player, double more, int focusedPercent)
+    static decimal ScaledCost(int supportedBase, Func<uint, int> player, bool? channelled, double more, int focusedPercent)
     {
         // The published cost takes a floored reduction off the base, not a floored product: base 55 with 47% less and a
         // flat -14 publishes 16 (flooring the product gives 15), 50% less publishes 14 (13). Those samples carry no
@@ -44,14 +44,19 @@ public static class ManaRecoveryRules
         decimal reduced = reduction > 0
             ? baseCost - decimal.Floor(baseCost * Math.Min(100, reduction) / 100m)
             : baseCost * (100m - reduction) / 100m;
+        int fanaticismCost = player(Stat.CastingSpell) != 0 && player(Stat.IsNotHandCast) == 0
+            ? player(Stat.FanaticismHandCastManaCostPlusPct) : 0;
         decimal scaled = decimal.Floor(reduced
-            * Math.Max(0m, 100m + player(Stat.ManaCostPlusPct) + player(Stat.BaseCostPlusPct)) / 100m);
+            * Math.Max(0m, 100m + player(Stat.ManaCostPlusPct) + player(Stat.BaseCostPlusPct) + fanaticismCost) / 100m);
         scaled = Math.Clamp(scaled, 0m, int.MaxValue);
         if (more != 1)
             scaled = (decimal)Math.Clamp(Math.Round((double)scaled * more), 0, int.MaxValue);
         int inspiration = player(Stat.SupportInspirationManaCostPlusPctFinal);
         if (inspiration != 0)
             scaled = decimal.Round(scaled * Math.Max(0m, 1m + inspiration / 100m), 0, MidpointRounding.AwayFromZero);
+        if (channelled == true && player(Stat.CastingSpell) != 0
+            && player(Stat.ChannellingSpellManaCostPlusPctFinalFromSpiritInfusion) is int spiritCost and not 0)
+            scaled = decimal.Round(scaled * Math.Max(0m, 1m + spiritCost / 100m), 0, MidpointRounding.AwayFromZero);
         return focusedPercent == 100 ? scaled : decimal.Floor(scaled * focusedPercent / 100m);
     }
 
@@ -94,7 +99,7 @@ public static class ManaRecoveryRules
         int supportedBase, Func<uint, int> player, bool? channelled, double more, int splitPercent, int focusedPercent)
     {
         int split = Math.Clamp(splitPercent, 0, 100);
-        decimal scaled = ScaledCost(supportedBase, player, more, focusedPercent);
+        decimal scaled = ScaledCost(supportedBase, player, channelled, more, focusedPercent);
         long flat = FlatManaCost(player, channelled);
         int preEfficiencyTotal = (int)Math.Clamp(scaled + flat, 0m, int.MaxValue);
         if (preEfficiencyTotal <= 0) return (0, 0, 0);

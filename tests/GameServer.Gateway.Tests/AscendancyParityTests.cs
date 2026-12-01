@@ -1,0 +1,387 @@
+using System.Reflection;
+using GameServer.Core.Projectiles;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
+
+namespace GameServer.Gateway.Tests;
+
+public sealed class AscendancyParityTests
+{
+    const ushort AssassinMistwalkerNode = 28782;
+    const ushort AssassinToxicDeliveryNode = 19598;
+    const ushort InquisitorInstrumentsOfZealNode = 13851;
+    const ushort DeadeyeFocalPointNode = 5443;
+    const ushort DeadeyeFarShotNode = 45313;
+    const ushort DeadeyeEndlessMunitionsNode = 26067;
+    const ushort DeadeyeOccupyingForceNode = 2872;
+    const ushort BerserkerDefyPainNode = 9271;
+    const ushort ChieftainNgamahuNode = 50692;
+    const ushort OccultistVileBastionNode = 37492;
+    const ushort OccultistUnhallowedRiteNode = 5502;
+    const ushort ElementalistLiegeOfThePrimordialNode = 56461;
+    const ushort GladiatorMoreThanSkillNode = 2598;
+    const ushort GuardianMarshalOfDivinityNode = 3458;
+    const ushort SaboteurPyromaniacNode = 16940;
+    const ushort SaboteurDemolitionsSpecialistNode = 39834;
+    const ushort SaboteurBombSpecialistNode = 47778;
+
+    static void SetAscendancy(Player player, int classRow, string ascendancyName, params ushort[] nodes)
+    {
+        player.Character.ClassRow = classRow;
+        player.Character.MainAscendancy = new(new(AscendancyFamily.Normal, ascendancyName, AscendancyCatalog.Revision), nodes);
+        player.MarkStatsDirty(StatInput.Passives);
+    }
+
+    static SpawnedMonster SpawnEnemy(Player player, uint id, (int X, int Y) at, int maxLife = 10_000)
+    {
+        var monster = new SpawnedMonster("parity target", new(at.X, at.Y, 0), 60, 4, (uint)maxLife)
+        {
+            ObjectId = id,
+            Hostile = true,
+            Life = (uint)maxLife,
+            Rarity = MonsterRarity.Rare,
+            Attack = new(0x2909, 1.0, 10, DamagePacket.Of(DamageType.Physical, new(100, 100))),
+        };
+        player.Area.Monsters[id] = monster;
+        player.Area.Grid.Set(new(id), at);
+        return monster;
+    }
+
+    static Task TickPlaced(Player player, double now) =>
+        (Task)typeof(Game).GetMethod("PlacedSkillsTick", BindingFlags.Static | BindingFlags.NonPublic)!
+            .Invoke(null, [player, now])!;
+
+    sealed class TestClock : IPlayerUpdateSchedule
+    {
+        public double At = 10;
+        public double Now(Player player) => At;
+        public Task Wait(int milliseconds, CancellationToken stopping)
+        {
+            stopping.ThrowIfCancellationRequested();
+            At += milliseconds / 1000d;
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task All_newly_completed_ordinary_ascendancy_notables_execute_in_combat()
+    {
+        var clock = new TestClock();
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        using var ascendancyBuffsHook = Game.InstallAscendancyBuffs();
+        var player = fixture.Player;
+        var previousAreaContext = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        try
+        {
+            player.Walk.Teleport(100, 100, 0);
+            player.Area.Grid.Set(new(player.Id), (100, 100));
+            player.Area.Zones.Update(moved: true);
+
+            // 1. Assassin: Mistwalker (Elusive critical extra-damage immunity) + Toxic Delivery (recent poison duration scaling).
+            SetAscendancy(player, 5, "Assassin", AssassinMistwalkerNode, AssassinToxicDeliveryNode);
+            var assassinBeforeElusive = Game.CharacterStatSources(player).Stats;
+            Assert.Equal(0, assassinBeforeElusive.GetValueOrDefault(Stat.SelfTakeNoExtraDamageFromCriticalStrikes));
+            Game.GainElusiveOnCrit(player);
+            Assert.True(Game.ElusiveFactor(player) > 0);
+            var assassinStats = Game.CharacterStatSources(player).Stats;
+            Assert.Equal(1, assassinStats[Stat.SelfTakeNoExtraDamageFromCriticalStrikes]);
+
+            var poisonInput = new Dictionary<uint, int>(assassinStats) { [Stat.BaseChanceToPoisonOnHitPct] = 100 };
+            var basePoison = Game.DefaultAttackPoison(player, poisonInput);
+            Assert.True(basePoison.Seconds > 0);
+            var poisonTarget = SpawnEnemy(player, 801, (105, 100));
+            var poisonRng = new Random(1);
+            for (int i = 0; i < 4; i++)
+                Assert.True(Game.TryPoisonOnHitLocked(player, poisonTarget, DamagePacket.Of(DamageType.Chaos, 100, 100),
+                    spell: false, critical: false, poisonInput, null, basePoison, clock.At, poisonRng, default, out _, out _));
+            player.Area.Monsters.Remove(801);
+            player.Area.Grid.Remove(new(801));
+            Assert.Equal(5, Game.CharacterStatSources(player).Stats[Stat.PoisonDurationPlusPctPerPoisonAppliedRecently]);
+            double scaledPoisonSec = Game.DefaultAttackPoison(player, poisonInput).Seconds;
+            Assert.Equal(basePoison.Seconds * 1.2, scaledPoisonSec, 6);
+
+            // 2. Inquisitor: Instruments of Zeal (attacks -> Fanatic Charges -> 4s Fanaticism buff on hand-cast spells).
+            clock.At = 30;
+            SetAscendancy(player, 6, "Inquisitor", InquisitorInstrumentsOfZealNode);
+            ushort fireballSkill = Assert.Single(fixture.Equip(("Fireball", 20)));
+            var fireballGem = Game.GemSkillEffects(player).Single(g => g.Id == fireballSkill);
+            var baseFireballStats = Game.MergeSkillStats(Game.CharacterStatSources(player).Stats, Game.SupportedStats(player, fireballSkill));
+            int baseFireballMana = ManaRecoveryRules.Cost(
+                (int)Game.ManaCost(Program.Stats, Game.SkillsFor(player), fireballGem.Effect, fireballGem.Level, 0),
+                k => baseFireballStats.GetValueOrDefault(k), channelled: false);
+            for (int i = 0; i < 4; i++)
+            {
+                clock.At += 1.1;
+                Game.RecordFanaticismAttack(player, clock.At);
+                Game.StepAscendancyBuffsLocked(player, clock.At);
+            }
+            Assert.True(player.Area.Buffs.HasRow(player.Id, Game.FanaticismBuffRow));
+            var fanaticPlayerStats = Game.CharacterStatSources(player).Stats;
+            Assert.Equal(Game.FanaticismBonusValue, fanaticPlayerStats[Stat.FanaticismHandCastSpeedPlusPctFinal]);
+            Assert.Equal(Game.FanaticismBonusValue, fanaticPlayerStats[Stat.FanaticismHandCastAreaOfEffectPlusPct]);
+            Assert.Equal(-Game.FanaticismBonusValue, fanaticPlayerStats[Stat.FanaticismHandCastManaCostPlusPct]);
+            var fanaticFireballStats = Game.MergeSkillStats(fanaticPlayerStats, Game.SupportedStats(player, fireballSkill));
+            int fanaticFireballMana = ManaRecoveryRules.Cost(
+                (int)Game.ManaCost(Program.Stats, Game.SkillsFor(player), fireballGem.Effect, fireballGem.Level, 0),
+                k => fanaticFireballStats.GetValueOrDefault(k), channelled: false);
+            Assert.True(fanaticFireballMana < baseFireballMana);
+            clock.At += Game.FanaticismDurationSeconds + 0.1;
+            Game.StepAscendancyBuffsLocked(player, clock.At);
+            Assert.False(player.Area.Buffs.HasRow(player.Id, Game.FanaticismBuffRow));
+
+            // 3. Deadeye: Focal Point, Far Shot, Endless Munitions, Occupying Force.
+            clock.At = 50;
+            SetAscendancy(player, 3, "Deadeye",
+                DeadeyeFocalPointNode, DeadeyeFarShotNode, DeadeyeEndlessMunitionsNode, DeadeyeOccupyingForceNode);
+            var deadeyeStats = Game.CharacterStatSources(player).Stats;
+            Assert.Equal(2, deadeyeStats[Stat.NumberOfAdditionalProjectiles]);
+            Assert.Equal(1, deadeyeStats[Stat.MirageArchersDoNotAttach]);
+            Assert.True(deadeyeStats[Stat.AdditionalMaxMirageArchers] >= 2);
+            Assert.True(deadeyeStats[Stat.DeadeyeProjectileDamagePlusPctFinalMaxAsDistanceTravelledIncreases] >= 30);
+
+            var markedEnemy = SpawnEnemy(player, 810, (120, 100));
+            var nearMarkedAttacker = SpawnEnemy(player, 811, (130, 100));
+            var farAttacker = SpawnEnemy(player, 812, (260, 100));
+            player.Area.Zones.Update(moved: true);
+            ushort markSkill = Assert.Single(fixture.Equip(("Sniper's Mark", 20)));
+            var markGem = Game.SupportedSkill(player, markSkill);
+            Assert.True(Game.ApplyCurseLocked(player, markedEnemy, markSkill, clock.At, aura: false, markGem, deadeyeStats));
+            Assert.Equal(0.75, Game.FocalPointNearMarkedFactor(player, nearMarkedAttacker, clock.At, k => deadeyeStats.GetValueOrDefault(k)), 6);
+            Assert.Equal(1.0, Game.FocalPointNearMarkedFactor(player, farAttacker, clock.At, k => deadeyeStats.GetValueOrDefault(k)), 6);
+
+            var arrowProfile = GatewayProjectileModifiers.Resolve(
+                new ProjectileProfile("arrow"),
+                k => k == Stat.ArrowNumberOfTargetsToPierce ? 2 : deadeyeStats.GetValueOrDefault(k),
+                attack: true, arrows: true);
+            Assert.True(arrowProfile.Pierce >= 2);
+            Assert.Equal(3, arrowProfile.Count);
+            player.Area.Monsters.Clear();
+            player.Area.Grid.Remove(new(810));
+            player.Area.Grid.Remove(new(811));
+            player.Area.Grid.Remove(new(812));
+
+            // 4. Berserker: Defy Pain (gain Defiance on enemy hit life loss with cooldown, reset at 10 stacks, pre-hit heal).
+            clock.At = 70;
+            SetAscendancy(player, 0, "Berserker", BerserkerDefyPainNode);
+            player.Pools = Game.PoolsFor(player, 80);
+            player.PlayerLife = 200;
+            var berserkerStats = Game.CharacterStatSources(player).Stats;
+            Assert.True(berserkerStats[Stat.MissingUnreservedLifePctGainedAsLifeBeforeHitPerDefiance] > 0);
+            Game.RecordDefianceLifeLossLocked(player, clock.At, berserkerStats);
+            clock.At += 0.2;
+            Game.RecordDefianceLifeLossLocked(player, clock.At, berserkerStats);
+            Assert.Equal(1, Game.DefianceStacksLocked(player, clock.At));
+            for (int i = 2; i <= 9; i++)
+            {
+                clock.At += 0.6;
+                Game.RecordDefianceLifeLossLocked(player, clock.At, berserkerStats);
+            }
+            Assert.Equal(9, Game.DefianceStacksLocked(player, clock.At));
+            uint beforePreHit = player.PlayerLife;
+            Game.GainLifeBeforeEnemyHitLocked(player, Game.CharacterStatSources(player).Stats);
+            Assert.True(player.PlayerLife > beforePreHit);
+            clock.At += 0.6;
+            Game.RecordDefianceLifeLossLocked(player, clock.At, Game.CharacterStatSources(player).Stats);
+            Assert.Equal(0, Game.DefianceStacksLocked(player, clock.At));
+            player.Pools = new(100, 10000, 10000, 2, 0, Strength: 1000, Dexterity: 1000, Intelligence: 1000);
+            player.PlayerLife = 10000;
+            player.PlayerMana = 10000;
+
+            // 5. Chieftain: Ngamahu, Flame's Advance converts non-unique Large-radius jewel damage stats to Fire + BaseStrength.
+            clock.At = 90;
+            var tree = Game.PassivesFor(player);
+            var items = Game.ItemsOf(player);
+            byte socketSlot = 0;
+            ushort socketNode = 0;
+            uint[] transformableDamageStats =
+            [
+                Stat.PhysicalDamagePlusPct, Stat.ColdDamagePlusPct, Stat.LightningDamagePlusPct, Stat.ChaosDamagePlusPct,
+            ];
+            ushort radiusTarget = 0;
+            uint nonFireStat = 0;
+            int nonFireValue = 0;
+            for (byte slot = 0; slot < 21 && radiusTarget == 0; slot++)
+            {
+                if (tree.JewelNodeForSlot(slot) is not ushort candSocket) continue;
+                foreach (ushort nid in tree.NodesInRadius(candSocket, RadiusJewelCatalogue.LargeRadius))
+                {
+                    if (nid == candSocket || tree.Find(nid) is not { } n) continue;
+                    if (n.IsKeystone || n.IsMastery || n.IsAscendancy || n.IsJewelSocket) continue;
+                    var match = n.Stats.FirstOrDefault(s => transformableDamageStats.Contains(s.Key) && s.Value > 0);
+                    if (match.Key != 0)
+                    {
+                        socketSlot = slot;
+                        socketNode = candSocket;
+                        radiusTarget = n.GraphId;
+                        nonFireStat = match.Key;
+                        nonFireValue = match.Value;
+                        break;
+                    }
+                }
+            }
+            Assert.NotEqual((ushort)0, radiusTarget);
+            player.Character.Passives.Add(socketNode);
+            player.Character.Passives.Add(radiusTarget);
+            var crimsonDef = Program.Items.Find("Crimson Jewel")!;
+            var magicJewel = new Item(crimsonDef.Hash, crimsonDef.Components, crimsonDef.VisualIdentity) { Rarity = ItemRarity.Magic };
+            items.Put(PlayerInventories.PassiveJewels, new(1001, socketSlot, 0, magicJewel));
+            SetAscendancy(player, 0, "Chieftain");
+            var preNgamahu = Game.CharacterStatSources(player);
+            int fireBefore = preNgamahu.Stats.GetValueOrDefault(Stat.FireDamagePlusPct);
+            long baseStrBefore = preNgamahu.Attributes.Strength;
+            Assert.True(preNgamahu.Stats.GetValueOrDefault(nonFireStat) >= nonFireValue);
+
+            SetAscendancy(player, 0, "Chieftain", ChieftainNgamahuNode);
+            var withNgamahu = Game.CharacterStatSources(player);
+            Assert.Equal(fireBefore + nonFireValue, withNgamahu.Stats.GetValueOrDefault(Stat.FireDamagePlusPct));
+            Assert.Equal(baseStrBefore + 4, withNgamahu.Attributes.Strength);
+            Assert.Equal(preNgamahu.Stats.GetValueOrDefault(nonFireStat) - nonFireValue, withNgamahu.Stats.GetValueOrDefault(nonFireStat));
+
+            var uniqueJewel = magicJewel with { Rarity = ItemRarity.Unique };
+            items.Remove(PlayerInventories.PassiveJewels, 1001);
+            items.Put(PlayerInventories.PassiveJewels, new(1001, socketSlot, 0, uniqueJewel));
+            player.MarkStatsDirty(StatInput.Passives);
+            var withUniqueJewel = Game.CharacterStatSources(player);
+            Assert.Equal(fireBefore, withUniqueJewel.Stats.GetValueOrDefault(Stat.FireDamagePlusPct));
+            Assert.Equal(baseStrBefore, withUniqueJewel.Attributes.Strength);
+            items.Remove(PlayerInventories.PassiveJewels, 1001);
+            player.Character.Passives.Remove(socketNode);
+            player.Character.Passives.Remove(radiusTarget);
+
+            // 6. Occultist: Vile Bastion (stun immune with ES > 0) + Unhallowed Rite (Spirit Infusion channelling stacks).
+            clock.At = 110;
+            SetAscendancy(player, 1, "Occultist", OccultistVileBastionNode, OccultistUnhallowedRiteNode);
+            var occultistStats = Game.CharacterStatSources(player).Stats;
+            Assert.Equal(0, PlayerHitRecovery.Chance(500, 1000, k => occultistStats.GetValueOrDefault(k),
+                new PlayerHitRecovery.HitContext(Melee: true, PhysicalShare: 1.0, HasCurrentEnergyShield: true)));
+            Assert.True(PlayerHitRecovery.Chance(500, 1000, k => occultistStats.GetValueOrDefault(k),
+                new PlayerHitRecovery.HitContext(Melee: true, PhysicalShare: 1.0, HasCurrentEnergyShield: false)) > 0);
+
+            ushort incinerateSkill = Assert.Single(fixture.Equip(("Incinerate", 20)));
+            var incinerateGem = Game.GemSkillEffects(player).Single(g => g.Id == incinerateSkill);
+            var baseChannelStats = Game.MergeSkillStats(Game.CharacterStatSources(player).Stats, Game.SupportedStats(player, incinerateSkill));
+            int baseChannelMana = ManaRecoveryRules.Cost(
+                (int)Game.ManaCost(Program.Stats, Game.SkillsFor(player), incinerateGem.Effect, incinerateGem.Level, 0),
+                k => baseChannelStats.GetValueOrDefault(k), channelled: true);
+            var baseChannelHit = Game.SupportedHitFor(player, incinerateSkill, suppress: false);
+
+            player.ActionCount = 1;
+            player.Connection.LockstepClient = false;
+            Game.BeginPaidChannel(player, incinerateSkill, incinerateGem.Effect, player.ActionCount, 1);
+            for (int i = 0; i < 4; i++)
+            {
+                clock.At += 0.55;
+                Game.StepAscendancyBuffsLocked(player, clock.At);
+            }
+            Assert.True(player.Area.Buffs.HasRow(player.Id, Game.SpiritInfusionBuffRow));
+            var infusionPlayerStats = Game.CharacterStatSources(player).Stats;
+            var infusionStats = Game.MergeSkillStats(infusionPlayerStats, Game.SupportedStats(player, incinerateSkill));
+            int esDelay = infusionPlayerStats[Stat.EnergyShieldDelayMinusPct];
+            Assert.Equal(3 * Game.SpiritInfusionEsDelayPerStack, esDelay);
+            int infusedChannelMana = ManaRecoveryRules.Cost(
+                (int)Game.ManaCost(Program.Stats, Game.SkillsFor(player), incinerateGem.Effect, incinerateGem.Level, 0),
+                k => infusionStats.GetValueOrDefault(k), channelled: true);
+            Assert.True(infusedChannelMana > baseChannelMana);
+            var infusedChannelHit = Game.SupportedHitFor(player, incinerateSkill, suppress: false);
+            Assert.Equal(baseChannelHit[DamageType.Fire].Min * 1.15, infusedChannelHit[DamageType.Fire].Min, 3);
+
+            // Cancel active channel generation and advance past decay delay.
+            player.PaidChannel = null;
+            clock.At += Game.SpiritInfusionDecayDelaySeconds + Game.SpiritInfusionDecayIntervalSeconds + 0.1;
+            Game.StepAscendancyBuffsLocked(player, clock.At);
+            Assert.Equal(2 * Game.SpiritInfusionEsDelayPerStack,
+                Game.CharacterStatSources(player).Stats[Stat.EnergyShieldDelayMinusPct]);
+
+            // 7. Elementalist: Liege of the Primordial (ReviveAt = now + 4.0 when enemy kills Golem).
+            {
+                var elemClock = new TestClock { At = 130 };
+                using var elemFixture = new TriggeredSummonTests.Fixture(elemClock);
+                var elemPlayer = elemFixture.Player;
+                var outerAreaContext = Game.AreaUpdateContext.Value;
+                Game.AreaUpdateContext.Value = new(elemFixture.Lifetime, elemClock);
+                try
+                {
+                    SetAscendancy(elemPlayer, 1, "Elementalist", ElementalistLiegeOfThePrimordialNode);
+                    _ = Game.CharacterStatSources(elemPlayer);
+                    ushort golemSkill = Assert.Single(elemFixture.Equip(("Summon Flame Golem", 20)));
+                    Assert.True(Game.SupportedSkill(elemPlayer, golemSkill).RequirementsMet);
+                    uint golemId = await Game.SummonGolem(elemPlayer, golemSkill, Game.GolemData.Find("SummonFlameGolem")!, (105, 100));
+                    Assert.NotEqual(0u, golemId);
+                    var golem = elemPlayer.Golems.All[golemId];
+                    var golemKiller = SpawnEnemy(elemPlayer, 820, (105, 100));
+                    var lethalHit = new MonsterAttack(0x4000, 1, 10, DamagePacket.Of(DamageType.Chaos, 5_000_000, 5_000_000)) { Spell = true };
+                    Assert.True(Game.GolemTakeHitLocked(elemPlayer, golem, golemKiller.ObjectId, golemKiller, lethalHit, elemClock.At));
+                    Assert.True(golem.Monster.Dead);
+                    Assert.Equal(elemClock.At + 4.0, golem.ReviveAt, 6);
+                }
+                finally
+                {
+                    Game.AreaUpdateContext.Value = outerAreaContext;
+                }
+            }
+
+            // 8. Gladiator: More Than Skill (lucky block after recent block).
+            clock.At = 150;
+            SetAscendancy(player, 4, "Gladiator", GladiatorMoreThanSkillNode);
+            var gladBefore = Game.CharacterStatSources(player).Stats;
+            Assert.Equal(0, gladBefore.GetValueOrDefault(Stat.BaseBlockLuck));
+            player.RecentEvents.Record(StatConditions.Blocked, clock.At);
+            player.MarkStatsDirty(StatInput.RecentEvents);
+            var gladAfter = Game.CharacterStatSources(player).Stats;
+            Assert.True(gladAfter[Stat.BaseBlockLuck] > 0);
+
+            // 9. Guardian: Marshal of Divinity (inflict max 2 Hallowing Flame, ally/minion consumes 1 for +25% phys->fire, +10%/stack phys->lightning up to 80%).
+            clock.At = 170;
+            SetAscendancy(player, 6, "Guardian", GuardianMarshalOfDivinityNode);
+            var guardianStats = Game.CharacterStatSources(player).Stats;
+            var hallowTarget = SpawnEnemy(player, 830, (108, 100), maxLife: 50_000);
+            for (int i = 0; i < 3; i++)
+                Game.HallowOnMeleeHit(player, hallowTarget, guardianStats, clock.At);
+            Assert.Equal(0d, Game.ConsumeHallowingFlamePctLocked(hallowTarget, player, isMinion: false, clock.At), 6);
+            Assert.Equal(25d, Game.ConsumeHallowingFlamePctLocked(hallowTarget, player, isMinion: true, clock.At), 6);
+            Assert.Equal(25d, Game.ConsumeHallowingFlamePctLocked(hallowTarget, player, isMinion: true, clock.At), 6);
+            Assert.Equal(0d, Game.ConsumeHallowingFlamePctLocked(hallowTarget, player, isMinion: true, clock.At), 6);
+            for (int i = 0; i < 8; i++)
+                player.RecentEvents.RecordAmount(Game.HallowingFlameConsumedEvent, clock.At);
+            player.MarkStatsDirty(StatInput.RecentEvents);
+            Assert.Equal(80, Game.CharacterStatSources(player).Stats[Stat.PhysicalDamagePctToAddAsLightning]);
+
+            // 10. Saboteur: Pyromaniac, Demolitions Specialist (mine hinders nearby hostile), Bomb Specialist (1.5x area hit).
+            clock.At = 190;
+            SetAscendancy(player, 5, "Saboteur",
+                SaboteurPyromaniacNode, SaboteurDemolitionsSpecialistNode, SaboteurBombSpecialistNode);
+            for (int i = 0; i < 12; i++)
+                player.RecentEvents.RecordAmount(StatConditions.TriggeredTrap, clock.At);
+            player.MarkStatsDirty(StatInput.RecentEvents);
+            var sabStats = Game.CharacterStatSources(player).Stats;
+            Assert.True(sabStats[Stat.LifeRegenerationRatePerMinutePct] >= 600);
+            var sabAreaMod = HitRollModifiers.From(k => sabStats.GetValueOrDefault(k)).ForSkill(_ => 0, spell: true, area: true);
+            var sabNonAreaMod = HitRollModifiers.From(k => sabStats.GetValueOrDefault(k)).ForSkill(_ => 0, spell: true, area: false);
+            bool saw100 = false, saw150 = false;
+            var bombRng = new Random(1);
+            for (int i = 0; i < 64; i++)
+            {
+                double rolledArea = sabAreaMod.RollOutgoingHit(DamagePacket.Of(DamageType.Fire, 100, 100), bombRng)[DamageType.Fire].Min;
+                if (Math.Abs(rolledArea - 100.0) < 1e-6) saw100 = true;
+                else if (Math.Abs(rolledArea - 150.0) < 1e-6) saw150 = true;
+                Assert.Equal(100.0, sabNonAreaMod.RollOutgoingHit(DamagePacket.Of(DamageType.Fire, 100, 100), new Random(i))[DamageType.Fire].Min, 6);
+            }
+            Assert.True(saw100 && saw150);
+
+            ushort mineSkill = Assert.Single(fixture.Equip(("Pyroclast Mine", 20)));
+            var from = player.Walk.Position(clock.At);
+            var nearMineEnemy = SpawnEnemy(player, 840, (from.X + 12, from.Y));
+            Assert.True(await Game.CastGemSkill(player, mineSkill, from, (from.X + 12, from.Y)));
+            var mine = Assert.Single(player.Placed.All.Values);
+            Assert.True(mine.Mine);
+            clock.At = mine.Armed + 0.01;
+            await TickPlaced(player, clock.At);
+            Assert.Equal(clock.At + 2.0, nearMineEnemy.HinderedUntil, 6);
+        }
+        finally
+        {
+            Game.AreaUpdateContext.Value = previousAreaContext;
+        }
+    }
+}

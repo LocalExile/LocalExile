@@ -1104,7 +1104,7 @@ public static partial class Game
         var blind = BlindHitInput.Capture(caster, skill.Stats, weaponLocal);
         var ailmentSkillStats = attack ? WithWeaponAilmentStats(skill.Stats, weaponLocal) : skill.Stats;
         var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: !attack,
-            elementalSkill: IsElementalSkill(player, skill.Effect))
+            elementalSkill: IsElementalSkill(player, skill.Effect), area: SkillsFor(player).IsArea(skill.Effect))
             .ForWeapon(weaponLocal);
         bool hexblast = hexblastTarget != 0;
         string? effect = SkillsFor(player).EffectId(skill.Effect);

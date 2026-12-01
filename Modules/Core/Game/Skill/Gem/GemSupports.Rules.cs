@@ -760,8 +760,11 @@ public static partial class Game
             || Stat(global::Stat.DisableAttackRepeats) != 0 || Stat(global::Stat.DisableSkillRepeats) != 0) return 0;
         if (SkillsFor(player).EffectId(gem.Effect) is "VaalSweep" or VaalReaveEffect)
             return Math.Clamp(gem.Stats.GetValueOrDefault(global::Stat.BaseAttackRepeatCount), 0, 64);
-        return Math.Clamp(global::Stat.BaseMeleeAttackRepeatCount is var key
-            ? gem.Stats.GetValueOrDefault(key) : 0, 0, 3);
+        int repeats = global::Stat.BaseMeleeAttackRepeatCount is var key
+            ? gem.Stats.GetValueOrDefault(key) : 0;
+        if (!SkillsFor(player).IsTravel(gem.Effect))
+            repeats += Math.Max(0, playerStats.GetValueOrDefault(global::Stat.NonTravelAttackSkillRepeatCount));
+        return Math.Clamp(repeats, 0, 4);
     }
 
     public static double MeleeRepeatDamageMore(Player player, ushort skillId, int repeat)
@@ -774,25 +777,111 @@ public static partial class Game
             2 => Stat.MultistrikeDamagePlusPctFinalOnSecondRepeat,
             _ => Stat.MultistrikeDamagePlusPctFinalOnThirdRepeat,
         };
-        return stat is var key ? Math.Max(0, 1 + gem.Stats.GetValueOrDefault(key) / 100.0) : 1;
+        double more = stat is var key ? Math.Max(0, 1 + gem.Stats.GetValueOrDefault(key) / 100.0) : 1;
+        int finalRepeatBonus = CharacterPlayerStats(player).GetValueOrDefault(Stat.DuelistHiddenAscendancyAttackSkillFinalRepeatDamagePlusPctFinal);
+        if (finalRepeatBonus != 0 && repeat == MeleeAttackRepeats(player, skillId))
+            more *= Math.Max(0, 1 + finalRepeatBonus / 100.0);
+        return more;
     }
 
-    // Hallow Support: a melee hit inflicts Hallowing Flame, and the next attack against that enemy gains its share of
-    // the attack's physical damage as extra fire (the sweep applies and removes it per target).
+    sealed record HallowingFlameEntry(Player Inflictor, double Until, double Pct, bool FromAscendancy);
+    static readonly RuleTable<SpawnedMonster, List<HallowingFlameEntry>> HallowingFlameStacks = new();
+
+    static void SyncHallowingFlameFieldsLocked(SpawnedMonster m, List<HallowingFlameEntry> list, double now)
+    {
+        list.RemoveAll(e => e.Until <= now);
+        if (list.Count == 0)
+        {
+            m.HallowingFlameUntil = 0;
+            m.HallowingFlamePct = 0;
+            return;
+        }
+        double maxUntil = 0, maxPct = 0;
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i].Until > maxUntil) maxUntil = list[i].Until;
+            if (list[i].Pct > maxPct) maxPct = list[i].Pct;
+        }
+        m.HallowingFlameUntil = maxUntil;
+        m.HallowingFlamePct = maxPct;
+    }
+
+    // Hallow Support & Guardian Marshal of Divinity: melee hits inflict Hallowing Flame; an attack (and for Marshal of
+    // Divinity, an allied/minion hit) against that enemy gains its share of physical damage as extra fire and removes it.
     public static void HallowOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now) =>
         HallowOnMeleeHit(player, m, skill, now, null);
 
     public static void HallowOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now,
         IReadOnlyDictionary<uint, int>? playerStats)
     {
-        if (skill is null || skill.GetValueOrDefault(Stat.SupportHallowInflictHallowingFlameOnMeleeHit) == 0) return;
-        double seconds = Math.Max(0, skill.GetValueOrDefault(Stat.HallowingFlameDurationMs)) / 1000.0;
-        if (seconds <= 0) return;
         playerStats ??= CharacterPlayerStats(player);
-        long magnitude = (long)skill.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct)
+        bool fromSupport = skill is not null && skill.GetValueOrDefault(Stat.SupportHallowInflictHallowingFlameOnMeleeHit) != 0;
+        int ascendancyChance = playerStats.GetValueOrDefault(Stat.InflictHallowingFlameOnMeleeHitChancePct);
+        bool fromAscendancy = ascendancyChance > 0 && RandomRolls.Chance(ascendancyChance, 100, AreaRng(player));
+        if (!fromSupport && !fromAscendancy) return;
+
+        int durationMs = fromSupport ? skill!.GetValueOrDefault(Stat.HallowingFlameDurationMs) : 0;
+        double seconds = durationMs > 0 ? durationMs / 1000.0 : 6.0;
+        long magnitude = (skill?.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct) ?? 0)
             + (!ReferenceEquals(skill, playerStats) ? playerStats.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct) : 0);
-        m.HallowingFlameUntil = Math.Max(m.HallowingFlameUntil, now + seconds);
-        m.HallowingFlamePct = 25 * Math.Max(0, 1 + magnitude / 100.0);
+        double pct = 25 * Math.Max(0, 1 + magnitude / 100.0);
+        double until = now + seconds;
+        int cap = 1 + Math.Max(0, playerStats.GetValueOrDefault(Stat.NumberOfAdditionalHallowingFlameAllowed));
+
+        var list = HallowingFlameStacks.GetOrCreateValue(m);
+        list.RemoveAll(e => e.Until <= now);
+        int owned = 0, earliestIdx = -1;
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (!ReferenceEquals(list[i].Inflictor, player)) continue;
+            owned++;
+            if (earliestIdx < 0 || list[i].Until < list[earliestIdx].Until) earliestIdx = i;
+        }
+        var entry = new HallowingFlameEntry(player, until, pct, FromAscendancy: !fromSupport);
+        if (owned >= cap && earliestIdx >= 0) list[earliestIdx] = entry;
+        else list.Add(entry);
+        SyncHallowingFlameFieldsLocked(m, list, now);
+    }
+
+    /// <summary>Consumes one eligible Hallowing Flame debuff on <paramref name="m"/> for an attack by
+    /// <paramref name="attackingPlayer"/> (or a minion when <paramref name="isMinion"/> is true). Returns the physical
+    /// as extra fire percentage, or 0 if none eligible.</summary>
+    public static double ConsumeHallowingFlamePctLocked(SpawnedMonster m, Player? attackingPlayer, bool isMinion, double now)
+    {
+        if (!HallowingFlameStacks.TryGetValue(m, out var list))
+        {
+            if (m.HallowingFlameUntil > now && m.HallowingFlamePct > 0)
+            {
+                double pct = m.HallowingFlamePct;
+                m.HallowingFlameUntil = 0;
+                return pct;
+            }
+            return 0;
+        }
+        list.RemoveAll(e => e.Until <= now);
+        int bestIdx = -1;
+        for (int i = 0; i < list.Count; i++)
+        {
+            var e = list[i];
+            bool ally = isMinion || !ReferenceEquals(e.Inflictor, attackingPlayer);
+            if (!ally && e.FromAscendancy) continue;
+            if (bestIdx < 0 || e.Pct > list[bestIdx].Pct || (e.Pct == list[bestIdx].Pct && e.Until < list[bestIdx].Until))
+                bestIdx = i;
+        }
+        if (bestIdx < 0)
+        {
+            SyncHallowingFlameFieldsLocked(m, list, now);
+            return 0;
+        }
+        var chosen = list[bestIdx];
+        list.RemoveAt(bestIdx);
+        SyncHallowingFlameFieldsLocked(m, list, now);
+        if (isMinion || !ReferenceEquals(chosen.Inflictor, attackingPlayer))
+        {
+            chosen.Inflictor.RecentEvents.RecordAmount(HallowingFlameConsumedEvent, now);
+            MarkPlayerStats(chosen.Inflictor, PlayerStatStep.Sources);
+        }
+        return chosen.Pct;
     }
 
     // Excommunicate Support: melee hits excommunicate the enemy for its listed duration; an excommunicated monster's

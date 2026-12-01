@@ -430,11 +430,11 @@ public static partial class Game
                 var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
                     GameEvents.WithOutgoingDamage(player, playerStats, m,
                         damageRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage)), now);
-                if (m.HallowingFlameUntil > now && rolled[DamageType.Physical].Min is > 0 and var flamePhys)
+                if (rolled[DamageType.Physical].Min is > 0 and var flamePhys
+                    && ConsumeHallowingFlamePctLocked(m, player, isMinion: false, now) is > 0 and var flamePct)
                 {
-                    double flameFire = flamePhys * m.HallowingFlamePct / 100.0;
+                    double flameFire = flamePhys * flamePct / 100.0;
                     rolled = rolled.Add(DamageType.Fire, new(flameFire, flameFire));
-                    m.HallowingFlameUntil = 0;
                 }
                 rolled = WithExertedAttackDamage(rolled, skillStats, cryExerted, otherWarcries, rallyingDamage,
                     playerStats, ambush: criticalRoll.AmbushExerted);

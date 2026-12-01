@@ -596,6 +596,48 @@ public static partial class Game
                 && !conquered.Contains(grantedNode) && !tattoos.ContainsKey(grantedNode)
                 && nodeStats.ContainsKey(grantedNode))
                 nodeStats[grantedNode] = [];
+        // Forbidden Flame + Forbidden Flesh: resolved before radius/Ngamahu passes so a stolen Ngamahu notable also applies.
+        ushort? forbiddenGranted = null;
+        IReadOnlyList<(uint Key, int Value)>? forbiddenStats = null;
+        if (ForbiddenJewels.Granted(treeJewels.Select(i => i.Item), catalog.Mods, player.Character.ClassRow, allocated) is ushort forbidden
+            && tree.Find(forbidden) is { IsAscendancy: true } forbiddenPassive)
+        {
+            forbiddenGranted = forbidden;
+            forbiddenStats = selectedDefinition is not null
+                ? AscendancyPolicies.NodeStats(player, selectedDefinition, forbidden, forbiddenPassive.Stats) : forbiddenPassive.Stats;
+        }
+        // Chieftain Ngamahu, Flame's Advance: non-unique jewels in tree sockets transform non-fire damage types on allocated
+        // passives in Large radius to Fire Damage and grant Strength on Small/Notable passives (zero alloc when absent).
+        bool ngamahuFire = false;
+        int ngamahuStrength = 0;
+        void CheckNgamahu(IReadOnlyList<(uint Key, int Value)> s)
+        {
+            for (int i = 0; i < s.Count; i++)
+            {
+                if (s[i].Key == Stat.DisplayAdditiveDamageModifiersInLargeRadiusOfNonUniqueJewelsInsteadApplyToFireDamage && s[i].Value != 0)
+                    ngamahuFire = true;
+                else if (s[i].Key == Stat.DisplayPassivesInLargeRadiusOfNonUniqueJewelsGrantAdditionalStrength)
+                    ngamahuStrength += s[i].Value;
+            }
+        }
+        foreach (var (n, s) in nodeStats)
+            if (tree.Find(n) is { IsAscendancy: true }) CheckNgamahu(s);
+        if (forbiddenStats is not null) CheckNgamahu(forbiddenStats);
+        if (ngamahuFire || ngamahuStrength != 0)
+        {
+            foreach (var jewel in treeJewels)
+            {
+                if (Passives.ClusterNodeForSlot(jewel.X) is not null || jewel.Item.Rarity == ItemRarity.Unique) continue;
+                if (tree.JewelNodeForSlot(jewel.X) is not ushort socket || !allocated.Contains(socket)) continue;
+                foreach (ushort node in tree.NodesInRadius(socket, RadiusJewelCatalogue.LargeRadius))
+                {
+                    if (!allocated.Contains(node) || conquered.Contains(node) || !nodeStats.TryGetValue(node, out var stats)) continue;
+                    if (tree.Find(node) is not { IsAscendancy: false, IsStart: false, IsJewelSocket: false,
+                        IsMastery: false, IsProxy: false, IsExpansion: false, IsKeystone: false }) continue;
+                    nodeStats[node] = RadiusJewelCatalogue.TransformDamageTypesToFire(stats, ngamahuStrength, ngamahuFire);
+                }
+            }
+        }
         // Radius jewels run in Path of Building's order: the first pass applies conversions, notable replacements,
         // passive additions and resistance additions; Might of the Meek's effect/suppression are collected here and
         // applied after the pass; the second pass computes the per-node scaling from the resulting stats. A passive
@@ -735,18 +777,10 @@ public static partial class Game
                 foreach (var (key, value) in mastery.Stats)
                     passives[key] = ActorScale.Add(key, passives.GetValueOrDefault(key), value);
         }
-        // Forbidden Flame + Forbidden Flesh: a matching pair of the character's class allocates their ascendancy notable,
-        // once, unless it is already allocated (ForbiddenJewels.Granted). Its stats go through the ascendancy policy as
-        // an allocated ascendancy node's do.
-        ushort? forbiddenGranted = null;
-        if (ForbiddenJewels.Granted(treeJewels.Select(i => i.Item), catalog.Mods, player.Character.ClassRow, allocated) is ushort forbidden
-            && tree.Find(forbidden) is { IsAscendancy: true } forbiddenPassive)
-        {
-            forbiddenGranted = forbidden;
-            foreach (var (key, value) in selectedDefinition is not null
-                ? AscendancyPolicies.NodeStats(player, selectedDefinition, forbidden, forbiddenPassive.Stats) : forbiddenPassive.Stats)
+        // Forbidden Flame + Forbidden Flesh: stats go through the ascendancy policy as an allocated ascendancy node's do.
+        if (forbiddenStats is not null)
+            foreach (var (key, value) in forbiddenStats)
                 passives[key] = ActorScale.Add(key, passives.GetValueOrDefault(key), value);
-        }
         foreach (var (key, value) in TattooCountingStats(tattoos, allocated.Where(n => !suppressedNotables.Contains(n)
             && !suppressedSmalls.Contains(n) && !replacedByTimeless.Contains(n)).ToHashSet(), effectPct))
             passives[key] = ActorScale.Add(key, passives.GetValueOrDefault(key), value);
@@ -820,6 +854,8 @@ public static partial class Game
             passives[meleeKey] = passives.GetValueOrDefault(meleeKey) + meleeAttributes / 5;
         // The allocated passives' self buffs (PassiveBuffAuras) add their stats like the passives themselves.
         PassiveBuffAuras.WithSelfBuffs(passives, nodes, LeagueFor(player).HardMode);
+        if (forbiddenGranted is ushort fg)
+            PassiveBuffAuras.WithSelfBuffs(passives, [fg], LeagueFor(player).HardMode);
         // Only attributes need a wide source view. Keep each raw key until overrides have replaced its entire total.
         var passiveAttributes = new Dictionary<uint, long>();
         foreach (var (name, value) in clusterAttributes)
@@ -834,6 +870,10 @@ public static partial class Game
                     passiveAttributes[key] = passiveAttributes.GetValueOrDefault(key) + value;
             }
         }
+        if (forbiddenStats is not null)
+            foreach (var (key, value) in forbiddenStats)
+                if (AttributeModifiers.IsInput(key))
+                    passiveAttributes[key] = passiveAttributes.GetValueOrDefault(key) + value;
         foreach (var (key, value) in scalingStats.Concat(copiedSmallStats))
             if (AttributeModifiers.IsInput(key))
                 passiveAttributes[key] = passiveAttributes.GetValueOrDefault(key) + value;
@@ -1266,6 +1306,15 @@ public static partial class Game
                 sources[Stat.BaseCriticalStrikeMultiplierPlus] = ActorScale.Saturate(
                     sources.GetValueOrDefault(Stat.BaseCriticalStrikeMultiplierPlus)
                     + Math.Min(40L, (long)count * perMineMultiplier));
+        }
+        if (recentAmounts.GetValueOrDefault(StatConditions.TriggeredTrap) is long traps and > 0)
+        {
+            int count = ActorScale.Saturate(traps);
+            long recovery = Math.Min(600L, (long)count * sources.GetValueOrDefault(
+                Stat.LifeRegenerationRatePerMinutePctPerTrapTriggeredRecentlyUpTo20Pct));
+            if (recovery != 0)
+                sources[Stat.LifeRegenerationRatePerMinutePct] = ActorScale.Saturate(
+                    sources.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct) + recovery);
         }
         player.StatSourcesCache = new(sourcesKey with { Before = inactive }, new(sources), attributes, inactive, wornItems,
             extraModsRev, grantedPassivesRev)
@@ -2327,8 +2376,9 @@ public static partial class Game
             + Get(Stat.CombinedArmourAndEvasionRatingPlusPct);
         int armourPct = Get(Stat.PhysicalDamageReductionRatingPlusPct) + defencesPct;
         int evasionPct = Get(Stat.EvasionRatingPlusPct) + defencesPct;
-        long attackBlockLuck = (long)Get(Stat.BaseBlockLuck) + Get(Stat.AttackBlockLuck) + Get(Stat.BaseAttackBlockLuck);
-        long spellBlockLuck = (long)Get(Stat.BaseBlockLuck) + Get(Stat.SpellBlockLuck) + Get(Stat.BaseSpellBlockLuck);
+        int luckyIfBlocked = Get(Stat.SpellAndAttackBlockChanceIsLuckyIfBlockedRecently) != 0 ? 1 : 0;
+        long attackBlockLuck = (long)Get(Stat.BaseBlockLuck) + Get(Stat.AttackBlockLuck) + Get(Stat.BaseAttackBlockLuck) + luckyIfBlocked;
+        long spellBlockLuck = (long)Get(Stat.BaseBlockLuck) + Get(Stat.SpellBlockLuck) + Get(Stat.BaseSpellBlockLuck) + luckyIfBlocked;
         decimal lifeMorePct = Get(Stat.LifeMasteryCountMaximumLifePlusPctFinal);
         if (Get(Stat.KeystoneBloodMagic) != 0)
             lifeMorePct = (100m + lifeMorePct) * (100m + BloodMagic.LifeMorePct) / 100m - 100m;

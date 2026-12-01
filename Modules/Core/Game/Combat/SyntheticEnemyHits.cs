@@ -86,6 +86,8 @@ public static partial class Game
             player.PlayerLife = (uint)Math.Max(0, (long)lifeBefore - lifeDamage);
             TrimLeechLocked(player);
             RecordIncomingHitLocked(player, now, spell, blocked, suppressed, lifeDamage, dealt > 0, attack: !spell);
+            if (lifeDamage > 0 && player.PlayerLife > 0)
+                RecordDefianceLifeLossLocked(player, now, stats);
             RecentHitLifeLossOnHitLocked(player, now);
             UnhingedHitRecoveryLocked(player, now, stats);
             RageWhenHitLocked(player);

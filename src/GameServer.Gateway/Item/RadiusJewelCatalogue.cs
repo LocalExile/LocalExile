@@ -16,10 +16,41 @@ public static class RadiusJewelCatalogue
     {
         MeleeToBow = LoadMeleeToBow();
         NameWords = LoadNameWords("data");
+        NonFireDamageStats =
+        [
+            Stat.PhysicalDamagePlusPct,
+            Stat.ColdDamagePlusPct,
+            Stat.LightningDamagePlusPct,
+            Stat.ChaosDamagePlusPct,
+        ];
     }
 
     // Item mods kept pre-3.16 radii; PSG coordinates and effect circles were enlarged by 20%.
     public static int EffectRadius(int nativeRadius) => checked(nativeRadius * 6 / 5);
+    public static readonly int LargeRadius = EffectRadius(1500);
+    static HashSet<uint> NonFireDamageStats = default!;
+
+    /// <summary>Chieftain Ngamahu, Flame's Advance: transforms non-fire additive damage modifiers on passives in radius
+    /// to apply to Fire Damage instead and adds bonus Strength, returning <paramref name="stats"/> unchanged when neither applies.</summary>
+    public static IReadOnlyList<(uint Key, int Value)> TransformDamageTypesToFire(
+        IReadOnlyList<(uint Key, int Value)> stats, int addStrength, bool transformDamage)
+    {
+        bool needsTransform = false;
+        if (transformDamage)
+            for (int i = 0; i < stats.Count; i++)
+                if (NonFireDamageStats.Contains(stats[i].Key)) { needsTransform = true; break; }
+        if (!needsTransform && addStrength == 0) return stats;
+
+        var result = new List<(uint Key, int Value)>(stats.Count + (addStrength != 0 ? 1 : 0));
+        for (int i = 0; i < stats.Count; i++)
+        {
+            var entry = stats[i];
+            uint key = transformDamage && NonFireDamageStats.Contains(entry.Key) ? Stat.FireDamagePlusPct : entry.Key;
+            result.Add((key, entry.Value));
+        }
+        if (addStrength != 0) result.Add((Stat.BaseStrength, addStrength));
+        return result;
+    }
     public sealed record Variant(string Name, string ModId, int? Value = null);
     public sealed record Entry(string Name, string Base, string[] GlobalMods, string ConversionMod,
         int Limit = 0, byte Level = 1, bool Corrupted = false, int Radius = 0, Variant[]? Variants = null,

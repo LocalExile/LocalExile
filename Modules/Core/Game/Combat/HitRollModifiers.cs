@@ -15,6 +15,11 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     public bool IgnoreLightningResistance { get; init; }
     public int DoubleDamageVsBleedingChance { get; init; }
     int DoubleStrikeDoubleDamageVsBleedingChance { get; init; }
+    public int MoreAreaDamageChance { get; init; }
+    public bool AreaHit { get; init; }
+    public int ExtraChaos25Chance { get; init; }
+    public int ExtraChaos50Chance { get; init; }
+    public int ExtraChaos100Chance { get; init; }
 
     public static HitRollModifiers From(Func<uint, int> get) => new(
         get(Stat.BaseExtraDamageRolls), get(Stat.BaseEnemyExtraDamageRolls),
@@ -31,6 +36,10 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         IgnoreLightningResistance = get(Stat.LightningResistanceDoesNotApplyToLightingDamage) != 0,
         DoubleDamageVsBleedingChance = get(Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies),
         DoubleStrikeDoubleDamageVsBleedingChance = get(Stat.DoubleStrikeChanceToDealDoubleDamagePctVsBleedingEnemies),
+        MoreAreaDamageChance = get(Stat.PctChanceToDeal150PctAreaDamagePlusPctFinal),
+        ExtraChaos25Chance = get(Stat.PctChanceToGain25PctNonChaosDamageToAddAsChaosDamage),
+        ExtraChaos50Chance = get(Stat.PctChanceToGain50PctNonChaosDamageToAddAsChaosDamage),
+        ExtraChaos100Chance = get(Stat.PctChanceToGain100PctNonChaosDamageToAddAsChaosDamage),
     };
 
     public int DebilitateDamagePct { get; init; }
@@ -41,8 +50,9 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     /// spell_echo_plus_chance_double_damage_%_final. A skill's guarantee, including the socketed trigger support,
     /// is independent of chance modifiers. Attribute-scaled skill stats use complete groups of ten.</summary>
     public HitRollModifiers ForSkill(Func<uint, int> skill, bool spell, bool finalRepeat = false, int intelligence = 0,
-        bool elementalSkill = false, string? effectId = null) => this with
+        bool elementalSkill = false, string? effectId = null, bool area = false) => this with
     {
+        AreaHit = AreaHit || area,
         DamageExtraRolls = ActorScale.Saturate((long)DamageExtraRolls + skill(Stat.BaseExtraDamageRolls)),
         DoubleDamageChance = ActorScale.Saturate((long)DoubleDamageChance + skill(Stat.ChanceToDealDoubleDamagePct)
             + (long)(Math.Max(0, intelligence) / 10) * skill(Stat.ChanceToDealDoubleDamagePctPer10Intelligence)
@@ -121,9 +131,13 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
 
     // Ordinary hits keep their existing draw order. A critical-only chance defers the one multiplier roll
     // until the hit has confirmed its critical strike.
-    internal DamagePacket RollBeforeCritical(DamagePacket hit, Random random, long criticalDoubleDamage) =>
-        criticalDoubleDamage == 0 ? RollOutgoingHit(hit, random)
-            : (DamageFactor == 1 ? hit : hit.Scale(DamageFactor)).Roll(random, DamageExtraRolls);
+    internal DamagePacket RollBeforeCritical(DamagePacket hit, Random random, long criticalDoubleDamage)
+    {
+        if (criticalDoubleDamage == 0) return RollOutgoingHit(hit, random);
+        double factor = DamageFactor * RollAreaMoreFactor(random);
+        var rolled = (factor == 1 ? hit : hit.Scale(factor)).Roll(random, DamageExtraRolls);
+        return ApplyNonChaosAsExtraChaos(rolled, random);
+    }
 
     internal DamagePacket CompleteCriticalMultiplier(DamagePacket rolled, Random random, bool critical, long criticalDoubleDamage) =>
         criticalDoubleDamage == 0 ? rolled
@@ -137,8 +151,29 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
 
     /// <summary>Apply the less damage and roll the triple-damage chance, then the double-damage one, then roll each damage
     /// type independently. Critical strike multiplication and target mitigation still belong to the caller.</summary>
-    public DamagePacket RollOutgoingHit(DamagePacket hit, Random random) =>
-        hit.Scale(DamageFactor * RollDamageMultiplier(random)).Roll(random, DamageExtraRolls);
+    public DamagePacket RollOutgoingHit(DamagePacket hit, Random random)
+    {
+        double factor = DamageFactor * RollDamageMultiplier(random) * RollAreaMoreFactor(random);
+        var rolled = hit.Scale(factor).Roll(random, DamageExtraRolls);
+        return ApplyNonChaosAsExtraChaos(rolled, random);
+    }
+
+    double RollAreaMoreFactor(Random random) =>
+        AreaHit && MoreAreaDamageChance > 0 && RandomRolls.Chance(MoreAreaDamageChance, 100, random) ? 1.5 : 1.0;
+
+    DamagePacket ApplyNonChaosAsExtraChaos(DamagePacket rolled, Random random)
+    {
+        if (ExtraChaos25Chance <= 0 && ExtraChaos50Chance <= 0 && ExtraChaos100Chance <= 0) return rolled;
+        int extraPct = 0;
+        if (ExtraChaos25Chance > 0 && RandomRolls.Chance(ExtraChaos25Chance, 100, random)) extraPct += 25;
+        if (ExtraChaos50Chance > 0 && RandomRolls.Chance(ExtraChaos50Chance, 100, random)) extraPct += 50;
+        if (ExtraChaos100Chance > 0 && RandomRolls.Chance(ExtraChaos100Chance, 100, random)) extraPct += 100;
+        if (extraPct == 0) return rolled;
+        DamageRange nonChaos = default;
+        foreach (var (type, range) in rolled.Components)
+            if (type != DamageType.Chaos) nonChaos = nonChaos.Add(range);
+        return nonChaos.IsZero ? rolled : rolled.Add(DamageType.Chaos, nonChaos.Scale(extraPct / 100.0));
+    }
 
     // Triple damage overrides double, so double only rolls when triple misses.
     int RollDamageMultiplier(Random random) => RandomRolls.Chance(TripleDamageChance, 100, random) ? 3

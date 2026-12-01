@@ -500,6 +500,9 @@ public static partial class Game
         if (stats.GetValueOrDefault(Stat.SelfTakeNoExtraDamageFromCriticalStrikesIfHaveBeenCritRecently) != 0
             && AreaTime(player) - player.LastCritTakenAt <= RecentEvents.WindowSeconds)
             return 100;
+        if (stats.GetValueOrDefault(Stat.SelfTakeNoExtraDamageFromCriticalStrikesWhileAffectedByElusive) != 0
+            && ElusiveFactor(player) > 0)
+            return 100;
         return SelfCriticalReduction(name => name is var key ? stats.GetValueOrDefault(key) : 0);
     }
 

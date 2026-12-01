@@ -86,7 +86,9 @@ public static partial class Game
     // The attacker's increased effect (the panel's virtual_X_effect_+%: the ailment's own, its element's and "Non-Damaging
     // Ailments") and the target's on itself.
     static double AlternateEffectModifier(AlternateAilment a, Func<uint, int> attacker, Func<uint, int> target) =>
-        Math.Max(0, 1 + attacker(a.VirtualEffect) / 100.0) * AlternateEffectOnSelf(a, target);
+        Math.Max(0, 1 + attacker(a.VirtualEffect) / 100.0)
+        * Math.Max(0, 1 + attacker(Stat.RangerHiddenAscendancyNonDamagingElementalAilmentEffectPlusPctFinal) / 100.0)
+        * AlternateEffectOnSelf(a, target);
 
     static double AlternateEffectOnSelf(AlternateAilment a, Func<uint, int> target) =>
         Math.Max(0, 1 + ((long)target(Stat.NonDamagingAilmentEffectPlusPctOnSelf) + (a.SelfEffect is uint self ? target(self) : 0)

@@ -998,6 +998,12 @@ public static partial class Game
         var hitPacket = MinionHitAgainst(a, profile, target, now);
         var rolled = GolemRollHit(hitPacket.Scale(factor), effects, a.Attack.Spell, AreaRng(player),
             fullLife, SkeletonWeaponTripleDamage(player, g, a, now), extraDoubleDamage);
+        if (!a.Attack.Spell && !a.Attack.Secondary && rolled[DamageType.Physical].Min is > 0 and var flamePhys
+            && ConsumeHallowingFlamePctLocked(target, player, isMinion: true, now) is > 0 and var flamePct)
+        {
+            double flameFire = flamePhys * flamePct / 100.0;
+            rolled = rolled.Add(DamageType.Fire, new(flameFire, flameFire));
+        }
         if (fireOnlySplash) rolled = DamagePacket.Empty.Add(DamageType.Fire, rolled[DamageType.Fire]);
         bool ignoreElemental = g.Shield > 0
             && g.Monster.Mods.Effects[Stat.HitsIgnoreEnemyElementalResistancesWhileHasEnergyShield] != 0;

@@ -165,6 +165,10 @@ public static class PlayerHitDamage
         if (spell && supportTypes.Contains(36) && get(Stat.TriggeredSkillsTriggerFromTriggerbots) != 0
             && get(Stat.TriggerbotsDamagePlusPctFinalWithTriggeredSpells) is var triggerbotMore and not 0)
             result = result.Scale(Math.Max(0, 1 + triggerbotMore / 100.0));
+        // Occultist Unhallowed Rite: Spirit Infusion grants more channelling spell damage per stack.
+        if (spell && supportTypes.Contains(47)
+            && get(Stat.ChannellingSpellDamagePlusPctFinalFromSpiritInfusion) is int spiritMore and not 0)
+            result = result.Scale(Math.Max(0, 1 + spiritMore / 100.0));
         double essenceLowLife = DamageStats.EssenceLowLifeMore(get);
         if (essenceLowLife != 1) result = result.Scale(essenceLowLife);
         if (attack && additional.AttackMorePct is int attackMore and not 0)

@@ -2492,9 +2492,11 @@ public static partial class Game
     public static void GainLifeBeforeEnemyHitLocked(Player player, IReadOnlyDictionary<uint, int> stats)
     {
         uint lifeCap = LifeCap(player);
-        if (player.PlayerLife == 0 || player.PlayerLife >= lifeCap
-            || !(Stat.MissingUnreservedLifePctGainedAsLifeBeforeHit is var key)
-            || stats.GetValueOrDefault(key) is not (> 0 and var pct)) return;
+        if (player.PlayerLife == 0 || player.PlayerLife >= lifeCap) return;
+        int basePct = stats.GetValueOrDefault(Stat.MissingUnreservedLifePctGainedAsLifeBeforeHit);
+        int perDefiance = stats.GetValueOrDefault(Stat.MissingUnreservedLifePctGainedAsLifeBeforeHitPerDefiance);
+        long pct = basePct + (perDefiance > 0 ? (long)perDefiance * DefianceStacksLocked(player, AreaTime(player)) : 0);
+        if (pct <= 0) return;
         if (LifeRecovery.NonLeechBlocked(name => stats.GetValueOrDefault(name))) return;
         var leech = LeechOf(player);
         player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife,
@@ -3443,6 +3445,7 @@ public static partial class Game
         int opportunistic = StatOf(Stat.DamageTakenPlusPctIfThereAreAtLeast2RareOrUniqueEnemiesNearby);
         double opportunisticFactor = opportunistic != 0 && !AtMostOneRareEnemy(player, now)
             ? DamageFactor(opportunistic) : 1;
+        double focalPointFactor = FocalPointNearMarkedFactor(player, m, now, StatOf);
         bool hitRecently = player.RecentEvents.Happened(StatConditions.BeenHit, now);
         int pantheonElemTakenPct = hitRecently
             ? StatOf(Stat.ElementalDamageTakenPlusPctIfBeenHitRecently)
@@ -3477,7 +3480,7 @@ public static partial class Game
             double unblockedRaw = value * PlayerAilmentDamageTakenFactor(player, now,
                     extraTakenPct + PlayerDamageTaken.IncreasedPct(type, melee: !a.Ranged && attackHit, StatOf, spell: spellHit, projectile: projectile))
                 * reservationFactor * ReservationTypedHitTakenFactor(player, type, now, StatOf) * windDancer * opportunisticFactor
-                * spellTakenFinal * (halfAreaDamage ? 0.5 : 1.0);
+                * spellTakenFinal * focalPointFactor * (halfAreaDamage ? 0.5 : 1.0);
             value = (int)Math.Round(unblockedRaw * (blocked ? PlayerDamageTaken.BlockedPct(type, StatOf) / 100.0 : 1));
             int unblockedValue = blocked ? (int)Math.Round(unblockedRaw) : value;
             // Suppression prevents calculated damage. Armour must see the unsuppressed hit, and flat taken damage
@@ -3630,6 +3633,8 @@ public static partial class Game
                 AreaRng(player));
         ReservationWhenHitLocked(player, id, m, blocked, now);
         OnPlayerHitAscendancyLocked(player, now, stats);
+        if (lifeDamage > 0 && player.PlayerLife > 0 && m.Hostile)
+            RecordDefianceLifeLossLocked(player, now, stats);
         if (player.PlayerLife == 0) { ClearIncomingHitTriggers(player); player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }
         RecordHardcoreDeath(player);
         // Retail PoE melee thorns (*_damage_to_return_to_melee_attacker): reflected flat damage to melee attackers on hit,

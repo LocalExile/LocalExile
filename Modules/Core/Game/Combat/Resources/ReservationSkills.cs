@@ -287,7 +287,7 @@ public static partial class Game
         int Player(uint n) => GolemStat(playerStats, n);
         int Own(uint n) => GolemStat(skill.Stats, n);
         var hitRolls = HitRollsFor(playerStats).ForSkill(Own, spell,
-            elementalSkill: IsElementalSkill(player, aura.Effect));
+            elementalSkill: IsElementalSkill(player, aura.Effect), area: SkillsFor(player).IsArea(aura.Effect));
         player.Reservations.Secondary = true;
         try
         {
