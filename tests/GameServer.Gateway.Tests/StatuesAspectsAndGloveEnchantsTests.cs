@@ -241,6 +241,75 @@ public class StatuesAspectsAndGloveEnchantsTests
         Assert.Equal(1, Game.TriggerTauntingContraptionOnFlaskUseLocked(player, tw + 2.0));
         // Cooldown prevents immediate second trigger on the next flask use.
         Assert.Equal(0, Game.TriggerTauntingContraptionOnFlaskUseLocked(player, tw + 2.1));
+
+        // 6. Wave 6: S-411 (MartyrExplosion), S-412 (Deadhand Talisman), S-438 (GhostCannons),
+        //    S-442 (BarnacleSnap), S-431 (The Saviour Reflections), S-415 (Dancing Dervish).
+        var martyrMod = Game.ItemsFor(player).Mods.ById(Game.MartyrTouchModId)!;
+        var talismanMod = Game.ItemsFor(player).Mods.ById(Game.DeadhandTalismanModId)!;
+        var martyrMob = new SpawnedMonster("MartyrMob", new(origin.X + 4, origin.Y, 0), 0, 0, 1000)
+        {
+            Hostile = true, Dead = true, Life = 0, MaxLife = 1000, Level = 60, ObjectId = 0x8000301,
+            Mods = new([new(ModSection.Explicit, martyrMod.Hash, [1, 55])], [], MonsterModEffects.None),
+        };
+        Assert.True(Game.HasMartyrTouch(martyrMob));
+        Assert.True(Game.QueueMartyrExplosionLocked(player, martyrMob.ObjectId, martyrMob, origin));
+        Assert.False(Game.QueueMartyrExplosionLocked(player, martyrMob.ObjectId, martyrMob, origin));
+
+        var talismanMob = new SpawnedMonster("TalismanMob", new(origin.X + 8, origin.Y, 0), 0, 0, 5000)
+        {
+            Hostile = true, Dead = false, Life = 5000, MaxLife = 5000, Level = 60, ObjectId = 0x8000302,
+            Rarity = MonsterRarity.Rare,
+            Mods = new([new(ModSection.Explicit, talismanMod.Hash, [30, 1])], [], MonsterModEffects.None),
+        };
+        player.Area.Monsters[talismanMob.ObjectId] = talismanMob;
+        Assert.True(Game.HasDeadhandTalisman(talismanMob));
+        bool queuedWorms = false;
+        for (int attempt = 0; attempt < 20 && !queuedWorms; attempt++)
+            queuedWorms = Game.QueueTalismanBloodWormsOnHitLocked(player, talismanMob.ObjectId, talismanMob, tw + 3.0, new Random(attempt));
+        Assert.True(queuedWorms);
+
+        foreach (var it in items.Items(PlayerInventories.Weapon1).ToArray()) items.Remove(PlayerInventories.Weapon1, it.Id);
+        foreach (var it in items.Items(PlayerInventories.Offhand1).ToArray()) items.Remove(PlayerInventories.Offhand1, it.Id);
+        items.Add(PlayerInventories.Weapon1, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/OneHandSword1",
+            "DeepwaterSwordGrantedSkillGhostCannons",
+            "SummonDoubleOnCritUnique__1"));
+        items.Add(PlayerInventories.Offhand1, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Armours/Shields/ShieldStrDex11",
+            "GrantsCreateBarnacleSkillUnique"));
+
+        var w6Worn = Game.WornGrantedSkillsOf(player).Select(g => g.EffectId).ToHashSet();
+        Assert.Contains(Game.GhostCannonsEffect, w6Worn);
+        Assert.Contains(Game.BarnacleSnapEffect, w6Worn);
+        Assert.Contains(Game.UniqueMirageWarriorsEffect, w6Worn);
+
+        var cannonWeapon = Game.WeaponFor(player);
+        int cannonsFired = Game.TriggerGhostCannonsOnAttackLocked(player, AttackHand.Main,
+            cannonWeapon, null, (origin.X + 20, origin.Y), tw + 4.0);
+        Assert.True(cannonsFired >= 6);
+        Assert.Equal(0, Game.TriggerGhostCannonsOnAttackLocked(player, AttackHand.Main,
+            cannonWeapon, null, (origin.X + 20, origin.Y), tw + 4.05));
+
+        bool barnacleCreated = false;
+        for (int attempt = 0; attempt < 30 && !barnacleCreated; attempt++)
+            barnacleCreated = Game.TryCreateBarnacleOnOffhandEventLocked(player, talismanMob,
+                sourceEffect: -1, offhandAttack: true, killingBlow: false, tw + 4.2, new Random(attempt));
+        Assert.True(barnacleCreated);
+        Assert.Equal(1, Game.ActiveBarnacleCount(player, tw + 4.2));
+        uint beforeSnap = talismanMob.Life;
+        Assert.Equal(1, Game.TickDeepwaterBarnaclesLocked(player, tw + 4.25));
+        Assert.True(talismanMob.Life < beforeSnap);
+
+        // S-415: The Dancing Dervish admits ManifestDancingDervishes and tracks manifested count/weapon lock.
+        foreach (var it in items.Items(PlayerInventories.Weapon1).ToArray()) items.Remove(PlayerInventories.Weapon1, it.Id);
+        foreach (var it in items.Items(PlayerInventories.Offhand1).ToArray()) items.Remove(PlayerInventories.Offhand1, it.Id);
+        items.Add(PlayerInventories.Weapon1, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/TwoHandSword15",
+            "DisplayManifestWeaponUnique__1",
+            "SimulatedRampageUnique__1"));
+        Assert.Contains(Game.ManifestDancingDervishesEffect, Game.WornGrantedSkillsOf(player).Select(g => g.EffectId));
+        Assert.False(Game.DancingDervishManifested(player));
+        Assert.Equal(0, Game.DancingDervishCount(player));
     }
 
     [Fact]

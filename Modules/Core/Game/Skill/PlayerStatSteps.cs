@@ -230,6 +230,7 @@ public static partial class Game
         {
             ApplyCraftedAspectStats(player, stats);
             ApplyShieldShatterStats(player, stats);
+            ApplyDancingDervishStats(player, stats);
             List<AuraCatalog.Aura> auras;
             auras = AffectingAuras(player);
             if (ManaStaffAura(player) is { } staff && WeaponRestricted(player, staff.Effect) is null)

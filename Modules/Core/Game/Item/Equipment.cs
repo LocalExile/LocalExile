@@ -94,7 +94,8 @@ public static partial class Game
         OffHandForAttack(ActiveMainHand(player), ActiveOffHand(player), ItemsFor(player));
 
     public static (Item Item, ItemCatalog.BaseType? Type)? ActiveHand(Player player, byte row) =>
-        ActiveHandIn(EnergyBladeRow(player, row, ItemsOf(player).Items(row)), id => IsInactive(player, id), ItemsFor(player));
+        DancingDervishManifested(player) && row is PlayerInventories.Weapon1 or PlayerInventories.Offhand1 ? null
+            : ActiveHandIn(EnergyBladeRow(player, row, ItemsOf(player).Items(row)), id => IsInactive(player, id), ItemsFor(player));
 
     // ActiveHand from a row read once, with the items whose requirements are not met (the stat snapshot's tail inputs).
     public static (Item Item, ItemCatalog.BaseType? Type)? ActiveHandIn(IEnumerable<InventoryItem> row, Func<uint, bool> inactive,

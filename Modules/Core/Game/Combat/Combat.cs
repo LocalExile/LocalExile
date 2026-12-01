@@ -534,6 +534,7 @@ public static partial class Game
         var hand = DefaultAttackHand(player, use.Sequence);
         var weapon = HandWeapon(player, hand);
         var weaponTriggers = CaptureWeaponHitTriggers(player, use.SkillId, hand, weapon);
+        TriggerGhostCannonsOnAttackLocked(player, hand, weapon, null, m.Walk.Position(AreaTime(player)), AreaTime(player));
         var weaponContactSource = SkeletonWeaponContactSource(player, hand, weapon.LocalSources);
         string handNote = HandNote(player, hand);
         string? ordinaryProjectile = OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true));
@@ -5144,9 +5145,13 @@ public static partial class Game
                             : null;
                         if (ownerContact && attackContact && !capturedInputs.Secondary
                             && (weaponAttack || sourceWeapon.Melee && SkillsFor(player).IsMelee(gem.Effect)))
+                        {
                             weaponTriggers = retainedAttack is null
                                 ? CaptureWeaponHitTriggers(player, skillId, hand, sourceWeapon, offInputs is null ? null : bothOff)
                                 : retainedAttack.WeaponHitTriggers;
+                            TriggerGhostCannonsOnAttackLocked(player, hand, sourceWeapon, offInputs is null ? null : bothOff,
+                                m.Walk.Position(AreaTime(player)), AreaTime(player));
+                        }
                         if (ownerContact && weaponAttack && !capturedInputs.Secondary && retainedAttack is null)
                             bowKillTrigger = CaptureBowKillTrigger(player, sourceWeapon, playerStats);
                         if (weaponAttack && offInputs is not null)
