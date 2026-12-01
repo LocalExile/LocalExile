@@ -321,13 +321,8 @@ public static partial class MapStrongboxes
                     Keep(player, area);
                 }
             }
-            if (player.Layout.Id == "MapWorldsVaalPyramidUnique"
-                && !area.Boxes.Any(b => b.Unique == StrongboxCatalog.AtziriVessel)
-                && PlanAtziriVessel(player, area.Boxes.Count) is { } vessel)
-            {
-                area.Boxes.Add(vessel);
+            if (EnsureUniqueMapChests(player, area.Boxes))
                 Keep(player, area);
-            }
             foreach (var box in area.Boxes) await Present(player, box);
         }
         finally { area.Gate.Release(); }
@@ -336,7 +331,7 @@ public static partial class MapStrongboxes
     static List<Box> Plan(Player player)
     {
         var boxes = new List<Box>();
-        if (PlanAtziriVessel(player, boxes.Count) is { } vessel) boxes.Add(vessel);
+        EnsureUniqueMapChests(player, boxes);
         int firstRandom = boxes.Count;
         int level = AreaLevel(player);
         var (count, roll) = Count(player, level);
@@ -377,6 +372,93 @@ public static partial class MapStrongboxes
         Console.WriteLine($"[map-content] strongboxes area={player.Layout.Id} level={level}{(hardMode ? " (HardMode weights)" : "")}: " +
             $"Ambush roll {roll} → {count}; placed {boxes.Count}" + string.Concat(boxes.Select(b => $"; {Label(player, b)} 0x{b.Id:x} at ({b.X}, {b.Y})")));
         return boxes;
+    }
+
+    static bool EnsureUniqueMapChests(Player player, List<Box> boxes)
+    {
+        string areaId = player.Layout.Id;
+        if (areaId == "MapWorldsVaalPyramidUnique")
+        {
+            if (boxes.Any(b => b.Unique == StrongboxCatalog.AtziriVessel)
+                || PlanAtziriVessel(player, boxes.Count) is not { } vessel) return false;
+            boxes.Add(vessel);
+            return true;
+        }
+        IReadOnlyList<string> desiredIds = areaId switch
+        {
+            "MapWorldsTortureChamberUnique" => StrongboxCatalog.ObaChests,
+            "MapWorldsPromenadeUnique" => PickGrandmasterCaches(player.Seed),
+            "MapWorldsChateauUnique" => [StrongboxCatalog.PerandusBank],
+            _ => [],
+        };
+        if (desiredIds.Count == 0) return false;
+        if (boxes.Any(b => StrongboxCatalog.IsUniqueMapObjectiveChest(areaId, b.Unique))) return false;
+
+        var spots = FarthestReachableSpots(player.Layout, desiredIds.Count);
+        if (spots.Count == 0) return false;
+        var modCatalog = ItemsFor(player).Mods;
+        var rng = new Random(unchecked((int)(player.Seed ^ 0x554D4150)));
+        bool added = false;
+        for (int i = 0; i < desiredIds.Count; i++)
+        {
+            if (StrongboxCatalog.FindUnique(desiredIds[i]) is not { } special
+                || StrongboxCatalog.All.FirstOrDefault(t => t.Row == special.ChestRow) is not { } type) continue;
+            var (x, y) = spots[Math.Min(i, spots.Count - 1)];
+            boxes.Add(new(player.Instance.World.TakeObjectId(), boxes.Count, x, y, type.Id)
+            {
+                Unique = special.Id,
+                Rarity = 3,
+                Mods = Kept(special.ModRows.Select(r => modCatalog.Row(r)?.Roll(ModSection.Explicit, rng)).OfType<ItemMod>()),
+            });
+            added = true;
+        }
+        return added;
+    }
+
+    static IReadOnlyList<string> PickGrandmasterCaches(uint seed)
+    {
+        var all = StrongboxCatalog.GrandmasterCaches;
+        int first = (int)(seed % (uint)all.Length);
+        int second = (int)(((seed / (uint)all.Length) + 1) % (uint)all.Length);
+        if (second == first) second = (first + 1) % all.Length;
+        return [all[first], all[second]];
+    }
+
+    static List<(int X, int Y)> FarthestReachableSpots(AreaLayout layout, int count)
+    {
+        var result = new List<(int X, int Y)>(count);
+        if (count <= 0) return result;
+        if (layout.Walkable is not { } walk)
+        {
+            for (int i = 0; i < count; i++)
+                result.Add(layout.Near((layout.SpawnX + 8 + i * 5, layout.SpawnY)));
+            return result;
+        }
+        var reach = AreaPopulation.Reachable(layout.GridW, layout.GridH, walk, (layout.SpawnX, layout.SpawnY));
+        if (reach is null) return result;
+        (int X, int Y)? anchor = null;
+        double bestDist = -1;
+        for (int y = 3; y < layout.GridH - 3; y += 5)
+            for (int x = 3; x < layout.GridW - 3; x += 5)
+            {
+                if (!reach[y * layout.GridW + x] || !layout.WalkableFor(x, y, 2)) continue;
+                double d = MapSulphite.Distance((x, y), (layout.SpawnX, layout.SpawnY));
+                if (d > bestDist) { bestDist = d; anchor = (x, y); }
+            }
+        if (anchor is not { } end) return result;
+        result.Add(end);
+        (int Dx, int Dy)[] offsets = [(6, 0), (-6, 0), (0, 6), (0, -6), (5, 5), (-5, 5), (5, -5), (-5, -5)];
+        foreach (var (dx, dy) in offsets)
+        {
+            if (result.Count >= count) break;
+            var cand = layout.Near((end.X + dx, end.Y + dy));
+            if ((uint)cand.X < (uint)layout.GridW && (uint)cand.Y < (uint)layout.GridH
+                && reach[cand.Y * layout.GridW + cand.X]
+                && result.All(p => MapSulphite.Distance(p, cand) >= 4))
+                result.Add(cand);
+        }
+        while (result.Count < count) result.Add(end);
+        return result;
     }
 
     static Box? PlanAtziriVessel(Player player, int index)
@@ -620,13 +702,13 @@ public static partial class MapStrongboxes
     /// (and, when its mods delay the drop, not before its daemons are gone).</summary>
     static async Task Open(Player player, Area area, Box box)
     {
-        if (box.Unique == StrongboxCatalog.AtziriVessel)
+        if (StrongboxCatalog.IsFixedUniqueMapChest(box.Unique))
         {
             var vessel = box with { Phase = 2 };
             var items = PlaceRewards(player, vessel).ToArray();
             area.Boxes![box.Index] = vessel;
             Keep(player, area);
-            await GameEvents.RunContainerOpened(player, StrongboxCatalog.AtziriVessel);
+            await GameEvents.RunContainerOpened(player, box.Unique!);
             if (Survivor(player) is { } viewer)
             {
                 try
@@ -636,12 +718,12 @@ public static partial class MapStrongboxes
                 }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException)
                 {
-                    Console.WriteLine($"[map-content] Atziri's Vessel 0x{vessel.Id:x}: presentation ended: {ex.Message}");
+                    Console.WriteLine($"[map-content] {box.Unique} 0x{vessel.Id:x}: presentation ended: {ex.Message}");
                 }
             }
             return;
         }
-        bool first = area.Boxes!.All(b => b.Unique == StrongboxCatalog.AtziriVessel || b.Phase == 0 && b.Cycle == 0);
+        bool first = area.Boxes!.All(b => StrongboxCatalog.IsFixedUniqueMapChest(b.Unique) || b.Phase == 0 && b.Cycle == 0);
         var now = DateTime.UtcNow;
         var waves = StrongboxCatalog.Find(box.Type) is { } type
             ? SummonWaves(player, type, box, now, new Random(unchecked((int)player.Seed ^ box.Index * 7349 ^ box.Cycle * 13)))
