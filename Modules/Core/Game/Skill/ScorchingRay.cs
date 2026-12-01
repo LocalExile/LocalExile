@@ -70,7 +70,7 @@ public static partial class Game
     static bool IsScorchingRay(string? effect) => effect is "ScorchingRay" or "ScorchingRayAltX" or "ScorchingRayAltY"
         or "ScorchingRayDivineUnique";
 
-    static bool HasScorchingRayDamage(GameArea area) =>
+    internal static bool HasScorchingRayDamage(GameArea area) =>
         ScorchingRayAreas.TryGetValue(area, out var rays) && rays.Targets.Count != 0;
 
     static void PayScorchingRayPulse(Player player, AimedPulseChannel channel, int effect, int action,

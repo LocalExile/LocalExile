@@ -75,7 +75,7 @@ public static partial class Game
     static int BlightChaosTakenPct(SpawnedMonster monster, double now) =>
         BlightDebuffs.TryGetValue(monster, out var state) && state.HinderUntil > now ? state.ChaosTakenPct : 0;
 
-    static void ScheduleVaalBlight(Player player, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+    internal static void ScheduleVaalBlight(Player player, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         int castMs, double startedAt, VaalUseReservation vaalUse, Func<bool> current)
     {
         var session = ProjectilesFor(player);
