@@ -144,6 +144,11 @@ public static class StatConditions
         "max_fortification_while_focused_+1_per_5",
         "enemy_life_leech_from_any_damage_permyriad_while_focused",
         "enemy_mana_leech_from_any_damage_permyriad_while_focused",
+        // Foulborn elemental luck: HitRollModifiers reads these ids; the lightning one's plain name is a stat of this
+        // build, and folding onto it would leave the roll with nothing.
+        "extra_damage_rolls_with_fire_damage_if_have_blocked_attack_recently",
+        "extra_damage_rolls_with_cold_damage_if_have_suppressed_spell_damage_recently",
+        "extra_damage_rolls_with_lightning_damage_if_have_blocked_spell_recently",
     };
 
     const string FullShieldSuppression = "spell_damage_%_suppressed_while_on_full_energy_shield";
