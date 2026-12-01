@@ -2079,7 +2079,6 @@ public static partial class Game
             RetireSummonWithDeathEffectsLocked(player, fighter, now);
         foreach (var golem in player.Golems.All.Values.Where(g => gone.Contains(g.Source)).ToArray())
             RetireGolemWithDeathEffectsLocked(player, golem, now);
-        player.Golems.Waiting.RemoveAll(w => gone.Contains(w.Saved.Skill));
         foreach (var placed in player.Placed.All.Values.Where(p => gone.Contains(p.Skill)).ToArray())
         {
             player.Placed.All.Remove(placed.Id);

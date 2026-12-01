@@ -520,12 +520,7 @@ public static partial class Game
         g.Monster.Bleeds.Clear();
         g.Monster.Poisons.Clear();
         g.Hazards.Clear(); g.Pulses.Clear();
-        // Liege of the Primordial: revive enemy-killed golems after its delay (4s in 3.29), else keep the 2s local rule.
-        int golemReviveMs = canReform && g.Definition.IsGolem
-            ? GolemStat(g.Player, Stat.ReviveGolemsIfKilledByEnemiesMs) : 0;
-        g.ReviveAt = !g.Definition.IsGolem ? double.PositiveInfinity
-            : golemReviveMs > 0 ? now + golemReviveMs / 1000d
-            : now + 2;
+        g.ReviveAt = double.PositiveInfinity;
         // Marionette reformation also follows a lethal Infernal Legion tick or a Minion Instability explosion.
         if (canReform && g.Definition.Kind == "Spectre"
             && g.Monster.Mods.Effects[Stat.ReviveSpectreIfKilledByEnemiesMs] is int delay and > 0)
