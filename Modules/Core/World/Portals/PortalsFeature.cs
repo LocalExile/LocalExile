@@ -332,13 +332,14 @@ static class PortalsFeature
     // A click on the portal back (C→S 0x24, the map's own or a Portal Scroll's): walk there, then to the hideout next to its
     // waypoint, or to the town the scroll's portal leads to (ReturnPortalTo), at its spawn.
     internal static async Task UseMapReturnPortal(Player player,
-        InstanceTransfer.UseSkillOnObject use, (int X, int Y) at, double requestedAt, ushort? returnToTown = null)
+        InstanceTransfer.UseSkillOnObject use, (int X, int Y) at, double requestedAt, ushort? returnToTown = null,
+        Func<bool>? portalStillOpen = null)
     {
         if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, AreaTransitionObjectSize, out var objectWalk)) return;
         var (action, now, here, stop, arrive) = objectWalk;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 portal back 0x{use.TargetId:x} from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
         if (arrive > now) await AreaDelay(player, arrive - now);
-        if (!PlayerActionCurrent(player, action)) return;
+        if (!PlayerActionCurrent(player, action) || portalStillOpen is not null && !portalStillOpen()) return;
         ushort town = returnToTown ?? player.ReturnPortalTo;
         if (MapReturnOrigin(player) is { } origin)
         {

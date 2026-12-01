@@ -74,6 +74,13 @@ public static partial class Game
         ClearShadeForm(player);
         ClearElementalWarding(player);
         ClearThirstForBlood(player);
+        ClearCraftedAspects(player);
+        ClearPetrificationStatue(player);
+        ClearItemWalkTriggers(player);
+        ClearItemShockedGrounds(player);
+        ClearDancingDervishes(player);
+        ClearDeepwaterItemSkills(player);
+        ClearCrucibleBoneCorpses(player);
     }
 
     internal sealed class TimedSkillBuffCleanup : IDisposable
@@ -99,6 +106,12 @@ public static partial class Game
             ClearAllElementalWarding();
             ClearAllThirstForBlood();
             ClearAllGlimpseOfEternity();
+            ClearAllCraftedAspects();
+            ClearAllPetrificationStatues();
+            ClearAllItemWalkTriggers();
+            ClearAllItemShockedGrounds();
+            ClearAllDancingDervishes();
+            ClearAllDeepwaterItemSkills();
         }
     }
 

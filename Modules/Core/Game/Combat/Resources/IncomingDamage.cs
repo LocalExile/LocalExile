@@ -205,6 +205,7 @@ public static partial class Game
             other = (int)Math.Min(int.MaxValue, other * factor);
             chaos = (int)Math.Min(int.MaxValue, chaos * factor);
         }
+        (physical, other) = ApplyLunarisAspectMitigation(player, physical, other, at);
         (physical, other, chaos) = MitigateTriggeredGuardHit(player, physical, other, chaos, at);
         (physical, other, chaos) = VaalArcticArmourHit(player, physical, other, chaos, at);
         // Redirect the mitigated non-chaos and chaos hit before Aegis, Guard absorption, Ward, ES and Life, retaining
