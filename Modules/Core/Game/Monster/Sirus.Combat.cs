@@ -197,8 +197,7 @@ static partial class Sirus
             foreach (var p in Present.Where(p => p.PlayerLife > 0 && Distance(p.Walk.Position(now), mazeCentre) < 180).ToArray())
             {
                 var at = p.Layout.Near((mazeCentre.X + 3, mazeCentre.Y + 3));
-                p.Walk.Teleport(at.X, at.Y, now);
-                await SendWorldRecord(p, p.Id, InstanceProtocol.Teleport(p.Id, at.X, at.Y), "[Sirus] meteor maze");
+                _ = AreaFrames.Start(() => FadeTeleportPlayer(p, at, "Sirus meteor maze", freeze: false));
             }
             for (int ring = 0; ring < rings; ring++)
             {

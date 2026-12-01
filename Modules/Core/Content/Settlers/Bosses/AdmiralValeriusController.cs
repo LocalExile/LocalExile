@@ -793,7 +793,7 @@ public static class AdmiralValeriusController
                 var despawn = SettlersBosses.BaseStates(s.MarkerObjType)?.Set("despawn", 1);
                 if (despawn is not null) await SettlersBosses.UpdateObjStates(player, s.MarkerObjId, s.MarkerObjType, despawn);
                 foreach (var member in SettlersBosses.ActivePlayers(player))
-                    await SendWorldRemoval(PlayerOf(member), s.MarkerObjId, null);
+                    RemoveAfterDelay(member, s.MarkerObjId, 0.5, $"0x02bd remove Valerius marker 0x{s.MarkerObjId:x}");
             }
 
             await SettlersBosses.SpawnTimedEffect(player, arena.Effects, s.Center, s.ImpactArt, now + 1.2);

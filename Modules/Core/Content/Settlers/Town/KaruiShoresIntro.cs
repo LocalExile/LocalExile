@@ -300,7 +300,8 @@ public static class KaruiShoresIntro
                 VillageTownService.SaveLocked(state);
             }
             if (AreaTransitionCatalog.HashOf(WaypointCatalog.Kingsmarch) is { } kingsmarch && player.Layout.Hash != kingsmarch)
-                await G.ChangeArea(player, new PendingTransfer(kingsmarch, 0, false, AtSpawn: true), $"{npc.Npc.Name}: GoToKingsmarch");
+                await G.ChangeArea(player, new PendingTransfer(kingsmarch, 0, false, AtSpawn: true)
+                    { TransitionType = InstanceTransfer.TransitionWaypoint }, $"{npc.Npc.Name}: GoToKingsmarch");
             return true;
         }
         return false;
@@ -315,7 +316,8 @@ public static class KaruiShoresIntro
             return;
         }
         if (AreaTransitionCatalog.HashOf(WaypointCatalog.Kingsmarch) is { } kingsmarch && player.Layout.Hash != kingsmarch)
-            await G.ChangeArea(player, new PendingTransfer(kingsmarch, 0, false, AtSpawn: true), why);
+            await G.ChangeArea(player, new PendingTransfer(kingsmarch, 0, false, AtSpawn: true)
+                { TransitionType = InstanceTransfer.TransitionWaypoint }, why);
     }
 
     public static Func<Player, double, Task>? TickFor(Player player)

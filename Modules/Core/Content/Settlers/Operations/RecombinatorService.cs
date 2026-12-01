@@ -258,6 +258,7 @@ public sealed class RecombinatorService(IOperationsHost host)
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.RecombinatorInput),
                 inv.NextRevision(PlayerInventories.RecombinatorInput), [], [placed]),
                 $"0x00bf recombinator quick-move into input ({placed.X}, 0)");
+            await OnInputInventoryChangedAsync(player);
             return true;
         }
         else
@@ -453,6 +454,8 @@ public sealed class RecombinatorService(IOperationsHost host)
 
         await Send(player, InstanceVillage.RecombinationResult(succeeded, errorOrStatusCode: 0),
             $"0x0291 recombinator result (mode={wireMode}, success={succeeded}, chance={chanceBps / 100.0:0.00}%)");
+        await Send(player, InstanceVillage.RecombinationChance(0, mode: 0),
+            "0x0293 recombinator chance reset after execute");
 
         if (dustCost > 0 && OperationsSubsystem.IsVillageArea(player))
             await host.SyncFullVillageStateAsync(player);

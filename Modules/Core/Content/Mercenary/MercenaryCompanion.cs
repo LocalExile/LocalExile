@@ -318,6 +318,7 @@ public sealed partial class MercenaryModule
                 loadoutNpcs.Remove(player);
             }
             hideoutBanners.Remove(player);
+            townStandards.Remove(player);
             lastEntitySync.Remove(player);
             lastPlayerSnapshot.Remove(player);
         }

@@ -149,6 +149,16 @@ public sealed partial class DeepwaterModule
         await DeepwaterExtraction.SyncFlags(player, run);
         await DeepwaterCursedDucats.SyncFlags(player);
         await DeepwaterProgression.SyncQuestItemFlags(player);
+        if (run.Phase != DeepwaterRun.RunPhase.Ended)
+        {
+            ushort activeEnv = run.CollapseState > 0
+                ? (run.Voyage ? DeepwaterConstants.EnvVoyageEscape : DeepwaterConstants.EnvChartEscape)
+                : DeepwaterVelka.IsBossFightActive(run)
+                    ? DeepwaterConstants.EnvBossEncounter
+                    : (run.Voyage ? DeepwaterConstants.EnvVoyageEncounter : DeepwaterConstants.EnvChartEncounter);
+            AreaEnvironments.EnsureState(player, DeepwaterConstants.EnvKey, (activeEnv, DeepwaterConstants.EnvTransitionSeconds));
+        }
+        await AreaEnvironments.Sync(player, "0x00df sync Deepwater environment on entry");
         if (firstOwnerEntry) Greet(player, run);
         if (run.Phase == DeepwaterRun.RunPhase.Ended && (ClientHasQuestFlag(player, DeepwaterConstants.InPseudoHub)
             || run.Board.OnDeck(player.Walk.Position(AreaTime(player)))))

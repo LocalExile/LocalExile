@@ -63,7 +63,7 @@ static class PartyTravel
         }
         if (destination.Area == player.Layout.Hash && destination.Instance == player.InstanceNumber) return true;
         // Pin the selected member's instance: another party member may be in a different copy of the same area.
-        await ChangeArea(player, destination, $"party panel: travel to {name}");
+        await ChangeArea(player, destination with { TransitionType = InstanceTransfer.TransitionMapPortal }, $"party panel: travel to {name}");
         return true;
     }
 }

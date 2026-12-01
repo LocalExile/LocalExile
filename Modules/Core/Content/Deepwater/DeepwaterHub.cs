@@ -213,6 +213,22 @@ public sealed partial class DeepwaterModule
         }
     }
 
+    /// <summary>Plays the Bathysphere close animation clip (<c>close</c>, clip 0 on <c>MainBathysphere01.ao</c>) on every
+    /// member's deck portal without triggering <c>chartportal.ot</c>'s <c>ready = 0</c> <c>GoToAnimationEnd()</c> snap,
+    /// while clearing the minimap locator.</summary>
+    internal async Task PlayDeckPortalClose(Player player)
+    {
+        foreach (var member in DeepwaterLoot.Members(player))
+        {
+            if (!IsOnDeck(member) || !_states.TryGetValue(PlayerOf(member), out var state)) continue;
+            if (state.Portal != 0)
+                await global::Game.SendWorldRecord(PlayerOf(member), state.Portal,
+                    InstanceProtocol.AnimationUpdate(state.Portal, 0, 0, 1f),
+                    $"0x01b2 ChartPortal 0x{state.Portal:x} close clip");
+            if (state.Locator != 0) await SetState(member, state.Locator, ChartPortalLocator, "ready", 0);
+        }
+    }
+
     /// <summary>A click on the deck's Chart Locker or Bathysphere; false for another object.</summary>
     async Task<bool> UseDeck(IModuleContext module, Player player, InstanceTransfer.UseSkillOnObject use, double at)
     {

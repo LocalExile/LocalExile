@@ -39,6 +39,10 @@ public sealed class BreachHive
     const double AilithCheckInterval = 0.25;
     /// <summary>How long the final wave's stragglers may stay once its kills are made. ESTIMATED.</summary>
     const double StragglerSeconds = 20;
+    /// <summary>SoundEffects rows: BreachBombSucceed (751), BreachBombFail (752) — parity with <see cref="BreachFortress"/>.</summary>
+    const ushort BombSucceedSound = 751, BombFailSound = 752;
+    /// <summary>MainHive_Breach_Portal.ao's clips: idle_01 (0), close_01 (1).</summary>
+    const uint PortalCloseClip = 1;
 
     public const int PhaseIdle = 0, PhaseRunning = 1, PhaseSucceeded = 2, PhaseFailed = 3;
 
@@ -311,7 +315,8 @@ public sealed class BreachHive
                 await EnsureWildAilithAsync(player, hive, portalIn: false);
             SyncBlockers(player, hive);
             if (hive.EnvironmentOn && EnvRow is { } env)
-                await Send(player, InstanceEnvironments.Data((env, EnvSeconds)), "0x00df Hive environment override");
+                AreaEnvironments.EnsureState(player, "breach", (env, (float)EnvSeconds));
+            await AreaEnvironments.Sync(player, "0x00df Hive environment override");
             await SendHiveRulesetUpdate([player], hive);
         }
         finally { hive.Gate.Release(); }
@@ -462,7 +467,7 @@ public sealed class BreachHive
         var members = Members(player);
         if (!hive.EnvironmentOn && EnvRow is { } env)
         {
-            await Broadcast(members, InstanceEnvironments.Data((env, EnvSeconds)), "0x00df Hive environment override on");
+            await AreaEnvironments.Set(player, "breach", env, (float)EnvSeconds, "0x00df Hive environment override on");
             hive.EnvironmentOn = true;
         }
 
@@ -903,10 +908,22 @@ public sealed class BreachHive
             bool had;
             lock (member.Npcs) had = member.Npcs.Remove(npcId);
             member.RemoveBlocker(npcId);
-            if (!had || member.Closed || member.LeavingArea) continue;
+            bool wasTalking = member.TalkingTo == npcId;
+            if (wasTalking)
+            {
+                member.TalkingTo = 0;
+                member.InNpcTalk = false;
+            }
+            if ((!had && !wasTalking) || member.Closed || member.LeavingArea) continue;
             var previousView = Program.ViewOf.Value;
             Program.ViewOf.Value = member;
-            try { await SendWorldRemoval(member, npcId, $"0x02bd remove {label} 0x{npcId:x}"); }
+            try
+            {
+                if (wasTalking)
+                    await Send(member, InstanceNpcs.Talk(0), $"0x0084 end {label} 0x{npcId:x} talk before removal");
+                if (had)
+                    await SendWorldRemoval(member, npcId, $"0x02bd remove {label} 0x{npcId:x}");
+            }
             finally { Program.ViewOf.Value = previousView; }
         }
         byPlayer.Clear();
@@ -1156,9 +1173,12 @@ public sealed class BreachHive
 
         if (hive.EnvironmentOn)
         {
-            await Broadcast(members, InstanceEnvironments.Data(), "0x00df Hive environment override cleared");
+            await AreaEnvironments.Clear(runner, "breach", -1.0f, "0x00df Hive environment override cleared");
             hive.EnvironmentOn = false;
         }
+        await SendWorldRecord(runner, hive.StabiliserId, InstanceProtocol.AnimationUpdate(hive.StabiliserId, 0, PortalCloseClip, 1f),
+            "Breach Hive portal close_01");
+        await Broadcast(members, InstanceProtocol.PlaySoundEffect(0, BombSucceedSound), "0x01c9 BreachBombSucceed");
         await SendHiveRulesetUpdate(members, hive);
 
         // No chests: a completed Hive pays out below. Grasping Coffers belong to the Hive Fortress's corridors (PoE Vault's
@@ -1243,9 +1263,10 @@ public sealed class BreachHive
         }
         if (hive.EnvironmentOn)
         {
-            await Broadcast(members, InstanceEnvironments.Data(), "0x00df Hive environment override cleared");
+            await AreaEnvironments.Clear(runner, "breach", -1.0f, "0x00df Hive environment override cleared");
             hive.EnvironmentOn = false;
         }
+        await Broadcast(members, InstanceProtocol.PlaySoundEffect(0, BombFailSound), "0x01c9 BreachBombFail");
         await SendHiveRulesetUpdate(members, hive);
         await ClearMonsters(runner, hive.Monsters, hive.AllMonsterIds);
         foreach (var m in members)

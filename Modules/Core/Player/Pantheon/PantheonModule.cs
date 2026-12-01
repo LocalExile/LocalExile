@@ -86,6 +86,8 @@ static class PantheonRules
         player.ApplyMovementSpeed();
         Console.WriteLine($"[gateway] {player.Connection.Remote} {CharacterName(player)}: {(god.Major ? "major" : "minor")} Pantheon god {god.Name} ({god.Id})");
         await SendGods(player, god.Name);
+        await Send(player, InstanceProtocol.PlaySoundEffect(0, (ushort)(god.Major ? 346 : 347)),
+            $"0x01c9 sound {(god.Major ? "PantheonMajor" : "PantheonMinor")}");
         await SendCharacterStats(player, PlayerStatChange.Build);
     }
 
@@ -108,6 +110,9 @@ static class PantheonRules
         if (soul is null)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} NPCTalk {talk.Row}: UnlockPantheonPowerFromItem has no PantheonSouls row for {talk.StartFlag}");
+            await Send(player, InstanceChat.ChatLine("You do not have the required captured soul vessel."), "0x0017 Pantheon vessel missing");
+            if (player.TalkingTo != 0)
+                await Send(player, InstanceNpcs.Talk(player.TalkingTo), "0x0084 refresh Sin dialogue");
             return false;
         }
         var items = ItemsOf(player);
@@ -119,9 +124,11 @@ static class PantheonRules
             uint spent = 0;
             PlayerInventories.Consumption? taken = null;
             global::Game.QuestFlagCommit? commit = null;
+            bool alreadyUnlocked = false;
             Saves.Atomically(() =>
             {
-                if (ClientHasQuestFlag(player, soul.UpgradeFlag) || global::Game.HardcoreProgressBlocked(player)) return;
+                if (ClientHasQuestFlag(player, soul.UpgradeFlag)) { alreadyUnlocked = true; return; }
+                if (global::Game.HardcoreProgressBlocked(player)) return;
                 var vessel = items.Items(row).FirstOrDefault(i => i.Item.TypeHash == vesselHash);
                 if (vessel is null) return;
                 taken = items.ConsumeOne(row, vessel.Id);
@@ -130,7 +137,16 @@ static class PantheonRules
                 commit = global::Game.CommitQuestFlags(player, [soul.UpgradeFlag]);
                 if (commit is null) throw new InvalidOperationException("Unable to commit the Pantheon upgrade.");
             });
-            if (commit is null || taken is null) return false;
+            if (commit is null || taken is null)
+            {
+                await Send(player, InstanceChat.ChatLine(alreadyUnlocked
+                    ? "You have already unlocked that Pantheon soul power."
+                    : "You do not have the required captured Divine Vessel in your inventory."),
+                    "0x0017 Pantheon soul refusal");
+                if (player.TalkingTo != 0)
+                    await Send(player, InstanceNpcs.Talk(player.TalkingTo), "0x0084 refresh Sin dialogue");
+                return false;
+            }
             uint inventoryId = PlayerInventories.InventoryId(row);
             await Send(player, InstanceItems.InventoryChange(inventoryId, items.NextRevision(row),
                 [spent], taken.Left is { } left ? [left] : []), $"0x00bf handed {soul.VesselItemId} to Sin");
@@ -140,6 +156,7 @@ static class PantheonRules
         player.Pools = PoolsFor(player, player.Pools.Level);
         player.ApplyMovementSpeed();
         await SendCharacterStats(player, PlayerStatChange.Build);
+        await Send(player, InstanceProtocol.PlaySoundEffect(0, 540), "0x01c9 sound PantheonUpgrade");
         Console.WriteLine($"[gateway] {player.Connection.Remote} {CharacterName(player)}: unlocked Pantheon soul {soul.UpgradeFlag} ({soul.VesselItemId})");
         return true;
     }

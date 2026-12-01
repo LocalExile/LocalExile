@@ -430,6 +430,7 @@ public static class BreachTables
             await SendWorldRemoval(member, oldId, null);
             await CreateWorldObject(member, id, ChestBaseType, x, y, rotation, model: model, opened: true,
                 log: log, states: [("open", 1)]);
+            await ChestAnimations.PlayOpen(member, id, 0);
         });
         return id;
     }
@@ -467,15 +468,22 @@ public static class BreachTables
         await global::Game.SendToAreaMembers(Members(runner), member => SendWorldRecord(member, id, bytes.ToArray(), null));
     }
 
-    public static async Task SetObjectBlocked(Player runner, uint id, string type, bool blocked)
+    public static async Task SetObjectBlocked(Player runner, uint id, string type, bool blocked, (int X, int Y)? at = null)
     {
-        if (Spec(type) is not { TriggerableBlockageIndex: >= 0 }) return;
+        if (Spec(type) is not { TriggerableBlockageIndex: >= 0 } spec) return;
         // S->C 0x1c6: TriggerableBlockage has no 0x2bc reader (its slot 20 is ret, InstanceEntities.BlockageUpdate).
         var members = Members(runner);
         var bytes = InstanceEntities.BlockageUpdate(id, blocked);
         await global::Game.SendToAreaMembers(members, member => SendWorldRecord(member, id, bytes.ToArray(), null));
-        if (!blocked)
+        if (blocked)
+        {
+            if (at is { } pos && spec.Size > 0)
+                foreach (var m in members) m.SetObjectBlocker(id, pos.X, pos.Y, spec.Size, false);
+        }
+        else
+        {
             foreach (var m in members) m.RemoveBlocker(id);
+        }
     }
 
     public static async Task SetObjectTransition(Player runner, uint id, string type, byte state)

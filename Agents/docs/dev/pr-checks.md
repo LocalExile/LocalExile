@@ -54,6 +54,7 @@ Use the copy on `main`, not the pull request's own.
 |---|---|
 | `BLOCKED` | waits on another pull request, named in a comment |
 | `protected-files` | changes a path in `.github/CODEOWNERS`, so it needs that path's owner (managed automatically by `.github/workflows/pr-hygiene.yml`) |
+| `extra-tests` | maintainer override allowing a pull request to exceed the `<= 2` net new tests cap in `PR hygiene` |
 
 A maintainer who starts on a pull request or an issue assigns themselves; one with no assignee is free.
 
@@ -68,15 +69,53 @@ and failing checks, without changing anything:
 
 ## PR hygiene
 
-`.github/workflows/pr-hygiene.yml` runs `.github/scripts/check-pr.py` on pull requests:
+`.github/workflows/pr-hygiene.yml` runs `.github/scripts/check-pr.py` on pull requests (including label changes, without
+checking out PR code):
 
-- Checks that the title follows Conventional Commits (`feat:`, `fix:`, `docs:`, ...).
-- Checks that `## What changes` and `## Layer` from `.github/pull_request_template.md` are filled in (and warns when
-  `## Checks` is missing or unfilled).
+- **Errors that fail the PR hygiene job**
+  - PR title must follow Conventional Commits (`feat:`, `fix:`, `docs:`, ...) within 120 characters.
+  - `## What changes` and `## Layer` from `.github/pull_request_template.md` must be filled in.
+  - New or modified module content belongs under `Modules/Core/`. The shared `Modules/Directory.Build.props` and
+    removal of misplaced content are allowed.
+  - Added prose lines in `Agents/status/*.md` stay `<= 120` characters, and touched status or roadmap files cannot
+    keep duplicate bullet or table entries introduced by the PR. Separate tables may repeat column headings.
+  - Net added tests (attributes ending in `Fact` or `Theory`) must stay `<= 2` unless a maintainer adds the `extra-tests` label; no test attributes inside `Modules/`.
+- **Advisory warnings**
+  - The unused-method check flags new method names with no other match in production code. Check the callers before
+    removing a method. Published mods and reflection can use methods the search misses.
+  - Other advisories cover missing verification details, micro-PRs, documentation churn, changes over 1,000 lines in
+    `src/` and `Modules/`, and changes to save, authentication, trade or inventory paths.
 - Adds or removes the `protected-files` label automatically when a pull request touches or stops touching paths in
   `.github/CODEOWNERS`.
-- Posts an advisory warning on micro-PRs or pure documentation-churn PRs that could be batched into a single pull
-  request.
+- Authors should resolve failing `PR hygiene` and `Tests` checks before requesting maintainer review rather than relying
+  on maintainers to push hygiene fix-up commits.
+
+The Gateway suite checks compiled Game module fields for raw `ConditionalWeakTable` storage, including catalog
+caches. `RuleTableUsageTests` exempts existing fields by exact declaring type and name. Use `RuleTable` or `Store`
+for new state that must clear on unload.
+
+## Fidelity audit (local)
+
+`scripts/re/fidelity_audit.py` checks the `Modules/Core/Content/*` modules plus the QuestObjects, Atlas, NPC,
+GatewayQuest and GameQuestEngine surfaces against local `data/client.db` and `data/game-files.zip` (not present in
+GitHub Actions). Before opening a PR that touches one of those surfaces, run:
+
+```powershell
+python scripts/re/fidelity_audit.py --calibrate upstream/main --surface <Surface> --fail-on-regression
+```
+
+Passing `--fail-on-regression` with `--calibrate` exits with code `2` (advisory warning) when the branch introduces new
+client-contract findings over the merge base, and `0` otherwise. Editing a line that already has a finding, or renaming
+its file, reports it again. Quest reachability is not compared.
+
+## Maintainer cross-review norm
+
+- Small, low-risk maintainer PRs follow the usual merge process, including any required code-owner approval.
+- Request cross-maintainer review (avoid self-merging) on any PR that changes `> 1,000` lines of `src/` + `Modules/`
+  code **or** touches saves, auth, trade, or inventory integrity (`Saves/`, `Auth/`, `PlayerInventories`, `Trade`,
+  `ItemMoves`).
+- Split large new league mechanics into two PRs when practical (PR 1: data, `SaveRows`, core rules; PR 2: wire
+  presentation, co-op, live client) and run through [review-checklist.md](review-checklist.md).
 
 ## Stale PRs and issues
 

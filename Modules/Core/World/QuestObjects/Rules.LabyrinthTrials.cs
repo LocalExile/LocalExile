@@ -47,7 +47,7 @@ static partial class QuestobjectsRules
     internal static async Task UsePlazaReturnPortal(Player player)
     {
         ushort town = player.Character.LastTown != 0 ? player.Character.LastTown : AreaTransitionCatalog.HashOf(Act3Areas.SarnEncampment) ?? 0;
-        if (town != 0) await ChangeArea(player, new PendingTransfer(town, 0, false), "the plaza's portal back to town");
+        if (town != 0) await ChangeArea(player, new PendingTransfer(town, 0, false) { TransitionType = InstanceTransfer.TransitionTownPortal }, "the plaza's portal back to town");
     }
 
     // The Sarn Encampment's Ascendancy plaque (Act3Objects.LabyrinthPlaque), once the player is at it: with the six Normal
