@@ -231,10 +231,6 @@ public static partial class Game
         return true;
     }
 
-    public static int ActiveBarnacleCount(Player player, double now) =>
-        BarnacleStates.TryGetValue(player, out var state) && state.Epoch == player.ProjectileEpoch
-            ? state.Active.Count(b => b.ExpiresAt > now) : 0;
-
     /// <summary>Computes Savage Barnacle's physical damage packet scaled by the equipped shield's Armour + Evasion.</summary>
     public static DamagePacket BarnacleSnapDamagePacket(Player player, SupportedGem gem)
     {

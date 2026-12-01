@@ -296,7 +296,6 @@ public class StatuesAspectsAndGloveEnchantsTests
             barnacleCreated = Game.TryCreateBarnacleOnOffhandEventLocked(player, talismanMob,
                 sourceEffect: -1, offhandAttack: true, killingBlow: false, tw + 4.2, new Random(attempt));
         Assert.True(barnacleCreated);
-        Assert.Equal(1, Game.ActiveBarnacleCount(player, tw + 4.2));
         uint beforeSnap = talismanMob.Life;
         Assert.Equal(1, Game.TickDeepwaterBarnaclesLocked(player, tw + 4.25));
         Assert.True(talismanMob.Life < beforeSnap);
@@ -310,7 +309,6 @@ public class StatuesAspectsAndGloveEnchantsTests
             "SimulatedRampageUnique__1"));
         Assert.Contains(Game.ManifestDancingDervishesEffect, Game.WornGrantedSkillsOf(player).Select(g => g.EffectId));
         Assert.False(Game.DancingDervishManifested(player));
-        Assert.Equal(0, Game.DancingDervishCount(player));
     }
 
     [Fact]

@@ -22,10 +22,6 @@ public static partial class Game
     public static bool DancingDervishManifested(Player player) =>
         DancingDervishStates.TryGetValue(player, out var state) && state.ActorIds.Count > 0;
 
-    /// <summary>Active Dancing Dervish count currently manifested for <paramref name="player"/>.</summary>
-    public static int DancingDervishCount(Player player) =>
-        DancingDervishStates.TryGetValue(player, out var state) ? state.ActorIds.Count : 0;
-
     internal static void ApplyDancingDervishStats(Player player, StatMap stats)
     {
         if (!DancingDervishManifested(player)) return;
