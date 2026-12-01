@@ -72,13 +72,13 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   - Defences: official fractional/group arithmetic, the remaining prohibitions and conversions, all-source immediate
     Life publication, other Shaper's Touch effects, Ward and the conditional/more pool operators.
   - Attributes: signed equipment cycles, attribute conversions, conditional/more operators and mercenary gates.
-  - Recovery on poisoned, cursed or Withered kills still needs world rules. Remaining on-kill and flask parity
-    checks include recovery prohibitions, block-animation timing, conditional flask sources and queued timer/predictor presentation.
+  - Remaining on-kill and flask parity checks include recovery prohibitions, block-animation timing, conditional flask
+    sources and queued timer/predictor presentation.
   - Leech ([20](../docs/protocol/20-damage.md) §5b): other conversions, conditional and weapon-family sources,
     skill-specific recovery speeds and the speed/defence/ailment/DoT leech-state consumers; other Life-retention
     sources. Do not add overlapping displayed scopes, substitute regeneration for leech, broaden the attack-only item
     scope, infer Vaal Pact from legacy raw flag names, or multiply one boolean doubling per item copy.
-  - Damage: alternative quality, endpoint-only modifiers and official rounding.
+  - Damage: endpoint-only modifiers and official rounding (14 Harvest alt-quality weapon/armour stats are wired).
     Hits still multiply a target's physical damage taken and Maim separately; DoT adds them ([20](../docs/protocol/20-damage.md)).
   - Dual wielding ([11](../docs/protocol/11-skills.md) §4): when the client calls the hand selector and its stage for
     Multistrike repeats and Barrage's projectiles (they keep the use's hand) and channels (Cyclone keeps the main hand);
