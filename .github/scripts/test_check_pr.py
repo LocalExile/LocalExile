@@ -282,6 +282,21 @@ class GitDiffChecksTests(unittest.TestCase):
             )
             self.assertTrue(result2["ok"], result2["errors"])
 
+            # Moving an overlong line unchanged and repeating a child bullet under another parent are both fine.
+            parts = status_file.read_text(encoding="utf-8").splitlines(keepends=True)
+            parts.append(parts.pop(2))
+            parts.append("- Act 1:\n  - Not checked.\n- Act 2:\n  - Not checked.\n")
+            status_file.write_text("".join(parts), encoding="utf-8")
+            run_git(repo, "commit", "-qam", "docs: move entry")
+            paths = ["Agents/status/world.md"]
+            self.assertEqual([], check_pr.check_status_and_roadmap_hygiene("main", "feature", paths, cwd=repo))
+            run_git(repo, "checkout", "-q", "-b", "rename")
+            run_git(repo, "mv", "Agents/status/world.md", "Agents/status/areas.md")
+            run_git(repo, "commit", "-qm", "docs: rename status file")
+            paths.append("Agents/status/areas.md")
+            self.assertEqual([], check_pr.check_status_and_roadmap_hygiene("main", "rename", paths, cwd=repo))
+            run_git(repo, "checkout", "-q", "feature")
+
             with status_file.open("a", encoding="utf-8") as status:
                 status.write("| Vendors | Planned |\n")
             run_git(repo, "commit", "-am", "docs: duplicate vendor entry")

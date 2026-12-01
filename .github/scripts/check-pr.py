@@ -237,7 +237,7 @@ def get_diff_lines(merge_base, head, paths=None, cwd=None):
         args.extend(["--", *paths])
     diff_text = run_git(args, cwd=cwd)
     path = ""
-    lines = diff_text.splitlines()
+    lines = diff_text.split("\n")
     idx = 0
     while idx < len(lines):
         line = lines[idx]
@@ -351,9 +351,12 @@ def check_status_and_roadmap_hygiene(merge_base, head, changed_paths, cwd=None):
         return []
 
     added_by_file = collections.defaultdict(list)
+    removed_lines = collections.Counter()
     for path, sign, line_no, text in get_diff_lines(merge_base, head, paths=union_paths, cwd=cwd):
         if sign == "+" and path:
             added_by_file[path].append((line_no, text))
+        elif sign == "-":
+            removed_lines[text] += 1
 
     errors = []
     # 1. Line length <= 120 on newly added lines in Agents/status/*.md (skip tables, fenced code, and link-target-only overflows).
@@ -364,7 +367,7 @@ def check_status_and_roadmap_hygiene(merge_base, head, changed_paths, cwd=None):
             continue
         in_fence = set()
         fenced = False
-        for idx, fline in enumerate(blob.splitlines(), 1):
+        for idx, fline in enumerate(blob.split("\n"), 1):
             if fline.lstrip().startswith(("```", "~~~")):
                 fenced = not fenced
                 in_fence.add(idx)
@@ -379,7 +382,10 @@ def check_status_and_roadmap_hygiene(merge_base, head, changed_paths, cwd=None):
             # Allow lines that only cross 120 because of markdown link target URLs or a single long token.
             if len(MD_LINK_TARGET_RE.sub("]()", text)) <= MAX_STATUS_LINE_LENGTH:
                 continue
-            if " " not in stripped:
+            if " " not in re.sub(r"^[-*]\s+", "", stripped):
+                continue
+            if removed_lines[text] > 0:  # moved as it was
+                removed_lines[text] -= 1
                 continue
             long_hits.append(f"`{safe(path)}:{line_no}` ({len(text)} chars)")
 
@@ -400,17 +406,24 @@ def check_status_and_roadmap_hygiene(merge_base, head, changed_paths, cwd=None):
         added_line_nos = {ln for ln, _ in added_by_file.get(path, [])}
         if not added_line_nos:
             continue
+        base_lines = collections.Counter(line.rstrip() for line in (read_blob(merge_base, path, cwd=cwd) or "").split("\n"))
         occurrences = collections.defaultdict(list)
-        file_lines = blob.splitlines()
+        file_lines = blob.split("\n")
+        fenced = False
         for idx, fline in enumerate(file_lines, 1):
-            norm = fline.strip()
+            # Indented bullets may repeat under different parents.
+            norm = fline.rstrip()
+            if norm.lstrip().startswith(("```", "~~~")):
+                fenced = not fenced
+            if fenced:
+                continue
             if norm.startswith("|") and (TABLE_SEP_RE.fullmatch(norm) or
                     idx < len(file_lines) and TABLE_SEP_RE.fullmatch(file_lines[idx].strip())):
                 continue
             if norm.startswith(("- ", "* ", "|")):
                 occurrences[norm].append(idx)
-        for _, line_nos in occurrences.items():
-            if len(line_nos) >= 2 and any(ln in added_line_nos for ln in line_nos):
+        for norm, line_nos in occurrences.items():
+            if len(line_nos) >= 2 and len(line_nos) > base_lines[norm] and any(ln in added_line_nos for ln in line_nos):
                 dup_hits.append(f"`{safe(path)}:{line_nos[0]},{line_nos[1]}`")
 
     if dup_hits:
