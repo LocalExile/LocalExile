@@ -592,5 +592,13 @@ public class StatuesAspectsAndGloveEnchantsTests
         Assert.Equal("Dagger", Game.ItemsFor(player).ByHash(meleeBlade!.Equipment[PlayerInventories.Weapon1].TypeHash)?.Class);
         Assert.Equal("Bow", Game.ItemsFor(player).ByHash(rangedBlade!.Equipment[PlayerInventories.Weapon1].TypeHash)?.Class);
         player.LingeringBladeSources.Remove(bladeState);
+
+        // Wave 12 (S-755): Chromatic Orb refuses items with fixed white sockets (local_all_sockets_are_white).
+        var whiteSocketRing = MakeItemWithMods("Metadata/Items/Rings/Ring1", "AllSocketsAreWhiteUniqueRing25") with
+        {
+            Sockets = [new(SocketColour.White)],
+        };
+        uint chromaticHash = Game.ItemsFor(player).ById(CurrencyEffects.ChromaticOrb)!.Hash;
+        Assert.Null(Game.CurrencyResult(player, whiteSocketRing, chromaticHash, new Random(1)));
     }
 }
