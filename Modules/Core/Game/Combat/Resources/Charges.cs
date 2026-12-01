@@ -188,7 +188,8 @@ public static partial class Game
         if (effect < 0) return;
         var skills = SkillsFor(player);
         bool curse = CurseCatalog.All.ContainsKey(skills.EffectId(effect) ?? "");
-        ChargesOf(player).Enqueue(new ChargeEvent.SkillUse(vaal, curse, skills.HasType(effect, "Trapped")));
+        ChargesOf(player).Enqueue(new ChargeEvent.SkillUse(vaal, curse, skills.HasType(effect, "Trapped"),
+            Spell: skills.IsSpell(effect) && !skills.IsAttack(effect)));
     }
 
     // Transfer: the charges go with the player to the area of the new ticket.

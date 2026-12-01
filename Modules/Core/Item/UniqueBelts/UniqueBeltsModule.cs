@@ -23,5 +23,15 @@ public sealed class UniqueBeltsModule : IModule
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, WithStolenMods);
         GameEvents.OutgoingDamage.Add(module.Manifest.Id, (_, player, monster, rolled) => WithDamageVsRarity(player, monster, rolled));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => StepUniqueBeltEffects(player)));
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { ClearStolenAuras(player); return Task.CompletedTask; });
+        global::Game.OnPlayerHitMonsterStolen = OnPlayerHitMonster;
+        global::Game.OnMonsterHitPlayerStolen = OnMonsterHitPlayer;
+        module.Lifetime.Own(new Unhook(() =>
+        {
+            if (global::Game.OnPlayerHitMonsterStolen == OnPlayerHitMonster) global::Game.OnPlayerHitMonsterStolen = null;
+            if (global::Game.OnMonsterHitPlayerStolen == OnMonsterHitPlayer) global::Game.OnMonsterHitPlayerStolen = null;
+        }));
     }
+
+    sealed class Unhook(Action dispose) : IDisposable { public void Dispose() => dispose(); }
 }

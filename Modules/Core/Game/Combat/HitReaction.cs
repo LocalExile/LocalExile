@@ -189,8 +189,9 @@ public static partial class Game
             if (twoHandedMelee || weaponClass == "Bow")
                 finalDuration = Get(Stat.PassiveMasteryStunDurationPlusPctFinalWithTwoHandWeapon);
         }
-        bool guaranteed = stunning > 0 && fullLife && (Get(Stat.AlwaysStunEnemiesThatAreOnFullLife) > 0
-            || tinctureWeapon && Get(Stat.AlwaysStunEnemiesThatAreOnFullLifeWithTincturedWeapons) > 0);
+        bool guaranteed = stunning > 0 && (Get(Stat.AlwaysStun) > 0
+            || fullLife && (Get(Stat.AlwaysStunEnemiesThatAreOnFullLife) > 0
+                || tinctureWeapon && Get(Stat.AlwaysStunEnemiesThatAreOnFullLifeWithTincturedWeapons) > 0));
         bool attack = !spell && (effect < 0 || SkillsFor(player).IsAttack(effect));
         int aggravateBleedChance = attack && Get(Stat.KeystoneCrimsonDance) == 0
             ? Math.Clamp(Get(Stat.AggravateBleedingOnAttackStunChancePct), 0, 100) : 0;

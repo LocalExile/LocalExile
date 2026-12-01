@@ -597,6 +597,8 @@ public static partial class Game
         {
             ItemMarksOnHitLocked(player, m, now);
             StealMonsterChargesOnHitLocked(player, m, now, Player(Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct), random);
+            RemoveMonsterChargesOnHitLocked(player, m, now, Player(Stat.RemoveChargesOnHitPct), random);
+            OnPlayerHitMonsterStolen?.Invoke(player, targetId, m, now);
         }
         if (playerHit && critical) ArcaneSurgeOnCritLocked(player, playerStats, now, random);
         if (critical && owned && m.Hostile && !m.Invulnerable)
