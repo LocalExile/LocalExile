@@ -7,6 +7,14 @@ public static partial class Game
         SpiritKill = "SummonRagingSpiritOnKillUnique__1", SpiderKill = "SummonSpidersOnKillUnique__1",
         VolatileKill = "SummonVoidSphereOnKillUnique__1_", EssenceSpirits = "SpiritMinionEssence1",
         SoulwrestPhantasm = "TriggerSummonPhantasmOnCorpseConsumeUnique__1";
+
+    static bool IsWolfKillMod(string modId) => modId is WolfKill or "SummonWolfOnKillUnique__1New"
+        or "SummonWolfOnKillUnique__2_" or "JunMaster2WolfOnKill1" or "JunMasterWolfOnKill1_"
+        or "JunMasterVeiledWolfOnKill___" or "VillageSummonWolfOnKillOld";
+
+    static bool IsSpiritKillMod(string modId) => modId is SpiritKill or "VillageSummonRagingSpiritOnKill";
+
+    static bool IsSoulwrestPhantasmMod(string modId) => modId is SoulwrestPhantasm or "VillageSummonPhantasmOnCorpseConsume";
     const string CompanionWolfEffect = "SummonSpectralWolfTriggered", CompanionTigerEffect = "SummonSpectralTiger";
     const string CleaveReaveWolf = "WeaponTreeSkillCleaveReave";
     const int SpiderCorpseRadius = 25;
@@ -36,13 +44,13 @@ public static partial class Game
 
     static SummonCatalog.Definition? TriggeredItemMinion(WornGrantedSkills.Grant grant) => grant.ModId switch
     {
-        WolfKill or WolfCritical when grant.EffectId == ItemWolf.Id => ItemWolf,
+        var m when (IsWolfKillMod(m) || m == WolfCritical) && grant.EffectId == ItemWolf.Id => ItemWolf,
         CleaveReaveWolf when grant.EffectId == CompanionWolfEffect => CompanionWolf,
-        SpiritKill when grant.EffectId == ItemSpirit.Id => ItemSpirit,
+        var m when IsSpiritKillMod(m) && grant.EffectId == ItemSpirit.Id => ItemSpirit,
         SpiderKill when grant.EffectId == ItemSpider.Id => ItemSpider,
         VolatileKill when grant.EffectId == ItemVolatileAnomaly.Id => ItemVolatileAnomaly,
         EssenceSpirits when grant.EffectId == ItemSpectralSpirit.Id => ItemSpectralSpirit,
-        SoulwrestPhantasm when grant.EffectId == ItemSoulwrestPhantasm.Id => ItemSoulwrestPhantasm,
+        var m when IsSoulwrestPhantasmMod(m) && grant.EffectId == ItemSoulwrestPhantasm.Id => ItemSoulwrestPhantasm,
         ("GrantsSummonVoidSpawnUnique__1" or "DivergentGrantsSummonVoidSpawnUnique__1")
             when grant.EffectId == ItemVoidSpawn.Id => ItemVoidSpawn,
         _ => null,
@@ -97,15 +105,19 @@ public static partial class Game
     {
         var player = kill.Player;
         if (!kill.PlayerKill || !kill.Monster.Hostile || player.PlayerLife == 0 || player.Closed || player.LeavingArea
-            || !AllWornGrantedSkillsOf(player).Any(grant => grant.ModId is WolfKill or SpiritKill or SpiderKill or VolatileKill)) return;
+            || !AllWornGrantedSkillsOf(player).Any(grant => IsWolfKillMod(grant.ModId) || IsSpiritKillMod(grant.ModId)
+                || grant.ModId is SpiderKill or VolatileKill)) return;
         double now = AreaTime(player);
         foreach (var skill in GemSkillEffects(player))
         {
             var gem = SupportedSkill(player, skill.Id);
-            if (!gem.RequirementsMet || gem.WornGrant is not { } grant || grant.ModId is not (WolfKill or SpiritKill or SpiderKill or VolatileKill)
+            if (!gem.RequirementsMet || gem.WornGrant is not { } grant
+                || !(IsWolfKillMod(grant.ModId) || IsSpiritKillMod(grant.ModId) || grant.ModId is SpiderKill or VolatileKill)
                 || TriggeredItemMinion(grant) is not { } definition) continue;
             bool volatileAnomaly = definition == ItemVolatileAnomaly;
             int chance = GolemStat(gem.Stats, volatileAnomaly ? Stat.ChanceToCastOnKillPct : Stat.ChanceToCastOnKillPctTargetSelf);
+            if (chance <= 0 && IsWolfKillMod(grant.ModId))
+                chance = 10;
             if (!RandomRolls.Chance(chance, 100, AreaRng(player))) continue;
             ItemMinionTrigger trigger = new(skill.Id, grant, definition, volatileAnomaly ? kill.At : player.Walk.Position(now),
                 player.ProjectileEpoch, CombatLifetime);
