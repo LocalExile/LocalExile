@@ -1,3 +1,4 @@
+using System.Reflection;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
@@ -300,5 +301,23 @@ public sealed class CampaignActs6To10ParityTests
             Assert.True(GeneralAdusBasiliskEncounters.IsInsideAdusArena(pad, (bossPt.X, bossPt.Y), doors));
             Assert.True(GeneralAdusBasiliskEncounters.IsInsideAdusArena((bossPt.X, bossPt.Y), (bossPt.X, bossPt.Y), doors));
         }
+
+        // Karui Shores (2_11_endgame_town) recipe plaque uses its authored CraftRecipeUnlockMarker instead of waypoint fallback.
+        var karuiLayout = AreaLayouts.For(AreaTransitionCatalog.HashOf("2_11_endgame_town")!.Value, 1);
+        var karuiEntry = Assert.Single(Program.Bench.UnlockObjectsForArea("2_11_endgame_town"));
+        var karuiMarker = Assert.Single(karuiLayout.Level!.RoomObjects,
+            o => o.Type == "Metadata/MiscellaneousObjects/CraftRecipeUnlockMarker");
+        string benchDll = Path.GetFullPath(Path.Combine("Modules", "Core", "Item", "Bench", "bin", "bench.dll"));
+        var benchAsm = Assembly.LoadFrom(benchDll);
+        var resolve = benchAsm.GetType("GameServer.Modules.CraftingBench.BenchFeature")!
+            .GetMethod("ResolvePlaquePlacement", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var authored = karuiLayout.Level.RoomObjects
+            .Where(o => o.Type.StartsWith("Metadata/Terrain/Missions/CraftingUnlocks/", StringComparison.OrdinalIgnoreCase)
+                || o.Type == "Metadata/MiscellaneousObjects/CraftRecipeUnlockMarker")
+            .ToList();
+        var result = ((int X, int Y, float Rotation))resolve.Invoke(null,
+            [karuiLayout, null, true, 0, karuiEntry.ObjectType, 3, authored, new HashSet<int>()])!;
+        Assert.Equal((karuiMarker.X, karuiMarker.Y), (result.X, result.Y));
+        Assert.NotEqual((karuiLayout.SpawnX + 8, karuiLayout.SpawnY), (result.X, result.Y));
     }
 }
