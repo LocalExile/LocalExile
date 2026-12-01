@@ -315,6 +315,7 @@ public sealed class SanctumEncounter
         // floor(Count / MaxStack) full stacks and one remainder stack, not a single capped stack.
         var (x, y) = player.Position;
         var cell = conn.Layout.Near((x, y));
+        Item? first = null;
         int left = reward.Count;
         while (left > 0)
         {
@@ -326,10 +327,17 @@ public sealed class SanctumEncounter
             await player.Send(InstanceProtocol.EnterWakeZone(dropped));
             state.FloorReward = reward;
             state.FloorRewardItems.Add(item);
+            first ??= item;
             left -= item.StackSize;
         }
+        if (first is null)
+        {
+            note?.Invoke($"Sanctum: the floor's deferred reward row [{reward.Id}] carries Count {reward.Count}, "
+                + "so it grants no item.");
+            return null;
+        }
         note?.Invoke($"Sanctum: the floor's deferred reward is {category.NamePlural} x{reward.Count} [{reward.Id}].");
-        return state.FloorRewardItems[0];
+        return first;
     }
 
     /// <summary>
