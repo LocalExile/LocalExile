@@ -755,13 +755,17 @@ public static partial class Game
             double more = GreaterEchoHitMore(repeat, Own);
             shot = shot with { Hit = shot.Hit.Scale(more), AreaHit = shot.AreaHit?.Scale(more), HitProfileMore = more };
         }
-        if (totem is not null || reoccurrenceMore != 1)
+        if (reoccurrenceMore != 1)
+            shot = shot.ScaleDamage(reoccurrenceMore);
+        if (totem is not null)
         {
-            double totemMore = reoccurrenceMore * (totem is null ? 1 : Math.Max(0, 1 + Get(Stat.SupportTotemDamagePlusPctFinal) / 100d));
-            shot = shot.ScaleDamage(totemMore) with
+            double totemDotMore = Math.Max(0, 1 + Get(Stat.SupportTotemDamagePlusPctFinal) / 100d);
+            shot = shot with
             {
+                DotProfileMore = shot.DotProfileMore * totemDotMore,
+                Soulrend = shot.Soulrend is { } sr ? sr with { DamagePerSecond = sr.DamagePerSecond * totemDotMore } : null,
                 // Pending casts still require their source; released projectiles live with the area session.
-                Leech = totem is null ? shot.Leech : new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty),
+                Leech = new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty),
             };
         }
         if (hitAndAilmentMore != 1) shot = shot.ScaleHitAndAilmentDamage(hitAndAilmentMore);

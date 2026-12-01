@@ -512,7 +512,7 @@ public static partial class Game
                 if (replacement is not null)
                     TransferIncomingReplacementStateLocked(player, replacement.Old, probe, committed);
                 if (replacement is not null) RetireReplacementLocked(player, replacement, committed);
-                else if (player.Golems.Replacement(definition.Kind, limit) is { } old)
+                else while (player.Golems.Replacement(definition.Kind, limit) is { } old)
                 {
                     if (!old.Monster.Dead && old.Monster.Life > 0) OwnedMinionDeathEffectsLocked(player, old, committed);
                     RemoveGolemLocked(player, old, committed, reconcileBlessing: false);

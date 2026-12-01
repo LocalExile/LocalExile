@@ -179,7 +179,16 @@ public static partial class Game
                     && GolemStat(supported.Stats, Stat.IsRangedAttackTotem) == 0
                     && (TotemDoesSomething(player, effect) || IsSearingBond(player, effect))
                 || SpellTotemEffect(player, effect) && TotemCastSeconds(player, skill) is not null
-                || BallistaPathAvailable(player, skill));
+                || BallistaPathAvailable(player, skill)
+                || EarthbreakerPathAvailable(player, skill));
+    }
+
+    public static bool EarthbreakerPathAvailable(Player player, ushort skill)
+    {
+        var gem = SupportedSkill(player, skill);
+        return GolemStat(gem.Stats, Stat.SupportTotemTypeOverrideToSupportSlamAncestor) != 0
+            && SkillsFor(player).IsAttack(gem.Effect)
+            && WeaponRestricted(player, gem.Effect) is null;
     }
 
     /// <summary>Whether a dedicated totem skill has something this module runs behind it: an aura
@@ -431,7 +440,8 @@ public static partial class Game
         int? SharedOrdinaryLimit() => SingleTotem() ? null : OrdinaryTotemLimit(playerStats);
         int? perEffectLimit = playerStats.GetValueOrDefault(Stat.Maximum2OfSameTotem) != 0 ? 2 : null;
         bool ballista = BallistaEffect(player, effect) && GolemStat(own, Stat.IsRangedAttackTotem) != 0;
-        bool spellTotem = (SpellTotemEffect(player, effect) || ballista || NativeProjectileTotem(player, effect)
+        bool earthbreaker = EarthbreakerPathAvailable(player, skillId);
+        bool spellTotem = (SpellTotemEffect(player, effect) || ballista || earthbreaker || NativeProjectileTotem(player, effect)
             || SkillsFor(player).EffectId(effect) == VaalAncestralWarchiefEffect) && IsTotemSkill(player, skillId);
         var sourceGem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId).Gem;
         var proxy = spellTotem ? TotemProxy(player, skillId) : null;

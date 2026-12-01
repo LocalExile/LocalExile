@@ -152,8 +152,8 @@ public static partial class Game
             session.World(totem.Id, InstanceProtocol.Teleport(totem.Id, to.X, to.Y), "Bodyswap totem landing");
             var critical = CaptureSkillCriticalRoll(player, totem.SkillId);
             double more = Math.Max(0, 1 + GolemStat(source.Stats, Stat.SupportTotemDamagePlusPctFinal) / 100d);
-            TotemNovaLocked(player, session, totem, from, radius, sequence, damageMore: more, sharedCritical: critical);
-            TotemNovaLocked(player, session, totem, to, radius, sequence, damageMore: more, sharedCritical: critical);
+            TotemNovaLocked(player, session, totem, from, radius, sequence, sharedCritical: critical);
+            TotemNovaLocked(player, session, totem, to, radius, sequence, sharedCritical: critical);
             if (target.Corpse)
                 session.ApplyCorpseExplosion(totem.SkillId, target.Monster.MaxLife, to, radius, contact, more: more, totem: true);
         });

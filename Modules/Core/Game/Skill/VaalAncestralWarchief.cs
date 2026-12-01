@@ -89,4 +89,23 @@ public static partial class Game
         TotemNovaLocked(player, session, totem, centre, reach, sequence, covers: at =>
             Dist(centre, at) <= radius || GroundSlamWave.Covers(direction, centre, at, angle, reach));
     }
+
+    static bool EarthbreakerInRange(Player player, TotemState.Totem totem, double now)
+    {
+        var skill = SupportedSkill(player, totem.SkillId);
+        int range = GolemStat(skill.Stats, Stat.AncestorTotemParentActiviationRange);
+        return range <= 0 || Dist(totem.At, player.Walk.Position(now)) <= range;
+    }
+
+    static void ReleaseEarthbreakerSlam(Player player, ProjectileSession session, TotemState.Totem totem,
+        (int X, int Y) aim, ushort sequence)
+    {
+        double now = ProjectileWorldTime(player);
+        if (!EarthbreakerInRange(player, totem, now)) return;
+        var skill = SupportedSkill(player, totem.SkillId);
+        int radius = Math.Max(14, SkillRadius(player, skill.Stats, spell: false, totem.Effect));
+        double targetRange = TotemTargetRange(player, totem.SkillId);
+        var centre = Dist(totem.At, aim) <= targetRange ? aim : totem.At;
+        TotemNovaLocked(player, session, totem, centre, radius, sequence);
+    }
 }
