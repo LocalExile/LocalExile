@@ -2060,6 +2060,8 @@ public static partial class Game
                 activated = effectId == "TemporalRift" || !player.Auras.ContainsKey(skillId);
                 accepted = await ToggleAura(player, skillId, gem.Effect, gem.Name, reservation,
                     SupportedSkill(player, skillId).Level, SupportedSkill(player, skillId).Quality);
+                if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
+                return accepted;
             }
             if (accepted)
             {
@@ -2977,6 +2979,9 @@ public static partial class Game
             if (eternal) SuspendManaReservedAurasLocked(player);
             started = aura;
             ClampReservedResources(player);
+        }
+        if (started is not null)
+        {
             PhaseRunOnSkillUse(player, skillId);
             WitheringStepOnSkillUse(player, skillId);
         }
