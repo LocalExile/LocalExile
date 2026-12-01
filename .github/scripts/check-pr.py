@@ -63,8 +63,10 @@ DEAD_SKIP_RET = {
 }
 
 CROSS_REVIEW_PATH_RE = re.compile(
-    r"^(?:src/GameServer\.Gateway/Saves/|src/GameServer\.Auth/)"
-    r"|(?:^|/)(?:PlayerInventories|ItemMoves|[^/]*Trade[^/]*)\.cs$",
+    r"^(?:src/GameServer\.Gateway/Saves/|src/GameServer\.Auth/|src/GameServer\.Core/(?:Accounts|Protocol/Login|Trade)/"
+    r"|src/GameServer\.Storage/(?:[^/]*AccountStore|SaveDatabase|SavesMigration)\.cs$"
+    r"|sql/(?:base|updates)/(?:pending_)?(?:auth|characters)/|Modules/Core/NPC/CurrencyExchange/)"
+    r"|(?:^|/)(?:PlayerInventories(?:\.[^/]+)?|ItemMoves(?:\.[^/]+)?|[^/]*(?:Trade|Inventory)[^/]*)\.cs$",
     re.IGNORECASE,
 )
 

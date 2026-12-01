@@ -445,6 +445,15 @@ class GitDiffChecksTests(unittest.TestCase):
             self.assertTrue(any("Large PR advisory" in w for w in result["warnings"]))
             self.assertTrue(any("Cross-review advisory" in w for w in result["warnings"]))
 
+            for path in (
+                "src/GameServer.Gateway/Player/PlayerInventories.SkinTransfer.cs",
+                "src/GameServer.Core/Accounts/AccountService.cs",
+                "src/GameServer.Core/Trade/ExchangeMarket.cs",
+            ):
+                with self.subTest(path=path):
+                    advisories = check_pr.check_size_and_cross_review_advisories([path], [(1, 1, path)])
+                    self.assertTrue(any("Cross-review advisory" in w for w in advisories))
+
     def test_codeowners_protected_paths(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             repo = make_repo(tmp)
