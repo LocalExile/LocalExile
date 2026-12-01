@@ -2,80 +2,84 @@ using GameServer.Core.Protocol.Instance;
 
 /// <summary>
 /// Active Forbidden Flame + Forbidden Flesh granted ascendancy notable on a player, matching
-/// <see cref="ForbiddenJewels.Granted"/> without heap allocations in the common (no pair) case.
+/// <see cref="ForbiddenJewels.Granted"/>. Stat lookups, incoming hits and skill publishing ask for it, so the answer is
+/// kept per player until the inventories change (their mutation count), the tree or mod catalog is replaced, or the
+/// class or allocated passives change.
 /// </summary>
 public static class ForbiddenPassives
 {
+    sealed class Memo
+    {
+        public PlayerInventories? Items;
+        public long Mutations;
+        public PassiveTree? Tree;
+        public object? Mods;
+        public int ClassRow;
+        public int Allocation;
+        public ushort? Node;
+    }
+
+    static readonly RuleTable<Player, Memo> Memos = new();
+
     public static ushort? GrantedFor(Player player)
     {
-        var jewels = Game.ItemsOf(player).Items(PlayerInventories.PassiveJewels);
-        if (jewels.Count < 2) return null;
-
+        var items = Game.ItemsOf(player);
+        long mutations = items.Mutations;
         var tree = Game.PassivesFor(player);
         var mods = Game.ItemsFor(player).Mods;
-        var ordinary = player.Character.Passives;
-        var ascendancy = player.Character.MainAscendancy.Allocated;
-
-        static bool IsActiveSocket(Player p, PassiveTree t, List<ushort> alloc, int slot) =>
-            t.JewelNodeForSlot(slot) is ushort socket && alloc.Contains(socket) || Game.ClusterSlotOpen(p, slot);
-
-        // First scan without heap allocations; only check allocation/matching when a Flame and Flesh share a graph id.
-        int flameGraph = 0;
-        bool hasSecondFlame = false;
-        int matchedGraph = 0;
-        for (int i = 0; i < jewels.Count; i++)
+        int classRow = player.Character.ClassRow;
+        int allocation = AllocationHash(player.Character);
+        var memo = Memos.GetOrCreateValue(player);
+        lock (memo)
+            if (ReferenceEquals(memo.Items, items) && memo.Mutations == mutations && ReferenceEquals(memo.Tree, tree)
+                && ReferenceEquals(memo.Mods, mods) && memo.ClassRow == classRow && memo.Allocation == allocation)
+                return memo.Node;
+        // Read before computing: an inventory change during the scan leaves a stale count, so the next call recomputes.
+        ushort? node = Compute(player, items, tree, mods);
+        lock (memo)
         {
-            var entry = jewels[i];
-            if (!Game.IsNormalJewel(entry.Item) || !IsActiveSocket(player, tree, ordinary, entry.X)) continue;
-            if (ForbiddenJewels.Read(entry.Item, mods) is not { } half) continue;
-            if (half.Flame)
-            {
-                if (flameGraph == 0) flameGraph = half.Graph;
-                else hasSecondFlame = true;
-            }
+            memo.Items = items;
+            memo.Mutations = mutations;
+            memo.Tree = tree;
+            memo.Mods = mods;
+            memo.ClassRow = classRow;
+            memo.Allocation = allocation;
+            memo.Node = node;
         }
-        if (flameGraph == 0) return null;
+        return node;
+    }
 
-        if (!hasSecondFlame)
-        {
-            for (int i = 0; i < jewels.Count; i++)
-            {
-                var entry = jewels[i];
-                if (!Game.IsNormalJewel(entry.Item) || !IsActiveSocket(player, tree, ordinary, entry.X)) continue;
-                if (ForbiddenJewels.Read(entry.Item, mods) is { Flame: false } half && half.Graph == flameGraph)
-                {
-                    matchedGraph = flameGraph;
-                    break;
-                }
-            }
-        }
-        else
-        {
-            // Rare case: multiple Forbidden Flame jewels socketed in tree.
-            for (int i = 0; i < jewels.Count && matchedGraph == 0; i++)
-            {
-                var fi = jewels[i];
-                if (!Game.IsNormalJewel(fi.Item) || !IsActiveSocket(player, tree, ordinary, fi.X)) continue;
-                if (ForbiddenJewels.Read(fi.Item, mods) is not { Flame: true } flame) continue;
-                for (int j = 0; j < jewels.Count; j++)
-                {
-                    if (j == i) continue;
-                    var fj = jewels[j];
-                    if (!Game.IsNormalJewel(fj.Item) || !IsActiveSocket(player, tree, ordinary, fj.X)) continue;
-                    if (ForbiddenJewels.Read(fj.Item, mods) is { Flame: false } flesh && flesh.Graph == flame.Graph)
-                    {
-                        matchedGraph = flame.Graph;
-                        break;
-                    }
-                }
-            }
-        }
+    static int AllocationHash(Character character)
+    {
+        var hash = new HashCode();
+        foreach (ushort node in character.Passives) hash.Add(node);
+        hash.Add(-1);
+        foreach (ushort node in character.MainAscendancy.Allocated) hash.Add(node);
+        hash.Add(-2);
+        int descendancy = 0;
+        // A set's order is not stable across rebuilds, so its members are combined order-independently.
+        foreach (ushort node in character.DescendancyNodes) descendancy = unchecked(descendancy + node * -1640531535);
+        hash.Add(descendancy);
+        hash.Add(character.DescendancyNodes.Count);
+        return hash.ToHashCode();
+    }
 
-        if (matchedGraph is <= 0 or > ushort.MaxValue) return null;
-        if (ForbiddenJewels.ClassRowOf(matchedGraph) != player.Character.ClassRow) return null;
-        ushort node = (ushort)matchedGraph;
-        if (ordinary.Contains(node) || ascendancy.Contains(node) || player.Character.DescendancyNodes.Contains(node)) return null;
-        return tree.Find(node) is { IsAscendancy: true } ? node : null;
+    // Only on a change: the same rule as the stat build (ForbiddenJewels.Granted), over normal jewels in allocated tree
+    // sockets and open cluster sockets.
+    static ushort? Compute(Player player, PlayerInventories items, PassiveTree tree, ModCatalog mods)
+    {
+        var jewels = items.Items(PlayerInventories.PassiveJewels);
+        if (jewels.Count < 2) return null;
+        var character = player.Character;
+        var ordinary = character.Passives;
+        var socketed = jewels.Where(e => Game.IsNormalJewel(e.Item)
+                && (tree.JewelNodeForSlot(e.X) is ushort socket && ordinary.Contains(socket) || Game.ClusterSlotOpen(player, e.X)))
+            .Select(e => e.Item);
+        var allocated = new HashSet<ushort>(ordinary);
+        allocated.UnionWith(character.MainAscendancy.Allocated);
+        allocated.UnionWith(character.DescendancyNodes);
+        return ForbiddenJewels.Granted(socketed, mods, character.ClassRow, allocated) is ushort node
+            && tree.Find(node) is { IsAscendancy: true } ? node : null;
     }
 
     public static ushort[] GrantedArrayFor(Player player) =>
