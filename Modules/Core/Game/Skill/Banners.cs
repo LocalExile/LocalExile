@@ -220,7 +220,7 @@ public static partial class Game
             BannerRecipientChanged(recipient, banner);
         }
         banner.Recipients.Clear();
-        player.ProjectileObjects.Remove(banner.Object);
+        player.UntrackProjectileObject(banner.Object);
         if (player.LeavingArea || player.Closed) return;
         if (retiring) player.RetiredCombatObjects.Add(banner.Object);
         else ProjectilesFor(player).WorldRecords(banner.Object, () => [InstanceProtocol.RemoveObject(banner.Object)], remove: true);
@@ -400,7 +400,7 @@ public static partial class Game
                 string art = BannerArtRoot + (row == WarBannerAuraRow ? "WarBannerPole.ao" : row == DreadBannerAuraRow
                     ? "DreadBannerPole.ao" : "ArmourEvasionBannerPole.ao");
                 var visual = new EffectObject(at.X, at.Y, art);
-                player.ProjectileObjects.Add(id);
+                player.TrackProjectileObject(id);
                 ProjectilesFor(player).Create(id, () => ReferenceEquals(state.Active, banner)
                     ? InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), visual.Blob())
                     : null, wake: true);
