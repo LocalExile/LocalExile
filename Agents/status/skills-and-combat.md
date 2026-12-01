@@ -54,6 +54,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   and each active curse on its target. Enemies that trigger the wearer's traps receive the glove's socketed Hexes.
 - Atziri's Rule grants Queen's Demand, alternating between Flames of Judgement (caster and aim) and Storm of Judgement
   (twelve staggered markers) with each spell's own cooldown.
+- Gorgon's Gaze grants Summon Petrification Statue, applying a cone gaze slow and petrification after sustained ticks;
+  crafted Brine King, Lunaris, Solaris, and Arakaali Aspects toggle with reservation and buffs; legacy glove enchants
+  and Unyielding Flame trigger on matching hit, kill, when-hit, or critical conditions.
 - Once Primal Aegis is depleted, further hits cannot delay its five-second recharge.
 - Perfect Crime's Triggerbots release triggered Fireball from their own positions through Cast on Critical Strike
   and Cast while Channelling. Each cast pays its skill cost. The trigger shares one cooldown.

@@ -190,7 +190,6 @@ public static partial class Game
         if (reservesLife)
         {
             int reservedLife = ReservedLife(player);
-            player.PlayerReservedLife = reservedLife;
             await SendWorldRecord(player, player.Id,
                 GameServer.Core.Protocol.Instance.InstanceProtocol.LifeUpdate(player.Id, player.PlayerLife, (uint)reservedLife),
                 $"0x01b1 player life {player.PlayerLife}/{player.Pools.Life}, {reservedLife} reserved ({name} {(started ? "on" : "off")})");

@@ -1,0 +1,189 @@
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
+
+namespace GameServer.Gateway.Tests;
+
+public class StatuesAspectsAndGloveEnchantsTests
+{
+    static Item MakeItemWithMods(string baseId, params string[] modIds)
+    {
+        var baseType = Program.Items.Find(baseId) ?? throw new InvalidOperationException($"Missing base {baseId}");
+        var mods = modIds.Select(id =>
+        {
+            var mod = Program.Items.Mods.ById(id) ?? throw new InvalidOperationException($"Missing mod {id}");
+            return new ItemMod(ModSection.Explicit, mod.Hash, mod.Stats.Select(s => s.Min).ToArray());
+        }).ToArray();
+        return ItemCatalog.Create(baseType) with
+        {
+            Rarity = ItemRarity.Unique,
+            Identified = true,
+            Mods = mods,
+        };
+    }
+
+    [Fact]
+    public async Task Batch25_petrification_statue_and_crafted_aspects_apply_gaze_petrify_reservation_and_buffs()
+    {
+        using var f = new TriggeredSummonTests.Fixture();
+        var player = f.Player;
+        player.PlayerLife = 2000;
+        var items = Game.ItemsOf(player);
+
+        // Equip Gorgon's Gaze (Helmet) and all four crafted Aspects across jewellery/armour slots.
+        items.Add(PlayerInventories.Helmet, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Armours/Helmets/HelmetStrInt6",
+            "PetrificationStatueUnique__1"));
+        items.Add(PlayerInventories.Ring1, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Rings/Ring1",
+            "GrantsBrineKingAspectCrafted"));
+        items.Add(PlayerInventories.Ring2, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Rings/Ring1",
+            "GrantsLunarisAspectCrafted"));
+        items.Add(PlayerInventories.Amulet, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Amulets/Amulet1",
+            "GrantsSolarisAspectCrafted"));
+        items.Add(PlayerInventories.Belt, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Belts/Belt1",
+            "GrantsArakaaliAspectCrafted"));
+
+        var wornIds = Game.WornGrantedSkillsOf(player).Select(g => g.EffectId).ToHashSet();
+        Assert.Contains(Game.PetrificationStatueEffect, wornIds);
+        Assert.Contains(Game.AspectOfTheBrineKingEffect, wornIds);
+        Assert.Contains(Game.AspectOfLunarisEffect, wornIds);
+        Assert.Contains(Game.AspectOfSolarisEffect, wornIds);
+        Assert.Contains(Game.AspectOfArakaaliEffect, wornIds);
+
+        // 1. S-395: Summon Petrification Statue slows enemies in its forward cone and petrifies on the 3rd pulse.
+        var origin = player.Walk.Position(Game.AreaTime(player));
+        var frontEnemy = new SpawnedMonster("Front", new(origin.X + 15, origin.Y, 0), 0, 0, 5000)
+        {
+            Hostile = true,
+            Life = 5000,
+            MaxLife = 5000,
+            ObjectId = 0x8000101,
+        };
+        var behindEnemy = new SpawnedMonster("Behind", new(origin.X - 15, origin.Y, 0), 0, 0, 5000)
+        {
+            Hostile = true,
+            Life = 5000,
+            MaxLife = 5000,
+            ObjectId = 0x8000102,
+        };
+        player.Area.Monsters[frontEnemy.ObjectId] = frontEnemy;
+        player.Area.Monsters[behindEnemy.ObjectId] = behindEnemy;
+
+        var statueSkill = Game.GemSkillEffects(player)
+            .Single(g => Game.SkillsFor(player).EffectId(g.Effect) == Game.PetrificationStatueEffect);
+        double t0 = Game.AreaTime(player);
+        Game.SummonPetrificationStatueLocked(player, statueSkill.Id, origin, (1, 0), gazeSlowPct: 30,
+            petrifySeconds: 5, duration: 10, now: t0);
+        Assert.Equal(30, Game.PetrificationStatueGazeSlowPct(frontEnemy, t0 + 0.1));
+        Assert.Equal(0, Game.PetrificationStatueGazeSlowPct(behindEnemy, t0 + 0.1));
+        Assert.False(Game.MonsterPetrifiedByStatue(frontEnemy, t0 + 0.1));
+
+        Assert.True(Game.PulseActivePetrificationStatue(player, t0 + 0.5));
+        Assert.False(Game.MonsterPetrifiedByStatue(frontEnemy, t0 + 0.55));
+        Assert.True(Game.PulseActivePetrificationStatue(player, t0 + 1.0));
+        Assert.True(Game.MonsterPetrifiedByStatue(frontEnemy, t0 + 1.05));
+        Assert.Equal(0d, Game.MonsterActionFactor(frontEnemy, t0 + 1.05));
+        Assert.True(player.Area.Buffs.HasRow(frontEnemy.ObjectId, Game.PetrificationStatuePetrifiedBuffRow));
+
+        // 2. S-398: Toggle Brine King, Solaris, and Arakaali Aspects, verifying reservation, stats, and Solaris exposure.
+        var brine = Game.GemSkillEffects(player)
+            .Single(g => Game.SkillsFor(player).EffectId(g.Effect) == Game.AspectOfTheBrineKingEffect);
+        var solaris = Game.GemSkillEffects(player)
+            .Single(g => Game.SkillsFor(player).EffectId(g.Effect) == Game.AspectOfSolarisEffect);
+        var arakaali = Game.GemSkillEffects(player)
+            .Single(g => Game.SkillsFor(player).EffectId(g.Effect) == Game.AspectOfArakaaliEffect);
+
+        int reservedBefore = Game.ReservedMana(player);
+        Assert.True(await Game.ToggleCraftedAspect(player, brine.Id, brine.Effect, brine.Name,
+            Game.SupportedReservationCost(player, brine.Id)!.Value));
+        Assert.True(Game.CraftedAspectActive(player, Game.AspectOfTheBrineKingEffect));
+        Assert.True(Game.ReservedMana(player) > reservedBefore);
+        Assert.True(player.Area.Buffs.HasRow(player.Id, Game.BrineKingAspectBuffRow));
+
+        Assert.True(await Game.ToggleCraftedAspect(player, solaris.Id, solaris.Effect, solaris.Name,
+            Game.SupportedReservationCost(player, solaris.Id)!.Value));
+        Assert.True(Game.CraftedAspectActive(player, Game.AspectOfSolarisEffect));
+        Assert.True(Game.SolarisAspectFireExposurePct(frontEnemy, Game.AreaTime(player)) < 0);
+        Assert.True(player.Area.Buffs.HasRow(frontEnemy.ObjectId, Game.SolarisAspectExposureBuffRow));
+
+        Assert.True(await Game.ToggleCraftedAspect(player, arakaali.Id, arakaali.Effect, arakaali.Name,
+            Game.SupportedReservationCost(player, arakaali.Id)!.Value));
+        var stats = Game.CharacterPlayerStats(player);
+        Assert.True(stats.GetValueOrDefault(Stat.ChillEffectPlusPct) >= 50);
+        Assert.True(stats.GetValueOrDefault(Stat.ColdPenetrationPctVsChilledEnemies) >= 10);
+        Assert.True(stats.GetValueOrDefault(Stat.WitheredOnHitFor2SecondsPctChance) >= 100);
+        Assert.True(stats.GetValueOrDefault(Stat.LifeRecoveryRatePlusPctPerWitherOnSelf) >= 3);
+
+        // Toggle all three off and confirm reservation returns to baseline.
+        Assert.True(await Game.ToggleCraftedAspect(player, brine.Id, brine.Effect, brine.Name,
+            Game.SupportedReservationCost(player, brine.Id)!.Value));
+        Assert.True(await Game.ToggleCraftedAspect(player, solaris.Id, solaris.Effect, solaris.Name,
+            Game.SupportedReservationCost(player, solaris.Id)!.Value));
+        Assert.True(await Game.ToggleCraftedAspect(player, arakaali.Id, arakaali.Effect, arakaali.Name,
+            Game.SupportedReservationCost(player, arakaali.Id)!.Value));
+        Assert.Equal(reservedBefore, Game.ReservedMana(player));
+    }
+
+    [Fact]
+    public void Batch25_glove_enchants_and_unyielding_flame_enforce_attack_crit_and_when_crit_gates()
+    {
+        using var f = new TriggeredSummonTests.Fixture();
+        var player = f.Player;
+        player.PlayerLife = 2000;
+        var items = Game.ItemsOf(player);
+
+        // Equip Unyielding Flame (Offhand1), Force+Flames OnHit (Gloves), Light WhenCrit (Boots), Winter WhenHit (Body),
+        // and Frost OnKill (Helmet) to exercise all four glove-enchant trigger families.
+        items.Add(PlayerInventories.Offhand1, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Armours/Shields/ShieldStrInt4",
+            "CommandmentOfInfernoOnCritUnique__1"));
+        items.Add(PlayerInventories.Gloves, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Armours/Gloves/GlovesStr1",
+            "EnchantmentOfForceOnHit4",
+            "EnchantmentOfFlamesOnHit4"));
+        items.Add(PlayerInventories.Boots, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Armours/Boots/BootsStr1",
+            "EnchantmentOfLightWhenCrit4"));
+        items.Add(PlayerInventories.BodyArmour, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Armours/BodyArmours/BodyStr1",
+            "EnchantmentOfWinterWhenHit4"));
+        items.Add(PlayerInventories.Helmet, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Armours/Helmets/HelmetStr1",
+            "EnchantmentOfFrostOnKill4"));
+
+        var wornIds = Game.WornGrantedSkillsOf(player).Select(g => g.EffectId).ToHashSet();
+        Assert.Contains(Game.UniqueInfernoOnCritEffect, wornIds);
+        Assert.Contains("EnchantmentOfForceOnHit4", wornIds);
+        Assert.Contains("EnchantmentOfFlamesOnHit4", wornIds);
+        Assert.Contains("EnchantmentOfLightWhenCrit4", wornIds);
+        Assert.Contains("EnchantmentOfWinterWhenHit4", wornIds);
+        Assert.Contains("EnchantmentOfFrostOnKill4", wornIds);
+
+        var origin = player.Walk.Position(Game.AreaTime(player));
+        var target = new SpawnedMonster("Target", new(origin.X + 8, origin.Y, 0), 0, 0, 20000)
+        {
+            Hostile = true,
+            Life = 20000,
+            MaxLife = 20000,
+            ObjectId = 0x8000201,
+        };
+        player.Area.Monsters[target.ObjectId] = target;
+
+        double now = Game.AreaTime(player);
+        // Spell non-crit: only EnchantmentOfFlamesOnHit4 fires (Force requires attack; Unyielding Flame requires crit).
+        Assert.Equal(1, Game.TriggerGloveEnchantsOnHitLocked(player, target, attack: false, critical: false, now));
+
+        // Attack critical hit immediately after: Force + Unyielding Flame both fire (Flames is on cooldown).
+        Assert.Equal(2, Game.TriggerGloveEnchantsOnHitLocked(player, target, attack: true, critical: true, now + 0.05));
+        Assert.True(target.Life < 20000);
+
+        // When-hit non-crit: only Winter fires (LightWhenCrit requires incoming critical strike).
+        Assert.Equal(1, Game.TriggerGloveEnchantsWhenHitLocked(player, now + 0.1, target.ObjectId, incomingCritical: false));
+
+        // When-hit critical: LightWhenCrit fires (Winter is on cooldown).
+        Assert.Equal(1, Game.TriggerGloveEnchantsWhenHitLocked(player, now + 0.15, target.ObjectId, incomingCritical: true));
+    }
+}
