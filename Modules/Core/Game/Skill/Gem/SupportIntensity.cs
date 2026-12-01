@@ -8,6 +8,7 @@ public static partial class Game
     const ushort IntensityBuffRow = 1279;
     const ushort OverloadedIntensityBuffRow = 1280;
     const int OverloadedIntensityLossThreshold = 6;
+    const int OverloadedIntensityMaxStacks = 3;
     static readonly uint OverloadedIntensityDurationStat = Stat.Of("gain_overloaded_intensity_for_x_ms_after_losing_6_intensity");
     static readonly uint OverloadedIntensityCritChanceStat = Stat.Of("additional_critical_strike_chance_per_overloaded_intensity");
     static readonly uint OverloadedIntensityCritMultStat = Stat.Of("critical_strike_multiplier_+_per_overloaded_intensity");
@@ -53,33 +54,48 @@ public static partial class Game
         readonly PlayerWalk owner = walk;
         readonly int epoch = areaEpoch;
         (double Moving, int Teleports) observed = walk.ObserveTravel(now);
-        readonly Dictionary<ushort, (SupportedGem Base, int Stacks, bool Overloaded, SupportedGem Projected)> projections = [];
+        readonly Dictionary<ushort, (SupportedGem Base, int Stacks, int OverloadedStacks, SupportedGem Projected)> projections = [];
         public int Stacks { get; private set; }
         public int Presented { get; set; }
         public int IntervalMs { get; set; }
         public int OverloadDurationMs { get; set; }
+        public int OverloadedStacks { get; private set; }
         public double OverloadedUntil { get; private set; }
-        public bool PresentedOverloaded { get; set; }
+        public int PresentedOverloadedStacks { get; set; }
+        public double PresentedOverloadedUntil { get; set; }
         int maximum, gainIntervalMs, lossIntervalMs, lostForOverload;
         double recentlyUntil, nextGain = double.PositiveInfinity, nextLoss = double.PositiveInfinity;
 
         public bool Current(Player player) => ReferenceEquals(owner, player.Walk) && epoch == player.ProjectileEpoch;
-        public bool IsOverloaded(double at) => at < OverloadedUntil;
+        public int CurrentOverloadedStacks(double at) => at < OverloadedUntil ? OverloadedStacks : 0;
+        public bool IsOverloaded(double at) => CurrentOverloadedStacks(at) > 0;
 
         void RecordLoss(int lost, double at)
         {
             if (lost <= 0 || OverloadDurationMs <= 0) return;
+            if (OverloadedStacks > 0 && at >= OverloadedUntil)
+            {
+                OverloadedStacks = 0;
+                OverloadedUntil = 0;
+            }
             lostForOverload += lost;
             while (lostForOverload >= OverloadedIntensityLossThreshold)
             {
                 lostForOverload -= OverloadedIntensityLossThreshold;
+                OverloadedStacks = Math.Min(OverloadedStacks + 1, OverloadedIntensityMaxStacks);
                 OverloadedUntil = Math.Max(OverloadedUntil, at + OverloadDurationMs / 1000d);
             }
         }
 
         public void Refresh(Player player, double now)
         {
-            if (Stacks == 0 && recentlyUntil <= now && OverloadedUntil <= now && !PresentedOverloaded)
+            if (OverloadedStacks > 0 && now >= OverloadedUntil)
+            {
+                OverloadedStacks = 0;
+                OverloadedUntil = 0;
+                projections.Clear();
+            }
+            if (Stacks == 0 && recentlyUntil <= now && OverloadedStacks == 0 && OverloadedUntil <= now && PresentedOverloadedStacks == 0)
             {
                 nextGain = nextLoss = double.PositiveInfinity;
                 return;
@@ -88,6 +104,7 @@ public static partial class Game
             {
                 Stacks = 0;
                 recentlyUntil = 0;
+                OverloadedStacks = 0;
                 OverloadedUntil = 0;
                 lostForOverload = 0;
                 nextGain = nextLoss = double.PositiveInfinity;
@@ -170,10 +187,10 @@ public static partial class Game
             }
         }
 
-        public SupportedGem Project(ushort id, SupportedGem gem, int stacks, bool overloaded)
+        public SupportedGem Project(ushort id, SupportedGem gem, int stacks, int overloadedStacks)
         {
             if (projections.TryGetValue(id, out var previous)
-                && ReferenceEquals(previous.Base, gem) && previous.Stacks == stacks && previous.Overloaded == overloaded)
+                && ReferenceEquals(previous.Base, gem) && previous.Stacks == stacks && previous.OverloadedStacks == overloadedStacks)
                 return previous.Projected;
 
             var own = new Dictionary<uint, int>(gem.Stats);
@@ -183,19 +200,19 @@ public static partial class Game
                 Stat.GreaterProjectileIntensityProjectileDamagePlusPctFinalPerIntensity);
             Add(Stat.NumberOfAdditionalProjectiles, Stat.AdditionalProjectilesPerIntensity);
             Add(Stat.SpellCriticalStrikeChancePlusPct, Stat.CriticalStrikeChancePlusPctPerIntensity);
-            if (overloaded && own.GetValueOrDefault(OverloadedIntensityDurationStat) > 0)
+            if (overloadedStacks > 0 && own.GetValueOrDefault(OverloadedIntensityDurationStat) > 0)
             {
                 int critChance = own.GetValueOrDefault(OverloadedIntensityCritChanceStat);
                 if (critChance != 0)
                     own[Stat.SpellAdditionalCriticalStrikeChancePermyriad] = ActorScale.Saturate(
-                        (long)own.GetValueOrDefault(Stat.SpellAdditionalCriticalStrikeChancePermyriad) + critChance);
+                        (long)own.GetValueOrDefault(Stat.SpellAdditionalCriticalStrikeChancePermyriad) + (long)critChance * overloadedStacks);
                 int critMult = own.GetValueOrDefault(OverloadedIntensityCritMultStat);
                 if (critMult != 0)
                     own[Stat.BaseCriticalStrikeMultiplierPlus] = ActorScale.Saturate(
-                        (long)own.GetValueOrDefault(Stat.BaseCriticalStrikeMultiplierPlus) + critMult);
+                        (long)own.GetValueOrDefault(Stat.BaseCriticalStrikeMultiplierPlus) + (long)critMult * overloadedStacks);
             }
             var projected = gem with { Stats = own };
-            projections[id] = (gem, stacks, overloaded, projected);
+            projections[id] = (gem, stacks, overloadedStacks, projected);
             return projected;
 
             void Add(uint total, uint perStack)
@@ -234,18 +251,19 @@ public static partial class Game
 
         state.Refresh(player, now);
         state.IntervalMs = gem.Stats[Stat.VirtualIntensityLossMsWhileMovingInterval];
-        int overloadMs = gem.Stats.GetValueOrDefault(OverloadedIntensityDurationStat);
-        if (overloadMs > 0) state.OverloadDurationMs = overloadMs;
+        state.OverloadDurationMs = gem.Stats.GetValueOrDefault(OverloadedIntensityDurationStat);
         int before = state.Stacks;
         state.Gain(player, now, gem.Stats[Stat.VirtualMaximumIntensity]);
         if (state.Stacks != before) PresentStats(player);
     }
 
-    internal static bool OverloadedIntensityActive(Player player, double now)
+    internal static bool OverloadedIntensityActive(Player player, double now) => OverloadedIntensityStacks(player, now) > 0;
+
+    internal static int OverloadedIntensityStacks(Player player, double now)
     {
-        if (!Intensities.TryGetValue(player, out var state)) return false;
+        if (!Intensities.TryGetValue(player, out var state)) return 0;
         state.Refresh(player, now);
-        return state.IsOverloaded(now);
+        return state.CurrentOverloadedStacks(now);
     }
 
     internal static SupportedGem ApplyCurrentIntensity(Player player, ushort skillId, SupportedGem gem)
@@ -260,15 +278,17 @@ public static partial class Game
             state.Refresh(player, now);
             stacks = Math.Min(state.Stacks, gem.Stats[Stat.VirtualMaximumIntensity]);
         }
-        bool overloaded = state.IsOverloaded(now);
-        return stacks > 0 || overloaded ? state.Project(skillId, gem, stacks, overloaded) : gem;
+        int overloadedStacks = state.CurrentOverloadedStacks(now);
+        return stacks > 0 || overloadedStacks > 0 ? state.Project(skillId, gem, stacks, overloadedStacks) : gem;
     }
 
     static void CheckIntensityPresentation(Player player, double now)
     {
         if (!Intensities.TryGetValue(player, out var state)) return;
         state.Refresh(player, now);
-        if (state.Stacks != state.Presented || state.IsOverloaded(now) != state.PresentedOverloaded)
+        int overloadedStacks = state.CurrentOverloadedStacks(now);
+        if (state.Stacks != state.Presented || overloadedStacks != state.PresentedOverloadedStacks
+            || (overloadedStacks > 0 && state.OverloadedUntil != state.PresentedOverloadedUntil))
             PresentStats(player);
     }
 
@@ -277,8 +297,10 @@ public static partial class Game
         if (!Intensities.TryGetValue(player, out var state)) return;
         state.Refresh(player, now);
         int stacks = state.Stacks;
-        bool overloaded = state.IsOverloaded(now);
-        if (stacks == state.Presented && overloaded == state.PresentedOverloaded) return;
+        int overloadedStacks = state.CurrentOverloadedStacks(now);
+        bool overloadedChanged = overloadedStacks != state.PresentedOverloadedStacks
+            || (overloadedStacks > 0 && state.OverloadedUntil != state.PresentedOverloadedUntil);
+        if (stacks == state.Presented && !overloadedChanged) return;
         if (stacks != state.Presented)
         {
             if (stacks > 0)
@@ -287,13 +309,15 @@ public static partial class Game
                 player.Area.Buffs.Clear(player.Id, IntensityBuffRow, player.Id);
             state.Presented = stacks;
         }
-        if (overloaded != state.PresentedOverloaded)
+        if (overloadedChanged)
         {
-            if (overloaded)
-                player.Area.Buffs.Set(player.Id, new(OverloadedIntensityBuffRow, player.Id, U68: Buff.Seconds(state.OverloadedUntil - now)));
+            if (overloadedStacks > 0)
+                player.Area.Buffs.Set(player.Id, new(OverloadedIntensityBuffRow, player.Id,
+                    Stacks: (ushort)overloadedStacks, U68: Buff.Seconds(state.OverloadedUntil - now)));
             else
                 player.Area.Buffs.Clear(player.Id, OverloadedIntensityBuffRow, player.Id);
-            state.PresentedOverloaded = overloaded;
+            state.PresentedOverloadedStacks = overloadedStacks;
+            state.PresentedOverloadedUntil = overloadedStacks > 0 ? state.OverloadedUntil : 0;
         }
         player.SupportGems.PendingStats = true;
     }

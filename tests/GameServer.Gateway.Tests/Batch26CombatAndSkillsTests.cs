@@ -45,10 +45,26 @@ public class Batch26CombatAndSkillsTests
         for (int i = 0; i < 3; i++) Game.GainIntensity(player, ovGem);
         player.Walk.Teleport(110, 100, t + 0.2);
         Assert.True(Game.OverloadedIntensityActive(player, t + 0.2));
+        Assert.Equal(1, Game.OverloadedIntensityStacks(player, t + 0.2));
 
         var projected = Game.ApplyCurrentIntensity(player, 0x4100, ovGem);
         Assert.Equal(100, projected.Stats[Stat.SpellAdditionalCriticalStrikeChancePermyriad]);
         Assert.Equal(40, projected.Stats[Stat.BaseCriticalStrikeMultiplierPlus]);
+
+        // Stacks up to 3 (losing 6 more twice -> 3 stacks, 4th trigger caps at 3) and expires cleanly.
+        for (int cycle = 0; cycle < 3; cycle++)
+        {
+            for (int j = 0; j < 2; j++)
+            {
+                for (int i = 0; i < 3; i++) Game.GainIntensity(player, ovGem);
+                player.Walk.Teleport(115 + cycle * 10 + j * 5, 100, t + 0.3 + cycle * 0.2 + j * 0.1);
+            }
+        }
+        Assert.Equal(3, Game.OverloadedIntensityStacks(player, t + 1.0));
+        var maxed = Game.ApplyCurrentIntensity(player, 0x4100, ovGem);
+        Assert.Equal(300, maxed.Stats[Stat.SpellAdditionalCriticalStrikeChancePermyriad]);
+        Assert.Equal(120, maxed.Stats[Stat.BaseCriticalStrikeMultiplierPlus]);
+        Assert.Equal(0, Game.OverloadedIntensityStacks(player, t + 20.0));
     }
 
     [Fact]
@@ -72,6 +88,11 @@ public class Batch26CombatAndSkillsTests
             fromExpanded: false, expandedAllowed: true);
         Assert.NotNull(outOfBench);
         Assert.Equal(PlayerInventories.CraftingBench, outOfBench!.From);
+        // Offered items stay locked against bench quick-move.
+        Assert.NotNull(items.Offer(outOfBench.To, placedExpanded.Id, 0, 0, Game.ShapeOf));
+        Assert.Null(ItemMoves.MoveToBench(items, placedExpanded.Id, intoBench: true, Game.ShapeOf,
+            fromExpanded: false, expandedAllowed: true));
+        Assert.NotNull(items.TakeBack(placedExpanded.Id));
 
         // S-749: Standing portal variation tracks portal cosmetic changes dynamically.
         player.Character.CosmeticPortalVariation = 5;

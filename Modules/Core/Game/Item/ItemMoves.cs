@@ -382,6 +382,7 @@ public static class ItemMoves
         else from = PlayerInventories.CraftingBench;
         byte to = intoBench ? PlayerInventories.CraftingBench : Main;
         if (items.Items(from).FirstOrDefault(i => i.Id == itemId) is not { } item || shapeOf(item.Item) is not { } shape) return null;
+        if (intoBench && (item.Item.Components.Contains("Quest") || shape.Class == "QuestItem")) return null;
         (byte X, byte Y)? cell;
         if (intoBench) cell = items.Items(to).Count == 0 ? ((byte)0, (byte)0) : null;
         else

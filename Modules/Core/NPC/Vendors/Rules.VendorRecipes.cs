@@ -24,21 +24,7 @@ sealed partial class VendorRecipes
     readonly List<ItemCatalog.BaseType> _types;
     readonly Dictionary<string, ItemCatalog.BaseType> _byId;
     readonly Dictionary<string, ItemCatalog.BaseType> _byName;
-    Dictionary<int, (ItemCatalog.BaseType Type, int Variant, ItemCatalog.GemType Gem)>? _hungryLoopGems;
-
-    Dictionary<int, (ItemCatalog.BaseType Type, int Variant, ItemCatalog.GemType Gem)> HungryLoopGems()
-    {
-        if (_hungryLoopGems is not null) return _hungryLoopGems;
-        var map = new Dictionary<int, (ItemCatalog.BaseType, int, ItemCatalog.GemType)>();
-        foreach (var type in _catalog.All)
-        {
-            if (_catalog.Gem(type) is not { IsSupport: true } gem) continue;
-            for (int v = 0; v < gem.Variants.Count; v++)
-                if (gem.Variants[v].ConsumedModRow is int row)
-                    map.TryAdd(row, (type, v, gem));
-        }
-        return _hungryLoopGems = map;
-    }
+    readonly Dictionary<int, (ItemCatalog.BaseType Type, int Variant, ItemCatalog.GemType Gem)> _hungryLoopGems = [];
 
     public VendorRecipes(ItemCatalog catalog, string folder = "data") : this(catalog, folder, null, null) { }
 
@@ -58,6 +44,10 @@ sealed partial class VendorRecipes
             _types.Add(t);
             _byId.TryAdd(t.Id, t);
             _byName.TryAdd(t.Name, t);
+            if (catalog.Gem(t) is { IsSupport: true } supportGem)
+                for (int v = 0; v < supportGem.Variants.Count; v++)
+                    if (supportGem.Variants[v].ConsumedModRow is int consumedRow)
+                        _hungryLoopGems.TryAdd(consumedRow, (t, v, supportGem));
         }
         _catalysts = _types.Where(t => t.Stackable && catalog.CurrencyAction(t) == "add_jewellery_quality").ToArray();
         var modTypes = Read("ModType");
@@ -251,14 +241,14 @@ sealed partial class VendorRecipes
         RecipeUniques(pool, rewards, rng, Has, Spend, Use);
 
         // The Hungry Loop: vendoring the ring returns every consumed support gem at max level (0% quality) and consumes the ring.
-        foreach (var ring in pool.Where(i => i.Left > 0 && i.Item.Rarity == ItemRarity.Unique).ToList())
+        foreach (var ring in pool.Where(i => i.Left > 0 && i.Item.Rarity == ItemRarity.Unique && i.Item.Identified).ToList())
         {
             List<Item>? gems = null;
             foreach (var mod in ring.Item.Mods)
             {
                 if (_catalog.Mods.ByHash(mod.Hash) is not { } def
                     || !def.Stats.Any(stat => stat.Id == Stat.LocalUniqueHungryLoopHasConsumedGem)) continue;
-                if (HungryLoopGems().TryGetValue(def.Row, out var match))
+                if (_hungryLoopGems.TryGetValue(def.Row, out var match))
                 {
                     gems ??= [];
                     gems.Add(ItemCatalog.Create(match.Type) with

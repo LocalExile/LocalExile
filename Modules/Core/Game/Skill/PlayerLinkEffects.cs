@@ -9,7 +9,7 @@ public static partial class Game
         int RecoverOnBlock = 0, int StunThreshold = 0, int SoulTaken = 0, int Intercept = 0, int FullLifeDamage = 0,
         bool RedirectCurses = false);
 
-    sealed record LinkedPeerFlask(Player Caster, ushort Buff, ushort? Extra, double Until,
+    sealed record LinkedPeerFlask(Player Caster, GameArea Area, ushort Buff, ushort? Extra, double Until,
         IReadOnlyList<UtilityFlasks.Source> Stats, ushort Row, ushort ExtraRow);
 
     static readonly RuleTable<Player, List<LinkedPeerFlask>> LinkedPeerFlasks = new();
@@ -104,70 +104,112 @@ public static partial class Game
         IReadOnlyList<UtilityFlasks.Source> stats, double seconds, double now)
     {
         var list = LinkedPeerFlasks.GetOrCreateValue(peer);
-        for (int i = list.Count - 1; i >= 0; i--)
-        {
-            var old = list[i];
-            if (old.Row != utility.BuffRow) continue;
-            list.RemoveAt(i);
-            peer.Area.Buffs.Clear(peer.Id, old.Row, old.Caster.Id, tag: old.Buff);
-            if (old.Extra is ushort oldExtra)
-                peer.Area.Buffs.Clear(peer.Id, old.ExtraRow, old.Caster.Id, tag: oldExtra);
-        }
+        List<LinkedPeerFlask>? replaced = null;
         ushort buff = caster.NextBuff++;
         ushort? extra = utility.Extra is null ? null : caster.NextBuff++;
         uint duration = BitConverter.SingleToUInt32Bits((float)seconds);
-        list.Add(new(caster, buff, extra, now + seconds, stats, utility.BuffRow, utility.Extra?.BuffRow ?? 0));
-        peer.Area.Buffs.Set(peer.Id, new(utility.BuffRow, caster.Id, U68: duration, Tag: buff));
+        var area = peer.Area;
+        lock (list)
+        {
+            for (int i = list.Count - 1; i >= 0; i--)
+            {
+                var old = list[i];
+                if (old.Row != utility.BuffRow) continue;
+                list.RemoveAt(i);
+                (replaced ??= []).Add(old);
+            }
+            list.Add(new(caster, area, buff, extra, now + seconds, stats, utility.BuffRow, utility.Extra?.BuffRow ?? 0));
+        }
+        if (replaced is not null)
+            foreach (var old in replaced)
+            {
+                old.Area.Buffs.Clear(peer.Id, old.Row, old.Caster.Id, tag: old.Buff);
+                if (old.Extra is ushort oldExtra)
+                    old.Area.Buffs.Clear(peer.Id, old.ExtraRow, old.Caster.Id, tag: oldExtra);
+            }
+        area.Buffs.Set(peer.Id, new(utility.BuffRow, caster.Id, U68: duration, Tag: buff));
         if (utility.Extra is { } x && extra is ushort e)
-            peer.Area.Buffs.Set(peer.Id, new(x.BuffRow, caster.Id, U68: duration, Tag: e));
+            area.Buffs.Set(peer.Id, new(x.BuffRow, caster.Id, U68: duration, Tag: e));
         PlayerStatBuffsChanged(peer);
     }
 
     static void ExpireLinkedPeerFlasksLocked(Player peer, double now)
     {
-        if (!LinkedPeerFlasks.TryGetValue(peer, out var list) || list.Count == 0) return;
-        bool removed = false;
-        for (int i = list.Count - 1; i >= 0; i--)
+        if (!LinkedPeerFlasks.TryGetValue(peer, out var list)) return;
+        List<LinkedPeerFlask>? expired = null;
+        bool empty;
+        lock (list)
         {
-            var flask = list[i];
-            if (now < flask.Until && peer.PlayerLife > 0 && LinkPeerPresent(flask.Caster, peer)) continue;
-            list.RemoveAt(i);
-            removed = true;
-            peer.Area.Buffs.Clear(peer.Id, flask.Row, flask.Caster.Id, tag: flask.Buff);
-            if (flask.Extra is ushort extra)
-                peer.Area.Buffs.Clear(peer.Id, flask.ExtraRow, flask.Caster.Id, tag: extra);
+            for (int i = list.Count - 1; i >= 0; i--)
+            {
+                var flask = list[i];
+                if (now < flask.Until && peer.PlayerLife > 0 && ReferenceEquals(flask.Area, peer.Area)
+                    && LinkPeerPresent(flask.Caster, peer)) continue;
+                list.RemoveAt(i);
+                (expired ??= []).Add(flask);
+            }
+            empty = list.Count == 0;
         }
-        if (list.Count == 0) LinkedPeerFlasks.Remove(peer);
-        if (removed) PlayerStatBuffsChanged(peer);
+        if (empty) LinkedPeerFlasks.Remove(peer);
+        if (expired is null) return;
+        foreach (var flask in expired)
+        {
+            flask.Area.Buffs.Clear(peer.Id, flask.Row, flask.Caster.Id, tag: flask.Buff);
+            if (flask.Extra is ushort extra)
+                flask.Area.Buffs.Clear(peer.Id, flask.ExtraRow, flask.Caster.Id, tag: extra);
+        }
+        PlayerStatBuffsChanged(peer);
     }
 
     static void ClearLinkedPeerFlasks(Player peer)
     {
         if (!LinkedPeerFlasks.TryGetValue(peer, out var list) || !LinkedPeerFlasks.Remove(peer)) return;
-        foreach (var flask in list)
+        LinkedPeerFlask[] snapshot;
+        lock (list)
         {
-            peer.Area.Buffs.Clear(peer.Id, flask.Row, flask.Caster.Id, tag: flask.Buff);
-            if (flask.Extra is ushort extra)
-                peer.Area.Buffs.Clear(peer.Id, flask.ExtraRow, flask.Caster.Id, tag: extra);
+            snapshot = [.. list];
+            list.Clear();
         }
-        PlayerStatBuffsChanged(peer);
+        foreach (var flask in snapshot)
+        {
+            flask.Area.Buffs.Clear(peer.Id, flask.Row, flask.Caster.Id, tag: flask.Buff);
+            if (flask.Extra is ushort extra)
+                flask.Area.Buffs.Clear(peer.Id, flask.ExtraRow, flask.Caster.Id, tag: extra);
+        }
+        if (snapshot.Length > 0) PlayerStatBuffsChanged(peer);
     }
 
     static IEnumerable<UtilityFlasks.Source> LinkedPeerFlaskSources(Player peer)
     {
-        if (!LinkedPeerFlasks.TryGetValue(peer, out var list) || list.Count == 0) yield break;
+        if (!LinkedPeerFlasks.TryGetValue(peer, out var list)) yield break;
+        LinkedPeerFlask[] snapshot;
+        lock (list)
+        {
+            if (list.Count == 0) yield break;
+            snapshot = [.. list];
+        }
+        if (peer.PlayerLife == 0) yield break;
         double now = AreaTime(peer);
-        foreach (var flask in list.ToArray())
-            if (now < flask.Until)
+        foreach (var flask in snapshot)
+            if (now < flask.Until && ReferenceEquals(flask.Area, peer.Area) && LinkPeerPresent(flask.Caster, peer))
                 foreach (var src in flask.Stats)
                     yield return src;
     }
 
     static bool HasLinkedPeerOnslaught(Player peer)
     {
-        if (!LinkedPeerFlasks.TryGetValue(peer, out var list) || list.Count == 0) return false;
+        if (peer.PlayerLife == 0 || !LinkedPeerFlasks.TryGetValue(peer, out var list)) return false;
         double now = AreaTime(peer);
-        return list.Any(f => now < f.Until && f.Extra is not null);
+        lock (list)
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                var f = list[i];
+                if (now < f.Until && f.Extra is not null && ReferenceEquals(f.Area, peer.Area)
+                    && LinkPeerPresent(f.Caster, peer)) return true;
+            }
+            return false;
+        }
     }
 
     static Player? VampiricPlayerAt(Player source, LinkSkills.Link link, double now) =>

@@ -84,14 +84,8 @@ public static partial class Game
 
         int divisor = merged.GetValueOrDefault(Stat.ChainStrikeConeRadiusPlusPerXRage);
         int rageBonus = divisor > 0 ? Math.Max(0, merged.GetValueOrDefault(Stat.CurrentRage)) / divisor : 0;
-        if (VaalCleaveExecutionerAoeMore(player, now) is int execAoe and > 0)
-        {
-            var boosted = new Dictionary<uint, int>(merged);
-            boosted[Stat.ActiveSkillAreaOfEffectPlusPctFinal] =
-                ActorScale.Saturate((long)boosted.GetValueOrDefault(Stat.ActiveSkillAreaOfEffectPlusPctFinal) + execAoe);
-            return SkillArea.Radius(CleaveBaseRadius + nearby + rageBonus, boosted.GetValueOrDefault, spell: false);
-        }
-        return SkillArea.Radius(CleaveBaseRadius + nearby + rageBonus, merged.GetValueOrDefault, spell: false);
+        double areaMore = VaalCleaveExecutionerAoeMore(player, now) is int execAoe and > 0 ? 1 + execAoe / 100.0 : 1;
+        return SkillArea.Radius(CleaveBaseRadius + nearby + rageBonus, merged.GetValueOrDefault, spell: false, areaMore);
     }
 
     internal static void VaalCleaveOnKillLocked(Player player, SpawnedMonster victim,
