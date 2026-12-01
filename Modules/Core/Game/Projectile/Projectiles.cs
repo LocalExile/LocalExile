@@ -1382,7 +1382,10 @@ public static partial class Game
             // Soul Ascension: this player hit on a rare or unique enemy eats a soul (its own cooldown).
             SoulEaterHit(Player, target);
             if (ownHit && !immune && shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage && target.Hostile)
+            {
                 TriggerGloveEnchantsOnHitLocked(Player, target, attack: !shot.Spell, critical, at);
+                TriggerItemElementalOnHitLocked(Player, target, attack: !shot.Spell, critical, at);
+            }
             if (shot.WeaponAttack && shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage && target.Hostile)
             {
                 RecordWeaponContactLocked(Player, at, shot.SkeletonWeaponContactSource);
