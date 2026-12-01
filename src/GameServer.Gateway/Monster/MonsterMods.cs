@@ -457,6 +457,10 @@ public sealed class MonsterModCatalog
         Stat.BaseSpellBlockPct,
         Stat.RemoveChargesOnHitPct,
         Stat.AttackAndCastSpeedPlusPct,
+        Stat.PhysicalDamagePctToAddAsRandomElement, Stat.KeystoneElementalEquilibrium,
+        Stat.NumberOfChains, Stat.ProjectileChainFromTerrainChancePct,
+        Stat.ProjectileDamagePlusPctMaxAsDistanceTravelledIncreases,
+        Stat.CyclingDamageResistancePct, Stat.BaseActorScalePlusPct,
         MapHiddenLifeStat, MapHiddenDamageStat,
     };
 
@@ -474,14 +478,23 @@ public sealed class MonsterModCatalog
         "MonsterModSpeedAura", "MonsterModPhysicalDamageAura", "MonsterModAccuracyAndCritAura",
         "MonsterModEnergyShieldAura",
         "MonsterModHinderAura", "MonsterModTemporalAura",
+        "MonsterModPreventRecoveryAura", "MonsterModRemoveFlaskChargeAura",
     ];
 
-    /// <summary>Daemon/buff-backed monster mods with empty Mods.dat stat lists whose mechanics are modelled in
-    /// MonsterAuras.cs and MonsterCharges.cs.</summary>
+    /// <summary>Daemon/buff-backed monster mods whose mechanics are modelled on monsters and/or stolen by Headhunter
+    /// (MonsterAuras.cs, MonsterCharges.cs, UniqueBeltsFeature.cs).</summary>
     static readonly HashSet<string> SupportedSpecialMods =
     [
         "MonsterModHinderAura", "MonsterModHealingAura", "MonsterModManaSiphonAura",
         "MonsterModConsecratedGround", "MonsterModGainCharges", "MonsterModFrenzied",
+        "MonsterModSoulEater", "MonsterModShroudWalker", "MonsterModBerserker",
+        "MonsterModPreventRecoveryAura", "MonsterModRemoveFlaskChargeAura", "MonsterModChilledGroundTrail",
+        "MonsterModMagmaBarrier", "MonsterModEnergyShieldStunNova", "MonsterModBenevolentGuardian",
+        "MonsterModLightningMirage", "MonsterModInfernoBolt", "MonsterModSnowBolt",
+        "MonsterModExplodingCrystals", "MonsterModGraspingVines", "MonsterModCorruptedBlood",
+        "MonsterModLunarisTouched", "MonsterModSolarisTouched", "MonsterModArakaaliTouched",
+        "MonsterModBrineKingTouched", "MonsterModTukohamaTouched", "MonsterModAbberathTouched",
+        "MonsterModShakariTouched", "MonsterModInnocenceTouched", "MonsterModKitavaTouched",
     ];
 
     /// <summary>Whether a monster mod can be honoured (the pool's filter, and the PR's table). A mod with a buff, a
@@ -490,8 +503,8 @@ public sealed class MonsterModCatalog
     /// what it never does) make it Full; with others besides, Partial; none of its stats, None.</summary>
     public static Support SupportOf(ModCatalog.Mod m)
     {
-        if (m.GrantedEffects > 0 || m.MonsterOnDeath.Length > 0) return Support.None;
         if (SupportedSpecialMods.Contains(m.Id)) return Support.Full;
+        if (m.GrantedEffects > 0 || m.MonsterOnDeath.Length > 0) return Support.None;
         if (m.Stats.Count == 0) return Support.None;
         bool aura = m.BuffTemplate is not null;
         if (aura && !SupportedAuraMods.Contains(m.Id)) return Support.None;

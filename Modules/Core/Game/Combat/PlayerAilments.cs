@@ -87,9 +87,39 @@ public static partial class Game
         }
         double durationFactor = LetheShadeAilmentDuration(Get);
         var defences = PlayerElementalDefencesAt(player, now, Get);
+        int reflectChance = Get(Stat.ReflectNonDamagingAilmentsPctChance);
+        long chillBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Chill) : 0;
+        long freezeBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Freeze) : 0;
+        long shockBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock) : 0;
         ApplyPlayerAilmentsLocked(player, now, ailments =>
             ailments.Apply(ailmentBase, taken, critical, player.PlayerMaxLife, now, defences, player.IncomingHitRandom, settings, source,
                 durationFactor));
+        if (reflectChance > 0 && source is uint reflectSourceId
+            && player.Area.Monsters.TryGetValue(reflectSourceId, out var reflectTarget)
+            && reflectTarget is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false })
+        {
+            var rng = player.IncomingHitRandom;
+            if (player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Chill) > chillBefore
+                && RandomRolls.Chance(reflectChance, 100, rng))
+            {
+                int mag = (int)Math.Round(player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Chill, now));
+                InflictedLocked(player, reflectTarget, reflectTarget.Ailments.WithoutDamage(
+                    MonsterElementalAilments.Kind.Chill, 2, now, Get, k => reflectTarget.Effects[k], stated: Math.Max(5, mag)));
+            }
+            if (player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Freeze) > freezeBefore
+                && RandomRolls.Chance(reflectChance, 100, rng))
+            {
+                InflictedLocked(player, reflectTarget, reflectTarget.Ailments.Freeze(
+                    1, now, Get, k => reflectTarget.Effects[k]));
+            }
+            if (player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock) > shockBefore
+                && RandomRolls.Chance(reflectChance, 100, rng))
+            {
+                int mag = (int)Math.Round(player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, now));
+                InflictedLocked(player, reflectTarget, reflectTarget.Ailments.WithoutDamage(
+                    MonsterElementalAilments.Kind.Shock, 2, now, Get, k => reflectTarget.Effects[k], stated: Math.Max(5, mag)));
+            }
+        }
     }
 
     /// <summary>Apply one source's ailments under the combat lock. Hit, ground and reflected sources retain their

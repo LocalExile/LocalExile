@@ -23,7 +23,7 @@ public static partial class Game
 
     static readonly RuleTable<SpawnedMonster, MonsterGraspingVines> MonsterVines = new();
 
-    static void AddMonsterGraspingVineLocked(SpawnedMonster monster, double now)
+    public static void AddMonsterGraspingVineLocked(SpawnedMonster monster, double now)
     {
         if (monster.EntranceGrace) return;
         if (!MonsterVines.TryGetValue(monster, out var vines))
