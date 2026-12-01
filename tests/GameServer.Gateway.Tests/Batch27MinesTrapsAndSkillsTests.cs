@@ -6,7 +6,7 @@ namespace GameServer.Gateway.Tests;
 public class Batch27MinesTrapsAndSkillsTests
 {
     [Fact]
-    public void Batch27_mine_chain_range_arming_trap_formations_and_wickedness_no_spread_work()
+    public async Task Batch27_mine_chain_range_arming_trap_formations_and_wickedness_no_spread_work()
     {
         using var f = new TriggeredSummonTests.Fixture();
         var player = f.Player;
@@ -16,24 +16,41 @@ public class Batch27MinesTrapsAndSkillsTests
         int effect = skills.EffectRow("IceNova");
         var empty = new Dictionary<uint, int>();
 
-        // S-238-Range: DetonateMinesLocked ignores unarmed mines and stops chaining across out-of-range gaps.
-        var near = new PlacedSkills.Placed(1001, 0, effect, (105, 100), true, now - 0.1, now + 10,
-            DamagePacket.Of(DamageType.Cold, 50, 50), empty, 0, 0, false, 0);
-        var linked = new PlacedSkills.Placed(1002, 0, effect, (130, 100), true, now - 0.1, now + 10,
-            DamagePacket.Of(DamageType.Cold, 50, 50), empty, 0, 0, false, 0);
-        var far = new PlacedSkills.Placed(1003, 0, effect, (220, 100), true, now - 0.1, now + 10,
-            DamagePacket.Of(DamageType.Cold, 50, 50), empty, 0, 0, false, 0);
-        var unarmed = new PlacedSkills.Placed(1004, 0, effect, (110, 100), true, now + 1.0, now + 10,
-            DamagePacket.Of(DamageType.Cold, 50, 50), empty, 0, 0, false, 0) { Landed = false, LandAt = now + 1.0 };
-        player.Placed.All[near.Id] = near;
-        player.Placed.All[linked.Id] = linked;
-        player.Placed.All[far.Id] = far;
-        player.Placed.All[unarmed.Id] = unarmed;
+        // Each detonation can pick up a newly armed mine, but cannot reach through an earlier detonation.
+        PlacedSkills.Placed Mine(uint id, int x, double delay = 0)
+        {
+            var mine = new PlacedSkills.Placed(id, 0, effect, (x, 100), true, now + delay, now + 10,
+                DamagePacket.Of(DamageType.Cold, 50, 50), empty, 0, 0, false, 0)
+                { Landed = delay == 0, LandAt = now + delay };
+            player.Placed.All[id] = mine;
+            return mine;
+        }
+        player.Walk.Teleport(100, 100, now);
+        var near = Mine(1001, 105);
+        var linked = Mine(1002, 130);
+        var far = Mine(1003, 220);
+        var landing = Mine(1004, 158, .1);
+        var otherSide = Mine(1005, 72);
         Game.DetonateMinesLocked(player, now);
-        Assert.False(double.IsPositiveInfinity(near.DetonateAt));
-        Assert.False(double.IsPositiveInfinity(linked.DetonateAt));
-        Assert.True(double.IsPositiveInfinity(far.DetonateAt));
-        Assert.True(double.IsPositiveInfinity(unarmed.DetonateAt));
+        Assert.Equal(now, near.DetonateAt);
+        await Game.PlayerMinionsTick(player, now);
+        Assert.DoesNotContain(near.Id, player.Placed.All.Keys);
+        Assert.True(linked.DetonateAt > now && double.IsFinite(linked.DetonateAt));
+        Assert.Equal(double.PositiveInfinity, landing.DetonateAt);
+        Assert.Equal(double.PositiveInfinity, far.DetonateAt);
+
+        // A second use can start a distant sequence while the first one's next mine is counting down.
+        player.Walk.Teleport(220, 100, now + .05);
+        Game.DetonateMinesLocked(player, now + .05);
+        await Game.PlayerMinionsTick(player, now + .05);
+        Assert.DoesNotContain(far.Id, player.Placed.All.Keys);
+        Assert.Equal(0, far.Chain);
+        await Game.PlayerMinionsTick(player, linked.DetonateAt);
+        Assert.Equal(1, linked.Chain);
+        Assert.True(landing.DetonateAt > linked.DetonateAt && double.IsFinite(landing.DetonateAt));
+        await Game.PlayerMinionsTick(player, landing.DetonateAt);
+        Assert.Equal(2, landing.Chain);
+        Assert.Same(otherSide, Assert.Single(player.Placed.All.Values));
         player.Placed.All.Clear();
 
         // S-279: Multiple Traps places traps in a perpendicular line and Locus Mine places mines in an arc.

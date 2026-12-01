@@ -741,109 +741,75 @@ public static partial class Game
     public static double MineSequenceGap(int milliseconds, int prior) =>
         (milliseconds > 0 ? milliseconds : 250) / 1000d / (1 + .1 * Math.Max(0, prior));
 
-    // A detonation starts with the mine nearest the targeted position and queues the rest by distance.
-    // A mine that is not armed yet goes off once it is. A use during a running sequence adds the new mines to its end
-    // and keeps its speed; a use after the last queued mine has gone off starts a new sequence.
+    // Each use starts a sequence at the nearest armed mine. Each detonation selects the next mine in range.
     public static void DetonateMinesLocked(Player player, double now)
         => DetonateMinesLocked(player, now, player.Walk.Position(now));
 
-    static double MineDetonationChainRadius(IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int> mineOwn)
-    {
-        long pct = (long)playerStats.GetValueOrDefault(Stat.MineDetonationRadiusPlusPct)
-            + GolemStat(mineOwn, Stat.MineDetonationRadiusPlusPct);
-        return BaseMineDetonationChainRadius * Math.Max(0.1, 1 + pct / 100d);
-    }
+    static bool MineReadyForSequence(PlacedSkills.Placed mine, double now, (int X, int Y) playerAt)
+        => mine.Mine && mine.Armed <= now && (mine.Landed || now >= mine.LandAt) && now < mine.Until
+            && double.IsPositiveInfinity(mine.DetonateAt) && MineCanDetonateFrom(mine, playerAt);
 
     static void DetonateMinesLocked(Player player, double now, (int X, int Y) aim)
     {
-        var scheduled = player.Placed.All.Values.Where(p => p.Mine && !double.IsPositiveInfinity(p.DetonateAt)).ToArray();
-        var runningCascades = scheduled.Where(p => GolemStat(p.Own, Stat.DisableMineDetonationCascade) == 0).ToList();
-        bool running = runningCascades.Count > 0;
-        double next = running ? player.Placed.NextChain : now;
-        int prior = running ? player.Placed.Chain : 0;
-        var limited = MineSequenceLimits.GetValue(player.Placed, _ => new());
-        if (!running && scheduled.Length == 0) limited.Clear();
-        if (!running) player.Placed.TriggeredInChain = 0;
         var playerAt = player.Walk.Position(now);
+        var eligible = player.Placed.All.Values.Where(p => MineReadyForSequence(p, now, playerAt))
+            .OrderBy(p => Dist(p.At, aim)).ThenBy(p => p.Armed).ThenBy(p => p.Id);
+        bool started = false;
+        var limited = MineSequenceLimits.GetValue(player.Placed, _ => new());
+        if (!player.Placed.All.Values.Any(p => p.Mine && double.IsFinite(p.DetonateAt))) limited.Clear();
+        foreach (var mine in eligible)
+        {
+            if (GolemStat(mine.Own, Stat.DisableMineDetonationCascade) != 0)
+            {
+                if (limited.Add(mine.Effect)) mine.DetonateAt = now;
+            }
+            else if (!started)
+            {
+                mine.DetonateAt = now;
+                mine.Chain = 0;
+                player.Placed.Chain = 1;
+                player.Placed.TriggeredInChain = 0;
+                player.Placed.NextChain = now;
+                started = true;
+            }
+        }
+    }
+
+    static PlacedSkills.Placed? ContinueMineSequence(Player player, PlacedSkills.Placed source, double now,
+        (int X, int Y) playerAt)
+    {
+        if (player.Placed.All.Count <= 1) return null;
         var stats = CharacterPlayerStats(player);
-        var eligible = player.Placed.All.Values.Where(p => p.Mine && p.Armed <= now && (p.Landed || now >= p.LandAt)
-            && now < p.Until && double.IsPositiveInfinity(p.DetonateAt) && MineCanDetonateFrom(p, playerAt))
-            .OrderBy(p => Dist(p.At, aim)).ThenBy(p => p.Armed).ThenBy(p => p.Id).ToList();
-
-        // Non-cascading mines detonate one nearest armed mine per effect.
-        var nonCascading = eligible.Where(p => GolemStat(p.Own, Stat.DisableMineDetonationCascade) != 0).ToArray();
-        var chosenNonCascade = nonCascading.GroupBy(p => p.Effect).ToDictionary(g => g.Key, g => g.First().Id);
-        foreach (var mine in nonCascading)
+        long radiusPct = (long)stats.GetValueOrDefault(Stat.MineDetonationRadiusPlusPct)
+            + GolemStat(source.Own, Stat.MineDetonationRadiusPlusPct);
+        double radius = BaseMineDetonationChainRadius * Math.Max(.1, 1 + radiusPct / 100d);
+        PlacedSkills.Placed? next = null;
+        (double Distance, double Armed, uint Id) best = (double.PositiveInfinity, 0, 0);
+        foreach (var mine in player.Placed.All.Values)
         {
-            if (mine.Id == chosenNonCascade[mine.Effect] && limited.Add(mine.Effect))
-                mine.DetonateAt = Math.Max(now, mine.Armed);
-        }
-
-        // Cascading mines start at the nearest armed mine to aim (or extend a running chain) and only chain within range.
-        var remaining = eligible.Where(p => GolemStat(p.Own, Stat.DisableMineDetonationCascade) == 0).ToList();
-        var ordered = new List<PlacedSkills.Placed>(remaining.Count);
-        var chainAnchors = new List<PlacedSkills.Placed>(runningCascades);
-        if (chainAnchors.Count == 0 && remaining.Count > 0)
-        {
-            var first = remaining[0];
-            remaining.RemoveAt(0);
-            ordered.Add(first);
-            chainAnchors.Add(first);
-        }
-        while (remaining.Count > 0 && chainAnchors.Count > 0)
-        {
-            int bestIndex = -1;
-            double bestDist = double.PositiveInfinity;
-            for (int i = 0; i < remaining.Count; i++)
-            {
-                var candidate = remaining[i];
-                double minDist = double.PositiveInfinity;
-                bool reachable = false;
-                foreach (var anchor in chainAnchors)
-                {
-                    double d = Dist(candidate.At, anchor.At);
-                    if (d <= MineDetonationChainRadius(stats, anchor.Own))
-                    {
-                        reachable = true;
-                        if (d < minDist) minDist = d;
-                    }
-                }
-                if (reachable && (minDist < bestDist
-                    || (minDist == bestDist && candidate.Armed < remaining[bestIndex].Armed)))
-                {
-                    bestDist = minDist;
-                    bestIndex = i;
-                }
-            }
-            if (bestIndex < 0) break;
-            var picked = remaining[bestIndex];
-            remaining.RemoveAt(bestIndex);
-            ordered.Add(picked);
-            chainAnchors.Add(picked);
-        }
-
-        foreach (var mine in ordered)
-        {
-            if (GolemStat(mine.Own, Stat.MineDetonatesInstantly) != 0)
-            {
-                mine.DetonateAt = Math.Max(now, mine.Armed);
-                prior++;
+            if (!MineReadyForSequence(mine, now, playerAt) || GolemStat(mine.Own, Stat.DisableMineDetonationCascade) != 0)
                 continue;
-            }
-            int time = GolemStat(mine.Own, Stat.BaseMineDetonationTimeMs);
-            if (time <= 0) time = GolemStat(mine.Own, Stat.SupportRemoteMine2BaseMineDetonationTimeMs);
-            if (prior > 0)
-            {
-                long increased = (long)GolemStat(stats, Stat.MineDetonationSpeedPlusPct)
-                    + GolemStat(mine.Own, Stat.MineDetonationSpeedPlusPct);
-                next += MineSequenceGap(time, prior) / Math.Max(.01, 1 + increased / 100d);
-            }
-            next = Math.Max(Math.Max(next, now), mine.Armed);
-            mine.DetonateAt = next;
-            prior++;
+            double distance = Dist(source.At, mine.At);
+            var rank = (distance, mine.Armed, mine.Id);
+            if (distance > radius || rank.CompareTo(best) >= 0) continue;
+            next = mine;
+            best = rank;
         }
-        player.Placed.NextChain = next;
-        player.Placed.Chain = prior;
+        if (next is null) return null;
+        next.Chain = source.Chain + 1;
+        double delay = 0;
+        if (GolemStat(next.Own, Stat.MineDetonatesInstantly) == 0)
+        {
+            int time = GolemStat(next.Own, Stat.BaseMineDetonationTimeMs);
+            if (time <= 0) time = GolemStat(next.Own, Stat.SupportRemoteMine2BaseMineDetonationTimeMs);
+            long speed = (long)stats.GetValueOrDefault(Stat.MineDetonationSpeedPlusPct)
+                + GolemStat(next.Own, Stat.MineDetonationSpeedPlusPct);
+            delay = MineSequenceGap(time, next.Chain) / Math.Max(.01, 1 + speed / 100d);
+        }
+        next.DetonateAt = now + delay;
+        player.Placed.NextChain = next.DetonateAt;
+        player.Placed.Chain = next.Chain + 1;
+        return next;
     }
 
     sealed record MovingMineTrigger(GameArea Area, double ReadyAt);
@@ -1860,8 +1826,12 @@ public static partial class Game
                     bool chainDetonation = placed.Mine && !skitter;
                     if (chainDetonation)
                     {
-                        placed.Chain = GolemStat(placed.Own, Stat.DisableMineDetonationCascade) != 0
-                            ? 0 : player.Placed.TriggeredInChain++;
+                        if (GolemStat(placed.Own, Stat.DisableMineDetonationCascade) == 0)
+                        {
+                            player.Placed.TriggeredInChain = placed.Chain + 1;
+                            if (ContinueMineSequence(player, placed, now, playerAt) is { } next && next.DetonateAt <= now)
+                                (chained ??= new()).Enqueue(next);
+                        }
                         player.RecentEvents.RecordAmount(StatConditions.DetonatedMine, now);
                     }
                     else if (placed.Mine) placed.Chain = 0;
