@@ -47,6 +47,7 @@ CONTENT_MODULES = [
     "Abyss", "Anarchy", "Bestiary", "Betrayal", "Blight", "Breach",
     "Deepwater", "Delirium", "Delve", "Expedition", "Harvest", "Heist",
     "HeistCache", "Incursion", "Legion", "Mercenary", "Ritual", "Settlers",
+    "Ultimatum",
 ]
 
 EXTRA_SURFACES = [
@@ -1721,23 +1722,31 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="LocalExile 3.29.3d Client-Contract Fidelity Oracle")
     ap.add_argument("--ref", help="Audit a specific git ref instead of working tree")
     ap.add_argument("--calibrate", help="Compare a base git ref (e.g. f30a3b116) against --ref/WORKING_TREE")
-    ap.add_argument("--surface", action="append", help="Limit to one or more named surfaces")
+    ap.add_argument("--surface", action="append", choices=[*CONTENT_MODULES, *(n for n, _ in EXTRA_SURFACES)],
+                    help="Limit to one or more named surfaces")
     ap.add_argument("--json", dest="json_out", help="Write full structured JSON report to path")
     ap.add_argument("--verbose", "-v", action="store_true", help="Print every individual finding")
     ap.add_argument("--fail-on-regression", action="store_true",
-                    help="With --calibrate, exit with code 2 when new findings are introduced over base")
+                    help="With --calibrate, exit with code 2 when new findings are introduced over the merge base")
     args = ap.parse_args()
+
+    base = args.calibrate
+    if base and args.fail_on_regression:
+        # A finding main fixed after the branch point is not the branch's own.
+        if base.startswith("-"):
+            ap.error(f"Invalid git ref: {base!r}")
+        base = subprocess.check_output(["git", "merge-base", base, args.ref or "HEAD"], cwd=REPO, text=True).strip()
 
     sfilter = set(args.surface) if args.surface else None
     gt = ClientGroundTruth(CLIENT_DB, GAME_FILES_ZIP)
     exit_code = 0
     try:
         head_sources = {}
-        head_rep = run_audit(args.ref, sfilter, gt, head_sources if args.calibrate else None)
+        head_rep = run_audit(args.ref, sfilter, gt, head_sources if base else None)
         print_summary(head_rep, verbose=args.verbose)
-        if args.calibrate:
+        if base:
             base_sources = {}
-            base_rep = run_audit(args.calibrate, sfilter, gt, base_sources)
+            base_rep = run_audit(base, sfilter, gt, base_sources)
             added_count = print_calibration(base_rep, head_rep, base_sources, head_sources)
             if args.fail_on_regression and added_count > 0:
                 exit_code = 2

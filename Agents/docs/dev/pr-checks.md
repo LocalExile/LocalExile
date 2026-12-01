@@ -96,16 +96,17 @@ for new state that must clear on unload.
 
 ## Fidelity audit (local)
 
-`scripts/re/fidelity_audit.py` checks the 18 `Modules/Core/Content/*` modules plus QuestObjects, Atlas, NPC, and Quest
-surfaces against local `data/client.db` and `data/game-files.zip` (not present in GitHub Actions).
-Before opening a PR that touches one of those surfaces, run:
+`scripts/re/fidelity_audit.py` checks the `Modules/Core/Content/*` modules plus the QuestObjects, Atlas, NPC,
+GatewayQuest and GameQuestEngine surfaces against local `data/client.db` and `data/game-files.zip` (not present in
+GitHub Actions). Before opening a PR that touches one of those surfaces, run:
 
 ```powershell
 python scripts/re/fidelity_audit.py --calibrate upstream/main --surface <Surface> --fail-on-regression
 ```
 
 Passing `--fail-on-regression` with `--calibrate` exits with code `2` (advisory warning) when the branch introduces new
-client-contract findings over base, and `0` otherwise.
+client-contract findings over the merge base, and `0` otherwise. Editing a line that already has a finding, or renaming
+its file, reports it again. Quest reachability is not compared.
 
 ## Maintainer cross-review norm
 
