@@ -24,6 +24,7 @@ public static partial class Game
         RetireStormbind(player, player.ChannelGeneration);
         RetireIncinerateLocked(player, player.ChannelGeneration);
         RetireFlameblastLocked(player, player.ChannelGeneration);
+        RetireDeathWishLocked(player, player.ChannelGeneration);
         int generation = ++player.ChannelGeneration;
         player.LastChannelUpdateAt = AreaTime(player);
         SetChannelSkill(player, skill, player.LastChannelUpdateAt);
@@ -49,6 +50,7 @@ public static partial class Game
             RetireDivineIre(player, started);
             RetireStormbind(player, started);
             RetireFlameblastLocked(player, started);
+            RetireDeathWishLocked(player, started);
             RetireIncinerateLocked(player, started);
             if (player.ChannelMovement.Skill != 0 && player.ChannelMovement.Skill == player.ChannelSkill)
             {
@@ -2141,6 +2143,8 @@ public static partial class Game
                             });
                         if (IsFlameblast(aimedEffect))
                             BeginFlameblast(player, paymentGem, skillId, action, channelGeneration.Value, sequence, to);
+                        if (IsDeathWish(aimedEffect))
+                            BeginDeathWish(player, paymentGem, skillId, action, channelGeneration.Value, sequence);
                         if (bladeFlurry)
                             BeginBladeFlurry(player, paymentGem, skillId, action, channelGeneration.Value, sequence, to);
                         if (chargedDash)
@@ -2253,6 +2257,7 @@ public static partial class Game
             _ = RunChannel(player, skillId, gem, action, to, initialCostPaid: true);
             if (IsDivineIre(player, gem.Effect) || IsStormbind(player, gem.Effect)
                 || IsFlameblast(SkillsFor(player).EffectId(gem.Effect))
+                || IsDeathWish(SkillsFor(player).EffectId(gem.Effect))
                 || IsAimedPulseEffect(SkillsFor(player).EffectId(gem.Effect))) return CompleteSupportedUse(true);
             if (SkillsFor(player).EffectId(gem.Effect) == WitherEffect)
             {
@@ -3399,13 +3404,15 @@ public static partial class Game
         bool scourge = IsChannelledScourgeArrow(gem.Effect);
         var flameblast = FlameblastChannels.TryGetValue(player, out var flame)
             && flame.Skill == skillId && flame.Generation == generation && flame.Action == action ? flame : null;
+        var deathWish = DeathWishChannels.TryGetValue(player, out var dw)
+            && dw.Skill == skillId && dw.Generation == generation && dw.Action == action ? dw : null;
         var aimedPulse = ActiveAimedPulseChannel(player);
         bool blight = aimedPulse is not null && IsBlightChannel(SkillsFor(player).EffectId(gem.Effect));
         bool scorchingRay = aimedPulse is not null && IsScorchingRay(SkillsFor(player).EffectId(gem.Effect));
         int rayInterruption = player.ActionInterruptionGeneration;
         var incinerate = aimedPulse?.Incinerate;
         bool stormBurst = aimedPulse is not null && IsStormBurst(SkillsFor(player).EffectId(gem.Effect));
-        bool firstStagePaid = snipe || initialCostPaid && (flameblast is not null || scorchingRay || incinerate is not null);
+        bool firstStagePaid = snipe || initialCostPaid && (flameblast is not null || deathWish is not null || scorchingRay || incinerate is not null);
         ChargedDashChannel? dash;
         lock (LevelUpdatesFor(player).Gate) dash = CurrentChargedDash(player);
         bool OwnsChannel() => player.ChannelGeneration == generation && player.ChannelSkill == skillId && player.ActionCount == action;
@@ -3524,6 +3531,12 @@ public static partial class Game
                 if (flameblast is not null)
                 {
                     await TickFlameblast(player, flameblast, now, firstStagePaid, overheatPerThree, lycia);
+                    firstStagePaid = false;
+                    continue;
+                }
+                if (deathWish is not null)
+                {
+                    await TickDeathWish(player, deathWish, now, firstStagePaid, lycia);
                     firstStagePaid = false;
                     continue;
                 }
@@ -3668,6 +3681,7 @@ public static partial class Game
                     if (player.Connection.LockstepClient) player.LockstepSkill.Clear();
                 }
                 else if (flameblast is not null) RetireFlameblastLocked(player, generation);
+                if (deathWish is not null) RetireDeathWishLocked(player, generation);
                 if (aimedPulse is not null && AimedPulseChannels.TryGetValue(player, out var currentPulse)
                     && ReferenceEquals(aimedPulse, currentPulse))
                 {
@@ -3816,6 +3830,7 @@ public static partial class Game
             ReleaseDivineIreLocked(player, at, lycia);
             landing ??= ReleaseStormbindLocked(player, at);
             ReleaseFlameblastLocked(player, at, lycia);
+            ReleaseDeathWishLocked(player, at, lycia);
             ReleaseIncinerateLocked(player, at, lycia);
             ReleaseStormBurstLocked(player, at);
             SnipeReleasedByInput(player, at);
@@ -3858,7 +3873,8 @@ public static partial class Game
                     && !IsMovingChannel(player, paid.Effect)
                 || player.PaidChannel is { } pulsePaid && pulsePaid.Skill == skill
                     && (IsAimedPulseEffect(SkillsFor(player).EffectId(pulsePaid.Effect))
-                        || IsDivineIre(player, pulsePaid.Effect) || IsFlameblast(SkillsFor(player).EffectId(pulsePaid.Effect)))
+                        || IsDivineIre(player, pulsePaid.Effect) || IsFlameblast(SkillsFor(player).EffectId(pulsePaid.Effect))
+                        || IsDeathWish(SkillsFor(player).EffectId(pulsePaid.Effect)))
                 || now - player.LastChannelUpdateAt <= ChannelSilenceSeconds);
     }
 
