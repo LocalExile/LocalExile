@@ -245,6 +245,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   and the aura ends when the last qualifying minion is gone.
 
 - Leap Slam: landing hits and full-life stuns; recovery cadence awaits a client check. Docs: [11](../docs/protocol/11-skills.md) Â§9a.
+  A lockstep Leap Slam aimed beyond its range is echoed with its in-range point, so the client plays the leap.
 
 - Contagion and Contagion of Subsiding spread on death. Contagion of Transference spreads on hit even while another
   application deals more damage. Each spread keeps its remaining duration. The debuff icon and some kill paths remain
