@@ -1307,6 +1307,8 @@ public static partial class Game
                 ? WithResonanceHitLocked(Player, shot.SkillStats, rolled, shot.ResistanceMods, shot.Penetration.ResolveTarget(targetBlinded), at)
                 : (Packet: rolled, Mods: shot.ResistanceMods, Penetration: shot.Penetration.ResolveTarget(targetBlinded));
             rolled = resonance.Packet;
+            if (!shot.Spell && !shot.FromTrapOrMine)
+                TryConsumeHallowingFlameLocked(Player, target, ref rolled, at);
             bool projectileAttack = !shot.Spell
                 && (shot.ProjectileAttack ?? (shot.Effect < 0 || SkillsFor(Player).IsProjectile(shot.Effect)));
             int additionalTaken = projectileAttack ? EnsnaredProjectileAttackTaken(target, at) : 0;

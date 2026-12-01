@@ -782,8 +782,12 @@ public static partial class Game
         return stat is var key ? Math.Max(0, 1 + gem.Stats.GetValueOrDefault(key) / 100.0) : 1;
     }
 
-    // Hallow Support: a melee hit inflicts Hallowing Flame, and the next attack against that enemy gains its share of
-    // the attack's physical damage as extra fire (the sweep applies and removes it per target).
+    const ushort HallowingFlameBuffRow = 2689;
+    sealed record HallowingFlameOwner(Player Owner);
+    static readonly RuleTable<SpawnedMonster, HallowingFlameOwner> HallowingFlameOwners = new();
+
+    // Hallow Support: a melee hit inflicts Hallowing Flame, and the next attack by another attacker against that enemy
+    // gains its share of the attack's physical damage as extra fire and removes the flame.
     public static void HallowOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now) =>
         HallowOnMeleeHit(player, m, skill, now, null);
 
@@ -798,6 +802,28 @@ public static partial class Game
             + (!ReferenceEquals(skill, playerStats) ? playerStats.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct) : 0);
         m.HallowingFlameUntil = Math.Max(m.HallowingFlameUntil, now + seconds);
         m.HallowingFlamePct = 25 * Math.Max(0, 1 + magnitude / 100.0);
+        HallowingFlameOwners.AddOrUpdate(m, new(player));
+        if (m.ObjectId != 0)
+            player.Area.Buffs.Set(m.ObjectId, BuffRows.Spec(HallowingFlameBuffRow, 0,
+                new Dictionary<uint, int>
+                {
+                    [Stat.Of("self_attack_physical_damage_%_to_add_as_fire")] = (int)Math.Round(m.HallowingFlamePct),
+                }, seconds));
+    }
+
+    internal static bool TryConsumeHallowingFlameLocked(Player attacker, SpawnedMonster m,
+        ref DamagePacket rolled, double now)
+    {
+        if (m.HallowingFlameUntil <= now || m.Invulnerable) return false;
+        if (HallowingFlameOwners.TryGetValue(m, out var owner) && ReferenceEquals(owner.Owner, attacker)) return false;
+        if (rolled[DamageType.Physical].Min is not (> 0 and var flamePhys)) return false;
+        double flameFire = flamePhys * m.HallowingFlamePct / 100.0;
+        if (flameFire <= 0) return false;
+        rolled = rolled.Add(DamageType.Fire, new(flameFire, flameFire));
+        m.HallowingFlameUntil = 0;
+        HallowingFlameOwners.Remove(m);
+        if (m.ObjectId != 0) attacker.Area.Buffs.Clear(m.ObjectId, HallowingFlameBuffRow, 0);
+        return true;
     }
 
     // Excommunicate Support: melee hits excommunicate the enemy for its listed duration; an excommunicated monster's

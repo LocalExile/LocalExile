@@ -805,6 +805,7 @@ public static partial class Game
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, ownPenetration);
                 var ownRolled = GameEvents.WithOutgoingDamage(player, playerStats, m,
                     damageRoll.RollBeforeCritical(hit, AreaRng(player), criticalDoubleDamage));
+                TryConsumeHallowingFlameLocked(player, m, ref ownRolled, contactAt);
                 int defaultExertedBaseCrit = ActorScale.Saturate((long)ExertedAttackBonusCritPermyriad(defaultTotalWarcries, playerStats, ownPenetration)
                     + criticalRoll.AmbushBaseCrit);
                 int defaultCritChance = TargetStateCriticalChance(player, m, CriticalChanceOn(player, targetId,
@@ -5528,14 +5529,10 @@ public static partial class Game
                     double targetHitMore = hex is null ? 1
                         : Math.Max(0, 1 + Stat(global::Stat.HexblastHitDamagePlusPctFinalIfHexed) / 100d);
                     if (targetHitMore != 1) rolled = rolled.Scale(targetHitMore);
-                    // Hallow: an attack against an enemy affected by Hallowing Flame gains its share of physical damage as
-                    // extra fire, and removes the flame.
-                    if (!spell && m.HallowingFlameUntil > ProjectileWorldTime(player) && rolled[DamageType.Physical].Min is > 0 and var flamePhys)
-                    {
-                        double flameFire = flamePhys * m.HallowingFlamePct / 100.0;
-                        rolled = rolled.Add(DamageType.Fire, new(flameFire, flameFire));
-                        m.HallowingFlameUntil = 0;
-                    }
+                    // Hallow: an attack by another attacker against an enemy affected by Hallowing Flame gains its share
+                    // of physical damage as extra fire, and removes the flame.
+                    if (!spell)
+                        TryConsumeHallowingFlameLocked(player, m, ref rolled, ProjectileWorldTime(player));
                     if (attack)
                         rolled = WithExertedAttackDamage(rolled, skillStats, cryExerted == true, otherWarcries, rallyingDamage,
                             playerStats, ambush: retainedAttack?.AmbushExerted ?? criticalRoll.AmbushExerted);

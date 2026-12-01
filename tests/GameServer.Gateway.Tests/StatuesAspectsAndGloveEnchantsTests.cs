@@ -515,5 +515,36 @@ public class StatuesAspectsAndGloveEnchantsTests
         Assert.True(InstantLocationSkill.TryResolveLanding(player, (100, 100), (190, 100), 0, false, out var blinkTo));
         long bdx = (long)blinkTo.X - 100, bdy = (long)blinkTo.Y - 100;
         Assert.True(bdx * bdx + bdy * bdy <= 42L * 42L);
+
+        // Wave 9 (S-738, S-311): linear Journey Tattoo stacking and Hallowing Flame non-inflictor consumption.
+        var journeyStats = Game.TattooCountingStats(
+            new Dictionary<ushort, string> { [1] = "Journey Tattoo of the Body", [2] = "Journey Tattoo of the Body" },
+            new HashSet<ushort> { 1, 2 });
+        Assert.Equal(50, journeyStats[Stat.BaseMaximumLife]);
+
+        var hallowMob = new SpawnedMonster("HallowTarget", new(108, 100, 0), 0, 0, 5000)
+        {
+            Hostile = true,
+            Life = 5000,
+            MaxLife = 5000,
+            ObjectId = 0x8000210,
+        };
+        player.Area.Monsters[hallowMob.ObjectId] = hallowMob;
+        double hNow = Game.AreaTime(player);
+        Game.HallowOnMeleeHit(player, hallowMob, new Dictionary<uint, int>
+        {
+            [Stat.SupportHallowInflictHallowingFlameOnMeleeHit] = 1,
+            [Stat.HallowingFlameDurationMs] = 6000,
+        }, hNow);
+        var selfRoll = DamagePacket.Of(DamageType.Physical, 100, 100);
+        Assert.False(Game.TryConsumeHallowingFlameLocked(player, hallowMob, ref selfRoll, hNow + 0.1));
+        Assert.True(hallowMob.HallowingFlameUntil > hNow);
+
+        using var fAlly = new TriggeredSummonTests.Fixture();
+        var ally = fAlly.Player;
+        var allyRoll = DamagePacket.Of(DamageType.Physical, 100, 100);
+        Assert.True(Game.TryConsumeHallowingFlameLocked(ally, hallowMob, ref allyRoll, hNow + 0.2));
+        Assert.Equal(25, allyRoll[DamageType.Fire].Min, 6);
+        Assert.Equal(0, hallowMob.HallowingFlameUntil);
     }
 }
