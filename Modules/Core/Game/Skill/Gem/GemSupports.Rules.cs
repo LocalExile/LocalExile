@@ -71,6 +71,7 @@ public static partial class Game
                 || IsGloveEnchantEffect(g.EffectId) || IsItemElementalTriggerEffect(g.EffectId)
                 || g.EffectId == FeastOfFleshEffect || IsItemWalkOrUtilityTriggerEffect(g.EffectId)
                 || IsDeepwaterItemSkillEffect(g.EffectId)
+                || IsCrucibleWeaponTriggerEffect(g.EffectId)
                 || g.EffectId is UniqueMirageWarriorsEffect or ManifestDancingDervishesEffect)
             && LeagueFor(player).Rules.AllowsGemEffect(g.EffectId)
             && (ItemEffectRules.Enabled && ItemEffectRules.Current.Marks(SkillsFor(player), g).Length != 0
@@ -90,6 +91,7 @@ public static partial class Game
                     or PetrificationStatueEffect || IsCraftedAspectEffect(g.EffectId) || IsGloveEnchantEffect(g.EffectId)
                     || IsItemElementalTriggerEffect(g.EffectId) || g.EffectId == FeastOfFleshEffect
                     || IsItemWalkOrUtilityTriggerEffect(g.EffectId) || IsDeepwaterItemSkillEffect(g.EffectId)
+                    || IsCrucibleWeaponTriggerEffect(g.EffectId)
                     || g.EffectId is UniqueMirageWarriorsEffect or ManifestDancingDervishesEffect
                 || IsSocketedFlameDashGrant(g)
                 || g.EffectId == QueensDemandEffect || IsJudgementPayload(g.EffectId)
@@ -1279,7 +1281,7 @@ public static partial class Game
             raw = raw.Scale(Math.Max(0, 1 + (long)traumaMeleeMore * traumaStacks / 100d));
         if (!attack && !secondary && gem.Stats.GetValueOrDefault(Stat.SpellBaseFireDamagePctMaximumLife) is int lifePct and > 0)
         {
-            uint life = skills.EffectId(gem.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect
+            uint life = skills.EffectId(gem.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect or BodyswapTriggeredEffect
                 ? projectileTotemLife ?? (placed.Trap || placed.Mine ? 1u : player.PlayerMaxLife)
                 : player.PlayerMaxLife;
             double fire = (long)life * lifePct / 100d;

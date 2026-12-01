@@ -452,5 +452,46 @@ public class StatuesAspectsAndGloveEnchantsTests
         Assert.True(corpse.CorpseConsumed);
         Assert.True(player.PlayerLife > 100);
         Assert.True(player.PlayerMana > 10);
+
+        // Wave 7 (S-457, S-455, S-456, S-406): trap ground classes, monster corpse-life Detonate Dead, Crucible triggers.
+        Assert.Equal("CausticCloud", ActionClasses.Of("TrapGroundCausticCloud")?.Ground?.Type);
+        Assert.Equal("Ice", ActionClasses.Of("TrapGroundIce")?.Ground?.Type);
+        Assert.Equal("Smoke", ActionClasses.Of("TrapGroundSmoke")?.Ground?.Type);
+
+        var skills = Game.SkillsFor(player);
+        int ddEffect = skills.EffectRow("MonsterDetonateDeadAreaAlira");
+        Assert.True(ddEffect >= 0);
+        Assert.True(MonsterSkills.HasCorpseExplosionLifeDamage(skills, ddEffect, 68));
+        var ddSmall = MonsterSkills.CorpseExplosionDamage(skills, ddEffect, 68, MonsterModEffects.None, 1000, DamagePacket.Empty);
+        var ddLarge = MonsterSkills.CorpseExplosionDamage(skills, ddEffect, 68, MonsterModEffects.None, 5000, DamagePacket.Empty);
+        Assert.False(ddSmall.IsZero);
+        Assert.True(ddLarge[DamageType.Fire].Max > ddSmall[DamageType.Fire].Max * 4);
+
+        foreach (var old in items.Items(PlayerInventories.Weapon1).ToArray())
+            items.Remove(PlayerInventories.Weapon1, old.Id);
+        foreach (var old in items.Items(PlayerInventories.Amulet).ToArray())
+            items.Remove(PlayerInventories.Amulet, old.Id);
+        items.Add(PlayerInventories.Weapon1, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Weapons/TwoHandWeapons/TwoHandAxes/TwoHandAxe1",
+            "WeaponTreeSkillGlacialCascadeIceNova",
+            "WeaponTreeSkillMirrorArrowBlinkArrow",
+            "WeaponTreeSkillBodySwapDetonateDead"));
+        items.Add(PlayerInventories.Amulet, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Amulets/Amulet1",
+            "WeaponTreeSkillStormBurstDivineIre",
+            "WeaponTreeSkillLaceratePerforate",
+            "WeaponTreeSkillHeavyStrikeBoneshatter"));
+
+        var crucibleWorn = Game.WornGrantedSkillsOf(player).Select(g => g.EffectId).ToHashSet();
+        foreach (string cid in new[]
+        {
+            "IceNovaTriggered", "MirrorArrowTriggered", "BlinkArrowTriggered", "BodyswapTriggered",
+            "GravitySphereTriggered", "BloodSandTriggered", "BoneCorpsesTriggered",
+        })
+        {
+            Assert.Contains(cid, crucibleWorn);
+            var cSkill = Game.GemSkillEffects(player).First(s => skills.EffectId(s.Effect) == cid);
+            Assert.True(Game.TriggerPayloadAvailable(player, Game.SupportedSkill(player, cSkill.Id)));
+        }
     }
 }

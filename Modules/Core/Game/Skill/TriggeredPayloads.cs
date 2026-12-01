@@ -6,7 +6,7 @@ public static partial class Game
     static bool TriggerAreaSpell(Player player, SupportedGem gem)
     {
         string? effect = SkillsFor(player).EffectId(gem.Effect);
-        return effect is "IceNova" or "IceNovaAltX" or "IceNovaAltY" or "BladeBlastAltY"
+        return effect is "IceNova" or "IceNovaAltX" or "IceNovaAltY" or IceNovaTriggeredEffect or "BladeBlastAltY"
             || ConsumesConduitShock(effect) || IsBloodSpell(effect) || IsHexblastEffect(effect) || IsDischarge(effect) || IsAbsolutionHitSpell(player, gem.Effect);
     }
 
@@ -26,7 +26,8 @@ public static partial class Game
         if (gem.WornGrant is { EffectId: JunBloodRageEffect })
             return !gem.Supports.Any(s => s.Effect.Added.Any(t => t is 25 or 32 or 35 or 36));
         if (gem.WornGrant is { } consecrate && IsConsecrateGrant(consecrate)) return true;
-        if (payload is CorpseBodyswapEffect or BodyswapSacrificeEffect or AmbushEffect
+        if (payload is CorpseBodyswapEffect or BodyswapSacrificeEffect or BodyswapTriggeredEffect or AmbushEffect
+            or MirrorArrowTriggeredEffect or BlinkArrowTriggeredEffect or BloodSandTriggeredEffect or BoneCorpsesTriggeredEffect
             || IsRegularLightningWarp(payload) || TriggerChaosDebuff(payload) || TriggeredArrowRain(payload)) return true;
         if (SpatialSpellEffect(payload)) return SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality).CanHit;
         if (TriggerGuardSpell(player, gem) || TriggerSummonSpell(player, gem)
@@ -91,7 +92,14 @@ public static partial class Game
                 CaptureSkillCriticalRoll(player, id), triggered: true);
         if (SkillsFor(player).EffectId(gem.Effect) == AmbushEffect)
             return PrepareTriggeredAmbush(player, session, gem, id, preferredTarget, aim, current);
-        if (SkillsFor(player).EffectId(gem.Effect) == CorpseBodyswapEffect)
+        if (SkillsFor(player).EffectId(gem.Effect) is MirrorArrowTriggeredEffect or BlinkArrowTriggeredEffect)
+            return PrepareCrucibleCloneArrow(player, session, id, gem, aim, current,
+                blink: SkillsFor(player).EffectId(gem.Effect) == BlinkArrowTriggeredEffect);
+        if (SkillsFor(player).EffectId(gem.Effect) == BloodSandTriggeredEffect)
+            return PrepareCrucibleStanceSwap(player, session, current);
+        if (SkillsFor(player).EffectId(gem.Effect) == BoneCorpsesTriggeredEffect)
+            return PrepareCrucibleBoneCorpses(player, session, gem, aim, current);
+        if (SkillsFor(player).EffectId(gem.Effect) is CorpseBodyswapEffect or BodyswapTriggeredEffect)
         {
             var point = player.Area.Monsters.GetValueOrDefault(preferredTarget)?.Walk.Position(ProjectileWorldTime(player)) ?? aim;
             return PrepareTriggeredCorpseBodyswap(player, session, skill, gem, point, current);

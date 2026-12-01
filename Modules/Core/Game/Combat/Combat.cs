@@ -1699,7 +1699,8 @@ public static partial class Game
         var momentumTravel = player.Walk.ObserveTravel(AreaTime(player));
         var baseSkill = BaseSupportedSkill(player, skillId);
         if (SkillsFor(player).EffectId(baseSkill.Effect) is TwisterEffect or CatStealthCryEffect or KineticAnomalyEffect
-            or ThunderburstEffect or FleshrendEffect or HydrosphereTriggeredEffect or TornadoTriggeredEffect) return false;
+            or ThunderburstEffect or FleshrendEffect or HydrosphereTriggeredEffect or TornadoTriggeredEffect
+            || IsCrucibleWeaponTriggerEffect(SkillsFor(player).EffectId(baseSkill.Effect))) return false;
         if (actionToken is not null && (player.ActionCount != action || player.ElementalAilments.ActionFactor(AreaTime(player)) == 0 || player.HitRecovery.Active(AreaTime(player)))) return false;
         if (VaalArcticArmourActive(player, AreaTime(player)) && cooldownUse?.Instant != true && !locationInstant
             && !SkillsFor(player).IsInstant(baseSkill.Effect)) return false;
@@ -2501,6 +2502,7 @@ public static partial class Game
         SpiritBurstOnSkillUse(player, aim, acceptedAt);
         TriggerCraftedWeaponSpells(player, aim, acceptedAt);
         TriggerWeaponTornado(player, effect, aim, acceptedAt);
+        TriggerCrucibleWeaponSkillsLocked(player, effect, aim, acceptedAt);
         if (!activated || manualSkill is not ushort skill) return null;
         TryTriggerBrineTorrent(player, skill, effect, aim, acceptedAt);
         return TryTriggerSocketedFlameDash(player, skill, effect, aim);
@@ -5689,6 +5691,7 @@ public static partial class Game
                                     player.RecentEvents.Record("stunned_an_enemy", at);
                                     if (twoHandedMeleeStun)
                                         player.RecentEvents.Record(StatConditions.StunnedWithTwoHandedMeleeWeapon, at);
+                                    TriggerCrucibleBoneCorpsesOnStunLocked(player, gem.Effect, m.Walk.Position(at), at);
                                 }
                             };
                         }
