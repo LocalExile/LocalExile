@@ -190,7 +190,8 @@ public static partial class Game
         var ranged = SkillsFor(player).Projectile(projectileId);
         double speed = ProjectileSpeed.CellsPerSecond(ranged?.Speed ?? 3260, get, _ => 0,
             Environment.GetEnvironmentVariable("Game_PROJECTILE_SPEED"));
-        return GatewayProjectileDefaults.Resolve(ranged?.Id ?? projectileId, get, speed, attack: true, arrows: bow);
+        int Get(uint key) => key == Stat.SkillCanFireWandProjectiles && projectileId == OrdinaryRangedAttack.Wand ? 1 : get(key);
+        return GatewayProjectileDefaults.Resolve(ranged?.Id ?? projectileId, Get, speed, attack: true, arrows: bow);
     }
 
     /// <summary>

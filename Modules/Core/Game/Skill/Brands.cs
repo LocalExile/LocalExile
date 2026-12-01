@@ -1858,7 +1858,13 @@ public static partial class Game
             ailmentMore *= placement.DamageMore;
         }
 
-        long vsBlinded = Blinded(player, monsterId) ? inputs.Get(PlayerHitDamage.VsBlindedDamageStat) : 0;
+        bool blinded = Blinded(player, monsterId, now);
+        long vsBlinded = blinded ? inputs.Get(PlayerHitDamage.VsBlindedDamageStat) : 0;
+        if (blinded && inputs.Get(FireVsBlinded) != 0)
+        {
+            var source = inputs.Get;
+            inputs = inputs with { Get = name => TypedTargetDamageStat(source, name, ignited: false, bleeding: false, blinded: true) };
+        }
         long brandSpecific = BrandFamilyOf(SkillsFor(player).EffectId(gem.Effect)) switch
         {
             BrandFamily.Conduit => BrandStat(playerStats, "storm_brand_damage_+%"),

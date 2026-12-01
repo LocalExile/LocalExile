@@ -328,8 +328,11 @@ public sealed class BetrayalEncounter
         var cell = plan.MemberCell;
         if (Monsters.All.ElementAtOrDefault(plan.Member.Variety) is { Supported: true } variety)
         {
+            int moreLife = MoreLife(run.Level);
+            var lifeMods = moreLife == 0 ? null : new MonsterModSet([], [],
+                new MonsterModEffects(new Dictionary<uint, int> { [MonsterModCatalog.EncounterLifeStat] = moreLife }));
             uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, cell.X, cell.Y, rotation: (float)plan.MemberRotation,
-                owned: (_, m) => m.LifePhases = new LifePhaseGate([KneelLifePercent]));
+                owned: (_, m) => m.LifePhases = new LifePhaseGate([KneelLifePercent]), extraMods: lifeMods);
             if (id != 0 && player.Area.Monsters.TryGetValue(id, out var body))
             {
                 run.Member = id;

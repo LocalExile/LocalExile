@@ -6,6 +6,7 @@ using GameServer.Core.World;
 public readonly record struct AttackAccuracyProfile(int Rating, int MoreVsUnique = 0, int MoreInCloseRange = 0,
     bool CannotBeEvaded = false)
 {
+    public bool AlwaysHitsBurningEnemies { get; init; }
     public int MoreVsMarked { get; init; }
     public bool CannotBeEvadedVsBlinded { get; init; }
 
@@ -19,6 +20,7 @@ public readonly record struct AttackAccuracyProfile(int Rating, int MoreVsUnique
             Flag(Stat.GlobalAlwaysHit) || (local?.GetValueOrDefault(Stat.LocalAlwaysHit) ?? 0) != 0
             || Flag(Stat.ResoluteTechnique))
         {
+            AlwaysHitsBurningEnemies = (local?.GetValueOrDefault(Stat.LocalAlwaysHitBurningEnemies) ?? 0) != 0,
             MoreVsMarked = TargetStateModifiers.MarkedAccuracyMorePct(player, own),
             CannotBeEvadedVsBlinded = Flag(Stat.HitsCannotBeEvadedVsBlindedEnemies),
         };

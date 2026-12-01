@@ -303,6 +303,37 @@ public sealed class TotemTests
         Assert.Equal(0u, totem.Life);
         Assert.Equal(life, conn.PlayerLife);
         Assert.Null(Game.DecoyTarget(near, now));
+
+        CheckDecoyIncomingCriticalHits(conn);
+    }
+
+    static void CheckDecoyIncomingCriticalHits(Player player)
+    {
+        const int rhoaShieldCharge = 222;
+        var attacker = new SpawnedMonster("rhoa", new(110, 100, 8), 100, 2, 100)
+        {
+            Level = 10,
+            Hostile = true,
+        };
+        var attack = new MonsterAttack(0x3188, 1, 8, DamagePacket.Of(DamageType.Physical, 100, 100));
+
+        uint DamageFrom(MonsterAttack hit, bool forceCriticalRoll)
+        {
+            player.IncomingHitRandom = new CriticalRoll(forceCriticalRoll);
+            var totem = new TotemState.Totem(0x3000, 1, (100, 100), 100, double.PositiveInfinity, null);
+            Assert.True(Game.DecoyTakeHitLocked(player, totem, attacker, hit, Game.AreaTime(player), 1));
+            return totem.MaxLife - totem.Life;
+        }
+
+        uint ordinaryDamage = DamageFrom(attack, forceCriticalRoll: false);
+        Assert.True(ordinaryDamage > 0);
+        Assert.True(DamageFrom(attack, forceCriticalRoll: true) > ordinaryDamage);
+        Assert.Equal(ordinaryDamage, DamageFrom(attack with { Effect = rhoaShieldCharge }, forceCriticalRoll: true));
+    }
+
+    sealed class CriticalRoll(bool forceCriticalRoll) : Random
+    {
+        public override int Next(int maxValue) => forceCriticalRoll ? 0 : maxValue - 1;
     }
 
     [Fact]

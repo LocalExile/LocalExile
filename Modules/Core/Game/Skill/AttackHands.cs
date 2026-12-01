@@ -178,7 +178,8 @@ public static partial class Game
     static int OffHandWeaponCriticalBase(int weaponBase, IReadOnlyDictionary<uint, int>? local, IReadOnlyDictionary<uint, int> playerStats) =>
         ActorScale.Saturate((long)AddedBaseCriticalStrike.LocalWeaponChance(weaponBase,
                 local?.GetValueOrDefault(Stat.LocalCriticalStrikeChance) ?? 0,
-                local?.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct) ?? 0)
+                local?.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct) ?? 0,
+                (local?.GetValueOrDefault(Stat.LocalWeaponCritChanceIs100) ?? 0) != 0)
             + playerStats.GetValueOrDefault(Stat.AdditionalOffHandCriticalStrikeChanceWhileDualWielding));
 
     /// <summary>The off-hand swing's weapon base critical chance for the target-conditional chances (null: the main

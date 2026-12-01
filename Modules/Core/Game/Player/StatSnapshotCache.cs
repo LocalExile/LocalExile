@@ -24,6 +24,7 @@ public static partial class Game
         public required bool[] MainInactive, OffInactive;
         public required Dictionary<uint, int> MainLocal, OffLocal;
         public required uint PlayerLife, PlayerMaxLife;
+        public int ReservedLife;
         public required bool EnergyShieldRecharging;
         /// <summary>Petrified Blood runs and Life is above Low Life: the client's own recovery step must not raise it
         /// above the Low Life boundary, so <c>life_recovery_per_minute</c> is published as 0.</summary>
@@ -98,6 +99,8 @@ public static partial class Game
             MainInactive = [.. mainRow.Select(i => IsInactive(player, i.Id))], OffInactive = [.. offRow.Select(i => IsInactive(player, i.Id))],
             MainLocal = mainLocal, OffLocal = offLocal,
             PlayerLife = player.PlayerLife, PlayerMaxLife = player.PlayerMaxLife,
+            ReservedLife = stats.GetValueOrDefault(Stat.MaximumLifeLeechAmountPerLeechPlusPctPer5PctLifeReserved) == 0
+                ? 0 : LifeReservationFor(player, player.Auras.Values).Reserved,
             EnergyShieldRecharging = player.EnergyShield.Recharging,
             PetrifiedBloodRecoveryCapped = player.PetrifiedBlood.Active && player.PlayerLife > 0
                 && (long)player.PlayerLife + recoveryMargin
@@ -123,11 +126,11 @@ public static partial class Game
         (Item Item, ItemCatalog.BaseType? Type)? ActiveMainHand() => ActiveHandIn(inputs.MainRow, inputs.Inactive, inputs.Items);
         (Item Item, ItemCatalog.BaseType? Type)? AttackOffHand() =>
             OffHandForAttack(ActiveMainHand(), ActiveHandIn(inputs.OffRow, inputs.Inactive, inputs.Items), inputs.Items);
-        SkillCatalog.Unarmed WeaponFor() => WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand(), mainHand: true)
+        SkillCatalog.Unarmed WeaponFor() => WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand(), mainHand: true, level: pools.Level)
             ?? inputs.Skills.UnarmedFor(inputs.ClassRow);
         SkillCatalog.Unarmed? OffhandWeaponFor() =>
             ActiveMainHand()?.Type is { } type && inputs.Skills.WeaponBase(type.Row) is not null
-                ? WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, AttackOffHand(), offHand: true) : null;
+                ? WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, AttackOffHand(), offHand: true, level: pools.Level) : null;
         WeaponProfile Profile() => WeaponProfileFrom(inputs.Row, inputs.Inactive, inputs.Items, activeSet: true,
             () => throw new InvalidOperationException("the active set's profile does not look at the stored off hands"));
         bool MeleeAttack() => Profile().Melee;
@@ -149,7 +152,7 @@ public static partial class Game
                     LifeRegenerationKeystoneFactor(Get), pools.EnergyShield))
                 // Leech limits and the client display use the full maximum pool. Petrified Blood caps only the
                 // recovery actually applied, not the instance's contribution or its displayed cap.
-                .Concat(LeechLimits.Compute(Get, pools.Life, pools.Mana, pools.EnergyShield, OnLowLife(stats)))
+                .Concat(LeechLimits.Compute(Get, pools.Life, pools.Mana, pools.EnergyShield, OnLowLife(stats), inputs.ReservedLife))
                 .Concat(FlaskCharges.GainStats(Get))
                 .Concat(new[] { (Stat.EnergyShieldRecoveryPerMinute, (int)Math.Round(EnergyShield.PredictionPerMinute(pools.EnergyShield, Get, inputs.EnergyShieldRecharging) + inputs.LifeRegenerationToEnergyShield)),
                     (Stat.TotalEnergyShieldRecoveryPerMinuteFromRegeneration, (int)Math.Round(EnergyShield.RegenPerMinute(pools.EnergyShield, Get) + inputs.LifeRegenerationToEnergyShield)),

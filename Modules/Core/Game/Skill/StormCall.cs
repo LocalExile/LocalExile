@@ -50,9 +50,11 @@ public static partial class Game
     {
         var stats = GolemData.Skill(catalog, effect, level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
-        if (Get(Stat.BaseSkillEffectDuration) <= 0) return null;
+        int duration = Get(Stat.BaseSkillEffectDuration);
+        if (duration <= 0 && catalog.EffectId(effect) == "WbFrostCall") duration = 1500;
+        if (duration <= 0) return null;
         var (loop, impact) = StormCallArt(Get(Stat.SkillArtVariation));
-        return new(SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), _ => 0, Get), loop, impact,
+        return new(SkillDurationModifiers.Seconds(duration, _ => 0, Get), loop, impact,
             StormCallImpactArtSeconds, StrikesTogether: true);
     }
 

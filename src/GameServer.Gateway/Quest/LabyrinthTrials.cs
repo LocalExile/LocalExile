@@ -1422,6 +1422,7 @@ public static class LabyrinthTrials
         [LabyrinthWiring.OnceMultiSwitch] = ["Positioned", "Transitionable", "InteractionAction", "BaseEvents", "Animated", "MinimapIcon"],
         [LabyrinthWiring.CrankPrefix] = ["Positioned", "Transitionable", "InteractionAction", "BaseEvents", "Animated", "MinimapIcon"],
         [LabyrinthWiring.CrankPrefix + "_10"] = ["Positioned", "Transitionable", "InteractionAction", "BaseEvents", "Animated", "MinimapIcon"],
+        [LabyrinthWiring.CrankPrefix + "_12"] = ["Positioned", "Transitionable", "InteractionAction", "BaseEvents", "Animated", "MinimapIcon"],
         [LabyrinthWiring.CrankPrefix + "_16"] = ["Positioned", "Transitionable", "InteractionAction", "BaseEvents", "Animated", "MinimapIcon"],
     };
 

@@ -4,6 +4,7 @@ using GameServer.Core.Protocol.Instance;
 /// <summary>Strongbox types, selection weights, level limits and native object data from the client tables.</summary>
 public static class StrongboxCatalog
 {
+    public const string AtziriVessel = "VaultsOfAtziriUnique";
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
     public static void LoadGameData()
     {
@@ -40,7 +41,9 @@ public static class StrongboxCatalog
     {
         var loaded = Load();
         Data = loaded;
-        UniqueData = LoadUniques();
+        var uniques = LoadUniques();
+        UniqueData = uniques.Where(u => u.Weight > 0).ToArray();
+        FixedVessel = uniques.FirstOrDefault(u => u.Id == AtziriVessel);
         return loaded;
     }
     public static IReadOnlyList<Definition> All => Data;
@@ -179,9 +182,10 @@ public static class StrongboxCatalog
         int ChestRow, IReadOnlyList<int> ModRows);
 
     static IReadOnlyList<UniqueBox> UniqueData = [];
+    static UniqueBox? FixedVessel;
     /// <summary>The unique strongboxes that spawn (SpawnWeight above 0) on a strongbox type the server creates.</summary>
     public static IReadOnlyList<UniqueBox> Uniques => UniqueData;
-    public static UniqueBox? FindUnique(string id) => Uniques.FirstOrDefault(u => u.Id == id);
+    public static UniqueBox? FindUnique(string id) => id == AtziriVessel ? FixedVessel : Uniques.FirstOrDefault(u => u.Id == id);
 
     static IReadOnlyList<UniqueBox> LoadUniques()
     {
@@ -190,9 +194,11 @@ public static class StrongboxCatalog
         var result = new List<UniqueBox>();
         foreach (var row in ClientTables.Table("UniqueChests"))
         {
-            if (row.IntOrNull("SpawnWeight") is not int weight || weight <= 0 || row.IntOrNull("ChestsKey") is not int chest
+            var id = row.Text("Id") ?? "";
+            if (row.IntOrNull("SpawnWeight") is not int weight || weight <= 0 && id != AtziriVessel
+                || row.IntOrNull("ChestsKey") is not int chest
                 || All.All(t => t.Row != chest) || row.IntOrNull("WordsKey") is not int word || (uint)word >= words.Length) continue;
-            result.Add(new(row.Index, row.Text("Id") ?? "", words[word].Text("Text") ?? "", words[word].UInt("HASH32"),
+            result.Add(new(row.Index, id, words[word].Text("Text") ?? "", words[word].UInt("HASH32"),
                 row.Text("AOFile") ?? "", row.IntOrNull("MinLevel") ?? 0, weight, chest, row.Ints("ModsKeys")));
         }
         return result;

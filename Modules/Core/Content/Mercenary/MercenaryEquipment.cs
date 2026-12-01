@@ -81,7 +81,7 @@ public static class MercenaryEquipment
         }
 
         List<UniqueCatalog.Definition> UniqueCandidates(ItemCatalog.BaseType[] pool, int row) =>
-            uniques.All.Where(d => !d.EncounterOnly && !d.Corrupted && !d.Mirrored
+            uniques.All.Where(d => (!d.EncounterOnly || ExclusiveUniques.Contains(d.Name)) && !d.Corrupted && !d.Mirrored
                 && !MercenaryTables.IsDisabledUnique(d.Name)
                 && Program.Items.Find(d.BaseTypeId) is { } t && (pool.Any(p => p.Row == t.Row)
                     // A Mercenary-exclusive unique may be on a base outside the general drops (Hand of Heresy's Martyr Gloves).
