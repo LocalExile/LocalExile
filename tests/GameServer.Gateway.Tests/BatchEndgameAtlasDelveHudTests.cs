@@ -163,27 +163,8 @@ public sealed class BatchEndgameAtlasDelveHudTests
         byte[] repeatedList = Assert.Single(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceLabyrinth.CraftResultOptionsListId);
         Assert.Equal(resultList, repeatedList);
 
-        // Swapping the gem in CraftingBench before 0x02a3 must be refused without spending a use.
-        var removedOriginal = items.Remove(PlayerInventories.CraftingBench, gem.Id)!;
-        var decoy = items.Put(PlayerInventories.CraftingBench, new InventoryItem(items.NewItemId(), 0, 0, ItemCatalog.Create(fireballType)));
-        outbox.Clear();
-        await QuestobjectsRules.PickDivineFontResult(labPlayer, 0);
-        Assert.DoesNotContain(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceItems.InventoryChangeId);
-        byte[] refusedClear = Assert.Single(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceLabyrinth.CraftResultOptionsListId);
-        Assert.Equal(0UL, BinaryPrimitives.ReadUInt64LittleEndian(refusedClear.AsSpan(2, 8)));
-
-        // Restoring the exact source gem allows 0x02a3 to swap and spend 1 use.
-        items.Remove(PlayerInventories.CraftingBench, decoy.Id);
-        items.Put(PlayerInventories.CraftingBench, removedOriginal);
-        outbox.Clear();
-        await QuestobjectsRules.PickDivineFontResult(labPlayer, 0);
-        Assert.Contains(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceItems.InventoryChangeId);
-        byte[] afterPick = Assert.Single(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceLabyrinth.CraftOptionsId);
-        Assert.Equal((byte)1, afterPick[^1]);
-        var swapped = Assert.Single(items.Items(PlayerInventories.CraftingBench));
-        Assert.NotEqual(gem.Item, swapped.Item);
-
-        // Quality option (use_x_gemcutter) parses single-quoted ScriptArgument (e.g. '8'/'15'), boosts quality, and spends the final use.
+        // Swapping the gem in CraftingBench before 0x02a3 must be refused without spending a use,
+        // and must not allow rolling a fresh transfigure pool or switching to another recipe on a second gem.
         ushort qualityHash = 0;
         int expectedQualityAdd = 0;
         if (ClientTables.Has("LabyrinthCraftOptions"))
@@ -202,6 +183,42 @@ public sealed class BatchEndgameAtlasDelveHudTests
         }
         Assert.NotEqual((ushort)0, qualityHash);
         Assert.True(expectedQualityAdd > 2);
+
+        var removedOriginal = items.Remove(PlayerInventories.CraftingBench, gem.Id)!;
+        var decoy = items.Put(PlayerInventories.CraftingBench, new InventoryItem(items.NewItemId(), 0, 0, ItemCatalog.Create(fireballType)));
+        outbox.Clear();
+        await QuestobjectsRules.PickDivineFontResult(labPlayer, 0);
+        Assert.DoesNotContain(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceItems.InventoryChangeId);
+        byte[] refusedClear = Assert.Single(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceLabyrinth.CraftResultOptionsListId);
+        Assert.Equal(0UL, BinaryPrimitives.ReadUInt64LittleEndian(refusedClear.AsSpan(2, 8)));
+
+        outbox.Clear();
+        await QuestobjectsRules.UseDivineFontOption(labPlayer, firstHash);
+        byte[] refusedDecoyRoll = Assert.Single(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceLabyrinth.CraftResultOptionsListId);
+        Assert.Equal(0UL, BinaryPrimitives.ReadUInt64LittleEndian(refusedDecoyRoll.AsSpan(2, 8)));
+
+        outbox.Clear();
+        await QuestobjectsRules.UseDivineFontOption(labPlayer, qualityHash);
+        Assert.DoesNotContain(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceItems.InventoryChangeId);
+        Assert.Equal((byte)0, Assert.Single(items.Items(PlayerInventories.CraftingBench)).Item.Quality);
+
+        // Restoring the exact source gem keeps its original pending roll and allows 0x02a3 to swap and spend 1 use.
+        items.Remove(PlayerInventories.CraftingBench, decoy.Id);
+        items.Put(PlayerInventories.CraftingBench, removedOriginal);
+        outbox.Clear();
+        await QuestobjectsRules.UseDivineFontOption(labPlayer, firstHash);
+        byte[] restoredList = Assert.Single(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceLabyrinth.CraftResultOptionsListId);
+        Assert.Equal(resultList, restoredList);
+
+        outbox.Clear();
+        await QuestobjectsRules.PickDivineFontResult(labPlayer, 0);
+        Assert.Contains(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceItems.InventoryChangeId);
+        byte[] afterPick = Assert.Single(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceLabyrinth.CraftOptionsId);
+        Assert.Equal((byte)1, afterPick[^1]);
+        var swapped = Assert.Single(items.Items(PlayerInventories.CraftingBench));
+        Assert.NotEqual(gem.Item, swapped.Item);
+
+        // Quality option (use_x_gemcutter) parses single-quoted ScriptArgument (e.g. '8'/'15'), boosts quality, and spends the final use.
         byte qualityBefore = swapped.Item.Quality;
         outbox.Clear();
         await QuestobjectsRules.UseDivineFontOption(labPlayer, qualityHash);

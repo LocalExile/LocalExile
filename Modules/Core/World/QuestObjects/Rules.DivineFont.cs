@@ -14,7 +14,6 @@ static partial class QuestobjectsRules
         public List<Item> PendingResults = [];
         public uint PendingSourceItemId;
         public Item? PendingSourceItem;
-        public readonly Dictionary<(uint ItemId, string Script), (Item Source, List<Item> Results)> RolledResults = [];
 
         public bool HasPendingFor(InventoryItem? item) =>
             item is not null && PendingResults.Count > 0 && item.Id == PendingSourceItemId && item.Item == PendingSourceItem;
@@ -22,7 +21,6 @@ static partial class QuestobjectsRules
         public void ConsumeUse()
         {
             RemainingUses--;
-            RolledResults.Clear();
             PendingResults = [];
             PendingSourceItemId = 0;
             PendingSourceItem = null;
@@ -168,10 +166,12 @@ static partial class QuestobjectsRules
         var items = ItemsOf(player);
         var slotItem = items.Items(PlayerInventories.CraftingBench).FirstOrDefault();
         byte usesLeft;
+        bool hasPending = false;
         List<Item>? existingPending = null;
         lock (session.Gate)
         {
             usesLeft = session.RemainingUses;
+            hasPending = session.PendingResults.Count > 0;
             if (session.HasPendingFor(slotItem)) existingPending = [.. session.PendingResults];
         }
         if (usesLeft == 0)
@@ -179,11 +179,13 @@ static partial class QuestobjectsRules
             await SendDivineFontOptions(player, session);
             return;
         }
-        // Only this gem's outstanding result blocks choosing another recipe.
-        if (existingPending is not null)
+        // Prevent infinite rerolling and recipe switching while a rolled 0x02a2 choice is unresolved.
+        if (hasPending)
         {
-            await SendFont(player, InstanceLabyrinth.CraftResultOptionsList(existingPending),
-                $"0x02a2 Divine Font pending results ({existingPending.Count} gem(s))");
+            await SendFont(player, InstanceLabyrinth.CraftResultOptionsList(existingPending ?? []),
+                existingPending is not null
+                    ? $"0x02a2 Divine Font pending results ({existingPending.Count} gem(s))"
+                    : "0x02a2 Divine Font clear results (restore pending source gem to complete craft)");
             return;
         }
         var catalog = ItemsFor(player);
@@ -222,25 +224,35 @@ static partial class QuestobjectsRules
 
         if (option.Script is "change_gem_to_alternate_gem" or "change_gem_to_random_alternate_gem_of_same_colour")
         {
-            List<Item> toSend;
+            List<Item>? toSend = null;
+            bool blockedByOtherPending = false;
             lock (session.Gate)
             {
                 if (session.RemainingUses == 0) return;
-                var rollKey = (slotItem.Id, option.Script);
-                if (!session.RolledResults.TryGetValue(rollKey, out var roll) || roll.Source != slotItem.Item)
+                if (session.PendingResults.Count > 0)
+                {
+                    if (session.HasPendingFor(slotItem)) toSend = [.. session.PendingResults];
+                    else blockedByOtherPending = true;
+                }
+                else
                 {
                     var candidates = BuildTransfiguredCandidates(catalog, slotItem.Item, baseType, gemType,
                         sameGemOnly: option.Script == "change_gem_to_alternate_gem", AreaRng(player));
                     if (candidates.Count == 0) return;
-                    session.RolledResults[rollKey] = roll = (slotItem.Item, candidates);
+                    session.PendingResults = candidates;
+                    session.PendingSourceItemId = slotItem.Id;
+                    session.PendingSourceItem = slotItem.Item;
+                    toSend = [.. candidates];
                 }
-                toSend = [.. roll.Results];
-                session.PendingResults = roll.Results;
-                session.PendingSourceItemId = slotItem.Id;
-                session.PendingSourceItem = slotItem.Item;
             }
-            await SendFont(player, InstanceLabyrinth.CraftResultOptionsList(toSend),
-                $"0x02a2 Divine Font craft results ({toSend.Count} gem(s) for {option.Id})");
+            if (blockedByOtherPending)
+            {
+                await SendFont(player, InstanceLabyrinth.CraftResultOptionsList([]),
+                    "0x02a2 Divine Font clear results (restore pending source gem to complete craft)");
+                return;
+            }
+            await SendFont(player, InstanceLabyrinth.CraftResultOptionsList(toSend!),
+                $"0x02a2 Divine Font craft results ({toSend!.Count} gem(s) for {option.Id})");
             return;
         }
 
@@ -334,9 +346,9 @@ static partial class QuestobjectsRules
         ExperienceChange? change;
         lock (session.Gate)
         {
-            if (session.RemainingUses == 0) return;
+            if (session.RemainingUses == 0 || session.PendingResults.Count > 0) return;
             var current = items.Items(row).FirstOrDefault(item => item.Id == gem.Id);
-            if (current is null || current.Item != gem.Item || session.HasPendingFor(current)) return;
+            if (current is null || current.Item != gem.Item) return;
             var exchange = ExchangeForExperience(player, experience, () => items.Remove(row, gem.Id) is not null);
             if (!exchange.Spent) return;
             change = exchange.Change;
@@ -356,7 +368,8 @@ static partial class QuestobjectsRules
         lock (session.Gate)
         {
             if (session.RemainingUses == 0) return false;
-            if (pendingChoice && (!session.HasPendingFor(before) || !session.PendingResults.Contains(after))) return false;
+            if (pendingChoice ? !session.HasPendingFor(before) || !session.PendingResults.Contains(after) : session.PendingResults.Count > 0)
+                return false;
             replaced = Saves.Atomically(() =>
             {
                 var current = items.Items(PlayerInventories.CraftingBench).FirstOrDefault(i => i.Id == before.Id);
