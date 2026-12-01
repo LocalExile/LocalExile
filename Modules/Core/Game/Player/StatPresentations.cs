@@ -12,7 +12,7 @@ public static partial class Game
         SendAvatarOfFire, SendHerEmbrace, SendElusive, SendConditionalItemStats, SendElementalAilmentChanges,
         SendIncomingAilmentChanges, SendLeechBuffs, SendSpreadPoisonRegeneration,
         SendSupportGemBuffs, SendLifetap, SendPetrifiedBloodLoss,
-        SendPhysicalAegis, SendUnhinged, SyncPhasing, SendLifeAndManaEndings,
+        SendPhysicalAegis, SendElementalAegis, SendUnhinged, SyncPhasing, SendLifeAndManaEndings,
         SendAttackerSlows, SendExpandedInventory, SendQuestItems, SendRage, SendFortification, DrainFlaskTriggers,
         SendConsumedCorpseCharges, SendPlayerStatsChanged,
     ];

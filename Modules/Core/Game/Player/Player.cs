@@ -2447,6 +2447,7 @@ public static partial class Game
         // An area change creates a new player object, so the running auras' buffs must be put on it again.
         await SendOwnAuraChanges(player, replay: true);
         await SendPhysicalAegis(player);
+        await SendElementalAegis(player);
         await SendUnhinged(player);
         await SendAvatarOfFire(player);
         await SendHerEmbrace(player);
