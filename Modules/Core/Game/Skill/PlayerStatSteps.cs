@@ -89,6 +89,11 @@ public static partial class Game
             outputs.Sources = sources;
             foreach (var (k, v) in sources) stats[k] = v;
             double now = AreaTime(player);
+            if (ChaoticMightRemaining(player, now) is > 0 and var might)
+            {
+                AddTo(stats, Stat.PhysicalDamagePctToAddAsChaos, ChaoticMightPhysicalAsChaos);
+                StatsChangeIn(might);
+            }
             if (GetIn(stats, Stat.MinionDamagePlusPctIfEnemyHitRecently) is int minionHitDamage and not 0
                 && player.RecentEvents.Happened(OwnedEnemyHitRecently, now))
                 AddTo(stats, Stat.MinionDamagePlusPct, minionHitDamage);
@@ -110,6 +115,10 @@ public static partial class Game
             if (GetIn(stats, Stat.DamagePlusPctIfUsedTravelSkillRecently) is int travelDamage and not 0
                 && player.RecentEvents.Happened(UsedTravelSkillRecently, now))
                 AddTo(stats, Stat.DamagePlusPct, travelDamage);
+            int perFreshShock = GetIn(stats, Stat.BurningDamagePlusPctPerNonShockedEnemyShockedRecentlyUpTo120Pct);
+            if (perFreshShock > 0)
+                AddTo(stats, Stat.BurnDamagePlusPct, Math.Min(120L,
+                    Math.Min(120L, player.RecentEvents.Amount(ShockedUnshockedEnemy, now)) * perFreshShock));
             if (GetIn(stats, Stat.ChaosDamagePlusPctPer100MaxManaUpTo80) is int chaosPerMana and not 0)
                 AddTo(stats, Stat.ChaosDamagePlusPct, Math.Min(80L, (player.Pools.Mana / 100L) * chaosPerMana));
             if (GetIn(stats, Stat.AdditiveArmourModifiersApplyToEnergyShieldRechargeRateAtPctValue) is int rechargeShare and not 0)
@@ -198,7 +207,11 @@ public static partial class Game
             siphoning = SiphoningRawStatsLocked(player, stats);
             foreach (var (key, value) in siphoning) AddTo(stats, key, value);
         });
-        Step(PlayerStatStep.SpiritCharges, (player, stats, _) => ApplySpiritChargeStats(player, stats));
+        Step(PlayerStatStep.SpiritCharges, (player, stats, _) =>
+        {
+            ApplySpiritChargeStats(player, stats);
+            ApplyVoidArrowStats(player, stats);
+        });
         Step(PlayerStatStep.CryMovement, (player, stats, _) =>
         {
             if (Stat.BaseMovementVelocityPlusPct is var cryMovement) AddTo(stats, cryMovement, IntimidatingCryMovement(player));
@@ -219,6 +232,10 @@ public static partial class Game
         });
         Step(PlayerStatStep.Auras, (player, stats, _) =>
         {
+            ApplyCraftedAspectStats(player, stats);
+            ApplyShieldShatterStats(player, stats);
+            ApplyDancingDervishStats(player, stats);
+            ApplyThirstForBloodStats(player, stats);
             List<AuraCatalog.Aura> auras;
             auras = AffectingAuras(player);
             if (ManaStaffAura(player) is { } staff && WeaponRestricted(player, staff.Effect) is null)
@@ -234,14 +251,17 @@ public static partial class Game
             int auraPerHerald = GetIn(stats, Stat.AuraEffectOnSelfFromSkillsPlusPctPerHeraldEffectingYou);
             int heraldElementalDamage = GetIn(stats, Stat.ElementalDamagePlusPctWhileAffectedByAHerald);
             int heraldAilmentChance = GetIn(stats, Stat.ChanceToFreezeShockIgnitePctWhileAffectedByAHerald);
-            int heralds = damagePerHerald == 0 && auraPerHerald == 0 && heraldElementalDamage == 0 && heraldAilmentChance == 0
-                ? 0 : ActiveHeraldCount(auras);
+            int stunAvoidancePerHerald = GetIn(stats, Stat.AvoidStun35PctPerActiveHerald);
+            int heralds = damagePerHerald == 0 && auraPerHerald == 0 && heraldElementalDamage == 0
+                && heraldAilmentChance == 0 && stunAvoidancePerHerald == 0 ? 0 : ActiveHeraldCount(auras);
             if (heralds != 0)
             {
                 AddTo(stats, Stat.ElementalDamagePlusPct, heraldElementalDamage);
                 AddTo(stats, Stat.ChanceToFreezeShockIgnitePct, heraldAilmentChance);
             }
             if (damagePerHerald != 0 && heralds != 0) AddTo(stats, Stat.DamagePlusPct, (long)damagePerHerald * heralds);
+            if (stunAvoidancePerHerald != 0 && heralds != 0)
+                AddTo(stats, Stat.AvoidStunPct, 35L * heralds);
             if (GetIn(stats, Stat.DamagePlusPctPerYourAuraOrHeraldSkillAffectingYou) is int damagePerAura and not 0)
             {
                 var skills = SkillsFor(player);

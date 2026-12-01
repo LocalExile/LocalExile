@@ -55,13 +55,17 @@ public sealed partial class DeepwaterModule
                 var cursedEffects = planned is not null
                     ? DeepwaterCursedDucats.EffectsFor(planned.Global, new Random((int)(player.Seed ^ 0x43555253u)))
                     : DeepwaterCursedDucats.EffectsFor(new Dictionary<uint, int>());
+                // The area's own map stats apply this gain to every ordinary spawn. Keep the other ducat modifiers here.
+                var monsterStats = cursedEffects.ExtraElementStat is uint element
+                    ? cursedEffects.MonsterStats.Where(stat => stat.Key != element).ToDictionary()
+                    : cursedEffects.MonsterStats;
                 var effects = planned is { Voyage: true } && planned.Size == board.Size
-                    ? CellEffects(planned, level, cursedEffects.MonsterStats)
+                    ? CellEffects(planned, level, monsterStats)
                     : default;
                 var cellRules = planned is not null && planned.Size == board.Size
                     ? DeepwaterChartStats.BuildFor(planned)
                     : default;
-                var runMods = DeepwaterMonsters.ModsFor(level, null, cursedEffects.MonsterStats);
+                var runMods = DeepwaterMonsters.ModsFor(level, null, monsterStats);
                 var (cellRareDucat, cellRareDucatChance) = DeepwaterLoot.RoomRareDucats(board);
                 run = new DeepwaterRun
                 {

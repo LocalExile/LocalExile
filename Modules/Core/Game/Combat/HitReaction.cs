@@ -62,6 +62,8 @@ public static class HitReaction
     public static bool TryFlinch(SpawnedMonster m, StunHit hit, double now, Random random)
     {
         if (m.Invulnerable || m.CannotBeStunned || m.Effects.CannotBeStunned || now < m.StunImmuneUntil) return false;
+        if (m.StunImmuneSwing == m.ActionGeneration && m.SwingGeneration == m.ActionGeneration
+            && now >= m.SwingOrderedAt && now < m.BusyUntil) return false;
         double threshold = m.MaxLife * Math.Max(.01, 1 + m.Effects[Stat.StunThresholdPlusPct] / 100d);
         if (random.NextDouble() * 100 >= Chance(hit, threshold)) return false;
         hit.OnStun?.Invoke();
@@ -132,9 +134,7 @@ public static partial class Game
     }
 
     /// <summary>The stun of the player's own hit that dealt <paramref name="damage"/>. A critical strike with cold damage
-    /// taken cannot stun (wiki Stun). shortcut: not the wiki's exception for attackers whose critical strikes cannot
-    /// inherently freeze, and only the main hand's local reduction, until those sources are in play. Call under the
-    /// Monsters lock.</summary>
+    /// taken cannot stun while the critical strike can inherently freeze. Call under the Monsters lock.</summary>
     public static StunHit OwnerStun(Player player, SpawnedMonster m, int damage, DamagePacket mitigated, bool melee, bool spell,
         bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? own, uint? lifeBefore = null,
         int? localStunReduction = null, string? weaponClass = null) =>
@@ -148,7 +148,10 @@ public static partial class Game
         int Get(uint key) => playerStats.GetValueOrDefault(key) + (own?.GetValueOrDefault(key) ?? 0);
         var taken = MonsterTakenComponents(m, mitigated, spell);
         double total = taken.MaxTotal;
-        double stunning = total <= 0 || (critical && taken[DamageType.Cold].Max > 0) || Get(Stat.CannotStun) > 0 ? 0
+        bool coldCritical = critical && taken[DamageType.Cold].Max > 0
+            && Get(Stat.CriticalStrikesDoNotAlwaysFreeze) == 0 && !MonsterElementalAilments.CannotInflict("freeze", Get)
+            && m.Effects[Stat.CannotBeFrozen] == 0 && m.Effects[Stat.BaseCannotBeFrozen] == 0;
+        double stunning = total <= 0 || coldCritical || Get(Stat.CannotStun) > 0 ? 0
             : HitReaction.StunningDamage(damage, taken[DamageType.Physical].Max / total, melee);
         int local = spell ? 0 : localStunReduction ?? MainHandLocalSources(player)?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0;
         // Sample before the caller applies this hit: a damaging hit can leave its previously full-life target injured.
@@ -189,8 +192,9 @@ public static partial class Game
             if (twoHandedMelee || weaponClass == "Bow")
                 finalDuration = Get(Stat.PassiveMasteryStunDurationPlusPctFinalWithTwoHandWeapon);
         }
-        bool guaranteed = stunning > 0 && fullLife && (Get(Stat.AlwaysStunEnemiesThatAreOnFullLife) > 0
-            || tinctureWeapon && Get(Stat.AlwaysStunEnemiesThatAreOnFullLifeWithTincturedWeapons) > 0);
+        bool guaranteed = stunning > 0 && (Get(Stat.AlwaysStun) > 0
+            || fullLife && (Get(Stat.AlwaysStunEnemiesThatAreOnFullLife) > 0
+                || tinctureWeapon && Get(Stat.AlwaysStunEnemiesThatAreOnFullLifeWithTincturedWeapons) > 0));
         bool attack = !spell && (effect < 0 || SkillsFor(player).IsAttack(effect));
         int aggravateBleedChance = attack && Get(Stat.KeystoneCrimsonDance) == 0
             ? Math.Clamp(Get(Stat.AggravateBleedingOnAttackStunChancePct), 0, 100) : 0;

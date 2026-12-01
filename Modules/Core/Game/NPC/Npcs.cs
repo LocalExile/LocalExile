@@ -49,11 +49,26 @@ public static partial class Game
         if (StashCatalog.FromArrival(player.Layout.Hash))
             placements = [.. placements.Select(p => p with { X = player.Layout.SpawnX + p.X, Y = player.Layout.SpawnY + p.Y })];
         var quests = QuestsOf(player);
+        AccountStash? hideoutOwnerStash = null;
+        if (furniture is not null)
+        {
+            hideoutOwnerStash = !OwnHideout(player) && HideoutAccount(player, instanceOwner: true) is { } ownerAccount
+                ? AccountStash.For(AccountStash.Key(ownerAccount, player.Character.League), ItemsFor(player))
+                : PersonalStashOf(player);
+        }
         foreach (var p in placements)
         {
             // A town NPC a quest stages (DiallaTown / DiallaTownWithered, Lilly shipside / sitting …) comes with the quest NPCs (World/Quest/QuestNpcs.cs).
             if (quests.ManagesNpc(player.Layout.Id, p.Id) || p.ShownBy is not null || p.GoneWith is not null) continue;
-            if (p.RequiredLeagueFlag is int reqLqf && !player.Character.LeagueQuestFlags.Contains(reqLqf)) continue;
+            bool invited = hideoutOwnerStash is not null && hideoutOwnerStash.IsHideoutNpcInvited(p.Id);
+            if (p.RequiresInvite && !invited) continue;
+            if (p.RequiredLeagueFlag is int reqLqf && !invited)
+            {
+                bool hasFlag = hideoutOwnerStash is not null && !OwnHideout(player)
+                    ? hideoutOwnerStash.LeagueQuestFlags.Contains(reqLqf)
+                    : player.Character.LeagueQuestFlags.Contains(reqLqf);
+                if (!hasFlag) continue;
+            }
             if (Npcs.Place(p) is not { Supported: true } npc) { Console.WriteLine($"[gateway] {player.Connection.Remote} npc {p.Id}: unknown or unsupported components"); continue; }
             var at = furniture is null ? TownNpcCell(player.Layout, p) : (p.X, p.Y);
             if (at != (p.X, p.Y))
@@ -184,6 +199,16 @@ public static partial class Game
                 await Send(player, InstanceNpcs.Talk(id), $"0x0084 npc 0x{id:x}: back to the options (0x85 after a talk)");
             return;
         }
+        if (player.NpcFinishFlag is { } pendingFinish)
+        {
+            player.NpcFinishFlag = null;
+            await SetQuestFlags(player, [pendingFinish]);
+        }
+        if (player.NpcFinishLeagueFlag is int pendingFinishLeague)
+        {
+            player.NpcFinishLeagueFlag = null;
+            if (!player.Character.LeagueQuestFlags.Contains(pendingFinishLeague)) await SetLeagueQuestFlags(player, [pendingFinishLeague]);
+        }
         player.TalkingTo = 0;
         player.InNpcTalk = false;
         player.NpcFinishFlag = null;
@@ -253,6 +278,11 @@ public static partial class Game
             var toSet = talk.LeagueFlagsSet.Where(f => f is > 1 and <= Quests.League.Count).ToList();
             if (talk.StartLeagueFlag is int slf && !toSet.Contains(slf)) toSet.Add(slf);
             if (toSet.Count > 0) await SetLeagueQuestFlags(player, toSet);
+        }
+        if (talk.RewardOffer is null && talk.Category != "QuestReward")
+        {
+            var heardQuest = talk.HeardFlags.Where(f => !string.IsNullOrEmpty(f) && f != "NEVER_SET" && !ClientHasQuestFlag(player, f)).ToList();
+            if (heardQuest.Count > 0) await SetQuestFlags(player, heardQuest);
         }
         await ApplyQuestConversationStart(player, id, npc, talk, applyRowRules: true);
         player.NpcFinishFlag = talk.FinishFlag;

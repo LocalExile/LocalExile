@@ -4,9 +4,9 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
-    sealed record AnimatedGuardianGear(Dictionary<byte, Item> Reference, Dictionary<byte, Item> Equipment);
+    internal sealed record AnimatedGuardianGear(Dictionary<byte, Item> Reference, Dictionary<byte, Item> Equipment);
 
-    sealed record AnimatedSource(uint Id, WorldItemObject? Ground, Dictionary<byte, Item> Equipment,
+    internal sealed record AnimatedSource(uint Id, WorldItemObject? Ground, Dictionary<byte, Item> Equipment,
         AnimatedGuardianGear? GuardianGear = null, BladefallTrarthusState? BladeSource = null, (int X, int Y)? BladeAt = null);
 
     static string AnimatedGuardianDeathKey(Player player) =>
@@ -59,6 +59,11 @@ public static partial class Game
             var origin = player.Instance.Ground.Origin(id);
             return origin.Shared || ReferenceEquals(origin.By, player);
         }
+        bool supportsBlades = definition.Id is "AnimateWeapon" or "AnimateWeaponAltY" or JorrhastAnimateWeaponEffect;
+        bool rangedBlade = definition.Id == "AnimateWeaponAltY";
+        if (target != 0 && supportsBlades
+            && LingeringBladeForAnimate(player, aim, double.PositiveInfinity, rangedBlade, target) is { } targetedBlade)
+            return targetedBlade;
         if (target != 0 && !Visible(target)) return null;
         var ground = target != 0 ? player.Instance.Ground.Get(target) : null;
         uint id = target;
@@ -67,8 +72,10 @@ public static partial class Game
             var found = player.Instance.Ground.Within(aim.X, aim.Y, radius, p => Slot(p.Item) != 0)
                 .Where(p => Visible(p.Id)).OrderBy(p => Dist((p.Item.GridX, p.Item.GridY), aim)).FirstOrDefault();
             id = found.Id; ground = found.Item;
-            if (definition.Id == JorrhastAnimateWeaponEffect
-                && JorrhastBlade(player, aim, ground is null ? radius : Dist((ground.GridX, ground.GridY), aim)) is { } blade)
+            if (supportsBlades
+                && LingeringBladeForAnimate(player, aim,
+                    ground is null ? radius : Math.Max(0, Dist((ground.GridX, ground.GridY), aim) - 1e-6),
+                    rangedBlade) is { } blade)
                 return blade;
         }
         var gear = guardian is null ? [] : new Dictionary<byte, Item>(guardian.Equipment);

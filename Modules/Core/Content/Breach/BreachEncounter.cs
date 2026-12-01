@@ -89,8 +89,7 @@ public sealed class BreachWorldHost
             string areaId = start.Layout.Id;
             if (areaId == BossAreaId) return (player, dt) => Bosses.Step(player, dt);
             if (areaId == FortressAreaId) return (player, dt) => Fortresses.Step(player, dt);
-            bool campaignPart2 = areaId.StartsWith("2_", StringComparison.Ordinal) && !IsNonCombatHub(start);
-            if (!MapDevices.IsMapArea(start.Layout.Hash) && !campaignPart2) return null;
+            if (!BreachEncounter.Eligible(start)) return null;
             return async (player, dt) =>
             {
                 await Unstable.Step(player);
@@ -116,6 +115,7 @@ public sealed class BreachWorldHost
             Unstable.OnDrops(drop);
             Bosses.OnDrops(drop);
             Fortresses.OnDrops(drop);
+            Hives.OnDrops(drop);
         });
         GameEvents.Experience.Add(id, gain =>
         {
@@ -361,11 +361,11 @@ public sealed class BreachEncounter
     /// <summary>The Act 6 Coast, whose introduction places one Breach for a host who has not unlocked the league area.</summary>
     const string CoastAreaId = "2_6_2";
 
-    /// <summary>The areas that can hold Unstable Breaches: maps and Part 2 combat areas, not the Breach sub-areas.</summary>
-    static bool Eligible(Player player) =>
+    /// <summary>The areas that can hold Unstable Breaches: standard Atlas maps and Part 2 campaign combat areas, not Breach sub-areas or boss/unique arenas.</summary>
+    internal static bool Eligible(Player player) =>
         player.Layout.Id is not (FortressAreaId or BossAreaId or MonasteryAreaId)
-        && (MapDevices.IsMapArea(player.Layout.Hash)
-            || player.Layout.Id.StartsWith("2_", StringComparison.Ordinal) && !IsNonCombatHub(player));
+        && AllowsRandomLeagueEncounters(player)
+        && (MapDevices.IsMapArea(player.Layout.Hash) || player.Layout.Id.StartsWith("2_", StringComparison.Ordinal));
 
     /// <summary>The area header's (0x1d) row: the area holds Breaches, or its population will place some. Every member's header
     /// must agree with whoever hosts the population, so the Coast, where the introduction depends on the host, always has it.</summary>

@@ -36,7 +36,7 @@ public abstract record ChargeEvent
     }
 
     /// <summary>The player used a skill (after its cost): a Vaal skill, a curse spell or a trap throw.</summary>
-    public sealed record SkillUse(bool Vaal, bool Curse, bool Trap) : ChargeEvent;
+    public sealed record SkillUse(bool Vaal, bool Curse, bool Trap, bool Spell = false) : ChargeEvent;
 
     /// <summary>The player blocked a hit (an attack, or a spell with <paramref name="Spell"/>).</summary>
     public sealed record Block(bool Spell) : ChargeEvent;
@@ -261,6 +261,11 @@ public static class ChargeGains
         {
             // Once per use: an area hit on several monsters gives one charge (its first target).
             if (hit.SkillEffect == "Frenzy" && hit.Primary) gains.Add(new(ChargeType.Frenzy, 1, "Frenzy hit"));
+        }
+        else if (e is ChargeEvent.SkillUse { Spell: true }
+            && get(Stat.GainXPowerChargesOnCastingASpell) is int spellPower and > 0)
+        {
+            gains.Add(new(ChargeType.Power, spellPower, Stats.Name(Stat.GainXPowerChargesOnCastingASpell)));
         }
         return gains;
     }

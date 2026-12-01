@@ -31,6 +31,33 @@ public sealed class MapDevice
         typeHash == CampaignMapHash || IsRecipeItem(typeHash) || AcceptsClass(itemClass)
         || GameEvents.AllowsMapDeviceItem(player, typeHash, itemClass);
 
+    /// <summary>Map1 cell (0, 0) is the device's top slot, the one for the map/fragment; as in 3.29 a scarab only goes
+    /// in the slots below it (live 2026-11-30: a Ctrl + clicked scarab landed at (0, 0) and showed in the top slot).</summary>
+    public const byte TopSlotX = 0, TopSlotY = 0;
+
+    /// <summary><see cref="AcceptsItem"/> for one Map1 cell: the top slot refuses scarabs.</summary>
+    public static bool AcceptsAt(uint typeHash, string itemClass, int x, int y, Player? player = null) =>
+        AcceptsItem(typeHash, itemClass, player) && !(x == TopSlotX && y == TopSlotY && IsScarab(typeHash));
+
+    static HashSet<uint>? _scarabHashes;
+
+    /// <summary>Whether <paramref name="typeHash"/> is a BaseItemTypes row under <c>Metadata/Items/Scarabs/</c>.</summary>
+    public static bool IsScarab(uint typeHash)
+    {
+        if (typeHash == 0) return false;
+        var hashes = _scarabHashes;
+        if (hashes is null)
+        {
+            if (!ClientTables.Has("BaseItemTypes")) return false;
+            hashes = [];
+            foreach (var row in ClientTables.Table("BaseItemTypes"))
+                if (row.Text("Id") is { } id && id.StartsWith("Metadata/Items/Scarabs/", StringComparison.Ordinal))
+                    hashes.Add(InstanceEntities.ObjectTypeHash(id));
+            _scarabHashes = hashes;
+        }
+        return hashes.Contains(typeHash);
+    }
+
     /// <summary>ItemClasses Ids the slots take.</summary>
     public const string MapClass = "Map", MapKeyClass = "MapKey", FragmentClass = "MapFragment",
         MiscClass = "MiscMapItem", VaultClass = "VaultKey", MemoryLineClass = "MemoryLine";
@@ -270,6 +297,11 @@ public sealed class MapDevice
     /// <summary>Whether this area (WorldAreas HASH16) is a Unique Map area.</summary>
     public bool IsUniqueMapArea(ushort hash16) => _uniqueMapAreas.Contains(hash16);
 
+    /// <summary>Whether this area (WorldAreas HASH16) is an eligible standard/Atlas map area for random league mechanics
+    /// (excluding all MapDeviceRecipes destinations such as boss arenas, vaults, safehouses, and unique maps).</summary>
+    public bool IsRandomLeagueMapArea(ushort hash16) =>
+        IsMapArea(hash16) && !_recipeAreas.Contains(hash16) && !IsUniqueMapArea(hash16);
+
     /// <summary>One item in the slots: its type, class, BaseItemTypes row, rolled mods and quality.</summary>
     public readonly record struct Slot(uint TypeHash, string Class, string Name, int BaseRow, IReadOnlyList<ItemMod> Mods, byte Quality)
     {
@@ -418,6 +450,14 @@ public sealed class MapDevice
             : "Put a map into the Map Device first.";
         return null;
     }
+
+    /// <summary>Whether these BaseItemTypes rows, with no map among them, are a whole MapDeviceRecipes set that opens
+    /// an area by itself (a boss fragment set, an invitation); excludes single Sacrifice/Mortal map-modifier fragments
+    /// (<c>MapDeviceRecipes.__col11 = 1</c>) which also combine with maps and scarabs.</summary>
+    public bool OpensWithoutMap(IReadOnlyList<int> baseRows) =>
+        baseRows.Count > 0 && _runs.Match([.. baseRows]) is { } recipe
+        && !recipe.MapModifierFragment
+        && !string.Equals(recipe.Id, "MaligaroMap", StringComparison.Ordinal) && AreaOfWorld(recipe) is not null;
 
     MapArea? AreaOfWorld(MapRunCatalog.Recipe recipe)
     {

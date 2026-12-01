@@ -667,8 +667,10 @@ public static partial class Game
                     SetChannelSkill(player, skill, decided.Start);
                     player.ChannelSkillSequence = sequence;
                     NotePlayerAttack(player);
+                    var distiller = await ConsumeMasterDistillerAsync(player, channelled: false,
+                        still: () => OrdinaryRangedReleaseCurrent(player, action, epoch));
                     await LaunchOrdinaryRanged(player, aim, LockstepAttackSeconds(player, skill, sequence), action,
-                        epoch, ordinaryProjectile, sequence, CaptureSkillCriticalRoll(player, skill), decided.Start);
+                        epoch, ordinaryProjectile, sequence, CaptureSkillCriticalRoll(player, skill), decided.Start, distiller);
                 }
                 else if (skill == SkillCatalog.FirstSkillId && ordinaryProjectile is null)
                     TriggerStormCascade(player, aim);
@@ -867,6 +869,11 @@ public static partial class Game
         if (skill == SkillCatalog.FirstSkillId)
             return Animations.DefaultAttackCutInSeconds(ao, weapon, sequence, seconds);
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skill);
+        // Bladestorm's swing is not cut short at its clip's lock_cancelling keyframe: a lockstep client stood through the
+        // whole attack and ignored the walk orders sent at the keyframe (live 2026-11-30, trace-sync.js against
+        // Game_TRACE=sync, 20 of 20 casts: the server walked 0.82 s into a ~0.98 s attack, the client only after it, and
+        // snapped 10-20 cells forward to the server's cell ~1.1 s after the cast). Hold for the full attack time.
+        if (gem.Name is not null && IsBladestorm(SkillsFor(player).EffectId(gem.Effect))) return seconds;
         string? clip = gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) is { } effectId
             ? SkillsFor(player).ActionHash(gem.Effect) == HolyHammersAction ? HolyHammersSourceClip(weapon)
                 : SkillClipName(TransfiguredBase(effectId) ?? effectId)

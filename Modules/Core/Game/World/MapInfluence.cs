@@ -7,6 +7,9 @@ using GameServer.Modding;
 public static class MapInfluence
 {
     public const string Shaper = "Influence.Shaper", Elder = "Influence.Elder";
+    internal const string ElevatedVoidstoneQuadrant = "Atlas.VoidstoneQuadrant";
+    public const string CeremonialVoidstoneRewards = "Atlas.CeremonialVoidstone";
+    public const string OriginatorVoidstoneRewards = "Atlas.OriginatorVoidstone";
     // Density is server calibration; the client describes packs and sizes, but does not publish a total.
     const int BasePacks = 10;
     static IReadOnlyDictionary<int, string[]> FragmentFlags = FrozenDictionary<int, string[]>.Empty;
@@ -46,10 +49,30 @@ public static class MapInfluence
 
     public static void Opening(MapOpening request)
     {
-        if (request.Campaign || request.Opening is not { } opening || Pools.Count != 2 || Pools.Values.Any(p => p.Count == 0) || Companions.Count != 16) return;
-        var flags = request.Slots.Where(s => !s.IsMap).SelectMany(s => FragmentFlags.GetValueOrDefault(s.BaseRow) ?? []).ToArray();
-        request.Opening = opening with { Mods = opening.Mods.WithContentFlags(flags) };
-        request.HandledContent.UnionWith(["ShaperPacks", "ElderPacks", "InfluencedPacks"]);
+        if (request.Campaign || request.Opening is not { } opening) return;
+        bool influenceDataReady = Pools.Count == 2 && Pools.Values.All(p => p.Count > 0) && Companions.Count == 16;
+        var flags = influenceDataReady
+            ? request.Slots.Where(s => !s.IsMap).SelectMany(s => FragmentFlags.GetValueOrDefault(s.BaseRow) ?? []).ToList()
+            : new List<string>();
+        if (opening.Area.UsesAtlas && Game.MapDevices?.Atlas?.ByHash16(opening.Area.Hash16) is { Region: >= 0 } layout)
+        {
+            int stones = Game.SocketedVoidstoneMask(request.Player);
+            if ((stones & 1) != 0) flags.Add(CeremonialVoidstoneRewards);
+            if ((stones & (1 << 3)) != 0) flags.Add(OriginatorVoidstoneRewards);
+            for (int slot = 0; slot < 4; slot++)
+                if ((stones & (1 << slot)) != 0 && AtlasCatalog.VoidstoneRegion(slot) == layout.Region)
+                    flags.Add(ElevatedVoidstoneQuadrant);
+            bool inherentInfluence = opening.Mods.ContentFlags.Contains(Shaper) || opening.Mods.ContentFlags.Contains(Elder)
+                || opening.Mods.Get(Stat.MapShaperInfluenceAdditionalPacksOfSpaceMonsters) > 0
+                || opening.Mods.Get(Stat.MapElderInfluenceAdditionalPacksOfElderMonsters) > 0;
+            if (influenceDataReady && (stones & (1 << 1)) != 0 && !inherentInfluence && !flags.Contains(Shaper) && !flags.Contains(Elder))
+            {
+                var random = Game.AreaRng(request.Player);
+                if (random.Next(4) == 0) flags.Add(random.Next(2) == 0 ? Shaper : Elder);
+            }
+        }
+        if (flags.Count > 0) request.Opening = opening with { Mods = opening.Mods.WithContentFlags(flags) };
+        if (influenceDataReady) request.HandledContent.UnionWith(["ShaperPacks", "ElderPacks", "InfluencedPacks"]);
     }
 
     public static IReadOnlyList<AreaPopulation.AdditionalPacks> Requests(MapMods? mods)

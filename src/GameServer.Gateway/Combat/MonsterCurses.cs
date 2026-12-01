@@ -93,8 +93,12 @@ public sealed class MonsterCurses(Action? changed = null)
     {
         if (limit < 1 && curse.ExpandedCapacity < 1 && !curse.IgnoresLimit) return;
         var key = (curse.Caster, curse.Effect);
-        if (All.GetValueOrDefault(key) is { TriggerOnEnd: not null } previous && previous.Until <= curse.Applied)
-            (endedTriggers ??= []).Add(previous);
+        if (All.GetValueOrDefault(key) is { } previous)
+        {
+            if (!curse.IgnoresLimit && previous.IgnoresLimit && previous.Until > curse.Applied) return;
+            if (previous.TriggerOnEnd is not null && previous.Until <= curse.Applied)
+                (endedTriggers ??= []).Add(previous);
+        }
         All[key] = curse;
         if (curse.Mark)
             foreach (var old in All.Values.Where(c => c.Mark && c.Effect != curse.Effect).ToArray()) End((old.Caster, old.Effect));

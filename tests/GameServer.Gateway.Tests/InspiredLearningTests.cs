@@ -48,4 +48,35 @@ public class InspiredLearningTests
         Assert.Equal((2, 39d), stolen.Step(56, false)!.Value);
         Assert.Equal(0, stolen.Step(95, false)!.Value.Stacks);
     }
+
+    [Fact]
+    public void Headhunter_grants_stolen_mods_source_stat()
+    {
+        var items = Program.Items;
+        var belt = new UniqueCatalog(items).Create("Headhunter", new Random(7))!;
+        Assert.True(ItemModStats.Sum([belt], items.Mods).GetValueOrDefault(StolenMods.SourceStat) > 0);
+    }
+
+    [Fact]
+    public void MonsterModCatalog_supports_retail_329_headhunter_mods()
+    {
+        var mods = Program.Items.Mods;
+        string[] expectedFull =
+        [
+            "MonsterModSoulEater", "MonsterModShroudWalker", "MonsterModBerserker",
+            "MonsterModPreventRecoveryAura", "MonsterModRemoveFlaskChargeAura", "MonsterModChilledGroundTrail",
+            "MonsterModMagmaBarrier", "MonsterModEnergyShieldStunNova", "MonsterModBenevolentGuardian",
+            "MonsterModLightningMirage", "MonsterModInfernoBolt", "MonsterModSnowBolt",
+            "MonsterModExplodingCrystals", "MonsterModGraspingVines", "MonsterModCorruptedBlood",
+            "MonsterModExtraElementalDamage", "MonsterModAdditionalChain",
+            "MonsterModProjectilesGainDamage", "MonsterModDamageTypeCycling",
+            "MonsterModLunarisTouched", "MonsterModKitavaTouched",
+        ];
+        foreach (string id in expectedFull)
+        {
+            var mod = mods.ById(id);
+            Assert.NotNull(mod);
+            Assert.Equal(MonsterModCatalog.Support.Full, MonsterModCatalog.SupportOf(mod!));
+        }
+    }
 }

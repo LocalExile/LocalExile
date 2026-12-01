@@ -121,7 +121,7 @@ public static partial class Game
         {
             int Own(uint key) => source.Stats.GetValueOrDefault(key);
             double more = Math.Max(0, 1 + Own(Stat.SearingBondTotemsDetonationDamageOverTimePlusPctFinalPerActiveTotem)
-                * (double)detonating.Count / 100d);
+                * (double)living.Length / 100d);
             double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), caster.GetValueOrDefault, Own);
             double dps = SearingBondDps(source, caster, area: true) * more;
             if (dps > 0 && duration > 0)

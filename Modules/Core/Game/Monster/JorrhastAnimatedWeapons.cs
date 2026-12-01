@@ -4,6 +4,7 @@ public static partial class Game
 {
     const string JorrhastAnimateWeaponEffect = "TriggeredAnimateWeapon";
     const string LingeringBladeDagger = "Metadata/Items/Weapons/OneHandWeapons/Daggers/Dagger1";
+    const string LingeringBladeBow = "Metadata/Items/Weapons/TwoHandWeapons/Bows/Bow1";
 
     static void QueueJorrhastOnKillLocked(Player player, SpawnedMonster victim, EquipmentKillSource source, (int X, int Y) at)
     {
@@ -35,14 +36,19 @@ public static partial class Game
             && player.PlayerLife > 0 && !player.Paused && !player.LeavingArea && player.PendingTransfer is null && !InTown(player);
     }
 
-    static AnimatedSource? JorrhastBlade(Player player, (int X, int Y) aim, double radius)
+    internal static AnimatedSource? LingeringBladeForAnimate(Player player, (int X, int Y) aim, double radius,
+        bool ranged = false, uint targetId = 0)
     {
         double now = AreaTime(player);
-        var closest = player.LingeringBladeSources.SelectMany(state => state.Blades.Select(blade => (state, blade)))
-            .Where(entry => entry.blade.Landed == 0 && entry.blade.Gone > now && Dist(aim, entry.blade.At) < radius)
-            .OrderBy(entry => Dist(aim, entry.blade.At)).FirstOrDefault();
-        if (closest.state is null || ItemsFor(player).ById(LingeringBladeDagger) is not { } dagger) return null;
-        return new(closest.blade.Id, null, new() { [PlayerInventories.Weapon1] = ItemCatalog.Create(dagger) },
+        var closest = targetId != 0
+            ? player.LingeringBladeSources.SelectMany(state => state.Blades.Select(blade => (state, blade)))
+                .FirstOrDefault(entry => entry.blade.Id == targetId && entry.blade.Landed == 0 && entry.blade.Gone > now)
+            : player.LingeringBladeSources.SelectMany(state => state.Blades.Select(blade => (state, blade)))
+                .Where(entry => entry.blade.Landed == 0 && entry.blade.Gone > now && Dist(aim, entry.blade.At) <= radius)
+                .OrderBy(entry => Dist(aim, entry.blade.At)).FirstOrDefault();
+        string baseId = ranged ? LingeringBladeBow : LingeringBladeDagger;
+        if (closest.state is null || ItemsFor(player).ById(baseId) is not { } weaponBase) return null;
+        return new(closest.blade.Id, null, new() { [PlayerInventories.Weapon1] = ItemCatalog.Create(weaponBase) },
             BladeSource: closest.state, BladeAt: closest.blade.At);
     }
 }

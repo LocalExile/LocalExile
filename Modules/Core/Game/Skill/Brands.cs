@@ -582,6 +582,7 @@ public static partial class Game
                 ExpireBrandLocked(player, session, state, state.Brands[0], now, bytes, replaced: true);
 
             var brand = CreateBrandLocked(state, skillId, effect, effectId!, family, supported, playerStats, place, now);
+            if (CastingMasterDistiller(player, skillId) is { } distiller) BrandDistillers.Add(brand, distiller);
             brand.Placement = placement;
             if (placement is null) brand.SourceLifetime = CaptureGemSourceLifetimeLocked(player, skillId, effect);
             state.Brands.Add(brand);
@@ -991,6 +992,7 @@ public static partial class Game
 
     static bool RefreshBrandSourceLocked(Player player, ActiveBrand brand)
     {
+        using var distillerScope = BrandDistillers.TryGetValue(brand, out var distiller) ? new MasterDistillerScope(distiller) : null;
         var live = SupportedSkill(player, brand.SkillId);
         if (live.Effect != brand.Effect || !live.RequirementsMet || live.Host != brand.Gem.Host
             || live.WornGrant != brand.Gem.WornGrant
@@ -1858,7 +1860,13 @@ public static partial class Game
             ailmentMore *= placement.DamageMore;
         }
 
-        long vsBlinded = Blinded(player, monsterId) ? inputs.Get(PlayerHitDamage.VsBlindedDamageStat) : 0;
+        bool blinded = Blinded(player, monsterId, now);
+        long vsBlinded = blinded ? inputs.Get(PlayerHitDamage.VsBlindedDamageStat) : 0;
+        if (blinded && inputs.Get(FireVsBlinded) != 0)
+        {
+            var source = inputs.Get;
+            inputs = inputs with { Get = name => TypedTargetDamageStat(source, name, ignited: false, bleeding: false, blinded: true) };
+        }
         long brandSpecific = BrandFamilyOf(SkillsFor(player).EffectId(gem.Effect)) switch
         {
             BrandFamily.Conduit => BrandStat(playerStats, "storm_brand_damage_+%"),

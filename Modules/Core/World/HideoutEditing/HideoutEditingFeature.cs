@@ -53,7 +53,8 @@ static class HideoutEditingFeature
             && PetObject.CanSerialize(pet.PetComponents, pet.PetStates is not null);
     }
 
-    static async Task<uint?> SpawnDecorationObject(Player player, global::Game.SavedHideoutDecoration saved, string label)
+    static async Task<uint?> SpawnDecorationObject(Player player, global::Game.SavedHideoutDecoration saved, string label,
+        Func<bool>? commit = null)
     {
         if (HideoutCatalog.DoodadByHash(saved.Hash) is null && global::Game.MtxEffects.Of(saved.Hash) is { PetType: { Length: > 0 } petType } pet)
             return await SpawnPet(player, saved, petType, pet, label);
@@ -67,14 +68,31 @@ static class HideoutEditingFeature
         var obj = new HideoutObject(saved.X, saved.Y, saved.Rotation, components,
             new HideoutDoodad(saved.Hash, saved.Variation, flags),
             [.. states.Select(_ => 0)], model);
-        await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
+        if (!await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
             InstanceEntities.ObjectTypeHash(type), obj.Blob()),
-            $"0x02bb {label} 0x{id:x} ({type}) at ({saved.X}, {saved.Y})");
+            $"0x02bb {label} 0x{id:x} ({type}) at ({saved.X}, {saved.Y})")) return null;
+        if (commit is not null)
+        {
+            try
+            {
+                if (!commit())
+                {
+                    await global::Game.SendWorldRemoval(player, id, "discard stale hideout decoration replacement");
+                    return null;
+                }
+            }
+            catch
+            {
+                await global::Game.SendWorldRemoval(player, id, "discard unsaved hideout decoration replacement");
+                throw;
+            }
+        }
         await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id),
             $"0x01a9 {label} 0x{id:x} enters wake zone");
         var doodad = new HideoutCatalog.Doodad(saved.Key, saved.Hash, type, model, saved.X, saved.Y, saved.Rotation, saved.Variation)
         {
             CollisionRadius = HideoutCatalog.CollisionRadius(model),
+            Mirrored = saved.Mirrored,
         };
         AddAreaDecoration(player, id, doodad);
         await RegisterStationaryCollision(player, id, type, saved.X, saved.Y, saved.Rotation, saved.Key, model);
@@ -536,20 +554,55 @@ static class HideoutEditingFeature
             Console.WriteLine($"[gateway] {player.Connection.Remote} refused hideout move 0x{move.ObjectId:x}: {player.Layout.Id} is not the character's selected hideout");
             return;
         }
-        if (!player.HideoutEditor.TryMove(move, (x, y) => PlacementInBounds(player.Layout, x, y),
-            (key, p) =>
-            {
-                if (key.StartsWith(DecorationKeyPrefix, StringComparison.Ordinal))
-                    global::Game.UpdateAccountHideoutDecoration(player, player.Layout.Id, key, p, move.Variation, move.Mirrored);
-                else
-                    global::Game.SetAccountHideoutPlacement(player, player.Layout.Id, key, p);
-            }, out var entry))
+        if (!float.IsFinite(move.Rotation) || !PlacementInBounds(player.Layout, move.X, move.Y)
+            || !player.HideoutEditor.TryGet(move.ObjectId, out var current))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} refused hideout move 0x{move.ObjectId:x} to ({move.X},{move.Y})");
             return;
         }
-        var p = entry!.Position;
         var areaDecorations = DecorationsOf(player);
+        HideoutCatalog.Doodad? previous;
+        lock (areaDecorations) previous = areaDecorations.GetValueOrDefault(move.ObjectId);
+        if (previous is not null && current.Key.StartsWith(DecorationKeyPrefix, StringComparison.Ordinal)
+            && HideoutCatalog.DoodadByHash(previous.Hash) is not null
+            && (previous.Variation != move.Variation || previous.Mirrored != move.Mirrored))
+        {
+            var instance = player.Instance;
+            var position = new HideoutPlacement(move.X, move.Y, move.Rotation);
+            var replacement = new global::Game.SavedHideoutDecoration(current.Key, previous.Hash,
+                position.X, position.Y, position.Rotation, move.Variation, move.Mirrored);
+            bool SaveReplacement()
+            {
+                if (player.Closed || player.LeavingArea || player.PendingTransfer is not null
+                    || !ReferenceEquals(player.Instance, instance)) return false;
+                lock (areaDecorations)
+                    if (!ReferenceEquals(areaDecorations.GetValueOrDefault(move.ObjectId), previous)) return false;
+                return global::Game.UpdateAccountHideoutDecoration(player, player.Layout.Id, current.Key,
+                    position, move.Variation, move.Mirrored);
+            }
+            if (await SpawnDecorationObject(player, replacement, "hideout decoration appearance", SaveReplacement) is null)
+                return;
+            lock (areaDecorations) areaDecorations.Remove(move.ObjectId);
+            foreach (var member in AreaPlayers(player))
+            {
+                member.HideoutEditor.Unregister(move.ObjectId);
+                member.RemoveBlocker(move.ObjectId);
+                lock (member.HideoutDoodads) member.HideoutDoodads.Remove(move.ObjectId);
+            }
+            await global::Game.SendWorldRemoval(player, move.ObjectId, "replace previous hideout decoration appearance");
+            player.Furniture = null;
+            await BroadcastRebuildCollision(player, "rebuild collision after hideout decoration appearance");
+            await PushOutOfCollision(player);
+            return;
+        }
+        if (!player.HideoutEditor.TryMove(move, walkable: null, (key, position) =>
+            {
+                if (key.StartsWith(DecorationKeyPrefix, StringComparison.Ordinal))
+                    global::Game.UpdateAccountHideoutDecoration(player, player.Layout.Id, key, position, move.Variation, move.Mirrored);
+                else
+                    global::Game.SetAccountHideoutPlacement(player, player.Layout.Id, key, position);
+            }, out var entry)) return;
+        var p = entry!.Position;
         lock (areaDecorations)
             if (areaDecorations.TryGetValue(move.ObjectId, out var areaDoodad))
                 areaDecorations[move.ObjectId] = areaDoodad with { X = p.X, Y = p.Y, Rotation = p.Rotation };

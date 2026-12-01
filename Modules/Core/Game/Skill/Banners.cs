@@ -91,11 +91,22 @@ public static partial class Game
             : Enumerable.Empty<(PlacedBanner Banner, double Until)>();
         if (player.PlayerLife > 0 && Banners.TryGetValue(player, out var state))
             auras = auras.Concat(state.Lingering.Values.Where(entry => now < entry.Until));
-        foreach (var (banner, until) in auras.GroupBy(a => a.Banner.Row)
-            .Select(group => group.MaxBy(a => a.Banner.AuraEffect)))
+        foreach (var group in auras.GroupBy(a => a.Banner.Row))
         {
-            StatsChangeIn(until - now);
-            foreach (var (id, value) in banner.Stats)
+            double earliest = double.PositiveInfinity;
+            var strongest = new Dictionary<uint, int>();
+            foreach (var (banner, until) in group)
+            {
+                if (until < earliest) earliest = until;
+                foreach (var (id, value) in banner.Stats)
+                {
+                    if (!strongest.TryGetValue(id, out int current) || Math.Abs(value) > Math.Abs(current)
+                        || Math.Abs(value) == Math.Abs(current) && value > current)
+                        strongest[id] = value;
+                }
+            }
+            if (double.IsFinite(earliest)) StatsChangeIn(earliest - now);
+            foreach (var (id, value) in strongest)
                 stats[id] = ActorScale.Add(id, stats.GetValueOrDefault(id), value);
         }
     }
@@ -209,7 +220,7 @@ public static partial class Game
             BannerRecipientChanged(recipient, banner);
         }
         banner.Recipients.Clear();
-        player.ProjectileObjects.Remove(banner.Object);
+        player.UntrackProjectileObject(banner.Object);
         if (player.LeavingArea || player.Closed) return;
         if (retiring) player.RetiredCombatObjects.Add(banner.Object);
         else ProjectilesFor(player).WorldRecords(banner.Object, () => [InstanceProtocol.RemoveObject(banner.Object)], remove: true);
@@ -340,7 +351,8 @@ public static partial class Game
                 uint bannerEffect = row == WarBannerAuraRow ? Stat.WarBannerAuraEffectPlusPct : row == DreadBannerAuraRow
                     ? Stat.DreadBannerAuraEffectPlusPct : 0;
                 double effect = Math.Max(0, 1 + ((double)Combined(Stat.NonCurseAuraEffectPlusPct)
-                    + Combined(Stat.AuraEffectPlusPct) + (bannerEffect == 0 ? 0 : Combined(bannerEffect))) / 100)
+                    + Combined(Stat.AuraEffectPlusPct) + Combined(Stat.BannerAuraEffectPlusPct)
+                    + (bannerEffect == 0 ? 0 : Combined(bannerEffect))) / 100)
                     * Math.Max(0, 1 + valour * Own(Stat.BannerBuffEffectPlusPctFinalPerResource) / 100);
                 uint[] fields = row switch
                 {
@@ -355,6 +367,9 @@ public static partial class Game
                 int regeneration = Combined(Stat.YouAndAlliesAffectedByYourPlacedBannersRegeneratePctLifePerMinutePerResource);
                 if (regeneration != 0)
                     values[Stat.LifeRegenerationRatePerMinutePct] = ActorScale.Saturate((long)(valour * regeneration));
+                int dotPerTwoValour = Combined(Stat.BannerGrantXDamageOverTimeMultiplierPer2ValourConsumed);
+                int dotBonus = ActorScale.Saturate((long)(dotPerTwoValour * Math.Floor(valour / 2)));
+                if (dotBonus != 0) values[Stat.DotMultiplierPlus] = dotBonus;
                 uint id = player.TakeObjectId();
                 var at = player.Walk.Position(now);
                 double interval = Own(Stat.SupportBloodstainedBannerApplyCorruptedBloodEveryXMs) / 1000d;
@@ -385,7 +400,7 @@ public static partial class Game
                 string art = BannerArtRoot + (row == WarBannerAuraRow ? "WarBannerPole.ao" : row == DreadBannerAuraRow
                     ? "DreadBannerPole.ao" : "ArmourEvasionBannerPole.ao");
                 var visual = new EffectObject(at.X, at.Y, art);
-                player.ProjectileObjects.Add(id);
+                player.TrackProjectileObject(id);
                 ProjectilesFor(player).Create(id, () => ReferenceEquals(state.Active, banner)
                     ? InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), visual.Blob())
                     : null, wake: true);

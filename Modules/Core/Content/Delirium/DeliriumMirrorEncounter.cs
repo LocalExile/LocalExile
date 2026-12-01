@@ -142,7 +142,17 @@ public sealed class DeliriumMirrorEncounter
             return true;
         }
 
-        public void RecordKill(MonsterRarity rarity, int progressBonusPct, int counterBonusPct = 0)
+        public void RecordKill(MonsterRarity rarity, int progressBonusPct, int counterBonusPct = 0) =>
+            RecordKill(rarity, progressBonusPct, counterBonusPct, DepthPercent);
+
+        public void RecordKill(MonsterRarity rarity, int progressBonusPct, int counterBonusPct, (int X, int Y) at)
+        {
+            double dx = (long)at.X - MirrorX, dy = (long)at.Y - MirrorY;
+            int depth = IsDeliriousMap ? DepthPercent : (int)Math.Clamp(Math.Round(Math.Sqrt(dx * dx + dy * dy) / 3.2), 5, 100);
+            RecordKill(rarity, progressBonusPct, counterBonusPct, depth);
+        }
+
+        void RecordKill(MonsterRarity rarity, int progressBonusPct, int counterBonusPct, int depth)
         {
             if (Stage != MirrorStage.Active) return;
             int basePoints = rarity switch
@@ -152,7 +162,7 @@ public sealed class DeliriumMirrorEncounter
                 MonsterRarity.Magic => 2,
                 _ => 1,
             };
-            int depthBonus = 100 + DepthPercent / 2 + Math.Max(0, progressBonusPct);
+            int depthBonus = 100 + depth / 2 + Math.Max(0, progressBonusPct);
             int points = (int)Math.Clamp(basePoints * (long)depthBonus * Math.Max(0L, 100L + counterBonusPct) / 10000, 1, int.MaxValue / 100);
             Kills++;
             KillPoints += points;
@@ -172,7 +182,7 @@ public sealed class DeliriumMirrorEncounter
             }
             int nextTotal = RewardCounts.Sum();
             if (nextTotal > prevTotal)
-                Splinters += Math.Max(1, (nextTotal - prevTotal) * (1 + DepthPercent / 35));
+                Splinters += Math.Max(1, (nextTotal - prevTotal) * (1 + depth / 35));
             else if (rarity is MonsterRarity.Rare or MonsterRarity.Unique)
                 Splinters += rarity == MonsterRarity.Unique ? 3 : 1;
 
@@ -180,11 +190,11 @@ public sealed class DeliriumMirrorEncounter
             int baseTiles = Math.Clamp(InitialRewards > 0 ? InitialRewards : 1, 1, MaxRewardTiles);
             int firstCount = RewardCounts.Length > 0 ? RewardCounts[0] : 0;
             int tierUnlocks = firstCount >= 3 ? (firstCount - 1) / 2 : 0;
-            UnlockRewardTiles(baseTiles + tierUnlocks + MapCompletionRewardTypes);
+            UnlockRewardTiles(baseTiles + tierUnlocks + MapCompletionRewardTypes, initialCount: 1);
             TilesDirty = true;
         }
 
-        public void UnlockRewardTiles(int desiredTiles)
+        public void UnlockRewardTiles(int desiredTiles, int initialCount = 0)
         {
             desiredTiles = Math.Min(MaxRewardTiles, desiredTiles);
             if (desiredTiles > Rewards.Length)
@@ -199,7 +209,7 @@ public sealed class DeliriumMirrorEncounter
                     if (list.Contains(pick)) pick = MirrorRewardPool.First(p => !list.Contains(p));
                     list.Add(pick);
                     pts.Add(0);
-                    cnts.Add(0);
+                    cnts.Add(initialCount);
                 }
                 Rewards = [.. list];
                 RewardPoints = [.. pts];
@@ -963,7 +973,7 @@ public sealed class DeliriumMirrorEncounter
                 prevCounts = [.. state.RewardCounts];
                 prevSplinters = state.Splinters;
             }
-            state.RecordKill(kill.Monster.Rarity, bonusPct, stats.GetValueOrDefault(Stat.MapAfflictionRewardKillsPlusPct));
+            state.RecordKill(kill.Monster.Rarity, bonusPct, stats.GetValueOrDefault(Stat.MapAfflictionRewardKillsPlusPct), kill.At);
             if (boss is not null
                 && RandomRolls.Chance(stats.GetValueOrDefault(Stat.MapAfflictionPctChanceAdditionalRewardOnAfflictionUniqueMonsterKilled), 100, AreaRng(kill.Player)))
                 state.AddReward(AreaRng(kill.Player));

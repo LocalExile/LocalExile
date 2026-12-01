@@ -456,10 +456,13 @@ public static class DeepwaterCrafting
                 rolled = ItemRolls.ClearForesee(rolled);
                 if (targetInvItem is { Item: var src })
                 {
-                    // G: Intangibility increase rolled independently per Ghostly Copy; preserve prior Intangibility and
-                    // MemoryStrands unconditionally so currencies that build a new Item (e.g. Ancient Orb) cannot wipe them.
-                    int add = row.IntangMax > 0 ? random.Next(row.IntangMin, Math.Max(row.IntangMin, row.IntangMax) + 1) : 0;
-                    byte intang = (byte)Math.Min(100, src.Intangibility + add);
+                    // Ordinary copies keep accumulated Intangibility and roll their own increase. The special
+                    // Ghostflame-crafted unique's implicit also prohibits Intangibility on the finished copy.
+                    bool preventsIntangibility = rolled.Rarity == ItemRarity.Unique
+                        && ItemModStats.LocalValue(rolled, catalog.Mods, TreatUniqueAsRareStat) != 0;
+                    int add = !preventsIntangibility && row.IntangMax > 0
+                        ? random.Next(row.IntangMin, Math.Max(row.IntangMin, row.IntangMax) + 1) : 0;
+                    byte intang = preventsIntangibility ? (byte)0 : (byte)Math.Min(100, src.Intangibility + add);
                     if (rolled.Intangibility != intang || rolled.MemoryStrands != src.MemoryStrands)
                         rolled = rolled with { Intangibility = intang, MemoryStrands = src.MemoryStrands };
                 }

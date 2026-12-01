@@ -27,6 +27,9 @@ public static class BetrayalTables
     static int leagueRow = -1;
     static byte? assassinationRules;
     static IReadOnlyList<Member> members = [], targets = [], candidates = [];
+    static IReadOnlyDictionary<int, int> lifeScaling = new Dictionary<int, int>();
+
+    internal static int MoreLife(int level) => lifeScaling.GetValueOrDefault(level);
     static (ushort NpcRow, ushort AudioRow)? junArrivalCart, junArrivalIntervention, junGenericIntro,
         junChoicesCart, junChoicesIntervention, junInterrogate;
     static Dictionary<(int TargetRow, int Cue), DialogueEntry[]> dialogue = [];
@@ -62,6 +65,9 @@ public static class BetrayalTables
                 (ushort)r.Int("MonsterVarietiesKey")) { Rank = r.IntOrNull("BetrayalRanksKey") ?? 0 })];
         members = [.. targets.Where(m => m.Job is Job.Transportation or Job.Intervention)];
         candidates = [.. targets.Where(m => m.Job is Job.Unassigned or Job.Transportation or Job.Intervention)];
+        lifeScaling = ClientTables.TableOrEmpty("BetrayalTargetLifeScalingPerLevel")
+            .Where(row => row.IntOrNull("Level") is > 0)
+            .ToDictionary(row => row.Int("Level"), row => row.Int("MoreLife"));
         junArrivalCart = junArrivalIntervention = junGenericIntro = junChoicesCart = junChoicesIntervention = junInterrogate = null;
         foreach (var r in ClientTables.TableOrEmpty("NPCTextAudio"))
         {

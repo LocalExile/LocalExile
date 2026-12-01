@@ -172,6 +172,8 @@ public static partial class Game
         more *= ChargeDamageMore(caster, spell: spellDamage) * GhorrDotMore(player, skill)
             * Factor(Own(Stat.SupportCastOnCritSpellDamagePlusPctFinal))
             * Factor(Own(Stat.CastOnDamageTakenDamagePlusPctFinal))
+            * Factor(Own(Stat.CastOnWardBreakDamagePlusPctFinal))
+            * Factor(player.PlayerLife == 0 ? Own(Stat.CastOnDeathDamagePlusPctFinalWhileDead) : 0)
             * Factor(Own(Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal))
             * Factor(Own(Stat.UniqueRingSupportEffectDamagePlusPctFinal))
             * Factor(Own(Stat.SupportBrutalityPhysicalDamagePlusPctFinal))

@@ -105,7 +105,7 @@ public static partial class Game
                 || InGracePeriod(player) || InTown(player) || player.Immune || HardcoreProgressBlocked(player)
                 || DamageImmunities.From(Get).Contains(type)) continue;
             double resistance = Math.Clamp(DamageTakenResistance(player, type), -200, MaxResistance(player, type));
-            int damage = IncomingResourceDefences.TakenOverTime(raw * (1 - resistance / 100d), Get, ref state.TakenCarry[i],
+            int damage = PlayerTakenOverTime(player, raw * (1 - resistance / 100d), Get, ref state.TakenCarry[i],
                 IncomingResourceDefences.LessTakenPct(player.Pools, Get),
                 typedIncreasedPct: ActorScale.Saturate((long)Get(Stat.Of($"{type.ToString().ToLowerInvariant()}_damage_taken_+%")) + Get(Stat.ElementalDamageTakenPlusPct)),
                 reductionPct: ChargeEffects.Reduction(Get).Elemental);

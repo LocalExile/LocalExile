@@ -23,7 +23,7 @@ public static partial class Game
             });
         }
 
-        void ReleaseVolatileDead(ushort skill, (int X, int Y) aim, double now, Func<bool> current,
+        internal void ReleaseVolatileDead(ushort skill, (int X, int Y) aim, double now, Func<bool> current,
             Action<(int X, int Y), int, double> hit, PlacedAreaHit? placement = null, double more = 1)
         {
             var supported = SupportedSkill(Player, skill);

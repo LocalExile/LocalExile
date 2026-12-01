@@ -44,7 +44,9 @@ public sealed partial class DelveModule
     {
         GameEvents.MapOpening.Add(module.Manifest.Id, request =>
         {
-            if (!request.Campaign && request.Opening is { } opening && MapSulphite.Eligible(opening.Area.Id)
+            if (!request.Campaign && request.Opening is { } opening
+                && opening.Area.UsesAtlas && MapDevices.IsRandomLeagueMapArea(opening.Area.Hash16)
+                && MapSulphite.Eligible(opening.Area.Id)
                 && ClientTables.Has("DelveResourcePerLevel") && ClientTables.Has("DelveUpgrades"))
                 request.HandledContent.Add(MapScarabContent.Sulphite);
         });
@@ -79,7 +81,7 @@ public sealed partial class DelveModule
             {
                 // Outside a mine the native HUD times out its transient resource bar. A loss-side UI event refreshes
                 // that timeout without a gain popup; its target is always the real saved balance, never a debit.
-                ushort amount = Sulphite(WorldOf(p).CharacterData);
+                ushort amount = Sulphite(player, WorldOf(p));
                 await p.Send(InstanceDelve.SulphiteChanged(amount < ushort.MaxValue ? (ushort)(amount + 1) : amount, amount));
                 ps.GaugeAt = now + 3;
             }
@@ -130,7 +132,7 @@ public sealed partial class DelveModule
             if (player.Instance is null || !_sulphite.TryGetValue(player.Instance, out var state) || state.Encounter is not { } encounter) return;
             json["sulphite"] = new JsonObject
             {
-                ["amount"] = Sulphite(WorldOf(PlayerOf(player)).CharacterData),
+                ["amount"] = Sulphite(player, WorldOf(PlayerOf(player))),
                 ["capacity"] = Capacity(WorldOf(PlayerOf(player))),
                 ["owner"] = encounter.Owner,
                 ["yield"] = MapSulphite.Yield(encounter.AreaLevel, encounter.Mods, CharacterName(player).Equals(encounter.Owner, StringComparison.OrdinalIgnoreCase)),
@@ -162,7 +164,7 @@ public sealed partial class DelveModule
             if (player.Closed || player.LeavingArea) return;
             if (!state.Checked)
             {
-                if (global::Game.IsNonCombatHub(player) || player.Layout.Walkable is null)
+                if (!global::Game.AllowsRandomLeagueEncounters(player) || player.Layout.Walkable is null)
                 {
                     state.Checked = true;
                     return;
@@ -196,7 +198,7 @@ public sealed partial class DelveModule
                 }
                 if (encounter.Deposits.Length > 0) await MoveNiko(module, modPlayer, encounter, encounter.Deposits[0]);
                 state.Checked = true;
-                await modPlayer.Send(DelveData(WorldOf(modPlayer)), "Map sulphite and equipment");
+                await modPlayer.Send(DelveData(modPlayer), "Map sulphite and equipment");
                 await SyncNikoMissionFlags(player, encounter);
                 ps.Joined = true;
                 module.Log($"Sulphite: {encounter.Deposits.Length} deposits in {player.Layout.Id}/{player.Seed}, owner {encounter.Owner}, level {encounter.AreaLevel}, quantity {encounter.Mods.Quantity}%, owner bonus {encounter.Mods.Get(Stat.MapOwnerSulphiteGainedPlusPct)}%");
@@ -222,7 +224,7 @@ public sealed partial class DelveModule
                         world.SetBlocker(WildNikoId, at.X, at.Y, 2);
                     }
                 }
-                await modPlayer.Send(DelveData(world), "Map sulphite and equipment");
+                await modPlayer.Send(DelveData(modPlayer), "Map sulphite and equipment");
                 await SyncNikoMissionFlags(player, existing);
                 ps.Joined = true;
             }
@@ -346,33 +348,37 @@ public sealed partial class DelveModule
             var recipients = InGame.Keys.Where(p => ReferenceEquals(p.Instance, player.Instance) && p.Connection.PlayerSent && !p.LeavingArea && !p.Closed && p.PlayerLife > 0
                 && LeagueFor(p).Modules.Contains(module.Manifest.Id) && MapSulphite.Distance(p.Walk.Position(AreaTime(p)), (deposit.X, deposit.Y)) <= 150).ToList();
             if (!recipients.Contains(player)) recipients.Add(player);
-            List<(Player Player, int Gain)> intercepted = [];
+            var accounts = recipients.GroupBy(PersonalStashOf).ToArray();
+            List<(Player[] Account, int Gain)> intercepted = [];
             bool interceptSulphite = encounter.Mods.Get(Stat.MapSulphiteGrantsRandomOreInstead) > 0;
             Saves.Atomically(() =>
             {
-                foreach (var recipient in recipients)
+                foreach (var account in accounts)
                 {
+                    var recipient = account.First();
                     var recipientWorld = WorldOf(PlayerOf(recipient));
                     int gain = MapSulphite.Yield(encounter.AreaLevel, encounter.Mods,
-                        CharacterName(recipient).Equals(encounter.Owner, StringComparison.OrdinalIgnoreCase), recipients.Count);
+                        account.Any(member => CharacterName(member).Equals(encounter.Owner, StringComparison.OrdinalIgnoreCase)),
+                        accounts.Length);
                     if (interceptSulphite)
                     {
-                        intercepted.Add((recipient, gain));
+                        intercepted.Add((account.ToArray(), gain));
                         continue;
                     }
                     ushort before = 0, after = 0;
-                    recipientWorld.CharacterData.Change(SulphiteKey, old =>
+                    SulphiteAccount(recipient, recipientWorld).Change(SulphiteKey, old =>
                     {
                         before = ushort.TryParse(old, out var n) ? n : (ushort)0;
                         after = MapSulphite.Credit(before, gain, Capacity(recipientWorld));
                         return after.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     });
-                    awards.Add((recipient, before, after));
+                    foreach (var member in account) awards.Add((member, before, after));
                 }
                 return true;
             });
-            foreach (var (recipient, gain) in intercepted)
+            foreach (var (account, gain) in intercepted)
             {
+                var recipient = account[0];
                 if (VillageResourceHooks.TryInterceptSulphite(recipient, gain, encounter.Mods))
                 {
                     oreIntercepted.Add(recipient);
@@ -383,7 +389,7 @@ public sealed partial class DelveModule
                     ushort before = 0, after = 0;
                     Saves.Atomically(() =>
                     {
-                        recipientWorld.CharacterData.Change(SulphiteKey, old =>
+                        SulphiteAccount(recipient, recipientWorld).Change(SulphiteKey, old =>
                         {
                             before = ushort.TryParse(old, out var n) ? n : (ushort)0;
                             after = MapSulphite.Credit(before, gain, Capacity(recipientWorld));
@@ -391,7 +397,7 @@ public sealed partial class DelveModule
                         });
                         return true;
                     });
-                    awards.Add((recipient, before, after));
+                    foreach (var member in account) awards.Add((member, before, after));
                 }
             }
             player.Instance.SetState(MinedKey(deposit.Index));

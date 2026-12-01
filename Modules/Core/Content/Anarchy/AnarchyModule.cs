@@ -39,7 +39,7 @@ public sealed class AnarchyModule : IModule
         if (request.Campaign || request.Opening is not { } opening
             || RogueExiles.Current.Pick(opening.Area.Level, new Random(0)) is null) return;
         request.HandledContent.Add("RogueExiles");
-        if (opening.Mods.Get(Stat.MapNoExiles) > 0)
+        if (opening.Mods.Get(Stat.MapNoExiles) > 0 || global::Game.NativeAreaRule(opening.Area.Hash16, Stat.MapNoExiles) > 0)
             request.ContentWarnings.Add(("RogueExiles.Disabled", $"area={opening.Area.Id}: Rogue Exiles are disabled by map_no_exiles"));
     }
 
@@ -47,7 +47,8 @@ public sealed class AnarchyModule : IModule
     {
         if (count <= 0 || player.Instance is not { } instance || player.Closed || player.LeavingArea || player.Layout.Walkable is null) return [];
         var stats = AreaLeagueStats(player);
-        if (stats.GetValueOrDefault(Stat.MapNoExiles) > 0) return [];
+        if (stats.GetValueOrDefault(Stat.MapNoExiles) > 0 || global::Game.NativeAreaRule(player.Layout.Hash, Stat.MapNoExiles) > 0)
+            return [];
         var placed = PlacedExiles.GetOrCreateValue(instance);
         var rng = new Random(unchecked((int)player.Seed ^ at.X * 397 ^ at.Y * 7919));
         List<string> used;
@@ -76,11 +77,11 @@ public sealed class AnarchyModule : IModule
     {
         var player = area.Player;
         var layout = player.Layout;
-        if (player.Instance is null || layout.Walkable is not { } walkable) return;
+        if (!AllowsRandomLeagueEncounters(player) || player.Instance is null || layout.Walkable is not { } walkable) return;
         var stats = AreaLeagueStats(player);
         int S(uint name) => stats.GetValueOrDefault(name);
         var placed = PlacedExiles.GetOrCreateValue(player.Instance);
-        if (S(Stat.MapNoExiles) > 0) return;
+        if (S(Stat.MapNoExiles) > 0 || global::Game.NativeAreaRule(layout.Hash, Stat.MapNoExiles) > 0) return;
         // The encounter's own draws, apart from the packs' (the same instance gets the same exiles).
         var rng = new Random(area.Seed ^ 0x416e6172);
         bool Chance(int percent) => percent > 0 && rng.Next(100) < percent;

@@ -125,6 +125,7 @@ public static partial class Game
         bool brokenWard = player.Ward.Broken && wardNow < player.Ward.RestoresAt;
         flags[BrokenWardItemFlag] = hasWard && brokenWard;
         flags[UnbrokenWardItemFlag] = hasWard && !brokenWard;
+        flags["_on_consecrated_ground"] = player.FlaskGrounds.Consecrated;
         bool onslaught = HasIndependentOnslaught(player);
         flags["independent_onslaught"] = onslaught;
         // "while a Pinnacle Boss is in your Presence": the monster scan behind this flag ran on every
@@ -530,7 +531,9 @@ public static partial class Game
             == (current.Key.Flags?.GetValueOrDefault("_while_in_her_embrace") == true);
         bool sameSourcePhasing = (before?.Key.Flags?.GetValueOrDefault("source_phasing") == true)
             == (current.Key.Flags?.GetValueOrDefault("source_phasing") == true);
-        if (!providersChanged && sameElusive && sameHerEmbrace && sameSourcePhasing && sameOnslaughtEffect
+        bool sameSourceOnslaught = (before?.Key.Flags?.GetValueOrDefault("source_onslaught") == true)
+            == (current.Key.Flags?.GetValueOrDefault("source_onslaught") == true);
+        if (!providersChanged && sameElusive && sameHerEmbrace && sameSourcePhasing && sameSourceOnslaught && sameOnslaughtEffect
             && samePoison && sameStationaryArmour && sameTotemCritical && sameAugyreCriticalWindow && sameBastion
             && (before is null && !conditionalEquipment
             || before is not null && before.Attributes == current.Attributes

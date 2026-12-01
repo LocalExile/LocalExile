@@ -38,7 +38,8 @@ public static partial class Game
     readonly record struct EquipmentKillSource(uint Host, int Chance);
     sealed record EquippedLocalKillFlags(PlayerInventories Items, long Mutations, HashSet<uint>? Inactive, long ModsRevision,
         bool HasGravebind, bool HasCreateFungalGroundOnKill, EquipmentKillSource[] SocketedSpells,
-        EquipmentKillSource[] BloodRage, EquipmentKillSource? AnimateWeapon);
+        EquipmentKillSource[] BloodRage, EquipmentKillSource? AnimateWeapon,
+        bool HasTentacleSmash, bool HasStalkingPustule);
     static readonly RuleTable<Player, EquippedLocalKillFlags> EquippedLocalKillFlagsByPlayer = new();
 
     static EquippedLocalKillFlags ReadEquippedLocalKillFlags(Player player)
@@ -81,8 +82,16 @@ public static partial class Game
                     is > 0 and var animateChance)
                 animateWeapon = new(equipped.Id, animateChance);
         }
+        bool hasTentacleSmash = false, hasStalkingPustule = false;
+        foreach (var grant in WornGrantedSkillsOf(player))
+        {
+            if (inactive?.Contains(grant.Host) == true) continue;
+            if (grant.EffectId == TentacleSmashEffect) hasTentacleSmash = true;
+            else if (grant.EffectId == StalkingPustuleEffect) hasStalkingPustule = true;
+        }
         var computed = new EquippedLocalKillFlags(items, mutations, inactive, revision, gravebind, fungalOnKill,
-            socketedSpells?.ToArray() ?? [], bloodRage?.ToArray() ?? [], animateWeapon);
+            socketedSpells?.ToArray() ?? [], bloodRage?.ToArray() ?? [], animateWeapon,
+            hasTentacleSmash, hasStalkingPustule);
         if (items.Mutations == mutations)
             EquippedLocalKillFlagsByPlayer.AddOrUpdate(player, computed);
         return computed;

@@ -61,7 +61,7 @@ public static partial class Game
             (long)HitMitigation.Resistance(monsters, variety, level, GameServer.Core.World.DamageType.Chaos).Value
             + effects.Resistance(GameServer.Core.World.DamageType.Chaos), int.MinValue, int.MaxValue);
         int chaosResistance = GameServer.Core.World.DamageModel.Capped(uncappedChaos, chaosMaximum);
-        long conversionBasis = (long)effects[
+        long conversionBasis = effects[Stat.MaximumLifePctToConvertToMaximumEnergyShield] + (long)effects[
             Stat.MaximumLifePctToConvertToMaximumEnergyShieldPer1PctChaosResistance]
             * Math.Max(0, chaosResistance);
         double conversion = Math.Clamp(conversionBasis, 0, 100);

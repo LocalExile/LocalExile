@@ -26,11 +26,11 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
     protected override (int X, int Y) Stage(Player player) => stage ??= ArenaCentre(player, boss);
 
     double nextMelee, nextBeam, nextVolley, nextFlicker, nextBlink, nextChase;
-    // The Celestial Beam: a point on the ground that keeps burning for the clip's three seconds (base_skill_effect_duration
-    // 3000). The player is free to walk out of it, which is the whole mechanic.
+    // The beam keeps the line from the Shaper to the aim point for its three-second clip.
     double beamUntil, beamNextTick;
-    (int X, int Y) beamAt;
-    MonsterAttack? beamTick;
+    (int X, int Y) beamStart, beamEnd;
+    DamagePacket beamDamage = DamagePacket.Empty;
+    readonly Dictionary<Player, ArenaHazards.Exposure> beamExposure = [];
     // A threshold's intermission: the shield, the blink to the middle, then three bullet-hell rings.
     bool intermission;
     int waves;
@@ -117,11 +117,24 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
                 }
             }
         }
-        if (beamTick is null || now >= beamUntil || now < beamNextTick) return;
+        if (beamDamage.IsZero || now >= beamUntil || now < beamNextTick) return;
         beamNextTick = now + 0.5;
-        if (now >= beamUntil) { beamTick = null; return; }
         foreach (var peer in Watchers())
-            if (Distance(peer.Walk.Position(now), beamAt) <= 7) await Hit(peer, beamTick, beamAt);
+        {
+            if (!beamExposure.TryGetValue(peer, out var exposure)) beamExposure[peer] = exposure = new();
+            await DamageOverTime(peer, exposure, beamDamage, now, InsideBeam);
+        }
+    }
+
+    bool InsideBeam((int X, int Y) at)
+    {
+        double dx = beamEnd.X - beamStart.X, dy = beamEnd.Y - beamStart.Y;
+        double x = at.X - beamStart.X, y = at.Y - beamStart.Y;
+        double length = dx * dx + dy * dy;
+        double t = length > 0 ? Math.Clamp((x * dx + y * dy) / length, 0, 1) : 0;
+        x -= t * dx;
+        y -= t * dy;
+        return x * x + y * y <= 7 * 7;
     }
 
     protected override async Task Act(Player player, double now)
@@ -142,7 +155,7 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
         if (now >= nextBeam)
         {
             nextBeam = now + 15;
-            await Beam(player, playerAt, now);
+            await Beam(target, playerAt, now);
             return;
         }
         if (now >= nextFlicker && distance is > 14 and < 70)
@@ -173,19 +186,17 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
         }
     }
 
-    /// <summary>The Celestial Beam: the Shaper casts, and the ground where the player stood burns for three seconds on a
-    /// 0.5 s tick, its damage the skill's own fire/cold/lightning degen over that half second.</summary>
+    /// <summary>Fixes the Celestial Beam's source and aim at cast time, then deals its typed degeneration along that line.</summary>
     async Task Beam(Player player, (int X, int Y) at, double now)
     {
-        var dot = AtlasBosses.DamageOverTime(player, AtlasBosses.CelestialBeamEffect, boss.Level);
-        beamAt = player.Layout.Near((at.X, at.Y));
+        beamDamage = AtlasBosses.DamageOverTime(player, AtlasBosses.CelestialBeamEffect, boss.Level);
+        beamStart = boss.Walk.Position(now);
+        beamEnd = at;
+        beamExposure.Clear();
         beamUntil = now + 3;
         beamNextTick = now + 0.6;
-        beamTick = dot.MaxTotal <= 0 ? null : new MonsterAttack(
-            AtlasBosses.Skill(Variety, AtlasBosses.CelestialBeamEffect), 0.5, 0, dot.Scale(0.5))
-        { Spell = true, Scripted = true };
-        Swing(player, AtlasBosses.CelestialBeamEffect);
-        await Effect(player, beamAt, AtlasBosses.CelestialBeamArt, 3.6, 1.6f);
+        SwingWith(player, Attack(player, AtlasBosses.CelestialBeamEffect) with { NoContact = true }, AtlasBosses.CelestialBeamEffect);
+        await Effect(player, beamEnd, AtlasBosses.CelestialBeamArt, 3.6, 1.6f);
     }
 
     /// <summary>The flicker slam: the Shaper vanishes, reappears beside the player and slams the ground (a 9 unit area,

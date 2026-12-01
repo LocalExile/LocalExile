@@ -22,12 +22,16 @@ public sealed class ItemEffectRuleTests
             battle.StatOverrides[Stat.RecoverPctMaximumManaOnKill] = 5;
             battle.StatOverrides[Stat.MaximumManaPctGainedOnKill] = 6;
             battle.StatOverrides[Stat.RecoverEnergyShieldPctOnKill] = 7;
+            battle.StatOverrides[Stat.LifeGainedOnKillingIgnitedEnemies] = 17;
+            battle.StatOverrides[Stat.RecoverPctMaximumLifeOnKillingChilledEnemy] = 2;
+            battle.StatOverrides[Stat.GainXEnergyShieldOnKillingShockedEnemy] = 19;
+            battle.StatOverrides[Stat.RecoverXManaOnKillingFrozenEnemy] = 23;
             var updates = new PlayerUpdatesState(Game.CombatLifetime!, Game.PlayerUpdatesSchedule);
             player.Connection.PlayerSent = true;
             player.PlayerUpdatesState = updates;
             Assert.True(player.PlayerUpdatesWorker.TryStart(player, updates.Rules, null, updates, out updates.Generation));
 
-            var original = new KillRecovery(107, 4, 211, 11, 313, 7); // Level 100, both Mana percentages add.
+            var original = new KillRecovery(107, 4, 211, 11, 313, 7) { When = new(17, 2, 19, 23) };
             void Check(KillRecovery expected)
             {
                 Game.StepPlayerStats(player);
@@ -47,6 +51,20 @@ public sealed class ItemEffectRuleTests
                 var disabled = redirected with { Mana = 13 };
                 Check(disabled);
 
+                edit("UPDATE fx_rule_sources SET key = 'base_mana_gained_on_enemy_death' WHERE rule = 'mana_on_frozen_kill';");
+                disabled = disabled with { When = disabled.When with { FrozenMana = 11 } };
+                Check(disabled);
+                edit("UPDATE fx_rules SET enabled = 0 WHERE id = 'energy_shield_on_shocked_kill';");
+                disabled = disabled with { When = disabled.When with { ShockedEnergyShield = 0 } };
+                Check(disabled);
+                edit("""
+                    UPDATE fx_rules SET enabled = 0 WHERE id IN ('life_on_ignited_kill', 'percent_life_on_chilled_kill');
+                    INSERT INTO fx_rule_sources (rule, ord, kind, key)
+                    VALUES ('mana_on_frozen_kill', 1, 'stat', 'recover_X_mana_on_killing_frozen_enemy');
+                    """);
+                disabled = disabled with { When = new(0, 0, 0, 34) };
+                Check(disabled);
+
                 using var validation = GameData.Validating.Add("Game", ItemEffectRules.Validate);
                 var active = GameData.Current;
                 var flat = Assert.Single(active.FxRules, row => row.Id == "flat_life_on_kill");
@@ -60,6 +78,12 @@ public sealed class ItemEffectRuleTests
                 Assert.Throws<InvalidDataException>(() => edit("""
                     UPDATE fx_rule_do SET args = '{"pool":"life","of":"maximum"}' WHERE rule = 'life_on_kill_per_level';
                     """));
+                Assert.Same(active, GameData.Current);
+                var error = Assert.Throws<InvalidDataException>(() => edit("""
+                    UPDATE fx_rule_do SET args = '{"pool":"life"}' WHERE rule = 'life_on_kill_per_level';
+                    UPDATE fx_rule_if SET condition = 'enemy_ignited_at_death' WHERE rule = 'mana_on_frozen_kill';
+                    """));
+                Assert.Contains("mana_on_frozen_kill", error.Message);
                 Assert.Same(active, GameData.Current);
                 Check(disabled);
             }

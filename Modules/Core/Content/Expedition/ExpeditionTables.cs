@@ -155,6 +155,10 @@ public static class ExpeditionTables
     {
         public int GenerationType { get; init; }
         public IReadOnlyList<int> Families { get; init; } = [];
+        public int MinimumLevel { get; init; }
+        public int MaximumLevel { get; init; } = 100;
+        public int GameMode { get; init; }
+        internal ModCatalog.Mod? NativeMod { get; init; }
     }
 
     /// <summary>The modifiers a remnant can roll [data: <c>ExpeditionRelicMods</c>, 141 rows, each naming a <c>Mods</c>
@@ -163,21 +167,57 @@ public static class ExpeditionTables
 
     /// <summary>
     /// A remnant's modifiers: one prefix and one suffix before scarab additions, without duplicate modifier families.
-    /// Selection is uniform within each eligible generation pool; these weights remain server calibration.
+    /// Each generation uses the native mod weights for the expedition area tags.
     /// </summary>
     public static IReadOnlyList<RelicMod> RollRelicMods(Random rng) => RollRelicMods(rng, 0, 0);
 
-    public static IReadOnlyList<RelicMod> RollRelicMods(Random rng, int extraPrefixes, int extraSuffixes)
+    public static IReadOnlyList<RelicMod> RollRelicMods(Random rng, int extraPrefixes, int extraSuffixes) =>
+        RollRelicMods(rng, extraPrefixes, extraSuffixes, 68, hardMode: false);
+
+    static readonly IReadOnlySet<string> DefaultRelicTags = new HashSet<string>(StringComparer.Ordinal) { "default" };
+
+    internal static IReadOnlySet<string> RelicTags(string areaId)
     {
+        var areas = ClientTables.TableOrEmpty("WorldAreas");
+        var tags = ClientTables.TableOrEmpty("Tags");
+        var expeditionAreas = ClientTables.TableOrEmpty("ExpeditionAreas");
+        ClientRow? selected = null;
+        foreach (var row in expeditionAreas)
+        {
+            if (row.IntOrNull("Area") is not int index || index < 0 || index >= areas.Count) continue;
+            if (index == 0) selected = row;
+            if (areas[index].TextOrNull("Id") != areaId) continue;
+            selected = row;
+            break;
+        }
+        if (selected is not { } relicArea) return DefaultRelicTags;
+
+        var result = new HashSet<string>(DefaultRelicTags, StringComparer.Ordinal);
+        foreach (int index in relicArea.Ints("Tags"))
+            if (index >= 0 && index < tags.Count && tags[index].TextOrNull("Id") is { Length: > 0 } id)
+                result.Add(id);
+        return result;
+    }
+
+    public static IReadOnlyList<RelicMod> RollRelicMods(Random rng, int extraPrefixes, int extraSuffixes,
+        int level, bool hardMode, IReadOnlySet<string>? tags = null)
+    {
+        tags ??= DefaultRelicTags;
         var chosen = new List<RelicMod>();
         var families = new HashSet<int>();
         foreach (var (generation, count) in new[] { (1, 1 + Math.Max(0, extraPrefixes)), (2, 1 + Math.Max(0, extraSuffixes)) })
             for (int i = 0; i < count; i++)
             {
-                var available = RelicModPool.Where(m => m.GenerationType == generation && !chosen.Any(c => c.Hash == m.Hash)
-                    && !m.Families.Any(families.Contains)).ToArray();
-                if (available.Length == 0) break;
-                var mod = available[rng.Next(available.Length)];
+                var available = RelicModPool.Where(m => m.GenerationType == generation
+                    && (m.GameMode == 0 || m.GameMode == (hardMode ? 2 : 1))
+                    && level >= m.MinimumLevel && level <= m.MaximumLevel && !chosen.Any(c => c.Hash == m.Hash)
+                    && !m.Families.Any(families.Contains))
+                    .Select(m => (Mod: m, Weight: m.NativeMod?.WeightFor(tags) ?? 0))
+                    .Where(m => m.Weight > 0).ToArray();
+                int total = available.Sum(m => m.Weight);
+                if (total == 0) break;
+                int roll = rng.Next(total);
+                var mod = available.First(m => (roll -= m.Weight) < 0).Mod;
                 chosen.Add(mod);
                 families.UnionWith(mod.Families);
             }
@@ -220,12 +260,12 @@ public static class ExpeditionTables
     public const int ChestReadyFrames = 16;
     public const double FramesPerSecond = 30;
 
-    /// <summary>[estimate] a chest's item count: Low 1-2, Mid 2-3, High 3-4.</summary>
+    /// <summary>An excavated chest's base container drop count by tier: Low 3-5, Mid 5-8, High 8-12.</summary>
     public static (int Min, int Max) ChestItems(ChestTier tier) => tier switch
     {
-        ChestTier.Low => (1, 2),
-        ChestTier.Mid => (2, 3),
-        _ => (3, 4),
+        ChestTier.Low => (3, 5),
+        ChestTier.Mid => (5, 8),
+        _ => (8, 12),
     };
 
     /// <summary>One cell in world units (250 / 23, the client's own).</summary>
@@ -489,6 +529,7 @@ public static class ExpeditionTables
     static List<RelicMod> BuildRelicModPool()
     {
         var pool = new List<RelicMod>();
+        var nativeMods = ClientTables.TableOrEmpty("Mods");
         foreach (var r in ClientTables.TableOrEmpty("ExpeditionRelicMods"))
         {
             if (r.IntOrNull("Mod") is not int row || Items.Mods.Row(row) is not { } mod) continue;
@@ -496,7 +537,15 @@ public static class ExpeditionTables
             var values = mod.Stats.Select(s => s.Min).ToList();
             var stats = new List<(uint, int)>();
             for (int i = 0; i < mod.Stats.Count; i++) stats.Add((mod.Stats[i].Id, values[i]));
-            pool.Add(new RelicMod(mod.Id, mod.Hash, categories.Length > 0 ? categories[0] : 0, values, stats) { GenerationType = mod.GenerationType, Families = mod.Families });
+            pool.Add(new RelicMod(mod.Id, mod.Hash, categories.Length > 0 ? categories[0] : 0, values, stats)
+            {
+                GenerationType = mod.GenerationType,
+                Families = mod.Families,
+                MinimumLevel = mod.Level,
+                MaximumLevel = mod.MaxLevel,
+                GameMode = row >= 0 && row < nativeMods.Count ? nativeMods[row].IntOrNull("GameMode") ?? 0 : 0,
+                NativeMod = mod,
+            });
         }
         return pool;
     }
