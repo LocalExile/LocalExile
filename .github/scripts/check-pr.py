@@ -209,10 +209,11 @@ def get_merge_base(base, head, cwd=None):
     return run_git(["merge-base", base, head], cwd=cwd).strip()
 
 
-def get_changed_files(merge_base, head, cwd=None):
-    """Return non-renamed changed paths between merge_base and head."""
-    out = run_git(["-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", merge_base, head], cwd=cwd)
-    return [line.rstrip("\r") for line in out.splitlines() if line.strip()]
+def get_file_statuses(merge_base, head, cwd=None):
+    """Return changed path -> status, treating renames as a deletion and an addition."""
+    out = run_git(["diff", "--name-status", "-z", "--no-renames", merge_base, head], cwd=cwd)
+    fields = iter(out.split("\0"))
+    return {path: status for status, path in zip(fields, fields)}
 
 
 def get_numstat(merge_base, head, cwd=None):
@@ -325,15 +326,19 @@ def check_micro_pr(numstat_entries):
     return None
 
 
-def check_module_layer_paths(changed_paths):
-    """Hard-fail paths under Modules/ outside Modules/Core/ (past leagues and custom features belong in LocalExile-Mods)."""
-    bad = [p for p in changed_paths if p.lower().startswith("modules/") and not p.lower().startswith("modules/core/")]
+def check_module_layer_paths(file_statuses):
+    """Check new and modified module files, leaving shared build settings and removals available."""
+    bad = [
+        path for path, status in file_statuses.items()
+        if status != "D" and path.lower().startswith("modules/")
+        and not path.startswith("Modules/Core/") and path != "Modules/Directory.Build.props"
+    ]
     if not bad:
         return []
     sample = ", ".join(f"`{safe(p)}`" for p in bad[:5])
     more = f" (+{len(bad) - 5} more)" if len(bad) > 5 else ""
     return [
-        f"Invalid Modules/ path: {sample}{more}. Only `Modules/Core/` exists in this repo (PoE 3.29 parity); "
+        f"Invalid Modules/ path: {sample}{more}. Module content belongs under `Modules/Core/` (PoE 3.29 parity); "
         "past leagues and custom/QoL features belong in `LocalExile-Mods`."
     ]
 
@@ -669,10 +674,11 @@ def evaluate_pr(base, head, title, body, codeowners_path, cwd=None, labels=()):
     warnings.extend(body_warnings)
 
     merge_base = get_merge_base(base, head, cwd=cwd)
-    changed_paths = get_changed_files(merge_base, head, cwd=cwd)
+    file_statuses = get_file_statuses(merge_base, head, cwd=cwd)
+    changed_paths = list(file_statuses)
     numstat = get_numstat(merge_base, head, cwd=cwd)
 
-    errors.extend(check_module_layer_paths(changed_paths))
+    errors.extend(check_module_layer_paths(file_statuses))
     errors.extend(check_status_and_roadmap_hygiene(merge_base, head, changed_paths, cwd=cwd))
     test_errors, test_warnings = check_test_budget(merge_base, head, changed_paths, labels=labels, cwd=cwd)
     errors.extend(test_errors)

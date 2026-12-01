@@ -280,6 +280,29 @@ class GitDiffChecksTests(unittest.TestCase):
             )
             self.assertTrue(result2["ok"], result2["errors"])
 
+    def test_shared_module_build_settings_and_removing_misplaced_files(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            repo = make_repo(tmp)
+            misplaced = repo / "Modules" / "Legacy"
+            misplaced.mkdir(parents=True)
+            (misplaced / "Moved.cs").write_text("class Moved {}\n", encoding="utf-8")
+            (misplaced / "Deleted.cs").write_text("class Deleted {}\n", encoding="utf-8")
+            props = repo / "Modules" / "Directory.Build.props"
+            props.write_text("<Project />\n", encoding="utf-8")
+            run_git(repo, "add", "Modules")
+            run_git(repo, "commit", "-qm", "chore: seed legacy layout")
+            run_git(repo, "branch", "before-cleanup")
+
+            (repo / "Modules" / "Core").mkdir()
+            run_git(repo, "mv", "Modules/Legacy/Moved.cs", "Modules/Core/Moved.cs")
+            run_git(repo, "rm", "Modules/Legacy/Deleted.cs")
+            props.write_text("<Project><ItemGroup /></Project>\n", encoding="utf-8")
+            run_git(repo, "commit", "-qam", "chore: move module content and update shared settings")
+            result, _ = check_pr.evaluate_pr(
+                "before-cleanup", "feature", "chore: restore module layout", VALID_BODY, repo / ".github/CODEOWNERS", cwd=repo,
+            )
+            self.assertTrue(result["ok"], result["errors"])
+
     def test_module_layer_and_test_budget_with_label_override(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             repo = make_repo(tmp)
