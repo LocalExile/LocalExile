@@ -1700,6 +1700,10 @@ public static partial class Game
                 + helmet.EnergyShield * EquipmentInput(Stat.EvasionRatingPlusPer1HelmetEnergyShield),
             Ward = bonus.Ward + wardFromOtherDefences,
             EquipmentWard = gear.Ward,
+            ShieldWard = shieldDefence.Ward,
+            BodyWard = body.Ward,
+            HelmetWard = helmet.Ward,
+            GlovesBootsWard = gloves.Ward + boots.Ward,
             EquipmentWardPct = EquipmentInput(Stat.WardFromArmourItemPlusPct),
             Life = (int)Math.Min(int.MaxValue, (long)bonus.Life + converted.Life),
             ShieldArmour = shieldDefence.Armour + extraShieldArmour, ShieldEvasion = shieldDefence.Evasion,
@@ -1746,7 +1750,7 @@ public static partial class Game
         }
         if (EquipmentInput(Stat.BodyArmourDefencesDoubledWhileNoGemsInBodyArmour) != 0
             && Gemless(PlayerInventories.BodyArmour))
-            bonus = bonus with { DoubleBodyDefences = true, BodyWard = body.Ward };
+            bonus = bonus with { DoubleBodyDefences = true };
         List<AuraCatalog.Aura> auras;
         auras = AffectingAuras(player);
         var minionAuras = SelectMinionAuras(player, player.Id, auras, bonus.AuraEffectPct);
@@ -2105,7 +2109,7 @@ public static partial class Game
                 EvasionWhileMoving = blockDerivedDefences.EvasionWhileMoving,
             };
         }
-        if (!bonus.NoEnergyShield && pools.SpellBlockChance > 0
+        if ((!bonus.NoEnergyShield || bonus.EnergyShieldAdditiveModifiersInsteadApplyToWard) && pools.SpellBlockChance > 0
             && EquipmentInput(Stat.MaximumEnergyShieldIncreasedBySpellBlockChance) != 0)
         {
             // Vile Bastion uses the final capped spell block chance as increased maximum Energy Shield.

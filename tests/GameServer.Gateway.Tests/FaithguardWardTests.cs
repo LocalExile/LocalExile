@@ -46,8 +46,10 @@ public sealed class FaithguardWardTests
 
         sources[Stat.EnergyShieldAdditiveModifiersInsteadApplyToWard] = 1;
         var with = CharacterStats.For(SkillCatalog.ClassInfo.Witch, 1, Game.PassiveBonus(sources, default, attrs));
-        Assert.Equal(30, with.EnergyShieldPct);
-        Assert.Equal(130u, with.EnergyShield);
+        // Native 3.29.3c FUN_142531880 & FUN_14273bbb0: Faithguard zeroes combined_energy_shield_+% (including Global Defences)
+        // on ES and applies it once to Ward without double-counting Global Defences.
+        Assert.Equal(0, with.EnergyShieldPct);
+        Assert.Equal(100u, with.EnergyShield);
         Assert.Equal(240u, with.Ward);
 
         // Additive reductions to Maximum Energy Shield also transfer to Ward rather than reducing Energy Shield.
@@ -77,6 +79,8 @@ public sealed class FaithguardWardTests
             [Stat.MaximumLifeManaAndEnergyShieldPlusPct] = 15,
             [Stat.GlobalDefencesPlusPct] = 25,
             [Stat.WardPlusPct] = 10,
+            [Stat.EnergyShieldFromHelmetPlusPct] = 100,
+            [Stat.MaximumEnergyShieldFromBodyArmourPlusPct] = 50,
             [Stat.StormBladeEnergyShieldPlusPctFinal] = 20,
         };
         using var statSub = GameEvents.PlayerStatSources.Add("Game", (p, s) =>
@@ -100,23 +104,38 @@ public sealed class FaithguardWardTests
         var stats = Game.CharacterPlayerStats(player);
         int intelBonusPct = player.Pools.Intelligence / 10;
         Assert.Equal(1, stats[Stat.EnergyShieldAdditiveModifiersInsteadApplyToWard]);
-        Assert.Equal(25, player.Pools.EnergyShieldPct);
-        Assert.Equal(25, stats[Stat.MaximumEnergyShieldPlusPct]);
+        Assert.Equal(0, player.Pools.EnergyShieldPct);
+        Assert.Equal(0, stats[Stat.MaximumEnergyShieldPlusPct]);
 
-        uint baseScaledEs = (uint)Math.Round(gear.EnergyShield * 1.25m, MidpointRounding.AwayFromZero);
-        uint expectedEs = (uint)(baseScaledEs * 120L / 100);
+        // Faithguard zeroes Global Defences and slot ES% on ES while preserving local ES% and More ES.
+        uint expectedEs = (uint)((uint)gear.EnergyShield * 120L / 100);
         Assert.Equal(expectedEs, player.Pools.EnergyShield);
         Assert.Equal((int)expectedEs, stats[Stat.MaximumEnergyShield]);
 
-        uint expectedWard = WardState.Max(0, 10 + 25 + 60 + 15 + intelBonusPct, gear.Ward, 0, 0m);
+        // Faithguard's own Helmet Ward receives both redirected global ES% and Helmet ES% (100% ES from Helmet mastery).
+        uint expectedWard = WardState.Max(0, 10 + 25 + 60 + 15 + intelBonusPct + 100, gear.Ward, 0, 0m);
         Assert.Equal(expectedWard, player.Pools.Ward);
         Assert.Equal(expectedWard, player.Ward.Maximum);
         Assert.Equal((int)expectedWard, stats[Stat.Ward]);
 
+        // Vile Bastion still redirects Spell Block% to Ward under NoEnergyShield keystones (e.g. Vorana's Preparation).
+        overrides[Stat.KeystoneVoranasAdaption] = 1;
+        overrides[Stat.BaseSpellBlockPct] = 40;
+        overrides[Stat.MaximumEnergyShieldIncreasedBySpellBlockChance] = 1;
+        Game.RecomputePoolsAndSpeed(player);
+        Assert.Equal(0u, player.Pools.EnergyShield);
+        Assert.Equal(60, player.Pools.SpellBlockChance); // 40 override + 20 from Gnarled Branch implicit
+        uint expectedVileBastionWard = WardState.Max(0, 10 + 25 + 60 + 15 + intelBonusPct + 100 + player.Pools.SpellBlockChance, gear.Ward, 0, 0m);
+        Assert.Equal(expectedVileBastionWard, player.Pools.Ward);
+        Assert.Equal(expectedVileBastionWard, player.Ward.Maximum);
+
+        overrides.Remove(Stat.KeystoneVoranasAdaption);
+        overrides.Remove(Stat.BaseSpellBlockPct);
+        overrides.Remove(Stat.MaximumEnergyShieldIncreasedBySpellBlockChance);
         items.Remove(PlayerInventories.Helmet, helmSlot.Id);
         Game.RecomputePoolsAndSpeed(player);
         int restoredEsPct = 25 + 60 + 15 + player.Pools.Intelligence / 10;
-        uint restoredBaseEs = (uint)Math.Round(gear.EnergyShield * (100m + restoredEsPct) / 100m, MidpointRounding.AwayFromZero);
+        uint restoredBaseEs = (uint)Math.Round(gear.EnergyShield * (100m + restoredEsPct + 50m) / 100m, MidpointRounding.AwayFromZero);
         Assert.Equal(restoredEsPct, player.Pools.EnergyShieldPct);
         Assert.Equal((uint)(restoredBaseEs * 120L / 100), player.Pools.EnergyShield);
         Assert.Equal(0u, player.Pools.Ward);
