@@ -109,7 +109,9 @@ public static partial class Game
         }
 
         int selfShockMs = Get(Stat.ShockSelfForXMsWhenYouFocus);
-        if (selfShockMs > 0)
+        // The stats above were built before Focus's stat buff reached them: an "immune to ailments while Focused" roll
+        // already applies to the shock Focus itself causes.
+        if (selfShockMs > 0 && Get(Stat.ImmuneToStatusAilmentsWhileFocused) == 0)
             player.ElementalAilments.Inflict(PlayerElementalAilments.Kind.Shock, 15, selfShockMs / 1000.0,
                 now, Get, AreaRng(player));
     }
