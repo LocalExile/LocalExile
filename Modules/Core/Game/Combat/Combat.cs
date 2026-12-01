@@ -4739,13 +4739,23 @@ public static partial class Game
             }
             bool shapeUsesNearby = boneshatter is not null || lacerate is not null
                 || cleave is not null || reaveArc is not null || crushingFist || nearbyOnly || shockConduit;
+            bool flameDashSegment = spell && IsFlameDashEffect(effectId) && from != centre && contactTargets is null;
+            static double PointToSegmentDistance((int X, int Y) p, (int X, int Y) a, (int X, int Y) b)
+            {
+                double dx = b.X - a.X, dy = b.Y - a.Y;
+                double lenSq = dx * dx + dy * dy;
+                if (lenSq <= 0) return Dist(p, a);
+                double t = Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / lenSq, 0, 1);
+                double px = a.X + t * dx - p.X, py = a.Y + t * dy - p.Y;
+                return Math.Sqrt(px * px + py * py);
+            }
             IEnumerable<(uint Key, SpawnedMonster Value, (int X, int Y) At, double Distance)> TargetsAt((int X, int Y) c) =>
                 (contactTargets is null
                     ? (shapeUsesNearby ? player.Area.MonstersNear(c, radius) : player.Area.Monsters)
                     : contactTargets.Select(id => new KeyValuePair<uint, SpawnedMonster>(id, player.Area.Monsters.GetValueOrDefault(id)!))
                         .Where(entry => entry.Value is not null))
                 .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
-                .Select(e => (e.Key, e.Value, e.At, Distance: Dist(e.At, c)))
+                .Select(e => (e.Key, e.Value, e.At, Distance: flameDashSegment ? PointToSegmentDistance(e.At, from, c) : Dist(e.At, c)))
                 .Where(e => e.Key != excludeMonster && e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0 && e.Value.OwnerId is null
                     && (singleStrikeTarget is null || e.Key == singleStrikeTarget)
                     && (e.Distance <= reachLimit + (crushingFist ? LivingCollision.Size(e.Value) : 0)
@@ -4903,7 +4913,8 @@ public static partial class Game
             if (hexblast)
             {
                 var primary = targetId != 0 ? found.Find(entry => entry.Key == targetId)
-                    : found.OrderBy(entry => entry.Distance).ThenBy(entry => entry.Key).FirstOrDefault();
+                    : found.OrderByDescending(entry => HexblastHex(entry.Value, now) is not null)
+                        .ThenBy(entry => entry.Distance).ThenBy(entry => entry.Key).FirstOrDefault();
                 found.Clear();
                 if (primary.Value is not null)
                 {
@@ -5959,9 +5970,9 @@ public static partial class Game
                                 BleedReflected(playerStats), playerOwned: ownerContact, playerStats: playerStats,
                                 skillStats: skillStats, cursedBeforeHit: preCursed, physicalHit: physicalBleedHit) is { } cut)
                             (bled, bleedLog) = (cut, BleedingLog(id, m, critical, at));
-                        if (hex is not null)
+                        if (victim == 0 && hex is not null)
                         {
-                            if (victim == 0) hexblastExpanded = true;
+                            hexblastExpanded = true;
                             TryConsumeHexblastHex(player, id, m, hex, Stat(global::Stat.HexblastPctChanceToNotConsumeHex));
                         }
                     }
