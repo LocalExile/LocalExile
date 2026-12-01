@@ -138,7 +138,7 @@ public static partial class Game
             || !ReferenceEquals(action.Victim, meal.Monster) || !GolemCurrent(player, meal)
             || !ReaperMealEligible(meal, reaper, now, reaper.Monster.Walk.Position(now))
             || action.Ability.Effect == 12033 && (now < reaper.WrathUntil || !ReaperMealNearEnemy(player, reaper, meal, now))) return;
-        GolemDieLocked(player, meal, now);
+        GolemDieLocked(player, meal, now, canReform: false);   // eaten by the owner's Reaper, not killed
         reaper.Monster.Life = (uint)Math.Min(reaper.Monster.MaxLife, reaper.Monster.Life + reaper.Monster.MaxLife / 2L);
         reaper.WrathUntil = now + GolemStat(action.Ability.Stats, Stat.BaseSkillEffectDuration) / 1000d;
         reaper.Gear = new() { [Stat.AttackSpeedPlusPct] = 20, [Stat.BaseMovementVelocityPlusPct] = 20, [Stat.BaseSkillAreaOfEffectPlusPct] = 40, [Stat.BaseActorScalePlusPct] = 10 };

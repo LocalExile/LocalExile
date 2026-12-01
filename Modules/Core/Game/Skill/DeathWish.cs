@@ -173,7 +173,7 @@ public static partial class Game
 
             var at = minion.Walk.Position(now);
             uint minionLife = minion.MaxLife;
-            GolemDieLocked(player, fighter, now);
+            GolemDieLocked(player, fighter, now, canReform: false);   // the owner's own skill, not a kill
             detonated++;
 
             // 1. Secondary minion-life Fire explosion (19% of minion max life scaled by stageMore).

@@ -521,6 +521,14 @@ public static partial class Game
         g.Monster.Poisons.Clear();
         g.Hazards.Clear(); g.Pulses.Clear();
         g.ReviveAt = double.PositiveInfinity;
+        // Liege of the Primordial: "Summoned Golems are Resummoned # seconds after being Killed". Only a kill (canReform),
+        // only a golem of the roster, only while its owner lives; GolemsTick resummons it from the same source, in this
+        // area (a dead golem is not saved, so an area change or logout cancels it), and unsummoning, recasting or the
+        // golem limit remove it without coming here.
+        if (canReform && g.Definition.IsGolem && player.PlayerLife > 0
+            && player.Golems.All.TryGetValue(g.Id, out var rostered) && ReferenceEquals(rostered, g)
+            && GolemStat(g.Player, Stat.ReviveGolemsIfKilledByEnemiesMs) is int golemDelay and > 0)
+            g.ReviveAt = now + golemDelay / 1000d;
         // Marionette reformation also follows a lethal Infernal Legion tick or a Minion Instability explosion.
         if (canReform && g.Definition.Kind == "Spectre"
             && g.Monster.Mods.Effects[Stat.ReviveSpectreIfKilledByEnemiesMs] is int delay and > 0)

@@ -2943,7 +2943,9 @@ The Spirit chieftains are the first (section 10f).
 The timed chieftain controller still uses only its first skill. Golems have a separate controller and saved source
 intent (`GolemState`), rather than persisting their area objects. Minion commands and party buff sharing remain partial.
 A golem that dies is gone until its skill is used again, as in the game; only living golems follow the character to the
-next area.
+next area. Liege of the Primordial (`revive_golems_if_killed_by_enemies_ms`) resummons a golem killed in combat from the
+same source after the delay, in the same area while its owner lives; the owner's own skills (Death Wish, Bodyswap, a
+Reaper's meal) do not count as kills.
 Animated equipment admission respects melee/ranged variants, identification, item level and the six-socket weapon
 exclusion. Skitterbots apply scaled chill and shock and trigger placed traps and mines, rearming a mine once.
 Gem skill-id assignments live in the host too: a module-local allocator reset renumbered unchanged gems after reload,
