@@ -1,0 +1,98 @@
+using System.Collections;
+using System.Reflection;
+using System.Text.Json;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Modding;
+
+namespace GameServer.Gateway.Tests;
+
+public sealed class TempestEncounterTests
+{
+    [GameFilesFact]
+    public async Task Resplendent_contacts_share_native_typed_buffs_decay_and_clear_each_exit()
+    {
+        using var fixture = new TriggeredSummonTests.Fixture();
+        using var sources = GameEvents.PlayerStatSources.Add("Game", Game.PlayerDebuffStats);
+        MapTempests.LoadGameData();
+        var playerBuff = Assert.IsType<MapTempests.Definition>(MapTempests.PlayerBuff);
+        var monsterBuff = Assert.IsType<MapTempests.Definition>(MapTempests.MonsterBuff);
+        Assert.Equal(100, playerBuff.Stats[Stat.BaseItemFoundRarityPlusPct]);
+        Assert.Equal(0, playerBuff.Stats[Stat.BaseItemFoundQuantityPlusPct]);
+        Assert.Equal(10000, monsterBuff.Stats[Stat.FromLeagueItemQuantityPlusPctPermyriad]);
+        Assert.Equal(1000, monsterBuff.Stats[Stat.MonsterDifficultyTankinessPlusPct]);
+        var initial = MapTempests.Values(playerBuff, 0, true);
+        Assert.Equal(.67, IncomingResourceDefences.FinalTakenFactor(key => initial.GetValueOrDefault(key)), 6);
+        Assert.All(MapTempests.Values(monsterBuff, MapTempests.BuffSeconds, false), value => Assert.Equal(0, value.Value));
+        var hash = AreaTransitionCatalog.HashOf("MapWorldsStrand")!.Value;
+        uint seed = ServerLevels.PlayableSeed("MapWorldsStrand", 505, 83);
+        Assert.IsType<ServerLevels.Level>(ServerLevels.For("MapWorldsStrand", seed, 83));
+        var layout = AreaLayouts.For(hash, seed);
+        Assert.NotNull(layout.Walkable);
+        var mods = MapMods.None.WithFragmentStat(Stat.MapTempestUberRadiatingWeight, 1);
+        var instance = new InstanceState();
+        instance.OpenedWith(new("TempestOwner", new(hash, "MapWorldsStrand", "Strand", 16) { Level = 83 }, mods));
+        await using var owner = await ScarabEncounterTests.Wire.Open(instance, layout, seed);
+        await using var peer = await ScarabEncounterTests.Wire.Open(instance, layout, seed);
+        owner.Player.Walk.Teleport(layout.SpawnX, layout.SpawnY, 0);
+        peer.Player.Walk.Teleport(layout.SpawnX, layout.SpawnY, 0);
+        var opening = new MapOpening(owner.Player, [], false, new(new(hash, layout.Id, "Strand", 16), mods), "");
+        MapTempests.Opening(opening); Assert.Contains(MapTempests.Content, opening.HandledContent);
+        using var cleanup = MapTempests.CleanupOnUnload();
+        await MapTempests.Tick(owner.Player);
+        await MapTempests.Tick(peer.Player);
+        object field = ((IEnumerable)typeof(MapTempests).GetField("Fields", BindingFlags.Static | BindingFlags.NonPublic)!
+            .GetValue(null)!).Cast<object>().Select(pair => pair.GetType().GetProperty("Value")!.GetValue(pair)!)
+            .Single();
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        JsonElement Storms() => JsonSerializer.SerializeToElement(field.GetType().GetField("storms", flags)!.GetValue(field));
+        async Task Step(double now) => await (Task)field.GetType().GetMethod("Step")!.Invoke(field, [owner.Player, now])!;
+        void StopNewStorms() => field.GetType().GetField("next", flags)!.SetValue(field, double.PositiveInfinity);
+        Assert.Empty(Storms().EnumerateArray()); // The wire fixture deliberately stops its clock, so public ticks are paused.
+        await Step(0);
+        var currentStorms = Storms();
+        var storm = Assert.Single(currentStorms.EnumerateArray());
+        int x = storm.GetProperty("X").GetInt32(), y = storm.GetProperty("Y").GetInt32();
+        Assert.True(layout.WalkableFor(x, y, 1));
+        owner.Player.Walk.Teleport(x, y, 0); peer.Player.Walk.Teleport(x, y, 0);
+        var monster = new SpawnedMonster("Tempest target", new(x, y, 0), 100, 3, 10000) { Hostile = true };
+        owner.Player.Area.Monsters[700] = monster;
+        double baselineQuantity = Game.ItemQuantityFactor(owner.Player, monster);
+        StopNewStorms();
+        await Step(2.1);
+        Assert.Empty(Storms().EnumerateArray());
+        Assert.True(Game.HasPlayerDebuff(owner.Player, playerBuff.Row));
+        Assert.True(Game.HasPlayerDebuff(peer.Player, playerBuff.Row));
+        Assert.Equal(1000, monster.Effects[Stat.MonsterDifficultyTankinessPlusPct]);
+        Assert.Equal(10000, monster.Effects[Stat.FromLeagueItemQuantityPlusPctPermyriad]);
+        Assert.Equal(baselineQuantity * 2, Game.ItemQuantityFactor(owner.Player, monster), 6);
+        Assert.Equal(100, Game.CharacterPlayerStats(owner.Player).GetValueOrDefault(Stat.BaseItemFoundRarityPlusPct));
+        await Step(12.1);
+        Assert.Equal(500, monster.Effects[Stat.MonsterDifficultyTankinessPlusPct]);
+        Assert.Equal(50, Game.CharacterPlayerStats(peer.Player).GetValueOrDefault(Stat.BaseItemFoundRarityPlusPct));
+        await MapTempests.Leaving(owner.Player);
+        Assert.False(Game.HasPlayerDebuff(owner.Player, playerBuff.Row));
+        peer.Player.PlayerLife = 0;
+        await Step(12.4);
+        Assert.False(Game.HasPlayerDebuff(peer.Player, playerBuff.Row));
+        await Step(22.2);
+        Assert.DoesNotContain(MapTempests.Content, monster.TemporaryStats.Keys);
+        Assert.Equal(0, monster.Effects[Stat.MonsterDifficultyTankinessPlusPct]);
+        Assert.False(owner.Player.Area.Buffs.HasRow(700, monsterBuff.Row));
+        Assert.Equal("1", instance.ContentState[MapTempests.StateKey]);
+        owner.Player.PlayerLife = peer.Player.PlayerLife = 1000;
+        await MapTempests.Tick(owner.Player);
+        field.GetType().GetField("next", flags)!.SetValue(field, 0d);
+        await Step(24);
+        var second = Assert.Single(Storms().EnumerateArray());
+        x = second.GetProperty("X").GetInt32(); y = second.GetProperty("Y").GetInt32();
+        owner.Player.Walk.Teleport(x, y, 0); peer.Player.Walk.Teleport(x, y, 0); monster.Walk.Teleport(x, y, 0);
+        StopNewStorms(); await Step(26.1);
+        Assert.True(Game.HasPlayerDebuff(owner.Player, playerBuff.Row));
+        Assert.Contains(MapTempests.Content, monster.TemporaryStats.Keys);
+        cleanup.Dispose();
+        Assert.False(Game.HasPlayerDebuff(owner.Player, playerBuff.Row));
+        Assert.False(Game.HasPlayerDebuff(peer.Player, playerBuff.Row));
+        Assert.DoesNotContain(MapTempests.Content, monster.TemporaryStats.Keys);
+        Assert.False(owner.Player.Area.Buffs.HasRow(700, monsterBuff.Row));
+    }
+}
