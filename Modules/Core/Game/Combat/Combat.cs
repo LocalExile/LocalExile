@@ -2396,6 +2396,16 @@ public static partial class Game
             ScheduleVaalArc(player, gem, to, targetId, sequence, arcCast, swingAt ?? AreaTime(player), vaalUse, Current);
             return CompleteSupportedUse(true);
         }
+        if (vaalUse is not null && spellCastMs is int vaalFlameCast && SkillsFor(player).EffectId(gem.Effect) == VaalFlameblastEffect)
+        {
+            ScheduleVaalFlameblast(player, gem, to, sequence, vaalFlameCast, swingAt ?? AreaTime(player), vaalUse, Current);
+            return CompleteSupportedUse(true);
+        }
+        if (vaalUse is not null && spellCastMs is int vaalBlightCast && SkillsFor(player).EffectId(gem.Effect) == VaalBlightEffect)
+        {
+            ScheduleVaalBlight(player, gem, vaalBlightCast, swingAt ?? AreaTime(player), vaalUse, Current);
+            return CompleteSupportedUse(true);
+        }
         if (gem.Name is not null && vaalUse is not null && VaalImmortalCallSpell(player, gem.Effect))
         {
             var session = ProjectilesFor(player);
