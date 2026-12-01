@@ -30,6 +30,8 @@ public static partial class Game
         // Loads the relic trigger's tables now, so that no step or hit loads them in the area's frame.
         _ = RelicTriggerOf(player);
         ReconcileQueensHungerLocked(player);
+        ReconcileFeastOfFleshLocked(player);
+        ReconcileSquirmingTerrorLocked(player);
         EveryFrameAsPlayer(player, () => PlayerUpdatesCurrent(player, updates), async player =>
         {
             try
@@ -78,10 +80,13 @@ public static partial class Game
         if (!Current()) return;
         await TickEssenceInsectContacts(player);
         if (!Current()) return;
+        await TickMonsterModSkillTriggers(player);
+        if (!Current()) return;
         MinionUtilityTick(player, now);
         InfernalLegionTickLocked(player, now);
         TickEssenceAurasLocked(player, now);
         TickRemnantAurasLocked(player, now);
+        TickMinionStatBuffs(player, now);
         await GolemsTick(player, now);
         if (!Current()) return;
         await SummonsTick(player, now);
@@ -92,6 +97,7 @@ public static partial class Game
         if (!Current()) return;
         await MirageWarriorsTick(player, now);
         if (!Current()) return;
+        TickDeepwaterBarnaclesLocked(player, now);
         if (player.Companion is not null)
             using (ProjectileMutation(player))
                 if (Current() && !player.Closed && !player.LeavingArea)

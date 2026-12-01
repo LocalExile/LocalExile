@@ -285,7 +285,8 @@ public static class MonsterKits
                 int effectLevel = catalog.MaxLevelAt(effect, level);
                 double cooldown = catalog.CooldownMs(effect, effectLevel) / 1000d;
                 var built = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
-                if (use.Shape == MonsterSkillShape.Corpse && (built.Summon is not null || built.Damage.IsZero))
+                if (use.Shape == MonsterSkillShape.Corpse && (built.Summon is not null
+                    || (built.Damage.IsZero && !MonsterSkills.HasCorpseExplosionLifeDamage(catalog, effect, level))))
                     continue;
 
                 // Ensure signature travel attacks (Shield Charge, Leap Slam, Flicker Strike, Whirling Blades) have
@@ -568,18 +569,21 @@ public static class MonsterKits
             MonsterGroundSpec? ground = null;
             var shaped = BossKits.Shaped(player, variety, level, effect, attack);
             if (shaped?.Ground is { } g) ground = g;
-            else if (Get(Stat.GroundIceArtVariation) is > 0 and var iceVar && GroundKindOf("ice", iceVar) is { } iceKind)
+            else if (Get(Stat.GroundIceArtVariation) is > 0 and var iceVar && GroundKindOf("Ice", iceVar) is { } iceKind)
             {
                 double dur = Math.Max(2.0, Get(Stat.BaseSkillEffectDuration) / 1000.0);
-                ground = new("ice", iceVar, new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -15 },
-                    Math.Max(12, iceKind.ArtCells), dur);
+                var iceStats = ActionClasses.BuffStats(iceKind.BuffRow, Get);
+                iceStats.TryAdd(Stat.ActionSpeedMinusPctFromChill,
+                    Get(Stat.ChilledGroundBaseMagnitudeOverride) is > 0 and var chill ? chill : 10);
+                ground = new("Ice", iceVar, iceStats, Math.Max(12, iceKind.ArtCells), dur);
             }
-            else if (Get(Stat.GroundCausticArtVariation) is > 0 and var causticVar && GroundKindOf("caustic", causticVar) is { } causticKind)
+            else if (Get(Stat.GroundCausticArtVariation) is > 0 and var causticVar && GroundKindOf("CausticCloud", causticVar) is { } causticKind)
             {
                 double dur = Math.Max(2.0, Get(Stat.BaseSkillEffectDuration) / 1000.0);
+                var gStats = ActionClasses.BuffStats(causticKind.BuffRow, Get);
                 int dps = Get(Stat.BaseChaosDamageToDealPerMinute);
-                var gStats = dps > 0 ? new Dictionary<uint, int> { [Stat.BaseChaosDamageToDealPerMinute] = dps } : new Dictionary<uint, int>();
-                ground = new("caustic", causticVar, gStats, Math.Max(12, causticKind.ArtCells), dur);
+                if (dps > 0) gStats.TryAdd(Stat.BaseChaosDamageTakenPerMinute, dps);
+                ground = new("CausticCloud", causticVar, gStats, Math.Max(12, causticKind.ArtCells), dur);
             }
 
             double radius = shaped?.AreaRadius is > 0 and var sr ? sr

@@ -1423,11 +1423,28 @@ public static partial class Game
                     }
                     continue;
                 }
-                if (hazard.Wither && now >= hazard.Carry.GetValueOrDefault(id, double.NegativeInfinity))
+                if (hazard.Wither)
                 {
-                    ApplyWitherStacksLocked(m, 1, 4,
-                        key => key == Stat.WitheredEffectPlusPct ? GolemStat(g.Own, Stat.MinionWitheredEffectPlusPct) : 0, now);
-                    hazard.Carry[id] = now + .3;
+                    if (elapsed > 0 && m.Withered.Count > 0)
+                    {
+                        int expirePct = g.Abilities.FirstOrDefault(a => a.Effect == hazard.Effect) is { } maelstrom
+                            ? GolemStat(maelstrom.Stats, Stat.WitherExpireSpeedPlusPct) : -100;
+                        double pauseSeconds = elapsed * Math.Clamp(-expirePct / 100.0, 0, 1);
+                        if (pauseSeconds > 0)
+                        {
+                            for (int wi = 0; wi < m.Withered.Count; wi++)
+                            {
+                                var (until, pct, owner) = m.Withered[wi];
+                                if (until > from) m.Withered[wi] = (until + pauseSeconds, pct, owner);
+                            }
+                        }
+                    }
+                    if (now >= hazard.Carry.GetValueOrDefault(id, double.NegativeInfinity))
+                    {
+                        ApplyWitherStacksLocked(m, 1, 4,
+                            key => key == Stat.WitheredEffectPlusPct ? GolemStat(g.Own, Stat.MinionWitheredEffectPlusPct) : 0, now);
+                        hazard.Carry[id] = now + .3;
+                    }
                 }
                 bool elemental = DamageTypes.IsElemental(hazard.Type), chaos = hazard.Type == DamageType.Chaos;
                 double taken = Taken();

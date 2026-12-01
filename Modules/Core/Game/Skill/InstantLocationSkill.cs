@@ -114,6 +114,13 @@ public static class InstantLocationSkill
         // Compute Endpoint before clamping so diagonal OOB cursors preserve the exact ray angle sent in 0x01ce.
         if (Endpoint(from, ((uint)aim.X, (uint)aim.Y), travelDistancePct, minRange, baseMaxRange) is not { } endpoint)
             return false;
+        long maxDist = (long)baseMaxRange * (100L + travelDistancePct) / 100;
+        long maxDistSq = maxDist * maxDist;
+        bool WithinMaxRange((int X, int Y) target)
+        {
+            long dx = (long)target.X - from.X, dy = (long)target.Y - from.Y;
+            return dx * dx + dy * dy <= maxDistSq;
+        }
         var blockers = player.Blockers;
         var walkBarrier = player.Barrier;
         var sightBarrier = player.SightBarrier;
@@ -194,7 +201,7 @@ public static class InstantLocationSkill
                     {
                         if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r) continue;
                         int cx = endpoint.X + dx, cy = endpoint.Y + dy;
-                        if (!Allowed(cx, cy) || Blocked(cx, cy) || !FarEnough((cx, cy))) continue;
+                        if (!Allowed(cx, cy) || Blocked(cx, cy) || !FarEnough((cx, cy)) || !WithinMaxRange((cx, cy))) continue;
                         long distSq = (long)dx * dx + (long)dy * dy;
                         if (distSq >= bestDistSq) continue;
                         if (!ClearSightLine((cx, cy))) continue;

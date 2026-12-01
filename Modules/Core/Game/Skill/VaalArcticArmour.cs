@@ -74,6 +74,15 @@ public static partial class Game
         ClearWildSavagery(player);
         ClearInnervation(player);
         ClearShadeForm(player);
+        ClearElementalWarding(player);
+        ClearThirstForBlood(player);
+        ClearCraftedAspects(player);
+        ClearPetrificationStatue(player);
+        ClearItemWalkTriggers(player);
+        ClearItemShockedGrounds(player);
+        ClearDancingDervishes(player);
+        ClearDeepwaterItemSkills(player);
+        ClearCrucibleBoneCorpses(player);
     }
 
     internal sealed class TimedSkillBuffCleanup : IDisposable
@@ -99,6 +108,15 @@ public static partial class Game
             foreach (var (player, _) in WildSavagery) ClearWildSavagery(player);
             foreach (var (player, _) in InnervationBuffs) ClearInnervation(player);
             foreach (var (player, _) in ShadeFormStates) ClearShadeForm(player);
+            ClearAllElementalWarding();
+            ClearAllThirstForBlood();
+            ClearAllGlimpseOfEternity();
+            ClearAllCraftedAspects();
+            ClearAllPetrificationStatues();
+            ClearAllItemWalkTriggers();
+            ClearAllItemShockedGrounds();
+            ClearAllDancingDervishes();
+            ClearAllDeepwaterItemSkills();
         }
     }
 

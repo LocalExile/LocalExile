@@ -116,6 +116,7 @@ public static partial class Game
             else await RampagePulse(player, job);
         }
         await AdvanceRampageWeapons(player);
+        await AdvanceDancingDervishes(player, ProjectileWorldTime(player));
         await ExpireRampageBlinds(player);
     }
 

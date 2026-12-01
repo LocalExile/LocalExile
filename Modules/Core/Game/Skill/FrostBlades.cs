@@ -4,6 +4,12 @@ static partial class Game
 {
     internal static bool IsFrostBlades(int effect) => Skills.EffectId(effect) == "FrostBlades";
 
+    internal static bool IsFrostBladesOfKatabasis(int effect) => Skills.EffectId(effect) == "FrostBladesAltX";
+
+    internal static void PlaceFrostBladesKatabasisGroundLocked(Player player, int effect,
+        IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, (int X, int Y) at) =>
+        ProjectilesFor(player).PlaceKatabasisGround(at, effect, own, caster);
+
     static int FrostBladesReach(Player player, IReadOnlyDictionary<uint, int> stats) =>
         ActorScale.Saturate((long)PlayerStatValues(player).GetValueOrDefault(Stat.MeleeWeaponRangePlus)
             + stats.GetValueOrDefault(Stat.MeleeWeaponRangePlus));

@@ -24,6 +24,7 @@ public static partial class Game
         RetireStormbind(player, player.ChannelGeneration);
         RetireIncinerateLocked(player, player.ChannelGeneration);
         RetireFlameblastLocked(player, player.ChannelGeneration);
+        RetireDeathWishLocked(player, player.ChannelGeneration);
         int generation = ++player.ChannelGeneration;
         player.LastChannelUpdateAt = AreaTime(player);
         SetChannelSkill(player, skill, player.LastChannelUpdateAt);
@@ -49,6 +50,7 @@ public static partial class Game
             RetireDivineIre(player, started);
             RetireStormbind(player, started);
             RetireFlameblastLocked(player, started);
+            RetireDeathWishLocked(player, started);
             RetireIncinerateLocked(player, started);
             if (player.ChannelMovement.Skill != 0 && player.ChannelMovement.Skill == player.ChannelSkill)
             {
@@ -534,6 +536,7 @@ public static partial class Game
         var hand = DefaultAttackHand(player, use.Sequence);
         var weapon = HandWeapon(player, hand);
         var weaponTriggers = CaptureWeaponHitTriggers(player, use.SkillId, hand, weapon);
+        TriggerGhostCannonsOnAttackLocked(player, hand, weapon, null, m.Walk.Position(AreaTime(player)), AreaTime(player));
         var weaponContactSource = SkeletonWeaponContactSource(player, hand, weapon.LocalSources);
         string handNote = HandNote(player, hand);
         string? ordinaryProjectile = OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true));
@@ -642,7 +645,9 @@ public static partial class Game
         PhaseRunOnSkillUse(player, use.SkillId, duration);
         WitheringStepOnSkillUse(player, use.SkillId);
         SpiritBurstOnSkillUse(player, target, begun);
+        TriggerCraftedWeaponSpells(player, target, begun);
         TriggerStormCascade(player, target);
+        if (ranged && weapon.Bow) TriggerItemBowAttacksLocked(player, use.SkillId, -1, target, begun);
         TriggerVoidGazeOnSkillUse(player, target, begun);
         // As GGG does for every action but Move: the client counts unanswered actions and would ask for a resync.
         byte[][] actionRecords = [InstanceProtocol.ActionStarted(player.Id, stop.X, stop.Y, target.X, target.Y, use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId), InstanceProtocol.ActionEnded(player.Id)];
@@ -808,6 +813,7 @@ public static partial class Game
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, ownPenetration);
                 var ownRolled = GameEvents.WithOutgoingDamage(player, playerStats, m,
                     damageRoll.RollBeforeCritical(hit, AreaRng(player), criticalDoubleDamage));
+                TryConsumeHallowingFlameLocked(player, m, ref ownRolled, contactAt);
                 int defaultExertedBaseCrit = ActorScale.Saturate((long)ExertedAttackBonusCritPermyriad(defaultTotalWarcries, playerStats, ownPenetration)
                     + criticalRoll.AmbushBaseCrit);
                 int defaultCritChance = TargetStateCriticalChance(player, m, CriticalChanceOn(player, targetId,
@@ -967,6 +973,8 @@ public static partial class Game
                         RecordWeaponHitEventsLocked(player, m.PlayerHitAt, hand, weapon.ItemClass, weapon.LocalSources, critical);
                 }
                 if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, at, critical);
+                TriggerGloveEnchantsOnHitLocked(player, m, attack: true, critical, at);
+                TriggerItemElementalOnHitLocked(player, m, attack: true, critical, at, melee: weapon.Melee);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);
                 if (life == 0) RecordTinctureKill(m, TinctureKillBonusFor(player, playerStats, hand));
                 if (player.TinctureEffects.AnyEffective) TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player));
@@ -1701,7 +1709,8 @@ public static partial class Game
         var momentumTravel = player.Walk.ObserveTravel(AreaTime(player));
         var baseSkill = BaseSupportedSkill(player, skillId);
         if (SkillsFor(player).EffectId(baseSkill.Effect) is TwisterEffect or CatStealthCryEffect or KineticAnomalyEffect
-            or ThunderburstEffect or FleshrendEffect or HydrosphereTriggeredEffect or TornadoTriggeredEffect) return false;
+            or ThunderburstEffect or FleshrendEffect or HydrosphereTriggeredEffect or TornadoTriggeredEffect
+            || IsCrucibleWeaponTriggerEffect(SkillsFor(player).EffectId(baseSkill.Effect))) return false;
         if (actionToken is not null && (player.ActionCount != action || player.ElementalAilments.ActionFactor(AreaTime(player)) == 0 || player.HitRecovery.Active(AreaTime(player)))) return false;
         if (VaalArcticArmourActive(player, AreaTime(player)) && cooldownUse?.Instant != true && !locationInstant
             && !SkillsFor(player).IsInstant(baseSkill.Effect)) return false;
@@ -2019,6 +2028,16 @@ public static partial class Game
                 accepted = await TogglePetrifiedBlood(player, skillId, gem.Effect, gem.Name, reservation,
                     SupportedSkill(player, skillId).Level, SupportedSkill(player, skillId).Quality);
             }
+            else if (IsCraftedAspectEffect(effectId))
+            {
+                activated = !CraftedAspectActive(player, effectId!);
+                accepted = await ToggleCraftedAspect(player, skillId, gem.Effect, gem.Name, reservation);
+            }
+            else if (effectId == ThirstForBloodEffect)
+            {
+                activated = !ThirstForBloodActive(player);
+                accepted = await ToggleThirstForBlood(player, skillId, gem.Effect, gem.Name, reservation);
+            }
             else
             {
                 activated = effectId == "TemporalRift" || !player.Auras.ContainsKey(skillId);
@@ -2145,6 +2164,8 @@ public static partial class Game
                             });
                         if (IsFlameblast(aimedEffect))
                             BeginFlameblast(player, paymentGem, skillId, action, channelGeneration.Value, sequence, to);
+                        if (IsDeathWish(aimedEffect))
+                            BeginDeathWish(player, paymentGem, skillId, action, channelGeneration.Value, sequence);
                         if (bladeFlurry)
                             BeginBladeFlurry(player, paymentGem, skillId, action, channelGeneration.Value, sequence, to);
                         if (chargedDash)
@@ -2263,6 +2284,7 @@ public static partial class Game
             _ = RunChannel(player, skillId, gem, action, to, initialCostPaid: true);
             if (IsDivineIre(player, gem.Effect) || IsStormbind(player, gem.Effect)
                 || IsFlameblast(SkillsFor(player).EffectId(gem.Effect))
+                || IsDeathWish(SkillsFor(player).EffectId(gem.Effect))
                 || IsAimedPulseEffect(SkillsFor(player).EffectId(gem.Effect))) return CompleteSupportedUse(true);
             if (SkillsFor(player).EffectId(gem.Effect) == WitherEffect)
             {
@@ -2337,6 +2359,8 @@ public static partial class Game
                 () => Task.FromResult(ReleaseAffliction(player, SupportedSkill(player, skillId), to, TotemPlacementCurrent))));
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == ShaperMemoryEffect)
             return CompleteSupportedUse(await CastShaperMemory(player, skillId, to, Current));
+        if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == PetrificationStatueEffect)
+            return CompleteSupportedUse(await CastPetrificationStatue(player, skillId, to, Current));
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == QueensDemandEffect && spellCastMs is int queenCast)
             return CompleteSupportedUse(ScheduleQueensDemand(player, skillId, to, queenCast,
                 swingAt ?? AreaTime(player), recoveryGeneration, Current));
@@ -2491,7 +2515,11 @@ public static partial class Game
         {
             player.RecentEvents.Record("attacked", acceptedAt);
             if (activated && manualSkill is ushort attack && !IsTotemSkill(player, attack))
+            {
                 TriggerStormCascade(player, aim);
+                if (PlacedKind(SupportedSkill(player, attack)) is (false, false))
+                    TriggerItemBowAttacksLocked(player, attack, effect, aim, acceptedAt);
+            }
         }
         if (SkillsFor(player).HasType(effect, "Mark"))
             player.RecentEvents.Record("cast_a_mark_spell", acceptedAt);
@@ -2502,6 +2530,7 @@ public static partial class Game
         SpiritBurstOnSkillUse(player, aim, acceptedAt);
         TriggerCraftedWeaponSpells(player, aim, acceptedAt);
         TriggerWeaponTornado(player, effect, aim, acceptedAt);
+        TriggerCrucibleWeaponSkillsLocked(player, effect, aim, acceptedAt);
         TriggerVoidGazeOnSkillUse(player, aim, acceptedAt);
         if (!activated || manualSkill is not ushort skill) return null;
         TryTriggerShadeFormOnChestSkillUse(player, skill, acceptedAt);
@@ -3092,6 +3121,9 @@ public static partial class Game
         if (IsBaseChainHook(effectId))
             return ScheduleBaseChainHook(player, skillId, gem, to, targetId, recoveryGeneration,
                 actionToken ?? player.ActionCount, sequence, swingAt, cooldownUse, criticalRoll, cryExerted, rallyingDamage);
+        if (IsAnglingChainHook(effectId))
+            return ScheduleAnglingChainHook(player, skillId, gem, to, targetId, recoveryGeneration,
+                actionToken ?? player.ActionCount, sequence, swingAt, cooldownUse, criticalRoll, cryExerted, rallyingDamage);
         var supported = SupportedSkill(player, skillId);
         var traumaUse = channelGeneration is null ? TraumaUseFor(player, supported) : null;
         if (GatewayProjectileSkillProfiles.IsMoltenStrike(SkillsFor(player).EffectId(gem.Effect)))
@@ -3411,13 +3443,15 @@ public static partial class Game
         bool scourge = IsChannelledScourgeArrow(gem.Effect);
         var flameblast = FlameblastChannels.TryGetValue(player, out var flame)
             && flame.Skill == skillId && flame.Generation == generation && flame.Action == action ? flame : null;
+        var deathWish = DeathWishChannels.TryGetValue(player, out var dw)
+            && dw.Skill == skillId && dw.Generation == generation && dw.Action == action ? dw : null;
         var aimedPulse = ActiveAimedPulseChannel(player);
         bool blight = aimedPulse is not null && IsBlightChannel(SkillsFor(player).EffectId(gem.Effect));
         bool scorchingRay = aimedPulse is not null && IsScorchingRay(SkillsFor(player).EffectId(gem.Effect));
         int rayInterruption = player.ActionInterruptionGeneration;
         var incinerate = aimedPulse?.Incinerate;
         bool stormBurst = aimedPulse is not null && IsStormBurst(SkillsFor(player).EffectId(gem.Effect));
-        bool firstStagePaid = snipe || initialCostPaid && (flameblast is not null || scorchingRay || incinerate is not null);
+        bool firstStagePaid = snipe || initialCostPaid && (flameblast is not null || deathWish is not null || scorchingRay || incinerate is not null);
         ChargedDashChannel? dash;
         lock (LevelUpdatesFor(player).Gate) dash = CurrentChargedDash(player);
         bool OwnsChannel() => player.ChannelGeneration == generation && player.ChannelSkill == skillId && player.ActionCount == action;
@@ -3536,6 +3570,12 @@ public static partial class Game
                 if (flameblast is not null)
                 {
                     await TickFlameblast(player, flameblast, now, firstStagePaid, overheatPerThree, lycia);
+                    firstStagePaid = false;
+                    continue;
+                }
+                if (deathWish is not null)
+                {
+                    await TickDeathWish(player, deathWish, now, firstStagePaid, lycia);
                     firstStagePaid = false;
                     continue;
                 }
@@ -3680,6 +3720,7 @@ public static partial class Game
                     if (player.Connection.LockstepClient) player.LockstepSkill.Clear();
                 }
                 else if (flameblast is not null) RetireFlameblastLocked(player, generation);
+                if (deathWish is not null) RetireDeathWishLocked(player, generation);
                 if (aimedPulse is not null && AimedPulseChannels.TryGetValue(player, out var currentPulse)
                     && ReferenceEquals(aimedPulse, currentPulse))
                 {
@@ -3828,6 +3869,7 @@ public static partial class Game
             ReleaseDivineIreLocked(player, at, lycia);
             landing ??= ReleaseStormbindLocked(player, at);
             ReleaseFlameblastLocked(player, at, lycia);
+            ReleaseDeathWishLocked(player, at, lycia);
             ReleaseIncinerateLocked(player, at, lycia);
             ReleaseStormBurstLocked(player, at);
             SnipeReleasedByInput(player, at);
@@ -3870,7 +3912,8 @@ public static partial class Game
                     && !IsMovingChannel(player, paid.Effect)
                 || player.PaidChannel is { } pulsePaid && pulsePaid.Skill == skill
                     && (IsAimedPulseEffect(SkillsFor(player).EffectId(pulsePaid.Effect))
-                        || IsDivineIre(player, pulsePaid.Effect) || IsFlameblast(SkillsFor(player).EffectId(pulsePaid.Effect)))
+                        || IsDivineIre(player, pulsePaid.Effect) || IsFlameblast(SkillsFor(player).EffectId(pulsePaid.Effect))
+                        || IsDeathWish(SkillsFor(player).EffectId(pulsePaid.Effect)))
                 || now - player.LastChannelUpdateAt <= ChannelSilenceSeconds);
     }
 
@@ -4471,6 +4514,10 @@ public static partial class Game
                 CreateBladestormLocked(player, gem, admittedGem, hand, weapon, offCritical, from, to, interval,
                     sequence, now, radiusMore * chargeRadius, damageMore * hitAndAilmentMore, ruthless, cryExerted,
                     rallyingDamage, otherWarcries, criticalRoll);
+            if (retainedAttack is null && strikeIndex == 0 && IsRageVortex(effectId))
+                TryCreateRageVortexLocked(player, gem, admittedGem, hand, weapon, offCritical, from, to,
+                    SupportedAttackSeconds(player, skillId, hand), sequence, now, radiusMore * chargeRadius,
+                    damageMore * hitAndAilmentMore, ruthless, cryExerted, rallyingDamage, otherWarcries, criticalRoll);
             if (swordstorm && retainedAttack is null)
             {
                 ScheduleSwordstormLocked(player, gem, admittedGem, weapon, criticalRoll, to, sequence, now, radius, damageMore, ruthless);
@@ -5152,9 +5199,13 @@ public static partial class Game
                             : null;
                         if (ownerContact && attackContact && !capturedInputs.Secondary
                             && (weaponAttack || sourceWeapon.Melee && SkillsFor(player).IsMelee(gem.Effect)))
+                        {
                             weaponTriggers = retainedAttack is null
                                 ? CaptureWeaponHitTriggers(player, skillId, hand, sourceWeapon, offInputs is null ? null : bothOff)
                                 : retainedAttack.WeaponHitTriggers;
+                            TriggerGhostCannonsOnAttackLocked(player, hand, sourceWeapon, offInputs is null ? null : bothOff,
+                                m.Walk.Position(AreaTime(player)), AreaTime(player));
+                        }
                         if (ownerContact && weaponAttack && !capturedInputs.Secondary && retainedAttack is null)
                             bowKillTrigger = CaptureBowKillTrigger(player, sourceWeapon, playerStats);
                         if (weaponAttack && offInputs is not null)
@@ -5525,14 +5576,10 @@ public static partial class Game
                     double targetHitMore = hex is null ? 1
                         : Math.Max(0, 1 + Stat(global::Stat.HexblastHitDamagePlusPctFinalIfHexed) / 100d);
                     if (targetHitMore != 1) rolled = rolled.Scale(targetHitMore);
-                    // Hallow: an attack against an enemy affected by Hallowing Flame gains its share of physical damage as
-                    // extra fire, and removes the flame.
-                    if (!spell && m.HallowingFlameUntil > ProjectileWorldTime(player) && rolled[DamageType.Physical].Min is > 0 and var flamePhys)
-                    {
-                        double flameFire = flamePhys * m.HallowingFlamePct / 100.0;
-                        rolled = rolled.Add(DamageType.Fire, new(flameFire, flameFire));
-                        m.HallowingFlameUntil = 0;
-                    }
+                    // Hallow: an attack by another attacker against an enemy affected by Hallowing Flame gains its share
+                    // of physical damage as extra fire, and removes the flame.
+                    if (!spell)
+                        TryConsumeHallowingFlameLocked(player, m, ref rolled, ProjectileWorldTime(player));
                     if (attack)
                         rolled = WithExertedAttackDamage(rolled, skillStats, cryExerted == true, otherWarcries, rallyingDamage,
                             playerStats, ambush: retainedAttack?.AmbushExerted ?? criticalRoll.AmbushExerted);
@@ -5693,6 +5740,7 @@ public static partial class Game
                                     player.RecentEvents.Record("stunned_an_enemy", at);
                                     if (twoHandedMeleeStun)
                                         player.RecentEvents.Record(StatConditions.StunnedWithTwoHandedMeleeWeapon, at);
+                                    TriggerCrucibleBoneCorpsesOnStunLocked(player, gem.Effect, m.Walk.Position(at), at);
                                 }
                             };
                         }
@@ -5758,6 +5806,8 @@ public static partial class Game
                                 splash: true, playerStats, at);
                         if (pestilentStrike && !isSplashVictim)
                             MarkPestilentStrike(player, id, m, gem.Effect, skillStats, playerStats, at);
+                        if (IsFrostBladesOfKatabasis(gem.Effect) && !isSplashVictim)
+                            PlaceFrostBladesKatabasisGroundLocked(player, gem.Effect, admittedGem.Stats, playerStats, m.Walk.Position(at));
                         hammerTargets?.Add((id, m.Walk.Position(at)));
                         sweepKillLoot.Record(m);
                         if (ownerContact) SoulEaterHit(player, m);
@@ -5771,6 +5821,9 @@ public static partial class Game
                                         secondSweepWeaponClass, offHandLocal);
                             }
                             if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, at, critical);
+                            TriggerGloveEnchantsOnHitLocked(player, m, attack: !spell, critical, at);
+                            TriggerItemElementalOnHitLocked(player, m, attack: !spell, critical, at,
+                                melee: !spell && SkillsFor(player).IsMelee(gem.Effect));
                             if (weaponAttack && critical)
                             {
                                 ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);

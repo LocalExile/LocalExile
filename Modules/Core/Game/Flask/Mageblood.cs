@@ -97,6 +97,7 @@ public static partial class Game
         CombineUtilitySources(player.UtilityFlaskEffects.Sources(null, CharacterUtilitySource)
             .Concat(KillOnslaughtSources(player, character))
             .Concat(CatOnslaughtSources(player, character))
+            .Concat(DancingDervishOnslaughtSources(player, character))
             .Concat(ChargeOnslaughtSources(player, character))
             .Concat(LinkedPeerFlaskSources(player))
             .Concat(player.RecoveryFlaskStats.Sources(player.FlaskEffects)),
@@ -112,6 +113,7 @@ public static partial class Game
             || player.MagebloodBuffs.Values.Any(b => b.Extra is not null)
             || KillOnslaughtActiveLocked(player)
             || CatOnslaughtActiveLocked(player)
+            || DancingDervishManifested(player)
             || HasLinkedPeerOnslaught(player);
     }
 

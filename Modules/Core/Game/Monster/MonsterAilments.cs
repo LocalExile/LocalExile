@@ -463,8 +463,11 @@ public static partial class Game
 
     static double MonsterActionFactor(SpawnedMonster m, double now, bool freeze)
     {
+        if (freeze && MonsterPetrifiedByStatue(m, now)) return 0;
         double factor = freeze && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0 ? 0
-            : (1 - (m.Effects[Stat.ActionSpeedMinusPct] + m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now)) / 100.0)
+            : (1 - (m.Effects[Stat.ActionSpeedMinusPct] + PetrificationStatueGazeSlowPct(m, now)
+                + GlimpseOfEternityActionSlowPct(m, now)
+                + m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now)) / 100.0)
                 * (now < m.ReceivedActionUntil ? m.ReceivedActionFactor : 1);
         if (m.Effects[Stat.ActionSpeedIsAtMost90Pct] > 0) factor = Math.Min(factor, 0.9);
         return Math.Max(m.Effects[Stat.ActionSpeedCannotBeReducedBelowBase] > 0 || m.ReceivedActionFloor ? 1 : 0, factor);
@@ -617,6 +620,13 @@ public static partial class Game
             StealMonsterChargesOnHitLocked(player, m, now, Player(Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct), random);
             RemoveMonsterChargesOnHitLocked(player, m, now, Player(Stat.RemoveChargesOnHitPct), random);
             GameEvents.RunPlayerHitMonster(player, targetId, m, now);
+        }
+        if (!mitigated.IsZero && m.Hostile && !m.Dead && !m.Invulnerable)
+        {
+            QueueTalismanBloodWormsOnHitLocked(player, targetId, m, now, random);
+            if (playerHit && !spell && sourceSkill != 0 && ShieldWeapon(player, sourceSkill) is not null)
+                TryCreateBarnacleOnOffhandEventLocked(player, m, sourceEffect, offhandAttack: true,
+                    killingBlow: m.Life == 0 || m.Dead, now, random);
         }
         if (playerHit && critical) ArcaneSurgeOnCritLocked(player, playerStats, now, random);
         if (critical && owned && m.Hostile && !m.Invulnerable)
@@ -984,7 +994,8 @@ public static partial class Game
                 $"0x{sourceSkill:x4}: {fleeChance}% chance, {m.Effects[Stat.MonsterChanceToNotFleePct]}% not to, to {m.FleeTo}");
         }
         if (added.Count + alternate.Count == 0 || player.PlayerLife == 0) return froze;
-        if (RandomRolls.Chance(m.Effects[Stat.ReflectNonDamagingAilmentsPctChance], 100, random))
+        if ((ownHit ?? playerHit) && Player(Stat.NonDamagingAilmentsReflectedToSelf) != 0
+            || RandomRolls.Chance(m.Effects[Stat.ReflectNonDamagingAilmentsPctChance], 100, random))
         {
             // Scorch and Brittle stop no action, so they act on the player at once, even inside a sweep.
             ReflectAlternateAilmentsLocked(player, alternate, now, Player, random);

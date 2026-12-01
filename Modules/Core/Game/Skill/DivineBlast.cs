@@ -39,7 +39,7 @@ public static partial class Game
             long step = Math.Max(1, ProjectileRuntime.Time(spacing));
             var orb = new DivineBlastOrb(Player.TakeObjectId(), repeating);
             divineBlastOrbs.Add(orb);
-            Player.ProjectileObjects.Add(orb.Id);
+            Player.TrackProjectileObject(orb.Id);
             Create(orb.Id, () => Current() && divineBlastOrbs.Contains(orb)
                 ? DivineBlastEffect(orb.Id, DivineBlastOrbArt, at) : null, wake: true);
             Schedule(repeating ? start + step : end);
@@ -70,20 +70,20 @@ public static partial class Game
         void RemoveDivineBlastOrb(DivineBlastOrb orb)
         {
             if (!divineBlastOrbs.Remove(orb)) return;
-            Player.ProjectileObjects.Remove(orb.Id);
+            Player.UntrackProjectileObject(orb.Id);
             WorldRecords(orb.Id, () => [InstanceProtocol.RemoveObject(orb.Id)], remove: true);
         }
 
         void ShowDivineBlastExplosion((int X, int Y) at, int radius)
         {
             uint id = Player.TakeObjectId();
-            Player.ProjectileObjects.Add(id);
+            Player.TrackProjectileObject(id);
             divineBlastEffects.Add(id);
             Create(id, () => DivineBlastEffect(id, DivineBlastExplosionArt, at, radius), wake: true);
             Runtime.Schedule(Runtime.Now + ProjectileRuntime.Time(.75), () =>
             {
                 if (!divineBlastEffects.Remove(id)) return;
-                Player.ProjectileObjects.Remove(id);
+                Player.UntrackProjectileObject(id);
                 WorldRecords(id, () => [InstanceProtocol.RemoveObject(id)], remove: true);
             });
         }
@@ -94,7 +94,7 @@ public static partial class Game
         {
             foreach (uint id in divineBlastOrbs.Select(o => o.Id).Concat(divineBlastEffects))
             {
-                Player.ProjectileObjects.Remove(id);
+                Player.UntrackProjectileObject(id);
                 if (!Player.LeavingArea) Player.RetiredCombatObjects.Add(id);
             }
             divineBlastOrbs.Clear();

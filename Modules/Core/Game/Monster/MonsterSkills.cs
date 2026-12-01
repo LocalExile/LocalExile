@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
-using DamageType = GameServer.Core.World.DamageType;
+using GameServer.Core.World;
 using static Game;
 using static Program;
 
@@ -279,11 +279,61 @@ public static partial class MonsterSkills
         return e + f + p > 0;
     }
 
-    /// <summary>Takes the corpse and, for a skill that takes several, others within its radius: they leave the client
-    /// (0x2bd) and every corpse use. Returns where each was.</summary>
-    static async Task<List<(int X, int Y)>> Consume(Player player, uint corpseId, MonsterSkillUse use)
+    /// <summary>Whether a corpse skill derives damage from the consumed corpse's maximum life
+    /// (<c>corpse_explosion_monster_life_*</c>).</summary>
+    public static bool HasCorpseExplosionLifeDamage(SkillCatalog skills, int effect, byte level)
     {
-        List<(uint Id, string Label, (int X, int Y) At)> taken = [];
+        var stats = GolemData.Skill(skills, effect, level).Stats;
+        return stats.GetValueOrDefault(Stat.CorpseExplosionMonsterLifePct) > 0
+            || stats.GetValueOrDefault(Stat.CorpseExplosionMonsterLifePermillageFire) > 0
+            || stats.GetValueOrDefault(Stat.CorpseExplosionMonsterLifePctLightning) > 0;
+    }
+
+    /// <summary>Computes a monster corpse-detonation hit by combining the skill's base spell hit (if any) with the
+    /// corpse's <paramref name="corpseMaxLife"/> explosion share (Fire / Chaos / Lightning) scaled by
+    /// <paramref name="mods"/>.</summary>
+    internal static DamagePacket CorpseExplosionDamage(SkillCatalog skills, int effect, byte level,
+        MonsterModEffects mods, uint corpseMaxLife, DamagePacket baseDamage, int physicalToCold = 0)
+    {
+        if (corpseMaxLife == 0) return baseDamage;
+        var stats = GolemData.Skill(skills, effect, level).Stats;
+        int perMille = stats.GetValueOrDefault(Stat.CorpseExplosionMonsterLifePermillageFire);
+        double fireShare = perMille > 0 ? perMille / 1000.0
+            : Math.Max(0, stats.GetValueOrDefault(Stat.CorpseExplosionMonsterLifePct)) / 100.0;
+        double lightShare = Math.Max(0, stats.GetValueOrDefault(Stat.CorpseExplosionMonsterLifePctLightning)) / 100.0;
+        if (fireShare <= 0 && lightShare <= 0) return baseDamage;
+        var explosion = DamagePacket.Empty;
+        if (fireShare > 0)
+        {
+            double rawFire = corpseMaxLife * fireShare;
+            double toChaos = Math.Clamp(stats.GetValueOrDefault(Stat.Of("skill_fire_damage_%_to_convert_to_chaos")), 0, 100) / 100.0;
+            if (toChaos < 1.0)
+                explosion = explosion.Add(DamageType.Fire, new(rawFire * (1 - toChaos), rawFire * (1 - toChaos)));
+            if (toChaos > 0)
+                explosion = explosion.Add(DamageType.Chaos, new(rawFire * toChaos, rawFire * toChaos));
+        }
+        if (lightShare > 0)
+        {
+            double rawLight = corpseMaxLife * lightShare;
+            explosion = explosion.Add(DamageType.Lightning, new(rawLight, rawLight));
+        }
+        if (explosion.IsZero) return baseDamage;
+        var scaled = mods.Hit(explosion, level, physicalToCold);
+        if (baseDamage.IsZero) return scaled;
+        var combined = DamagePacket.Empty;
+        foreach (var type in DamageTypes.ConversionOrder)
+        {
+            var sum = baseDamage[type].Add(scaled[type]);
+            if (!sum.IsZero) combined = combined.Add(type, sum);
+        }
+        return combined;
+    }
+
+    /// <summary>Takes the corpse and, for a skill that takes several, others within its radius: they leave the client
+    /// (0x2bd) and every corpse use. Returns where each was and its maximum life.</summary>
+    static async Task<List<((int X, int Y) At, uint MaxLife)>> Consume(Player player, uint corpseId, MonsterSkillUse use)
+    {
+        List<(uint Id, string Label, (int X, int Y) At, uint MaxLife)> taken = [];
         double now = AreaTime(player);
         if (!player.Area.Monsters.TryGetValue(corpseId, out var first) || !IsCorpse(first)) return [];
         var centre = first.Walk.Position(now);
@@ -293,11 +343,11 @@ public static partial class MonsterSkills
         {
             corpse.CorpseConsumed = true;
             player.Area.Monsters.Remove(id);
-            taken.Add((id, corpse.Label, corpse.Walk.Position(now)));
+            taken.Add((id, corpse.Label, corpse.Walk.Position(now), corpse.MaxLife));
         }
-        foreach (var (id, label, _) in taken)
+        foreach (var (id, label, _, _) in taken)
             await SendWorldRemoval(player, id, $"0x02bd corpse 0x{id:x} ({label}) consumed by a monster's skill");
-        return [.. taken.Select(t => t.At)];
+        return [.. taken.Select(t => (t.At, t.MaxLife))];
     }
 
     /// <summary>A hit on the player from a point (a corpse's explosion, orb or geyser), if the player is within reach of
@@ -665,21 +715,34 @@ public static partial class MonsterSkills
         if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * (StanceContact(player, m, a, seq) ?? .6))) return;
         var corpses = await Consume(player, corpseId, use);
         if (corpses.Count == 0) return;
+        byte casterLevel = (byte)Math.Clamp((int)m.Level, 1, 100);
+        var skills = SkillsFor(player);
+        bool hasCorpseLife = a.Effect is int ceEffect && HasCorpseExplosionLifeDamage(skills, ceEffect, casterLevel);
+        MonsterAttack AttackForCorpse(uint corpseMaxLife) => hasCorpseLife && a.Effect is int eff
+            ? a with
+            {
+                Damage = CorpseExplosionDamage(skills, eff, casterLevel, m.Effects, corpseMaxLife, a.Damage, a.SkillPhysicalToCold),
+                Secondary = true,
+            }
+            : a;
         if (use.Shape == MonsterSkillShape.Travel)
         {
             m.Walk.Teleport(corpseAt.X, corpseAt.Y, AreaTime(player));
-            if (!a.Damage.IsZero) await HitFrom(player, id, m, action, seq, a, corpseAt, use.Reach);
+            var travelHit = AttackForCorpse(corpses[0].MaxLife);
+            if (!travelHit.Damage.IsZero) await HitFrom(player, id, m, action, seq, travelHit, corpseAt, use.Reach);
             return;
         }
-        if (a.Damage.IsZero) return;
+        if (a.Damage.IsZero && !hasCorpseLife) return;
         bool shots = use.Reach > use.Radius;
         for (int pulse = 0; pulse < use.Pulses; pulse++)
         {
             if (pulse > 0) await AreaDelay(player, use.PulseSeconds);
             if (player.Closed || m.Dead) return;
-            foreach (var from in corpses)
+            foreach (var (from, maxLife) in corpses)
             {
-                if (!shots) { await HitFrom(player, id, m, action, seq, a, from, use.Reach); continue; }
+                var hitAttack = AttackForCorpse(maxLife);
+                if (hitAttack.Damage.IsZero) continue;
+                if (!shots) { await HitFrom(player, id, m, action, seq, hitAttack, from, use.Reach); continue; }
                 // An orb or a projectile flies to where the player is, and hits if the player is still near it.
                 double flight = Dist(from, player.Walk.Position(AreaTime(player))) / CorpseShotSpeed;
                 var corpse = from;
@@ -687,7 +750,7 @@ public static partial class MonsterSkills
                 {
                     await AreaDelay(player, flight);
                     var playerAt = player.Walk.Position(AreaTime(player));
-                    if (Dist(corpse, playerAt) <= use.Reach) await HitFrom(player, id, m, action, seq, a, playerAt, LandingRadius);
+                    if (Dist(corpse, playerAt) <= use.Reach) await HitFrom(player, id, m, action, seq, hitAttack, playerAt, LandingRadius);
                 });
             }
         }
