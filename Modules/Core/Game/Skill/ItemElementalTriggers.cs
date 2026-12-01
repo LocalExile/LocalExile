@@ -6,11 +6,14 @@ public static partial class Game
     public const string TriggeredExplosionEffect = "TriggeredExplosion";
     public const string FireBurstOnHitEffect = "FireBurstOnHit";
     public const string IgnitionBlastEffect = "IgnitionBlast";
+    public const string BoneNovaEffect = "BoneNova";
+    public const string IcicleBurstEffect = "IcicleBurst";
 
     public static bool IsItemElementalTriggerEffect(string? effectId) =>
-        effectId is TriggeredExplosionEffect or FireBurstOnHitEffect or IgnitionBlastEffect;
+        effectId is TriggeredExplosionEffect or FireBurstOnHitEffect or IgnitionBlastEffect
+            or BoneNovaEffect or IcicleBurstEffect;
 
-    // S-419: FireBurstOnHit (Essence of Hysteria / Settlers runecraft).
+    // S-419 (FireBurstOnHit), S-421 (BoneNova on bleeding hit), S-422 (IcicleBurst on frozen hit).
     internal static int TriggerItemElementalOnHitLocked(Player player, SpawnedMonster target, bool attack,
         bool critical, double now)
     {
@@ -21,19 +24,42 @@ public static partial class Game
         var skills = SkillsFor(player);
         int triggered = 0;
         var hitAt = target.Walk.Position(now);
+        bool targetBleeding = target.Bleeds.Burning || target.Bleeds.IgnitedAt(now);
+        bool targetFrozen = target.Ailments.FrozenAtDeath(now);
         foreach (var source in GemSkillEffects(player))
         {
             if (skills.EffectId(source.Effect) is not { } effectId) continue;
-            if (effectId != FireBurstOnHitEffect) continue;
 
-            var gem = SupportedSkill(player, source.Id);
-            if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
-            int chance = gem.Stats.GetValueOrDefault(Stat.CastOnHitPct);
-            if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) continue;
-
-            if (ExecuteItemSpellBurstLocked(player, source.Id, gem, effectId, hitAt, now,
-                    extraFireFlat: 0, baseRadius: 22))
-                triggered++;
+            if (effectId == FireBurstOnHitEffect)
+            {
+                var gem = SupportedSkill(player, source.Id);
+                if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
+                int chance = gem.Stats.GetValueOrDefault(Stat.CastOnHitPct);
+                if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) continue;
+                if (ExecuteItemSpellBurstLocked(player, source.Id, gem, effectId, hitAt, now,
+                        extraFireFlat: 0, baseRadius: 22))
+                    triggered++;
+            }
+            else if (effectId == BoneNovaEffect)
+            {
+                if (!attack || !targetBleeding) continue;
+                var gem = SupportedSkill(player, source.Id);
+                if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
+                int chance = gem.Stats.GetValueOrDefault(Stat.AttackTriggerOnHittingBleedingEnemyPct);
+                if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) continue;
+                if (ExecuteItemAttackNovaLocked(player, source.Id, gem, effectId, target.ObjectId, hitAt, now))
+                    triggered++;
+            }
+            else if (effectId == IcicleBurstEffect)
+            {
+                if (!targetFrozen) continue;
+                var gem = SupportedSkill(player, source.Id);
+                if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
+                int chance = gem.Stats.GetValueOrDefault(Stat.TriggerOnHitVsFrozenEnemyPct);
+                if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) continue;
+                if (ExecuteItemAttackNovaLocked(player, source.Id, gem, effectId, target.ObjectId, hitAt, now))
+                    triggered++;
+            }
         }
         return triggered;
     }
@@ -167,6 +193,107 @@ public static partial class Game
                         accepted = accepted with { StageStarts = false };
                     }
                     CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, effectId, playerKill: true, skill: gem.Stats);
+                }
+            }
+        }
+
+        var action = InstanceProtocol.InstantAction(player.Id, skillId, centre.X, centre.Y,
+            sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
+            flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
+        session.Enqueue(() => SendWorldRecord(player, player.Id, action, $"0x01ce {effectId} triggered"));
+        return true;
+    }
+
+    static bool ExecuteItemAttackNovaLocked(Player player, ushort skillId, SupportedGem gem, string effectId,
+        uint originTargetId, (int X, int Y) centre, double now)
+    {
+        using var mutation = ProjectileMutation(player, advance: false);
+        var session = ProjectilesFor(player);
+        if (!session.Active) return false;
+
+        var cooldown = CooldownForSkill(player, skillId);
+        if (cooldown is not null)
+        {
+            if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
+                    null, true, null, skillId, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
+                    cooldownAt: now)
+                || ticket?.TryExecute(player, gem.Effect) != true)
+                return false;
+            ticket.CommitNativeUse(player, skillId, synchronizeProgress: true);
+            session.Enqueue(() => SendNativeCooldownRefresh(player));
+        }
+
+        var playerStats = CharacterPlayerStats(player);
+        var combined = MergeSkillStats(playerStats, gem.Stats);
+        int Get(uint stat) => GolemStat(combined, stat);
+        var coefficients = SkillsFor(player).DamageCoefficients(gem.Effect, gem.Level);
+        double mult = coefficients.Base > 0 ? coefficients.Base / 10000d : 1d;
+        var basePacket = WeaponFor(player).HitDamage(playerStats).Scale(mult);
+
+        if (!basePacket.IsZero)
+        {
+            var conversion = DamageStats.Conversion(combined, Stats, attack: true);
+            var modifiers = gem.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value)).ToList();
+            var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
+            var packet = PlayerHitDamage.Resolve(basePacket, Get, conversion,
+                spell: false, area: false, projectile: true, supportModifiers: modifiers, skillTypes: types);
+            if (!packet.IsZero)
+            {
+                int projCount = Math.Clamp(1 + combined.GetValueOrDefault(Stat.NumberOfAdditionalProjectiles), 1, 24);
+                const double range = 55;
+                const double rayWidth = 6;
+                var rng = AreaRng(player);
+                var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: false,
+                    elementalSkill: IsElementalSkill(player, gem.Effect));
+                var mods = HitResistMods(playerStats, gem.Stats);
+                var penetration = Penetration.Of(playerStats, Stats, spell: false, gem.Stats);
+                var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
+                int critChance = Math.Max(0, playerStats.GetValueOrDefault(Stat.MainHandCriticalStrikeChance, 500));
+
+                var nearby = player.Area.MonstersNear(centre, (int)range).ToArray();
+                var hitSet = new HashSet<uint>();
+                for (int p = 0; p < projCount; p++)
+                {
+                    double angle = Math.Tau * p / projCount;
+                    double rx = Math.Cos(angle), ry = Math.Sin(angle);
+                    uint bestId = 0;
+                    SpawnedMonster? bestMonster = null;
+                    double bestDist = double.MaxValue;
+                    for (int i = 0; i < nearby.Length; i++)
+                    {
+                        var (id, m) = nearby[i];
+                        if (id == originTargetId || hitSet.Contains(id)
+                            || m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, OwnerId: null }
+                            || MonsterAsleep(player, id) || !MonsterPresent(player, id, m))
+                            continue;
+                        var pos = m.Walk.Position(now);
+                        double dx = pos.X - centre.X, dy = pos.Y - centre.Y;
+                        double along = dx * rx + dy * ry;
+                        if (along < 0 || along > range) continue;
+                        double perp = Math.Abs(dx * ry - dy * rx);
+                        if (perp <= rayWidth + Math.Max(2, m.BodySize) && along < bestDist)
+                        {
+                            bestDist = along;
+                            bestId = id;
+                            bestMonster = m;
+                        }
+                    }
+                    if (bestMonster is null) continue;
+                    hitSet.Add(bestId);
+                    bool critical = RollCriticalStrike(player, critChance, gem.Stats, attack: true, criticalRoll, playerStats);
+                    var (damage, _, resisted, takenRules) = ResolveMonsterHit(bestMonster,
+                        packet.Roll(rng, hitRolls.DamageExtraRolls), critical: critical, attack: true, now, mods,
+                        PenetrationAgainst(player, bestId, now, penetration),
+                        hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: false);
+                    int chaos = MonsterHitChaosDamage(bestMonster, resisted, spell: false, now, damage, takenRules);
+                    if (ApplyTypedMonsterHitLocked(player, bestMonster, damage, chaos, playerStats: playerStats) is not { } accepted)
+                        continue;
+                    if (accepted.StageStarts)
+                    {
+                        CommitProjectileBossStage(session, bestId, bestMonster, session.Runtime.Now);
+                        accepted = accepted with { StageStarts = false };
+                    }
+                    CommitAcceptedHitLocked(player, bestId, bestMonster, accepted, damage, now, effectId, playerKill: true, skill: gem.Stats);
                 }
             }
         }
