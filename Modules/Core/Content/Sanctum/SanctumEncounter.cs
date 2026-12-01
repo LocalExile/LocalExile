@@ -381,12 +381,20 @@ public sealed class SanctumEncounter
     /// <summary>The area entry: a run does not survive it. No area ever gets a natural Sanctum: this module never
     /// asks the league roll for one -- the way in is the SanctumHub entry
     /// (<see cref="SanctumModule.EnterFromHub"/>).</summary>
-    public Task OnAreaGenerated(IPlayer player)
+    public async Task OnAreaGenerated(IPlayer player)
     {
         var state = For(player);
+        // The run's monsters are placed in the area that was generated; leaving it must not strand them.
+        await Clear(player, state);
+        bool wasRunning = state.Running;
+        if (wasRunning)
+        {
+            state.Running = false;
+            state.At = -1;
+            await DropGranted(player, state, "the area regenerated");
+        }
         Reset(state);
         state.Why = "the league roll gives this area no Sanctum (the row is league-only)";
-        return Task.CompletedTask;
     }
 
     /// <summary>The player leaves: the run's monsters go with it.</summary>
