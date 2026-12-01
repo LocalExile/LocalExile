@@ -157,6 +157,7 @@ public static partial class Game
         AddWitheringStepStats(player, stats);
         AddBerserkStats(player, stats);
         AddPlagueBearerStats(player, stats);
+        AddFocusAffixStats(player, stats);
         if (!SelfBuffs.TryGetValue(player, out var set)) return stats;
         double now = AreaTime(player);
         if (set.EnergyBlade is { } blade)
