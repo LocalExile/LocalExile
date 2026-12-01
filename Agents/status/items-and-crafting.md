@@ -166,6 +166,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Divine Vessels drop as the one-cell base used by the fragment stash. Both empty base types can capture
   Pantheon souls in matching Atlas maps and unlock upgrades at Sin (soul capture not checked live).
   Docs: [pantheon](../docs/game/campaign/pantheon.md).
+- Foulborn jewels (all 29), section-scoped unique roll groups (Ralakesh's Impatience and 3.29
+  Eyes of the Greatwolf), and `Can be modified while Corrupted` crafting work offline (live check pending).
 
 ## Not working yet
 
