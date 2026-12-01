@@ -507,10 +507,18 @@ public static partial class Game
                 if (replacement is not null)
                     TransferIncomingReplacementStateLocked(player, replacement.Old, probe, committed);
                 if (replacement is not null) RetireReplacementLocked(player, replacement, committed);
-                else if (player.Golems.Replacement(definition.Kind, limit) is { } old)
+                else
                 {
-                    if (!old.Monster.Dead && old.Monster.Life > 0) OwnedMinionDeathEffectsLocked(player, old, committed);
-                    RemoveGolemLocked(player, old, committed, reconcileBlessing: false);
+                    // A cast replaces a golem of its kind that waits for Liege of the Primordial's resummon.
+                    if (claimActivation)
+                        foreach (var pending in player.Golems.All.Values.Where(g => g.Monster.Dead && double.IsFinite(g.ReviveAt)
+                            && g.Definition.Kind == definition.Kind).ToArray())
+                            RemoveGolemLocked(player, pending, committed, reconcileBlessing: false);
+                    if (player.Golems.Replacement(definition.Kind, limit) is { } old)
+                    {
+                        if (!old.Monster.Dead && old.Monster.Life > 0) OwnedMinionDeathEffectsLocked(player, old, committed);
+                        RemoveGolemLocked(player, old, committed, reconcileBlessing: false);
+                    }
                 }
                 probe.SummonedAt = replacement?.SummonedAt ?? committed - (8 - remaining);
                 if (freshMeat > 0) probe.FreshMeatUntil = committed + freshMeat;
@@ -543,7 +551,7 @@ public static partial class Game
                     PresentTransferredGolemDotBuffsLocked(player, probe, committed);
                     TrackMinionRadiantFaith(player, probe);
                 }
-                if (pools.Fatal) GolemDieLocked(player, probe, committed, emitLife: false);
+                if (pools.Fatal) GolemDieLocked(player, probe, committed, emitLife: false, canReform: false);   // its own pools, not a kill
                 else ReconcileGuardianBlessingLocked(player);
             });
         if (id == 0) return 0;
@@ -690,11 +698,14 @@ public static partial class Game
         // Deadlines run at the companion cadence, independently of the slower stat-source refresh.
         List<(GolemState.Golem Golem, bool Current)> due;
         // A golem that died is gone, as in the game: its death effects once, then its body falls like a summon's and the
-        // skill has to be used again. Only one waiting to be resummoned (a finite ReviveAt) stays.
-        foreach (var ended in player.Golems.All.Values.Where(g => (g.Monster.Dead || g.Monster.Life == 0) && !double.IsFinite(g.ReviveAt)).ToArray())
+        // skill has to be used again. Only one waiting to be resummoned (a finite ReviveAt) stays, and only while its owner
+        // lives: the owner's death cancels it.
+        bool ownerAlive = player.PlayerLife > 0;
+        foreach (var ended in player.Golems.All.Values.Where(g => (g.Monster.Dead || g.Monster.Life == 0)
+            && (!double.IsFinite(g.ReviveAt) || !ownerAlive)).ToArray())
         {
             if (!ended.Monster.Dead) GolemDieLocked(player, ended, now);
-            if (double.IsFinite(ended.ReviveAt)) continue;
+            if (double.IsFinite(ended.ReviveAt) && ownerAlive) continue;
             RemoveGolemBodyLocked(player, ended, now, reconcileBlessing: true, dies: true);
             changed = true;
         }
