@@ -474,6 +474,10 @@ public static partial class Game
                 m.Aggro = m.Life > 0;
                 if (m.Life == 0)
                 {
+                    if (ReferenceEquals(set, m.Ignites) && m.LastHitBy is null
+                        && ProliferatedIgniteOwner(m, now) is { Closed: false } igniteOwner)
+                        m.LastHitBy = igniteOwner;
+                    if (ReferenceEquals(set, m.Ignites)) ClearProliferatedIgnite(m);
                     m.Dead = true;
                     CleanupDeadMonsterLocked(player.Area, id, m);
                     CollectVaalSoulAtDeathLocked(player, m);

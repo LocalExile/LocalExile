@@ -60,4 +60,85 @@ public class Batch27MinesTrapsAndSkillsTests
         Game.EssenceDrainCast(player, 0x4202, skills.EffectRow("EssenceDrainAltY"));
         Assert.False(Game.EssenceDrainCanSpread(wickedEd));
     }
+
+    [Fact]
+    public async Task Batch27_claw_crit_cold_snap_growth_channel_aim_retire_and_proliferated_ignite_work()
+    {
+        using var f = new TriggeredSummonTests.Fixture();
+        var player = f.Player;
+        player.PlayerLife = 2000;
+        var skills = Game.SkillsFor(player);
+        double now = Game.AreaTime(player);
+
+        // S-314-followup: Spectral Wolf/Tiger inherit player claw crit chance and multiplier via their implicit stats.
+        uint clawCritChance = Stat.Of("claw_critical_strike_chance_+%");
+        uint clawCritMult = Stat.Of("claw_critical_strike_multiplier_+");
+        uint applyChance = Stat.Of("modifiers_to_claw_critical_strike_chance_apply_minion_critical_strike_chance");
+        uint applyMult = Stat.Of("modifiers_to_claw_critical_strike_multiplier_apply_minion_critical_strike_multiplier");
+        var playerStats = new Dictionary<uint, int>(Game.CharacterPlayerStats(player))
+        {
+            [clawCritChance] = 80,
+            [clawCritMult] = 45,
+        };
+        var def = Game.GolemData.Find("SummonFlameGolem")!;
+        var wolf = new GolemState.Golem(0xB101, null!, def, 1)
+        {
+            Own = new Dictionary<uint, int> { [applyChance] = 1, [applyMult] = 1 },
+        };
+        var plainGolem = new GolemState.Golem(0xB102, null!, def, 1);
+        var wolfMods = Game.GolemModifiers(player, wolf, playerStats, now);
+        var plainMods = Game.GolemModifiers(player, plainGolem, playerStats, now);
+        Assert.Equal(80, wolfMods.Effects[Stat.CriticalStrikeChancePlusPct] - plainMods.Effects[Stat.CriticalStrikeChancePlusPct]);
+        Assert.Equal(45, wolfMods.Effects[Stat.BaseCriticalStrikeMultiplierPlus] - plainMods.Effects[Stat.BaseCriticalStrikeMultiplierPlus]);
+
+        // S-229-GroundTiming: Cold Snap ground grows linearly from secondary radius (start) to tertiary radius (end).
+        ushort coldSnapSkill = f.Equip(("Cold Snap", 20)).First();
+        var coldSnapGem = Game.SupportedSkill(player, coldSnapSkill);
+        int coldSnapEffect = coldSnapGem.Effect;
+        var session = Game.ProjectilesFor(player);
+        double placedAt = Game.ProjectileWorldTime(player);
+        session.PlaceColdSnapGround((coldSnapSkill, coldSnapEffect, "ColdSnap", 20, 0, 0), (100, 100), coldSnapGem, 1.0);
+        Assert.True(Game.ProjectileSession.OnOwnedChillingDamageGround(player, (112, 100), placedAt + 0.05));
+        Assert.False(Game.ProjectileSession.OnOwnedChillingDamageGround(player, (124, 100), placedAt + 0.05));
+        Assert.True(Game.ProjectileSession.OnOwnedChillingDamageGround(player, (124, 100), placedAt + 4.5));
+
+        // S-151-moving-retire: A moving channel retiring on silence stops player.Walk and clears ChannelSkill.
+        int cycloneEffect = skills.EffectRow("Cyclone");
+        player.Walk.Teleport(100, 100, now);
+        player.Walk.Order(200, 100, now);
+        player.ActionCount = 7;
+        player.ChannelSkill = 0x4302;
+        player.ChannelMovement = (0x4302, -30);
+        player.LastChannelUpdateAt = now - 5.0;
+        await Game.RunChannel(player, 0x4302, (0x4302, cycloneEffect, "Cyclone", 1, 0, 0), 7, (200, 100));
+        Assert.Equal(0, player.ChannelSkill);
+        Assert.Equal(player.Walk.Position(now), player.Walk.Position(now + 10));
+
+        // S-141: Non-moving shared channels preserve updated aim from ChannelAimedAt.
+        int tendrilEffect = skills.EffectRow("LightningTendrilsChannelled");
+        player.ActionCount = 8;
+        player.ChannelSkill = 0x4303;
+        player.ChannelMovement = default;
+        player.LastChannelUpdateAt = now;
+        player.NextChannelHitAt = now + 10;
+        int gen = player.ChannelGeneration;
+        var runTask = Game.RunChannel(player, 0x4303, (0x4303, tendrilEffect, "LightningTendrils", 1, 0, 0), 8, (120, 100));
+        Game.ChannelAimedAt(player, 145, 115, now);
+        Assert.Equal((145, 115), Game.SharedChannelHitAim(player, tendrilEffect, gen, 8, (100, 100), (120, 100)));
+        Game.ChannelReleased(player, now);
+        await runTask;
+
+        // S-294: Proliferated ignite preserves DamageTakenPct and source attribution from the spreading monster.
+        var src = new SpawnedMonster("src", new(100, 100, 1), 1000, 8, 1000) { Hostile = true, Life = 1000 };
+        var dst = new SpawnedMonster("dst", new(110, 100, 1), 1000, 8, 1000) { Hostile = true, Life = 1000 };
+        player.Area.Monsters[9101] = src;
+        player.Area.Monsters[9102] = dst;
+        src.Ignites.Add(now, 100, 4.0, aggravated: false, spread: 20, damageTakenPct: 10);
+        src.LastHitBy = player;
+        Game.MonsterAilmentChangesLocked(player, now);
+        Assert.True(Game.MonsterDamageTaken(dst, spell: false, now) > 1.05);
+        Assert.Same(player, Game.ProliferatedIgniteOwner(dst, now));
+        player.Area.Monsters.Remove(9101);
+        player.Area.Monsters.Remove(9102);
+    }
 }

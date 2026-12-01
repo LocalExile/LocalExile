@@ -256,8 +256,12 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Bane and Bane of Condemnation: independent chaos damage over time and linked Hex application. Damage and duration
   use the Hexes applied to each target. The Bane-specific buff presentation remains open.
 - Essence Drain: a surviving hit leaves a chaos damage over time that recovers life for its caster, and
-  Contagion's spread carries it. Desperation drains the caster's Life and Energy Shield while its debuff deals damage.
-  The debuff icon and Survivors support remain open.
+  Contagion's spread carries it (except Essence Drain of Wickedness). Desperation drains the caster's Life and
+  Energy Shield while its debuff deals damage. The debuff icon and Survivors support remain open.
+- Mines, traps, channels, and proliferated ignites: mine detonation enforces arming and chain radius, Multiple Traps
+  and Locus Mine use line/arc formations, Cold Snap ground expands over time, moving channels stop walking on silence
+  retirement, shared channels track updated aim, Spectral Wolf/Tiger inherit claw crit mods, Energy Blade reconciles
+  on weapon swap, and proliferated ignites preserve increased damage taken and source attribution.
 - Ice Shot damages enemies in a cone behind the impact. Ice Shot of Penetration applies two sideways cones.
 - Lightning Arrow of Electrocution applies its timed strikes to the enemy where the arrow stops.
   Docs: [11](../docs/protocol/11-skills.md) Â§10.

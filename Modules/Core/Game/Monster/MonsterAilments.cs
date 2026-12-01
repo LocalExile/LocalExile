@@ -50,7 +50,7 @@ public static partial class Game
             + (overTime ? maimTaken ?? (MaimDotTaken.TryGetValue(m, out var maim) ? maim.Strongest(now) : 0) : 0)
             + m.SpiderWebs.Taken(now)
             + (chaos ? WitheredTaken(m, now) : 0)
-            + m.Ignites.DamageTaken(now)
+            + IgniteDamageTaken(m, now)
             + PerAilmentTypeTakenPct(m, now)
             + (m.HasCurses ? m.Curses.DamageTaken(now)
                 + m.Curses.DelayedStat(Stat.EnemiesPacifiedByYouTakePlusPctDamage, now) + MaledictionPct(m, now) : 0)
@@ -406,6 +406,39 @@ public static partial class Game
         }
     }
 
+    sealed class ProliferatedIgniteState
+    {
+        public int DamageTakenPct;
+        public double Until;
+        public Player? Owner;
+    }
+
+    static readonly RuleTable<SpawnedMonster, ProliferatedIgniteState> ProliferatedIgniteInfo = new();
+
+    static int IgniteDamageTaken(SpawnedMonster m, double now) =>
+        Math.Max(m.Ignites.DamageTaken(now),
+            ProliferatedIgniteInfo.TryGetValue(m, out var spread) && now < spread.Until ? spread.DamageTakenPct : 0);
+
+    internal static Player? ProliferatedIgniteOwner(SpawnedMonster m, double now) =>
+        ProliferatedIgniteInfo.TryGetValue(m, out var spread) && now < spread.Until ? spread.Owner : null;
+
+    internal static void ClearProliferatedIgnite(SpawnedMonster m) => ProliferatedIgniteInfo.Remove(m);
+
+    static Player? IgniteSourceOwner(Player viewer, SpawnedMonster source, double now)
+    {
+        uint bestSource = 0;
+        double bestUntil = double.NegativeInfinity;
+        foreach (var (id, until) in source.SourceMarks(InflictedKeys[(int)AilmentType.Ignite]))
+            if (until >= now && until > bestUntil)
+                (bestSource, bestUntil) = (id, until);
+        if (bestSource != 0)
+        {
+            var resolved = bestSource == viewer.Id ? viewer : viewer.Instance.Player(bestSource);
+            if (resolved is { Closed: false }) return resolved;
+        }
+        return source.LastHitBy is { Closed: false } last ? last : null;
+    }
+
     /// <summary>Ignite proliferation, once per AI tick: every living hostile monster that can be ignited, within a
     /// spreading ignite's own radius (cells) of the monster it is on, a corpse included, burns with the strongest that
     /// reaches it (MonsterIgnites.Proliferated). A monster that starts burning from it gets the ignited buff. Under the
@@ -447,7 +480,21 @@ public static partial class Game
             }
             bool showing = m.Ignites.Buff is not null;
             bool started = m.Ignites.Proliferated(best, now, loot);
-            if (fromMonster is not null && best is { } spread) ProliferatedMarksLocked(fromMonster, m, AilmentType.Ignite, spread.Until);
+            if (fromMonster is not null && best is { } spread)
+            {
+                ProliferatedMarksLocked(fromMonster, m, AilmentType.Ignite, spread.Until);
+                int spreadTaken = fromMonster.Ignites.DamageTaken(now);
+                var spreadOwner = IgniteSourceOwner(player, fromMonster, now);
+                if (spreadTaken > 0 || spreadOwner is not null)
+                {
+                    var info = ProliferatedIgniteInfo.GetOrCreateValue(m);
+                    info.DamageTakenPct = spreadTaken;
+                    info.Until = spread.Until;
+                    info.Owner = spreadOwner;
+                }
+                else ProliferatedIgniteInfo.Remove(m);
+            }
+            else ProliferatedIgniteInfo.Remove(m);
             if (!started || showing) continue;
             player.Area.ActiveIgniteMonsters.Add(id);
             string log = $"monster 0x{id:x} ({m.Label}) ignited by proliferation from 0x{from:x}: {best!.Value.Dps:0.#}/s for {best.Value.Until - now:0.##} s";

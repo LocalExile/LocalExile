@@ -1618,6 +1618,7 @@ public static partial class Game
             if (beginAction) player.Walk.Order(from.X, from.Y, acceptedAt);
             player.Walk.Teleport(to.X, to.Y, acceptedAt);
             PhaseRunOnSkillUse(player, skillId);
+            WitheringStepOnSkillUse(player, skillId);
             RecordAcceptedGemUseAt(player, effect, to, acceptedAt, manualSkill: skillId);
             if (player.ProjectileRuntime is { Active: true } stormRuntime) stormRuntime.StormOrbOnLightningUse(effect, acceptedAt);
             if (CastingSpell(player, effect) && !SkillsFor(player).IsInstant(effect))
@@ -1913,19 +1914,31 @@ public static partial class Game
         if (gem.Name is not null && BannerAuraRow(SkillsFor(player).EffectId(gem.Effect)) != 0)
         {
             var (accepted, activated) = await ToggleBanner(player, skillId, Current);
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
+            if (accepted)
+            {
+                if (activated) { PhaseRunOnSkillUse(player, skillId); WitheringStepOnSkillUse(player, skillId); }
+                RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
+            }
             return accepted;
         }
         if (gem.Name is not null && CooldownTriggerController(SkillsFor(player).EffectId(gem.Effect)) != 0)
         {
             var (accepted, activated) = await ToggleCooldownTrigger(player, skillId, Current);
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
+            if (accepted)
+            {
+                if (activated) { PhaseRunOnSkillUse(player, skillId); WitheringStepOnSkillUse(player, skillId); }
+                RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
+            }
             return accepted;
         }
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == ApproachingFlamesEffect)
         {
             var (accepted, activated) = await ToggleApproachingFlames(player, skillId, Current);
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
+            if (accepted)
+            {
+                if (activated) { PhaseRunOnSkillUse(player, skillId); WitheringStepOnSkillUse(player, skillId); }
+                RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
+            }
             return accepted;
         }
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == UnhingeEffect)
@@ -1933,7 +1946,11 @@ public static partial class Game
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == MadnessEffect)
         {
             var (accepted, activated) = await ToggleMadnessWithActivation(player, skillId, gem.Effect, Current, cooldownUse);
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
+            if (accepted)
+            {
+                if (activated) { PhaseRunOnSkillUse(player, skillId); WitheringStepOnSkillUse(player, skillId); }
+                RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
+            }
             return accepted;
         }
         // An attack gem swings with the weapon's attack time, like the default attack (see Attack): while the button is held
@@ -2025,7 +2042,11 @@ public static partial class Game
                 accepted = await ToggleAura(player, skillId, gem.Effect, gem.Name, reservation,
                     SupportedSkill(player, skillId).Level, SupportedSkill(player, skillId).Quality);
             }
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
+            if (accepted)
+            {
+                if (activated) { PhaseRunOnSkillUse(player, skillId); WitheringStepOnSkillUse(player, skillId); }
+                RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
+            }
             return accepted;
         }
         (int X, int Y) dashFrom = default, dashTo = default;
@@ -2717,6 +2738,7 @@ public static partial class Game
                         });
                     }
                     PhaseRunOnSkillUse(player, skillId);
+                    WitheringStepOnSkillUse(player, skillId);
                     accepted = true;
                     RecordAcceptedGemUseAt(player, gem.Effect, to, acceptedAt, manualSkill: skillId);
                     return PlayerInstantAction(player, skillId, rawAim, monsterTarget ? targetObjectId : null);
@@ -3373,6 +3395,16 @@ public static partial class Game
 
     sealed class ChannelEndTracker { public int FinishedGeneration = -1; }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, ChannelEndTracker> ChannelEnds = new();
+    sealed class ChannelAimState { public int Generation; public int Action; public (int X, int Y) Aim; public bool HasAim; }
+    static readonly RuleTable<Player, ChannelAimState> SharedChannelAims = new();
+
+    internal static (int X, int Y) SharedChannelHitAim(Player player, int effect, int generation, int action,
+        (int X, int Y) fallback, (int X, int Y) initialAim) =>
+        IsMovingChannel(player, effect)
+            ? fallback
+            : SharedChannelAims.TryGetValue(player, out var currentAim)
+                && currentAim.Generation == generation && currentAim.Action == action && currentAim.HasAim
+                ? currentAim.Aim : initialAim != default ? initialAim : fallback;
 
     public static Task EmitPredictiveChannelFinished(Player player, int generation, ushort sequence) =>
         EmitPredictiveChannelFinished(player, generation, sequence, null);
@@ -3401,6 +3433,14 @@ public static partial class Game
         int generation = player.ChannelGeneration;
         ushort channelSequence = player.ChannelSkillSequence;
         double channelStarted = AreaTime(player);
+        lock (LevelUpdatesFor(player).Gate)
+        {
+            var aimState = SharedChannelAims.GetOrCreateValue(player);
+            aimState.Generation = generation;
+            aimState.Action = action;
+            aimState.Aim = initialAim;
+            aimState.HasAim = initialAim != default;
+        }
         var paymentAtStart = player.PaidChannel;
         var lycia = initialCostPaid ? StartLyciaChannel(player, skillId, gem.Effect, action, generation, initialAim, channelStarted) : null;
         bool Running() => ChannelCurrent(player, skillId, action, generation);
@@ -3645,7 +3685,8 @@ public static partial class Game
                     continue;
                 }
                 var at = player.Walk.Position(AreaTime(player));
-                await AreaSkillHitForUse(null, player, skillId, gem, at, at,
+                var hitAim = SharedChannelHitAim(player, gem.Effect, generation, action, at, initialAim);
+                await AreaSkillHitForUse(null, player, skillId, gem, at, hitAim,
                     immediate: true, sequence: player.ChannelSkillSequence, actionToken: action, channelGeneration: generation,
                     damageMore: focusedMore,
                     hitAndAilmentMore: lycia?.Pact.DamageMore ?? 1);
@@ -3671,6 +3712,20 @@ public static partial class Game
                     player.PaidChannel = null;
                 if (ChannelHitSupports.TryGetValue(player, out var support) && support.Generation == generation)
                     ChannelHitSupports.Remove(player);
+                if (SharedChannelAims.TryGetValue(player, out var trackedAim) && trackedAim.Generation == generation)
+                    SharedChannelAims.Remove(player);
+                if (OwnsChannel())
+                {
+                    double endedAt = AreaTime(player);
+                    if (player.ChannelMovement.Skill != 0 && player.ChannelMovement.Skill == player.ChannelSkill)
+                    {
+                        var (x, y) = player.Walk.Position(endedAt);
+                        player.Walk.Order(x, y, endedAt);
+                    }
+                    SetChannelSkill(player, 0, endedAt);
+                    player.ChannelGeneration++;
+                    MarkPlayerStats(player, PlayerStatStep.Sources);
+                }
                 if (SkillsFor(player).EffectId(gem.Effect) == WitherEffect
                     && WitherChannels.TryGetValue(player, out var wither) && wither.Generation == generation)
                     WitherChannels.Remove(player);
@@ -3725,6 +3780,12 @@ public static partial class Game
 
     static bool ApplyChannelAim(Player player, int x, int y, double at)
     {
+        if (SharedChannelAims.TryGetValue(player, out var sharedAim)
+            && sharedAim.Generation == player.ChannelGeneration && sharedAim.Action == player.ActionCount)
+        {
+            sharedAim.Aim = (x, y);
+            sharedAim.HasAim = true;
+        }
         bool dashAimed = AimChargedDash(player, (x, y), at);
         AimChannelTriggers(player, (x, y));
         if (player.ProjectileRuntime is ProjectileSession { LyciaChannel: { } lycia }

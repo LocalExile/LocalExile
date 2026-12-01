@@ -15,6 +15,10 @@ public static partial class Game
     const uint FreshMeatDurationPercent = Stat.SupportRecentMinionsEffectDurationIsPctSummonDuration;
     const uint WakenedFuryChance = Stat.SupportRecentMinionsAdditionalCriticalStrikeChanceFromWakenedFury;
     const uint WakenedFuryMultiplier = Stat.SupportRecentMinionsAdditionalCriticalStrikeMultiplierFromWakenedFury;
+    static readonly uint ClawCriticalStrikeChancePlusPct = Stat.Of("claw_critical_strike_chance_+%");
+    static readonly uint ClawCriticalStrikeMultiplierPlus = Stat.Of("claw_critical_strike_multiplier_+");
+    static readonly uint ClawCritChanceAppliesToMinion = Stat.Of("modifiers_to_claw_critical_strike_chance_apply_minion_critical_strike_chance");
+    static readonly uint ClawCritMultiplierAppliesToMinion = Stat.Of("modifiers_to_claw_critical_strike_multiplier_apply_minion_critical_strike_multiplier");
     static readonly DamageType[] AvatarOfFireConversionSources = [DamageType.Physical, DamageType.Cold, DamageType.Lightning];
 
     static double FreshMeatSeconds(IReadOnlyDictionary<uint, int> own, double summonSeconds)
@@ -159,6 +163,10 @@ public static partial class Game
         {
             if (value != 0) values[stat] = ActorScale.Saturate((long)values.GetValueOrDefault(stat) + value);
         }
+        if (GolemStat(golem.Own, ClawCritChanceAppliesToMinion) != 0)
+            AddStat(Stat.CriticalStrikeChancePlusPct, GolemStat(playerStats, ClawCriticalStrikeChancePlusPct));
+        if (GolemStat(golem.Own, ClawCritMultiplierAppliesToMinion) != 0)
+            AddStat(Stat.BaseCriticalStrikeMultiplierPlus, GolemStat(playerStats, ClawCriticalStrikeMultiplierPlus));
         AddStat(Stat.BaseSkillAreaOfEffectPlusPct, PlaguebringerArea(player, playerStats, now));
         int helmetPhysical = MinionPhysicalFromHelmet(player, playerStats);
         AddStat(Stat.GlobalMinimumAddedPhysicalDamage, helmetPhysical);

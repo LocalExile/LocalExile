@@ -59,7 +59,7 @@ public static partial class Game
             var nearest = area.MonstersNear(trap.At, field.Radius)
                 .Where(entry => DamageGroundTarget(entry.Value) && !entry.Value.Asleep && !entry.Value.WorldHidden)
                 .Select(entry => (Entry: entry, Position: entry.Value.Walk.Position(at)))
-                .Where(target => GroundCoversPoint(field, Vector(target.Position))
+                .Where(target => GroundCoversPoint(field, Vector(target.Position), ProjectileRuntime.Time(at))
                     && MeleeArcSight(owner, trap.At, target.Position))
                 .OrderBy(target => Dist(target.Position, trap.At)).ThenBy(target => target.Entry.Key)
                 .Take(links.Limit).Select(target => target.Entry).ToList();
