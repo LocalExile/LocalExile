@@ -49,9 +49,6 @@ public sealed class SanctumRun
     public bool AegisBroken { get; set; }
     public double LastResolveLossAt { get; set; } = -100;
 
-    /// <summary>True until the player loses any Resolve or Inspiration from an enemy hit or trap (for The Original Scripture).</summary>
-    public bool NoHitIntact { get; set; } = true;
-
     /// <summary>Aureus coins carried in this run.</summary>
     public int Aureus { get; set; }
 
@@ -354,7 +351,6 @@ public sealed class SanctumRun
             MaxResolve = maxResolve,
             Resolve = maxResolve,
             Inspiration = startingInspiration,
-            NoHitIntact = true,
             Aureus = Math.Max(0, altarBonuses.StartingAureus),
             ActiveUniqueRelic = uniqueRelicName,
             AltarBonuses = altarBonuses,

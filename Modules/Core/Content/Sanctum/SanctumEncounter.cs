@@ -1536,7 +1536,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         run.Resolve = 0;
         run.Failed = true;
         run.Active = false;
-        run.NoHitIntact = false;
         SaveRun(player, run);
         if (SanctumTables.SanctumRulesRow is { } row)
             await SanctumWire.SendResolve(player, row, 0, run.MaxResolve, 0);
@@ -1734,22 +1733,21 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         for (int i = 0; i < relicCount; i++)
             await DropRolledRelic(player, at, run.AreaLevel, rng, "Lycia Sanctum Relic");
 
-        if (SanctumRelics.RollLyciaUniqueRelic(run.AreaLevel, rng) is { } uniqueRelic)
-            await DropGroundItem(player, at, uniqueRelic, "Lycia Unique Relic");
+        // Retail: always one Unique Relic; Relic quantity on the altar can add another.
+        int uniqueRelics = 1 + (rng.Next(100) < run.Relics.IncreasedRelicQuantityPct ? 1 : 0);
+        for (int i = 0; i < uniqueRelics; i++)
+            if (SanctumRelics.RollLyciaUniqueRelic(run.AreaLevel, rng) is { } uniqueRelic)
+                await DropGroundItem(player, at, uniqueRelic, "Lycia Unique Relic");
 
-        if (SanctumRelics.RollLyciaUniqueEquipment(rng) is { } bossUnique)
-            await DropGroundItem(player, at, bossUnique, "Lycia Boss Unique");
-
-        if (run.IsOriginalScriptureRun && run.NoHitIntact)
-        {
-            if (SanctumRelics.CreateNamedUnique(SanctumTables.OriginalSinName, rng) is { } originalSin)
-            {
-                await DropGroundItem(player, at, originalSin, "Original Sin (The Original Scripture No-Hit Reward)");
-                await Send(player, InstanceChat.ChatLine(
-                    "[Sanctum] FLAWLESS NO-HIT VICTORY! The Original Scripture has been fulfilled — Original Sin has dropped!"),
-                    "Sanctum Original Sin drop");
-            }
-        }
+        // The boss uniques (Sandstorm Visage, Eternal Damnation, ...) and extra tomes come only from the run's Unique Relic.
+        var relicMods = SanctumRelics.ActiveRelicMods(run);
+        foreach (var (mod, unique, minLevel) in SanctumTables.LyciaRelicUniqueDrops)
+            if (relicMods.Contains(mod) && run.AreaLevel >= minLevel && SanctumRelics.CreateNamedUnique(unique, rng) is { } relicUnique)
+                await DropGroundItem(player, at, relicUnique, $"Lycia {unique} ({run.ActiveUniqueRelic})");
+        foreach (var (mod, tomes) in SanctumTables.LyciaRelicTomeDrops)
+            if (relicMods.Contains(mod) && Items.Find(SanctumTables.ForbiddenTomeBaseId) is { Supported: true } tomeBase)
+                for (int i = 0; i < tomes; i++)
+                    await DropGroundItem(player, at, ItemCatalog.Create(tomeBase), $"Lycia Forbidden Tome ({run.ActiveUniqueRelic})");
 
         var p1 = session.Spots.RewardReturnPortalSpot is { } rp
             ? player.Layout.Near((rp.X, rp.Y))
@@ -2219,53 +2217,48 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         {
             case SanctumTables.RewardFountain:
                 if (session.RewardUsed) { await Send(player, InstanceChat.ChatLine("[Sanctum] This Healing Fountain is already dry."), "Sanctum fountain dry"); return; }
-                if (!SpendAureus(run, 5)) { await Send(player, InstanceChat.ChatLine("[Sanctum] Healing Fountain requires 5 Aureus."), "Sanctum fountain cost"); return; }
                 session.RewardUsed = true;
                 int healed = SanctumCombat.RestoreResolve(run, (int)Math.Round(run.MaxResolve * 0.25));
                 SaveRun(player, run);
                 await SanctumWire.SyncCombatHud(player, run);
-                await Send(player, InstanceChat.ChatLine($"[Healing Fountain] Spent 5 Aureus -> Restored +{healed} Resolve ({run.Resolve}/{run.MaxResolve}){RecoveryNote(run, healed)}."), "Sanctum healing fountain");
+                await Send(player, InstanceChat.ChatLine($"[Healing Fountain] Restored +{healed} Resolve ({run.Resolve}/{run.MaxResolve}){RecoveryNote(run, healed)}."), "Sanctum healing fountain");
                 break;
 
             case SanctumTables.RewardCurseFountain:
                 if (session.RewardUsed) { await Send(player, InstanceChat.ChatLine("[Sanctum] This Afflicted Fountain is already dry."), "Sanctum fountain dry"); return; }
-                if (!SpendAureus(run, 5)) { await Send(player, InstanceChat.ChatLine("[Sanctum] Afflicted Fountain requires 5 Aureus."), "Sanctum fountain cost"); return; }
                 session.RewardUsed = true;
                 int curseHealed = SanctumCombat.RestoreResolve(run, (int)Math.Round(run.MaxResolve * 0.50));
                 var cursed = GrantTracked(run, SanctumTables.MinorAfflictions, rng);
                 SaveRun(player, run);
                 await SanctumWire.SyncCombatHud(player, run);
                 await Send(player, InstanceChat.ChatLine(
-                    $"[Afflicted Fountain] Spent 5 Aureus -> Restored +{curseHealed} Resolve ({run.Resolve}/{run.MaxResolve}){RecoveryNote(run, curseHealed)}" +
+                    $"[Afflicted Fountain] Restored +{curseHealed} Resolve ({run.Resolve}/{run.MaxResolve}){RecoveryNote(run, curseHealed)}" +
                     (cursed.Count > 0 ? ". " + DescribeGained(cursed) : ".")), "Sanctum afflicted fountain");
                 break;
 
             case SanctumTables.RewardBoonFountain:
                 if (session.RewardUsed) { await Send(player, InstanceChat.ChatLine("[Sanctum] This Benevolent Fountain is already dry."), "Sanctum fountain dry"); return; }
-                int boonCost = SanctumCombat.ScaleMerchantPrice(run, 150);
-                // Unassuming Brick / Tight Choker: no Boon to give, so nothing is taken.
+                // Unassuming Brick / Tight Choker: no Boon to give, so the fountain stays for later.
                 if (BoonBlocker(run) is { } blocker) { await Send(player, InstanceChat.ChatLine($"[Sanctum] You cannot gain any more Boons ({blocker})."), "Sanctum fountain blocked"); return; }
-                if (!SpendAureus(run, boonCost)) { await Send(player, InstanceChat.ChatLine($"[Sanctum] Benevolent Fountain requires {boonCost} Aureus (you have {run.Aureus})."), "Sanctum fountain cost"); return; }
                 session.RewardUsed = true;
                 var blessed = GrantTracked(run, SanctumTables.MinorBoons, rng);
                 SaveRun(player, run);
                 await SanctumWire.SyncCombatHud(player, run);
                 await Send(player, InstanceChat.ChatLine(
-                    $"[Benevolent Fountain] Spent {boonCost} Aureus -> " + (blessed.Count > 0 ? DescribeGained(blessed) : "No Boon left to gain.")), "Sanctum benevolent fountain");
+                    "[Benevolent Fountain] " + (blessed.Count > 0 ? DescribeGained(blessed) : "No Boon left to gain.")), "Sanctum benevolent fountain");
                 break;
 
             case SanctumTables.RewardRainbowFountain:
                 if (session.RewardUsed) { await Send(player, InstanceChat.ChatLine("[Sanctum] This Radiant Fountain is already dry."), "Sanctum fountain dry"); return; }
-                if (!SpendAureus(run, 5)) { await Send(player, InstanceChat.ChatLine("[Sanctum] Radiant Fountain requires 5 Aureus."), "Sanctum fountain cost"); return; }
                 session.RewardUsed = true;
-                int fullHeal = SanctumCombat.RestoreResolve(run, run.MaxResolve);
+                int inspired = SanctumCombat.GainInspiration(run, 200);
                 var removedAff = RemoveRandomAffliction(run, rng);
                 var radiant = GrantTracked(run, SanctumTables.MinorBoons, rng);
                 SaveRun(player, run);
                 await SanctumWire.SyncCombatHud(player, run);
                 if (removedAff is not null && rRow is { } rr4) await SanctumWire.SendRemoveEffect(player, rr4, removedAff.Row, showToast: true);
                 await Send(player, InstanceChat.ChatLine(
-                    $"[Radiant Fountain] Spent 5 Aureus -> Restored +{fullHeal} Resolve ({run.Resolve}/{run.MaxResolve}){RecoveryNote(run, fullHeal)}" +
+                    $"[Radiant Fountain] +{inspired} Inspiration ({run.Inspiration})" +
                     (removedAff is not null ? $", cleansed Affliction '{removedAff.Name}'" : "") +
                     (radiant.Count > 0 ? ". " + DescribeGained(radiant) : BoonBlocker(run) is { } radBlock ? $". No Boon ({radBlock})." : ".")), "Sanctum radiant fountain");
                 break;
@@ -2585,13 +2578,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         }
         offers.Clear();
         await Send(player, InstanceChat.ChatLine($"[Sanctum] Claimed {dropped} {label} deferred reward(s)!"), "Sanctum chest claimed");
-    }
-
-    static bool SpendAureus(SanctumRun run, int cost)
-    {
-        if (run.Aureus < cost) return false;
-        run.Aureus -= cost;
-        return true;
     }
 
     static SanctumTables.PersistentEffectInfo? PickUnowned(SanctumRun run, IReadOnlyList<SanctumTables.PersistentEffectInfo> pool, Random rng)

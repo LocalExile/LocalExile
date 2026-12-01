@@ -99,18 +99,11 @@ public static class SanctumRelics
         return CreateNamedUnique(pool[0].Name, rng);
     }
 
-    /// <summary>Rolls a Lycia boss unique equipment item (Eternal Damnation, Sandstorm Visage, or The Balance of Terror).</summary>
-    public static Item? RollLyciaUniqueEquipment(Random rng)
-    {
-        int total = SanctumTables.LyciaUniqueEquipmentPool.Sum(e => e.Weight);
-        int pick = rng.Next(total);
-        foreach (var entry in SanctumTables.LyciaUniqueEquipmentPool)
-        {
-            if ((pick -= entry.Weight) < 0)
-                return CreateNamedUnique(entry.Name, rng);
-        }
-        return null;
-    }
+    /// <summary>The mod Ids of the run's Unique Relic (its catalog definition), empty without one.</summary>
+    public static string[] ActiveRelicMods(SanctumRun run) =>
+        run.ActiveUniqueRelic is { } name
+            && Uniques.All.FirstOrDefault(u => u.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } def
+            ? def.Mods : [];
 
     /// <summary>
     /// Scans the player's Relic Altar (its relic and special relic slots; never the backpack) for Sanctum Relics and Unique Relics,

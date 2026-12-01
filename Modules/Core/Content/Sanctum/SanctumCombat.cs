@@ -147,7 +147,6 @@ public static class SanctumCombat
 
         if (inspAbsorbed > 0 || resolveLoss > 0)
         {
-            run.NoHitIntact = false;
             run.LostResolveThisRoom = true;
         }
 
@@ -183,7 +182,6 @@ public static class SanctumCombat
         if (damage > 0) run.LastResolveLossAt = now;
         if (inspAbsorbed > 0 || damage > 0)
         {
-            run.NoHitIntact = false;
             run.LostResolveThisRoom = true;
         }
 

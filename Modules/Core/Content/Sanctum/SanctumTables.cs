@@ -247,28 +247,41 @@ public static class SanctumTables
         "Metadata/Items/Relics/SanctumRelic4x1", // Papyrus Relic (4x1)
     ];
 
-    /// <summary>Unique Relics dropped by Lycia, Herald of the Scourge (including The Original Scripture at ilvl 81+).</summary>
+    /// <summary>Lycia, Herald of the Scourge's guaranteed Unique Relic: weight in tenths of a percent and the area level it
+    /// needs (PoE Wiki "Lycia" drops, estimated over 4,042 kills, 3.25–3.28).</summary>
     public static readonly (string Name, int MinAreaLevel, int Weight)[] LyciaUniqueRelicPool =
     [
-        ("The Broken Censer", 68, 22),
-        ("The First Crest", 68, 22),
-        ("The Night Lamp", 68, 18),
-        ("The Second Sacrament", 68, 18),
-        ("The Gilded Chalice", 75, 14),
-        ("The Hour of Divinity", 78, 10),
-        ("The Original Scripture", 81, 4),
+        ("The First Crest", 68, 270),
+        ("The Night Lamp", 68, 230),
+        ("The Blood of Innocence", 68, 225),
+        ("The Hour of Divinity", 68, 80),
+        ("The Chains of Castigation", 68, 15),
+        ("The Broken Censer", 70, 95),
+        ("The Gilded Chalice", 70, 40),
+        ("The Power and the Promise", 75, 35),
+        ("The Second Sacrament", 80, 10),
+        ("The Original Scripture", 80, 1),
     ];
 
-    /// <summary>Lycia boss unique equipment drops (3.29).</summary>
-    public static readonly (string Name, int Weight)[] LyciaUniqueEquipmentPool =
+    /// <summary>Lycia's extra drops that only a Unique Relic's <c>map_lycia2_drop_additional_*</c> mod grants (the relic's
+    /// mod Id, the unique and the area level it needs; same wiki table). Nothing else drops these.</summary>
+    public static readonly (string RelicMod, string Unique, int MinAreaLevel)[] LyciaRelicUniqueDrops =
     [
-        ("Eternal Damnation", 35),
-        ("Sandstorm Visage", 30),
-        ("The Balance of Terror", 35),
+        ("SanctumUniqueRelicBalanceOfTerror", "The Balance of Terror", 68),
+        ("SanctumUniqueRelicSandstormVisage", "Sandstorm Visage", 75),
+        ("SanctumUniqueRelicEternalDamnation", "Eternal Damnation", 68),
+        ("SanctumUniqueRelicWindsOfFate", "The Winds of Fate", 83),
+        ("SanctumUniqueRelicOriginalSin", "Original Sin", 83),
+    ];
+
+    /// <summary>The Night Lamp / The Broken Censer: <c>map_lycia2_drop_additional_sanctum_key</c> extra Forbidden Tomes.</summary>
+    public static readonly (string RelicMod, int Tomes)[] LyciaRelicTomeDrops =
+    [
+        ("SanctumUniqueRelicAdditionalSanctumKey1", 1),
+        ("SanctumUniqueRelicAdditionalSanctumKey2", 2),
     ];
 
     public const string OriginalScriptureName = "The Original Scripture";
-    public const string OriginalSinName = "Original Sin";
 
     // Floor bosses (3.29 exact MonsterVarieties).
     public static readonly string[][] FloorBossIds =
