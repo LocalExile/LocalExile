@@ -34,7 +34,7 @@ COMMIT_LINE_RE = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 HUNK_RE = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
-TEST_ATTR_RE = re.compile(r"(?:^|[\s{])\[(?:Fact|Theory|GameFilesFact|ClientArchiveFact)\b")
+TEST_ATTR_RE = re.compile(r"(?:^|[\s{])\[(?:\w+\.)?\w*(?:Fact|Theory)\b")
 COMMENT_LINE_RE = re.compile(r"^\s*(?://|/\*|\*)")
 MD_LINK_TARGET_RE = re.compile(r"\]\([^)\s]+\)")
 TABLE_SEP_RE = re.compile(r"^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?$")

@@ -79,8 +79,7 @@ checking out PR code):
     removal of misplaced content are allowed.
   - Added prose lines in `Agents/status/*.md` stay `<= 120` characters, and touched status or roadmap files cannot
     keep duplicate bullet or table entries introduced by the PR. Separate tables may repeat column headings.
-  - Net added tests (`[Fact]`, `[Theory]`, `[GameFilesFact]`, `[ClientArchiveFact]`) must stay `<= 2` unless a
-    maintainer adds the `extra-tests` label; no test attributes inside `Modules/`.
+  - Net added tests (attributes ending in `Fact` or `Theory`) must stay `<= 2` unless a maintainer adds the `extra-tests` label; no test attributes inside `Modules/`.
 - **Advisory warnings**
   - The unused-method check flags new method names with no other match in production code. Check the callers before
     removing a method. Published mods and reflection can use methods the search misses.

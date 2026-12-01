@@ -336,7 +336,7 @@ class GitDiffChecksTests(unittest.TestCase):
             (repo / "tests" / "CodeTests.cs").write_text(
                 "class CodeTests {\n"
                 "  [Fact] void A() {}\n"
-                "  [Theory] void B() {}\n"
+                "  [ClientTablesFact] void B() {}\n"
                 "  [GameFilesFact] void C() {}\n"
                 "}\n",
                 encoding="utf-8",
