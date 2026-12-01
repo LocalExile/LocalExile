@@ -18,7 +18,8 @@ static class UniqueBeltsFeature
     const ushort EnergyShieldBubbleBuffRow = 93; // monster_aura_energy_shield_bubble (of Arcane Energy)
     const ushort LifeRegenAuraBuffRow = 90;      // monster_aura_life_regen ("Life Regen Aura", of Recovery)
     const ushort MagmaBarrierBuffRow = 2005;     // archnemesis_bubble_shield (Magma Barrier / FlameBubbleDaemon_)
-    const ushort MagmaBarrierVisualRow = 2034;   // ancestral_molten_totem_shield (MoltenDestroyer/shield.epk)
+    const int MagmaBarrierEffectRow = 12176;     // GrantedEffects ArchnemesisBubbleShieldPlayer (ActiveSkill 1787 bubble_shield)
+    const string MagmaBarrierExplodeAo = "Metadata/Effects/Spells/monsters_effects/League_Archnemesis/mechanics/flameblood_volatile_shield_explode.ao";
     const ushort BenevolentAuraBuffRow = 135;    // monster_aura_cannot_die (Benevolent Guardian aura visual)
     const ushort HinderAuraSourceBuffRow = 1521; // generic_buff_aura (BuffTemplates 382 MonsterModHinderAura)
     const ushort HinderAuraVisualRow = 1725;     // archnemesis_oppressor (aura_oppressor.epk)
@@ -486,9 +487,20 @@ static class UniqueBeltsFeature
         SyncSingleBuff(DroughtAuraBuffRow, null, auraSource: true, visual: null,
             state.DroughtUntil, ref state.ShownDroughtUntil);
 
-        // Magma Barrier ("of the Barrier"): Molten Barrier shield visual (archnemesis_bubble_shield + molten shield EPK).
-        SyncSingleBuff(MagmaBarrierBuffRow, null, auraSource: false, visual: MagmaBarrierVisualRow,
-            state.MagmaBarrierUntil, ref state.ShownMagmaBarrierUntil);
+        // Magma Barrier ("of the Barrier"): actual ArchnemesisBubbleShieldPlayer buff (row 2005 + ActiveSkill 1787 bubble_shield).
+        bool magmaActive = state.MagmaBarrierUntil > now;
+        if (magmaActive && state.MagmaBarrierUntil != state.ShownMagmaBarrierUntil)
+        {
+            uint u68 = Buff.Seconds(state.MagmaBarrierUntil - now);
+            (ushort Id, ushort Action)? activeSkill = SkillsFor(player).ActionHash(MagmaBarrierEffectRow) is ushort hash ? ((ushort)0, hash) : null;
+            buffs.Set(id, new(MagmaBarrierBuffRow, id, U68: u68, ActiveSkill: activeSkill));
+            state.ShownMagmaBarrierUntil = state.MagmaBarrierUntil;
+        }
+        else if (!magmaActive && state.ShownMagmaBarrierUntil > 0)
+        {
+            buffs.Clear(id, MagmaBarrierBuffRow, id);
+            state.ShownMagmaBarrierUntil = 0;
+        }
 
         // Arcane Buffer ("of Arcane Energy"): Energy Shield bubble around character + icon (row 93).
         SyncAlliedAura(EnergyShieldBubbleBuffRow, EnergyShieldAuraValues, state.ArcaneBufferUntil, ref state.ShownArcaneBufferUntil);
@@ -834,7 +846,7 @@ static class UniqueBeltsFeature
         {
             state.LastMagmaBurstAt = now;
             var at = player.Walk.Position(now);
-            _ = AreaFrames.Start(() => StolenRetaliationBurst(player, at, 22, DamageType.Fire, baseDmg * 1.25, "Stolen Magma Barrier"));
+            _ = AreaFrames.Start(() => StolenRetaliationBurst(player, at, 22, DamageType.Fire, baseDmg * 1.25, "Stolen Magma Barrier", MagmaBarrierExplodeAo));
         }
         if (state.CorruptedBloodUntil > now)
         {
@@ -843,10 +855,19 @@ static class UniqueBeltsFeature
         }
     }
 
-    static async Task StolenRetaliationBurst(Player player, (int X, int Y) center, double radius, DamageType type, double rawDamage, string label)
+    static async Task StolenRetaliationBurst(Player player, (int X, int Y) center, double radius, DamageType type, double rawDamage, string label, string? effectAo = null)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         double now = AreaTime(player);
+        if (effectAo is not null)
+        {
+            uint fxId = player.TakeObjectId();
+            var fx = new EffectObject(center.X, center.Y, effectAo);
+            await global::Game.SendWorldRecord(player, fxId,
+                InstanceEntities.CreateObject(fxId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), fx.Blob()),
+                $"0x02bb {label} effect");
+            await global::Game.SendWorldRecord(player, fxId, InstanceProtocol.EnterWakeZone(fxId), $"{label} wake");
+        }
         double r2 = radius * radius;
         var hits = new List<(uint Id, SpawnedMonster Monster, int Damage)>();
         foreach (var (id, m) in player.Area.Monsters.ToArray())
