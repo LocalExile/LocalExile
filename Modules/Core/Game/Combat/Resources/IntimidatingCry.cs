@@ -34,6 +34,8 @@ public static partial class Game
         internal readonly ConcurrentQueue<CryGift> Inbox = new();
         internal readonly List<CryGift> Gifts = [];
         internal int Exerts, SeismicExerts, SeismicArea, AncestralExerts, AncestralTargets, PresentedMovement;
+        // The Seismic Cry area last folded into the client's slam skill records (SeismicSlamArea).
+        internal int PresentedSeismicArea;
         internal int RallyingExerts, RallyingDamage;
         internal int InfernalExerts, BattlemagesExerts;
         internal (ushort Id, ushort Action) IntimidatingDisplay, SeismicDisplay, AncestralDisplay,
@@ -56,6 +58,7 @@ public static partial class Game
             state.Epoch = player.ProjectileEpoch;
             state.Sources.Clear(); state.Pending.Clear(); state.Gifts.Clear();
             state.Exerts = state.SeismicExerts = state.AncestralExerts = state.RallyingExerts = 0;
+            state.SeismicArea = state.PresentedSeismicArea = 0;
             state.InfernalExerts = state.BattlemagesExerts = 0;
             state.IntimidatingDisplay = state.SeismicDisplay = state.AncestralDisplay = default;
             state.RallyingDisplay = state.InfernalDisplay = state.BattlemagesDisplay = default;
@@ -99,6 +102,20 @@ public static partial class Game
         Sync(RallyingExertTag, cry.RallyingExerts, cry.RallyingDisplay);
         Sync(InfernalExertTag, cry.InfernalExerts, cry.InfernalDisplay);
         Sync(BattlemagesExertTag, cry.BattlemagesExerts, cry.BattlemagesDisplay);
+        // The client sizes a slam's art from its skill record's area stats (GemSkills), not from the exertion buff:
+        // resend the records when Seismic Cry's more area starts or ends.
+        if (SeismicSlamArea(player) is var seismic && seismic != cry.PresentedSeismicArea)
+        {
+            cry.PresentedSeismicArea = seismic;
+            ProjectilesFor(player).Enqueue(() => SendSkills(player));
+        }
+    }
+
+    /// <summary>Seismic Cry's more area for the player's next exerted slam, 0 when no slam is exerted by it.</summary>
+    internal static int SeismicSlamArea(Player player)
+    {
+        var cry = CryOf(player);
+        return cry.SeismicExerts > 0 ? cry.SeismicArea : 0;
     }
 
     static void ReconcileCatCrySourcesLocked(Player player, double now)
