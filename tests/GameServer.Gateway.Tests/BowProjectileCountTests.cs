@@ -5,6 +5,36 @@ namespace GameServer.Gateway.Tests;
 
 public sealed class BowProjectileCountTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Burning_arrow_of_vigour_sends_a_flight_object_only_for_a_triggered_shot(bool triggered)
+    {
+        const string arrow = "Burning Arrow of Vigour";
+        using var battle = new ArrowRainAndMirageTests.Battle(triggered ? [arrow, "Manaforged Arrows Support"] : [arrow]);
+        var player = battle.Player;
+        var gem = Assert.Single(Game.GemSkillEffects(player));
+        var aim = (100, 180);
+        if (triggered)
+        {
+            Assert.NotNull(Game.GemSkillInstanceDisabled(player, gem.Effect, gem.Id));
+            var release = Game.PrepareTriggeredPayload(player, battle.Session, gem.Id, aim, () => true);
+            Assert.NotNull(release);
+            release();
+            battle.Session.AdvanceTo(battle.Session.Runtime.Now);
+        }
+        else
+        {
+            await Game.ScheduleGemProjectile(player, gem.Id, gem, aim, player.ActionCount,
+                player.ActionInterruptionGeneration, null, Game.CaptureSkillCriticalRoll(player, gem.Id), swingAt: 0);
+            double contact = Game.AttackContactDelay(player, Game.SupportedAttackSeconds(player, gem.Id), false);
+            battle.Session.AdvanceTo(ProjectileRuntime.Time(Game.AttackReleaseDelay(contact)));
+        }
+        var flight = Assert.Single(battle.Session.Runtime.Projectiles);
+        Assert.Equal("Metadata/Projectiles/BurningArrow", flight.Profile.Id);
+        Assert.Equal(triggered ? 1 : 0, player.ProjectileObjects.Count);
+    }
+
     // Bow attacks read the native arrow alias in addition to the generic projectile additions. The arrow stats must
     // not leak into a wand/spell projectile or a melee projectile skill.
     [Fact]

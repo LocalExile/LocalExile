@@ -168,6 +168,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   [20](../docs/protocol/20-damage.md), "Player energy shield".
 - Buffs. Docs: [11](../docs/protocol/11-skills.md) Â§12.
 - Warcry admission restriction (#297). Docs: [11](../docs/protocol/11-skills.md) Â§10b.
+- A lockstep player is held for a warcry's cast time over warcry speed, as long as the cry takes.
 - Own-aura restriction (#304). Docs: [11](../docs/protocol/11-skills.md) Â§10c.
 - Spell skills deal no damage (#293). Docs: [20](../docs/protocol/20-damage.md) Â§2g.
 - Spells are released at the cast animation's contact keyframe. Docs: [11](../docs/protocol/11-skills.md) Â§9.
@@ -284,8 +285,12 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Bane and Bane of Condemnation: independent chaos damage over time and linked Hex application. Damage and duration
   use the Hexes applied to each target. The Bane-specific buff presentation remains open.
 - Essence Drain: a surviving hit leaves a chaos damage over time that recovers life for its caster, and
-  Contagion's spread carries it. Desperation drains the caster's Life and Energy Shield while its debuff deals damage.
-  The debuff icon and Survivors support remain open.
+  Contagion's spread carries it (except Essence Drain of Wickedness). Desperation drains the caster's Life and
+  Energy Shield while its debuff deals damage. The debuff icon and Survivors support remain open.
+- Mines, traps, channels, and proliferated ignites: mine detonation enforces arming and chain radius, Multiple Traps
+  and Locus Mine use line/arc formations, Cold Snap ground expands over time, moving channels stop walking on silence
+  retirement, Spectral Wolf/Tiger inherit claw crit mods, Energy Blade reconciles
+  on weapon swap, and proliferated ignites preserve increased damage taken and source attribution.
 - Ice Shot damages enemies in a cone behind the impact. Ice Shot of Penetration applies two sideways cones.
 - Lightning Arrow of Electrocution applies its timed strikes to the enemy where the arrow stops.
   Docs: [11](../docs/protocol/11-skills.md) Â§10.
@@ -657,7 +662,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Invention scales trap and mine area and damage for each whole second before triggering, including placed Contagion.
   High-Impact Mine applies stacking double-damage chance against enemies in range of armed mines.
   Mine throws check reservation before paying or spending a cooldown. Multi-mine throws use the available room and replace the oldest mines only as needed.
-  Mine detonation orders eligible mines by distance to the targeted point.
+  A sequence starts at the armed mine nearest the targeted point. Each detonation selects the next armed mine in range.
   Blastchain scales damage by the number of mines already detonated in the same sequence.
   Blastchain, High-Impact and Locus Mine Supports derive reservation from the linked skill's base mana or life cost.
   Reservation efficiency applies to those mines separately from the cost of throwing them.
