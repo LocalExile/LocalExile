@@ -88,6 +88,13 @@ public static partial class Game
             var sources = CharacterStatSources(player, nodes).Stats;
             outputs.Sources = sources;
             foreach (var (k, v) in sources) stats[k] = v;
+            if (GetIn(stats, Stat.ImmuneToStatusAilmentsWhileFocused) != 0 && GetIn(stats, Stat.HasFocus) != 0)
+            {
+                stats[Stat.ImmuneToElementalAilments] = 1;
+                stats[Stat.ImmuneToBleeding] = 1;
+                stats[Stat.ImmuneToPoison] = 1;
+                AddTo(stats, Stat.AvoidAllElementalStatusPct, 100);
+            }
             double now = AreaTime(player);
             if (ChaoticMightRemaining(player, now) is > 0 and var might)
             {
@@ -474,6 +481,12 @@ public static partial class Game
             var recovery = PanelStats.WhileMoving(Get, moving);
             if (Stat.EvasionRating is var evasionKey)
                 stats[evasionKey] = PlayerEvasion(player, statsAt, stats);
+            if (Get(Stat.HasFocus) != 0
+                && Get(Stat.EvasionRatingPctAsLifeRegenerationPerMinuteDuringFocus) is int evaRegenPct and > 0)
+            {
+                int evasion = Stat.EvasionRating is var ek ? stats.GetValueOrDefault(ek) : 0;
+                if (evasion > 0) AddTo(stats, Stat.BaseLifeRegenerationRatePerMinute, (long)evasion * evaRegenPct / 100);
+            }
             WithLeechConditions(player, stats);
             // The low-life flag the damage pipeline reads (Pain Attunement's "30% more Spell Damage when on Low Life"), kept
             // here with the other live state flags so it cannot go stale with the cached stat head.
