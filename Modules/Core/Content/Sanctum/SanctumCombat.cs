@@ -66,9 +66,8 @@ public static class SanctumCombat
     /// Applies Resolve/Inspiration/Aegis loss from an incoming enemy hit in a Sanctum floor room.
     /// Returns true if the hit caused Resolve to drop to 0 (failing the Sanctum run).
     /// </summary>
-    public static bool ApplyEnemyHitResolveDamage(Player player, SanctumRun run, int hitDamage, double now, Random rng, out string summary)
+    public static bool ApplyEnemyHitResolveDamage(Player player, SanctumRun run, int hitDamage, double now, Random rng)
     {
-        summary = "";
         if (!run.Active || run.Failed || run.Completed || run.IsInBeyond || hitDamage <= 0)
             return false;
 
@@ -97,7 +96,6 @@ public static class SanctumCombat
             double avoidPct = Math.Min(75.0, EvasionResolveAvoidancePct(evasion) * defences);
             if (avoidPct > 0 && rng.NextDouble() * 100.0 < avoidPct)
             {
-                summary = $"[Sanctum] Evaded Resolve loss ({avoidPct:F0}% avoidance). Resolve: {run.Resolve}/{run.MaxResolve} | Insp: {run.Inspiration}";
                 return false;
             }
         }
@@ -112,7 +110,6 @@ public static class SanctumCombat
         if (run.HasEffect("BoonBlockXHitsEachRoom") && !run.IgnoredHitThisRoom)
         {
             run.IgnoredHitThisRoom = true;
-            summary = $"[Sanctum] Ignored Resolve loss (first Hit this room). Resolve: {run.Resolve}/{run.MaxResolve} | Insp: {run.Inspiration}";
             return false;
         }
         if (run.HasEffect("BoonSanctumDamageCooldown") && now - run.LastResolveLossAt < 1.0)
@@ -150,20 +147,14 @@ public static class SanctumCombat
             run.LostResolveThisRoom = true;
         }
 
-        string extra = LoseResolve(run, resolveLoss);
-        summary = $"[Sanctum] -{resolveLoss} Resolve" +
-                  (inspAbsorbed > 0 ? $", -{inspAbsorbed} Inspiration" : "") +
-                  (aegisAbsorbed > 0 ? $" ({aegisAbsorbed} Aegis)" : "") +
-                  $" -> Resolve {run.Resolve}/{run.MaxResolve} | Insp {run.Inspiration}" +
-                  (run.MaxAegis > 0 ? $" | Aegis {run.CurrentAegis}/{run.MaxAegis}" : "") + extra;
+        LoseResolve(run, resolveLoss);
 
         return CheckDefeat(run);
     }
 
     /// <summary>Applies trap Resolve damage (bypasses Armour/Evasion/Aegis; honours Deadly Snare, Dark Pit, and Black Pearl).</summary>
-    public static bool ApplyTrapResolveDamage(SanctumRun run, int baseTrapDamage, double now, out string summary)
+    public static bool ApplyTrapResolveDamage(SanctumRun run, int baseTrapDamage, double now)
     {
-        summary = "";
         if (!run.Active || run.Failed || run.Completed || run.IsInBeyond) return false;
 
         int damage;
@@ -185,28 +176,22 @@ public static class SanctumCombat
             run.LostResolveThisRoom = true;
         }
 
-        string extra = LoseResolve(run, damage);
-        summary = $"[Sanctum] Trap hit! -{damage} Resolve" +
-                  (inspAbsorbed > 0 ? $", -{inspAbsorbed} Inspiration" : "") +
-                  $" -> Resolve {run.Resolve}/{run.MaxResolve} | Insp {run.Inspiration}" + extra;
+        LoseResolve(run, damage);
 
         return CheckDefeat(run);
     }
 
     /// <summary>Resolve lost outright, not from a Hit or a trap (Liquid Cowardice, Corrupted Lockpick): no Mitigation,
     /// Avoidance or Aegis; the "more Resolve lost" modifiers and Inspiration apply.</summary>
-    public static bool ApplyFlatResolveLoss(SanctumRun run, int amount, double now, out string summary)
+    public static bool ApplyFlatResolveLoss(SanctumRun run, int amount, double now)
     {
-        summary = "";
         if (!run.Active || run.Failed || run.Completed || run.IsInBeyond || amount <= 0) return false;
         int loss = Math.Max(0, (int)Math.Round(amount * ResolveLostMultiplier(run)));
         int inspAbsorbed = AbsorbWithInspiration(run, ref loss, now);
         if (run.HasEffect("BoonCannotLoseResolve")) loss = 0;
         if (loss > 0) run.LastResolveLossAt = now;
         if (inspAbsorbed > 0 || loss > 0) run.LostResolveThisRoom = true;
-        string extra = LoseResolve(run, loss);
-        summary = $"-{loss} Resolve" + (inspAbsorbed > 0 ? $", -{inspAbsorbed} Inspiration" : "") +
-                  $" -> Resolve {run.Resolve}/{run.MaxResolve} | Insp {run.Inspiration}" + extra;
+        LoseResolve(run, loss);
         return CheckDefeat(run);
     }
 
@@ -332,17 +317,15 @@ public static class SanctumCombat
     /// Room completion: recovery, Aureus, and countdown effects (Prayer Beads, Fatal Resolve loss, delayed Resolve loss,
     /// no-damage Inspiration). Returns true if the completion depleted Resolve.
     /// </summary>
-    public static bool OnRoomCompleted(SanctumRun run, out string summary)
+    public static bool OnRoomCompleted(SanctumRun run)
     {
-        var notes = new List<string>();
         run.ConsumeEffect("BoonCannotLoseResolve");
 
-        if (run.HasEffect("BoonHealOnRoomComplete") && RestoreResolve(run, 15) is > 0 and var healed)
-            notes.Add($"+{healed} Resolve");
+        if (run.HasEffect("BoonHealOnRoomComplete")) RestoreResolve(run, 15);
         if (run.HasEffect("AfflictionLose%ResolveOnRoomCompletion"))
         {
             int loss = (int)Math.Floor(run.Resolve * 0.05);
-            if (loss > 0) { run.Resolve -= loss; notes.Add($"-{loss} Resolve"); }
+            if (loss > 0) run.Resolve -= loss;
         }
         if (run.HasEffect("AfflictionLoseGoldOnRoomComplete")) run.Aureus = Math.Max(0, run.Aureus - 30);
         if (run.HasEffect("BoonGoldPerRoomRemovedAtMerchant")) run.Aureus = (int)Math.Round(run.Aureus * 1.10);
@@ -350,11 +333,7 @@ public static class SanctumCombat
         // Losing Resolve ends your Sanctum: lasts 3 rooms (Fatal3 -> Fatal2 -> Fatal1 -> gone).
         StepCountdown(run, "AfflictionResolveLossIsFatal", 3, _ => { });
 
-        StepCountdown(run, "AfflictionLoseResolveInXRooms", 8, _ =>
-        {
-            string extra = LoseResolve(run, 250);
-            notes.Add("-250 Resolve (delayed Affliction)" + extra);
-        });
+        StepCountdown(run, "AfflictionLoseResolveInXRooms", 8, _ => LoseResolve(run, 250));
 
         if (run.LostResolveThisRoom)
         {
@@ -363,13 +342,9 @@ public static class SanctumCombat
         }
         else
         {
-            StepCountdown(run, "BoonGainShieldIfNoSanctumDamageTaken", 2, _ =>
-            {
-                if (GainInspiration(run, 150) is > 0 and var insp) notes.Add($"+{insp} Inspiration");
-            });
+            StepCountdown(run, "BoonGainShieldIfNoSanctumDamageTaken", 2, _ => GainInspiration(run, 150));
         }
 
-        summary = notes.Count == 0 ? "" : $"[Sanctum] Room complete: {string.Join(", ", notes)}.";
         return CheckDefeat(run);
     }
 
@@ -477,10 +452,9 @@ public static class SanctumCombat
     }
 
     /// <summary>Removes Resolve, then applies Fatal-loss, low-Resolve heal, and Defy Death effects. Returns a summary suffix.</summary>
-    static string LoseResolve(SanctumRun run, int loss)
+    static void LoseResolve(SanctumRun run, int loss)
     {
-        if (loss <= 0) return "";
-        string extra = "";
+        if (loss <= 0) return;
         run.Resolve = Math.Max(0, run.Resolve - loss);
 
         if (run.HasEffect("AfflictionResolveLossIsFatal3") || run.HasEffect("AfflictionResolveLossIsFatal2") || run.HasEffect("AfflictionResolveLossIsFatal1"))
@@ -488,14 +462,12 @@ public static class SanctumCombat
 
         if (run.Resolve > 0 && run.Resolve * 5 < run.MaxResolve && run.ConsumeEffect("BoonHealOnPercentHealth"))
         {
-            int healed = RestoreResolve(run, run.MaxResolve / 2);
-            extra += $" | Healed +{healed} Resolve";
+            RestoreResolve(run, run.MaxResolve / 2);
         }
 
         if (run.Resolve <= 0 && run.ConsumeEffect("BoonDefyDeathOnce"))
         {
             run.Resolve = Math.Max(1, (int)Math.Round(run.MaxResolve * 0.75));
-            extra += $" | Defied death ({run.Resolve} Resolve)";
         }
         else if (run.Resolve <= 0 && run.ConsumeEffect("BoonDefyDeathRemoveBoon"))
         {
@@ -506,11 +478,8 @@ public static class SanctumCombat
             {
                 var lost = boons[Random.Shared.Next(boons.Count)];
                 run.ConsumeEffect(lost.Id);
-                extra += $" | Lost Boon {lost.Name}";
             }
-            extra += $" | Defied death ({run.Resolve} Resolve)";
         }
-        return extra;
     }
 
     /// <summary>Steps a numbered countdown effect (<c>{prefix}N</c> -> <c>{prefix}N-1</c>); fires <paramref name="onExpire"/> when N=1 completes.</summary>

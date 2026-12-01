@@ -55,9 +55,6 @@ public sealed class SanctumAirlock(SanctumEncounter encounter)
         if (spawn) await SpawnObjects(player, state);
         if (state.Chosen is null)
             await SanctumWire.SyncCombatHud(player, run, includeFloorMap: true, canChooseNextRoom: false);
-        await Send(player, InstanceChat.ChatLine(state.Chosen is null
-            ? "[Sanctum] Use the Sanctum Map to choose the next room."
-            : $"[Sanctum] The way to {state.Chosen.DisplayName} is open."), "Sanctum airlock");
     }
 
     async Task SpawnObjects(Player player, State state)
@@ -113,7 +110,6 @@ public sealed class SanctumAirlock(SanctumEncounter encounter)
         if (Of(player) is not { } state) return;
         if (state.Chosen is not null)
         {
-            await Send(player, InstanceChat.ChatLine("[Sanctum] The next room has already been opened."), "Sanctum airlock already chosen");
             return;
         }
         state.Chosen = node;
@@ -133,7 +129,6 @@ public sealed class SanctumAirlock(SanctumEncounter encounter)
             await SanctumEncounter.SetObjectState(player, state.OpenDoorId, "sanctum_ready", 1);
         }
         await SanctumWire.SyncCombatHud(player, run);
-        await Send(player, InstanceChat.ChatLine($"[Sanctum] The way to {node.DisplayName} opens."), "Sanctum airlock door open");
     }
 
     public async Task<bool> OnObjectUse(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
@@ -152,7 +147,6 @@ public sealed class SanctumAirlock(SanctumEncounter encounter)
             await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
             if (state.Chosen is not null)
             {
-                await Send(player, InstanceChat.ChatLine($"[Sanctum] The way to {state.Chosen.DisplayName} is already open."), "Sanctum airlock chosen");
                 return true;
             }
             await SanctumWire.SyncCombatHud(player, run, includeFloorMap: true, canChooseNextRoom: true);
@@ -171,7 +165,6 @@ public sealed class SanctumAirlock(SanctumEncounter encounter)
         if (door.Id == 0) return false;
         if (door.Id != state.OpenDoorId || state.Chosen is not { } chosen)
         {
-            await Send(player, InstanceChat.ChatLine("[Sanctum] Choose a room on the Sanctum Map first."), "Sanctum airlock door closed");
             return true;
         }
         if (!await SanctumEncounter.WalkUpToSanctumObject(player, use, requestedAt, (door.X, door.Y))) return true;

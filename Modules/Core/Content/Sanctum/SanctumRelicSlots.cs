@@ -24,24 +24,21 @@ public static class SanctumRelicSlots
     static readonly int[] MinibossSlots = [1022, 1023, 1024, 1025];
 
     /// <summary>The Altar's first six slots and the Locker, on reaching the Sanctum.</summary>
-    public static Task OnSanctumReached(Player player) => Grant(player, [SeenRelicDevice, FreeRelicTaken], null);
+    public static Task OnSanctumReached(Player player) => Grant(player, [SeenRelicDevice, FreeRelicTaken]);
 
     /// <summary>A floor's boss is dead: its two slots (and the Unique Relic slot after Lycia).</summary>
     public static Task OnFloorCompleted(Player player, int floor) =>
         floor < 0 || floor >= FloorSlots.Length ? Task.CompletedTask
-            : Grant(player, floor == FloorSlots.Length - 1 ? [.. FloorSlots[floor], SpecialRelicSlot] : FloorSlots[floor],
-                floor == FloorSlots.Length - 1 ? "two Relic slots and the Unique Relic slot" : "two Relic slots");
+            : Grant(player, floor == FloorSlots.Length - 1 ? [.. FloorSlots[floor], SpecialRelicSlot] : FloorSlots[floor]);
 
     /// <summary>A floor's miniboss room is cleared: its slot.</summary>
     public static Task OnMinibossRoomCompleted(Player player, int floor) =>
-        floor < 0 || floor >= MinibossSlots.Length ? Task.CompletedTask : Grant(player, [MinibossSlots[floor]], "a Relic slot");
+        floor < 0 || floor >= MinibossSlots.Length ? Task.CompletedTask : Grant(player, [MinibossSlots[floor]]);
 
-    static async Task Grant(Player player, int[] flags, string? what)
+    static async Task Grant(Player player, int[] flags)
     {
         var missing = flags.Where(f => !player.Character.LeagueQuestFlags.Contains(f)).ToArray();
         if (missing.Length == 0) return;
         await SetLeagueQuestFlags(player, missing);
-        if (what is not null)
-            await Send(player, InstanceChat.ChatLine($"[Sanctum] You have unlocked {what} in the Relic Altar."), "Sanctum relic slot unlocked");
     }
 }

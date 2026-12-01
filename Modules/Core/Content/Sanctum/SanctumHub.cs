@@ -177,16 +177,6 @@ public sealed class SanctumHub
         if (run is { Active: true })
         {
             await SanctumWire.SyncCombatHud(player, run, includeFloorMap: true, canChooseNextRoom: false);
-            await Send(player, InstanceChat.ChatLine(
-                $"[Sanctum] Active Floor {Math.Min(run.CurrentFloor + 1, 4)} (Stage {Math.Max(1, run.CurrentStage + 1)}/8) | " +
-                $"Resolve {run.Resolve}/{run.MaxResolve} | Inspiration {run.Inspiration} | Aureus {run.Aureus}. " +
-                "Walk through the Sanctum door to open the Sanctum Map."), "Sanctum hub status");
-        }
-        else
-        {
-            await Send(player, InstanceChat.ChatLine(
-                "[Sanctum] Welcome to The Forbidden Sanctum. Place a Forbidden Tome and your Relics in the Relic Altar " +
-                "to open the Sanctum door, then walk through it to begin a run."), "Sanctum hub welcome");
         }
     }
 
@@ -290,15 +280,11 @@ public sealed class SanctumHub
         if (tome is not null && SanctumTome.HoldsRun(tome.Item))
         {
             if (_encounter.LoadRun(player) is { Active: true } carried) return carried;
-            await Send(player, InstanceChat.ChatLine("[Sanctum] This tome's Sanctum has ended."), "Sanctum tome ended");
             return null;
         }
 
         if (tome is null)
         {
-            await Send(player, InstanceChat.ChatLine(
-                "[Sanctum] A Forbidden Tome is required to open The Forbidden Sanctum. Place a Forbidden Tome in the Relic Altar."),
-                "Sanctum tome required");
             return null;
         }
 
@@ -333,22 +319,12 @@ public sealed class SanctumHub
         }
         if (placed is null)
         {
-            await Send(player, InstanceChat.ChatLine("[Sanctum] The Forbidden Tome could not hold a Sanctum run."), "Sanctum tome bind failed");
             return null;
         }
         if (uniqueEntry is not null)
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(usedRow), inv.NextRevision(usedRow), [uniqueEntry.Id], []),
                 $"0x00bf consume Unique Relic '{uniqueName}' from inventory {usedRow}");
         await _encounter.AdoptTome(player, tome.Id, placed, run);
-
-        string relicMsg = uniqueName is not null
-            ? $" Unique Relic '{uniqueName}' consumed!" + (run.IsOriginalScriptureRun ? " (NO-HIT RUN: 1 Max Resolve, 0 Inspiration — defeat Lycia for Original Sin!)" : "")
-            : "";
-
-        await Send(player, InstanceChat.ChatLine(
-            $"[Sanctum] The Forbidden Tome (Level {run.AreaLevel}) now holds this run — opened The Forbidden Sanctum! " +
-            $"Resolve: {run.Resolve}/{run.MaxResolve} | Inspiration: {run.Inspiration} | Aureus: {run.Aureus}.{relicMsg}"),
-            "Sanctum run started");
 
         return run;
     }

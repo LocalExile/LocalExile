@@ -25,7 +25,7 @@ namespace GameServer.Modules.Sanctum;
 /// (<see cref="LockArena"/>: a band of pools across the corridor just past her) for the first half of her fight and
 /// drains when she flees (<see cref="ReleaseArena"/>). Standing in it is a degeneration (<paramref name="resolveDegen"/>),
 /// not a trap's impact: Deadly Snare and Dark Pit do not reach it.</para>
-public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<Player, int, Task> resolveDegen)
+public sealed class SanctumTraps(Func<Player, int, Task> resolveHit, Func<Player, int, Task> resolveDegen)
 {
     const string HazardPrefix = "Metadata/Monsters/LeagueSanctum/Hazards/";
     const string Art = "Metadata/Effects/Spells/monsters_effects/League_Sanctum/hazards/";
@@ -291,7 +291,7 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
             if (!b.Done && targets.FirstOrDefault(t => Dist(t.At, at) <= 5) is { Player: not null } struck)
             {
                 b.Done = true;
-                Observe(resolveHit(struck.Player, b.Resolve, false), "resolveHit");
+                Observe(resolveHit(struck.Player, b.Resolve), "resolveHit");
             }
             if (travelled >= b.Range || b.Done)
             {
@@ -314,10 +314,10 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
     }
 
     /// <summary>Every player within <paramref name="radius"/> of <paramref name="at"/> pays the hazard's Resolve.</summary>
-    void HitAround(List<Target> targets, (int X, int Y) at, double radius, int resolve, bool degen)
+    void HitAround(List<Target> targets, (int X, int Y) at, double radius, int resolve)
     {
         foreach (var t in targets)
-            if (Dist(t.At, at) <= radius) Observe(resolveHit(t.Player, resolve, degen), "resolveHit");
+            if (Dist(t.At, at) <= radius) Observe(resolveHit(t.Player, resolve), "resolveHit");
     }
 
     void StepZone(Player player, Room room, Trap trap, double now, List<Target> targets)
@@ -332,7 +332,7 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
             case 1: // on
                 trap.Step = 2;
                 trap.Next = now + (ZoneOn - ZoneWarn) / room.Speed;
-                HitAround(targets, (trap.X, trap.Y), 12, trap.Resolve, false);
+                HitAround(targets, (trap.X, trap.Y), 12, trap.Resolve);
                 break;
             default: // rest
                 trap.Step = 0;
@@ -353,7 +353,7 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
         }
         trap.Step = 0;
         trap.Next = now + FrostRearm / room.Speed;
-        HitAround(targets, (trap.X, trap.Y), FrostRadius, trap.Resolve, false);
+        HitAround(targets, (trap.X, trap.Y), FrostRadius, trap.Resolve);
         Observe(Flash(player, trap.X, trap.Y, FrostBurst, 1.0), "Flash");
     }
 
@@ -412,7 +412,7 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
         trap.Next = now;   // on: looked at every tick
         foreach (var t in targets)
             if (SegmentDist(t.At, (trap.X, trap.Y), end) <= BeamWidth && trap.Hit.Add(t.Player.Id))
-                Observe(resolveHit(t.Player, trap.Resolve, false), "resolveHit");
+                Observe(resolveHit(t.Player, trap.Resolve), "resolveHit");
     }
 
     void StopBeam(Player player, Trap trap)
@@ -454,7 +454,7 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
         trap.Next = now;   // on: looked at every tick
         foreach (var t in targets)
             if (SegmentDist(t.At, (trap.X, trap.Y), end) <= BeamWidth && trap.Hit.Add(t.Player.Id))
-                Observe(resolveHit(t.Player, trap.Resolve, false), "resolveHit");
+                Observe(resolveHit(t.Player, trap.Resolve), "resolveHit");
     }
 
     static async Task StartBeam(Player player, Trap trap, (int X, int Y) end, ushort row)
@@ -562,7 +562,7 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
         // Whoever stands in the impact when it lands (positions read now, not when it was marked).
         foreach (var p in player.Instance.PlayersExcept(0))
             if (!p.Closed && !p.LeavingArea && p.PlayerLife > 0 && Dist(p.Walk.Position(AreaTime(p)), at) <= MeteorRadius)
-                await resolveHit(p, resolve, false);
+                await resolveHit(p, resolve);
     }
 
     // SanctumHazardTrackingGroundLaser: the beam's spot creeps after the nearest player.
@@ -587,7 +587,7 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
         if (trap.LaserId == 0) Observe(StartGroundLaser(player, trap, spot), "StartGroundLaser");
         else if (trap.LaserId != uint.MaxValue) Observe(SendWorldRecord(player, trap.LaserId, InstanceProtocol.MoveTo(trap.LaserId, spot.Item1, spot.Item2,
             (float)GroundLaserStep, InstanceProtocol.FollowTerrain), null), "SendWorldRecord");
-        HitAround(targets, spot, GroundLaserRadius, trap.Resolve, true);
+        HitAround(targets, spot, GroundLaserRadius, trap.Resolve);
     }
 
     static async Task StartGroundLaser(Player player, Trap trap, (int X, int Y) at)

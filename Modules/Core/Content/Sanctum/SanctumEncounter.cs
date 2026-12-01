@@ -138,23 +138,23 @@ public sealed class SanctumEncounter
     SanctumTraps? _traps;
     public SanctumTraps Traps => _traps ??= new SanctumTraps(TrapResolveHit, BloodResolveLoss);
 
-    /// <summary>Lycia's blood floor: Resolve lost while standing in it (a degeneration: no trap modifiers, no chat line).</summary>
+    /// <summary>Lycia's blood floor: Resolve lost while standing in it (a degeneration: no trap modifiers).</summary>
     async Task BloodResolveLoss(Player player, int amount)
     {
         if (LoadRun(player) is not { Active: true } run) return;
-        bool failed = SanctumCombat.ApplyFlatResolveLoss(run, amount, AreaTime(player), out _);
+        bool failed = SanctumCombat.ApplyFlatResolveLoss(run, amount, AreaTime(player));
         SaveRun(player, run);
-        await SyncAfterHit(player, run, failed, "");
+        await SyncAfterHit(player, run, failed);
     }
 
     /// <summary>A trap's Resolve cost (its skill's base_sanctum_damage), through the trap rules: Deadly Snare, Dark Pit,
-    /// Black Pearl, Resolve-lost modifiers, Inspiration. <paramref name="quiet"/>: no chat line (Lycia's blood floor).</summary>
-    async Task TrapResolveHit(Player player, int baseResolve, bool quiet)
+    /// Black Pearl, Resolve-lost modifiers, Inspiration.</summary>
+    async Task TrapResolveHit(Player player, int baseResolve)
     {
         if (LoadRun(player) is not { Active: true } run) return;
-        bool failed = SanctumCombat.ApplyTrapResolveDamage(run, baseResolve, AreaTime(player), out string summary);
+        bool failed = SanctumCombat.ApplyTrapResolveDamage(run, baseResolve, AreaTime(player));
         SaveRun(player, run);
-        await SyncAfterHit(player, run, failed, quiet ? "" : summary);
+        await SyncAfterHit(player, run, failed);
     }
 
     /// <summary>The floor airlocks (set by the module).</summary>
@@ -279,8 +279,6 @@ public sealed class SanctumEncounter
                 if (run is null || !run.Active)
                     run = await hub.TryStartNewRunFromHub(player);
                 // Retail: confirming at the Relic Altar opens the Sanctum door; walking through it goes in.
-                if (run is { Active: true })
-                    await Send(player, InstanceChat.ChatLine("[Sanctum] The Sanctum door opens. Walk through it to enter."), "Sanctum door opens");
                 return true;
             }
             if (op is SanctumWire.OpAirlockAbandonOrLeave3 or SanctumWire.OpAirlockLeave)
@@ -353,16 +351,12 @@ public sealed class SanctumEncounter
             if (target is not null && SanctumTables.IsSanctumAirlockArea(player.Layout.Hash) && Airlock is { } airlock)
             {
                 var actualRoom = SanctumCombat.RedirectRoomChoice(run, target, choices, Random.Shared);
-                if (actualRoom != target)
-                    await Send(player, InstanceChat.ChatLine($"[Sanctum] The Sanctum shifts... the way to {actualRoom.DisplayName} opens instead."), "Sanctum wrong room");
                 await airlock.OnRoomChosen(player, run, actualRoom, choices.IndexOf(target));
                 return true;
             }
             if (target is not null)
             {
                 var actual = SanctumCombat.RedirectRoomChoice(run, target, choices, Random.Shared);
-                if (actual != target)
-                    await Send(player, InstanceChat.ChatLine($"[Sanctum] The Sanctum shifts... you are taken to {actual.DisplayName} instead."), "Sanctum wrong room");
                 await EnterRoom(player, run, actual, newInstance: true);
             }
             return true;
@@ -409,7 +403,6 @@ public sealed class SanctumEncounter
             run.Failed = true;
             SaveRun(player, run);
         }
-        await Send(player, InstanceChat.ChatLine("[Sanctum] Your Forbidden Sanctum run has been abandoned."), "Sanctum abandoned");
     }
 
     void AdvanceToNextFloor(Player player, SanctumRun run)
@@ -459,23 +452,14 @@ public sealed class SanctumEncounter
         RevealAhead(run, node.Floor, node.Stage, SanctumCombat.RoomsAheadVisible(run));
 
         // Apply visible room affliction on entry if present (only once per room).
-        if (isNewChoice && node.AfflictionRow is { } affRow && SanctumTables.EffectsByRow.TryGetValue(affRow, out var aff))
-        {
-            if (run.AddEffect(affRow))
-            {
-                int bonusInsp = SanctumCombat.GainInspiration(run, run.Relics.InspirationOnAffliction);
-                await Send(player, InstanceChat.ChatLine(
-                    $"[Sanctum Affliction] Gained {aff.Name}: {aff.Description}" +
-                    (bonusInsp > 0 ? $" (+{bonusInsp} Inspiration from Relics)" : "")), "Sanctum room affliction");
-            }
-        }
+        if (isNewChoice && node.AfflictionRow is { } affRow && SanctumTables.EffectsByRow.ContainsKey(affRow) && run.AddEffect(affRow))
+            SanctumCombat.GainInspiration(run, run.Relics.InspirationOnAffliction);
 
         // "Every room grants a random Minor Affliction".
         if (isNewChoice && run.HasEffect("AfflictionEveryRoomIsAfflicted")
             && GrantRandomEffect(run, SanctumTables.MinorAfflictions, Random.Shared) is { } roomAff)
         {
             run.PendingAddedEffects.Add(roomAff.Row);
-            await Send(player, InstanceChat.ChatLine($"[Sanctum Affliction] Gained {roomAff.Name}: {roomAff.Description}"), "Sanctum every-room affliction");
         }
         await FlushEffectChanges(player, run);
 
@@ -817,7 +801,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         if (id == 0 || !player.Area.Monsters.TryGetValue(id, out var boss) || boss.Dead) return;
         boss.EntranceGrace = false;
         player.Area.Buffs.Clear(id, InvulnerabilityBuffRow, id);
-        if (session.IsBeyond) await Send(player, InstanceChat.ChatLine("[Sanctum — Beyond] Lycia can now be harmed!"), "Sanctum Beyond grace over");
     }
 
     const string LyciaBossId = "Metadata/Monsters/LeagueSanctum/Boss/LyciaBoss";
@@ -937,7 +920,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             await SendWorldRecord(player, id, InstanceProtocol.Teleport(id, to.X, to.Y),
                 $"[Lycia] waits at ({to.X}, {to.Y}) (arena centre marker {(player.Layout.Level?.RoomObjects.Any(o => o.Type.Contains("LyciaArenaCentre", StringComparison.OrdinalIgnoreCase)) == true ? "found" : "from her placement")})");
             Traps.ReleaseArena(player);
-            await Send(player, InstanceChat.ChatLine("[Sanctum] The blood drains away. Lycia awaits you at the end of the crypt."), "Sanctum Lycia fled");
         }
         finally { session.LyciaMoving = false; }
     }
@@ -1020,8 +1002,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             session.ReturnPortalId = await SpawnSanctumPortal(player, portalPos, portalRaw.Angle, SanctumTables.FoyerAreaHash,
                 SanctumTables.PortalLabelHash, "Sanctum Return Portal");
         }
-        await Send(player, InstanceChat.ChatLine("[Sanctum] The Sanctum is yours. Go down the Stairs to the reward room to claim your End of Floor and End of Sanctum rewards, and use the Gilded Font for Gold."),
-            "Sanctum rewards open");
     }
     const double LyciaTransformLineSeconds = 4.0, LyciaFlyAwaySeconds = 2.5;
 
@@ -1074,9 +1054,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
                 await SetMonsterStates(player, id, ("boss_life_bar", 1));
             }
         }
-        await Send(player, InstanceChat.ChatLine(
-            "[Sanctum — Beyond] Lycia, Herald of the Scourge awaits! Resolve is disabled in Beyond — survive and defeat her to claim the Sanctum's final rewards!"),
-            "Sanctum Beyond intro");
     }
 
     /// <summary>What the run's Boons, Afflictions and Pacts make of a room monster: its rolled mods (Dauntless Pact: a
@@ -1297,17 +1274,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         // Immediately sync the native Sanctum HUD and floor state silently (never auto-pop SanctumMapWindow on entry!).
         await SanctumWire.SyncCombatHud(player, run, includeFloorMap: true, canChooseNextRoom: false);
 
-        var node = run.CurrentNode();
-        string roomLabel = run.IsInBeyond
-            ? "Beyond — Lycia, Herald of the Scourge"
-            : $"Floor {run.CurrentFloor + 1} Stage {run.CurrentStage + 1}/8: {node?.DisplayName ?? "Sanctum Room"}";
-        string rewardLabel = !run.IsInBeyond && node is not null && SanctumTables.RoomTypes.TryGetValue(node.RewardType, out var rt)
-            ? $" | Reward: {rt.Description}"
-            : "";
-
-        await Send(player, InstanceChat.ChatLine(
-            $"[Sanctum] {roomLabel}{rewardLabel} | Targets: {session?.ObjectiveMonsters.Count ?? 0} | Resolve {run.Resolve}/{run.MaxResolve} | Insp {run.Inspiration} | Aureus {run.Aureus}"),
-            "Sanctum room entry");
     }
 
     /// <summary>The run's owner in its rooms: the Resolve panel shows its Aureus counter (the container at +0x2b8) only
@@ -1392,11 +1358,11 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         if (run.IsInBeyond) return;
 
         int aureusBefore = run.Aureus;
-        bool failed = SanctumCombat.ApplyEnemyHitResolveDamage(player, run, damage, at, Random.Shared, out string summary);
+        bool failed = SanctumCombat.ApplyEnemyHitResolveDamage(player, run, damage, at, Random.Shared);
         if (!failed && attacker != 0) Observe(InflictOnHit(player, run, attacker, at), "InflictOnHit");
         SaveRun(player, run);
 
-        Observe(SyncAfterHit(player, run, failed, summary, run.Aureus != aureusBefore), "SyncAfterHit");
+        Observe(SyncAfterHit(player, run, failed, run.Aureus != aureusBefore), "SyncAfterHit");
     }
 
     const string GargoyleVariety = "Metadata/Monsters/LeagueSanctum/Fodder/GargoyleMedium";
@@ -1439,11 +1405,11 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     }
 
     /// <summary>Resolve lost outright (Liquid Cowardice's flask use, Corrupted Lockpick's chest blast), then the HUD.</summary>
-    public async Task LoseResolve(Player player, SanctumRun run, int amount, string what)
+    public async Task LoseResolve(Player player, SanctumRun run, int amount)
     {
-        bool failed = SanctumCombat.ApplyFlatResolveLoss(run, amount, AreaTime(player), out string summary);
+        bool failed = SanctumCombat.ApplyFlatResolveLoss(run, amount, AreaTime(player));
         SaveRun(player, run);
-        await SyncAfterHit(player, run, failed, summary.Length > 0 ? $"[{what}] {summary}" : "");
+        await SyncAfterHit(player, run, failed);
     }
 
     /// <summary>Musty Wine's Shrine lasts this long (the client data names no time; the standard random Shrine's base is 20 s).</summary>
@@ -1480,7 +1446,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         if (uses == 0) return;
         var cowardice = SanctumTables.EffectsById.GetValueOrDefault("AfflictionLoseResolveOnFlaskUse");
         int loss = cowardice is { StatValues.Length: > 0 } ? cowardice.StatValues[0] : 10;
-        Observe(LoseResolve(player, run, loss * uses, cowardice?.Name ?? "Liquid Cowardice"), "LoseResolve");
+        Observe(LoseResolve(player, run, loss * uses), "LoseResolve");
     }
 
     /// <summary>Assassin's Blade: "The next N Guards you Hit are killed Instantly" (BoonInstaKillGuards10 … 1, one step per
@@ -1509,7 +1475,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         foreach (int r in added) await SanctumWire.SendAddEffect(player, row, r, showToast: true);
     }
 
-    async Task SyncAfterHit(Player player, SanctumRun run, bool failed, string summary, bool aureusChanged = false)
+    async Task SyncAfterHit(Player player, SanctumRun run, bool failed, bool aureusChanged = false)
     {
         await FlushEffectChanges(player, run);
         if (SanctumTables.SanctumRulesRow is { } row)
@@ -1517,9 +1483,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             await SanctumWire.SendResolve(player, row, run.Resolve, run.MaxResolve, run.Inspiration);
             if (aureusChanged) await SanctumWire.SendAureus(player, row, run.Aureus, run.RoomAureus);
         }
-
-        if (!string.IsNullOrEmpty(summary))
-            await Send(player, InstanceChat.ChatLine(summary), "Sanctum resolve hit");
 
         if (failed)
             await FailRun(player, run, "Your Resolve has been depleted! Your Forbidden Sanctum run has ended.");
@@ -1540,9 +1503,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         if (SanctumTables.SanctumRulesRow is { } row)
             await SanctumWire.SendResolve(player, row, 0, run.MaxResolve, 0);
         await SanctumWire.SendDefeat(player);
-        await Send(player, InstanceChat.ChatLine(
-            "[Sanctum] You were slain in the Forbidden Sanctum. Your run has failed — return to Divinia to begin anew."),
-            "Sanctum death fail");
     }
 
     async Task FailRun(Player player, SanctumRun run, string reason)
@@ -1561,7 +1521,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             await SanctumWire.SendResolve(player, row, 0, run.MaxResolve, 0);
         // Mode 10 marks the client's Sanctum run failed (handler 0x14175a360: +0x2eb = 1, +0x2e0 = 12) ...
         await SanctumWire.SendDefeat(player);
-        await Send(player, InstanceChat.ChatLine($"[Sanctum] {reason}"), "Sanctum run failed");
 
         // ... and 0 Resolve kills the player, as in retail. The death screen (0x55) then opens the HUD's "Sanctum Run
         // Failed" panel instead of "You have died!" (HUD death handler 0x140d838f0 takes that branch while its Sanctum
@@ -1665,9 +1624,9 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         else if (!session.IsBeyond && session.EncounterType == SanctumTables.RoomMiniboss) await SanctumRelicSlots.OnMinibossRoomCompleted(player, session.Floor);
         if (!session.IsBeyond)
         {
-            bool completionFailed = SanctumCombat.OnRoomCompleted(run, out string completionSummary);
+            bool completionFailed = SanctumCombat.OnRoomCompleted(run);
             SaveRun(player, run);
-            await SyncAfterHit(player, run, completionFailed, completionSummary, aureusChanged: true);
+            await SyncAfterHit(player, run, completionFailed, aureusChanged: true);
             if (completionFailed) return;
         }
 
@@ -1684,7 +1643,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
 
     async Task CompleteFloorBoss(Player player, SanctumRun run, RoomSession session, (int X, int Y) at, Random rng)
     {
-        int restored = SanctumCombat.RestoreResolve(run, run.Relics.ResolveOnBossKill);
+        SanctumCombat.RestoreResolve(run, run.Relics.ResolveOnBossKill);
         int relicsToDrop = 1 + (rng.Next(100) < 35 + run.Relics.IncreasedRelicQuantityPct ? 1 : 0);
         for (int i = 0; i < relicsToDrop; i++)
             await DropRolledRelic(player, at, run.AreaLevel, rng, $"Floor {session.Floor + 1} Boss Relic");
@@ -1708,18 +1667,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         SaveRun(player, run);
         await SanctumWire.SyncCombatHud(player, run, includeFloorMap: true, canChooseNextRoom: false);
 
-        if (session.Floor == SanctumRun.FloorCount - 1)
-        {
-            await Send(player, InstanceChat.ChatLine(
-                "[Sanctum] Lycia has fled Beyond! Take the portal on her platform to face Lycia, Herald of the Scourge. Your End of Floor and End of Sanctum rewards wait in the reward room down her steps once she falls." +
-                (restored > 0 ? $" (+{restored} Resolve from Relics)" : "")), "Sanctum Floor 4 boss cleared");
-        }
-        else
-        {
-            await Send(player, InstanceChat.ChatLine(
-                $"[Sanctum] Floor {session.Floor + 1} Boss defeated! Pass through the exit into the Reward Room to claim your End-of-Floor chest and open Floor {session.Floor + 2}!" +
-                (restored > 0 ? $" (+{restored} Resolve from Relics)" : "")), "Sanctum floor boss cleared");
-        }
     }
 
     async Task CompleteSanctumRun(Player player, SanctumRun run, RoomSession session, (int X, int Y) at, Random rng)
@@ -1768,10 +1715,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             backToLycia && SanctumTables.Floors.Count >= SanctumRun.FloorCount ? SanctumTables.Floors[SanctumRun.FloorCount - 1].AreaHash : SanctumTables.FoyerAreaHash,
             SanctumTables.PortalLabelHash, backToLycia ? "Portal to Lycia's platform" : "Sanctum Return Portal");
 
-        await Send(player, InstanceChat.ChatLine(backToLycia
-            ? "[Sanctum] Lycia, Herald of the Scourge is defeated! Claim your Relics, then take the portal back to her platform and go down the Stairs to the reward room."
-            : "[Sanctum] Lycia, Herald of the Scourge is defeated! Claim your Relics and Final Reward Chests, then take the portal back to the Forbidden Sanctum."),
-            "Sanctum victory");
     }
 
     async Task UnlockRoomRewardsAndExits(Player player, SanctumRun run, RoomSession session, (int X, int Y) at)
@@ -1832,11 +1775,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
 
         // 3. Return Portal and single Next-Room Door at the reward room's exact .arm archway positions.
         await SpawnRewardReturnAndNextDoor(player, session, at, isFloor4Boss: false);
-
-        string rewardDesc = SanctumTables.RoomTypes.TryGetValue(session.RewardType, out var rt) ? rt.Description : "Reward Unlocked";
-        await Send(player, InstanceChat.ChatLine(
-            $"[Sanctum] Room cleared! {rewardDesc}. Walk through the exit door into the Reward Room, claim your reward, then click the Next Room Door to open the Sanctum Map."),
-            "Sanctum room cleared");
     }
 
     async Task SpawnEncounterExitDoor(Player player, RoomSession session, (int X, int Y) fallback)
@@ -2035,7 +1973,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
                 return true;
             if (run.Completed)
             {
-                await Send(player, InstanceChat.ChatLine("[Sanctum] Lycia is defeated. Go down her steps to the reward room."), "Sanctum Beyond done");
                 return true;
             }
             run.LyciaRoomInstance = player.InstanceNumber;
@@ -2089,8 +2026,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
                 if (run.HasEffect("AfflictionChestsExplodeWhenOpened"))
                 {
                     Observe(FlashChestBlast(player, (chest.X, chest.Y)), "FlashChestBlast");
-                    await LoseResolve(player, run, ChestBlastResolve,
-                        SanctumTables.EffectsById.TryGetValue("AfflictionChestsExplodeWhenOpened", out var lockpick) ? lockpick.Name : "Corrupted Lockpick");
+                    await LoseResolve(player, run, ChestBlastResolve);
                 }
             }
             int gain = SanctumCombat.ScaleAureusGain(run, Random.Shared.Next(60, 125), SanctumCombat.AureusSource.Chest);
@@ -2112,7 +2048,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             SaveRun(player, run);
             if (SanctumTables.SanctumRulesRow is { } row)
                 await SanctumWire.SendAureus(player, row, run.Aureus, run.RoomAureus);
-            await Send(player, InstanceChat.ChatLine($"[Sanctum Treasure] Found +{gain} Aureus! (Total: {run.Aureus})"), "Sanctum treasure chest");
             return true;
         }
 
@@ -2141,7 +2076,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             int converted = run.Aureus / 2;
             if (converted <= 0)
             {
-                await Send(player, InstanceChat.ChatLine("[Gilded Font] You have no Aureus to convert."), "Sanctum gilded font empty");
                 return true;
             }
             session.GoldFontId = 0;
@@ -2151,7 +2085,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             Observe(FlashChestBlastArt(player, session.GoldFontPos, SanctumTables.GoldConversionSurgeArt), "FlashChestBlastArt");
             await WorldOf(player).AddGoldAsync(converted, "Sanctum Gilded Font");
             await SanctumWire.SyncCombatHud(player, run);
-            await Send(player, InstanceChat.ChatLine($"[Gilded Font] Converted {converted} Aureus into {converted} Gold."), "Sanctum gilded font");
             return true;
         }
 
@@ -2196,10 +2129,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
                 ("AfflictionAfflictionOnUseFountain", SanctumTables.MinorAfflictions) })
             {
                 if (!run.HasEffect(trigger)) continue;
-                var gained = GrantTracked(run, pool, rng);
-                string source = SanctumTables.EffectsById.TryGetValue(trigger, out var src) ? src.Name : "Sanctum";
-                await Send(player, InstanceChat.ChatLine($"[{source}] " + (gained.Count > 0 ? DescribeGained(gained) : "Nothing gained.")),
-                    "Sanctum fountain trigger");
+                GrantTracked(run, pool, rng);
             }
             SaveRun(player, run);
             await FlushEffectChanges(player, run);
@@ -2216,51 +2146,41 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         switch (session.RewardType)
         {
             case SanctumTables.RewardFountain:
-                if (session.RewardUsed) { await Send(player, InstanceChat.ChatLine("[Sanctum] This Healing Fountain is already dry."), "Sanctum fountain dry"); return; }
+                if (session.RewardUsed) return;
                 session.RewardUsed = true;
-                int healed = SanctumCombat.RestoreResolve(run, (int)Math.Round(run.MaxResolve * 0.25));
+                SanctumCombat.RestoreResolve(run, (int)Math.Round(run.MaxResolve * 0.25));
                 SaveRun(player, run);
                 await SanctumWire.SyncCombatHud(player, run);
-                await Send(player, InstanceChat.ChatLine($"[Healing Fountain] Restored +{healed} Resolve ({run.Resolve}/{run.MaxResolve}){RecoveryNote(run, healed)}."), "Sanctum healing fountain");
                 break;
 
             case SanctumTables.RewardCurseFountain:
-                if (session.RewardUsed) { await Send(player, InstanceChat.ChatLine("[Sanctum] This Afflicted Fountain is already dry."), "Sanctum fountain dry"); return; }
+                if (session.RewardUsed) return;
                 session.RewardUsed = true;
-                int curseHealed = SanctumCombat.RestoreResolve(run, (int)Math.Round(run.MaxResolve * 0.50));
-                var cursed = GrantTracked(run, SanctumTables.MinorAfflictions, rng);
+                SanctumCombat.RestoreResolve(run, (int)Math.Round(run.MaxResolve * 0.50));
+                GrantTracked(run, SanctumTables.MinorAfflictions, rng);
                 SaveRun(player, run);
                 await SanctumWire.SyncCombatHud(player, run);
-                await Send(player, InstanceChat.ChatLine(
-                    $"[Afflicted Fountain] Restored +{curseHealed} Resolve ({run.Resolve}/{run.MaxResolve}){RecoveryNote(run, curseHealed)}" +
-                    (cursed.Count > 0 ? ". " + DescribeGained(cursed) : ".")), "Sanctum afflicted fountain");
                 break;
 
             case SanctumTables.RewardBoonFountain:
-                if (session.RewardUsed) { await Send(player, InstanceChat.ChatLine("[Sanctum] This Benevolent Fountain is already dry."), "Sanctum fountain dry"); return; }
+                if (session.RewardUsed) return;
                 // Unassuming Brick / Tight Choker: no Boon to give, so the fountain stays for later.
-                if (BoonBlocker(run) is { } blocker) { await Send(player, InstanceChat.ChatLine($"[Sanctum] You cannot gain any more Boons ({blocker})."), "Sanctum fountain blocked"); return; }
+                if (BoonBlocker(run) is not null) return;
                 session.RewardUsed = true;
-                var blessed = GrantTracked(run, SanctumTables.MinorBoons, rng);
+                GrantTracked(run, SanctumTables.MinorBoons, rng);
                 SaveRun(player, run);
                 await SanctumWire.SyncCombatHud(player, run);
-                await Send(player, InstanceChat.ChatLine(
-                    "[Benevolent Fountain] " + (blessed.Count > 0 ? DescribeGained(blessed) : "No Boon left to gain.")), "Sanctum benevolent fountain");
                 break;
 
             case SanctumTables.RewardRainbowFountain:
-                if (session.RewardUsed) { await Send(player, InstanceChat.ChatLine("[Sanctum] This Radiant Fountain is already dry."), "Sanctum fountain dry"); return; }
+                if (session.RewardUsed) return;
                 session.RewardUsed = true;
-                int inspired = SanctumCombat.GainInspiration(run, 200);
+                SanctumCombat.GainInspiration(run, 200);
                 var removedAff = RemoveRandomAffliction(run, rng);
-                var radiant = GrantTracked(run, SanctumTables.MinorBoons, rng);
+                GrantTracked(run, SanctumTables.MinorBoons, rng);
                 SaveRun(player, run);
                 await SanctumWire.SyncCombatHud(player, run);
                 if (removedAff is not null && rRow is { } rr4) await SanctumWire.SendRemoveEffect(player, rr4, removedAff.Row, showToast: true);
-                await Send(player, InstanceChat.ChatLine(
-                    $"[Radiant Fountain] +{inspired} Inspiration ({run.Inspiration})" +
-                    (removedAff is not null ? $", cleansed Affliction '{removedAff.Name}'" : "") +
-                    (radiant.Count > 0 ? ". " + DescribeGained(radiant) : BoonBlocker(run) is { } radBlock ? $". No Boon ({radBlock})." : ".")), "Sanctum radiant fountain");
                 break;
 
             case SanctumTables.RewardMerchant:
@@ -2268,12 +2188,12 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
                 break;
 
             case SanctumTables.RewardDeal:
-                if (session.RewardUsed) { await Send(player, InstanceChat.ChatLine("[Sanctum] You have already sealed this Accursed Pact."), "Sanctum pact used"); return; }
+                if (session.RewardUsed) return;
                 await OpenPactWindow(player, run, session, rng);
                 break;
 
             case SanctumTables.RewardDeferral:
-                if (session.RewardUsed) { await Send(player, InstanceChat.ChatLine("[Sanctum] You have already claimed this Sanctum Offer."), "Sanctum deferral used"); return; }
+                if (session.RewardUsed) return;
                 await OpenOfferWindow(player, run, session, rng);
                 break;
         }
@@ -2291,7 +2211,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         {
             run.MerchantRerolled = true;
             run.CurrentMerchantStock.Clear();
-            Observe(Send(player, InstanceChat.ChatLine("[Divinia Merchant] The Merchant's Shop has been rerolled."), "Sanctum merchant reroll"), "Send");
         }
         if (run.CurrentMerchantStock.Count > 0) return;
 
@@ -2331,7 +2250,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         }
         if (entries.Count == 0)
         {
-            await Send(player, InstanceChat.ChatLine("[Divinia Merchant] Sold out!"), "Sanctum merchant sold out");
             return;
         }
         MerchantSlots.AddOrUpdate(session, shown);
@@ -2345,14 +2263,12 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         if (item.Purchased) return;
         if (SanctumTables.EffectsByRow.TryGetValue(item.EffectRow, out var bought) && bought.IsBoon && BoonBlocker(run) is { } blocker)
         {
-            await Send(player, InstanceChat.ChatLine($"[Divinia Merchant] You cannot gain any more Boons ({blocker})."), "Sanctum merchant blocked");
             return;
         }
         bool free = run.HasEffect("BoonNextMerchantItemFree");
         int paid = free ? 0 : item.CostAureus;
         if (run.Aureus < paid)
         {
-            await Send(player, InstanceChat.ChatLine($"[Divinia Merchant] Not enough Aureus ({run.Aureus}/{paid})."), "Sanctum merchant insufficient");
             return;
         }
         run.Aureus -= paid;
@@ -2363,8 +2279,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         SaveRun(player, run);
         await FlushEffectChanges(player, run);
         await SanctumWire.SyncCombatHud(player, run);
-        await Send(player, InstanceChat.ChatLine(
-            $"[Divinia Merchant] Purchased {item.Label} for {paid} Aureus! (Remaining Aureus: {run.Aureus})"), "Sanctum merchant purchase");
         // Refresh the window on what is left.
         await OpenMerchantWindow(player, run, session, Random.Shared);
     }
@@ -2382,7 +2296,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         }
         if (rows.Count == 0)
         {
-            await Send(player, InstanceChat.ChatLine("[Sanctum] You have already sealed every Pact."), "Sanctum pact none");
             return;
         }
         var entries = rows.Select(r => new SanctumWire.SelectionEntry(0, [], [r])).ToList();
@@ -2399,8 +2312,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         await FlushEffectChanges(player, run);
         await MarkActivated(player, session.RewardObjectId);
         await SanctumWire.SyncCombatHud(player, run);
-        if (SanctumTables.EffectsByRow.TryGetValue(row, out var pact))
-            await Send(player, InstanceChat.ChatLine($"[Accursed Pact] Sealed {pact.Name}: {pact.Description}"), "Sanctum pact");
     }
 
     /// <summary>Divinia (SanctumNPCMerchant) in a Merchant reward room: a click opens her shop instead of a dialogue.</summary>
@@ -2440,7 +2351,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         }
         if (run.CurrentDeferralChoices.Count == 0)
         {
-            await Send(player, InstanceChat.ChatLine("[Sanctum] This Offer is empty."), "Sanctum offer empty");
             return;
         }
         var entries = run.CurrentDeferralChoices.Select(o => o.DisplayOverrideRow >= 0
@@ -2469,8 +2379,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         await FlushEffectChanges(player, run);
         await MarkActivated(player, session.RewardObjectId);
         await SanctumWire.SyncCombatHud(player, run);
-        await Send(player, InstanceChat.ChatLine(
-            $"[Sanctum Offer] Deferred {offer.StackCount}x {offer.DisplayName} (claimed at End of {offer.Timing})!"), "Sanctum deferral offer");
     }
 
     /// <summary>C→S op 2: a confirmed choice in the vendor frame, keyed by the reward object the window was opened for.</summary>
@@ -2558,7 +2466,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     {
         if (offers.Count == 0)
         {
-            await Send(player, InstanceChat.ChatLine($"[Sanctum] Opened {label} Chest (no deferred offers queued)."), "Sanctum empty chest");
             return;
         }
 
@@ -2577,7 +2484,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             dropped++;
         }
         offers.Clear();
-        await Send(player, InstanceChat.ChatLine($"[Sanctum] Claimed {dropped} {label} deferred reward(s)!"), "Sanctum chest claimed");
     }
 
     static SanctumTables.PersistentEffectInfo? PickUnowned(SanctumRun run, IReadOnlyList<SanctumTables.PersistentEffectInfo> pool, Random rng)
@@ -2603,26 +2509,12 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         return gained;
     }
 
-    static string DescribeGained(IEnumerable<SanctumTables.PersistentEffectInfo> gained) =>
-        string.Join(" ", gained.Select(e => $"Gained {(e.IsBoon ? "Boon" : e.IsAffliction ? "Affliction" : "")} '{e.Name}': {e.Description}."));
-
     /// <summary>The Affliction keeping Boons away (Unassuming Brick, or Tight Choker at its 5), or null.</summary>
     static string? BoonBlocker(SanctumRun run)
     {
         if (run.CanGainBoon()) return null;
         string id = run.HasEffect("AfflictionPreventBoons") ? "AfflictionPreventBoons" : "AfflictionMaximumNumberOfBoons";
         return SanctumTables.EffectsById.TryGetValue(id, out var e) ? e.Name : id;
-    }
-
-    /// <summary>Why a fountain recovered less than it could: Resolve already full, or recovery blocked.</summary>
-    static string RecoveryNote(SanctumRun run, int healed)
-    {
-        if (healed > 0) return "";
-        if (run.Resolve >= run.MaxResolve) return " (Resolve already full)";
-        foreach (string id in new[] { "AfflictionNoSanctumHealthRecovery", "AfflictionNoResolveRecoveredThisFloor" })
-            if (run.HasEffect(id) && SanctumTables.EffectsById.TryGetValue(id, out var e))
-                return $" (Resolve cannot be recovered: {e.Name})";
-        return "";
     }
 
     static SanctumTables.PersistentEffectInfo? GrantRandomEffect(SanctumRun run, IReadOnlyList<SanctumTables.PersistentEffectInfo> pool, Random rng)
