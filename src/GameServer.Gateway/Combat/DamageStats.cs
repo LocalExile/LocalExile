@@ -352,6 +352,8 @@ public static class DamageStats
                 if (DamageTypes.IsElemental(type)) conversion.AddGain(type, DamageType.Chaos, elementalChaos);
         int randEleGain = Get(Stat.PhysicalDamagePctToAddAsRandomElement);
         if (randEleGain > 0) conversion.AddPhysicalRandomElementGain(randEleGain);
+        int randEleConvert = Get(Stat.BaseConvertPctPhysicalDamageToRandomElement);
+        if (randEleConvert > 0) conversion.AddPhysicalRandomElementConvert(randEleConvert);
 
         return conversion;
     }

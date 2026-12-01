@@ -298,18 +298,21 @@ public sealed class DamageConversion
     private readonly int[,] _skill = new int[5, 5];
     private readonly int[,] _gain = new int[5, 5];
     private int _physicalRandomElementGain;
+    private int _physicalRandomElementConvert;
 
     /// <summary>Unresolved "gain X% of Physical Damage as Extra Damage of a random Element" percentage.
     /// Real hits resolve this to one element via <see cref="ResolveRandomElement"/> or <see cref="WithRandomElement"/>;
     /// unresolved panel/tooltip projections split it evenly across Fire, Cold, and Lightning.</summary>
     public int PhysicalRandomElementGain => _physicalRandomElementGain;
-    public bool HasRandomElementGain => _physicalRandomElementGain > 0;
+    /// <summary>Unresolved "X% of Physical Damage Converted to a random Element" percentage.</summary>
+    public int PhysicalRandomElementConvert => _physicalRandomElementConvert;
+    public bool HasRandomElementGain => _physicalRandomElementGain > 0 || _physicalRandomElementConvert > 0;
 
     public bool IsEmpty
     {
         get
         {
-            if (_physicalRandomElementGain != 0) return false;
+            if (_physicalRandomElementGain != 0 || _physicalRandomElementConvert != 0) return false;
             for (int from = 0; from < 5; from++)
                 for (int to = 0; to < 5; to++)
                     if (_global[from, to] != 0 || _skill[from, to] != 0 || _gain[from, to] != 0) return false;
@@ -360,28 +363,52 @@ public sealed class DamageConversion
         return this;
     }
 
-    /// <summary>Resolve any pending random-element gain onto one specific element (<see cref="DamageType.Fire"/>,
+    /// <summary>Add "convert <paramref name="percent"/>% of Physical Damage to a random Element".</summary>
+    public DamageConversion AddPhysicalRandomElementConvert(int percent)
+    {
+        if (percent <= 0) return this;
+        _physicalRandomElementConvert = (int)Math.Clamp((long)_physicalRandomElementConvert + percent, 0, int.MaxValue);
+        return this;
+    }
+
+    /// <summary>Resolve any pending random-element conversion/gain onto one specific element (<see cref="DamageType.Fire"/>,
     /// <see cref="DamageType.Cold"/>, or <see cref="DamageType.Lightning"/>) for a single hit.</summary>
     public DamageConversion WithRandomElement(DamageType element)
     {
-        if (_physicalRandomElementGain <= 0) return this;
+        if (_physicalRandomElementGain <= 0 && _physicalRandomElementConvert <= 0) return this;
         if (!DamageTypes.IsElemental(element))
-            throw new ArgumentOutOfRangeException(nameof(element), "Random element gain requires Fire, Cold, or Lightning.");
+            throw new ArgumentOutOfRangeException(nameof(element), "Random element requires Fire, Cold, or Lightning.");
         var result = new DamageConversion();
         Array.Copy(_global, result._global, _global.Length);
         Array.Copy(_skill, result._skill, _skill.Length);
         Array.Copy(_gain, result._gain, _gain.Length);
-        return result.AddGain(DamageType.Physical, element, _physicalRandomElementGain);
+        if (_physicalRandomElementConvert > 0)
+            result.AddGlobal(DamageType.Physical, element, _physicalRandomElementConvert);
+        if (_physicalRandomElementGain > 0)
+            result.AddGain(DamageType.Physical, element, _physicalRandomElementGain);
+        return result;
     }
 
-    /// <summary>Roll one random element (Fire, Cold, or Lightning) for any pending random-element gain.</summary>
-    public DamageConversion ResolveRandomElement(Random random) =>
-        _physicalRandomElementGain <= 0 ? this : WithRandomElement(random.Next(3) switch
+    /// <summary>Roll a random element (Fire, Cold, or Lightning) for any pending random-element conversion and/or gain.</summary>
+    public DamageConversion ResolveRandomElement(Random random)
+    {
+        if (_physicalRandomElementGain <= 0 && _physicalRandomElementConvert <= 0) return this;
+        var result = new DamageConversion();
+        Array.Copy(_global, result._global, _global.Length);
+        Array.Copy(_skill, result._skill, _skill.Length);
+        Array.Copy(_gain, result._gain, _gain.Length);
+        static DamageType RollElement(Random rng) => rng.Next(3) switch
         {
             0 => DamageType.Fire,
             1 => DamageType.Cold,
             _ => DamageType.Lightning,
-        });
+        };
+        if (_physicalRandomElementConvert > 0)
+            result.AddGlobal(DamageType.Physical, RollElement(random), _physicalRandomElementConvert);
+        if (_physicalRandomElementGain > 0)
+            result.AddGain(DamageType.Physical, RollElement(random), _physicalRandomElementGain);
+        return result;
+    }
 
     public DamageConversion WithAdditionalGain(DamageType from, DamageType to, int percent)
     {
@@ -403,13 +430,16 @@ public sealed class DamageConversion
         Array.Copy(_skill, copy._skill, _skill.Length);
         Array.Copy(_gain, copy._gain, _gain.Length);
         copy._physicalRandomElementGain = _physicalRandomElementGain;
+        copy._physicalRandomElementConvert = _physicalRandomElementConvert;
         return copy;
     }
 
     // Shared coefficient calculation only. Apply retains its original quantity accumulation and floating order.
     double[] NormalizedConversions(int from, out double kept)
     {
-        double skillTotal = 0, globalTotal = 0;
+        bool hasRandomConvert = from == (int)DamageType.Physical && _physicalRandomElementConvert > 0;
+        double thirdRandomConvert = hasRandomConvert ? _physicalRandomElementConvert / 3.0 : 0;
+        double skillTotal = 0, globalTotal = hasRandomConvert ? _physicalRandomElementConvert : 0;
         for (int to = from + 1; to < 5; to++)
         {
             skillTotal += _skill[from, to];
@@ -424,8 +454,13 @@ public sealed class DamageConversion
         var converted = new double[5];
         for (int to = from + 1; to < 5; to++)
         {
-            // Preserve the existing per-destination whole-percent normalization, including its rounded total.
-            double percent = Math.Floor(_skill[from, to] * skillScale + _global[from, to] * globalScale + 0.5);
+            double globalTerm = _global[from, to] + (hasRandomConvert && DamageTypes.IsElemental((DamageType)to) ? thirdRandomConvert : 0);
+            double raw = _skill[from, to] * skillScale + globalTerm * globalScale;
+            // Preserve per-destination whole-percent rounding unless unresolved random-element conversion splits
+            // 1/3 evenly across Fire/Cold/Lightning (avoiding 33% * 3 = 99% truncation residual).
+            double percent = hasRandomConvert && DamageTypes.IsElemental((DamageType)to)
+                ? raw
+                : Math.Floor(raw + 0.5);
             converted[to] = percent;
             convertedTotal += percent;
         }
