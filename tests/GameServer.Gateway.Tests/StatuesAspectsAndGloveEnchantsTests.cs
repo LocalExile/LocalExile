@@ -493,5 +493,27 @@ public class StatuesAspectsAndGloveEnchantsTests
             var cSkill = Game.GemSkillEffects(player).First(s => skills.EffectId(s.Effect) == cid);
             Assert.True(Game.TriggerPayloadAvailable(player, Game.SupportedSkill(player, cSkill.Id)));
         }
+
+        // Wave 8 (S-012, S-059, S-751): Katabasis ground, Chain Hook of Angling, Frostblink max-range blocker slide.
+        int katabasis = skills.EffectRow("FrostBladesAltX");
+        Assert.True(Game.IsFrostBladesOfKatabasis(katabasis));
+        var kataStats = new Dictionary<uint, int>
+        {
+            [Stat.BaseSkillEffectDuration] = 3000,
+            [Stat.BaseColdDamageToDealPerMinute] = 6000,
+        };
+        Game.PlaceFrostBladesKatabasisGroundLocked(player, katabasis, kataStats, new Dictionary<uint, int>(), (origin.X + 8, origin.Y));
+
+        player.Use(new(1, "blink-blocker", 200, 200, 100, 100, (x, y) => x >= 0 && y >= 0 && x < 200 && y < 200, []));
+        const uint blinkBlockerId = 0x8000209u;
+        player.Area.Monsters[blinkBlockerId] = new("blink-blocker", new(140, 100, 0), 0, 0, 1000)
+        {
+            Hostile = true,
+            Variety = corpseVariety with { ObjectSize = 4 },
+            ObjectId = blinkBlockerId,
+        };
+        Assert.True(InstantLocationSkill.TryResolveLanding(player, (100, 100), (190, 100), 0, false, out var blinkTo));
+        long bdx = (long)blinkTo.X - 100, bdy = (long)blinkTo.Y - 100;
+        Assert.True(bdx * bdx + bdy * bdy <= 42L * 42L);
     }
 }
