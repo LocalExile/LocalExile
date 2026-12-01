@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Sanctum as a module. Everything else is in Directory.Build.props. -->
+
+</Project>
