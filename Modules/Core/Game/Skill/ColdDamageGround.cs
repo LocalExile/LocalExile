@@ -78,7 +78,7 @@ public static partial class Game
             if (coldSnapGrounds.Count == 0) return;
             var point = Vector(monster.Walk.Position(at));
             long atQuanta = ProjectileRuntime.Time(at);
-            int chance = coldSnapGrounds.Where(snap => GroundCoversPoint(snap.Ground, point, atQuanta))
+            int chance = coldSnapGrounds.Where(snap => GroundCoversPoint(snap.Ground, point, GroundRadiusAt(snap.Ground, atQuanta)))
                 .Select(snap => snap.KillChance).DefaultIfEmpty(0).Max();
             if (chance <= 0 || chance < 100 && AreaRng(Player).Next(100) >= chance) return;
             ChargesOf(Player).Enqueue(new ChargeEvent.Grant(ChargeType.Frenzy, 1, "Cold Snap ground kill"));
@@ -90,9 +90,9 @@ public static partial class Game
             var snap = coldSnapGrounds.FirstOrDefault(s => ReferenceEquals(s.Ground, ground));
             if (snap is not { EachSecond: true } || at < snap.NextFrenzy) return;
             var centre = ground.CurrentCentre;
-            long atQuanta = ProjectileRuntime.Time(at);
-            if (!area.MonstersNear((centre.X, centre.Y), GroundRadiusAt(ground, atQuanta)).Any(p => DamageGroundTarget(p.Value)
-                    && GroundCoversPoint(ground, Vector(p.Value.Walk.Position(at)), atQuanta))) return;
+            double radius = GroundRadiusAt(ground, ProjectileRuntime.Time(at));
+            if (!area.MonstersNear((centre.X, centre.Y), radius).Any(p => DamageGroundTarget(p.Value)
+                    && GroundCoversPoint(ground, Vector(p.Value.Walk.Position(at)), radius))) return;
             snap.NextFrenzy = at + 1;
             ChargesOf(Player).Enqueue(new ChargeEvent.Grant(ChargeType.Frenzy, 1, "Vaal Cold Snap"));
             if (GameServer.Core.Diagnostics.ServerTrace.Skills)

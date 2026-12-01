@@ -131,9 +131,8 @@ public static partial class Game
             return ground.StartRadius + (ground.Radius - ground.StartRadius) * progress;
         }
 
-        static bool GroundCoversPoint(DamageGround ground, ProjectileVector point, long at)
+        static bool GroundCoversPoint(DamageGround ground, ProjectileVector point, double radius)
         {
-            double radius = GroundRadiusAt(ground, at);
             if (ground.SegmentEnd is not { } end)
                 return (point - ground.CurrentCentre).Length <= radius;
             double ax = ground.CurrentCentre.X, ay = ground.CurrentCentre.Y;
@@ -170,7 +169,7 @@ public static partial class Game
             foreach (var ground in state.Grounds)
                 if (ground.Loot is { } loot && ground.Contacts is { } contacts && contacts.TryGetValue(monster, out var contact)
                     && contact.Start <= sample && ActiveDamageGround(ground)
-                    && (sample < ground.End && GroundCoversPoint(ground, point, sample)
+                    && (sample < ground.End && GroundCoversPoint(ground, point, GroundRadiusAt(ground, sample))
                         || ground.Residue is { } residue && residue.TryGetValue(monster, out var mark)
                             && mark.Since <= sample && sample < mark.Until))
                     earliest = DegenLootSource.Earliest(earliest, new(contact.Start / (double)ProjectileRuntime.QuantaPerSecond, loot));
@@ -189,7 +188,7 @@ public static partial class Game
             foreach (var ground in state.Grounds)
             {
                 if (ground.Type != DamageType.Fire || ground.Dps <= 0 || !ActiveDamageGround(ground) || ground.Start > at) continue;
-                if (at < ground.End && GroundCoversPoint(ground, atCell, at)) return true;
+                if (at < ground.End && GroundCoversPoint(ground, atCell, ground.Radius)) return true;
                 if (ground.Residue is { } residue && residue.TryGetValue(target, out var mark)
                     && mark.Since <= at && at < mark.Until)
                     return true;
@@ -203,7 +202,8 @@ public static partial class Game
             long at = ProjectileRuntime.Time(now);
             var point = Vector(position);
             return state.Grounds.Any(ground => ground.ChillStats is not null && ground.Start <= at && at < ground.End
-                && ground.Source.Active && ReferenceEquals(ground.Source.Player, owner) && GroundCoversPoint(ground, point, at));
+                && ground.Source.Active && ReferenceEquals(ground.Source.Player, owner)
+                && GroundCoversPoint(ground, point, GroundRadiusAt(ground, at)));
         }
 
         internal static bool OnChillingDamageGround(GameArea area, SpawnedMonster target, double now)
@@ -214,7 +214,7 @@ public static partial class Game
             foreach (var ground in state.Grounds)
             {
                 if (ground.ChillStats is null || !ActiveDamageGround(ground) || ground.Start > at || at >= ground.End) continue;
-                if (GroundCoversPoint(ground, atCell, at)) return true;
+                if (GroundCoversPoint(ground, atCell, GroundRadiusAt(ground, at))) return true;
             }
             return false;
         }
@@ -508,9 +508,10 @@ public static partial class Game
                 var linked = ground.Siphoning is not null ? SiphoningTargets(area, ground, at) : null;
                 double chillLeft = (ground.End - to) / (double)ProjectileRuntime.QuantaPerSecond;
                 if (linked is null) chillLeft = Math.Min(.2, chillLeft);
+                double radius = GroundRadiusAt(ground, to);
                 bool Covers(SpawnedMonster monster) => DamageGroundTarget(monster)
                     && (linked is not null ? linked.Any(target => ReferenceEquals(target.Value, monster))
-                        : GroundCoversPoint(ground, Vector(monster.Walk.Position(at)), to));
+                        : GroundCoversPoint(ground, Vector(monster.Walk.Position(at)), radius));
                 if (ground.ChillStats is not null)
                     ground.Chilled.RemoveWhere(monster =>
                     {
@@ -520,8 +521,8 @@ public static partial class Game
                     });
                 (double queryX, double queryY, double queryRadius) = ground.SegmentEnd is { } end
                     ? ((ground.CurrentCentre.X + end.X) * 0.5, (ground.CurrentCentre.Y + end.Y) * 0.5,
-                        (end - ground.CurrentCentre).Length * 0.5 + ground.Radius)
-                    : (ground.CurrentCentre.X, ground.CurrentCentre.Y, ground.Radius);
+                        (end - ground.CurrentCentre).Length * 0.5 + radius)
+                    : (ground.CurrentCentre.X, ground.CurrentCentre.Y, radius);
                 foreach (var (id, monster) in linked ?? area.MonstersNear((queryX, queryY), queryRadius))
                 {
                     if (!Covers(monster)) continue;
