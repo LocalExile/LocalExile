@@ -17,6 +17,8 @@ concurrency:
 
 jobs:
   pr-hygiene:
+    # A merged pull request has an empty diff: a label change there would drop its labels and rewrite its comment.
+    if: github.event.pull_request.state == 'open'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -28,7 +30,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          # GitHub keeps base.sha from the pull request's last push, so it can be older than this file.
+          ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
           persist-credentials: false
 
