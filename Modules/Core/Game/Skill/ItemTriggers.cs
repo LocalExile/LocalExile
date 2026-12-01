@@ -191,7 +191,7 @@ public static partial class Game
 
     internal sealed record WeaponHitTrigger(LinkedTriggerSource Source, int Chance, uint Host, string Family,
         uint SupportFlag, GemSourceLifetimes.SourceLifetime? WornLifetime = null, bool CriticalOnly = false,
-        bool IsIntimidatingCry = false);
+        string? DirectEffect = null, AttackHand Hand = AttackHand.Main, bool IsIntimidatingCry = false);
 
     static WeaponHitTrigger[]? CaptureWeaponHitTriggers(Player player, ushort skill, AttackHand hand,
         SkillCatalog.Unarmed weapon, SkillCatalog.Unarmed? secondWeapon = null, bool allowUnarmedCritical = true)
@@ -244,11 +244,36 @@ public static partial class Game
             int lightningBolt = swinging.Melee
                 ? local?.GetValueOrDefault(Stat.LocalUniqueCastLightningBoltOnMeleeHitPct) ?? 0 : 0;
             int saviour = local?.GetValueOrDefault(Stat.SummonMirageWarriorOnCrit) ?? 0;
+            int warding = swinging.Melee ? local?.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXCurseNovaOnHitWhileCursed) ?? 0 : 0;
+            int fieryImpact = swinging.Melee ? local?.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXFieryImpactOnMeleeHitWithThisWeapon) ?? 0 : 0;
             int hitCry = local?.GetValueOrDefault(Stat.LocalUseSkillOnHitPct) ?? 0;
-            if (mjolner <= 0 && moonbender <= 0 && runesmith <= 0 && lightningBolt <= 0 && saviour <= 0 && hitCry <= 0
+            if (mjolner <= 0 && moonbender <= 0 && runesmith <= 0 && lightningBolt <= 0 && saviour <= 0
+                && warding <= 0 && fieryImpact <= 0 && hitCry <= 0
                 || ItemsOf(player).Items(row).FirstOrDefault() is not { } host || IsInactive(player, host.Id))
                 return;
 
+            if (warding > 0 && PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active
+                    && source.WornGrant is { EffectId: ElementalWardingEffect } grant && grant.Host == host.Id) is { } wardingSrc)
+            {
+                var gem = SupportedSkill(player, wardingSrc.Id);
+                int chance = gem.Stats.GetValueOrDefault(Stat.CastOnMeleeHitIfCursedPct);
+                if (chance > 0)
+                    Add(new(Source([new(wardingSrc.Id, gem)]), chance, host.Id, "Elemental Warding",
+                        0, CaptureGemSourceLifetimeLocked(player, wardingSrc), DirectEffect: ElementalWardingEffect,
+                        Hand: row is PlayerInventories.Offhand1 or PlayerInventories.Offhand2 ? AttackHand.Off : AttackHand.Main));
+            }
+            if (fieryImpact > 0 && PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active
+                    && source.WornGrant is { EffectId: FieryImpactEffect } grant && grant.Host == host.Id) is { } fierySrc)
+            {
+                int chance = local?.GetValueOrDefault(Stat.LocalUseSkillOnMeleeHitPct) ?? 0;
+                if (chance > 0)
+                {
+                    var gem = SupportedSkill(player, fierySrc.Id);
+                    Add(new(Source([new(fierySrc.Id, gem)]), chance, host.Id, "Fiery Impact",
+                        0, CaptureGemSourceLifetimeLocked(player, fierySrc), DirectEffect: FieryImpactEffect,
+                        Hand: row is PlayerInventories.Offhand1 or PlayerInventories.Offhand2 ? AttackHand.Off : AttackHand.Main));
+                }
+            }
             if (hitCry > 0 && PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active
                     && source.WornGrant is { EffectId: TriggeredIntimidatingCryEffect } grant && grant.Host == host.Id) is { } cry)
             {
@@ -306,8 +331,19 @@ public static partial class Game
         {
             var source = trigger.Source;
             if (trigger.CriticalOnly && !critical || !session.Active || !LinkedSourceCurrent(player, source)
-                || trigger.WornLifetime is { } lifetime && !player.GemSourceLifetimes.IsCurrent(lifetime)
-                || !RandomRolls.Chance(trigger.Chance, 100, AreaRng(player))) continue;
+                || trigger.WornLifetime is { } lifetime && !player.GemSourceLifetimes.IsCurrent(lifetime)) continue;
+            if (trigger.DirectEffect == ElementalWardingEffect)
+            {
+                ReleaseElementalWardingLocked(player, session, source.Spells[0].Skill, trigger.Host, target.Walk.Position(at), at);
+                continue;
+            }
+            if (trigger.DirectEffect == FieryImpactEffect)
+            {
+                if (RandomRolls.Chance(trigger.Chance, 100, AreaRng(player)))
+                    ReleaseFieryImpactLocked(player, session, source.Spells[0].Skill, trigger.Host, trigger.Hand, target.Walk.Position(at), at);
+                continue;
+            }
+            if (!RandomRolls.Chance(trigger.Chance, 100, AreaRng(player))) continue;
             if (trigger.Family == LightningBoltOnHitEffect && source.Spells.Length > 0)
             {
                 var bolt = source.Spells[0];

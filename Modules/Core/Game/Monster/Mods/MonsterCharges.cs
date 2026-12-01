@@ -262,6 +262,22 @@ public static partial class Game
         SyncMonsterChargeStatsLocked(player.Area, monster.ObjectId, monster, source, now);
     }
 
+    /// <summary>Player hits with stolen <c>remove_charges_on_hit_%</c> ("of Enervation"): removes one Endurance, Frenzy
+    /// and Power charge from the hit monster on roll.</summary>
+    static void RemoveMonsterChargesOnHitLocked(Player player, SpawnedMonster monster, double now, int chance, Random random)
+    {
+        if (chance <= 0 || player.PlayerLife == 0 || !monster.Hostile || monster.Dead || monster.Life == 0
+            || monster.Invulnerable || !MonsterCharges.TryGetValue(monster, out var source)) return;
+        bool endurance = source.Endurance > 0 && source.EnduranceUntil > now;
+        bool frenzy = source.Frenzy > 0 && source.FrenzyUntil > now;
+        bool power = source.Power > 0 && source.PowerUntil > now;
+        if (!(endurance || frenzy || power) || !RandomRolls.Chance(chance, 100, random)) return;
+        if (endurance) source.Endurance--;
+        if (frenzy) source.Frenzy--;
+        if (power) source.Power--;
+        SyncMonsterChargeStatsLocked(player.Area, monster.ObjectId, monster, source, now);
+    }
+
     /// <summary>Steps monster charge expiry and periodic generators (<c>of Endurance</c>, <c>Charged</c>,
     /// <c>Enraging</c>) once per recovery tick (every 0.5 s).</summary>
     public static void StepMonsterChargesLocked(GameArea area, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double now, Random rng)

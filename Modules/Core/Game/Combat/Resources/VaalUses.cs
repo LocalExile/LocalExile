@@ -149,6 +149,7 @@ public static partial class Game
             player.PlayerLife -= fireSacrifice.Life;
         }
         ManaSpentLocked(player, plan.Mana, stats);
+        ManaCostSelfHitLocked(player, plan.Mana, stats);
         uint adrenaline = Stat.AdrenalineOnVaalSkillUseDurationMs;
         if (player.WardBreak.GrantAdrenaline(now, stats.GetValueOrDefault(adrenaline), adrenaline))
         {

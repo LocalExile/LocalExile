@@ -2,7 +2,7 @@ using GameServer.Core;
 
 namespace GameServer.Modules.Ultimatum;
 
-public static class UltimatumTables
+public static partial class UltimatumTables
 {
     public const string Trialmaster = "Metadata/NPC/League/Ultimatum/UltimatumNPC";
     public const string Boss = "Metadata/Monsters/LeagueUltimatum/TrialMaster/TrialMasterBoss";
@@ -71,7 +71,6 @@ public static class UltimatumTables
                 r.IntOrNull("PreviousTier"), r.Ints("Types"), r.Ints("TypesFiltered"), r.Ints("TypesExtra")))];
         // Only choices with a complete executor enter the offered pool.
         MonsterChoices = [.. Modifiers.Where(m => m.Id.StartsWith("Monster", StringComparison.Ordinal)
-            && m.Id != "MonsterBuffAcceleratingSpeed" // Its three speed values are timed caps, not flat spawn bonuses.
             && m.Mods.Count > 0 && m.Mods.All(row => Items.Mods.Row(row) is { } mod
                 && mod.Stats.All(s => MonsterModCatalog.Modelled.Contains(s.Id) || s.Id == Stat.Of("resist_all_%"))))];
         string[] excluded = ["Spectre", "AllFlame", "Weak", "Clone", "Ruin"];
@@ -87,13 +86,17 @@ public static class UltimatumTables
             if (row.TextOrNull("Id") is { } id && Eligible(id) && global::Game.Monsters.Find(id) is { Supported: true } guard)
                 guards.Add(guard);
         Monsters = guards;
-        Defenders = [.. Monsters.Where(m => m.Id.EndsWith("/GuardSpear_", StringComparison.Ordinal)
-            || m.Id.EndsWith("/GuardDaggers", StringComparison.Ordinal))];
+        Defenders = Monsters;
         playerBuffs.Clear();
         string[] supported = ["PlayerDebuffRecoveryReduction1", "PlayerDebuffRecoveryReduction2",
             "PlayerDebuffAreaAndProjectileSpeed", "PlayerDebuffBuffsExpireFaster", "PlayerDebuffCooldownSpeed",
             "PlayerDebuffExtraCriticalRolls", "PlayerDebuffCancelFlaskEffectOnFlaskUse",
-            "PlayerDebuffMinusMaxElementalResistances", "PlayerDebuffReducedNonCurseAuraEffect", "PlayerDebuffCannotBlock"];
+            "PlayerDebuffMinusMaxElementalResistances", "PlayerDebuffReducedNonCurseAuraEffect", "PlayerDebuffCannotBlock",
+            "PlayerDebuffIncreasingVulnerability", "PlayerDebuffHinderedMsOnFlaskUse",
+            "PlayerDebuffCursesandNonDamagingAilmentsReflectedToSelf",
+            "PlayerDebuffSelfLightningDamageOnSkillUseManaSpentOnCostHigh", "PlayerDebuffRandomProjectileDirection",
+            "PlayerDebuffAurasAffectAllies", "PlayerDebuffUltimatumDealNoDamageFor2SecondEvery8Seconds",
+            "PlayerDebuffUltimatumLoseChargesEverySecond"];
         foreach (var choice in Modifiers.Where(m => supported.Contains(m.Id)))
         {
             var resolved = new List<PlayerBuff>();
@@ -119,7 +122,10 @@ public static class UltimatumTables
             if (global::Game.Monsters.Find(id) is { Supported: true, GrantedEffects.Count: 1 } variety)
                 lightningRunes[choice.Hash] = new(variety, Math.Clamp(data.Int("__col2"), 1, 5));
         }
-        Choices = [.. Modifiers.Where(m => MonsterChoices.Contains(m) || playerBuffs.ContainsKey(m.Hash) || lightningRunes.ContainsKey(m.Hash))];
+        LoadTotemData();
+        LoadDaemonData();
+        Choices = [.. Modifiers.Where(m => MonsterChoices.Contains(m) || playerBuffs.ContainsKey(m.Hash) || lightningRunes.ContainsKey(m.Hash)
+            || totems.ContainsKey(m.Hash) || daemons.ContainsKey(m.Hash))];
         LoadTrialmasterAudio();
     }
 

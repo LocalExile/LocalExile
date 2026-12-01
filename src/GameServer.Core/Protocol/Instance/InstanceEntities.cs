@@ -1542,6 +1542,8 @@ public sealed record GroundEffectObject(int GridX, int GridY, ushort GroundEffec
 public sealed record BeamEffectObject(int StartGridX, int StartGridY, uint StartObject, float EndWorldX, float EndWorldY,
     uint EndObject, ushort BeamRow = 0, string? StartBone = null)
 {
+    /// <summary>Optional trailing Transitionable component for beam subtypes; the base effect has none.</summary>
+    public byte? TransitionState { get; init; }
     public const string TypePath = "Metadata/Effects/ServerBeamEffect";
     /// <summary>Beam in <c>ServerBeamEffect</c>'s component order (Positioned, BaseEvents, Animated, LimitedLifespan, Beam).</summary>
     public const byte BeamComponentIndex = 4;
@@ -1572,6 +1574,7 @@ public sealed record BeamEffectObject(int StartGridX, int StartGridY, uint Start
         w.I32(StartGridX).I32(StartGridY).F32(0).U16(0).U8(0).U8(0);
         w.U8(0);                                                        // Animated: the Beam row's art
         WriteBeamComponent(w);
+        if (TransitionState is byte state) w.U8(state);
         w.U8(0);                                                        // tasks
         return w.ToArray();
     }

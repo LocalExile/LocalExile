@@ -73,6 +73,7 @@ public sealed class SaveRowsRoundTripTests : IDisposable
             Chart = new ChartData(81, 2, 7),
             RitualEncounter = new RitualEncounterData(82, 0x1357, [new RitualEncounterMonster(0x2468, 3)]),
             IncursionTemple = new IncursionTempleData(80u, [1, 2], 0xFFu),
+            UltimatumTrial = new UltimatumTrialData(83, 0x1234, 0x5678, [0x1111, 0x2222], 4, 0x12345678, 0x87654321),
             ExpeditionSaga = new ExpeditionSagaData(83, [new ExpeditionSagaArea(0x3344, 2, 1, [])]),
             BrequelFruitLevel = 79u,
             Foulborn = true,

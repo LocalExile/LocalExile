@@ -106,14 +106,16 @@ public static partial class Game
                 + CraftedAspectsReservedMana(player, player.Pools) <= player.Pools.Mana
             && (long)lifeReservation.Required + PlacedSkills.Reserved(player.Pools, placements, true)
                 + CooldownTriggerReservation(player, life: true) + player.TemporarySkillLifeReserved
-                + CraftedAspectsReservedLife(player) < player.Pools.Life;
+                + CraftedAspectsReservedLife(player)
+                + ThirstForBloodReservedLife(player) < player.Pools.Life;
     }
 
     public static int AdditionalLifeReservation(Player player) => (int)Math.Clamp(
         (long)PetrifiedBlood.RequiredLife(player.Pools, player.PetrifiedBlood)
         + PlacedSkills.Reserved(player.Pools, player.Placed.All.Values, true)
         + CooldownTriggerReservation(player, life: true) + player.TemporarySkillLifeReserved
-        + CraftedAspectsReservedLife(player),
+        + CraftedAspectsReservedLife(player)
+        + ThirstForBloodReservedLife(player),
         0, int.MaxValue);
 
     static int ReservedManaArmourIncrease(int reserved, int per50) =>

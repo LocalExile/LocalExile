@@ -16,6 +16,8 @@ public static partial class Game
         if (sources.AnimateWeapon is { } animateWeapon) QueueJorrhastOnKillLocked(player, victim, animateWeapon, at);
         QueueGloveEnchantsOnKillLocked(player, victim, at);
         QueueItemElementalOnKillLocked(player, victim, at);
+        if (sources.HasTentacleSmash) QueueTentacleSmashOnKillLocked(player, victim, at);
+        if (sources.HasStalkingPustule) QueueStalkingPustuleOnKillLocked(player, victim, at);
         foreach (var source in sources.SocketedSpells)
         {
             if (!RandomRolls.Chance(source.Chance, 100, AreaRng(player))) continue;
