@@ -3754,14 +3754,11 @@ public static partial class Game
                     ChannelHitSupports.Remove(player);
                 if (SharedChannelAims.TryGetValue(player, out var trackedAim) && trackedAim.Generation == generation)
                     SharedChannelAims.Remove(player);
-                if (OwnsChannel())
+                if (OwnsChannel() && IsMovingChannel(player, gem.Effect))
                 {
                     double endedAt = AreaTime(player);
-                    if (player.ChannelMovement.Skill != 0 && player.ChannelMovement.Skill == player.ChannelSkill)
-                    {
-                        var (x, y) = player.Walk.Position(endedAt);
-                        player.Walk.Order(x, y, endedAt);
-                    }
+                    var (x, y) = player.Walk.Position(endedAt);
+                    player.Walk.Order(x, y, endedAt);
                     SetChannelSkill(player, 0, endedAt);
                     player.ChannelGeneration++;
                     MarkPlayerStats(player, PlayerStatStep.Sources);
