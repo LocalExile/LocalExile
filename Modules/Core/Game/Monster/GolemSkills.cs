@@ -201,6 +201,9 @@ public static partial class Game
                 (long)criticals * GolemStat(golem.Own, Stat.MinionCriticalStrikeMultiplierPlusPerAttackCritRecentlyUpTo100)));
         }
         foreach (var (name, value) in golem.Auras.Concat(golem.Utility)) values[name] = values.GetValueOrDefault(name) + value;
+        if (MinionStatBuffSets.TryGetValue(golem, out var statBuffs))
+            foreach (var (key, value) in statBuffs.Combined)
+                values[key] = ActorScale.Saturate((long)values.GetValueOrDefault(key) + value);
         foreach (var (name, value) in golem.Gear) values[name] = values.GetValueOrDefault(name) + value;
         if (golem.Definition.Kind == "AnimatedGuardian" && golem.Monster is { } guardian && MonsterOnLowLife(guardian))
             AddStat(Stat.DamagePlusPct, GolemStat(golem.Gear, Stat.DamagePlusPctWhenOnLowLife));
@@ -293,6 +296,7 @@ public static partial class Game
                 values.GetValueOrDefault(Stat.WitheredOnHitFor2SecondsPctChance) + 25;
         }
         int Get(uint n) => GolemStat(playerStats, n);
+        if (Get(Stat.MinionsDealNoDamage) != 0) values[Stat.BaseDealNoDamage] = 1;
         GolemAdd(values, Stat.GlobalChanceToBlindOnHitPct, Get(Stat.MinionsPctChanceToBlindOnHit));
         GolemAdd(values, Stat.BaseChanceToPoisonOnHitPct, Get(Stat.MinionsChanceToPoisonOnHitPct));
         // "Minions have X% increased Damage over Time Multiplier": the id carries the
@@ -875,6 +879,7 @@ public static partial class Game
         golem.Auras = MinionAuraStats(player, golem);
         var hash = new HashCode();
         hash.Add(CombatLifetime);
+        if (MinionStatBuffSets.TryGetValue(golem, out var statBuffs)) hash.Add(statBuffs.Revision);
         if (HasAllyBrine(golem.Monster)) hash.Add(BrineAllyBuff);
         hash.Add(GolemSummonedInPastEightSeconds(golem, now));
         hash.Add(HasRecentCreationEffects(playerStats) && MinionCreatedRecently(golem, now));

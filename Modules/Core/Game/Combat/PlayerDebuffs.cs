@@ -33,6 +33,7 @@ public static partial class Game
     {
         public bool EndsOnDeath { get; init; }
         internal IReadOnlyDictionary<uint, int>? RawCurseStats { get; set; }
+        internal IReadOnlyDictionary<uint, int>? RawHinderStats { get; init; }
         internal int CurseCasterIncreased { get; init; }
         internal double CurseCasterMore { get; init; } = 1;
         internal int AppliedSelfEffect { get; set; }
@@ -273,7 +274,7 @@ public static partial class Game
         }
         if (holder is not null && set.Active.FirstOrDefault(d => ReferenceEquals(d.Holder, holder) && d.Row == row) is { } held)
         {
-            if (SameStats(held.Stats, stats))
+            if (SameStats(held.RawHinderStats ?? held.Stats, stats))
             {
                 if (rawCurseStats is not null)
                 {
@@ -309,6 +310,7 @@ public static partial class Game
         {
             EndsOnDeath = endsOnDeath,
             RawCurseStats = rawCurseStats,
+            RawHinderStats = row == HinderedBuffRow ? stats : null,
             CurseCasterIncreased = casterIncreased,
             CurseCasterMore = casterMore,
             AppliedSelfEffect = appliedSelfEffect,
@@ -517,6 +519,7 @@ public static partial class Game
         if (player.Closed) return;
         var set = DebuffsOf.GetValue(player, _ => new());
         double now = AreaTime(player);
+        ReconcilePlayerHinders(player, set, now);
         ReconcileActivePlayerCurses(player, set, now);
         player.Pools = PoolsFor(player, player.Pools.Level);
         RefreshDebuffDegenerationLocked(player, set);
@@ -524,6 +527,30 @@ public static partial class Game
         {
             player.ApplyMovementSpeedAt(now);
             await SendPlayerStatSnapshot(player, () => PlayerStatsOffFrames(player), null);
+        }
+    }
+
+    static void ReconcilePlayerHinders(Player player, PlayerDebuffSet set, double now)
+    {
+        PlayerDebuff? strongest = null;
+        int movement = 0;
+        foreach (var debuff in set.Active)
+            if (debuff.Row == HinderedBuffRow && debuff.Until > now
+                && (debuff.RawHinderStats ?? debuff.Stats).GetValueOrDefault(Stat.BaseMovementVelocityPlusPct) is int value
+                && (strongest is null || value < movement))
+            { strongest = debuff; movement = value; }
+        for (int i = 0; i < set.Active.Count; i++)
+        {
+            var debuff = set.Active[i];
+            if (debuff.Row != HinderedBuffRow || debuff.Until <= now) continue;
+            var raw = debuff.RawHinderStats ?? debuff.Stats;
+            var stats = ReferenceEquals(debuff, strongest) ? raw
+                : raw.Where(s => s.Key != Stat.BaseMovementVelocityPlusPct).ToDictionary();
+            if (SameStats(debuff.Stats, stats)) continue;
+            var next = debuff with { Stats = stats, RawHinderStats = raw };
+            set.Active[i] = next;
+            player.Area.Buffs.Set(player.Id, BuffRows.Spec(next.Row, next.Caster, stats,
+                double.IsFinite(next.Until) ? next.Until - now : null, next.Instance));
         }
     }
 
@@ -600,7 +627,11 @@ public static partial class Game
             double perMinute = 0;
             for (int i = 0; i < set.Active.Count; i++)
                 if (set.Active[i].Until > now)
-                    perMinute += set.Active[i].Stats.GetValueOrDefault(stat);
+                {
+                    var values = set.Active[i].Stats;
+                    perMinute += values.GetValueOrDefault(stat) + PercentageDegenerationPerMinute(values,
+                        type, player.PlayerMaxLife, player.EnergyShield.Maximum);
+                }
             if (perMinute <= 0) continue;
             immune ??= PlayerImmunities(player);
             if (immune.Contains(type)) continue;

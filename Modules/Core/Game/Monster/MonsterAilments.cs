@@ -985,7 +985,8 @@ public static partial class Game
                 $"0x{sourceSkill:x4}: {fleeChance}% chance, {m.Effects[Stat.MonsterChanceToNotFleePct]}% not to, to {m.FleeTo}");
         }
         if (added.Count + alternate.Count == 0 || player.PlayerLife == 0) return froze;
-        if (RandomRolls.Chance(m.Effects[Stat.ReflectNonDamagingAilmentsPctChance], 100, random))
+        if ((ownHit ?? playerHit) && Player(Stat.NonDamagingAilmentsReflectedToSelf) != 0
+            || RandomRolls.Chance(m.Effects[Stat.ReflectNonDamagingAilmentsPctChance], 100, random))
         {
             // Scorch and Brittle stop no action, so they act on the player at once, even inside a sweep.
             ReflectAlternateAilmentsLocked(player, alternate, now, Player, random);
