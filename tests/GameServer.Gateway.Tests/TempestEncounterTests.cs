@@ -86,6 +86,7 @@ public sealed class TempestEncounterTests
         var second = Assert.Single(Storms().EnumerateArray());
         x = second.GetProperty("X").GetInt32(); y = second.GetProperty("Y").GetInt32();
         owner.Player.Walk.Teleport(x, y, 0); peer.Player.Walk.Teleport(x, y, 0); monster.Walk.Teleport(x, y, 0);
+        owner.Player.Area.Grid.Set(new(700), (x, y));
         StopNewStorms(); await Step(26.1);
         Assert.True(Game.HasPlayerDebuff(owner.Player, playerBuff.Row));
         Assert.Contains(MapTempests.Content, monster.TemporaryStats.Keys);
