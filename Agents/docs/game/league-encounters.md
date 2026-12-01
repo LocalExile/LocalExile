@@ -289,3 +289,17 @@ counts; Ember-specific reward and behaviour scripts are separate from this count
 Pandemonium rolls per non-unique population pack and replaces the entire selected pack with one supported standalone
 Atlas boss. Existing uniques remain in their packs; ordinary instance population retains the replacements and final
 map-boss modifiers apply. The selection pool is the existing supported standalone pool, not every Atlas boss script.
+
+## Miscellaneous scarab encounters
+
+Adversaries adds the fragment's four packs per scarab using the instance's ordinary weighted pack pool, with a pair
+of rare members of the same variety and the same rolled affixes/name in each pack. The native `MonsterTagMirrored`
+modifier identifies these rares. Pack size scales the original pack before its rare is copied. Shared rolls are
+retained for distant members before reveal and for living members across reentry; both rares use ordinary drops.
+Additional-pack provenance excludes these scarab packs from Calcification and Allflame substitution. Failed pair
+placement removes the incomplete pack and tries another centre. Existing terrain/clearance limits still bound counts.
+
+Hunted Traitors, Wildwood Wisp empowerment and Radiant Tempests have separate missing-provider diagnostics with their
+actual item and stats. These are unimplemented, not ordinary numeric modifiers. The native Hunted Traitors pack uses
+team 15, so ordinary hostile copies do not reproduce it. Its scarab stopped dropping in 3.28, while old item rows remain.
+The two current Wisps/Tempests inputs remain available in the drop tables and require their owning encounter engines.

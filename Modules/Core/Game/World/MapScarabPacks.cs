@@ -1,4 +1,5 @@
 using GameServer.Core;
+using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
 
 /// <summary>Scarab encounters expressed by the client's additional-pack table.</summary>
@@ -12,7 +13,8 @@ public static class MapScarabPacks
         IncursionPacks = LoadPacks(IncursionCountStat);
     }
 
-    public const string Cloister = "CloisterPacks", Incursion = "Incursion.Invasion";
+    public const string Cloister = "CloisterPacks", Incursion = "Incursion.Invasion", Adversaries = "Adversaries";
+    public const uint AdversariesCountStat = Stat.MapContainsXAdditionalPacksWithMirroredRareMonsters;
     public const uint IncursionCountStat = Stat.MapContainsXAdditionalIncursionPacks;
     public const uint CountStat = Stat.MapContainsXAdditionalDivCardPacks;
     const uint DeckChance = Stat.MapPutridMonsterPctChanceToDropStackDeck;
@@ -48,6 +50,9 @@ public static class MapScarabPacks
             request.HandledContent.Add(Cloister);
             RollFragmentCount(request, CountStat, random);
         }
+        if (Game.Packs.For(opening.Area.Id) is { } area
+            && area.Scattered.Concat(area.Pool).Any(p => p.Weight > 0 && ReadyPacks([p.Pack]) && p.Pack.BossVarieties.Count == 0))
+            request.HandledContent.Add(Adversaries);
         if (ReadyPacks(IncursionPacks))
         {
             request.HandledContent.Add(Incursion);
@@ -71,7 +76,9 @@ public static class MapScarabPacks
         && packs.All(p => p.Entries.Count > 0 && p.Entries.Select(e => e.Variety).Concat(p.BossVarieties)
             .All(v => Game.Monsters.Find(v.ToString()) is { Supported: true }));
 
-    public static IReadOnlyList<AreaPopulation.AdditionalPacks> Requests(MapMods? mods)
+    public static IReadOnlyList<AreaPopulation.AdditionalPacks> Requests(MapMods? mods) => Requests(mods, null);
+
+    public static IReadOnlyList<AreaPopulation.AdditionalPacks> Requests(MapMods? mods, PackCatalog.AreaPacks? area)
     {
         var result = new List<AreaPopulation.AdditionalPacks>();
         if (mods is null) return result;
@@ -79,6 +86,30 @@ public static class MapScarabPacks
             result.Add(new(Program.Stats.Name(CountStat), Packs, cloister, mods.PackSizeFactor));
         if (mods.Get(IncursionCountStat) is int incursion and > 0 && ReadyPacks(IncursionPacks))
             result.Add(new(Program.Stats.Name(IncursionCountStat), IncursionPacks, incursion, mods.PackSizeFactor));
+        if (mods.Get(AdversariesCountStat) is int adversaries and > 0 && area is not null)
+        {
+            var packs = area.Scattered.Where(p => p.Weight > 0 && ReadyPacks([p.Pack])
+                && p.Pack.BossVarieties.Count == 0).ToArray();
+            if (packs.Length > 0)
+                result.Add(new(Program.Stats.Name(AdversariesCountStat), packs.Select(p => p.Pack).ToArray(), adversaries, mods.PackSizeFactor)
+                    { MirrorRare = true, Weights = packs.ToDictionary(p => p.Pack.Row, p => p.Weight) });
+        }
+        return result;
+    }
+
+    public static Dictionary<AreaPopulation.Spawn, MonsterModSet>? MirroredMods(Player player,
+        IReadOnlyList<AreaPopulation.Spawn> population, byte level)
+    {
+        Dictionary<AreaPopulation.Spawn, MonsterModSet>? result = null;
+        foreach (var group in population.Where(s => s.MirroredRare).GroupBy(s => s.PackId))
+        {
+            var first = group.First();
+            var mods = Game.MonsterModsFor(player, Game.Monsters.Find(first.Variety.ToString())!, level,
+                MonsterRarity.Rare, null, alone: false);
+            if (Game.MonsterModRolls.Mods.ById("MonsterTagMirrored") is { } tag)
+                mods = mods with { Mods = [.. mods.Mods, new ItemMod(ModSection.Implicit, tag.Hash, [])] };
+            foreach (var spawn in group) (result ??= [])[spawn] = mods;
+        }
         return result;
     }
 

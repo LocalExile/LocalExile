@@ -1059,6 +1059,8 @@ public static partial class Game
         foreach (var spawn in spawns)
             if (!await MapEssences.Imprison(player, spawn)) admitted.Add(spawn);
         var pantheon = MapPantheonMods(player, admitted, level);
+        var mirrored = MapScarabPacks.MirroredMods(player, admitted, level);
+        MonsterModSet? ModsOf(AreaPopulation.Spawn s) => mirrored?.GetValueOrDefault(s) ?? pantheon?.GetValueOrDefault(s);
         var now = new List<AreaPopulation.Spawn>();
         foreach (var s in admitted)
         {
@@ -1066,7 +1068,7 @@ public static partial class Game
             {
                 player.Instance.World.HeldBackMonsters.Add(new(s.Variety, level, s.Rarity, Hostile: true, s.X, s.Y,
                     Life: uint.MaxValue, Unrisen: true)
-                    { Planned = true, PackId = s.PackId, Mods = pantheon?.GetValueOrDefault(s) ?? MonsterModSet.None });
+                    { Planned = true, PackId = s.PackId, Mods = ModsOf(s) ?? MonsterModSet.None });
                 continue;
             }
             now.Add(s);
@@ -1076,7 +1078,7 @@ public static partial class Game
         // starts in order, so the ids and rolls are taken in order before its first wait.
         Task<uint> Spawn(AreaPopulation.Spawn s) => SpawnPackMonster(s.PackId, player, Monsters.Find(s.Variety.ToString())!, level,
             s.Rarity, s.X, s.Y, log: s.Rarity is MonsterRarity.Unique or MonsterRarity.Rare,
-            mods: pantheon?.GetValueOrDefault(s), alone: false, bulk: true);
+            mods: ModsOf(s), alone: false, bulk: true);
         if (player.Connection.LockstepClient) await Task.WhenAll(now.Select(Spawn).ToList());
         else foreach (var s in now) await Spawn(s);
         if (ServerTrace.Latency)
