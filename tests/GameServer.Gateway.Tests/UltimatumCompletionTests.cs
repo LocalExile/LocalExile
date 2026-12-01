@@ -100,10 +100,13 @@ public sealed class UltimatumCompletionTests
         object secondTotem = new();
         Game.AddMinionStatBuff(p, minion, secondTotem, physical.Enemies.Row, 911, physical.Enemies.Stats, 7);
         Assert.Equal(speed + 40, Game.GolemModifiers(p, minion, ownerStats).Effects[Stat.AttackCastMovementSpeedPlusPct]);
-        uint minionLife = minion.Monster.Life;
         double now = Game.AreaTime(p);
-        typeof(Game).GetMethod("TickMinionStatBuffs", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
-            .Invoke(null, [p, now + 1]);
+        var tickMinionBuffs = typeof(Game).GetMethod("TickMinionStatBuffs",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        // Establish the simulation boundary before measuring one second; setup time is not part of this interval.
+        tickMinionBuffs.Invoke(null, [p, now]);
+        uint minionLife = minion.Monster.Life;
+        tickMinionBuffs.Invoke(null, [p, now + 1]);
         Assert.InRange(minionLife - minion.Monster.Life, 1u, minion.Monster.MaxLife / 10 + 1);
         Game.RemoveMinionStatBuffs(p, minion, totem);
         Assert.Equal(speed + 40, Game.GolemModifiers(p, minion, ownerStats).Effects[Stat.AttackCastMovementSpeedPlusPct]);
