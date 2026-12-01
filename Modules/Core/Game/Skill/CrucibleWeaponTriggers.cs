@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -14,7 +13,7 @@ public static partial class Game
 
     const string CrucibleBoneCorpseVariety = "Metadata/Monsters/Skeletons/SkeletonBowBoneLance";
 
-    static readonly ConditionalWeakTable<Player, Queue<uint>> CrucibleBoneCorpses = new();
+    static readonly RuleTable<Player, Queue<uint>> CrucibleBoneCorpses = new();
 
     static bool IsCrucibleWeaponTriggerEffect(string? effect) => effect is
         IceNovaTriggeredEffect or MirrorArrowTriggeredEffect or BlinkArrowTriggeredEffect
@@ -162,7 +161,7 @@ public static partial class Game
         return () => session.Enqueue(async () =>
         {
             if (!current()) return;
-            var queue = CrucibleBoneCorpses.GetValue(player, static _ => new());
+            var queue = CrucibleBoneCorpses.GetOrCreateValue(player);
             var rng = AreaRng(player);
             for (int i = 0; i < count && current(); i++)
             {
