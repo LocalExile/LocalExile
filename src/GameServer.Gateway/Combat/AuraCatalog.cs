@@ -175,14 +175,11 @@ public static class AuraCatalog
     /// family name, by the client's Stats ids (Stat.g.cs is generated from the client's Stats table). One place,
     /// next to PerAuraEffectStats. Only families whose data-side stat name differs from the skill name are
     /// listed; families with no reservation-exempting stat are not listed. Malevolence's stat is named after
-    /// Delirium, the Avian and Spider aspects' after the bird and the spider, and Temporal Rift's after the Chronomancer.</summary>
+    /// Delirium.</summary>
     public static readonly IReadOnlyDictionary<string, uint> NoManaReservationStats =
         new Dictionary<string, uint>(StringComparer.Ordinal)
         {
             ["Malevolence"] = Stat.DeliriumReservesNoMana,
-            ["AspectOfTheAvian"] = Stat.BirdAspectReservesNoMana,
-            ["AspectOfTheSpider"] = Stat.SpiderAspectReservesNoMana,
-            ["TemporalRift"] = Stat.ChronomancerReservesNoMana,
         };
 
     /// <summary>One aura's own named effect term from the caster's raw sources (the reconcile stamps it, so
