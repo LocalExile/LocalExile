@@ -159,19 +159,29 @@ public static class Saves
     static void FlushOwnerLocked(SaveDatabase db, string owner)
     {
         List<string>? characters = null;
+        bool sawOwnerCharacter = false;
         foreach (var (character, account) in _characterOwners)
-            if (SaveNames.Equals(account, owner)) (characters ??= []).Add(character);
+        {
+            if (!SaveNames.Equals(account, owner)) continue;
+            (characters ??= []).Add(character);
+            if (SaveNames.Equals(character, owner)) sawOwnerCharacter = true;
+        }
         if (characters is not null)
             foreach (string character in characters) FlushCharacterLocked(db, character);
-        else if (HasDirtyCharacter(owner))
+        if (!sawOwnerCharacter && HasDirtyCharacter(owner))
             FlushCharacterLocked(db, owner);
 
         List<string>? stashes = null;
+        bool sawOwnerStash = false;
         foreach (var (stash, account) in _stashOwners)
-            if (SaveNames.Equals(account, owner)) (stashes ??= []).Add(stash);
+        {
+            if (!SaveNames.Equals(account, owner)) continue;
+            (stashes ??= []).Add(stash);
+            if (SaveNames.Equals(stash, owner)) sawOwnerStash = true;
+        }
         if (stashes is not null)
             foreach (string stash in stashes) FlushStashLocked(db, stash);
-        else if (HasDirtyStashHeader(owner) || HasDirtyStashTab(owner))
+        if (!sawOwnerStash && (HasDirtyStashHeader(owner) || HasDirtyStashTab(owner)))
             FlushStashLocked(db, owner);
     }
 
@@ -212,23 +222,23 @@ public static class Saves
 
     static bool HasDirtyOwnerLocked(string owner)
     {
-        bool matchedCharacter = false;
+        bool sawOwnerCharacter = false;
         foreach (var (character, account) in _characterOwners)
         {
             if (!SaveNames.Equals(account, owner)) continue;
-            matchedCharacter = true;
+            if (SaveNames.Equals(character, owner)) sawOwnerCharacter = true;
             if (HasDirtyCharacter(character)) return true;
         }
-        if (!matchedCharacter && HasDirtyCharacter(owner)) return true;
+        if (!sawOwnerCharacter && HasDirtyCharacter(owner)) return true;
 
-        bool matchedStash = false;
+        bool sawOwnerStash = false;
         foreach (var (stash, account) in _stashOwners)
         {
             if (!SaveNames.Equals(account, owner)) continue;
-            matchedStash = true;
+            if (SaveNames.Equals(stash, owner)) sawOwnerStash = true;
             if (HasDirtyStashHeader(stash) || HasDirtyStashTab(stash)) return true;
         }
-        if (!matchedStash && (HasDirtyStashHeader(owner) || HasDirtyStashTab(owner))) return true;
+        if (!sawOwnerStash && (HasDirtyStashHeader(owner) || HasDirtyStashTab(owner))) return true;
         return false;
     }
 
@@ -337,11 +347,12 @@ public static class Saves
         int flushed = 0;
         foreach (string owner in dirtyOwners)
         {
+            if (!ReferenceEquals(_db, db)) break;
             try
             {
                 db.Atomically(() =>
                 {
-                    if (!HasDirtyOwnerLocked(owner)) return;
+                    if (!ReferenceEquals(_db, db) || !HasDirtyOwnerLocked(owner)) return;
                     FlushOwnerLocked(db, owner);
                     flushed++;
                 });

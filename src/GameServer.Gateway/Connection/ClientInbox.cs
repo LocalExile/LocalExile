@@ -122,6 +122,7 @@ public sealed class ClientInbox(ConnectionPerformance? performance = null)
         FullMode = BoundedChannelFullMode.Wait,
     });
     int _resync = 1;
+    int _completed;
     int _overflowed;
     int pending;
     public int PendingBatches => Volatile.Read(ref pending);
@@ -153,7 +154,7 @@ public sealed class ClientInbox(ConnectionPerformance? performance = null)
             {
                 Interlocked.Decrement(ref pending);
                 performance?.QueueDelta(-1);
-                if (Volatile.Read(ref pending) >= MaxPendingBatches)
+                if (Volatile.Read(ref _completed) == 0)
                 {
                     Interlocked.Exchange(ref _overflowed, 1);
                     Interlocked.Exchange(ref _resync, 1);
@@ -165,7 +166,11 @@ public sealed class ClientInbox(ConnectionPerformance? performance = null)
     }
 
     /// <summary>No more reads: the handler task ends after the queued batches.</summary>
-    public void Complete() => _queue.Writer.TryComplete();
+    public void Complete()
+    {
+        Interlocked.Exchange(ref _completed, 1);
+        _queue.Writer.TryComplete();
+    }
 
     // Called after completing the writer and stopping enumeration, when a closed connection abandons its backlog.
     public void DiscardPending()

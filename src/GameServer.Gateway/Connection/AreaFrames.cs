@@ -754,7 +754,8 @@ public sealed class AreaFrames
         if (lockstep.Count == 1)
         {
             var single = lockstep[0];
-            await Pumping(Guard(single, async () => { await EndPausedFrame(single.Player); return true; }));
+            var singleDelta = TakePausedDelta([single.Player]);
+            await Pumping(Guard(single, async () => { await Program.EndPausedFrame(single.Player, singleDelta); return true; }));
             return;
         }
         var lockstepPlayers = new Player[lockstep.Count];

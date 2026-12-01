@@ -26,7 +26,7 @@ public sealed class AreaObjectRecords(GameArea area)
         directStats.Remove(id);
     }
 
-    bool RecordSnapshotLocked(uint id, AreaDelta.Record record)
+    bool RecordSnapshotLocked(uint id, AreaDelta.Record record, bool fromAreaDelta)
     {
         ushort message = BinaryPrimitives.ReadUInt16BigEndian(record.Bytes);
         switch (message)
@@ -40,7 +40,7 @@ public sealed class AreaObjectRecords(GameArea area)
                 }
                 return true;
             case InstanceEntities.AddBuffId:
-                if (!area.Buffs.IsPublishing && record.Bytes.Length >= 14)
+                if ((!fromAreaDelta || !area.Buffs.IsPublishing) && record.Bytes.Length >= 14)
                 {
                     ushort instance = BinaryPrimitives.ReadUInt16BigEndian(record.Bytes.AsSpan(12));
                     if (!directBuffs.TryGetValue(id, out var buffs)) directBuffs[id] = buffs = [];
@@ -48,7 +48,7 @@ public sealed class AreaObjectRecords(GameArea area)
                 }
                 return true;
             case InstanceEntities.RemoveBuffId:
-                if (!area.Buffs.IsPublishing && record.Bytes.Length >= 14)
+                if ((!fromAreaDelta || !area.Buffs.IsPublishing) && record.Bytes.Length >= 14)
                 {
                     ushort instance = BinaryPrimitives.ReadUInt16BigEndian(record.Bytes.AsSpan(12));
                     if (directBuffs.TryGetValue(id, out var buffs) && buffs.Remove(instance) && buffs.Count == 0)
@@ -56,7 +56,7 @@ public sealed class AreaObjectRecords(GameArea area)
                 }
                 return true;
             case InstanceEntities.StatsUpdateId:
-                if (!area.Stats.IsPublishing && record.Bytes.Length > 12
+                if ((!fromAreaDelta || !area.Stats.IsPublishing) && record.Bytes.Length > 12
                     && TryReadStatsUpdate(record.Bytes.AsSpan(12), out var pairs) && pairs.Count > 0)
                 {
                     if (!directStats.TryGetValue(id, out var stats)) directStats[id] = stats = [];
@@ -134,7 +134,7 @@ public sealed class AreaObjectRecords(GameArea area)
             if (IsPlayer(id) || IsSharedMonster(id) || area.Monsters.ContainsKey(id) || area.DormantMonsters.ContainsKey(id)) return;
             if (record.Kind == AreaDelta.Kind.Create) { objects[id] = [record]; directRecipients.Remove(id); ClearSnapshotsLocked(id); return; }
             if (!objects.TryGetValue(id, out var records)) return;
-            if (RecordSnapshotLocked(id, record)) return;
+            if (RecordSnapshotLocked(id, record, fromAreaDelta: true)) return;
             // The latest of a kind replaces the one before (a component update by its component).
             int same = records.FindIndex(1, r => Kind(r) == Kind(record));
             if (same >= 0) records[same] = record; else records.Add(record);
@@ -170,7 +170,7 @@ public sealed class AreaObjectRecords(GameArea area)
                 return;
             }
             if (!objects.TryGetValue(entity, out var records)) return;
-            if (!RecordSnapshotLocked(entity, record))
+            if (!RecordSnapshotLocked(entity, record, fromAreaDelta: false))
             {
                 int same = records.FindIndex(1, r => Kind(r) == Kind(record));
                 if (same >= 0) records[same] = record; else records.Add(record);
