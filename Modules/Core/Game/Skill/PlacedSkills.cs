@@ -745,34 +745,60 @@ public static partial class Game
     public static void DetonateMinesLocked(Player player, double now)
         => DetonateMinesLocked(player, now, player.Walk.Position(now));
 
-    static bool MineReadyForSequence(PlacedSkills.Placed mine, double now, (int X, int Y) playerAt)
+    static bool MineReadyForSequence(PlacedSkills.Placed mine, double now)
         => mine.Mine && mine.Armed <= now && (mine.Landed || now >= mine.LandAt) && now < mine.Until
-            && double.IsPositiveInfinity(mine.DetonateAt) && MineCanDetonateFrom(mine, playerAt);
+            && double.IsPositiveInfinity(mine.DetonateAt);
+
+    static long MineDistanceSquared((int X, int Y) a, (int X, int Y) b)
+    {
+        long dx = (long)a.X - b.X, dy = (long)a.Y - b.Y;
+        return dx * dx + dy * dy;
+    }
+
+    static bool EarlierMine(PlacedSkills.Placed candidate, PlacedSkills.Placed current) =>
+        candidate.Armed < current.Armed || (candidate.Armed == current.Armed && candidate.Id < current.Id);
 
     static void DetonateMinesLocked(Player player, double now, (int X, int Y) aim)
     {
         var playerAt = player.Walk.Position(now);
-        var eligible = player.Placed.All.Values.Where(p => MineReadyForSequence(p, now, playerAt))
-            .OrderBy(p => Dist(p.At, aim)).ThenBy(p => p.Armed).ThenBy(p => p.Id);
-        bool started = false;
-        var limited = MineSequenceLimits.GetValue(player.Placed, _ => new());
-        if (!player.Placed.All.Values.Any(p => p.Mine && double.IsFinite(p.DetonateAt))) limited.Clear();
-        foreach (var mine in eligible)
+        PlacedSkills.Placed? first = null;
+        long nearest = long.MaxValue;
+        bool scheduled = false;
+        Dictionary<int, PlacedSkills.Placed>? nonCascading = null;
+        foreach (var mine in player.Placed.All.Values)
         {
+            if (mine.Mine && double.IsFinite(mine.DetonateAt)) scheduled = true;
+            if (!MineReadyForSequence(mine, now) || !MineCanDetonateFrom(mine, playerAt)) continue;
+            long distance = MineDistanceSquared(mine.At, aim);
             if (GolemStat(mine.Own, Stat.DisableMineDetonationCascade) != 0)
             {
-                if (limited.Add(mine.Effect)) mine.DetonateAt = now;
+                nonCascading ??= new();
+                if (nonCascading.TryGetValue(mine.Effect, out var other))
+                {
+                    long otherDistance = MineDistanceSquared(other.At, aim);
+                    if (distance > otherDistance || (distance == otherDistance && !EarlierMine(mine, other))) continue;
+                }
+                nonCascading[mine.Effect] = mine;
             }
-            else if (!started)
+            else if (distance < nearest || (distance == nearest && first is not null && EarlierMine(mine, first)))
             {
-                mine.DetonateAt = now;
-                mine.Chain = 0;
-                player.Placed.Chain = 1;
-                player.Placed.TriggeredInChain = 0;
-                player.Placed.NextChain = now;
-                started = true;
+                first = mine;
+                nearest = distance;
             }
         }
+        if (!scheduled && MineSequenceLimits.TryGetValue(player.Placed, out var previous)) previous.Clear();
+        if (nonCascading is not null)
+        {
+            var limited = MineSequenceLimits.GetValue(player.Placed, _ => new());
+            foreach (var mine in nonCascading.Values)
+                if (limited.Add(mine.Effect)) mine.DetonateAt = now;
+        }
+        if (first is null) return;
+        first.DetonateAt = now;
+        first.Chain = 0;
+        player.Placed.Chain = 1;
+        player.Placed.TriggeredInChain = 0;
+        player.Placed.NextChain = now;
     }
 
     static PlacedSkills.Placed? ContinueMineSequence(Player player, PlacedSkills.Placed source, double now,
@@ -783,17 +809,19 @@ public static partial class Game
         long radiusPct = (long)stats.GetValueOrDefault(Stat.MineDetonationRadiusPlusPct)
             + GolemStat(source.Own, Stat.MineDetonationRadiusPlusPct);
         double radius = BaseMineDetonationChainRadius * Math.Max(.1, 1 + radiusPct / 100d);
+        double radiusSquared = radius * radius;
         PlacedSkills.Placed? next = null;
-        (double Distance, double Armed, uint Id) best = (double.PositiveInfinity, 0, 0);
+        long nearest = long.MaxValue;
         foreach (var mine in player.Placed.All.Values)
         {
-            if (!MineReadyForSequence(mine, now, playerAt) || GolemStat(mine.Own, Stat.DisableMineDetonationCascade) != 0)
+            if (!MineReadyForSequence(mine, now)) continue;
+            long distance = MineDistanceSquared(mine.At, source.At);
+            if (distance > nearest || distance > radiusSquared
+                || (distance == nearest && next is not null && !EarlierMine(mine, next))) continue;
+            if (!MineCanDetonateFrom(mine, playerAt) || GolemStat(mine.Own, Stat.DisableMineDetonationCascade) != 0)
                 continue;
-            double distance = Dist(source.At, mine.At);
-            var rank = (distance, mine.Armed, mine.Id);
-            if (distance > radius || rank.CompareTo(best) >= 0) continue;
             next = mine;
-            best = rank;
+            nearest = distance;
         }
         if (next is null) return null;
         next.Chain = source.Chain + 1;
