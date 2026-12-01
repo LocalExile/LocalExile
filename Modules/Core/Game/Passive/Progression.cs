@@ -644,15 +644,20 @@ public static partial class Game
                     }
                     if (conversion.Resistance is { } resistance)
                     {
-                        var addedStats = new List<(uint Key, int Value)>();
                         int firstAdded = resistance.Added(stats);
+                        if (conversion.ExtraResistances is not { Count: > 0 } extraResistances)
+                        {
+                            if (firstAdded != 0) nodeStats[node] = [.. stats, (resistance.Target, firstAdded)];
+                            continue;
+                        }
+                        // The multi-rule Foulborn Dreams: a list only for them, not for every passive in every radius.
+                        var addedStats = new List<(uint Key, int Value)>();
                         if (firstAdded != 0) addedStats.Add((resistance.Target, firstAdded));
-                        if (conversion.ExtraResistances is { } extraResistances)
-                            foreach (var extraResistance in extraResistances)
-                            {
-                                int extraAdded = extraResistance.Added(stats);
-                                if (extraAdded != 0) addedStats.Add((extraResistance.Target, extraAdded));
-                            }
+                        foreach (var extraResistance in extraResistances)
+                        {
+                            int extraAdded = extraResistance.Added(stats);
+                            if (extraAdded != 0) addedStats.Add((extraResistance.Target, extraAdded));
+                        }
                         if (addedStats.Count > 0) nodeStats[node] = [.. stats, .. addedStats];
                         continue;
                     }
