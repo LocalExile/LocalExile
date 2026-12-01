@@ -53,6 +53,7 @@ public readonly record struct TargetStateSnapshot(
     int PresenceSeconds,
     int CurseCount = 0)
 {
+    public int ImpaleStacks { get; init; }
     public bool Poisoned => PoisonStacks > 0;
     public bool RareOrUnique => Rare || Unique;
 
@@ -109,7 +110,7 @@ public readonly record struct TargetStateSnapshot(
             Hindered: hindered,
             Maimed: target.MaimedUntil > now,
             Intimidated: intimidated,
-            Unnerved: target.UnnervedUntil > now,
+            Unnerved: target.UnnervedUntil > now || HasUnnerveAura(target),
             Taunted: taunted,
             Impaled: target.Impale.Stacks > 0,
             CoveredInAsh: coveredInAsh,
@@ -126,7 +127,10 @@ public readonly record struct TargetStateSnapshot(
             OnConsecratedGround: onConsecratedGround,
             Nearby: nearby,
             PresenceSeconds: presence,
-            CurseCount: curseCount);
+            CurseCount: curseCount)
+        {
+            ImpaleStacks = target.Impale.Stacks,
+        };
     }
 
     internal static int CountActiveCurses(SpawnedMonster target, double now)
@@ -156,6 +160,13 @@ public readonly record struct TargetStateSnapshot(
     {
         foreach (var key in target.PlayerAuras.Keys)
             if (key.Definition == Game.IntimidatedBuffRow) return true;
+        return false;
+    }
+
+    static bool HasUnnerveAura(SpawnedMonster target)
+    {
+        foreach (var key in target.PlayerAuras.Keys)
+            if (key.Definition == Game.UnnervedBuffRow) return true;
         return false;
     }
 
@@ -277,6 +288,7 @@ public static class TargetStateModifiers
 
     public static bool HasAnyHitModifier(Func<uint, int> get, IReadOnlyDictionary<uint, int>? weaponLocal = null) =>
         get(Stat.ElementalDamagePlusPctPerDifferentEnemyElementalAilment) != 0
+        || get(Stat.BleedDotMultiplierPlusPerImpaleOnEnemy) != 0
         || get(Stat.AttackDamageVsBleedingEnemiesPlusPct) != 0
         || get(Stat.MeleeDamageVsBleedingEnemiesPlusPct) != 0
         || get(Stat.MeleePhysicalDamagePlusPctVsIgnitedEnemies) != 0
@@ -500,6 +512,9 @@ public static class TargetStateModifiers
             bleedIncreased = ActorScale.Saturate((long)bleedIncreased + Sum(Stat.BleedingDamagePlusPctVsPoisonedEnemies));
             bleedDotMulti = ActorScale.Saturate((long)bleedDotMulti + Sum(Stat.BleedingDotMultiplierPlusVsPoisonedEnemies));
         }
+        if (state.ImpaleStacks > 0)
+            bleedDotMulti = ActorScale.Saturate((long)bleedDotMulti
+                + Game.MasteryMechanics.BleedDotMultiplierPerImpale(state.ImpaleStacks, playerStats, skillStats));
         int igniteIncreased = state.Cursed ? Sum(Stat.IgniteDamageAgainstCursedEnemiesPlusPct) : 0;
         return new(
             HitIncreased: hitIncreased,

@@ -134,7 +134,11 @@ public static partial class Game
     }
 
     public static void CommitProjectileKill(ProjectileSession session, uint id, SpawnedMonster monster, long at, Random random,
-        bool playerKill = true, IReadOnlyDictionary<uint, int>? skillStats = null)
+        bool playerKill = true, IReadOnlyDictionary<uint, int>? skillStats = null) =>
+        CommitProjectileKill(session, id, monster, at, random, playerKill, skillStats, meleeKill: false);
+
+    public static void CommitProjectileKill(ProjectileSession session, uint id, SpawnedMonster monster, long at, Random random,
+        bool playerKill, IReadOnlyDictionary<uint, int>? skillStats, bool meleeKill)
     {
         var player = session.Player;
         if (player.Area.Owned) player.Area.Delta.DiscardActions(id);
@@ -202,6 +206,8 @@ public static partial class Game
             if (OnslaughtOnKill(player, now, monster.TauntedAtDeath))
                 session.EnqueueLater(() => SendKillOnslaught(player));
             GainChaoticMightOnKill(player, now);
+            ArcaneSurgeOnKillLocked(player, now, random);
+            FortificationOnMeleeKillLocked(player, monster, meleeKill, now);
             if (AdrenalineOnKillLocked(player, now))
                 session.EnqueueLater(() => SendWardBreak(player));
             var killSkill = skillStats ?? TakeAcceptedKillSkill(player);

@@ -49,7 +49,7 @@ public static partial class Game
             + GlacialCageTakenPct(m, now) + MistyReflectionDamageTaken(m, now) + (mineAuraTaken ?? StormblastDamageTaken(m, now))
             + (overTime ? maimTaken ?? (MaimDotTaken.TryGetValue(m, out var maim) ? maim.Strongest(now) : 0) : 0)
             + m.SpiderWebs.Taken(now)
-            + (chaos ? WitheredTaken(m, now) : 0)
+            + (chaos ? WitheredTaken(m, now) + HinderChaosDamageTakenPct(m, now) : 0)
             + m.Ignites.DamageTaken(now)
             + PerAilmentTypeTakenPct(m, now)
             + (m.HasCurses ? m.Curses.DamageTaken(now)
@@ -555,7 +555,7 @@ public static partial class Game
         SkillPoisonStats poisonSkill = default,
         int weaponWitherChance = 0, int extraShockChance = 0, CascadeBurst cascadeBurst = CascadeBurst.None,
         bool meleeAttack = false, bool closeRangeBowKnockback = false, bool playerAilmentOwned = true, DecayContact decay = default,
-        bool meleeStrike = false)
+        bool meleeStrike = false, bool weaponAllDamageChills = false)
     {
         bool owned = ownHit ?? playerHit;
         if (owned && !spell && m.Hostile && skill is not null
@@ -776,6 +776,11 @@ public static partial class Game
             }
             if (name == Stat.ChanceToFreezePct)
                 value = ActorScale.Saturate((long)value + projectileFreezeChance + cursedAilmentChance);
+            if (weaponAllDamageChills && name == Stat.AllDamageCanChill)
+                value |= 1;
+            if ((name == Stat.ChaosDamageCanChill || name == Stat.ChaosDamageCanShock)
+                && (Player(Stat.ChaosDamageCanIgniteChillAndShock) != 0 || Skill(Stat.ChaosDamageCanIgniteChillAndShock) != 0))
+                value |= 1;
             if (!tinctureWeapon) return value;
             return name switch
             {
@@ -976,7 +981,8 @@ public static partial class Game
                 : (ownHit ?? playerHit) && sourceEffect >= 0
                     && Player(Stat.TravelSkillsPoisonReflectedToSelfUpTo5Poisons) != 0
                     && SkillsFor(player).IsTravel(sourceEffect) ? 5 : 0;
-            if (reflectionCap > 0 && Player(Stat.CannotBePoisoned) == 0 && Player(Stat.ImmuneToPoison) == 0)
+            if (reflectionCap > 0 && Player(Stat.CannotBePoisoned) == 0 && Player(Stat.ImmuneToPoison) == 0
+                && MasteryMechanics.AllowsPlayerDamagingAilment(player, Player, now))
             {
                 int accepted = m.Poisons.Stacks(now) - poisonStacksBefore;
                 for (int i = 0; i < accepted && player.IncomingAilments.PoisonStacks(now) < reflectionCap; i++)

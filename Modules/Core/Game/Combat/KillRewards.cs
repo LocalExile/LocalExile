@@ -31,6 +31,36 @@ public static partial class Game
         return true;
     }
 
+    /// <summary>Grants Arcane Surge on kill when <c>gain_arcane_surge_on_kill_chance_%</c> succeeds.</summary>
+    public static bool ArcaneSurgeOnKillLocked(Player player, double now, Random random,
+        IReadOnlyDictionary<uint, int>? stats = null)
+    {
+        if (player.PlayerLife == 0 || player.RageRetired) return false;
+        var resolved = stats ?? PlayerStatValues(player);
+        int chance = resolved.GetValueOrDefault(Stat.GainArcaneSurgeOnKillChancePct);
+        if (chance <= 0 || !RandomRolls.Chance(chance, 100, random)) return false;
+        GainArcaneSurgeLocked(player, now);
+        return true;
+    }
+
+    /// <summary>Grants explicit Fortification stacks on melee kill against a Rare or Unique monster.</summary>
+    public static bool FortificationOnMeleeKillLocked(Player player, SpawnedMonster killed, bool meleeKill,
+        double now, IReadOnlyDictionary<uint, int>? stats = null)
+    {
+        if (!meleeKill || player.PlayerLife == 0 || player.RageRetired
+            || killed.Rarity is not (MonsterRarity.Rare or MonsterRarity.Unique)) return false;
+        var resolved = stats ?? PlayerStatValues(player);
+        int count = resolved.GetValueOrDefault(Stat.GainXFortificationOnKillingRareOrUniqueMonster);
+        if (count <= 0 || resolved.GetValueOrDefault(FortificationSession.CannotGain) != 0) return false;
+        var session = FortificationOf(player);
+        session.Observe(now, k => resolved.GetValueOrDefault(k));
+        if (!session.State.GrantExplicitStacks(now, count, resolved.GetValueOrDefault(FortificationState.DurationStat)))
+            return false;
+        session.Read(now);
+        AfterFortificationGainLocked(player, resolved);
+        return true;
+    }
+
     /// <summary>Whether a monster drops no items or gold (includes <see cref="BossMods.NoDrops"/> and the tutorial zombie).</summary>
     public static bool MonsterGivesNoItems(SpawnedMonster m) =>
         m.NoRewards || BossMods.GivesNoItems(m.Variety) || m.Variety?.Id is TutorialObjects.Zombie or BossForms.MaelstromFirst;

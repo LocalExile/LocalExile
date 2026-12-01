@@ -93,7 +93,9 @@ public static partial class Game
         long shockBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock) : 0;
         ApplyPlayerAilmentsLocked(player, now, ailments =>
             ailments.Apply(ailmentBase, taken, critical, player.PlayerMaxLife, now, defences, player.IncomingHitRandom, settings, source,
-                durationFactor));
+                durationFactor, kind => kind == PlayerElementalAilments.Kind.Ignite
+                    ? MasteryMechanics.AllowsPlayerDamagingAilment(player, Get, now)
+                    : MasteryMechanics.AllowsPlayerNonDamagingAilment(player, Get, now)));
         if (reflectChance > 0 && source is uint reflectSourceId
             && player.Area.Monsters.TryGetValue(reflectSourceId, out var reflectTarget)
             && reflectTarget is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false })
@@ -132,7 +134,28 @@ public static partial class Game
         double previousAction = player.ElementalAilments.ActionFactor(now);
         long previousIgnite = player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Ignite);
         long previousShock = player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock);
-        apply(player.ElementalAilments);
+        var sources = PlayerStatValues(player);
+        bool capDamaging = sources.GetValueOrDefault(Stat.CannotHaveMoreThan1DamagingAilment) != 0;
+        bool capNonDamaging = sources.GetValueOrDefault(Stat.CannotHaveMoreThan1NonDamagingAilment) != 0;
+        Func<PlayerElementalAilments.Kind, bool>? previousGate = null;
+        if (capDamaging || capNonDamaging)
+        {
+            previousGate = player.ElementalAilments.AdmissionGate;
+            player.ElementalAilments.AdmissionGate = kind =>
+                (previousGate is null || previousGate(kind))
+                && (kind == PlayerElementalAilments.Kind.Ignite
+                    ? !capDamaging || !MasteryMechanics.HasActiveDamagingAilment(player, now)
+                    : !capNonDamaging || !MasteryMechanics.HasActiveNonDamagingAilment(player, now));
+        }
+        try
+        {
+            apply(player.ElementalAilments);
+        }
+        finally
+        {
+            if (capDamaging || capNonDamaging)
+                player.ElementalAilments.AdmissionGate = previousGate;
+        }
         if (player.ElementalAilments.FreezeStatusUntil(now) > previousFreeze)
             player.RecentEvents.Record(StatConditions.BeenFrozen, now);
         if (player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Ignite) > previousIgnite)
@@ -395,6 +418,7 @@ public static partial class Game
         if (bleedChance > 0 && physical > 0 && Player(Stat.CannotGainBleeding) == 0
             && Player(Stat.BaseCannotGainBleeding) == 0
             && Player(Stat.VirtualImmuneToBleeding) == 0 && Player(Stat.ImmuneToBleeding) == 0
+            && MasteryMechanics.AllowsPlayerDamagingAilment(player, Player, now)
             && GameServer.Core.World.RandomRolls.Chance(bleedChance, 100, player.IncomingHitRandom)
             && !GameServer.Core.World.RandomRolls.Chance(Player(Stat.AvoidBleedPct) + critAvoid, 100, player.IncomingHitRandom))
         {
@@ -407,6 +431,7 @@ public static partial class Game
         }
         if (poisonChance > 0 && poisonable && Player(Stat.CannotBePoisoned) == 0
             && Player(Stat.ImmuneToPoison) == 0
+            && MasteryMechanics.AllowsPlayerDamagingAilment(player, Player, now)
             && GameServer.Core.World.RandomRolls.Chance(poisonChance, 100, player.IncomingHitRandom)
             && !GameServer.Core.World.RandomRolls.Chance(Player(Stat.AvoidPoisonPct) + critAvoid, 100, player.IncomingHitRandom))
         {

@@ -32,6 +32,7 @@ public sealed class MonsterIgnites
         // hit counts as non-critical for ailments, so the two together stop hits applying ailments at all.
         bool OnlyFromCrit = false)
     {
+        public int AggravateOlderThanMs { get; init; }
         public static readonly Settings None = new(0, 0, 0, 0, 0, 0);
 
         /// <summary>Whether a hit of <paramref name="hit"/> (rolled, before mitigation) can ignite: its fire damage, or any
@@ -39,7 +40,10 @@ public sealed class MonsterIgnites
         public bool CanIgnite(DamagePacket hit)
         {
             if (!AllDamage)
-                return (!FireCannotIgnite && hit[DamageType.Fire].Max > 0) || (ColdCanIgnite && hit[DamageType.Cold].Max > 0);
+                return (!FireCannotIgnite && hit[DamageType.Fire].Max > 0)
+                    || (ColdCanIgnite && hit[DamageType.Cold].Max > 0)
+                    || (PhysicalCanIgnite && hit[DamageType.Physical].Max > 0)
+                    || (ChaosCanIgnite && hit[DamageType.Chaos].Max > 0);
             foreach (var type in DamageTypes.ConversionOrder)
                 if ((type != DamageType.Fire || !FireCannotIgnite) && hit[type].Max > 0) return true;
             return false;
@@ -47,6 +51,8 @@ public sealed class MonsterIgnites
 
         public bool FireCannotIgnite { get; init; }
         public bool ColdCanIgnite { get; init; }
+        public bool PhysicalCanIgnite { get; init; }
+        public bool ChaosCanIgnite { get; init; }
         public bool PreventsWitherExpiry { get; init; }
         public bool CriticalNeedsIgniteChance { get; init; }
         public DamageRanges? ChilledTarget { get; init; }
@@ -98,6 +104,8 @@ public sealed class MonsterIgnites
             {
                 FireCannotIgnite = get(Stat.UniqueFireDamageShocks) != 0,
                 ColdCanIgnite = get(Stat.UniqueColdDamageIgnites) != 0,
+                PhysicalCanIgnite = get(Stat.BasePhysicalDamageCanIgnite) != 0,
+                ChaosCanIgnite = get(Stat.ChaosDamageCanIgniteChillAndShock) != 0 || get(Stat.BaseChaosDamageCanIgnite) != 0,
                 CriticalNeedsIgniteChance = get(Stat.CriticalStrikesDoNotAlwaysIgnite) != 0,
             };
         }
@@ -159,6 +167,33 @@ public sealed class MonsterIgnites
         for (int i = 0; i < active.Count; i++)
             if (maxId is not long limit || active[i].Id <= limit)
                 active[i] = active[i] with { Aggravated = true };
+    }
+
+    /// <summary>Whether any active bleed at <paramref name="now"/> is at least <paramref name="minAgeSeconds"/> old.</summary>
+    public bool HasActiveOlderThan(double now, double minAgeSeconds)
+    {
+        if (minAgeSeconds <= 0) return false;
+        foreach (var ignite in active)
+            if (ignite.From <= now && now < ignite.Until && now - ignite.From >= minAgeSeconds)
+                return true;
+        return false;
+    }
+
+    /// <summary>Aggravates active bleeds whose elapsed age at <paramref name="now"/> is at least <paramref name="minAgeSeconds"/>.</summary>
+    public int AggravateOlderThan(double now, double minAgeSeconds)
+    {
+        if (minAgeSeconds <= 0) return 0;
+        int count = 0;
+        for (int i = 0; i < active.Count; i++)
+        {
+            var ignite = active[i];
+            if (ignite.From <= now && now < ignite.Until && !ignite.Aggravated && now - ignite.From >= minAgeSeconds)
+            {
+                active[i] = ignite with { Aggravated = true };
+                count++;
+            }
+        }
+        return count;
     }
 
     /// <summary>Refreshes every live ignite's remaining duration to its full duration from <paramref name="now"/>
