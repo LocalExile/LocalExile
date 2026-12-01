@@ -2,7 +2,7 @@ using GameServer.Core;
 
 namespace GameServer.Modules.Ultimatum;
 
-public static class UltimatumTables
+public static partial class UltimatumTables
 {
     public const string Trialmaster = "Metadata/NPC/League/Ultimatum/UltimatumNPC";
     public const string Boss = "Metadata/Monsters/LeagueUltimatum/TrialMaster/TrialMasterBoss";
@@ -124,7 +124,9 @@ public static class UltimatumTables
             if (global::Game.Monsters.Find(id) is { Supported: true, GrantedEffects.Count: 1 } variety)
                 lightningRunes[choice.Hash] = new(variety, Math.Clamp(data.Int("__col2"), 1, 5));
         }
-        Choices = [.. Modifiers.Where(m => MonsterChoices.Contains(m) || playerBuffs.ContainsKey(m.Hash) || lightningRunes.ContainsKey(m.Hash))];
+        LoadTotemData();
+        Choices = [.. Modifiers.Where(m => MonsterChoices.Contains(m) || playerBuffs.ContainsKey(m.Hash) || lightningRunes.ContainsKey(m.Hash)
+            || totems.ContainsKey(m.Hash))];
         LoadTrialmasterAudio();
     }
 

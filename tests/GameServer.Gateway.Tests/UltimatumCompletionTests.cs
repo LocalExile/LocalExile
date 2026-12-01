@@ -39,8 +39,18 @@ public sealed class UltimatumCompletionTests
         var enemy = new SpawnedMonster("trial curse target", new(110, 100, 0), 100, 5, 100000) { Hostile = true };
         enemy.SetTemporaryStats("trial", new Dictionary<uint, int> { [Stat.UnaffectedByCurses] = 1 });
         p.Area.Monsters[900] = enemy;
-        await p.Frames.Run(() =>
-            Assert.True(Game.ApplyCurseLocked(p, enemy, curse, Game.AreaTime(p), aura: false)));
+        p.Connection.LockstepClient = false;
+        await p.Frames.Join("trial test", f.Stream, f.Ciphers, p);
+        try
+        {
+            await p.Frames.Run(async () =>
+            {
+                Assert.True(Game.ApplyCurseLocked(p, enemy, curse, Game.AreaTime(p), aura: false));
+                await Task.Yield();
+                Assert.True(Game.HasPlayerDebuff(p, CurseCatalog.All["TemporalChains"].Buff));
+            });
+        }
+        finally { p.Frames.Detach(p); }
         Assert.NotEmpty(enemy.Curses.All);
         Assert.All(enemy.Curses.Stats, stat => Assert.Equal(0, stat.Value));
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -61,6 +71,43 @@ public sealed class UltimatumCompletionTests
         Assert.Equal(movement - 30, Game.CharacterPlayerStats(p).GetValueOrDefault(Stat.BaseMovementVelocityPlusPct));
         await Game.ReleasePlayerDebuff(p, rareAura);
         Assert.Equal(movement, Game.CharacterPlayerStats(p).GetValueOrDefault(Stat.BaseMovementVelocityPlusPct));
+
+        UltimatumTables.LoadData();
+        var physical = UltimatumTables.Totem(UltimatumTables.Choices.Single(m => m.Id == "PhysTotemDaemon").Hash)!;
+        var elemental = UltimatumTables.Totem(UltimatumTables.Choices.Single(m => m.Id == "EleTotemDaemon").Hash)!;
+        Assert.Equal(7, physical.Enemies.Seconds);
+        Assert.Equal(600, physical.Enemies.Stats[Stat.BasePhysicalDamagePctOfMaximumLifeTakenPerMinute]);
+        Assert.Equal(600, physical.Enemies.Stats[Stat.BasePhysicalDamagePctOfMaximumEnergyShieldTakenPerMinute]);
+        Assert.Equal(900, elemental.Enemies.Stats[Stat.BaseFireDamagePctOfMaximumLifePlusMaximumESTakenPerMinute]);
+        double baseline = p.Degens.Physical;
+        object totem = new();
+        await Game.HoldPlayerDebuff(p, totem, physical.Enemies.Row, 910, physical.Enemies.Stats);
+        Assert.Equal(baseline + (p.PlayerMaxLife + p.EnergyShield.Maximum) / 10d, p.Degens.Physical, 5);
+        await Game.ReleasePlayerDebuff(p, totem);
+        Assert.Equal(baseline, p.Degens.Physical, 5);
+
+        ushort skeleton = f.Equip(("Summon Skeletons", 20)).First();
+        uint minionId = await Game.SummonFighter(p, skeleton, Game.SummonData.Find("SummonSkeletons")!, (100, 100));
+        var minion = p.Summons.Fighters[minionId];
+        var ownerStats = Game.PlayerStatValues(p);
+        int speed = Game.GolemModifiers(p, minion, ownerStats).Effects[Stat.AttackCastMovementSpeedPlusPct];
+        int movementSpeed = Game.GolemModifiers(p, minion, ownerStats).Effects.MovementPct;
+        Game.AddMinionStatBuff(p, minion, totem, physical.Enemies.Row, 910, physical.Enemies.Stats, 7);
+        Assert.Equal(speed + 40, Game.GolemModifiers(p, minion, ownerStats).Effects[Stat.AttackCastMovementSpeedPlusPct]);
+        Assert.Equal(movementSpeed + 40, Game.GolemModifiers(p, minion, ownerStats).Effects.MovementPct);
+        // Another source of the same non-stacking buff does not double either the benefit or the degeneration.
+        object secondTotem = new();
+        Game.AddMinionStatBuff(p, minion, secondTotem, physical.Enemies.Row, 911, physical.Enemies.Stats, 7);
+        Assert.Equal(speed + 40, Game.GolemModifiers(p, minion, ownerStats).Effects[Stat.AttackCastMovementSpeedPlusPct]);
+        uint minionLife = minion.Monster.Life;
+        double now = Game.AreaTime(p);
+        typeof(Game).GetMethod("TickMinionStatBuffs", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .Invoke(null, [p, now + 1]);
+        Assert.InRange(minionLife - minion.Monster.Life, 1u, minion.Monster.MaxLife / 10 + 1);
+        Game.RemoveMinionStatBuffs(p, minion, totem);
+        Assert.Equal(speed + 40, Game.GolemModifiers(p, minion, ownerStats).Effects[Stat.AttackCastMovementSpeedPlusPct]);
+        Game.RemoveMinionStatBuffs(p, minion, secondTotem);
+        Assert.Equal(speed, Game.GolemModifiers(p, minion, ownerStats).Effects[Stat.AttackCastMovementSpeedPlusPct]);
     }
 
     [Fact]
@@ -88,7 +135,8 @@ public sealed class UltimatumCompletionTests
         instance.ContentState["Ultimatum/Trial"] = JsonSerializer.Serialize(new
         {
             Owner = owner.Player.Character.Name, X = 100, Y = 100, Level = (byte)70, Encounter = (byte)0,
-            Preview = reward, Run = trial.Save() with { Offered = [choice.Hash] }, Party = party.Save(), ChoiceSeconds = 0d,
+            Preview = reward, Run = trial.Save() with { Offered = [choice.Hash], Active = [.. UltimatumTables.Choices
+                .Where(m => m.Id is "PhysTotemDaemon" or "EleTotemDaemon").Select(m => m.Hash)] }, Party = party.Save(), ChoiceSeconds = 0d,
         });
         try
         {
@@ -101,7 +149,15 @@ public sealed class UltimatumCompletionTests
             Assert.Equal((int)UltimatumRun.Stage.Fighting, saved.GetProperty("Run").GetProperty("Stage").GetInt32());
             Assert.False(owner.Player.Paused); Assert.False(peer.Player.Paused);
             Assert.NotEmpty(saved.GetProperty("Run").GetProperty("Living").EnumerateArray());
-            Assert.Equal(choice.Hash, saved.GetProperty("Run").GetProperty("Active")[0].GetUInt16());
+            Assert.Contains(choice.Hash, saved.GetProperty("Run").GetProperty("Active").EnumerateArray().Select(e => e.GetUInt16()));
+            Assert.Equal(2, saved.GetProperty("Totems").GetArrayLength());
+            foreach (var totem in saved.GetProperty("Totems").EnumerateArray())
+            {
+                var body = owner.Player.Area.Monsters[totem.GetProperty("Id").GetUInt32()];
+                Assert.True(body.DamageImmune);
+                Assert.Equal(2, body.Kit.Count);
+                Assert.All(body.Kit, k => { Assert.True(k.Attack.NoContact); Assert.True(k.Attack.Damage.IsZero); });
+            }
         }
         finally
         {

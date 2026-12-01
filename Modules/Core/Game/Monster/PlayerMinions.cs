@@ -82,6 +82,7 @@ public static partial class Game
         InfernalLegionTickLocked(player, now);
         TickEssenceAurasLocked(player, now);
         TickRemnantAurasLocked(player, now);
+        TickMinionStatBuffs(player, now);
         await GolemsTick(player, now);
         if (!Current()) return;
         await SummonsTick(player, now);

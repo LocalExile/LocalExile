@@ -736,11 +736,14 @@ public static partial class Game
 
     static readonly RuleTable<SpawnedMonster, LeechRecoveryState> MonsterLifeLeeches = new();
 
-    static void LeechFromMonsterHit(SpawnedMonster monster, double now, long damage)
+    static void LeechFromMonsterHit(SpawnedMonster monster, double now, long damage, double physical = 0, double elemental = 0)
     {
         if (damage <= 0 || Enervated(monster, now) || monster.Dead || monster.Life == 0 || monster.Life >= monster.MaxLife) return;
         int permyriad = monster.Effects[Stat.LifeLeechFromAnyDamagePermyriad];
-        if (permyriad > 0) GrantMonsterLifeLeech(monster, now, damage * (permyriad / 10_000d));
+        double amount = damage * (permyriad / 10_000d)
+            + Math.Max(0, physical) * Math.Max(0, monster.Effects[Stat.BaseLifeLeechFromPhysicalDamagePermyriad]) / 10_000d
+            + Math.Max(0, elemental) * Math.Max(0, monster.Effects[Stat.BaseLifeLeechFromElementalDamagePermyriad]) / 10_000d;
+        if (amount > 0) GrantMonsterLifeLeech(monster, now, amount);
     }
 
     static void GrantMonsterLifeLeech(SpawnedMonster monster, double now, double amount)

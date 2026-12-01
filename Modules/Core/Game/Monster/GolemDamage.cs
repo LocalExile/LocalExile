@@ -325,7 +325,9 @@ public static partial class Game
         }
         StealChargesOnMonsterHitLocked(player, attacker, source, g, now, random);
         GainMonsterHitChargesLocked(player.Area, attacker, source, now, random);
-        LeechFromMonsterHit(source, now, damageAfterInterception);
+        double leechScale = mitigated.MinTotal > 0 ? damageAfterInterception / mitigated.MinTotal : 0;
+        LeechFromMonsterHit(source, now, damageAfterInterception, mitigated[DamageType.Physical].Min * leechScale,
+            (mitigated[DamageType.Fire].Min + mitigated[DamageType.Cold].Min + mitigated[DamageType.Lightning].Min) * leechScale);
         if (!elementalImmune)
             m.Ailments.Inflict(rolled, critical, m.MaxLife, now, n => n == Stat.NeverFreeze && attack.Ailments.NeverFreeze ? 1 : source.Effects[n], n => effects[n], random);
         if (EqualisingPercent(player, source) is > 0 and var equalising)

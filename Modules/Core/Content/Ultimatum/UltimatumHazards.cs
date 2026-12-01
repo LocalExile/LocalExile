@@ -57,10 +57,12 @@ public sealed partial class UltimatumModule
                 Keep(p, live);
             }
         }
+        await BuildTotems(p, live, rng);
     }
 
     async Task TickHazards(Player p, Live live, double now)
     {
+        await TickTotems(p, live, now);
         for (int i = 0; i < live.Hazards.Count; i++)
         {
             var rune = live.Hazards[i];

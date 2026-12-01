@@ -627,7 +627,11 @@ public static partial class Game
             double perMinute = 0;
             for (int i = 0; i < set.Active.Count; i++)
                 if (set.Active[i].Until > now)
-                    perMinute += set.Active[i].Stats.GetValueOrDefault(stat);
+                {
+                    var values = set.Active[i].Stats;
+                    perMinute += values.GetValueOrDefault(stat) + PercentageDegenerationPerMinute(values,
+                        type, player.PlayerMaxLife, player.EnergyShield.Maximum);
+                }
             if (perMinute <= 0) continue;
             immune ??= PlayerImmunities(player);
             if (immune.Contains(type)) continue;

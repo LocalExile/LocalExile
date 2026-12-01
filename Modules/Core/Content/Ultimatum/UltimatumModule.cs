@@ -37,6 +37,8 @@ public sealed partial class UltimatumModule : IModule
             : LegacyParty(saved, run);
         public readonly Dictionary<string, double> Outside = new(StringComparer.Ordinal);
         public readonly List<Rune> Hazards = [.. saved.Hazards ?? []];
+        public readonly List<Totem> Totems = [.. saved.Totems ?? []];
+        public readonly List<TotemEffect> TotemEffects = [.. saved.TotemEffects ?? []];
         public readonly string Owner = saved.Owner;
         public readonly int X = saved.X, Y = saved.Y;
         public readonly byte Level = saved.Level, Encounter = saved.Encounter;
@@ -62,7 +64,8 @@ public sealed partial class UltimatumModule : IModule
     sealed record Kept(string Owner, int X, int Y, byte Level, byte Encounter, int Total,
         CharacterSaves.SavedItem Preview, UltimatumRun.Snapshot Run, uint[]? Members = null,
         uint Altar = 0, uint[]? Runes = null, UltimatumParty.Member[]? Party = null, Rune[]? Hazards = null,
-        Dictionary<ushort, double>? EffectsAt = null, double? ChoiceSeconds = null);
+        Dictionary<ushort, double>? EffectsAt = null, double? ChoiceSeconds = null,
+        Totem[]? Totems = null, TotemEffect[]? TotemEffects = null);
     sealed class Cleanup(Action action) : IDisposable { public void Dispose() => action(); }
 
     public void Load(IModuleContext module)
@@ -76,7 +79,7 @@ public sealed partial class UltimatumModule : IModule
             foreach (var entry in views) ClearPlayerEffects(entry.Key);
             foreach (var entry in runs)
                 if (InGame.Keys.FirstOrDefault(p => ReferenceEquals(p.Instance, entry.Key)) is { } peer)
-                { ClearEnemyAuras(peer, entry.Value); _ = ReleasePause(peer); }
+                { ClearEnemyAuras(peer, entry.Value); ClearTotemEffects(peer, entry.Value); _ = ReleasePause(peer); }
                 else entry.Key.World.SetModulePauseHold(PauseOwner, false);
             runs.Clear(); views.Clear();
         }));
@@ -224,7 +227,7 @@ public sealed partial class UltimatumModule : IModule
     {
         var saved = new Kept(live.Owner, live.X, live.Y, live.Level, live.Encounter, live.Total, live.Preview,
             live.Run.Save(), [.. live.Members.Keys], live.Altar, live.Runes, live.Party.Save(), [.. live.Hazards],
-            new(live.EffectsAt), live.Decision.Remaining);
+            new(live.EffectsAt), live.Decision.Remaining, [.. live.Totems], [.. live.TotemEffects]);
         p.Instance.ContentState[StateKey] = JsonSerializer.Serialize(saved);
         live.Snapshot = saved;
     }
@@ -591,9 +594,10 @@ public sealed partial class UltimatumModule : IModule
         await ShowAllObjectives(p, live);
     }
 
-    static async Task RemoveFighters(Player p, Live live)
+    async Task RemoveFighters(Player p, Live live)
     {
         ClearEnemyAuras(p, live);
+        ClearTotemEffects(p, live);
         var removed = new List<uint>();
         foreach (uint id in live.Members.Keys)
         {
@@ -606,6 +610,7 @@ public sealed partial class UltimatumModule : IModule
         }
         live.Contacts.Clear();
         live.Hazards.Clear();
+        live.Totems.Clear(); live.TotemEffects.Clear();
         if (removed.Count > 0) p.Area.MonstersVersion++;
         foreach (uint id in removed) await SendWorldRemoval(p, id, "Ultimatum ended");
     }
@@ -720,6 +725,7 @@ public sealed partial class UltimatumModule : IModule
             party = saved.Party, hazards = saved.Hazards, paused = !p.Instance.World.Clock.IsRunning, npc = views.TryGetValue(p, out var view) ? view.Npc : 0,
             encounter = saved.Encounter, objective = saved.Run.Objective, altar = saved.Altar, runes = saved.Runes,
             choiceSeconds = saved.ChoiceSeconds, effectsAt = saved.EffectsAt,
+            totems = saved.Totems, totemEffects = saved.TotemEffects,
         });
     }
 }
