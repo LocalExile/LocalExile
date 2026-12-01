@@ -31,6 +31,7 @@ public static partial class Game
         _ = RelicTriggerOf(player);
         ReconcileQueensHungerLocked(player);
         ReconcileFeastOfFleshLocked(player);
+        ReconcileSquirmingTerrorLocked(player);
         EveryFrameAsPlayer(player, () => PlayerUpdatesCurrent(player, updates), async player =>
         {
             try
