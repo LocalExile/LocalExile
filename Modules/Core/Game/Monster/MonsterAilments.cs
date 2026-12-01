@@ -618,6 +618,13 @@ public static partial class Game
             ItemMarksOnHitLocked(player, m, now);
             StealMonsterChargesOnHitLocked(player, m, now, Player(Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct), random);
         }
+        if (!mitigated.IsZero && m.Hostile && !m.Dead && !m.Invulnerable)
+        {
+            QueueTalismanBloodWormsOnHitLocked(player, targetId, m, now, random);
+            if (playerHit && !spell && sourceSkill != 0 && ShieldWeapon(player, sourceSkill) is not null)
+                TryCreateBarnacleOnOffhandEventLocked(player, m, sourceEffect, offhandAttack: true,
+                    killingBlow: m.Life == 0 || m.Dead, now, random);
+        }
         if (playerHit && critical) ArcaneSurgeOnCritLocked(player, playerStats, now, random);
         if (critical && owned && m.Hostile && !m.Invulnerable)
         {
