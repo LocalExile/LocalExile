@@ -189,7 +189,8 @@ public static partial class Game
         IsMoonbenderWarp(grant) || grant.ModId == "LightningWarpSkillUniqueOneHandAxe8";
 
     internal sealed record WeaponHitTrigger(LinkedTriggerSource Source, int Chance, uint Host, string Family,
-        uint SupportFlag, GemSourceLifetimes.SourceLifetime? WornLifetime = null, bool CriticalOnly = false);
+        uint SupportFlag, GemSourceLifetimes.SourceLifetime? WornLifetime = null, bool CriticalOnly = false,
+        string? DirectEffect = null, AttackHand Hand = AttackHand.Main);
 
     static WeaponHitTrigger[]? CaptureWeaponHitTriggers(Player player, ushort skill, AttackHand hand,
         SkillCatalog.Unarmed weapon, SkillCatalog.Unarmed? secondWeapon = null, bool allowUnarmedCritical = true)
@@ -239,9 +240,21 @@ public static partial class Game
             int mjolner = local?.GetValueOrDefault(Stat.LocalUniqueAttacksCastSocketedLightningSpellsPct) ?? 0;
             int moonbender = local?.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXLightningWarpOnHitWithThisWeapon) ?? 0;
             int runesmith = local?.GetValueOrDefault(Stat.LocalWeaponTriggerSocketedFireSpellOnHitDisplayCooldown) ?? 0;
-            if (mjolner <= 0 && moonbender <= 0 && runesmith <= 0
+            int warding = swinging.Melee ? local?.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXCurseNovaOnHitWhileCursed) ?? 0 : 0;
+            if (mjolner <= 0 && moonbender <= 0 && runesmith <= 0 && warding <= 0
                 || ItemsOf(player).Items(row).FirstOrDefault() is not { } host || IsInactive(player, host.Id))
                 return;
+
+            if (warding > 0 && PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active
+                    && source.WornGrant is { EffectId: ElementalWardingEffect } grant && grant.Host == host.Id) is { } wardingSrc)
+            {
+                var gem = SupportedSkill(player, wardingSrc.Id);
+                int chance = gem.Stats.GetValueOrDefault(Stat.CastOnMeleeHitIfCursedPct);
+                if (chance > 0)
+                    Add(new(Source([new(wardingSrc.Id, gem)]), chance, host.Id, "Elemental Warding",
+                        0, CaptureGemSourceLifetimeLocked(player, wardingSrc), DirectEffect: ElementalWardingEffect,
+                        Hand: row == PlayerInventories.Offhand1 ? AttackHand.Off : AttackHand.Main));
+            }
 
             if (moonbender > 0 && PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active
                     && source.WornGrant is { } grant && grant.Host == host.Id && IsMoonbenderWarp(grant)) is { } warp)
@@ -270,8 +283,13 @@ public static partial class Game
         {
             var source = trigger.Source;
             if (trigger.CriticalOnly && !critical || !session.Active || !LinkedSourceCurrent(player, source)
-                || trigger.WornLifetime is { } lifetime && !player.GemSourceLifetimes.IsCurrent(lifetime)
-                || !RandomRolls.Chance(trigger.Chance, 100, AreaRng(player))) continue;
+                || trigger.WornLifetime is { } lifetime && !player.GemSourceLifetimes.IsCurrent(lifetime)) continue;
+            if (trigger.DirectEffect == ElementalWardingEffect)
+            {
+                ReleaseElementalWardingLocked(player, session, source.Spells[0].Skill, trigger.Host, target.Walk.Position(at), at);
+                continue;
+            }
+            if (!RandomRolls.Chance(trigger.Chance, 100, AreaRng(player))) continue;
             ReleaseLinkedSpell(player, session, source, trigger.Family, target.Walk.Position(at), at,
                 trigger.SupportFlag, rotation: (trigger.Host, -1));
         }
