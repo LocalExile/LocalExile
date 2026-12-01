@@ -41,6 +41,14 @@ public static partial class Game
         return true;
     }
 
+    static void ClearShadeForm(Player player)
+    {
+        if (!ShadeFormStates.TryGetValue(player, out var state)) return;
+        double now = AreaTime(player);
+        EndShadeFormLocked(player, state, now);
+        ShadeFormStates.Remove(player);
+    }
+
     static void EndShadeFormLocked(Player player, ShadeFormState state, double now)
     {
         if (state.Until <= 0) return;

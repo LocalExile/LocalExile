@@ -126,15 +126,26 @@ public static partial class Game
         if (delaySeconds <= 0) return;
         AfterSeconds(player, delaySeconds + 0.05, () =>
         {
-            if (state.Generation != gen) return;
-            double at = area.Time;
-            if (!target.Dead && target.Life > 0 && at < state.Until)
+            void Finish()
             {
-                ScheduleVoidGazeCleanup(player, area, monsterId, target, state, gen, state.Until - at);
-                return;
+                if (state.Generation != gen) return;
+                double at = area.Time;
+                if (!target.Dead && target.Life > 0 && at < state.Until)
+                {
+                    ScheduleVoidGazeCleanup(player, area, monsterId, target, state, gen, state.Until - at);
+                    return;
+                }
+                area.Buffs.Clear(monsterId, VoidGazeBuffRow, state.SourceId);
+                VoidGazeDebuffs.Remove(target);
             }
-            area.Buffs.Clear(monsterId, VoidGazeBuffRow, state.SourceId);
-            VoidGazeDebuffs.Remove(target);
+            if (ReferenceEquals(player.Area, area))
+            {
+                using (ProjectileMutation(player, advance: false)) Finish();
+            }
+            else
+            {
+                Finish();
+            }
         });
     }
 
