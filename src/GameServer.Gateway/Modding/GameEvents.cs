@@ -781,6 +781,9 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, IReadOnlyList<ushort>, Task>> MessagesHandled = new();
     public static readonly GameEvent<Func<Player, InstanceItems.PickUpItem, Task<bool>>> InventoryPick = new();
     public static readonly GameEvent<Func<Player, InstanceItems.PlaceItem, Task<bool>>> InventoryPlace = new();
+    /// <summary>C→S 0x00e1 with tab 0xffff: stores an inventory item directly into the league locker matching the affinity
+    /// byte (22..28). The first subscriber returning a non-null result owns that affinity.</summary>
+    public static readonly GameEvent<Func<Player, byte, uint, Task<LockerAffinityResult?>>> LockerAffinityStore = new();
     /// <summary>A held item clicked onto an item in an inventory (C→S 0x4a); true when handled.</summary>
     public static readonly GameEvent<Func<Player, InstanceItems.ItemAction, Task<bool>>> InventoryItemAction = new();
     /// <summary>Fired after an inventory row's items changed (pickup, place, swap, or quick-move).</summary>
@@ -892,6 +895,28 @@ public static class GameEvents
 
     /// <summary>An NPCTalk row's end script ran (e.g. a custom script verb or screen action); return true when handled.</summary>
     public static readonly GameEvent<Func<Player, uint, SpawnedNpc, NpcCatalog.Talk, Task<bool>>> NpcTalkScript = new();
+    /// <summary>Fired under the combat lock when a player hit lands on a living monster: (player, targetId, monster, now).</summary>
+    public static readonly GameEvent<Action<Player, uint, SpawnedMonster, double>> PlayerHitMonster = new();
+    /// <summary>Fired under the combat lock when a monster hit lands on a player: (player, attackerId, attacker, now).</summary>
+    public static readonly GameEvent<Action<Player, uint, SpawnedMonster, double>> MonsterHitPlayer = new();
+
+    public static void RunPlayerHitMonster(Player player, uint targetId, SpawnedMonster monster, double now)
+    {
+        var snapshot = PlayerHitMonster.Snapshot;
+        if (snapshot.IsEmpty) return;
+        var league = Program.LeagueFor(player);
+        for (int i = 0; i < snapshot.Length; i++)
+            if (snapshot[i].AppliesTo(league)) snapshot[i].Run(player, targetId, monster, now);
+    }
+
+    public static void RunMonsterHitPlayer(Player player, uint attackerId, SpawnedMonster attacker, double now)
+    {
+        var snapshot = MonsterHitPlayer.Snapshot;
+        if (snapshot.IsEmpty) return;
+        var league = Program.LeagueFor(player);
+        for (int i = 0; i < snapshot.Length; i++)
+            if (snapshot[i].AppliesTo(league)) snapshot[i].Run(player, attackerId, attacker, now);
+    }
 
     public static async Task<bool> AnyNpcTalk(Player player, uint id, SpawnedNpc npc)
     {
@@ -1003,6 +1028,18 @@ public static class GameEvents
     {
         foreach (var run in InventoryPlace.For(player)) if (await run(player, place)) return true;
         return false;
+    }
+
+    public static async Task<LockerAffinityResult?> TryStoreLockerAffinity(Player player, byte affinity, uint itemId)
+    {
+        if (!LockerAffinityStore.Any) return null;
+        foreach (var (owner, run) in LockerAffinityStore.Subscribers(player))
+        {
+            LockerAffinityResult? result = null;
+            await GameEventOwners.Guard(owner, nameof(LockerAffinityStore), async () => result = await run(player, affinity, itemId));
+            if (result is not null) return result;
+        }
+        return null;
     }
 
     public static async Task<bool> AnyInventoryItemAction(Player player, InstanceItems.ItemAction action)

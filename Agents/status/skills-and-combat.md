@@ -5,6 +5,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Equipment-granted Fire, Cold, Lightning and Elemental Aegis shields absorb matching elemental hits and recharge
+  after ten seconds; Balefire's Scorching Ray, Ruthless Arborix's Dash, Eber's Unification's Void Gaze,
+  Darktongue's Kiss on curse cast, Shroud of the Lightless's Shade Form on chest skill use, and on-hit Intimidating
+  Cry dispatch through their native item grants.
 - The Whispering Ice grants Icestorm. Intelligence scales its cold damage and duration. Impacts create chilled ground,
   and a ninth storm replaces the oldest. Spell totems, traps and mines deliver the same storm.
 - Gifts from Above and Replica Gifts from Above trigger level 10 Consecrate at the player's position on an enemy critical hit, with a shared five-second base cooldown.

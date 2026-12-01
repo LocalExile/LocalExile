@@ -279,10 +279,11 @@ public static partial class Game
             buffs.Clear(player.Id, PrimalAegisPersistBuffRow, player.Id);
             return;
         }
+        // Client AegisBuff (0x1415c7660) indexes Data/AegisVariations.dat by Values[0] - 1 (1-based).
         buffs.Keep(player.Id, new(PrimalAegisPersistBuffRow, player.Id));
         buffs.Set(player.Id, depleted
             ? new(wanted, player.Id, U68: Buff.Seconds(Math.Max(0, state.RestoresAt - now)))
-            : new(wanted, player.Id, Values: [(uint)Math.Max(0, state.Variation)],
+            : new(wanted, player.Id, Values: [(uint)Math.Max(0, state.Variation) + 1],
                 Stacks: (ushort)Math.Clamp(state.Current, 0, ushort.MaxValue)));
     }
 

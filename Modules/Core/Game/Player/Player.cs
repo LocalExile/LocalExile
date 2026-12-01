@@ -2113,7 +2113,7 @@ public static partial class Game
         if (InGracePeriod(player)) return [.. Enum.GetValues<DamageType>()];
         prepared ??= CharacterPlayerStats(player);
         var result = DamageImmunities.From(name => name is var key ? prepared.GetValueOrDefault(key) : 0);
-        if (AreaTime(player) < player.PhysicalImmunityUntil) result.Add(DamageType.Physical);
+        if (AreaTime(player) < player.PhysicalImmunityUntil || ShadeFormActive(player)) result.Add(DamageType.Physical);
         return result;
     }
 
@@ -2419,8 +2419,9 @@ public static partial class Game
             var tradeTabs = player.Character.Ssf ? null : TradeStashOf(player).Records(null);
             bool secondSet = PlayerInventories.For(string.IsNullOrEmpty(name) ? "Exile" : name, ItemsFor(player)).WeaponSet == 1;
             bool ownHideout = OwnHideout(player);
-            messages.Add(($"0x0021 enter area, {tabs.Count} stash tab(s), {tradeTabs?.Count ?? 0} trade tab(s), last {PersonalStashOf(player).LastTab}, weapon set {(secondSet ? 2 : 1)}, frame {FrameMs} ms{(ownHideout ? ", own hideout" : "")}",
-                InstanceProtocol.EnterArea(tabs, secondSet, FrameMs, tradeTabs, ownHideout)));
+            uint lockerAffinities = PersonalStashOf(player).LockerAffinities;
+            messages.Add(($"0x0021 enter area, {tabs.Count} stash tab(s), {tradeTabs?.Count ?? 0} trade tab(s), last {PersonalStashOf(player).LastTab}, weapon set {(secondSet ? 2 : 1)}, frame {FrameMs} ms{(ownHideout ? ", own hideout" : "")}{(lockerAffinities != 0 ? $", locker affinities 0x{lockerAffinities:x}" : "")}",
+                InstanceProtocol.EnterArea(tabs, secondSet, FrameMs, tradeTabs, ownHideout, lockerAffinities)));
             messages.AddRange(GameEvents.RunEnterMessages(player));
             // The contents of every stash tab with currency in it (stackable items), as 0xc7 would send them (0xc0, no 0xc8:
             // the panel is not open). The client checks a shop price against the currency it knows of, the inventory's and
@@ -2503,6 +2504,7 @@ public static partial class Game
         // An area change creates a new player object, so the running auras' buffs must be put on it again.
         await SendOwnAuraChanges(player, replay: true);
         await SendPhysicalAegis(player);
+        await SendElementalAegis(player);
         await SendUnhinged(player);
         await SendAvatarOfFire(player);
         await SendHerEmbrace(player);

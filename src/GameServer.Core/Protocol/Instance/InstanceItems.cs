@@ -564,6 +564,12 @@ public static class InstanceItems
     /// (row 0x6c) has an extra argument of unknown length and is not framed.</summary>
     public const ushort MissionSlotMoveId = 0x010e, CraftingSlotMoveId = 0x010f,
         LockerMoveId = 0x0111, ExtractionMoveId = 0x0112, CollectionTakeId = 0x0113, SocketStorageMoveId = 0x0115;
+    /// <summary>Ctrl + click quick-move opcodes (8-byte <see cref="LeagueWindowMove"/>) for Expedition Map (row 41),
+    /// Expedition Locker (row 69), Sentinel Locker (row 73), and Necropolis Locker (row 85).</summary>
+    public const ushort ExpeditionMapMoveId = 0x00ff, ExpeditionLockerMoveId = 0x0100,
+        SentinelLockerMoveId = 0x0105, NecropolisLockerMoveId = 0x0108;
+    /// <summary>C→S 0x00da (3 bytes): refresh an Expedition vendor's stock (u8 mode: 0/1/2); C→S 0x0177 (11 bytes): Tujen haggle offer.</summary>
+    public const ushort ExpeditionVendorRerollId = 0x00da, ExpeditionHaggleId = 0x0177;
     public const int LeagueWindowMoveLength = 8, CollectionTakeLength = 6;
 
     public readonly record struct LeagueWindowMove(uint ItemId, bool FromExpanded, bool Into);
@@ -912,12 +918,12 @@ public static class InstanceItems
     /// <summary>
     /// C→S 0x57 (11 bytes, live 2026-11-22): right-clicking a self-usable stacked item such as Stacked Deck
     /// (<c>0057 00000807 40000061 00</c> from stash, <c>0057 00000001 40000061 00</c> from inventory):
-    /// u32 inventory id, u32 item id, u8 flag.
+    /// u32 inventory id, u32 item id, u8 flag (0 plain right-click, 1 Ctrl + right-click, 2 Shift + right-click).
     /// </summary>
     public static UseItemRequest ReadUseItemClick(ReadOnlySpan<byte> m)
     {
         var r = new LoginReader(m[2..]);
-        return new(r.U32(), r.U32());
+        return new(r.U32(), r.U32()) { Flag = m.Length > 10 ? m[10] : (byte)0 };
     }
 
     public const ushort UseItemId = 0x58;
@@ -927,7 +933,12 @@ public static class InstanceItems
     /// C→S 0x58 (class 0x1435ca2c0, write 0x141f98f90; 10 bytes): use an item that needs no target, such as an Orb of
     /// Regret. u32 inventory id, u32 item id, both big-endian. The client sends it again while a usable item is held.
     /// </summary>
-    public sealed record UseItemRequest(uint InventoryId, uint ItemId);
+    public sealed record UseItemRequest(uint InventoryId, uint ItemId)
+    {
+        /// <summary>C→S 0x57 modifier flag (0 plain right-click, 1 Ctrl + right-click, 2 Shift + right-click). An init
+        /// property so the 2-arg constructor and Deconstruct mods compiled against stay binary-compatible.</summary>
+        public byte Flag { get; init; }
+    }
 
     public static UseItemRequest ReadUseItem(ReadOnlySpan<byte> m)
     {

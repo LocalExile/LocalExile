@@ -55,6 +55,28 @@ public class InstanceProtocolTests
     }
 
     [Fact]
+    public void Enter_area_encodes_all_seven_league_locker_affinity_bits()
+    {
+        // Verified from Game.exe 3.29.3d (0x142153cc9..0x142153dd0):
+        //   flags1 bit 4 (12) = Heist (22), bit 5 (13) = Expedition (23), bit 6 (14) = Sentinel (24)
+        //   flags2 bit 0 (16) = Relic (25), bit 3 (19) = Necropolis (26), bit 5 (21) = Brequel/Wombgift (27), bit 6 (22) = Deepwater/Chart (28)
+        static (byte F0, byte F1, byte F2) FlagsOf(uint lockerAffinities)
+        {
+            byte[] pkt = InstanceProtocol.EnterArea(lockerAffinities: lockerAffinities);
+            return (pkt[10], pkt[11], pkt[12]);
+        }
+
+        Assert.Equal(((byte)0x00, (byte)0x10, (byte)0x00), FlagsOf(1u << InstanceStash.HeistLockerAffinity));
+        Assert.Equal(((byte)0x00, (byte)0x20, (byte)0x00), FlagsOf(1u << InstanceStash.ExpeditionLockerAffinity));
+        Assert.Equal(((byte)0x00, (byte)0x40, (byte)0x00), FlagsOf(1u << InstanceStash.SentinelLockerAffinity));
+        Assert.Equal(((byte)0x00, (byte)0x00, (byte)0x01), FlagsOf(1u << InstanceStash.RelicLockerAffinity));
+        Assert.Equal(((byte)0x00, (byte)0x00, (byte)0x08), FlagsOf(1u << InstanceStash.NecropolisLockerAffinity));
+        Assert.Equal(((byte)0x00, (byte)0x00, (byte)0x20), FlagsOf(1u << InstanceStash.BrequelLockerAffinity));
+        Assert.Equal(((byte)0x00, (byte)0x00, (byte)0x40), FlagsOf(1u << InstanceStash.DeepwaterLockerAffinity));
+        Assert.Equal(((byte)0x00, (byte)0x70, (byte)0x69), FlagsOf(InstanceStash.AllLockerAffinitiesMask));
+    }
+
+    [Fact]
     public void Keyring_keys_depend_only_on_secret_and_ticket()
     {
         var secret = new byte[64];
