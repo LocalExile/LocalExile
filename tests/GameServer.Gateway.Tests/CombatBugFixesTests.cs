@@ -735,6 +735,45 @@ public sealed class CombatBugFixesTests
         }
     }
 
+    [Fact]
+    public async Task Destroyed_corpse_art_cleans_up_area_objects_even_when_killer_leaves_early()
+    {
+        using var f = new MinionUtilityTests.Fixture();
+        var player = f.Player;
+        player.Connection.LockstepClient = false;
+        await player.Frames.Join("test", f.Stream, f.Ciphers, player);
+        try
+        {
+            uint effectId = 0;
+            await player.Frames.Run(async () =>
+            {
+                var before = player.Area.Objects.SnapshotCreates().Select(c => c.Id).ToHashSet();
+                await Game.SendDestroyedCorpseArt(player, (120, 100));
+                foreach (var rec in player.Area.Delta.Take()) player.Area.Objects.Written(rec);
+                effectId = Assert.Single(player.Area.Objects.SnapshotCreates().Select(c => c.Id), id => !before.Contains(id));
+                Assert.True(player.Area.Objects.Has(effectId));
+            });
+            // Let SendAfter's AreaFrames.Start body post and register its AreaDelay timer, then simulate early leave.
+            await player.Frames.Run(() =>
+            {
+                Assert.True(player.Area.Timers.Count > 0);
+                player.LeavingArea = true;
+                player.Area.Timers.Update(player.Area.Frame + 200);
+            });
+            // Pump the frame after the async timer continuation posts back to FrameContext.
+            await Task.Yield();
+            await player.Frames.Run(() =>
+            {
+                foreach (var rec in player.Area.Delta.Take()) player.Area.Objects.Written(rec);
+            });
+            Assert.False(player.Area.Objects.Has(effectId));
+        }
+        finally
+        {
+            player.Frames.Detach(player);
+        }
+    }
+
     sealed class StepClock : IPlayerUpdateSchedule
     {
         public double At = 1;

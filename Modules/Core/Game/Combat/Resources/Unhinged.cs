@@ -165,14 +165,19 @@ public static partial class Game
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
         uint effect = player.TakeObjectId();
-        await SendWorldCreate(player, effect, () => InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-            new EffectObject(at.X, at.Y, CorpseExplosionAo).Blob()),
-            $"0x02bb create effect 0x{effect:x} {CorpseExplosionAo} at ({at.X}, {at.Y}) (corpse destroyed on hit kill)",
-            wake: true, awaitBirth: false);
-        _ = AreaFrames.Start(async () =>
+        if (!await SendWorldCreate(player, effect, () => InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                new EffectObject(at.X, at.Y, CorpseExplosionAo).Blob()),
+                $"0x02bb create effect 0x{effect:x} {CorpseExplosionAo} at ({at.X}, {at.Y}) (corpse destroyed on hit kill)",
+                wake: true, awaitBirth: false))
+            return;
+        var area = player.Area;
+        SendAfter(player, CorpseExplosionArtMs / 1000.0, async () =>
         {
-            await AreaDelay(player, CorpseExplosionArtMs / 1000.0);
-            if (CurrentGameWork && !player.Closed && !player.LeavingArea) await SendWorldRemoval(player, effect, null);
+            if (!CurrentGameWork) return;
+            if (!player.Closed && !player.LeavingArea) { await SendWorldRemoval(player, effect, null); return; }
+            var remove = InstanceProtocol.RemoveObject(effect);
+            if (area.Owned) area.Delta.RemoveSharedObject(effect, remove);
+            else area.Objects.RecordDirect(effect, remove, AreaDelta.Kind.Remove, player);
         });
     }
 
