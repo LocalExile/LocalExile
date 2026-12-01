@@ -19,6 +19,13 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Queue/lock/send timings and shared per-pass blocker indexes are implemented; there is no unified instance loop yet.
 - **Done when:** one 30 Hz loop per instance drives movement estimates, AI and combat.
 
+### Client-unprovable retail polish trigger tables
+
+- **Known:** `scripts/re/polish_audit.py --fail-on-unclassified` classifies all 121 audio/VFX/animation/transition/dialogue tables in `data/client.db` against `Client/Game.exe` 3.29.3d.
+  Six tables (`SoundEffects` remaining unscripted rows via `0x01c9`, `ItemPickupEffect`, `ItemClassPickupEffect`, `MicrotransactionAfkEffects`, `PortalAudio`, `PortalAudioEvents`) have no static client trigger mapping ([31](../docs/protocol/31-presentation-audio-and-polish.md) §4).
+- **Start:** capture live retail S→C packets or audio/video traces for the six tables above and verify exact trigger conditions and cooldowns before wiring additional rows.
+- **Done when:** verified retail triggers are wired and moved from `CLIENT-UNPROVABLE / SERVER-ONLY-TRIGGER` to `SERVER-DRIVEN: IMPLEMENTED` in `scripts/re/polish_audit.py`.
+
 ### Remaining client-message layouts
 
 - **Known:** fixed 0x020a and 0x0059 messages retain every partial prefix using their primary client writers.

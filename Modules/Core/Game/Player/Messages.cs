@@ -700,7 +700,7 @@ public static partial class Game
                     if (!player.Character.LeagueQuestFlags.Contains(Quests.League.SanctumIntroNewGivenTexts))
                         await Send(player, InstanceChat.ChatLine("You must complete Divinia's quests to unlock the Forbidden Sanctum."), "0x0017 Sanctum locked");
                     else if (AreaTransitionCatalog.HashOf(WaypointCatalog.SanctumHub) is { } sanctum && player.Layout.Hash != sanctum)
-                        await ChangeArea(player, new PendingTransfer(sanctum, 0, false, AtSpawn: true), "/sanctum");
+                        await ChangeArea(player, new PendingTransfer(sanctum, 0, false, AtSpawn: true) { TransitionType = InstanceTransfer.TransitionWaypoint }, "/sanctum");
                 }
                 else if (command.Id == InstanceItems.SaveHideoutCommand) await SaveHideoutLayout(player);
                 else if (command.Id is InstanceItems.ForceResyncCommand or InstanceItems.ForceResyncPlayerCommand) await SendResync(player, "the client asked");
@@ -718,7 +718,7 @@ public static partial class Game
                 if (!player.Character.LeagueQuestFlags.Contains(Quests.League.SanctumIntroNewGivenTexts))
                     await Send(player, InstanceChat.ChatLine("You must complete Divinia's quests to unlock the Forbidden Sanctum."), "0x0017 Sanctum locked");
                 else if (AreaTransitionCatalog.HashOf(WaypointCatalog.SanctumHub) is { } sanctum && player.Layout.Hash != sanctum)
-                    await ChangeArea(player, new PendingTransfer(sanctum, 0, false, AtSpawn: true), "World panel Forbidden Sanctum pin");
+                    await ChangeArea(player, new PendingTransfer(sanctum, 0, false, AtSpawn: true) { TransitionType = InstanceTransfer.TransitionWaypoint }, "World panel Forbidden Sanctum pin");
             }
             else if (id == InstanceItems.UnsocketGemId)
                 await UnsocketGem(player, InstanceItems.ReadUnsocketGem(bytes));

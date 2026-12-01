@@ -364,6 +364,14 @@ public static class AtlasAnomalies
         }
         else if (state.ObjPath == ReflectingMistPath)
         {
+            if (QuestObjectTypes.Find(ReflectingMistPath) is { } mistInfo)
+            {
+                int smIdx = mistInfo.Components.ToList().IndexOf("StateMachine");
+                if (smIdx >= 0)
+                    await global::Game.SendWorldRecord(player, state.InteractiveObjectId,
+                        InstanceEntities.StateMachineUpdate(state.InteractiveObjectId, (byte)smIdx, new StateMachineData([1], 0, ["created"])),
+                        $"0x02bc ReflectingMist 0x{state.InteractiveObjectId:x} created=1");
+            }
             await DropAnomalyReward(player, state.ObjX, state.ObjY, corrupted: false, mirrored: true, count: 1);
         }
         else if (state.ObjPath == VentorsStrongboxPath)
@@ -398,6 +406,12 @@ public static class AtlasAnomalies
         if (string.Equals(option.Category, "RandomContentPerandus", StringComparison.OrdinalIgnoreCase)
             || option.Row == 3784)
         {
+            if (player.TalkingTo != 0)
+            {
+                player.TalkingTo = 0;
+                player.InNpcTalk = false;
+                await Send(player, InstanceNpcs.Talk(0), "0x0084 close Cadiro Perandus dialogue");
+            }
             if (!state.Cleared)
             {
                 state.Cleared = true;
@@ -413,6 +427,12 @@ public static class AtlasAnomalies
         if (string.Equals(option.Category, "ChooseOneUnique", StringComparison.OrdinalIgnoreCase)
             || option.Row is 3526 or 3529 or 3530)
         {
+            if (player.TalkingTo != 0)
+            {
+                player.TalkingTo = 0;
+                player.InNpcTalk = false;
+                await Send(player, InstanceNpcs.Talk(0), "0x0084 close Anomaly dealer dialogue");
+            }
             if (!state.Cleared)
             {
                 state.Cleared = true;

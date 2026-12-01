@@ -230,6 +230,9 @@ public static class DeepwaterBottles
                 consumed.Left is { } left ? [left] : []),
             $"0x00bf inventory {sourceInvId}: Message in a Bottle {item.Id} consumed");
         await modPlayer.Send(
+            InstanceItems.ItemUsed(item.Item.TypeHash, sourceInvId, item.Id),
+            $"0x0263 Message in a Bottle ({item.Id}) used");
+        await modPlayer.Send(
             InstanceItems.InventoryChange(cursorInvId, items.NextRevision(PlayerInventories.Cursor), [], [held]),
             $"0x00bf cursor ({cursorInvId}): add bottle reward item {held.Id} ({reward.Label} x{reward.Item.StackSize})");
         await modPlayer.Send(

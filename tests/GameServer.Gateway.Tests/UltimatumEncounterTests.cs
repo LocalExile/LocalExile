@@ -253,6 +253,10 @@ public sealed class UltimatumEncounterTests
                 Assert.False(peer.Player.Paused);
                 await GameEvents.AnyPacket(peer.Player, InstanceUltimatum.WithdrawId, [1, 0x6a]);
                 Assert.Single(instance.Ground.All());
+                Assert.Equal(new TrialmasterHistory(-1, 0), TrialmasterHistory.For(owner.Player.Character.Name!));
+                var withdrawn = TrialmasterHistory.For(peer.Player.Character.Name!);
+                var greeting = UltimatumTables.PickTrialmasterAudio("ApproachShout", withdrawn.Streak, withdrawn.WithdrawnRound);
+                Assert.Equal("TrialmasterPlayerTookRewardLastTimeRoundOneRandom", ClientTables.Table("NPCTextAudio")[greeting!.Value.AudioRow].Text("Id"));
             }
             var next = new UltimatumRun(505, 1);
             next.Open();
@@ -287,6 +291,7 @@ public sealed class UltimatumEncounterTests
                 Assert.False(HasNoBlock());
                 Assert.Equal(((int)UltimatumRun.Stage.Failed).ToString(), Stage());
                 Assert.False(peer.Player.Paused);
+                Assert.Equal(new TrialmasterHistory(-1, 0), TrialmasterHistory.For(peer.Player.Character.Name!));
             }
         }
         finally

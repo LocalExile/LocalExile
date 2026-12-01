@@ -260,8 +260,20 @@ public static class AbberathEncounter
 
             if (castHide)
             {
-                await RetireMonsters(runner, [p1Id]);
+                uint retiring = p1Id;
                 p1Id = 0;
+                var targetArea = runner.Area;
+                _ = AreaFrames.Start(async () =>
+                {
+                    try
+                    {
+                        await AreaDelay(runner, 0.8);
+                        if (!stopped && CurrentGameWork && !runner.Closed && !runner.LeavingArea
+                            && ReferenceEquals(runner.Area, targetArea))
+                            await RetireMonsters(runner, [retiring]);
+                    }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+                });
             }
             Console.WriteLine("[gateway] Abberath Phase 1 retreated into canyon; DoorAbberathPhase1 opened & Goatmen ambush spawned");
         }

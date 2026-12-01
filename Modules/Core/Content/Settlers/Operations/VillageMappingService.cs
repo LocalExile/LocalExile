@@ -356,6 +356,8 @@ public sealed class VillageMappingService(IOperationsHost host)
             return (snap with { MapDevices = devices }, true);
         }, persistNow: true);
 
+        await Send(player, InstanceVillage.MapDeviceCurrentMapName((byte)devIdx, ""),
+            $"0x02c9 village MapDeviceCurrentMapName(device={devIdx}, '')");
         await host.SyncFullVillageStateAsync(player);
         return true;
     }
@@ -713,6 +715,9 @@ public sealed class VillageMappingService(IOperationsHost host)
 
         if (OperationsSubsystem.IsVillageArea(player))
         {
+            if (summary is not null)
+                await Send(player, InstanceVillage.MapDeviceCurrentMapName((byte)devIdx, ""),
+                    $"0x02c9 village MapDeviceCurrentMapName(device={devIdx}, '')");
             await OperationsSubsystem.Rewards.SyncRewardVisibilityAsync(player);
             await host.SyncFullVillageStateAsync(player);
         }

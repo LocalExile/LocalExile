@@ -173,8 +173,8 @@ public sealed class HeistCacheEncounter
         w.U8(opened ? (byte)1 : (byte)0).U8((byte)Math.Clamp(level, 0, 255)).U8(0); // Chest: opened@19, level@20
         w.U8(0x00).U32(0).U32(0x40400000).U8(0x01);               // Stats: 0 pairs + tail [measured]
         w.U16(0x0008).U8(0x00).U8(0x00);                         // ObjectMagicProperties 08 00 00 00 [measured]
-        w.U8(0x01);                                               // InteractionAction
-        w.U8(0x00);                                               // MinimapIcon
+        w.U8(opened ? (byte)0x00 : (byte)0x01);                   // InteractionAction (0 once opened)
+        w.U8(opened ? (byte)0x06 : (byte)0x00);                   // MinimapIcon (0x06 = hidden once opened)
         return w.U8(0x00).ToArray();                              // tasks
     }
 
@@ -252,6 +252,7 @@ public sealed class HeistCacheEncounter
         if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HeistFoundCoin))
             await SetLeagueQuestFlags(player, [Quests.League.HeistFoundCoin]);
         await DropLoot(player, box);
+        await ChestAnimations.PlayOpen(player, box.Id, 0);
         return true;
     }
 

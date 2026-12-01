@@ -190,6 +190,7 @@ static class QuestObjectsFeature
         await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,InstanceEntities.ObjectTypeHash(chest.Type),TutorialObjects.ChestBlob(chest,true)),"0x02bb opened support gem chest");
         await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id),null);
         await DropTutorialGem(player,true,chest.X,chest.Y);
+        await ChestAnimations.PlayOpen(player, id, 0);
         return true;
     }
 
@@ -231,6 +232,7 @@ static class QuestObjectsFeature
         await global::Game.SendWorldCreate(player, opened, () => InstanceEntities.CreateObject(opened, InstanceEntities.ObjectTypeHash(nest.Type), GlyphQuest.NestBlob(at, true)),
             $"0x02bb opened Rhoa Nest 0x{opened:x} (was 0x{id:x})", wake: true, awaitBirth: false);
         await DropGlyph(player, nest);
+        await ChestAnimations.PlayOpen(player, opened, 0);
         return true;
     }
 
@@ -282,6 +284,33 @@ static class QuestObjectsFeature
         CharacterSaves.ChangeTutorial(CharacterName(player),t=>t with { Talked=true });
         await SetQuestFlags(player,["TalkedToWoundedExile"]);
         _ = RunOpeningScene(player,id,npc,biteAt,skipped.Task);
+    }
+
+    static ushort _act2DarknessEnvRow;
+    static bool _act2DarknessEnvResolved;
+
+    // Act 2 Ancient Seal (a2q8-UnleashedDarkness): Vaal Ruins environment row "2_11_1" (row 47 in 3.29) carries
+    // Corrupted_ENVFiles = [corrupted/1_2_11_1.env] gated on QuestFlag2=[88] (a2q8-UnleashedDarkness) / QuestFlag1=[85].
+    internal static async Task ActivateAncientSealDarkness(Player player)
+    {
+        if (!_act2DarknessEnvResolved)
+        {
+            _act2DarknessEnvResolved = true;
+            if (GameServer.Core.ClientTables.TableOrNull("Environments") is { } envs)
+            {
+                foreach (var row in envs)
+                {
+                    if (string.Equals(row.TextOrNull("Id"), "2_11_1", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _act2DarknessEnvRow = (ushort)row.Index;
+                        break;
+                    }
+                }
+            }
+        }
+        if (_act2DarknessEnvRow != 0)
+            await AreaEnvironments.Set(player, "act2_darkness", _act2DarknessEnvRow, 2.5f,
+                $"0x00df Act 2 Ancient Seal darkness (Environments row {_act2DarknessEnvRow})");
     }
 
 }

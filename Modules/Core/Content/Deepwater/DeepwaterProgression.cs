@@ -588,6 +588,8 @@ public static class DeepwaterProgression
             {
                 string why = !isHubOwner ? "not the hub owner" : "unclaimed Ghostly Copies are waiting in the display cases";
                 module.Log($"{modPlayer.Character} <= Valerie NPCTalk {talk.Row} \"{talk.Option}\": refused ({why})");
+                if (player.TalkingTo != 0)
+                    await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed after refusal");
                 return false;
             }
             if (!ClientHasQuestFlag(player, CraftSeenFlag))
@@ -623,11 +625,15 @@ public static class DeepwaterProgression
         if (talk.Row is 3964 or 3972 && HasLeagueFlag(player, VesperFlameGivenLqf))
         {
             module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} \"{talk.Option}\": refused (Vesper already awakened)");
+            if (player.TalkingTo != 0)
+                await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed after refusal");
             return false;
         }
         if (talk.Row == 3975 && HasLeagueFlag(player, VelkaFlameGivenLqf))
         {
             module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} \"{talk.Option}\": refused (Vesper already revived)");
+            if (player.TalkingTo != 0)
+                await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed after refusal");
             return false;
         }
 
@@ -749,6 +755,8 @@ public static class DeepwaterProgression
         if (alreadyTaken)
         {
             module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} offer {offer}: refused (already taken)");
+            if (player.TalkingTo != 0)
+                await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed after refusal");
             return false;
         }
 
@@ -769,7 +777,12 @@ public static class DeepwaterProgression
             };
             rewardItems.Add((c.Id, ResolveRewardItem(player, offer, item, type)));
         }
-        if (rewardItems.Count == 0) return false;
+        if (rewardItems.Count == 0)
+        {
+            if (player.TalkingTo != 0)
+                await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed after empty offer");
+            return false;
+        }
 
         var setLqfs = talk.LeagueFlagsSet.Where(f => f is > 1 and <= Quests.League.Count).ToList();
         if (talk.StartLeagueFlag is int slf && !setLqfs.Contains(slf)) setLqfs.Add(slf);
@@ -797,6 +810,8 @@ public static class DeepwaterProgression
             || catalog.Find(itemId) is not { Supported: true } type)
         {
             module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} \"{talk.Option}\": refused (not eligible)");
+            if (player.TalkingTo != 0)
+                await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed after refusal");
             return false;
         }
         var items = ItemsOf(player);

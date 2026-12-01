@@ -137,7 +137,10 @@ public static class BlackKnightController
         public required string Type { get; init; }
         public required int X { get; init; }
         public required int Y { get; init; }
+        public required float Rotation { get; init; }
         public required bool IsLaserCover { get; init; }
+        public double SpawnAt;
+        public bool Spawned;
         public int Cracked;
         public bool Destroyed;
     }
@@ -414,10 +417,10 @@ public static class BlackKnightController
                 }
                 foreach (var pillar in arena.Pillars)
                 {
-                    if (pillar.Destroyed) continue;
+                    if (pillar.Destroyed || !pillar.Spawned) continue;
                     var sm = SettlersBosses.BaseStates(pillar.Type)?.Set("delete", 1);
                     if (pillar.IsLaserCover && sm is not null) sm = sm.Set("cracked", pillar.Cracked);
-                    await SettlersBosses.CreateQuestObj(player, pillar.Id, pillar.Type, pillar.X, pillar.Y, 0f,
+                    await SettlersBosses.CreateQuestObj(player, pillar.Id, pillar.Type, pillar.X, pillar.Y, pillar.Rotation,
                         blocked: true, states: sm, hideMinimap: true);
                     SettlersBosses.SetDiscBarrier(player, pillar.Id, pillar.X, pillar.Y, pillar.IsLaserCover ? 3 : 4, true);
                 }
@@ -445,7 +448,8 @@ public static class BlackKnightController
                 return;
             }
 
-            // Process delayed slam / rockfall impacts even during transitions.
+            // Process delayed pillar solidifications and slam / rockfall impacts even during transitions.
+            await StepPendingPillars(player, arena, now);
             await StepPendingImpacts(player, arena, boss, now);
 
             // Process active sweeping Verisium Laser beam.
@@ -598,15 +602,26 @@ public static class BlackKnightController
             if (arena.Pillars.Any(p => !p.Destroyed && SettlersBosses.Near((p.X, p.Y), (px, py), 6))) continue;
 
             uint pid = player.Instance.World.NewMonsterId();
-            var pillar = new PillarObj { Id = pid, Type = type, X = px, Y = py, IsLaserCover = isLaserCover };
+            double spawnAt = AreaTime(player) + 1.2;
+            var pillar = new PillarObj { Id = pid, Type = type, X = px, Y = py, Rotation = (float)angle, IsLaserCover = isLaserCover, SpawnAt = spawnAt };
             arena.Pillars.Add(pillar);
 
-            await SettlersBosses.SpawnTimedEffect(player, arena.Effects, (px, py), ArtPillarBuildup, AreaTime(player) + 1.2);
-            var sm = SettlersBosses.BaseStates(type)?.Set("delete", 1);
+            await SettlersBosses.SpawnTimedEffect(player, arena.Effects, (px, py), ArtPillarBuildup, spawnAt);
+        }
+    }
+
+    static async Task StepPendingPillars(Player player, ArenaState arena, double now)
+    {
+        foreach (var pillar in arena.Pillars)
+        {
+            if (pillar.Destroyed || pillar.Spawned || now < pillar.SpawnAt) continue;
+            pillar.Spawned = true;
+            var sm = SettlersBosses.BaseStates(pillar.Type)?.Set("delete", 1);
             foreach (var member in SettlersBosses.ActivePlayers(player))
             {
-                await SettlersBosses.CreateQuestObj(member, pid, type, px, py, (float)angle, blocked: true, states: sm, hideMinimap: true);
-                SettlersBosses.SetDiscBarrier(member, pid, px, py, isLaserCover ? 3 : 4, true);
+                await SettlersBosses.CreateQuestObj(member, pillar.Id, pillar.Type, pillar.X, pillar.Y, pillar.Rotation,
+                    blocked: true, states: sm, hideMinimap: true);
+                SettlersBosses.SetDiscBarrier(member, pillar.Id, pillar.X, pillar.Y, pillar.IsLaserCover ? 3 : 4, true);
             }
         }
     }
@@ -819,7 +834,7 @@ public static class BlackKnightController
         PillarObj? hitPillar = null;
         foreach (var p in arena.Pillars)
         {
-            if (p.Destroyed) continue;
+            if (p.Destroyed || !p.Spawned) continue;
             double dx = p.X - bPos.X, dy = p.Y - bPos.Y;
             double proj = dx * cos + dy * sin;
             if (proj <= 2.0 || proj >= effectiveLen) continue;
@@ -848,7 +863,7 @@ public static class BlackKnightController
                     {
                         SettlersBosses.SetDiscBarrier(member, hitPillar.Id, hitPillar.X, hitPillar.Y, 3, false);
                         await SendWorldRecord(PlayerOf(member), hitPillar.Id, InstanceEntities.BlockageUpdate(hitPillar.Id, false), null);
-                        await SendWorldRemoval(PlayerOf(member), hitPillar.Id, null);
+                        RemoveAfterDelay(member, hitPillar.Id, 0.5, $"0x02bd remove shattered Black Knight pillar 0x{hitPillar.Id:x}");
                     }
                 }
             }
@@ -907,6 +922,7 @@ public static class BlackKnightController
         {
             if (pillar.Destroyed) continue;
             pillar.Destroyed = true;
+            if (!pillar.Spawned) continue;
             var retract = SettlersBosses.BaseStates(pillar.Type)?.Set("delete", 2);
             if (retract is not null) await SettlersBosses.UpdateObjStates(player, pillar.Id, pillar.Type, retract);
             foreach (var member in SettlersBosses.ActivePlayers(player))
@@ -1002,6 +1018,8 @@ public static class BlackKnightController
             int amount = Math.Max(1, (int)Math.Round(baseOre * SettlersBossCallbacks.OreFoundMultiplier()));
             await SettlersBossCallbacks.RaiseBossVerisiumClaimed(
                 new BossVerisiumClaimedEvent(player, amount, node.IsMain, arena.Level, claimedCount, totalCount));
+            foreach (var member in SettlersBosses.ActivePlayers(player))
+                await PlayerOf(member).Tell($"Marked {amount:N0} Verisium Ore for mining in Kingsmarch! ({claimedCount}/{totalCount})");
         }
 
         await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);

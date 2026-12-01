@@ -1523,14 +1523,8 @@ public static class KingInMists
 
         async Task TeleportPlayer(int x, int y)
         {
-            double at = AreaTime(player);
-            using (ProjectileMutation(player))
-            {
-                Interlocked.Increment(ref player.ActionCount);
-                player.Walk.Teleport(x, y, at);
-            }
-            await Game.SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, x, y),
-                $"0x01b7 player to ({x}, {y})");
+            Interlocked.Increment(ref player.ActionCount);
+            await Game.FadeTeleportPlayer(player, (x, y), "King in the Mists maze", freeze: false);
         }
 
         async Task<uint> SpawnEffect(int x, int y, string ao, float scale)

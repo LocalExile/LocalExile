@@ -560,6 +560,9 @@ public static class CampaignChests
         }
 
         await DropLoot(player, chest, def);
+        // The non-breakable campaign models' opening animation is clip 0.
+        if (def.Tier != ChestTier.Breakable && def.Components.Contains("Animated"))
+            await ChestAnimations.PlayOpen(player, openedId, 0);
     }
 
     static async Task DropLoot(Player player, PlacedChest chest, ChestDef def)
