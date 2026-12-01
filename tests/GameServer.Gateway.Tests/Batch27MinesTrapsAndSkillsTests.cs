@@ -31,19 +31,27 @@ public class Batch27MinesTrapsAndSkillsTests
         var far = Mine(1003, 220);
         var landing = Mine(1004, 158, .1);
         var otherSide = Mine(1005, 72);
+        var smoke = Game.SupportedSkill(player, Assert.Single(f.Equip(("Smoke Mine", 1))));
+        var smoke1 = near with { Id = 1006, At = (100, 100), Effect = smoke.Effect, Own = smoke.Stats };
+        var smoke2 = near with { Id = 1007, At = (220, 100), Effect = smoke.Effect, Own = smoke.Stats };
+        player.Placed.All[smoke1.Id] = smoke1;
+        player.Placed.All[smoke2.Id] = smoke2;
         Game.DetonateMinesLocked(player, now);
         Assert.Equal(now, near.DetonateAt);
         await Game.PlayerMinionsTick(player, now);
         Assert.DoesNotContain(near.Id, player.Placed.All.Keys);
+        Assert.DoesNotContain(smoke1.Id, player.Placed.All.Keys);
+        Assert.Equal(double.PositiveInfinity, smoke2.DetonateAt);
         Assert.True(linked.DetonateAt > now && double.IsFinite(linked.DetonateAt));
         Assert.Equal(double.PositiveInfinity, landing.DetonateAt);
         Assert.Equal(double.PositiveInfinity, far.DetonateAt);
 
         // A second use can start a distant sequence while the first one's next mine is counting down.
-        player.Walk.Teleport(220, 100, now + .05);
-        Game.DetonateMinesLocked(player, now + .05);
-        await Game.PlayerMinionsTick(player, now + .05);
+        player.Walk.Teleport(220, 100, now + .21);
+        Game.DetonateMinesLocked(player, now + .21);
+        await Game.PlayerMinionsTick(player, now + .21);
         Assert.DoesNotContain(far.Id, player.Placed.All.Keys);
+        Assert.DoesNotContain(smoke2.Id, player.Placed.All.Keys);
         Assert.Equal(0, far.Chain);
         await Game.PlayerMinionsTick(player, linked.DetonateAt);
         Assert.Equal(1, linked.Chain);

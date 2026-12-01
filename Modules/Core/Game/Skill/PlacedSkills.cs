@@ -760,11 +760,9 @@ public static partial class Game
         var playerAt = player.Walk.Position(now);
         PlacedSkills.Placed? first = null;
         long nearest = long.MaxValue;
-        bool scheduled = false;
         Dictionary<int, PlacedSkills.Placed>? nonCascading = null;
         foreach (var mine in player.Placed.All.Values)
         {
-            if (mine.Mine && double.IsFinite(mine.DetonateAt)) scheduled = true;
             if (!MineReadyForSequence(mine, now) || !MineCanDetonateFrom(mine, playerAt)) continue;
             long distance = MineDistanceSquared(mine.At, aim);
             if (GolemStat(mine.Own, Stat.DisableMineDetonationCascade) != 0)
@@ -783,13 +781,8 @@ public static partial class Game
                 nearest = distance;
             }
         }
-        if (!scheduled && MineSequenceLimits.TryGetValue(player.Placed, out var previous)) previous.Clear();
         if (nonCascading is not null)
-        {
-            var limited = MineSequenceLimits.GetValue(player.Placed, _ => new());
-            foreach (var mine in nonCascading.Values)
-                if (limited.Add(mine.Effect)) mine.DetonateAt = now;
-        }
+            foreach (var mine in nonCascading.Values) mine.DetonateAt = now;
         if (first is null) return;
         first.DetonateAt = now;
         first.Chain = 0;
@@ -857,8 +850,6 @@ public static partial class Game
         DetonateMinesLocked(player, now);
         MovingMineReady.AddOrUpdate(player, new(player.Area, now + seconds));
     }
-
-    static readonly RuleTable<PlacedSkills, HashSet<int>> MineSequenceLimits = new();
 
     static bool MineCanDetonateFrom(PlacedSkills.Placed mine, (int X, int Y) playerAt)
     {
