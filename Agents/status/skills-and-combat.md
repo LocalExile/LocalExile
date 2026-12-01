@@ -54,6 +54,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   and each active curse on its target. Enemies that trigger the wearer's traps receive the glove's socketed Hexes.
 - Atziri's Rule grants Queen's Demand, alternating between Flames of Judgement (caster and aim) and Storm of Judgement
   (twelve staggered markers) with each spell's own cooldown.
+- BearTrapAltX and BearTrapRoyale route through Bear Trap snare and proximity checks; Mark on Hit scales its trigger
+  cooldown by support cooldown and recovery speed; Overloaded Intensity activates its 10s spell crit buff after six
+  lost Intensity stacks.
 - Once Primal Aegis is depleted, further hits cannot delay its five-second recharge.
 - Perfect Crime's Triggerbots release triggered Fireball from their own positions through Cast on Critical Strike
   and Cast while Channelling. Each cast pays its skill cost. The trigger shares one cooldown.
