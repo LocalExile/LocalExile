@@ -525,6 +525,16 @@ public static partial class Game
                 // Bladestorm's native action (0x141b5ea30) reads in_sand_stance directly from the skill stats to pick Sand vs Blood spin visuals.
                 stats[Stat.InSandStance] = player.Stance == StanceCatalog.SandSelection ? 1 : 0;
             }
+            // A melee Strike's spirit strikes (0x1428b7e90 → 0x141c9d7c0) and its splash are drawn by the client from these
+            // virtual stats, which network stats do not calculate: without them it drew neither while the server's
+            // spirit strikes and splash hit (live 2026-12-01, Frida: melee_attack_number_of_spirit_strikes 1 and
+            // melee_splash 1, virtual_number_of_spirit_strikes 0 in the melee action).
+            if (skills.IsStrike(effect) && MeleeAttack(player, effect))
+            {
+                int spirit = StrikeTargets.SpiritStrikes(stats.GetValueOrDefault, strike: true, skills.IsVaal(effect), melee: true);
+                if (spirit > 0) stats[Stat.VirtualNumberOfSpiritStrikes] = spirit;
+                if (MeleeSplash.Settings(stats.GetValueOrDefault) is not null) stats[Stat.VirtualMeleeSplash] = 1;
+            }
             bool perforate = skills.ActionHash(effect) == PerforateAction;
             if (perforate) PublishPerforateStats(player, skills, effect, stats);
             if (gatheringLightning)
