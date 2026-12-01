@@ -201,8 +201,10 @@ public static partial class MapBeyond
         bool forced = AreaStat(player, Stat.MapBeyondRules) > 0;
         bool invasion = AreaStat(player, Stat.MapRareMonstersSpawnXBeyondPortals) > 0
             || AreaStat(player, Stat.MapUniqueMonstersSpawnXBeyondPortals) > 0;
+        bool hasSaved = player.Instance.ContentState.ContainsKey(SaveKey);
+        if (!AllowsRandomLeagueEncounters(player) && !forced && !invasion && !hasSaved) return;
         // Fast path outside maps when no Beyond stat or saved state is present.
-        if (!hasMap && !forced && !invasion && !player.Instance.ContentState.ContainsKey(SaveKey)) return;
+        if (!hasMap && !forced && !invasion && !hasSaved) return;
 
         var area = Areas.GetValue(player.Instance, _ => new());
         await area.Gate.WaitAsync();

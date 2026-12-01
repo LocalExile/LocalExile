@@ -358,7 +358,9 @@ public static class SacredGrove
     /// record, or the whole area is the Overgrown Grove, and the area runs on a map run. The same guard <see cref="Load"/>
     /// uses, so the header (0x1d) and Enter read the same answer.</summary>
     static bool HasGrove(Player player) =>
-        player.Instance is not null && player.Layout.Level is { } level && (GroveRecords(level).Any() || WholeArea(player, level))
+        player.Instance is not null
+        && player.Layout.Level is { } level
+        && (WholeArea(player, level) || (AllowsRandomLeagueEncounters(player) && GroveRecords(level).Any()))
         && MapRunOf(player) is not null;
 
     /// <summary>The header's (0x1d) answer for this player: row 105 when the instance has a grove, else no opinion.</summary>

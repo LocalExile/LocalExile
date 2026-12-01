@@ -297,7 +297,7 @@ public sealed class RitualEncounter
         if (player.Instance is not { } instance) return "no instance";
         if (_states.TryGetValue(instance, out _)) return "the instance has its Ritual already";
         var layout = player.Layout;
-        if (IsNonCombatHub(player)) return "town, hideout, or hub";
+        if (!AllowsRandomLeagueEncounters(player)) return "random league encounters disabled for area";
         if (layout.Walkable is null || !RitualTables.Loaded) return "no walk map or no Ritual tables";
 
         bool isMap = MapDevices.IsMapArea(layout.Hash);

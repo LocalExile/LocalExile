@@ -161,6 +161,60 @@ public static class GeneralAdusBasiliskEncounters
         }
     }
 
+    // Projection past each Refinery_Boss_Door along the gate->boss axis required to count as inside the Voltaic
+    // Workshop arena (boss_door.ao's closed hull extends ~27 cells from the gate center, while telepad1 sits at ~28.7).
+    const double AdusArenaEntryProjection = 26.0;
+
+    internal static bool IsInsideAdusArena((int X, int Y) playerPos, (int X, int Y) arenaPos, IReadOnlyList<(int X, int Y)> gatePositions)
+    {
+        for (int i = 0; i < gatePositions.Count; i++)
+            if (!PastGate(playerPos, arenaPos, gatePositions[i])) return false;
+        return true;
+    }
+
+    static bool PastGate((int X, int Y) playerPos, (int X, int Y) arenaPos, (int X, int Y) gatePos)
+    {
+        double dx = arenaPos.X - gatePos.X, dy = arenaPos.Y - gatePos.Y;
+        double len = Math.Sqrt(dx * dx + dy * dy);
+        if (len <= 1.0) return true;
+        double proj = ((playerPos.X - gatePos.X) * dx + (playerPos.Y - gatePos.Y) * dy) / len;
+        return proj >= AdusArenaEntryProjection;
+    }
+
+    static Player? NearestArenaTarget(Player runner, (int X, int Y) bossPos, (int X, int Y) arenaPos,
+        IReadOnlyList<ArenaGate> gates, double now, double maxRange, uint awakeId)
+    {
+        Player? best = null;
+        double bestDist = maxRange;
+        foreach (var p in runner.Frames.Players())
+        {
+            if (p.Closed || p.LeavingArea || !p.Connection.PlayerSent || !ReferenceEquals(p.Instance, runner.Instance))
+                continue;
+            if (p.PlayerLife == 0 || p.Paused || InGracePeriod(p))
+                continue;
+            if (!MonsterShown(p, awakeId) || MonsterAsleep(p, awakeId))
+                continue;
+            var pPos = p.Walk.Position(now);
+            bool inside = true;
+            for (int i = 0; i < gates.Count; i++)
+            {
+                if (!PastGate(pPos, arenaPos, (gates[i].X, gates[i].Y)))
+                {
+                    inside = false;
+                    break;
+                }
+            }
+            if (!inside) continue;
+            double d = Distance(bossPos, pPos);
+            if (d <= bestDist)
+            {
+                bestDist = d;
+                best = p;
+            }
+        }
+        return best;
+    }
+
     public static IDisposable CleanupOnUnload() => new Cleanup();
     sealed class Cleanup : IDisposable
     {
@@ -209,6 +263,7 @@ public static class GeneralAdusBasiliskEncounters
         readonly List<(int X, int Y)> conduitSpots = [];
         readonly List<GlyphQuest.Placement> refineryDoorPlacements = [];
         uint adusId;
+        (int X, int Y)? adusHomePos;
         bool adusGatesInit, adusGatesLocked, adusInitialized, adusCleaned;
         double superchargedUntil, nextConduitAt, nextBombAt, nextQuakeAt;
 
@@ -325,10 +380,14 @@ public static class GeneralAdusBasiliskEncounters
             }
 
             await EnsureNativeSkills(runner, bossId, boss, AdusEffects, boundBosses);
-            SyncSavedPhases(runner.Instance, boss, "GeneralAdus", [65, 35]);
+            // General Adus uses timer-based conduit supercharging, not HP-threshold invulnerability phases.
+            SyncSavedPhases(runner.Instance, boss, "GeneralAdus", []);
 
             var pos = boss.Walk.Position(now);
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 130, awakeId: bossId);
+            adusHomePos ??= pos;
+            var arenaPos = adusHomePos.Value;
+            var target = NearestArenaTarget(runner, pos, arenaPos, Gates, now,
+                maxRange: adusGatesLocked ? 160 : 110, awakeId: bossId);
             if (target is null)
             {
                 if (adusGatesLocked)

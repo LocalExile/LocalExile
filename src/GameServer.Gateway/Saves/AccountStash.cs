@@ -570,6 +570,61 @@ public sealed partial class AccountStash
         }
     }
 
+    const string LockerAffinitiesKey = "stash.locker-affinities";
+    const string LegacyChartLockerAffinitiesKey = "qol.chart-locker-affinities";
+    const string InvitedHideoutNpcsKey = "hideout.invited-npcs";
+
+    /// <summary>Saved bitmask of enabled league locker affinities (bits 22..28, matching S→C 0x0021 and C→S 0x00d3).</summary>
+    public uint LockerAffinities
+    {
+        get
+        {
+            if (ModuleData(LockerAffinitiesKey) is string raw && uint.TryParse(raw, out uint saved))
+                return saved & InstanceStash.AllLockerAffinitiesMask;
+            if (uint.TryParse(ModuleData(LegacyChartLockerAffinitiesKey), out uint legacy))
+                return legacy & InstanceStash.AllLockerAffinitiesMask;
+            return 0;
+        }
+    }
+
+    /// <summary>Updates the saved league locker affinity bitmask (C→S 0x00d3 with tab 0xffff).</summary>
+    public uint SetLockerAffinities(IEnumerable<(byte Affinity, bool On)> changes)
+    {
+        uint now = LockerAffinities;
+        foreach (var (affinity, on) in changes)
+            if (InstanceStash.IsLockerAffinity(affinity))
+                now = on ? now | (1u << affinity) : now & ~(1u << affinity);
+        ChangeModuleData(LockerAffinitiesKey, _ => now.ToString());
+        return now;
+    }
+
+    /// <summary>Whether the given hideout NPC metadata id has been invited to this league's Hideout.</summary>
+    public bool IsHideoutNpcInvited(string hideoutNpcId)
+    {
+        if (string.IsNullOrWhiteSpace(hideoutNpcId)) return false;
+        var raw = ModuleData(InvitedHideoutNpcsKey);
+        if (string.IsNullOrEmpty(raw)) return false;
+        foreach (var part in raw.Split('|', StringSplitOptions.RemoveEmptyEntries))
+            if (part.Equals(hideoutNpcId, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    /// <summary>Persists a hideout NPC invitation for this account &amp; league. Returns true when newly added.</summary>
+    public bool InviteHideoutNpc(string hideoutNpcId)
+    {
+        if (string.IsNullOrWhiteSpace(hideoutNpcId)) return false;
+        bool added = false;
+        ChangeModuleData(InvitedHideoutNpcsKey, old =>
+        {
+            var set = new HashSet<string>(
+                (old ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries),
+                StringComparer.OrdinalIgnoreCase);
+            added = set.Add(hideoutNpcId);
+            return string.Join('|', set.OrderBy(s => s, StringComparer.OrdinalIgnoreCase));
+        });
+        return added;
+    }
+
     /// <summary>Turns tab affinities on or off (the tab settings' check mark, C→S 0xd3; rows of StashTabAffinityId, up to
     /// 31). Returns the tab's affinities after, or null when there is no such tab.</summary>
     public uint? SetAffinities(int tab, IEnumerable<(byte Affinity, bool On)> changes)

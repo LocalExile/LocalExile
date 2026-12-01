@@ -364,9 +364,9 @@ public static partial class Game
         AttackCriticalChanceVsBlinded(player, playerStats, release, hand, extraBaseCrit: 0);
 
     internal static int? AttackCriticalChanceVsBlinded(Player player, IReadOnlyDictionary<uint, int> playerStats, bool release,
-        AttackHand hand, int extraBaseCrit) =>
+        AttackHand hand, int extraBaseCrit, long extraIncreasedCrit = 0) =>
         StatOf(playerStats, VsBlindedCriticalStat) is not (not 0 and var extra)
-            ? null : AttackCriticalChanceWith(player, playerStats, extra, release, hand, extraBaseCrit);
+            ? null : AttackCriticalChanceWith(player, playerStats, extra + extraIncreasedCrit, release, hand, extraBaseCrit);
 
     /// <summary>A hit's chances against a target on ground effects, worked out once from the chance's base: on
     /// profane ground (+100% increased, PoB's SelfCritChance INC for enemies on Profane Ground), on consecrated ground with
@@ -433,8 +433,8 @@ public static partial class Game
         AttackCriticalChanceVsGround(player, playerStats, release, hand, extraBaseCrit: 0);
 
     internal static GroundCritical AttackCriticalChanceVsGround(Player player, IReadOnlyDictionary<uint, int> playerStats, bool release,
-        AttackHand hand, int extraBaseCrit) =>
-        GroundCriticalWith(player, extra => AttackCriticalChanceWith(player, playerStats, extra, release, hand, extraBaseCrit), StatOf(playerStats, VsBlindedCriticalStat), StatOf(playerStats, Stat.CriticalStrikeChancePlusPctVsPoisonedEnemies), playerStats);
+        AttackHand hand, int extraBaseCrit, long extraIncreasedCrit = 0) =>
+        GroundCriticalWith(player, extra => AttackCriticalChanceWith(player, playerStats, extra + extraIncreasedCrit, release, hand, extraBaseCrit), StatOf(playerStats, VsBlindedCriticalStat), StatOf(playerStats, Stat.CriticalStrikeChancePlusPctVsPoisonedEnemies), playerStats);
 
     static int? AttackCriticalChanceWith(Player player, IReadOnlyDictionary<uint, int> playerStats, long extra, bool release,
         AttackHand hand, int extraBaseCrit = 0)

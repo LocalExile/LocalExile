@@ -33,6 +33,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Loot: retail currency weights (34 enabled core orbs), gems, flasks, equipment, uniques, campaign and map divination
   cards by area tag, scarabs, stacked drops, and class/ilvl-bounded socket counts and one-socket implicits.
   Docs: [15](../docs/protocol/15-progression.md) §3, [drop data](../docs/dev/drop-data-schema.md).
+- Stacked Decks: right-click draws one card to the cursor; Ctrl + right-click draws one into the inventory and names it
+  in chat, Shift + right-click drops one on the ground (C→S 0x57 flag 1 / 2, from inventory or stash).
 
 ## Partly working
 
@@ -141,8 +143,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   [evidence](../docs/re/instilling-coe.md).
 - **Currency results look right in the client** for every implemented currency's main use (fresh client check pending
   for the expanded 3.29 Vaal Orb targets). Currency cannot be used out of a public stash tab; currency other than quality and flask enchants is
-  refused on a worn item ("Item is currently equipped."), and on mirrored or corrupted targets with the client's
-  reason ("Item is mirrored.", "Target is corrupted.").
+  refused on a worn item ("Item is currently equipped."), and on mirrored (except Scroll of Wisdom) or corrupted
+  targets with the client's reason ("Item is mirrored.", "Target is corrupted.").
 - **Glassblower's Bauble** (level-scaled quality not checked live).
   Docs: [13](../docs/protocol/13-items.md), "Glassblower's Bauble".
 - **Catalysts and Tainted Catalyst** (not checked live): apply jewellery quality (+5/+2/+1 up to 20%, switching replaces

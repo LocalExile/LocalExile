@@ -95,6 +95,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.LoadBuffCancelData();
         Rules.LoadDeathPenaltyData();
         Rules.LoadModuleWorldData();
+        LeagueLockers.LoadGameData();
         Rules.LoadMonsterModsData();
         Rules.LoadPassiveGrantedSkillsRulesData();
         // Combat, skills and projectiles.
@@ -225,6 +226,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.ObjectUse.Add(module.Manifest.Id, CampaignChests.Use);
         GameEvents.ChestsOpened.Add(module.Manifest.Id, CampaignChests.OpenNear);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { CampaignChests.Leave(player); return Task.CompletedTask; });
+        LeagueLockers.Register(module);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapEssences.Opening);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapScarabBosses.Opening);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, MapEssences.Enter);
@@ -283,6 +285,12 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(Rules.InstallJoining());
         string id = module.Manifest.Id;
         GameEvents.PlayerLeaving.Add(id, Rules.EndOutgoingPlayerLinksOnLeave);
+        GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) =>
+        {
+            if (player.PlayerLife > 0 && Rules.IncomingHitTriggersPending(player))
+                Rules.ReleaseDamageTakenTriggers(player, Rules.ProjectilesFor(player));
+            return Task.CompletedTask;
+        }));
         GameEvents.PlayerLeaving.Add(id, (player, _) => { Rules.LeaveArea(player); return Task.CompletedTask; });
         GameEvents.PlayerLeaving.Add(id, (player, _) => { Rules.ClearInstantBuffSkills(player); return Task.CompletedTask; });
         GameEvents.PlayerLeaving.Add(id, (player, _) => { Rules.EndAreaTotems(player); return Task.CompletedTask; });

@@ -3,6 +3,7 @@ using GameServer.Core.World;
 
 namespace GameServer.Gateway.Tests;
 
+[Collection("Gateway")]
 public class ItemTriggersAndAttacksBatch24Tests
 {
     static Item MakeItemWithMods(string baseId, params string[] modIds)

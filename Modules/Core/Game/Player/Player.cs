@@ -246,6 +246,28 @@ public static partial class Game
     public static bool IsCampaignCombatArea(string areaId) =>
         !string.IsNullOrEmpty(areaId) && CampaignCombatAreas.Contains(areaId);
 
+    /// <summary>Whether random league mechanics may roll or spawn in an area identified by <paramref name="areaHash"/>
+    /// and <paramref name="areaId"/> (standard/Atlas maps with Atlas enabled, or genuine Acts 1–10 campaign combat zones).</summary>
+    public static bool AllowsRandomLeagueEncounters(ushort areaHash, string? areaId, MapDevice.Run? map)
+    {
+        if (string.IsNullOrEmpty(areaId)) return false;
+        if (HideoutCatalog.ByArea(areaHash) is not null || IsNonCombatHub(areaId)
+            || areaId == TutorialObjects.Strand || LabyrinthTrials.InLabyrinth(areaId))
+            return false;
+        if (MapDevices.IsMapArea(areaHash))
+            return map is not { Atlas: false } && MapDevices.IsRandomLeagueMapArea(areaHash);
+        if (map is { Atlas: true })
+            return !MapDevices.IsRecipeArea(map.Area.Hash16) && !MapDevices.IsUniqueMapArea(map.Area.Hash16);
+        return IsCampaignCombatArea(areaId);
+    }
+
+    /// <summary>Whether random league mechanics may roll or spawn for <paramref name="player"/> (also checking
+    /// area-instance exclusions such as sub-area fortress interiors).</summary>
+    public static bool AllowsRandomLeagueEncounters(Player player, (int X, int Y)? at = null) =>
+        player.Instance is not null && !IsNonCombatHub(player)
+        && AllowsRandomLeagueEncounters(player.Layout.Hash, player.Layout.Id, MapRunOf(player))
+        && !GameEvents.BlocksLeagueContentAt(player, at ?? (player.Layout.SpawnX, player.Layout.SpawnY));
+
     public static async Task EndAurasOnDeath(Player player)
     {
         if (player.PlayerLife != 0 || player.AuraDeathHandled || ProjectileOutputGuard.Value is { } before && !before()) return;
@@ -254,14 +276,14 @@ public static partial class Game
         bool petrifiedEnded;
         if (player.PlayerLife != 0 || player.AuraDeathHandled || ProjectileOutputGuard.Value is { } current && !current()) return;
         player.AuraDeathHandled = true;
-        CharacterSaves.ClearActiveAuras(CharacterName(player));
-        CharacterSaves.SetPetrifiedBlood(CharacterName(player), false);
+        // Reserved skills persist through death (current PoE): only the running instances end while dead. The saved
+        // intent (auras, stance, Petrified Blood) stays, so ReconcileOwnAuras restores them once the player is alive.
         ended = [.. player.Auras.Values];
         petrifiedEnded = player.PetrifiedBlood.Active || player.Area.Buffs.Has(player.Id, PetrifiedBlood.BuffRow, player.Id);
         bool triggersEnded = ClearCooldownTriggersLocked(player);
         ClearInstantBuffSkillsLocked(player);
         player.Auras.Clear();
-        ReconcileStanceSelectionLocked(player, persist: true);
+        ReconcileStanceSelectionLocked(player, persist: false);
         player.PetrifiedBlood.Clear();
         player.LeechDisplay.Clear();
         player.Lifetap.Clear();
@@ -289,6 +311,7 @@ public static partial class Game
             || player.DeathNotificationEpoch == player.IncomingHitEpoch) return;
         RecordHardcoreDeath(player);
         player.InvalidateIncomingHits();
+        ClearIncomingHitTriggers(player);
         player.DeathNotificationEpoch = deathEpoch = player.IncomingHitEpoch;
         RecoverAlliesOnPlayerDeath(player);
         player.PlayerDeaths++;
@@ -379,6 +402,7 @@ public static partial class Game
         int deaths = player.PlayerDeaths;
         await SendPlayerDeathPresentation(player, label, deathEpoch, deaths, deathKind);
         if (bladeEnded) await PublishEnergyBlade(player);
+        ReleaseDeathTriggers(player);
         await GameEvents.RunPlayerDied(player, xpBefore - xpAfter);
         await GameEvents.RunPlayerDeath(new PlayerDiedContext(player, deathKind, deaths, player.Character.Hardcore, xpBefore - xpAfter));
     }
@@ -532,9 +556,9 @@ public static partial class Game
     // modifier, after the skill's own Energy Shield cost (es).
     static bool SkillCostLocked(Player player, ushort skillId, SupportedGem supported, out uint cost, out int life,
         out uint es, out uint fromEs, out int rage, out IReadOnlyDictionary<uint, int> playerStats, int costPercent = 100,
-        double channelSeconds = 0)
+        double channelSeconds = 0, bool allowDead = false)
     {
-        if (!MayPaySkillCost(player))
+        if (!MayPaySkillCost(player, allowDead))
         {
             cost = es = fromEs = 0;
             life = rage = 0;
@@ -545,22 +569,22 @@ public static partial class Game
         int focusedPercent = channelSeconds < 1 ? 100 : FocusedChannelCostPercent(channelSeconds,
             supported.Stats.GetValueOrDefault(Stat.SupportFocusChannelCostPlusPctFinalPerSecondChannellingUpTo100Pct));
         return SkillCostLocked(player, supported.Effect, supported.Stats, playerStats, out cost, out life,
-            out es, out fromEs, out rage, costPercent, focusedPercent);
+            out es, out fromEs, out rage, costPercent, focusedPercent, allowDead);
     }
 
-    static bool MayPaySkillCost(Player player) => (CombatLifetime is null || CurrentGameRules)
-        && !player.Closed && !player.LeavingArea && !player.RageRetired && player.PlayerLife > 0;
+    static bool MayPaySkillCost(Player player, bool allowDead = false) => (CombatLifetime is null || CurrentGameRules)
+        && !player.Closed && !player.LeavingArea && !player.RageRetired && (allowDead || player.PlayerLife > 0);
 
     static bool SkillCostLocked(Player player, int effect, IReadOnlyDictionary<uint, int> own,
         IReadOnlyDictionary<uint, int> playerStats, out uint cost, out int life, out uint es, out uint fromEs,
-        out int rage, int costPercent = 100, int focusedPercent = 100)
+        out int rage, int costPercent = 100, int focusedPercent = 100, bool allowDead = false)
     {
         cost = 0;
         life = 0;
         es = 0;
         fromEs = 0;
         rage = 0;
-        if (!MayPaySkillCost(player))
+        if (!MayPaySkillCost(player, allowDead))
             return false;
         int Read(uint stat) => playerStats.GetValueOrDefault(stat);
         var skills = SkillsFor(player);
@@ -683,11 +707,11 @@ public static partial class Game
         PayMana(player, skillId, out cost, out lifeCost, 100);
 
     internal static bool PayMana(Player player, ushort skillId, out uint cost, out uint lifeCost, int costPercent,
-        bool useSpell = true, ChargeType? cooldownBypass = null, bool triggered = false, bool upfront = true) =>
-        PayMana(player, skillId, out cost, out lifeCost, costPercent, 0, useSpell, cooldownBypass, triggered, upfront);
+        bool useSpell = true, ChargeType? cooldownBypass = null, bool triggered = false, bool upfront = true, bool allowDead = false) =>
+        PayMana(player, skillId, out cost, out lifeCost, costPercent, 0, useSpell, cooldownBypass, triggered, upfront, allowDead);
 
     internal static bool PayMana(Player player, ushort skillId, out uint cost, out uint lifeCost, int costPercent,
-        double channelSeconds, bool useSpell = true, ChargeType? cooldownBypass = null, bool triggered = false, bool upfront = true)
+        double channelSeconds, bool useSpell = true, ChargeType? cooldownBypass = null, bool triggered = false, bool upfront = true, bool allowDead = false)
     {
         var supported = SupportedSkill(player, skillId);
         var own = supported.Stats;
@@ -695,7 +719,7 @@ public static partial class Game
             costPercent = 0;
         lifeCost = 0;
         if (!SkillCostLocked(player, skillId, supported, out uint manaCost, out int life, out uint es, out uint fromEs,
-                out int rage, out var playerStats, costPercent, channelSeconds))
+                out int rage, out var playerStats, costPercent, channelSeconds, allowDead))
         {
             cost = 0;
             return false;
@@ -1782,8 +1806,7 @@ public static partial class Game
             bool lifeFull = lifeAfter == LifeCap(player), manaFull = manaAfter == manaCap;
             if (lifeFull && CanRecoverFlaskEnergyShield(player, key => PlayerStat(player, key))) lifeFull = false;
             if (!PlayerUpdatesCurrent(player, updates)) return;
-            ended.AddRange(player.FlaskEffects.End(e => (e.LifePerSecond == 0 || lifeFull) && (e.ManaPerSecond == 0 || manaFull)));
-            ended = player.FlaskEffects.KeepRunning(ended, lifeFull, manaFull, now);
+            ended.AddRange(player.FlaskEffects.End(e => e.EndsWhenFull(lifeFull, manaFull)));
             if (ended.Count > 0)
                 await EndFlaskEffects(player, ended, $"life {lifeAfter}/{LifeCap(player)}, mana {manaAfter}/{manaCap}");
             if (!PlayerUpdatesCurrent(player, updates)) return;
@@ -1868,6 +1891,7 @@ public static partial class Game
     [
         Stat.SupportControlledDestructionSpellDamagePlusPctFinal, Stat.SupportEfficacySpellDamagePlusPctFinal,
         Stat.SupportCastOnCritSpellDamagePlusPctFinal, Stat.SupportCastOnMeleeKillSpellDamagePlusPctFinal,
+        Stat.CastOnWardBreakDamagePlusPctFinal,
         Stat.DelveModSpellDamagePlusPctFinal, Stat.ActiveSkillSpellDamagePlusPctFinal,
     ];
 
@@ -2394,8 +2418,9 @@ public static partial class Game
             var tradeTabs = player.Character.Ssf ? null : TradeStashOf(player).Records(null);
             bool secondSet = PlayerInventories.For(string.IsNullOrEmpty(name) ? "Exile" : name, ItemsFor(player)).WeaponSet == 1;
             bool ownHideout = OwnHideout(player);
-            messages.Add(($"0x0021 enter area, {tabs.Count} stash tab(s), {tradeTabs?.Count ?? 0} trade tab(s), last {PersonalStashOf(player).LastTab}, weapon set {(secondSet ? 2 : 1)}, frame {FrameMs} ms{(ownHideout ? ", own hideout" : "")}",
-                InstanceProtocol.EnterArea(tabs, secondSet, FrameMs, tradeTabs, ownHideout)));
+            uint lockerAffinities = PersonalStashOf(player).LockerAffinities;
+            messages.Add(($"0x0021 enter area, {tabs.Count} stash tab(s), {tradeTabs?.Count ?? 0} trade tab(s), last {PersonalStashOf(player).LastTab}, weapon set {(secondSet ? 2 : 1)}, frame {FrameMs} ms{(ownHideout ? ", own hideout" : "")}{(lockerAffinities != 0 ? $", locker affinities 0x{lockerAffinities:x}" : "")}",
+                InstanceProtocol.EnterArea(tabs, secondSet, FrameMs, tradeTabs, ownHideout, lockerAffinities)));
             messages.AddRange(GameEvents.RunEnterMessages(player));
             // The contents of every stash tab with currency in it (stackable items), as 0xc7 would send them (0xc0, no 0xc8:
             // the panel is not open). The client checks a shop price against the currency it knows of, the inventory's and

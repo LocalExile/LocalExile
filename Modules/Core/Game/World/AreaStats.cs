@@ -87,6 +87,8 @@ public static partial class Game
                 typed = ActorScale.Saturate((long)typed + bonus);
             }
         }
+        if (player.PlayerLife == 0 && Get(Stat.AreaOfEffectPlusPctWhileDead) is int deadArea and not 0)
+            typed = ActorScale.Saturate((long)typed + deadArea);
         if (typed != 0)
             stats[SkillArea.Increase] = stats.GetValueOrDefault(SkillArea.Increase) + typed;
         if (Get(Stat.StygianSpireTotemAreaOfEffectPlusPctFinalPerMaximumTotem) is int totemMore and not 0)

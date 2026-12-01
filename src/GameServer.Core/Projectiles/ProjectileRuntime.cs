@@ -19,12 +19,14 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     // The ledger is pruned only when this moved, because otherwise no key can have become stale.
     long removals, prunedAt;
     public long Now { get; private set; }
+    public Func<Action, Action>? WrapScheduled { get; set; }
     public IReadOnlyCollection<ProjectileEntity> Projectiles => projectiles.Values;
     public static long Time(double seconds) => checked((long)Math.Round(seconds * QuantaPerSecond));
 
     public void Schedule(long at, Action command)
     {
         if (at < Now) throw new ArgumentOutOfRangeException(nameof(at), "Cannot insert a command in committed history.");
+        if (WrapScheduled is { } wrap) command = wrap(command);
         scheduled.Enqueue(command, (at, ++commandSequence));
     }
 

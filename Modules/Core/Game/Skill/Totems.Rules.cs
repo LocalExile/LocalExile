@@ -539,6 +539,7 @@ public static partial class Game
             if (formationRadius is not null) FormationTargets.Add(placed, new(requested));
             BindFocusedBallista(player, placed);
             if (flamewood is not null) FlamewoodTotems.Add(placed, flamewood with { });
+            if (CastingMasterDistiller(player, skillId) is { } distiller) TotemDistillers.Add(placed, distiller);
             var replaced = player.Totems.Place(placed, limit, now, singleTotem ? null : ordinaryLimit, perEffectLimit);
             if (replaced.Count == 0 && playerStats.GetValueOrDefault(Stat.TotemsNearbyEnemiesDamageTakenPlusPct) != 0)
                 PresentNearby(player);
@@ -1012,6 +1013,7 @@ public static partial class Game
             double at = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
             if (session.Active && ReferenceEquals(lifetime, CombatLifetime) && !player.Closed && totem.Alive(at))
             {
+                using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
                 var centre = ownerCentred ? player.Walk.Position(at) : totem.At;
                 TotemNovaLocked(player, session, totem, centre, strike.Radius, sequence);
             }
@@ -1080,6 +1082,7 @@ public static partial class Game
         uint hexblastTarget = 0, double? ailmentDamageMore = null,
         IReadOnlyList<KeyValuePair<uint, SpawnedMonster>>? selected = null)
     {
+        using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
         var skill = capturedGem ?? SupportedSkill(player, totem.SkillId);
         uint? sourceLife = SkillsFor(player).EffectId(skill.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect ? totem.MaxLife : null;
         if (SupportedHitInputsFor(player, totem.SkillId, area: true, totem: true,

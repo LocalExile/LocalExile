@@ -213,10 +213,18 @@ public sealed class TradeOfferedIntegrityTests
             Assert.Contains(invA.Items(PlayerInventories.MainInventory), i => i.Item.TypeHash == ringType.Hash);
             Assert.Equal(10, invB.Count(PlayerInventories.MainInventory, wisdomType.Hash));
 
-            // 4. Reverse guard: while an NPC sale is open, trade requests involving that player are refused; and offering into an
-            // already-closed trade must not leave an orphaned _offered lock.
+            // 4. Reverse guard: while an NPC sale is open, trade requests involving that player are refused; quest items
+            // cannot be offered for sale to NPC vendors; and offering into an already-closed trade must not leave an
+            // orphaned _offered lock.
             await VendorsFeature.OpenNpcSale(a, nessa);
             Assert.NotNull(a.Sale);
+            var questType = Program.Items.Find("Metadata/Items/QuestItems/Act5/KitavaKey")!;
+            var questItem = invA.Add(PlayerInventories.MainInventory, 4, 0, ItemCatalog.Create(questType));
+            Assert.True(VendorsFeature.IsQuestItem(a, questItem.Item));
+            await VendorsFeature.OfferFromInventory(a, a.Sale!, PlayerInventories.InventoryId(PlayerInventories.MainInventory), questItem.Id);
+            await VendorsFeature.OfferForSale(a, a.Sale!, PlayerInventories.InventoryId(PlayerInventories.MainInventory), questItem.Id, 0, 0);
+            Assert.Empty(invA.Offered());
+            Assert.Contains(invA.Items(PlayerInventories.MainInventory), i => i.Id == questItem.Id);
             await SocialFeature.RequestTrade(a, b.Id);
             Assert.Equal(0u, a.TradeRequestTo);
             await SocialFeature.RequestTrade(b, a.Id);
@@ -224,7 +232,7 @@ public sealed class TradeOfferedIntegrityTests
             await VendorsFeature.CloseSale(a, accepted: false);
             Assert.Null(a.Sale);
 
-            var leftover = invA.Items(PlayerInventories.MainInventory).Single();
+            var leftover = invA.Items(PlayerInventories.MainInventory).Single(i => i.Id != questItem.Id);
             await SocialFeature.PlayerTradeOffer(a, trade, PlayerInventories.InventoryId(PlayerInventories.MainInventory), leftover.Id, 0, 0);
             Assert.Empty(invA.Offered());
         }

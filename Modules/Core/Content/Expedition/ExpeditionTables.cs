@@ -260,12 +260,12 @@ public static class ExpeditionTables
     public const int ChestReadyFrames = 16;
     public const double FramesPerSecond = 30;
 
-    /// <summary>[estimate] a chest's item count: Low 1-2, Mid 2-3, High 3-4.</summary>
+    /// <summary>An excavated chest's base container drop count by tier: Low 3-5, Mid 5-8, High 8-12.</summary>
     public static (int Min, int Max) ChestItems(ChestTier tier) => tier switch
     {
-        ChestTier.Low => (1, 2),
-        ChestTier.Mid => (2, 3),
-        _ => (3, 4),
+        ChestTier.Low => (3, 5),
+        ChestTier.Mid => (5, 8),
+        _ => (8, 12),
     };
 
     /// <summary>One cell in world units (250 / 23, the client's own).</summary>
