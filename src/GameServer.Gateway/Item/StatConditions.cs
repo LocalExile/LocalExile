@@ -185,7 +185,7 @@ public static class StatConditions
         "_while_no_gems_in_body_armour", "_while_no_gems_in_boots", "_while_no_gems_in_gloves", "_while_no_gems_in_helmet",
         "_if_rare_or_unique_enemy_nearby",
         "_on_consecrated_ground",
-        "_while_cursed", "_while_not_cursed",
+        "_while_cursed", "_while_not_cursed", "_while_focused", "_during_focus",
         .. new[] { "frenzy", "power", "endurance" }.SelectMany(type => new[]
         {
             $"_while_no_{type}_charges", $"_while_you_have_no_{type}_charges", $"_while_have_any_{type}_charges",

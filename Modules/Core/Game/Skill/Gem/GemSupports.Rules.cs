@@ -810,11 +810,17 @@ public static partial class Game
     public static void HallowOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now,
         IReadOnlyDictionary<uint, int>? playerStats)
     {
-        if (skill is null || skill.GetValueOrDefault(Stat.SupportHallowInflictHallowingFlameOnMeleeHit) == 0) return;
-        double seconds = Math.Max(0, skill.GetValueOrDefault(Stat.HallowingFlameDurationMs)) / 1000.0;
-        if (seconds <= 0) return;
         playerStats ??= CharacterPlayerStats(player);
-        long magnitude = (long)skill.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct)
+        bool fromSupport = skill is not null && skill.GetValueOrDefault(Stat.SupportHallowInflictHallowingFlameOnMeleeHit) != 0;
+        bool fromConsecrated = playerStats.GetValueOrDefault(Stat.InflictHallowingFlameOnHitWhileOnConsecratedGround) != 0;
+        bool fromLocal = skill is not null && skill.GetValueOrDefault(Stat.LocalInflictHallowingFlameOnHit) != 0
+            || playerStats.GetValueOrDefault(Stat.LocalInflictHallowingFlameOnHit) != 0;
+        int meleeChance = playerStats.GetValueOrDefault(Stat.InflictHallowingFlameOnMeleeHitChancePct);
+        bool fromChance = meleeChance > 0 && GameServer.Core.World.RandomRolls.Chance(meleeChance, 100, AreaRng(player));
+        if (!fromSupport && !fromConsecrated && !fromLocal && !fromChance) return;
+        double seconds = fromSupport ? Math.Max(0, skill!.GetValueOrDefault(Stat.HallowingFlameDurationMs)) / 1000.0 : 4.0;
+        if (seconds <= 0) return;
+        long magnitude = (skill?.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct) ?? 0L)
             + (!ReferenceEquals(skill, playerStats) ? playerStats.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct) : 0);
         m.HallowingFlameUntil = Math.Max(m.HallowingFlameUntil, now + seconds);
         m.HallowingFlamePct = 25 * Math.Max(0, 1 + magnitude / 100.0);
@@ -1820,6 +1826,9 @@ public static partial class Game
             && Sum(Stat.OffHandCriticalStrikeMultiplierPlusPer10EsOnShield) is long per10Shield and not 0
             && ActiveShieldDefences(player) is { EnergyShield: > 0 } shield)
             extra += shield.EnergyShield / 10 * per10Shield;
+        if (attack && hitWeapon is not null && OffHandForAttack(player) is { } offHand && ReferenceEquals(hitWeapon, offHand.Type)
+            && Sum(Stat.OffHandCriticalStrikeMultiplierPlusPerMeleeAbyssJewelUpToPlus100) is long tecrodPerJewel and > 0)
+            extra += Math.Min(100L, tecrodPerJewel * GolemStat(playerStats, Stat.NumberOfMeleeAbyssJewels));
         if (attack && Sum(Stat.CriticalStrikeMultiplierPlusPctWithClawsDaggers) != 0)
             extra += ClawDaggerCriticalBonus(hitWeapon ?? WeaponFor(player), playerStats, gem.Stats);
         return CriticalHitMultiplier((long)(attack ? AttackCriticalMultiplier(player, playerStats, gem.Effect, gem.Stats)

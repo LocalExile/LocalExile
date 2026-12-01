@@ -3369,7 +3369,10 @@ public static partial class Game
             () => SelfCriticalReduction(player),
             now: now, cannotCrit: MonsterAttackCannotCrit(player, m, a)
                 || m.Effects[Stat.GlobalCannotCrit] != 0
-                || (StatOf(Stat.EnemiesPoisonedByYouCannotDealCriticalStrikes) != 0 && m.Poisons.Stacks(now) > 0),
+                || (StatOf(Stat.EnemiesPoisonedByYouCannotDealCriticalStrikes) != 0 && m.Poisons.Stacks(now) > 0)
+                || (EnemyMaimed(m, now) && StatOf(Stat.AbyssalGazeRangedAbyssJewelsNeeded) is int rNeed and > 0
+                    && StatOf(Stat.NumberOfRangedAbyssJewels) >= rNeed
+                    && StatOf(Stat.AbyssalGazeMaimYouApplyCausesCannotDealCriticalStrikesIfEnoughRangedAbyssJewels) != 0),
             additionalCritical: PlayerBrittleCriticalChance(player, now) + StatOf(Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf),
             // Overwhelm's aura lowers the multiplier of a monster in it: -30 base_critical_strike_multiplier_+.
             extraCriticalMultiplier: () => EnemyAuraStatLocked(player, m, here, now, Stat.BaseCriticalStrikeMultiplierPlus),
@@ -3406,6 +3409,11 @@ public static partial class Game
             && (m.TauntedUntil > now && m.TauntingPlayerId is uint taunter && taunter != player.Id
                 || DecoyTarget(m, now) is not null))
             lessened *= Math.Max(0, 1 + tauntOtherPct / 100d);
+        // Abyssal Gaze (Melee): Intimidated enemies deal less damage when enough Murderous Eye Jewels are socketed.
+        if (m.IntimidatedUntil > now && StatOf(Stat.AbyssalGazeMeleeAbyssJewelsNeeded) is int mNeed and > 0
+            && StatOf(Stat.NumberOfMeleeAbyssJewels) >= mNeed
+            && StatOf(Stat.AbyssalGazeIntimidateYouApplyCausesDamagePlusPctFinalIfEnoughMeleeAbyssJewels) is int gazeIntimidateDmg and not 0)
+            lessened *= Math.Max(0, 1 + gazeIntimidateDmg / 100d);
         if (lessened < 1) (rolled, baseHit) = (rolled.Scale(lessened), baseHit.Scale(lessened));
         double eleAuraFactor = EnemyAuraElementalDamageFactorLocked(player, m, here, now);
         if (eleAuraFactor < 1)

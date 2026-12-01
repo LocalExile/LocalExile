@@ -14,17 +14,33 @@ public static class LeechLimits
     public static int BaseEnergyShieldRatePercentPerMinute => Bases().EnergyShield;
     public static double InstanceRateShare => Bases().PerSecond;
 
-    static (int Version, int Instance, int LifeMana, int EnergyShield, double PerSecond) _bases = (-1, 10, 1200, 600, 0.02);
+    static readonly string[] LeechInstanceInputs = ["base_percent", "increased"],
+        LeechRateInputs = ["base_rate", "increased"];
+    static (int Version, int Instance, int LifeMana, int EnergyShield, double PerSecond, Formula? InstanceFormula, Formula? RateFormula) _bases = (-1, 10, 1200, 600, 0.02, null, null);
 
-    static (int Version, int Instance, int LifeMana, int EnergyShield, double PerSecond) Bases()
+    static (int Version, int Instance, int LifeMana, int EnergyShield, double PerSecond, Formula? InstanceFormula, Formula? RateFormula) Bases()
     {
         var bases = _bases;
         int version = Quantities.Version;
         if (bases.Version == version) return bases;
         bases = (version, (int)Quantities.Constant("leech_instance_maximum_%", 10), (int)Quantities.Constant("leech_rate_maximum_%_per_minute", 1200),
-            (int)Quantities.Constant("energy_shield_leech_rate_maximum_%_per_minute", 600), Quantities.Constant("leech_instance_rate_%_per_second", 2) / 100);
+            (int)Quantities.Constant("energy_shield_leech_rate_maximum_%_per_minute", 600), Quantities.Constant("leech_instance_rate_%_per_second", 2) / 100,
+            Quantities.For("leech_instance_permyriad", LeechInstanceInputs),
+            Quantities.For("leech_rate_permyriad_per_minute", LeechRateInputs));
         _bases = bases;
         return bases;
+    }
+
+    public static decimal ComputeInstancePermyriad(decimal basePercent, decimal increased)
+    {
+        decimal code = Math.Max(0, basePercent) * Math.Max(0, 100 + increased);
+        return Bases().InstanceFormula is { } f ? Quantities.Run(f, code, [basePercent, increased]) : code;
+    }
+
+    public static decimal ComputeRatePermyriadPerMinute(decimal baseRate, decimal increased)
+    {
+        decimal code = Math.Max(0, baseRate) * Math.Max(0, 100 + increased);
+        return Bases().RateFormula is { } f ? Quantities.Run(f, code, [baseRate, increased]) : code;
     }
 
     public sealed record Resource(string Pool, uint MaximumPool, bool CannotLeech, decimal InstancePermyriad,
@@ -89,16 +105,19 @@ public static class LeechLimits
             if (pool == "life" && reservedLife > 0 && maximumLife > 0)
                 instanceIncrease += (20L * reservedLife / maximumLife)
                     * Input(Stat.MaximumLifeLeechAmountPerLeechPlusPctPer5PctLifeReserved);
-            decimal instance = Math.Max(0, Input(Stat.Of($"maximum_{pool}_leech_amount_per_leech_%_max_{maximumName}"), BaseInstancePercent))
-                * Math.Max(0, 100 + instanceIncrease);
-            decimal rate = Math.Max(0, Input(Stat.Of($"maximum_{pool}_leech_rate_%_per_minute"),
-                    pool == "energy_shield" ? BaseEnergyShieldRatePercentPerMinute : BaseLifeManaRatePercentPerMinute))
-                * Math.Max(0, 100 + Input(Stat.Of($"maximum_{pool}_leech_rate_+%")) + Input(Stat.MaximumLeechRatePlusPct)
-                    + Input(Stat.MapPlayerMaximumLeechRatePlusPct)
-                    // The Elder ring's "#% increased Maximum total Life Recovery per second from Leech" is a twelfth.
-                    + (pool == "life" ? decimal.Truncate(Input(Stat.MaximumLifeLeechRatePlus1PctPer12StatValue) / 12) : 0)
-                    // Zealotry Watcher's Eye: "+1% to Maximum total Energy Shield Recovery per second from Leech" per 6 value.
-                    + (pool == "energy_shield" ? decimal.Truncate(Input(Stat.MaximumEsLeechRatePlus1PctPer6StatValueWhileAffectedByZealotry) / 6) : 0));
+            decimal instance = ComputeInstancePermyriad(
+                Input(Stat.Of($"maximum_{pool}_leech_amount_per_leech_%_max_{maximumName}"), BaseInstancePercent),
+                instanceIncrease);
+            decimal rateIncrease = Input(Stat.Of($"maximum_{pool}_leech_rate_+%")) + Input(Stat.MaximumLeechRatePlusPct)
+                + Input(Stat.MapPlayerMaximumLeechRatePlusPct)
+                // The Elder ring's "#% increased Maximum total Life Recovery per second from Leech" is a twelfth.
+                + (pool == "life" ? decimal.Truncate(Input(Stat.MaximumLifeLeechRatePlus1PctPer12StatValue) / 12) : 0)
+                // Zealotry Watcher's Eye: "+1% to Maximum total Energy Shield Recovery per second from Leech" per 6 value.
+                + (pool == "energy_shield" ? decimal.Truncate(Input(Stat.MaximumEsLeechRatePlus1PctPer6StatValueWhileAffectedByZealotry) / 6) : 0);
+            decimal rate = ComputeRatePermyriadPerMinute(
+                Input(Stat.Of($"maximum_{pool}_leech_rate_%_per_minute"),
+                    pool == "energy_shield" ? BaseEnergyShieldRatePercentPerMinute : BaseLifeManaRatePercentPerMinute),
+                rateIncrease);
             if (pool == "energy_shield" && Flag(Stat.MaximumEnergyShieldLeechAmountPerLeechIsDoubled)) instance *= 2;
             if (pool == "life" && Flag(Stat.MaximumLifeLeechRatePctPerMinuteIsDoubled)) rate *= 2;
             if (pool == "life" && Flag(Stat.KeystoneEternalYouth)) rate *= .5m;

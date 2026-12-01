@@ -66,6 +66,8 @@ public static partial class Game
         {
             efficiency += Get(Stat.Of(name + "_mana_reservation_efficiency_+%"))
                 - 2 * Get(Stat.Of(name + "_mana_reservation_efficiency_-2%_per_1"));
+            if (effect == "Precision" && Get(Stat.PrecisionManaReservationEfficiencyPlus100Pct) != 0)
+                efficiency += 100;
             if (effect.StartsWith("HeraldOf", StringComparison.Ordinal))
                 efficiency += Get(Stat.HeraldSkillsManaReservationEfficiencyPlusPct)
                     - 2 * Get(Stat.HeraldSkillsManaReservationEfficiencyMinus2PctPer1);

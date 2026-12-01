@@ -180,6 +180,7 @@ public static partial class Game
         flags["cursed_by_vulnerability"] = cursedByVulnerability;
         flags["_while_cursed"] = cursed;
         flags["_while_not_cursed"] = alive && !cursed;
+        flags["_while_focused"] = flags["_during_focus"] = alive && FocusActive(player, now);
         flags["has_cats_stealth"] = catsStealth;
         flags["has_cats_agility"] = catsAgility;
         flags["_while_you_have_cat_aspect"] = catAspect;

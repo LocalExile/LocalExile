@@ -26,6 +26,15 @@ public sealed class QuantityFormulaParityTests(ITestOutputHelper output)
         "projectile_distance_damage_factor", "deadeye_far_shot_multiplier",
         "skill_effect_duration_seconds", "poison_base_duration_seconds", "poison_faster_multiplier",
         "cost_after_efficiency", "aura_distance_effect", "pride_physical_more",
+        "ignite_base_duration_seconds", "ignite_faster_multiplier", "ignite_self_duration_multiplier",
+        "ailment_faster_duration_multiplier", "bleed_base_duration_seconds", "bleed_faster_multiplier",
+        "bleed_moving_multiplier", "reservation_efficiency_factor", "reservation_flat_after_efficiency",
+        "reservation_required_total", "cooldown_recovery_rate", "attack_speed_combined_pct",
+        "trap_base_throw_seconds", "mine_base_throw_seconds", "placed_throw_seconds",
+        "totem_placement_seconds", "totem_duration_factor", "overcap_resistance",
+        "effective_suppression_chance", "effective_block_chance", "resistance_mitigated_damage",
+        "leech_instance_permyriad", "leech_rate_permyriad_per_minute",
+        "monster_base_evasion", "monster_base_armour", "monster_base_energy_shield",
     ];
 
     static void LoadWorldFormulas()
@@ -742,5 +751,173 @@ public sealed class QuantityFormulaParityTests(ITestOutputHelper output)
         }
         swTable.Stop();
         output.WriteLine($"Batch 5 combined ({cases:N0} cases x10): code={swCode.ElapsedMilliseconds}ms, table={swTable.ElapsedMilliseconds}ms");
+    }
+
+    [Fact]
+    public void Batch_6_formulas_match_code_on_200k_cases()
+    {
+        LoadWorldFormulas();
+        const int cases = 200_000;
+        var rng = new Random(808);
+
+        var baseSec = new double[cases];
+        var incPct = new int[cases];
+        var fastPct = new int[cases];
+        var selfMinus = new int[cases];
+        var sadismMore = new int[cases];
+        var fixRes = new bool[cases];
+        var globEff = new int[cases];
+        var skillEff = new int[cases];
+        var flatRes = new int[cases];
+        var maxPool = new uint[cases];
+        var pctRes = new int[cases];
+        var cdPct = new int[cases];
+        var atkInc = new int[cases];
+        var atkMore = new int[cases];
+        var throwSpd = new double[cases];
+        var totemSpd = new int[cases];
+        var actFactor = new double[cases];
+        var resist = new int[cases];
+        var maxResist = new int[cases];
+        var chance = new int[cases];
+        var lucky = new bool[cases];
+        var unlucky = new bool[cases];
+        var dmg = new double[cases];
+        var effRes = new int[cases];
+        var leechBase = new int[cases];
+        var leechInc = new int[cases];
+        var monEvaBase = new int[cases];
+        var monEvaEvasive = new int[cases];
+        var monPct = new int[cases];
+        var monArm = new int[cases];
+        var monLife = new long[cases];
+
+        for (int i = 0; i < cases; i++)
+        {
+            baseSec[i] = 0.3 + rng.NextDouble() * 8;
+            incPct[i] = rng.Next(-130, 300);
+            fastPct[i] = rng.Next(-130, 300);
+            selfMinus[i] = rng.Next(-50, 150);
+            sadismMore[i] = rng.Next(-120, 150);
+            fixRes[i] = rng.Next(0, 5) == 0;
+            globEff[i] = rng.Next(-80, 150);
+            skillEff[i] = rng.Next(-80, 150);
+            flatRes[i] = rng.Next(0, 500);
+            maxPool[i] = (uint)rng.Next(50, 15_000);
+            pctRes[i] = rng.Next(0, 5000);
+            cdPct[i] = rng.Next(-120, 300);
+            atkInc[i] = rng.Next(-120, 400);
+            atkMore[i] = rng.Next(-90, 200);
+            throwSpd[i] = rng.NextDouble() * 5;
+            totemSpd[i] = rng.Next(-120, 300);
+            actFactor[i] = rng.NextDouble() * 2.5;
+            resist[i] = rng.Next(-220, 250);
+            maxResist[i] = rng.Next(50, 110);
+            chance[i] = rng.Next(-10, 120);
+            lucky[i] = rng.Next(0, 3) == 0;
+            unlucky[i] = rng.Next(0, 4) == 0;
+            dmg[i] = i % 20 == 0 ? -5 : rng.NextDouble() * 50_000;
+            effRes[i] = rng.Next(-200, 105);
+            leechBase[i] = rng.Next(-5, 2000);
+            leechInc[i] = rng.Next(-120, 300);
+            monEvaBase[i] = rng.Next(10, 20_000);
+            monEvaEvasive[i] = monEvaBase[i] + rng.Next(0, 10_000);
+            monPct[i] = rng.Next(-10, 180);
+            monArm[i] = rng.Next(0, 50_000);
+            monLife[i] = rng.Next(0, 1_000_000);
+        }
+
+        var cIgnDur = new double[cases];
+        var cIgnFast = new double[cases];
+        var cIgnSelf = new double[cases];
+        var cAilMore = new double[cases];
+        var cBldDur = new double[cases];
+        var cBldFast = new double[cases];
+        var cResEff = new double[cases];
+        var cResReq = new int[cases];
+        var cCdRate = new double[cases];
+        var cAtkSpd = new int[cases];
+        var cThrow = new double[cases];
+        var cTotPlace = new double[cases];
+        var cTotDur = new double[cases];
+        var cOvercap = new int[cases];
+        var cSupp = new double[cases];
+        var cBlock = new double[cases];
+        var cMit = new double[cases];
+        var cLeechInst = new decimal[cases];
+        var cLeechRate = new decimal[cases];
+        var cMonEva = new int[cases];
+        var cMonArm = new int[cases];
+        var cMonEs = new int[cases];
+
+        Quantities.UseTable = false;
+        var swCode = Stopwatch.StartNew();
+        for (int i = 0; i < cases; i++)
+        {
+            cIgnDur[i] = MonsterIgnites.BaseSeconds(baseSec[i], incPct[i]);
+            int fp = fastPct[i], sm = selfMinus[i], sd = sadismMore[i];
+            cIgnFast[i] = MonsterIgnites.Faster(k => k == Stat.FasterBurnPct ? fp : 0);
+            cIgnSelf[i] = MonsterIgnites.SelfDuration(k => k == Stat.BaseSelfIgniteDurationMinusPct ? sm : 0);
+            cAilMore[i] = MonsterIgnites.DurationMultiplier(k => k == Stat.SupportFasterAilmentsAilmentDurationPlusPctFinal ? sd : 0);
+            cBldDur[i] = Game.BleedBaseSeconds(baseSec[i], incPct[i]);
+            cBldFast[i] = Game.BleedFasterMultiplier(fp);
+            cResEff[i] = AuraCatalog.ReservationEfficiency(fixRes[i], globEff[i], skillEff[i]);
+            var aura = new AuraCatalog.Aura(1, 1, "Test", "Test", 1, 1, flatRes[i], pctRes[i], ReservationEfficiencyPct: skillEff[i])
+            {
+                FixedManaReservation = fixRes[i],
+            };
+            cResReq[i] = AuraCatalog.Required(maxPool[i], globEff[i], [aura], life: false);
+            cCdRate[i] = new SingleUseCooldown(4000, cdPct[i]).RecoveryRate;
+            cAtkSpd[i] = CharacterStats.ResolveAttackSpeed(atkInc[i], atkMore[i]);
+            cThrow[i] = Game.PlacedThrowTime(0.5, throwSpd[i]);
+            cTotPlace[i] = Game.TotemPlacementTime(0.6, totemSpd[i], actFactor[i]);
+            cTotDur[i] = Game.TotemDurationFactor(incPct[i]);
+            cOvercap[i] = DamageModel.Overcap(resist[i], maxResist[i]);
+            cSupp[i] = DamageModel.EffectiveSuppressionChance(chance[i], lucky[i], unlucky[i]);
+            cBlock[i] = DamageModel.EffectiveBlockChance(chance[i], lucky[i], unlucky[i]);
+            cMit[i] = DamageModel.MitigateBy(dmg[i], effRes[i]);
+            cLeechInst[i] = LeechLimits.ComputeInstancePermyriad(leechBase[i], leechInc[i]);
+            cLeechRate[i] = LeechLimits.ComputeRatePermyriadPerMinute(leechBase[i], leechInc[i]);
+            cMonEva[i] = MonsterCatalog.ComputeBaseEvasion(monEvaBase[i], monEvaEvasive[i], monPct[i]);
+            cMonArm[i] = MonsterCatalog.ComputeBaseArmour(monArm[i], monPct[i]);
+            cMonEs[i] = MonsterCatalog.ComputeBaseEnergyShield(monLife[i], 40, monPct[i]);
+        }
+        swCode.Stop();
+
+        Quantities.UseTable = true;
+        Assert.Equal(3.0, Game.BleedMovingMore);
+        var swTable = Stopwatch.StartNew();
+        for (int i = 0; i < cases; i++)
+        {
+            Assert.Equal(cIgnDur[i], MonsterIgnites.BaseSeconds(baseSec[i], incPct[i]), 12);
+            int fp = fastPct[i], sm = selfMinus[i], sd = sadismMore[i];
+            Assert.Equal(cIgnFast[i], MonsterIgnites.Faster(k => k == Stat.FasterBurnPct ? fp : 0), 12);
+            Assert.Equal(cIgnSelf[i], MonsterIgnites.SelfDuration(k => k == Stat.BaseSelfIgniteDurationMinusPct ? sm : 0), 12);
+            Assert.Equal(cAilMore[i], MonsterIgnites.DurationMultiplier(k => k == Stat.SupportFasterAilmentsAilmentDurationPlusPctFinal ? sd : 0), 12);
+            Assert.Equal(cBldDur[i], Game.BleedBaseSeconds(baseSec[i], incPct[i]), 12);
+            Assert.Equal(cBldFast[i], Game.BleedFasterMultiplier(fp), 12);
+            Assert.Equal(cResEff[i], AuraCatalog.ReservationEfficiency(fixRes[i], globEff[i], skillEff[i]), 12);
+            var aura = new AuraCatalog.Aura(1, 1, "Test", "Test", 1, 1, flatRes[i], pctRes[i], ReservationEfficiencyPct: skillEff[i])
+            {
+                FixedManaReservation = fixRes[i],
+            };
+            Assert.Equal(cResReq[i], AuraCatalog.Required(maxPool[i], globEff[i], [aura], life: false));
+            Assert.Equal(cCdRate[i], new SingleUseCooldown(4000, cdPct[i]).RecoveryRate, 12);
+            Assert.Equal(cAtkSpd[i], CharacterStats.ResolveAttackSpeed(atkInc[i], atkMore[i]));
+            Assert.Equal(cThrow[i], Game.PlacedThrowTime(0.5, throwSpd[i]), 12);
+            Assert.Equal(cTotPlace[i], Game.TotemPlacementTime(0.6, totemSpd[i], actFactor[i]), 12);
+            Assert.Equal(cTotDur[i], Game.TotemDurationFactor(incPct[i]), 12);
+            Assert.Equal(cOvercap[i], DamageModel.Overcap(resist[i], maxResist[i]));
+            Assert.Equal(cSupp[i], DamageModel.EffectiveSuppressionChance(chance[i], lucky[i], unlucky[i]), 10);
+            Assert.Equal(cBlock[i], DamageModel.EffectiveBlockChance(chance[i], lucky[i], unlucky[i]), 10);
+            Assert.Equal(cMit[i], DamageModel.MitigateBy(dmg[i], effRes[i]), 9);
+            Assert.Equal(cLeechInst[i], LeechLimits.ComputeInstancePermyriad(leechBase[i], leechInc[i]));
+            Assert.Equal(cLeechRate[i], LeechLimits.ComputeRatePermyriadPerMinute(leechBase[i], leechInc[i]));
+            Assert.Equal(cMonEva[i], MonsterCatalog.ComputeBaseEvasion(monEvaBase[i], monEvaEvasive[i], monPct[i]));
+            Assert.Equal(cMonArm[i], MonsterCatalog.ComputeBaseArmour(monArm[i], monPct[i]));
+            Assert.Equal(cMonEs[i], MonsterCatalog.ComputeBaseEnergyShield(monLife[i], 40, monPct[i]));
+        }
+        swTable.Stop();
+        output.WriteLine($"Batch 6 combined ({cases:N0} cases x26): code={swCode.ElapsedMilliseconds}ms, table={swTable.ElapsedMilliseconds}ms");
     }
 }

@@ -401,11 +401,14 @@ public sealed class IncomingDamagingAilments
         double increased = get(combined);
         if (increased == 0) increased = get(plain);
         increased += get(Stat.BaseAllAilmentDurationOnSelfPlusPct);
-        return Math.Max(0, 1 + increased / 100.0)
+        double factor = Math.Max(0, 1 + increased / 100.0)
             * Math.Max(0, 1 + get(final) / 100.0)
             * Math.Max(0, 1 + get(combinedFinal) / 100.0)
             * Math.Max(0, 1 + get(bleed ? Stat.Of("pantheon_shakari_self_bleed_duration_+%_final")
                 : Stat.PantheonShakariSelfPoisonDurationPlusPctFinal) / 100.0);
+        if (!bleed && get(Stat.PoisonTimePassedPlusPct) is int timePassed and not 0)
+            factor /= Math.Max(0.1, 1 + timePassed / 100.0);
+        return factor;
     }
 
 }

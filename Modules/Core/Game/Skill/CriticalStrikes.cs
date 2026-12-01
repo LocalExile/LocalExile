@@ -106,7 +106,8 @@ public static partial class Game
         return CriticalStrikePolicy.ExtraRolls(Sum(Stat.ExtraCriticalRolls),
             Sum(Stat.ExtraCriticalRollsWhileOnLowLife), onLowLife,
             Sum(Stat.ExtraCriticalRollsDuringFocus), Player(Stat.HasFocus) != 0,
-            Player(Stat.KeystoneSharpAndBrittle) != 0 || Own(Stat.KeystoneSharpAndBrittle) != 0);
+            Player(Stat.KeystoneSharpAndBrittle) != 0 || Own(Stat.KeystoneSharpAndBrittle) != 0,
+            extremeLuck: Player(Stat.ExtremeLuckUnluck) != 0);
     }
 
     public static bool CriticalProhibited(Player player, bool attack, IReadOnlyDictionary<uint, int>? own = null)

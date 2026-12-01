@@ -231,11 +231,19 @@ public static partial class Game
         // Necromancer Fell Fen / zero_chaos_resistance: enemy Chaos Resistance is treated as 0.
         if (type == DamageType.Chaos && m.Effects[Stat.ZeroChaosResistance] != 0)
             return resistance with { Value = 0, Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type) };
-        return resistance with { Value = resistance.Value + m.Effects.Resistance(type) + MonsterExposure(m, type, now)
-                + ScorchedResistance(m, type, now)
-                + (type == DamageType.Fire ? SolarisAspectFireExposurePct(m, now) : 0)
-                + (type == DamageType.Chaos ? PoisonedChaosResistancePct(m, now) + VoidGazeChaosResistancePct(m, now) : 0)
-                + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now)),
+        int totalResistance = resistance.Value + m.Effects.Resistance(type) + MonsterExposure(m, type, now)
+            + ScorchedResistance(m, type, now)
+            + (type == DamageType.Fire ? SolarisAspectFireExposurePct(m, now) : 0)
+            + (type == DamageType.Chaos ? PoisonedChaosResistancePct(m, now) + VoidGazeChaosResistancePct(m, now) : 0)
+            + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now));
+        int resistInc = type switch
+        {
+            DamageType.Fire => m.Effects[Stat.FireDamageResistancePlusPct],
+            DamageType.Cold => m.Effects[Stat.ColdDamageResistancePlusPct],
+            _ => 0,
+        };
+        if (resistInc != 0) totalResistance = (int)((long)totalResistance * (100L + resistInc) / 100L);
+        return resistance with { Value = totalResistance,
             Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type) + (type == DamageType.Cold
                 && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0 ? pen.ColdVsChilled : 0) };
     }

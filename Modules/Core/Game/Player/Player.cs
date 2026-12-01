@@ -617,10 +617,13 @@ public static partial class Game
         {
             int lifeBasis;
             if (Read(Stat.MarkSkillsCostNoMana) != 0 && skills.HasType(effect, "Mark")
-                || Read(Stat.WarcriesCostNoMana) != 0 && skills.IsWarcry(effect))
+                || Read(Stat.WarcriesCostNoMana) != 0 && skills.IsWarcry(effect)
+                || Read(Stat.SkillsCostNoManaWhileFocused) != 0 && FocusActive(player, AreaTime(player)))
             {
                 cost = 0;
                 lifeBasis = 0;
+                if (Read(Stat.SkillsCostNoManaWhileFocused) != 0 && FocusActive(player, AreaTime(player)))
+                    nativeLife = 0;
             }
             else if (ManaRecoveryRules.LifeCostSplitPct(Read, skills.IsAttack(effect)) is int split and > 0
                 && (own.TryGetValue(Stat.ManaCost, out int baseMana)
@@ -748,6 +751,25 @@ public static partial class Game
                 ApplyImmediateSelfHitLocked(player,
                     GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, physical, physical),
                     AreaTime(player), "death from Scold's Bridle self-damage");
+        }
+        if (!triggered && player.PlayerLife > 0
+            && playerStats.GetValueOrDefault(Stat.SelfFireDamageOnSkillUse) is int selfFire and > 0)
+        {
+            ApplyImmediateSelfHitLocked(player,
+                GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Fire, selfFire, selfFire),
+                AreaTime(player), "death from Enmity's Embrace self-damage");
+        }
+        if (!triggered && cost > 0 && player.PlayerLife > 0
+            && playerStats.GetValueOrDefault(Stat.LocalFlaskLifeGainOnSkillUsePctManaCost) is int zerphiPct and > 0)
+        {
+            double lifeGain = (double)cost * zerphiPct / 100d;
+            if (lifeGain > 0 && !LifeRecovery.NonLeechBlocked(playerStats.GetValueOrDefault))
+            {
+                uint beforeLife = player.PlayerLife;
+                double carry = 0;
+                player.PlayerLife = PetrifiedBlood.RecoverLife(player, beforeLife, lifeGain, ref carry, minimum: 1);
+                if (player.PlayerLife != beforeLife) player.Frames.Area?.Life.Changed(player);
+            }
         }
         if (upfront && (cost > 0 || life > 0)) QueueKitavaCostTrigger(player, supported, cost, life, playerStats);
         if (cost > 0 && player.PlayerLife > 0

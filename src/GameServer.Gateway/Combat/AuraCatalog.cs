@@ -289,22 +289,34 @@ public static class AuraCatalog
     public static int Required(uint maximum, int efficiencyPct, IEnumerable<Aura> auras)
         => Required(maximum, efficiencyPct, auras, false);
 
+    public static Func<int, int, int, double, double>? ReservationEfficiencyFormula;
+    public static Func<int, double, double, double>? ReservationFlatFormula;
+    public static Func<double, uint, double, int, int>? ReservationTotalFormula;
+
+    public static double ReservationEfficiency(bool fixedReservation, int globalEfficiencyPct, int skillEfficiencyPct)
+    {
+        double code = fixedReservation ? 1 : Math.Max(-99L, (long)globalEfficiencyPct + skillEfficiencyPct) / 100.0 + 1;
+        return ReservationEfficiencyFormula is { } f ? f(fixedReservation ? 1 : 0, globalEfficiencyPct, skillEfficiencyPct, code) : code;
+    }
+
     public static int Required(uint maximum, int efficiencyPct, IEnumerable<Aura> auras, bool life)
     {
         double flat = 0, percent = 0;
         foreach (var aura in auras)
         {
-            double efficiency = (life ? aura.FixedLifeReservation : aura.FixedManaReservation) ? 1
-                : Math.Max(-99L, (long)efficiencyPct + aura.ReservationEfficiencyPct) / 100.0 + 1;
+            double efficiency = ReservationEfficiency(life ? aura.FixedLifeReservation : aura.FixedManaReservation,
+                efficiencyPct, aura.ReservationEfficiencyPct);
             var (flatCost, percentCost) = life
                 ? ExplicitLife(aura) ? (aura.LifeFlat, aura.LifePercent) : (aura.ManaFlat, aura.ManaPercent)
                 : (aura.ManaFlat, aura.ManaPercent);
-            flat += Math.Round(flatCost / efficiency, MidpointRounding.AwayFromZero);
+            double flatCode = Math.Round(flatCost / efficiency, MidpointRounding.AwayFromZero);
+            flat += ReservationFlatFormula is { } ff ? ff(flatCost, efficiency, flatCode) : flatCode;
             // PoB rounds each skill's reserved percent to two decimals before summing it.
             percent += Math.Round(percentCost / 100.0 / efficiency, 2, MidpointRounding.AwayFromZero);
         }
         double reserved = flat + maximum * percent / 100.0;
-        return (int)Math.Clamp(Math.Ceiling(reserved), 0, int.MaxValue);
+        int code = (int)Math.Clamp(Math.Ceiling(reserved), 0, int.MaxValue);
+        return ReservationTotalFormula is { } tf ? tf(flat, maximum, percent, code) : code;
     }
 
     static bool ExplicitLife(Aura aura) => aura.LifeFlat != 0 || aura.LifePercent != 0;

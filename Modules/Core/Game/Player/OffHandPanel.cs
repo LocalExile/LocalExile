@@ -50,8 +50,11 @@ public static partial class Game
         int chance = AttackBaseCriticalStrike.ChanceOfBase(basis,
             pools.CriticalStrikeChancePct + (own is null ? 0 : AttackBaseCriticalStrike.IncreasedSum(profile, n => Own(n))),
             Player, own is null ? null : Own);
+        long tecrodOffHandMult = Math.Min(100L, Math.Max(0L,
+            (long)Player(Stat.OffHandCriticalStrikeMultiplierPlusPerMeleeAbyssJewelUpToPlus100)
+            * Player(Stat.NumberOfMeleeAbyssJewels)));
         int multiplier = CriticalHitMultiplier((long)attackCriticalMultiplier()
-            + Own(Stat.BaseCriticalStrikeMultiplierPlus) + extraCriticalMultiplier, player, own);
+            + Own(Stat.BaseCriticalStrikeMultiplierPlus) + extraCriticalMultiplier + tecrodOffHandMult, player, own);
         return
         [
             (Stat.SkillUsesOffHand, 1),

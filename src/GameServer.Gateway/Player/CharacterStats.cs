@@ -194,6 +194,10 @@ public static class CharacterStats
         public decimal GlovesBootsWard { get; init; }
         public int EquipmentWardPct { get; init; }
         public decimal WardMorePct { get; init; }
+        public int? FireResistanceOverride { get; init; }
+        public int? ColdResistanceOverride { get; init; }
+        public int? LightningResistanceOverride { get; init; }
+        public bool NoArmourOrEnergyShield { get; init; }
         public static readonly Bonus None = new();
     }
 
@@ -452,6 +456,11 @@ public static class CharacterStats
             energyShield = 0;
             ward = 0;
         }
+        else if (b.NoArmourOrEnergyShield)
+        {
+            armour = 0;
+            energyShield = 0;
+        }
         bool maxResistanceTable = Quantities.Active("maximum_resistance");
         int Max(int bonus) => Math.Min(DamageModel.MaxResistCap, DamageModel.DefaultMaxResistance + bonus) is var byCode && maxResistanceTable
             ? (int)Quantities.Of("maximum_resistance", byCode, BonusInputs, [bonus]) : byCode;
@@ -482,8 +491,10 @@ public static class CharacterStats
             MeleePhysicalDamagePct: (int)Math.Clamp(meleeFromStr
                 + b.MeleePhysicalDamagePct, int.MinValue, int.MaxValue),
             Strength: str, Dexterity: dex, Intelligence: intel,
-            FireResistance: BaseResistance + b.FireResistance, ColdResistance: BaseResistance + b.ColdResistance,
-            LightningResistance: BaseResistance + b.LightningResistance, ChaosResistance: BaseResistance + b.ChaosResistance,
+            FireResistance: b.FireResistanceOverride ?? BaseResistance + b.FireResistance,
+            ColdResistance: b.ColdResistanceOverride ?? BaseResistance + b.ColdResistance,
+            LightningResistance: b.LightningResistanceOverride ?? BaseResistance + b.LightningResistance,
+            ChaosResistance: BaseResistance + b.ChaosResistance,
             FireMaxResistance: Max(b.FireMaxResistance), ColdMaxResistance: Max(b.ColdMaxResistance),
             LightningMaxResistance: Max(b.LightningMaxResistance), ChaosMaxResistance: Max(b.ChaosMaxResistance),
             SpellSuppressionChance: b.ConvertSuppressionToSpellDodge ? 0 : Math.Clamp(b.SpellSuppressionChance + dex / 15 * b.SpellSuppressionPerFifteenDexterity,
@@ -527,9 +538,15 @@ public static class CharacterStats
             };
     }
 
-    static int ResolveAttackSpeed(long increased, int more) => (int)Math.Clamp(
-        Math.Round(((1 + increased / 100d) * (1 + more / 100d) - 1) * 100d, MidpointRounding.AwayFromZero),
-        -99, int.MaxValue);
+    public static Func<long, int, int, int>? AttackSpeedCombinedFormula;
+
+    public static int ResolveAttackSpeed(long increased, int more)
+    {
+        int code = (int)Math.Clamp(
+            Math.Round(((1 + increased / 100d) * (1 + more / 100d) - 1) * 100d, MidpointRounding.AwayFromZero),
+            -99, int.MaxValue);
+        return AttackSpeedCombinedFormula is { } f ? f(increased, more, code) : code;
+    }
 
     private static uint[] Experience = default!;
 

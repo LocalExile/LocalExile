@@ -1040,7 +1040,28 @@ public static partial class Game
         if (offHand is not null && (UsesBothHandSlots(offHand.Item, catalog.Mods)
             || mainHand is not null && UsesBothHandSlots(mainHand.Item, catalog.Mods)))
             invalidOffHand = offHand.Id;
-        var qualifying = invalidOffHand == 0 ? wornItems : wornItems.Where(w => w.Id != invalidOffHand).ToList();
+        HashSet<uint>? slotDisabled = null;
+        void DisableItem(uint id) => (slotDisabled ??= []).Add(id);
+        if (invalidOffHand != 0) DisableItem(invalidOffHand);
+        var helmetItem = equipment.FirstOrDefault(e => e.Row == PlayerInventories.Helmet).Item;
+        var bodyItem = equipment.FirstOrDefault(e => e.Row == PlayerInventories.BodyArmour).Item;
+        if (helmetItem is not null && bodyItem is not null
+            && ItemModStats.Global([helmetItem.Item], catalog.Mods, Stats).GetValueOrDefault(Stat.DisableChestSlot) != 0)
+            DisableItem(bodyItem.Id);
+        var leftRingItem = equipment.FirstOrDefault(e => e.Row == PlayerInventories.Ring1).Item;
+        var rightRingItem = equipment.FirstOrDefault(e => e.Row == PlayerInventories.Ring2).Item;
+        if (leftRingItem is not null && rightRingItem is not null)
+        {
+            if (ItemModStats.LocalValue(leftRingItem.Item, catalog.Mods, Stat.LocalRingDisableOtherRing) != 0)
+                DisableItem(rightRingItem.Id);
+            else if (ItemModStats.LocalValue(rightRingItem.Item, catalog.Mods, Stat.LocalRingDisableOtherRing) != 0)
+                DisableItem(leftRingItem.Id);
+        }
+        if (passives.GetValueOrDefault(Stat.KeystoneChaosInoculation) != 0)
+            foreach (var (_, wornEntry) in equipment)
+                if (ItemModStats.LocalValue(wornEntry.Item, catalog.Mods, Stat.LocalCannotBeUsedWithChaosInnoculation) != 0)
+                    DisableItem(wornEntry.Id);
+        var qualifying = slotDisabled is null ? wornItems : wornItems.Where(w => !slotDisabled.Contains(w.Id)).ToList();
         // The mod catalog lets the resolver see the hidden modifier that waives requirements.
         HashSet<uint> inactive;
         IReadOnlyList<Item> active;
@@ -1067,7 +1088,7 @@ public static partial class Game
             if (exempt.Count > 0) active = [.. active, .. exempt];
             inactive.ExceptWith(exemptions);
         }
-        if (invalidOffHand != 0) inactive.Add(invalidOffHand);
+        if (slotDisabled is not null) inactive.UnionWith(slotDisabled);
         // Keep the actual active equipment set before Kalandra's Touch reflection or Necromantic Aegis filtering
         // so influence thresholds (Bound By Destiny) count genuine equipped items without double-counting reflections.
         var equippedActive = active;
@@ -1906,7 +1927,9 @@ public static partial class Game
             });
         }
         int RawCritical(uint name) => (int)Math.Clamp(RawCriticalSum(name), int.MinValue, int.MaxValue);
-        long attackIncrease = AttackBaseCriticalStrike.IncreasedSum(activeWeapon, RawCriticalSum);
+        long attackIncrease = AttackBaseCriticalStrike.IncreasedSum(activeWeapon, RawCriticalSum)
+            + Math.Min(200L, Math.Max(0L, (long)sources.GetValueOrDefault(Stat.MainHandCriticalStrikeChancePlusPctPerMeleeAbyssJewelUpToPlus200Pct)
+                * sources.GetValueOrDefault(Stat.NumberOfMeleeAbyssJewels)));
         long spellIncrease = RawCriticalSum(Stat.CriticalStrikeChancePlusPct)
             + RawCriticalSum(Stat.SpellCriticalStrikeChancePlusPct)
             + (activeWeapon.Shield ? RawCriticalSum(Stat.CriticalStrikeChanceWhileWieldingShieldPlusPct) : 0)
@@ -2466,6 +2489,8 @@ public static partial class Game
         decimal lifeMorePct = Get(Stat.LifeMasteryCountMaximumLifePlusPctFinal);
         if (Get(Stat.KeystoneBloodMagic) != 0)
             lifeMorePct = (100m + lifeMorePct) * (100m + BloodMagic.LifeMorePct) / 100m - 100m;
+        if (Get(Stat.UniqueJewelReservedBloodMaximumLifePlusPctFinal) is int dissolutionMore and not 0)
+            lifeMorePct = (100m + lifeMorePct) * Math.Max(0m, 100m + dissolutionMore) / 100m - 100m;
         int abyssalJewels = Math.Max(0, Get(Stat.NumberOfAbyssJewels));
         int lifePct = ActorScale.Saturate((long)Get(Stat.MaximumLifePlusPct) + allPoolsPct
             + (long)Get(Stat.MaximumLifePlusPctPerAbyssalJewelAffectingYou) * abyssalJewels);
@@ -2582,6 +2607,10 @@ public static partial class Game
             NoEnergyShield = Get(Stat.KeystoneMiracleOfThaumaturgy) != 0 || Get(Stat.KeystoneVoranasAdaption) != 0
                 || Get(Stat.NoEnergyShield) != 0,
             DefencesAreZero = Get(Stat.DefencesAreZero) != 0,
+            NoArmourOrEnergyShield = Get(Stat.YouHaveNoArmourOrEnergyShield) != 0,
+            FireResistanceOverride = Get(Stat.FireDamageResistanceIsPct) is int cowlFire and not 0 ? cowlFire : null,
+            ColdResistanceOverride = Get(Stat.ColdDamageResistanceIsPct) is int cowlCold and not 0 ? cowlCold : null,
+            LightningResistanceOverride = Get(Stat.LightningDamageResistanceIsPct) is int cowlLightning and not 0 ? cowlLightning : null,
             AccuracyMorePct = Get(Stat.ReliquarianAccuracyRatingPlusPctFinalWhileAtMaximumFrenzyCharges),
             NoEnergyShieldFromIntelligence = Get(Stat.KeystoneSolipsism) != 0,
             GlobalDefencesPct = globalDefencesPct,

@@ -418,6 +418,8 @@ public sealed class MonsterElementalAilments
         {
             if (wasChilled)
                 freezeDamageMultiplier *= Math.Max(0, 1 + attacker(Stat.FreezeChilledEnemiesAsThoughDealtDamagePlusPct) / 100d);
+            if (attacker(Stat.LocalHitsWithThisWeaponFreezeAsThoughDamagePlusPctFinal) is int storyFreeze and not 0)
+                freezeDamageMultiplier *= Math.Max(0, 1 + storyFreeze / 100d);
             double duration = FreezeBaseDuration(freezing * AsThough(Kind.Freeze, attacker) * freezeDamageMultiplier, threshold);
             Add(new(Kind.Freeze, now, now + duration, 100)
                 { Spread = SpreadRadius(Kind.Freeze, attacker, area) });

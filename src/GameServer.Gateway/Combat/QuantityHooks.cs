@@ -32,7 +32,20 @@ public static class QuantityHooks
         FlaskEffectMultInputs = ["global_increase", "local_increase", "magic_increase", "self_increase", "final_multiplier"],
         AccuracyFinalInputs = ["basis", "increased"],
         PoisonBaseDurInputs = ["base_seconds", "increased"], PoisonFasterInputs = ["faster"],
-        AuraDistanceInputs = ["distance", "radius"], PrideMoreInputs = ["min_more", "max_more", "seconds"];
+        AuraDistanceInputs = ["distance", "radius"], PrideMoreInputs = ["min_more", "max_more", "seconds"],
+        IgniteBaseDurInputs = ["base_seconds", "increased"], IgniteFasterInputs = ["faster"],
+        IgniteSelfDurInputs = ["self_minus"], AilmentMoreDurInputs = ["more_duration"],
+        ResEffInputs = ["fixed", "global_efficiency", "skill_efficiency"],
+        ResFlatInputs = ["flat_cost", "efficiency"],
+        ResTotalInputs = ["flat", "maximum", "percent"],
+        CooldownRateInputs = ["recovery_percent"],
+        AttackSpeedCombinedInputs = ["increased", "more"],
+        OvercapInputs = ["resistance", "max_resistance"],
+        LuckyChanceInputs = ["chance", "lucky", "unlucky"],
+        MitigateByInputs = ["damage", "effective_resistance"],
+        MonsterEvasionInputs = ["base_evasion", "evasive_evasion", "pct"],
+        MonsterArmourInputs = ["level_armour", "pct"],
+        MonsterEsInputs = ["base_life", "es_ratio", "pct"];
     static int _installed;
 
     public static void Install()
@@ -169,5 +182,59 @@ public static class QuantityHooks
         DamageModel.SuppressFormula = suppress is null ? null : (damage, effect, code) => Whole(Quantities.RunDouble(suppress, code, [damage, effect]));
         var critical_damage = Quantities.For("critical_damage", CriticalDamageInputs, inDoubles: true);
         DamageModel.CriticalDamageFormula = critical_damage is null ? null : (damage, multiplier, code) => Whole(Quantities.RunDouble(critical_damage, code, [damage, multiplier]));
+
+        // Wave 6 formulas: Ignite, Reservations, Cooldowns, Attack Speed, Defences & Monster Scaling.
+        var igniteBase = Quantities.For("ignite_base_duration_seconds", IgniteBaseDurInputs, inDoubles: true);
+        MonsterIgnites.BaseSecondsFormula = igniteBase is null ? null
+            : (b, inc, code) => Quantities.RunDouble(igniteBase, code, [b, inc]);
+        var igniteFaster = Quantities.For("ignite_faster_multiplier", IgniteFasterInputs, inDoubles: true);
+        MonsterIgnites.FasterFormula = igniteFaster is null ? null
+            : (f, code) => Quantities.RunDouble(igniteFaster, code, [f]);
+        var igniteSelf = Quantities.For("ignite_self_duration_multiplier", IgniteSelfDurInputs, inDoubles: true);
+        MonsterIgnites.SelfDurationFormula = igniteSelf is null ? null
+            : (minus, code) => Quantities.RunDouble(igniteSelf, code, [minus]);
+        var ailmentMore = Quantities.For("ailment_faster_duration_multiplier", AilmentMoreDurInputs, inDoubles: true);
+        MonsterIgnites.DurationMultiplierFormula = ailmentMore is null ? null
+            : (more, code) => Quantities.RunDouble(ailmentMore, code, [more]);
+
+        var resEff = Quantities.For("reservation_efficiency_factor", ResEffInputs, inDoubles: true);
+        AuraCatalog.ReservationEfficiencyFormula = resEff is null ? null
+            : (fix, glob, skill, code) => Quantities.RunDouble(resEff, code, [fix, glob, skill]);
+        var resFlat = Quantities.For("reservation_flat_after_efficiency", ResFlatInputs, inDoubles: true);
+        AuraCatalog.ReservationFlatFormula = resFlat is null ? null
+            : (flat, eff, code) => Quantities.RunDouble(resFlat, code, [flat, eff]);
+        var resTotal = Quantities.For("reservation_required_total", ResTotalInputs, inDoubles: true);
+        AuraCatalog.ReservationTotalFormula = resTotal is null ? null
+            : (flat, max, pct, code) => Whole(Quantities.RunDouble(resTotal, code, [flat, max, pct]));
+
+        var cdRate = Quantities.For("cooldown_recovery_rate", CooldownRateInputs, inDoubles: true);
+        SingleUseCooldown.RecoveryRateFormula = cdRate is null ? null
+            : (pct, code) => Quantities.RunDouble(cdRate, code, [pct]);
+        var atkSpeed = Quantities.For("attack_speed_combined_pct", AttackSpeedCombinedInputs, inDoubles: true);
+        CharacterStats.AttackSpeedCombinedFormula = atkSpeed is null ? null
+            : (inc, more, code) => Whole(Quantities.RunDouble(atkSpeed, code, [inc, more]));
+
+        var overcap = Quantities.For("overcap_resistance", OvercapInputs, inDoubles: true);
+        DamageModel.OvercapFormula = overcap is null ? null
+            : (res, max, code) => Whole(Quantities.RunDouble(overcap, code, [res, max]));
+        var effSupp = Quantities.For("effective_suppression_chance", LuckyChanceInputs, inDoubles: true);
+        DamageModel.EffectiveSuppressionFormula = effSupp is null ? null
+            : (ch, l, u, code) => Quantities.RunDouble(effSupp, code, [ch, l ? 1 : 0, u ? 1 : 0]);
+        var effBlock = Quantities.For("effective_block_chance", LuckyChanceInputs, inDoubles: true);
+        DamageModel.EffectiveBlockFormula = effBlock is null ? null
+            : (ch, l, u, code) => Quantities.RunDouble(effBlock, code, [ch, l ? 1 : 0, u ? 1 : 0]);
+        var mitBy = Quantities.For("resistance_mitigated_damage", MitigateByInputs, inDoubles: true);
+        DamageModel.ResistanceMitigatedFormula = mitBy is null ? null
+            : (dmg, eff, code) => Quantities.RunDouble(mitBy, code, [dmg, eff]);
+
+        var monEva = Quantities.For("monster_base_evasion", MonsterEvasionInputs, inDoubles: true);
+        MonsterCatalog.BaseEvasionFormula = monEva is null ? null
+            : (b, e, pct, code) => Whole(Quantities.RunDouble(monEva, code, [b, e, pct]));
+        var monArm = Quantities.For("monster_base_armour", MonsterArmourInputs, inDoubles: true);
+        MonsterCatalog.BaseArmourFormula = monArm is null ? null
+            : (a, pct, code) => Whole(Quantities.RunDouble(monArm, code, [a, pct]));
+        var monEs = Quantities.For("monster_base_energy_shield", MonsterEsInputs, inDoubles: true);
+        MonsterCatalog.BaseEnergyShieldFormula = monEs is null ? null
+            : (life, ratio, pct, code) => Whole(Quantities.RunDouble(monEs, code, [life, ratio, pct]));
     }
 }

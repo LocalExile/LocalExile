@@ -62,6 +62,14 @@ public static class DamageModel
     public static Func<int, int, int, int>? SuppressFormula;
     /// <summary>(damage, multiplier %, code) → a critical hit's damage.</summary>
     public static Func<int, int, int, int>? CriticalDamageFormula;
+    /// <summary>(resistance, maximum resistance, code) → overcapped resistance.</summary>
+    public static Func<int, int, int, int>? OvercapFormula;
+    /// <summary>(chance, lucky, unlucky, code) → effective spell suppression chance %.</summary>
+    public static Func<int, bool, bool, double, double>? EffectiveSuppressionFormula;
+    /// <summary>(chance, lucky, unlucky, code) → effective block chance %.</summary>
+    public static Func<int, bool, bool, double, double>? EffectiveBlockFormula;
+    /// <summary>(damage, effective resistance, code) → mitigated damage.</summary>
+    public static Func<double, int, double, double>? ResistanceMitigatedFormula;
 
     /// <summary>The same critical chance expressed as a percentage for diagnostics and chance-based consumers.</summary>
     public static double CriticalStrikeChance(int basePerMyriad, long increasedPct) =>
@@ -95,7 +103,8 @@ public static class DamageModel
         double p = Math.Clamp(chance, 0, SpellSuppressionChanceCap) / 100.0;
         if (lucky != unlucky)
             p = lucky ? 1 - (1 - p) * (1 - p) : p * p;
-        return p * 100;
+        double code = p * 100;
+        return EffectiveSuppressionFormula is { } f ? f(chance, lucky, unlucky, code) : code;
     }
 
     /// <summary>A successful suppression's damage after the suppression effect, rounded to the nearest point. PoB does
@@ -116,8 +125,11 @@ public static class DamageModel
     /// <c>output[type.."ResistOverCap"] = m_max(0, total - max)</c>, where <c>total</c> is the uncapped resistance
     /// and <c>max</c> the per-type maximum capped at <see cref="MaxResistCap"/>. The overcapped part is what the
     /// "increased by overcapped resistance" modifiers read (CalcDefence's Evasion / CalcOffence's CritChance).</summary>
-    public static int Overcap(int resistance, int maxResistance) =>
-        Math.Max(0, resistance - Math.Min(maxResistance, MaxResistCap));
+    public static int Overcap(int resistance, int maxResistance)
+    {
+        int code = Math.Max(0, resistance - Math.Min(maxResistance, MaxResistCap));
+        return OvercapFormula is { } f ? f(resistance, maxResistance, code) : code;
+    }
 
     /// <summary>The damage left after a resistance, rounded to the nearest point.</summary>
     public static int Mitigate(int damage, int resistance, int maxResistance = DefaultMaxResistance)
@@ -155,8 +167,8 @@ public static class DamageModel
     /// damage. The caller rounds the final total once, not the components.</summary>
     public static double MitigateBy(double damage, int effectiveResistance)
     {
-        if (damage <= 0) return 0;
-        return Math.Max(0, damage * (100.0 - effectiveResistance) / 100.0);
+        double code = damage <= 0 ? 0 : Math.Max(0, damage * (100.0 - effectiveResistance) / 100.0);
+        return ResistanceMitigatedFormula is { } f ? f(damage, effectiveResistance, code) : code;
     }
 
     /// <summary>Path of Building's <c>BlockChanceCap</c>: block chance cannot exceed 90%.</summary>
@@ -174,7 +186,8 @@ public static class DamageModel
     public static double EffectiveBlockChance(int chance, bool lucky = false, bool unlucky = false)
     {
         double p = Math.Clamp(chance, 0, BlockChanceCap) / 100.0;
-        return lucky == unlucky ? p * 100 : lucky ? (1 - (1 - p) * (1 - p)) * 100 : p * p * 100;
+        double code = lucky == unlucky ? p * 100 : lucky ? (1 - (1 - p) * (1 - p)) * 100 : p * p * 100;
+        return EffectiveBlockFormula is { } f ? f(chance, lucky, unlucky, code) : code;
     }
 
     /// <summary>

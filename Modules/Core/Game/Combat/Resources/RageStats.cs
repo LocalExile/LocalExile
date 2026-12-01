@@ -65,6 +65,7 @@ public static class RageStats
     // and the native panel then floors it to 114. Promote before adding, including saturated effective Rage.
     public static DamagePacket ApplyAttack(DamagePacket hit, Func<uint, int> get)
     {
+        if (get(Stat.RageGrantsSpellDamageInstead) != 0) return hit;
         int percent = get(Stat.AttackDamagePlusPctFinalFromRage);
         if (percent == 0) return hit;
         double numerator = Math.Max(0, 100.0 + percent);

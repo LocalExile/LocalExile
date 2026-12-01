@@ -306,7 +306,9 @@ public static partial class Game
         GolemAdd(values, Stat.EnemyPhysReductionPctPenaltyVsHit, Get(Stat.MinionsAttacksOverwhelmPctPhysicalDamageReduction));
         // "Minions have X% increased Damage over Time Multiplier": the id carries the
         // minion prefix in the middle, so the strip above never reaches it.
-        GolemAdd(values, Stat.DotMultiplierPlus, Get(Stat.BaseMinionDotMultiplierPlus));
+        GolemAdd(values, Stat.DotMultiplierPlus, Get(Stat.BaseMinionDotMultiplierPlus)
+            + Math.Min(30, Get(Stat.MinionDamageOverTimeMultiplierPlusPerMinionAbyssJewelUpToPlus30)
+                * Math.Max(0, Get(Stat.NumberOfMinionAbyssJewels))));
         GolemAdd(values, Stat.WitheredOnHitFor2SecondsPctChance, Get(Stat.MinionsHavePctChanceToInflictWitherOnHit));
         int ashChance = golem.Definition.Kind switch
         {

@@ -178,7 +178,8 @@ public static class PlayerHitDamage
         // Black Zenith is hit damage only. Ailments resolve independently from the unscaled raw skill damage.
         if (get(Stat.UniqueEbbAndFlowSupportHitDamagePlusPctFinal) is int zenithMore and not 0)
             result = result.Scale(Math.Max(0, 1 + zenithMore / 100d));
-        double final = (spell ? 1 : charges) * DamageStats.ElementalMore(get(Stat.EnfeebleDamagePlusPctFinal));
+        double final = (spell ? 1 : charges) * DamageStats.ElementalMore(get(Stat.EnfeebleDamagePlusPctFinal))
+            * DamageStats.ElementalMore(get(Stat.MapPlayersDamagePlusPctFinalPerEquippedItem));
         return final == 1 ? result : result.Scale(final);
     }
 
@@ -191,6 +192,8 @@ public static class PlayerHitDamage
         * Math.Max(0, 1 + get(Stat.SpellDamagePlusPctFinalFromArcaneSurge) / 100.0)
         // Pain Attunement: "30% more Spell Damage when on Low Life".
         * (get(Stat.KeystonePainAttunement) != 0 && get(Stat.OnLowLife) != 0 ? 1.3 : 1)
+        // Ravenous Passion: "Rage grants Spell Damage instead of Attack Damage".
+        * (get(Stat.RageGrantsSpellDamageInstead) != 0 ? Math.Max(0, 1 + get(Stat.AttackDamagePlusPctFinalFromRage) / 100.0) : 1)
         * ((history & DamageTypeHistory.Lightning) != 0
             ? Math.Max(0, 1 + get(Stat.WrathAuraSpellLightningDamagePlusPctFinal) / 100.0) : 1);
 

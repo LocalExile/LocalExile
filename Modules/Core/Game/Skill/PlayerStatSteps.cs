@@ -117,8 +117,16 @@ public static partial class Game
                 AddTo(stats, Stat.MapPlayersSkillAreaOfEffectPlusPctFinal, map.Get(Stat.MapPlayersSkillAreaOfEffectPlusPctFinal));
                 AddTo(stats, Stat.MapPlayerMaximumLeechRatePlusPct, map.Get(Stat.MapPlayerMaximumLeechRatePlusPct));
                 AddTo(stats, Stat.BuffTimePassedPlusPctOnlyBuffCategory, map.Get(Stat.MapPlayerBuffTimePassedPlusPctOnlyBuffCategory));
+                if (map.Get(Stat.MapPlayersDamagePlusPctFinalPerEquippedItem) is int mapDmgPerItem and not 0)
+                    AddTo(stats, Stat.MapPlayersDamagePlusPctFinalPerEquippedItem,
+                        (long)mapDmgPerItem * ItemsOf(player).EquipmentSnapshot().Count);
                 if (map.Get(Stat.MapPlayerActionSpeedPlusPctPerRecentSkillUse) != 0)
                     MarkLaterStep(player, PlayerStatStep.TailCritical);
+            }
+            if (GetIn(stats, Stat.GainPlusPctPhysicalDamageAsRandomElementIfCastElementalWeaknessInPast10Seconds) is int elemWeakGain and > 0)
+            {
+                int slot = (int)(((long)Math.Floor(now / 10d) % 3 + 3) % 3);
+                AddTo(stats, RandomPhysicalGain[slot], elemWeakGain);
             }
             // Their "recently" conditions change by themselves when an event ages out of its window.
             // With the fx tables on, their modifier row (fx_modifiers, event used_travel_skill) counts this line instead.
@@ -164,7 +172,7 @@ public static partial class Game
                 && player.RecentEvents.Happened(StatConditions.ConsumedCorpse, now))
                 AddTo(stats, SkillArea.BaseIncreased, corpseArea);
             AddPlayerNecromancerCorpseAuras(player, stats, now);
-            DynamicScalingStats.ApplyElementalConflux(stats);
+            DynamicScalingStats.ApplyElementalConflux(stats, now);
             if (DynamicScalingStats.ApplyCorpseStats(player, stats, now)) StatsChangeIn(0.5);
             if (GetIn(stats, Stat.LifeRegenerationPctPerMinuteIfPlayerMinionDiedRecently) is int minionDiedRegen and not 0
                 && player.RecentEvents.Happened(StatConditions.OwnedMinionDied, now))
@@ -470,6 +478,14 @@ public static partial class Game
             {
                 AddTo(stats, Stat.PhysicalDamagePctToConvertToChaos, 100);
                 AddTo(stats, Stat.WitheredOnHitFor2SecondsPctChance, 25);
+                if (GetIn(stats, Stat.AbyssalGazeMinionAbyssJewelsNeeded) is int minionNeed and > 0
+                    && GetIn(stats, Stat.NumberOfMinionAbyssJewels) >= minionNeed)
+                {
+                    AddTo(stats, Stat.ReduceEnemyChaosResistancePct,
+                        GetIn(stats, Stat.AbyssalGazeUnholyMightOnYouPenetrateEnemyChaosResistancePctIfEnoughMinionAbyssJewels));
+                    AddTo(stats, Stat.WitheredEffectPlusPct,
+                        GetIn(stats, Stat.AbyssalGazeUnholyMightOnYouWitheredEffectPlusPctIfEnoughMinionAbyssJewels));
+                }
             }
             ApplyWiseOak(stats, running);
             if (player.FlaskGrounds.Consecrated
@@ -516,10 +532,27 @@ public static partial class Game
                 AddTo(stats, Stat.EnergyShieldRecoveryRatePlusPct, stoppedDotRec);
                 StatsChangeIn(player.LastStoppedTakingDotAt + RecentEvents.WindowSeconds - statsAt + 1e-6);
             }
+            if (Get(Stat.LifeRegenerationPerMinutePctPerAilmentAffectingYou) is int regenPerAilment and not 0)
+            {
+                var elem = player.ElementalAilments.Snapshot(statsAt);
+                var inc = player.IncomingAilments.Snapshot(statsAt);
+                int ailmentCount = (elem.Ignite ? 1 : 0) + (elem.Chill > 0 ? 1 : 0) + (elem.Freeze ? 1 : 0)
+                    + (elem.Shock > 0 ? 1 : 0) + (inc.Bleeding ? 1 : 0) + (inc.Poisons > 0 ? 1 : 0)
+                    + (player.RuleAilments.Magnitude((int)AlternateKind.Scorch, statsAt) > 0 ? 1 : 0)
+                    + (player.RuleAilments.Magnitude((int)AlternateKind.Brittle, statsAt) > 0 ? 1 : 0)
+                    + (player.RuleAilments.Magnitude((int)AlternateKind.Sap, statsAt) > 0 ? 1 : 0);
+                if (ailmentCount > 0)
+                    AddTo(stats, Stat.LifeRegenerationRatePerMinutePct, (long)regenPerAilment * ailmentCount);
+            }
             bool moving = player.Walk.Moving(statsAt);
             var recovery = PanelStats.WhileMoving(Get, moving);
             if (Stat.EvasionRating is var evasionKey)
-                stats[evasionKey] = PlayerEvasion(player, statsAt, stats);
+            {
+                int evasion = PlayerEvasion(player, statsAt, stats);
+                stats[evasionKey] = evasion;
+                if (Get(Stat.EvasionRatingPctAsLifeRegenerationPerMinuteDuringFocus) is int evaFocusRegen and > 0)
+                    AddTo(stats, Stat.BaseLifeRegenerationRatePerMinute, (long)evasion * evaFocusRegen / 100);
+            }
             WithLeechConditions(player, stats);
             // The low-life flag the damage pipeline reads (Pain Attunement's "30% more Spell Damage when on Low Life"), kept
             // here with the other live state flags so it cannot go stale with the cached stat head.

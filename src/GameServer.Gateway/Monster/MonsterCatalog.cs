@@ -294,6 +294,32 @@ public sealed class MonsterCatalog
     public int? BaseEvasion(int level) =>
         _life is { } t && level >= 1 && level <= t.Levels.Count ? t.Levels[level - 1].Evasion : null;
 
+    public static Func<int, int, int, int, int>? BaseEvasionFormula;
+    public static Func<int, int, int, int>? BaseArmourFormula;
+    public static Func<long, int, int, int, int>? BaseEnergyShieldFormula;
+
+    public static int ComputeBaseEvasion(int baseEvasion, int evasiveEvasion, int pct)
+    {
+        int code = pct <= 0 ? baseEvasion
+            : pct == 50 ? evasiveEvasion
+            : Math.Max(0, baseEvasion + (int)((long)(evasiveEvasion - baseEvasion) * pct / 50));
+        return BaseEvasionFormula is { } f ? f(baseEvasion, evasiveEvasion, pct, code) : code;
+    }
+
+    public static int ComputeBaseArmour(int levelArmour, int pct)
+    {
+        int code = pct <= 0 ? 0 : (int)Math.Clamp((long)levelArmour * pct / 100, 0, int.MaxValue);
+        return BaseArmourFormula is { } f ? f(levelArmour, pct, code) : code;
+    }
+
+    public static int ComputeBaseEnergyShield(long baseLife, int esRatio, int pct)
+    {
+        if (baseLife <= 0 || pct <= 0) return BaseEnergyShieldFormula is { } f0 ? f0(baseLife, esRatio, pct, 0) : 0;
+        long ratio = baseLife * esRatio / 100;
+        int code = (int)Math.Clamp(ratio * pct / 100, 0, int.MaxValue);
+        return BaseEnergyShieldFormula is { } f ? f(baseLife, esRatio, pct, code) : code;
+    }
+
     /// <summary>A variety's evasion rating at this level: interpolates/extrapolates from DefaultMonsterStats `Evasion`
     /// (MonsterTypes.Evasion = 0) through `EvasiveEvasion` (MonsterTypes.Evasion = 50), matching Game.exe 0x141e7813b.</summary>
     public int? BaseEvasion(Variety? variety, int level)
@@ -301,10 +327,7 @@ public sealed class MonsterCatalog
         if (_life is not { } t || level < 1 || level > t.Levels.Count) return null;
         var row = t.Levels[level - 1];
         if (variety is null || variety.MonsterType < 0 || variety.MonsterType >= t.Types.Count) return row.Evasion;
-        int pct = t.Types[variety.MonsterType].Evasion;
-        if (pct <= 0) return row.Evasion;
-        if (pct == 50) return row.EvasiveEvasion;
-        return Math.Max(0, row.Evasion + (int)((long)(row.EvasiveEvasion - row.Evasion) * pct / 50));
+        return ComputeBaseEvasion(row.Evasion, row.EvasiveEvasion, t.Types[variety.MonsterType].Evasion);
     }
 
     /// <summary>The evasion of an evasive (high-dexterity) monster at this level: DefaultMonsterStats `EvasiveEvasion`.
@@ -318,8 +341,7 @@ public sealed class MonsterCatalog
     {
         if (_life is not { } t || level < 1 || level > t.Levels.Count) return null;
         if (variety is null || variety.MonsterType < 0 || variety.MonsterType >= t.Types.Count) return 0;
-        int pct = t.Types[variety.MonsterType].Armour;
-        return pct <= 0 ? 0 : (int)Math.Clamp((long)t.Levels[level - 1].Armour * pct / 100, 0, int.MaxValue);
+        return ComputeBaseArmour(t.Levels[level - 1].Armour, t.Types[variety.MonsterType].Armour);
     }
 
     /// <summary>A variety's base energy shield at this level: ((baseLife × GameConstants.EnergyShieldRatioOfLife / 100)
@@ -328,10 +350,7 @@ public sealed class MonsterCatalog
     {
         if (_life is not { } t || level < 1 || level > t.Levels.Count) return null;
         if (variety is null || baseLife <= 0 || variety.MonsterType < 0 || variety.MonsterType >= t.Types.Count) return 0;
-        int pct = t.Types[variety.MonsterType].EnergyShield;
-        if (pct <= 0) return 0;
-        long ratio = baseLife * t.EnergyShieldRatioOfLife / 100;
-        return (int)Math.Clamp(ratio * pct / 100, 0, int.MaxValue);
+        return ComputeBaseEnergyShield(baseLife, t.EnergyShieldRatioOfLife, t.Types[variety.MonsterType].EnergyShield);
     }
 
     /// <summary>A variety's ailment threshold for a monster with <paramref name="maxLife"/>: scales <paramref name="maxLife"/>

@@ -115,7 +115,8 @@ public static class AilmentPanelStats
         var rows = new List<(uint, int)>();
         var paths = conversion.Trace(raw).ToList();
         double more = ChargeEffects.DamageMore(get, context.Spell, ailment: true)
-            * DamageStats.ElementalMore(get(Stat.EnfeebleDamagePlusPctFinal));
+            * DamageStats.ElementalMore(get(Stat.EnfeebleDamagePlusPctFinal))
+            * DamageStats.ElementalMore(get(Stat.MapPlayersDamagePlusPctFinalPerEquippedItem));
         void Add(string ailment, DamageType ailmentType, DamageType[] sources, int percent, bool chaosOnly = false)
         {
             foreach (bool critical in new[] { false, true })

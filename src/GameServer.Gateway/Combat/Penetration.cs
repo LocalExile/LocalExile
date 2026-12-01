@@ -84,7 +84,10 @@ public static class Penetration
         long WithWeapon(int element) => !withWeapon ? 0
             : Get(ElementStats[element].Weapons) + Get(Stat.ReduceEnemyElementalResistanceWithWeaponsPct);
         int Element(int element) => elementalBlocked ? 0 : Project(General(element) + AttackOnly(element)
-            + WithWeapon(element) + Local(ElementStats[element].Local) + Local(Stat.LocalElementalPenetrationPct));
+            + WithWeapon(element) + Local(ElementStats[element].Local) + Local(Stat.LocalElementalPenetrationPct)
+            + (element == 2 && (skill?.ContainsKey(Stat.DisplayManabondLength) == true
+                || (skill?.GetValueOrDefault(Stat.ManabondLightningPenetrationPctWhileOnLowMana) ?? 0) != 0)
+                ? Get(Stat.ManabondLightningPenetrationPctWhileOnLowMana) : 0));
         return new PerType(
             Element(0), Element(1), Element(2),
             Project(Get(Stat.ReduceEnemyChaosResistancePct) + Local(Stat.LocalChaosPenetrationPct)

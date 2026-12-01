@@ -87,9 +87,10 @@ public sealed class MonsterIgnites
                 + (attackHand ? get(Stat.AttackIgniteChancePct) : 0)
                 + (tinctureWeapon ? get(Stat.ChanceToIgnitePctWithTincturedWeapons) : 0)
                 + (get(Stat.AlwaysIgnite) != 0 || get(Stat.LocalHitsAlwaysInflictElementalAilments) != 0 ? 100 : 0);
-            double seconds = Ailments.IgniteDurationSeconds
-                * Math.Max(0, 1 + ((double)get(Stat.IgniteDurationPlusPct) + get(Stat.BaseAllAilmentDurationPlusPct) + additionalDurationPct
-                    + (tinctureWeapon ? get(Stat.ElementalAilmentDurationPlusPctWithTincturedWeapons) : 0)) / 100) / faster
+            double baseDuration = Ailments.IgniteDurationSeconds;
+            double incDuration = (double)get(Stat.IgniteDurationPlusPct) + get(Stat.BaseAllAilmentDurationPlusPct) + additionalDurationPct
+                + (tinctureWeapon ? get(Stat.ElementalAilmentDurationPlusPctWithTincturedWeapons) : 0);
+            double seconds = BaseSeconds(baseDuration, incDuration) / faster
                 * DurationMultiplier(get);
             return new((int)Math.Clamp(chance, 0, 100), Row("minimum", "non_critical"), Row("maximum", "non_critical"),
                 Row("minimum", "critical"), Row("maximum", "critical"), seconds,
@@ -107,22 +108,46 @@ public sealed class MonsterIgnites
         }
     }
 
+    /// <summary>Formula hooks set by <see cref="QuantityHooks"/> from <c>fx_quantities</c>.</summary>
+    public static Func<double, double, double, double>? BaseSecondsFormula;
+    public static Func<double, double, double>? FasterFormula;
+    public static Func<int, double, double>? SelfDurationFormula;
+    public static Func<int, double, double>? DurationMultiplierFormula;
+
+    public static double BaseSeconds(double baseSeconds, double increasedPct)
+    {
+        double code = baseSeconds * Math.Max(0, 1 + increasedPct / 100.0);
+        return BaseSecondsFormula is { } f ? f(baseSeconds, increasedPct, code) : code;
+    }
+
     /// <summary>The "deal damage faster" factor of the attacker's ignites (1 without one).</summary>
     public static double Faster(Func<uint, int> get) => Faster(get, attack: false);
 
-    static double Faster(Func<uint, int> get, bool attack) =>
-        Math.Max(0, 1 + ((double)get(Stat.FasterBurnPct) + get(Stat.DamagingAilmentsDealDamagePlusPctFaster)
-            + (attack ? get(Stat.FasterBurnFromAttacksPct) : 0)) / 100.0);
+    static double Faster(Func<uint, int> get, bool attack)
+    {
+        double raw = (double)get(Stat.FasterBurnPct) + get(Stat.DamagingAilmentsDealDamagePlusPctFaster)
+            + (attack ? get(Stat.FasterBurnFromAttacksPct) : 0);
+        double code = Math.Max(0, 1 + raw / 100.0);
+        return FasterFormula is { } f ? f(raw, code) : code;
+    }
 
     /// <summary>The target's base_self_ignite_duration_-% (Fire and Ignite Resistant) on an ignite's duration.</summary>
-    public static double SelfDuration(Func<uint, int> target) =>
-        Math.Max(0, 1 - target(Stat.BaseSelfIgniteDurationMinusPct) / 100.0);
+    public static double SelfDuration(Func<uint, int> target)
+    {
+        int minus = target(Stat.BaseSelfIgniteDurationMinusPct);
+        double code = Math.Max(0, 1 - minus / 100.0);
+        return SelfDurationFormula is { } f ? f(minus, code) : code;
+    }
 
     /// <summary>Sadism's "Supported Skills have 70% less Duration" on their damaging ailments
     /// (support_faster_ailments_ailment_duration_+%_final). Its "deal damage faster" stat alone shortens the duration
     /// proportionally and raises the damage per second, so without this the ailment's total damage would not fall.</summary>
-    public static double DurationMultiplier(Func<uint, int> get) =>
-        Math.Max(0, 1 + get(Stat.SupportFasterAilmentsAilmentDurationPlusPctFinal) / 100.0);
+    public static double DurationMultiplier(Func<uint, int> get)
+    {
+        int more = get(Stat.SupportFasterAilmentsAilmentDurationPlusPctFinal);
+        double code = Math.Max(0, 1 + more / 100.0);
+        return DurationMultiplierFormula is { } f ? f(more, code) : code;
+    }
 
     // Spread: its proliferation radius in cells (0: it does not spread). Proliferated: the copy another monster's
     // spreading ignite puts on this one, set again every AI tick (<see cref="Proliferated"/>).

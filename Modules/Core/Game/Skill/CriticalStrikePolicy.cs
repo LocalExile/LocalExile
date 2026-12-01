@@ -12,19 +12,28 @@ public static class CriticalStrikePolicy
         LowLife.Is(currentLife, maximumLife, LowLife.Threshold(thresholdOverride, thresholdPercent), countsAsLowLife);
 
     public static int ExtraRolls(long ordinary, long lowLife, bool onLowLife, long focus = 0,
-        bool focused = false, bool sharpAndBrittle = false) => (int)Math.Clamp(
+        bool focused = false, bool sharpAndBrittle = false, bool extremeLuck = false)
+    {
+        int rolls = (int)Math.Clamp(
             ordinary + (onLowLife ? lowLife : 0L) + (focused ? focus : 0L) + (sharpAndBrittle ? 1L : 0L), -1, 1);
+        return extremeLuck ? rolls * 2 : rolls;
+    }
 
     /// <summary>Retain the existing normal critical draw (chance &gt; 0, Next(10000)); a lucky/unlucky policy adds
-    /// one draw after that original draw. This local ordering preserves the zero-extra-roll path, and is not a
-    /// claim about the official server's RNG sequence. Both draws occur even when the first decides the result.</summary>
+    /// one draw after that original draw (two with Azadi Crest's extreme luck). This local ordering preserves the
+    /// zero-extra-roll path, and is not a claim about the official server's RNG sequence.</summary>
     public static bool Roll(int chancePerMyriad, Random random, int extraRolls)
     {
         if (chancePerMyriad <= 0) return false;
-        bool first = random.Next(10_000) < chancePerMyriad;
-        if (extraRolls == 0) return first;
-        bool second = random.Next(10_000) < chancePerMyriad;
-        return extraRolls > 0 ? first || second : first && second;
+        bool result = random.Next(10_000) < chancePerMyriad;
+        if (extraRolls == 0) return result;
+        int draws = Math.Abs(extraRolls);
+        for (int i = 0; i < draws; i++)
+        {
+            bool next = random.Next(10_000) < chancePerMyriad;
+            result = extraRolls > 0 ? result || next : result && next;
+        }
+        return result;
     }
 
     /// <summary>Expected damage per attempted hit before target mitigation. Attack accuracy weights both landing
@@ -32,9 +41,7 @@ public static class CriticalStrikePolicy
     /// The caller supplies zero critical chance when critical strikes are prohibited.</summary>
     public static double DamageFactor(int chancePerMyriad, int multiplier, int extraRolls = 0, int hitChance = 100)
     {
-        double chance = Math.Clamp(chancePerMyriad, 0, 10_000) / 10_000.0;
-        if (extraRolls > 0) chance = 1 - (1 - chance) * (1 - chance);
-        else if (extraRolls < 0) chance *= chance;
+        double chance = LuckyChance(chancePerMyriad, extraRolls);
         double landed = Math.Clamp(hitChance, 0, 100) / 100.0;
         chance *= landed;
         return landed * (1 - chance + chance * Math.Max(0, multiplier) / 100.0);
@@ -63,8 +70,8 @@ public static class CriticalStrikePolicy
     static double LuckyChance(int chancePerMyriad, int extraRolls)
     {
         double chance = Math.Clamp(chancePerMyriad, 0, 10_000) / 10_000.0;
-        if (extraRolls > 0) chance = 1 - (1 - chance) * (1 - chance);
-        else if (extraRolls < 0) chance *= chance;
+        if (extraRolls > 0) chance = 1 - Math.Pow(1 - chance, 1 + extraRolls);
+        else if (extraRolls < 0) chance = Math.Pow(chance, 1 - extraRolls);
         return chance;
     }
 

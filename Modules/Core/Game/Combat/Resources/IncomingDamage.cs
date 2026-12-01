@@ -358,6 +358,16 @@ public static partial class Game
             if (warcryRecoup != 0 && player.RecentEvents.Happened(StatConditions.UsedWarcry, at))
                 manaRecoup = ActorScale.Saturate((long)manaRecoup + warcryRecoup);
             state.Mana.Hit(at, recoupable, manaRecoup, ManaRecoupSeconds(Get), ManaRecoupRate(Get));
+            int leechTakenPermyriad = Get(Stat.LocalFlaskLifeLeechOnDamageTakenPctPermyriadDuringFlaskEffect);
+            if (leechTakenPermyriad > 0 && recoupable > 0)
+            {
+                var leech = LeechOf(player);
+                leech.HitWithWeapon(at, (recoupable * (leechTakenPermyriad / 10_000d), 0, 0),
+                    player.PlayerLife >= LifeCap(player),
+                    player.PlayerMana >= UnreservedMana(player),
+                    player.EnergyShield.Current >= player.EnergyShield.Maximum,
+                    attack: false, melee: false, weaponLifeInstant: false, weaponInstantPercent: 0);
+            }
             int delayedPct = Get(Stat.FourSecondsAfterBeingHitLoseLifeEqualToXPctOfHit);
             long delayed = recoupable * (long)delayedPct / 100;
             if (delayed > 0) state.DelayedHitLifeLoss.Enqueue((uint)Math.Min(uint.MaxValue, delayed), at + 4);

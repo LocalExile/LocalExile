@@ -536,6 +536,9 @@ public static partial class Game
         extra += ArcaneWakeActionSpeedPct(player, now);
         int mapSpeed = MapSkillActionSpeedPerUse(player);
         if (mapSpeed != 0) extra += (double)mapSpeed * player.RecentEvents.Amount(StatConditions.UsedSkill, now);
+        if ((MapModsOf(player)?.Get(Stat.MapPlayersActionSpeedPlusPctWhileChilled) ?? 0) is int chilledSpeed and not 0
+            && player.ElementalAilments.Snapshot(now).Chill > 0)
+            extra += chilledSpeed;
         bool unaffectedByTc = get(Stat.UnaffectedByTemporalChains) != 0
             || get(Stat.VirtualUnaffectedByTemporalChains) != 0
             || get(Stat.UnaffectedByCurses) != 0

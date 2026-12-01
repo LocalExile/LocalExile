@@ -241,11 +241,33 @@ public static partial class Game
     public static double PlacedThrowSeconds(Func<uint, int> get, bool mine, int frenzyCharges = 0) =>
         PlacedThrowSeconds(get, mine, frenzyCharges, 0);
 
+    static readonly string[] PlacedThrowInputs = ["base_seconds", "speed"];
+    static (int Version, double TrapBase, double MineBase, Formula? Throw) _placedThrowFormulas = (-1, .5, .3, null);
+    static (int Version, double TrapBase, double MineBase, Formula? Throw) PlacedThrowFormulas()
+    {
+        var cached = _placedThrowFormulas;
+        int version = Quantities.Version;
+        if (cached.Version == version) return cached;
+        cached = (version,
+            Quantities.Constant("trap_base_throw_seconds", .5),
+            Quantities.Constant("mine_base_throw_seconds", .3),
+            Quantities.For("placed_throw_seconds", PlacedThrowInputs, inDoubles: true));
+        _placedThrowFormulas = cached;
+        return cached;
+    }
+
+    public static double PlacedThrowTime(double baseSeconds, double speed)
+    {
+        double code = baseSeconds / Math.Max(.01, speed);
+        return PlacedThrowFormulas().Throw is { } f ? Quantities.RunDouble(f, code, [baseSeconds, speed]) : code;
+    }
+
     static double PlacedThrowSeconds(Func<uint, int> get, bool mine, int frenzyCharges, int weaponSpeed)
     {
         double speed = Math.Max(0, 1 + PlacedThrowIncrease(get, mine, frenzyCharges, weaponSpeed) / 100d);
         foreach (uint stat in mine ? MineThrowFinal : TrapThrowFinal) speed *= Math.Max(0, 1 + get(stat) / 100d);
-        return (mine ? .3 : .5) / Math.Max(.01, speed);
+        var f = PlacedThrowFormulas();
+        return PlacedThrowTime(mine ? f.MineBase : f.TrapBase, speed);
     }
 
     static double PlacedThrowActionSeconds(Player player, int effect, Func<uint, int> get, bool mine)

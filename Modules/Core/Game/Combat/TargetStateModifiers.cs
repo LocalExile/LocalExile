@@ -288,6 +288,7 @@ public static class TargetStateModifiers
         || get(Stat.ProjectileDamagePlusPctVsChainedEnemy) != 0
         || get(Stat.GladiatorDamageVsRareUniqueEnemiesPlusPctFinalPerSecondInYourPresenceUpTo100Pct) != 0
         || get(Stat.GladiatorDamageVsRareUniqueEnemiesPlusPctFinalPer2SecondsInYourPresenceUpTo50Pct) != 0
+        || get(Stat.AbyssalGazeIntimidateYouApplyCausesAttackDamageTakenPlusPctIfEnoughMeleeAbyssJewels) != 0
         || get(Stat.LightningDamagePctToAddAsColdVsChilledEnemies) != 0
         || get(Stat.MinimumAddedColdDamageVsChilledEnemies) != 0
         || get(Stat.MaximumAddedColdDamageVsChilledEnemies) != 0
@@ -405,6 +406,15 @@ public static class TargetStateModifiers
             int per2s = Sum(Stat.GladiatorDamageVsRareUniqueEnemiesPlusPctFinalPer2SecondsInYourPresenceUpTo50Pct);
             if (per2s > 0)
                 generalMorePct = ActorScale.Saturate((long)generalMorePct + Math.Min(50L, (long)per2s * (state.PresenceSeconds / 2)));
+        }
+
+        if (state.Intimidated && context.Attack
+            && Sum(Stat.AbyssalGazeMeleeAbyssJewelsNeeded) is > 0 and var meleeNeeded
+            && Sum(Stat.NumberOfMeleeAbyssJewels) >= meleeNeeded)
+        {
+            int taken = Sum(Stat.AbyssalGazeIntimidateYouApplyCausesAttackDamageTakenPlusPctIfEnoughMeleeAbyssJewels);
+            if (taken != 0)
+                generalMorePct = ActorScale.Saturate((long)generalMorePct + taken);
         }
 
         // 2. Conditional Gain-as-Extra (ColdAsExtraFire is handled by TargetDamage.ContactDamage)

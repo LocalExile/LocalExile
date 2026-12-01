@@ -11,7 +11,34 @@ public static partial class Game
         && !Has(player, Stat.ImmuneToBleeding);
 
     /// <summary>The wiki's Bleeding: a moving enemy takes 200% more damage from it (the trial spike traps' bleed too).</summary>
-    public const double BleedMovingMore = 3;
+    public static double BleedMovingMore => BleedFormulas().MovingMore;
+
+    static readonly string[] BleedBaseDurInputs = ["base_seconds", "increased"], BleedFasterInputs = ["faster"];
+    static (int Version, double MovingMore, Formula? BaseDur, Formula? Faster) _bleedFormulas = (-1, 3, null, null);
+    static (int Version, double MovingMore, Formula? BaseDur, Formula? Faster) BleedFormulas()
+    {
+        var cached = _bleedFormulas;
+        int version = Quantities.Version;
+        if (cached.Version == version) return cached;
+        cached = (version,
+            Quantities.Constant("bleed_moving_multiplier", 3),
+            Quantities.For("bleed_base_duration_seconds", BleedBaseDurInputs, inDoubles: true),
+            Quantities.For("bleed_faster_multiplier", BleedFasterInputs, inDoubles: true));
+        _bleedFormulas = cached;
+        return cached;
+    }
+
+    public static double BleedBaseSeconds(double baseSeconds, double increasedPct)
+    {
+        double code = baseSeconds * Math.Max(0, 1 + increasedPct / 100.0);
+        return BleedFormulas().BaseDur is { } f ? Quantities.RunDouble(f, code, [baseSeconds, increasedPct]) : code;
+    }
+
+    public static double BleedFasterMultiplier(double fasterPct)
+    {
+        double code = Math.Max(0, 1 + fasterPct / 100.0);
+        return BleedFormulas().Faster is { } f ? Quantities.RunDouble(f, code, [fasterPct]) : code;
+    }
 
     /// <summary>Crimson Dance: "You can inflict Bleeding on an Enemy up to 8 times" (ReminderTextKeystoneCrimsonDance).</summary>
     public const int CrimsonDanceStacks = 8;
@@ -49,7 +76,7 @@ public static partial class Game
                 NeverFromCrit: neverFromCrit)
             : MonsterIgnites.Settings.None;
         if (get(Stat.CannotCauseBleeding) != 0 || get(Stat.NeverDamagingAilments) != 0) return AggravateOnlyOrNone();
-        double faster = Math.Max(0, 1 + ((double)get(Stat.FasterBleedPct) + get(Stat.DamagingAilmentsDealDamagePlusPctFaster)) / 100.0);
+        double faster = BleedFasterMultiplier((double)get(Stat.FasterBleedPct) + get(Stat.DamagingAilmentsDealDamagePlusPctFaster));
         if (faster <= 0) return AggravateOnlyOrNone();
         var r = rows.ToDictionary(x => x.Stat, x => x.Value);
         double Row(string bound, string kind) =>
@@ -73,10 +100,10 @@ public static partial class Game
             ? SkillDurationModifiers.Seconds(get(Stat.BaseSkillEffectDuration), _ => 0, get,
                 bow ? SkillDurationModifiers.Kinds.Bow : SkillDurationModifiers.Kinds.None)
             : Ailments.BleedDurationSeconds;
-        double seconds = baseSeconds * Math.Max(0, 1 + ((double)get(Stat.BleedDurationPlusPct)
+        double seconds = BleedBaseSeconds(baseSeconds, (double)get(Stat.BleedDurationPlusPct)
             + get(Stat.BaseBleedDurationPlusPct) + get(Stat.BaseAllAilmentDurationPlusPct)
             + UnappliedAilmentDurationPct(player, StatConditions.BledEnemy, get)
-            + (bow ? get(Stat.StatusAilmentsYouInflictDurationPlusPctWithBows) : 0)) / 100) / faster
+            + (bow ? get(Stat.StatusAilmentsYouInflictDurationPlusPctWithBows) : 0)) / faster
             * MonsterIgnites.DurationMultiplier(get);
         // Rupture Support: a critical strike of the supported skill that inflicts bleeding also ruptures the target.
         int rupture = get(Stat.CriticalStrikesThatInflictBleedingAlsoRupture) != 0

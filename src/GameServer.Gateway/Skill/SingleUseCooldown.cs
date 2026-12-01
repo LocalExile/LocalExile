@@ -2,7 +2,16 @@
 /// consumes base-time units at RecoveryRate; it must not receive a pre-divided cooldown.</summary>
 public readonly record struct SingleUseCooldown(int BaseMilliseconds, int RecoveryPercent, int Uses = 1, int? SharedGroup = null)
 {
-    public double RecoveryRate => Math.Max(0, 1 + RecoveryPercent / 100.0);
+    public static Func<int, double, double>? RecoveryRateFormula;
+
+    public double RecoveryRate
+    {
+        get
+        {
+            double code = Math.Max(0, 1 + RecoveryPercent / 100.0);
+            return RecoveryRateFormula is { } f ? f(RecoveryPercent, code) : code;
+        }
+    }
 
     public static SingleUseCooldown? ForSkill(SkillCatalog skills, StatCatalog catalog, int effect, int level,
         IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int> own)
