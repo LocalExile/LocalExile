@@ -22,6 +22,8 @@ public sealed class IncomingDamagingAilments
     // ignite start in PlayerElementalAilments). NegativeInfinity while none has landed.
     double latestStart = double.NegativeInfinity;
     public double LatestStart => latestStart;
+    /// <summary>The Physical bleeding damage the last Advance dealt (a chaos bleed counts as poison).</summary>
+    public int LastBleedTaken { get; private set; }
     long bleedRevision, poisonRevision;
 
     public bool Bleeding(double now) => bleeds.Any(b => Active(b.From, b.Until, now));
@@ -185,6 +187,7 @@ public sealed class IncomingDamagingAilments
         DamageTakenWindow physicalDamageTime, double dotTakenFactor = 1,
         Func<int, double, int>? damageChaos = null, bool inCausticCloud = false)
     {
+        LastBleedTaken = 0;
         Reconcile(get);
         from = Math.Max(from, last);
         Prune(from);
@@ -296,6 +299,7 @@ public sealed class IncomingDamagingAilments
             poisonRaw = (int)Math.Min(int.MaxValue, (long)poisonRaw + bleedRaw);
             bleedRaw = 0;
         }
+        LastBleedTaken = Math.Max(0, bleedRaw);
         if (bleedRaw > 0)
         {
             int bleedBypass = ActorScale.Saturate((long)get(IncomingResourceDefences.BypassStat)

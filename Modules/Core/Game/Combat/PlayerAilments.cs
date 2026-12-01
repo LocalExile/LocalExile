@@ -301,6 +301,8 @@ public static partial class Game
                 bleedImmune, poisonImmune, player.Walk.MovingSeconds,
                 ref player.NonChaosDotBypassCarry, ref player.ChaosDotBypassCarry, GuardDamageOverTime(player, physical),
                 letheFactor * PlayerLifeFlaskOverTimeTakenFactor(player, Get), routePoison, inCausticCloud: player.InCausticCloud));
+            // Poison reaches GameEvents.PlayerDamageOverTime through routePoison; bleeding is dealt inside Advance.
+            GameEvents.RunPlayerDamageOverTime(player, DamageType.Physical, player.IncomingAilments.LastBleedTaken, until);
         }
         bool decayImmune = immunities.Contains(DamageType.Chaos);
         double decayFactor = letheFactor;

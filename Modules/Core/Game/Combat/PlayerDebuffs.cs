@@ -81,6 +81,22 @@ public static partial class Game
         return ReferenceEquals(set.Area, player.Layout) && set.Active.Any(d => d.Row == row && d.Until > now);
     }
 
+    /// <summary>All active debuffs currently on the player (curses deduplicated to the strongest active per row).</summary>
+    public static IReadOnlyList<PlayerDebuff> ActivePlayerDebuffs(Player player, double now)
+    {
+        if (!DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.Area, player.Layout) || set.Active.Count == 0)
+            return [];
+        var list = new List<PlayerDebuff>(set.Active.Count);
+        foreach (var d in set.Active)
+        {
+            if (d.Until <= now) continue;
+            if (IsPlayerCurseRow(d.Row) && (!set.ActiveCurses.TryGetValue(d.Row, out var active) || !ReferenceEquals(d, active)))
+                continue;
+            list.Add(d);
+        }
+        return list;
+    }
+
     static readonly IReadOnlyDictionary<ushort, KeyValuePair<string, CurseCatalog.Definition>> PlayerCurseRows =
         CurseCatalog.All.GroupBy(curse => curse.Value.Buff).ToDictionary(group => group.Key, group => group.First());
 

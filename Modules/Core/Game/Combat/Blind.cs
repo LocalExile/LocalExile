@@ -75,6 +75,9 @@ public static partial class Game
             return state.PlayerBlind.Read(now, true);
         return selfBlinded && value.Less < 20 ? (20, double.PositiveInfinity) : value;
     }
+    /// <summary>Active Blind penalty (%) and expiry time on the player.</summary>
+    public static (int Less, double Until) PlayerBlindInfo(Player player) => PlayerBlindValue(player);
+
     static int PlayerBlindPenalty(Player player, IReadOnlyDictionary<uint, int>? playerStats = null)
     {
         var stats = playerStats ?? (player.PlayerLife > 0 ? StatSourceValues(player) : null);

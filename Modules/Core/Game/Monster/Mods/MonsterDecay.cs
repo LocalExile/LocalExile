@@ -155,6 +155,12 @@ public static partial class Game
         if (state.Buff is not null) DecayIcon(player, state, now);
     }
 
+    /// <summary>Whether Decay is active on the player and when it ends.</summary>
+    public static (bool Active, double Until) PlayerDecayInfo(Player player, double now) =>
+        Decays.TryGetValue(player, out var state) && state.Damage.Burning && state.Damage.Until > now
+            ? (true, state.Damage.Until)
+            : default;
+
     public static int AdvancePlayerDecayLocked(Player player, double now, IReadOnlyDictionary<uint, int> playerStats,
         bool chaosImmune, double dotTakenFactor)
     {

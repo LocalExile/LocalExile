@@ -139,6 +139,7 @@ public static partial class Game
     {
         if (!ConvertsElementalDamageToHealing(type, stat))
         {
+            GameEvents.RunPlayerDamageOverTime(player, type, damage, now);
             int bypass = ActorScale.Saturate((long)stat(IncomingResourceDefences.BypassStat)
                 + (type == DamageType.Physical ? stat(Stat.PctPhysicalDamageBypassesEnergyShield) : 0));
             return IncomingResourceDefences.DamageOverTime(player.EnergyShield, damage, bypass, now, ref bypassCarry);
@@ -323,6 +324,7 @@ public static partial class Game
     public static int DamagePlayerChaosOverTime(Player player, int chaosDamage, double at, IReadOnlyDictionary<uint, int> playerStats)
     {
         if (chaosDamage <= 0) return 0;
+        GameEvents.RunPlayerDamageOverTime(player, GameServer.Core.World.DamageType.Chaos, chaosDamage, at);
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         bool protectsMana = Get(Stat.VirtualEnergyShieldProtectsMana) != 0 || Get(Stat.KeystoneEldritchBattery) != 0;
         int chaosBypass = Get(Stat.KeystoneDivineFlesh) != 0 ? 100 : ChaosEnergyShieldBypassPct(player, playerStats);
