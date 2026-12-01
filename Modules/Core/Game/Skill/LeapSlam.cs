@@ -53,6 +53,26 @@ public static partial class Game
 {
     public static bool IsLeapSlam(Player player, int effect) => SkillsFor(player).ActionHash(effect) == LeapSlam.Action;
 
+    // When a Leap Slam's whole attack time is over: the next Leap Slam waits for it, other attacks only for the landing.
+    sealed class LeapSlamRepeat
+    {
+        public double At = double.NegativeInfinity, Seconds;
+    }
+
+    static readonly Store<Player, LeapSlamRepeat> LeapSlamRepeats = new();
+
+    // Under the attack reservation: frees the attack timer at the landing and keeps the whole attack time for the next leap.
+    public static void ReleaseLeapSlamAttackAtLanding(Player player, double acceptedAt, LeapSlam.Use leap)
+    {
+        var repeat = LeapSlamRepeats.GetValue(player, static _ => new());
+        repeat.At = player.NextAttackAt;
+        repeat.Seconds = Math.Max(0, player.NextAttackAt - acceptedAt);
+        player.NextAttackAt = Math.Min(player.NextAttackAt, Math.Max(acceptedAt, leap.At + leap.Timing.Land));
+    }
+
+    public static bool LeapSlamRepeatReady(Player player, double at) =>
+        !LeapSlamRepeats.TryGetValue(player, out var repeat) || AttackTiming.Ready(at, repeat.At, repeat.Seconds);
+
     public static LeapSlam.Phases LeapSlamTiming(Player player, ushort skillId, int effect, double seconds)
     {
         string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
