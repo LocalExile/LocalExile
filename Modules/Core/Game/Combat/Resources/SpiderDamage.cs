@@ -58,7 +58,7 @@ public static partial class Game
 
     internal static PlacedSkills.DamageProfile SpiderDamageProfile(SpiderDamageSource source, int webs, bool blinded,
         bool ignited, bool bleeding, bool lowLife, bool maimed, bool close = false, TargetContact contact = default,
-        bool hitOnly = false, TargetStateEffects targetEffects = default, Random? random = null)
+        bool hitOnly = false, TargetStateEffects? evaluatedEffects = null, Random? random = null)
     {
         int RawStat(uint key) => source.Stats.GetValueOrDefault(key);
         bool attack = source.Attack && !source.Secondary;
@@ -66,6 +66,10 @@ public static partial class Game
         var target = TargetModifiers(RawStat, lowLife, maimed && attack, close && source.Melee && !source.Secondary,
             claw: attack && source.Claw, contact: contact);
         long increased = SpiderDamageIncrease(Get, webs) + (blinded ? Get(PlayerHitDamage.VsBlindedDamageStat) : 0) + source.ExtraIncreased;
+        var targetEffects = evaluatedEffects ?? (default(TargetStateEffects) with
+        {
+            AddedHitLightning = ignited && !source.Secondary ? StormfireFlatDamage(Get) : default,
+        });
         var raw = SpiderRawDamage(source.Raw, Get, webs, source.Effectiveness);
         if (!source.Secondary)
         {
@@ -80,8 +84,6 @@ public static partial class Game
             : raw;
         hitRaw = contact.AddedPhysical.IsZero ? hitRaw
             : hitRaw.Add(DamageType.Physical, contact.AddedPhysical.Scale(source.AddedDamageEffectiveness));
-        if (ignited && !source.Secondary && HasStormfireFlatDamage(Get))
-            hitRaw = hitRaw.Add(DamageType.Lightning, StormfireFlatDamage(Get).Scale(source.Effectiveness));
         int HitStat(uint name)
         {
             int value = TargetHitStat(name, Get(name), contact);

@@ -331,17 +331,13 @@ public static partial class Game
             CriticalProhibitedBy(playerStats, !spell, skillStats));
     }
 
-    internal static int TargetStateCriticalMultiplier(SpawnedMonster target, int multiplier,
-        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats, double now = double.NaN)
+    internal static int StunnedTargetCriticalMultiplier(SpawnedMonster target, int multiplier,
+        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats, double now)
     {
-        if (target.MaxLife == 0) return multiplier;
-        long Sum(uint key) => (long)playerStats.GetValueOrDefault(key) + (skillStats?.GetValueOrDefault(key) ?? 0);
-        long bonus = target.Life * 2 <= target.MaxLife
-            ? Sum(Stat.AssassinCriticalStrikeMultiplierPlusVsEnemiesOnLowLife)
-            : Sum(Stat.AssassinCriticalStrikeMultiplierPlusVsEnemiesNotOnLowLife);
-        if (!double.IsNaN(now) && target.FlinchUntil > now)
-            bonus += Sum(Stat.CriticalStrikeMultiplierPlusVsStunnedEnemies);
-        return bonus == 0 ? multiplier : ActorScale.Saturate((long)multiplier + bonus);
+        if (!(target.FlinchUntil > now)) return multiplier;
+        long bonus = (long)playerStats.GetValueOrDefault(Stat.CriticalStrikeMultiplierPlusVsStunnedEnemies)
+            + (skillStats?.GetValueOrDefault(Stat.CriticalStrikeMultiplierPlusVsStunnedEnemies) ?? 0);
+        return ActorScale.Saturate(multiplier + bonus);
     }
 
     static bool SwingInReach(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) target, double reach) =>
@@ -823,7 +819,7 @@ public static partial class Game
                 long weaponMultiplier = (long)AttackCriticalMultiplier(player, playerStats)
                     + ClawDaggerCriticalBonus(weapon, playerStats, ownPenetration) + criticalRoll.AmbushCritMultiplier;
                 double at = ProjectileWorldTime(player);
-                int sourceCriticalMultiplier = TargetStateCriticalMultiplier(m, CriticalMultiplierWithWeapon(
+                int sourceCriticalMultiplier = StunnedTargetCriticalMultiplier(m, CriticalMultiplierWithWeapon(
                     CriticalHitMultiplier(weaponMultiplier, playerStats, ownPenetration), m, weapon.LocalSources),
                     playerStats, ownPenetration, at);
                 int criticalMultiplier = CriticalMultiplierOn(m, sourceCriticalMultiplier, at, playerStats, ownPenetration);
@@ -1146,8 +1142,7 @@ public static partial class Game
         playerStats = WithElementalOverload(player, SkillCatalog.FirstSkillId, playerStats);
         int rating = accuracy ?? PlayerAccuracy(player, playerStats);
         // The swinging hand's rating: an off-hand swing uses its own local accuracy (accuracy-scaled added damage).
-        var hitStats = StormfireAttackHitStats(TargetHitStats(playerStats, contact), target.Ignites.IgnitedAt(at));
-        var hit = AttackHitConverted(weapon, hitStats, weapon.Melee, conversion, new(rating),
+        var hit = AttackHitConverted(weapon, TargetHitStats(playerStats, contact), weapon.Melee, conversion, new(rating),
             additionalIncreased + modifiers.HitIncrease,
             PoachersAddedPhysical(target, at).Add(MasterOfMetalAddedPhysical(playerStats, target)), tsEffects);
         if (modifiers.HitMore != 1) hit = hit.Scale(modifiers.HitMore);
@@ -5371,7 +5366,7 @@ public static partial class Game
                         var conditionalDamage = ContactDamage(player, m, hitAt, spider.Stats, spider.Local, viperStrike)
                             with { AddedPhysical = addedPhysical };
                         var woven = SpiderDamageProfile(effectiveSpider, webs, blindedAtContact, targetIgnited, bleeding,
-                            lowLife, maimed, close, conditionalDamage, targetEffects: tsEffects, random: AreaRng(player));
+                            lowLife, maimed, close, conditionalDamage, evaluatedEffects: tsEffects, random: AreaRng(player));
                         var conditionalHit = mainHandMore == 1 ? woven.Hit : woven.Hit.Scale(mainHandMore);
                         PlacedSkills.DamageProfile? offWoven = null;
                         if (sweepOffSpider is { } off)
@@ -5384,7 +5379,7 @@ public static partial class Game
                             var offEffects = TargetStateModifiers.Evaluate(in tsSnapshot, offContext, off.Stats, null, off.Local);
                             offWoven = SpiderDamageProfile(effectiveOff, webs, blindedAtContact, targetIgnited, bleeding,
                                 lowLife, maimed, close, ContactDamage(player, m, hitAt, off.Stats, off.Local, viperStrike)
-                                    with { AddedPhysical = addedPhysical }, targetEffects: offEffects, random: AreaRng(player));
+                                    with { AddedPhysical = addedPhysical }, evaluatedEffects: offEffects, random: AreaRng(player));
                             conditionalHit = conditionalHit.Add(offWoven.Hit);
                         }
                         double contactMore = ruthless.HitMore * dualWieldMore;
@@ -5604,7 +5599,7 @@ public static partial class Game
                             && (spell || GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom));
                     }
                     rolled = damageRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage);
-                    int sourceMultiplier = TargetStateCriticalMultiplier(m, CriticalMultiplierWithWeapon(
+                    int sourceMultiplier = StunnedTargetCriticalMultiplier(m, CriticalMultiplierWithWeapon(
                         baseSourceMultiplier, m, weaponLocal), playerStats, skillStats, at);
                     int multiplier = CriticalMultiplierOn(m, sourceMultiplier, at, playerStats, skillStats);
                     // Deferred manual hits use the same lifetime guard as automatic payloads. The native link

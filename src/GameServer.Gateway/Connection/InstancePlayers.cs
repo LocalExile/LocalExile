@@ -20,16 +20,6 @@ public sealed class InstancePresence
             ? []
             : [.. _players.Values.Where(p => p.Id != id && InGame(p))];
     public Player? Player(uint id) => _players.TryGetValue(id, out var p) && InGame(p) ? p : null;
-    public int PartyPeersOf(Player player)
-    {
-        uint party = player.PartyRosterId;
-        if (party == 0) return 0;
-        int count = 0;
-        foreach (var peer in _players.Values)
-            if (peer.Id != player.Id && peer.PartyRosterId == party && ReferenceEquals(peer.Instance, player.Instance) && InGame(peer))
-                count++;
-        return count;
-    }
     static bool InGame(Player p) => !p.Closed && !p.LeavingArea && p.Connection.PlayerSent;
 }
 
@@ -259,8 +249,6 @@ public sealed partial class Player
     /// <summary>The party this player is in, counting the player (1: none): Social's parties, and what else sets it (SetPartySize).
     /// Each member beyond the first gives Game.PartyBonus.</summary>
     public int PartySize = 1;
-    /// <summary>The social roster identity, or zero while the player has no roster.</summary>
-    public volatile uint PartyRosterId;
     public readonly Dictionary<(uint Peer, ushort Skill), AuraCatalog.Aura> ReceivedAuras = [];
     /// <summary>The open player trade (Program.Social), and the player this one asked to trade with (its PeerId).</summary>
     public PlayerTrade? Trade;

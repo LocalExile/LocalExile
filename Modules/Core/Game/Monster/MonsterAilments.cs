@@ -1105,7 +1105,7 @@ public static partial class Game
             else player.Area.Buffs.Clear(id, HoarfrostBuffRow, id);
         }
         double vines = ToxicWalkFactor(m);
-        double grasping = StepMonsterGraspingVinesLocked(player, id, m, now);
+        double grasping = StepMonsterGraspingVinesLocked(player.Area, id, m, now);
         double trap = BearTrapWalkFactor(m, now);
         double snare = EnsnaredWalkFactor(m, now);
         if (!m.RuleAilments.Idle)
@@ -1113,8 +1113,7 @@ public static partial class Game
             var alternateBuffs = AlternateAilmentBuffs(id, $"monster 0x{id:x} ({m.Label})", m.RuleAilments, now);
             if (alternateBuffs.Count > 0) (packets ??= []).AddRange(alternateBuffs);
         }
-        int groundHinder = Math.Max(StormbindHinder(player.Area, m, now),
-            Math.Max(VoidSphereHinder(player.Area, m, now), TornadoHinder(player.Area, m, now)));
+        int groundHinder = MonsterGroundHinder(player.Area, m, now);
         bool elementalIdle = a.Idle && now >= m.ReceivedActionUntil;
         bool lowLifeMove = MonsterOnLowLife(m) && m.Effects[Stat.MovementVelocityPlusPctWhenOnLowLife] != 0;
         bool temporaryMove = m.Effects.MovementPct != m.Mods.Effects.MovementPct;
@@ -1134,6 +1133,26 @@ public static partial class Game
         }
         double action = MonsterActionFactor(m, now, freeze: false);
         int speed = (int)Math.Round(100 * (action - 1));
+        if (speed != a.SentActionSpeed && Stat.VirtualActionSpeedPlusPct is var key)
+        {
+            RetimeMonsterMeleeClockLocked(m, now, speed);
+            a.SentActionSpeed = speed;
+            SetStats(player, id, [(key, speed)]);
+        }
+        var shockSpeeds = a.ShockSpeedModifiers(now);
+        if (m.Attack?.Spell == true && shockSpeeds.Cast != 0) player.Area.SlowedAttackers.Add(id);
+        SyncMonsterWalkLocked(player.Area, id, m, now, speed, vines, trap, snare, groundHinder,
+            grasping, lowLifeMove, temporaryMove);
+    }
+
+    static int MonsterGroundHinder(GameArea area, SpawnedMonster monster, double now) =>
+        Math.Max(StormbindHinder(area, monster, now),
+            Math.Max(VoidSphereHinder(area, monster, now), TornadoHinder(area, monster, now)));
+
+    static void SyncMonsterWalkLocked(GameArea area, uint id, SpawnedMonster m, double now, int speed,
+        double vines, double trap, double snare, int groundHinder, double grasping, bool lowLifeMove, bool temporaryMove)
+    {
+        var a = m.Ailments;
         var (walk, movementPct) = MonsterWalkModifiers(m, now, speed, vines, trap, snare, groundHinder, grasping);
         if (walk != a.WalkFactor)
         {
@@ -1152,15 +1171,7 @@ public static partial class Game
             }
             a.WalkFactor = walk;
         }
-        if (speed != a.SentActionSpeed && Stat.VirtualActionSpeedPlusPct is var key)
-        {
-            RetimeMonsterMeleeClockLocked(m, now, speed);
-            a.SentActionSpeed = speed;
-            SetStats(player, id, [(key, speed)]);
-        }
-        var shockSpeeds = a.ShockSpeedModifiers(now);
-        if (m.Attack?.Spell == true && shockSpeeds.Cast != 0) player.Area.SlowedAttackers.Add(id);
-        bool maimed = groundHinder != 0 || TimedWalkDebuff(now, m) || SpiderHinder(m, now) != 0 || shockSpeeds.Movement != 0
+        bool maimed = groundHinder != 0 || TimedWalkDebuff(now, m) || SpiderHinder(m, now) != 0 || a.ShockSpeedModifiers(now).Movement != 0
             || lowLifeMove || temporaryMove || trap != 1 || snare != 1 || grasping != 1;
         bool maimShown = m.MaimedMovementShown;
         bool movementChanged = maimed
@@ -1170,7 +1181,7 @@ public static partial class Game
         if (movementChanged)
         {
             m.MaimedMovementShownPct = movementPct;
-            SetStats(player, id, [(Stat.MovementVelocityPlusPct, movementPct)]);
+            area.Stats.Set(id, Stat.MovementVelocityPlusPct, movementPct);
         }
         else if (!m.MaimedMovementShown)
         {
@@ -1191,7 +1202,7 @@ public static partial class Game
         // Match the client's float32 walk speed by deriving both factors from the exact integer-rounded
         // VirtualActionSpeedPlusPct and MovementVelocityPlusPct stats published in 0x01b3.
         double clientAction = Math.Max(0, 1 + actionSpeedPct / 100.0);
-        int clientBasePct = MonsterClientMovementPct(m.Effects, m.Effects.MovementPct);
+        int clientBasePct = MonsterClientMovementPct(m.Mods.Effects, m.Mods.Effects.MovementPct);
         int clientFinalPct = MonsterClientMovementPct(m.Effects, finalPct);
         double movementFactor;
         if (lessMove == 0 && !speedFloored)

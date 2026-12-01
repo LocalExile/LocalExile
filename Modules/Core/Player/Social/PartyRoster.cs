@@ -50,7 +50,6 @@ public static class PartyRoster
     }
     static void Forget(uint id, Player c)
     {
-        if (c.PartyRosterId == id) c.PartyRosterId = 0;
         if (!Removed.TryGetValue(id, out var pending)) Removed[id] = pending = [];
         pending.Add(c);
     }
@@ -261,7 +260,6 @@ public static class PartyRoster
             {
                 removed = Removed.Remove(party, out var pending) ? [.. pending] : [];
                 humans = Humans.TryGetValue(party, out var list) ? [.. list] : [];
-                foreach (var human in humans) human.PartyRosterId = party;
                 guests = Companions.TryGetValue(party, out var extra) ? [.. extra] : [];
                 description = PublicDescriptions.GetValueOrDefault(party);
             }
@@ -478,12 +476,7 @@ public static class PartyRoster
     {
         lock (Gate)
         {
-            if (!Humans.TryGetValue(party, out var members)) return false;
-            int index = members.FindIndex(m => Same(m, c));
-            if (index < 0) return false;
-            var member = members[index];
-            members.RemoveAt(index);
-            if (member.PartyRosterId == party) member.PartyRosterId = 0;
+            if (!Humans.TryGetValue(party, out var members) || members.RemoveAll(m => Same(m, c)) == 0) return false;
             Forget(party, c);
             foreach (var key in Invites.Keys.Where(k => k.Party == party && Same(Invites[k].From, c)).ToArray())
             {
@@ -552,9 +545,7 @@ public static class PartyRoster
             if (party == 0) return;
             var list = Humans[party];
             int i = list.FindIndex(m => Same(m, c));
-            list[i].PartyRosterId = 0;
             list[i] = c;
-            c.PartyRosterId = party;
         }
         await Publish(party);
     }

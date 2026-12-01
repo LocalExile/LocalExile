@@ -340,8 +340,9 @@ public sealed class LegionTests
         Assert.Contains(fragments, t => t.Id.EndsWith("/CurrencyVaalFragment1_2", StringComparison.Ordinal));
         Assert.Contains(fragments, t => t.Id.EndsWith("/CurrencyShaperFragment1", StringComparison.Ordinal));
         Assert.DoesNotContain(fragments, t => t.Id.Contains("Complete", StringComparison.Ordinal) || t.Id.Contains("Uber", StringComparison.Ordinal) || t.Id.Contains("Quest", StringComparison.Ordinal) || t.Name.Contains("[DNT", StringComparison.Ordinal));
-        Assert.Null(LegionRewards.Pool(catalog, 7, 100));
-        Assert.Null(LegionRewards.Pool(catalog, 14, 100));
+        var abyss = LegionRewards.Pool(catalog, 7, 100)!;
+        Assert.Contains(abyss, t => t.Id.EndsWith("/BeltAbyss", StringComparison.Ordinal));
+        Assert.DoesNotContain(abyss, t => t.Id.EndsWith("/JewelAbyssConglomerate", StringComparison.Ordinal));
         // Phase 4: Scarabs, Atlas passives, Timeless Conflict alert values & Emblematic splinter upgrades.
         var basePlan = LegionArmy.Plan(data, 80, "MapWorldsReef", stats, new Random(42));
         var officersStats = new Dictionary<uint, int>

@@ -36,18 +36,6 @@ public static partial class Game
         get(Stat.GlobalMinimumAddedLightningDamageVsIgnitedEnemies),
         get(Stat.GlobalMaximumAddedLightningDamageVsIgnitedEnemies));
 
-    static IReadOnlyDictionary<uint, int> StormfireAttackHitStats(IReadOnlyDictionary<uint, int> stats, bool ignited)
-    {
-        if (!ignited) return stats;
-        var added = StormfireFlatDamage(stats.GetValueOrDefault);
-        if (added.IsZero) return stats;
-        return new Dictionary<uint, int>(stats)
-        {
-            [Stat.AttackMinimumAddedLightningDamage] = ActorScale.Saturate(stats.GetValueOrDefault(Stat.AttackMinimumAddedLightningDamage) + (long)added.Min),
-            [Stat.AttackMaximumAddedLightningDamage] = ActorScale.Saturate(stats.GetValueOrDefault(Stat.AttackMaximumAddedLightningDamage) + (long)added.Max),
-        };
-    }
-
     static bool HasTypedTargetDamage(Func<uint, int> get) => get(PhysicalVsIgnited) != 0 || get(FireVsBleeding) != 0 || get(FireVsBlinded) != 0
         || get(DamageVsLowLifePerFrenzy) != 0
         || get(Stat.TinctureApplied) != 0 && get(TinctureDamageVsLowLife) != 0;

@@ -741,15 +741,13 @@ public static class SacredGrove
                     continue;
                 }
                 var tag = new MonsterTag(SeedColour(tables, seed.Row, crop.Colour), seed.Tier, index, seed.Faridun);
-                uint id = await SpawnMonster(host, variety, level,
+                uint id = await global::Game.SpawnEncounterMonster(host, variety, level,
                     seed.Tier >= 4 ? MonsterRarity.Unique : MonsterRarity.Normal, seedObject.X + k % 2 * 3, seedObject.Y + k / 2 * 3,
-                    unrisen: false, alone: false, extraMods: life, bulk: true,
-                    owned: (spawnId, _) =>
+                    life, () => Present(host, instance), spawnId =>
                     {
                         crop.Monsters.Add(spawnId);
                         lock (grove.Monsters) grove.Monsters[spawnId] = tag;
-                    },
-                    ownedCurrent: () => Present(host, instance));
+                    });
                 if (id == 0)
                 {
                     if (Present(host, instance)) return false;

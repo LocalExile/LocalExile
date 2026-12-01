@@ -1062,7 +1062,8 @@ public static class BossKits
             };
         if (projectile is not null && !spell && reach < 45)
             reach = 45;
-        if (Raw(Stat.SkillRangePlusPct) is int rangePct and not 0)
+        // A zeroed geometry range does not disable the AI cast reach of native beams.
+        if (Raw(Stat.SkillRangePlusPct) is int rangePct and > -100 and not 0)
         {
             if (rangePct < 0 && spell && ranged && reach > 45 && !IsKitBoss(catalog, variety))
                 reach = projectile is not null || catalog.IsProjectile(effect) ? 45 : 32;

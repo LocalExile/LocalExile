@@ -33,7 +33,7 @@ public sealed class DeliriumMirrorEncounter
     static int MaxRewardTiles => MirrorRewardPool.Length;
 
     static readonly string[] FallbackMirrorComponents = ["Positioned", "BaseEvents", "Functions", "Animated", "MinimapIcon", "StateMachine"];
-    internal static readonly int[] MirrorRewardPool = [0, 1, 2, 3, 4, 5, 6, 8, 10, 11, 13, 14, 17, 23, 24, 25];
+    internal static readonly int[] MirrorRewardPool = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 13, 14, 15, 17, 22, 23, 24, 25];
     static readonly uint[] EndgameRewardStats =
     [
         Stat.MapEndgameAfflictionReward1, Stat.MapEndgameAfflictionReward2, Stat.MapEndgameAfflictionReward3,
@@ -317,14 +317,6 @@ public sealed class DeliriumMirrorEncounter
                         int val = stats.GetValueOrDefault(EndgameRewardStats[i]);
                         if (val > 0 && val - 1 <= byte.MaxValue)
                             rewards.Add(val - 1);
-                    }
-                    // Old enchanted maps can still name retired Abyss, fossil, or Legion reward kinds.
-                    // Give those slots an available reward without changing the other enchantments.
-                    for (int i = 0; i < rewards.Count; i++)
-                    {
-                        if (rewards[i] is not (7 or 15 or 22)) continue;
-                        var pool = MirrorRewardPool.Where(kind => !rewards.Contains(kind)).ToArray();
-                        rewards[i] = pool[rng.Next(pool.Length)];
                     }
                     int depthPercent = Math.Clamp(stats.GetValueOrDefault(Stat.MapEndgameFogDepth), 20, 100);
                     if (rewards.Count == 0)

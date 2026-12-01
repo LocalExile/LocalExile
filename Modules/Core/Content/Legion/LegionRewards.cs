@@ -51,11 +51,11 @@ static class LegionRewards
     const string GemcuttersPrism = "Metadata/Items/Currency/CurrencyGemQuality";
     const string MirrorShard = "/CurrencyDuplicateShard";
 
-    /// <summary>Supported LegionRewardTypeVisuals rows and the loot they pay.</summary>
+    /// <summary>THE MAPPING TABLE: LegionRewardTypeVisuals row -> what it drops. Rows 11 and 17 are never rolled (LegionArmy).</summary>
     static readonly Dictionary<int, string> Kinds = new()
     {
-        [0] = "currency", [1] = "unique", [2] = "gems", [3] = "maps", [4] = "jewellery", [5] = "armour", [6] = "weapons",
-        [8] = "harbinger", [9] = "breach", [10] = "essences", [12] = "fragments", [13] = "scarabs", [15] = "divination", [16] = "generic",
+        [0] = "currency", [1] = "unique", [2] = "gems", [3] = "maps", [4] = "jewellery", [5] = "armour", [6] = "weapons", [7] = "abyss",
+        [8] = "harbinger", [9] = "breach", [10] = "essences", [12] = "fragments", [13] = "scarabs", [14] = "fossils", [15] = "divination", [16] = "generic",
     };
 
     /// <summary>Real Harbinger reward items (shards common, full orbs rarer, Mirror Shard rarest). Beachhead boss-only
@@ -112,8 +112,23 @@ static class LegionRewards
         ("/CurrencyShaperFragment4", 4, 84, false),           // Fragment of the Hydra
     ];
 
+    /// <summary>Real Abyss bases: the four Eye Jewels (excluding special Assembled Eye Jewel) and Stygian Vise.</summary>
+    static readonly (string Id, int Weight)[] AbyssItems =
+    [
+        ("/JewelAbyssMelee", 4),
+        ("/JewelAbyssRanged", 4),
+        ("/JewelAbyssCaster", 4),
+        ("/JewelAbyssSummoner", 4),
+        ("/BeltAbyss", 4),
+    ];
+
     /// <summary>GUESS weights of the Breach pool: the splinters common, the Blessings and the Flesh of Xesht rare.</summary>
     const int BreachSplinterWeight = 40, BreachBlessingWeight = 5, BreachFleshWeight = 2;
+
+    /// <summary>GUESS weights of the fossils: the plain ones common, the specialised ones less, the sought-after ones rare (by the end of the id).</summary>
+    static readonly string[] RareFossils = ["LuckyModRolls", "Mirror", "GemLevel", "CorruptEssence", "Random"];
+    static readonly string[] UncommonFossils = ["Vaal", "Abyss", "SellPrice", "Sockets", "Enchant", "MinionsAuras", "Quality", "Speed", "Mana", "CasterMods", "AttackMods"];
+    const int CommonFossilWeight = 30, UncommonFossilWeight = 10, RareFossilWeight = 3;
 
     /// <summary>The four corruption-only essences (Hysteria, Insanity, Horror, Delirium).</summary>
     static readonly string[] CorruptionEssences = ["Hysteria1", "Insanity1", "Horror1", "Delirium1"];
@@ -122,7 +137,7 @@ static class LegionRewards
     static readonly (string Id, double Weight)[] RewardCurrency =
         [.. ItemDrops.Currency.Where(c => !c.Id.EndsWith("/CurrencyIdentification", StringComparison.Ordinal) && !c.Id.EndsWith("/CurrencyPortal", StringComparison.Ordinal))];
 
-    static bool Weighted(string kind) => kind is "harbinger" or "breach" or "essences" or "fragments";
+    static bool Weighted(string kind) => kind is "harbinger" or "breach" or "fossils" or "essences" or "fragments" or "abyss";
 
     static int Weight(string kind, ItemCatalog.BaseType t)
     {
@@ -134,9 +149,15 @@ static class LegionRewards
             case "fragments":
                 foreach (var (id, weight, _, _) in FragmentItems) if (t.Id.EndsWith(id, StringComparison.Ordinal)) return weight;
                 return 1;
+            case "abyss":
+                foreach (var (id, weight) in AbyssItems) if (t.Id.EndsWith(id, StringComparison.Ordinal)) return weight;
+                return 1;
             case "breach":
                 return t.Id.EndsWith("UpgradeUniqueGeneral", StringComparison.Ordinal) ? BreachFleshWeight
                     : t.Id.Contains("UpgradeUnique", StringComparison.Ordinal) ? BreachBlessingWeight : BreachSplinterWeight;
+            case "fossils":
+                return RareFossils.Any(f => t.Id.EndsWith("CurrencyDelveCrafting" + f, StringComparison.Ordinal)) ? RareFossilWeight
+                    : UncommonFossils.Any(f => t.Id.EndsWith("CurrencyDelveCrafting" + f, StringComparison.Ordinal)) ? UncommonFossilWeight : CommonFossilWeight;
             case "essences":
                 if (t.Name.StartsWith("Shrieking ", StringComparison.Ordinal)) return 4;
                 if (t.Name.StartsWith("Screaming ", StringComparison.Ordinal)) return 12;
@@ -170,6 +191,7 @@ static class LegionRewards
         "harbinger" => HarbingerItems.Any(h => h.Stackable && t.Id.EndsWith(h.Id, StringComparison.Ordinal)),
         "fragments" => FragmentItems.Any(f => f.Stackable && t.Id.EndsWith(f.Id, StringComparison.Ordinal)),
         "breach" => t.Id.EndsWith("Shard", StringComparison.Ordinal),
+        "fossils" => Weight("fossils", t) >= CommonFossilWeight,
         "essences" => !t.Name.StartsWith("Shrieking ", StringComparison.Ordinal),
         _ => false,
     };
@@ -200,12 +222,14 @@ static class LegionRewards
     {
         "gems" => t.Id != "Metadata/Items/Gems/SkillGemVaalPortal"
             && (gems!.Contains(t.Row) || t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)),
+        "abyss" => AbyssItems.Any(a => t.Id.EndsWith(a.Id, StringComparison.Ordinal)),
         "harbinger" => HarbingerItems.Any(h => t.Id.EndsWith(h.Id, StringComparison.Ordinal)),
         "breach" => t.Id.Contains("/Currency/CurrencyBreach", StringComparison.Ordinal) && (t.Id.EndsWith("Shard", StringComparison.Ordinal) || t.Id.Contains("UpgradeUnique", StringComparison.Ordinal)),
         "essences" => t.Id.Contains("/Currency/CurrencyEssence", StringComparison.Ordinal)
             && !t.Name.StartsWith("Deafening ", StringComparison.Ordinal)
             && !CorruptionEssences.Any(e => t.Id.EndsWith(e, StringComparison.Ordinal)),
         "fragments" => FragmentItems.Any(f => t.Id.EndsWith(f.Id, StringComparison.Ordinal)),
+        "fossils" => t.Id.Contains("/CurrencyDelveCrafting", StringComparison.Ordinal),
         _ => false,
     };
 
@@ -254,7 +278,7 @@ static class LegionRewards
     }
 
     /// <summary>The kinds picked from the catalog's own pool, not rolled by a container (the tests read them).</summary>
-    static readonly HashSet<string> PoolKinds = ["gems", "harbinger", "breach", "essences", "fragments"];
+    static readonly HashSet<string> PoolKinds = ["gems", "abyss", "harbinger", "breach", "essences", "fragments", "fossils"];
 
     /// <summary>The items a reward row can give at a level when it is picked from a catalog pool; null for the kinds that are rolled otherwise.</summary>
     internal static IReadOnlyList<ItemCatalog.BaseType>? Pool(ItemCatalog catalog, int row, int level)
@@ -568,6 +592,11 @@ static class LegionRewards
                 continue;
             }
             var type = PickFromPool(kind, pool, eligible, rng);
+            if (kind == "abyss")
+            {
+                made.Add(RollAbyssItem(catalog, rolls, type, level, league.HardMode, rng));
+                continue;
+            }
             int stack = AllowsStack(kind, type) && !type.Id.EndsWith(MirrorShard, StringComparison.Ordinal)
                 ? rng.Next(StackMin, StackMax + 1) : 1;
             made.Add(ItemCatalog.Create(type) with { ItemLevel = (byte)level, StackSize = (ushort)Math.Min(type.MaxStack, stack) });
@@ -613,4 +642,15 @@ static class LegionRewards
         made.Add(ItemCatalog.Create(picked) with { ItemLevel = (byte)level, Quality = quality, Corrupted = isVaal });
     }
 
+    /// <summary>Abyss reward: Magic/Rare Abyss Eye Jewels and Rare Stygian Vise with its Abyssal Socket (never white 0-mod jewels).</summary>
+    static Item RollAbyssItem(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, int level, bool hardMode, Random rng)
+    {
+        var item = ItemCatalog.Create(type, random: rng) with { ItemLevel = (byte)level };
+        if (type.Id == AbyssJewels.StygianVise)
+            item = AbyssJewels.StygianSockets(item, ItemModStats.Local(item, catalog.Mods));
+        var rarity = type.Id == AbyssJewels.StygianVise
+            ? (hardMode && rng.Next(100) < 50 ? ItemRarity.Magic : ItemRarity.Rare)
+            : (rng.Next(100) < (hardMode ? 75 : 35) ? ItemRarity.Magic : ItemRarity.Rare);
+        return rolls.Roll(item, rarity, rng) with { Identified = false };
+    }
 }

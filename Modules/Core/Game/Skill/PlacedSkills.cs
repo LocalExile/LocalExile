@@ -1449,7 +1449,8 @@ public static partial class Game
             if (!currentSkill) return false;
             var chances = shockedIncrease != 0 && AilmentOn(monster, AilmentType.Shock, now) ? shockedCritical : normalCritical;
             int chance = TargetStateCriticalChance(player, monster,
-                CriticalChanceOn(player, id, chances.Chance, chances.VsBlinded, chances.VsGround),
+                CriticalChanceOn(player, id, chances.Chance, chances.VsBlinded, chances.VsGround,
+                    applyTargetStateFactors: false),
                 owner, placed.Own, spell, includeFullLifeIncrease: true, at: now, targetId: id,
                 melee: !spell && SkillsFor(player).IsMelee(placed.Effect));
             return RollCriticalStrike(player, chance, placed.Own, attack, criticalRoll, owner);
@@ -1514,7 +1515,7 @@ public static partial class Game
                     m.Ignites.IgnitedAt(now), m.Bleeds.IgnitedAt(now), EnemyOnLowLife(m), EnemyMaimed(m, now),
                     spider.Melee && TargetAccuracy.InCloseRange(Dist(centre, m.Walk.Position(now))),
                     ContactDamage(player, m, now, spider.Stats) with { AddedPhysical = addedPhysical },
-                    targetEffects: tsEffects, random: AreaRng(player));
+                    evaluatedEffects: tsEffects, random: AreaRng(player));
             }
             double targetMore = burningMorePct != 0 && BurningTarget(player, m, now)
                 ? Math.Max(0, 1 + burningMorePct / 100d) : 1;
@@ -1557,7 +1558,7 @@ public static partial class Game
                     ignorePhysicalReduction: false, AreaRng(player), overwhelmPhysicalReduction: overwhelmPhys, cannotSuppress: cannotSuppress);
                 takenRules = new(BearTrapDamageTaken(m, now), 0, false, overwhelmPhys);
             }
-            int sourceMultiplier = TargetStateCriticalMultiplier(m, multiplier, owner, placed.Own, now);
+            int sourceMultiplier = StunnedTargetCriticalMultiplier(m, multiplier, owner, placed.Own, now);
             int hitMultiplier = critical ? CriticalMultiplierOn(m, sourceMultiplier, now, owner, placed.Own) : 100;
             if (critical) damage = DamageModel.CriticalDamage(damage, hitMultiplier);
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, now, damage, takenRules);

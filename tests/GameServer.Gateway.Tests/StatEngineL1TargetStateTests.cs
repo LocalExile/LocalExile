@@ -267,9 +267,23 @@ public sealed class StatEngineL1TargetStateTests
         var secSource = fwSource with { Attack = false, Secondary = true, Raw = DamagePacket.Of(DamageType.Cold, 50, 50) };
         var secFx = TargetStateModifiers.Evaluate(in richSnap, new TargetStateContext(Secondary: true), playerStats, null, weaponLocal);
         var secProfile = Game.SpiderDamageProfile(secSource, webs: 0, blinded: false, ignited: false, bleeding: false,
-            lowLife: false, maimed: false, targetEffects: secFx);
+            lowLife: false, maimed: false, evaluatedEffects: secFx);
         Assert.Equal(0, secProfile.Hit[DamageType.Physical].Max);
         Assert.Equal(0, secProfile.Hit[DamageType.Fire].Max);
+
+        var stormfireStats = new Dictionary<uint, int>
+        {
+            [Stat.GlobalMinimumAddedLightningDamageVsIgnitedEnemies] = 7,
+            [Stat.GlobalMaximumAddedLightningDamageVsIgnitedEnemies] = 13,
+        };
+        var stormfire = fwSource with { Stats = stormfireStats };
+        var ignited = default(TargetStateSnapshot) with { Ignited = true };
+        var stormfireEffects = TargetStateModifiers.Evaluate(in ignited, new TargetStateContext(), stormfireStats, null, null);
+        var evaluatedHit = Game.SpiderDamageProfile(stormfire, 0, false, true, false, false, false,
+            evaluatedEffects: stormfireEffects).Hit;
+        var capturedHit = Game.SpiderDamageProfile(stormfire, 0, false, true, false, false).Hit;
+        Assert.Equal(new DamageRange(7, 13), evaluatedHit[DamageType.Lightning]);
+        Assert.Equal(evaluatedHit[DamageType.Lightning], capturedHit[DamageType.Lightning]);
         // Verify HitIncreases + conversion gain + single-counted TargetDamage + penetration + accuracy + hit-roll modifiers compose cleanly
         var attackFx = TargetStateModifiers.Evaluate(in richSnap, modeCases[0].Context, playerStats, null, weaponLocal);
         var contact = Game.ContactDamage(f.Player, stateMonster, now, playerStats, weaponLocal);
@@ -391,7 +405,10 @@ public sealed class StatEngineL1TargetStateTests
         Assert.False(Game.MonsterBlocks(boss, new Random(1), spell: true, now: now, skill: null, attacker: combatStats, playerId: f.Player.Id));
         int critChance = Game.TargetStateCriticalChance(f.Player, boss, 1000, combatStats, null, spell: true, includeFullLifeIncrease: true, at: now);
         Assert.Equal(4000, critChance); // 1000 * (100+100)/100 * 2.0 (Ambush) = 4000
-        Assert.Equal(200, Game.TargetStateCriticalMultiplier(boss, 150, combatStats, null, now));
+        combatStats[Stat.AssassinCriticalStrikeMultiplierPlusVsEnemiesNotOnLowLife] = 40;
+        int sourceMultiplier = Game.StunnedTargetCriticalMultiplier(boss, 150, combatStats, null, now);
+        Assert.Equal(200, sourceMultiplier);
+        Assert.Equal(240, Game.CriticalMultiplierOn(boss, sourceMultiplier, combatStats));
 
         var (mitigatedPhys, _, _, _) = Game.ResolveMonsterHit(boss, DamagePacket.Of(DamageType.Physical, 1000, 1000),
             critical: false, attack: false, now: now, default, default, random: new Random(2),

@@ -112,6 +112,18 @@ public sealed class MonsterKitsTests
         await Run(8, 0x17);
         (monster.Dead, monster.Life, monster.FlinchUntil) = (false, 5000, Game.AreaTime(player) + 10.0);
         await Run(8, 0x18);
+
+        var shield = new MonsterModSet([], [], new MonsterModEffects(new Dictionary<uint, int>
+            { [Stat.MaximumLifePctToAddAsMaximumEnergyShield] = 50 }));
+        uint registered = 0;
+        uint shielded = await Game.SpawnEncounterMonster(player, bear, 60, MonsterRarity.Normal,
+            100, 100, shield, () => true, id => registered = id);
+        Assert.NotEqual(0u, shielded);
+        Assert.Equal(shielded, registered);
+        var pool = Game.MonsterEnergyShieldOf(player.Area.Monsters[shielded]);
+        Assert.True(pool.Max > 0);
+        Assert.Equal(pool.Max, pool.Current);
+
         writer.Client.Shutdown(SocketShutdown.Send);
         await drainTask;
         byte[] wire = captured.ToArray();
@@ -181,6 +193,11 @@ public sealed class MonsterKitsTests
         Assert.Equal(0, tm.BusyUntil);
 
         CheckUndyingTotem(player);
+
+        var bird = Variety("Metadata/Monsters/LeagueHarvest/Blue/HarvestBirdBoss");
+        int birdBeam = catalog.EffectRow("HarvestBirdBossBeam");
+        Assert.Equal(-100, Game.GolemData.Skill(catalog, birdBeam, 83).Stats[Stat.SkillRangePlusPct]);
+        Assert.True(BossKits.AttackFor(player, bird, 83, birdBeam, 0x3000).Range > 0);
     }
 
     /// <summary>The skill ids of the triggered S→C 0x1ce actions (flag 0x80) for <paramref name="objectId"/> in a decrypted stream.</summary>

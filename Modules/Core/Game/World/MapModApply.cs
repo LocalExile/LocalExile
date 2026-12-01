@@ -205,16 +205,8 @@ public static partial class Game
             elevatedRegion: mods?.ContentFlags.Contains(MapInfluence.ElevatedVoidstoneQuadrant) == true);
     }
 
-    internal static int SocketedVoidstoneMask(Player player)
-    {
-        if (MapBossFights.Current is not { } fights) return 0;
-        int mask = 0;
-        var catalog = ItemsFor(player);
-        foreach (var entry in ItemsOf(player).Items(PlayerInventories.AtlasUpgrades))
-            if (catalog.ByHash(entry.Item.TypeHash) is { } type && fights.StoneByItem(type.Id) is { } stone)
-                mask |= 1 << stone.Slot;
-        return mask;
-    }
+    internal static int SocketedVoidstoneMask(Player player) =>
+        MapBossFights.CachedVoidstoneMask(PersonalStashOf(player), ItemsFor(player));
 
     /// <summary>A map's extra drops: a card from each monster of the card-dropping magic packs, and the map's card and
     /// scarab drop factors (its increased and more modifiers multiplied, 1 for none) on the base map chances

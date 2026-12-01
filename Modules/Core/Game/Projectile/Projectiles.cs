@@ -1170,7 +1170,7 @@ public static partial class Game
                         Raw = primarySpider.Raw.Add(DamageType.Fire, immolateFire.Scale(primarySpider.AddedDamageEffectiveness)),
                     };
                     var profile = SpiderDamageProfile(immolateSpider, targetWebs, targetBlinded, targetIgnited,
-                        targetBleeding, targetLowLife, targetMaimed, contact: conditional, targetEffects: targetEffects, random: random);
+                        targetBleeding, targetLowLife, targetMaimed, contact: conditional, evaluatedEffects: targetEffects, random: random);
                     if (cone is not null)
                         shot = shot with
                         {
@@ -1192,7 +1192,7 @@ public static partial class Game
                                 {
                                     Raw = areaSpider.Raw.Add(DamageType.Fire, immolateFire.Scale(areaSpider.AddedDamageEffectiveness)),
                                 }, targetWebs, targetBlinded, targetIgnited, targetBleeding, targetLowLife, targetMaimed,
-                                contact: conditional, hitOnly: true, targetEffects: targetEffects, random: random).Hit.Scale(shot.HitProfileMore)
+                                contact: conditional, hitOnly: true, evaluatedEffects: targetEffects, random: random).Hit.Scale(shot.HitProfileMore)
                             : shot.AreaHit;
                         shot = shot with
                         {
@@ -1298,7 +1298,7 @@ public static partial class Game
             rolled = damageRoll.CompleteCriticalMultiplier(rolled, random, critical, criticalDoubleDamage);
             int criticalMultiplier = formCrit?.MultiplierPlus is int bonus and not 0
                 ? ActorScale.Saturate((long)shot.CriticalMultiplier + bonus) : shot.CriticalMultiplier;
-            int sourceMultiplier = TargetStateCriticalMultiplier(target,
+            int sourceMultiplier = StunnedTargetCriticalMultiplier(target,
                 CriticalMultiplierWithWeapon(criticalMultiplier, target, weaponLocal), player, shot.SkillStats, at);
             int multiplier = CriticalMultiplierOn(target, sourceMultiplier, shot.TargetCritical, at, shot.NoExtraCriticalDamage);
             bool canBenefitResonance = !shot.FromTrapOrMine && (shot.ActualCaster is null || shot.Mirage);

@@ -461,6 +461,12 @@ public static partial class Game
             mods: affixes, extraMods: extraMods, owned: (_, monster) => monster.Aggro = true, rebuildAffixes: true);
     }
 
+    /// <summary>Spawns a hostile monster with its native pools and registers it in the encounter at admission.</summary>
+    public static Task<uint> SpawnEncounterMonster(Player player, MonsterCatalog.Variety variety,
+        byte level, MonsterRarity rarity, int x, int y, MonsterModSet extraMods, Func<bool> current, Action<uint> register) =>
+        SpawnPackMonster(0, player, variety, level, rarity, x, y, alone: false, unrisen: false,
+            extraMods: extraMods, ownedCurrent: current, bulk: true, register: register);
+
     static async Task<uint> SpawnPackMonster(int packId, Player player, MonsterCatalog.Variety variety,
         byte level, MonsterRarity rarity, int x, int y, string? name = null, bool friendly = false, bool log = true, uint? damagedLife = null,
         MonsterModSet? mods = null, bool alone = true, bool? unrisen = null, float rotation = 0,
@@ -485,7 +491,7 @@ public static partial class Game
         // No body on the server (no living collision: SpawnedMonster.NonBlocking) until the caller sets NonBlocking false;
         // unlike nonBlocking the client keeps the type's blocking, for a monster whose client action holds its collision.
         bool noBodyUntilReleased = false,
-        IReadOnlyList<MonsterKitSkill>? ownedKit = null, bool rebuildAffixes = false)
+        IReadOnlyList<MonsterKitSkill>? ownedKit = null, bool rebuildAffixes = false, Action<uint>? register = null)
     {
         // Flag 0x02 wakes the object in its create, which only the owned branch sends that way; the other one wakes it separately.
         if (ownedBaseData is not null && owned is null) throw new ArgumentException("base data needs an owned spawn", nameof(ownedBaseData));
@@ -652,7 +658,7 @@ public static partial class Game
                 NativeMonsterStat(nativeStats, Stat.SpellMaximumActionDistancePlusPct)) * MonsterSpellReachFactor(mods.Effects)
             : rangedAttack && !kingActor ? RangedAttackReach()
             : variety.AttackRange;
-        if (NativeMonsterStat(nativeStats, Stat.SkillRangePlusPct) is int rangePct and not 0)
+        if (NativeMonsterStat(nativeStats, Stat.SkillRangePlusPct) is int rangePct and > -100 and not 0)
             reach *= Math.Max(0, 1 + rangePct / 100d);
         double swing = !kingActor && effect >= 0 && (catalog.IsSpell(effect)
             || NativeMonsterStat(nativeStats, Stat.CastTimeOverridesAttackDuration) != 0) && catalog.CastTimeMs(effect) > 0
@@ -865,11 +871,12 @@ public static partial class Game
         // An owned spawn must not send a native object and then lose its roster callback across reload.
         // Commit the neutral identity with its create/wake bytes at one current send gate.
         bool admitted = false;
+        bool admitAtCreate = owned is not null || register is not null;
         bool asleep = (owned is null || bulk) && (variety.BossHealthBar || waits) && FarFromPlayers(player, (x, y));
         byte[] create = InstanceEntities.CreateObject(id, type, monster.Blob());
         string? createLog = !log ? null :
             $"0x02bb create {rarity}{(friendly ? " friendly" : "")}{(waits ? $" {emerge.ToString().ToLowerInvariant()}" : "")} monster 0x{id:x} {variety}{(name is null ? "" : $" \"{name}\"")} type=0x{type:x8} at ({x}, {y}), life {life}, speed {walkSpeed:0.##}{(speedRoll == 0 ? "" : $" (roll {speedRoll:+0;-0}%)")}, components {string.Join(", ", variety.ComponentsOrBase)}";
-        if (owned is not null)
+        if (admitAtCreate)
         {
             await SendWorldCreate(player, id, () =>
             {
@@ -907,13 +914,13 @@ public static partial class Game
             await SendWorldRecord(player, id, stance, !log ? null : $"0x02bc monster 0x{id:x} equipment (its stance)");
         // A magic or rare monster's glow is a buff of its own (MonsterRarityBuffs.cs), cancelled by the client at death.
         // An area's population sends it with the create, above.
-        if (owned is not null && MonsterRarityBuffs.Row(rarity) is ushort ownedGlow) player.Area.Buffs.Set(id, new(ownedGlow));
+        if (admitAtCreate && MonsterRarityBuffs.Row(rarity) is ushort ownedGlow) player.Area.Buffs.Set(id, new(ownedGlow));
         if (auras.Rows is { Count: > 0 }) await MonsterSkills.ShowAuras(player, id, auras.Rows, log);
         if (log && mods.Affixes.Any()) Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} mods: {MonsterModRolls.Describe(mods)}" +
             (mods.NameWords.Count > 0 ? $", named {MonsterModRolls.NameOf(mods.NameWords)}" : ""));
         if (log && attack.Projectile is { } shot)
             Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ranged attack projectile {shot.Metadata} ({shot.Speed} units/s{(shot.Lobbed ? ", mortar" : "")})");
-        if (owned is null)
+        if (!admitAtCreate)
             using (ProjectileMutation(player))
             {
                 if (!CurrentGameWork || player.Closed || player.LeavingArea) return 0;
@@ -956,6 +963,7 @@ public static partial class Game
                     RegisterMonsterAuraCarrier(player.Area, added);
                 }
                 if (owned is not null) owned(id, added);
+                register?.Invoke(id);
             }
             if (friendly && !instanceOwned) player.MinionOrigins[id] = new(type, monster, (ushort)variety.Row, level, rarity);
             else
@@ -3904,7 +3912,7 @@ public static partial class Game
         int baseline = mods[stat] + mods[Stat.AttackAndCastSpeedPlusPct];
         int frenzy = MonsterChargesOf(m).Frenzy;
         int bonus = effects[stat] + effects[Stat.AttackAndCastSpeedPlusPct] - baseline
-            + frenzy * (15 + attack.FrenzyAttackSpeedPerCharge) + extra;
+            + frenzy * attack.FrenzyAttackSpeedPerCharge + extra;
         return bonus == 0 ? seconds
             : seconds * Math.Max(.1, 1 + baseline / 100d) / Math.Max(.1, 1 + (baseline + bonus) / 100d);
     }
