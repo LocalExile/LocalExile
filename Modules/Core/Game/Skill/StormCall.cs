@@ -308,7 +308,8 @@ public static partial class Game
                 * DamageStats.SkillDotMore(DamageType.Physical, key => ActorScale.Saturate(Get(key)));
             var damage = new SkillDamageContext(SkillHitKind.Spell, caster)
                 .OverTime(new DamageOverTime(DamageType.Physical, dps, duration));
-            PlaceDamageGround(Vector(at), radius, duration, DamageType.Physical, damage.DamagePerSecond, Runtime.Now, TrarthusBloodArt);
+            PlaceDamageGround(Vector(at), radius, duration, DamageType.Physical, damage.DamagePerSecond, Runtime.Now, TrarthusBloodArt,
+                loot: KillLootSupport.Read(own));
         }
     }
 }
