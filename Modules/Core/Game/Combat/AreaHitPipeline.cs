@@ -23,8 +23,6 @@ public static partial class Game
         }
         finally
         {
-            state.SweepStats?.Dispose();
-            state.SweepStats = null;
             conduitCast?.Dispose();
         }
     }

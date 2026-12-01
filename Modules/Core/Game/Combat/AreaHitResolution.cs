@@ -949,82 +949,90 @@ public static partial class Game
         ushort skillId = state.SkillId;
         var gem = state.Gem;
 
-        for (int victim = 0; ; victim++)
+        try
         {
-            if (victim == state.Targets.Count)
+            for (int victim = 0; ; victim++)
             {
-                if (state.Sunder is not null)
+                if (victim == state.Targets.Count)
                 {
-                    state.SweepStats?.Dispose();
-                    state.SweepStats = null;
-                    state.Snapshot?.InvalidateCritCache();
-                    await SettleSweepAsync(state);
-                    if (!await state.Sunder.AppendContacts(state.Targets)) break;
+                    if (state.Sunder is not null)
+                    {
+                        state.SweepStats?.Dispose();
+                        state.SweepStats = null;
+                        state.Snapshot?.InvalidateCritCache();
+                        await SettleSweepAsync(state);
+                        if (!await state.Sunder.AppendContacts(state.Targets)) break;
+                    }
+                    else if (state.IceCrash is not null)
+                    {
+                        state.SweepStats?.Dispose();
+                        state.SweepStats = null;
+                        state.Snapshot?.InvalidateCritCache();
+                        await SettleSweepAsync(state);
+                        if (!await state.IceCrash.AppendContacts(state.Targets)) break;
+                    }
+                    else if (state.Tectonic is not null)
+                    {
+                        state.SweepStats?.Dispose();
+                        state.SweepStats = null;
+                        state.Snapshot?.InvalidateCritCache();
+                        await SettleSweepAsync(state);
+                        if (!await state.Tectonic.AppendContacts(state.Targets)) break;
+                    }
+                    else if (!state.Fissure || !await AddFissureContactsAsync(state)) break;
                 }
-                else if (state.IceCrash is not null)
+                if (state.Hexblast && victim > 0 && !state.HexblastExpanded) break;
+                var (id, m) = state.Targets[victim];
+                double splashScale = 1;
+                bool isSplashVictim = (state.SplashIndexMore?.TryGetValue(victim, out splashScale) == true)
+                    || state.SplashMore.TryGetValue(id, out splashScale);
+                bool sunderShockwave = state.Sunder?.IsShockwave == true;
+                if (state.TravellingSweep && victim < state.Reach.Length && state.Reach[victim] > 0
+                    && !await WaitProjectileTime(player, state.SweepStart + state.Reach[victim], state.Epoch))
                 {
-                    state.SweepStats?.Dispose();
-                    state.SweepStats = null;
-                    state.Snapshot?.InvalidateCritCache();
-                    await SettleSweepAsync(state);
-                    if (!await state.IceCrash.AppendContacts(state.Targets)) break;
+                    if (state.Wave || state.VaalWave)
+                        Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: the wave was retired "
+                            + $"{AreaTime(player) - state.SweepStart:0.###} s in, {state.Targets.Count - victim} monster(s) left unhit");
+                    break;
                 }
-                else if (state.Tectonic is not null)
+                if ((state.Wave || state.VaalWave) && victim < state.Reach.Length)
                 {
-                    state.SweepStats?.Dispose();
-                    state.SweepStats = null;
-                    state.Snapshot?.InvalidateCritCache();
-                    await SettleSweepAsync(state);
-                    if (!await state.Tectonic.AppendContacts(state.Targets)) break;
+                    double cellsPerSecond = state.VaalWave ? state.Radius / GroundSlamWave.VaalTravelSeconds : GroundSlamWave.CellsPerSecond;
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} {gem.Name} wave reaches 0x{id:x} at {state.Reach[victim] * cellsPerSecond:0.#} cells {state.Reach[victim]:0.###} s after the slam");
                 }
-                else if (!state.Fissure || !await AddFissureContactsAsync(state)) break;
-            }
-            if (state.Hexblast && victim > 0 && !state.HexblastExpanded) break;
-            var (id, m) = state.Targets[victim];
-            double splashScale = 1;
-            bool isSplashVictim = (state.SplashIndexMore?.TryGetValue(victim, out splashScale) == true)
-                || state.SplashMore.TryGetValue(id, out splashScale);
-            bool sunderShockwave = state.Sunder?.IsShockwave == true;
-            if (state.TravellingSweep && victim < state.Reach.Length && state.Reach[victim] > 0
-                && !await WaitProjectileTime(player, state.SweepStart + state.Reach[victim], state.Epoch))
-            {
-                if (state.Wave || state.VaalWave)
-                    Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: the wave was retired "
-                        + $"{AreaTime(player) - state.SweepStart:0.###} s in, {state.Targets.Count - victim} monster(s) left unhit");
-                break;
-            }
-            if ((state.Wave || state.VaalWave) && victim < state.Reach.Length)
-            {
-                double cellsPerSecond = state.VaalWave ? state.Radius / GroundSlamWave.VaalTravelSeconds : GroundSlamWave.CellsPerSecond;
-                Console.WriteLine($"[gateway] {player.Connection.Remote} {gem.Name} wave reaches 0x{id:x} at {state.Reach[victim] * cellsPerSecond:0.#} cells {state.Reach[victim]:0.###} s after the slam");
-            }
 
-            var outcome = ExecuteVictimHitLocked(state, victim, id, m, isSplashVictim, splashScale, sunderShockwave);
-            if (outcome.StopLoop) break;
-            if (outcome.Applied is not { } hit) continue;
+                var outcome = ExecuteVictimHitLocked(state, victim, id, m, isSplashVictim, splashScale, sunderShockwave);
+                if (outcome.StopLoop) break;
+                if (outcome.Applied is not { } hit) continue;
 
-            if (!state.WildStrike || !isSplashVictim) overlay.OnHit?.Invoke(id);
-            if (overlay.OnDirectHit is not null && !sunderShockwave && !isSplashVictim) overlay.OnDirectHit(id);
-            if (state.Reave && !state.ReaveGained && !isSplashVictim)
-            {
-                state.ReaveGained = true;
-                GainReaveStage(player, state.SkillStat);
-            }
-            var stun = outcome.Stun;
-            if (overlay.Boneshatter is { Pulse: false } traumaStrike && !isSplashVictim)
-            {
-                traumaStrike.DirectHits.Add(id);
-                var source = m.Walk.Position(ProjectileWorldTime(player));
-                var priorStun = stun.OnStunDuration;
-                stun = stun with { OnStunDuration = seconds => { priorStun?.Invoke(seconds); traumaStrike.Stuns.Add((source, seconds)); } };
-            }
+                if (!state.WildStrike || !isSplashVictim) overlay.OnHit?.Invoke(id);
+                if (overlay.OnDirectHit is not null && !sunderShockwave && !isSplashVictim) overlay.OnDirectHit(id);
+                if (state.Reave && !state.ReaveGained && !isSplashVictim)
+                {
+                    state.ReaveGained = true;
+                    GainReaveStage(player, state.SkillStat);
+                }
+                var stun = outcome.Stun;
+                if (overlay.Boneshatter is { Pulse: false } traumaStrike && !isSplashVictim)
+                {
+                    traumaStrike.DirectHits.Add(id);
+                    var source = m.Walk.Position(ProjectileWorldTime(player));
+                    var priorStun = stun.OnStunDuration;
+                    stun = stun with { OnStunDuration = seconds => { priorStun?.Invoke(seconds); traumaStrike.Stuns.Add((source, seconds)); } };
+                }
 
-            if (overlay.ScheduledSession is { } scheduled)
-            {
-                DeliverScheduledVictimHit(state, scheduled, id, m, hit, outcome, stun);
-                continue;
+                if (overlay.ScheduledSession is { } scheduled)
+                {
+                    DeliverScheduledVictimHit(state, scheduled, id, m, hit, outcome, stun);
+                    continue;
+                }
+                await DeliverLiveVictimHitAsync(state, id, m, hit, outcome, stun, sunderShockwave);
             }
-            await DeliverLiveVictimHitAsync(state, id, m, hit, outcome, stun, sunderShockwave);
+        }
+        finally
+        {
+            state.SweepStats?.Dispose();
+            state.SweepStats = null;
         }
     }
 

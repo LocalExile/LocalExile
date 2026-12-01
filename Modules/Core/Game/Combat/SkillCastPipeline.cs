@@ -86,21 +86,36 @@ public static partial class Game
     static async Task<bool> ExecuteGemSkillCastAsync(SkillCastContext context)
     {
         var state = new GemCastExecutionState(context);
-        using var castScope = new PlayerStatScope(state.Player);
-
-        // Stage 1: Admission & preflight checks
-        var admitted = await AdmitGemSkillCastAsync(state);
-        if (admitted is bool immediateResult) return immediateResult;
-
-        // Stage 2: Early toggle/link/reservation dispatch & attack timing reservation
-        var early = await TryDispatchEarlyGemCastAsync(state);
-        if (early is bool earlyResult) return earlyResult;
-
-        // Stage 3: Cost payment, channel start & UseOverlay scopes
+        var castScope = new PlayerStatScope(state.Player);
         try
         {
-            var paid = await PayAndActivateGemCastAsync(state);
-            if (paid is bool paymentOutcome) return paymentOutcome;
+            // Stage 1: Admission & preflight checks
+            var admitted = await AdmitGemSkillCastAsync(state);
+            if (admitted is bool immediateResult) return immediateResult;
+
+            // Stage 2: Early toggle/link/reservation dispatch & attack timing reservation
+            var early = await TryDispatchEarlyGemCastAsync(state);
+            if (early is bool earlyResult) return earlyResult;
+
+            // Stage 3: Cost payment, channel start & UseOverlay scopes.
+            // Keep PlayerStatScope transitions in this async ExecutionContext so AsyncLocal<SkillBuildScope?>
+            // flows cleanly into SendSkillCost, Master Distiller, Intensity and Delivery.
+            if (state.Gem.Name is not null && !state.VaalCast)
+            {
+                if (!TryPayGemSkillCostLocked(state, ref castScope, out uint cost, out uint lifeCost))
+                    return false;
+                if (cost > 0 || lifeCost > 0)
+                {
+                    if (lifeCost > 0) { state.PostPaymentScope?.Dispose(); state.PostPaymentScope = null; }
+                    if (UsesProjectileRuntime(state.Gem.Effect) || context.Leap is not null || state.ShieldCharge)
+                        ProjectilesFor(state.Player).Enqueue(() => SendSkillCost(state.Player, lifeCost, $"skill cost paid: {state.Gem.Name}"));
+                    else
+                        await SendSkillCost(state.Player, lifeCost,
+                            $"0x01b1 player cost {state.Player.PlayerMana} mana, {state.Player.PlayerLife} life (-{cost} mana, -{lifeCost} life for {state.Gem.Name}) (t={AreaTime(state.Player):0.000})");
+                }
+            }
+            var activated = await ActivatePaidGemCastAsync(state);
+            if (activated is bool activationOutcome) return activationOutcome;
 
             var distiller = !context.LocationInstant && state.Gem.Name is not null
                 ? await ConsumeMasterDistillerAsync(state.Player,
@@ -120,6 +135,7 @@ public static partial class Game
         finally
         {
             state.PostPaymentScope?.Dispose();
+            castScope.Dispose();
         }
     }
 
@@ -433,115 +449,115 @@ public static partial class Game
         return null;
     }
 
-    static async Task<bool?> PayAndActivateGemCastAsync(GemCastExecutionState state)
+    static bool TryPayGemSkillCostLocked(GemCastExecutionState state, ref PlayerStatScope castScope,
+        out uint cost, out uint lifeCost)
     {
         var player = state.Player;
         var context = state.Context;
         ushort skillId = state.SkillId;
         var gem = state.Gem;
+        cost = 0;
+        lifeCost = 0;
 
-        if (gem.Name is not null && !state.VaalCast)
+        bool paid;
+        int? channelWalk = ChannelWalkPercent(player, skillId, gem.Effect);
         {
-            uint cost, lifeCost;
-            bool paid;
-            int? channelWalk = ChannelWalkPercent(player, skillId, gem.Effect);
-            {
-                if (!state.Current()) return false;
-                if (state.Dash && !TryDashLanding(player, gem.Effect, state.To, out state.DashFrom, out state.DashTo))
-                    return false;
-                // Reuse the freshly built payment snapshot through SendSkillCost and LaunchProjectileForUse when
-                // lifeCost == 0 (no Corrupting Fever / life-spent stat change), avoiding 2-3 redundant stat rebuilds.
-                state.PostPaymentScope = new PlayerStatScope(player, fresh: true);
-                var paymentGem = SupportedSkill(player, skillId);
-                if (state.PlacedAdmission is { } admission)
-                {
-                    if (!PlacedCastAdmissionCurrentLocked(player, admission, paymentGem)) return false;
-                }
-                else
-                {
-                    var currentKind = PlacedKind(paymentGem);
-                    if (currentKind.Trap || currentKind.Mine) return false;
-                }
-                // A cooldown use paid when it was accepted (TryBeginCooldownUseCore) is not paid again.
-                if (state.CooldownUse?.Paid is { } prepaid) (paid, cost, lifeCost) = (true, prepaid.Mana, prepaid.Life);
-                else
-                {
-                    if (state.PlacedAdmission is { Mine: true } && !CanReserveMineThrow(player, skillId, paymentGem))
-                        return false;
-                    paid = PayMana(player, skillId, out cost, out lifeCost);
-                }
-                if (paid && state.Dash) player.Walk.Teleport(state.DashTo.X, state.DashTo.Y, ProjectileWorldTime(player));
-                if (paid)
-                {
-                    bool stunImmuneUntilContact = paymentGem.Stats.GetValueOrDefault(Stat.SkillCannotBeStunnedBeforeContactPoint) != 0;
-                    if (state.PlacedAdmission is null && stunImmuneUntilContact && !IsTotemSkill(player, skillId))
-                    {
-                        double activeAt = AreaTime(player);
-                        double duration = context.LocationInstant ? FrameSeconds
-                            : state.SpellCastMs is int castMs && castMs > 0 ? castMs / 1000d : SupportedAttackSeconds(player, skillId);
-                        double until = activeAt + Math.Max(FrameSeconds, duration);
-                        var skills = SkillsFor(player);
-                        if (skills.IsWarcry(gem.Effect))
-                            until = activeAt + WarcryCastSeconds(player, gem.Effect, AreaPlayerStats(player), paymentGem.Stats);
-                        else if (!context.LocationInstant && skills.IsAttack(gem.Effect))
-                            until = (context.SwingAt ?? state.CooldownUse?.Attack?.At ?? activeAt)
-                                + GemAttackContactDelay(player, gem.Effect, SupportedAttackSeconds(player, skillId, state.Sequence), out _, out _);
-                        else if (!context.LocationInstant)
-                            until = activeAt + duration * Animations.SpellAreaRelease(skills.ClassFor(player.Character.ClassRow).AnimatedObject);
-                        RetaliationWindups.AddOrUpdate(player, new(state.Action, player.ActionInterruptionGeneration,
-                            player.ProjectileEpoch, until));
-                    }
-                    state.RecordSpellWindup();
-                    if (!context.LocationInstant && state.PlacedAdmission is null)
-                    {
-                        if (state.Spell)
-                        {
-                            state.PactSpell = TakeGhorrSpell(player, skillId, paymentGem);
-                            state.BeidatSpell = TakeBeidatSpell(player, skillId, paymentGem);
-                        }
-                        if (paymentGem.Stats.GetValueOrDefault(Stat.VirtualSkillGainsIntensity) != 0) state.PaidIntensity = paymentGem;
-                        if (paymentGem.Stats.GetValueOrDefault(Stat.SupportMomentumMaxStacks) > 0
-                            && !IsTotemSkill(player, skillId)) state.PaidMomentum = paymentGem;
-                    }
-                    state.CriticalRoll = CaptureSkillCriticalRoll(player, skillId);
-                    // Reserve the whole paid use before cost publication can yield to another held input.
-                    if (state.PlacedAdmission is null && !IsTotemSkill(player, skillId) && SkillsFor(player).IsAttack(gem.Effect)
-                        && !SkillsFor(player).IsChannelled(gem.Effect) && !state.ShieldCharge)
-                    {
-                        double? pairBase = state.ReservedNextAttackAt ?? state.CooldownUse?.Attack?.At;
-                        if (pairBase is double previous && SkillsFor(player).EffectId(gem.Effect) == "DoubleStrikeAltY")
-                            state.DoubleStrikePairs = BeginDoubleStrikeUse(player, skillId, paymentGem, state.Sequence,
-                                state.CooldownUse?.Attack?.At ?? context.SwingAt ?? AreaTime(player), previous);
-                        if (state.DoubleStrikePairs is null)
-                            ReserveMeleeRepeats(player, skillId, SupportedAttackSeconds(player, skillId, state.Sequence));
-                    }
-                }
-                if (paid && cost > 0)
-                    RecordPaidBowAttackLocked(player, skillId, paymentGem, cost, state.To);
-                if (paid && state.BeastCompanion is { } beast)
-                    QueueBeastCompanionLocked(player, beast, skillId, state.ActionToken);
-                if (paid && Supports.Of(gem.Effect)?.Types.Contains(47) == true && !IsTotemSkill(player, skillId))
-                    BeginPaidGemChannelLocked(state, paymentGem, channelWalk, cost);
-                // Capture at paid admission, before output or release scheduling can catch up other hits.
-                state.RecoveryGeneration = player.ActionInterruptionGeneration;
-            }
-            if (!paid)
-            {
-                if (state.ReservedNextAttackAt is double prevNext) player.NextAttackAt = prevNext;
-                Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: not enough mana or life " +
-                    $"({player.PlayerMana} < {cost}, {player.PlayerLife} life for {lifeCost})");
+            if (!state.Current()) return false;
+            if (state.Dash && !TryDashLanding(player, gem.Effect, state.To, out state.DashFrom, out state.DashTo))
                 return false;
-            }
-            if (cost > 0 || lifeCost > 0)
+            // Dispose the pre-payment scope before opening the fresh post-payment scope so disposing on
+            // lifeCost > 0 does not fall back to pre-payment stats, while lifeCost == 0 reuses this snapshot.
+            castScope.Dispose();
+            state.PostPaymentScope = new PlayerStatScope(player, fresh: true);
+            var paymentGem = SupportedSkill(player, skillId);
+            if (state.PlacedAdmission is { } admission)
             {
-                if (lifeCost > 0) { state.PostPaymentScope?.Dispose(); state.PostPaymentScope = null; }
-                if (UsesProjectileRuntime(gem.Effect) || context.Leap is not null || state.ShieldCharge)
-                    ProjectilesFor(player).Enqueue(() => SendSkillCost(player, lifeCost, $"skill cost paid: {gem.Name}"));
-                else
-                    await SendSkillCost(player, lifeCost,
-                        $"0x01b1 player cost {player.PlayerMana} mana, {player.PlayerLife} life (-{cost} mana, -{lifeCost} life for {gem.Name}) (t={AreaTime(player):0.000})");
+                if (!PlacedCastAdmissionCurrentLocked(player, admission, paymentGem)) return false;
             }
+            else
+            {
+                var currentKind = PlacedKind(paymentGem);
+                if (currentKind.Trap || currentKind.Mine) return false;
+            }
+            // A cooldown use paid when it was accepted (TryBeginCooldownUseCore) is not paid again.
+            if (state.CooldownUse?.Paid is { } prepaid) (paid, cost, lifeCost) = (true, prepaid.Mana, prepaid.Life);
+            else
+            {
+                if (state.PlacedAdmission is { Mine: true } && !CanReserveMineThrow(player, skillId, paymentGem))
+                    return false;
+                paid = PayMana(player, skillId, out cost, out lifeCost);
+            }
+            if (paid && state.Dash) player.Walk.Teleport(state.DashTo.X, state.DashTo.Y, ProjectileWorldTime(player));
+            if (paid)
+            {
+                bool stunImmuneUntilContact = paymentGem.Stats.GetValueOrDefault(Stat.SkillCannotBeStunnedBeforeContactPoint) != 0;
+                if (state.PlacedAdmission is null && stunImmuneUntilContact && !IsTotemSkill(player, skillId))
+                {
+                    double activeAt = AreaTime(player);
+                    double duration = context.LocationInstant ? FrameSeconds
+                        : state.SpellCastMs is int castMs && castMs > 0 ? castMs / 1000d : SupportedAttackSeconds(player, skillId);
+                    double until = activeAt + Math.Max(FrameSeconds, duration);
+                    var skills = SkillsFor(player);
+                    if (skills.IsWarcry(gem.Effect))
+                        until = activeAt + WarcryCastSeconds(player, gem.Effect, AreaPlayerStats(player), paymentGem.Stats);
+                    else if (!context.LocationInstant && skills.IsAttack(gem.Effect))
+                        until = (context.SwingAt ?? state.CooldownUse?.Attack?.At ?? activeAt)
+                            + GemAttackContactDelay(player, gem.Effect, SupportedAttackSeconds(player, skillId, state.Sequence), out _, out _);
+                    else if (!context.LocationInstant)
+                        until = activeAt + duration * Animations.SpellAreaRelease(skills.ClassFor(player.Character.ClassRow).AnimatedObject);
+                    RetaliationWindups.AddOrUpdate(player, new(state.Action, player.ActionInterruptionGeneration,
+                        player.ProjectileEpoch, until));
+                }
+                state.RecordSpellWindup();
+                if (!context.LocationInstant && state.PlacedAdmission is null)
+                {
+                    if (state.Spell)
+                    {
+                        state.PactSpell = TakeGhorrSpell(player, skillId, paymentGem);
+                        state.BeidatSpell = TakeBeidatSpell(player, skillId, paymentGem);
+                    }
+                    if (paymentGem.Stats.GetValueOrDefault(Stat.VirtualSkillGainsIntensity) != 0) state.PaidIntensity = paymentGem;
+                    if (paymentGem.Stats.GetValueOrDefault(Stat.SupportMomentumMaxStacks) > 0
+                        && !IsTotemSkill(player, skillId)) state.PaidMomentum = paymentGem;
+                }
+                state.CriticalRoll = CaptureSkillCriticalRoll(player, skillId);
+                // Reserve the whole paid use before cost publication can yield to another held input.
+                if (state.PlacedAdmission is null && !IsTotemSkill(player, skillId) && SkillsFor(player).IsAttack(gem.Effect)
+                    && !SkillsFor(player).IsChannelled(gem.Effect) && !state.ShieldCharge)
+                {
+                    double? pairBase = state.ReservedNextAttackAt ?? state.CooldownUse?.Attack?.At;
+                    if (pairBase is double previous && SkillsFor(player).EffectId(gem.Effect) == "DoubleStrikeAltY")
+                        state.DoubleStrikePairs = BeginDoubleStrikeUse(player, skillId, paymentGem, state.Sequence,
+                            state.CooldownUse?.Attack?.At ?? context.SwingAt ?? AreaTime(player), previous);
+                    if (state.DoubleStrikePairs is null)
+                        ReserveMeleeRepeats(player, skillId, SupportedAttackSeconds(player, skillId, state.Sequence));
+                }
+            }
+            if (paid && cost > 0)
+                RecordPaidBowAttackLocked(player, skillId, paymentGem, cost, state.To);
+            if (paid && state.BeastCompanion is { } beast)
+                QueueBeastCompanionLocked(player, beast, skillId, state.ActionToken);
+            if (paid && Supports.Of(gem.Effect)?.Types.Contains(47) == true && !IsTotemSkill(player, skillId))
+                BeginPaidGemChannelLocked(state, paymentGem, channelWalk, cost);
+            // Capture at paid admission, before output or release scheduling can catch up other hits.
+            state.RecoveryGeneration = player.ActionInterruptionGeneration;
         }
+        if (!paid)
+        {
+            if (state.ReservedNextAttackAt is double prevNext) player.NextAttackAt = prevNext;
+            Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: not enough mana or life " +
+                $"({player.PlayerMana} < {cost}, {player.PlayerLife} life for {lifeCost})");
+            return false;
+        }
+        return true;
+    }
+
+    static async Task<bool?> ActivatePaidGemCastAsync(GemCastExecutionState state)
+    {
+        var player = state.Player;
+        var context = state.Context;
+        ushort skillId = state.SkillId;
+        var gem = state.Gem;
         if (gem.Name is not null) ChargesOnSkillUse(player, gem.Effect, state.VaalCast);
         if (state.VaalCast)
         {
