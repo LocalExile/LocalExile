@@ -29,7 +29,13 @@ public static partial class Game
     // critical rules read the live owner at impact, and target evasion and impales resolve at contact.
     public static Task ScheduleOrdinaryRanged(Player player,
         (int X, int Y) aim, double attackSeconds, int action, int epoch, string projectileId, ushort sequence,
-        SkillCriticalRoll criticalRoll, double? swingAt = null)
+        SkillCriticalRoll criticalRoll, double? swingAt = null) =>
+        ScheduleOrdinaryRanged(player, aim, attackSeconds, action, epoch, projectileId, sequence, criticalRoll,
+            swingAt, MasterDistillerBonus.None);
+
+    public static Task ScheduleOrdinaryRanged(Player player,
+        (int X, int Y) aim, double attackSeconds, int action, int epoch, string projectileId, ushort sequence,
+        SkillCriticalRoll criticalRoll, double? swingAt, MasterDistillerBonus distiller)
     {
         var session = ProjectilesFor(player);
         session.Advance();
@@ -50,12 +56,17 @@ public static partial class Game
         session.Schedule(ProjectileRuntime.Time(lockstep ? LockstepShotAt(acceptedAt, delay) : acceptedAt + AttackReleaseDelay(delay)),
             () => OrdinaryRangedReleaseCurrent(player, action, epoch)
                 && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) == projectileId,
-            () => CaptureOrdinaryRangedProjectile(player, session, aim, projectileId, sequence, criticalRoll, release), pen);
+            () => CaptureOrdinaryRangedProjectile(player, session, aim, projectileId, sequence, criticalRoll, release, distiller), pen);
         return Task.CompletedTask;
     }
 
     public static ProjectileUse CaptureOrdinaryRangedProjectile(Player player, ProjectileSession session,
-        (int X, int Y) aim, string projectileId, ushort sequence, SkillCriticalRoll criticalRoll, ContactPoint? release)
+        (int X, int Y) aim, string projectileId, ushort sequence, SkillCriticalRoll criticalRoll, ContactPoint? release) =>
+        CaptureOrdinaryRangedProjectile(player, session, aim, projectileId, sequence, criticalRoll, release, MasterDistillerBonus.None);
+
+    public static ProjectileUse CaptureOrdinaryRangedProjectile(Player player, ProjectileSession session,
+        (int X, int Y) aim, string projectileId, ushort sequence, SkillCriticalRoll criticalRoll, ContactPoint? release,
+        MasterDistillerBonus distiller)
     {
         // A delayed release reads current combat state once, independently of the input handler's earlier snapshot.
         using var snapshot = new PlayerStatScope(player, fresh: true);
@@ -74,17 +85,21 @@ public static partial class Game
         int handAccuracy = HandAccuracy(player, hand, character);
         int criticalChance = CriticalProhibited(player, attack: true)
             ? AttackBaseCriticalStrike.Chance(!weapon.Unarmed, HandWeaponCritical(player, hand, character),
-                player.Pools.CriticalStrikeChancePct, RawCritical)
-            : HandAttackCriticalChance(player, hand, character);
+                player.Pools.CriticalStrikeChancePct + distiller.CriticalChancePct, RawCritical)
+            : HandAttackCriticalChance(player, hand, character, 0, extraIncreasedCrit: distiller.CriticalChancePct);
         var ownStats = SkillsFor(player).EffectStats(effect, 1).ToDictionary(s => s.Item1, s => s.Item2);
+        if (distiller.Any) AddMasterDistillerStats(ownStats, distiller);
+        var shotCharacter = distiller.PhysicalAsChaosPct != 0
+            ? WithDefaultAttackDamageBonuses(character, 0, distiller.PhysicalAsChaosPct)
+            : character;
         var impale = WeaponImpaleRules(character, Stats, attack: true, ownStats, sourceWeapon);
-        var captured = OrdinaryRangedShot.Capture(sourceWeapon, character, ownStats, Stats,
+        var captured = OrdinaryRangedShot.Capture(sourceWeapon, shotCharacter, ownStats, Stats,
             handAccuracy, criticalChance, player.Pools.CriticalStrikeMultiplier, impale.Base);
         bool wand = projectileId == OrdinaryRangedAttack.Wand;
         long additionalBlindedIncreased = PlayerHitDamage.VsBlindedDamageStat is var blindedDamageKey
             ? character.GetValueOrDefault(blindedDamageKey) : 0;
         var blindedCapture = additionalBlindedIncreased == 0 ? null
-            : OrdinaryRangedShot.Capture(sourceWeapon, character, ownStats, Stats,
+            : OrdinaryRangedShot.Capture(sourceWeapon, shotCharacter, ownStats, Stats,
                 handAccuracy, criticalChance, player.Pools.CriticalStrikeMultiplier, impale.Base,
                 additionalBlindedIncreased);
         if (Get(Stat.KeystoneLightningPurist) != 0)
@@ -95,7 +110,7 @@ public static partial class Game
         }
         var raw = SupportedAttackDamage.Raw(sourceWeapon, Get, new(handAccuracy));
         var conversion = SupportedAttackDamage.WithWeaponGains(
-            DamageStats.Conversion(character, Stats, attack: true), sourceWeapon, Get);
+            DamageStats.Conversion(shotCharacter, Stats, attack: true), sourceWeapon, Get);
         var ailmentContext = new AilmentPanelStats.Context("main_hand", Spell: false) { WeaponStats = sourceWeapon.LocalSources };
         var ailmentRows = AilmentPanelStats.Compute(ailmentContext, raw, conversion, Get);
         var blindedRows = blindedCapture is null ? null
@@ -134,8 +149,8 @@ public static partial class Game
                     - Get(Stat.ProjectileDamagePlusPct),
             },
             SkillStats = ownStats,
-            VsBlindedCriticalChance = AttackCriticalChanceVsBlinded(player, character, release: true, hand: hand),
-            VsGroundCriticalChance = AttackCriticalChanceVsGround(player, character, release: true, hand: hand),
+            VsBlindedCriticalChance = AttackCriticalChanceVsBlinded(player, character, release: true, hand: hand, extraBaseCrit: 0, extraIncreasedCrit: distiller.CriticalChancePct),
+            VsGroundCriticalChance = AttackCriticalChanceVsGround(player, character, release: true, hand: hand, extraBaseCrit: 0, extraIncreasedCrit: distiller.CriticalChancePct),
             Penetration = captured.Penetration, ResistanceMods = captured.ResistanceMods, ImpaleChance = captured.ImpaleChance,
             ImpaleSettings = captured.ImpaleSettings,
             ImpaleMasteries = new(impale),
