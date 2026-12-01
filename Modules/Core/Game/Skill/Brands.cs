@@ -21,7 +21,8 @@ using Kind = MonsterElementalAilments.Kind;
 ///   <c>list: [attachedMiscAnimatedRow, 0]</c>.
 /// - Penance energy: <c>1551 magma_pustule</c> (<c>PenanceBrandCharge</c>) displays stacks relative to the maximum in <c>list[0]</c>.
 /// - Wintertide DoT: <c>1550 immolation_brand_burn</c> (primary) and <c>1552 immolation_brand_burn_secondary</c>
-///   (Wintertide's End), neither reading <c>list</c>.
+///   (Wintertide's End). Primary <c>WinterBrandIntensity</c> (3.29.3d <c>0x141631f40</c>) reads
+///   <c>list: [stages, maxStages]</c> unchecked; the secondary has no intensity list.
 /// - HUD counters: <c>SigilDisplay</c> stats (<c>current_number_of_active_*_sigils</c>,
 ///   <c>current_number_of_inactive_*_sigils</c>, <c>current_total_number_of_sigils</c>) published via
 ///   <see cref="GameEvents.PlayerStatSources"/> and <c>0x1b3</c> <see cref="InstanceEntities.StatsUpdate"/>.
@@ -154,6 +155,7 @@ public static partial class Game
 
         // Wintertide Brand stage count (1..20)
         public int Stages;
+        public int WintertideMaxStages = 1;
         public double WintertidePrimaryDps;
         public int AttachedTakenPct;
         // Arcanist Brand linked spell rotation cursor
@@ -226,6 +228,7 @@ public static partial class Game
     {
         public readonly Dictionary<BrandFamily, (ushort Buff, int Stacks, double Until)> Attached = [];
         public ushort WintertidePrimaryBuff;
+        public (int Stages, int MaxStages) WintertideIntensity;
         public double WintertideCarry;
         public double WintertidePending;
         public SpawnedMonster? WintertideTarget;
@@ -1093,12 +1096,23 @@ public static partial class Game
     {
         var fromAt = brand.At;
         brand.RecallSearchBonus = 0;
-        RemoveDetachedVisualLocked(brand, bytes);
+        var targetAt = monster.Walk.Position(now);
+        bool attachBeam = Dist(fromAt, targetAt) >= 2;
+        uint source = 0;
+        if (attachBeam)
+        {
+            // Beam endpoints retain their object reference until removal, including immediate attachments.
+            SpawnDetachedVisualLocked(player, brand, bytes);
+            source = brand.GroundObjectId;
+            state.TempObjects.Add((source, now + 0.25));
+            brand.GroundObjectId = 0;
+        }
+        else RemoveDetachedVisualLocked(brand, bytes);
 
         brand.AttachedMonsterId = monsterId;
         brand.AttachedMonster = monster;
         brand.AttachedAt = now;
-        brand.At = monster.Walk.Position(now);
+        brand.At = targetAt;
 
         var mark = BrandMonsterMarks.GetOrCreateValue(monster);
         mark.AttachedCount++;
@@ -1106,8 +1120,8 @@ public static partial class Game
         mark.TakenPct += brand.AttachedTakenPct;
 
         // Visual attach beam from old location to target
-        if (Dist(fromAt, brand.At) >= 2)
-            SpawnBeamLocked(player, state, fromAt, 0, brand.At, monsterId, PresentationOf(brand.Family).AttachBeamRow, now + 0.25, bytes);
+        if (attachBeam)
+            SpawnBeamLocked(player, state, fromAt, source, brand.At, monsterId, PresentationOf(brand.Family).AttachBeamRow, now + 0.25, bytes);
 
         double interval = BrandActivationSeconds(player, brand.Gem, playerStats, AttachedFraction(brand),
             brand.Overcharged ? now - brand.OverchargedAt : 0, brand.OverchargeFasterActivationPctPerSec);
@@ -1306,8 +1320,9 @@ public static partial class Game
         foreach (var (id, monster, at) in targets)
         {
             victims.Add(id, monster);
-            SpawnBeamLocked(player, state, origin, brand.AttachedMonsterId, at, id,
-                StormBrandDamageBeamRow, now + 0.25, bytes);
+            if (id != brand.AttachedMonsterId)
+                SpawnBeamLocked(player, state, origin, brand.AttachedMonsterId, at, id,
+                    StormBrandDamageBeamRow, now + 0.25, bytes);
             SpawnTempEffectLocked(player, state, at, StormBrandImpactAo, now + 0.25, bytes);
         }
         foreach (var (_, _, at) in targets)
@@ -1560,6 +1575,7 @@ public static partial class Game
         if (!brand.Attached || brand.AttachedMonster is not { } target) return;
         int maxStages = Math.Max(1, BrandStat(brand.Gem.Stats, "winter_brand_max_number_of_stages")
             + BrandStat(playerStats, "winter_brand_max_number_of_stages_+"));
+        brand.WintertideMaxStages = maxStages;
         if (brand.Stages < maxStages) brand.Stages++;
 
         brand.WintertidePrimaryDps = WintertideDpsFor(brand.Gem, playerStats, brand.Stages, brand.Placement);
@@ -2041,7 +2057,8 @@ public static partial class Game
         state.TotalBrands = state.Brands.Count;
 
         // Per-monster desired attached brand buffs by family
-        var desiredAttached = new Dictionary<uint, Dictionary<BrandFamily, (int Count, double MaxRemaining, ushort SkillId)>>();
+        var desiredAttached = new Dictionary<uint, Dictionary<BrandFamily, (int Count, double MaxRemaining, ushort SkillId,
+            int Stages, int MaxStages)>>();
         foreach (var b in state.Brands)
         {
             int fi = (int)b.Family;
@@ -2052,9 +2069,13 @@ public static partial class Game
                     desiredAttached[b.AttachedMonsterId] = map = [];
                 double rem = b.InfiniteAttachedDuration ? 0 : Math.Max(0.1, b.AttachedRemaining);
                 if (map.TryGetValue(b.Family, out var prev))
-                    map[b.Family] = (prev.Count + 1, Math.Max(prev.MaxRemaining, rem), b.SkillId);
+                {
+                    bool brighter = (long)b.Stages * prev.MaxStages > (long)prev.Stages * b.WintertideMaxStages;
+                    map[b.Family] = (prev.Count + 1, Math.Max(prev.MaxRemaining, rem), b.SkillId,
+                        brighter ? b.Stages : prev.Stages, brighter ? b.WintertideMaxStages : prev.MaxStages);
+                }
                 else
-                    map[b.Family] = (1, rem, b.SkillId);
+                    map[b.Family] = (1, rem, b.SkillId, b.Stages, b.WintertideMaxStages);
             }
             else
             {
@@ -2109,13 +2130,21 @@ public static partial class Game
             {
                 if (player.Area.Monsters.ContainsKey(mid)) bytes.World(mid, InstanceEntities.RemoveBuff(mid, vis.WintertidePrimaryBuff));
                 vis.WintertidePrimaryBuff = 0;
+                vis.WintertideIntensity = default;
                 vis.WintertideTarget = null;
                 vis.WintertideCarry = 0;
             }
-            else if (hasWinterPrimary && vis.WintertidePrimaryBuff == 0)
+            else if (hasWinterPrimary)
             {
-                vis.WintertidePrimaryBuff = player.NextBuff++;
-                bytes.World(mid, InstanceEntities.AddBuff(mid, vis.WintertidePrimaryBuff, WintertidePrimaryBuffRow, player.Id));
+                var winter = wantedFamilies![BrandFamily.Immolation];
+                var intensity = (winter.Stages, winter.MaxStages);
+                if (vis.WintertidePrimaryBuff == 0 || vis.WintertideIntensity != intensity)
+                {
+                    if (vis.WintertidePrimaryBuff == 0) vis.WintertidePrimaryBuff = player.NextBuff++;
+                    vis.WintertideIntensity = intensity;
+                    bytes.World(mid, new Buff(WintertidePrimaryBuffRow, player.Id,
+                        List: [(uint)winter.Stages, (uint)winter.MaxStages]).Add(mid, vis.WintertidePrimaryBuff));
+                }
             }
 
             if (vis.Attached.Count == 0 && vis.WintertidePrimaryBuff == 0)
