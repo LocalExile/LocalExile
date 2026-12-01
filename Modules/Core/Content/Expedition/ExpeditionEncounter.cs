@@ -58,6 +58,7 @@ public sealed class ExpeditionEncounter : IDisposable
         public IReadOnlyList<(uint Stat, int Value)> Mods = [];
         public bool Ready;
         public bool Opened;
+        public uint VisualId;
     }
 
     /// <summary>An object of the encounter and how its create is written, so a new area of the instance gets it again.</summary>
@@ -185,7 +186,7 @@ public sealed class ExpeditionEncounter : IDisposable
             if (piece.Type == DetonatorType && state.Plan is { } plan)
                 blob = () => ExpeditionWire.Object(DetonatorType, plan.Detonator, plan.Rotation, animated: 0x40,
                     interaction: (byte)(state.Stage < Stage.Chain ? 1 : 0), stateValues: DetonatorStates(state));
-            else if (state.Chests.TryGetValue(piece.Id, out var chest))
+            else if ((state.Chests.TryGetValue(piece.Id, out var chestById) ? chestById : state.Chests.Values.FirstOrDefault(c => c.VisualId == piece.Id)) is { } chest)
                 blob = () => ExpeditionWire.Object(chest.Type, chest.Cell, 0, areaLevel,
                     interaction: (byte)(chest.Ready && !chest.Opened ? 1 : 0), stateValues: [chest.Opened ? 3 : chest.Ready ? 2 : 1],
                     hideMinimapIcon: chest.Opened, opened: chest.Opened);
@@ -1110,25 +1111,36 @@ public sealed class ExpeditionEncounter : IDisposable
     {
         if (!state.Chests.TryGetValue(chestId, out var chest) || chest.Opened) return;
         chest.Ready = true;
-        // InteractionAction on, then the StateMachine's full update (4 bytes: 01 00 02 02).
-        await Update(player, chestId, ExpeditionWire.ComponentUpdate(chestId, chest.Type, "InteractionAction", 0x01), "Expedition chest interaction on");
-        await Update(player, chestId, ExpeditionWire.StateUpdate(chestId, chest.Type, [2], true), "Expedition chest ready");
+        // Recreate under a fresh object id with InteractionAction = 0x01 and StateMachine = [2] so the client
+        // always treats the unearthed chest as clickable (matching Detonator and CampaignChests).
+        byte level = AreaLevel(player);
+        uint readyId = player.TakeObjectId();
+        state.Chests.Remove(chestId);
+        state.Chests[readyId] = chest;
+        chest.VisualId = readyId;
+        await Drop(player, state, chestId);
+        await Keep(player, state, readyId, chest.Type, "chest ready", () => ExpeditionWire.Object(chest.Type, chest.Cell, 0, level,
+            interaction: (byte)(chest.Opened ? 0x00 : 0x01), stateValues: [chest.Opened ? 3 : 2],
+            hideMinimapIcon: chest.Opened, opened: chest.Opened));
     }
 
-    /// <summary>A click on an unearthed chest: marks it opened across all chest components and drops its rewards.</summary>
+    /// <summary>A click (or warcry/mastery open) on an unearthed chest: recreates it opened so Chest.Opened and nameplate
+    /// removal sync cleanly (Chest has no 0x2bc update reader), then drops its rewards.</summary>
     async Task OpenChest(Player player, State state, uint chestId, bool allowBeforeReady = false)
     {
         if (!state.Chests.TryGetValue(chestId, out var chest) || chest.Opened) return;
         if (!chest.Ready && !allowBeforeReady) return;
         chest.Ready = true;
         chest.Opened = true;
-        await Update(player, chestId, ExpeditionWire.ComponentUpdate(chestId, chest.Type, "InteractionAction", 0x00), "Expedition chest interaction off");
-        await Update(player, chestId, ExpeditionWire.ComponentUpdate(chestId, chest.Type, "MinimapIcon", 0x06), "Expedition chest hide minimap icon");
-        await Update(player, chestId, ExpeditionWire.ComponentUpdate(chestId, chest.Type, "ObjectMagicProperties", 0x08, 0x00, 0x00, 0x00),
-            "Expedition chest opened");
-        await Update(player, chestId, ExpeditionWire.ComponentUpdate(chestId, chest.Type, "Chest", 0x01, AreaLevel(player), 0x00),
-            "Expedition chest opened state");
-        await Update(player, chestId, ExpeditionWire.StateUpdate(chestId, chest.Type, [3], true), "Expedition chest state 3");
+        byte level = AreaLevel(player);
+        uint oldVisualId = chest.VisualId != 0 ? chest.VisualId : chestId;
+        uint openedId = player.TakeObjectId();
+        chest.VisualId = openedId;
+        // Chest has no 0x2bc update reader in PoE (CampaignChests.Open / MapStrongboxes.OpenPresentation):
+        // remove the closed chest and recreate under a fresh object id with opened = true so the blue nameplate vanishes.
+        await Drop(player, state, oldVisualId);
+        await Keep(player, state, openedId, chest.Type, "chest opened", () => ExpeditionWire.Object(chest.Type, chest.Cell, 0, level,
+            interaction: 0x00, stateValues: [3], hideMinimapIcon: true, opened: true));
         await DropReward(player, state, chest, chestId);
     }
 
