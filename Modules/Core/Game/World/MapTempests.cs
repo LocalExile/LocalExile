@@ -96,7 +96,7 @@ public static class MapTempests
         readonly Dictionary<SpawnedMonster, MonsterBoost> monsterBoosts = [];
         public readonly SemaphoreSlim Gate = new(1);
         double next, step;
-        bool stopped;
+        volatile bool stopped;
         bool Current => !stopped && CurrentGameWork && ReferenceEquals(CombatLifetime, lifetime);
         IEnumerable<Player> Present => players.Where(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance));
 
@@ -166,10 +166,12 @@ public static class MapTempests
                 if (!runner.Layout.WalkableFor(want.X, want.Y, 1)) continue;
                 uint id = instance.World.TakeObjectId();
                 var shape = new QuestObject(want.X, want.Y, components, TransitionState: 0);
+                var storm = new Storm(id, want.X, want.Y, now + ChargeSeconds);
+                storms.Add(storm);
                 if (!await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id,
-                    InstanceEntities.ObjectTypeHash(Type), shape.Blob()), "Resplendent Tempest telegraph", wake: true)) return;
+                    InstanceEntities.ObjectTypeHash(Type), shape.Blob()), "Resplendent Tempest telegraph", still: () => Current, wake: true))
+                { storms.Remove(storm); return; }
                 if (!Current) return;
-                storms.Add(new(id, want.X, want.Y, now + ChargeSeconds));
                 foreach (var player in Present.ToArray()) Scenes(player).Add(id);
                 instance.ContentState[StateKey] = checked(sequence + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 break;
@@ -193,9 +195,12 @@ public static class MapTempests
             stopped = true;
             foreach (var (player, boost) in playerBoosts.ToArray()) _ = ReleasePlayerDebuff(player, boost.Holder);
             foreach (var boost in monsterBoosts.Values.ToArray()) ClearMonster(boost);
-            if (players.FirstOrDefault() is { } runner)
+            foreach (var storm in storms.ToArray())
             {
-                foreach (var storm in storms) _ = SendWorldRemoval(runner, storm.Id, "Tempest module unloaded");
+                void Remove(GameArea world) => world.Delta.RemoveSharedObject(storm.Id,
+                    InstanceProtocol.RemoveObject(storm.Id), "Tempest module unloaded");
+                if (area.Driven && !area.Owned) area.Defer(Remove);
+                else Remove(area);
             }
             foreach (var player in players) foreach (var storm in storms) Scenes(player).Remove(storm.Id);
             storms.Clear(); playerBoosts.Clear(); monsterBoosts.Clear(); players.Clear();

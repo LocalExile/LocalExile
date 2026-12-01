@@ -40,9 +40,11 @@ internal static class ScarabTempestAssertions
         using var cleanup = MapTempests.CleanupOnUnload();
         await MapTempests.Tick(owner.Player);
         await MapTempests.Tick(peer.Player);
-        object field = ((IEnumerable)typeof(MapTempests).GetField("Fields", BindingFlags.Static | BindingFlags.NonPublic)!
-            .GetValue(null)!).Cast<object>().Select(pair => pair.GetType().GetProperty("Value")!.GetValue(pair)!)
-            .Single();
+        object FieldFor(InstanceState target) => ((IEnumerable)typeof(MapTempests)
+            .GetField("Fields", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!).Cast<object>()
+            .Where(pair => ReferenceEquals(pair.GetType().GetProperty("Key")!.GetValue(pair), target))
+            .Select(pair => pair.GetType().GetProperty("Value")!.GetValue(pair)!).Single();
+        object field = FieldFor(instance);
         var flags = BindingFlags.Instance | BindingFlags.NonPublic;
         JsonElement Storms() => JsonSerializer.SerializeToElement(field.GetType().GetField("storms", flags)!.GetValue(field));
         async Task Step(double now) => await (Task)field.GetType().GetMethod("Step")!.Invoke(field, [owner.Player, now])!;
@@ -95,5 +97,40 @@ internal static class ScarabTempestAssertions
         Assert.False(Game.HasPlayerDebuff(peer.Player, playerBuff.Row));
         Assert.DoesNotContain(MapTempests.Content, monster.TemporaryStats.Keys);
         Assert.False(owner.Player.Area.Buffs.HasRow(700, monsterBuff.Row));
+
+        var emptyInstance = new InstanceState();
+        emptyInstance.OpenedWith(new("EmptyTempest", new(hash, layout.Id, "Strand", 16), mods));
+        await using var departing = await ScarabEncounterTests.Wire.Open(emptyInstance, layout, seed);
+        await MapTempests.Tick(departing.Player);
+        var emptyField = FieldFor(emptyInstance);
+        await (Task)emptyField.GetType().GetMethod("Step")!.Invoke(emptyField, [departing.Player, 0d])!;
+        var pending = JsonSerializer.SerializeToElement(emptyField.GetType().GetField("storms", flags)!.GetValue(emptyField));
+        uint pendingId = Assert.Single(pending.EnumerateArray()).GetProperty("Id").GetUInt32();
+        Assert.True(departing.Player.Area.Objects.Has(pendingId));
+        await MapTempests.Leaving(departing.Player);
+        cleanup.Dispose();
+        Assert.False(departing.Player.Area.Objects.Has(pendingId));
+
+        var blockedInstance = new InstanceState();
+        blockedInstance.OpenedWith(new("BlockedTempest", new(hash, layout.Id, "Strand", 16), mods));
+        await using var blocked = await ScarabEncounterTests.Wire.Open(blockedInstance, layout, seed);
+        await MapTempests.Tick(blocked.Player);
+        var blockedField = FieldFor(blockedInstance);
+        var sendGate = Program.SendGates.GetValue(blocked.Player.Connection.Session.Ciphers, _ => new(1, 1));
+        Task pendingBirth = Task.CompletedTask;
+        uint reservedId = 0;
+        await sendGate.WaitAsync();
+        try
+        {
+            pendingBirth = (Task)blockedField.GetType().GetMethod("Step")!.Invoke(blockedField, [blocked.Player, 0d])!;
+            Assert.False(pendingBirth.IsCompleted);
+            var reserved = JsonSerializer.SerializeToElement(blockedField.GetType().GetField("storms", flags)!.GetValue(blockedField));
+            reservedId = Assert.Single(reserved.EnumerateArray()).GetProperty("Id").GetUInt32();
+            cleanup.Dispose();
+        }
+        finally { sendGate.Release(); }
+        await pendingBirth;
+        Assert.False(blocked.Player.Area.Objects.Has(reservedId));
+        Assert.Empty(JsonSerializer.SerializeToElement(blockedField.GetType().GetField("storms", flags)!.GetValue(blockedField)).EnumerateArray());
     }
 }
