@@ -24,6 +24,10 @@ public static class StrongboxCatalog
     public static bool IsFixedUniqueMapChest(string? uniqueChestId) =>
         uniqueChestId is not null && FixedUniqueIds.Contains(uniqueChestId);
 
+    public static bool HasFixedUniqueMapChests(string areaId) => areaId is
+        "MapWorldsVaalPyramidUnique" or "MapWorldsTortureChamberUnique"
+        or "MapWorldsPromenadeUnique" or "MapWorldsChateauUnique";
+
     public static bool IsUniqueMapObjectiveChest(string areaId, string? uniqueChestId) =>
         uniqueChestId is not null && areaId switch
         {

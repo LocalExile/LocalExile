@@ -309,8 +309,9 @@ public static partial class MapStrongboxes
 
     public static async Task Enter(Player player)
     {
+        bool fixedUniqueMap = StrongboxCatalog.HasFixedUniqueMapChests(player.Layout.Id);
         if (player.Instance is null || IsNonCombatHub(player) || player.Layout.Walkable is null
-            || (!AllowsRandomLeagueEncounters(player) && AreaMods(player).Get(CountStat) <= 0)) return;
+            || (!fixedUniqueMap && !AllowsRandomLeagueEncounters(player) && AreaMods(player).Get(CountStat) <= 0)) return;
         var area = Areas.GetOrCreateValue(player.Instance);
         await area.Gate.WaitAsync();
         try
@@ -336,6 +337,8 @@ public static partial class MapStrongboxes
     {
         var boxes = new List<Box>();
         EnsureUniqueMapChests(player, boxes);
+        if (!AllowsRandomLeagueEncounters(player) && AreaMods(player).Get(CountStat) <= 0)
+            return boxes;
         int firstRandom = boxes.Count;
         int level = AreaLevel(player);
         var (count, roll) = Count(player, level);
