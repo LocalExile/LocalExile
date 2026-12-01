@@ -247,9 +247,10 @@ public static partial class Game
     static DamagePacket ObserveFullLifeHitForIntimidate(Player player, IReadOnlyDictionary<uint, int> playerStats,
         SpawnedMonster monster, DamagePacket rolled)
     {
-        if (playerStats.GetValueOrDefault(Stat.PermanentlyIntimidateEnemiesYouHitOnFullLife) != 0
-            && monster is { Hostile: true, Dead: false, MaxLife: > 0 } && monster.Life >= monster.MaxLife
-            && !double.IsPositiveInfinity(monster.IntimidatedUntil))
+        if ((playerStats.GetValueOrDefault(Stat.PermanentlyIntimidateEnemiesYouHitOnFullLife) != 0
+                && !double.IsPositiveInfinity(monster.IntimidatedUntil)
+                || playerStats.GetValueOrDefault(Stat.CrushOnHitMsVsFullLifeEnemies) > 0)
+            && monster is { Hostile: true, Dead: false, MaxLife: > 0 } && monster.Life >= monster.MaxLife)
             FullLifeHitMarks.GetOrCreateValue(monster).MarkedAt = AreaTime(player);
         return rolled;
     }
@@ -585,6 +586,7 @@ public static partial class Game
     static bool HasPassiveBuffTick(Player player) =>
         HasRelevantPassiveBuffs(player)
         || HasStatTailwindActive(player)
+        || (AscendancyBuffStates.TryGetValue(player, out var twState) && twState.ShownTailwind)
         || (player.PlayerLife > 0 && player.StatSourcesCache?.Sources is { } cached
             && cached.GetValueOrDefault(Stat.GainAdrenalineForXSecondsOnLowLifeUnlessYouHaveAdrenaline) > 0)
         || AnyPeerHasRelevantPassiveBuffs(player);

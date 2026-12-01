@@ -61,6 +61,78 @@ data. Cremation's geyser (CorpseErruption, 3.29.3c 0x141adbae0) drops each proje
 of 10 to twice the skill's radius from the geyser; it does not aim at anyone. Its projectile is a child action's
 (vtable +0x540, 0x141310400), the `...Gore` row when `monster_projectile_variation` is set; the base row is unresolved.
 
+## Ultimatum
+
+The module places one instance-owned trial for `map_area_contains_ultimatum` in a map, selecting the Vaal kill,
+survival, altar defence or stone-circle row using the four objective chance stats.
+The Trialmaster, altar and runes have scoped connection views; trial progress, spawned actors and banked rewards belong to the instance.
+The NPC's native `in_area` state shows choices, hides him during combat and restores him at the result.
+Confirmed `0x016b` choices start a wave; `0x016a` takes rewards from completed rounds once.
+Leaving or dying during a started trial forfeits that challenger's rewards; survivors continue the shared trial.
+
+The native preview is a manager-1 inventory, created before its ruleset binding and altar-wake event.
+Removing an inventory before its first create throws in the client's `0x141d65a40` path.
+Modifier vectors carry raw little-endian zero-based `UltimatumModifiers` rows after big-endian counts.
+The client's `0x14232db30` bounds-checks the index and multiplies by the `0xee` row size; HASH16 entries resolve to null
+and crash the displayed modifier list at `0x1416e8d1f`. Counts alone do not verify the native list's contents.
+Retained saves use hashes and project them to rows only at the wire boundary.
+The numeric choices include wave life/damage rows; Lethal Rare Monsters adds two affixes.
+The resistance choice projects the legacy `resist_all_%` into the monster combat model's elemental resistance stat.
+Escalating Monster Speed adds five percent per second alive, capped at fifty, using each monster's retained birth time.
+
+Survival advances on the instance clock; clearing a wave does not complete it. Survival and circles refill below
+half capacity and retire living trial monsters at completion. Circles keep separate progress while unoccupied and
+through module reload. The native CaptureRune uses the pinned rig's charge/charged/end animations and rune arrows.
+Altar defence uses native actor life and damaged states. All Vaal Guard varieties choose supported kit attacks, with
+death, interruption, freeze, range, taunt and the altar-damage veto checked. Ranged contacts use the ordinary projectile
+runtime; interception and terrain can end a flight before the altar. Released shots survive their caster's death,
+and an earlier objective's shots cannot damage a later altar. The kill quota and an intact altar are both required.
+Forfeiture is committed before disconnect cleanup sends; scene views and preview inventories rebuild independently
+of the retained objective, preventing duplicate objects and stale inventory removals after reload or reentry.
+
+The first interaction enrolls up to six living nearby players. Each owns a preview, bank, vote and exit; late arrivals
+cannot enter a started trial. Confirmed votes resolve by majority, with a seeded tie break and a retained real-time
+party decision deadline. Death and seven Ruin stacks forfeit that participant; the remaining challengers can continue.
+Native votes use `0x0170`. A choice holds the instance clock and sends the client pause and Ultimatum stop-time flags;
+Escape-menu unpause cannot release the module hold. Reload restores participants and their individual entitlements.
+Several players can capture separate circles; standing together never multiplies one circle's progress.
+
+Eighteen player choices resolve `BuffTemplates` into owned area stat buffs and native buff rows: recovery, area/projectile
+speed, buff expiry, cooldown speed, unlucky critical strikes, flask charge prevention, maximum resistance, aura effect
+and block prevention. The higher recovery tier replaces the lower one. Failed or withdrawn players lose these effects.
+Stateful choices add growing vulnerability, flask Hinder, reflected curses and non-damaging ailments, paid-mana self
+lightning damage, random projectile direction, auras affecting enemies, periodic damage suppression and charge loss.
+The encounter's `ModTypes` exclude Stormcaller Runes from stone-circle offers. Impurity and Waning Spirit require
+the Faridun modifier type. A reload retains the displayed choices because native party votes address them by index.
+The four Lightning Rune tiers create native daemon actors and cast their own typed storm skill. Its duration, cadence,
+damage, area and first-impact multipliers come from the granted effect; the first bolt stays at the rune's centre.
+Daemon counts come from `DaemonSpawningData`. Leaving before arming cancels the charge. Placement within 25 cells,
+proximity reactivation and the one-second dwell (half a second at tier four) remain server calibration.
+
+The other ten daemon families have separate executors: physical and elemental charge totems, miasma, damage rings,
+quicksand, raging dead, stalking ruin, blistering cold, skulls and sawblades. Native skill rows supply damage and
+available timings. Totem buffs use `ExecuteGEAL` commands' seven-second duration and ordered stat values.
+Player and minion degeneration includes maximum-life/energy-shield percentages, typed mitigation and elemental healing.
+Reload retains hazard sources and deadlines. Ruin counts admitted, unblocked hits, including the shade's skill stat.
+Death inside a hazard tick commits forfeiture before deferred cleanup, avoiding re-entry into the trial lock.
+
+The guaranteed Trialmaster round owns its skill rotation, three life gates, frozen sequences, delayed contacts,
+physical/elemental projectiles, spear pulses, tether and hostile currency. The 75% and 25% gates stop time; the 50%
+gate places the native currency objects. `MiscBeams.TrialmasterTether` supplies the chain art.
+A paused-tick hook advances the frozen sequence independently of simulation time; combat contacts resume on area time.
+
+Reward categories include currency, catalysts, cards, equipment, gems, maps and league items. Category chance, tier and
+duplication stats apply; Inscription conversion belongs to the map owner's catalyst reward.
+`UltimatumTrial` component 159 (3.29.3d `0x142511d10` -> `0x1428f0110`) contains the area level, encounter/reward
+hashes, modifier hashes and a conditional card hash or two unique-name hashes. Character and stash SQLite saves retain
+the component in `items.ultimatum_trial`.
+
+The kill population (up to 24 actors), radius (70 cells), survival duration (15 seconds), circles (1–4, five seconds
+each, eight-cell radius), altar life (50 times a normal guard's base life), reward weights/stack growth, daemon placement
+and unexported reach, boss rotation/contact geometry and six-second frozen sequences remain local calibration.
+The retail server's complete population, targeting and reward curves are not exported by the client.
+PR evidence distinguishes retained-state fixtures from normal visible play.
+
 ## Abyss
 
 From two official captures (a level 61 and a level 45 area, 72 crack creates). The pieces stand on a lattice of 125 world
@@ -164,6 +236,16 @@ Fidelity limits: the existing Mirror's fog, population, depth scaling and reward
 Neuroses uses the existing boss kits and places both bosses in the first spawned group. Found maps draw 1–5 layers and
 reward types uniformly; the client tables supply their identities and 20% layer size, not the retail distribution.
 Permanent Delirium-map gameplay is a separate engine from this scarab's found-item enchant.
+
+## Essence Adaptation
+
+The client flag `map_essence_imprisoned_monsters_enhanced_for_each_essence` enhances the released rare for every
+essence it currently holds, including transfers and corruption. One additional roll of each essence's native common
+damage/toughness and quantity/rarity rows supplies the extra scaling. This doubling of the common contributions is
+local balance, not an exported retail coefficient. Aura/daemon and display rows stay single, and guaranteed essence
+items keep their identity and count. The release snapshot retains the rolled mods through reentry and module reload;
+it does not recompute the enhancement on entry. Encased previews, magic guards and Crystal Resonance's map boss do
+not receive the scarab's enhancement.
 
 ## Influence, Legion, Abyss and Mercenary scarabs
 

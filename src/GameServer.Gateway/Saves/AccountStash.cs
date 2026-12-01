@@ -579,12 +579,11 @@ public sealed partial class AccountStash
     {
         get
         {
-            uint bits = 0;
-            if (uint.TryParse(ModuleData(LockerAffinitiesKey), out uint saved))
-                bits |= saved;
+            if (ModuleData(LockerAffinitiesKey) is string raw && uint.TryParse(raw, out uint saved))
+                return saved & InstanceStash.AllLockerAffinitiesMask;
             if (uint.TryParse(ModuleData(LegacyChartLockerAffinitiesKey), out uint legacy))
-                bits |= legacy;
-            return bits & InstanceStash.AllLockerAffinitiesMask;
+                return legacy & InstanceStash.AllLockerAffinitiesMask;
+            return 0;
         }
     }
 
@@ -963,15 +962,6 @@ public sealed partial class AccountStash
         }
     }
 
-    /// <summary>Keeps non-trade item notes (e.g. legacy unique patch notes, mod notes, custom notes) when an item lands in a
-    /// private stash tab, stripping only trade-listing price lines (<c>~price</c>, <c>~b/o</c>).</summary>
-    static string? PrivateTabNote(string? note)
-    {
-        if (string.IsNullOrEmpty(note)) return null;
-        string kept = string.Join('\n', note.Split('\n').Where(line => !line.TrimStart().StartsWith('~')));
-        return kept.Length > 0 ? kept : null;
-    }
-
     /// <summary>Atomically moves one oil from <paramref name="oilId"/> in a blight tab into the first free input cell
     /// beside the anoint cell (with a fresh stash id). Null when inputs do not apply; <paramref name="full"/> when
     /// inputs apply but are all taken.</summary>
@@ -1000,7 +990,7 @@ public sealed partial class AccountStash
             if (CellIn(t, oil.Item, targetSlot, 0, out _) is not var (cx, cy)) return null;
             if (InTheWay(t, cx, cy, shape, shapeOf).Count > 0) { full = true; return null; }
             var oneItem = oil.Item with { StackSize = 1 };
-            if (!t.Saved.Public && oneItem.Note is not null) oneItem = oneItem with { Note = PrivateTabNote(oneItem.Note) };
+            if (!t.Saved.Public && oneItem.Note is not null) oneItem = oneItem with { Note = null };
             var placed = new InventoryItem(_nextItemId++, (byte)cx, (byte)cy, oneItem);
             InventoryItem? left = null;
             if (oil.Item.StackSize > 1)
@@ -1124,10 +1114,9 @@ public sealed partial class AccountStash
             // A character's id (counted from 1 per character) becomes a stash id: two characters' items never share one.
             // An item keeps the id this stash gave it; one from a character or the other stash gets one of this stash's.
             var placed = held with { Id = OwnId(held.Id) ? held.Id : _nextItemId++, X = (byte)x, Y = (byte)y };
-            // Trade price lines (~price / ~b/o) live only in a public tab; all other item notes (legacy unique notes,
-            // mod notes, custom notes) stay on the item in every private/Unique/special tab.
-            if (!t.Saved.Public && placed.Item.Note is not null) placed = placed with { Item = placed.Item with { Note = PrivateTabNote(placed.Item.Note) } };
-            if (placed.Item.Note is { Length: > 0 } || displaced?.Item.Note is { Length: > 0 } || held.Item.Note is { Length: > 0 }) _itemNotesDirty = true;
+            if (placed.Item.Note is { Length: > 0 } || displaced?.Item.Note is { Length: > 0 }) _itemNotesDirty = true;
+            // A price note lives only in a public tab: retail clears it when the item lands in one that isn't (2026-11-24).
+            if (!t.Saved.Public && placed.Item.Note is not null) placed = placed with { Item = placed.Item with { Note = null } };
             t.Items.Add(placed);
             result = (placed, displaced);
         }
@@ -1197,7 +1186,7 @@ public sealed partial class AccountStash
                 spots = [.. overflow.Select(s => (s, 0))];
             }
             else return null;
-            if (!t.Saved.Public && item.Note is not null) item = item with { Note = PrivateTabNote(item.Note) };   // as in Place
+            if (!t.Saved.Public && item.Note is not null) item = item with { Note = null };   // as in Place
             int SlotMax(int sx, int sy) => Math.Max(1, MaxStack(t, item, shape, sx, sy));
             left = item.StackSize;
             foreach (var s in t.Items.Where(i => item.MercenaryContract is null && i.Item.MercenaryContract is null

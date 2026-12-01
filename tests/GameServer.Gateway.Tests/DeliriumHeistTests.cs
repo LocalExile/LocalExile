@@ -221,6 +221,40 @@ public class DeliriumHeistTests
         Assert.True(DeliriumModule.Eligible(25, Program.Items.Find("Metadata/Items/Currency/CurrencyAfflictionOrbPerandus")!, noGems));
         Assert.True(DeliriumModule.Eligible(25, Program.Items.Find("Metadata/Items/Currency/CurrencyAfflictionOrbMetamorphosis")!, noGems));
         Assert.False(DeliriumModule.Eligible(25, Program.Items.Find("Metadata/Items/Currency/CurrencyAfflictionOrbHarbinger")!, noGems));
+        CheckMirrorKillProgress();
+    }
+
+    static void CheckMirrorKillProgress()
+    {
+        DeliriumMirrorEncounter.MirrorState State(bool delirious = false) => new()
+        {
+            Stage = DeliriumMirrorEncounter.MirrorStage.Active,
+            DepthPercent = 40,
+            InitialRewards = 1,
+            IsDeliriousMap = delirious,
+            Rewards = [0],
+            RewardPoints = [0],
+            RewardCounts = [0],
+        };
+        var near = State();
+        var far = State();
+        var delirious = State(delirious: true);
+        near.RecordKill(MonsterRarity.Unique, 0, 0, (16, 0));
+        far.RecordKill(MonsterRarity.Unique, 0, 0, (320, 0));
+        delirious.RecordKill(MonsterRarity.Unique, 0, 0, (320, 0));
+        Assert.Equal(14, near.KillPoints);
+        Assert.Equal(21, far.KillPoints);
+        Assert.Equal(16, delirious.KillPoints);
+
+        var progress = State();
+        progress.RewardCounts[0] = 2;
+        progress.RewardPoints[0] = progress.GoalForTile(0) - 1;
+        progress.RecordKill(MonsterRarity.Normal, 0, 0, (16, 0));
+        Assert.Equal([3, 1], progress.RewardCounts);
+        Assert.Equal(0, progress.RewardPoints[1]);
+        var completion = State();
+        completion.UnlockRewardTiles(2);
+        Assert.Equal([0, 0], completion.RewardCounts);
     }
 
     [Fact]
@@ -825,7 +859,7 @@ public class DeliriumHeistTests
             byte[] expectedTiles = AfflictionRuleset.RewardTiles(
             [
                 new(0, (uint)state.RewardPoints[0], (uint)state.GoalForTile(0), (uint)state.RewardCounts[0]),
-                new(22, (uint)state.RewardPoints[1], (uint)state.GoalForTile(1), (uint)state.RewardCounts[1]),
+                new(checked((byte)state.Rewards[1]), (uint)state.RewardPoints[1], (uint)state.GoalForTile(1), (uint)state.RewardCounts[1]),
             ])!;
             Assert.True(wire2.AsSpan().IndexOf(AfflictionRuleset.FogEnvironment(true)!) >= 0);
             Assert.True(wire2.AsSpan().IndexOf(expectedTiles) >= 0);
@@ -964,6 +998,7 @@ public class DeliriumHeistTests
             await DeliriumVolatiles.Tick(player, state, tv + DeliriumVolatiles.PodRemoveDelaySeconds + 0.1, 0.1f, activeLifetime: true);
             Assert.DoesNotContain(state.Volatiles.Vanishes, v => v.Id == vanishId);
             Assert.False(player.Area.Monsters.ContainsKey(vanishId));
+            VerifyUniqueMapsNeverSpawnDeliriumMirrors();
         }
         finally
         {
@@ -986,5 +1021,32 @@ public class DeliriumHeistTests
         public void SaveSettings<T>(T settings) => throw new NotSupportedException();
         public void ProvideLeagueRules(Func<LeagueRules> rules) { }
         public void Dispose() => lifetime.Stop(e => throw e);
+    }
+
+    static void VerifyUniqueMapsNeverSpawnDeliriumMirrors()
+    {
+        DeliriumModule.LoadData();
+        ushort vaultsHash = AreaTransitionCatalog.HashOf("MapWorldsVaalPyramidUnique")!.Value;
+        ushort pitUniqueHash = AreaTransitionCatalog.HashOf("MapWorldsPitUnique")!.Value;
+        ushort strandHash = AreaTransitionCatalog.HashOf("MapWorldsStrand")!.Value;
+
+        Assert.True(Game.MapDevices.IsMapArea(vaultsHash));
+        Assert.True(Game.MapDevices.IsUniqueMapArea(vaultsHash));
+        Assert.True(Game.MapDevices.IsUniqueMapArea(pitUniqueHash));
+        Assert.False(Game.MapDevices.IsUniqueMapArea(strandHash));
+
+        var forcedStats = new Dictionary<uint, int>
+        {
+            [Stat.MapSpawnAfflictionMirror] = 1,
+            [Stat.MapAfflictionEncounterAdditionalChancePct] = 100,
+        };
+        Assert.False(DeliriumScarabs.Eligible(vaultsHash, forcedStats));
+        Assert.False(DeliriumScarabs.Eligible(pitUniqueHash, forcedStats));
+        Assert.True(DeliriumScarabs.Eligible(strandHash, forcedStats));
+        Assert.False(DeliriumScarabs.Eligible(strandHash, new Dictionary<uint, int> { [Stat.MapRarity] = (int)ItemRarity.Unique }));
+
+        Assert.Null(DeliriumMirrorEncounter.PlanTerrain(new AreaStatsRequest("Test", "Standard", vaultsHash, null) { Seed = 123u, AreaStats = forcedStats }));
+        Assert.Null(DeliriumMirrorEncounter.PlanTerrain(new AreaStatsRequest("Test", "Standard", pitUniqueHash, null) { Seed = 123u, AreaStats = forcedStats }));
+        Assert.NotNull(DeliriumMirrorEncounter.PlanTerrain(new AreaStatsRequest("Test", "Standard", strandHash, null) { Seed = 123u, AreaStats = forcedStats }));
     }
 }

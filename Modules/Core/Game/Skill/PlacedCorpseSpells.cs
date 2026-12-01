@@ -4,13 +4,52 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    const int PlacedCorpseSearchRadius = 60;
+
     static bool DetonateDeadEffect(string? effect) => effect is "DetonateDead" or "DetonateDeadAltX" or "DetonateDeadAltY" or "VaalDetonateDead";
     static bool VolatileDeadEffect(string? effect) => effect is "VolatileDead" or "VolatileDeadAltX" or "VolatileDeadAltY";
     static bool CorpseDamageSpell(string? effect) => DetonateDeadEffect(effect) || VolatileDeadEffect(effect);
 
+    static bool NeedsDetonateDeadCorpseAdmission(Player player, ushort skillId, int effect) =>
+        DetonateDeadEffect(SkillsFor(player).EffectId(effect))
+        && !IsTotemSkill(player, skillId)
+        && PlacedKind(SupportedSkill(player, skillId)) is { Trap: false, Mine: false };
+
+    internal static bool DetonateDeadUsable(SpawnedMonster m, string? effect) => IsCorpse(m) && m.Hostile && !m.Ailments.Shattered
+        && (effect != "DetonateDeadAltX" || !m.CreatedAsCorpse);
+
+    static bool DetonateDeadCorpseNearLocked(Player player, (int X, int Y) centre, string? effect, double now)
+    {
+        foreach (var (_, m) in player.Area.SyncDeadMonsters())
+            if (DetonateDeadUsable(m, effect) && Dist(m.Walk.Position(now), centre) <= PlacedCorpseSearchRadius)
+                return true;
+        return false;
+    }
+
+    // The corpse a Detonate Dead cast would detonate: the same eligibility and reach check the timed
+    // release uses (including any Spell Cascade or Beidat extra areas), so admission and release agree.
+    internal static bool DetonateDeadCorpseInReachLocked(Player player, ushort skillId, int effect,
+        (int X, int Y) from, (int X, int Y) aim, uint targetId, double now)
+    {
+        string? effectId = SkillsFor(player).EffectId(effect);
+        if (targetId != 0
+            ? player.Area.Monsters.TryGetValue(targetId, out var direct) && DetonateDeadUsable(direct, effectId)
+            : DetonateDeadCorpseNearLocked(player, aim, effectId, now))
+            return true;
+
+        var supported = SupportedSkill(player, skillId);
+        var cascadeAreas = SpellCascadeAreas(player, effect, supported.Stats, from, aim);
+        int beidatExtra = BeidatExtraAreasLocked(player, skillId, supported, now);
+        if (beidatExtra > 0)
+            AppendBeidatAreas(player, effect, supported.Stats, from, aim, beidatExtra, cascadeAreas);
+        foreach (var area in cascadeAreas)
+            if (DetonateDeadCorpseNearLocked(player, area, effectId, now))
+                return true;
+        return false;
+    }
+
     public sealed partial class ProjectileSession
     {
-        const int PlacedCorpseSearchRadius = 60;
         const int DetonateDeadChainLimit = 8;
         static double DetonateDeadChainGap(int index) => Math.Max(.04, .22 - .023 * index);
 
@@ -33,7 +72,7 @@ public static partial class Game
                 void Detonate(double now, int index)
                 {
                     var next = PlacedSpellCorpses(device.At, PlacedCorpseSearchRadius, now)
-                        .FirstOrDefault(entry => !scavenging || !entry.Value.CreatedAsCorpse);
+                        .FirstOrDefault(entry => DetonateDeadUsable(entry.Value, effect));
                     if (next.Value is not { } corpse) return;
                     var at = corpse.Walk.Position(now);
                     ConsumeSpellCorpse(next.Key, corpse, now, playerConsumes: false);
@@ -92,12 +131,16 @@ public static partial class Game
             var combined = MergeSkillStats(caster, own);
             int Get(uint stat) => GolemStat(combined, stat);
             int perMille = Get(Stat.CorpseExplosionMonsterLifePermillageFire);
-            // Some effects, including Royale Cremation, store the same base as a whole percent.
+            int chaosPct = minionExplosion ? 0 : Get(Stat.CorpseExplosionMonsterLifePctChaos);
+            // Some effects, including Royale Cremation, store the same base as a whole percent; Stalking Pustule deals chaos.
+            bool chaosExplosion = !minionExplosion && perMille == 0 && chaosPct > 0;
             double fraction = minionExplosion ? Get(Stat.SkillMinionExplosionLifePct) / 100d
-                : perMille != 0 ? perMille / 1000d : Get(Stat.CorpseExplosionMonsterLifePct) / 100d;
+                : perMille != 0 ? perMille / 1000d
+                : chaosExplosion ? chaosPct / 100d
+                : Get(Stat.CorpseExplosionMonsterLifePct) / 100d;
             double basis = life * fraction;
             if (basis <= 0) return;
-            var packet = DamagePacket.Of(DamageType.Fire, basis, basis);
+            var packet = DamagePacket.Of(chaosExplosion ? DamageType.Chaos : DamageType.Fire, basis, basis);
             var conversion = DamageStats.Conversion(combined, Stats, attack: null);
             var modifiers = supported.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value)).ToList();
             var types = Supports.Of(supported.Effect)?.Types.ToHashSet() ?? [];
@@ -113,8 +156,8 @@ public static partial class Game
             var mods = HitResistMods(caster, own);
             var penetration = Penetration.Of(caster, Stats, false, own);
             var ailmentRows = AilmentPanelStats.Compute(new("secondary", false), packet, conversion, Get);
-            var ignite = RepeatAilment(IgniteSettingsFrom(ailmentRows, "secondary", Get), multiplier);
-            var poison = RepeatAilment(PoisonSettingsFrom(ailmentRows, "secondary", Get), multiplier);
+            var ignite = RepeatAilment(IgniteSettingsFrom(ailmentRows, "secondary", Get, Player), multiplier);
+            var poison = RepeatAilment(PoisonSettingsFrom(ailmentRows, "secondary", Get, player: Player), multiplier);
             var blind = BlindHitInput.Capture(caster, own);
 
             foreach (var (id, monster) in Player.Area.MonstersNear(at, radius).ToArray())
@@ -126,7 +169,8 @@ public static partial class Game
                 var contact = added.IsZero ? hit : ResolveHit(packet.Add(DamageType.Physical, added));
                 if (contact.IsZero) continue;
                 var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
-                    contact.Roll(rng, hitRolls.DamageExtraRolls), critical: false, attack: false, now, mods, penetration,
+                    contact.Roll(rng, hitRolls.DamageExtraRolls), critical: false, attack: false, now, mods,
+                    PenetrationAgainst(Player, id, now, penetration),
                     hitRolls.InvertsResistance(rng), rng, trapOrMine: device is not null, spell: false);
                 int chaos = MonsterHitChaosDamage(monster, resisted, spell: false, now, damage, takenRules);
                 if (ApplyTypedMonsterHitLocked(Player, monster, damage, chaos,

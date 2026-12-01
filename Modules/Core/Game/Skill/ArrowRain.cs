@@ -13,9 +13,9 @@ public static partial class Game
     static bool ArrowRain(string? id) => IsRainOfArrows(id) || IsBlastRain(id) || id is TrarthusBlastRain or ConflagrationEffect
         || id == ThunderstormEffect || IsRainOfArrowsVariant(id) || IsToxicRain(id) || IsKineticRain(id) || IsStormRain(id);
 
-    static bool IsRainOfArrows(string? id) => id is "RainOfArrows" or "RainOfArrowsRoyale";
+    static bool IsRainOfArrows(string? id) => id is "RainOfArrows" or "RainOfArrowsRoyale" or RainOfArrowsTriggeredEffect;
     static bool IsBlastRain(string? id) => id is "BlastRain" or "BlastRainRoyale";
-    static bool IsToxicRain(string? id) => id is "ToxicRain" or "ToxicRainAltX" or "ToxicRainAltY" or "ToxicRainRoyale";
+    static bool IsToxicRain(string? id) => id is "ToxicRain" or "ToxicRainAltX" or "ToxicRainAltY" or "ToxicRainRoyale" or ToxicRainTriggeredEffect;
 
     static bool IsArtilleryBallista(string? id) =>
         id is "ArtilleryBallista" or "ArtilleryBallistaAltX" or "ArtilleryBallistaAltY" or "ArtilleryBallistaRoyale";
@@ -411,7 +411,7 @@ public static partial class Game
         bool trap = false, bool mine = false, bool recentMine = false)
     {
         if (DamageStats.Prohibited(DamageType.Chaos, get)) return 0;
-        double increased = (double)get(Stat.DamagePlusPct) + get(Stat.ChaosDamagePlusPct) + get(Stat.AreaDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ChaosDamagePlusPct) + get(Stat.AreaDamagePlusPct)
             + get(Stat.ProjectileDamagePlusPct) + get(Stat.DamageOverTimePlusPct) + get(Stat.ChaosDamageOverTimePlusPct)
             + (totem ? get(Stat.TotemDamagePlusPct) : 0)
             + (trap || mine ? (double)get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)

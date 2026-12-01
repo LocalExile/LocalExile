@@ -4,21 +4,19 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
-    // Mageblood's three mods, each read from its own stat on any worn item, in any slot: how many magic utility flasks
-    // always apply, counted from the left (num_magic_utility_flasks_always_apply) or, on the Foulborn belt, from the
-    // right (num_magic_utility_flasks_always_apply_rightmost, the mutated mod DivinationEquipmentRewards puts on it),
-    // and "Magic Utility Flasks cannot be Used" (magic_utility_flasks_cannot_be_used). The belt has all of them; an
-    // item that carries one of the lines (a mod's, a later league's) gets that line's effect and no other.
+    // Mageblood (UniqueCatalog): the belt's unique word and the stats that say how many magic utility flasks always apply,
+    // counted from the left (num_magic_utility_flasks_always_apply) or, on the Foulborn belt, from the right
+    // (num_magic_utility_flasks_always_apply_rightmost, the mutated mod DivinationEquipmentRewards puts on it).
     // The client shows the item and enforces "cannot be used" itself (the mod); the server is the backstop here.
     // The flask buffs are kept in step by StepUniqueBeltEffects (Modules/Core/Item/UniqueBelts/UniqueBeltsFeature.cs).
     // "Effects cannot be removed": nothing in the server removes a running flask effect besides expiry, death and the
     // flask leaving the bar, which the game does too, so there is nothing to guard yet.
+    public const uint MagebloodWord = 3562871479;
     public const uint MagebloodLeftmostStat = Stat.NumMagicUtilityFlasksAlwaysApply;
     public const uint MagebloodRightmostStat = Stat.NumMagicUtilityFlasksAlwaysApplyRightmost;
     public static readonly uint MagebloodNoUseStat = Stat.Of("magic_utility_flasks_cannot_be_used");
 
-    // One stat summed over the worn items whose requirements are met, whatever slot they are in. Each item's sum is
-    // remembered (PlainItemSum), so this is a lookup an item.
+    // One stat summed over the worn items whose requirements are met, whatever slot they are in.
     static int WornActiveStat(Player player, uint stat, IEnumerable<Item>? activeItems = null)
     {
         var mods = ItemsFor(player).Mods;
@@ -31,9 +29,18 @@ public static partial class Game
         return (int)Math.Clamp(sum, int.MinValue, int.MaxValue);
     }
 
-    /// <summary>How many magic utility flasks the worn items keep applied (2-4 on Mageblood in 3.29, at most the five
-    /// flask slots), and whether they are counted from the right (Foulborn Mageblood) instead of the left. Any worn
-    /// item with the stat counts, in any slot; <paramref name="activeItems"/> when the caller has them already.</summary>
+    /// <summary>The Mageblood the character wears (belt row 10), or null when it is not worn or its requirements are unmet.</summary>
+    public static Item? MagebloodBelt(Player player)
+    {
+        var belt = ItemsOf(player).Items(PlayerInventories.Belt).FirstOrDefault();
+        return belt is { } worn && !IsInactive(player, worn.Id) && IsMageblood(worn.Item) ? worn.Item : null;
+    }
+
+    public static bool IsMageblood(Item item) =>
+        item.Rarity == ItemRarity.Unique && item.NameWords.Contains(MagebloodWord);
+
+    /// <summary>How many magic utility flasks always apply from worn items (0..5), and whether they count from the
+    /// right (Foulborn Mageblood) instead of the left. Any worn item with the stat counts.</summary>
     public static (int Count, bool Rightmost) MagebloodCount(Player player, IEnumerable<Item>? activeItems = null)
     {
         var active = activeItems as Item[] ?? activeItems?.ToArray();
@@ -48,6 +55,21 @@ public static partial class Game
 
     public static bool IsMagicUtilityFlask(Item item, ItemCatalog items) =>
         item.Rarity == ItemRarity.Magic && items.ByHash(item.TypeHash) is { } type && items.UtilityFlaskOf(type) is not null;
+
+    /// <summary>How many magic utility flasks Mageblood applies (2-4 in 3.29), and whether it counts them from the right
+    /// (Foulborn Mageblood) instead of the left.</summary>
+    public static (int Count, bool Rightmost) MagebloodFlaskCount(Item belt) => MagebloodFlaskCount(belt, Items);
+
+    public static (int Count, bool Rightmost) MagebloodFlaskCount(Item belt, ItemCatalog items)
+    {
+        int left = 0, right = 0;
+        foreach (var mod in belt.Mods)
+            if (items.Mods.ByHash(mod.Hash) is { } row)
+                for (int n = 0; n < row.Stats.Count && n < mod.Values.Count; n++)
+                    if (row.Stats[n].Id == MagebloodLeftmostStat) left += mod.Values[n];
+                    else if (row.Stats[n].Id == MagebloodRightmostStat) right += mod.Values[n];
+        return right > 0 ? (Math.Clamp(right, 0, 5), true) : (Math.Clamp(left, 0, 5), false);
+    }
 
     /// <summary>The flasks Mageblood keeps applied: the leftmost (or rightmost) <paramref name="count"/> magic utility
     /// flasks of the flask bar, in bar order. Other flasks in between do not count.</summary>
@@ -98,7 +120,9 @@ public static partial class Game
         CombineUtilitySources(player.UtilityFlaskEffects.Sources(null, CharacterUtilitySource)
             .Concat(KillOnslaughtSources(player, character))
             .Concat(CatOnslaughtSources(player, character))
+            .Concat(DancingDervishOnslaughtSources(player, character))
             .Concat(ChargeOnslaughtSources(player, character))
+            .Concat(LinkedPeerFlaskSources(player))
             .Concat(player.RecoveryFlaskStats.Sources(player.FlaskEffects)),
             MagebloodSources(player, character, playerLevel));
 
@@ -111,19 +135,26 @@ public static partial class Game
         return player.UtilityFlaskEffects.ShowsOnslaught
             || player.MagebloodBuffs.Values.Any(b => b.Extra is not null)
             || KillOnslaughtActiveLocked(player)
-            || CatOnslaughtActiveLocked(player);
+            || CatOnslaughtActiveLocked(player)
+            || DancingDervishManifested(player)
+            || HasLinkedPeerOnslaught(player);
     }
 
-    /// <summary>Whether a worn item forbids using this flask: magic utility flasks cannot be used while Mageblood's
-    /// "cannot be Used" line is worn (normal and unique ones still can).</summary>
+    /// <summary>Whether Mageblood or <c>magic_utility_flasks_cannot_be_used</c> forbids using this flask: magic utility
+    /// flasks cannot be used (normal and unique ones still can).</summary>
     public static bool MagebloodBlocksFlaskUse(Player player, Item flask) =>
-        IsMagicUtilityFlask(flask, ItemsFor(player)) && WornActiveStat(player, MagebloodNoUseStat) > 0;
+        IsMagicUtilityFlask(flask, ItemsFor(player))
+        && (MagebloodBelt(player) is not null
+            || StatSourceValues(player).GetValueOrDefault(Stat.MagicUtilityFlasksCannotBeUsed) != 0);
 
+    public static bool MagebloodBlocksFlaskUse(Player player, Item flask, Func<uint, int> stats) =>
+        IsMagicUtilityFlask(flask, ItemsFor(player))
+        && (MagebloodBelt(player) is not null || stats(Stat.MagicUtilityFlasksCannotBeUsed) != 0);
     /// <summary>After the flask bar changed while Mageblood is worn: apply the new permanent flask stats now (the pools, the
     /// walk speed and the client's stats), instead of waiting for an equipment change or a relogin.</summary>
     public static async Task RefreshMagebloodFlasks(Player player)
     {
-        if (MagebloodCount(player).Count == 0) return;
+        if (MagebloodBelt(player) is null) return;
         RecomputePoolsAndSpeed(player);
         await SendPlayerStatSnapshot(player,
             () => PlayerStatsOffFrames(player),

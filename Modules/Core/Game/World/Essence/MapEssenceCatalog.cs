@@ -152,13 +152,19 @@ public static class MapEssenceCatalog
         var basis = Game.MonsterModsFor(player, variety, level, MonsterRarity.Rare, null, false);
         var list = essences.Select(Find).OfType<Essence>().ToArray();
         var seen = new HashSet<int>();
-        var extra = list.SelectMany(e => e.MonsterMods)
-            .Select(Program.Items.Mods.Row).OfType<ModCatalog.Mod>()
-            // Common damage/toughness and reward bonuses belong to every essence, even when their row is shared.
-            // A repeated aura/daemon is still one behaviour, rather than another independently ticking copy.
-            .Where(m => m.Id.StartsWith("EssenceDaemonModLifeAndDamage", StringComparison.Ordinal)
-                || m.Id.StartsWith("EssenceDaemonModRarityAndQuantity", StringComparison.Ordinal) || seen.Add(m.Row))
-            .Select(m => m.Roll(ModSection.Implicit, Game.AreaRng(player)));
+        bool enhanced = Game.MapModsOf(player)?.Get(Stat.MapEssenceImprisonedMonstersEnhancedForEachEssence) > 0;
+        var extra = new List<ItemMod>();
+        foreach (var mod in list.SelectMany(e => e.MonsterMods).Select(Program.Items.Mods.Row).OfType<ModCatalog.Mod>())
+        {
+            bool common = mod.Id.StartsWith("EssenceDaemonModLifeAndDamage", StringComparison.Ordinal)
+                || mod.Id.StartsWith("EssenceDaemonModRarityAndQuantity", StringComparison.Ordinal);
+            // Each essence owns its common stats, including duplicate essences from Crystal Resonance. Its aura or
+            // daemon remains a single behaviour. Adaptation adds one further common roll per essence as local balance:
+            // the client exposes the switch and tier rows, but no separate enhancement coefficient.
+            if (!common && !seen.Add(mod.Row)) continue;
+            extra.Add(mod.Roll(ModSection.Implicit, Game.AreaRng(player)));
+            if (enhanced && common) extra.Add(mod.Roll(ModSection.Implicit, Game.AreaRng(player)));
+        }
         // The essence-named display mod (Display_Monster_ModsKey) carries no stats but is what shows the essence on the
         // monster's hover panel; the stat mods above have empty names and would leave the essences invisible.
         var display = list.Select(e => e.DisplayMod).Where(r => r >= 0).Distinct()

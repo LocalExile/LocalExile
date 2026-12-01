@@ -25,6 +25,9 @@ public sealed class BetrayalEncounter
 
     /// <summary>How close a character walks to the MakeChoice to use it (its Positioned object_size).</summary>
     public const int ChoiceReach = 3;
+    public const string StartedFlag = "BetrayalEncounterStarted";
+    public const string ChoicesReadyFlag = "BetrayalChoicesReady";
+    public const string CompleteFlag = "BetrayalEncounterComplete";
 
     /// <summary>The member's states at the kneel [capture 4/4]: defeated 1 (the client stops targeting it), post_emerge 3,
     /// walk_emerge_ended 1, stasis −1; a non-Transportation member is also put in shackles 1.</summary>
@@ -134,6 +137,35 @@ public sealed class BetrayalEncounter
         foreach (var member in clients) await Send(member, message.ToArray(), log);
     }
 
+    static async Task SayJun(Player player, (ushort NpcRow, ushort AudioRow)? line, string label)
+    {
+        if (line is not var (npcRow, audioRow)) return;
+        foreach (var member in Clients(player))
+            await Send(member, InstanceNpcs.TextAudio(0, npcRow, audioRow),
+                $"0x01c7 Jun {label} (NPCs {npcRow}, NPCTextAudio {audioRow})");
+    }
+
+    static async Task SayMember(Player player, Live live, int cue, string label, int? partnerRow = null)
+    {
+        var run = live.Run;
+        if (PickDialogue(run.Plan.Member.Row, cue, run.Plan.Job, partnerRow) is not var (npcRow, audioRow)) return;
+        foreach (var member in Clients(player))
+            await Send(member, InstanceNpcs.TextAudio(run.Member, npcRow, audioRow),
+                $"0x01c7 {run.Plan.Member.Id} {label} (NPCs {npcRow}, NPCTextAudio {audioRow})");
+    }
+
+    static async Task CloseTalk(Player player, uint entityId, string who)
+    {
+        if (entityId == 0) return;
+        foreach (var member in Clients(player))
+        {
+            if (member.TalkingTo != entityId) continue;
+            member.TalkingTo = 0;
+            member.InNpcTalk = false;
+            await Send(member, InstanceNpcs.Talk(0), $"0x0084 close dialogue for departing {who} 0x{entityId:x}");
+        }
+    }
+
     static double Distance((int X, int Y) a, (int X, int Y) b) => double.Hypot(a.X - b.X, a.Y - b.Y);
 
     // ---- the area ------------------------------------------------------------------------------------------------
@@ -144,7 +176,7 @@ public sealed class BetrayalEncounter
     {
         var player = area.Player;
         var layout = player.Layout;
-        if (player.Instance is not { } instance || layout.Walkable is not { } walkable || lives.TryGetValue(instance, out _)) return;
+        if (!AllowsRandomLeagueEncounters(player) || player.Instance is not { } instance || layout.Walkable is not { } walkable || lives.TryGetValue(instance, out _)) return;
         var rng = new Random(area.Seed ^ 0x4a756e21);
         if (!BetrayalPlan.Rolled(layout.Id, AreaLeagueStats(player), MapDevices.IsMapArea(layout.Hash), rng,
             LeagueFor(player).HardMode, BetrayalPlan.ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")))) return;
@@ -203,8 +235,18 @@ public sealed class BetrayalEncounter
     /// Jun, the carts, the member and its MakeChoice come with the area's objects and monsters.</summary>
     public async Task Entered(Player player)
     {
-        if (RulesetPayload(AllOf(player)) is { } payload && AssassinationRules is { } row)
+        var all = AllOf(player);
+        if (RulesetPayload(all) is { } payload && AssassinationRules is { } row)
             await Send(player, InstanceRulesets.Data(row, [payload]), $"0x02c9 JobAssassinationRules {payload}");
+        if (all.Length == 0) return;
+        List<string>? flags = null;
+        if (all.Any(l => l.Run.Current >= BetrayalRun.Stage.Fight) && !ClientHasQuestFlag(player, StartedFlag))
+            (flags ??= []).Add(StartedFlag);
+        if (all.Any(l => l.Run.Current == BetrayalRun.Stage.Defeated) && !ClientHasQuestFlag(player, ChoicesReadyFlag))
+            (flags ??= []).Add(ChoicesReadyFlag);
+        if (all.All(l => l.Run.Current >= BetrayalRun.Stage.Chosen) && !ClientHasQuestFlag(player, CompleteFlag))
+            (flags ??= []).Add(CompleteFlag);
+        if (flags is not null) await SetQuestFlags(player, flags);
     }
 
     // ---- the tick ------------------------------------------------------------------------------------------------
@@ -263,6 +305,7 @@ public sealed class BetrayalEncounter
         var instance = player.Instance;
         if (run.Jun != 0)
         {
+            await CloseTalk(player, run.Jun, "Jun");
             await SendWorldRecord(player, run.Jun, InstanceEntities.HideMinimapIcon(run.Jun, 5), $"0x02bc hide Jun 0x{run.Jun:x} minimap icon");
             await SendWorldRemoval(player, run.Jun, $"0x02bd Jun 0x{run.Jun:x} leaves");
         }
@@ -274,15 +317,35 @@ public sealed class BetrayalEncounter
             await SendWorldRecord(player, cart, InstanceProtocol.EnterWakeZone(cart), $"0x01a9 cart 0x{cart:x} enters wake zone");
         if (RulesetPayload(AllOf(player)) is { } payload && AssassinationRules is { } row)
             await Broadcast(player, InstanceRulesets.Data(row, [payload]), $"0x02c9 JobAssassinationRules {payload}");
+        if (!live.Reinforcement)
+        {
+            foreach (var member in Clients(player))
+                if (!ClientHasQuestFlag(member, StartedFlag))
+                    await SetQuestFlags(member, [StartedFlag]);
+            var arrivalLine = (plan.Job == Job.Transportation ? JunArrivalCartAudio : JunArrivalInterventionAudio) ?? JunGenericIntroAudio;
+            await SayJun(player, arrivalLine, $"arrival ({plan.Job})");
+        }
         var cell = plan.MemberCell;
         if (Monsters.All.ElementAtOrDefault(plan.Member.Variety) is { Supported: true } variety)
         {
+            int moreLife = MoreLife(run.Level);
+            var lifeMods = moreLife == 0 ? null : new MonsterModSet([], [],
+                new MonsterModEffects(new Dictionary<uint, int> { [MonsterModCatalog.EncounterLifeStat] = moreLife }));
             uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, cell.X, cell.Y, rotation: (float)plan.MemberRotation,
-                owned: (_, m) => m.LifePhases = new LifePhaseGate([KneelLifePercent]));
+                owned: (_, m) => m.LifePhases = new LifePhaseGate([KneelLifePercent]), extraMods: lifeMods);
             if (id != 0 && player.Area.Monsters.TryGetValue(id, out var body))
             {
                 run.Member = id;
                 run.MemberBody = body;
+                if (live.Reinforcement)
+                {
+                    int? primaryRow = AllOf(player).FirstOrDefault(l => !l.Reinforcement)?.Run.Plan.Member.Row;
+                    await SayMember(player, live, CueReinforcementArrive, "reinforcement arrives", primaryRow);
+                }
+                else
+                {
+                    await SayMember(player, live, CueStartFight, $"starts fight ({plan.Job})");
+                }
             }
         }
         if (!live.Reinforcement && run.Member != 0 && lives.TryGetValue(instance, out var mission))
@@ -414,6 +477,15 @@ public sealed class BetrayalEncounter
         if (run.Spawners.Count > 0) run.After(BetrayalRun.SpawnersFrames, BetrayalRun.Due.RemoveSpawners);
         if (RulesetPayload(AllOf(player)) is { } payload && AssassinationRules is { } row)
             await Broadcast(player, InstanceRulesets.Data(row, [payload]), $"0x02c9 JobAssassinationRules {payload}");
+        foreach (var member in Clients(player))
+            if (!ClientHasQuestFlag(member, ChoicesReadyFlag))
+                await SetQuestFlags(member, [ChoicesReadyFlag]);
+        await SayMember(player, live, CueDefeated, "defeated");
+        if (AllOf(player).All(l => l.Run.Current >= BetrayalRun.Stage.Defeated))
+        {
+            var readyLine = plan.Job == Job.Transportation ? JunChoicesCartAudio : JunChoicesInterventionAudio;
+            await SayJun(player, readyLine, $"choices ready ({plan.Job})");
+        }
     }
 
     /// <summary>The member's states change: the update, and the instance's copy for whoever enters later.</summary>
@@ -516,12 +588,22 @@ public sealed class BetrayalEncounter
         }
         await SendWorldRemoval(player, run.Choice, $"0x02bd MakeChoice 0x{run.Choice:x}");
         run.Choice = 0;
+        await SayMember(player, live, CueInterrogated, "interrogated");
         if (!live.Reinforcement)
         {
             run.Jun = player.Instance.World.TakeObjectId();
             byte[] jun = BetrayalWire.Create(run.Jun, BetrayalWire.JunType, BetrayalWire.JunBody(plan.Jun, plan.JunRotation, flag: 2));
             await SendWorldCreate(player, run.Jun, () => jun, $"0x02bb Jun 0x{run.Jun:x} comes back", awaitBirth: false);
+            await SayJun(player, JunInterrogateAudio, "interrogate");
         }
+        if (AllOf(player).All(l => l.Run.Current >= BetrayalRun.Stage.Chosen))
+            foreach (var member in Clients(player))
+            {
+                if (ClientHasQuestFlag(member, ChoicesReadyFlag))
+                    await SetQuestFlags(member, [ChoicesReadyFlag], on: false);
+                if (!ClientHasQuestFlag(member, CompleteFlag))
+                    await SetQuestFlags(member, [CompleteFlag]);
+            }
         run.After(BetrayalRun.InterrogateFrames, BetrayalRun.Due.Interrogate);
         run.After(BetrayalRun.LeaveFrames, BetrayalRun.Due.Leave);
     }
@@ -534,12 +616,14 @@ public sealed class BetrayalEncounter
         if (!run.Advance(BetrayalRun.Stage.Chosen)) return;
         if (run.Member != 0)
         {
+            await CloseTalk(player, run.Member, run.Plan.Member.Id);
             if (player.Area.Monsters.Remove(run.Member, out var member)) { member.Dead = true; member.Life = 0; member.ActionGeneration++; }
             player.Instance.World.MonsterOrigins.TryRemove(run.Member, out _);
             await SendWorldRemoval(player, run.Member, $"0x02bd member 0x{run.Member:x} leaves");
         }
         if (run.Jun != 0)
         {
+            await CloseTalk(player, run.Jun, "Jun");
             await SendWorldRecord(player, run.Jun, InstanceEntities.HideMinimapIcon(run.Jun, 5), $"0x02bc hide Jun 0x{run.Jun:x} minimap icon");
             await SendWorldRemoval(player, run.Jun, $"0x02bd Jun 0x{run.Jun:x} leaves");
             // Reset at once: without this a second Leave (or a Start that already removed him) would issue a

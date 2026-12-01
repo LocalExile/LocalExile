@@ -8,6 +8,9 @@ namespace GameServer.Modules.Mercenary;
 public sealed partial class MercenaryModule
 {
     static readonly string[] OwnerQuestFlags = [MercenaryWire.OwnerQuestFlag];
+    const string FirstMercenarySeenFlag = "FirstMercenarySeen",
+        FirstMercenaryMetFlag = "FirstMercenaryMet",
+        MercenaryCombatStartedFlag = "MercenaryCombatStarted";
 
     // ---- Quest flag (IsMapOwner / 0xbd0b7d78) ---------------------------------------------------------------------------------
 
@@ -114,7 +117,7 @@ public sealed partial class MercenaryModule
         var key = PlanKey(request.Character, request.Area);
         Plans.TryRemove(key, out _);
         if (MercenaryTables.PluginId is not { } plugin || MercenaryTables.AreaIdOf(request.Area) is not { Length: > 0 } areaId
-            || MercenaryTables.IsTownOrHideout(areaId)) return null;
+            || MercenaryTables.IsTownOrHideout(areaId) || !AllowsRandomLeagueEncounters(request.Area, areaId, request.Map)) return null;
         var player = InGame.Keys.FirstOrDefault(p => !p.Closed
             && string.Equals(CharacterName(p), request.Character, StringComparison.OrdinalIgnoreCase));
         if (player is null) return null;
@@ -139,7 +142,7 @@ public sealed partial class MercenaryModule
     {
         var player = area.Player;
         var layout = player.Layout;
-        if (layout.Walkable is null || IsTownOrHideout(player)) return;
+        if (layout.Walkable is null || IsTownOrHideout(player) || !AllowsRandomLeagueEncounters(player)) return;
 
         var run = State(player);
         lock (run)
@@ -449,6 +452,14 @@ public sealed partial class MercenaryModule
         }
         if (run.Stage is Stage.Met or Stage.Talk or Stage.Countdown or Stage.Duel)
             await SendEncounterVisuals(player, run, kind, build, GearOf(kind, build, run.Level, run.Seed, run));
+        if (run.Stage == Stage.Duel)
+        {
+            List<string>? duelFlags = null;
+            if (!ClientHasQuestFlag(player, FirstMercenarySeenFlag)) (duelFlags ??= []).Add(FirstMercenarySeenFlag);
+            if (!ClientHasQuestFlag(player, FirstMercenaryMetFlag)) (duelFlags ??= []).Add(FirstMercenaryMetFlag);
+            if (!ClientHasQuestFlag(player, MercenaryCombatStartedFlag)) (duelFlags ??= []).Add(MercenaryCombatStartedFlag);
+            if (duelFlags is not null) await SetQuestFlags(player, duelFlags);
+        }
     }
 
     async Task Remove(Player player, uint id)
@@ -547,6 +558,10 @@ public sealed partial class MercenaryModule
             await SetStates(player, id, MercenaryWire.TalkStates, "(1, 0, 1, 1): its panel is open");
             Save(player, run);
         }
+        List<string>? talkFlags = null;
+        if (!ClientHasQuestFlag(player, FirstMercenarySeenFlag)) (talkFlags ??= []).Add(FirstMercenarySeenFlag);
+        if (!ClientHasQuestFlag(player, FirstMercenaryMetFlag)) (talkFlags ??= []).Add(FirstMercenaryMetFlag);
+        if (talkFlags is not null) await SetQuestFlags(player, talkFlags);
         return true;
     }
 
@@ -665,6 +680,10 @@ public sealed partial class MercenaryModule
                 MercenaryEquipment.MapStatsOf(player), new Random(pending.Seed ^ PlanTag));
             Save(player, pending);
         }
+        if (!player.Paused && Alive(player) && Peek(player) is { Stage: Stage.Met or Stage.Talk, Body: not 0 } seenRun
+            && !ClientHasQuestFlag(player, FirstMercenarySeenFlag)
+            && Dist(player.Walk.Position(AreaTime(player)), (seenRun.X, seenRun.Y)) <= Quests.SightRange)
+            await SetQuestFlags(player, [FirstMercenarySeenFlag]);
         if (player.Paused || Peek(player) is not { Stage: Stage.Countdown } run || !IsMonsterRunner(player)) return;
         lock (run)
         {
@@ -759,6 +778,14 @@ public sealed partial class MercenaryModule
         await Remove(player, old);
         await JoinEscorts(player, run);
         Save(player, run);
+        foreach (var member in Members(player))
+        {
+            List<string>? duelFlags = null;
+            if (!ClientHasQuestFlag(member, FirstMercenarySeenFlag)) (duelFlags ??= []).Add(FirstMercenarySeenFlag);
+            if (!ClientHasQuestFlag(member, FirstMercenaryMetFlag)) (duelFlags ??= []).Add(FirstMercenaryMetFlag);
+            if (!ClientHasQuestFlag(member, MercenaryCombatStartedFlag)) (duelFlags ??= []).Add(MercenaryCombatStartedFlag);
+            if (duelFlags is not null) await SetQuestFlags(member, duelFlags);
+        }
         context.Log($"{player.Layout.Id}: mercenary 0x{old:x} duels as 0x{id:x} (offer={run.ChosenOffer})");
         return true;
     }
@@ -848,6 +875,9 @@ public sealed partial class MercenaryModule
         context.Log($"{player.Layout.Id}: mercenary duel lost ({why}); 0x{body:x} and {escorts.Length} escort(s) leave");
         uint[] leavers = [.. new[] { body }.Concat(escorts.Select(w => w.Body)).Where(id => id != 0)];
         await RemoveEncounterInventories(player, run);
+        foreach (var member in Members(player))
+            if (ClientHasQuestFlag(member, MercenaryCombatStartedFlag))
+                await SetQuestFlags(member, [MercenaryCombatStartedFlag], on: false);
         if (!leaving)
         {
             foreach (uint id in leavers) FreezeMonster(player, id);
@@ -988,6 +1018,9 @@ public sealed partial class MercenaryModule
     async Task CompleteDuelWin(Player player, Run run, (int X, int Y) at)
     {
         if (MercenaryTables.ClassOf(run.Class) is not { } kind || MercenaryTables.BuildOf(run.Build) is not { } build) return;
+        foreach (var member in Members(player))
+            if (ClientHasQuestFlag(member, MercenaryCombatStartedFlag))
+                await SetQuestFlags(member, [MercenaryCombatStartedFlag], on: false);
 
         // 1. Refund wager gold (+ any map wager return bonus) to duel initiator and any opted-in party members
         int bonusPct = MercenaryEquipment.MapStatsOf(player).GetValueOrDefault(Stat.MapMercenaryWagerGoldReturnedPlusPct);

@@ -25,6 +25,10 @@ public static class BreachTables
     public const string PortalFortressType = "Metadata/MiscellaneousObjects/Brequel/BrequelPortalFortress";
     public const string PortalBossType = "Metadata/MiscellaneousObjects/Brequel/BrequelPortalBoss";
     public const string ChestBaseType = "Metadata/Chests/Breach/BrequelChestBase";
+    /// <summary>The Hive Fortress's Breach hands (BreachArm02.ao; transitioned = raised and blocking), the Core variant in
+    /// the core room's doorways.</summary>
+    public const string ArmBlockageType = "Metadata/Terrain/Leagues/Breach/BreachTower/Objects/BreachTower_ArmBlockage";
+    public const string ArmBlockageCoreType = "Metadata/Terrain/Leagues/Breach/BreachTower/Objects/BreachTower_ArmBlockageCore";
     public const string ChayulaFarmerNpcType = "Metadata/NPC/League/Chayula/ChayulaFarmerWild";
     public const string ChayulaFarmerMonsterType = "Metadata/Monsters/Breach/NPC/ChayulaFarmer";
     public const string ChayulaFarmerWildMonsterId = "Metadata/Monsters/Breach/NPC/ChayulaFarmerWild";
@@ -78,14 +82,16 @@ public static class BreachTables
     /// <summary>How long a Breach stays open after the touch without the enrage: 60 s. ESTIMATED.</summary>
     public const double OpenSeconds = 60;
 
-    /// <summary>How long state 2 (enraged) lasts before state 3 (closing_enraged): 1.0 s. ESTIMATED.</summary>
+    /// <summary>How long state 2 (enraged) lasts at least before state 3 (closing_enraged): 1.0 s. ESTIMATED. A stabilised
+    /// Breach stays enraged (open at its full radius) until its final group is dead.</summary>
     public const double EnragedSeconds = 1.0;
 
     /// <summary>The environment override's blend time (seconds): 2.0, a fade in. ESTIMATED (Delirium's pattern).</summary>
     public const double EnvSeconds = 2.0;
 
-    /// <summary>How long after state 3 / 4 the Initiator and what is left of its wave go: the end clip.</summary>
-    public const double RemoveAfter = ClipEnd;
+    /// <summary>How long after state 3 / 4 the Initiator goes: the close itself, 5.0 s [data] (the official closing_enraged
+    /// and closing lines shrink the ring over an ExpandingRadius duration of 5.0). The 2.666 s end clip cut it short.</summary>
+    public const double RemoveAfter = 5.0;
 
     /// <summary>How far a wave pack's centre stands from the Breach's cell (cells): up to 110 [data].</summary>
     public const double WaveMaxDistance = 110;
@@ -161,6 +167,7 @@ public static class BreachTables
         int TriggerableBlockageIndex,
         int InteractionActionIndex,
         int ChestIndex,
+        bool HasFunctions,
         bool Blocking,
         int Size);
 
@@ -174,6 +181,10 @@ public static class BreachTables
 
     /// <summary>The environment's row: BreachArtVariations row 0's Encounter (Environments 1187 LeagueBrequelEncounter).</summary>
     public static ushort? EnvRow { get; private set; }
+    /// <summary>The map Hive's environments: its ambient zone (LeagueBrequelHiveEncounter, else the Breach's) and its defence
+    /// music (LeagueBrequelHiveEncounter_Music).</summary>
+    public static ushort? HiveEnvRow { get; private set; }
+    public static ushort? HiveMusicEnvRow { get; private set; }
 
     /// <summary>Rulesets rows: 164 Expanding, 165 Established, 166 Barrier.</summary>
     public static byte? RulesetRow { get; private set; }
@@ -191,6 +202,14 @@ public static class BreachTables
 
     /// <summary>The 10 Ailith encounter skills from <c>BrequelEncounterSkills</c>.</summary>
     public static IReadOnlyList<EncounterSkillRow> EncounterSkills { get; private set; } = [];
+
+    /// <summary>Preloaded <c>GameConstants</c> for daemon/monster skill damage effectiveness.</summary>
+    public static double SkillDamageBaseEffectiveness { get; private set; }
+    public static double SkillDamageIncrementalEffectiveness { get; private set; }
+
+    /// <summary>Preloaded <c>GrantedEffectStatSets</c> effectiveness pairs for Ailith's daemon skills.</summary>
+    public static IReadOnlyDictionary<string, (double Base, double Incremental)> AilithSkillEffectiveness { get; private set; }
+        = new Dictionary<string, (double Base, double Incremental)>(StringComparer.Ordinal);
 
     /// <summary>The wave's packs for Unstable Breaches (<c>brequel-*</c>).</summary>
     public static IReadOnlyList<PackCatalog.Pack> Packs { get; private set; } = [];
@@ -216,6 +235,8 @@ public static class BreachTables
         BirthingSackType,
         BossDoorType,
         DescensionObjectType,
+        ArmBlockageType,
+        ArmBlockageCoreType,
     ];
 
     static Dictionary<int, int> LifeScales = [];
@@ -245,6 +266,10 @@ public static class BreachTables
     {
         EnvRow = ClientTables.TableOrEmpty("BreachArtVariations").Where(r => r.Index == 0).Select(r => r.IntOrNull("Encounter")).FirstOrDefault()
             is int env and >= 0 and <= ushort.MaxValue ? (ushort)env : null;
+        ushort? EnvRowById(string id) => ClientTables.TableOrEmpty("Environments").Where(r => r.TextOrNull("Id") == id)
+            .Select(r => (int?)r.Index).FirstOrDefault() is int row and >= 0 and <= ushort.MaxValue ? (ushort)row : null;
+        HiveEnvRow = EnvRowById("LeagueBrequelHiveEncounter") ?? EnvRow;
+        HiveMusicEnvRow = EnvRowById("LeagueBrequelHiveEncounter_Music");
 
         byte? FindRuleset(string id) => ClientTables.TableOrEmpty("Rulesets")
             .Where(r => r.TextOrNull("Id") == id)
@@ -288,6 +313,41 @@ public static class BreachTables
         }
         EncounterSkills = skills;
 
+        double baseEff = 0, incEff = 0;
+        foreach (var r in ClientTables.TableOrEmpty("GameConstants"))
+        {
+            string? id = r.TextOrNull("Id");
+            if (id == "SkillDamageBaseEffectiveness")
+                baseEff = r.Real("Value") / r.Real("Divisor");
+            else if (id == "SkillDamageIncrementalEffectiveness")
+                incEff = r.Real("Value") / r.Real("Divisor");
+        }
+        SkillDamageBaseEffectiveness = baseEff;
+        SkillDamageIncrementalEffectiveness = incEff;
+
+        var ailithEffects = new Dictionary<string, (double Base, double Incremental)>(StringComparer.Ordinal);
+        var grantedEffects = ClientTables.TableOrNull("GrantedEffects");
+        var statSets = ClientTables.TableOrNull("GrantedEffectStatSets");
+        if (grantedEffects is { Count: > 0 } && statSets is { Count: > 0 })
+        {
+            var wanted = new HashSet<string>(
+                [BreachHive.MeteorEffect, BreachHive.SmallMeteorEffect, BreachHive.FreezePulseEffect],
+                StringComparer.Ordinal);
+            foreach (var effect in grantedEffects)
+            {
+                string? id = effect.TextOrNull("Id");
+                if (id is null || !wanted.Contains(id)) continue;
+                int statSetIndex = effect.Int("StatSet1");
+                if (statSetIndex >= 0 && statSetIndex < statSets.Count)
+                {
+                    var stats = statSets[statSetIndex];
+                    ailithEffects[id] = (stats.Real("BaseEffectiveness"), stats.Real("IncrementalEffectiveness"));
+                }
+                if (ailithEffects.Count == wanted.Count) break;
+            }
+        }
+        AilithSkillEffectiveness = ailithEffects;
+
         var shared = ObjectTypes.SharedStates();
         var types = ClientTables.TableOrNull("object_types");
         var specs = new Dictionary<string, ObjectSpec>(StringComparer.Ordinal);
@@ -306,9 +366,17 @@ public static class BreachTables
                 comps.IndexOf("TriggerableBlockage"),
                 comps.IndexOf("InteractionAction"),
                 comps.IndexOf("Chest"),
+                comps.Contains("Functions"),
                 info.Blocking,
                 info.Size);
         }
+        // The Fortress's hands are tile objects the extracted object_types leaves out: their components as
+        // breachtower_armblockage.ot declares them (Positioned, BaseEvents, Animated, Transitionable, TriggerableBlockage;
+        // Render client-only), object_size 4. TowerBlockageIcon has no Positioned, so the server cannot make it.
+        string[] handComponents = ["Positioned", "BaseEvents", "Animated", "Transitionable", "TriggerableBlockage"];
+        if (QuestObject.CanSerialize(handComponents))
+            foreach (string hand in new[] { ArmBlockageType, ArmBlockageCoreType })
+                specs.TryAdd(hand, new ObjectSpec(hand, handComponents, null, -1, 3, 4, -1, -1, false, false, 3));
         Objects = specs;
 
         Initiator = specs.TryGetValue(InitiatorType, out var initSpec)
@@ -358,6 +426,23 @@ public static class BreachTables
         };
     }
 
+    /// <summary>Shows a Breach chest opened: the client's Chest component has no 0x02bc update reader (CampaignChests.Open),
+    /// so a state update left it closed and clickable with its label (live 2026-11-30, Hive Fortress coffers). The closed
+    /// object goes and an opened one comes under a new id, which is returned for the chest to keep.</summary>
+    public static async Task<uint> ShowChestOpened(Player player, uint oldId, int x, int y, float rotation, string model)
+    {
+        uint id = player.Instance!.World.TakeObjectId();
+        string log = $"0x02bb Breach chest 0x{oldId:x} opened as 0x{id:x} at ({x}, {y})";
+        await global::Game.SendToAreaMembers(Members(player), async member =>
+        {
+            await SendWorldRemoval(member, oldId, null);
+            await CreateWorldObject(member, id, ChestBaseType, x, y, rotation, model: model, opened: true,
+                log: log, states: [("open", 1)]);
+            await ChestAnimations.PlayOpen(member, id, 0);
+        });
+        return id;
+    }
+
     public static async Task<bool> CreateWorldObject(Player player, uint id, string type, int x, int y,
         float rotation = 0, string? model = null, bool opened = false, bool blocked = false,
         byte transitionState = 1, string? log = null, params (string Name, int Value)[] states)
@@ -387,16 +472,65 @@ public static class BreachTables
         if (Spec(type) is not { StateMachineIndex: >= 0, States: { } sm } spec) return;
         foreach (var (name, value) in states)
             if (sm.IndexOf(name) >= 0) sm = sm.Set(name, value);
-        await SendWorldRecord(runner, id, InstanceEntities.StateMachineUpdate(id, (byte)spec.StateMachineIndex, sm), null);
+        var bytes = InstanceEntities.StateMachineUpdate(id, (byte)spec.StateMachineIndex, sm);
+        await global::Game.SendToAreaMembers(Members(runner), member => SendWorldRecord(member, id, bytes.ToArray(), null));
     }
 
-    public static async Task SetObjectBlocked(Player runner, uint id, string type, bool blocked)
+    public static async Task SetObjectBlocked(Player runner, uint id, string type, bool blocked, (int X, int Y)? at = null)
     {
         if (Spec(type) is not { TriggerableBlockageIndex: >= 0 } spec) return;
-        byte[] data = blocked ? [1, 0] : [0];
-        await SendWorldRecord(runner, id, InstanceEntities.ComponentUpdate(id, (byte)spec.TriggerableBlockageIndex, data), null);
-        if (!blocked)
-            foreach (var m in Members(runner)) m.RemoveBlocker(id);
+        // S->C 0x1c6: TriggerableBlockage has no 0x2bc reader (its slot 20 is ret, InstanceEntities.BlockageUpdate).
+        var members = Members(runner);
+        var bytes = InstanceEntities.BlockageUpdate(id, blocked);
+        await global::Game.SendToAreaMembers(members, member => SendWorldRecord(member, id, bytes.ToArray(), null));
+        if (blocked)
+        {
+            if (at is { } pos && spec.Size > 0)
+                foreach (var m in members) m.SetObjectBlocker(id, pos.X, pos.Y, spec.Size, false);
+        }
+        else
+        {
+            foreach (var m in members) m.RemoveBlocker(id);
+        }
+    }
+
+    public static async Task SetObjectTransition(Player runner, uint id, string type, byte state)
+    {
+        if (id == 0 || Spec(type) is not { TransitionableIndex: >= 0 } spec) return;
+        var bytes = InstanceEntities.TransitionableUpdate(id, (byte)spec.TransitionableIndex, state);
+        string log = $"0x02bc {type.Split('/')[^1]} 0x{id:x} Transitionable={state}";
+        await global::Game.SendToAreaMembers(Members(runner), member => SendWorldRecord(member, id, bytes.ToArray(), log));
+    }
+
+    public static async Task CallObjectFunction(Player runner, uint id, string type, string function, params FunctionArg[] args)
+    {
+        if (id == 0 || Spec(type) is not { HasFunctions: true }) return;
+        var bytes = InstanceEntities.CallFunction(id, function, args);
+        string log = $"0x0285 {type.Split('/')[^1]} 0x{id:x} {function}";
+        await global::Game.SendToAreaMembers(Members(runner), member => SendWorldRecord(member, id, bytes.ToArray(), log));
+    }
+
+    public static async Task CallMonsterFunction(Player runner, uint id, string function, params FunctionArg[] args)
+    {
+        if (id == 0 || !runner.Area.Monsters.TryGetValue(id, out var monster) || monster.Variety is not { } variety) return;
+        if (!variety.ComponentsOrBase.Contains("Functions")) return;
+        var bytes = InstanceEntities.CallFunction(id, function, args);
+        string log = $"0x0285 {variety.Id.Split('/')[^1]} 0x{id:x} {function}";
+        var live = Members(runner).Where(member => member.Area.Monsters.TryGetValue(id, out var m) && !m.Asleep);
+        await global::Game.SendToAreaMembers(live, member => SendWorldRecord(member, id, bytes.ToArray(), log));
+    }
+
+    public static async Task CallNpcFunction(Player player, uint npcId, string function, params FunctionArg[] args)
+    {
+        if (npcId == 0 || player.Closed || player.LeavingArea) return;
+        var previous = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try
+        {
+            await SendWorldRecord(player, npcId, InstanceEntities.CallFunction(npcId, function, args),
+                $"0x0285 npc 0x{npcId:x} {function}");
+        }
+        finally { Program.ViewOf.Value = previous; }
     }
 
     public static async Task SetMonsterStates(Player runner, uint id, params (string Name, int Value)[] changes)
@@ -409,11 +543,9 @@ public static class BreachTables
             runner.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = states } };
         int comp = variety.ComponentsOrBase.ToList().IndexOf("StateMachine");
         if (comp < 0) return;
-        foreach (var member in Members(runner))
-        {
-            if (!member.Area.Monsters.TryGetValue(id, out var m) || m.Asleep) continue;
-            await SendWorldRecord(member, id, InstanceEntities.StateMachineUpdate(id, (byte)comp, states), null);
-        }
+        var update = InstanceEntities.StateMachineUpdate(id, (byte)comp, states);
+        var live = Members(runner).Where(member => member.Area.Monsters.TryGetValue(id, out var m) && !m.Asleep);
+        await global::Game.SendToAreaMembers(live, member => SendWorldRecord(member, id, update.ToArray(), null));
     }
 
     /// <summary>Drops loot from a Breach Clasped Hand / Grasping Coffer (<c>BrequelChestBase</c>).</summary>

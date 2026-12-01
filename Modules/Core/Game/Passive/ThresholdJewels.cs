@@ -30,6 +30,8 @@ public static class ThresholdJewels
     static readonly IReadOnlyDictionary<string, Alias> Aliases = new Dictionary<string, Alias>
     {
         ["disable_combust"] = new(Stat.CombustIsDisabled, 1),
+        ["infernal_cry_exerted_attacks_ignite_damage_+%_final"] =
+            new(Stat.InfernalCryExertedAttacksIgniteDamagePlusPctFinalFromJewel),
         ["frostbolt_additional_projectiles"] = new(Stat.FrostboltNumberOfAdditionalProjectiles),
         ["ice_shot_explosion_skill_area_of_effect_+%"] = new(Stat.IceShotRadiusPlusPct),
         ["spectres_gain_soul_eater_on_kill_%_chance"] =

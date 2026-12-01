@@ -576,7 +576,7 @@ The client still sends 0x71 for a refused target, so the Gateway refuses it befo
 (`Game.RefusedOnWorn`, by the CurrencyItems action), and the Hinekora preview answers with a failure.
 Sockets, Vaal, Fracturing, Hinekora's Lock and Mirror were not checked live and are refused. The official game prints "Failed to apply item: Item is currently equipped." (BackendErrors
 `FailedToApplyCurrency`); the message that carries it is not found, so the Gateway sends that line as chat (0x17).
-A mirrored target (`0x4c8` `ItemErrorItemMirrored`, "Item is mirrored.") and a corrupted one (`0x4b4`
+A mirrored target (`0x4c8` `ItemErrorItemMirrored`, "Item is mirrored.", except a Scroll of Wisdom) and a corrupted one (`0x4b4`
 `ItemErrorTargetCorrupted`, "Target is corrupted.", except a Scroll of Wisdom and Tainted currency) are refused the
 same way, after the worn check (`Game.RefusedByState`); the client's order of the three checks, and the text for a
 Mirror or Hinekora's Lock on a corrupted item, are not checked.
@@ -1258,13 +1258,11 @@ frozen, chilled, shocked, ignited, bleeding, poisoned, block, savage hit, life f
 `FlaskEnchantmentInjectorOnGuardSkillExpired` (`Used when you lose a Guard Skill Buff`), has spawn weight 0 in
 3.29.3b and is excluded; the bench has fifteen matching recipes and excludes it too.
 
-Enkindling and Instilling are separate enchantments: each replaces only its own type and preserves the other. Both
-remove Harvest/bench flask enchantments (GenerationType 3, family `FlaskEnchantment`) and other enchant-list mods; a
-legacy Harvest item therefore loses that enchantment while keeping unrelated implicits. CoE's `flaskEnchant` removes
-both types, so its engine does not model the coexistence the client shows; the local replacement scope follows the
-game data, wiki, PoB and the native client. The pools, weights and target class come from CoE beta and the extracted
-tables. See [the Enkindling comparison](../re/enkindling-coe.md) and
-[the Instilling comparison](../re/instilling-coe.md).
+Either orb replaces all existing entries in the enchant section before adding one new enchantment. This follows
+the replacement instruction on both `CurrencyItems` rows (1164 and 1165). Legacy Harvest/bench flask enchantments
+are replaced as well. Unrelated implicits stay. The 3.29.3b client check recorded in the
+[Enkindling comparison](../re/enkindling-coe.md) and [Instilling comparison](../re/instilling-coe.md) describes the
+previous LocalExile implementation, in which both lines could appear on the same flask.
 
 ### Orb of Fusing (2026-10-21, verified live)
 

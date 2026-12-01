@@ -214,6 +214,22 @@ public sealed partial class DeepwaterModule
         }
     }
 
+    /// <summary>Plays the Bathysphere close animation clip (<c>close</c>, clip 0 on <c>MainBathysphere01.ao</c>) on every
+    /// member's deck portal without triggering <c>chartportal.ot</c>'s <c>ready = 0</c> <c>GoToAnimationEnd()</c> snap,
+    /// while clearing the minimap locator.</summary>
+    internal async Task PlayDeckPortalClose(Player player)
+    {
+        foreach (var member in DeepwaterLoot.Members(player))
+        {
+            if (!IsOnDeck(member) || !_states.TryGetValue(PlayerOf(member), out var state)) continue;
+            if (state.Portal != 0)
+                await global::Game.SendWorldRecord(PlayerOf(member), state.Portal,
+                    InstanceProtocol.AnimationUpdate(state.Portal, 0, 0, 1f),
+                    $"0x01b2 ChartPortal 0x{state.Portal:x} close clip");
+            if (state.Locator != 0) await SetState(member, state.Locator, ChartPortalLocator, "ready", 0);
+        }
+    }
+
     /// <summary>A click on the deck's Chart Locker or Bathysphere; false for another object.</summary>
     async Task<bool> UseDeck(IModuleContext module, Player player, InstanceTransfer.UseSkillOnObject use, double at)
     {
@@ -336,7 +352,7 @@ public sealed partial class DeepwaterModule
         player.NpcTalkScript = null;
         await modPlayer.Send(InstanceNpcs.Talk(0), $"0x0084 object 0: Valerie's dialogue ends (FinishNPCChat, NPCTalk {talk.Row})");
         var state = _states.GetOrCreateValue(modPlayer);
-        if (state.ArmedPlan is not null || (chart && ItemsOf(player).Items(DeepwaterLocker.ActiveRow).Count > 0))
+        if (!IsOnDeck(player) && (state.ArmedPlan is not null || (chart && ItemsOf(player).Items(DeepwaterLocker.ActiveRow).Count > 0)))
             await OpenCurrentVoyage(player, $"NPCTalk {talk.Row}");
         else if (chart)
             await modPlayer.Send(InstanceWaypoints.OpenUi(ChartUi), $"0x007b open DeepwaterChartWindow (kind 0x{ChartUi:x2}, NPCTalk {talk.Row} {DeviceEvent1x1})");
@@ -348,11 +364,14 @@ public sealed partial class DeepwaterModule
         return false;
     }
 
-    /// <summary>Opens <c>DeepwaterActiveVoyageWindow</c> (S→C 0x7b kind 0x72, CurrentVoyage) when ruleset 172 is present.</summary>
+    /// <summary>Opens <c>DeepwaterActiveVoyageWindow</c> (S→C 0x7b kind 0x72, CurrentVoyage). The client handler
+    /// (0x140d8a8a0 → 0x141685030) requires a loaded multi-cell <c>DeepwaterPlugin</c> (<c>cell_count &gt; 1</c>) and
+    /// crashes at 0x140d8a900 if sent on <c>DeepwaterHub</c>, so hub callers are ignored.</summary>
     internal Task OpenCurrentVoyage(Player player, string reason) =>
-        PlayerOf(player).Send(InstanceWaypoints.OpenUi(CurrentVoyageUi),
-            $"0x007b open DeepwaterActiveVoyageWindow (kind 0x{CurrentVoyageUi:x2}, {reason})");
-
+        IsOnDeck(player)
+            ? Task.CompletedTask
+            : PlayerOf(player).Send(InstanceWaypoints.OpenUi(CurrentVoyageUi),
+                $"0x007b open DeepwaterActiveVoyageWindow (kind 0x{CurrentVoyageUi:x2}, {reason})");
     // ---- ruleset 172 ----
 
     /// <summary>C→S 0x2ca on DeepwaterHubRules; false for another ruleset's action.</summary>

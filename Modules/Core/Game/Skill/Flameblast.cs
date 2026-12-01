@@ -13,18 +13,25 @@ public static partial class Game
         public readonly int Maximum = Math.Max(1, source.Stats.GetValueOrDefault(Stat.FlameblastMaximumStages));
         public readonly bool AutoDetonates = autoDetonates;
         public int Stages, StartingStages = startingStages;
+        public BloodSacramentReservation? Blood;
     }
 
-    static bool IsFlameblast(string? effect) => effect is "Flameblast" or "FlameblastAltX" or "FlameblastAltY";
+    static bool IsFlameblast(string? effect) =>
+        effect is "Flameblast" or "FlameblastAltX" or "FlameblastAltY" or BloodSacramentEffect;
 
     static void BeginFlameblast(Player player, SupportedGem source, ushort skill, int action, int generation,
         ushort sequence, (int X, int Y) aim)
     {
-        int extra = CharacterPlayerStats(player).GetValueOrDefault(Stat.FlameblastStartsWithXAdditionalStages)
-            + source.Stats.GetValueOrDefault(Stat.FlameblastStartsWithXAdditionalStages);
+        string? effect = SkillsFor(player).EffectId(source.Effect);
+        int extra = effect == BloodSacramentEffect ? 0
+            : CharacterPlayerStats(player).GetValueOrDefault(Stat.FlameblastStartsWithXAdditionalStages)
+                + source.Stats.GetValueOrDefault(Stat.FlameblastStartsWithXAdditionalStages);
         FlameblastChannels.AddOrUpdate(player, new(source, skill, action, generation, player.ProjectileEpoch,
             player.ActionInterruptionGeneration, sequence, aim, AreaTime(player), Math.Max(0, extra),
-            SkillsFor(player).EffectId(source.Effect) == "FlameblastAltX"));
+            effect == "FlameblastAltX")
+        {
+            Blood = effect == BloodSacramentEffect ? new() : null,
+        });
     }
 
     static bool FlameblastCurrent(Player player, FlameblastChannel channel) =>
@@ -42,6 +49,8 @@ public static partial class Game
             if (!FlameblastCurrent(player, channel)) return;
             stopped = !prepaid && !PayMana(player, channel.Skill, out mana, out life, 100,
                 useSpell: false, triggered: true, channelSeconds: now - channel.StartedAt, upfront: false);
+            if (!stopped && channel.Blood is { } blood)
+                stopped = !TryReserveBloodSacramentStage(player, channel.Skill, blood);
             if (stopped)
             {
                 ReleaseFlameblastLocked(player, now, lycia);
@@ -75,17 +84,18 @@ public static partial class Game
         if (explosion is not null) await explosion;
     }
 
-    static void RetireFlameblastLocked(Player player, int generation)
+    internal static void RetireFlameblastLocked(Player player, int generation)
     {
-        if (FlameblastChannels.TryGetValue(player, out var channel) && channel.Generation == generation)
-            FlameblastChannels.Remove(player);
+        if (!FlameblastChannels.TryGetValue(player, out var channel) || channel.Generation != generation) return;
+        FlameblastChannels.Remove(player);
+        if (channel.Blood is { } blood) ClearBloodSacramentReservation(player, blood);
     }
 
     static void ReleaseFlameblastLocked(Player player, double now, LyciaChannel? lycia)
     {
         if (!FlameblastChannels.TryGetValue(player, out var channel) || channel.Generation != player.ChannelGeneration)
             return;
-        FlameblastChannels.Remove(player);
+        RetireFlameblastLocked(player, channel.Generation);
         if (channel.Stages > 0 && FlameblastCurrent(player, channel) && !PlayerActionBlocked(player, now, now))
             _ = ExplodeFlameblast(player, channel, channel.Stages, now, lycia);
     }
@@ -108,10 +118,12 @@ public static partial class Game
             var stats = channel.Source.Stats;
             int baseRadius = stats.GetValueOrDefault(Stat.FlameblastBaseRadiusOverride, 2);
             baseRadius = Math.Max(0, baseRadius + (stages - 1) * stats.GetValueOrDefault(Stat.VaalFlameblastRadiusPlusPerStage));
-            var area = SkillAreaStats(player, stats, gem.Effect);
-            int radius = SkillArea.Radius(baseRadius, area.GetValueOrDefault, spell: true);
             double hitMore = Math.Max(0, 1 + stages * stats.GetValueOrDefault(Stat.ChargedBlastSpellDamagePlusPctFinalPerStack) / 100d);
             double ailmentMore = Math.Max(0, 1 + stages * stats.GetValueOrDefault(Stat.FlameblastAilmentDamagePlusPctFinalPerStack) / 100d);
+            if (channel.Blood is { } blood)
+                (baseRadius, hitMore, ailmentMore) = BloodSacramentRelease(stats, blood.Reserved, blood.MaximumLife);
+            var area = SkillAreaStats(player, stats, gem.Effect);
+            int radius = SkillArea.Radius(baseRadius, area.GetValueOrDefault, spell: true);
             double focus = FocusedChannelMore(now - channel.StartedAt,
                 stats.GetValueOrDefault(Stat.SupportFocusChannelDamagePlusPctFinalPerSecondChannellingUpTo60Pct));
             var from = player.Walk.Position(now);

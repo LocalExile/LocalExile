@@ -184,6 +184,20 @@ public static partial class Game
     public static async Task<bool> ResendMapPortals(Player player)
     {
         bool single = await SendSinglePortals(player, "listed again");
+        if (player.Instance is { } instance)
+        {
+            string self = CharacterName(player);
+            foreach (var other in instance.Presence.PlayersExcept(player.Id))
+            {
+                if (other.Closed || other.LeavingArea || !other.Connection.PlayerSent) continue;
+                bool hasSelfPortal;
+                lock (other.PeerPortals)
+                    hasSelfPortal = other.PeerPortals.Values.Any(p => string.Equals(p.Owner, self, StringComparison.OrdinalIgnoreCase));
+                if (!hasSelfPortal) continue;
+                try { single |= await SendSinglePortals(other, "owner portal cosmetic changed"); }
+                catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
+            }
+        }
         uint deviceId = MapDeviceHere(player)?.Id ?? 0;
         lock (player.MapPortals)
             if (player.MapPortals.Count == 0) return single;
@@ -239,8 +253,19 @@ public static partial class Game
         return (ushort)Cosmetics.Portals[(int)((uint)seed % (uint)Cosmetics.Portals.Count)].Index;
     }
 
+    public static ushort PortalVariationForOwner(Player viewer, string? owner, uint portal)
+    {
+        if (owner is null || string.Equals(owner, CharacterName(viewer), StringComparison.OrdinalIgnoreCase))
+            return PortalVariation(viewer, portal);
+        byte mode = CharacterSaves.Cosmetics(owner).GetValueOrDefault(InstanceMicrotransactions.PortalSlot) is
+            { Record: 0, Option: 1 or 2 } choice ? choice.Option : (byte)0;
+        if (mode == 0 || Cosmetics.Portals.Count == 0) return CharacterSaves.PortalCosmetic(owner);
+        int seed = mode == 1 ? HashCode.Combine(viewer.Seed, viewer.Ticket) : HashCode.Combine(viewer.Seed, viewer.Ticket, portal);
+        return (ushort)Cosmetics.Portals[(int)((uint)seed % (uint)Cosmetics.Portals.Count)].Index;
+    }
+
     static InstanceMapDevice.Portal SinglePortalEntry(Player player, uint id, ushort area, string? owner = null, ushort? variation = null) =>
-        new(id, area, owner ?? CharacterName(player), Variation: variation ?? PortalVariation(player, id));
+        new(id, area, owner ?? CharacterName(player), Variation: variation ?? PortalVariationForOwner(player, owner, id));
 
     /// <summary>
     /// For a portal that already stands when the player arrives: its 0x8f entry, sent before its create. The client plays a
@@ -340,7 +365,7 @@ public static partial class Game
             try
             {
                 await Send(player, InstanceMapDevice.Portals(0, [new(id, 0)]), null);
-                await SendWorldRemoval(player, id, $"0x02bd remove custom portal 0x{id:x}");
+                RemoveAfterDelay(player, id, 0.5, $"0x02bd remove custom portal 0x{id:x}");
             }
             finally { Program.ViewOf.Value = previousView; }
         }

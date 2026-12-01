@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
+using GameServer.Modding;
 using GameServer.Modules.Breach;
 
 namespace GameServer.Gateway.Tests;
@@ -12,6 +13,7 @@ namespace GameServer.Gateway.Tests;
 /// MutatedUniqueCatalog mapping, Genesis Tree PSG graph/allocation/cost/reward flow, Wombgift Locker validation,
 /// and Breach boss drop tables.
 /// </summary>
+[Collection("Gateway")]
 public sealed class BreachMetaProgressionTests
 {
     static string Hex(byte[] bytes) => Convert.ToHexString(bytes).ToLowerInvariant();
@@ -228,5 +230,92 @@ public sealed class BreachMetaProgressionTests
             BreachGenesisTree.ReadFruitLevel = null;
             BreachGenesisTree.MarkFoulbornItem = null;
         }
+    }
+
+    [Fact]
+    public async Task Wombgift_locker_is_shared_across_account_and_league_characters()
+    {
+        BreachModule.LoadData();
+        var dbPath = Path.Combine(Path.GetTempPath(), $"brequel-shared-{Guid.NewGuid():N}.db");
+        string account = "acct-" + Guid.NewGuid().ToString("N")[..8];
+        string charAName = "BreachA" + Guid.NewGuid().ToString("N")[..6];
+        string charBName = "BreachB" + Guid.NewGuid().ToString("N")[..6];
+        string charOtherLeagueName = "BreachC" + Guid.NewGuid().ToString("N")[..6];
+        try
+        {
+            Saves.Open(dbPath);
+            using var fixture = new TriggeredSummonTests.Fixture();
+            using var host = new ModHost("Modules", _ => { }, modules: true) { Wanted = () => new HashSet<string>(["Game", "Breach"]) };
+            host.Start(watch: false);
+            var leagueStd = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false), new HashSet<string>(["Game", "Breach"]));
+            var leagueOther = new LeagueRuntime(new GameServer.Core.Accounts.League("Challenge", "Challenge", false, false), new HashSet<string>(["Game", "Breach"]));
+
+            Player MakePlayer(string name, string leagueName, LeagueRuntime league, List<byte[]> outbox)
+            {
+                var p = new Player(fixture.Player.Layout, 1, 1)
+                {
+                    Character = { Account = account, Name = name, League = leagueName },
+                    Instance = new(),
+                    PlayerLife = 1000,
+                    Connection = { PlayerSent = true, Outbox = (bytes, _) => { outbox.Add([.. bytes]); return Task.CompletedTask; } },
+                    LeagueModule = league,
+                };
+                p.Clock.Start();
+                return p;
+            }
+
+            List<byte[]> outA = [], outB = [], outC = [];
+            var playerA = MakePlayer(charAName, "Standard", leagueStd, outA);
+            var playerB = MakePlayer(charBName, "Standard", leagueStd, outB);
+            var playerC = MakePlayer(charOtherLeagueName, "Challenge", leagueOther, outC);
+
+            var fruit = BreachGenesisTree.CreateWombgift(playerA, "Metadata/Items/Chayula/EquipmentFruit", 80, new Random(31))!;
+            var legacyItem = Game.ItemsOf(playerA).Add(BreachLocker.LockerRow, 12, 0, fruit);
+            var bagItem = Game.ItemsOf(playerA).Add(PlayerInventories.MainInventory, 0, 0,
+                BreachGenesisTree.CreateWombgift(playerA, "Metadata/Items/Chayula/EquipmentFruit", 79, new Random(32))!);
+
+            // Migrates Char A's legacy row-101 item and moves Char A's bag item into the shared locker.
+            playerA.ModuleWindow = BreachLocker.LockerWindow;
+            Assert.True(await BreachLocker.QuickMoveAsync(new TestBreachContext(), playerA, new InstanceItems.LeagueWindowMove(bagItem.Id, false, true)));
+            Assert.Empty(Game.ItemsOf(playerA).Items(BreachLocker.LockerRow));
+
+            // Char B (same account & league) receives both shared items via InventoryItems (0x00c0) and can withdraw one.
+            var resolvedB = GameEvents.ResolveInventoryItems(playerB, BreachLocker.LockerRow);
+            Assert.NotNull(resolvedB);
+            Assert.Equal(2, resolvedB!.Count);
+            var sharedB = BreachLocker.Items(playerB);
+            Assert.Equal(2, sharedB.Count);
+            Assert.DoesNotContain(sharedB, i => i.Id == legacyItem.Id); // migrated onto disjoint 0x71000000+ ID
+            Assert.All(sharedB, i => Assert.True(i.Id >= 0x71000000u));
+
+            playerB.ModuleWindow = BreachLocker.LockerWindow;
+            Assert.True(await BreachLocker.QuickMoveAsync(new TestBreachContext(), playerB, new InstanceItems.LeagueWindowMove(sharedB[0].Id, false, false)));
+            Assert.Contains(Game.ItemsOf(playerB).Items(PlayerInventories.MainInventory), i => i.Id == sharedB[0].Id);
+            Assert.Single(BreachLocker.Items(playerA));
+
+            // Separate league stays isolated.
+            Assert.Empty(BreachLocker.Items(playerC));
+        }
+        finally
+        {
+            PlayerInventories.Forget(charAName);
+            PlayerInventories.Forget(charBName);
+            PlayerInventories.Forget(charOtherLeagueName);
+            AccountStash.Forget(AccountStash.Key(account, "Standard"));
+            AccountStash.Forget(AccountStash.Key(account, "Challenge"));
+            TestEnvironment.ReleaseSaves(dbPath);
+        }
+    }
+
+    sealed class TestBreachContext : IModuleContext
+    {
+        readonly ModuleLifetime _lifetime = new("Breach");
+        public ModManifest Manifest => new("Breach", "1.0.0", ModKind.Feature, ["Game"], "breach.dll");
+        public IModuleLifetime Lifetime => _lifetime;
+        public string Folder => "";
+        public void Log(string message) { }
+        public T Settings<T>() => throw new NotSupportedException();
+        public void SaveSettings<T>(T settings) => throw new NotSupportedException();
+        public void ProvideLeagueRules(Func<LeagueRules> rules) { }
     }
 }

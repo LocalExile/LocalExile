@@ -317,7 +317,8 @@ public static partial class Game
 
     /// <summary>Creates the account's personal hideout (Helena <c>CreateHideout()</c> / <c>create_hideout</c>), sets LQF 3 &amp; 200,
     /// pushes the hideout key, and warps the player into their new hideout.</summary>
-    public static async Task CreateHideoutForPlayer(Player player, string? preferredArea, string why)
+    public static async Task CreateHideoutForPlayer(Player player, string? preferredArea, string why,
+        byte transitionType = InstanceTransfer.TransitionExit)
     {
         if (HardcoreProgressBlocked(player)) return;
         if (!string.IsNullOrWhiteSpace(preferredArea) && HideoutCatalog.ByAreaId(preferredArea) is not null)
@@ -339,7 +340,7 @@ public static partial class Game
                 $"0x02bc created personal hideout: {hideout.Name}");
         }
         Console.WriteLine($"[gateway] {CharacterName(player)} created hideout {hideout.AreaId} ({why})");
-        await WarpToHideout(player, why);
+        await WarpToHideout(player, why, transitionType, allowAutoCreate: false);
     }
 
     // The quest objects the engine created of this type (Quests.ObjectRule) go to their last Transitionable state on this

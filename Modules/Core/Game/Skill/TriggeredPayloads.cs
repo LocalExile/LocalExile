@@ -6,7 +6,7 @@ public static partial class Game
     static bool TriggerAreaSpell(Player player, SupportedGem gem)
     {
         string? effect = SkillsFor(player).EffectId(gem.Effect);
-        return effect is "IceNova" or "IceNovaAltX" or "IceNovaAltY" or "BladeBlastAltY"
+        return effect is "IceNova" or "IceNovaAltX" or "IceNovaAltY" or IceNovaTriggeredEffect or "BladeBlastAltY"
             || ConsumesConduitShock(effect) || IsBloodSpell(effect) || IsHexblastEffect(effect) || IsDischarge(effect) || IsAbsolutionHitSpell(player, gem.Effect);
     }
 
@@ -23,13 +23,18 @@ public static partial class Game
         string? payload = SkillsFor(player).EffectId(gem.Effect);
         if (FocusTriggerSupport(gem) is not null && (CooldownTriggerSelfBuff(payload) || IsRighteousFireEffect(payload)))
             return true;
-        if (payload is CorpseBodyswapEffect or BodyswapSacrificeEffect or AmbushEffect
+        if (gem.WornGrant is { EffectId: JunBloodRageEffect })
+            return !gem.Supports.Any(s => s.Effect.Added.Any(t => t is 25 or 32 or 35 or 36));
+        if (gem.WornGrant is { } consecrate && IsConsecrateGrant(consecrate)) return true;
+        if (payload is CorpseBodyswapEffect or BodyswapSacrificeEffect or BodyswapTriggeredEffect or AmbushEffect
+            or MirrorArrowTriggeredEffect or BlinkArrowTriggeredEffect or BloodSandTriggeredEffect or BoneCorpsesTriggeredEffect
             || IsRegularLightningWarp(payload) || TriggerChaosDebuff(payload) || TriggeredArrowRain(payload)) return true;
         if (SpatialSpellEffect(payload)) return SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality).CanHit;
         if (TriggerGuardSpell(player, gem) || TriggerSummonSpell(player, gem)
             || TriggerBrandSpell(player, gem.Effect) || MinionUtility(SkillsFor(player).EffectId(gem.Effect))) return true;
         string? effect = SkillsFor(player).EffectId(gem.Effect);
         if (TimedAreaSpellEffect(effect) && effect is not ("VaalDetonateDead" or VaalBladeVortexEffect) || PlacedArcPayload(effect)) return true;
+        if (effect == "Portal") return true;
         if (CurseCatalog.All.ContainsKey(effect ?? "")) return true;
         return (UsesProjectileRuntime(gem.Effect) && ResolveProjectileDefinition(gem.Effect) is not null
                 || TriggerAreaSpell(player, gem) || IsFallingStorm(player, gem.Effect)
@@ -40,7 +45,7 @@ public static partial class Game
     // Prepare without payment or a player action. The caller commits the primary cast's cost before release.
     internal static Action? PrepareTriggeredPayload(Player player, ProjectileSession session, ushort id,
         (int X, int Y) aim, Func<bool> current, (int X, int Y)? brandOrigin = null, SpawnedMonster? brandedTarget = null,
-        uint triggerTarget = 0)
+        uint triggerTarget = 0, bool allowDead = false)
     {
         var gem = SupportedSkill(player, id);
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == id);
@@ -62,6 +67,11 @@ public static partial class Game
                         await ActivateRighteousFire(player, id, gem.Effect, gem.Level, gem.Quality, gem.SourceGem?.TypeHash ?? 0);
                 });
         }
+        if (gem.WornGrant is { EffectId: JunBloodRageEffect })
+            return () => session.Enqueue(async () =>
+            {
+                if (current()) await StartBloodRage(player, id);
+            });
         if (TriggeredArrowRain(SkillsFor(player).EffectId(gem.Effect)))
         {
             var critical = CaptureSkillCriticalRoll(player, id);
@@ -70,15 +80,35 @@ public static partial class Game
                 if (current()) ReleaseArrowRain(session, id, skill, aim, critical, 0);
             };
         }
-        if (brandOrigin is null && TryWrapTriggerbotsPayload(player, session, id, aim, current, brandedTarget, triggerTarget, out var botRelease))
+        if (brandOrigin is null && TryWrapTriggerbotsPayload(player, session, id, aim, current, brandedTarget, triggerTarget, out var botRelease, allowDead))
             return botRelease;
+        if (SkillsFor(player).EffectId(gem.Effect) == "Portal")
+        {
+            var portalOrigin = brandOrigin ?? player.Walk.Position(AreaTime(player));
+            string reason = allowDead ? "Cast on Death Portal" : "triggered Portal";
+            return () => session.Enqueue(() => current()
+                ? GameEvents.RequestPortal(player, portalOrigin.X, portalOrigin.Y, reason)
+                : Task.CompletedTask);
+        }
+        if (gem.WornGrant is { } consecrate && IsConsecrateGrant(consecrate))
+            return () =>
+            {
+                if (current()) ReleaseConsecrateLocked(player, session, gem, brandOrigin ?? aim);
+            };
         uint preferredTarget = triggerTarget != 0 ? triggerTarget : brandedTarget?.ObjectId ?? 0;
         if (IsRegularLightningWarp(SkillsFor(player).EffectId(gem.Effect)))
             return () => ScheduleLightningWarp(player, skill, aim, current,
                 CaptureSkillCriticalRoll(player, id), triggered: true);
         if (SkillsFor(player).EffectId(gem.Effect) == AmbushEffect)
             return PrepareTriggeredAmbush(player, session, gem, id, preferredTarget, aim, current);
-        if (SkillsFor(player).EffectId(gem.Effect) == CorpseBodyswapEffect)
+        if (SkillsFor(player).EffectId(gem.Effect) is MirrorArrowTriggeredEffect or BlinkArrowTriggeredEffect)
+            return PrepareCrucibleCloneArrow(player, session, id, gem, aim, current,
+                blink: SkillsFor(player).EffectId(gem.Effect) == BlinkArrowTriggeredEffect);
+        if (SkillsFor(player).EffectId(gem.Effect) == BloodSandTriggeredEffect)
+            return PrepareCrucibleStanceSwap(player, session, current);
+        if (SkillsFor(player).EffectId(gem.Effect) == BoneCorpsesTriggeredEffect)
+            return PrepareCrucibleBoneCorpses(player, session, gem, aim, current);
+        if (SkillsFor(player).EffectId(gem.Effect) is CorpseBodyswapEffect or BodyswapTriggeredEffect)
         {
             var point = player.Area.Monsters.GetValueOrDefault(preferredTarget)?.Walk.Position(ProjectileWorldTime(player)) ?? aim;
             return PrepareTriggeredCorpseBodyswap(player, session, skill, gem, point, current);
@@ -92,7 +122,7 @@ public static partial class Game
             && !CanTriggerOfferingLocked(player, gem, aim, preferredTarget, AreaTime(player)))
             return null;
         if (TriggerSummonSpell(player, gem))
-            return () => session.Enqueue(() => ReleaseTriggeredSummon(player, session, id, aim, current));
+            return () => session.Enqueue(() => ReleaseTriggeredSummon(player, session, id, aim, current, allowDead: allowDead));
         if (TimedAreaSpellEffect(SkillsFor(player).EffectId(gem.Effect)))
         {
             var sacrifice = new SacrificeUse(player, id, skill.Effect, skill.Gem, triggered: true);
@@ -100,9 +130,9 @@ public static partial class Game
             return () =>
             {
                 var origin = brandOrigin ?? player.Walk.Position(AreaTime(player));
-                session.ScheduleTimedAreaSpell(skill, aim, 0, 0, 0xffff, current, critical, sacrifice, 1, 0, origin);
+                session.ScheduleTimedAreaSpell(skill, aim, 0, 0, 0xffff, current, critical, sacrifice, 1, 0, origin, allowDead);
                 foreach (var area in SpellCascadeAreas(player, skill.Effect, gem.Stats, origin, aim))
-                    session.ScheduleTimedAreaSpell(skill, area, 0, 0, 0xffff, current, critical, sacrifice, 1, 0, origin);
+                    session.ScheduleTimedAreaSpell(skill, area, 0, 0, 0xffff, current, critical, sacrifice, 1, 0, origin, allowDead);
             };
         }
         if (PlacedArcPayload(SkillsFor(player).EffectId(gem.Effect)))
@@ -111,13 +141,13 @@ public static partial class Game
         {
             var sacrifice = new SacrificeUse(player, id, skill.Effect, skill.Gem, triggered: true);
             var critical = CaptureSkillCriticalRoll(player, id);
-            return () => session.Enqueue(() => TriggerStormCall(player, id, skill, aim, brandOrigin, critical, sacrifice, current));
+            return () => session.Enqueue(() => TriggerStormCall(player, id, skill, aim, brandOrigin, critical, sacrifice, current, allowDead));
         }
         if (IsFallingStorm(player, gem.Effect))
         {
             var use = new SacrificeUse(player, id, skill.Effect, skill.Gem, triggered: true);
             var critical = CaptureSkillCriticalRoll(player, id);
-            return () => session.ScheduleFallingStorm(skill, aim, 0, current, use, critical, brandedTarget: brandedTarget, triggered: true);
+            return () => session.ScheduleFallingStorm(skill, aim, 0, current, use, critical, brandedTarget: brandedTarget, triggered: true, allowDead: allowDead);
         }
         if (UsesProjectileRuntime(gem.Effect))
         {
@@ -127,6 +157,8 @@ public static partial class Game
             {
                 var use = CaptureGemProjectile(player, session, id, skill, aim, critical, from: brandOrigin, sacrifice: sacrifice);
                 use = ClientDrawnVolley(player, session, id, skill, use, 0, 0);
+                if (allowDead && use.CanEmit is not null)
+                    use = use with { CanEmit = () => current() && sacrifice.Current };
                 return use with { Payload = ((ProjectileOffense)use.Payload!) with { ClientPredicted = false, BrandedTarget = brandedTarget } };
             });
         }
@@ -135,13 +167,13 @@ public static partial class Game
             var sacrifice = new SacrificeUse(player, id, skill.Effect, skill.Gem, triggered: true);
             var critical = CaptureSkillCriticalRoll(player, id);
             return () => session.ScheduleSpatialSpell(skill, brandOrigin ?? player.Walk.Position(AreaTime(player)), aim, 0,
-                current, sacrifice, critical, brandedTarget: brandedTarget, targetId: preferredTarget);
+                current, sacrifice, critical, brandedTarget: brandedTarget, targetId: preferredTarget, allowDead: allowDead);
         }
         if (brandOrigin is { } origin && TriggerAreaSpell(player, gem))
             return () => session.Enqueue(() => AreaSkillHitForUse(null, player,
                 id, skill, origin, aim, immediate: true, targetId: IsBloodTendrils(SkillsFor(player).EffectId(gem.Effect)) ? preferredTarget : 0,
                 triggeredCurrent: current, brandedTarget: brandedTarget));
-        return () => session.Enqueue(() => ReleaseTriggeredNonProjectile(player, session, id, aim, current, preferredTarget));
+        return () => session.Enqueue(() => ReleaseTriggeredNonProjectile(player, session, id, aim, current, preferredTarget, allowDead));
     }
 
     static bool PlacedUtilityPayload(string? effect) =>
@@ -149,7 +181,7 @@ public static partial class Game
         || IsContagionEffect(effect) || CurseCatalog.All.ContainsKey(effect ?? "");
 
     public static async Task ReleaseTriggeredNonProjectile(Player player, ProjectileSession session, ushort id,
-        (int X, int Y) aim, Func<bool> current, uint preferredTarget = 0)
+        (int X, int Y) aim, Func<bool> current, uint preferredTarget = 0, bool allowDead = false)
     {
         var gem = SupportedSkill(player, id);
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == id);
@@ -159,7 +191,7 @@ public static partial class Game
         {
             using (ProjectileMutation(player, advance: false))
             {
-                if (!current() || !CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return;
+                if (!current() || !CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || (!allowDead && player.PlayerLife == 0)) return;
                 CommitTriggeredUtilityLocked(player, id, gem, skill.Gem, effect, aim, AreaTime(player), fromPlacement: false, preferredTarget: preferredTarget);
             }
             if (MinionUtility(effect)) await PublishMinionOutcomes(player);

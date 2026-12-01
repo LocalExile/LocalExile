@@ -97,7 +97,7 @@ static partial class QuestobjectsRules
 
     static async Task LowerIzaroRailing(Player player, uint railing)
     {
-        await Send(player, [.. InstanceEntities.TransitionableUpdate(railing, IzaroFights.TransitionableIndex, IzaroFights.RailingDown),
+        await BroadcastIzaro(player, [.. InstanceEntities.TransitionableUpdate(railing, IzaroFights.TransitionableIndex, IzaroFights.RailingDown),
             .. InstanceEntities.BlockageUpdate(railing, false)], $"0x02bc alcove railing 0x{railing:x} lowers");
         OpenIzaroDoor(player, railing);
     }
@@ -117,7 +117,7 @@ static partial class QuestobjectsRules
                 bytes.AddRange([.. LiftState(player, g.Lift!.Value.Id, g.Lift.Value.At, IzaroFights.Raising),
                     .. InstanceEntities.TransitionableUpdate(g.Id, g.Transitionable, GargoyleRaising),
                     .. InstanceProtocol.AnimationUpdate(g.Id, 0, AscendingClip, 1)]);
-            await Send(player, [.. bytes], $"0x02bc Izaro's {own.Count} gargoyles rise");
+            await BroadcastIzaro(player, [.. bytes], $"0x02bc Izaro's {own.Count} gargoyles rise");
             await AreaDelay(player, IzaroStatues.RiseSeconds);
             bytes = [];
             if (!here()) return;
@@ -127,7 +127,7 @@ static partial class QuestobjectsRules
                 bytes.AddRange([.. LiftState(player, g.Lift!.Value.Id, g.Lift.Value.At, IzaroFights.Raised),
                     .. InstanceEntities.TransitionableUpdate(g.Id, g.Transitionable, GargoyleRaised)]);
             }
-            await Send(player, [.. bytes], "0x02bc Izaro's gargoyles up");
+            await BroadcastIzaro(player, [.. bytes], "0x02bc Izaro's gargoyles up");
             await AreaDelay(player, IzaroGargoyles.StandSeconds);
             foreach (var g in own.OrderBy(_ => AreaRng(player).Next()))
             {
@@ -151,7 +151,7 @@ static partial class QuestobjectsRules
                     new BeamEffectObject(from.X, from.Y, g.Id, to.X * BeamEffectObject.WorldPerCell, to.Y * BeamEffectObject.WorldPerCell,
                         arena.Izaro, IzaroGargoyles.BeamRow, IzaroGargoyles.MouthBone).Blob()), .. InstanceProtocol.EnterWakeZone(beam)];
                 if (IzaroGargoyles.AwakenBuff is ushort row) player.Area.Buffs.Set(g.Id, new(row, cast ? goddessId : arena.Izaro));
-                await Send(player, [.. start], cast ? $"0x01c1 gargoyle 0x{g.Id:x} ({g.Effect.Id}) awakening under the Goddess's beam"
+                await BroadcastIzaro(player, [.. start], cast ? $"0x01c1 gargoyle 0x{g.Id:x} ({g.Effect.Id}) awakening under the Goddess's beam"
                     : $"0x02bb beam 0x{beam:x} from gargoyle 0x{g.Id:x} ({g.Effect.Id}) to Izaro");
                 // The beam runs its time, or until the gargoyle dies or Izaro leaves (live: it goes with the gargoyle).
                 for (double waited = 0; waited < IzaroGargoyles.BeamSeconds; waited += 0.2)
@@ -168,7 +168,7 @@ static partial class QuestobjectsRules
                 if (!over && !dead && Emerges.SkillId is ushort emerge)
                     end.AddRange([.. InstanceProtocol.ActionStarted(g.Id, from.X, from.Y, from.X, from.Y, emerge, 0xffff, player.MonsterOrderFlags),
                         .. InstanceProtocol.ActionEnded(g.Id)]);
-                await Send(player, [.. end], $"0x02bd beam 0x{beam:x} ends{(over || dead ? "" : $", gargoyle 0x{g.Id:x} awakens")}");
+                await BroadcastIzaro(player, [.. end], $"0x02bd beam 0x{beam:x} ends{(over || dead ? "" : $", gargoyle 0x{g.Id:x} awakens")}");
                 if (over) return;
                 if (!dead) await WakeIzaroGargoyle(player, arena, g, g.AwakenSeconds, "awakens");
             }

@@ -20,11 +20,13 @@ public static partial class Game
     const ushort TemporalBubbleBuffRow = 2008; // archnemesis_time_bubble
     const double TemporalBubbleRadius = 32.0;
     const double AlliedAuraRadius = 50.0;
+    const int UndyingTotemRow = 1079;
     const double HinderAuraRadius = 30.0;
     const double RecoveryAuraRadius = 45.0;
     const double ConsecratedAuraRadius = 30.0;
     const double ManaSiphonInnerRadius = 12.0;
     const double ManaSiphonOuterRadius = 35.0;
+    const double HatredBannerRadius = AuraCatalog.BaseRadius * 1.25;
 
     [Flags]
     enum MonsterAuraFlags
@@ -40,6 +42,12 @@ public static partial class Game
         Recovery = 1 << 7,         // of Recovery: 4%/s life regen to self & allies (r=45)
         Consecrated = 1 << 8,      // Consecrated Ground: 5%/s life regen to self & allies (r=30)
         ManaSiphon = 1 << 9,       // Siphoning: ring 12..35 drains mana & lightning DoT
+        TotemSlow = 1 << 10,
+        TotemRegen = 1 << 11,
+        TotemDamage = 1 << 12,
+        TotemSpeed = 1 << 13,
+        TotemUndying = 1 << 14,
+        HatredBanner = 1 << 15,
     }
 
     sealed class MonsterAuraState
@@ -60,20 +68,25 @@ public static partial class Game
     {
         public bool Hindered;
         public bool Temporal;
+        public bool TotemSlowed;
         public readonly object HinderHolder = new();
         public readonly object TemporalHolder = new();
+        public readonly object TotemSlowHolder = new();
         public double SiphonDps;
         public double SiphonManaCarry;
     }
 
     static readonly RuleTable<SpawnedMonster, MonsterAuraState> MonsterAuraStates = new();
     static readonly RuleTable<GameArea, AreaTemporalCounter> AreaTemporalShieldCounts = new();
+    static readonly RuleTable<GameArea, HashSet<SpawnedMonster>> AreaUndyingTotems = new();
     static readonly RuleTable<Player, PlayerAuraExposure> PlayerMonsterAuraExposures = new();
 
     static readonly IReadOnlyDictionary<uint, int> HinderAuraPlayerStats =
         new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -30 };
     static readonly IReadOnlyDictionary<uint, int> TemporalAuraPlayerStats =
         new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = 25, [Stat.DebuffTimePassedPlusPct] = -40, [Stat.BaseCooldownSpeedPlusPct] = -60 };
+    static readonly IReadOnlyDictionary<uint, int> TotemSlowPlayerStats =
+        new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -25 };
 
     static ushort _auraSpeedHash, _auraDamageHash, _auraAccCritHash, _auraEsHash, _auraHinderHash,
         _auraTemporalHash, _auraHealHash, _auraConsecratedHash, _auraSiphonHash, _auraEsImplicitHash;
@@ -98,6 +111,16 @@ public static partial class Game
     {
         var flags = MonsterAuraFlags.None;
         if (!m.Hostile) return flags;
+        flags |= m.Variety?.Row switch
+        {
+            1063 => MonsterAuraFlags.TotemSlow,
+            1064 => MonsterAuraFlags.TotemRegen,
+            1065 => MonsterAuraFlags.TotemDamage,
+            1066 => MonsterAuraFlags.TotemSpeed,
+            UndyingTotemRow => MonsterAuraFlags.TotemUndying,
+            4872 => MonsterAuraFlags.HatredBanner,
+            _ => MonsterAuraFlags.None,
+        };
         if (m.Effects[Stat.CannotBeDamagedByThingsOutsideRadius] > 0
             && !m.TemporaryStats.ContainsKey(EncounterProximityShieldKey))
             flags |= MonsterAuraFlags.Temporal;
@@ -141,6 +164,8 @@ public static partial class Game
         var state = MonsterAuraStates.GetValue(m, _ => new MonsterAuraState());
         state.Checked = true;
         state.CarrierFlags = flags;
+        if ((flags & MonsterAuraFlags.TotemUndying) != 0)
+            AreaUndyingTotems.GetOrCreateValue(area).Add(m);
         if ((flags & MonsterAuraFlags.Temporal) != 0 && !state.HasTemporalShield)
         {
             state.HasTemporalShield = true;
@@ -150,21 +175,51 @@ public static partial class Game
 
     /// <summary>Zero-allocation hot-path check called from hit paths: blocks direct hits from attackers standing outside
     /// a Temporal Bubble monster's 32-cell proximity shield.</summary>
-    public static bool MonsterProximityShieldBlocksLocked(Player player, SpawnedMonster m, (int X, int Y)? attackerAt)
+    public static bool MonsterProximityShieldBlocksLocked(Player player, SpawnedMonster m, (int X, int Y)? attackerAt,
+        bool hitContact = true)
     {
-        if (!AreaTemporalShieldCounts.TryGetValue(player.Area, out var c) || c.Count == 0) return false;
+        bool temporal = AreaTemporalShieldCounts.TryGetValue(player.Area, out var c) && c.Count > 0;
+        Dictionary<uint, MonsterCastShield>? shields = null;
+        bool cast = hitContact && MonsterCastShields.TryGetValue(player.Area, out shields) && shields.Count > 0;
+        if (!temporal && !cast) return false;
         int radius = m.Effects[Stat.CannotBeDamagedByThingsOutsideRadius];
-        if (radius <= 0) return false;
         double now = AreaTime(player);
         var from = attackerAt ?? player.Walk.Position(now);
         var to = m.Walk.Position(now);
         double dx = from.X - to.X, dy = from.Y - to.Y;
-        return dx * dx + dy * dy > (double)radius * radius;
+        if (temporal && radius > 0 && dx * dx + dy * dy > (double)radius * radius) return true;
+        if (!cast || !m.Hostile) return false;
+        foreach (var (id, shield) in shields!)
+        {
+            if (!MonsterCastShieldCurrent(player.Area, id, shield, now)) continue;
+            var centre = shield.Source.Walk.Position(now);
+            if (InsideMonsterCastShield(to, centre) && !InsideMonsterCastShield(from, centre)) return true;
+        }
+        return false;
+    }
+
+    static bool UndyingTotemProtectsLocked(GameArea area, SpawnedMonster target)
+    {
+        if (!target.Hostile || target.Variety?.Row == UndyingTotemRow || target.EntranceGrace
+            || target.OnNonLethalZero is not null || !AreaUndyingTotems.TryGetValue(area, out var sources) || sources.Count == 0)
+            return false;
+        double now = area.Time;
+        var at = target.Walk.Position(now);
+        foreach (var source in sources)
+        {
+            if (!source.Hostile || source.Dead || source.Life == 0 || source.EntranceGrace || source.OnNonLethalZero is not null
+                || !area.Monsters.TryGetValue(source.ObjectId, out var current) || !ReferenceEquals(current, source)) continue;
+            var centre = source.Walk.Position(now);
+            double dx = at.X - centre.X, dy = at.Y - centre.Y;
+            if (dx * dx + dy * dy <= AlliedAuraRadius * AlliedAuraRadius) return true;
+        }
+        return false;
     }
 
     /// <summary>Steps allied monster auras and player-affecting monster aura debuffs/siphon once per recovery tick.</summary>
     public static void StepMonsterAurasLocked(GameArea area, AreaFrames frames, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double seconds, double now)
     {
+        StepMonsterCastShieldsLocked(area, now);
         // 1. Gather living aura carriers (fast pass; avoids allocations when no carriers exist).
         List<(uint Id, SpawnedMonster Monster, (int X, int Y) At, MonsterAuraFlags Flags)>? carriers = null;
         for (int i = 0; i < living.Count; i++)
@@ -176,13 +231,16 @@ public static partial class Game
             {
                 flags = st.CarrierFlags;
             }
-            else if (m.Rarity is MonsterRarity.Magic or MonsterRarity.Rare || m.Effects[Stat.CannotBeDamagedByThingsOutsideRadius] > 0
+            else if (m.Rarity is MonsterRarity.Magic or MonsterRarity.Rare || m.Variety?.Row == UndyingTotemRow
+                || m.Effects[Stat.CannotBeDamagedByThingsOutsideRadius] > 0
                 || m.Effects[Stat.MaximumLifePctToAddAsMaximumEnergyShield] > 0)
             {
                 flags = DetectCarrierFlags(m);
                 var created = MonsterAuraStates.GetValue(m, _ => new MonsterAuraState());
                 created.Checked = true;
                 created.CarrierFlags = flags;
+                if ((flags & MonsterAuraFlags.TotemUndying) != 0)
+                    AreaUndyingTotems.GetOrCreateValue(area).Add(m);
                 if ((flags & MonsterAuraFlags.Temporal) != 0 && !created.HasTemporalShield)
                 {
                     created.HasTemporalShield = true;
@@ -200,7 +258,9 @@ public static partial class Game
 
         // 2. Apply/clear allied aura flags for every living hostile monster.
         const MonsterAuraFlags alliedMask = MonsterAuraFlags.Speed | MonsterAuraFlags.Damage | MonsterAuraFlags.AccuracyCrit
-            | MonsterAuraFlags.EnergyShield40 | MonsterAuraFlags.EnergyShield35 | MonsterAuraFlags.Recovery | MonsterAuraFlags.Consecrated;
+            | MonsterAuraFlags.EnergyShield40 | MonsterAuraFlags.EnergyShield35 | MonsterAuraFlags.Recovery | MonsterAuraFlags.Consecrated
+            | MonsterAuraFlags.TotemSpeed | MonsterAuraFlags.TotemDamage | MonsterAuraFlags.TotemRegen
+            | MonsterAuraFlags.TotemUndying | MonsterAuraFlags.HatredBanner;
         for (int i = 0; i < living.Count; i++)
         {
             var (id, m) = living[i];
@@ -231,6 +291,12 @@ public static partial class Game
                         received |= cf & MonsterAuraFlags.Recovery;
                     if (d2 <= ConsecratedAuraRadius * ConsecratedAuraRadius)
                         received |= cf & MonsterAuraFlags.Consecrated;
+                    if (d2 <= 60 * 60)
+                        received |= cf & (MonsterAuraFlags.TotemSpeed | MonsterAuraFlags.TotemDamage | MonsterAuraFlags.TotemRegen);
+                    if (d2 <= AlliedAuraRadius * AlliedAuraRadius && m.Variety?.Row != UndyingTotemRow)
+                        received |= cf & MonsterAuraFlags.TotemUndying;
+                    if (d2 <= HatredBannerRadius * HatredBannerRadius)
+                        received |= cf & MonsterAuraFlags.HatredBanner;
                 }
             }
 
@@ -252,7 +318,7 @@ public static partial class Game
                 QueueClearPlayerMonsterAuras(player);
                 continue;
             }
-            uint hinderCaster = 0, temporalCaster = 0;
+            uint hinderCaster = 0, temporalCaster = 0, slowTotem = 0;
             SpawnedMonster? siphonSource = null;
             if (carriers is not null)
             {
@@ -260,19 +326,23 @@ public static partial class Game
                 for (int c = 0; c < carriers.Count; c++)
                 {
                     var carrier = carriers[c];
-                    if ((carrier.Flags & (MonsterAuraFlags.Hinder | MonsterAuraFlags.Temporal | MonsterAuraFlags.ManaSiphon)) == 0) continue;
+                    if ((carrier.Flags & (MonsterAuraFlags.Hinder | MonsterAuraFlags.Temporal | MonsterAuraFlags.ManaSiphon
+                        | MonsterAuraFlags.TotemSlow)) == 0) continue;
                     double dx = pat.X - carrier.At.X, dy = pat.Y - carrier.At.Y;
                     double d2 = dx * dx + dy * dy;
                     if (hinderCaster == 0 && (carrier.Flags & MonsterAuraFlags.Hinder) != 0 && d2 <= HinderAuraRadius * HinderAuraRadius)
                         hinderCaster = carrier.Id;
                     if (temporalCaster == 0 && (carrier.Flags & MonsterAuraFlags.Temporal) != 0 && d2 <= TemporalBubbleRadius * TemporalBubbleRadius)
                         temporalCaster = carrier.Id;
+                    if (slowTotem == 0 && (carrier.Flags & MonsterAuraFlags.TotemSlow) != 0 && d2 <= 50 * 50)
+                        slowTotem = carrier.Id;
                     if (siphonSource is null && (carrier.Flags & MonsterAuraFlags.ManaSiphon) != 0
                         && d2 >= ManaSiphonInnerRadius * ManaSiphonInnerRadius && d2 <= ManaSiphonOuterRadius * ManaSiphonOuterRadius)
                         siphonSource = carrier.Monster;
                 }
             }
-            if (hinderCaster == 0 && temporalCaster == 0 && siphonSource is null && !PlayerMonsterAuraExposures.TryGetValue(player, out _))
+            if (hinderCaster == 0 && temporalCaster == 0 && slowTotem == 0 && siphonSource is null
+                && !PlayerMonsterAuraExposures.TryGetValue(player, out _))
                 continue;
             var exp = PlayerMonsterAuraExposures.GetValue(player, _ => new PlayerAuraExposure());
             if (FlaskMovementImmune(player, HinderedBuffRow, AreaTime(player))) hinderCaster = 0;
@@ -297,6 +367,17 @@ public static partial class Game
             {
                 exp.Temporal = false;
                 _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.TemporalHolder));
+            }
+            if (slowTotem != 0 && !exp.TotemSlowed)
+            {
+                exp.TotemSlowed = true;
+                uint caster = slowTotem;
+                _ = AreaFrames.Start(() => HoldPlayerDebuff(player, exp.TotemSlowHolder, 136, caster, TotemSlowPlayerStats));
+            }
+            else if (slowTotem == 0 && exp.TotemSlowed)
+            {
+                exp.TotemSlowed = false;
+                _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.TotemSlowHolder));
             }
             if (siphonSource is not null && seconds > 0 && !player.Immune)
             {
@@ -328,6 +409,18 @@ public static partial class Game
             }
             if ((flags & MonsterAuraFlags.Damage) != 0)
                 stats[Stat.PhysicalDamagePlusPct] = 40;
+            if ((flags & MonsterAuraFlags.TotemDamage) != 0)
+                stats[Stat.PhysicalDamagePlusPct] = stats.GetValueOrDefault(Stat.PhysicalDamagePlusPct) + 50;
+            if ((flags & MonsterAuraFlags.TotemSpeed) != 0)
+            {
+                stats[Stat.AttackSpeedPlusPct] = stats.GetValueOrDefault(Stat.AttackSpeedPlusPct) + 35;
+                stats[Stat.BaseCastSpeedPlusPct] = stats.GetValueOrDefault(Stat.BaseCastSpeedPlusPct) + 35;
+                stats[Stat.BaseMovementVelocityPlusPct] = stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct) + 75;
+            }
+            if ((flags & MonsterAuraFlags.HatredBanner) != 0)
+                stats[Stat.PhysicalDamagePctToAddAsCold] = 30;
+            if ((flags & MonsterAuraFlags.TotemUndying) != 0)
+                stats[Stat.CannotDie] = 1;
             if ((flags & MonsterAuraFlags.AccuracyCrit) != 0)
             {
                 stats[Stat.AccuracyRatingPlusPct] = 100;
@@ -340,6 +433,7 @@ public static partial class Game
             int regenPerMin = 0;
             if ((flags & MonsterAuraFlags.Recovery) != 0) regenPerMin += 240;
             if ((flags & MonsterAuraFlags.Consecrated) != 0) regenPerMin += 300;
+            if ((flags & MonsterAuraFlags.TotemRegen) != 0) regenPerMin += 150;
             if (regenPerMin > 0)
                 stats[Stat.LifeRegenerationRatePerMinutePct] = regenPerMin;
             m.SetTemporaryStats(AlliedAuraStatsKey, stats);
@@ -368,7 +462,7 @@ public static partial class Game
         }
         // Lightning degeneration routed through Player.Degens so recovery, ES, Petrified Blood and PlayerDied all apply.
         double baseDps = (Monsters.BaseDamage(source.Level) ?? 10) * 1.5;
-        double mitigated = baseDps * DamageModel.Mitigate(1.0, Resistance(player, DamageType.Lightning), MaxResistance(player, DamageType.Lightning))
+        double mitigated = baseDps * DamageModel.Mitigate(1.0, DamageTakenResistance(player, DamageType.Lightning), MaxResistance(player, DamageType.Lightning))
             * PlayerAilmentDamageTakenFactor(player, now, 0);
         if (mitigated != exp.SiphonDps)
         {
@@ -382,6 +476,7 @@ public static partial class Game
         if (!PlayerMonsterAuraExposures.TryGetValue(player, out var exp)) return;
         if (exp.Hindered) { exp.Hindered = false; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.HinderHolder)); }
         if (exp.Temporal) { exp.Temporal = false; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.TemporalHolder)); }
+        if (exp.TotemSlowed) { exp.TotemSlowed = false; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.TotemSlowHolder)); }
         if (exp.SiphonDps > 0) { exp.SiphonDps = 0; player.Degens[exp] = 0; }
         exp.SiphonManaCarry = 0;
     }
@@ -393,12 +488,15 @@ public static partial class Game
         if (!PlayerMonsterAuraExposures.TryGetValue(player, out var exp)) return;
         bool releaseHinder = exp.Hindered;
         bool releaseTemporal = exp.Temporal;
+        bool releaseTotemSlow = exp.TotemSlowed;
         exp.Hindered = false;
         exp.Temporal = false;
+        exp.TotemSlowed = false;
         if (exp.SiphonDps > 0) { exp.SiphonDps = 0; player.Degens[exp] = 0; }
         exp.SiphonManaCarry = 0;
         if (releaseHinder) await ReleasePlayerDebuff(player, exp.HinderHolder);
         if (releaseTemporal) await ReleasePlayerDebuff(player, exp.TemporalHolder);
+        if (releaseTotemSlow) await ReleasePlayerDebuff(player, exp.TotemSlowHolder);
     }
 
     /// <summary>Enables or clears an encounter-owned proximity shield (e.g. Dominus Ascendant Blood Rain safe bubble)
@@ -438,10 +536,12 @@ public static partial class Game
         }
     }
 
-    /// <summary>Cleans up temporal and encounter proximity shield counters for <paramref name="area"/> when a monster dies.</summary>
+    /// <summary>Removes the monster's aura sources from the area when it dies or retires.</summary>
     public static void ClearMonsterAuraCarrier(GameArea area, SpawnedMonster m)
     {
         if (!MonsterAuraStates.TryGetValue(m, out var state)) return;
+        if ((state.CarrierFlags & MonsterAuraFlags.TotemUndying) != 0 && AreaUndyingTotems.TryGetValue(area, out var sources))
+            sources.Remove(m);
         if (state.HasTemporalShield)
         {
             state.HasTemporalShield = false;

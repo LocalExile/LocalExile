@@ -295,14 +295,25 @@ public sealed partial class DeliriumModule : IModule
             var stashAt = player.Layout.Near(StashSpot(player.Layout.Id) is { } spot ? (spot.X, spot.Y)
                 : (player.Layout.SpawnX - 15, player.Layout.SpawnY + 8));
             uint stash = player.TakeObjectId(); view.Stash = stash;
-            await SendWorldCreate(player, stash, () => InstanceEntities.CreateObject(stash,
-                InstanceEntities.ObjectTypeHash(StashObject.MetadataPath),
-                new StashObject(stashAt.X, stashAt.Y, StashSpot(player.Layout.Id)?.Turn ?? 0).Blob()),
-                    "Simulacrum: stash between waves", wake: true, awaitBirth: false);
+            var previousView = Program.ViewOf.Value;
+            Program.ViewOf.Value = player;
+            try
+            {
+                await SendWorldCreate(player, stash, () => InstanceEntities.CreateObject(stash,
+                    InstanceEntities.ObjectTypeHash(StashObject.MetadataPath),
+                    new StashObject(stashAt.X, stashAt.Y, StashSpot(player.Layout.Id)?.Turn ?? 0).Blob()),
+                        "Simulacrum: stash between waves", wake: true, awaitBirth: false);
+            }
+            finally { Program.ViewOf.Value = previousView; }
             player.StashObject = stash; player.StashAt = stashAt; global::Game.SetAreaStash(player, stash, stashAt);
         }
         SaveView(player, view);
         var run = State(player);
+        if (run.Active && SimulacrumEnvironmentRow(run) is { } envRow)
+        {
+            AreaEnvironments.EnsureState(player, "delirium", (envRow, 2f));
+            await AreaEnvironments.Sync(player, "0x00df restore Simulacrum environment on entry");
+        }
         if (run.Active && run.Rewards.Length > 0 && BuildTilesPacket(run) is { } tiles)
             await PlayerOf(player).Send(tiles, $"0x02c9 ruleset AfflictionEndGameRules mode 1 ({run.Rewards.Length} tile(s))");
         await PlayerOf(player).Tell(run.Wave == SimulacrumRules.Waves && run.Rewarded ? "Simulacrum complete. All 15 waves defeated."
@@ -352,10 +363,17 @@ public sealed partial class DeliriumModule : IModule
                 await SendWorldRemoval(player, id, $"0x02bd remove monster 0x{id:x} (Simulacrum wave {run.Wave} begins)");
             await PublishTiles(player, run, force: true);
             await PublishStarter(player, run, recreate: false);
+            if (SimulacrumEnvironmentRow(run) is { } envRow)
+                await AreaEnvironments.Set(player, "delirium", envRow, 2f, "0x00df Simulacrum active wave environment");
         }
         finally { run.Busy = false; }
         await Step(player);
     }
+
+    static ushort? SimulacrumEnvironmentRow(Run run) => !run.Active ? null
+        : (run.OmniSpawnedThisWave || run.KosisSpawnedThisWave)
+            ? (AfflictionRuleset.SimulacrumBossEnvironmentRow ?? AfflictionRuleset.SimulacrumActiveEnvironmentRow)
+            : AfflictionRuleset.SimulacrumActiveEnvironmentRow;
 
     /// <summary>Every item on the arena's ground goes when the next wave begins, the players' own drops too (3.29.3c
     /// ClientStrings ObjectDisplayAfflictionatorWarning: "All items on the ground are destroyed when the next wave

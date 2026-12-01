@@ -112,10 +112,13 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     internal int RemainingChainDamagePercent { get; init; }
     internal int CompletedChainDamagePercent { get; init; }
     internal int DamageIncreasePerChain { get; init; }
+    internal int DamageIncreasePerRemainingChain { get; init; }
+    internal int DamageIncreasePerPreviousHit { get; init; }
     internal int DamageIncreasePerPierce { get; init; }
     /// <summary>The local stats of the weapon an attack was made with (HitRollModifiers.ForWeapon); null for a spell.</summary>
     public IReadOnlyDictionary<uint, int>? WeaponLocal { get; init; }
     internal bool OffHandWeapon { get; init; }
+    internal Game.LinkedTriggerSource? FreezingBowTrigger { get; init; }
     public string? WeaponClass { get; init; }
     public LeechSources Leech { get; init; } = new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty);
     public int Effect { get; init; } = -1;
@@ -197,20 +200,22 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
         => Against(targetWasBlinded, webs, ignited, bleeding, lowLife, maimed: false);
 
     internal ProjectileOffense Against(bool targetWasBlinded, int webs, bool ignited, bool bleeding, bool lowLife, bool maimed,
-        Game.TargetContact contact = default, bool? areaContact = null)
+        Game.TargetContact contact = default, bool? areaContact = null, TargetStateEffects targetEffects = default,
+        Random? random = null)
     {
         var cone = areaContact is true ? ConeAilments : null;
         if ((cone is null ? Spider : SpiderArea) is { } spider
-            && Game.ProjectileTargetChangesDamage(spider, targetWasBlinded, webs, ignited, bleeding, lowLife, maimed, contact))
+            && Game.ProjectileTargetChangesDamage(spider, targetWasBlinded, webs, ignited, bleeding, lowLife, maimed, contact, targetEffects))
         {
-            var profile = Game.SpiderDamageProfile(spider, webs, targetWasBlinded, ignited, bleeding, lowLife, maimed, contact: contact);
+            var profile = Game.SpiderDamageProfile(spider, webs, targetWasBlinded, ignited, bleeding, lowLife, maimed,
+                contact: contact, evaluatedEffects: targetEffects, random: random);
             if (cone is not null)
                 return this with { AreaHit = profile.Hit.Scale(HitProfileMore),
                     Ignite = Scale(profile.Ignite, AilmentProfileMore), Bleed = Scale(profile.Bleed, AilmentProfileMore),
                     Poison = Scale(profile.Poison, AilmentProfileMore) };
             var areaHit = areaContact is not false && SpiderArea is { } area
                 ? Game.SpiderDamageProfile(area, webs, targetWasBlinded, ignited, bleeding, lowLife, maimed,
-                    contact: contact, hitOnly: true).Hit.Scale(HitProfileMore) : AreaHit;
+                    contact: contact, hitOnly: true, evaluatedEffects: targetEffects, random: random).Hit.Scale(HitProfileMore) : AreaHit;
             return this with { Hit = profile.Hit.Scale(HitProfileMore), AreaHit = areaHit,
                 Ignite = Scale(profile.Ignite, AilmentProfileMore), Bleed = Scale(profile.Bleed, AilmentProfileMore),
                 Poison = Scale(profile.Poison, AilmentProfileMore) };

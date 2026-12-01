@@ -44,6 +44,7 @@ public static class AtlasAnomalies
     static Dictionary<ushort, AnomalyDef> _byNodeHash = [];
     static Dictionary<int, AnomalyDef> _byLqf = [];
     static Dictionary<string, List<AnomalyDef>> _byAreaId = new(StringComparer.OrdinalIgnoreCase);
+    static StateMachineData? _ventorsBoxStates;
 
     sealed class EncounterState
     {
@@ -133,7 +134,15 @@ public static class AtlasAnomalies
         _byNodeHash = byNodeHash;
         _byLqf = byLqf;
         _byAreaId = byArea;
+        _ventorsBoxStates = LoadStateMachine(VentorsStrongboxPath);
     }
+
+    static StateMachineData? LoadStateMachine(string path) =>
+        ClientTables.TableOrNull("object_types") is { Count: > 0 } types && types.First("type", path) is { } row
+            ? ObjectTypes.StateMachine(row, ObjectTypes.SharedStates()) : null;
+
+    static StateMachineData VentorsStateMachine() =>
+        _ventorsBoxStates ?? new StateMachineData([0, 0, 0, 0], 0, ["opened", "started", "dropping_item", "complete"]);
 
     public static void Register(string owner)
     {
@@ -212,7 +221,17 @@ public static class AtlasAnomalies
 
     static void OnMapOpening(MapOpening request)
     {
-        if (request.Campaign || request.Opening is not null) return;
+        if (request.Campaign) return;
+        if (request.Opening is { } checkedOpening)
+        {
+            if (checkedOpening.Area.Id == UntaintedParadiseArea
+                && request.Slots.Any(slot => slot.IsMap && slot.Rarity == ItemRarity.Unique))
+            {
+                request.Opening = null;
+                request.Reason = "Untainted Paradise cannot be activated in the Map Device.";
+            }
+            return;
+        }
         // Anomalies open without placing a map item (MapDeviceRecipes 74..89 use dummy item 3920 and are LQF-gated).
         if (request.Slots.Any(s => s.IsMap)) return;
 
@@ -299,8 +318,7 @@ public static class AtlasAnomalies
                 break;
 
             case VentorsStrongboxArea:
-                await SpawnEncounterObject(player, state, VentorsStrongboxPath, ex, ey,
-                    new StateMachineData([0, 0], 0, ["dropping_item", "complete"]));
+                await SpawnEncounterObject(player, state, VentorsStrongboxPath, ex, ey, VentorsStateMachine());
                 break;
 
             case ReflectingMistArea:
@@ -356,6 +374,14 @@ public static class AtlasAnomalies
         }
         else if (state.ObjPath == ReflectingMistPath)
         {
+            if (QuestObjectTypes.Find(ReflectingMistPath) is { } mistInfo)
+            {
+                int smIdx = mistInfo.Components.ToList().IndexOf("StateMachine");
+                if (smIdx >= 0)
+                    await global::Game.SendWorldRecord(player, state.InteractiveObjectId,
+                        InstanceEntities.StateMachineUpdate(state.InteractiveObjectId, (byte)smIdx, new StateMachineData([1], 0, ["created"])),
+                        $"0x02bc ReflectingMist 0x{state.InteractiveObjectId:x} created=1");
+            }
             await DropAnomalyReward(player, state.ObjX, state.ObjY, corrupted: false, mirrored: true, count: 1);
         }
         else if (state.ObjPath == VentorsStrongboxPath)
@@ -364,9 +390,16 @@ public static class AtlasAnomalies
             {
                 int smIdx = boxInfo.Components.ToList().IndexOf("StateMachine");
                 if (smIdx >= 0)
+                {
+                    var openedSm = VentorsStateMachine()
+                        .Set("opened", 1)
+                        .Set("started", 1)
+                        .Set("dropping_item", 1)
+                        .Set("complete", 1);
                     await global::Game.SendWorldRecord(player, state.InteractiveObjectId,
-                        InstanceEntities.StateMachineUpdate(state.InteractiveObjectId, (byte)smIdx, new StateMachineData([1, 1], 0, ["dropping_item", "complete"])),
-                        $"0x02bc VentorsStrongbox 0x{state.InteractiveObjectId:x} opened");
+                        InstanceEntities.StateMachineUpdate(state.InteractiveObjectId, (byte)smIdx, openedSm),
+                        $"0x02bc VentorsStrongbox 0x{state.InteractiveObjectId:x} opened=1 started=1");
+                }
             }
             await DropAnomalyReward(player, state.ObjX, state.ObjY, corrupted: false, mirrored: false, count: 3);
         }
@@ -383,9 +416,16 @@ public static class AtlasAnomalies
         if (string.Equals(option.Category, "RandomContentPerandus", StringComparison.OrdinalIgnoreCase)
             || option.Row == 3784)
         {
+            if (player.TalkingTo != 0)
+            {
+                player.TalkingTo = 0;
+                player.InNpcTalk = false;
+                await Send(player, InstanceNpcs.Talk(0), "0x0084 close Cadiro Perandus dialogue");
+            }
             if (!state.Cleared)
             {
                 state.Cleared = true;
+                await TransitionAnomalyDealerAsync(player, CadiroPath);
                 var (px, py) = player.Walk.Position(AreaTime(player));
                 await DropAnomalyReward(player, px, py, corrupted: false, mirrored: false, count: 1);
                 await ClearInstanceAnomaly(player, state);
@@ -397,10 +437,17 @@ public static class AtlasAnomalies
         if (string.Equals(option.Category, "ChooseOneUnique", StringComparison.OrdinalIgnoreCase)
             || option.Row is 3526 or 3529 or 3530)
         {
+            if (player.TalkingTo != 0)
+            {
+                player.TalkingTo = 0;
+                player.InNpcTalk = false;
+                await Send(player, InstanceNpcs.Talk(0), "0x0084 close Anomaly dealer dialogue");
+            }
             if (!state.Cleared)
             {
                 state.Cleared = true;
                 bool corrupted = player.Layout.Id == VaalTraderArea;
+                await TransitionAnomalyDealerAsync(player, corrupted ? VaalUniqueDealerPath : NamelessSeerPath);
                 var (px, py) = player.Walk.Position(AreaTime(player));
                 await DropAnomalyReward(player, px, py, corrupted: corrupted, mirrored: false, count: 1);
                 await ClearInstanceAnomaly(player, state);
@@ -412,6 +459,52 @@ public static class AtlasAnomalies
         }
 
         return false;
+    }
+
+    /// <summary>Sends Transitionable state 2 (on_transition -> DisableTargetable()) and StateMachine seen=1 (when present)
+    /// to the player's private Anomaly dealer NPC after their deal is claimed.</summary>
+    static async Task TransitionAnomalyDealerAsync(Player player, string dealerPath)
+    {
+        uint npcId = 0;
+        SpawnedNpc? spawned = null;
+        lock (player.Npcs)
+        {
+            if (player.TalkingTo != 0 && player.Npcs.TryGetValue(player.TalkingTo, out var talking)
+                && string.Equals(talking.Npc.Id, dealerPath, StringComparison.Ordinal))
+            {
+                npcId = player.TalkingTo;
+                spawned = talking;
+            }
+            else
+            {
+                foreach (var (id, entry) in player.Npcs)
+                {
+                    if (string.Equals(entry.Npc.Id, dealerPath, StringComparison.Ordinal))
+                    {
+                        npcId = id;
+                        spawned = entry;
+                        break;
+                    }
+                }
+            }
+        }
+        if (npcId == 0 || spawned?.Npc.Components is not { } components) return;
+        int transIdx = components.ToList().IndexOf("Transitionable");
+        int smIdx = components.ToList().IndexOf("StateMachine");
+        var previous = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try
+        {
+            if (transIdx >= 0)
+                await global::Game.SendWorldRecord(player, npcId,
+                    InstanceEntities.TransitionableUpdate(npcId, (byte)transIdx, 2),
+                    $"0x02bc {dealerPath.Split('/')[^1]} 0x{npcId:x} Transitionable=2");
+            if (smIdx >= 0 && spawned.Npc.StateMachine is { } sm && sm.IndexOf("seen") >= 0)
+                await global::Game.SendWorldRecord(player, npcId,
+                    InstanceEntities.StateMachineUpdate(npcId, (byte)smIdx, sm.Set("seen", 1)),
+                    $"0x02bc {dealerPath.Split('/')[^1]} 0x{npcId:x} seen=1");
+        }
+        finally { Program.ViewOf.Value = previous; }
     }
 
     static async Task OnMonsterKilled(Player player)

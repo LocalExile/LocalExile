@@ -194,7 +194,7 @@ public sealed partial class DeepwaterModule : IModule
             // The u8 (1 with Ctrl held, which skips the client's "already there" test) is ignored, as for the other hub pins:
             // TravelTo opens no new instance, so on The Sovereign itself the click does nothing.
             if (!Unlocked(player) || PlayerOf(player).AreaId == HubId) return true;
-            await WorldOf(player).TravelTo(HubId, "World panel Deepwater pin");
+            await TravelToHub(player, "World panel Deepwater pin");
             return true;
         });
         // /boat (Commands WarpToDeepwaterHub): every other command goes on to the Game module.
@@ -202,7 +202,7 @@ public sealed partial class DeepwaterModule : IModule
         {
             if (InstanceItems.ReadCommand(bytes).Id != InstanceItems.WarpToDeepwaterHubCommand) return false;
             if (!Unlocked(player) || PlayerOf(player).AreaId == HubId) return true;
-            await WorldOf(player).TravelTo(HubId, "/boat");
+            await TravelToHub(player, "/boat");
             return true;
         });
         GameEvents.Command(id, "deepwater_voyage", "/deepwater_voyage (opens the active Deepwater Voyage panel)", async (player, _) =>
@@ -314,7 +314,7 @@ public sealed partial class DeepwaterModule : IModule
         GameEvents.Resurrected.Add(id, async player =>
         {
             if (RunOf(player) is { Failed: true } && PlayerOf(player).AreaId != HubId)
-                await WorldOf(player).TravelTo(HubId, "resurrect after a failed Allflame run (G)");
+                await TravelToHub(player, "resurrect after a failed Allflame run (G)");
         });
         GameEvents.PlayerLeaving.Add(id, async (player, reason) =>
         {
@@ -323,6 +323,7 @@ public sealed partial class DeepwaterModule : IModule
             DeepwaterUpgrades.ForgetAdrenaline(player);
             DeepwaterProgression.ForgetQuestPickups(player);
             DeepwaterLanterns.ForgetAuto(player);
+            if (RunOf(player) is { } leavingRun) await DeepwaterLoot.RemovePointer(player, leavingRun);
             var state = _states.GetOrCreateValue(PlayerOf(player));
             // The owner left with a run armed: the others' Bathysphere closes (the chart comes back at the next entry).
             if (state.Armed is not null)
@@ -439,9 +440,18 @@ public sealed partial class DeepwaterModule : IModule
             if (!ClientHasQuestFlag(player, IntroductionSeen)) return true;
             var world = WorldOf(player);
             if (await world.WalkUpTo(state.BoatAt.X, state.BoatAt.Y, state.BoatReach, at))
-                await world.TravelTo(HubId, "The Coast's rowboat");
+                await TravelToHub(player, "The Coast's rowboat");
             return true;
         });
+    }
+
+    static async Task TravelToHub(Player player, string reason)
+    {
+        if (AreaTransitionCatalog.HashOf(HubId) is not { } hash) return;
+        await ChangeArea(player, new PendingTransfer(hash, 0, false, AtSpawn: true)
+        {
+            TransitionType = InstanceTransfer.TransitionWaypoint,
+        }, reason);
     }
 
     // The rowboat where the Deepwater Coast's toisland.arm places it, as the real server's object (Transitionable state 1;

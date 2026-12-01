@@ -26,6 +26,10 @@ public sealed class MapOreEncounter
     const double VerisiumZoneRadius = 22.0;
     const double BaseOrichalcumBuffSeconds = 30.0;
     const double BismuthTornadoPulseInterval = 2.0;
+    const double BismuthStormDurationSeconds = 12.0;
+    const ushort BismuthStormEnvironmentRow = 1363; // Environments row 1363: BismuthOreStormEnv
+    const string BismuthEnvironmentKey = "settlers_bismuth";
+    const float BismuthEnvironmentBlendSeconds = 1.5f;
     const double AmberAttackTickInterval = 1.0;
 
     public enum NodeStage : byte { Ready, Channelling, Active, Claimed, Failed }
@@ -81,6 +85,8 @@ public sealed class MapOreEncounter
         // Bismuth tornadoes (map_bismuth_tornados)
         public readonly List<uint> TornadoIds = [];
         public double NextTornadoPulseAt;
+        public double TornadoDespawnAt = double.PositiveInfinity;
+        public bool TornadoCleanupSent;
 
         // Marker light-up timer (claimed 2 -> 3)
         public double LightUpMarkersAt = double.PositiveInfinity;
@@ -106,6 +112,7 @@ public sealed class MapOreEncounter
         public readonly ConcurrentDictionary<uint, byte> VerisiumShieldPlayers = new();
         public bool BismuthActive;
         public int BismuthEmpowerCount;
+        public double BismuthStormEndsAt = double.NegativeInfinity;
         public double Now;
     }
 
@@ -194,8 +201,8 @@ public sealed class MapOreEncounter
         if (player.Instance is not { } instance) return "no instance";
         if (_instances.TryGetValue(instance, out _)) return "already populated";
         var layout = player.Layout;
-        if (IsNonCombatHub(player) || layout.Walkable is null)
-            return "town, hideout, hub, or no walk grid";
+        if (!AllowsRandomLeagueEncounters(player) || layout.Walkable is null)
+            return "random league encounters disabled for area or no walk grid";
 
         // Never spawn map ores inside Kingsmarch or Settlers boss arenas themselves.
         if (layout.Id is "KalguuranSettlersLeague" or MapOreTables.StarfallAreaId
@@ -373,6 +380,7 @@ public sealed class MapOreEncounter
                 state.Area = player.Area;
                 state.PresentedPlayers.Clear();
                 state.VerisiumShieldPlayers.Clear();
+                state.BismuthStormEndsAt = double.NegativeInfinity;
                 foreach (var n in state.Nodes)
                 {
                     n.Presented = false;
@@ -405,6 +413,11 @@ public sealed class MapOreEncounter
                 }
             }
             state.PresentedPlayers.Add(player);
+            if (double.IsFinite(state.BismuthStormEndsAt) && state.BismuthStormEndsAt > AreaTime(player))
+            {
+                AreaEnvironments.EnsureState(player, BismuthEnvironmentKey, (BismuthStormEnvironmentRow, BismuthEnvironmentBlendSeconds));
+                await AreaEnvironments.Sync(player, "0x00df Bismuth ore storm environment (joiner)");
+            }
         }
         finally { state.Gate.Release(); }
     }
@@ -640,6 +653,8 @@ public sealed class MapOreEncounter
                 double now = AreaTime(player);
                 state.Now = now;
                 node.StartedAt = now;
+                if (!ClientHasQuestFlag(player, "InvestigateStrangeOre"))
+                    await SetQuestFlags(player, ["InvestigateStrangeOre"]);
 
                 switch (node.Kind)
                 {
@@ -695,6 +710,8 @@ public sealed class MapOreEncounter
             {
                 uint podId = await SpawnOreMonster(player, state, node, podVariety, MonsterRarity.Rare, pos.X, pos.Y, isPod: true);
                 if (podId != 0) node.AlivePods.TryAdd(podId, 0);
+                if (podId != 0)
+                    await SendWorldRecord(player, podId, InstanceEntities.CallFunction(podId, "pulse"), "0x0285 SmallGrowth pulse");
             }
             await SpawnWavePack(player, state, node, MapOreTables.CrimsonFodder, MapOreTables.CrimsonElites, pos, 3, rng);
         }
@@ -796,6 +813,9 @@ public sealed class MapOreEncounter
 
         // Empower alive Magic and Rare monsters across the map with Bismuth elemental energy.
         state.BismuthActive = true;
+        state.BismuthStormEndsAt = Math.Max(state.BismuthStormEndsAt, state.Now + BismuthStormDurationSeconds);
+        await AreaEnvironments.Set(player, BismuthEnvironmentKey, BismuthStormEnvironmentRow, BismuthEnvironmentBlendSeconds,
+            "0x00df Bismuth ore storm environment");
         var rng = new Random(unchecked(state.Seed ^ (node.Index * 7919) ^ 0x404));
         int empowered = 0;
         foreach (var (id, monster) in player.Area.Monsters)
@@ -829,6 +849,8 @@ public sealed class MapOreEncounter
                 uint tid = await SpawnMonster(player, tv, (byte)state.AreaLevel, MonsterRarity.Normal, pos.X, pos.Y, log: false);
                 if (tid != 0) node.TornadoIds.Add(tid);
             }
+            if (node.TornadoIds.Count > 0)
+                node.TornadoDespawnAt = state.Now + 12.0;
         }
 
         await CompleteOreNode(player, state, node, encounterMultiplier: 1.0);
@@ -965,6 +987,12 @@ public sealed class MapOreEncounter
         }
         finally { state.Gate.Release(); }
 
+        await DropLostShipmentLoot(player, state, node);
+        await Shared(player, member => ChestAnimations.PlayOpen(member, node.PrimaryId, node.Variant == 0 ? 2u : 1u));
+    }
+
+    static async Task DropLostShipmentLoot(Player player, InstanceOres state, OreNodeState node)
+    {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return;
 
         // Drop Runegrafts, currency, and gold piles.
@@ -1027,6 +1055,7 @@ public sealed class MapOreEncounter
             };
             await ChangeArea(player, new PendingTransfer(area.Hash16, node.SubAreaInstance, node.SubAreaInstance == 0, AtSpawn: true)
             {
+                TransitionType = InstanceTransfer.TransitionMapPortal,
                 Map = run,
                 Done = response =>
                 {
@@ -1063,6 +1092,14 @@ public sealed class MapOreEncounter
                 }
             }
 
+            // Clear Bismuth ore storm environment once its storm duration elapses.
+            if (double.IsFinite(state.BismuthStormEndsAt) && now >= state.BismuthStormEndsAt)
+            {
+                state.BismuthStormEndsAt = double.NegativeInfinity;
+                await AreaEnvironments.Clear(player, BismuthEnvironmentKey, -BismuthEnvironmentBlendSeconds,
+                    "0x00df clear Bismuth ore storm environment", fallbackRows: [BismuthStormEnvironmentRow]);
+            }
+
             foreach (var node in state.Nodes)
             {
                 // Light up markers (claimed 2 -> 3) after rise animation.
@@ -1076,6 +1113,20 @@ public sealed class MapOreEncounter
                             ("claimed", 3), ("activated", 1), ("light_colour", 1));
                         await UpdateStateMachine(player, marker.Id, MapOreTables.ClaimedMarkerSmIndex, msm);
                     }
+                }
+                // Bismuth tornado clean_up animation (StateMachine index 12, clean_up = 1) before despawn.
+                if (node.TornadoIds.Count > 0 && !node.TornadoCleanupSent && now >= node.TornadoDespawnAt - 0.5)
+                {
+                    node.TornadoCleanupSent = true;
+                    var cleanSm = new StateMachineData([1], 0);
+                    foreach (uint tid in node.TornadoIds)
+                        await UpdateStateMachine(player, tid, 12, cleanSm);
+                }
+                if (node.TornadoIds.Count > 0 && now >= node.TornadoDespawnAt)
+                {
+                    foreach (uint tid in node.TornadoIds)
+                        await RemoveSharedObject(player, tid, "Bismuth tornado expired");
+                    node.TornadoIds.Clear();
                 }
 
                 // Verisium hold-to-channel progression.
@@ -1115,6 +1166,18 @@ public sealed class MapOreEncounter
                             double dmgScale = Math.Max(0.1, (100.0 + state.Stats.AmberTreeDamageTakenPlusPct) / 100.0);
                             int dmg = Math.Max(1, (int)Math.Round(attackersNear * Math.Max(8, state.AreaLevel * 0.65) * dmgScale));
                             node.TreeLife = Math.Max(0, node.TreeLife - dmg);
+                            if (node.TreeMonsterId != 0 && player.Area.Monsters.TryGetValue(node.TreeMonsterId, out var treeMonster))
+                            {
+                                uint displayLife = treeMonster.MaxLife > 0 && node.TreeMaxLife > 0
+                                    ? (uint)Math.Clamp((long)Math.Round((double)node.TreeLife * treeMonster.MaxLife / node.TreeMaxLife), 0, treeMonster.MaxLife)
+                                    : (uint)node.TreeLife;
+                                if (node.TreeLife > 0 && displayLife == 0) displayLife = 1;
+                                treeMonster.Life = displayLife;
+                                await Shared(player, member => SendWorldRecord(member, node.TreeMonsterId,
+                                    InstanceProtocol.LifeUpdate(node.TreeMonsterId, displayLife),
+                                    $"0x01b1 Petrified Amber Tree life {displayLife}/{treeMonster.MaxLife}"));
+                            }
+                            await SendWorldRecord(player, node.PrimaryId, InstanceEntities.CallFunction(node.PrimaryId, "im_hit"), "0x0285 PetrifiedWood im_hit");
                             if (node.TreeLife == 0)
                             {
                                 await FailPetrifiedAmber(player, state, node);
@@ -1155,6 +1218,11 @@ public sealed class MapOreEncounter
             double angle = s * Math.Tau / 3.0 + node.WavesSpawned * 0.5;
             var pos = player.Layout.Near((node.X + (int)(18 * Math.Cos(angle)), node.Y + (int)(18 * Math.Sin(angle))));
             await SpawnWavePack(player, state, node, fodder, elites, pos, 4, rng);
+        }
+        if (node.Kind == MapOreSlotKind.CrimsonIron)
+        {
+            foreach (uint podId in node.AlivePods.Keys)
+                await SendWorldRecord(player, podId, InstanceEntities.CallFunction(podId, "pulse"), "0x0285 SmallGrowth pulse");
         }
     }
 

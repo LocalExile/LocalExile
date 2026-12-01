@@ -38,6 +38,8 @@ public static partial class Game
             PlayerInventories.InventoryId(PlayerInventories.Flask), flask.Id), $"0x0263 flask {slot} used (native use sound)"));
         double now = AreaTime(player);
         QueueMapFlaskMeteor(player, now);
+        TriggerTauntingContraptionOnFlaskUseLocked(player, now);
+        QueueWrithingWorms(player, local.GetValueOrDefault(Stat.LocalNumberOfBloodwormsToSpawnOnFlaskUse), now);
         TryRestoreBrokenWard(player, now, character(Stat.WardPctChanceToRestoreOnFlaskUse), AreaRng(player));
         if (appliesToPlayer) ProtectFlaskMovementDebuffsLocked(player, local, now);
         RemoveFlaskMovementDebuffsLocked(player, character(Stat.RemoveMaimAndHinderOnFlaskUse));
@@ -108,8 +110,10 @@ public static partial class Game
         ApplyConditionalFlaskAilmentProtectionLocked(player, local, now);
         bool hadRecoveryFlask = player.FlaskEffects.Any;
         if (recovery.ExtraLife > 0)
-            player.FlaskEffects.Start(new((byte)slot, 0, 0, recovery.ExtraLife / FlaskRecovery.ExtraLifeSeconds, 0, now, now + FlaskRecovery.ExtraLifeSeconds));
-        var effects = Flasks.RecoveryEffects(recovery, (byte)slot, now, () => player.NextBuff++, FlaskEffectLifeBuffRow, FlaskEffectManaBuffRow);
+            player.FlaskEffects.Start(new((byte)slot, 0, 0, recovery.ExtraLife / FlaskRecovery.ExtraLifeSeconds, 0, now, now + FlaskRecovery.ExtraLifeSeconds,
+                LifeStays: recovery.LifeStaysAtFull)
+                { ItemId = flask.Id });
+        var effects = Flasks.RecoveryEffects(recovery, (byte)slot, now, () => player.NextBuff++, FlaskEffectLifeBuffRow, FlaskEffectManaBuffRow, flask.Id);
         int recoveryAtEnd = local.GetValueOrDefault(Stat.LocalUniqueFlaskRecoverPctMaximumLifeWhenEffectReachesDuration);
         if (recoveryAtEnd > 0 && effects.FindIndex(static effect => effect.LifePerSecond > 0) is >= 0 and var lifeEffect)
             effects[lifeEffect] = effects[lifeEffect] with { RecoverLifeAtEndPct = recoveryAtEnd };
@@ -144,6 +148,31 @@ public static partial class Game
         return null;
     }
 
+    static void QueueWrithingWorms(Player player, int count, double now)
+    {
+        if (count <= 0 || InTown(player)
+            || Monsters.Find("Metadata/Monsters/BloodWorm/FlaskWorm") is not { Supported: true } worm) return;
+        var area = player.Area;
+        var centre = player.Walk.Position(now);
+        int epoch = player.ProjectileEpoch;
+        byte level = (byte)Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+        bool Current() => CurrentGameWork && player.ProjectileActive(epoch) && ReferenceEquals(player.Area, area)
+            && player.PlayerLife > 0;
+        _ = AreaFrames.Start(async () =>
+        {
+            double angle = AreaRng(player).NextDouble() * Math.Tau;
+            for (int i = 0; i < Math.Min(count, 16) && Current(); i++)
+            {
+                double bearing = angle + Math.Tau * i / count;
+                var spot = player.Layout.Near((centre.X + (int)Math.Round(5 * Math.Cos(bearing)),
+                    centre.Y + (int)Math.Round(5 * Math.Sin(bearing))));
+                await SpawnMonster(player, worm, level, MonsterRarity.Normal, spot.X, spot.Y, log: false,
+                    alone: false, unrisen: false, ownedMaximumLife: 1, ownedCurrent: Current,
+                    owned: (_, monster) => monster.NoRewards = true, instanceOwned: true, nonBlocking: true);
+            }
+        });
+    }
+
     // The extracted "if afflicted" suffixes remove an ailment that exists when the paid use is accepted and then
     // protect against new applications for the rolled seconds. None grants protection if its trigger ailment was
     // absent. Bleed/poison live in IncomingAilments; elemental ailments live in ElementalAilments.
@@ -172,10 +201,19 @@ public static partial class Game
         || local.GetValueOrDefault(Stat.LocalFlaskIgniteImmunityIfIgnitedAndRemoveBurning) != 0
         || local.GetValueOrDefault(Stat.LocalFlaskIgniteImmunityIfIgnitedAndRemoveBurningS) > 0;
 
+    static void ApplyFlaskUseHinderLocked(Player player, double now)
+    {
+        int milliseconds = PlayerStatValues(player).GetValueOrDefault(Stat.HinderedMsOnFlaskUse);
+        if (milliseconds <= 0 || FlaskMovementImmune(player, HinderedBuffRow, now)) return;
+        // Payment and the flask's cleansing/immunity precede this new application.
+        _ = AreaFrames.Start(() => AddPlayerDebuff(player, HinderedBuffRow, player.Id,
+            new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -50 }, milliseconds / 1000d));
+    }
+
     static void ApplyEquipmentFlaskUseEffectsLocked(Player player, double now)
     {
         bool cleanse = player.IncomingAilments.Bleeding(now) || player.ElementalAilments.HasEffects
-            || FlameTouchedOf(player)?.Source is not null;
+            || !player.RuleAilments.Idle || FlameTouchedOf(player)?.Source is not null;
         bool hasSouls = player.SoulEater.Stacks(now) > 0;
         if (!cleanse && !hasSouls) return;
         // Read equipment at the paid use, after the flask's own suffix has had a chance to grant immunity.
@@ -183,6 +221,16 @@ public static partial class Game
         if (hasSouls && stats.GetValueOrDefault(Stat.LoseSoulEaterSoulsOnFlaskUse) != 0)
             player.SoulEater.LoseSouls();
         if (!cleanse) return;
+        if (stats.GetValueOrDefault(Stat.DispelStatusAilmentsOnFlaskUse) != 0)
+        {
+            RemoveFlaskChillFreezeLocked(player, now, 0);
+            player.ElementalAilments.RemoveOrProtectIgnite(now, 0);
+            player.ElementalAilments.RemoveOrProtectShock(now, 0);
+            foreach (var ailment in AlternateAilments)
+                if (player.RuleAilments.Magnitude((int)ailment.Kind, now) > 0)
+                    MarkPlayerAlternateAilmentStats(player, ailment.Kind);
+            player.RuleAilments.Clear();
+        }
         if (stats.GetValueOrDefault(Stat.RemoveBleedOnFlaskUse) != 0)
             player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
         if (stats.GetValueOrDefault(Stat.RemoveIgniteAndBurningOnFlaskUse) != 0)

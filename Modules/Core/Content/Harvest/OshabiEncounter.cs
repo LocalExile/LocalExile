@@ -102,6 +102,7 @@ public static class OshabiEncounter
         var spawner = player.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == SpawnerType);
         var at = spawner is null ? player.Layout.Near((player.Layout.GridW / 2, player.Layout.GridH / 2)) : (spawner.X, spawner.Y);
         await Place(player, at, run.Area.Level, new(Altar: true, Log: "Oshabi"));
+        await SacredGrove.MarkEnteredGrove(player);
     }
 
     /// <summary>Creates the instance's encounter once, with the soul tree at <paramref name="tree"/> and its monsters at
@@ -252,11 +253,9 @@ public static class OshabiEncounter
             player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = states } };
         int component = variety.ComponentsOrBase.ToList().IndexOf("StateMachine");
         if (component < 0) return;
-        foreach (var member in SacredGrove.Members(player))
-        {
-            if (!member.Area.Monsters.TryGetValue(id, out var m) || m.Asleep) continue;
-            await SendWorldRecord(member, id, InstanceEntities.StateMachineUpdate(id, (byte)component, states), null);
-        }
+        await global::Game.SendToAreaMembers(
+            SacredGrove.Members(player).Where(member => member.Area.Monsters.TryGetValue(id, out var m) && !m.Asleep),
+            member => SendWorldRecord(member, id, InstanceEntities.StateMachineUpdate(id, (byte)component, states), null));
     }
 
     /// <summary>GameEvents.ObjectUse: the soul tree starts the fight; the Groveseed Altar, once open, offers the Oshabi
@@ -334,11 +333,15 @@ public static class OshabiEncounter
         await SetStates(player, state, (tree, "interactable", 2), (tree, "disable_interactables", 1), (tree, "pre_emerge_effects", 1),
             (tree, "oshabi_emerge", 1), (tree, "current_colour", first), (tree, "next_colour", state.Colours[1]));
         await BossStates(player, id, ("visible", 1), ("emerge", 1), ("minimap_icon", 1), ("current_colour", first), ("repeat_fight", repeat ? 1 : 0));
+        if (HarvestTables.Current.OshabiBossIntroAudio is var (npcRow, audioRow))
+            foreach (var member in SacredGrove.Members(player))
+                await Send(member, InstanceNpcs.TextAudio(0, npcRow, audioRow),
+                    $"0x01c7 Oshabi HarvestBossIntroOne (NPCs {npcRow}, NPCTextAudio {audioRow})");
         // Her basic action (oshabiboss.ot Actor basic_action) plays the emerge.
         if (SkillsFor(player).ActionSkillId("Emerge") is { } emerge)
-            foreach (var member in SacredGrove.Members(player))
-                await SendWorldRecord(member, id,
-                    InstanceProtocol.ActionStartedNow(id, at.X, at.Y, at.X, at.Y, emerge, member.NextActionSequence(), 0x0800, id), null);
+            await global::Game.SendToAreaMembers(SacredGrove.Members(player), member =>
+                SendWorldRecord(member, id,
+                    InstanceProtocol.ActionStartedNow(id, at.X, at.Y, at.X, at.Y, emerge, member.NextActionSequence(), 0x0800, id), null));
     }
 
     /// <summary>GameEvents.AreaTick: the colour changes, their adds, the tree's energy and Oshabi's death.</summary>
@@ -510,8 +513,7 @@ public static class OshabiEncounter
         {
             if (player.Area.Monsters.Remove(id, out var m)) { m.Dead = true; m.Life = 0; m.ActionGeneration++; }
             player.Instance.World.MonsterOrigins.TryRemove(id, out _);
-            foreach (var member in members)
-                await SendWorldRemoval(member, id);
+            await global::Game.SendToAreaMembers(members, member => SendWorldRemoval(member, id));
         }
         Keep(player, state);
     }

@@ -355,20 +355,30 @@ public static partial class Game
             var ailmentStats = WithWeaponAilmentStats(skillStats, local, offHand: hand == AttackHand.Off);
             var swingWeapon = OffHandSwing(player, hand);
             var pen = Penetration.Of(playerStats, Stats, attack: true, skillStats, local);
-            var mods = HitResistMods(playerStats, skillStats);
+            var mods = HitResistMods(playerStats, skillStats, local);
             var warcryTriggers = MeleeWarcryTriggersFor(criticalRoll);
             int otherWarcries = (ancestralTargets > 0 ? 1 : 0) + (warcryTriggers?.Count ?? 0);
             int totalExertWarcries = (cryExerted ? 1 : 0) + otherWarcries + (rallyingDamage.HasValue ? 1 : 0);
             long exertedIncreased = ExertedAttackIncreasedDamage(playerStats, skillStats, totalExertWarcries,
                 ancestralExerted: ancestralTargets > 0);
-            DamagePacket MeleeHit(DamageRange addedPhysical)
+            var mainInputs = SupportedHitInputsFor(player, skillId, weapon: swingWeapon);
+            var offInputs = hand == AttackHand.Both ? SupportedHitInputsFor(player, skillId, weapon: OffhandWeaponFor(player)) : null;
+            bool hasRandomElement = (mainInputs?.Conversion.HasRandomElementGain ?? false)
+                || (offInputs?.Conversion.HasRandomElementGain ?? false);
+            DamagePacket MeleeHit(DamageRange addedPhysical, SupportedHitInputs? resolvedMain = null, SupportedHitInputs? resolvedOff = null)
             {
-                var hit = SupportedSwingHit(player, skillId, hand, w => SupportedHitInputsFor(player, skillId, weapon: w) is { } inputs
-                    ? SupportedHitFrom(inputs, suppress: true, addedPhysical, additionalIncreased: exertedIncreased)
-                    : SupportedHitFor(player, skillId, suppress: true, weapon: w));
+                var hit = SupportedSwingHit(player, skillId, hand, w =>
+                {
+                    var inputs = w is not null && offInputs is not null
+                        ? (resolvedOff ?? offInputs)
+                        : (resolvedMain ?? mainInputs) ?? SupportedHitInputsFor(player, skillId, weapon: w);
+                    return inputs is not null
+                        ? SupportedHitFrom(inputs, suppress: true, addedPhysical, additionalIncreased: exertedIncreased)
+                        : SupportedHitFor(player, skillId, suppress: true, weapon: w);
+                });
                 return ruthless.HitMore == 1 ? hit : hit.Scale(ruthless.HitMore);
             }
-            var meleeHit = MeleeHit(default);
+            var meleeHit = hasRandomElement ? DamagePacket.Empty : MeleeHit(default);
             int criticalMultiplierBase = SupportedCriticalMultiplier(player, skillId, swingWeapon);
             var accuracy = SupportedAccuracy(player, skillId, hand, ExertedAttackAccuracyIncrease(totalExertWarcries, playerStats, skillStats));
             var leech = HitLeechSources(playerStats, true, skillStats, local, melee: true);
@@ -392,8 +402,9 @@ public static partial class Game
             {
                 if (m.Dead || m.Life == 0 || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m))
                     continue;
-                int hitChance = AttackHitChanceAt(player, id, m, now, accuracy, playerStats);
-                if (!accuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom))
+                var effectiveAccuracy = AccuracyAgainst(player, id, now, accuracy);
+                int hitChance = AttackHitChanceAt(player, id, m, now, effectiveAccuracy, playerStats);
+                if (!effectiveAccuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom))
                 {
                     Console.WriteLine($"[gateway] {player.Connection.Remote} {gem.Name} on 0x{id:x} ({m.Label}) evaded ({hitChance}% chance to hit)");
                     continue;
@@ -404,23 +415,22 @@ public static partial class Game
                     continue;
                 }
                 var addedPhysical = PoachersAddedPhysical(m, now);
+                var resolvedMain = hasRandomElement && mainInputs is not null
+                    ? ResolveRandomElementInputs(mainInputs, AreaRng(player)) : null;
+                var resolvedOff = hasRandomElement && offInputs is not null
+                    ? ResolveRandomElementInputs(offInputs, AreaRng(player)) : null;
                 var contactHit = WithMeleeProximityLocked(player, playerStats, skillStats, m,
-                    addedPhysical.IsZero ? meleeHit : MeleeHit(addedPhysical), now);
+                    !hasRandomElement && addedPhysical.IsZero ? meleeHit : MeleeHit(addedPhysical, resolvedMain, resolvedOff), now);
                 var hitRolls = HitRollsFor(playerStats);
                 var damageRoll = WithExertedAttackRollModifiers(
-                    (hitRolls with { DamageMorePct = 0 }).ForSkill(Stat, spell: false, finalRepeat: repeat == totalRepeats,
+                    hitRolls.WithoutDamageScaling().ForSkill(Stat, spell: false, finalRepeat: repeat == totalRepeats,
                         intelligence: player.Pools.Intelligence, elementalSkill: IsElementalSkill(player, gem.Effect)),
                     cryExerted, totalExertWarcries, playerStats, skillStats).ForWeapon(local).Against(m, now);
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
                 var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
                     GameEvents.WithOutgoingDamage(player, playerStats, m,
                         damageRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage)), now);
-                if (m.HallowingFlameUntil > now && rolled[DamageType.Physical].Min is > 0 and var flamePhys)
-                {
-                    double flameFire = flamePhys * m.HallowingFlamePct / 100.0;
-                    rolled = rolled.Add(DamageType.Fire, new(flameFire, flameFire));
-                    m.HallowingFlameUntil = 0;
-                }
+                TryConsumeHallowingFlameLocked(player, m, ref rolled, now);
                 rolled = WithExertedAttackDamage(rolled, skillStats, cryExerted, otherWarcries, rallyingDamage,
                     playerStats, ambush: criticalRoll.AmbushExerted);
                 int exertedBaseCrit = ActorScale.Saturate((long)ExertedAttackBonusCritPermyriad(totalExertWarcries, playerStats, skillStats)
@@ -442,31 +452,51 @@ public static partial class Game
                 rolled = resonance.Packet;
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);
                 var (damage, resistance, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: true, now,
-                    resonance.Mods, resonance.Penetration,
-                    hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player), additionalElementalTakenPct: witheredElemental);
+                    resonance.Mods, PenetrationAgainst(player, id, now, resonance.Penetration),
+                    damageRoll.InvertsResistance(AreaRng(player)), AreaRng(player), additionalElementalTakenPct: witheredElemental);
                 var taken = MonsterTakenComponents(m, mitigated, spell: false, now, takenRules);
                 if (critical) damage = DamageModel.CriticalDamage(damage, multiplier);
                 double more = repeatMore * splashMore.GetValueOrDefault(id, 1);
                 if (more != 1) damage = (int)Math.Floor(damage * Math.Max(0, more));
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: false, now, damage, takenRules);
-                LeechOnHitTargetLocked(player, m, taken, damage, leech, id);
+                LeechOnHitTargetLocked(player, m, taken, damage, leech, id, critical);
+                int directDamage = damage;
                 damage = WithImpaleHitLocked(player, m, damage, rolled, critical,
-                    sourceMultiplier + FullLifeCriticalMultiplier(m, playerStats, skillStats),
+                    sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats),
                     critical ? criticalImpale : impale, more).Damage;
                 var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats, skillStats,
                     weaponClass: (swingWeapon ?? WeaponFor(player)).ItemClass ?? "");
+                {
+                    var priorStun = stun.OnStunDuration;
+                    bool twoHandedMeleeStun = m.Hostile && IsTwoHandMeleeClass(weapon.ItemClass);
+                    stun = stun with
+                    {
+                        OnStunDuration = seconds =>
+                        {
+                            priorStun?.Invoke(seconds);
+                            player.RecentEvents.Record(StatConditions.StunnedEnemy, now);
+                            if (twoHandedMeleeStun) player.RecentEvents.Record(StatConditions.StunnedWithTwoHandedMeleeWeapon, now);
+                        }
+                    };
+                }
                 if (ruthless.BaseStunSeconds > 0) stun = stun with { BaseSeconds = ruthless.BaseStunSeconds };
                 var mAt = m.Walk.Position(now);
                 var rampageSource = RampageOnMeleeHitLocked(player, m, melee: true, playerStats);
                 bool pyreTarget = skillStats.GetValueOrDefault(PyreTriggerChance) > 0 && m.Ignites.IgnitedAt(now);
                 uint lifeBefore = m.Life;
-                var applied = ApplyMonsterHitLocked(player, m, damage, rampageSource, playerStats, allyAt: null,
+                var applied = ApplyMonsterHitCoreLocked(player, m, damage, rampageSource, playerStats, allyAt: null,
                     cull: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local), cullPlayer: null,
-                    chaosDamage: chaosDamage);
+                    chaosDamage: chaosDamage, critical: critical);
                 if (applied is not { } hit) continue;
+                IntimidateOnRuthlessHitLocked(m, ruthless.HitMore, playerStats, now);
                 if (hit.Life < lifeBefore) RecordResonanceHitLocked(player, m, skillStats, rolled, now);
-                if (weapon.ItemClass is not null) RecordWeaponContactLocked(player, now, weaponContactSource);
-                if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, now);
+                if (weapon.ItemClass is not null)
+                {
+                    RecordWeaponContactLocked(player, now, weaponContactSource);
+                    if (m.Hostile)
+                        RecordWeaponHitEventsLocked(player, now, hand, weapon.ItemClass, weapon.LocalSources, critical);
+                }
+                if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, now, critical);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, now);
                 if (hit.Life == 0) RecordTinctureKill(m, TinctureKillBonusFor(player, playerStats, hand));
                 // Cruelty, as AreaSkillHit's hit grants it: this pipeline is a copy of that one.
@@ -490,12 +520,16 @@ public static partial class Game
                     AreaRng(player), sourceEffect: gem.Effect, reflected: reflected, poison: poison, sourceSkill: skillId,
                     blind: BlindHitInput.Capture(playerStats, skillStats, local),
                     attackGains: AttackAilmentGains.Capture(playerStats, attack: true),
-                    projectileDamage: false, projectileFreezeChance: 0,
+                    projectileDamage: false, projectileFreezeChance: 0, meleeStrike: true,
                     weaponWitherChance: local?.GetValueOrDefault(global::Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0);
                 if (critical) TryDeathmarkedLocked(player, m, now, playerStats);
                 List<byte[]>? ignited = null, bled = null;
                 string igniteLog = "", bleedLog = "";
-                if (m.Life > 0 && ignite.CanIgnite(rolled) && IgniteOnHitLocked(player, id, m, ignite, critical, now) is { } ignitePackets)
+                var hitIgnite = hasRandomElement && resolvedMain is not null
+                    ? RepeatAilment(SupportedIgnite(player, skillId, spell: false, playerStats, swingWeapon, exertedIncreased,
+                        capturedInputs: resolvedMain), ailmentMore)
+                    : ignite;
+                if (m.Life > 0 && hitIgnite.CanIgnite(rolled) && IgniteOnHitLocked(player, id, m, hitIgnite, critical, now) is { } ignitePackets)
                     (ignited, igniteLog) = (ignitePackets, IgnitedLog(id, m, critical, now));
                 if (m.Life > 0 && rolled[DamageType.Physical].Max > 0 && BleedOnHitLocked(player, id, m, bleed, critical, now) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(id, m, critical, now));
@@ -531,7 +565,8 @@ public static partial class Game
                     TriggerPyreLocked(player, skillId, supported, hand, weapon, SwingWeaponCritical(player, hand), mAt, now);
                 if (goreShockwave is { } gore)
                     TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(now), now);
-                if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, now);
+                ApplyMonsterReflectToPlayerLocked(player, id, m, taken, directDamage, critical, now, playerStats, skillStats);
+                if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, now, skillStats, critical);
                 results.Add((id, m, hit, damage, critical, resistance, ignited, igniteLog, bled, bleedLog, stun));
             }
 

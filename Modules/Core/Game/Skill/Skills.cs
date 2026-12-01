@@ -95,7 +95,9 @@ public static partial class Game
         {
             // AsyncLocal restoration affects only this flow. A frame loop or delayed action can retain the same
             // scope, so retire its snapshot too. Native attack timing reads the current skill stats (0x141b58740).
-            if (owned is not null) owned.Active = false;
+            // Idempotent so a `using var` scope can also be disposed eagerly before an await without corrupting later scopes.
+            if (owned is null || !owned.Active) return;
+            owned.Active = false;
             StatsScope.Value = outer;
         }
     }
@@ -160,7 +162,8 @@ public static partial class Game
         // of them from network stats: quivers need a bow's 9 in the main hand, and without is_dual_wielding it held 1,
         // which greyed out Shield Charge beside a one-handed weapon (13-items.md "Client weapon-type stats").
         var mainHand = ActiveMainHand(player);
-        int mainType = WeaponTypeStats.Of(mainHand?.Type?.Class), offType = WeaponTypeStats.Of(ActiveOffHand(player)?.Type?.Class);
+        int mainType = WeaponTypeStats.Of(mainHand?.Type?.Class);
+        int offType = WeaponTypeStats.Of(OffHandForAttack(mainHand, ActiveOffHand(player), ItemsFor(player))?.Type?.Class);
         if (Stat.MainHandWeaponType is var mainTypeKey) stats.TryAdd(mainTypeKey, mainType);
         if (Stat.OffHandWeaponType is var offTypeKey) stats.TryAdd(offTypeKey, offType);
         if (Stat.IsDualWielding is var dualKey)
@@ -345,18 +348,20 @@ public static partial class Game
 
     static DamagePacket AttackHitConverted(SkillCatalog.Unarmed weapon, IReadOnlyDictionary<uint, int> stats,
         bool melee, GameServer.Core.World.DamageConversion? conversion, AttackAccuracyProfile accuracy, long additionalIncreased,
-        DamageRange addedPhysical)
+        DamageRange addedPhysical, TargetStateEffects targetEffects = default)
     {
         var Get = WeaponAttributeDamage.Read(WeaponAttributeDamage.Armed(weapon), name => RageStat(stats, name));
-        var raw = SupportedAttackDamage.Raw(weapon, Get, accuracy, melee: melee);
+        var raw = targetEffects.AddHitOnlyTo(
+            targetEffects.AddBaseTo(SupportedAttackDamage.Raw(weapon, Get, accuracy, melee: melee), 1.0), 1.0);
         if (!addedPhysical.IsZero) raw = raw.Add(DamageType.Physical, addedPhysical);
+        var effectiveConversion = targetEffects.ApplyConversionGain(conversion ?? new());
         var hit = PlayerHitDamage.Resolve(raw, SupportedAttackDamage.HitModifiers(weapon, Get, accuracy.Rating),
-            conversion ?? new(), spell: false, melee: melee, projectile: !melee, wieldingBow: weapon.Bow, wieldingWand: weapon.WieldingWand,
-            additionalIncreased: additionalIncreased + SupportedAttackDamage.WeaponIncrease(weapon, Get),
-            additional: WeaponTypeDamage.Of(weapon, Get));
+            effectiveConversion, spell: false, melee: melee, projectile: !melee, wieldingBow: weapon.Bow, wieldingWand: weapon.WieldingWand,
+            additionalIncreased: additionalIncreased + targetEffects.HitIncreased + SupportedAttackDamage.WeaponIncrease(weapon, Get),
+            additional: targetEffects.CombineIncreases(WeaponTypeDamage.Of(weapon, Get)));
         if (melee) hit = WithVaalWarchiefBuff(hit, Get);
         hit = GameEvents.WithAttackHit(RageStats.ApplyAttack(hit, Get), Get);
-        return ApplyRoilingTempest(hit, Get).Scale(HitRollsFor(stats).DamageFactor);
+        return ApplyRoilingTempest(hit, Get).Scale(HitRollsFor(stats).DamageFactor * targetEffects.GeneralMoreFactor);
     }
 
     public static double AddedEffectiveness(Player player, int effect, int level) => SkillsFor(player).DamageEffectiveness(effect, level) is int value and > 0 ? value / 10000.0 : 1;
@@ -520,6 +525,16 @@ public static partial class Game
                 // Bladestorm's native action (0x141b5ea30) reads in_sand_stance directly from the skill stats to pick Sand vs Blood spin visuals.
                 stats[Stat.InSandStance] = player.Stance == StanceCatalog.SandSelection ? 1 : 0;
             }
+            // A melee Strike's spirit strikes (0x1428b7e90 → 0x141c9d7c0) and its splash are drawn by the client from these
+            // virtual stats, which network stats do not calculate: without them it drew neither while the server's
+            // spirit strikes and splash hit (live 2026-12-01, Frida: melee_attack_number_of_spirit_strikes 1 and
+            // melee_splash 1, virtual_number_of_spirit_strikes 0 in the melee action).
+            if (skills.IsStrike(effect) && MeleeAttack(player, effect))
+            {
+                int spirit = StrikeTargets.SpiritStrikes(stats.GetValueOrDefault, strike: true, skills.IsVaal(effect), melee: true);
+                if (spirit > 0) stats[Stat.VirtualNumberOfSpiritStrikes] = spirit;
+                if (MeleeSplash.Settings(stats.GetValueOrDefault) is not null) stats[Stat.VirtualMeleeSplash] = 1;
+            }
             bool perforate = skills.ActionHash(effect) == PerforateAction;
             if (perforate) PublishPerforateStats(player, skills, effect, stats);
             if (gatheringLightning)
@@ -669,6 +684,12 @@ public static partial class Game
                 int baseRadius = perforate ? PerforateBaseRadius(sand, skills.BehaviourVariation(effect) == 3)
                     : SkillArea.BaseRadius(skills.EffectId(effect), AreaGet);
                 double areaMore = sand ? PerforateSandAreaMore(AreaGet) : 1;
+                // An exerted slam's art grows with Seismic Cry's more area, as its hit does (radiusMore in Combat): the
+                // client read the same area stats before and after the cry and drew the wave unchanged (live 2026-12-01,
+                // Frida: total_skill_area_of_effect_radius_+%_including_final; server wave 79.8 → 96.6 cells).
+                if (skills.HasType(effect, "Slam") && SeismicSlamArea(player) is var seismicArea and not 0
+                        && WarcryCanExert(player, id, effect))
+                    areaMore *= Math.Max(0, 1 + seismicArea / 100.0);
                 if (Stat.ActiveSkillAreaOfEffectRadius is var finalRadius)
                     stats[finalRadius] = SkillArea.Radius(baseRadius, AreaGet, spellArea, areaMore);
                 if (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal is var scaleKey)
@@ -854,9 +875,10 @@ public static partial class Game
                 && own.GetValueOrDefault(Stat.TriggeredByInfernalCry) == 0
                 && own.GetValueOrDefault(Stat.TriggeredByShockwaveSupport) == 0
                 && own.GetValueOrDefault(Stat.TriggeredByPyreSupport) == 0
-                && supported.WornGrant is not { EffectId: GoreShockwaveEffect }
+                && supported.WornGrant is not { EffectId: GoreShockwaveEffect or StormCascadeEffect or ConsecrateEffect }
                 && own.GetValueOrDefault(Stat.TriggeredByDivineCry) == 0
-                && own.GetValueOrDefault(Stat.TriggeredPrismaticBurst) == 0 && TriggerOnlyReason(supported) is not null)
+                && own.GetValueOrDefault(Stat.TriggeredPrismaticBurst) == 0 && TriggerOnlyReason(supported) is not null
+                || SupportWeaponDisabledReason(player, effect, own) is not null)
                 stats[OwnAuraRestriction.SkillDisabled] = 1;
             // These display aliases use the same raw snapshot as the character derivation. Apply them after
             // runtime radius calculations so an already-derived selected AoE alias cannot count its base twice.
@@ -1428,6 +1450,8 @@ public static partial class Game
 
     public static string? ActorSkillDisabledCore(Player player, int effect, ushort? skillId)
     {
+        if (HasPlayerDebuff(player, SilencePlayerBuffRow) && (CastingSpell(player, effect) || SkillsFor(player).IsWarcry(effect)))
+            return "Silence prevents using this skill";
         if (SkillsFor(player).EffectId(effect) is "AnimateGuardian" or "AnimateGuardianAltX"
             && AnimatedGuardianUnavailable(player)) return "the Animated Guardian died in this area";
         if (EternalBlessingDisables(player, skillId)) return "Eternal Blessing disables mana reservations";
@@ -1493,6 +1517,8 @@ public static partial class Game
     // A second gem with the same GrantedEffects row may have a different level or link group.
     public static string? GemSkillInstanceDisabled(Player player, int effect, ushort skillId, bool triggered = false)
     {
+        if (!LeagueFor(player).Rules.AllowsGemEffect(SkillsFor(player).EffectId(effect)))
+            return $"This skill is unavailable in {LeagueFor(player).Name}";
         var gem = SupportedSkill(player, skillId);
         if (gem.Effect != effect || gem.SourceGem is null && !gem.Granted && gem.WornGrant is null)
             return "skill is unavailable";
@@ -1526,6 +1552,8 @@ public static partial class Game
             if (triggered) return "Energy Blade must be used directly";
             if (!CanUseEnergyBlade(player)) return "Energy Blade requires swords in the active weapon set";
         }
+        if (!triggered && gem.Granted && SkillsFor(player).EffectId(effect) == CompanionWolfEffect)
+            return "this minion is triggered on a critical strike";
         if (triggered && SkillsFor(player).EffectId(effect) == ThunderstormEffect)
             return "Thunderstorm must be used directly";
         if (!triggered && TriggerOnlyReason(gem) is { } trigger) return trigger;
@@ -1533,10 +1561,23 @@ public static partial class Game
             return "Spellslinger requires a linked spell";
         if (SkillsFor(player).EffectId(effect) == ManaInfusedStaffEffect && player.Pools.Mana == 0)
             return "Mana-Infused Staff requires mana to reserve";
-        if ((ActorSkillInstanceDisabled(player, effect, skillId) ?? WeaponRestricted(player, effect)
+        if ((SupportWeaponDisabledReason(player, effect, gem.Stats)
+                ?? ActorSkillInstanceDisabled(player, effect, skillId) ?? WeaponRestricted(player, effect)
                 ?? GemRequirementsUnmet(player, gem.SourceGem)) is { } disabled)
             return disabled;
         return SkillsFor(player).EffectId(effect) is { } effectId ? ProjectileDefinition(effectId)?.Unavailable?.Invoke(player) : null;
+    }
+
+    static string? SupportWeaponDisabledReason(Player player, int effect, IReadOnlyDictionary<uint, int> own)
+    {
+        if (own.GetValueOrDefault(Stat.DisableSkillIfMeleeAttack) != 0
+            && SkillsFor(player).IsAttack(effect)
+            && (SkillsFor(player).IsMelee(effect) || WeaponProfileFor(player, activeSet: true).Melee))
+            return "supported attack skills cannot be used with melee weapons";
+        if (own.GetValueOrDefault(Stat.DisableSkillIfWeaponNotBow) != 0
+            && !WeaponProfileFor(player, activeSet: true).Bow)
+            return "this skill requires a bow";
+        return null;
     }
 
     static string? TravelSkillsExceptDashDisabled(Player player, int effect, ushort skillId)
@@ -1570,8 +1611,8 @@ public static partial class Game
         var main = ActiveMainHand(player);
         if (IsSwordstorm(effectId))
         {
-            var off = ActiveOffHand(player);
-            return WeaponIn(player, main) is { Melee: true } && WeaponIn(player, off) is { Melee: true }
+            var off = OffHandForAttack(main, ActiveOffHand(player), ItemsFor(player));
+            return WeaponIn(player, main) is { Melee: true } && OffhandWeaponFor(player) is { Melee: true }
                 && Fits(main, null) && Fits(off, null) ? null : "Swordstorm requires dual wielding melee weapons";
         }
         if (effectId == "Eviscerate" && ActiveOffHand(player)?.Type?.Class != "Shield")

@@ -64,9 +64,13 @@ public static class InstantLocationSkill
     // Called again under the send gate: an old request cannot move the player after transfer/death/pause.
     // 0x141c00cd0 accepts a valid endpoint via 0x141c006d0 before running its fallback terrain trace.
     public static bool TryResolve(Player player, int epoch, (uint X, uint Y) aim,
-        bool inTown, Func<uint, int> stat, out (int X, int Y) from, out (int X, int Y) to)
+        bool inTown, Func<uint, int> stat, out (int X, int Y) from, out (int X, int Y) to) =>
+        TryResolveAt(player, epoch, aim, inTown, stat, Game.ProjectileWorldTime(player), out from, out to);
+
+    public static bool TryResolveAt(Player player, int epoch, (uint X, uint Y) aim,
+        bool inTown, Func<uint, int> stat, double at, out (int X, int Y) from, out (int X, int Y) to)
     {
-        from = player.Walk.Position(Game.ProjectileWorldTime(player));
+        from = player.Walk.Position(at);
         return TryResolveFrom(player, epoch, from, aim, inTown, stat, out to);
     }
 
@@ -110,6 +114,13 @@ public static class InstantLocationSkill
         // Compute Endpoint before clamping so diagonal OOB cursors preserve the exact ray angle sent in 0x01ce.
         if (Endpoint(from, ((uint)aim.X, (uint)aim.Y), travelDistancePct, minRange, baseMaxRange) is not { } endpoint)
             return false;
+        long maxDist = (long)baseMaxRange * (100L + travelDistancePct) / 100;
+        long maxDistSq = maxDist * maxDist;
+        bool WithinMaxRange((int X, int Y) target)
+        {
+            long dx = (long)target.X - from.X, dy = (long)target.Y - from.Y;
+            return dx * dx + dy * dy <= maxDistSq;
+        }
         var blockers = player.Blockers;
         var walkBarrier = player.Barrier;
         var sightBarrier = player.SightBarrier;
@@ -190,7 +201,7 @@ public static class InstantLocationSkill
                     {
                         if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r) continue;
                         int cx = endpoint.X + dx, cy = endpoint.Y + dy;
-                        if (!Allowed(cx, cy) || Blocked(cx, cy) || !FarEnough((cx, cy))) continue;
+                        if (!Allowed(cx, cy) || Blocked(cx, cy) || !FarEnough((cx, cy)) || !WithinMaxRange((cx, cy))) continue;
                         long distSq = (long)dx * dx + (long)dy * dy;
                         if (distSq >= bestDistSq) continue;
                         if (!ClearSightLine((cx, cy))) continue;
@@ -215,9 +226,12 @@ public static class InstantLocationSkill
         TryResolveObject(player, epoch, targetId, inTown, stat, out from, out to, out aim, out _);
 
     public static bool TryResolveObject(Player player, int epoch, uint targetId, bool inTown,
-        Func<uint, int> stat, out (int X, int Y) from, out (int X, int Y) to, out (int X, int Y) aim, out bool monsterTarget)
+        Func<uint, int> stat, out (int X, int Y) from, out (int X, int Y) to, out (int X, int Y) aim, out bool monsterTarget) =>
+        TryResolveObjectAt(player, epoch, targetId, inTown, stat, Game.ProjectileWorldTime(player), out from, out to, out aim, out monsterTarget);
+
+    public static bool TryResolveObjectAt(Player player, int epoch, uint targetId, bool inTown,
+        Func<uint, int> stat, double now, out (int X, int Y) from, out (int X, int Y) to, out (int X, int Y) aim, out bool monsterTarget)
     {
-        double now = Game.ProjectileWorldTime(player);
         from = player.Walk.Position(now); to = aim = default; monsterTarget = false;
         if (player.Area.Monsters.TryGetValue(targetId, out var target)
             && !target.Dead && target.Life > 0

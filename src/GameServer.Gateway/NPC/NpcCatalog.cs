@@ -601,8 +601,9 @@ public sealed class NpcCatalog
 
     /// <summary>The NPCs of an area instance of <paramref name="seed"/>: a campaign town's (the notes say which room's are
     /// left out for another seed), another town's, a hideout's, or none.</summary>
-    public static IReadOnlyList<Placement> In(ushort areaHash, uint seed, List<string>? notes = null) =>
-        TownNpcs.Of(areaHash) is { } town ? town.Placements(seed, notes)
+    public static IReadOnlyList<Placement> In(ushort areaHash, uint seed, List<string>? notes = null,
+        IReadOnlyList<GameServer.Data.Terrain.Generation.PlacedArmRoom>? rooms = null) =>
+        TownNpcs.Of(areaHash) is { } town ? town.Placements(seed, notes, rooms)
         : Towns.GetValueOrDefault(areaHash) ?? (HideoutCatalog.ByArea(areaHash) is not null ? Hideout : []);
 
     /// <summary>The NPC a placement stands for, with the placement's model, height and state.</summary>

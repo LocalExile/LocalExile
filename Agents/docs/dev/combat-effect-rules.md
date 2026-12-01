@@ -36,18 +36,31 @@ The monster rolls only at 10 and 30. A blocked monster hit grants neither charge
 | `when_hit` | Stat on a player or a hostile monster | Charge to self. Can require that the hit was a critical strike. |
 | `block`, `stun`, `skill_use` | Stat on a player | Charge to self. Can require a `skill_type`: `attack` or `spell` (the blocked hit), `melee` (the stun), `vaal`, `curse` or `trap` (the skill used). |
 | `kill` | Stat on a player | Grant Onslaught to self. Duration may be fixed, read from the roll in milliseconds, or read from another stat with a fallback. Chance is optional. Multiple sources use the strongest roll as the duration of a guaranteed grant. |
-| `kill` | Stat on a player | Recover a flat amount of Life, Mana or Energy Shield on the killer. The source stat supplies the signed amount. |
+| `kill` | Stat on a player | Recover Life, Mana or Energy Shield on the killer. The signed source stat gives a flat amount, an amount per character level or a percentage of the pool's maximum. |
 | `hit` | Skill stat on a worn player grant | Cast the granted mark on the enemy. Requires the skill's cooldown. Can require a rare or unique enemy and no active mark. |
 | `block` | Skill stat on a worn player grant | Trigger an eligible spell socketed in the granting item against the attacker. Svalinn uses this combination. |
 
 Each enabled rule needs `status = 'built'`, at least one source, one event kind, and one action; a charge rule may
 have several (`do` rows in order: Yaomac's Accord gains all three charges). All conditions belong to group 0 and must
-pass. Each condition name can occur once. All actions use `{}` for `target_args`. Recovery uses `{"from":"roll"}`
-for `value`, and other actions take `{}`. Only Onslaught uses a duration timer.
+pass. Each condition name can occur once. All actions use `{}` for `target_args`. Only recovery uses `value`.
+Other actions take `{}`. Only Onslaught uses a duration timer.
 
-A flat `recover` action takes `{"pool":"life"}`, `{"pool":"mana"}` or `{"pool":"energy shield"}`. At stat build,
-the player sums each pool's source stats. The kill handler combines these with per-level, percentage and conditional
-recovery, then rounds and applies each pool once. These inputs have no roll position, conditions or timers.
+For a `recover` action, choose a `pool` of `life`, `mana` or `energy shield`. Recovery takes no roll position or timers.
+These examples use Mana.
+
+| Recovery amount | `args` | `value` |
+| --- | --- | --- |
+| Flat | `{"pool":"mana"}` | `{"from":"roll"}` |
+| Flat per character level | `{"pool":"mana"}` | `{"from":"roll","per":"level"}` |
+| Percentage of maximum | `{"pool":"mana","of":"maximum"}` | `{"from":"roll"}` |
+
+Flat Life can require `enemy_ignited_at_death`, percentage Life `enemy_chilled_at_death`, flat Energy Shield
+`enemy_shocked_at_death`, and flat Mana `enemy_frozen_at_death`. Use one positive condition with `{}` arguments.
+Shatter qualifies as frozen. Shock inflicted after the kill does not qualify.
+
+The player's stat snapshot adds the level-scaled amounts to flat recovery and sums percentages for each pool.
+On kill, the handler uses the current maximum, includes any conditional recovery, then rounds down and applies each
+pool's recovery once with its existing caps. For example, two 1% Mana sources grant up to 3 Mana at 150 maximum Mana.
 
 A charge action is `{"charge":"endurance"}` (or `frenzy`, `power`, `random`), with an optional `"does"`: `to_maximum`,
 `lose_all` or `lose_one`. A charge rule with `chance` rolls its stat as a percentage; without it the stat is a flag

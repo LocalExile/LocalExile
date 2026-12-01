@@ -35,9 +35,15 @@ public static class BreachHub
     public const int NpcDreamer = 779;
     public const int NpcWordOfDreamer = 785;
 
-    // QuestFlags names (client.db QuestFlags rows 3323..3343).
+    // QuestFlags names (client.db QuestFlags rows 3323..3355).
     public const string QfInChayulaLeagueArea = "IsChayulaLeagueArea";
+    public const string QfNpcSeen = "ChayulaNPCSeen";
     public const string QfBarrierBurned = "ChayulaNPCBarrierBurned";
+    public const string QfTutorialHiveSpotted = "ChayulaTutorialHiveSpotted";
+    public const string QfTutorialHiveCentreSpotted = "ChayulaTutorialHiveCentreSpotted";
+    public const string QfTutorialFruitDropped = "ChayulaTutorialFruitDropped";
+    public const string QfTutorialAilithCalledIn = "ChayulaTutorialAilithCalledIn";
+    public const string QfTutorialFortFailed = "ChayulaTutorialFortFailed";
     public static readonly string[] QfHaveBodyPart =
     [
         "HaveChayulaBodyPart1", "HaveChayulaBodyPart2", "HaveChayulaBodyPart3", "HaveChayulaBodyPart4", "HaveChayulaBodyPart5",
@@ -77,6 +83,7 @@ public static class BreachHub
 
     static readonly uint[] BodyPartHashes = [.. BodyPartItemIds.Select(InstanceEntities.ObjectTypeHash)];
 
+    static readonly string[] FruitGrownFunctions = ["FruitGrown1", "FruitGrown2", "FruitGrown3", "FruitGrown4", "FruitGrown5"];
     // Exact hub.arm coordinates (Metadata/Terrain/Leagues/Breach/Hub/Rooms/hub.arm, rotation I).
     static readonly (int X, int Y, float Rot, float Z, string Model) TreePlacement =
         (402, 221, -1.309f, -250f, "Metadata/Terrain/Leagues/Breach/Doodads/BreachHandTreeBase.ao");
@@ -173,7 +180,10 @@ public static class BreachHub
             return;
         }
         if (AreaTransitionCatalog.HashOf(HubAreaId) is { } monastery && player.Layout.Hash != monastery)
-            await ChangeArea(player, new PendingTransfer(monastery, 0, false, AtSpawn: true), why);
+            await ChangeArea(player, new PendingTransfer(monastery, 0, false, AtSpawn: true)
+            {
+                TransitionType = InstanceTransfer.TransitionWaypoint,
+            }, why);
     }
 
     /// <summary>Unlocks the Monastery of the Keepers and Hideout Wombgift Locker on Breach/Hive completion.</summary>
@@ -380,6 +390,43 @@ public static class BreachHub
             ? state.TreeAt
             : player.Walk.Position(AreaTime(player));
 
+    /// <summary>Plays <c>TreeTree</c>'s <c>FruitGrown1..5</c> client function (<c>S→C 0x285</c>) with
+    /// <c>arg1 = player.Id</c> (<c>IsLocalPlayer(arg1)</c>) when a Wombgift finishes growing in the Monastery.</summary>
+    public static async Task NotifyFruitGrownAsync(Player player, int totalHarvested)
+    {
+        if (player.Closed || player.LeavingArea || PlayerOf(player).AreaId != HubAreaId) return;
+        if (!States.TryGetValue(player, out var state) || state.TreeId == 0) return;
+        int maxFruit = Math.Clamp((CountTurnedInBodyParts(player) + 1) / 2, 1, FruitGrownFunctions.Length);
+        int slot = ((Math.Max(1, totalHarvested) - 1) % maxFruit);
+        string fn = FruitGrownFunctions[slot];
+        await SendWorldRecord(PlayerOf(player), state.TreeId,
+            InstanceEntities.CallFunction(state.TreeId, fn, FunctionArg.Objects(player.Id)),
+            $"0x0285 TreeTree 0x{state.TreeId:x} {fn}");
+    }
+
+    /// <summary>Sets or clears a <c>ChayulaTutorial*</c> character quest flag when its state changes.</summary>
+    public static async Task SetTutorialFlagAsync(Player player, string flag, bool on = true)
+    {
+        if (player.Closed || player.LeavingArea) return;
+        if (player.Character.HasQuestFlag(flag) == on) return;
+        await SetQuestFlags(player, [flag], on: on);
+    }
+
+    /// <summary>Sets <c>ChayulaTutorialFruitDropped</c> when the Horned Skull (<c>BodyPart1</c>) drops for the player.</summary>
+    public static Task NotifyBodyPartDroppedAsync(Player player, Item bodyPart) =>
+        bodyPart.TypeHash == BodyPartHashes[0]
+            ? SetTutorialFlagAsync(player, QfTutorialFruitDropped, on: true)
+            : Task.CompletedTask;
+
+    /// <summary><c>GameEvents.NpcTalkScript</c>: <c>NPCTalk#3820</c> ("Tell Ailith the Truth") calls
+    /// <c>easteregg_explode</c> on <c>ChayulaFarmerHub</c> when the dialogue finishes.</summary>
+    public static async Task<bool> OnNpcTalkScriptAsync(Player player, uint npcId, SpawnedNpc npc, NpcCatalog.Talk talk)
+    {
+        if (talk.Row != 3820 || npcId == 0) return false;
+        await BreachTables.CallNpcFunction(player, npcId, "easteregg_explode");
+        return true;
+    }
+
     static Task OpenLockerUiAsync(IModuleContext module, Player player, uint lockerId) =>
         PlayerOf(player).Send(InstanceWaypoints.OpenUi(BreachLocker.LockerUiKind, lockerId),
             $"0x007b open Wombgift Locker (kind 0x{BreachLocker.LockerUiKind:x2}, inventory {BreachLocker.LockerRow}) at 0x{lockerId:x}");
@@ -410,9 +457,15 @@ public static class BreachHub
         // 1. Ailith Hideout: "Visit the Monastery" (NPCTalk 3822, GoToBrequelHub()).
         if (talk.Script.Contains("GoToBrequelHub", StringComparison.Ordinal))
         {
+            player.TalkingTo = 0;
+            player.InNpcTalk = false;
             WorldOf(player).NpcEndTalk();
             await modPlayer.Send(InstanceNpcs.Talk(0), $"0x0084 end Ailith chat (NPCTalk {talk.Row} GoToBrequelHub)");
-            await WorldOf(player).TravelTo(HubAreaId, "Ailith Visit the Monastery");
+            if (AreaTransitionCatalog.HashOf(HubAreaId) is { } monastery && player.Layout.Hash != monastery)
+                await ChangeArea(player, new PendingTransfer(monastery, 0, false, AtSpawn: true)
+                {
+                    TransitionType = InstanceTransfer.TransitionWaypoint,
+                }, "Ailith Visit the Monastery");
             return false;
         }
 

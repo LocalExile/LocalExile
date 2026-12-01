@@ -58,7 +58,8 @@ public static class MonsterKits
         if (effect < 0 || string.IsNullOrEmpty(id)) return true;
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id))
             return true;
-        if (catalog.CastsOnDeath(effect) || BossKits.IsDamageTakenTrigger(catalog, effect) || catalog.IsAura(effect)
+        if (effect == BossKits.GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || BossKits.IsDamageTakenTrigger(catalog, effect)
+            || catalog.IsAura(effect) && !MonsterSkills.TemporaryExileAura(effect)
             || BossKits.IsUnsafeGenericTarget(effect) || BossKits.IsMissingContactAnimationPool(catalog, variety, effect))
             return true;
         if (catalog.HasType(effect, "Triggered") || catalog.HasType(effect, "RemoteMined"))
@@ -66,6 +67,8 @@ public static class MonsterKits
         // Skip skills flagged skill_unusable (they are script/death-only), combo parents included.
         if (catalog.EffectStats(effect, 1).Any(s => s.Item1 == Stat.SkillUnusable && s.Item2 != 0))
             return true;
+        if (id == "DelayedBlastSpectre" || MonsterDirectedAttacks.Handles(effect))
+            return false;
         // A bound EmptyAction* combo parent is a castable combo opener; one without a combo plays as it did before.
         // Its children leave the kit in BuildTemplate, and only once the parent has built.
         if (comboParent)
@@ -202,9 +205,9 @@ public static class MonsterKits
         if (!damage.IsZero)
         {
             if (mapBossDamage != 1.0) damage = damage.Scale(mapBossDamage);
-            damage = mods.Hit(damage, level);
+            damage = mods.Hit(damage, level, atk.SkillPhysicalToCold);
         }
-        double seconds = atk.Summon is not null ? atk.Seconds : mods.AttackSeconds(atk.Seconds, atk.Spell);
+        double seconds = atk.Summon is { KeepsAttack: false } ? atk.Seconds : mods.AttackSeconds(atk.Seconds, atk.Spell);
         var proj = atk.Projectile;
         if (proj is not null && (extraProj > 0 || aoeScale != 1.0))
         {
@@ -221,6 +224,7 @@ public static class MonsterKits
         {
             Damage = damage,
             Seconds = Math.Max(0.25, seconds),
+            Range = atk.Spell && atk.Ranged && atk.Summon is null ? atk.Range * MonsterSpellReachFactor(mods) : atk.Range,
             Projectile = proj,
         };
     }
@@ -281,13 +285,14 @@ public static class MonsterKits
                 int effectLevel = catalog.MaxLevelAt(effect, level);
                 double cooldown = catalog.CooldownMs(effect, effectLevel) / 1000d;
                 var built = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
-                if (use.Shape == MonsterSkillShape.Corpse && (built.Summon is not null || built.Damage.IsZero))
+                if (use.Shape == MonsterSkillShape.Corpse && (built.Summon is not null
+                    || (built.Damage.IsZero && !MonsterSkills.HasCorpseExplosionLifeDamage(catalog, effect, level))))
                     continue;
 
                 // Ensure signature travel attacks (Shield Charge, Leap Slam, Flicker Strike, Whirling Blades) have
                 // proper range gating and cooldowns so packs engage dynamically without spamming movement every swing.
                 double reach = use.Shape == MonsterSkillShape.Travel ? MonsterSkills.TravelReach
-                    : use.Shape is MonsterSkillShape.Curse or MonsterSkillShape.Corpse
+                    : use.Shape is MonsterSkillShape.Curse or MonsterSkillShape.Corpse or MonsterSkillShape.TargetDebuff
                         ? Math.Max(built.Range, Math.Min(variety.AggroRange, 45))
                         : Math.Max(variety.AggroRange, built.Range);
                 double minRange = use.Shape == MonsterSkillShape.Travel ? MonsterSkills.TravelMinRange : use.MinRange;
@@ -564,18 +569,21 @@ public static class MonsterKits
             MonsterGroundSpec? ground = null;
             var shaped = BossKits.Shaped(player, variety, level, effect, attack);
             if (shaped?.Ground is { } g) ground = g;
-            else if (Get(Stat.GroundIceArtVariation) is > 0 and var iceVar && GroundKindOf("ice", iceVar) is { } iceKind)
+            else if (Get(Stat.GroundIceArtVariation) is > 0 and var iceVar && GroundKindOf("Ice", iceVar) is { } iceKind)
             {
                 double dur = Math.Max(2.0, Get(Stat.BaseSkillEffectDuration) / 1000.0);
-                ground = new("ice", iceVar, new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -15 },
-                    Math.Max(12, iceKind.ArtCells), dur);
+                var iceStats = ActionClasses.BuffStats(iceKind.BuffRow, Get);
+                iceStats.TryAdd(Stat.ActionSpeedMinusPctFromChill,
+                    Get(Stat.ChilledGroundBaseMagnitudeOverride) is > 0 and var chill ? chill : 10);
+                ground = new("Ice", iceVar, iceStats, Math.Max(12, iceKind.ArtCells), dur);
             }
-            else if (Get(Stat.GroundCausticArtVariation) is > 0 and var causticVar && GroundKindOf("caustic", causticVar) is { } causticKind)
+            else if (Get(Stat.GroundCausticArtVariation) is > 0 and var causticVar && GroundKindOf("CausticCloud", causticVar) is { } causticKind)
             {
                 double dur = Math.Max(2.0, Get(Stat.BaseSkillEffectDuration) / 1000.0);
+                var gStats = ActionClasses.BuffStats(causticKind.BuffRow, Get);
                 int dps = Get(Stat.BaseChaosDamageToDealPerMinute);
-                var gStats = dps > 0 ? new Dictionary<uint, int> { [Stat.BaseChaosDamageToDealPerMinute] = dps } : new Dictionary<uint, int>();
-                ground = new("caustic", causticVar, gStats, Math.Max(12, causticKind.ArtCells), dur);
+                if (dps > 0) gStats.TryAdd(Stat.BaseChaosDamageTakenPerMinute, dps);
+                ground = new("CausticCloud", causticVar, gStats, Math.Max(12, causticKind.ArtCells), dur);
             }
 
             double radius = shaped?.AreaRadius is > 0 and var sr ? sr
@@ -599,6 +607,18 @@ public static class MonsterKits
             return;
         // Skip CastsOnDeath on monsters flagged NoRewards when they are retired/boss-phase escapes without a real death.
         if (BossMods.NoRewards(variety)) return;
+
+        if (m.Effects[Stat.MonsterGroundFireOnDeathPctMaxDamageToDealPerMinute] is > 0 and var rate
+            && m.Effects[Stat.MonsterGroundFireOnDeathBaseAreaOfEffectRadius] is > 0 and var fireRadius
+            && m.Effects[Stat.MonsterGroundEffectOnDeathBaseDurationMs] is > 0 and var fireMs
+            && GroundKindOf("Fire") is { } fireGround && m.Attack is { } baseAttack)
+        {
+            int damagePerMinute = (int)Math.Clamp(baseAttack.Damage.MaxTotal * rate / 100, 0, int.MaxValue);
+            if (damagePerMinute > 0)
+                await PlaceHostileGround(player, id, fireGround,
+                    new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = damagePerMinute },
+                    at, fireRadius, fireMs / 1000d);
+        }
 
         var template = TemplateFor(player, variety, m.Level);
         if (template.DeathSkills.Count == 0) return;
@@ -695,22 +715,32 @@ public static class MonsterKits
 
     /// <summary>When a hostile monster dies, nearby living kin carrying <c>monster_gain_frenzy_charge_on_kin_death</c>
     /// (Dread Primates / Chieftain apes / Maternal Rhex) or <c>monster_gain_power_charge_on_kin_death</c> (Undying
-    /// Grapplers) gain a Frenzy or Power charge via <see cref="Game.GrantMonsterChargeLocked"/>.</summary>
+    /// Grapplers) gain their respective charges. A death-side Frenzy grant can reach any nearby hostile ally.</summary>
     public static void GrantKinDeathChargesLocked(GameArea area, uint deadId, SpawnedMonster dead, double now)
     {
         Game.MonsterDeathRulesLocked(area, deadId, dead, null, now);
-        if (dead.KinDeathChargesGranted || !dead.Hostile || dead.Variety is not { } deadVariety) return;
+        if (dead.KinDeathChargesGranted || !dead.Hostile) return;
+        int frenzyRadius = dead.Effects[Stat.MonsterGrantsFrenzyChargesToAlliesWithinDistanceOnDeath];
+        if (dead.Variety is null && frenzyRadius <= 0) return;
         dead.KinDeathChargesGranted = true;
         var origin = dead.Walk.Position(now);
         double r2 = KinDeathChargeRadiusCells * KinDeathChargeRadiusCells;
+        double frenzyR2 = (double)frenzyRadius * frenzyRadius;
         int deadPack = dead.PackId;
-        int deadType = deadVariety.MonsterType;
-        string deadFolder = FolderOf(deadVariety.Id);
+        int deadType = dead.Variety?.MonsterType ?? -1;
+        string deadFolder = dead.Variety is { } deadVariety ? FolderOf(deadVariety.Id) : "";
 
-        foreach (var (allyId, ally) in area.MonstersNear(origin, (int)KinDeathChargeRadiusCells + 4))
+        int searchRadius = (int)Math.Max(KinDeathChargeRadiusCells, frenzyRadius) + 4;
+        foreach (var (allyId, ally) in area.MonstersNear(origin, searchRadius))
         {
-            if (allyId == deadId || !ally.Hostile || ally.Dead || ally.Life == 0 || ally.Variety is not { } allyVariety)
-                continue;
+            if (allyId == deadId || !ally.Hostile || ally.Dead || ally.Life == 0) continue;
+            var at = ally.Walk.Position(now);
+            double dx = at.X - origin.X, dy = at.Y - origin.Y;
+            double distanceSquared = dx * dx + dy * dy;
+            if (frenzyRadius > 0 && distanceSquared <= frenzyR2)
+                GrantMonsterChargeLocked(area, allyId, ally, ChargeType.Frenzy, now);
+
+            if (distanceSquared > r2 || dead.Variety is null || ally.Variety is not { } allyVariety) continue;
             int frenzyOnKin = ally.Effects[Stat.MonsterGainFrenzyChargeOnKinDeath];
             int powerOnKin = ally.Effects[Stat.MonsterGainPowerChargeOnKinDeath];
             if (frenzyOnKin <= 0 && powerOnKin <= 0) continue;
@@ -720,10 +750,6 @@ public static class MonsterKits
                 || (deadType >= 0 && allyVariety.MonsterType == deadType)
                 || (deadFolder.Length > 0 && FolderOf(allyVariety.Id).Equals(deadFolder, StringComparison.OrdinalIgnoreCase));
             if (!sameKin) continue;
-
-            var at = ally.Walk.Position(now);
-            double dx = at.X - origin.X, dy = at.Y - origin.Y;
-            if (dx * dx + dy * dy > r2) continue;
 
             if (frenzyOnKin > 0) GrantMonsterChargeLocked(area, allyId, ally, ChargeType.Frenzy, now);
             if (powerOnKin > 0) GrantMonsterChargeLocked(area, allyId, ally, ChargeType.Power, now);

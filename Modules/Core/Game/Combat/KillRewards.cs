@@ -15,9 +15,25 @@ public static partial class Game
         (!MonsterGivesNoRewards(monster) || monster.Variety?.Id == PenancePhantasmVariety)
             && monster.Effects[Stat.MonsterGrantsNoFlaskCharges] == 0;
 
+    /// <summary>Death Rush (<c>gain_adrenaline_for_X_seconds_on_kill</c>): grants timed Adrenaline on kill when not
+    /// already active, applies Champion on-gain-Adrenaline effects if present, and returns true when Adrenaline started
+    /// so the caller can publish <see cref="SendWardBreak"/>.</summary>
+    public static bool AdrenalineOnKillLocked(Player player, double now, IReadOnlyDictionary<uint, int>? stats = null)
+    {
+        if (player.PlayerLife == 0 || player.RageRetired) return false;
+        var resolved = stats ?? PlayerStatValues(player);
+        int seconds = resolved.GetValueOrDefault(Stat.GainAdrenalineForXSecondsOnKill);
+        if (seconds <= 0 || player.WardBreak.Adrenaline(now)) return false;
+        if (!player.WardBreak.GrantAdrenaline(now, seconds * 1000, Stat.GainAdrenalineForXSecondsOnKill)) return false;
+        ApplyOnGainAdrenalineEffectsLocked(player, now, resolved);
+        EnsureWardBreakPools(player);
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+        return true;
+    }
+
     /// <summary>Whether a monster drops no items or gold (includes <see cref="BossMods.NoDrops"/> and the tutorial zombie).</summary>
     public static bool MonsterGivesNoItems(SpawnedMonster m) =>
-        m.NoRewards || BossMods.GivesNoItems(m.Variety) || m.Variety?.Id == TutorialObjects.Zombie;
+        m.NoRewards || BossMods.GivesNoItems(m.Variety) || m.Variety?.Id is TutorialObjects.Zombie or BossForms.MaelstromFirst;
 
     /// <summary>Computes solo/party-scaled player XP and gem XP for a kill, uniformly honouring
     /// <see cref="MonsterGivesNoRewards"/> and species XP bonuses (<c>MonsterActBoss*</c> / <c>MonsterQuestBoss*</c>).</summary>
@@ -30,8 +46,11 @@ public static partial class Game
         int xpMultiplier = speciesXpBonus > 0
             ? (int)Math.Round(variety.ExperienceMultiplier * (1 + speciesXpBonus / 100.0))
             : variety.ExperienceMultiplier;
-        return KillExperience(PlayerOf(player), modMonster, baseXp, xpMultiplier, m.Rarity,
+        var experience = KillExperience(PlayerOf(player), modMonster, baseXp, xpMultiplier, m.Rarity,
             player.Pools.Level, m.Level, partyShare);
+        return NativeAreaRule(player.Layout.Hash, Stat.MapNoExperienceGain) > 0
+            || MapModsOf(player)?.Get(Stat.MapNoExperienceGain) > 0
+            ? (0u, experience.Gems) : experience;
     }
 
     /// <summary>Call BEFORE committing kill quest flags or quest item drops: returns true if this kill advances a
@@ -135,6 +154,8 @@ public static partial class Game
         var modded = GameEvents.RunDrops(player, ModMonster(m, at));
         int iir = IncreasedItemRarity(player, m);
         double iiq = ItemQuantityFactor(player, m);
+        bool noMaps = m.Effects[Stat.MonsterNoMapDrops] > 0
+            || m.Rarity != MonsterRarity.Rare && m.Effects[Stat.MonsterNoMapDropsIfNotRare] > 0;
         int areaLevel = ServerLevels.AreaLevel(player.Layout.Id) is > 0 and var al ? al : m.Level;
         var mapMods = MapModsOf(player);
         bool isBoss = m.Rarity == MonsterRarity.Unique && m.Variety is { } variety
@@ -144,7 +165,10 @@ public static partial class Game
 
         // The King in the Mists always drops one of four uniques, plus its support gems and card.
         if (KingInMists.IsBoss3(m.Variety))
+        {
             drops.AddRange(DropsFor(player).KingInMists(m.Level, rng));
+            if (KingInMists.RollRitualCorpse(m.Level, rng) is { } corpse) drops.Add(corpse);
+        }
 
         if (modded is not { Cancel: true })
         {
@@ -187,7 +211,7 @@ public static partial class Game
                 areaLevel: areaLevel, weights: modded?.Weights, context: killContext,
                 equipmentLevelBonus: Math.Max(0, m.Mods.Effects[Stat.MonsterDropHigherLevelGear] - ItemDrops.ItemLevelBonus(m.Rarity))));
             drops.AddRange(PartyCurrency(player, drops, rng));
-            if (RollMapDropForKill(player, m.Level, m.Rarity, mapTier, rng, modded?.MapRelated ?? 1) is { } mapDrop)
+            if (!noMaps && RollMapDropForKill(player, m.Level, m.Rarity, mapTier, rng, modded?.MapRelated ?? 1) is { } mapDrop)
                 drops.Add(mapDrop);
             // GoldAmountCore already applies the monster rarity multiplier (e.g. 15x Unique), so pass player+area IIR/IIQ
             // rather than monster/boss IIR/IIQ to avoid double-multiplying Act Boss gold stacks.
@@ -211,6 +235,7 @@ public static partial class Game
         drops = ModdedDrops(player, modded, drops, m.Level, m.Rarity, iir, balance.EquipmentRarityMultiplier, rng);
         drops.AddRange(MadeDrops(player, modded));
         modded?.ApplyTransforms(drops);
+        if (noMaps) drops.RemoveAll(d => d.Type.Class is "Map" or "MapKey");
         if (MapBeyond.CorruptsDrops(player, m.Variety?.Id)) CorruptDrops(drops);
         else if (mapMods is not null)
         {

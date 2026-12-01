@@ -613,7 +613,7 @@ public static partial class Game
             if (now < next || p.PlayerLife == 0 || InTown(p) || InGracePeriod(p) || !p.Walk.Moving(now)) return Task.CompletedTask;
             next = now + every;
             var here = p.Walk.Position(now);
-            area.Run(new EffectRules.Fire(p, new ChargeEvent.SkillUse(false, false, false, grant.Effect, here), now, skillKind!, [], ["self"], null)
+            area.Run(new EffectRules.Fire(p, new ChargeEvent.SkillUse(false, false, false, Effect: grant.Effect, At: here), now, skillKind!, [], ["self"], null)
                 { Source = standing.Source }, grant);
             return Task.CompletedTask;
         });

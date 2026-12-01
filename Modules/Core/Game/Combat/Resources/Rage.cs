@@ -69,7 +69,7 @@ public static partial class Game
         playerStats ??= CharacterPlayerStats(player);
         int Get(uint name) => (int)Math.Clamp((long)RageStat(playerStats, name)
             + (own is null ? 0 : RageStat(own, name)), int.MinValue, int.MaxValue);
-        var inputs = RageStats.Inputs(Get);
+        var inputs = RageStats.Inputs(player, Get);
         if (attack)
         {
             string? primary = WeaponTypeDamage.FamilyOf(weaponClass);
@@ -85,7 +85,7 @@ public static partial class Game
         if (attack && target is not null && TrarthusAttachmentRage(player, target) is > 0 and var trarthusRage)
             inputs = inputs with { GainOnAttackHit = ActorScale.Saturate((long)inputs.GainOnAttackHit + trarthusRage) };
         return player.Rage.Hit(ProjectileWorldTime(player), inputs, attack, melee, critical, (random ?? AreaRng(player)).Next(100),
-            soulGainPrevention: Get(Stat.HasSoulGainPrevention) != 0, nonDelayingRegenerationPerMinute: RageStats.ManaRegenerationPerMinute(player, Get));
+            soulGainPrevention: Get(Stat.HasSoulGainPrevention) != 0);
     }
 
     internal static void RageOnMarkedStunLocked(Player player, int rage, double now)
@@ -122,6 +122,20 @@ public static partial class Game
         player.Rage.EnemyHit(now, inputs, AreaRng(player).Next(100), soulGainPrevention: RageStat(stats, Stat.HasSoulGainPrevention) != 0);
         if (RageStat(stats, Stat.ArmourPlusPctPerRage) != 0 && player.Rage.Read(now, inputs).Effective != before)
             player.Pools = PoolsFor(player, player.Pools.Level);
+    }
+
+    static void AdvanceRageLifeLossLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now)
+    {
+        if (player.RageRetired || !player.Rage.HasActiveDrain
+            && stats.GetValueOrDefault(Stat.LifeLossPctPerMinutePerRageWhileNotLosingRage) <= 0) return;
+        uint loss = player.Rage.TakeActiveDrain(ProjectileWorldTime(player), RageStats.Inputs(player, stats.GetValueOrDefault),
+            player.PlayerMaxLife);
+        if (loss == 0) return;
+        player.PlayerLife = VaalImmortalCallLife(player, player.PlayerLife - Math.Min(player.PlayerLife, loss), now);
+        if (player.PlayerLife > 0) return;
+        player.Rage.Clear();
+        player.InvalidateIncomingHits();
+        RecordHardcoreDeath(player);
     }
 
     public static void ClearRageOnDeath(Player player)
@@ -215,17 +229,20 @@ public static partial class Game
         public string Stance { get; init; } = StanceCatalog.BloodSelection;
         public bool RecoveryWaivesManaCost { get; init; }
         public long ItemExtraModsRevision { get; init; }
+        public int SeismicSlamArea { get; init; }
 
         public static SkillSnapshotInputs Capture(Player player, IReadOnlyDictionary<uint, int> stats) =>
             new(new Dictionary<uint, int>(stats), [.. ItemsOf(player).EquipmentSnapshot().Select(e => e.Item)],
                 new(CharacterSaves.SkillCosmetics(CharacterName(player))), player.Pools, player.PlayerLife, player.Connection.LockstepClient)
-            { Stance = player.Stance, RecoveryWaivesManaCost = RecoveryFlaskWaivesManaCost(player), ItemExtraModsRevision = GameEvents.ItemExtraMods.Revision };
+            { Stance = player.Stance, RecoveryWaivesManaCost = RecoveryFlaskWaivesManaCost(player), ItemExtraModsRevision = GameEvents.ItemExtraMods.Revision,
+              SeismicSlamArea = Game.SeismicSlamArea(player) };
 
         public bool Matches(Player player, IReadOnlyDictionary<uint, int> stats)
         {
             if (LockstepClient != player.Connection.LockstepClient || Stance != player.Stance || Pools != player.Pools
                 || Life != player.PlayerLife || RecoveryWaivesManaCost != RecoveryFlaskWaivesManaCost(player)
-                || ItemExtraModsRevision != GameEvents.ItemExtraMods.Revision || Stats.Count != stats.Count
+                || ItemExtraModsRevision != GameEvents.ItemExtraMods.Revision || SeismicSlamArea != Game.SeismicSlamArea(player)
+                || Stats.Count != stats.Count
                 || Stats.Any(kv => !stats.TryGetValue(kv.Key, out int value) || value != kv.Value)) return false;
             var equipment = ItemsOf(player).EquipmentSnapshot().Select(e => e.Item).ToArray();
             if (equipment.Length != Equipment.Length) return false;

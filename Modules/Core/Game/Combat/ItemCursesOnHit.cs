@@ -19,8 +19,12 @@ public static partial class Game
     // In the area's frame, with the other on-hit curses. Each hit reapplies a hex for its full duration, at most once a
     // second so a fast attacker does not re-send the buff on every hit.
     internal static void ItemCursesOnHitLocked(Player player, SpawnedMonster target, IReadOnlyDictionary<uint, int> hitStats,
-        double now, bool mayTriggerMark = true)
+        double now, bool mayTriggerMark = true, Random? random = null)
     {
+        if ((!target.HasCurses || !target.Curses.HasActive(now))
+            && hitStats.GetValueOrDefault(Stat.CurseWithEnfeebleOnHitPctAgainstUncursedEnemies) is > 0 and var enfeebleChance
+            && GameServer.Core.World.RandomRolls.Chance(enfeebleChance, 100, random ?? AreaRng(player)))
+            ApplyItemCurseLocked(player, target, "Enfeeble", 1, now, hitStats);
         foreach (var (stat, effect) in ItemCurseOnHitStats)
         {
             if (hitStats.GetValueOrDefault(stat) is not (int level and > 0)) continue;
@@ -132,13 +136,13 @@ public static partial class Game
     }
 
     static void ApplyItemCurseLocked(Player player, SpawnedMonster target, string effect, int level, double now,
-        IReadOnlyDictionary<uint, int> stats)
+        IReadOnlyDictionary<uint, int> stats, bool ignoresLimit = false)
     {
         if (level <= 0) return;
         if (target.HasCurses && target.Curses.All.TryGetValue((player.Id, effect), out var held)
-            && now < held.Until && now - held.Applied < 1) return;
+            && held.IgnoresLimit == ignoresLimit && now < held.Until && now - held.Applied < 1) return;
         var curse = ItemCurseStats(SkillsFor(player), effect, level);
-        if (curse.Count != 0) ApplyCurseDataLocked(player, target, 0, effect, curse, now, false, stats);
+        if (curse.Count != 0) ApplyCurseDataLocked(player, target, 0, effect, curse, now, false, stats, ignoresLimit: ignoresLimit);
     }
 
     static IReadOnlyDictionary<uint, int> ItemCurseStats(SkillCatalog skills, string effect, int level) =>

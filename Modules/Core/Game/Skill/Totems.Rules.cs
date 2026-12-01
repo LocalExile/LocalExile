@@ -225,6 +225,9 @@ public static partial class Game
         ushort skillId, int effect, int level, MonsterCatalog.Variety variety, (int X, int Y) at, Func<bool> current, int count)
     {
         double seconds = TotemPlacementSeconds(player, skillId, effect);
+        // The cast-time origin, taken before the placement wait: the two-totem formation is laid across the line
+        // from here to the aim point, so it must not follow where the player walks during the wait.
+        (int X, int Y) from = player.Walk.Position(AreaTime(player));
         var lifetime = CombatLifetime;
         var source = SupportedSkill(player, skillId);
         bool SourceCurrent() => SupportedSkill(player, skillId) is var live && live.Host == source.Host
@@ -256,7 +259,9 @@ public static partial class Game
         if (count == 2)
         {
             if (await WaitUntil(placedAt))
-                await CreateTotems(player, skillId, effect, level, variety, at, Valid, finishPlacement: null, count: 2);
+                // One call for both spots, so the send gate runs once and re-checks the limit for the whole use.
+                await CreateTotems(player, skillId, effect, level, variety, at, Valid, finishPlacement: null,
+                    count: 2, spots: TotemSpots(from, at, 2, variety.ObjectSize));
             return;
         }
         bool twoStage = seconds > 0
@@ -343,14 +348,15 @@ public static partial class Game
     }
 
     static IReadOnlyList<GameServer.Core.World.ClientPathfinder.Blocker> TotemPlacementBlockers(Player player,
-        uint objectId, bool ballista, int group, int bonusSlots, int limit, int? ordinaryLimit, double now)
+        uint objectId, bool ballista, int group, int bonusSlots, int limit, int? ordinaryLimit, double now,
+        (int Effect, int Limit)? effectCap)
     {
         var blockers = player.MonsterPlacementBlockers(objectId);
         List<GameServer.Core.World.ClientPathfinder.Blocker>? skip = null;
         foreach (var t in player.Totems.All)
             if (t.DiedAt is null && !t.Alive(now))
                 (skip ??= []).Add(new(t.At.X, t.At.Y, t.BodySize));
-        foreach (var t in player.Totems.Replacements(limit, now, ordinaryLimit, ballista, group, bonusSlots))
+        foreach (var t in player.Totems.Replacements(limit, now, ordinaryLimit, ballista, group, bonusSlots, effectCap))
             if (t.DiedAt is null)
                 (skip ??= []).Add(new(t.At.X, t.At.Y, t.BodySize));
         if (skip is null) return blockers;
@@ -382,7 +388,8 @@ public static partial class Game
 
     static async Task<uint?> CreateTotems(Player player,
         ushort skillId, int effect, int gemLevel, MonsterCatalog.Variety variety, (int X, int Y) at, Func<bool>? current,
-        Func<Task<bool>>? finishPlacement, int count, int? formationRadius = null)
+        Func<Task<bool>>? finishPlacement, int count, int? formationRadius = null,
+        IReadOnlyList<(int X, int Y)>? spots = null)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return null;
         var stats = SupportedStats(player, skillId);
@@ -422,6 +429,7 @@ public static partial class Game
         var playerStats = CharacterPlayerStats(player);
         bool SingleTotem() => GolemStat(playerStats, Stat.Maximum1TotemAtATime) != 0;
         int? SharedOrdinaryLimit() => SingleTotem() ? null : OrdinaryTotemLimit(playerStats);
+        int? perEffectLimit = playerStats.GetValueOrDefault(Stat.Maximum2OfSameTotem) != 0 ? 2 : null;
         bool ballista = BallistaEffect(player, effect) && GolemStat(own, Stat.IsRangedAttackTotem) != 0;
         bool spellTotem = (SpellTotemEffect(player, effect) || ballista || NativeProjectileTotem(player, effect)
             || SkillsFor(player).EffectId(effect) == VaalAncestralWarchiefEffect) && IsTotemSkill(player, skillId);
@@ -471,7 +479,8 @@ public static partial class Game
             int ordinary = OrdinaryTotemLimit(playerStats);
             bool singleTotem = SingleTotem();
             var blockers = TotemPlacementBlockers(player, objectId, ballista, placementGroup,
-                BonusSlots(ordinary, singleTotem), limit, singleTotem ? null : ordinary, now);
+                BonusSlots(ordinary, singleTotem), limit, singleTotem ? null : ordinary, now,
+                perEffectLimit is int cap ? (effect, cap) : null);
             if (formationRadius is int radius)
             {
                 int slots = Math.Min(count, limit);
@@ -530,7 +539,10 @@ public static partial class Game
             if (formationRadius is not null) FormationTargets.Add(placed, new(requested));
             BindFocusedBallista(player, placed);
             if (flamewood is not null) FlamewoodTotems.Add(placed, flamewood with { });
-            var replaced = player.Totems.Place(placed, limit, now, singleTotem ? null : ordinaryLimit);
+            if (CastingMasterDistiller(player, skillId) is { } distiller) TotemDistillers.Add(placed, distiller);
+            var replaced = player.Totems.Place(placed, limit, now, singleTotem ? null : ordinaryLimit, perEffectLimit);
+            if (replaced.Count == 0 && playerStats.GetValueOrDefault(Stat.TotemsNearbyEnemiesDamageTakenPlusPct) != 0)
+                PresentNearby(player);
             // The owner's minion roster lists a placed totem, as the official servers do; the client's totem counter counts
             // these. Written where the totem enters its state, so a cancelled placement never lists one, and in the same
             // batch as the removal of a replaced one (TotemRecords).
@@ -600,10 +612,15 @@ public static partial class Game
                 objectStats.Add((Stat.ActionSpeedCannotBeReducedBelowBase, 1));
             if (TotemCannotBeStunned(stats))
                 objectStats.Add((Stat.BaseCannotBeStunned, 1));
-            for (int i = 0; i < Math.Min(count, limit); i++)
+            int toPlace = Math.Min(count, limit);
+            for (int i = 0; i < toPlace; i++)
             {
                 uint objectId = player.TakeObjectId();
-                place = requested;
+                // A caller-supplied spot per totem when placing multiple; a single totem starts at the aimed point.
+                place = toPlace > 1 && spots is { Count: var n } && i < n
+                    ? (Math.Clamp(spots[i].X, 0, Math.Max(0, player.Layout.GridW - 1)),
+                        Math.Clamp(spots[i].Y, 0, Math.Max(0, player.Layout.GridH - 1)))
+                    : requested;
                 if (ClearPosition(objectId) is not { } point) continue;
                 place = point;
                 var blob = new MonsterObject(place.X, place.Y, life, variety.ComponentsOrBase, StateMachine: variety.StateMachine,
@@ -682,6 +699,19 @@ public static partial class Game
         return GolemStat(own.Stats, Stat.Summon2Totems) != 0
             || own.Supports.Any(s => s.Effect.Id is "SupportMultipleTotems" or "SupportMultipleTotemsRoyale")
             || Random.Shared.Next(100) < GolemStat(SupportedStats(player, skillId), Stat.ChanceToSummonTwoTotemsPct);
+    }
+
+    /// <summary>Where one use's totems stand: side by side across the line from the caster to the aimed point, centred
+    /// on that point, a body and a gap apart. The spacing is the server's own; the client is not told a formation.</summary>
+    public static (int X, int Y)[] TotemSpots((int X, int Y) from, (int X, int Y) at, int count, int objectSize)
+    {
+        if (count <= 1) return [at];
+        double dx = at.X - from.X, dy = at.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy);
+        // Across the cast line; a totem placed on the caster's own cell has none, so the row lies along X.
+        var (acrossX, acrossY) = length < 1 ? (1d, 0d) : (-dy / length, dx / length);
+        double step = Math.Max(6, objectSize * 2 + 2);
+        return [.. Enumerable.Range(0, count).Select(i => (i - (count - 1) / 2d) * step)
+            .Select(offset => ((int)Math.Round(at.X + acrossX * offset), (int)Math.Round(at.Y + acrossY * offset)))];
     }
 
     static bool TotemSummonedLocked(Player player, (int X, int Y) at, double now,
@@ -983,6 +1013,7 @@ public static partial class Game
             double at = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
             if (session.Active && ReferenceEquals(lifetime, CombatLifetime) && !player.Closed && totem.Alive(at))
             {
+                using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
                 var centre = ownerCentred ? player.Walk.Position(at) : totem.At;
                 TotemNovaLocked(player, session, totem, centre, strike.Radius, sequence);
             }
@@ -1051,6 +1082,7 @@ public static partial class Game
         uint hexblastTarget = 0, double? ailmentDamageMore = null,
         IReadOnlyList<KeyValuePair<uint, SpawnedMonster>>? selected = null)
     {
+        using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
         var skill = capturedGem ?? SupportedSkill(player, totem.SkillId);
         uint? sourceLife = SkillsFor(player).EffectId(skill.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect ? totem.MaxLife : null;
         if (SupportedHitInputsFor(player, totem.SkillId, area: true, totem: true,
@@ -1066,9 +1098,9 @@ public static partial class Game
         var accuracy = attack ? SupportedAccuracy(player, totem.SkillId) : default;
         var criticalRoll = sharedCritical ?? CaptureSkillCriticalRoll(player, totem.SkillId);
         var penetration = Penetration.Of(caster, Stats, attack, skill.Stats);
-        var resistance = HitResistMods(caster, skill.Stats);
         var weaponLocal = attack && !SkillsFor(player).RequiresShield(skill.Effect)
             ? HandWeapon(player, AttackHand.Main).LocalSources : null;
+        var resistance = HitResistMods(caster, skill.Stats, weaponLocal);
         var blind = BlindHitInput.Capture(caster, skill.Stats, weaponLocal);
         var ailmentSkillStats = attack ? WithWeaponAilmentStats(skill.Stats, weaponLocal) : skill.Stats;
         var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: !attack,
@@ -1104,17 +1136,19 @@ public static partial class Game
             // EvasionEntropy.ConfirmsCritical, as the projectile path does (Projectiles.cs). A spell always hits, and
             // CannotBeEvaded rolls no hit, so both keep hitChance 100, which ConfirmsCritical passes without a draw.
             int hitChance = 100;
-            if (attack && !accuracy.CannotBeEvaded)
+            var effectiveAccuracy = AccuracyAgainst(player, id, now, accuracy);
+            if (attack && !effectiveAccuracy.CannotBeEvaded)
             {
-                hitChance = AttackHitChanceAt(player, id, m, now, accuracy, caster);
+                hitChance = AttackHitChanceAt(player, id, m, now, effectiveAccuracy, caster, ownerAttack: false);
                 if (!m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) return;
             }
             if (MonsterBlocks(m, AreaRng(player), spell: !attack, now, skill.Stats, attacker: caster)) return;
             var addedPhysical = PoachersAddedPhysical(m, now);
+            var hitInputs = ResolveRandomElementInputs(inputs, AreaRng(player));
             var contactHit = hit;
-            if (!addedPhysical.IsZero)
+            if (!addedPhysical.IsZero || !ReferenceEquals(hitInputs, inputs))
             {
-                contactHit = damageContext.Hit(SupportedHitFrom(inputs, suppress: false, addedPhysical: addedPhysical));
+                contactHit = damageContext.Hit(SupportedHitFrom(hitInputs, suppress: false, addedPhysical: addedPhysical));
                 if (damageMore != 1) contactHit = contactHit.Scale(damageMore);
             }
             var rolled = WithConditionalSupportDamageLocked(player, skill.Stats, attack, m,
@@ -1129,7 +1163,8 @@ public static partial class Game
             bool crit = RollCriticalStrike(player, chance, skill.Stats, attack, skillRoll: criticalRoll, playerStats: caster)
                 && (!attack || EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom));
             rolled = hitRolls.Against(m, now).ForCriticalStrike(crit, caster, skill.Stats).ApplyDamageMultiplier(rolled, AreaRng(player));
-            var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, crit, attack, now, resistance, penetration,
+            var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, crit, attack, now, resistance,
+                PenetrationAgainst(player, id, now, penetration),
                 hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player));
             int sourceMultiplier = crit ? SupportedCriticalMultiplier(player, totem.SkillId) : 100;
             if (crit) damage = DamageModel.CriticalDamage(damage, CriticalMultiplierOn(m, sourceMultiplier, now, caster, skill.Stats));
@@ -1139,7 +1174,7 @@ public static partial class Game
             {
                 var settings = WithRingImpaleDuration(ImpaleStats.From(caster, Stats, attack: false, skill.Stats, critical: crit), caster);
                 damage = WithImpaleHitLocked(player, m, damage, rolled, crit,
-                    sourceMultiplier + FullLifeCriticalMultiplier(m, caster, skill.Stats), settings).Damage;
+                    sourceMultiplier + LifeCriticalMultiplier(m, caster, skill.Stats), settings).Damage;
             }
             if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: totem.At) is not { } accepted) return;
             if (bloodDebuff is not null) ApplyBloodSpellLocked(player.Area, id, m, bloodDebuff, now);
@@ -1165,8 +1200,11 @@ public static partial class Game
                     extraShockChance: extraShockChance, cascadeBurst: cascade?.Burst ?? CascadeBurst.None,
                     who: CombatActors.Totem,
                     decay: new(DecayActor.Totem, totem.Id));
-                if (specificAilments && (crit ? ignite.CriticalMax : ignite.Max) > 0)
-                    foreach (var packet in IgniteOnHitLocked(player, id, m, RepeatAilment(ignite, ailmentMore),
+                var hitIgnite = specificAilments && !ReferenceEquals(hitInputs, inputs)
+                    ? SupportedIgnite(player, totem.SkillId, spell: !attack, caster, capturedInputs: hitInputs)
+                    : ignite;
+                if (specificAilments && (crit ? hitIgnite.CriticalMax : hitIgnite.Max) > 0)
+                    foreach (var packet in IgniteOnHitLocked(player, id, m, RepeatAilment(hitIgnite, ailmentMore),
                         crit, now, playerIgnite: false) ?? [])
                         session.World(id, packet);
             }

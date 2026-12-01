@@ -975,6 +975,37 @@ public static class MemoryTears
     {
         if (state.Completed) return;
         state.Completed = true;
+        if (state.EagonId != 0 && player.TalkingTo == state.EagonId)
+        {
+            player.TalkingTo = 0;
+            player.InNpcTalk = false;
+            await Send(player, InstanceNpcs.Talk(0), "0x0084 close EagonFragmentedMemory dialogue");
+        }
+        if (state.EagonId != 0 && global::Game.Npcs.Find(EagonFragmentedMemoryPath) is { Components: { } eagonComponents } eagon)
+        {
+            int smIdx = eagonComponents.ToList().IndexOf("StateMachine");
+            if (smIdx >= 0)
+            {
+                var sm = (eagon.StateMachine ?? new StateMachineData([0], 0, ["disappear"])).Set("disappear", 1);
+                var previous = Program.ViewOf.Value;
+                Program.ViewOf.Value = player;
+                try
+                {
+                    await global::Game.SendWorldRecord(player, state.EagonId,
+                        InstanceEntities.StateMachineUpdate(state.EagonId, (byte)smIdx, sm),
+                        $"0x02bc EagonFragmentedMemory 0x{state.EagonId:x} disappear=1");
+                }
+                finally { Program.ViewOf.Value = previous; }
+            }
+        }
+        if (state.ZanaId != 0 && QuestObjectTypes.Find(ZanaFragmentedMemoryPath) is { } zanaInfo)
+        {
+            int smIdx = zanaInfo.Components.ToList().IndexOf("StateMachine");
+            if (smIdx >= 0)
+                await global::Game.SendWorldRecord(player, state.ZanaId,
+                    InstanceEntities.StateMachineUpdate(state.ZanaId, (byte)smIdx, new StateMachineData([1], 0, ["disappear"])),
+                    $"0x02bc ZanaFragmentedMemory 0x{state.ZanaId:x} disappear=1");
+        }
         await SetQuestFlags(player, [QfWitnessZana3_2]);
         var unlockLqfs = new[] { LqfAtlasDestructionHasBegun, LqfDestroyingAtlas1, LqfDestroyingAtlas2 }
             .Where(f => !player.Character.LeagueQuestFlags.Contains(f)).ToList();

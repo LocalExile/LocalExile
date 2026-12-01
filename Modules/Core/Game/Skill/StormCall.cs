@@ -50,14 +50,16 @@ public static partial class Game
     {
         var stats = GolemData.Skill(catalog, effect, level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
-        if (Get(Stat.BaseSkillEffectDuration) <= 0) return null;
+        int duration = Get(Stat.BaseSkillEffectDuration);
+        if (duration <= 0 && catalog.EffectId(effect) == "WbFrostCall") duration = 1500;
+        if (duration <= 0) return null;
         var (loop, impact) = StormCallArt(Get(Stat.SkillArtVariation));
-        return new(SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), _ => 0, Get), loop, impact,
+        return new(SkillDurationModifiers.Seconds(duration, _ => 0, Get), loop, impact,
             StormCallImpactArtSeconds, StrikesTogether: true);
     }
 
     sealed record StormCallUse(SkillCriticalRoll? Critical, SacrificeUse Sacrifice, double DamageMore, IntensityCast? Intensity,
-        double DotMore, double BeidatMore);
+        double DotMore, double BeidatMore, MasterDistillerCast? Distiller = null, bool AllowDead = false);
     internal sealed record PlacedStormCallUse(PlacedAreaHit Placement, Func<bool> Current, string? Loop, string? Impact);
 
     public static async Task PlaceStormCall(Player player,
@@ -77,21 +79,21 @@ public static partial class Game
 
     static async Task TriggerStormCall(Player player, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
-        (int X, int Y)? origin, SkillCriticalRoll critical, SacrificeUse sacrifice, Func<bool> current)
+        (int X, int Y)? origin, SkillCriticalRoll critical, SacrificeUse sacrifice, Func<bool> current, bool allowDead = false)
     {
         if (!current()) return;
         var from = origin ?? player.Walk.Position(AreaTime(player));
         var areas = SpellCascadeAreas(player, gem.Effect, SupportedSkill(player, skillId).Stats, from, aim);
-        await PlaceStormCallMarker(player, skillId, gem, aim, 0, critical, sacrifice, 1, current);
+        await PlaceStormCallMarker(player, skillId, gem, aim, 0, critical, sacrifice, 1, current, allowDead);
         foreach (var area in areas)
-            await PlaceStormCallMarker(player, skillId, gem, area, 0, critical, sacrifice, 1, current);
+            await PlaceStormCallMarker(player, skillId, gem, area, 0, critical, sacrifice, 1, current, allowDead);
     }
 
     static async Task PlaceStormCallMarker(Player player, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) at, int repeat,
-        SkillCriticalRoll? criticalRoll, SacrificeUse sacrifice, double damageMore, Func<bool> current)
+        SkillCriticalRoll? criticalRoll, SacrificeUse sacrifice, double damageMore, Func<bool> current, bool allowDead = false)
     {
-        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || !current()) return;
+        if (player.Closed || player.LeavingArea || (!allowDead && player.PlayerLife == 0) || !current()) return;
         var own = SupportedSkill(player, skillId).Stats;
         var playerStats = CharacterPlayerStats(player);
         int Own(uint k) => own.GetValueOrDefault(k);
@@ -103,9 +105,10 @@ public static partial class Game
         if (!current() || !sacrifice.Current) return;
         double now = AreaTime(player);
         var intensity = CastingIntensity(player, skillId);
+        var distiller = CastingMasterDistiller(player, skillId);
         marker = new(player.TakeObjectId(), skillId, at, now + duration, repeat, player.ProjectileEpoch,
             sacrifice.AddedChaos(), new StormCallUse(criticalRoll, sacrifice, damageMore, intensity, GhorrDotMore(player, skillId),
-                CastingBeidatSpell(player, skillId)?.More ?? 1));
+                CastingBeidatSpell(player, skillId)?.More ?? 1, distiller, allowDead));
         var markers = player.StormCall;
         lock (markers) markers.Place(marker);
         intensity?.Complete();
@@ -181,12 +184,13 @@ public static partial class Game
         if (removeMarker) await Send(player, InstanceProtocol.RemoveObject(marker.Object), null);
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == marker.Skill);
         if (marker.Use is not StormCallUse use || !use.Sacrifice.Current || gem.Name is null
-            || !IsStormCall(SkillsFor(player).EffectId(gem.Effect)) || player.PlayerLife == 0)
+            || !IsStormCall(SkillsFor(player).EffectId(gem.Effect)) || (!use.AllowDead && player.PlayerLife == 0))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} storm call marker 0x{marker.Object:x} strikes nothing (gem gone or player dead)");
             return;
         }
         using var intensity = use.Intensity is { } cast ? new IntensityScope(cast) : null;
+        using var distiller = use.Distiller is { } distillerCast ? new MasterDistillerScope(distillerCast) : null;
         var source = SupportedSkill(player, marker.Skill);
         int radius = SkillRadius(player, source.Stats, spell: true, gem.Effect);
         var (_, impact, _) = StormCallArt(player, gem.Gem);
@@ -206,7 +210,7 @@ public static partial class Game
             });
         }
 
-        bool Current() => !player.Closed && !player.LeavingArea && player.ProjectileEpoch == marker.Epoch && player.PlayerLife > 0;
+        bool Current() => !player.Closed && !player.LeavingArea && player.ProjectileEpoch == marker.Epoch && (use.AllowDead || player.PlayerLife > 0);
         await AreaSkillHitForUse(null, player, marker.Skill, gem, marker.At, marker.At, immediate: true,
             criticalRoll: use.Critical, repeat: marker.Repeat, sacrifice: use.Sacrifice, damageMore: use.DamageMore,
             triggeredCurrent: Current, hitAndAilmentMore: use.BeidatMore);
@@ -291,7 +295,7 @@ public static partial class Game
             long Get(uint stat) => (long)Own(stat) + Caster(stat);
             double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), Caster, Own,
                 SkillDurationModifiers.Kinds.Secondary);
-            double increased = Get(Stat.DamagePlusPct) + Get(Stat.PhysicalDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
+            double increased = Get(Stat.DamagePlusPct) + Get(Stat.OnWeaponGlobalDamagePlusPct) + Get(Stat.PhysicalDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
                 + Get(Stat.DamageOverTimePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct);
             if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
                 increased += DamageStats.SpellIncrease(s => ActorScale.Saturate(Get(s)));

@@ -12,7 +12,8 @@ public static partial class Game
         internal void ScheduleTimedAreaSpell(
             (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             (int X, int Y) aim, uint target, double windup, ushort sequence, Func<bool> commit,
-            SkillCriticalRoll? critical, SacrificeUse sacrifice, double more, int repeat, (int X, int Y)? origin = null)
+            SkillCriticalRoll? critical, SacrificeUse sacrifice, double more, int repeat, (int X, int Y)? origin = null,
+            bool allowDead = false)
         {
             var intensity = CastingIntensity(Player, gem.Id);
             double beidatMore = CastingBeidatSpell(Player, gem.Id)?.More ?? 1;
@@ -20,7 +21,7 @@ public static partial class Game
             string? effect = SkillsFor(Player).EffectId(gem.Effect);
             var lifetime = CombatLifetime;
             var sourceLifetime = CaptureGemSourceLifetimeLocked(Player, gem.Id, gem.Effect);
-            bool Current() => Active && ReferenceEquals(lifetime, CombatLifetime) && Player.PlayerLife > 0
+            bool Current() => Active && ReferenceEquals(lifetime, CombatLifetime) && (allowDead || Player.PlayerLife > 0)
                 && sourceLifetime is not null && Player.GemSourceLifetimes.IsCurrent(sourceLifetime)
                 && sacrifice.Current && SameTriggerSource(source, SupportedSkill(Player, gem.Id));
             long release = Math.Max(Runtime.Now, ProjectileRuntime.Time(AreaTime(Player))) + ProjectileRuntime.Time(windup);
@@ -150,13 +151,10 @@ public static partial class Game
                 int limit = vaal ? 22 : chaining ? DetonateDeadChainLimit : effect == "DetonateDead"
                     ? DetonateDeadCorpseCount(source.Stats, CharacterPlayerStats(Player)) : 1;
                 int radius = SkillRadius(Player, source.Stats, spell: true, gem.Effect);
-                bool Usable(SpawnedMonster m) => IsCorpse(m) && m.Hostile && !m.Ailments.Shattered
-                    && (!scavenging || !m.CreatedAsCorpse);
-
                 // An explicit target is tied to that corpse. A removed corpse cannot redirect a paid cast.
                 if (target != 0)
                 {
-                    if (Player.Area.Monsters.TryGetValue(target, out var direct) && Usable(direct))
+                    if (Player.Area.Monsters.TryGetValue(target, out var direct) && DetonateDeadUsable(direct, effect))
                         Detonate(new(target, direct), now, 0);
                 }
                 else
@@ -164,7 +162,7 @@ public static partial class Game
 
                 void DetonateNearest(double at, int index)
                 {
-                    var next = PlacedSpellCorpses(aim, PlacedCorpseSearchRadius, at).FirstOrDefault(entry => Usable(entry.Value));
+                    var next = PlacedSpellCorpses(aim, PlacedCorpseSearchRadius, at).FirstOrDefault(entry => DetonateDeadUsable(entry.Value, effect));
                     if (next.Value is not null) Detonate(next, at, index);
                 }
 

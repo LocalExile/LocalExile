@@ -296,6 +296,7 @@ public static partial class Game
 
         if (distance > attack.Range + LivingCollision.Size(comp.Monster))
         {
+            if (MonsterImmobile(enemy)) return false;
             double factor = distance > 0 ? Math.Max(1, attack.Range - 1) / distance : 0;
             var aim = ((int)Math.Round(to.X + (here.X - to.X) * factor), (int)Math.Round(to.Y + (here.Y - to.Y) * factor));
             if (enemy.LastTarget is { } old && (Dist(old, to) < 5 || Dist(old, aim) < 5) && now < enemy.Walk.ArrivesAt) return true;
@@ -333,6 +334,7 @@ public static partial class Game
             || !CompanionAliveInArea(player, hit.Target))
             return null;
         double now = LockstepOrderStart(player, AreaTime(player));
+        if (!MonsterSummonMayAct(player, hit.Monster, now)) return null;
         var from = hit.Monster.Walk.Position(now);
         var to = hit.Target.Monster.Walk.Position(now);
         hit.Started = true;
@@ -349,7 +351,8 @@ public static partial class Game
         foreach (var hit in list.ToArray())
         {
             if (player.Area.Monsters.GetValueOrDefault(hit.Enemy) != hit.Monster || hit.Monster.Dead
-                || hit.Monster.ActionGeneration != hit.Generation || !CompanionAliveInArea(player, hit.Target))
+                || hit.Monster.ActionGeneration != hit.Generation || !CompanionAliveInArea(player, hit.Target)
+                || !MonsterSummonMayAct(player, hit.Monster, now))
             {
                 list.Remove(hit);
                 if (hit.Monster.ActionGeneration == hit.Generation && double.IsPositiveInfinity(hit.Monster.BusyUntil))
@@ -410,9 +413,9 @@ public static partial class Game
             }
             return false;
         }
-        var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, random).Roll(random),
+        var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, random, !attack.Spell && !attack.Secondary).Roll(random),
             m.Life, m.MaxLife, random, out bool critical, now: now,
-            cannotCrit: VaalOversoul.CannotCrit(source, attack), additionalCritical: BrittleCriticalChance(m, now))
+            cannotCrit: MonsterAttackCannotCrit(player, source, attack), additionalCritical: BrittleCriticalChance(m, now))
             .Scale(SappedDamageFactor(source, now) * SigilEnemyDamageFactor(player, source, now));
         double total = 0;
         var mitigated = DamagePacket.Empty;
@@ -463,6 +466,7 @@ public static partial class Game
                 player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
             }
         }
+        EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
         var from = source.Walk.Position(now);
         var to = m.Walk.Position(now);
         player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionHit(attacker, 0xffff, comp.EntityId,
@@ -493,9 +497,17 @@ public static partial class Game
     public static long LinkBuffEffectPercentForCompanion(Player player, ActiveCompanion companion,
         IReadOnlyDictionary<uint, int> casterStats)
     {
+        double now = AreaTime(player);
+        return LinkBuffEffectPercentForCompanion(player, companion, casterStats, ActiveCompanionLink(player, companion.EntityId, now), now);
+    }
+
+    static long LinkBuffEffectPercentForCompanion(Player player, ActiveCompanion companion,
+        IReadOnlyDictionary<uint, int> casterStats, LinkSkills.Link? link, double now)
+    {
         long effect = 100L
             + casterStats.GetValueOrDefault(Stat.LinkSkillBuffEffectPlusPct)
             + companion.Monster.Effects[Stat.LinkBuffEffectOnSelfPlusPct];
+        if (link is not null) effect += LinkTimingEffectIncrease(player, link, casterStats, now);
         if (companion.IsPermanent
             && casterStats.GetValueOrDefault(Stat.LightRadiusAdditiveModifiersApplyToBuffEffectOfLinkSkillsIfLinkTargetIsYourPermanentMercenary) != 0)
             effect += AdditiveLightRadiusPct(player, casterStats);
@@ -525,7 +537,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> casterStats, double now)
     {
         if (ActiveCompanionLink(player, companion.EntityId, now) is not { } link) return default;
-        long effect = LinkBuffEffectPercentForCompanion(player, companion, casterStats);
+        long effect = LinkBuffEffectPercentForCompanion(player, companion, casterStats, link, now);
         if (link.EffectId == "DestructiveLink")
             return new(MainHandCrit: player.Pools.AttackCriticalStrikeChance,
                 CritMultiplier: ScaledLinkStat(link, Stat.CriticalLinkGrantsBaseCriticalStrikeMultiplierPlus, effect),
@@ -545,7 +557,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> casterStats, double now)
     {
         if (ActiveCompanionLink(player, companion.EntityId, now) is not { } link) return new();
-        long effect = LinkBuffEffectPercentForCompanion(player, companion, casterStats);
+        long effect = LinkBuffEffectPercentForCompanion(player, companion, casterStats, link, now);
         if (link.EffectId == "SoulLink")
             return new(
                 DamageTakenFactor: SoulLinkDamageTaken(link, effect),

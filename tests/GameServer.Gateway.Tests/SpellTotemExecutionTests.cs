@@ -312,7 +312,13 @@ public sealed class SpellTotemExecutionTests
         });
 
     [Fact]
-    public async Task Crab_totem_support_scales_direct_skill_dots_and_decay()
+    public async Task Crab_totem_support_scales_hits_ailments_skill_dots_and_decay_once()
+    {
+        CheckCrabTotemFireballHitAndIgnite();
+        await CheckCrabTotemSkillDotsAndDecay();
+    }
+
+    static async Task CheckCrabTotemSkillDotsAndDecay()
     {
         string path = Path.Combine(Path.GetTempPath(), $"crab-totem-dot-{Guid.NewGuid():N}.db");
         var previous = Program.GameLogicOrNull;
@@ -322,7 +328,8 @@ public sealed class SpellTotemExecutionTests
         var player = PlayerOf("CrabTotemDot");
         using var wire = new Wire();
         player.Connection.Session = new("test", wire.Stream, wire.Ciphers);
-        var session = Game.ProjectilesFor(player);
+        var session = new Game.ProjectileSession(player);
+        player.ProjectileRuntimeState = session;
         var clock = new FixedClock();
         var previousAreaContext = Game.AreaUpdateContext.Value;
         Game.AreaUpdateContext.Value = new(lifetime, clock);
@@ -409,7 +416,7 @@ public sealed class SpellTotemExecutionTests
                 long releaseAt = ProjectileRuntime.Time(totem.NextCast);
                 clock.At = totem.NextCast;
                 session.AdvanceTo(releaseAt + 1);
-                double afterHit = Game.AreaTime(player);
+                double afterHit = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
                 long lifeAfterHit = target.Life;
                 double decayDps = target.Decay.StrongestDamagePerSecond(afterHit);
                 clock.At = afterHit + 0.5;
@@ -430,6 +437,45 @@ public sealed class SpellTotemExecutionTests
             session.Invalidate(); player.Closed = true; lifetime.Stop(_ => { }); Game.CombatLifetime = previousLifetime;
             PlayerInventories.Forget(player.Character.Name!); Program.SetGameLogic(previous!); TestEnvironment.ReleaseSaves(path);
         }
+    }
+
+    static void CheckCrabTotemFireballHitAndIgnite()
+    {
+        using var battle = new ArrowRainAndMirageTests.Battle("Fireball");
+        var player = battle.Player;
+        var items = Game.ItemsOf(player);
+        var starter = Assert.Single(items.EquipmentSnapshot());
+        items.Remove(PlayerInventories.Weapon1, starter.Item.Id);
+        var staff = Game.UniquesFor(player).Create("The Crustacean's Call", new Random(289))! with
+        { Sockets = starter.Item.Item.Sockets, Links = starter.Item.Item.Links };
+        var crabMod = Program.Items.Mods.ById("SupportedByCrabTotemSupportUnique__1")!;
+        Assert.Contains(staff.Mods, mod => mod.Hash == crabMod.Hash);
+
+        ProjectileOffense Capture(Item host, bool crab)
+        {
+            var equipped = items.Add(PlayerInventories.Weapon1, 0, 0, host)!;
+            var gem = Assert.Single(Game.GemSkillEffects(player));
+            var supported = Game.SupportedSkill(player, gem.Id);
+            Assert.Equal(crab ? -50 : 0, supported.Stats.GetValueOrDefault(Stat.SupportCrabTotemDamagePlusPctFinal));
+            var totem = new TotemState.Totem(777, gem.Id, (100, 100), 100, 100, null)
+            { Effect = gem.Effect, SourceGem = gem.Gem, SourceHost = supported.Host, SourceItem = supported.SourceGem };
+            var use = Game.CaptureGemProjectile(player, battle.Session, gem.Id, gem, (120, 100), new(0), totem: totem);
+            var shot = Assert.IsType<ProjectileOffense>(use.Payload);
+            Assert.Equal(totem.Id, use.Emitter.Id);
+            items.Remove(PlayerInventories.Weapon1, equipped.Id);
+            return shot;
+        }
+
+        var ordinary = Capture(staff with { Mods = [.. staff.Mods.Where(mod => mod.Hash != crabMod.Hash)] }, false);
+        var crab = Capture(staff, true);
+        var ordinaryFire = ordinary.Hit[DamageType.Fire];
+        var crabFire = crab.Hit[DamageType.Fire];
+        Assert.True(ordinaryFire.Min > 0);
+        Assert.Equal(ordinaryFire.Min / 2, crabFire.Min, 8);
+        Assert.Equal(ordinaryFire.Max / 2, crabFire.Max, 8);
+        Assert.True(ordinary.Ignite.Min > 0);
+        Assert.InRange(crab.Ignite.Min, ordinary.Ignite.Min / 2 - 1d / 60, ordinary.Ignite.Min / 2 + 1d / 60);
+        Assert.InRange(crab.Ignite.Max, ordinary.Ignite.Max / 2 - 1d / 60, ordinary.Ignite.Max / 2 + 1d / 60);
     }
 
     sealed class FixedClock : IPlayerUpdateSchedule

@@ -12,7 +12,13 @@ public static class Flasks
     public sealed record Flask(int LifePerUse, int ManaPerUse, double Seconds, int ChargesPerUse, int MaxCharges);
 
     /// <summary>The flask after a use, or null when it has fewer charges than a use needs.</summary>
-    public static Item? Spend(Item flask, Flask f) => flask.Charges < f.ChargesPerUse ? null : flask with { Charges = flask.Charges - f.ChargesPerUse };
+    public static Item? Spend(Item flask, Flask f) => Spend(flask, f, consumeCharges: true);
+
+    /// <summary>The flask after a use (unchanged when <paramref name="consumeCharges"/> is false), or null when it has
+    /// fewer charges than a use needs.</summary>
+    public static Item? Spend(Item flask, Flask f, bool consumeCharges) =>
+        flask.Charges < f.ChargesPerUse ? null
+        : consumeCharges ? flask with { Charges = flask.Charges - f.ChargesPerUse } : flask;
 
     /// <summary>Gives each flask in the flask bar (life, mana and utility: <see cref="ItemCatalog.FlaskChargesOf"/>) up to
     /// <paramref name="charges"/> charges, up to its maximum with its mods (<see cref="FlaskCharges.Of"/>), saved now or, with <paramref name="saveNow"/> false, with the next save
@@ -31,7 +37,13 @@ public static class Flasks
 
     /// <summary>Recovery flasks need room in at least one pool they restore. Mana's cap excludes reservations.</summary>
     public static bool CanRecover(Flask f, uint life, uint maxLife, uint mana, uint unreservedMana) =>
-        (f.LifePerUse > 0 && life < maxLife) || (f.ManaPerUse > 0 && mana < unreservedMana);
+        CanRecover(f, life, maxLife, mana, unreservedMana, lifeStaysAtFull: false, manaStaysAtFull: false);
+
+    /// <summary>Recovery flasks need room in at least one pool they restore, unless that pool's flask effect stays at full. Mana's cap excludes reservations.</summary>
+    public static bool CanRecover(Flask f, uint life, uint maxLife, uint mana, uint unreservedMana,
+        bool lifeStaysAtFull, bool manaStaysAtFull) =>
+        (f.LifePerUse > 0 && (life < maxLife || lifeStaysAtFull))
+        || (f.ManaPerUse > 0 && (mana < unreservedMana || manaStaysAtFull));
 
     /// <summary>The flask with <paramref name="charges"/> more, up to its maximum.</summary>
     public static Item Gain(Item flask, Flask f, int charges) =>
@@ -53,17 +65,20 @@ public static class Flasks
     /// Give each resource its own existing recovery queue, native buff and remaining duration. Its companion continues
     /// after one resource fills or expires. Legacy/manual Use records retain their shared Seconds fallback.</summary>
     public static List<Effect> RecoveryEffects(FlaskRecovery.Use use, byte slot, double now, Func<ushort> nextBuff,
-        ushort lifeBuffRow, ushort manaBuffRow)
+        ushort lifeBuffRow, ushort manaBuffRow) => RecoveryEffects(use, slot, now, nextBuff, lifeBuffRow, manaBuffRow, 0);
+
+    public static List<Effect> RecoveryEffects(FlaskRecovery.Use use, byte slot, double now, Func<ushort> nextBuff,
+        ushort lifeBuffRow, ushort manaBuffRow, uint itemId)
     {
         var effects = new List<Effect>();
         bool hybrid = use.Life > 0 && use.Mana + use.ManaAtEnd > 0;
         double lifeSeconds = use.LifeSeconds ?? use.Seconds, manaSeconds = use.ManaSeconds ?? use.Seconds;
         if (use.Life > 0 && lifeSeconds > 0)
             effects.Add(new(slot, nextBuff(), lifeBuffRow, use.Life / lifeSeconds, 0, now, now + lifeSeconds,
-                LifeStays: use.LifeStaysAtFull, NoQueue: hybrid ? use.LifeStaysAtFull : use.NoQueue));
+                LifeStays: use.LifeStaysAtFull, NoQueue: hybrid ? use.LifeStaysAtFull : use.NoQueue) { ItemId = itemId });
         if (use.Mana + use.ManaAtEnd > 0 && manaSeconds > 0)
             effects.Add(new(slot, nextBuff(), manaBuffRow, 0, use.Mana / manaSeconds, now, now + manaSeconds,
-                use.ManaAtEnd, ManaStays: use.ManaStaysAtFull, NoQueue: hybrid ? use.ManaStaysAtFull : use.NoQueue));
+                use.ManaAtEnd, ManaStays: use.ManaStaysAtFull, NoQueue: hybrid ? use.ManaStaysAtFull : use.NoQueue) { ItemId = itemId });
         return effects;
     }
 
@@ -77,6 +92,7 @@ public static class Flasks
     {
         // An accepted recipient snapshot, independent of the Game assembly that admitted the paid use.
         public bool CopyManaToLife { get; set; }
+        public uint ItemId { get; init; }
         public int RecoverLifeAtEndPct { get; init; }
         public bool RestoresMana => ManaPerSecond > 0 || ManaAtEnd > 0;
 
@@ -129,9 +145,39 @@ public static class Flasks
             get { lock (_lock) return AnyManaLocked(); }
         }
 
+        /// <summary>Whether this item's recovery actually applies now, rather than waiting behind another flask.</summary>
+        public bool IsActive(uint itemId, double now)
+        {
+            lock (_lock)
+            {
+                Running? life = null, mana = null;
+                foreach (var entry in _running)
+                {
+                    if (entry.Remaining <= Done || entry.Effect.Started > now + Done) continue;
+                    switch (entry.Effect.Queue)
+                    {
+                        case 0 when entry.Effect.ItemId == itemId: return true;
+                        case 1 when First(entry, life): life = entry; break;
+                        case 2 when First(entry, mana): mana = entry; break;
+                    }
+                }
+                return life?.Effect.ItemId == itemId || mana?.Effect.ItemId == itemId;
+            }
+
+            static bool First(Running entry, Running? first) => first is null || entry.Effect.Rate > first.Effect.Rate
+                || entry.Effect.Rate == first.Effect.Rate && entry.Effect.Started < first.Effect.Started;
+        }
+
         bool AnyManaLocked() => _running.Any(r => r.Remaining > Done && r.Effect.RestoresMana);
 
-        /// <summary><see cref="Any"/> or <see cref="AnyMana"/> changed. Called outside the lock.</summary>
+        public bool AnyLife
+        {
+            get { lock (_lock) return AnyLifeLocked(); }
+        }
+
+        bool AnyLifeLocked() => _running.Any(r => r.Remaining > Done && r.Effect.LifePerSecond > 0 && r.Effect.BuffRow != 0);
+
+        /// <summary>A running recovery flask category changed. Called outside the lock.</summary>
         public Action? AnyChanged;
 
         T Changing<T>(Func<T> change)
@@ -140,9 +186,9 @@ public static class Flasks
             T result;
             lock (_lock)
             {
-                bool before = _running.Count > 0, hadMana = AnyManaLocked();
+                bool before = _running.Count > 0, hadMana = AnyManaLocked(), hadLife = AnyLifeLocked();
                 result = change();
-                changed = before != (_running.Count > 0) || hadMana != AnyManaLocked();
+                changed = before != (_running.Count > 0) || hadMana != AnyManaLocked() || hadLife != AnyLifeLocked();
             }
             if (changed) AnyChanged?.Invoke();
             return result;

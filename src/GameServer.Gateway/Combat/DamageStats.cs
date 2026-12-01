@@ -21,14 +21,21 @@ public static class DamageStats
         get(Stat.DamagePlusPctFinalPerHeraldSkillAffectingYou) is var perHerald and not 0
             ? Math.Max(0, 1 + perHerald * (double)get(Stat.NumberOfActiveHeralds) / 100) : 1;
 
-    public static double SkillDotMore(DamageType type, Func<uint, int> get) =>
-        EssenceSkillDotMore(type, get) * HeraldOfTheHiveMore(get);
+    public static double QuillRainMore(Func<uint, int> get) =>
+        get(Stat.UniqueQuillRainDamagePlusPctFinal) is var quillRainMore and not 0
+            ? Math.Max(0, 1 + quillRainMore / 100d) : 1;
 
+    public static double SkillDotMore(DamageType type, Func<uint, int> get) =>
+        EssenceSkillDotMore(type, get) * HeraldOfTheHiveMore(get) * QuillRainMore(get);
     public static double EssenceSkillDotMore(DamageType type, Func<uint, int> get) =>
         Math.Max(0, 1 + get(Stat.EssenceSupportDamageOverTimePlusPctFinal) / 100d)
         * ((DamageTypes.HistoryOf(type) & DamageTypeHistory.Elemental) != 0
             ? ElementalMore(get(Stat.EssenceSupportElementalDamagePlusPctFinal)) : 1)
         * EssenceLowLifeMore(get);
+
+    /// <summary>Additive global increased damage, including weapon-slot global damage (<c>on_weapon_global_damage_+%</c>).</summary>
+    public static double GlobalDamageIncrease(Func<uint, int> get) =>
+        (double)get(Stat.DamagePlusPct) + get(Stat.OnWeaponGlobalDamagePlusPct);
 
     /// <summary>Additive increased spell damage, including Iron Will's Strength bonus when active.</summary>
     public static double SpellIncrease(Func<uint, int> get) =>
@@ -73,7 +80,7 @@ public static class DamageStats
     /// (<paramref name="wieldingWand"/> and <paramref name="retaliation"/> select Arcane Might's conditional grants).</summary>
     public static double AttackIncrease(Func<uint, int> get, DamageType type, bool melee,
         bool area = false, bool projectile = false, bool wieldingWand = false, bool retaliation = false) =>
-        (double)get(Stat.DamagePlusPct) + get(Stat.AttackDamagePlusPct) + get(Stat.Of($"{type.ToString().ToLowerInvariant()}_damage_+%"))
+        GlobalDamageIncrease(get) + get(Stat.AttackDamagePlusPct) + get(Stat.Of($"{type.ToString().ToLowerInvariant()}_damage_+%"))
         + (DamageTypes.IsElemental(type)
             ? (double)get(Stat.ElementalDamagePlusPct) + get(Stat.ElementalDamageWithAttackSkillsPlusPct)
                 + get(type switch
@@ -113,6 +120,12 @@ public static class DamageStats
         get(Stat.MaximumLife) is > 0 and var life
             ? life * (get(Stat.AddedFireDamageToAttacksEqualToPctMaximumLife) / 100.0) : 0;
 
+    /// <summary>Nightgrip's global added chaos damage equal to % of maximum Ward, shared by attacks and spells.
+    /// Native 3.29.3c FUN_14260d8d0 / FUN_14260eb30 rounds half away from zero to an integer before effectiveness.</summary>
+    public static double WardAddedChaos(Func<uint, int> get) =>
+        get(Stat.GlobalAddedChaosDamagePctOfWard) is > 0 and var pct && get(Stat.Ward) is > 0 and var ward
+            ? ((long)ward * pct + 50) / 100 : 0;
+
     /// <summary>Global "Adds X to Y Damage to Attacks per N Attribute": the minimum and maximum stats, the final
     /// attribute and the size of one group. The groups are read from the client's stat descriptions, not from the stat
     /// ids: the Replica Alberon's Warpath pair is named <c>_per_50_strength</c>, but its description (and PoB's and
@@ -141,6 +154,8 @@ public static class DamageStats
             Stat.AttackMaximumAddedPhysicalDamagePerLevel, Stat.Level, 1),
         (DamageType.Chaos, Stat.MinAttackAddedChaosDamagePer100Mana,
             Stat.MaxAttackAddedChaosDamagePer100Mana, Stat.MaximumMana, 100),
+        (DamageType.Physical, Stat.AttackMinimumAddedPhysicalDamagePer10Rage,
+            Stat.AttackMaximumAddedPhysicalDamagePer10Rage, Stat.EffectiveRageForPerRageEffects, 10),
     ];
 
     public static readonly (DamageType Type, uint Minimum, uint Maximum, uint Attribute, int Per)[]
@@ -217,10 +232,16 @@ public static class DamageStats
             // The charm's "Adds X to Y Physical Damage if you've dealt a Critical Strike Recently" is a global physical
             // added range whose id keeps its condition, so StatConditions leaves it under that id.
             if (type == DamageType.Physical)
+            {
                 range = range.Add(new DamageRange(get(Stat.Of("minimum_added_physical_damage")),
                     get(Stat.Of("maximum_added_physical_damage"))))
                     .Add(new DamageRange(get(Stat.MinimumAddedPhysicalDamageIfHaveCritRecently),
                         get(Stat.MaximumAddedPhysicalDamageIfHaveCritRecently)));
+                if (!spell && get(Stat.CurrentRage) >= 10)
+                    range = range.Add(new DamageRange(
+                        get(Stat.AttackMinimumAddedPhysicalDamageWithAtLeast10Rage),
+                        get(Stat.AttackMaximumAddedPhysicalDamageWithAtLeast10Rage)));
+            }
             range = range.Add(AttributeAdded(get, type, spell));
             if (!spell && type == DamageType.Lightning)
             {
@@ -237,6 +258,11 @@ public static class DamageStats
             {
                 double added = LifeAddedFire(get);
                 range = range.Add(new DamageRange(added, added));
+            }
+            if (type == DamageType.Chaos)
+            {
+                double added = WardAddedChaos(get);
+                if (added > 0) range = range.Add(new DamageRange(added, added));
             }
             hit = hit.Add(type, range.Scale(effectiveness));
         }
@@ -311,6 +337,10 @@ public static class DamageStats
             if (p.From == DamageType.Physical && attack is bool b) Gain(b ? p.AttackGain : p.SpellGain, p.From, p.To);
         }
 
+        if (Get(Stat.ConvertAllElementalDamageToChaos) != 0)
+            foreach (var type in Types)
+                if (DamageTypes.IsElemental(type)) conversion.AddGlobal(type, DamageType.Chaos, 100);
+
         // Non-chaos to chaos is a common wording (e.g. "gain 15% of non-chaos damage as extra chaos damage").
         int nonChaos = Get(Stat.NonChaosDamageToAddAsChaosDamagePct);
         if (nonChaos > 0)
@@ -320,6 +350,8 @@ public static class DamageStats
         if (elementalChaos > 0)
             foreach (var type in Types)
                 if (DamageTypes.IsElemental(type)) conversion.AddGain(type, DamageType.Chaos, elementalChaos);
+        int randEleGain = Get(Stat.PhysicalDamagePctToAddAsRandomElement);
+        if (randEleGain > 0) conversion.AddPhysicalRandomElementGain(randEleGain);
 
         return conversion;
     }

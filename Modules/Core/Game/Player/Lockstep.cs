@@ -26,7 +26,7 @@ public static partial class Game
     // swing comes with u8 3, and is served like any other.
     public static void OnLockstepRequest(Player player, ushort id, byte[] bytes)
     {
-        var here = LockstepClientCell(player, player.Connection.LockstepFrame?.End ?? AreaTime(player));
+        var here = LockstepClientCell(player, player.Connection.LockstepFrame?.Start ?? AreaTime(player));
         if (id == InstanceProtocol.LockstepMoveStartId)
         {
             var click = InstanceProtocol.ReadLockstepMoveStart(bytes);
@@ -126,11 +126,7 @@ public static partial class Game
     static bool LockstepInteractionActive(Player player, uint target)
     {
         if (player.Instance.Ground.WasTaken(target)) return false;
-        lock (player.Npcs) if (player.Npcs.ContainsKey(target)) return true;
         if (player.Instance.Ground.Get(target) is not null) return true;
-        if (target == player.StashObject || target == player.GuildStashObject || target == player.CraftingBenchObject) return true;
-        if (player.Layout.Waypoint is not null && target == WaypointCatalog.ObjectId) return true;
-        if (player.Layout.AreaTransitions.Any(t => t.Id == target)) return true;
         double now = player.Connection.LockstepFrame?.Start ?? AreaTime(player);
         return player.LockstepUse?.TargetId == target || player.Walk.Moving(now);
     }
@@ -170,9 +166,9 @@ public static partial class Game
         if (!MeleeRepeatAllowsMove(player, at)) return false;
         if (at >= player.LockstepBusyUntil) return true;
         if (!player.Connection.LockstepClient) return false;
-        // A totem placement's hold does not refuse the client's own Move: the press the client sends once its cast
-        // clip is over claims the frame, while the skill's own hold is untouched.
-        // Any other busy extension (a pickup, a charge, a get-up) pushes the busy time past the totem hold's own end.
+        // A totem placement's hold lets the client's own Move cut in once past its placement contact fraction,
+        // while the skill's own hold stays strict. Any other busy extension (a pickup, a charge, a get-up) pushes
+        // the busy time past the totem hold's own end.
         if (forMove && at < player.LockstepTotemHoldUntil && player.LockstepBusyUntil <= player.LockstepTotemHoldUntil + 1e-9)
             return true;
         if (player.LockstepCastWindow is not { } cast) return false;
@@ -438,13 +434,15 @@ public static partial class Game
 
     static bool LockstepHeldDirection((int Dx, int Dy) off) => (long)off.Dx * off.Dx + (long)off.Dy * off.Dy >= 4;
 
+    static double CloseHeldMoveMinDist(Player player) => Math.Clamp(player.Walk.Speed * 0.11, 4.0, 8.0);
+
     static (int X, int Y) ExtendCloseHeldMove(Player player, (int X, int Y) here, (int Dx, int Dy) off)
     {
         // A 2-4 cell target finishes in 50-100 ms (faster than the 69-99 ms 0x0192 cadence) and would either stall on
         // the client or trigger 33 ms 0x01ab integer-cell snaps. Scale close held offsets along their exact direction
-        // to ~140 ms of travel (~5-6 cells at base speed) so walks stay smooth at the normal 0x0192 cadence.
+        // to ~110 ms of travel (4-8 cells) so walks stay smooth at the normal 0x0192 cadence with minimal overshoot.
         double dist = Math.Sqrt((long)off.Dx * off.Dx + (long)off.Dy * off.Dy);
-        double minDist = Math.Clamp(player.Walk.Speed * 0.14, 5.0, 12.0);
+        double minDist = CloseHeldMoveMinDist(player);
         if (dist >= minDist) return (here.X + off.Dx, here.Y + off.Dy);
         double scale = minDist / dist;
         return (here.X + (int)Math.Round(off.Dx * scale), here.Y + (int)Math.Round(off.Dy * scale));
@@ -466,7 +464,7 @@ public static partial class Game
             if (player.LockstepHold.Held && player.LockstepHold.Offset is { } off)
             {
                 if (!LockstepHeldDirection(off)) return null;
-                double minDist = Math.Clamp(player.Walk.Speed * 0.14, 5.0, 12.0);
+                double minDist = CloseHeldMoveMinDist(player);
                 long dx = due.X - here.X, dy = due.Y - here.Y;
                 long dot = dx * off.Dx + dy * off.Dy;
                 long dueDist2 = dx * dx + dy * dy;
@@ -669,9 +667,13 @@ public static partial class Game
                     SetChannelSkill(player, skill, decided.Start);
                     player.ChannelSkillSequence = sequence;
                     NotePlayerAttack(player);
+                    var distiller = await ConsumeMasterDistillerAsync(player, channelled: false,
+                        still: () => OrdinaryRangedReleaseCurrent(player, action, epoch));
                     await LaunchOrdinaryRanged(player, aim, LockstepAttackSeconds(player, skill, sequence), action,
-                        epoch, ordinaryProjectile, sequence, CaptureSkillCriticalRoll(player, skill), decided.Start);
+                        epoch, ordinaryProjectile, sequence, CaptureSkillCriticalRoll(player, skill), decided.Start, distiller);
                 }
+                else if (skill == SkillCatalog.FirstSkillId && ordinaryProjectile is null)
+                    TriggerStormCascade(player, aim);
                 return;
             }
             if (!TryBeginSkillCooldownUse(player, skill, gem.Effect, CooldownForSkill(player, skill), false,
@@ -704,8 +706,8 @@ public static partial class Game
         bool monster = player.LockstepSkill.Target is { } target && target != player.Id;
         ushort requested = player.LockstepSkill.Skill;
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == requested);
-        bool spell = gem.Name is not null && SkillsFor(player).IsSpell(gem.Effect) && !SkillsFor(player).IsAttack(gem.Effect);
         bool thrown = gem.Name is not null && PlacedKind(SupportedSkill(player, requested)) is not { Trap: false, Mine: false };
+        bool spell = gem.Name is not null && !thrown && !IsTotemSkill(player, requested) && SkillsFor(player).IsSpell(gem.Effect) && !SkillsFor(player).IsAttack(gem.Effect);
         bool isAttack = requested == SkillCatalog.FirstSkillId
             || gem.Name is not null && !thrown && !IsTotemSkill(player, requested) && SkillsFor(player).IsAttack(gem.Effect);
         double frameLen = FrameMs / 1000.0;
@@ -810,16 +812,20 @@ public static partial class Game
             // ShieldCharge::CanCancel (0x141a6fd50) blocks cancellation while traveling (+0x3e5 != 0), which LockstepPlayerFree
             // enforces dynamically via ShieldChargeTraveling (automatically shortening on body/wall stops); once arrived,
             // charge_*_end has contact = 0. No-charge uses (< 24 cells) set their own in-place bash hold in BeginShieldCharge.
-            if (ShieldChargeBonusPct(player, skill, gem.Effect) != 0) return 0;
+            // Keep a 1-frame guard until BeginShieldCharge runs so a spilled frame cannot let a held Move clobber the charge.
+            if (ShieldChargeBonusPct(player, skill, gem.Effect) != 0) return TickSeconds;
         }
         return LockstepAttackCutIn(player, skill, sequence);
     }
 
     static GameServer.Core.World.LockstepCastWindow? LockstepSpellMoveWindow(Player player, ushort skill, int effect, double start, double duration)
     {
-        // These projectile actions share the clip gate (0x141942b50). Ordinary repeats allow its early window only
-        // on the first cast and its late window only on the final cast (0x1419e6460).
-        if (SkillsFor(player).EffectId(effect) is not ("Fireball" or "FreezingPulse") || duration <= 0) return null;
+        // Ordinary non-channelled spells share the clip gate (0x141942b50). Ordinary repeats allow its early window
+        // only on the first cast and its late window only on the final cast (0x1419e6460).
+        var skills = SkillsFor(player);
+        if (duration <= 0 || !skills.IsSpell(effect) || skills.IsAttack(effect) || skills.IsChannelled(effect)
+            || skills.IsInstant(effect) || skills.IsMovement(effect) || IsTotemSkill(player, skill)
+            || PlacedKind(SupportedSkill(player, skill)) is not { Trap: false, Mine: false }) return null;
         int repeats = SpellRepeats(player, skill, effect);
         var own = SupportedStats(player, skill);
         bool Has(uint name) => name is var key && own.GetValueOrDefault(key) != 0;
@@ -827,14 +833,16 @@ public static partial class Game
         if (repeats > 0 && (Has(Stat.MultistrikeDamagePlusPctFinalOnFirstRepeat)
             || Has(Stat.MultistrikeDamagePlusPctFinalOnSecondRepeat))) return null;
         bool cannotCancelBeforeContact = Has(Stat.CannotCancelSkillBeforeContactPoint);
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
-        var window = Animations.SpellMoveWindow(ao, AnimationWeaponProfileFor(player), CastAnimationKind.Projectile,
+        var kind = !skills.IsProjectile(effect) && (skills.IsArea(effect) || skills.HasType(effect, "AreaSpell"))
+            ? CastAnimationKind.Area : CastAnimationKind.Projectile;
+        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? skills.ClassFor(player.Character.ClassRow).AnimatedObject;
+        var window = Animations.SpellMoveWindow(ao, AnimationWeaponProfileFor(player), kind,
             start, duration / (1d + repeats), cannotCancelBeforeContact);
         return window is { } cast ? cast with
         {
             Duration = duration,
             LateFrom = duration - cast.Duration + cast.LateFrom,
-            ActionHash = SkillsFor(player).ActionHash(effect),
+            ActionHash = skills.ActionHash(effect),
         } : null;
     }
 
@@ -861,6 +869,11 @@ public static partial class Game
         if (skill == SkillCatalog.FirstSkillId)
             return Animations.DefaultAttackCutInSeconds(ao, weapon, sequence, seconds);
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skill);
+        // Bladestorm's swing is not cut short at its clip's lock_cancelling keyframe: a lockstep client stood through the
+        // whole attack and ignored the walk orders sent at the keyframe (live 2026-11-30, trace-sync.js against
+        // Game_TRACE=sync, 20 of 20 casts: the server walked 0.82 s into a ~0.98 s attack, the client only after it, and
+        // snapped 10-20 cells forward to the server's cell ~1.1 s after the cast). Hold for the full attack time.
+        if (gem.Name is not null && IsBladestorm(SkillsFor(player).EffectId(gem.Effect))) return seconds;
         string? clip = gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) is { } effectId
             ? SkillsFor(player).ActionHash(gem.Effect) == HolyHammersAction ? HolyHammersSourceClip(weapon)
                 : SkillClipName(TransfiguredBase(effectId) ?? effectId)
@@ -886,15 +899,15 @@ public static partial class Game
         {
             double duration = seconds();
             player.NextAttackAt = AttackTiming.After(swingStart, player.NextAttackAt, duration);
-            player.LockstepBusyUntil = Math.Max(player.LockstepBusyUntil, Math.Min(swingStart + duration, end + hold));
+            player.LockstepBusyUntil = Math.Max(player.LockstepBusyUntil, Math.Min(swingStart + duration, swingStart + hold));
         }
         else if (attack.AttackSeconds is { } attackDuration)
         {
             double duration = attackDuration();
-            player.LockstepBusyUntil = Math.Max(player.LockstepBusyUntil, Math.Min(swingStart + duration, end + hold));
+            player.LockstepBusyUntil = Math.Max(player.LockstepBusyUntil, Math.Min(swingStart + duration, swingStart + hold));
         }
         else
-            player.LockstepBusyUntil = Math.Max(player.LockstepBusyUntil, end + hold);
+            player.LockstepBusyUntil = Math.Max(player.LockstepBusyUntil, swingStart + hold);
         attack.Swings(swingStart, end, player.Walk.Destination);
     }
 

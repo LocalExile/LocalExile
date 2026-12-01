@@ -150,6 +150,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Ultimatum: trials, hazards and Inscription; [calibration](../docs/game/league-encounters.md#ultimatum).
+- Map Device scarabs skip the top (map) slot, and go back to the inventory beside a set that opens its area without a
+  map (boss fragment sets, invitations); not yet checked in game.
+
 - **Settlers of Kalguur / Kingsmarch (`Modules/Core/Content/Settlers`, verified live in 3.29.3d):** Karui Shores
   Johan/Faustus intro & tutorial quests, native `kingsmarch.arm` `0x02bb` hub (349 objects, zero client patches),
   ruleset `0x9b` town/workers/production/shipping/mapping/disenchanting/dual-mode recombinator, all 6 map ore/dust
@@ -221,10 +225,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   chilled-ground Maelströms and periodic Endurance/Frenzy/Power charges, Delirium's piercing caustic chaos projectile,
   Explosive Crawlers and on-death insect, Desolation's poison flesh boulder and Remnant of Corruption's slow/physical
   aura and on-death Fleshmonsters.
-  Not right yet: crystal/statue visuals (`rig.ao` state-1 shards) and Adaptation's per-essence scaling (#505, #1206).
+  Adaptation enhances each essence's difficulty and ordinary loot; its extra coefficient uses local balance (#505).
+  Not right yet: crystal/statue visuals (`rig.ao` state-1 shards).
 - Tormented Spirits in maps and the campaign: touch, possession, rewards, the Torment scarabs, the Atlas tree's stats
   and the Idols' once they reach maps (#1091) (name plate update: [14](../docs/protocol/14-monster-packs.md) §5).
-  Not yet: the spirits' and Grips' own skills, possessed Rogue Exiles, scarab weights, Refiner's Bargain (#1129).
+  Not yet: the spirits' and Grips' own skills (#1129).
 - Beyond in maps (3.29 Scourge rework, #1156): kill-triggered blood orbs (`BeyondPortal1`) merge into pack
   (`BeyondPortal2`) and boss (`BeyondPortal3`) portals for the rolled `BeyondFactions` faction (Demon, Flesh, Pale),
   spawning packs and bosses (K'Tash, Ghorr, Beidat) and shutting down further portals once a boss spawns.
@@ -281,9 +286,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   the rest is not checked in the client, and retail reward weights and difficulty need calibration.
   Docs: [Legion](../docs/game/legion.md).
 
-- Blight: pump, lanes, Fast-Forward (`0x0264`), all 30 towers, themed waves/bosses, Blighted/Blight-ravaged maps
-  (`AtlasNode 144` `0xf0bc`), all 9 Scarabs, Atlas passives, Cassia, anointing (`0x007b` `0x28`/`0x00f4`/`0x026b`),
-  Oil Extractor, and spores (live-verified on 3.29.3d for Blighted/Blight-ravaged maps, regular map + Scarab, towers, waves, chests, Cassia anointing, and Oil Extractor; HUD `0x0266`–`0x0269` pending). Docs: [Blight](../docs/game/blight.md).
+- Blight: pump, lanes, Fast-Forward (`0x0264`), Blight HUD (`0x0266`–`0x0269`, decoded from 3.29.3d readers), all 30
+  towers, themed waves/bosses, Blighted/Blight-ravaged maps (`AtlasNode 144` `0xf0bc`), all 9 Scarabs, Atlas passives,
+  Cassia (`NpcUsesLeagueFlags`, completion-gated anointing), anointing (`0x007b` `0x28`/`0x00f4`/`0x026b`), Oil
+  Extractor, and spores (live-verified on 3.29.3d for Blighted/Blight-ravaged maps, regular map + Scarab, towers, waves,
+  chests, Cassia anointing, and Oil Extractor; HUD live check pending). Docs: [Blight](../docs/game/blight.md).
 
 - Simulacrum: five arenas and a 15-wave controller; opening and the wave-start prompt checked in the client.
   Per-type reward bars drive the native HUD via `AfflictionEndGameRules` (S→C 0x1f row 103 + S→C 0x2c9 mode 1; live
@@ -450,8 +457,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Presentation: objects are created first and their states sent as changes, so the client plays its own transitions
   (the deck's pipes, hatch and Bathysphere, the vats filled and emptied in place, chest open clips before the loot, the
   run Bathysphere's hatch, lantern packs and encounter guards emerging, Fairgraves' reveal and rising crew, Cressie's
-  rise, Velka's dismount and enrage), and Valerie's, Vesper's, Fairgraves' and Velka's lines play from their triggers,
-  the lantern callouts as client Functions (S→C 0x285, [17](../docs/protocol/17-npcs.md)).
+  rise, Velka's dismount and enrage, and the per-player `Pointer` arrow via `PointerData`), and Valerie's, Vesper's,
+  Fairgraves' and Velka's lines play from their triggers, the lantern callouts as client Functions (S→C 0x285,
+  [17](../docs/protocol/17-npcs.md)). `OpenCurrentVoyage` (`0x7b` `0x72`) is gated off `DeepwaterHub` (prevents client
+  crash at `0x140d8a900`), and party broadcasts/owner-leave continuations use `SendToAreaMembers` / `LiveAreaPlayer`.
   Upgrade pieces wait until Vesper is awake (league flag 1859), as he takes no turn-in before.
   Verified live (3.29.3d, 2026-11-30, one client, sound off): the hub, a Chart and a Voyage, the three encounters,
   Fairgraves and Kishara's Rest; not seen: Cressie's pool leap, the party cases, Fairgraves' waves 2–3, "Keep

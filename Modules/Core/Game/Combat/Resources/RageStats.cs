@@ -22,12 +22,14 @@ public static class RageStats
         LossRatePercent: get(Stat.RageDecaySpeedPlusPct), RegenerationPerMinute: get(Stat.BaseRageRegenerationPerMinute))
     {
         AdditionalLossPerMinute = get(Stat.ShouldNotLoseRage) == 0 ? Math.Max(0, get(Stat.AdditionalRageLossPerMinute)) : 0,
+        ActiveDrainFractionPerUnitPerSecond = Math.Max(0, get(Stat.LifeLossPctPerMinutePerRageWhileNotLosingRage)) / 6000d,
     };
 
-    public static RageState.Inputs Inputs(Player player, Func<uint, int> get) => Inputs(get) with
+    public static RageState.Inputs Inputs(Player player, Func<uint, int> get)
     {
-        NonDelayingRegenerationPerMinute = ManaRegenerationPerMinute(player, get),
-    };
+        Game.ConfigureWildSavagery(player, get);
+        return Inputs(get) with { NonDelayingRegenerationPerMinute = ManaRegenerationPerMinute(player, get) };
+    }
 
     internal static double ManaRegenerationPerMinute(Player player, Func<uint, int> get)
     {

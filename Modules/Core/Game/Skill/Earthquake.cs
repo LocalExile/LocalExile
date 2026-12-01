@@ -26,7 +26,8 @@ public static partial class Game
             hitMore, ailmentMore, phase)
         {
             WeaponHitTriggers = CaptureWeaponHitTriggers(player, skillId, hand, weapon,
-                hand == AttackHand.Both ? OffhandWeaponFor(player) : null),
+                hand == AttackHand.Both ? OffhandWeaponFor(player) : null,
+                allowUnarmedCritical: ShieldWeapon(player, skillId) is null && SkillsFor(player).IsMelee(gem.Effect)),
         };
     }
 

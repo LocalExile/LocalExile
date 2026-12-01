@@ -42,6 +42,11 @@ public static partial class Game
         playerLevel = player.Pools.Level;
         character = new Dictionary<uint, int>(CharacterPlayerStats(player));
         int Get(uint key) => character.GetValueOrDefault(key);
+        if (MagebloodBlocksFlaskUse(player, flask.Item, Get))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, magic utility flasks cannot be used");
+            return false;
+        }
         var local = ItemModStats.Local(flask.Item, ItemsFor(player).Mods);
         var charges = FlaskCharges.Of(utility.Charges, local, Get);
         if (UtilityFlasks.Refusal(player.PlayerLife == 0, player.UtilityFlaskEffects.Of(flask.Id), flask.Item, charges,
@@ -56,7 +61,7 @@ public static partial class Game
         if (FlaskGrounds.OnUse(local).Any(g => g.Kind != FlaskGrounds.Kind.Taunt)) _ = FlaskGroundArt;
         // Payment and installation are one admitted transaction. A reload after the inventory send cannot
         // strand paid charges without their accepted snapshot, deadline, Adjacent edge and presentation.
-        if (await SpendFlask(player, flask, charges, slot, () => CurrentUse(charges), _ =>
+        if (await CommitFlaskUse(player, flask, charges, slot, () => CurrentUse(charges), (_, spentCharges) =>
         {
             var state = Automation(player);
             if (signal is { } step) state.Accepted(step, flask.Id);
@@ -67,6 +72,7 @@ public static partial class Game
                     ApplyMinionUtilityFlaskLocked(player, minion, flask, type, utility, local, Get, now);
             FlaskToLinkedTargetsLocked(player, flask.Item, local, utility, Get);
             QueueMapFlaskMeteor(player, now);
+            TriggerTauntingContraptionOnFlaskUseLocked(player, now);
             TryRestoreBrokenWard(player, now, Get(Stat.WardPctChanceToRestoreOnFlaskUse), AreaRng(player));
             if (Get(Stat.CannotBeAffectedByFlasks) == 0) ProtectFlaskMovementDebuffsLocked(player, local, now);
             RemoveFlaskMovementDebuffsLocked(player, Get(Stat.RemoveMaimAndHinderOnFlaskUse));
@@ -97,7 +103,7 @@ public static partial class Game
             // lines hold from the next stat phase.
             RaiseCombatEvent(player, new ChargeEvent.FlaskUse(flask.Id, "utility"));
             if (EffectRules.HasCarrierRules(ItemCarrier)) TellStatsUpdated(player);
-            gainedSouls = ApplyUtilityResourceEffectsLocked(player, local, charges.ChargesPerUse, now, effectPower, Get);
+            gainedSouls = ApplyUtilityResourceEffectsLocked(player, local, spentCharges, now, effectPower, Get);
             if (local.GetValueOrDefault(Stat.LocalFlaskConsumesXFrenzyChargesOnUse) is > 0 and var frenzyCost)
             {
                 int spentFrenzy = SpendCharacterChargesOnFlaskUse(player, ChargeType.Frenzy, frenzyCost, now);
@@ -113,6 +119,8 @@ public static partial class Game
             }
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): {utility.BuffId} for {seconds:0.##} s: " +
                 string.Join(", ", stats.Select(s => $"{s.Stat} {s.Value}")) + $"; walk estimate {player.Walk.Speed:0.##} cells/s");
+            state.Packets.Add(new(InstanceItems.ItemUsed(flask.Item.TypeHash,
+                PlayerInventories.InventoryId(PlayerInventories.Flask), flask.Id), $"0x0263 flask {slot} used"));
             state.Packets.Add(new([], $"0x01c1 player buff: {type.Name} (flask {slot}), {seconds:0.##} s",
                 UtilityStart: effect));
             QueueFlaskUseCharges(player, type.Name, local);
@@ -218,7 +226,8 @@ public static partial class Game
         var stats = PlayerStatValues(player);
         int Get(uint key) => stats.GetValueOrDefault(key);
         int rawPlayerIir = ActorScale.Saturate((long)Get(Stat.BaseItemFoundRarityPlusPct) + Get(Stat.ItemFoundRarityPlusPct)
-            + (monster?.Rarity == MonsterRarity.Magic ? Get(Stat.MagicMonsterDroppedItemRarityPlusPct) : 0));
+            + (monster?.Rarity == MonsterRarity.Magic ? Get(Stat.MagicMonsterDroppedItemRarityPlusPct) : 0)
+            + (monster?.Rarity == MonsterRarity.Unique ? Get(Stat.UniqueMonsterDroppedItemRarityPlusPct) : 0));
         if (monster is not null)
         {
             double at = ProjectileWorldTime(player);
@@ -351,12 +360,47 @@ public static partial class Game
         ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Endurance, count, "utility flask periodic effect"));
     }
 
-    static void EndOnWardBreakLocked(Player player, double now)
+    static bool IsProtectedMagicUtilityEffect(UtilityFlasks.Active effect, IReadOnlyList<InventoryItem> bar, ItemCatalog catalog)
+    {
+        for (int i = 0; i < bar.Count; i++)
+            if (bar[i].Id == effect.ItemId)
+                return IsMagicUtilityFlask(bar[i].Item, catalog);
+        return false;
+    }
+
+    internal static void EndFlaskEffectsOnMonsterHitLocked(Player player, double now)
+    {
+        const string reason = "removed by a monster hit";
+        bool recoveryChanged = player.FlaskEffects.Any
+            && FinishRecoveryFlaskEffects(player, player.FlaskEffects.End(_ => true), reason);
+        var state = Automation(player);
+        if (!player.UtilityFlaskEffects.Any)
+        {
+            if (recoveryChanged) state.StatRevision++;
+            return;
+        }
+
+        AccrueUtilityFlaskDamage(player, now);
+        bool protectMagic = PlayerStatValues(player).GetValueOrDefault(Stat.MagicUtilityFlasksCannotBeRemoved) != 0;
+        var bar = protectMagic ? ItemsOf(player).Items(PlayerInventories.Flask) : null;
+        var catalog = protectMagic ? ItemsFor(player) : null;
+        var ended = UtilityFlasks.EndDue(player, now, dead: false,
+            protectMagic ? effect => !IsProtectedMagicUtilityEffect(effect, bar!, catalog!) : _ => true,
+            () => RecomputePoolsAndSpeed(player), out _);
+        foreach (var effect in ended) EndUtilityFlaskLocked(player, state, effect, now, reason, triggered: true);
+        if (recoveryChanged || ended.Count > 0) state.StatRevision++;
+    }
+
+    internal static void EndOnWardBreakLocked(Player player, double now)
     {
         if (!player.UtilityFlaskEffects.Any) return;
         AccrueUtilityFlaskDamage(player, now);
+        bool protectMagic = PlayerStatValues(player).GetValueOrDefault(Stat.MagicUtilityFlasksCannotBeRemoved) != 0;
+        var bar = protectMagic ? ItemsOf(player).Items(PlayerInventories.Flask) : null;
+        var catalog = protectMagic ? ItemsFor(player) : null;
         bool Breaks(UtilityFlasks.Active effect) =>
-            effect.LocalStats?.GetValueOrDefault(Stat.LocalFlaskRemoveEffectWhenWardBreaks) > 0;
+            effect.LocalStats?.GetValueOrDefault(Stat.LocalFlaskRemoveEffectWhenWardBreaks) > 0
+            && (!protectMagic || !IsProtectedMagicUtilityEffect(effect, bar!, catalog!));
         var ended = UtilityFlasks.EndDue(player, now, dead: false, Breaks,
             () => RecomputePoolsAndSpeed(player), out _);
         if (ended.Count == 0) return;

@@ -29,7 +29,7 @@ public static class GemSupportDamage
         Stat.SupportPulveriseMeleeAreaDamagePlusPctFinal, Stat.SupportFortifyMeleeDamagePlusPctFinal,
         Stat.SupportBarrageDamagePlusPctFinal, Stat.SupportCrueltyHitDamagePlusPctFinal,
         Stat.SupportViciousProjectilesPhysicalDamagePlusPctFinal, Stat.SupportViciousProjectilesChaosDamagePlusPctFinal,
-        Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal, Stat.SupportCastOnCritSpellDamagePlusPctFinal, Stat.CastOnDamageTakenDamagePlusPctFinal, Stat.IncAoePlusMoreAreaDamagePlusPctFinal, Stat.DoedreAuraDamagePlusPctFinal, Stat.BloodSandStanceMeleeSkillsAreaDamagePlusPctFinal,
+        Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal, Stat.SupportCastOnCritSpellDamagePlusPctFinal, Stat.CastOnDamageTakenDamagePlusPctFinal, Stat.CastOnWardBreakDamagePlusPctFinal, Stat.CastOnDeathDamagePlusPctFinalWhileDead, Stat.IncAoePlusMoreAreaDamagePlusPctFinal, Stat.DoedreAuraDamagePlusPctFinal, Stat.BloodSandStanceMeleeSkillsAreaDamagePlusPctFinal,
         Stat.SupportCastOnMeleeKillSpellDamagePlusPctFinal, Stat.SupportManaforgedArrowsDamagePlusPctFinal,
         Stat.SupportTriggerLinkDamagePlusPctFinal, Stat.SupportDivineCryDamagePlusPctFinal, Stat.SupportSpellslingerDamagePlusPctFinal,
         // The trap, mine and totem supports' own more/less damage: Trap, Trap and Mine Damage, Cluster Traps,
@@ -78,7 +78,8 @@ public static class GemSupportDamage
         // Cast on Melee Kill's more damage is the triggered spell's: "melee" names its trigger, not the hit.
         if (name.Contains("melee", StringComparison.Ordinal) && name != "support_cast_on_melee_kill_spell_damage_+%_final"
             && !types.Contains(19)) return false;
-        if (name.Contains("spell", StringComparison.Ordinal) && !types.Contains(1)) return false;
+        // Cast on Ward Break's cast_on_ward_break_damage_+%_final is spell damage only ("less Spell Damage").
+        if ((name.Contains("spell", StringComparison.Ordinal) || name == "cast_on_ward_break_damage_+%_final") && !types.Contains(1)) return false;
         if (name.Contains("projectile", StringComparison.Ordinal) && !types.Contains(2)) return false;
         if (name.Contains("area", StringComparison.Ordinal) && !types.Contains(7)) return false;
         if (name.Contains("attack", StringComparison.Ordinal) && !types.Contains(0)) return false;

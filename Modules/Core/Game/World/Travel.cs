@@ -87,6 +87,7 @@ public static partial class Game
         {
             var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId);
             bool ravenous = SkillsFor(player).EffectId(gem.Effect) == RavenousEffect;
+            bool detonateDead = gem.Name is not null && NeedsDetonateDeadCorpseAdmission(player, use.SkillId, gem.Effect);
             double at = AreaTime(player);
             (int X, int Y) self = default, aim = default;
             if (!TryBeginSkillCooldownUse(player, use.SkillId, gem.Effect,
@@ -99,9 +100,16 @@ public static partial class Game
                     player.Walk.Order(self.X, self.Y, at);
                 }, out var cooldownUse, requestedAt: requestedAt, admit: ravenous
                     ? () => FindRavenousCorpseLocked(player, recipient.Walk.Position(ProjectileWorldTime(player)), use.TargetId) is not null
+                    : detonateDead ? () =>
+                    {
+                        double t = ProjectileWorldTime(player);
+                        return DetonateDeadCorpseInReachLocked(player, use.SkillId, gem.Effect,
+                            player.Walk.Position(t), recipient.Walk.Position(t), use.TargetId, t);
+                    }
                     : null))
             {
                 if (ravenous) await SendPlayerMana(player, "Ravenous: skill refused, cost back");
+                else if (detonateDead) await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (no corpse, nothing paid)");
                 return;
             }
             bool acknowledged = false;
@@ -350,6 +358,52 @@ public static partial class Game
             $"0x00cb fade through {through} to ({to.X}, {to.Y}), {TransitionMoveSeconds} s and {TransitionDarkenSeconds} s");
         double until = AreaTime(player) + 0.8 * TransitionDarkenSeconds;
         while (!player.Closed && AreaTime(player) < until) await AreaDelay(player, 0.016);
+    }
+
+    /// <summary>Fades the screen to black while briefly locking player actions (0x00bb + 0x00cb), commits
+    /// <see cref="PlayerWalk.Teleport"/> and emits S→C 0x01b7 under black, then lifts the action freeze.</summary>
+    public static async Task<bool> FadeTeleportPlayer(Player player, (int X, int Y) to, string through,
+        Func<bool>? still = null, bool freeze = true)
+    {
+        if (player.Closed || player.LeavingArea) return false;
+        if (freeze)
+            await Send(player, InstanceProtocol.FreezeActions(true), $"0x00bb freeze actions for {through}");
+        try
+        {
+            await SendTransitionFade(player, to, through);
+            if (player.Closed || player.LeavingArea || (still is not null && !still())) return false;
+            using (ProjectileMutation(player))
+                player.Walk.Teleport(to.X, to.Y, ProjectileWorldTime(player));
+            return await SendWorldRecord(player, player.Id, () => InstanceProtocol.Teleport(player.Id, to.X, to.Y),
+                $"0x01b7 player through {through} to ({to.X}, {to.Y})", still: still);
+        }
+        finally
+        {
+            if (freeze && !player.Closed && !player.LeavingArea)
+                await Send(player, InstanceProtocol.FreezeActions(false), $"0x00bb unfreeze actions after {through}");
+        }
+    }
+
+    /// <summary>Schedules <see cref="SendWorldRemoval"/> after <paramref name="delaySeconds"/> of area time so a closing
+    /// animation or state transition plays on the client before the entity disappears.</summary>
+    public static void RemoveAfterDelay(Player player, uint entityId, double delaySeconds, string? log = null)
+    {
+        if (entityId == 0 || player.Closed || player.LeavingArea) return;
+        var area = player.Area;
+        var instance = player.Instance;
+        _ = AreaFrames.Start(async () =>
+        {
+            try
+            {
+                if (delaySeconds > 0) await AreaDelay(player, delaySeconds);
+                if (!CurrentGameWork || player.Closed || player.LeavingArea
+                    || !ReferenceEquals(player.Area, area) || !ReferenceEquals(player.Instance, instance)) return;
+                await SendWorldRemoval(player, entityId, log ?? $"0x02bd remove 0x{entityId:x} after animation",
+                    still: () => CurrentGameWork && !player.Closed && !player.LeavingArea
+                        && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance));
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+        });
     }
 
     // Resurrect at Checkpoint sends two 0x00cb FadeMove messages (with 0x0055 hide death screen in the same write):
@@ -904,10 +958,15 @@ public static partial class Game
 
     // To the character's hideout (21-hideouts.md §3): "/hideout" (C→S 0x16 command 45) or the World panel's Hideout button
     // (C→S 0x17a). Its own instance (Auth re-enters the live one), arriving next to its waypoint.
-    public static async Task WarpToHideout(Player player, string why, byte transitionType = InstanceTransfer.TransitionExit)
+    public static async Task WarpToHideout(Player player, string why, byte transitionType = InstanceTransfer.TransitionWaypoint, bool allowAutoCreate = true)
     {
         if (!HasPersonalHideout(player) || HomeHideout(player) is not { } hideout)
         {
+            if (allowAutoCreate && AccountUnlockedHideouts(player).Count > 0 && !HardcoreProgressBlocked(player))
+            {
+                await CreateHideoutForPlayer(player, null, why, transitionType);
+                return;
+            }
             Console.WriteLine($"[gateway] {player.Connection.Remote} {why}: hideout not unlocked");
             if (player.Commands is not null)
                 await player.Commands.Reply("To earn a personal Hideout, complete the quest \"Safe and Sound\" in Act 2.");
@@ -967,14 +1026,16 @@ public static partial class Game
         {
             if (player.Layout.Hash == target.Layout.Hash && player.InstanceNumber == target.InstanceNumber) return;
             await ChangeArea(player,
-                new PendingTransfer(target.Layout.Hash, target.InstanceNumber, false, AtWaypoint: true),
+                new PendingTransfer(target.Layout.Hash, target.InstanceNumber, false, AtWaypoint: true)
+                { TransitionType = InstanceTransfer.TransitionWaypoint },
                 $"{why}: {ownerName}'s {hideout.Name}");
             return;
         }
         if (player.Layout.Hash == hideout.AreaHash16 && string.Equals(player.InstanceOwner, ownerName, StringComparison.OrdinalIgnoreCase))
             return;
         await ChangeArea(player,
-            new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true) { InstanceOwner = ownerName },
+            new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true)
+            { InstanceOwner = ownerName, TransitionType = InstanceTransfer.TransitionWaypoint },
             $"{why}: {ownerName}'s {hideout.Name}");
     }
 

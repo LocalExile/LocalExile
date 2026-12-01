@@ -1,6 +1,10 @@
 
 public static partial class Game
 {
+    static int RepeatSpellAreaIncrease(Func<uint, int> get, int repeat, bool finalRepeat) => repeat <= 0 ? 0
+        : ActorScale.Saturate((long)repeat * get(SkillArea.IncreasedPerRepeat)
+            + (finalRepeat ? get(Stat.FinalRepeatOfSpellsAreaOfEffectPlusPct) : 0));
+
     // The player's final stats for a skill's area (SkillArea): the panel total skill_area_of_effect_+% already holds the
     // base_skill_area_of_effect_+% of passives, items, /god and /set_aoe (PanelStats), so the base form is left out
     // here and only a skill's own base (gem quality) goes in when the skill's stats are laid over. SkillArea.Increased
@@ -43,6 +47,7 @@ public static partial class Game
         if (known && skills.EffectId(effect) is { } id)
         {
             if (IsHeraldAura(id)) typed += Get(Stat.AreaOfEffectPlusPctWithHeraldSkills);
+            if (id == "InfernalCry") typed += Get(Stat.InfernalCryAreaOfEffectPlusPct);
             if (IsDischarge(id) && Get(Stat.DischargeAreaOfEffectPlusPctFinal) is int dischargeArea and not 0)
             {
                 const uint more = Stat.SkillAreaOfEffectPlusPctFinalFromSkillSpecificStat;
@@ -82,6 +87,8 @@ public static partial class Game
                 typed = ActorScale.Saturate((long)typed + bonus);
             }
         }
+        if (player.PlayerLife == 0 && Get(Stat.AreaOfEffectPlusPctWhileDead) is int deadArea and not 0)
+            typed = ActorScale.Saturate((long)typed + deadArea);
         if (typed != 0)
             stats[SkillArea.Increase] = stats.GetValueOrDefault(SkillArea.Increase) + typed;
         if (Get(Stat.StygianSpireTotemAreaOfEffectPlusPctFinalPerMaximumTotem) is int totemMore and not 0)

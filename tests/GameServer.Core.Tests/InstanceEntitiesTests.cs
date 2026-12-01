@@ -171,6 +171,8 @@ public class InstanceEntitiesTests
         Assert.Equal(17, InstanceProtocol.AnimationUpdateLength(3));
         Assert.Equal(-1, InstanceProtocol.AnimationUpdateLength(4));
         Assert.Equal(-1, InstanceProtocol.AnimationUpdateLength(255));
+        Assert.Equal("026F0000030000000000000000000063", Convert.ToHexString(InstanceProtocol.AnimatedSwapRow(0x300, 99)));
+        Assert.Equal("0271000003000000000000003FC0000001", Convert.ToHexString(InstanceProtocol.AnimatedSpeed(0x300, 1.5f, slot: true)));
     }
 
     [Fact]
@@ -732,6 +734,23 @@ public class InstanceEntitiesTests
         Assert.False(AreaTransitionObject.CanSerialize(plain.Take(7)));
         var marker = new AreaTransitionObject(114, 307, 0xf00a, Type: "Metadata/MiscellaneousObjects/AreaTransitionMapMarker");
         Assert.Equal(new AreaTransitionObject(114, 307, 0xf00a).Blob(), marker.Blob());
+    }
+
+    [Fact]
+    public void Blight_hud_packets_match_client_readers()
+    {
+        // S->C 0x0266 (0x140e27980): u16 opcode + u8 pumpHp
+        Assert.Equal("026614", Convert.ToHexString(InstanceBlight.PumpDurability(20)));
+        // S->C 0x0267 (0x1421bbaf0): u16 opcode + u8 state (not u32)
+        Assert.Equal("026702", Convert.ToHexString(InstanceBlight.EncounterState(InstanceBlight.StateVictory)));
+        // S->C 0x0268 (0x1421bc0c0 -> 0x1421bbdb0): u16 opcode + u8 count + 10-byte lane entries
+        var lane = new InstanceBlight.BlightLaneHud(7, InstanceBlight.LanePortalActive, 2, true, true, 3, InstanceBlight.NoRow);
+        Assert.Equal("026801000000070202010103FF", Convert.ToHexString(InstanceBlight.LaneUpdates([lane])));
+        // S->C 0x0269 (0x1421bc340): lanes, u32 hp, u32 maxHp, 4x i32 rect, u32 resources, u8 state, f32 BE ffTimer
+        byte[] snap = InstanceBlight.HudSnapshot([lane], 15, 20, 10, 20, 30, 40, 500, InstanceBlight.StateActive, 12.5f);
+        Assert.Equal(2 + 1 + 10 + 4 * 7 + 1 + 4, snap.Length);
+        Assert.Equal("026901000000070202010103FF" + "0000000F" + "00000014" + "0000000A" + "00000014" + "0000001E" + "00000028" + "000001F4" + "01" + "41480000",
+            Convert.ToHexString(snap));
     }
 
     [Fact]

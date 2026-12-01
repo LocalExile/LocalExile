@@ -372,7 +372,7 @@ public static class ItemModStats
         if (local.GetValueOrDefault(Stat.LocalNoAttributeRequirements) != 0
             || local.GetValueOrDefault(Stat.LocalUniqueTabulaRasaNoRequirementOrEnergyShield) != 0) return (0, 0, 0);
         var allMods = AllMods(item);
-        int Percent(uint id)
+        int Value(uint id)
         {
             int total = 0;
             for (int i = 0; i < allMods.Count; i++)
@@ -392,14 +392,13 @@ public static class ItemModStats
                 if (row.Stats[s].Id == id) return mod.Values[s];
             return 0;
         }
-        int all = Percent(Stat.LocalAttributeRequirementsPlusPct);
-        int Scale(int value, int percent) => (int)Math.Floor(value * (100L + all + percent) / 100.0);
+        int all = Value(Stat.LocalAttributeRequirementsPlusPct);
+        int Scale(int basis, uint flat, uint percent) => (int)Math.Clamp(
+            Math.Floor((basis + (double)Value(flat)) * (100L + all + Value(percent)) / 100.0), 0, int.MaxValue);
         var (str, dex, intel) = items.Requirements(type);
-        // "+# Strength Requirement" (Mjölner's +300, Cospri's Malice): a flat amount on top, never below none.
-        int Flat(int value, uint id) => Math.Max(0, value + Percent(id));
-        return (Flat(Scale(str, Percent(Stat.LocalStrengthRequirementPlusPct)), Stat.LocalStrengthRequirementPlus),
-            Flat(Scale(dex, Percent(Stat.LocalDexterityRequirementPlusPct)), Stat.LocalDexterityRequirementPlus),
-            Flat(Scale(intel, Percent(Stat.LocalIntelligenceRequirementPlusPct)), Stat.LocalIntelligenceRequirementPlus));
+        return (Scale(str, Stat.LocalStrengthRequirementPlus, Stat.LocalStrengthRequirementPlusPct),
+            Scale(dex, Stat.LocalDexterityRequirementPlus, Stat.LocalDexterityRequirementPlusPct),
+            Scale(intel, Stat.LocalIntelligenceRequirementPlus, Stat.LocalIntelligenceRequirementPlusPct));
     }
 
     /// <summary>A worn item with what it needs: strength, dexterity, intelligence and character level.</summary>

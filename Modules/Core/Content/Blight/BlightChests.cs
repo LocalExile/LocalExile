@@ -328,7 +328,8 @@ public static class BlightChests
     public static async Task<bool> UseChest(Player player, Run run, InstanceTransfer.UseSkillOnObject use, double requestedAt,
         Func<Player, Func<Player, Task>, Task> shared,
         Func<Player, IReadOnlyList<Player>> membersOf,
-        Action<Player, Run> save)
+        Action<Player, Run> save,
+        Func<Player, Defence, Task>? onChestOpened = null)
     {
         Defence? owner = null;
         BlightChestState? chest = null;
@@ -386,7 +387,12 @@ public static class BlightChests
             await shared(player, member => SendWorldRemoval(member, oldId, $"Blight chest 0x{oldId:x} opened{(reopened ? " (re-closed by Bounty/Epidemiology)" : "")}"));
             await ShowChest(player, nextState, shared, membersOf);
             await DropChestLoot(player, owner, nextState);
+            if (!reopened && onChestOpened is not null)
+                await onChestOpened(player, owner);
             save(player, run);
+            // The fungal rigs have idle_01 at 0 and open at 1. The salvaged tower has no open clip.
+            if (!reopened && !chest.IsSalvagedTower && info?.Components.Contains("Animated") == true)
+                await shared(player, member => ChestAnimations.PlayOpen(member, nextState.Id, 1));
         }
         finally
         {
@@ -579,11 +585,12 @@ public static class BlightChests
             case "Fragments":
             case "Legion":
             {
-                var pool = catalog.All.Where(t => t.Supported && t.DropLevel >= 0 && t.DropLevel <= level && !t.Components.Contains("Quest") && MatchesPool(kind, t)).ToList();
+                var pool = PoolFor(catalog, kind, level);
                 for (int i = 0; i < baseCount && pool.Count > 0; i++)
                 {
                     var bt = pool[rng.Next(pool.Count)];
-                    items.Add(ItemCatalog.Create(bt) with { ItemLevel = (byte)level });
+                    bool corruptGem = kind == "Gems" && bt.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal);
+                    items.Add(ItemCatalog.Create(bt) with { ItemLevel = (byte)level, Corrupted = corruptGem });
                 }
                 if (items.Count == 0) items.AddRange(drops.Container(level, baseCount, 100, rng).Select(d => d.Item));
                 break;
@@ -595,13 +602,69 @@ public static class BlightChests
         return items;
     }
 
-    static bool MatchesPool(string kind, ItemCatalog.BaseType t) => kind switch
+    sealed class ChestPoolCache
     {
-        "Essences" or "Essences2" => t.Id.Contains("/Currency/CurrencyEssence", StringComparison.Ordinal) && !t.Name.StartsWith("Deafening ", StringComparison.Ordinal),
+        public long GemRevision = -1;
+        public long ItemRevision = -1;
+        public IReadOnlySet<int>? GemRows;
+        public readonly Dictionary<string, ItemCatalog.BaseType[]> ByKind = new(StringComparer.Ordinal);
+    }
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ItemCatalog, ChestPoolCache> PoolCaches = new();
+
+    internal static void ClearCache() => PoolCaches.Clear();
+
+    /// <summary>Returns cached droppable items for a pooled Blight chest reward kind at <paramref name="level"/>,
+    /// filtering placeholders, uncreatable/removed gems, corruption-only essences, and Assembled Eye Jewel.</summary>
+    public static IReadOnlyList<ItemCatalog.BaseType> PoolFor(ItemCatalog catalog, string kind, int level)
+    {
+        string normalizedKind = kind == "Essences2" ? "Essences" : kind;
+        var cache = PoolCaches.GetOrCreateValue(catalog);
+        ItemCatalog.BaseType[] allForKind;
+        lock (cache)
+        {
+            long gemRev = GemSources.Revision;
+            long itemRev = catalog.Revision;
+            if (cache.GemRevision != gemRev || cache.ItemRevision != itemRev)
+            {
+                cache.ByKind.Clear();
+                cache.GemRows = null;
+                cache.GemRevision = gemRev;
+                cache.ItemRevision = itemRev;
+            }
+            if (!cache.ByKind.TryGetValue(normalizedKind, out allForKind!))
+            {
+                IReadOnlySet<int>? gemRows = normalizedKind == "Gems" ? cache.GemRows ??= GemSources.DropPool(catalog) : null;
+                allForKind = [.. catalog.All
+                    .Where(t => IsEligiblePoolBase(t) && MatchesPool(normalizedKind, t, catalog, gemRows))
+                    .OrderBy(t => t.DropLevel)];
+                cache.ByKind[normalizedKind] = allForKind;
+            }
+        }
+        return [.. allForKind.Where(t => t.DropLevel <= level)];
+    }
+
+    static bool IsEligiblePoolBase(ItemCatalog.BaseType t) =>
+        t.Supported
+        && t.DropLevel >= 0
+        && !t.Components.Contains("Quest")
+        && t.Name.Length > 0
+        && !t.Name.StartsWith('[')
+        && !t.Name.StartsWith("WIP", StringComparison.OrdinalIgnoreCase);
+
+    static readonly string[] NonDropEssences = ["Hysteria1", "Insanity1", "Horror1", "Delirium1", "Faridun1"];
+
+    static bool MatchesPool(string kind, ItemCatalog.BaseType t, ItemCatalog catalog, IReadOnlySet<int>? gemRows) => kind switch
+    {
+        "Essences" or "Essences2" => t.Id.Contains("/Currency/CurrencyEssence", StringComparison.Ordinal)
+            && !t.Name.StartsWith("Deafening ", StringComparison.Ordinal)
+            && !NonDropEssences.Any(e => t.Id.EndsWith(e, StringComparison.Ordinal)),
         "Fossils" => t.Id.Contains("/CurrencyDelveCrafting", StringComparison.Ordinal),
-        "Gems" => t.Id.StartsWith("Metadata/Items/Gems/SkillGem", StringComparison.Ordinal),
+        "Gems" => catalog.Gem(t) is { Variants: [{ Creatable: true }, ..] }
+            && (gemRows!.Contains(t.Row) || t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)),
         "Breach" => t.Id.Contains("/Currency/CurrencyBreach", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal),
-        "Abyss" => t.Id.EndsWith("/BeltAbyss", StringComparison.Ordinal) || t.Id.Contains("/JewelAbyss", StringComparison.Ordinal),
+        "Abyss" => t.Id.EndsWith("/BeltAbyss", StringComparison.Ordinal)
+            || (t.Id.Contains("/JewelAbyss", StringComparison.Ordinal) && !t.Id.EndsWith("/JewelAbyssConglomerate", StringComparison.Ordinal)),
         "Harbinger" => t.Id.Contains("/Currency", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal),
         "Fragments" => t.Id.Contains("/CurrencyVaalFragment1_", StringComparison.Ordinal) || t.Id.EndsWith("/CurrencyOfferingToTheGoddess", StringComparison.Ordinal),
         "Legion" => t.Id.Contains("/CurrencyLegion", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal),

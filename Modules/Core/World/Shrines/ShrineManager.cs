@@ -81,7 +81,8 @@ public static class ShrineManager
             if (!state.Area.Spawned)
             {
                 state.Area.Spawned = true;
-                if (player.Layout.Walkable is { } walk && ServerLevels.For(player.Layout.Id, player.Seed) is { } level)
+                if (AllowsRandomLeagueEncounters(player) && player.Layout.Walkable is { } walk
+                    && ServerLevels.For(player.Layout.Id, player.Seed) is { } level)
                     foreach (var placed in MapShrines.Plan(level.RoomObjects, walk, player.Seed, MapModsOf(player)))
                         await Create(player, NewInstance(placed.Shrine, placed.X, placed.Y, placed.Rotation, placed.Model), spawnGuards: false);
                 if (player.Instance is { } instance)
@@ -331,7 +332,7 @@ public static class ShrineManager
             InstanceEntities.ShrineUpdate(shrine.ObjectId, (byte)shrine.Definition.Row, takerObjectId, claimed: true),
             $"0x02bc shrine 0x{shrine.ObjectId:x} {shrine.Definition.Id} claimed by 0x{takerObjectId:x}");
         if (shrine.Definition.Lesser)
-            await SendWorldRemoval(player, shrine.ObjectId, null);
+            RemoveAfterDelay(player, shrine.ObjectId, 0.8, $"0x02bd remove lesser shrine 0x{shrine.ObjectId:x}");
     }
 
     /// <summary>Whether this shrine's buff grants a stat the client only reads from the skill panel, so the panel has to

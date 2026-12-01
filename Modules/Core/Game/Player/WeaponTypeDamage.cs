@@ -55,7 +55,10 @@ public static class WeaponTypeDamage
         ActorScale.Saturate((long)Any(FamiliesOf(weapon), TwoHanded(weapon.ItemClass), get, ailment: false)
             + (!weapon.OffHand ? get(Stat.BaseMainHandDamagePlusPct) : get(Stat.BaseOffHandDamagePlusPct))
             + (!weapon.OffHand && weapon.ItemClass is not null && get(Stat.IsDualWielding) != 0
-                ? get(Stat.MainHandDamagePlusPctWhileDualWielding) : 0));
+                ? (long)get(Stat.MainHandDamagePlusPctWhileDualWielding)
+                    + (get(Stat.MainHandAttackDamagePlusPctWhileWieldingTwoWeaponTypes) is var different and not 0
+                        && WeaponIdentity.WieldingDifferentTypes(get) ? different : 0)
+                : 0));
 
     /// <summary>The physical, elemental and per-element rows of this hand's weapon type, in the shape
     /// <see cref="PlayerHitDamage.Resolve"/> applies after conversion.</summary>

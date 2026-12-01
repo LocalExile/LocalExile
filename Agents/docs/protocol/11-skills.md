@@ -4431,7 +4431,7 @@ ActiveAuras records per-character enabled intent by GrantedEffects Id. LoadProgr
 
 Campaign towns (WorldAreas.IsTown via WaypointCatalog) instantiate no aura runtime entries: no reservation, bonuses, source/recipient buffs, icons or floor effects. Saved intent stays untouched and restores automatically in hideouts, maps and campaign combat areas. Ground skill requests allow only Move in towns; gem/default attacks on objects and the shared gem cast entry point are refused there. NPC, stash and waypoint interactions remain available.
 
-Skill removal suspends runtime effects without deleting enabled intent. A skill-list refresh resumes remembered effects when their gems become available again. Manual toggles update intent normally. Actual death paths clear saved intent and runtime auras before the death screen; the player tick also handles death cleanup. Resurrection resets the per-death cleanup guard but does not reactivate cleared auras. Switching characters never changes another character's intent. Live lifecycle verification pending.
+Skill removal suspends runtime effects without deleting enabled intent. A skill-list refresh resumes remembered effects when their gems become available again. Manual toggles update intent normally. Actual death paths end the runtime auras, stance and Petrified Blood before the death screen but keep their saved intent (current PoE: reserved skills persist through death); the player tick also handles death cleanup. Resurrection resets the per-death cleanup guard, and the next own-aura reconcile restores the remembered auras outside towns. Switching characters never changes another character's intent. Live lifecycle verification pending.
 
 #### Aura restoration bootstrap correction
 

@@ -130,7 +130,8 @@ public static partial class Game
         for (int jump = 0; jump <= chains; jump++)
         {
             visited.Add(id);
-            monster.Ailments.WithoutDamage(ailment, seconds, now, Get, n => monster.Effects[n], stated: magnitude);
+            monster.Ailments.WithoutDamage(ailment, seconds, now, Get, n => monster.Effects[n], area: 1,
+                stated: magnitude, rules: MonsterShockRules(Get));
             monster.PresentationChanged?.Invoke();
             if (jump == chains) break;
             var next = HarbingerNextEnemy(player, monster.Walk.Position(now), HarbingerChainRadius, now, visited: visited);

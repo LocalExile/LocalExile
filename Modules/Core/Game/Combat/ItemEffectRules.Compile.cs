@@ -13,12 +13,12 @@ sealed partial class ItemEffectRules
             if (row.Status != "built" || row.Sources.Count == 0 || row.When.Count == 0 || row.Do.Count == 0)
                 throw new FormatException("expected a built rule with a source, a trigger and an action");
             string trigger = row.When[0].Trigger;
-            var (action, args, target, _, _, timers) = row.Do[0];
+            var (action, args, target, _, value, timers) = row.Do[0];
             bool chargeRule = (action, target) == ("charge", "self");
             if (row.Do.Count > 1 && !row.Do.All(d => (d.Action, d.Target) == ("charge", "self")))
                 throw new FormatException("only charge rules may have several actions");
             foreach (var d in row.Do)
-                if (!Matches(d.TargetArgs, "{}") || !Matches(d.Value, d.Action == "recover" ? """{"from":"roll"}""" : "{}"))
+                if (!Matches(d.TargetArgs, "{}") || d.Action != "recover" && !Matches(d.Value, "{}"))
                     throw new FormatException("unsupported target or value arguments");
             var actors = new List<Actor>();
             foreach (var (eventName, eventArgs) in row.When)
@@ -47,20 +47,9 @@ sealed partial class ItemEffectRules
             switch (trigger, action, target)
             {
                 case ("kill", "recover", "self") when Matches(timers, "[]"):
-                    if (JsonNode.Parse(args) is not JsonObject { Count: 1 } recover)
-                        throw new FormatException("expected a recovery pool");
-                    var pool = (string?)recover["pool"] switch
-                    {
-                        "life" => flatLifeOnKill,
-                        "mana" => flatManaOnKill,
-                        "energy shield" => flatEnergyShieldOnKill,
-                        _ => throw new FormatException("unknown recovery pool"),
-                    };
-                    foreach (uint stat in Sources("stat"))
-                    {
-                        if (pool.Contains(stat)) throw new FormatException($"{Stats.Name(stat)} already supplies this recovery pool on kill");
-                        pool.Add(stat);
-                    }
+                    string? condition = row.If.Count == 0 ? null : row.If[0].Condition;
+                    if (condition != null) Take(condition, "{}");
+                    CompileKillRecovery(args, value, Sources("stat"), condition);
                     break;
                 case ("kill", "buff", "self") when Matches(args, """{"buff":"onslaught"}"""):
                     var stats = Sources("stat");
@@ -97,6 +86,43 @@ sealed partial class ItemEffectRules
     }
 
     static readonly HashSet<string> ChargeEvents = ["kill", "hit", "when_hit", "block", "stun", "skill_use"];
+
+    void CompileKillRecovery(string args, string value, uint[] sources, string? condition)
+    {
+        if (JsonNode.Parse(args) is not JsonObject recovery) throw new FormatException("expected a recovery pool");
+        string? name = (string?)recovery["pool"];
+        var pool = name switch
+        {
+            "life" => lifeOnKill,
+            "mana" => manaOnKill,
+            "energy shield" => shieldOnKill,
+            _ => throw new FormatException("unknown recovery pool"),
+        };
+        var amounts = recovery.Count switch
+        {
+            1 when Matches(value, """{"from":"roll"}""") => pool.Flat,
+            1 when Matches(value, """{"from":"roll","per":"level"}""") => pool.PerLevel,
+            2 when (string?)recovery["of"] == "maximum" && Matches(value, """{"from":"roll"}""") => pool.Percent,
+            _ => throw new FormatException("expected flat, per-level or percent-of-maximum recovery from the roll"),
+        };
+        if (condition != null)
+        {
+            amounts = (condition, name) switch
+            {
+                ("enemy_ignited_at_death", "life") when amounts == pool.Flat => ignitedLife,
+                ("enemy_chilled_at_death", "life") when amounts == pool.Percent => chilledLifePct,
+                ("enemy_shocked_at_death", "energy shield") when amounts == pool.Flat => shockedShield,
+                ("enemy_frozen_at_death", "mana") when amounts == pool.Flat => frozenMana,
+                _ => throw new FormatException($"unsupported {condition} condition for this recovery amount"),
+            };
+        }
+        foreach (uint stat in sources)
+        {
+            if (!pool.Sources.Add(stat))
+                throw new FormatException($"{Stats.Name(stat)} already supplies this recovery pool on kill");
+            amounts.Add(stat);
+        }
+    }
 
     // A charge rule: one rule per source stat and action, at the rule's position in its event for each actor. Without a
     // chance the stat is a flag: any value but 0 gains. The conditions are ANDed after the event's own type test.
@@ -220,8 +246,10 @@ sealed partial class ItemEffectRules
             ("hit", "self_bleeding") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { SelfBleeding: true },
             ("hit", "self_poisoned") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { SelfPoisoned: true },
             ("hit", "primary_target") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { Primary: true },
-            ("hit", "used_skill") when !negate && args.Count == 1 && (string?)args["id"] is { Length: > 0 } id =>
-                (e, _) => e is ChargeEvent.Hit h && h.SkillEffect == id,
+            ("hit", "used_skill") when !negate && UsedSkills(args) is { } hitSkills =>
+                (e, _) => e is ChargeEvent.Hit { SkillEffect: { } skill } && hitSkills(skill),
+            ("stun", "used_skill") when !negate && UsedSkills(args) is { } stunSkills =>
+                (e, _) => e is ChargeEvent.Stun { SkillEffect: { } skill } && stunSkills(skill),
             ("kill", "enemy_frozen_at_death") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Kill { Frozen: true },
             ("kill", "enemy_poison_count_at_death") when args.Count == 1 && args["at_least"] is JsonValue bound
                 && bound.TryGetValue<int>(out int threshold) && threshold >= 0 =>
@@ -229,6 +257,19 @@ sealed partial class ItemEffectRules
             _ => null,
         };
         return check ?? throw new FormatException($"unsupported {name} condition for {trigger}");
+    }
+
+    static Func<string, bool>? UsedSkills(JsonObject args)
+    {
+        if (args.Count != 1) return null;
+        if (args["id"] is JsonValue single && single.TryGetValue<string>(out var id) && !string.IsNullOrWhiteSpace(id))
+            return skill => skill == id;
+        if (args["ids"] is not JsonArray { Count: > 0 } multiple) return null;
+        var skills = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in multiple)
+            if (entry is not JsonValue value || !value.TryGetValue<string>(out var skill)
+                || string.IsNullOrWhiteSpace(skill) || !skills.Add(skill)) return null;
+        return skills.Contains;
     }
 
     static bool Matches(string json, string expected) => JsonNode.DeepEquals(JsonNode.Parse(json), JsonNode.Parse(expected));

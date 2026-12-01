@@ -56,7 +56,7 @@ public static class SkillArea
         Stat.ActiveSkillAreaOfEffectPlusPctFinal, Stat.SkillAreaOfEffectPlusPctFinal,
         Stat.SupportConcentratedEffectSkillAreaOfEffectPlusPctFinal, Stat.SkillAreaOfEffectPlusPctFinalFromSkillSpecificStat,
         Stat.BloodSandStanceMeleeSkillsAreaOfEffectPlusPctFinal, Stat.MapPlayersSkillAreaOfEffectPlusPctFinal,
-        Stat.GladiatorAreaOfEffectPlusPctFinalWhileWieldingMace,
+        Stat.GladiatorAreaOfEffectPlusPctFinalWhileWieldingMace, Stat.UltimatumSkillAreaOfEffectPlusPctFinal,
     ];
 
     const uint MorePerRemovableCharge = Stat.AreaOfEffectPlusPctFinalPerRemovablePowerFrenzyOrEnduranceCharge;

@@ -318,12 +318,21 @@ public static class PanelStats
         _ => null,
     };
 
-    static long QualifiedProjectileChance(Sum sum, Func<uint, int> get,
+    static long QualifiedProjectileChance(Sum sum, Func<uint, long> get,
         bool mainProjectileAttack, bool offProjectileAttack)
     {
         if (sum.Hand == Hand.Main ? !mainProjectileAttack : sum.Hand == Hand.Off && !offProjectileAttack) return 0;
-        return QualifiedProjectileSource(sum) is { } source ? get(source) : 0;
+        long chance = QualifiedProjectileSource(sum) is { } source ? get(source) : 0;
+        if (get(Stat.KeystoneBarbedTips) != 0 && sum.Display is
+            Stat.VirtualTotalMainHandChanceToBleedOnHitPct or Stat.VirtualTotalOffHandChanceToBleedOnHitPct or
+            Stat.MainHandMaimOnHitPct or Stat.OffHandMaimOnHitPct)
+            chance += 100;
+        return chance;
     }
+
+    static long QualifiedProjectileChance(Sum sum, Func<uint, int> get,
+        bool mainProjectileAttack, bool offProjectileAttack) =>
+        QualifiedProjectileChance(sum, k => (long)get(k), mainProjectileAttack, offProjectileAttack);
 
     static readonly Sum[] SelectedSums = [.. Sums.Where(s => s.Display is Stat.SkillAreaOfEffectPlusPct
         or Stat.DisplaySkillIncreasedItemRarityPlusPct or Stat.DisplaySkillIncreasedItemQuantityPlusPct or Stat.VirtualMinionDamagePlusPct or Stat.BrandsPerTargetLimit
@@ -360,9 +369,7 @@ public static class PanelStats
             + Total(sum.Local, sum.Hand switch { Hand.Main => mainHand, Hand.Off => offHand, _ => null }, level)
             + (sum.Hand switch { Hand.Main => mainArmed, Hand.Off => offArmed, _ => false }
                 ? sum.Armed?.Sum(s => Combined(s.Name) * s.Mul / s.Div) ?? 0 : 0)
-            + (QualifiedProjectileSource(sum) is { } source
-                && (sum.Hand == Hand.Main ? mainProjectileAttack : sum.Hand == Hand.Off && offProjectileAttack)
-                    ? Combined(source) : 0);
+            + QualifiedProjectileChance(sum, Combined, mainProjectileAttack, offProjectileAttack);
         return [.. SelectedSums.Select(sum => (sum.Display,
             blockElemental && Penetration.IsElementalDisplay(sum.Display) ? 0
                 : Project(sum, BleedFlags(sum, SelectedSum(sum), Combined,
@@ -446,10 +453,17 @@ public static class PanelStats
                 : Math.Clamp(pools.SpellBlockChance + spellProjectileBlock, 0, pools.SpellBlockChanceMax)));
             result.Add((Stat.SpellBlockDiffersAgainstProjectiles, 1));
         }
+        bool zeroChaos = get(Stat.ZeroChaosResistance) != 0;
+        if (zeroChaos)
+        {
+            result.Add((Stat.BaseChaosDamageResistancePct, 0));
+            result.Add((Stat.ChaosDamageResistancePct, 0));
+            result.Add((Stat.UncappedChaosDamageResistancePct, 0));
+        }
         int chaosDot = get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct);
         if (chaosDot != 0)
         {
-            int uncapped = pools.ChaosResistance + chaosDot;
+            int uncapped = (zeroChaos ? 0 : pools.ChaosResistance) + chaosDot;
             result.Add((Stat.UncappedChaosDamageOverTimeResistancePct, uncapped));
             result.Add((Stat.ChaosDamageOverTimeResistancePct, DamageModel.Capped(uncapped, pools.ChaosMaxResistance)));
         }

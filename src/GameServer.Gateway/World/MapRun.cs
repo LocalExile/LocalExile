@@ -129,6 +129,9 @@ public sealed class MapRunCatalog
         /// <summary>MapDeviceRecipes.MicrotransactionPortalVariation as the 0x8f Index; 0 none. An init property so the
         /// constructor and Deconstruct mods compiled against stay as they were.</summary>
         public ushort PortalVariation { get; init; }
+        /// <summary>MapDeviceRecipes.__col11: single-fragment Vaal/Mortal recipes (AnyCorruptedSideArea) that also
+        /// act as map-enhancing fragments alongside maps and scarabs.</summary>
+        public bool MapModifierFragment { get; init; }
     }
 
     readonly Dictionary<int, Fragment> _fragments;
@@ -181,7 +184,11 @@ public sealed class MapRunCatalog
                 int[] recipeMods = [.. row.Ints("Mods")];
                 recipes.Add(new(row.Text("Id") ?? "", items, anyOne,
                     area, (row.IntOrNull("AreaLevel") ?? 0),
-                    recipeMods) { PortalVariation = PortalVariationOf(row.IntOrNull("MicrotransactionPortalVariation")) });
+                    recipeMods)
+                {
+                    PortalVariation = PortalVariationOf(row.IntOrNull("MicrotransactionPortalVariation")),
+                    MapModifierFragment = row.BoolOrNull("__col11") == true,
+                });
             }
         }
         return new MapRunCatalog(fragments, recipes, LoadQualityTypes(folder));

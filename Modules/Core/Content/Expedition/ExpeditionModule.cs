@@ -12,6 +12,7 @@ namespace GameServer.Modules.Expedition;
 public sealed class ExpeditionModule : IModule
 {
     sealed class HideoutState { public uint Locker; }
+    sealed class VendorCleanup : IDisposable { public void Dispose() => ExpeditionVendor.ClearAll(); }
     readonly ConditionalWeakTable<GameArea, HideoutState> _hideouts = new();
 
     /// <summary>This module's game data, built when it loads.</summary>
@@ -56,7 +57,9 @@ public sealed class ExpeditionModule : IModule
         module.Lifetime.Own(encounter);
         module.Lifetime.Own(RegisterDeliriumPauseSource(encounter.IsActivePause));
         string id = module.Manifest.Id;
-
+        module.Lifetime.Own(GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) =>
+            npc.Id.StartsWith("Metadata/NPC/League/Expedition/", StringComparison.Ordinal)
+            || npc.Id.StartsWith("Metadata/Monsters/LeagueExpedition/NPC/", StringComparison.Ordinal)));
         GameEvents.MapOpening.Add(id, Opening);
         InstanceEvents.TerrainPluginStates.Add(id, PlanTerrain);
         GameEvents.AreaRuleset.Add(id, encounter.HeaderRuleset);
@@ -106,10 +109,12 @@ public sealed class ExpeditionModule : IModule
 
         // Expedition Locker (row 69) & Expedition Map slot (row 41) inventory rules, quick-moves, and stash affinity.
         GameEvents.InventoryRefusal.Add(id, ExpeditionLocker.Refusal);
+        GameEvents.InventoryPick.Add(id, (player, pick) => Task.FromResult(ExpeditionLocker.RefusedPick(module, player, pick)));
         GameEvents.InventoryPlace.Add(id, (player, place) => Task.FromResult(ExpeditionLocker.RefusedPlace(module, player, place)));
         GameEvents.LockerAffinityStore.Add(id, ExpeditionLocker.StoreFromAffinityAsync);
         GameEvents.Packet(InstanceItems.ExpeditionLockerMoveId).Add(id, (player, bytes) => ExpeditionLocker.HandleLockerMoveAsync(module, player, bytes));
         GameEvents.Packet(InstanceItems.ExpeditionMapMoveId).Add(id, (player, bytes) => ExpeditionLocker.HandleMapMoveAsync(module, player, bytes));
+        module.Lifetime.Own(new VendorCleanup());
 
         // Expedition NPC services (Tujen, Gwennen, Rog, Dannig).
         GameEvents.NpcOption.Add(id, async talk =>
@@ -161,11 +166,13 @@ public sealed class ExpeditionModule : IModule
 
     public static void Opening(MapOpening request)
     {
-        if (!request.Campaign && request.Opening is { } opening && MapDevices.IsMapArea(opening.Area.Hash16)
+        if (!request.Campaign && request.Opening is { } opening && opening.Area.UsesAtlas
+            && MapDevices.IsRandomLeagueMapArea(opening.Area.Hash16)
             && ExpeditionTables.PluginId is not null && ExpeditionTables.RulesetRow is not null && ExpeditionLogbooks.Ready) request.HandledContent.Add("Expedition");
     }
 
     public static IReadOnlyList<(ushort Plugin, byte[] State)>? PlanTerrain(AreaStatsRequest request) =>
         ExpeditionTables.AreaId(request.Area) is { } area
+            && AllowsRandomLeagueEncounters(request.Area, area, request.Map)
             ? ExpeditionEncounter.PluginStates(area, Random.Shared, request.AreaStats, request.HardMode) : null;
 }

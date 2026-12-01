@@ -5,6 +5,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Presentation polish across core modules: `0x0263`/`0x0225`/`0x0174` item/currency/utility-flask audio and FX, `0x00bb`+`0x00cb` fade teleports, portal `TransitionType` audio, keyed `AreaEnvironments` (`0x00df`), in-place Act 3/5/7 doors, and delayed animated despawns ([31](../docs/protocol/31-presentation-audio-and-polish.md)).
 - Map entry and re-entry report the level of the instance to the client.
 
 - Rotting Core: organ portals and Black Heart work; the blood passage brings players and shared arena loot to Lilly
@@ -399,7 +400,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `LabyrinthTrials.cs`, QuestObjects `Rules.LabyrinthTrials.cs`.
   Docs: [labyrinth-trials](../docs/game/labyrinth-trials.md).
 
-- Breach: Unstable Breaches, Hives, Hive Fortress, Monastery, Genesis Tree, Wombgifts, Foulborn, Vruun, and Tul & Esh.
+- Breach: Unstable Breaches, kill-driven Hives/Fortress, Monastery, Genesis Tree, Wombgifts, Foulborn, Vruun & Tul/Esh.
+  Map Hives: burnable wall rings and rifts within reach of the arrival, a burning aura and zone sound, hunting waves,
+  loot held to the end; the defence HUD (Ailith, waves) and dissolving corpses in Hives and the Fortress.
 
 ## Not working yet
 

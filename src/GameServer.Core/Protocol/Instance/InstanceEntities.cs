@@ -359,6 +359,15 @@ public static class InstanceEntities
         return ComponentUpdate(entityId, componentIndex, w.ToArray());
     }
 
+    /// <summary>S→C 0x2bc to a Pointer component: slot 17 (0x1415daf60) jumps to slot 20 (0x141e2fa00), so updates
+    /// carry the creation layout (<see cref="PointerData.Write"/>).</summary>
+    public static byte[] PointerUpdate(uint entityId, byte componentIndex, PointerData pointer)
+    {
+        var w = new BlobWriter();
+        pointer.Write(w);
+        return ComponentUpdate(entityId, componentIndex, w.ToArray());
+    }
+
     public const ushort CallFunctionId = 0x285;
 
     /// <summary>The id of an .ot <c>Functions { name = {...} }</c> entry in S→C 0x285: FNV-1 (offset basis 0, prime
@@ -1190,9 +1199,16 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
         && components.Skip(BaseComponents.Length).All(c => (Extras.Contains(c) || c == "ControlZone" || IsLineageExtra(c, chain))
             && (c != "StateMachine" || haveStateMachine));
 
+    /// <summary>Non-monster actors use the same component readers without a Monster variety registration.</summary>
+    public static bool CanSerializeActor(IReadOnlyList<string> components, bool haveStateMachine) =>
+        components.Count > 0 && components[0] == "Positioned" && components.Contains("Actor") && components.Contains("Life")
+        && components.All(c => BaseComponents.Contains(c) && c is not ("Monster" or "Inventories" or "ObjectMagicProperties")
+            || c is "InteractionAction" or "MinimapIcon" || c == "StateMachine" && haveStateMachine);
+
     public byte[] Blob()
     {
-        if (!CanSerialize(Components, StateMachine is not null, Chain)) throw new ArgumentException($"unsupported components: {string.Join(", ", Components)}");
+        if (!CanSerialize(Components, StateMachine is not null, Chain) && !CanSerializeActor(Components, StateMachine is not null))
+            throw new ArgumentException($"unsupported components: {string.Join(", ", Components)}");
         var w = new BlobWriter();
         w.U8(ObjectFlags);            // object flags
         w.U8((byte)BaseData.Count);            // base data entry count
@@ -1526,6 +1542,8 @@ public sealed record GroundEffectObject(int GridX, int GridY, ushort GroundEffec
 public sealed record BeamEffectObject(int StartGridX, int StartGridY, uint StartObject, float EndWorldX, float EndWorldY,
     uint EndObject, ushort BeamRow = 0, string? StartBone = null)
 {
+    /// <summary>Optional trailing Transitionable component for beam subtypes; the base effect has none.</summary>
+    public byte? TransitionState { get; init; }
     public const string TypePath = "Metadata/Effects/ServerBeamEffect";
     /// <summary>Beam in <c>ServerBeamEffect</c>'s component order (Positioned, BaseEvents, Animated, LimitedLifespan, Beam).</summary>
     public const byte BeamComponentIndex = 4;
@@ -1556,6 +1574,7 @@ public sealed record BeamEffectObject(int StartGridX, int StartGridY, uint Start
         w.I32(StartGridX).I32(StartGridY).F32(0).U16(0).U8(0).U8(0);
         w.U8(0);                                                        // Animated: the Beam row's art
         WriteBeamComponent(w);
+        if (TransitionState is byte state) w.U8(state);
         w.U8(0);                                                        // tasks
         return w.ToArray();
     }

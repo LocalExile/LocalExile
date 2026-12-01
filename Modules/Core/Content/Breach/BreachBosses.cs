@@ -170,6 +170,29 @@ public sealed class BreachBosses
         }
     }
 
+    /// <summary>Dismisses a wild boss without awarding kill rewards (e.g. when a Hive Fortress fails).</summary>
+    public static async Task DismissWildBoss(Player runner, uint bossId)
+    {
+        if (bossId == 0 || runner.Instance is not { } instance || WildOf(instance) is not { } state) return;
+        await state.Gate.WaitAsync();
+        try
+        {
+            var rec = state.Bosses.FirstOrDefault(b => b.BossId == bossId && !b.Dead);
+            if (rec is null) return;
+            rec.Dead = true;
+            var members = Members(runner);
+            foreach (uint addId in rec.Adds)
+            {
+                if (runner.Area.Monsters.Remove(addId, out var add)) { add.Dead = true; add.Life = 0; add.ActionGeneration++; }
+                runner.Instance.World.MonsterOrigins.TryRemove(addId, out _);
+                await global::Game.SendToAreaMembers(members, member => SendWorldRemoval(member, addId, null));
+            }
+            rec.Adds.Clear();
+            SaveWild(instance, state);
+        }
+        finally { state.Gate.Release(); }
+    }
+
     // ---- Pinnacle Boss: Hive Colony (ChayulaLeagueTowerBoss — It That Was Tul & It That Was Esh) ---------------------
 
     public sealed class PinnacleState
@@ -269,6 +292,8 @@ public sealed class BreachBosses
         try
         {
             if (!state.ObjectsCreated) await PresentPinnacleObjects(player, state);
+            if (state.Started && state.Phase < 4 && state.DoorId != 0 && Spec(BossDoorType) is { Size: > 0 } doorSpec)
+                player.SetObjectBlocker(state.DoorId, state.DoorX, state.DoorY, doorSpec.Size, false);
             if (state.Phase == 4 && state.ExitPortalId != 0)
                 await EnsureExitPortal(player, state);
         }
@@ -287,7 +312,7 @@ public sealed class BreachBosses
         if (state.DoorId != 0)
             await CreateWorldObject(player, state.DoorId, BossDoorType, state.DoorX, state.DoorY, state.DoorRot,
                 blocked: state.Started && state.Phase < 4,
-                transitionState: (byte)(state.Started && state.Phase < 4 ? 1 : 2));
+                transitionState: (byte)(state.Started && state.Phase < 4 ? 2 : 1));
         await CreateWorldObject(player, state.DescensionAltarId, DescensionObjectType, state.AltarX, state.AltarY, state.AltarRot,
             log: $"0x02bb BreachlordDescensionObject 0x{state.DescensionAltarId:x}",
             states: [("visible", state.Phase == 4 ? 1 : 0), ("enabled", state.Phase == 4 ? 1 : 0)]);
@@ -413,7 +438,10 @@ public sealed class BreachBosses
 
         await SetObjectStates(runner, state.BirthingSackId, BirthingSackType, ("emerge", 1));
         if (state.DoorId != 0)
-            await SetObjectBlocked(runner, state.DoorId, BossDoorType, blocked: true);
+        {
+            await SetObjectBlocked(runner, state.DoorId, BossDoorType, blocked: true, (state.DoorX, state.DoorY));
+            await SetObjectTransition(runner, state.DoorId, BossDoorType, state: 2);
+        }
 
         int bossScale = BossLifeScale(state.Level);
         var extra = bossScale > 0
@@ -452,7 +480,10 @@ public sealed class BreachBosses
     {
         state.Phase = 4;
         if (state.DoorId != 0)
+        {
             await SetObjectBlocked(runner, state.DoorId, BossDoorType, blocked: false);
+            await SetObjectTransition(runner, state.DoorId, BossDoorType, state: 1);
+        }
 
         // Clean up leftover Volatile Orbs
         foreach (uint oid in state.Orbs)
@@ -485,7 +516,10 @@ public sealed class BreachBosses
                     await DropGroundItem(member, (state.ArenaX + (i == 0 ? 6 : -6), state.ArenaY), gift, "Hive Colony Wombgift");
             }
             if (BreachHub.TryRollBodyPart(member, state.Level, rng, BreachHub.BodyPartSource.Breachlords) is { } bodyPart)
+            {
                 await DropGroundItem(member, (state.ArenaX, state.ArenaY + 6), bodyPart, "Hive Colony quest body part");
+                await BreachHub.NotifyBodyPartDroppedAsync(member, bodyPart);
+            }
             await PlayerOf(member).Tell("It That Was Tul and It That Was Esh have been defeated! The Breachlord Altar and Exit Portal have appeared.");
         }
 
@@ -536,9 +570,15 @@ public sealed class BreachBosses
             else if (isExit && state.Phase == 4)
             {
                 if (MapRunOf(player)?.ReturnTo is { } ret)
-                    await ChangeArea(player, new PendingTransfer(ret.Area, ret.Instance, false, ArriveAt: (ret.X, ret.Y)), "BrequelPortalBoss return");
+                    await ChangeArea(player, new PendingTransfer(ret.Area, ret.Instance, false, ArriveAt: (ret.X, ret.Y))
+                    {
+                        TransitionType = InstanceTransfer.TransitionMapPortal,
+                    }, "BrequelPortalBoss return");
                 else if (AreaTransitionCatalog.HashOf(MonasteryAreaId) is { } monastery)
-                    await ChangeArea(player, new PendingTransfer(monastery, 0, true, AtSpawn: true), "BrequelPortalBoss to Monastery");
+                    await ChangeArea(player, new PendingTransfer(monastery, 0, true, AtSpawn: true)
+                    {
+                        TransitionType = InstanceTransfer.TransitionMapPortal,
+                    }, "BrequelPortalBoss to Monastery");
             }
         }
         finally

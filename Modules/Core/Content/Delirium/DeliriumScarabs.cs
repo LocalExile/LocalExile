@@ -36,16 +36,20 @@ public static class DeliriumScarabs
     public static bool Eligible(ushort area, IReadOnlyDictionary<uint, int> stats)
     {
         int S(uint stat) => stats.GetValueOrDefault(stat);
-        return MapDevices.IsMapArea(area) && S(Stat.MapNukeEverything) == 0 && S(Stat.IsBlightedMap) == 0
+        return MapDevices.IsRandomLeagueMapArea(area)
+            && S(Stat.MapRarity) != (int)ItemRarity.Unique
+            && S(Stat.MapNukeEverything) == 0 && S(Stat.IsBlightedMap) == 0
             && S(Stat.GoAwayOtherLeagues) == 0 && S(Stat.AtlasKeystoneNoExtraContent) == 0
             && (S(Stat.MapDisableLeagues) & (1 << LeagueChances.Delirium)) == 0;
     }
 
     public static void Opening(MapOpening request)
     {
-        if (request.Campaign || request.Opening is not { } opening || !MapDevices.IsMapArea(opening.Area.Hash16)) return;
+        if (request.Campaign || request.Opening is not { } opening || !opening.Area.UsesAtlas
+            || !MapDevices.IsRandomLeagueMapArea(opening.Area.Hash16)) return;
         if (AfflictionRuleset.EncounterRow is not null && AfflictionRuleset.TerrainPlugin is not null
-            && opening.Mods.Get(Stat.MapAreaUnderlevelled) == 0 && Eligible(opening.Area.Hash16, opening.Mods.Stats))
+            && opening.Mods.Get(Stat.MapAreaUnderlevelled) == 0 && opening.Mods.MapRarity != ItemRarity.Unique
+            && Eligible(opening.Area.Hash16, opening.Mods.Stats))
             request.HandledContent.Add(Content);
         if (stacks is not null && rewards.Length >= 5) request.HandledContent.Add(Delusions);
     }

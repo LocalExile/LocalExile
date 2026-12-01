@@ -81,8 +81,9 @@ public static partial class Game
         if (raw <= 0 || player.Closed || player.LeavingArea || player.Immune || InGracePeriod(player) || InTown(player)
             || HardcoreProgressBlocked(player) || PlayerImmunities(player, stats).Contains(type)) return;
         int Get(uint stat) => stats.GetValueOrDefault(stat);
-        double resisted = DamageModel.Mitigate(raw, Resistance(player, type), MaxResistance(player, type));
-        int damage = IncomingResourceDefences.TakenOverTime(resisted, Get, ref progress.TakenCarry,
+        int resistance = ActorScale.Saturate((long)Resistance(player, type) + Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct));
+        double resisted = DamageModel.Mitigate(raw, resistance, MaxResistance(player, type));
+        int damage = PlayerTakenOverTime(player, resisted, Get, ref progress.TakenCarry,
             IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.ChaosDamageTakenPlusPct),
             finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
         int life = DamagePlayerChaosOverTime(player, damage, now, stats);

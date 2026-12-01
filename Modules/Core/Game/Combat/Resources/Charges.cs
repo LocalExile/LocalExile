@@ -91,7 +91,7 @@ public static partial class Game
         var facts = ChargeHitFacts(player, m, now);
         RaiseCombatEvent(player, new ChargeEvent.Hit(critical, spell, melee, m.Rarity, effect >= 0 ? SkillsFor(player).EffectId(effect) : null,
             skill, Killed: m.Dead || m.Life == 0, Primary: primary, Frozen: facts.Frozen, Bleeding: facts.Bleeding, Marked: facts.Marked,
-            SelfBleeding: facts.SelfBleeding, SelfPoisoned: facts.SelfPoisoned) { NoArmour = facts.NoArmour, Monster = m });
+            SelfBleeding: facts.SelfBleeding, SelfPoisoned: facts.SelfPoisoned) { NoArmour = facts.NoArmour, NoEvasion = facts.NoEvasion, Monster = m });
         CurseCharges(player, m, death: false, now);
         PlayerGrantsNearbyChargesLocked(player, kill: false, now);
     }
@@ -137,7 +137,7 @@ public static partial class Game
     }
 
     // The target's and the player's state at a hit, as the "on hit" charge rules read it.
-    internal static (bool Frozen, bool Bleeding, bool Marked, bool SelfBleeding, bool SelfPoisoned, bool NoArmour) ChargeHitFacts(
+    internal static (bool Frozen, bool Bleeding, bool Marked, bool SelfBleeding, bool SelfPoisoned, bool NoArmour, bool NoEvasion) ChargeHitFacts(
         Player player, SpawnedMonster m, double now)
     {
         bool marked = false;
@@ -146,7 +146,8 @@ public static partial class Game
             if (curse.Mark && curse.Caster == player.Id) { marked = true; break; }
         return (m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0, m.Bleeds.Burning, marked,
             player.IncomingAilments.Bleeding(now), player.IncomingAilments.PoisonStacks(now) > 0,
-            m.Effects.Armour(Monsters.BaseArmour(m.Variety, m.Level) ?? 0) == 0);
+            m.Effects.Armour(Monsters.BaseArmour(m.Variety, m.Level) ?? 0) == 0,
+            m.Effects.Evasion(Monsters?.BaseEvasion(m.Variety, m.Level) ?? 0) <= 0);
     }
 
     // A hostile monster the player killed (MonsterKilled): its "on kill" gains, "on Killing a Frozen Enemy" too when the
@@ -181,6 +182,7 @@ public static partial class Game
         player.RecentEvents.RecordAmount(StatConditions.KilledEnemy, now);
         if (monster.CursedAtDeath)
             player.RecentEvents.Record(StatConditions.KilledCursedEnemy, now);
+        GrantEnemiesKillBuffsLocked(player, monster, now);
     }
 
     // A monster's hit on the player that landed or was blocked (when hit), and on block when blocked: "if you've been hit
@@ -214,7 +216,8 @@ public static partial class Game
         if (effect < 0) return;
         var skills = SkillsFor(player);
         bool curse = CurseCatalog.All.ContainsKey(skills.EffectId(effect) ?? "");
-        RaiseCombatEvent(player, new ChargeEvent.SkillUse(vaal, curse, skills.HasType(effect, "Trapped"), effect, at, skillId));
+        RaiseCombatEvent(player, new ChargeEvent.SkillUse(vaal, curse, skills.HasType(effect, "Trapped"),
+            Spell: skills.IsSpell(effect) && !skills.IsAttack(effect), Effect: effect, At: at, SkillId: skillId));
     }
 
     // Transfer: the charges go with the player to the area of the new ticket.
@@ -285,6 +288,11 @@ public static partial class Game
         Dictionary<uint, int> Expand() => ChargeEffects.Expand(Coefficient, t => counted[t], t => converted[t],
             ChargeScaling.Rules, t => limits[t].Maximum);
         var finalAdded = new Dictionary<uint, int>(added);
+        int maxFrenzy = limits[ChargeType.Frenzy].Maximum;
+        if (maxFrenzy > 0 && counted[ChargeType.Frenzy] == maxFrenzy && !converted[ChargeType.Frenzy]
+            && Get(Stat.AttacksChanceToPoisonPctOnMaxFrenzyCharges) is int attackPoison && attackPoison != 0)
+            finalAdded[Stat.ChanceToPoisonOnHitWithAttacksPct] = ActorScale.Saturate(
+                (long)finalAdded.GetValueOrDefault(Stat.ChanceToPoisonOnHitWithAttacksPct) + attackPoison);
         foreach (var (stat, value) in ItemChargeDefences.Expand(Coefficient, t => counted[t], t => converted[t]))
             finalAdded[stat] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(stat) + value);
         foreach (var (stat, value) in ItemChargeDamage.Expand(Coefficient, t => counted[t], t => converted[t]))
@@ -398,7 +406,7 @@ public static partial class Game
             reduction.Physical, reduction.Elemental, effectiveArmour, PlayerHitMitigation.ArmourPercent(player.Pools, type, Get),
             imbalancedGuard: Get(Stat.KeystoneSacredBastion) != 0)
             + PlayerDamageTaken.Flat(type, attack, Get));
-        if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, ranged, Get);
+        if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, attack && ranged, Get);
         double now = AreaTime(player);
         return (int)Math.Round(value * PlayerAilmentDamageTakenFactor(player, now, increased)
             * WindDancerHitFactor(player, attack, now, stats)
@@ -479,6 +487,19 @@ public static partial class Game
             else if (effectId == "BattlemagesCry")
                 GrantBattlemagesCryExertsLocked(player, skillId, own, playerStats);
             ReleaseCorruptingCryLocked(player, skillId, effect, effectId, own, playerStats, here, radius, now);
+            if (!triggered && Own(Stat.Of("consecrated_cry_consecrated_ground_duration_ms")) is int blessedMs and > 0)
+            {
+                double blessedDuration = SkillDurationModifiers.Seconds(blessedMs, Player, Own, DurationKinds(player, effect));
+                if (blessedDuration > 0)
+                {
+                    player.FlaskGrounds.Add(CreateOwnConsecratedGroundLocked(player, here, 10, now + blessedDuration, playerStats));
+                    SyncFlaskGroundZones(player);
+                    PresentNearby(player);
+                    foreach (var ally in AreaPlayers(player))
+                        if (!ReferenceEquals(ally, player) && !ally.Closed && !ally.LeavingArea)
+                            PresentNearby(ally);
+                }
+            }
             if (bonespire is not null)
                 TriggerBonespireLocked(player, skillId, bonespire, here, now);
             var warriors = skillId != 0 && IsGeneralsCry(player, effect)
@@ -569,7 +590,8 @@ public static partial class Game
                 }
                 step = session.Step(now, stats, () => weapon, alive: player.PlayerLife > 0, moving: player.Walk.Moving(now),
                     inTown: InTown(player), AreaRng(player),
-                    mineDetonatedRecently: player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)));
+                    mineDetonatedRecently: player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)),
+                    channelling: player.PaidChannel is { } payment && ChannelPaymentActionCurrent(player, payment, now));
                 presentationPending = ChargePresentationPending(session);
                 ChargeSideEffectsLocked(player, session, now);
                 var refresh = ChargePoolRefreshes.GetOrCreateValue(player);

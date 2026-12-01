@@ -412,9 +412,11 @@ public sealed class MercenaryCompanionCombatTests
                 foreach (var tick in GameEvents.CompanionTick.For(player))
                     await tick(player, t);
                 using (Game.ProjectileMutation(player))
+                {
                     session.Runtime.AdvanceTo(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(t)));
-                if (compMonster.BuffStats is { Count: > 0 }) sawSelfBuff = true;
-                if (enemyA.HasCurses && enemyA.Curses.All.ContainsKey((comp.EntityId, "Conductivity"))) sawCurse = true;
+                    if (compMonster.BuffStats is { Count: > 0 }) sawSelfBuff = true;
+                    if (enemyA.HasCurses && enemyA.Curses.All.ContainsKey((comp.EntityId, "Conductivity"))) sawCurse = true;
+                }
             }
 
             var flushed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

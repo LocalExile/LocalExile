@@ -12,6 +12,8 @@ public sealed class AreaDelta(GameArea area)
         World,
         Create,
         Remove,
+        /// <summary>A private NPC Talk which a newer direct Talk may supersede before its frame is written.</summary>
+        NpcTalk,
     }
 
     /// <param name="Entity">The object the record is about (0 for a message).</param>
@@ -26,6 +28,7 @@ public sealed class AreaDelta(GameArea area)
 
     List<Record> records = [], held = [];
     readonly HashSet<uint> created = [];
+    readonly HashSet<(Player Player, uint Entity)> createdFor = [];
     // Entities created for players alone (each one's quest view, a private ground item; a quest object with a fixed id may
     // be in several players' views): every record about them is their viewers' only.
     readonly Dictionary<uint, List<Player>> viewers = [];
@@ -42,7 +45,8 @@ public sealed class AreaDelta(GameArea area)
     /// <summary>Whether this frame's undrained records already contain a create for <paramref name="entity"/>
     /// that will be written to <paramref name="player"/> when this frame ends.</summary>
     public bool HasCreateFor(uint entity, Player player) =>
-        created.Contains(entity) && records.Any(r => r.Kind == Kind.Create && r.Entity == entity && r.For(player));
+        createdFor.Contains((player, entity))
+        || (created.Contains(entity) && records.Any(r => r.Kind == Kind.Create && r.Entity == entity && r.For(player)));
 
     /// <summary>Remove a shared object even when its replay was sent only to individual joining players.</summary>
     public void RemoveSharedObject(uint entity, byte[] bytes, string? log = null)
@@ -52,8 +56,9 @@ public sealed class AreaDelta(GameArea area)
         Add(entity, bytes, log, Kind.Remove);
     }
 
-    /// <summary>Forgets a departed player from every private-entity viewer list so long-lived areas (such as hideouts)
-    /// do not retain closed sessions.</summary>
+    /// <summary>Forgets a departed player from every private-entity viewer list and purges any pending <see cref="Record.Only"/>
+    /// records queued solely for them so long-lived areas (such as hideouts) neither retain closed sessions nor hold
+    /// subsequent updates behind an undeliverable create.</summary>
     public void RemoveViewer(Player player)
     {
         lock (viewers)
@@ -67,6 +72,9 @@ public sealed class AreaDelta(GameArea area)
             if (empty is not null)
                 foreach (uint entity in empty) viewers.Remove(entity);
         }
+        records.RemoveAll(r => ReferenceEquals(r.Only, player));
+        held.RemoveAll(r => ReferenceEquals(r.Only, player));
+        if (createdFor.Count > 0) createdFor.RemoveWhere(entry => ReferenceEquals(entry.Player, player));
     }
 
     /// <summary>Discards undelivered frame delta records once no client remains in the area (for example when a player
@@ -77,6 +85,7 @@ public sealed class AreaDelta(GameArea area)
         records.Clear();
         held.Clear();
         created.Clear();
+        createdFor.Clear();
     }
 
     public void Add(Record record)
@@ -115,27 +124,57 @@ public sealed class AreaDelta(GameArea area)
                 }
         }
         area.Objects.Written(record);
-        if (record.Kind == Kind.Create) created.Add(record.Entity);
+        if (record.Kind == Kind.Create)
+        {
+            if (record.Only is { } only) createdFor.Add((only, record.Entity));
+            else created.Add(record.Entity);
+        }
         // An object removed takes its components with it (its id may come back as another object).
         else if (record.Kind == Kind.Remove)
         {
             area.Buffs.Removed(record.Entity); area.Stats.Removed(record.Entity); area.Life.Removed(record.Entity);
             // A removal in the same frame as the object's create waits for the next frame so it never precedes
             // or drops below any AfterBirth/World records held for that frame (matching WorldOutput).
-            if (created.Contains(record.Entity))
-            {
-                held.Add(record);
-                return;
-            }
+            if (HoldForCreate(record)) return;
         }
         // The client applies a frame's creates in its last phase (WorldOrder.Last, 0x142183ce0): a record about an object
         // created in this frame that would be applied before that goes in the next frame.
-        else if (record.Kind != Kind.Message && created.Contains(record.Entity) && record.Order.CompareTo(WorldOrder.Last) < 0)
+        else if (record.Kind != Kind.Message && record.Order.CompareTo(WorldOrder.Last) < 0 && HoldForCreate(record))
+            return;
+        records.Add(record);
+    }
+
+    bool HoldForCreate(Record record)
+    {
+        if (created.Contains(record.Entity))
         {
             held.Add(record);
-            return;
+            return true;
         }
-        records.Add(record);
+        if (createdFor.Count == 0) return false;
+        if (record.Only is { } only)
+        {
+            if (!createdFor.Contains((only, record.Entity))) return false;
+            held.Add(record);
+            return true;
+        }
+        Player? match = null;
+        int matches = 0;
+        foreach (var (player, entity) in createdFor)
+        {
+            if (entity != record.Entity || ReferenceEquals(record.Except, player)) continue;
+            match = player;
+            if (++matches > 1) break;
+        }
+        if (matches == 0) return false;
+        if (matches == 1 && record.Except is null)
+        {
+            held.Add(record with { Only = match });
+            records.Add(record with { Except = match });
+            return true;
+        }
+        held.Add(record);
+        return true;
     }
 
     /// <summary>A world record (u16 id, u32 object, u32 order key, u16 checkpoint) as it is: its order from its header.
@@ -182,6 +221,67 @@ public sealed class AreaDelta(GameArea area)
         records = held;
         held = [];
         created.Clear();
+        createdFor.Clear();
         return taken;
+    }
+
+    /// <summary>The frame's records for <paramref name="dueMembers"/>; any <see cref="Record.Only"/> record whose target
+    /// is not due this frame stays queued for its next frame instead of being dropped.</summary>
+    public IReadOnlyList<Record> Take(IReadOnlyList<Player> dueMembers)
+    {
+        bool anyDeferred = false;
+        for (int i = 0; i < records.Count; i++)
+        {
+            if (records[i].Only is { } target && !Contains(dueMembers, target))
+            {
+                anyDeferred = true;
+                break;
+            }
+        }
+        if (!anyDeferred) return Take();
+
+        var taken = new List<Record>(records.Count);
+        var nextRecords = new List<Record>();
+        var nextHeld = new List<Record>();
+        created.Clear();
+        createdFor.Clear();
+        for (int i = 0; i < records.Count; i++)
+        {
+            var record = records[i];
+            if (record.Only is { } target && !Contains(dueMembers, target))
+            {
+                nextRecords.Add(record);
+                if (record.Kind == Kind.Create) createdFor.Add((target, record.Entity));
+            }
+            else
+            {
+                taken.Add(record);
+            }
+        }
+        for (int i = 0; i < held.Count; i++)
+        {
+            var record = held[i];
+            if (StillWaitingForDeferredCreate(record)) nextHeld.Add(record);
+            else nextRecords.Add(record);
+        }
+        records = nextRecords;
+        held = nextHeld;
+        return taken;
+    }
+
+    bool StillWaitingForDeferredCreate(Record record)
+    {
+        if (createdFor.Count == 0) return false;
+        if (record.Only is { } only) return createdFor.Contains((only, record.Entity));
+        foreach (var (player, entity) in createdFor)
+            if (entity == record.Entity && !ReferenceEquals(record.Except, player)) return true;
+        return false;
+    }
+
+    static bool Contains(IReadOnlyList<Player> players, Player target)
+    {
+        for (int i = 0; i < players.Count; i++)
+            if (ReferenceEquals(players[i], target)) return true;
+        return false;
     }
 }

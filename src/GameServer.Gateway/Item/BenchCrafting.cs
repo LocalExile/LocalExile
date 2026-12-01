@@ -55,13 +55,15 @@ public sealed class BenchCrafting
         {
             int capacity = CurrencyEffects.SocketCapacity(item, type);
             var requirements = catalog.Requirements(type);
+            if ((recipe.Sockets > 0 || recipe.Links > 0) && item.Rarity == ItemRarity.Unique
+                && ItemModStats.Local(item, catalog.Mods).GetValueOrDefault(Stat.LocalSixLinkedRandomSockets) > 0) return null;
             if (recipe.Sockets > 0)
             {
                 int count = recipe.Sockets;
                 if (count > capacity || count == item.Sockets.Count || item.Sockets.Any(s => s.Gem is not null)) return null;
                 var sockets = item.Sockets.Take(count).ToList();
                 // 3.29: sockets the bench adds are white; the sockets that stay keep their colours.
-                while (sockets.Count < count) sockets.Add(new(SocketColour.White));
+                while (sockets.Count < count) sockets.Add(new(CurrencyEffects.NewSocketColour(item, catalog, type, rng)));
                 // Preserve links between retained sockets; added sockets begin unlinked.
                 var links = new List<byte>();
                 int left = count;
@@ -86,7 +88,7 @@ public sealed class BenchCrafting
                 var ordinary = Enumerable.Range(0, item.Sockets.Count).Where(i => item.Sockets[i].Colour != SocketColour.Abyss).ToArray();
                 if (need == 0 || ordinary.Length < need || capacity == 0) return null;
                 var sockets = item.Sockets.ToArray();
-                for (int attempt = 0; attempt < 25 && sockets.Count(s => SocketColours.IsColoured(s.Colour)) < need; attempt++)
+                for (int attempt = 0; attempt < 25 && (attempt == 0 || sockets.Count(s => SocketColours.IsColoured(s.Colour)) < need); attempt++)
                     foreach (int i in ordinary)
                         sockets[i] = sockets[i] with
                         {
@@ -177,12 +179,13 @@ public sealed class BenchCrafting
         var removed = candidates.Take(count).ToHashSet();
         var mods = item.Mods.Where((_, i) => !removed.Contains(i)).ToList();
         var present = mods.Where(m => m.Section == ModSection.Explicit).Select(m => catalog.Mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>().ToList();
-        int maxEach = type.Class is "Jewel" or "AbyssJewel" ? 2 : 3;
+        var (maxPrefix, maxSuffix) = rolls.RareMaxAffixes(item);
         for (int n = 0; n < count; n++)
         {
             var pool = rolls.Pool(type, item).Where(p =>
                 rules.Allows(p.Mod) &&
-                present.Count(m => m.GenerationType == p.Mod.GenerationType) < maxEach &&
+                present.Count(m => m.GenerationType == p.Mod.GenerationType)
+                    < (p.Mod.GenerationType == ItemRolls.Prefix ? maxPrefix : maxSuffix) &&
                 !present.Any(m => m.Hash == p.Mod.Hash || m.Families.Intersect(p.Mod.Families).Any())).ToList();
             if (pool.Count == 0) return null;
             long value = rng.NextInt64(pool.Sum(p => (long)p.Weight));

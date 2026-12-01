@@ -1,0 +1,55 @@
+public static partial class Game
+{
+    const ushort MonsterGraspingVinesBuffRow = 1992;
+    const double GraspingVineSlow = .05;
+    // Movement breaks vines one by one. The client rows do not specify the interval.
+    const double GraspingVineBreakSeconds = .25;
+
+    sealed class MonsterGraspingVines(double now)
+    {
+        public double LastUpdate = now, MovingSeconds;
+        public int Stacks, ShownStacks;
+
+        public void Advance(SpawnedMonster monster, double now)
+        {
+            if (now <= LastUpdate) return;
+            MovingSeconds += monster.Walk.MovingSeconds(LastUpdate, now);
+            LastUpdate = now;
+            int broken = (int)Math.Min(Stacks, MovingSeconds / GraspingVineBreakSeconds);
+            Stacks -= broken;
+            MovingSeconds = Stacks > 0 ? MovingSeconds - broken * GraspingVineBreakSeconds : 0;
+        }
+    }
+
+    static readonly RuleTable<SpawnedMonster, MonsterGraspingVines> MonsterVines = new();
+
+    public static void AddMonsterGraspingVineLocked(SpawnedMonster monster, double now)
+    {
+        if (monster.EntranceGrace) return;
+        if (!MonsterVines.TryGetValue(monster, out var vines))
+            MonsterVines.AddOrUpdate(monster, vines = new(now));
+        vines.Advance(monster, now);
+        int limit = BuffRows.Of(MonsterGraspingVinesBuffRow) is { Limit: > 0 } row ? row.Limit : 5;
+        vines.Stacks = Math.Min(vines.Stacks + 1, limit);
+    }
+
+    static double StepMonsterGraspingVinesLocked(GameArea area, uint id, SpawnedMonster monster, double now)
+    {
+        if (!MonsterVines.TryGetValue(monster, out var vines)) return 1;
+        if (monster.Dead || monster.Life == 0) vines.Stacks = 0;
+        else vines.Advance(monster, now);
+        if (vines.Stacks == 0)
+        {
+            if (vines.ShownStacks > 0) area.Buffs.Clear(id, MonsterGraspingVinesBuffRow, id);
+            MonsterVines.Remove(monster);
+            return 1;
+        }
+        if (vines.ShownStacks != vines.Stacks)
+        {
+            area.Buffs.Set(id, BuffRows.Spec(MonsterGraspingVinesBuffRow, id, null)
+                with { Stacks = (ushort)vines.Stacks });
+            vines.ShownStacks = vines.Stacks;
+        }
+        return Math.Max(0, 1 - GraspingVineSlow * vines.Stacks);
+    }
+}

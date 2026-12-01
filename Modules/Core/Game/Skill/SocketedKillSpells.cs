@@ -7,13 +7,18 @@ public static partial class Game
     static GemSupports.Applied? SocketedKillSupport(SupportedGem gem) =>
         gem.Supports.FirstOrDefault(IsSocketedKillSupport);
 
-    static void QueueSocketedKillSpellsLocked(Player player, SpawnedMonster victim, (int X, int Y) at)
+    static void QueueEquipmentKillTriggersLocked(Player player, SpawnedMonster victim, (int X, int Y) at)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0
             || KingInMists.IsFetish(victim.Variety)) return;
-        var sources = ReadEquippedLocalKillFlags(player).SocketedSpells;
-        if (sources.Length == 0) return;
-        foreach (var source in sources)
+        var sources = ReadEquippedLocalKillFlags(player);
+        if (sources.BloodRage.Length != 0) QueueBloodRageOnKillLocked(player, victim, sources.BloodRage);
+        if (sources.AnimateWeapon is { } animateWeapon) QueueJorrhastOnKillLocked(player, victim, animateWeapon, at);
+        QueueGloveEnchantsOnKillLocked(player, victim, at);
+        QueueItemElementalOnKillLocked(player, victim, at);
+        if (sources.HasTentacleSmash) QueueTentacleSmashOnKillLocked(player, victim, at);
+        if (sources.HasStalkingPustule) QueueStalkingPustuleOnKillLocked(player, victim, at);
+        foreach (var source in sources.SocketedSpells)
         {
             if (!RandomRolls.Chance(source.Chance, 100, AreaRng(player))) continue;
             var spells = CaptureStoredItemSpells(player, source.Host, IsSocketedKillSupport);

@@ -21,10 +21,15 @@ public static partial class Game
     static bool BaneSupportsHex(Player player, SupportedGem bane, SupportedGem hex)
     {
         var catalog = SkillsFor(player);
+        int supportRow = BaneSupportRow(player, bane);
         if (bane.Host == 0 || bane.Group < 0 || hex.Host != bane.Host || hex.Group != bane.Group
             || !bane.RequirementsMet || !hex.RequirementsMet
-            || catalog.PlayerLevelReq(hex.Effect, hex.Level) > catalog.PlayerLevelReq(bane.Effect, bane.Level)
-            || Supports.Of(BaneSupportRow(player, bane)) is not { } support || Supports.Of(hex.Effect) is not { } target) return false;
+            || hex.SourceGem is not { } source || Supports.Of(supportRow) is not { } support
+            || Supports.Of(hex.Effect) is not { } target) return false;
+        int cap = catalog.EffectStats(supportRow, bane.Level, bane.Quality)
+            .FirstOrDefault(stat => stat.Item1 == Stat.LocalSupportGemMaxSkillLevelRequirementToSupport).Item2;
+        if (cap <= 0) cap = catalog.PlayerLevelReq(bane.Effect, bane.Level);
+        if (catalog.PlayerLevelReq(hex.Effect, ItemsFor(player).GemLevel(source)) > cap) return false;
         var types = target.Types.Concat(hex.Supports.SelectMany(s => s.Effect.Added)).ToHashSet();
         return GemSupports.Compatible(support, types, [], null);
     }
@@ -59,7 +64,7 @@ public static partial class Game
         int PlayerStat(uint key) => GolemStat(playerStats, key);
         int Get(uint key) => Own(key) + PlayerStat(key);
         double baseDps = Own(Stat.BaseChaosDamageToDealPerMinute) / 60d;
-        double increased = (double)Get(Stat.DamagePlusPct) + DamageStats.SpellIncrease(Get) + Get(Stat.AreaDamagePlusPct) + Get(Stat.ChaosDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get) + Get(Stat.AreaDamagePlusPct) + Get(Stat.ChaosDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.DarkRitualDamagePlusPct);
         double more = ChaosAreaDotSupportMore.Aggregate(1d, (m, key) => m * Math.Max(0, 1 + Own(key) / 100d));
         double dps = DamageStats.Prohibited(DamageType.Chaos, Get) ? 0 : baseDps * Math.Max(0, 1 + increased / 100d)

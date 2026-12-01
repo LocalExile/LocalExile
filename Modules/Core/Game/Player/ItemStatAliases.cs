@@ -18,6 +18,10 @@ public static class ItemStatAliases
         (Stat.DamagePlusPctVsBlindedEnemies, [PlayerHitDamage.VsBlindedDamageStat]),
         (Stat.ImmuneToBurningShocksAndChilledGround,
             [Stat.UnaffectedByBurningGround, Stat.UnaffectedByChilledGround, Stat.UnaffectedByShockedGround]),
+        // Venarius' Astrolabe: 6 unique non-amulet influences grant Elemental Conflux.
+        (Stat.GainElementalConfluxIf6UniqueInfluenceAmoungEquippedNonAmuletItems,
+            [Stat.VirtualHasElementalConflux, Stat.AllDamageCanChillIgniteShock,
+                Stat.AllDamageCanChill, Stat.AllDamageCanIgnite, Stat.AllDamageCanShock]),
     ];
 
     static readonly (uint Input, uint Resource, uint Resistance)[] ResourceResistanceRules =

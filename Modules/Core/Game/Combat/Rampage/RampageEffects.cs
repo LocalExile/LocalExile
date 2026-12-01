@@ -116,6 +116,7 @@ public static partial class Game
             else await RampagePulse(player, job);
         }
         await AdvanceRampageWeapons(player);
+        await AdvanceDancingDervishes(player, ProjectileWorldTime(player));
         await ExpireRampageBlinds(player);
     }
 
@@ -233,9 +234,9 @@ public static partial class Game
     public static int RampageAttackHitChance(Player player, uint id, SpawnedMonster target, int accuracy, double now,
         IReadOnlyDictionary<uint, int>? playerStats = null)
     {
-        int evasion = target.Effects.Evasion(Monsters.BaseEvasion(target.Level) ?? 0);
+        int evasion = EnemyEvasionAt(target, target.Effects, Monsters.BaseEvasion(target.Variety, target.Level) ?? 0, now, player);
         evasion = MonsterBlindRating(player, id, target, evasion, now, playerStats);
-        return DamageModel.AccuracyHitChance(evasion, accuracy);
+        return MonsterAdditionalEvasion(target, DamageModel.AccuracyHitChance(evasion, accuracy));
     }
 
     public static bool RampageAttackHits(Player player, uint id, SpawnedMonster target, int accuracy, double now, Random random,

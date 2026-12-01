@@ -142,11 +142,13 @@ public static partial class Game
                 // The client buffers a click from the last part of a hold and sends it as its own hold ends, which can be a
                 // few ms before the server's. On localhost it arrives inside them: dropped, the client acts alone.
                 // A paused world never reaches the hold's end, and the resume (C→S 0x1d4 0) queues behind this message.
-                while (!player.Paused && HoldEndsWithin(player, HoldEndGraceSeconds) is > 0 and var left)
-                {
-                    await AreaDelay(player, left + .001);
-                    readAt = 0;
-                }
+                // Lockstep already gated admission in StartLockstepActions at frameStart.
+                if (!player.Connection.LockstepClient)
+                    while (!player.Paused && HoldEndsWithin(player, HoldEndGraceSeconds) is > 0 and var left)
+                    {
+                        await AreaDelay(player, left + .001);
+                        readAt = 0;
+                    }
                 if (PlayerActionBlocked(player, player.ClockAt(readAt), AreaTime(player)))
                 {
                     // The client starts the newest click when it can again: the server walks it then (ReleaseHeldMove).
@@ -205,7 +207,10 @@ public static partial class Game
                 if (use.SkillId == SkillCatalog.FirstSkillId
                     && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) is { } ordinaryProjectile)
                 {
-                    _ = UseOrdinaryRangedAtGround(player, use, at, ordinaryProjectile);
+                    if (player.Connection.LockstepClient)
+                        await UseOrdinaryRangedAtGround(player, use, at, ordinaryProjectile);
+                    else
+                        _ = UseOrdinaryRangedAtGround(player, use, at, ordinaryProjectile);
                     continue;
                 }
                 Mark("ordinary");
@@ -331,6 +336,8 @@ public static partial class Game
                 var moveEffect = cast && gem.Name is not null && chargeBonus == 0 ? SkillsFor(player).EffectId(gem.Effect) : null;
                 bool ambush = moveEffect == AmbushEffect;
                 bool ravenous = moveEffect == RavenousEffect;
+                bool detonateDead = cast && gem.Name is not null && chargeBonus == 0
+                    && NeedsDetonateDeadCorpseAdmission(player, use.SkillId, gem.Effect);
                 bool illusoryWarp = moveEffect == IllusoryWarpEffect;
                 AmbushTarget? ambushTarget = null;
                 bool flameDash = IsFlameDashEffect(moveEffect);
@@ -413,6 +420,12 @@ public static partial class Game
                         false, StartAction, out cooldownUse, reserve: !ambush, requestedAt: at,
                         admit: flicker ? FlickerAdmit : ambush ? AmbushAdmit
                             : ravenous ? () => FindRavenousCorpseLocked(player, (use.X, use.Y), 0) is not null
+                            : detonateDead ? () =>
+                            {
+                                double t = ProjectileWorldTime(player);
+                                return DetonateDeadCorpseInReachLocked(player, use.SkillId, gem.Effect,
+                                    player.Walk.Position(t), (use.X, use.Y), 0, t);
+                            }
                             : illusoryWarp ? () => IllusoryWarpLanding(player, player.Walk.Position(ProjectileWorldTime(player)),
                                 (use.X, use.Y)) is not null
                             : null))
@@ -420,6 +433,7 @@ public static partial class Game
                         if (noFlickerTarget) await FlickerRefused(player, gem.Name);
                         else if (ambush) await SendPlayerMana(player, "Ambush: skill refused, cost back");
                         else if (ravenous) await SendPlayerMana(player, "Ravenous: skill refused, cost back");
+                        else if (detonateDead) await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (no corpse, nothing paid)");
                         else if (illusoryWarp) await SendPlayerMana(player, "Illusory Warp: skill refused, cost back");
                         continue;
                     }
@@ -472,7 +486,12 @@ public static partial class Game
                         await SendWorldRecords(player, player.Id, () =>
                         {
                             Interlocked.Exchange(ref startCharge, null)?.Invoke();
-                            var started = InstanceProtocol.ActionStarted(player.Id, px, py, use.X, use.Y, use.SkillId, use.Slot, use.Flags);
+                            // A Leap Slam aimed beyond its range is sent with the in-range point it lands toward (LeapSlam.Target,
+                            // the client's own clamp): a lockstep client did not play the action at the far aim a zoomed-out
+                            // camera allows, and stood still while the server landed it (live 2026-12-01, aim 128 cells away).
+                            var (aimX, aimY) = leapSkill ? LeapSlam.Target((px, py), (use.X, use.Y),
+                                SkillsFor(player).BehaviourVariation(gem.Effect)) : (use.X, use.Y);
+                            var started = InstanceProtocol.ActionStarted(player.Id, px, py, aimX, aimY, use.SkillId, use.Slot, use.Flags);
                             return cast ? [started, InstanceProtocol.ActionEnded(player.Id)] : [started];
                         }, echoLog, still: EchoStill);
                     if (acknowledged) await SendNativeCooldownRefresh(player);
@@ -488,6 +507,8 @@ public static partial class Game
                 Mark("echo");
                 if (chargeBonus != 0 && !acknowledged) continue;
                 if (!projectileRuntime && !acknowledged) continue;
+                if (!cast && inPlace && use.SkillId == SkillCatalog.FirstSkillId)
+                    TriggerStormCascade(player, (use.X, use.Y));
                 if (!cast && HasOpenInteraction(player) && SkillsFor(player).ActionName(use.SkillId) == "Move")
                     await CloseInteractionsIfMovingAway(player, (use.X, use.Y), at);
                 if (cooldownUse?.Current(player) == false) continue;
@@ -684,7 +705,7 @@ public static partial class Game
                     if (!player.Character.LeagueQuestFlags.Contains(Quests.League.SanctumIntroNewGivenTexts))
                         await Send(player, InstanceChat.ChatLine("You must complete Divinia's quests to unlock the Forbidden Sanctum."), "0x0017 Sanctum locked");
                     else if (AreaTransitionCatalog.HashOf(WaypointCatalog.SanctumHub) is { } sanctum && player.Layout.Hash != sanctum)
-                        await ChangeArea(player, new PendingTransfer(sanctum, 0, false, AtSpawn: true), "/sanctum");
+                        await ChangeArea(player, new PendingTransfer(sanctum, 0, false, AtSpawn: true) { TransitionType = InstanceTransfer.TransitionWaypoint }, "/sanctum");
                 }
                 else if (command.Id == InstanceItems.SaveHideoutCommand) await SaveHideoutLayout(player);
                 else if (command.Id is InstanceItems.ForceResyncCommand or InstanceItems.ForceResyncPlayerCommand) await SendResync(player, "the client asked");
@@ -702,7 +723,7 @@ public static partial class Game
                 if (!player.Character.LeagueQuestFlags.Contains(Quests.League.SanctumIntroNewGivenTexts))
                     await Send(player, InstanceChat.ChatLine("You must complete Divinia's quests to unlock the Forbidden Sanctum."), "0x0017 Sanctum locked");
                 else if (AreaTransitionCatalog.HashOf(WaypointCatalog.SanctumHub) is { } sanctum && player.Layout.Hash != sanctum)
-                    await ChangeArea(player, new PendingTransfer(sanctum, 0, false, AtSpawn: true), "World panel Forbidden Sanctum pin");
+                    await ChangeArea(player, new PendingTransfer(sanctum, 0, false, AtSpawn: true) { TransitionType = InstanceTransfer.TransitionWaypoint }, "World panel Forbidden Sanctum pin");
             }
             else if (id == InstanceItems.UnsocketGemId)
                 await UnsocketGem(player, InstanceItems.ReadUnsocketGem(bytes));
@@ -881,8 +902,7 @@ public static partial class Game
                         var sourcesBefore = PlayerSkillSourcesLocked(player);
                         var before = new[] { PlayerInventories.Weapon1, PlayerInventories.Offhand1, PlayerInventories.Weapon2, PlayerInventories.Offhand2 }
                             .ToDictionary(r => r, r => swapItems.Items(r).ToArray());
-                        swapItems.SwapWeaponSets();
-                        swapItems.WeaponSet = wanted;
+                        swapItems.SwapWeaponSets(wanted);
                         finalWeaponSet = wanted;
                         player.Summons.RefreshAt = 0;
                         RemoveRallyingCryOnWeaponSwapLocked(player);

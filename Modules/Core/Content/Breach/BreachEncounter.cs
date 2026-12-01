@@ -45,11 +45,21 @@ public sealed class BreachWorldHost
         player.Instance is { } instance && (Hives.HasHive(player) || Fortresses.Of(instance) is not null
             || BreachFortress.HasFortress(player, out _, out _));
 
+    /// <summary>The loaded module's host, for dev and test mods (gm commands) that act on a running encounter.</summary>
+    public static BreachWorldHost? Current { get; private set; }
+
     public void Register(IModuleContext module)
     {
         string id = module.Manifest.Id;
-        module.Lifetime.Own(new Cleanup(Clear));
+        Current = this;
+        module.Lifetime.Own(new Cleanup(() => { Clear(); if (Current == this) Current = null; }));
         module.Lifetime.Own(RegisterDeliriumPauseSource(IsActivePause));
+        GameEvents.LeagueContentBlockedAt.Add(id, Fortresses.BlocksContentAt);
+        // Ailith in a Hive or Fortress: ChayulaFarmer.ot's create_state_exists_0 disables her rendering, and only her Emerge
+        // actions enable it again; created with exists 0 and set to 1 after, she stood there invisible. Created as existing
+        // (exists 1), she is drawn at once, for whoever enters later too.
+        module.Lifetime.Own(MonsterKitHooks.AddStateTransitions((variety, current) =>
+            variety.Id == ChayulaFarmerWildMonsterId ? (current ?? variety.StateMachine)?.Set("exists", 1) : current));
         GameEvents.MapOpening.Add(id, BreachAtlas.OnMapOpening);
         GameEvents.FeatureFilled.Add(id, (_, row) => row == SkyHiveFeatureRow);
         GameEvents.AreaPopulated.Add(id, async area =>
@@ -79,8 +89,7 @@ public sealed class BreachWorldHost
             string areaId = start.Layout.Id;
             if (areaId == BossAreaId) return (player, dt) => Bosses.Step(player, dt);
             if (areaId == FortressAreaId) return (player, dt) => Fortresses.Step(player, dt);
-            bool campaignPart2 = areaId.StartsWith("2_", StringComparison.Ordinal) && !IsNonCombatHub(start);
-            if (!MapDevices.IsMapArea(start.Layout.Hash) && !campaignPart2) return null;
+            if (!BreachEncounter.Eligible(start)) return null;
             return async (player, dt) =>
             {
                 await Unstable.Step(player);
@@ -105,6 +114,8 @@ public sealed class BreachWorldHost
         {
             Unstable.OnDrops(drop);
             Bosses.OnDrops(drop);
+            Fortresses.OnDrops(drop);
+            Hives.OnDrops(drop);
         });
         GameEvents.Experience.Add(id, gain =>
         {
@@ -184,6 +195,11 @@ public sealed class BreachEncounter
         public float LastValue { get; set; }
         public bool BossSpawned { get; set; }
         public bool CompletionAwarded { get; set; }
+        /// <summary>The powerful Hiveborn (and Vruun) a stabilised Breach releases at its hand: the Breach is complete, and
+        /// its stabilised rewards drop, once they are all dead.</summary>
+        public List<uint> FinalMonsters { get; set; } = [];
+        public bool Stabilised { get; set; }
+        public bool InitiatorRemoved { get; set; }
         public List<BreachChest> Chests { get; set; } = [];
         public List<Stabiliser> Stabilisers { get; set; } = [];
         public bool Gone { get; set; }
@@ -301,8 +317,9 @@ public sealed class BreachEncounter
 
     static void PlanBreachObjects(AreaLayout layout, InstanceState instance, Breach breach, BreachAtlas atlas, Random rng)
     {
-        // Plan 1-2 BrequelStabiliser objects near the breach perimeter (revealed when the breach opens).
-        int stabCount = rng.Next(1, 3);
+        // No BrequelStabiliser: it is the Hive's "Summon Ailith" object (BrequelStabiliser.ot, Breach minimap hand), not
+        // part of an Unstable Breach, which used to get 1-2 of them.
+        int stabCount = 0;
         for (int s = 0; s < stabCount; s++)
         {
             double angle = rng.NextDouble() * Math.Tau;
@@ -313,9 +330,13 @@ public sealed class BreachEncounter
         }
 
         if (atlas.NoChests) return;
-        // Plan Grasping Coffers / Clasped Hands (2-4 base + Atlas additional chests/large chests).
-        int smallCount = rng.Next(2, 5) + atlas.AdditionalChests;
-        int largeCount = (atlas.HasLargeChest || rng.Next(100) < 25 + atlas.LargeChestChancePct ? 1 : 0) + atlas.AdditionalLargeChests;
+        // An Unstable Breach has no chests of its own: Grasping Coffers (BreachBoxChest01-04, the classic Breach's Clasped
+        // Hands) are not placed by any 3.29 Brequel layout. Only the legacy modifiers that grant them ("Breaches in Area
+        // contain {0} additional Clasped Hands", "Breaches contain a Breachlord's Clasped Hand") still add some. It used
+        // to place 2-4 and a 25% large one in every Breach.
+        int smallCount = atlas.AdditionalChests;
+        int largeCount = (atlas.HasLargeChest || (atlas.LargeChestChancePct > 0 && rng.Next(100) < atlas.LargeChestChancePct) ? 1 : 0)
+            + atlas.AdditionalLargeChests;
         if (atlas.HandsAreSmall) { smallCount += largeCount; largeCount = 0; }
         int totalChests = Math.Min(12, smallCount + largeCount);
         for (int c = 0; c < totalChests; c++)
@@ -340,11 +361,11 @@ public sealed class BreachEncounter
     /// <summary>The Act 6 Coast, whose introduction places one Breach for a host who has not unlocked the league area.</summary>
     const string CoastAreaId = "2_6_2";
 
-    /// <summary>The areas that can hold Unstable Breaches: maps and Part 2 combat areas, not the Breach sub-areas.</summary>
-    static bool Eligible(Player player) =>
+    /// <summary>The areas that can hold Unstable Breaches: standard Atlas maps and Part 2 campaign combat areas, not Breach sub-areas or boss/unique arenas.</summary>
+    internal static bool Eligible(Player player) =>
         player.Layout.Id is not (FortressAreaId or BossAreaId or MonasteryAreaId)
-        && (MapDevices.IsMapArea(player.Layout.Hash)
-            || player.Layout.Id.StartsWith("2_", StringComparison.Ordinal) && !IsNonCombatHub(player));
+        && AllowsRandomLeagueEncounters(player)
+        && (MapDevices.IsMapArea(player.Layout.Hash) || player.Layout.Id.StartsWith("2_", StringComparison.Ordinal));
 
     /// <summary>The area header's (0x1d) row: the area holds Breaches, or its population will place some. Every member's header
     /// must agree with whoever hosts the population, so the Coast, where the introduction depends on the host, always has it.</summary>
@@ -410,6 +431,8 @@ public sealed class BreachEncounter
         try
         {
             var atlas = AtlasOf(player, encounter);
+            if (player.Layout.Id == CoastAreaId)
+                await BreachHub.SetTutorialFlagAsync(player, BreachHub.QfNpcSeen);
             foreach (var breach in encounter.Breaches.Where(b => !b.Gone && b.Line >= 0))
                 await Send(player, LineFor(row, breach, breach.Line, atlas), $"0x02c9 Breach {breach.Index} ruleset (state {breach.State})");
             if (encounter.EnvironmentOn && EnvRow is { } onEnv)
@@ -564,9 +587,7 @@ public sealed class BreachEncounter
             if (chest is not null && !chest.Opened)
             {
                 chest.Opened = true;
-                if (Spec(ChestBaseType) is { ChestIndex: >= 0 } spec)
-                    await SendWorldRecord(player, chest.Id, InstanceEntities.ComponentUpdate(chest.Id, (byte)spec.ChestIndex, [1, 0, 0]), null);
-                await SetObjectStates(player, chest.Id, ChestBaseType, ("open", 1));
+                chest.Id = await ShowChestOpened(player, chest.Id, chest.X, chest.Y, chest.Rotation, chest.Model);
                 await DropBreachChestRewards(player, (chest.X, chest.Y), AreaLevel(player), atlas, rng, isLarge: chest.IsLarge);
                 // map_breach_%_chance_to_spawn_breachlord_on_opening_large_chest
                 if (chest.IsLarge && !ownerBreach.BossSpawned && !atlas.NoBosses
@@ -633,12 +654,14 @@ public sealed class BreachEncounter
                     double age = now - breach.TouchedAt!.Value;
                     if (age < ClipActivate) break;
                     double effectiveCollapse = atlas.EffectiveCollapseSeconds + breach.BonusSeconds;
+                    // Only the kills stabilise a Breach. The ring stops growing at its full radius (the ramp's end, about
+                    // 34 s) and the Breach stays unstable there until the collapse timer.
                     if (Enrage && breach.Kills > 0 && breach.KillScore >= StabiliseScore)
                     {
+                        breach.Stabilised = true;
                         await SetState(runner, breach, Enraged, now);
                         await SendLine(members, row, breach, Enraged, atlas, "enraged (stabilised)");
                         await SpawnEnrageReinforcements(runner, encounter, breach, atlas);
-                        await AwardCompletion(runner, members, breach, atlas, stabilised: true);
                         changed = true;
                     }
                     else if (age >= effectiveCollapse)
@@ -652,10 +675,25 @@ public sealed class BreachEncounter
 
                 case Enraged:
                     await SyncMissedDeaths(runner, breach, atlas);
-                    await SpawnWave(runner, encounter, breach, atlas, now);
                     if (now - breach.Since < EnragedSeconds) break;
+                    // A stabilised Breach stays open until its final group is dead; then it pays out and closes.
+                    if (breach.Stabilised)
+                    {
+                        if (FinalAlive(runner, breach) > 0) break;
+                        await AwardCompletion(runner, members, breach, atlas, stabilised: true);
+                    }
                     await SetState(runner, breach, ClosingEnraged, now);
                     await SendLine(members, row, breach, ClosingEnraged, atlas, "closing enraged");
+                    changed = true;
+                    break;
+
+                case ClosingEnraged when breach.Stabilised:
+                    // A completed Breach closes over the 5 s close; the monsters still standing stay in the area.
+                    if (now - breach.Since < RemoveAfter) break;
+                    breach.InitiatorRemoved = true;
+                    await RemoveStabilisers(runner, breach);
+                    await SendWorldRemoval(runner, breach.Initiator, $"0x02bd Breach {breach.Index} Initiator 0x{breach.Initiator:x} removed");
+                    breach.Gone = true;
                     changed = true;
                     break;
 
@@ -754,6 +792,7 @@ public sealed class BreachEncounter
                     alone: false, extraMods: extra);
                 if (id == 0) continue;
                 breach.Monsters.Add(id);
+                breach.FinalMonsters.Add(id);
                 encounter.AllMonsterIds.Add(id);
             }
         }
@@ -764,11 +803,11 @@ public sealed class BreachEncounter
         {
             breach.BossSpawned = true;
             var bossAt = runner.Layout.Near((breach.X + 8, breach.Y + 8));
-            await BreachBosses.SpawnWildBoss(runner, bossAt, level, atlas, rng);
+            if (await BreachBosses.SpawnWildBoss(runner, bossAt, level, atlas, rng) is var boss and not 0) breach.FinalMonsters.Add(boss);
             if (atlas.EffectiveBossDuplicateChancePct > 0 && rng.Next(100) < atlas.EffectiveBossDuplicateChancePct)
             {
                 var dupAt = runner.Layout.Near((breach.X - 8, breach.Y - 8));
-                await BreachBosses.SpawnWildBoss(runner, dupAt, level, atlas, rng);
+                if (await BreachBosses.SpawnWildBoss(runner, dupAt, level, atlas, rng) is var dup and not 0) breach.FinalMonsters.Add(dup);
             }
         }
     }
@@ -793,14 +832,22 @@ public sealed class BreachEncounter
                 {
                     string giftId = atlas.RollWombgiftBaseId(member, rng);
                     if (MakeWombgift(member, giftId, level, rng) is { } gift)
-                        await DropGroundItem(member, (breach.X, breach.Y), gift, "Stabilised Breach Wombgift");
+                        await DropGroundItem(member, member.Walk.Position(AreaTime(member)), gift, "Stabilised Breach Wombgift");
                 }
                 if (BreachHub.TryRollBodyPart(member, level, rng) is { } bodyPart)
-                    await DropGroundItem(member, (breach.X, breach.Y), bodyPart, "Breach quest body part");
+                {
+                    await DropGroundItem(member, member.Walk.Position(AreaTime(member)), bodyPart, "Breach quest body part");
+                    await BreachHub.NotifyBodyPartDroppedAsync(member, bodyPart);
+                }
             }
         }
         Console.WriteLine($"[breach] Breach {breach.Index} {(stabilised ? "stabilised" : "collapsed")} (kills={breach.Kills}, score={breach.KillScore:0.0})");
     }
+
+    /// <summary>How many of the stabilised Breach's final group are still alive (in the area or dormant).</summary>
+    internal static int FinalAlive(Player runner, Breach breach) =>
+        breach.FinalMonsters.Count(id =>
+            (runner.Area.Monsters.TryGetValue(id, out var m) || runner.Area.DormantMonsters.TryGetValue(id, out m)) && !m.Dead && m.Life > 0);
 
     static bool Touches(Player player, Breach breach)
     {
@@ -823,12 +870,13 @@ public sealed class BreachEncounter
         if (breach.TouchedAt is not { } touched) return;
         double gap = RulesetGap / atlas.TimeSpeedFactor;
         int due = Math.Min(BreachRulesets.Steps, (int)Math.Floor((now - touched) / gap) + 1);
-        if (due <= breach.Ramp) return;
-        breach.Ramp = due;
-        double growth = (double)(due - 1) / (BreachRulesets.Steps - 1);
-        // Combine player kill score with a floor baseline ramp so the ring visibly responds to kills while still advancing.
-        double effectiveCount = Math.Max(breach.KillScore, BreachRulesets.CountPerStep * (due - 1) * 0.45);
-        var (progress, radius, value) = BreachRulesets.KillDrivenMetrics(growth, effectiveCount, atlas.EffectiveMaxRadius);
+        bool grew = due > breach.Ramp;
+        if (grew) breach.Ramp = due;
+        double growth = (double)(Math.Max(1, breach.Ramp) - 1) / (BreachRulesets.Steps - 1);
+        // The progress is the kills alone (it used to have a time floor, so it filled with no kill); at the full radius
+        // the ring stops growing but still shows each point the kills add.
+        var (progress, radius, value) = BreachRulesets.KillDrivenMetrics(growth, breach.KillScore, atlas.EffectiveMaxRadius);
+        if (!grew && progress - breach.LastProgress < 1f) return;
         breach.LastProgress = progress;
         breach.LastRadius = radius;
         breach.LastValue = value;

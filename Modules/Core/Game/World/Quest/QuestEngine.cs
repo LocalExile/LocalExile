@@ -303,7 +303,7 @@ public static partial class Game
                             where.X + (i + 1) * 6, where.Y, log: true, alone: false);
             }
         }
-        if (MapBossFights.Current.Unlock(CharacterName(player), variety.Id) is { } stone)
+        if (MapBossFights.Current.Unlock(PersonalStashOf(player), variety.Id, CharacterName(player)) is { } stone)
         {
             if (stone.Flag.Length > 0) await SetQuestFlags(player, [stone.Flag]);
             var stoneType = ItemsFor(player).Find(stone.ItemId);
@@ -316,7 +316,9 @@ public static partial class Game
                 $"0x0017 Voidstone slot {stone.Slot} from {m.Label}");
         }
         if (QuestsOf(player).AppearOnKill(area, variety.Id).Count > 0) await QuestNpcsAppear(player, variety, at);
-        if (QuestsOf(player).SecondForm(area, variety.Id) is { } next && Monsters.Find(next) is { Supported: true } form && form.Id == next)
+        string? next = area == BossForms.MaelstromArea && variety.Id == BossForms.MaelstromFirst
+            ? BossForms.MaelstromSecond : QuestsOf(player).SecondForm(area, variety.Id);
+        if (next is not null && Monsters.Find(next) is { Supported: true } form && form.Id == next)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} {m.Label} died: its second form {form.Name} appears");
             // The new form cannot be hurt while it takes shape, opens with its teleport when it has one, and the body
@@ -463,6 +465,32 @@ public static partial class Game
         return new QuestObject(at.X, at.Y, info.Components, at.Rotation, at.Z, model, (byte)(done ? info.States : 1), Blocked: !done).Blob();
     }
 
+    static string? QuestObjectModel(GlyphQuest.Placement at, QuestObjectTypes.Info info) =>
+        at.Z is not null ? at.Model : info.Model ?? (info.OwnModel ? info.AnimatedModel : at.Model);
+
+    // Mirrors a TriggerableBlockage quest object's .ao walk and sight hulls on the server while blocked (e.g.
+    // Act 5 Ossuary_HiddenDoor's 80x24 secret wall) so server walk/blink estimates never clip through closed doors.
+    internal static void ApplyQuestObjectBarrier(Player player, uint id, GlyphQuest.Placement at, QuestObjectTypes.Info info, bool blocked)
+    {
+        if (!blocked || !info.Components.Contains("TriggerableBlockage"))
+        {
+            bool removed = player.DoorBarriers.Remove(id);
+            removed |= player.SightDoorBarriers.Remove(id);
+            if (removed) player.UpdateBarrier();
+            return;
+        }
+        string? model = QuestObjectModel(at, info);
+        if (string.IsNullOrEmpty(model)) return;
+        var barrier = ServerLevels.ModelWalkCells(model, at.X, at.Y, at.Rotation);
+        if (barrier.Count == 0) return;
+        player.DoorBarriers[id] = barrier;
+        if (ServerLevels.HasModelHull(model))
+            player.SightDoorBarriers[id] = ServerLevels.ModelSightCells(model, at.X, at.Y, at.Rotation);
+        else
+            player.SightDoorBarriers.Remove(id);
+        player.UpdateBarrier();
+    }
+
     public static async Task CreateQuestObject(Player player, Quests.ObjectRule rule, GlyphQuest.Placement at)
     {
         if (QuestObjectTypes.Find(rule.ObjectType) is not { } info || !QuestObject.CanSerialize(info.Components))
@@ -475,9 +503,11 @@ public static partial class Game
         if (!QuestsOf(player).Exists(rule.ObjectType, f => ClientHasQuestFlag(player, f))) return;
         uint id = player.TakeObjectId();
         lock (player.QuestObjects) player.QuestObjects[id] = (rule, at, info);
-        if (info.Blocking && !QuestObjectTransitioned(player, rule)) player.SetObjectBlocker(id, at.X, at.Y, info.Size, info.ActorOrChest);
+        bool done = QuestObjectTransitioned(player, rule);
+        if (info.Blocking && !done) player.SetObjectBlocker(id, at.X, at.Y, info.Size, info.ActorOrChest);
+        if (!done) ApplyQuestObjectBarrier(player, id, at, info, blocked: true);
         await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(rule.ObjectType), QuestObjectBlob(player, rule, at, info)),
-            $"0x02bb quest object 0x{id:x} {rule.ObjectType} at ({at.X}, {at.Y}), {(QuestObjectTransitioned(player, rule) ? "transitioned" : "untransitioned")}" +
+            $"0x02bb quest object 0x{id:x} {rule.ObjectType} at ({at.X}, {at.Y}), {(done ? "transitioned" : "untransitioned")}" +
             (rule.TransitionedBy is { } f ? $" (flag {f})" : ""), wake: true, awaitBirth: false);
     }
 
@@ -602,6 +632,7 @@ public static partial class Game
             }
             if (done && QuestObjectTypes.OpensInPlace(rule.ObjectType) && QuestObject.TransitionableIndex(info.Components) is int opening and >= 0)
             {
+                ApplyQuestObjectBarrier(player, id, at, info, blocked: false);
                 await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)opening, (byte)info.States),
                     $"0x02bc quest object 0x{id:x} {rule.ObjectType.Split('/')[^1]} opens: Transitionable → {info.States}");
                 await Send(player, InstanceEntities.BlockageUpdate(id, false), $"0x01c6 quest object 0x{id:x} unblocked");
@@ -609,6 +640,7 @@ public static partial class Game
             }
             if (done && rule.GoneWhenTransitioned)
             {
+                ApplyQuestObjectBarrier(player, id, at, info, blocked: false);
                 lock (player.QuestObjects) player.QuestObjects.Remove(id);
                 await Game.SendWorldRemoval(player, id,
                     $"0x02bd quest object 0x{id:x} {rule.ObjectType.Split('/')[^1]} removed (transitioned)");
@@ -616,8 +648,10 @@ public static partial class Game
             }
             if (info.Components.Contains("TriggerableBlockage"))
             {
+                ApplyQuestObjectBarrier(player, id, at, info, blocked: false);
                 uint next = player.TakeObjectId();
                 lock (player.QuestObjects) { player.QuestObjects.Remove(id); player.QuestObjects[next] = (rule, at, info); }
+                if (!done) ApplyQuestObjectBarrier(player, next, at, info, blocked: true);
                 await Game.SendWorldRemoval(player, id, null);
                 await SendWorldCreate(player, next, () => InstanceEntities.CreateObject(next, InstanceEntities.ObjectTypeHash(rule.ObjectType), QuestObjectBlob(player, rule, at, info)),
                     $"0x02bb quest object 0x{next:x} {rule.ObjectType.Split('/')[^1]} again (was 0x{id:x}), {(done ? "transitioned, unblocked" : "blocked")}",
@@ -1030,8 +1064,8 @@ public static partial class Game
             try
             {
                 await AreaDelay(player, 5.8);
-                if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)) return;
-                await SendWorldRemoval(player, portalId, $"0x02bd Piety retreat portal 0x{portalId:x} closed");
+                if (LiveAreaPlayer(player, instance) is not { } live) return;
+                await SendWorldRemoval(live, portalId, $"0x02bd Piety retreat portal 0x{portalId:x} closed");
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
         });

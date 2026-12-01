@@ -49,7 +49,7 @@ abstract class AtlasBossFight
     /// 1050 cells from it, so a "blink to the middle" landed him at the door. The Brine King reads the same marker.</summary>
     protected static (int X, int Y) ArenaCentre(Player player, SpawnedMonster boss)
     {
-        var placed = new QuestObjectTypes.AreaPlacements(player.Layout.Id, player.Seed, []);
+        var placed = CampaignBossHelpers.AreaPlacements(player);
         if (placed.Of("Metadata/MiscellaneousObjects/ArenaMiddle").FirstOrDefault() is { } middle) return (middle.X, middle.Y);
         double now = AreaTime(player);
         return boss.Walk.Position(now);
@@ -65,8 +65,8 @@ abstract class AtlasBossFight
         lock (players) players.Add(player);
         if (boss.Variety is not null)
         {
-            // ShowBossLifeBar sends only a bar that is meant to show. Sirus's fight shows and hides his own (Sirus.cs).
-            if (!AtlasBosses.IsSirus(boss.Variety)) boss.BossBarShown = true;
+            // ShowBossLifeBar sends only a bar that is meant to show. Sirus's throne/arena fight shows and hides his own (Sirus.cs).
+            if (!AtlasBosses.IsSirus(boss.Variety) || player.Layout.Id != Sirus.Area) boss.BossBarShown = true;
             await ShowBossLifeBar(id, boss, player);
         }
     }
@@ -241,8 +241,8 @@ abstract class AtlasBossFight
         await SendPlayerStatSnapshot(player, () => PlayerStatsOffFrames(player), null);
     }
 
-    /// <summary>A single hit from one of the boss's skills, on the player the skill lands on (a degen tick or a slam the
-    /// action did not carry: the contact of a swing goes through MonsterSwing).</summary>
+    /// <summary>A single hit from one of the boss's skills, such as a delayed slam. The contact of a swing goes
+    /// through MonsterSwing.</summary>
     protected async Task Hit(Player player, MonsterAttack attack, (int X, int Y) from)
     {
         Game.MonsterHitOutcome? outcome = null;
@@ -256,6 +256,14 @@ abstract class AtlasBossFight
             return outcome?.HitPacket;
         });
         if (outcome is not null) await PresentMonsterHit(player, id, outcome);
+    }
+
+    protected Task DamageOverTime(Player player, ArenaHazards.Exposure exposure, DamagePacket damagePerSecond,
+        double now, Func<(int X, int Y), bool> covers)
+    {
+        exposure.Last = now - 0.5;
+        return ArenaHazards.Ground(player, exposure, now,
+            (at, _) => covers(at) ? damagePerSecond : DamagePacket.Empty, () => !boss.Dead, affectsMinions: false);
     }
 
     /// <summary>Called when an active intermission is aborted because no live watchers remain in the arena.

@@ -107,6 +107,7 @@ public sealed class HarvestCropRotationTests
     [Fact]
     public async Task Sacred_grove_completion_upgrades_idle_other_colours_persists_and_re_presents_changed_objects()
     {
+        using var game = new HarvestGameRules();
         var tables = HarvestTables.Current;
         var level = SyntheticGroveLevel(siteCount: 4);
         var layout = new AreaLayout(1, "MapWorldsStrand", 300, 300, 10, 10, (x, y) => x is >= 0 and < 300 && y is >= 0 and < 300, [])
@@ -171,6 +172,7 @@ public sealed class HarvestCropRotationTests
         var otherColourIdle = running.Crops.Where(c => c.Phase == SacredGrove.Phase.Idle && c.Colour != startedCrop.Colour).ToList();
         Assert.NotEmpty(sameColourIdle);
         Assert.NotEmpty(otherColourIdle);
+        Assert.NotEmpty(startedCrop.Monsters);
         Assert.All(startedCrop.SeedObjects, id => Assert.False(running.Objects.ContainsKey(id)));
         foreach (var idle in sameColourIdle.Concat(otherColourIdle))
         {
@@ -370,6 +372,7 @@ public sealed class HarvestCropRotationTests
     [Fact]
     public async Task Crop_label_button_0x0275_decodes_and_activates_plot_via_irrigator_id()
     {
+        using var game = new HarvestGameRules();
         SacredGrove.LoadGameData();
         Assert.Equal((byte[])[0x02, 0xc9, 105, 3, 0, 0, 0], InstanceHarvest.HarvestRulesSnapshot(false));
         Assert.Equal((byte[])[0x02, 0xc9, 105, 3, 0, 1, 0], InstanceHarvest.HarvestRulesSnapshot(true));
@@ -421,12 +424,14 @@ public sealed class HarvestCropRotationTests
         Assert.True(await SacredGrove.ActivateFromLabel(player, decoded));
         startWire.CloseWriter();
         var startPackets = ParsePackets(await startWire.ReadAllAsync());
+        Assert.Contains(startPackets, p => p.Id == InstanceEntities.MonsterTypesId);
         var startRules = Assert.Single(startPackets, p => p.Id == InstanceRulesets.DataId);
         Assert.Equal((byte[])[1, 1, 0, 0, 0, 0, 0], startRules.Blob);
 
         var after = ReadGrove(instance);
         var runningCrop = after.Crops.Single(c => c.Irrigator == chosen.Irrigator);
         Assert.Equal(SacredGrove.Phase.Running, runningCrop.Phase);
+        Assert.NotEmpty(runningCrop.Monsters);
         Assert.Equal(SacredGrove.Phase.Withered, after.Crops.Single(c => c.Site == chosen.Site && c.Slot != chosen.Slot).Phase);
 
         // Re-entering while a crop is running sends mode 0 snapshot with inProgress=1.
@@ -458,6 +463,29 @@ public sealed class HarvestCropRotationTests
             StateMachine = states,
             HarvestSeeds = [.. o.Seeds.Select(s => ((byte)s.Row, (byte)s.Count))],
         }.Blob();
+    }
+
+    sealed class HarvestGameRules : IDisposable
+    {
+        readonly ModuleLifetime lifetime = new("Game");
+        readonly IModuleLifetime? previousLifetime = Game.CombatLifetime;
+        readonly IGameLogic? previousLogic = Program.GameLogicOrNull;
+
+        public HarvestGameRules()
+        {
+            Game.CombatLifetime = lifetime;
+            Program.SetGameLogic(new GameServer.Modules.Game.GameLogic(lifetime));
+        }
+
+        public void Dispose()
+        {
+            try { lifetime.Stop(e => throw e); }
+            finally
+            {
+                Program.SetGameLogic(previousLogic!);
+                Game.CombatLifetime = previousLifetime;
+            }
+        }
     }
 
     static SacredGrove.Grove ReadGrove(InstanceState instance) =>
@@ -514,10 +542,24 @@ public sealed class HarvestCropRotationTests
                     list.Add(new(id, row, blob));
                     break;
                 }
+                case InstanceEntities.MonsterTypesId:
+                {
+                    int count = BinaryPrimitives.ReadUInt16BigEndian(raw.AsSpan(p));
+                    p += 4 + 3 * count;
+                    list.Add(new(id, 0, []));
+                    break;
+                }
                 case InstanceProtocol.MonstersRemainingId:
                     p += 1;
                     list.Add(new(id, 0, []));
                     break;
+                case InstanceNpcs.TextAudioId:
+                {
+                    uint entity = BinaryPrimitives.ReadUInt32BigEndian(raw.AsSpan(p));
+                    p += 20;
+                    list.Add(new(id, entity, []));
+                    break;
+                }
                 case InstanceProtocol.EnterWakeZoneId:
                 case InstanceProtocol.RemoveObjectId:
                 {

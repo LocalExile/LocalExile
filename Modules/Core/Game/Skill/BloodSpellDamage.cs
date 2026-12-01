@@ -131,7 +131,7 @@ public static partial class Game
             key => !reap && key == Stat.SkillEffectDurationPlusPct
                 ? ActorScale.Saturate((long)Caster(key) + Get(Stat.ExsanguinateDurationPlusPct)) : Caster(key), Own, durationKinds);
         if (baseDps <= 0 || duration <= 0 || DamageStats.Prohibited(DamageType.Physical, Get)) return null;
-        double increased = (double)Get(Stat.DamagePlusPct) + Get(Stat.PhysicalDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.PhysicalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells) + Get(Stat.PhysicalDamageOverTimePlusPct);
         bool spellDamage = Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0;
         if (spellDamage)
@@ -172,6 +172,8 @@ public static partial class Game
         more *= ChargeDamageMore(caster, spell: spellDamage) * GhorrDotMore(player, skill)
             * Factor(Own(Stat.SupportCastOnCritSpellDamagePlusPctFinal))
             * Factor(Own(Stat.CastOnDamageTakenDamagePlusPctFinal))
+            * Factor(Own(Stat.CastOnWardBreakDamagePlusPctFinal))
+            * Factor(player.PlayerLife == 0 ? Own(Stat.CastOnDeathDamagePlusPctFinalWhileDead) : 0)
             * Factor(Own(Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal))
             * Factor(Own(Stat.UniqueRingSupportEffectDamagePlusPctFinal))
             * Factor(Own(Stat.SupportBrutalityPhysicalDamagePlusPctFinal))

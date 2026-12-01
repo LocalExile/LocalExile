@@ -146,6 +146,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Live (2026-11-12, #822): a rebuild of the Game module with a player in The Twilight Strand reloaded the 24 modules
   seven times in a row: at rest, in a fight, and after a death and a new entry into the same
   instance; movement went on and a buried monster rose for the new rules afterwards.
+  An occupied area picks up reloaded Game rules on its next frame, and an empty instance picks them up on re-entry.
   Assemblies load from a private temporary disk copy; original build outputs remain free, and a later start removes
   the copies.
   Unit-tested: the copies' cleanup (`ModCopyTests`), user settings over the declared defaults (`ModSettingsTests`), a
@@ -235,8 +236,9 @@ The Gateway suite checks that an idle summon tick allocates under 512 bytes afte
 
 ## Tooling
 
-Pull request checks: a scan of added lines for hidden text, the SQL rules and a from-scratch build of every database, and
-files only the maintainer approves ([docs](../docs/dev/pr-checks.md)).
+PR hygiene checks the template, status entries and test budget, and flags possible unused methods for review.
+The Gateway suite checks save round-trips and module cache fields. Separate checks cover docs, SQL and protected files.
+See the [PR checks](../docs/dev/pr-checks.md) and [review checklist](../docs/dev/review-checklist.md).
 
 Everything used to work out the protocol is in the repository: the Ghidra, Frida and Python scripts in `scripts/re/`,
 our own tools in `Tools/`, and how to install the third-party ones in [GettingStarted](../GettingStarted.md)

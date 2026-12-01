@@ -12,9 +12,11 @@ public sealed record SpiderDamageSource(DamagePacket Raw, DamageConversion Conve
     public bool Claw { get; init; }
     public bool OffHand { get; init; }
     public double HitIntensityMore { get; init; } = 1;
+    public int BurningWeaponMeleeBonus { get; init; }
     public double ReleaseAilmentMore { get; init; } = 1;
     public long ProjectileAttackHitIncrease { get; init; }
     public long ExtraIncreased { get; init; }
     public bool HasTargetConditions { get; init; } = true;
     public double AddedDamageEffectiveness { get; init; } = 1;
+    public Player? Owner { get; init; }
 }

@@ -319,6 +319,93 @@ public sealed class BlightDefenceTests
         uint uberBossHp = BlightWaves.ComputeBossLife(bossVariety, 85, new Dictionary<uint, int> { [Stat.IsBlightedMap] = 9, [Stat.MapMonstersLifePlusPct] = 200 });
         Assert.True(uberBossHp >= normalBossHp * 2.5, $"Expected Uber-Blight boss HP ({uberBossHp}) >= 2.5x normal ({normalBossHp})");
     }
+
+    [Fact]
+    public async Task Blight_chest_pools_exclude_unused_uncreatable_gems_and_special_non_droppable_items()
+    {
+        await using var area = await BlightArea.Open();
+        var catalog = Game.ItemsFor(area.A);
+
+        var gemsPool = BlightChests.PoolFor(catalog, "Gems", 83);
+        Assert.NotEmpty(gemsPool);
+        Assert.DoesNotContain(gemsPool, t => t.Id == "Metadata/Items/Gems/SkillGemBoneArmour");
+        Assert.DoesNotContain(gemsPool, t => t.Name.StartsWith('[') || t.Name.StartsWith("WIP", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(gemsPool, t => t.Id.StartsWith("Metadata/Items/Gems/SupportGem", StringComparison.Ordinal));
+        Assert.Contains(gemsPool, t => t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal));
+        Assert.All(gemsPool, t => Assert.True(catalog.Gem(t)?.Variants is [{ Creatable: true }, ..], $"Gem {t.Id} must be creatable"));
+
+        var abyssPool = BlightChests.PoolFor(catalog, "Abyss", 83);
+        Assert.DoesNotContain(abyssPool, t => t.Id.EndsWith("/JewelAbyssConglomerate", StringComparison.Ordinal));
+        Assert.Contains(abyssPool, t => t.Id.EndsWith("/BeltAbyss", StringComparison.Ordinal));
+
+        var essencesPool = BlightChests.PoolFor(catalog, "Essences", 83);
+        Assert.NotEmpty(essencesPool);
+        Assert.DoesNotContain(essencesPool, t => t.Name.StartsWith("Deafening ", StringComparison.Ordinal)
+            || t.Id.EndsWith("Hysteria1", StringComparison.Ordinal)
+            || t.Id.EndsWith("Insanity1", StringComparison.Ordinal)
+            || t.Id.EndsWith("Horror1", StringComparison.Ordinal)
+            || t.Id.EndsWith("Delirium1", StringComparison.Ordinal)
+            || t.Id.EndsWith("Faridun1", StringComparison.Ordinal));
+
+        // Roll many Gems chests deterministically: never produce [UNUSED]/[DNT] gems, and Vaal gems drop corrupted.
+        var rng = new Random(42);
+        var rolledGems = new List<Item>();
+        for (int i = 0; i < 40; i++)
+            rolledGems.AddRange(BlightChests.RollChestItems(area.A, "Gems", 83, rng));
+        Assert.NotEmpty(rolledGems);
+        foreach (var item in rolledGems)
+        {
+            var bt = catalog.ByHash(item.TypeHash);
+            Assert.NotNull(bt);
+            Assert.False(bt!.Name.StartsWith('['), $"Unexpected placeholder gem rolled: {bt.Id}");
+            if (bt.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal))
+                Assert.True(item.Corrupted, $"Vaal gem {bt.Id} from Blight Gems chest should drop corrupted");
+        }
+    }
+
+    [Fact]
+    public async Task Blight_UseChest_opens_gems_and_blight_chests_and_drops_valid_ground_items()
+    {
+        await using var area = await BlightArea.Open();
+        var encounter = new BlightEncounter();
+        var d = area.Defend(encounter);
+        await encounter.Enter(area.A);
+        await encounter.Start(area.A, d);
+        Assert.True(await encounter.FastForward(area.A, [0x02, 0x64]));
+
+        double now = d.StartedAt + 1.0;
+        d.MonstersPerLane = 1;
+        for (int lane = 0; lane < d.Plan!.Lanes.Count; lane++)
+        {
+            d.LaneSpawned[lane] = d.MonstersPerLane;
+            d.LaneRewards[lane] = "Gems";
+        }
+        foreach (uint id in d.Monsters.Keys.Where(id => area.A.Area.Monsters.ContainsKey(id)).ToArray())
+            area.A.Area.Monsters[id].Life = 0;
+        await encounter.Tick(area.A, now += 1.0);
+        Assert.Equal(Phase.Won, d.Phase);
+        Assert.NotEmpty(d.Chests);
+
+        var gemsChest = d.Chests.Values.First(c => c.RewardId == "Gems");
+        uint originalId = gemsChest.Id;
+        area.A.Walk.Teleport(gemsChest.X, gemsChest.Y, now += 1.0);
+
+        Assert.True(await encounter.Use(area.A, new InstanceTransfer.UseSkillOnObject(originalId, 0x266, 1, 1024), now));
+        Assert.False(d.Chests.ContainsKey(originalId));
+        var opened = Assert.Single(d.Chests.Values, c => c.Opened && c.X == gemsChest.X && c.Y == gemsChest.Y);
+        Assert.Equal("Gems", opened.RewardId);
+
+        var groundItems = area.Instance.Ground.All();
+        Assert.NotEmpty(groundItems);
+        var catalog = Game.ItemsFor(area.A);
+        var validGemHashes = BlightChests.PoolFor(catalog, "Gems", d.Level).Select(t => t.Hash).ToHashSet();
+        foreach (var (_, groundObj) in groundItems)
+            Assert.Contains(groundObj.Item.TypeHash, validGemHashes);
+
+        byte[] wireA = await area.WireA.Finish();
+        Assert.True(BlightArea.Find(wireA, [0x02, 0xbd, .. BitConverter.GetBytes(originalId).Reverse()]) >= 0, "Expected 0x02bd chest removal");
+        Assert.True(BlightArea.Find(wireA, [0x02, 0x69]) >= 0, "Expected 0x0269 Blight HUD update on chest open");
+    }
 }
 
 /// <summary>Two players in one map instance (a flat, walkable 600 x 600 layout), each with a wire whose decrypted bytes the test reads.</summary>

@@ -210,7 +210,11 @@ public sealed class ExpeditionEncounter : IDisposable
     const string RelicType = "Metadata/MiscellaneousObjects/Expedition/ExpeditionRelic";
     const string EffectType = ExpeditionTables.EffectType;
     const string MapOwnerFlag = "IsMapOwner";
-
+    const string SeenNpcFlag = "SeenExpeditionNPC";
+    const string PrimedFlag = "ExpeditionTutorialPrimed";
+    const string DetonatedFlag = "ExpeditionTutorialDetonated";
+    const string CompleteFlag = "ExpeditionEncounterComplete";
+    const string Complete2Flag = "ExpeditionEncounterComplete2";
     // The encounter's own draws, apart from the packs' ("EXPD").
     const int Salt = 0x45585044;
 
@@ -440,6 +444,7 @@ public sealed class ExpeditionEncounter : IDisposable
             if (types.Count > 0) await Send(player, InstanceEntities.MonsterTypes(types), "0x0020 Expedition monsters");
             await SpawnLeader(log, player, state, plan, level);
             RegisterLeader(player, state);
+            await SyncTutorialFlags(player, state);
             if (state.Stage != Stage.Hidden)
                 foreach (var (what, message) in Replay(state, plan)) await Send(player, message, what);
         }
@@ -455,6 +460,7 @@ public sealed class ExpeditionEncounter : IDisposable
         await state.Gate.WaitAsync();
         try
         {
+            await SyncTutorialFlags(player, null);
             BindLeader(player, state);
             if (state.LeaderId == 0) return;
             uint leader = state.LeaderId;
@@ -588,6 +594,42 @@ public sealed class ExpeditionEncounter : IDisposable
         }
     }
 
+    /// <summary>Syncs Expedition tutorial session flags for one player (clearing on leave) and grants persistent
+    /// completion flags when the encounter finishes.</summary>
+    static async Task SyncTutorialFlags(Player player, State? state)
+    {
+        if (player.Closed) return;
+        bool seen = state is { Stage: >= Stage.Placing };
+        bool primed = state is { Explosives.Count: > 0 };
+        bool detonated = state is { Stage: >= Stage.Chain };
+        if (ClientHasQuestFlag(player, SeenNpcFlag) != seen) await SetQuestFlags(player, [SeenNpcFlag], seen);
+        if (ClientHasQuestFlag(player, PrimedFlag) != primed) await SetQuestFlags(player, [PrimedFlag], primed);
+        if (ClientHasQuestFlag(player, DetonatedFlag) != detonated) await SetQuestFlags(player, [DetonatedFlag], detonated);
+        if (state is { Stage: Stage.Over } && !player.LeavingArea)
+        {
+            if (!ClientHasQuestFlag(player, CompleteFlag))
+                await SetQuestFlags(player, [CompleteFlag]);
+            if (state.Broken.Count > 0 && !ClientHasQuestFlag(player, Complete2Flag))
+                await SetQuestFlags(player, [Complete2Flag]);
+        }
+    }
+
+    static async Task SyncTutorialFlagsForAll(Player player, State state)
+    {
+        foreach (var peer in Clients(player)) await SyncTutorialFlags(peer, state);
+    }
+
+    /// <summary>Plays a random <c>NPCTextAudio</c> bark (<c>0x01c7</c>) from this encounter's faction leader to each client.</summary>
+    static async Task SayLeader(Player player, State state, Func<ExpeditionTables.FactionVoice, ushort[]> select, string what)
+    {
+        if (state.Plan is not { } plan || !ExpeditionTables.FactionVoices.TryGetValue(plan.FactionId, out var voice)) return;
+        var rows = select(voice);
+        if (rows.Length == 0 || voice.NpcRow == 0) return;
+        ushort row = rows[Random.Shared.Next(rows.Length)];
+        foreach (var peer in Clients(player))
+            await Send(peer, InstanceNpcs.TextAudio(state.LeaderId, voice.NpcRow, row),
+                $"0x01c7 Expedition {plan.FactionId} {what} (row {row})");
+    }
     /// <summary>The ruleset's messages for the encounter as it stands, in the captures' entry order: 00 state, 04, 03, 08, and
     /// what the explosives placed add.</summary>
     static IEnumerable<(string Log, byte[] Message)> Replay(State state, Plan plan)
@@ -749,12 +791,16 @@ public sealed class ExpeditionEncounter : IDisposable
                 state.Stage = Stage.Placing;
                 await Broadcast(player, ExpeditionWire.Active(plan.Detonator, plan.Detonator, (ushort)state.Left), "0x2c9 Expedition 00 state 1");
                 await UpdateDetonator(player, state);
+                await SyncTutorialFlagsForAll(player, state);
+                await SayLeader(player, state, v => v.Approach, "approach");
             }
             while (state.Queue.Count > 0 && state.Queue[0].At <= state.Clock)
             {
                 var (_, action, index) = state.Queue[0];
                 state.Queue.RemoveAt(0);
-                if (action == "blast") await Blast(player, state, index);
+                if (action == "burn") await BurnLink(player, state, (uint)index);
+                else if (action == "light") await LightExplosive(player, state, index);
+                else if (action == "blast") await Blast(player, state, index);
                 else if (action == "chest") await ReadyChest(player, state, (uint)index);
                 else if (action == "gone") await SendWorldRemoval(player, (uint)index, $"Expedition effect 0x{index:x} removed");
             }
@@ -769,6 +815,8 @@ public sealed class ExpeditionEncounter : IDisposable
             {
                 state.Stage = Stage.Over;
                 await UpdateDetonator(player, state);
+                await SyncTutorialFlagsForAll(player, state);
+                await SayLeader(player, state, v => v.Complete, "complete");
             }
         }
         finally
@@ -885,8 +933,8 @@ public sealed class ExpeditionEncounter : IDisposable
     // ---- The owner's actions ---------------------------------------------------------------------------------------------
 
     /// <summary>C→S 0x2ca for ExpeditionRules: type 00 places an explosive. Only the map owner places them (the client
-    /// sends placements only with the IsMapOwner quest flag, which <see cref="QuestFlags"/> gives it). True when the action was
-    /// this ruleset's.</summary>
+    /// sends placements only with the IsMapOwner quest flag, which <see cref="QuestFlags"/> gives it). Invalid placements
+    /// and unsupported undo actions resync the current 0x02c9 ruleset state so the client's explosive UI never drifts.</summary>
     public async Task<bool> RulesetAction(Player player, byte[] message)
     {
         if (ExpeditionTables.RulesetRow is not { } rules) return false;
@@ -895,13 +943,28 @@ public sealed class ExpeditionEncounter : IDisposable
         try { (row, payload) = InstanceRulesets.ReadAction(message); }
         catch (InvalidDataException) { return false; }
         if (row != rules) return false;
-        if (player.Instance is null || !_states.TryGetValue(player.Instance, out var state) || state.Plan is null
-            || ExpeditionWire.ReadPlacement(payload) is not { } cell) return true;
-        if (!Current(player) || player.PlayerLife == 0 || !ClientHasQuestFlag(player, MapOwnerFlag) || !IsOwner(player, state)) return true;
+        if (player.Instance is null || !_states.TryGetValue(player.Instance, out var state) || state.Plan is null) return true;
+        if (!Current(player)) return true;
         await state.Gate.WaitAsync();
-        try { await Place(player, state, cell); }
+        try
+        {
+            if (player.PlayerLife == 0 || !ClientHasQuestFlag(player, MapOwnerFlag) || !IsOwner(player, state)
+                || ExpeditionWire.ReadPlacement(payload) is not { } cell)
+            {
+                await ResyncRuleset(player, state);
+                return true;
+            }
+            await Place(player, state, cell);
+        }
         finally { Persist(player, state); state.Gate.Release(); }
         return true;
+    }
+
+    static async Task ResyncRuleset(Player player, State state)
+    {
+        if (!Current(player) || state.Plan is not { } plan) return;
+        foreach (var (what, msg) in Replay(state, plan))
+            await Send(player, msg, $"{what} (resync)");
     }
 
     static bool InMap(AreaLayout layout, (int X, int Y) cell) => cell.X >= 0 && cell.Y >= 0 && cell.X < layout.GridW && cell.Y < layout.GridH;
@@ -915,12 +978,20 @@ public sealed class ExpeditionEncounter : IDisposable
 
     /// <summary>An explosive: clamped to 90 cells from the chain's end, a pole every 17.5 cells of the chain as placed and
     /// a fuse per gap, then 0x74 01 and 03 [capture: 15 placements]. The client's cell is checked first: inside the map and on
-    /// floor, or the placement is dropped.</summary>
+    /// floor, or the placement is refused and 0x02c9 resynced.</summary>
     async Task Place(Player player, State state, (int X, int Y) want)
     {
-        if (state.Plan is not { } plan || state.Stage != Stage.Placing || state.Left <= 0) return;
+        if (state.Plan is not { } plan || state.Stage != Stage.Placing || state.Left <= 0)
+        {
+            await ResyncRuleset(player, state);
+            return;
+        }
         var layout = player.Layout;
-        if (!InMap(layout, want) || !layout.WalkableFor(want.X, want.Y, 0)) return;
+        if (!InMap(layout, want) || !layout.WalkableFor(want.X, want.Y, 0))
+        {
+            await ResyncRuleset(player, state);
+            return;
+        }
         var end = state.Explosives.Count == 0 ? plan.Detonator : state.Explosives[^1];
         double d = Distance(end, want);
         double maxRange = plan.PlaceRange > 0 ? plan.PlaceRange : ExpeditionTables.PlaceRange;
@@ -940,7 +1011,8 @@ public sealed class ExpeditionEncounter : IDisposable
         // The chain from the previous end to this explosive: ceil(length / 17.5) gaps [capture: chains of 38.3 / 72.0 /
         // 46.6 / 43.1 / 89.8 cells carry 2 / 4 / 2 / 2 / 5 poles], one fuse per gap.
         int gaps = Math.Max(1, (int)Math.Ceiling(Distance(end, cell) / ExpeditionTables.PoleGap - 1e-9));
-        var links = new List<uint>();
+        var poles = new List<uint>(Math.Max(0, gaps - 1));
+        var fuses = new List<uint>(gaps);
         var chain = new List<(ExpeditionWire.BeamEnd End, uint Kind)>
         {
             (new ExpeditionWire.BeamEnd(state.Explosives.Count == 1 ? state.DetonatorId : state.ExplosiveIds[^2], end),
@@ -951,7 +1023,7 @@ public sealed class ExpeditionEncounter : IDisposable
             var pole = Floor(layout, ((int)Math.Round(end.X + (cell.X - end.X) * (double)k / gaps),
                                       (int)Math.Round(end.Y + (cell.Y - end.Y) * (double)k / gaps)));
             uint pid = player.TakeObjectId();
-            links.Add(pid);
+            poles.Add(pid);
             await Keep(player, state, pid, PoleType, "pole", () => ExpeditionWire.Object(PoleType, pole, 0));
             chain.Add((new ExpeditionWire.BeamEnd(pid, pole), ExpeditionWire.BeamPole));
         }
@@ -959,13 +1031,21 @@ public sealed class ExpeditionEncounter : IDisposable
         for (int k = 0; k + 1 < chain.Count; k++)
         {
             uint fid = player.TakeObjectId();
-            links.Add(fid);
+            fuses.Add(fid);
             var (from, fromKind) = chain[k];
             var (to, toKind) = chain[k + 1];
             await Keep(player, state, fid, FuseType, "fuse", () => ExpeditionWire.Object(FuseType, from.Cell, 0,
                 beam: new ExpeditionWire.Beam(from, fromKind, to, toKind)));
         }
+        // Store each segment's links in physical burn order (fuse -> pole -> fuse -> ... -> fuse) leading to this explosive.
+        var links = new List<uint>(poles.Count + fuses.Count);
+        for (int k = 0; k < fuses.Count; k++)
+        {
+            links.Add(fuses[k]);
+            if (k < poles.Count) links.Add(poles[k]);
+        }
         state.Chains.Add(links);
+        if (state.Explosives.Count == 1) await SyncTutorialFlagsForAll(player, state);
     }
 
     /// <summary>A click on the detonator with an explosive placed: 0x74 00 state 2 and 06, then the chain is scheduled
@@ -984,16 +1064,60 @@ public sealed class ExpeditionEncounter : IDisposable
             "Expedition detonator interaction off");
         await Update(player, state.DetonatorId, ExpeditionWire.ComponentUpdate(state.DetonatorId, DetonatorType, "MinimapIcon", 0x06),
             "Expedition detonator hide minimap icon");
+        // Switch all placed poles and explosives to light_colour = 2 (red warning light) as detonation begins.
+        for (int k = 0; k < state.ExplosiveIds.Count; k++)
+        {
+            if (k < state.Chains.Count)
+                foreach (uint linkId in state.Chains[k])
+                    if (state.Pieces.TryGetValue(linkId, out var piece) && piece.Type == PoleType)
+                        await Update(player, linkId, ExpeditionWire.StateUpdate(linkId, PoleType, [0, 2, 0], false), "Expedition pole red light");
+            await Update(player, state.ExplosiveIds[k], ExpeditionWire.StateUpdate(state.ExplosiveIds[k], ExplosiveType, [0, 2], false),
+                "Expedition explosive red light");
+        }
         double burnScale = plan.FuseBurnScale > 0 ? plan.FuseBurnScale : 1.0;
+        double stepSec = ExpeditionTables.StepFrames * burnScale / ExpeditionTables.FramesPerSecond;
         double t = state.Clock + ExpeditionTables.FirstFuseFrames * burnScale / ExpeditionTables.FramesPerSecond;
         for (int k = 0; k < state.Explosives.Count; k++)
         {
-            t += ExpeditionTables.StepFrames * burnScale / ExpeditionTables.FramesPerSecond;
+            if (k < state.Chains.Count && state.Chains[k].Count > 0)
+            {
+                foreach (uint linkId in state.Chains[k])
+                {
+                    state.Queue.Add((t, "burn", (int)linkId));
+                    t += stepSec;
+                }
+            }
+            else
+            {
+                t += stepSec;
+            }
+            state.Queue.Add((t, "light", k));
             t += (k == 0 ? ExpeditionTables.FirstBlastFrames : ExpeditionTables.BlastFrames) * burnScale / ExpeditionTables.FramesPerSecond;
             state.Queue.Add((t, "blast", k));
         }
         state.Queue.Sort((a, b) => a.At.CompareTo(b.At));
         state.Stage = Stage.Fight;
+        await SyncTutorialFlagsForAll(player, state);
+        await SayLeader(player, state, v => v.Detonate, "detonate");
+    }
+
+    /// <summary>Activates one fuse (<c>activated = 1</c>) or connector pole (<c>activated = 1, light_colour = 2</c>) as the
+    /// burn spark travels down the chain.</summary>
+    static async Task BurnLink(Player player, State state, uint linkId)
+    {
+        if (!state.Pieces.TryGetValue(linkId, out var piece)) return;
+        if (piece.Type == FuseType)
+            await Update(player, linkId, ExpeditionWire.StateUpdate(linkId, FuseType, [1], false), "Expedition fuse burn");
+        else if (piece.Type == PoleType)
+            await Update(player, linkId, ExpeditionWire.StateUpdate(linkId, PoleType, [1, 2, 0], false), "Expedition pole activated");
+    }
+
+    /// <summary>Lights an explosive (<c>activated = 1, light_colour = 2</c>) when the burning fuse reaches it.</summary>
+    static async Task LightExplosive(Player player, State state, int index)
+    {
+        if (index < 0 || index >= state.ExplosiveIds.Count) return;
+        uint id = state.ExplosiveIds[index];
+        await Update(player, id, ExpeditionWire.StateUpdate(id, ExplosiveType, [1, 2], false), "Expedition explosive lit");
     }
 
     static int StatOf(IEnumerable<(uint Stat, int Value)> stats, uint stat) => stats.FirstOrDefault(s => s.Stat == stat).Value;
@@ -1049,10 +1173,27 @@ public sealed class ExpeditionEncounter : IDisposable
             }
             await Raise(player, state, marker, broken, rng, level);
         }
-        // The explosive, its poles and its fuses are spent [capture: the fuse burns (state 1) and goes with the explosive].
-        await Update(player, state.ExplosiveIds[index], ExpeditionWire.StateUpdate(state.ExplosiveIds[index], ExplosiveType, [1, 2], false),
+        // The explosive, its poles and its fuses are spent: poles transition to exploded = 1 (scorched visual) before removal,
+        // and the explosive stays visible through its detonation blast animation before delayed removal.
+        uint explosiveId = state.ExplosiveIds[index];
+        await Update(player, explosiveId, ExpeditionWire.StateUpdate(explosiveId, ExplosiveType, [1, 2], false),
             "Expedition explosive state");
-        foreach (uint id in state.Chains[index].Append(state.ExplosiveIds[index])) gone.Add(Drop(player, state, id));
+        foreach (uint id in state.Chains[index])
+        {
+            if (state.Pieces.TryGetValue(id, out var piece) && piece.Type == PoleType)
+            {
+                await Update(player, id, ExpeditionWire.StateUpdate(id, PoleType, [1, 2, 1], false), "Expedition pole exploded");
+                state.Pieces.Remove(id);
+                Schedule(state, state.Clock + BlastFrames / ExpeditionTables.FramesPerSecond, "gone", (int)id);
+            }
+            else
+            {
+                gone.Add(Drop(player, state, id));
+            }
+        }
+        state.Pieces.Remove(explosiveId);
+        RemoveAfterDelay(player, explosiveId, BlastFrames / ExpeditionTables.FramesPerSecond,
+            $"Expedition explosive 0x{explosiveId:x} removed after blast");
         await Task.WhenAll(gone);
         if (state.Blasts >= state.Explosives.Count) await UpdateDetonator(player, state);
     }
@@ -1096,6 +1237,7 @@ public sealed class ExpeditionEncounter : IDisposable
                 owned: (spawned, body) =>
                 {
                     body.Aggro = true;
+                    body.PerTypeHitAvoidancePct = effects.GetValueOrDefault(Stat.AvoidDamagePct);
                     state.Monsters[spawned] = body;
                     state.Rewards[spawned] = new(elite, enhanced);
                 });
@@ -1591,6 +1733,7 @@ public sealed class ExpeditionEncounter : IDisposable
             string chestType = kind == ExpeditionTables.MarkerKind.Chest ? ExpeditionTables.ChestPath(factionId, tier) : "";
             markers.Add(new Marker(cell.Value, kind, tier, chestType, 0, rng.NextDouble() * Math.Tau, ExpeditionTables.MarkerAo(kind, rng)));
         }
+        var relicTags = ExpeditionTables.RelicTags(layout.Id);
         remnantCount = ScaleCount(remnantCount + Math.Max(0, S(Stat.MapExpeditionRelicsPlus)), S(Stat.MapExpeditionRelicsPlusPct));
         for (int i = 0; i < remnantCount; i++)
         {
@@ -1599,7 +1742,9 @@ public sealed class ExpeditionEncounter : IDisposable
             if (cell is null) continue;
             int extraSuffixes = S(Stat.MapExpeditionXExtraRelicSuffixes)
                 + (S(Stat.MapExpeditionExtraRelicSuffixChancePct) is int sc && sc > 0 && rng.Next(100) < sc ? 1 : 0);
-            remnants.Add(new Remnant(cell.Value, ExpeditionTables.RollRelicMods(rng, S(Stat.MapExpeditionXExtraRelicPrefixes), extraSuffixes), 0, rng.NextDouble() * Math.Tau));
+            remnants.Add(new Remnant(cell.Value, ExpeditionTables.RollRelicMods(rng,
+                S(Stat.MapExpeditionXExtraRelicPrefixes), extraSuffixes, level, LeagueFor(player).HardMode, relicTags),
+                0, rng.NextDouble() * Math.Tau));
         }
         var all = markers.Select(m => m.Cell).Concat(remnants.Select(r => r.Cell)).ToList();
         if (all.Count == 0) return null;

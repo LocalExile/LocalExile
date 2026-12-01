@@ -26,20 +26,22 @@ public sealed class BlightModule : IModule
             BlightTowers.ClearAllImbuements();
             BlightEncounter.ClearBlightreach();
             BlightSpores.ClearAll();
+            BlightChests.ClearCache();
         }));
         module.Lifetime.Own(RegisterDeliriumPauseSource(encounter.IsActivePause));
         // The official header (0x1d) lists BlightRules on a map with a Blight encounter; the layout's pumps decide it.
         module.Lifetime.Own(GameEvents.AreaRuleset.Add(id, BlightEncounter.HeaderRuleset));
 
         module.Lifetime.Own(GameEvents.MapOpening.Add(id, BlightEncounter.OnMapOpening));
-        module.Lifetime.Own(GameEvents.HideoutReady.Add(id, BlightCassia.SpawnInHideout));
+        module.Lifetime.Own(GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) =>
+            npc.Id == BlightTables.CassiaWildVariety
+            || npc.Id.StartsWith("Metadata/NPC/League/Blight/", StringComparison.Ordinal)));
         module.Lifetime.Own(GameEvents.NpcTalk.Add(id, BlightCassia.OnNpcTalk));
         module.Lifetime.Own(GameEvents.NpcOption.Add(id, BlightAnointing.OnNpcOption));
-        module.Lifetime.Own(GameEvents.PlayerEntered.Add(id, async player =>
-        {
-            await BlightCassia.SpawnInHideout(player);
-            await encounter.Enter(player);
-        }));
+        module.Lifetime.Own(GameEvents.PlayerEntered.Add(id, encounter.Enter));
+        // Spawn Hideout Cassia on ClientReady (after SpawnTownNpcs, HideoutReady, and QuestObjects PlayerEntered)
+        // so all quest-engine hideout NPCs and stations are already placed.
+        module.Lifetime.Own(GameEvents.ClientReady.Add(id, BlightCassia.SpawnInHideout));
         // Pump defence tick only runs in maps or areas with a BlightPump; spore/fungal tick skips in O(1) when unused.
         module.Lifetime.Own(GameEvents.AreaTick.Add(id, start =>
         {

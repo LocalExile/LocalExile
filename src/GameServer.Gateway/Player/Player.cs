@@ -113,16 +113,11 @@ public sealed class MonsterPlacedObjects
     /// <summary>A delayed strike's marker: its object, its owner, the skill (Effect) and the hit it lands, where and when.</summary>
     public sealed record Marker(uint Id, uint Owner, SpawnedMonster Monster, int Effect, MonsterAttack Payload,
         MonsterDelayedStrike Strike, (int X, int Y) At, double StrikeAt);
-    public readonly Dictionary<uint, Marker> Markers = [];
-    /// <summary>Impact art objects of struck markers, and when each leaves.</summary>
-    public readonly Dictionary<uint, double> Impacts = [];
-
     /// <summary>A ground a monster's skill left (Game.HostileGrounds): its object, its owner, the BuffDefinitions row it
     /// keeps on the player standing in it with that buff's stats, where it lies, how far it reaches (cells), when it ends
-    /// (area time), the area it lies in, and whether it has an object of its own (not when the skill's action draws it).</summary>
+    /// (area time), and whether the skill or a separate object draws it.</summary>
     public sealed record Ground(uint Id, uint Owner, ushort BuffRow, IReadOnlyDictionary<uint, int> Stats, (int X, int Y) At,
-        double Radius, double Until, object Area, bool Drawn);
-    public readonly Dictionary<uint, Ground> Grounds = [];
+        double Radius, double Until, bool Drawn, bool UsesEffectObject = false);
 }
 
 /// <summary>What a kit skill does beyond a hit (BossKits, MonsterSkills.cs).</summary>
@@ -137,6 +132,8 @@ public enum MonsterSkillShape
     Curse,
     /// <summary>A spell on a corpse (Volatile Dead, Cremation, Detonate Dead): it consumes corpses and hits from them.</summary>
     Corpse,
+    /// <summary>A non-curse debuff delivered to the action's player target at contact.</summary>
+    TargetDebuff,
 }
 
 /// <summary>A kit skill's use: its shape, the BuffDefinitions row that draws it (0: none), how long it lasts, the stats
@@ -146,7 +143,10 @@ public enum MonsterSkillShape
 /// each, <paramref name="Pulses"/> times <paramref name="PulseSeconds"/> apart.</summary>
 public sealed record MonsterSkillUse(MonsterSkillShape Shape, ushort BuffRow, double Seconds, IReadOnlyDictionary<uint, int> Stats,
     double MinRange = 0, bool OnCorpse = false, double Radius = 0, double Reach = 0, int Corpses = 1, int Pulses = 1,
-    double PulseSeconds = 0, ChargeType? RallyCharge = null, int RallyCount = 0);
+    double PulseSeconds = 0, ChargeType? RallyCharge = null, int RallyCount = 0)
+{
+    public int SelfEnduranceCharges { get; init; }
+}
 
 /// <summary>A ground a monster skill leaves where it lands (Game.HostileGrounds): its GroundEffectTypes kind and skin
 /// (<c>ground_*_art_variation</c>), the stats its buff gives whoever stands in it, how far it reaches (cells) and for how
@@ -182,11 +182,24 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// <summary>The debuffs the skill puts on the player it hits, an unblocked hit's or, for a skill that deals no damage
     /// (Wither), the player's standing in its area (Game.PlayerDebuffs).</summary>
     public IReadOnlyList<MonsterDebuffSpec> Debuffs { get; init; } = [];
+    /// <summary>Debuffs applied only by an accepted, unblocked hit.</summary>
+    public IReadOnlyList<MonsterDebuffSpec> HitDebuffs { get; init; } = [];
     /// <summary>A body summoned for the skill uses it (a monster's totem): its action is sent without the totem flags,
     /// as the player's totem proxy is, so it plays the skill rather than another summon.</summary>
     public bool Proxy { get; init; }
     /// <summary>Native source ailment chances and modifiers, consumed once by the ordinary incoming-hit path.</summary>
     public PlayerElementalAilments.HitSettings Ailments { get; init; }
+    public int SkillPhysicalToCold { get; init; }
+    public int DamageMoreVsBurning { get; init; }
+    public int DamageMoreAtAreaCentre { get; init; }
+    public int ProjectileFormCriticalIncreasePct { get; init; }
+    public int FortifyOnMeleeHitPct { get; init; }
+    public bool GrantsFrenzyOnHit { get; init; }
+    public int FrenzyPhysicalDamagePerCharge { get; init; }
+    public int FrenzyAttackSpeedPerCharge { get; init; }
+    public bool AlwaysStuns { get; init; }
+    public bool CannotBeStunnedDuringAction { get; init; }
+    public bool CannotBeBlockedDodgedOrSuppressed { get; init; }
     /// <summary>The skill's own poison chance (%) and duration (seconds), applied on an unblocked hit beside the monster's
     /// mods (an essence boulder whose skill carries 100% poison). Zero: the skill adds none.</summary>
     public bool AlwaysBleedsOnHit { get; init; }
@@ -208,6 +221,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public double AreaRadius { get; init; }
     /// <summary>The area is around the user (a nova: ActiveSkillTypes Nova), not where the action aims.</summary>
     public bool AreaAtSelf { get; init; }
+    public bool AreaHitsAllPlayers { get; init; }
     /// <summary>A trap skill (ActiveSkillTypes Trapped): the action throws a trap at its aim, and the trap, set off,
     /// plays this attack from where it lies (Game.MonsterTraps). Null for any other skill.</summary>
     public MonsterAttack? Trap { get; init; }
@@ -294,7 +308,8 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public IReadOnlyList<MonsterComboControl>? ComboControls { get; init; }
 
     /// <summary>Plays where the actor stands. A plain melee attack instead walks the monster up (07 §5).</summary>
-    public bool InPlace => Ranged || Spell || Scripted || Use is not null || ComboSteps is { Count: > 0 };
+    public bool Stationary { get; init; }
+    public bool InPlace => Stationary || Ranged || Spell || Scripted || Use is not null || ComboSteps is { Count: > 0 };
 
     /// <summary>The skill's stats. A melee attack keeps the client's pathing step: the action walks the monster up to its
     /// target and waits there until S→C 0x1ac starts the swing (07 §5). Anything else plays where it stands.</summary>
@@ -486,6 +501,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public IReadOnlyList<HitAnimation> HitAnimations { get; init; } = [];
     public byte Level { get; init; } = 1;
     public MonsterRarity Rarity { get; init; }
+    /// <summary>The share of the avoidance stat resolved separately for each damage type.</summary>
+    public int PerTypeHitAvoidancePct { get; set; }
     // Its mods (MonsterMods.cs): the rarity's own and the rolled affixes, with what they change. Kept with the instance.
     public MonsterModSet Mods { get => mods; set { mods = value; MarkStats(ModsLayer); } }
     MonsterModSet mods = MonsterModSet.None;
@@ -635,6 +652,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int ActionGeneration;
     public int? SwingGeneration;
     public double SwingOrderedAt;
+    public int? StunImmuneSwing;
     // A known ordinary melee clip's contact and recovery, measured before action speed. The generation prevents
     // a later ailment update from retiming a canceled swing or a different action's busy period.
     public (int Generation, ActionTimeClock Clock, double Contact, double Duration, double Tail)? MeleeClock;
@@ -662,6 +680,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // damage taken, shown with BuffDefinitions 807 (cover_in_ash).
     public double CoveredInAshUntil = double.NegativeInfinity, CoveredInAshShownUntil;
     public ushort CoveredInAshBuff;
+    public double[]? ZeroElementalResistanceUntil;
     public double CoveredInFrostUntil = double.NegativeInfinity, CoveredInFrostShownUntil;
     public ushort CoveredInFrostBuff;
     // Maimed by his hits until when (the sole movement owner) and the physical damage increase its support gave, whose
@@ -705,6 +724,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public readonly List<(double Until, double Pct, uint? Source)> Withered = [];
     public int WitherShownStacks;
     public double WitherShownUntil;
+    public uint WitherShownTotal;
     public ushort WitherBuff;
     // Live impale debuff presentation state (BuffDefinitions row 1217); stacks stay in Impale for Call of Steel.
     public int ImpaleShownStacks;
@@ -759,10 +779,43 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     {
         foreach (var key in sourceValues.Keys.Where(k => k.Source == source).ToList()) sourceValues.Remove(key);
         foreach (var key in sourceMarks.Keys.Where(k => k.Source == source).ToList()) sourceMarks.Remove(key);
+        presenceTimers?.Remove(source);
     }
     // Pride's more Physical Damage taken, ramped by the time this monster has stayed in the aura (EnemyDebuffsTick).
     public double PrideSince = double.NaN;
     public double PridePhysicalMore;
+    // Cumulative time rare/unique enemies have spent in each player's Presence (War of Attrition).
+    Dictionary<uint, (double EnteredAt, double Accumulated)>? presenceTimers;
+    public int PresenceSecondsAt(uint playerId, double now)
+    {
+        if (presenceTimers is null) return 0;
+        if (playerId != 0)
+            return presenceTimers.TryGetValue(playerId, out var t) ? ElapsedSeconds(t, now) : 0;
+        int max = 0;
+        foreach (var t in presenceTimers.Values)
+            max = Math.Max(max, ElapsedSeconds(t, now));
+        return max;
+    }
+    public void StepPresence(uint playerId, double now, bool inPresence)
+    {
+        if (playerId == 0) return;
+        if (presenceTimers is null)
+        {
+            if (!inPresence) return;
+            presenceTimers = [];
+        }
+        if (presenceTimers.TryGetValue(playerId, out var current))
+        {
+            bool wasIn = !double.IsNaN(current.EnteredAt);
+            if (wasIn == inPresence) return;
+            if (inPresence) presenceTimers[playerId] = (now, current.Accumulated);
+            else presenceTimers[playerId] = (double.NaN, current.Accumulated + Math.Max(0, now - current.EnteredAt));
+        }
+        else if (inPresence)
+            presenceTimers[playerId] = (now, 0);
+    }
+    static int ElapsedSeconds((double EnteredAt, double Accumulated) t, double now) =>
+        (int)Math.Floor(t.Accumulated + (double.IsNaN(t.EnteredAt) ? 0 : Math.Max(0, now - t.EnteredAt)));
     // Fleeing (MonsterFlee): from a hit's roll until its walk to the flee point ends; FleeTo is the point until the AI
     // orders that walk.
     public bool Fleeing;
@@ -807,6 +860,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool CursedAtDeath;
     public bool? ShockedAtDeath, FrozenAtDeath;
     public IReadOnlyList<uint>? BleedSourcesAtDeath;
+    public IReadOnlySet<uint>? MarkCastersAtDeath;
     public bool TauntedAtDeath;
     public int WitherStacksAtDeath;
     public double NonAuraHexUntilAtDeath;
@@ -825,6 +879,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool DevourCorpse;
     // Soul credit alone is idempotent; this does not alter existing XP, loot, quest or charge policy.
     public bool SoulKillProcessed;
+    public double NextLifeThresholdSoulAt = double.NegativeInfinity;
     public (int X, int Y)? LastTarget;
     // Lockstep (07 §5): the action generation of the chase order (the attack aimed at the player) whose walk-up the client
     // runs. The walk-up is open while that is still the current generation (Game.WalkUpOpen): a planned order, a give-up
@@ -1509,8 +1564,12 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public IReadOnlyList<GrantedSkill>? PlayerSkillsCache;
     public double PlayerSkillsAt;
     // The character's level and the pools that follow from it and the class (CharacterStats).
-    public EnergyShield EnergyShield => energyShield ??= new() { ConditionsChanged = () => MarkStatsDirty(StatInput.EnergyShield),
-        Changed = () => Frames.Area?.Life.ChangedPool(this) };
+    public EnergyShield EnergyShield => energyShield ??= new()
+    {
+        ConditionsChanged = () => MarkStatsDirty(StatInput.EnergyShield),
+        Changed = () => Frames.Area?.Life.ChangedPool(this),
+        RechargeStarted = at => RecentEvents.Record(StatConditions.EnergyShieldRechargeStarted, at),
+    };
     EnergyShield? energyShield;
     CharacterStats.Pools pools = new(1, 50, 40, 2, 0);
     public CharacterStats.Pools Pools
@@ -1606,6 +1665,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public int PlayerLifeCap { get; set; } = int.MaxValue;
     /// <summary>The last qualified item percentage. The qualification stage supplies this neutral value.</summary>
     public int QualifiedItemLifeReservationPercent { get; set; }
+    public int TemporarySkillLifeReserved { get; set; }
     public uint PlayerReservedLife
     {
         get
@@ -1627,7 +1687,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             int itemPercent = QualifiedItemLifeReservationPercent;
             int additionalSkillReserved = (int)Math.Clamp(
                 (long)global::PetrifiedBlood.RequiredLife(Pools, PetrifiedBlood)
-                + PlacedSkills.Reserved(Pools, Placed.All.Values, true),
+                + PlacedSkills.Reserved(Pools, Placed.All.Values, true) + TemporarySkillLifeReserved,
                 0, int.MaxValue);
             return LifeReservation.Of(Pools, itemPercent, Auras.Values, additionalSkillReserved);
         }
@@ -1647,6 +1707,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             if (playerLife > 0 && value == 0)
             {
                 LastLifeEndedAt = Frames.Now(this);
+                TemporarySkillLifeReserved = 0;
                 // Vaal souls are kept on death (poewiki "Vaal skill"); only the use in flight and prevention end.
                 VaalPreventionUntil = 0; VaalUseState = null;
                 MoltenStrikeAttackCounts.Clear(); MoltenStrikeFifthBuffs.Clear();

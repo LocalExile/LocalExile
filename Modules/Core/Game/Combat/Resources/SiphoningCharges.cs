@@ -160,12 +160,11 @@ public static partial class Game
         if (raw <= 0 || InGracePeriod(player) || InTown(player) || player.Immune || HardcoreProgressBlocked(player)) return 0;
         int Get(uint key) => stats.GetValueOrDefault(key);
         if (DamageImmunities.From(Get).Contains(DamageType.Physical)) return 0;
-        int damage = IncomingResourceDefences.TakenOverTime(raw, Get, ref state.TakenCarry,
+        int damage = PlayerTakenOverTime(player, raw, Get, ref state.TakenCarry,
             IncomingResourceDefences.LessTakenPct(player.Pools, Get),
             typedIncreasedPct: Get(Stat.PhysicalDamageTakenPlusPct), reductionPct: ChargeEffects.Reduction(Get).Physical,
             finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
-        int life = IncomingResourceDefences.DamageOverTime(player.EnergyShield, damage,
-            Get(IncomingResourceDefences.BypassStat), now, ref state.BypassCarry);
+        int life = DamagePlayerNonChaosOverTime(player, DamageType.Physical, damage, now, Get, ref state.BypassCarry);
         player.PlayerLife = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - life), now);
         if (player.PlayerLife == 0) { player.InvalidateIncomingHits(); RecordHardcoreDeath(player); }
         return life;

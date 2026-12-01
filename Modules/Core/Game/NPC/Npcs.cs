@@ -40,7 +40,7 @@ public static partial class Game
     {
         var notes = new List<string>();
         var furniture = HideoutFurniture(player);
-        var placements = furniture?.Npcs ?? NpcCatalog.In(player.Layout.Hash, player.Seed, notes);
+        var placements = furniture?.Npcs ?? NpcCatalog.In(player.Layout.Hash, player.Seed, notes, player.Layout.Level?.Rooms);
         if (player.Layout.Id == "1_4_town")
             placements = [.. placements, new("Metadata/NPC/League/Delve/DelveMiner", 352, 618, 280 * MathF.PI / 180)];
         foreach (var note in notes) Console.WriteLine($"[gateway] {player.Connection.Remote} npcs: {note}");
@@ -49,13 +49,26 @@ public static partial class Game
         if (StashCatalog.FromArrival(player.Layout.Hash))
             placements = [.. placements.Select(p => p with { X = player.Layout.SpawnX + p.X, Y = player.Layout.SpawnY + p.Y })];
         var quests = QuestsOf(player);
+        AccountStash? hideoutOwnerStash = null;
+        if (furniture is not null)
+        {
+            hideoutOwnerStash = !OwnHideout(player) && HideoutAccount(player, instanceOwner: true) is { } ownerAccount
+                ? AccountStash.For(AccountStash.Key(ownerAccount, player.Character.League), ItemsFor(player))
+                : PersonalStashOf(player);
+        }
         foreach (var p in placements)
         {
             // A town NPC a quest stages (DiallaTown / DiallaTownWithered, Lilly shipside / sitting …) comes with the quest NPCs (World/Quest/QuestNpcs.cs).
             if (quests.ManagesNpc(player.Layout.Id, p.Id) || p.ShownBy is not null || p.GoneWith is not null) continue;
-            bool invited = furniture is not null && PersonalStashOf(player).IsHideoutNpcInvited(p.Id);
+            bool invited = hideoutOwnerStash is not null && hideoutOwnerStash.IsHideoutNpcInvited(p.Id);
             if (p.RequiresInvite && !invited) continue;
-            if (p.RequiredLeagueFlag is int reqLqf && !invited && !player.Character.LeagueQuestFlags.Contains(reqLqf)) continue;
+            if (p.RequiredLeagueFlag is int reqLqf && !invited)
+            {
+                bool hasFlag = hideoutOwnerStash is not null && !OwnHideout(player)
+                    ? hideoutOwnerStash.LeagueQuestFlags.Contains(reqLqf)
+                    : player.Character.LeagueQuestFlags.Contains(reqLqf);
+                if (!hasFlag) continue;
+            }
             if (Npcs.Place(p) is not { Supported: true } npc) { Console.WriteLine($"[gateway] {player.Connection.Remote} npc {p.Id}: unknown or unsupported components"); continue; }
             var at = furniture is null ? TownNpcCell(player.Layout, p) : (p.X, p.Y);
             if (at != (p.X, p.Y))
@@ -241,10 +254,13 @@ public static partial class Game
                 if (speaker is not null && await EndTalkScript(player, id, speaker, script)) return;
             }
             if (await ContinueQuestConversation(player, id)) return;
-            await Send(player, InstanceNpcs.Talk(id), $"0x0084 npc 0x{id:x}: back to the options (0x85 after a talk)");
-            SpawnedNpc? backSpeaker;
-            lock (player.Npcs) backSpeaker = player.Npcs.GetValueOrDefault(id);
-            if (backSpeaker is not null) await AcknowledgeNpcTalkFlags(player, backSpeaker.Npc);
+            if (player.TalkingTo == id)
+            {
+                await Send(player, InstanceNpcs.Talk(id), $"0x0084 npc 0x{id:x}: back to the options (0x85 after a talk)");
+                SpawnedNpc? backSpeaker;
+                lock (player.Npcs) backSpeaker = player.Npcs.GetValueOrDefault(id);
+                if (backSpeaker is not null) await AcknowledgeNpcTalkFlags(player, backSpeaker.Npc);
+            }
             return;
         }
         if (player.NpcFinishFlag is { } pendingFinish)
@@ -454,6 +470,8 @@ public static partial class Game
         uint inventory = PlayerInventories.InventoryId(row);
         await Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(row), [.. identified.Select(i => i.Id)], identified),
             $"0x00bf inventory {inventory}: {npc.Npc.Name} identified {identified.Count} item(s)");
+        // NPCTalk IdentifyItems scripts emit SendSoundEffect(IdentifyAll) (SoundEffects row 704) & IdentifyAllClick (705).
+        await Send(player, InstanceProtocol.PlaySoundEffect(0, 704), "0x01c9 sound IdentifyAll");
         foreach (var i in identified)
             Console.WriteLine($"[gateway] {player.Connection.Remote} npc {npc.Npc.Name} identified item {i.Id}: {string.Join("; ", i.Item.Mods.Select(Items.Mods.Describe))}");
         // ClientStrings IdentifyItemsChatMessage / IdentifyItemsChatMessageSingle, as a chat line (S→C 0x17).

@@ -12,7 +12,7 @@ public sealed class GameEventsTests
     static byte[] ChatPacket(string text) =>
         new LoginWriter().U16(InstanceChat.ChatId).WStr(text).U8(0).ToArray();
 
-    sealed class TestModuleContext(string id) : IModuleContext, IDisposable
+    internal sealed class TestModuleContext(string id) : IModuleContext, IDisposable
     {
         readonly ModuleLifetime _lifetime = new(id);
         public ModManifest Manifest => new(id, "1.0.0", ModKind.Feature, ["Game"], $"{id.ToLowerInvariant()}.dll");
@@ -447,6 +447,7 @@ public sealed class GameEventsTests
 
             var (placedRegret, _) = stash.Place(0, 0, 0, new InventoryItem(0, 0, 0, regretItem), Game.ShapeOf, out _)!.Value;
             var (placedUnmaking, _) = stash.Place(0, 1, 0, new InventoryItem(0, 0, 0, ItemCatalog.Create(unmakingType) with { StackSize = 2 }), Game.ShapeOf, out _)!.Value;
+            player.StashOpen = true;
             await Game.UseItem(player, new InstanceItems.UseItemRequest(stash.InventoryOf(0), placedRegret.Id), "test");
             Assert.Equal((ushort)13, world.RefundPoints);
             Assert.Equal((ushort)1, stash.Inventory(0).Items.Single(i => i.Id == placedRegret.Id).Item.StackSize);

@@ -1,0 +1,316 @@
+using GameServer.Core;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
+using GameServer.Core.Projectiles;
+
+namespace GameServer.Modules.Ultimatum;
+
+public sealed partial class UltimatumModule
+{
+    const string AltarType = "Metadata/Terrain/Leagues/Ultimatum/Objects/UltimatumChallengeInteractable";
+    const string RuneType = "Metadata/Terrain/Leagues/Ultimatum/Objects/CaptureRune";
+    static (IReadOnlyList<string> Components, StateMachineData? States) AltarData, RuneData;
+    sealed record AltarContact(SpawnedMonster Monster, MonsterAttack Attack, int Generation, double At);
+
+    static void LoadObjectives()
+    {
+        var types = ClientTables.TableOrNull("object_types");
+        var shared = ObjectTypes.SharedStates();
+        (IReadOnlyList<string>, StateMachineData?) Read(string path) =>
+            types is { Count: > 0 } && types.First("type", path) is { } row
+                ? (ObjectTypes.Components(row), ObjectTypes.StateMachine(row, shared)) : ([], null);
+        AltarData = Read(AltarType);
+        RuneData = Read(RuneType);
+    }
+
+    static bool ObjectivesSupported()
+    {
+        var altar = AltarData; var rune = RuneData;
+        return MonsterObject.CanSerializeActor(altar.Components, altar.States is not null)
+            && QuestObject.CanSerialize(rune.Components, rune.States is not null);
+    }
+
+    static UltimatumObjective.Kind ObjectiveKind(Live live) => live.Run.BossRound ? UltimatumObjective.Kind.Exterminate
+        : (UltimatumObjective.Kind)(UltimatumTables.Encounters.FirstOrDefault(e => e.Row == live.Encounter)?.Kind ?? 0);
+
+    static UltimatumObjective MakeObjective(Player p, Live live, UltimatumObjective.Kind kind, int count)
+    {
+        // Duration, capture count and altar life are server calibration, not values exported by the retail server.
+        if (kind == UltimatumObjective.Kind.Survival)
+            return new(kind, Math.Clamp(15 * (1 + S(p, "map_ultimatum_survival_encounter_time_+%") / 100d), 1, 3600));
+        if (kind == UltimatumObjective.Kind.Defense)
+        {
+            long life = (Monsters.BaseLife(UltimatumTables.Monsters[0], live.Level) ?? 100) * 50L;
+            life = Math.Clamp(life * Math.Max(1L, 100L + S(p, "map_ultimatum_defense_encounter_altar_life_+%")) / 100, 1, int.MaxValue);
+            return new(kind, count, (uint)life);
+        }
+        if (kind != UltimatumObjective.Kind.Conquer) return new(kind, count);
+        int circles = Math.Min(4, 1 + live.Run.Completed / 3);
+        var cells = new List<UltimatumObjective.Circle>();
+        (int X, int Y)[] offsets = [(18, 0), (-18, 0), (0, 18), (0, -18)];
+        foreach (var offset in offsets.Take(circles))
+        {
+            var at = p.Layout.Near((live.X + offset.X, live.Y + offset.Y));
+            if (Distance(at, (live.X, live.Y)) > Radius(p, live)
+                || cells.Any(c => Distance(at, (c.X, c.Y)) < 20))
+            {
+                var random = new Random(live.Run.Seed ^ cells.Count * 2017);
+                for (int tries = 0; tries < 100; tries++)
+                {
+                    at = p.Layout.Near((live.X + random.Next(-40, 41), live.Y + random.Next(-40, 41)));
+                    if (Distance(at, (live.X, live.Y)) <= Radius(p, live) - 8
+                        && cells.All(c => Distance(at, (c.X, c.Y)) >= 20)) break;
+                }
+            }
+            cells.Add(new(at.X, at.Y));
+        }
+        return new(kind, 5, circleRadius: Math.Clamp(8 * (1 + S(p, "map_ultimatum_conquer_encounter_radius_+%") / 100d), 1, 30),
+            circles: [.. cells]);
+    }
+
+    async Task ResetObjectives(Player p, Live live)
+    {
+        foreach (uint id in live.Runes)
+        {
+            foreach (var peer in Clients(p)) if (views.TryGetValue(peer, out var view))
+                { view.Objects.Remove(id); view.Animations.Remove(id); }
+            await SendWorldRemoval(p, id, "Ultimatum previous rune");
+        }
+        live.Runes = []; live.Contacts.Clear(); live.Batches = 0; live.Outside.Clear();
+    }
+
+    async Task ShowAllObjectives(Player p, Live live)
+    {
+        foreach (var peer in Clients(p)) await ShowObjectives(peer, live);
+    }
+
+    async Task ShowObjectives(Player p, Live live)
+    {
+        var previous = Program.ViewOf.Value;
+        Program.ViewOf.Value = p;
+        try { await ShowObjectiveView(p, live); }
+        finally { Program.ViewOf.Value = previous; }
+    }
+
+    static int NpcAreaState(Live live) => live.Run.Current switch
+    {
+        UltimatumRun.Stage.Building or UltimatumRun.Stage.Fighting => 3,
+        UltimatumRun.Stage.Complete => 4,
+        UltimatumRun.Stage.Failed or UltimatumRun.Stage.Claimed => 5,
+        _ => 2,
+    };
+
+    static StateMachineData? NpcStates(NpcCatalog.Npc npc, Live live) => npc.StateMachine?
+        .Set("in_area", NpcAreaState(live))
+        .Set("defeated_boss", live.Run.HasBoss && live.Run.Completed == live.Run.Limit ? 1 : 0);
+
+    async Task ShowObjectiveView(Player p, Live live)
+    {
+        var view = views.GetValue(p, _ => new());
+        int npcState = NpcAreaState(live) + (live.Run.HasBoss && live.Run.Completed == live.Run.Limit ? 16 : 0);
+        if (view.Npc != 0 && view.NpcState != npcState && Npcs.Find(UltimatumTables.Trialmaster) is { } npc
+            && NpcStates(npc, live) is { } npcStates && npc.Components?.ToList().IndexOf("StateMachine") is >= 0 and var component)
+        {
+            await SendWorldRecord(p, view.Npc, InstanceEntities.StateMachineUpdate(view.Npc, (byte)component, npcStates), null);
+            view.NpcState = npcState;
+        }
+        var altarType = AltarData;
+        if (altarType.States is null) return;
+        if (live.Altar == 0) { live.Altar = p.TakeObjectId(); Keep(p, live); }
+        var objective = live.Run.Objective;
+        bool fighting = live.Run.Current == UltimatumRun.Stage.Fighting;
+        bool failed = live.Run.Current == UltimatumRun.Stage.Failed;
+        bool terminal = failed || live.Run.Current == UltimatumRun.Stage.Claimed;
+        uint life = objective?.State.Kind == UltimatumObjective.Kind.Defense ? objective.State.AltarLife : 1;
+        uint maximum = objective?.State.Kind == UltimatumObjective.Kind.Defense ? objective.State.AltarMaximum : 1;
+        int damaged = life == 0 ? 3 : life * 3L <= maximum ? 2 : life * 3L <= maximum * 2L ? 1 : 0;
+        var states = altarType.States.Set("encounter_started", live.Run.Current == UltimatumRun.Stage.Waiting ? 0 : 1)
+            .Set("encounter_finished", terminal ? failed ? 2 : 1 : 0).Set("damaged", damaged)
+            .Set("show_minimap_icon", terminal ? 0 : 1);
+        int state = (live.Run.Current == UltimatumRun.Stage.Waiting ? 0 : 1) + (terminal ? failed ? 4 : 2 : 0) + damaged * 8;
+        if (view.Objects.Add(live.Altar) && !p.Connection.WorldOutput.Has(live.Altar))
+        {
+            var body = new MonsterObject(live.X, live.Y, Math.Max(1u, life), altarType.Components,
+                StateMachine: states, Team: 0, Stats: [(Stat.MaximumLife, (int)maximum), (Stat.BaseMaximumLife, (int)maximum)])
+                { ObjectFlags = 2 };
+            await SendWorldCreate(p, live.Altar, () => InstanceEntities.CreateObject(live.Altar,
+                InstanceEntities.ObjectTypeHash(AltarType), body.Blob()), "Ultimatum altar", awaitBirth: false);
+        }
+        else if (state != view.AltarState) await SendWorldRecord(p, live.Altar, InstanceEntities.StateMachineUpdate(live.Altar,
+            (byte)altarType.Components.ToList().IndexOf("StateMachine"), states), null);
+        if (view.AltarMaximum != maximum)
+            await SendWorldRecord(p, live.Altar, InstanceEntities.StatsUpdate(live.Altar,
+                [(Stat.MaximumLife, (int)maximum), (Stat.BaseMaximumLife, (int)maximum)]), null);
+        if (view.AltarLife != life) await SendWorldRecord(p, live.Altar, InstanceProtocol.LifeUpdate(live.Altar, life), null);
+        view.AltarState = state; view.AltarMaximum = maximum; view.AltarLife = life;
+
+        if (objective?.State.Kind != UltimatumObjective.Kind.Conquer) return;
+        var runeType = RuneData;
+        if (runeType.States is null) return;
+        if (live.Runes.Length != objective.State.Circles.Length)
+        {
+            live.Runes = objective.State.Circles.Select(_ => p.TakeObjectId()).ToArray(); Keep(p, live);
+        }
+        for (int i = 0; i < live.Runes.Length; i++)
+        {
+            var circle = objective.State.Circles[i]; uint id = live.Runes[i];
+            bool captured = circle.Seconds >= objective.State.Target;
+            var sm = runeType.States.Set("stage", !fighting ? 4 : captured ? 3 : 1);
+            // Pinned rig.amd: koh_charge 2 (1000 ms), koh_charged 3, koh_end 4.
+            uint animation = !fighting ? 4u : captured ? 3u : 2u;
+            if (view.Objects.Add(id) && !p.Connection.WorldOutput.Has(id))
+            {
+                var body = new QuestObject(circle.X, circle.Y, runeType.Components)
+                    { Awake = true, StateMachine = sm, Scale = (float)(objective.State.CircleRadius / 8) };
+                await SendWorldCreate(p, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(RuneType), body.Blob()), "Ultimatum capture rune", awaitBirth: false);
+            }
+            if (!view.Animations.TryGetValue(id, out uint prior) || prior != animation)
+            {
+                await SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id,
+                    (byte)runeType.Components.ToList().IndexOf("StateMachine"), sm), null);
+                await SendWorldRecord(p, id, InstanceProtocol.AnimationUpdate(id, 0, animation, animation == 2 ? 0 : 1), null);
+                view.Animations[id] = animation;
+            }
+            if (animation == 2) await SendWorldRecord(p, id, InstanceProtocol.AnimationUpdate(id, 2,
+                speed: (float)(circle.Seconds / objective.State.Target)), null);
+        }
+    }
+
+    static float Remaining(Live live) => live.Run.Current == UltimatumRun.Stage.Fighting
+        && live.Run.Objective?.State is { Kind: UltimatumObjective.Kind.Survival } s ? (float)Math.Max(0, s.Target - s.Elapsed) : 0;
+
+    async Task Progress(Player p, Live live)
+    {
+        if (live.Total == 0) return;
+        var objective = live.Run.Objective;
+        var s = objective?.State;
+        (uint Current, uint Target) progress = s?.Kind switch
+        {
+            UltimatumObjective.Kind.Survival => ((uint)Math.Min(s.Target, s.Elapsed), (uint)Math.Ceiling(s.Target)),
+            UltimatumObjective.Kind.Conquer => ((uint)objective!.Captured, (uint)s.Circles.Length),
+            _ => ((uint)(s?.Kills ?? live.Total - live.Run.Living.Count), (uint)live.Total),
+        };
+        await PlayerOf(p).Send(InstanceUltimatum.Progress(progress.Current, progress.Target));
+        await PlayerOf(p).Send(InstanceUltimatum.RuneArrows(s?.Kind == UltimatumObjective.Kind.Conquer
+            && live.Run.Current == UltimatumRun.Stage.Fighting ? [.. s.Circles.Where(c => c.Seconds < s.Target).Select(c => ((uint)c.X, (uint)c.Y))] : []));
+    }
+
+    async Task PublishProgress(Player p, Live live)
+    {
+        foreach (var peer in Clients(p))
+        {
+            await ShowObjectives(peer, live);
+            await Progress(peer, live);
+            if (live.Run.Current == UltimatumRun.Stage.Fighting && ObjectiveKind(live) == UltimatumObjective.Kind.Survival)
+                await PlayerOf(peer).Send(InstanceUltimatum.Choices(2, Remaining(live), (byte)live.Run.Completed, 0, 0, false, 255,
+                    UltimatumTables.WireRows(live.Run.Active), UltimatumTables.WireRows(live.Run.Offered)));
+        }
+    }
+
+    /// <summary>Damage comes from a living attacker's ordinary rolled skill contact, never elapsed-time altar decay.</summary>
+    public static uint AltarHit(SpawnedMonster source, MonsterAttack attack, UltimatumObjective objective, double now, Random rng)
+        => AltarDamage(source, attack, objective, now, rng, launched: false);
+
+    static uint AltarDamage(SpawnedMonster source, MonsterAttack attack, UltimatumObjective objective, double now, Random rng, bool launched)
+    {
+        if (!launched && (source.Dead || source.Life == 0 || source.FlinchUntil > now || MonsterActionFactor(source, now) <= 0)
+            || source.Effects[Stat.CannotDamageUltimatumAltar] != 0
+            || objective.State.Kind != UltimatumObjective.Kind.Defense) return 0;
+        var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, rng).Roll(rng),
+            objective.State.AltarLife, objective.State.AltarMaximum, rng, out _, now: now);
+        uint damage = (uint)Math.Clamp(rolled.MinTotal, 0, int.MaxValue);
+        objective.Damage(damage);
+        return damage;
+    }
+
+    async Task Defend(Player p, Live live, double now)
+    {
+        if (live.Run.Objective is not { } objective) return;
+        var altar = (live.X, live.Y);
+        foreach (var pair in live.Contacts.ToArray())
+        {
+            var hit = pair.Value; var m = hit.Monster;
+            if (m.Dead || m.Life == 0 || m.ActionGeneration != hit.Generation || !live.Run.Living.Contains(pair.Key))
+            { live.Contacts.Remove(pair.Key); continue; }
+            if (now < hit.At) continue;
+            live.Contacts.Remove(pair.Key);
+            if (hit.Attack.Projectile is { } shot)
+            {
+                LaunchAltarProjectile(p, live, objective, pair.Key, m, hit.Attack, shot, hit.Generation, altar);
+                continue;
+            }
+            if (Distance(m.Walk.Position(now), altar) <= hit.Attack.Range + 5)
+                AltarHit(m, hit.Attack, objective, now, p.IncomingHitRandom);
+        }
+        if (objective.Destroyed) return;
+        var players = Challengers(p, live).Where(peer => peer.PlayerLife > 0 && !InGracePeriod(peer)).ToArray();
+        foreach (uint id in live.Run.Living)
+        {
+            if (!p.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0 || m.EntranceGrace
+                || m.Attack is null || now < m.BusyUntil || now < m.FlinchUntil || MonsterActionFactor(m, now) <= 0
+                || live.Contacts.ContainsKey(id)) continue;
+            var here = m.Walk.Position(now);
+            var target = m.TauntedUntil > now ? players.FirstOrDefault(peer => peer.Id == m.TauntingPlayerId) : null;
+            target ??= players.MinBy(peer => Distance(here, peer.Walk.Position(now)));
+            bool taunted = target is not null && m.TauntedUntil > now && m.TauntingPlayerId == target.Id;
+            bool playerTarget = target is not null && (taunted || m.Effects[Stat.CannotDamageUltimatumAltar] != 0
+                || Distance(here, target.Walk.Position(now)) < Distance(here, altar));
+            var aim = playerTarget ? target!.Walk.Position(now) : altar;
+            var attack = BossKits.Choose(m, now, Distance(here, aim), a => playerTarget
+                || a.Use is null && a.Summon is null && a.Trap is null && a.Storm is null && a.Strike is null) ?? m.Attack;
+            if (Distance(here, aim) > attack.Range + (playerTarget ? 0 : 3))
+            {
+                if (m.Walk.MovementBlocked(now) || now < m.Walk.ArrivesAt && m.LastTarget == aim) continue;
+                double d = Distance(here, aim), fraction = Math.Max(1, attack.Range - 1) / d;
+                var to = p.Layout.Near(((int)(aim.X + (here.X - aim.X) * fraction), (int)(aim.Y + (here.Y - aim.Y) * fraction)));
+                m.LastTarget = aim; m.ActionGeneration++; m.Walk.Order(to.X, to.Y, now);
+                await SendWorldRecord(p, id, InstanceProtocol.ActionStarted(id, here.X, here.Y, to.X, to.Y,
+                    0x2909, m.NextSequence(), p.MonsterOrderFlags), "Ultimatum defender chase");
+                continue;
+            }
+            int generation = ++m.ActionGeneration;
+            BossKits.Consume(m, attack, now);
+            m.Walk.StopAt(now); m.LastTarget = null;
+            double seconds = attack.Seconds / MonsterActionFactor(m, now);
+            m.BusyUntil = now + seconds;
+            if (playerTarget) { _ = MonsterSwing(target!, id, m, generation, use: attack); continue; }
+            live.Contacts[id] = new(m, attack, generation, now + seconds * (attack.Release?.Fraction ?? .5));
+            await SendWorldRecord(p, id, InstanceProtocol.ActionStarted(id, here.X, here.Y, live.X, live.Y,
+                attack.SkillId, m.NextSequence(), p.MonsterOrderFlags, targetObjectId: live.Altar), "Ultimatum altar attack");
+        }
+    }
+
+    void LaunchAltarProjectile(Player p, Live live, UltimatumObjective objective, uint id, SpawnedMonster body,
+        MonsterAttack attack, SkillCatalog.MonsterProjectileInfo projectile, int generation, (int X, int Y) altar)
+    {
+        var session = ProjectilesFor(p);
+        session.Advance();
+        session.Schedule(session.Runtime.Now,
+            () => !stopped && ReferenceEquals(live.Run.Objective, objective) && MonsterActionCurrent(p, id, body, generation),
+            () =>
+            {
+                var use = MonsterProjectileUse(session, id, body, attack, projectile, generation,
+                    orderedAim: altar, sequence: body.Sequence);
+                var offense = (HostileProjectileOffense)use.Payload!;
+                var ground = offense.OnEnd;
+                return use with
+                {
+                    Profile = projectile.Lobbed ? use.Profile : use.Profile with
+                    { Range = (use.Aim - use.Origin).Length, Chain = 0, TerrainChainChance = 0 },
+                    Payload = offense with { OnEnd = async at =>
+                    {
+                        if (ground is not null) await ground(at);
+                        double radius = projectile.Lobbed ? Math.Max(1, projectile.AreaRadius > 0 ? projectile.AreaRadius : MonsterMortarRadius())
+                            : Math.Max(3, projectile.CollisionRadius);
+                        if (Distance(at, altar) > radius) return;
+                        await SendWorldRecord(p, live.Altar, [], null, atGate: () =>
+                        {
+                            if (!stopped && live.Run.Current == UltimatumRun.Stage.Fighting && ReferenceEquals(live.Run.Objective, objective))
+                            { AltarDamage(body, attack, objective, AreaTime(p), p.IncomingHitRandom, launched: true); Keep(p, live); }
+                            return null;
+                        });
+                    } },
+                };
+            });
+    }
+}

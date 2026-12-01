@@ -69,7 +69,9 @@ public static class FlaskRecovery
             return AmountFormula is { } f ? f(baseAmount, flask.Quality, localInc, charInc, effect, lowLifeMore, code) : code;
         }
         double life0 = Amount(type.LifePerUse, Stat.LocalFlaskLifeToRecoverPlusPct, Stat.FlaskLifeToRecoverPlusPct,
-            lowLife ? character(Stat.LifeRecoveryPlusPctFromFlasksWhileOnLowLife) : 0) * lifeAmountMultiplier;
+            lowLife ? character(Stat.LifeRecoveryPlusPctFromFlasksWhileOnLowLife) : 0)
+            * lifeAmountMultiplier
+            * Math.Max(0, 100 + character(Stat.PathfinderFlaskLifeToRecoverPlusPctFinal)) / 100.0;
         double mana0 = Amount(type.ManaPerUse, Stat.LocalFlaskManaToRecoverPlusPct, Stat.FlaskManaToRecoverPlusPct);
         double commonRate = (100.0 + L(Stat.LocalFlaskRecoverySpeedPlusPct)) / 100.0
             * (100.0 + character(Stat.FlaskRecoverySpeedPlusPct)) / 100.0;

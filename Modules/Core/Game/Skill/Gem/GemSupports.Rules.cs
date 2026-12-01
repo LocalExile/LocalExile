@@ -68,35 +68,57 @@ public static partial class Game
         return [.. worn.Where(g => (g.EffectId != FocusEffect || g == focus) && !g.Support && (RuleTriggeredGrant(player, g) || g.ManuallyCast
                 || g.EffectId is SpiritBurstEffect or GuardianWeaponEffect or FoulgraspEffect or PrismaticBurstEffect or HextoadEffect
                     or AvengingFlameEffect or SummonSacredWispEffect or ShockwaveEffect or VoidShockwaveEffect or GoreShockwaveEffect
-                    or HydrosphereTriggeredEffect or TornadoTriggeredEffect
-                || IsMoonbenderWarp(g) || TriggeredItemMinion(g) is not null)
+                    or HydrosphereTriggeredEffect or TornadoTriggeredEffect or JunBloodRageEffect or JorrhastAnimateWeaponEffect
+                    or RainOfArrowsTriggeredEffect or ToxicRainTriggeredEffect
+                    or VoidShotEffect or TentacleSmashEffect or GlimpseOfEternityEffect or ElementalWardingEffect or FieryImpactEffect
+                    or StalkingPustuleEffect
+                    or DarktongueKissEffect or VoidGazeEffect or ShadeFormEffect or TriggeredIntimidatingCryEffect
+                || IsJudgementPayload(g.EffectId) || IsMoonbenderWarp(g) || IsConsecrateGrant(g) || TriggeredItemMinion(g) is not null
+                || IsGloveEnchantEffect(g.EffectId) || IsItemElementalTriggerEffect(g.EffectId)
+                || g.EffectId == FeastOfFleshEffect || IsItemWalkOrUtilityTriggerEffect(g.EffectId)
+                || IsDeepwaterItemSkillEffect(g.EffectId)
+                || IsCrucibleWeaponTriggerEffect(g.EffectId)
+                || g.EffectId is UniqueMirageWarriorsEffect or ManifestDancingDervishesEffect)
             && LeagueFor(player).Rules.AllowsGemEffect(g.EffectId)
             && (RuleTriggeredGrant(player, g) || ItemEffectRules.Enabled && ItemEffectRules.Current.Marks(SkillsFor(player), g).Length != 0
-                || IsQueensHungerOffering(g)
-                || IsMoonbenderGrant(g)
+                || IsQueensHungerOffering(g) || IsMoonbenderGrant(g) || IsStormCascadeGrant(g) || IsConsecrateGrant(g)
                 || g.EffectId is UnhingeEffect or MadnessEffect or FocusEffect or IllusoryWarpEffect or IcestormEffect || IsDashEffect(g.EffectId)
                 || SkillsFor(player).IsWarcry(g.Effect)
                 || IsSummonBeastialCompanionEffect(g.EffectId) || g.EffectId == TwisterEffect || g.EffectId == CatStealthCryEffect
                 || g.EffectId is SnipeEffect or SpiritBurstEffect or FoulgraspEffect or PrismaticBurstEffect or HextoadEffect
+                    or BreachHandTrapEffect
                     or AvengingFlameEffect or SummonSacredWispEffect or ShockwaveEffect or VoidShockwaveEffect
-                    or GoreShockwaveEffect or HydrosphereTriggeredEffect or TornadoTriggeredEffect or "DoryanisTouch" or ApproachingFlamesEffect
+                    or GoreShockwaveEffect or HydrosphereTriggeredEffect or TornadoTriggeredEffect or JunBloodRageEffect or JorrhastAnimateWeaponEffect
+                    or RainOfArrowsTriggeredEffect or ToxicRainTriggeredEffect
+                    or VoidShotEffect or TentacleSmashEffect or GlimpseOfEternityEffect or ElementalWardingEffect or FieryImpactEffect
+                    or StalkingPustuleEffect
+                    or DarktongueKissEffect or VoidGazeEffect or ShadeFormEffect
+                    or "DoryanisTouch" or ApproachingFlamesEffect or BloodSacramentEffect or DeathWishEffect or ThirstForBloodEffect
+                    or "ScorchingRayDivineUnique"
                     or "BearTrap" or "WintertideBrand" or "DecoyTotem" or "Smite" or "Frostblink" or CallOfSteelEffect or PenanceMarkEffect or PacifyEffect
                     or "SummonStoneGolem" or "Convocation" or BloodOfferingEffect or "EnduringCry" or "IntimidatingCry" or GuardianWeaponEffect
                 || TriggeredItemMinion(g) is not null
                 || g.EffectId is ShaperMemoryEffect or GluttonyOfElementsEffect or AfflictionEffect or RavenousEffect
+                    or PetrificationStatueEffect || IsCraftedAspectEffect(g.EffectId) || IsGloveEnchantEffect(g.EffectId)
+                    || IsItemElementalTriggerEffect(g.EffectId) || g.EffectId == FeastOfFleshEffect
+                    || IsItemWalkOrUtilityTriggerEffect(g.EffectId) || IsDeepwaterItemSkillEffect(g.EffectId)
+                    || IsCrucibleWeaponTriggerEffect(g.EffectId)
+                    || g.EffectId is UniqueMirageWarriorsEffect or ManifestDancingDervishesEffect
                 || IsSocketedFlameDashGrant(g)
+                || g.EffectId == QueensDemandEffect || IsJudgementPayload(g.EffectId)
                 || SummonData.Find(g.EffectId) is { Family: "DoedresEffigy" or ItemHarbingerFamily }
                 || AuraCatalog.Supported(g.EffectId)
                 || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))))];
     }
 
-    public static bool IsDashEffect(string? effectId) => effectId is "Dash" or "DashHardMode" or "DashArborix" or "DashRoyale";
+    public static bool IsDashEffect(string? effectId) => effectId is "Dash" or "DashHardMode" or "DashArborix" or "DashArborixHardMode" or "DashRoyale";
 
     const string QuickstepEffect = "QuickstepHardMode";
 
     static bool IsDashMovementEffect(string? effectId) => IsDashEffect(effectId) || effectId == QuickstepEffect;
     public static SupportedGem SupportedSkill(Player player, ushort skillId) =>
-        ApplyCurrentMomentum(player, skillId, ApplyCurrentIntensity(player, skillId, BaseSupportedSkill(player, skillId)));
+        ApplyCurrentMasterDistiller(player, skillId,
+            ApplyCurrentMomentum(player, skillId, ApplyCurrentIntensity(player, skillId, BaseSupportedSkill(player, skillId))));
 
     static SupportedGem BaseSupportedSkill(Player player, ushort skillId)
     {
@@ -151,11 +173,13 @@ public static partial class Game
         var candidates = new List<GemSupports.Candidate>();
         foreach (var p in places.Where(p => p.ItemId == selected.Place.ItemId
             && GemSupports.LinkGroup(host, p.Socket) == group && GemRequirementsUnmetAt(player, p.Gem, requirements) is null))
-            if (ItemsFor(player).ByHash(p.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { } gem)
+            if (ItemsFor(player).ByHash(p.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { } gem
+                && LeagueFor(player).Rules.AllowsGemBase(type.Id))
             {
                 var variant = gem.Variant(p.Gem.GemVariant);
                 if (gem.IsSupport)
-                    foreach (int effect in new[] { variant.Effect, variant.Effect2 }.Where(e => e >= 0))
+                    foreach (int effect in new[] { variant.Effect, variant.Effect2 }
+                        .Where(e => e >= 0 && LeagueFor(player).Rules.AllowsGemEffect(SkillsFor(player).EffectId(e))))
                         candidates.Add(new(effect, EffectiveGemLevel(player, p.Gem, LocalBonus(p.Socket, p.Gem).Level),
                             Quality(p.Socket, p.Gem), p.Socket));
                 else if (variant.Effect2 >= 0
@@ -165,6 +189,7 @@ public static partial class Game
                         Quality(p.Socket, p.Gem), p.Socket));
             }
         candidates.AddRange(Supports.ItemCandidates(host, ItemsFor(player).Mods));
+        AddBodyArmourAscendancySupports(player, host, candidates);
         candidates.AddRange(OffhandSupportsForMainHand(player, skillId, selected.Place.ItemId, equipment, places, requirements));
         if (PearlSlotOf(selected.Place.Row) is int pearlSlot)
             candidates.AddRange(PearlSupports(player, skillId, pearlSlot, equipment, requirements?.Inactive ?? inactive));
@@ -211,7 +236,7 @@ public static partial class Game
         ApplySupportStats(player, own, supports);
         ApplySkillSpecificStats(selected.Effect, own, stat => RawGemStat(player, stat));
         ApplySocketedGolemEquipment(player, selected.Effect, host, local, own);
-        AddIntensityBaseStats(player, own);
+        AddIntensityBaseStats(player, selected.Effect, own);
         if (CrueltySupportedStat is var crueltyFlag && own.GetValueOrDefault(crueltyFlag) != 0
             && CrueltyActivePct(player, skillId) is int crueltyPct and > 0
             && CrueltyDotStat is var crueltyKey)
@@ -245,9 +270,12 @@ public static partial class Game
     {
         string name = string.IsNullOrEmpty(character) ? "Exile" : character;
         var catalog = league.HardMode ? HardModeItems : Items;
+        var skills = league.HardMode ? HardModeSkills : Skills;
         var gems = GemRequirementSnapshot.PlacesIn(equipment)
             .Where(p => catalog.ByHash(p.Gem.TypeHash) is not { } type ? !league.HardMode : league.Rules.AllowsGemBase(type.Id))
-            .SelectMany(p => catalog.GemEffects(p.Gem).Select(effect => (Place: p, Effect: effect))).ToList();
+            .SelectMany(p => catalog.GemEffects(p.Gem)
+                .Where(effect => league.Rules.AllowsGemEffect(skills.EffectId(effect)))
+                .Select(effect => (Place: p, Effect: effect))).ToList();
         var identities = new List<GemSkillIds.Gem>(gems.Count + worn.Count + granted.Count);
         identities.AddRange(gems.Select(g => new GemSkillIds.Gem(g.Place.ItemId, g.Place.Socket, g.Effect)));
         identities.AddRange(worn.Select(g => new GemSkillIds.Gem(g.Host, g.Socket, g.Effect, GemSkillIds.SourceKind.WornGrant)));
@@ -297,6 +325,7 @@ public static partial class Game
                 + (colour is >= 1 and <= 3 && (int)host.Sockets[socket].Colour == colour ? 10 : 0);
         }
         var candidates = new List<GemSupports.Candidate>();
+        AddBodyArmourAscendancySupports(player, host, candidates);
         // Supports socketed in the granting host apply without link groups; an item-granted active is not a gem link.
         foreach (var place in GemRequirementSnapshot.PlacesIn(equipment).Where(p => p.ItemId == grant.Host
             && GemRequirementsUnmetAt(player, p.Gem, requirements) is null))
@@ -317,13 +346,22 @@ public static partial class Game
         if ((IsSocketedFlameDashGrant(grant) || IsMoonbenderWarp(grant)) && triggerLevel > 0
             && skills.EffectRow(UniqueWeaponTriggerSupport) is int trigger and >= 0)
             candidates.Add(new(trigger, triggerLevel, 0, host.Sockets.Count));
+        // Queen's Demand can repeat, but cannot be converted to a proxy or triggered by another skill.
+        if (grant.EffectId == QueensDemandEffect)
+            candidates.RemoveAll(c => Supports.Of(c.Effect)?.Added.Any(type => type is 25 or 32 or 35 or 36) == true);
+        if (grant.EffectId == BloodSacramentEffect)
+            candidates.RemoveAll(candidate => Supports.Of(candidate.Effect)?.Added.Contains(25) == true);
         var supports = ResolveEquippedSupports(player, supportTarget ?? grant.Effect, grant.Level, candidates, equipment,
             requirements.Inactive, sourceIsGem: false);
         var own = SkillsFor(player).EffectStats(grant.Effect, grant.Level).ToDictionary(kv => kv.Item1, kv => kv.Item2);
+        // The triggered row omits the actor level explicitly listed on the regular Animate Weapon row.
+        if (grant.EffectId == JorrhastAnimateWeaponEffect)
+            own.TryAdd(Stat.BaseDisplayMinionActorLevel, SkillsFor(player).PlayerLevelReq(grant.Effect, grant.Level));
         ApplySupportStats(player, own, supports);
         ApplySkillSpecificStats(grant.Effect, own, stat => RawGemStat(player, stat));
         if (grant.EffectId == IcestormEffect) own[Stat.FirestormUseServerEffects] = 1;
-        AddIntensityBaseStats(player, own);
+        if (grant.EffectId == BreachHandTrapEffect) ApplyBreachHandSocketDamage(host, own);
+        AddIntensityBaseStats(player, grant.Effect, own);
         if (SkillsFor(player).IsAura(grant.Effect, supports.Select(s => s.Effect.Row)))
             own[OwnAuraRestriction.BaseAura] = 1;
         own[OwnAuraRestriction.Aura] = OwnAuraRestriction.IsAura(own) ? 1 : 0;
@@ -332,6 +370,20 @@ public static partial class Game
         {
             LivingLightningSupports = ResolveLivingLightningSupports(player, supports, candidates, equipment, requirements.Inactive),
         };
+    }
+
+    static void AddBodyArmourAscendancySupports(Player player, Item host, List<GemSupports.Candidate> candidates)
+    {
+        if (ItemsFor(player).ByHash(host.TypeHash)?.Class != "Body Armour") return;
+        Add(Stat.ChieftainBodyArmourSupportedByLevelXAncestralCall, "SupportAncestralCall");
+        Add(Stat.ChieftainBodyArmourSupportedByLevelXFistOfWar, "SupportFistofWar");
+
+        void Add(uint stat, string id)
+        {
+            int level = RawGemStat(player, stat);
+            if (level > 0 && SkillsFor(player).EffectRow(id) is >= 0 and var effect)
+                candidates.Add(new(effect, level, Quality: 0, Socket: host.Sockets.Count));
+        }
     }
 
     static IReadOnlyList<GemSupports.Applied> ResolveEquippedSupports(Player player, int effect, int level,
@@ -710,12 +762,8 @@ public static partial class Game
             if (gain > 0 && Stat.ManaCost is var manaKey && own.TryGetValue(manaKey, out int baseMana))
                 baseEs += (long)Math.Floor(Math.Max(0, baseMana) * gain / 100.0);
             if (baseEs > 0)
-            {
-                decimal scaledEs = Math.Clamp(decimal.Floor(baseEs * Math.Max(0m, 100m + read(Stat.BaseCostPlusPct)) / 100m), 0m, int.MaxValue);
-                if (read(Stat.BaseSkillCostEfficiencyPlusPct) is int esEfficiency and not 0)
-                    scaledEs = ManaRecoveryRules.ApplyCostEfficiency(scaledEs, esEfficiency);
-                write(esKey, (int)Math.Clamp(scaledEs, 0m, int.MaxValue));
-            }
+                write(esKey, ManaRecoveryRules.ResourceCost(decimal.Floor(baseEs * Math.Max(0m, 100m + read(Stat.BaseCostPlusPct)) / 100m),
+                    read(Stat.BaseSkillCostEfficiencyPlusPct)));
         }
     }
 
@@ -750,8 +798,12 @@ public static partial class Game
         return stat is var key ? Math.Max(0, 1 + gem.Stats.GetValueOrDefault(key) / 100.0) : 1;
     }
 
-    // Hallow Support: a melee hit inflicts Hallowing Flame, and the next attack against that enemy gains its share of
-    // the attack's physical damage as extra fire (the sweep applies and removes it per target).
+    const ushort HallowingFlameBuffRow = 2689;
+    sealed record HallowingFlameOwner(Player Owner);
+    static readonly RuleTable<SpawnedMonster, HallowingFlameOwner> HallowingFlameOwners = new();
+
+    // Hallow Support: a melee hit inflicts Hallowing Flame, and the next attack by another attacker against that enemy
+    // gains its share of the attack's physical damage as extra fire and removes the flame.
     public static void HallowOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now) =>
         HallowOnMeleeHit(player, m, skill, now, null);
 
@@ -766,6 +818,28 @@ public static partial class Game
             + (!ReferenceEquals(skill, playerStats) ? playerStats.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct) : 0);
         m.HallowingFlameUntil = Math.Max(m.HallowingFlameUntil, now + seconds);
         m.HallowingFlamePct = 25 * Math.Max(0, 1 + magnitude / 100.0);
+        HallowingFlameOwners.AddOrUpdate(m, new(player));
+        if (m.ObjectId != 0)
+            player.Area.Buffs.Set(m.ObjectId, BuffRows.Spec(HallowingFlameBuffRow, 0,
+                new Dictionary<uint, int>
+                {
+                    [Stat.Of("self_attack_physical_damage_%_to_add_as_fire")] = (int)Math.Round(m.HallowingFlamePct),
+                }, seconds));
+    }
+
+    internal static bool TryConsumeHallowingFlameLocked(Player attacker, SpawnedMonster m,
+        ref DamagePacket rolled, double now)
+    {
+        if (m.HallowingFlameUntil <= now || m.Invulnerable) return false;
+        if (HallowingFlameOwners.TryGetValue(m, out var owner) && ReferenceEquals(owner.Owner, attacker)) return false;
+        if (rolled[DamageType.Physical].Min is not (> 0 and var flamePhys)) return false;
+        double flameFire = flamePhys * m.HallowingFlamePct / 100.0;
+        if (flameFire <= 0) return false;
+        rolled = rolled.Add(DamageType.Fire, new(flameFire, flameFire));
+        m.HallowingFlameUntil = 0;
+        HallowingFlameOwners.Remove(m);
+        if (m.ObjectId != 0) attacker.Area.Buffs.Clear(m.ObjectId, HallowingFlameBuffRow, 0);
+        return true;
     }
 
     // Excommunicate Support: melee hits excommunicate the enemy for its listed duration; an excommunicated monster's
@@ -1031,10 +1105,13 @@ public static partial class Game
     {
         public IReadOnlyDictionary<uint, int> FrozenStats { get; init; } = new Dictionary<uint, int>();
         public int WeaponIncreased { get; init; }
+        public int BurningWeaponMeleeModifier { get; init; }
+        public int BurningWeaponMeleeBonus { get; init; }
         public HitIncreases WeaponTypedIncreases { get; init; }
         public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
         public bool Armed { get; init; }
         public bool Claw { get; init; }
+        public bool Dead { get; init; }
         internal bool ApplyTriggeredSpellPoison { get; init; }
         public double ReleaseAilmentMore { get; init; } = 1;
         public double AddedDamageEffectiveness { get; init; } = 1;
@@ -1277,7 +1354,7 @@ public static partial class Game
             raw = raw.Scale(Math.Max(0, 1 + (long)traumaMeleeMore * traumaStacks / 100d));
         if (!attack && !secondary && gem.Stats.GetValueOrDefault(Stat.SpellBaseFireDamagePctMaximumLife) is int lifePct and > 0)
         {
-            uint life = skills.EffectId(gem.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect
+            uint life = skills.EffectId(gem.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect or BodyswapTriggeredEffect
                 ? projectileTotemLife ?? (placed.Trap || placed.Mine ? 1u : player.PlayerMaxLife)
                 : player.PlayerMaxLife;
             double fire = (long)life * lifePct / 100d;
@@ -1351,8 +1428,14 @@ public static partial class Game
             raw = raw.Scale(Math.Max(0, 1 + magmaMore / 100d));
         if (gem.Stats.GetValueOrDefault(Stat.ActiveSkillDamagePlusPctFinal) is int skillDamage and not 0)
             raw = raw.Scale(Math.Max(0, 1 + skillDamage / 100d));
-        var modifiers = gem.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value)).ToList();
-        modifiers.AddRange(gem.Stats.Where(s => s.Key == Stat.BloodSandStanceMeleeSkillsAreaDamagePlusPctFinal).Select(s => (s.Key, s.Value)));
+        var modifiers = new List<(uint Id, int Value)>();
+        bool dead = player.PlayerLife == 0;
+        foreach (var support in gem.Supports)
+            foreach (var s in support.Stats)
+                if (dead || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
+                    modifiers.Add((s.Key, s.Value));
+        if (gem.Stats.TryGetValue(Stat.BloodSandStanceMeleeSkillsAreaDamagePlusPctFinal, out int sand))
+            modifiers.Add((Stat.BloodSandStanceMeleeSkillsAreaDamagePlusPctFinal, sand));
         // Elemental Overload's per-skill window (see WithElementalOverload): this skill's hits and ailments, including a
         // totem's or a trap's use of it, gain the bonus while its own eight-second crit window is open.
         if (HasElementalOverload(stats)) AddElementalOverload(player, SkillsFor(player).EffectId(gem.Effect), stats);
@@ -1363,6 +1446,9 @@ public static partial class Game
         var conversion = DamageStats.Conversion(stats, Stats, secondary ? null : attack);
         if (attackWeapon is not null && !secondary)
             SupportedAttackDamage.WithWeaponGains(conversion, attackWeapon, Get);
+        int burningWeaponModifier = attackWeapon is not null && !secondary && types.Contains(19) && !projectile
+            && !totem && !placed.Trap && !placed.Mine && !skills.RequiresShield(gem.Effect)
+            ? BurningWeaponMeleeModifier(attackWeapon) : 0;
         return new(raw, hitStats, conversion, attack,
             Melee: attack && types.Contains(19), Area: attack ? (iceShot && area is bool iceArea ? iceArea : types.Contains(7))
                 : Get(Stat.IsAreaDamage) != 0,
@@ -1378,11 +1464,15 @@ public static partial class Game
                     && WeaponTypeDamage.FamilyOf(WeaponFor(player).ItemClass) == "staff" ? staff : 0,
             WeaponTypedIncreases = attackWeapon is null || secondary ? default : WeaponTypeDamage.Of(attackWeapon, Get),
             WeaponStats = secondary ? null : attackWeapon?.LocalSources,
+            BurningWeaponMeleeModifier = burningWeaponModifier,
+            BurningWeaponMeleeBonus = burningWeaponModifier != 0 && PlayerBurningAt(player, ProjectileWorldTime(player))
+                ? burningWeaponModifier : 0,
             Armed = attackWeapon is not null && !secondary && WeaponAttributeDamage.Armed(attackWeapon),
             ReleaseAilmentMore = gem.Stats.ContainsKey(Stat.SupportOverheatAilmentDamagePlusPctFinalPer3FortificationConsumed)
                 ? OverheatAilmentMore(player, skillId) : 1,
             Claw = attackWeapon is not null && !secondary
                 && WeaponIdentity.CountsAs(attackWeapon.ItemClass, attackWeapon.LocalSources, "Claw"),
+            Dead = dead,
         };
     }
 
@@ -1394,6 +1484,11 @@ public static partial class Game
     // The supported hit from inputs already worked out (GemSkills reads one gem's inputs once for its hit and ailment rows).
     public static GameServer.Core.World.DamagePacket SupportedHitFrom(SupportedHitInputs inputs, bool suppress,
         long additionalIncreased = 0) => SupportedHitFrom(inputs, suppress, default(DamageRange), additionalIncreased);
+
+    internal static SupportedHitInputs ResolveRandomElementInputs(SupportedHitInputs inputs, Random random) =>
+        inputs.Conversion.HasRandomElementGain
+            ? inputs with { Conversion = inputs.Conversion.ResolveRandomElement(random) }
+            : inputs;
 
     static DamagePacket SupportedHitFrom(SupportedHitInputs inputs, bool suppress,
         DamageRange addedPhysical, long additionalIncreased = 0)
@@ -1408,7 +1503,12 @@ public static partial class Game
             additional: inputs.WeaponTypedIncreases, trackPhysicalOrigin: inputs.Melee && !inputs.Secondary
                 && inputs.Get(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) != 0);
         if (inputs.Attack) hit = GameEvents.WithAttackHit(Volatility.Apply(RageStats.ApplyAttack(hit, inputs.Get), inputs.Get), inputs.Get);
-        if (inputs.Melee && !inputs.Secondary) hit = WithVaalWarchiefBuff(hit, inputs.Get);
+        if (inputs.Melee && !inputs.Secondary)
+        {
+            hit = WithVaalWarchiefBuff(hit, inputs.Get);
+            if (inputs.BurningWeaponMeleeBonus != 0)
+                hit = hit.Scale(Math.Max(0, 1 + inputs.BurningWeaponMeleeBonus / 100d));
+        }
         double intensityMore = SupportedHitIntensityMore(inputs);
         if (intensityMore != 1) hit = hit.Scale(intensityMore);
         hit = ApplyRoilingTempest(hit, inputs.Get);
@@ -1448,6 +1548,7 @@ public static partial class Game
         new(inputs.Secondary ? "secondary" : hand, Spell: !inputs.Attack && !inputs.Secondary, inputs.Melee, inputs.ActiveSkill)
         {
             WeaponStats = inputs.WeaponStats,
+            Dead = inputs.Dead,
             AllDamageWithTriggeredSpell = inputs.ApplyTriggeredSpellPoison && inputs.Get(Stat.TriggeredSpellsAllDamageCanPoison) != 0,
         };
     public static AttackAccuracyProfile SupportedAccuracy(Player player, ushort skillId) =>
@@ -1701,8 +1802,12 @@ public static partial class Game
             extra += trapPerPower * GolemStat(playerStats, Stat.CurrentPowerCharges);
         if (SkillsFor(player).IsBrand(gem.Effect) || GolemStat(gem.Stats, Stat.SkillGetsBrandDamageCritModifiers) != 0)
             extra += GolemStat(playerStats, Stat.SigilCriticalStrikeMultiplierPlus) + GolemStat(gem.Stats, Stat.SigilCriticalStrikeMultiplierPlus);
-        bool attack = SkillsFor(player).IsAttack(gem.Effect);
+        bool attack = skills.IsAttack(gem.Effect);
         if (attack && skills.IsProjectile(gem.Effect)) extra += Sum(Stat.ProjectileAttackSkillCriticalStrikeMultiplierPlus);
+        if (attack && skills.RequiresShield(gem.Effect)
+            && Sum(Stat.OffHandCriticalStrikeMultiplierPlusPer10EsOnShield) is long per10Shield and not 0
+            && ActiveShieldDefences(player) is { EnergyShield: > 0 } shield)
+            extra += shield.EnergyShield / 10 * per10Shield;
         if (attack && Sum(Stat.CriticalStrikeMultiplierPlusPctWithClawsDaggers) != 0)
             extra += ClawDaggerCriticalBonus(hitWeapon ?? WeaponFor(player), playerStats, gem.Stats);
         return CriticalHitMultiplier((long)(attack ? AttackCriticalMultiplier(player, playerStats, gem.Effect, gem.Stats)

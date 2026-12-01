@@ -43,7 +43,7 @@ public static partial class Game
     {
         var stats = MergeSkillStats(caster, source.Stats);
         int Get(uint key) => stats.GetValueOrDefault(key);
-        double increased = (double)Get(Stat.DamagePlusPct) + Get(Stat.FireDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct)
             + Get(Stat.TotemDamagePlusPct) + Get(Stat.SearingBondDamagePlusPct);
         if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
@@ -121,7 +121,7 @@ public static partial class Game
         {
             int Own(uint key) => source.Stats.GetValueOrDefault(key);
             double more = Math.Max(0, 1 + Own(Stat.SearingBondTotemsDetonationDamageOverTimePlusPctFinalPerActiveTotem)
-                * (double)detonating.Count / 100d);
+                * (double)living.Length / 100d);
             double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), caster.GetValueOrDefault, Own);
             double dps = SearingBondDps(source, caster, area: true) * more;
             if (dps > 0 && duration > 0)

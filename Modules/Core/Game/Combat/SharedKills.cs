@@ -41,7 +41,8 @@ public static partial class Game
     public static void ShareKill(Player host, uint id, SpawnedMonster m, MonsterCatalog.Variety variety,
         (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares)
     {
-        if (!host.Instance.World.MonsterOrigins.ContainsKey(id)) return; // a player's minion or ally
+        var instance = host.Instance;
+        if (!instance.World.MonsterOrigins.ContainsKey(id)) return; // a player's minion or ally
         var monster = ModMonster(m, at);
         foreach (var share in shares)
         {
@@ -51,6 +52,7 @@ public static partial class Game
             other.KillShares.Enqueue(async _ =>
             {
                 if (HardcoreProgressBlocked(other)) return;
+                if (ReferenceEquals(instance, other.Instance)) SoulEaterSoul(other, id, at);
                 await SetQuestFlags(other, QuestFlagsOnKill(other, variety.Id));
                 await CharacterVoiceLines.GrantKillFlags(other, other.Layout.Id, variety.Id);
                 // The kill's quest items: each player gets their own (none for one who has it or is past that quest).
@@ -63,13 +65,17 @@ public static partial class Game
                 }
                 // Retail party parity: every living party member within kill range receives kill flask charges.
                 if (MonsterGrantsKillFlaskCharges(m))
-                    await GainKillCharges(other, m.Rarity, $"party kill: {m.Rarity} {m.Label}", BleedingKillFlaskChargesPct(other, inflictedBleed));
+                    await GainKillCharges(other, m.Rarity, $"party kill: {m.Rarity} {m.Label}",
+                        BleedingKillFlaskChargesPct(other, inflictedBleed), MarkedKillFlaskGain(other, m));
                 if (!other.Closed && !other.LeavingArea && other.PlayerLife > 0 && !m.CorpseConsumed
                     && HasGravebind(other) && Dist(other.Walk.Position(AreaTime(other)), at) <= GravebindRadius
                     && ClaimGravebindPartyKill(m))
                 {
                     RecordPlayerMonsterKill(other, m, AreaTime(other));
                     ChargesOnKill(other, m, skillStats: null);
+                    var sources = ReadEquippedLocalKillFlags(other);
+                    QueueBloodRageOnKillLocked(other, m, sources.BloodRage);
+                    if (sources.AnimateWeapon is { } animateWeapon) QueueJorrhastOnKillLocked(other, m, animateWeapon, at);
                     await GameEvents.RunMonsterKilled(new(other, monster));
                     await ExplodeOnKill(other, id, m, at);
                 }

@@ -23,6 +23,10 @@ public sealed class RitualEncounter
     public const string BlockerType = "Metadata/Terrain/Leagues/Ritual/RitualBlocker";
     public const string VesselsContentKey = "ritual.vessels";
     const string MapOwnerFlag = "IsMapOwner";
+    const string RitualFoundFlag = "RitualFound",
+        RitualProgress1Flag = "RitualFightInProgress1",
+        RitualProgress2Flag = "RitualFightInProgress2",
+        RitualProgress3Flag = "RitualFightInProgress3";
 
     /// <summary>An altar's state, as 0x165 carries it: 0 inactive, 1 ready, 2 running, 3 done.</summary>
     public const int Inactive = 0, Ready = 1, Running = 2, Done = 3;
@@ -293,7 +297,7 @@ public sealed class RitualEncounter
         if (player.Instance is not { } instance) return "no instance";
         if (_states.TryGetValue(instance, out _)) return "the instance has its Ritual already";
         var layout = player.Layout;
-        if (IsNonCombatHub(player)) return "town, hideout, or hub";
+        if (!AllowsRandomLeagueEncounters(player)) return "random league encounters disabled for area";
         if (layout.Walkable is null || !RitualTables.Loaded) return "no walk map or no Ritual tables";
 
         bool isMap = MapDevices.IsMapArea(layout.Hash);
@@ -459,6 +463,13 @@ public sealed class RitualEncounter
 
     // ---- Entering & Re-entry Replay ------------------------------------------------------------------------------------
 
+    public void Leaving(Player player)
+    {
+        if (Of(player) is not { } state) return;
+        lock (state.EntryPairSentTo) state.EntryPairSentTo.Remove(player.Id);
+        lock (state.ShopSentTo) state.ShopSentTo.Remove(player.Id);
+    }
+
     public async Task Entered(Player player)
     {
         if (Of(player) is not { } state || !Current(player)) return;
@@ -470,9 +481,11 @@ public sealed class RitualEncounter
             // Safety net only (e.g. concurrent co-op join before Populate published state): send the
             // entry pair (0x0167 -> 0x0166, without 0x00c0 stock) if this player got neither the pair
             // nor a previous shop state.
+            bool hasShop;
+            lock (state.ShopSentTo) hasShop = state.ShopSentTo.Contains(player.Id);
             bool needPair;
             lock (state.EntryPairSentTo)
-                needPair = !state.ShopSentTo.Contains(player.Id) && state.EntryPairSentTo.Add(player.Id);
+                needPair = !hasShop && state.EntryPairSentTo.Add(player.Id);
             if (needPair)
                 foreach (var (log, message) in Entry(state))
                     await Send(player, message, log);
@@ -509,6 +522,7 @@ public sealed class RitualEncounter
             {
                 player.Area.Buffs.ClearRow(player.Id, RitualTables.WispBuffRow);
             }
+            await SyncRitualProgressFlags(player, state);
         }
         finally { state.Gate.Release(); }
     }
@@ -626,15 +640,44 @@ public sealed class RitualEncounter
         await CreateAltar(player, altar);
         await SpawnGuards(player, state, k);
 
-        // Campaign & tutorial quest flags on first Ritual sight.
-        var flags = new List<string>();
-        if (!ClientHasQuestFlag(player, "RitualFound")) flags.Add("RitualFound");
-        if (!ClientHasQuestFlag(player, "RitualAltarSeen")) flags.Add("RitualAltarSeen");
-        if (player.Layout.Id == "1_2_8" && !ClientHasQuestFlag(player, "ForcedRitualUsedNorthernForest"))
-            flags.Add("ForcedRitualUsedNorthernForest");
-        else if (player.Layout.Id == "1_2_13" && !ClientHasQuestFlag(player, "ForcedRitualUsedDreadThicket"))
-            flags.Add("ForcedRitualUsedDreadThicket");
-        if (flags.Count > 0) await SetQuestFlags(player, flags);
+        // Campaign & tutorial quest flags on first Ritual sight (all clients in instance).
+        foreach (var peer in InstanceClients(player))
+        {
+            var flags = new List<string>();
+            if (!ClientHasQuestFlag(peer, RitualFoundFlag)) flags.Add(RitualFoundFlag);
+            if (!ClientHasQuestFlag(peer, "RitualAltarSeen")) flags.Add("RitualAltarSeen");
+            if (!ClientHasQuestFlag(peer, RitualProgress1Flag)) flags.Add(RitualProgress1Flag);
+            if (player.Layout.Id == "1_2_8" && !ClientHasQuestFlag(peer, "ForcedRitualUsedNorthernForest"))
+                flags.Add("ForcedRitualUsedNorthernForest");
+            else if (player.Layout.Id == "1_2_13" && !ClientHasQuestFlag(peer, "ForcedRitualUsedDreadThicket"))
+                flags.Add("ForcedRitualUsedDreadThicket");
+            if (flags.Count > 0) await SetQuestFlags(peer, flags);
+        }
+    }
+
+    static async Task SyncRitualProgressFlags(Player peer, State state)
+    {
+        if (!Current(peer)) return;
+        bool anyShown = false, anyInactive = false, anyReady = false, anyRunning = state.Run is not null;
+        for (int i = 0; i < state.Altars.Count; i++)
+        {
+            var a = state.Altars[i];
+            if (!a.Shown) continue;
+            anyShown = true;
+            if (a.State == Inactive) anyInactive = true;
+            else if (a.State == Ready) anyReady = true;
+            else if (a.State == Running) anyRunning = true;
+        }
+        List<string>? toSet = null, toClear = null;
+        if (anyShown && !ClientHasQuestFlag(peer, RitualFoundFlag)) (toSet ??= []).Add(RitualFoundFlag);
+        if (anyInactive) { if (!ClientHasQuestFlag(peer, RitualProgress1Flag)) (toSet ??= []).Add(RitualProgress1Flag); }
+        else if (ClientHasQuestFlag(peer, RitualProgress1Flag)) (toClear ??= []).Add(RitualProgress1Flag);
+        if (anyReady) { if (!ClientHasQuestFlag(peer, RitualProgress2Flag)) (toSet ??= []).Add(RitualProgress2Flag); }
+        else if (ClientHasQuestFlag(peer, RitualProgress2Flag)) (toClear ??= []).Add(RitualProgress2Flag);
+        if (anyRunning) { if (!ClientHasQuestFlag(peer, RitualProgress3Flag)) (toSet ??= []).Add(RitualProgress3Flag); }
+        else if (ClientHasQuestFlag(peer, RitualProgress3Flag)) (toClear ??= []).Add(RitualProgress3Flag);
+        if (toClear is not null) await SetQuestFlags(peer, toClear, on: false);
+        if (toSet is not null) await SetQuestFlags(peer, toSet);
     }
 
     static async Task CreateAltar(Player player, Altar altar)
@@ -768,6 +811,8 @@ public sealed class RitualEncounter
         altar.State = Ready;
         await Broadcast(player, RitualWire.AltarState(altar.Interactable, altar.Cell, Ready), $"0x165 Ritual altar 0x{altar.Interactable:x} ready");
         await States(player, altar, 1, [1, 1], 1);
+        foreach (var peer in InstanceClients(player))
+            await SyncRitualProgressFlags(peer, state);
     }
 
     static async Task States(Player player, Altar altar, byte action, int[] interactable, int state)
@@ -898,6 +943,7 @@ public sealed class RitualEncounter
             var added = new List<InventoryItem>();
             if (consumed.Left is { } left) added.Add(left);
 
+            uint srcInvId = PlayerInventories.InventoryId(row);
             byte depositRow = row == PlayerInventories.ExpandedInventory && !ExpandedInventoryGranted(player)
                 ? PlayerInventories.MainInventory : row;
             if (depositRow == row && items.Fits(row, vesselItem, ShapeOf))
@@ -906,12 +952,12 @@ public sealed class RitualEncounter
                 removed.AddRange(placed.Changed.Select(i => i.Id));
                 added.AddRange(placed.Changed);
                 added.AddRange(placed.Added);
-                await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), removed, added),
+                await Send(player, InstanceItems.InventoryChange(srcInvId, items.NextRevision(row), removed, added),
                     "0x00bf Ritual Vessel bottled -> Blood-filled Vessel");
             }
             else
             {
-                await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), removed, added),
+                await Send(player, InstanceItems.InventoryChange(srcInvId, items.NextRevision(row), removed, added),
                     "0x00bf Ritual Vessel consumed");
                 if (depositRow != row && items.Fits(depositRow, vesselItem, ShapeOf))
                 {
@@ -926,6 +972,8 @@ public sealed class RitualEncounter
                     await DropMadeItem(player, vesselItem, altar.Cell, "Ritual Vessel bottling");
                 }
             }
+            await Send(player, InstanceItems.ItemUsed(stack.Item.TypeHash, srcInvId, stack.Id),
+                $"0x0263 Ritual Vessel ({stack.Id}) used");
             await Send(player, InstanceChat.ChatLine("Captured the monsters of this Ritual Altar in a Blood-filled Vessel."),
                 "0x0017 Ritual Vessel bottled chat");
         }
@@ -1016,6 +1064,8 @@ public sealed class RitualEncounter
             await AreaEnvironments.Set(player, "ritual", (ushort)env, 0f, $"0xdf Ritual environment {env} on");
         await States(player, altar, 0, [2, 0], 2);
         await Create(player, run.Blocker, BlockerType, RitualWire.Blocker(altar.Cell, RitualTables.RadiusCells), $"0x2bb Ritual blocker 0x{run.Blocker:x}");
+        foreach (var peer in InstanceClients(player))
+            await SyncRitualProgressFlags(peer, state);
     }
 
     async Task RunStep(Player player, State state, Run run)
@@ -1239,11 +1289,16 @@ public sealed class RitualEncounter
             if (state.VesselDropChancePct > 0 && run.Rng.Next(100) < state.VesselDropChancePct
                 && BuildBloodFilledVessel(player, state, altar) is { } vessel)
                 await DropMadeItem(player, vessel, altar.Cell, "Sacrificial Due final Ritual altar");
-            if (!ClientHasQuestFlag(player, "RitualCompleteAll"))
-                await SetQuestFlags(player, ["RitualCompleteAll"]);
+            foreach (var peer in InstanceClients(player))
+                if (!ClientHasQuestFlag(peer, "RitualCompleteAll"))
+                    await SetQuestFlags(peer, ["RitualCompleteAll"]);
         }
-        if (!ClientHasQuestFlag(player, "RitualFightComplete"))
-            await SetQuestFlags(player, ["RitualFightComplete"]);
+        foreach (var peer in InstanceClients(player))
+        {
+            await SyncRitualProgressFlags(peer, state);
+            if (!ClientHasQuestFlag(peer, "RitualFightComplete"))
+                await SetQuestFlags(peer, ["RitualFightComplete"]);
+        }
     }
 
     // ---- Monsters & Daemons --------------------------------------------------------------------------------------------

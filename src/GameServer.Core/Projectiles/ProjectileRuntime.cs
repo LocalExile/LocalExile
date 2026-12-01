@@ -19,12 +19,14 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     // The ledger is pruned only when this moved, because otherwise no key can have become stale.
     long removals, prunedAt;
     public long Now { get; private set; }
+    public Func<Action, Action>? WrapScheduled { get; set; }
     public IReadOnlyCollection<ProjectileEntity> Projectiles => projectiles.Values;
     public static long Time(double seconds) => checked((long)Math.Round(seconds * QuantaPerSecond));
 
     public void Schedule(long at, Action command)
     {
         if (at < Now) throw new ArgumentOutOfRangeException(nameof(at), "Cannot insert a command in committed history.");
+        if (WrapScheduled is { } wrap) command = wrap(command);
         scheduled.Enqueue(command, (at, ++commandSequence));
     }
 
@@ -175,6 +177,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             p.Remaining = p.Profile.Range; p.Distance = previous.Distance; p.ExpiresAt = previous.ExpiresAt;
             p.Speed = previous.Speed; p.Form = previous.Form; p.DamageMultiplier = previous.DamageMultiplier;
             p.CompletedChains = previous.CompletedChains; p.EnemiesPierced = previous.EnemiesPierced;
+            p.SuccessfulHits = previous.SuccessfulHits;
             p.OutboundContacts = previous.OutboundContacts;
             p.Phase = previous.Phase; p.ReturnContacts = previous.ReturnContacts;
             p.TurnaroundTarget = previous.TurnaroundTarget;
@@ -608,7 +611,10 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             return result != ProjectileHitResult.Miss;
         });
         if (result == ProjectileHitResult.Hit)
+        {
+            p.SuccessfulHits++;
             world.Publish(new(ProjectileEventKind.Hit, p, Now, target.Position(Now), Stage: stage));
+        }
         return result;
     }
 

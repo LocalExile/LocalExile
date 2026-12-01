@@ -582,6 +582,7 @@ public static partial class Game
                 ExpireBrandLocked(player, session, state, state.Brands[0], now, bytes, replaced: true);
 
             var brand = CreateBrandLocked(state, skillId, effect, effectId!, family, supported, playerStats, place, now);
+            if (CastingMasterDistiller(player, skillId) is { } distiller) BrandDistillers.Add(brand, distiller);
             brand.Placement = placement;
             if (placement is null) brand.SourceLifetime = CaptureGemSourceLifetimeLocked(player, skillId, effect);
             state.Brands.Add(brand);
@@ -991,6 +992,7 @@ public static partial class Game
 
     static bool RefreshBrandSourceLocked(Player player, ActiveBrand brand)
     {
+        using var distillerScope = BrandDistillers.TryGetValue(brand, out var distiller) ? new MasterDistillerScope(distiller) : null;
         var live = SupportedSkill(player, brand.SkillId);
         if (live.Effect != brand.Effect || !live.RequirementsMet || live.Host != brand.Gem.Host
             || live.WornGrant != brand.Gem.WornGrant
@@ -1522,7 +1524,7 @@ public static partial class Game
         double baseDps = Get(Stat.BaseColdDamageToDealPerMinute) / 60.0;
         if (!(baseDps > 0) || DamageStats.Prohibited(DamageType.Cold, Get)) return 0;
 
-        double increased = (double)Get(Stat.DamagePlusPct) + Get(Stat.ColdDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.ColdDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ColdDamageOverTimePlusPct) + Get(Stat.AreaDamagePlusPct)
             + Get(Stat.SigilDamagePlusPct) + Get(Stat.WinterBrandDamagePlusPct)
             + (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0 ? DamageStats.SpellIncrease(Get) : 0);
@@ -1858,7 +1860,13 @@ public static partial class Game
             ailmentMore *= placement.DamageMore;
         }
 
-        long vsBlinded = Blinded(player, monsterId) ? inputs.Get(PlayerHitDamage.VsBlindedDamageStat) : 0;
+        bool blinded = Blinded(player, monsterId, now);
+        long vsBlinded = blinded ? inputs.Get(PlayerHitDamage.VsBlindedDamageStat) : 0;
+        if (blinded && inputs.Get(FireVsBlinded) != 0)
+        {
+            var source = inputs.Get;
+            inputs = inputs with { Get = name => TypedTargetDamageStat(source, name, ignited: false, bleeding: false, blinded: true) };
+        }
         long brandSpecific = BrandFamilyOf(SkillsFor(player).EffectId(gem.Effect)) switch
         {
             BrandFamily.Conduit => BrandStat(playerStats, "storm_brand_damage_+%"),
@@ -1897,31 +1905,34 @@ public static partial class Game
         var resistMods = HitResistMods(playerStats, gem.Stats);
 
         int witheredElemental = placement is null ? WitheredElementalHitTaken(m, player.Id, now, playerStats) : 0;
-        var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: false, now, resistMods, pen,
+        var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: false, now, resistMods,
+            PenetrationAgainst(player, monsterId, now, pen),
             hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player), trapOrMine: placement is not null,
             additionalElementalTakenPct: witheredElemental);
         if (critical) damage = DamageModel.CriticalDamage(damage, critMult);
         if (damage <= 0) return;
 
+        DamagePacket? brandTaken = null;
         if (placement is null)
         {
-            var taken = MonsterTakenComponents(m, mitigated, spell: true, now, takenRules);
+            brandTaken = MonsterTakenComponents(m, mitigated, spell: true, now, takenRules);
             var leech = HitLeechSources(playerStats, attack: false, gem.Stats, null, melee: false);
-            LeechOnHitLocked(player, m, taken, damage, leech);
+            LeechOnHitLocked(player, m, brandTaken, damage, leech);
         }
         else if (placement.Device.Mine)
             LeechPlacedMineHitLocked(player, m, mitigated, spell: true, damage, now, playerStats, monsterId, takenRules);
 
         var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, gem.Stats);
         int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, now, damage, takenRules);
-        if (ApplyMonsterHitLocked(player, m, damage, null, null, allyAt: placement?.Device.At,
+        if (ApplyMonsterHitCoreLocked(player, m, damage, null, null, allyAt: placement?.Device.At,
                 cull: placement is null ? Cull.Of(playerStats, gem.Stats, critical, spell: true) : default, cullPlayer: playerStats,
-                chaosDamage: chaosDamage)
+                chaosDamage: chaosDamage, critical: critical)
             is not { } applied) return;
         if (applied.StageStarts) { CommitBossStage(player, monsterId, m, now); applied = applied with { StageStarts = false }; }
 
         if (placement is null)
         {
+            ApplyMonsterReflectToPlayerLocked(player, monsterId, m, brandTaken!, damage, critical, now, playerStats, gem.Stats);
             ChargesOnHit(player, m, critical, spell: true, gem.Effect, gem.Level, gem.Quality, melee: false, primary: true, skillStats: gem.Stats);
             CrueltyOnHitLocked(player, skillId, damage, m.Life + (uint)damage, m.MaxLife, gem.Stats, now);
             ArcaneSurgeOnSpellHitLocked(player, playerStats, m);

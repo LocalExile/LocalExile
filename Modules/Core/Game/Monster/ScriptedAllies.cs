@@ -23,9 +23,9 @@ public static partial class Game
             || !MinionMayTarget(target)
             || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(targetId), target)) return false;
         if (projectile && MonsterAvoidsProjectile(target, random)) return false;
-        if (!attack.Spell && !ignoreEvasion && !DamageModel.Hits(DamageModel.AccuracyHitChance(
-            target.Effects.Evasion(Monsters.BaseEvasion(target.Level) ?? 0),
-            source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0)), random.Next(100))) return false;
+        if (!attack.Spell && !ignoreEvasion && !DamageModel.Hits(MonsterAdditionalEvasion(target, DamageModel.AccuracyHitChance(
+            EnemyEvasionAt(target, target.Effects, Monsters.BaseEvasion(target.Level) ?? 0, now),
+            source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0))), random.Next(100))) return false;
         if (MonsterBlocks(target, random, attack.Spell)) return false;
         int crit = baseCritPermyriad >= 0 ? baseCritPermyriad
             : attack.Effect is int effect && attack.Spell ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0

@@ -33,6 +33,21 @@ public static partial class Game
     static double GolemElementalReductionFactor(MonsterModEffects effects) =>
         (100 - Math.Clamp(effects[Stat.AdditionalElementalDamageReductionPct], 0, DamageModel.DamageReductionCap)) / 100d;
 
+    public static double MinionGroundDamageTaken(Player player, GolemState.Golem minion, DamageType type, double now)
+    {
+        if (GolemIgnoresDots(minion) || minion.Monster.DamageImmune
+            || DamageTypes.IsElemental(type) && GolemElementalImmune(minion)) return 0;
+        var m = minion.Monster;
+        double factor = MonsterDotTaken(m, type, now) * MinionLinkDamageTaken(player, minion, now);
+        if (type == DamageType.Physical) return factor * (100 - Math.Clamp(m.Effects.PhysicalReduction, 0, 90)) / 100d;
+        var resistance = MonsterHitResistance(m, type, default, now);
+        int additionalMaximum = m.Effects[Stat.Of($"base_maximum_{type.ToString().ToLowerInvariant()}_damage_resistance_%")];
+        if (additionalMaximum != 0)
+            factor *= (100d - DamageModel.Capped(resistance.Value, Math.Clamp(resistance.Maximum + additionalMaximum, 0, 90)))
+                / (100d - DamageModel.Capped(resistance.Value, resistance.Maximum));
+        return DamageTypes.IsElemental(type) ? factor * GolemElementalReductionFactor(m.Effects) : factor;
+    }
+
     internal static bool RecoverMinionElementalDamageAsLife(SpawnedMonster minion, long amount)
     {
         if (amount <= 0 || minion.Life >= minion.MaxLife || minion.Life == 0
@@ -40,6 +55,10 @@ public static partial class Game
         minion.Life = (uint)Math.Min((long)minion.MaxLife, minion.Life + amount);
         return true;
     }
+
+    // The guardian has no action to toggle Unhinge and stays sane.
+    static double GolemSaneDamageFactor(MonsterModEffects effects, DamageType type) =>
+        type is DamageType.Physical or DamageType.Chaos ? Math.Max(0, 1 + effects[SaneDamageFinal] / 100d) : 1;
 
     static void QueueGolemDotPacket(Player player, GolemState.Golem golem, byte[] packet, string? log = null) =>
         player.Minions.OutputQueue.Add(new(packet, log, golem.Id, golem.Monster, WorldId: golem.Id));
@@ -61,12 +80,24 @@ public static partial class Game
         int fire = m.Ignites.Advance(to, fireFactor * supportReduction, 0, out double? fireAt);
         int legion = InfernalLegionSelfDamage(golem, to - from, fireFactor * companionshipReduction);
         int blessing = ignoresDots ? 0 : (int)(GuardianBlessingMinionDamage(player, golem, from, to) * linkDamageTaken);
+        double sanePhysical = GolemSaneDamageFactor(m.Effects, DamageType.Physical);
         double bleedFactor = ignoresDots ? 0
             : BleedTaken(m, to, m.Effects[Stat.NoExtraBleedDamageWhileMoving] != 0) * supportReduction * linkDamageTaken
-                * (100 - m.Effects.PhysicalReduction) / 100d;
-        int bleed = m.Bleeds.Advance(to, bleedFactor,
-            ignoresDots ? 0 : AggravatedExtra(m, to) * linkDamageTaken, out double? bleedAt);
-        double chaosFactor = ignoresDots ? 0 : MonsterDotTaken(m, DamageType.Chaos, to) * supportReduction * linkDamageTaken;
+                * (100 - m.Effects.PhysicalReduction) / 100d * sanePhysical;
+        double aggravation = ignoresDots ? 0 : AggravatedExtra(m, to) * linkDamageTaken * sanePhysical;
+        double bleedTakenAsFire = Math.Clamp(m.Effects[Stat.PhysicalHitAndDotDamagePctTakenAsFire], 0, 100) / 100d;
+        if (bleedTakenAsFire > 0)
+        {
+            bool moving = m.Bleeds.Stacks == 1 && m.Effects[Stat.NoExtraBleedDamageWhileMoving] == 0
+                && (m.Walk.Moving(to) || IsEnsnared(m, to));
+            double shiftedFire = fireFactor * supportReduction * m.Ruptures.More(to);
+            bleedFactor = bleedFactor * (1 - bleedTakenAsFire)
+                + bleedTakenAsFire * shiftedFire * (moving ? BleedMovingMore : 1);
+            aggravation = aggravation * (1 - bleedTakenAsFire) + bleedTakenAsFire * shiftedFire * AggravatedExtra(m, to);
+        }
+        int bleed = m.Bleeds.Advance(to, bleedFactor, aggravation, out double? bleedAt);
+        double chaosFactor = ignoresDots ? 0 : MonsterDotTaken(m, DamageType.Chaos, to) * supportReduction * linkDamageTaken
+            * GolemSaneDamageFactor(m.Effects, DamageType.Chaos);
         int poison = m.Poisons.Advance(to, chaosFactor, out double? poisonAt);
         int whispers = MinionWhispersDamageLocked(player, golem, from, to, chaosFactor);
         int spiritSelfDamage = RagingSpiritSelfDamage(golem, to - from, chaosFactor);
@@ -171,10 +202,15 @@ public static partial class Game
         }
     }
 
-    /// <summary>Admits hostile bleed and poison from an accepted contact's real source effects onto the golem's own
-    /// monster ailment sets, using the player pipeline's frozen chance, damage and duration contract.</summary>
+    /// <summary>Applies damaging ailments from an accepted hostile contact to the golem.</summary>
     public static void GolemHostileAilmentsLocked(Player player, GolemState.Golem golem, uint attacker,
-        SpawnedMonster source, DamagePacket rolled, bool critical, bool attack, double now, double damagingAilmentFactor = 1)
+        SpawnedMonster source, DamagePacket rolled, bool critical, bool attack, double now, double damagingAilmentFactor = 1,
+        double hitCriticalMultiplier = 1.3) => GolemHostileAilmentsLocked(player, golem, attacker, source, rolled,
+            critical, attack, now, MergeMonsterModAilments(default, source.Effects), damagingAilmentFactor, hitCriticalMultiplier);
+
+    static void GolemHostileAilmentsLocked(Player player, GolemState.Golem golem, uint attacker,
+        SpawnedMonster source, DamagePacket rolled, bool critical, bool attack, double now,
+        PlayerElementalAilments.HitSettings ailments, double damagingAilmentFactor, double hitCriticalMultiplier)
     {
         var target = golem.Monster;
         var effects = source.Mods.Effects;
@@ -182,7 +218,7 @@ public static partial class Game
         var random = player.IncomingHitRandom;
         // The hit roll carries the monster's 1.3 critical multiplier; ailments use their own ordinary 50%-more critical
         // DoT row, so remove only that hit multiplier before deriving their bases.
-        var baseHit = critical ? rolled.Scale(1 / 1.3) : rolled;
+        var baseHit = critical ? rolled.Scale(1 / hitCriticalMultiplier) : rolled;
         if (damagingAilmentFactor != 1) baseHit = baseHit.Scale(damagingAilmentFactor);
         double physical = baseHit[DamageType.Physical].Min;
         double chaos = baseHit[DamageType.Chaos].Min;
@@ -190,11 +226,18 @@ public static partial class Game
 
         if (!elementalImmune)
         {
-            double fire = baseHit[DamageType.Fire].Min;
-            int IgniteStat(uint n) => n == Stat.CriticalAilmentDotMultiplierPlus ? 50
-                : IgniteIncreases.Contains(n) ? 0 : effects[n];
+            double fire = ailments.AllDamageCanIgnite ? baseHit.MinTotal : baseHit[DamageType.Fire].Min;
+            int IgniteStat(uint n) => n switch
+            {
+                Stat.BaseChanceToIgnitePct => ailments.IgniteChance,
+                Stat.AlwaysIgnite => 0, // Already included in the combined chance.
+                Stat.CriticalAilmentDotMultiplierPlus => 50,
+                _ => IgniteIncreases.Contains(n) ? 0 : effects[n],
+            };
+            double igniteFactor = Math.Max(0, 1 + ailments.IgniteDamageFinalPct / 100d);
             if (fire > 0 && victim[Stat.ImmuneToIgnite] == 0 && victim[Stat.CannotBeIgnited] == 0
-                && IgniteFromHit(fire, critical, IgniteStat, 1, target, random) is { } ignite
+                && victim[Stat.BaseCannotBeIgnited] == 0
+                && IgniteFromHit(fire, critical, IgniteStat, igniteFactor, target, random) is { } ignite
                 && !RandomRolls.Chance(victim[Stat.AvoidIgnitePct] + victim[Stat.BaseAvoidIgnitePct], 100, random)
                 && target.Ignites.Add(now, ignite.DamagePerSecond, ignite.RemainingSeconds))
             {
