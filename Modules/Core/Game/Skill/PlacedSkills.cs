@@ -926,7 +926,7 @@ public static partial class Game
             releaseMore *= Math.Max(0, 1 + (caster.GetValueOrDefault(key) + (long)placed.Own.GetValueOrDefault(key)) / 100d);
         }
         string? effect = SkillsFor(player).EffectId(placed.Effect);
-        bool bear = effect is "BearTrap" or "BearTrapAltX";
+        bool bear = effect is "BearTrap" or "BearTrapAltX" or "BearTrapRoyale";
         bool pyroclast = IsPyroclastMine(effect);
         double radius = SkillRadius(player, placed.Own, spell: true, placed.Effect);
         bool spellDamage = SkillHitPlan.ForSkill(SkillsFor(player), placed.Effect, 1).Kind != SkillHitKind.Secondary;
@@ -1731,7 +1731,7 @@ public static partial class Game
                     // Conversion Trap and the original Bear Trap expire without triggering.
                     bool expired = now >= placed.Until;
                     if (player.PlayerLife == 0 || expired && (placed.Mine
-                        || SkillsFor(player).EffectId(placed.Effect) is "ConversionTrap" or "BearTrap"))
+                        || SkillsFor(player).EffectId(placed.Effect) is "ConversionTrap" or "BearTrap" or "BearTrapAltX" or "BearTrapRoyale"))
                     { RemovePlacedLocked(player, placed, bytes); continue; }
                     LandPlacedRecordsLocked(player, placed, now, bytes);
                     if (now < placed.Armed || now < placed.TrapRearmAt) continue;

@@ -58,6 +58,24 @@ Part of [Status](../Status.md); what to build next in this area is in
   and each active curse on its target. Enemies that trigger the wearer's traps receive the glove's socketed Hexes.
 - Atziri's Rule grants Queen's Demand, alternating between Flames of Judgement (caster and aim) and Storm of Judgement
   (twelve staggered markers) with each spell's own cooldown.
+- BearTrapAltX and BearTrapRoyale route through Bear Trap snare and proximity checks; Mark on Hit scales its trigger
+  cooldown by support cooldown and recovery speed; Overloaded Intensity activates its 10s spell crit buff after six
+  lost Intensity stacks.
+- Gorgon's Gaze grants Summon Petrification Statue, applying a cone gaze slow and petrification after sustained ticks;
+  crafted Brine King, Lunaris, Solaris, and Arakaali Aspects toggle with reservation and buffs; legacy glove enchants
+  and Unyielding Flame trigger on matching hit, kill, when-hit, or critical conditions; item-granted Fire Burst,
+  Ignition Blast, Bone Nova, Icicle Burst, Lightning Bolt, Shocked Ground, Feast of Flesh, Violent Pace, Death Walk,
+  Arcane Wake, Unseen Strike, Shield Shatter, Starfall, Cinders, Tears of Rot, Blazing Glare, Caustic Retribution,
+  Taunting Contraption, Summon Arbalists, Ceaseless Flesh, Squirming Terror worms, Ghostly Artillery, Savage
+  Barnacle, The Saviour Reflections, Dancing Dervish, Martyr's Touch, Deadhand Talisman, Crucible weapon-tree
+  triggers, and Ruthless effect gates run; monster death grounds, caustic/ice/smoke trap grounds, corpse-life
+  Detonate Dead, Frost Blades of Katabasis chilled ground, Chain Hook of Angling pulls, Stone Golem Safeguarding
+  ordering, Chaos Golem Maelstrom Wither pause, Frostblink blocker clamping, default-attack crafted triggers, linear
+  Journey Tattoo stacking, projectile PlayerHitAt, Blessed Call Consecrated Ground, Hallowing Flame, Gruthkul
+  per-player attack slows, Pyroclast Mine exposure debuffs, Rage Vortex storms, Hardcore Petrified Blood cleanup,
+  overlapping banner selection, Animate Weapon Lingering Blades, tattoo source-lifetime reconciliation, banner/Divine
+  Blast object tracking, conditional source_onslaught pool refreshes, solved-equipment weapon conditions (including
+  Varunastra axe identity), fixed white-socket Chromatic guards, and peer/return portal arrival checks resolve.
 - Once Primal Aegis is depleted, further hits cannot delay its five-second recharge.
 - Item-granted triggers and active skills (`RainOfArrowsTriggered`, `ToxicRainTriggered`, `VoidShot`,
   `TentacleSmash`, `GlimpseOfEternity`, `ElementalWarding`, `StalkingPustule`, `DeathWish`,
@@ -386,8 +404,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Lacerate and its variants resolve two forward waves at their animation contacts. The overlap can take both hits,
   and stance changes update the native angle and Blood Stance bleeding modifiers.
-- Cleave hits in a forward semicircle. Quality counts nearby enemies up to the radius cap, and Cleave of Rage
-  needs an axe and sword pair and adds reach at its Rage thresholds.
+- Cleave hits in a forward semicircle. Quality counts nearby enemies up to the radius cap, Cleave of Rage
+  needs an axe and sword pair and adds reach at its Rage thresholds, and Vaal Cleave grants Executioner and
+  stolen rare-monster modifiers on rare or unique kills.
 - Shield Crush and Shield Crush of the Chieftain use their three ShieldBash wave events. Each enemy can be selected by
   the centre wave and one side wave. Docs: [11](../docs/protocol/11-skills.md) §9a.
 - Purifying Flame variants hit along their path and at the impact, create Consecrated Ground and only hit fresh targets

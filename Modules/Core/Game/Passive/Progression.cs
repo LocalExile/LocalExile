@@ -881,12 +881,32 @@ public static partial class Game
                 c.Dexterity + (player.God ? 1000 : 0), c.Intelligence + (player.God ? 1000 : 0));
             var equipmentValues = EquipmentConditionValues(equipment, catalog, activeItems);
             var itemFlags = QualifiedEquipmentItemFlags(conditionFlags, equipment, catalog, activeItems);
-            var weapons = WeaponProfileFor(player);
+            WeaponProfile weapons;
+            if (activeItems is null)
+            {
+                weapons = WeaponProfileFor(player);
+            }
+            else
+            {
+                var inv = ItemsOf(player);
+                bool SolvedInactive(uint id)
+                {
+                    for (int i = 0; i < equipment.Count; i++)
+                    {
+                        var entry = equipment[i];
+                        if (entry.Item.Id != id) continue;
+                        for (int k = 0; k < activeItems.Count; k++)
+                            if (ReferenceEquals(activeItems[k], entry.Item.Item)) return false;
+                        return true;
+                    }
+                    return true;
+                }
+                weapons = WeaponProfileFrom(
+                    row => EnergyBladeRow(player, row, inv.Items(row)),
+                    SolvedInactive, catalog, activeSet: true, () => false);
+            }
             bool offHandEmpty = equipment.All(e => e.Row != PlayerInventories.Offhand1);
-            bool axe = activeItems is null ? weapons.Axe : equipment.Any(e =>
-                e.Row is PlayerInventories.Weapon1 or PlayerInventories.Offhand1
-                && activeItems.Any(item => ReferenceEquals(item, e.Item.Item))
-                && ItemsFor(player).ByHash(e.Item.Item.TypeHash)?.Class is "One Hand Axe" or "Two Hand Axe");
+            bool axe = weapons.Axe;
             var rings = ConditionalRings(equipment, activeItems);
             var hands = ConditionalHands(equipment, activeItems, catalog.Mods);
             return new(DualWield: weapons.DualWield, Shield: weapons.Shield, TwoHanded: weapons.TwoHand,

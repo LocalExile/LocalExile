@@ -239,6 +239,9 @@ public static partial class Game
         });
         Step(PlayerStatStep.Auras, (player, stats, _) =>
         {
+            ApplyCraftedAspectStats(player, stats);
+            ApplyShieldShatterStats(player, stats);
+            ApplyDancingDervishStats(player, stats);
             ApplyThirstForBloodStats(player, stats);
             List<AuraCatalog.Aura> auras;
             auras = AffectingAuras(player);
