@@ -464,7 +464,8 @@ public static partial class Game
     static double MonsterActionFactor(SpawnedMonster m, double now, bool freeze)
     {
         double factor = freeze && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0 ? 0
-            : (1 - (m.Effects[Stat.ActionSpeedMinusPct] + m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now)) / 100.0)
+            : (1 - (m.Effects[Stat.ActionSpeedMinusPct] + GlimpseOfEternityActionSlowPct(m, now)
+                + m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now)) / 100.0)
                 * (now < m.ReceivedActionUntil ? m.ReceivedActionFactor : 1);
         if (m.Effects[Stat.ActionSpeedIsAtMost90Pct] > 0) factor = Math.Min(factor, 0.9);
         return Math.Max(m.Effects[Stat.ActionSpeedCannotBeReducedBelowBase] > 0 || m.ReceivedActionFloor ? 1 : 0, factor);

@@ -12,7 +12,7 @@ public static partial class Game
         SendAvatarOfFire, SendHerEmbrace, SendElusive, SendConditionalItemStats, SendElementalAilmentChanges,
         SendIncomingAilmentChanges, SendLeechBuffs, SendSpreadPoisonRegeneration,
         SendSupportGemBuffs, SendLifetap, SendPetrifiedBloodLoss,
-        SendPhysicalAegis, SendElementalAegis, SendUnhinged, SyncPhasing, SendLifeAndManaEndings,
+        SendPhysicalAegis, SendElementalAegis, SendVoidArrows, SendUnhinged, SyncPhasing, SendLifeAndManaEndings,
         SendAttackerSlows, SendExpandedInventory, SendQuestItems, SendRage, SendFortification, DrainFlaskTriggers,
         SendConsumedCorpseCharges, SendPlayerStatsChanged,
     ];
@@ -45,7 +45,7 @@ public static partial class Game
     static readonly Func<Player, Task>[] NearbyPresentations =
     [
         SendNearbyAuras, SendReceivedTotemAura, TickPassiveAuras, SendBlind, SendPushOut, SendNearbyWorld,
-        SendQuestThresholds, SendFlaskGrounds,
+        SendQuestThresholds, SendFlaskGrounds, SendThirstForBlood,
     ];
 
     // A monster that never dies reached its quest threshold (its PresentationChanged).
