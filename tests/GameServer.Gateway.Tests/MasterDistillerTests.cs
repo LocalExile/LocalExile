@@ -37,7 +37,7 @@ public sealed class MasterDistillerTests
         var outgoing = Program.Outgoing;
         Program.Outgoing = (p, bytes) =>
         {
-            if (ReferenceEquals(p, player)) packets.Add(bytes.ToArray());
+            if (ReferenceEquals(p, player)) lock (packets) packets.Add(bytes.ToArray());
             else outgoing?.Invoke(p, bytes);
         };
         try
@@ -93,9 +93,10 @@ public sealed class MasterDistillerTests
             uint diamondId = items.Add(PlayerInventories.Flask, 2, 0, ItemCatalog.Create(diamondType) with { Charges = 10 })!.Id;
             uint amethystId = items.Add(PlayerInventories.Flask, 3, 0, ItemCatalog.Create(amethystType) with { Charges = 10 })!.Id;
 
-            packets.Clear();
+            lock (packets) packets.Clear();
             var distilledMonster = SpawnTarget(player, 902, (112, 100));
             Assert.True(await Game.CastGemSkill(player, skill, (100, 100), (112, 100)));
+            await Drain(fixture.Session);
 
             // Slot 0 (< 3 charges) untouched; slots 1, 2, 3 independently deducted by 3 and synced via 0x00c6.
             Assert.Equal(2, items.Items(PlayerInventories.Flask).Single(f => f.Id == lowBismuthId).Item.Charges);
@@ -109,7 +110,9 @@ public sealed class MasterDistillerTests
                 .. InstanceItems.FlaskCharges(diamondId, 7),
                 .. InstanceItems.FlaskCharges(amethystId, 7),
             ];
-            Assert.Contains(packets, p => p.AsSpan().IndexOf(expectedChargeSync) >= 0);
+            byte[][] sentPackets;
+            lock (packets) sentPackets = [.. packets];
+            Assert.Contains(sentPackets, p => p.AsSpan().IndexOf(expectedChargeSync) >= 0);
 
             Step(2.0);
             await Drain(fixture.Session);
