@@ -581,23 +581,47 @@ public static partial class Game
             ? [clicked.Id, .. items.Items(row).Where(i => i.Item.TypeHash == clicked.Item.TypeHash && i.Id != clicked.Id).Select(i => i.Id)]
             : [move.ItemId];
         ItemMoves.Transfer? lastMoved = null;
+        LockerAffinityResult? lastLockerMoved = null;
         byte matchedAffinity = firstAffinity;
         foreach (uint id in ids)
         {
             foreach (var (tab, affinity) in move.Tabs)
             {
+                if (tab == InstanceStash.LockerTabIndex)
+                {
+                    if (!player.StashOpen || !InstanceStash.IsLockerAffinity(affinity)
+                        || (PersonalStashOf(player).LockerAffinities & (1u << affinity)) == 0)
+                        continue;
+                    var lockerResult = await GameEvents.TryStoreLockerAffinity(player, affinity, id);
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e1 (locker affinity {affinity}): move item {id} to league locker"
+                        + (lockerResult is { Stored: true } ? $" at x={lockerResult.Value.CellX}" : ": refused"));
+                    if (lockerResult is { Stored: true })
+                    {
+                        lastLockerMoved = lockerResult;
+                        lastMoved = null;
+                        matchedAffinity = affinity;
+                        break;
+                    }
+                    continue;
+                }
                 string why = ids.Length > 1
                     ? $"0x00e1 (affinity {affinity}) Ctrl + right click, all {ids.Length} stacks"
                     : $"0x00e1 (affinity {affinity})";
                 if (await TryCtrlClickToStash(player, tab, id, why) is { } moved)
                 {
                     lastMoved = moved;
+                    lastLockerMoved = null;
                     matchedAffinity = affinity;
                     break;
                 }
             }
         }
-        if (lastMoved is { } done)
+        if (lastLockerMoved is { Stored: true } lockerDone)
+        {
+            await Send(player, InstanceStash.EncodeAffinityMoveResult(true, InstanceStash.LockerTabIndex, lockerDone.CellX, matchedAffinity, kind),
+                $"0x00d5 locker affinity move succeeded: x={lockerDone.CellX} affinity={matchedAffinity} kind={kind}");
+        }
+        else if (lastMoved is { } done)
         {
             byte cellX = done.TabAdded.Count > 0 ? done.TabAdded[0].X
                 : done.TabChanged.Count > 0 ? done.TabChanged[0].X : (byte)0;
@@ -753,6 +777,13 @@ public static partial class Game
     {
         if (set.Kind > InstanceStash.Guild || (set.Kind == InstanceStash.Guild && player.Character.Ssf)) return;
         var stash = set.Kind == InstanceStash.Guild ? GuildStashOf(player) : PersonalStashOf(player);
+        if (set.Tab == InstanceStash.LockerTabIndex && set.Kind == InstanceStash.Personal)
+        {
+            uint lockerBits = stash.SetLockerAffinities(set.Changes);
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00d3 league locker affinities [{string.Join(", ", set.Changes.Select(c => $"{c.Affinity}={(c.On ? "on" : "off")}"))}]: now 0x{lockerBits:x}");
+            await Send(player, set.Encode(), "0x00d3 league locker affinities echoed");
+            return;
+        }
         uint? now = stash.SetAffinities(set.Tab, set.Changes);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00d3 stash {set.Kind} tab {set.Tab} affinities [{string.Join(", ", set.Changes.Select(c => $"{c.Affinity}={(c.On ? "on" : "off")}"))}]" +
             (now is uint bits ? $": now 0x{bits:x}" : ": refused (no such tab)"));
