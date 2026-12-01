@@ -129,8 +129,9 @@ public static class Slayer
         Add(SkillArea.BaseIncreased, (int)AreaFromKills(name => name is var k ? stats.GetValueOrDefault(k) : 0));
         Add(Stat.BaseMovementVelocityPlusPct, state.Movement);
         Add(Stat.AttackSpeedPlusPct, state.AttackSpeed);
-        Add(Stat.AttackSpeedPlusPct, (int)Math.Clamp((long)state.Close * stats.GetValueOrDefault(AttackSpeedPerCloseEnemy),
-            int.MinValue, int.MaxValue));
+        if (state.Close != 0)
+            Add(Stat.AttackSpeedPlusPct, (int)Math.Clamp((long)state.Close * stats.GetValueOrDefault(AttackSpeedPerCloseEnemy),
+                int.MinValue, int.MaxValue));
         return stats;
     }
 
@@ -179,7 +180,7 @@ public static class Slayer
             // Awake hostile monsters the client has been shown, as Flicker Strike's targets (FlickerDestination).
             var here = player.Walk.Position(now);
             foreach (var (id, m) in player.Area.Monsters)
-                if (m is { Hostile: true, Dead: false, Life: > 0 } && !MonsterAsleep(player, id)
+                if (m is { Hostile: true, Dead: false, Life: > 0, WorldHidden: false } && !MonsterAsleep(player, id)
                     && (player.Instance is null || MonsterShown(player, id))
                     && Dist(m.Walk.Position(now), here) is var distance)
                 {
