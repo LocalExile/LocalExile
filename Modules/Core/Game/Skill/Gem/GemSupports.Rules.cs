@@ -800,7 +800,8 @@ public static partial class Game
     }
 
     const ushort HallowingFlameBuffRow = 2689;
-    sealed record HallowingFlameEntry(Player Inflictor, double Until, double Pct);
+    // CountsConsumption: the inflictor has Marshal of Divinity's per-consumed-flame stat when it inflicted the flame.
+    sealed record HallowingFlameEntry(Player Inflictor, double Until, double Pct, bool CountsConsumption);
     static readonly RuleTable<SpawnedMonster, List<HallowingFlameEntry>> HallowingFlameStacks = new();
 
     static void SyncHallowingFlameFieldsLocked(SpawnedMonster m, List<HallowingFlameEntry> list, double now)
@@ -823,15 +824,16 @@ public static partial class Game
     }
 
     // Publishes the strongest remaining Hallowing Flame as the monster's debuff, or clears it once none is left.
-    static void PublishHallowingFlameBuffLocked(Player inflictor, SpawnedMonster m, double now)
+    // <paramref name="hitter"/> is the player whose hit (or whose minion's hit) touched the monster, so its area holds it.
+    static void PublishHallowingFlameBuffLocked(Player hitter, SpawnedMonster m, double now)
     {
         if (m.ObjectId == 0) return;
         if (m.HallowingFlameUntil <= now)
         {
-            inflictor.Area.Buffs.Clear(m.ObjectId, HallowingFlameBuffRow, 0);
+            hitter.Area.Buffs.Clear(m.ObjectId, HallowingFlameBuffRow, 0);
             return;
         }
-        inflictor.Area.Buffs.Set(m.ObjectId, BuffRows.Spec(HallowingFlameBuffRow, 0,
+        hitter.Area.Buffs.Set(m.ObjectId, BuffRows.Spec(HallowingFlameBuffRow, 0,
             new Dictionary<uint, int>
             {
                 [Stat.Of("self_attack_physical_damage_%_to_add_as_fire")] = (int)Math.Round(m.HallowingFlamePct),
@@ -870,7 +872,8 @@ public static partial class Game
             owned++;
             if (earliestIdx < 0 || list[i].Until < list[earliestIdx].Until) earliestIdx = i;
         }
-        var entry = new HallowingFlameEntry(player, until, pct);
+        var entry = new HallowingFlameEntry(player, until, pct, CountsConsumption: playerStats.GetValueOrDefault(
+            Stat.PhysicalDamagePctToAddAsLightningDamagePerHallowingFlameConsumedByAllyUpTo80Pct) > 0);
         if (owned >= cap && earliestIdx >= 0) list[earliestIdx] = entry;
         else list.Add(entry);
         SyncHallowingFlameFieldsLocked(m, list, now);
@@ -880,7 +883,7 @@ public static partial class Game
     /// <summary>Consumes one eligible Hallowing Flame debuff on <paramref name="m"/> for an attack by
     /// <paramref name="attackingPlayer"/> (or one of its minions when <paramref name="isMinion"/> is true). Returns the
     /// physical as extra fire percentage, or 0 if none is eligible.</summary>
-    public static double ConsumeHallowingFlamePctLocked(SpawnedMonster m, Player? attackingPlayer, bool isMinion, double now)
+    public static double ConsumeHallowingFlamePctLocked(SpawnedMonster m, Player attackingPlayer, bool isMinion, double now)
     {
         if (m.Invulnerable || !HallowingFlameStacks.TryGetValue(m, out var list)) return 0;
         list.RemoveAll(e => e.Until <= now);
@@ -900,9 +903,14 @@ public static partial class Game
         var chosen = list[bestIdx];
         list.RemoveAt(bestIdx);
         SyncHallowingFlameFieldsLocked(m, list, now);
-        PublishHallowingFlameBuffLocked(chosen.Inflictor, m, now);
-        chosen.Inflictor.RecentEvents.RecordAmount(HallowingFlameConsumedEvent, now);
-        MarkPlayerStats(chosen.Inflictor, PlayerStatStep.Sources);
+        PublishHallowingFlameBuffLocked(attackingPlayer, m, now);
+        // Marshal of Divinity counts flames allies consume; an inflictor who has since left the area gains nothing, and
+        // one without the stat is not rebuilt per ally hit.
+        if (chosen.CountsConsumption && ReferenceEquals(chosen.Inflictor.Area, attackingPlayer.Area))
+        {
+            chosen.Inflictor.RecentEvents.RecordAmount(HallowingFlameConsumedEvent, now);
+            MarkPlayerStats(chosen.Inflictor, PlayerStatStep.Sources);
+        }
         return chosen.Pct;
     }
 
