@@ -71,10 +71,10 @@ public sealed class BreachHive
     /// <summary>Environments LeagueBrequelHiveEncounter: the Hive's weather attachment (Unstable_Breach/weather_attachment.ao,
     /// with the BreachSnapshot, BreachEnvironment and BreachMapEncounter_Scatterers ambient loops), the sound of walking into
     /// a Hive; LeagueBrequelHiveEncounter_Music adds the defence's music (BreachTwoBombEncounter).</summary>
-    static byte[] DefenceEnvironment() =>
+    static (ushort Row, float Seconds)[] DefenceEnvironmentEntries() =>
         HiveMusicEnvRow is { } music && HiveEnvRow is { } env
-            ? InstanceEnvironments.Data((env, EnvSeconds), (music, EnvSeconds))
-            : HiveEnvRow is { } only ? InstanceEnvironments.Data((only, EnvSeconds)) : InstanceEnvironments.Data();
+            ? [(env, (float)EnvSeconds), (music, (float)EnvSeconds)]
+            : HiveEnvRow is { } only ? [(only, (float)EnvSeconds)] : [];
 
     /// <summary>A pack rises this far (square) from a player at most: inside the wake zone (SharedMonsters, 172).</summary>
     const int HiveWakeMargin = 160;
@@ -86,6 +86,10 @@ public sealed class BreachHive
     const double AilithCheckInterval = 0.25;
     /// <summary>How long the final wave's stragglers may stay once its kills are made. ESTIMATED.</summary>
     const double StragglerSeconds = 20;
+    /// <summary>SoundEffects rows: BreachBombSucceed (751), BreachBombFail (752) — parity with <see cref="BreachFortress"/>.</summary>
+    const ushort BombSucceedSound = 751, BombFailSound = 752;
+    /// <summary>MainHive_Breach_Portal.ao's clips: idle_01 (0), close_01 (1).</summary>
+    const uint PortalCloseClip = 1;
 
     public const int PhaseIdle = 0, PhaseRunning = 1, PhaseSucceeded = 2, PhaseFailed = 3;
 
@@ -237,7 +241,7 @@ public sealed class BreachHive
         if (Of(instance) is not null) return true;
         var layout = player.Layout;
         if (layout.Id is FortressAreaId or BossAreaId or MonasteryAreaId) return false;
-        if (!MapDevices.IsMapArea(layout.Hash)) return false;
+        if (!AllowsRandomLeagueEncounters(player) || !MapDevices.IsMapArea(layout.Hash)) return false;
         var level = layout.Level;
         if (level?.Records.Any(r => r.FeatureRow == HiveFeatureRow) == true) return true;
         // Manual fallback when the record is absent: only when the map explicitly forces a ground Hive (not an empty Fortress).
@@ -421,15 +425,6 @@ public sealed class BreachHive
         Console.WriteLine($"[breach] Hive placed in {layout.Id} at ({centre.X}, {centre.Y}): {totalWaves} waves, {hive.Spawners.Count} spawners, {skillCount} Ailith skills");
     }
 
-    public IEnumerable<(string Log, byte[] Message)> EnterMessages(Player player)
-    {
-        if (player.Instance is not { } instance || Of(instance) is not { } hive) yield break;
-        if (EstablishedRulesetRow is { } est)
-            yield return ($"0x001f ruleset EstablishedBrequelEncounterRules (row {est})", InstanceProtocol.AddRuleset(est));
-        if (BarrierRulesetRow is { } bar)
-            yield return ($"0x001f ruleset BrequelBarrierRules (row {bar})", InstanceProtocol.AddRuleset(bar));
-    }
-
     public async Task Enter(Player player)
     {
         if (player.Instance is not { } instance || Of(instance) is not { } hive) return;
@@ -442,8 +437,9 @@ public sealed class BreachHive
             else if (hive.Phase == PhaseSucceeded)
                 await EnsureWildAilithAsync(player, hive, portalIn: false);
             SyncBlockers(player, hive);
-            if (hive.EnvironmentOn && HiveEnvRow is not null)
-                await Send(player, DefenceEnvironment(), "0x00df Hive environment and music");
+            if (hive.EnvironmentOn && DefenceEnvironmentEntries() is { Length: > 0 } entries)
+                AreaEnvironments.EnsureState(player, "breach", entries);
+            await AreaEnvironments.Sync(player, "0x00df Hive environment and music");
             await SendHiveRulesetUpdate([player], hive);
         }
         finally { hive.Gate.Release(); }
@@ -593,12 +589,13 @@ public sealed class BreachHive
         hive.NextAilithHitAt = now + 2.0;
 
         var members = Members(player);
-        if (!hive.EnvironmentOn && HiveEnvRow is not null)
+        if (!hive.EnvironmentOn && DefenceEnvironmentEntries() is { Length: > 0 } entries)
         {
-            await Broadcast(members, DefenceEnvironment(), "0x00df Hive environment and music on");
+            await AreaEnvironments.SetMany(player, "breach", entries, "0x00df Hive environment and music on");
             hive.EnvironmentOn = true;
         }
         hive.EnvPlayers.Clear();
+        await SyncBurningAuras(player, members, hive, now);
 
         await SetObjectStates(player, hive.StabiliserId, StabiliserType, ("interaction_state", 1), ("bomb_defence", PhaseRunning));
 
@@ -801,7 +798,7 @@ public sealed class BreachHive
                     hive.NextSpawnAt = now + WaveSpawnInterval;
                     // A pack from every second open rift: the more were opened, the faster the Hiveborn come.
                     int packs = Math.Max(1, (hive.Spawners.Count(s => s.Active) + 1) / 2);
-                    for (int i = 0; i < packs && hive.WaveSpawned < quota; i++)
+                    for (int i = 0; i < packs && (!lastWave || hive.WaveSpawned < quota || (needFinalRefill && i == 0)); i++)
                         await SpawnWavePack(runner, hive, atlas);
                     dirty = true;
                 }
@@ -994,6 +991,8 @@ public sealed class BreachHive
         dx /= len; dy /= len;
         double mx = centre.X + dx * FlameWallOut, my = centre.Y + dy * FlameWallOut;
         float rotation = (float)Math.Atan2(dx, -dy);
+        var instance = runner.Instance;
+        var area = runner.Area;
         for (int i = 0; i < FlameWallSegments; i++)
         {
             double off = (i - (FlameWallSegments - 1) / 2.0) * FlameWallSpacing;
@@ -1003,13 +1002,16 @@ public sealed class BreachHive
             {
                 Flags0 = EffectObject.FixedRotation, Rotation = rotation, AnimatedFlags = 9, AnimationId = FlameWallStartClip,
             }.Blob();
-            await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
-                i == 0 ? $"0x02bb Breach flame wall ({FlameWallSegments} segments) at ({(int)mx}, {(int)my})" : null, wake: true, awaitBirth: false);
+            await global::Game.SendToAreaMembers(Members(runner), member => SendWorldCreate(member, id,
+                () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
+                i == 0 ? $"0x02bb Breach flame wall ({FlameWallSegments} segments) at ({(int)mx}, {(int)my})" : null, wake: true, awaitBirth: false));
             uint segment = id;
             SendAfter(runner, FlameWallStartSeconds, async () =>
             {
-                if (walls.Any(w => w.Art == segment) && !runner.Closed && !runner.LeavingArea)
-                    await SendWorldRecord(runner, segment, InstanceProtocol.AnimationUpdate(segment, 0, FlameWallLoopClip, 1f), null);
+                if (instance is not null && global::Game.LiveAreaPlayer(runner, instance) is { } live && live.Area == area
+                    && walls.Any(w => w.Art == segment))
+                    await global::Game.SendToAreaMembers(Members(live), member => SendWorldRecord(member, segment,
+                        InstanceProtocol.AnimationUpdate(segment, 0, FlameWallLoopClip, 1f), null));
             });
             walls.Add(new FlameWall { Art = id, X = cell.Item1, Y = cell.Item2 });
         }
@@ -1039,16 +1041,20 @@ public sealed class BreachHive
     {
         var all = walls.ToList();
         walls.Clear();
-        // Each segment dissolves (its end clip), then goes.
-        foreach (var wall in all)
-            await SendWorldRecord(runner, wall.Art, InstanceProtocol.AnimationUpdate(wall.Art, 0, FlameWallEndClip, 1f), null);
         if (all.Count == 0) return;
+        // Each segment dissolves (its end clip), then goes.
+        var members = Members(runner);
+        foreach (var wall in all)
+            await global::Game.SendToAreaMembers(members, member => SendWorldRecord(member, wall.Art,
+                InstanceProtocol.AnimationUpdate(wall.Art, 0, FlameWallEndClip, 1f), null));
+        var instance = runner.Instance;
+        var area = runner.Area;
         SendAfter(runner, FlameWallEndSeconds, async () =>
         {
-            if (runner.Closed || runner.LeavingArea) return;
-            var members = Members(runner);
+            if (instance is null || global::Game.LiveAreaPlayer(runner, instance) is not { } live || live.Area != area) return;
+            var liveMembers = Members(live);
             foreach (var wall in all)
-                await global::Game.SendToAreaMembers(members, member => SendWorldRemoval(member, wall.Art, null));
+                await global::Game.SendToAreaMembers(liveMembers, member => SendWorldRemoval(member, wall.Art, null));
         });
     }
 
@@ -1086,10 +1092,22 @@ public sealed class BreachHive
             bool had;
             lock (member.Npcs) had = member.Npcs.Remove(npcId);
             member.RemoveBlocker(npcId);
-            if (!had || member.Closed || member.LeavingArea) continue;
+            bool wasTalking = member.TalkingTo == npcId;
+            if (wasTalking)
+            {
+                member.TalkingTo = 0;
+                member.InNpcTalk = false;
+            }
+            if ((!had && !wasTalking) || member.Closed || member.LeavingArea) continue;
             var previousView = Program.ViewOf.Value;
             Program.ViewOf.Value = member;
-            try { await SendWorldRemoval(member, npcId, $"0x02bd remove {label} 0x{npcId:x}"); }
+            try
+            {
+                if (wasTalking)
+                    await Send(member, InstanceNpcs.Talk(0), $"0x0084 end {label} 0x{npcId:x} talk before removal");
+                if (had)
+                    await SendWorldRemoval(member, npcId, $"0x02bd remove {label} 0x{npcId:x}");
+            }
             finally { Program.ViewOf.Value = previousView; }
         }
         byPlayer.Clear();
@@ -1159,23 +1177,29 @@ public sealed class BreachHive
         if (player.Closed || player.LeavingArea) return;
         uint id = player.TakeObjectId();
         var at = player.Walk.Position(AreaTime(player));
+        var instance = player.Instance;
+        var area = player.Area;
         var blob = new EffectObject(at.X, at.Y, EnhancedFlameArt) { Flags0 = EffectObject.FixedRotation, Parent = player.Id, Scale = EnhancedFlameScale }.Blob();
-        await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
-            $"0x02bb Breach Enhanced Flame 0x{id:x} on 0x{player.Id:x} for {seconds:0} s", wake: true, awaitBirth: false);
+        await global::Game.SendToAreaMembers(Members(player), member => SendWorldCreate(member, id,
+            () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
+            $"0x02bb Breach Enhanced Flame 0x{id:x} on 0x{player.Id:x} for {seconds:0} s", wake: true, awaitBirth: false));
         for (int t = 1; t < (int)seconds - 1; t++)
             SendAfter(player, t, async () =>
             {
-                if (!player.Closed && !player.LeavingArea)
-                    await SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, FlameBurnClip, 1f), null);
+                if (!player.Closed && !player.LeavingArea && player.Area == area && ReferenceEquals(player.Instance, instance))
+                    await global::Game.SendToAreaMembers(Members(player), member => SendWorldRecord(member, id,
+                        InstanceProtocol.AnimationUpdate(id, 0, FlameBurnClip, 1f), null));
             });
         SendAfter(player, seconds - 1.7, async () =>
         {
-            if (!player.Closed && !player.LeavingArea)
-                await SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, FlameEndClip, 1f), null);
+            if (!player.Closed && !player.LeavingArea && player.Area == area && ReferenceEquals(player.Instance, instance))
+                await global::Game.SendToAreaMembers(Members(player), member => SendWorldRecord(member, id,
+                    InstanceProtocol.AnimationUpdate(id, 0, FlameEndClip, 1f), null));
         });
         SendAfter(player, seconds, async () =>
         {
-            if (!player.Closed && !player.LeavingArea) await SendWorldRemoval(player, id, null);
+            if (instance is not null && global::Game.LiveAreaPlayer(player, instance) is { } live && live.Area == area)
+                await global::Game.SendToAreaMembers(Members(live), member => SendWorldRemoval(member, id, null));
         });
     }
 
@@ -1309,21 +1333,26 @@ public sealed class BreachHive
             {
                 uint id = runner.TakeObjectId();
                 var blob = new EffectObject(mx, my, BurningAuraArt) { Flags0 = EffectObject.FixedRotation, Parent = m.Id, Scale = BurningAuraScale }.Blob();
-                await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
-                    null, wake: true, awaitBirth: false);
+                await global::Game.SendToAreaMembers(members, member => SendWorldCreate(member, id,
+                    () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
+                    null, wake: true, awaitBirth: false));
                 hive.AuraByPlayer[m.Id] = id;
             }
             else if (!inside && hive.AuraByPlayer.Remove(m.Id, out uint aura))
-                await SendWorldRemoval(runner, aura, null);
+                await global::Game.SendToAreaMembers(members, member => SendWorldRemoval(member, aura, null));
             // The Hive's environment (its ambient sound) for whoever walks into its zone before the defence.
             if (hive.Phase != PhaseIdle || HiveEnvRow is not { } env) continue;
             if (inside && hive.EnvPlayers.Add(m.Id))
                 await Send(m, InstanceEnvironments.Data((env, EnvSeconds)), "0x00df Hive environment (entered its zone)");
             else if (!inside && m.PlayerLife > 0 && hive.EnvPlayers.Remove(m.Id))
-                await Send(m, InstanceEnvironments.Data(), "0x00df Hive environment (left its zone)");
+                await Send(m, AreaEnvironments.BuildPacket(m), "0x00df Hive environment (left its zone)");
         }
         foreach (uint gone in hive.AuraByPlayer.Keys.Where(id => members.All(m => m.Id != id)).ToList())
-            if (hive.AuraByPlayer.Remove(gone, out uint aura)) await SendWorldRemoval(runner, aura, null);
+            if (hive.AuraByPlayer.Remove(gone, out uint aura))
+                await global::Game.SendToAreaMembers(members, member => SendWorldRemoval(member, aura, null));
+        hive.EnvPlayers.RemoveWhere(id => members.All(m => m.Id != id));
+        foreach (uint gone in hive.NextBurnWaveAt.Keys.Where(id => members.All(m => m.Id != id)).ToList())
+            hive.NextBurnWaveAt.Remove(gone);
     }
 
     /// <summary>A spawner's cover burns and its rift opens, without the reward a player's burn earns.</summary>
@@ -1471,9 +1500,12 @@ public sealed class BreachHive
 
         if (hive.EnvironmentOn)
         {
-            await Broadcast(members, InstanceEnvironments.Data(), "0x00df Hive environment override cleared");
+            await AreaEnvironments.Clear(runner, "breach", -1.0f, "0x00df Hive environment override cleared");
             hive.EnvironmentOn = false;
         }
+        await SendWorldRecord(runner, hive.StabiliserId, InstanceProtocol.AnimationUpdate(hive.StabiliserId, 0, PortalCloseClip, 1f),
+            "Breach Hive portal close_01");
+        await Broadcast(members, InstanceProtocol.PlaySoundEffect(0, BombSucceedSound), "0x01c9 BreachBombSucceed");
         await SendHiveRulesetUpdate(members, hive);
 
         // No chests: a completed Hive pays out below. Grasping Coffers belong to the Hive Fortress's corridors (PoE Vault's
@@ -1560,9 +1592,10 @@ public sealed class BreachHive
         }
         if (hive.EnvironmentOn)
         {
-            await Broadcast(members, InstanceEnvironments.Data(), "0x00df Hive environment override cleared");
+            await AreaEnvironments.Clear(runner, "breach", -1.0f, "0x00df Hive environment override cleared");
             hive.EnvironmentOn = false;
         }
+        await Broadcast(members, InstanceProtocol.PlaySoundEffect(0, BombFailSound), "0x01c9 BreachBombFail");
         await SendHiveRulesetUpdate(members, hive);
         await ClearMonsters(runner, hive.Monsters, hive.AllMonsterIds);
         foreach (var m in members)
@@ -1732,13 +1765,15 @@ public sealed class BreachHive
 
     internal static void ScheduleCorpseRemoval(Player player, uint id)
     {
+        var instance = player.Instance;
         var area = player.Area;
         SendAfter(player, CorpseLingerSeconds, async () =>
         {
-            if (player.Area != area || !area.Monsters.TryGetValue(id, out var m) || !m.Dead) return;
+            if (instance is null || global::Game.LiveAreaPlayer(player, instance) is not { } live || live.Area != area) return;
+            if (!area.Monsters.TryGetValue(id, out var m) || !m.Dead) return;
             area.Monsters.Remove(id);
-            player.Instance?.World.MonsterOrigins.TryRemove(id, out _);
-            await global::Game.SendToAreaMembers(Members(player), member => SendWorldRemoval(member, id, null));
+            instance.World.MonsterOrigins.TryRemove(id, out _);
+            await global::Game.SendToAreaMembers(Members(live), member => SendWorldRemoval(member, id, null));
         });
     }
 

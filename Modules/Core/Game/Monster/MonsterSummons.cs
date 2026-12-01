@@ -2,7 +2,7 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
-    sealed record MonsterSummonParent(uint Id, SpawnedMonster Monster, bool DiesWithParent, bool DiesWhenDeleted);
+    sealed record MonsterSummonParent(uint Id, SpawnedMonster Monster, bool DiesWithParent, bool DiesWhenDeleted, double? ActivationRange);
     static readonly RuleTable<SpawnedMonster, MonsterSummonParent> MonsterSummonParents = new();
 
     const ushort ProtectorBuff = 671; // melee_ancestor_totem_attack_speed
@@ -25,11 +25,23 @@ public static partial class Game
     {
         child.SummonerId = id;
         child.NoRewards = summon.NoRewards;
-        if (summon.DiesWithParent || summon.DiesWhenParentDeleted)
-            MonsterSummonParents.AddOrUpdate(child, new(id, parent, summon.DiesWithParent, summon.DiesWhenParentDeleted));
+        bool totemFollowsParent = summon.Effect >= 0 && parent.Effects[Stat.KillTrapsMinesAndTotemsOnDeath] != 0;
+        if (summon.DiesWithParent || summon.DiesWhenParentDeleted || totemFollowsParent || summon.ParentActivationRange > 0)
+            MonsterSummonParents.AddOrUpdate(child, new(id, parent,
+                summon.DiesWithParent || totemFollowsParent, summon.DiesWhenParentDeleted || totemFollowsParent,
+                summon.ParentActivationRange > 0
+                    ? summon.ParentActivationRange * Math.Max(0, 1 + parent.Effects[Stat.AncestorTotemParentActivationRangePlusPct] / 100d)
+                    : null));
         else MonsterSummonParents.Remove(child);
     }
 
+    static bool MonsterSummonMayAct(Player player, SpawnedMonster child, double now)
+    {
+        if (child.SummonerId is null || !MonsterSummonParents.TryGetValue(child, out var parent) || parent.ActivationRange is not double range)
+            return true;
+        return player.Area.Monsters.TryGetValue(parent.Id, out var held) && ReferenceEquals(held, parent.Monster)
+            && !held.Dead && held.Life > 0 && Dist(child.Walk.Position(now), held.Walk.Position(now)) <= range;
+    }
     static void RegisterProtectorTotemLocked(Player player, SpawnedMonster parent, uint parentId,
         SpawnedMonster child, uint childId, SkillCatalog.MonsterSummonInfo summon)
     {

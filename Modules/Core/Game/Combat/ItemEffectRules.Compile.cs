@@ -13,12 +13,12 @@ sealed partial class ItemEffectRules
             if (row.Status != "built" || row.Sources.Count == 0 || row.When.Count == 0 || row.Do.Count == 0)
                 throw new FormatException("expected a built rule with a source, a trigger and an action");
             string trigger = row.When[0].Trigger;
-            var (action, args, target, _, _, timers) = row.Do[0];
+            var (action, args, target, _, value, timers) = row.Do[0];
             bool chargeRule = (action, target) == ("charge", "self");
             if (row.Do.Count > 1 && !row.Do.All(d => (d.Action, d.Target) == ("charge", "self")))
                 throw new FormatException("only charge rules may have several actions");
             foreach (var d in row.Do)
-                if (!Matches(d.TargetArgs, "{}") || !Matches(d.Value, d.Action == "recover" ? """{"from":"roll"}""" : "{}"))
+                if (!Matches(d.TargetArgs, "{}") || d.Action != "recover" && !Matches(d.Value, "{}"))
                     throw new FormatException("unsupported target or value arguments");
             var actors = new List<Actor>();
             foreach (var (eventName, eventArgs) in row.When)
@@ -47,20 +47,7 @@ sealed partial class ItemEffectRules
             switch (trigger, action, target)
             {
                 case ("kill", "recover", "self") when Matches(timers, "[]"):
-                    if (JsonNode.Parse(args) is not JsonObject { Count: 1 } recover)
-                        throw new FormatException("expected a recovery pool");
-                    var pool = (string?)recover["pool"] switch
-                    {
-                        "life" => flatLifeOnKill,
-                        "mana" => flatManaOnKill,
-                        "energy shield" => flatEnergyShieldOnKill,
-                        _ => throw new FormatException("unknown recovery pool"),
-                    };
-                    foreach (uint stat in Sources("stat"))
-                    {
-                        if (pool.Contains(stat)) throw new FormatException($"{Stats.Name(stat)} already supplies this recovery pool on kill");
-                        pool.Add(stat);
-                    }
+                    CompileKillRecovery(args, value, Sources("stat"));
                     break;
                 case ("kill", "buff", "self") when Matches(args, """{"buff":"onslaught"}"""):
                     var stats = Sources("stat");
@@ -97,6 +84,31 @@ sealed partial class ItemEffectRules
     }
 
     static readonly HashSet<string> ChargeEvents = ["kill", "hit", "when_hit", "block", "stun", "skill_use"];
+
+    void CompileKillRecovery(string args, string value, uint[] sources)
+    {
+        if (JsonNode.Parse(args) is not JsonObject recovery) throw new FormatException("expected a recovery pool");
+        var pool = (string?)recovery["pool"] switch
+        {
+            "life" => lifeOnKill,
+            "mana" => manaOnKill,
+            "energy shield" => shieldOnKill,
+            _ => throw new FormatException("unknown recovery pool"),
+        };
+        var amounts = recovery.Count switch
+        {
+            1 when Matches(value, """{"from":"roll"}""") => pool.Flat,
+            1 when Matches(value, """{"from":"roll","per":"level"}""") => pool.PerLevel,
+            2 when (string?)recovery["of"] == "maximum" && Matches(value, """{"from":"roll"}""") => pool.Percent,
+            _ => throw new FormatException("expected flat, per-level or percent-of-maximum recovery from the roll"),
+        };
+        foreach (uint stat in sources)
+        {
+            if (pool.Flat.Contains(stat) || pool.PerLevel.Contains(stat) || pool.Percent.Contains(stat))
+                throw new FormatException($"{Stats.Name(stat)} already supplies this recovery pool on kill");
+            amounts.Add(stat);
+        }
+    }
 
     // A charge rule: one rule per source stat and action, at the rule's position in its event for each actor. Without a
     // chance the stat is a flag: any value but 0 gains. The conditions are ANDed after the event's own type test.

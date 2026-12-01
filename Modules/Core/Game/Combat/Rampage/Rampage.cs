@@ -34,8 +34,10 @@ public static partial class Game
         bool? rampageSource = null, IReadOnlyDictionary<uint, int>? playerStats = null, bool poisonDeath = false,
         bool deferLifeLoss = false)
     {
-        var result = deferLifeLoss ? TakeDamageLocked(m, damage)
+        var result = deferLifeLoss ? TakeDamageLocked(m, damage, player.Area)
             : TakeAreaDamageLocked(player.Area, m, damage, ProjectileWorldTime(player));
+        if (result.Life > 0 && result.Life < m.Life && m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
+            HarvestVaalSoulsAtLifeThresholdLocked(player, m, m.Life, result.Life);
         if (m.Life > 0 && result.Life == 0)
         {
             CaptureMadnessExplosionLocked(player, m);
@@ -121,12 +123,13 @@ public static partial class Game
     {
         int[] crossed = player.Rampage.TakeThresholds();
         if (crossed.Length == 0) return;
+        double now = AreaTime(player);
+        player.RecentEvents.Record(RampagedRecently, now);
         int Get(uint key) => PlayerStat(player, key);
         int heal = Get(Stat.RecoverPctMaximumLifeOnRampageThreshold);
         if (heal > 0 && player.PlayerLife > 0 && !LifeRecovery.NonLeechBlocked(Get))
             player.PlayerLife = (uint)Math.Min(player.PlayerMaxLife,
                 (long)player.PlayerLife + (long)player.PlayerMaxLife * heal / 100);
-        double now = AreaTime(player);
         if (Get(Stat.GroundSmokeOnRampageThresholdMs) is int smokeMs and > 0)
         {
             const int radius = 16;

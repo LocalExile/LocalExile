@@ -723,7 +723,7 @@ public static class BanditLordController
                 arena.FireCircles.RemoveAt(i);
                 await SettlersBosses.UpdateObjTransition(player, fc.ObjId, FireCircleType, 4);
                 foreach (var member in SettlersBosses.ActivePlayers(player))
-                    await SendWorldRemoval(PlayerOf(member), fc.ObjId, null);
+                    RemoveAfterDelay(member, fc.ObjId, 0.5, $"0x02bd remove Bandit Lord fire circle 0x{fc.ObjId:x}");
                 continue;
             }
             if (!fc.EnteredIdle)
@@ -777,7 +777,7 @@ public static class BanditLordController
             {
                 await SettlersBosses.UpdateObjTransition(player, b.CleanupObjId, b.CleanupObjType, 4);
                 foreach (var member in SettlersBosses.ActivePlayers(player))
-                    await SendWorldRemoval(PlayerOf(member), b.CleanupObjId, null);
+                    RemoveAfterDelay(member, b.CleanupObjId, 0.5, $"0x02bd remove Bandit Lord bombard 0x{b.CleanupObjId:x}");
             }
 
             await SettlersBosses.SpawnTimedEffect(player, arena.Effects, b.Center, b.ImpactArt, now + 1.1);
@@ -879,7 +879,7 @@ public static class BanditLordController
         {
             await SettlersBosses.UpdateObjTransition(player, fc.ObjId, FireCircleType, 4);
             foreach (var member in SettlersBosses.ActivePlayers(player))
-                await SendWorldRemoval(PlayerOf(member), fc.ObjId, null);
+                RemoveAfterDelay(member, fc.ObjId, 0.5, $"0x02bd remove Bandit Lord fire circle 0x{fc.ObjId:x}");
         }
         arena.FireCircles.Clear();
 

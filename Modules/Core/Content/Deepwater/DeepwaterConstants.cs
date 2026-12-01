@@ -138,4 +138,14 @@ internal static class DeepwaterConstants
     /// <summary>The charted charts (in 104) that set <see cref="FourChartsLeagueFlag"/> (the wiki's 4 Charts for the
     /// tutorial Voyage; the 2 × 2 board's size).</summary>
     public const int ChartsForFirstVoyage = 4;
+
+    /// <summary>Keyed <see cref="AreaEnvironments"/> layer and verified <c>Environments.dat</c> rows for Deepwater
+    /// runs: Chart/Voyage exploration, Kishara's Rest boss arena, and collapse escape.</summary>
+    public const string EnvKey = "deepwater";
+    public const float EnvTransitionSeconds = 1.5f;
+    public const ushort EnvChartEncounter = 1388;
+    public const ushort EnvVoyageEncounter = 1392;
+    public const ushort EnvBossEncounter = 1393;
+    public const ushort EnvChartEscape = 1394;
+    public const ushort EnvVoyageEscape = 1395;
 }

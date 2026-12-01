@@ -165,7 +165,7 @@ public sealed partial class BestiaryEncounter
     public async Task Place(AreaPopulated area)
     {
         var player = area.Player;
-        if (stopped) return;
+        if (stopped || !AllowsRandomLeagueEncounters(player)) return;
         var layout = player.Layout;
         if (player.Instance is not { } instance || layout.Walkable is not { } walkable) return;
         if (LiveOf(player) is not null) return;
@@ -637,6 +637,13 @@ public sealed partial class BestiaryEncounter
                 await SayEinhar(player, 0, BestiaryTables.EinharMissionEndVoices, "mission complete");
         }
         if (id == 0) return;
+        foreach (var member in player.Instance.PlayersExcept(player.Id).Prepend(player).Distinct())
+        {
+            if (member.Closed || member.LeavingArea || member.TalkingTo != id) continue;
+            member.TalkingTo = 0;
+            member.InNpcTalk = false;
+            await Send(member, InstanceNpcs.Talk(0), $"0x0084 close dialogue for departing Einhar 0x{id:x}");
+        }
         var at = player.Area.Monsters.TryGetValue(id, out var body) ? body.Walk.Position(AreaTime(player)) : player.Walk.Position(AreaTime(player));
         await SendEffect(player, live, BestiaryEffects.LeaveBody(at, id), BestiaryEffects.EffectLifeFrames, "einhar leaves");
         int miIdx = -1;
@@ -646,6 +653,6 @@ public sealed partial class BestiaryEncounter
         player.Instance.World.MonsterOrigins.TryRemove(id, out _);
         if (miIdx >= 0)
             await SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx), $"0x02bc hide Einhar 0x{id:x} minimap icon");
-        await SendWorldRemoval(player, id, $"Einhar 0x{id:x} removed");
+        RemoveAfterDelay(player, id, BestiaryEffects.EffectLifeFrames * FrameSeconds, $"Einhar 0x{id:x} removed after departure portal");
     }
 }

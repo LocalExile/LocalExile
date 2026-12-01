@@ -1,3 +1,5 @@
+using GameServer.Core.Projectiles;
+using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using GameServer.Modding;
 
@@ -55,4 +57,109 @@ public sealed class BinosKitchenKnifeTests
         Assert.Equal(0, regen.Recover(6));
     }
 
+    [Fact]
+    public async Task Equipping_binos_spreads_poison_and_grants_player_and_ally_regeneration_on_hit_and_dot_kills()
+    {
+        var clock = new TestClock { At = 10 };
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        var player = fixture.Player;
+        player.ProjectileRuntimeState = fixture.Session;
+        player.Walk.Teleport(100, 100, clock.At);
+        player.Connection.LockstepClient = false;
+        player.Connection.PlayerObjectCreated = true;
+
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        using var killSub = GameEvents.Kill.Add("Game", Game.SpreadPoisonOnKill);
+        fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+        try
+        {
+            var items = Game.ItemsOf(player);
+            uint weaponId = items.Items(PlayerInventories.Weapon1).Single().Id;
+            var bino = Assert.IsType<Item>(new UniqueCatalog(Program.Items).Create("Bino's Kitchen Knife", new Random(1)));
+            items.Change(PlayerInventories.Weapon1, weaponId, _ => bino);
+
+            Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+            Game.RecomputePoolsAndSpeed(player);
+            var sources = Game.StatSourceValues(player);
+            Assert.Equal(1, sources.GetValueOrDefault(Stat.UniqueSpreadPoisonToNearbyEnemiesOnKill));
+            Assert.Equal(1, sources.GetValueOrDefault(Stat.UniqueSpreadPoisonToNearbyAlliesAs200LifeRegenerationPerSecondOnKill));
+
+            var zombie = Game.Monsters.Find("Metadata/Monsters/Zombies/Zombie")!;
+            var dyingByHit = new SpawnedMonster("hit victim", new(110, 100, 0), 0, 0, 1000)
+                { ObjectId = 901, Hostile = true, NoRewards = true, Variety = zombie, Level = 60, Life = 0, Dead = true };
+            dyingByHit.Poisons.Add(clock.At, 150, 4);
+            dyingByHit.Poisons.RememberDeath(clock.At);
+            player.Area.Monsters[901] = dyingByHit;
+
+            var nearbyEnemy = new SpawnedMonster("nearby enemy", new(120, 100, 0), 0, 0, 5000)
+                { ObjectId = 902, Hostile = true, NoRewards = true, Variety = zombie, Level = 60 };
+            player.Area.Monsters[902] = nearbyEnemy;
+
+            var farEnemy = new SpawnedMonster("far enemy", new(160, 100, 0), 0, 0, 5000)
+                { ObjectId = 903, Hostile = true, NoRewards = true, Variety = zombie, Level = 60 };
+            player.Area.Monsters[903] = farEnemy;
+
+            var ally = new SpawnedMonster("nearby ally", new(115, 100, 0), 0, 0, 10000)
+                { ObjectId = 904, Hostile = false, NoRewards = true, Variety = zombie, Level = 60, Life = 100 };
+            player.Area.Monsters[904] = ally;
+
+            // Hit kill path: poison spreads immediately with buff icon, and player + ally regen are granted before presentation.
+            await Game.MonsterKilled(player, 901, dyingByHit, byHit: true);
+
+            Assert.True(nearbyEnemy.Poisons.Poisoned);
+            Assert.Equal(150, nearbyEnemy.Poisons.Strongest(clock.At)!.Value.DamagePerSecond);
+            Assert.NotNull(nearbyEnemy.Poisons.Buff);
+            Assert.Contains(902u, player.Area.ActivePoisonMonsters);
+            Assert.False(farEnemy.Poisons.Poisoned);
+
+            Assert.NotNull(Game.SpreadPoisonRegenerationPresentation(player));
+            Assert.True(Game.SpreadPoisonRegenerationOf(player).Applied);
+            Assert.True(player.Area.Buffs.HasRow(player.Id, SpreadPoisonRegeneration.BuffRow));
+            Assert.True(player.Area.Buffs.HasRow(904, SpreadPoisonRegeneration.BuffRow));
+            Assert.True(Game.PlayerStatValues(player).GetValueOrDefault(Stat.LifeRecoveryPerMinute) >= SpreadPoisonRegeneration.PerMinute);
+
+            // Poison DoT kill path: TickPoisons -> DotKilled -> MonsterKilled(byHit: false) -> SpreadPoisonOnKill.
+            var dotVictim = new SpawnedMonster("dot victim", new(110, 100, 0), 0, 0, 100)
+                { ObjectId = 905, Hostile = true, NoRewards = true, Variety = zombie, Level = 60 };
+            dotVictim.Poisons.Add(clock.At, 250, 2);
+            player.Area.Monsters[905] = dotVictim;
+            player.Area.ActivePoisonMonsters.Add(905);
+
+            var dotSpreadTarget = new SpawnedMonster("dot spread target", new(115, 100, 0), 0, 0, 5000)
+                { ObjectId = 906, Hostile = true, NoRewards = true, Variety = zombie, Level = 60 };
+            player.Area.Monsters[906] = dotSpreadTarget;
+
+            clock.At += 1.0;
+            fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+            await Game.TickPoisons(player);
+
+            Assert.True(dotVictim.Dead);
+            Assert.Equal(0u, dotVictim.Life);
+            Assert.True(dotSpreadTarget.Poisons.Poisoned);
+            Assert.Equal(250, dotSpreadTarget.Poisons.Strongest(clock.At)!.Value.DamagePerSecond);
+            Assert.NotNull(dotSpreadTarget.Poisons.Buff);
+
+            // Expiry presentation clears both player and ally regeneration buffs cleanly.
+            clock.At += 3.0;
+            fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+            Assert.NotNull(Game.SpreadPoisonRegenerationPresentation(player));
+            Assert.False(Game.SpreadPoisonRegenerationOf(player).Applied);
+            Assert.False(player.Area.Buffs.HasRow(player.Id, SpreadPoisonRegeneration.BuffRow));
+            Assert.False(player.Area.Buffs.HasRow(904, SpreadPoisonRegeneration.BuffRow));
+        }
+        finally { Game.AreaUpdateContext.Value = previous; }
+    }
+
+    sealed class TestClock : IPlayerUpdateSchedule
+    {
+        public double At = 1;
+        public double Now(Player player) => At;
+        public Task Wait(int milliseconds, CancellationToken stopping)
+        {
+            stopping.ThrowIfCancellationRequested();
+            At += milliseconds / 1000d;
+            return Task.CompletedTask;
+        }
+    }
 }

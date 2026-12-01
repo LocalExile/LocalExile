@@ -393,6 +393,8 @@ public static partial class Game
 
     static void TransferMarksOnDeathLocked(Player player, SpawnedMonster dead, double now)
     {
+        dead.MarkCastersAtDeath ??= dead.Curses.All.Values.Where(c => c.Mark && c.Until > now)
+            .Select(c => c.Caster).ToHashSet();
         const int radius = 30;
         var at = dead.Walk.Position(now);
         foreach (var mark in dead.Curses.All.Values.Where(c => c.Mark && c.TransferChance > 0 && c.Until > now).ToArray())
@@ -431,7 +433,7 @@ public static partial class Game
 
     static void CursesOnHitLocked(Player player, SpawnedMonster target, ushort sourceSkill, bool spell, double now,
         IReadOnlyDictionary<uint, int>? sourceStats, IReadOnlyDictionary<uint, int> hitStats,
-        bool playerHit, bool ownHit, Random random)
+        bool playerHit, bool ownHit, Random random, bool meleeStrike)
     {
         if (target.Dead || target.Life == 0 || player.Reservations.Secondary) return;
         if (playerHit)
@@ -439,6 +441,10 @@ public static partial class Game
             TemporalChainsOnSuccessfulHitLocked(player, target, now, hitStats,
                 hitStats.GetValueOrDefault(Stat.CurseOnHitPctTemporalChains), random);
             ItemCursesOnHitLocked(player, target, hitStats, now, ownHit, random);
+            if (meleeStrike)
+                ApplyItemCurseLocked(player, target, "Flammability",
+                    hitStats.GetValueOrDefault(Stat.CurseOnMeleeStrikeHitLevelFlammabilityIgnoringCurseLimit),
+                    now, hitStats, ignoresLimit: true);
         }
         if (ownHit) ApplySocketedHitHexesLocked(player, target, now, hitStats, random);
         bool markOnHit = ownHit && !spell && target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique;

@@ -25,6 +25,12 @@ public static class AfflictionRuleset
     public static ushort? TerrainPlugin { get; private set; }
     public static byte? PreloadGroup { get; private set; }
     public static ushort? FogEnvironmentRow { get; private set; }
+    public static ushort? SimulacrumActiveEnvironmentRow { get; private set; }
+    public static ushort? SimulacrumBossEnvironmentRow { get; private set; }
+    public static ushort? StrangeVoiceNpcRow { get; private set; }
+
+    static Dictionary<string, ushort> _startDialogueByAreaId = [];
+    static ushort[] _randomStartDialogueRows = [];
 
     /// <summary>The Rulesets row of <c>AfflictionEndGameRules</c> (row 103 / <c>0x67</c>), sent via S→C <c>0x1f</c> in Simulacrum arenas.</summary>
     public static byte? Row { get; private set; }
@@ -34,9 +40,52 @@ public static class AfflictionRuleset
         EncounterRow = FindRow("Rulesets", "AfflictionEncounterRules");
         TerrainPlugin = AreaTerrainPlugins.IdOf("AfflictionPlugin");
         PreloadGroup = FindRow("PreloadGroups", "Affliction");
-        var environment = ClientTables.TableOrEmpty("Environments").FirstOrDefault(r => r.Text("Id") == "LeagueAfflictionEncounter");
-        FogEnvironmentRow = environment.Table is not null && (uint)environment.Index <= ushort.MaxValue ? (ushort)environment.Index : null;
+        FogEnvironmentRow = FindEnvironmentRow("LeagueAfflictionEncounter");
+        SimulacrumActiveEnvironmentRow = FindEnvironmentRow("LeagueAfflictionTownActive");
+        SimulacrumBossEnvironmentRow = FindEnvironmentRow("LeagueAfflictionTownActiveBoss");
         Row = FindRow("Rulesets", "AfflictionEndGameRules");
+
+        var npcRow = ClientTables.TableOrEmpty("NPCs")
+            .FirstOrDefault(r => r.Text("Id") == "Metadata/NPC/League/Affliction/StrangeVoice");
+        StrangeVoiceNpcRow = npcRow.Table is not null && (uint)npcRow.Index <= ushort.MaxValue ? (ushort)npcRow.Index : null;
+
+        var worldAreas = ClientTables.TableOrEmpty("WorldAreas");
+        var byArea = new Dictionary<string, ushort>(StringComparer.Ordinal);
+        foreach (var r in ClientTables.TableOrEmpty("AfflictionStartDialogue"))
+        {
+            if (r.IntOrNull("WorldAreasKey") is not int areaKey || areaKey < 0 || areaKey >= worldAreas.Count) continue;
+            if (r.IntOrNull("NPCTextAudioKey") is not int audioKey || (uint)audioKey > ushort.MaxValue) continue;
+            if (worldAreas[areaKey].Text("Id") is { Length: > 0 } areaId)
+                byArea.TryAdd(areaId, (ushort)audioKey);
+        }
+        _startDialogueByAreaId = byArea;
+
+        var randomLines = new List<ushort>();
+        foreach (var r in ClientTables.TableOrEmpty("NPCTextAudio"))
+        {
+            if ((uint)r.Index > ushort.MaxValue) continue;
+            if (r.Text("Id") is { } id && id.StartsWith("DeliriumVoiceRandom", StringComparison.Ordinal))
+                randomLines.Add((ushort)r.Index);
+        }
+        _randomStartDialogueRows = [.. randomLines];
+    }
+
+    /// <summary>Returns the <c>NPCTextAudio</c> row for Strange Voice when starting a Delirium Mirror in
+    /// <paramref name="areaId"/>: checks <c>AfflictionStartDialogue</c> first, falling back to <c>DeliriumVoiceRandom*</c>
+    /// for map areas without a bespoke campaign entry.</summary>
+    public static ushort? StartDialogueRow(string areaId, Random rng)
+    {
+        if (!string.IsNullOrEmpty(areaId) && _startDialogueByAreaId.TryGetValue(areaId, out ushort row))
+            return row;
+        return _randomStartDialogueRows.Length > 0
+            ? _randomStartDialogueRows[rng.Next(_randomStartDialogueRows.Length)]
+            : null;
+    }
+
+    static ushort? FindEnvironmentRow(string id)
+    {
+        var env = ClientTables.TableOrEmpty("Environments").FirstOrDefault(r => r.Text("Id") == id);
+        return env.Table is not null && (uint)env.Index <= ushort.MaxValue ? (ushort)env.Index : null;
     }
 
     static byte? FindRow(string table, string id) =>

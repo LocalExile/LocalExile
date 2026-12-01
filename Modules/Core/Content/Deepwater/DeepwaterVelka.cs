@@ -731,11 +731,17 @@ public static partial class DeepwaterVelka
         }
     }
 
+    /// <summary>True while Kishara's Rest boss arena barrier is sealed and the Velka/Cressie encounter is active.</summary>
+    internal static bool IsBossFightActive(DeepwaterRun run) =>
+        Encounters.TryGetValue(run, out var enc) && enc.Arena is { BarrierClosed: true };
+
     static async Task BeginArenaIntro(IModuleContext module, Player player, ArenaState a, double now)
     {
         a.Phase = ArenaPhase.Intro;
         a.IntroEndsAt = now + IntroSeconds;
         await SetFightBarrier(player, a.Barrier, closed: true);
+        await AreaEnvironments.Set(player, DeepwaterConstants.EnvKey, DeepwaterConstants.EnvBossEncounter,
+            DeepwaterConstants.EnvTransitionSeconds, "0x00df Deepwater boss arena environment");
 
         var tpOn = BaseStates(ArenaTeleporterType)?.Set("active", 1);
         var pfIntro = BaseStates(PreFightType)?.Set("active", 2).Set("lantern", 2);
@@ -1392,6 +1398,14 @@ public static partial class DeepwaterVelka
         var members = DeepwaterLoot.Members(player).ToList();
         await SetFightBarrier(player, a.Barrier, closed: false);
         await ClearPoolSplashes(player, a);
+        if (run.Phase != DeepwaterRun.RunPhase.Ended)
+        {
+            ushort restoreEnv = run.CollapseState > 0
+                ? (run.Voyage ? DeepwaterConstants.EnvVoyageEscape : DeepwaterConstants.EnvChartEscape)
+                : (run.Voyage ? DeepwaterConstants.EnvVoyageEncounter : DeepwaterConstants.EnvChartEncounter);
+            await AreaEnvironments.Set(player, DeepwaterConstants.EnvKey, restoreEnv,
+                DeepwaterConstants.EnvTransitionSeconds, "0x00df Deepwater post-boss environment");
+        }
 
         var tpOff = BaseStates(ArenaTeleporterType)?.Set("active", 0);
         var altarOn = BaseStates(DescensionObjectType)?.Set("enabled", 1).Set("visible", 1);
@@ -1534,10 +1548,8 @@ public static partial class DeepwaterVelka
                     || !PlayerWalk.InWalkUpRange(stop, (a.Teleporter.X, a.Teleporter.Y), tpReach)) return true;
                 var to = player.Layout.Near(a.Centre);
                 Interlocked.Increment(ref player.ActionCount);
-                player.Walk.Teleport(to.X, to.Y, AreaTime(player));
-                await global::Game.SendWorldRecord(PlayerOf(player), player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y),
-                    $"0x01b7 Allflame ArenaTeleporter 0x{a.Teleporter.Id:x} -> ({to.X}, {to.Y})");
-                module.Log($"{CharacterName(player)}: used ArenaTeleporter 0x{a.Teleporter.Id:x} -> ({to.X}, {to.Y})");
+                if (await global::Game.FadeTeleportPlayer(player, to, $"Allflame ArenaTeleporter 0x{a.Teleporter.Id:x}"))
+                    module.Log($"{CharacterName(player)}: used ArenaTeleporter 0x{a.Teleporter.Id:x} -> ({to.X}, {to.Y})");
             }
             finally { await End(action); }
             return true;

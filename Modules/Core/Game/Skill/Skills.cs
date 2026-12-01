@@ -162,7 +162,8 @@ public static partial class Game
         // of them from network stats: quivers need a bow's 9 in the main hand, and without is_dual_wielding it held 1,
         // which greyed out Shield Charge beside a one-handed weapon (13-items.md "Client weapon-type stats").
         var mainHand = ActiveMainHand(player);
-        int mainType = WeaponTypeStats.Of(mainHand?.Type?.Class), offType = WeaponTypeStats.Of(ActiveOffHand(player)?.Type?.Class);
+        int mainType = WeaponTypeStats.Of(mainHand?.Type?.Class);
+        int offType = WeaponTypeStats.Of(OffHandForAttack(mainHand, ActiveOffHand(player), ItemsFor(player))?.Type?.Class);
         if (Stat.MainHandWeaponType is var mainTypeKey) stats.TryAdd(mainTypeKey, mainType);
         if (Stat.OffHandWeaponType is var offTypeKey) stats.TryAdd(offTypeKey, offType);
         if (Stat.IsDualWielding is var dualKey)
@@ -1592,8 +1593,8 @@ public static partial class Game
         var main = ActiveMainHand(player);
         if (IsSwordstorm(effectId))
         {
-            var off = ActiveOffHand(player);
-            return WeaponIn(player, main) is { Melee: true } && WeaponIn(player, off) is { Melee: true }
+            var off = OffHandForAttack(main, ActiveOffHand(player), ItemsFor(player));
+            return WeaponIn(player, main) is { Melee: true } && OffhandWeaponFor(player) is { Melee: true }
                 && Fits(main, null) && Fits(off, null) ? null : "Swordstorm requires dual wielding melee weapons";
         }
         if (effectId == "Eviscerate" && ActiveOffHand(player)?.Type?.Class != "Shield")

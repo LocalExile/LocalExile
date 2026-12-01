@@ -195,6 +195,7 @@ public sealed class ItemDrops
         long GemPoolRevision,
         Pools Pools,
         List<ItemCatalog.BaseType> Cards,
+        List<ItemCatalog.BaseType> GenericCards,
         Dictionary<string, double> CardWeights,
         List<ItemCatalog.BaseType> Scarabs,
         Dictionary<string, double> ScarabWeights,
@@ -260,7 +261,11 @@ public sealed class ItemDrops
         long gemRev)
     {
         var pools = Build(catalog, folder, hardMode, league, dropData);
-        var cards = LoadCards(catalog);
+        var disabledCards = DisabledCardRows();
+        var cards = LoadCards(catalog, disabledCards);
+        var sourceExclusiveCards = GetCardAreaIndex(dropData).SourceExclusiveCards;
+        List<ItemCatalog.BaseType> genericCards = [.. cards.Where(t => !t.Tags.Contains("boss_drop_card")
+            && !sourceExclusiveCards.Contains(t.Id) && !sourceExclusiveCards.Contains(t.Name))];
         var cardWeights = PublishedWeights(dropData, "card");
         var scarabWeights = PublishedWeights(dropData, "scarab");
         var scarabs = LoadScarabs(catalog, folder);
@@ -299,7 +304,8 @@ public sealed class ItemDrops
                     if (ResolveBase(entry.ItemId) is { } gm) gemOverlays.Add(new(entry, gm, null));
                     break;
                 case DropPoolCategory.DivinationCard:
-                    if (ResolveBase(entry.ItemId) is { } cd) cardOverlays.Add(new(entry, cd, null));
+                    if (ResolveBase(entry.ItemId) is { } cd && !disabledCards.Contains(cd.Row))
+                        cardOverlays.Add(new(entry, cd, null));
                     break;
                 case DropPoolCategory.Scarab:
                     if (ResolveBase(entry.ItemId) is { } sc) scarabOverlays.Add(new(entry, sc, null));
@@ -338,7 +344,7 @@ public sealed class ItemDrops
         long stamp = Interlocked.Increment(ref _stateBuildCount);
         return new PoolState(
             stamp, dropData, dropOverlayRev, itemRev, uniqueRev, uniqueWeightRev, gemRev,
-            pools, cards, cardWeights, scarabs, scarabWeights, uniqueIndex,
+            pools, cards, genericCards, cardWeights, scarabs, scarabWeights, uniqueIndex,
             currencyOverlays, equipmentOverlays, flaskOverlays, tinctureOverlays, gemOverlays,
             cardOverlays, scarabOverlays, uniqueOverlays, bossOverlays, generalOverlays, uniqueOverlaysByName);
 
@@ -395,11 +401,16 @@ public sealed class ItemDrops
 
     public sealed record Drop(Item Item, ItemCatalog.BaseType Type);
 
-    static List<ItemCatalog.BaseType> LoadCards(ItemCatalog catalog)
+    static HashSet<int> DisabledCardRows() => !ClientTables.Has("CurrencyItems") ? []
+        : [.. ClientTables.Table("CurrencyItems")
+            .Where(row => string.Equals(row.Text("Description"), "Disabled", StringComparison.OrdinalIgnoreCase))
+            .Select(row => row.IntOrNull("BaseItemTypesKey")).OfType<int>()];
+
+    static List<ItemCatalog.BaseType> LoadCards(ItemCatalog catalog, HashSet<int> disabledCards)
     {
         var list = new List<ItemCatalog.BaseType>();
         foreach (var t in catalog.All)
-            if (t.Class == "DivinationCard" && t.Supported && !string.IsNullOrEmpty(t.Name)) list.Add(t);
+            if (t.Class == "DivinationCard" && t.Supported && !string.IsNullOrEmpty(t.Name) && !disabledCards.Contains(t.Row)) list.Add(t);
         return list;
     }
 
@@ -526,7 +537,8 @@ public sealed class ItemDrops
                 static bool InSet(HashSet<string> set, ItemCatalog.BaseType t) => set.Contains(t.Name) || set.Contains(t.Id);
                 var pool = state.Cards.Where(t => Allowed(t, level) && (
                     areaAllowed is not null && InSet(areaAllowed, t)
-                    || !InSet(index.MapExclusiveCards, t) && !InSet(index.SourceExclusiveCards, t))).ToList();
+                    || !t.Tags.Contains("boss_drop_card") && !InSet(index.MapExclusiveCards, t)
+                        && !InSet(index.SourceExclusiveCards, t))).ToList();
                 var overlayCards = MatchingOverlays(state.CardOverlays, level, ctx);
                 if (pool.Count > 0 || overlayCards.Count > 0)
                     return PickCategory(state, pool, "card", level, rng, factors, overlayCards) is { } picked
@@ -545,7 +557,7 @@ public sealed class ItemDrops
         var state = CurrentState();
         var ctx = NormalizeContext(context, DropSourceMask.MonsterKill);
         var overlayCards = MatchingOverlays(state.CardOverlays, level, ctx);
-        return PickCategory(state, state.Cards, "card", level, rng, factors, overlayCards) is { } picked
+        return PickCategory(state, state.GenericCards, "card", level, rng, factors, overlayCards) is { } picked
             ? new Drop(ItemCatalog.Create(picked.Type) with { StackSize = ClampStack(picked.Type, picked.StackSize) }, picked.Type)
             : null;
     }
@@ -1344,8 +1356,7 @@ public sealed class ItemDrops
         return result;
     }
 
-    /// <summary>The King in the Mists' guaranteed unique, then its support gems and card. Corpse items (the 50% roll)
-    /// are not modelled yet: the item system has no itemised-corpse consumer.</summary>
+    /// <summary>The King in the Mists' guaranteed unique, support gems and card.</summary>
     public IReadOnlyList<Drop> KingInMists(int level, Random rng)
     {
         var drops = new List<Drop>();
@@ -1399,7 +1410,13 @@ public sealed class ItemDrops
 
     public Drop? Map(int monsterLevel, MonsterRarity monster, int mapTier, Random rng, int voidstones,
         double chanceFactor, int tierUpgradePermillage, int increasedRarity, bool corruptEightMods,
-        int nightmareChancePermyriad = 0)
+        int nightmareChancePermyriad = 0) =>
+        Map(monsterLevel, monster, mapTier, rng, voidstones, chanceFactor, tierUpgradePermillage, increasedRarity,
+            corruptEightMods, nightmareChancePermyriad, elevatedRegion: null);
+
+    public Drop? Map(int monsterLevel, MonsterRarity monster, int mapTier, Random rng, int voidstones,
+        double chanceFactor, int tierUpgradePermillage, int increasedRarity, bool corruptEightMods,
+        int nightmareChancePermyriad, bool? elevatedRegion)
     {
         if (maps is null || (mapTier <= 0 && monsterLevel < MinCampaignMapDropLevel())) return null;
         double chance = monster switch { MonsterRarity.Normal => 0.004, MonsterRarity.Magic => 0.012, MonsterRarity.Rare => 0.05, _ => 0.20 };
@@ -1408,7 +1425,8 @@ public sealed class ItemDrops
         if (chance <= 0 || rng.NextDouble() >= chance) return null;
         int stones = Math.Clamp(voidstones, 0, 4);
         int tier = Math.Clamp(mapTier > 0 ? mapTier : 1, 1, 16);
-        int totalUpgrade = Math.Max(0, tierUpgradePermillage) + stones * 250;
+        int stoneUpgrade = elevatedRegion is bool elevated ? (elevated ? 1000 : 0) : stones * 250;
+        int totalUpgrade = Math.Max(0, tierUpgradePermillage) + stoneUpgrade;
         if (totalUpgrade > 0 && mapTier > 0 && tier < 16)
         {
             if (totalUpgrade <= 1000)
@@ -1425,9 +1443,8 @@ public sealed class ItemDrops
                     tier = Math.Min(16, tier + 1);
             }
         }
-        // Socketed Voidstones elevate Atlas quadrants to T16 and convert found maps below tier 16 to gold
-        // proportionally (25%/50%/75% for 1–3 stones, 100% at 4 stones).
-        if (stones > 0 && tier < 16 && (stones >= 4 || rng.NextDouble() < stones / 4.0))
+        // An explicit area region controls conversion; callers without area context retain their original roll.
+        if (tier < 16 && (elevatedRegion ?? (stones > 0 && (stones >= 4 || rng.NextDouble() < stones / 4.0))))
             return Gold(monsterLevel, monster, rng);
         // Tier 16 map drops with socketed Voidstones can become Nightmare (Tier 17) maps (0.4% per Voidstone = 40 permyriad each).
         if (tier == 16 && stones > 0 && mapTier >= 16)

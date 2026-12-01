@@ -33,6 +33,61 @@ public sealed class DropDataTests
         // Oshabi's guaranteed unique: Forbidden Shako's share of the one pick.
         Assert.Equal(0.50, drops.BossItems[("Metadata/Monsters/LeagueHarvest/Oshabi/OshabiBoss", "Forbidden Shako")].Chance);
         Assert.Equal("3.27.0", drops.ItemWeights[("card", "Metadata/Items/DivinationCards/DivinationCardRainOfChaos")].Patch);
+
+        CheckDisabledCardOverlays();
+    }
+
+    static void CheckDisabledCardOverlays()
+    {
+        const string prefix = "Metadata/Items/DivinationCards/DivinationCard";
+        string[] disabled = [prefix + "BrokenPromises", prefix + "ParasiticPassengers", prefix + "MagnumOpus"];
+        string enabled = prefix + "RainOfChaos";
+        var provider = new DropDataProvider();
+        GameDataDrops.Reload(GameData.Store!, provider);
+        using var overlay = provider.RegisterOverlays(nameof(CheckDisabledCardOverlays),
+            disabled.Select(id => new DropPoolEntry(DropPoolCategory.DivinationCard, id, 100)
+            {
+                Sources = DropSourceMask.MonsterKill | DropSourceMask.Strongbox,
+            }));
+        var drops = new ItemDrops(Program.Items, dropData: provider);
+        var weights = new DropWeights();
+        foreach (var item in Program.Items.All.Where(item => item.Class == "DivinationCard"))
+            weights.Items[item.Id] = 0;
+        foreach (string id in disabled) weights.Items[id] = 1;
+
+        var random = new Random(1);
+        Assert.Null(drops.Card(random, 83, weights, DropContext.MonsterKill(MonsterRarity.Normal)));
+        Assert.Null(drops.Card(random, 83, weights, DropContext.Strongbox()));
+
+        weights.Items[enabled] = 1;
+        Assert.Equal(enabled, drops.Card(random, 83, weights, DropContext.Strongbox())?.Type.Id);
+    }
+
+    static void CheckBossExclusiveCards()
+    {
+        const string card = "Metadata/Items/DivinationCards/DivinationCardTheAspirant";
+        const string ordinary = "Metadata/Items/DivinationCards/DivinationCardRainOfChaos";
+        const string boss = "Metadata/Monsters/LeagueHarvest/Oshabi/OshabiBoss";
+        var provider = new DropDataProvider();
+        GameDataDrops.Reload(GameData.Store!, provider);
+        var drops = new ItemDrops(Program.Items, dropData: provider);
+        var weights = new DropWeights();
+        foreach (var item in Program.Items.All.Where(item => item.Class == "DivinationCard"))
+            weights.Items[item.Id] = 0;
+        weights.Items[card] = 1;
+
+        var random = new Random(1);
+        Assert.Null(drops.Card(random, 83, weights));
+        Assert.Null(drops.Card(random, 83, weights, DropContext.Strongbox()));
+
+        weights.Items[ordinary] = 1;
+        Assert.Equal(ordinary, drops.Card(random, 83, weights)?.Type.Id);
+        Assert.Contains(drops.BossDrops(boss, 83, new LowestRoll()), drop => drop.Type.Id == card);
+    }
+
+    sealed class LowestRoll : Random
+    {
+        public override double NextDouble() => 0;
     }
 
     [Fact]
@@ -122,5 +177,7 @@ public sealed class DropDataTests
 
         // MavenBrainBoss's pool resolves Doppelgänger Guise with its exact umlaut spelling.
         Assert.True(provider.Current.BossItems.ContainsKey(("Metadata/Monsters/MavenBoss/MavenBrainBoss", "Doppelgänger Guise")));
+
+        CheckBossExclusiveCards();
     }
 }

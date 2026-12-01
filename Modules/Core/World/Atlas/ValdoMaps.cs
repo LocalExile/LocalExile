@@ -136,6 +136,8 @@ public static class ValdoMaps
         uint source = PlayerInventories.InventoryId(row), cursor = PlayerInventories.InventoryId(PlayerInventories.Cursor);
         await modPlayer.Send(InstanceItems.InventoryChange(source, items.NextRevision(row), [item.Id],
             consumed.Left is { } left ? [left] : []), $"0x00bf inventory {source}: Valdo's Puzzle Box {item.Id} consumed");
+        await modPlayer.Send(InstanceItems.ItemUsed(item.Item.TypeHash, source, item.Id),
+            $"0x0263 Valdo's Puzzle Box {item.Id} used");
         await modPlayer.Send(InstanceItems.InventoryChange(cursor, items.NextRevision(PlayerInventories.Cursor), [], [held]),
             $"0x00bf cursor ({cursor}): Valdo Map {held.Id} ({outcome.Reward})");
         var mods = ItemsFor(player).Mods;
@@ -390,12 +392,21 @@ public static class ValdoMaps
             oldId = chest.Id;
             chest.Id = player.TakeObjectId();
         }
+        var targetInstance = player.Instance;
+        var targetArea = player.Area;
         await SendWorldRecord(player, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, 0, 1),
             $"0x02bc Singular Reliquary 0x{oldId:x} opens");
-        await SendWorldRemoval(player, oldId, null);
-        if (QuestObjectTypes.Find(ChestBasePath) is { } info)
-            await SendChest(player, info, chest, spawned: 1, "opened");
-        await DropReward(player, chest);
+        await AreaDelay(player, 0.8);
+        bool stillHere = CurrentGameWork && !player.Closed && !player.LeavingArea
+            && ReferenceEquals(player.Instance, targetInstance) && ReferenceEquals(player.Area, targetArea);
+        if (stillHere)
+        {
+            await SendWorldRemoval(player, oldId, null);
+            if (QuestObjectTypes.Find(ChestBasePath) is { } info)
+                await SendChest(player, info, chest, spawned: 1, "opened");
+        }
+        if (ReferenceEquals(player.Instance, targetInstance))
+            await DropReward(player, chest);
         return true;
     }
 

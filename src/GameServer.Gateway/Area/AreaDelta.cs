@@ -12,6 +12,8 @@ public sealed class AreaDelta(GameArea area)
         World,
         Create,
         Remove,
+        /// <summary>A private NPC Talk which a newer direct Talk may supersede before its frame is written.</summary>
+        NpcTalk,
     }
 
     /// <param name="Entity">The object the record is about (0 for a message).</param>

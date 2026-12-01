@@ -516,9 +516,11 @@ public static partial class Game
         var gem = GemSkillEffects(player).FirstOrDefault(g => skillId is ushort id ? g.Id == id : g.Effect == effect);
         if (gem.Name is null || gem.Effect != effect) return null;
         int type = SkillsFor(player).CooldownBypassType(effect, gem.Level);
+        string? effectId = SkillsFor(player).EffectId(effect);
         bool power = GolemStat(SupportedSkill(player, gem.Id).Stats, CooldownBypass.PowerOverride) != 0
-            || CooldownBypass.FlickerVigilantOverride(SkillsFor(player).EffectId(effect), type)
-                && GolemStat(CharacterPlayerStats(player), CooldownBypass.FlickerVigilantPowerOverride) != 0;
+            || CooldownBypass.FlickerVigilantOverride(effectId, type)
+                && GolemStat(CharacterPlayerStats(player), CooldownBypass.FlickerVigilantPowerOverride) != 0
+            || effectId == "ColdSnap" && GolemStat(CharacterPlayerStats(player), Stat.ColdSnapUsesAndGainsPowerChargesInsteadOfFrenzy) != 0;
         return CooldownBypass.Charge(type, power);
     }
 

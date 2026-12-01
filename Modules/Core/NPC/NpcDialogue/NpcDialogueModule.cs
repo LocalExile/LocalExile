@@ -24,8 +24,11 @@ public sealed class NpcDialogueModule : IModule
                 await world.NpcClose("0x0084 close NPC dialogue for Menagerie travel");
                 if (!talk.Player.Character.LeagueQuestFlags.Contains(Quests.League.MenagerieUnlocked))
                     await talk.ModPlayer.Tell("You must complete Einhar's quests to unlock the Menagerie.");
-                else
-                    await world.TravelTo(WaypointCatalog.MenagerieHub, $"{talk.Npc}: {talk.Option}");
+                else if (AreaTransitionCatalog.HashOf(WaypointCatalog.MenagerieHub) is { } menagerieHash)
+                    await world.TravelToAsync(new PendingTransfer(menagerieHash, 0, false, AtSpawn: true)
+                    {
+                        TransitionType = InstanceTransfer.TransitionTownPortal,
+                    }, $"{talk.Npc}: {talk.Option}");
                 return true;
             case "QuestReward" when talk.RewardOffer is { } offer && await world.NpcOfferReward(offer):
                 return true;
@@ -54,7 +57,7 @@ public sealed class NpcDialogueModule : IModule
                 await talk.ModPlayer.Send(InstanceWaypoints.OpenUi(InstanceWaypoints.AtlasUi, 1), "0x007b open the Atlas passive tree (respec)");
                 return true;
             // Nessa's Identify Items (script: triggerer.IdentifyItems(), then the IdentifyAll sound): every unidentified item
-            // in the main inventory, free. The sound effect is not sent (its message is not mapped).
+            // in the main inventory, free. Emits S→C 0x01c9 PlaySoundEffect (SoundEffects row 704 IdentifyAll) in Npcs.cs.
             case "IdentifyItems":
                 await world.NpcIdentifyItems();
                 return true;

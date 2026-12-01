@@ -408,6 +408,9 @@ public sealed class BreachFortress
             if (!state.ObjectsCreated) await PresentObjects(player, state);
             await EnsureFortressAiliths(player, state);
             SyncBlockers(player, state);
+            if (state.EnvironmentOn && EnvRow is { } env)
+                AreaEnvironments.EnsureState(player, "breach", (env, (float)EnvSeconds));
+            await AreaEnvironments.Sync(player, "0x00df Fortress environment sync on entry");
             await SendFortressRulesetUpdate([player], state);
             if (state.Phase == PhaseEscaping)
             {
@@ -587,7 +590,7 @@ public sealed class BreachFortress
         var members = Members(player);
         if (!state.EnvironmentOn && EnvRow is { } env)
         {
-            await Broadcast(members, InstanceEnvironments.Data((env, EnvSeconds)), "0x00df Fortress environment override");
+            await AreaEnvironments.Set(player, "breach", env, (float)EnvSeconds, "0x00df Fortress environment override");
             state.EnvironmentOn = true;
         }
 
@@ -888,7 +891,7 @@ public sealed class BreachFortress
                         "0x0163 Hive Fortress escape timer cleared");
                     if (state.EnvironmentOn)
                     {
-                        await Broadcast(members, InstanceEnvironments.Data(), "0x00df Fortress environment override cleared");
+                        await AreaEnvironments.Clear(runner, "breach", -1.0f, "0x00df Fortress environment override cleared");
                         state.EnvironmentOn = false;
                     }
                     if (state.WholeArea)
@@ -998,7 +1001,7 @@ public sealed class BreachFortress
         }
         if (state.EnvironmentOn)
         {
-            await Broadcast(members, InstanceEnvironments.Data(), "0x00df Fortress environment override cleared");
+            await AreaEnvironments.Clear(runner, "breach", -1.0f, "0x00df Fortress environment override cleared");
             state.EnvironmentOn = false;
         }
         await BreachHive.ClearMonsters(runner, state.Monsters, state.AllMonsterIds);
@@ -1461,7 +1464,6 @@ public sealed class BreachFortress
 
     static readonly (int, int)[] Steps = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 
-    /// <summary>The escape's burning pulse on every player still inside the Fortress.</summary>
     /// <summary>The escape pulse's art over the whole Fortress: at the core, on every player inside, and at random walkable
     /// cells the core reaches inside the Fortress.</summary>
     async Task ShowEscapeBlasts(Player runner, List<Player> members, FortressState state, double now)

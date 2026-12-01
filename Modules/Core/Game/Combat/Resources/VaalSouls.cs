@@ -138,8 +138,8 @@ public static partial class Game
         if (stats.GetValueOrDefault(Stat.ChanceToGainVaalSoulOnKillPct) is int chance and > 0
             && GameServer.Core.World.RandomRolls.Chance(chance, 100, AreaRng(player)))
             player.VaalSouls.Gain();
-        if (player.Rampage.Current.Active
-            && stats.GetValueOrDefault(Stat.GainAnAdditionalVaalSoulOnKillIfHaveRampagedRecently) != 0)
+        if (stats.GetValueOrDefault(Stat.GainAnAdditionalVaalSoulOnKillIfHaveRampagedRecently) != 0
+            && player.RecentEvents.Happened(RampagedRecently, now))
             player.VaalSouls.Gain();
         return true;
     }
@@ -147,6 +147,29 @@ public static partial class Game
     static bool SoulGainPreventedByStats(IReadOnlyDictionary<uint, int> stats) =>
         stats.GetValueOrDefault(Stat.HasSoulGainPrevention) != 0
         || stats.GetValueOrDefault(Stat.CannotGainSouls) != 0 || stats.GetValueOrDefault(Stat.VirtualCannotGainSouls) != 0;
+
+    const string RampagedRecently = "rampaged";
+
+    static void HarvestVaalSoulsAtLifeThresholdLocked(Player player, SpawnedMonster monster, uint before, uint after)
+    {
+        if (!monster.Hostile || monster.MaxLife == 0 || !player.VaalSouls.CanGain) return;
+        int count = monster.Effects[Stat.GainXVaalSoulsAt2PctLifeThresholds];
+        if (count <= 0 || monster.Effects[Stat.DisableVaalSoulGainAt2PctLifeThresholds] != 0) return;
+        ulong maxLife = monster.MaxLife;
+        ulong Threshold(uint life) => (maxLife - Math.Min(maxLife, (ulong)life)) * 50 / maxLife;
+        if (Threshold(after) <= Threshold(before)) return;
+        double now = ProjectileWorldTime(player);
+        if (now < monster.NextLifeThresholdSoulAt || player.Closed || player.LeavingArea || player.VaalSoulsRetired
+            || player.Paused || player.PlayerLife == 0 || InTown(player) || VaalImmortalCallActive(player, now)
+            || player.VaalPreventionUntil > VaalResourceTime(player)) return;
+        var stats = CharacterPlayerStats(player);
+        if (SoulGainPreventedByStats(stats)
+            || stats.GetValueOrDefault(Stat.DisableVaalSoulGainAt2PctLifeThresholds) != 0) return;
+        if (!player.VaalSouls.Gain()) return;
+        for (int i = 1; i < count && player.VaalSouls.Gain(); i++) { }
+        monster.NextLifeThresholdSoulAt = now + 1;
+        QueueVaalSoulPresentationLocked(player, "Vaal souls from enemy life lost");
+    }
 
     sealed class HitSoulCooldown { public double NextAt = double.NegativeInfinity; }
     static readonly RuleTable<Player, HitSoulCooldown> HitSoulCooldowns = new();

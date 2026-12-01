@@ -202,6 +202,8 @@ public sealed partial class MercenaryModule
         await ForgetBattleStandards(player, spots);
         var banners = hideoutBanners.GetValue(player, _ => []);
         lock (banners) banners.Clear();
+        var standards = townStandards.GetValue(player, _ => []);
+        lock (standards) standards.Clear();
         if (spots.Count == 0) return;
         var hideout = HideoutCatalog.Hideouts.FirstOrDefault(h => h.AreaId == player.Layout.Id);
         var map = loadoutNpcs.GetOrCreateValue(player);
@@ -213,7 +215,8 @@ public sealed partial class MercenaryModule
             {
                 var at = player.Layout.Near(spots[merc.Key]);
                 await SpawnTownMercenaryOne(player, merc, kind, build, allied, at, map);
-                await SpawnBattleStandard(player, merc.Key, StandardCell(at));
+                if (await SpawnBattleStandard(player, merc.Key, StandardCell(at)) is uint stdId)
+                    lock (standards) standards[stdId] = merc.Key;
                 continue;
             }
             // A hideout's banner is its MercenaryBanner decoration, moved in the editor like the stash; its Mercenary stands in front.
@@ -227,6 +230,9 @@ public sealed partial class MercenaryModule
 
     /// <summary>The hideout banners this player's entry created, by object id: the Mercenary key standing at each.</summary>
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, Dictionary<uint, byte>> hideoutBanners = new();
+
+    /// <summary>The town battle standards this player's entry created, by object id: the Mercenary key standing at each.</summary>
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, Dictionary<uint, byte>> townStandards = new();
 
     static string BannerEditorKey(byte key) => $"mercenary-banner-{key + 1}";
 
@@ -293,16 +299,17 @@ public sealed partial class MercenaryModule
     /// carrying MercBanner_0N.ao) straight behind it, facing the same way.
     /// The art goes on a PermanentServerEffect: the decoration's own HideoutDoodad object closes a town client with
     /// "Number of shared states is different on client and server" (live 2026-11-29, The Forest Encampment).</summary>
-    async Task SpawnBattleStandard(Player player, byte key, (int X, int Y) cell)
+    async Task<uint?> SpawnBattleStandard(Player player, byte key, (int X, int Y) cell)
     {
         var banner = HideoutCatalog.Hideouts.FirstOrDefault()?.Doodads.FirstOrDefault(d => d.Name == HideoutBanners[key]);
-        if (banner is null || HideoutCatalog.DoodadByHash(banner.Hash) is not (_, { Length: > 0 } models)) return;
+        if (banner is null || HideoutCatalog.DoodadByHash(banner.Hash) is not (_, { Length: > 0 } models)) return null;
         var (x, y) = cell;
         uint id = player.TakeObjectId();
         var blob = new EffectObject(x, y, models[0]) { Flags0 = EffectObject.FixedRotation }.Blob();
         await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
             $"0x02bb mercenary battle standard 0x{id:x} (key {key}, {models[0]}) at ({x}, {y})");
         await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 mercenary battle standard 0x{id:x} enters wake zone");
+        return id;
     }
     // A town Mercenary is spawned at rotation 0, which faces grid −y (Positioned's atan2(dx, −dy)): straight behind it is +y.
     static (int X, int Y) StandardCell((int X, int Y) at) => (at.X, at.Y + 3);
@@ -434,10 +441,51 @@ public sealed partial class MercenaryModule
             player.MinionOrigins.TryRemove(entityId, out _);
             RemoveEntitySync(player, entityId);
             lock (player.Npcs) player.Npcs.Remove(entityId);
+            if (player.TalkingTo == entityId)
+            {
+                player.TalkingTo = 0;
+                player.InNpcTalk = false;
+                await Send(player, InstanceNpcs.Talk(0), $"0x0084 close dialogue for dismissed mercenary 0x{entityId:x}");
+            }
             if (miIdx >= 0)
                 await SendWorldRecord(player, entityId, InstanceEntities.HideMinimapIcon(entityId, (byte)miIdx),
                     $"0x02bc hide mercenary npc 0x{entityId:x} minimap icon (key {key})");
             await SendWorldRemoval(player, entityId, $"0x02bd remove mercenary npc 0x{entityId:x} (key {key})");
+        }
+    }
+
+    async Task DespawnBannerForKey(Player player, byte key)
+    {
+        if (hideoutBanners.TryGetValue(player, out var banners))
+        {
+            List<uint> removeBanners = [];
+            lock (banners)
+            {
+                foreach (var (id, k) in banners)
+                    if (k == key) removeBanners.Add(id);
+                foreach (uint id in removeBanners) banners.Remove(id);
+            }
+            foreach (uint id in removeBanners)
+            {
+                foreach (var member in player.Frames.Players().Append(player).Distinct())
+                {
+                    member.RemoveBlocker(id);
+                    member.HideoutEditor.Unregister(id);
+                }
+                await SendWorldRemoval(player, id, $"0x02bd remove dismissed mercenary hideout banner 0x{id:x} (key {key})");
+            }
+        }
+        if (townStandards.TryGetValue(player, out var standards))
+        {
+            List<uint> removeStandards = [];
+            lock (standards)
+            {
+                foreach (var (id, k) in standards)
+                    if (k == key) removeStandards.Add(id);
+                foreach (uint id in removeStandards) standards.Remove(id);
+            }
+            foreach (uint id in removeStandards)
+                await SendWorldRemoval(player, id, $"0x02bd remove dismissed mercenary battle standard 0x{id:x} (key {key})");
         }
     }
 
@@ -561,6 +609,12 @@ public sealed partial class MercenaryModule
         if (remainingGold is uint gold)
             await Send(player, InstanceEntities.Gold(gold), $"0x026e gold {gold} after reviving mercenary key {key}");
         await Send(player, InstanceMercenaries.AreaSetAlive(key), $"0x02c9 ruleset 0xa2 sub 2 revive key {key}");
+        if (!IsTownOrHideout(player))
+        {
+            var roster = LoadRoster(player);
+            if (EffectiveInvitedKey(player, roster) == key)
+                await SpawnActiveCompanionIfEligible(player, roster);
+        }
         return true;
     }
 
@@ -589,6 +643,7 @@ public sealed partial class MercenaryModule
         if (wasInvited)
             await DespawnCompanion(player);
         await DespawnLoadoutNpcForKey(player, key);
+        await DespawnBannerForKey(player, key);
 
         if (invRow is byte rRow && clearedIds.Count > 0)
         {
