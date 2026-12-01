@@ -4,7 +4,7 @@ namespace GameServer.Gateway.Tests;
 
 public sealed class AutomationTests
 {
-    sealed class ManualClock(double start) : IPlayerUpdateSchedule
+    internal sealed class ManualClock(double start) : IPlayerUpdateSchedule
     {
         readonly TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public double At = start;

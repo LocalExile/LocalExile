@@ -415,7 +415,16 @@ public static partial class Game
         var playerStats = AreaPlayerStats(player);
         int Player(uint key) => playerStats.GetValueOrDefault(key);
         double castSeconds = WarcryCastSeconds(player, effect, playerStats, own);
-        double until = AreaTime(player) + castSeconds;
+        double started = AreaTime(player);
+        double until = started + castSeconds;
+        Task? releaseFrame = null;
+        if (!triggered && skillId != 0 && player.Connection.LockstepFrame is not null)
+        {
+            // A buffered attack takes its exertions when admitted. Hold it to the frame that grants them:
+            // a fractional deadline lets Lockstep admit the attack in the preceding frame.
+            player.LockstepBusyUntil = Math.Max(player.LockstepBusyUntil, started + AreaDelayFrames(castSeconds) * FrameSeconds);
+            releaseFrame = AreaDelay(player, castSeconds);
+        }
         int epoch = player.ProjectileEpoch;
         var bonespire = !triggered && skillId != 0 && Own(Stat.SupportTriggerSeizeTheFleshOnWarcryChancePct) > 0
             ? SupportedSkill(player, skillId) : null;
@@ -427,7 +436,10 @@ public static partial class Game
         _ = AreaFrames.Start(async () =>
         {
             // A triggered warcry has no cast windup. Ordinary casts still release on the area clock.
-            while (!triggered && !player.Closed && AreaTime(player) < until) await AreaDelay(player, 0.016);
+            if (releaseFrame is not null)
+                await releaseFrame;
+            else
+                while (!triggered && !player.Closed && AreaTime(player) < until) await AreaDelay(player, 0.016);
             if (!player.ProjectileActive(epoch) || player.PlayerLife == 0) return;
             int Combined(uint key) => ActorScale.Saturate((long)Player(key) + Own(key));
             double taunt = TauntSeconds(Combined);
