@@ -2268,8 +2268,8 @@ public static partial class Game
                 using (ProjectileMutation(player, advance: false))
                     TryTriggerTawhoasChosenLocked(player, skillId, from, to, targetId, ProjectileWorldTime(player));
             PhaseRunOnSkillUse(player, skillId);
+            WitheringStepOnSkillUse(player, skillId);
         }
-        if (gem.Name is not null) WitheringStepOnSkillUse(player, skillId);
         var distiller = !locationInstant && gem.Name is not null
             ? await ConsumeMasterDistillerAsync(player,
                 channelled: SkillsFor(player).IsChannelled(gem.Effect) && !IsTotemSkill(player, skillId),
