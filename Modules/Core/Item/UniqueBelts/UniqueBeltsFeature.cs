@@ -17,7 +17,8 @@ static class UniqueBeltsFeature
     const ushort EnergyShieldAuraBuffRow = 92;   // monster_aura_energy_shield ("Energy Shield Aura", of Discipline)
     const ushort EnergyShieldBubbleBuffRow = 93; // monster_aura_energy_shield_bubble (of Arcane Energy)
     const ushort LifeRegenAuraBuffRow = 90;      // monster_aura_life_regen ("Life Regen Aura", of Recovery)
-    const ushort MoltenShellBuffRow = 114;       // molten_shell_damage_absorption ("Molten Shell", Magma Barrier)
+    const ushort MagmaBarrierBuffRow = 2005;     // archnemesis_bubble_shield (Magma Barrier / FlameBubbleDaemon_)
+    const ushort MagmaBarrierVisualRow = 2034;   // ancestral_molten_totem_shield (MoltenDestroyer/shield.epk)
     const ushort BenevolentAuraBuffRow = 135;    // monster_aura_cannot_die (Benevolent Guardian aura visual)
     const ushort HinderAuraSourceBuffRow = 1521; // generic_buff_aura (BuffTemplates 382 MonsterModHinderAura)
     const ushort HinderAuraVisualRow = 1725;     // archnemesis_oppressor (aura_oppressor.epk)
@@ -485,8 +486,8 @@ static class UniqueBeltsFeature
         SyncSingleBuff(DroughtAuraBuffRow, null, auraSource: true, visual: null,
             state.DroughtUntil, ref state.ShownDroughtUntil);
 
-        // Magma Barrier ("of the Barrier"): Molten Shell shield visual + top-left icon (row 114).
-        SyncSingleBuff(MoltenShellBuffRow, null, auraSource: false, visual: null,
+        // Magma Barrier ("of the Barrier"): Molten Barrier shield visual (archnemesis_bubble_shield + molten shield EPK).
+        SyncSingleBuff(MagmaBarrierBuffRow, null, auraSource: false, visual: MagmaBarrierVisualRow,
             state.MagmaBarrierUntil, ref state.ShownMagmaBarrierUntil);
 
         // Arcane Buffer ("of Arcane Energy"): Energy Shield bubble around character + icon (row 93).
