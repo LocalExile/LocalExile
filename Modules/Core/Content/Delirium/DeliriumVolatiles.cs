@@ -687,7 +687,7 @@ public static class DeliriumVolatiles
         }
 
         RemoveEntity(player, core.Id);
-        await SendWorldRemoval(player, core.Id, $"0x02bd AfflictionVolatile 0x{core.Id:x} removed");
+        RemoveAfterDelay(player, core.Id, 0.75, $"0x02bd AfflictionVolatile 0x{core.Id:x} removed after detonation");
         lock (state) state.Volatiles.Cores.Remove(core);
     }
 

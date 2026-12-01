@@ -340,7 +340,7 @@ public static partial class Game
             try
             {
                 await Send(player, InstanceMapDevice.Portals(0, [new(id, 0)]), null);
-                await SendWorldRemoval(player, id, $"0x02bd remove custom portal 0x{id:x}");
+                RemoveAfterDelay(player, id, 0.5, $"0x02bd remove custom portal 0x{id:x}");
             }
             finally { Program.ViewOf.Value = previousView; }
         }

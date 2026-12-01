@@ -180,7 +180,13 @@ static partial class VendorsRules
         if (takenFlags.Count > 0) await SetQuestFlags(player, takenFlags);
         // The claim saved the league flag already; this applies it in memory and sends it.
         if (data.TakenLeagueFlag is int league) await SetLeagueQuestFlags(player, [league]);
-        player.InNpcTalk = false; player.NpcFinishFlag = null; player.NpcFinishLeagueFlag = null; player.TalkingTo = 0;
+        uint talkingId = player.TalkingTo;
+        SpawnedNpc? talkingNpc;
+        lock (player.Npcs) talkingNpc = player.Npcs.GetValueOrDefault(talkingId);
+        player.InNpcTalk = false; player.NpcFinishFlag = null; player.NpcFinishLeagueFlag = null;
+        if (talkingNpc is not null && await VendorsFeature.BeginLillyGemIntroduction(player, talkingId, talkingNpc))
+            return;
+        player.TalkingTo = 0;
         await Send(player, InstanceNpcs.Talk(0), "0x0084 quest reward claimed: dialogue ended");
     }
 

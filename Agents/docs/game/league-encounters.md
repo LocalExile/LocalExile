@@ -61,6 +61,59 @@ data. Cremation's geyser (CorpseErruption, 3.29.3c 0x141adbae0) drops each proje
 of 10 to twice the skill's radius from the geyser; it does not aim at anyone. Its projectile is a child action's
 (vtable +0x540, 0x141310400), the `...Gore` row when `monster_projectile_variation` is set; the base row is unresolved.
 
+## Ultimatum
+
+The module places one instance-owned trial for `map_area_contains_ultimatum` in a map, selecting the Vaal kill,
+survival, altar defence or stone-circle row using the four objective chance stats.
+The Trialmaster is each connection's NPC view; trial progress, spawned actors and banked rewards belong to the instance.
+Confirmed `0x016b` choices start a wave; `0x016a` takes rewards from completed rounds once.
+Leaving or dying during a started trial forfeits that challenger's rewards; survivors continue the shared trial.
+
+The native preview is a manager-1 inventory, created before its ruleset binding and altar-wake event.
+Removing an inventory before its first create throws in the client's `0x141d65a40` path.
+Modifier vectors carry raw little-endian zero-based `UltimatumModifiers` rows after big-endian counts.
+The client's `0x14232db30` bounds-checks the index and multiplies by the `0xee` row size; HASH16 entries resolve to null
+and crash the displayed modifier list at `0x1416e8d1f`. Counts alone do not verify the native list's contents.
+Retained saves use hashes and project them to rows only at the wire boundary.
+The numeric choices include wave life/damage rows; Lethal Rare Monsters adds two affixes.
+The resistance choice projects the legacy `resist_all_%` into the monster combat model's elemental resistance stat.
+Escalating Monster Speed stays outside the offer pool until monsters can gain speed with time spent alive.
+
+Survival advances on the instance clock; clearing a wave does not complete it. Survival and circles refill below
+half capacity and retire living trial monsters at completion. Circles keep separate progress while unoccupied and
+through module reload. The native CaptureRune uses the pinned rig's charge/charged/end animations and rune arrows.
+Altar defence uses native actor life and damaged states. Vaal spear/dagger guards walk to the altar and apply their
+rolled attack damage at contact, with death, interruption, freeze, range, taunt and the altar-damage veto checked.
+Nearby players can intercept their attacks. The kill quota and an intact altar are both required to complete a round.
+Forfeiture is committed before disconnect cleanup sends; scene views and preview inventories rebuild independently
+of the retained objective, preventing duplicate objects and stale inventory removals after reload or reentry.
+
+The first interaction enrolls up to six living nearby players. Each owns a preview, bank, vote and exit; late arrivals
+cannot enter a started trial. All remaining challengers confirm a choice; majority wins, with a seeded tie break.
+Native votes use `0x0170`. A choice holds the instance clock and sends the client pause and Ultimatum stop-time flags;
+Escape-menu unpause cannot release the module hold. Reload restores participants and their individual entitlements.
+Several players can capture separate circles; standing together never multiplies one circle's progress.
+
+Ten player choices resolve `BuffTemplates` into owned area stat buffs and native buff rows: recovery, area/projectile
+speed, buff expiry, cooldown speed, unlucky critical strikes, flask charge prevention, maximum resistance, aura effect
+and block prevention. The higher recovery tier replaces the lower one. Failed or withdrawn players lose these effects.
+The encounter's `ModTypes` exclude Stormcaller Runes from stone-circle offers. Impurity and Waning Spirit require
+the Faridun modifier type. A reload retains the displayed choices because native party votes address them by index.
+The four Lightning Rune tiers create native daemon actors and cast their own typed storm skill. Its duration, cadence,
+damage, area and first-impact multipliers come from the granted effect; the first bolt stays at the rune's centre.
+Daemon counts come from `DaemonSpawningData`. Leaving before arming cancels the charge. Placement within 25 cells,
+proximity reactivation and the one-second dwell (half a second at tier four) remain server calibration.
+
+This remains partial: the other daemon hazards and stateful player choices are absent, as is a timed party-vote deadline.
+Inscription conversion, full reward selection and the Trialmaster's authored encounter remain unimplemented.
+The kill population (up to 24 actors), radius (70 cells), survival duration (15 seconds), circles (1–4, five seconds
+each, eight-cell radius), altar life (50 times a normal guard's base life) and currency/catalyst reward weights are
+server calibration. Defence currently uses basic melee contacts from the two guard varieties; special attack kits,
+projectile/area contacts against the altar and retail targeting/population curves remain outside this implementation.
+Ten-round completion, a generated Trialmaster actor and payouts do not establish normal combat or reward parity.
+The thirteen-round Atlas variant needs further modifier executors.
+Unsupported named content remains in map-opening diagnostics; this does not close #505.
+
 ## Abyss
 
 From two official captures (a level 61 and a level 45 area, 72 crack creates). The pieces stand on a lattice of 125 world

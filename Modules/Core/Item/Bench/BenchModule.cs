@@ -115,6 +115,12 @@ static class BenchFeature
         if (arrive > now) await AreaDelay(player, arrive - now);
         if (player.Closed || !PlayerActionCurrent(player, action)
             || !PlayerWalk.InWalkUpRange(stop, player.CraftingBenchAt, player.StationaryInteractionSize(player.CraftingBenchObject))) return;
+        if (player.TalkingTo != 0)
+        {
+            player.TalkingTo = 0;
+            player.InNpcTalk = false;
+            await Send(player, InstanceNpcs.Talk(0), "0x0084 close NPC dialogue before opening crafting bench");
+        }
         player.StashOpen = false;
         player.GuildStashOpen = false;
         player.TradeStashOpen = false;

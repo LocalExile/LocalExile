@@ -145,11 +145,11 @@ public static partial class Game
     {
         var main = ActiveMainHand(player);
         if (WeaponIn(player, main) is null || main?.Type is not { } mainType) return (true, false);
-        var off = ActiveOffHand(player);
+        var off = OffHandForAttack(main, ActiveOffHand(player), ItemsFor(player));
         int Own(string name) => Stats.Key(name) is uint key ? skillStats.GetValueOrDefault(key) : 0;
         var allowed = SkillsFor(player).WeaponRestrictions(effect);
         bool mainFits = AttackHands.Fits(mainType.Class, mainType.ClassRow, allowed, Own);
-        bool offFits = WeaponIn(player, off) is not null && off?.Type is { } offType
+        bool offFits = off?.Type is { } offType && SkillsFor(player).WeaponBase(offType.Row) is not null
             && AttackHands.Fits(offType.Class, offType.ClassRow, allowed, Own);
         return (mainFits, offFits);
     }
@@ -168,7 +168,7 @@ public static partial class Game
 
     static int HandWeaponCritical(Player player, AttackHand hand, IReadOnlyDictionary<uint, int>? playerStats)
     {
-        if (hand != AttackHand.Off || OffhandWeaponFor(player) is not { } off || ActiveOffHand(player)?.Type is not { } type)
+        if (hand != AttackHand.Off || OffhandWeaponFor(player) is not { } off || OffHandForAttack(player)?.Type is not { } type)
             return WeaponProfileFor(player, activeSet: true).Critical;
         // The off-hand weapon's sources are already its qualified local stats (WeaponIn), as HandLocalStats gives them.
         var local = off.LocalSources;
@@ -178,7 +178,8 @@ public static partial class Game
     static int OffHandWeaponCriticalBase(int weaponBase, IReadOnlyDictionary<uint, int>? local, IReadOnlyDictionary<uint, int> playerStats) =>
         ActorScale.Saturate((long)AddedBaseCriticalStrike.LocalWeaponChance(weaponBase,
                 local?.GetValueOrDefault(Stat.LocalCriticalStrikeChance) ?? 0,
-                local?.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct) ?? 0)
+                local?.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct) ?? 0,
+                (local?.GetValueOrDefault(Stat.LocalWeaponCritChanceIs100) ?? 0) != 0)
             + playerStats.GetValueOrDefault(Stat.AdditionalOffHandCriticalStrikeChanceWhileDualWielding));
 
     /// <summary>The off-hand swing's weapon base critical chance for the target-conditional chances (null: the main
@@ -205,9 +206,10 @@ public static partial class Game
         HandAttackCriticalChance(player, hand, playerStats, extraBaseCrit: 0);
 
     internal static int HandAttackCriticalChance(Player player, AttackHand hand, IReadOnlyDictionary<uint, int> playerStats,
-        int extraBaseCrit)
+        int extraBaseCrit, long extraIncreasedCrit = 0)
     {
         if ((hand != AttackHand.Off || OffhandWeaponFor(player) is null)
+            && extraIncreasedCrit == 0
             && (extraBaseCrit == 0 || playerStats.GetValueOrDefault(Stat.DisplayCriticalLinkOverridesMainHandCriticalStrikeChance) != 0))
             return player.Pools.AttackCriticalStrikeChance;
         int PlayerStat(uint key) => playerStats.GetValueOrDefault(key);
@@ -217,7 +219,7 @@ public static partial class Game
             ? HandWeaponCritical(player, hand, playerStats) : weapon.Critical;
         int basis = ActorScale.Saturate((long)AttackBaseCriticalStrike.OfMainHand(!weapon.Unarmed, weaponBase, RawCritical) + extraBaseCrit);
         return DisplayedCriticalChance(player, AttackBaseCriticalStrike.ChanceOfBase(basis,
-            player.Pools.CriticalStrikeChancePct, RawCritical), RawCritical);
+            player.Pools.CriticalStrikeChancePct + extraIncreasedCrit, RawCritical), RawCritical);
     }
 
     /// <summary>Increased attack speed exclusive to the off hand, before inherent dual-wield multipliers.</summary>

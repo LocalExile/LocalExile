@@ -892,6 +892,8 @@ public static class BlightAnointing
         if (destAdded.Count == 0) return true;
 
         // Send 0x00bf updates for currency spot, destroyed target spot, and destination row.
+        uint srcInvId = usedSpot.Tab is int uTabId ? stash.InventoryOf(uTabId) : PlayerInventories.InventoryId(usedSpot.Row);
+        await Send(player, InstanceItems.ItemUsed(used.Item.TypeHash, srcInvId, used.Id), "0x0263 Oil Extractor used");
         if (usedSpot.Tab is int ut)
             await SendTabChange(player, stash, ut, [used.Id], leftExtractor is { } le ? [le] : [], "0x00bf Oil Extractor used");
         else

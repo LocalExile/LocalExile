@@ -377,7 +377,7 @@ public static partial class Game
             reduction.Physical, reduction.Elemental, effectiveArmour, PlayerHitMitigation.ArmourPercent(player.Pools, type, Get),
             imbalancedGuard: Get(Stat.KeystoneSacredBastion) != 0)
             + PlayerDamageTaken.Flat(type, attack, Get));
-        if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, ranged, Get);
+        if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, attack && ranged, Get);
         double now = AreaTime(player);
         return (int)Math.Round(value * PlayerAilmentDamageTakenFactor(player, now, increased)
             * WindDancerHitFactor(player, attack, now, stats) * hitMore);
@@ -547,7 +547,8 @@ public static partial class Game
                 }
                 step = session.Step(now, stats, () => weapon, alive: player.PlayerLife > 0, moving: player.Walk.Moving(now),
                     inTown: InTown(player), AreaRng(player),
-                    mineDetonatedRecently: player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)));
+                    mineDetonatedRecently: player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)),
+                    channelling: player.PaidChannel is { } payment && ChannelPaymentActionCurrent(player, payment, now));
                 presentationPending = ChargePresentationPending(session);
                 ChargeSideEffectsLocked(player, session, now);
                 var refresh = ChargePoolRefreshes.GetOrCreateValue(player);

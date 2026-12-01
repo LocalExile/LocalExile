@@ -186,8 +186,8 @@ public sealed partial class DelveModule
         foreach (uint id in new[] { state.Crawler }.Concat(state.Attachments))
             await global::Game.SendWorldRecord(modPlayer, id, InstanceProtocol.Teleport(id, start.X, start.Y));
         state.CrawlerCell = start;
-        Interlocked.Increment(ref player.ActionCount); player.Walk.Teleport(start.X + 10, start.Y, AreaTime(player));
-        await global::Game.SendWorldRecord(modPlayer, player.Id, InstanceProtocol.Teleport(player.Id, start.X + 10, start.Y));
+        Interlocked.Increment(ref player.ActionCount);
+        await global::Game.FadeTeleportPlayer(player, (start.X + 10, start.Y), "Delve scene reset");
         await global::Game.SendWorldRecord(modPlayer, state.Crawler, InstanceProtocol.AnimationUpdate(state.Crawler, 0, 0, 1));
         var presentation = new DelveJourney(rail.Points, 0);
         await BlockCrawler(module, modPlayer, state, start.X, start.Y, presentation.Heading(completed ? presentation.Length : 0));
@@ -198,7 +198,7 @@ public sealed partial class DelveModule
         var player = PlayerOf(modPlayer);
         lock (attempt.Departures) attempt.Departures.Add(player);
         await ChangeArea(player,
-            new PendingTransfer(InstanceDelve.MineArea, 0, true, AtSpawn: true) { Seed = attempt.Seed }, "Delve route segment");
+            new PendingTransfer(InstanceDelve.MineArea, 0, true, AtSpawn: true) { Seed = attempt.Seed, TransitionType = InstanceTransfer.TransitionWaypoint }, "Delve route segment");
         if (!player.LeavingArea) await AbortTrip(module, modPlayer, attempt, "departure refused");
     }
 }

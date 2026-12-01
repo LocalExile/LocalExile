@@ -25,8 +25,18 @@ public static partial class Game
     }
 
     const uint FireVsBleeding = Stat.FireDamagePlusPctVsBleedingEnemies;
+    const uint FireVsBlinded = Stat.FireDamagePlusPctToBlindedEnemies;
+    const string ShockedUnshockedEnemy = "shocked_unshocked_enemy";
 
-    static bool HasTypedTargetDamage(Func<uint, int> get) => get(PhysicalVsIgnited) != 0 || get(FireVsBleeding) != 0
+    static bool HasStormfireFlatDamage(Func<uint, int> get) =>
+        get(Stat.GlobalMinimumAddedLightningDamageVsIgnitedEnemies) != 0
+        || get(Stat.GlobalMaximumAddedLightningDamageVsIgnitedEnemies) != 0;
+
+    static DamageRange StormfireFlatDamage(Func<uint, int> get) => new(
+        get(Stat.GlobalMinimumAddedLightningDamageVsIgnitedEnemies),
+        get(Stat.GlobalMaximumAddedLightningDamageVsIgnitedEnemies));
+
+    static bool HasTypedTargetDamage(Func<uint, int> get) => get(PhysicalVsIgnited) != 0 || get(FireVsBleeding) != 0 || get(FireVsBlinded) != 0
         || get(DamageVsLowLifePerFrenzy) != 0
         || get(Stat.TinctureApplied) != 0 && get(TinctureDamageVsLowLife) != 0;
 
@@ -37,9 +47,9 @@ public static partial class Game
         if (!source.HasTargetConditions) return false;
         int Get(uint key) => source.Stats.GetValueOrDefault(key);
         bool attack = source.Attack && !source.Secondary;
-        return blinded && Get(PlayerHitDamage.VsBlindedDamageStat) != 0
+        return blinded && (Get(PlayerHitDamage.VsBlindedDamageStat) != 0 || Get(FireVsBlinded) != 0)
             || webs > 0 && HasSpiderDamage(Get)
-            || ignited && Get(PhysicalVsIgnited) != 0
+            || ignited && (Get(PhysicalVsIgnited) != 0 || !source.Secondary && HasStormfireFlatDamage(Get))
             || bleeding && Get(FireVsBleeding) != 0
             || lowLife && (HasLowLifeDamage(Get) || Get(DamageVsLowLifePerFrenzy) != 0
                 || attack && Get(Stat.TinctureApplied) != 0 && Get(TinctureDamageVsLowLife) != 0)
@@ -301,22 +311,23 @@ public static partial class Game
     // Project into the original type's increased bucket before conversion. The converted part inherits that
     // bucket once, and the damaging ailments use the same pre-contact target state independently of the hit.
     static int TypedTargetDamageStat(Func<uint, int> get, uint name, bool ignited, bool bleeding, bool lowLife = false,
-        bool attack = true) =>
+        bool attack = true, bool blinded = false) =>
         ActorScale.Saturate((long)get(name) + (name == Stat.PhysicalDamagePlusPct && ignited ? get(PhysicalVsIgnited) : 0)
             + (name == Stat.FireDamagePlusPct && bleeding ? get(FireVsBleeding) : 0)
+            + (name == Stat.FireDamagePlusPct && blinded ? get(FireVsBlinded) : 0)
             + (name == Stat.DamagePlusPct && lowLife
                 ? (long)Math.Max(0, get(Stat.CurrentFrenzyCharges)) * get(DamageVsLowLifePerFrenzy)
                     + (attack && get(Stat.TinctureApplied) != 0 ? get(TinctureDamageVsLowLife) : 0)
                 : 0));
 
     static IReadOnlyDictionary<uint, int> TypedTargetDamageStats(IReadOnlyDictionary<uint, int> stats,
-        bool ignited, bool bleeding, bool lowLife = false, bool attack = true)
+        bool ignited, bool bleeding, bool lowLife = false, bool attack = true, bool blinded = false)
     {
         int Get(uint name) => GolemStat(stats, name);
-        if (!HasTypedTargetDamage(Get) || !ignited && !bleeding && !lowLife) return stats;
+        if (!HasTypedTargetDamage(Get) || !ignited && !bleeding && !lowLife && !blinded) return stats;
         var result = new Dictionary<uint, int>(stats);
         foreach (uint name in new[] { Stat.PhysicalDamagePlusPct, Stat.FireDamagePlusPct, Stat.DamagePlusPct })
-            result[name] = TypedTargetDamageStat(Get, name, ignited, bleeding, lowLife, attack);
+            result[name] = TypedTargetDamageStat(Get, name, ignited, bleeding, lowLife, attack, blinded);
         return result;
     }
 }

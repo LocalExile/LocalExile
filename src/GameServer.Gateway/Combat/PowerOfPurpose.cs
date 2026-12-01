@@ -43,7 +43,7 @@ public static class PowerOfPurpose
         Exact Slots(decimal total, decimal shield, decimal body, long increase, long shieldIncrease,
             long bodyIncrease, decimal glovesBoots)
         {
-            decimal bodyFactor = b.NoBodyArmour ? 0 : b.DoubleBodyArmour ? 2 : 1;
+            decimal bodyFactor = b.NoBodyArmour ? 0 : (b.DoubleBodyArmour || b.DoubleBodyDefences) ? 2 : 1;
             return (Exact)(total - shield - body - glovesBoots) * ((100m + increase) / 100m)
                 + (Exact)(b.NoShieldDefences ? 0 : shield) * ((100m + increase + shieldIncrease) / 100m)
                 + (Exact)body * bodyFactor * ((100m + increase + bodyIncrease) / 100m)

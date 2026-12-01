@@ -20,4 +20,12 @@ public static partial class Game
             sources[Stat.GlobalCannotCrit] = 1;
         }
     }
+
+    static void AddAugyreResoluteTechniqueDamage(Dictionary<uint, int> sources)
+    {
+        if (sources.GetValueOrDefault(Stat.ResoluteTechnique) != 0
+            && sources.GetValueOrDefault(Stat.PhysicalDamagePlusPctWhileYouHaveResoluteTechnique) is int physical and not 0)
+            sources[Stat.PhysicalDamagePlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.PhysicalDamagePlusPct)
+                + physical);
+    }
 }

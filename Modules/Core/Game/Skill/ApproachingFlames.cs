@@ -127,7 +127,7 @@ public static partial class Game
         int Get(uint stat) => stats.GetValueOrDefault(stat);
         if (PlayerImmunities(player, stats).Contains(DamageType.Fire)) return;
         double resisted = DamageModel.Mitigate(raw, Resistance(player, DamageType.Fire), MaxResistance(player, DamageType.Fire));
-        int damage = IncomingResourceDefences.TakenOverTime(resisted, Get, ref flame.TakenCarry,
+        int damage = PlayerTakenOverTime(player, resisted, Get, ref flame.TakenCarry,
             IncomingResourceDefences.LessTakenPct(player.Pools, Get),
             typedIncreasedPct: ActorScale.Saturate((long)Get(Stat.FireDamageTakenPlusPct) + Get(Stat.ElementalDamageTakenPlusPct)),
             finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));

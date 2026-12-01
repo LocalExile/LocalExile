@@ -52,7 +52,7 @@ static partial class QuestobjectsRules
         m.LifePhases = new([1]);
         slot = new IdolSlot(effect, id, m, (byte)variety.ComponentsOrBase.ToList().IndexOf("Transitionable"));
         if (effect.Returning)
-            await Send(player, InstanceEntities.TransitionableUpdate(id, slot.Transitionable, IzaroChronos.ReturnedStanding),
+            await BroadcastIzaro(player, InstanceEntities.TransitionableUpdate(id, slot.Transitionable, IzaroChronos.ReturnedStanding),
                 $"0x02bc {effect.Id} 0x{id:x} stands at ({at.X}, {at.Y})");
         return slot;
     }
@@ -70,7 +70,7 @@ static partial class QuestobjectsRules
                 bytes.AddRange([.. LiftState(player, i.Lift!.Value.Id, i.Lift.Value.At, IzaroFights.Raising),
                     .. InstanceEntities.TransitionableUpdate(i.Id, i.Transitionable, IzaroChronos.Rising),
                     .. InstanceProtocol.AnimationUpdate(i.Id, 0, IzaroChronos.LiftRaiseClip, 1)]);
-            await Send(player, [.. bytes], $"0x02bc Izaro's {own.Count} idols rise");
+            await BroadcastIzaro(player, [.. bytes], $"0x02bc Izaro's {own.Count} idols rise");
             await AreaDelay(player, IzaroStatues.RiseSeconds);
             bytes = [];
             if (arena.Over || !here()) return;
@@ -80,7 +80,7 @@ static partial class QuestobjectsRules
                 bytes.AddRange([.. LiftState(player, i.Lift!.Value.Id, i.Lift.Value.At, IzaroFights.Raised),
                     .. InstanceEntities.TransitionableUpdate(i.Id, i.Transitionable, IzaroChronos.Raised)]);
             }
-            await Send(player, [.. bytes], "0x02bc Izaro's idols up");
+            await BroadcastIzaro(player, [.. bytes], "0x02bc Izaro's idols up");
             foreach (var i in own) RunIzaroIdol(player, arena, i, IzaroChronos.FillSeconds, here);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
@@ -122,7 +122,7 @@ static partial class QuestobjectsRules
             i.Up = false;
             i.Monster.ActionGeneration++;
         }
-        await Send(player, [.. risen.SelectMany(i => InstanceProtocol.ActionEnded(i.Id))], null);
+        await BroadcastIzaro(player, [.. risen.SelectMany(i => InstanceProtocol.ActionEnded(i.Id))], null);
         var layout = player.Layout;
         bool Gone() => player.Closed || player.LeavingArea || !ReferenceEquals(player.Layout, layout);
         _ = AreaFrames.Start(async () =>
@@ -131,12 +131,12 @@ static partial class QuestobjectsRules
             {
                 await AreaDelay(player, IzaroChronos.LowerAfterSeconds);
                 if (Gone()) return;
-                await Send(player, [.. risen.SelectMany(i => (byte[])[.. InstanceEntities.TransitionableUpdate(i.Id, i.Transitionable, IzaroChronos.Lowering),
+                await BroadcastIzaro(player, [.. risen.SelectMany(i => (byte[])[.. InstanceEntities.TransitionableUpdate(i.Id, i.Transitionable, IzaroChronos.Lowering),
                     .. InstanceProtocol.AnimationUpdate(i.Id, 0, IzaroChronos.LiftLowerClip, 1), .. LiftState(player, i.Lift!.Value.Id, i.Lift.Value.At, IzaroFights.Lowering)])],
                     $"0x02bc Izaro's {risen.Count} idols go down");
                 await AreaDelay(player, IzaroStatues.LowerSeconds);
                 if (Gone()) return;
-                await Send(player, [.. risen.SelectMany(i => (byte[])[.. InstanceEntities.TransitionableUpdate(i.Id, i.Transitionable, IzaroChronos.Lowered),
+                await BroadcastIzaro(player, [.. risen.SelectMany(i => (byte[])[.. InstanceEntities.TransitionableUpdate(i.Id, i.Transitionable, IzaroChronos.Lowered),
                     .. InstanceProtocol.AnimationUpdate(i.Id, 0, IzaroChronos.LiftIdleDownClip, 1), .. LiftState(player, i.Lift!.Value.Id, i.Lift.Value.At, IzaroFights.Down)])], null);
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }

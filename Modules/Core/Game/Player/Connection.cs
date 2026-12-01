@@ -54,7 +54,7 @@ public static partial class Game
         // A module-owned pause (the Survivors reward window) must not be released by the client's own Escape-menu
         // unpause: the window's opening can close that menu, and restarting the clock under the open choice would let
         // the horde kill the player while they pick. Only the module that holds it resumes the clock.
-        if (!pause && player.PauseHeld)
+        if (!pause && (player.PauseHeld || player.Instance.World.HasModulePause))
         {
             if (player.Instance?.World is { } held && ReferenceEquals(held.PausedBy, player)) held.PausedBy = null;
             await SendPausedWorldPacket(player, InstancePause.State(true),
@@ -77,7 +77,7 @@ public static partial class Game
     {
         if (pauser.Instance?.World is not { } world || !ReferenceEquals(world.PausedBy, pauser)) return false;
         world.PausedBy = null;
-        if (pauser.PauseHeld || world.Clock.IsRunning) return false;
+        if (pauser.PauseHeld || world.HasModulePause || world.Clock.IsRunning) return false;
         foreach (var changed in GameEvents.PauseChanged.For(pauser)) changed(pauser, false);
         world.Clock.Start();
         return true;
@@ -94,7 +94,7 @@ public static partial class Game
         if (world.Clock.IsRunning) return;
         var here = instance.Presence.PlayersExcept(player.Id)
             .Where(other => !other.Closed).ToList();
-        if (here.Any(other => other.PauseHeld)) return;
+        if (world.HasModulePause || here.Any(other => other.PauseHeld)) return;
         resumed = world.PausedBy is { } pauser && here.Contains(pauser) && EndEscapePause(pauser) ? pauser : null;
         world.PausedBy = null;
         if (!world.Clock.IsRunning) world.Clock.Start();
@@ -107,5 +107,30 @@ public static partial class Game
             try { await outbox(InstancePause.State(false), "0x01d3 resumed (another player came into the instance)"); }
             catch (Exception e) when (e is IOException or ObjectDisposedException) { }
         }
+    }
+
+    /// <summary>A named module can freeze a shared instance, including parties, until its own hold is released.</summary>
+    public static async Task SetModulePause(Player player, string owner, bool held)
+    {
+        if (player.Instance is not { } instance) return;
+        ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+        var peers = instance.PlayersExcept(0).Where(p => !p.Closed && !p.LeavingArea).ToList();
+        if (!peers.Contains(player) && !player.Closed && !player.LeavingArea) peers.Add(player);
+        bool paused;
+        using (ProjectileMutation(player))
+        {
+            var world = instance.World;
+            world.SetModulePauseHold(owner, held);
+            paused = world.HasModulePause || peers.Any(p => p.PauseHeld)
+                || world.PausedBy is { Closed: false, LeavingArea: false };
+            if (paused != !world.Clock.IsRunning)
+            {
+                foreach (var peer in peers)
+                    foreach (var changed in GameEvents.PauseChanged.For(peer)) changed(peer, paused);
+                if (paused) world.Clock.Stop(); else world.Clock.Start();
+            }
+        }
+        foreach (var peer in peers.Where(p => p.HasClient && p.Connection.PlayerSent))
+            await SendPausedWorldPacket(peer, InstancePause.State(paused), $"module clock hold {owner}: {(paused ? "paused" : "resumed")}");
     }
 }

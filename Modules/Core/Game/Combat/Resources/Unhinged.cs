@@ -74,18 +74,24 @@ public static partial class Game
     public static void UnhingedHitRecoveryLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
     {
         if (player.PlayerLife == 0) return;
-        var state = UnhingedAt(player, now);
-        if (!state.Exists || state.Enabled) return;
         int Get(uint key) => stats.GetValueOrDefault(key);
-        int percent = Get(SaneHitRecovery);
+        var state = UnhingedAt(player, now);
+        if (state.Exists && !state.Enabled)
+            BeginOneSecondHitRecovery(player, state.HitRecovery, now, Get(SaneHitRecovery), Get);
+        BeginOneSecondHitRecovery(player, player.HitRegenRecovery, now,
+            Get(Stat.VirtualRegeneratePctLifeOver1SecondWhenHit), Get);
+    }
+
+    static void BeginOneSecondHitRecovery(Player player, TimedLifeRecovery recovery, double now, int percent, Func<uint, int> get)
+    {
         if (percent <= 0) return;
-        bool oath = PanelStats.ZealotsOath(Get);
+        bool oath = PanelStats.ZealotsOath(get);
         uint pool = oath ? player.Pools.EnergyShield : player.PlayerMaxLife;
         double multiplier = oath
-            ? (PanelStats.LifeRegenerationBlocked(Get) || !EnergyShield.ConversionAllowed(Get) ? 0 : EnergyShield.RegenerationMultiplier(Get))
-            : PanelStats.LifeRegenerationMultiplier(Get);
+            ? (PanelStats.LifeRegenerationBlocked(get) || !EnergyShield.ConversionAllowed(get) ? 0 : EnergyShield.RegenerationMultiplier(get))
+            : PanelStats.LifeRegenerationMultiplier(get);
         double perSecond = pool * (double)percent / 100 * multiplier;
-        if (perSecond > 0) state.HitRecovery.Begin(now, 1, perSecond);
+        if (perSecond > 0) recovery.Begin(now, 1, perSecond);
     }
 
     public static bool UnhingedCorpseDestruction(Player player)

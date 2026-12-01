@@ -148,8 +148,12 @@ public static partial class Game
     // times its gain multiplier (the character's increased flask charges gained, the flask's increased charge recovery),
     // whole charges now and the rest kept, up to its maximum with its mods; the changed flasks in one S→C 0xbf, saved with
     // the next save. The character's stats are only worked out when some flask that is not full gains.
-    public static async Task GainFlaskCharges(Player player,
-        Func<InventoryItem, IReadOnlyDictionary<uint, int>, double> chargesFor, string why)
+    public static Task GainFlaskCharges(Player player,
+        Func<InventoryItem, IReadOnlyDictionary<uint, int>, double> chargesFor, string why) =>
+        GainFlaskCharges(player, chargesFor, why, 0);
+
+    static async Task GainFlaskCharges(Player player,
+        Func<InventoryItem, IReadOnlyDictionary<uint, int>, double> chargesFor, string why, int killIncrease)
     {
         var catalog = ItemsFor(player);
         List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local, Flasks.Flask Charges, double Gain)>? gaining = null;
@@ -163,7 +167,7 @@ public static partial class Game
             if (gain > 0) (gaining ??= []).Add((flask, local, charges, gain));
         }
         if (gaining is null) return;
-        int areaIncrease = MapFlaskChargeGain(player);
+        int areaIncrease = ActorScale.Saturate((long)MapFlaskChargeGain(player) + killIncrease);
         var character = PlayerStatValues(player);
         int Get(uint key) => character.GetValueOrDefault(key);
         await ChangeFlaskBar(player, items =>
@@ -208,6 +212,8 @@ public static partial class Game
         // "Players cannot gain Flask Charges" (map_players_cannot_gain_flask_charges): a hard block, whatever increases
         // the character's flask charge gain.
         if (MapModsOf(player)?.Get(Stat.MapPlayersCannotGainFlaskCharges) > 0) return false;
+        playerStats ??= PlayerStatValues(player);
+        if (playerStats.GetValueOrDefault(Stat.CannotGainFlaskCharges) != 0) return false;
         var activeEffect = player.UtilityFlaskEffects.Of(flask.Id);
         local ??= FlaskLocalStats(player, flask.Item);
         double now = AreaTime(player);
@@ -221,7 +227,7 @@ public static partial class Game
         if (rules.UtilityFlaskChargesWhileActive || catalog.ByHash(flask.Item.TypeHash) is not { } type
             || catalog.UtilityFlaskOf(type) is null) return true;
         bool exception = rules.UtilityFlaskExceptionStat is { } stat && Stats.Key(stat) is uint key
-            && (playerStats ?? PlayerStatValues(player)).GetValueOrDefault(key) > 0;
+            && playerStats.GetValueOrDefault(key) > 0;
         return LeagueGameplay.CanGainUtilityCharges(!rules.UtilityFlaskChargesWhileActive, running, exception);
     }
 
@@ -233,7 +239,11 @@ public static partial class Game
     static int BleedingKillFlaskChargesPct(Player player, bool inflictedBleed) => inflictedBleed
         ? PlayerStatValues(player).GetValueOrDefault(Stat.EnemiesYouBleedGrantFlaskChargesPlusPct) : 0;
 
-    static Task GainKillCharges(Player player, MonsterRarity rarity, string why, int grantedPct)
+    static int MarkedKillFlaskGain(Player player, SpawnedMonster monster) =>
+        monster.MarkCastersAtDeath?.Contains(player.Id) == true
+            ? PlayerStatValues(player).GetValueOrDefault(Stat.FlaskChargesGainedFromMarkedEnemyPlusPct) : 0;
+
+    static Task GainKillCharges(Player player, MonsterRarity rarity, string why, int grantedPct, int killIncrease = 0)
     {
         if (FlaskCharges.FullShortcut) return GainFlaskCharges(player, int.MaxValue, why);
         double? killGain = null;
@@ -245,7 +255,7 @@ public static partial class Game
             double gain = FlaskCharges.KillCharges(rarity, ItemsFor(player).Mods, grantedPct) * finalPct / 100d;
             killGain = gain;
             return gain;
-        }, why);
+        }, why, killIncrease);
     }
 
     // A critical strike the player dealt (a hit that landed): each flask with "#% chance to gain a Flask Charge when you deal
