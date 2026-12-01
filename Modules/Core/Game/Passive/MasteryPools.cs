@@ -5,13 +5,11 @@ public static partial class Game
     internal readonly record struct EquippedAltQualityBonus(
         int Life, int Mana, int Strength, int Dexterity, int Intelligence,
         int FireResistance, int ColdResistance, int LightningResistance,
-        int AccuracyPct, int ElementalDamagePct, int AreaOfEffectPct,
-        int MainWeaponRange, int MainBaseCritDelta, int OffBaseCritDelta)
+        int AccuracyPct, int ElementalDamagePct, int AreaOfEffectPct)
     {
         public bool AnyArmour => Life != 0 || Mana != 0 || Strength != 0 || Dexterity != 0 || Intelligence != 0
             || FireResistance != 0 || ColdResistance != 0 || LightningResistance != 0;
-        public bool AnyGlobal => AnyArmour || AccuracyPct != 0 || ElementalDamagePct != 0 || AreaOfEffectPct != 0
-            || MainWeaponRange != 0 || MainBaseCritDelta != 0 || OffBaseCritDelta != 0;
+        public bool AnyGlobal => AnyArmour || AccuracyPct != 0 || ElementalDamagePct != 0 || AreaOfEffectPct != 0;
     }
 
     sealed record AltQualityCache(PlayerInventories Items, long Changes, HashSet<uint>? Inactive,
@@ -33,7 +31,7 @@ public static partial class Game
         var catalog = ItemsFor(player);
         var mods = catalog.Mods;
         long life = 0, mana = 0, str = 0, dex = 0, intel = 0, fire = 0, cold = 0, lightning = 0;
-        long accuracyPct = 0, elementalPct = 0, areaPct = 0, mainRange = 0, mainCritDelta = 0, offCritDelta = 0;
+        long accuracyPct = 0, elementalPct = 0, areaPct = 0;
         foreach (var (row, equipped) in EquipmentForStats(player))
         {
             if (inactive?.Contains(equipped.Id) == true) continue;
@@ -65,19 +63,6 @@ public static partial class Game
                     accuracyPct += weapon.AccuracyPct;
                     elementalPct += weapon.ElementalDamagePct;
                     areaPct += weapon.AreaOfEffectPct;
-                    if (row == PlayerInventories.Weapon1) mainRange += weapon.WeaponRange;
-                    if (weapon.CriticalStrikeChancePct != 0)
-                    {
-                        int intrinsic = catalog.WeaponCritical(type);
-                        int localBase = ItemModStats.LocalValue(item, mods, Stat.LocalCriticalStrikeChance);
-                        int localInc = ItemModStats.LocalValue(item, mods, Stat.LocalCriticalStrikeChancePlusPct);
-                        bool fixedHundred = ItemModStats.LocalValue(item, mods, Stat.LocalWeaponCritChanceIs100) != 0;
-                        int withoutAlt = AddedBaseCriticalStrike.LocalWeaponChance(intrinsic, localBase, localInc, fixedHundred);
-                        int withAlt = AddedBaseCriticalStrike.LocalWeaponChance(intrinsic, localBase, localInc + weapon.CriticalStrikeChancePct, fixedHundred);
-                        int delta = withAlt - withoutAlt;
-                        if (row == PlayerInventories.Weapon1) mainCritDelta += delta;
-                        else offCritDelta += delta;
-                    }
                 }
             }
         }
@@ -85,8 +70,7 @@ public static partial class Game
             ActorScale.Saturate(life), ActorScale.Saturate(mana),
             ActorScale.Saturate(str), ActorScale.Saturate(dex), ActorScale.Saturate(intel),
             ActorScale.Saturate(fire), ActorScale.Saturate(cold), ActorScale.Saturate(lightning),
-            ActorScale.Saturate(accuracyPct), ActorScale.Saturate(elementalPct), ActorScale.Saturate(areaPct),
-            ActorScale.Saturate(mainRange), ActorScale.Saturate(mainCritDelta), ActorScale.Saturate(offCritDelta));
+            ActorScale.Saturate(accuracyPct), ActorScale.Saturate(elementalPct), ActorScale.Saturate(areaPct));
         AltQualityByPlayer.AddOrUpdate(player, new(items, items.Changes, inactive, extraRev, blade, bonus));
         return bonus;
     }

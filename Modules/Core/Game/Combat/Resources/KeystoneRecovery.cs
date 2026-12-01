@@ -1,3 +1,5 @@
+using GameServer.Core.Protocol.Instance;
+
 public static partial class Game
 {
     sealed class KeystoneRecoveryState
@@ -79,11 +81,18 @@ public static partial class Game
                 double d = Dist(here, m.Walk.Position(now));
                 if (d < best) { best = d; corpseId = id; nearest = m; }
             }
-            if (nearest is not null)
+            if (nearest is not null && player.Area.Monsters.Remove(corpseId))
             {
                 nearest.CorpseConsumed = true;
                 NoteCorpseConsumedLocked(player, nearest);
-                player.Area.Monsters.Remove(corpseId);
+                player.RecentEvents.Record(StatConditions.ConsumedCorpse, now);
+                player.Instance?.World.MonsterOrigins.TryRemove(corpseId, out _);
+                if (player.Area.Owned)
+                    player.Area.Delta.Add(corpseId, InstanceProtocol.RemoveObject(corpseId),
+                        "Disciple of Kitava consumed corpse", AreaDelta.Kind.Remove);
+                else
+                    player.Area.Objects.RecordDirect(corpseId, InstanceProtocol.RemoveObject(corpseId),
+                        AreaDelta.Kind.Remove, player, "Disciple of Kitava consumed corpse");
                 var leech = LeechOf(player);
                 if (!LifeRecovery.NonLeechBlocked(get))
                 {

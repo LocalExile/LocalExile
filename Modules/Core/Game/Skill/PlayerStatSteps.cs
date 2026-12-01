@@ -102,9 +102,6 @@ public static partial class Game
                 if (altQuality.AccuracyPct != 0) AddTo(stats, Stat.AccuracyRatingPlusPct, altQuality.AccuracyPct);
                 if (altQuality.ElementalDamagePct != 0) AddTo(stats, Stat.ElementalDamagePlusPct, altQuality.ElementalDamagePct);
                 if (altQuality.AreaOfEffectPct != 0) AddTo(stats, Stat.BaseSkillAreaOfEffectPlusPct, altQuality.AreaOfEffectPct);
-                if (altQuality.MainWeaponRange != 0) AddTo(stats, Stat.MeleeWeaponRangePlus, altQuality.MainWeaponRange);
-                if (altQuality.MainBaseCritDelta != 0) AddTo(stats, Stat.AdditionalBaseCriticalStrikeChance, altQuality.MainBaseCritDelta);
-                if (altQuality.OffBaseCritDelta != 0) AddTo(stats, Stat.AdditionalOffHandCriticalStrikeChanceWhileDualWielding, altQuality.OffBaseCritDelta);
             }
             double now = AreaTime(player);
             if (ChaoticMightRemaining(player, now) is > 0 and var might)
