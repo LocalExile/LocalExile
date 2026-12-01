@@ -155,9 +155,6 @@ public static class ExpeditionLocker
         await SendBalancesAsync(player);
     }
 
-    /// <summary>Legacy alias for <see cref="SyncBalancesAsync"/>.</summary>
-    public static Task SyncLegacyBalancesToLockerAsync(Player player) => SyncBalancesAsync(player);
-
     static void ReconcileLegacyLockerArtifacts(Player player, out List<uint> removedIds)
     {
         removedIds = [];
@@ -238,11 +235,6 @@ public static class ExpeditionLocker
         if (lockerItems.Count > 0)
             await CreditItemsToLockerRowAsync(player, lockerItems);
     }
-
-    /// <summary>Credits Expedition artifacts to <see cref="ExpeditionArtifacts"/> (syncing S→C <c>0x028a</c>) and any
-    /// reroll currencies to <c>ExpeditionStorage1</c> (row 69, syncing S→C <c>0x00bf</c>).</summary>
-    public static Task CreditArtifactsToLockerAsync(Player player, IReadOnlyDictionary<uint, int> amounts) =>
-        AwardArtifactsAsync(player, amounts, popupCell: null);
 
     static async Task CreditItemsToLockerRowAsync(Player player, IReadOnlyDictionary<uint, int> amounts)
     {

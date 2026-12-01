@@ -14,7 +14,14 @@ public sealed class LeagueLockersAndExpeditionTests : IDisposable
     public void Dispose() => TestEnvironment.ReleaseOwnSaves();
 
     [Fact]
-    public async Task Locker_affinities_persist_across_reload_and_route_ctrl_clicks_to_special_lockers()
+    public async Task League_lockers_expedition_vendor_and_hideout_invites_work_end_to_end()
+    {
+        await VerifyLockerAffinitiesAsync();
+        await VerifyExpeditionLockerAndVendorAsync();
+        VerifyHideoutInvitesAndLockerRefusals();
+    }
+
+    static async Task VerifyLockerAffinitiesAsync()
     {
         var catalog = new ItemCatalog("data");
         ExpeditionModule.LoadData();
@@ -95,8 +102,7 @@ public sealed class LeagueLockersAndExpeditionTests : IDisposable
         }
     }
 
-    [Fact]
-    public async Task Expedition_locker_and_vendor_credit_spend_purchase_and_refresh_from_row_69()
+    static async Task VerifyExpeditionLockerAndVendorAsync()
     {
         var catalog = new ItemCatalog("data");
         ExpeditionModule.LoadData();
@@ -118,7 +124,7 @@ public sealed class LeagueLockersAndExpeditionTests : IDisposable
             if (pools.Rerolls[1] is { } coinage)
                 grants[coinage.Hash] = 3;
 
-            await ExpeditionLocker.CreditArtifactsToLockerAsync(player, grants);
+            await ExpeditionLocker.AwardArtifactsAsync(player, grants);
             wire.Drain();
 
             foreach (var (hash, count) in grants)
@@ -169,10 +175,10 @@ public sealed class LeagueLockersAndExpeditionTests : IDisposable
         }
     }
 
-    [Fact]
-    public void Hideout_invite_targets_and_persistence_work_for_tujen_and_all_league_npcs()
+    static void VerifyHideoutInvitesAndLockerRefusals()
     {
         var catalog = new ItemCatalog("data");
+        LeagueLockers.LoadGameData();
         TestEnvironment.OpenOwnSaves("hideoutinvite");
         string account = "HideoutInvite" + Guid.NewGuid().ToString("N");
         string personalKey = AccountStash.Key(account, "Standard");
@@ -199,30 +205,25 @@ public sealed class LeagueLockersAndExpeditionTests : IDisposable
             // Persists across reload.
             AccountStash.Forget(personalKey);
             Assert.True(AccountStash.For(personalKey, catalog).IsHideoutNpcInvited("Metadata/NPC/League/Expedition/HagglerHideout"));
+
+            // Sentinel and Necropolis locker refusal guards accept only their league items.
+            var player = new Player(new(ushort.MaxValue, "RefusalTest", 128, 128, 32, 32, null, []), 0, 1)
+                { Character = { Account = "RefusalAcc", Name = "RefusalAcc", League = "Standard" } };
+
+            var sentinel = catalog.All.First(t => t.Class == "SentinelDrone");
+            var amulet = catalog.All.First(t => t.Class == "Amulet" && t.Supported);
+            Assert.Null(LeagueLockers.Refusal(player, LeagueLockers.SentinelRow, ItemCatalog.Create(sentinel)));
+            Assert.NotNull(LeagueLockers.Refusal(player, LeagueLockers.SentinelRow, ItemCatalog.Create(amulet)));
+
+            var necro = catalog.All.FirstOrDefault(t => t.Class is "NecropolisPack" or "ItemisedCorpse");
+            if (necro is not null)
+                Assert.Null(LeagueLockers.Refusal(player, LeagueLockers.NecropolisRow, ItemCatalog.Create(necro)));
+            Assert.NotNull(LeagueLockers.Refusal(player, LeagueLockers.NecropolisRow, ItemCatalog.Create(amulet)));
         }
         finally
         {
             AccountStash.Forget(personalKey);
         }
-    }
-
-    [Fact]
-    public void Sentinel_and_necropolis_locker_refusal_guards_accept_only_their_league_items()
-    {
-        var catalog = new ItemCatalog("data");
-        LeagueLockers.LoadGameData();
-        var player = new Player(new(ushort.MaxValue, "RefusalTest", 128, 128, 32, 32, null, []), 0, 1)
-            { Character = { Account = "RefusalAcc", Name = "RefusalAcc", League = "Standard" } };
-
-        var sentinel = catalog.All.First(t => t.Class == "SentinelDrone");
-        var amulet = catalog.All.First(t => t.Class == "Amulet" && t.Supported);
-        Assert.Null(LeagueLockers.Refusal(player, LeagueLockers.SentinelRow, ItemCatalog.Create(sentinel)));
-        Assert.NotNull(LeagueLockers.Refusal(player, LeagueLockers.SentinelRow, ItemCatalog.Create(amulet)));
-
-        var necro = catalog.All.FirstOrDefault(t => t.Class is "NecropolisPack" or "ItemisedCorpse");
-        if (necro is not null)
-            Assert.Null(LeagueLockers.Refusal(player, LeagueLockers.NecropolisRow, ItemCatalog.Create(necro)));
-        Assert.NotNull(LeagueLockers.Refusal(player, LeagueLockers.NecropolisRow, ItemCatalog.Create(amulet)));
     }
 
     sealed class Wire : IDisposable
