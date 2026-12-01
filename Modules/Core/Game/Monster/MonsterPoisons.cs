@@ -5,41 +5,19 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    static readonly RuleTable<Player, Queue<double>> RecentPoisons = new();
-
-    static void RecordRecentPoisons(Player player, double now, int count)
-    {
-        if (count <= 0) return;
-        var queue = RecentPoisons.GetOrCreateValue(player);
-        lock (queue)
-        {
-            PruneRecentPoisonsLocked(queue, now);
-            for (int i = 0; i < count; i++) queue.Enqueue(now);
-        }
-    }
-
-    static int RecentPoisonCount(Player? player, double now)
-    {
-        if (player is null || !RecentPoisons.TryGetValue(player, out var queue)) return 0;
-        lock (queue)
-        {
-            PruneRecentPoisonsLocked(queue, now);
-            return queue.Count;
-        }
-    }
-
-    static void PruneRecentPoisonsLocked(Queue<double> queue, double now)
-    {
-        double cutoff = now - RecentEvents.WindowSeconds;
-        while (queue.Count > 0 && queue.Peek() < cutoff) queue.Dequeue();
-    }
+    // Assassin Toxic Delivery: poisons the player inflicted recently, counted in RecentEvents (pruned to its window and
+    // cleared with the player's other recent events).
+    const string PoisonsInflictedEvent = "poisons_inflicted";
 
     static int RecentPoisonDurationPct(Player? player, Func<uint, int> get)
     {
         int perPoison = get(Stat.PoisonDurationPlusPctPerPoisonAppliedRecently);
         if (perPoison == 0 || player is null) return 0;
-        int count = RecentPoisonCount(player, AreaTime(player));
-        return count > 0 ? ActorScale.Saturate((long)count * perPoison) : 0;
+        long count = player.RecentEvents.Amount(PoisonsInflictedEvent, AreaTime(player));
+        if (count <= 0) return 0;
+        long pct = count * perPoison;
+        // "up to a maximum of 100%" applies to the increase; the reduced form has no cap.
+        return ActorScale.Saturate(perPoison > 0 ? Math.Min(100L, pct) : pct);
     }
 
     static MonsterPoisons.Settings PoisonSettingsFrom(IEnumerable<(uint Stat, int Value)> rows, string hand, Func<uint, int> get,
@@ -173,7 +151,8 @@ public static partial class Game
             if (target.Hostile)
             {
                 player.RecentEvents.Record(StatConditions.PoisonedEnemy, now);
-                RecordRecentPoisons(player, now, appliedCount);
+                if (appliedCount > 0 && Get(Stat.PoisonDurationPlusPctPerPoisonAppliedRecently) != 0)
+                    player.RecentEvents.RecordAmount(PoisonsInflictedEvent, now, appliedCount);
             }
         }
         ReservationPoisonLocked(player, now);
