@@ -50,4 +50,78 @@ public class Batch26CombatAndSkillsTests
         Assert.Equal(100, projected.Stats[Stat.SpellAdditionalCriticalStrikeChancePermyriad]);
         Assert.Equal(40, projected.Stats[Stat.BaseCriticalStrikeMultiplierPlus]);
     }
+
+    [Fact]
+    public void Batch26_bench_expanded_move_portal_refresh_hungry_loop_vendor_and_vaal_cleave_work()
+    {
+        using var f = new TriggeredSummonTests.Fixture();
+        var player = f.Player;
+        player.PlayerLife = 2000;
+        var items = Game.ItemsOf(player);
+        var catalog = Game.ItemsFor(player);
+
+        // S-756: Crafting bench Ctrl+click moves items from ExpandedInventory onto the bench and back.
+        var ringType = catalog.Find("Iron Ring")!;
+        var placedExpanded = items.Put(PlayerInventories.ExpandedInventory, new InventoryItem(777, 0, 0, ItemCatalog.Create(ringType)));
+        var intoBench = ItemMoves.MoveToBench(items, placedExpanded.Id, intoBench: true, Game.ShapeOf,
+            fromExpanded: true, expandedAllowed: true);
+        Assert.NotNull(intoBench);
+        Assert.Equal(PlayerInventories.ExpandedInventory, intoBench!.From);
+        Assert.Equal(PlayerInventories.CraftingBench, intoBench.To);
+        var outOfBench = ItemMoves.MoveToBench(items, placedExpanded.Id, intoBench: false, Game.ShapeOf,
+            fromExpanded: false, expandedAllowed: true);
+        Assert.NotNull(outOfBench);
+        Assert.Equal(PlayerInventories.CraftingBench, outOfBench!.From);
+
+        // S-749: Standing portal variation tracks portal cosmetic changes dynamically.
+        player.Character.CosmeticPortalVariation = 5;
+        Assert.Equal((ushort)5, Game.PortalVariationForOwner(player, player.Character.Name, 0x1001));
+        player.Character.CosmeticPortalVariation = 12;
+        Assert.Equal((ushort)12, Game.PortalVariationForOwner(player, player.Character.Name, 0x1001));
+
+        // S-375-vendor: Vendoring The Hungry Loop with consumed support mods returns max-level support gems.
+        var consumedMod = catalog.All
+            .Select(t => (Type: t, Gem: catalog.Gem(t)))
+            .Where(x => x.Gem is { IsSupport: true })
+            .SelectMany(x => x.Gem!.Variants.Select((v, idx) => (x.Type, Gem: x.Gem!, Variant: idx, v.ConsumedModRow)))
+            .First(x => x.ConsumedModRow is int r && catalog.Mods.Row(r) is { } m
+                && m.Stats.Any(s => s.Id == Stat.LocalUniqueHungryLoopHasConsumedGem));
+        var modDef = catalog.Mods.Row(consumedMod.ConsumedModRow!.Value)!;
+        var hungryRing = ItemCatalog.Create(catalog.ById("Metadata/Items/Rings/Ring40") ?? ringType) with
+        {
+            Rarity = ItemRarity.Unique,
+            Identified = true,
+            Mods = [new ItemMod(ModSection.Explicit, modDef.Hash, [.. modDef.Stats.Select(s => s.Min)])],
+        };
+        var recipes = new VendorRecipes(catalog);
+        var quote = recipes.Evaluate([new InventoryItem(888, 0, 0, hungryRing)], new Random(1), player: player);
+        Assert.Contains(quote.Rewards, r => r.TypeHash == consumedMod.Type.Hash
+            && r.GemExperience == consumedMod.Gem.ExperienceFor(consumedMod.Gem.MaxLevel)
+            && r.Quality == 0);
+
+        // S-783: Vaal Cleave rare kill grants Executioner (2139) and Stolen Modifiers (2138) buffs.
+        var skills = Game.SkillsFor(player);
+        int vaalCleaveEffect = skills.EffectRow("VaalCleave");
+        var vaalStats = skills.EffectStats(vaalCleaveEffect, 20, 0).ToDictionary(s => s.Item1, s => s.Item2);
+        var rareMod = catalog.Mods.All.First(m => m.Domain == 3 && m.Stats.Count > 0 && StolenMods.EligibleAffixes(
+            new MonsterModSet([new ItemMod(ModSection.Explicit, m.Hash, [.. m.Stats.Select(s => s.Min)])], [], new MonsterModEffects(new Dictionary<uint, int>())), catalog.Mods).Any());
+        var rareVictim = new SpawnedMonster("Rare", new PlayerWalk(100, 100, 38), 100, 100, 1000)
+        {
+            Rarity = MonsterRarity.Rare,
+            Hostile = true,
+            Life = 0,
+            Dead = true,
+            Mods = new MonsterModSet([new ItemMod(ModSection.Explicit, rareMod.Hash, [.. rareMod.Stats.Select(s => s.Min)])], [], new MonsterModEffects(new Dictionary<uint, int>())),
+        };
+        double now = Game.AreaTime(player);
+        Game.VaalCleaveOnKillLocked(player, rareVictim, vaalStats, new Dictionary<uint, int>());
+        Assert.True(Game.VaalCleaveExecutionerCullingActive(player, now));
+        Assert.True(Game.VaalCleaveExecutionerAoeMore(player, now) > 0);
+        var lowTarget = new SpawnedMonster("Low", new PlayerWalk(102, 100, 38), 102, 100, 1000)
+        {
+            Hostile = true,
+            Life = 300,
+        };
+        Assert.True(Game.VaalCleaveExecutionerLowLifeMore(player, lowTarget, now) > 1.0);
+    }
 }
