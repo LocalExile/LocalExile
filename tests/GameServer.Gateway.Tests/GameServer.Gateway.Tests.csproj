@@ -61,5 +61,7 @@
     <!-- Settlers of Kalguur / Kingsmarch town economy, bridge and operations (SettlersTests). -->
     <ProjectReference Include="..\..\Modules\Core\Content\Settlers\Settlers.csproj" />
     <ProjectReference Include="..\..\Modules\Core\Content\Ultimatum\Ultimatum.csproj" />
+    <!-- The Sanctum room run (SanctumTests). -->
+    <ProjectReference Include="..\..\Modules\Core\Content\Sanctum\Sanctum.csproj" />
   </ItemGroup>
 </Project>
