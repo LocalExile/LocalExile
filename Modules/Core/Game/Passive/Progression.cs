@@ -1700,6 +1700,10 @@ public static partial class Game
                 + helmet.EnergyShield * EquipmentInput(Stat.EvasionRatingPlusPer1HelmetEnergyShield),
             Ward = bonus.Ward + wardFromOtherDefences,
             EquipmentWard = gear.Ward,
+            ShieldWard = shieldDefence.Ward,
+            BodyWard = body.Ward,
+            HelmetWard = helmet.Ward,
+            GlovesBootsWard = gloves.Ward + boots.Ward,
             EquipmentWardPct = EquipmentInput(Stat.WardFromArmourItemPlusPct),
             Life = (int)Math.Min(int.MaxValue, (long)bonus.Life + converted.Life),
             ShieldArmour = shieldDefence.Armour + extraShieldArmour, ShieldEvasion = shieldDefence.Evasion,
@@ -1746,7 +1750,7 @@ public static partial class Game
         }
         if (EquipmentInput(Stat.BodyArmourDefencesDoubledWhileNoGemsInBodyArmour) != 0
             && Gemless(PlayerInventories.BodyArmour))
-            bonus = bonus with { DoubleBodyDefences = true, BodyWard = body.Ward };
+            bonus = bonus with { DoubleBodyDefences = true };
         List<AuraCatalog.Aura> auras;
         auras = AffectingAuras(player);
         var minionAuras = SelectMinionAuras(player, player.Id, auras, bonus.AuraEffectPct);
@@ -2105,7 +2109,7 @@ public static partial class Game
                 EvasionWhileMoving = blockDerivedDefences.EvasionWhileMoving,
             };
         }
-        if (!bonus.NoEnergyShield && pools.SpellBlockChance > 0
+        if ((!bonus.NoEnergyShield || bonus.EnergyShieldAdditiveModifiersInsteadApplyToWard) && pools.SpellBlockChance > 0
             && EquipmentInput(Stat.MaximumEnergyShieldIncreasedBySpellBlockChance) != 0)
         {
             // Vile Bastion uses the final capped spell block chance as increased maximum Energy Shield.
@@ -2114,7 +2118,7 @@ public static partial class Game
             {
                 EnergyShieldPct = ActorScale.Saturate((long)bonus.EnergyShieldPct + pools.SpellBlockChance),
             }, ResolveAccuracy);
-            pools = pools with { EnergyShield = shieldPools.EnergyShield, EnergyShieldPct = shieldPools.EnergyShieldPct };
+            pools = pools with { EnergyShield = shieldPools.EnergyShield, EnergyShieldPct = shieldPools.EnergyShieldPct, Ward = shieldPools.Ward };
         }
         if (map?.Get(Stat.MapPlayersArmourPlusPctFinal) is int armourMore and not 0)
             pools = pools with { Armour = ActorScale.Saturate((pools.Armour * Math.Max(0, 100L + armourMore) + 50) / 100) };
@@ -2327,7 +2331,8 @@ public static partial class Game
         int auraArea = Get(Stat.BaseAuraAreaOfEffectPlusPct);
         // Defences: the tree's flat armour/evasion and their increased modifiers. "Defences" and the combined armour and
         // evasion increase apply to both ratings, as in PoB's calcLib.mod.
-        int defencesPct = Get(Stat.GlobalDefencesPlusPct) + Get(Stat.CombinedGlobalDefencesPlusPct)
+        int globalDefencesPct = Get(Stat.GlobalDefencesPlusPct) + Get(Stat.CombinedGlobalDefencesPlusPct);
+        int defencesPct = globalDefencesPct
             + Get(Stat.EvasionAndPhysicalDamageReductionRatingPlusPct)
             + Get(Stat.CombinedArmourAndEvasionRatingPlusPct);
         int armourPct = Get(Stat.PhysicalDamageReductionRatingPlusPct) + defencesPct;
@@ -2343,7 +2348,7 @@ public static partial class Game
         int manaPct = ActorScale.Saturate((long)Get(Stat.MaximumManaPlusPct) + allPoolsPct
             + (long)Get(Stat.MaximumManaPlusPctPerAbyssalJewelAffectingYou) * abyssalJewels);
         return new CharacterStats.Bonus(
-            Attributes: attributes, Ward: Get(Stat.BaseWard), WardPct: Get(Stat.WardPlusPct) + Get(Stat.GlobalDefencesPlusPct) + Get(Stat.CombinedGlobalDefencesPlusPct),
+            Attributes: attributes, Ward: Get(Stat.BaseWard), WardPct: Get(Stat.WardPlusPct) + globalDefencesPct,
             Life: Get(Stat.BaseMaximumLife), LifePct: lifePct, Mana: Get(Stat.BaseMaximumMana), ManaPct: manaPct,
             LifeMorePct: lifeMorePct,
             ManaPerFourStrength: Get(StrengthMana.PerFourStrength),
@@ -2376,8 +2381,7 @@ public static partial class Game
             ArmourAppliesToChaosDamage: Get(PlayerHitMitigation.ArmourAppliesToChaos) != 0,
             EnergyShield: Get(Stat.BaseMaximumEnergyShield),
             EnergyShieldPctPerTenStrength: Get(AttributeDefenceSources.EnergyShieldPerTenStrength),
-            EnergyShieldPct: Get(Stat.MaximumEnergyShieldPlusPct) + Get(Stat.GlobalDefencesPlusPct) + Get(Stat.CombinedGlobalDefencesPlusPct)
-                + allPoolsPct,
+            EnergyShieldPct: Get(Stat.MaximumEnergyShieldPlusPct) + globalDefencesPct + allPoolsPct,
             ShieldArmourPct: Get(Stat.ShieldPhysicalDamageReductionRatingPlusPct),
             ShieldEvasionPct: Get(Stat.ShieldEvasionRatingPlusPct),
             ShieldEnergyShieldPct: Get(Stat.ShieldMaximumEnergyShieldPlusPct),
@@ -2451,6 +2455,8 @@ public static partial class Game
             NoEnergyShield = Get(Stat.KeystoneMiracleOfThaumaturgy) != 0 || Get(Stat.KeystoneVoranasAdaption) != 0
                 || Get(Stat.NoEnergyShield) != 0,
             NoEnergyShieldFromIntelligence = Get(Stat.KeystoneSolipsism) != 0,
+            GlobalDefencesPct = globalDefencesPct,
+            EnergyShieldAdditiveModifiersInsteadApplyToWard = Get(Stat.EnergyShieldAdditiveModifiersInsteadApplyToWard) != 0,
         };
     }
 
