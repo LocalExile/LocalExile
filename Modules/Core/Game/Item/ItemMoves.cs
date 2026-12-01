@@ -364,17 +364,35 @@ public static class ItemMoves
     public sealed record BenchMove(byte From, byte To, InventoryItem Placed);
 
     /// <summary>
-    /// Ctrl + click with the crafting bench open: an item of the main inventory onto the empty bench slot, or the bench's
-    /// item into the main inventory's first free cell. Null (nothing changes) when the item is not there, the slot is taken
-    /// or the inventory has no room.
+    /// Ctrl + click with the crafting bench open: an item from main or expanded inventory onto the empty bench slot, or
+    /// the bench's item into the main (or expanded, when granted) inventory's first free cell. Null (nothing changes)
+    /// when the item is not there, the slot is taken or the inventory has no room.
     /// </summary>
     public static BenchMove? MoveToBench(PlayerInventories items, uint itemId, bool intoBench,
-        Func<Item, PlayerInventories.Shape?> shapeOf) => Saves.Atomically<BenchMove?>(() =>
+        Func<Item, PlayerInventories.Shape?> shapeOf, bool fromExpanded = false, bool expandedAllowed = false) => Saves.Atomically<BenchMove?>(() =>
     {
-        byte from = intoBench ? Main : PlayerInventories.CraftingBench, to = intoBench ? PlayerInventories.CraftingBench : Main;
+        byte from;
+        if (intoBench)
+        {
+            byte preferred = fromExpanded ? PlayerInventories.ExpandedInventory : Main;
+            if (items.Items(preferred).Any(i => i.Id == itemId)) from = preferred;
+            else if (items.RowOf(itemId) is byte src && src is Main or PlayerInventories.ExpandedInventory) from = src;
+            else return null;
+        }
+        else from = PlayerInventories.CraftingBench;
+        byte to = intoBench ? PlayerInventories.CraftingBench : Main;
         if (items.Items(from).FirstOrDefault(i => i.Id == itemId) is not { } item || shapeOf(item.Item) is not { } shape) return null;
-        var cell = intoBench ? (items.Items(to).Count == 0 ? ((byte)0, (byte)0) : null)
-            : items.FreeCell(to, shape.Width, shape.Height, shapeOf);
+        (byte X, byte Y)? cell;
+        if (intoBench) cell = items.Items(to).Count == 0 ? ((byte)0, (byte)0) : null;
+        else
+        {
+            cell = items.FreeCell(to, shape.Width, shape.Height, shapeOf);
+            if (cell is null && expandedAllowed)
+            {
+                to = PlayerInventories.ExpandedInventory;
+                cell = items.FreeCell(to, shape.Width, shape.Height, shapeOf);
+            }
+        }
         if (cell is null || items.Remove(from, itemId) is not { } taken) return null;
         return new(from, to, items.Put(to, taken with { X = cell.Value.X, Y = cell.Value.Y }));
     });
