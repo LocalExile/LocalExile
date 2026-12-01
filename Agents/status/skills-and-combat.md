@@ -55,6 +55,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Atziri's Rule grants Queen's Demand, alternating between Flames of Judgement (caster and aim) and Storm of Judgement
   (twelve staggered markers) with each spell's own cooldown.
 - Once Primal Aegis is depleted, further hits cannot delay its five-second recharge.
+- Item-granted bow/kill/hit triggers and active skills (`RainOfArrowsTriggered`, `ToxicRainTriggered`, `VoidShot`, `TentacleSmash`, `GlimpseOfEternity`, `ElementalWarding`, `StalkingPustule`, `DeathWish`, `FieryImpactHeistMaceImplicit`, and `ThirstForBlood`) execute with their native cooldowns, resource costs/reservations, and buffs.
 - Perfect Crime's Triggerbots release triggered Fireball from their own positions through Cast on Critical Strike
   and Cast while Channelling. Each cast pays its skill cost. The trigger shares one cooldown.
 - Zorath's crystal opens the Abyssal Bloodline selector. Its Bone Feeders each consume ten corpses to gain an
