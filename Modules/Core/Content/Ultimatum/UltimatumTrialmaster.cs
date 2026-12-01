@@ -209,7 +209,17 @@ public sealed partial class UltimatumModule
         uint id = p.TakeObjectId();
         await SendWorldCreate(p, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(path),
             new QuestObject(at.X, at.Y, components) { Awake = true }.Blob()), "Ultimatum Trialmaster " + kind);
-        live.Boss = live.Boss! with { Zones = [.. live.Boss!.Zones ?? [], new BossZone(id, kind, at.X, at.Y, until, target)] };
+        uint beam = 0;
+        if (kind == "TetherSpike" && Clients(p).FirstOrDefault(peer => peer.Id == target) is { } tethered)
+        {
+            beam = p.TakeObjectId();
+            var end = tethered.Walk.Position(AreaTime(p));
+            ushort row = checked((ushort)ClientTables.Table("MiscBeams").First(r => r.Text("Id") == "TrialmasterTether").Index);
+            await SendWorldCreate(p, beam, InstanceEntities.CreateObject(beam, InstanceEntities.ObjectTypeHash(BossArt + "TetherBeam"),
+                new BeamEffectObject(at.X, at.Y, id, end.X * BeamEffectObject.WorldPerCell,
+                    end.Y * BeamEffectObject.WorldPerCell, target, row) { TransitionState = 1 }.Blob()), "Ultimatum Trialmaster tether");
+        }
+        live.Boss = live.Boss! with { Zones = [.. live.Boss!.Zones ?? [], new BossZone(id, kind, at.X, at.Y, until, target, beam)] };
     }
 
     async Task TickBossZones(Player p, Live live, SpawnedMonster boss, double now)
@@ -255,6 +265,7 @@ public sealed partial class UltimatumModule
             if (target is not null) await ReleasePlayerDebuff(target, bossTetherOwner);
             live.Boss = live.Boss with { Zones = [.. live.Boss.Zones!.Where(z => z.Id != zone.Id)] };
             await SendWorldRemoval(p, zone.Id, "Ultimatum Trialmaster effect ended");
+            if (zone.Beam != 0) await SendWorldRemoval(p, zone.Beam, "Ultimatum Trialmaster tether ended");
         }
     }
 
@@ -316,7 +327,11 @@ public sealed partial class UltimatumModule
     {
         if (live.Boss is { } state)
         {
-            foreach (var zone in state.Zones ?? []) await SendWorldRemoval(p, zone.Id, "Ultimatum Trialmaster ended");
+            foreach (var zone in state.Zones ?? [])
+            {
+                await SendWorldRemoval(p, zone.Id, "Ultimatum Trialmaster ended");
+                if (zone.Beam != 0) await SendWorldRemoval(p, zone.Beam, "Ultimatum Trialmaster tether ended");
+            }
             if (p.Area.Monsters.TryGetValue(state.Id, out var body)) body.DamageImmune = false;
         }
         foreach (var peer in Clients(p)) await ReleasePlayerDebuff(peer, bossTetherOwner);

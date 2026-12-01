@@ -31,6 +31,7 @@ public sealed partial class UltimatumModule
                 if (ruin) body.SetTemporaryStats("Ultimatum/Ruin", new Dictionary<uint, int> { [Stat.ApplyUltimatumRuinOnHit] = 1 });
             });
         if (id == 0) throw new InvalidDataException("Ultimatum graveyard resurrection failed");
+        await SetMonsterStateAsync(p, id, p.Area.Monsters[id], "ruinous", ruin ? 1 : 0);
         live.Raised.Add(corpse); live.Raised.Add(id); live.Members.TryAdd(id, 0); live.Births[id] = now;
         live.Run.AddEnemies([id]); Keep(p, live);
     }

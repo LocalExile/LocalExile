@@ -656,6 +656,7 @@ public sealed partial class UltimatumModule : IModule
         {
             var body = p.Area.Monsters.GetValueOrDefault(id) ?? p.Area.DormantMonsters.GetValueOrDefault(id);
             if (body is null || body.Dead || body.Life == 0) continue;
+            await SetMonsterStateAsync(p, id, body, "disintegrated", 1);
             body.NoRewards = true; body.Dead = true; body.Life = 0; body.ActionGeneration++;
             p.Area.Monsters.Remove(id); p.Area.DormantMonsters.Remove(id);
             p.Instance.World.MonsterOrigins.TryRemove(id, out _);
