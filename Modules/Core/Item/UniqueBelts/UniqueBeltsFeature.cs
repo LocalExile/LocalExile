@@ -506,10 +506,10 @@ static class UniqueBeltsFeature
                 var fx = new EffectObject(pat.X, pat.Y, MagmaBarrierShieldAo) { Parent = id };
                 _ = AreaFrames.Start(async () =>
                 {
-                    await global::Game.SendWorldRecord(player, shieldObj,
+                    if (await global::Game.SendWorldCreate(player, shieldObj,
                         InstanceEntities.CreateObject(shieldObj, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), fx.Blob()),
-                        "0x02bb Magma Barrier shield");
-                    await global::Game.SendWorldRecord(player, shieldObj, InstanceProtocol.EnterWakeZone(shieldObj), "Magma Barrier wake");
+                        "0x02bb Magma Barrier shield"))
+                        await global::Game.SendWorldRecord(player, shieldObj, InstanceProtocol.EnterWakeZone(shieldObj), "Magma Barrier wake");
                 });
             }
         }
@@ -520,8 +520,7 @@ static class UniqueBeltsFeature
             if (state.MagmaBarrierShieldObject is uint oldShield and not 0)
             {
                 state.MagmaBarrierShieldObject = 0;
-                _ = AreaFrames.Start(() => global::Game.SendWorldRecord(player, oldShield,
-                    InstanceProtocol.RemoveObject(oldShield), "remove Magma Barrier shield"));
+                _ = AreaFrames.Start(() => global::Game.SendWorldRemoval(player, oldShield, "remove Magma Barrier shield"));
             }
         }
 
@@ -886,10 +885,10 @@ static class UniqueBeltsFeature
         {
             uint fxId = player.TakeObjectId();
             var fx = new EffectObject(center.X, center.Y, effectAo);
-            await global::Game.SendWorldRecord(player, fxId,
+            if (await global::Game.SendWorldCreate(player, fxId,
                 InstanceEntities.CreateObject(fxId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), fx.Blob()),
-                $"0x02bb {label} effect");
-            await global::Game.SendWorldRecord(player, fxId, InstanceProtocol.EnterWakeZone(fxId), $"{label} wake");
+                $"0x02bb {label} effect"))
+                await global::Game.SendWorldRecord(player, fxId, InstanceProtocol.EnterWakeZone(fxId), $"{label} wake");
         }
         double r2 = radius * radius;
         var hits = new List<(uint Id, SpawnedMonster Monster, int Damage)>();
