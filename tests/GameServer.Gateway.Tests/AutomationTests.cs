@@ -140,6 +140,19 @@ public sealed class AutomationTests
             Assert.Null(player.Area.Buffs.Get(player.Id, Game.ElusiveBuffRow, player.Id));
             clock.At += 5;
 
+            var grant = Program.Items.Mods.ById(Game.UnhingeGrant)!;
+            var items = Game.ItemsOf(player);
+            var guise = items.Add(PlayerInventories.BodyArmour, 0, 0,
+                ItemCatalog.Create(Program.Items.Find("Sadist Garb")!) with
+                { Mods = [new(ModSection.Explicit, grant.Hash, [20])] })!;
+            var unhinge = Game.GemSkillEffects(player).Single(g => Program.Skills.EffectId(g.Effect) == Game.UnhingeEffect);
+            Assert.True(await ManualCastInstant(player, step.Id, origin));
+            Assert.True(await ManualCastInstant(player, unhinge.Id, origin));
+            Assert.True(Game.Unhinged(player));
+            Assert.Null(player.Area.Buffs.Get(player.Id, Game.WitheringStepBuffRow, player.Id));
+            Assert.Null(player.Area.Buffs.Get(player.Id, Game.ElusiveBuffRow, player.Id));
+            items.Remove(PlayerInventories.BodyArmour, guise.Id);
+
             // 3. Berserk: requires >= 5 Rage, grants berserk buff (1310) + RageEffectPlusPct, drains Rage at accelerating rate until 0.
             fixture.Equip(("Berserk", 1));
             var berserk = Game.GemSkillEffects(player).Single(g => Program.Skills.EffectId(g.Effect) == "Berserk");
