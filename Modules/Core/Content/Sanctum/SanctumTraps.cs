@@ -1,3 +1,4 @@
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
 using static GameServer.Modules.Sanctum.SanctumTasks;
@@ -31,11 +32,13 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
     const string TrapPlate = Art + "trap_base.ao";
     const string FrostBurst = "Metadata/Effects/Spells/monsters_effects/League_Sanctum/monsters/fodder/wraith_ice_nova.ao";
     const string ZoneArt = HazardPrefix + "DamageZone.ao";
-    const string BloodPool = "Metadata/Effects/Spells/monsters_effects/League_Sanctum/thesentinels/bloodpool1.ao";
+    const string BloodPool = "Metadata/Effects/Spells/monsters_effects/League_Sanctum/TheSentinels/bloodpool1.ao";
+    const ushort BloodPoolGroundRow = 197;   // GroundEffects: Sanctum blood floor (180 world units, "loop", fadeout)
     const string Emitter = Art + "pyramidhead.ao";
     const string WallTurret = "Metadata/Monsters/LeagueIncursion/WallTurrets/WallTurret.ao";
     const string ProjectileArt = Art + "corridorprojectile.ao";
-    const string LaserArt = Art + "reaper_wall_laser.ao";
+    const string BeamEndArt = Art + "firebeam_end.ao";
+    const string FireBeamStartArt = Art + "firebeam_start.ao";
     const string VolatileVariety = HazardPrefix + "SanctumVolatile";
     const string MeteorWarnArt = Art + "hazard_meteor_aoe_01.ao";
     const string MeteorArt = Art + "hazard_meteor_01.ao";
@@ -52,11 +55,10 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
         MeteorResolve = 25, GroundLaserResolve = 5;
     const double MistResolvePerSecond = 3000 / 60.0;
     // encounter_boss_1_1.arm sets the BloodMist points on a staggered grid (32 cells along a row, rows 16 apart: the
-    // nearest pools 22.6 cells apart), a checkerboard of pools with lanes to weave through. Each pool reaches
-    // MistRadius cells; its art (GroundEffects "Sanctum" row 197, bloodpool1.ao, drawn for 180 world units = 16.6
-    // cells) is scaled to it, leaving about 8 cells between diagonal neighbours.
-    const double MistRadius = 7;
-    const float MistArtScale = (float)(MistRadius / (180 / 10.869565));
+    // nearest pools 22.6 cells apart). Each draws the client's own blood (GroundEffects "Sanctum" row 197, bloodpool1.ao,
+    // 180 world units = 16.6 cells) at its own size, so neighbours run together into one sheet as on retail. Standing
+    // within MistRadius of a pool (inside the art's soft edge) costs Resolve.
+    const double MistRadius = 12;
 
     // MeteorStorm and TrackingLaserTotem extend HazardBase (server_only): the client has no such monster to create
     // (their create threw "unsupported components"), so the server runs them as the hazards they are.
@@ -78,6 +80,12 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
         public int Resolve;
         public double LaserX = double.NaN, LaserY;
         public uint LaserId;
+        /// <summary>A wall emitter's fixed line: the way it faces (its .arm rotation) and how far until a wall stops it.</summary>
+        public double Dx, Dy, Reach, BeamUntil;
+        /// <summary>Its .arm rotation (the way its art is turned).</summary>
+        public float Rotation;
+        /// <summary>The players a beam has already cost this firing.</summary>
+        public readonly HashSet<uint> Hit = [];
         /// <summary>A blood pool's wave along the corridor (0 at the entrance), and whether the tide has reached it.</summary>
         public int Wave;
         public bool Active;
@@ -103,10 +111,6 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
         /// <summary>Each player's Resolve owed to the blood not yet taken (it is taken 10 at a time).</summary>
         public readonly Dictionary<uint, double> MistCarry = [];
         public double MistLast = double.NaN;
-        public float MistRotation;
-        /// <summary>When the blood started to rise (NaN: dormant), and the last wave it may reach.</summary>
-        public double TideStart = double.NaN;
-        public int TideLimit = int.MaxValue;
         public int MaxWave;
     }
 
@@ -188,9 +192,11 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
             if (k == Kind.Mist)
             {
                 room.Mists.Add(trap);   // drawn when the tide reaches it
-                room.MistRotation = rotation;
                 continue;
             }
+            trap.Rotation = rotation;
+            if (k is Kind.Projectile or Kind.Laser)
+                (trap.Dx, trap.Dy, trap.Reach) = Aim(player.Layout, x, y, rotation, k == Kind.Laser ? BeamReach : ProjectileReach);
             if (model is not null) trap.ModelId = await Effect(player, x, y, model, rotation);
             room.Traps.Add(trap);
         }
@@ -221,7 +227,15 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
             foreach (var bolt in room.Bolts) if (bolt.Id != 0) Observe(SendWorldRemoval(player, bolt.Id, null), "SendWorldRemoval");
             room.Bolts.Clear();
             foreach (var t in room.Traps)
-                if (t.LaserId is not 0 and not uint.MaxValue) { Observe(SendWorldRemoval(player, t.LaserId, null), "SendWorldRemoval"); t.LaserId = 0; }
+            {
+                if (t.Kind == Kind.Laser) t.Step = 0;   // a beam still being made goes once it is
+                if (t.LaserId is not 0 and not uint.MaxValue)
+                {
+                    Observe(SendWorldRemoval(player, t.LaserId, null), "SendWorldRemoval");
+                    if (t.Kind == Kind.Laser) Observe(RemoveBeamEnd(player, t), "RemoveBeamEnd");
+                    t.LaserId = 0;
+                }
+            }
             return;
         }
         var targets = new List<Target>(1 + others.Length);
@@ -258,8 +272,9 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
             {
                 case Kind.Zone: StepZone(player, room, trap, now, targets); break;
                 case Kind.Frost: StepFrost(player, room, trap, now, targets); break;
-                case Kind.Projectile: Fire(player, room, trap, now, near.At, ProjectilePeriod, 45, 110, ProjectileArt); break;
-                case Kind.Laser: Fire(player, room, trap, now, near.At, LaserPeriod, 85, 120, LaserArt); break;
+                case Kind.Projectile: Fire(player, room, trap, now); break;
+                case Kind.Laser when trap.Type == "WallLaser": StepBeam(player, room, trap, now, targets); break;
+                case Kind.Laser: StepPyramid(player, room, trap, now, targets); break;
                 case Kind.Spawner: StepSpawner(player, room, trap, now, near.At); break;
                 case Kind.Meteor: StepMeteor(player, room, trap, now, near); break;
                 case Kind.GroundLaser: StepGroundLaser(player, room, trap, now, targets, near.At); break;
@@ -342,18 +357,168 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
         Observe(Flash(player, trap.X, trap.Y, FrostBurst, 1.0), "Flash");
     }
 
-    void Fire(Player player, Room room, Trap trap, double now, (int X, int Y) here, double period, double speed, double range, string art)
+    /// <summary>A fireball emitter: straight out along the way it faces, across to the wall opposite (not at a player).</summary>
+    void Fire(Player player, Room room, Trap trap, double now)
     {
-        trap.Next = now + period / room.Speed;
-        double d = Dist(here, (trap.X, trap.Y));
-        if (d > range || d < 1) return;
+        trap.Next = now + ProjectilePeriod / room.Speed;
+        if (trap.Reach < 2) return;
         var bolt = new Bolt
         {
-            X0 = trap.X, Y0 = trap.Y, Dx = (here.X - trap.X) / d, Dy = (here.Y - trap.Y) / d,
-            Start = now, Speed = speed * room.Speed, Range = range, Resolve = trap.Resolve,
+            X0 = trap.X, Y0 = trap.Y, Dx = trap.Dx, Dy = trap.Dy,
+            Start = now, Speed = ProjectileSpeed * room.Speed, Range = trap.Reach, Resolve = trap.Resolve,
         };
         room.Bolts.Add(bolt);
-        Observe(Launch(player, bolt, art), "Launch");
+        Observe(Launch(player, bolt, ProjectileArt), "Launch");
+    }
+
+    // WallLaser's beam (SanctumWallLaserBeam): a quick zap (BeamOn seconds) each LaserPeriod, from the emitter across to the wall it faces; it costs
+    // each player it touches (within BeamWidth cells of the line) once per firing.
+    const double ProjectileSpeed = 45, ProjectileReach = 110, BeamReach = 120, BeamOn = 0.25, BeamWidth = 3;
+
+    // A pyramid emitter (BeamSource, SanctumToxicBeamHazard, cast time 750 ms): pyramidhead.ao's "cast" plays its charge
+    // and forward line, its "contact" event is at 0.677 s, then the fire beam (MiscBeams SanctumFireBeam,
+    // firebeam_beam.ao, with firebeam_start.ao / firebeam_end.ao at its ends) runs across to the wall for a moment.
+    const double PyramidContact = 0.677, PyramidBurst = 0.5;
+
+    void StepPyramid(Player player, Room room, Trap trap, double now, List<Target> targets)
+    {
+        if (trap.Reach < 2) { trap.Next = double.PositiveInfinity; return; }
+        var end = ((int)Math.Round(trap.X + trap.Dx * trap.Reach), (int)Math.Round(trap.Y + trap.Dy * trap.Reach));
+        if (trap.Step == 0)
+        {
+            // Charge: the emitter's own art again from the start (its default animation is the cast).
+            trap.Step = 1;
+            trap.Next = now + PyramidContact / room.Speed;
+            if (trap.ModelId != 0)
+                Observe(SendWorldRecord(player, trap.ModelId, InstanceProtocol.AnimatedSwapPath(trap.ModelId, Emitter), null), "SendWorldRecord");
+            return;
+        }
+        if (trap.Step == 1)
+        {
+            if (BeamRow("SanctumFireBeam") is not ushort row) { trap.Step = 0; trap.Next = now + LaserPeriod / room.Speed; return; }
+            trap.Step = 2;
+            trap.BeamUntil = now + PyramidBurst / room.Speed;
+            trap.Hit.Clear();
+            Observe(StartBeam(player, trap, end, row), "StartBeam");
+            Observe(FlashTurned(player, trap.X, trap.Y, FireBeamStartArt, trap.Rotation, PyramidBurst), "FlashTurned");
+        }
+        else if (now >= trap.BeamUntil)
+        {
+            trap.Step = 0;
+            trap.Next = now + Math.Max(0.5, LaserPeriod - PyramidContact - PyramidBurst) / room.Speed;
+            StopBeam(player, trap);
+            return;
+        }
+        trap.Next = now;   // on: looked at every tick
+        foreach (var t in targets)
+            if (SegmentDist(t.At, (trap.X, trap.Y), end) <= BeamWidth && trap.Hit.Add(t.Player.Id))
+                Observe(resolveHit(t.Player, trap.Resolve, false), "resolveHit");
+    }
+
+    void StopBeam(Player player, Trap trap)
+    {
+        if (trap.LaserId is not 0 and not uint.MaxValue)
+        {
+            Observe(SendWorldRemoval(player, trap.LaserId, null), "SendWorldRemoval");
+            Observe(RemoveBeamEnd(player, trap), "RemoveBeamEnd");
+        }
+        trap.LaserId = 0;
+    }
+
+    static async Task FlashTurned(Player player, int x, int y, string art, float rotation, double seconds)
+    {
+        uint id = await Effect(player, x, y, art, rotation);
+        if (id == 0) return;
+        await AreaDelay(player, seconds);
+        await SendWorldRemoval(player, id, null);
+    }
+
+    void StepBeam(Player player, Room room, Trap trap, double now, List<Target> targets)
+    {
+        var end = ((int)Math.Round(trap.X + trap.Dx * trap.Reach), (int)Math.Round(trap.Y + trap.Dy * trap.Reach));
+        if (trap.Step == 0)
+        {
+            if (trap.Reach < 2 || BeamRow("SanctumWallLaserBeam") is not ushort row) { trap.Next = now + LaserPeriod / room.Speed; return; }
+            trap.BeamUntil = now + BeamOn / room.Speed;
+            trap.Step = 1;
+            trap.Hit.Clear();
+            Observe(StartBeam(player, trap, end, row), "StartBeam");
+        }
+        else if (now >= trap.BeamUntil)
+        {
+            trap.Step = 0;
+            trap.Next = now + (LaserPeriod - BeamOn) / room.Speed;
+            StopBeam(player, trap);
+            return;
+        }
+        trap.Next = now;   // on: looked at every tick
+        foreach (var t in targets)
+            if (SegmentDist(t.At, (trap.X, trap.Y), end) <= BeamWidth && trap.Hit.Add(t.Player.Id))
+                Observe(resolveHit(t.Player, trap.Resolve, false), "resolveHit");
+    }
+
+    static async Task StartBeam(Player player, Trap trap, (int X, int Y) end, ushort row)
+    {
+        trap.LaserId = uint.MaxValue;   // being created
+        // The beam's far end is an object of its own at the wall (the beam follows its end object; with none the client
+        // drew it to the player): the fire beam's end burst.
+        trap.BurstId = await Effect(player, end.X, end.Y, BeamEndArt);
+        uint id = player.TakeObjectId();
+        var beam = new BeamEffectObject(trap.X, trap.Y, trap.ModelId, end.X * BeamEffectObject.WorldPerCell, end.Y * BeamEffectObject.WorldPerCell, trap.BurstId, row);
+        if (!await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), beam.Blob()), null))
+        {
+            trap.LaserId = 0;
+            await RemoveBeamEnd(player, trap);
+            return;
+        }
+        await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), null);
+        // Turned off (or the room went quiet) while it was being made: it goes at once.
+        if (trap.Step == 0) { await SendWorldRemoval(player, id, null); await RemoveBeamEnd(player, trap); return; }
+        trap.LaserId = id;
+    }
+
+    static async Task RemoveBeamEnd(Player player, Trap trap)
+    {
+        uint end = trap.BurstId;
+        trap.BurstId = 0;
+        if (end != 0) await SendWorldRemoval(player, end, null);
+    }
+
+    static Dictionary<string, ushort>? _beamRows;
+
+    /// <summary>A MiscBeams row by Id: SanctumWallLaserBeam (WallLaser's .ot preloads it) or SanctumFireBeam (the pyramids').</summary>
+    static ushort? BeamRow(string id)
+    {
+        _beamRows ??= ClientTables.TableOrEmpty("MiscBeams")
+            .Where(r => r.Index is >= 0 and < ushort.MaxValue && r.TextOrNull("Id") is not null)
+            .GroupBy(r => r.TextOrNull("Id")!).ToDictionary(g => g.Key, g => (ushort)g.First().Index);
+        return _beamRows.TryGetValue(id, out var row) ? row : null;
+    }
+
+    /// <summary>The way a wall emitter fires: the way its object faces, a quarter turn clockwise of its .arm rotation (the
+    /// Crypt's emitters all stand with the wall a quarter turn the other way, live 2026-12-01). The line ends where the
+    /// level's projectile grid stops projectiles.</summary>
+    static (double Dx, double Dy, double Reach) Aim(AreaLayout layout, int x, int y, float rotation, double max)
+    {
+        double dx = Math.Cos(rotation - Math.PI / 2), dy = Math.Sin(rotation - Math.PI / 2);
+        return (dx, dy, Reach(layout, x, y, dx, dy, max));
+    }
+
+    static double Reach(AreaLayout layout, int x, int y, double dx, double dy, double max)
+    {
+        if (layout.Sight is not { } sight) return max;
+        double d = 2;   // the emitter stands in the wall itself
+        for (; d <= max; d += 1)
+            if (sight((int)Math.Round(x + dx * d), (int)Math.Round(y + dy * d)) == 0) break;
+        return d - 1;
+    }
+
+    static double SegmentDist((int X, int Y) p, (int X, int Y) a, (int X, int Y) b)
+    {
+        double vx = b.X - a.X, vy = b.Y - a.Y, len = vx * vx + vy * vy;
+        double t = len == 0 ? 0 : Math.Clamp(((p.X - a.X) * vx + (p.Y - a.Y) * vy) / len, 0, 1);
+        double ex = a.X + vx * t - p.X, ey = a.Y + vy * t - p.Y;
+        return Math.Sqrt(ex * ex + ey * ey);
     }
 
     static async Task Launch(Player player, Bolt bolt, string art)
@@ -432,9 +597,8 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
         trap.LaserId = id;
     }
 
-    /// <summary>The barrier's depth in waves (a wave is the next ring of pools, 16-23 cells on), and how far past the
-    /// fight's own pools it starts.</summary>
-    const int BarrierWaves = 3, BarrierGap = 2;
+    /// <summary>How many waves (a wave is the next ring of pools, 16-23 cells on) past the fight's own pools the blood starts.</summary>
+    const int BarrierGap = 1;
 
     /// <summary>Each pool's wave: its hops from the pools at the entrance across the pool lattice (neighbours within 26
     /// cells, the lattice's nearest being 22.6 apart), so the tide follows the corridor rather than crossing its bends.</summary>
@@ -457,22 +621,30 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
         room.MaxWave = pools.Max(p => p.Wave);
     }
 
-    async Task DrawPool(Player player, Trap pool, float rotation) =>
-        pool.ModelId = await Effect(player, pool.X, pool.Y, BloodPool, rotation, MistArtScale);
+    /// <summary>A risen pool: the client's own ground effect (GroundEffects row 197, CGESanctumLyciaArenaGround's art), as a
+    /// monster-side ground that lasts until it drains; a plain effect object of the same art does not show.</summary>
+    static async Task DrawPool(Player player, Trap pool)
+    {
+        uint id = player.TakeObjectId();
+        var ground = new GroundEffectObject(pool.X, pool.Y, BloodPoolGroundRow, BloodPool, 3600f) { Team = 1 };
+        byte[] blob = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), ground.Blob());
+        if (await SendWorldCreate(player, id, () => blob, null, wake: true, awaitBirth: false)) pool.ModelId = id;
+    }
 
-    /// <summary>Shuts the fight in: the pools <see cref="BarrierGap"/> to <see cref="BarrierGap"/> + <see cref="BarrierWaves"/>
-    /// waves past the farthest pool within <paramref name="radius"/> cells of <paramref name="fight"/> rise.</summary>
+    /// <summary>Shuts the fight in (retail: the rest of the crypt lies under blood until she flees): every pool from
+    /// <see cref="BarrierGap"/> waves past the farthest pool within <paramref name="radius"/> cells of <paramref name="fight"/> rises.</summary>
     public void LockArena(Player player, (int X, int Y) fight, double radius)
     {
         if (!_rooms.TryGetValue(player.Instance, out var room) || room.Mists.Count == 0) return;
         var inside = room.Mists.Where(p => Dist(fight, (p.X, p.Y)) <= radius).ToList();
         int edge = (inside.Count > 0 ? inside.Max(p => p.Wave) : 0) + BarrierGap;
         foreach (var pool in room.Mists)
-            if (!pool.Active && pool.Wave >= edge && pool.Wave < edge + BarrierWaves)
+            if (!pool.Active && pool.Wave >= edge)
             {
                 pool.Active = true;
-                Observe(DrawPool(player, pool, room.MistRotation), "DrawPool");
+                Observe(DrawPool(player, pool), "DrawPool");
             }
+        Console.WriteLine($"[sanctum] Lycia's blood rises: {room.Mists.Count(p => p.Active)} of {room.Mists.Count} pools (from wave {edge}, fight at {fight})");
     }
 
     /// <summary>The blood drains: every risen pool goes.</summary>
