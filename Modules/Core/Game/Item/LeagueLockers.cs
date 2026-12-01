@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
@@ -36,7 +35,7 @@ public static class LeagueLockers
     static Region[] SentinelDroneRegions = [new(0, 0, 12, 10), new(12, 0, 12, 10), new(24, 0, 12, 10)];
 
     sealed class HideoutState { public uint SentinelLocker; }
-    static readonly ConditionalWeakTable<GameArea, HideoutState> Hideouts = new();
+    static readonly RuleTable<GameArea, HideoutState> Hideouts = new();
 
     public static void LoadGameData()
     {

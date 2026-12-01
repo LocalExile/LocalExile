@@ -92,7 +92,7 @@ public sealed class LeagueLockersAndExpeditionTests : IDisposable
                 await Game.MoveToAffinityTab(player, new(giftInInv.Id, 0, 0, 0, [(InstanceStash.LockerTabIndex, InstanceStash.BrequelLockerAffinity)]), "");
                 wire.Drain();
                 Assert.DoesNotContain(items.Items(PlayerInventories.MainInventory), i => i.Id == giftInInv.Id);
-                Assert.Contains(items.Items(BreachLocker.LockerRow), i => i.Item.TypeHash == wombgiftType.Hash);
+                Assert.Contains(BreachLocker.Items(player), i => i.Item.TypeHash == wombgiftType.Hash);
             }
         }
         finally
