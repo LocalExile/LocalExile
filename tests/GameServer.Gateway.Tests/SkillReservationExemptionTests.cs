@@ -4,6 +4,28 @@ namespace GameServer.Gateway.Tests;
 
 public sealed class SkillReservationExemptionTests
 {
+    [Fact]
+    public void Mod_granted_crab_exemption_waives_only_mana()
+    {
+        using var f = new MinionUtilityTests.Fixture();
+        const string effect = "AspectOfTheCrab";
+        var armour = new UniqueCatalog(Program.Items).Create("Craiceann's Carapace", new Random(504))!;
+        Game.ItemsOf(f.Player).Add(PlayerInventories.BodyArmour, 0, 0, armour);
+        var skill = Assert.Single(Game.GemSkillEffects(f.Player), g => Program.Skills.EffectId(g.Effect) == effect);
+        Assert.Equal(2500, Game.SupportedReservationCost(f.Player, skill.Id)!.Value.ManaPercent);
+
+        uint exemption = AuraCatalog.NoManaReservationStat(effect);
+        bool bloodMagic = false;
+        using var grant = GameEvents.PlayerStatSources.Add("Game", (p, stats) =>
+            ReferenceEquals(p, f.Player)
+                ? new Dictionary<uint, int>(stats) { [exemption] = 1, [Stat.KeystoneBloodMagic] = bloodMagic ? 1 : 0 }
+                : stats);
+        var mana = Game.SupportedReservationCost(f.Player, skill.Id)!.Value;
+        bloodMagic = true;
+        var life = Game.SupportedReservationCost(f.Player, skill.Id)!.Value;
+        Assert.Equal((0, 0, 0, 2500), (mana.ManaPercent, mana.LifePercent, life.ManaPercent, life.LifePercent));
+    }
+
     [Theory]
     [InlineData("Temporal Rift", "Carnal Armour", PlayerInventories.BodyArmour, "ChronomanceReservesNoMana", 1000, 0)]
     [InlineData("Malevolence", "Onyx Amulet", PlayerInventories.Amulet, "MalevolenceNoReservationUnique__1", 5000, 0)]

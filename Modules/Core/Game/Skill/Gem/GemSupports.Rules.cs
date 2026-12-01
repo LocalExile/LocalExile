@@ -1689,7 +1689,8 @@ public static partial class Game
         if (Get(Stat.BaseSkillNoLifeReservation) != 0 || Get(Stat.SkillNoLifeReservation) != 0)
             lifeFlat = lifePercent = 0;
         // Mana-only exemptions never erase a Life reservation.
-        if (CurseNoReservationStat(effectId) is uint noReservation && Get(noReservation) != 0)
+        if (AuraCatalog.RegisteredManaExemption(effectId) is uint legacy && Get(legacy) != 0
+            || CurseNoReservationStat(effectId) is uint noReservation && Get(noReservation) != 0)
             manaFlat = manaPercent = 0;
         decimal factor = gem.Supports.Aggregate(1m, (v, support) => v * support.CostMultiplier / 100m);
         if (!lifeInstead && (manaFlat != 0 || manaPercent != 0) && HasFixedManaReservation(effectId, Get))

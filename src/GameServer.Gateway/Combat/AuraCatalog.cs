@@ -186,8 +186,18 @@ public static class AuraCatalog
     {
         if (Program.Skills is { } skills && skills.ReservationExemptionInput(skills.EffectRow(effectId)) is uint input)
             return input;
-        if (Family(effectId) == "AspectOfTheCrab") return Stat.Of("crab_aspect_reserves_no_mana");
-        string family = Family(effectId);
+        return Stat.Of(LegacyReservationName(effectId));
+    }
+
+    /// <summary>Mods can register a server-only Mana exemption under the historical family name.</summary>
+    public static uint? RegisteredManaExemption(string effectId) => Supported(effectId)
+        ? Program.Stats?.RegisteredServerId(LegacyReservationName(effectId)) : null;
+
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> legacyReservationNames = new();
+
+    static string LegacyReservationName(string effectId) => legacyReservationNames.GetOrAdd(Family(effectId), static family =>
+    {
+        if (family == "AspectOfTheCrab") return "crab_aspect_reserves_no_mana";
         var stat = new System.Text.StringBuilder(family.Length + 16);
         for (int i = 0; i < family.Length; i++)
         {
@@ -195,8 +205,8 @@ public static class AuraCatalog
             if (i > 0 && char.IsUpper(c)) stat.Append('_');
             stat.Append(char.ToLowerInvariant(c));
         }
-        return Stat.Of(stat.Append("_reserves_no_mana").ToString());
-    }
+        return stat.Append("_reserves_no_mana").ToString();
+    });
 
     /// <summary>Pride's "more Physical Damage taken" at its minimum and maximum, scaled by aura effect.</summary>
     public static (int Min, int Max) PridePhysicalDamageTaken(Aura aura, int auraEffectPct, SkillCatalog skills,
