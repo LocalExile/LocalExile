@@ -33,6 +33,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Loot: retail currency weights (34 enabled core orbs), gems, flasks, equipment, uniques, campaign and map divination
   cards by area tag, scarabs, stacked drops, and class/ilvl-bounded socket counts and one-socket implicits.
   Docs: [15](../docs/protocol/15-progression.md) §3, [drop data](../docs/dev/drop-data-schema.md).
+- Stacked Decks: right-click draws one card to the cursor; Ctrl + right-click draws one into the inventory and names it
+  in chat, Shift + right-click drops one on the ground (C→S 0x57 flag 1 / 2, from inventory or stash).
 
 ## Partly working
 

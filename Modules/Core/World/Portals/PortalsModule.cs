@@ -55,6 +55,8 @@ public sealed class PortalsModule : IModule
                 || place.X >= 3 || place.Y >= 2;
             return Task.FromResult(locked);
         });
+        GameEvents.InventoryChanged.Add(module.Manifest.Id, (player, row) =>
+            row == PlayerInventories.MapDevice ? EjectScarabsBesideMaplessSet(player) : Task.CompletedTask);
         // The portals a player can take are their own view (each keeps its own portal state): theirs alone to see.
         GameEvents.PlayerEntered.Add(module.Manifest.Id, async player =>
         {

@@ -184,6 +184,10 @@ public enum HideoutSlot
     Small,
     /// <summary>A second reserved spot for something about 4 cells around, separate from <see cref="Small"/>.</summary>
     Small2,
+    /// <summary>A third reserved spot for league lockers (Expedition Locker).</summary>
+    Small3,
+    /// <summary>A fourth reserved spot for league lockers (Sentinel Locker).</summary>
+    Small4,
 }
 
 /// <summary>What a craft makes and what it costs: currency type hash and amount.</summary>
