@@ -906,10 +906,10 @@ public static partial class Game
                         finalWeaponSet = wanted;
                         player.Summons.RefreshAt = 0;
                         RemoveRallyingCryOnWeaponSwapLocked(player);
-                        if (ReconcileEnergyBlade(player)) EnergyBladeChanged(player);
                         using (new PlayerStatScope(player, fresh: true))
                         {
-                            RecomputePoolsAndSpeed(player);
+                            if (ReconcileEnergyBlade(player)) EnergyBladeChanged(player);
+                            else RecomputePoolsAndSpeed(player);
                             ReconcileBeastCompanionsLocked(player);
                             ReconcileEquipmentSourceLifetimesLocked(player, sourcesBefore);
                         }
