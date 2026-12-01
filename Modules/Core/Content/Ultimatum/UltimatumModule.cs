@@ -21,7 +21,7 @@ public sealed partial class UltimatumModule : IModule
     sealed class View
     {
         public uint Npc, AltarMaximum, AltarLife;
-        public int AltarState = -1;
+        public int AltarState = -1, NpcState = -1;
         public bool Preview, ApproachShouted;
         public readonly HashSet<uint> Objects = [];
         public readonly Dictionary<uint, uint> Animations = [];
@@ -118,6 +118,7 @@ public sealed partial class UltimatumModule : IModule
         GameEvents.AreaTick.Add(id, p => p.Instance.ContentState.ContainsKey(StateKey) || CanPlace(p)
             ? (player, _) => Tick(player) : null);
         GameEvents.NpcTalk.Add(id, Talk);
+        GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) => npc.Id == UltimatumTables.Trialmaster);
         GameEvents.ObjectUse.Add(id, TakeBossCurrency);
         GameEvents.MonsterKilled.Add(id, Killed);
         GameEvents.HitReceived.Add(id, ReceiveRuin);
@@ -275,7 +276,8 @@ public sealed partial class UltimatumModule : IModule
         view.Animations.Clear(); view.AltarMaximum = 0; view.AltarState = -1;
         lock (p.Npcs)
             view.Npc = p.Npcs.FirstOrDefault(e => e.Value.Npc.Id == UltimatumTables.Trialmaster).Key;
-        if (view.Npc == 0) view.Npc = await SpawnNpc(p, npc, live.X, live.Y, 0);
+        if (view.Npc == 0) view.Npc = await SpawnNpc(p, npc with { StateMachine = NpcStates(npc, live) }, live.X, live.Y, 0);
+        view.NpcState = -1;
         await live.Gate.WaitAsync();
         try
         {

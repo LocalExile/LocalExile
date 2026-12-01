@@ -179,6 +179,22 @@ public sealed class UltimatumCompletionTests
             using var context = new Context();
             new UltimatumModule().Load(context);
             await GameEvents.RunPlayerEntered(owner.Player); await GameEvents.RunPlayerEntered(peer.Player);
+            var npc = owner.Player.Npcs.Values.Single().Npc;
+            Assert.Equal(2, npc.StateMachine!.SharedStates[npc.StateMachine.Names!.ToList().IndexOf("in_area")]);
+            Assert.True(GameEvents.UsesNpcLeagueFlags(owner.Player, npc));
+            owner.Player.Connection.WorldOutput.Begin(1); peer.Player.Connection.WorldOutput.Begin(1);
+            var previousArea = GameArea.Own(owner.Player.Area);
+            try
+            {
+                owner.Player.Area.Delta.Take();
+                await GameEvents.RunPlayerEntered(owner.Player); await GameEvents.RunPlayerEntered(peer.Player);
+                var altar = JsonDocument.Parse(instance.ContentState["Ultimatum/Trial"]).RootElement.GetProperty("Altar").GetUInt32();
+                var creates = owner.Player.Area.Delta.Take().Where(r => r.Kind == AreaDelta.Kind.Create && r.Entity == altar).ToArray();
+                Assert.Equal(2, creates.Length);
+                Assert.Single(creates, r => ReferenceEquals(r.Only, owner.Player));
+                Assert.Single(creates, r => ReferenceEquals(r.Only, peer.Player));
+            }
+            finally { GameArea.Own(previousArea); }
             Assert.True(owner.Player.Paused); Assert.True(peer.Player.Paused);
             foreach (var tick in GameEvents.PausedTick.For(owner.Player)) await tick(owner.Player);
             var saved = JsonDocument.Parse(instance.ContentState["Ultimatum/Trial"]).RootElement;

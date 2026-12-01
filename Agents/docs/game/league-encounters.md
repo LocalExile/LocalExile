@@ -65,7 +65,8 @@ of 10 to twice the skill's radius from the geyser; it does not aim at anyone. It
 
 The module places one instance-owned trial for `map_area_contains_ultimatum` in a map, selecting the Vaal kill,
 survival, altar defence or stone-circle row using the four objective chance stats.
-The Trialmaster is each connection's NPC view; trial progress, spawned actors and banked rewards belong to the instance.
+The Trialmaster, altar and runes have scoped connection views; trial progress, spawned actors and banked rewards belong to the instance.
+The NPC's native `in_area` state shows choices, hides him during combat and restores him at the result.
 Confirmed `0x016b` choices start a wave; `0x016a` takes rewards from completed rounds once.
 Leaving or dying during a started trial forfeits that challenger's rewards; survivors continue the shared trial.
 

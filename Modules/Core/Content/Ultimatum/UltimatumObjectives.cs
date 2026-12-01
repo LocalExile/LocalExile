@@ -86,7 +86,34 @@ public sealed partial class UltimatumModule
 
     async Task ShowObjectives(Player p, Live live)
     {
+        var previous = Program.ViewOf.Value;
+        Program.ViewOf.Value = p;
+        try { await ShowObjectiveView(p, live); }
+        finally { Program.ViewOf.Value = previous; }
+    }
+
+    static int NpcAreaState(Live live) => live.Run.Current switch
+    {
+        UltimatumRun.Stage.Building or UltimatumRun.Stage.Fighting => 3,
+        UltimatumRun.Stage.Complete => 4,
+        UltimatumRun.Stage.Failed or UltimatumRun.Stage.Claimed => 5,
+        _ => 2,
+    };
+
+    static StateMachineData? NpcStates(NpcCatalog.Npc npc, Live live) => npc.StateMachine?
+        .Set("in_area", NpcAreaState(live))
+        .Set("defeated_boss", live.Run.HasBoss && live.Run.Completed == live.Run.Limit ? 1 : 0);
+
+    async Task ShowObjectiveView(Player p, Live live)
+    {
         var view = views.GetValue(p, _ => new());
+        int npcState = NpcAreaState(live) + (live.Run.HasBoss && live.Run.Completed == live.Run.Limit ? 16 : 0);
+        if (view.Npc != 0 && view.NpcState != npcState && Npcs.Find(UltimatumTables.Trialmaster) is { } npc
+            && NpcStates(npc, live) is { } npcStates && npc.Components?.ToList().IndexOf("StateMachine") is >= 0 and var component)
+        {
+            await SendWorldRecord(p, view.Npc, InstanceEntities.StateMachineUpdate(view.Npc, (byte)component, npcStates), null);
+            view.NpcState = npcState;
+        }
         var altarType = AltarData;
         if (altarType.States is null) return;
         if (live.Altar == 0) { live.Altar = p.TakeObjectId(); Keep(p, live); }
@@ -98,15 +125,16 @@ public sealed partial class UltimatumModule
         uint maximum = objective?.State.Kind == UltimatumObjective.Kind.Defense ? objective.State.AltarMaximum : 1;
         int damaged = life == 0 ? 3 : life * 3L <= maximum ? 2 : life * 3L <= maximum * 2L ? 1 : 0;
         var states = altarType.States.Set("encounter_started", live.Run.Current == UltimatumRun.Stage.Waiting ? 0 : 1)
-            .Set("encounter_finished", terminal ? failed ? 2 : 1 : 0).Set("damaged", damaged);
+            .Set("encounter_finished", terminal ? failed ? 2 : 1 : 0).Set("damaged", damaged)
+            .Set("show_minimap_icon", terminal ? 0 : 1);
         int state = (live.Run.Current == UltimatumRun.Stage.Waiting ? 0 : 1) + (terminal ? failed ? 4 : 2 : 0) + damaged * 8;
-        if (view.Objects.Add(live.Altar) && !p.Area.Objects.Has(live.Altar) && !p.Connection.WorldOutput.Has(live.Altar))
+        if (view.Objects.Add(live.Altar) && !p.Connection.WorldOutput.Has(live.Altar))
         {
             var body = new MonsterObject(live.X, live.Y, Math.Max(1u, life), altarType.Components,
                 StateMachine: states, Team: 0, Stats: [(Stat.MaximumLife, (int)maximum), (Stat.BaseMaximumLife, (int)maximum)])
                 { ObjectFlags = 2 };
-            await SendWorldCreate(p, live.Altar, InstanceEntities.CreateObject(live.Altar,
-                InstanceEntities.ObjectTypeHash(AltarType), body.Blob()), "Ultimatum altar");
+            await SendWorldCreate(p, live.Altar, () => InstanceEntities.CreateObject(live.Altar,
+                InstanceEntities.ObjectTypeHash(AltarType), body.Blob()), "Ultimatum altar", awaitBirth: false);
         }
         else if (state != view.AltarState) await SendWorldRecord(p, live.Altar, InstanceEntities.StateMachineUpdate(live.Altar,
             (byte)altarType.Components.ToList().IndexOf("StateMachine"), states), null);
@@ -130,11 +158,11 @@ public sealed partial class UltimatumModule
             var sm = runeType.States.Set("stage", !fighting ? 4 : captured ? 3 : 1);
             // Pinned rig.amd: koh_charge 2 (1000 ms), koh_charged 3, koh_end 4.
             uint animation = !fighting ? 4u : captured ? 3u : 2u;
-            if (view.Objects.Add(id) && !p.Area.Objects.Has(id) && !p.Connection.WorldOutput.Has(id))
+            if (view.Objects.Add(id) && !p.Connection.WorldOutput.Has(id))
             {
                 var body = new QuestObject(circle.X, circle.Y, runeType.Components)
                     { Awake = true, StateMachine = sm, Scale = (float)(objective.State.CircleRadius / 8) };
-                await SendWorldCreate(p, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(RuneType), body.Blob()), "Ultimatum capture rune");
+                await SendWorldCreate(p, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(RuneType), body.Blob()), "Ultimatum capture rune", awaitBirth: false);
             }
             if (!view.Animations.TryGetValue(id, out uint prior) || prior != animation)
             {
