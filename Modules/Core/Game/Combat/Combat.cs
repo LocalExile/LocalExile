@@ -2492,6 +2492,7 @@ public static partial class Game
         TriggerWeaponTornado(player, effect, aim, acceptedAt);
         TriggerVoidGazeOnSkillUse(player, aim, acceptedAt);
         if (!activated || manualSkill is not ushort skill) return null;
+        TryTriggerShadeFormOnChestSkillUse(player, skill, acceptedAt);
         TryTriggerBrineTorrent(player, skill, effect, aim, acceptedAt);
         return TryTriggerSocketedFlameDash(player, skill, effect, aim);
     }

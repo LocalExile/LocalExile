@@ -2057,7 +2057,7 @@ public static partial class Game
         if (InGracePeriod(player)) return [.. Enum.GetValues<DamageType>()];
         prepared ??= CharacterPlayerStats(player);
         var result = DamageImmunities.From(name => name is var key ? prepared.GetValueOrDefault(key) : 0);
-        if (AreaTime(player) < player.PhysicalImmunityUntil) result.Add(DamageType.Physical);
+        if (AreaTime(player) < player.PhysicalImmunityUntil || ShadeFormActive(player)) result.Add(DamageType.Physical);
         return result;
     }
 
