@@ -64,18 +64,21 @@ is not in the client tables needs a source and a confidence note.
   40/35/20/5%, Hextoad 6%, Hexpass 10%, The Endless Darkness 15%.
 - [x] Record that exact per-boss unique chances are mostly unpublished; mark
   unknown rather than guess.
-- [x] Add the community scarab weights: 109 scarabs from the poedata.dev MLE
-  calculation (3.28.0; two 3.28 names are gone from the 3.29 client), seeded into
-  `drop_item_weights`; the scarab pick follows them.
+- [x] Add the community scarab weights: 130 active 3.29 scarabs (109 from poedata.dev
+  3.28.0 MLE + 21 remaining active scarabs calibrated onto the same scale) seeded into
+  `drop_item_weights`, plus all 7 remaining league categories (`essence`, `fossil`,
+  `catalyst`, `delirium-orb`, `breachstone`, `legion-splinter`, `runegraft`) and 6
+  `drop_reward_pools` (`legion_reward_icons`, `ritual_unique_tier_price`, `blight_oils`,
+  `delve_resonators`, `ritual_omens`, `beyond_tainted_currency`).
 - [ ] Parse every boss page's unique tab into world.db's `drop_boss_items` (major bosses done;
   430 map bosses and 140 unique-map bosses next).
 - [x] Add the **boss-only currency** rows to the currency source model; do not
   put them in the global core table.
-- [x] Add **boss-only cards** (`drop_card_sources`, 18 rows; excluded from generic
+- [x] Add **boss-only cards** (`drop_card_sources`, 25 rows; excluded from generic
   map and container card pools).
 - [ ] Collect community samples for the important chances (Maven's Orb ~25% from
   the 400-run sample is the current lead; verify).
-- [x] Implement `drop_boss_pools` (121 rows across 24 endgame/pinnacle bosses,
+- [x] Implement `drop_boss_pools` (121 rows across 26 endgame/pinnacle bosses,
   normal vs uber separation) and generic `ItemDrops.BossDrops` hook in kill
   rewards.
 - [ ] Decide how campaign bosses (mostly no unique guarantee) and map bosses
@@ -87,8 +90,8 @@ is not in the client tables needs a source and a confidence note.
   Apothecary 75, The Endless Darkness 81).
 - [x] Seed the PoEDB Areas table (world.db `drop_card_areas`)
   (135 areas, 555 pairs, minimum map tier).
-- [x] Add the community card weights: 422 cards from the poedata.dev MLE
-  calculation (3.27.0), seeded into `drop_item_weights`; the card pick follows
+- [x] Add the community card weights: 464 cards (456 active 3.29 cards + 8 retired
+  marked `enabled = 0`) seeded into `drop_item_weights`; the card pick follows
   them and falls back to uniform when no weighted card meets the DropLevel.
 - [x] List boss/league examples: The Endless Darkness, The Breach, The Dreamer,
   The Calling, The Valkyrie, The Undaunted, The Admirer, The Professor.

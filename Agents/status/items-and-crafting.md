@@ -38,8 +38,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
-- Retail 3.29 loot parity (offline verified; live client check pending): 4-bucket IIQ/IIR/party/map isolation,
-  over-level penalty, tier-weighted uniques, generic boss pools, currency/card sources and league drop wiring.
+- Retail 3.29 loot parity (offline verified; live client check pending): 4-bucket IIQ/IIR/party(+mercenary)/map
+  isolation, `IgnoreQuantBonus` and `IsScalable=0`, over-level penalty, map tier caps and Atlas completion bonus,
+  monotonic Standard/Ruthless tier-weighted uniques, generic pinnacle boss pools, 100% active scarab/card and future
+  league weight tables, league drop parity fixes, and `ItemRolls` hot-path caching.
   Docs: [drop data](../docs/dev/drop-data-schema.md).
 - Voidbringer loses mana after a successful skill use, independently of the skill cost.
 - Equipped jewel, weapon and flask modifiers affect qualifying hits, projectiles and recovery.
