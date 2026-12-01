@@ -645,6 +645,7 @@ public static partial class Game
         SpiritBurstOnSkillUse(player, target, begun);
         TriggerCraftedWeaponSpells(player, target, begun);
         TriggerStormCascade(player, target);
+        TriggerVoidGazeOnSkillUse(player, target, begun);
         // As GGG does for every action but Move: the client counts unanswered actions and would ask for a resync.
         byte[][] actionRecords = [InstanceProtocol.ActionStarted(player.Id, stop.X, stop.Y, target.X, target.Y, use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId), InstanceProtocol.ActionEnded(player.Id)];
         string actionLog = $"0x01ab player skill 0x{use.SkillId:x4} on monster 0x{use.TargetId:x} ({m.Label}, life {m.Life}/{m.MaxLife}), attack time {duration:0.000} s{handNote}";
@@ -2515,7 +2516,9 @@ public static partial class Game
         TriggerCraftedWeaponSpells(player, aim, acceptedAt);
         TriggerWeaponTornado(player, effect, aim, acceptedAt);
         TriggerCrucibleWeaponSkillsLocked(player, effect, aim, acceptedAt);
+        TriggerVoidGazeOnSkillUse(player, aim, acceptedAt);
         if (!activated || manualSkill is not ushort skill) return null;
+        TryTriggerShadeFormOnChestSkillUse(player, skill, acceptedAt);
         TryTriggerBrineTorrent(player, skill, effect, aim, acceptedAt);
         return TryTriggerSocketedFlameDash(player, skill, effect, aim);
     }

@@ -97,6 +97,23 @@ internal static class DeepwaterLocker
         module.Log($"{modPlayer.Character} <= {what}: {(done ? "moved" : "refused (no room)")}");
     }
 
+    /// <summary>Stash affinity routing (C→S 0x00e1, tab 0xffff, affinity 28): stores a Chart or Dead Man's Sulphur
+    /// directly into <c>DeepwaterLockerInventory1</c> (row 112).</summary>
+    public static async Task<LockerAffinityResult?> StoreFromAffinityAsync(Player player, byte affinity, uint itemId)
+    {
+        if (affinity != InstanceStash.DeepwaterLockerAffinity) return null;
+        var items = ItemsOf(player);
+        if (items.RowOf(itemId) is not byte from || (from != PlayerInventories.MainInventory && from != PlayerInventories.ExpandedInventory))
+            return new(false, 0);
+        var it = items.Items(from).FirstOrDefault(i => i.Id == itemId);
+        if (it is null || RegionOf(it.Item.TypeHash) is not { } region)
+            return new(false, 0);
+        bool stored = await Store(player, it, from);
+        byte cellX = stored && items.Items(LockerRow).FirstOrDefault(i => i.Id == itemId) is { } placed
+            ? placed.X : (byte)region.X;
+        return new(stored, cellX);
+    }
+
     // Into the item's tab: a stack first fills the tab's stacks of its type, the rest takes a free cell of the tab.
     static async Task<bool> Store(Player player, InventoryItem it, byte from)
     {
@@ -147,23 +164,30 @@ internal static class DeepwaterLocker
         return emptied || changed.Count > 0;
     }
 
-    // Out of the locker: the first free cell of the main inventory.
+    // Out of the locker: the first free cell of the main inventory (or expanded inventory when granted).
     static async Task<bool> Take(Player player, InventoryItem it)
     {
         var items = ItemsOf(player);
         var shape = ShapeOf(it.Item) ?? new(1, 1, "");
-        if (items.FreeCell(PlayerInventories.MainInventory, shape.Width, shape.Height, ShapeOf) is not { } cell) return false;
+        byte to = PlayerInventories.MainInventory;
+        var cell = items.FreeCell(to, shape.Width, shape.Height, ShapeOf);
+        if (cell is null && ExpandedInventoryGranted(player))
+        {
+            to = PlayerInventories.ExpandedInventory;
+            cell = items.FreeCell(to, shape.Width, shape.Height, ShapeOf);
+        }
+        if (cell is not { } dest) return false;
         InventoryItem? placed = null;
         Saves.Atomically(() =>
         {
-            if (items.Remove(LockerRow, it.Id) is { } taken) placed = items.Put(PlayerInventories.MainInventory, taken with { X = cell.X, Y = cell.Y });
+            if (items.Remove(LockerRow, it.Id) is { } taken) placed = items.Put(to, taken with { X = dest.X, Y = dest.Y });
         });
         if (placed is null) return false;
         var modPlayer = PlayerOf(player);
         await modPlayer.Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(LockerRow), items.NextRevision(LockerRow), [placed.Id], []),
             $"0x00bf inventory {PlayerInventories.InventoryId(LockerRow)}: remove item {placed.Id}");
-        await modPlayer.Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.MainInventory), items.NextRevision(PlayerInventories.MainInventory), [], [placed]),
-            $"0x00bf inventory {PlayerInventories.InventoryId(PlayerInventories.MainInventory)}: add item {placed.Id} at ({placed.X}, {placed.Y})");
+        await modPlayer.Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(to), items.NextRevision(to), [], [placed]),
+            $"0x00bf inventory {PlayerInventories.InventoryId(to)}: add item {placed.Id} at ({placed.X}, {placed.Y})");
         return true;
     }
 

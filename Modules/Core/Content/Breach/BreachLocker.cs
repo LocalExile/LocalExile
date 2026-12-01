@@ -420,6 +420,23 @@ public static class BreachLocker
         return true;
     }
 
+    /// <summary>Stash affinity routing (C→S 0x00e1, tab 0xffff, affinity 27): stores a Wombgift directly into
+    /// <c>BrequelStorage1</c> (row 101).</summary>
+    public static async Task<LockerAffinityResult?> StoreFromAffinityAsync(Player player, byte affinity, uint itemId)
+    {
+        if (affinity != InstanceStash.BrequelLockerAffinity) return null;
+        var items = ItemsOf(player);
+        if (items.RowOf(itemId) is not byte from || (from != PlayerInventories.MainInventory && from != PlayerInventories.ExpandedInventory))
+            return new(false, 0);
+        var it = items.Items(from).FirstOrDefault(i => i.Id == itemId);
+        if (it is null || !IsWombgift(ItemsFor(player), it.Item))
+            return new(false, 0);
+        bool stored = await StoreAsync(player, it, from);
+        byte cellX = stored && items.Items(LockerRow).FirstOrDefault(i => i.Id == itemId) is { } placed
+            ? placed.X : (byte)GridXOffset;
+        return new(stored, cellX);
+    }
+
     static async Task<bool> StoreAsync(Player player, InventoryItem it, byte from)
     {
         var items = ItemsOf(player);
@@ -431,7 +448,7 @@ public static class BreachLocker
         Saves.Atomically(() =>
         {
             var live = items.Items(from).FirstOrDefault(i => i.Id == it.Id);
-            if (live is null) return;
+            if (live is null || items.IsOffered(live.Id)) return;
             Shared.Mutate(PersonalStashOf(player), catalog, (shared, nextId) =>
             {
                 if (FreeLockerCell(shared, shape) is not { } cell) return (false, false);

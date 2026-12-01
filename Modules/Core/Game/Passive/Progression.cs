@@ -321,6 +321,13 @@ public static partial class Game
         AddCorpsewalkerStats(player, sources);
         AddFragileRegrowthStats(player, sources);
         sources = WithLinks(player, GameEvents.WithPlayerStatSources(player, WithQuestStats(player, WithWardBreak(player, WithFortification(player, WithCharges(player, WithSupportGemBuffs(player, sources))), equipment, inactive))));
+        bool hasStatTailwind = sources.GetValueOrDefault(Stat.ShouldHaveTailwindFromStat) != 0;
+        SetStatTailwindActive(player, hasStatTailwind);
+        if (hasStatTailwind && sources.GetValueOrDefault(Stat.HasTailwind) == 0)
+        {
+            sources[Stat.HasTailwind] = 1;
+            sources[Stat.ActionSpeedMinusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.ActionSpeedMinusPct) - 8);
+        }
         if (sources.GetValueOrDefault(Stat.MovementSpeedPlusPctPerNearbyEnemy) is int perEnemy and not 0)
             sources[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct)
                 + (long)Math.Min(8, sources.GetValueOrDefault(Stat.NumberOfNearbyEnemies)) * perEnemy);
@@ -1002,7 +1009,9 @@ public static partial class Game
                     .Concat(RingReflections(equipment, i => ids.Contains(i.Id), catalog.Mods)), catalog).ToArray(), catalog, passives);
                 var (str, dex, intel) = AttributeInputs(RawAttributes(candidateItems, resolveForbidden))
                     .Apply(c.Strength + god, c.Dexterity + god, c.Intelligence + god);
-                return (str, dex, intel);
+                return (RequirementAttribute(player, Stat.Strength, str),
+                    RequirementAttribute(player, Stat.Dexterity, dex),
+                    RequirementAttribute(player, Stat.Intelligence, intel));
             }, before, ItemsFor(player).Mods);
         }
         // Exempt items must join the active list as well as leave the inactive set, so their mods reach the stats.
