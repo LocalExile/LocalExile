@@ -270,7 +270,9 @@ class GitDiffChecksTests(unittest.TestCase):
                 "## Works\n"
                 "- Existing item already on main.\n"
                 "- " + ("x" * 130) + " untouched legacy line.\n"
-                "- Short entry pointing at [a very descriptive link](../docs/protocol/very-long-file-name-for-protocol-reference-section-12345.md).\n",
+                "- Short entry pointing at [a very descriptive link](../docs/protocol/very-long-file-name-for-protocol-reference-section-12345.md).\n"
+                "\n## Quests\n\n| Feature | Status |\n| --- | --- |\n| Bandits | Planned |\n"
+                "\n## NPCs\n\n| Feature | Status |\n| --- | --- |\n| Vendors | Planned |\n",
                 encoding="utf-8",
             )
             run_git(repo, "commit", "-am", "docs: fix wrap and dup")
@@ -279,6 +281,12 @@ class GitDiffChecksTests(unittest.TestCase):
                 repo / ".github" / "CODEOWNERS", cwd=repo,
             )
             self.assertTrue(result2["ok"], result2["errors"])
+
+            with status_file.open("a", encoding="utf-8") as status:
+                status.write("| Vendors | Planned |\n")
+            run_git(repo, "commit", "-am", "docs: duplicate vendor entry")
+            errors = check_pr.check_status_and_roadmap_hygiene("main", "feature", ["Agents/status/world.md"], cwd=repo)
+            self.assertTrue(any("Duplicate status/roadmap entry" in e for e in errors))
 
     def test_shared_module_build_settings_and_removing_misplaced_files(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:

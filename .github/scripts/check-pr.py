@@ -37,7 +37,7 @@ HUNK_RE = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 TEST_ATTR_RE = re.compile(r"(?:^|[\s{])\[(?:Fact|Theory|GameFilesFact|ClientArchiveFact)\b")
 COMMENT_LINE_RE = re.compile(r"^\s*(?://|/\*|\*)")
 MD_LINK_TARGET_RE = re.compile(r"\]\([^)\s]+\)")
-TABLE_SEP_RE = re.compile(r"^\|\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?$")
+TABLE_SEP_RE = re.compile(r"^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?$")
 
 CWT_DECL_RE = re.compile(r"\bConditionalWeakTable\s*<\s*([^,>]+)")
 CWT_SAFE_KEY_RE = re.compile(
@@ -404,9 +404,11 @@ def check_status_and_roadmap_hygiene(merge_base, head, changed_paths, cwd=None):
         if not added_line_nos:
             continue
         occurrences = collections.defaultdict(list)
-        for idx, fline in enumerate(blob.splitlines(), 1):
+        file_lines = blob.splitlines()
+        for idx, fline in enumerate(file_lines, 1):
             norm = fline.strip()
-            if not norm or TABLE_SEP_RE.match(norm):
+            if norm.startswith("|") and (TABLE_SEP_RE.fullmatch(norm) or
+                    idx < len(file_lines) and TABLE_SEP_RE.fullmatch(file_lines[idx].strip())):
                 continue
             if norm.startswith(("- ", "* ", "|")):
                 occurrences[norm].append(idx)
