@@ -311,6 +311,7 @@ public static partial class Game
             || player.DeathNotificationEpoch == player.IncomingHitEpoch) return;
         RecordHardcoreDeath(player);
         player.InvalidateIncomingHits();
+        ClearIncomingHitTriggers(player);
         player.DeathNotificationEpoch = deathEpoch = player.IncomingHitEpoch;
         RecoverAlliesOnPlayerDeath(player);
         player.PlayerDeaths++;
@@ -401,6 +402,7 @@ public static partial class Game
         int deaths = player.PlayerDeaths;
         await SendPlayerDeathPresentation(player, label, deathEpoch, deaths, deathKind);
         if (bladeEnded) await PublishEnergyBlade(player);
+        ReleaseDeathTriggers(player);
         await GameEvents.RunPlayerDied(player, xpBefore - xpAfter);
         await GameEvents.RunPlayerDeath(new PlayerDiedContext(player, deathKind, deaths, player.Character.Hardcore, xpBefore - xpAfter));
     }
@@ -554,9 +556,9 @@ public static partial class Game
     // modifier, after the skill's own Energy Shield cost (es).
     static bool SkillCostLocked(Player player, ushort skillId, SupportedGem supported, out uint cost, out int life,
         out uint es, out uint fromEs, out int rage, out IReadOnlyDictionary<uint, int> playerStats, int costPercent = 100,
-        double channelSeconds = 0)
+        double channelSeconds = 0, bool allowDead = false)
     {
-        if (!MayPaySkillCost(player))
+        if (!MayPaySkillCost(player, allowDead))
         {
             cost = es = fromEs = 0;
             life = rage = 0;
@@ -567,22 +569,22 @@ public static partial class Game
         int focusedPercent = channelSeconds < 1 ? 100 : FocusedChannelCostPercent(channelSeconds,
             supported.Stats.GetValueOrDefault(Stat.SupportFocusChannelCostPlusPctFinalPerSecondChannellingUpTo100Pct));
         return SkillCostLocked(player, supported.Effect, supported.Stats, playerStats, out cost, out life,
-            out es, out fromEs, out rage, costPercent, focusedPercent);
+            out es, out fromEs, out rage, costPercent, focusedPercent, allowDead);
     }
 
-    static bool MayPaySkillCost(Player player) => (CombatLifetime is null || CurrentGameRules)
-        && !player.Closed && !player.LeavingArea && !player.RageRetired && player.PlayerLife > 0;
+    static bool MayPaySkillCost(Player player, bool allowDead = false) => (CombatLifetime is null || CurrentGameRules)
+        && !player.Closed && !player.LeavingArea && !player.RageRetired && (allowDead || player.PlayerLife > 0);
 
     static bool SkillCostLocked(Player player, int effect, IReadOnlyDictionary<uint, int> own,
         IReadOnlyDictionary<uint, int> playerStats, out uint cost, out int life, out uint es, out uint fromEs,
-        out int rage, int costPercent = 100, int focusedPercent = 100)
+        out int rage, int costPercent = 100, int focusedPercent = 100, bool allowDead = false)
     {
         cost = 0;
         life = 0;
         es = 0;
         fromEs = 0;
         rage = 0;
-        if (!MayPaySkillCost(player))
+        if (!MayPaySkillCost(player, allowDead))
             return false;
         int Read(uint stat) => playerStats.GetValueOrDefault(stat);
         var skills = SkillsFor(player);
@@ -705,11 +707,11 @@ public static partial class Game
         PayMana(player, skillId, out cost, out lifeCost, 100);
 
     internal static bool PayMana(Player player, ushort skillId, out uint cost, out uint lifeCost, int costPercent,
-        bool useSpell = true, ChargeType? cooldownBypass = null, bool triggered = false, bool upfront = true) =>
-        PayMana(player, skillId, out cost, out lifeCost, costPercent, 0, useSpell, cooldownBypass, triggered, upfront);
+        bool useSpell = true, ChargeType? cooldownBypass = null, bool triggered = false, bool upfront = true, bool allowDead = false) =>
+        PayMana(player, skillId, out cost, out lifeCost, costPercent, 0, useSpell, cooldownBypass, triggered, upfront, allowDead);
 
     internal static bool PayMana(Player player, ushort skillId, out uint cost, out uint lifeCost, int costPercent,
-        double channelSeconds, bool useSpell = true, ChargeType? cooldownBypass = null, bool triggered = false, bool upfront = true)
+        double channelSeconds, bool useSpell = true, ChargeType? cooldownBypass = null, bool triggered = false, bool upfront = true, bool allowDead = false)
     {
         var supported = SupportedSkill(player, skillId);
         var own = supported.Stats;
@@ -717,7 +719,7 @@ public static partial class Game
             costPercent = 0;
         lifeCost = 0;
         if (!SkillCostLocked(player, skillId, supported, out uint manaCost, out int life, out uint es, out uint fromEs,
-                out int rage, out var playerStats, costPercent, channelSeconds))
+                out int rage, out var playerStats, costPercent, channelSeconds, allowDead))
         {
             cost = 0;
             return false;
@@ -1889,6 +1891,7 @@ public static partial class Game
     [
         Stat.SupportControlledDestructionSpellDamagePlusPctFinal, Stat.SupportEfficacySpellDamagePlusPctFinal,
         Stat.SupportCastOnCritSpellDamagePlusPctFinal, Stat.SupportCastOnMeleeKillSpellDamagePlusPctFinal,
+        Stat.CastOnWardBreakDamagePlusPctFinal,
         Stat.DelveModSpellDamagePlusPctFinal, Stat.ActiveSkillSpellDamagePlusPctFinal,
     ];
 
