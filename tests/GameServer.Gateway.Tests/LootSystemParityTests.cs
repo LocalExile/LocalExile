@@ -241,9 +241,38 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
         Assert.InRange(100.0 * tierHits["T0"] / uniqueTrials, 0.003, 0.040);
         Assert.InRange(100.0 * tierHits["T1"] / uniqueTrials, 0.020, 0.14);
         Assert.True(tabulas > 15, $"Tabula Rasa should no longer be crushed 100x at L83 (got {tabulas})");
-        // Verify Mageblood/Headhunter/Squire have identical theoretical weight (no 100x belt drop-level decay crush!).
+        // Verify Mageblood/Headhunter/Squire have identical theoretical weight (no 100x belt drop-level decay crush!),
+        // and verify Ruthless (HardMode) monotonicity: every droppable unique has ruthless_weight <= standard weight,
+        // and T0/T1 chase uniques are strictly rarer in share AND per-kill in Ruthless than Standard.
         Assert.Equal(drops.UniqueWeight("Mageblood"), drops.UniqueWeight("The Squire"), precision: 6);
         Assert.Equal(drops.UniqueWeight("Mageblood"), drops.UniqueWeight("Headhunter"), precision: 6);
+        var hardDrops = new ItemDrops(Game.HardModeItems, Game.HardModeRolls, hardMode: true,
+            maps: Game.HardModeAtlas, uniques: Game.HardModeUniques);
+        double stdSum = 0, ruthSum = 0;
+        foreach (var u in uniques.All)
+        {
+            if (u.EncounterOnly) continue;
+            double sw = drops.UniqueWeight(u.Name);
+            double rw = hardDrops.UniqueWeight(u.Name);
+            if (sw <= 0) continue;
+            stdSum += sw;
+            ruthSum += rw;
+            Assert.True(rw <= sw + 1e-6, $"Ruthless weight inversion on {u.Name}: std={sw}, ruth={rw}");
+        }
+        foreach (string chase in new[] { "Mageblood", "Headhunter", "The Squire", "Yoke of Suffering", "Ralakesh's Impatience" })
+        {
+            double stdShare = drops.UniqueWeight(chase) / stdSum;
+            double ruthShare = hardDrops.UniqueWeight(chase) / ruthSum;
+            Assert.True(ruthShare < stdShare, $"Expected Ruthless share < Standard share for {chase}: std={stdShare}, ruth={ruthShare}");
+        }
+        // Verify 100% active Scarabs are weighted (including Harbinger, Trarthan, Sekhema, Beyond Corruption, etc.).
+        Assert.Equal(130, drops.ActiveScarabs.Count);
+        Assert.All(drops.ActiveScarabs, s => Assert.True(drops.PublishedCategoryWeight("scarab", s.Id) > 0, $"Unweighted active scarab: {s.Id}"));
+        // Verify future-proof drop_reward_pools roll cleanly (Oils, Resonators, Omens, Tainted Currency).
+        Assert.NotNull(drops.RewardPoolDrop("blight_oils", 83, rng));
+        Assert.NotNull(drops.RewardPoolDrop("delve_resonators", 83, rng));
+        Assert.NotNull(drops.RewardPoolDrop("ritual_omens", 83, rng));
+        Assert.NotNull(drops.RewardPoolDrop("beyond_tainted_currency", 83, rng));
 
         // 5. Monte Carlo Currency Distribution & Level Gate (60,000 rolls at L83 + 15,000 at L10).
         var curL83 = new Dictionary<string, int>(StringComparer.Ordinal);

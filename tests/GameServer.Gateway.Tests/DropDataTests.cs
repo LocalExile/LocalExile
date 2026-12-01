@@ -14,7 +14,7 @@ public sealed class DropDataTests
         Assert.Equal(635, counts.Bosses);
         Assert.Equal(268, counts.BossItems);
         Assert.Equal(788, counts.CardAreas);
-        Assert.Equal(531, counts.ItemWeights);
+        Assert.Equal(844, counts.ItemWeights);
 
         var provider = new DropDataProvider();
         Assert.False(provider.HasTable);

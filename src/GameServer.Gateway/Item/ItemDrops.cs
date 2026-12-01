@@ -617,12 +617,51 @@ public sealed class ItemDrops
         return null;
     }
 
-    /// <summary>Published MLE weight for a card or scarab Id (0 if absent or disabled).</summary>
+    /// <summary>Published weight for any <c>drop_item_weights</c> category and item Id (0 if absent or disabled).</summary>
     public double PublishedCategoryWeight(string category, string itemId)
     {
         var state = CurrentState();
-        var map = category == "card" ? state.CardWeights : state.ScarabWeights;
-        return map.GetValueOrDefault(itemId);
+        if (category == "card") return state.CardWeights.GetValueOrDefault(itemId);
+        if (category == "scarab") return state.ScarabWeights.GetValueOrDefault(itemId);
+        return state.DropData.ItemWeights.TryGetValue((category, itemId), out var row) && row.Enabled && row.Weight > 0
+            ? row.Weight
+            : 0;
+    }
+
+    /// <summary>Rolls a weighted item from any <c>drop_reward_pools</c> pool (e.g. <c>blight_oils</c>,
+    /// <c>delve_resonators</c>, <c>ritual_omens</c>, <c>beyond_tainted_currency</c>) honoring <c>min_level</c> and
+    /// <c>min_stack..max_stack</c>.</summary>
+    public Drop? RewardPoolDrop(string poolId, int level, Random rng, Func<ItemCatalog.BaseType, bool>? accepts = null)
+    {
+        var data = _dropDataProvider.Current;
+        if (!data.RewardPoolsOrEmpty.TryGetValue(poolId, out var rows) || rows.Count == 0) return null;
+        int clamped = Math.Clamp(level, 1, 100);
+        double total = 0;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var r = rows[i];
+            if (!r.Enabled || r.Weight <= 0 || r.MinLevel > clamped) continue;
+            if (catalog.Find(r.EntryId) is not { Supported: true } bt || !Allowed(bt, clamped)) continue;
+            if (accepts is not null && !accepts(bt)) continue;
+            total += r.Weight;
+        }
+        if (total <= 0) return null;
+        double pick = rng.NextDouble() * total;
+        (GameDataStore.RewardPoolRow Row, ItemCatalog.BaseType Type)? chosen = null;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var r = rows[i];
+            if (!r.Enabled || r.Weight <= 0 || r.MinLevel > clamped) continue;
+            if (catalog.Find(r.EntryId) is not { Supported: true } bt || !Allowed(bt, clamped)) continue;
+            if (accepts is not null && !accepts(bt)) continue;
+            chosen = (r, bt);
+            if (pick < r.Weight) break;
+            pick -= r.Weight;
+        }
+        if (chosen is not { } hit) return null;
+        int count = hit.Row.MaxStack > hit.Row.MinStack ? rng.Next(hit.Row.MinStack, hit.Row.MaxStack + 1) : hit.Row.MinStack;
+        ushort stack = ClampStack(hit.Type, (ushort)Math.Clamp(count, 1, ushort.MaxValue));
+        return new Drop(ItemCatalog.Create(hit.Type) with { StackSize = stack, ItemLevel = (byte)clamped }, hit.Type);
     }
 
     /// <summary>All active droppable scarab base types (from Scarabs.dat, excluding retired legacy scarabs).</summary>
@@ -2386,10 +2425,14 @@ public sealed class ItemDrops
             var entry = new UniqueEntry(definition, baseType, dropLevel, isAtlas, weight, hasOverlay);
             if (!byBase.TryGetValue(definition.BaseTypeId, out var list)) byBase[definition.BaseTypeId] = list = [];
             list.Add(entry);
-            // General droppable pools require positive weight (or a context-gated overlay) and a droppable (or Map/MirrorRing) base.
+            // General droppable pools require positive weight (or a context-gated overlay) and a droppable (or Map /
+            // global unique-only base such as Mirrored Ring, Hallowed Hybrid Flask, Ornate Quiver, Steelwood Bow) base.
             if (weight <= 0 && !hasOverlay) continue;
             bool baseOk = Droppable(baseType)
                 || baseType.Id.EndsWith("/MirrorRing", StringComparison.Ordinal)
+                || baseType.Id.EndsWith("/FlaskHybrid6", StringComparison.Ordinal)
+                || baseType.Id.EndsWith("/Quiver14", StringComparison.Ordinal)
+                || baseType.Id.EndsWith("/BowM2", StringComparison.Ordinal)
                 || baseType.Class == "Map";
             if (!baseOk) continue;
             if (baseType.Class == "Map") { mapUniques.Add(entry); continue; }
