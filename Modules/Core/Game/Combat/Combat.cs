@@ -974,7 +974,7 @@ public static partial class Game
                 }
                 if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, at, critical);
                 TriggerGloveEnchantsOnHitLocked(player, m, attack: true, critical, at);
-                TriggerItemElementalOnHitLocked(player, m, attack: true, critical, at);
+                TriggerItemElementalOnHitLocked(player, m, attack: true, critical, at, melee: weapon.Melee);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);
                 if (life == 0) RecordTinctureKill(m, TinctureKillBonusFor(player, playerStats, hand));
                 if (player.TinctureEffects.AnyEffective) TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player));
@@ -5819,7 +5819,8 @@ public static partial class Game
                             }
                             if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, at, critical);
                             TriggerGloveEnchantsOnHitLocked(player, m, attack: !spell, critical, at);
-                            TriggerItemElementalOnHitLocked(player, m, attack: !spell, critical, at);
+                            TriggerItemElementalOnHitLocked(player, m, attack: !spell, critical, at,
+                                melee: !spell && SkillsFor(player).IsMelee(gem.Effect));
                             if (weaponAttack && critical)
                             {
                                 ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);

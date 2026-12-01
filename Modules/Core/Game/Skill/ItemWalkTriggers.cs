@@ -11,9 +11,11 @@ public static partial class Game
     public const string TriggeredStarfallEffect = "TriggeredStarfall";
 
     // BuffDefinitions rows verified in data/client.db:
-    // 1007 = death_walk_display_buff (Id2=''), 921 = harbinger_action_speed_aura (Id2='').
+    // 1007 = death_walk_display_buff (Id2=''), 921 = harbinger_action_speed_aura (Id2=''),
+    // 1646 = shattered_shield ('You cannot block and gain no defences from equipped shield...').
     public const ushort DeathWalkBuffRow = 1007;
     public const ushort ArcaneWakeBuffRow = 921;
+    public const ushort ShatteredShieldBuffRow = 1646;
 
     public static bool IsItemWalkOrUtilityTriggerEffect(string? effectId) =>
         effectId is ViolentPaceEffect or DeathWalkEffect or ArcaneWakeEffect
@@ -34,6 +36,7 @@ public static partial class Game
 
     static void TickItemWalkTriggersLocked(Player player, double now)
     {
+        using var mutation = ProjectileMutation(player, advance: false);
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused
             || player.PlayerLife == 0 || InTown(player))
         {
@@ -45,11 +48,12 @@ public static partial class Game
             return;
         }
 
-        var skills = SkillsFor(player);
+        var worn = AllWornGrantedSkillsOf(player);
         bool hasDeathWalk = false, hasViolentPace = false, hasUnseen = false;
-        foreach (var source in GemSkillEffects(player))
+        for (int i = 0; i < worn.Count; i++)
         {
-            switch (skills.EffectId(source.Effect))
+            if (IsInactive(player, worn[i].Host)) continue;
+            switch (worn[i].EffectId)
             {
                 case DeathWalkEffect: hasDeathWalk = true; break;
                 case ViolentPaceEffect: hasViolentPace = true; break;
@@ -157,10 +161,12 @@ public static partial class Game
         {
             var session = ProjectilesFor(player);
             if (!session.Active) return false;
+            if (!ExecuteItemSpellBurstLocked(player, skillId, gem, DeathWalkEffect, corpseAt, now,
+                    extraFireFlat: fireFlat, baseRadius: 22))
+                return false;
             session.ConsumeSpellCorpse(bestId, bestCorpse, now);
+            return true;
         }
-        return ExecuteItemSpellBurstLocked(player, skillId, gem, DeathWalkEffect, corpseAt, now,
-            extraFireFlat: fireFlat, baseRadius: 22);
     }
 
     // S-433: UnseenStrike (The Hidden Blade) — fires a weapon attack nova every 0.5 s while Phasing.
@@ -210,6 +216,11 @@ public static partial class Game
             return false;
 
         if (ShieldShatteredActive(player, now)) return false;
+        var worn = AllWornGrantedSkillsOf(player);
+        bool hasShatter = false;
+        for (int i = 0; i < worn.Count; i++)
+            if (worn[i].EffectId == ShieldShatterEffect) { hasShatter = true; break; }
+        if (!hasShatter) return false;
 
         var skills = SkillsFor(player);
         ushort skillId = 0;
@@ -244,6 +255,11 @@ public static partial class Game
             playerStats.GetValueOrDefault, gem.Stats.GetValueOrDefault);
         if (duration <= 0) return false;
 
+        var origin = player.Walk.Position(now);
+        if (!ExecuteItemSpellBurstLocked(player, skillId, gem, ShieldShatterEffect, origin, now,
+                extraFireFlat: 0, baseRadius: 24, extraPhysicalMin: physMin, extraPhysicalMax: physMax))
+            return false;
+
         var state = ShieldShatterStates.GetOrCreateValue(player);
         state.ShatteredUntil = now + duration;
         state.AddedSpellMinPhysical = (int)Math.Clamp(
@@ -252,11 +268,9 @@ public static partial class Game
         state.AddedSpellMaxPhysical = (int)Math.Clamp(
             (long)gem.Stats.GetValueOrDefault(Stat.BuffAddedSpellMaximumBasePhysicalDamagePerShieldQuality, 23) * quality,
             state.AddedSpellMinPhysical, int.MaxValue);
+        player.Area.Buffs.Set(player.Id, new(ShatteredShieldBuffRow, player.Id, skillId, U68: Buff.Seconds(duration)));
         MarkPlayerStats(player, PlayerStatStep.Auras);
-
-        var origin = player.Walk.Position(now);
-        return ExecuteItemSpellBurstLocked(player, skillId, gem, ShieldShatterEffect, origin, now,
-            extraFireFlat: 0, baseRadius: 24, extraPhysicalMin: physMin, extraPhysicalMax: physMax);
+        return true;
     }
 
     static void ApplyShieldShatterStats(Player player, StatMap stats)
@@ -265,8 +279,12 @@ public static partial class Game
         if (AreaTime(player) >= state.ShatteredUntil)
         {
             ShieldShatterStates.Remove(player);
+            player.Area?.Buffs.Clear(player.Id, ShatteredShieldBuffRow, player.Id);
             return;
         }
+        stats[Stat.CannotBlockAttacks] = 1;
+        stats[Stat.CannotBlockSpells] = 1;
+        stats[Stat.GainNoDefencesFromEquippedShield] = 1;
         if (state.AddedSpellMaxPhysical > 0)
         {
             stats[Stat.SpellMinimumAddedPhysicalDamage] = ActorScale.Saturate(
@@ -274,6 +292,36 @@ public static partial class Game
             stats[Stat.SpellMaximumAddedPhysicalDamage] = ActorScale.Saturate(
                 (long)stats.GetValueOrDefault(Stat.SpellMaximumAddedPhysicalDamage) + state.AddedSpellMaxPhysical);
         }
+    }
+
+    internal static void ClearItemWalkTriggers(Player player)
+    {
+        bool dirty = false;
+        if (ItemWalkStates.TryGetValue(player, out _))
+        {
+            ItemWalkStates.Remove(player);
+            player.Area?.Buffs.Clear(player.Id, DeathWalkBuffRow, player.Id);
+        }
+        if (ShieldShatterStates.TryGetValue(player, out _))
+        {
+            ShieldShatterStates.Remove(player);
+            player.Area?.Buffs.Clear(player.Id, ShatteredShieldBuffRow, player.Id);
+            dirty = true;
+        }
+        if (ArcaneWakeStates.TryGetValue(player, out _))
+        {
+            ArcaneWakeStates.Remove(player);
+            player.Area?.Buffs.Clear(player.Id, ArcaneWakeBuffRow, player.Id);
+            dirty = true;
+        }
+        if (dirty) MarkPlayerStats(player, PlayerStatStep.Auras);
+    }
+
+    internal static void ClearAllItemWalkTriggers()
+    {
+        foreach (var (player, _) in ItemWalkStates) ClearItemWalkTriggers(player);
+        foreach (var (player, _) in ShieldShatterStates) ClearItemWalkTriggers(player);
+        foreach (var (player, _) in ArcaneWakeStates) ClearItemWalkTriggers(player);
     }
 
     // S-428: ArcaneWake (The Flow Untethered / The Torrent's Reclamation) — Slipstream (+10% action speed) after spending 200 mana.
@@ -298,6 +346,16 @@ public static partial class Game
             || player.PendingTransfer is not null || player.Paused || player.PlayerLife == 0 || InTown(player))
             return false;
 
+        var worn = AllWornGrantedSkillsOf(player);
+        bool hasArcaneWake = false;
+        for (int i = 0; i < worn.Count; i++)
+            if (worn[i].EffectId == ArcaneWakeEffect) { hasArcaneWake = true; break; }
+        if (!hasArcaneWake)
+        {
+            ArcaneWakeStates.Remove(player);
+            return false;
+        }
+
         var skills = SkillsFor(player);
         ushort skillId = 0;
         int effect = 0;
@@ -316,20 +374,24 @@ public static partial class Game
             return false;
         }
 
-        var state = ArcaneWakeStates.GetOrCreateValue(player);
-        state.SpentMana += amount;
-        if (state.SpentMana < 200) return false;
-        state.SpentMana %= 200;
-
         var gem = SupportedSkill(player, skillId);
         if (gem.Effect != effect || GemSkillInstanceDisabled(player, gem.Effect, skillId, triggered: true) is not null)
             return false;
-        int chance = gem.Stats.GetValueOrDefault(Stat.TriggerAfterSpending200ManaPctChance, 100);
-        if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) return false;
+
+        var state = ArcaneWakeStates.GetOrCreateValue(player);
+        state.SpentMana += amount;
+        if (state.SpentMana < 200) return false;
 
         using var mutation = ProjectileMutation(player, advance: false);
         var session = ProjectilesFor(player);
         if (!session.Active) return false;
+
+        int chance = gem.Stats.GetValueOrDefault(Stat.TriggerAfterSpending200ManaPctChance, 100);
+        if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player)))
+        {
+            state.SpentMana %= 200;
+            return false;
+        }
 
         var cooldown = CooldownForSkill(player, skillId);
         if (cooldown is not null)
@@ -342,6 +404,7 @@ public static partial class Game
             ticket.CommitNativeUse(player, skillId, synchronizeProgress: true);
             session.Enqueue(() => SendNativeCooldownRefresh(player));
         }
+        state.SpentMana %= 200;
 
         var playerStats = CharacterPlayerStats(player);
         double duration = SkillDurationModifiers.Seconds(

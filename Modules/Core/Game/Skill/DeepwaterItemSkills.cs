@@ -15,7 +15,11 @@ public static partial class Game
     const int BarnacleSnapBaseDurationMs = 5_000;
     const int BarnacleSnapBaseCap = 3;
 
-    sealed class GhostCannonCooldown { public double ReadyAt; }
+    sealed class GhostCannonCooldown
+    {
+        public int Epoch;
+        public double ReadyAt;
+    }
     static readonly RuleTable<Player, GhostCannonCooldown> GhostCannonCooldowns = new();
 
     sealed class ActiveBarnacle
@@ -53,7 +57,7 @@ public static partial class Game
         if (!session.Active) return 0;
 
         var cd = GhostCannonCooldowns.GetOrCreateValue(player);
-        if (now < cd.ReadyAt) return 0;
+        if (cd.Epoch == player.ProjectileEpoch && now < cd.ReadyAt) return 0;
 
         uint matchingHost = 0;
         SkillCatalog.Unarmed? matchingWeapon = null;
@@ -71,6 +75,7 @@ public static partial class Game
 
         var skills = SkillsFor(player);
         int cdMs = skills.CooldownMs(gem.Effect, gem.Level);
+        cd.Epoch = player.ProjectileEpoch;
         cd.ReadyAt = now + (cdMs > 0 ? cdMs : GhostCannonsCooldownMs) / 1000.0;
 
         var playerStats = CharacterPlayerStats(player);
@@ -250,8 +255,21 @@ public static partial class Game
         return DamagePacket.Of(DamageType.Physical, min, max).Scale(Math.Max(0.1, inc));
     }
 
+    internal static void ClearDeepwaterItemSkills(Player player)
+    {
+        GhostCannonCooldowns.Remove(player);
+        BarnacleStates.Remove(player);
+    }
+
+    internal static void ClearAllDeepwaterItemSkills()
+    {
+        foreach (var (player, _) in GhostCannonCooldowns) GhostCannonCooldowns.Remove(player);
+        foreach (var (player, _) in BarnacleStates) BarnacleStates.Remove(player);
+    }
+
     public static int TickDeepwaterBarnaclesLocked(Player player, double now)
     {
+        using var mutation = ProjectileMutation(player, advance: false);
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0 || InTown(player))
             return 0;
         if (!BarnacleStates.TryGetValue(player, out var state) || state.Epoch != player.ProjectileEpoch || state.Active.Count == 0)

@@ -153,6 +153,7 @@ public static partial class Game
                         return;
                     int ox = spawn.At.X + (i == 0 ? 4 : -4);
                     int oy = spawn.At.Y + (i == 0 ? 2 : -2);
+                    if (!player.Layout.WalkableFor(ox, oy, 0)) (ox, oy) = spawn.At;
                     await SpawnMonster(player, wormVariety, spawn.Level, MonsterRarity.Normal,
                         ox, oy, alone: true, unrisen: false,
                         ownedAdmission: () => CurrentGameWork && !player.Closed && !player.LeavingArea

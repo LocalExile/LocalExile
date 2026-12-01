@@ -13,7 +13,15 @@ public static partial class Game
 
     const string CrucibleBoneCorpseVariety = "Metadata/Monsters/Skeletons/SkeletonBowBoneLance";
 
-    static readonly RuleTable<Player, Queue<uint>> CrucibleBoneCorpses = new();
+    sealed class CrucibleBoneCorpseState(GameArea area)
+    {
+        public readonly GameArea Area = area;
+        public readonly Queue<uint> Corpses = new();
+    }
+
+    static readonly RuleTable<Player, CrucibleBoneCorpseState> CrucibleBoneCorpses = new();
+
+    internal static void ClearCrucibleBoneCorpses(Player player) => CrucibleBoneCorpses.Remove(player);
 
     static bool IsCrucibleWeaponTriggerEffect(string? effect) => effect is
         IceNovaTriggeredEffect or MirrorArrowTriggeredEffect or BlinkArrowTriggeredEffect
@@ -161,7 +169,12 @@ public static partial class Game
         return () => session.Enqueue(async () =>
         {
             if (!current()) return;
-            var queue = CrucibleBoneCorpses.GetOrCreateValue(player);
+            if (!CrucibleBoneCorpses.TryGetValue(player, out var corpseState) || !ReferenceEquals(corpseState.Area, player.Area))
+            {
+                corpseState = new CrucibleBoneCorpseState(player.Area);
+                CrucibleBoneCorpses.AddOrUpdate(player, corpseState);
+            }
+            var queue = corpseState.Corpses;
             var rng = AreaRng(player);
             for (int i = 0; i < count && current(); i++)
             {

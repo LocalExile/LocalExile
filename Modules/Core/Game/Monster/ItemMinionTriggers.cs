@@ -167,6 +167,11 @@ public static partial class Game
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PendingTransfer is not null
             || player.Paused || player.PlayerLife == 0 || InTown(player))
             return 0;
+        var worn = AllWornGrantedSkillsOf(player);
+        bool hasContraption = false;
+        for (int i = 0; i < worn.Count; i++)
+            if (worn[i].EffectId == ItemTauntingContraption.Id) { hasContraption = true; break; }
+        if (!hasContraption) return 0;
 
         int triggered = 0;
         var at = player.Walk.Position(now);

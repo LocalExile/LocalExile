@@ -181,6 +181,19 @@ public static partial class Game
         statue.Gazed.Clear();
     }
 
+    internal static void ClearPetrificationStatue(Player player)
+    {
+        if (!ActivePetrificationStatues.TryGetValue(player, out var statue)) return;
+        ActivePetrificationStatues.Remove(player);
+        ClearPetrificationStatueGazeLocked(statue);
+    }
+
+    internal static void ClearAllPetrificationStatues()
+    {
+        foreach (var (player, _) in ActivePetrificationStatues) ClearPetrificationStatue(player);
+        AnyPetrificationStatueActive = false;
+    }
+
     static void SchedulePetrificationStatueTick(Player player, ActivePetrificationStatue statue)
     {
         AfterSeconds(player, 0.5, () =>
@@ -188,7 +201,8 @@ public static partial class Game
             if (!ActivePetrificationStatues.TryGetValue(player, out var current) || !ReferenceEquals(current, statue))
                 return;
             double now = statue.Area.Time;
-            if (now >= statue.EndsAt || player.Closed || !ReferenceEquals(player.Area, statue.Area))
+            if (!CurrentGameWork || now >= statue.EndsAt || player.Closed || player.LeavingArea
+                || player.PlayerLife == 0 || !ReferenceEquals(player.Area, statue.Area))
             {
                 ActivePetrificationStatues.Remove(player);
                 ClearPetrificationStatueGazeLocked(statue);

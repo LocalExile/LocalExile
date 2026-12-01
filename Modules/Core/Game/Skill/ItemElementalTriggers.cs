@@ -61,13 +61,50 @@ public static partial class Game
         return count;
     }
 
+    internal static void ClearItemShockedGrounds(Player player) => ItemShockedGrounds.Remove(player);
+
+    internal static void ClearAllItemShockedGrounds()
+    {
+        foreach (var (player, _) in ItemShockedGrounds) ItemShockedGrounds.Remove(player);
+    }
+
+    static bool HasWornItemElementalOnHit(Player player)
+    {
+        var worn = AllWornGrantedSkillsOf(player);
+        for (int i = 0; i < worn.Count; i++)
+            if (worn[i].EffectId is FireBurstOnHitEffect or BoneNovaEffect or IcicleBurstEffect
+                or LightningBoltEffect or TriggeredShockedGroundOnHitEffect or TriggeredStarfallEffect
+                or ResentmentCindersEffect or AnimosityTearsEffect)
+                return true;
+        return false;
+    }
+
+    static bool HasWornItemElementalWhenHit(Player player)
+    {
+        var worn = AllWornGrantedSkillsOf(player);
+        for (int i = 0; i < worn.Count; i++)
+            if (worn[i].EffectId is TriggeredShockedGroundEffect or SolartwineBlindingNovaEffect or BitingBraidNovaEffect)
+                return true;
+        return false;
+    }
+
+    static bool HasWornItemElementalOnKill(Player player)
+    {
+        var worn = AllWornGrantedSkillsOf(player);
+        for (int i = 0; i < worn.Count; i++)
+            if (worn[i].EffectId is TriggeredExplosionEffect or IgnitionBlastEffect)
+                return true;
+        return false;
+    }
+
     // S-419 (FireBurstOnHit), S-421 (BoneNova), S-422 (IcicleBurst), S-423 (LightningBolt on crit),
     // S-424 (TriggeredShockedGroundOnHit).
     internal static int TriggerItemElementalOnHitLocked(Player player, SpawnedMonster target, bool attack,
-        bool critical, double now)
+        bool critical, double now, bool melee = false)
     {
         if (!target.Hostile || target.Invulnerable || !CurrentGameWork || player.Closed || player.LeavingArea
-            || player.PendingTransfer is not null || player.Paused || player.PlayerLife == 0 || InTown(player))
+            || player.PendingTransfer is not null || player.Paused || player.PlayerLife == 0 || InTown(player)
+            || !HasWornItemElementalOnHit(player))
             return 0;
 
         var skills = SkillsFor(player);
@@ -131,7 +168,7 @@ public static partial class Game
             }
             else if (effectId == TriggeredStarfallEffect)
             {
-                if (!attack || !critical) continue;
+                if (!attack || !melee || !critical) continue;
                 var gem = SupportedSkill(player, source.Id);
                 if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
                 int chance = gem.Stats.GetValueOrDefault(Stat.AttackTriggerOnMeleeCriticalHitPct, 100);
@@ -155,7 +192,8 @@ public static partial class Game
     internal static int TriggerItemElementalWhenHitLocked(Player player, double now, uint attacker)
     {
         if (attacker == 0 || !CurrentGameWork || player.Closed || player.LeavingArea
-            || player.PendingTransfer is not null || player.Paused || player.PlayerLife == 0 || InTown(player))
+            || player.PendingTransfer is not null || player.Paused || player.PlayerLife == 0 || InTown(player)
+            || !HasWornItemElementalWhenHit(player))
             return 0;
 
         var skills = SkillsFor(player);
@@ -205,7 +243,8 @@ public static partial class Game
     internal static void QueueItemElementalOnKillLocked(Player player, SpawnedMonster victim, (int X, int Y) at)
     {
         if (!victim.Hostile || !CurrentGameWork || player.Closed || player.LeavingArea
-            || player.PendingTransfer is not null || player.Paused || player.PlayerLife == 0 || InTown(player))
+            || player.PendingTransfer is not null || player.Paused || player.PlayerLife == 0 || InTown(player)
+            || !HasWornItemElementalOnKill(player))
             return;
 
         double killedAt = AreaTime(player);
@@ -305,7 +344,9 @@ public static partial class Game
         {
             int radius = SkillRadius(player, baseRadius, gem.Stats, spell: true, gem.Effect, playerStats);
             var conversion = DamageStats.Conversion(combined, Stats, attack: null);
-            var modifiers = gem.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value)).ToList();
+            var modifiers = gem.Supports.SelectMany(s => s.Stats)
+                .Where(s => player.PlayerLife == 0 || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
+                .Select(s => (s.Key, s.Value)).ToList();
             var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
             var packet = PlayerHitDamage.Resolve(basePacket, Get, conversion,
                 spell: true, area: true, projectile: false, supportModifiers: modifiers, skillTypes: types);
@@ -318,6 +359,7 @@ public static partial class Game
                 var penetration = Penetration.Of(playerStats, Stats, true, gem.Stats);
                 var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
                 int critChance = SkillsFor(player).SpellCritChance(gem.Effect, gem.Level) ?? 0;
+                int baseCritMult = SupportedCriticalMultiplier(player, gem, null, playerStats);
 
                 foreach (var (id, monster) in player.Area.MonstersNear(centre, radius).ToArray())
                 {
@@ -331,6 +373,8 @@ public static partial class Game
                         packet.Roll(rng, hitRolls.DamageExtraRolls), critical: critical, attack: false, now, mods,
                         PenetrationAgainst(player, id, now, penetration),
                         hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: true);
+                    if (critical)
+                        damage = DamageModel.CriticalDamage(damage, CriticalMultiplierOn(monster, baseCritMult, now, playerStats, gem.Stats));
                     int chaos = MonsterHitChaosDamage(monster, resisted, spell: true, now, damage, takenRules);
                     if (ApplyTypedMonsterHitLocked(player, monster, damage, chaos, playerStats: playerStats) is not { } accepted)
                         continue;
@@ -383,7 +427,9 @@ public static partial class Game
         if (!basePacket.IsZero)
         {
             var conversion = DamageStats.Conversion(combined, Stats, attack: true);
-            var modifiers = gem.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value)).ToList();
+            var modifiers = gem.Supports.SelectMany(s => s.Stats)
+                .Where(s => player.PlayerLife == 0 || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
+                .Select(s => (s.Key, s.Value)).ToList();
             var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
             var packet = PlayerHitDamage.Resolve(basePacket, Get, conversion,
                 spell: false, area: false, projectile: true, supportModifiers: modifiers, skillTypes: types);
@@ -399,6 +445,7 @@ public static partial class Game
                 var penetration = Penetration.Of(playerStats, Stats, false, gem.Stats);
                 var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
                 int critChance = Math.Max(0, playerStats.GetValueOrDefault(Stat.MainHandCriticalStrikeChance, 500));
+                int baseCritMult = SupportedCriticalMultiplier(player, gem, WeaponFor(player), playerStats);
 
                 var nearby = player.Area.MonstersNear(centre, (int)range).ToArray();
                 var hitSet = new HashSet<uint>();
@@ -435,6 +482,8 @@ public static partial class Game
                         packet.Roll(rng, hitRolls.DamageExtraRolls), critical: critical, attack: true, now, mods,
                         PenetrationAgainst(player, bestId, now, penetration),
                         hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: false);
+                    if (critical)
+                        damage = DamageModel.CriticalDamage(damage, CriticalMultiplierOn(bestMonster, baseCritMult, now, playerStats, gem.Stats));
                     int chaos = MonsterHitChaosDamage(bestMonster, resisted, spell: false, now, damage, takenRules);
                     if (ApplyTypedMonsterHitLocked(player, bestMonster, damage, chaos, playerStats: playerStats) is not { } accepted)
                         continue;
@@ -512,6 +561,7 @@ public static partial class Game
                 still: () => CurrentGameWork && player.ProjectileActive(objEpoch) && !player.Closed && !player.LeavingArea));
             AfterSeconds(player, duration + 0.05, () =>
             {
+                player.UntrackProjectileObject(id);
                 if (CurrentGameWork && player.ProjectileActive(objEpoch) && !player.Closed && !player.LeavingArea)
                     _ = SendWorldRemoval(player, id, $"0x02bd {effectId} shocked ground end");
             });
@@ -596,25 +646,42 @@ public static partial class Game
         else dotState.PhysicalUntil = Math.Max(dotState.PhysicalUntil, endsAt);
 
         var type = isFire ? DamageType.Fire : DamageType.Physical;
+        uint targetId = target.ObjectId;
         int epoch = player.ProjectileEpoch;
         double tickStep = 0.25;
         int ticks = Math.Clamp((int)Math.Ceiling(duration / tickStep), 1, 24);
         for (int t = 1; t <= ticks; t++)
         {
             double offset = t * tickStep;
-            AfterSeconds(player, offset, () =>
+            AfterAsPlayer(player, offset, async p =>
             {
-                if (!CurrentGameWork || !player.ProjectileActive(epoch) || player.Closed || player.LeavingArea
-                    || target.Dead || target.Life == 0 || target.Invulnerable)
-                    return;
-                double tickNow = AreaTime(player);
-                double raw = dps * tickStep * MonsterDotTaken(target, type, tickNow);
-                int dmg = Math.Max(1, (int)Math.Round(raw));
-                int lifeDmg = ApplyMonsterDotEnergyShieldLocked(player.Area, target, dmg, chaos: false, tickNow);
-                if (lifeDmg > 0)
+                bool killed = false;
+                using (ProjectileMutation(p, advance: false))
                 {
-                    target.Life = (uint)Math.Max(0, (long)target.Life - lifeDmg);
-                    if (target.Life == 0) target.Dead = true;
+                    if (!CurrentGameWork || !p.ProjectileActive(epoch) || p.Closed || p.LeavingArea
+                        || target.Dead || target.Life == 0 || target.Invulnerable
+                        || !p.Area.Monsters.TryGetValue(targetId, out var live) || !ReferenceEquals(live, target))
+                        return;
+                    double tickNow = AreaTime(p);
+                    double raw = dps * tickStep * MonsterDotTaken(target, type, tickNow);
+                    int dmg = Math.Max(1, (int)Math.Round(raw));
+                    int lifeDmg = ApplyMonsterDotEnergyShieldLocked(p.Area, target, dmg, chaos: false, tickNow);
+                    bool stageStarts = false;
+                    if (lifeDmg > 0) (target.Life, stageStarts) = TakeOwnerDamageLocked(p, target, lifeDmg);
+                    target.Aggro = target.Life > 0;
+                    if (target.Life == 0)
+                    {
+                        target.Dead = true;
+                        CleanupDeadMonsterLocked(p.Area, targetId, target);
+                        CollectVaalSoulAtDeathLocked(p, target);
+                        killed = true;
+                    }
+                    if (stageStarts) CommitBossStage(p, targetId, target, tickNow);
+                }
+                if (killed)
+                {
+                    SetStats(p, targetId, [(Stat.HideMiniLifeBar, 1)]);
+                    await MonsterKilled(p, targetId, target, byHit: false);
                 }
             });
         }

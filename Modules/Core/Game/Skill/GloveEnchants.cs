@@ -40,12 +40,24 @@ public static partial class Game
             || GloveOnKillEffects.Contains(effectId)
             || GloveWhenHitEffects.Contains(effectId));
 
+    static bool HasWornGloveEnchant(Player player, FrozenSet<string> family, string? extra = null)
+    {
+        var worn = AllWornGrantedSkillsOf(player);
+        for (int i = 0; i < worn.Count; i++)
+        {
+            string eid = worn[i].EffectId;
+            if (eid == extra || family.Contains(eid)) return true;
+        }
+        return false;
+    }
+
     // S-407 (20 glove on-hit enchants) & S-410 (Unyielding Flame UniqueEnchantmentOfInfernoOnCrit).
     internal static int TriggerGloveEnchantsOnHitLocked(Player player, SpawnedMonster target, bool attack,
         bool critical, double now)
     {
         if (!target.Hostile || target.Invulnerable || !CurrentGameWork || player.Closed || player.LeavingArea
-            || player.PendingTransfer is not null || player.Paused || player.PlayerLife == 0 || InTown(player))
+            || player.PendingTransfer is not null || player.Paused || player.PlayerLife == 0 || InTown(player)
+            || !HasWornGloveEnchant(player, GloveOnHitEffects, UniqueInfernoOnCritEffect))
             return 0;
 
         var skills = SkillsFor(player);
@@ -93,7 +105,8 @@ public static partial class Game
     static void QueueGloveEnchantsOnKillLocked(Player player, SpawnedMonster victim, (int X, int Y) at)
     {
         if (!victim.Hostile || !CurrentGameWork || player.Closed || player.LeavingArea
-            || player.PendingTransfer is not null || player.Paused || player.PlayerLife == 0 || InTown(player))
+            || player.PendingTransfer is not null || player.Paused || player.PlayerLife == 0 || InTown(player)
+            || !HasWornGloveEnchant(player, GloveOnKillEffects))
             return;
 
         var skills = SkillsFor(player);
@@ -133,7 +146,8 @@ public static partial class Game
     internal static int TriggerGloveEnchantsWhenHitLocked(Player player, double now, uint attacker, bool incomingCritical)
     {
         if (attacker == 0 || !CurrentGameWork || player.Closed || player.LeavingArea
-            || player.PendingTransfer is not null || player.Paused || player.PlayerLife == 0 || InTown(player))
+            || player.PendingTransfer is not null || player.Paused || player.PlayerLife == 0 || InTown(player)
+            || !HasWornGloveEnchant(player, GloveWhenHitEffects))
             return 0;
 
         var skills = SkillsFor(player);
@@ -251,7 +265,9 @@ public static partial class Game
 
         int radius = SkillRadius(player, 24, gem.Stats, spell: !isAttack, gem.Effect, playerStats);
         var conversion = DamageStats.Conversion(combined, Stats, attack: isAttack ? true : null);
-        var modifiers = gem.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value)).ToList();
+        var modifiers = gem.Supports.SelectMany(s => s.Stats)
+            .Where(s => player.PlayerLife == 0 || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
+            .Select(s => (s.Key, s.Value)).ToList();
         var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
         var packet = PlayerHitDamage.Resolve(basePacket, Get, conversion,
             spell: !isAttack, area: true, projectile: SkillsFor(player).HasType(gem.Effect, "Projectile"),
@@ -264,7 +280,10 @@ public static partial class Game
         var mods = HitResistMods(playerStats, gem.Stats);
         var penetration = Penetration.Of(playerStats, Stats, !isAttack, gem.Stats);
         var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
-        int critChance = isAttack ? Math.Max(0, playerStats.GetValueOrDefault(Stat.MainHandCriticalStrikeChance, 500)) : 500;
+        int critChance = isAttack
+            ? Math.Max(0, playerStats.GetValueOrDefault(Stat.MainHandCriticalStrikeChance, 500))
+            : SkillsFor(player).SpellCritChance(gem.Effect, gem.Level) ?? 500;
+        int baseCritMult = SupportedCriticalMultiplier(player, gem, isAttack ? WeaponFor(player) : null, playerStats);
 
         foreach (var (id, monster) in player.Area.MonstersNear(centre, radius).ToArray())
         {
@@ -272,11 +291,14 @@ public static partial class Game
                 || MonsterAsleep(player, id) || Dist(monster.Walk.Position(now), centre) > radius
                 || !MonsterPresent(player, id, monster))
                 continue;
-            bool critical = RollCriticalStrike(player, critChance, gem.Stats, attack: isAttack, criticalRoll, playerStats);
+            bool critical = critChance > 0
+                && RollCriticalStrike(player, critChance, gem.Stats, attack: isAttack, criticalRoll, playerStats);
             var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
                 packet.Roll(rng, hitRolls.DamageExtraRolls), critical: critical, attack: isAttack, now, mods,
                 PenetrationAgainst(player, id, now, penetration),
                 hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: !isAttack);
+            if (critical)
+                damage = DamageModel.CriticalDamage(damage, CriticalMultiplierOn(monster, baseCritMult, now, playerStats, gem.Stats));
             int chaos = MonsterHitChaosDamage(monster, resisted, spell: !isAttack, now, damage, takenRules);
             if (ApplyTypedMonsterHitLocked(player, monster, damage, chaos, playerStats: playerStats) is not { } accepted)
                 continue;
