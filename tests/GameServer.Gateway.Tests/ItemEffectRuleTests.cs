@@ -6,7 +6,7 @@ namespace GameServer.Gateway.Tests;
 public sealed class ItemEffectRuleTests
 {
     [Fact]
-    public void A_world_reload_changes_flat_kill_recovery_on_the_next_stat_frame()
+    public void A_world_reload_changes_kill_recovery_on_the_next_stat_frame()
     {
         ChargeWorldRuleTests.InTestWorld(edit =>
         {
@@ -15,33 +15,53 @@ public sealed class ItemEffectRuleTests
             battle.StatOverrides[Stat.BaseLifeGainedOnEnemyDeath] = 7;
             battle.StatOverrides[Stat.BaseManaGainedOnEnemyDeath] = 11;
             battle.StatOverrides[Stat.BaseEnergyShieldGainedOnEnemyDeath] = 13;
+            battle.StatOverrides[Stat.LifeGainedOnEnemyDeathPerLevel] = 1;
+            battle.StatOverrides[Stat.ManaGainedOnEnemyDeathPerLevel] = 2;
+            battle.StatOverrides[Stat.EnergyShieldGainedOnEnemyDeathPerLevel] = 3;
+            battle.StatOverrides[Stat.RecoverPctMaximumLifeOnKill] = 4;
+            battle.StatOverrides[Stat.RecoverPctMaximumManaOnKill] = 5;
+            battle.StatOverrides[Stat.MaximumManaPctGainedOnKill] = 6;
+            battle.StatOverrides[Stat.RecoverEnergyShieldPctOnKill] = 7;
             var updates = new PlayerUpdatesState(Game.CombatLifetime!, Game.PlayerUpdatesSchedule);
             player.Connection.PlayerSent = true;
             player.PlayerUpdatesState = updates;
             Assert.True(player.PlayerUpdatesWorker.TryStart(player, updates.Rules, null, updates, out updates.Generation));
 
-            void Check((int Life, int Mana, int EnergyShield) expected)
+            var original = new KillRecovery(107, 4, 211, 11, 313, 7); // Level 100, both Mana percentages add.
+            void Check(KillRecovery expected)
             {
                 Game.StepPlayerStats(player);
-                var amounts = Game.LeechOf(player).OnKill;
-                Assert.Equal(ItemEffectRules.Enabled ? expected : (7, 11, 13), (amounts.Life, amounts.Mana, amounts.EnergyShield));
+                Assert.Equal(ItemEffectRules.Enabled ? expected : original, Game.LeechOf(player).OnKill);
             }
 
             try
             {
-                Check((7, 11, 13));
-                edit("""UPDATE fx_rule_do SET args = '{"pool":"mana"}' WHERE rule = 'flat_energy_shield_on_kill';""");
-                Check((7, 24, 0));
-                edit("UPDATE fx_rules SET enabled = 0 WHERE id = 'flat_mana_on_kill';");
-                Check((7, 13, 0));
+                Check(original);
+                edit("""
+                    UPDATE fx_rule_do SET args = '{"pool":"mana"}' WHERE rule = 'flat_energy_shield_on_kill';
+                    UPDATE fx_rule_do SET args = '{"pool":"life","of":"maximum"}' WHERE rule = 'percent_mana_on_kill';
+                    """);
+                var redirected = original with { LifePct = 9, Mana = 224, ManaPct = 6, EnergyShield = 300 };
+                Check(redirected);
+                edit("UPDATE fx_rules SET enabled = 0 WHERE id IN ('flat_mana_on_kill', 'mana_on_kill_per_level');");
+                var disabled = redirected with { Mana = 13 };
+                Check(disabled);
 
                 using var validation = GameData.Validating.Add("Game", ItemEffectRules.Validate);
                 var active = GameData.Current;
+                var flat = Assert.Single(active.FxRules, row => row.Id == "flat_life_on_kill");
+                var perLevel = Assert.Single(active.FxRules, row => row.Id == "life_on_kill_per_level");
+                Assert.Throws<InvalidDataException>(() => ItemEffectRules.Validate(active with
+                    { FxRules = [flat, perLevel with { Sources = flat.Sources }] }));
                 Assert.Throws<InvalidDataException>(() => edit("""
-                    UPDATE fx_rule_do SET args = '{"pool":"rage"}' WHERE rule = 'flat_energy_shield_on_kill';
+                    UPDATE fx_rule_do SET args = '{"pool":"rage"}' WHERE rule = 'life_on_kill_per_level';
                     """));
                 Assert.Same(active, GameData.Current);
-                Check((7, 13, 0));
+                Assert.Throws<InvalidDataException>(() => edit("""
+                    UPDATE fx_rule_do SET args = '{"pool":"life","of":"maximum"}' WHERE rule = 'life_on_kill_per_level';
+                    """));
+                Assert.Same(active, GameData.Current);
+                Check(disabled);
             }
             finally { player.RetirePlayerUpdates(); }
         });
