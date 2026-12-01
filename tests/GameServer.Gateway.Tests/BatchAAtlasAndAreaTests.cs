@@ -118,6 +118,8 @@ public sealed class BatchAAtlasAndAreaTests
             "MapWorldsShapersRealm",
             "MapAtziri1",
             "KaruiShores",
+            "BetrayalSafeHouseAssassins",
+            "2_7_5_map",
         })
         {
             ushort hash = AreaTransitionCatalog.HashOf(blockedArea) ?? 0;

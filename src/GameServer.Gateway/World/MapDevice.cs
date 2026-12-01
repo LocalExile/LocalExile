@@ -271,9 +271,9 @@ public sealed class MapDevice
     public bool IsUniqueMapArea(ushort hash16) => _uniqueMapAreas.Contains(hash16);
 
     /// <summary>Whether this area (WorldAreas HASH16) is an eligible standard/Atlas map area for random league mechanics
-    /// (excluding recipe boss/vault/domain destinations and unique maps).</summary>
+    /// (excluding all MapDeviceRecipes destinations such as boss arenas, vaults, safehouses, and unique maps).</summary>
     public bool IsRandomLeagueMapArea(ushort hash16) =>
-        IsMapArea(hash16) && !IsRecipeArea(hash16) && !IsUniqueMapArea(hash16);
+        IsMapArea(hash16) && !_recipeAreas.Contains(hash16) && !IsUniqueMapArea(hash16);
 
     /// <summary>One item in the slots: its type, class, BaseItemTypes row, rolled mods and quality.</summary>
     public readonly record struct Slot(uint TypeHash, string Class, string Name, int BaseRow, IReadOnlyList<ItemMod> Mods, byte Quality)
