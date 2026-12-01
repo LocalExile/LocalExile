@@ -131,12 +131,23 @@ public static partial class MapHarbinger
                 $"area={opening.Area.Id} content=Harbinger: harbingers enabled; not acted on: {string.Join(", ", present)}"));
     }
 
+    static bool HasExplicitHarbingerMod(Player player) =>
+        AreaStat(player, Stat.MapNumExtraHarbingers) > 0
+        || AreaStat(player, Stat.MapContainsXAdditionalUberHarbingers) > 0
+        || AreaStat(player, Stat.MapSpawnHarbingers) > 0;
+
     /// <summary>How many Harbingers the area gets from CoreLeagues row 8 (scarabs + Atlas/Idol chance + exclusions)
     /// plus any guaranteed Uber/King Harbingers (<c>map_contains_X_additional_uber_harbingers</c>).</summary>
     public static (int Normal, int GuaranteedKing) Count(Player player, byte level)
     {
         int guaranteedKing = Math.Max(0, AreaStat(player, Stat.MapContainsXAdditionalUberHarbingers));
         if (AreaStat(player, Stat.MapDisableHarbingers) > 0) return (0, 0);
+        if (!AllowsRandomLeagueEncounters(player))
+        {
+            int explicitNormal = Math.Max(0, AreaStat(player, Stat.MapNumExtraHarbingers));
+            if (explicitNormal == 0 && AreaStat(player, Stat.MapSpawnHarbingers) > 0) explicitNormal = 1;
+            return (explicitNormal, guaranteedKing);
+        }
 
         var info = AreaInfos.GetOrAdd((player.Layout.Id, level), k =>
         {
@@ -205,8 +216,9 @@ public static partial class MapHarbinger
     /// <summary>GameEvents.AreaGenerated: roll Harbingers once per instance and spawn waiting/active encounters.</summary>
     public static async Task Enter(Player player)
     {
-        if (HarbingerCatalog.All.Count == 0 || player.Layout.Walkable is null
-            || InstancePacks(player)?.Scattered.Count is not > 0) return;
+        if (HarbingerCatalog.All.Count == 0
+            || (!AllowsRandomLeagueEncounters(player) && !HasExplicitHarbingerMod(player))
+            || player.Layout.Walkable is null || InstancePacks(player)?.Scattered.Count is not > 0) return;
 
         var area = Areas.GetValue(player.Instance, _ => new());
         await area.Gate.WaitAsync();
@@ -816,7 +828,7 @@ public static partial class MapHarbinger
         foreach (var viewer in Members(player))
         {
             byte[] create = InstanceEntities.CreateObject(id, hash, blob);
-            await SendWorldCreate(viewer, id, () => create, awaitBirth: false);
+            await SendWorldCreate(viewer, id, () => create, wake: true, awaitBirth: false);
         }
         area.Effects.Add(new(id, durationSeconds));
         area.HasEffects = true;

@@ -120,12 +120,12 @@ public static partial class Game
             reaper.Gear.Clear(); reaper.InputHash = 0; player.Summons.RefreshAt = 0;
         }
         int effect = reaper.Monster.Life < reaper.Monster.MaxLife * .75 ? 12032 : 12033;
-        if (effect == 12033 && now < reaper.SummonedAt + 25) return false;
+        if (effect == 12033 && (now < reaper.SummonedAt + 25 || now < reaper.WrathUntil)) return false;
         if (reaper.Abilities.FirstOrDefault(a => a.Effect == effect) is not { } consume || !GolemReady(reaper, consume, now)) return false;
         var from = reaper.Monster.Walk.Position(now);
         var meal = player.Golems.All.Values.Concat(player.Summons.Fighters.Values).Concat(player.Reservations.Fighters.Values)
-            .Where(g => g != reaper && g.Definition.Kind is not ("Reaper" or "SkitterCold" or "SkitterLightning" or "Agony")
-                && !g.Monster.Dead && g.Monster.Life > 0 && Dist(g.Monster.Walk.Position(now), from) <= ReaperConsumeRange)
+            .Where(g => ReaperMealEligible(g, reaper, now, from)
+                && (effect == 12032 || ReaperMealNearEnemy(player, reaper, g, now)))
             .MinBy(g => Dist(g.Monster.Walk.Position(now), from));
         if (meal is null) return false;
         GolemReserveLocked(player, reaper, consume, meal.Id, meal.Monster, meal.Monster.Walk.Position(now), now);
@@ -136,8 +136,8 @@ public static partial class Game
     {
         if (OwnedFighter(player, action.Target) is not { } meal
             || !ReferenceEquals(action.Victim, meal.Monster) || !GolemCurrent(player, meal)
-            || meal.Monster.Dead || meal.Monster.Life == 0
-            || Dist(meal.Monster.Walk.Position(now), reaper.Monster.Walk.Position(now)) > ReaperConsumeRange) return;
+            || !ReaperMealEligible(meal, reaper, now, reaper.Monster.Walk.Position(now))
+            || action.Ability.Effect == 12033 && (now < reaper.WrathUntil || !ReaperMealNearEnemy(player, reaper, meal, now))) return;
         GolemDieLocked(player, meal, now);
         reaper.Monster.Life = (uint)Math.Min(reaper.Monster.MaxLife, reaper.Monster.Life + reaper.Monster.MaxLife / 2L);
         reaper.WrathUntil = now + GolemStat(action.Ability.Stats, Stat.BaseSkillEffectDuration) / 1000d;
@@ -145,5 +145,17 @@ public static partial class Game
         reaper.InputHash = 0; player.Summons.RefreshAt = 0;
         player.Minions.OutputQueue.Add(new([], "Reaper consumed allied minion", reaper.Id, reaper.Monster, PlayerMinions.OutputKind.Life));
         player.Area.Buffs.Set(reaper.Id, new(1870, reaper.Id, U68: Buff.Seconds(Math.Max(0.1, reaper.WrathUntil - now))));
+    }
+
+    static bool ReaperMealEligible(GolemState.Golem meal, GolemState.Golem reaper, double now, (int X, int Y) from) =>
+        meal != reaper && meal.Definition.Kind is not ("Reaper" or "RagingSpirit") && !GolemIgnoresDots(meal)
+        && meal.Monster.Effects[Stat.BaseCannotBeDamaged] == 0 && !meal.Monster.Dead && meal.Monster.Life > 0
+        && Dist(meal.Monster.Walk.Position(now), from) <= ReaperConsumeRange;
+
+    static bool ReaperMealNearEnemy(Player player, GolemState.Golem reaper, GolemState.Golem meal, double now)
+    {
+        var at = meal.Monster.Walk.Position(now);
+        return player.Area.Monsters.Values.Any(m => MinionMayTarget(m)
+            && Dist(m.Walk.Position(now), at) <= reaper.Monster.AggroRange);
     }
 }

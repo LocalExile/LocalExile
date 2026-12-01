@@ -15,6 +15,7 @@ build; edits to the servers require restarting Gateway (`scripts/dev/live.ps1 -O
 | Protocol docs & dev guides index | [Agents/docs/README.md](Agents/docs/README.md) (open only the doc for your area) |
 | Live testing, `-Session` / `-PortBase`, hot reload | [Agents/docs/dev/live-testing.md](Agents/docs/dev/live-testing.md) |
 | PR checks, queue scripts, fast-close policy | [Agents/docs/dev/pr-checks.md](Agents/docs/dev/pr-checks.md) |
+| Pre-PR checklist (parity, lifecycle, co-op, saves, dead code) | [Agents/docs/dev/review-checklist.md](Agents/docs/dev/review-checklist.md) |
 
 ## What goes where
 

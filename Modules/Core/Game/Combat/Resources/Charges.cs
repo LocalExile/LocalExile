@@ -188,7 +188,8 @@ public static partial class Game
         if (effect < 0) return;
         var skills = SkillsFor(player);
         bool curse = CurseCatalog.All.ContainsKey(skills.EffectId(effect) ?? "");
-        ChargesOf(player).Enqueue(new ChargeEvent.SkillUse(vaal, curse, skills.HasType(effect, "Trapped")));
+        ChargesOf(player).Enqueue(new ChargeEvent.SkillUse(vaal, curse, skills.HasType(effect, "Trapped"),
+            Spell: skills.IsSpell(effect) && !skills.IsAttack(effect)));
     }
 
     // Transfer: the charges go with the player to the area of the new ticket.
@@ -377,7 +378,7 @@ public static partial class Game
             reduction.Physical, reduction.Elemental, effectiveArmour, PlayerHitMitigation.ArmourPercent(player.Pools, type, Get),
             imbalancedGuard: Get(Stat.KeystoneSacredBastion) != 0)
             + PlayerDamageTaken.Flat(type, attack, Get));
-        if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, ranged, Get);
+        if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, attack && ranged, Get);
         double now = AreaTime(player);
         return (int)Math.Round(value * PlayerAilmentDamageTakenFactor(player, now, increased)
             * WindDancerHitFactor(player, attack, now, stats) * hitMore);
@@ -414,7 +415,16 @@ public static partial class Game
         var playerStats = AreaPlayerStats(player);
         int Player(uint key) => playerStats.GetValueOrDefault(key);
         double castSeconds = WarcryCastSeconds(player, effect, playerStats, own);
-        double until = AreaTime(player) + castSeconds;
+        double started = AreaTime(player);
+        double until = started + castSeconds;
+        Task? releaseFrame = null;
+        if (!triggered && skillId != 0 && player.Connection.LockstepFrame is not null)
+        {
+            // A buffered attack takes its exertions when admitted. Hold it to the frame that grants them:
+            // a fractional deadline lets Lockstep admit the attack in the preceding frame.
+            player.LockstepBusyUntil = Math.Max(player.LockstepBusyUntil, started + AreaDelayFrames(castSeconds) * FrameSeconds);
+            releaseFrame = AreaDelay(player, castSeconds);
+        }
         int epoch = player.ProjectileEpoch;
         var bonespire = !triggered && skillId != 0 && Own(Stat.SupportTriggerSeizeTheFleshOnWarcryChancePct) > 0
             ? SupportedSkill(player, skillId) : null;
@@ -426,7 +436,10 @@ public static partial class Game
         _ = AreaFrames.Start(async () =>
         {
             // A triggered warcry has no cast windup. Ordinary casts still release on the area clock.
-            while (!triggered && !player.Closed && AreaTime(player) < until) await AreaDelay(player, 0.016);
+            if (releaseFrame is not null)
+                await releaseFrame;
+            else
+                while (!triggered && !player.Closed && AreaTime(player) < until) await AreaDelay(player, 0.016);
             if (!player.ProjectileActive(epoch) || player.PlayerLife == 0) return;
             int Combined(uint key) => ActorScale.Saturate((long)Player(key) + Own(key));
             double taunt = TauntSeconds(Combined);
@@ -457,6 +470,19 @@ public static partial class Game
             else if (effectId == "BattlemagesCry")
                 GrantBattlemagesCryExertsLocked(player, skillId, own, playerStats);
             ReleaseCorruptingCryLocked(player, skillId, effect, effectId, own, playerStats, here, radius, now);
+            if (!triggered && Own(Stat.Of("consecrated_cry_consecrated_ground_duration_ms")) is int blessedMs and > 0)
+            {
+                double blessedDuration = SkillDurationModifiers.Seconds(blessedMs, Player, Own, DurationKinds(player, effect));
+                if (blessedDuration > 0)
+                {
+                    player.FlaskGrounds.Add(CreateOwnConsecratedGroundLocked(player, here, 10, now + blessedDuration, playerStats));
+                    SyncFlaskGroundZones(player);
+                    PresentNearby(player);
+                    foreach (var ally in AreaPlayers(player))
+                        if (!ReferenceEquals(ally, player) && !ally.Closed && !ally.LeavingArea)
+                            PresentNearby(ally);
+                }
+            }
             if (bonespire is not null)
                 TriggerBonespireLocked(player, skillId, bonespire, here, now);
             var warriors = skillId != 0 && IsGeneralsCry(player, effect)
@@ -547,7 +573,8 @@ public static partial class Game
                 }
                 step = session.Step(now, stats, () => weapon, alive: player.PlayerLife > 0, moving: player.Walk.Moving(now),
                     inTown: InTown(player), AreaRng(player),
-                    mineDetonatedRecently: player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)));
+                    mineDetonatedRecently: player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)),
+                    channelling: player.PaidChannel is { } payment && ChannelPaymentActionCurrent(player, payment, now));
                 presentationPending = ChargePresentationPending(session);
                 ChargeSideEffectsLocked(player, session, now);
                 var refresh = ChargePoolRefreshes.GetOrCreateValue(player);

@@ -33,6 +33,7 @@ public static partial class Game
     {
         public bool EndsOnDeath { get; init; }
         internal IReadOnlyDictionary<uint, int>? RawCurseStats { get; set; }
+        internal IReadOnlyDictionary<uint, int>? RawHinderStats { get; init; }
         internal int CurseCasterIncreased { get; init; }
         internal double CurseCasterMore { get; init; } = 1;
         internal int AppliedSelfEffect { get; set; }
@@ -106,12 +107,22 @@ public static partial class Game
             || get(Stat.UnaffectedByVulnerabilityWhileAffectedByDetermination) != 0
                 && AffectingAuras(player).Any(a => AuraCatalog.Family(a.EffectId) == "Determination")))
             return true;
+        if (PlayerCurseRows.TryGetValue(row, out var curse) && curse.Key switch
+        {
+            "ElementalWeakness" => get(Stat.VirtualUnaffectedByElementalWeakness) != 0,
+            "Flammability" => get(Stat.VirtualUnaffectedByFlammability) != 0,
+            "Frostbite" => get(Stat.VirtualUnaffectedByFrostbite) != 0,
+            "Conductivity" => get(Stat.VirtualUnaffectedByConductivity) != 0,
+            "Enfeeble" => get(Stat.VirtualUnaffectedByEnfeeble) != 0,
+            _ => false,
+        })
+            return true;
         return false;
     }
 
     static bool PlayerRejectsCurse(Player player, double now, IReadOnlyDictionary<uint, int> stats) =>
         PlayerCurseImmunityAt(player, now, stats.GetValueOrDefault) || player.FlaskGrounds.CurseImmune
-        || WitchbaneImmunityActive(player, now);
+        || WitchbaneImmunityActive(player, now) || ElementalWardingImmunityActive(player, now);
 
     static void TormentSilenceOnHitLocked(Player player, SpawnedMonster target)
     {
@@ -198,7 +209,8 @@ public static partial class Game
     }
 
     static async Task ApplyPlayerDebuff(Player player, ushort row, uint caster, IReadOnlyDictionary<uint, int> stats,
-        double seconds, object? holder, bool endsOnDeath = false, int casterIncreased = 0, double casterMore = 1, bool canReflect = true)
+        double seconds, object? holder, bool endsOnDeath = false, int casterIncreased = 0, double casterMore = 1,
+        bool canReflect = true, bool allowLinkRedirect = true)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player) || seconds <= 0) return;
         double now = AreaTime(player);
@@ -207,6 +219,12 @@ public static partial class Game
             return;
         bool curse = PlayerCurseRows.TryGetValue(row, out var definition);
         bool isCurse = curse || row == SilencePlayerBuffRow;
+        if (allowLinkRedirect && isCurse && holder is null && LinkedCurseRedirectTarget(player, now) is { } linkCaster)
+        {
+            await ApplyPlayerDebuff(linkCaster, row, caster, stats, seconds, holder: null, endsOnDeath,
+                casterIncreased, casterMore, canReflect, allowLinkRedirect: false);
+            return;
+        }
         bool exposure = Array.IndexOf(ExposureBuffRows, row) >= 0;
         var defence = isCurse || exposure ? PlayerStatValues(player) : null;
         if (canReflect && holder is null && caster != 0 && caster != player.Id && curse && !definition.Value.Mark && defence is not null
@@ -263,7 +281,7 @@ public static partial class Game
         }
         if (holder is not null && set.Active.FirstOrDefault(d => ReferenceEquals(d.Holder, holder) && d.Row == row) is { } held)
         {
-            if (SameStats(held.Stats, stats))
+            if (SameStats(held.RawHinderStats ?? held.Stats, stats))
             {
                 if (rawCurseStats is not null)
                 {
@@ -299,6 +317,7 @@ public static partial class Game
         {
             EndsOnDeath = endsOnDeath,
             RawCurseStats = rawCurseStats,
+            RawHinderStats = row == HinderedBuffRow ? stats : null,
             CurseCasterIncreased = casterIncreased,
             CurseCasterMore = casterMore,
             AppliedSelfEffect = appliedSelfEffect,
@@ -507,6 +526,7 @@ public static partial class Game
         if (player.Closed) return;
         var set = DebuffsOf.GetValue(player, _ => new());
         double now = AreaTime(player);
+        ReconcilePlayerHinders(player, set, now);
         ReconcileActivePlayerCurses(player, set, now);
         player.Pools = PoolsFor(player, player.Pools.Level);
         RefreshDebuffDegenerationLocked(player, set);
@@ -514,6 +534,30 @@ public static partial class Game
         {
             player.ApplyMovementSpeedAt(now);
             await SendPlayerStatSnapshot(player, () => PlayerStatsOffFrames(player), null);
+        }
+    }
+
+    static void ReconcilePlayerHinders(Player player, PlayerDebuffSet set, double now)
+    {
+        PlayerDebuff? strongest = null;
+        int movement = 0;
+        foreach (var debuff in set.Active)
+            if (debuff.Row == HinderedBuffRow && debuff.Until > now
+                && (debuff.RawHinderStats ?? debuff.Stats).GetValueOrDefault(Stat.BaseMovementVelocityPlusPct) is int value
+                && (strongest is null || value < movement))
+            { strongest = debuff; movement = value; }
+        for (int i = 0; i < set.Active.Count; i++)
+        {
+            var debuff = set.Active[i];
+            if (debuff.Row != HinderedBuffRow || debuff.Until <= now) continue;
+            var raw = debuff.RawHinderStats ?? debuff.Stats;
+            var stats = ReferenceEquals(debuff, strongest) ? raw
+                : raw.Where(s => s.Key != Stat.BaseMovementVelocityPlusPct).ToDictionary();
+            if (SameStats(debuff.Stats, stats)) continue;
+            var next = debuff with { Stats = stats, RawHinderStats = raw };
+            set.Active[i] = next;
+            player.Area.Buffs.Set(player.Id, BuffRows.Spec(next.Row, next.Caster, stats,
+                double.IsFinite(next.Until) ? next.Until - now : null, next.Instance));
         }
     }
 
@@ -590,7 +634,11 @@ public static partial class Game
             double perMinute = 0;
             for (int i = 0; i < set.Active.Count; i++)
                 if (set.Active[i].Until > now)
-                    perMinute += set.Active[i].Stats.GetValueOrDefault(stat);
+                {
+                    var values = set.Active[i].Stats;
+                    perMinute += values.GetValueOrDefault(stat) + PercentageDegenerationPerMinute(values,
+                        type, player.PlayerMaxLife, player.EnergyShield.Maximum);
+                }
             if (perMinute <= 0) continue;
             immune ??= PlayerImmunities(player);
             if (immune.Contains(type)) continue;

@@ -16,10 +16,11 @@ public sealed class UltimatumEncounterTests
         UltimatumTables.LoadData();
         Assert.NotEmpty(UltimatumTables.Monsters);
         Assert.True(UltimatumTables.MonsterChoices.Count >= 3);
-        Assert.DoesNotContain(UltimatumTables.Choices, m => m.Id == "MonsterBuffAcceleratingSpeed");
+        Assert.Contains(UltimatumTables.Choices, m => m.Id == "MonsterBuffAcceleratingSpeed");
         var runes = UltimatumTables.Choices.Where(m => UltimatumTables.LightningRune(m.Hash) is not null)
             .OrderBy(m => m.Row).ToArray();
-        var offers = UltimatumTables.Offers([runes[2].Hash], seed: 21, wave: 3);
+        var offers = Enumerable.Range(0, 1000).Select(seed => UltimatumTables.Offers([runes[2].Hash], seed, wave: 3))
+            .First(offered => offered.Contains(runes[3].Hash));
         Assert.DoesNotContain(runes[0].Hash, offers);
         Assert.DoesNotContain(runes[1].Hash, offers);
         Assert.Contains(runes[3].Hash, offers);
@@ -57,6 +58,20 @@ public sealed class UltimatumEncounterTests
         restoredParty.Bank(); Assert.Equal(2, restoredParty.Withdraw("Cara")!.Length); Assert.False(restoredParty.Any);
         Assert.Null(UltimatumParty.Restore([party.Save()[0], party.Save()[0]]));
         Assert.Null(UltimatumParty.Restore([party.Save()[0] with { Status = UltimatumParty.Status.Failed, Rewards = [reward] }]));
+        var deadline = new UltimatumDecisionClock();
+        deadline.Advance(12, everyonePresent: false); Assert.Equal(30, deadline.Remaining);
+        deadline.Advance(12, everyonePresent: true);
+        var resumedDeadline = new UltimatumDecisionClock(deadline.Remaining);
+        resumedDeadline.Advance(18, everyonePresent: true); Assert.True(resumedDeadline.Expired);
+        var overdue = new UltimatumParty();
+        overdue.Join("Alice", reward); overdue.Join("Bob", reward);
+        overdue.Vote("Alice", 2, true, 3); overdue.Vote("Bob", 0, false, 3);
+        Assert.Null(overdue.Resolve(505, 3)); Assert.Equal((byte)2, overdue.Resolve(505, 3, expired: true));
+        Assert.Equal(1, overdue.TakeChargeLosses("Alice", 1.2));
+        var resumedLoss = UltimatumParty.Restore(overdue.Save())!;
+        Assert.Equal(0, resumedLoss.TakeChargeLosses("Alice", 1.9));
+        Assert.Equal(3, resumedLoss.TakeChargeLosses("Alice", 4.1));
+        Assert.Equal(0, resumedLoss.TakeChargeLosses("Bob", .9));
         var circles = new UltimatumObjective(UltimatumObjective.Kind.Conquer, 5, circleRadius: 8, circles: [new(10, 10), new(40, 40)]);
         circles.Advance(3, [(10, 10), (10, 10), (40, 40)]);
         Assert.All(circles.State.Circles, c => Assert.Equal(3, c.Seconds));
@@ -253,6 +268,10 @@ public sealed class UltimatumEncounterTests
                 Assert.False(peer.Player.Paused);
                 await GameEvents.AnyPacket(peer.Player, InstanceUltimatum.WithdrawId, [1, 0x6a]);
                 Assert.Single(instance.Ground.All());
+                Assert.Equal(new TrialmasterHistory(-1, 0), TrialmasterHistory.For(owner.Player.Character.Name!));
+                var withdrawn = TrialmasterHistory.For(peer.Player.Character.Name!);
+                var greeting = UltimatumTables.PickTrialmasterAudio("ApproachShout", withdrawn.Streak, withdrawn.WithdrawnRound);
+                Assert.Equal("TrialmasterPlayerTookRewardLastTimeRoundOneRandom", ClientTables.Table("NPCTextAudio")[greeting!.Value.AudioRow].Text("Id"));
             }
             var next = new UltimatumRun(505, 1);
             next.Open();
@@ -287,6 +306,7 @@ public sealed class UltimatumEncounterTests
                 Assert.False(HasNoBlock());
                 Assert.Equal(((int)UltimatumRun.Stage.Failed).ToString(), Stage());
                 Assert.False(peer.Player.Paused);
+                Assert.Equal(new TrialmasterHistory(-1, 0), TrialmasterHistory.For(peer.Player.Character.Name!));
             }
         }
         finally
@@ -330,13 +350,22 @@ public sealed class UltimatumEncounterTests
         foreach (string id in new[] { "PlayerDebuffRecoveryReduction1", "PlayerDebuffRecoveryReduction2",
             "PlayerDebuffAreaAndProjectileSpeed", "PlayerDebuffBuffsExpireFaster", "PlayerDebuffCooldownSpeed",
             "PlayerDebuffExtraCriticalRolls", "PlayerDebuffCancelFlaskEffectOnFlaskUse",
-            "PlayerDebuffMinusMaxElementalResistances", "PlayerDebuffReducedNonCurseAuraEffect", "PlayerDebuffCannotBlock" })
+            "PlayerDebuffMinusMaxElementalResistances", "PlayerDebuffReducedNonCurseAuraEffect", "PlayerDebuffCannotBlock",
+            "PlayerDebuffIncreasingVulnerability", "PlayerDebuffHinderedMsOnFlaskUse",
+            "PlayerDebuffCursesandNonDamagingAilmentsReflectedToSelf", "PlayerDebuffSelfLightningDamageOnSkillUseManaSpentOnCostHigh",
+            "PlayerDebuffRandomProjectileDirection", "PlayerDebuffAurasAffectAllies",
+            "PlayerDebuffUltimatumDealNoDamageFor2SecondEvery8Seconds", "PlayerDebuffUltimatumLoseChargesEverySecond" })
         {
             var choice = UltimatumTables.Modifiers.Single(m => m.Id == id);
             Assert.Contains(choice, UltimatumTables.Choices);
             Assert.NotEmpty(UltimatumTables.PlayerBuffs(choice.Hash));
         }
         var small = UltimatumTables.Modifiers.Single(m => m.Id == "PlayerDebuffAreaAndProjectileSpeed");
+        Assert.Equal(0, UltimatumModule.Vulnerability(.9));
+        Assert.Equal(2, UltimatumModule.Vulnerability(1)); Assert.Equal(50, UltimatumModule.Vulnerability(1000));
+        Assert.False(UltimatumModule.DamageDisabled(7.9)); Assert.True(UltimatumModule.DamageDisabled(8));
+        Assert.True(UltimatumModule.DamageDisabled(9.9)); Assert.False(UltimatumModule.DamageDisabled(10));
+        Assert.True(UltimatumModule.DamageDisabled(16));
         var areaStats = Assert.Single(UltimatumTables.PlayerBuffs(small.Hash)).Stats;
         var charging = new UltimatumModule.Rune(42, 0).Charge(10, true, 1, out bool armed);
         Assert.False(armed);

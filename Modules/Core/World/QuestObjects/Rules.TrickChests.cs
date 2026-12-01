@@ -193,6 +193,10 @@ static partial class QuestobjectsRules
         }
         player.RemoveBlocker(oldId);
         player.SetObjectBlocker(openedId, chest.X, chest.Y, info.Size, info.ActorOrChest);
+        await SendWorldRecord(player, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, 0, 1),
+            $"0x01b2 trick chest 0x{oldId:x} {chest.Rule.ChestType} opens");
+        await AreaDelay(player, 0.4);
+        if (player.Closed || player.LeavingArea) return;
         await SendWorldRemoval(player, oldId, null);
         await SendWorldCreate(player, openedId,
             InstanceEntities.CreateObject(openedId, InstanceEntities.ObjectTypeHash(chest.Rule.ChestType), TrickChestBlob(chest, info, opened: true)),

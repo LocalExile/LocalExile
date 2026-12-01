@@ -47,6 +47,9 @@ public class RitualTests
 
         // 0x0166 exact 3.29.3c/d layout: u16 id, u32 tribute, u8 rerollsUsed, u8 count, count x 9B, u8 altars, u8 done.
         var favours = RitualWire.Favours(1500, 1, RitualTables.FavoursRows(0), 3, 0);
+        Assert.Equal("0166000009c401000302", Hex(InstanceRulesets.RitualHudStatus(2500, 1, 3, 2)));
+        Assert.Equal("0166000009c401011234567801020304050302",
+            Hex(RitualWire.Favours(2500, 1, [(0x12345678u, 0x0102, 0x0304, 5)], 3, 2)));
         Assert.Equal(2 + 4 + 1 + 1 + 20 * 9 + 2, favours.Length);
         Assert.Equal(1, favours[6]);  // rerollsUsed
         Assert.Equal(20, favours[7]); // count

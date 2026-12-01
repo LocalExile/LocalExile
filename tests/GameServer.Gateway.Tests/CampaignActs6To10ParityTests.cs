@@ -1,3 +1,4 @@
+using System.Reflection;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
@@ -271,5 +272,52 @@ public sealed class CampaignActs6To10ParityTests
         Assert.NotNull(npcs.Find("Metadata/NPC/Act10/BannonRooftop"));
         Assert.NotNull(npcs.Find("Metadata/NPC/Act10/BannonTown"));
         Assert.NotNull(npcs.Find("Metadata/NPC/Act8/ClarissaQuay"));
+    }
+
+    [GameFilesFact]
+    public void General_Adus_has_no_uncompletable_phase_clamp_and_only_locks_after_player_enters_workshop()
+    {
+        var instance = new InstanceState();
+        var boss = new SpawnedMonster("General Adus", new(0, 0, 100), 63, 3, 1000);
+        CampaignBossHelpers.SyncSavedPhases(instance, boss, "GeneralAdus", []);
+        Assert.NotNull(boss.LifePhases);
+        Assert.Equal(0, boss.LifePhases!.NextPercent);
+        Assert.Equal(0u, boss.LifePhases.Damage(boss.Life, boss.MaxLife, 1000));
+
+        foreach (uint seed in new uint[] { 1, 2, 3 })
+        {
+            var layout = AreaLayouts.For(AreaTransitionCatalog.HashOf(GeneralAdusBasiliskEncounters.Refinery)!.Value, seed);
+            var placed = new QuestObjectTypes.AreaPlacements(GeneralAdusBasiliskEncounters.Refinery, seed, []);
+            var doors = placed.Of(GeneralAdusBasiliskEncounters.RefineryBossDoorType).Select(d => (d.X, d.Y)).ToArray();
+            var bossPt = AreaPopulation.LoadPoints(GeneralAdusBasiliskEncounters.Refinery, seed, []).First(p => p.Name == "mapboss");
+            var workshopGate = layout.AreaTransitions.First(t => t.Transition.LayoutDisabled && t.Transition.TeleportTo.HasValue).Transition;
+            var pad = workshopGate.TeleportTo!.Value;
+
+            Assert.NotEmpty(doors);
+            // Outside the doorway and at the Voltaic Workshop transition must not trigger gate lock.
+            Assert.False(GeneralAdusBasiliskEncounters.IsInsideAdusArena((doors[0].X, doors[0].Y - 15), (bossPt.X, bossPt.Y), doors));
+            Assert.False(GeneralAdusBasiliskEncounters.IsInsideAdusArena((workshopGate.GridX, workshopGate.GridY), (bossPt.X, bossPt.Y), doors));
+            // Crossing into the workshop (telepad1 or near General Adus) counts as inside the arena.
+            Assert.True(GeneralAdusBasiliskEncounters.IsInsideAdusArena(pad, (bossPt.X, bossPt.Y), doors));
+            Assert.True(GeneralAdusBasiliskEncounters.IsInsideAdusArena((bossPt.X, bossPt.Y), (bossPt.X, bossPt.Y), doors));
+        }
+
+        // Karui Shores (2_11_endgame_town) recipe plaque uses its authored CraftRecipeUnlockMarker instead of waypoint fallback.
+        var karuiLayout = AreaLayouts.For(AreaTransitionCatalog.HashOf("2_11_endgame_town")!.Value, 1);
+        var karuiEntry = Assert.Single(Program.Bench.UnlockObjectsForArea("2_11_endgame_town"));
+        var karuiMarker = Assert.Single(karuiLayout.Level!.RoomObjects,
+            o => o.Type == "Metadata/MiscellaneousObjects/CraftRecipeUnlockMarker");
+        string benchDll = Path.GetFullPath(Path.Combine("Modules", "Core", "Item", "Bench", "bin", "bench.dll"));
+        var benchAsm = Assembly.LoadFrom(benchDll);
+        var resolve = benchAsm.GetType("GameServer.Modules.CraftingBench.BenchFeature")!
+            .GetMethod("ResolvePlaquePlacement", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var authored = karuiLayout.Level.RoomObjects
+            .Where(o => o.Type.StartsWith("Metadata/Terrain/Missions/CraftingUnlocks/", StringComparison.OrdinalIgnoreCase)
+                || o.Type == "Metadata/MiscellaneousObjects/CraftRecipeUnlockMarker")
+            .ToList();
+        var result = ((int X, int Y, float Rotation))resolve.Invoke(null,
+            [karuiLayout, null, true, 0, karuiEntry.ObjectType, 3, authored, new HashSet<int>()])!;
+        Assert.Equal((karuiMarker.X, karuiMarker.Y), (result.X, result.Y));
+        Assert.NotEqual((karuiLayout.SpawnX + 8, karuiLayout.SpawnY), (result.X, result.Y));
     }
 }

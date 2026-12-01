@@ -23,7 +23,7 @@ public static partial class Game
 
     static readonly RuleTable<SpawnedMonster, MonsterGraspingVines> MonsterVines = new();
 
-    static void AddMonsterGraspingVineLocked(SpawnedMonster monster, double now)
+    public static void AddMonsterGraspingVineLocked(SpawnedMonster monster, double now)
     {
         if (monster.EntranceGrace) return;
         if (!MonsterVines.TryGetValue(monster, out var vines))
@@ -33,20 +33,20 @@ public static partial class Game
         vines.Stacks = Math.Min(vines.Stacks + 1, limit);
     }
 
-    static double StepMonsterGraspingVinesLocked(Player player, uint id, SpawnedMonster monster, double now)
+    static double StepMonsterGraspingVinesLocked(GameArea area, uint id, SpawnedMonster monster, double now)
     {
         if (!MonsterVines.TryGetValue(monster, out var vines)) return 1;
         if (monster.Dead || monster.Life == 0) vines.Stacks = 0;
         else vines.Advance(monster, now);
         if (vines.Stacks == 0)
         {
-            if (vines.ShownStacks > 0) player.Area.Buffs.Clear(id, MonsterGraspingVinesBuffRow, id);
+            if (vines.ShownStacks > 0) area.Buffs.Clear(id, MonsterGraspingVinesBuffRow, id);
             MonsterVines.Remove(monster);
             return 1;
         }
         if (vines.ShownStacks != vines.Stacks)
         {
-            player.Area.Buffs.Set(id, BuffRows.Spec(MonsterGraspingVinesBuffRow, id, null)
+            area.Buffs.Set(id, BuffRows.Spec(MonsterGraspingVinesBuffRow, id, null)
                 with { Stacks = (ushort)vines.Stacks });
             vines.ShownStacks = vines.Stacks;
         }

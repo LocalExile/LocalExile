@@ -326,6 +326,8 @@ public static partial class Game
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, now, damage,
                     new HitTakenRules(0, witheredElemental, false));
                 if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, critical: critical) is not { } hit) continue;
+                ApplyMonsterReflectToPlayerLocked(player, id, m, mitigated, damage, critical, now, playerStats,
+                    skill.Stats, new HitTakenRules(0, witheredElemental, false), spell);
                 if (critical && herald) player.RecentEvents.Record(StatConditions.CritWithHerald, now);
                 if (hit.StageStarts)
                 { CommitBossStage(player, id, m, now); hit = hit with { StageStarts = false }; }

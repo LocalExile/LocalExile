@@ -157,6 +157,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// u8 monster count, u32 LE monster level, count × (u16 LE MonsterVarieties HASH16, u16 LE count), u16 LE WorldAreas HASH16.</summary>
     public RitualEncounterData? RitualEncounter { get; init; }
     public IncursionTempleData? IncursionTemple { get; init; }
+    public UltimatumTrialData? UltimatumTrial { get; init; }
     public ExpeditionSagaData? ExpeditionSaga { get; init; }
 
     /// <summary>MercenaryContract component 173 (Mercenary Warrant rematch blueprint, 0x1424ac0f0): serialized directly
@@ -222,7 +223,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     public static readonly HashSet<string> NoData = ["LocalStats", "AttributeRequirements", "Weapon", "Usable", "Flask", "Quest", "Shield", "RenderItem"];
 
     /// <summary>Components <see cref="Payload"/> can write.</summary>
-    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "ExpeditionSaga", "MercenaryContract", "BrequelFruit"];
+    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "UltimatumTrial", "ExpeditionSaga", "MercenaryContract", "BrequelFruit"];
 
     /// <summary>The character level the item requires, sent in the Mods component (+0x2bc). The client keeps the byte
     /// it receives (it only recomputes it, 0x1421e6d40, when an item's mods change on its side) and shows it in the
@@ -362,6 +363,9 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                     break;
                 case "IncursionTemple":
                     (IncursionTemple ?? new IncursionTempleData(0, [], 0)).Write(w);
+                    break;
+                case "UltimatumTrial":
+                    (UltimatumTrial ?? throw new InvalidDataException("An Inscribed Ultimatum needs native trial data")).Write(w);
                     break;
                 case "ExpeditionSaga":
                     (ExpeditionSaga ?? new ExpeditionSagaData(0, [])).Write(w);
@@ -560,6 +564,12 @@ public static class InstanceItems
     /// (row 0x6c) has an extra argument of unknown length and is not framed.</summary>
     public const ushort MissionSlotMoveId = 0x010e, CraftingSlotMoveId = 0x010f,
         LockerMoveId = 0x0111, ExtractionMoveId = 0x0112, CollectionTakeId = 0x0113, SocketStorageMoveId = 0x0115;
+    /// <summary>Ctrl + click quick-move opcodes (8-byte <see cref="LeagueWindowMove"/>) for Expedition Map (row 41),
+    /// Expedition Locker (row 69), Sentinel Locker (row 73), and Necropolis Locker (row 85).</summary>
+    public const ushort ExpeditionMapMoveId = 0x00ff, ExpeditionLockerMoveId = 0x0100,
+        SentinelLockerMoveId = 0x0105, NecropolisLockerMoveId = 0x0108;
+    /// <summary>C→S 0x00da (3 bytes): refresh an Expedition vendor's stock (u8 mode: 0/1/2); C→S 0x0177 (11 bytes): Tujen haggle offer.</summary>
+    public const ushort ExpeditionVendorRerollId = 0x00da, ExpeditionHaggleId = 0x0177;
     public const int LeagueWindowMoveLength = 8, CollectionTakeLength = 6;
 
     public readonly record struct LeagueWindowMove(uint ItemId, bool FromExpanded, bool Into);
@@ -908,12 +918,12 @@ public static class InstanceItems
     /// <summary>
     /// C→S 0x57 (11 bytes, live 2026-11-22): right-clicking a self-usable stacked item such as Stacked Deck
     /// (<c>0057 00000807 40000061 00</c> from stash, <c>0057 00000001 40000061 00</c> from inventory):
-    /// u32 inventory id, u32 item id, u8 flag.
+    /// u32 inventory id, u32 item id, u8 flag (0 plain right-click, 1 Ctrl + right-click, 2 Shift + right-click).
     /// </summary>
     public static UseItemRequest ReadUseItemClick(ReadOnlySpan<byte> m)
     {
         var r = new LoginReader(m[2..]);
-        return new(r.U32(), r.U32());
+        return new(r.U32(), r.U32()) { Flag = m.Length > 10 ? m[10] : (byte)0 };
     }
 
     public const ushort UseItemId = 0x58;
@@ -923,7 +933,12 @@ public static class InstanceItems
     /// C→S 0x58 (class 0x1435ca2c0, write 0x141f98f90; 10 bytes): use an item that needs no target, such as an Orb of
     /// Regret. u32 inventory id, u32 item id, both big-endian. The client sends it again while a usable item is held.
     /// </summary>
-    public sealed record UseItemRequest(uint InventoryId, uint ItemId);
+    public sealed record UseItemRequest(uint InventoryId, uint ItemId)
+    {
+        /// <summary>C→S 0x57 modifier flag (0 plain right-click, 1 Ctrl + right-click, 2 Shift + right-click). An init
+        /// property so the 2-arg constructor and Deconstruct mods compiled against stay binary-compatible.</summary>
+        public byte Flag { get; init; }
+    }
 
     public static UseItemRequest ReadUseItem(ReadOnlySpan<byte> m)
     {
@@ -941,13 +956,34 @@ public static class InstanceItems
     /// </summary>
     public static uint ReadUseFlask(ReadOnlySpan<byte> m) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m[2..]);
 
+    public const ushort ItemUsedId = 0x0263, CurrencyUseEffectId = 0x0225;
+
     /// <summary>
-    /// S→C 0x263: item-use result. Reader 0x1421b4840: u32 type HASH32, inventory id, item id, string, u32 result.
-    /// The empty string and zero result let the native callback play the base item's use sound; 0x4e2 refuses a full
-    /// recovery pool without that sound. The result occupies four wire bytes despite its u16 client field.
+    /// S→C 0x263: item-use result (vtable 0x1435e7830, reader 0x1421b4840, handler 0x14215a26b → 0x140dda620 &amp; 0x14027b040).
+    /// Wire: u32 type HASH32, inventory id, item id, wstr soundEffectId, u32 result.
+    /// With <paramref name="result"/> == 0 and empty <paramref name="soundEffectId"/>, the client plays the base item's
+    /// <c>BaseItemTypes.SoundEffect</c> (or tattoo/runegraft sound when the passive tree is open); a non-empty
+    /// <paramref name="soundEffectId"/> plays that <c>SoundEffects.dat</c> key directly. With <paramref name="result"/> != 0,
+    /// 0x4e2 refuses a full recovery flask silently, any other non-zero on a flask plays <c>UseFlaskEmpty</c>, and any
+    /// non-zero on a non-flask plays <c>GenericFail.ogg</c> and shows the floating error message.
     /// </summary>
-    public static byte[] ItemUsed(uint typeHash, uint inventoryId, uint itemId, ushort result = 0) =>
-        new LoginWriter().U16(0x263).U32(typeHash).U32(inventoryId).U32(itemId).U16(0).U32(result).ToArray();
+    public static byte[] ItemUsed(uint typeHash, uint inventoryId, uint itemId, ushort result = 0, string soundEffectId = "")
+    {
+        var w = new LoginWriter().U16(ItemUsedId).U32(typeHash).U32(inventoryId).U32(itemId);
+        if (string.IsNullOrEmpty(soundEffectId)) w.U16(0); else w.WStr(soundEffectId);
+        return w.U32(result).ToArray();
+    }
+
+    /// <summary>
+    /// S→C 0x0225: <c>CurrencyUseEffect</c> (vtable 0x1435e6f10, reader 0x1421b3100, handler 0x1421591b6 → 0x1402df2d0).
+    /// 34 bytes: u32 BE rectLeft, rectTop, rectRight, rectBottom, currencyTypeHash, targetInventoryId, 0, 0.
+    /// Plays the matching <c>Data/CurrencyUseEffects.dat</c> sound and <c>.bk2</c> overlay over the target item's grid rect.
+    /// </summary>
+    public static byte[] CurrencyUseEffect(uint rectLeft, uint rectTop, uint rectRight, uint rectBottom,
+        uint currencyTypeHash, uint targetInventoryId) =>
+        new LoginWriter().U16(CurrencyUseEffectId)
+            .U32(rectLeft).U32(rectTop).U32(rectRight).U32(rectBottom)
+            .U32(currencyTypeHash).U32(targetInventoryId).U32(0).U32(0).ToArray();
 
     public const ushort UseItemTypeOnId = 0x72;
     public const int UseItemTypeOnLength = 23;

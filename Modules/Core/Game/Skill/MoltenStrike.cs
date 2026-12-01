@@ -430,12 +430,7 @@ public static partial class Game
                 var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
                     GameEvents.WithOutgoingDamage(player, playerStats, m,
                         damageRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage)), now);
-                if (m.HallowingFlameUntil > now && rolled[DamageType.Physical].Min is > 0 and var flamePhys)
-                {
-                    double flameFire = flamePhys * m.HallowingFlamePct / 100.0;
-                    rolled = rolled.Add(DamageType.Fire, new(flameFire, flameFire));
-                    m.HallowingFlameUntil = 0;
-                }
+                TryConsumeHallowingFlameLocked(player, m, ref rolled, now);
                 rolled = WithExertedAttackDamage(rolled, skillStats, cryExerted, otherWarcries, rallyingDamage,
                     playerStats, ambush: criticalRoll.AmbushExerted);
                 int exertedBaseCrit = ActorScale.Saturate((long)ExertedAttackBonusCritPermyriad(totalExertWarcries, playerStats, skillStats)
@@ -464,9 +459,10 @@ public static partial class Game
                 double more = repeatMore * splashMore.GetValueOrDefault(id, 1);
                 if (more != 1) damage = (int)Math.Floor(damage * Math.Max(0, more));
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: false, now, damage, takenRules);
-                LeechOnHitTargetLocked(player, m, taken, damage, leech, id);
+                LeechOnHitTargetLocked(player, m, taken, damage, leech, id, critical);
+                int directDamage = damage;
                 damage = WithImpaleHitLocked(player, m, damage, rolled, critical,
-                    sourceMultiplier + FullLifeCriticalMultiplier(m, playerStats, skillStats),
+                    sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats),
                     critical ? criticalImpale : impale, more).Damage;
                 var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats, skillStats,
                     weaponClass: (swingWeapon ?? WeaponFor(player)).ItemClass ?? "");
@@ -524,7 +520,7 @@ public static partial class Game
                     AreaRng(player), sourceEffect: gem.Effect, reflected: reflected, poison: poison, sourceSkill: skillId,
                     blind: BlindHitInput.Capture(playerStats, skillStats, local),
                     attackGains: AttackAilmentGains.Capture(playerStats, attack: true),
-                    projectileDamage: false, projectileFreezeChance: 0,
+                    projectileDamage: false, projectileFreezeChance: 0, meleeStrike: true,
                     weaponWitherChance: local?.GetValueOrDefault(global::Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0);
                 if (critical) TryDeathmarkedLocked(player, m, now, playerStats);
                 List<byte[]>? ignited = null, bled = null;
@@ -569,7 +565,8 @@ public static partial class Game
                     TriggerPyreLocked(player, skillId, supported, hand, weapon, SwingWeaponCritical(player, hand), mAt, now);
                 if (goreShockwave is { } gore)
                     TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(now), now);
-                if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, now);
+                ApplyMonsterReflectToPlayerLocked(player, id, m, taken, directDamage, critical, now, playerStats, skillStats);
+                if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, now, skillStats, critical);
                 results.Add((id, m, hit, damage, critical, resistance, ignited, igniteLog, bled, bleedLog, stun));
             }
 

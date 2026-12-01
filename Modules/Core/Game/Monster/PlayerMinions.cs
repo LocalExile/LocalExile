@@ -30,6 +30,8 @@ public static partial class Game
         // Loads the relic trigger's tables now, so that no step or hit loads them in the area's frame.
         _ = RelicTriggerOf(player);
         ReconcileQueensHungerLocked(player);
+        ReconcileFeastOfFleshLocked(player);
+        ReconcileSquirmingTerrorLocked(player);
         EveryFrameAsPlayer(player, () => PlayerUpdatesCurrent(player, updates), async player =>
         {
             try
@@ -78,10 +80,13 @@ public static partial class Game
         if (!Current()) return;
         await TickEssenceInsectContacts(player);
         if (!Current()) return;
+        await TickMonsterModSkillTriggers(player);
+        if (!Current()) return;
         MinionUtilityTick(player, now);
         InfernalLegionTickLocked(player, now);
         TickEssenceAurasLocked(player, now);
         TickRemnantAurasLocked(player, now);
+        TickMinionStatBuffs(player, now);
         await GolemsTick(player, now);
         if (!Current()) return;
         await SummonsTick(player, now);
@@ -92,6 +97,7 @@ public static partial class Game
         if (!Current()) return;
         await MirageWarriorsTick(player, now);
         if (!Current()) return;
+        TickDeepwaterBarnaclesLocked(player, now);
         if (player.Companion is not null)
             using (ProjectileMutation(player))
                 if (Current() && !player.Closed && !player.LeavingArea)
@@ -220,7 +226,6 @@ public static partial class Game
     // duration modifiers and his base_minion_duration_+% (Path of Building's SkillStatMap: increased Duration for
     // CreatesMinion skills, which Summon Elemental Relic is); a relic of that element already there has its duration
     // refreshed instead (at most one each).
-    // shortcut: Combat Focus's element exclusions (RandomElement skills) are not modelled; every element can come.
     static async Task SummonElementalRelic(Player player, double now)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Minions.PendingRelics == 0) return;
@@ -237,7 +242,14 @@ public static partial class Game
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Minions.PendingRelics == 0 || RelicTriggerOf(player) is not { } relic) return;
         var own = SkillsFor(player).EffectStats(relic.Grant.Effect, relic.Grant.Level).ToDictionary(s => s.Item1, s => s.Item2);
         int Own(uint k) => own.GetValueOrDefault(k);
-        (element, string id) = RelicVarieties[player.Minions.Random.Next(RelicVarieties.Length)];
+        var choices = RelicVarieties.Where(entry => Player(entry.Item1 switch
+        {
+            DamageType.Fire => Stat.ElementalHitCannotRollFireDamage,
+            DamageType.Cold => Stat.ElementalHitCannotRollColdDamage,
+            _ => Stat.ElementalHitCannotRollLightningDamage,
+        }) == 0).ToArray();
+        if (choices.Length == 0) { player.Minions.PendingRelics--; return; }
+        (element, string id) = choices[player.Minions.Random.Next(choices.Length)];
         skill = relic.Grant.EffectId;
         seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player,
             name => Own(name) + (name == SkillDurationModifiers.IncreasedDuration ? Player(Stat.BaseMinionDurationPlusPct) : 0));

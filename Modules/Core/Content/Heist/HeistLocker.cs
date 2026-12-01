@@ -21,6 +21,8 @@ public static class HeistLocker
     }
 
     public static Dictionary<uint, Region> Regions { get; private set; } = [];
+    static Region? DefaultContractRegion;
+    static Region? DefaultBlueprintRegion;
 
     public static void LoadGameData()
     {
@@ -28,6 +30,7 @@ public static class HeistLocker
         var itemClasses = ClientTables.TableOrEmpty("ItemClasses");
         var areas = ClientTables.TableOrEmpty("HeistAreas");
         var regions = new Dictionary<uint, Region>();
+        Region? firstContract = null, firstBlueprint = null;
         foreach (var r in ClientTables.TableOrEmpty("HeistStorageLayout"))
         {
             int x = r.IntOrNull("__col8") ?? 0;
@@ -35,10 +38,12 @@ public static class HeistLocker
             int width = r.IntOrNull("Width") ?? 1;
             int height = r.IntOrNull("Height") ?? 1;
             int? baseRow = r.IntOrNull("StoredItem");
+            string? classId = null;
             if (baseRow is null && r.IntOrNull("HeistJobsKey") is int areaRow && areaRow >= 0 && areaRow < areas.Count
                 && r.IntOrNull("ItemClass") is int classRow && classRow >= 0 && classRow < itemClasses.Count)
             {
-                baseRow = itemClasses[classRow].Text("Id") switch
+                classId = itemClasses[classRow].Text("Id");
+                baseRow = classId switch
                 {
                     "HeistContract" => areas[areaRow].IntOrNull("Contract_BaseItemTypesKey"),
                     "HeistBlueprint" => areas[areaRow].IntOrNull("Blueprint_BaseItemTypesKey"),
@@ -46,13 +51,48 @@ public static class HeistLocker
                 };
             }
             if (baseRow is int b && b >= 0 && b < bases.Count && bases[b].Text("Id") is { Length: > 0 } baseId)
-                regions[InstanceEntities.ObjectTypeHash(baseId)] = new(x, y, width, height);
+            {
+                var region = new Region(x, y, width, height);
+                regions[InstanceEntities.ObjectTypeHash(baseId)] = region;
+                if (classId == "HeistContract" && firstContract is null) firstContract = region;
+                if (classId == "HeistBlueprint" && firstBlueprint is null) firstBlueprint = region;
+            }
         }
+        // Include any remaining HeistContract / HeistBlueprint base types (such as Unique/Repeatable contracts) in the first tab.
+        foreach (var b in bases)
+        {
+            if (b.Text("Id") is not { Length: > 0 } baseId) continue;
+            if (b.IntOrNull("ItemClassesKey") is not int clsRow || clsRow < 0 || clsRow >= itemClasses.Count) continue;
+            uint hash = InstanceEntities.ObjectTypeHash(baseId);
+            if (regions.ContainsKey(hash)) continue;
+            string? cls = itemClasses[clsRow].Text("Id");
+            if (cls == "HeistContract" && firstContract is { } cReg) regions[hash] = cReg;
+            else if (cls == "HeistBlueprint" && firstBlueprint is { } bReg) regions[hash] = bReg;
+        }
+        DefaultContractRegion = firstContract;
+        DefaultBlueprintRegion = firstBlueprint;
         Regions = regions;
     }
 
     public static Region? RegionOf(uint typeHash) =>
         Regions.TryGetValue(typeHash, out var region) ? region : null;
+
+    /// <summary>Stash affinity routing (C→S 0x00e1, tab 0xffff, affinity 22): stores a Heist Contract, Blueprint, or
+    /// Rogue's Marker directly into <c>HeistStorage1</c> (row 56).</summary>
+    public static async Task<LockerAffinityResult?> StoreFromAffinityAsync(Player player, byte affinity, uint itemId)
+    {
+        if (affinity != InstanceStash.HeistLockerAffinity) return null;
+        var items = ItemsOf(player);
+        if (items.RowOf(itemId) is not byte from || (from != PlayerInventories.MainInventory && from != PlayerInventories.ExpandedInventory))
+            return new(false, 0);
+        var it = items.Items(from).FirstOrDefault(i => i.Id == itemId);
+        if (it is null || RegionOf(it.Item.TypeHash) is not { } region)
+            return new(false, 0);
+        bool stored = await Store(player, it, from);
+        byte cellX = stored && items.Items(HeistTables.HeistLockerRow).FirstOrDefault(i => i.Id == itemId) is { } placed
+            ? placed.X : (byte)region.X;
+        return new(stored, cellX);
+    }
 
     /// <summary>GameEvents.InventoryPlace: refuses manual 0x002a drops into row 56 outside the item's HeistStorageLayout region.</summary>
     public static bool RefusedPlace(IModuleContext module, Player player, InstanceItems.PlaceItem place)

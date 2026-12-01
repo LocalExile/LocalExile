@@ -176,6 +176,8 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     /// <summary>The client spawns this use's primary projectiles itself (its own skill use), so the server sends no object
     /// for them; continuation children still get one.</summary>
     public bool ClientPredicted { get; init; }
+    /// <summary>Released by the player's ordinary gem action, whose animation can supply the flight visual.</summary>
+    public bool PlayerAction { get; init; }
     public Game.ProjectilePresentation? Presentation { get; init; }
     /// <summary>Send S→C 0x1af on each contact (the target's blood and particles), as the melee default attack does.
     /// <see cref="ActionSequence"/> is the shot's action, so the client matches the package to it (kind 3,
@@ -208,14 +210,14 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
             && Game.ProjectileTargetChangesDamage(spider, targetWasBlinded, webs, ignited, bleeding, lowLife, maimed, contact, targetEffects))
         {
             var profile = Game.SpiderDamageProfile(spider, webs, targetWasBlinded, ignited, bleeding, lowLife, maimed,
-                contact: contact, targetEffects: targetEffects, random: random);
+                contact: contact, evaluatedEffects: targetEffects, random: random);
             if (cone is not null)
                 return this with { AreaHit = profile.Hit.Scale(HitProfileMore),
                     Ignite = Scale(profile.Ignite, AilmentProfileMore), Bleed = Scale(profile.Bleed, AilmentProfileMore),
                     Poison = Scale(profile.Poison, AilmentProfileMore) };
             var areaHit = areaContact is not false && SpiderArea is { } area
                 ? Game.SpiderDamageProfile(area, webs, targetWasBlinded, ignited, bleeding, lowLife, maimed,
-                    contact: contact, hitOnly: true, targetEffects: targetEffects, random: random).Hit.Scale(HitProfileMore) : AreaHit;
+                    contact: contact, hitOnly: true, evaluatedEffects: targetEffects, random: random).Hit.Scale(HitProfileMore) : AreaHit;
             return this with { Hit = profile.Hit.Scale(HitProfileMore), AreaHit = areaHit,
                 Ignite = Scale(profile.Ignite, AilmentProfileMore), Bleed = Scale(profile.Bleed, AilmentProfileMore),
                 Poison = Scale(profile.Poison, AilmentProfileMore) };

@@ -125,11 +125,17 @@ public sealed class CurrencyExchangeModule : IModule
 
     async Task Open(IPlayer player)
     {
-        if (!IsUnlocked(PlayerOf(player)))
+        var raw = PlayerOf(player);
+        if (!IsUnlocked(raw))
         {
             await player.Tell("The Currency Exchange unlocks in Act 6 (Lioneye's Watch).");
             return;
         }
+        if (raw.TalkingTo != 0)
+            await WorldOf(player).NpcClose("0x0084 close NPC dialogue for the Currency Exchange");
+        raw.StashOpen = false;
+        raw.GuildStashOpen = false;
+        raw.TradeStashOpen = false;
         await WorldOf(player).OpenWindow(Window, Wire.WindowUi, "0x007b open the Currency Exchange");
     }
 
@@ -380,6 +386,7 @@ public sealed class CurrencyExchangeModule : IModule
             $"0x02ef Currency Exchange query order {placed.Id}: {placed.ClaimWant} bought, {placed.HaveCount - placed.Remaining} sold");
         await SendFilled(player, filled.Where(o => o != placed), speak: false);
         if (placed!.State == Wire.OrderState.Completed) await player.Send(Wire.OrderCompleted(), "0x02f8 an order completed");
+        await SendMarket(player, (Math.Min(request.Want, request.Have), Math.Max(request.Want, request.Have)));
     }
 
     /// <summary>What filled, and for what completed one notification and one of Faustus's lines, however many: after a night away they would overlap.</summary>

@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
+using League = GameServer.Core.Accounts.League;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Modding;
 using GameServer.Modules.Atlas;
 
 namespace GameServer.Gateway.Tests;
@@ -9,8 +11,13 @@ public sealed class Act11ZanaEagonAtlasTests
     [Fact]
     public async Task Atlas_0x01a3_sections_0x08_0x10_astrolabe_0x0075_and_vault_milestones()
     {
-        using var fixture = new TriggeredSummonTests.Fixture();
-        var player = fixture.Player;
+        using (var fixture = new TriggeredSummonTests.Fixture())
+            await CheckAstrolabeAndVaultMilestones(fixture.Player);
+        await CheckVesselCompletion();
+    }
+
+    static async Task CheckAstrolabeAndVaultMilestones(Player player)
+    {
         var data = Program.WorldOf(player).AccountData;
 
         // 1. S→C 0x01a3 section 0x08 (Memory Lines, all fields big-endian).
@@ -80,6 +87,40 @@ public sealed class Act11ZanaEagonAtlasTests
         Assert.Contains(AstrolabesAndVaults.LqfTwoVaultsWitnessed, player.Character.LeagueQuestFlags);
         Assert.Contains(AstrolabesAndVaults.LqfThreeVaultsWitnessed, player.Character.LeagueQuestFlags);
         Assert.Contains(AstrolabesAndVaults.LqfAllVaultsWitnessed, player.Character.LeagueQuestFlags);
+    }
+
+    static async Task CheckVesselCompletion()
+    {
+        using var fixture = new TriggeredSummonTests.Fixture();
+        using var host = new ModHost("Modules", _ => { }, modules: true)
+        {
+            Wanted = () => new HashSet<string>(["Game", "Atlas"]),
+        };
+        host.Start(watch: false);
+        Assert.True(host.IsLoaded("Atlas"));
+
+        const string area = "MapWorldsVaalPyramidUnique";
+        var player = fixture.Player;
+        var node = AtlasProgress.OfArea(area)!;
+        player.Use(player.Layout with { Id = area, Hash = node.Hash16 });
+        player.LeagueModule = new(new League("vaults-test", "Standard", false, false),
+            new HashSet<string>(["Game", "Atlas"]));
+        player.Instance.OpenedWith(new(player.Character.Name!, new(node.Hash16, area, node.Name, 3),
+            new MapMods(new Dictionary<uint, int>()) { MapRarity = ItemRarity.Unique }));
+        var data = Program.WorldOf(player).AccountData;
+        ushort points = player.Character.AtlasPassivePoints;
+
+        await GameEvents.RunContainerOpened(player, "Metadata/Chests/StrongBoxes/Arcanist");
+        Assert.DoesNotContain(node.Id, AtlasProgress.Completed(data));
+        Assert.DoesNotContain(node.Id, AtlasProgress.BonusCompleted(data));
+        Assert.Equal(points, player.Character.AtlasPassivePoints);
+
+        await GameEvents.RunContainerOpened(player, StrongboxCatalog.AtziriVessel);
+        Assert.Contains(node.Id, AtlasProgress.Completed(data));
+        Assert.Contains(node.Id, AtlasProgress.BonusCompleted(data));
+        Assert.Equal(points + 1, player.Character.AtlasPassivePoints);
+        await GameEvents.RunContainerOpened(player, StrongboxCatalog.AtziriVessel);
+        Assert.Equal(points + 1, player.Character.AtlasPassivePoints);
     }
 
     [Fact]

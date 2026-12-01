@@ -19,6 +19,7 @@ public static partial class Game
             ItemsOf(player).SaveUnsaved();
             // Loading the save includes the pending XP total, so this saves it without consuming its retry buffer.
             CharacterSaves.ClearActiveAuras(name);
+            CharacterSaves.SetPetrifiedBlood(name, false);
             CharacterSaves.ChangeModuleData(name, HardcoreDeathMark, _ => "1");
         });
         // A failed disk flush leaves the staged death and items available to disconnect or the save timer.
@@ -41,6 +42,7 @@ public static partial class Game
             ItemsOf(player).SaveUnsaved();
             Saves.FlushSession(name, player.Character.Account, player.Character.League);
         }, expectedCharacterId: player.Character.Id);
+        CharacterSaves.SetPetrifiedBlood(name, false);
         CharacterSaves.ChangeModuleData(name, HardcoreDeathMark, _ => "");
         Saves.FlushSession(name, player.Character.Account, player.Character.League);
         Console.WriteLine($"[gateway] {name}: Hardcore death committed: {source.Name} → {dead.League}" +

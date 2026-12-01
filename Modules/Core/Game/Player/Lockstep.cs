@@ -667,8 +667,10 @@ public static partial class Game
                     SetChannelSkill(player, skill, decided.Start);
                     player.ChannelSkillSequence = sequence;
                     NotePlayerAttack(player);
+                    var distiller = await ConsumeMasterDistillerAsync(player, channelled: false,
+                        still: () => OrdinaryRangedReleaseCurrent(player, action, epoch));
                     await LaunchOrdinaryRanged(player, aim, LockstepAttackSeconds(player, skill, sequence), action,
-                        epoch, ordinaryProjectile, sequence, CaptureSkillCriticalRoll(player, skill), decided.Start);
+                        epoch, ordinaryProjectile, sequence, CaptureSkillCriticalRoll(player, skill), decided.Start, distiller);
                 }
                 else if (skill == SkillCatalog.FirstSkillId && ordinaryProjectile is null)
                     TriggerStormCascade(player, aim);
@@ -732,7 +734,7 @@ public static partial class Game
             player.LockstepTotemHoldUntil = 0;
             return;
         }
-        double hold = LockstepActionHold(player, requested, sequence);
+        double hold = LockstepActionHold(player, requested, sequence, startingInFrame: player.Connection.LockstepFrame.HasValue);
         if (spell)
         {
             player.LockstepTotemHoldUntil = 0;
@@ -777,7 +779,10 @@ public static partial class Game
     // How long a use started at the ground or on the player holds it: an attack until the client lets a Move cut in
     // (LockstepAttackCutIn), a spell repeat for its adjusted cast time, a channel not at all (it
     // runs until the release).
-    public static double LockstepActionHold(Player player, ushort skill, ushort sequence)
+    public static double LockstepActionHold(Player player, ushort skill, ushort sequence) =>
+        LockstepActionHold(player, skill, sequence, startingInFrame: false);
+
+    static double LockstepActionHold(Player player, ushort skill, ushort sequence, bool startingInFrame)
     {
         if (GemSkillEffects(player).FirstOrDefault(g => g.Id == skill) is { Name: not null } gem)
         {
@@ -798,7 +803,14 @@ public static partial class Game
             if (SkillsFor(player).IsSpell(gem.Effect) && !SkillsFor(player).IsAttack(gem.Effect))
                 return (SpellTimingFor(player, gem.Effect, skill)?.DurationSeconds ?? 0)
                     * (1d + SpellRepeats(player, skill, gem.Effect)) / PlayerActionFactor(player);
-            if (!SkillsFor(player).IsAttack(gem.Effect)) return SkillsFor(player).CastTimeMs(gem.Effect) / 1000d / PlayerActionFactor(player);
+            if (!SkillsFor(player).IsAttack(gem.Effect))
+            {
+                if (SkillsFor(player).IsWarcry(gem.Effect))
+                    // UseWarcry sets the release frame after payment, which can change action speed.
+                    return startingInFrame ? TickSeconds
+                        : WarcryCastSeconds(player, gem.Effect, CharacterPlayerStats(player), supported.Stats);
+                return SkillsFor(player).CastTimeMs(gem.Effect) / 1000d / PlayerActionFactor(player);
+            }
             // LeapSlam::CanCancel (0x1412faf60) clears +0x368 at hit_ground and allows cancellation at contact = hit_ground
             // (0x141942cf0). With startup skip (0x1419fda80, seek to leave_ground - 10 ms), the client lands at timing.Land
             // (~36% of attack time), not the unskipped clip fraction (~67-74%) which locked the player after landing.
@@ -867,6 +879,11 @@ public static partial class Game
         if (skill == SkillCatalog.FirstSkillId)
             return Animations.DefaultAttackCutInSeconds(ao, weapon, sequence, seconds);
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skill);
+        // Bladestorm's swing is not cut short at its clip's lock_cancelling keyframe: a lockstep client stood through the
+        // whole attack and ignored the walk orders sent at the keyframe (live 2026-11-30, trace-sync.js against
+        // Game_TRACE=sync, 20 of 20 casts: the server walked 0.82 s into a ~0.98 s attack, the client only after it, and
+        // snapped 10-20 cells forward to the server's cell ~1.1 s after the cast). Hold for the full attack time.
+        if (gem.Name is not null && IsBladestorm(SkillsFor(player).EffectId(gem.Effect))) return seconds;
         string? clip = gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) is { } effectId
             ? SkillsFor(player).ActionHash(gem.Effect) == HolyHammersAction ? HolyHammersSourceClip(weapon)
                 : SkillClipName(TransfiguredBase(effectId) ?? effectId)

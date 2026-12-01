@@ -26,6 +26,7 @@ public sealed class BlightModule : IModule
             BlightTowers.ClearAllImbuements();
             BlightEncounter.ClearBlightreach();
             BlightSpores.ClearAll();
+            BlightChests.ClearCache();
         }));
         module.Lifetime.Own(RegisterDeliriumPauseSource(encounter.IsActivePause));
         // The official header (0x1d) lists BlightRules on a map with a Blight encounter; the layout's pumps decide it.

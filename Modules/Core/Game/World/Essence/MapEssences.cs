@@ -92,8 +92,8 @@ public static partial class MapEssences
             Monsters.Find(e.Variety.ToString()) is { Supported: true }))) return;
         request.HandledContent.UnionWith([Content, Ascent, Calcification, Stability, Adaptation]);
         if (opening.Mods.Get(Stat.MapEssenceImprisonedMonstersEnhancedForEachEssence) != 0)
-            request.ContentWarnings.Add(("Essence.AdaptationScaling",
-                $"area={opening.Area.Id} content=Essence.Adaptation: release transfers an essence modifier; per-essence difficulty/reward enhancement is not implemented"));
+            request.ContentWarnings.Add(("Essence.AdaptationBalance",
+                $"area={opening.Area.Id} content=Essence.Adaptation: per-essence difficulty/reward enhancement uses one additional native common-stat roll; the retail coefficient is not exported"));
         if (opening.Mods.Get(Stat.MapHasMonoliths) > 0 || opening.Mods.Get(Stat.MapRareMonstersTrappedInEssences) > 0
             || opening.Mods.Get(Stat.MapEssencesAre1TierHigherChancePct) > 0)
             request.ContentWarnings.Add(("Essence.Parity",
@@ -111,9 +111,7 @@ public static partial class MapEssences
 
     public static int Count(Player player)
     {
-        if (player.Instance is null || IsNonCombatHub(player)
-            || player.Layout.Walkable is null || player.Layout.Id == TutorialObjects.Strand
-            || LabyrinthTrials.InLabyrinth(player.Layout.Id)) return 0;
+        if (!AllowsRandomLeagueEncounters(player) || player.Layout.Walkable is null) return 0;
         var map = MapRunOf(player);
         string areaId = map?.Area.Id ?? player.Layout.Id;
         int level = AreaLevel(player);
@@ -289,9 +287,7 @@ public static partial class MapEssences
 
     public static async Task Enter(Player player)
     {
-        if (player.Instance is null || IsNonCombatHub(player)
-            || player.Layout.Walkable is null || player.Layout.Id == TutorialObjects.Strand
-            || LabyrinthTrials.InLabyrinth(player.Layout.Id)) return;
+        if (!AllowsRandomLeagueEncounters(player) || player.Layout.Walkable is null) return;
         int level = AreaLevel(player);
         var mods = MapModsOf(player) ?? MapMods.None;
         var area = Areas.GetValue(player.Instance, _ => new());

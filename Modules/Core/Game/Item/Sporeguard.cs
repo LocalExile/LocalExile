@@ -117,11 +117,11 @@ public static partial class Game
                 }
             }
         }
-        if (player.MonsterPlaced.Grounds.Count > 0 && GroundKindOf("Fungal")?.BuffRow is ushort fungalBuff and > 0)
+        if (HostileGrounds.TryGetValue(player.Area, out var grounds) && !grounds.IsEmpty
+            && GroundKindOf("Fungal")?.BuffRow is ushort fungalBuff and > 0)
         {
-            foreach (var ground in player.MonsterPlaced.Grounds.Values.ToArray())
-                if (ground.BuffRow == fungalBuff && ReferenceEquals(ground.Area, player.Layout)
-                    && now < ground.Until && Dist(at, ground.At) <= ground.Radius)
+            foreach (var (_, ground) in grounds)
+                if (ground.BuffRow == fungalBuff && now < ground.Until && Dist(at, ground.At) <= ground.Radius)
                     return true;
         }
         return false;

@@ -486,7 +486,12 @@ public static partial class Game
                         await SendWorldRecords(player, player.Id, () =>
                         {
                             Interlocked.Exchange(ref startCharge, null)?.Invoke();
-                            var started = InstanceProtocol.ActionStarted(player.Id, px, py, use.X, use.Y, use.SkillId, use.Slot, use.Flags);
+                            // A Leap Slam aimed beyond its range is sent with the in-range point it lands toward (LeapSlam.Target,
+                            // the client's own clamp): a lockstep client did not play the action at the far aim a zoomed-out
+                            // camera allows, and stood still while the server landed it (live 2026-12-01, aim 128 cells away).
+                            var (aimX, aimY) = leapSkill ? LeapSlam.Target((px, py), (use.X, use.Y),
+                                SkillsFor(player).BehaviourVariation(gem.Effect)) : (use.X, use.Y);
+                            var started = InstanceProtocol.ActionStarted(player.Id, px, py, aimX, aimY, use.SkillId, use.Slot, use.Flags);
                             return cast ? [started, InstanceProtocol.ActionEnded(player.Id)] : [started];
                         }, echoLog, still: EchoStill);
                     if (acknowledged) await SendNativeCooldownRefresh(player);
@@ -700,7 +705,7 @@ public static partial class Game
                     if (!player.Character.LeagueQuestFlags.Contains(Quests.League.SanctumIntroNewGivenTexts))
                         await Send(player, InstanceChat.ChatLine("You must complete Divinia's quests to unlock the Forbidden Sanctum."), "0x0017 Sanctum locked");
                     else if (AreaTransitionCatalog.HashOf(WaypointCatalog.SanctumHub) is { } sanctum && player.Layout.Hash != sanctum)
-                        await ChangeArea(player, new PendingTransfer(sanctum, 0, false, AtSpawn: true), "/sanctum");
+                        await ChangeArea(player, new PendingTransfer(sanctum, 0, false, AtSpawn: true) { TransitionType = InstanceTransfer.TransitionWaypoint }, "/sanctum");
                 }
                 else if (command.Id == InstanceItems.SaveHideoutCommand) await SaveHideoutLayout(player);
                 else if (command.Id is InstanceItems.ForceResyncCommand or InstanceItems.ForceResyncPlayerCommand) await SendResync(player, "the client asked");
@@ -718,7 +723,7 @@ public static partial class Game
                 if (!player.Character.LeagueQuestFlags.Contains(Quests.League.SanctumIntroNewGivenTexts))
                     await Send(player, InstanceChat.ChatLine("You must complete Divinia's quests to unlock the Forbidden Sanctum."), "0x0017 Sanctum locked");
                 else if (AreaTransitionCatalog.HashOf(WaypointCatalog.SanctumHub) is { } sanctum && player.Layout.Hash != sanctum)
-                    await ChangeArea(player, new PendingTransfer(sanctum, 0, false, AtSpawn: true), "World panel Forbidden Sanctum pin");
+                    await ChangeArea(player, new PendingTransfer(sanctum, 0, false, AtSpawn: true) { TransitionType = InstanceTransfer.TransitionWaypoint }, "World panel Forbidden Sanctum pin");
             }
             else if (id == InstanceItems.UnsocketGemId)
                 await UnsocketGem(player, InstanceItems.ReadUnsocketGem(bytes));
@@ -897,14 +902,14 @@ public static partial class Game
                         var sourcesBefore = PlayerSkillSourcesLocked(player);
                         var before = new[] { PlayerInventories.Weapon1, PlayerInventories.Offhand1, PlayerInventories.Weapon2, PlayerInventories.Offhand2 }
                             .ToDictionary(r => r, r => swapItems.Items(r).ToArray());
-                        swapItems.SwapWeaponSets();
-                        swapItems.WeaponSet = wanted;
+                        swapItems.SwapWeaponSets(wanted);
                         finalWeaponSet = wanted;
                         player.Summons.RefreshAt = 0;
                         RemoveRallyingCryOnWeaponSwapLocked(player);
                         using (new PlayerStatScope(player, fresh: true))
                         {
-                            RecomputePoolsAndSpeed(player);
+                            if (ReconcileEnergyBlade(player)) EnergyBladeChanged(player);
+                            else RecomputePoolsAndSpeed(player);
                             ReconcileBeastCompanionsLocked(player);
                             ReconcileEquipmentSourceLifetimesLocked(player, sourcesBefore);
                         }

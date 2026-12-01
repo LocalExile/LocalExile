@@ -56,6 +56,8 @@ static class MixedPartyChecks
                 Assert.Equal(c.Character.Account, view.Members[view.Own]);
                 Assert.Contains(Bot(0).Account, view.Members);
                 Assert.Equal(3, c.PartySize);
+                Assert.Equal(100, Game.PartyMonsterLife(c, MonsterRarity.Normal));
+                Assert.Equal(200, Game.PartyMonsterLife(c, MonsterRarity.Unique));
             }
             // Inviting from a non-leader and accepting into an existing group appends rather than replaces.
             Assert.True(await PartyRoster.InviteHuman(friend, third.Character.Account!));

@@ -77,7 +77,8 @@ public static partial class Game
             coldSnapGrounds.RemoveAll(snap => !LiveColdSnap(snap));
             if (coldSnapGrounds.Count == 0) return;
             var point = Vector(monster.Walk.Position(at));
-            int chance = coldSnapGrounds.Where(snap => GroundCoversPoint(snap.Ground, point))
+            long atQuanta = ProjectileRuntime.Time(at);
+            int chance = coldSnapGrounds.Where(snap => GroundCoversPoint(snap.Ground, point, GroundRadiusAt(snap.Ground, atQuanta)))
                 .Select(snap => snap.KillChance).DefaultIfEmpty(0).Max();
             if (chance <= 0 || chance < 100 && AreaRng(Player).Next(100) >= chance) return;
             ChargesOf(Player).Enqueue(new ChargeEvent.Grant(ChargeType.Frenzy, 1, "Cold Snap ground kill"));
@@ -89,8 +90,9 @@ public static partial class Game
             var snap = coldSnapGrounds.FirstOrDefault(s => ReferenceEquals(s.Ground, ground));
             if (snap is not { EachSecond: true } || at < snap.NextFrenzy) return;
             var centre = ground.CurrentCentre;
-            if (!area.MonstersNear((centre.X, centre.Y), ground.Radius).Any(p => DamageGroundTarget(p.Value)
-                    && GroundCoversPoint(ground, Vector(p.Value.Walk.Position(at))))) return;
+            double radius = GroundRadiusAt(ground, ProjectileRuntime.Time(at));
+            if (!area.MonstersNear((centre.X, centre.Y), radius).Any(p => DamageGroundTarget(p.Value)
+                    && GroundCoversPoint(ground, Vector(p.Value.Walk.Position(at)), radius))) return;
             snap.NextFrenzy = at + 1;
             ChargesOf(Player).Enqueue(new ChargeEvent.Grant(ChargeType.Frenzy, 1, "Vaal Cold Snap"));
             if (GameServer.Core.Diagnostics.ServerTrace.Skills)
@@ -138,6 +140,22 @@ public static partial class Game
                 dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Cold, dps, duration)).DamagePerSecond;
             int radius = SkillArea.Radius(Math.Max(1, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius)), Get, spell: true);
             PlaceDamageGround(Vector(at), radius, duration, DamageType.Cold, dps * damageMore, Runtime.Now,
+                chillStats: area, loot: KillLootSupport.Read(own));
+        }
+
+        internal void PlaceKatabasisGround((int X, int Y) at, int effect, IReadOnlyDictionary<uint, int> own,
+            IReadOnlyDictionary<uint, int> caster)
+        {
+            var area = SkillAreaStats(Player, own, effect, caster);
+            int Own(uint key) => own.GetValueOrDefault(key);
+            int Get(uint key) => area.GetValueOrDefault(key);
+            double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), caster.GetValueOrDefault, Own);
+            if (duration <= 0) return;
+            double dps = new SkillDamageContext(SkillHitKind.Attack, caster).OverTime(
+                new(DamageType.Cold, ColdGroundDps(Get, Own, spell: false, mine: false, trap: false), duration)).DamagePerSecond;
+            int baseRadius = Own(Stat.ActiveSkillBaseAreaOfEffectRadius) is > 0 and var br ? br : 16;
+            int radius = SkillArea.Radius(baseRadius, Get, spell: false);
+            PlaceDamageGround(Vector(at), radius, duration, DamageType.Cold, dps, Runtime.Now,
                 chillStats: area, loot: KillLootSupport.Read(own));
         }
 
@@ -199,9 +217,9 @@ public static partial class Game
             }
         }
 
-        // Cold Snap's second part: chilled ground at the burst that deals cold damage over time. Live it grows from the
-        // secondary radius to the tertiary one (Cold Snap 15 -> 30, Vaal 20 -> 36 at base), but its art (grd_fx.ao: no
-        // default animation, no growth) is drawn at one size and cannot be rescaled, so the ground covers the final radius.
+        // Cold Snap's second part: chilled ground at the burst that deals cold damage over time. Gameplay coverage grows
+        // linearly from the secondary radius to the tertiary one (Cold Snap 15 -> 30, Vaal 20 -> 36 at base) over its
+        // duration; its art (grd_fx.ao: no default animation, no growth) stays drawn at the final scale.
         internal void PlaceColdSnapGround((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             (int X, int Y) at, SupportedGem source, double damageMore) =>
             PlaceColdSnapGroundCore(gem.Effect, gem.Gem, at, source.Stats, CharacterPlayerStats(Player), damageMore,
@@ -252,7 +270,8 @@ public static partial class Game
                 return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
             }, wake: true);
             AddDamageGround(Vector(at), end, duration, DamageType.Cold, dps, Runtime.Now, visual, area,
-                vaal ? new GroundMovement(effectRow, 0, 0, FollowsOwner: true) : null, loot: KillLootSupport.Read(own));
+                vaal ? new GroundMovement(effectRow, 0, 0, FollowsOwner: true) : null, loot: KillLootSupport.Read(own),
+                startRadius: start);
             coldSnapGrounds.RemoveAll(snap => !LiveColdSnap(snap));
             if (DamageGroundsByArea.TryGetValue(Player.Area, out var grounds)
                 && grounds.Grounds.LastOrDefault(g => ReferenceEquals(g.Visual, visual)) is { } placed)

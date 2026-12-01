@@ -10,6 +10,7 @@ using System.Text.RegularExpressions;
 /// </summary>
 public static partial class BossMoves
 {
+    internal const int HydraBarrageEffect = 6039;
     // Steps of a scripted encounter, not something to do in a fight (a teleport of the player, a trip to the arena's
     // centre, a start or portal-in, a hide), and the ids BossKits.Effects leaves out for what they drive.
     static readonly string[] Scripted =
@@ -44,8 +45,16 @@ public static partial class BossMoves
     };
 
     /// <summary>The barrage a skill fires, or null for a single shot.</summary>
-    public static (int Count, double Seconds)? BarrageOf(SkillCatalog catalog, int effect) =>
-        catalog.EffectId(effect) is { } id && Barrages.TryGetValue(id, out var barrage) && barrage.Count > 1 ? barrage : null;
+    public static (int Count, double Seconds)? BarrageOf(SkillCatalog catalog, int effect)
+    {
+        if (effect == 2361
+            && catalog.EffectStats(effect, 1).FirstOrDefault(s => s.Item1 == Stat.SkillRepeatCount).Item2 is > 0 and var repeats)
+            return (1 + Math.Min(repeats, 255), Math.Max(.033, catalog.CastTimeMs(effect) / 1000d));
+        return catalog.EffectId(effect) is { } id && Barrages.TryGetValue(id, out var barrage) && barrage.Count > 1 ? barrage : null;
+    }
+
+    public static bool IsBarrage(SkillCatalog catalog, int effect) =>
+        effect == HydraBarrageEffect || BarrageOf(catalog, effect) is not null;
 
     /// <summary>A boss skill that raises a hazard under the player which strikes a moment later: the art, the wait, the
     /// radius it hits within, the stat that says how many come up (0: one) and how far around the first the others

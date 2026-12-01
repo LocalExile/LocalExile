@@ -53,7 +53,7 @@ public static partial class Game
             lifeDamage: toLife, damaged: taken.MaxTotal > 0, enemy: false);
         RecentHitLifeLossOnHitLocked(player, now);
         UnhingedHitRecoveryLocked(player, now, stats);
-        if (player.PlayerLife == 0) { player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }
+        if (player.PlayerLife == 0) { ClearIncomingHitTriggers(player); player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }
         RecordHardcoreDeath(player);
     }
 
@@ -87,15 +87,6 @@ public static partial class Game
         finally { ImmediateSelfHitDepth--; }
     }
 
-    static void ReflectAttackSelfHitLocked(Player player, IReadOnlyDictionary<uint, int> playerStats, double now)
-    {
-        if (player.PlayerLife == 0) return;
-        int physical = playerStats.GetValueOrDefault(Stat.MinimumPhysicalDamageToReflectToSelfOnAttack);
-        if (physical <= 0) return;
-        ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Physical, physical, physical), now,
-            "death from reflected attack self-damage", reflectedPhysical: true);
-    }
-
     // The converted part is recovery of Life. It does not pass through Guard, Ward, Energy Shield or recoup.
     static DamagePacket ReplaceElementalDamageWithHealing(Player player, DamagePacket incoming, Func<uint, int> stat)
     {
@@ -118,6 +109,26 @@ public static partial class Game
         player.PlayerLife = PetrifiedBlood.RecoverLife(player, before, amount, ref carry, minimum: 1,
             ceilingPct: PetrifiedBlood.RecoveryCeilingPct(stat));
         return player.PlayerLife > before;
+    }
+
+    static double LifeFlaskOverTimeTakenFactor(int pct) => Math.Max(0, 1 + pct / 100d);
+
+    static double PlayerLifeFlaskOverTimeTakenFactor(Player player, Func<uint, int> stat)
+    {
+        int pct = stat(Stat.DamageTakenOverTimePlusPctFinalDuringLifeFlaskEffect);
+        return pct != 0 && player.FlaskEffects.AnyLife ? LifeFlaskOverTimeTakenFactor(pct) : 1;
+    }
+
+    internal static double PlayerFinalOverTimeTakenFactor(Player player, Func<uint, int> stat, bool lifeFlaskActive) =>
+        IncomingResourceDefences.FinalOverTimeTakenFactor(player.Pools, stat) * (lifeFlaskActive
+            ? LifeFlaskOverTimeTakenFactor(stat(Stat.DamageTakenOverTimePlusPctFinalDuringLifeFlaskEffect)) : 1);
+
+    static int PlayerTakenOverTime(Player player, double damage, Func<uint, int> stat, ref double carry,
+        int lessPct = 0, int typedIncreasedPct = 0, int reductionPct = 0, int finalTakenPct = 0)
+    {
+        if (damage > 0) damage *= PlayerLifeFlaskOverTimeTakenFactor(player, stat);
+        return IncomingResourceDefences.TakenOverTime(damage, stat, ref carry, lessPct, typedIncreasedPct,
+            reductionPct, finalTakenPct);
     }
 
     internal static int DamagePlayerNonChaosOverTime(Player player, DamageType type, int damage, double now, Func<uint, int> stat) =>
@@ -194,6 +205,7 @@ public static partial class Game
             other = (int)Math.Min(int.MaxValue, other * factor);
             chaos = (int)Math.Min(int.MaxValue, chaos * factor);
         }
+        (physical, other) = ApplyLunarisAspectMitigation(player, physical, other, at);
         (physical, other, chaos) = MitigateTriggeredGuardHit(player, physical, other, chaos, at);
         (physical, other, chaos) = VaalArcticArmourHit(player, physical, other, chaos, at);
         // Redirect the mitigated non-chaos and chaos hit before Aegis, Guard absorption, Ward, ES and Life, retaining
@@ -205,9 +217,10 @@ public static partial class Game
         chaos = kept.Chaos;
         // Recoup counts the mitigated hit damage before Aegis, guard absorption, Ward and Energy Shield absorb any of it.
         int recoupable = (int)Math.Min(int.MaxValue, (long)physical + other + chaos);
-        // Physical & Primal Aegis follow mitigation and totem redirection. Path of Exile's damage order puts an Aegis
-        // before Ward; only the Aegis overflow reaches Ward, ES, Mana and Life.
+        // Physical, item Elemental, & Primal Aegis follow mitigation and totem redirection. Path of Exile's damage
+        // order puts an Aegis before Ward; only the Aegis overflow reaches Ward, ES, Mana and Life.
         physical = PhysicalAegisDamage(player, physical, at);
+        other = ElementalItemAegisDamage(player, other, types, at);
         other = PrimalAegisDamage(player, other, at);
         (physical, other, chaos) = AbsorbTriggeredGuardHit(player, physical, other, chaos, at);
         int total = (int)Math.Min(int.MaxValue, (long)physical + other + chaos);
@@ -224,7 +237,7 @@ public static partial class Game
         }
         recoupable -= diverted;
         RecordIncomingHitTriggers(player, (int)Math.Min(int.MaxValue, (long)physical + other + chaos), at, stunned: false, attacker: attacker);
-        (physical, other, chaos) = AbsorbPlayerWard(player, physical, other, chaos, at, playerStats);
+        (physical, other, chaos) = AbsorbPlayerWard(player, physical, other, chaos, at, playerStats, attacker);
         if (Get(Stat.DamageRemovedFromMarkedTargetBeforeLifeOrEsPct) is > 0 and var markPct)
         {
             long pending = (long)physical + other + chaos;
@@ -369,7 +382,7 @@ public static partial class Game
     }
 
     public static (int Physical, int Other, int Chaos) AbsorbPlayerWard(Player player,
-        int physical, int other, int chaos, double now, IReadOnlyDictionary<uint, int> stats)
+        int physical, int other, int chaos, double now, IReadOnlyDictionary<uint, int> stats, uint attacker = 0)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         int nonChaos = (int)Math.Min(int.MaxValue, (long)physical + other);
@@ -399,6 +412,7 @@ public static partial class Game
         if (!wasBroken && player.Ward.Broken)
         {
             WardShatterOnBreakLocked(player, wardBefore, now);
+            RecordWardBreakTriggers(player, now, attacker);
             if (player.WardBreak.GrantAdrenaline(now, Get(WardBreakEffects.AdrenalineSource)))
             {
                 player.Pools = PoolsFor(player, player.Pools.Level);

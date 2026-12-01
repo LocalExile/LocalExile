@@ -32,7 +32,7 @@ public static partial class Game
             (int X, int Y) aim, double windup, Func<bool> current, SacrificeUse sacrifice, SkillCriticalRoll? critical,
             int repeat = 0, double damageMore = 1, SpawnedMonster? brandedTarget = null, PlacedAreaHit? placedHit = null,
             bool triggered = false, IReadOnlyDictionary<uint, int>? placedArea = null, TotemState.Totem? totem = null,
-            ushort sequence = 0)
+            ushort sequence = 0, bool allowDead = false)
         {
             if (!Active || !current()) return;
             var source = SupportedSkill(Player, gem.Id);
@@ -94,7 +94,7 @@ public static partial class Game
                 ScheduleImpact(Runtime.Now + spacing, large: effect == "Firestorm");
                 Runtime.Schedule(end, () => storms.Remove(run));
 
-                bool CanImpact() => Active && Player.PlayerLife > 0 && sacrifice.Current
+                bool CanImpact() => Active && (allowDead || Player.PlayerLife > 0) && sacrifice.Current
                     && (placedHit is null && totem is null || current());
                 void ImpactAt((int X, int Y) at, int hitRadius, double impactMore, bool large)
                 {

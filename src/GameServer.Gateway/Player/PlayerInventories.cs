@@ -159,7 +159,7 @@ public sealed partial class PlayerInventories
     /// <summary>Monotonic count of all inventory mutations (saved and unsaved).</summary>
     public long Mutations => Interlocked.Read(ref _mutations);
 
-    void Persist()
+    void Persist(bool saveWeaponSet = false)
     {
         Interlocked.Increment(ref _changes);
         Interlocked.Increment(ref _mutations);
@@ -178,14 +178,18 @@ public sealed partial class PlayerInventories
             // of the save (skill bar, experience, passives) stays as it is.
             Dictionary<byte, List<CharacterSaves.SavedPlacement>> saved;
             CharacterSaves.SavedItem? weapon;
+            byte weaponSet;
             lock (_lock)
             {
                 _unsaved = false;   // this copy has it (a rollback drops the whole object)
                 saved = _items.Where(kv => kv.Value.Count > 0).ToDictionary(kv => kv.Key,
                     kv => kv.Value.Select(i => new CharacterSaves.SavedPlacement(i.Id, i.X, i.Y, CharacterSaves.ToSaved(i.Item, _mods))).ToList());
                 weapon = _startWeapon is null ? null : CharacterSaves.ToSaved(_startWeapon, _mods);
+                weaponSet = WeaponSet;
             }
             CharacterSaves.SetInventories(owner, saved, weapon);
+            if (saveWeaponSet)
+                CharacterSaves.ChangeModuleData(owner, WeaponSetSaveKey, _ => weaponSet == 1 ? "1" : "0");
         });
     }
 
@@ -377,6 +381,7 @@ public sealed partial class PlayerInventories
                 if (x < 0 || y < 0 || x + shape.Width > slot.Width || y + shape.Height > slot.Height) { why = "outside the grid"; return null; }
                 if (row == Flask && !Accepts(row, shape.Class)) { why = $"{shape.Class} does not go in the flask slots"; return null; }
                 if (row == MapDevice && !global::MapDevice.AcceptsItem(held.Item.TypeHash, shape.Class, player)) { why = $"{shape.Class} does not go in the map device"; return null; }
+                if (row == MapDevice && !global::MapDevice.AcceptsAt(held.Item.TypeHash, shape.Class, x, y, player)) { why = "a scarab does not go in the map device's top slot"; return null; }
                 if (row == MavenInvitations && !AcceptsItem(row, held.Item.TypeHash, shape.Class)) { why = "only Maven invitations go in the Maven invitation slots"; return null; }
                 if (row == MemoryLineMaps && !AcceptsItem(row, held.Item.TypeHash, shape.Class)) { why = $"{shape.Class} does not go in the memory line map device"; return null; }
                 inTheWay = [.. ItemsIn(row).Where(i => shapeOf(i.Item) is { } s && i.X < x + shape.Width && x < i.X + s.Width && i.Y < y + shape.Height && y < i.Y + s.Height)];
@@ -1117,22 +1122,40 @@ public sealed partial class PlayerInventories
     }
 
     /// <summary>Which weapon set is in the hands: 0 the first, 1 the second (the 0x21 / 0xde flag the panel's I / II tab
-    /// shows). Kept for the character while the server runs (C→S 0xdd, 13-items.md "Weapon swap").</summary>
-    public byte WeaponSet { get; set; }
+    /// shows). Saved with the inventory rows (C→S 0xdd, 13-items.md "Weapon swap").</summary>
+    public byte WeaponSet { get; private set; }
+    const string WeaponSetSaveKey = "inventory.weaponSet";
 
     /// <summary>The weapon swap: the hands' rows (Weapon1, Offhand1) and the other set's (Weapon2, Offhand2, rows 14, 15)
     /// trade their items, keeping ids and cells, as the client shows the active set in the hands' rows. Saved.</summary>
-    public void SwapWeaponSets()
+    public void SwapWeaponSets() => SwapWeaponSetsCore(null);
+    public void SwapWeaponSets(byte desiredSet)
     {
-        lock (_lock)
-            foreach (var (hand, other) in new[] { (Weapon1, Weapon2), (Offhand1, Offhand2) })
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(desiredSet, (byte)1);
+        SwapWeaponSetsCore(desiredSet);
+    }
+
+    void SwapWeaponSetsCore(byte? requestedSet)
+    {
+        void Swap()
+        {
+            lock (_lock)
             {
-                var inHand = _items.TryGetValue(hand, out var a) ? a : [];
-                var away = _items.TryGetValue(other, out var b) ? b : [];
-                _items[hand] = away;
-                _items[other] = inHand;
+                byte desiredSet = requestedSet ?? (byte)(WeaponSet ^ 1);
+                if (desiredSet == WeaponSet) return;
+                foreach (var (hand, other) in new[] { (Weapon1, Weapon2), (Offhand1, Offhand2) })
+                {
+                    var inHand = _items.TryGetValue(hand, out var a) ? a : [];
+                    var away = _items.TryGetValue(other, out var b) ? b : [];
+                    _items[hand] = away;
+                    _items[other] = inHand;
+                }
+                WeaponSet = desiredSet;
             }
-        Persist();
+            Persist(saveWeaponSet: true);
+        }
+        if (_owner is null) Swap();
+        else Saves.Atomically(Swap);
     }
 
     /// <summary>A free cell for an item of this size in a grid inventory, row by row; null when it is full.</summary>
@@ -1604,7 +1627,7 @@ public sealed partial class PlayerInventories
     static PlayerInventories? FromSave(string character, ItemCatalog catalog)
     {
         if (CharacterSaves.Load(character) is not { } save) return null;
-        var inv = new PlayerInventories();
+        var inv = new PlayerInventories { WeaponSet = save.ModuleData?.GetValueOrDefault(WeaponSetSaveKey) == "1" ? (byte)1 : (byte)0 };
         foreach (var (row, items) in save.Inventories)
             foreach (var p in items)
             {

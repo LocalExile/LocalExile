@@ -8,11 +8,11 @@ public static partial class Game
     // (PresentStats), not on the player tick.
     static readonly Func<Player, Task>[] StatPresentations =
     [
-        SendWardBreak, SendKillOnslaught, SendSoulEater, SendRecentEnemyHits,
+        SendWardBreak, SendKillOnslaught, SendChaoticMight, SendSoulEater, SendRecentEnemyHits,
         SendAvatarOfFire, SendHerEmbrace, SendElusive, SendConditionalItemStats, SendElementalAilmentChanges,
         SendIncomingAilmentChanges, SendLeechBuffs, SendSpreadPoisonRegeneration,
         SendSupportGemBuffs, SendLifetap, SendPetrifiedBloodLoss,
-        SendPhysicalAegis, SendUnhinged, SyncPhasing, SendLifeAndManaEndings,
+        SendPhysicalAegis, SendElementalAegis, SendVoidArrows, SendUnhinged, SyncPhasing, SendLifeAndManaEndings,
         SendAttackerSlows, SendExpandedInventory, SendQuestItems, SendRage, SendFortification, DrainFlaskTriggers,
         SendConsumedCorpseCharges, SendPlayerStatsChanged,
     ];
@@ -45,7 +45,7 @@ public static partial class Game
     static readonly Func<Player, Task>[] NearbyPresentations =
     [
         SendNearbyAuras, SendReceivedTotemAura, TickPassiveAuras, SendBlind, SendPushOut, SendNearbyWorld,
-        SendQuestThresholds, SendFlaskGrounds,
+        SendQuestThresholds, SendFlaskGrounds, SendCraftedAspects, SendThirstForBlood,
     ];
 
     // A monster that never dies reached its quest threshold (its PresentationChanged).

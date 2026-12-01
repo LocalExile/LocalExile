@@ -143,58 +143,91 @@ public sealed class HitAndKillRecoveryTests
         {
             [Stat.BaseLifeGainedOnEnemyDeath] = 10, [Stat.LifeGainedOnEnemyDeathPerLevel] = 1,
             [Stat.RecoverPctMaximumLifeOnKill] = 3, [Stat.BaseManaGainedOnEnemyDeath] = 4,
+            [Stat.ManaGainedOnEnemyDeathPerLevel] = 2, [Stat.EnergyShieldGainedOnEnemyDeathPerLevel] = 3,
             [Stat.RecoverPctMaximumManaOnKill] = 2, [Stat.MaximumManaPctGainedOnKill] = 1,
             [Stat.BaseEnergyShieldGainedOnEnemyDeath] = 7, [Stat.RecoverEnergyShieldPctOnKill] = 5,
             [Stat.LifeGainedOnKillingIgnitedEnemies] = 20, [Stat.RecoverPctMaximumLifeOnKillingChilledEnemy] = 1,
             [Stat.GainXEnergyShieldOnKillingShockedEnemy] = 9, [Stat.RecoverXManaOnKillingFrozenEnemy] = 6,
         };
-        var k = KillRecovery.From(raw.GetValueOrDefault, level: 20);
-        Assert.Equal(new KillRecovery(30, 3, 4, 3, 7, 5), k.For(false, false, false, false));
-        Assert.Equal(new KillRecovery(50, 4, 10, 3, 16, 5), k.For(true, true, true, true));
-        Assert.Equal(new KillRecovery(30, 3, 10, 3, 7, 5), k.For(false, false, false, frozen: true));
+        KillRecovery RecoveryAtLevel20()
+        {
+            var recovery = KillRecovery.From(raw.GetValueOrDefault, 20, ItemEffectRules.Current);
+            Assert.Equal(KillRecovery.From(raw.GetValueOrDefault, 20), recovery);
+            return recovery;
+        }
+        var k = RecoveryAtLevel20();
+        var plain = new KillRecovery(30, 3, 44, 3, 67, 5);
+        Assert.Equal(plain, k.For(false, false, false, false));
+        Assert.Equal(plain with { Life = 50 }, k.For(true, false, false, false));
+        Assert.Equal(plain with { LifePct = 4 }, k.For(false, true, false, false));
+        Assert.Equal(plain with { EnergyShield = 76 }, k.For(false, false, true, false));
+        Assert.Equal(plain with { Mana = 50 }, k.For(false, false, false, true));
+        Assert.Equal(new KillRecovery(50, 4, 50, 3, 76, 5), k.For(true, true, true, true));
         raw[Stat.CannotRecoverLife] = 1;
         raw[Stat.CannotRecoverEnergyShield] = 1;
-        Assert.Equal(new KillRecovery(0, 0, 10, 3, 0, 0), KillRecovery.From(raw.GetValueOrDefault, level: 20).For(true, true, true, true));
+        Assert.Equal(new KillRecovery(0, 0, 50, 3, 0, 0), RecoveryAtLevel20().For(true, true, true, true));
+        raw[Stat.LifeGainedOnEnemyDeathPerLevel] = -2;
+        Assert.Equal(-30, RecoveryAtLevel20().Life); // A recovery block still permits a net Life loss.
 
         // A kill recovers at once by the corpse's ailments, and a dead player gains nothing.
         {
             var player = new Player(new(1, "kill", 300, 300, 100, 100, null, []), 1, 1)
             {
-                Pools = new(10, 1049, 200, 2, 0, EnergyShield: 101), PlayerLife = 500, PlayerMana = 50,
+                Pools = new(10, 1049, 150, 2, 0, EnergyShield: 101), PlayerLife = 500, PlayerMana = 50,
             };
             player.EnergyShield.SetMaximum(101, refill: false);
             var stats = new Dictionary<uint, int>
             {
                 [Stat.BaseLifeGainedOnEnemyDeath] = 10, [Stat.RecoverPctMaximumLifeOnKill] = 2,
-                [Stat.BaseManaGainedOnEnemyDeath] = 5, [Stat.RecoverPctMaximumManaOnKill] = 3,
+                [Stat.RecoverPctMaximumManaOnKill] = 1, [Stat.MaximumManaPctGainedOnKill] = 1,
                 [Stat.BaseEnergyShieldGainedOnEnemyDeath] = 7, [Stat.RecoverEnergyShieldPctOnKill] = 5,
-                [Stat.LifeGainedOnKillingIgnitedEnemies] = 7, [Stat.RecoverXManaOnKillingFrozenEnemy] = 4,
+                [Stat.LifeGainedOnKillingIgnitedEnemies] = 7, [Stat.RecoverPctMaximumLifeOnKillingChilledEnemy] = 1,
+                [Stat.GainXEnergyShieldOnKillingShockedEnemy] = 9, [Stat.RecoverXManaOnKillingFrozenEnemy] = 4,
             };
             Game.ConfigureLeech(player, stats.GetValueOrDefault, onLowLife: false);
             Assert.Equal(KillRecovery.From(stats.GetValueOrDefault, 10), Game.LeechOf(player).OnKill);
             var corpse = new SpawnedMonster("kill", new(100, 100, 0), 0, 0, 100);
+            double now = Game.ProjectileWorldTime(player);
+            corpse.Ailments.ShockOnKill(now, _ => 0, _ => 0);
+            Assert.True(corpse.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0);
+            Assert.False(corpse.Ailments.ShockedAtDeath(now));
             Game.RecoverOnKill(player, corpse);
             Assert.Equal(530u, player.PlayerLife);   // floor(10 + 2% of 1049)
-            Assert.Equal(61u, player.PlayerMana);    // floor(5 + 3% of 200); it was not frozen
-            Assert.Equal(12u, player.EnergyShield.Current);
+            Assert.Equal(53u, player.PlayerMana);    // Two 1% sources recover 3 from 150 maximum Mana.
+            Assert.Equal(12u, player.EnergyShield.Current); // A shock first applied to the corpse grants no extra ES.
             Assert.True(Game.LeechOf(player).InstantLifeChanged && Game.LeechOf(player).InstantManaChanged);
-            corpse.Ailments.ShockOnKill(0, _ => 0, _ => 0);   // Within the Tempest shocks the corpse after the death
-            Assert.True(corpse.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, 1) > 0);
-            Assert.False(corpse.Ailments.ShockedAtDeath(1));
             corpse.Ailments.Shatter();             // a shattered kill was of a frozen enemy
             corpse.Ignites.Clear(burnt: true);     // and its ignite's last tick killed it
             Game.RecoverOnKill(player, corpse);
             Assert.Equal(567u, player.PlayerLife);   // 530 + floor(10 + 7 + 2% of 1049)
-            Assert.Equal(76u, player.PlayerMana);    // floor(5 + 4 + 3% of 200)
+            Assert.Equal(60u, player.PlayerMana);    // 53 + 4 for the frozen enemy + 3 from maximum Mana
             Assert.Equal(24u, player.EnergyShield.Current);
-            player.PetrifiedBlood.Activate(1, 2, 81, 40, 40, manaPercent: 3500, lowLifeThresholdPct: 50, buff: 7, now: 0);
-            player.PlayerMana = 126;
+
+            var chilledAndShocked = new SpawnedMonster("elemental kill", new(100, 100, 0), 0, 0, 100);
+            chilledAndShocked.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, 4, now, _ => 0, _ => 0);
+            chilledAndShocked.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock, 4, now, _ => 0, _ => 0);
+            Game.RecoverOnKill(player, chilledAndShocked);
+            Assert.Equal(608u, player.PlayerLife);   // 567 + 10 + floor(3% of 1049), rounding the two percentages together.
+            Assert.Equal(63u, player.PlayerMana);
+            Assert.Equal(45u, player.EnergyShield.Current); // 24 + 12 + 9 for shock present at death.
+
+            stats[Stat.MaximumLifePctLostOnKill] = 1;
+            stats[Stat.MaximumEnergyShieldPctLostOnKill] = 20;
+            Game.ConfigureLeech(player, stats.GetValueOrDefault, onLowLife: false);
+            player.PlayerLife = player.PlayerMaxLife;
+            player.EnergyShield.SetMaximum(101, refill: true);
             Game.RecoverOnKill(player, corpse);
-            Assert.Equal(130u, player.PlayerMana);   // 35% of maximum Mana is reserved.
+            Assert.Equal(1039u, player.PlayerLife);        // Life recovery caps at 1049 before the loss of 10.
+            Assert.Equal(93u, player.EnergyShield.Current); // ES loses 20 before recovering 12.
+
+            player.PetrifiedBlood.Activate(1, 2, 81, 40, 40, manaPercent: 4000, lowLifeThresholdPct: 50, buff: 7, now: 0);
+            player.PlayerMana = 89;
+            Game.RecoverOnKill(player, corpse);
+            Assert.Equal(90u, player.PlayerMana);    // 40% of maximum Mana is reserved.
             player.PlayerLife = 0;
             Game.RecoverOnKill(player, corpse);
             Assert.Equal(0u, player.PlayerLife);
-            Assert.Equal(130u, player.PlayerMana);
+            Assert.Equal(90u, player.PlayerMana);
         }
 
         // Each Onslaught-on-kill stat rolls its own duration, and a gain never shortens a longer one.

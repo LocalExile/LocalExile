@@ -11,6 +11,12 @@ public sealed record HideoutScene(HideoutCatalog.Doodad Stash, (int X, int Y) Gu
     /// <summary>A second reserved spot, separate from <see cref="SmallStation"/>, for another module's furniture.</summary>
     public (int X, int Y) SmallStation2 { get; init; }
 
+    /// <summary>A third reserved spot for league lockers (Expedition Locker).</summary>
+    public (int X, int Y) SmallStation3 { get; init; }
+
+    /// <summary>A fourth reserved spot for league lockers (Sentinel Locker).</summary>
+    public (int X, int Y) SmallStation4 { get; init; }
+
     /// <summary>Where the character has moved things, by editor key.</summary>
     public IReadOnlyDictionary<string, HideoutPlacement>? Saved { get; init; }
 
@@ -22,6 +28,8 @@ public sealed record HideoutScene(HideoutCatalog.Doodad Stash, (int X, int Y) Gu
         {
             HideoutSlot.Large => LargeStation,
             HideoutSlot.Small2 => SmallStation2,
+            HideoutSlot.Small3 => SmallStation3,
+            HideoutSlot.Small4 => SmallStation4,
             _ => SmallStation,
         };
         return (x, y, 0);
@@ -79,6 +87,14 @@ public sealed record HideoutScene(HideoutCatalog.Doodad Stash, (int X, int Y) Gu
         }
         var small = Place(sx + 16, sy + 16, 4);
         var small2 = Place(small.X + 12, small.Y, 4);
-        return new(stash, guild, bench, large, device, npcs) { SmallStation = small, SmallStation2 = small2 };
+        var small3 = Place(small.X, small.Y + 12, 4);
+        var small4 = Place(small2.X, small2.Y + 12, 4);
+        return new(stash, guild, bench, large, device, npcs)
+        {
+            SmallStation = small,
+            SmallStation2 = small2,
+            SmallStation3 = small3,
+            SmallStation4 = small4,
+        };
     }
 }

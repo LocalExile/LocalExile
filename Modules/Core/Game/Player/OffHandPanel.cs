@@ -16,7 +16,7 @@ public static partial class Game
     public static List<(uint Stat, int Value)>? OffHandPanelStats(Player player, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int> mainLocal, IReadOnlyDictionary<uint, int> offLocal,
         int mainHandAttackSpeedPct, IReadOnlyDictionary<uint, int>? own = null, int effect = -1) =>
-        OffHandPanelStats(() => OffhandWeaponFor(player), () => ActiveOffHand(player), () => player.Pools,
+        OffHandPanelStats(() => OffhandWeaponFor(player), () => OffHandForAttack(player), () => player.Pools,
             () => WeaponProfileFor(player, activeSet: true), ItemsFor(player), () => AttackCriticalMultiplier(player, playerStats, effect, own),
             playerStats, mainLocal, offLocal, mainHandAttackSpeedPct, own, PlayerBlindPenalty(player, playerStats),
             elusiveActive: ElusiveFactor(player) > 0,

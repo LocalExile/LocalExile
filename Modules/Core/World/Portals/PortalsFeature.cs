@@ -332,13 +332,14 @@ static class PortalsFeature
     // A click on the portal back (C→S 0x24, the map's own or a Portal Scroll's): walk there, then to the hideout next to its
     // waypoint, or to the town the scroll's portal leads to (ReturnPortalTo), at its spawn.
     internal static async Task UseMapReturnPortal(Player player,
-        InstanceTransfer.UseSkillOnObject use, (int X, int Y) at, double requestedAt, ushort? returnToTown = null)
+        InstanceTransfer.UseSkillOnObject use, (int X, int Y) at, double requestedAt, ushort? returnToTown = null,
+        Func<bool>? portalStillOpen = null)
     {
         if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, AreaTransitionObjectSize, out var objectWalk)) return;
         var (action, now, here, stop, arrive) = objectWalk;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 portal back 0x{use.TargetId:x} from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
         if (arrive > now) await AreaDelay(player, arrive - now);
-        if (!PlayerActionCurrent(player, action)) return;
+        if (!PlayerActionCurrent(player, action) || portalStillOpen is not null && !portalStillOpen()) return;
         ushort town = returnToTown ?? player.ReturnPortalTo;
         if (MapReturnOrigin(player) is { } origin)
         {
@@ -395,18 +396,51 @@ static class PortalsFeature
     internal static async Task MoveToMapDevice(Player player,
         InstanceMapDevice.Move request)
     {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         var items = ItemsOf(player);
         if (ItemMoves.MoveToMapDevice(items, request.ItemId, ShapeOf, player) is not { } move)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e8 Ctrl + click item {request.ItemId} on the map device: refused (not there, wrong class or no room) ({request})");
             return;
         }
+        await SendDeviceMove(player, items, request.ItemId, move, "0x00e8 Ctrl + click");
+        if (move.To == PlayerInventories.MapDevice) await EjectScarabsBesideMaplessSet(player);
+    }
+
+    static async Task SendDeviceMove(Player player, PlayerInventories items, uint itemId, ItemMoves.BenchMove move, string why)
+    {
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(move.From),
-            items.NextRevision(move.From), [request.ItemId], []),
-            $"0x00e8 Ctrl + click: item {request.ItemId} leaves row {move.From}");
+            items.NextRevision(move.From), [itemId], []),
+            $"{why}: item {itemId} leaves row {move.From}");
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(move.To),
             items.NextRevision(move.To), [], [move.Placed]),
-            $"0x00e8 Ctrl + click: item {request.ItemId} into row {move.To} at ({move.Placed.X}, {move.Placed.Y})");
+            $"{why}: item {itemId} into row {move.To} at ({move.Placed.X}, {move.Placed.Y})");
+    }
+
+    // As in 3.29, a set that opens its area without a map (a boss fragment set, an invitation) hides the scarab slots:
+    // scarabs already in the device go back to the inventory instead of blocking Activate.
+    internal static async Task EjectScarabsBesideMaplessSet(Player player)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        var items = ItemsOf(player);
+        var inside = items.Items(PlayerInventories.MapDevice).ToList();
+        var scarabs = inside.Where(i => MapDevice.IsScarab(i.Item.TypeHash)).ToList();
+        var rest = inside.Where(i => !MapDevice.IsScarab(i.Item.TypeHash)).ToList();
+        if (scarabs.Count == 0 || rest.Count == 0) return;
+        var types = rest.Select(i => Items.ByHash(i.Item.TypeHash)).ToList();
+        if (types.Any(t => t is null || t.Class is MapDevice.MapClass or MapDevice.MapKeyClass)) return;
+        if (!MapDevices.OpensWithoutMap([.. types.Select(t => t!.Row)])) return;
+        int stuck = 0;
+        foreach (var scarab in scarabs)
+        {
+            if (ItemMoves.MoveToMapDevice(items, scarab.Id, ShapeOf, player) is { } move)
+                await SendDeviceMove(player, items, scarab.Id, move, "map device: scarab beside a mapless set");
+            else stuck++;
+        }
+        string text = stuck == 0
+            ? "Scarabs need a map: they were moved to your inventory."
+            : "Scarabs need a map: there is no room in your inventory to take them out.";
+        await Send(player, InstanceChat.ChatLine(text), $"0x0017 chat line \"{text}\"");
     }
 
     // Drops the character's town portal whose source instance Auth no longer has: the area it leads to then gets no
@@ -495,6 +529,8 @@ static class PortalsFeature
         uint inventoryId = PlayerInventories.InventoryId(row);
         await Send(player, InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [item.Id], taken.Left is { } left ? [left] : []),
             $"0x00bf inventory {inventoryId}: {type.Name} used" + (taken.Left is { } now ? $", {now.Item.StackSize} left" : ", stack empty"));
+        await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id),
+            $"0x0263 {type.Name} used");
         var (px, py) = player.Walk.Position(AreaTime(player));
         await OpenTownPortal(player, px, py, type.Name);
     }
@@ -524,11 +560,11 @@ static class PortalsFeature
         Program.ViewOf.Value = player;
         try
         {
-            // One portal per player: the old one closes (0x8f with area 0) and goes.
+            // One portal per player: the old one closes (0x8f with area 0) and goes after its close VFX plays.
             if (player.ReturnPortal is { } old)
             {
                 await Send(player, InstanceMapDevice.Portals(0, [new(old.Id, 0)]), null);
-                await global::Game.SendWorldRemoval(player, old.Id, $"0x{InstanceProtocol.RemoveObjectId:x4} remove the old portal 0x{old.Id:x}");
+                global::Game.RemoveAfterDelay(player, old.Id, 0.5, $"0x{InstanceProtocol.RemoveObjectId:x4} remove the old portal 0x{old.Id:x}");
                 player.ReturnPortal = null;
                 player.ReturnPortalTo = 0;
             }
@@ -571,7 +607,7 @@ static class PortalsFeature
         // 0x8f only reaches a portal the client has finished creating (Game.ListPortal).
         global::Game.ListPortal(player, id, leadsTo,
             $"the Portal Scroll's portal, to {(toHideout ? "the hideout" : "the last town")}",
-            global::Game.PortalScrollListMs, global::Game.PortalScrollRelistMs, variation: variation);
+            global::Game.PortalScrollListMs, global::Game.PortalScrollRelistMs);
         if (replace && player.Instance is { } instance)
         {
             foreach (var other in instance.Presence.PlayersExcept(player.Id))
@@ -619,7 +655,7 @@ static class PortalsFeature
         try
         {
             await Send(viewer, InstanceMapDevice.Portals(0, [new(stale, 0)]), null);
-            await global::Game.SendWorldRemoval(viewer, stale, $"0x{InstanceProtocol.RemoveObjectId:x4} remove old peer portal 0x{stale:x}");
+            global::Game.RemoveAfterDelay(viewer, stale, 0.5, $"0x{InstanceProtocol.RemoveObjectId:x4} remove old peer portal 0x{stale:x}");
         }
         finally { Program.ViewOf.Value = previousView; }
     }
@@ -643,7 +679,7 @@ static class PortalsFeature
             id = viewer.TakeObjectId();
             viewer.PeerPortals[id] = entry;
         }
-        ushort variation = portal.Variation;
+        ushort variation = global::Game.PortalVariationForOwner(viewer, owner, id);
         bool created = false;
         var previousView = Program.ViewOf.Value;
         Program.ViewOf.Value = viewer;
@@ -652,7 +688,7 @@ static class PortalsFeature
             if (oldId is uint stale)
             {
                 await Send(viewer, InstanceMapDevice.Portals(0, [new(stale, 0)]), null);
-                await global::Game.SendWorldRemoval(viewer, stale, $"0x{InstanceProtocol.RemoveObjectId:x4} remove old peer portal 0x{stale:x}");
+                global::Game.RemoveAfterDelay(viewer, stale, 0.5, $"0x{InstanceProtocol.RemoveObjectId:x4} remove old peer portal 0x{stale:x}");
             }
             if (!replace)
                 await global::Game.ListStandingPortal(viewer, id, portal.LeadsTo, $"{owner}'s town portal", owner, variation);
@@ -671,7 +707,7 @@ static class PortalsFeature
             $"{owner}'s portal, to {(toHideout ? "the hideout" : "the last town")}",
             replace ? global::Game.PortalScrollListMs : global::Game.MapPortalListMs,
             replace ? global::Game.PortalScrollRelistMs : null,
-            owner, variation);
+            owner);
     }
     // C→S 0x00e7: an Atlas map node picked in the hideout map device (u16 WorldAreas HASH16, u8). The layout becomes
     // what the next generic map key opens; non-layout nodes (e.g. Atlas Anomalies) are remembered in module data.

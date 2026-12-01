@@ -62,8 +62,13 @@ claim of audited parity for every possible affix: exact pricing of all legacy/un
 reference verification. Native special price classes for fossil extra sale rewards, Crucible and similar mechanics
 are rejected explicitly until implemented; never silently downgraded to a fragment price.
 
-Further recipes include influenced equipment sets ([13](13-items.md) §2f), other named unique combinations,
-catalyst exchanges and quality recipes, Breach blessing conversions, and bandit reform books. The map upgrade uses Maps.dat's target, not the full official atlas-combination selection algorithm.
+A full rare set with the same single influence ([13](13-items.md) §2f) yields two Exalted Shards, or four when
+every piece is unidentified. The three-for-one catalyst exchange samples a different ordinary catalyst
+uniformly. Native output weights are unverified.
+
+Map upgrades use the target listed in Maps.dat where available and the next regular atlas tier for eligible
+generic map bases. Other named unique combinations, catalyst quality recipes, Breach blessing conversions,
+and bandit reform books remain unsupported.
 A 40-quality subset uses least-excess matching; global optimal partitioning for arbitrary large mixed offers is not
 claimed. The tattoo recipe's weights are a wiki sample rather than a client table column, and its output pool is the
 five tradeable tattoos of each tribe. Further implementation must keep these limitations explicit instead of calling

@@ -659,7 +659,9 @@ static class AtlasBosses
         if (!player.Connection.PlayerSent || player.Closed || player.LeavingArea) return;
         List<(uint Id, SpawnedMonster Monster)> found = [];
         foreach (var (id, monster) in player.Area.Monsters)
-            if (IsBoss(monster.Variety)) found.Add((id, monster));
+            if (IsBoss(monster.Variety)
+                && !(player.Layout.Id == global::Sirus.Area && monster.Variety?.Id is global::Sirus.Body or global::Sirus.Throne))
+                found.Add((id, monster));
         if (found.Count == 0 && !Fights.TryGetValue(player.Instance, out _)) return;
         foreach (var (id, monster) in found)
         {

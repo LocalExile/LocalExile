@@ -128,11 +128,11 @@ static partial class LegionMonolith
 
     /// <summary>The saved members are marked broken in O(1) via ArmyIndex (incrementing Breakouts for Eternal Conflict
     /// and advancing the Timeless Conflict Alert gauge when active); tracks dual Generals (Face Off) and returns whether Schism triggered.</summary>
-    static (bool GeneralBroken, uint NextGeneralId, bool TriggerSchism, uint SchismPulse) MarkBroken(Player player, Encounter e, HashSet<uint> ids)
+    static (bool GeneralBroken, uint NextGeneralId, bool AlertChanged, bool TriggerSchism, uint SchismPulse) MarkBroken(Player player, Encounter e, HashSet<uint> ids)
     {
         lock (e)
         {
-            if (e.Army is not { } army) return (false, 0, false, 0);
+            if (e.Army is not { } army) return (false, 0, false, false, 0);
             bool general = false;
             bool multiple = e.MultipleBreakout || Multiple(player);
             int alertAdded = 0;
@@ -151,11 +151,14 @@ static partial class LegionMonolith
                     if (m.Tier == 3 && !m.Chest && !m.Broken) { nextGen = m.Id; break; }
                 e.GeneralId = nextGen;
             }
+            bool alertChanged = false;
             bool triggerSchism = false;
             uint schismPulse = 0;
             if (e.AlertMode && alertAdded > 0)
             {
+                int prevGauge = e.AlertGauge;
                 e.AlertGauge = Math.Min(e.AlertMax, e.AlertGauge + alertAdded);
+                alertChanged = e.AlertGauge != prevGauge;
                 if (e.Phase == Phase.Running && e.AlertGauge >= e.AlertMax)
                 {
                     e.Phase = Phase.Frozen;
@@ -169,7 +172,7 @@ static partial class LegionMonolith
             }
             // Flush immediately on Schism phase change; coalesce per-monster breakouts in Tick to avoid AoE frame stalls.
             Keep(player, e, flush: triggerSchism);
-            return (general, nextGen, triggerSchism, schismPulse);
+            return (general, nextGen, alertChanged, triggerSchism, schismPulse);
         }
     }
 
@@ -180,7 +183,7 @@ static partial class LegionMonolith
     {
         items = [.. items.Where(i => !i.Monster.Dead && player.Area.Monsters.ContainsKey(i.Hold.Member.Id))];   // none that ReleaseArmy removed
         if (items.Count == 0) return;
-        var (general, nextGeneralId, triggerSchism, schismPulse) = MarkBroken(player, e, [.. items.Select(i => i.Hold.Member.Id)]);
+        var (general, nextGeneralId, alertChanged, triggerSchism, schismPulse) = MarkBroken(player, e, [.. items.Select(i => i.Hold.Member.Id)]);
         // A member the reveal has not reached yet (a chest broke within the reveal's 0.8 s) is shown first: state 3 follows 2.
         await RevealMembers(module, player, e, [.. items.Where(i => !i.Hold.Revealed).Select(i => i.Hold.Member)]);
         bool multipleBreakout;
@@ -263,6 +266,15 @@ static partial class LegionMonolith
                 lock (e) phase = e.Phase;
                 await ToAll(player, e, StatesOf(phase, e), "spawn_lightning=0");
             }
+        }
+        if (alertChanged)
+        {
+            byte ruleStage, ruleStep;
+            int gauge, max;
+            lock (e) (ruleStage, ruleStep, gauge, max) = (e.RuleStage, e.RuleStep, e.AlertGauge, e.AlertMax);
+            foreach (var member in Members(player))
+                await SendRules(member, RulesBegin(member, e, stage: ruleStage, step: ruleStep),
+                    $"0x02c9 LegionRules mode 0 (alert gauge {gauge}/{max})");
         }
         if (triggerSchism)
             await Finish(module, player, e, schismPulse, "schism");
@@ -529,6 +541,8 @@ static partial class LegionMonolith
         if (await ShowBox(player, opened, info))
             foreach (var member in Members(player)) BlockBox(member, opened, info);
         await DropBox(module, player, e, opened, info.Size);
+        if (info.Components.Contains("Animated"))
+            await LegionOutput.ToArea(player, member => ChestAnimations.PlayOpen(member, opened.Id, 0));
         return true;
     }
 

@@ -98,7 +98,9 @@ public static partial class Game
         bool useWetlandsFallback = false;
         // A boss a quest brings (an NPC that turns into it, a second form, an object's use: Quests.QuestSpawned) is not
         // placed with the area.
-        bool Spawnable(int row) => Monsters.Find(row.ToString()) is { Supported: true } v && Emerges.CanPlace(v) && (!quests.QuestSpawned(layout.Id, v.Id) || useWetlandsFallback && v.Id == RyslathaEncounter.Boss);
+        bool Spawnable(int row) => Monsters.Find(row.ToString()) is { Supported: true } v && Emerges.CanPlace(v)
+            && !(layout.Id == BossForms.MaelstromArea && v.Id == BossForms.MaelstromSecond)
+            && (!quests.QuestSpawned(layout.Id, v.Id) || useWetlandsFallback && v.Id == RyslathaEncounter.Boss);
         // A boss's later form (Abberath2, Shakari2, Malachai's second form, The Depraved Trinity) comes with its fight.
         area = AreaPopulation.LaterForms(area, row => Monsters.Find(row.ToString()) is { } v ? (v.Id, v.Name) : null);
         // Device-recipe phases hold the last WorldAreas boss (Maven's Nucleus, Sirus, Atziri) until the first wave is dead.
@@ -123,9 +125,10 @@ public static partial class Game
         if (layout.Waypoint is { } wp) safePoints.Add((wp.GridX, wp.GridY));
         var earlyMapMods = MapModsOf(player);
         bool isMapArea = MapDevices.IsMapArea(layout.Hash);
+        bool allowRandomLeagues = AllowsRandomLeagueEncounters(player);
         bool magicShrineGuards = earlyMapMods?.Get(Stat.MapShrinesHaveGuaranteedMagicPack) > 0;
         int extraShrinePackChance = earlyMapMods?.Get(Stat.MapShrinesAdditionalPackChancePct) ?? 0;
-        var shrineGuards = ServerLevels.For(layout.Id, player.Seed) is { } shrineLevel
+        var shrineGuards = allowRandomLeagues && ServerLevels.For(layout.Id, player.Seed) is { } shrineLevel
             ? MapShrines.Plan(shrineLevel.RoomObjects, walkable, player.Seed, earlyMapMods)
                 .Where(p => !ShrineGuards.TooNearEntrance((p.X, p.Y), (layout.SpawnX, layout.SpawnY),
                     safePoints, AreaPopulation.TransitionClearance))
@@ -246,10 +249,16 @@ public static partial class Game
         // Twinned doubles the area's own bosses, not the shrines' Atlas guards.
         spawns = WithTwinBosses(spawns, mapMods).ToList();
         if (isMapArea)
+        {
             spawns = MapScarabBosses.ReplacePacks(spawns, mapMods, player.Seed,
                 (x, y, clearance) => layout.WalkableFor(x, y, clearance), notes);
+            MapStatMonsters.AddUnstableTentacleFiends(spawns, mapMods, player.Seed,
+                (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH
+                    && layout.WalkableFor(x, y, 0) && (scatterable is null || scatterable(x, y)));
+            MapStatMonsters.AddSynthesisBoss(spawns, area.Bosses, mapMods, player.Seed, layout.WalkableFor);
+        }
         spawns.AddRange(MapInfluence.Accompany(player, layout, spawns));
-        if (mapMods?.Get(Stat.MapShrinesHaveStandaloneMapBoss) > 0 && ServerLevels.For(layout.Id, player.Seed) is { } shrineRooms)
+        if (allowRandomLeagues && mapMods?.Get(Stat.MapShrinesHaveStandaloneMapBoss) > 0 && ServerLevels.For(layout.Id, player.Seed) is { } shrineRooms)
             spawns.AddRange(MapScarabBosses.Guards(player,
                 [.. MapShrines.Plan(shrineRooms.RoomObjects, walkable, player.Seed, mapMods).Select(p => (p.X, p.Y))], spawns, layout));
         spawns.AddRange(nests);
@@ -260,12 +269,11 @@ public static partial class Game
                     if (Monsters.Find(point.Name) is { } guard && guard.Id == point.Name && Spawnable(guard.Row)
                         && directPlaced.Add((guard.Row, point.X, point.Y)))
                         spawns.Add(new AreaPopulation.Spawn(guard.Row, point.X, point.Y, MonsterRarity.Normal, "quest chest guard"));
-        // Pre-placed .arm campaign monsters (Act 1..10 campaign areas only, strict allowlist of ordinary room guards):
-        // skips towns/hideouts/maps/Labyrinth/league areas, trial rooms, sub-areas, already-captured rooms (prevents
-        // 1-cell offset duplication), quest chest guards, and Act 2 bandit guards while BanditChoices holds the camp.
-        if (area.Act is >= 1 and <= 10 && !InTown(player) && HideoutCatalog.ByArea(layout.Hash) is null
-            && !MapDevices.IsMapArea(layout.Hash) && !LabyrinthTrials.InLabyrinth(layout.Id)
-            && (mapMods?.Get(Stat.MapMonstrousTreasureNoMonsters) is not > 0))
+        bool campaignRoom = area.Act is >= 1 and <= 10 && !InTown(player) && HideoutCatalog.ByArea(layout.Hash) is null
+            && !isMapArea && !LabyrinthTrials.InLabyrinth(layout.Id);
+        bool specialMapRoom = PreplacedMapMonsters.TryGetValue(layout.Id, out var mapRoomMonsters);
+        // Native room placements are kept separate from the area's random pack and WorldAreas boss selection.
+        if ((campaignRoom || specialMapRoom) && mapMods?.Get(Stat.MapMonstrousTreasureNoMonsters) is not > 0)
         {
             bool banditCampHeld = BanditChoices.In(player) is { } bandit && BanditChoices.Held(player, bandit);
             var preplacedCandidates = placedRooms.Where(r => !trialRooms.Contains(r))
@@ -275,12 +283,22 @@ public static partial class Game
             var roomDirectPackIds = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (var (roomPath, p) in preplacedCandidates)
             {
-                if (InFeatureArea(p.X, p.Y) || !IsAllowedCampaignPreplacedMonster(p.Name, banditCampHeld)) continue;
+                if (InFeatureArea(p.X, p.Y)) continue;
+                MonsterRarity rarity;
+                if (mapRoomMonsters is not null)
+                {
+                    if (!mapRoomMonsters.TryGetValue(p.Name, out rarity)) continue;
+                }
+                else
+                {
+                    if (!IsAllowedCampaignPreplacedMonster(p.Name, banditCampHeld)) continue;
+                    rarity = MonsterRarity.Normal;
+                }
                 if (Monsters.Find(p.Name) is not { } v || !v.Id.Equals(p.Name, StringComparison.OrdinalIgnoreCase) || !Spawnable(v.Row)) continue;
                 var cell = walkable(p.X, p.Y) ? (X: p.X, Y: p.Y) : layout.Near((p.X, p.Y));
                 if (!walkable(cell.X, cell.Y) || !directPlaced.Add((v.Row, cell.X, cell.Y))) continue;
                 if (!roomDirectPackIds.TryGetValue(roomPath, out int pid)) roomDirectPackIds[roomPath] = pid = directPackId++;
-                spawns.Add(new AreaPopulation.Spawn(v.Row, cell.X, cell.Y, MonsterRarity.Normal, "room guard") { PackId = pid });
+                spawns.Add(new AreaPopulation.Spawn(v.Row, cell.X, cell.Y, rarity, "room guard") { PackId = pid });
             }
         }
         foreach (var room in trialRooms)
@@ -321,6 +339,26 @@ public static partial class Game
         "Metadata/Monsters/Bandits/BanditGuardMeleeChaos",
         "Metadata/Monsters/Bandits/BanditGuardMeleePuncture",
         "Metadata/Monsters/Bandits/BanditGuardMeleeWarlordsMark",
+    };
+
+    static readonly Dictionary<string, Dictionary<string, MonsterRarity>> PreplacedMapMonsters = new(StringComparer.Ordinal)
+    {
+        ["MapWorldsBoneCryptUnique"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Metadata/Monsters/Totems/olmec_totem/MapTotemBossLegends1"] = MonsterRarity.Unique,
+            ["Metadata/Monsters/Totems/olmec_totem/MapTotemBossLegends2"] = MonsterRarity.Unique,
+            ["Metadata/Monsters/Totems/olmec_totem/MapTotemBossLegends3"] = MonsterRarity.Unique,
+            ["Metadata/Monsters/Totems/olmec_totem/MapTotemBossLegends4"] = MonsterRarity.Unique,
+        },
+        ["MapWorldsUndergroundRiverUnique"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Metadata/Monsters/Lion/LionMapWolfColdBoss"] = MonsterRarity.Unique,
+            ["Metadata/Monsters/Lion/LionMapWolfLightningBoss"] = MonsterRarity.Unique,
+        },
+        ["Synthesis_MapGuardian2"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Metadata/Monsters/LeagueSynthesis/SynthesisDroneBossTurret2"] = MonsterRarity.Normal,
+        },
     };
 
     static bool IsAllowedCampaignPreplacedMonster(string id, bool banditCampHeld) =>

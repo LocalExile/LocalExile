@@ -107,12 +107,6 @@ public static partial class MapTorment
         Stat.MonsterDropAdditionalCurrencyItems, Stat.MonsterDropAdditionalVaalItems,
     ];
 
-    // The scarab weights still belong to the drops' scarab types, so an opening reports them here.
-    static readonly uint[] Unsupported =
-    [
-        Stat.MapTormentScarabMoreLikelyPct,
-    ];
-
     // A possessed monster's own chance to drop an item of a kind (the Atlas's sextant-era map stats).
     static readonly (uint Stat, string Kind)[] PossessedDropChances =
     [
@@ -132,18 +126,20 @@ public static partial class MapTorment
 
     public static void Opening(MapOpening request)
     {
-        if (request.Opening is not { } opening || TormentCatalog.All.Count == 0) return;
+        if (request.Opening is null || TormentCatalog.All.Count == 0) return;
         request.HandledContent.Add(Content);
-        var present = Unsupported.Where(s => opening.Mods.Get(s) != 0).Select(Program.Stats.Name).ToArray();
-        if (present.Length > 0)
-            request.ContentWarnings.Add(("Torment.Parity",
-                $"area={opening.Area.Id} content=Torment: spirits enabled; not acted on: {string.Join(", ", present)}"));
     }
+
+    static bool HasExplicitTormentMod(Player player) =>
+        AreaStat(player, Stat.MapSpawnExtraTormentSpirits) > 0
+        || AreaStat(player, Stat.MapRareMonstersPossessedChancePct) > 0
+        || AreaStat(player, Stat.MapRogueExilesPossessedPctChance) > 0;
 
     /// <summary>How many spirits the area gets: the client's own league roll over the area's stats (the map's, the
     /// scarabs' <c>map_spawn_extra_torment_spirits</c> and the Atlas tree's chance), 0 where its row allows none.</summary>
     static int Count(Player player, byte level)
     {
+        if (!AllowsRandomLeagueEncounters(player)) return Math.Max(0, AreaStat(player, Stat.MapSpawnExtraTormentSpirits));
         var info = AreaInfos.GetOrAdd((player.Layout.Id, level), k =>
         {
             try { return AreaInfo.Load(GamePack.Default.TryRead, k.Area, k.Level); }
@@ -231,7 +227,9 @@ public static partial class MapTorment
 
     public static async Task Enter(Player player)
     {
-        if (TormentCatalog.All.Count == 0 || player.Layout.Walkable is null) return;
+        if (TormentCatalog.All.Count == 0
+            || (!AllowsRandomLeagueEncounters(player) && !HasExplicitTormentMod(player))
+            || player.Layout.Walkable is null) return;
         bool hasPacks = InstancePacks(player)?.Scattered.Count > 0;
         if (!hasPacks && AreaStat(player, Stat.MapRareMonstersPossessedChancePct) <= 0
             && AreaStat(player, Stat.MapRogueExilesPossessedPctChance) <= 0 && !player.Instance.ContentState.ContainsKey(SaveKey))
@@ -656,7 +654,9 @@ public static partial class MapTorment
     public static void Kill(KillContext kill)
     {
         uint id = kill.Monster.ObjectId;
-        if (id == 0 || kill.Player.Instance is null || !Areas.TryGetValue(kill.Player.Instance, out var area)) return;
+        if (id == 0 || kill.Player.Instance is null) return;
+        Game.QueueMartyrExplosionLocked(kill.Player, id, kill.Monster, kill.At);
+        if (!Areas.TryGetValue(kill.Player.Instance, out var area)) return;
         Mark? mark;
         bool spirit;
         lock (area.Marks)
