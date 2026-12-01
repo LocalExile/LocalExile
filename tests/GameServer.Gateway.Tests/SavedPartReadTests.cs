@@ -105,6 +105,7 @@ public class SavedPartReadTests : IDisposable
     public void Selective_inventory_experience_and_stash_writes_preserve_other_parts_and_respect_rollbacks_and_external_writers()
     {
         TestEnvironment.OpenOwnSaves("selective-writes");
+        CheckWeaponSwapPersistence();
         string name = "SelectiveChar";
         string account = "SelectiveAccount";
         try
@@ -297,5 +298,50 @@ public class SavedPartReadTests : IDisposable
             Assert.Equal(11u, flushed.Inventories[0][0].Id);
         }
         finally { CharacterSaves.ForgetExperience(name); }
+    }
+
+    static void CheckWeaponSwapPersistence()
+    {
+        const string name = "SelectiveWeaponSwap";
+        const byte main = PlayerInventories.Weapon1, second = PlayerInventories.Weapon2;
+        var catalog = Program.Items;
+        var firstWeapon = new CharacterSaves.SavedItem(catalog.Find("Driftwood Club")!.Hash);
+        var secondWeapon = new CharacterSaves.SavedItem(catalog.Find("Rusted Sword")!.Hash);
+        CharacterSaves.Write(name, new CharacterSaves.Save(new()
+        {
+            [main] = [new(1, 0, 0, firstWeapon)],
+            [second] = [new(2, 0, 0, secondWeapon)],
+        }, ModuleData: new() { ["keep"] = "other module data" }));
+
+        try
+        {
+            var inventory = PlayerInventories.For(name, catalog);
+            Assert.Equal((byte)0, inventory.WeaponSet);
+            Assert.Throws<ArgumentOutOfRangeException>(() => inventory.SwapWeaponSets(2));
+            inventory.SwapWeaponSets(1);
+            long changes = inventory.Changes;
+            inventory.SwapWeaponSets(1);
+            Assert.Equal(changes, inventory.Changes);
+            PlayerInventories.Forget(name);
+
+            var reloaded = PlayerInventories.For(name, catalog);
+            Assert.Equal((byte)1, reloaded.WeaponSet);
+            Assert.Equal(2u, Assert.Single(reloaded.Items(main)).Id);
+            Assert.Equal(1u, Assert.Single(reloaded.Items(second)).Id);
+            Assert.Equal("other module data", CharacterSaves.Load(name)!.ModuleData!["keep"]);
+
+            Assert.Throws<InvalidOperationException>(() => Saves.Atomically(() =>
+            {
+                reloaded.SwapWeaponSets(0);
+                throw new InvalidOperationException("rollback weapon swap");
+            }));
+
+            var recovered = PlayerInventories.For(name, catalog);
+            Assert.NotSame(reloaded, recovered);
+            Assert.Equal((byte)1, recovered.WeaponSet);
+            Assert.Equal(2u, Assert.Single(recovered.Items(main)).Id);
+            Assert.Equal(1u, Assert.Single(recovered.Items(second)).Id);
+        }
+        finally { PlayerInventories.Forget(name); }
     }
 }

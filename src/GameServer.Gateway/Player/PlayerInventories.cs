@@ -1128,7 +1128,11 @@ public sealed partial class PlayerInventories
     /// <summary>The weapon swap: the hands' rows (Weapon1, Offhand1) and the other set's (Weapon2, Offhand2, rows 14, 15)
     /// trade their items, keeping ids and cells, as the client shows the active set in the hands' rows. Saved.</summary>
     public void SwapWeaponSets() => SwapWeaponSetsCore(null);
-    public void SwapWeaponSets(byte desiredSet) => SwapWeaponSetsCore(desiredSet);
+    public void SwapWeaponSets(byte desiredSet)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(desiredSet, (byte)1);
+        SwapWeaponSetsCore(desiredSet);
+    }
 
     void SwapWeaponSetsCore(byte? requestedSet)
     {

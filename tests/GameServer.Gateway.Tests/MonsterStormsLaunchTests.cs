@@ -55,14 +55,13 @@ public sealed class MonsterStormsLaunchTests
         Assert.Equal(40, chaos.Falls);
         Assert.True(chaos.Damage[DamageType.Chaos].Max > 0);
         Assert.Equal(0, chaos.Damage[DamageType.Fire].Max);
+
+        foreach (int effect in new[] { 6160, 6162, 6164 })
+            CheckDirectedStorm(effect, 190);
+        CheckDirectedStorm(6166, 270);
     }
 
-    [Theory]
-    [InlineData(6160, 190)]
-    [InlineData(6162, 190)]
-    [InlineData(6164, 190)]
-    [InlineData(6166, 270)]
-    public void Native_directed_storms_use_their_cascade_count_and_delay(int effect, int delay)
+    static void CheckDirectedStorm(int effect, int delay)
     {
         var storm = Game.MonsterStormOf(new SkillCatalog(), effect, 70);
         Assert.NotNull(storm);

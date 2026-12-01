@@ -33,17 +33,18 @@ public sealed class DropDataTests
         // Oshabi's guaranteed unique: Forbidden Shako's share of the one pick.
         Assert.Equal(0.50, drops.BossItems[("Metadata/Monsters/LeagueHarvest/Oshabi/OshabiBoss", "Forbidden Shako")].Chance);
         Assert.Equal("3.27.0", drops.ItemWeights[("card", "Metadata/Items/DivinationCards/DivinationCardRainOfChaos")].Patch);
+
+        CheckDisabledCardOverlays();
     }
 
-    [Fact]
-    public void Disabled_divination_cards_cannot_reenter_drop_pools_through_overlays()
+    static void CheckDisabledCardOverlays()
     {
         const string prefix = "Metadata/Items/DivinationCards/DivinationCard";
         string[] disabled = [prefix + "BrokenPromises", prefix + "ParasiticPassengers", prefix + "MagnumOpus"];
         string enabled = prefix + "RainOfChaos";
         var provider = new DropDataProvider();
         GameDataDrops.Reload(GameData.Store!, provider);
-        using var overlay = provider.RegisterOverlays(nameof(Disabled_divination_cards_cannot_reenter_drop_pools_through_overlays),
+        using var overlay = provider.RegisterOverlays(nameof(CheckDisabledCardOverlays),
             disabled.Select(id => new DropPoolEntry(DropPoolCategory.DivinationCard, id, 100)
             {
                 Sources = DropSourceMask.MonsterKill | DropSourceMask.Strongbox,
@@ -62,8 +63,7 @@ public sealed class DropDataTests
         Assert.Equal(enabled, drops.Card(random, 83, weights, DropContext.Strongbox())?.Type.Id);
     }
 
-    [Fact]
-    public void Source_exclusive_divination_cards_are_absent_from_generic_pool_but_drop_from_their_boss()
+    static void CheckBossExclusiveCards()
     {
         const string card = "Metadata/Items/DivinationCards/DivinationCardTheAspirant";
         const string ordinary = "Metadata/Items/DivinationCards/DivinationCardRainOfChaos";
@@ -177,5 +177,7 @@ public sealed class DropDataTests
 
         // MavenBrainBoss's pool resolves Doppelgänger Guise with its exact umlaut spelling.
         Assert.True(provider.Current.BossItems.ContainsKey(("Metadata/Monsters/MavenBoss/MavenBrainBoss", "Doppelgänger Guise")));
+
+        CheckBossExclusiveCards();
     }
 }

@@ -12,11 +12,9 @@ namespace GameServer.Gateway.Tests;
 /// its children by S→C 0x1ce on AreaTime and stops when its action does, and kit choice keeps MinRange and cooldown groups.</summary>
 public sealed class MonsterKitsTests
 {
-    [Fact]
-    public void Undying_totem_protects_nearby_allies_only_while_it_lives()
+    static void CheckUndyingTotem(Player player)
     {
-        using var f = new MinionUtilityTests.Fixture();
-        var area = f.Player.Area;
+        var area = player.Area;
         var totem = new SpawnedMonster("totem", new PlayerWalk(100, 100, 15, (_, _) => true), 0, 0, 100)
         {
             ObjectId = 0x3010,
@@ -181,6 +179,8 @@ public sealed class MonsterKitsTests
         var travelAttack = new MonsterAttack(0x4005, 2.27, 80, DamagePacket.Empty) { Use = travelUse };
         await MonsterSkills.Play(tp, 0x5010, tm, 1, travelAttack, travelUse);
         Assert.Equal(0, tm.BusyUntil);
+
+        CheckUndyingTotem(player);
     }
 
     /// <summary>The skill ids of the triggered S→C 0x1ce actions (flag 0x80) for <paramref name="objectId"/> in a decrypted stream.</summary>

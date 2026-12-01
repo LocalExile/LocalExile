@@ -55,8 +55,7 @@ public sealed class MonsterEssenceDrainTests
         Assert.Null(drain.TakeSpread(10.5));
     }
 
-    [Fact]
-    public async Task Carnage_pillar_releases_its_native_essence_drain_with_the_on_contact_debuff()
+    static async Task CheckCarnagePillarContact()
     {
         using var fixture = new MinionUtilityTests.Fixture();
         var player = fixture.Player;
@@ -77,7 +76,7 @@ public sealed class MonsterEssenceDrainTests
     }
 
     [Fact]
-    public void Essence_drain_is_a_catalog_projectile()
+    public async Task Essence_drain_uses_the_catalog_projectile_and_applies_the_pillar_debuff()
     {
         var skills = new SkillCatalog();
         int effect = skills.EffectRow("EssenceDrain");
@@ -86,5 +85,7 @@ public sealed class MonsterEssenceDrainTests
         Assert.False(skills.IsAttack(effect));
         // Essence Drain keeps its old name's projectile row (Siphon), at its speed of 750.
         Assert.Equal(("Metadata/Projectiles/Siphon", 750), skills.ProjectileFor(effect));
+
+        await CheckCarnagePillarContact();
     }
 }

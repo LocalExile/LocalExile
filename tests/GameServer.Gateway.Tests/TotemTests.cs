@@ -303,13 +303,12 @@ public sealed class TotemTests
         Assert.Equal(0u, totem.Life);
         Assert.Equal(life, conn.PlayerLife);
         Assert.Null(Game.DecoyTarget(near, now));
+
+        CheckDecoyIncomingCriticalHits(conn);
     }
 
-    [Fact]
-    public void Decoy_totem_incoming_hits_respect_the_native_monster_skill_cannot_crit_stat()
+    static void CheckDecoyIncomingCriticalHits(Player player)
     {
-        using var f = new AnimatedAdmissionTests.Fixture();
-        var player = f.Player;
         const int rhoaShieldCharge = 222;
         var attacker = new SpawnedMonster("rhoa", new(110, 100, 8), 100, 2, 100)
         {

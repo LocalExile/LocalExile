@@ -578,14 +578,6 @@ public static partial class Game
             ? active.Stats : null;
     }
 
-    static bool HasActivePlayerCurse(Player player, double now)
-    {
-        if (!DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.Area, player.Layout)) return false;
-        foreach (var curse in set.ActiveCurses.Values)
-            if (curse.Until > now) return true;
-        return false;
-    }
-
     static readonly (DamageType Type, uint Stat)[] DebuffDegenStats =
     [
         (DamageType.Physical, Stat.BasePhysicalDamageTakenPerMinute),
