@@ -89,6 +89,8 @@ public sealed class SanctumEncounter
     public async Task Start(IPlayer player, Action<string>? note, string? floor = null)
     {
         var state = For(player);
+        await Clear(player, state);
+        Reset(state);
         var want = floor is { Length: > 0 }
             ? SanctumTables.FindFloor(floor)
             : SanctumTables.FindFloor(player.AreaId) ?? SanctumTables.Floors.FirstOrDefault();
@@ -107,8 +109,6 @@ public sealed class SanctumEncounter
             note?.Invoke($"Sanctum not started: {state.Why}");
             return;
         }
-        await Clear(player, state);
-        Reset(state);
         var rng = new Random(HashCode.Combine(player.Seed, "floor", want.Row));
         var rooms = SanctumTables.FloorPlan(want.Row, rng);
         if (rooms.Count == 0)
