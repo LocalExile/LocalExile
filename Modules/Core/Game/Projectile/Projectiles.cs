@@ -483,6 +483,7 @@ public static partial class Game
             ClearGalvanicField();
             ClearConvictionWaves();
             ClearBladestorms();
+            ClearRageVortices();
             ClearTrarthus();
             ClearKineticAnomalies();
             while (somaticShells is { Count: > 0 }) RemoveSomaticShell(somaticShells[^1]);
@@ -1314,6 +1315,8 @@ public static partial class Game
                 ? WithResonanceHitLocked(Player, shot.SkillStats, rolled, shot.ResistanceMods, shot.Penetration.ResolveTarget(targetBlinded), at)
                 : (Packet: rolled, Mods: shot.ResistanceMods, Penetration: shot.Penetration.ResolveTarget(targetBlinded));
             rolled = resonance.Packet;
+            if (!shot.Spell && !shot.FromTrapOrMine)
+                TryConsumeHallowingFlameLocked(Player, target, ref rolled, at);
             bool projectileAttack = !shot.Spell
                 && (shot.ProjectileAttack ?? (shot.Effect < 0 || SkillsFor(Player).IsProjectile(shot.Effect)));
             int additionalTaken = projectileAttack ? EnsnaredProjectileAttackTaken(target, at) : 0;
@@ -1388,11 +1391,16 @@ public static partial class Game
             KillLootSupport.Read(shot.SkillStats).Record(target);
             // Soul Ascension: this player hit on a rare or unique enemy eats a soul (its own cooldown).
             SoulEaterHit(Player, target);
+            if (ownHit && !immune && shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage && target.Hostile)
+            {
+                TriggerGloveEnchantsOnHitLocked(Player, target, attack: !shot.Spell, critical, at);
+                TriggerItemElementalOnHitLocked(Player, target, attack: !shot.Spell, critical, at, melee: false);
+            }
             if (shot.WeaponAttack && shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage && target.Hostile)
             {
                 RecordWeaponContactLocked(Player, at, shot.SkeletonWeaponContactSource);
                 if (ownHit && !immune && shot.WeaponHitTriggers is { } weaponTriggers)
-                    ReleaseWeaponHitTriggers(Player, weaponTriggers, target, at);
+                    ReleaseWeaponHitTriggers(Player, weaponTriggers, target, at, critical);
                 if (ownHit && !immune && !string.IsNullOrEmpty(shot.WeaponClass))
                     RecordWeaponHitEventsLocked(Player, at, shot.OffHandWeapon ? AttackHand.Off : AttackHand.Main,
                         shot.WeaponClass, shot.WeaponLocal, critical);
@@ -1607,7 +1615,7 @@ public static partial class Game
             if (value.Kind == ProjectileEventKind.Spawn && p.Use.Payload is ProjectileOffense primary
                 && ((p.ParentId == 0 && (primary.ClientPredicted
                         || !primary.FromTotem && !primary.FromTrapOrMine
-                            && ClientDrawsPrimaryProjectile(false, SkillsFor(Player).EffectId(primary.Effect))))
+                            && ActionDrawsPrimaryProjectile(SkillsFor(Player).EffectId(primary.Effect), primary.PlayerAction)))
                     || (primary.ClientPredicted && p.Profile.HidePredictedVisual))) return;
             if (value.Kind == ProjectileEventKind.Spawn)
             {

@@ -71,7 +71,12 @@ public static partial class Game
                     or VoidShotEffect or TentacleSmashEffect or GlimpseOfEternityEffect or ElementalWardingEffect or FieryImpactEffect
                     or StalkingPustuleEffect
                     or DarktongueKissEffect or VoidGazeEffect or ShadeFormEffect or TriggeredIntimidatingCryEffect
-                || IsJudgementPayload(g.EffectId) || IsMoonbenderWarp(g) || IsConsecrateGrant(g) || TriggeredItemMinion(g) is not null)
+                || IsJudgementPayload(g.EffectId) || IsMoonbenderWarp(g) || IsConsecrateGrant(g) || TriggeredItemMinion(g) is not null
+                || IsGloveEnchantEffect(g.EffectId) || IsItemElementalTriggerEffect(g.EffectId)
+                || g.EffectId == FeastOfFleshEffect || IsItemWalkOrUtilityTriggerEffect(g.EffectId)
+                || IsDeepwaterItemSkillEffect(g.EffectId)
+                || IsCrucibleWeaponTriggerEffect(g.EffectId)
+                || g.EffectId is UniqueMirageWarriorsEffect or ManifestDancingDervishesEffect)
             && LeagueFor(player).Rules.AllowsGemEffect(g.EffectId)
             && (ItemEffectRules.Enabled && ItemEffectRules.Current.Marks(SkillsFor(player), g).Length != 0
                 || IsQueensHungerOffering(g) || IsMoonbenderGrant(g) || IsStormCascadeGrant(g) || IsConsecrateGrant(g)
@@ -92,6 +97,11 @@ public static partial class Game
                     or "SummonStoneGolem" or "Convocation" or BloodOfferingEffect or "EnduringCry" or "IntimidatingCry" or GuardianWeaponEffect
                 || TriggeredItemMinion(g) is not null
                 || g.EffectId is ShaperMemoryEffect or GluttonyOfElementsEffect or AfflictionEffect or RavenousEffect
+                    or PetrificationStatueEffect || IsCraftedAspectEffect(g.EffectId) || IsGloveEnchantEffect(g.EffectId)
+                    || IsItemElementalTriggerEffect(g.EffectId) || g.EffectId == FeastOfFleshEffect
+                    || IsItemWalkOrUtilityTriggerEffect(g.EffectId) || IsDeepwaterItemSkillEffect(g.EffectId)
+                    || IsCrucibleWeaponTriggerEffect(g.EffectId)
+                    || g.EffectId is UniqueMirageWarriorsEffect or ManifestDancingDervishesEffect
                 || IsSocketedFlameDashGrant(g)
                 || g.EffectId == QueensDemandEffect || IsJudgementPayload(g.EffectId)
                 || SummonData.Find(g.EffectId) is { Family: "DoedresEffigy" or ItemHarbingerFamily }
@@ -161,11 +171,13 @@ public static partial class Game
         var candidates = new List<GemSupports.Candidate>();
         foreach (var p in places.Where(p => p.ItemId == selected.Place.ItemId
             && GemSupports.LinkGroup(host, p.Socket) == group && GemRequirementsUnmetAt(player, p.Gem, requirements) is null))
-            if (ItemsFor(player).ByHash(p.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { } gem)
+            if (ItemsFor(player).ByHash(p.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { } gem
+                && LeagueFor(player).Rules.AllowsGemBase(type.Id))
             {
                 var variant = gem.Variant(p.Gem.GemVariant);
                 if (gem.IsSupport)
-                    foreach (int effect in new[] { variant.Effect, variant.Effect2 }.Where(e => e >= 0))
+                    foreach (int effect in new[] { variant.Effect, variant.Effect2 }
+                        .Where(e => e >= 0 && LeagueFor(player).Rules.AllowsGemEffect(SkillsFor(player).EffectId(e))))
                         candidates.Add(new(effect, EffectiveGemLevel(player, p.Gem, LocalBonus(p.Socket, p.Gem).Level),
                             Quality(p.Socket, p.Gem), p.Socket));
                 else if (variant.Effect2 >= 0
@@ -255,9 +267,12 @@ public static partial class Game
     {
         string name = string.IsNullOrEmpty(character) ? "Exile" : character;
         var catalog = league.HardMode ? HardModeItems : Items;
+        var skills = league.HardMode ? HardModeSkills : Skills;
         var gems = GemRequirementSnapshot.PlacesIn(equipment)
             .Where(p => catalog.ByHash(p.Gem.TypeHash) is not { } type ? !league.HardMode : league.Rules.AllowsGemBase(type.Id))
-            .SelectMany(p => catalog.GemEffects(p.Gem).Select(effect => (Place: p, Effect: effect))).ToList();
+            .SelectMany(p => catalog.GemEffects(p.Gem)
+                .Where(effect => league.Rules.AllowsGemEffect(skills.EffectId(effect)))
+                .Select(effect => (Place: p, Effect: effect))).ToList();
         var identities = new List<GemSkillIds.Gem>(gems.Count + worn.Count + granted.Count);
         identities.AddRange(gems.Select(g => new GemSkillIds.Gem(g.Place.ItemId, g.Place.Socket, g.Effect)));
         identities.AddRange(worn.Select(g => new GemSkillIds.Gem(g.Host, g.Socket, g.Effect, GemSkillIds.SourceKind.WornGrant)));
@@ -784,7 +799,8 @@ public static partial class Game
         return more;
     }
 
-    sealed record HallowingFlameEntry(Player Inflictor, double Until, double Pct, bool FromAscendancy);
+    const ushort HallowingFlameBuffRow = 2689;
+    sealed record HallowingFlameEntry(Player Inflictor, double Until, double Pct);
     static readonly RuleTable<SpawnedMonster, List<HallowingFlameEntry>> HallowingFlameStacks = new();
 
     static void SyncHallowingFlameFieldsLocked(SpawnedMonster m, List<HallowingFlameEntry> list, double now)
@@ -806,8 +822,25 @@ public static partial class Game
         m.HallowingFlamePct = maxPct;
     }
 
-    // Hallow Support & Guardian Marshal of Divinity: melee hits inflict Hallowing Flame; an attack (and for Marshal of
-    // Divinity, an allied/minion hit) against that enemy gains its share of physical damage as extra fire and removes it.
+    // Publishes the strongest remaining Hallowing Flame as the monster's debuff, or clears it once none is left.
+    static void PublishHallowingFlameBuffLocked(Player inflictor, SpawnedMonster m, double now)
+    {
+        if (m.ObjectId == 0) return;
+        if (m.HallowingFlameUntil <= now)
+        {
+            inflictor.Area.Buffs.Clear(m.ObjectId, HallowingFlameBuffRow, 0);
+            return;
+        }
+        inflictor.Area.Buffs.Set(m.ObjectId, BuffRows.Spec(HallowingFlameBuffRow, 0,
+            new Dictionary<uint, int>
+            {
+                [Stat.Of("self_attack_physical_damage_%_to_add_as_fire")] = (int)Math.Round(m.HallowingFlamePct),
+            }, m.HallowingFlameUntil - now));
+    }
+
+    // Hallow Support & Guardian Marshal of Divinity: melee hits inflict Hallowing Flame; an attack by another attacker
+    // (another player or a minion) against that enemy gains its share of physical damage as extra fire and removes it.
+    // The inflictor's own attacks never consume its flames.
     public static void HallowOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now) =>
         HallowOnMeleeHit(player, m, skill, now, null);
 
@@ -837,34 +870,25 @@ public static partial class Game
             owned++;
             if (earliestIdx < 0 || list[i].Until < list[earliestIdx].Until) earliestIdx = i;
         }
-        var entry = new HallowingFlameEntry(player, until, pct, FromAscendancy: !fromSupport);
+        var entry = new HallowingFlameEntry(player, until, pct);
         if (owned >= cap && earliestIdx >= 0) list[earliestIdx] = entry;
         else list.Add(entry);
         SyncHallowingFlameFieldsLocked(m, list, now);
+        PublishHallowingFlameBuffLocked(player, m, now);
     }
 
     /// <summary>Consumes one eligible Hallowing Flame debuff on <paramref name="m"/> for an attack by
-    /// <paramref name="attackingPlayer"/> (or a minion when <paramref name="isMinion"/> is true). Returns the physical
-    /// as extra fire percentage, or 0 if none eligible.</summary>
+    /// <paramref name="attackingPlayer"/> (or one of its minions when <paramref name="isMinion"/> is true). Returns the
+    /// physical as extra fire percentage, or 0 if none is eligible.</summary>
     public static double ConsumeHallowingFlamePctLocked(SpawnedMonster m, Player? attackingPlayer, bool isMinion, double now)
     {
-        if (!HallowingFlameStacks.TryGetValue(m, out var list))
-        {
-            if (m.HallowingFlameUntil > now && m.HallowingFlamePct > 0)
-            {
-                double pct = m.HallowingFlamePct;
-                m.HallowingFlameUntil = 0;
-                return pct;
-            }
-            return 0;
-        }
+        if (m.Invulnerable || !HallowingFlameStacks.TryGetValue(m, out var list)) return 0;
         list.RemoveAll(e => e.Until <= now);
         int bestIdx = -1;
         for (int i = 0; i < list.Count; i++)
         {
             var e = list[i];
-            bool ally = isMinion || !ReferenceEquals(e.Inflictor, attackingPlayer);
-            if (!ally && e.FromAscendancy) continue;
+            if (!isMinion && ReferenceEquals(e.Inflictor, attackingPlayer)) continue;
             if (bestIdx < 0 || e.Pct > list[bestIdx].Pct || (e.Pct == list[bestIdx].Pct && e.Until < list[bestIdx].Until))
                 bestIdx = i;
         }
@@ -876,12 +900,23 @@ public static partial class Game
         var chosen = list[bestIdx];
         list.RemoveAt(bestIdx);
         SyncHallowingFlameFieldsLocked(m, list, now);
-        if (isMinion || !ReferenceEquals(chosen.Inflictor, attackingPlayer))
-        {
-            chosen.Inflictor.RecentEvents.RecordAmount(HallowingFlameConsumedEvent, now);
-            MarkPlayerStats(chosen.Inflictor, PlayerStatStep.Sources);
-        }
+        PublishHallowingFlameBuffLocked(chosen.Inflictor, m, now);
+        chosen.Inflictor.RecentEvents.RecordAmount(HallowingFlameConsumedEvent, now);
+        MarkPlayerStats(chosen.Inflictor, PlayerStatStep.Sources);
         return chosen.Pct;
+    }
+
+    /// <summary>Adds the consumed Hallowing Flame's share of <paramref name="rolled"/>'s physical damage as extra fire.</summary>
+    internal static bool TryConsumeHallowingFlameLocked(Player attacker, SpawnedMonster m,
+        ref DamagePacket rolled, double now, bool isMinion = false)
+    {
+        if (m.HallowingFlameUntil <= now) return false;
+        if (rolled[DamageType.Physical].Min is not (> 0 and var flamePhys)) return false;
+        double pct = ConsumeHallowingFlamePctLocked(m, attacker, isMinion, now);
+        if (pct <= 0) return false;
+        double flameFire = flamePhys * pct / 100.0;
+        rolled = rolled.Add(DamageType.Fire, new(flameFire, flameFire));
+        return true;
     }
 
     // Excommunicate Support: melee hits excommunicate the enemy for its listed duration; an excommunicated monster's
@@ -1366,7 +1401,7 @@ public static partial class Game
             raw = raw.Scale(Math.Max(0, 1 + (long)traumaMeleeMore * traumaStacks / 100d));
         if (!attack && !secondary && gem.Stats.GetValueOrDefault(Stat.SpellBaseFireDamagePctMaximumLife) is int lifePct and > 0)
         {
-            uint life = skills.EffectId(gem.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect
+            uint life = skills.EffectId(gem.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect or BodyswapTriggeredEffect
                 ? projectileTotemLife ?? (placed.Trap || placed.Mine ? 1u : player.PlayerMaxLife)
                 : player.PlayerMaxLife;
             double fire = (long)life * lifePct / 100d;

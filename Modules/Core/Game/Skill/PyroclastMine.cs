@@ -86,6 +86,7 @@ public static partial class Game
             {
                 if (area.Monsters.GetValueOrDefault(id.Value) is not { } target) return;
                 EnemyMineAuraRecipients.GetOrCreateValue(target)[mine.Id] = aura!;
+                if (exposure < 0) PresentElementExposureLocked(area, id.Value, target, 0, area.Time);
                 if (doubleDamage > 0)
                     area.Buffs.Keep(id.Value, new(HighImpactMineBuff, mine.Id, 0x4000, Values: [(uint)doubleDamage]));
             },
@@ -101,9 +102,14 @@ public static partial class Game
         if (area.Monsters.GetValueOrDefault(id.Value) is { } target
             && EnemyMineAuraRecipients.TryGetValue(target, out var sources))
         {
-            if (sources.Remove(mineId, out var aura) && aura.DoubleDamage > 0)
-                area.Buffs.Clear(id.Value, HighImpactMineBuff, mineId);
-            if (sources.Count == 0) EnemyMineAuraRecipients.Remove(target);
+            if (sources.Remove(mineId, out var aura))
+            {
+                if (aura.DoubleDamage > 0)
+                    area.Buffs.Clear(id.Value, HighImpactMineBuff, mineId);
+                if (sources.Count == 0) EnemyMineAuraRecipients.Remove(target);
+                if (aura.Exposure < 0) PresentElementExposureLocked(area, id.Value, target, 0, area.Time);
+            }
+            else if (sources.Count == 0) EnemyMineAuraRecipients.Remove(target);
         }
     }
 

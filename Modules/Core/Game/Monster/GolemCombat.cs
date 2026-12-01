@@ -998,12 +998,8 @@ public static partial class Game
         var hitPacket = MinionHitAgainst(a, profile, target, now);
         var rolled = GolemRollHit(hitPacket.Scale(factor), effects, a.Attack.Spell, AreaRng(player),
             fullLife, SkeletonWeaponTripleDamage(player, g, a, now), extraDoubleDamage);
-        if (!a.Attack.Spell && !a.Attack.Secondary && rolled[DamageType.Physical].Min is > 0 and var flamePhys
-            && ConsumeHallowingFlamePctLocked(target, player, isMinion: true, now) is > 0 and var flamePct)
-        {
-            double flameFire = flamePhys * flamePct / 100.0;
-            rolled = rolled.Add(DamageType.Fire, new(flameFire, flameFire));
-        }
+        if (!a.Attack.Spell && !a.Attack.Secondary)
+            TryConsumeHallowingFlameLocked(player, target, ref rolled, now, isMinion: true);
         if (fireOnlySplash) rolled = DamagePacket.Empty.Add(DamageType.Fire, rolled[DamageType.Fire]);
         bool ignoreElemental = g.Shield > 0
             && g.Monster.Mods.Effects[Stat.HitsIgnoreEnemyElementalResistancesWhileHasEnergyShield] != 0;
@@ -1429,11 +1425,28 @@ public static partial class Game
                     }
                     continue;
                 }
-                if (hazard.Wither && now >= hazard.Carry.GetValueOrDefault(id, double.NegativeInfinity))
+                if (hazard.Wither)
                 {
-                    ApplyWitherStacksLocked(m, 1, 4,
-                        key => key == Stat.WitheredEffectPlusPct ? GolemStat(g.Own, Stat.MinionWitheredEffectPlusPct) : 0, now);
-                    hazard.Carry[id] = now + .3;
+                    if (elapsed > 0 && m.Withered.Count > 0)
+                    {
+                        int expirePct = g.Abilities.FirstOrDefault(a => a.Effect == hazard.Effect) is { } maelstrom
+                            ? GolemStat(maelstrom.Stats, Stat.WitherExpireSpeedPlusPct) : -100;
+                        double pauseSeconds = elapsed * Math.Clamp(-expirePct / 100.0, 0, 1);
+                        if (pauseSeconds > 0)
+                        {
+                            for (int wi = 0; wi < m.Withered.Count; wi++)
+                            {
+                                var (until, pct, owner) = m.Withered[wi];
+                                if (until > from) m.Withered[wi] = (until + pauseSeconds, pct, owner);
+                            }
+                        }
+                    }
+                    if (now >= hazard.Carry.GetValueOrDefault(id, double.NegativeInfinity))
+                    {
+                        ApplyWitherStacksLocked(m, 1, 4,
+                            key => key == Stat.WitheredEffectPlusPct ? GolemStat(g.Own, Stat.MinionWitheredEffectPlusPct) : 0, now);
+                        hazard.Carry[id] = now + .3;
+                    }
                 }
                 bool elemental = DamageTypes.IsElemental(hazard.Type), chaos = hazard.Type == DamageType.Chaos;
                 double taken = Taken();
