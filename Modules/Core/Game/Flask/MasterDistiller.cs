@@ -45,6 +45,18 @@ public static partial class Game
         return merged;
     }
 
+    internal static Dictionary<uint, int> WithDefaultAttackDamageBonuses(IReadOnlyDictionary<uint, int> playerStats,
+        long exertedIncreased, int physicalAsChaosPct)
+    {
+        var updated = new Dictionary<uint, int>(playerStats);
+        if (exertedIncreased != 0)
+            updated[Stat.DamagePlusPct] = ActorScale.Saturate((long)playerStats.GetValueOrDefault(Stat.DamagePlusPct) + exertedIncreased);
+        if (physicalAsChaosPct != 0)
+            updated[Stat.PhysicalDamagePctToAddAsChaos] = ActorScale.Add(Stat.PhysicalDamagePctToAddAsChaos,
+                playerStats.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsChaos), physicalAsChaosPct);
+        return updated;
+    }
+
     internal static void AddMasterDistillerStats(IDictionary<uint, int> stats, MasterDistillerBonus bonus)
     {
         if (bonus.ElementalPenetrationPct != 0)

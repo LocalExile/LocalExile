@@ -247,6 +247,48 @@ public sealed class MasterDistillerTests
         finally { Game.AreaUpdateContext.Value = previous; }
     }
 
+    internal static void Master_distiller_stacks_phys_as_chaos_with_existing_character_gain_on_default_and_ranged_attacks()
+    {
+        var clock = new TestClock { At = 10 };
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        var player = fixture.Player;
+        player.ProjectileRuntimeState = fixture.Session;
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        using var statSub = GameEvents.PlayerStatSources.Add("Game", (owner, stats) =>
+            !ReferenceEquals(owner, player) ? stats : new Dictionary<uint, int>(stats)
+            {
+                [Stat.PhysicalDamagePctToAddAsChaos] = 15,
+            });
+        try
+        {
+            var items = Game.ItemsOf(player);
+            foreach (var w in items.Items(PlayerInventories.Weapon1).ToArray())
+                items.Remove(PlayerInventories.Weapon1, w.Id);
+            var bowType = Program.Items.Find("Short Bow")!;
+            items.Add(PlayerInventories.Weapon1, 0, 0, ItemCatalog.Create(bowType));
+            Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+            Game.RecomputePoolsAndSpeed(player);
+
+            var baseCharacter = Game.CharacterPlayerStats(player);
+            var meleeStats = Game.WithDefaultAttackDamageBonuses(baseCharacter, 0, 37);
+            var own = new Dictionary<uint, int>();
+            Game.AddMasterDistillerStats(own, new(25, 250, 37));
+            var meleeConversion = DamageStats.Conversion(meleeStats, own.Select(kv => (kv.Key, kv.Value)), Program.Stats, attack: true);
+            Assert.Equal(52, meleeConversion.GainPercent(DamageType.Physical, DamageType.Chaos));
+
+            var baselineShot = (ProjectileOffense)Game.CaptureOrdinaryRangedProjectile(player, fixture.Session,
+                (120, 100), OrdinaryRangedAttack.Arrow, 1, new SkillCriticalRoll(0), null).Payload!;
+            var distilledShot = (ProjectileOffense)Game.CaptureOrdinaryRangedProjectile(player, fixture.Session,
+                (120, 100), OrdinaryRangedAttack.Arrow, 1, new SkillCriticalRoll(0), null,
+                new Game.MasterDistillerBonus(25, 250, 37)).Payload!;
+            Assert.True(baselineShot.Hit[DamageType.Chaos].Min > 0);
+            Assert.True(distilledShot.Hit[DamageType.Chaos].Min > baselineShot.Hit[DamageType.Chaos].Min * 3,
+                $"Expected distilled chaos ({distilledShot.Hit[DamageType.Chaos].Min}) > 3x baseline ({baselineShot.Hit[DamageType.Chaos].Min})");
+        }
+        finally { Game.AreaUpdateContext.Value = previous; }
+    }
+
     static SpawnedMonster SpawnTarget(Player player, uint id, (int X, int Y) at)
     {
         var monster = new SpawnedMonster("distiller target", new(at.X, at.Y, 0), 0, 0, 1_000_000)

@@ -79,14 +79,17 @@ public static partial class Game
             : HandAttackCriticalChance(player, hand, character, 0, extraIncreasedCrit: distiller.CriticalChancePct);
         var ownStats = SkillsFor(player).EffectStats(effect, 1).ToDictionary(s => s.Item1, s => s.Item2);
         if (distiller.Any) AddMasterDistillerStats(ownStats, distiller);
+        var shotCharacter = distiller.PhysicalAsChaosPct != 0
+            ? WithDefaultAttackDamageBonuses(character, 0, distiller.PhysicalAsChaosPct)
+            : character;
         var impale = WeaponImpaleRules(character, Stats, attack: true, ownStats, sourceWeapon);
-        var captured = OrdinaryRangedShot.Capture(sourceWeapon, character, ownStats, Stats,
+        var captured = OrdinaryRangedShot.Capture(sourceWeapon, shotCharacter, ownStats, Stats,
             handAccuracy, criticalChance, player.Pools.CriticalStrikeMultiplier, impale.Base);
         bool wand = projectileId == OrdinaryRangedAttack.Wand;
         long additionalBlindedIncreased = PlayerHitDamage.VsBlindedDamageStat is var blindedDamageKey
             ? character.GetValueOrDefault(blindedDamageKey) : 0;
         var blindedCapture = additionalBlindedIncreased == 0 ? null
-            : OrdinaryRangedShot.Capture(sourceWeapon, character, ownStats, Stats,
+            : OrdinaryRangedShot.Capture(sourceWeapon, shotCharacter, ownStats, Stats,
                 handAccuracy, criticalChance, player.Pools.CriticalStrikeMultiplier, impale.Base,
                 additionalBlindedIncreased);
         if (Get(Stat.KeystoneLightningPurist) != 0)
@@ -96,15 +99,8 @@ public static partial class Game
                 blindedCapture = blindedCapture with { Hit = ApplyRoilingTempest(blindedCapture.Hit, Get) };
         }
         var raw = SupportedAttackDamage.Raw(sourceWeapon, Get, new(handAccuracy));
-        var ailmentStats = distiller.PhysicalAsChaosPct != 0
-            ? new Dictionary<uint, int>(character)
-            {
-                [Stat.PhysicalDamagePctToAddAsChaos] = ActorScale.Add(Stat.PhysicalDamagePctToAddAsChaos,
-                    character.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsChaos), distiller.PhysicalAsChaosPct)
-            }
-            : character;
         var conversion = SupportedAttackDamage.WithWeaponGains(
-            DamageStats.Conversion(ailmentStats, Stats, attack: true), sourceWeapon, Get);
+            DamageStats.Conversion(shotCharacter, Stats, attack: true), sourceWeapon, Get);
         var ailmentContext = new AilmentPanelStats.Context("main_hand", Spell: false) { WeaponStats = sourceWeapon.LocalSources };
         var ailmentRows = AilmentPanelStats.Compute(ailmentContext, raw, conversion, Get);
         var blindedRows = blindedCapture is null ? null
