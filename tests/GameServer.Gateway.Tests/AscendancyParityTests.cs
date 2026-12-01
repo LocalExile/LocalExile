@@ -293,7 +293,7 @@ public sealed class AscendancyParityTests
             Assert.Equal(2 * Game.SpiritInfusionEsDelayPerStack,
                 Game.CharacterStatSources(player).Stats[Stat.EnergyShieldDelayMinusPct]);
 
-            // 7. Elementalist: Liege of the Primordial (ReviveAt = now + 4.0 when enemy kills Golem).
+            // 7. Elementalist: Liege of the Primordial (an enemy-killed Golem is resummoned after 4 s; without it, it stays dead).
             {
                 var elemClock = new TestClock { At = 130 };
                 using var elemFixture = new TriggeredSummonTests.Fixture(elemClock);
@@ -314,6 +314,22 @@ public sealed class AscendancyParityTests
                     Assert.True(Game.GolemTakeHitLocked(elemPlayer, golem, golemKiller.ObjectId, golemKiller, lethalHit, elemClock.At));
                     Assert.True(golem.Monster.Dead);
                     Assert.Equal(elemClock.At + 4.0, golem.ReviveAt, 6);
+                    elemPlayer.Golems.Restored = true;
+                    elemClock.At += 4.0;
+                    await Game.GolemsTick(elemPlayer, elemClock.At);
+                    var resummoned = Assert.Single(elemPlayer.Golems.All.Values);
+                    Assert.False(resummoned.Monster.Dead);
+                    Assert.NotSame(golem, resummoned);
+
+                    // As in the game, without the node a golem killed by an enemy stays dead and leaves the roster.
+                    SetAscendancy(elemPlayer, 1, "Elementalist");
+                    _ = Game.CharacterStatSources(elemPlayer);
+                    Assert.True(Game.GolemTakeHitLocked(elemPlayer, resummoned, golemKiller.ObjectId, golemKiller, lethalHit, elemClock.At));
+                    Assert.True(resummoned.Monster.Dead);
+                    Assert.False(double.IsFinite(resummoned.ReviveAt));
+                    elemClock.At += 10.0;
+                    await Game.GolemsTick(elemPlayer, elemClock.At);
+                    Assert.Empty(elemPlayer.Golems.All);
                 }
                 finally
                 {
