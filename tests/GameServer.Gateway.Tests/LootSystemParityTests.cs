@@ -473,12 +473,28 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
             Assert.InRange((double)partyDiv / soloDiv, 0.85, 1.15);
             Assert.InRange((double)partyCarto / soloCarto, 0.85, 1.15);
 
-            // Armourer's Strongbox with additional unique mod must drop ONLY armour uniques.
+            // Armourer's Strongbox with additional unique mod must drop ONLY armour uniques; Mirrored Strongbox keeps
+            // originals unmirrored and marks only copies Mirrored; Jeweller's Strongbox includes Belts; Legion Essences
+            // at L83 retire Whispering..Wailing; ModStacks drops MaxStack==1 Timeless Emblems cleanly.
             var armourClasses = new HashSet<string> { "Body Armour", "Helmet", "Gloves", "Boots", "Shield" };
             var armourBox = StrongboxLoot.Roll(f.Player, armourer, s => s == "chest_drop_additional_number_of_uniques_of_drop_pool_types" ? 5 : 0, 83, plainMap, rng);
             var rolledUniques = armourBox.Where(d => d.Item.Rarity == ItemRarity.Unique).ToList();
             Assert.True(rolledUniques.Count >= 5);
             Assert.All(rolledUniques, d => Assert.Contains(d.Type.Class, armourClasses));
+            var mirroredBox = StrongboxLoot.Roll(f.Player, armourer, s => s == "dropped_items_are_duplicated" ? 1 : 0, 83, plainMap, rng);
+            Assert.True(mirroredBox.Count >= 2 && mirroredBox.Any(d => !d.Item.Mirrored) && mirroredBox.Any(d => d.Item.Mirrored));
+            var jeweller = StrongboxCatalog.All.First(b => b.Kind == StrongboxCatalog.Contents.Jewellery);
+            var jewellerDrops = Enumerable.Range(0, 60).SelectMany(_ => StrongboxLoot.Roll(f.Player, jeweller, _ => 0, 83, plainMap, rng)).ToList();
+            Assert.Contains(jewellerDrops, d => d.Type.Class == "Belt");
+            var t16Essences = LegionRewards.Pool(Program.Items, 10, 83)!;
+            Assert.NotEmpty(t16Essences);
+            Assert.DoesNotContain(t16Essences, e => e.Name.StartsWith("Whispering ", StringComparison.Ordinal)
+                || e.Name.StartsWith("Muttering ", StringComparison.Ordinal)
+                || e.Name.StartsWith("Weeping ", StringComparison.Ordinal)
+                || e.Name.StartsWith("Wailing ", StringComparison.Ordinal));
+            var emblemRoll = new DropRoll(f.Player, new("Legion", "Legion", 83, MonsterRarity.Rare, 0, 0));
+            emblemRoll.Stacks.Add(("Metadata/Items/MapFragments/CurrencyLegionFragmentKarui", 2));
+            Assert.Equal(2, Game.ModStacks(f.Player, emblemRoll).Count());
 
             // 3. Simulacrum Mirror Rewards parity: Map rewards (kind=3) drop reliably, no retired Incubators on Legion (kind=22), no multi-stack Divine/Mirror.
             var simMaps = DeliriumModule.RollMirrorRewards(f.Player, 83, [3], [50], 0);

@@ -151,7 +151,7 @@ public static class RitualFavours
                 int price = PriceWithModifiers(rng.Next(6500, 11500), state, isReroll, rng);
                 candidates.Add((ItemCatalog.Create(kingType), price, price, RitualWire.FlagNormal, null));
             }
-            if (RollOmen(catalog, rng) is { } omenItem)
+            if (RollOmen(drops, catalog, state.Level, rng) is { } omenItem)
             {
                 int price = PriceWithModifiers(rng.Next(1600, 4800), state, isReroll, rng);
                 candidates.Add((omenItem, price, price, RitualWire.FlagNormal, null));
@@ -309,7 +309,7 @@ public static class RitualFavours
         if (roll < 38) return RollCurrency(catalog, state, level, rng, bonusStack: false);
         if (roll < 50 && level >= 68 && RitualTables.RitualOmens.Count > 0)
         {
-            if (RollOmen(catalog, rng) is { } omen) return (omen, rng.Next(1400, 4600));
+            if (RollOmen(drops, catalog, level, rng) is { } omen) return (omen, rng.Next(1400, 4600));
         }
         if (roll < 60 && level >= 68 && RitualTables.RitualArmours.Count > 0)
         {
@@ -357,8 +357,9 @@ public static class RitualFavours
         return (item, Math.Max(200, count * chosen.UnitPrice));
     }
 
-    static Item? RollOmen(ItemCatalog catalog, Random rng)
+    static Item? RollOmen(ItemDrops drops, ItemCatalog catalog, int level, Random rng)
     {
+        if (drops.RewardPoolDrop("ritual_omens", level, rng) is { } weighted) return weighted.Item;
         if (RitualTables.RitualOmens.Count == 0) return null;
         string id = RitualTables.RitualOmens[rng.Next(RitualTables.RitualOmens.Count)];
         return catalog.Find(id) is { Supported: true } t ? ItemCatalog.Create(t) : null;

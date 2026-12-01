@@ -159,12 +159,12 @@ static class LegionRewards
                 return RareFossils.Any(f => t.Id.EndsWith("CurrencyDelveCrafting" + f, StringComparison.Ordinal)) ? RareFossilWeight
                     : UncommonFossils.Any(f => t.Id.EndsWith("CurrencyDelveCrafting" + f, StringComparison.Ordinal)) ? UncommonFossilWeight : CommonFossilWeight;
             case "essences":
-                if (t.Name.StartsWith("Shrieking ", StringComparison.Ordinal)) return 4;
-                if (t.Name.StartsWith("Screaming ", StringComparison.Ordinal)) return 12;
-                if (t.Name.StartsWith("Wailing ", StringComparison.Ordinal)) return 22;
-                if (t.Name.StartsWith("Weeping ", StringComparison.Ordinal)) return 30;
-                if (t.Name.StartsWith("Muttering ", StringComparison.Ordinal)) return 35;
-                return 40;
+                if (t.Name.StartsWith("Shrieking ", StringComparison.Ordinal)) return 32;
+                if (t.Name.StartsWith("Screaming ", StringComparison.Ordinal)) return 68;
+                if (t.Name.StartsWith("Wailing ", StringComparison.Ordinal)) return 55;
+                if (t.Name.StartsWith("Weeping ", StringComparison.Ordinal)) return 45;
+                if (t.Name.StartsWith("Muttering ", StringComparison.Ordinal)) return 40;
+                return 35;
             default: return 1;
         }
     }
@@ -182,8 +182,22 @@ static class LegionRewards
             if (t.Name.StartsWith("Shrieking ", StringComparison.Ordinal)) return Math.Max(level, 68);
             if (t.Name.StartsWith("Screaming ", StringComparison.Ordinal)) return Math.Max(level, 48);
             if (t.Name.StartsWith("Wailing ", StringComparison.Ordinal)) return Math.Max(level, 30);
+            if (t.Name.StartsWith("Weeping ", StringComparison.Ordinal)) return Math.Max(level, 18);
+            if (t.Name.StartsWith("Muttering ", StringComparison.Ordinal)) return Math.Max(level, 8);
         }
         return level;
+    }
+
+    // Retail Essence tier retirement: obsolete low tiers stop dropping once area level outgrows them (maps L68+ drop
+    // only Screaming and Shrieking Essences, never Whispering/Muttering/Weeping/Wailing).
+    static int MaxLevelFor(string kind, ItemCatalog.BaseType t)
+    {
+        if (kind != "essences") return int.MaxValue;
+        if (t.Name.StartsWith("Whispering ", StringComparison.Ordinal)) return 19;
+        if (t.Name.StartsWith("Muttering ", StringComparison.Ordinal)) return 39;
+        if (t.Name.StartsWith("Weeping ", StringComparison.Ordinal)) return 55;
+        if (t.Name.StartsWith("Wailing ", StringComparison.Ordinal)) return 67;
+        return int.MaxValue;
     }
 
     static bool AllowsStack(string kind, ItemCatalog.BaseType t) => kind switch
@@ -199,10 +213,10 @@ static class LegionRewards
     /// <summary>The catalog's items of each kind picked from the catalog (not a container roll), built once per catalog, sorted by effective min drop level.</summary>
     sealed class Pools
     {
-        readonly Dictionary<string, (ItemCatalog.BaseType Type, int MinLevel)[]> byKind = [];
+        readonly Dictionary<string, (ItemCatalog.BaseType Type, int MinLevel, int MaxLevel)[]> byKind = [];
         IReadOnlySet<int>? gems;
 
-        public (ItemCatalog.BaseType Type, int MinLevel)[] Of(ItemCatalog catalog, string kind)
+        public (ItemCatalog.BaseType Type, int MinLevel, int MaxLevel)[] Of(ItemCatalog catalog, string kind)
         {
             lock (byKind)
             {
@@ -210,7 +224,7 @@ static class LegionRewards
                 var gemRows = kind == "gems" ? gems ??= GemSources.DropPool(catalog) : null;
                 return byKind[kind] = [.. catalog.All
                     .Where(t => t.Supported && t.DropLevel >= 0 && !t.Components.Contains("Quest") && Eligible(kind, t, gemRows))
-                    .Select(t => (Type: t, MinLevel: MinLevelFor(kind, t)))
+                    .Select(t => (Type: t, MinLevel: MinLevelFor(kind, t), MaxLevel: MaxLevelFor(kind, t)))
                     .OrderBy(x => x.MinLevel)];
             }
         }
@@ -284,7 +298,7 @@ static class LegionRewards
     internal static IReadOnlyList<ItemCatalog.BaseType>? Pool(ItemCatalog catalog, int row, int level)
     {
         string kind = Kinds.GetValueOrDefault(row, "generic");
-        return PoolKinds.Contains(kind) ? [.. PoolsOf.GetValue(catalog, _ => new Pools()).Of(catalog, kind).Where(x => x.MinLevel <= level).Select(x => x.Type)] : null;
+        return PoolKinds.Contains(kind) ? [.. PoolsOf.GetValue(catalog, _ => new Pools()).Of(catalog, kind).Where(x => x.MinLevel <= level && level <= x.MaxLevel).Select(x => x.Type)] : null;
     }
 
     /// <summary>The Harbinger pool's weight of an item (the Mirror Shard's is the smallest).</summary>
@@ -563,10 +577,11 @@ static class LegionRewards
                 return;
         }
         // The classes picked from the catalog's own list (cached per catalog, sorted by effective drop level).
-        var pool = PoolsOf.GetValue(catalog, _ => new Pools()).Of(catalog, kind);
-        int eligible = 0;
-        while (eligible < pool.Length && pool[eligible].MinLevel <= level) eligible++;
-        if (eligible == 0)
+        var rawPool = PoolsOf.GetValue(catalog, _ => new Pools()).Of(catalog, kind);
+        var active = new List<(ItemCatalog.BaseType Type, int MinLevel, int MaxLevel)>(rawPool.Length);
+        for (int i = 0; i < rawPool.Length && rawPool[i].MinLevel <= level; i++)
+            if (level <= rawPool[i].MaxLevel) active.Add(rawPool[i]);
+        if (active.Count == 0)
         {
             if (!warned) { warned = true; Console.Error.WriteLine($"legion reward '{kind}' has no items in the catalog: generic drops instead"); }
             made.AddRange(Items(drops.Container(level, count, 0, rng)));
@@ -576,10 +591,10 @@ static class LegionRewards
         {
             if (kind == "gems")
             {
-                RollGem(catalog, made, stacks, pool, eligible, level, rng);
+                RollGem(catalog, made, stacks, active, level, rng);
                 continue;
             }
-            var type = PickFromPool(kind, pool, eligible, rng);
+            var type = PickFromPool(kind, active, rng);
             if (kind == "abyss")
             {
                 made.Add(RollAbyssItem(catalog, rolls, type, level, league.HardMode, rng));
@@ -591,14 +606,14 @@ static class LegionRewards
         }
     }
 
-    static ItemCatalog.BaseType PickFromPool(string kind, (ItemCatalog.BaseType Type, int MinLevel)[] pool, int eligible, Random rng)
+    static ItemCatalog.BaseType PickFromPool(string kind, List<(ItemCatalog.BaseType Type, int MinLevel, int MaxLevel)> pool, Random rng)
     {
-        if (!Weighted(kind)) return pool[rng.Next(eligible)].Type;
+        if (!Weighted(kind)) return pool[rng.Next(pool.Count)].Type;
         int total = 0;
-        for (int k = 0; k < eligible; k++) total += Weight(kind, pool[k].Type);
+        for (int k = 0; k < pool.Count; k++) total += Weight(kind, pool[k].Type);
         int pick = rng.Next(Math.Max(1, total));
         var chosen = pool[0].Type;
-        for (int k = 0; k < eligible; k++)
+        for (int k = 0; k < pool.Count; k++)
         {
             chosen = pool[k].Type;
             if ((pick -= Weight(kind, chosen)) < 0) break;
@@ -608,7 +623,7 @@ static class LegionRewards
 
     /// <summary>Legion Gem reward: Superior quality gems (5-20%), occasional Vaal skill gems (corrupted), and occasional Gemcutter's Prism.</summary>
     static void RollGem(ItemCatalog catalog, List<Item> made, List<(string Item, int Count)> stacks,
-        (ItemCatalog.BaseType Type, int MinLevel)[] pool, int eligible, int level, Random rng)
+        List<(ItemCatalog.BaseType Type, int MinLevel, int MaxLevel)> pool, int level, Random rng)
     {
         if (level >= 35 && rng.Next(100) < 15 && catalog.Find(GemcuttersPrism) is { Supported: true })
         {
@@ -620,11 +635,11 @@ static class LegionRewards
         if (wantVaal)
         {
             var vaals = new List<ItemCatalog.BaseType>();
-            for (int k = 0; k < eligible; k++)
+            for (int k = 0; k < pool.Count; k++)
                 if (pool[k].Type.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)) vaals.Add(pool[k].Type);
             if (vaals.Count > 0) picked = vaals[rng.Next(vaals.Count)];
         }
-        picked ??= pool[rng.Next(eligible)].Type;
+        picked ??= pool[rng.Next(pool.Count)].Type;
         bool isVaal = picked.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal);
         byte quality = (byte)rng.Next(5, 21);
         made.Add(ItemCatalog.Create(picked) with { ItemLevel = (byte)level, Quality = quality, Corrupted = isVaal });

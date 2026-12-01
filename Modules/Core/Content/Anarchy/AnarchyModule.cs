@@ -259,7 +259,8 @@ public sealed class AnarchyModule : IModule
         var drops = global::Game.DropsFor(player);
         for (int i = 0; i < currencies; i++)
             if (drops.CurrencyDrop(roll.Monster.Level, rng, excludeScrolls: true) is { } cur) roll.Items.Add(cur.Type.Id);
-        if (S(Stat.MapRogueExileDropSkillGemWithQuality) > 0) roll.Items.Add("Metadata/Items/Currency/CurrencyGemQuality");
+        if (S(Stat.MapRogueExileDropSkillGemWithQuality) > 0 && drops.GemDrop(roll.Monster.Level, rng) is { } qualityGem)
+            roll.Made.Add(qualityGem.Item with { Quality = (byte)rng.Next(5, 21) });
         // Rogue Trader's special reward and the Exceptional exile's (what they are is not in the tables): richer drops.
         if (exile.Special) roll.Rarity *= 2;
         if (exile.Exceptional) { roll.Quantity *= 2; roll.Rarity *= 2; }
@@ -276,8 +277,12 @@ public sealed class AnarchyModule : IModule
             roll.Changes.Add((d, _) => Modifiable(d) ? [d, d with { Item = d.Item with { Mirrored = true } }] : [d]);
     }
 
-    // An item a currency could change: not a stack (currency, fragments, gold), not already mirrored.
-    static bool Modifiable(ItemDrops.Drop d) => !d.Type.Stackable && d.Type.Class != ItemDrops.GoldClass && !d.Item.Mirrored;
+    // An item a currency/exile modifier can corrupt or mirror: excludes stacks, gold, mirrored, flasks (Charges),
+    // quest items, unmodifiable bases, charts, and blueprints (matching Game.CorruptDrops).
+    static bool Modifiable(ItemDrops.Drop d) =>
+        !d.Type.Stackable && !d.Type.Unmodifiable && d.Type.Class != ItemDrops.GoldClass && !d.Item.Mirrored && !d.Item.Vestigial
+        && !d.Type.Components.Contains("Charges") && !d.Type.Components.Contains("Quest")
+        && !d.Type.Components.Contains("DeepwaterChart") && !d.Type.Components.Contains("HeistBlueprint");
 
     static ItemDrops.Drop FullyLinked(ItemDrops.Drop d) =>
         Modifiable(d) && d.Item.Sockets.Count > 1 ? d with { Item = d.Item with { Links = [(byte)d.Item.Sockets.Count] } } : d;

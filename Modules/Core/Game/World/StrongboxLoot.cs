@@ -22,7 +22,7 @@ public static class StrongboxLoot
     };
 
     static readonly HashSet<string> ArmourClasses = new(StringComparer.Ordinal) { "Body Armour", "Helmet", "Gloves", "Boots", "Shield" };
-    static readonly HashSet<string> JewelleryClasses = new(StringComparer.Ordinal) { "Ring", "Amulet" };
+    static readonly HashSet<string> JewelleryClasses = new(StringComparer.Ordinal) { "Ring", "Amulet", "Belt" };
 
     /// <summary>The scarab stats of the "of Scarabs" suffixes (chest_drop_additional_&lt;word&gt;_scarabs) and the
     /// BaseItemTypes family (Metadata/Items/Scarabs/Scarab&lt;family&gt;…) each names.</summary>
@@ -56,10 +56,23 @@ public static class StrongboxLoot
     /// <summary>A divination card's reward as world.db's divination_card_rewards gives it.</summary>
     public sealed record CardReward(string Card, string Kind, bool Corrupted);
 
-    static IReadOnlyList<CardReward> CardRewards() => GameData.Store is not { } store ? [] :
-        [.. store.LoadRows("divination_card_rewards", "card_id")
-            .Where(r => Convert.ToInt64(r["enabled"]) != 0)
-            .Select(r => new CardReward((string)r["card_id"]!, (string)r["reward_kind"]!, Convert.ToInt64(r["corrupted"]) != 0))];
+    static (object? Snapshot, IReadOnlyList<CardReward> Rows) _cardRewardsCache;
+
+    static IReadOnlyList<CardReward> CardRewards()
+    {
+        if (GameData.Store is not { } store) return [];
+        var snapshot = DropDataProvider.Default.Current;
+        var cached = _cardRewardsCache;
+        if (ReferenceEquals(cached.Snapshot, snapshot)) return cached.Rows;
+        CardReward[] loaded =
+        [
+            .. store.LoadRows("divination_card_rewards", "card_id")
+                .Where(r => Convert.ToInt64(r["enabled"]) != 0)
+                .Select(r => new CardReward((string)r["card_id"]!, (string)r["reward_kind"]!, Convert.ToInt64(r["corrupted"]) != 0)),
+        ];
+        _cardRewardsCache = (snapshot, loaded);
+        return loaded;
+    }
 
     /// <param name="corrupted">The box is corrupted (a Vaal Orb, <c>map_strongboxes_are_corrupted</c>): its non-stackable
     /// contents roll Vaal corruption outcomes (including white sockets, Vaal implicits, bricked rares with a 1/144
@@ -212,17 +225,14 @@ public static class StrongboxLoot
             for (int i = 0; i < result.Count; i++)
                 if (result[i].Type.MaxStack <= 1 && !result[i].Item.Corrupted)
                     result[i] = CorruptDrop(result[i], catalog, rolls, level, rng);
-        // Copies: "Contains Mirrored Items" (Kalandra) and the area's mirrored drops copy every item, mirrored where it
-        // can be; the atlas's duplication stats copy their kind.
+        // Copies: "Contains Mirrored Items" (Kalandra) drops each item alongside a mirrored copy (only the duplicate
+        // is marked Mirrored, keeping the original modifiable as in retail PoE); atlas duplication stats copy their kind.
         bool mirrored = boxStat("dropped_items_are_duplicated") != 0 || Stat("map_strongbox_items_dropped_are_mirrored") != 0;
         var copies = result.Where(d => mirrored
             || d.Type.Class == "StackableCurrency" && Stat("map_strongboxes_currency_is_duplicated") != 0
             || d.Type.Class is "Map" or "MapKey" && Stat("map_strongboxes_maps_are_duplicated") != 0
             || d.Type.Class == "DivinationCard" && Stat("map_strongboxes_divination_cards_are_duplicated") != 0
             || catalog.Gem(d.Type) is not null && Stat("map_strongboxes_gems_are_duplicated") != 0).ToList();
-        if (mirrored)
-            for (int i = 0; i < result.Count; i++)
-                if (result[i].Type.MaxStack <= 1) result[i] = result[i] with { Item = result[i].Item with { Mirrored = true } };
         result.AddRange(copies.Select(c => mirrored && c.Type.MaxStack <= 1 ? c with { Item = c.Item with { Mirrored = true } } : c));
         return result;
 

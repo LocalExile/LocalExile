@@ -1005,7 +1005,30 @@ public sealed partial class AbyssEncounter
         double leagueQty = Math.Max(0, LeagueFor(player).Rules.ItemDropMultiplier);
         int areaIir = MapModsOf(player)?.Rarity ?? 0;
         int want = Math.Max(1, (int)Math.Round((100 + AbyssTables.ChestQuantityPct) / 100.0 * areaQty * leagueQty));
-        var drops = DropsFor(player).Container(state.Level, want, AbyssTables.ChestRarityPct + areaIir, state.Random, t => JewelleryClasses.Contains(t.Class));
+        // Chests.dat carries 25,000% raw chest rarity; apply soft diminishing returns so Abyssal Troves drop abundant
+        // rare jewellery + elevated uniques (~10-15%) instead of turning 100% of every drop into uniques.
+        int effectiveChestIir = (int)Math.Round(AbyssTables.ChestRarityPct / (1.0 + AbyssTables.ChestRarityPct / 450.0)) + areaIir;
+        var drops = new List<ItemDrops.Drop>(want + 2);
+        var catalog = ItemsFor(player);
+        var rolls = RollsFor(player);
+        var abyssJewels = catalog.All.Where(t => t.Supported && t.Class == "AbyssJewel" && t.DropLevel <= state.Level).ToArray();
+        if (abyssJewels.Length > 0)
+        {
+            // Retail Abyssal Troves always drop 1-2 Abyss Eye Jewels (Magic or Rare, unidentified at area level).
+            int jewelCount = Math.Min(want, state.Random.Next(1, 3));
+            byte ilvl = (byte)Math.Clamp((int)state.Level, 1, 100);
+            for (int j = 0; j < jewelCount; j++)
+            {
+                var jt = abyssJewels[state.Random.Next(abyssJewels.Length)];
+                var jItem = ItemCatalog.Create(jt, random: state.Random) with { ItemLevel = ilvl };
+                var rarity = state.Random.Next(100) < 65 ? ItemRarity.Rare : ItemRarity.Magic;
+                jItem = rolls.Roll(jItem, rarity, state.Random) with { Identified = false };
+                drops.Add(new ItemDrops.Drop(jItem, jt));
+            }
+        }
+        int remaining = Math.Max(0, want - drops.Count);
+        if (remaining > 0)
+            drops.AddRange(DropsFor(player).Container(state.Level, remaining, effectiveChestIir, state.Random, t => JewelleryClasses.Contains(t.Class)));
         var layout = player.Layout;
         for (int i = 0; i < drops.Count; i++)
         {

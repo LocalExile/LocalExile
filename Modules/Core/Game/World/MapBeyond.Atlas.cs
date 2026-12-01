@@ -238,6 +238,10 @@ public static partial class MapBeyond
             + (isBoss ? AreaStat(player, Stat.MapBeyondBossTaintedCurrencyQuantityPlusPct) : 0);
         double taintedFactor = Math.Max(0, 100 + taintedInc) / 100.0;
         var items = ItemsFor(player);
+        var beyondDrops = DropsFor(player);
+        string? PickBeyondTainted() =>
+            beyondDrops.RewardPoolDrop("beyond_tainted_currency", level, rng)?.Type.Id
+            ?? BeyondCatalog.PickTainted(items, level, rng);
         if (isBoss)
         {
             // shortcut: server estimate — poewiki confirms Beyond bosses guarantee multiple Tainted currency drops,
@@ -246,7 +250,7 @@ public static partial class MapBeyond
             int rolls = (int)expected + (rng.NextDouble() < expected - (int)expected ? 1 : 0);
             if (taintedFactor > 0) rolls = Math.Max(1, rolls);
             for (int i = 0; i < rolls; i++)
-                if (BeyondCatalog.PickTainted(items, level, rng) is { } tainted)
+                if (PickBeyondTainted() is { } tainted)
                     drop.Stacks.Add((tainted, 1));
         }
         else
@@ -261,7 +265,7 @@ public static partial class MapBeyond
             double chance = baseChance * taintedFactor;
             int rolls = (int)(chance / 100.0) + (rng.NextDouble() * 100.0 < chance % 100.0 ? 1 : 0);
             for (int i = 0; i < rolls; i++)
-                if (BeyondCatalog.PickTainted(items, level, rng) is { } tainted)
+                if (PickBeyondTainted() is { } tainted)
                     drop.Stacks.Add((tainted, 1));
         }
 
