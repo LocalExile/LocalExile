@@ -29,7 +29,13 @@ public static partial class Game
     // critical rules read the live owner at impact, and target evasion and impales resolve at contact.
     public static Task ScheduleOrdinaryRanged(Player player,
         (int X, int Y) aim, double attackSeconds, int action, int epoch, string projectileId, ushort sequence,
-        SkillCriticalRoll criticalRoll, double? swingAt = null, MasterDistillerBonus distiller = default)
+        SkillCriticalRoll criticalRoll, double? swingAt = null) =>
+        ScheduleOrdinaryRanged(player, aim, attackSeconds, action, epoch, projectileId, sequence, criticalRoll,
+            swingAt, MasterDistillerBonus.None);
+
+    public static Task ScheduleOrdinaryRanged(Player player,
+        (int X, int Y) aim, double attackSeconds, int action, int epoch, string projectileId, ushort sequence,
+        SkillCriticalRoll criticalRoll, double? swingAt, MasterDistillerBonus distiller)
     {
         var session = ProjectilesFor(player);
         session.Advance();
@@ -55,8 +61,12 @@ public static partial class Game
     }
 
     public static ProjectileUse CaptureOrdinaryRangedProjectile(Player player, ProjectileSession session,
+        (int X, int Y) aim, string projectileId, ushort sequence, SkillCriticalRoll criticalRoll, ContactPoint? release) =>
+        CaptureOrdinaryRangedProjectile(player, session, aim, projectileId, sequence, criticalRoll, release, MasterDistillerBonus.None);
+
+    public static ProjectileUse CaptureOrdinaryRangedProjectile(Player player, ProjectileSession session,
         (int X, int Y) aim, string projectileId, ushort sequence, SkillCriticalRoll criticalRoll, ContactPoint? release,
-        MasterDistillerBonus distiller = default)
+        MasterDistillerBonus distiller)
     {
         // A delayed release reads current combat state once, independently of the input handler's earlier snapshot.
         using var snapshot = new PlayerStatScope(player, fresh: true);
