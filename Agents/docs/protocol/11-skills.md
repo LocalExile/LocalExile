@@ -4356,7 +4356,7 @@ buffs), `Modules/Core/Game/Combat/Resources/Charges.cs` (the Gateway glue) and `
 - **Not modelled.** Held state and gain/expiry for the charge types without a reachable player source here: Spirit
   and Siphoning (their maxima come only from abyss-jewel and Elder/Shaper item counts the server does not model),
   Blitz and Challenger (no 3.29 player source: their stats appear only in monster/mercenary skill stat sets), Brine,
-  Divine, Crab, Fanatic and Celestial, beyond the three bounded maxima, the converted charges and the Blood Charges
+  Divine, Crab and Celestial, beyond the three bounded maxima, the converted charges and the Blood Charges
   above; stealing charges (monsters hold none); expiry triggers that use a skill (The Eternal Apple's warcry);
   gains that need an attack's own freeze or ignite, a taunt, a knockback, close range, totems, mines, Vaal souls,
   allies or the Charged Traps/Mines supports; Malachai's Loop's self-shock; conditional maxima and minima (while
