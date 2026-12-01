@@ -180,7 +180,12 @@ public class Batch27MinesTrapsAndSkillsTests
         var dst = new SpawnedMonster("dst", new(110, 100, 1), 1000, 8, 1000) { Hostile = true, Life = 1000 };
         player.Area.Monsters[9101] = src;
         player.Area.Monsters[9102] = dst;
-        var peer = new Player(player.Layout, 2, 2) { Instance = player.Instance };
+        var peer = new Player(player.Layout, 2, 2)
+        {
+            Instance = player.Instance, PlayerLife = 1000, Connection = { PlayerSent = true },
+            Character = { Name = player.Character.Name + "Peer" },
+        };
+        player.Instance.AddPlayer(peer);
         double igniteAt = Game.ProjectileWorldTime(player) - 1;
         var spreading = new MonsterIgnites.Settings(100, 100, 100, 100, 100, 4, Spread: 20);
         Assert.True(src.Ignites.TryApply(spreading, false, igniteAt, 0, false, new Random(1), 10, out _, peer));
