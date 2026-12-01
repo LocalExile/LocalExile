@@ -176,7 +176,7 @@ public sealed class BetrayalEncounter
     {
         var player = area.Player;
         var layout = player.Layout;
-        if (player.Instance is not { } instance || layout.Walkable is not { } walkable || lives.TryGetValue(instance, out _)) return;
+        if (!AllowsRandomLeagueEncounters(player) || player.Instance is not { } instance || layout.Walkable is not { } walkable || lives.TryGetValue(instance, out _)) return;
         var rng = new Random(area.Seed ^ 0x4a756e21);
         if (!BetrayalPlan.Rolled(layout.Id, AreaLeagueStats(player), MapDevices.IsMapArea(layout.Hash), rng,
             LeagueFor(player).HardMode, BetrayalPlan.ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")))) return;

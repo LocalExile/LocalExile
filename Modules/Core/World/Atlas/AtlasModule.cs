@@ -198,6 +198,7 @@ public sealed class AtlasModule : IModule
                 ? MapBossFights.VoidstoneItems(ItemsOf(player), PersonalStashOf(player), ItemsFor(player), CharacterName(player))
                 : null);
         GameEvents.EnterMessages.Add(module.Manifest.Id, player => AtlasFeature.PrimordialEnterMessages(player));
+        GameEvents.AreaRuleset.Add(module.Manifest.Id, AtlasFeature.PrimordialAreaRuleset);
         GameEvents.AreaRuleset.Add(module.Manifest.Id, MavenWitnessing.AreaRulesetFor);
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, MavenWitnessing.TransientAreaFlags);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, async player =>
@@ -984,18 +985,22 @@ public static class AtlasFeature
             purchased: false, active: true);
     }
 
-    /// <summary>Attaches <c>Rulesets.dat</c> row 99 (<c>AtlasPrimordialBossInfluenceRules</c>) and sends its initial
-    /// empty S→C 0x2c9 sub-id 0 payload when entering an Eldritch-influenced map so the Primordial Altar HUD tracker
-    /// is active.</summary>
+    static bool IsPrimordialInfluencedArea(Player player) =>
+        global::Game.MapModsOf(player) is { } mods && mods.Get(Stat.MapAtlasPrimordialBossInfluence) > 0;
+
+    /// <summary>Declares <c>Rulesets.dat</c> row 99 (<c>AtlasPrimordialBossInfluenceRules</c>) in the <c>0x001d</c>
+    /// area header so the client HUD initializes its Primordial Altar tracking button on area entry.</summary>
+    internal static (byte Row, byte? PreloadGroup)? PrimordialAreaRuleset(Player player) =>
+        IsPrimordialInfluencedArea(player) ? (InstanceRulesets.PrimordialInfluenceRulesetRow, null) : null;
+
+    /// <summary>Sends the initial S→C 0x2c9 sub-id 0 payload when entering an Eldritch-influenced map so the Primordial
+    /// Altar HUD tracker reflects accumulated altar mods.</summary>
     internal static IReadOnlyList<(string Log, byte[] Message)> PrimordialEnterMessages(Player player)
     {
-        if (global::Game.MapModsOf(player) is not { } mods
-            || mods.Get(Stat.MapAtlasPrimordialBossInfluence) <= 0)
+        if (!IsPrimordialInfluencedArea(player))
             return [];
         return
         [
-            ($"0x001f ruleset AtlasPrimordialBossInfluenceRules (row {InstanceRulesets.PrimordialInfluenceRulesetRow})",
-                InstanceProtocol.AddRuleset(InstanceRulesets.PrimordialInfluenceRulesetRow)),
             ("0x02c9 AtlasPrimordialBossInfluenceRules sub-id 0 (altar mods)",
                 EldritchAltars.CurrentHudMessage(player)),
         ];

@@ -84,9 +84,7 @@ public sealed class HeistCacheEncounter
     {
         var player = area.Player;
         var layout = player.Layout;
-        if (layout.Walkable is null || IsNonCombatHub(player)
-            || layout.Id == TutorialObjects.Strand
-            || LabyrinthTrials.InLabyrinth(layout.Id)) return;
+        if (layout.Walkable is null || !AllowsRandomLeagueEncounters(player)) return;
         var state = For(player);
         await state.Gate.WaitAsync();
         try

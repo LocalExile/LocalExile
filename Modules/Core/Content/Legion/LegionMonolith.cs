@@ -333,7 +333,7 @@ static partial class LegionMonolith
     static async Task Place(IModuleContext module, AreaPopulated area)
     {
         var player = area.Player;
-        if (player.Instance is not { } instance || AllOf(module, player).Length > 0) return;
+        if (!AllowsRandomLeagueEncounters(player) || player.Instance is not { } instance || AllOf(module, player).Length > 0) return;
         var locators = player.Layout.Level?.RoomObjects.Where(o => LocatorTypes.Contains(o.Type)).ToList();
         if (locators is not { Count: > 0 }) return;
         var all = new Encounter[locators.Count];
