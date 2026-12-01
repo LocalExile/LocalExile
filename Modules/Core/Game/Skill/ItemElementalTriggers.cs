@@ -12,11 +12,31 @@ public static partial class Game
     public const string LightningBoltOnHitEffect = "LightningBoltOnHit";
     public const string TriggeredShockedGroundEffect = "TriggeredShockedGround";
     public const string TriggeredShockedGroundOnHitEffect = "TriggeredShockedGroundOnHit";
+    public const string ResentmentCindersEffect = "ResentmentUniqueSkill";
+    public const string AnimosityTearsEffect = "AnimosityUniqueSkill";
+    public const string SolartwineBlindingNovaEffect = "SolartwineBlindingNova";
+    public const string BitingBraidNovaEffect = "BitingBraidNova";
 
     public static bool IsItemElementalTriggerEffect(string? effectId) =>
         effectId is TriggeredExplosionEffect or FireBurstOnHitEffect or IgnitionBlastEffect
             or BoneNovaEffect or IcicleBurstEffect or LightningBoltEffect or LightningBoltOnHitEffect
-            or TriggeredShockedGroundEffect or TriggeredShockedGroundOnHitEffect;
+            or TriggeredShockedGroundEffect or TriggeredShockedGroundOnHitEffect
+            or ResentmentCindersEffect or AnimosityTearsEffect
+            or SolartwineBlindingNovaEffect or BitingBraidNovaEffect;
+
+    sealed class ItemBowDotState
+    {
+        public double FireUntil;
+        public double PhysicalUntil;
+    }
+
+    static readonly RuleTable<SpawnedMonster, ItemBowDotState> ItemBowDots = new();
+
+    /// <summary>Number of active Cinders / Tears of Rot DoT effects on <paramref name="monster"/>.</summary>
+    public static int ActiveItemBowDotCount(SpawnedMonster monster, double now) =>
+        ItemBowDots.TryGetValue(monster, out var state)
+            ? (now < state.FireUntil ? 1 : 0) + (now < state.PhysicalUntil ? 1 : 0)
+            : 0;
 
     sealed class ItemShockedGroundPatch
     {
@@ -119,11 +139,19 @@ public static partial class Game
                 if (ExecuteItemAttackNovaLocked(player, source.Id, gem, effectId, originTargetId: 0, hitAt, now))
                     triggered++;
             }
+            else if (effectId is ResentmentCindersEffect or AnimosityTearsEffect)
+            {
+                if (!attack || WeaponFor(player).ItemClass != "Bow") continue;
+                var gem = SupportedSkill(player, source.Id);
+                if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
+                if (ExecuteItemBowDotLocked(player, source.Id, gem, effectId, target, now))
+                    triggered++;
+            }
         }
         return triggered;
     }
 
-    // S-424: TriggeredShockedGround (when hit).
+    // S-424 (TriggeredShockedGround) & S-440 (Blazing Glare / Caustic Retribution when hit).
     internal static int TriggerItemElementalWhenHitLocked(Player player, double now, uint attacker)
     {
         if (attacker == 0 || !CurrentGameWork || player.Closed || player.LeavingArea
@@ -135,13 +163,40 @@ public static partial class Game
         var centre = player.Walk.Position(now);
         foreach (var source in GemSkillEffects(player))
         {
-            if (skills.EffectId(source.Effect) != TriggeredShockedGroundEffect) continue;
-            var gem = SupportedSkill(player, source.Id);
-            if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
-            int chance = gem.Stats.GetValueOrDefault(Stat.CastWhenHitPct);
-            if (chance <= 0 || !RandomRolls.Chance(chance, 100, player.IncomingHitRandom)) continue;
-            if (SpawnItemShockedGroundLocked(player, source.Id, gem, TriggeredShockedGroundEffect, centre, now))
-                triggered++;
+            if (skills.EffectId(source.Effect) is not { } effectId) continue;
+            if (effectId == TriggeredShockedGroundEffect)
+            {
+                var gem = SupportedSkill(player, source.Id);
+                if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
+                int chance = gem.Stats.GetValueOrDefault(Stat.CastWhenHitPct);
+                if (chance <= 0 || !RandomRolls.Chance(chance, 100, player.IncomingHitRandom)) continue;
+                if (SpawnItemShockedGroundLocked(player, source.Id, gem, TriggeredShockedGroundEffect, centre, now))
+                    triggered++;
+            }
+            else if (effectId is SolartwineBlindingNovaEffect or BitingBraidNovaEffect)
+            {
+                var gem = SupportedSkill(player, source.Id);
+                if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
+                int chance = gem.Stats.GetValueOrDefault(Stat.CastWhenHitPct, 100);
+                if (chance <= 0 || !RandomRolls.Chance(chance, 100, player.IncomingHitRandom)) continue;
+                int level = Math.Max(1, player.Pools.Level);
+                if (effectId == SolartwineBlindingNovaEffect)
+                {
+                    int minF = gem.Stats.GetValueOrDefault(Stat.MinimumAddedFireDamagePerLevel, 15) * level;
+                    int maxF = gem.Stats.GetValueOrDefault(Stat.MaximumAddedFireDamagePerLevel, 26) * level;
+                    if (ExecuteItemSpellBurstLocked(player, source.Id, gem, effectId, centre, now,
+                            extraFireFlat: 0, baseRadius: 30, extraFireMin: minF, extraFireMax: maxF, blindOnHit: true))
+                        triggered++;
+                }
+                else
+                {
+                    int minC = gem.Stats.GetValueOrDefault(Stat.MinimumAddedChaosDamagePerLevel, 11) * level;
+                    int maxC = gem.Stats.GetValueOrDefault(Stat.MaximumAddedChaosDamagePerLevel, 19) * level;
+                    if (ExecuteItemSpellBurstLocked(player, source.Id, gem, effectId, centre, now,
+                            extraFireFlat: 0, baseRadius: 30, extraChaosMin: minC, extraChaosMax: maxC))
+                        triggered++;
+                }
+            }
         }
         return triggered;
     }
@@ -200,7 +255,10 @@ public static partial class Game
 
     static bool ExecuteItemSpellBurstLocked(Player player, ushort skillId, SupportedGem gem, string effectId,
         (int X, int Y) centre, double now, int extraFireFlat, int baseRadius,
-        int extraPhysicalMin = 0, int extraPhysicalMax = 0)
+        int extraPhysicalMin = 0, int extraPhysicalMax = 0,
+        int extraFireMin = 0, int extraFireMax = 0,
+        int extraChaosMin = 0, int extraChaosMax = 0,
+        bool blindOnHit = false)
     {
         using var mutation = ProjectileMutation(player, advance: false);
         var session = ProjectilesFor(player);
@@ -238,6 +296,10 @@ public static partial class Game
             basePacket = basePacket.Add(DamageType.Fire, new(extraFireFlat, extraFireFlat));
         if (extraPhysicalMax > 0)
             basePacket = basePacket.Add(DamageType.Physical, new(extraPhysicalMin, extraPhysicalMax));
+        if (extraFireMax > 0)
+            basePacket = basePacket.Add(DamageType.Fire, new(extraFireMin, extraFireMax));
+        if (extraChaosMax > 0)
+            basePacket = basePacket.Add(DamageType.Chaos, new(extraChaosMin, extraChaosMax));
 
         if (!basePacket.IsZero)
         {
@@ -277,6 +339,9 @@ public static partial class Game
                         CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
                         accepted = accepted with { StageStarts = false };
                     }
+                    if (blindOnHit)
+                        InflictMonsterBlind(player, id, monster, now,
+                            (100, Get(Stat.BlindEffectPlusPct), BlindSeconds(Get)), rng);
                     CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, effectId, playerKill: true, skill: gem.Stats);
                 }
             }
@@ -493,5 +558,72 @@ public static partial class Game
             ApplyItemShockedGroundPulseLocked(player, patch, now);
             ScheduleItemShockedGroundTick(player, patch, epoch);
         });
+    }
+
+    static bool ExecuteItemBowDotLocked(Player player, ushort skillId, SupportedGem gem, string effectId,
+        SpawnedMonster target, double now)
+    {
+        using var mutation = ProjectileMutation(player, advance: false);
+        var session = ProjectilesFor(player);
+        if (!session.Active) return false;
+
+        var cooldown = CooldownForSkill(player, skillId);
+        if (cooldown is not null)
+        {
+            if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
+                    null, true, null, skillId, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
+                    cooldownAt: now)
+                || ticket?.TryExecute(player, gem.Effect) != true)
+                return false;
+            ticket.CommitNativeUse(player, skillId, synchronizeProgress: true);
+            session.Enqueue(() => SendNativeCooldownRefresh(player));
+        }
+
+        bool isFire = effectId == ResentmentCindersEffect;
+        var playerStats = CharacterPlayerStats(player);
+        double duration = SkillDurationModifiers.Seconds(
+            gem.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration, 3000),
+            playerStats.GetValueOrDefault, gem.Stats.GetValueOrDefault);
+        if (duration <= 0) return false;
+
+        int perMin = isFire
+            ? gem.Stats.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute, 20000)
+            : gem.Stats.GetValueOrDefault(Stat.BasePhysicalDamageToDealPerMinute, 37500);
+        double dps = perMin / 60d;
+        var dotState = ItemBowDots.GetOrCreateValue(target);
+        double endsAt = now + duration;
+        if (isFire) dotState.FireUntil = Math.Max(dotState.FireUntil, endsAt);
+        else dotState.PhysicalUntil = Math.Max(dotState.PhysicalUntil, endsAt);
+
+        var type = isFire ? DamageType.Fire : DamageType.Physical;
+        int epoch = player.ProjectileEpoch;
+        double tickStep = 0.25;
+        int ticks = Math.Clamp((int)Math.Ceiling(duration / tickStep), 1, 24);
+        for (int t = 1; t <= ticks; t++)
+        {
+            double offset = t * tickStep;
+            AfterSeconds(player, offset, () =>
+            {
+                if (!CurrentGameWork || !player.ProjectileActive(epoch) || player.Closed || player.LeavingArea
+                    || target.Dead || target.Life == 0 || target.Invulnerable)
+                    return;
+                double tickNow = AreaTime(player);
+                double raw = dps * tickStep * MonsterDotTaken(target, type, tickNow);
+                int dmg = Math.Max(1, (int)Math.Round(raw));
+                int lifeDmg = ApplyMonsterDotEnergyShieldLocked(player.Area, target, dmg, chaos: false, tickNow);
+                if (lifeDmg > 0)
+                {
+                    target.Life = (uint)Math.Max(0, (long)target.Life - lifeDmg);
+                    if (target.Life == 0) target.Dead = true;
+                }
+            });
+        }
+
+        var hitAt = target.Walk.Position(now);
+        var action = InstanceProtocol.InstantAction(player.Id, skillId, hitAt.X, hitAt.Y,
+            sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
+            flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
+        session.Enqueue(() => SendWorldRecord(player, player.Id, action, $"0x01ce {effectId} triggered"));
+        return true;
     }
 }

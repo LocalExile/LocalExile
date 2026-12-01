@@ -55,11 +55,11 @@ public class StatuesAspectsAndGloveEnchantsTests
 
         // 1. S-395: Summon Petrification Statue slows enemies in its forward cone and petrifies on the 3rd pulse.
         var origin = player.Walk.Position(Game.AreaTime(player));
-        var frontEnemy = new SpawnedMonster("Front", new(origin.X + 15, origin.Y, 0), 0, 0, 5000)
+        var frontEnemy = new SpawnedMonster("Front", new(origin.X + 15, origin.Y, 0), 0, 0, 50000)
         {
             Hostile = true,
-            Life = 5000,
-            MaxLife = 5000,
+            Life = 50000,
+            MaxLife = 50000,
             ObjectId = 0x8000101,
         };
         var behindEnemy = new SpawnedMonster("Behind", new(origin.X - 15, origin.Y, 0), 0, 0, 5000)
@@ -182,6 +182,40 @@ public class StatuesAspectsAndGloveEnchantsTests
 
         // UnseenStrike requires Phasing (returns 0 while not phasing).
         Assert.Equal(0, Game.TriggerUnseenStrikeWhilePhasingLocked(player, tw + 0.4));
+
+        // 4. Wave 4: S-414 (Settlers SRS/Phantasm), S-417 (crafted Wolf), S-436 (Cinders/Tears of Rot), S-440 (Blazing Glare/Caustic Retribution).
+        foreach (var it in items.Items(PlayerInventories.Weapon1).ToArray()) items.Remove(PlayerInventories.Weapon1, it.Id);
+        foreach (var it in items.Items(PlayerInventories.Offhand1).ToArray()) items.Remove(PlayerInventories.Offhand1, it.Id);
+        foreach (var it in items.Items(PlayerInventories.Belt).ToArray()) items.Remove(PlayerInventories.Belt, it.Id);
+        items.Add(PlayerInventories.Weapon1, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Weapons/TwoHandWeapons/Bows/Bow1",
+            "ResentmentFireDegenSkillUnique__1",
+            "AnimosityPhysDegenSkillUnique__1",
+            "VillageSummonRagingSpiritOnKill",
+            "VillageSummonPhantasmOnCorpseConsume",
+            "JunMaster2WolfOnKill1"));
+        items.Add(PlayerInventories.Belt, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Belts/Belt1",
+            "SolartwineUniqueBelt55",
+            "BitingBraidUniqueBelt52"));
+
+        var w4Worn = Game.WornGrantedSkillsOf(player).Select(g => g.EffectId).ToHashSet();
+        Assert.Contains("AshwakerSummonRagingSpiritOnKill", w4Worn);
+        Assert.Contains("TriggeredSummonGhostOnKill", w4Worn);
+        Assert.Contains("SummonSpectralWolf", w4Worn);
+        Assert.Contains(Game.ResentmentCindersEffect, w4Worn);
+        Assert.Contains(Game.AnimosityTearsEffect, w4Worn);
+        Assert.Contains(Game.SolartwineBlindingNovaEffect, w4Worn);
+        Assert.Contains(Game.BitingBraidNovaEffect, w4Worn);
+
+        // Bow attack hit applies both Cinders (Fire DoT) and Tears of Rot (Physical DoT) to frontEnemy.
+        Assert.Equal(2, Game.TriggerItemElementalOnHitLocked(player, frontEnemy, attack: true, critical: false, tw + 1.0));
+        Assert.Equal(2, Game.ActiveItemBowDotCount(frontEnemy, tw + 1.1));
+
+        // When-hit triggers both Blazing Glare and Caustic Retribution, damaging nearby frontEnemy.
+        uint frontBefore = frontEnemy.Life;
+        Assert.Equal(2, Game.TriggerItemElementalWhenHitLocked(player, tw + 1.2, frontEnemy.ObjectId));
+        Assert.True(frontEnemy.Life < frontBefore);
     }
 
     [Fact]
