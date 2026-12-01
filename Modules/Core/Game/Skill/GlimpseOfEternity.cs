@@ -29,6 +29,8 @@ public static partial class Game
     static readonly RuleTable<SpawnedMonster, TemporalAnomalyDebuffState> TemporalAnomalyDebuffs = new();
     static volatile bool AnyGlimpseOfEternityActive;
 
+    internal static void ClearAllGlimpseOfEternity() => AnyGlimpseOfEternityActive = false;
+
     /// <summary>Action speed reduction (%) applied to <paramref name="monster"/> by an active Glimpse of Eternity zone.</summary>
     public static int GlimpseOfEternityActionSlowPct(SpawnedMonster monster, double now)
     {
@@ -139,19 +141,41 @@ public static partial class Game
     {
         AfterSeconds(player, 0.25, () =>
         {
-            double now = zone.Area.Time;
-            if (now >= zone.EndsAt || player.Closed || !ReferenceEquals(player.Area, zone.Area))
+            if (!CurrentGameWork) return;
+            bool sameArea = !player.Closed && ReferenceEquals(player.Area, zone.Area);
+            if (!sameArea)
             {
-                foreach (uint id in zone.Affected)
+                lock (zone.Area.Monsters)
                 {
-                    zone.Area.Buffs.Clear(id, TemporalAnomalyBuffRow, zone.SourceId);
-                    if (zone.Area.Monsters.TryGetValue(id, out var m)) TemporalAnomalyDebuffs.Remove(m);
+                    foreach (uint id in zone.Affected)
+                    {
+                        zone.Area.Buffs.Clear(id, TemporalAnomalyBuffRow, zone.SourceId);
+                        if (zone.Area.Monsters.TryGetValue(id, out var m)) TemporalAnomalyDebuffs.Remove(m);
+                    }
+                    zone.Affected.Clear();
                 }
-                zone.Affected.Clear();
                 return;
             }
-            PulseTemporalAnomalyZone(zone, now);
-            ScheduleTemporalAnomalyTick(player, zone);
+            bool keepTicking = false;
+            using (ProjectileMutation(player, advance: false))
+            {
+                double now = zone.Area.Time;
+                if (now >= zone.EndsAt || player.Closed || !ReferenceEquals(player.Area, zone.Area))
+                {
+                    foreach (uint id in zone.Affected)
+                    {
+                        zone.Area.Buffs.Clear(id, TemporalAnomalyBuffRow, zone.SourceId);
+                        if (zone.Area.Monsters.TryGetValue(id, out var m)) TemporalAnomalyDebuffs.Remove(m);
+                    }
+                    zone.Affected.Clear();
+                }
+                else
+                {
+                    PulseTemporalAnomalyZone(zone, now);
+                    keepTicking = true;
+                }
+            }
+            if (keepTicking) ScheduleTemporalAnomalyTick(player, zone);
         });
     }
 }

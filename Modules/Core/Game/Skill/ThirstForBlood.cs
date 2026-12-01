@@ -83,6 +83,18 @@ public static partial class Game
         MarkPlayerStats(player, PlayerStatStep.Auras);
     }
 
+    internal static void ClearThirstForBlood(Player player)
+    {
+        if (!ThirstForBloodStates.TryGetValue(player, out var state)) return;
+        SuspendThirstForBloodLocked(player, state);
+        ThirstForBloodStates.Remove(player);
+    }
+
+    internal static void ClearAllThirstForBlood()
+    {
+        foreach (var (player, _) in ThirstForBloodStates) ClearThirstForBlood(player);
+    }
+
     public static async Task<bool> ToggleThirstForBlood(Player player, ushort skillId, int effect, string name,
         SkillCatalog.ReservationCost reservation)
     {

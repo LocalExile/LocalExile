@@ -84,7 +84,9 @@ public static partial class Game
 
         var basePacket = DamagePacket.Of(DamageType.Chaos, minChaos, maxChaos);
         var conversion = DamageStats.Conversion(combined, Stats, attack: null);
-        var modifiers = gem.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value)).ToList();
+        var modifiers = gem.Supports.SelectMany(s => s.Stats)
+            .Where(s => player.PlayerLife == 0 || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
+            .Select(s => (s.Key, s.Value)).ToList();
         var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
         var packet = PlayerHitDamage.Resolve(basePacket, Get, conversion,
             spell: true, area: true, projectile: false, supportModifiers: modifiers, skillTypes: types);

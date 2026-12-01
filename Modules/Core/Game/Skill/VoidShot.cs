@@ -155,7 +155,9 @@ public static partial class Game
 
         int radius = SkillRadius(player, baseRadius, gem.Stats, spell: false, gem.Effect, playerStats);
         var conversion = DamageStats.Conversion(combined, Stats, attack: true);
-        var modifiers = gem.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value)).ToList();
+        var modifiers = gem.Supports.SelectMany(s => s.Stats)
+            .Where(s => player.PlayerLife == 0 || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
+            .Select(s => (s.Key, s.Value)).ToList();
         var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
         var packet = PlayerHitDamage.Resolve(baseDamage, Get, conversion,
             spell: false, area: true, projectile: SkillsFor(player).HasType(gem.Effect, "Projectile"),
@@ -170,7 +172,8 @@ public static partial class Game
         var mods = HitResistMods(playerStats, gem.Stats);
         var penetration = Penetration.Of(playerStats, Stats, false, gem.Stats);
         var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
-        int critChance = Math.Max(0, playerStats.GetValueOrDefault(Stat.MainHandCriticalStrikeChance, 500));
+        uint critStat = hand == AttackHand.Off ? Stat.OffHandCriticalStrikeChance : Stat.MainHandCriticalStrikeChance;
+        int critChance = Math.Max(0, playerStats.GetValueOrDefault(critStat, 500));
         int hits = 0;
 
         foreach (var (id, monster) in player.Area.MonstersNear(centre, radius).ToArray())

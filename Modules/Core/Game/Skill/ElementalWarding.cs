@@ -21,6 +21,22 @@ public static partial class Game
         && ElementalWardingStates.TryGetValue(player, out var state)
         && state.ImmuneUntil > now;
 
+    internal static void ClearElementalWarding(Player player)
+    {
+        if (!ElementalWardingStates.TryGetValue(player, out var state)) return;
+        state.Generation++;
+        state.ImmuneUntil = double.NegativeInfinity;
+        ElementalWardingStates.Remove(player);
+        player.Area?.Buffs.Clear(player.Id, ElementalWardingBuffRow, player.Id);
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+        MarkPlayerStats(player, PlayerStatStep.SelfVulnerability);
+    }
+
+    internal static void ClearAllElementalWarding()
+    {
+        foreach (var (player, _) in ElementalWardingStates) ClearElementalWarding(player);
+    }
+
     /// <summary>Whether the player is currently affected by at least one active curse (not merely an enemy being cursed).</summary>
     public static bool PlayerIsCursedAt(Player player, double now)
     {
@@ -93,10 +109,15 @@ public static partial class Game
                 U68: Buff.Seconds(duration)));
             MarkPlayerStats(player, PlayerStatStep.Sources);
             MarkPlayerStats(player, PlayerStatStep.SelfVulnerability);
+            var area = player.Area;
             AfterSeconds(player, duration + 0.05, () =>
             {
-                if (state.Generation != gen || player.Closed) return;
-                player.Area.Buffs.Clear(player.Id, ElementalWardingBuffRow, player.Id);
+                if (!CurrentGameWork || state.Generation != gen || player.Closed || !ReferenceEquals(player.Area, area)) return;
+                using (ProjectileMutation(player, advance: false))
+                {
+                    if (state.Generation != gen || !ReferenceEquals(player.Area, area)) return;
+                    area.Buffs.Clear(player.Id, ElementalWardingBuffRow, player.Id);
+                }
                 MarkPlayerStats(player, PlayerStatStep.Sources);
                 MarkPlayerStats(player, PlayerStatStep.SelfVulnerability);
             });
@@ -121,7 +142,9 @@ public static partial class Game
         var combined = MergeSkillStats(playerStats, gem.Stats);
         int Get(uint stat) => GolemStat(combined, stat);
         var conversion = DamageStats.Conversion(combined, Stats, attack: null);
-        var modifiers = gem.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value)).ToList();
+        var modifiers = gem.Supports.SelectMany(s => s.Stats)
+            .Where(s => player.PlayerLife == 0 || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
+            .Select(s => (s.Key, s.Value)).ToList();
         var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
         var packet = PlayerHitDamage.Resolve(basePacket, Get, conversion,
             spell: true, area: false, projectile: true, supportModifiers: modifiers, skillTypes: types);

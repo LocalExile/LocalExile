@@ -148,7 +148,9 @@ public static partial class Game
         var combined = MergeSkillStats(playerStats, source.Stats);
         int Get(uint stat) => GolemStat(combined, stat);
         var conversion = DamageStats.Conversion(combined, Stats, attack: null);
-        var modifiers = source.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value)).ToList();
+        var modifiers = source.Supports.SelectMany(s => s.Stats)
+            .Where(s => player.PlayerLife == 0 || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
+            .Select(s => (s.Key, s.Value)).ToList();
         var types = Supports.Of(source.Effect)?.Types.ToHashSet() ?? [];
         var spellPacket = maxFire > 0
             ? PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Fire, minFire, maxFire), Get, conversion,

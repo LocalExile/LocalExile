@@ -256,7 +256,7 @@ public static partial class Game
                 if (chance > 0)
                     Add(new(Source([new(wardingSrc.Id, gem)]), chance, host.Id, "Elemental Warding",
                         0, CaptureGemSourceLifetimeLocked(player, wardingSrc), DirectEffect: ElementalWardingEffect,
-                        Hand: row == PlayerInventories.Offhand1 ? AttackHand.Off : AttackHand.Main));
+                        Hand: row is PlayerInventories.Offhand1 or PlayerInventories.Offhand2 ? AttackHand.Off : AttackHand.Main));
             }
             if (fieryImpact > 0 && PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active
                     && source.WornGrant is { EffectId: FieryImpactEffect } grant && grant.Host == host.Id) is { } fierySrc)
@@ -267,7 +267,7 @@ public static partial class Game
                     var gem = SupportedSkill(player, fierySrc.Id);
                     Add(new(Source([new(fierySrc.Id, gem)]), chance, host.Id, "Fiery Impact",
                         0, CaptureGemSourceLifetimeLocked(player, fierySrc), DirectEffect: FieryImpactEffect,
-                        Hand: row == PlayerInventories.Offhand1 ? AttackHand.Off : AttackHand.Main));
+                        Hand: row is PlayerInventories.Offhand1 or PlayerInventories.Offhand2 ? AttackHand.Off : AttackHand.Main));
                 }
             }
             if (hitCry > 0 && PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active
