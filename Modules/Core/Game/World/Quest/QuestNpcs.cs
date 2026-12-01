@@ -115,7 +115,12 @@ public static partial class Game
                 c.Id = 0;
                 lock (player.Npcs) player.Npcs.Remove(id);
                 player.RemoveBlocker(id);
-                if (player.TalkingTo == id) { player.TalkingTo = 0; player.InNpcTalk = false; }
+                if (player.TalkingTo == id)
+                {
+                    player.TalkingTo = 0;
+                    player.InNpcTalk = false;
+                    await Send(player, InstanceNpcs.Talk(0), $"0x0084 close dialogue for despawning quest npc 0x{id:x} {c.Npc.Name}");
+                }
                 await Game.SendWorldRemoval(player, id, $"0x02bd quest npc 0x{id:x} {c.Npc.Name} goes: {why}");
             }
             else if (want && transitioned && transitionable)

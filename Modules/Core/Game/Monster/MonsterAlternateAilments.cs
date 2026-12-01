@@ -316,8 +316,8 @@ public static partial class Game
         if (!a.OnPlayer || magnitude <= 0 || AlternateImmune(a, get)
             || RandomRolls.Chance(get(a.Avoid) + get(a.BaseAvoid) + get(Stat.AvoidAllElementalStatusPct) + critAvoid, 100, random))
             return;
-        double seconds = AlternateAilmentSeconds
-            * Math.Max(0, 1 - (get(Stat.SelfElementalStatusDurationMinusPct) - get(Stat.BaseAllAilmentDurationOnSelfPlusPct)) / 100.0);
+        int reduction = get(Stat.SelfElementalStatusDurationMinusPct) - get(Stat.BaseAllAilmentDurationOnSelfPlusPct);
+        double seconds = AlternateAilmentSeconds * PlayerElementalAilments.SelfDurationFactor(false, reduction, get);
         if (player.RuleAilments.Add((int)a.Kind, now, seconds, magnitude) is not null)
             MarkPlayerAlternateAilmentStats(player, a.Kind);
     }

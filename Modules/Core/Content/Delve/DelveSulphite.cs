@@ -79,7 +79,7 @@ public sealed partial class DelveModule
             {
                 // Outside a mine the native HUD times out its transient resource bar. A loss-side UI event refreshes
                 // that timeout without a gain popup; its target is always the real saved balance, never a debit.
-                ushort amount = Sulphite(WorldOf(p).CharacterData);
+                ushort amount = Sulphite(player, WorldOf(p));
                 await p.Send(InstanceDelve.SulphiteChanged(amount < ushort.MaxValue ? (ushort)(amount + 1) : amount, amount));
                 ps.GaugeAt = now + 3;
             }
@@ -130,7 +130,7 @@ public sealed partial class DelveModule
             if (player.Instance is null || !_sulphite.TryGetValue(player.Instance, out var state) || state.Encounter is not { } encounter) return;
             json["sulphite"] = new JsonObject
             {
-                ["amount"] = Sulphite(WorldOf(PlayerOf(player)).CharacterData),
+                ["amount"] = Sulphite(player, WorldOf(PlayerOf(player))),
                 ["capacity"] = Capacity(WorldOf(PlayerOf(player))),
                 ["owner"] = encounter.Owner,
                 ["yield"] = MapSulphite.Yield(encounter.AreaLevel, encounter.Mods, CharacterName(player).Equals(encounter.Owner, StringComparison.OrdinalIgnoreCase)),
@@ -196,7 +196,7 @@ public sealed partial class DelveModule
                 }
                 if (encounter.Deposits.Length > 0) await MoveNiko(module, modPlayer, encounter, encounter.Deposits[0]);
                 state.Checked = true;
-                await modPlayer.Send(DelveData(WorldOf(modPlayer)), "Map sulphite and equipment");
+                await modPlayer.Send(DelveData(modPlayer), "Map sulphite and equipment");
                 await SyncNikoMissionFlags(player, encounter);
                 ps.Joined = true;
                 module.Log($"Sulphite: {encounter.Deposits.Length} deposits in {player.Layout.Id}/{player.Seed}, owner {encounter.Owner}, level {encounter.AreaLevel}, quantity {encounter.Mods.Quantity}%, owner bonus {encounter.Mods.Get(Stat.MapOwnerSulphiteGainedPlusPct)}%");
@@ -222,7 +222,7 @@ public sealed partial class DelveModule
                         world.SetBlocker(WildNikoId, at.X, at.Y, 2);
                     }
                 }
-                await modPlayer.Send(DelveData(world), "Map sulphite and equipment");
+                await modPlayer.Send(DelveData(modPlayer), "Map sulphite and equipment");
                 await SyncNikoMissionFlags(player, existing);
                 ps.Joined = true;
             }
@@ -296,14 +296,36 @@ public sealed partial class DelveModule
         var at = NikoCell(player, deposit);
         Volatile.Write(ref encounter.Niko, new NikoPlacement(deposit.Index, at.X, at.Y));
         float rotation = MathF.Atan2(deposit.X - at.X, -(deposit.Y - at.Y));
+        var peers = InGame.Keys.Where(p => ReferenceEquals(p.Instance, player.Instance) && !p.Closed && !p.LeavingArea).ToList();
+        if (!peers.Contains(player) && !player.Closed && !player.LeavingArea) peers.Add(player);
+        foreach (var peer in peers)
+        {
+            bool closeNiko = false;
+            lock (peer.Npcs)
+            {
+                if (peer.TalkingTo == WildNikoId)
+                {
+                    peer.TalkingTo = 0;
+                    peer.InNpcTalk = false;
+                    closeNiko = true;
+                }
+            }
+            if (closeNiko)
+                await Send(peer, InstanceNpcs.Talk(0), "0x0084 close Wild Niko dialogue before move");
+            peer.RemoveBlocker(WildNikoId);
+        }
         await RemoveSceneObject(modPlayer, WildNikoId);
-        world.RemoveBlocker(WildNikoId);
         // Let Positioned follow the client's ground, as town NPCs do; a fixed Z pins Wild Niko above uneven terrain.
         var obj = new NpcObject(at.X, at.Y, npc.Components!, rotation, npc.StateMachine, npc.TransitionState, npc.Model);
         await global::Game.SendWorldCreate(modPlayer, WildNikoId, InstanceEntities.CreateObject(WildNikoId, InstanceEntities.ObjectTypeHash(type), obj.Blob()), "Niko at sulphite deposit");
         await global::Game.SendWorldRecord(modPlayer, WildNikoId, InstanceProtocol.EnterWakeZone(WildNikoId));
-        lock (player.Npcs) player.Npcs[WildNikoId] = new SpawnedNpc(npc, at.X, at.Y);
-        player.SetObjectBlocker(WildNikoId, at.X, at.Y, 2, npc.Components!.Contains("Actor"));
+        var spawnedNiko = new SpawnedNpc(npc, at.X, at.Y);
+        bool actorNiko = npc.Components!.Contains("Actor");
+        foreach (var peer in peers)
+        {
+            lock (peer.Npcs) peer.Npcs[WildNikoId] = spawnedNiko;
+            peer.SetObjectBlocker(WildNikoId, at.X, at.Y, 2, actorNiko);
+        }
     }
 
     async Task<bool> MineSulphite(IModuleContext module, Player player, uint objectId, double requestedAt)
@@ -315,6 +337,7 @@ public sealed partial class DelveModule
         var world = WorldOf(PlayerOf(player));
         if (!await world.WalkUpTo(deposit.X, deposit.Y, 4, requestedAt)) return true;
         List<(Player Player, ushort Before, ushort After)> awards = [];
+        List<Player> oreIntercepted = [];
         // Serialize the claim even when uses arrive outside the normal instance message loop.
         await state.Gate.WaitAsync();
         try
@@ -323,40 +346,48 @@ public sealed partial class DelveModule
             var recipients = InGame.Keys.Where(p => ReferenceEquals(p.Instance, player.Instance) && p.Connection.PlayerSent && !p.LeavingArea && !p.Closed && p.PlayerLife > 0
                 && LeagueFor(p).Modules.Contains(module.Manifest.Id) && MapSulphite.Distance(p.Walk.Position(AreaTime(p)), (deposit.X, deposit.Y)) <= 150).ToList();
             if (!recipients.Contains(player)) recipients.Add(player);
-            List<(Player Player, int Gain)> intercepted = [];
+            var accounts = recipients.GroupBy(PersonalStashOf).ToArray();
+            List<(Player[] Account, int Gain)> intercepted = [];
             bool interceptSulphite = encounter.Mods.Get(Stat.MapSulphiteGrantsRandomOreInstead) > 0;
             Saves.Atomically(() =>
             {
-                foreach (var recipient in recipients)
+                foreach (var account in accounts)
                 {
+                    var recipient = account.First();
                     var recipientWorld = WorldOf(PlayerOf(recipient));
                     int gain = MapSulphite.Yield(encounter.AreaLevel, encounter.Mods,
-                        CharacterName(recipient).Equals(encounter.Owner, StringComparison.OrdinalIgnoreCase), recipients.Count);
+                        account.Any(member => CharacterName(member).Equals(encounter.Owner, StringComparison.OrdinalIgnoreCase)),
+                        accounts.Length);
                     if (interceptSulphite)
                     {
-                        intercepted.Add((recipient, gain));
+                        intercepted.Add((account.ToArray(), gain));
                         continue;
                     }
                     ushort before = 0, after = 0;
-                    recipientWorld.CharacterData.Change(SulphiteKey, old =>
+                    SulphiteAccount(recipient, recipientWorld).Change(SulphiteKey, old =>
                     {
                         before = ushort.TryParse(old, out var n) ? n : (ushort)0;
                         after = MapSulphite.Credit(before, gain, Capacity(recipientWorld));
                         return after.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     });
-                    awards.Add((recipient, before, after));
+                    foreach (var member in account) awards.Add((member, before, after));
                 }
                 return true;
             });
-            foreach (var (recipient, gain) in intercepted)
+            foreach (var (account, gain) in intercepted)
             {
-                if (!VillageResourceHooks.TryInterceptSulphite(recipient, gain, encounter.Mods))
+                var recipient = account[0];
+                if (VillageResourceHooks.TryInterceptSulphite(recipient, gain, encounter.Mods))
+                {
+                    oreIntercepted.Add(recipient);
+                }
+                else
                 {
                     var recipientWorld = WorldOf(PlayerOf(recipient));
                     ushort before = 0, after = 0;
                     Saves.Atomically(() =>
                     {
-                        recipientWorld.CharacterData.Change(SulphiteKey, old =>
+                        SulphiteAccount(recipient, recipientWorld).Change(SulphiteKey, old =>
                         {
                             before = ushort.TryParse(old, out var n) ? n : (ushort)0;
                             after = MapSulphite.Credit(before, gain, Capacity(recipientWorld));
@@ -364,7 +395,7 @@ public sealed partial class DelveModule
                         });
                         return true;
                     });
-                    awards.Add((recipient, before, after));
+                    foreach (var member in account) awards.Add((member, before, after));
                 }
             }
             player.Instance.SetState(MinedKey(deposit.Index));
@@ -396,6 +427,22 @@ public sealed partial class DelveModule
             if (voice is var (npcRow, audioRow))
                 await p.Send(InstanceNpcs.TextAudio(0, npcRow, audioRow),
                     $"0x01c7 Niko sulphite callout (NPCs {npcRow}, NPCTextAudio {audioRow})");
+        }
+        foreach (var recipient in oreIntercepted)
+        {
+            var p = PlayerOf(recipient);
+            bool firstMine = !recipient.Character.LeagueQuestFlags.Contains(Quests.League.NikoHaveMinedSulphite);
+            var unlockFlags = new List<int>();
+            if (firstMine)
+                unlockFlags.Add(Quests.League.NikoHaveMinedSulphite);
+            if (!recipient.Character.LeagueQuestFlags.Contains(Quests.League.DelveSulphiteUnlocked))
+                unlockFlags.Add(Quests.League.DelveSulphiteUnlocked);
+            if (unlockFlags.Count > 0)
+                await SetLeagueQuestFlags(recipient, unlockFlags);
+            var voice = firstMine ? NikoFirstOreFoundAudio : NikoClaimOreAudio;
+            if (voice is var (npcRow, audioRow))
+                await p.Send(InstanceNpcs.TextAudio(0, npcRow, audioRow),
+                    $"0x01c7 Niko sulphite callout (ore-intercepted, NPCs {npcRow}, NPCTextAudio {audioRow})");
         }
         if (allMined)
         {

@@ -934,8 +934,12 @@ public static partial class Game
         bool RecoveryTargetAvailable(Func<uint, int> read)
         {
             uint lifeCap = LifeCap(player);
+            bool lifeStaysAtFull = read(Stat.LifeFlaskEffectsAreNotRemovedAtFullLife) > 0;
+            bool manaStaysAtFull = local.GetValueOrDefault(Stat.LocalFlaskEffectNotRemovedAtFullMana) > 0
+                || read(Stat.ManaFlaskEffectsAreNotRemovedAtFullMana) > 0;
             return read(Stat.CannotBeAffectedByFlasks) == 0
-                && (Flasks.CanRecover(use, player.PlayerLife, lifeCap, player.PlayerMana, (uint)UnreservedMana(player))
+                && (Flasks.CanRecover(use, player.PlayerLife, lifeCap, player.PlayerMana, (uint)UnreservedMana(player),
+                        lifeStaysAtFull, manaStaysAtFull)
                     || copyLife && player.PlayerLife < lifeCap || use.LifePerUse > 0 && CanRecoverFlaskEnergyShield(player, read)
                     || ConditionalFlaskAilmentProtectionTriggered(player, local, AreaTime(player)))
                 || CanRecoverRaisedMinionsWithFlask(player, use, read);
@@ -1699,6 +1703,7 @@ public static partial class Game
             InstanceItems.InventoryChange(inventoryId, items.NextRevision(r), [item.Id],
                 taken.Left is { } left ? [left] : []),
             $"0x00bf inventory {inventoryId}: {type.Name} used" + (taken.Left is { } now ? $", {now.Item.StackSize} left" : ", stack empty"));
+        await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
         await SendPassives(player);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({use.ItemId}): {refunds} refund point(s)");
         return true;
@@ -1725,6 +1730,7 @@ public static partial class Game
             InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [item.Id],
                 taken.Left is { } left ? [left] : []),
             $"0x00bf inventory {inventoryId}: {type.Name} used");
+        await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
         await SendAtlasSlots(player, "Orb of Unmaking");
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({item.Id}): {respec} Atlas respec point(s)");
         return true;
@@ -1759,6 +1765,7 @@ public static partial class Game
         await SendTabChange(player, stash, tab, [consumed.Left?.Id ?? item.Id],
             consumed.Left is { } remaining ? [remaining] : [],
             consumed.Left is null ? $"0x00bf stash tab {tab}: {type.Name} emptied" : $"0x00bf stash tab {tab}: {type.Name} now {consumed.Left.Item.StackSize}");
+        await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, stash.InventoryOf(tab), item.Id), $"0x0263 {type.Name} used");
         await SendPassives(player);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= use {type.Name} ({item.Id}) from stash tab {tab}: {consumed.Points} refund point(s)");
         return true;
@@ -1791,6 +1798,7 @@ public static partial class Game
         await SendTabChange(player, stash, tab, [consumed.Left?.Id ?? item.Id],
             consumed.Left is { } remaining ? [remaining] : [],
             consumed.Left is null ? $"0x00bf stash tab {tab}: {type.Name} emptied" : $"0x00bf stash tab {tab}: {type.Name} now {consumed.Left.Item.StackSize}");
+        await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, stash.InventoryOf(tab), item.Id), $"0x0263 {type.Name} used");
         await SendAtlasSlots(player, "Orb of Unmaking");
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= use {type.Name} ({item.Id}) from stash tab {tab}: {consumed.Respec} Atlas respec point(s)");
         return true;
@@ -1908,6 +1916,7 @@ public static partial class Game
         await Send(player,
             InstanceItems.InventoryChange(destInvId, items.NextRevision(result.DestRow), result.Removed, result.Added),
             $"0x00bf inventory {destInvId}: {type.Name} drew divination card");
+        await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, stash.InventoryOf(tab), item.Id), $"0x0263 {type.Name} used");
         string cardName = ItemsFor(player).ByHash(card.TypeHash)?.Name ?? $"0x{card.TypeHash:x8}";
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= use {type.Name} ({item.Id}) from stash tab {tab}: drew {cardName} -> row {result.DestRow}");
         if (announce) await SendCardDrawn(player, card);
@@ -1963,6 +1972,7 @@ public static partial class Game
                 InstanceItems.InventoryChange(destInvId, items.NextRevision(result.DestRow), result.Removed, result.Added),
                 $"0x00bf inventory {destInvId}: {type.Name} drew divination card");
         }
+        await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, sourceInvId, item.Id), $"0x0263 {type.Name} used");
         string cardName = ItemsFor(player).ByHash(card.TypeHash)?.Name ?? $"0x{card.TypeHash:x8}";
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({item.Id}): drew {cardName} -> row {result.DestRow}");
         if (announce) await SendCardDrawn(player, card);
@@ -1987,6 +1997,7 @@ public static partial class Game
         uint inventoryId = PlayerInventories.InventoryId(row);
         await Send(player, InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [item.Id], taken.Left is { } left ? [left] : []),
             $"0x00bf inventory {inventoryId}: {type.Name} used");
+        await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
         await SendPassives(player);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({item.Id}, {type.Id}): +1 passive point, {extra} extra in all");
         return true;
@@ -2148,7 +2159,7 @@ public static partial class Game
                     Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 Mirror of Kalandra on item {target.Id}: refused (corrupted / mirrored / unique / unsupported class or map tier / unmodifiable / no mods / cursor not empty){where}");
                     return;
                 }
-                if (await CommitUse(player, items, stash, usedSpot, targetSpot, type.Name, null, copy) is not { Held: { } held }) return;
+                if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type.Name, null, copy) is not { Held: { } held }) return;
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 Mirror of Kalandra ({used.Id}) on item {target.Id}: copy {held.Id} on the cursor{where}");
                 return;
             }
@@ -2193,7 +2204,7 @@ public static partial class Game
             return;
         }
         // The currency and the changed item are saved together.
-        if (await CommitUse(player, items, stash, usedSpot, targetSpot, type!.Name, result, null) is not { Changed: { } identified }) return;
+        if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, result, null) is not { Changed: { } identified }) return;
         if (targetTab is null && targetRow == PlayerInventories.Flask)
             await ReconcileTincturesAfterFlaskBarChange(player);
         await CheckCraftingAchievements(player, type!.Id, target.Item, identified.Item);
@@ -2266,7 +2277,7 @@ public static partial class Game
     // needs; then the cursor when a new item is held. A tab the panel shows again after a tab switch unloaded it is loaded
     // again first (SendTabChange, #710). Null when nothing changed.
     static async Task<(InventoryItem? Changed, InventoryItem? Held)?> CommitUse(Player player, PlayerInventories items, AccountStash stash,
-        ItemMoves.Spot used, ItemMoves.Spot target, string name, Item? change, Item? held)
+        ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, Item? change, Item? held)
     {
         if (ItemMoves.Use(items, stash, used, target, change, held) is not var (left, changed, heldItem))
         {
@@ -2294,6 +2305,19 @@ public static partial class Game
         if (heldItem is not null)
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor), items.NextRevision(PlayerInventories.Cursor), [], [heldItem]),
                 $"0x00bf cursor: {name} made item {heldItem.Id}");
+        uint srcInvId = used.Tab is int st ? stash.InventoryOf(st) : PlayerInventories.InventoryId(used.Row);
+        await Send(player, InstanceItems.ItemUsed(currencyTypeHash, srcInvId, used.Id), $"0x0263 {name} used");
+        if (changed is not null)
+        {
+            uint targetInvId = target.Tab is int tt ? stash.InventoryOf(tt) : PlayerInventories.InventoryId(target.Row);
+            var shape = ShapeOf(changed.Item);
+            uint w = (uint)Math.Max(1, (int)(shape?.Width ?? 1));
+            uint h = (uint)Math.Max(1, (int)(shape?.Height ?? 1));
+            await Send(player, InstanceItems.CurrencyUseEffect(changed.X, changed.Y, changed.X + w, changed.Y + h,
+                currencyTypeHash, targetInvId), $"0x0225 {name} effect on item {changed.Id}");
+            await Send(player, InstanceItems.ItemUseResult(targetInvId, changed.Id, 0),
+                $"0x0174 item {changed.Id} slot flash");
+        }
         return (changed, heldItem);
     }
 

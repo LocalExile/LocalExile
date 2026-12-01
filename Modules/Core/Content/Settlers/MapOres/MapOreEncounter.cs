@@ -26,6 +26,10 @@ public sealed class MapOreEncounter
     const double VerisiumZoneRadius = 22.0;
     const double BaseOrichalcumBuffSeconds = 30.0;
     const double BismuthTornadoPulseInterval = 2.0;
+    const double BismuthStormDurationSeconds = 12.0;
+    const ushort BismuthStormEnvironmentRow = 1363; // Environments row 1363: BismuthOreStormEnv
+    const string BismuthEnvironmentKey = "settlers_bismuth";
+    const float BismuthEnvironmentBlendSeconds = 1.5f;
     const double AmberAttackTickInterval = 1.0;
 
     public enum NodeStage : byte { Ready, Channelling, Active, Claimed, Failed }
@@ -108,6 +112,7 @@ public sealed class MapOreEncounter
         public readonly ConcurrentDictionary<uint, byte> VerisiumShieldPlayers = new();
         public bool BismuthActive;
         public int BismuthEmpowerCount;
+        public double BismuthStormEndsAt = double.NegativeInfinity;
         public double Now;
     }
 
@@ -375,6 +380,7 @@ public sealed class MapOreEncounter
                 state.Area = player.Area;
                 state.PresentedPlayers.Clear();
                 state.VerisiumShieldPlayers.Clear();
+                state.BismuthStormEndsAt = double.NegativeInfinity;
                 foreach (var n in state.Nodes)
                 {
                     n.Presented = false;
@@ -407,6 +413,11 @@ public sealed class MapOreEncounter
                 }
             }
             state.PresentedPlayers.Add(player);
+            if (double.IsFinite(state.BismuthStormEndsAt) && state.BismuthStormEndsAt > AreaTime(player))
+            {
+                AreaEnvironments.EnsureState(player, BismuthEnvironmentKey, (BismuthStormEnvironmentRow, BismuthEnvironmentBlendSeconds));
+                await AreaEnvironments.Sync(player, "0x00df Bismuth ore storm environment (joiner)");
+            }
         }
         finally { state.Gate.Release(); }
     }
@@ -802,6 +813,9 @@ public sealed class MapOreEncounter
 
         // Empower alive Magic and Rare monsters across the map with Bismuth elemental energy.
         state.BismuthActive = true;
+        state.BismuthStormEndsAt = Math.Max(state.BismuthStormEndsAt, state.Now + BismuthStormDurationSeconds);
+        await AreaEnvironments.Set(player, BismuthEnvironmentKey, BismuthStormEnvironmentRow, BismuthEnvironmentBlendSeconds,
+            "0x00df Bismuth ore storm environment");
         var rng = new Random(unchecked(state.Seed ^ (node.Index * 7919) ^ 0x404));
         int empowered = 0;
         foreach (var (id, monster) in player.Area.Monsters)
@@ -973,6 +987,12 @@ public sealed class MapOreEncounter
         }
         finally { state.Gate.Release(); }
 
+        await DropLostShipmentLoot(player, state, node);
+        await Shared(player, member => ChestAnimations.PlayOpen(member, node.PrimaryId, node.Variant == 0 ? 2u : 1u));
+    }
+
+    static async Task DropLostShipmentLoot(Player player, InstanceOres state, OreNodeState node)
+    {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return;
 
         // Drop Runegrafts, currency, and gold piles.
@@ -1035,6 +1055,7 @@ public sealed class MapOreEncounter
             };
             await ChangeArea(player, new PendingTransfer(area.Hash16, node.SubAreaInstance, node.SubAreaInstance == 0, AtSpawn: true)
             {
+                TransitionType = InstanceTransfer.TransitionMapPortal,
                 Map = run,
                 Done = response =>
                 {
@@ -1069,6 +1090,14 @@ public sealed class MapOreEncounter
                     MarkPlayerStats(expiredMember, PlayerStatStep.Sources);
                     await SendPlayerStatSnapshot(expiredMember, () => PlayerStatsOffFrames(expiredMember), null);
                 }
+            }
+
+            // Clear Bismuth ore storm environment once its storm duration elapses.
+            if (double.IsFinite(state.BismuthStormEndsAt) && now >= state.BismuthStormEndsAt)
+            {
+                state.BismuthStormEndsAt = double.NegativeInfinity;
+                await AreaEnvironments.Clear(player, BismuthEnvironmentKey, -BismuthEnvironmentBlendSeconds,
+                    "0x00df clear Bismuth ore storm environment", fallbackRows: [BismuthStormEnvironmentRow]);
             }
 
             foreach (var node in state.Nodes)
@@ -1137,6 +1166,17 @@ public sealed class MapOreEncounter
                             double dmgScale = Math.Max(0.1, (100.0 + state.Stats.AmberTreeDamageTakenPlusPct) / 100.0);
                             int dmg = Math.Max(1, (int)Math.Round(attackersNear * Math.Max(8, state.AreaLevel * 0.65) * dmgScale));
                             node.TreeLife = Math.Max(0, node.TreeLife - dmg);
+                            if (node.TreeMonsterId != 0 && player.Area.Monsters.TryGetValue(node.TreeMonsterId, out var treeMonster))
+                            {
+                                uint displayLife = treeMonster.MaxLife > 0 && node.TreeMaxLife > 0
+                                    ? (uint)Math.Clamp((long)Math.Round((double)node.TreeLife * treeMonster.MaxLife / node.TreeMaxLife), 0, treeMonster.MaxLife)
+                                    : (uint)node.TreeLife;
+                                if (node.TreeLife > 0 && displayLife == 0) displayLife = 1;
+                                treeMonster.Life = displayLife;
+                                await Shared(player, member => SendWorldRecord(member, node.TreeMonsterId,
+                                    InstanceProtocol.LifeUpdate(node.TreeMonsterId, displayLife),
+                                    $"0x01b1 Petrified Amber Tree life {displayLife}/{treeMonster.MaxLife}"));
+                            }
                             await SendWorldRecord(player, node.PrimaryId, InstanceEntities.CallFunction(node.PrimaryId, "im_hit"), "0x0285 PetrifiedWood im_hit");
                             if (node.TreeLife == 0)
                             {

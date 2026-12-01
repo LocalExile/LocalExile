@@ -292,6 +292,8 @@ public sealed class BreachBosses
         try
         {
             if (!state.ObjectsCreated) await PresentPinnacleObjects(player, state);
+            if (state.Started && state.Phase < 4 && state.DoorId != 0 && Spec(BossDoorType) is { Size: > 0 } doorSpec)
+                player.SetObjectBlocker(state.DoorId, state.DoorX, state.DoorY, doorSpec.Size, false);
             if (state.Phase == 4 && state.ExitPortalId != 0)
                 await EnsureExitPortal(player, state);
         }
@@ -437,7 +439,7 @@ public sealed class BreachBosses
         await SetObjectStates(runner, state.BirthingSackId, BirthingSackType, ("emerge", 1));
         if (state.DoorId != 0)
         {
-            await SetObjectBlocked(runner, state.DoorId, BossDoorType, blocked: true);
+            await SetObjectBlocked(runner, state.DoorId, BossDoorType, blocked: true, (state.DoorX, state.DoorY));
             await SetObjectTransition(runner, state.DoorId, BossDoorType, state: 2);
         }
 
@@ -568,9 +570,15 @@ public sealed class BreachBosses
             else if (isExit && state.Phase == 4)
             {
                 if (MapRunOf(player)?.ReturnTo is { } ret)
-                    await ChangeArea(player, new PendingTransfer(ret.Area, ret.Instance, false, ArriveAt: (ret.X, ret.Y)), "BrequelPortalBoss return");
+                    await ChangeArea(player, new PendingTransfer(ret.Area, ret.Instance, false, ArriveAt: (ret.X, ret.Y))
+                    {
+                        TransitionType = InstanceTransfer.TransitionMapPortal,
+                    }, "BrequelPortalBoss return");
                 else if (AreaTransitionCatalog.HashOf(MonasteryAreaId) is { } monastery)
-                    await ChangeArea(player, new PendingTransfer(monastery, 0, true, AtSpawn: true), "BrequelPortalBoss to Monastery");
+                    await ChangeArea(player, new PendingTransfer(monastery, 0, true, AtSpawn: true)
+                    {
+                        TransitionType = InstanceTransfer.TransitionMapPortal,
+                    }, "BrequelPortalBoss to Monastery");
             }
         }
         finally

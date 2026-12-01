@@ -81,6 +81,10 @@ public class InstanceMovementTests
     [Fact]
     public void Wake_zone_pong_move_and_teleport_layouts()
     {
+        const string fade = "00CB1122334400000078000000F03E800000000000000000000000000000";
+        Assert.Equal(fade + "01", Convert.ToHexString(InstanceProtocol.FadeMove(0x11223344, 120, 240, 0.25f)));
+        Assert.Equal(fade + "0702", Convert.ToHexString(
+            InstanceProtocol.FadeMove(0x11223344, 120, 240, 0.25f, altClear: true, clearStyle: 2)));
         Assert.Equal("01A900001000000000000000", Convert.ToHexString(InstanceProtocol.EnterWakeZone(0x1000)));
         Assert.Equal("001C0000000012345678", Convert.ToHexString(InstanceProtocol.Pong(0, 0, 0x12345678)));
         Assert.Equal("01BA00001000000000000000000000E8000000E5000000004214000000",

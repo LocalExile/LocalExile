@@ -110,6 +110,19 @@ public sealed class ItemRolls
         return result;
     }
 
+    public ItemMod? RollCorruptedImplicit(ItemCatalog.BaseType type, int itemLevel, Random random, int? domainOverride = null)
+    {
+        var pool = CorruptedImplicitPool(type, itemLevel, domainOverride);
+        if (pool.Count == 0) return null;
+        long pick = random.NextInt64(pool.Sum(entry => (long)entry.Weight));
+        foreach (var (mod, weight) in pool)
+        {
+            if (pick < weight) return mod.Roll(ModSection.Implicit, random);
+            pick -= weight;
+        }
+        return null;
+    }
+
     /// <summary>The affixes that can roll on this base at this item level. Influence mods are ordinary affixes behind a
     /// tag per item class (InfluenceTags.dat: boots_shaper, ring_eyrie …), so an influence opens them.</summary>
     public IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> Pool(ItemCatalog.BaseType t, int itemLevel,
@@ -152,7 +165,8 @@ public sealed class ItemRolls
     IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> ItemPool(ItemCatalog.BaseType t, Item item, int itemLevel)
     {
         var extra = new List<string>();
-        if (ClusterJewels.ThemeOf(t, item)?.Tag is { Length: > 0 } theme) extra.Add(theme);
+        var affixTag = ClusterJewels.ThemeOf(t, item)?.Tag ?? Program.GameLogicOrNull?.ItemAffixTag(item, catalog.Mods);
+        if (!string.IsNullOrEmpty(affixTag)) extra.Add(affixTag);
         // An implicit's TagsKeys are item tags: the Originator's MapZanaInfluenced makes a map uber_tier_map.
         foreach (var mod in item.Mods)
             if (mod.Section != ModSection.Explicit && catalog.Mods.ByHash(mod.Hash) is { AddedTags.Count: > 0 } row)
@@ -586,7 +600,7 @@ public sealed class ItemRolls
     /// <summary>A Harvest reforge that must include one modifier with this Tags.dat tag (fire, life, attack �?�). Null when
     /// the base has no room for one at this item level.</summary>
     public Item? RollRequiredTag(Item item, ItemRarity rarity, Random rng, string tag) =>
-        rarity == ItemRarity.Rare ? RollCore(item, rarity, rng, null, null, null, false, tag, null) : null;
+        rarity == ItemRarity.Rare ? RollCore(item, rarity, rng, null, null, null, true, tag, null) : null;
 
     /// <summary>A Harvest "more/less likely to receive the same modifier types" reforge. <paramref name="percent"/> is the
     /// client parameter (900 = ten times the chance of a tag the item already has, -90 = a tenth); a local, documented
@@ -639,7 +653,7 @@ public sealed class ItemRolls
         }
         // The affinity recipes weight the rest of the pool by whether it shares a tag with the item's current affixes.
         var affinityTags = affinityPercent is null ? null
-            : kept.Where(m => m.Section == ModSection.Explicit).Select(m => catalog.Mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>()
+            : item.Mods.Where(m => m.Section == ModSection.Explicit).Select(m => catalog.Mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>()
                 .SelectMany(m => m.Tags).ToHashSet();
         while (chosen.Count < count)
         {

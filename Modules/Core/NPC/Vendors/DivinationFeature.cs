@@ -47,10 +47,13 @@ static class DivinationFeature
         });
         GameEvents.Packet(InstanceDivination.TurnInId).Add(module.Manifest.Id, async (player, _) =>
         {
-            var changed = TurnIn(player);
-            if (changed is not null)
+            if (TurnInWithCard(player) is var (changed, cardTypeHash))
+            {
+                await Send(player, InstanceDivination.TurnInEffect(cardTypeHash),
+                    $"0x015c divination card turn-in effect 0x{cardTypeHash:x8}");
                 await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(Row),
                     ItemsOf(player).NextRevision(Row), [changed.Id], [changed]), "divination card set exchanged");
+            }
             return true;
         });
         GameEvents.Packet(InstanceDivination.MoveId).Add(module.Manifest.Id, async (player, bytes) =>
@@ -78,6 +81,14 @@ static class DivinationFeature
         if (player.ModuleWindow == Owner) player.ModuleWindow = null;
     }
 
+    static uint VisualForNpc(int npcRow)
+    {
+        foreach (var row in GameServer.Core.ClientTables.TableOrEmpty("NPCDivinationWindowVisuals"))
+            if (row.IntOrNull("NPC") == npcRow && row.IntOrNull("DivinationWindowVisual") is int visual and >= 0)
+                return (uint)visual;
+        return 0;
+    }
+
     internal static async Task Open(Player player)
     {
         Close(player);
@@ -94,7 +105,8 @@ static class DivinationFeature
         player.InNpcTalk = false;
         player.ModuleWindow = Owner;
         Sessions.Add(player, new(id, npc));
-        await Send(player, InstanceDivination.Open(), "open NPC divination window");
+        uint visual = VisualForNpc(npc.Npc.Row);
+        await Send(player, InstanceDivination.Open(visual), $"open NPC divination window (visual {visual})");
     }
 
     static Task Send(Player player, byte[] packet, string label) =>
@@ -175,7 +187,10 @@ static class DivinationFeature
         }).Where(c => c.Removed.Count + c.Added.Count > 0).ToArray();
     }
 
-    internal static InventoryItem? TurnIn(Player player, Random? random = null) => Saves.Atomically(() =>
+    internal static InventoryItem? TurnIn(Player player, Random? random = null) =>
+        TurnInWithCard(player, random)?.Changed;
+
+    internal static (InventoryItem Changed, uint CardTypeHash)? TurnInWithCard(Player player, Random? random = null) => Saves.Atomically<(InventoryItem, uint)?>(() =>
     {
         if (!Current(player)) return null;
         var items = ItemsOf(player);
@@ -184,9 +199,10 @@ static class DivinationFeature
             || ItemsFor(player).ByHash(slot[0].Item.TypeHash) is not { Class: "DivinationCard" } card
             || DivinationRewards.Find(card.Id) is not { Enabled: true } reward
             || card.MaxStack != reward.Stack || slot[0].Item.StackSize != reward.Stack) return null;
+        uint cardTypeHash = slot[0].Item.TypeHash;
         // Every refusal precedes the only persistent mutation. A reward with missing data never consumes the cards.
         var result = DivinationRewards.Create(reward, ItemsFor(player), UniquesFor(player), RollsFor(player),
             random ?? AreaRng(player), player.Pools.Level);
-        return result is null ? null : items.Change(Row, slot[0].Id, _ => result);
+        return result is null ? null : items.Change(Row, slot[0].Id, _ => result) is { } changed ? (changed, cardTypeHash) : null;
     });
 }

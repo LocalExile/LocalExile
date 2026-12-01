@@ -340,7 +340,8 @@ public static partial class Game
                 uint bannerEffect = row == WarBannerAuraRow ? Stat.WarBannerAuraEffectPlusPct : row == DreadBannerAuraRow
                     ? Stat.DreadBannerAuraEffectPlusPct : 0;
                 double effect = Math.Max(0, 1 + ((double)Combined(Stat.NonCurseAuraEffectPlusPct)
-                    + Combined(Stat.AuraEffectPlusPct) + (bannerEffect == 0 ? 0 : Combined(bannerEffect))) / 100)
+                    + Combined(Stat.AuraEffectPlusPct) + Combined(Stat.BannerAuraEffectPlusPct)
+                    + (bannerEffect == 0 ? 0 : Combined(bannerEffect))) / 100)
                     * Math.Max(0, 1 + valour * Own(Stat.BannerBuffEffectPlusPctFinalPerResource) / 100);
                 uint[] fields = row switch
                 {
@@ -355,6 +356,9 @@ public static partial class Game
                 int regeneration = Combined(Stat.YouAndAlliesAffectedByYourPlacedBannersRegeneratePctLifePerMinutePerResource);
                 if (regeneration != 0)
                     values[Stat.LifeRegenerationRatePerMinutePct] = ActorScale.Saturate((long)(valour * regeneration));
+                int dotPerTwoValour = Combined(Stat.BannerGrantXDamageOverTimeMultiplierPer2ValourConsumed);
+                int dotBonus = ActorScale.Saturate((long)(dotPerTwoValour * Math.Floor(valour / 2)));
+                if (dotBonus != 0) values[Stat.DotMultiplierPlus] = dotBonus;
                 uint id = player.TakeObjectId();
                 var at = player.Walk.Position(now);
                 double interval = Own(Stat.SupportBloodstainedBannerApplyCorruptedBloodEveryXMs) / 1000d;

@@ -807,6 +807,8 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, byte, InventoryItem, ItemCatalog.BaseType, Task<bool>>> ItemUse = new();
     /// <summary>A warcry with open_nearby_chests_on_warcry went off: a module opens its chests within the radius (cells).</summary>
     public static readonly GameEvent<Func<Player, (int X, int Y), int, Task>> ChestsOpened = new();
+    /// <summary>A named container has opened and advanced its instance state.</summary>
+    public static readonly GameEvent<Func<Player, string, Task>> ContainerOpened = new();
     /// <summary>A party line ("%…"), cleaned: the party is a module's to know, the text is the Chat module's; true when
     /// the module delivered it to the party.</summary>
     public static readonly GameEvent<Func<Player, string, IReadOnlyList<ChatLineItem>?, Task<bool>>> PartyChat = new();
@@ -1100,6 +1102,11 @@ public static class GameEvents
     public static async Task RunChestsOpened(Player player, (int X, int Y) at, int radius)
     {
         foreach (var run in ChestsOpened.For(player)) await run(player, at, radius);
+    }
+
+    public static async Task RunContainerOpened(Player player, string id)
+    {
+        foreach (var run in ContainerOpened.For(player)) await run(player, id);
     }
 
     public static async Task RunNpcDialogueClosing(Player player)

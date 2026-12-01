@@ -163,6 +163,7 @@ public static class StatConditions
         "_while_bleeding", "_while_poisoned", "_while_burning", "_while_on_consecrated_ground",
         "_while_no_gems_in_body_armour", "_while_no_gems_in_boots", "_while_no_gems_in_gloves", "_while_no_gems_in_helmet",
         "_if_rare_or_unique_enemy_nearby",
+        "_on_consecrated_ground",
         "_while_cursed", "_while_not_cursed",
         .. new[] { "frenzy", "power", "endurance" }.SelectMany(type => new[]
         {

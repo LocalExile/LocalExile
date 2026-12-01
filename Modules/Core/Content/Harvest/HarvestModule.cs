@@ -186,7 +186,11 @@ public sealed class HarvestModule : IModule, IDisposable
     {
         var modPlayer = PlayerOf(player);
         var world = WorldOf(modPlayer);
-        if (world.OpenWindowOwner != Window || StationOf(player) is null) return;
+        if (world.OpenWindowOwner != Window || StationOf(player) is null)
+        {
+            await modPlayer.Send(InstanceHarvest.CraftResult(0), "0x0276 Harvest item event (early refusal)");
+            return;
+        }
         // ItemsFor(player) is one catalog instance per game mode, so the cached recipes keep the mode they were made for.
         var catalog = ItemsFor(player);
         var rolls = RollsFor(player);

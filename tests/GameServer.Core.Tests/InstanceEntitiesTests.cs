@@ -171,6 +171,8 @@ public class InstanceEntitiesTests
         Assert.Equal(17, InstanceProtocol.AnimationUpdateLength(3));
         Assert.Equal(-1, InstanceProtocol.AnimationUpdateLength(4));
         Assert.Equal(-1, InstanceProtocol.AnimationUpdateLength(255));
+        Assert.Equal("026F0000030000000000000000000063", Convert.ToHexString(InstanceProtocol.AnimatedSwapRow(0x300, 99)));
+        Assert.Equal("0271000003000000000000003FC0000001", Convert.ToHexString(InstanceProtocol.AnimatedSpeed(0x300, 1.5f, slot: true)));
     }
 
     [Fact]

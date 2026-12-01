@@ -311,6 +311,8 @@ public static class DeepwaterCrafting
         {
             string why = !isHubOwner ? "not the hub owner" : "unclaimed Ghostly Copies are waiting in the display cases";
             module.Log($"{modPlayer.Character} <= Vesper NPCTalk {talk.Row} \"{talk.Option}\": refused ({why})");
+            if (player.TalkingTo != 0)
+                await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed after refusal");
             return false;
         }
         player.TalkingTo = 0;
@@ -454,10 +456,13 @@ public static class DeepwaterCrafting
                 rolled = ItemRolls.ClearForesee(rolled);
                 if (targetInvItem is { Item: var src })
                 {
-                    // G: Intangibility increase rolled independently per Ghostly Copy; preserve prior Intangibility and
-                    // MemoryStrands unconditionally so currencies that build a new Item (e.g. Ancient Orb) cannot wipe them.
-                    int add = row.IntangMax > 0 ? random.Next(row.IntangMin, Math.Max(row.IntangMin, row.IntangMax) + 1) : 0;
-                    byte intang = (byte)Math.Min(100, src.Intangibility + add);
+                    // Ordinary copies keep accumulated Intangibility and roll their own increase. The special
+                    // Ghostflame-crafted unique's implicit also prohibits Intangibility on the finished copy.
+                    bool preventsIntangibility = rolled.Rarity == ItemRarity.Unique
+                        && ItemModStats.LocalValue(rolled, catalog.Mods, TreatUniqueAsRareStat) != 0;
+                    int add = !preventsIntangibility && row.IntangMax > 0
+                        ? random.Next(row.IntangMin, Math.Max(row.IntangMin, row.IntangMax) + 1) : 0;
+                    byte intang = preventsIntangibility ? (byte)0 : (byte)Math.Min(100, src.Intangibility + add);
                     if (rolled.Intangibility != intang || rolled.MemoryStrands != src.MemoryStrands)
                         rolled = rolled with { Intangibility = intang, MemoryStrands = src.MemoryStrands };
                 }

@@ -169,6 +169,8 @@ public sealed class QuestObjectsModule : IModule
                 await SpawnTrickChests(player);
                 await TickBeacon(player);
                 await SyncWaypointTutorial(player);
+                if (player.Layout.Id == Act2Areas.VaalRuins)
+                    await AreaEnvironments.Sync(player, "0x00df sync Act 2 Ancient Seal darkness");
             }
             finally { Program.ViewOf.Value = null; }
             await BanditChoices.OnAreaGenerated(player);
@@ -276,6 +278,7 @@ public sealed class QuestObjectsModule : IModule
             if (questObject is var (objectRule, objectAt, objectInfo))
             {
                 if (!CanUseBeacon(player, objectRule.ObjectType)) return true;
+                bool sealWasDark = objectRule.ObjectType == Act2Objects.AncientSeal && ClientHasQuestFlag(player, "a2q8-UnleashedDarkness");
                 await UseQuestObject(player, use, objectRule, objectAt, objectInfo, requestedAt,
                     objectRule.ObjectType switch
                     {
@@ -288,6 +291,8 @@ public sealed class QuestObjectsModule : IModule
                             InstanceWaypoints.OpenUi(InstanceWaypoints.MapDeviceUi, use.TargetId), "0x007b open the Reverie Device"),
                         _ => null,
                     });
+                if (!sealWasDark && objectRule.ObjectType == Act2Objects.AncientSeal && ClientHasQuestFlag(player, "a2q8-UnleashedDarkness"))
+                    await ActivateAncientSealDarkness(player);
                 return true;
             }
             GlyphQuest.Nest? nest;

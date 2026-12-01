@@ -221,6 +221,40 @@ public class DeliriumHeistTests
         Assert.True(DeliriumModule.Eligible(25, Program.Items.Find("Metadata/Items/Currency/CurrencyAfflictionOrbPerandus")!, noGems));
         Assert.True(DeliriumModule.Eligible(25, Program.Items.Find("Metadata/Items/Currency/CurrencyAfflictionOrbMetamorphosis")!, noGems));
         Assert.False(DeliriumModule.Eligible(25, Program.Items.Find("Metadata/Items/Currency/CurrencyAfflictionOrbHarbinger")!, noGems));
+        CheckMirrorKillProgress();
+    }
+
+    static void CheckMirrorKillProgress()
+    {
+        DeliriumMirrorEncounter.MirrorState State(bool delirious = false) => new()
+        {
+            Stage = DeliriumMirrorEncounter.MirrorStage.Active,
+            DepthPercent = 40,
+            InitialRewards = 1,
+            IsDeliriousMap = delirious,
+            Rewards = [0],
+            RewardPoints = [0],
+            RewardCounts = [0],
+        };
+        var near = State();
+        var far = State();
+        var delirious = State(delirious: true);
+        near.RecordKill(MonsterRarity.Unique, 0, 0, (16, 0));
+        far.RecordKill(MonsterRarity.Unique, 0, 0, (320, 0));
+        delirious.RecordKill(MonsterRarity.Unique, 0, 0, (320, 0));
+        Assert.Equal(14, near.KillPoints);
+        Assert.Equal(21, far.KillPoints);
+        Assert.Equal(16, delirious.KillPoints);
+
+        var progress = State();
+        progress.RewardCounts[0] = 2;
+        progress.RewardPoints[0] = progress.GoalForTile(0) - 1;
+        progress.RecordKill(MonsterRarity.Normal, 0, 0, (16, 0));
+        Assert.Equal([3, 1], progress.RewardCounts);
+        Assert.Equal(0, progress.RewardPoints[1]);
+        var completion = State();
+        completion.UnlockRewardTiles(2);
+        Assert.Equal([0, 0], completion.RewardCounts);
     }
 
     [Fact]
@@ -825,7 +859,7 @@ public class DeliriumHeistTests
             byte[] expectedTiles = AfflictionRuleset.RewardTiles(
             [
                 new(0, (uint)state.RewardPoints[0], (uint)state.GoalForTile(0), (uint)state.RewardCounts[0]),
-                new(22, (uint)state.RewardPoints[1], (uint)state.GoalForTile(1), (uint)state.RewardCounts[1]),
+                new(checked((byte)state.Rewards[1]), (uint)state.RewardPoints[1], (uint)state.GoalForTile(1), (uint)state.RewardCounts[1]),
             ])!;
             Assert.True(wire2.AsSpan().IndexOf(AfflictionRuleset.FogEnvironment(true)!) >= 0);
             Assert.True(wire2.AsSpan().IndexOf(expectedTiles) >= 0);

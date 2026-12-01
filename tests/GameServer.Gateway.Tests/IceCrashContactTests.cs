@@ -29,6 +29,42 @@ public sealed class IceCrashContactTests
         Assert.Equal(0u, Damage(outside));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Soultorched_melee_damage_reads_burning_at_each_ice_crash_contact(bool targetConditional)
+    {
+        async Task<uint[]> Run(bool ignite)
+        {
+            var affix = Program.Items.Mods.ById("DeepwaterSwordMeleeDamageWhileBurning")!;
+            var baseType = Program.Items.Find("Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/OneHandSwordD1")!;
+            var weapon = ItemCatalog.Create(baseType) with
+            {
+                Mods = [new ItemMod(ModSection.Explicit, affix.Hash, [30])]
+            };
+            using var trial = new Trial("Ice Crash", weapon, targetConditional);
+            var enemies = new[] { trial.Target(901, 104), trial.Target(902, 115), trial.Target(903, 126) };
+            var hitTimes = new List<(uint Id, double At)>();
+            await trial.Hit(0x8002, id =>
+            {
+                hitTimes.Add((id, trial.Clock.At));
+                if (id == enemies[0].ObjectId && ignite)
+                    trial.Player.ElementalAilments.Inflict(PlayerElementalAilments.Kind.Ignite,
+                        10, .6, trial.Clock.At, _ => 0, new Random(1));
+            });
+            Assert.Equal(enemies.Select(enemy => enemy.ObjectId), hitTimes.Select(hit => hit.Id));
+            Assert.InRange(hitTimes[1].At - hitTimes[0].At, .39, .42);
+            Assert.InRange(hitTimes[2].At - hitTimes[0].At, .79, .82);
+            return enemies.Select(Damage).ToArray();
+        }
+
+        uint[] plain = await Run(ignite: false), ignited = await Run(ignite: true);
+        Assert.All(plain, damage => Assert.True(damage > 0));
+        Assert.InRange((double)ignited[0] / plain[0], .995, 1.005);
+        Assert.InRange((double)ignited[1] / plain[1], 1.295, 1.305);
+        Assert.InRange((double)ignited[2] / plain[2], .995, 1.005);
+    }
+
     [Fact]
     public async Task Cadence_uses_the_swinging_hands_radius_and_requires_two_eligible_weapons()
     {
@@ -76,7 +112,7 @@ public sealed class IceCrashContactTests
         public ushort SkillId => gem.Id;
         public int Effect => gem.Effect;
 
-        public Trial(string name)
+        public Trial(string name, Item? weapon = null, bool targetConditional = false)
         {
             fixture = new(Clock);
             previous = Game.AreaUpdateContext.Value;
@@ -88,7 +124,7 @@ public sealed class IceCrashContactTests
 
             var items = Game.ItemsOf(Player);
             var host = Assert.Single(items.Items(PlayerInventories.Weapon1));
-            items.Change(PlayerInventories.Weapon1, host.Id, _ => ItemCatalog.Create(Program.Items.Find("Driftwood Club")!));
+            items.Change(PlayerInventories.Weapon1, host.Id, _ => weapon ?? ItemCatalog.Create(Program.Items.Find("Driftwood Club")!));
             ushort id = Assert.Single(fixture.Equip((name, 1)));
             gem = Game.GemSkillEffects(Player).Single(item => item.Id == id);
             stats = GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
@@ -96,6 +132,7 @@ public sealed class IceCrashContactTests
                 if (ReferenceEquals(owner, Player))
                 {
                     values[Stat.GlobalCannotCrit] = values[Stat.GlobalAlwaysHit] = 1;
+                    if (targetConditional) values[Stat.AttackDamagePlusPctVsMaimedEnemies] = 1;
                     values[Stat.AttackMinimumAddedPhysicalDamage] = values[Stat.AttackMaximumAddedPhysicalDamage] = 10_000;
                 }
                 return values;

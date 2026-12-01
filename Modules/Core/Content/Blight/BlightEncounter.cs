@@ -165,6 +165,11 @@ public sealed class BlightEncounter
 {
     public const string Content = "Blight";
 
+    /// <summary>Environments row 1190 (<c>BlightEncounter</c>) applied while any Blight defence is active in the instance.</summary>
+    const ushort BlightEnvironmentRow = 1190;
+    const string BlightEnvironmentKey = "blight";
+    const float BlightEnvironmentBlendSeconds = 1.5f;
+
     /// <summary>The terrain object the defence is built round, written as the capture's create has it.</summary>
     public const string PumpObject = "Metadata/Terrain/Leagues/Blight/Objects/BlightPump";
 
@@ -626,13 +631,18 @@ public sealed class BlightEncounter
                 await BlightCassia.EnsurePumpLeagueFlag(player);
             foreach (var chest in chests)
                 await BlightChests.ShowChest(player, chest, Shared, Members);
-            bool running;
+            bool running, activeEnv;
             uint resource;
-            lock (d) { running = d.Phase != Phase.Ready; resource = d.Resource; }
+            lock (d) { running = d.Phase != Phase.Ready; activeEnv = d.Phase is Phase.Building or Phase.Running; resource = d.Resource; }
             if (running)
             {
                 await Send(player, InstanceBlight.Resource(resource), $"0x026a Blight resource {resource}");
                 await SendHudSnapshotTo(player, d, AreaTime(player));
+            }
+            if (activeEnv)
+            {
+                AreaEnvironments.EnsureState(player, BlightEnvironmentKey, (BlightEnvironmentRow, BlightEnvironmentBlendSeconds));
+                await AreaEnvironments.Sync(player, "0x00df Blight encounter environment (joiner)");
             }
         }
         if (changed) Save(player, run);
@@ -807,7 +817,7 @@ public sealed class BlightEncounter
                 byte rewardRow = rewardRowRaw is >= 0 and < byte.MaxValue ? (byte)rewardRowRaw.Value : InstanceBlight.NoRow;
                 byte laneState = phase switch
                 {
-                    Phase.Won => InstanceBlight.LaneChestClosed,
+                    Phase.Won => LaneChestStateLocked(d, i),
                     Phase.Lost => InstanceBlight.LaneHidden,
                     Phase.Building => InstanceBlight.LanePortalInactive,
                     _ => InstanceBlight.LanePortalActive,
@@ -827,6 +837,18 @@ public sealed class BlightEncounter
             resource, hudState, ffSeconds);
     }
 
+    static byte LaneChestStateLocked(Defence d, int lane)
+    {
+        bool anyForLane = false;
+        foreach (var chest in d.Chests.Values)
+        {
+            if (chest.Lane != lane) continue;
+            anyForLane = true;
+            if (!chest.Opened) return InstanceBlight.LaneChestClosed;
+        }
+        return anyForLane ? InstanceBlight.LaneChestOpen : InstanceBlight.LaneChestClosed;
+    }
+
     static Task SendHudSnapshotTo(Player player, Defence d, double now) =>
         BuildHudSnapshot(d, now) is { } snap
             ? Send(player, snap, $"0x0269 Blight HUD snapshot (phase={d.Phase}, hp={d.Durability}/{d.MaxDurability})")
@@ -844,7 +866,8 @@ public sealed class BlightEncounter
         if (Of(player) is not { } run) return false;
         Defence? d;
         lock (run.Gate) d = run.Defences.FirstOrDefault(x => x.Pump == use.TargetId);
-        if (d is null) return await BlightChests.UseChest(player, run, use, requestedAt, Shared, Members, Save);
+        if (d is null) return await BlightChests.UseChest(player, run, use, requestedAt, Shared, Members, Save,
+            onChestOpened: (p, ownerDefence) => BroadcastHudSnapshot(p, ownerDefence, AreaTime(p)));
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea || InGracePeriod(player)) return true;
         bool ready;
         lock (d) ready = d.Phase == Phase.Ready;
@@ -989,6 +1012,8 @@ public sealed class BlightEncounter
         foreach (var spot in spots) await ShowSpot(player, d, spot);
         await SendResource(player, d);
         await BroadcastHudSnapshot(player, d, now);
+        await AreaEnvironments.Set(player, BlightEnvironmentKey, BlightEnvironmentRow, BlightEnvironmentBlendSeconds,
+            "0x00df Blight encounter environment");
         await BlightCassia.Say(player, BlightCassia.StartVoice, Members);
         foreach (var member in Members(player))
             await BlightCassia.GrantFlags(member, [BlightTables.QuestFlagIds.Received, BlightTables.QuestFlagIds.Started]);
@@ -1030,7 +1055,14 @@ public sealed class BlightEncounter
             {
                 await BlightTowers.StepTowers(player, d, now, Members, VarietyOf, Update);
                 if (now >= d.StartedAt + Frames(BuildFrames))
-                    lock (d) d.Phase = Phase.Running;
+                {
+                    bool enteredRunning = false;
+                    lock (d)
+                    {
+                        if (d.Phase == Phase.Building) { d.Phase = Phase.Running; enteredRunning = true; }
+                    }
+                    if (enteredRunning) await BroadcastHudSnapshot(player, d, now);
+                }
             }
         }
         if (now >= run.NextSave)
@@ -1090,7 +1122,7 @@ public sealed class BlightEncounter
         }
     }
 
-    static async Task RemoveMonster(Player player, uint id, SpawnedMonster m)
+    static async Task RemoveMonster(Player player, uint id, SpawnedMonster m, double delaySeconds = 0)
     {
         using (ProjectileMutation(player))
         {
@@ -1101,7 +1133,18 @@ public sealed class BlightEncounter
             m.ActionGeneration++;
             player.Area.Monsters.Remove(id);
         }
-        await Remove(player, id, $"Blight monster 0x{id:x} leaves the fight");
+        if (delaySeconds > 0)
+        {
+            await Shared(player, member =>
+            {
+                RemoveAfterDelay(member, id, delaySeconds, $"Blight monster 0x{id:x} leaves after animation");
+                return Task.CompletedTask;
+            });
+        }
+        else
+        {
+            await Remove(player, id, $"Blight monster 0x{id:x} leaves the fight");
+        }
         await SendRemainingMonsters(player);
     }
 
@@ -1214,6 +1257,7 @@ public sealed class BlightEncounter
         await BlightTowers.CleanupDefence(player, d, Members);
         foreach (var (id, m) in left)
         {
+            bool sentFailed = false;
             if (!won && m.States is { } cur && cur.IndexOf("encounter_failed") >= 0 && m.Variety is { } v)
             {
                 var comps = v.ComponentsOrBase;
@@ -1226,9 +1270,10 @@ public sealed class BlightEncounter
                     m.States = failed;
                     await Update(player, id, () => InstanceEntities.StateMachineUpdate(id, (byte)smIdx, failed),
                         $"Blight monster 0x{id:x} encounter_failed=1");
+                    sentFailed = true;
                 }
             }
-            await RemoveMonster(player, id, m);
+            await RemoveMonster(player, id, m, delaySeconds: sentFailed ? 0.6 : 0);
         }
         await SendPumpStates(player, d, won ? "success" : "fail");
         await SendPumpTransition(player, d, 4);
@@ -1271,8 +1316,29 @@ public sealed class BlightEncounter
         {
             foreach (var member in members) await BlightCassia.GrantFlags(member, [BlightTables.QuestFlagIds.Failed]);
         }
+        uint cassiaId;
+        lock (d) cassiaId = d.CassiaId;
+        if (cassiaId != 0)
+        {
+            foreach (var member in members)
+            {
+                if (member.TalkingTo == cassiaId && !member.Closed && !member.LeavingArea)
+                    await Send(member, InstanceNpcs.Talk(member.TalkingTo), $"0x0084 Cassia 0x{cassiaId:x}: options refreshed");
+            }
+        }
         await BlightCassia.Say(player, won ? BlightCassia.VictoryVoice : BlightCassia.FailureVoice, Members);
-        if (Of(player) is { } run) Save(player, run);
+        if (Of(player) is { } run)
+        {
+            bool anyActive = false;
+            lock (run.Gate)
+                foreach (var other in run.Defences)
+                    lock (other)
+                        if (other.Phase is Phase.Building or Phase.Running) { anyActive = true; break; }
+            if (!anyActive)
+                await AreaEnvironments.Clear(player, BlightEnvironmentKey, -BlightEnvironmentBlendSeconds,
+                    "0x00df clear Blight encounter environment", fallbackRows: [BlightEnvironmentRow]);
+            Save(player, run);
+        }
     }
 
     async Task RemoveFoundations(Player player, Defence d, double now)

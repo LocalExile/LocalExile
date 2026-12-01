@@ -50,14 +50,16 @@ public static partial class Game
     {
         var stats = GolemData.Skill(catalog, effect, level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
-        if (Get(Stat.BaseSkillEffectDuration) <= 0) return null;
+        int duration = Get(Stat.BaseSkillEffectDuration);
+        if (duration <= 0 && catalog.EffectId(effect) == "WbFrostCall") duration = 1500;
+        if (duration <= 0) return null;
         var (loop, impact) = StormCallArt(Get(Stat.SkillArtVariation));
-        return new(SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), _ => 0, Get), loop, impact,
+        return new(SkillDurationModifiers.Seconds(duration, _ => 0, Get), loop, impact,
             StormCallImpactArtSeconds, StrikesTogether: true);
     }
 
     sealed record StormCallUse(SkillCriticalRoll? Critical, SacrificeUse Sacrifice, double DamageMore, IntensityCast? Intensity,
-        double DotMore, double BeidatMore);
+        double DotMore, double BeidatMore, MasterDistillerCast? Distiller = null);
     internal sealed record PlacedStormCallUse(PlacedAreaHit Placement, Func<bool> Current, string? Loop, string? Impact);
 
     public static async Task PlaceStormCall(Player player,
@@ -103,9 +105,10 @@ public static partial class Game
         if (!current() || !sacrifice.Current) return;
         double now = AreaTime(player);
         var intensity = CastingIntensity(player, skillId);
+        var distiller = CastingMasterDistiller(player, skillId);
         marker = new(player.TakeObjectId(), skillId, at, now + duration, repeat, player.ProjectileEpoch,
             sacrifice.AddedChaos(), new StormCallUse(criticalRoll, sacrifice, damageMore, intensity, GhorrDotMore(player, skillId),
-                CastingBeidatSpell(player, skillId)?.More ?? 1));
+                CastingBeidatSpell(player, skillId)?.More ?? 1, distiller));
         var markers = player.StormCall;
         lock (markers) markers.Place(marker);
         intensity?.Complete();
@@ -187,6 +190,7 @@ public static partial class Game
             return;
         }
         using var intensity = use.Intensity is { } cast ? new IntensityScope(cast) : null;
+        using var distiller = use.Distiller is { } distillerCast ? new MasterDistillerScope(distillerCast) : null;
         var source = SupportedSkill(player, marker.Skill);
         int radius = SkillRadius(player, source.Stats, spell: true, gem.Effect);
         var (_, impact, _) = StormCallArt(player, gem.Gem);
