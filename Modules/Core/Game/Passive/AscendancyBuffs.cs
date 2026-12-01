@@ -132,7 +132,19 @@ public static partial class Game
     }
 
     static readonly RuleTable<Player, AscendancyBuffState> AscendancyBuffStates = new();
+    static readonly RuleTable<Player, System.Runtime.CompilerServices.StrongBox<bool>> StatTailwindStates = new();
     static readonly RuleTable<SpawnedMonster, FullLifeHitMark> FullLifeHitMarks = new();
+
+    static void SetStatTailwindActive(Player player, bool active)
+    {
+        if (StatTailwindStates.TryGetValue(player, out var box))
+            box.Value = active;
+        else if (active)
+            StatTailwindStates.AddOrUpdate(player, new System.Runtime.CompilerServices.StrongBox<bool>(true));
+    }
+
+    static bool HasStatTailwindActive(Player player) =>
+        player.PlayerLife > 0 && StatTailwindStates.TryGetValue(player, out var box) && box.Value;
 
     static int ascendancyBuffsInstalled;
 
@@ -573,6 +585,7 @@ public static partial class Game
 
     static bool HasPassiveBuffTick(Player player) =>
         HasRelevantPassiveBuffs(player)
+        || HasStatTailwindActive(player)
         || (player.PlayerLife > 0 && player.StatSourcesCache?.Sources is { } cached
             && cached.GetValueOrDefault(Stat.GainAdrenalineForXSecondsOnLowLifeUnlessYouHaveAdrenaline) > 0)
         || AnyPeerHasRelevantPassiveBuffs(player);
@@ -625,7 +638,7 @@ public static partial class Game
         // 3. Player + nearby ally buff icons (Tailwind, Master of Metal, Replenishing Presence).
         var allyAuras = CollectAllyPassiveAuras(player, now, player.StatSourcesCache?.Sources);
         bool vaalTailwind = VaalTailwindUntil(player) > 0;
-        bool tailwind = allyAuras.HasTailwind || vaalTailwind;
+        bool tailwind = allyAuras.HasTailwind || vaalTailwind || HasStatTailwindActive(player);
         if (!vaalTailwind && player.ResourceEffectsState is ResourceEffectsState { VaalTailwindUses: not null } resources)
             resources.VaalTailwindUses = null;
         int tailwindSpeed = allyAuras.HasTailwind ? allyAuras.TailwindActionSpeedMinusPct : -8;
