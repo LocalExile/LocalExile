@@ -102,7 +102,16 @@ public static partial class Game
         SchedulePetrificationStatueTick(player, statue);
     }
 
-    internal static void PulsePetrificationStatue(Player player, ActivePetrificationStatue statue, double now)
+    /// <summary>Pulses the player's active Petrification Statue at <paramref name="now"/>.</summary>
+    public static bool PulseActivePetrificationStatue(Player player, double now)
+    {
+        if (!ActivePetrificationStatues.TryGetValue(player, out var statue) || now >= statue.EndsAt)
+            return false;
+        PulsePetrificationStatue(player, statue, now);
+        return true;
+    }
+
+    static void PulsePetrificationStatue(Player player, ActivePetrificationStatue statue, double now)
     {
         var inCone = new HashSet<uint>();
         double stepUntil = Math.Min(statue.EndsAt, now + 0.65);
