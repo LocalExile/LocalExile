@@ -6,6 +6,8 @@ using GameServer.Core.World;
 using GameServer.Data.Terrain.Generation;
 using GameServer.Modding;
 
+using static GameServer.Modules.Sanctum.SanctumTasks;
+
 namespace GameServer.Modules.Sanctum;
 
 /// <summary>
@@ -88,7 +90,8 @@ public sealed class SanctumEncounter
         public (int X, int Y) NextRoomDoorPos { get; set; }
         public uint LyciaPortalId { get; set; }
         public (int X, int Y) LyciaPortalPos { get; set; }
-        public bool InRewardRoom { get; set; }
+        /// <summary>Taken for the room's shared steps that every player's tick may reach (Lycia's stages, the boss grace).</summary>
+        public object StepGate { get; } = new();
         public List<uint> TreasureChestIds { get; } = [];
         /// <summary>Treasure chest id -> (position, angle, type) so an opened chest can be re-created as opened.</summary>
         public Dictionary<uint, (int X, int Y, float Angle, string Type)> TreasureChests { get; } = [];
@@ -112,13 +115,19 @@ public sealed class SanctumEncounter
         public SanctumRun Run = run;
         public bool Dirty;
         public double SavedAt;
+        /// <summary>The connection that last used the run, for saving it on unload.</summary>
+        public Player? Owner;
     }
     /// <summary>By character: every area change is a new connection (a new Player), and the run must carry over.</summary>
     readonly ConcurrentDictionary<string, RunCache> _runCaches = new(StringComparer.Ordinal);
     static double Clock => Environment.TickCount64 / 1000.0;
     bool TryCache(Player player, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out RunCache? cache) =>
         _runCaches.TryGetValue(player.Character.Name ?? "", out cache);
-    void SetCache(Player player, RunCache cache) => _runCaches[player.Character.Name ?? ""] = cache;
+    void SetCache(Player player, RunCache cache)
+    {
+        cache.Owner = player;
+        _runCaches[player.Character.Name ?? ""] = cache;
+    }
     /// <summary>Seconds between writes of a changed run to its tome (each write saves the inventories).</summary>
     const double TomeSaveSeconds = 5.0;
     readonly ConcurrentDictionary<string, PendingRoomTransfer> _pendingRooms = new(StringComparer.Ordinal);
@@ -195,32 +204,35 @@ public sealed class SanctumEncounter
             cache.Dirty = false;
             return;
         }
-        if (!cache.Dirty && !notify) return;
+        // Nothing changed: no save (an area entry only refreshes the tome's tooltip).
+        if (!cache.Dirty)
+        {
+            if (notify) Observe(SanctumTome.Notify(player, altar.Id, altar), "tome tooltip");
+            return;
+        }
         var item = cache.Run.Active ? SanctumTome.Carrying(altar.Item, cache.Run) : null;
         if (cache.Run.Active && item is null) return;
         var placed = SanctumTome.Replace(player, altar, item);
         cache.ItemId = placed?.Id ?? 0;
         cache.Dirty = false;
         cache.SavedAt = Clock;
-        if (notify || placed is null || placed.Id != altar.Id) _ = SanctumTome.Notify(player, altar.Id, placed);
+        if (notify || placed is null || placed.Id != altar.Id) Observe(SanctumTome.Notify(player, altar.Id, placed), "tome change");
     }
 
     /// <summary>A new run on the Forbidden Tome in the altar: the tome becomes the run's Research tome.</summary>
-    public async Task<bool> BindRunToTome(Player player, InventoryItem tome, SanctumRun run)
+    /// <summary>The run now lives on <paramref name="placed"/> (already saved): cache it and show the new tome.</summary>
+    public async Task AdoptTome(Player player, uint oldId, InventoryItem placed, SanctumRun run)
     {
-        if (SanctumTome.Carrying(tome.Item, run) is not { } research) return false;
-        var placed = SanctumTome.Replace(player, tome, research);
-        if (placed is null) return false;
         SetCache(player, new RunCache(placed.Id, run) { SavedAt = Clock });
-        await SanctumTome.Notify(player, tome.Id, placed);
-        return true;
+        await SanctumTome.Notify(player, oldId, placed);
     }
 
     /// <summary>Saves a changed run to its tome every <see cref="TomeSaveSeconds"/>.</summary>
     void TickTomeSave(Player player, double now)
     {
-        if (TryCache(player, out var cache) && cache.Dirty && Clock - cache.SavedAt >= TomeSaveSeconds)
-            FlushRun(player, notify: false);
+        if (!TryCache(player, out var cache)) return;
+        cache.Owner = player;
+        if (cache.Dirty && Clock - cache.SavedAt >= TomeSaveSeconds) FlushRun(player, notify: false);
     }
 
     /// <summary>Supplies <c>SanctumPlugin</c> 3-byte state <c>[encounterRoomRow, rewardRoomRow, 0]</c> for Sanctum floor areas.</summary>
@@ -403,50 +415,13 @@ public sealed class SanctumEncounter
     void AdvanceToNextFloor(Player player, SanctumRun run)
     {
         SanctumCombat.OnFloorAdvanced(run);
-        _ = FlushEffectChanges(player, run);
+        Observe(FlushEffectChanges(player, run), "FlushEffectChanges");
         run.CurrentFloor++;
         run.CurrentStage = -1;
         run.CurrentRow = 0;
         run.CurrentRoomCleared = false;
         run.CurrentRewardClaimed = false;
         SaveRun(player, run);
-    }
-
-    /// <summary>Enters the current unvisited/uncleared room, or advances to the first available next room.</summary>
-    public async Task EnterNextOrCurrentRoom(Player player, SanctumRun run)
-    {
-        if (run.IsInBeyond)
-        {
-            await EnterBeyond(player, run);
-            return;
-        }
-
-        if (run.CurrentStage < 0 || run.CurrentRoomCleared)
-        {
-            var choices = run.NextRoomChoices();
-            if (choices.Count == 0)
-            {
-                if (run.CurrentFloor + 1 < SanctumRun.FloorCount)
-                {
-                    AdvanceToNextFloor(player, run);
-                    choices = run.NextRoomChoices();
-                }
-                else
-                {
-                    await EnterBeyond(player, run);
-                    return;
-                }
-            }
-            if (choices.Count > 0)
-            {
-                await EnterRoom(player, run, choices[0], newInstance: true);
-                return;
-            }
-        }
-        else if (run.CurrentNode() is { } cur)
-        {
-            await EnterRoom(player, run, cur, newInstance: false);
-        }
     }
 
     public async Task EnterRoom(Player player, SanctumRun run, SanctumRun.RoomNode node, bool newInstance = true)
@@ -832,9 +807,14 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
 
     async Task EndBossGrace(Player player, RoomSession session)
     {
-        uint id = session.GraceBossId;
-        session.GraceBossId = 0;
-        if (!player.Area.Monsters.TryGetValue(id, out var boss) || boss.Dead) return;
+        uint id;
+        // Every player's tick may get here: one ends the grace.
+        lock (session.StepGate)
+        {
+            id = session.GraceBossId;
+            session.GraceBossId = 0;
+        }
+        if (id == 0 || !player.Area.Monsters.TryGetValue(id, out var boss) || boss.Dead) return;
         boss.EntranceGrace = false;
         player.Area.Buffs.Clear(id, InvulnerabilityBuffRow, id);
         if (session.IsBeyond) await Send(player, InstanceChat.ChatLine("[Sanctum — Beyond] Lycia can now be harmed!"), "Sanctum Beyond grace over");
@@ -904,6 +884,8 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         }
     }
 
+    /// <summary>Lycia's next step. Every player in her room ticks it (any of them may reach her platform): the stage
+    /// changes under the session's gate, so each step starts once.</summary>
     void StepLycia(Player player, RoomSession session)
     {
         if (!player.Area.Monsters.TryGetValue(session.LyciaId, out var lycia) || lycia.Dead || lycia.Life == 0)
@@ -911,26 +893,32 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             session.LyciaId = 0;
             return;
         }
-        if (session.LyciaStage == 0 && lycia.LifePhases is { } half && half.Begin(lycia.Life, lycia.MaxLife))
+        Func<Task>? step = null;
+        string what = "";
+        var at = player.Walk.Position(AreaTime(player));
+        lock (session.StepGate)
         {
-            session.LyciaStage = 1;
+            if (session.LyciaMoving) return;
+            if (session.LyciaStage == 0 && lycia.LifePhases is { } half && half.Begin(lycia.Life, lycia.MaxLife))
+            {
+                session.LyciaStage = 1;
+                (step, what) = (() => LyciaEscape(player, session, lycia), "LyciaEscape");
+            }
+            else if (session.LyciaStage == 2 && lycia.LifePhases is { } last && last.Begin(lycia.Life, lycia.MaxLife))
+            {
+                session.LyciaStage = 3;
+                (step, what) = (() => LyciaTransforms(player, session, lycia), "LyciaTransforms");
+            }
+            else if (session.LyciaStage == 1
+                && Math.Sqrt(DistSq(at.X, at.Y, session.LyciaPlatform.X, session.LyciaPlatform.Y)) <= LyciaApproachRadius)
+            {
+                session.LyciaStage = 2;
+                (step, what) = (() => LyciaReveal(player, session, lycia), "LyciaReveal");
+            }
+            if (step is null) return;
             session.LyciaMoving = true;
-            _ = LyciaEscape(player, session, lycia);
         }
-        else if (session.LyciaStage == 2 && lycia.LifePhases is { } last && last.Begin(lycia.Life, lycia.MaxLife))
-        {
-            session.LyciaStage = 3;
-            session.LyciaMoving = true;
-            _ = LyciaTransforms(player, session, lycia);
-        }
-        else if (session.LyciaStage == 1)
-        {
-            var at = player.Walk.Position(AreaTime(player));
-            if (Math.Sqrt(DistSq(at.X, at.Y, session.LyciaPlatform.X, session.LyciaPlatform.Y)) > LyciaApproachRadius) return;
-            session.LyciaStage = 2;
-            session.LyciaMoving = true;
-            _ = LyciaReveal(player, session, lycia);
-        }
+        Observe(step(), what);
     }
 
     async Task LyciaEscape(Player player, RoomSession session, SpawnedMonster lycia)
@@ -1101,8 +1089,9 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     {
         if (run is null) return (null, null);
         var stats = new Dictionary<uint, int>();
-        static int Value(string id, int fallback) =>
-            SanctumTables.EffectsById.TryGetValue(id, out var e) && e.StatValues.Length > 0 ? e.StatValues[0] : fallback;
+        // The effect's StatValues[index] (its Stats in the same order), or the fallback when the row has no such value.
+        static int Value(string id, int fallback, int index = 0) =>
+            SanctumTables.EffectsById.TryGetValue(id, out var e) && e.StatValues.Length > index ? e.StatValues[index] : fallback;
         if (run.HasEffect("AfflictionMonsterSpeed"))
         {
             int speed = Value("AfflictionMonsterSpeed", 30);
@@ -1128,7 +1117,9 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             var rng = AreaRng(player);
             mods = extraRareMod
                 ? MonsterModRolls.Roll(variety, level, rarity, rng, alone: true,
-                    count: MonsterModCatalog.AffixCount(rarity, level, rng) + Value("PactRareMonsters", 1))
+                    count: MonsterModCatalog.AffixCount(rarity, level, rng)
+                        // Dauntless Pact: Stats [1027 more Rare Monsters, 16278 additional Modifier], StatValues [50, 1].
+                        + Value("PactRareMonsters", 1, index: 1))
                 : MonsterModsFor(player, variety, (byte)level, rarity, null, true);
             if (lifeMore != 1)
                 stats[Stat.MaximumLifePlusPct] = (int)Math.Round((100 + mods.Effects[Stat.MaximumLifePlusPct]) * (lifeMore - 1));
@@ -1289,8 +1280,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
 
         await EnsureRoomPopulated(player);
         var session = SessionOf(player);
-        if (session is not null)
-            session.InRewardRoom = false;
         if (session is { Cleared: true } && !run.CurrentRoomCleared)
         {
             run.CurrentRoomCleared = true;
@@ -1369,9 +1358,9 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         SanctumCombat.TickAegis(player, run, now);
         TickFlaskUses(player, run);
         if (SessionOf(player) is { Motes.Count: > 0 } moteSession)
-            _ = RemoveCollectedMotes(player, moteSession, now);
+            Observe(RemoveCollectedMotes(player, moteSession, now), "RemoveCollectedMotes");
         if (SessionOf(player) is { GraceBossId: not 0 } graceSession && now >= graceSession.GraceUntil)
-            _ = EndBossGrace(player, graceSession);
+            Observe(EndBossGrace(player, graceSession), "EndBossGrace");
         if (SessionOf(player) is { LyciaId: not 0, LyciaMoving: false } lyciaSession)
             StepLycia(player, lyciaSession);
         if (SessionOf(player) is { } trapSession)
@@ -1399,15 +1388,15 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         var run = LoadRun(player);
         if (run is null || !run.Active) return;
         // A lethal hit: the death screen follows in this frame, so the panel's "In Room N of …" data goes first.
-        if (player.PlayerLife == 0) _ = SanctumWire.SendRunEndedSummary(player, run);
+        if (player.PlayerLife == 0) Observe(SanctumWire.SendRunEndedSummary(player, run), "SendRunEndedSummary");
         if (run.IsInBeyond) return;
 
         int aureusBefore = run.Aureus;
         bool failed = SanctumCombat.ApplyEnemyHitResolveDamage(player, run, damage, at, Random.Shared, out string summary);
-        if (!failed && attacker != 0) _ = InflictOnHit(player, run, attacker, at);
+        if (!failed && attacker != 0) Observe(InflictOnHit(player, run, attacker, at), "InflictOnHit");
         SaveRun(player, run);
 
-        _ = SyncAfterHit(player, run, failed, summary, run.Aureus != aureusBefore);
+        Observe(SyncAfterHit(player, run, failed, summary, run.Aureus != aureusBefore), "SyncAfterHit");
     }
 
     const string GargoyleVariety = "Metadata/Monsters/LeagueSanctum/Fodder/GargoyleMedium";
@@ -1467,20 +1456,31 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     /// <summary>Liquid Cowardice: "Lose 10 Resolve when you use a Flask", for each use the flasks' charges show.</summary>
     void TickFlaskUses(Player player, SanctumRun run)
     {
+        // Only Liquid Cowardice reads flask uses: without it nothing is tracked (no work per tick).
+        if (run.IsInBeyond || !run.HasEffect("AfflictionLoseResolveOnFlaskUse"))
+        {
+            if (_flaskCharges.TryGetValue(player, out var stale)) stale.Clear();
+            return;
+        }
         var seen = _flaskCharges.GetValue(player, _ => []);
-        int uses = 0;
-        var now = new Dictionary<uint, int>();
+        int uses = 0, present = 0;
         foreach (var flask in ItemsOf(player).Items(PlayerInventories.Flask))
         {
-            now[flask.Id] = flask.Item.Charges;
             if (seen.TryGetValue(flask.Id, out int before) && flask.Item.Charges < before) uses++;
+            seen[flask.Id] = flask.Item.Charges;
+            present++;
         }
-        seen.Clear();
-        foreach (var (id, charges) in now) seen[id] = charges;
-        if (uses == 0 || run.IsInBeyond || !run.HasEffect("AfflictionLoseResolveOnFlaskUse")) return;
+        // A flask taken off: forget it (rare, so the copy is only made then).
+        if (seen.Count > present)
+        {
+            var flasks = ItemsOf(player).Items(PlayerInventories.Flask);
+            foreach (uint id in seen.Keys.ToArray())
+                if (!flasks.Any(f => f.Id == id)) seen.Remove(id);
+        }
+        if (uses == 0) return;
         var cowardice = SanctumTables.EffectsById.GetValueOrDefault("AfflictionLoseResolveOnFlaskUse");
         int loss = cowardice is { StatValues.Length: > 0 } ? cowardice.StatValues[0] : 10;
-        _ = LoseResolve(player, run, loss * uses, cowardice?.Name ?? "Liquid Cowardice");
+        Observe(LoseResolve(player, run, loss * uses, cowardice?.Name ?? "Liquid Cowardice"), "LoseResolve");
     }
 
     /// <summary>Assassin's Blade: "The next N Guards you Hit are killed Instantly" (BoonInstaKillGuards10 … 1, one step per
@@ -1492,7 +1492,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             || !run.StepDown("BoonInstaKillGuards", 10)) return rolled;
         session.Assassinated.Add(target.ObjectId);
         SaveRun(player, run);
-        _ = FlushEffectChanges(player, run);
+        Observe(FlushEffectChanges(player, run), "FlushEffectChanges");
         double lethal = Math.Max(1, target.MaxLife) * 10.0;
         return DamagePacket.Of(DamageType.Physical, lethal, lethal);
     }
@@ -1631,13 +1631,13 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         // Concealed Anomaly: "Guards release a Volatile Anomaly on Death".
         if (session.Guards.Remove(kill.Monster.ObjectId) && run.HasEffect("AfflictionMonstersVolatileOnDeath")
             && Monsters.Find(VolatileVariety) is { } volatileVariety)
-            _ = SpawnMonster(player, volatileVariety, (byte)Math.Clamp(run.AreaLevel, 1, 100), MonsterRarity.Normal, at.X, at.Y,
-                log: false, owned: (_, m) => m.NoRewards = true);
+            Observe(SpawnMonster(player, volatileVariety, (byte)Math.Clamp(run.AreaLevel, 1, 100), MonsterRarity.Normal, at.X, at.Y,
+                log: false, owned: (_, m) => m.NoRewards = true), "SpawnMonster");
         int baseAureus = isObjective ? rng.Next(12, 26) : rng.Next(2, 7);
         int killGain = SanctumCombat.ScaleAureusGain(run, baseAureus, SanctumCombat.AureusSource.Monster);
         run.Aureus += killGain;
         run.RoomAureus += killGain;
-        if (SanctumCombat.OnAureusGained(run, killGain) > 0) _ = SanctumWire.SyncCombatHud(player, run);
+        if (SanctumCombat.OnAureusGained(run, killGain) > 0) Observe(SanctumWire.SyncCombatHud(player, run), "SyncCombatHud");
 
         if (SanctumTables.MinibossIds.Contains(kill.VarietyId, StringComparer.OrdinalIgnoreCase) && rng.Next(100) < 60)
             await DropRolledRelic(player, at, run.AreaLevel, rng, "Sanctum Miniboss Relic");
@@ -1864,11 +1864,19 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         uint? label, string name)
     {
         uint id = player.TakeObjectId();
-        var gate = new AreaTransitionObject(pos.X, pos.Y, destination, SanctumTables.SanctumPortalModel, Rotation: rotation) { Label = label };
-        byte[] blob = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(AreaTransitionObject.MetadataPath), gate.Blob());
+        byte[] blob = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(AreaTransitionObject.MetadataPath),
+            PortalGate(pos, rotation, destination, label).Blob());
         await SendWorldCreate(player, id, () => blob, $"0x02bb {name} 0x{id:x} at ({pos.X}, {pos.Y})", wake: true, awaitBirth: false);
         return id;
     }
+
+    static AreaTransitionObject PortalGate((int X, int Y) pos, float rotation, ushort destination, uint? label) =>
+        new(pos.X, pos.Y, destination, SanctumTables.SanctumPortalModel, Rotation: rotation) { Label = label };
+
+    /// <summary>Whether a create blob is the Sanctum portal <see cref="SpawnSanctumPortal"/> makes with these values (a
+    /// module reload finds the portals it left in a kept instance this way).</summary>
+    internal static bool IsSanctumPortal(byte[] createBlob, (int X, int Y) pos, float rotation, ushort destination, uint? label) =>
+        createBlob.AsSpan().EndsWith(PortalGate(pos, rotation, destination, label).Blob());
 
     static async Task<uint> SpawnSanctumDoor(Player player, PlacedTileObject template, (int X, int Y) pos, ushort destination,
         uint? label, string name)
@@ -2002,20 +2010,15 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         // Encounter Room Exit Door -> walk up cleanly, then teleport one-way into the Reward Room!
         if (use.TargetId == session.EncounterExitDoorId && session.EncounterExitDoorId != 0 && session.Spots.RewardArrivalSpot is { } arrival)
         {
-            if (session.InRewardRoom) return true;
+            // Per player: one already in the reward room has nothing to do here; the others still may go through.
             var cur = player.Walk.Position(AreaTime(player));
-            if (DistSq(cur.X, cur.Y, arrival.X, arrival.Y) < 120 * 120)
-            {
-                session.InRewardRoom = true;
-                return true;
-            }
+            if (DistSq(cur.X, cur.Y, arrival.X, arrival.Y) < 120 * 120) return true;
             if (session.EncounterExitDoorPos != default && !await WalkUpToSanctumObject(player, use, requestedAt, session.EncounterExitDoorPos))
                 return true;
 
             try
             {
                 var dest = player.Layout.Near((arrival.X, arrival.Y));
-                session.InRewardRoom = true;
                 player.Walk.Teleport(dest.X, dest.Y, ProjectileWorldTime(player));
                 await SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, dest.X, dest.Y),
                     $"Sanctum enter Reward Room -> ({dest.X}, {dest.Y})");
@@ -2087,7 +2090,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
                 // Corrupted Lockpick: "Chests in rooms explode when opened" (a corridor-trap sized blast).
                 if (run.HasEffect("AfflictionChestsExplodeWhenOpened"))
                 {
-                    _ = FlashChestBlast(player, (chest.X, chest.Y));
+                    Observe(FlashChestBlast(player, (chest.X, chest.Y)), "FlashChestBlast");
                     await LoseResolve(player, run, ChestBlastResolve,
                         SanctumTables.EffectsById.TryGetValue("AfflictionChestsExplodeWhenOpened", out var lockpick) ? lockpick.Name : "Corrupted Lockpick");
                 }
@@ -2147,7 +2150,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             run.Aureus -= converted;
             SaveRun(player, run);
             await SetObjectState(player, fontId, "activated", 1);
-            _ = FlashChestBlastArt(player, session.GoldFontPos, SanctumTables.GoldConversionSurgeArt);
+            Observe(FlashChestBlastArt(player, session.GoldFontPos, SanctumTables.GoldConversionSurgeArt), "FlashChestBlastArt");
             await WorldOf(player).AddGoldAsync(converted, "Sanctum Gilded Font");
             await SanctumWire.SyncCombatHud(player, run);
             await Send(player, InstanceChat.ChatLine($"[Gilded Font] Converted {converted} Aureus into {converted} Gold."), "Sanctum gilded font");
@@ -2295,7 +2298,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         {
             run.MerchantRerolled = true;
             run.CurrentMerchantStock.Clear();
-            _ = Send(player, InstanceChat.ChatLine("[Divinia Merchant] The Merchant's Shop has been rerolled."), "Sanctum merchant reroll");
+            Observe(Send(player, InstanceChat.ChatLine("[Divinia Merchant] The Merchant's Shop has been rerolled."), "Sanctum merchant reroll"), "Send");
         }
         if (run.CurrentMerchantStock.Count > 0) return;
 
@@ -2676,7 +2679,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             byte[] explicitBlob = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(typePath), explicitObj.Blob());
             await SendWorldCreate(player, id, () => explicitBlob, $"0x02bb {label} 0x{id:x} at ({x}, {y})", wake: true, awaitBirth: false);
             await EnableInteraction(player, id, spec.Components, label);
-            ObjectStates[id] = (spec, states);
+            ObjectStatesOf(player)[id] = (spec, states);
             return id;
         }
         // A Chests row without its own extracted .ot takes its parent's (InheritsFrom) components and StateMachine.
@@ -2744,25 +2747,41 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     }
 
     /// <summary>Explicit-spec objects' StateMachine, kept so "activated" can be sent when used.</summary>
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, (SanctumTables.ObjectSpec Spec, StateMachineData States)> ObjectStates = new();
+    /// <summary>Per instance (object ids are an instance's own): dropped with the instance, cleared on unload.</summary>
+    static readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<uint, (SanctumTables.ObjectSpec Spec, StateMachineData States)>> ObjectStates = new();
+
+    static ConcurrentDictionary<uint, (SanctumTables.ObjectSpec Spec, StateMachineData States)> ObjectStatesOf(Player player) =>
+        ObjectStates.GetOrCreateValue(player.Instance);
 
     /// <summary>Retail reward objects: shared state "activated" = 1 plays the use animation, disables targeting and
     /// hides the minimap icon (SanctumRewardObjectBase / SanctumFountainBase client blocks).</summary>
     /// <summary>Sets one shared state of an explicit-spec object (the airlock doors' sanctum_ready).</summary>
     internal static async Task SetObjectState(Player player, uint id, string state, int value)
     {
-        if (id == 0 || !ObjectStates.TryGetValue(id, out var entry)) return;
+        var objects = ObjectStatesOf(player);
+        if (id == 0 || !objects.TryGetValue(id, out var entry)) return;
         int index = Array.IndexOf(entry.Spec.Components, "StateMachine");
         if (index < 0) return;
         var states = entry.States.Set(state, value);
-        ObjectStates[id] = (entry.Spec, states);
+        objects[id] = (entry.Spec, states);
         await SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, (byte)index, states),
             $"0x02bc Sanctum object 0x{id:x} {state}={value}");
     }
 
+    /// <summary>Shows one player a shared state of an explicit-spec object without changing it for anyone else (the
+    /// Foyer doorway, open for the player whose altar holds a run).</summary>
+    internal static async Task SendObjectStateTo(Player player, uint id, string state, int value)
+    {
+        if (id == 0 || !ObjectStatesOf(player).TryGetValue(id, out var entry)) return;
+        int index = Array.IndexOf(entry.Spec.Components, "StateMachine");
+        if (index < 0) return;
+        await Send(player, InstanceEntities.StateMachineUpdate(id, (byte)index, entry.States.Set(state, value)),
+            $"0x02bc Sanctum object 0x{id:x} {state}={value} (this player)");
+    }
+
     static async Task MarkActivated(Player player, uint id)
     {
-        if (id == 0 || !ObjectStates.TryRemove(id, out var entry)) return;
+        if (id == 0 || !ObjectStatesOf(player).TryRemove(id, out var entry)) return;
         int index = Array.IndexOf(entry.Spec.Components, "StateMachine");
         if (index < 0) return;
         await SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, (byte)index, entry.States.Set("activated", 1)),
@@ -2807,5 +2826,38 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             $"0x02bc {label} 0x{id:x} interaction on");
     }
 
-    public void Clear() { }
+    /// <summary>Module unload (hot reload or shutdown): runs still changed reach their tomes, then every table is let go.</summary>
+    public void Clear()
+    {
+        foreach (var cache in _runCaches.Values)
+            if (cache.Dirty && cache.Owner is { Closed: false } owner)
+                try { FlushRun(owner, notify: false); }
+                catch (Exception ex) { Console.WriteLine($"[sanctum] unload: run of {owner.Character.Name} not saved: {ex.Message}"); }
+        _runCaches.Clear();
+        _pendingRooms.Clear();
+        _pendingDeaths.Clear();
+        _sessions.Clear();
+        _flaskCharges.Clear();
+        ObjectStates.Clear();
+        MerchantSlots.Clear();
+        PactSlots.Clear();
+        Traps.Clear();
+    }
+
+    /// <summary>Leaving the area or the game: a changed run reaches its tome now, and a pending defeat is dropped.</summary>
+    public Task OnPlayerLeaving(Player player, string why)
+    {
+        _pendingDeaths.TryRemove(player, out _);
+        if (TryCache(player, out var cache) && cache.Dirty) FlushRun(player, notify: false);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>The character has left the game: its run cache and room plan go (the tome holds the run).</summary>
+    public Task OnCharacterAtRest(Player player)
+    {
+        string name = player.Character.Name ?? "";
+        _runCaches.TryRemove(name, out _);
+        _pendingRooms.TryRemove(name, out _);
+        return Task.CompletedTask;
+    }
 }

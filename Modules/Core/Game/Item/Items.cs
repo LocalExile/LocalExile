@@ -1010,10 +1010,7 @@ public static partial class Game
     public static async Task PlaceStartWeapon(Player player)
     {
         if (!GameEvents.AllowsLoot(player)) return;
-        if (ItemsOf(player).StartWeapon is not { } weapon
-            || WaypointCatalog.Areas.Find(player.Layout.Hash) is { IsTown: true }
-            || IsNonCombatHub(player)
-            || player.Layout.Id.StartsWith("Sanctum", StringComparison.OrdinalIgnoreCase)) return;
+        if (ItemsOf(player).StartWeapon is not { } weapon || WaypointCatalog.Areas.Find(player.Layout.Hash) is { IsTown: true }) return;
         // PoE's isometric screen-up axis is (+1, +1). Place the starter weapon ~100 px forward/up on screen from the
         // player's spawn (~(+10, +10) grid cells) rather than Layout.Near's (-6, -6) behind the player toward the water.
         var (x, y) = PlaceForwardOfSpawn(player.Layout);

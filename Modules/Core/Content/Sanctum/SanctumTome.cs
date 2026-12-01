@@ -60,15 +60,26 @@ public static class SanctumTome
     }
 
     /// <summary>Replaces the altar tome with <paramref name="item"/> in the same cell (none: the tome is used up);
-    /// a same-type item keeps its id.</summary>
+    /// a same-type item keeps its id. One save: when the new tome cannot be placed the old one stays.</summary>
     public static InventoryItem? Replace(Player player, InventoryItem old, Item? item)
+    {
+        try { return Saves.Atomically(() => ReplaceInSave(player, old, item)); }
+        catch (AbortSave) { return null; }
+    }
+
+    /// <summary><see cref="Replace"/>'s work, inside the caller's <see cref="Saves.Atomically{T}"/>: throws
+    /// <see cref="AbortSave"/> (undoing the transaction) when the tome is gone.</summary>
+    public static InventoryItem? ReplaceInSave(Player player, InventoryItem old, Item? item)
     {
         byte row = SanctumRelics.CurrentRunInventoryId;
         var inv = ItemsOf(player);
-        if (inv.Remove(row, old.Id) is null) return null;
+        if (inv.Remove(row, old.Id) is null) throw new AbortSave();
         if (item is null) return null;
         return item.TypeHash == old.Item.TypeHash ? inv.Put(row, old with { Item = item }) : inv.Add(row, old.X, old.Y, item);
     }
+
+    /// <summary>Thrown inside <see cref="Saves.Atomically{T}"/> to undo a Sanctum item change.</summary>
+    public sealed class AbortSave : Exception;
 
     /// <summary>Tells the client the altar tome changed (its tooltip reads the new SanctumKey component).</summary>
     public static Task Notify(Player player, uint oldId, InventoryItem? placed)

@@ -23,11 +23,17 @@ public sealed class SanctumAirlock(SanctumEncounter encounter)
         public readonly List<(uint Id, int X, int Y)> Doors = [];
         public uint OpenDoorId;
         public SanctumRun.RoomNode? Chosen;
+        /// <summary>Set (under the state's lock) by the first player to start spawning the objects: a second player
+        /// entering at the same time does not spawn a second set.</summary>
+        public bool Spawning;
     }
 
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<InstanceState, State> _states = new();
 
     State? Of(Player player) => _states.TryGetValue(player.Instance, out var s) ? s : null;
+
+    /// <summary>Module unload: the airlocks' object records go (a reload clears the objects it finds, see SpawnObjects).</summary>
+    public void Clear() => _states.Clear();
 
     public async Task OnPlayerEntered(Player player)
     {
@@ -40,7 +46,13 @@ public sealed class SanctumAirlock(SanctumEncounter encounter)
         }
 
         var state = _states.GetOrCreateValue(player.Instance);
-        if (state.MapDeviceId == 0) await SpawnObjects(player, state);
+        bool spawn;
+        lock (state)
+        {
+            spawn = !state.Spawning;
+            state.Spawning = true;
+        }
+        if (spawn) await SpawnObjects(player, state);
         if (state.Chosen is null)
             await SanctumWire.SyncCombatHud(player, run, includeFloorMap: true, canChooseNextRoom: false);
         await Send(player, InstanceChat.ChatLine(state.Chosen is null
@@ -56,11 +68,23 @@ public sealed class SanctumAirlock(SanctumEncounter encounter)
 
         var device = roomObjects.FirstOrDefault(o => o.Type == SanctumTables.MapDeviceObjectId);
         var at = device is null ? player.Layout.Near((player.Layout.SpawnX + 15, player.Layout.SpawnY - 15)) : (device.X, device.Y);
+        var portal = roomObjects.FirstOrDefault(o => o.Type.EndsWith("/SanctumReturnPortal", StringComparison.Ordinal));
+
+        // A module reload forgets the objects it put in this instance, which keeps them: clear the pedestal, doors and
+        // return portal already there so one set stands, not one per reload.
+        uint deviceType = InstanceEntities.ObjectTypeHash(SanctumTables.MapDeviceObjectId),
+            doorType = InstanceEntities.ObjectTypeHash(SanctumTables.AirlockTransitionObjectId),
+            gateType = InstanceEntities.ObjectTypeHash(AreaTransitionObject.MetadataPath);
+        foreach (var (oldId, typeHash, blob) in player.Area.Objects.SnapshotCreates())
+            if (typeHash == deviceType || typeHash == doorType
+                || typeHash == gateType && portal is not null && SanctumEncounter.IsSanctumPortal(blob, (portal.X, portal.Y), portal.Rotation,
+                    SanctumTables.FoyerAreaHash, SanctumTables.PortalLabelHash))
+                await SendWorldRemoval(player, oldId, $"0x02bd Sanctum airlock object 0x{oldId:x} (left over)");
         state.MapDevicePos = at;
         state.MapDeviceId = await SanctumEncounter.SpawnSanctumObject(player, SanctumTables.MapDeviceObjectId, at.X, at.Y,
             device?.Rotation ?? 0, "Sanctum Map", model: SanctumTables.AirlockMapDeviceModel);
 
-        if (roomObjects.FirstOrDefault(o => o.Type.EndsWith("/SanctumReturnPortal", StringComparison.Ordinal)) is { } portal)
+        if (portal is not null)
         {
             state.ReturnPortalPos = (portal.X, portal.Y);
             state.ReturnPortalId = await SanctumEncounter.SpawnSanctumPortal(player, (portal.X, portal.Y), portal.Rotation,

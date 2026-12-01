@@ -41,12 +41,22 @@ public sealed class SanctumHub
         /// outline and "Area transition" label, targetable while the door is open (sanctum_ready 1).</summary>
         public uint DoorwayId { get; set; }
         public StateMachineData? DoorStates { get; set; }
-        public bool DoorOpen { get; set; }
+        /// <summary>Each player's own view of the door: it opens for the one whose altar holds a run, not for the others.</summary>
+        public System.Runtime.CompilerServices.ConditionalWeakTable<Player, DoorView> Views { get; } = new();
+    }
+
+    public sealed class DoorView
+    {
+        /// <summary>What this player was last sent (null: nothing yet).</summary>
+        public bool? Open;
         /// <summary>The player was inside the door's enter radius last tick (entering triggers once per approach).</summary>
-        public bool AtDoor { get; set; }
+        public bool AtDoor;
     }
 
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<InstanceState, HubObjects> _hubs = new();
+
+    /// <summary>Module unload: the hubs' object records go (a reload clears the objects it finds, see EnsureHubObjects).</summary>
+    public void Clear() => _hubs.Clear();
     readonly SanctumEncounter _encounter;
 
     public SanctumHub(SanctumEncounter encounter) => _encounter = encounter;
@@ -94,7 +104,6 @@ public sealed class SanctumHub
         // Retail church_intro.arm has no portal here: the airlock door, closed until a Forbidden Tome is in the altar.
         (hub.EntranceDoorId, hub.DoorStates) = await SpawnHubObjectWithStates(player, AirlockDoorType,
             EntranceDoorSpot.X, EntranceDoorSpot.Y, EntranceDoorSpot.Angle, AirlockDoorModel, "Sanctum airlock door", scale: 1.07f);
-        hub.DoorOpen = false;
 
         // Retail's doorway object, from the church's airlock-transition tile (nearest the door), else at the door.
         var level = player.Layout.Level;
@@ -108,7 +117,7 @@ public sealed class SanctumHub
                 EntranceDoorSpot.X, EntranceDoorSpot.Y, EntranceDoorSpot.Angle, "Sanctum hub doorway");
         Console.WriteLine($"[sanctum] hub doorway 0x{hub.DoorwayId:x} " +
             (doorway is not null ? $"from tile object at ({doorway.X}, {doorway.Y}) {doorway.Model}" : "at the door (no tile object)"));
-        await SyncDoor(player, hub, force: true);
+        await SyncDoor(player, hub);
     }
 
     /// <summary>Opens the airlock door while a run is active or a Forbidden Tome sits in the Relic Altar; walking
@@ -116,36 +125,39 @@ public sealed class SanctumHub
     public async Task OnTick(Player player)
     {
         if (!SanctumTables.IsSanctumFoyerArea(player.Layout.Hash) || Of(player) is not { EntranceDoorId: not 0 } hub) return;
-        await SyncDoor(player, hub);
-        if (!hub.DoorOpen) { hub.AtDoor = false; return; }
+        var view = hub.Views.GetOrCreateValue(player);
+        await SyncDoor(player, hub, view);
+        if (view.Open != true) { view.AtDoor = false; return; }
 
         var pos = player.Walk.Position(AreaTime(player));
         long dx = pos.X - EntranceDoorSpot.X, dy = pos.Y - EntranceDoorSpot.Y;
         bool atDoor = dx * dx + dy * dy <= DoorEnterRadius * DoorEnterRadius;
-        if (atDoor && !hub.AtDoor)
+        if (atDoor && !view.AtDoor)
         {
-            hub.AtDoor = true;
+            view.AtDoor = true;
             await OpenSanctumMapFromHub(player, hub.EntranceDoorId);
         }
-        else if (!atDoor) hub.AtDoor = false;
+        else if (!atDoor) view.AtDoor = false;
     }
 
-    async Task SyncDoor(Player player, HubObjects hub, bool force = false)
+    /// <summary>Shows <paramref name="player"/> the door as their own altar has it: sent to them alone, so in a shared
+    /// Foyer each player sees it open only for their own run (the world keeps it closed for newcomers).</summary>
+    async Task SyncDoor(Player player, HubObjects hub, DoorView? view = null)
     {
         if (hub.DoorStates is null || hub.EntranceDoorId == 0) return;
+        view ??= hub.Views.GetOrCreateValue(player);
         // Locked until a Forbidden Tome is in the Relic Altar (an unfinished run continues through Divinia's Sanctum Map).
         bool open = FindAltarTome(player) is { } tome && SanctumTome.HoldsRun(tome.Item)
             && _encounter.LoadRun(player) is { Active: true };
-        if (open == hub.DoorOpen && !force) return;
-        hub.DoorOpen = open;
+        if (open == view.Open) return;
+        view.Open = open;
         // Set() marks the state server-owned (flag 0x02) so the client keeps "closed" instead of its own default.
-        hub.DoorStates = hub.DoorStates.Set("open", open ? 1 : 0);
+        var states = hub.DoorStates.Set("open", open ? 1 : 0);
         var info = QuestObjectTypes.Find(AirlockDoorType);
         int smIndex = info is null ? 3 : info.Components.ToList().IndexOf("StateMachine");
-        await SendWorldRecord(player, hub.EntranceDoorId,
-            InstanceEntities.StateMachineUpdate(hub.EntranceDoorId, (byte)Math.Max(0, smIndex), hub.DoorStates),
+        await Send(player, InstanceEntities.StateMachineUpdate(hub.EntranceDoorId, (byte)Math.Max(0, smIndex), states),
             open ? "0x02bc Sanctum airlock door open" : "0x02bc Sanctum airlock door closed");
-        if (hub.DoorwayId != 0) await SanctumEncounter.SetObjectState(player, hub.DoorwayId, "sanctum_ready", open ? 1 : 0);
+        if (hub.DoorwayId != 0) await SanctumEncounter.SendObjectStateTo(player, hub.DoorwayId, "sanctum_ready", open ? 1 : 0);
     }
 
     /// <summary>The Forbidden Tome in the Relic Altar's tome slot (<c>CurrentSanctumRun1</c>), if any.</summary>
@@ -192,7 +204,8 @@ public sealed class SanctumHub
 
         if (use.TargetId == hub.RelicLockerId)
         {
-            await SanctumWire.OpenRelicStorage(player, hub.RelicLockerId);
+            // The Game module's Relic Locker window: its locker rules (Relics only, window open) guard every move.
+            await WorldOf(player).OpenWindow(LeagueLockers.RelicWindow, InstanceWaypoints.RelicLockerUi, "0x007b open Relic Locker (0x46)");
             return true;
         }
 
@@ -296,28 +309,37 @@ public sealed class SanctumHub
         if (string.Equals(uniqueName, SanctumTables.OriginalScriptureName, StringComparison.OrdinalIgnoreCase))
             areaLevel = 83;
 
-        // Unique Relics are consumed when starting the run (3.29 rule).
-        if (uniqueEntry is not null)
-        {
-            foreach (byte invId in new[] { SanctumRelics.SpecialRelicInventoryId, SanctumRelics.RelicAltarInventoryId, PlayerInventories.MainInventory })
-            {
-                if (inv.Items(invId).Contains(uniqueEntry) && inv.Remove(invId, uniqueEntry.Id) is not null)
-                {
-                    await Send(player, InstanceItems.InventoryChange(
-                        PlayerInventories.InventoryId(invId), inv.NextRevision(invId), [uniqueEntry.Id], []),
-                        $"0x00bf consume Unique Relic '{uniqueName}' from inventory {invId}");
-                    break;
-                }
-            }
-        }
-
         var run = SanctumRun.CreateNew(areaLevel, bonuses, uniqueName, Random.Shared);
-        // Retail: the Forbidden Tome becomes "Sanctum Archives Research", which carries this run.
-        if (!await _encounter.BindRunToTome(player, tome, run))
+        // Retail: the Forbidden Tome becomes "Sanctum Archives Research", which carries this run, and the Unique Relic in
+        // the altar is used up. One save: if the tome cannot take the run, the relic stays.
+        byte usedRow = 0;
+        InventoryItem? placed = null;
+        if (SanctumTome.Carrying(tome.Item, run) is { } research)
+        {
+            try
+            {
+                placed = Saves.Atomically(() =>
+                {
+                    if (uniqueEntry is not null)
+                    {
+                        usedRow = inv.Items(SanctumRelics.SpecialRelicInventoryId).Any(e => e.Id == uniqueEntry.Id)
+                            ? SanctumRelics.SpecialRelicInventoryId : SanctumRelics.RelicAltarInventoryId;
+                        if (inv.Remove(usedRow, uniqueEntry.Id) is null) throw new SanctumTome.AbortSave();
+                    }
+                    return SanctumTome.ReplaceInSave(player, tome, research) ?? throw new SanctumTome.AbortSave();
+                });
+            }
+            catch (SanctumTome.AbortSave) { placed = null; }
+        }
+        if (placed is null)
         {
             await Send(player, InstanceChat.ChatLine("[Sanctum] The Forbidden Tome could not hold a Sanctum run."), "Sanctum tome bind failed");
             return null;
         }
+        if (uniqueEntry is not null)
+            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(usedRow), inv.NextRevision(usedRow), [uniqueEntry.Id], []),
+                $"0x00bf consume Unique Relic '{uniqueName}' from inventory {usedRow}");
+        await _encounter.AdoptTome(player, tome.Id, placed, run);
 
         string relicMsg = uniqueName is not null
             ? $" Unique Relic '{uniqueName}' consumed!" + (run.IsOriginalScriptureRun ? " (NO-HIT RUN: 1 Max Resolve, 0 Inspiration — defeat Lycia for Original Sin!)" : "")

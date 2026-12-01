@@ -388,7 +388,9 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                     w.U32(Math.Max(1u, BrequelFruitLevel ?? 1u));
                     break;
                 case "SanctumKey":
-                    if (ContentData?.GetValueOrDefault(SanctumKeyContentKey) is { Length: > 0 } sanctumHex)
+                    // Saved data: a malformed value is written as an empty key rather than failing the whole inventory.
+                    if (ContentData?.GetValueOrDefault(SanctumKeyContentKey) is { Length: > 0 } sanctumHex
+                        && sanctumHex.Length % 2 == 0 && sanctumHex.All(char.IsAsciiHexDigit))
                         w.Bytes(Convert.FromHexString(sanctumHex));
                     else
                         w.Bytes(new byte[SanctumKeyEmptySize]);

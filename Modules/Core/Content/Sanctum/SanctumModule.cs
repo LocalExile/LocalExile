@@ -81,8 +81,10 @@ public sealed class SanctumModule : IModule
         }));
         GameEvents.PlayerHit.Add(id, _encounter.OnPlayerHit);
         GameEvents.PlayerDeath.Add(id, _encounter.OnPlayerDeath);
+        GameEvents.PlayerLeaving.Add(id, _encounter.OnPlayerLeaving);
+        GameEvents.CharacterAtRest.Add(id, _encounter.OnCharacterAtRest);
         GameEvents.Resurrected.Add(id, _encounter.OnResurrected);
-        GameEvents.Kill.Add(id, kill => _ = _encounter.OnKill(kill));
+        GameEvents.Kill.Add(id, kill => SanctumTasks.Observe(_encounter.OnKill(kill), "OnKill"));
         GameEvents.ObjectUse.Add(id, async (player, use, requestedAt) =>
         {
             if (await _hub.OnObjectUse(player, use, requestedAt)) return true;
@@ -119,7 +121,12 @@ public sealed class SanctumModule : IModule
             return _encounter.OnOutgoingHit(player, target, rolled);
         });
 
-        module.Lifetime.Own(new Cleanup(_encounter.Clear));
+        module.Lifetime.Own(new Cleanup(() =>
+        {
+            _encounter.Clear();
+            _hub.Clear();
+            _airlock.Clear();
+        }));
     }
 
     sealed class Cleanup(Action clean) : IDisposable

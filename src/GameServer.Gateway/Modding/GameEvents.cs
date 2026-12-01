@@ -266,11 +266,15 @@ public static class GameEvents
     /// <summary>An enemy hit landed on the player (player, mitigated hit damage, area time, attacker entity id).</summary>
     public static readonly GameEvent<Action<Player, int, double, uint>> PlayerHit = new();
 
+    /// <summary>Per hit: no closure per subscriber (as <see cref="WithOutgoingDamage"/>); one that throws is logged and skipped.</summary>
     public static void RunPlayerHit(Player player, int damage, double at, uint attacker)
     {
         if (!PlayerHit.Any) return;
         foreach (var (owner, run) in PlayerHit.Subscribers(player))
-            GameEventOwners.Guard(owner, nameof(PlayerHit), () => run(player, damage, at, attacker));
+        {
+            try { run(player, damage, at, attacker); }
+            catch (Exception ex) { GameEventOwners.Failed(owner, nameof(PlayerHit), ex); }
+        }
     }
 
     /// <summary>Whether an item (<paramref name="player"/> when known, <c>BaseItemTypes</c> hash, item class) may be

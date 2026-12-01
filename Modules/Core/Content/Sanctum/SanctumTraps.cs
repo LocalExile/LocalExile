@@ -1,5 +1,7 @@
 using GameServer.Core.Protocol.Instance;
 
+using static GameServer.Modules.Sanctum.SanctumTasks;
+
 namespace GameServer.Modules.Sanctum;
 
 /// <summary>
@@ -98,7 +100,8 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
         public bool Quiet;
         /// <summary>Trap speed: periods are divided by it (Rapid Quicksand 1.5, Lustrous Pearl 1/1.5).</summary>
         public double Speed = 1;
-        public double MistCarry;
+        /// <summary>Each player's Resolve owed to the blood not yet taken (it is taken 10 at a time).</summary>
+        public readonly Dictionary<uint, double> MistCarry = [];
         public double MistLast = double.NaN;
         public float MistRotation;
         /// <summary>When the blood started to rise (NaN: dormant), and the last wave it may reach.</summary>
@@ -108,6 +111,9 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
     }
 
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<InstanceState, Room> _rooms = new();
+
+    /// <summary>Module unload: every room's hazards are let go.</summary>
+    public void Clear() => _rooms.Clear();
 
     /// <summary>Places the room's hazards (once per instance). <paramref name="extraSpots"/>: where Anomaly Attractor
     /// puts its Volatile spawners.</summary>
@@ -199,53 +205,64 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
     const double FrostTrigger = 11, FrostArm = 0.5, FrostRearm = 3.0, FrostRadius = 14;
     const double ProjectilePeriod = 2.6, LaserPeriod = 3.6;
 
-    /// <summary>Runs the room's traps; quiet once the room is completed.</summary>
+    /// <summary>A player in the room this tick and where they stand.</summary>
+    readonly record struct Target(Player Player, (int X, int Y) At);
+
+    /// <summary>Runs the room's traps once per tick for the whole room: the first player of the instance (lowest id)
+    /// drives them, and every player in range is hit. Quiet once the room is completed.</summary>
     public void Tick(Player player, double now, bool roomCompleted)
     {
         if (!_rooms.TryGetValue(player.Instance, out var room) || room.Quiet) return;
+        var others = player.Instance.PlayersExcept(player.Id);
+        if (others.Any(o => o.Id < player.Id && !o.Closed && !o.LeavingArea)) return;
         if (roomCompleted)
         {
             room.Quiet = true;
-            foreach (var bolt in room.Bolts) if (bolt.Id != 0) _ = SendWorldRemoval(player, bolt.Id, null);
+            foreach (var bolt in room.Bolts) if (bolt.Id != 0) Observe(SendWorldRemoval(player, bolt.Id, null), "SendWorldRemoval");
             room.Bolts.Clear();
             foreach (var t in room.Traps)
-                if (t.LaserId is not 0 and not uint.MaxValue) { _ = SendWorldRemoval(player, t.LaserId, null); t.LaserId = 0; }
+                if (t.LaserId is not 0 and not uint.MaxValue) { Observe(SendWorldRemoval(player, t.LaserId, null), "SendWorldRemoval"); t.LaserId = 0; }
             return;
         }
-        if (player.PlayerLife == 0) return;
-        var here = player.Walk.Position(now);
+        var targets = new List<Target>(1 + others.Length);
+        if (player.PlayerLife > 0) targets.Add(new(player, player.Walk.Position(now)));
+        foreach (var o in others)
+            if (!o.Closed && !o.LeavingArea && o.PlayerLife > 0) targets.Add(new(o, o.Walk.Position(AreaTime(o))));
+        if (targets.Count == 0) return;
 
-        // Lycia's blood floor: the tide rises wave by wave; Resolve is lost every moment spent in a risen pool.
+        // Lycia's blood floor: the tide rises wave by wave; each player loses Resolve every moment spent in a risen pool.
         if (room.Mists.Count > 0)
         {
             double dt = double.IsNaN(room.MistLast) ? 0 : Math.Clamp(now - room.MistLast, 0, 0.5);
             room.MistLast = now;
-            if (room.Mists.Any(m => m.Active && Dist(here, (m.X, m.Y)) <= MistRadius))
+            foreach (var t in targets)
             {
-                room.MistCarry += dt * MistResolvePerSecond;
-                if (room.MistCarry >= 10)
+                if (!room.Mists.Any(m => m.Active && Dist(t.At, (m.X, m.Y)) <= MistRadius)) continue;
+                double carry = room.MistCarry.GetValueOrDefault(t.Player.Id) + dt * MistResolvePerSecond;
+                if (carry >= 10)
                 {
-                    int loss = (int)room.MistCarry;
-                    room.MistCarry -= loss;
-                    _ = resolveDegen(player, loss);
+                    int loss = (int)carry;
+                    carry -= loss;
+                    Observe(resolveDegen(t.Player, loss), "resolveDegen");
                 }
+                room.MistCarry[t.Player.Id] = carry;
             }
         }
 
         foreach (var trap in room.Traps)
         {
-            if (Dist(here, (trap.X, trap.Y)) > ActiveRange) continue;
+            if (Nearest(targets, (trap.X, trap.Y)) is not { } near || Dist(near.At, (trap.X, trap.Y)) > ActiveRange) continue;
             if (double.IsNaN(trap.Next)) trap.Next = now + trap.Phase / room.Speed;
             if (now < trap.Next) continue;
             switch (trap.Kind)
             {
-                case Kind.Zone: StepZone(player, room, trap, now, here); break;
-                case Kind.Frost: StepFrost(player, room, trap, now, here); break;
-                case Kind.Projectile: Fire(player, room, trap, now, here, ProjectilePeriod, 45, 110, ProjectileArt); break;
-                case Kind.Laser: Fire(player, room, trap, now, here, LaserPeriod, 85, 120, LaserArt); break;
-                case Kind.Spawner: StepSpawner(player, room, trap, now, here); break;
-                case Kind.Meteor: StepMeteor(player, room, trap, now, here); break;
-                case Kind.GroundLaser: StepGroundLaser(player, room, trap, now, here); break;
+                case Kind.Zone: StepZone(player, room, trap, now, targets); break;
+                case Kind.Frost: StepFrost(player, room, trap, now, targets); break;
+                case Kind.Projectile: Fire(player, room, trap, now, near.At, ProjectilePeriod, 45, 110, ProjectileArt); break;
+                case Kind.Laser: Fire(player, room, trap, now, near.At, LaserPeriod, 85, 120, LaserArt); break;
+                case Kind.Spawner: StepSpawner(player, room, trap, now, near.At); break;
+                case Kind.Meteor: StepMeteor(player, room, trap, now, near); break;
+                case Kind.GroundLaser: StepGroundLaser(player, room, trap, now, targets, near.At); break;
             }
         }
 
@@ -256,54 +273,73 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
             if (b.Id == 0 && !b.Done) continue;   // still being created
             double travelled = (now - b.Start) * b.Speed;
             var at = ((int)Math.Round(b.X0 + b.Dx * travelled), (int)Math.Round(b.Y0 + b.Dy * travelled));
-            if (!b.Done && Dist(here, at) <= 5)
+            if (!b.Done && targets.FirstOrDefault(t => Dist(t.At, at) <= 5) is { Player: not null } struck)
             {
                 b.Done = true;
-                _ = resolveHit(player, b.Resolve, false);
+                Observe(resolveHit(struck.Player, b.Resolve, false), "resolveHit");
             }
             if (travelled >= b.Range || b.Done)
             {
                 room.Bolts.RemoveAt(i);
-                if (b.Id != 0) _ = SendWorldRemoval(player, b.Id, null);
+                if (b.Id != 0) Observe(SendWorldRemoval(player, b.Id, null), "SendWorldRemoval");
             }
         }
     }
 
-    void StepZone(Player player, Room room, Trap trap, double now, (int X, int Y) here)
+    static Target? Nearest(List<Target> targets, (int X, int Y) from)
+    {
+        Target? best = null;
+        double bestDist = double.MaxValue;
+        foreach (var t in targets)
+        {
+            double d = Dist(t.At, from);
+            if (d < bestDist) { bestDist = d; best = t; }
+        }
+        return best;
+    }
+
+    /// <summary>Every player within <paramref name="radius"/> of <paramref name="at"/> pays the hazard's Resolve.</summary>
+    void HitAround(List<Target> targets, (int X, int Y) at, double radius, int resolve, bool degen)
+    {
+        foreach (var t in targets)
+            if (Dist(t.At, at) <= radius) Observe(resolveHit(t.Player, resolve, degen), "resolveHit");
+    }
+
+    void StepZone(Player player, Room room, Trap trap, double now, List<Target> targets)
     {
         switch (trap.Step)
         {
             case 0: // prime: the zone shows
                 trap.Step = 1;
                 trap.Next = now + ZoneWarn / room.Speed;
-                _ = Show(player, trap, ZoneArt);
+                Observe(Show(player, trap, ZoneArt), "Show");
                 break;
             case 1: // on
                 trap.Step = 2;
                 trap.Next = now + (ZoneOn - ZoneWarn) / room.Speed;
-                if (Dist(here, (trap.X, trap.Y)) <= 12) _ = resolveHit(player, trap.Resolve, false);
+                HitAround(targets, (trap.X, trap.Y), 12, trap.Resolve, false);
                 break;
             default: // rest
                 trap.Step = 0;
                 trap.Next = now + (ZonePeriod - ZoneOn) / room.Speed;
-                if (trap.BurstId != 0) { _ = SendWorldRemoval(player, trap.BurstId, null); trap.BurstId = 0; }
+                if (trap.BurstId != 0) { Observe(SendWorldRemoval(player, trap.BurstId, null), "SendWorldRemoval"); trap.BurstId = 0; }
                 break;
         }
     }
 
-    void StepFrost(Player player, Room room, Trap trap, double now, (int X, int Y) here)
+    void StepFrost(Player player, Room room, Trap trap, double now, List<Target> targets)
     {
         if (trap.Step == 0)
         {
-            if (Dist(here, (trap.X, trap.Y)) > FrostTrigger) return;
+            if (!targets.Any(t => Dist(t.At, (trap.X, trap.Y)) <= FrostTrigger)) return;
             trap.Step = 1;                     // stepped on: arms (its cast time)
             trap.Next = now + FrostArm / room.Speed;
             return;
         }
         trap.Step = 0;
         trap.Next = now + FrostRearm / room.Speed;
-        if (Dist(here, (trap.X, trap.Y)) <= FrostRadius) _ = resolveHit(player, trap.Resolve, false);
-        _ = Flash(player, trap.X, trap.Y, FrostBurst, 1.0);
+        HitAround(targets, (trap.X, trap.Y), FrostRadius, trap.Resolve, false);
+        Observe(Flash(player, trap.X, trap.Y, FrostBurst, 1.0), "Flash");
     }
 
     void Fire(Player player, Room room, Trap trap, double now, (int X, int Y) here, double period, double speed, double range, string art)
@@ -317,7 +353,7 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
             Start = now, Speed = speed * room.Speed, Range = range, Resolve = trap.Resolve,
         };
         room.Bolts.Add(bolt);
-        _ = Launch(player, bolt, art);
+        Observe(Launch(player, bolt, art), "Launch");
     }
 
     static async Task Launch(Player player, Bolt bolt, string art)
@@ -337,41 +373,44 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
         trap.Spawned++;
         trap.Next = now + 10 / room.Speed;
         if (Monsters.Find(trap.SpawnVariety) is not { } variety) { trap.Next = double.PositiveInfinity; return; }
-        _ = SpawnMonster(player, variety, room.Level, MonsterRarity.Normal, trap.X, trap.Y, log: false,
-            owned: (_, m) => m.NoRewards = true);
+        Observe(SpawnMonster(player, variety, room.Level, MonsterRarity.Normal, trap.X, trap.Y, log: false,
+            owned: (_, m) => m.NoRewards = true), "SpawnMonster");
     }
 
     // SanctumHellscapeMeteor: radius 10 with 100% more area (radius x1.41); 500 ms between the mark and the impact.
     const double MeteorPeriod = 3.0, MeteorDelay = 0.5, MeteorRadius = 14, MeteorRange = 60;
 
-    /// <summary>A meteor storm: the ground is marked under the player, and the meteor lands there a moment later.</summary>
-    void StepMeteor(Player player, Room room, Trap trap, double now, (int X, int Y) here)
+    /// <summary>A meteor storm: the ground is marked under the nearest player, and the meteor lands there a moment later.</summary>
+    void StepMeteor(Player player, Room room, Trap trap, double now, Target near)
     {
-        if (Dist(here, (trap.X, trap.Y)) > MeteorRange) { trap.Next = now + 0.5; return; }
+        if (Dist(near.At, (trap.X, trap.Y)) > MeteorRange) { trap.Next = now + 0.5; return; }
         trap.Next = now + MeteorPeriod / room.Speed;
-        _ = Meteor(player, room, here, trap.Resolve);
+        Observe(Meteor(player, room, near.At, trap.Resolve), "Meteor");
     }
 
     async Task Meteor(Player player, Room room, (int X, int Y) at, int resolve)
     {
-        _ = Flash(player, at.X, at.Y, MeteorWarnArt, MeteorDelay / room.Speed + 0.3);
+        Observe(Flash(player, at.X, at.Y, MeteorWarnArt, MeteorDelay / room.Speed + 0.3), "Flash");
         await AreaDelay(player, MeteorDelay / room.Speed);
-        if (room.Quiet || player.PlayerLife == 0) return;
-        _ = Flash(player, at.X, at.Y, MeteorArt, 1.2);
-        if (Dist(player.Walk.Position(AreaTime(player)), at) <= MeteorRadius) await resolveHit(player, resolve, false);
+        if (room.Quiet) return;
+        Observe(Flash(player, at.X, at.Y, MeteorArt, 1.2), "Flash");
+        // Whoever stands in the impact when it lands (positions read now, not when it was marked).
+        foreach (var p in player.Instance.PlayersExcept(0))
+            if (!p.Closed && !p.LeavingArea && p.PlayerLife > 0 && Dist(p.Walk.Position(AreaTime(p)), at) <= MeteorRadius)
+                await resolveHit(p, resolve, false);
     }
 
-    // SanctumHazardTrackingGroundLaser: the beam's spot creeps after the player.
+    // SanctumHazardTrackingGroundLaser: the beam's spot creeps after the nearest player.
     const double GroundLaserStep = 0.5, GroundLaserSpeed = 12, GroundLaserRadius = 6, GroundLaserRange = 70;
 
-    /// <summary>A tracking laser totem: its beam's spot follows the player across the ground, costing Resolve each half
-    /// second it is on them.</summary>
-    void StepGroundLaser(Player player, Room room, Trap trap, double now, (int X, int Y) here)
+    /// <summary>A tracking laser totem: its beam's spot follows the nearest player across the ground, costing Resolve
+    /// to anyone it is on each half second.</summary>
+    void StepGroundLaser(Player player, Room room, Trap trap, double now, List<Target> targets, (int X, int Y) here)
     {
         trap.Next = now + GroundLaserStep;
         if (Dist(here, (trap.X, trap.Y)) > GroundLaserRange)
         {
-            if (trap.LaserId is not 0 and not uint.MaxValue) { _ = SendWorldRemoval(player, trap.LaserId, null); trap.LaserId = 0; trap.LaserX = double.NaN; }
+            if (trap.LaserId is not 0 and not uint.MaxValue) { Observe(SendWorldRemoval(player, trap.LaserId, null), "SendWorldRemoval"); trap.LaserId = 0; trap.LaserX = double.NaN; }
             return;
         }
         if (double.IsNaN(trap.LaserX)) { trap.LaserX = trap.X; trap.LaserY = trap.Y; }
@@ -380,10 +419,10 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
         if (d > step) { trap.LaserX += dx / d * step; trap.LaserY += dy / d * step; }
         else { trap.LaserX = here.X; trap.LaserY = here.Y; }
         var spot = ((int)Math.Round(trap.LaserX), (int)Math.Round(trap.LaserY));
-        if (trap.LaserId == 0) _ = StartGroundLaser(player, trap, spot);
-        else if (trap.LaserId != uint.MaxValue) _ = SendWorldRecord(player, trap.LaserId, InstanceProtocol.MoveTo(trap.LaserId, spot.Item1, spot.Item2,
-            (float)GroundLaserStep, InstanceProtocol.FollowTerrain), null);
-        if (Dist(here, spot) <= GroundLaserRadius) _ = resolveHit(player, trap.Resolve, true);
+        if (trap.LaserId == 0) Observe(StartGroundLaser(player, trap, spot), "StartGroundLaser");
+        else if (trap.LaserId != uint.MaxValue) Observe(SendWorldRecord(player, trap.LaserId, InstanceProtocol.MoveTo(trap.LaserId, spot.Item1, spot.Item2,
+            (float)GroundLaserStep, InstanceProtocol.FollowTerrain), null), "SendWorldRecord");
+        HitAround(targets, spot, GroundLaserRadius, trap.Resolve, true);
     }
 
     static async Task StartGroundLaser(Player player, Trap trap, (int X, int Y) at)
@@ -421,9 +460,6 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
     async Task DrawPool(Player player, Trap pool, float rotation) =>
         pool.ModelId = await Effect(player, pool.X, pool.Y, BloodPool, rotation, MistArtScale);
 
-    /// <summary>Whether this instance's room has Lycia's blood floor.</summary>
-    public bool HasBloodFloor(Player player) => _rooms.TryGetValue(player.Instance, out var room) && room.Mists.Count > 0;
-
     /// <summary>Shuts the fight in: the pools <see cref="BarrierGap"/> to <see cref="BarrierGap"/> + <see cref="BarrierWaves"/>
     /// waves past the farthest pool within <paramref name="radius"/> cells of <paramref name="fight"/> rise.</summary>
     public void LockArena(Player player, (int X, int Y) fight, double radius)
@@ -435,7 +471,7 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
             if (!pool.Active && pool.Wave >= edge && pool.Wave < edge + BarrierWaves)
             {
                 pool.Active = true;
-                _ = DrawPool(player, pool, room.MistRotation);
+                Observe(DrawPool(player, pool, room.MistRotation), "DrawPool");
             }
     }
 
@@ -446,7 +482,7 @@ public sealed class SanctumTraps(Func<Player, int, bool, Task> resolveHit, Func<
         foreach (var pool in room.Mists.Where(p => p.Active))
         {
             pool.Active = false;
-            if (pool.ModelId != 0) { _ = SendWorldRemoval(player, pool.ModelId, null); pool.ModelId = 0; }
+            if (pool.ModelId != 0) { Observe(SendWorldRemoval(player, pool.ModelId, null), "SendWorldRemoval"); pool.ModelId = 0; }
         }
     }
 

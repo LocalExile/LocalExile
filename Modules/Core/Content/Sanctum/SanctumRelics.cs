@@ -112,16 +112,8 @@ public static class SanctumRelics
         return null;
     }
 
-    /// <summary>Creates a Forbidden Tome (area level 68..83) for starting a Sanctum run.</summary>
-    public static Item? CreateForbiddenTome(int areaLevel)
-    {
-        var bt = Items.Find(SanctumTables.ForbiddenTomeBaseId);
-        if (bt is not { Supported: true }) return null;
-        return ItemCatalog.Create(bt) with { ItemLevel = (byte)Math.Clamp(areaLevel, 68, 83) };
-    }
-
     /// <summary>
-    /// Scans the player's Relic Altar (inventory 52) and main inventory for Sanctum Relics and Unique Relics,
+    /// Scans the player's Relic Altar (its relic and special relic slots; never the backpack) for Sanctum Relics and Unique Relics,
     /// aggregating their rolled modifiers into <see cref="SanctumRun.RelicBonuses"/> and detecting any active Unique Relic.
     /// </summary>
     public static (SanctumRun.RelicBonuses Bonuses, string? UniqueRelicName, InventoryItem? UniqueRelicItem) CollectRelics(Player player)
@@ -130,10 +122,10 @@ public static class SanctumRelics
         string? uniqueName = null;
         InventoryItem? uniqueEntry = null;
 
-        // Check Relic Altar (52) first; if empty, also inspect main inventory for carried relics so players can use them seamlessly.
+        // Only relics placed in the altar count (retail): a carried relic is neither used nor consumed.
         var inv = ItemsOf(player);
         var relicEntries = new List<InventoryItem>();
-        foreach (byte invId in new[] { RelicAltarInventoryId, SpecialRelicInventoryId, PlayerInventories.MainInventory })
+        foreach (byte invId in new[] { RelicAltarInventoryId, SpecialRelicInventoryId })
         {
             foreach (var entry in inv.Items(invId))
             {

@@ -19,8 +19,6 @@ public static class SanctumWire
     // S->C 0x007b OpenUi kinds (screen table 0x142fd89f0 f2 field).
     public const byte UiRelicAltar = 0x44;
     public const byte UiSanctumMap = 0x45;
-    public const byte UiRelicStorage = 0x46;
-    public const byte UiRelicCraftingAltar = 0x48;
 
     // C->S 0x02ca opcodes (decoded from ClientSanctumHub / ClientSanctumAirlock / ClientSanctum lambdas).
     public const byte OpHubStartFloor = 0x00;
@@ -36,10 +34,6 @@ public static class SanctumWire
     /// <summary>Sends <c>S->C 0x007b</c> to open the native Relic Altar UI (<c>RelicAtlar</c>).</summary>
     public static Task OpenRelicAltar(Player player, uint objectId = 0) =>
         Send(player, InstanceWaypoints.OpenUi(UiRelicAltar, objectId), "0x007b open RelicAltar (0x44)");
-
-    /// <summary>Sends <c>S->C 0x007b</c> to open the native Relic Locker UI (<c>RelicStorage</c>).</summary>
-    public static Task OpenRelicStorage(Player player, uint objectId = 0) =>
-        Send(player, InstanceWaypoints.OpenUi(UiRelicStorage, objectId), "0x007b open RelicStorage (0x46)");
 
     /// <summary>
     /// Mode 1 (handler <c>0x141758b10</c>): u16 → ruleset <c>+0x158</c>, then u16 → <c>+0x15c</c>. The HUD gold counter

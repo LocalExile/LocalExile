@@ -543,17 +543,4 @@ public static class SanctumTables
         FodderLifeScalingByLevel = fodder;
     }
 
-    static string[] ParseStringArray(string? json)
-    {
-        if (string.IsNullOrWhiteSpace(json)) return [];
-        try { return JsonSerializer.Deserialize<string[]>(json) ?? []; }
-        catch { return []; }
-    }
-
-    static int[] ParseIntArray(string? json)
-    {
-        if (string.IsNullOrWhiteSpace(json)) return [];
-        try { return JsonSerializer.Deserialize<int[]>(json) ?? []; }
-        catch { return []; }
-    }
 }
