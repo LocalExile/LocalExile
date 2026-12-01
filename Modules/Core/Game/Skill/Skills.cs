@@ -684,6 +684,12 @@ public static partial class Game
                 int baseRadius = perforate ? PerforateBaseRadius(sand, skills.BehaviourVariation(effect) == 3)
                     : SkillArea.BaseRadius(skills.EffectId(effect), AreaGet);
                 double areaMore = sand ? PerforateSandAreaMore(AreaGet) : 1;
+                // An exerted slam's art grows with Seismic Cry's more area, as its hit does (radiusMore in Combat): the
+                // client read the same area stats before and after the cry and drew the wave unchanged (live 2026-12-01,
+                // Frida: total_skill_area_of_effect_radius_+%_including_final; server wave 79.8 → 96.6 cells).
+                if (skills.HasType(effect, "Slam") && SeismicSlamArea(player) is var seismicArea and not 0
+                        && WarcryCanExert(player, id, effect))
+                    areaMore *= Math.Max(0, 1 + seismicArea / 100.0);
                 if (Stat.ActiveSkillAreaOfEffectRadius is var finalRadius)
                     stats[finalRadius] = SkillArea.Radius(baseRadius, AreaGet, spellArea, areaMore);
                 if (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal is var scaleKey)
