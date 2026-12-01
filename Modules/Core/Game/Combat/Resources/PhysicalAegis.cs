@@ -152,10 +152,11 @@ public static partial class Game
         foreach (ushort row in (ushort[])[PhysicalAegisBuffRow, PhysicalAegisDepletedBuffRow])
             if (row != wanted) buffs.Clear(player.Id, row, player.Id);
         if (!state.Exists) { buffs.Clear(player.Id, PhysicalAegisPersistBuffRow, player.Id); return null; }
+        // Client AegisBuff (0x1415c7660) indexes Data/AegisVariations.dat by Values[0] - 1 (1-based).
         buffs.Keep(player.Id, new(PhysicalAegisPersistBuffRow, player.Id));
         buffs.Keep(player.Id, state.Depleted
             ? new(wanted, player.Id, U68: Buff.Seconds(state.RestoresAt - now))
-            : new(wanted, player.Id, Values: [(uint)Math.Max(0, state.Variation)], Stacks: (ushort)Math.Clamp(state.Current, 0, ushort.MaxValue)));
+            : new(wanted, player.Id, Values: [(uint)Math.Max(0, state.Variation) + 1], Stacks: (ushort)Math.Clamp(state.Current, 0, ushort.MaxValue)));
         return null;
     }
 }

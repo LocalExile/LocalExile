@@ -178,6 +178,7 @@ public static partial class Game
     static LinkedSpell[] CaptureItemTriggeredSpells(Player player, uint host, uint spellFlag) =>
         CaptureItemTriggeredSpells(player, host, trigger => SupportHas(trigger, spellFlag));
 
+    public const string TriggeredIntimidatingCryEffect = "IntimidayingCryTriggered";
     const string UniqueWeaponTriggerSupport = "UniqueWeaponTrigger";
     const string SocketedFireOnHitSupport = "SupportTriggerFireSpellOnHit";
     const string UnarmedMeleeCriticalSupport = "SupportTriggerSpellOnUnarmedMeleeCriticalHit";
@@ -190,7 +191,7 @@ public static partial class Game
 
     internal sealed record WeaponHitTrigger(LinkedTriggerSource Source, int Chance, uint Host, string Family,
         uint SupportFlag, GemSourceLifetimes.SourceLifetime? WornLifetime = null, bool CriticalOnly = false,
-        string? DirectEffect = null, AttackHand Hand = AttackHand.Main);
+        string? DirectEffect = null, AttackHand Hand = AttackHand.Main, bool IsIntimidatingCry = false);
 
     static WeaponHitTrigger[]? CaptureWeaponHitTriggers(Player player, ushort skill, AttackHand hand,
         SkillCatalog.Unarmed weapon, SkillCatalog.Unarmed? secondWeapon = null, bool allowUnarmedCritical = true)
@@ -242,7 +243,8 @@ public static partial class Game
             int runesmith = local?.GetValueOrDefault(Stat.LocalWeaponTriggerSocketedFireSpellOnHitDisplayCooldown) ?? 0;
             int warding = swinging.Melee ? local?.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXCurseNovaOnHitWhileCursed) ?? 0 : 0;
             int fieryImpact = swinging.Melee ? local?.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXFieryImpactOnMeleeHitWithThisWeapon) ?? 0 : 0;
-            if (mjolner <= 0 && moonbender <= 0 && runesmith <= 0 && warding <= 0 && fieryImpact <= 0
+            int hitCry = local?.GetValueOrDefault(Stat.LocalUseSkillOnHitPct) ?? 0;
+            if (mjolner <= 0 && moonbender <= 0 && runesmith <= 0 && warding <= 0 && fieryImpact <= 0 && hitCry <= 0
                 || ItemsOf(player).Items(row).FirstOrDefault() is not { } host || IsInactive(player, host.Id))
                 return;
 
@@ -267,6 +269,15 @@ public static partial class Game
                         0, CaptureGemSourceLifetimeLocked(player, fierySrc), DirectEffect: FieryImpactEffect,
                         Hand: row == PlayerInventories.Offhand1 ? AttackHand.Off : AttackHand.Main));
                 }
+            }
+            if (hitCry > 0 && PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active
+                    && source.WornGrant is { EffectId: TriggeredIntimidatingCryEffect } grant && grant.Host == host.Id) is { } cry)
+            {
+                var cryGem = SupportedSkill(player, cry.Id);
+                if (cryGem.RequirementsMet)
+                    Add(new(Source([new(cry.Id, cryGem)]), hitCry, host.Id, "Intimidating Cry",
+                        Stat.SkillHasTriggerFromUniqueItem, CaptureGemSourceLifetimeLocked(player, cry),
+                        IsIntimidatingCry: true));
             }
 
             if (moonbender > 0 && PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active
@@ -309,9 +320,40 @@ public static partial class Game
                 continue;
             }
             if (!RandomRolls.Chance(trigger.Chance, 100, AreaRng(player))) continue;
+            if (trigger.IsIntimidatingCry)
+            {
+                ReleaseTriggeredIntimidatingCryLocked(player, session, source.Spells[0], at);
+                continue;
+            }
             ReleaseLinkedSpell(player, session, source, trigger.Family, target.Walk.Position(at), at,
                 trigger.SupportFlag, rotation: (trigger.Host, -1));
         }
+    }
+
+    static void ReleaseTriggeredIntimidatingCryLocked(Player player, ProjectileSession session, LinkedSpell spell, double at)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PendingTransfer is not null
+            || player.Paused || player.PlayerLife == 0 || InTown(player)) return;
+        var gem = SupportedSkill(player, spell.Skill);
+        if (gem.Effect != spell.Gem.Effect || !gem.RequirementsMet
+            || GemSkillInstanceDisabled(player, gem.Effect, spell.Skill, triggered: true) is not null
+            || CooldownForSkill(player, spell.Skill) is not { } cooldown) return;
+        if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
+                null, true, null, spell.Skill, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
+                cooldownAt: at)
+            || ticket?.TryExecute(player, gem.Effect) != true) return;
+
+        ticket.CommitNativeUse(player, spell.Skill, synchronizeProgress: true);
+        ApplyIntimidatingCryLocked(player, gem.Stats, CharacterPlayerStats(player), at, applyMovementBuff: true, skillId: spell.Skill);
+
+        var pos = player.Walk.Position(at);
+        var action = InstanceProtocol.InstantAction(player.Id, spell.Skill, pos.X, pos.Y,
+            sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
+            flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
+        session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce item on-hit Intimidating Cry"));
+        if (ticket.Paid is { } paid && (paid.Mana > 0 || paid.Life > 0))
+            session.Enqueue(() => SendSkillCost(player, paid.Life, "item on-hit Intimidating Cry cost"));
+        session.Enqueue(() => SendNativeCooldownRefresh(player));
     }
 
     static GemSupports.Applied? BowKillSupport(SupportedGem gem) =>

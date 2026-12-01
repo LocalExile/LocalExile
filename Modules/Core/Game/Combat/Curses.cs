@@ -492,6 +492,7 @@ public static partial class Game
         double release = AreaTime(player) + (CastMs(player, gem.Effect, skill) ?? 1000) / 1000d;
         var lifetime = CombatLifetime;
         TriggerGloveCurses(player, skill, aim, target, current);
+        TriggerDarktongueKiss(player, skill, aim, target, current);
         while (true)
         {
             if (!CurrentGameWork || !ReferenceEquals(lifetime, CombatLifetime) || !current() || player.Closed || player.LeavingArea
@@ -785,8 +786,10 @@ public static partial class Game
                 m.RecipientDebuffRate = rate;
                 RetimePestilentStrike(player, id, m, now, oldRate, rate);
                 RetimeSoulrendDamage(player.Area, id, m, now, oldRate, rate);
+                RetimeDarktongueKissDamage(player.Area, id, m, now, oldRate, rate);
                 RetimeBlight(m, now, oldRate, rate);
                 RetimeScorchingRay(m, now, oldRate, rate);
+                RetimeVoidGaze(m, now, oldRate, rate);
                 RetimeFleshrendDamage(m, now, oldRate, rate);
                 RetimeBloodSpells(player.Area, id, m, now, oldRate, rate);
                 m.Ruptures.SetExpiryRate(now, rate);
