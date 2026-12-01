@@ -90,6 +90,8 @@ public sealed class TownStabilityTests
                 var stored = VillageTownState.FromStoreSnapshot(limited.ToStoreSnapshot());
                 var rollback = new VillageTownState("guard", "Standard");
                 rollback.ApplyFromStoreSnapshot(stored.ToStoreSnapshot());
+                VillageTownService.SimulateLocked(rollback, 2_000_001);
+                Assert.Equal(1, total, 8); // a mutation in the same wall-clock second first drains the old interval
                 VillageTownService.SimulateLocked(rollback, 2_000_002);
                 Assert.Equal(2, total, 8);
             }

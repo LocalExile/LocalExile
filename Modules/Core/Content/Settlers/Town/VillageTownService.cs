@@ -188,7 +188,7 @@ public static class VillageTownService
         }
 
         long rawElapsed = nowUtc - state.LastSimulatedUtc;
-        if (rawElapsed <= 0) return false;
+        if (rawElapsed < 0 || (rawElapsed == 0 && state.PendingSimulationSeconds <= 0)) return false;
 
         long dt = settings.OfflineCatchupEnabled
             ? Math.Min(rawElapsed, MaxOfflineCatchupSeconds)
