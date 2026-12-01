@@ -77,7 +77,7 @@ bench.
   music box (`0x255`), Item Display Case (`0x67`/`0x68`) and Horticrafting `0xf9`, plus default non-station doodads;
   maps: remaining scarab engines outside Bestiary/Sulphite, Delirium, Influence, Legion, Abyss, Mercenaries,
   Expedition, Incursion, Betrayal and Pandemonium;
-  Ultimatum's remaining hazards/stateful debuffs, vote deadline, full altar attack coverage and Inscription rewards;
+  retail calibration for Ultimatum density, hazard placement, boss contacts and reward weights;
   retail temple door-bit mapping and the existing temple/board engines,
   and Essence enhancement scaling (#505);
   Bestiary follow-up: native captured-beast book/itemisation and Blood Altar, exact red-beast weights and
