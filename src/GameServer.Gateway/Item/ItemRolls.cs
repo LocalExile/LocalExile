@@ -574,7 +574,7 @@ public sealed class ItemRolls
         }
         bool target = item.Components.Contains("Weapon") || item.Components.Contains("Armour") ||
             type.Class is "Ring" or "Amulet" or "Belt";
-        if (!target || item.Rarity == ItemRarity.Unique || !TryModifiable(item, out _) ||
+        if (!target || item.Corrupted || item.Rarity == ItemRarity.Unique || !TryModifiable(item, out _) ||
             Pool(type, item).Count == 0) return null;
         int roll = random.Next(100);
         Item result = item.Rarity != ItemRarity.Rare || roll >= 90 ? Roll(item, ItemRarity.Rare, random)
