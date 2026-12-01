@@ -98,7 +98,9 @@ public static partial class Game
     {
         var session = ChargesOf(player);
         var limits = session.Limits(type);
-        if (limits.Maximum >= 0 && ChargeScaling.CountsAsMaximum(type, session.ObservedStat))
+        // The two stats read directly: a method group here made a delegate on every call (twice per hit per target).
+        if (limits.Maximum >= 0 && (session.ObservedStat(ChargeScaling.CountAsMaximumStat(type)) != 0
+            || session.ObservedStat(ChargeScaling.AllCountAsMaximum) != 0))
             return limits.Maximum;
         return session.Converted(type) ? 0 : session.Effective(type);
     }
