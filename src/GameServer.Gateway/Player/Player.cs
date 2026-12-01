@@ -1271,6 +1271,9 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         Barrier = new HashSet<(int X, int Y)>(QuestRoomObjects.Values.SelectMany(o => o.Cells).Concat(DoorBarriers.Values.SelectMany(c => c)));
     // The player's attacks: the next time one may start (Clock seconds). The client repeats 0x24 while the button is held.
     public double NextAttackAt;
+    // Leap Slam keeps its whole attack time for the next Leap Slam (held repeat), while releasing the shared timer at the
+    // landing so other attacks can chain there (fix(skills): free the attack timer at a Leap Slam's landing).
+    public double NextLeapAttackAt;
     // Counts the player's actions; an attack's hit lands only if no other action started since (moving cancels it).
     public int ActionCount;
     // The newest Move click that came while the player could not act (Game.ReleaseHeldMove).

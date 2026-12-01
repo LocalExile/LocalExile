@@ -31,6 +31,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The default attack, and weapons whose requirements are not met leaving the hands.
   Docs: [11](../docs/protocol/11-skills.md) Â§4 and Â§10a.
 - Combat timing: stationary attacks, wand bolts, monster flinches and the monster planner.
+- Leap Slam: the shared attack timer is released at the landing so another attack can chain there; the whole attack time is kept for a held Leap Slam repeat.
   Docs: [11](../docs/protocol/11-skills.md) Â§4â€“6.
 - Impale. Docs: [20](../docs/protocol/20-damage.md) Â§3a, [11](../docs/protocol/11-skills.md) Â§14.
 - Offence panel damage rows from the hit the server swings with. Docs: [11](../docs/protocol/11-skills.md) Â§14.

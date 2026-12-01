@@ -90,7 +90,9 @@ public static partial class Game
                 : StartingAttackSeconds(player, skillId, sequence))
             : SkillAttackSeconds(player, effect, level);
         double now = LockstepScheduledAt(player, AreaTime(player));
-        return AttackTiming.Ready(now, player.NextAttackAt, seconds);
+        double deadline = player.NextAttackAt;
+        if (IsLeapSlam(player, effect)) deadline = Math.Max(deadline, player.NextLeapAttackAt);
+        return AttackTiming.Ready(now, deadline, seconds);
     }
 
     // The 0x1af hit angle (0..255 = a full turn), the direction the hit comes from (attacker → target) in the client's

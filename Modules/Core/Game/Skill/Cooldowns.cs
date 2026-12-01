@@ -289,8 +289,23 @@ public static partial class Game
                     || IsTotemSkill(player, attacking) || vaal is not null) return false;
                 double at = requestedAt ?? ProjectileWorldTime(player);
                 double seconds = SupportedAttackSeconds(player, attacking);
-                if (!AttackTiming.Ready(at, MeleeRepeatAttackDeadline(player, at), seconds)) return false;
-                attack = (attacking, at, seconds);
+                // Leap Slam lands before its attack time is over (LeapSlam::CanCancel at hit_ground): release the shared
+                // attack timer at the landing so another attack can chain there, but keep the whole attack time for the next
+                // Leap Slam (a held leap repeats at its whole attack time; releasing it too made the server start a leap at
+                // the landing that the client did not play, snapping the player to it).
+                double reservedSeconds = seconds;
+                double previousLeapAttackAt = player.NextLeapAttackAt;
+                if (IsLeapSlam(player, effect))
+                {
+                    try { reservedSeconds = LeapSlamTiming(player, attacking, effect, seconds).Land; }
+                    catch (InvalidOperationException) { reservedSeconds = seconds; }
+                }
+                double readyDeadline = MeleeRepeatAttackDeadline(player, at);
+                if (IsLeapSlam(player, effect)) readyDeadline = Math.Max(readyDeadline, previousLeapAttackAt);
+                if (!AttackTiming.Ready(at, readyDeadline, seconds)) return false;
+                if (IsLeapSlam(player, effect))
+                    player.NextLeapAttackAt = AttackTiming.After(at, previousLeapAttackAt, seconds);
+                attack = (attacking, at, reservedSeconds);
             }
             if (skillId is ushort banner && BannerAuraRow(SkillsFor(player).EffectId(effect)) != 0
                 && !CanUseBanner(player, banner)) return false;
