@@ -158,10 +158,21 @@ public static class Saves
     // Earlier inventory and personal stash moves may still be buffered on either side of this checkpoint.
     static void FlushOwnerLocked(SaveDatabase db, string owner)
     {
+        List<string>? characters = null;
         foreach (var (character, account) in _characterOwners)
-            if (SaveNames.Equals(account, owner)) FlushCharacterLocked(db, character);
+            if (SaveNames.Equals(account, owner)) (characters ??= []).Add(character);
+        if (characters is not null)
+            foreach (string character in characters) FlushCharacterLocked(db, character);
+        else if (HasDirtyCharacter(owner))
+            FlushCharacterLocked(db, owner);
+
+        List<string>? stashes = null;
         foreach (var (stash, account) in _stashOwners)
-            if (SaveNames.Equals(account, owner)) FlushStashLocked(db, stash);
+            if (SaveNames.Equals(account, owner)) (stashes ??= []).Add(stash);
+        if (stashes is not null)
+            foreach (string stash in stashes) FlushStashLocked(db, stash);
+        else if (HasDirtyStashHeader(owner) || HasDirtyStashTab(owner))
+            FlushStashLocked(db, owner);
     }
 
     static void ReleaseOwner(SaveDatabase db, Dictionary<string, string> owners, string key)
@@ -171,10 +182,55 @@ public static class Saves
     }
 
     static bool HasDirtyCharacter(string character) =>
-        _characters.TryGetValue(character, out var entry) && entry.Write != CharacterWrite.None;
+        _characters.TryGetValue(character, out var entry) && entry.Write != CharacterWrite.None && entry.Save is not null;
 
     static bool HasDirtyStashHeader(string account) =>
-        _stashes.TryGetValue(account, out var entry) && entry.Write != StashWrite.None;
+        _stashes.TryGetValue(account, out var entry) && entry.Write != StashWrite.None && entry.Header is not null;
+
+    static bool HasDirtyStashTab(string account)
+    {
+        foreach (var (tabKey, tab) in _stashTabs)
+            if (tab.Dirty && tab.Items is not null && SaveNames.Equals(tabKey.Account, account))
+                return true;
+        return false;
+    }
+
+    static List<string>? CollectDirtyOwnersLocked()
+    {
+        HashSet<string>? owners = null;
+        foreach (var (character, entry) in _characters)
+            if (entry.Write != CharacterWrite.None && entry.Save is not null)
+                (owners ??= new(SaveNames)).Add(OwnerOfCharacter(character));
+        foreach (var (account, header) in _stashes)
+            if (header.Write != StashWrite.None && header.Header is not null)
+                (owners ??= new(SaveNames)).Add(OwnerOfStash(account));
+        foreach (var (tabKey, tab) in _stashTabs)
+            if (tab.Dirty && tab.Items is not null)
+                (owners ??= new(SaveNames)).Add(OwnerOfStash(tabKey.Account));
+        return owners is null ? null : [.. owners];
+    }
+
+    static bool HasDirtyOwnerLocked(string owner)
+    {
+        bool matchedCharacter = false;
+        foreach (var (character, account) in _characterOwners)
+        {
+            if (!SaveNames.Equals(account, owner)) continue;
+            matchedCharacter = true;
+            if (HasDirtyCharacter(character)) return true;
+        }
+        if (!matchedCharacter && HasDirtyCharacter(owner)) return true;
+
+        bool matchedStash = false;
+        foreach (var (stash, account) in _stashOwners)
+        {
+            if (!SaveNames.Equals(account, owner)) continue;
+            matchedStash = true;
+            if (HasDirtyStashHeader(stash) || HasDirtyStashTab(stash)) return true;
+        }
+        if (!matchedStash && (HasDirtyStashHeader(owner) || HasDirtyStashTab(owner))) return true;
+        return false;
+    }
 
     static IEnumerable<string> StashKeys(string character, string? account, string? league)
     {
@@ -264,9 +320,38 @@ public static class Saves
         var db = Db;
         db.Atomically(() =>
         {
-            foreach (string character in _characterOwners.Keys) FlushCharacterLocked(db, character);
-            foreach (string key in _stashOwners.Keys) FlushStashLocked(db, key);
+            foreach (string character in _characterOwners.Keys.ToList()) FlushCharacterLocked(db, character);
+            foreach (string key in _stashOwners.Keys.ToList()) FlushStashLocked(db, key);
         });
+    }
+
+    /// <summary>Flushes dirty in-memory character and stash saves to SQLite, one owner per atomic transaction,
+    /// keeping pinned sessions cached in memory. Clean sessions perform no SQLite writes. Returns the number of
+    /// owners checkpointed.</summary>
+    public static int FlushDirty()
+    {
+        var db = _db;
+        if (db is null) return 0;
+        List<string>? dirtyOwners = db.Read(CollectDirtyOwnersLocked);
+        if (dirtyOwners is null) return 0;
+        int flushed = 0;
+        foreach (string owner in dirtyOwners)
+        {
+            try
+            {
+                db.Atomically(() =>
+                {
+                    if (!HasDirtyOwnerLocked(owner)) return;
+                    FlushOwnerLocked(db, owner);
+                    flushed++;
+                });
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine($"[saves] periodic checkpoint of {owner} failed (kept in memory): {GameServer.Core.Diagnostics.ServerLog.Describe(e)}");
+            }
+        }
+        return flushed;
     }
 
     static void FlushCharacterLocked(SaveDatabase db, string character)
