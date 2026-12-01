@@ -335,55 +335,58 @@ public static partial class Game
 
     public static void ReleaseDeathTriggers(Player player)
     {
-        if (!CurrentGameRules || player.Closed || player.LeavingArea || player.PendingTransfer is not null
-            || player.Paused || player.PlayerLife != 0 || InTown(player))
-            return;
-        var session = ProjectilesFor(player);
-        if (!session.Active) return;
-        int deathEpoch = player.DeathNotificationEpoch;
-        int projectileEpoch = player.ProjectileEpoch;
-        var rules = CombatLifetime;
-        double now = AreaTime(player);
-        ((int X, int Y) Aim, uint Target)? resolved = null;
-
-        foreach (var skill in GemSkillEffects(player))
+        using (ProjectileMutation(player, advance: false))
         {
-            var gem = SupportedSkill(player, skill.Id);
-            GemSupports.Applied? support = null;
-            foreach (var candidate in gem.Supports)
-                if (SupportHas(candidate, Stat.CastOnDeathPct)) { support = candidate; break; }
-            if (support is null || !TriggeredSpellExecutable(player, skill.Id, gem)
-                || GemSkillInstanceDisabled(player, gem.Effect, skill.Id, triggered: true) is not null)
-                continue;
-            if (!RandomRolls.Chance(gem.Stats.GetValueOrDefault(Stat.CastOnDeathPct), 100, player.IncomingHitRandom))
-                continue;
-            if (resolved is null)
+            if (!CurrentGameRules || player.Closed || player.LeavingArea || player.PendingTransfer is not null
+                || player.Paused || player.PlayerLife != 0 || InTown(player))
+                return;
+            var session = ProjectilesFor(player);
+            if (!session.Active) return;
+            int deathEpoch = player.DeathNotificationEpoch;
+            int projectileEpoch = player.ProjectileEpoch;
+            var rules = CombatLifetime;
+            double now = AreaTime(player);
+            ((int X, int Y) Aim, uint Target)? resolved = null;
+
+            foreach (var skill in GemSkillEffects(player))
             {
-                var origin = player.Walk.Position(now);
-                var aim = (origin.X + 20, origin.Y);
-                uint target = 0;
-                int bestDist = int.MaxValue;
-                foreach (var entry in player.Area.Monsters)
+                var gem = SupportedSkill(player, skill.Id);
+                GemSupports.Applied? support = null;
+                foreach (var candidate in gem.Supports)
+                    if (SupportHas(candidate, Stat.CastOnDeathPct)) { support = candidate; break; }
+                if (support is null || !TriggeredSpellExecutable(player, skill.Id, gem)
+                    || GemSkillInstanceDisabled(player, gem.Effect, skill.Id, triggered: true) is not null)
+                    continue;
+                if (!RandomRolls.Chance(gem.Stats.GetValueOrDefault(Stat.CastOnDeathPct), 100, player.IncomingHitRandom))
+                    continue;
+                if (resolved is null)
                 {
-                    var monster = entry.Value;
-                    if (!monster.Hostile || monster.Dead || monster.Life == 0) continue;
-                    var pos = monster.Walk.Position(now);
-                    int dist = (int)Dist(origin, pos);
-                    if (dist < bestDist || dist == bestDist && entry.Key < target)
+                    var origin = player.Walk.Position(now);
+                    var aim = (origin.X + 20, origin.Y);
+                    uint target = 0;
+                    int bestDist = int.MaxValue;
+                    foreach (var entry in player.Area.Monsters)
                     {
-                        bestDist = dist;
-                        target = entry.Key;
-                        aim = pos;
+                        var monster = entry.Value;
+                        if (!monster.Hostile || monster.Dead || monster.Life == 0) continue;
+                        var pos = monster.Walk.Position(now);
+                        int dist = (int)Dist(origin, pos);
+                        if (dist < bestDist || dist == bestDist && entry.Key < target)
+                        {
+                            bestDist = dist;
+                            target = entry.Key;
+                            aim = pos;
+                        }
                     }
+                    resolved = (aim, target);
                 }
-                resolved = (aim, target);
+                bool Current() => projectileEpoch == player.ProjectileEpoch && deathEpoch == player.DeathNotificationEpoch
+                    && CurrentGameRules && ReferenceEquals(rules, CombatLifetime) && session.Active && !player.Paused
+                    && player.PlayerLife == 0 && !player.Closed && !player.LeavingArea && player.PendingTransfer is null
+                    && SameTriggerSource(gem, SupportedSkill(player, skill.Id));
+                TryReleaseAutomaticPayload(player, session, skill.Id, gem, support, resolved.Value.Aim, Current, now,
+                    "Cast on Death", out _, resolved.Value.Target, allowDead: true);
             }
-            bool Current() => projectileEpoch == player.ProjectileEpoch && deathEpoch == player.DeathNotificationEpoch
-                && CurrentGameRules && ReferenceEquals(rules, CombatLifetime) && session.Active && !player.Paused
-                && player.PlayerLife == 0 && !player.Closed && !player.LeavingArea && player.PendingTransfer is null
-                && SameTriggerSource(gem, SupportedSkill(player, skill.Id));
-            TryReleaseAutomaticPayload(player, session, skill.Id, gem, support, resolved.Value.Aim, Current, now,
-                "Cast on Death", out _, resolved.Value.Target, allowDead: true);
         }
     }
 

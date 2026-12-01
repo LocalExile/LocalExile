@@ -84,8 +84,9 @@ public static partial class Game
         if (SkillsFor(player).EffectId(gem.Effect) == "Portal")
         {
             var portalOrigin = brandOrigin ?? player.Walk.Position(AreaTime(player));
+            string reason = allowDead ? "Cast on Death Portal" : "triggered Portal";
             return () => session.Enqueue(() => current()
-                ? GameEvents.RequestPortal(player, portalOrigin.X, portalOrigin.Y, "Cast on Death Portal")
+                ? GameEvents.RequestPortal(player, portalOrigin.X, portalOrigin.Y, reason)
                 : Task.CompletedTask);
         }
         if (gem.WornGrant is { } consecrate && IsConsecrateGrant(consecrate))
@@ -148,6 +149,8 @@ public static partial class Game
             {
                 var use = CaptureGemProjectile(player, session, id, skill, aim, critical, from: brandOrigin, sacrifice: sacrifice);
                 use = ClientDrawnVolley(player, session, id, skill, use, 0, 0);
+                if (allowDead && use.CanEmit is not null)
+                    use = use with { CanEmit = () => current() && sacrifice.Current };
                 return use with { Payload = ((ProjectileOffense)use.Payload!) with { ClientPredicted = false, BrandedTarget = brandedTarget } };
             });
         }
