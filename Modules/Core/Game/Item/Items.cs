@@ -1614,9 +1614,12 @@ public static partial class Game
     static async Task<bool> UseItemCore(Player player,
         InstanceItems.UseItemRequest use, string hex)
     {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return false;
         const string Regret = "Metadata/Items/Currency/CurrencyPassiveRefund";
         var items = ItemsOf(player);
-        if (StashOf(player) is { } stash && stash.TabOf(use.InventoryId) is int stashTab)
+        bool stashAllowed = player.StashOpen
+            || (player.GuildStashOpen && !player.Character.Ssf && GameEvents.CanManageGuildStash(player));
+        if (stashAllowed && StashOf(player) is { } stash && stash.TabOf(use.InventoryId) is int stashTab)
         {
             if (stash.Inventory(stashTab).Items.FirstOrDefault(i => i.Id == use.ItemId) is not { } stashItem
                 || ItemsFor(player).ByHash(stashItem.Item.TypeHash) is not { } stashType)
@@ -1630,7 +1633,7 @@ public static partial class Game
                 return false;
             }
             if (stashType.Id == StackedDeck)
-                return await UseStackedDeckFromStash(player, items, stash, stashTab, stashItem, stashType);
+                return await UseStackedDecksFromStash(player, items, stash, stashTab, stashItem, stashType, use.Flag);
             if (stashType.Id == Regret)
                 return await UseOrbOfRegretFromStash(player, stash, stashTab, stashItem, stashType);
             if (stashType.Id == CurrencyEffects.OrbOfUnmaking)
@@ -1672,7 +1675,7 @@ public static partial class Game
         if (type.Id == CurrencyEffects.OrbOfUnmaking)
             return await UseOrbOfUnmaking(player, items, r, item, type);
         if (type.Id == StackedDeck)
-            return await UseStackedDeck(player, items, r, item, type);
+            return await UseStackedDecks(player, items, r, item, type, use.Flag);
         if (type.Id != Regret && type.Name != RegretBook)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use item {use}: {type.Name} is not handled: {hex}");
@@ -1814,8 +1817,72 @@ public static partial class Game
         return fallback is null ? null : ItemCatalog.Create(fallback) with { StackSize = 1 };
     }
 
+    // 3.27 Stacked Deck modifiers, by the C→S 0x57 flag byte (live 2026-11-30): each click still opens one deck, but
+    // Shift + right-click (flag 2) drops the drawn card on the ground by the player and Ctrl + right-click (flag 1) puts it
+    // in the main inventory instead of on the cursor and names it in chat. Flag 0 (a plain right-click) keeps the cursor-first behaviour.
+    public const byte DeckOpenToGround = 2, DeckOpenToInventory = 1;
+
+    // ClientStrings row 8009 SpecificDivinationCardHasBeenDrawnFromDeck: "Card drawn from the deck: <divination>{{{0}}}".
+    const ushort CardDrawnFromDeckString = 8009;
+
+    static async Task SendCardDrawn(Player player, Item card)
+    {
+        string name = ItemsFor(player).ByHash(card.TypeHash)?.Name ?? $"0x{card.TypeHash:x8}";
+        await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.ClientString,
+            CardDrawnFromDeckString, stringArgs: [name]), $"0x0018 card drawn from the deck: {name}");
+    }
+
+    static async Task DropDrawnCard(Player player, Item card)
+    {
+        var (x, y) = player.Walk.Position(AreaTime(player));
+        var rng = AreaRng(player);
+        var cell = player.Layout.Near((x + rng.Next(-2, 3), y + rng.Next(-2, 3)));
+        var ground = new WorldItemObject(cell.X, cell.Y, card) { PlayerDropped = true };
+        uint id = player.Instance.Ground.Add(ground, player);
+        string name = ItemsFor(player).ByHash(card.TypeHash)?.Name ?? $"0x{card.TypeHash:x8}";
+        await SendGroundItem(player, id, ground, $"0x02bb Stacked Deck drew {name} onto the ground at ({cell.X}, {cell.Y})", justDropped: true);
+    }
+
+    static async Task<bool> UseStackedDecks(Player player,
+        PlayerInventories items, byte row, InventoryItem item, ItemCatalog.BaseType type, byte flag)
+    {
+        if (flag == DeckOpenToInventory) return await UseStackedDeck(player, items, row, item, type, allowCursor: false, announce: true);
+        if (flag != DeckOpenToGround) return await UseStackedDeck(player, items, row, item, type);
+        if (InTown(player)) return false;
+        if (DrawStackedCard(player) is not { } card) return false;
+        if (Saves.Atomically(() => items.ConsumeOne(row, item.Id)) is not { } taken) return false;
+        uint inventoryId = PlayerInventories.InventoryId(row);
+        await Send(player, InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [item.Id],
+            taken.Left is { } left ? [left] : []), $"0x00bf inventory {inventoryId}: {type.Name} consumed");
+        await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
+        await DropDrawnCard(player, card);
+        return true;
+    }
+
+    static async Task<bool> UseStackedDecksFromStash(Player player,
+        PlayerInventories items, AccountStash stash, int tab, InventoryItem item, ItemCatalog.BaseType type, byte flag)
+    {
+        if (flag == DeckOpenToInventory) return await UseStackedDeckFromStash(player, items, stash, tab, item, type, allowCursor: false, announce: true);
+        if (flag != DeckOpenToGround) return await UseStackedDeckFromStash(player, items, stash, tab, item, type);
+        if (InTown(player)) return false;
+        if (DrawStackedCard(player) is not { } card) return false;
+        var taken = Saves.Atomically<(bool Ok, InventoryItem? Left)>(() =>
+        {
+            if (stash.IsPublic(tab)) return (false, null);
+            if (stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == item.Id) is not { } now) return (false, null);
+            if (now.Item.StackSize <= 1) return (stash.Take(tab, item.Id) is not null, null);
+            return stash.Shrink(tab, item.Id, 1) is { } shrunk ? (true, shrunk) : (false, null);
+        });
+        if (!taken.Ok) return false;
+        await SendTabChange(player, stash, tab, [taken.Left?.Id ?? item.Id], taken.Left is { } remaining ? [remaining] : [],
+            taken.Left is null ? $"0x00bf stash tab {tab}: {type.Name} emptied" : $"0x00bf stash tab {tab}: {type.Name} now {taken.Left.Item.StackSize}");
+        await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, stash.InventoryOf(tab), item.Id), $"0x0263 {type.Name} used");
+        await DropDrawnCard(player, card);
+        return true;
+    }
+
     static async Task<bool> UseStackedDeckFromStash(Player player,
-        PlayerInventories items, AccountStash stash, int tab, InventoryItem item, ItemCatalog.BaseType type)
+        PlayerInventories items, AccountStash stash, int tab, InventoryItem item, ItemCatalog.BaseType type, bool allowCursor = true, bool announce = false)
     {
         if (DrawStackedCard(player) is not { } card) return false;
         var drawn = Saves.Atomically<
@@ -1824,7 +1891,7 @@ public static partial class Game
         {
             if (stash.IsPublic(tab)) return null;
             if (stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == item.Id) is not { } current) return null;
-            bool toCursor = items.Items(PlayerInventories.Cursor).Count == 0;
+            bool toCursor = allowCursor && items.Items(PlayerInventories.Cursor).Count == 0;
             if (!toCursor && !items.Fits(PlayerInventories.MainInventory, card, ShapeOf)) return null;
             InventoryItem? left = null;
             if (current.Item.StackSize <= 1)
@@ -1859,20 +1926,25 @@ public static partial class Game
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, stash.InventoryOf(tab), item.Id), $"0x0263 {type.Name} used");
         string cardName = ItemsFor(player).ByHash(card.TypeHash)?.Name ?? $"0x{card.TypeHash:x8}";
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= use {type.Name} ({item.Id}) from stash tab {tab}: drew {cardName} -> row {result.DestRow}");
+        if (announce) await SendCardDrawn(player, card);
         return true;
     }
 
     // Stacked Deck (C->S 0x57 / 0x58, right-click; Metadata/Items/DivinationCards/DivinationCardDeck): consumes one Stacked Deck
     // and draws a random weighted Divination Card onto the cursor (if empty) or into the main inventory.
+    public static Task<bool> UseStackedDeck(Player player,
+        PlayerInventories items, byte row, InventoryItem item, ItemCatalog.BaseType type) =>
+        UseStackedDeck(player, items, row, item, type, allowCursor: true, announce: false);
+
     public static async Task<bool> UseStackedDeck(Player player,
-        PlayerInventories items, byte row, InventoryItem item, ItemCatalog.BaseType type)
+        PlayerInventories items, byte row, InventoryItem item, ItemCatalog.BaseType type, bool allowCursor, bool announce)
     {
         if (DrawStackedCard(player) is not { } card) return false;
         var drawn = Saves.Atomically<
             (PlayerInventories.Consumption Taken, byte DestRow, IReadOnlyList<uint> Removed, IReadOnlyList<InventoryItem> Added)?>
             (() =>
         {
-            bool toCursor = row != PlayerInventories.Cursor && items.Items(PlayerInventories.Cursor).Count == 0;
+            bool toCursor = allowCursor && row != PlayerInventories.Cursor && items.Items(PlayerInventories.Cursor).Count == 0;
             if (!toCursor && !items.Fits(PlayerInventories.MainInventory, card, ShapeOf)) return null;
             if (items.ConsumeOne(row, item.Id) is not { } consumed) return null;
             if (toCursor)
@@ -1914,6 +1986,7 @@ public static partial class Game
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, sourceInvId, item.Id), $"0x0263 {type.Name} used");
         string cardName = ItemsFor(player).ByHash(card.TypeHash)?.Name ?? $"0x{card.TypeHash:x8}";
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({item.Id}): drew {cardName} -> row {result.DestRow}");
+        if (announce) await SendCardDrawn(player, card);
         return true;
     }
 

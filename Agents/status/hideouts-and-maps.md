@@ -150,6 +150,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Map Device scarabs skip the top (map) slot, and go back to the inventory beside a set that opens its area without a
+  map (boss fragment sets, invitations); not yet checked in game.
 - Ultimatum: four paid objectives, choice time stop, independent party votes/rewards, ten player debuffs and four Lightning Rune tiers; [limits](../docs/game/league-encounters.md#ultimatum).
 
 - **Settlers of Kalguur / Kingsmarch (`Modules/Core/Content/Settlers`, verified live in 3.29.3d):** Karui Shores
