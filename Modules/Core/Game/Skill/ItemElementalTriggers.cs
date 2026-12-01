@@ -427,15 +427,15 @@ public static partial class Game
                 Scale = scale,
                 Team = 0,
             };
-            session.Enqueue(() => SendWorldRecord(player, id,
-                InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), groundObj.Blob()),
-                $"0x02bb {effectId} shocked ground"));
-            session.Enqueue(() => SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), $"0x01d8 {effectId} wake"));
             int objEpoch = player.ProjectileEpoch;
+            session.Enqueue(() => SendWorldCreate(player, id,
+                () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), groundObj.Blob()),
+                $"0x02bb {effectId} shocked ground",
+                still: () => CurrentGameWork && player.ProjectileActive(objEpoch) && !player.Closed && !player.LeavingArea));
             AfterSeconds(player, duration + 0.05, () =>
             {
                 if (CurrentGameWork && player.ProjectileActive(objEpoch) && !player.Closed && !player.LeavingArea)
-                    _ = SendWorldRecord(player, id, InstanceProtocol.RemoveObject(id), $"0x01c9 {effectId} end");
+                    _ = SendWorldRemoval(player, id, $"0x02bd {effectId} shocked ground end");
             });
         }
 

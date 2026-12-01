@@ -128,7 +128,7 @@ public class StatuesAspectsAndGloveEnchantsTests
     }
 
     [Fact]
-    public void Batch25_glove_enchants_and_unyielding_flame_enforce_attack_crit_and_when_crit_gates()
+    public async Task Batch25_glove_enchants_and_unyielding_flame_enforce_attack_crit_and_when_crit_gates()
     {
         using var f = new TriggeredSummonTests.Fixture();
         var player = f.Player;
@@ -185,5 +185,87 @@ public class StatuesAspectsAndGloveEnchantsTests
 
         // When-hit critical: LightWhenCrit fires (Winter is on cooldown).
         Assert.Equal(1, Game.TriggerGloveEnchantsWhenHitLocked(player, now + 0.15, target.ObjectId, incomingCritical: true));
+
+        // Exercise S-416..S-427 item-granted elemental/nova/shocked-ground/FeastOfFlesh triggers on fresh slots.
+        items.Remove(PlayerInventories.Gloves, items.Items(PlayerInventories.Gloves).Single().Id);
+        items.Remove(PlayerInventories.Boots, items.Items(PlayerInventories.Boots).Single().Id);
+        items.Remove(PlayerInventories.BodyArmour, items.Items(PlayerInventories.BodyArmour).Single().Id);
+        items.Remove(PlayerInventories.Helmet, items.Items(PlayerInventories.Helmet).Single().Id);
+        items.Remove(PlayerInventories.Offhand1, items.Items(PlayerInventories.Offhand1).Single().Id);
+
+        items.Add(PlayerInventories.Weapon1, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Weapons/TwoHandWeapons/TwoHandAxes/TwoHandAxe1",
+            "GrantsLevel20BoneNovaTriggerUnique__1",
+            "GrantsLevel20IcicleNovaTriggerUnique__1",
+            "FireBurstOnHitEssence1"));
+        items.Add(PlayerInventories.Amulet, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Amulets/Amulet1",
+            "LightningStrikesOnCritUnique__2",
+            "TriggerIgnitionBlastOnIgnitedEnemyDeathUnique__1",
+            "FireDamageToNearbyEnemiesOnKillUnique__1"));
+        items.Add(PlayerInventories.Boots, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Armours/Boots/BootsStr1",
+            "ShockedGroundWhenHitUnique__1",
+            "VillageShockedGroundOnHit"));
+        items.Add(PlayerInventories.Helmet, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Armours/Helmets/HelmetDexInt8",
+            "TriggerFeastOfFleshSkillUnique__1_"));
+
+        var elemWorn = Game.WornGrantedSkillsOf(player).Select(g => g.EffectId).ToHashSet();
+        Assert.Contains(Game.FireBurstOnHitEffect, elemWorn);
+        Assert.Contains(Game.TriggeredExplosionEffect, elemWorn);
+        Assert.Contains(Game.IgnitionBlastEffect, elemWorn);
+        Assert.Contains(Game.BoneNovaEffect, elemWorn);
+        Assert.Contains(Game.IcicleBurstEffect, elemWorn);
+        Assert.Contains(Game.LightningBoltEffect, elemWorn);
+        Assert.Contains(Game.TriggeredShockedGroundEffect, elemWorn);
+        Assert.Contains(Game.TriggeredShockedGroundOnHitEffect, elemWorn);
+        Assert.Contains(Game.FeastOfFleshEffect, elemWorn);
+
+        // Place a bystander along the 0-degree ray from target for BoneNova / IcicleBurst verification.
+        var bystander = new SpawnedMonster("Bystander", new(origin.X + 22, origin.Y, 0), 0, 0, 20000)
+        {
+            Hostile = true,
+            Life = 20000,
+            MaxLife = 20000,
+            ObjectId = 0x8000202,
+        };
+        player.Area.Monsters[bystander.ObjectId] = bystander;
+
+        // Non-crit hit on healthy (not bleeding, not frozen) target: FireBurstOnHit + TriggeredShockedGroundOnHit fire (2).
+        double t1 = now + 1.0;
+        Assert.Equal(2, Game.TriggerItemElementalOnHitLocked(player, target, attack: true, critical: false, t1));
+        Assert.Equal(1, Game.ActiveItemShockedGroundCount(player, t1 + 0.1));
+
+        // Apply bleed + freeze, then critical attack hit: BoneNova + IcicleBurst + LightningBolt fire (3).
+        target.Bleeds.Add(t1 + 0.05, 50, 5, aggravated: false);
+        Assert.NotNull(target.Ailments.Freeze(2.0, t1 + 0.05, _ => 0, _ => 0));
+        uint bystanderBefore = bystander.Life;
+        Assert.Equal(3, Game.TriggerItemElementalOnHitLocked(player, target, attack: true, critical: true, t1 + 0.1));
+        Assert.True(bystander.Life < bystanderBefore);
+
+        // When-hit TriggeredShockedGround spawns a second shocked ground patch.
+        Assert.Equal(1, Game.TriggerItemElementalWhenHitLocked(player, t1 + 0.2, target.ObjectId));
+        Assert.Equal(2, Game.ActiveItemShockedGroundCount(player, t1 + 0.25));
+
+        // Feast of Flesh consumes nearby corpse and recovers Life + Mana.
+        var corpseVariety = Game.Monsters.All.First(v => v.LifeData.IsUsableAsCorpse(0));
+        var corpse = new SpawnedMonster(corpseVariety.Id, new(origin.X + 5, origin.Y, 0), 0, 0, 500)
+        {
+            Variety = corpseVariety,
+            Hostile = true,
+            Dead = true,
+            Life = 0,
+            MaxLife = 500,
+            ObjectId = 0x8000203,
+        };
+        player.Area.Monsters[corpse.ObjectId] = corpse;
+        player.PlayerLife = 100;
+        player.PlayerMana = 10;
+        int eaten = await Game.ExecuteFeastOfFleshPulse(player);
+        Assert.Equal(1, eaten);
+        Assert.True(corpse.CorpseConsumed);
+        Assert.True(player.PlayerLife > 100);
+        Assert.True(player.PlayerMana > 10);
     }
 }

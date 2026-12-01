@@ -73,7 +73,7 @@ public static partial class Game
             int radius = SkillRadius(player, FeastOfFleshBaseRadius, gem.Stats, spell: true, gem.Effect, playerStats);
 
             var candidates = new List<(uint Id, SpawnedMonster Monster, double Distance)>();
-            foreach (var (id, monster) in player.Area.MonstersNear(origin, radius))
+            foreach (var (id, monster) in player.Area.Monsters)
             {
                 if (!IsCorpse(monster) || monster.Ailments.Shattered || monster.CorpseConsumed) continue;
                 double d = Dist(origin, monster.Walk.Position(now));
