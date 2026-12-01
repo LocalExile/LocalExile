@@ -74,6 +74,16 @@ public sealed class StolenMods
         get { lock (_lock) return _stacks.Count; }
     }
 
+    /// <summary>Each live stolen affix by Mods.dat hash: seconds left on its later timer, and whether the
+    /// belt (Headhunter) timer is the one running (otherwise only the jewel/random timer is).</summary>
+    public IReadOnlyList<(ushort Hash, double Remaining, bool Belt)> Active(double now)
+    {
+        lock (_lock)
+            return [.. _stacks
+                .Where(s => Math.Max(s.Value.BeltEnd, s.Value.JewelEnd) > now)
+                .Select(s => (s.Key, Math.Max(s.Value.BeltEnd, s.Value.JewelEnd) - now, s.Value.BeltEnd > now))];
+    }
+
     public (int Stacks, double Remaining)? Step(double now, bool dead) => Step(now, dead, out _, out _);
 
     public (int Stacks, double Remaining)? Step(double now, bool dead, out Buff belt, out Buff jewel)

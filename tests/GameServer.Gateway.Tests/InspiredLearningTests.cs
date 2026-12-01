@@ -48,4 +48,24 @@ public class InspiredLearningTests
         Assert.Equal((2, 39d), stolen.Step(56, false)!.Value);
         Assert.Equal(0, stolen.Step(95, false)!.Value.Stacks);
     }
+
+    [Fact]
+    public void Active_lists_each_live_stolen_affix_with_its_later_timer_and_source()
+    {
+        var mods = Program.Items.Mods;
+        var eligible = mods.All.Where(m => m.Domain == 3 && m.Stats.Count > 0 && m.GenerationType == 1)
+            .Where(m => m.Name is not ("Fractured" or "Inner Treasure" or "Soul Conduit")).Take(2)
+            .Select(m => m.Roll(ModSection.Explicit, new Random(3))).ToArray();
+        var set = MonsterModSet.None with { Mods = eligible };
+        var stolen = new StolenMods();
+
+        stolen.StealRandom(set, mods, 1, 10, new Random(11));  // jewel only, ends at 30
+        stolen.Steal(set, mods, 20);                           // belt on both, ends at 80
+        var active = stolen.Active(25);
+        Assert.Equal(2, active.Count);
+        Assert.All(active, a => Assert.True(a.Belt));
+        Assert.All(active, a => Assert.Equal(55d, a.Remaining));
+
+        Assert.Empty(stolen.Active(80));
+    }
 }
