@@ -281,13 +281,14 @@ public sealed class SanctumEncounter
 
     /// <summary>
     /// The floor-end reward: one SanctumDeferredRewards row of DeferralCategory 6 (End of Floor Offers),
-    /// drawn uniformly from the floor rows whose category's item this server can create, granted as a
-    /// world item at the player's feet (BestiaryCrafting's shape: a WorldItemObject on the ground, its 0x2bb
+    /// drawn uniformly from the floor rows whose category's item this server can create, granted as
+    /// world items at the player's feet (BestiaryCrafting's shape: a WorldItemObject on the ground, its 0x2bb
     /// create through player.Send). Behind <see cref="SanctumTables.OfferDeferredRewards"/> (on); with it off,
-    /// nothing is granted. Returns the granted item, or null when nothing was granted. The draw is uniform,
-    /// which is estimated: which row the game picks, and how often, is in no client table. Whether the game
-    /// grants the reward when the run ends another way (Resolve out, leaving the area) is unknown -- this
-    /// grants only on the walked-to-last-room end.
+    /// nothing is granted. The reward is granted on BOTH endings of the run: walked to the last room and
+    /// Resolve run out. Recorded (<see cref="State.FloorRewardItems"/>) as one item per stack until the row's
+    /// Count is spent. Returns the first granted stack, or null when nothing was granted. The draw is
+    /// uniform, which is estimated: which row the game picks, and how often, is in no client table. Whether
+    /// the game grants the reward when the run ends by area generation is unknown -- it does not here.
     /// </summary>
     public async Task<Item?> GrantDeferredReward(IPlayer player, State state, Action<string>? note)
     {
@@ -310,19 +311,25 @@ public sealed class SanctumEncounter
         var reward = pool[rng.Next(pool.Count)];
         var category = SanctumTables.CategoryOf(reward)!;
         var type = catalog.Row(category.Item)!;
-        var item = ItemCatalog.Create(type) with { StackSize = (ushort)Math.Min(type.MaxStack, reward.Count) };
+        // One item per stack until the row's Count is spent: a row whose Count exceeds the item's MaxStack drops
+        // floor(Count / MaxStack) full stacks and one remainder stack, not a single capped stack.
         var (x, y) = player.Position;
         var cell = conn.Layout.Near((x, y));
-        var ground = new WorldItemObject(cell.X, cell.Y, item);
-        uint dropped;
-        dropped = conn.Instance.Ground.Add(ground, conn);
-        await player.Send(InstanceEntities.CreateObject(dropped, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), ground.Blob(justDropped: true)),
-            $"0x02bb Sanctum floor reward 0x{dropped:x} ({type.Id}, {item.StackSize})");
-        await player.Send(InstanceProtocol.EnterWakeZone(dropped));
-        state.FloorReward = reward;
-        state.FloorRewardItems.Add(item);
-        note?.Invoke($"Sanctum: the floor's deferred reward is {category.NamePlural} x{item.StackSize} [{reward.Id}].");
-        return item;
+        int left = reward.Count;
+        while (left > 0)
+        {
+            var item = ItemCatalog.Create(type) with { StackSize = (ushort)Math.Min(Math.Max(1, (int)type.MaxStack), left) };
+            var ground = new WorldItemObject(cell.X, cell.Y, item);
+            uint dropped = conn.Instance.Ground.Add(ground, conn);
+            await player.Send(InstanceEntities.CreateObject(dropped, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), ground.Blob(justDropped: true)),
+                $"0x02bb Sanctum floor reward 0x{dropped:x} ({type.Id}, {item.StackSize})");
+            await player.Send(InstanceProtocol.EnterWakeZone(dropped));
+            state.FloorReward = reward;
+            state.FloorRewardItems.Add(item);
+            left -= item.StackSize;
+        }
+        note?.Invoke($"Sanctum: the floor's deferred reward is {category.NamePlural} x{reward.Count} [{reward.Id}].");
+        return state.FloorRewardItems[0];
     }
 
     /// <summary>
@@ -375,6 +382,7 @@ public sealed class SanctumEncounter
         state.Running = false;
         state.At = -1;
         await DropGranted(player, state, "the Sanctum run ran out of Resolve");
+        await GrantDeferredReward(player, state, note);
         note?.Invoke("Sanctum: Resolve is out, the run ends (what the official does to the character then is not built).");
     }
 
@@ -477,3 +485,4 @@ public sealed class SanctumEncounter
     static bool InMap(AreaLayout layout, (int X, int Y) c) =>
         c.X >= 0 && c.Y >= 0 && c.X < layout.GridW && c.Y < layout.GridH;
 }
+
