@@ -352,7 +352,7 @@ class GitDiffChecksTests(unittest.TestCase):
             self.assertNotIn("BadRule.cs:4", cwt_errs[0])
             self.assertNotIn("BadRule.cs:5", cwt_errs[0])
 
-    def test_uncalled_methods_private_internal_error_and_public_warning(self):
+    def test_unused_methods_are_advisory_and_recognize_tests_and_tools(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             repo = make_repo(tmp)
             (repo / "src" / "Code.cs").write_text(
@@ -364,32 +364,35 @@ class GitDiffChecksTests(unittest.TestCase):
                 "    internal static int TestHookInternal() => 4;\n"
                 "    internal static int OrphanInternalHelper() => 5;\n"
                 "    public static int OrphanPublicEncoder() => 6;\n"
+                "    internal static int CountBenchTargets() => 7;\n"
                 "    static void Main() { _ = ActiveEntry(); }\n"
+                "}\n"
+                "public interface IFrameBudget {\n"
+                "    int DefaultFrameBudget() => 16;\n"
                 "}\n",
                 encoding="utf-8",
             )
             (repo / "tests" / "CodeTests.cs").write_text(
-                "class CodeTests { void T() { _ = Code.TestHookInternal(); } }\n",
+                "class CodeTests { void T(IFrameBudget budget) { _ = Code.TestHookInternal() + budget.DefaultFrameBudget(); } }\n",
                 encoding="utf-8",
             )
-            run_git(repo, "commit", "-am", "feat: add helpers")
+            bench = repo / "scripts" / "perf" / "PerfBench"
+            bench.mkdir(parents=True)
+            (bench / "Sample.cs").write_text("class Sample { int Value() => Code.CountBenchTargets(); }\n", encoding="utf-8")
+            run_git(repo, "add", ".")
+            run_git(repo, "commit", "-m", "feat: add helpers")
 
             result, _ = check_pr.evaluate_pr(
                 "main", "feature", "feat: add helpers", VALID_BODY,
                 repo / ".github" / "CODEOWNERS", cwd=repo,
             )
-            self.assertFalse(result["ok"])
-            dead_errs = [e for e in result["errors"] if "private`/`internal" in e]
-            self.assertEqual(len(dead_errs), 1)
-            self.assertIn("OrphanPrivateHelper", dead_errs[0])
-            self.assertIn("OrphanInternalHelper", dead_errs[0])
-            self.assertNotIn("UsedPrivate", dead_errs[0])
-            self.assertNotIn("TestHookInternal", dead_errs[0])
-
-            pub_warns = [w for w in result["warnings"] if "public` method" in w]
-            self.assertEqual(len(pub_warns), 1)
-            self.assertIn("OrphanPublicEncoder", pub_warns[0])
-            self.assertNotIn("ActiveEntry", pub_warns[0])
+            self.assertTrue(result["ok"], result["errors"])
+            advisories = [w for w in result["warnings"] if "Unused-method advisory" in w]
+            self.assertEqual(len(advisories), 1)
+            for name in ("OrphanPrivateHelper", "OrphanInternalHelper", "OrphanPublicEncoder"):
+                self.assertIn(name, advisories[0])
+            for name in ("UsedPrivate", "TestHookInternal", "ActiveEntry", "CountBenchTargets", "DefaultFrameBudget"):
+                self.assertNotIn(name, advisories[0])
 
     def test_large_pr_and_cross_review_advisories(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:

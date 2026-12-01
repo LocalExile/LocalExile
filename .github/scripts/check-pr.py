@@ -502,13 +502,7 @@ def check_raw_cwt_in_game_module(merge_base, head, changed_paths, cwd=None):
 
 
 def check_uncalled_added_methods(merge_base, head, changed_paths, cwd=None):
-    """Detect newly added methods in src/ or Modules/ with zero callers.
-
-    - private methods with <= 1 occurrence in src/ + Modules/: hard error (cannot be called by tests or mods).
-    - internal methods with <= 1 occurrence in src/ + Modules/ + tests/: hard error (cannot be called by mods).
-    - public methods (outside Modding/) with <= 1 occurrence in src/ + Modules/: advisory warning (catches multi-wave
-      orphaned helpers/encoders without blocking legitimate LocalExile-Mods hooks).
-    """
+    """Suggest methods to review. Identifier counts cannot resolve C# callers or consumers outside the repo."""
     code_paths = [
         p for p in changed_paths
         if p.endswith(".cs")
@@ -517,7 +511,7 @@ def check_uncalled_added_methods(merge_base, head, changed_paths, cwd=None):
         and "/Modding/" not in p
     ]
     if not code_paths:
-        return [], []
+        return []
 
     candidates = []
     for path, sign, line_no, line in get_diff_lines(merge_base, head, paths=code_paths, cwd=cwd):
@@ -545,7 +539,7 @@ def check_uncalled_added_methods(merge_base, head, changed_paths, cwd=None):
         candidates.append((path, line_no, vis, name))
 
     if not candidates:
-        return [], []
+        return []
 
     file_cache = {}
     filtered = []
@@ -565,7 +559,7 @@ def check_uncalled_added_methods(merge_base, head, changed_paths, cwd=None):
         filtered.append((path, line_no, vis, name))
 
     if not filtered:
-        return [], []
+        return []
 
     def count_occurrences(names_list, scopes):
         counts = collections.Counter()
@@ -581,40 +575,21 @@ def check_uncalled_added_methods(merge_base, head, changed_paths, cwd=None):
     all_names = sorted({n for _, _, _, n in filtered})
     prod_counts = count_occurrences(all_names, ["src/", "Modules/"])
 
-    internal_zero = sorted({n for _, _, vis, n in filtered if vis == "internal" and prod_counts[n] <= 1})
-    test_counts = count_occurrences(internal_zero, ["tests/"]) if internal_zero else collections.Counter()
-
-    dead_priv_int = []
-    uncalled_pub = []
+    other_names = sorted({n for _, _, vis, n in filtered if vis != "public" and prod_counts[n] <= 1})
+    other_counts = count_occurrences(other_names, ["tests/", "scripts/"])
+    hits = []
     for path, line_no, vis, name in filtered:
-        if prod_counts[name] > 1:
+        if vis == "protected" or prod_counts[name] > 1 or (vis != "public" and other_counts[name]):
             continue
-        loc = f"`{safe(path)}:{line_no}` (`{safe(name)}`)"
-        if vis == "private":
-            dead_priv_int.append(loc)
-        elif vis == "internal":
-            if test_counts[name] == 0:
-                dead_priv_int.append(loc)
-        elif vis == "public":
-            uncalled_pub.append(loc)
-
-    errors = []
-    warnings = []
-    if dead_priv_int:
-        sample = ", ".join(dead_priv_int[:8])
-        more = f" (+{len(dead_priv_int) - 8} more)" if len(dead_priv_int) > 8 else ""
-        errors.append(
-            f"Uncalled newly added `private`/`internal` method(s): {sample}{more}. "
-            "Wire them up or delete orphaned helpers from earlier edits."
-        )
-    if uncalled_pub:
-        sample = ", ".join(uncalled_pub[:8])
-        more = f" (+{len(uncalled_pub) - 8} more)" if len(uncalled_pub) > 8 else ""
-        warnings.append(
-            f"Newly added `public` method(s) with no non-test callers in `src/` or `Modules/`: {sample}{more}. "
-            "Delete unused prototype encoders/helpers, or ignore if intentionally exposed for `LocalExile-Mods`."
-        )
-    return errors, warnings
+        hits.append(f"`{safe(path)}:{line_no}` (`{safe(name)}`)")
+    if not hits:
+        return []
+    sample = ", ".join(hits[:8])
+    more = f" (+{len(hits) - 8} more)" if len(hits) > 8 else ""
+    return [
+        f"Unused-method advisory: {sample}{more}. No other matching name was found in production code. "
+        "Verify callers, including reflection and published mods, before removing a method."
+    ]
 
 
 def check_size_and_cross_review_advisories(changed_paths, numstat_entries):
@@ -703,9 +678,7 @@ def evaluate_pr(base, head, title, body, codeowners_path, cwd=None, labels=()):
     errors.extend(test_errors)
     warnings.extend(test_warnings)
     errors.extend(check_raw_cwt_in_game_module(merge_base, head, changed_paths, cwd=cwd))
-    dead_errors, dead_warnings = check_uncalled_added_methods(merge_base, head, changed_paths, cwd=cwd)
-    errors.extend(dead_errors)
-    warnings.extend(dead_warnings)
+    warnings.extend(check_uncalled_added_methods(merge_base, head, changed_paths, cwd=cwd))
 
     micro_warning = check_micro_pr(numstat)
     if micro_warning:
