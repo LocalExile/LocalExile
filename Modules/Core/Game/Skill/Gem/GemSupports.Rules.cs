@@ -69,7 +69,9 @@ public static partial class Game
                     or HydrosphereTriggeredEffect or TornadoTriggeredEffect or JunBloodRageEffect or JorrhastAnimateWeaponEffect
                 || IsJudgementPayload(g.EffectId) || IsMoonbenderWarp(g) || IsConsecrateGrant(g) || TriggeredItemMinion(g) is not null
                 || IsGloveEnchantEffect(g.EffectId) || IsItemElementalTriggerEffect(g.EffectId)
-                || g.EffectId == FeastOfFleshEffect || IsItemWalkOrUtilityTriggerEffect(g.EffectId))
+                || g.EffectId == FeastOfFleshEffect || IsItemWalkOrUtilityTriggerEffect(g.EffectId)
+                || IsDeepwaterItemSkillEffect(g.EffectId)
+                || g.EffectId is UniqueMirageWarriorsEffect or ManifestDancingDervishesEffect)
             && LeagueFor(player).Rules.AllowsGemEffect(g.EffectId)
             && (ItemEffectRules.Enabled && ItemEffectRules.Current.Marks(SkillsFor(player), g).Length != 0
                 || IsQueensHungerOffering(g) || IsMoonbenderGrant(g) || IsStormCascadeGrant(g) || IsConsecrateGrant(g)
@@ -87,7 +89,8 @@ public static partial class Game
                 || g.EffectId is ShaperMemoryEffect or GluttonyOfElementsEffect or AfflictionEffect or RavenousEffect
                     or PetrificationStatueEffect || IsCraftedAspectEffect(g.EffectId) || IsGloveEnchantEffect(g.EffectId)
                     || IsItemElementalTriggerEffect(g.EffectId) || g.EffectId == FeastOfFleshEffect
-                    || IsItemWalkOrUtilityTriggerEffect(g.EffectId)
+                    || IsItemWalkOrUtilityTriggerEffect(g.EffectId) || IsDeepwaterItemSkillEffect(g.EffectId)
+                    || g.EffectId is UniqueMirageWarriorsEffect or ManifestDancingDervishesEffect
                 || IsSocketedFlameDashGrant(g)
                 || g.EffectId == QueensDemandEffect || IsJudgementPayload(g.EffectId)
                 || SummonData.Find(g.EffectId) is { Family: "DoedresEffigy" or ItemHarbingerFamily }
@@ -156,11 +159,13 @@ public static partial class Game
         var candidates = new List<GemSupports.Candidate>();
         foreach (var p in places.Where(p => p.ItemId == selected.Place.ItemId
             && GemSupports.LinkGroup(host, p.Socket) == group && GemRequirementsUnmetAt(player, p.Gem, requirements) is null))
-            if (ItemsFor(player).ByHash(p.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { } gem)
+            if (ItemsFor(player).ByHash(p.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { } gem
+                && LeagueFor(player).Rules.AllowsGemBase(type.Id))
             {
                 var variant = gem.Variant(p.Gem.GemVariant);
                 if (gem.IsSupport)
-                    foreach (int effect in new[] { variant.Effect, variant.Effect2 }.Where(e => e >= 0))
+                    foreach (int effect in new[] { variant.Effect, variant.Effect2 }
+                        .Where(e => e >= 0 && LeagueFor(player).Rules.AllowsGemEffect(SkillsFor(player).EffectId(e))))
                         candidates.Add(new(effect, EffectiveGemLevel(player, p.Gem, LocalBonus(p.Socket, p.Gem).Level),
                             Quality(p.Socket, p.Gem), p.Socket));
                 else if (variant.Effect2 >= 0
@@ -250,9 +255,12 @@ public static partial class Game
     {
         string name = string.IsNullOrEmpty(character) ? "Exile" : character;
         var catalog = league.HardMode ? HardModeItems : Items;
+        var skills = league.HardMode ? HardModeSkills : Skills;
         var gems = GemRequirementSnapshot.PlacesIn(equipment)
             .Where(p => catalog.ByHash(p.Gem.TypeHash) is not { } type ? !league.HardMode : league.Rules.AllowsGemBase(type.Id))
-            .SelectMany(p => catalog.GemEffects(p.Gem).Select(effect => (Place: p, Effect: effect))).ToList();
+            .SelectMany(p => catalog.GemEffects(p.Gem)
+                .Where(effect => league.Rules.AllowsGemEffect(skills.EffectId(effect)))
+                .Select(effect => (Place: p, Effect: effect))).ToList();
         var identities = new List<GemSkillIds.Gem>(gems.Count + worn.Count + granted.Count);
         identities.AddRange(gems.Select(g => new GemSkillIds.Gem(g.Place.ItemId, g.Place.Socket, g.Effect)));
         identities.AddRange(worn.Select(g => new GemSkillIds.Gem(g.Host, g.Socket, g.Effect, GemSkillIds.SourceKind.WornGrant)));

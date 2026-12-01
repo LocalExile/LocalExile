@@ -1501,6 +1501,8 @@ public static partial class Game
     // A second gem with the same GrantedEffects row may have a different level or link group.
     public static string? GemSkillInstanceDisabled(Player player, int effect, ushort skillId, bool triggered = false)
     {
+        if (!LeagueFor(player).Rules.AllowsGemEffect(SkillsFor(player).EffectId(effect)))
+            return $"This skill is unavailable in {LeagueFor(player).Name}";
         var gem = SupportedSkill(player, skillId);
         if (gem.Effect != effect || gem.SourceGem is null && !gem.Granted && gem.WornGrant is null)
             return "skill is unavailable";

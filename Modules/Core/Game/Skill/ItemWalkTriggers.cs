@@ -58,7 +58,10 @@ public static partial class Game
         }
 
         if (!hasDeathWalk)
-            player.Area.Buffs.Clear(player.Id, DeathWalkBuffRow, player.Id);
+        {
+            if (ItemWalkStates.TryGetValue(player, out _))
+                player.Area.Buffs.Clear(player.Id, DeathWalkBuffRow, player.Id);
+        }
         else
             player.Area.Buffs.Keep(player.Id, new(DeathWalkBuffRow, player.Id));
 
