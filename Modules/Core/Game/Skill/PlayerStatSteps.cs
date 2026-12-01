@@ -88,6 +88,24 @@ public static partial class Game
             var sources = CharacterStatSources(player, nodes).Stats;
             outputs.Sources = sources;
             foreach (var (k, v) in sources) stats[k] = v;
+            var altQuality = EquippedAltQuality(player);
+            if (altQuality.AnyGlobal)
+            {
+                if (altQuality.Life != 0) AddTo(stats, Stat.BaseMaximumLife, altQuality.Life);
+                if (altQuality.Mana != 0) AddTo(stats, Stat.BaseMaximumMana, altQuality.Mana);
+                if (altQuality.Strength != 0) AddTo(stats, Stat.AdditionalStrength, altQuality.Strength);
+                if (altQuality.Dexterity != 0) AddTo(stats, Stat.AdditionalDexterity, altQuality.Dexterity);
+                if (altQuality.Intelligence != 0) AddTo(stats, Stat.AdditionalIntelligence, altQuality.Intelligence);
+                if (altQuality.FireResistance != 0) AddTo(stats, Stat.BaseFireDamageResistancePct, altQuality.FireResistance);
+                if (altQuality.ColdResistance != 0) AddTo(stats, Stat.BaseColdDamageResistancePct, altQuality.ColdResistance);
+                if (altQuality.LightningResistance != 0) AddTo(stats, Stat.BaseLightningDamageResistancePct, altQuality.LightningResistance);
+                if (altQuality.AccuracyPct != 0) AddTo(stats, Stat.AccuracyRatingPlusPct, altQuality.AccuracyPct);
+                if (altQuality.ElementalDamagePct != 0) AddTo(stats, Stat.ElementalDamagePlusPct, altQuality.ElementalDamagePct);
+                if (altQuality.AreaOfEffectPct != 0) AddTo(stats, Stat.BaseSkillAreaOfEffectPlusPct, altQuality.AreaOfEffectPct);
+                if (altQuality.MainWeaponRange != 0) AddTo(stats, Stat.MeleeWeaponRangePlus, altQuality.MainWeaponRange);
+                if (altQuality.MainBaseCritDelta != 0) AddTo(stats, Stat.AdditionalBaseCriticalStrikeChance, altQuality.MainBaseCritDelta);
+                if (altQuality.OffBaseCritDelta != 0) AddTo(stats, Stat.AdditionalOffHandCriticalStrikeChanceWhileDualWielding, altQuality.OffBaseCritDelta);
+            }
             double now = AreaTime(player);
             if (ChaoticMightRemaining(player, now) is > 0 and var might)
             {
@@ -141,6 +159,36 @@ public static partial class Game
                 AddTo(stats, Stat.AttackDamagePlusPct, (long)((shield.Armour + shield.Evasion) / 75) * shieldDamage);
             if (GetIn(stats, Stat.AdditiveEnergyShieldModifiersApplyToSpellDamageAt30PctValue) != 0)
                 AddTo(stats, Stat.SpellDamagePlusPct, GetIn(stats, Stat.MaximumEnergyShieldPlusPct) * 30L / 100);
+            int staffSocketLifeMana = GetIn(stats, Stat.MaximumLifeAndManaPlusPctIfRedAndBlueSocketOnStaff);
+            int mainSocketArmourEvasion = GetIn(stats, Stat.ArmourAndEvasionPlusPctIfRedAndGreenSocketOnMainHandWeapon);
+            if (staffSocketLifeMana != 0 || mainSocketArmourEvasion != 0)
+            {
+                var (staffRedBlue, mainRedGreen) = WeaponSocketMasteryFlags(player);
+                if (staffRedBlue && staffSocketLifeMana != 0)
+                {
+                    AddTo(stats, Stat.MaximumLifePlusPct, staffSocketLifeMana);
+                    AddTo(stats, Stat.MaximumManaPlusPct, staffSocketLifeMana);
+                }
+                if (mainRedGreen && mainSocketArmourEvasion != 0)
+                    AddTo(stats, Stat.EvasionAndPhysicalDamageReductionRatingPlusPct, mainSocketArmourEvasion);
+            }
+            if (player.TinctureEffects.AnyActive && GetIn(stats, Stat.EvasionRatingPlusPctWhileTinctureActive) is int tinctureEvasion and not 0)
+                AddTo(stats, Stat.EvasionRatingPlusPct, tinctureEvasion);
+            int arcaneSpellDmg = GetIn(stats, Stat.SpellDamagePlusPctWhileYouHaveArcaneSurge);
+            int arcaneManaRegen = GetIn(stats, Stat.RegenerateXManaPerMinuteWhileYouHaveArcaneSurge);
+            int arcaneAilmentImmune = GetIn(stats, Stat.ImmuneToElementalAilmentsWhileYouHaveArcaneSurge);
+            if ((arcaneSpellDmg != 0 || arcaneManaRegen != 0 || arcaneAilmentImmune != 0) && ArcaneSurgeActive(player, now))
+            {
+                if (arcaneSpellDmg != 0) AddTo(stats, Stat.SpellDamagePlusPct, arcaneSpellDmg);
+                if (arcaneManaRegen != 0) AddTo(stats, Stat.BaseManaRegenerationRatePerMinute, arcaneManaRegen);
+                if (arcaneAilmentImmune != 0)
+                {
+                    stats[Stat.BaseImmuneToFreeze] = 1;
+                    stats[Stat.BaseImmuneToChill] = 1;
+                    stats[Stat.BaseImmuneToIgnite] = 1;
+                    stats[Stat.BaseImmuneToShock] = 1;
+                }
+            }
             if (GetIn(stats, Stat.EsRegenerationPerMinutePctWhileStationary) is int stationaryRegen and not 0
                 && !player.Walk.Moving(now))
                 AddTo(stats, Stat.BaseEnergyShieldRegenerationRatePerMinutePct, stationaryRegen);
@@ -355,6 +403,17 @@ public static partial class Game
                 GetIn(stats, Stat.IncreaseCritChanceByLowestOfStrOrInt));
             if (attributeCritical != 0)
                 AddTo(stats, Stat.CriticalStrikeChancePlusPct, attributeCritical);
+            // Hollow Palm Technique: while Unencumbered, 40% more melee attack speed and 14 to 20 added attack phys per 10 Dex.
+            if (GetIn(stats, Stat.KeystoneHollowPalmTechnique) != 0 && IsUnencumbered(player))
+            {
+                long dexGroups = Math.Max(0, player.Pools.Dexterity) / 10;
+                if (dexGroups > 0)
+                {
+                    AddTo(stats, Stat.AttackMinimumAddedPhysicalDamage, 14L * dexGroups);
+                    AddTo(stats, Stat.AttackMaximumAddedPhysicalDamage, 20L * dexGroups);
+                }
+                AddTo(stats, Stat.UniqueBodyArmourUnarmedMeleeAttackSpeedPlusPctFinal, 40);
+            }
             DynamicScalingStats.ApplyAttributeAndPoolStats(stats);
         });
         // The overcapped lightning resistance's increased crit (PoolsFor derived it once into Pools): the spell consumers read
@@ -501,6 +560,13 @@ public static partial class Game
             int perStack = stats.GetValueOrDefault(Stat.DurationOfAilmentsOnSelfPlusPctPerFortification);
             if (perStack != 0 && value.Current > 0)
                 AddTo(stats, Stat.BaseAllAilmentDurationOnSelfPlusPct, ActorScale.Saturate((long)perStack * value.Current));
+            if (value.Current >= 20)
+            {
+                if (GetIn(stats, Stat.DamageOverTimeTakenPlusPctWhileYouHaveAtLeast20Fortification) is int dotTaken and not 0)
+                    AddTo(stats, Stat.DegenEffectPlusPct, dotTaken);
+                if (GetIn(stats, Stat.AttackDamagePlusPctWhileYouHaveAtLeast20Fortification) is int fortAtk and not 0)
+                    AddTo(stats, Stat.AttackDamagePlusPct, fortAtk);
+            }
             if (FortificationSession.Regeneration is var regen)
                 stats[regen] = (int)Math.Clamp((long)stats.GetValueOrDefault(regen)
                     + value.LifeRegenerationPerMinutePercent(session.RegenPerStack), int.MinValue, int.MaxValue);
@@ -559,7 +625,11 @@ public static partial class Game
             if (Stat.Ward is var ward) stats[ward] = (int)player.Ward.Maximum;
             if (Stat.WardBroken is var broken) stats[broken] = brokenNow ? 1 : 0;
         });
-        Step(PlayerStatStep.Resonance, (player, stats, _) => AddResonanceStats(player, stats));
+        Step(PlayerStatStep.Resonance, (player, stats, _) =>
+        {
+            AddResonanceStats(player, stats);
+            RefreshPlayerActiveEffectRules(player, stats);
+        });
         for (int i = 0; i < steps.Length; i++)
             if (steps[i] is null) throw new InvalidOperationException($"player stat step {(PlayerStatStep)i} has no code");
         return steps;
