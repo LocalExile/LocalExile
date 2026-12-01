@@ -1295,8 +1295,11 @@ public static partial class Game
             chance = TargetStateCriticalChance(Player, target, chance, player, shot.SkillStats, shot.Spell, includeFullLifeIncrease: true,
                 at: at, targetId: contact.Target.Id, melee: false);
             if (player.GetValueOrDefault(Stat.PiercingProjectilesCriticalStrikeChancePlusPct) is int pierceCrit and not 0
-                && !contact.Projectile.Profile.CannotPierce
-                && (contact.Projectile.PiercesRemaining != 0 || contact.Projectile.EnemiesPierced > 0
+                && !contact.Projectile.Profile.CannotPierce && !contact.Projectile.Profile.StopOnEnemy
+                // Only a target this contact pierces: an earlier pierce does not make the next target a pierced one.
+                && (contact.Projectile.PiercesRemaining != 0
+                    || contact.Projectile.Phase > 0 && contact.Projectile.Profile.PierceAllOnReturn
+                    || contact.Projectile.Use.TargetPierce?.Invoke(contact.Target) == true
                     || (contact.Projectile.Profile.PierceAllNearbyDistance > 0 && contact.Projectile.Distance <= contact.Projectile.Profile.PierceAllNearbyDistance)))
                 chance = (int)Math.Clamp((long)Math.Round(chance * Math.Max(0, 1 + pierceCrit / 100.0)), 0, 10000);
             // Base chance/multiplier belong to release; conditional owner state is read at this contact.
