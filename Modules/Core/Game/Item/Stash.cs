@@ -589,6 +589,9 @@ public static partial class Game
             {
                 if (tab == InstanceStash.LockerTabIndex)
                 {
+                    if (!player.StashOpen || !InstanceStash.IsLockerAffinity(affinity)
+                        || (PersonalStashOf(player).LockerAffinities & (1u << affinity)) == 0)
+                        continue;
                     var lockerResult = await GameEvents.TryStoreLockerAffinity(player, affinity, id);
                     Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e1 (locker affinity {affinity}): move item {id} to league locker"
                         + (lockerResult is { Stored: true } ? $" at x={lockerResult.Value.CellX}" : ": refused"));

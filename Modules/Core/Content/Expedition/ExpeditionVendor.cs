@@ -18,6 +18,7 @@ public static class ExpeditionVendor
     sealed class ActiveVendorShop(VendorKind kind, uint npcObject, SpawnedNpc npc, uint tabId,
         Dictionary<uint, InventoryItem> offers, Dictionary<uint, bool> gambleFlags)
     {
+        public readonly SemaphoreSlim Gate = new(1, 1);
         public VendorKind Kind { get; } = kind;
         public uint NpcObject { get; } = npcObject;
         public SpawnedNpc Npc { get; } = npc;
@@ -30,6 +31,8 @@ public static class ExpeditionVendor
     static readonly ConditionalWeakTable<Player, StrongBox<ActiveVendorShop?>> ActiveShops = new();
     static readonly ConditionalWeakTable<AccountStash, Dictionary<VendorKind, List<Item>>> StockCache = new();
     const uint ShopTabId = NpcShops.FirstTabId + 0x20;
+
+    public static void ClearAll() => ActiveShops.Clear();
 
     public static VendorKind? KindOf(string npcId) => npcId switch
     {
@@ -99,27 +102,39 @@ public static class ExpeditionVendor
     /// from Expedition Locker / Inventory / Stash and rolls fresh stock.</summary>
     public static async Task<bool> RefreshActiveShopAsync(Player player)
     {
+        if (player.Closed || player.LeavingArea || player.Shop is not null || player.StashOpen || player.GuildStashOpen)
+            return false;
         if (!ActiveShops.TryGetValue(player, out var box) || box.Value is not { } active)
             return false;
-        var pools = ExpeditionTables.RewardsFor(ItemsFor(player));
-        var reroll = pools.Rerolls[(int)active.Kind];
-        if (reroll is null) return false;
-        if (!await ExpeditionLocker.TrySpendCurrencyAsync(player, reroll.Hash, 1))
+        await active.Gate.WaitAsync();
+        try
         {
-            await Send(player, InstanceChat.ChatLine($"Refreshing {TabTitle(active.Kind)} requires 1 {reroll.Name}."),
-                "0x0017 expedition refresh missing currency");
+            if (!ReferenceEquals(box.Value, active)) return false;
+            var pools = ExpeditionTables.RewardsFor(ItemsFor(player));
+            var reroll = pools.Rerolls[(int)active.Kind];
+            if (reroll is null) return false;
+            if (!await ExpeditionLocker.TrySpendCurrencyAsync(player, reroll.Hash, 1))
+            {
+                await Send(player, InstanceChat.ChatLine($"Refreshing {TabTitle(active.Kind)} requires 1 {reroll.Name}."),
+                    "0x0017 expedition refresh missing currency");
+                return true;
+            }
+            await OpenAsync(player, active.NpcObject, active.Npc, active.Kind, forceRefresh: true);
+            await Send(player, InstanceChat.ChatLine($"{active.Npc.Npc.Name} refreshed their stock (spent 1 {reroll.Name})."),
+                "0x0017 expedition stock refreshed");
             return true;
         }
-        await OpenAsync(player, active.NpcObject, active.Npc, active.Kind, forceRefresh: true);
-        await Send(player, InstanceChat.ChatLine($"{active.Npc.Npc.Name} refreshed their stock (spent 1 {reroll.Name})."),
-            "0x0017 expedition stock refreshed");
-        return true;
+        finally { active.Gate.Release(); }
     }
+
+    static bool CanTransact(Player player) =>
+        HasActiveShop(player) && !player.Closed && !player.LeavingArea && player.Shop is null && !player.StashOpen && !player.GuildStashOpen;
 
     /// <summary>Handles C→S 0x0088 (Buy) while an Expedition vendor window is open.</summary>
     public static async Task<bool> HandleBuyAsync(Player player, byte[] bytes)
     {
-        if (!HasActiveShop(player)) return false;
+        if (!CanTransact(player)) return false;
+        if (InstanceNpcs.BuyLength(bytes) is null) return true;
         var buy = InstanceNpcs.ReadBuy(bytes);
         byte? row = PlayerInventories.Row(buy.InventoryId);
         await PurchaseAsync(player, buy.ItemId, row, buy.X, buy.Y);
@@ -129,7 +144,8 @@ public static class ExpeditionVendor
     /// <summary>Handles C→S 0x008a (Ctrl+Buy) while an Expedition vendor window is open.</summary>
     public static async Task<bool> HandleCtrlBuyAsync(Player player, byte[] bytes)
     {
-        if (!HasActiveShop(player)) return false;
+        if (!CanTransact(player)) return false;
+        if (InstanceNpcs.CtrlBuyLength(bytes) is null) return true;
         var buy = InstanceNpcs.ReadCtrlBuy(bytes);
         await PurchaseAsync(player, buy.ItemId);
         return true;
@@ -138,116 +154,132 @@ public static class ExpeditionVendor
     /// <summary>Handles C→S 0x00da (Expedition vendor refresh button) while an Expedition vendor window is open.</summary>
     public static async Task<bool> HandleRerollPacketAsync(Player player, byte[] _)
     {
-        if (!HasActiveShop(player)) return false;
+        if (!CanTransact(player)) return false;
         return await RefreshActiveShopAsync(player);
     }
 
     static async Task PurchaseAsync(Player player, uint offerId, byte? targetRow = null, byte x = 0, byte y = 0)
     {
         if (!ActiveShops.TryGetValue(player, out var box) || box.Value is not { } active) return;
-        if (!active.Offers.TryGetValue(offerId, out var offer)) return;
-
-        var items = ItemsOf(player);
-        var catalog = ItemsFor(player);
-        var rolls = RollsFor(player);
-        var bought = offer.Item;
-
-        // Verify all artifact prices can be paid before mutating anything.
-        if (bought.Price is { Count: > 0 } prices)
+        await active.Gate.WaitAsync();
+        try
         {
-            foreach (var (currencyHash, cost) in prices)
+            if (!ReferenceEquals(box.Value, active) || !active.Offers.TryGetValue(offerId, out var offer)) return;
+
+            var items = ItemsOf(player);
+            var catalog = ItemsFor(player);
+            var bought = offer.Item;
+
+            // Verify all artifact prices can be paid before rolling or mutating anything.
+            if (bought.Price is { Count: > 0 } prices)
             {
-                if (ExpeditionLocker.AvailableCurrency(player, currencyHash) < cost)
+                foreach (var (currencyHash, cost) in prices)
                 {
-                    string name = catalog.ByHash(currencyHash)?.Name ?? "Expedition Artifacts";
-                    await Send(player, InstanceChat.ChatLine($"Not enough {name} (need {cost})."),
-                        "0x0017 expedition purchase insufficient artifacts");
+                    if (ExpeditionLocker.AvailableCurrency(player, currencyHash) < cost)
+                    {
+                        string name = catalog.ByHash(currencyHash)?.Name ?? "Expedition Artifacts";
+                        await Send(player, InstanceChat.ChatLine($"Not enough {name} (need {cost})."),
+                            "0x0017 expedition purchase insufficient artifacts");
+                        return;
+                    }
+                }
+            }
+
+            // Gwennen gambles roll the final rarity/unique on purchase!
+            Item delivered = bought with { Price = [] };
+            if (active.GambleFlags.TryGetValue(offerId, out bool isGamble) && isGamble
+                && catalog.ByHash(delivered.TypeHash) is { } baseType)
+            {
+                delivered = RollGambleOutcome(player, baseType, delivered.ItemLevel, Random.Shared);
+            }
+
+            var shape = ShapeOf(delivered) ?? new(1, 1, "");
+            var receipt = new ExpeditionLocker.SpendReceipt();
+            if (bought.Price is { Count: > 0 } toMigrate && toMigrate.Any(p => ExpeditionLocker.IsArtifact(p.TypeHash)))
+                ExpeditionLocker.ReconcileLegacyLockerArtifacts(player, out receipt.MigratedIds);
+
+            byte destRow = PlayerInventories.MainInventory;
+            InventoryItem? placed = null;
+            bool insufficient = false, noRoom = false;
+
+            Saves.Atomically(() =>
+            {
+                destRow = targetRow is byte req && (req == PlayerInventories.MainInventory
+                    || (req == PlayerInventories.ExpandedInventory && ExpandedInventoryGranted(player))
+                    || req == PlayerInventories.Cursor)
+                    ? req : PlayerInventories.MainInventory;
+
+                (byte X, byte Y)? cell = null;
+                if (destRow == PlayerInventories.Cursor)
+                {
+                    if (items.Items(PlayerInventories.Cursor).Count == 0) cell = (0, 0);
+                    else destRow = PlayerInventories.MainInventory;
+                }
+                if (cell is null)
+                {
+                    if (targetRow == destRow && items.PreviewPurchase(destRow, x, y, delivered, ShapeOf, ExpandedInventoryGranted(player), allowDisplace: false) is not null)
+                        cell = (x, y);
+                    else
+                        cell = items.FreeCell(destRow, shape.Width, shape.Height, ShapeOf);
+                    if (cell is null && destRow == PlayerInventories.MainInventory && ExpandedInventoryGranted(player))
+                    {
+                        destRow = PlayerInventories.ExpandedInventory;
+                        cell = items.FreeCell(destRow, shape.Width, shape.Height, ShapeOf);
+                    }
+                }
+                if (cell is not { } dest)
+                {
+                    noRoom = true;
                     return;
                 }
-            }
-        }
 
-        // Gwennen gambles roll the final rarity/unique on purchase!
-        Item delivered = bought with { Price = [] };
-        if (active.GambleFlags.TryGetValue(offerId, out bool isGamble) && isGamble
-            && catalog.ByHash(delivered.TypeHash) is { } baseType)
-        {
-            delivered = RollGambleOutcome(player, baseType, delivered.ItemLevel, Random.Shared);
-        }
-
-        var shape = ShapeOf(delivered) ?? new(1, 1, "");
-        byte destRow = targetRow is byte req && (req == PlayerInventories.MainInventory
-            || (req == PlayerInventories.ExpandedInventory && ExpandedInventoryGranted(player))
-            || req == PlayerInventories.Cursor)
-            ? req : PlayerInventories.MainInventory;
-
-        (byte X, byte Y)? cell = null;
-        if (destRow == PlayerInventories.Cursor)
-        {
-            if (items.Items(PlayerInventories.Cursor).Count == 0) cell = (0, 0);
-            else destRow = PlayerInventories.MainInventory;
-        }
-        if (cell is null)
-        {
-            if (targetRow == destRow && items.PreviewPurchase(destRow, x, y, delivered, ShapeOf, ExpandedInventoryGranted(player), allowDisplace: false) is not null)
-                cell = (x, y);
-            else
-                cell = items.FreeCell(destRow, shape.Width, shape.Height, ShapeOf);
-            if (cell is null && destRow == PlayerInventories.MainInventory && ExpandedInventoryGranted(player))
-            {
-                destRow = PlayerInventories.ExpandedInventory;
-                cell = items.FreeCell(destRow, shape.Width, shape.Height, ShapeOf);
-            }
-        }
-        if (cell is not { } dest)
-        {
-            await Send(player, InstanceChat.ChatLine("Not enough room in your inventory for this item."),
-                "0x0017 expedition purchase inventory full");
-            return;
-        }
-
-        // Spend artifacts from Expedition Locker (row 69) / Inventory / Stash.
-        if (bought.Price is { Count: > 0 } toPay)
-        {
-            foreach (var (currencyHash, cost) in toPay)
-            {
-                if (!await ExpeditionLocker.TrySpendCurrencyAsync(player, currencyHash, (int)cost))
+                if (bought.Price is { Count: > 0 } toPay && !ExpeditionLocker.TrySpendInTransaction(player, toPay, receipt))
                 {
-                    await Send(player, InstanceChat.ChatLine("Unable to complete purchase: insufficient artifacts."),
-                        "0x0017 expedition purchase payment failed");
+                    insufficient = true;
                     return;
                 }
-            }
-        }
 
-        InventoryItem? placed = null;
-        Saves.Atomically(() =>
-        {
-            placed = items.Add(destRow, dest.X, dest.Y, delivered);
-        });
-        if (placed is null) return;
+                placed = items.Add(destRow, dest.X, dest.Y, delivered)
+                    ?? throw new InvalidOperationException($"Expedition purchase could not place item into row {destRow} at ({dest.X}, {dest.Y}).");
+            });
 
-        active.Offers.Remove(offerId);
-        // Keep persistent league stock in sync so bought items stay removed until refreshed.
-        var stash = PersonalStashOf(player);
-        if (StockCache.TryGetValue(stash, out var cache))
-        {
-            lock (cache)
+            if (noRoom)
             {
-                if (cache.TryGetValue(active.Kind, out var list))
+                await Send(player, InstanceChat.ChatLine("Not enough room in your inventory for this item."),
+                    "0x0017 expedition purchase inventory full");
+                return;
+            }
+            if (insufficient || placed is null)
+            {
+                await Send(player, InstanceChat.ChatLine("Unable to complete purchase: insufficient artifacts."),
+                    "0x0017 expedition purchase payment failed");
+                return;
+            }
+
+            active.Offers.Remove(offerId);
+            // Keep persistent league stock in sync so bought items stay removed until refreshed.
+            var stash = PersonalStashOf(player);
+            if (StockCache.TryGetValue(stash, out var cache))
+            {
+                lock (cache)
                 {
-                    int idx = list.FindIndex(i => i.TypeHash == offer.Item.TypeHash && i.StackSize == offer.Item.StackSize);
-                    if (idx >= 0) list.RemoveAt(idx);
+                    if (cache.TryGetValue(active.Kind, out var list))
+                    {
+                        int idx = list.FindIndex(i => i.TypeHash == offer.Item.TypeHash && i.StackSize == offer.Item.StackSize);
+                        if (idx >= 0) list.RemoveAt(idx);
+                    }
                 }
             }
-        }
 
-        await Send(player,
-            InstanceItems.InventoryChange(PlayerInventories.InventoryId(destRow), items.NextRevision(destRow), [], [placed]),
-            $"0x00bf Expedition purchase item {placed.Id} into row {destRow} at ({placed.X}, {placed.Y})");
-        await Send(player,
-            InstanceItems.InventoryChange(active.TabId, ++active.Revision, [offerId], [], NpcShops.Manager),
-            $"0x00bf Expedition shop remove bought offer {offerId}");
+            await ExpeditionLocker.SendSpendReceiptAsync(player, receipt);
+            await Send(player,
+                InstanceItems.InventoryChange(PlayerInventories.InventoryId(destRow), items.NextRevision(destRow), [], [placed]),
+                $"0x00bf Expedition purchase item {placed.Id} into row {destRow} at ({placed.X}, {placed.Y})");
+            await Send(player,
+                InstanceItems.InventoryChange(active.TabId, ++active.Revision, [offerId], [], NpcShops.Manager),
+                $"0x00bf Expedition shop remove bought offer {offerId}");
+        }
+        finally { active.Gate.Release(); }
     }
 
     static Item RollGambleOutcome(Player player, ItemCatalog.BaseType baseType, byte level, Random rng)

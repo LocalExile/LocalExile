@@ -85,7 +85,7 @@ public sealed class NpcDialogueModule : IModule
             }
             case "ViewNecropolisCorpses":
                 await world.NpcClose("0x0084 close NPC dialogue for Necropolis Locker");
-                await talk.ModPlayer.Send(InstanceWaypoints.OpenUi(InstanceWaypoints.NecropolisLockerUi),
+                await world.OpenWindow(LeagueLockers.NecropolisWindow, InstanceWaypoints.NecropolisLockerUi,
                     "0x007b open Necropolis Locker (0x51)");
                 return true;
             default:

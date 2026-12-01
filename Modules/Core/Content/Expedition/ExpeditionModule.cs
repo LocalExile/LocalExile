@@ -12,6 +12,7 @@ namespace GameServer.Modules.Expedition;
 public sealed class ExpeditionModule : IModule
 {
     sealed class HideoutState { public uint Locker; }
+    sealed class VendorCleanup : IDisposable { public void Dispose() => ExpeditionVendor.ClearAll(); }
     readonly ConditionalWeakTable<GameArea, HideoutState> _hideouts = new();
 
     /// <summary>This module's game data, built when it loads.</summary>
@@ -108,10 +109,12 @@ public sealed class ExpeditionModule : IModule
 
         // Expedition Locker (row 69) & Expedition Map slot (row 41) inventory rules, quick-moves, and stash affinity.
         GameEvents.InventoryRefusal.Add(id, ExpeditionLocker.Refusal);
+        GameEvents.InventoryPick.Add(id, (player, pick) => Task.FromResult(ExpeditionLocker.RefusedPick(module, player, pick)));
         GameEvents.InventoryPlace.Add(id, (player, place) => Task.FromResult(ExpeditionLocker.RefusedPlace(module, player, place)));
         GameEvents.LockerAffinityStore.Add(id, ExpeditionLocker.StoreFromAffinityAsync);
         GameEvents.Packet(InstanceItems.ExpeditionLockerMoveId).Add(id, (player, bytes) => ExpeditionLocker.HandleLockerMoveAsync(module, player, bytes));
         GameEvents.Packet(InstanceItems.ExpeditionMapMoveId).Add(id, (player, bytes) => ExpeditionLocker.HandleMapMoveAsync(module, player, bytes));
+        module.Lifetime.Own(new VendorCleanup());
 
         // Expedition NPC services (Tujen, Gwennen, Rog, Dannig).
         GameEvents.NpcOption.Add(id, async talk =>

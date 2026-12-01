@@ -137,10 +137,27 @@ public static class LeagueLockers
         });
 
         GameEvents.InventoryRefusal.Add(id, Refusal);
+        GameEvents.InventoryPick.Add(id, (player, pick) => Task.FromResult(RefusedPick(module, player, pick)));
         GameEvents.InventoryPlace.Add(id, (player, place) => Task.FromResult(RefusedPlace(module, player, place)));
         GameEvents.LockerAffinityStore.Add(id, StoreFromAffinityAsync);
         GameEvents.Packet(InstanceItems.SentinelLockerMoveId).Add(id, (player, bytes) => HandleQuickMoveAsync(module, player, bytes, SentinelRow, "Sentinel Locker"));
         GameEvents.Packet(InstanceItems.NecropolisLockerMoveId).Add(id, (player, bytes) => HandleQuickMoveAsync(module, player, bytes, NecropolisRow, "Necropolis Locker"));
+    }
+
+    static string? WindowOf(byte row) => row switch
+    {
+        SentinelRow => SentinelWindow,
+        RelicRow => RelicWindow,
+        NecropolisRow => NecropolisWindow,
+        _ => null,
+    };
+
+    public static bool RefusedPick(IModuleContext module, Player player, InstanceItems.PickUpItem pick)
+    {
+        if (PlayerInventories.Row(pick.InventoryId) is not byte row || WindowOf(row) is not { } window) return false;
+        if (player.ModuleWindow == window && !player.Closed && !player.LeavingArea && player.PlayerLife > 0) return false;
+        module.Log($"{Program.PlayerOf(player).Character} <= 0x0028 pick item {pick.ItemId} from {window}: refused (locker not open)");
+        return true;
     }
 
     public static string? Refusal(Player player, byte row, Item item)
@@ -157,7 +174,13 @@ public static class LeagueLockers
 
     public static bool RefusedPlace(IModuleContext module, Player player, InstanceItems.PlaceItem place)
     {
-        if (place.InventoryId != PlayerInventories.InventoryId(SentinelRow)) return false;
+        if (PlayerInventories.Row(place.InventoryId) is not byte row || WindowOf(row) is not { } window) return false;
+        if (player.ModuleWindow != window || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+        {
+            module.Log($"{Program.PlayerOf(player).Character} <= 0x002a place into {window}: refused (locker not open)");
+            return true;
+        }
+        if (row != SentinelRow) return false;
         if (Game.ItemsOf(player).Items(PlayerInventories.Cursor).FirstOrDefault() is not { } held
             || SentinelRegionOf(Game.ItemsFor(player), held.Item) is not { } region) return false;
         var shape = Game.ShapeOf(held.Item) ?? new(1, 1, "");
@@ -172,6 +195,11 @@ public static class LeagueLockers
         if (bytes.Length < InstanceItems.LeagueWindowMoveLength) return false;
         var move = InstanceItems.ReadLeagueWindowMove(bytes);
         var modPlayer = Program.PlayerOf(player);
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.ModuleWindow != WindowOf(lockerRow))
+        {
+            module.Log($"{modPlayer.Character} <= quick-move item {move.ItemId} ({label}): refused (locker not open)");
+            return true;
+        }
         var items = Game.ItemsOf(player);
         byte from = move.Into
             ? (move.FromExpanded ? PlayerInventories.ExpandedInventory : PlayerInventories.MainInventory)
@@ -296,7 +324,7 @@ public static class LeagueLockers
         Saves.Atomically(() =>
         {
             var live = items.Items(lockerRow).FirstOrDefault(i => i.Id == it.Id);
-            if (live is null) return;
+            if (live is null || items.IsOffered(live.Id)) return;
             if (takeCount >= live.Item.StackSize)
             {
                 if (items.Remove(lockerRow, live.Id) is { } taken)

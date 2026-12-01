@@ -586,6 +586,7 @@ public static partial class Game
     static bool HasPassiveBuffTick(Player player) =>
         HasRelevantPassiveBuffs(player)
         || HasStatTailwindActive(player)
+        || (AscendancyBuffStates.TryGetValue(player, out var twState) && twState.ShownTailwind)
         || (player.PlayerLife > 0 && player.StatSourcesCache?.Sources is { } cached
             && cached.GetValueOrDefault(Stat.GainAdrenalineForXSecondsOnLowLifeUnlessYouHaveAdrenaline) > 0)
         || AnyPeerHasRelevantPassiveBuffs(player);

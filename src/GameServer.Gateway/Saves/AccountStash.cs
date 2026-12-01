@@ -579,12 +579,11 @@ public sealed partial class AccountStash
     {
         get
         {
-            uint bits = 0;
-            if (uint.TryParse(ModuleData(LockerAffinitiesKey), out uint saved))
-                bits |= saved;
+            if (ModuleData(LockerAffinitiesKey) is string raw && uint.TryParse(raw, out uint saved))
+                return saved & InstanceStash.AllLockerAffinitiesMask;
             if (uint.TryParse(ModuleData(LegacyChartLockerAffinitiesKey), out uint legacy))
-                bits |= legacy;
-            return bits & InstanceStash.AllLockerAffinitiesMask;
+                return legacy & InstanceStash.AllLockerAffinitiesMask;
+            return 0;
         }
     }
 

@@ -669,13 +669,6 @@ public sealed class ExpeditionTests
             }
 
             Assert.DoesNotContain(packets, b => b.Length >= 2 && b[0] == 0x00 && b[1] == 0x17);
-
-            // Verify GameServer.Core InstanceExpedition codecs match ExpeditionWire byte-for-byte.
-            ushort[] sample = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
-            Assert.Equal(InstanceExpedition.CurrencyBalances(sample), ExpeditionWire.CurrencyBalances(sample));
-            Assert.Equal(
-                InstanceExpedition.CurrencyAutoLoot([new(3, 54), new(7, 69)], 321, 654),
-                ExpeditionWire.CurrencyAutoLoot([(3, 54), (7, 69)], 321, 654));
         }
         finally { Program.Outgoing = previousOutgoing; }
     }

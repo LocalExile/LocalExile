@@ -448,7 +448,7 @@ public static class BreachLocker
         Saves.Atomically(() =>
         {
             var live = items.Items(from).FirstOrDefault(i => i.Id == it.Id);
-            if (live is null) return;
+            if (live is null || items.IsOffered(live.Id)) return;
             Shared.Mutate(PersonalStashOf(player), catalog, (shared, nextId) =>
             {
                 if (FreeLockerCell(shared, shape) is not { } cell) return (false, false);

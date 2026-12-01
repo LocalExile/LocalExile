@@ -247,43 +247,4 @@ public static class ExpeditionWire
     /// <summary>The kinds a Beam names its ends by [capture: a pole 9 (56 ends), an explosive 6 (9 ends); the detonator
     /// is 5 in one capture and 6 in the other, one end each, and 5 is sent].</summary>
     public const uint BeamDetonator = 5, BeamExplosive = 6, BeamPole = 9;
-
-    public const ushort CurrencyBalancesId = 0x028a;
-    public const ushort CurrencyAutoLootId = 0x028b;
-    public const int CurrencySlotCount = 16;
-
-    /// <summary>S→C <c>0x028a</c> (34 bytes, dispatcher case <c>0xd5</c> at <c>0x14215a822</c>): updates all 16
-    /// Expedition artifact balances (<c>uint16[16]</c> LE, indexed by <c>factionRow * 4 + (tier - 1)</c>) in
-    /// <c>InGameState+0xdaa8</c> and fires <c>InGameState+0x56f8</c> so both the Expedition Locker and vendor sidebars update.</summary>
-    public static byte[] CurrencyBalances(ReadOnlySpan<ushort> balances)
-    {
-        if (balances.Length != CurrencySlotCount)
-            throw new ArgumentException($"Expected {CurrencySlotCount} Expedition currency slots, got {balances.Length}.", nameof(balances));
-        var packet = new byte[2 + CurrencySlotCount * 2];
-        BinaryPrimitives.WriteUInt16BigEndian(packet, CurrencyBalancesId);
-        for (int i = 0; i < CurrencySlotCount; i++)
-            BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(2 + i * 2), balances[i]);
-        return packet;
-    }
-
-    /// <summary>S→C <c>0x028b</c> (<c>12 + 4 * entries.Count</c> bytes, dispatcher case <c>0xd6</c> at
-    /// <c>0x14215a853</c>): fires <c>InGameState+0x5778</c> (<c>0x140cbb100</c>) to spawn PoE's native floating
-    /// <c>ExpeditionCurrencyAutoLoot</c> popup and play each artifact's <c>LootSound</c> at grid (<paramref name="gridX"/>, <paramref name="gridY"/>).</summary>
-    public static byte[] CurrencyAutoLoot(IReadOnlyList<(byte CurrencyRow, ushort Amount)> entries, int gridX, int gridY)
-    {
-        var packet = new byte[12 + entries.Count * 4];
-        BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(0, 2), CurrencyAutoLootId);
-        BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(2, 2), (ushort)entries.Count);
-        int offset = 4;
-        for (int i = 0; i < entries.Count; i++)
-        {
-            packet[offset] = entries[i].CurrencyRow;
-            packet[offset + 1] = 0;
-            BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(offset + 2, 2), entries[i].Amount);
-            offset += 4;
-        }
-        BinaryPrimitives.WriteInt32BigEndian(packet.AsSpan(offset, 4), gridX);
-        BinaryPrimitives.WriteInt32BigEndian(packet.AsSpan(offset + 4, 4), gridY);
-        return packet;
-    }
 }
