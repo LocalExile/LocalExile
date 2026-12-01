@@ -539,29 +539,35 @@ public sealed class AreaFrames
         long pausedStep = 0;
         List<Member> dueMembers = [];
         List<Player> duePlayers = [];
+        List<Member> pausedMembers = [];
         try
         {
             while (Prune() > 0)
             {
-                // Paused (only a member alone in its area pauses), the Clock stands and no frame falls due: it looks again a
-                // third of a frame later. The loops still step once a frame length of real time (they see the pause).
-                if (Paused() is { } paused)
+                // Paused only when solo or when every active framed member is paused (e.g. a shared module pause):
+                // a single paused player cannot freeze a multi-player co-op area. The Clock stands and no frame falls
+                // due: it looks again a third of a frame later. The loops still step once a frame length of real time.
+                if (TryGetPaused(pausedMembers))
                 {
                     // The messages are still handled: the resume (C→S 0x1d4 0) is one of them.
                     Input();
                     if (GameEvents.PausedTick.Any)
-                        await Pumping(Guard(paused, async () =>
+                        for (int i = 0; i < pausedMembers.Count; i++)
                         {
-                            foreach (var (owner, run) in GameEvents.PausedTick.Subscribers(paused.Player))
-                                await GameEventOwners.Guard(owner, nameof(GameEvents.PausedTick), () => run(paused.Player));
-                            return true;
-                        }));
-                    if (Paused() is null)
+                            var paused = pausedMembers[i];
+                            await Pumping(Guard(paused, async () =>
+                            {
+                                foreach (var (owner, run) in GameEvents.PausedTick.Subscribers(paused.Player))
+                                    await GameEventOwners.Guard(owner, nameof(GameEvents.PausedTick), () => run(paused.Player));
+                                return true;
+                            }));
+                        }
+                    if (!TryGetPaused(pausedMembers))
                     {
                         next = Math.Max(next, Math.Ceiling(watch.Elapsed.TotalSeconds / frame) * frame);
                         continue;
                     }
-                    if (paused.Player.Connection.LockstepClient) await Pumping(Guard(paused, async () => { await EndPausedFrame(paused.Player); return true; }));
+                    await EndPausedFrames(pausedMembers);
                     await Task.Delay(Math.Max(1, Program.FrameMs / 3));
                     if (Stopwatch.GetElapsedTime(pausedStep).TotalMilliseconds >= Program.FrameMs)
                     {
@@ -610,7 +616,7 @@ public sealed class AreaFrames
                     // The messages that came during the last step are handled before the frame ends, so what they did (a
                     // skill's buff, a stat change) goes out with this end instead of waiting out the next step.
                     Input();
-                    if (Paused() is not null) break;
+                    if (IsPaused()) break;
                     long t2 = Stopwatch.GetTimestamp();
                     // A member's first frame: the game puts what its client is missing in the area's frame, and its player
                     // for the others (Program.Joining).
@@ -709,7 +715,7 @@ public sealed class AreaFrames
                             $" ({due.Count} due: {string.Join(" ", due.GroupBy(w => w.Role).Select(g => $"{g.Key}x{g.Count()}"))})" +
                             (Area is { Systems.All.Count: > 0 } slow ? "; slowest systems: " + string.Join(", ", slow.Systems.Slowest(3).Select(s => $"{s.Name} {s.LastMs:0} ms")) : ""));
                 }
-                if (next <= now && Paused() is null) await Task.Yield();
+                if (next <= now && !IsPaused()) await Task.Yield();
             }
         }
         catch (Exception ex) { Console.WriteLine($"[frames] area driver failed: {ServerLog.Describe(ex)}"); }
@@ -734,16 +740,51 @@ public sealed class AreaFrames
     /// <summary>A paused member's frame of 0 ms (Program.EndPausedFrame). What its messages changed meanwhile (a passive
     /// point's maximum life and mana, its pools) is the area's components': the Stats phase steps it and they publish it
     /// here, as a frame's end does, so it goes out now and not at the resume.</summary>
-    internal Task EndPausedFrame(Player player)
+    internal Task EndPausedFrame(Player player) => Program.EndPausedFrame(player, TakePausedDelta());
+
+    async Task EndPausedFrames(List<Member> pausedMembers)
+    {
+        List<Member>? lockstep = null;
+        for (int i = 0; i < pausedMembers.Count; i++)
+        {
+            var m = pausedMembers[i];
+            if (m.Player.Connection.LockstepClient) (lockstep ??= []).Add(m);
+        }
+        if (lockstep is null) return;
+        if (lockstep.Count == 1)
+        {
+            var single = lockstep[0];
+            await Pumping(Guard(single, async () => { await EndPausedFrame(single.Player); return true; }));
+            return;
+        }
+        var lockstepPlayers = new Player[lockstep.Count];
+        for (int i = 0; i < lockstep.Count; i++) lockstepPlayers[i] = lockstep[i].Player;
+        var delta = TakePausedDelta(lockstepPlayers);
+        var writes = new Task<bool>[lockstep.Count];
+        for (int i = 0; i < lockstep.Count; i++)
+        {
+            var m = lockstep[i];
+            writes[i] = Guard(m, async () => { await Program.EndPausedFrame(m.Player, delta); return true; });
+        }
+        await Pumping(Task.WhenAll(writes));
+    }
+
+    IReadOnlyList<AreaDelta.Record> TakePausedDelta(IReadOnlyList<Player>? duePlayers = null)
     {
         IReadOnlyList<AreaDelta.Record> delta = [];
         if (Area is { } area)
         {
             OnFrame(() => area.Systems.Run(area, AreaPhase.Stats, AreaPhase.Stats));
             Pump();
-            OnFrame(() => { area.Buffs.Publish(); area.Stats.Publish(); area.Life.Publish(); delta = area.Delta.Take(); });
+            OnFrame(() =>
+            {
+                area.Buffs.Publish();
+                area.Stats.Publish();
+                area.Life.Publish();
+                delta = duePlayers is null ? area.Delta.Take() : area.Delta.Take(duePlayers);
+            });
         }
-        return Program.EndPausedFrame(player, delta);
+        return delta;
     }
 
     static double Ms(long from, long to) => (to - from) * 1000.0 / Stopwatch.Frequency;
@@ -805,9 +846,40 @@ public sealed class AreaFrames
         return count;
     }
 
-    Member? Paused()
+    bool IsPaused()
     {
-        lock (gate) return members.FirstOrDefault(m => m.Framed && m.Player.Paused);
+        lock (gate)
+        {
+            bool any = false;
+            for (int i = 0; i < members.Count; i++)
+            {
+                var m = members[i];
+                if (!m.Framed || m.Detached || m.Player.Closed) continue;
+                if (!m.Player.Paused) return false;
+                any = true;
+            }
+            return any;
+        }
+    }
+
+    bool TryGetPaused(List<Member> pausedMembers)
+    {
+        pausedMembers.Clear();
+        lock (gate)
+        {
+            for (int i = 0; i < members.Count; i++)
+            {
+                var m = members[i];
+                if (!m.Framed || m.Detached || m.Player.Closed) continue;
+                if (!m.Player.Paused)
+                {
+                    pausedMembers.Clear();
+                    return false;
+                }
+                pausedMembers.Add(m);
+            }
+            return pausedMembers.Count > 0;
+        }
     }
 
     /// <summary>The driver ends: every waiting loop resumes now, any posted work drains off-frame, and next waits are plain
@@ -920,13 +992,28 @@ public sealed class AreaFrames
 
     // The members that joined or left since the last step, as the area's player entities.
     readonly HashSet<EntityId> players = [];
+    readonly HashSet<EntityId> currentPlayers = [];
     (EntityId Id, bool In)[] PlayerChanges()
     {
-        var now = members.Where(m => m.Framed && !m.Player.Closed).Select(m => new EntityId(m.Player.Id)).ToHashSet();
-        var changes = now.Except(players).Select(id => (id, true)).Concat(players.Except(now).Select(id => (id, false))).ToArray();
+        currentPlayers.Clear();
+        bool anyAdded = false;
+        for (int i = 0; i < members.Count; i++)
+        {
+            var m = members[i];
+            if (!m.Framed || m.Player.Closed) continue;
+            var id = new EntityId(m.Player.Id);
+            if (currentPlayers.Add(id) && !players.Contains(id)) anyAdded = true;
+        }
+        if (!anyAdded && currentPlayers.Count == players.Count) return [];
+
+        List<(EntityId Id, bool In)>? changes = null;
+        foreach (var id in currentPlayers)
+            if (!players.Contains(id)) (changes ??= []).Add((id, true));
+        foreach (var id in players)
+            if (!currentPlayers.Contains(id)) (changes ??= []).Add((id, false));
         players.Clear();
-        players.UnionWith(now);
-        return changes;
+        players.UnionWith(currentPlayers);
+        return changes is null ? [] : [.. changes];
     }
 
     // ---- budget ----
