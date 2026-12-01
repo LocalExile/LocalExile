@@ -897,11 +897,7 @@ public sealed class ExpeditionEncounter : IDisposable
 
         static void AwardOnSettlement(DropRoll roll, Dictionary<uint, int> amounts) =>
             roll.OnAward(() =>
-            {
-                ExpeditionArtifacts.Credit(roll.Player, amounts);
-                _ = ExpeditionLocker.CreditArtifactsToLockerAsync(roll.Player, amounts);
-                _ = NotifyArtifactsCreditedAsync(roll.Player, amounts);
-            });
+                _ = ExpeditionLocker.AwardArtifactsAsync(roll.Player, amounts, (roll.Monster.X, roll.Monster.Y)));
 
         // 3. Monster vendor refresh currency drops and monster-only Logbook conversion.
         double rerollChance = (reward.Runic ? 0.10 : 0.015) * rerollScale;
@@ -1310,9 +1306,7 @@ public sealed class ExpeditionEncounter : IDisposable
         int level = AreaLevel(player);
         string factionId = state.Plan?.FactionId ?? FactionIdFromChest(chest.Type);
         var items = RollChestRewards(player, factionId, chest.Tier, chest.Mods, level, rng, out var artifacts);
-        ExpeditionArtifacts.Credit(player, artifacts);
-        await ExpeditionLocker.CreditArtifactsToLockerAsync(player, artifacts);
-        await NotifyArtifactsCreditedAsync(player, artifacts);
+        await ExpeditionLocker.AwardArtifactsAsync(player, artifacts, chest.Cell);
         Console.WriteLine($"[gateway] {player.Connection.Remote} Expedition chest 0x{chestId:x} ({factionId} {chest.Tier}): dropped {items.Count} item(s), credited {artifacts.Values.Sum()} artifact(s)");
         var layout = player.Layout;
         for (int i = 0; i < items.Count; i++)
@@ -1332,24 +1326,6 @@ public sealed class ExpeditionEncounter : IDisposable
                 || chestType.Contains($"LeagueFaction{i + 1}", StringComparison.Ordinal))
                 return ExpeditionTables.FactionIds[i];
         return ExpeditionTables.FactionIds[0];
-    }
-
-    public static async Task NotifyArtifactsCreditedAsync(Player player, IReadOnlyDictionary<uint, int> artifacts)
-    {
-        if (artifacts.Count == 0 || player.Closed || player.LeavingArea) return;
-        var catalog = ItemsFor(player);
-        System.Text.StringBuilder? sb = null;
-        foreach (var (hash, count) in artifacts)
-        {
-            if (count <= 0) continue;
-            if (sb is null) sb = new("Collected Expedition artifacts: ");
-            else sb.Append(", ");
-            string name = catalog.ByHash(hash)?.Name ?? $"Artifact #{hash}";
-            sb.Append(count).Append("x ").Append(name).Append(" (total: ").Append(ExpeditionArtifacts.Balance(player, hash)).Append(')');
-        }
-        if (sb is null) return;
-        try { await Send(player, InstanceChat.ChatLine(sb.ToString()), "0x0017 expedition artifacts credited"); }
-        catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
     }
 
     static readonly ItemInfluence[] ConquerorAndAtlasInfluences =

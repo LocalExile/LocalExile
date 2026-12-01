@@ -67,7 +67,7 @@ public sealed class ExpeditionModule : IModule
         GameEvents.AreaGenerated.Add(id, player => encounter.OnAreaGenerated(module.Log, player));
         GameEvents.PlayerEntered.Add(id, async player =>
         {
-            await ExpeditionLocker.SyncLegacyBalancesToLockerAsync(player);
+            await ExpeditionLocker.SyncBalancesAsync(player);
             await encounter.OnPlayerEntered(module.Log, player);
         });
         GameEvents.PlayerLeaving.Add(id, (player, why) =>
@@ -97,7 +97,7 @@ public sealed class ExpeditionModule : IModule
                 var world = WorldOf(player);
                 if (await world.WalkUpToStation(use.TargetId, at))
                 {
-                    await ExpeditionLocker.SyncLegacyBalancesToLockerAsync(player);
+                    await ExpeditionLocker.SyncBalancesAsync(player);
                     await world.OpenWindow(ExpeditionLocker.LockerWindow, InstanceWaypoints.ExpeditionLockerUi,
                         "0x007b open native Expedition Locker (0x3c)");
                 }
@@ -121,7 +121,7 @@ public sealed class ExpeditionModule : IModule
             {
                 case "OpenExpeditionStorage":
                     await world.NpcClose("0x0084 close NPC dialogue for Expedition Locker");
-                    await ExpeditionLocker.SyncLegacyBalancesToLockerAsync(talk.Player);
+                    await ExpeditionLocker.SyncBalancesAsync(talk.Player);
                     await world.OpenWindow(ExpeditionLocker.LockerWindow, InstanceWaypoints.ExpeditionLockerUi,
                         $"0x007b open Expedition Locker from {talk.Npc} (0x3c)");
                     return true;

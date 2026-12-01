@@ -27,7 +27,14 @@ public static class ExpeditionLocker
             x >= X && y >= Y && (long)x + width <= (long)X + Width && (long)y + height <= (long)Y + Height;
     }
 
+    /// <summary>One of the 16 <c>ExpeditionCurrency.dat</c> artifacts: its 0-based row in <c>ExpeditionCurrency.dat</c>
+    /// (used by S→C <c>0x028b</c> auto-loot popups) and its 0..15 balance slot (<c>factionRow * 4 + (tier - 1)</c>,
+    /// used by S→C <c>0x028a</c> for both the Expedition Locker and Expedition vendor sidebars).</summary>
+    public readonly record struct CurrencyMeta(byte CurrencyRow, int FactionIndex, int Tier, int BalanceSlot, uint TypeHash);
+
     public static Dictionary<uint, Region> Regions { get; private set; } = [];
+    public static Dictionary<uint, CurrencyMeta> CurrenciesByHash { get; private set; } = [];
+    static CurrencyMeta?[] CurrencySlots = new CurrencyMeta?[ExpeditionWire.CurrencySlotCount];
     static uint LogbookHash;
 
     public static void LoadGameData()
@@ -46,12 +53,35 @@ public static class ExpeditionLocker
             uint hash = InstanceEntities.ObjectTypeHash(baseId);
             regions[hash] = new(hash, x, y, width, height, isArtifact);
         }
+        var currencies = new Dictionary<uint, CurrencyMeta>();
+        var slots = new CurrencyMeta?[ExpeditionWire.CurrencySlotCount];
+        foreach (var r in ClientTables.TableOrEmpty("ExpeditionCurrency"))
+        {
+            if (r.IntOrNull("BaseItemType") is not int baseRow || baseRow < 0 || baseRow >= bases.Count) continue;
+            if (bases[baseRow].TextOrNull("Id") is not { Length: > 0 } baseId) continue;
+            int tier = r.IntOrNull("Tier") ?? 0;
+            int faction = r.IntOrNull("NPC") ?? -1;
+            if (tier is < 1 or > 4 || faction is < 0 or > 3) continue;
+            int slot = faction * 4 + (tier - 1);
+            uint hash = InstanceEntities.ObjectTypeHash(baseId);
+            var meta = new CurrencyMeta((byte)r.Index, faction, tier, slot, hash);
+            currencies[hash] = meta;
+            slots[slot] = meta;
+        }
         LogbookHash = InstanceEntities.ObjectTypeHash(ExpeditionLogbooks.Type);
         Regions = regions;
+        CurrenciesByHash = currencies;
+        CurrencySlots = slots;
     }
 
     public static Region? RegionOf(uint typeHash) =>
         Regions.TryGetValue(typeHash, out var region) ? region : null;
+
+    public static CurrencyMeta? CurrencyOf(uint typeHash) =>
+        CurrenciesByHash.TryGetValue(typeHash, out var meta) ? meta : null;
+
+    public static bool IsArtifact(uint typeHash) =>
+        CurrenciesByHash.ContainsKey(typeHash) || (RegionOf(typeHash)?.IsArtifact ?? false);
 
     /// <summary>GameEvents.InventoryRefusal for rows 69 (Expedition Locker) and 41 (Dannig Logbook slot).</summary>
     public static string? Refusal(Player player, byte row, Item item)
@@ -80,11 +110,142 @@ public static class ExpeditionLocker
         return true;
     }
 
-    /// <summary>Credits auto-collected Expedition artifacts directly into <c>ExpeditionStorage1</c> (row 69) at their
-    /// layout cells, syncing S→C 0x00bf live when the player is in-game.</summary>
-    public static async Task CreditArtifactsToLockerAsync(Player player, IReadOnlyDictionary<uint, int> amounts)
+    /// <summary>Builds S→C <c>0x028a</c> carrying all 16 Expedition artifact balances from <see cref="ExpeditionArtifacts"/>.</summary>
+    public static byte[] BuildBalancesPacket(Player player)
+    {
+        var saved = ExpeditionArtifacts.AllBalances(player);
+        Span<ushort> slots = stackalloc ushort[ExpeditionWire.CurrencySlotCount];
+        for (int i = 0; i < slots.Length; i++)
+        {
+            if (CurrencySlots[i] is { } meta && saved.TryGetValue(meta.TypeHash, out long amount) && amount > 0)
+                slots[i] = (ushort)Math.Min(ushort.MaxValue, amount);
+        }
+        return ExpeditionWire.CurrencyBalances(slots);
+    }
+
+    static bool CanSend(Player player) =>
+        !player.Closed && !player.LeavingArea && (player.Connection.PlayerSent || Outgoing is not null);
+
+    /// <summary>Sends S→C <c>0x028a</c> with all 16 Expedition artifact balances so the Expedition Locker and
+    /// Dannig/Tujen/Gwennen/Rog vendor sidebars stay up to date.</summary>
+    public static async Task SendBalancesAsync(Player player, string reason = "0x028a Expedition artifact balances")
+    {
+        if (!CanSend(player)) return;
+        try { await Send(player, BuildBalancesPacket(player), reason); }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+    }
+
+    /// <summary>Migrates any legacy artifact item stacks out of <c>ExpeditionStorage1</c> (row 69) into
+    /// <see cref="ExpeditionArtifacts"/> (preserving <c>max(saved, inLocker)</c> so nothing is lost or double-counted)
+    /// and syncs all 16 balances to the client via S→C <c>0x028a</c>.</summary>
+    public static async Task SyncBalancesAsync(Player player)
+    {
+        ReconcileLegacyLockerArtifacts(player, out var removedFromLocker);
+        if (removedFromLocker.Count > 0 && CanSend(player))
+        {
+            var items = ItemsOf(player);
+            try
+            {
+                await Send(player,
+                    InstanceItems.InventoryChange(PlayerInventories.InventoryId(LockerRow), items.NextRevision(LockerRow), removedFromLocker, []),
+                    $"0x00bf Expedition Locker: migrated {removedFromLocker.Count} legacy artifact stack(s) to currency balances");
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+        }
+        await SendBalancesAsync(player);
+    }
+
+    /// <summary>Legacy alias for <see cref="SyncBalancesAsync"/>.</summary>
+    public static Task SyncLegacyBalancesToLockerAsync(Player player) => SyncBalancesAsync(player);
+
+    static void ReconcileLegacyLockerArtifacts(Player player, out List<uint> removedIds)
+    {
+        removedIds = [];
+        var items = ItemsOf(player);
+        var legacyStacks = items.Items(LockerRow).Where(i => IsArtifact(i.Item.TypeHash)).ToList();
+        if (legacyStacks.Count == 0) return;
+
+        var byHash = new Dictionary<uint, long>();
+        foreach (var stack in legacyStacks)
+            byHash[stack.Item.TypeHash] = byHash.GetValueOrDefault(stack.Item.TypeHash) + stack.Item.StackSize;
+
+        var toCredit = new Dictionary<uint, int>();
+        foreach (var (hash, inLocker) in byHash)
+        {
+            long saved = ExpeditionArtifacts.Balance(player, hash);
+            if (inLocker > saved)
+                toCredit[hash] = (int)Math.Min(int.MaxValue, inLocker - saved);
+        }
+
+        var removed = removedIds;
+        Saves.Atomically(() =>
+        {
+            if (toCredit.Count > 0)
+                ExpeditionArtifacts.Credit(player, toCredit);
+            foreach (var stack in legacyStacks)
+            {
+                if (items.Remove(LockerRow, stack.Id) is not null)
+                    removed.Add(stack.Id);
+            }
+        });
+        PersonalStashOf(player).ChangeModuleData(MigratedKey, _ => "2");
+    }
+
+    /// <summary>Credits auto-collected Expedition artifacts into <see cref="ExpeditionArtifacts"/> (and any non-artifact
+    /// Expedition reroll currencies into row 69), syncs S→C <c>0x028a</c>, and — when <paramref name="popupCell"/> is
+    /// provided — emits PoE's native S→C <c>0x028b</c> <c>ExpeditionCurrencyAutoLoot</c> popup and loot sound.</summary>
+    public static async Task AwardArtifactsAsync(Player player, IReadOnlyDictionary<uint, int> amounts, (int X, int Y)? popupCell = null)
     {
         if (amounts.Count == 0) return;
+        var artifactCredits = new Dictionary<uint, int>();
+        var autoLoot = new List<(byte CurrencyRow, ushort Amount)>();
+        var lockerItems = new Dictionary<uint, int>();
+
+        foreach (var (hash, quantity) in amounts)
+        {
+            if (quantity <= 0) continue;
+            if (CurrencyOf(hash) is { } meta)
+            {
+                artifactCredits[hash] = checked(artifactCredits.GetValueOrDefault(hash) + quantity);
+                autoLoot.Add((meta.CurrencyRow, (ushort)Math.Min(ushort.MaxValue, quantity)));
+            }
+            else if (IsArtifact(hash))
+            {
+                artifactCredits[hash] = checked(artifactCredits.GetValueOrDefault(hash) + quantity);
+            }
+            else if (RegionOf(hash) is not null)
+            {
+                lockerItems[hash] = checked(lockerItems.GetValueOrDefault(hash) + quantity);
+            }
+        }
+
+        if (artifactCredits.Count > 0)
+        {
+            ExpeditionArtifacts.Credit(player, artifactCredits);
+            await SendBalancesAsync(player, $"0x028a Expedition artifacts credited ({artifactCredits.Values.Sum()})");
+            if (popupCell is { } cell && autoLoot.Count > 0 && CanSend(player))
+            {
+                try
+                {
+                    await Send(player,
+                        ExpeditionWire.CurrencyAutoLoot(autoLoot, cell.X, cell.Y),
+                        $"0x028b Expedition auto-loot popup: {autoLoot.Count} currency type(s) at ({cell.X}, {cell.Y})");
+                }
+                catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+            }
+        }
+
+        if (lockerItems.Count > 0)
+            await CreditItemsToLockerRowAsync(player, lockerItems);
+    }
+
+    /// <summary>Credits Expedition artifacts to <see cref="ExpeditionArtifacts"/> (syncing S→C <c>0x028a</c>) and any
+    /// reroll currencies to <c>ExpeditionStorage1</c> (row 69, syncing S→C <c>0x00bf</c>).</summary>
+    public static Task CreditArtifactsToLockerAsync(Player player, IReadOnlyDictionary<uint, int> amounts) =>
+        AwardArtifactsAsync(player, amounts, popupCell: null);
+
+    static async Task CreditItemsToLockerRowAsync(Player player, IReadOnlyDictionary<uint, int> amounts)
+    {
         var items = ItemsOf(player);
         var catalog = ItemsFor(player);
         var removed = new List<uint>();
@@ -99,43 +260,16 @@ public static class ExpeditionLocker
             }
         });
         if (removed.Count == 0 && added.Count == 0) return;
-        if (player.Connection.PlayerSent && !player.Closed && !player.LeavingArea)
+        if (CanSend(player))
         {
             try
             {
                 await Send(player,
                     InstanceItems.InventoryChange(PlayerInventories.InventoryId(LockerRow), items.NextRevision(LockerRow), removed, added),
-                    $"0x00bf Expedition Locker: credited {added.Count} artifact stack(s)");
+                    $"0x00bf Expedition Locker: credited {added.Count} item stack(s)");
             }
             catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
         }
-    }
-
-    /// <summary>Mirrors any pre-existing <c>expedition.artifacts</c> JSON balances into <c>ExpeditionStorage1</c> (row 69)
-    /// once per league stash so players keep artifacts collected before the locker was wired.</summary>
-    public static async Task SyncLegacyBalancesToLockerAsync(Player player)
-    {
-        var stash = PersonalStashOf(player);
-        if (stash.ModuleData(MigratedKey) == "1") return;
-        var catalog = ItemsFor(player);
-        var pools = ExpeditionTables.RewardsFor(catalog);
-        var items = ItemsOf(player);
-        var toCredit = new Dictionary<uint, int>();
-        foreach (var faction in pools.Artifacts)
-        {
-            foreach (var art in faction)
-            {
-                if (art is null) continue;
-                long saved = ExpeditionArtifacts.Balance(player, art.Hash);
-                if (saved <= 0) continue;
-                long inLocker = items.Items(LockerRow).Where(i => i.Item.TypeHash == art.Hash).Sum(i => (long)i.Item.StackSize);
-                if (saved > inLocker)
-                    toCredit[art.Hash] = (int)Math.Min(ushort.MaxValue, saved - inLocker);
-            }
-        }
-        stash.ChangeModuleData(MigratedKey, _ => "1");
-        if (toCredit.Count > 0)
-            await CreditArtifactsToLockerAsync(player, toCredit);
     }
 
     static void AddToLockerLocked(PlayerInventories items, ItemCatalog.BaseType baseType, Region region, int count,
@@ -265,13 +399,31 @@ public static class ExpeditionLocker
         return await StoreAsync(player, it, from);
     }
 
-    /// <summary>Moves an Expedition item from <paramref name="from"/> into its <c>ExpeditionStorageLayout</c> slot in row 69.</summary>
+    /// <summary>Moves an Expedition item from <paramref name="from"/> into the Expedition Locker: artifacts credit
+    /// <see cref="ExpeditionArtifacts"/> and sync S→C <c>0x028a</c>; reroll currencies and logbooks go into row 69.</summary>
     public static async Task<LockerAffinityResult> StoreAsync(Player player, InventoryItem it, byte from)
     {
         var items = ItemsOf(player);
         if (RegionOf(it.Item.TypeHash) is not { } region) return new(false, 0);
+        if (IsArtifact(it.Item.TypeHash))
+        {
+            int credited = 0;
+            Saves.Atomically(() =>
+            {
+                var live = items.Items(from).FirstOrDefault(i => i.Id == it.Id);
+                if (live is null || items.IsOffered(live.Id)) return;
+                if (items.Remove(from, live.Id) is not { } taken) return;
+                credited = Math.Max(1, (int)taken.Item.StackSize);
+                ExpeditionArtifacts.Credit(player, new Dictionary<uint, int> { [taken.Item.TypeHash] = credited });
+            });
+            if (credited <= 0) return new(false, 0);
+            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(from), items.NextRevision(from), [it.Id], []),
+                $"0x00bf inventory {PlayerInventories.InventoryId(from)}: deposit artifact item {it.Id} x{credited}");
+            await SendBalancesAsync(player, $"0x028a Expedition artifact deposited (+{credited})");
+            return new(true, (byte)region.X);
+        }
         var shape = ShapeOf(it.Item) ?? new(1, 1, "");
-        bool stackable = shape.MaxStack > 1 || region.IsArtifact;
+        bool stackable = shape.MaxStack > 1;
         int maxStack = stackable ? ushort.MaxValue : 1;
         var changed = new List<InventoryItem>();
         InventoryItem? placed = null;
@@ -375,12 +527,15 @@ public static class ExpeditionLocker
         return null;
     }
 
-    /// <summary>Counts total available units of an Expedition currency/artifact across Expedition Locker (row 69),
-    /// Main Inventory, Expanded Inventory, and Personal Stash.</summary>
+    /// <summary>Counts total available units of an Expedition currency/artifact across <see cref="ExpeditionArtifacts"/>
+    /// (for the 16 artifacts) or Expedition Locker row 69 (for reroll currencies), plus Main/Expanded Inventory and Personal Stash.</summary>
     public static long AvailableCurrency(Player player, uint typeHash)
     {
         var items = ItemsOf(player);
-        long total = items.Items(LockerRow).Where(i => i.Item.TypeHash == typeHash).Sum(i => (long)i.Item.StackSize);
+        long total = IsArtifact(typeHash)
+            ? Math.Max(ExpeditionArtifacts.Balance(player, typeHash),
+                items.Items(LockerRow).Where(i => i.Item.TypeHash == typeHash).Sum(i => (long)i.Item.StackSize))
+            : items.Items(LockerRow).Where(i => i.Item.TypeHash == typeHash).Sum(i => (long)i.Item.StackSize);
         total += items.Items(PlayerInventories.MainInventory).Where(i => i.Item.TypeHash == typeHash).Sum(i => (long)i.Item.StackSize);
         if (ExpandedInventoryGranted(player))
             total += items.Items(PlayerInventories.ExpandedInventory).Where(i => i.Item.TypeHash == typeHash).Sum(i => (long)i.Item.StackSize);
@@ -388,27 +543,46 @@ public static class ExpeditionLocker
         return total;
     }
 
-    /// <summary>Spends <paramref name="amount"/> units of an Expedition currency/artifact from Expedition Locker (row 69)
-    /// first, then Main/Expanded inventory, then Personal Stash, syncing all modified inventories to the client.</summary>
+    /// <summary>Spends <paramref name="amount"/> units of an Expedition currency/artifact from <see cref="ExpeditionArtifacts"/>
+    /// (for the 16 artifacts) or Expedition Locker row 69 (for reroll currencies) first, then Main/Expanded inventory,
+    /// then Personal Stash, syncing S→C <c>0x028a</c> and all modified inventories to the client.</summary>
     public static async Task<bool> TrySpendCurrencyAsync(Player player, uint typeHash, int amount)
     {
         if (amount <= 0) return true;
+        bool isArtifact = IsArtifact(typeHash);
+        List<uint> migratedIds = [];
+        if (isArtifact)
+            ReconcileLegacyLockerArtifacts(player, out migratedIds);
+
         var items = ItemsOf(player);
         var stash = PersonalStashOf(player);
         bool expanded = ExpandedInventoryGranted(player);
+        int fromAccount = 0;
         PlayerInventories.Payment? lockerPay = null, mainPay = null, expPay = null;
         AccountStash.Payment? stashPay = null;
         bool paid = false;
         Saves.Atomically(() =>
         {
-            int fromLocker = (int)Math.Min(amount, items.Items(LockerRow).Where(i => i.Item.TypeHash == typeHash).Sum(i => (long)i.Item.StackSize));
-            int rem = amount - fromLocker;
+            int rem = amount;
+            int fromLocker = 0;
+            if (isArtifact)
+            {
+                long accountHave = ExpeditionArtifacts.Balance(player, typeHash);
+                fromAccount = (int)Math.Min(rem, Math.Max(0, accountHave));
+                rem -= fromAccount;
+            }
+            else
+            {
+                fromLocker = (int)Math.Min(rem, items.Items(LockerRow).Where(i => i.Item.TypeHash == typeHash).Sum(i => (long)i.Item.StackSize));
+                rem -= fromLocker;
+            }
             int fromMain = (int)Math.Min(rem, items.Items(PlayerInventories.MainInventory).Where(i => i.Item.TypeHash == typeHash).Sum(i => (long)i.Item.StackSize));
             rem -= fromMain;
             int fromExp = expanded ? (int)Math.Min(rem, items.Items(PlayerInventories.ExpandedInventory).Where(i => i.Item.TypeHash == typeHash).Sum(i => (long)i.Item.StackSize)) : 0;
             rem -= fromExp;
             if (rem > 0 && stash.CountOf(typeHash) < rem) return;
 
+            if (fromAccount > 0) ExpeditionArtifacts.SpendUpTo(player, typeHash, fromAccount);
             if (fromLocker > 0) lockerPay = items.Pay(LockerRow, typeHash, fromLocker);
             if (fromMain > 0) mainPay = items.Pay(PlayerInventories.MainInventory, typeHash, fromMain);
             if (fromExp > 0) expPay = items.Pay(PlayerInventories.ExpandedInventory, typeHash, fromExp);
@@ -416,6 +590,18 @@ public static class ExpeditionLocker
             paid = true;
         });
         if (!paid) return false;
+        if (migratedIds.Count > 0 && CanSend(player))
+        {
+            try
+            {
+                await Send(player,
+                    InstanceItems.InventoryChange(PlayerInventories.InventoryId(LockerRow), items.NextRevision(LockerRow), migratedIds, []),
+                    $"0x00bf Expedition Locker: migrated {migratedIds.Count} legacy artifact stack(s)");
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+        }
+        if (fromAccount > 0)
+            await SendBalancesAsync(player, $"0x028a Expedition artifact payment (-{fromAccount})");
         await SendPaymentRowAsync(player, items, LockerRow, lockerPay);
         await SendPaymentRowAsync(player, items, PlayerInventories.MainInventory, mainPay);
         await SendPaymentRowAsync(player, items, PlayerInventories.ExpandedInventory, expPay);

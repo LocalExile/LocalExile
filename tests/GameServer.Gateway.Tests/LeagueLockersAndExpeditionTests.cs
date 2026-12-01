@@ -52,21 +52,21 @@ public sealed class LeagueLockersAndExpeditionTests : IDisposable
             AccountStash.Forget(personalKey);
             Assert.Equal(expectedMask, Game.PersonalStashOf(player).LockerAffinities);
 
-            // Ctrl+click an Expedition Artifact from Main Inventory while Stash is open -> ExpeditionStorage1 (row 69).
+            // Ctrl+click an Expedition Artifact from Main Inventory while Stash is open -> credits ExpeditionArtifacts balance (synced via S→C 0x028a).
             var artifactType = ExpeditionTables.RewardsFor(catalog).Artifacts[1][0]!;
             var artInInv = items.Add(PlayerInventories.MainInventory, 0, 0, ItemCatalog.Create(artifactType) with { StackSize = 15 })!;
             await Game.MoveToAffinityTab(player, new(artInInv.Id, 0, 0, 0, [(InstanceStash.LockerTabIndex, InstanceStash.ExpeditionLockerAffinity)]), "");
             wire.Drain();
             Assert.DoesNotContain(items.Items(PlayerInventories.MainInventory), i => i.Id == artInInv.Id);
-            Assert.Equal(15, items.Items(ExpeditionLocker.LockerRow).Where(i => i.Item.TypeHash == artifactType.Hash).Sum(i => (int)i.Item.StackSize));
+            Assert.Equal(15, ExpeditionLocker.AvailableCurrency(player, artifactType.Hash));
 
-            // Ctrl+Right-Click (MoveAllOfType) moves all stacks of that artifact into Expedition Locker (row 69).
+            // Ctrl+Right-Click (MoveAllOfType) deposits all stacks of that artifact into ExpeditionArtifacts balance.
             var art2 = items.Add(PlayerInventories.MainInventory, 0, 0, ItemCatalog.Create(artifactType) with { StackSize = 10 })!;
             var art3 = items.Add(PlayerInventories.MainInventory, 0, 1, ItemCatalog.Create(artifactType) with { StackSize = 5 })!;
             await Game.MoveToAffinityTab(player, new(art2.Id, InstanceStash.MoveAllOfType, 0, 0, [(InstanceStash.LockerTabIndex, InstanceStash.ExpeditionLockerAffinity)]), "");
             wire.Drain();
             Assert.DoesNotContain(items.Items(PlayerInventories.MainInventory), i => i.Id == art2.Id || i.Id == art3.Id);
-            Assert.Equal(30, items.Items(ExpeditionLocker.LockerRow).Where(i => i.Item.TypeHash == artifactType.Hash).Sum(i => (int)i.Item.StackSize));
+            Assert.Equal(30, ExpeditionLocker.AvailableCurrency(player, artifactType.Hash));
 
             // Ctrl+click a Sentinel Drone -> SentinelStorage1 (row 73) in its matching layout region.
             var sentinelType = catalog.All.First(t => t.Class == "SentinelDrone" && t.Id.Contains("SentinelA", StringComparison.OrdinalIgnoreCase));
