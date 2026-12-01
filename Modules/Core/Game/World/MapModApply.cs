@@ -199,7 +199,8 @@ public static partial class Game
             chanceFactor *= mods.QuantityFactor;
         }
         int voidstones = tier > 0 ? System.Numerics.BitOperations.PopCount((uint)SocketedVoidstoneMask(player)) : 0;
-        int upgrade = mods?.Get(Stat.MapTierBonusPermillage) ?? 0;
+        // Official PoE: Each completed Atlas bonus objective grants +1% (+10 permillage) chance for dropped maps to be +1 tier higher.
+        int upgrade = (mods?.Get(Stat.MapTierBonusPermillage) ?? 0) + (tier > 0 ? AtlasBonusCompletedCount(player) * 10 : 0);
         // Official PoE: Map drop rarity is governed by Atlas map_dropped_maps_rarity_+% (NOT Player IIR).
         int mapRarity = mods?.Get(Stat.MapDroppedMapsRarityPlusPct) ?? 0;
         int uniqueMapPermillage = mods?.Get(Stat.MapDroppedMapAsRandomUniqueMapPermilliage) ?? 0;
@@ -230,10 +231,15 @@ public static partial class Game
         int tier = mapTier > 0 ? mapTier : map?.Area.Tier ?? 0;
         double penalty = double.IsFinite(dropPenalty) ? Math.Clamp(dropPenalty, 0.0, 1.0) : 1.0;
 
-        if (rarity == MonsterRarity.Magic && mods.PacksDropCards > 0
-            && (penalty >= 1.0 || rng.NextDouble() < penalty)
-            && drops.Card(rng, monsterLevel, cardArea, tier, weights, ctx) is { } packCard)
-            yield return packCard;
+        if (rarity == MonsterRarity.Magic && mods.PacksDropCards > 0)
+        {
+            // Divination Scarab of Plenty adds PacksDropCards magic packs with +1000% divination card drop chance
+            // (~10x base card chance across their share of the map's magic packs, rather than 100% of every magic mob).
+            double packShare = mods.PacksDropCards / (12.0 + mods.PacksDropCards);
+            double plentyChance = Math.Min(1.0, Math.Clamp(SystemSettings.Default.Get("drop_card_chance_pct"), 0, 100) / 100.0 * 10.0 * packShare * penalty);
+            if (plentyChance > 0 && rng.NextDouble() < plentyChance && drops.Card(rng, monsterLevel, cardArea, tier, weights, ctx) is { } packCard)
+                yield return packCard;
+        }
         double card = MapDropFactor(mods, Stat.MapDivinationCardDropChancePlusPct, Stat.MapDivinationCardDropChancePlusPctFinalFromQuality,
             Stat.MapDivinationCardDropChancePlusPctFinalFromFaridunWish);
         if (card > 1 && MapDropExtra("drop_card_chance_pct", (card - 1) * penalty, rng)
@@ -244,7 +250,8 @@ public static partial class Game
         if (scarab > 1 && MapDropExtra("drop_scarab_chance_pct", (scarab - 1) * MapScarabQuantity(mods), rng)
             && MapScarab(drops, rng, monsterLevel, mods, weights, ctx) is { } extraScarab)
             yield return extraScarab;
-        double currency = MapDropFactor(mods, Stat.MapCurrencyDropChancePlusPctFinalFromUberMod);
+        double currency = MapDropFactor(mods, Stat.MapCurrencyDropChancePlusPctFinalFromUberMod,
+            Stat.MapUnscaledCurrencyDropChancePlusPctFinalFromUberMod);
         if (currency > 1 && (weights is null || weights.Currency > 0))
         {
             double expected = CurrencyDropExpected(rarity) * (currency - 1) * penalty;

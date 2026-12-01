@@ -571,9 +571,9 @@ public static class CampaignChests
         int level = Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
         int charLevel = player.Pools.Level;
         string areaId = player.Layout.Id;
-        var mapMods = MapModsOf(player);
-        int areaIir = mapMods?.Rarity ?? 0;
-        double areaIiq = mapMods?.QuantityFactor ?? 1;
+        var loot = LootModifiersOf(player, areaLevel: level);
+        int areaIir = loot.ContainerIncreasedRarityPct();
+        double areaIiq = loot.ContainerQuantityFactor();
         var rules = LeagueFor(player).Rules;
         double chestQty = areaIiq * Math.Max(0, rules.ItemDropMultiplier);
         double chestRar = Math.Max(0, rules.EquipmentRarityMultiplier);

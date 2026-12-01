@@ -217,85 +217,35 @@ public static partial class Game
             : [];
     }
 
-    public static int IncreasedItemRarity(Player player, SpawnedMonster? monster = null)
-    {
-        var stats = PlayerStatValues(player);
-        int Get(uint key) => stats.GetValueOrDefault(key);
-        int rawPlayerIir = ActorScale.Saturate((long)Get(Stat.BaseItemFoundRarityPlusPct) + Get(Stat.ItemFoundRarityPlusPct)
-            + (monster?.Rarity == MonsterRarity.Magic ? Get(Stat.MagicMonsterDroppedItemRarityPlusPct) : 0)
-            + (monster?.Rarity == MonsterRarity.Unique ? Get(Stat.UniqueMonsterDroppedItemRarityPlusPct) : 0));
-        if (monster is not null)
-        {
-            double at = ProjectileWorldTime(player);
-            bool shocked = monster.ShockedAtDeath ?? monster.Ailments.ShockedAtDeath(at);
-            bool frozen = monster.Ailments.Shattered || (monster.FrozenAtDeath ?? monster.Ailments.FrozenAtDeath(at));
-            rawPlayerIir = ActorScale.Saturate((long)rawPlayerIir
-                + (shocked ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenShocked) : 0)
-                + (frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozen) : 0)
-                + (shocked || frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozenOrShocked) : 0));
-        }
-        double effectivePlayerIir = ItemDrops.EffectivePlayerIir(rawPlayerIir)
-            + Math.Max(0, monster?.KilledWithItemRarityPct ?? 0);
-        double monsterIirFactor = 1.0;
-        if (monster is not null)
-        {
-            int rawMonsterIir = monster.Effects[Stat.MonsterDroppedItemRarityPlusPct];
-            int baseline = BaselineMonsterIir(monster.Rarity);
-            if (rawMonsterIir > baseline)
-            {
-                double extraPct = ((100.0 + rawMonsterIir) / (100.0 + baseline) - 1.0) * 100.0;
-                double effectiveBossPct = extraPct / (1.0 + extraPct / 450.0);
-                monsterIirFactor = 1.0 + effectiveBossPct / 100.0;
-            }
-            else if (rawMonsterIir < 0)
-                monsterIirFactor = Math.Max(0, 100.0 + rawMonsterIir) / 100.0;
-        }
-        int areaAndExtraIir = (MapModsOf(player)?.Rarity ?? 0)
-            + (monster?.Effects[Stat.BaseItemFoundRarityPlusPct] ?? 0)
-            + (monster?.Effects[Stat.FromLeagueItemRarityPlusPctPermyriad] ?? 0) / 100;
-        double totalFactor = Math.Max(0, 100.0 + effectivePlayerIir) / 100.0
-            * Math.Max(0, 100.0 + areaAndExtraIir) / 100.0
-            * monsterIirFactor;
-        return (int)Math.Round((totalFactor - 1.0) * 100.0);
-    }
+    public static int IncreasedItemRarity(Player player, SpawnedMonster? monster = null) =>
+        LootModifiersOf(player, monster).MonsterIncreasedRarityPct;
 
     // The player's increased quantity of items found (gear, passives) as a multiplier of the kill's item rolls
     // (ItemDrops.Roll). Player IIQ uses PoE diminishing returns; innate monster/boss quantity above the
     // baseline rarity tier (MonsterDroppedItemQuantityPlusPct) scales relative to the baseline without double-counting.
-    public static double ItemQuantityFactor(Player player, SpawnedMonster? monster = null)
+    public static double ItemQuantityFactor(Player player, SpawnedMonster? monster = null) =>
+        LootModifiersOf(player, monster).MonsterQuantityFactor;
+
+    /// <summary>Builds the separated 4-bucket <see cref="LootModifiers"/> snapshot (Player, Area, Party, Monster,
+    /// Over-level Penalty) for <paramref name="player"/> and optional <paramref name="monster"/>.</summary>
+    public static LootModifiers LootModifiersOf(Player player, SpawnedMonster? monster = null, int? areaLevel = null,
+        (int X, int Y)? killAt = null)
     {
         var stats = PlayerStatValues(player);
         int Get(uint key) => stats.GetValueOrDefault(key);
         bool frozen = monster is not null
             && (monster.Ailments.Shattered || (monster.FrozenAtDeath ?? monster.Ailments.FrozenAtDeath(ProjectileWorldTime(player))));
+        bool shocked = monster is not null
+            && (monster.ShockedAtDeath ?? monster.Ailments.ShockedAtDeath(ProjectileWorldTime(player)));
         int rawPlayerIiq = ActorScale.Saturate((long)Get(Stat.BaseItemFoundQuantityPlusPct) + Get(Stat.ItemFoundQuantityPlusPct)
             + (monster?.Rarity == MonsterRarity.Normal ? Get(Stat.NormalMonsterDroppedItemQuantityPlusPct) : 0)
             + (frozen ? Get(Stat.KilledMonsterDroppedItemQuantityPlusPctWhenFrozen) : 0));
-        double playerValue = Math.Max(0, 1.0 + ItemDrops.EffectivePlayerIiq(rawPlayerIiq));
-        double monsterIiqFactor = 1.0;
-        if (monster is not null)
-        {
-            int rawMonsterIiq = monster.Effects[Stat.MonsterDroppedItemQuantityPlusPct];
-            int baseline = BaselineMonsterIiq(monster.Rarity);
-            if (rawMonsterIiq > baseline)
-                monsterIiqFactor = (100.0 + rawMonsterIiq) / (100.0 + baseline);
-            else if (rawMonsterIiq < 0)
-                monsterIiqFactor = Math.Max(0, 100.0 + rawMonsterIiq) / 100.0;
-        }
-        return playerValue * (1 + Math.Max(0, monster?.KilledWithItemQuantityPct ?? 0) / 100.0)
-            * Math.Max(0, 1 + (monster?.Effects[Stat.BaseItemFoundQuantityPlusPct] ?? 0) / 100.0)
-            * Math.Max(0, 1 + (monster?.Effects[MapSulphite.EnragedQuantity] ?? 0) / 10000.0)
-            * monsterIiqFactor
-            * (MapModsOf(player)?.QuantityFactor ?? 1);
-    }
-
-    /// <summary>Builds the separated 4-bucket <see cref="LootModifiers"/> snapshot (Player, Area, Party, Monster,
-    /// Over-level Penalty) for <paramref name="player"/> and optional <paramref name="monster"/>.</summary>
-    public static LootModifiers LootModifiersOf(Player player, SpawnedMonster? monster = null, int? areaLevel = null)
-    {
-        var stats = PlayerStatValues(player);
-        int rawPlayerIiq = stats.GetValueOrDefault(Stat.BaseItemFoundQuantityPlusPct) + stats.GetValueOrDefault(Stat.ItemFoundQuantityPlusPct);
-        int rawPlayerIir = stats.GetValueOrDefault(Stat.BaseItemFoundRarityPlusPct) + stats.GetValueOrDefault(Stat.ItemFoundRarityPlusPct);
+        int rawPlayerIir = ActorScale.Saturate((long)Get(Stat.BaseItemFoundRarityPlusPct) + Get(Stat.ItemFoundRarityPlusPct)
+            + (monster?.Rarity == MonsterRarity.Magic ? Get(Stat.MagicMonsterDroppedItemRarityPlusPct) : 0)
+            + (monster?.Rarity == MonsterRarity.Unique ? Get(Stat.UniqueMonsterDroppedItemRarityPlusPct) : 0)
+            + (shocked ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenShocked) : 0)
+            + (frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozen) : 0)
+            + (shocked || frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozenOrShocked) : 0));
         int skillIiq = Math.Max(0, monster?.KilledWithItemQuantityPct ?? 0);
         int skillIir = Math.Max(0, monster?.KilledWithItemRarityPct ?? 0);
 
@@ -345,7 +295,7 @@ public static partial class Game
             AreaIiqPct: areaIiq,
             AreaIirPct: areaIir,
             MapDroppedMapsRarityPct: mapDroppedMapsRarity,
-            PartyQuantityFactor: PartyQuantityFactor(player),
+            PartyQuantityFactor: PartyQuantityFactor(player, killAt),
             MonsterIiqFactor: monsterIiq,
             MonsterIirFactor: monsterIir,
             OverlevelPenalty: penalty);

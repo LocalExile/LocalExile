@@ -314,24 +314,35 @@ public static partial class Game
     }
 
     /// <summary>The allocated Atlas passives' composed stats of the active preset (applying Small node effect scaling,
-    /// Wandering Path / Grand Design notable/small suppression, and per-notable pack size).</summary>
+    /// Wandering Path / Grand Design notable/small suppression, per-notable pack size, and HardMode tree selection).</summary>
     public static Dictionary<uint, int> AtlasStats(Player player)
     {
         int preset = AtlasActivePreset(player);
         if (preset < 0 || preset >= player.Character.AtlasPassives.Length) return [];
         var allocated = player.Character.AtlasPassives[preset];
         if (allocated.Count == 0) return [];
+        var catalog = LeagueFor(player).HardMode ? HardModeAtlasPassives : AtlasPassiveNodes;
         List<AtlasPassives.Node> nodes = new(allocated.Count);
         foreach (ushort graphId in allocated)
-            if (AtlasPassiveNodes.Find(graphId) is { } node)
+            if (catalog.Find(graphId) is { } node)
                 nodes.Add(node);
         return global::AtlasStats.Compose(nodes);
     }
 
+    /// <summary>Number of completed Atlas bonus objectives on this account/league stash (each grants +1% = +10
+    /// permillage chance for dropped maps to drop 1 tier higher).</summary>
+    public static int AtlasBonusCompletedCount(Player player) =>
+        PersonalStashOf(player).ModuleData("atlas.bonusCompleted") is { Length: > 0 } raw
+            ? raw.Split(',', StringSplitOptions.RemoveEmptyEntries).Length
+            : 0;
+
     /// <summary>The stats of the area the player is in that league mechanics read: a map's own (its affixes, scarabs and
-    /// fragments) and, in a map, the Atlas passives'. Empty outside a map.</summary>
+    /// fragments) and, in a map, the Atlas passives'. Uses <see cref="InstanceState.KeptAreaStats"/> directly when
+    /// populated so Atlas passives are never double-counted on top of composed map area stats.</summary>
     public static Dictionary<uint, int> AreaLeagueStats(Player player)
     {
+        if (MapRunOf(player) is not null && player.Instance?.KeptAreaStats is { Count: > 0 } kept)
+            return new Dictionary<uint, int>(kept);
         Dictionary<uint, int> stats = [];
         if (MapModsOf(player) is { } mods)
             foreach (var (name, value) in mods.Stats) stats[name] = stats.GetValueOrDefault(name) + value;

@@ -26,14 +26,15 @@ public readonly record struct LootModifiers(
 {
     public static LootModifiers Neutral { get; } = new(0, 0, 0, 0, 0, 0, 0, 1.0, 1.0, 1.0, 1.0);
 
-    /// <summary>Player IIQ multiplier after PoE diminishing returns, multiplied by on-kill skill IIQ (e.g. Item Quantity Support).</summary>
+    /// <summary>Player IIQ multiplier after PoE diminishing returns. On-kill skill IIQ (Item Quantity Support) adds to
+    /// player gear IIQ before diminishing returns, matching retail PoE.</summary>
     public double PlayerQuantityFactor =>
-        Math.Max(0.0, 1.0 + ItemDrops.EffectivePlayerIiq(RawPlayerIiqPct))
-        * (1.0 + Math.Max(0, SkillKillIiqPct) / 100.0);
+        Math.Max(0.0, 1.0 + ItemDrops.EffectivePlayerIiq(RawPlayerIiqPct + Math.Max(0, SkillKillIiqPct)));
 
-    /// <summary>Effective player IIR percentage after PoE diminishing returns plus on-kill skill IIR (e.g. Item Rarity Support).</summary>
+    /// <summary>Effective player IIR percentage after PoE diminishing returns. On-kill skill IIR (Item Rarity Support)
+    /// adds to player gear IIR before diminishing returns, matching retail PoE.</summary>
     public double EffectivePlayerIirPct =>
-        ItemDrops.EffectivePlayerIir(RawPlayerIirPct) + Math.Max(0, SkillKillIirPct);
+        ItemDrops.EffectivePlayerIir(RawPlayerIirPct + Math.Max(0, SkillKillIirPct));
 
     /// <summary>Area IIQ multiplier (linear; no diminishing returns).</summary>
     public double AreaQuantityFactor => Math.Max(0.0, 100.0 + AreaIiqPct) / 100.0;

@@ -224,10 +224,31 @@ public static partial class Game
         return (atlas, families, preset);
     }
 
+    // Stats flagged IsScalable = 0 in client.db Stats (e.g. map_spawn_two_bosses, map_unscaled_*) must never be scaled
+    // by Atlas explicit map modifier effect.
+    static readonly HashSet<uint> UnscalableMapStats = LoadUnscalableMapStats();
+
+    static HashSet<uint> LoadUnscalableMapStats()
+    {
+        var set = new HashSet<uint>();
+        if (!ClientTables.Has("Stats")) return set;
+        foreach (var row in ClientTables.Table("Stats"))
+            if (!row.Bool("IsScalable") && row.TextOrNull("Id") is { Length: > 0 } id && Stats.Key(id) is uint key)
+                set.Add(key);
+        return set;
+    }
+
     static void AddMapModStats(MapMods mods, int effect, Action<uint, int> add)
     {
         foreach (var mod in mods.ExplicitMods)
-            foreach (var (id, value) in mod) if (value != 0) add(id, (int)Math.Clamp((long)value * (100L + effect) / 100, int.MinValue, int.MaxValue));
+            foreach (var (id, value) in mod)
+            {
+                if (value == 0) continue;
+                int scaled = effect != 0 && !UnscalableMapStats.Contains(id)
+                    ? (int)Math.Clamp((long)value * (100L + effect) / 100, int.MinValue, int.MaxValue)
+                    : value;
+                add(id, scaled);
+            }
         foreach (var (id, value) in mods.Implicit) if (value != 0) add(id, value);
         foreach (var (id, value) in mods.Fragments) if (value != 0) add(id, value);
         // Older modules construct a flat MapMods. Preserve their stats when there is no breakdown to compose.

@@ -35,15 +35,40 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
             RawPlayerIiqPct: 100, RawPlayerIirPct: 300, SkillKillIiqPct: 20, SkillKillIirPct: 40,
             AreaIiqPct: 0, AreaIirPct: 0, MapDroppedMapsRarityPct: 0,
             PartyQuantityFactor: 1.69, MonsterIiqFactor: 1.0, MonsterIirFactor: 1.0, OverlevelPenalty: 0.75);
-        // Player IIQ +100% -> DR 0.6667 (1.6667x) * 1.20 (skill) = 2.00x; never affects maps or containers.
-        Assert.InRange(mfOnly.PlayerQuantityFactor, 1.99, 2.01);
+        // Player IIQ +100% + Skill +20% = +120% folded before DR -> 1 + 120 / (100 + 0.8 * 120) = 1.6122x; never affects maps or containers.
+        Assert.InRange(mfOnly.PlayerQuantityFactor, 1.60, 1.62);
+        Assert.InRange(1.0 + ItemDrops.EffectivePlayerIiq(50), 1.35, 1.37);
+        Assert.InRange(1.0 + ItemDrops.EffectivePlayerIiq(200), 1.76, 1.78);
         Assert.Equal(1.0, mfOnly.MapDropQuantityFactor, precision: 6);
         Assert.Equal(0, mfOnly.MapDropIncreasedRarityPct);
         Assert.Equal(1.0, mfOnly.ContainerQuantityFactor(), precision: 6);
         Assert.Equal(0, mfOnly.ContainerIncreasedRarityPct());
         Assert.Equal(0.75, mfOnly.CurrencyAndCardPenalty, precision: 6);
-        // Player IIR +300% -> DR 300 / 1.75 = 171.43% + 40% skill = 211.43%.
-        Assert.InRange(mfOnly.EffectivePlayerIirPct, 211.0, 212.0);
+        // Player IIR +300% + Skill +40% = +340% folded before DR -> 340 / (1 + 0.0025 * 340) = 183.78%.
+        Assert.InRange(mfOnly.EffectivePlayerIirPct, 183.5, 184.2);
+
+        // Verify BaseItemTypes.IgnoreQuantBonus is parsed for Cartographer's Chisel & Orb of Horizons.
+        Assert.True(catalog.ById("Metadata/Items/Currency/CurrencyMapQuality")!.IgnoreQuantBonus);
+        Assert.True(catalog.ById("Metadata/Items/Currency/CurrencyRerollMapType")!.IgnoreQuantBonus);
+        Assert.False(catalog.ById("Metadata/Items/Currency/CurrencyRerollRare")!.IgnoreQuantBonus);
+
+        // Verify Map rarity tier offsets: Normal max +0, Magic/Rare max +1, Unique Boss max +2.
+        var normalT12 = drops.Map(79, MonsterRarity.Normal, 12, new Random(1), voidstones: 0, chanceFactor: 1000, tierUpgradePermillage: 2000)!;
+        var rareT12 = drops.Map(79, MonsterRarity.Rare, 12, new Random(1), voidstones: 0, chanceFactor: 1000, tierUpgradePermillage: 2000)!;
+        var bossT12 = drops.Map(79, MonsterRarity.Unique, 12, new Random(1), voidstones: 0, chanceFactor: 1000, tierUpgradePermillage: 2000)!;
+        Assert.Equal("Metadata/Items/Maps/MapKeyTier12", normalT12.Type.Id);
+        Assert.Equal("Metadata/Items/Maps/MapKeyTier13", rareT12.Type.Id);
+        Assert.Equal("Metadata/Items/Maps/MapKeyTier14", bossT12.Type.Id);
+
+        // Verify MapAreaStats does not scale Stats.IsScalable=0 explicit map mods (e.g. map_spawn_two_bosses).
+        var unscalableExplicit = new MapMods(new Dictionary<uint, int> { [Stat.MapSpawnTwoBosses] = 1, [Stat.MapItemDropQuantityPlusPct] = 50 })
+        {
+            ExplicitMods = [new Dictionary<uint, int> { [Stat.MapSpawnTwoBosses] = 1, [Stat.MapItemDropQuantityPlusPct] = 50 }],
+        };
+        var highEffectAtlas = new Dictionary<uint, int> { [Stat.MapModEffectPlusPctForNonUniqueMaps] = 100 };
+        var composedStats = Game.ComposeMapAreaStats(unscalableExplicit, 16, highEffectAtlas, new HashSet<string>(), 0);
+        Assert.Equal(1, composedStats[Stat.MapSpawnTwoBosses]);
+        Assert.Equal(100, composedStats[Stat.MapItemDropQuantityPlusPct]);
 
         var juicedMap = new LootModifiers(
             RawPlayerIiqPct: 50, RawPlayerIirPct: 100, SkillKillIiqPct: 0, SkillKillIirPct: 0,

@@ -92,9 +92,10 @@ public sealed class ItemDrops
         _ => new(0.0006, 0.02, 0.18),
     };
 
-    /// <summary>PoE-style diminishing returns for player increased item quantity (returns fractional bonus, e.g. 0.67 for +100%).</summary>
+    /// <summary>PoE-style diminishing returns for player increased item quantity (returns fractional bonus:
+    /// +50% → ~0.36, +100% → ~0.56, +200% → ~0.77, matching poewiki empirical player IIQ curve).</summary>
     public static double EffectivePlayerIiq(int rawIncreasedPct) =>
-        rawIncreasedPct <= 0 ? Math.Max(-100, rawIncreasedPct) / 100.0 : rawIncreasedPct / (100.0 + 0.5 * rawIncreasedPct);
+        rawIncreasedPct <= 0 ? Math.Max(-100, rawIncreasedPct) / 100.0 : rawIncreasedPct / (100.0 + 0.80 * rawIncreasedPct);
 
     /// <summary>PoE-style diminishing returns for player increased item rarity (returns effective percentage, e.g. 80 for +100%).</summary>
     public static double EffectivePlayerIir(int rawIncreasedPct) =>
@@ -846,8 +847,13 @@ public sealed class ItemDrops
     {
         var state = CurrentState();
         var ctx = NormalizeContext(context, DropSourceMask.MapCurrency, rarity);
-        if (rarity == MonsterRarity.Magic && mods.PacksDropCards > 0 && Card(rng, monsterLevel, factors: null, context: ctx) is { } packCard)
-            yield return packCard;
+        if (rarity == MonsterRarity.Magic && mods.PacksDropCards > 0)
+        {
+            double packShare = mods.PacksDropCards / (12.0 + mods.PacksDropCards);
+            double plentyChance = Math.Min(1.0, Math.Clamp(SystemSettings.Default.Get("drop_card_chance_pct"), 0, 100) / 100.0 * 10.0 * packShare);
+            if (plentyChance > 0 && rng.NextDouble() < plentyChance && Card(rng, monsterLevel, factors: null, context: ctx) is { } packCard)
+                yield return packCard;
+        }
         if (mods.CardDropChance > 0 && rng.Next(100) < Math.Clamp(mods.CardDropChance, 0, 80) && Card(rng, monsterLevel, factors: null, context: ctx) is { } card)
             yield return card;
         if (mods.ScarabDropChance > 0 && rng.Next(100) < Math.Clamp(mods.ScarabDropChance, 0, 80) && Scarab(rng, monsterLevel, mods, factors: null, context: ctx) is { } scarab)
@@ -959,7 +965,7 @@ public sealed class ItemDrops
             int times = whole + ((quantity < 1 || part > 0) && rng.NextDouble() < part ? 1 : 0);
             for (int r = 0; r < times; r++)
                 if (RollOne(state, monsterLevel, itemLevel, chances, rng, in ctx, inMap: mapTier > 0, dropPenalty: dropPenalty,
-                    weights: weights, equipmentLevelBonus: equipmentLevelBonus, mods: mods) is { } d)
+                    weights: weights, equipmentLevelBonus: equipmentLevelBonus, mods: mods, quantityScale: quantity) is { } d)
                     drops.Add(d);
         }
         if (mapTier > 0)
@@ -1594,23 +1600,31 @@ public sealed class ItemDrops
         chance = Math.Min(1, chance * SystemSettings.Default.DropMultiplier("maps") * Math.Max(0, chanceFactor));
         if (chance <= 0 || rng.NextDouble() >= chance) return null;
         int stones = Math.Clamp(voidstones, 0, 4);
-        int tier = Math.Clamp(mapTier > 0 ? mapTier : 1, 1, 16);
+        int baseTier = Math.Clamp(mapTier > 0 ? mapTier : 1, 1, 16);
+        int maxRarityGain = monster switch
+        {
+            MonsterRarity.Unique => 2,
+            MonsterRarity.Magic or MonsterRarity.Rare => 1,
+            _ => 0,
+        };
+        int maxTier = Math.Min(16, baseTier + maxRarityGain);
+        int tier = baseTier;
         int stoneUpgrade = elevatedRegion is bool elevated ? (elevated ? 1000 : 0) : stones * 250;
         int totalUpgrade = Math.Max(0, tierUpgradePermillage) + stoneUpgrade;
-        if (totalUpgrade > 0 && mapTier > 0 && tier < 16)
+        if (totalUpgrade > 0 && mapTier > 0 && tier < maxTier)
         {
             if (totalUpgrade <= 1000)
             {
                 if (rng.NextDouble() < totalUpgrade / 1000d)
-                    tier = Math.Min(16, tier + 1);
+                    tier = Math.Min(maxTier, tier + 1);
             }
             else
             {
                 int guaranteed = totalUpgrade / 1000;
                 int remainder = totalUpgrade % 1000;
-                tier = Math.Min(16, tier + guaranteed);
-                if (remainder > 0 && tier < 16 && rng.NextDouble() < remainder / 1000d)
-                    tier = Math.Min(16, tier + 1);
+                tier = Math.Min(maxTier, tier + guaranteed);
+                if (remainder > 0 && tier < maxTier && rng.NextDouble() < remainder / 1000d)
+                    tier = Math.Min(maxTier, tier + 1);
             }
         }
         // An explicit area region controls conversion; callers without area context retain their original roll.
@@ -1666,7 +1680,7 @@ public sealed class ItemDrops
     // One item: its kind, for equipment its slot and level-weighted base, then its rarity (stages 2 to 4).
     Drop? RollOne(PoolState state, int level, int itemLevel, Chances chances, Random rng, in DropContext context,
         bool inMap = false, double dropPenalty = 1.0, DropWeights? weights = null, int equipmentLevelBonus = 0,
-        MapMods? mods = null, Func<ItemCatalog.BaseType, bool>? acceptsUniqueBase = null)
+        MapMods? mods = null, Func<ItemCatalog.BaseType, bool>? acceptsUniqueBase = null, double quantityScale = 1.0)
     {
         var settings = SystemSettings.Default;
         double currencyWeight = settings.DropWeightCurrency * settings.DropMultiplier("currency") * (weights?.Currency ?? 1);
@@ -1696,6 +1710,9 @@ public sealed class ItemDrops
             if (dropPenalty < 1.0 && rng.NextDouble() >= dropPenalty) return null;
             if (PickCurrency(state, level, rng, weights, in context) is { } picked)
             {
+                // BaseItemTypes.IgnoreQuantBonus (Cartographer's Chisel, Orb of Horizons): ignore positive IIQ scaling.
+                if (picked.Type.IgnoreQuantBonus && quantityScale > 1.0 && rng.NextDouble() >= 1.0 / quantityScale)
+                    return null;
                 ushort stack = ClampStack(picked.Type, picked.StackSize);
                 if (mods is not null && picked.Type.MaxStack > 1)
                 {

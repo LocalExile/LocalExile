@@ -152,11 +152,11 @@ public static partial class Game
         var league = LeagueFor(player);
         var balance = league.Rules;
         var modded = GameEvents.RunDrops(player, ModMonster(m, at));
-        int iir = IncreasedItemRarity(player, m);
-        double iiq = ItemQuantityFactor(player, m);
+        int areaLevel = ServerLevels.AreaLevel(player.Layout.Id) is > 0 and var al ? al : m.Level;
+        var loot = LootModifiersOf(player, m, areaLevel, at);
+        int iir = loot.MonsterIncreasedRarityPct;
         bool noMaps = m.Effects[Stat.MonsterNoMapDrops] > 0
             || m.Rarity != MonsterRarity.Rare && m.Effects[Stat.MonsterNoMapDropsIfNotRare] > 0;
-        int areaLevel = ServerLevels.AreaLevel(player.Layout.Id) is > 0 and var al ? al : m.Level;
         var mapMods = MapModsOf(player);
         bool isBoss = m.Rarity == MonsterRarity.Unique && m.Variety is { } variety
             && (variety.BossHealthBar || BossMods.IsActBoss(variety) || BossMods.IsQuestBoss(variety)
@@ -205,14 +205,13 @@ public static partial class Game
             var map = MapRunOf(player);
             int mapTier = map?.Area.Tier ?? 0;
             string cardArea = map?.Area.DivinationCardArea ?? player.Layout.Id;
-            double partyFactor = PartyQuantityFactor(player);
-            double dropPenalty = ItemDrops.DropPenaltyMultiplier(player.Pools.Level, areaLevel);
+            double dropPenalty = loot.CurrencyAndCardPenalty;
             var killContext = DropContext.MonsterKill(m.Rarity, isBoss, m.Variety?.Id,
                 areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
             // Party bonus multiplies regular monster drops (Currency, Gold, Gems, Equipment, Uniques) — NEVER Map drops.
             drops.AddRange(DropsFor(player).Roll(
                 m.Level, m.Rarity, rng, iir,
-                balance.ItemDropMultiplier * (modded?.Quantity ?? 1) * iiq * partyFactor,
+                balance.ItemDropMultiplier * (modded?.Quantity ?? 1) * loot.MonsterQuantityWithPartyFactor,
                 balance.EquipmentRarityMultiplier * (modded?.Rarity ?? 1),
                 mapTier, mapMods, cardArea, MapScarabQuantity(mapMods),
                 characterLevel: player.Pools.Level,
@@ -227,12 +226,13 @@ public static partial class Game
             }
             // GoldAmountCore already applies the monster rarity multiplier (e.g. 15x Unique), so pass player+area IIR/IIQ
             // plus party quantity factor rather than monster/boss IIR/IIQ to avoid double-multiplying Act Boss gold stacks.
+            int goldIir = (int)Math.Round((Math.Max(0.0, 100.0 + loot.EffectivePlayerIirPct) / 100.0 * loot.AreaRarityFactor - 1.0) * 100.0);
             if (DropsFor(player).Gold(
                 m.Level, m.Rarity, rng,
                 balance.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier * (modded?.Gold ?? 1)
                     * Math.Max(0, 1 + lootStats.GetValueOrDefault(Stat.ItemFoundGoldPlusPct) / 100d),
-                increasedRarity: IncreasedItemRarity(player),
-                quantityFactor: ItemQuantityFactor(player) * partyFactor) is { } gold)
+                increasedRarity: goldIir,
+                quantityFactor: loot.PlayerQuantityFactor * loot.AreaQuantityFactor * loot.SafePartyFactor) is { } gold)
                 drops.Add(gold);
             if (RandomRolls.Chance(lootStats.GetValueOrDefault(Stat.AdditionalScrollOfWisdomDropChancePct), 100, rng)
                 && ItemsFor(player).Find("Metadata/Items/Currency/CurrencyIdentification") is { Supported: true } wisdom)

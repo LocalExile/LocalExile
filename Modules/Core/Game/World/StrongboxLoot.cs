@@ -78,17 +78,18 @@ public static class StrongboxLoot
         level = Math.Clamp(level + Math.Max(0, boxStat("chest_dropped_item_level_+")), 1, 100);
         // Official PoE: Area/Map IIQ and IIR scale Strongboxes; Player IIQ/IIR NEVER apply to chests or strongboxes.
         // Party quantity applies to eligible strongboxes except Cartographer's (Map) and Diviner's (Card).
+        var boxLoot = LootModifiers.Neutral with { AreaIiqPct = stats.Quantity, AreaIirPct = stats.Rarity };
         double partyScale = box.Kind is Contents.Map or Contents.Card ? 1.0 : PartyQuantityFactor(player);
+        int boxIiqPct = Stat("map_strongbox_item_quantity_+%") + boxStat("chest_item_quantity_+%") + boxStat("chest_hidden_item_quantity_+%");
         double quantity = box.Items
-            * Math.Max(0, 100 + Stat("map_strongbox_item_quantity_+%") + boxStat("chest_item_quantity_+%") + boxStat("chest_hidden_item_quantity_+%")) / 100.0
-            * stats.QuantityFactor
+            * boxLoot.ContainerQuantityFactor(boxIiqPct)
             * partyScale
             * Math.Max(0, rules.ItemDropMultiplier);
         int count = Math.Max(1, (int)Math.Floor(quantity) + (rng.NextDouble() < quantity - Math.Floor(quantity) ? 1 : 0));
         // The box's "more rarity" on top of its hidden rarity, multiplied by Area/Map IIR (never Player IIR).
         double moreRarity = 1 + boxStat("chest_item_rarity_+%_final_from_mod") / 100.0;
-        double areaRarity = Math.Max(0, 100 + stats.Rarity) / 100.0;
-        int increasedRarity = (int)Math.Round((100 + boxStat("chest_hidden_item_rarity_+%") + boxStat("chest_item_rarity_+%")) * moreRarity * areaRarity) - 100;
+        int boxIirPct = (int)Math.Round((100 + boxStat("chest_hidden_item_rarity_+%") + boxStat("chest_item_rarity_+%")) * moreRarity) - 100;
+        int increasedRarity = boxLoot.ContainerIncreasedRarityPct(boxIirPct);
         var chances = ItemDrops.WithIncreasedRarity(ItemDrops.RarityChances(MonsterRarity.Rare), increasedRarity,
             rules.EquipmentRarityMultiplier * SystemSettings.Default.DropMultiplier("unique_rarity"));
         var result = new List<ItemDrops.Drop>();

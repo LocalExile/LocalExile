@@ -485,6 +485,10 @@ public sealed class ItemCatalog
         /// <summary>What makes this base a cluster jewel (its size, passive counts, enchantments and themes), or null.</summary>
         public ClusterJewels.Base? Cluster { get; init; }
 
+        /// <summary>BaseItemTypes IgnoreQuantBonus: items whose drop rate is unaffected by item quantity bonuses
+        /// (Cartographer's Chisel, Orb of Horizons, Atlas Idols).</summary>
+        public bool IgnoreQuantBonus { get; init; }
+
         /// <summary>Its ItemClasses row (-1 unknown): the worn item's weapon type the client checks skills against is this
         /// row + 1 (11-skills.md "Weapon restrictions").</summary>
         public int ClassRow { get; init; } = -1;
@@ -1308,6 +1312,7 @@ public sealed class ItemCatalog
                     Cluster = clusters.GetValueOrDefault(rows.Count),
                     GroundSize = r.IntOrNull("SizeOnGround") is int ground ? (byte)ground : (byte)1,
                     Quest = quest,
+                    IgnoreQuantBonus = r.BoolOrNull("IgnoreQuantBonus") == true,
                     ClassRow = r.IntOrNull("ItemClassesKey") is int cr ? cr : -1,
                     Unmodifiable = r.BoolOrNull("Unmodifiable") == true ||
                         r.IntOrNull("ItemClassesKey") is int uc &&
