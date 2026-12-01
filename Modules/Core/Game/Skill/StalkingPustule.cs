@@ -102,7 +102,7 @@ public static partial class Game
                 || MonsterAsleep(player, id) || Dist(monster.Walk.Position(now), centre) > radius
                 || !MonsterPresent(player, id, monster))
                 continue;
-            bool critical = criticalRoll.Roll(rng);
+            bool critical = RollCriticalStrike(player, 500, gem.Stats, attack: false, criticalRoll, playerStats);
             var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
                 packet.Roll(rng, hitRolls.DamageExtraRolls), critical: critical, attack: false, now, mods,
                 PenetrationAgainst(player, id, now, penetration),

@@ -150,11 +150,11 @@ public static partial class Game
         var weapon = hand == AttackHand.Off
             ? WeaponIn(player, ActiveOffHand(player)) ?? WeaponFor(player)
             : WeaponFor(player);
-        var baseDamage = weapon.Damage;
+        var baseDamage = weapon.HitDamage(playerStats);
         if (baseDamage.IsZero) return 0;
 
         int radius = SkillRadius(player, baseRadius, gem.Stats, spell: false, gem.Effect, playerStats);
-        var conversion = DamageStats.Conversion(combined, Stats, attack: weapon.Damage);
+        var conversion = DamageStats.Conversion(combined, Stats, attack: true);
         var modifiers = gem.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value)).ToList();
         var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
         var packet = PlayerHitDamage.Resolve(baseDamage, Get, conversion,
@@ -170,6 +170,7 @@ public static partial class Game
         var mods = HitResistMods(playerStats, gem.Stats);
         var penetration = Penetration.Of(playerStats, Stats, false, gem.Stats);
         var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
+        int critChance = Math.Max(0, playerStats.GetValueOrDefault(Stat.MainHandCriticalStrikeChance, 500));
         int hits = 0;
 
         foreach (var (id, monster) in player.Area.MonstersNear(centre, radius).ToArray())
@@ -179,7 +180,7 @@ public static partial class Game
                 || !MonsterPresent(player, id, monster))
                 continue;
 
-            bool critical = criticalRoll.Roll(rng);
+            bool critical = RollCriticalStrike(player, critChance, gem.Stats, attack: true, criticalRoll, playerStats);
             var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
                 packet.Roll(rng, hitRolls.DamageExtraRolls), critical: critical, attack: true, now, mods,
                 PenetrationAgainst(player, id, now, penetration),
