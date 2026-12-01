@@ -41,6 +41,14 @@ public static partial class Game
         "Metadata/Monsters/SummonedSkull/SpectralSummonedSkull", Stat.BaseNumberOfEssenceSpiritsAllowed,
         Stat.NumberOfActiveEssenceSpirits, Targetable: false);
     static readonly SummonCatalog.Definition ItemSoulwrestPhantasm = PhantasmDefinition("TriggeredSummonGhostOnKill");
+    static readonly SummonCatalog.Definition ItemTauntingContraption = new("SummonTauntingContraption", "TauntingContraption",
+        "Metadata/Monsters/TauntingContraption/TauntingContraption", 0, 0) { LimitWithoutStat = 1 };
+    const string ArbalistFamily = "Arbalist";
+    static readonly SummonCatalog.Definition ItemArbalist = new("SummonArbalists", ArbalistFamily,
+        "Metadata/Monsters/LeagueExpedition/Arbalest/SummonedArbalest", Stat.BaseNumberOfArbalists, 0);
+    const string CeaselessFleshFamily = "CeaselessFlesh";
+    static readonly SummonCatalog.Definition ItemCeaselessFlesh = new("CeaselessFleshUnique", CeaselessFleshFamily,
+        "Metadata/Monsters/RaisedZombies/RestlessDeadPlayerSummoned", Stat.BaseNumberOfRestlessDeadAllowed, 0);
 
     static SummonCatalog.Definition? TriggeredItemMinion(WornGrantedSkills.Grant grant) => grant.ModId switch
     {
@@ -53,6 +61,10 @@ public static partial class Game
         var m when IsSoulwrestPhantasmMod(m) && grant.EffectId == ItemSoulwrestPhantasm.Id => ItemSoulwrestPhantasm,
         ("GrantsSummonVoidSpawnUnique__1" or "DivergentGrantsSummonVoidSpawnUnique__1")
             when grant.EffectId == ItemVoidSpawn.Id => ItemVoidSpawn,
+        _ when grant.EffectId == ItemTauntingContraption.Id => ItemTauntingContraption,
+        ("GrantsSummonArbalistsSkillUnique__1_" or "DivergentGrantsSummonArbalistsSkillUnique__1_")
+            when grant.EffectId == ItemArbalist.Id => ItemArbalist,
+        "CeaselessFleshGrantedSkillUnique__1" when grant.EffectId == ItemCeaselessFlesh.Id => ItemCeaselessFlesh,
         _ => null,
     };
 
@@ -147,6 +159,35 @@ public static partial class Game
 
     sealed record VoidSpawnIntervalState(WornGrantedSkills.Grant Grant, int Epoch, double Next);
     static readonly RuleTable<Player, VoidSpawnIntervalState> VoidSpawnTimers = new();
+    static readonly RuleTable<Player, VoidSpawnIntervalState> CeaselessFleshTimers = new();
+
+    // S-435: SummonTauntingContraption triggered on flask use.
+    internal static int TriggerTauntingContraptionOnFlaskUseLocked(Player player, double now)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PendingTransfer is not null
+            || player.Paused || player.PlayerLife == 0 || InTown(player))
+            return 0;
+
+        int triggered = 0;
+        var at = player.Walk.Position(now);
+        foreach (var row in GemSkillEffects(player))
+        {
+            var gem = SupportedSkill(player, row.Id);
+            if (!gem.RequirementsMet || gem.WornGrant is not { } grant
+                || TriggeredItemMinion(grant) != ItemTauntingContraption
+                || GemSkillInstanceDisabled(player, gem.Effect, row.Id, triggered: true) is not null)
+                continue;
+            int chance = GolemStat(gem.Stats, Stat.CastOnFlaskUsePct);
+            if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))
+                || !UseItemMinionCooldown(player, row.Id, gem, now))
+                continue;
+            WeaponMinionTriggers.GetOrCreateValue(player).Enqueue(new(row.Id, grant, ItemTauntingContraption,
+                NextToPlayer(player), player.ProjectileEpoch, CombatLifetime));
+            TauntLocked(player, at, 40, now, 3.0);
+            triggered++;
+        }
+        return triggered;
+    }
 
     static void QueueSoulwrestPhantasmLocked(Player player, SpawnedMonster corpse, double now)
     {
@@ -173,8 +214,12 @@ public static partial class Game
         TickItemWalkTriggersLocked(player, now);
         bool maySummonVoid = worn.Any(grant => TriggeredItemMinion(grant) == ItemVoidSpawn);
         bool maySummonSpectral = worn.Any(grant => TriggeredItemMinion(grant) == ItemSpectralSpirit);
-        if (!maySummonVoid && !maySummonSpectral && !VoidSpawnTimers.TryGetValue(player, out _)) return;
-        ItemMinionTrigger? voidSpawn;
+        bool maySummonArbalists = worn.Any(grant => TriggeredItemMinion(grant) == ItemArbalist);
+        bool maySummonCeaseless = worn.Any(grant => TriggeredItemMinion(grant) == ItemCeaselessFlesh);
+        if (!maySummonVoid && !maySummonSpectral && !maySummonArbalists && !maySummonCeaseless
+            && !VoidSpawnTimers.TryGetValue(player, out _) && !CeaselessFleshTimers.TryGetValue(player, out _))
+            return;
+        ItemMinionTrigger? voidSpawn, ceaselessSpawn;
         bool spectralSpirits;
         using (ProjectileMutation(player, advance: false))
         {
@@ -182,6 +227,7 @@ public static partial class Game
             if (player.PlayerLife == 0 || InTown(player))
             {
                 VoidSpawnTimers.Remove(player);
+                CeaselessFleshTimers.Remove(player);
                 return;
             }
             if (maySummonVoid)
@@ -191,9 +237,37 @@ public static partial class Game
                 VoidSpawnTimers.Remove(player);
                 voidSpawn = null;
             }
+            if (maySummonCeaseless)
+                ceaselessSpawn = AdvanceCeaselessFleshTimerLocked(player, now);
+            else
+            {
+                CeaselessFleshTimers.Remove(player);
+                ceaselessSpawn = null;
+            }
             spectralSpirits = maySummonSpectral && DarkMonarchAllows(SpectralSpiritFamily, StatSourceValues(player));
         }
         if (voidSpawn is not null) await FireItemMinionTrigger(player, voidSpawn, now);
+        if (ceaselessSpawn is not null) await FireItemMinionTrigger(player, ceaselessSpawn, now);
+        if (maySummonArbalists)
+        {
+            foreach (var row in GemSkillEffects(player))
+            {
+                ItemMinionTrigger trigger;
+                int limit, active;
+                using (ProjectileMutation(player, advance: false))
+                {
+                    if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return;
+                    var gem = SupportedSkill(player, row.Id);
+                    if (!gem.RequirementsMet || gem.WornGrant is not { } grant || TriggeredItemMinion(grant) != ItemArbalist) continue;
+                    limit = SummonLimit(player, ItemArbalist, gem);
+                    active = player.Summons.Fighters.Values.Count(fighter => fighter.Definition.Kind == ArbalistFamily
+                        && fighter.Source == row.Id && GolemCurrent(player, fighter) && !fighter.Monster.Dead && fighter.Monster.Life > 0);
+                    trigger = new(row.Id, grant, ItemArbalist, NextToPlayer(player), player.ProjectileEpoch, CombatLifetime);
+                }
+                for (int i = active; i < limit; i++)
+                    if (!await FireItemMinionTrigger(player, trigger, now)) break;
+            }
+        }
         if (!spectralSpirits) return;
         foreach (var row in GemSkillEffects(player))
         {
@@ -231,6 +305,26 @@ public static partial class Game
             return new(skill.Id, grant, ItemVoidSpawn, player.Walk.Position(now), player.ProjectileEpoch, CombatLifetime);
         }
         VoidSpawnTimers.Remove(player);
+        return null;
+    }
+
+    static ItemMinionTrigger? AdvanceCeaselessFleshTimerLocked(Player player, double now)
+    {
+        double interval = player.PlayerLife * 2 <= player.Pools.Life ? 2.0 : 4.0;
+        foreach (var skill in GemSkillEffects(player))
+        {
+            var gem = SupportedSkill(player, skill.Id);
+            if (!gem.RequirementsMet || gem.WornGrant is not { } grant || TriggeredItemMinion(grant) != ItemCeaselessFlesh) continue;
+            if (!CeaselessFleshTimers.TryGetValue(player, out var timer) || timer.Grant != grant || timer.Epoch != player.ProjectileEpoch)
+            {
+                CeaselessFleshTimers.AddOrUpdate(player, new(grant, player.ProjectileEpoch, now + interval));
+                return null;
+            }
+            if (now < timer.Next) return null;
+            CeaselessFleshTimers.AddOrUpdate(player, timer with { Next = now + interval });
+            return new(skill.Id, grant, ItemCeaselessFlesh, NextToPlayer(player), player.ProjectileEpoch, CombatLifetime);
+        }
+        CeaselessFleshTimers.Remove(player);
         return null;
     }
 

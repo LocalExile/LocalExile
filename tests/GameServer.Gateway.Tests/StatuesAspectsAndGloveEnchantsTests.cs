@@ -216,6 +216,31 @@ public class StatuesAspectsAndGloveEnchantsTests
         uint frontBefore = frontEnemy.Life;
         Assert.Equal(2, Game.TriggerItemElementalWhenHitLocked(player, tw + 1.2, frontEnemy.ObjectId));
         Assert.True(frontEnemy.Life < frontBefore);
+
+        // 5. Wave 5: S-365-worm-spawn (Squirming Terror), S-435 (Taunting Contraption), S-437 (Arbalists), S-441 (Ceaseless Flesh).
+        foreach (var it in items.Items(PlayerInventories.Ring1).ToArray()) items.Remove(PlayerInventories.Ring1, it.Id);
+        foreach (var it in items.Items(PlayerInventories.Ring2).ToArray()) items.Remove(PlayerInventories.Ring2, it.Id);
+        foreach (var it in items.Items(PlayerInventories.Belt).ToArray()) items.Remove(PlayerInventories.Belt, it.Id);
+        items.Add(PlayerInventories.Ring1, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Rings/Ring1",
+            "SummonWrithingWormEveryXMsUnique__1"));
+        items.Add(PlayerInventories.Ring2, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Rings/Ring1",
+            "SummonWrithingWormEveryXMsUnique__1"));
+        Assert.Equal(2, Game.SquirmingTerrorWormCount(player));
+
+        items.Add(PlayerInventories.Belt, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Belts/Belt1",
+            "SummonTauntingContraptionOnFlaskUseImplicitE1",
+            "GrantsSummonArbalistsSkillUnique__1_",
+            "CeaselessFleshGrantedSkillUnique__1"));
+        var w5Worn = Game.WornGrantedSkillsOf(player).Select(g => g.EffectId).ToHashSet();
+        Assert.Contains("SummonTauntingContraption", w5Worn);
+        Assert.Contains("SummonArbalists", w5Worn);
+        Assert.Contains("CeaselessFleshUnique", w5Worn);
+        Assert.Equal(1, Game.TriggerTauntingContraptionOnFlaskUseLocked(player, tw + 2.0));
+        // Cooldown prevents immediate second trigger on the next flask use.
+        Assert.Equal(0, Game.TriggerTauntingContraptionOnFlaskUseLocked(player, tw + 2.1));
     }
 
     [Fact]
