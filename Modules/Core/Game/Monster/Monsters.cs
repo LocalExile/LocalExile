@@ -778,7 +778,7 @@ public static partial class Game
         // An extra-only kit (the essence spells on a monster with no kit of its own) starts with the monster's own attack:
         // BossKits.Choose replaces the attack with a kit entry on every pass, so without that entry the essence rare lost
         // its melee and only ever cast the kit's cooldown spells — or, given an instant summon, swung that at nothing.
-        if (kit.Count == 0 && extraKit is { Count: > 0 } && skill is not null)
+        if (kit.Count == 0 && !scripted && extraKit is { Count: > 0 } && skill is not null)
             kit = [new MonsterKitSkill(effect, attack with { SkillId = (ushort)0x4000 }, 0)];
         // A caller's extra specials (a summon's own usable kit, BossKits.SummonKit) append to the built kit.
         var combinedKit = BossKits.WithExtra(kit, extraKit);
@@ -3604,7 +3604,9 @@ public static partial class Game
         // Monster on-hit charge gains (of Frenzy, of Power, species charge-on-hit, of Enervation).
         MonsterChargesOnHitDealtLocked(player, id, m, spellHit, blocked, now, player.IncomingHitRandom);
         if (!blocked && a.GrantsFrenzyOnHit) GrantMonsterChargeLocked(player.Area, id, m, ChargeType.Frenzy, now);
-        if (!blocked) LeechFromMonsterHit(m, now, damage, attackHit ? physicalDamage : 0);
+        if (!blocked) LeechFromMonsterHit(m, now, damage, attackHit ? physicalDamage : 0,
+            physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage));
+        foreach (var received in GameEvents.HitReceived.For(player)) received(player, m, a, blocked);
         RecordIncomingHitLocked(player, now, spellHit, blocked, suppressed, lifeDamage, damage > 0, monsterCritical,
             projectile: projectile, attack: attackHit, attacker: m, fireDamage: Math.Clamp(fireDamage, 0, Math.Max(0, damage)));
         BarkskinOnEnemyHitLocked(player, attackHit, spellHit, now, stats);

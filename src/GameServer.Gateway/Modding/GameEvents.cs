@@ -206,6 +206,9 @@ public static class GameEvents
     /// (with the game seconds since the last), or null when it has none there. <see cref="InArea"/> and <see cref="Always"/> build one.</summary>
     public static readonly GameEvent<Func<Player, Func<Player, double, Task>?>> AreaTick = new();
 
+    /// <summary>Real-time decisions while an area's simulation clock is held. Gameplay time stays unchanged.</summary>
+    public static readonly GameEvent<Func<Player, Task>> PausedTick = new();
+
     /// <summary>An <see cref="AreaTick"/> whose work runs only in the area <paramref name="areaId"/>.</summary>
     public static Func<Player, Func<Player, double, Task>?> InArea(string areaId, Func<Player, Task> run) =>
         player => player.Layout.Id == areaId ? (c, _) => run(c) : null;
@@ -676,6 +679,8 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, IReadOnlyCollection<uint>>> RequirementExemptions = new();
     public static readonly GameEvent<Action<Player, Dictionary<uint, int>>> FinalStatsBuilding = new();
     public static readonly GameEvent<Func<Player, int, int>> IncomingDamage = new();
+    /// <summary>An admitted monster contact, including a blocked contact; avoided attacks do not raise it.</summary>
+    public static readonly GameEvent<Action<Player, SpawnedMonster, MonsterAttack, bool>> HitReceived = new();
     /// <summary>False suppresses drops, ground publication and automatic gold collection.</summary>
     public static readonly GameEvent<Func<Player, bool>> LootAllowed = new();
     /// <summary>True when an optional system handled closing the native reward dialogue.</summary>
