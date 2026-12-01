@@ -26,13 +26,23 @@ public sealed class NightgripAddedChaosTests
         var attack = DamageStats.RawAdded(DamagePacket.Empty, Get, spell: false);
         Assert.Equal(new DamageRange(45, 45), attack[DamageType.Chaos]);
 
+        // Native 3.29.3c FUN_14260d8d0 / FUN_14260eb30 rounds half away from zero to an integer before effectiveness.
+        stats[Stat.Ward] = 454;
+        Assert.Equal(45, DamageStats.WardAddedChaos(Get), 9);
+        stats[Stat.Ward] = 455;
+        Assert.Equal(46, DamageStats.WardAddedChaos(Get), 9);
         var spell = DamageStats.RawAdded(DamagePacket.Empty, Get, spell: true, effectiveness: 1.5);
-        Assert.Equal(67.5, spell[DamageType.Chaos].Min, 9);
-        Assert.Equal(67.5, spell[DamageType.Chaos].Max, 9);
+        Assert.Equal(69, spell[DamageType.Chaos].Min, 9);
+        Assert.Equal(69, spell[DamageType.Chaos].Max, 9);
 
         stats[Stat.Ward] = 0;
         Assert.Equal(0, DamageStats.WardAddedChaos(Get), 9);
         Assert.Equal(new DamageRange(0, 0), DamageStats.RawAdded(DamagePacket.Empty, Get, spell: true)[DamageType.Chaos]);
+
+        // Without Nightgrip, WardAddedChaos must not read Stat.Ward so non-Nightgrip builds avoid spurious Ward subscriptions.
+        bool readWard = false;
+        Assert.Equal(0, DamageStats.WardAddedChaos(k => { if (k == Stat.Ward) readWard = true; return 0; }), 9);
+        Assert.False(readWard);
     }
 
     static void Nightgrip_grants_added_chaos_from_maximum_ward_across_panel_attacks_and_spells()
@@ -63,7 +73,7 @@ public sealed class NightgripAddedChaosTests
         Assert.Equal((int)ward, stats[Stat.Ward]);
         int pct = stats[Stat.GlobalAddedChaosDamagePctOfWard];
         Assert.Equal(10, pct);
-        double expectedChaos = ward * (pct / 100.0);
+        double expectedChaos = ((long)ward * pct + 50) / 100;
 
         Assert.Equal((int)Math.Floor(expectedChaos), stats[Stat.MainHandMinimumChaosDamage]);
         Assert.Equal((int)Math.Floor(expectedChaos), stats[Stat.MainHandMaximumChaosDamage]);

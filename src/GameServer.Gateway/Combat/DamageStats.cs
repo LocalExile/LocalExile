@@ -120,10 +120,11 @@ public static class DamageStats
         get(Stat.MaximumLife) is > 0 and var life
             ? life * (get(Stat.AddedFireDamageToAttacksEqualToPctMaximumLife) / 100.0) : 0;
 
-    /// <summary>Nightgrip's global added chaos damage equal to % of maximum Ward, shared by attacks and spells.</summary>
+    /// <summary>Nightgrip's global added chaos damage equal to % of maximum Ward, shared by attacks and spells.
+    /// Native 3.29.3c FUN_14260d8d0 / FUN_14260eb30 rounds half away from zero to an integer before effectiveness.</summary>
     public static double WardAddedChaos(Func<uint, int> get) =>
-        get(Stat.Ward) is > 0 and var ward && get(Stat.GlobalAddedChaosDamagePctOfWard) is > 0 and var pct
-            ? ward * (pct / 100.0) : 0;
+        get(Stat.GlobalAddedChaosDamagePctOfWard) is > 0 and var pct && get(Stat.Ward) is > 0 and var ward
+            ? ((long)ward * pct + 50) / 100 : 0;
 
     /// <summary>Global "Adds X to Y Damage to Attacks per N Attribute": the minimum and maximum stats, the final
     /// attribute and the size of one group. The groups are read from the client's stat descriptions, not from the stat
