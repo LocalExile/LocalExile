@@ -90,7 +90,7 @@ public static partial class Game
                 || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))))];
     }
 
-    public static bool IsDashEffect(string? effectId) => effectId is "Dash" or "DashHardMode" or "DashArborix" or "DashRoyale";
+    public static bool IsDashEffect(string? effectId) => effectId is "Dash" or "DashHardMode" or "DashArborix" or "DashArborixHardMode" or "DashRoyale";
 
     const string QuickstepEffect = "QuickstepHardMode";
 
