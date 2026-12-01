@@ -291,12 +291,19 @@ public sealed class ScarabEncounterTests
             Assert.Equal(terrorGuards, MapScarabBosses.Guards(terrors.Player, [.. plan.Select(p => (p.X, p.Y))], []));
             var guardPlan = terrorGuards[0];
             var guardVariety = Game.Monsters.Find(guardPlan.Variety.ToString())!;
+            var baselineInstance = new InstanceState();
+            baselineInstance.OpenedWith(new("TerrorsBaseline", new(layout.Hash, area.Id, "Strand", 3) { Level = 70 }, MapMods.None));
+            await using var baselineWire = await Wire.Open(baselineInstance, layout, seed);
+            uint baselineId = await Game.SpawnMonster(baselineWire.Player, guardVariety, 70, guardPlan.Rarity,
+                guardPlan.X, guardPlan.Y, unrisen: false);
+            var baseline = baselineWire.Player.Area.Monsters[baselineId].Mods.Effects;
             uint bossId = await Game.SpawnMonster(terrors.Player, guardVariety, 70, guardPlan.Rarity, guardPlan.X, guardPlan.Y, unrisen: false);
             var boss = terrors.Player.Area.Monsters[bossId];
-            Assert.Equal(40, boss.Mods.Effects[Stat.MaximumLifePlusPct]);
-            Assert.Equal(30, boss.Mods.Effects[Stat.DamagePlusPct]);
-            Assert.Equal(20, boss.Mods.Effects[Stat.AttackSpeedPlusPct]);
-            Assert.Equal(20, boss.Mods.Effects[Stat.BaseCastSpeedPlusPct]);
+            Assert.Equal(baseline[Stat.MaximumLifePlusPct] + 40, boss.Mods.Effects[Stat.MaximumLifePlusPct]);
+            Assert.Equal(baseline[Stat.DamagePlusPct] + 30, boss.Mods.Effects[Stat.DamagePlusPct]);
+            Assert.Equal(baseline[Stat.AttackSpeedPlusPct] + 20, boss.Mods.Effects[Stat.AttackSpeedPlusPct]);
+            Assert.Equal(baseline[Stat.BaseCastSpeedPlusPct] + 20, boss.Mods.Effects[Stat.BaseCastSpeedPlusPct]);
+            PlayerInventories.Forget(baselineWire.Player.Character.Name!);
             PlayerInventories.Forget(terrors.Player.Character.Name!);
             PlayerInventories.Forget(essenceOwner.Player.Character.Name!);
             PlayerInventories.Forget(essencePeer.Player.Character.Name!);
