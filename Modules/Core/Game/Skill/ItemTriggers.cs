@@ -241,7 +241,8 @@ public static partial class Game
             int moonbender = local?.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXLightningWarpOnHitWithThisWeapon) ?? 0;
             int runesmith = local?.GetValueOrDefault(Stat.LocalWeaponTriggerSocketedFireSpellOnHitDisplayCooldown) ?? 0;
             int warding = swinging.Melee ? local?.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXCurseNovaOnHitWhileCursed) ?? 0 : 0;
-            if (mjolner <= 0 && moonbender <= 0 && runesmith <= 0 && warding <= 0
+            int fieryImpact = swinging.Melee ? local?.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXFieryImpactOnMeleeHitWithThisWeapon) ?? 0 : 0;
+            if (mjolner <= 0 && moonbender <= 0 && runesmith <= 0 && warding <= 0 && fieryImpact <= 0
                 || ItemsOf(player).Items(row).FirstOrDefault() is not { } host || IsInactive(player, host.Id))
                 return;
 
@@ -254,6 +255,18 @@ public static partial class Game
                     Add(new(Source([new(wardingSrc.Id, gem)]), chance, host.Id, "Elemental Warding",
                         0, CaptureGemSourceLifetimeLocked(player, wardingSrc), DirectEffect: ElementalWardingEffect,
                         Hand: row == PlayerInventories.Offhand1 ? AttackHand.Off : AttackHand.Main));
+            }
+            if (fieryImpact > 0 && PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active
+                    && source.WornGrant is { EffectId: FieryImpactEffect } grant && grant.Host == host.Id) is { } fierySrc)
+            {
+                int chance = local?.GetValueOrDefault(Stat.LocalUseSkillOnMeleeHitPct) ?? 0;
+                if (chance > 0)
+                {
+                    var gem = SupportedSkill(player, fierySrc.Id);
+                    Add(new(Source([new(fierySrc.Id, gem)]), chance, host.Id, "Fiery Impact",
+                        0, CaptureGemSourceLifetimeLocked(player, fierySrc), DirectEffect: FieryImpactEffect,
+                        Hand: row == PlayerInventories.Offhand1 ? AttackHand.Off : AttackHand.Main));
+                }
             }
 
             if (moonbender > 0 && PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active
@@ -287,6 +300,12 @@ public static partial class Game
             if (trigger.DirectEffect == ElementalWardingEffect)
             {
                 ReleaseElementalWardingLocked(player, session, source.Spells[0].Skill, trigger.Host, target.Walk.Position(at), at);
+                continue;
+            }
+            if (trigger.DirectEffect == FieryImpactEffect)
+            {
+                if (RandomRolls.Chance(trigger.Chance, 100, AreaRng(player)))
+                    ReleaseFieryImpactLocked(player, session, source.Spells[0].Skill, trigger.Host, trigger.Hand, target.Walk.Position(at), at);
                 continue;
             }
             if (!RandomRolls.Chance(trigger.Chance, 100, AreaRng(player))) continue;
