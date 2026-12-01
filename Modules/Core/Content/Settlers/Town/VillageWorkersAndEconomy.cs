@@ -491,6 +491,10 @@ public static class VillageWorkersAndEconomy
     /// Caller must hold <see cref="VillageTownState.Gate"/>.
     /// </summary>
     public static bool SimulateProductionLocked(VillageTownState state, double dtSeconds, SettlersSettings settings)
+        => SimulateProductionLocked(state, dtSeconds, settings, -1, 0);
+
+    internal static bool SimulateProductionLocked(VillageTownState state, double dtSeconds, SettlersSettings settings,
+        int depletedRow, uint depletedStock)
     {
         if (dtSeconds <= 0.0) return false;
         bool changed = false;
@@ -528,6 +532,9 @@ public static class VillageWorkersAndEconomy
 
             decimal totalWorkDec = (decimal)effectiveSpeed * (decimal)dtSeconds + state.ProductionProgress[prod.Row];
             long totalWork = totalWorkDec >= long.MaxValue ? long.MaxValue : (long)Math.Floor(totalWorkDec);
+            // The event selected this row's exact input boundary. Its quotient may round down in double/decimal
+            // conversion; finish only the stock present before the step, excluding newly mined feedstock.
+            if (prod.Row == depletedRow) totalWork = Math.Max(totalWork, (long)depletedStock * costPerItem);
             long produced = totalWork / costPerItem;
             uint newProgress = (uint)(totalWork % costPerItem);
 
