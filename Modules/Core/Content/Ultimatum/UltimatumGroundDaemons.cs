@@ -11,6 +11,7 @@ public sealed partial class UltimatumModule
     {
         public readonly ArenaHazards.Exposure Exposure = new();
         public readonly object Slow = new(), Recovery = new();
+        public ushort SlowRow, RecoveryRow;
     }
     readonly Dictionary<Player, GroundRecipient> groundRecipients = [];
     sealed record DaemonArea(double Radius, double Physical, double Chaos, int MinionDamagePct);
@@ -147,6 +148,7 @@ public sealed partial class UltimatumModule
                     .Select(b => b.PhysicalPerSecond).DefaultIfEmpty().Max() : 0, chaos = 0;
                 foreach (var (state, config, body) in affecting)
                 {
+                    if (config.Kind is not (UltimatumTables.DaemonKind.Cloud or UltimatumTables.DaemonKind.BloodRing or UltimatumTables.DaemonKind.Sand)) continue;
                     double distance = Distance(position, body.Walk.Position(now));
                     foreach (var area in DaemonAreas(p, state.Hash, config, live.Level))
                     {
@@ -171,17 +173,32 @@ public sealed partial class UltimatumModule
             var graveyard = affecting.Where(d => d.Config.Kind == UltimatumTables.DaemonKind.Graveyard
                 && Distance(at, d.Body.Walk.Position(now)) <= GraveyardRadius).OrderByDescending(d => d.Config.Rank).FirstOrDefault();
             if (sand.Config is not null || cloud.Config is not null || graveyard.Config is not null)
-                await HoldPlayerDebuff(peer, recipient.Slow, sand.Config is not null ? BuffRows.Find("quicksand_display_buff") : BuffRows.Find("hinder"),
+            {
+                ushort slowRow = sand.Config is not null ? BuffRows.Find("quicksand_display_buff") : BuffRows.Find("hinder");
+                if (recipient.SlowRow != 0 && recipient.SlowRow != slowRow) await ReleasePlayerDebuff(peer, recipient.Slow);
+                recipient.SlowRow = slowRow;
+                await HoldPlayerDebuff(peer, recipient.Slow, slowRow,
                     sand.Config is not null ? sand.State.Id : cloud.Config is not null ? cloud.State.Id : graveyard.State.Id,
                     new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = sand.Config is not null ? -38 : -30 });
-            else await ReleasePlayerDebuff(peer, recipient.Slow);
+            }
+            else { recipient.SlowRow = 0; await ReleasePlayerDebuff(peer, recipient.Slow); }
             if (graveyard.Config?.Rank == 4)
-                await HoldPlayerDebuff(peer, recipient.Recovery, BuffRows.Find("ultimatum_no_recovery_aura"), graveyard.State.Id,
+            {
+                ushort recoveryRow = BuffRows.Find("ultimatum_no_recovery_aura");
+                if (recipient.RecoveryRow != 0 && recipient.RecoveryRow != recoveryRow) await ReleasePlayerDebuff(peer, recipient.Recovery);
+                recipient.RecoveryRow = recoveryRow;
+                await HoldPlayerDebuff(peer, recipient.Recovery, recoveryRow, graveyard.State.Id,
                     new Dictionary<uint, int> { [Stat.CannotRecoverLife] = 1, [Stat.CannotRecoverEnergyShield] = 1 });
+            }
             else if (sand.Config?.Rank == 4)
-                await HoldPlayerDebuff(peer, recipient.Recovery, BuffRows.Find("quicksand_aura"), sand.State.Id,
+            {
+                ushort recoveryRow = BuffRows.Find("quicksand_aura");
+                if (recipient.RecoveryRow != 0 && recipient.RecoveryRow != recoveryRow) await ReleasePlayerDebuff(peer, recipient.Recovery);
+                recipient.RecoveryRow = recoveryRow;
+                await HoldPlayerDebuff(peer, recipient.Recovery, recoveryRow, sand.State.Id,
                     new Dictionary<uint, int> { [Stat.LifeRecoveryRatePlusPct] = -50 });
-            else await ReleasePlayerDebuff(peer, recipient.Recovery);
+            }
+            else { recipient.RecoveryRow = 0; await ReleasePlayerDebuff(peer, recipient.Recovery); }
             foreach (var minion in Minions(peer))
             {
                 var minionAt = minion.Monster.Walk.Position(now);

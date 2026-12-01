@@ -583,6 +583,7 @@ public sealed partial class UltimatumModule : IModule
             {
                 double seconds = live.LastTick < 0 ? 0 : Math.Max(0, now - live.LastTick);
                 live.LastTick = now;
+                int activeBefore = live.Party.Active.Count();
                 EnemyAuras(p, live, now);
                 EscalateMonsters(p, live, now);
                 await TickTrialmaster(p, live, now);
@@ -590,6 +591,7 @@ public sealed partial class UltimatumModule : IModule
                 live.Run.Objective?.Advance(seconds, Challengers(p, live).Select(peer => peer.Walk.Position(now)));
                 if (live.Run.Objective?.State.Kind == UltimatumObjective.Kind.Defense) await Defend(p, live, now);
                 await TickHazards(p, live, now);
+                if (live.Party.Active.Count() != activeBefore) changed = true;
                 if (!live.Party.Any) { await EndFight(p, live); changed = true; }
                 else if (live.Run.Objective?.Destroyed == true) { await EndFight(p, live, objectiveLost: true); changed = true; }
                 else if (live.Run.Ready) { await Finish(p, live); changed = true; }
@@ -699,7 +701,7 @@ public sealed partial class UltimatumModule : IModule
             // the tick then cleans up without clearing a hazard collection during its own enumeration.
             if (live.Run.Current is UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Building or UltimatumRun.Stage.Fighting
                 && live.Party.Fail(CharacterName(p)))
-            { Keep(p, live); _ = TrialResult(p, CharacterName(p), won: false); }
+            { ClearPlayerEffects(p); Keep(p, live); _ = TrialResult(p, CharacterName(p), won: false); }
             return;
         }
         if (!deferIfBusy) await live.Gate.WaitAsync();

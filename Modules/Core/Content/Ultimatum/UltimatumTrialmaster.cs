@@ -276,7 +276,7 @@ public sealed partial class UltimatumModule
         await live.Gate.WaitAsync();
         try
         {
-            if (live.Run.Current != UltimatumRun.Stage.Fighting || !live.Boss!.Zones!.Any(z => z.Id == zone.Id)) return true;
+            if (live.Run.Current != UltimatumRun.Stage.Fighting || live.Boss?.Zones?.Any(z => z.Id == zone.Id) != true) return true;
             live.Boss = live.Boss with { Zones = [.. live.Boss.Zones!.Where(z => z.Id != zone.Id)] }; Keep(p, live);
             var type = ItemsFor(p).Find(zone.Kind == "ChaosShrine" ? "Metadata/Items/Currency/CurrencyRerollRare" : "Metadata/Items/Currency/CurrencyCorrupt")!;
             var ground = new WorldItemObject(zone.X, zone.Y, ItemCatalog.Create(type));
