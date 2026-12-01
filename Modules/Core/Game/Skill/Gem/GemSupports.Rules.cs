@@ -83,6 +83,7 @@ public static partial class Game
                     or "SummonStoneGolem" or "Convocation" or BloodOfferingEffect or "EnduringCry" or "IntimidatingCry" or GuardianWeaponEffect
                 || TriggeredItemMinion(g) is not null
                 || g.EffectId is ShaperMemoryEffect or GluttonyOfElementsEffect or AfflictionEffect or RavenousEffect
+                    or PetrificationStatueEffect
                 || IsSocketedFlameDashGrant(g)
                 || g.EffectId == QueensDemandEffect || IsJudgementPayload(g.EffectId)
                 || SummonData.Find(g.EffectId) is { Family: "DoedresEffigy" or ItemHarbingerFamily }

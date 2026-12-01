@@ -2326,6 +2326,8 @@ public static partial class Game
                 () => Task.FromResult(ReleaseAffliction(player, SupportedSkill(player, skillId), to, TotemPlacementCurrent))));
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == ShaperMemoryEffect)
             return CompleteSupportedUse(await CastShaperMemory(player, skillId, to, Current));
+        if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == PetrificationStatueEffect)
+            return CompleteSupportedUse(await CastPetrificationStatue(player, skillId, to, Current));
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == QueensDemandEffect && spellCastMs is int queenCast)
             return CompleteSupportedUse(ScheduleQueensDemand(player, skillId, to, queenCast,
                 swingAt ?? AreaTime(player), recoveryGeneration, Current));
