@@ -223,10 +223,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   chilled-ground Maelströms and periodic Endurance/Frenzy/Power charges, Delirium's piercing caustic chaos projectile,
   Explosive Crawlers and on-death insect, Desolation's poison flesh boulder and Remnant of Corruption's slow/physical
   aura and on-death Fleshmonsters.
-  Not right yet: crystal/statue visuals (`rig.ao` state-1 shards) and Adaptation's per-essence scaling (#505, #1206).
+  Adaptation enhances each essence's difficulty and ordinary loot; its extra coefficient uses local balance (#505).
+  Not right yet: crystal/statue visuals (`rig.ao` state-1 shards).
 - Tormented Spirits in maps and the campaign: touch, possession, rewards, the Torment scarabs, the Atlas tree's stats
   and the Idols' once they reach maps (#1091) (name plate update: [14](../docs/protocol/14-monster-packs.md) §5).
-  Not yet: the spirits' and Grips' own skills, possessed Rogue Exiles, scarab weights, Refiner's Bargain (#1129).
+  Not yet: the spirits' and Grips' own skills (#1129).
 - Beyond in maps (3.29 Scourge rework, #1156): kill-triggered blood orbs (`BeyondPortal1`) merge into pack
   (`BeyondPortal2`) and boss (`BeyondPortal3`) portals for the rolled `BeyondFactions` faction (Demon, Flesh, Pale),
   spawning packs and bosses (K'Tash, Ghorr, Beidat) and shutting down further portals once a boss spawns.
