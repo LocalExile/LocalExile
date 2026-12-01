@@ -612,6 +612,8 @@ public static class BlightChests
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ItemCatalog, ChestPoolCache> PoolCaches = new();
 
+    internal static void ClearCache() => PoolCaches.Clear();
+
     /// <summary>Returns cached droppable items for a pooled Blight chest reward kind at <paramref name="level"/>,
     /// filtering placeholders, uncreatable/removed gems, corruption-only essences, and Assembled Eye Jewel.</summary>
     public static IReadOnlyList<ItemCatalog.BaseType> PoolFor(ItemCatalog catalog, string kind, int level)
