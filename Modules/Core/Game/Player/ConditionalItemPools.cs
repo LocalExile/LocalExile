@@ -81,6 +81,10 @@ public static partial class Game
                 || FlameTouchedActive(player)),
             ["_while_chilled"] = ailments.Chill > 0,
             ["_while_frozen"] = ailments.Freeze, ["_while_shocked"] = ailments.Shock > 0,
+            ["_while_chilled_or_frozen"] = ailments.Chill > 0 || ailments.Freeze,
+            ["_while_dead"] = !alive,
+            ["_while_do_not_have_iron_reflexes"] = lowLifeSources.GetValueOrDefault(Stat.KeystoneIronReflexes) == 0,
+            ["_while_have_iron_reflexes"] = lowLifeSources.GetValueOrDefault(Stat.KeystoneIronReflexes) != 0,
             ["_while_blinded"] = alive && player.ResourceEffectsState is ResourceEffectsState blindOwner
                 && ResourceEffectsCurrent(player, blindOwner) && blindOwner.PlayerBlind.Read(now).Less > 0,
             ["_while_fortified"] = fortification.Current > 0,
@@ -96,6 +100,15 @@ public static partial class Game
             .Where(e => !IsInactive(player, e.Item.Id)).Select(e => e.Item.Item).ToArray();
         foreach (var (key, value) in ConditionalRings(EquipmentForStats(player), activeRings).Flags) flags[key] = value;
         flags["_while_you_have_fortify"] = flags["_while_fortified"];
+        var rageNow = player.Rage.Read(now, RageStats.Inputs(player, lowLifeSources.GetValueOrDefault));
+        flags["_while_you_have_rage"] = alive && rageNow.Effective > 0;
+        flags["_while_you_are_at_maximum_rage"] = alive && rageNow.Maximum > 0 && rageNow.Effective >= rageNow.Maximum;
+        int pStr = player.Pools.Strength, pDex = player.Pools.Dexterity, pInt = player.Pools.Intelligence;
+        int topAttr = Math.Max(pStr, Math.Max(pDex, pInt));
+        int secondAttr = pStr == topAttr ? Math.Max(pDex, pInt) : pDex == topAttr ? Math.Max(pStr, pInt) : Math.Max(pStr, pDex);
+        flags["_while_two_highest_attributes_equal"] = topAttr > 0 && topAttr == secondAttr;
+        flags["_if_dex_higher_than_int_and_strength"] = pDex > pInt && pDex > pStr;
+        flags["_if_int_higher_than_dex_and_strength"] = pInt > pDex && pInt > pStr;
         flags[StatConditions.UsingPride] = reservationSnapshot.Auras.Any(static aura => aura.EffectId == "Pride");
         // The uniques spell the life/mana states with "when"; the same state answers both keys.
         foreach (var (when, whileKey) in WhenFlags) flags[when] = flags[whileKey];
@@ -107,12 +120,14 @@ public static partial class Game
         flags["_while_wielding_bow"] = weapons.Bow;
         flags["_while_holding_bow"] = weapons.Bow;
         flags["_while_wielding_wand"] = weapons.Wand;
+        flags["_while_wielding_mace_sceptre_staff"] = weapons.Mace || weapons.Staff;
         bool flask = player.FlaskEffects.Any || player.UtilityFlaskEffects.ActiveAt(now)
             || MagebloodCount(player, activeItems) is { Count: > 0 } always
                 && MagebloodFlasks(ItemsOf(player).Items(PlayerInventories.Flask), always).Count > 0;
         flags["_while_using_flask"] = flags["_during_flask_effect"] = flags[StatConditions.DuringAnyFlaskEffect] = flask;
         flags["_if_affected_by_no_flasks"] = !flask;
         flags["_while_affected_by_a_mana_flask"] = alive && player.FlaskEffects.AnyMana;
+        flags["_while_under_effect_of_life_or_mana_flask"] = alive && (player.FlaskEffects.AnyLife || player.FlaskEffects.AnyMana);
         // The raw gear snapshot already collected above retains each nearby modifier under its original id.
         if (lowLifeSources.ContainsKey(Stat.AttackSpeedPlusPctIfRareOrUniqueEnemyNearby)
             || lowLifeSources.ContainsKey(Stat.CriticalStrikeMultiplierPlusIfRareOrUniqueEnemyNearby)
@@ -181,8 +196,9 @@ public static partial class Game
         Func<uint, int> observed = charges.ObservedStat;   // one delegate for the three types
         foreach (var type in Charges.Types)
         {
-            SetChargeConditionFlags(flags, type, charges.Effective(type), charges.Limits(type).Maximum,
-                charges.Converted(type), alive, ChargeScaling.CountsAsMaximum(type, observed));
+            var lim = charges.Limits(type);
+            SetChargeConditionFlags(flags, type, charges.Effective(type), lim.Maximum,
+                charges.Converted(type), alive, ChargeScaling.CountsAsMaximum(type, observed), lim.Minimum);
         }
         var equipmentFlags = QualifiedEquipmentItemFlags(flags, EquipmentForStats(player), ItemsFor(player), activeRings);
         var avatarFlags = RequalifyAvatarOfFire(player, RequalifyElusive(player,

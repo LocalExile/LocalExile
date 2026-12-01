@@ -13,6 +13,9 @@
 /// </summary>
 public static class ResistanceOvercap
 {
+    /// <summary>armour_increased_by_overcapped_fire_resistance: +1% increased armour per 1% fire overcap (The Formless Flame).</summary>
+    public const uint FireArmourFlag = Stat.ArmourIncreasedByOvercappedFireResistance;
+
     /// <summary>evasion_rating_increased_by_overcapped_cold_resistance: +1% increased evasion per 1% cold overcap.</summary>
     public const uint ColdEvasionFlag = Stat.EvasionRatingIncreasedByOvercappedColdResistance;
 
@@ -45,6 +48,7 @@ public static class ResistanceOvercap
         int penalty, StatCatalog stats)
     {
         int StatOf(uint name) => name is var key && sources.TryGetValue(key, out int value) ? value : 0;
+        int fireRaw = bonus.FireResistance;
         int coldRaw = bonus.ColdResistance;
         int lightningRaw = bonus.LightningResistance;
         int fireMax = Math.Min(GameServer.Core.World.DamageModel.MaxResistCap, GameServer.Core.World.DamageModel.DefaultMaxResistance
@@ -56,9 +60,12 @@ public static class ResistanceOvercap
         if (StatOf(Stat.ElementalResistancesAreLimitedByHighestMaximumElementalResistance) != 0)
             fireMax = coldMax = lightningMax = Math.Max(fireMax, Math.Max(coldMax, lightningMax));
         bool tempered = StatOf(Stat.KeystoneTemperedByWar) != 0;
+        int fireForOvercap = fireRaw + penalty;
         int coldForOvercap = tempered ? (coldRaw + penalty) / 2 : coldRaw + penalty;
         int lightningForOvercap = tempered ? (lightningRaw + penalty) / 2 : lightningRaw + penalty;
-        if (StatOf(Stat.ZeroElementalResistance) != 0) coldForOvercap = lightningForOvercap = 0;
+        if (StatOf(Stat.ZeroElementalResistance) != 0) fireForOvercap = coldForOvercap = lightningForOvercap = 0;
+        int fireOvercapArmour = Enabled(stats, sources, FireArmourFlag)
+            ? GameServer.Core.World.DamageModel.Overcap(fireForOvercap, fireMax) : 0;
         var derived = Increases(coldForOvercap, coldMax, Enabled(stats, sources, ColdEvasionFlag),
             lightningForOvercap, lightningMax, Enabled(stats, sources, LightningCritFlag));
         int manaDivisor = StatOf(Stat.ManaIncreasedPerXOvercappedLightningResistanceChoirOfTheStorm);
@@ -70,6 +77,7 @@ public static class ResistanceOvercap
                 GameServer.Core.World.DamageModel.DefaultMaxResistance + bonus.ChaosMaxResistance);
         return bonus with
         {
+            ArmourPct = ActorScale.Saturate((long)bonus.ArmourPct + fireOvercapArmour),
             ManaPct = ActorScale.Saturate((long)bonus.ManaPct + manaIncrease),
             EnergyShieldPct = ActorScale.Saturate((long)bonus.EnergyShieldPct + chaosIncrease),
             ColdResistance = coldRaw - CharacterStats.BaseResistance,
@@ -81,8 +89,8 @@ public static class ResistanceOvercap
         };
     }
 
-    public static bool IsInput(uint name) => name is ColdEvasionFlag or LightningCritFlag or ColdAndLightningResistance
-        or Stat.FireAndColdDamageResistancePct or Stat.FireAndLightningDamageResistancePct
+    public static bool IsInput(uint name) => name is FireArmourFlag or ColdEvasionFlag or LightningCritFlag or ColdAndLightningResistance
+        or Stat.BaseFireDamageResistancePct or Stat.FireAndColdDamageResistancePct or Stat.FireAndLightningDamageResistancePct
         or Stat.BaseColdDamageResistancePct or Stat.BaseLightningDamageResistancePct or Stat.BaseResistAllElementsPct
         or Stat.BaseChaosDamageResistancePct or Stat.BaseMaximumChaosDamageResistancePct
         or Stat.ElementalResistancesAreLimitedByHighestMaximumElementalResistance or Stat.BaseMaximumFireDamageResistancePct

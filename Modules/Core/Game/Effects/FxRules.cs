@@ -862,7 +862,8 @@ public static class FxRules
                     if (WindowOrDuration() is { } remembered) effect["seconds"] = remembered;
                     break;
                 case "ailment":
-                    ApplyEnemyTarget();
+                    if (target == "self") effect["to"] = "self";
+                    else ApplyEnemyTarget();
                     effect["kind"] = "ailment";
                     effect["ailment"] = with["ailment"]?.DeepClone() ?? throw new FormatException("the action \"ailment\" needs \"ailment\"");
                     if (Duration() is { } lasts) effect["seconds"] = lasts;

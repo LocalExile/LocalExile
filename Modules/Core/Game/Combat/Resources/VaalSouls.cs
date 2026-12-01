@@ -141,6 +141,9 @@ public static partial class Game
         if (stats.GetValueOrDefault(Stat.GainAnAdditionalVaalSoulOnKillIfHaveRampagedRecently) != 0
             && player.RecentEvents.Happened(RampagedRecently, now))
             player.VaalSouls.Gain();
+        if (monster.Ailments.Shattered && stats.GetValueOrDefault(Stat.ChanceToGainVaalSoulOnEnemyShatterPct) is int shatterChance and > 0
+            && GameServer.Core.World.RandomRolls.Chance(shatterChance, 100, AreaRng(player)))
+            player.VaalSouls.Gain();
         return true;
     }
 

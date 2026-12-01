@@ -70,7 +70,8 @@ public static partial class Game
     }
 
     static int MaledictionPct(SpawnedMonster monster, double now) =>
-        monster.HasCurses && monster.Curses.Malediction(now) ? 10 : 0;
+        monster.HasCurses && (monster.Curses.Malediction(now)
+            || monster.Curses.DelayedStat(Stat.WhileCurseIs33PctExpiredMalediction, now) != 0) ? 10 : 0;
 
     static double SurveillanceTakenPct(SpawnedMonster monster)
     {
@@ -978,7 +979,8 @@ public static partial class Game
             bool shatterByState = (Player(Stat.ShatterOnKillVsBleedingEnemies) != 0 || Skill(Stat.ShatterOnKillVsBleedingEnemies) != 0)
                     && m.Bleeds.IgnitedAt(now)
                 || (Player(Stat.ShatterOnKillVsPoisonedEnemies) != 0 || Skill(Stat.ShatterOnKillVsPoisonedEnemies) != 0)
-                    && m.Poisons.Stacks(now) > 0;
+                    && m.Poisons.Stacks(now) > 0
+                || Player(Stat.ChillsFromYourHitsCauseShattering) != 0 && m.Ailments.Magnitude(Kind.Chill, now) > 0;
             if (m.Rarity != MonsterRarity.Unique && (m.Ailments.Magnitude(Kind.Freeze, now) > 0 || shatterByState))
             {
                 m.Ailments.Shatter();

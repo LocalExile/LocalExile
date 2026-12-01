@@ -4,6 +4,9 @@ public static partial class Game
 {
     public const string BurningItemCondition = "_while_burning";
     public const string NoOtherLifeModifiersCondition = "_if_no_life_modifiers_on_equipment_except_body_armour";
+    public const string NoOtherDefenceModifiersCondition = "_if_no_defence_modifiers_on_equipment_except_body_armour";
+    public const string AllRingsCryonicCondition = "_if_all_equipped_rings_are_cryonic";
+    public const string AllRingsSynapticCondition = "_if_all_equipped_rings_are_synaptic";
     // The passive masteries' equipment conditions (PassiveSkillMasteryEffects Armour4, Evasion5, ArmourEnergyShield5,
     // ArmourEvasion6, Life2, Staff4, TwoHand3, EvasionEnergyShield3).
     const string AllPiecesHaveArmour = "_if_all_equipment_grants_armour";
@@ -25,7 +28,9 @@ public static partial class Game
     public static readonly IReadOnlySet<string> NamedItemConditionSuffixes =
         new HashSet<string>(StringComparer.Ordinal)
         {
-            BurningItemCondition, NoOtherLifeModifiersCondition, AllPiecesHaveArmour, AllPiecesHaveEvasion,
+            BurningItemCondition, NoOtherLifeModifiersCondition, NoOtherDefenceModifiersCondition,
+            AllRingsCryonicCondition, AllRingsSynapticCondition,
+            AllPiecesHaveArmour, AllPiecesHaveEvasion,
             ArmourAndEnergyShieldCondition, HelmetEvasionCondition, HelmetArmourCondition, NoBodyLifeModifiersCondition,
             StaffRedBlueCondition, MainHandRedGreenCondition, RingsEvasionCondition, AmuletEvasionCondition,
             HaveEnergyShieldCondition, NoGemsInBodyArmourCondition, NoGemsInBootsCondition, NoGemsInGlovesCondition,
@@ -36,23 +41,25 @@ public static partial class Game
     // Life is the modifier's client tag, including implicit/enchant/hidden lists and zero-valued rolls; an evasion
     // modifier is an explicit one with the evasion tag.
     sealed record WornItemFacts(ItemCatalog? Catalog, decimal Armour, decimal Evasion, int EnergyShield,
-        bool LifeModifier, bool EvasionModifier);
+        bool LifeModifier, bool EvasionModifier, bool DefenceModifier, string? BaseName);
     static readonly RuleTable<Item, WornItemFacts> WornFacts = new();
-    static readonly WornItemFacts NoItem = new(null, 0, 0, 0, false, false);
+    static readonly WornItemFacts NoItem = new(null, 0, 0, 0, false, false, false, null);
 
     static WornItemFacts FactsOf(Item item, ItemCatalog catalog)
     {
         if (WornFacts.TryGetValue(item, out var known) && ReferenceEquals(known.Catalog, catalog)) return known;
-        var (armour, evasion, energyShield) = catalog.ByHash(item.TypeHash) is { } type && catalog.Defences(type) is { } defences
+        var baseType = catalog.ByHash(item.TypeHash);
+        var (armour, evasion, energyShield) = baseType is not null && catalog.Defences(baseType) is { } defences
             ? ItemDefences.Calculate(item, defences, catalog.Mods) : (0m, 0m, 0);
-        bool life = false, evasionModifier = false;
+        bool life = false, evasionModifier = false, defenceModifier = false;
         foreach (var mod in item.Mods)
             if (catalog.Mods.ByHash(mod.Hash)?.Tags is { } tags)
             {
                 life |= tags.Contains("life");
                 evasionModifier |= mod.Section == ModSection.Explicit && tags.Contains("evasion");
+                defenceModifier |= tags.Contains("defences");
             }
-        var facts = new WornItemFacts(catalog, armour, evasion, energyShield, life, evasionModifier);
+        var facts = new WornItemFacts(catalog, armour, evasion, energyShield, life, evasionModifier, defenceModifier, baseType?.Name);
         WornFacts.AddOrUpdate(item, facts);
         return facts;
     }
@@ -63,7 +70,7 @@ public static partial class Game
         ItemCatalog catalog, IReadOnlyCollection<Item>? active = null)
     {
         bool Active(Item item) => active is null || active.Any(worn => ReferenceEquals(worn, item));
-        bool lifeModifier = false;
+        bool lifeModifier = false, defenceModifier = false;
         WornItemFacts helmet = NoItem, body = NoItem, gloves = NoItem, boots = NoItem, amulet = NoItem,
             ring1 = NoItem, ring2 = NoItem;
         Item? helmetItem = null, bodyItem = null, glovesItem = null, bootsItem = null, mainHand = null;
@@ -72,7 +79,11 @@ public static partial class Game
             var (row, worn) = equipment[i];
             if (!Active(worn.Item)) continue;
             var facts = FactsOf(worn.Item, catalog);
-            if (row != PlayerInventories.BodyArmour) lifeModifier |= facts.LifeModifier;
+            if (row != PlayerInventories.BodyArmour)
+            {
+                lifeModifier |= facts.LifeModifier;
+                defenceModifier |= facts.DefenceModifier;
+            }
             switch (row)
             {
                 case PlayerInventories.Helmet: helmet = facts; helmetItem = worn.Item; break;
@@ -105,8 +116,14 @@ public static partial class Game
         }
         bool staff = mainHand is not null && catalog.ByHash(mainHand.TypeHash)?.Class is "Staff" or "Warstaff";
         static bool ArmourAndEnergyShield(WornItemFacts piece) => piece.Armour > 0 && piece.EnergyShield > 0;
+        bool hasAnyRing = ring1.BaseName is not null || ring2.BaseName is not null;
+        static bool RingMatches(WornItemFacts r, string keyword) =>
+            r.BaseName is null || r.BaseName.Contains(keyword, StringComparison.OrdinalIgnoreCase);
         return WithFlags(captured,
             (NoOtherLifeModifiersCondition, !lifeModifier),
+            (NoOtherDefenceModifiersCondition, !defenceModifier),
+            (AllRingsCryonicCondition, hasAnyRing && RingMatches(ring1, "Cryonic") && RingMatches(ring2, "Cryonic")),
+            (AllRingsSynapticCondition, hasAnyRing && RingMatches(ring1, "Synaptic") && RingMatches(ring2, "Synaptic")),
             (AllPiecesHaveArmour, helmet.Armour > 0 && body.Armour > 0 && gloves.Armour > 0 && boots.Armour > 0),
             (AllPiecesHaveEvasion, helmet.Evasion > 0 && body.Evasion > 0 && gloves.Evasion > 0 && boots.Evasion > 0),
             (ArmourAndEnergyShieldCondition, ArmourAndEnergyShield(helmet) && ArmourAndEnergyShield(gloves) && ArmourAndEnergyShield(boots)),

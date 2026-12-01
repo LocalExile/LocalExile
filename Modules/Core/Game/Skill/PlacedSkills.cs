@@ -1742,6 +1742,19 @@ public static partial class Game
                     { RemovePlacedLocked(player, placed, bytes); continue; }
                     LandPlacedRecordsLocked(player, placed, now, bytes);
                     if (now < placed.Armed || now < placed.TrapRearmAt) continue;
+                    if (placed.Mine && !placed.ArmHinderApplied)
+                    {
+                        placed.ArmHinderApplied = true;
+                        int hinderMs = PlayerStatValues(player).GetValueOrDefault(Stat.MinesHinderNearbyEnemiesForXMsOnArming);
+                        if (hinderMs > 0)
+                        {
+                            double hinderSec = hinderMs / 1000.0;
+                            foreach (var m in player.Area.MonstersNear(placed.At, 40))
+                                if (m.Value.Hostile && !m.Value.Dead && m.Value.Life > 0 && !m.Value.Invulnerable
+                                    && Dist(m.Value.Walk.Position(now), placed.At) <= 40)
+                                    m.Value.HinderedUntil = Math.Max(m.Value.HinderedUntil, now + hinderSec / m.Value.RecipientDebuffRate);
+                        }
+                    }
                     string? effect = SkillsFor(player).EffectId(placed.Effect);
                     if (placed.Mine && IsPyroclastMine(effect)) KeepEnemyMineAura(player, placed, pyroclast: true);
                     if (placed.Mine && !MineCanDetonateFrom(placed, playerAt))
@@ -1791,7 +1804,7 @@ public static partial class Game
                     else if (placed.Mine) placed.Chain = 0;
                     else
                     {
-                        player.RecentEvents.Record(TriggeredTrapEvent, now);
+                        player.RecentEvents.RecordAmount(TriggeredTrapEvent, now);
                         int chainRadius = PlayerStat(player, Stat.NearbyTrapsWithinXUnitsAlsoTriggerOnTriggeringTrap);
                         if (chainRadius > 0)
                             foreach (var other in player.Placed.All.Values)
@@ -1844,9 +1857,17 @@ public static partial class Game
                             player.EnergyShield.Recover((uint)shield);
                             TrimLeechLocked(player);
                         }
+                        if (nearby && ownerStats.GetValueOrDefault(Stat.GainXLifeOnTrapTriggeredByAnEnemy) is > 0 and var trapLife
+                            && player.PlayerLife > 0 && ownerStats.GetValueOrDefault(Stat.CannotRecoverLife) == 0)
+                        {
+                            player.PlayerLife = Math.Min(LifeCap(player), player.PlayerLife + (uint)trapLife);
+                            TrimLeechLocked(player);
+                        }
                         TrapFogOfWarLocked(player, placed.At, now, ownerStats);
                     }
-                    bool rearmMine = skitter && placed.Mine && GolemStat(placed.Own, Stat.MineCannotRearm) == 0;
+                    bool rearmMine = placed.Mine && !expired && GolemStat(placed.Own, Stat.MineCannotRearm) == 0
+                        && (skitter || !placed.SkitterTriggered
+                            && (GolemStat(placed.Own, Stat.MineExtraUses) + PlayerStatValues(player).GetValueOrDefault(Stat.MineExtraUses)) > 0);
                     double armedAt = 0;
                     bool rearmTrap = placed.TrapRepeatChance > 0 && placed.TrapRearmAt == 0 && !expired
                         && (armedAt = TrapRepeatReadyAt(placed, effect, now)) < placed.Until

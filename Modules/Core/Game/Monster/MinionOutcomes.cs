@@ -34,7 +34,7 @@ public static partial class Game
             }
         }
         if (!damageOverTime && monster.Hostile && source is not null)
-            LeechFromMinionDamageLocked(player, monster, damage, now, fighter?.Player);
+            LeechFromMinionDamageLocked(player, monster, damage, now, fighter?.Player, fighter?.Definition.Kind == "Zombie");
         CommitAcceptedHitLocked(player, id, monster, hit, damage, now, by, playerKill: false, stun: stun, skill: skill);
         if (!damageOverTime && monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
             ReleaseIntuitiveLinkLocked(player, fighter, monster.Walk.Position(now), now);

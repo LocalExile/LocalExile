@@ -96,7 +96,9 @@ public static class LeechLimits
                 * Math.Max(0, 100 + Input(Stat.Of($"maximum_{pool}_leech_rate_+%")) + Input(Stat.MaximumLeechRatePlusPct)
                     + Input(Stat.MapPlayerMaximumLeechRatePlusPct)
                     // The Elder ring's "#% increased Maximum total Life Recovery per second from Leech" is a twelfth.
-                    + (pool == "life" ? decimal.Truncate(Input(Stat.MaximumLifeLeechRatePlus1PctPer12StatValue) / 12) : 0));
+                    + (pool == "life" ? decimal.Truncate(Input(Stat.MaximumLifeLeechRatePlus1PctPer12StatValue) / 12) : 0)
+                    // Zealotry Watcher's Eye: "+1% to Maximum total Energy Shield Recovery per second from Leech" per 6 value.
+                    + (pool == "energy_shield" ? decimal.Truncate(Input(Stat.MaximumEsLeechRatePlus1PctPer6StatValueWhileAffectedByZealotry) / 6) : 0));
             if (pool == "energy_shield" && Flag(Stat.MaximumEnergyShieldLeechAmountPerLeechIsDoubled)) instance *= 2;
             if (pool == "life" && Flag(Stat.MaximumLifeLeechRatePctPerMinuteIsDoubled)) rate *= 2;
             if (pool == "life" && Flag(Stat.KeystoneEternalYouth)) rate *= .5m;

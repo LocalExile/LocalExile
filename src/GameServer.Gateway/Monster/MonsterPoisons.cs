@@ -32,6 +32,7 @@ public sealed class MonsterPoisons
         public bool AllDamageWithTriggeredSpell { get; init; }
         public bool TriggeredSpellPoisonsOnHit { get; init; }
         public int AdditionalWithWeapon { get; init; }
+        public int Weapon300MoreChance { get; init; }
 
         /// <summary><paramref name="local"/>: the attacking weapon's local stats (none for a spell).</summary>
         public static Settings From(IEnumerable<(uint Stat, int Value)> rows, string hand, Func<uint, int> get,
@@ -59,6 +60,7 @@ public sealed class MonsterPoisons
                 AllDamageWithWeapon = local?.GetValueOrDefault(Stat.LocalAllDamageCanPoison) is not (null or 0),
                 WeaponCriticalChance = local?.GetValueOrDefault(Stat.LocalPoisonOnCriticalStrikeChancePct) ?? 0,
                 AdditionalWithWeapon = local?.GetValueOrDefault(Stat.LocalNumAdditionalPoisonsToInflictWhenInflictingPoison) ?? 0,
+                Weapon300MoreChance = local?.GetValueOrDefault(Stat.LocalChanceForPoisonDamagePlus300PctFinalInflictedWithWeapon) ?? 0,
             };
         }
     }
@@ -70,12 +72,23 @@ public sealed class MonsterPoisons
     public static bool Prohibited(Func<uint, int> get) =>
         get(Stat.NeverDamagingAilments) != 0 || DamageStats.Prohibited(DamageType.Chaos, get);
 
-    public static double BaseSeconds(Func<uint, int> get, int additionalDurationPct = 0) => Ailments.PoisonDurationSeconds
-        * Math.Max(0, 1 + ((double)get(Stat.BasePoisonDurationPlusPct) + get(Stat.PoisonDurationPlusPct)
-            + get(Stat.BaseAllAilmentDurationPlusPct) + additionalDurationPct) / 100);
+    public static Func<double, double, double, double>? BaseSecondsFormula;
+    public static Func<double, double, double>? FasterFormula;
 
-    public static double Faster(Func<uint, int> get) =>
-        Math.Max(0, 1 + ((double)get(Stat.FasterPoisonPct) + get(Stat.DamagingAilmentsDealDamagePlusPctFaster)) / 100.0);
+    public static double BaseSeconds(Func<uint, int> get, int additionalDurationPct = 0)
+    {
+        double increased = (double)get(Stat.BasePoisonDurationPlusPct) + get(Stat.PoisonDurationPlusPct)
+            + get(Stat.BaseAllAilmentDurationPlusPct) + additionalDurationPct;
+        double code = Ailments.PoisonDurationSeconds * Math.Max(0, 1 + increased / 100);
+        return BaseSecondsFormula is { } f ? f(Ailments.PoisonDurationSeconds, increased, code) : code;
+    }
+
+    public static double Faster(Func<uint, int> get)
+    {
+        double faster = (double)get(Stat.FasterPoisonPct) + get(Stat.DamagingAilmentsDealDamagePlusPctFaster);
+        double code = Math.Max(0, 1 + faster / 100.0);
+        return FasterFormula is { } f ? f(faster, code) : code;
+    }
 
     /// <summary>The target's poison duration multiplier. There is no <c>base_self_poison_duration_-%</c> row in the
     /// client Stats table. The player side already reads the real ones (<c>self_poison_duration_+%</c> and its

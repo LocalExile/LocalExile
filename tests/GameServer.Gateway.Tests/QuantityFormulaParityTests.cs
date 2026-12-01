@@ -22,6 +22,10 @@ public sealed class QuantityFormulaParityTests(ITestOutputHelper output)
         "flask_charges_per_use", "flask_max_charges", "flask_kill_charges", "flask_charge_gain_multiplier", "flask_effect_multiplier",
         "alternate_ailment_duration_seconds", "alternate_ailment_effect", "alternate_ailment_non_hit_effect",
         "accuracy_rating_final", "skill_area_radius_multiplier", "skill_area_radius_percent",
+        "projectile_far_shot_multiplier", "projectile_point_blank_multiplier",
+        "projectile_distance_damage_factor", "deadeye_far_shot_multiplier",
+        "skill_effect_duration_seconds", "poison_base_duration_seconds", "poison_faster_multiplier",
+        "cost_after_efficiency", "aura_distance_effect", "pride_physical_more",
     ];
 
     static void LoadWorldFormulas()
@@ -637,5 +641,106 @@ public sealed class QuantityFormulaParityTests(ITestOutputHelper output)
         }
         swTable.Stop();
         output.WriteLine($"Batch 4 combined ({cases:N0} cases x11): code={swCode.ElapsedMilliseconds}ms, table={swTable.ElapsedMilliseconds}ms");
+    }
+
+    [Fact]
+    public void Batch_5_formulas_match_code_on_200k_cases()
+    {
+        LoadWorldFormulas();
+        Assert.NotNull(MonsterPoisons.BaseSecondsFormula);
+        Assert.NotNull(MonsterPoisons.FasterFormula);
+        Assert.NotNull(AuraCatalog.DistanceEffectFormula);
+        Assert.NotNull(AuraCatalog.PridePhysicalMoreFormula);
+
+        const int cases = 200_000;
+        var rng = new Random(505);
+        var dist = new double[cases];
+        var closePct = new int[cases];
+        var farPct = new int[cases];
+        var durMs = new int[cases];
+        var durInc = new int[cases];
+        var durMore = new int[cases];
+        var poisInc = new int[cases];
+        var poisFast = new int[cases];
+        var costScaled = new decimal[cases];
+        var costEff = new long[cases];
+        var auraRad = new double[cases];
+        var prideMin = new int[cases];
+        var prideMax = new int[cases];
+        var prideSec = new double[cases];
+
+        for (int i = 0; i < cases; i++)
+        {
+            dist[i] = i % 20 == 0 ? rng.Next(0, 140) : rng.NextDouble() * 140;
+            closePct[i] = i % 5 == 0 ? 0 : rng.Next(-40, 120);
+            farPct[i] = i % 5 == 0 ? 0 : rng.Next(-40, 120);
+            durMs[i] = rng.Next(0, 15_000);
+            durInc[i] = rng.Next(-120, 300);
+            durMore[i] = rng.Next(-60, 100);
+            poisInc[i] = rng.Next(-120, 300);
+            poisFast[i] = rng.Next(-120, 250);
+            costScaled[i] = rng.Next(0, 500);
+            costEff[i] = i % 15 == 0 ? -100 : rng.Next(-150, 250);
+            auraRad[i] = i % 30 == 0 ? 0 : 10 + rng.NextDouble() * 80;
+            prideMin[i] = rng.Next(10, 25);
+            prideMax[i] = prideMin[i] + rng.Next(0, 30);
+            prideSec[i] = rng.NextDouble() * 6.0;
+        }
+
+        var fsCode = new double[cases];
+        var pbCode = new double[cases];
+        var pdCode = new double[cases];
+        var dfCode = new double[cases];
+        var sdCode = new double[cases];
+        var poDurCode = new double[cases];
+        var poFastCode = new double[cases];
+        var ceCode = new decimal[cases];
+        var adCode = new double[cases];
+        var prCode = new double[cases];
+
+        Quantities.UseTable = false;
+        var swCode = Stopwatch.StartNew();
+        for (int i = 0; i < cases; i++)
+        {
+            fsCode[i] = WardBreakEffects.FarShot(dist[i]);
+            pbCode[i] = WardBreakEffects.PointBlank(dist[i]);
+            pdCode[i] = Game.ProjectileDistanceDamageFactor(dist[i], closePct[i], farPct[i]);
+            dfCode[i] = Game.DeadeyeFarShotMultiplier(dist[i], farPct[i]);
+            int di = durInc[i], dm = durMore[i];
+            sdCode[i] = SkillDurationModifiers.Seconds(durMs[i],
+                k => k == Stat.SkillEffectDurationPlusPct ? di : 0,
+                k => k == Stat.SupportMoreDurationSkillEffectDurationPlusPctFinal ? dm : 0,
+                SkillDurationModifiers.Kinds.None);
+            int pi = poisInc[i], pf = poisFast[i];
+            poDurCode[i] = MonsterPoisons.BaseSeconds(k => k == Stat.PoisonDurationPlusPct ? pi : 0);
+            poFastCode[i] = MonsterPoisons.Faster(k => k == Stat.FasterPoisonPct ? pf : 0);
+            ceCode[i] = ManaRecoveryRules.ApplyCostEfficiency(costScaled[i], costEff[i]);
+            adCode[i] = AuraCatalog.DistanceEffect(dist[i], auraRad[i]);
+            prCode[i] = AuraCatalog.PridePhysicalMore(prideMin[i], prideMax[i], prideSec[i]);
+        }
+        swCode.Stop();
+
+        Quantities.UseTable = true;
+        var swTable = Stopwatch.StartNew();
+        for (int i = 0; i < cases; i++)
+        {
+            Assert.Equal(fsCode[i], WardBreakEffects.FarShot(dist[i]), 12);
+            Assert.Equal(pbCode[i], WardBreakEffects.PointBlank(dist[i]), 12);
+            Assert.Equal(pdCode[i], Game.ProjectileDistanceDamageFactor(dist[i], closePct[i], farPct[i]), 12);
+            Assert.Equal(dfCode[i], Game.DeadeyeFarShotMultiplier(dist[i], farPct[i]), 12);
+            int di = durInc[i], dm = durMore[i];
+            Assert.Equal(sdCode[i], SkillDurationModifiers.Seconds(durMs[i],
+                k => k == Stat.SkillEffectDurationPlusPct ? di : 0,
+                k => k == Stat.SupportMoreDurationSkillEffectDurationPlusPctFinal ? dm : 0,
+                SkillDurationModifiers.Kinds.None), 12);
+            int pi = poisInc[i], pf = poisFast[i];
+            Assert.Equal(poDurCode[i], MonsterPoisons.BaseSeconds(k => k == Stat.PoisonDurationPlusPct ? pi : 0), 12);
+            Assert.Equal(poFastCode[i], MonsterPoisons.Faster(k => k == Stat.FasterPoisonPct ? pf : 0), 12);
+            Assert.Equal(ceCode[i], ManaRecoveryRules.ApplyCostEfficiency(costScaled[i], costEff[i]));
+            Assert.Equal(adCode[i], AuraCatalog.DistanceEffect(dist[i], auraRad[i]), 12);
+            Assert.Equal(prCode[i], AuraCatalog.PridePhysicalMore(prideMin[i], prideMax[i], prideSec[i]), 12);
+        }
+        swTable.Stop();
+        output.WriteLine($"Batch 5 combined ({cases:N0} cases x10): code={swCode.ElapsedMilliseconds}ms, table={swTable.ElapsedMilliseconds}ms");
     }
 }

@@ -946,7 +946,8 @@ public static partial class Game
                     Publish(Stat.ManaCostPerMinute, 0);
                 }
             }
-            else if (Get(Stat.MarkSkillsCostNoMana) != 0 && skills.HasType(effect, "Mark"))
+            else if (Get(Stat.MarkSkillsCostNoMana) != 0 && skills.HasType(effect, "Mark")
+                || Get(Stat.WarcriesCostNoMana) != 0 && skills.IsWarcry(effect))
             {
                 Publish(Stat.ManaCost, 0);
             }

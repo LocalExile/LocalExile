@@ -111,15 +111,19 @@ public sealed class LeechSession
         lifeInstantReplaced = lifeReplacement.HasValue;
         manaInstantReplaced = manaReplacement.HasValue;
         shieldInstantReplaced = shieldReplacement.HasValue;
-        lifeInstant = Math.Clamp(lifeReplacement
-            ?? commonInstant + get(Stat.LifeLeechPctIsInstant)
-                + (double)equippedClaws * get(Stat.LifeLeechPctIsInstantPerEquippedClaw), 0, 100);
+        bool allLeechInstant = get(Stat.LeechIsInstant) != 0;
+        bool lifeFlagInstant = allLeechInstant || get(Stat.LifeLeechIsInstant) != 0 || get(Stat.BaseLifeLeechIsInstant) != 0;
+        lifeInstant = lifeFlagInstant ? 100
+            : Math.Clamp(lifeReplacement
+                ?? commonInstant + get(Stat.LifeLeechPctIsInstant)
+                    + (double)equippedClaws * get(Stat.LifeLeechPctIsInstantPerEquippedClaw), 0, 100);
         // Vaal Pact: "Life Leech from Melee Damage is Instant". A melee hit's life leech is fully instant; a non-melee
         // hit keeps the ordinary fraction. Ghost Reaver's life-to-ES conversion keeps its own (no interaction).
         meleeLifeInstant = get(Stat.KeystoneVaalPact) != 0 || get(Stat.MeleeDamageLifeLeechIsInstant) != 0
             ? 100 : lifeInstant;
-        manaInstant = Math.Clamp(manaReplacement ?? commonInstant, 0, 100);
-        shieldInstant = Math.Clamp(shieldReplacement ?? commonInstant, 0, 100);
+        manaInstant = allLeechInstant || get(Stat.ManaLeechIsInstant) != 0 ? 100
+            : Math.Clamp(manaReplacement ?? commonInstant, 0, 100);
+        shieldInstant = allLeechInstant ? 100 : Math.Clamp(shieldReplacement ?? commonInstant, 0, 100);
         // GGG 3.22.1d explicitly preserves Life-instant sources through Ghost Reaver. Keep that source scope:
         // native ES grants do not inherit a Life-only bonus.
         convertedLifeInstant = lifeInstant;

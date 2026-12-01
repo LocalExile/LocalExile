@@ -1341,6 +1341,15 @@ public static partial class Game
                     sources.GetValueOrDefault(Stat.BaseCriticalStrikeMultiplierPlus)
                     + Math.Min(40L, (long)count * perMineMultiplier));
         }
+        if (recentAmounts.GetValueOrDefault(TriggeredTrapEvent) is long traps and > 0)
+        {
+            int count = ActorScale.Saturate(traps);
+            long trapRecovery = Math.Min(1200L, (long)count * sources.GetValueOrDefault(
+                Stat.LifeRegenerationRatePerMinutePctPerTrapTriggeredRecentlyUpTo20Pct));
+            if (trapRecovery != 0)
+                sources[Stat.LifeRegenerationRatePerMinutePct] = ActorScale.Saturate(
+                    sources.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct) + trapRecovery);
+        }
         player.StatSourcesCache = new(sourcesKey with { Before = inactive }, new(sources), attributes, inactive, wornItems,
             extraModsRev, grantedPassivesRev)
         {
@@ -2134,7 +2143,8 @@ public static partial class Game
         double blockFactor = Math.Max(0, 1 + blockIncrease / 100) * (1 + bonus.BlockChanceMore / 100.0);
         if (activeWeapon.Staff && ManaStaffAura(player) is { } staff)
             blockFactor *= Math.Max(0, 1 + ManaStaffGrants(staff).Block / 100.0);
-        int totalAttack = (int)Math.Round(Math.Max(0, rawAttack) * blockFactor);
+        int totalAttack = EquipmentInput(Stat.CannotBlockAttacks) != 0 ? 0
+            : (int)Math.Round(Math.Max(0, rawAttack) * blockFactor);
         // "Cannot Block Spell Damage" (Iron Heart).
         int totalSpell = EquipmentInput(Stat.CannotBlockSpells) != 0 ? 0
             : (int)Math.Round(Math.Max(0, pools.SpellBlockChance + bastionSpellBlock) * blockFactor);
@@ -2571,6 +2581,8 @@ public static partial class Game
             BaseSpellDodgeChance = Get(Stat.ChanceToDodgeSpellsPct) + (Get(Stat.KeystonePhaseAcrobatics) != 0 ? 30 : 0),
             NoEnergyShield = Get(Stat.KeystoneMiracleOfThaumaturgy) != 0 || Get(Stat.KeystoneVoranasAdaption) != 0
                 || Get(Stat.NoEnergyShield) != 0,
+            DefencesAreZero = Get(Stat.DefencesAreZero) != 0,
+            AccuracyMorePct = Get(Stat.ReliquarianAccuracyRatingPlusPctFinalWhileAtMaximumFrenzyCharges),
             NoEnergyShieldFromIntelligence = Get(Stat.KeystoneSolipsism) != 0,
             GlobalDefencesPct = globalDefencesPct,
             EnergyShieldAdditiveModifiersInsteadApplyToWard = Get(Stat.EnergyShieldAdditiveModifiersInsteadApplyToWard) != 0,

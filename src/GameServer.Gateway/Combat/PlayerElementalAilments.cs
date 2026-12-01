@@ -14,6 +14,7 @@ public sealed class PlayerElementalAilments
         int ChillEffectFinalPct, int ShockDurationFinalPct, int IgniteDamageFinalPct)
     {
         public bool NeverFreeze { get; init; }
+        public bool NoIgnite { get; init; }
         public bool AllDamageCanIgnite { get; init; }
         public bool AllDamageCanFreeze { get; init; }
         public bool PhysicalDamageCanChill { get; init; }
@@ -243,7 +244,7 @@ public sealed class PlayerElementalAilments
         Apply(baseHit, taken, critical, maxLife, now, get, random, default, source, durationFactor);
 
     public void Apply(DamagePacket baseHit, DamagePacket taken, bool critical, uint maxLife, double now,
-        Func<uint, int> get, Random random, HitSettings settings, uint? source = null, double durationFactor = 1)
+        Func<uint, int> get, Random random, HitSettings settings, uint? source = null, double durationFactor = 1, uint maxEs = 0)
     {
         lock (effects)
         {
@@ -253,7 +254,7 @@ public sealed class PlayerElementalAilments
             void Add(Kind kind, double magnitude, double seconds) => AddLocked(kind, magnitude,
                 seconds * durationFactor, now, get, random, source, critAvoid);
             double SourceFactor(uint stat) => Math.Max(0, 1 + (settings.SourceStats?.Invoke(stat) ?? 0) / 100d);
-            if (critical || RandomRolls.Chance(settings.IgniteChance, 100, random))
+            if (!settings.NoIgnite && (critical || RandomRolls.Chance(settings.IgniteChance, 100, random)))
             {
                 double fire = settings.AllDamageCanIgnite ? baseHit.MinTotal : baseHit[DamageType.Fire].Min;
                 Add(Kind.Ignite, fire * .9 * (critical ? MonsterCriticalAilmentMultiplier : 1)
@@ -261,12 +262,16 @@ public sealed class PlayerElementalAilments
                     4 * SourceFactor(Stat.ActiveSkillIgniteDurationPlusPctFinal));
             }
             if (maxLife == 0) return;
-            double cold = taken[DamageType.Cold].Min / maxLife;
-            double freeze = settings.AllDamageCanFreeze ? taken.MinTotal / maxLife : cold;
+            // Auxium: chill and freeze thresholds use a percentage of maximum Energy Shield instead of maximum Life.
+            double coldThreshold = get(Stat.ChillAndFreezeDurationBasedOnPctEnergyShield) is int esPct and > 0
+                ? Math.Max(1.0, maxEs * esPct / 100.0)
+                : maxLife;
+            double cold = taken[DamageType.Cold].Min / coldThreshold;
+            double freeze = settings.AllDamageCanFreeze ? taken.MinTotal / coldThreshold : cold;
             double lightning = (settings.AllDamageCanShock ? taken.MinTotal : taken[DamageType.Lightning].Min) / maxLife;
             // Changing Seasons (all_damage_taken_can_chill): every type of the hit's damage counts toward its chill.
-            double chilling = get(Stat.AllDamageTakenCanChill) != 0 ? taken.MinTotal / maxLife
-                : cold + (settings.PhysicalDamageCanChill ? taken[DamageType.Physical].Min / maxLife : 0);
+            double chilling = get(Stat.AllDamageTakenCanChill) != 0 ? taken.MinTotal / coldThreshold
+                : cold + (settings.PhysicalDamageCanChill ? taken[DamageType.Physical].Min / coldThreshold : 0);
             double chillMod = Math.Max(0, 1 + EffectOnSelfPct(Kind.Chill, get) / 100.0)
                 * Math.Max(0, 1 + settings.ChillEffectFinalPct / 100.0);
             int chill = MonsterElementalAilments.Effectiveness(chilling, 1, chillMod, 30);
@@ -285,6 +290,17 @@ public sealed class PlayerElementalAilments
     static int EffectOnSelfPct(Kind kind, Func<uint, int> get) =>
         get(kind == Kind.Chill ? Stat.ChillEffectivenessOnSelfPlusPct : Stat.ShockedEffectOnSelfPlusPct)
         + get(Stat.NonDamagingAilmentEffectPlusPctOnSelf);
+
+    /// <summary>Inflicts a non-hit ailment (e.g. Vessel of Vinktar self-shock or Malachai's Loop) on the player,
+    /// respecting immunity, avoidance, and self-ailment duration modifiers.</summary>
+    public void ApplyFixed(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random)
+    {
+        lock (effects)
+        {
+            Reconcile(get);
+            AddLocked(kind, magnitude, seconds, now, get, random);
+        }
+    }
 
     void AddLocked(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
         uint? source = null, int extraAvoidPct = 0)

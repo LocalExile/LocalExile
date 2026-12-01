@@ -410,7 +410,8 @@ public sealed class MonsterElementalAilments
         // The chance rolls first, so a prohibition leaves the random sequence of the hits after it unchanged.
         int freezeChance = (int)Math.Clamp((long)attacker(Stat.ChanceToFreezePct)
             + (wasChilled ? attacker(Stat.AdditionalChanceToFreezeChilledEnemiesPct) : 0)
-            + target(Stat.ChanceToBeFrozenPct), int.MinValue, int.MaxValue);
+            + target(Stat.ChanceToBeFrozenPct)
+            + (attacker(Stat.LocalHitsAlwaysInflictElementalAilments) != 0 ? 100 : 0), int.MinValue, int.MaxValue);
         if (freezing > 0 && (guaranteedByCritical && attacker(Stat.CriticalStrikesDoNotAlwaysFreeze) == 0
                 || RandomRolls.Chance(freezeChance, 100, random))
             && !CannotInflict("freeze", attacker))
@@ -425,6 +426,7 @@ public sealed class MonsterElementalAilments
             + (wasChilled ? attacker(Stat.ChanceToShockChilledEnemiesPct) : 0),
             int.MinValue, int.MaxValue);
         if (shocking > 0 && (guaranteedByCritical || attacker(Stat.AlwaysShock) != 0
+                || attacker(Stat.LocalHitsAlwaysInflictElementalAilments) != 0
                 || RandomRolls.Chance(shockChance, 100, random))
             && !CannotInflict("shock", attacker))
             Add(new(Kind.Shock, now, now + ShockDurationSeconds, Effectiveness(shocking * AsThough(Kind.Shock, attacker), threshold,
@@ -488,6 +490,7 @@ public sealed class MonsterElementalAilments
                 || (type, ailment) is (DamageType.Lightning, "freeze") && attacker(Stat.UniqueLightningDamageFreezes) != 0;
             return !reassigned && attacker(Stat.Of($"{name}_damage_cannot_{ailment}")) == 0 && (type == own || enabled
                 || attacker(Stat.Of($"all_damage_can_{ailment}")) != 0 || attacker(Stat.Of($"{name}_damage_can_{ailment}")) != 0
+                || type == DamageType.Chaos && ailment is "chill" or "shock" && attacker(Stat.ChaosDamageCanIgniteChillAndShock) != 0
                 || critical && attacker(Stat.Of($"all_damage_from_critical_strikes_can_{ailment}")) != 0
                 || ailment == "shock" && DamageTypes.IsElemental(type) && attacker(Stat.ElementalDamageCanShock) != 0);
         }
@@ -692,6 +695,7 @@ public sealed class MonsterElementalAilments
 
     static double EffectModifier(Kind kind, Func<uint, int> attacker, Func<uint, int> target) =>
         Math.Max(0, 1 + attacker(Stat.Of($"virtual_{Name(kind)}_effect_+%")) / 100.0)
+        * Math.Max(0, 1 + attacker(Stat.RangerHiddenAscendancyNonDamagingElementalAilmentEffectPlusPctFinal) / 100.0)
         * Math.Max(0, 1 + (kind == Kind.Chill
             ? (long)target(Stat.ChillEffectivenessOnSelfPlusPct) + target(Stat.ColdAilmentEffectOnSelfPlusPct)
             : (long)target(Stat.ShockedEffectOnSelfPlusPct) + target(Stat.LightningAilmentEffectOnSelfPlusPct)) / 100.0);

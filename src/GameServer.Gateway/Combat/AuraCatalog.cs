@@ -121,7 +121,14 @@ public static class AuraCatalog
         or "PurityOfLightning" or "Clarity" or "Vitality" or "Precision" or "Haste" or "Determination" or "Grace"
         or "Discipline" or "Anger" or "Hatred" or "Wrath" or "Zealotry" or "Malevolence" or "Envy";
 
-    public static double DistanceEffect(double distance, double radius) => radius > 0 ? Math.Clamp(1 - distance / radius, 0, 1) : 0;
+    public static Func<double, double, double, double>? DistanceEffectFormula;
+    public static Func<double, double, double, double, double>? PridePhysicalMoreFormula;
+
+    public static double DistanceEffect(double distance, double radius)
+    {
+        double code = radius > 0 ? Math.Clamp(1 - distance / radius, 0, 1) : 0;
+        return DistanceEffectFormula is { } f ? f(distance, radius, code) : code;
+    }
 
     /// <summary>Pride's BuffDefinitions row: the enemy debuff, also the player's aura icon.</summary>
     public const ushort PrideBuffRow = 1331;
@@ -205,6 +212,7 @@ public static class AuraCatalog
     public static uint NoManaReservationStat(string effectId)
     {
         if (Family(effectId) == "AspectOfTheCrab") return Stat.Of("crab_aspect_reserves_no_mana");
+        if (Family(effectId) == "ArcticArmour") return Stat.ArcticArmourNoReservation;
         string family = Family(effectId);
         var stat = new System.Text.StringBuilder(family.Length + 16);
         for (int i = 0; i < family.Length; i++)
@@ -224,8 +232,11 @@ public static class AuraCatalog
 
     /// <summary>Pride's ramp: at least <paramref name="min"/> more Physical Damage, reaching
     /// <paramref name="max"/> after 4 seconds in the aura (linear).</summary>
-    public static double PridePhysicalMore(int min, int max, double secondsInAura) =>
-        min + Math.Max(0, max - min) * Math.Clamp(secondsInAura / 4.0, 0, 1);
+    public static double PridePhysicalMore(int min, int max, double secondsInAura)
+    {
+        double code = min + Math.Max(0, max - min) * Math.Clamp(secondsInAura / 4.0, 0, 1);
+        return PridePhysicalMoreFormula is { } f ? f(min, max, secondsInAura, code) : code;
+    }
 
     /// <summary>Blood Stance's more Physical Hit Damage taken at distance zero, scaled by aura effect.</summary>
     public static int FleshAndStonePhysicalTaken(Aura aura, int auraEffectPct, SkillCatalog skills, StatCatalog stats) =>

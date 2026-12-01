@@ -65,12 +65,30 @@ public static class ManaRecoveryRules
         return decimal.Round(scaled * multiplier, 0, MidpointRounding.AwayFromZero);
     }
 
+    static readonly string[] CostEfficiencyInputs = ["scaled", "efficiency"];
+    static int _costFormulaVersion = -1;
+    static Formula? _costEfficiencyFormula;
+
+    static void RefreshCostFormula()
+    {
+        int version = Quantities.Version;
+        if (version == _costFormulaVersion) return;
+        _costEfficiencyFormula = Quantities.For("cost_after_efficiency", CostEfficiencyInputs);
+        _costFormulaVersion = version;
+    }
+
     public static decimal ApplyCostEfficiency(decimal scaled, long efficiency)
     {
-        if (efficiency == 0) return scaled;
-        decimal denominator = 100m + efficiency;
-        return denominator <= 0 ? scaled <= 0 ? 0 : int.MaxValue
-            : decimal.Round(scaled * 100 / denominator, 0, MidpointRounding.AwayFromZero);
+        RefreshCostFormula();
+        decimal code;
+        if (efficiency == 0) code = scaled;
+        else
+        {
+            decimal denominator = 100m + efficiency;
+            code = denominator <= 0 ? scaled <= 0 ? 0 : int.MaxValue
+                : decimal.Round(scaled * 100 / denominator, 0, MidpointRounding.AwayFromZero);
+        }
+        return _costEfficiencyFormula is { } f ? Quantities.Run(f, code, [scaled, efficiency]) : code;
     }
 
     /// <summary>Percentage of Mana cost paid as Life instead: Life6 Mastery's

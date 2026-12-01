@@ -170,6 +170,8 @@ public static class CharacterStats
         public bool ConvertSuppressionToSpellDodge { get; init; }
         public int BaseSpellDodgeChance { get; init; }
         public bool NoEnergyShield { get; init; }
+        public bool DefencesAreZero { get; init; }
+        public int AccuracyMorePct { get; init; }
         public bool NoEnergyShieldFromIntelligence { get; init; }
         public bool EnergyShieldAdditiveModifiersInsteadApplyToWard { get; init; }
         public int GlobalDefencesPct { get; init; }
@@ -309,6 +311,8 @@ public static class CharacterStats
             [level, b.AccuracyPerLevel, dex, b.NoDexterityBonuses ? 1 : 0, b.DexterityAccuracyTriple ? 1 : 0, b.Accuracy,
              b.AccuracyEqualsIntelligence ? intel : 0, (long)str * b.AccuracyFromStrengthPct / 100]), long.MinValue, long.MaxValue);
         int accuracy = (resolveAccuracy ?? AccuracyRating.Calculate)(accuracyBase, b.AccuracyPct);
+        if (b.AccuracyMorePct != 0)
+            accuracy = (int)Math.Clamp(Math.Floor(accuracy * Math.Max(0.0, 1.0 + b.AccuracyMorePct / 100.0)), 0, int.MaxValue);
         // PoB CalcDefence: armour and evasion are flat defences raised by their increased modifiers. Evasion keeps the
         // character's 15 base and gains 1% per 5 dexterity; armour has no base outside items and passives. The
         // overcapped cold resistance's increase is one of the evasion increases (it applies before the conversion, so
@@ -440,6 +444,14 @@ public static class CharacterStats
             + WardTerm(helmetWard, (long)b.EquipmentWardPct + (faithguard ? b.HelmetEnergyShieldPct : 0))
             + WardTerm(glovesBootsWard, (long)b.EquipmentWardPct + (faithguard ? b.GlovesBootsEnergyShieldPct : 0));
         uint ward = (uint)Math.Clamp(decimal.Truncate(wardTotal * Math.Max(0m, (100m + b.WardMorePct) / 100m)), 0m, int.MaxValue);
+        if (b.DefencesAreZero)
+        {
+            armour = 0;
+            evasion = 0;
+            evasionWhileMoving = evasionWhileMoving.HasValue ? 0 : null;
+            energyShield = 0;
+            ward = 0;
+        }
         bool maxResistanceTable = Quantities.Active("maximum_resistance");
         int Max(int bonus) => Math.Min(DamageModel.MaxResistCap, DamageModel.DefaultMaxResistance + bonus) is var byCode && maxResistanceTable
             ? (int)Quantities.Of("maximum_resistance", byCode, BonusInputs, [bonus]) : byCode;

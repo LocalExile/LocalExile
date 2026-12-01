@@ -166,15 +166,21 @@ public static class StatConditions
         "_while_on_full_mana", "_while_on_low_mana", "_while_not_low_mana", "_while_not_on_low_mana",
         "_while_no_life_is_reserved", "_while_no_mana_reserved",
         "_while_moving", "_while_stationary", "_while_not_moving", "_while_phasing", "_while_you_have_phasing", "_while_affected_by_elusive", "_while_elusive", "_while_you_have_elusive",
-        "_while_not_ignited_frozen_shocked", "_while_ignited", "_while_chilled", "_while_frozen", "_while_shocked", "_while_fortified", "_while_you_have_fortify",
-        "_while_blinded", "_while_you_are_ignited",
+        "_while_not_ignited_frozen_shocked", "_while_ignited", "_while_chilled_or_frozen", "_while_chilled", "_while_frozen", "_while_shocked", "_while_fortified", "_while_you_have_fortify",
+        "_while_blinded", "_while_you_are_ignited", "_while_dead",
+        "_while_do_not_have_iron_reflexes", "_while_have_iron_reflexes",
+        "_while_you_have_rage", "_while_you_are_at_maximum_rage",
+        "_while_two_highest_attributes_equal",
+        "_if_dex_higher_than_int_and_strength", "_if_int_higher_than_dex_and_strength",
         "_while_unarmed", "_while_wielding_staff", "_while_holding_staff", "_while_wielding_sword",
-        "_while_wielding_bow", "_while_holding_bow", "_while_wielding_wand",
+        "_while_wielding_bow", "_while_holding_bow", "_while_wielding_wand", "_while_wielding_mace_sceptre_staff",
         "_while_life_leeching", "_while_mana_leeching", "_while_energy_shield_leeching", "_while_es_leeching",
         "_while_leeching_energy_shield", "_while_leeching",
         "_while_at_maximum_endurance_charges", "_while_at_maximum_frenzy_charges", "_while_at_maximum_power_charges",
+        "_while_at_max_endurance_charges", "_while_at_max_frenzy_charges", "_while_at_max_power_charges",
+        "_while_at_minimum_endurance_charges", "_while_at_minimum_frenzy_charges", "_while_at_minimum_power_charges",
         "_while_using_flask", "_during_flask_effect", DuringAnyFlaskEffect, "_if_affected_by_no_flasks",
-        "_while_affected_by_a_mana_flask",
+        "_while_affected_by_a_mana_flask", "_while_under_effect_of_life_or_mana_flask",
         "_while_bleeding", "_while_poisoned", "_while_burning", "_while_on_consecrated_ground",
         "_while_no_gems_in_body_armour", "_while_no_gems_in_boots", "_while_no_gems_in_gloves", "_while_no_gems_in_helmet",
         "_if_rare_or_unique_enemy_nearby",
@@ -1116,9 +1122,9 @@ public static class StatConditions
     static readonly System.Text.RegularExpressions.Regex EquipmentThresholdId =
         new(@"_if_(?<n>\d+)_(?<kind>[a-z_]+)_items$", System.Text.RegularExpressions.RegexOptions.Compiled);
     static readonly System.Text.RegularExpressions.Regex EquipmentAmountId =
-        new(@"_(?:per|for_each)_equipped_(?<kind>[a-z_]+?)(?:_item)?$", System.Text.RegularExpressions.RegexOptions.Compiled);
+        new(@"_(?:per|for_each)_(?:equipped_(?<kind>[a-z_]+?)(?:_item)?|(?<kind>elder|shaper)_item_equipped)$", System.Text.RegularExpressions.RegexOptions.Compiled);
     static readonly System.Text.RegularExpressions.Regex EquipmentCollectionId =
-        new(@"(?:_with_(?<mode>no|all)_(?<kind>[a-z_]+?)_equipped_items|_if_(?<mode>all)_(?<kind>[a-z_]+?)_items_equipped)$", System.Text.RegularExpressions.RegexOptions.Compiled);
+        new(@"(?:_with_(?<mode>no|all)_(?<kind>[a-z_]+?)_equipped_items|_if_(?<mode>all)_(?<kind>[a-z_]+?)_items_equipped|_if_(?<mode>all)_equipped_items_are_(?<kind>[a-z_]+?))$", System.Text.RegularExpressions.RegexOptions.Compiled);
     static readonly System.Text.RegularExpressions.Regex AttributeComparisonId =
         new(@"_if_(?<left>strength|dexterity|intelligence)_(?<op>higher|lower|equal)_than_(?<right>strength|dexterity|intelligence)$", System.Text.RegularExpressions.RegexOptions.Compiled);
 

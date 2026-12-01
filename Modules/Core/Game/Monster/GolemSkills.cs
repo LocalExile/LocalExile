@@ -608,6 +608,13 @@ public static partial class Game
             conversion.AddGlobal(DamageType.Fire, DamageType.Chaos, mods[Stat.BaseFireDamagePctToConvertToChaos]);
             int physicalAsChaos = GolemStat(playerStats, Stat.MinionsDealPctOfPhysicalDamageAsAdditionalChaosDamage);
             if (physicalAsChaos != 0) conversion.AddGain(DamageType.Physical, DamageType.Chaos, physicalAsChaos);
+            int elementalAsChaos = GolemStat(playerStats, Stat.MinionElementalDamagePctToAddAsChaos);
+            if (elementalAsChaos != 0)
+            {
+                conversion.AddGain(DamageType.Fire, DamageType.Chaos, elementalAsChaos);
+                conversion.AddGain(DamageType.Cold, DamageType.Chaos, elementalAsChaos);
+                conversion.AddGain(DamageType.Lightning, DamageType.Chaos, elementalAsChaos);
+            }
             if (avatarOfFire)
                 foreach (var type in AvatarOfFireConversionSources)
                     conversion.AddGlobal(type, DamageType.Fire, 50);

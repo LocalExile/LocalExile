@@ -357,8 +357,11 @@ public static partial class Game
             pantheonPhysical += Math.Min(9L, (long)Math.Min(3, (int)Math.Floor(Math.Max(0, now - player.StationarySince))) * tukohamaPerSec);
         int leechReduction = Get(Stat.KeystoneStrengthOfBlood) != 0
             ? LeechOf(player).StrengthOfBloodReduction(ProjectileWorldTime(player)) : 0;
+        int eternalDamnation = Get(Stat.AdditionalElementalDamageReductionAsHalfOfChaosResistance) != 0
+            ? Math.Max(0, DamageModel.Capped(Resistance(player, DamageType.Chaos), MaxResistance(player, DamageType.Chaos)) / 2) : 0;
         return (ActorScale.Saturate((long)reduction.Physical + Get(SiphoningHitReduction)
-            + minionReduction + pantheonPhysical + leechReduction), reduction.Elemental);
+            + minionReduction + pantheonPhysical + leechReduction),
+            ActorScale.Saturate((long)reduction.Elemental + eternalDamnation));
     }
 
     // A hit's damage taken after the player's mitigation (the dev /hit commands, MonsterSwing's rules): physical through
@@ -426,6 +429,8 @@ public static partial class Game
     public static double WarcryCastSeconds(Player player, int effect, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int> own)
     {
+        if (playerStats.GetValueOrDefault(Stat.WarcriesAreInstant) != 0 || own.GetValueOrDefault(Stat.WarcriesAreInstant) != 0)
+            return 0;
         long speed = (long)playerStats.GetValueOrDefault(Stat.WarcrySpeedPlusPct) + own.GetValueOrDefault(Stat.WarcrySpeedPlusPct)
             + (Supports.Of(effect)?.Types.Contains(120) == true
                 ? (long)playerStats.GetValueOrDefault(Stat.RetaliationSkillSpeedPlusPct) + own.GetValueOrDefault(Stat.RetaliationSkillSpeedPlusPct) : 0);
@@ -455,8 +460,8 @@ public static partial class Game
         double buffEffect = Math.Max(0, 1 + ((long)Player(Stat.WarcryBuffEffectPlusPct) + Own(Stat.WarcryBuffEffectPlusPct)) / 100d);
         _ = AreaFrames.Start(async () =>
         {
-            // A triggered warcry has no cast windup. Ordinary casts still release on the area clock.
-            while (!triggered && !player.Closed && AreaTime(player) < until) await AreaDelay(player, 0.016);
+            // A triggered or instant warcry has no cast windup. Ordinary casts still release on the area clock.
+            while (!triggered && castSeconds > 0 && !player.Closed && AreaTime(player) < until) await AreaDelay(player, 0.016);
             if (!player.ProjectileActive(epoch) || player.PlayerLife == 0) return;
             int Combined(uint key) => ActorScale.Saturate((long)Player(key) + Own(key));
             double taunt = TauntSeconds(Combined);
@@ -467,6 +472,15 @@ public static partial class Game
             int taunted = intimidating
                 ? ApplyIntimidatingCryLocked(player, own, CharacterPlayerStats(player), now, !suppressBuffs, skillId, radius)
                 : TauntLocked(player, here, radius, now, taunt, fromWarcry: true);
+            if (Combined(Stat.WarcriesKnockBackEnemies) != 0)
+            {
+                lock (player.Area.Monsters)
+                {
+                    foreach (var m in player.Area.Monsters.Values)
+                        if (m.Hostile && !m.Dead && m.Life > 0 && Dist(m.Walk.Position(now), here) <= radius)
+                            KnockbackOnHitLocked(player, m, playerStats, own, now, AreaRng(player), origin: here, guaranteed: true);
+                }
+            }
             Console.WriteLine($"[gateway] {effectId}: taunts {taunted} monster(s) within {radius} cells for {taunt:0.##} s");
             int affectedAllies = 0;
             if (!intimidating && !suppressBuffs)

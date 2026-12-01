@@ -167,6 +167,9 @@ public static partial class Game
         if (SingleUseCooldown.ForSkill(skills, Stats, effect, supported.Level, playerStats, own, addedMilliseconds,
                 minimumUses, managesActivePause: focus) is not { } plan)
             return null;
+        if (FindSpellslingerSupport(supported) is not null
+            && Bonus(Stat.SpellslingerCooldownDurationPlusPct) is long ssCooldown and not 0)
+            plan = plan with { BaseMilliseconds = (int)Math.Clamp(Math.Round(plan.BaseMilliseconds * Math.Max(0.0, (100.0 + ssCooldown) / 100.0)), 0, int.MaxValue) };
         if (dischargeCooldown > 0)
             plan = plan with { BaseMilliseconds = ActorScale.Saturate(dischargeCooldown) };
         if (skills.IsWarcry(effect) && (playerStats.GetValueOrDefault(Stat.WarcrySkillsCooldownIs4Seconds) != 0

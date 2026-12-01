@@ -54,9 +54,13 @@ public static class FlaskRecovery
         bool lowLife = LowLife(life, maxLife);
         double quality = 1 + flask.Quality / 100.0;
         double lowLifeMore = lowLife ? 1 + L(Stat.LocalFlaskAmountToRecoverPlusPctWhenOnLowLife) / 100.0 : 1;
-        int instant = Math.Min(100, L(Stat.LocalFlaskRecoveryAmountPctToRecoverInstantly)
+        int baseInstant = Math.Min(100, L(Stat.LocalFlaskRecoveryAmountPctToRecoverInstantly)
             + (L(Stat.LocalFlaskRecoversInstantly) > 0 ? 100 : 0)
             + (lowLife && L(Stat.LocalFlaskRecoverInstantlyWhenOnLowLife) > 0 ? 100 : 0));
+        int lifeInstant = Math.Min(100, baseInstant
+            + (type.LifePerUse > 0 && lowLife && character(Stat.LifeFlaskRecoveryIsInstantWhileOnLowLife) > 0 ? 100 : 0));
+        int manaInstant = Math.Min(100, baseInstant
+            + (type.ManaPerUse > 0 && character(Stat.ManaFlaskRecoveryIsInstantWhileOnLowMana) > 0 ? 100 : 0));
         double durationInc = PanelStats.FlaskDurationIncrease(character, playerLevel);
         double effect = FlaskEffectScaling.Multiplier(character, playerLevel, L(Stat.LocalFlaskEffectPlusPct), finalMultiplier: finalMultiplier);
         // The low-life more multiplier is not scaled by flask effect (Path of Building CalcPerform: "More life recovery
@@ -78,25 +82,25 @@ public static class FlaskRecovery
         // Pinned PoB CalcPerform calculates each resource independently: generic rate × that pool's rate.
         // A hybrid's faster Mana recovery must not accelerate its Life recovery or shorten its remaining Life effect.
         int localDur = L(Stat.LocalFlaskDurationPlusPct);
-        double Seconds(uint typedRate)
+        double Seconds(uint typedRate, int instantPct)
         {
             int typed = character(typedRate);
-            double code = instant >= 100 ? 0
+            double code = instantPct >= 100 ? 0
                 : type.Seconds * (100.0 + localDur) / 100.0 * (100.0 + durationInc) / 100.0
                     / Math.Max(0.01, commonRate * (100.0 + typed) / 100.0);
-            return SecondsFormula is { } f ? f(type.Seconds, localDur, durationInc, commonRate, typed, instant, code) : code;
+            return SecondsFormula is { } f ? f(type.Seconds, localDur, durationInc, commonRate, typed, instantPct, code) : code;
         }
-        double lifeSeconds = type.LifePerUse > 0 ? Seconds(Stat.FlaskLifeRecoveryRatePlusPct) : 0;
-        double manaSeconds = type.ManaPerUse > 0 ? Seconds(Stat.FlaskManaRecoveryRatePlusPct) : 0;
+        double lifeSeconds = type.LifePerUse > 0 ? Seconds(Stat.FlaskLifeRecoveryRatePlusPct, lifeInstant) : 0;
+        double manaSeconds = type.ManaPerUse > 0 ? Seconds(Stat.FlaskManaRecoveryRatePlusPct, manaInstant) : 0;
         double seconds = Math.Max(lifeSeconds, manaSeconds);
         // Increased flask effect duration recovers for longer at the same rate: more in all (not for the instant part).
-        double overTime = 1 - instant / 100.0, longer = (100 + durationInc) / 100.0;
-        double lifeOverTime = life0 * overTime * longer, manaOverTime = mana0 * overTime * longer;
-        double lifeTotal = lifeOverTime + life0 * instant / 100.0, manaTotal = manaOverTime + mana0 * instant / 100.0;
+        double longer = (100 + durationInc) / 100.0;
+        double lifeOverTime = life0 * (1 - lifeInstant / 100.0) * longer, manaOverTime = mana0 * (1 - manaInstant / 100.0) * longer;
+        double lifeTotal = lifeOverTime + life0 * lifeInstant / 100.0, manaTotal = manaOverTime + mana0 * manaInstant / 100.0;
         bool manaAtEnd = L(Stat.LocalFlaskManaRecoveryOccursInstantlyAtEndOfFlaskEffect) > 0 && manaSeconds > 0;
         return new Use(
             Life: lifeOverTime, Mana: manaAtEnd ? 0 : manaOverTime, Seconds: seconds,
-            InstantLife: life0 * instant / 100.0, InstantMana: mana0 * instant / 100.0,
+            InstantLife: life0 * lifeInstant / 100.0, InstantMana: mana0 * manaInstant / 100.0,
             RemovesLife: manaTotal * L(Stat.LocalFlaskRemovesPctOfManaRecoveryFromLifeOnUse) / 100.0,
             RemovesMana: lifeTotal * L(Stat.LocalFlaskRemovesPctOfLifeRecoveryFromManaOnUse) / 100.0,
             ManaAtEnd: manaAtEnd ? manaOverTime : 0,

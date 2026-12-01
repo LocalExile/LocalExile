@@ -3381,6 +3381,14 @@ public static partial class Game
         var baseHit = baseDamage.Scale(SpiderOutgoingFactor(m, now));
         if (EnemyAuraConversionLocked(player, m, here, now, StatOf) is { } auraConversion)
             (rolled, baseHit) = (rolled.Convert(auraConversion), baseHit.Convert(auraConversion));
+        // Pyroshock Clasp: enemies shocked by you have X% of Physical Damage converted to Lightning.
+        if (StatOf(Stat.EnemiesShockedByYouHavePhysicalDamagePctConvertedToLightning) is int shockPhysConv and > 0
+            && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0)
+        {
+            var shockConv = new DamageConversion();
+            shockConv.AddGlobal(DamageType.Physical, DamageType.Lightning, Math.Min(100, shockPhysConv));
+            (rolled, baseHit) = (rolled.Convert(shockConv), baseHit.Convert(shockConv));
+        }
         // Glacial Wave, Sap and Frigid Wake: less/reduced damage dealt scales both the hit and its ailment base.
         double lessened = m.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(m, now)
             * SigilEnemyDamageFactor(player, m, now)
@@ -3388,6 +3396,16 @@ public static partial class Game
             * CompanionTauntedHitAgainstOtherFactor(player, m, now)
             * EnemyAuraHitDamageFactorLocked(player, m, here, now)
             * (m.HasCurses && m.Curses.DelayedStat(Stat.WhileCurseIs33PctExpiredMalediction, now) != 0 ? 0.9 : 1.0);
+        // Deadeye Focal Point: less damage taken from other enemies near your Marked enemy.
+        if (StatOf(Stat.DamageTakenPlusPctFinalFromEnemiesNearMarkedEnemy) is int focalPct and not 0
+            && ActiveMarkTarget(player, now) is { } focalMarked && !ReferenceEquals(focalMarked, m)
+            && Dist(focalMarked.Walk.Position(now), m.Walk.Position(now)) <= 60)
+            lessened *= Math.Max(0, 1 + focalPct / 100d);
+        // Champion Bring the Battle: enemies taunted by another target deal less damage to you.
+        if (StatOf(Stat.TauntedEnemiesDamagePlusPctFinalVsNonTauntTarget) is int tauntOtherPct and not 0
+            && (m.TauntedUntil > now && m.TauntingPlayerId is uint taunter && taunter != player.Id
+                || DecoyTarget(m, now) is not null))
+            lessened *= Math.Max(0, 1 + tauntOtherPct / 100d);
         if (lessened < 1) (rolled, baseHit) = (rolled.Scale(lessened), baseHit.Scale(lessened));
         double eleAuraFactor = EnemyAuraElementalDamageFactorLocked(player, m, here, now);
         if (eleAuraFactor < 1)
@@ -3475,7 +3493,15 @@ public static partial class Game
             }
             if (type == DamageType.Physical)
                 value = WardBreakEffects.RangedPhysical(value, attackHit && (projectile || a.Projectile is not null), StatOf);
-            int extraTakenPct = sourceTakenPct + (DamageTypes.IsElemental(type) ? pantheonElemTakenPct : 0);
+            int damnationPct = StatOf(Stat.DamageTakenPlusPctToAnElementFor4SecondsWhenHitByDamageFromAnElement);
+            int damnationElem = damnationPct != 0 && type switch
+            {
+                DamageType.Fire => player.RecentEvents.Happened(TakenFireElementHit, now),
+                DamageType.Cold => player.RecentEvents.Happened(TakenColdElementHit, now),
+                DamageType.Lightning => player.RecentEvents.Happened(TakenLightningElementHit, now),
+                _ => false,
+            } ? damnationPct : 0;
+            int extraTakenPct = sourceTakenPct + (DamageTypes.IsElemental(type) ? pantheonElemTakenPct + damnationElem : 0);
             double unblockedRaw = value * PlayerAilmentDamageTakenFactor(player, now,
                     extraTakenPct + PlayerDamageTaken.IncreasedPct(type, melee: !a.Ranged && attackHit, StatOf, spell: spellHit, projectile: projectile))
                 * reservationFactor * ReservationTypedHitTakenFactor(player, type, now, StatOf) * windDancer * opportunisticFactor
@@ -3562,6 +3588,8 @@ public static partial class Game
             new(FortificationDamageTakenLocked(player, (int)r.Min, now, stats), FortificationDamageTakenLocked(player, (int)r.Max, now, stats))), now, stats, suppressed);
         // Ghost Dance: when Hit, lose 1 Ghost Shroud to recover ES equal to 3% of Evasion Rating before taking the hit.
         ConsumeGhostShroudOnHitLocked(player, now, stats);
+        // Berserker Defy Pain: recover missing unreserved Life per Defiance stack before taking the hit.
+        ApplyDefyPainBeforeHitLocked(player, now, stats);
         // Retail PoE: having > 0 Energy Shield at the time of the hit grants 50% chance to avoid stun,
         // even if the hit depletes Energy Shield to 0.
         bool hadEnergyShield = player.EnergyShield.Current > 0;
@@ -3569,6 +3597,11 @@ public static partial class Game
         int lifeDamage = DamagePlayerHitFrom(player, physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage), chaosDamage,
             now, stats, ailmentTaken, attacker: id, enemyHit: m.Hostile);
         player.PlayerLife = (uint)Math.Max(0, lifeBefore - lifeDamage);
+        if (lifeDamage > 0 && player.PlayerLife > 0)
+            RecordDefyPainAfterHitLocked(player, now, stats);
+        if (ailmentTaken[DamageType.Fire].Min > 0) player.RecentEvents.Record(TakenFireElementHit, now);
+        if (ailmentTaken[DamageType.Cold].Min > 0) player.RecentEvents.Record(TakenColdElementHit, now);
+        if (ailmentTaken[DamageType.Lightning].Min > 0) player.RecentEvents.Record(TakenLightningElementHit, now);
         // Culling Strike from the monster: map_kill_enemy_on_hit_if_under_20%_life ("Monsters Kill things with 20% or
         // lower Life on Hit", MapModApply) kills a player the hit leaves at 20% of maximum Life or lower.
         if (!blocked && player.PlayerLife > 0 && m.Effects[Stat.KillEnemyOnHitIfUnder20PctLife] > 0
@@ -3588,6 +3621,9 @@ public static partial class Game
         }
         TrimLeechLocked(player);
         var incomingAilments = MergeMonsterModAilments(a.Ailments, m.Effects);
+        bool blindedNoDamagingAilments = StatOf(Stat.EnemiesBlindedByYouCannotInflictDamagingAilments) != 0
+            && Blinded(player, id, now);
+        if (blindedNoDamagingAilments) incomingAilments = incomingAilments with { NoIgnite = true };
         double dotAuraFactor = EnemyAuraDotDamageFactorLocked(player, m, here, now);
         var dotBaseHit = dotAuraFactor < 1 ? baseHit.Scale(dotAuraFactor) : baseHit;
         if (!BlockedByCursedEnemyAilmentImmunity(m, stats, now))
@@ -3599,9 +3635,10 @@ public static partial class Game
             AlternateAilmentsOnPlayerLocked(player, m, takenForAilments,
                 blocked, now, stats, incomingAilments, critical: monsterCritical);
         }
-        ApplyMonsterDamagingAilmentsLocked(player, id, m, dotBaseHit, blocked, now, attack: attackHit, prepared: stats,
-            skillPoisonChance: a.PoisonChance, skillPoisonSeconds: a.PoisonSeconds, critical: monsterCritical,
-            skillAlwaysBleeds: a.AlwaysBleedsOnHit);
+        if (!blindedNoDamagingAilments)
+            ApplyMonsterDamagingAilmentsLocked(player, id, m, dotBaseHit, blocked, now, attack: attackHit, prepared: stats,
+                skillPoisonChance: a.PoisonChance, skillPoisonSeconds: a.PoisonSeconds, critical: monsterCritical,
+                skillAlwaysBleeds: a.AlwaysBleedsOnHit);
         if (!damageSuppressed)
         {
             ApplyMonsterDecayLocked(player, id, m, blocked, now, stats);

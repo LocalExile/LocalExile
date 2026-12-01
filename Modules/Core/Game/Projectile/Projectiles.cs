@@ -1262,8 +1262,15 @@ public static partial class Game
             double more = contact.Multiplier * returnMore * elementalMore;
             if (ReferenceEquals(shot.BrandedTarget, target))
                 more *= Math.Max(0, 1 + GolemStat(shot.SkillStats, Stat.TriggerBrandSupportHitDamagePlusPctFinalVsBrandedEnemy) / 100.0);
+            if (contact.Projectile.Distance <= 15 && player.GetValueOrDefault(Stat.CloseRangeEnemiesAvoidYourProjectiles) != 0)
+                return ProjectileHitResult.Miss;
             if (!shot.Spell && shot.FarShot) more *= WardBreakEffects.FarShot(contact.Projectile.Distance);
             if (!shot.Spell && shot.PointBlank) more *= WardBreakEffects.PointBlank(contact.Projectile.Distance);
+            if (player.GetValueOrDefault(Stat.DeadeyeProjectileDamagePlusPctFinalMaxAsDistanceTravelledIncreases) is int deadeyeFar and not 0)
+                more *= DeadeyeFarShotMultiplier(contact.Projectile.Distance, deadeyeFar);
+            if (!shot.Spell && contact.Projectile.Distance <= 15
+                && player.GetValueOrDefault(Stat.UniqueBowArborixCloseRangeBowDamagePlusPctFinalWhileHaveIronReflexes) is int arborixClose and not 0)
+                more *= Math.Max(0.0, 1.0 + arborixClose / 100.0);
             more *= ProjectileDistanceDamageFactor(contact.Projectile.Distance,
                 player.GetValueOrDefault(Stat.ProjectileDamagePlusPctMaxBeforeDistanceIncrease),
                 player.GetValueOrDefault(Stat.ProjectileDamagePlusPctMaxAsDistanceTravelledIncreases));
@@ -1281,7 +1288,7 @@ public static partial class Game
                 .ForSkill(name => name is var k ? shot.SkillStats.GetValueOrDefault(k) : 0, shot.Spell,
                     finalRepeat: contact.Projectile.Use.RepeatsLeft == 0,
                     elementalSkill: IsElementalSkill(Player, shot.Effect),
-                    effectId: shotEffectId), shot.IntimidatingCryExerted,
+                    effectId: shotEffectId, area: contact.IsArea), shot.IntimidatingCryExerted,
                 shotExertWarcries, player, shot.SkillStats).ForWeapon(shot.WeaponLocal).Against(target, at);
             long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(player, shot.SkillStats);
             var rolled = WithConditionalSupportDamageLocked(Player, shot.SkillStats, !shot.Spell, target,
@@ -1300,6 +1307,9 @@ public static partial class Game
                     shot.VsGroundCriticalChance, applyTargetStateFactors: false);
             chance = TargetStateCriticalChance(Player, target, chance, player, shot.SkillStats, shot.Spell, includeFullLifeIncrease: true,
                 at: at, targetId: contact.Target.Id, melee: false);
+            if (contact.Projectile.EnemiesPierced > 0
+                && player.GetValueOrDefault(Stat.PiercingProjectilesCriticalStrikeChancePlusPct) is int pierceCrit and not 0)
+                chance = (int)Math.Clamp(Math.Round(chance * Math.Max(0.0, 1.0 + pierceCrit / 100.0)), 0, 10_000);
             // Base chance/multiplier belong to release; conditional owner state is read at this contact.
             var weaponLocal = shot.WeaponAttack ? shot.WeaponLocal : null;
             bool critical = RollCriticalStrike(Player, WeaponCriticalChanceOverride(chance, weaponLocal), shot.SkillStats, attack: !shot.Spell, skillRoll: shot.CriticalRoll, playerStats: player)
@@ -1986,14 +1996,43 @@ public static partial class Game
 
     public static void AdvanceProjectiles(Player player) => player.ProjectileRuntime?.Advance();
 
+    static readonly string[] ProjDistInputs = ["distance", "max_close_pct", "max_far_pct"];
+    static readonly string[] DeadeyeFarInputs = ["distance", "max_pct"];
+    static int _projDistFormulaVersion = -1;
+    static Formula? _projDistFormula, _deadeyeFarFormula;
+
+    static void RefreshProjectileDistanceFormulas()
+    {
+        int version = Quantities.Version;
+        if (version == _projDistFormulaVersion) return;
+        _projDistFormula = Quantities.For("projectile_distance_damage_factor", ProjDistInputs, inDoubles: true);
+        _deadeyeFarFormula = Quantities.For("deadeye_far_shot_multiplier", DeadeyeFarInputs, inDoubles: true);
+        _projDistFormulaVersion = version;
+    }
+
+    /// <summary>Deadeye Far Shot (<c>deadeye_projectile_damage_+%_final_max_as_distance_travelled_increases</c>):
+    /// linearly ramps up to <paramref name="maxPct"/>% more damage over 70 cells.</summary>
+    public static double DeadeyeFarShotMultiplier(double distance, int maxPct)
+    {
+        RefreshProjectileDistanceFormulas();
+        double code = maxPct == 0 ? 1.0 : Math.Max(0.0, 1.0 + maxPct * Math.Clamp(distance / 70.0, 0.0, 1.0) / 100.0);
+        return _deadeyeFarFormula is { } f ? Quantities.RunDouble(f, code, [distance, maxPct]) : code;
+    }
+
     /// <summary>Longshot (<c>projectile_damage_+%_max_as_distance_travelled_increases</c>) and Adjacent Animosity
     /// (<c>projectile_damage_+%_max_before_distance_increase</c>): linearly scales between 0 and 70 cells.</summary>
     public static double ProjectileDistanceDamageFactor(double distance, int maxClosePct, int maxFarPct)
     {
-        if (maxClosePct == 0 && maxFarPct == 0) return 1.0;
-        double frac = Math.Clamp(distance / 70.0, 0.0, 1.0);
-        double bonus = maxClosePct * (1.0 - frac) + maxFarPct * frac;
-        return Math.Max(0.0, 1.0 + bonus / 100.0);
+        RefreshProjectileDistanceFormulas();
+        double code;
+        if (maxClosePct == 0 && maxFarPct == 0) code = 1.0;
+        else
+        {
+            double frac = Math.Clamp(distance / 70.0, 0.0, 1.0);
+            double bonus = maxClosePct * (1.0 - frac) + maxFarPct * frac;
+            code = Math.Max(0.0, 1.0 + bonus / 100.0);
+        }
+        return _projDistFormula is { } f ? Quantities.RunDouble(f, code, [distance, maxClosePct, maxFarPct]) : code;
     }
 
     // Advance and replace actor motion/life in one step of the area's frame: the runtime is advanced to now before the

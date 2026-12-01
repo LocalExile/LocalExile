@@ -38,6 +38,9 @@ public static partial class Game
         if (GolemStat(stats, Stat.NumberOfAdditionalSiegeBallistaePer200Dexterity) is not 0 and var perDexterity
             && SkillsFor(player).EffectId(effect) is "SiegeBallista" or "SiegeBallistaAltX" or "SiegeBallistaAltY" or "SiegeBallistaRoyale")
             limit += (long)perDexterity * (Math.Max(0, GolemStat(stats, Stat.Dexterity)) / 200);
+        if (GolemStat(stats, Stat.NumberOfAdditionalShrapnelBallistaePer200Strength) is not 0 and var perStrength
+            && SkillsFor(player).EffectId(effect) is "ShrapnelBallista" or "ShrapnelBallistaAltX" or "ShrapnelBallistaAltY" or "ShrapnelBallistaRoyale")
+            limit += (long)perStrength * (Math.Max(0, GolemStat(stats, Stat.Strength)) / 200);
         return (int)Math.Clamp(limit, 0, int.MaxValue);
     }
 

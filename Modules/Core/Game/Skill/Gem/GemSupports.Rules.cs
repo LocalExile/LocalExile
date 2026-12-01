@@ -1172,8 +1172,14 @@ public static partial class Game
                 - (long)caster.GetValueOrDefault(Stat.MinionDamagePlusPct) * globalMinionShare / 100;
             stats[Stat.DamagePlusPct] = ActorScale.Saturate(stats.GetValueOrDefault(Stat.DamagePlusPct) + increased);
         }
-        if (skills.IsVaal(gem.Effect) && stats.GetValueOrDefault(Stat.VaalSkillDamagePlusPct) is int vaalDamage and not 0)
-            stats[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, stats.GetValueOrDefault(Stat.DamagePlusPct), vaalDamage);
+        if (skills.IsVaal(gem.Effect))
+        {
+            if (stats.GetValueOrDefault(Stat.VaalSkillDamagePlusPct) is int vaalDamage and not 0)
+                stats[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, stats.GetValueOrDefault(Stat.DamagePlusPct), vaalDamage);
+            if (stats.GetValueOrDefault(Stat.SoulRipperVaalSkillDamagePlusPctFinal) is int vaalMore and not 0)
+                stats[Stat.ActiveSkillDamagePlusPctFinal] = ActorScale.Add(Stat.ActiveSkillDamagePlusPctFinal,
+                    stats.GetValueOrDefault(Stat.ActiveSkillDamagePlusPctFinal), vaalMore);
+        }
         if (charges is not null)
             foreach (var (type, count) in charges)
                 if (Stats.Key($"current_removable_{Charges.Name(type)}_charges") is uint removable) stats[removable] = count;
@@ -1559,7 +1565,10 @@ public static partial class Game
         var gem = SupportedSkill(player, skillId);
         var playerStats = CharacterPlayerStats(player);
         var local = UsesShieldAccuracy(SkillsFor(player), gem.Effect) ? null : MainHandLocalSources(player);
-        return AttackAccuracyProfile.From(player.Pools, playerStats, Stats, gem.Stats, local)
+        bool isMelee = SkillsFor(player).IsMelee(gem.Effect);
+        bool blockedRecently = player.RecentEvents.Happened(StatConditions.Blocked, AreaTime(player));
+        return AttackAccuracyProfile.From(player.Pools, playerStats, Stats, gem.Stats, local,
+                melee: isMelee, blockedRecently: blockedRecently)
             with { Rating = WeaponAccuracyFor(player, null, playerStats, gem.Stats, gem.Effect, extraIncreased) };
     }
 
@@ -1743,6 +1752,9 @@ public static partial class Game
                 { FixedMana = true };
         decimal manaFactor = Get(Stat.KeystoneSupremeEgo) != 0
             && skills.IsAura(gem.Effect, gem.Supports.Select(s => s.Effect.Row)) ? factor * 1.4m : factor;
+        if (Own(Stat.SpellslingerTriggerOnWandAttackPct) > 0
+            && Get(Stat.SpellslingerManaReservationPlusPct) is int ssRes and not 0)
+            manaFactor *= Math.Max(0m, (100m + ssRes) / 100m);
         return new((int)Math.Floor(manaFlat * manaFactor), (int)Math.Floor(manaPercent * manaFactor),
             (int)Math.Floor(lifeFlat * factor), (int)Math.Floor(lifePercent * factor));
     }

@@ -616,7 +616,8 @@ public static partial class Game
         else
         {
             int lifeBasis;
-            if (Read(Stat.MarkSkillsCostNoMana) != 0 && skills.HasType(effect, "Mark"))
+            if (Read(Stat.MarkSkillsCostNoMana) != 0 && skills.HasType(effect, "Mark")
+                || Read(Stat.WarcriesCostNoMana) != 0 && skills.IsWarcry(effect))
             {
                 cost = 0;
                 lifeBasis = 0;
@@ -1700,8 +1701,10 @@ public static partial class Game
                             || unhingedHitLife > 0 || preventedLife > 0));
                     AdvanceTincturesLocked(player, now, seconds, recoveryStats, out double tinctureManaDrain,
                         out double tinctureLifeDrain, ref deactivatedTinctures);
+                    double manaDegen = !InGracePeriod(player) && RecoveryStat(Stat.ManaDegenerationPerMinutePct) is int manaDegenPct and > 0
+                        ? player.Pools.Mana * (manaDegenPct / 6000.0) * seconds : 0;
                     double baseManaDelta = mana + manaPerSecond * seconds + leeched.Mana
-                        - BladefallManaSpent(player, seconds, waivedManaSeconds) - tinctureManaDrain;
+                        - BladefallManaSpent(player, seconds, waivedManaSeconds) - tinctureManaDrain - manaDegen;
                     var (agnosticSacrifice, agnosticLife) = AgnosticStep(lifeBefore, player.PlayerMaxLife, lifeCap,
                         manaBefore, player.Pools.Mana, seconds, recoveryStats, Math.Max(0, baseManaDelta));
                     if (agnosticLife > 0) { nonFlaskLife += agnosticLife; lifeUnpredicted = true; }

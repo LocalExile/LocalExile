@@ -39,7 +39,9 @@ public sealed class MonsterIgnites
         public bool CanIgnite(DamagePacket hit)
         {
             if (!AllDamage)
-                return (!FireCannotIgnite && hit[DamageType.Fire].Max > 0) || (ColdCanIgnite && hit[DamageType.Cold].Max > 0);
+                return (!FireCannotIgnite && hit[DamageType.Fire].Max > 0)
+                    || (ColdCanIgnite && hit[DamageType.Cold].Max > 0)
+                    || (ChaosCanIgnite && hit[DamageType.Chaos].Max > 0);
             foreach (var type in DamageTypes.ConversionOrder)
                 if ((type != DamageType.Fire || !FireCannotIgnite) && hit[type].Max > 0) return true;
             return false;
@@ -47,6 +49,7 @@ public sealed class MonsterIgnites
 
         public bool FireCannotIgnite { get; init; }
         public bool ColdCanIgnite { get; init; }
+        public bool ChaosCanIgnite { get; init; }
         public bool PreventsWitherExpiry { get; init; }
         public bool CriticalNeedsIgniteChance { get; init; }
         public DamageRanges? ChilledTarget { get; init; }
@@ -83,7 +86,7 @@ public sealed class MonsterIgnites
             long chance = (long)get(Stat.BaseChanceToIgnitePct) + get(Stat.ChanceToFreezeShockIgnitePct)
                 + (attackHand ? get(Stat.AttackIgniteChancePct) : 0)
                 + (tinctureWeapon ? get(Stat.ChanceToIgnitePctWithTincturedWeapons) : 0)
-                + (get(Stat.AlwaysIgnite) != 0 ? 100 : 0);
+                + (get(Stat.AlwaysIgnite) != 0 || get(Stat.LocalHitsAlwaysInflictElementalAilments) != 0 ? 100 : 0);
             double seconds = Ailments.IgniteDurationSeconds
                 * Math.Max(0, 1 + ((double)get(Stat.IgniteDurationPlusPct) + get(Stat.BaseAllAilmentDurationPlusPct) + additionalDurationPct
                     + (tinctureWeapon ? get(Stat.ElementalAilmentDurationPlusPctWithTincturedWeapons) : 0)) / 100) / faster
@@ -98,6 +101,7 @@ public sealed class MonsterIgnites
             {
                 FireCannotIgnite = get(Stat.UniqueFireDamageShocks) != 0,
                 ColdCanIgnite = get(Stat.UniqueColdDamageIgnites) != 0,
+                ChaosCanIgnite = get(Stat.ChaosDamageCanIgniteChillAndShock) != 0,
                 CriticalNeedsIgniteChance = get(Stat.CriticalStrikesDoNotAlwaysIgnite) != 0,
             };
         }

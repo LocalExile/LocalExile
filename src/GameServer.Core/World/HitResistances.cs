@@ -41,6 +41,8 @@ public static class HitResistances
         public bool IgnoreCold { get; init; }
         public ResistanceSelection ChaosSelection { get; init; }
         public bool ElementalUsesLowestResistance { get; init; }
+        /// <summary>Voltaxic Rift: invert enemy Chaos Resistance on hit.</summary>
+        public bool InvertChaos { get; init; }
 
         /// <summary>Additional elemental resistance penetration applied only to a critical strike.</summary>
         public int CriticalPenetration { get; init; }
@@ -91,6 +93,8 @@ public static class HitResistances
         double resistance = DamageModel.Capped(effective.Value, effective.Maximum);
         if (invertElemental && !strike.OverTime && DamageTypes.IsElemental(type)
             && !(mods.CannotPenetrateOrIgnore == 0 && Ignored(type, strike, mods))) resistance = -resistance;
+        if (mods.InvertChaos && !strike.OverTime && type == DamageType.Chaos && !Ignored(type, strike, mods))
+            resistance = -resistance;
         return resistance - effective.Penetration;
     }
 

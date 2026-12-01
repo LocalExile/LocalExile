@@ -30,7 +30,9 @@ public static class QuantityHooks
         FlaskKillChargesInputs = ["kill_base", "rarity_increase", "granted_pct"],
         FlaskGainMultInputs = ["character_gained", "area_increase", "local_added"],
         FlaskEffectMultInputs = ["global_increase", "local_increase", "magic_increase", "self_increase", "final_multiplier"],
-        AccuracyFinalInputs = ["basis", "increased"];
+        AccuracyFinalInputs = ["basis", "increased"],
+        PoisonBaseDurInputs = ["base_seconds", "increased"], PoisonFasterInputs = ["faster"],
+        AuraDistanceInputs = ["distance", "radius"], PrideMoreInputs = ["min_more", "max_more", "seconds"];
     static int _installed;
 
     public static void Install()
@@ -141,6 +143,19 @@ public static class QuantityHooks
         var accFinal = Quantities.For("accuracy_rating_final", AccuracyFinalInputs);
         AccuracyRating.CalculateFormula = accFinal is null ? null
             : (basis, inc, code) => (int)Math.Clamp(Quantities.Run(accFinal, code, [basis, inc]), 0, int.MaxValue);
+
+        var poisonBaseDur = Quantities.For("poison_base_duration_seconds", PoisonBaseDurInputs, inDoubles: true);
+        MonsterPoisons.BaseSecondsFormula = poisonBaseDur is null ? null
+            : (b, inc, code) => Quantities.RunDouble(poisonBaseDur, code, [b, inc]);
+        var poisonFaster = Quantities.For("poison_faster_multiplier", PoisonFasterInputs, inDoubles: true);
+        MonsterPoisons.FasterFormula = poisonFaster is null ? null
+            : (f, code) => Quantities.RunDouble(poisonFaster, code, [f]);
+        var auraDist = Quantities.For("aura_distance_effect", AuraDistanceInputs, inDoubles: true);
+        AuraCatalog.DistanceEffectFormula = auraDist is null ? null
+            : (d, r, code) => Quantities.RunDouble(auraDist, code, [d, r]);
+        var prideMore = Quantities.For("pride_physical_more", PrideMoreInputs, inDoubles: true);
+        AuraCatalog.PridePhysicalMoreFormula = prideMore is null ? null
+            : (lo, hi, s, code) => Quantities.RunDouble(prideMore, code, [lo, hi, s]);
 
         var critical = Quantities.For("critical_strike_chance", CriticalInputs);
         DamageModel.CriticalChanceFormula = critical is null ? null : (b, increased, code) => Whole(Quantities.Run(critical, code, [b, increased]));
