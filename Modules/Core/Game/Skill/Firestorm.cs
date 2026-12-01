@@ -126,7 +126,7 @@ public static partial class Game
                         var rng = AreaRng(Player);
                         double angle = rng.NextDouble() * Math.Tau;
                         double distance = Math.Sqrt(rng.NextDouble()) * spread;
-                        var at = (aim.X + (int)Math.Round(Math.Cos(angle) * distance), aim.Y + (int)Math.Round(Math.Sin(angle) * distance));
+                        (int X, int Y) at = (aim.X + (int)Math.Round(Math.Cos(angle) * distance), aim.Y + (int)Math.Round(Math.Sin(angle) * distance));
                         Effect(at.X, at.Y, IcestormImpactArt, ProjectileRuntime.Time(.4), radius);
                         if (chillStats is not null)
                             PlaceSkillChillingGroundLocked(Player, at, radius, chilledGround, chillStats);

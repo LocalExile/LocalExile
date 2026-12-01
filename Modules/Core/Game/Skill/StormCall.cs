@@ -75,7 +75,7 @@ public static partial class Game
         await AreaDelay(player, Math.Max(0.05, delay));
         await WhilePaused(player);
         await PlaceStormCallMarker(player, skillId, gem, at, repeat, criticalRoll, sacrifice, damageMore, TokenCurrent,
-            suspendExtraAreas);
+            suspendExtraAreas: suspendExtraAreas);
     }
 
     static async Task TriggerStormCall(Player player, ushort skillId,
