@@ -47,7 +47,9 @@ sealed partial class ItemEffectRules
             switch (trigger, action, target)
             {
                 case ("kill", "recover", "self") when Matches(timers, "[]"):
-                    CompileKillRecovery(args, value, Sources("stat"));
+                    string? condition = row.If.Count == 0 ? null : row.If[0].Condition;
+                    if (condition != null) Take(condition, "{}");
+                    CompileKillRecovery(args, value, Sources("stat"), condition);
                     break;
                 case ("kill", "buff", "self") when Matches(args, """{"buff":"onslaught"}"""):
                     var stats = Sources("stat");
@@ -85,10 +87,11 @@ sealed partial class ItemEffectRules
 
     static readonly HashSet<string> ChargeEvents = ["kill", "hit", "when_hit", "block", "stun", "skill_use"];
 
-    void CompileKillRecovery(string args, string value, uint[] sources)
+    void CompileKillRecovery(string args, string value, uint[] sources, string? condition)
     {
         if (JsonNode.Parse(args) is not JsonObject recovery) throw new FormatException("expected a recovery pool");
-        var pool = (string?)recovery["pool"] switch
+        string? name = (string?)recovery["pool"];
+        var pool = name switch
         {
             "life" => lifeOnKill,
             "mana" => manaOnKill,
@@ -102,9 +105,20 @@ sealed partial class ItemEffectRules
             2 when (string?)recovery["of"] == "maximum" && Matches(value, """{"from":"roll"}""") => pool.Percent,
             _ => throw new FormatException("expected flat, per-level or percent-of-maximum recovery from the roll"),
         };
+        if (condition != null)
+        {
+            amounts = (condition, name) switch
+            {
+                ("enemy_ignited_at_death", "life") when amounts == pool.Flat => ignitedLife,
+                ("enemy_chilled_at_death", "life") when amounts == pool.Percent => chilledLifePct,
+                ("enemy_shocked_at_death", "energy shield") when amounts == pool.Flat => shockedShield,
+                ("enemy_frozen_at_death", "mana") when amounts == pool.Flat => frozenMana,
+                _ => throw new FormatException($"unsupported {condition} condition for this recovery amount"),
+            };
+        }
         foreach (uint stat in sources)
         {
-            if (pool.Flat.Contains(stat) || pool.PerLevel.Contains(stat) || pool.Percent.Contains(stat))
+            if (!pool.Sources.Add(stat))
                 throw new FormatException($"{Stats.Name(stat)} already supplies this recovery pool on kill");
             amounts.Add(stat);
         }
