@@ -34,9 +34,10 @@ public sealed class UltimatumParty
         return tied[new Random(seed).Next(tied.Length)];
     }
 
-    public void Bank()
+    public void Bank(Func<string, bool>? duplicate = null)
     {
-        foreach (var m in Active.ToArray()) members[m.Name] = m with { Rewards = [.. m.Rewards, m.Preview] };
+        foreach (var m in Active.ToArray()) members[m.Name] = m with
+            { Rewards = duplicate?.Invoke(m.Name) == true ? [.. m.Rewards, m.Preview, m.Preview] : [.. m.Rewards, m.Preview] };
         ClearVotes();
     }
 
@@ -84,7 +85,7 @@ public sealed class UltimatumParty
     public static UltimatumParty? Restore(Member[] saved)
     {
         if (saved.Length > 6 || saved.Any(m => m is null || string.IsNullOrWhiteSpace(m.Name) || !Enum.IsDefined(m.Status)
-            || m.Preview is null || m.Rewards is null || m.Rewards.Length > 13 || m.Rewards.Any(r => r is null)
+            || m.Preview is null || m.Rewards is null || m.Rewards.Length > 26 || m.Rewards.Any(r => r is null)
             || m.Ruin is < 0 or > 7 || m.ChargeTicks < 0 || m.Vote is > 2 || m.Confirmed && m.Vote is null
             || m.Status != Status.Active && m.Rewards.Length != 0)
             || saved.Select(m => m.Name).Distinct(StringComparer.Ordinal).Count() != saved.Length) return null;

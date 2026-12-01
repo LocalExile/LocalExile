@@ -15,6 +15,7 @@ public sealed partial class UltimatumModule
         var view = views.GetValue(p, _ => new());
         bool enabled = Active(p, live) && live.Run.Current is UltimatumRun.Stage.Choosing
             or UltimatumRun.Stage.Building or UltimatumRun.Stage.Fighting;
+        if (!enabled) p.Area.Buffs.Clear(p.Id, BuffRows.Find("ultimatum_ruin"), p.Id);
         ushort[] hashes = enabled ? [.. live.Run.Active] : [];
         double now = AreaTime(p);
         var buffs = new List<UltimatumTables.PlayerBuff>();
@@ -68,6 +69,7 @@ public sealed partial class UltimatumModule
     {
         if (!views.TryGetValue(p, out var view)) return;
         p.Frames.Area?.RemoveStatBuff(new(p.Id), playerEffectOwner);
+        p.Area.Buffs.Clear(p.Id, BuffRows.Find("ultimatum_ruin"), p.Id);
         foreach (ushort row in view.Buffs) p.Area.Buffs.Clear(p.Id, row, p.Id);
         view.Buffs.Clear(); view.Effects = []; view.DynamicPhase = -1;
     }

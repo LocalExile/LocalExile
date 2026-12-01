@@ -579,7 +579,7 @@ public static class SaveRows
         "heist_blueprint", "deepwater_chart", "ritual_encounter",
         "incursion_temple", "expedition_saga", "brequel_fruit_level", "foulborn", "mercenary_contract", "mercenary_locked",
         "memory_strands", "intangibility", "required_level", "relic_style", "scrying_area_hash", "skill_bar_gem_id", "custom_name",
-        "content_data", "map_key",
+        "content_data", "map_key", "ultimatum_trial",
     ];
 
     static readonly string[] PlacementParameters = ["$o", "$inv", "$role", "$parent", "$ord", "$placement", "$x", "$y"];
@@ -599,7 +599,7 @@ public static class SaveRows
         i.AlternateQualityType, i.Vestigial, JsonOf(i.HeistBlueprint), JsonOf(i.Chart), JsonOf(i.RitualEncounter),
         JsonOf(i.IncursionTemple), JsonOf(i.ExpeditionSaga), i.BrequelFruitLevel, i.Foulborn, JsonOf(i.MercenaryContract), i.MercenaryLocked,
         i.MemoryStrands, i.Intangibility, i.RequiredLevel, i.RelicStyle, i.ScryingAreaHash, i.SkillBarGemId?.ToString("N"), i.CustomName,
-        JsonOf(i.ContentData), JsonOf(i.MapKey),
+        JsonOf(i.ContentData), JsonOf(i.MapKey), JsonOf(i.UltimatumTrial),
     ];
 
     static List<ItemRow> ReadItems(SaveDatabase db, Owner owner, long id, long? inventory)
@@ -662,6 +662,7 @@ public static class SaveRows
                     Chart = v.Json<ChartData?>("deepwater_chart"),
                     RitualEncounter = v.Json<RitualEncounterData?>("ritual_encounter"),
                     IncursionTemple = v.Json<IncursionTempleData?>("incursion_temple"),
+                    UltimatumTrial = v.Json<UltimatumTrialData?>("ultimatum_trial"),
                     ExpeditionSaga = v.Json<ExpeditionSagaData?>("expedition_saga"),
                     BrequelFruitLevel = (uint?)v.Long("brequel_fruit_level"),
                     Foulborn = v.Bool("foulborn") == true,

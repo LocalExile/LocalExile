@@ -33,6 +33,21 @@ public static partial class Game
     static double GolemElementalReductionFactor(MonsterModEffects effects) =>
         (100 - Math.Clamp(effects[Stat.AdditionalElementalDamageReductionPct], 0, DamageModel.DamageReductionCap)) / 100d;
 
+    public static double MinionGroundDamageTaken(Player player, GolemState.Golem minion, DamageType type, double now)
+    {
+        if (GolemIgnoresDots(minion) || minion.Monster.DamageImmune
+            || DamageTypes.IsElemental(type) && GolemElementalImmune(minion)) return 0;
+        var m = minion.Monster;
+        double factor = MonsterDotTaken(m, type, now) * MinionLinkDamageTaken(player, minion, now);
+        if (type == DamageType.Physical) return factor * (100 - Math.Clamp(m.Effects.PhysicalReduction, 0, 90)) / 100d;
+        var resistance = MonsterHitResistance(m, type, default, now);
+        int additionalMaximum = m.Effects[Stat.Of($"base_maximum_{type.ToString().ToLowerInvariant()}_damage_resistance_%")];
+        if (additionalMaximum != 0)
+            factor *= (100d - DamageModel.Capped(resistance.Value, Math.Clamp(resistance.Maximum + additionalMaximum, 0, 90)))
+                / (100d - DamageModel.Capped(resistance.Value, resistance.Maximum));
+        return DamageTypes.IsElemental(type) ? factor * GolemElementalReductionFactor(m.Effects) : factor;
+    }
+
     internal static bool RecoverMinionElementalDamageAsLife(SpawnedMonster minion, long amount)
     {
         if (amount <= 0 || minion.Life >= minion.MaxLife || minion.Life == 0

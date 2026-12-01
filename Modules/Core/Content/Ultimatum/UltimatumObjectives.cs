@@ -1,6 +1,7 @@
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
+using GameServer.Core.Projectiles;
 
 namespace GameServer.Modules.Ultimatum;
 
@@ -180,9 +181,12 @@ public sealed partial class UltimatumModule
 
     /// <summary>Damage comes from a living attacker's ordinary rolled skill contact, never elapsed-time altar decay.</summary>
     public static uint AltarHit(SpawnedMonster source, MonsterAttack attack, UltimatumObjective objective, double now, Random rng)
+        => AltarDamage(source, attack, objective, now, rng, launched: false);
+
+    static uint AltarDamage(SpawnedMonster source, MonsterAttack attack, UltimatumObjective objective, double now, Random rng, bool launched)
     {
-        if (source.Dead || source.Life == 0 || source.Effects[Stat.CannotDamageUltimatumAltar] != 0
-            || source.FlinchUntil > now || MonsterActionFactor(source, now) <= 0
+        if (!launched && (source.Dead || source.Life == 0 || source.FlinchUntil > now || MonsterActionFactor(source, now) <= 0)
+            || source.Effects[Stat.CannotDamageUltimatumAltar] != 0
             || objective.State.Kind != UltimatumObjective.Kind.Defense) return 0;
         var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, rng).Roll(rng),
             objective.State.AltarLife, objective.State.AltarMaximum, rng, out _, now: now);
@@ -202,6 +206,11 @@ public sealed partial class UltimatumModule
             { live.Contacts.Remove(pair.Key); continue; }
             if (now < hit.At) continue;
             live.Contacts.Remove(pair.Key);
+            if (hit.Attack.Projectile is { } shot)
+            {
+                LaunchAltarProjectile(p, live, objective, pair.Key, m, hit.Attack, shot, hit.Generation, altar);
+                continue;
+            }
             if (Distance(m.Walk.Position(now), altar) <= hit.Attack.Range + 5)
                 AltarHit(m, hit.Attack, objective, now, p.IncomingHitRandom);
         }
@@ -210,7 +219,7 @@ public sealed partial class UltimatumModule
         foreach (uint id in live.Run.Living)
         {
             if (!p.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0 || m.EntranceGrace
-                || m.Attack is not { } attack || now < m.BusyUntil || now < m.FlinchUntil || MonsterActionFactor(m, now) <= 0
+                || m.Attack is null || now < m.BusyUntil || now < m.FlinchUntil || MonsterActionFactor(m, now) <= 0
                 || live.Contacts.ContainsKey(id)) continue;
             var here = m.Walk.Position(now);
             var target = m.TauntedUntil > now ? players.FirstOrDefault(peer => peer.Id == m.TauntingPlayerId) : null;
@@ -219,6 +228,8 @@ public sealed partial class UltimatumModule
             bool playerTarget = target is not null && (taunted || m.Effects[Stat.CannotDamageUltimatumAltar] != 0
                 || Distance(here, target.Walk.Position(now)) < Distance(here, altar));
             var aim = playerTarget ? target!.Walk.Position(now) : altar;
+            var attack = BossKits.Choose(m, now, Distance(here, aim), a => playerTarget
+                || a.Use is null && a.Summon is null && a.Trap is null && a.Storm is null && a.Strike is null) ?? m.Attack;
             if (Distance(here, aim) > attack.Range + (playerTarget ? 0 : 3))
             {
                 if (m.Walk.MovementBlocked(now) || now < m.Walk.ArrivesAt && m.LastTarget == aim) continue;
@@ -230,13 +241,48 @@ public sealed partial class UltimatumModule
                 continue;
             }
             int generation = ++m.ActionGeneration;
+            BossKits.Consume(m, attack, now);
             m.Walk.StopAt(now); m.LastTarget = null;
             double seconds = attack.Seconds / MonsterActionFactor(m, now);
             m.BusyUntil = now + seconds;
-            if (playerTarget) { _ = MonsterSwing(target!, id, m, generation); continue; }
+            if (playerTarget) { _ = MonsterSwing(target!, id, m, generation, use: attack); continue; }
             live.Contacts[id] = new(m, attack, generation, now + seconds * (attack.Release?.Fraction ?? .5));
             await SendWorldRecord(p, id, InstanceProtocol.ActionStarted(id, here.X, here.Y, live.X, live.Y,
                 attack.SkillId, m.NextSequence(), p.MonsterOrderFlags, targetObjectId: live.Altar), "Ultimatum altar attack");
         }
+    }
+
+    void LaunchAltarProjectile(Player p, Live live, UltimatumObjective objective, uint id, SpawnedMonster body,
+        MonsterAttack attack, SkillCatalog.MonsterProjectileInfo projectile, int generation, (int X, int Y) altar)
+    {
+        var session = ProjectilesFor(p);
+        session.Advance();
+        session.Schedule(session.Runtime.Now,
+            () => !stopped && ReferenceEquals(live.Run.Objective, objective) && MonsterActionCurrent(p, id, body, generation),
+            () =>
+            {
+                var use = MonsterProjectileUse(session, id, body, attack, projectile, generation,
+                    orderedAim: altar, sequence: body.Sequence);
+                var offense = (HostileProjectileOffense)use.Payload!;
+                var ground = offense.OnEnd;
+                return use with
+                {
+                    Profile = projectile.Lobbed ? use.Profile : use.Profile with
+                    { Range = (use.Aim - use.Origin).Length, Chain = 0, TerrainChainChance = 0 },
+                    Payload = offense with { OnEnd = async at =>
+                    {
+                        if (ground is not null) await ground(at);
+                        double radius = projectile.Lobbed ? Math.Max(1, projectile.AreaRadius > 0 ? projectile.AreaRadius : MonsterMortarRadius())
+                            : Math.Max(3, projectile.CollisionRadius);
+                        if (Distance(at, altar) > radius) return;
+                        await SendWorldRecord(p, live.Altar, [], null, atGate: () =>
+                        {
+                            if (!stopped && live.Run.Current == UltimatumRun.Stage.Fighting && ReferenceEquals(live.Run.Objective, objective))
+                            { AltarDamage(body, attack, objective, AreaTime(p), p.IncomingHitRandom, launched: true); Keep(p, live); }
+                            return null;
+                        });
+                    } },
+                };
+            });
     }
 }

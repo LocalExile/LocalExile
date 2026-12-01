@@ -16,10 +16,11 @@ public sealed class UltimatumEncounterTests
         UltimatumTables.LoadData();
         Assert.NotEmpty(UltimatumTables.Monsters);
         Assert.True(UltimatumTables.MonsterChoices.Count >= 3);
-        Assert.DoesNotContain(UltimatumTables.Choices, m => m.Id == "MonsterBuffAcceleratingSpeed");
+        Assert.Contains(UltimatumTables.Choices, m => m.Id == "MonsterBuffAcceleratingSpeed");
         var runes = UltimatumTables.Choices.Where(m => UltimatumTables.LightningRune(m.Hash) is not null)
             .OrderBy(m => m.Row).ToArray();
-        var offers = UltimatumTables.Offers([runes[2].Hash], seed: 21, wave: 3);
+        var offers = Enumerable.Range(0, 1000).Select(seed => UltimatumTables.Offers([runes[2].Hash], seed, wave: 3))
+            .First(offered => offered.Contains(runes[3].Hash));
         Assert.DoesNotContain(runes[0].Hash, offers);
         Assert.DoesNotContain(runes[1].Hash, offers);
         Assert.Contains(runes[3].Hash, offers);

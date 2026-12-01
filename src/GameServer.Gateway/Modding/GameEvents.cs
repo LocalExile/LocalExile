@@ -679,6 +679,8 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, IReadOnlyCollection<uint>>> RequirementExemptions = new();
     public static readonly GameEvent<Action<Player, Dictionary<uint, int>>> FinalStatsBuilding = new();
     public static readonly GameEvent<Func<Player, int, int>> IncomingDamage = new();
+    /// <summary>An admitted monster contact, including a blocked contact; avoided attacks do not raise it.</summary>
+    public static readonly GameEvent<Action<Player, SpawnedMonster, MonsterAttack, bool>> HitReceived = new();
     /// <summary>False suppresses drops, ground publication and automatic gold collection.</summary>
     public static readonly GameEvent<Func<Player, bool>> LootAllowed = new();
     /// <summary>True when an optional system handled closing the native reward dialogue.</summary>

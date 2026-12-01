@@ -72,14 +72,9 @@ public static partial class Game
                     {
                         if (type == DamageType.Fire && GolemElementalImmune(minion)) continue;
                         double raw = PercentageDegenerationPerMinute(buff.Stats, type, m.MaxLife, minion.ShieldPool.Maximum) / 60;
-                        double reduction = type == DamageType.Physical ? Math.Clamp(m.Effects.PhysicalReduction, 0, 90)
-                            : Math.Min(MonsterHitResistance(m, type, default, now).Maximum
-                                + m.Effects[Stat.BaseMaximumFireDamageResistancePct], MonsterHitResistance(m, type, default, now).Value);
-                        double taken = raw * Math.Max(0, 1 - reduction / 100) * MonsterDotTaken(m, type, now)
-                            * MinionLinkDamageTaken(player, minion, now) * seconds;
+                        double taken = raw * MinionGroundDamageTaken(player, minion, type, now) * seconds;
                         if (type == DamageType.Fire)
                         {
-                            taken *= GolemElementalReductionFactor(m.Effects);
                             if (m.Effects[Stat.BaseElementalDamageHeals] != 0)
                             { RecoverMinionElementalDamageAsLife(m, (long)taken); continue; }
                         }

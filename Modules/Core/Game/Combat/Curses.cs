@@ -28,7 +28,7 @@ public static partial class Game
 
     const string PacifyEffect = "Pacify";
 
-    internal static bool MonsterDamageSuppressed(SpawnedMonster m, double now) =>
+    public static bool MonsterDamageSuppressed(SpawnedMonster m, double now) =>
         m.HasCurses && m.Curses.DelayedStat(Stat.BaseDealNoDamage, now) > 0;
 
     static readonly RuleTable<SkillCatalog, IReadOnlyDictionary<uint, int>> TemporalChainsOnHitStats = new();
