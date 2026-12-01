@@ -21,6 +21,21 @@ public static partial class Game
     static readonly AsyncLocal<MasterDistillerCast?> MasterDistillerInUse = new();
     static readonly RuleTable<PlacedSkills.Placed, MasterDistillerCast> PlacedDistillers = new();
     static readonly RuleTable<TotemState.Totem, MasterDistillerCast> TotemDistillers = new();
+    static readonly RuleTable<ActiveBrand, MasterDistillerCast> BrandDistillers = new();
+
+    static Action WrapMasterDistillerScheduled(Action command) =>
+        MasterDistillerInUse.Value is not { } cast ? command : () =>
+        {
+            using var scope = new MasterDistillerScope(cast);
+            command();
+        };
+
+    static Func<Task> WrapMasterDistillerAsync(Func<Task> intent) =>
+        MasterDistillerInUse.Value is not { } cast ? intent : () =>
+        {
+            using var scope = new MasterDistillerScope(cast);
+            return intent();
+        };
 
     internal sealed class MasterDistillerScope : IDisposable
     {

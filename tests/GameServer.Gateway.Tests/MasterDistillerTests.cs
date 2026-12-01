@@ -289,6 +289,102 @@ public sealed class MasterDistillerTests
         finally { Game.AreaUpdateContext.Value = previous; }
     }
 
+    internal static async Task Master_distiller_propagates_to_scheduled_runtime_skills_and_brands()
+    {
+        var clock = new TestClock { At = 10 };
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        var player = fixture.Player;
+        player.ProjectileRuntimeState = fixture.Session;
+        player.Walk.Teleport(100, 100, clock.At);
+        player.Connection.LockstepClient = false;
+        player.Connection.PlayerObjectCreated = true;
+
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        using var statSub = GameEvents.PlayerStatSources.Add("Game", (owner, stats) =>
+            !ReferenceEquals(owner, player) ? stats : new Dictionary<uint, int>(stats)
+            {
+                [Stat.PathfinderSkillsConsumeXChargesFromABismuthDiamondOrAmethystFlask] = 3,
+                [Stat.PathfinderSkillsPenetrateElementalResistancesPctIfChargesConsumedFromBismuthFlask] = 25,
+                [Stat.PathfinderSkillsCriticalStrikeChancePlusPctIfChargesConsumedFromDiamondFlask] = 250,
+                [Stat.PathfinderSkillsPhysicalDamagePctToAddAsChaosIfChargesConsumedFromAmethystFlask] = 37,
+                [Stat.GlobalCannotCrit] = 1,
+            });
+        try
+        {
+            var items = Game.ItemsOf(player);
+            foreach (var existing in items.Items(PlayerInventories.Flask).ToArray())
+                items.Remove(PlayerInventories.Flask, existing.Id);
+
+            // Firestorm schedules impacts via Runtime.Schedule + Enqueue in Firestorm.cs.
+            ushort firestormSkill = Assert.Single(fixture.Equip(("Firestorm", 20)));
+            Game.RecomputePoolsAndSpeed(player);
+            fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+
+            var baselineStorm = SpawnTarget(player, 911, (112, 100));
+            Assert.True(await Game.CastGemSkill(player, firestormSkill, (100, 100), (112, 100), targetId: 911));
+            Step(2.0);
+            await Drain(fixture.Session);
+            uint baselineStormDamage = baselineStorm.MaxLife - baselineStorm.Life;
+            Assert.True(baselineStormDamage > 0);
+            player.Area.Monsters.Remove(911);
+
+            items.Add(PlayerInventories.Flask, 0, 0, ItemCatalog.Create(Program.Items.Find("Bismuth Flask")!) with { Charges = 10 });
+            var distilledStorm = SpawnTarget(player, 912, (112, 100));
+            Assert.True(await Game.CastGemSkill(player, firestormSkill, (100, 100), (112, 100), targetId: 912));
+            Step(2.0);
+            await Drain(fixture.Session);
+            uint distilledStormDamage = distilledStorm.MaxLife - distilledStorm.Life;
+            // With 75% fire res, 25% penetration doubles damage (0.25 -> 0.50), cleanly above Firestorm's impact spread.
+            Assert.True(distilledStormDamage > baselineStormDamage * 1.5,
+                $"Expected distilled Firestorm damage ({distilledStormDamage}) > 1.5x baseline ({baselineStormDamage})");
+            player.Area.Monsters.Remove(912);
+
+            // Storm Brand refreshes its gem source via RefreshBrandSourceLocked on activation ticks.
+            ushort brandSkill = Assert.Single(fixture.Equip(("Storm Brand", 20)));
+            player.PlayerMana = 10000;
+            Game.RecomputePoolsAndSpeed(player);
+            SpawnLightningTarget(player, 913, (112, 100));
+            Assert.True(await Game.CastGemSkill(player, brandSkill, (100, 100), (112, 100), targetId: 913));
+            clock.At += 1.0;
+            fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+            await Game.TickBrands(player, clock.At);
+            var activeBrand = Assert.Single(Game.ActiveBrandsFor(player));
+            Assert.Equal(25, activeBrand.Gem.Stats.GetValueOrDefault(Stat.BasePenetrateElementalResistancesPct));
+        }
+        finally { Game.AreaUpdateContext.Value = previous; }
+
+        void Step(double seconds)
+        {
+            clock.At += seconds;
+            fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+        }
+
+        static async Task Drain(Game.ProjectileSession session)
+        {
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            session.Enqueue(() => { done.SetResult(); return Task.CompletedTask; });
+            await done.Task;
+        }
+
+        static SpawnedMonster SpawnLightningTarget(Player p, uint id, (int X, int Y) at)
+        {
+            var monster = new SpawnedMonster("lightning target", new(at.X, at.Y, 0), 0, 0, 1_000_000)
+            {
+                ObjectId = id,
+                Hostile = true,
+                NoRewards = true,
+                EncounterStats = new Dictionary<uint, int>
+                {
+                    [Stat.BaseLightningDamageResistancePct] = 75,
+                },
+            };
+            p.Area.Monsters[id] = monster;
+            p.Area.Grid.Set(new(id), at);
+            return monster;
+        }
+    }
+
     static SpawnedMonster SpawnTarget(Player player, uint id, (int X, int Y) at)
     {
         var monster = new SpawnedMonster("distiller target", new(at.X, at.Y, 0), 0, 0, 1_000_000)

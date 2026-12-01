@@ -224,7 +224,6 @@ public static partial class Game
         var intensity = CastingIntensity(player, skillId);
         var ghorr = CastingGhorrSpell(player, skillId);
         var beidat = CastingBeidatSpell(player, skillId);
-        var distiller = CastingMasterDistiller(player, skillId);
         Action? completed = intensity is null ? null : intensity.Complete;
         bool gluttony = !attack && SupportedSkill(player, skillId).Stats.GetValueOrDefault(Stat.GainXWildshardStacksOnCast) > 0;
         // The first release completes the cast. Echoes and Unleash reoccurrences do not grant stacks.
@@ -248,7 +247,6 @@ public static partial class Game
                     using var scope = intensity is null ? null : new IntensityScope(intensity);
                     using var pact = ghorr is null ? null : new GhorrCastScope(ghorr);
                     using var beidatScope = beidat is null ? null : new BeidatCastScope(beidat);
-                    using var distillerScope = distiller is null ? null : new MasterDistillerScope(distiller);
                     return ClientDrawnVolley(player, session, skillId, gem,
                         CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null, sequence, (uint)left, delay,
                             cryExerted: cryExerted, sacrifice: sacrifice, repeat: ordinal, reoccurrenceMore: more,

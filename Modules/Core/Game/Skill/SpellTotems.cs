@@ -292,6 +292,7 @@ public static partial class Game
             if (player.Connection.LockstepClient && !player.Connection.WorldOutput.PublishedObject(totem.Id).IsReady) continue;
             // Focused Ballista: due, but no owner attack to spend, no attack. It spends one when due, found a target or not.
             if (!FocusedBallistaMayAttack(player, totem)) continue;
+            using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
             double range = TotemTargetRange(player, totem.SkillId);
             var gem = GemSkillEffects(player).First(g => g.Id == totem.SkillId);
             string effect = SkillsFor(player).EffectId(gem.Effect) ?? "";
@@ -777,12 +778,9 @@ public static partial class Game
                 session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(totem.NextCast)), () =>
                 {
                     if (session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem))
-                    {
-                        using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
                         ReleaseArrowRain(session, totem.SkillId, gem, ReleaseAim(),
                             CaptureSkillCriticalRoll(player, totem.SkillId), sequence,
                             mirage: false, transform: null, podDamageFactor: 1, totem: totem);
-                    }
                 });
                 continue;
             }
@@ -790,13 +788,9 @@ public static partial class Game
             {
                 ScheduleBarrage(player, session, totem.SkillId, gem.Effect, now, seconds, sequence,
                     () => ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem),
-                    _ =>
-                    {
-                        using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
-                        return ClientDrawnVolley(player, session, totem.SkillId, gem,
-                            CaptureGemProjectile(player, session, totem.SkillId, gem, ReleaseAim(),
-                                CaptureSkillCriticalRoll(player, totem.SkillId), sequence, totem: totem), sequence, 0);
-                    });
+                    _ => ClientDrawnVolley(player, session, totem.SkillId, gem,
+                        CaptureGemProjectile(player, session, totem.SkillId, gem, ReleaseAim(),
+                            CaptureSkillCriticalRoll(player, totem.SkillId), sequence, totem: totem), sequence, 0));
                 continue;
             }
             long releaseAt = ProjectileRuntime.Time(totem.NextCast);
@@ -805,7 +799,6 @@ public static partial class Game
                 () => ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem),
                 () =>
                 {
-                    using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
                     var use = CaptureGemProjectile(player, session, totem.SkillId, gem, ReleaseAim(),
                         CaptureSkillCriticalRoll(player, totem.SkillId), sequence, totem: totem);
                     if (formation is not null)

@@ -3039,7 +3039,6 @@ public static partial class Game
             var session = ProjectilesFor(player);
             session.Advance();
             var source = SupportedSkill(player, skillId);
-            var distiller = CastingMasterDistiller(player, skillId);
             double start = swingAt ?? AreaTime(player);
             double attackSeconds = SupportedAttackSeconds(player, skillId, sequence);
             double release = start + AttackReleaseDelay(AttackContactDelay(player, attackSeconds, false));
@@ -3050,7 +3049,6 @@ public static partial class Game
                 if (session.Active && player.PlayerLife > 0 && player.ActionInterruptionGeneration == recoveryGeneration
                     && SameTriggerSource(source, SupportedSkill(player, skillId)) && GemSkillInstanceDisabled(player, gem.Effect, skillId) is null)
                 {
-                    using var distillerScope = distiller is null ? null : new MasterDistillerScope(distiller);
                     ReleaseArrowRain(session, skillId, gem, to, rainCritical, sequence, actionStart: start);
                     pen?.Invoke();
                 }
@@ -3069,8 +3067,10 @@ public static partial class Game
         int chargeBonus = ShieldChargeBonusPct(player, skillId, gem.Effect);
         if (chargeBonus != 0)
         {
+            var distiller = CastingMasterDistiller(player, skillId);
             void StartCharge()
             {
+                using var distillerScope = distiller is null ? null : new MasterDistillerScope(distiller);
                 int chargeAction = actionToken ?? player.ActionCount;
                 int token = BeginShieldCharge(player, skillId, chargeBonus, to.X, to.Y, AreaTime(player), chargeAction,
                     out bool charged, targetObjectId: targetId, previousNextAttackAt: previousNextAttackAt);

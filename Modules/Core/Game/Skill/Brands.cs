@@ -582,6 +582,7 @@ public static partial class Game
                 ExpireBrandLocked(player, session, state, state.Brands[0], now, bytes, replaced: true);
 
             var brand = CreateBrandLocked(state, skillId, effect, effectId!, family, supported, playerStats, place, now);
+            if (CastingMasterDistiller(player, skillId) is { } distiller) BrandDistillers.Add(brand, distiller);
             brand.Placement = placement;
             if (placement is null) brand.SourceLifetime = CaptureGemSourceLifetimeLocked(player, skillId, effect);
             state.Brands.Add(brand);
@@ -991,6 +992,7 @@ public static partial class Game
 
     static bool RefreshBrandSourceLocked(Player player, ActiveBrand brand)
     {
+        using var distillerScope = BrandDistillers.TryGetValue(brand, out var distiller) ? new MasterDistillerScope(distiller) : null;
         var live = SupportedSkill(player, brand.SkillId);
         if (live.Effect != brand.Effect || !live.RequirementsMet || live.Host != brand.Gem.Host
             || live.WornGrant != brand.Gem.WornGrant
