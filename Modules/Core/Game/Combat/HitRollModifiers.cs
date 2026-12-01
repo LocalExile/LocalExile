@@ -31,8 +31,14 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         IgnoreLightningResistance = get(Stat.LightningResistanceDoesNotApplyToLightingDamage) != 0,
         DoubleDamageVsBleedingChance = get(Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies),
         DoubleStrikeDoubleDamageVsBleedingChance = get(Stat.DoubleStrikeChanceToDealDoubleDamagePctVsBleedingEnemies),
+        FireExtraRolls = get(Stat.ExtraDamageRollsWithFireDamageIfHaveBlockedAttackRecently),
+        ColdExtraRolls = get(Stat.ExtraDamageRollsWithColdDamageIfHaveSuppressedSpellDamageRecently),
+        LightningExtraRolls = get(Stat.ExtraDamageRollsWithLightningDamageIfHaveBlockedSpellRecently),
     };
 
+    public int FireExtraRolls { get; init; }
+    public int ColdExtraRolls { get; init; }
+    public int LightningExtraRolls { get; init; }
     public int DebilitateDamagePct { get; init; }
     public int SappedDamagePct { get; init; }
 
@@ -119,11 +125,19 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         DoubleDamageChance = ActorScale.Saturate(DoubleDamageChance + chance),
     };
 
+    DamagePacket RollHitPacket(DamagePacket packet, Random random) =>
+        FireExtraRolls == 0 && ColdExtraRolls == 0 && LightningExtraRolls == 0
+            ? packet.Roll(random, DamageExtraRolls)
+            : packet.Roll(random, DamageExtraRolls,
+                ActorScale.Saturate((long)DamageExtraRolls + FireExtraRolls),
+                ActorScale.Saturate((long)DamageExtraRolls + ColdExtraRolls),
+                ActorScale.Saturate((long)DamageExtraRolls + LightningExtraRolls));
+
     // Ordinary hits keep their existing draw order. A critical-only chance defers the one multiplier roll
     // until the hit has confirmed its critical strike.
     internal DamagePacket RollBeforeCritical(DamagePacket hit, Random random, long criticalDoubleDamage) =>
         criticalDoubleDamage == 0 ? RollOutgoingHit(hit, random)
-            : (DamageFactor == 1 ? hit : hit.Scale(DamageFactor)).Roll(random, DamageExtraRolls);
+            : RollHitPacket(DamageFactor == 1 ? hit : hit.Scale(DamageFactor), random);
 
     internal DamagePacket CompleteCriticalMultiplier(DamagePacket rolled, Random random, bool critical, long criticalDoubleDamage) =>
         criticalDoubleDamage == 0 ? rolled
@@ -138,7 +152,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     /// <summary>Apply the less damage and roll the triple-damage chance, then the double-damage one, then roll each damage
     /// type independently. Critical strike multiplication and target mitigation still belong to the caller.</summary>
     public DamagePacket RollOutgoingHit(DamagePacket hit, Random random) =>
-        hit.Scale(DamageFactor * RollDamageMultiplier(random)).Roll(random, DamageExtraRolls);
+        RollHitPacket(hit.Scale(DamageFactor * RollDamageMultiplier(random)), random);
 
     // Triple damage overrides double, so double only rolls when triple misses.
     int RollDamageMultiplier(Random random) => RandomRolls.Chance(TripleDamageChance, 100, random) ? 3

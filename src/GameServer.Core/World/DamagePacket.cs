@@ -248,17 +248,34 @@ public sealed class DamagePacket
     public DamagePacket Roll(Random random, int extraRolls, int physicalExtraRolls, int lightningExtraRolls) =>
         Roll(random, extraRolls, DamageType.Physical, physicalExtraRolls, DamageType.Lightning, lightningExtraRolls);
 
+    public DamagePacket Roll(Random random, int extraRolls, int fireExtraRolls, int coldExtraRolls,
+        int lightningExtraRolls, int physicalExtraRolls = 0, int chaosExtraRolls = 0) =>
+        RollCore(random, i => ((DamageType)i switch
+        {
+            DamageType.Physical => physicalExtraRolls,
+            DamageType.Lightning => lightningExtraRolls,
+            DamageType.Cold => coldExtraRolls,
+            DamageType.Fire => fireExtraRolls,
+            DamageType.Chaos => chaosExtraRolls,
+            _ => 0,
+        }) is int specific and not 0 ? specific : extraRolls);
+
     DamagePacket Roll(Random random, int extraRolls, DamageType? extraRollType, int typeExtraRolls,
         DamageType? secondType, int secondTypeRolls)
     {
         int changed = extraRollType is DamageType type ? (int)type : -1;
         int second = secondType is DamageType otherType ? (int)otherType : -1;
+        return RollCore(random, i => i == changed ? typeExtraRolls : i == second ? secondTypeRolls : extraRolls);
+    }
+
+    DamagePacket RollCore(Random random, Func<int, int> rollCount)
+    {
         var ranges = new DamageRange[5];
         var physicalOrigin = _physicalOrigin is null ? null : new DamageRange[5];
         for (int i = 0; i < ranges.Length; i++)
         {
             var range = _ranges[i];
-            int count = i == changed ? typeExtraRolls : i == second ? secondTypeRolls : extraRolls;
+            int count = rollCount(i);
             int roll = range.Roll(random, count);
             ranges[i] = new(roll, roll);
             if (physicalOrigin is null || _physicalOrigin![i].IsZero) continue;

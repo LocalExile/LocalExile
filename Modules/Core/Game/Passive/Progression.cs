@@ -606,18 +606,21 @@ public static partial class Game
         // collected here and applied after the pass, so a later replacement cannot survive suppression.
         var effectPct = new Dictionary<ushort, int>(tattooEffect);
         var suppressedNotables = new HashSet<ushort>();
+        var suppressedAllocatedNotables = new HashSet<ushort>();
         var suppressedSmalls = new HashSet<ushort>();
         foreach (var (socket, conversion) in radiusJewels)
         {
             if (!allocated.Contains(socket)) continue;
             var affected = tree.NodesInRadius(socket, conversion.Radius).ToList();
-            if (conversion.EffectPct != 0 || conversion.SuppressNotables || conversion.SuppressAllocatedSmalls)
+            if (conversion.EffectPct != 0 || conversion.SuppressNotables || conversion.SuppressAllocatedNotables
+                || conversion.SuppressAllocatedSmalls)
                 foreach (ushort node in affected)
                 {
                     if (conquered.Contains(node) || tree.Find(node) is not { } passive
                         || passive.IsAscendancy || passive.IsStart || passive.IsJewelSocket || passive.IsMastery
                         || passive.IsProxy || passive.IsExpansion) continue;
                     if (conversion.SuppressNotables && passive.IsNotable) suppressedNotables.Add(node);
+                    if (conversion.SuppressAllocatedNotables && passive.IsNotable) suppressedAllocatedNotables.Add(node);
                     if (conversion.SuppressAllocatedSmalls && !passive.IsNotable && !passive.IsKeystone)
                         suppressedSmalls.Add(node);
                     if (conversion.EffectPct != 0 && !passive.IsKeystone)
@@ -641,14 +644,25 @@ public static partial class Game
                     }
                     if (conversion.Resistance is { } resistance)
                     {
-                        int added = resistance.Added(stats);
-                        if (added != 0) nodeStats[node] = [.. stats, (resistance.Target, added)];
+                        var addedStats = new List<(uint Key, int Value)>();
+                        int firstAdded = resistance.Added(stats);
+                        if (firstAdded != 0) addedStats.Add((resistance.Target, firstAdded));
+                        if (conversion.ExtraResistances is { } extraResistances)
+                            foreach (var extraResistance in extraResistances)
+                            {
+                                int extraAdded = extraResistance.Added(stats);
+                                if (extraAdded != 0) addedStats.Add((extraResistance.Target, extraAdded));
+                            }
+                        if (addedStats.Count > 0) nodeStats[node] = [.. stats, .. addedStats];
                         continue;
                     }
                     nodeStats[node] = RadiusJewelCatalogue.Convert(stats, conversion);
                 }
         }
         foreach (ushort node in suppressedNotables)
+            if (allocated.Contains(node) && nodeStats.ContainsKey(node))
+                nodeStats[node] = [];
+        foreach (ushort node in suppressedAllocatedNotables)
             if (allocated.Contains(node) && nodeStats.ContainsKey(node))
                 nodeStats[node] = [];
         foreach (ushort node in suppressedSmalls)
@@ -671,6 +685,15 @@ public static partial class Game
                 {
                     if (allocated.Contains(node) || conquered.Contains(node) || tree.Find(node) is not { } passive
                         || passive.IsNotable || passive.IsKeystone || passive.IsAscendancy || passive.IsStart
+                        || passive.IsJewelSocket || passive.IsMastery || passive.IsProxy || passive.IsExpansion)
+                        continue;
+                    AddCounts(copiedSmallStats, UnallocatedStats(node, passive));
+                }
+            if (conversion.CopyUnallocatedNotables)
+                foreach (ushort node in tree.NodesInRadius(socket, conversion.Radius))
+                {
+                    if (allocated.Contains(node) || conquered.Contains(node) || tree.Find(node) is not { } passive
+                        || !passive.IsNotable || passive.IsKeystone || passive.IsAscendancy || passive.IsStart
                         || passive.IsJewelSocket || passive.IsMastery || passive.IsProxy || passive.IsExpansion)
                         continue;
                     AddCounts(copiedSmallStats, UnallocatedStats(node, passive));
