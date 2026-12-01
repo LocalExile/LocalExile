@@ -58,6 +58,7 @@ public static partial class Game
             state.Epoch = player.ProjectileEpoch;
             state.Sources.Clear(); state.Pending.Clear(); state.Gifts.Clear();
             state.Exerts = state.SeismicExerts = state.AncestralExerts = state.RallyingExerts = 0;
+            state.SeismicArea = state.PresentedSeismicArea = 0;
             state.InfernalExerts = state.BattlemagesExerts = 0;
             state.IntimidatingDisplay = state.SeismicDisplay = state.AncestralDisplay = default;
             state.RallyingDisplay = state.InfernalDisplay = state.BattlemagesDisplay = default;
