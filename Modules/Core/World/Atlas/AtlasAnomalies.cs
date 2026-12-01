@@ -221,7 +221,17 @@ public static class AtlasAnomalies
 
     static void OnMapOpening(MapOpening request)
     {
-        if (request.Campaign || request.Opening is not null) return;
+        if (request.Campaign) return;
+        if (request.Opening is { } checkedOpening)
+        {
+            if (checkedOpening.Area.Id == UntaintedParadiseArea
+                && request.Slots.Any(slot => slot.IsMap && slot.Rarity == ItemRarity.Unique))
+            {
+                request.Opening = null;
+                request.Reason = "Untainted Paradise cannot be activated in the Map Device.";
+            }
+            return;
+        }
         // Anomalies open without placing a map item (MapDeviceRecipes 74..89 use dummy item 3920 and are LQF-gated).
         if (request.Slots.Any(s => s.IsMap)) return;
 

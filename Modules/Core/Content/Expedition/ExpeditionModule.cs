@@ -48,11 +48,13 @@ public sealed class ExpeditionModule : IModule
 
     public static void Opening(MapOpening request)
     {
-        if (!request.Campaign && request.Opening is { } opening && MapDevices.IsMapArea(opening.Area.Hash16)
+        if (!request.Campaign && request.Opening is { } opening && opening.Area.UsesAtlas
+            && MapDevices.IsRandomLeagueMapArea(opening.Area.Hash16)
             && ExpeditionTables.PluginId is not null && ExpeditionTables.RulesetRow is not null && ExpeditionLogbooks.Ready) request.HandledContent.Add("Expedition");
     }
 
     public static IReadOnlyList<(ushort Plugin, byte[] State)>? PlanTerrain(AreaStatsRequest request) =>
         ExpeditionTables.AreaId(request.Area) is { } area
+            && AllowsRandomLeagueEncounters(request.Area, area, request.Map)
             ? ExpeditionEncounter.PluginStates(area, Random.Shared, request.AreaStats, request.HardMode) : null;
 }

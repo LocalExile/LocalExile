@@ -182,8 +182,16 @@ public sealed class BlightEncounter
     /// defences, which the first entry writes after the header is built.</summary>
     public static (byte Row, byte? PreloadGroup)? HeaderRuleset(Player player)
     {
-        if (!MapDevices.IsMapArea(player.Layout.Hash) || BlightRulesRow is not { } row) return null;
+        if (!EligibleArea(player) || BlightRulesRow is not { } row) return null;
         return player.Layout.Level?.RoomObjects.Any(o => o.Type == PumpObject) == true ? (row, null) : null;
+    }
+
+    static bool EligibleArea(Player player)
+    {
+        if (AllowsRandomLeagueEncounters(player)) return true;
+        if (!MapDevices.IsRandomLeagueMapArea(player.Layout.Hash)) return false;
+        var stats = AreaStats(player);
+        return stats.GetValueOrDefault(Stat.IsBlightedMap) > 0 || stats.GetValueOrDefault(Stat.IsUberBlightedMap) > 0;
     }
 
     /// <summary>The pump's shared states, in its .ot order.</summary>
@@ -422,11 +430,11 @@ public sealed class BlightEncounter
         }
     }
 
-    /// <summary>Whether an area can hold a pump defence (either a map or any campaign area whose generated level places a BlightPump).</summary>
+    /// <summary>Whether an area can hold a pump defence (either an eligible map/campaign area whose generated level places a BlightPump).</summary>
     public bool MayHaveDefence(Player player) =>
-        MapDevices.IsMapArea(player.Layout.Hash)
-        || Of(player) is not null
-        || (player.Layout.Level?.RoomObjects.Any(o => o.Type == PumpObject) ?? false);
+        Of(player) is not null
+        || (EligibleArea(player)
+            && (MapDevices.IsMapArea(player.Layout.Hash) || (player.Layout.Level?.RoomObjects.Any(o => o.Type == PumpObject) ?? false)));
 
     Run? Place(Player player)
     {

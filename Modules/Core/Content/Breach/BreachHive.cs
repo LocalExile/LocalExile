@@ -181,7 +181,7 @@ public sealed class BreachHive
         if (Of(instance) is not null) return true;
         var layout = player.Layout;
         if (layout.Id is FortressAreaId or BossAreaId or MonasteryAreaId) return false;
-        if (!MapDevices.IsMapArea(layout.Hash)) return false;
+        if (!AllowsRandomLeagueEncounters(player) || !MapDevices.IsMapArea(layout.Hash)) return false;
         var level = layout.Level;
         if (level?.Records.Any(r => r.FeatureRow == HiveFeatureRow) == true) return true;
         // Manual fallback when the record is absent: only when the map explicitly forces a ground Hive (not an empty Fortress).

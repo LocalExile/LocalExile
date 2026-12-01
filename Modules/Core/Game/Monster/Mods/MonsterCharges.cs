@@ -200,7 +200,7 @@ public static partial class Game
     static (uint Life, bool StageStarts) TakeAreaDamageLocked(GameArea area, SpawnedMonster monster, int damage, double now)
     {
         uint before = monster.Life;
-        var result = TakeDamageLocked(monster, damage);
+        var result = TakeDamageLocked(monster, damage, area);
         GainFrenzyFromQuarterLifeLostLocked(area, monster, before, result.Life, now);
         return result;
     }

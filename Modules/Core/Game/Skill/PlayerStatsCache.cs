@@ -434,7 +434,9 @@ public static partial class Game
                 MarkPlayerStats(player, PlayerStatStep.TailCritical);
             if (player.StatSourcesCache?.Key.Amounts?.WasRead(key) == true
                 || key == StatConditions.ConsumedCorpse
-                    && graph.Values.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPctPerCorpseConsumedRecently) > 0)
+                    && graph.Values.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPctPerCorpseConsumedRecently) > 0
+                || key == ShockedUnshockedEnemy
+                    && graph.Values.GetValueOrDefault(Stat.BurningDamagePlusPctPerNonShockedEnemyShockedRecentlyUpTo120Pct) > 0)
                 MarkPlayerStats(player, PlayerStatStep.Sources);
         };
         On([PlayerStatStep.Rage], a => player.Rage.Changed = a);
@@ -482,6 +484,15 @@ public static partial class Game
     public static void MarkPlayerStats(Player player, PlayerStatStep step)
     {
         if (FrameStatsOf.TryGetValue(player, out var frame) && frame.Graph is { } graph) graph.MarkRule((int)step);
+    }
+
+    static void ReservedLifeLimitsChanged(Player player)
+    {
+        if (!FrameStatsOf.TryGetValue(player, out var frame) || frame.Graph is not { } graph
+            || graph.Values.GetValueOrDefault(Stat.MaximumLifeLeechAmountPerLeechPlusPctPer5PctLifeReserved) == 0) return;
+        graph.MarkRule((int)PlayerStatStep.TailPanels);
+        // Combat keeps fractions even when the rounded panel result is unchanged.
+        frame.Updated = true;
     }
 
     internal static int PlayerStatStepRuns(Player player, PlayerStatStep step) =>

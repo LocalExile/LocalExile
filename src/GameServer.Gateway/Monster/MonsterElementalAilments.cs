@@ -372,7 +372,17 @@ public sealed class MonsterElementalAilments
         // together stop hits inflicting any ailment (poewiki /wiki/Perfect_Agony).
         if (attacker(Stat.KeystoneElementalOverload) != 0) critical = false;
         if (attacker(Stat.KeystoneAilmentCrit) != 0 && !critical) return added;
-        void Add(Effect effect) { if (Apply(effect, attacker, target, rules) is { } e) added.Add(e); }
+        void Add(Effect effect)
+        {
+            int avoidance = effect.Kind switch
+            {
+                Kind.Chill => target(Stat.BaseAvoidChillPct),
+                Kind.Freeze => target(Stat.BaseAvoidFreezePct),
+                _ => 0,
+            };
+            if (effect.Magnitude <= 0 || RandomRolls.Chance(avoidance, 100, random)) return;
+            if (Apply(effect, attacker, target, rules) is { } e) added.Add(e);
+        }
         bool guaranteedByCritical = critical && attacker(Stat.CriticalStrikesDoNotAlwaysApplyNonDamagingAilments) == 0;
         double freezing = Inflicting("freeze", DamageType.Cold, damage, attacker, critical);
         double shocking = Inflicting("shock", DamageType.Lightning, damage, attacker, critical);
@@ -386,7 +396,8 @@ public sealed class MonsterElementalAilments
         int freezeChance = (int)Math.Clamp((long)attacker(Stat.ChanceToFreezePct)
             + (wasChilled ? attacker(Stat.AdditionalChanceToFreezeChilledEnemiesPct) : 0)
             + target(Stat.ChanceToBeFrozenPct), int.MinValue, int.MaxValue);
-        if (freezing > 0 && (guaranteedByCritical || RandomRolls.Chance(freezeChance, 100, random))
+        if (freezing > 0 && (guaranteedByCritical && attacker(Stat.CriticalStrikesDoNotAlwaysFreeze) == 0
+                || RandomRolls.Chance(freezeChance, 100, random))
             && !CannotInflict("freeze", attacker))
         {
             if (wasChilled)

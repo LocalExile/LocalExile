@@ -68,7 +68,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.Mtx = new();
         Rules.MtxEffects = new();
         Rules.Art = new();
-        Rules.Uniques = new(Program.Items);
+        Rules.Uniques = new(Program.Items, implicitRolls: Program.Rolls);
         Rules.Essences = new(Program.Items, Program.Rolls);
         Rules.Drops = new(Program.Items, Program.Rolls, maps: Rules.MapDevices.Atlas, uniques: Rules.Uniques);
         Rules.AtlasPassiveNodes = new();
@@ -192,6 +192,8 @@ public sealed class GameModule : IModule, IDisposable
             return Task.CompletedTask;
         });
         GameEvents.MonsterKilled.Add(module.Manifest.Id, global::Game.DeathsOathKilled);
+        GameEvents.Kill.Add(module.Manifest.Id, global::KingInMists.CommitKill);
+        GameEvents.ObjectUse.Add(module.Manifest.Id, global::KingInMists.UseAltar);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => Rules.ClearPlayerMonsterAurasAsync(player));
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => global::Sirus.Leaving(player));
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, global::Sirus.PlayerStats);
@@ -281,6 +283,12 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(Rules.InstallJoining());
         string id = module.Manifest.Id;
         GameEvents.PlayerLeaving.Add(id, Rules.EndOutgoingPlayerLinksOnLeave);
+        GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) =>
+        {
+            if (player.PlayerLife > 0 && Rules.IncomingHitTriggersPending(player))
+                Rules.ReleaseDamageTakenTriggers(player, Rules.ProjectilesFor(player));
+            return Task.CompletedTask;
+        }));
         GameEvents.PlayerLeaving.Add(id, (player, _) => { Rules.LeaveArea(player); return Task.CompletedTask; });
         GameEvents.PlayerLeaving.Add(id, (player, _) => { Rules.ClearInstantBuffSkills(player); return Task.CompletedTask; });
         GameEvents.PlayerLeaving.Add(id, (player, _) => { Rules.EndAreaTotems(player); return Task.CompletedTask; });
@@ -440,6 +448,18 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
     public bool WorldAdmissionActive => Lifetime is { IsActive: true } && ReferenceEquals(Lifetime, Rules.CombatLifetime);
     public ItemModStats.ModifierValueRule? ItemModifierValues(Item item, ModCatalog mods) =>
         HeistModifierMagnitudes.For(item, mods);
+    static readonly uint CaptainCutlassType = InstanceEntities.ObjectTypeHash("Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/OneHandSwordD1");
+
+    public string? ItemAffixTag(Item item, ModCatalog mods)
+    {
+        const string swordTag = "deepwater_sword";
+        if (item.TypeHash != CaptainCutlassType || item.Rarity != ItemRarity.Rare) return null;
+        foreach (var implicitMod in item.Mods)
+            if (implicitMod.Section == ModSection.Implicit
+                && mods.ByHash(implicitMod.Hash) is { Id: "CanBeGhostflameCraftedAsThoughRare" } row
+                && row.Tags.Contains(swordTag)) return swordTag;
+        return null;
+    }
     public void ValidateImportedBuild(GameServer.Core.Accounts.Character character, CharacterSaves.Save save) =>
         Rules.ValidateImportedBuild(character, save);
     public void ResumePlayerUpdates(Player player)

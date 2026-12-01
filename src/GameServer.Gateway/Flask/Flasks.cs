@@ -37,7 +37,13 @@ public static class Flasks
 
     /// <summary>Recovery flasks need room in at least one pool they restore. Mana's cap excludes reservations.</summary>
     public static bool CanRecover(Flask f, uint life, uint maxLife, uint mana, uint unreservedMana) =>
-        (f.LifePerUse > 0 && life < maxLife) || (f.ManaPerUse > 0 && mana < unreservedMana);
+        CanRecover(f, life, maxLife, mana, unreservedMana, lifeStaysAtFull: false, manaStaysAtFull: false);
+
+    /// <summary>Recovery flasks need room in at least one pool they restore, unless that pool's flask effect stays at full. Mana's cap excludes reservations.</summary>
+    public static bool CanRecover(Flask f, uint life, uint maxLife, uint mana, uint unreservedMana,
+        bool lifeStaysAtFull, bool manaStaysAtFull) =>
+        (f.LifePerUse > 0 && (life < maxLife || lifeStaysAtFull))
+        || (f.ManaPerUse > 0 && (mana < unreservedMana || manaStaysAtFull));
 
     /// <summary>The flask with <paramref name="charges"/> more, up to its maximum.</summary>
     public static Item Gain(Item flask, Flask f, int charges) =>
@@ -158,7 +164,14 @@ public static class Flasks
 
         bool AnyManaLocked() => _running.Any(r => r.Remaining > Done && r.Effect.RestoresMana);
 
-        /// <summary><see cref="Any"/> or <see cref="AnyMana"/> changed. Called outside the lock.</summary>
+        public bool AnyLife
+        {
+            get { lock (_lock) return AnyLifeLocked(); }
+        }
+
+        bool AnyLifeLocked() => _running.Any(r => r.Remaining > Done && r.Effect.LifePerSecond > 0 && r.Effect.BuffRow != 0);
+
+        /// <summary>A running recovery flask category changed. Called outside the lock.</summary>
         public Action? AnyChanged;
 
         T Changing<T>(Func<T> change)
@@ -167,9 +180,9 @@ public static class Flasks
             T result;
             lock (_lock)
             {
-                bool before = _running.Count > 0, hadMana = AnyManaLocked();
+                bool before = _running.Count > 0, hadMana = AnyManaLocked(), hadLife = AnyLifeLocked();
                 result = change();
-                changed = before != (_running.Count > 0) || hadMana != AnyManaLocked();
+                changed = before != (_running.Count > 0) || hadMana != AnyManaLocked() || hadLife != AnyLifeLocked();
             }
             if (changed) AnyChanged?.Invoke();
             return result;

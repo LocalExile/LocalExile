@@ -45,7 +45,7 @@ public static class VaalOversoul
             seconds /= 1 + Stat(player, effect, level, global::Stat.ActiveSkillCastSpeedPlusPctFinal) / 100d;
         return new(Skill(effect), seconds, 105, effect is Travel or Ice ? DamagePacket.Empty : damage)
         {
-            Spell = true, Scripted = true,
+            Spell = true, Scripted = true, Effect = effect,
             Ailments = IncomingAilmentSettings(name => Stat(player, effect, level, name)),
         };
     }

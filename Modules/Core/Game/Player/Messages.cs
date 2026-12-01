@@ -897,8 +897,7 @@ public static partial class Game
                         var sourcesBefore = PlayerSkillSourcesLocked(player);
                         var before = new[] { PlayerInventories.Weapon1, PlayerInventories.Offhand1, PlayerInventories.Weapon2, PlayerInventories.Offhand2 }
                             .ToDictionary(r => r, r => swapItems.Items(r).ToArray());
-                        swapItems.SwapWeaponSets();
-                        swapItems.WeaponSet = wanted;
+                        swapItems.SwapWeaponSets(wanted);
                         finalWeaponSet = wanted;
                         player.Summons.RefreshAt = 0;
                         RemoveRallyingCryOnWeaponSwapLocked(player);

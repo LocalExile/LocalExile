@@ -19,6 +19,7 @@ sealed partial class VendorRecipes
     readonly Dictionary<uint, int> _upgradeCosts = [];
     readonly Dictionary<uint, uint> _upgrades = [];
     readonly HashSet<uint> _genericMapUpgrades = [];
+    readonly ItemCatalog.BaseType[] _catalysts;
     readonly List<ItemCatalog.BaseType> _types;
     readonly Dictionary<string, ItemCatalog.BaseType> _byId;
     readonly Dictionary<string, ItemCatalog.BaseType> _byName;
@@ -42,6 +43,7 @@ sealed partial class VendorRecipes
             _byId.TryAdd(t.Id, t);
             _byName.TryAdd(t.Name, t);
         }
+        _catalysts = _types.Where(t => t.Stackable && catalog.CurrencyAction(t) == "add_jewellery_quality").ToArray();
         var modTypes = Read("ModType");
         if (modTypes.Count == 0) throw new InvalidOperationException("Vendor pricing data is missing: run scripts/dev/extract-data.ps1 and restart Gateway.");
         var sellTypesByModType = new int[modTypes.Count][];
@@ -214,9 +216,9 @@ sealed partial class VendorRecipes
             recipes.Add(recipe);
         }
         Ingredient? Find(Func<Ingredient, bool> predicate) => pool.FirstOrDefault(i => i.Left > 0 && predicate(i));
-        bool Spend(string name, int count)
+        bool Spend(string name, int count) => SpendStacks(pool.Where(i => i.Left > 0 && i.Type.Name == name).ToList(), count);
+        bool SpendStacks(List<Ingredient> stacks, int count)
         {
-            var stacks = pool.Where(i => i.Left > 0 && i.Type.Name == name).ToList();
             if (stacks.Sum(i => i.Left) < count) return false;
             foreach (var stack in stacks)
             {
@@ -391,6 +393,22 @@ sealed partial class VendorRecipes
             if (entries[0].Type.Stackable)
                 foreach (var i in entries.Where(i => i.Left > 0)) { rewards.Add(i.Item with { StackSize = (ushort)i.Left }); i.Left = 0; }
         }
+
+        if (_catalysts.Length > 1)
+            foreach (var catalyst in _catalysts)
+            {
+                var stacks = pool.Where(i => i.Left > 0 && i.Item.TypeHash == catalyst.Hash).ToList();
+                int exchanges = stacks.Sum(i => i.Left) / 3;
+                if (exchanges == 0) continue;
+                SpendStacks(stacks, exchanges * 3);
+                var outputs = _catalysts.Where(t => t.Hash != catalyst.Hash).ToArray();
+                for (int n = 0; n < exchanges; n++)
+                {
+                    var output = outputs[rng.Next(outputs.Length)];
+                    currency[output.Hash] = currency.GetValueOrDefault(output.Hash) + 1;
+                }
+                recipes.Add("three matching catalysts");
+            }
 
         // Three tattoos of one tribe vendor into one random tattoo of that tribe (tattoos.md, "Vendor"; the weights
         // live in TattooCatalogue.VendorPool because the client tables carry the tribe but not the recipe weights).
@@ -680,31 +698,28 @@ sealed partial class VendorRecipes
 
     void RareSets(List<Ingredient> pool, Action<string, int> money, Action<string, Ingredient[]> use)
     {
+        bool Quality(Ingredient i) => i.Type.Class is "Ring" or "Amulet" or "Belt" || i.Item.Quality >= 20;
+        var rares = pool.Where(i => i.Left > 0 && i.Item.Rarity == ItemRarity.Rare && Empty(i.Item))
+            .OrderBy(i => i.Item.ItemLevel).ToList();
+        var influences = Enum.GetValues<ItemInfluence>().Where(influence => influence != ItemInfluence.None);
+        foreach (bool unidentified in new[] { true, false })
+            foreach (var influence in influences)
+                while (TakeRareSet(rares.Where(i => i.Left > 0 && i.Item.Influences == influence
+                    && (!unidentified || !i.Item.Identified)).ToList()) is { } influencedSet)
+                {
+                    money("Exalted Shard", unidentified ? 4 : 2);
+                    use("full influenced rare set", influencedSet);
+                }
+
         foreach (int mode in new[] { 3, 1, 2, 0 })
             foreach (int floor in new[] { 75, 60, 1 })
-                while (true)
+                while (TakeRareSet(rares.Where(i => i.Left > 0 && i.Item.ItemLevel >= floor
+                    && ((mode & 1) == 0 || !i.Item.Identified) && ((mode & 2) == 0 || Quality(i))).ToList()) is { } set)
                 {
-                    bool Quality(Ingredient i) => i.Type.Class is "Ring" or "Amulet" or "Belt" || i.Item.Quality >= 20;
-                    var eligible = pool.Where(i => i.Left > 0 && i.Item.Rarity == ItemRarity.Rare && Empty(i.Item) && i.Item.ItemLevel >= floor
-                        && ((mode & 1) == 0 || !i.Item.Identified) && ((mode & 2) == 0 || Quality(i))).OrderBy(i => i.Item.ItemLevel).ToList();
-                    var set = new List<Ingredient>();
-                    foreach (string slot in new[] { "Helmet", "Body Armour", "Gloves", "Boots", "Belt", "Amulet", "Ring", "Ring" })
-                        if (eligible.FirstOrDefault(i => i.Type.Class == slot && !set.Contains(i)) is { } item) set.Add(item);
-                    if (set.Count != 8) break;
-                    if (eligible.FirstOrDefault(i => Weapon(i.Type) && TwoHanded(i.Type)) is { } two) set.Add(two);
-                    else
-                    {
-                        var weapons = eligible.Where(i => Weapon(i.Type) && !TwoHanded(i.Type)).ToList();
-                        if (weapons.Count == 0) break;
-                        set.Add(weapons[0]);
-                        var offhand = eligible.FirstOrDefault(i => i.Type.Class == "Shield") ?? weapons.Skip(1).FirstOrDefault();
-                        if (offhand is null) break;
-                        set.Add(offhand);
-                    }
                     int level = set.Min(i => i.Item.ItemLevel);
                     money(level >= 75 ? "Regal Orb" : level >= 60 ? "Chaos Orb" : "Orb of Chance",
                         1 + (set.All(i => !i.Item.Identified) ? 1 : 0) + (set.All(Quality) ? 1 : 0));
-                    use("full rare set", set.ToArray());
+                    use("full rare set", set);
                 }
     }
 
@@ -720,6 +735,20 @@ sealed partial class VendorRecipes
         lock (_loggedUnpricedTypes)
             if (!_loggedUnpricedTypes.Add(type)) return;
         System.Console.WriteLine($"[gateway] vendor: special sell type {type} has no table price; the item sells without a special reward");
+    }
+
+    static Ingredient[]? TakeRareSet(List<Ingredient> eligible)
+    {
+        var set = new List<Ingredient>();
+        foreach (string slot in new[] { "Helmet", "Body Armour", "Gloves", "Boots", "Belt", "Amulet", "Ring", "Ring" })
+            if (eligible.FirstOrDefault(i => i.Type.Class == slot && !set.Contains(i)) is { } item) set.Add(item);
+        if (set.Count != 8) return null;
+        if (eligible.FirstOrDefault(i => Weapon(i.Type) && TwoHanded(i.Type)) is { } two)
+            return [.. set, two];
+        var weapons = eligible.Where(i => Weapon(i.Type) && !TwoHanded(i.Type)).Take(2).ToList();
+        if (weapons.Count == 0) return null;
+        var offhand = eligible.FirstOrDefault(i => i.Type.Class == "Shield") ?? weapons.Skip(1).FirstOrDefault();
+        return offhand is not null ? [.. set, weapons[0], offhand] : null;
     }
 
     public (int Alteration, int Alchemy) ModPrice(Item item)

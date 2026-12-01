@@ -140,7 +140,7 @@ public static partial class Game
                     || MonsterSwingOrderLocked(player, attacker, attack, action, true, attack.Seconds, now) is not { } order) return null;
                 sequence = player.Connection.LockstepClient ? order.Sequence : attacker.NextSequence();
                 // The clip, and so the release, the action's sequence picks (the Sand Spitter's attack1 or attack2).
-                attack = MonsterAttackForSequence(player, attacker, attack, sequence);
+                attack = MonsterFrenzyAttackDamage(attacker, MonsterAttackForSequence(player, attacker, attack, sequence));
                 (startedAt, contact) = (order.StartedAt, MonsterLaunchDelay(attack, attack.Release?.Fraction ?? .5, order.Seconds));
                 var from = order.From;
                 // An in-place attack leaves a walk going under it, as the client does; a melee one stands to swing and
@@ -191,7 +191,7 @@ public static partial class Game
         var random = player.IncomingHitRandom;
         var rolled = MonsterModHit(attacker, attack.Damage.Roll(random, BoneFeederHitUnlucky(attacker, now) ? -1 : 0),
             totem.Life, totem.MaxLife, random,
-            out _, now: now, cannotCrit: VaalOversoul.CannotCrit(attacker, attack)).Scale(multiplier * SappedDamageFactor(attacker, now));
+            out _, now: now, cannotCrit: MonsterAttackCannotCrit(player, attacker, attack)).Scale(multiplier * SappedDamageFactor(attacker, now));
         // Totems/Totem.ot (the variety's base type) has -80% inherent damage taken. Its elemental and chaos resistances
         // are from MonsterTypes.
         var variety = Monsters.Find(totem.VarietyId);

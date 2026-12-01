@@ -33,6 +33,7 @@ public static class AilmentPanelStats
         public long PoisonOnlyIncrease { get; init; }
         public bool Attack => Hand is "main_hand" or "off_hand";
         public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
+        public bool Dead { get; init; }
         internal bool AllDamageWithTriggeredSpell { get; init; }
         public HitIncreases TargetIncreases { get; init; }
         public int BleedIncreased { get; init; }
@@ -109,7 +110,8 @@ public static class AilmentPanelStats
             get(context.Hand == "off_hand" ? Stat.OffHandWeaponType : Stat.MainHandWeaponType)), get);
         var rows = new List<(uint, int)>();
         var paths = conversion.Trace(raw).ToList();
-        double charges = ChargeEffects.DamageMore(get, context.Spell, ailment: true);
+        double more = ChargeEffects.DamageMore(get, context.Spell, ailment: true)
+            * DamageStats.ElementalMore(get(Stat.EnfeebleDamagePlusPctFinal));
         void Add(string ailment, DamageType ailmentType, DamageType[] sources, int percent, bool chaosOnly = false)
         {
             foreach (bool critical in new[] { false, true })
@@ -118,8 +120,8 @@ public static class AilmentPanelStats
                 var (min, max) = Range(paths, ailment, sources, ailmentType, context, get, critical, increased);
                 string kind = critical ? "critical" : "non_critical";
                 string name = $"{ailment}_damage_to_{(chaosOnly ? "always_" : "")}deal_per_minute_from_{kind}_{context.Hand}_damage";
-                rows.Add((Stat.Of($"minimum_{name}"), PerMinute(min * percent / 100.0 * charges)));
-                rows.Add((Stat.Of($"maximum_{name}"), PerMinute(max * percent / 100.0 * charges)));
+                rows.Add((Stat.Of($"minimum_{name}"), PerMinute(min * percent / 100.0 * more)));
+                rows.Add((Stat.Of($"maximum_{name}"), PerMinute(max * percent / 100.0 * more)));
             }
         }
         bool tinctureWeapon = context.Attack && !context.Spell && get(Stat.TinctureApplied) != 0;
@@ -171,7 +173,8 @@ public static class AilmentPanelStats
             && get(context.Hand == "off_hand" ? Stat.OffHandWeaponType : Stat.MainHandWeaponType) == WeaponTypeStats.Bow;
         if (attack) common += get(Stat.AttackAilmentDamagePlusPct);
         if (bowAttack) common += (double)get(Stat.BowDamagePlusPct) + get(Stat.BowAilmentDamagePlusPct)
-            + get(Stat.BowHitAndAilmentDamagePlusPct) + get(Stat.DamageOverTimePlusPctWithBowSkills);
+            + get(Stat.BowHitAndAilmentDamagePlusPct) + get(Stat.DamageOverTimePlusPctWithBowSkills)
+            + get(Stat.DamagePlusPctWithBowSkills);
         // The tree's "with <weapon type>" rows reach an ailment as they reach the hit (issue #1102): the plain and
         // hit-and-ailment rows, the family's own ailment row, and the two families' shared ailment rows.
         bool offHand = context.Hand == "off_hand";
@@ -183,6 +186,7 @@ public static class AilmentPanelStats
         common += weaponAny;
         var more = SupportMore.Where(m => (m.Only is null || m.Only.Contains(ailment)) && (!m.MeleeHit || context.Melee)
             && (!m.Attack || context.Attack) && get(m.Stat) != 0).ToList();
+        if (context.Dead) more.Add(new(Stat.CastOnDeathDamagePlusPctFinalWhileDead));
         more.Add(new(Stat.DeliriumAuraDamageOverTimePlusPctFinal));
         if (ailment == "poison")
         {
@@ -210,13 +214,20 @@ public static class AilmentPanelStats
             "poison" => local.GetValueOrDefault(Stat.LocalPoisonDotMultiplierPlus),
             _ => 0,
         } : 0;
+        int attackDotMultiplier = attack ? ailmentType switch
+        {
+            DamageType.Physical => get(Stat.PhysicalDamageOverTimeMultiplierPlusWithAttacks),
+            DamageType.Fire => get(Stat.FireDamageOverTimeMultiplierPlusWithAttacks),
+            DamageType.Chaos => get(Stat.ChaosDamageOverTimeMultiplierPlusWithAttacks),
+            _ => 0,
+        } : 0;
         double dotMultiplier = perfectAgony
             ? Math.Max(0, (150 + get(Stat.BaseCriticalStrikeMultiplierPlus)
                 + (tinctureWeapon ? get(Stat.CriticalStrikeMultiplierPlusWithTincturedWeapons) : 0)) / 100.0)
             : Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.Of(Slug(ailmentType) + "_dot_multiplier_+"))
                 + get(Stat.AilmentDotMultiplierPlus) + get(Stat.Of(ailment + "_dot_multiplier_+")) + localDotMultiplier
                 + (ailment == "bleeding" ? context.BleedDotMultiplierPlus : 0)
-                + (ailmentType == DamageType.Fire && context.Attack ? get(Stat.FireDamageOverTimeMultiplierPlusWithAttacks) : 0)
+                + attackDotMultiplier
                 + (context.Spell && ailment == "poison" ? get(Stat.PoisonDotMultiplierPlusWithSpells) : 0)
                 + (bowAttack ? get(Stat.DotMultiplierPlusWithBowSkills) : 0)
                 + (tinctureWeapon ? get(Stat.DamageOverTimeMultiplierPlusWithTincturedWeapons) : 0)

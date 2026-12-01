@@ -71,18 +71,17 @@ public static class CurrencyEffects
 
     public const string OrbOfBinding = "Metadata/Items/Currency/CurrencyUpgradeToRareAndSetSockets";
 
-    /// <summary>Orb of Binding, the documented LocalExile rule: a normal, uncorrupted weapon or armour piece that can hold
-    /// four sockets becomes a rare item (as Orb of Alchemy, 4-6 affixes and a rare name) with four sockets, all linked,
-    /// their colours from the base's requirements. Refused before spending when the item is not normal, cannot hold four
-    /// sockets or has a gem in one.</summary>
+    /// <summary>Orb of Binding makes a normal map rare, or upgrades eligible equipment with four linked sockets.
+    /// Existing socket colours stay. Newly added sockets are white.</summary>
     public static Item? Binding(Item item, ItemCatalog.BaseType type, ItemRolls rolls,
         (int Str, int Dex, int Int) requirements, Random random)
     {
         if (item.Rarity != ItemRarity.Normal || item.Corrupted || item.Mirrored) return null;
+        if (IsMap(item, type)) return rolls.Alchemy(item, random);
         if (!type.Components.Contains("Weapon") && !type.Components.Contains("Armour")) return null;
         if (SocketCapacity(item, type) < 4 || MaximumSockets(item, type) < 4 || item.Sockets.Any(s => s.Gem is not null))
             return null;
-        var sockets = Enumerable.Range(0, 4).Select(_ => new ItemSocket(SocketColours.Colour(requirements, random))).ToArray();
+        var sockets = item.Sockets.Take(4).Concat(Enumerable.Repeat(new ItemSocket(SocketColour.White), 4)).Take(4).ToArray();
         return rolls.Alchemy(item with { Sockets = sockets, Links = [4] }, random);
     }
 
@@ -214,7 +213,7 @@ public static class CurrencyEffects
         {
             // The new socket sits after the last ordinary one and links to neither neighbour.
             int at = last + 1;
-            sockets.Insert(at, new(SocketColour.White));
+            sockets.Insert(at, new(NewSocketColour(item, Program.Items, type, random)));
             if (at > 0 && at < count) { edges[at - 1] = false; edges.Insert(at, false); }
             else if (count > 0) edges.Insert(at == 0 ? 0 : edges.Count, false);
         }
@@ -645,12 +644,17 @@ public static class CurrencyEffects
         for (int i = 0; i < count; i++)
         {
             bool isAbyss = i >= ordinaryCount;
-            sockets.Add(isAbyss ? abyss[i - ordinaryCount] : i < ordinary.Length ? ordinary[i] : new(SocketColour.White));
+            sockets.Add(isAbyss ? abyss[i - ordinaryCount] : i < ordinary.Length ? ordinary[i]
+                : new(NewSocketColour(item, Program.Items, type, random)));
         }
         var links = new List<byte>(ItemCatalog.RollSocketLinks(ordinaryCount, random));
         for (int i = 0; i < abyss.Length; i++) links.Add(1);
         return item with { Sockets = sockets, Links = links };
     }
+
+    internal static SocketColour NewSocketColour(Item item, ItemCatalog catalog, ItemCatalog.BaseType type, Random random) =>
+        item.Rarity == ItemRarity.Unique && ItemModStats.Local(item, catalog.Mods).GetValueOrDefault(Stat.LocalSocketsCannotBeWhite) > 0
+            ? SocketColours.Colour(catalog.Requirements(type), random) : SocketColour.White;
 
     /// <summary>
     /// Chromatic Orb (3.29): one socket is forced non-white, the rest roll normally (white, or a colour at the item's

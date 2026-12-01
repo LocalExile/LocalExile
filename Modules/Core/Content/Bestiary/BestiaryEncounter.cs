@@ -165,7 +165,7 @@ public sealed partial class BestiaryEncounter
     public async Task Place(AreaPopulated area)
     {
         var player = area.Player;
-        if (stopped) return;
+        if (stopped || !AllowsRandomLeagueEncounters(player)) return;
         var layout = player.Layout;
         if (player.Instance is not { } instance || layout.Walkable is not { } walkable) return;
         if (LiveOf(player) is not null) return;

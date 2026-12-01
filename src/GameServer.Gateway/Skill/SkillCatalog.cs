@@ -1559,8 +1559,12 @@ public sealed class SkillCatalog
         /// <summary>The GrantedEffects row the summoned body acts with (a totem's totemified skill); -1 for a minion that
         /// fights with its own.</summary>
         public int Effect { get; init; } = -1;
+        public bool FillTotemFormation { get; init; }
+        public int ParentActivationRange { get; init; }
         public bool DiesWithParent { get; init; }
         public bool DiesWhenParentDeleted { get; init; }
+        /// <summary>The summon is an additional effect of a normal attack, which still performs its contact.</summary>
+        public bool KeepsAttack { get; init; }
     }
 
     public MonsterSummonInfo? MonsterSummon(int effectRow, int level)
@@ -1597,9 +1601,11 @@ public sealed class SkillCatalog
         if (ActionTypeId(effectRow)?.StartsWith("SummonSpecificMonsters", StringComparison.Ordinal) != true) return null;
         if (Get(Stat.AlternateMinion) is not (> 0 and var minion) || !_summonedMonsters.TryGetValue(minion, out int variety)) return null;
         return new(variety, Math.Max(1, Get(Stat.NumberOfMonstersToSummon)), Get(Stat.SummonSpecificMonstersInFrontOffset),
-            Get(Stat.SummonedMonstersNoDropsOrExperience) != 0, CastMs(effectRow) / 1000.0, CooldownMs(effectRow, level) / 1000.0)
+            Get(Stat.SummonedMonstersNoDropsOrExperience) != 0 || Get(Stat.MonsterNoDropsOrExperience) != 0,
+            CastMs(effectRow) / 1000.0, CooldownMs(effectRow, level) / 1000.0)
         {
             DiesWithParent = Get(Stat.MinionDiesWhenParentDies) != 0,
+            AtTarget = ActionTypeId(effectRow) == "SummonSpecificMonstersOnTarget",
             DiesWhenParentDeleted = Get(Stat.MinionDiesWhenParentDeleted) != 0,
         };
     }
@@ -1619,8 +1625,10 @@ public sealed class SkillCatalog
         /// scatter zone) so large-spread storms like Gravicius's (+600% storm area) do not inflate each fireball's blast
         /// to the whole arena, and zero-spread storms (-100% storm area) keep their base blast radius.</summary>
         public double ImpactRadius { get; init; }
+        /// <summary>Ordered falls in a directed cascade. Zero uses the ordinary random storm placement.</summary>
+        public int CascadeCount { get; init; }
         /// <summary>The falls one cast brings: the duration over the delay (30 for Fire Fury's 3000 ms / 100 ms).</summary>
-        public int Falls => Math.Clamp(DurationMs / DelayMs, 1, MaxFalls);
+        public int Falls => Math.Clamp(CascadeCount > 0 ? CascadeCount : DurationMs / DelayMs, 1, MaxFalls);
         public double IntervalSeconds => DelayMs / 1000.0;
         /// <summary>The most falls one cast schedules: a guard on a mis-typed row, above the longest fire storm the
         /// tables ship (FireWitchFirestorm and GladiatorBossFirestorm, 15000/125 and 12000/100, are 120).</summary>
@@ -1628,21 +1636,32 @@ public sealed class SkillCatalog
     }
 
     /// <summary>A downpour spell's falls for a monster at <paramref name="level"/>, or null for every other skill. The
-    /// gate is ActionTypes <c>FireStorm</c> with <c>fire_storm_fireball_delay_ms</c>, a duration, a base radius and fire
-    /// damage: the ice and chaos storms (an Icestorm's cold, a Chaosstorm's chaos, all sharing ActiveSkills row 206 with
-    /// Firestorm) and non-FireStorm cascades drop nothing extra here.</summary>
-    public StormInfo? MonsterStorm(int effectRow, int level)
+    /// gate is ActionTypes <c>FireStorm</c> with <c>fire_storm_fireball_delay_ms</c>, a duration, a base radius and a
+    /// native hit damage range. All damage types use the same fall timing.</summary>
+    public StormInfo? MonsterStorm(int effectRow, int level) => MonsterStorm(effectRow, level, cascadeBaseRadius: null);
+
+    /// <summary>Reads a directed cascade when the caller provides its fallback radius.</summary>
+    public StormInfo? MonsterStorm(int effectRow, int level, int? cascadeBaseRadius)
     {
-        if (ActionTypeId(effectRow) != "FireStorm") return null;
+        var action = ActionTypeId(effectRow);
+        bool directedCascade = action == "FireStormCascade" && cascadeBaseRadius.HasValue;
+        if (action != "FireStorm" && !directedCascade) return null;
         int effectLevel = MonsterEffectLevel(effectRow, level);
         var stats = EffectStats(effectRow, effectLevel);
         int Get(uint key) => stats.FirstOrDefault(s => s.Item1 == key).Item2;
         int delay = Get(Stat.FireStormFireballDelayMs), duration = Get(Stat.BaseSkillEffectDuration);
         if (delay <= 0 || duration <= 0) return null;
         int baseRadius = Get(Stat.ActiveSkillBaseAreaOfEffectRadius);
+        if (directedCascade && baseRadius <= 0) baseRadius = cascadeBaseRadius.GetValueOrDefault();
         if (baseRadius <= 0) return null;
         var damage = HitDamage(effectRow, effectLevel);
-        if (damage[DamageType.Fire].Max <= 0) return null;
+        if (damage.IsZero) return null;
+        if (directedCascade)
+        {
+            int count = Get(Stat.UpheavalNumberOfSpikes);
+            double radius = baseRadius * Math.Max(0, 1 + Get(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100d);
+            return count > 0 && radius > 0 ? new(duration, delay, radius, damage) { ImpactRadius = radius, CascadeCount = count } : null;
+        }
         // SkillArea.Radius's rule, over the storm's own base area stat: the radius times the square root of its area.
         double area = Math.Max(0, 1 + Get(Stat.FirestormBaseAreaOfEffectPlusPct) / 100.0);
         double dropRadius = baseRadius * Math.Sqrt(area);

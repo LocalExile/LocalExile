@@ -335,7 +335,7 @@ public static partial class Game
         Dictionary<uint, int> stats = [];
         if (MapModsOf(player) is { } mods)
             foreach (var (name, value) in mods.Stats) stats[name] = stats.GetValueOrDefault(name) + value;
-        if (MapDevices.IsMapArea(player.Layout.Hash))
+        if (MapRunOf(player) is not { Atlas: false } && MapDevices.IsRandomLeagueMapArea(player.Layout.Hash))
             foreach (var (name, value) in AtlasStats(player)) stats[name] = stats.GetValueOrDefault(name) + value;
         return stats;
     }

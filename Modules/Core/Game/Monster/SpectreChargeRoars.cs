@@ -31,6 +31,9 @@ public static partial class Game
                 if (fighter.Id != exceptFighter && GolemCurrent(recipient, fighter)
                     && Dist(at, fighter.Monster.Walk.Position(recipientTime)) <= radius)
                     GrantMinionChargeLocked(recipient, fighter, grant.Type, grant.Count, recipientTime);
+            if (grant.Type == ChargeType.Power && recipient.Beasts.Active is { } beast && beast.Id != exceptFighter
+                && Dist(at, beast.Monster.Walk.Position(recipientTime)) <= radius)
+                GrantBeastPowerChargeLocked(recipient, beast, grant.Count, recipientTime);
         }
 
         Grant(player, player.Walk.Position(now), now);
@@ -42,6 +45,7 @@ public static partial class Game
 
     // The native on-hit/on-kill modifier rows describe allies within four metres.
     const int NearbyChargeRadius = 40;
+    const int MinionPowerChargeCritIncrease = 50;
 
     static bool HasLivingFighter(Dictionary<uint, GolemState.Golem> fighters)
     {
@@ -84,6 +88,15 @@ public static partial class Game
         if (GameServer.Core.World.RandomRolls.Chance(chance, 100, random))
             GrantNearbyChargesLocked(player, at, now, NearbyChargeRadius, new(ChargeType.Frenzy, 1, "minion hit"),
                 includeOwner: true, exceptFighter: fighter.Id);
+    }
+
+    static void MinionGrantsNearbyChargesOnKillLocked(Player player, GolemState.Golem fighter, double now)
+    {
+        var body = fighter.Monster;
+        if (GameServer.Core.World.RandomRolls.Chance(body.Effects[Stat.ChanceToGrantPowerChargeToNearbyAlliesOnKillPct],
+            100, AreaRng(player)))
+            GrantNearbyChargesLocked(player, body.Walk.Position(now), now, NearbyChargeRadius,
+                new(ChargeType.Power, 1, "minion kill"), includeOwner: true, exceptFighter: fighter.Id);
     }
 
     static void GrantMinionChargeLocked(Player owner, GolemState.Golem fighter, ChargeType type, int amount, double now)

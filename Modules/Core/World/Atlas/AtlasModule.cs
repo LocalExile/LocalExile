@@ -82,8 +82,19 @@ public sealed class AtlasModule : IModule
         if (AtlasProgress.OfArea(PlayerOf(player).AreaId) is not { } node
             || !AtlasProgress.CompletesMap(node, monster, player.Area)) return;
         await AtlasFeature.DropScryingOrbOnCompletion(player, monster, node);
+        await CompleteMapObjective(player, node, monster.Name, monster);
+    }
+
+    static Task CompleteMapOnContainerOpened(Player player, string container) =>
+        container == StrongboxCatalog.AtziriVessel && player.Layout.Id == "MapWorldsVaalPyramidUnique"
+        && AtlasProgress.OfArea(player.Layout.Id) is { IsUniqueMap: true } node
+            ? CompleteMapObjective(player, node, "Atziri's Vessel") : Task.CompletedTask;
+
+    static async Task CompleteMapObjective(Player player, AtlasProgress.Node node, string description, MonsterInfo? monster = null)
+    {
         var peers = InstanceClients(player).ToList();
-        await EldritchInfluence.OnMapBossKilled(player, monster, peers);
+        if (monster is { } boss) await EldritchInfluence.OnMapBossKilled(player, boss, peers);
+        bool witnessedAny = false;
         foreach (var peer in peers)
         {
             try
@@ -96,14 +107,15 @@ public sealed class AtlasModule : IModule
                 bool bonus = mapRun is { Atlas: true } run && AtlasProgress.MeetsBonusObjective(run, node)
                     && AtlasProgress.CompleteBonus(data, [node]);
                 bool alreadyBonus = bonus || AtlasProgress.BonusCompleted(data).Contains(node.Id);
-                bool witnessed = await MavenWitnessing.OnMapBossKilled(player, peer, monster, node);
+                bool witnessed = monster is { } witnessBoss && await MavenWitnessing.OnMapBossKilled(player, peer, witnessBoss, node);
+                witnessedAny |= witnessed;
                 int earned = bonus ? ApplyBonusPoints(peer, data) : 0;
                 var (tangle, cleansing) = AtlasFeature.PrimordialTrackerCounts(data);
                 if (completed || witnessed)
                 {
                     await Send(peer, AtlasProgress.NodeMessage(node, bonus: completed ? bonus : alreadyBonus,
                         witnessed: witnessed, tangleCount: tangle, cleansingCount: cleansing),
-                        $"0x01a4 Atlas map {(completed ? "completed" : "witnessed")}: {node.Name} ({node.Id}) by {monster.Name}{(witnessed ? " [Maven witnessed]" : "")}");
+                        $"0x01a4 Atlas map {(completed ? "completed" : "witnessed")}: {node.Name} ({node.Id}) by {description}{(witnessed ? " [Maven witnessed]" : "")}");
                     await AtlasFeature.Refresh(peer);
                     if (completed) await modPeer.Tell($"Atlas: {node.Name} completed.");
                 }
@@ -120,6 +132,7 @@ public sealed class AtlasModule : IModule
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
         }
+        if (monster is { } finalBoss) await VoidstoneRewards.FinalBoss(player, finalBoss, node, witnessedAny);
     }
 
     /// <summary>This module's game data, built in a fixed order when it loads: before the Gateway listens, as the
@@ -174,6 +187,8 @@ public sealed class AtlasModule : IModule
         VoidbornReliquary.Register(module.Manifest.Id);
         ExtraPlayerMessages = player => AtlasFeature.Restore(player);
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyScry);
+        GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyCompletionQuantity);
+        GameEvents.Drops.Add(module.Manifest.Id, VoidstoneRewards.Equipment);
         GameEvents.AreaPopulated.Add(module.Manifest.Id, EldritchInfluence.OnAreaPopulated);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, EldritchInfluence.OnPlayerEntered);
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, EldritchInfluence.AreaQuestFlags);
@@ -183,6 +198,7 @@ public sealed class AtlasModule : IModule
                 ? MapBossFights.VoidstoneItems(ItemsOf(player), PersonalStashOf(player), ItemsFor(player), CharacterName(player))
                 : null);
         GameEvents.EnterMessages.Add(module.Manifest.Id, player => AtlasFeature.PrimordialEnterMessages(player));
+        GameEvents.AreaRuleset.Add(module.Manifest.Id, AtlasFeature.PrimordialAreaRuleset);
         GameEvents.AreaRuleset.Add(module.Manifest.Id, MavenWitnessing.AreaRulesetFor);
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, MavenWitnessing.TransientAreaFlags);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, async player =>
@@ -226,6 +242,7 @@ public sealed class AtlasModule : IModule
             await EnvoyEncounters.OnBossKilled(kill.Player, kill.Monster);
             await MavenWitnessing.OnMonsterKilled(kill.Player, kill.Monster);
         });
+        GameEvents.ContainerOpened.Add(module.Manifest.Id, CompleteMapOnContainerOpened);
         // Minion, party, and non-playerKill deaths emit GameEvents.Kill without MonsterKilled.
         GameEvents.Kill.Add(module.Manifest.Id, kill =>
         {
@@ -968,18 +985,22 @@ public static class AtlasFeature
             purchased: false, active: true);
     }
 
-    /// <summary>Attaches <c>Rulesets.dat</c> row 99 (<c>AtlasPrimordialBossInfluenceRules</c>) and sends its initial
-    /// empty S→C 0x2c9 sub-id 0 payload when entering an Eldritch-influenced map so the Primordial Altar HUD tracker
-    /// is active.</summary>
+    static bool IsPrimordialInfluencedArea(Player player) =>
+        global::Game.MapModsOf(player) is { } mods && mods.Get(Stat.MapAtlasPrimordialBossInfluence) > 0;
+
+    /// <summary>Declares <c>Rulesets.dat</c> row 99 (<c>AtlasPrimordialBossInfluenceRules</c>) in the <c>0x001d</c>
+    /// area header so the client HUD initializes its Primordial Altar tracking button on area entry.</summary>
+    internal static (byte Row, byte? PreloadGroup)? PrimordialAreaRuleset(Player player) =>
+        IsPrimordialInfluencedArea(player) ? (InstanceRulesets.PrimordialInfluenceRulesetRow, null) : null;
+
+    /// <summary>Sends the initial S→C 0x2c9 sub-id 0 payload when entering an Eldritch-influenced map so the Primordial
+    /// Altar HUD tracker reflects accumulated altar mods.</summary>
     internal static IReadOnlyList<(string Log, byte[] Message)> PrimordialEnterMessages(Player player)
     {
-        if (global::Game.MapModsOf(player) is not { } mods
-            || mods.Get(Stat.MapAtlasPrimordialBossInfluence) <= 0)
+        if (!IsPrimordialInfluencedArea(player))
             return [];
         return
         [
-            ($"0x001f ruleset AtlasPrimordialBossInfluenceRules (row {InstanceRulesets.PrimordialInfluenceRulesetRow})",
-                InstanceProtocol.AddRuleset(InstanceRulesets.PrimordialInfluenceRulesetRow)),
             ("0x02c9 AtlasPrimordialBossInfluenceRules sub-id 0 (altar mods)",
                 EldritchAltars.CurrentHudMessage(player)),
         ];

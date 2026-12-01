@@ -1236,6 +1236,7 @@ public sealed class ExpeditionEncounter : IDisposable
                 owned: (spawned, body) =>
                 {
                     body.Aggro = true;
+                    body.PerTypeHitAvoidancePct = effects.GetValueOrDefault(Stat.AvoidDamagePct);
                     state.Monsters[spawned] = body;
                     state.Rewards[spawned] = new(elite, enhanced);
                 });
@@ -1707,6 +1708,7 @@ public sealed class ExpeditionEncounter : IDisposable
             string chestType = kind == ExpeditionTables.MarkerKind.Chest ? ExpeditionTables.ChestPath(factionId, tier) : "";
             markers.Add(new Marker(cell.Value, kind, tier, chestType, 0, rng.NextDouble() * Math.Tau, ExpeditionTables.MarkerAo(kind, rng)));
         }
+        var relicTags = ExpeditionTables.RelicTags(layout.Id);
         remnantCount = ScaleCount(remnantCount + Math.Max(0, S(Stat.MapExpeditionRelicsPlus)), S(Stat.MapExpeditionRelicsPlusPct));
         for (int i = 0; i < remnantCount; i++)
         {
@@ -1715,7 +1717,9 @@ public sealed class ExpeditionEncounter : IDisposable
             if (cell is null) continue;
             int extraSuffixes = S(Stat.MapExpeditionXExtraRelicSuffixes)
                 + (S(Stat.MapExpeditionExtraRelicSuffixChancePct) is int sc && sc > 0 && rng.Next(100) < sc ? 1 : 0);
-            remnants.Add(new Remnant(cell.Value, ExpeditionTables.RollRelicMods(rng, S(Stat.MapExpeditionXExtraRelicPrefixes), extraSuffixes), 0, rng.NextDouble() * Math.Tau));
+            remnants.Add(new Remnant(cell.Value, ExpeditionTables.RollRelicMods(rng,
+                S(Stat.MapExpeditionXExtraRelicPrefixes), extraSuffixes, level, LeagueFor(player).HardMode, relicTags),
+                0, rng.NextDouble() * Math.Tau));
         }
         var all = markers.Select(m => m.Cell).Concat(remnants.Select(r => r.Cell)).ToList();
         if (all.Count == 0) return null;
