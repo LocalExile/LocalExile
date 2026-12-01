@@ -4471,6 +4471,10 @@ public static partial class Game
                 CreateBladestormLocked(player, gem, admittedGem, hand, weapon, offCritical, from, to, interval,
                     sequence, now, radiusMore * chargeRadius, damageMore * hitAndAilmentMore, ruthless, cryExerted,
                     rallyingDamage, otherWarcries, criticalRoll);
+            if (retainedAttack is null && strikeIndex == 0 && IsRageVortex(effectId))
+                TryCreateRageVortexLocked(player, gem, admittedGem, hand, weapon, offCritical, from, to,
+                    SupportedAttackSeconds(player, skillId, hand), sequence, now, radiusMore * chargeRadius,
+                    damageMore * hitAndAilmentMore, ruthless, cryExerted, rallyingDamage, otherWarcries, criticalRoll);
             if (swordstorm && retainedAttack is null)
             {
                 ScheduleSwordstormLocked(player, gem, admittedGem, weapon, criticalRoll, to, sequence, now, radius, damageMore, ruthless);

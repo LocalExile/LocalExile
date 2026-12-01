@@ -483,6 +483,7 @@ public static partial class Game
             ClearGalvanicField();
             ClearConvictionWaves();
             ClearBladestorms();
+            ClearRageVortices();
             ClearTrarthus();
             ClearKineticAnomalies();
             while (somaticShells is { Count: > 0 }) RemoveSomaticShell(somaticShells[^1]);

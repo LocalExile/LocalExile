@@ -546,5 +546,35 @@ public class StatuesAspectsAndGloveEnchantsTests
         Assert.True(Game.TryConsumeHallowingFlameLocked(ally, hallowMob, ref allyRoll, hNow + 0.2));
         Assert.Equal(25, allyRoll[DamageType.Fire].Min, 6);
         Assert.Equal(0, hallowMob.HallowingFlameUntil);
+
+        // Wave 10 (S-053): Rage Vortex requires >=10 Rage, sacrifices 20%, and spawns a vortex storm.
+        int rvEffect = skills.EffectRow("RageVortex");
+        Assert.True(Game.IsRageVortex(skills.EffectId(rvEffect)));
+        var rvStats = new Dictionary<uint, int>
+        {
+            [Stat.Of("rage_slash_sacrifice_rage_%")] = 20,
+            [Stat.Of("rage_slash_radius_+_per_amount_of_rage_sacrificed")] = 1,
+            [Stat.Of("rage_slash_rage_sacrifice_per_radius_bonus")] = 2,
+            [Stat.Of("rage_slash_damage_+%_final_per_amount_of_rage_sacrificed")] = 10,
+            [Stat.Of("rage_slash_rage_sacrifice_per_damage_bonus")] = 1,
+            [Stat.Of("rage_slash_maximum_vortices")] = 1,
+            [Stat.Of("rage_slash_vortex_attack_speed_+%_final")] = 250,
+            [Stat.BaseSkillEffectDuration] = 3000,
+            [Stat.ActiveSkillBaseAreaOfEffectRadius] = 18,
+        };
+        var rvGem = new Game.SupportedGem(rvEffect, 20, 0, [], rvStats);
+        var rvWeapon = Game.WeaponFor(player);
+        double rvNow = Game.AreaTime(player);
+        var rvInputs = RageStats.Inputs(player, Game.CharacterPlayerStats(player).GetValueOrDefault);
+        player.Rage.Clear();
+        Assert.False(Game.TryCreateRageVortexLocked(player, (0x4100, rvEffect, "Rage Vortex", 20, 0, 0),
+            rvGem, AttackHand.Main, rvWeapon, null, (100, 100), (120, 100), 0.7, 1, rvNow, 1, 1, default,
+            false, null, 0, new SkillCriticalRoll(0)));
+        player.Rage.Gain(25, rvNow, rvInputs, false);
+        Assert.True(Game.TryCreateRageVortexLocked(player, (0x4100, rvEffect, "Rage Vortex", 20, 0, 0),
+            rvGem, AttackHand.Main, rvWeapon, null, (100, 100), (120, 100), 0.7, 2, rvNow, 1, 1, default,
+            false, null, 0, new SkillCriticalRoll(0)));
+        Assert.Equal(20, player.Rage.Read(rvNow, rvInputs).Current);
+        Assert.Equal(1, Game.ActiveRageVortexCount(player));
     }
 }
