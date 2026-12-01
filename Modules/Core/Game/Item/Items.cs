@@ -2055,7 +2055,7 @@ public static partial class Game
                     : null,
             CurrencyEffects.ArmourersScrap => CurrencyEffects.ArmourerScrap(target, random),
             CurrencyEffects.SacredOrb => ItemsFor(player).ByHash(target.TypeHash) is { } defenceType
-                ? CurrencyEffects.Sacred(target, ItemsFor(player).Defences(defenceType), random) : null,
+                ? CurrencyEffects.Sacred(target, ItemsFor(player).Defences(defenceType), random, ItemsFor(player).Mods) : null,
             CurrencyEffects.BlacksmithsWhetstone => CurrencyEffects.Whetstone(target, random),
             CurrencyEffects.OrbOfChance => CurrencyEffects.Chance(target, RollsFor(player), random),
             CurrencyEffects.AncientOrb => UniquesFor(player).Reforge(target, DropsFor(player).UniqueWeight, random),
@@ -2072,7 +2072,7 @@ public static partial class Game
             CurrencyEffects.OrbOfConflict => CurrencyEffects.Conflict(target, RollsFor(player), random),
             CurrencyEffects.OrbOfDominance => OrbOfDominance.Apply(ItemsFor(player), target, random),
             CurrencyEffects.OrbOfBinding => ItemsFor(player).ByHash(target.TypeHash) is { } bindingType
-                ? CurrencyEffects.Binding(target, bindingType, RollsFor(player), ItemsFor(player).Requirements(bindingType), random)
+                ? CurrencyEffects.Binding(target, bindingType, RollsFor(player), ItemsFor(player).Requirements(bindingType), random, ItemsFor(player).Mods)
                 : null,
             _ when CurrencyEffects.TaintedIds.Contains(type!.Id) => ItemsFor(player).ByHash(target.TypeHash) is { } taintedType
                 ? CurrencyEffects.Tainted(type.Id, target, taintedType, RollsFor(player), random)
@@ -2181,7 +2181,8 @@ public static partial class Game
             result = type?.Id == CurrencyEffects.HinekorasLock
                 ? RollsFor(player).ApplyLock(target.Item, random)
                 : target.Item.Vestigial || (target.Item.Mirrored && type?.Id != Wisdom) ? null
-                : target.Item.Corrupted && type?.Id != Wisdom && !CurrencyEffects.TaintedIds.Contains(type?.Id ?? "") ? null
+                : ItemModStats.IsLockedByCorruption(target.Item, ItemsFor(player).Mods) && type?.Id != Wisdom
+                    && !CurrencyEffects.TaintedIds.Contains(type?.Id ?? "") ? null
                 : type?.Id == CurrencyEffects.FacetorsLens
                     ? (ItemsFor(player).ByHash(target.Item.TypeHash) is { } lensGemType
                         ? CurrencyEffects.ApplyFacetorsLens(target.Item, ItemsFor(player).Gem(lensGemType), used.Item.GemExperience)
@@ -2269,6 +2270,9 @@ public static partial class Game
             return null;
         if (target.Mirrored) return type.Id == "Metadata/Items/Currency/CurrencyIdentification"
             ? null : InstanceItems.ItemErrorItemMirrored;
+        if (!ItemModStats.IsLockedByCorruption(target, ItemsFor(player).Mods)
+            && type.Id is not (CurrencyEffects.VaalOrb or CurrencyEffects.MirrorOfKalandra))
+            return null;
         return type.Id == "Metadata/Items/Currency/CurrencyIdentification" || CurrencyEffects.TaintedIds.Contains(type.Id)
             ? null : InstanceItems.ItemErrorTargetCorrupted;
     }

@@ -186,7 +186,7 @@ public static class DeepwaterCrafting
         if (catalog.ByHash(item.TypeHash) is not { Supported: true } type) return "unsupported item base";
         if (ClassOf(type.ClassRow) is null) return $"item class {type.Class} cannot be Allflame crafted";
         if (type.Unmodifiable) return "this item base cannot be modified";
-        if (item.Corrupted) return "corrupted items cannot be Allflame crafted";
+        if (ItemModStats.IsLockedByCorruption(item, catalog.Mods)) return "corrupted items cannot be Allflame crafted";
         if (item.Mirrored) return "mirrored items cannot be Allflame crafted";
         if (item.Vestigial) return "vestigial items cannot be Allflame crafted";
         if (item.Foreseeing) return "items with Hinekora's Lock cannot be Allflame crafted";
@@ -429,7 +429,7 @@ public static class DeepwaterCrafting
                     "0x0017 chat line: Tzamoto's Ducat refused");
                 return;
             }
-            if (DeepwaterDucats.ApplyTzamoto(targetInvItem.Item, random, out destroyed) is { } survived)
+            if (DeepwaterDucats.ApplyTzamoto(targetInvItem.Item, random, out destroyed, catalog.Mods) is { } survived)
                 copies.Add(survived);
             else if (!destroyed)
             {
@@ -618,7 +618,7 @@ public static class DeepwaterCrafting
             case CurrencyEffects.DivineOrb:
                 return rolls.Reforge(target, random, uniques.RollsOf(target));
             case CurrencyEffects.SacredOrb:
-                return CurrencyEffects.Sacred(target, catalog.Defences(targetType), random);
+                return CurrencyEffects.Sacred(target, catalog.Defences(targetType), random, catalog.Mods);
             case CurrencyEffects.AncientOrb:
                 return uniques.Reforge(target, drops.UniqueWeight, random);
         }
@@ -647,7 +647,7 @@ public static class DeepwaterCrafting
                 CurrencyEffects.OrbOfAlteration => CurrencyEffects.Alteration(effective, rolls, random),
                 CurrencyEffects.RegalOrb => CurrencyEffects.Regal(effective, rolls, random),
                 CurrencyEffects.OrbOfAlchemy => CurrencyEffects.Alchemy(effective, rolls, random),
-                CurrencyEffects.OrbOfBinding => CurrencyEffects.Binding(effective, targetType, rolls, catalog.Requirements(targetType), random),
+                CurrencyEffects.OrbOfBinding => CurrencyEffects.Binding(effective, targetType, rolls, catalog.Requirements(targetType), random, catalog.Mods),
                 CurrencyEffects.ChaosOrb => CurrencyEffects.Chaos(effective, rolls, random),
                 CurrencyEffects.ExaltedOrb => CurrencyEffects.Exalted(effective, rolls, random),
                 CurrencyEffects.OrbOfAnnulment => CurrencyEffects.Annulment(effective, rolls, random),

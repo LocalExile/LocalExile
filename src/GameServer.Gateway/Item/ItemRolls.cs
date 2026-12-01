@@ -196,7 +196,7 @@ public sealed class ItemRolls
     bool TryModifiable(Item item, out ItemCatalog.BaseType type)
     {
         type = null!;
-        if (item.Corrupted || item.Mirrored || item.Vestigial || !item.Components.Contains("Mods") ||
+        if (ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored || item.Vestigial || !item.Components.Contains("Mods") ||
             catalog.ByHash(item.TypeHash) is not { } found || !found.Supported || !found.Components.Contains("Mods") ||
             found.Unmodifiable) return false;
         type = found;
@@ -450,7 +450,7 @@ public sealed class ItemRolls
     /// are refused, and so is an item whose new tier has no Mods.dat row.</summary>
     public Item? Conflict(Item item, Random random)
     {
-        if (item.Rarity == ItemRarity.Unique || item.Corrupted || item.Mirrored) return null;
+        if (item.Rarity == ItemRarity.Unique || ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored) return null;
         if (EldritchImplicitOn(item, EaterImplicit) is not (int eaterAt, int eaterTier) ||
             EldritchImplicitOn(item, ExarchImplicit) is not (int exarchAt, int exarchTier)) return null;
         bool eaterCanRise = eaterTier < 6;
@@ -539,7 +539,8 @@ public sealed class ItemRolls
     /// unmodifiable, with every property kept (mods and their values, fractured mods, quality, sockets, links, socketed
     /// gems, name). The original stays as it was; the caller puts the copy on the cursor.</summary>
     public Item? Mirror(Item item) =>
-        item.SkinTransferSource is null && item.Rarity != ItemRarity.Unique && TryModifiable(item, out var type) && MirrorTarget(type)
+        item.SkinTransferSource is null && item.Rarity != ItemRarity.Unique && !item.Corrupted
+        && TryModifiable(item, out var type) && MirrorTarget(type)
             ? item with { Mirrored = true, Sockets = ClearMirroredGemBindings(item.Sockets) } : null;
 
     static IReadOnlyList<ItemSocket> ClearMirroredGemBindings(IReadOnlyList<ItemSocket> sockets) =>

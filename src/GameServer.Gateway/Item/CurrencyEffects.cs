@@ -74,9 +74,10 @@ public static class CurrencyEffects
     /// <summary>Orb of Binding makes a normal map rare, or upgrades eligible equipment with four linked sockets.
     /// Existing socket colours stay. Newly added sockets are white.</summary>
     public static Item? Binding(Item item, ItemCatalog.BaseType type, ItemRolls rolls,
-        (int Str, int Dex, int Int) requirements, Random random)
+        (int Str, int Dex, int Int) requirements, Random random, ModCatalog? mods = null)
     {
-        if (item.Rarity != ItemRarity.Normal || item.Corrupted || item.Mirrored) return null;
+        bool lockedByCorruption = mods is null ? item.Corrupted : ItemModStats.IsLockedByCorruption(item, mods);
+        if (item.Rarity != ItemRarity.Normal || lockedByCorruption || item.Mirrored) return null;
         if (IsMap(item, type)) return rolls.Alchemy(item, random);
         if (!type.Components.Contains("Weapon") && !type.Components.Contains("Armour")) return null;
         if (SocketCapacity(item, type) < 4 || MaximumSockets(item, type) < 4 || item.Sockets.Any(s => s.Gem is not null))
@@ -301,8 +302,9 @@ public static class CurrencyEffects
 
     /// <summary>Reroll only the shared base-defence roll of uncorrupted, unmirrored armour with a variable native range.
     /// A successful roll can repeat the old value; all other item state stays intact.</summary>
-    public static Item? Sacred(Item item, ItemCatalog.BaseDefences? defences, Random random) =>
-        !item.Components.Contains("Armour") || !item.Components.Contains("Mods") || item.Corrupted || item.Mirrored
+    public static Item? Sacred(Item item, ItemCatalog.BaseDefences? defences, Random random, ModCatalog? mods = null) =>
+        !item.Components.Contains("Armour") || !item.Components.Contains("Mods")
+            || (mods is null ? item.Corrupted : ItemModStats.IsLockedByCorruption(item, mods)) || item.Mirrored
             || defences is not { HasVariableRange: true } ? null
             : item with { DefenceBaseRoll = (byte)random.Next(Item.MaximumDefenceBaseRoll + 1) };
 
@@ -382,7 +384,7 @@ public static class CurrencyEffects
             "add_map_alt_quality" => targetType is not null && items.AlternateQualityOf(currency) is byte qualityType
                 ? Chisel(target, targetType, qualityType) : null,
             "add_jewellery_quality" => targetType is not null && items.AlternateQualityOf(currency) is byte catalystType
-                ? Catalyst(target, targetType, catalystType) : null,
+                ? Catalyst(target, targetType, catalystType, items.Mods) : null,
             "add_random_jewellery_quality" => targetType is not null && target.Corrupted && !target.Mirrored
                 ? RandomJewelleryQuality(target, targetType, items.JewelleryCatalystTypes, random) : null,
             "add_armour_quality" => ArmourerScrap(target, random),
@@ -410,7 +412,7 @@ public static class CurrencyEffects
             "reroll_mod_values" => rolls.Reforge(target, random, uniqueRolls),
             "reroll_implicit_mod" => rolls.Bless(target, random, uniqueRolls),
             "reroll_variable_defences" => targetType is not null
-                ? Sacred(target, items.Defences(targetType), random) : null,
+                ? Sacred(target, items.Defences(targetType), random, items.Mods) : null,
             "remove_random_mod" => Annulment(target, rolls, random),
             "conflict_orb" => Conflict(target, rolls, random),
             "reroll_rare_eldritch" => EldritchChaos(target, rolls, random),
@@ -457,9 +459,10 @@ public static class CurrencyEffects
     /// 2% to magic, and 1% to rare/unique rings, amulets and belts, up to 20%. Switching to a different catalyst type
     /// replaces the old quality type and starts from the new gain. Refused on corrupted/mirrored/non-jewellery items,
     /// or when already at 20% of the same catalyst type.</summary>
-    public static Item? Catalyst(Item item, ItemCatalog.BaseType type, byte qualityType)
+    public static Item? Catalyst(Item item, ItemCatalog.BaseType type, byte qualityType, ModCatalog? mods = null)
     {
-        if (!IsJewellery(type) || !item.Components.Contains("Mods") || item.Corrupted || item.Mirrored) return null;
+        bool lockedByCorruption = mods is null ? item.Corrupted : ItemModStats.IsLockedByCorruption(item, mods);
+        if (!IsJewellery(type) || !item.Components.Contains("Mods") || lockedByCorruption || item.Mirrored) return null;
         if (item.AlternateQualityType == qualityType && item.Quality >= MaximumQuality) return null;
         int gain = item.Rarity switch
         {

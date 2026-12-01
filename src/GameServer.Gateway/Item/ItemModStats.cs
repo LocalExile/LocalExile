@@ -463,6 +463,14 @@ public static class ItemModStats
         return Math.Max(0, required + local.GetValueOrDefault(Stat.LocalLevelRequirementPlus));
     }
 
+    /// <summary>True when a local modifier permits ordinary crafting on a corrupted item.</summary>
+    public static bool AllowsModificationWhileCorrupted(Item item, ModCatalog mods) =>
+        LocalValue(item, mods, Stat.LocalItemAllowModificationWhileCorrupted) != 0;
+
+    /// <summary>True when the item's corrupted state blocks ordinary modification.</summary>
+    public static bool IsLockedByCorruption(Item item, ModCatalog mods) =>
+        item.Corrupted && !AllowsModificationWhileCorrupted(item, mods);
+
     /// <summary>Two stat dictionaries added together (passives + items).</summary>
     public static Dictionary<uint, int> Plus(Dictionary<uint, int> a, Dictionary<uint, int> b)
     {
