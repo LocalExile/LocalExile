@@ -530,6 +530,23 @@ public sealed class BatchProtocolHudHarvestTests
             Assert.Null(harvest.ApplyHarvest(reforgeFire.Hash, rareFlask, rng));
             Assert.Null(harvest.ApplyHarvest(augmentFire.Hash, rareFlask, rng));
 
+            // Harvest ReforgeTag wipes unprotected metamods before restricting the new pool (consistent with 13-items.md).
+            var reforgeAttack = harvest.All.First(r => r.Operation == HarvestCrafting.Operation.ReforgeTag && r.Tag == "attack");
+            var cannotRollAttackMod = catalog.Mods.All.First(m => m.Stats.Any(s => s.Id == Stat.ItemGenerationCannotRollAttackAffixes));
+            var swordBase = catalog.Find("Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/OneHandSword1")!;
+            var rareSwordWithUnprotectedCannotRollAttack = ItemCatalog.Create(swordBase) with
+            {
+                ItemLevel = 84,
+                Rarity = ItemRarity.Rare,
+                Identified = true,
+                Mods = [cannotRollAttackMod.Roll(ModSection.Explicit, rng)],
+            };
+            var reforgedAttack = harvest.ApplyHarvest(reforgeAttack.Hash, rareSwordWithUnprotectedCannotRollAttack, rng);
+            Assert.NotNull(reforgedAttack?.Item);
+            Assert.Contains(reforgedAttack!.Item!.Mods, m => m.Section == ModSection.Explicit
+                && catalog.Mods.ByHash(m.Hash) is { } mod && mod.Tags.Contains("attack"));
+            Assert.DoesNotContain(reforgedAttack.Item.Mods, m => m.Hash == cannotRollAttackMod.Hash);
+
             // Divination card reroll & gamble (1/1 refused, destructive 0-card outcome distinguished from refusal).
             var humility = ItemCatalog.Create(catalog.Find("Humility")!) with { StackSize = 1 };
             var rerolledCard = harvest.ApplyHarvest(RecipeById(harvest, "RerollDivinationCards").Hash, humility, rng);
