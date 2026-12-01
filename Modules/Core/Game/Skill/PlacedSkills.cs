@@ -338,12 +338,40 @@ public static partial class Game
     // client measurement.
     public static double PlacedScatterRadius(int count, int circle) => count <= 1 ? 0 : circle > 0 ? circle : 4 + 2 * count;
 
+    static readonly uint MultiTrapAndMineSupportFlagsStat = Stat.Of("multi_trap_and_mine_support_flags");
+    static readonly uint LocusMineArcStat = Stat.Of("support_locus_mine_throw_mines_in_an_arc");
+    const double BaseMineDetonationChainRadius = 40;
+
     public static (int X, int Y) PlacedThrowPoint((int X, int Y) aim, int count, int circle, Random random)
     {
         double radius = PlacedScatterRadius(count, circle);
         if (radius <= 0) return aim;
         double angle = random.NextDouble() * Math.Tau, distance = radius * Math.Pow(random.NextDouble(), 1.5);
         return (aim.X + (int)Math.Round(Math.Cos(angle) * distance), aim.Y + (int)Math.Round(Math.Sin(angle) * distance));
+    }
+
+    public static (int X, int Y) PlacedThrowPoint((int X, int Y) from, (int X, int Y) aim, int index, int count,
+        int circle, int multiFlags, bool locusArc, Random random)
+    {
+        if (count <= 1) return aim;
+        if (locusArc)
+        {
+            double baseAngle = from == aim ? 0 : Math.Atan2(aim.Y - from.Y, aim.X - from.X);
+            double arcRadius = Math.Clamp(Dist(from, aim) * 0.35, 10, 22);
+            double t = (double)index / (count - 1) - 0.5;
+            double theta = baseAngle + t * (Math.PI * 0.5);
+            double cx = aim.X - Math.Cos(baseAngle) * arcRadius;
+            double cy = aim.Y - Math.Sin(baseAngle) * arcRadius;
+            return ((int)Math.Round(cx + Math.Cos(theta) * arcRadius), (int)Math.Round(cy + Math.Sin(theta) * arcRadius));
+        }
+        if ((multiFlags & 2) != 0 && circle <= 0)
+        {
+            double baseAngle = from == aim ? 0 : Math.Atan2(aim.Y - from.Y, aim.X - from.X);
+            double px = -Math.Sin(baseAngle), py = Math.Cos(baseAngle);
+            double offset = (index - (count - 1) / 2.0) * 8.0;
+            return (aim.X + (int)Math.Round(px * offset), aim.Y + (int)Math.Round(py * offset));
+        }
+        return PlacedThrowPoint(aim, count, circle, random);
     }
 
     static readonly RuleTable<PlacedSkills.DamageSnapshot, PlacedSkills.DamageSnapshot> RecentMineAreaProfiles = new();
@@ -552,10 +580,12 @@ public static partial class Game
                 bool spectralTrap = !admission.Mine
                     && (GatewayProjectileSkillProfiles.IsSpectralThrowTrap(effectId) || effectId == SpectralHelixTrapEffect);
                 var spectralHands = spectralTrap ? HandsFit(player, gem.Effect, gem.Stats) : default;
+                int multiFlags = Get(MultiTrapAndMineSupportFlagsStat);
+                bool locusArc = admission.Mine && Get(LocusMineArcStat) != 0;
                 for (int i = 0; i < count; i++)
                 {
-                    // Several from one use scatter around the aim; one that would land off the walkable ground lands on it.
-                    var point = PlacedThrowPoint(aim, count, circle, AreaRng(player));
+                    // Several from one use form a line (Multiple Traps), an arc (Locus Mine), or scatter around the aim.
+                    var point = PlacedThrowPoint(from, aim, i, count, circle, multiFlags, locusArc, AreaRng(player));
                     if (!player.Layout.WalkableFor(point.X, point.Y, 0)) point = aim;
                     uint id = player.TakeObjectId();
                     double land = now + flight;
@@ -716,30 +746,83 @@ public static partial class Game
     public static void DetonateMinesLocked(Player player, double now)
         => DetonateMinesLocked(player, now, player.Walk.Position(now));
 
+    static double MineDetonationChainRadius(IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int> mineOwn)
+    {
+        long pct = (long)playerStats.GetValueOrDefault(Stat.MineDetonationRadiusPlusPct)
+            + GolemStat(mineOwn, Stat.MineDetonationRadiusPlusPct);
+        return BaseMineDetonationChainRadius * Math.Max(0.1, 1 + pct / 100d);
+    }
+
     static void DetonateMinesLocked(Player player, double now, (int X, int Y) aim)
     {
-        var scheduled = player.Placed.All.Values.Where(p => p.Mine && !double.IsPositiveInfinity(p.DetonateAt));
-        bool running = scheduled.Any(p => GolemStat(p.Own, Stat.DisableMineDetonationCascade) == 0);
+        var scheduled = player.Placed.All.Values.Where(p => p.Mine && !double.IsPositiveInfinity(p.DetonateAt)).ToArray();
+        var runningCascades = scheduled.Where(p => GolemStat(p.Own, Stat.DisableMineDetonationCascade) == 0).ToList();
+        bool running = runningCascades.Count > 0;
         double next = running ? player.Placed.NextChain : now;
         int prior = running ? player.Placed.Chain : 0;
         var limited = MineSequenceLimits.GetValue(player.Placed, _ => new());
-        if (!running && !scheduled.Any()) limited.Clear();
+        if (!running && scheduled.Length == 0) limited.Clear();
         if (!running) player.Placed.TriggeredInChain = 0;
         var playerAt = player.Walk.Position(now);
-        IReadOnlyDictionary<uint, int>? stats = null;
-        var eligible = player.Placed.All.Values.Where(p => p.Mine && now < p.Until
-            && double.IsPositiveInfinity(p.DetonateAt) && MineCanDetonateFrom(p, playerAt))
-            .OrderBy(p => Dist(p.At, aim)).ThenBy(p => p.Armed).ThenBy(p => p.Id).ToArray();
-        var chosen = eligible.Where(p => GolemStat(p.Own, Stat.DisableMineDetonationCascade) != 0)
-            .GroupBy(p => p.Effect).ToDictionary(g => g.Key, g => g.First().Id);
-        foreach (var mine in eligible)
+        var stats = CharacterPlayerStats(player);
+        var eligible = player.Placed.All.Values.Where(p => p.Mine && p.Armed <= now && (p.Landed || now >= p.LandAt)
+            && now < p.Until && double.IsPositiveInfinity(p.DetonateAt) && MineCanDetonateFrom(p, playerAt))
+            .OrderBy(p => Dist(p.At, aim)).ThenBy(p => p.Armed).ThenBy(p => p.Id).ToList();
+
+        // Non-cascading mines detonate one nearest armed mine per effect.
+        var nonCascading = eligible.Where(p => GolemStat(p.Own, Stat.DisableMineDetonationCascade) != 0).ToArray();
+        var chosenNonCascade = nonCascading.GroupBy(p => p.Effect).ToDictionary(g => g.Key, g => g.First().Id);
+        foreach (var mine in nonCascading)
         {
-            if (GolemStat(mine.Own, Stat.DisableMineDetonationCascade) != 0)
+            if (mine.Id == chosenNonCascade[mine.Effect] && limited.Add(mine.Effect))
+                mine.DetonateAt = Math.Max(now, mine.Armed);
+        }
+
+        // Cascading mines start at the nearest armed mine to aim (or extend a running chain) and only chain within range.
+        var remaining = eligible.Where(p => GolemStat(p.Own, Stat.DisableMineDetonationCascade) == 0).ToList();
+        var ordered = new List<PlacedSkills.Placed>(remaining.Count);
+        var chainAnchors = new List<PlacedSkills.Placed>(runningCascades);
+        if (chainAnchors.Count == 0 && remaining.Count > 0)
+        {
+            var first = remaining[0];
+            remaining.RemoveAt(0);
+            ordered.Add(first);
+            chainAnchors.Add(first);
+        }
+        while (remaining.Count > 0 && chainAnchors.Count > 0)
+        {
+            int bestIndex = -1;
+            double bestDist = double.PositiveInfinity;
+            for (int i = 0; i < remaining.Count; i++)
             {
-                if (mine.Id == chosen[mine.Effect] && limited.Add(mine.Effect))
-                    mine.DetonateAt = Math.Max(now, mine.Armed);
-                continue;
+                var candidate = remaining[i];
+                double minDist = double.PositiveInfinity;
+                bool reachable = false;
+                foreach (var anchor in chainAnchors)
+                {
+                    double d = Dist(candidate.At, anchor.At);
+                    if (d <= MineDetonationChainRadius(stats, anchor.Own))
+                    {
+                        reachable = true;
+                        if (d < minDist) minDist = d;
+                    }
+                }
+                if (reachable && (minDist < bestDist
+                    || (minDist == bestDist && candidate.Armed < remaining[bestIndex].Armed)))
+                {
+                    bestDist = minDist;
+                    bestIndex = i;
+                }
             }
+            if (bestIndex < 0) break;
+            var picked = remaining[bestIndex];
+            remaining.RemoveAt(bestIndex);
+            ordered.Add(picked);
+            chainAnchors.Add(picked);
+        }
+
+        foreach (var mine in ordered)
+        {
             if (GolemStat(mine.Own, Stat.MineDetonatesInstantly) != 0)
             {
                 mine.DetonateAt = Math.Max(now, mine.Armed);
@@ -750,7 +833,6 @@ public static partial class Game
             if (time <= 0) time = GolemStat(mine.Own, Stat.SupportRemoteMine2BaseMineDetonationTimeMs);
             if (prior > 0)
             {
-                stats ??= CharacterPlayerStats(player);
                 long increased = (long)GolemStat(stats, Stat.MineDetonationSpeedPlusPct)
                     + GolemStat(mine.Own, Stat.MineDetonationSpeedPlusPct);
                 next += MineSequenceGap(time, prior) / Math.Max(.01, 1 + increased / 100d);
