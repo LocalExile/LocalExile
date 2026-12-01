@@ -1923,10 +1923,6 @@ public static partial class Game
                 RecordSkillDeltas(player, skills, detonate);
                 return souls is null ? deltas : [.. deltas, souls];
             }
-            // A Momentum channel defers skill updates until it ends (SkillStatDeltas, PlayerSkillsBatchesIfChanged):
-            // while it defers and no skill came or went, send nothing and record nothing, so the next refresh still
-            // owes the client this change. Without this the whole list below goes out past the deferral.
-            if (gone.Count == 0 && added.Count == 0 && DeferMomentumChannelSkills(player)) return [];
             RecordPlayerSkills(player, skills);
             return PlayerSkillsBatchesWithVaalSouls(player, skills, gone);
         }, "0x02bc player Actor: current skill stats");
