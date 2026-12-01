@@ -190,8 +190,7 @@ public static class AuraCatalog
     }
 
     /// <summary>Mods can register a server-only Mana exemption under the historical family name.</summary>
-    public static uint? RegisteredManaExemption(string effectId) => Supported(effectId)
-        ? Program.Stats?.RegisteredServerId(LegacyReservationName(effectId)) : null;
+    public static uint? RegisteredManaExemption(string effectId) => Program.Stats?.RegisteredServerId(LegacyReservationName(effectId));
 
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> legacyReservationNames = new();
 

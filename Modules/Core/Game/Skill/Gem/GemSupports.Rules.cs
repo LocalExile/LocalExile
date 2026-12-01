@@ -1674,8 +1674,6 @@ public static partial class Game
         int Own(uint name) => GolemStat(gem.Stats, name);
         int Get(uint name) => Own(name) + (name is var key
             ? sources.GetValueOrDefault(key) : 0);
-        if (convertedMineReservation is null && skills.ReservationExemptionInput(gem.Effect) is uint input && Get(input) != 0)
-            return new(0, 0, 0, 0);
         int manaFlat = reservation.ManaFlat, manaPercent = reservation.ManaPercent;
         int lifeFlat = reservation.LifeFlat, lifePercent = reservation.LifePercent;
         bool curse = gem.Supports.Any(s => IsBlasphemySupport(s.Effect.Id));
@@ -1688,9 +1686,14 @@ public static partial class Game
         }
         if (Get(Stat.BaseSkillNoLifeReservation) != 0 || Get(Stat.SkillNoLifeReservation) != 0)
             lifeFlat = lifePercent = 0;
-        // Mana-only exemptions never erase a Life reservation.
-        if (AuraCatalog.RegisteredManaExemption(effectId) is uint legacy && Get(legacy) != 0
-            || CurseNoReservationStat(effectId) is uint noReservation && Get(noReservation) != 0)
+        if (AuraCatalog.Supported(effectId))
+        {
+            if (convertedMineReservation is null && skills.ReservationExemptionInput(gem.Effect) is uint input && Get(input) != 0)
+                return new(0, 0, 0, 0);
+            if (AuraCatalog.RegisteredManaExemption(effectId) is uint legacy && Get(legacy) != 0)
+                manaFlat = manaPercent = 0;
+        }
+        if (CurseNoReservationStat(effectId) is uint noReservation && Get(noReservation) != 0)
             manaFlat = manaPercent = 0;
         decimal factor = gem.Supports.Aggregate(1m, (v, support) => v * support.CostMultiplier / 100m);
         if (!lifeInstead && (manaFlat != 0 || manaPercent != 0) && HasFixedManaReservation(effectId, Get))
