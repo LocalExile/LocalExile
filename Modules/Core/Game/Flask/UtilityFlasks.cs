@@ -72,6 +72,7 @@ public static partial class Game
                     ApplyMinionUtilityFlaskLocked(player, minion, flask, type, utility, local, Get, now);
             FlaskToLinkedTargetsLocked(player, flask.Item, local, utility, Get);
             QueueMapFlaskMeteor(player, now);
+            TriggerTauntingContraptionOnFlaskUseLocked(player, now);
             TryRestoreBrokenWard(player, now, Get(Stat.WardPctChanceToRestoreOnFlaskUse), AreaRng(player));
             if (Get(Stat.CannotBeAffectedByFlasks) == 0) ProtectFlaskMovementDebuffsLocked(player, local, now);
             RemoveFlaskMovementDebuffsLocked(player, Get(Stat.RemoveMaimAndHinderOnFlaskUse));

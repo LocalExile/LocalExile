@@ -79,7 +79,7 @@ bench.
   Expedition, Incursion, Betrayal and Pandemonium;
   retail calibration for Ultimatum density, hazard placement, boss contacts and reward weights;
   retail temple door-bit mapping and the existing temple/board engines,
-  and Essence enhancement scaling (#505);
+  and retail calibration of Essence enhancement scaling (#505);
   Bestiary follow-up: native captured-beast book/itemisation and Blood Altar, exact red-beast weights and
   party capture rules;
   Torment spirits' and Grips' skills (#1129);

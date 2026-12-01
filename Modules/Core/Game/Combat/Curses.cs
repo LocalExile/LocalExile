@@ -477,10 +477,27 @@ public static partial class Game
                     if (player.ProjectileRuntime is { Active: true } session)
                         session.Enqueue(() => SendSkillCost(player, lifeCost, "Mark on Hit cost"));
                 }
-                player.SkillReadyAt[gem.Effect] = now + 4;
+                player.SkillReadyAt[gem.Effect] = now + MarkOnHitCooldownSeconds(player, gem, playerStats);
                 ApplyCurseLocked(player, target, skill.Id, now, false, gem, playerStats);
             }
         }
+    }
+
+    internal static double MarkOnHitCooldownSeconds(Player player, SupportedGem gem, IReadOnlyDictionary<uint, int> playerStats)
+    {
+        var skills = SkillsFor(player);
+        int baseMs = 0;
+        for (int i = 0; i < gem.Supports.Count; i++)
+        {
+            var sup = gem.Supports[i];
+            if (skills.EffectId(sup.Gem.Effect) == "SupportMarkOnHit")
+            {
+                baseMs = skills.CooldownMs(sup.Gem.Effect, sup.Gem.Level);
+                break;
+            }
+        }
+        if (baseMs <= 0) baseMs = 4000;
+        return baseMs / 1000.0 / TriggerCooldownRate(player, playerStats, gem);
     }
 
     static async Task<bool> CastCurse(Player player,

@@ -253,11 +253,15 @@ public static partial class Game
             int mjolner = local?.GetValueOrDefault(Stat.LocalUniqueAttacksCastSocketedLightningSpellsPct) ?? 0;
             int moonbender = local?.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXLightningWarpOnHitWithThisWeapon) ?? 0;
             int runesmith = local?.GetValueOrDefault(Stat.LocalWeaponTriggerSocketedFireSpellOnHitDisplayCooldown) ?? 0;
+            int lightningBolt = swinging.Melee
+                ? local?.GetValueOrDefault(Stat.LocalUniqueCastLightningBoltOnMeleeHitPct) ?? 0 : 0;
+            int saviour = local?.GetValueOrDefault(Stat.SummonMirageWarriorOnCrit) ?? 0;
             int warding = swinging.Melee ? local?.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXCurseNovaOnHitWhileCursed) ?? 0 : 0;
             int fieryImpact = swinging.Melee ? local?.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXFieryImpactOnMeleeHitWithThisWeapon) ?? 0 : 0;
             int moltenBurst = swinging.Melee ? local?.GetValueOrDefault(MoltenBurstDisplayChanceStat) ?? 0 : 0;
             int hitCry = local?.GetValueOrDefault(Stat.LocalUseSkillOnHitPct) ?? 0;
-            if (mjolner <= 0 && moonbender <= 0 && runesmith <= 0 && warding <= 0 && fieryImpact <= 0 && moltenBurst <= 0 && hitCry <= 0
+            if (mjolner <= 0 && moonbender <= 0 && runesmith <= 0 && lightningBolt <= 0 && saviour <= 0
+                && warding <= 0 && fieryImpact <= 0 && moltenBurst <= 0 && hitCry <= 0
                 || ItemsOf(player).Items(row).FirstOrDefault() is not { } host || IsInactive(player, host.Id))
                 return;
 
@@ -302,6 +306,26 @@ public static partial class Game
                     Add(new(Source([new(cry.Id, cryGem)]), hitCry, host.Id, "Intimidating Cry",
                         Stat.SkillHasTriggerFromUniqueItem, CaptureGemSourceLifetimeLocked(player, cry),
                         IsIntimidatingCry: true));
+            }
+
+            if (saviour > 0 && PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active
+                    && source.WornGrant is { } grant && grant.Host == host.Id
+                    && grant.EffectId == UniqueMirageWarriorsEffect) is { } reflection)
+            {
+                var gem = SupportedSkill(player, reflection.Id);
+                if (GemSkillInstanceDisabled(player, gem.Effect, reflection.Id, triggered: true) is null)
+                    Add(new(Source([new(reflection.Id, gem)]), saviour, host.Id, UniqueMirageWarriorsEffect,
+                        Stat.SummonMirageWarriorOnCrit, CaptureGemSourceLifetimeLocked(player, reflection), CriticalOnly: true));
+            }
+
+            if (lightningBolt > 0 && PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active
+                    && source.WornGrant is { } grant && grant.Host == host.Id
+                    && grant.EffectId == LightningBoltOnHitEffect) is { } bolt)
+            {
+                var gem = SupportedSkill(player, bolt.Id);
+                if (GemSkillInstanceDisabled(player, gem.Effect, bolt.Id, triggered: true) is null)
+                    Add(new(Source([new(bolt.Id, gem)]), lightningBolt, host.Id, LightningBoltOnHitEffect,
+                        Stat.LocalUniqueCastLightningBoltOnMeleeHitPct, CaptureGemSourceLifetimeLocked(player, bolt)));
             }
 
             if (moonbender > 0 && PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active
@@ -350,6 +374,19 @@ public static partial class Game
                 continue;
             }
             if (!RandomRolls.Chance(trigger.Chance, 100, AreaRng(player))) continue;
+            if (trigger.Family == LightningBoltOnHitEffect && source.Spells.Length > 0)
+            {
+                var bolt = source.Spells[0];
+                ExecuteItemSpellBurstLocked(player, bolt.Skill, bolt.Gem, LightningBoltOnHitEffect,
+                    target.Walk.Position(at), at, extraFireFlat: 0, baseRadius: 18);
+                continue;
+            }
+            if (trigger.Family == UniqueMirageWarriorsEffect && source.Spells.Length > 0)
+            {
+                QueueSaviourReflectionLocked(player, source.Skill, source.Gem, source.Spells[0].Gem,
+                    target.Walk.Position(at));
+                continue;
+            }
             if (trigger.IsIntimidatingCry)
             {
                 ReleaseTriggeredIntimidatingCryLocked(player, session, source.Spells[0], at);

@@ -229,17 +229,20 @@ public static partial class Game
         public string Stance { get; init; } = StanceCatalog.BloodSelection;
         public bool RecoveryWaivesManaCost { get; init; }
         public long ItemExtraModsRevision { get; init; }
+        public int SeismicSlamArea { get; init; }
 
         public static SkillSnapshotInputs Capture(Player player, IReadOnlyDictionary<uint, int> stats) =>
             new(new Dictionary<uint, int>(stats), [.. ItemsOf(player).EquipmentSnapshot().Select(e => e.Item)],
                 new(CharacterSaves.SkillCosmetics(CharacterName(player))), player.Pools, player.PlayerLife, player.Connection.LockstepClient)
-            { Stance = player.Stance, RecoveryWaivesManaCost = RecoveryFlaskWaivesManaCost(player), ItemExtraModsRevision = GameEvents.ItemExtraMods.Revision };
+            { Stance = player.Stance, RecoveryWaivesManaCost = RecoveryFlaskWaivesManaCost(player), ItemExtraModsRevision = GameEvents.ItemExtraMods.Revision,
+              SeismicSlamArea = Game.SeismicSlamArea(player) };
 
         public bool Matches(Player player, IReadOnlyDictionary<uint, int> stats)
         {
             if (LockstepClient != player.Connection.LockstepClient || Stance != player.Stance || Pools != player.Pools
                 || Life != player.PlayerLife || RecoveryWaivesManaCost != RecoveryFlaskWaivesManaCost(player)
-                || ItemExtraModsRevision != GameEvents.ItemExtraMods.Revision || Stats.Count != stats.Count
+                || ItemExtraModsRevision != GameEvents.ItemExtraMods.Revision || SeismicSlamArea != Game.SeismicSlamArea(player)
+                || Stats.Count != stats.Count
                 || Stats.Any(kv => !stats.TryGetValue(kv.Key, out int value) || value != kv.Value)) return false;
             var equipment = ItemsOf(player).EquipmentSnapshot().Select(e => e.Item).ToArray();
             if (equipment.Length != Equipment.Length) return false;

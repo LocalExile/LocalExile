@@ -463,8 +463,10 @@ public static partial class Game
 
     static double MonsterActionFactor(SpawnedMonster m, double now, bool freeze)
     {
+        if (freeze && MonsterPetrifiedByStatue(m, now)) return 0;
         double factor = freeze && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0 ? 0
-            : (1 - (m.Effects[Stat.ActionSpeedMinusPct] + GlimpseOfEternityActionSlowPct(m, now)
+            : (1 - (m.Effects[Stat.ActionSpeedMinusPct] + PetrificationStatueGazeSlowPct(m, now)
+                + GlimpseOfEternityActionSlowPct(m, now)
                 + m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now)) / 100.0)
                 * (now < m.ReceivedActionUntil ? m.ReceivedActionFactor : 1);
         if (m.Effects[Stat.ActionSpeedIsAtMost90Pct] > 0) factor = Math.Min(factor, 0.9);
@@ -618,6 +620,13 @@ public static partial class Game
             StealMonsterChargesOnHitLocked(player, m, now, Player(Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct), random);
             RemoveMonsterChargesOnHitLocked(player, m, now, Player(Stat.RemoveChargesOnHitPct), random);
             GameEvents.RunPlayerHitMonster(player, targetId, m, now);
+        }
+        if (!mitigated.IsZero && m.Hostile && !m.Dead && !m.Invulnerable)
+        {
+            QueueTalismanBloodWormsOnHitLocked(player, targetId, m, now, random);
+            if (playerHit && !spell && sourceSkill != 0 && ShieldWeapon(player, sourceSkill) is not null)
+                TryCreateBarnacleOnOffhandEventLocked(player, m, sourceEffect, offhandAttack: true,
+                    killingBlow: m.Life == 0 || m.Dead, now, random);
         }
         if (playerHit && critical) ArcaneSurgeOnCritLocked(player, playerStats, now, random);
         if (critical && owned && m.Hostile && !m.Invulnerable)

@@ -92,8 +92,8 @@ public static partial class MapEssences
             Monsters.Find(e.Variety.ToString()) is { Supported: true }))) return;
         request.HandledContent.UnionWith([Content, Ascent, Calcification, Stability, Adaptation]);
         if (opening.Mods.Get(Stat.MapEssenceImprisonedMonstersEnhancedForEachEssence) != 0)
-            request.ContentWarnings.Add(("Essence.AdaptationScaling",
-                $"area={opening.Area.Id} content=Essence.Adaptation: release transfers an essence modifier; per-essence difficulty/reward enhancement is not implemented"));
+            request.ContentWarnings.Add(("Essence.AdaptationBalance",
+                $"area={opening.Area.Id} content=Essence.Adaptation: per-essence difficulty/reward enhancement uses one additional native common-stat roll; the retail coefficient is not exported"));
         if (opening.Mods.Get(Stat.MapHasMonoliths) > 0 || opening.Mods.Get(Stat.MapRareMonstersTrappedInEssences) > 0
             || opening.Mods.Get(Stat.MapEssencesAre1TierHigherChancePct) > 0)
             request.ContentWarnings.Add(("Essence.Parity",
