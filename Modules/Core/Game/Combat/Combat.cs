@@ -5755,6 +5755,8 @@ public static partial class Game
                                 splash: true, playerStats, at);
                         if (pestilentStrike && !isSplashVictim)
                             MarkPestilentStrike(player, id, m, gem.Effect, skillStats, playerStats, at);
+                        if (IsFrostBladesOfKatabasis(gem.Effect) && !isSplashVictim)
+                            PlaceFrostBladesKatabasisGroundLocked(player, gem.Effect, admittedGem.Stats, playerStats, m.Walk.Position(at));
                         hammerTargets?.Add((id, m.Walk.Position(at)));
                         sweepKillLoot.Record(m);
                         if (ownerContact) SoulEaterHit(player, m);
