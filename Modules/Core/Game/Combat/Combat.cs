@@ -2014,6 +2014,11 @@ public static partial class Game
                 accepted = await TogglePetrifiedBlood(player, skillId, gem.Effect, gem.Name, reservation,
                     SupportedSkill(player, skillId).Level, SupportedSkill(player, skillId).Quality);
             }
+            else if (IsCraftedAspectEffect(effectId))
+            {
+                activated = !CraftedAspectActive(player, effectId!);
+                accepted = await ToggleCraftedAspect(player, skillId, gem.Effect, gem.Name, reservation);
+            }
             else
             {
                 activated = effectId == "TemporalRift" || !player.Auras.ContainsKey(skillId);

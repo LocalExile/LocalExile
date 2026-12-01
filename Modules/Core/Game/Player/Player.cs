@@ -415,7 +415,8 @@ public static partial class Game
         long reserved = (long)AuraCatalog.RequiredMana(pools, player.Auras.Values)
             + PetrifiedBlood.RequiredMana(pools, player.PetrifiedBlood)
             + PlacedSkills.Reserved(pools, player.Placed.All.Values, false)
-            + CooldownTriggerReservation(player, life: false);
+            + CooldownTriggerReservation(player, life: false)
+            + CraftedAspectsReservedMana(player, pools);
         return (int)Math.Min((long)pools.Mana, Math.Min(int.MaxValue, reserved));
     }
 

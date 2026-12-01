@@ -228,6 +228,7 @@ public static partial class Game
         });
         Step(PlayerStatStep.Auras, (player, stats, _) =>
         {
+            ApplyCraftedAspectStats(player, stats);
             List<AuraCatalog.Aura> auras;
             auras = AffectingAuras(player);
             if (ManaStaffAura(player) is { } staff && WeaponRestricted(player, staff.Effect) is null)
