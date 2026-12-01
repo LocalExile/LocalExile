@@ -6,7 +6,7 @@ namespace GameServer.Gateway.Tests;
 
 /// <summary>Every persisted property on <see cref="CharacterSaves.SavedItem"/>, <see cref="CharacterSaves.Save"/>,
 /// <see cref="AccountStash.Save"/> and <see cref="AccountStash.SavedTab"/> must survive a <see cref="SaveRows"/> SQLite
-/// round-trip. Adding a new property to any saved record without wiring it into <see cref="SaveRows"/> (and its SQL
+/// round-trip. Adding a new property to one of these records without wiring it into <see cref="SaveRows"/> (and its SQL
 /// schema) fails this test with the unmapped property name.</summary>
 public sealed class SaveRowsRoundTripTests : IDisposable
 {
@@ -173,13 +173,14 @@ public sealed class SaveRowsRoundTripTests : IDisposable
         var readChar = SaveRows.LoadCharacter(Saves.Db, "RoundTripHero");
         Assert.NotNull(readChar);
         var itemDefaults = new CharacterSaves.SavedItem(0);
-        AssertEveryPropertyRoundTripped(writtenChar, readChar!, new([]), []);
+        // The item and tab first: their failure names the property, the owning record's only names the list.
         AssertEveryPropertyRoundTripped(fullItem, readChar!.Inventories[1][0].Item, itemDefaults, SavedItemExcluded);
+        AssertEveryPropertyRoundTripped(writtenChar, readChar, new([]), []);
 
         var readStash = SaveRows.LoadStash(Saves.Db, "RoundTripAccount");
         Assert.NotNull(readStash);
-        AssertEveryPropertyRoundTripped(writtenStash, readStash!, new([]), []);
         AssertEveryPropertyRoundTripped(writtenTab, readStash!.Tabs[0], new("", 0, 0, 0, 0, []), SavedTabExcluded);
+        AssertEveryPropertyRoundTripped(writtenStash, readStash, new([]), []);
 
         var readTabItems = SaveRows.LoadStashTab(Saves.Db, "RoundTripAccount", 0);
         Assert.NotNull(readTabItems);
