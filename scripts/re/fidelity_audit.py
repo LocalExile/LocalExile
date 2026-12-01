@@ -29,6 +29,7 @@ sys.path = [p for p in sys.path if os.path.abspath(p or ".") != _SCRIPT_DIR]
 import argparse
 import collections
 import dataclasses
+import difflib
 import json
 import re
 import sqlite3
@@ -1559,7 +1560,11 @@ def load_module_order(repo: RepoFiles) -> dict[str, int]:
         return {}
 
 
-def run_audit(ref: str | None, surface_filter: set[str] | None, gt: ClientGroundTruth) -> dict[str, Any]:
+SOURCE_HOOK = re.compile(r"(.+ @ .+):(\d+)$")
+
+
+def run_audit(ref: str | None, surface_filter: set[str] | None, gt: ClientGroundTruth,
+              finding_sources: dict[str, str] | None = None) -> dict[str, Any]:
     t0 = time.perf_counter()
     repo = RepoFiles(ref=ref)
     module_order = load_module_order(repo)
@@ -1573,7 +1578,13 @@ def run_audit(ref: str | None, surface_filter: set[str] | None, gt: ClientGround
     for sname, prefixes in all_surfaces:
         if surface_filter and sname not in surface_filter:
             continue
-        results.append(audit_surface(sname, prefixes, repo, gt, flag_index, module_order))
+        surface = audit_surface(sname, prefixes, repo, gt, flag_index, module_order)
+        results.append(surface)
+        if finding_sources is not None:
+            for finding in surface["findings"]:
+                if SOURCE_HOOK.fullmatch(finding["hook"]):
+                    path = finding["entity"]
+                    finding_sources[path] = repo.read(path)
 
     global_prog = audit_global_progression(repo, gt, flag_index)
     elapsed = time.perf_counter() - t0
@@ -1644,19 +1655,47 @@ def print_summary(report: dict[str, Any], verbose: bool = False) -> None:
                 print(f"    server: {f['server_witness']}")
 
 
-def print_calibration(base_rep: dict[str, Any], head_rep: dict[str, Any]) -> int:
+def index_findings(findings, line_maps):
+    indexed = {}
+    occurrences = collections.Counter()
+    for finding in findings:
+        kind, entity, hook = finding["class"], finding["entity"], finding["hook"]
+        display = kind, entity, hook
+        match = SOURCE_HOOK.fullmatch(hook)
+        if match and entity in line_maps:
+            line = int(match[2])
+            # A deleted base line cannot match a new head line at the same position.
+            hook = f"{match[1]}:{line_maps[entity].get(line, -line)}"
+        key = kind, entity, hook
+        occurrences[key] += 1
+        indexed[key, occurrences[key]] = display
+    return indexed
+
+
+def print_calibration(base_rep: dict[str, Any], head_rep: dict[str, Any],
+                      base_sources: dict[str, str], head_sources: dict[str, str]) -> int:
     print(f"\n=== Calibration Gate: {base_rep['ref']} -> {head_rep['ref']} ===")
     base_by_s = {s["surface"]: s for s in base_rep["surfaces"]}
     head_by_s = {s["surface"]: s for s in head_rep["surfaces"]}
+    # Location-based hooks keep their original line in reports. Match unchanged source
+    # lines across revisions so that an insertion above an existing finding is harmless.
+    line_maps = {}
+    for path in base_sources.keys() & head_sources.keys():
+        if base_sources[path] == head_sources[path]:
+            continue
+        base_lines = [line.strip() for line in base_sources[path].splitlines()]
+        head_lines = [line.strip() for line in head_sources[path].splitlines()]
+        blocks = difflib.SequenceMatcher(None, base_lines, head_lines).get_matching_blocks()
+        line_maps[path] = {a + i + 1: b + i + 1 for a, b, size in blocks for i in range(size)}
     total_added = 0
     for sname in head_by_s:
         bf = base_by_s[sname]["findings"]
         hf = head_by_s[sname]["findings"]
-        bkeys = {(f["class"], f["entity"], f["hook"]): f for f in bf}
-        hkeys = {(f["class"], f["entity"], f["hook"]): f for f in hf}
-        fixed = sorted(set(bkeys) - set(hkeys))
+        bkeys = index_findings(bf, line_maps)
+        hkeys = index_findings(hf, {})
+        fixed = sorted(bkeys[k] for k in bkeys.keys() - hkeys.keys())
         remaining = sorted(set(bkeys) & set(hkeys))
-        added = sorted(set(hkeys) - set(bkeys))
+        added = sorted(hkeys[k] for k in hkeys.keys() - bkeys.keys())
         total_added += len(added)
         by_class_base = collections.Counter(f["class"] for f in bf)
         by_class_head = collections.Counter(f["class"] for f in hf)
@@ -1693,11 +1732,13 @@ def main() -> int:
     gt = ClientGroundTruth(CLIENT_DB, GAME_FILES_ZIP)
     exit_code = 0
     try:
-        head_rep = run_audit(args.ref, sfilter, gt)
+        head_sources = {}
+        head_rep = run_audit(args.ref, sfilter, gt, head_sources if args.calibrate else None)
         print_summary(head_rep, verbose=args.verbose)
         if args.calibrate:
-            base_rep = run_audit(args.calibrate, sfilter, gt)
-            added_count = print_calibration(base_rep, head_rep)
+            base_sources = {}
+            base_rep = run_audit(args.calibrate, sfilter, gt, base_sources)
+            added_count = print_calibration(base_rep, head_rep, base_sources, head_sources)
             if args.fail_on_regression and added_count > 0:
                 exit_code = 2
         if args.json_out:
