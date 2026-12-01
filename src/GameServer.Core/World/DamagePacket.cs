@@ -248,34 +248,37 @@ public sealed class DamagePacket
     public DamagePacket Roll(Random random, int extraRolls, int physicalExtraRolls, int lightningExtraRolls) =>
         Roll(random, extraRolls, DamageType.Physical, physicalExtraRolls, DamageType.Lightning, lightningExtraRolls);
 
-    public DamagePacket Roll(Random random, int extraRolls, int fireExtraRolls, int coldExtraRolls,
-        int lightningExtraRolls, int physicalExtraRolls = 0, int chaosExtraRolls = 0) =>
-        RollCore(random, i => ((DamageType)i switch
-        {
-            DamageType.Physical => physicalExtraRolls,
-            DamageType.Lightning => lightningExtraRolls,
-            DamageType.Cold => coldExtraRolls,
-            DamageType.Fire => fireExtraRolls,
-            DamageType.Chaos => chaosExtraRolls,
-            _ => 0,
-        }) is int specific and not 0 ? specific : extraRolls);
+    /// <summary>Roll each type with its own extra-roll count (each count is absolute: 0 is "neither lucky nor unlucky").</summary>
+    public DamagePacket RollPerType(Random random, int physicalExtraRolls, int lightningExtraRolls, int coldExtraRolls,
+        int fireExtraRolls, int chaosExtraRolls) =>
+        RollCore(random, physicalExtraRolls, lightningExtraRolls, coldExtraRolls, fireExtraRolls, chaosExtraRolls);
 
     DamagePacket Roll(Random random, int extraRolls, DamageType? extraRollType, int typeExtraRolls,
         DamageType? secondType, int secondTypeRolls)
     {
         int changed = extraRollType is DamageType type ? (int)type : -1;
         int second = secondType is DamageType otherType ? (int)otherType : -1;
-        return RollCore(random, i => i == changed ? typeExtraRolls : i == second ? secondTypeRolls : extraRolls);
+        int CountOf(DamageType t) => (int)t == changed ? typeExtraRolls : (int)t == second ? secondTypeRolls : extraRolls;
+        return RollCore(random, CountOf(DamageType.Physical), CountOf(DamageType.Lightning), CountOf(DamageType.Cold),
+            CountOf(DamageType.Fire), CountOf(DamageType.Chaos));
     }
 
-    DamagePacket RollCore(Random random, Func<int, int> rollCount)
+    // Per-type counts as plain arguments: this runs for every hit, so no delegate or closure.
+    DamagePacket RollCore(Random random, int physicalRolls, int lightningRolls, int coldRolls, int fireRolls, int chaosRolls)
     {
         var ranges = new DamageRange[5];
         var physicalOrigin = _physicalOrigin is null ? null : new DamageRange[5];
         for (int i = 0; i < ranges.Length; i++)
         {
             var range = _ranges[i];
-            int count = rollCount(i);
+            int count = i switch
+            {
+                (int)DamageType.Physical => physicalRolls,
+                (int)DamageType.Lightning => lightningRolls,
+                (int)DamageType.Cold => coldRolls,
+                (int)DamageType.Fire => fireRolls,
+                _ => chaosRolls,
+            };
             int roll = range.Roll(random, count);
             ranges[i] = new(roll, roll);
             if (physicalOrigin is null || _physicalOrigin![i].IsZero) continue;

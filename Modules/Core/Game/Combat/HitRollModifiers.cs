@@ -128,10 +128,11 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     DamagePacket RollHitPacket(DamagePacket packet, Random random) =>
         FireExtraRolls == 0 && ColdExtraRolls == 0 && LightningExtraRolls == 0
             ? packet.Roll(random, DamageExtraRolls)
-            : packet.Roll(random, DamageExtraRolls,
-                ActorScale.Saturate((long)DamageExtraRolls + FireExtraRolls),
+            : packet.RollPerType(random, DamageExtraRolls,
+                ActorScale.Saturate((long)DamageExtraRolls + LightningExtraRolls),
                 ActorScale.Saturate((long)DamageExtraRolls + ColdExtraRolls),
-                ActorScale.Saturate((long)DamageExtraRolls + LightningExtraRolls));
+                ActorScale.Saturate((long)DamageExtraRolls + FireExtraRolls),
+                DamageExtraRolls);
 
     // Ordinary hits keep their existing draw order. A critical-only chance defers the one multiplier roll
     // until the hit has confirmed its critical strike.
