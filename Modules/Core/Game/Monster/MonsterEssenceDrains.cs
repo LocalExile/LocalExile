@@ -22,20 +22,10 @@ static partial class Game
     /// apply to its damage over time), essence_drain_damage_+%, the supports' more multipliers and the damage over time
     /// multipliers. Duration: base_skill_effect_duration with skill effect duration and siphon_duration_+%. Leech:
     /// siphon_life_leech_from_damage_permyriad. Of Desperation also loses Life and Energy Shield as its debuff deals damage.</summary>
-    static readonly RuleTable<Player, HashSet<ushort>> NonSpreadingEssenceDrainSkills = new();
-
-    internal static bool EssenceDrainCanSpread(MonsterEssenceDrain.Cast? cast) =>
-        cast is not null && (cast.Caster is null || cast.SkillId == 0
-            || !NonSpreadingEssenceDrainSkills.TryGetValue(cast.Caster, out var blocked)
-            || !blocked.Contains(cast.SkillId));
-
     internal static MonsterEssenceDrain.Cast? EssenceDrainCast(Player player, ushort skillId, int effect)
     {
         string? id = SkillsFor(player).EffectId(effect);
         if (id is not ("EssenceDrain" or "EssenceDrainAltX" or "EssenceDrainAltY" or "EssenceDrainRoyale")) return null;
-        var nonSpreading = NonSpreadingEssenceDrainSkills.GetOrCreateValue(player);
-        if (id == "EssenceDrainAltY") nonSpreading.Add(skillId);
-        else nonSpreading.Remove(skillId);
         var own = SupportedSkill(player, skillId).Stats;
         var playerStats = CharacterPlayerStats(player);
         var merged = MergeSkillStats(playerStats, own);
@@ -58,6 +48,7 @@ static partial class Game
         return new(dps, seconds, Math.Max(0, Get(Stat.SiphonLifeLeechFromDamagePermyriad)), skillId, player)
         {
             Loot = KillLootSupport.Read(own),
+            CanSpread = id != "EssenceDrainAltY",
             LossPermyriad = id == "EssenceDrainAltX" ? Math.Max(0, Own(Stat.EssenceDrainLoseLifeFromDamagePermyriad)) : 0,
         };
     }

@@ -54,11 +54,18 @@ public class Batch27MinesTrapsAndSkillsTests
         Assert.Equal(1, Math.Sign(arc2.Y - arc1.Y));
 
         // S-111: Essence Drain of Wickedness (EssenceDrainAltY) is not spread by Contagion.
-        var normalEd = new MonsterEssenceDrain.Cast(100, 4.0, 0, 0x4201, player);
-        var wickedEd = new MonsterEssenceDrain.Cast(100, 4.0, 0, 0x4202, player);
-        Assert.True(Game.EssenceDrainCanSpread(normalEd));
-        Game.EssenceDrainCast(player, 0x4202, skills.EffectRow("EssenceDrainAltY"));
-        Assert.False(Game.EssenceDrainCanSpread(wickedEd));
+        var edSkills = f.Equip(("Essence Drain", 1), ("Essence Drain of Wickedness", 1));
+        MonsterEssenceDrain.Cast Cast(ushort skill) => Game.EssenceDrainCast(player, skill, Game.SupportedSkill(player, skill).Effect)!;
+        var normalEd = Cast(edSkills[0]);
+        var wickedEd = Cast(edSkills[1]);
+        var drains = new MonsterEssenceDrain();
+        drains.Apply(now, wickedEd with { DamagePerSecond = 200 });
+        Assert.Null(drains.ForHitSpread(now));
+        drains.Apply(now, normalEd with { DamagePerSecond = 100 });
+        Assert.Equal(wickedEd.SkillId, drains.Active!.SkillId);
+        Assert.Equal(normalEd.SkillId, drains.ForHitSpread(now)!.SkillId);
+        drains.Clear();
+        Assert.Equal(normalEd.SkillId, drains.TakeSpread(now)!.SkillId);
     }
 
     [Fact]

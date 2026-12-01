@@ -181,7 +181,6 @@ static partial class Game
         {
             double now = ProjectileWorldTime(player);
             drain = m.EssenceDrain.TakeSpread(now);
-            if (!EssenceDrainCanSpread(drain)) drain = null;
             // PoE1: the spread carries the time the dead monster's Contagion had left; nothing spreads with none left.
             cast = m.Contagion.TakeSpread(now);
             if (cast is null) return null;
@@ -197,9 +196,7 @@ static partial class Game
     {
         if (source.Contagion.ForHitSpread(now) is not { } cast || !RandomRolls.Chance(cast.SpreadOnHitChance, 100, AreaRng(player))) return;
         var at = source.Walk.Position(now);
-        var hitDrain = source.EssenceDrain.ForHitSpread(now);
-        if (!EssenceDrainCanSpread(hitDrain)) hitDrain = null;
-        if (ApplyContagionSpreadLocked(player, source, at, cast, hitDrain, now) > 0
+        if (ApplyContagionSpreadLocked(player, source, at, cast, source.EssenceDrain.ForHitSpread(now), now) > 0
             && player.Connection.PlayerSent)
             player.KillShares.Enqueue(_ => ShowContagionSpread(player, at, cast.Radius, cast.SpreadAo ?? ContagionSpreadAo));
     }
@@ -211,7 +208,6 @@ static partial class Game
         if (m.Contagion.Idle) return;
         double now = ProjectileWorldTime(player);
         var drain = m.EssenceDrain.TakeSpread(now);
-        if (!EssenceDrainCanSpread(drain)) drain = null;
         var cast = m.Contagion.TakeSpread(now);
         if (cast is null) return;
         var at = m.Walk.Position(now);
