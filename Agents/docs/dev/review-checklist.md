@@ -14,8 +14,8 @@ It covers the recurring runtime and parity blind spots that static compilation a
 
 - Verify state cleanup across all six exits: **death**, **town/hideout entry**, **area exit/re-entry**, **disconnect**,
   **action cancel**, and **module hot-reload**.
-- In `Modules/Core/Game/`, store per-player, per-area, and per-monster state in `RuleTable<TKey, TValue>` or
-  `Store<TKey, TValue>` (`Modules/Core/Game/RuleTable.cs`), never a raw `ConditionalWeakTable`.
+- In `Modules/Core/Game/`, use `RuleTable` for state keyed by long-lived objects such as catalogs and connections.
+  `Store` also supports players and areas. Both clear their state on module unload.
 
 ## 3. Co-op, party, and isolation matrix
 
@@ -50,15 +50,16 @@ Check four scenarios for every new encounter, station, boss, reward, or portal:
 
 - Hot paths (per hit, per kill, per stat lookup, per-tick loop): follow [performance.md](performance.md#hot-paths) and
   compare allocations and timings against `main` (`PerfBench`).
-- Public signatures in `src/` or `Modules/Core/Game/`: run `dotnet run --project scripts/dev/mod-compat -c Release` so
-  compiled mods from `LocalExile-Mods` keep loading cleanly.
+- For public signature changes, build the Release solution before checking published mod binaries. From the repo root,
+  run `dotnet build GameServer.slnx -c Release`, then `dotnet run --project scripts/dev/mod-compat -c Release`.
+  The [modding guide](modding.md) covers the offline check.
 
 ## 7. Tests, wire fidelity, and PR sizing
 
 - Keep net new tests to `<= 2` in `tests/GameServer.Gateway.Tests/` (deterministic RNG, no sleeps/real-time waits,
   `[GameFilesFact]` when extracted game files are required). Use the maintainer `extra-tests` label only when justified.
-- When touching `Modules/Core/Content/*`, QuestObjects, Atlas, or NPCs locally, run
-  `python scripts/re/fidelity_audit.py --calibrate upstream/main --surface <Surface>` to catch missing area headers,
-  `0x285` indices, or unpreloaded assets before opening the PR.
+- For a covered content or quest surface, run the [fidelity audit](pr-checks.md#fidelity-audit-local) to compare its
+  client-contract findings with main. Verify affected area headers, `0x285` indices and asset preloads separately
+  using wire evidence or the live client.
 - For large league systems (`> 1,000` code lines), split into two PRs when practical: **PR 1** (data, `SaveRows`, core
   rules) and **PR 2** (wire presentation, co-op, live-client polish).

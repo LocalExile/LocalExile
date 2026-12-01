@@ -72,25 +72,28 @@ and failing checks, without changing anything:
 `.github/workflows/pr-hygiene.yml` runs `.github/scripts/check-pr.py` on pull requests (including label changes, without
 checking out PR code):
 
-- **Hard errors (block merge until the author fixes them):**
+- **Errors that fail the PR hygiene job**
   - PR title must follow Conventional Commits (`feat:`, `fix:`, `docs:`, ...) within 120 characters.
   - `## What changes` and `## Layer` from `.github/pull_request_template.md` must be filled in.
-  - No files under `Modules/` outside `Modules/Core/` (past leagues and custom features belong in `LocalExile-Mods`).
+  - New or modified module content belongs under `Modules/Core/`. The shared `Modules/Directory.Build.props` and
+    removal of misplaced content are allowed.
   - Added prose lines in `Agents/status/*.md` stay `<= 120` characters, and touched status or roadmap files cannot
-    keep duplicate `merge=union` entries.
+    keep duplicate bullet or table entries introduced by the PR. Separate tables may repeat column headings.
   - Net added tests (`[Fact]`, `[Theory]`, `[GameFilesFact]`, `[ClientArchiveFact]`) must stay `<= 2` unless a
     maintainer adds the `extra-tests` label; no test attributes inside `Modules/`.
-  - No newly added raw `ConditionalWeakTable` for live runtime objects in `Modules/Core/Game/` (use `RuleTable` or
-    `Store` from `Modules/Core/Game/RuleTable.cs`; also enforced by `RuleTableUsageTests`).
-  - No newly added uncalled `private` or `internal` methods in `src/` or `Modules/`.
-- **Advisory warnings (never block merge):**
-  - Missing or unfilled `## Checks` section, micro-PR / pure doc-churn edits, newly added `public` methods with no
-    non-test callers in `src/` or `Modules/`, large PRs (`> 1,000` changed lines in `src/` + `Modules/`), and edits to
-    save/auth/trade/inventory integrity paths.
+- **Advisory warnings**
+  - The unused-method check flags new method names with no other match in production code. Check the callers before
+    removing a method. Published mods and reflection can use methods the search misses.
+  - Other advisories cover missing verification details, micro-PRs, documentation churn, changes over 1,000 lines in
+    `src/` and `Modules/`, and changes to save, authentication, trade or inventory paths.
 - Adds or removes the `protected-files` label automatically when a pull request touches or stops touching paths in
   `.github/CODEOWNERS`.
 - Authors should resolve failing `PR hygiene` and `Tests` checks before requesting maintainer review rather than relying
   on maintainers to push hygiene fix-up commits.
+
+The Gateway suite checks compiled Game module fields for raw `ConditionalWeakTable` storage, including catalog
+caches. `RuleTableUsageTests` exempts existing fields by exact declaring type and name. Use `RuleTable` or `Store`
+for new state that must clear on unload.
 
 ## Fidelity audit (local)
 
@@ -107,7 +110,7 @@ client-contract findings over base, and `0` otherwise.
 
 ## Maintainer cross-review norm
 
-- Small, surgical, non-security maintainer PRs (`< 500-1,000` code lines) stay fast-path self-mergeable.
+- Small, low-risk maintainer PRs follow the usual merge process, including any required code-owner approval.
 - Request cross-maintainer review (avoid self-merging) on any PR that changes `> 1,000` lines of `src/` + `Modules/`
   code **or** touches saves, auth, trade, or inventory integrity (`Saves/`, `Auth/`, `PlayerInventories`, `Trade`,
   `ItemMoves`).
