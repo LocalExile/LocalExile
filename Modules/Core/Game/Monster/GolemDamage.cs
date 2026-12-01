@@ -535,7 +535,11 @@ public static partial class Game
     {
         if (damage <= 0) return damage;
         var candidates = player.Golems.All.Values.Where(g => !g.Monster.Dead && g.Definition.Kind == "Stone" && g.Definition.Special)
-            .Select(g => (G: g, Pct: GolemStat(g.OwnerBuff, Stat.MeleeDamageRemovedFromStoneGolemBeforeLifeOrEsPct))).ToArray();
+            .Select(g => (G: g, Pct: GolemStat(g.OwnerBuff, Stat.MeleeDamageRemovedFromStoneGolemBeforeLifeOrEsPct)))
+            .Where(c => c.Pct > 0)
+            .OrderByDescending(c => c.Pct)
+            .ThenBy(c => c.G.Id)
+            .ToArray();
         if (candidates.Length == 0) return damage;
         int total = Math.Min(damage, (int)((long)damage * Math.Clamp(candidates.Max(g => g.Pct), 0, 100) / 100));
         int left = total;
