@@ -51,10 +51,37 @@ public sealed class AreaBuffs(GameArea area)
 
     // What the area wrote, with the server clock's expiry. The client can still show the icon at zero.
     readonly Dictionary<Key, (ushort Instance, Buff Buff, double Ends)> written = [];
+    readonly Dictionary<uint, HashSet<Key>> writtenByEntity = [];
     readonly PriorityQueue<(Key Key, ushort Instance), double> expiries = new();
     readonly Dictionary<Key, Buff?> pending = [];
+    readonly Dictionary<uint, HashSet<Key>> pendingByEntity = [];
     readonly Lock gate = new();
+    volatile bool publishing;
     ushort next = 1;
+
+    /// <summary>True while <see cref="Publish"/> is emitting area-managed buff records into <see cref="GameArea.Delta"/>.</summary>
+    internal bool IsPublishing => publishing;
+
+    void SetPendingLocked(Key key, Buff? buff)
+    {
+        pending[key] = buff;
+        if (!pendingByEntity.TryGetValue(key.Entity, out var keys)) pendingByEntity[key.Entity] = keys = [];
+        keys.Add(key);
+    }
+
+    void SetWrittenLocked(Key key, (ushort Instance, Buff Buff, double Ends) entry)
+    {
+        written[key] = entry;
+        if (!writtenByEntity.TryGetValue(key.Entity, out var keys)) writtenByEntity[key.Entity] = keys = [];
+        keys.Add(key);
+    }
+
+    void RemoveWrittenLocked(Key key)
+    {
+        if (!written.Remove(key)) return;
+        if (writtenByEntity.TryGetValue(key.Entity, out var keys) && keys.Remove(key) && keys.Count == 0)
+            writtenByEntity.Remove(key.Entity);
+    }
 
     /// <summary>The next buff instance of the area, for every entity in it. It wraps back to 1 below the monster ailments'
     /// fixed instances (MonsterElementalAilments.FirstInstance) and never hands out 0.</summary>
@@ -75,7 +102,7 @@ public sealed class AreaBuffs(GameArea area)
     Buff? Current(Key key) => pending.TryGetValue(key, out var set) ? set
         : written.TryGetValue(key, out var was) && was.Ends > area.Time ? was.Buff : null;
 
-    public void Set(uint entity, Buff buff) { lock (gate) pending[KeyOf(entity, buff)] = buff; }
+    public void Set(uint entity, Buff buff) { lock (gate) SetPendingLocked(KeyOf(entity, buff), buff); }
 
     static Key KeyOf(uint entity, Buff buff) => new(entity, buff.Row, buff.Source, buff.AuraSource, buff.Tag);
 
@@ -85,12 +112,12 @@ public sealed class AreaBuffs(GameArea area)
     {
         var key = KeyOf(entity, buff);
         lock (gate)
-            if (Current(key) is not { } current || !current.SameBesidesDuration(buff)) pending[key] = buff;
+            if (Current(key) is not { } current || !current.SameBesidesDuration(buff)) SetPendingLocked(key, buff);
     }
 
     public void Clear(uint entity, ushort row, uint source = 0, bool auraSource = false, ushort tag = 0)
     {
-        lock (gate) pending[new(entity, row, source, auraSource, tag)] = null;
+        lock (gate) SetPendingLocked(new(entity, row, source, auraSource, tag), null);
     }
 
     /// <summary>Whether the entity has that buff now (as set this frame, or written and not run out).</summary>
@@ -107,8 +134,18 @@ public sealed class AreaBuffs(GameArea area)
     public bool HasRow(uint entity, ushort row)
     {
         lock (gate)
-            return pending.Any(p => p.Key.Entity == entity && p.Key.Row == row && p.Value is not null)
-                || written.Any(w => w.Key.Entity == entity && w.Key.Row == row && w.Value.Ends > area.Time && !pending.ContainsKey(w.Key));
+        {
+            if (pendingByEntity.TryGetValue(entity, out var pKeys))
+                foreach (var key in pKeys)
+                    if (key.Row == row && pending[key] is not null) return true;
+            if (writtenByEntity.TryGetValue(entity, out var wKeys))
+            {
+                double now = area.Time;
+                foreach (var key in wKeys)
+                    if (key.Row == row && written[key].Ends > now && !pending.ContainsKey(key)) return true;
+            }
+            return false;
+        }
     }
 
     /// <summary>The live buff on <paramref name="entity"/> published under wire <paramref name="instance"/>, or null
@@ -118,10 +155,14 @@ public sealed class AreaBuffs(GameArea area)
         if (instance == 0) return null;
         lock (gate)
         {
+            if (!writtenByEntity.TryGetValue(entity, out var wKeys)) return null;
             double now = area.Time;
-            foreach (var (key, entry) in written)
-                if (key.Entity == entity && entry.Instance == instance && entry.Ends > now)
+            foreach (var key in wKeys)
+            {
+                var entry = written[key];
+                if (entry.Instance == instance && entry.Ends > now)
                     return pending.TryGetValue(key, out var next) ? next : entry.Buff;
+            }
         }
         return null;
     }
@@ -149,35 +190,41 @@ public sealed class AreaBuffs(GameArea area)
         var now = buffs.ToDictionary(b => KeyOf(entity, b));
         lock (gate)
         {
-            foreach (var (key, was) in written)
-                if (key.Entity == entity && group(was.Buff) && !now.ContainsKey(key)) pending[key] = null;
-            foreach (var (key, buff) in pending.ToList())
-                if (key.Entity == entity && buff is not null && group(buff) && !now.ContainsKey(key)) pending[key] = null;
+            if (writtenByEntity.TryGetValue(entity, out var wKeys))
+                foreach (var key in wKeys)
+                    if (group(written[key].Buff) && !now.ContainsKey(key)) SetPendingLocked(key, null);
+            if (pendingByEntity.TryGetValue(entity, out var pKeys))
+                foreach (var key in pKeys)
+                    if (pending[key] is { } buff && group(buff) && !now.ContainsKey(key)) pending[key] = null;
             foreach (var (key, buff) in now)
-                if (Current(key) is not { } current || !current.SameBesidesDuration(buff)) pending[key] = buff;
+                if (Current(key) is not { } current || !current.SameBesidesDuration(buff)) SetPendingLocked(key, buff);
         }
     }
 
     /// <summary>The entity's buffs of a row end, whatever their source (a buff the client keeps one of per object: an
     /// elemental ailment).</summary>
-    public void ClearRow(uint entity, ushort row) => ClearWhere(k => k.Entity == entity && k.Row == row);
+    public void ClearRow(uint entity, ushort row) => ClearEntityWhere(entity, k => k.Row == row);
 
     /// <summary>The entity's buffs from a source end (the source left: a minion's aura on its owner).</summary>
-    public void ClearSource(uint entity, uint source) => ClearWhere(k => k.Entity == entity && k.Source == source);
+    public void ClearSource(uint entity, uint source) => ClearEntityWhere(entity, k => k.Source == source);
 
     /// <summary>The entity's buff that a system tagged with its own application number ends, whatever its row and source.</summary>
-    public void ClearTag(uint entity, ushort tag) => ClearWhere(k => k.Entity == entity && k.Tag == tag);
+    public void ClearTag(uint entity, ushort tag) => ClearEntityWhere(entity, k => k.Tag == tag);
 
     /// <summary>Every buff the entity has ends (a player's combat retired: its death, a reload); the systems state theirs
     /// again.</summary>
-    public void ClearAll(uint entity) => ClearWhere(k => k.Entity == entity);
+    public void ClearAll(uint entity) => ClearEntityWhere(entity, static _ => true);
 
-    void ClearWhere(Func<Key, bool> which)
+    void ClearEntityWhere(uint entity, Func<Key, bool> which)
     {
         lock (gate)
         {
-            foreach (var key in written.Keys.Where(which)) pending[key] = null;
-            foreach (var key in pending.Keys.Where(which).ToList()) pending[key] = null;
+            if (writtenByEntity.TryGetValue(entity, out var wKeys))
+                foreach (var key in wKeys)
+                    if (which(key)) SetPendingLocked(key, null);
+            if (pendingByEntity.TryGetValue(entity, out var pKeys))
+                foreach (var key in pKeys)
+                    if (which(key)) pending[key] = null;
         }
     }
 
@@ -186,8 +233,10 @@ public sealed class AreaBuffs(GameArea area)
     {
         lock (gate)
         {
-            foreach (var key in written.Keys.Where(k => k.Entity == entity).ToList()) written.Remove(key);
-            foreach (var key in pending.Keys.Where(k => k.Entity == entity).ToList()) pending.Remove(key);
+            if (writtenByEntity.Remove(entity, out var wKeys))
+                foreach (var key in wKeys) written.Remove(key);
+            if (pendingByEntity.Remove(entity, out var pKeys))
+                foreach (var key in pKeys) pending.Remove(key);
         }
     }
 
@@ -199,44 +248,53 @@ public sealed class AreaBuffs(GameArea area)
         lock (gate)
         {
             if (pending.Count == 0 && expiries.Count == 0) return;
-            double now = area.Time;
-            // A refresh or explicit removal may have superseded a queued deadline.
-            while (expiries.TryPeek(out var expired, out double deadline) && deadline <= now)
+            publishing = true;
+            try
             {
-                expiries.Dequeue();
-                if (!written.TryGetValue(expired.Key, out var current)
-                    || current.Instance != expired.Instance || current.Ends != deadline) continue;
-                written.Remove(expired.Key);
-                area.Delta.Add(expired.Key.Entity, InstanceEntities.RemoveBuff(expired.Key.Entity, expired.Instance));
+                double now = area.Time;
+                // A refresh or explicit removal may have superseded a queued deadline.
+                while (expiries.TryPeek(out var expired, out double deadline) && deadline <= now)
+                {
+                    expiries.Dequeue();
+                    if (!written.TryGetValue(expired.Key, out var current)
+                        || current.Instance != expired.Instance || current.Ends != deadline) continue;
+                    RemoveWrittenLocked(expired.Key);
+                    area.Delta.Add(expired.Key.Entity, InstanceEntities.RemoveBuff(expired.Key.Entity, expired.Instance));
+                }
+                foreach (var (key, buff) in pending)
+                {
+                    uint entity = key.Entity;
+                    bool had = written.TryGetValue(key, out var was);
+                    if (buff is null)
+                    {
+                        if (!had) continue;
+                        RemoveWrittenLocked(key);
+                        area.Delta.Add(entity, InstanceEntities.RemoveBuff(entity, was.Instance));
+                        continue;
+                    }
+                    bool timed = buff.U68 is not null;
+                    if (had && !timed && was.Buff.Same(buff)) continue;
+                    // The client runs a buff's countdown from its instance's creation: a timed refresh (even with the same
+                    // U68) or duration change needs a new instance unless KeepInstance updates it in place.
+                    if (had && (timed || was.Buff.U68 is not null) && !buff.KeepInstance)
+                    {
+                        area.Delta.Add(entity, InstanceEntities.RemoveBuff(entity, was.Instance));
+                        had = false;
+                    }
+                    ushort instance = had ? was.Instance : Take();
+                    double ends = buff.U68 is uint u68 ? now + BitConverter.UInt32BitsToSingle(u68) / CountdownRate(buff)
+                        : double.PositiveInfinity;
+                    SetWrittenLocked(key, (instance, buff, ends));
+                    if (double.IsFinite(ends)) expiries.Enqueue((key, instance), ends);
+                    area.Delta.Add(entity, buff.Add(entity, instance));
+                }
+                pending.Clear();
+                pendingByEntity.Clear();
             }
-            foreach (var (key, buff) in pending)
+            finally
             {
-                uint entity = key.Entity;
-                bool had = written.TryGetValue(key, out var was);
-                if (buff is null)
-                {
-                    if (!had) continue;
-                    written.Remove(key);
-                    area.Delta.Add(entity, InstanceEntities.RemoveBuff(entity, was.Instance));
-                    continue;
-                }
-                bool timed = buff.U68 is not null;
-                if (had && !timed && was.Buff.Same(buff)) continue;
-                // The client runs a buff's countdown from its instance's creation: a timed refresh (even with the same
-                // U68) or duration change needs a new instance unless KeepInstance updates it in place.
-                if (had && (timed || was.Buff.U68 is not null) && !buff.KeepInstance)
-                {
-                    area.Delta.Add(entity, InstanceEntities.RemoveBuff(entity, was.Instance));
-                    had = false;
-                }
-                ushort instance = had ? was.Instance : Take();
-                double ends = buff.U68 is uint u68 ? now + BitConverter.UInt32BitsToSingle(u68) / CountdownRate(buff)
-                    : double.PositiveInfinity;
-                written[key] = (instance, buff, ends);
-                if (double.IsFinite(ends)) expiries.Enqueue((key, instance), ends);
-                area.Delta.Add(entity, buff.Add(entity, instance));
+                publishing = false;
             }
-            pending.Clear();
         }
     }
 }

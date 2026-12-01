@@ -63,15 +63,15 @@ public static partial class Game
         equipment ??= ItemsOf(player).EquipmentSnapshot();
         var worn = AllWornGrantedSkillsOf(player, equipment);
         var focus = worn.FirstOrDefault(g => g.EffectId == FocusEffect && !IsInactive(player, g.Host));
-        return [.. worn.Where(g => (g.EffectId != FocusEffect || g == focus) && !g.Support && (g.ManuallyCast
-                || g.EffectId is SpiritBurstEffect or GuardianWeaponEffect or FoulgraspEffect or PrismaticBurstEffect or HextoadEffect
-                    or AvengingFlameEffect or SummonSacredWispEffect or ShockwaveEffect or VoidShockwaveEffect or GoreShockwaveEffect
-                    or HydrosphereTriggeredEffect or TornadoTriggeredEffect or JunBloodRageEffect or JorrhastAnimateWeaponEffect
+        return [.. worn.Where(g => (g.EffectId != FocusEffect || g == focus) && !g.Support
+            && (g.ManuallyCast || HasInbuiltTriggerType(g.Effect)
+                || g.EffectId is JunBloodRageEffect or JorrhastAnimateWeaponEffect
                     or RainOfArrowsTriggeredEffect or ToxicRainTriggeredEffect
                     or VoidShotEffect or TentacleSmashEffect or GlimpseOfEternityEffect or ElementalWardingEffect or FieryImpactEffect
                     or StalkingPustuleEffect
                     or DarktongueKissEffect or VoidGazeEffect or ShadeFormEffect or TriggeredIntimidatingCryEffect
-                || IsJudgementPayload(g.EffectId) || IsMoonbenderWarp(g) || IsConsecrateGrant(g) || TriggeredItemMinion(g) is not null)
+                || IsJudgementPayload(g.EffectId) || IsMoonbenderWarp(g) || IsConsecrateGrant(g)
+                || TriggeredItemMinion(g) is not null)
             && LeagueFor(player).Rules.AllowsGemEffect(g.EffectId)
             && (ItemEffectRules.Enabled && ItemEffectRules.Current.Marks(SkillsFor(player), g).Length != 0
                 || IsQueensHungerOffering(g) || IsMoonbenderGrant(g) || IsStormCascadeGrant(g) || IsConsecrateGrant(g)
@@ -89,7 +89,7 @@ public static partial class Game
                     or "DoryanisTouch" or ApproachingFlamesEffect or BloodSacramentEffect or DeathWishEffect or ThirstForBloodEffect
                     or "ScorchingRayDivineUnique"
                     or "BearTrap" or "WintertideBrand" or "DecoyTotem" or "Smite" or "Frostblink" or CallOfSteelEffect or PenanceMarkEffect or PacifyEffect
-                    or "SummonStoneGolem" or "Convocation" or BloodOfferingEffect or "EnduringCry" or "IntimidatingCry" or GuardianWeaponEffect
+                    or "SummonStoneGolem" or "Convocation" or BloodOfferingEffect or GuardianWeaponEffect
                 || TriggeredItemMinion(g) is not null
                 || g.EffectId is ShaperMemoryEffect or GluttonyOfElementsEffect or AfflictionEffect or RavenousEffect
                 || IsSocketedFlameDashGrant(g)

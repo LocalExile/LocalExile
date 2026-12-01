@@ -461,16 +461,14 @@ public sealed class MonsterModCatalog
         Stat.NumberOfChains, Stat.ProjectileChainFromTerrainChancePct,
         Stat.ProjectileDamagePlusPctMaxAsDistanceTravelledIncreases,
         Stat.CyclingDamageResistancePct, Stat.BaseActorScalePlusPct,
+        Stat.SelfWitherDurationPlusPct, Stat.Hexproof, Stat.ReflectHexesChancePct,
         MapHiddenLifeStat, MapHiddenDamageStat,
     };
 
-    /// <summary>Stats that only stop something the server does not do to monsters yet (curses, wither): true as they
-    /// stand. Each needs its effect when that system arrives. The chill, freeze and shock ones (of the Ice, of the
-    /// Tempest, Unstoppable, Mirrored) act through MonsterElementalAilments, the ignite one through MonsterIgnites.</summary>
-    public static readonly IReadOnlySet<uint> Vacuous = new HashSet<uint>
-    {
-        Stat.SelfWitherDurationPlusPct, Stat.Hexproof, Stat.ReflectHexesChancePct,
-    };
+    /// <summary>Stats that only stop something the server does not do to monsters yet: currently empty because
+    /// curses (<see cref="Stat.Hexproof"/>, <see cref="Stat.ReflectHexesChancePct"/>) and wither
+    /// (<see cref="Stat.SelfWitherDurationPlusPct"/>) are now modelled in Curses and HitDebuffs.</summary>
+    public static readonly IReadOnlySet<uint> Vacuous = new HashSet<uint>();
 
     /// <summary>Monster-buff aura mods whose buffs apply to the carrier and nearby allies/players (MonsterAuras.cs).</summary>
     static readonly HashSet<string> SupportedAuraMods =
@@ -509,7 +507,6 @@ public sealed class MonsterModCatalog
         bool aura = m.BuffTemplate is not null;
         if (aura && !SupportedAuraMods.Contains(m.Id)) return Support.None;
         int modelled = m.Stats.Count(s => Modelled.Contains(s.Id)), vacuous = m.Stats.Count(s => Vacuous.Contains(s.Id));
-        // Hexproof and the like: every stat stops what the server never does, so the mod holds as it stands.
         if (modelled + vacuous == m.Stats.Count) return Support.Full;
         return modelled > 0 ? Support.Partial : Support.None;
     }

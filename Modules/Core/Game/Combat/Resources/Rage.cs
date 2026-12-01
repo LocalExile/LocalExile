@@ -28,6 +28,10 @@ public static partial class Game
             if (stun != 0)
                 stats[Stat.StunThresholdPlusPct] = ActorScale.Saturate(
                     (long)RageStat(stats, Stat.StunThresholdPlusPct) + (long)stun * value.Effective);
+            if (inputs.Maximum > 0 && value.Effective >= inputs.Maximum
+                && RageStat(stats, Stat.MaximumTotalLifeRecoveryPerSecondFromLeechPlusPctWhileAtMaxRage) is int maxRageLeech and not 0)
+                stats[Stat.MaximumLifeLeechRatePlusPct] = ActorScale.Saturate(
+                    (long)RageStat(stats, Stat.MaximumLifeLeechRatePlusPct) + maxRageLeech);
         }
         int speedPerRage = RageStat(stats, Stat.AttackSpeedPlusPctPerRage);
         long rageAttackSpeed = (long)speedPerRage * value.Effective;

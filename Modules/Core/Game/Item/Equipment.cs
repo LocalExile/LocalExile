@@ -129,17 +129,24 @@ public static partial class Game
     static Dictionary<uint, int> QualifiedHandLocalStats(Player player, Item item,
         IReadOnlyDictionary<uint, int>? weaponSources = null, bool isMain = false, bool isOff = false)
     {
-        var result = new Dictionary<uint, int>(weaponSources ?? SupportedAttackDamage.WeaponSources(item, ItemsFor(player).Mods));
-        var local = ItemModStats.Local(item, ItemsFor(player).Mods);
-        if (!local.Keys.Any(name => StatConditions.PlainOf(Stats.Name(name)) is not null)) return result;
-        // The cached key's flags are the build-time values: a flag the sum never read can flip while the cache still
-        // hits, and the first local-mods read after the flip would see the build-time value. Read the live flags, so
-        // a conditional local mod always answers from the flag as it is now.
-        var flags = ItemConditionFlags(player, ResourceEffectsTime(player));
-        foreach (uint name in local.Keys) result.Remove(name);
-        var subject = new StatConditions.Subject(Flags: flags, Value: isMain ? MainHandCondition : isOff ? OffHandCondition : null);
-        foreach (var (name, value) in ItemModStats.Local(item, ItemsFor(player).Mods, subject, Stats.Has))
-            result[name] = value;
+        var mods = ItemsFor(player).Mods;
+        var result = new Dictionary<uint, int>(weaponSources ?? SupportedAttackDamage.WeaponSources(item, mods));
+        var local = ItemModStats.Local(item, mods);
+        if (local.Keys.Any(name => StatConditions.PlainOf(Stats.Name(name)) is not null))
+        {
+            // The cached key's flags are the build-time values: a flag the sum never read can flip while the cache still
+            // hits, and the first local-mods read after the flip would see the build-time value. Read the live flags, so
+            // a conditional local mod always answers from the flag as it is now.
+            var flags = ItemConditionFlags(player, ResourceEffectsTime(player));
+            foreach (uint name in local.Keys) result.Remove(name);
+            var subject = new StatConditions.Subject(Flags: flags, Value: isMain ? MainHandCondition : isOff ? OffHandCondition : null);
+            foreach (var (name, value) in ItemModStats.Local(item, mods, subject, Stats.Has))
+                result[name] = value;
+        }
+        int altCritPct = ItemWeaponStats.AltQuality(item, mods).CriticalStrikeChancePct;
+        if (altCritPct != 0)
+            result[Stat.LocalCriticalStrikeChancePlusPct] = ActorScale.Saturate(
+                (long)result.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct) + altCritPct);
         return result;
     }
 
@@ -154,7 +161,7 @@ public static partial class Game
         var physical = local.Damage[GameServer.Core.World.DamageType.Physical];
         var sources = SupportedAttackDamage.WeaponSources(item, catalog.Mods);
         // "+# to Weapon Range" is in the same tenths of a metre as WeaponTypes' range.
-        range += sources.GetValueOrDefault(Stat.LocalWeaponRangePlus);
+        range += sources.GetValueOrDefault(Stat.LocalWeaponRangePlus) + local.AltQuality.WeaponRange;
         // The weapon's class decides Arcane Might's wand-only grant and the melee context of its own components.
         return new SkillCatalog.Unarmed(local.AttackMs, (int)physical.Min, (int)physical.Max, Math.Max(range, unarmed.Range))
         {
@@ -255,6 +262,7 @@ public static partial class Game
         var unarmed = main1 is null && main2 is null;
         var mainItem = (first ?? second)?.Item;
         var local = mainItem is null ? [] : ItemModStats.Local(mainItem, catalog.Mods);
+        var mainAlt = mainItem is null ? default : ItemWeaponStats.AltQuality(mainItem, catalog.Mods);
         return new WeaponProfile(
             Shield: activeSet ? off1?.Class == "Shield" : hasShield(),
             DualWield: dual,
@@ -276,9 +284,10 @@ public static partial class Game
             // The main hand's local critical chance and accuracy feed its character calculations. Local attack speed
             // is item metadata here; ItemWeaponStats already includes it in that hand's duration.
             Critical: (main1 ?? main2) is { } main ? AddedBaseCriticalStrike.LocalWeaponChance(catalog.WeaponCritical(main),
-                local.GetValueOrDefault(Stat.LocalCriticalStrikeChance), local.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct),
+                local.GetValueOrDefault(Stat.LocalCriticalStrikeChance),
+                local.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct) + mainAlt.CriticalStrikeChancePct,
                 local.GetValueOrDefault(Stat.LocalWeaponCritChanceIs100) != 0) : 0,
-            LocalAttackSpeedPct: local.GetValueOrDefault(Stat.LocalAttackSpeedPlusPct),
+            LocalAttackSpeedPct: local.GetValueOrDefault(Stat.LocalAttackSpeedPlusPct) + mainAlt.AttackSpeedPct,
             LocalAccuracy: local.GetValueOrDefault(Stat.LocalAccuracyRating));
     }
 

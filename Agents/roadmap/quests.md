@@ -9,8 +9,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 ### Quests
 
 - **Known:** the quest engine with declarative tables per quest, Acts 1–10 and the Epilogue
-  ([12](../docs/protocol/12-quests.md) §5–19), the oracle (`QuestSimulator`, with no test running it yet); adding an act is a
-  file of tables ([campaign quests](../docs/game/campaign-quests.md) "Adding an act").
+  ([12](../docs/protocol/12-quests.md) §5–19), the `QuestSimulator` oracle (`SimulatedClientEndToEndTests`).
+  Adding an act is a file of tables ([campaign quests](../docs/game/campaign-quests.md) "Adding an act").
   Eligible ordinary NPC introductions, quest continuations and rewards share that engine and its saved flags;
   native checks cover Nessa, Bestel and Tarkleigh, while contextual later-act dialogue still needs coverage.
 - **Start:** a run of the whole campaign on the modules with the client: Acts 2 to 10, the Epilogue, Act 11 endgame
