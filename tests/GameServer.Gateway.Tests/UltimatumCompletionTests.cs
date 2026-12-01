@@ -15,6 +15,18 @@ public sealed class UltimatumCompletionTests
     {
         using var f = new TriggeredSummonTests.Fixture();
         var p = f.Player;
+        var rewardPool = typeof(UltimatumModule).GetMethod("RewardPool",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        ItemCatalog.BaseType[] Pool(string category) => (ItemCatalog.BaseType[])rewardPool.Invoke(null, [p, (byte)83, category])!;
+        var gems = Pool("gem");
+        Assert.NotEmpty(gems);
+        var nativeGemRows = GemSources.DropPool(Program.Items);
+        Assert.All(gems, gem =>
+        {
+            Assert.True(Program.Items.Gem(gem) is { Variants: [{ Creatable: true }, ..] });
+            Assert.True(nativeGemRows.Contains(gem.Row) || gem.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal));
+        });
+        Assert.DoesNotContain(Pool("abyss"), t => t.Id.EndsWith("/JewelAbyssConglomerate", StringComparison.Ordinal));
         var overrides = new Dictionary<uint, int>();
         using var source = GameEvents.PlayerStatSources.Add("Game", (peer, stats) =>
         {
@@ -178,6 +190,18 @@ public sealed class UltimatumCompletionTests
         {
             using var context = new Context();
             new UltimatumModule().Load(context);
+            var scarab = Program.Items.Find("Metadata/Items/Scarabs/ScarabUltimatum1")!;
+            var slot = new MapDevice.Slot(scarab.Hash, scarab.Class, scarab.Name, scarab.Row, [], 0) { BaseId = scarab.Id };
+            var opening = new MapOpening(owner.Player, [slot], false,
+                new(new(owner.Player.Layout.Hash, "MapWorldsStrand", "Strand", 3) { Level = 70 }, MapMods.None), "");
+            MapScarabContent.Describe(opening);
+            GameEvents.ResolveMapOpening(opening);
+            Assert.Contains("Ultimatum", opening.HandledContent);
+            Assert.Empty(opening.UnhandledContent);
+            opening.Opening = opening.Opening! with
+            { Mods = new(new Dictionary<uint, int> { [Stat.Of("map_nuke_everything")] = 1 }) };
+            GameEvents.ResolveMapOpening(opening);
+            Assert.Contains(opening.UnhandledContent, text => text.Contains("map rules block the trial"));
             await GameEvents.RunPlayerEntered(owner.Player); await GameEvents.RunPlayerEntered(peer.Player);
             var npc = owner.Player.Npcs.Values.Single().Npc;
             Assert.Equal(2, npc.StateMachine!.SharedStates[npc.StateMachine.Names!.ToList().IndexOf("in_area")]);

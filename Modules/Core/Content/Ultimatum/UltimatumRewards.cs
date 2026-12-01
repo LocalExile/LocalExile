@@ -11,6 +11,7 @@ public sealed partial class UltimatumModule
     static ItemCatalog.BaseType[] RewardPool(Player p, byte level, string category)
     {
         var items = ItemsFor(p);
+        var gemRows = category == "gem" ? GemSources.DropPool(items) : null;
         IEnumerable<ItemCatalog.BaseType> candidates = category switch
         {
             "currency_items" => ItemDrops.Currency.Select(c => items.Find(c.Id)).OfType<ItemCatalog.BaseType>(),
@@ -19,10 +20,11 @@ public sealed partial class UltimatumModule
             _ => items.All.Where(t => category switch
             {
                 "divination_cards" => t.Class == "DivinationCard",
-                "gem" => t.Components.Contains("SkillGem"),
+                "gem" => items.Gem(t) is { Variants: [{ Creatable: true }, ..] }
+                    && (gemRows!.Contains(t.Row) || t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)),
                 "jewellery" => t.Class is "Ring" or "Amulet" or "Belt" && ItemDrops.Droppable(t),
                 "maps" => t.Class == "Map" && ItemDrops.Droppable(t),
-                "abyss" => t.Class == "AbyssJewel",
+                "abyss" => t.Class == "AbyssJewel" && !t.Id.EndsWith("/JewelAbyssConglomerate", StringComparison.Ordinal),
                 "breach" => t.Id.Contains("Breach", StringComparison.Ordinal) && t.Class is "StackableCurrency" or "MapFragment",
                 "essence" => t.Id.StartsWith("Metadata/Items/Currency/CurrencyEssence", StringComparison.Ordinal),
                 "fragments" => t.Class == "MapFragment" && t.Id.StartsWith("Metadata/Items/MapFragments/", StringComparison.Ordinal),
