@@ -457,6 +457,19 @@ public static partial class Game
             else if (effectId == "BattlemagesCry")
                 GrantBattlemagesCryExertsLocked(player, skillId, own, playerStats);
             ReleaseCorruptingCryLocked(player, skillId, effect, effectId, own, playerStats, here, radius, now);
+            if (!triggered && Own(Stat.Of("consecrated_cry_consecrated_ground_duration_ms")) is int blessedMs and > 0)
+            {
+                double blessedDuration = SkillDurationModifiers.Seconds(blessedMs, Player, Own, DurationKinds(player, effect));
+                if (blessedDuration > 0)
+                {
+                    player.FlaskGrounds.Add(CreateOwnConsecratedGroundLocked(player, here, 10, now + blessedDuration, playerStats));
+                    SyncFlaskGroundZones(player);
+                    PresentNearby(player);
+                    foreach (var ally in AreaPlayers(player))
+                        if (!ReferenceEquals(ally, player) && !ally.Closed && !ally.LeavingArea)
+                            PresentNearby(ally);
+                }
+            }
             if (bonespire is not null)
                 TriggerBonespireLocked(player, skillId, bonespire, here, now);
             var warriors = skillId != 0 && IsGeneralsCry(player, effect)

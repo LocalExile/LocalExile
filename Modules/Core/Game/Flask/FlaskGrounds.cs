@@ -261,8 +261,9 @@ public static partial class Game
             SyncFlaskGroundZones(player);
         }
         // A ground placed this step has its members from the next movement update; until then its cells decide.
-        var covering = state.Grounds.Where(g => g.Kind == FlaskGrounds.Kind.ConsecratedGround
-            && (InZone(player, player.Id, FlaskGroundZones, g.Id, player.Id) || g.Covers(here)));
+        var covering = AreaPlayers(player).Where(owner => !owner.Closed && !owner.LeavingArea)
+            .SelectMany(owner => owner.FlaskGrounds.Grounds.Where(g => g.Kind == FlaskGrounds.Kind.ConsecratedGround
+                && (InZone(owner, owner.Id, FlaskGroundZones, g.Id, player.Id) || g.Covers(here))));
         bool wasCurseImmune = state.CurseImmune;
         int previousRegen = state.EnhancedLifeRegenerationPerMinutePct;
         bool consecratedChanged = SetConsecratedGroundBuff(player, OnConsecratedGround(state, alive, covering, now));
