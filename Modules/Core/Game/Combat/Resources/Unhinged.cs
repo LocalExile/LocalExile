@@ -196,26 +196,27 @@ public static partial class Game
 
     public static async Task<bool> ToggleUnhinged(Player player, ushort skillId, int effect, Func<bool> current)
     {
-        bool toggled = false, activated = false;
+        bool toggled = false;
         await SendWorldRecord(player, player.Id, [], "0x01c1 player buff unhinged toggled", atGate: () =>
         {
+            using var mutation = ProjectileMutation(player, advance: false);
             if (!current()) return null;
             var actor = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);
             if (actor.Effect != effect || SkillEffectId(player, skillId) != UnhingeEffect) return null;
             double now = ResourceEffectsTime(player);
             var state = UnhingedAt(player, now);
             if (!state.Exists || state.Source is not { } source || IsInactive(player, source.Host)) return null;
-            activated = state.Toggle();
+            bool activated = state.Toggle();
             toggled = true;
-            if (activated) player.Area.Buffs.Set(player.Id, new(UnhingedBuffRow, player.Id));
+            if (activated)
+            {
+                player.Area.Buffs.Set(player.Id, new(UnhingedBuffRow, player.Id));
+                PhaseRunOnSkillUse(player, skillId);
+                WitheringStepOnSkillUse(player, skillId);
+            }
             else player.Area.Buffs.Clear(player.Id, UnhingedBuffRow, player.Id);
             return [];
         });
-        if (activated)
-        {
-            PhaseRunOnSkillUse(player, skillId);
-            WitheringStepOnSkillUse(player, skillId);
-        }
         return toggled;
     }
 

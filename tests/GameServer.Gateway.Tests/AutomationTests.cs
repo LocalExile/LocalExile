@@ -141,6 +141,7 @@ public sealed class AutomationTests
             Assert.Null(player.Area.Buffs.Get(player.Id, Game.ElusiveBuffRow, player.Id));
             clock.At += 5;
 
+            await Drain(fixture.Session);
             var grant = Program.Items.Mods.ById(Game.UnhingeGrant)!;
             var items = Game.ItemsOf(player);
             var guise = items.Add(PlayerInventories.BodyArmour, 0, 0,
@@ -148,7 +149,9 @@ public sealed class AutomationTests
                 { Mods = [new(ModSection.Explicit, grant.Hash, [20])] })!;
             var unhinge = Game.GemSkillEffects(player).Single(g => Program.Skills.EffectId(g.Effect) == Game.UnhingeEffect);
             Assert.True(await ManualCastInstant(player, step.Id, origin));
+            await Drain(fixture.Session);
             Assert.True(await ManualCastInstant(player, unhinge.Id, origin));
+            await Drain(fixture.Session);
             Assert.True(Game.Unhinged(player));
             Assert.Null(player.Area.Buffs.Get(player.Id, Game.WitheringStepBuffRow, player.Id));
             Assert.Null(player.Area.Buffs.Get(player.Id, Game.ElusiveBuffRow, player.Id));
