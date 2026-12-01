@@ -321,7 +321,8 @@ public static partial class Game
         }
 
         // 2. Reconcile standing ("active") monster grants.
-        var activeKeys = new HashSet<string>(StringComparer.Ordinal);
+        if (table.Active.Length == 0 && grantState.Standing.Count == 0) return;
+        HashSet<string>? activeKeys = null;
         if (table.Active.Length > 0 && EffectRules.Enabled)
         {
             for (int i = 0; i < living.Count; i++)
@@ -338,7 +339,7 @@ public static partial class Game
                         var stats = BundleAt(bundle, act.Roll.Eval(own, Get), act.Effect.Eval(own, Get), own);
                         if (stats.Count == 0) continue;
                         string key = $"mfx:{sourceId}:{rule.Rule}:{bundle.Name}";
-                        activeKeys.Add(key);
+                        (activeKeys ??= new HashSet<string>(StringComparer.Ordinal)).Add(key);
                         if (act.Target == "area")
                         {
                             SetAreaRuleGrant(area, key, stats, () => !source.Dead && source.Life > 0 && EffectRules.Enabled);
@@ -376,7 +377,7 @@ public static partial class Game
         {
             foreach (var (key, (_, _, given, _)) in grantState.Standing.ToArray())
             {
-                if (activeKeys.Contains(key)) continue;
+                if (activeKeys is not null && activeKeys.Contains(key)) continue;
                 foreach (var (_, target) in given)
                     if (!target.Dead) target.RemoveTemporaryStats(key);
                 grantState.Standing.Remove(key);
