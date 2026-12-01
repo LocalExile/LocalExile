@@ -9,6 +9,8 @@ sealed partial class ItemEffectRules
     sealed record OnslaughtRule(uint[] Stats, bool Roll, double Seconds, uint? DurationStat, bool FromRoll);
     readonly List<OnslaughtRule> onKill = [];
     readonly RecoveryPool lifeOnKill = new(), manaOnKill = new(), shieldOnKill = new();
+    readonly List<uint> ignitedLife = [], chilledLifePct = [], shockedShield = [], frozenMana = [];
+    readonly (uint Ignited, uint Chilled, uint Shocked, uint Frozen)? elementalStats;
     readonly List<MarkRule> onHit = [];
     readonly HashSet<uint> blockSupportStats = [];
     readonly ConcurrentDictionary<(SkillCatalog Skills, int Effect, int Level), MarkRule[]> grantedMarks = new();
@@ -52,6 +54,8 @@ sealed partial class ItemEffectRules
     {
         var charges = new ChargeRuleLists();
         foreach (var row in snapshot.FxRules) Compile(row, charges);
+        if (ignitedLife is [var ignited] && chilledLifePct is [var chilled] && shockedShield is [var shocked] && frozenMana is [var frozen])
+            elementalStats = (ignited, chilled, shocked, frozen);
         lifeOnKill.Compile();
         manaOnKill.Compile();
         shieldOnKill.Compile();
@@ -76,6 +80,7 @@ sealed partial class ItemEffectRules
 
     sealed class RecoveryPool
     {
+        internal readonly HashSet<uint> Sources = [];
         internal readonly List<uint> Flat = [], PerLevel = [], Percent = [];
         (uint Flat, uint PerLevel, uint Percent)? primary;
         uint? secondPercent;
@@ -101,14 +106,20 @@ sealed partial class ItemEffectRules
             if (secondPercent is uint second) percent += get(second);
             return (flat, percent);
         }
-
-        static long Sum(List<uint> keys, Func<uint, int> get)
-        {
-            long sum = 0;
-            foreach (uint key in keys) sum += get(key);
-            return sum;
-        }
     }
+
+    static long Sum(List<uint> keys, Func<uint, int> get)
+    {
+        long sum = 0;
+        foreach (uint key in keys) sum += get(key);
+        return sum;
+    }
+
+    internal KillRecovery.Ailing ElementalRecoveryOnKill(Func<uint, int> get, bool life, bool shield) =>
+        elementalStats is { } keys
+            ? new(life ? get(keys.Ignited) : 0, life ? get(keys.Chilled) : 0, shield ? get(keys.Shocked) : 0, get(keys.Frozen))
+            : new(life ? ActorScale.Saturate(Sum(ignitedLife, get)) : 0, life ? ActorScale.Saturate(Sum(chilledLifePct, get)) : 0,
+                shield ? ActorScale.Saturate(Sum(shockedShield, get)) : 0, ActorScale.Saturate(Sum(frozenMana, get)));
 
     // Cache signed amounts at stat build. The kill handler reads the current maximum and rounds once.
     internal (int Life, int LifePct, int Mana, int ManaPct, int EnergyShield, int EnergyShieldPct)

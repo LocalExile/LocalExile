@@ -140,10 +140,16 @@ public static partial class MapTorment
                 $"area={opening.Area.Id} content=Torment: spirits enabled; not acted on: {string.Join(", ", present)}"));
     }
 
+    static bool HasExplicitTormentMod(Player player) =>
+        AreaStat(player, Stat.MapSpawnExtraTormentSpirits) > 0
+        || AreaStat(player, Stat.MapRareMonstersPossessedChancePct) > 0
+        || AreaStat(player, Stat.MapRogueExilesPossessedPctChance) > 0;
+
     /// <summary>How many spirits the area gets: the client's own league roll over the area's stats (the map's, the
     /// scarabs' <c>map_spawn_extra_torment_spirits</c> and the Atlas tree's chance), 0 where its row allows none.</summary>
     static int Count(Player player, byte level)
     {
+        if (!AllowsRandomLeagueEncounters(player)) return Math.Max(0, AreaStat(player, Stat.MapSpawnExtraTormentSpirits));
         var info = AreaInfos.GetOrAdd((player.Layout.Id, level), k =>
         {
             try { return AreaInfo.Load(GamePack.Default.TryRead, k.Area, k.Level); }
@@ -231,7 +237,9 @@ public static partial class MapTorment
 
     public static async Task Enter(Player player)
     {
-        if (TormentCatalog.All.Count == 0 || player.Layout.Walkable is null) return;
+        if (TormentCatalog.All.Count == 0
+            || (!AllowsRandomLeagueEncounters(player) && !HasExplicitTormentMod(player))
+            || player.Layout.Walkable is null) return;
         bool hasPacks = InstancePacks(player)?.Scattered.Count > 0;
         if (!hasPacks && AreaStat(player, Stat.MapRareMonstersPossessedChancePct) <= 0
             && AreaStat(player, Stat.MapRogueExilesPossessedPctChance) <= 0 && !player.Instance.ContentState.ContainsKey(SaveKey))

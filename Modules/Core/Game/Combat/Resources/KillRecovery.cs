@@ -32,11 +32,12 @@ public readonly record struct KillRecovery(int Life, int LifePct, int Mana, int 
             get(Stat.RecoverPctMaximumManaOnKill) + get(Stat.MaximumManaPctGainedOnKill),
             shield ? get(Stat.BaseEnergyShieldGainedOnEnemyDeath) + get(Stat.EnergyShieldGainedOnEnemyDeathPerLevel) * level : 0,
             shield ? get(Stat.RecoverEnergyShieldPctOnKill) : 0);
+        var elemental = rules != null ? rules.ElementalRecoveryOnKill(get, life, shield) : new Ailing(
+            life ? get(Stat.LifeGainedOnKillingIgnitedEnemies) : 0, life ? get(Stat.RecoverPctMaximumLifeOnKillingChilledEnemy) : 0,
+            shield ? get(Stat.GainXEnergyShieldOnKillingShockedEnemy) : 0, get(Stat.RecoverXManaOnKillingFrozenEnemy));
         return new(life ? flatLife : Math.Min(0, flatLife), lifePct, mana, manaPct, es, esPct)
         {
-            When = new(life ? get(Stat.LifeGainedOnKillingIgnitedEnemies) : 0,
-                life ? get(Stat.RecoverPctMaximumLifeOnKillingChilledEnemy) : 0,
-                shield ? get(Stat.GainXEnergyShieldOnKillingShockedEnemy) : 0, get(Stat.RecoverXManaOnKillingFrozenEnemy))
+            When = elemental with
             {
                 PoisonedLifePct = life ? get(Stat.RecoverPctMaximumLifeOnKillingPoisonedEnemy) : 0,
                 LifePermyriadPerPoison = life ? get(Stat.RecoverPermyriadMaximumLifePerPoisonOnEnemyOnKill) : 0,

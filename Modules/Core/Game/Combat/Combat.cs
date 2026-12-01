@@ -623,6 +623,8 @@ public static partial class Game
         }
         bool cryExerted;
         NotePlayerAttack(player);
+        var distiller = await ConsumeMasterDistillerAsync(player, channelled: false,
+            still: () => PlayerActionCurrent(player, action));
         RecordUsedSkillLocked(player, begun);
         player.RecentEvents.Record("attacked", begun);
         bool eligibleWarcry = weapon.Melee && !ranged && !ConsumeAmbush(player, weapon, criticalRoll);
@@ -651,7 +653,7 @@ public static partial class Game
             // The runtime schedules the release first, anchored to this acceptance (a lockstep client's to its swing's
             // start, as the melee hit is); the echo follows through the gate.
             await LaunchOrdinaryRanged(player, target, duration, action, projectileEpoch, projectileId, use.Sequence,
-                criticalRoll, swingAt: started ? begun : null);
+                criticalRoll, swingAt: started ? begun : null, distiller: distiller);
             if (!started && !await SendOrdinaryRangedAction(player, actionRecords, actionLog, action, projectileEpoch)) return;
         }
         else if (!started) await SendWorldRecords(player, player.Id, () => actionRecords, actionLog, still: () => PlayerActionCurrent(player, action));
@@ -663,6 +665,11 @@ public static partial class Game
         int attackEffect = SkillEffectId(player, SkillCatalog.FirstSkillId) is { } attackId ? SkillsFor(player).EffectRow(attackId) : -1;
         var ownPenetration = attackEffect >= 0
             ? SkillsFor(player).EffectStats(attackEffect, 1).ToDictionary(kv => kv.Item1, kv => kv.Item2) : null;
+        if (distiller.Any)
+        {
+            ownPenetration ??= new Dictionary<uint, int>();
+            AddMasterDistillerStats(ownPenetration, distiller);
+        }
         List<uint> spirit;
         ((int X, int Y) Player, (int X, int Y) Centre)? echo;
         byte[]? memoryBuff;
@@ -747,11 +754,8 @@ public static partial class Game
                     with { Rating = HandAccuracy(player, hand, playerStats, defaultExertedAccuracy) };
                 long defaultExertedIncreased = ExertedAttackIncreasedDamage(playerStats, ownPenetration, defaultTotalWarcries,
                     ancestralExerted: ancestralTargets > 0);
-                var defaultDamageStats = defaultExertedIncreased == 0 ? playerStats
-                    : new Dictionary<uint, int>(playerStats)
-                    {
-                        [Stat.DamagePlusPct] = ActorScale.Saturate((long)playerStats.GetValueOrDefault(Stat.DamagePlusPct) + defaultExertedIncreased),
-                    };
+                var defaultDamageStats = defaultExertedIncreased == 0 && distiller.PhysicalAsChaosPct == 0 ? playerStats
+                    : WithDefaultAttackDamageBonuses(playerStats, defaultExertedIncreased, distiller.PhysicalAsChaosPct);
                 IEnumerable<(uint, int)> conversionStats = ownPenetration is null ? [] :
                     ownPenetration.Select(pair => (pair.Key, pair.Value));
                 var conversion = SupportedAttackDamage.WithWeaponGains(
@@ -809,9 +813,9 @@ public static partial class Game
                 int defaultExertedBaseCrit = ActorScale.Saturate((long)ExertedAttackBonusCritPermyriad(defaultTotalWarcries, playerStats, ownPenetration)
                     + criticalRoll.AmbushBaseCrit);
                 int defaultCritChance = TargetStateCriticalChance(player, m, CriticalChanceOn(player, targetId,
-                    HandAttackCriticalChance(player, hand, playerStats, defaultExertedBaseCrit),
-                    AttackCriticalChanceVsBlinded(player, playerStats, release: false, hand, defaultExertedBaseCrit),
-                    AttackCriticalChanceVsGround(player, playerStats, release: false, hand, defaultExertedBaseCrit),
+                    HandAttackCriticalChance(player, hand, playerStats, defaultExertedBaseCrit, extraIncreasedCrit: distiller.CriticalChancePct),
+                    AttackCriticalChanceVsBlinded(player, playerStats, release: false, hand, defaultExertedBaseCrit, extraIncreasedCrit: distiller.CriticalChancePct),
+                    AttackCriticalChanceVsGround(player, playerStats, release: false, hand, defaultExertedBaseCrit, extraIncreasedCrit: distiller.CriticalChancePct),
                     applyTargetStateFactors: false),
                     playerStats, ownPenetration, spell: false, includeFullLifeIncrease: true, at: contactAt, targetId: targetId, melee: weapon.Melee);
                 critical = RollCriticalStrike(player, WeaponCriticalChanceOverride(defaultCritChance, weapon.LocalSources),
@@ -2234,6 +2238,12 @@ public static partial class Game
             PhaseRunOnSkillUse(player, skillId);
         }
         if (gem.Name is not null) WitheringStepOnSkillUse(player, skillId);
+        var distiller = !locationInstant && gem.Name is not null
+            ? await ConsumeMasterDistillerAsync(player,
+                channelled: SkillsFor(player).IsChannelled(gem.Effect) && !IsTotemSkill(player, skillId),
+                still: () => Current() && (placedAdmission is not null || actionToken is null || PlayerActionCurrent(player, action)))
+            : MasterDistillerBonus.None;
+        using var distillerScope = distiller.Any ? new MasterDistillerScope(new(player, skillId, distiller)) : null;
         using var pactScope = pactSpell is null ? null : new GhorrCastScope(pactSpell);
         using var beidatScope = beidatSpell is null ? null : new BeidatCastScope(beidatSpell);
         var intensity = CaptureIntensityCast(player, skillId, paidIntensity);
@@ -2727,6 +2737,8 @@ public static partial class Game
         {
             if (player.PlayerLife == 0) return;
             if (SkillsFor(player).IsTravel(gem.Effect)) { QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Travel); LoyaltyTravelSkillTriggered(player); }
+            var distiller = await ConsumeMasterDistillerAsync(player, channelled: SkillsFor(player).IsChannelled(gem.Effect));
+            using var distillerScope = distiller.Any ? new MasterDistillerScope(new(player, skillId, distiller)) : null;
             await FrostblinkAreas(player, gem, from, to, cooldownUse);
             await SendNativeCooldownRefresh(player);
         }
@@ -3069,8 +3081,10 @@ public static partial class Game
         int chargeBonus = ShieldChargeBonusPct(player, skillId, gem.Effect);
         if (chargeBonus != 0)
         {
+            var distiller = CastingMasterDistiller(player, skillId);
             void StartCharge()
             {
+                using var distillerScope = distiller is null ? null : new MasterDistillerScope(distiller);
                 int chargeAction = actionToken ?? player.ActionCount;
                 int token = BeginShieldCharge(player, skillId, chargeBonus, to.X, to.Y, AreaTime(player), chargeAction,
                     out bool charged, targetObjectId: targetId, previousNextAttackAt: previousNextAttackAt);
@@ -5100,7 +5114,7 @@ public static partial class Game
                 {
                     // Catch up earlier projectile contacts before reading any live offensive input. The first accepted
                     // target opens one fresh character scope, which every victim reuses until this sweep's loop exits.
-                    if (player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0 || player.Paused
+                    if (player.Closed || player.LeavingArea || player.RageRetired || (triggeredCurrent is null && player.PlayerLife == 0) || player.Paused
                         || (sunder is not null || iceCrash is not null || tectonic is not null) && !player.ProjectileActive(epoch)
                         || !(travellingSweep || hammer is not null || sunder is not null || iceCrash is not null || tectonic is not null)
                             && (!Current() || !holdsItsSwing && !preservesSwing && cooldownUse is null
@@ -7031,6 +7045,7 @@ public static partial class Game
             // Devour's corpse is taken before the tattoo's roll: one killing blow consumes a corpse once.
             devoured = !corpseDestroyed && ConsumeDevouredCorpseLocked(player, id, m, now);
             corpseConsumed = corpseDestroyed || devoured || ConsumeCorpseOnKillLocked(player, id, m, now);
+            if (corpseDestroyed) await SendDestroyedCorpseArt(player, at);
             if (corpseConsumed)
                 await Game.SendWorldRemoval(player, id,
                     $"0x02bd corpse 0x{id:x} ({m.Label}) {(corpseDestroyed ? "destroyed on hit kill" : devoured ? "devoured by the supported skill" : "consumed by the killing blow")}");

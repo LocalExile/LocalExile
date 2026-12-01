@@ -51,10 +51,12 @@ public static partial class Game
             }
             if (!TryBeginRangedAttack(player, at, duration, use.SkillId, use.Slot, out var shot, walkAction)) return;
             NotePlayerAttack(player);
+            var distiller = await ConsumeMasterDistillerAsync(player, channelled: false,
+                still: () => OrdinaryRangedReleaseCurrent(player, shot.Action, epoch));
             await ConfirmAndLaunchOrdinaryRanged(player,
                 [InstanceProtocol.ActionStarted(player.Id, shot.X, shot.Y, use.X, use.Y, use.SkillId, use.Slot, use.Flags), InstanceProtocol.ActionEnded(player.Id)],
                 $"0x01ab ranged attack ({projectileId}) at ({use.X}, {use.Y}) from ({shot.X}, {shot.Y}) (t={at:0.000})",
-                aim, duration, shot.Action, epoch, projectileId, use.Slot, shot.CriticalRoll);
+                aim, duration, shot.Action, epoch, projectileId, use.Slot, shot.CriticalRoll, distiller);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
     }
@@ -86,10 +88,15 @@ public static partial class Game
 
     // The runtime schedules the release first, anchored to the accepted input rather than to the send gate; the echo
     // follows. The release guard rechecks the action token, so a cancelled or replaced action creates no projectile.
+    public static Task ConfirmAndLaunchOrdinaryRanged(Player player, byte[][] actionBytes, string actionLog, (int X, int Y) aim, double attackSeconds, int action, int epoch,
+        string projectileId, ushort sequence, SkillCriticalRoll criticalRoll) =>
+        ConfirmAndLaunchOrdinaryRanged(player, actionBytes, actionLog, aim, attackSeconds, action, epoch,
+            projectileId, sequence, criticalRoll, MasterDistillerBonus.None);
+
     public static async Task ConfirmAndLaunchOrdinaryRanged(Player player, byte[][] actionBytes, string actionLog, (int X, int Y) aim, double attackSeconds, int action, int epoch,
-        string projectileId, ushort sequence, SkillCriticalRoll criticalRoll)
+        string projectileId, ushort sequence, SkillCriticalRoll criticalRoll, MasterDistillerBonus distiller)
     {
-        await LaunchOrdinaryRanged(player, aim, attackSeconds, action, epoch, projectileId, sequence, criticalRoll);
+        await LaunchOrdinaryRanged(player, aim, attackSeconds, action, epoch, projectileId, sequence, criticalRoll, swingAt: null, distiller: distiller);
         await SendOrdinaryRangedAction(player, actionBytes, actionLog, action, epoch);
     }
 
@@ -130,5 +137,11 @@ public static partial class Game
         (int X, int Y) aim, double attackSeconds, int action, int epoch, string projectileId, ushort sequence,
         SkillCriticalRoll criticalRoll, double? swingAt = null) =>
         ScheduleOrdinaryRanged(player, aim, attackSeconds, action, epoch, projectileId, sequence, criticalRoll,
-            swingAt);
+            swingAt, MasterDistillerBonus.None);
+
+    public static Task LaunchOrdinaryRanged(Player player,
+        (int X, int Y) aim, double attackSeconds, int action, int epoch, string projectileId, ushort sequence,
+        SkillCriticalRoll criticalRoll, double? swingAt, MasterDistillerBonus distiller) =>
+        ScheduleOrdinaryRanged(player, aim, attackSeconds, action, epoch, projectileId, sequence, criticalRoll,
+            swingAt, distiller);
 }

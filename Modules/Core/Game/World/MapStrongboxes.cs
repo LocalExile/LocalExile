@@ -114,6 +114,7 @@ public static partial class MapStrongboxes
     public static (int Count, string Roll) Count(Player player, int level)
     {
         int extra = AreaMods(player).Get(CountStat);
+        if (!AllowsRandomLeagueEncounters(player)) return (extra, "random league encounters disabled");
         if (AmbushRow < 0) return (extra, "no Ambush row in CoreLeagues");
         AreaInfo area;
         try
@@ -304,7 +305,8 @@ public static partial class MapStrongboxes
 
     public static async Task Enter(Player player)
     {
-        if (player.Instance is null || IsNonCombatHub(player) || player.Layout.Walkable is null) return;
+        if (player.Instance is null || IsNonCombatHub(player) || player.Layout.Walkable is null
+            || (!AllowsRandomLeagueEncounters(player) && AreaMods(player).Get(CountStat) <= 0)) return;
         var area = Areas.GetOrCreateValue(player.Instance);
         await area.Gate.WaitAsync();
         try

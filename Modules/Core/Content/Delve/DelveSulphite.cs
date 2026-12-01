@@ -44,7 +44,9 @@ public sealed partial class DelveModule
     {
         GameEvents.MapOpening.Add(module.Manifest.Id, request =>
         {
-            if (!request.Campaign && request.Opening is { } opening && MapSulphite.Eligible(opening.Area.Id)
+            if (!request.Campaign && request.Opening is { } opening
+                && opening.Area.UsesAtlas && MapDevices.IsRandomLeagueMapArea(opening.Area.Hash16)
+                && MapSulphite.Eligible(opening.Area.Id)
                 && ClientTables.Has("DelveResourcePerLevel") && ClientTables.Has("DelveUpgrades"))
                 request.HandledContent.Add(MapScarabContent.Sulphite);
         });
@@ -162,7 +164,7 @@ public sealed partial class DelveModule
             if (player.Closed || player.LeavingArea) return;
             if (!state.Checked)
             {
-                if (global::Game.IsNonCombatHub(player) || player.Layout.Walkable is null)
+                if (!global::Game.AllowsRandomLeagueEncounters(player) || player.Layout.Walkable is null)
                 {
                     state.Checked = true;
                     return;

@@ -56,7 +56,7 @@ public static partial class Game
         internal void ScheduleSpatialSpell((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             (int X, int Y) from, (int X, int Y) aim, double windup, Func<bool> current, SacrificeUse sacrifice,
             SkillCriticalRoll? critical, ushort sequence = 0, int repeat = 0, double damageMore = 1,
-            SpawnedMonster? brandedTarget = null, uint targetId = 0)
+            SpawnedMonster? brandedTarget = null, uint targetId = 0, bool allowDead = false)
         {
             if (!Active || !current()) return;
             var source = SupportedSkill(Player, gem.Id);
@@ -209,7 +209,7 @@ public static partial class Game
                         sequence, repeat, damageMore, brandedTarget, beidatMore);
             });
 
-            bool CurrentSource() => Active && !Player.Paused && Player.PlayerLife > 0 && sacrifice.Current
+            bool CurrentSource() => Active && !Player.Paused && (allowDead || Player.PlayerLife > 0) && sacrifice.Current
                 && (!sacrifice.Triggered || current())
                 && SameTriggerSource(source, SupportedSkill(Player, gem.Id));
         }

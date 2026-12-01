@@ -62,7 +62,9 @@ public static class FlaskRecovery
             baseAmount * quality * (100 + L(Stat.LocalFlaskAmountToRecoverPlusPct) + L(localSpecific)) / 100.0
             * (100 + character(characterSpecific) + character(Stat.FlaskLifeAndManaToRecoverPlusPct) + extraCharacterPct) / 100.0 * (effect + lowLifeMore - 1);
         double life0 = Amount(type.LifePerUse, Stat.LocalFlaskLifeToRecoverPlusPct, Stat.FlaskLifeToRecoverPlusPct,
-            lowLife ? character(Stat.LifeRecoveryPlusPctFromFlasksWhileOnLowLife) : 0) * lifeAmountMultiplier;
+            lowLife ? character(Stat.LifeRecoveryPlusPctFromFlasksWhileOnLowLife) : 0)
+            * lifeAmountMultiplier
+            * Math.Max(0, 100 + character(Stat.PathfinderFlaskLifeToRecoverPlusPctFinal)) / 100.0;
         double mana0 = Amount(type.ManaPerUse, Stat.LocalFlaskManaToRecoverPlusPct, Stat.FlaskManaToRecoverPlusPct);
         double commonRate = (100.0 + L(Stat.LocalFlaskRecoverySpeedPlusPct)) / 100.0
             * (100.0 + character(Stat.FlaskRecoverySpeedPlusPct)) / 100.0;

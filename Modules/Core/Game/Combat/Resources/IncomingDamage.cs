@@ -53,7 +53,7 @@ public static partial class Game
             lifeDamage: toLife, damaged: taken.MaxTotal > 0, enemy: false);
         RecentHitLifeLossOnHitLocked(player, now);
         UnhingedHitRecoveryLocked(player, now, stats);
-        if (player.PlayerLife == 0) { player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }
+        if (player.PlayerLife == 0) { ClearIncomingHitTriggers(player); player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }
         RecordHardcoreDeath(player);
     }
 
@@ -236,7 +236,7 @@ public static partial class Game
         }
         recoupable -= diverted;
         RecordIncomingHitTriggers(player, (int)Math.Min(int.MaxValue, (long)physical + other + chaos), at, stunned: false, attacker: attacker);
-        (physical, other, chaos) = AbsorbPlayerWard(player, physical, other, chaos, at, playerStats);
+        (physical, other, chaos) = AbsorbPlayerWard(player, physical, other, chaos, at, playerStats, attacker);
         if (Get(Stat.DamageRemovedFromMarkedTargetBeforeLifeOrEsPct) is > 0 and var markPct)
         {
             long pending = (long)physical + other + chaos;
@@ -381,7 +381,7 @@ public static partial class Game
     }
 
     public static (int Physical, int Other, int Chaos) AbsorbPlayerWard(Player player,
-        int physical, int other, int chaos, double now, IReadOnlyDictionary<uint, int> stats)
+        int physical, int other, int chaos, double now, IReadOnlyDictionary<uint, int> stats, uint attacker = 0)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         int nonChaos = (int)Math.Min(int.MaxValue, (long)physical + other);
@@ -411,6 +411,7 @@ public static partial class Game
         if (!wasBroken && player.Ward.Broken)
         {
             WardShatterOnBreakLocked(player, wardBefore, now);
+            RecordWardBreakTriggers(player, now, attacker);
             if (player.WardBreak.GrantAdrenaline(now, Get(WardBreakEffects.AdrenalineSource)))
             {
                 player.Pools = PoolsFor(player, player.Pools.Level);

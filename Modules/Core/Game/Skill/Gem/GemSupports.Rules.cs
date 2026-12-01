@@ -106,7 +106,8 @@ public static partial class Game
 
     static bool IsDashMovementEffect(string? effectId) => IsDashEffect(effectId) || effectId == QuickstepEffect;
     public static SupportedGem SupportedSkill(Player player, ushort skillId) =>
-        ApplyCurrentMomentum(player, skillId, ApplyCurrentIntensity(player, skillId, BaseSupportedSkill(player, skillId)));
+        ApplyCurrentMasterDistiller(player, skillId,
+            ApplyCurrentMomentum(player, skillId, ApplyCurrentIntensity(player, skillId, BaseSupportedSkill(player, skillId))));
 
     static SupportedGem BaseSupportedSkill(Player player, ushort skillId)
     {
@@ -1095,6 +1096,7 @@ public static partial class Game
         public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
         public bool Armed { get; init; }
         public bool Claw { get; init; }
+        public bool Dead { get; init; }
         internal bool ApplyTriggeredSpellPoison { get; init; }
         public double ReleaseAilmentMore { get; init; } = 1;
         public double AddedDamageEffectiveness { get; init; } = 1;
@@ -1381,8 +1383,14 @@ public static partial class Game
             raw = raw.Scale(Math.Max(0, 1 + magmaMore / 100d));
         if (gem.Stats.GetValueOrDefault(Stat.ActiveSkillDamagePlusPctFinal) is int skillDamage and not 0)
             raw = raw.Scale(Math.Max(0, 1 + skillDamage / 100d));
-        var modifiers = gem.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value)).ToList();
-        modifiers.AddRange(gem.Stats.Where(s => s.Key == Stat.BloodSandStanceMeleeSkillsAreaDamagePlusPctFinal).Select(s => (s.Key, s.Value)));
+        var modifiers = new List<(uint Id, int Value)>();
+        bool dead = player.PlayerLife == 0;
+        foreach (var support in gem.Supports)
+            foreach (var s in support.Stats)
+                if (dead || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
+                    modifiers.Add((s.Key, s.Value));
+        if (gem.Stats.TryGetValue(Stat.BloodSandStanceMeleeSkillsAreaDamagePlusPctFinal, out int sand))
+            modifiers.Add((Stat.BloodSandStanceMeleeSkillsAreaDamagePlusPctFinal, sand));
         // Elemental Overload's per-skill window (see WithElementalOverload): this skill's hits and ailments, including a
         // totem's or a trap's use of it, gain the bonus while its own eight-second crit window is open.
         if (HasElementalOverload(stats)) AddElementalOverload(player, SkillsFor(player).EffectId(gem.Effect), stats);
@@ -1419,6 +1427,7 @@ public static partial class Game
                 ? OverheatAilmentMore(player, skillId) : 1,
             Claw = attackWeapon is not null && !secondary
                 && WeaponIdentity.CountsAs(attackWeapon.ItemClass, attackWeapon.LocalSources, "Claw"),
+            Dead = dead,
         };
     }
 
@@ -1494,6 +1503,7 @@ public static partial class Game
         new(inputs.Secondary ? "secondary" : hand, Spell: !inputs.Attack && !inputs.Secondary, inputs.Melee, inputs.ActiveSkill)
         {
             WeaponStats = inputs.WeaponStats,
+            Dead = inputs.Dead,
             AllDamageWithTriggeredSpell = inputs.ApplyTriggeredSpellPoison && inputs.Get(Stat.TriggeredSpellsAllDamageCanPoison) != 0,
         };
     public static AttackAccuracyProfile SupportedAccuracy(Player player, ushort skillId) =>

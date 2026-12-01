@@ -65,8 +65,8 @@ abstract class AtlasBossFight
         lock (players) players.Add(player);
         if (boss.Variety is not null)
         {
-            // ShowBossLifeBar sends only a bar that is meant to show. Sirus's fight shows and hides his own (Sirus.cs).
-            if (!AtlasBosses.IsSirus(boss.Variety)) boss.BossBarShown = true;
+            // ShowBossLifeBar sends only a bar that is meant to show. Sirus's throne/arena fight shows and hides his own (Sirus.cs).
+            if (!AtlasBosses.IsSirus(boss.Variety) || player.Layout.Id != Sirus.Area) boss.BossBarShown = true;
             await ShowBossLifeBar(id, boss, player);
         }
     }

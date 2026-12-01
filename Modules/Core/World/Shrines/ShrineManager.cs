@@ -81,7 +81,8 @@ public static class ShrineManager
             if (!state.Area.Spawned)
             {
                 state.Area.Spawned = true;
-                if (player.Layout.Walkable is { } walk && ServerLevels.For(player.Layout.Id, player.Seed) is { } level)
+                if (AllowsRandomLeagueEncounters(player) && player.Layout.Walkable is { } walk
+                    && ServerLevels.For(player.Layout.Id, player.Seed) is { } level)
                     foreach (var placed in MapShrines.Plan(level.RoomObjects, walk, player.Seed, MapModsOf(player)))
                         await Create(player, NewInstance(placed.Shrine, placed.X, placed.Y, placed.Rotation, placed.Model), spawnGuards: false);
                 if (player.Instance is { } instance)

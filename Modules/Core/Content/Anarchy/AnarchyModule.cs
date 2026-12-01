@@ -77,7 +77,7 @@ public sealed class AnarchyModule : IModule
     {
         var player = area.Player;
         var layout = player.Layout;
-        if (player.Instance is null || layout.Walkable is not { } walkable) return;
+        if (!AllowsRandomLeagueEncounters(player) || player.Instance is null || layout.Walkable is not { } walkable) return;
         var stats = AreaLeagueStats(player);
         int S(uint name) => stats.GetValueOrDefault(name);
         var placed = PlacedExiles.GetOrCreateValue(player.Instance);

@@ -117,7 +117,7 @@ public sealed partial class MercenaryModule
         var key = PlanKey(request.Character, request.Area);
         Plans.TryRemove(key, out _);
         if (MercenaryTables.PluginId is not { } plugin || MercenaryTables.AreaIdOf(request.Area) is not { Length: > 0 } areaId
-            || MercenaryTables.IsTownOrHideout(areaId)) return null;
+            || MercenaryTables.IsTownOrHideout(areaId) || !AllowsRandomLeagueEncounters(request.Area, areaId, request.Map)) return null;
         var player = InGame.Keys.FirstOrDefault(p => !p.Closed
             && string.Equals(CharacterName(p), request.Character, StringComparison.OrdinalIgnoreCase));
         if (player is null) return null;
@@ -142,7 +142,7 @@ public sealed partial class MercenaryModule
     {
         var player = area.Player;
         var layout = player.Layout;
-        if (layout.Walkable is null || IsTownOrHideout(player)) return;
+        if (layout.Walkable is null || IsTownOrHideout(player) || !AllowsRandomLeagueEncounters(player)) return;
 
         var run = State(player);
         lock (run)
