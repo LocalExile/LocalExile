@@ -48,11 +48,11 @@ public sealed class MapDevice
         var hashes = _scarabHashes;
         if (hashes is null)
         {
+            if (!ClientTables.Has("BaseItemTypes")) return false;
             hashes = [];
-            if (ClientTables.Has("BaseItemTypes"))
-                foreach (var row in ClientTables.Table("BaseItemTypes"))
-                    if (row.Text("Id") is { } id && id.StartsWith("Metadata/Items/Scarabs/", StringComparison.Ordinal))
-                        hashes.Add(InstanceEntities.ObjectTypeHash(id));
+            foreach (var row in ClientTables.Table("BaseItemTypes"))
+                if (row.Text("Id") is { } id && id.StartsWith("Metadata/Items/Scarabs/", StringComparison.Ordinal))
+                    hashes.Add(InstanceEntities.ObjectTypeHash(id));
             _scarabHashes = hashes;
         }
         return hashes.Contains(typeHash);
@@ -447,9 +447,11 @@ public sealed class MapDevice
     }
 
     /// <summary>Whether these BaseItemTypes rows, with no map among them, are a whole MapDeviceRecipes set that opens
-    /// an area by itself (a boss fragment set, an invitation); such a set leaves no room for scarabs.</summary>
+    /// an area by itself (a boss fragment set, an invitation); excludes single Sacrifice/Mortal map-modifier fragments
+    /// (<c>MapDeviceRecipes.__col11 = 1</c>) which also combine with maps and scarabs.</summary>
     public bool OpensWithoutMap(IReadOnlyList<int> baseRows) =>
         baseRows.Count > 0 && _runs.Match([.. baseRows]) is { } recipe
+        && !recipe.MapModifierFragment
         && !string.Equals(recipe.Id, "MaligaroMap", StringComparison.Ordinal) && AreaOfWorld(recipe) is not null;
 
     MapArea? AreaOfWorld(MapRunCatalog.Recipe recipe)

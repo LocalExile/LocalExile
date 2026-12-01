@@ -395,6 +395,7 @@ static class PortalsFeature
     internal static async Task MoveToMapDevice(Player player,
         InstanceMapDevice.Move request)
     {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         var items = ItemsOf(player);
         if (ItemMoves.MoveToMapDevice(items, request.ItemId, ShapeOf, player) is not { } move)
         {
@@ -419,6 +420,7 @@ static class PortalsFeature
     // scarabs already in the device go back to the inventory instead of blocking Activate.
     internal static async Task EjectScarabsBesideMaplessSet(Player player)
     {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         var items = ItemsOf(player);
         var inside = items.Items(PlayerInventories.MapDevice).ToList();
         var scarabs = inside.Where(i => MapDevice.IsScarab(i.Item.TypeHash)).ToList();
