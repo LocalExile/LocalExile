@@ -81,6 +81,9 @@ public static class ActionClasses
         new("BlastRain") { BaseRadius = 24 },
         new("VaalColdSnap") { BaseRadius = 60 },
         new("TrapGroundFire") { BaseRadius = 16, Ground = new("Fire", null, GroundAt.Trap) },
+        new("TrapGroundCausticCloud") { BaseRadius = 16, Ground = new("CausticCloud", Stat.GroundCausticArtVariation, GroundAt.Trap) },
+        new("TrapGroundIce") { BaseRadius = 16, Ground = new("Ice", Stat.GroundIceArtVariation, GroundAt.Trap) },
+        new("TrapGroundSmoke") { BaseRadius = 16, Ground = new("Smoke", null, GroundAt.Trap) },
         new("TrapBeartrap") { Debuffs = [new("beartrap_debuff", Stat.BaseSkillEffectDuration)] },
         new("Wither")
         {

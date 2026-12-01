@@ -2014,6 +2014,20 @@ public static partial class Game
         return true;
     }
 
+    static bool HasFixedWhiteSockets(Item item, ModCatalog mods)
+    {
+        uint whiteStat = Stat.Of("local_all_sockets_are_white");
+        for (int i = 0; i < item.Mods.Count; i++)
+        {
+            var mod = item.Mods[i];
+            if (mods.ByHash(mod.Hash) is not { } def) continue;
+            for (int s = 0; s < def.Stats.Count; s++)
+                if (def.Stats[s].Id == whiteStat && (s < mod.Values.Count ? mod.Values[s] : def.Stats[s].Min) != 0)
+                    return true;
+        }
+        return false;
+    }
+
     /// <summary>The result of applying a currency to an item, or null when the currency refuses the target. The random is
     /// AreaRng(player) normally and <see cref="ItemRolls.ForeseeRandom"/> for a Hinekora preview/commit.</summary>
     internal static Item? CurrencyResult(Player player, Item target, uint currencyTypeHash, Random random)
@@ -2025,6 +2039,7 @@ public static partial class Game
         {
             Wisdom => target.Identified || !target.Components.Contains("Mods") ? null : target with { Identified = true },
             CurrencyEffects.ChromaticOrb => ItemsFor(player).ByHash(target.TypeHash) is { } targetType
+                && !HasFixedWhiteSockets(target, ItemsFor(player).Mods)
                 ? CurrencyEffects.Chromatic(target, ItemsFor(player).Requirements(targetType), random) : null,
             CurrencyEffects.JewellersOrb => ItemsFor(player).ByHash(target.TypeHash) is { } socketType
                 ? CurrencyEffects.Jewellers(target, socketType, random) : null,

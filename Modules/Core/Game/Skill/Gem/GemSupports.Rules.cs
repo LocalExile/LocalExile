@@ -71,7 +71,12 @@ public static partial class Game
                     or VoidShotEffect or TentacleSmashEffect or GlimpseOfEternityEffect or ElementalWardingEffect or FieryImpactEffect
                     or StalkingPustuleEffect
                     or DarktongueKissEffect or VoidGazeEffect or ShadeFormEffect or TriggeredIntimidatingCryEffect
-                || IsJudgementPayload(g.EffectId) || IsMoonbenderWarp(g) || IsConsecrateGrant(g) || TriggeredItemMinion(g) is not null)
+                || IsJudgementPayload(g.EffectId) || IsMoonbenderWarp(g) || IsConsecrateGrant(g) || TriggeredItemMinion(g) is not null
+                || IsGloveEnchantEffect(g.EffectId) || IsItemElementalTriggerEffect(g.EffectId)
+                || g.EffectId == FeastOfFleshEffect || IsItemWalkOrUtilityTriggerEffect(g.EffectId)
+                || IsDeepwaterItemSkillEffect(g.EffectId)
+                || IsCrucibleWeaponTriggerEffect(g.EffectId)
+                || g.EffectId is UniqueMirageWarriorsEffect or ManifestDancingDervishesEffect)
             && LeagueFor(player).Rules.AllowsGemEffect(g.EffectId)
             && (ItemEffectRules.Enabled && ItemEffectRules.Current.Marks(SkillsFor(player), g).Length != 0
                 || IsQueensHungerOffering(g) || IsMoonbenderGrant(g) || IsStormCascadeGrant(g) || IsConsecrateGrant(g)
@@ -92,6 +97,11 @@ public static partial class Game
                     or "SummonStoneGolem" or "Convocation" or BloodOfferingEffect or "EnduringCry" or "IntimidatingCry" or GuardianWeaponEffect
                 || TriggeredItemMinion(g) is not null
                 || g.EffectId is ShaperMemoryEffect or GluttonyOfElementsEffect or AfflictionEffect or RavenousEffect
+                    or PetrificationStatueEffect || IsCraftedAspectEffect(g.EffectId) || IsGloveEnchantEffect(g.EffectId)
+                    || IsItemElementalTriggerEffect(g.EffectId) || g.EffectId == FeastOfFleshEffect
+                    || IsItemWalkOrUtilityTriggerEffect(g.EffectId) || IsDeepwaterItemSkillEffect(g.EffectId)
+                    || IsCrucibleWeaponTriggerEffect(g.EffectId)
+                    || g.EffectId is UniqueMirageWarriorsEffect or ManifestDancingDervishesEffect
                 || IsSocketedFlameDashGrant(g)
                 || g.EffectId == QueensDemandEffect || IsJudgementPayload(g.EffectId)
                 || SummonData.Find(g.EffectId) is { Family: "DoedresEffigy" or ItemHarbingerFamily }
@@ -161,11 +171,13 @@ public static partial class Game
         var candidates = new List<GemSupports.Candidate>();
         foreach (var p in places.Where(p => p.ItemId == selected.Place.ItemId
             && GemSupports.LinkGroup(host, p.Socket) == group && GemRequirementsUnmetAt(player, p.Gem, requirements) is null))
-            if (ItemsFor(player).ByHash(p.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { } gem)
+            if (ItemsFor(player).ByHash(p.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { } gem
+                && LeagueFor(player).Rules.AllowsGemBase(type.Id))
             {
                 var variant = gem.Variant(p.Gem.GemVariant);
                 if (gem.IsSupport)
-                    foreach (int effect in new[] { variant.Effect, variant.Effect2 }.Where(e => e >= 0))
+                    foreach (int effect in new[] { variant.Effect, variant.Effect2 }
+                        .Where(e => e >= 0 && LeagueFor(player).Rules.AllowsGemEffect(SkillsFor(player).EffectId(e))))
                         candidates.Add(new(effect, EffectiveGemLevel(player, p.Gem, LocalBonus(p.Socket, p.Gem).Level),
                             Quality(p.Socket, p.Gem), p.Socket));
                 else if (variant.Effect2 >= 0
@@ -255,9 +267,12 @@ public static partial class Game
     {
         string name = string.IsNullOrEmpty(character) ? "Exile" : character;
         var catalog = league.HardMode ? HardModeItems : Items;
+        var skills = league.HardMode ? HardModeSkills : Skills;
         var gems = GemRequirementSnapshot.PlacesIn(equipment)
             .Where(p => catalog.ByHash(p.Gem.TypeHash) is not { } type ? !league.HardMode : league.Rules.AllowsGemBase(type.Id))
-            .SelectMany(p => catalog.GemEffects(p.Gem).Select(effect => (Place: p, Effect: effect))).ToList();
+            .SelectMany(p => catalog.GemEffects(p.Gem)
+                .Where(effect => league.Rules.AllowsGemEffect(skills.EffectId(effect)))
+                .Select(effect => (Place: p, Effect: effect))).ToList();
         var identities = new List<GemSkillIds.Gem>(gems.Count + worn.Count + granted.Count);
         identities.AddRange(gems.Select(g => new GemSkillIds.Gem(g.Place.ItemId, g.Place.Socket, g.Effect)));
         identities.AddRange(worn.Select(g => new GemSkillIds.Gem(g.Host, g.Socket, g.Effect, GemSkillIds.SourceKind.WornGrant)));
@@ -777,8 +792,12 @@ public static partial class Game
         return stat is var key ? Math.Max(0, 1 + gem.Stats.GetValueOrDefault(key) / 100.0) : 1;
     }
 
-    // Hallow Support: a melee hit inflicts Hallowing Flame, and the next attack against that enemy gains its share of
-    // the attack's physical damage as extra fire (the sweep applies and removes it per target).
+    const ushort HallowingFlameBuffRow = 2689;
+    sealed record HallowingFlameOwner(Player Owner);
+    static readonly RuleTable<SpawnedMonster, HallowingFlameOwner> HallowingFlameOwners = new();
+
+    // Hallow Support: a melee hit inflicts Hallowing Flame, and the next attack by another attacker against that enemy
+    // gains its share of the attack's physical damage as extra fire and removes the flame.
     public static void HallowOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now) =>
         HallowOnMeleeHit(player, m, skill, now, null);
 
@@ -793,6 +812,28 @@ public static partial class Game
             + (!ReferenceEquals(skill, playerStats) ? playerStats.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct) : 0);
         m.HallowingFlameUntil = Math.Max(m.HallowingFlameUntil, now + seconds);
         m.HallowingFlamePct = 25 * Math.Max(0, 1 + magnitude / 100.0);
+        HallowingFlameOwners.AddOrUpdate(m, new(player));
+        if (m.ObjectId != 0)
+            player.Area.Buffs.Set(m.ObjectId, BuffRows.Spec(HallowingFlameBuffRow, 0,
+                new Dictionary<uint, int>
+                {
+                    [Stat.Of("self_attack_physical_damage_%_to_add_as_fire")] = (int)Math.Round(m.HallowingFlamePct),
+                }, seconds));
+    }
+
+    internal static bool TryConsumeHallowingFlameLocked(Player attacker, SpawnedMonster m,
+        ref DamagePacket rolled, double now)
+    {
+        if (m.HallowingFlameUntil <= now || m.Invulnerable) return false;
+        if (HallowingFlameOwners.TryGetValue(m, out var owner) && ReferenceEquals(owner.Owner, attacker)) return false;
+        if (rolled[DamageType.Physical].Min is not (> 0 and var flamePhys)) return false;
+        double flameFire = flamePhys * m.HallowingFlamePct / 100.0;
+        if (flameFire <= 0) return false;
+        rolled = rolled.Add(DamageType.Fire, new(flameFire, flameFire));
+        m.HallowingFlameUntil = 0;
+        HallowingFlameOwners.Remove(m);
+        if (m.ObjectId != 0) attacker.Area.Buffs.Clear(m.ObjectId, HallowingFlameBuffRow, 0);
+        return true;
     }
 
     // Excommunicate Support: melee hits excommunicate the enemy for its listed duration; an excommunicated monster's
@@ -1277,7 +1318,7 @@ public static partial class Game
             raw = raw.Scale(Math.Max(0, 1 + (long)traumaMeleeMore * traumaStacks / 100d));
         if (!attack && !secondary && gem.Stats.GetValueOrDefault(Stat.SpellBaseFireDamagePctMaximumLife) is int lifePct and > 0)
         {
-            uint life = skills.EffectId(gem.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect
+            uint life = skills.EffectId(gem.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect or BodyswapTriggeredEffect
                 ? projectileTotemLife ?? (placed.Trap || placed.Mine ? 1u : player.PlayerMaxLife)
                 : player.PlayerMaxLife;
             double fire = (long)life * lifePct / 100d;

@@ -1,0 +1,89 @@
+using System.Text.Json;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Modding;
+
+namespace GameServer.Gateway.Tests;
+
+internal static class ScarabEmpowermentAssertions
+{
+    internal static async Task Verify()
+    {
+        using var fixture = new TriggeredSummonTests.Fixture();
+        MapWisps.LoadGameData(); Assert.Equal(3, MapWisps.Kinds.Count);
+        var hash = AreaTransitionCatalog.HashOf("MapWorldsStrand")!.Value;
+        uint seed = ServerLevels.PlayableSeed("MapWorldsStrand", 505, 83);
+        Assert.IsType<ServerLevels.Level>(ServerLevels.For("MapWorldsStrand", seed, 83));
+        var layout = AreaLayouts.For(hash, seed);
+        var mods = MapMods.None.WithFragmentStat(MapWisps.CountStat, 4000);
+        var instance = new InstanceState();
+        instance.OpenedWith(new("WispOwner", new(hash, layout.Id, "Strand", 16) { Level = 83 }, mods));
+        await using var wire = await ScarabEncounterTests.Wire.Open(instance, layout, seed);
+        var player = wire.Player;
+        var opening = new MapOpening(player, [], false, new(new(hash, layout.Id, "Strand", 16), mods), "");
+        MapWisps.Opening(opening); Assert.Contains(MapWisps.Content, opening.HandledContent);
+        var variety = Game.Monsters.Find("Metadata/Monsters/Zombies/Zombie")!;
+        var original = Game.MonsterModRolls.Roll(variety, 83, MonsterRarity.Rare, new Random(505));
+        var samples = Enumerable.Range(1, 200).Select(pack =>
+            (Pack: pack, Mods: MapWisps.Apply(player, variety, original, pack, layout.SpawnX, layout.SpawnY))).ToArray();
+        Assert.Contains(samples, s => s.Mods.Effects[Stat.NumberOfWispTypesOnMonster] == 0);
+        Assert.Contains(samples, s => s.Mods.Effects[Stat.NumberOfWispTypesOnMonster] > 1);
+        foreach (var sample in samples)
+        {
+            Assert.Contains(MapWisps.Content, sample.Mods.AppliedSources);
+            int amount = MapWisps.Kinds.Sum(k => sample.Mods.Effects[k.Amount]);
+            Assert.InRange(amount, 0, 4000);
+            Assert.Equal(original.Effects[Stat.MonsterDifficultyTankinessPlusPct] + amount / 25,
+                sample.Mods.Effects[Stat.MonsterDifficultyTankinessPlusPct]);
+            Assert.Equal(original.Effects.MaxLife(1000, 83), sample.Mods.Effects.MaxLife(1000, 83));
+            Assert.Same(sample.Mods, MapWisps.Apply(player, variety, sample.Mods, 0, 50, 700));
+            var restored = JsonSerializer.Deserialize<MonsterModSet>(JsonSerializer.Serialize(sample.Mods))!;
+            Assert.Same(restored, MapWisps.Apply(player, variety, restored, 0, 900, 800));
+            Assert.Equal(JsonSerializer.Serialize(sample.Mods.Mods), JsonSerializer.Serialize(
+                MapWisps.Apply(player, variety, original, sample.Pack, 500, 600).Mods));
+        }
+        foreach (var (kind, index) in MapWisps.Kinds.Select((kind, index) => (kind, index)))
+        {
+            var selected = samples.First(s => s.Mods.Effects[kind.Amount] > 0);
+            uint id = await Game.SpawnMonster(player, variety, 83, MonsterRarity.Rare,
+                layout.SpawnX + 10 + index * 5, layout.SpawnY, mods: selected.Mods, unrisen: false, alone: false);
+            Assert.NotEqual(0u, id);
+            var body = player.Area.Monsters[id];
+            Assert.Equal(selected.Mods.Effects[kind.Amount], body.Effects[kind.Amount]);
+            var visual = player.Area.Buffs.Get(id, kind.Row, id, tag: (ushort)(618 + index));
+            Assert.NotNull(visual); Assert.Equal(kind.Visual, visual.Visual);
+            if (index == 0)
+            {
+                Assert.True(body.Mods.Effects.MovementSpeed(100) > original.Effects.MovementSpeed(100));
+                Assert.True(Game.ItemQuantityFactor(player, body) > Game.ItemQuantityFactor(player));
+            }
+            else if (index == 1)
+            {
+                Assert.True(body.Effects.AdditionalProjectiles > original.Effects.AdditionalProjectiles);
+                Assert.True(body.Effects.AreaScaleFactor > original.Effects.AreaScaleFactor);
+                Assert.True(Game.IncreasedItemRarity(player, body) > Game.IncreasedItemRarity(player));
+            }
+            else
+            {
+                Assert.True(body.Effects.CriticalChanceWith(500, 0) > original.Effects.CriticalChanceWith(500, 0));
+                body.SetTemporaryStats("forced currency contact", new Dictionary<uint, int>
+                    { [Stat.ChanceToDropCurrencyPerItemPermyriadFromAzmeriDust] = 10000 });
+                var roll = new DropRoll(player, new(variety.Id, variety.Name, 83, MonsterRarity.Rare, 100, 100) { ObjectId = id });
+                MapWisps.Drops(roll);
+                var scroll = Program.Items.Find("Metadata/Items/Currency/CurrencyIdentification")!;
+                var source = new ItemDrops.Drop(ItemCatalog.Create(scroll), scroll);
+                var currency = roll.Changed([source], new Random(505)).ToArray();
+                Assert.Equal(2, currency.Length); Assert.Equal(source, currency[0]);
+                Assert.Equal("StackableCurrency", currency[1].Type.Class);
+            }
+            var saved = Assert.Single(SavedMonster.Save([body], Game.AreaTime(player)));
+            var at = body.Walk.Position(Game.AreaTime(player));
+            player.Area.Monsters.Remove(id);
+            uint restoredId = await Game.RestoreMonster(player, variety, saved);
+            var restoredBody = player.Area.Monsters[restoredId];
+            Assert.Equal(selected.Mods.Effects[kind.Amount], restoredBody.Effects[kind.Amount]);
+            Assert.Equal(at, restoredBody.Walk.Position(Game.AreaTime(player)));
+        }
+        var immune = original with { Effects = original.Effects.Combine(new Dictionary<uint, int> { [Stat.CannotHaveAzmeriDust] = 1 }) };
+        Assert.Same(immune, MapWisps.Apply(player, variety, immune, 505, 100, 100));
+    }
+}

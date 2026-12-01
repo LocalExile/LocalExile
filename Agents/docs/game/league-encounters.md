@@ -309,7 +309,35 @@ retained for distant members before reveal and for living members across reentry
 Additional-pack provenance excludes these scarab packs from Calcification and Allflame substitution. Failed pair
 placement removes the incomplete pack and tries another centre. Existing terrain/clearance limits still bound counts.
 
-Hunted Traitors, Wildwood Wisp empowerment and Radiant Tempests have separate missing-provider diagnostics with their
-actual item and stats. These are unimplemented, not ordinary numeric modifiers. The native Hunted Traitors pack uses
-team 15, so ordinary hostile copies do not reproduce it. Its scarab stopped dropping in 3.28, while old item rows remain.
-The two current Wisps/Tempests inputs remain available in the drop tables and require their owning encounter engines.
+Legacy Hunted Traitors has an explicit missing-provider diagnostic with its actual item and stats. Its native pack
+uses team 15, so ordinary hostile copies do not reproduce it. The scarab stopped dropping in 3.28; old item rows remain.
+
+## Resplendent Tempests
+
+The Radiant Storms scarab periodically creates the native yellow TempestStorm object. Contacts apply the separate
+`uber_uber_rarity_storm_player` and `uber_uber_rarity_storm_monster` templates from `BuffTemplates`, using
+`BuffDefinitions` 445. The player receives rarity and toughness, with zero item quantity; the monster receives
+league rarity/quantity and toughness. These are the current client values rather than the pre-3.26 player quantity
+bonus. Player toughness feeds the existing final damage-taken pass; monster toughness and loot use their normal paths.
+Sources refresh without stacking and clear on expiration, player death/departure and module unload.
+
+Placement near active players, a four-second cadence, two-second warning, ten-cell contact radius and twenty-second
+linear decay are replica calibration. Exported buff values establish the amplitudes; they do not establish the retail
+placement or decay schedule. The opening log states this boundary. Tempests pause with the world clock and share one
+controller across the party; late entrants see retained objects rather than creating another storm sequence.
+
+## Wildwood Wisp empowerment
+
+`AzmeriWoodsDustType`, the three `AzmeriDust*` monster mods and their visual templates define the colour-specific
+stats. Scarab amounts feed a deterministic per-pack roll, also used for late monsters. Both positive and unsuccessful
+evaluations persist with the monster's modifier state, so movement and reentry do not roll again. Existing empowered
+or dust-immune monsters retain their own state. The native visual buff overrides identify the colours to each viewer.
+
+Toughness is 0.04 per wisp and changes damage taken, not maximum life. Other coefficients are explicit replica balance:
+each 2000-wisp portion has an independent 25% chance to empower one random colour. Per 1000 wisps, Vivid adds 10%
+attack/cast/movement speed and 25% league quantity; Wild adds 10% more area and 50% league rarity, plus one projectile
+per 2000; Primal adds 50% more critical chance, 25 critical multiplier and a 5% extra currency chance per non-gold drop.
+Common damage/experience stay at the exported zero values. The client's dynamic mod rows contain stat keys and zero
+runtime values, so these non-toughness coefficients are not presented as exported retail values. Opening logs say so.
+Primal rewards use the existing level-aware currency pool and its weights. Colour speed and native more area/critical
+chance enter existing monster-kit inputs once; ordinary drop, co-op and retained-monster paths own the results.

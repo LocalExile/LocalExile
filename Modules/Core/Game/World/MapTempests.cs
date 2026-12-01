@@ -1,0 +1,204 @@
+using GameServer.Core;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Modding;
+using static Game;
+
+/// <summary>Resplendent Tempest contacts, using separate native player and monster buff templates.</summary>
+public static class MapTempests
+{
+    public const string Content = "RadiantTempests";
+    public const string Type = "Metadata/Effects/Environment/tempest_league/basic_colour/yellow/TempestStorm";
+    public const string StateKey = "Map/TempestSequence";
+    public const double Interval = 4, ChargeSeconds = 2, BuffSeconds = 20, Radius = 10;
+    public sealed record Definition(ushort Row, IReadOnlyDictionary<uint, int> Stats);
+    public static Definition? PlayerBuff { get; private set; }
+    public static Definition? MonsterBuff { get; private set; }
+    static IReadOnlyList<string> components = [];
+    static readonly Store<InstanceState, Field> Fields = new();
+
+    public static void LoadGameData()
+    {
+        Definition? Read(string id)
+        {
+            var found = ClientTables.TableOrEmpty("BuffTemplates").Where(r => r.Text("Id") == id)
+                .Select(r => (ClientRow?)r).FirstOrDefault();
+            if (found is not { } template || template.IntOrNull("BuffDefinitionsKey") is not int row) return null;
+            var definition = ClientTables.Table("BuffDefinitions")[row];
+            var keys = definition.Ints("GrantedStats"); var values = template.Ints("Buff_StatValues");
+            return keys.Length == values.Length ? new((ushort)row,
+                keys.Zip(values).ToDictionary(s => (uint)s.First + 1, s => s.Second)) : null;
+        }
+        PlayerBuff = Read("uber_uber_rarity_storm_player");
+        MonsterBuff = Read("uber_uber_rarity_storm_monster");
+        components = ClientTables.TableOrEmpty("object_types").Where(r => r.Text("type") == Type)
+            .Select(r => (ClientRow?)r).FirstOrDefault() is { } type
+            ? ObjectTypes.Components(type) : [];
+    }
+
+    public static bool Enabled(MapMods? mods) => mods?.Get(Stat.MapTempestUberRadiatingWeight) > 0;
+    static bool Ready => PlayerBuff is not null && MonsterBuff is not null && QuestObject.CanSerialize(components);
+
+    public static void Opening(MapOpening request)
+    {
+        if (request.Campaign || request.Opening is not { } opening || !Enabled(opening.Mods) || !Ready) return;
+        request.HandledContent.Add(Content);
+        request.ContentWarnings.Add((Content,
+            $"area={opening.Area.Id} content={Content}: native player/monster buff values; storm placement, cadence, radius and linear decay use replica calibration"));
+    }
+
+    public static Dictionary<uint, int> Values(Definition definition, double elapsed, bool player)
+    {
+        double factor = Math.Clamp(1 - Math.Max(0, elapsed) / BuffSeconds, 0, 1);
+        var stats = definition.Stats.ToDictionary(s => s.Key, s => (int)Math.Truncate(s.Value * factor));
+        stats[Stat.IsAffectedByTempest] = factor > 0 ? 1 : 0;
+        // The native template's toughness also protects players. Translate that source into the existing final-taken pass.
+        if (player && stats.GetValueOrDefault(Stat.MonsterDifficultyTankinessPlusPct) is int toughness and > 0)
+            stats[IncomingResourceDefences.ConditionalTakenStat] = -(int)Math.Floor(100 - 10000 / (100d + toughness) + .5);
+        return stats;
+    }
+
+    public static async Task Tick(Player player)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent
+            || !Enabled(MapModsOf(player)) || !Ready) return;
+        var field = Fields.GetValue(player.Instance, _ => new(player));
+        await field.Gate.WaitAsync();
+        try
+        {
+            field.Bind(player);
+            if (IsMonsterRunner(player) && !player.Paused) await field.Step(player, AreaTime(player));
+        }
+        finally { field.Gate.Release(); }
+    }
+
+    public static async Task Leaving(Player player)
+    {
+        if (!Fields.TryGetValue(player.Instance, out var field)) return;
+        await field.Gate.WaitAsync();
+        try { await field.Leave(player); }
+        finally { field.Gate.Release(); }
+    }
+
+    public static IDisposable CleanupOnUnload() => new Cleanup();
+    sealed class Cleanup : IDisposable { public void Dispose() { foreach (var field in Fields) field.Value.Stop(); } }
+    sealed record Storm(uint Id, int X, int Y, double Contact);
+    sealed record Boost(double Starts, object Holder);
+    sealed record MonsterBoost(uint Id, SpawnedMonster Monster, double Starts);
+
+    sealed class Field(Player first)
+    {
+        readonly InstanceState instance = first.Instance;
+        readonly GameArea area = first.Area;
+        readonly IModuleLifetime? lifetime = CombatLifetime;
+        readonly List<Player> players = [];
+        readonly List<Storm> storms = [];
+        readonly Dictionary<Player, Boost> playerBoosts = [];
+        readonly Dictionary<SpawnedMonster, MonsterBoost> monsterBoosts = [];
+        public readonly SemaphoreSlim Gate = new(1);
+        double next, step;
+        bool stopped;
+        bool Current => !stopped && CurrentGameWork && ReferenceEquals(CombatLifetime, lifetime);
+        IEnumerable<Player> Present => players.Where(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance));
+
+        public void Bind(Player player)
+        {
+            if (players.Contains(player)) return;
+            players.Add(player);
+            foreach (var storm in storms) Scenes(player).Add(storm.Id);
+        }
+
+        public async Task Step(Player runner, double now)
+        {
+            if (!Current || now < step) return;
+            step = now + .25;
+            foreach (var storm in storms.Where(s => s.Contact <= now).ToArray())
+            {
+                storms.Remove(storm);
+                foreach (var player in Present.ToArray())
+                    if (player.PlayerLife > 0 && Distance(player.Walk.Position(now), (storm.X, storm.Y)) <= Radius)
+                    {
+                        if (!playerBoosts.TryGetValue(player, out var prior)) prior = new(now, new());
+                        playerBoosts[player] = prior with { Starts = now };
+                    }
+                foreach (var (id, monster) in runner.Area.MonstersNear((storm.X, storm.Y), Radius))
+                    if (!monster.Dead && monster.Life > 0 && !monster.WorldHidden && monster.Hostile
+                        && Distance(monster.Walk.Position(now), (storm.X, storm.Y)) <= Radius)
+                    {
+                        monsterBoosts[monster] = new(id, monster, now);
+                    }
+                foreach (var player in Present.ToArray()) Scenes(player).Remove(storm.Id);
+                await SendWorldRemoval(runner, storm.Id, "Tempest contacts");
+                if (!Current) return;
+            }
+            foreach (var (player, boost) in playerBoosts.ToArray())
+            {
+                if (player.PlayerLife == 0 || player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)
+                    || now - boost.Starts >= BuffSeconds)
+                { playerBoosts.Remove(player); await ReleasePlayerDebuff(player, boost.Holder); continue; }
+                await HoldPlayerDebuff(player, boost.Holder, PlayerBuff!.Row, player.Id, Values(PlayerBuff, now - boost.Starts, true));
+                if (!Current) return;
+            }
+            foreach (var (monster, boost) in monsterBoosts.ToArray())
+            {
+                if (now - boost.Starts >= BuffSeconds
+                    || !runner.Area.Monsters.TryGetValue(boost.Id, out var current) || !ReferenceEquals(current, monster))
+                { ClearMonster(boost); monsterBoosts.Remove(monster); continue; }
+                if (monster.Dead || monster.Life == 0)
+                {
+                    area.Buffs.Clear(boost.Id, MonsterBuff!.Row, boost.Id);
+                    continue; // The accepted death still rolls its loot with the stats it had at contact.
+                }
+                var stats = Values(MonsterBuff!, now - boost.Starts, false);
+                monster.SetTemporaryStats(Content, stats);
+                runner.Area.Buffs.Keep(boost.Id, new(MonsterBuff!.Row, boost.Id,
+                    Values: MonsterBuff.Stats.Keys.Select(key => unchecked((uint)stats.GetValueOrDefault(key))).ToArray(),
+                    U68: Buff.Seconds(BuffSeconds - (now - boost.Starts)), F6c: 1, KeepInstance: true));
+            }
+            if (now < next || Present.FirstOrDefault(p => p.PlayerLife > 0) is not { } target) return;
+            next = now + Interval;
+            int sequence = instance.ContentState.TryGetValue(StateKey, out var saved) && int.TryParse(saved, out var count) ? count : 0;
+            var rng = new Random(unchecked((int)runner.Seed ^ sequence * 397 ^ 0x54454d50));
+            var at = target.Walk.Position(now);
+            for (int attempt = 0; attempt < 20; attempt++)
+            {
+                double angle = rng.NextDouble() * Math.Tau; int reach = rng.Next(8, 41);
+                var want = (X: at.X + (int)Math.Round(Math.Cos(angle) * reach), Y: at.Y + (int)Math.Round(Math.Sin(angle) * reach));
+                if (!runner.Layout.WalkableFor(want.X, want.Y, 1)) continue;
+                uint id = instance.World.TakeObjectId();
+                var shape = new QuestObject(want.X, want.Y, components, TransitionState: 0);
+                if (!await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id,
+                    InstanceEntities.ObjectTypeHash(Type), shape.Blob()), "Resplendent Tempest telegraph", wake: true)) return;
+                if (!Current) return;
+                storms.Add(new(id, want.X, want.Y, now + ChargeSeconds));
+                foreach (var player in Present.ToArray()) Scenes(player).Add(id);
+                instance.ContentState[StateKey] = checked(sequence + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                break;
+            }
+        }
+
+        static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
+        void ClearMonster(MonsterBoost boost)
+        {
+            boost.Monster.RemoveTemporaryStats(Content);
+            area.Buffs.Clear(boost.Id, MonsterBuff!.Row, boost.Id);
+        }
+        public async Task Leave(Player player)
+        {
+            players.Remove(player);
+            if (playerBoosts.Remove(player, out var boost)) await ReleasePlayerDebuff(player, boost.Holder);
+            foreach (var storm in storms) Scenes(player).Remove(storm.Id);
+        }
+        public void Stop()
+        {
+            stopped = true;
+            foreach (var (player, boost) in playerBoosts.ToArray()) _ = ReleasePlayerDebuff(player, boost.Holder);
+            foreach (var boost in monsterBoosts.Values.ToArray()) ClearMonster(boost);
+            if (players.FirstOrDefault() is { } runner)
+            {
+                foreach (var storm in storms) _ = SendWorldRemoval(runner, storm.Id, "Tempest module unloaded");
+            }
+            foreach (var player in players) foreach (var storm in storms) Scenes(player).Remove(storm.Id);
+            storms.Clear(); playerBoosts.Clear(); monsterBoosts.Clear(); players.Clear();
+        }
+    }
+}

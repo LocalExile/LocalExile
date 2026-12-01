@@ -7,7 +7,20 @@ namespace GameServer.Gateway.Tests;
 public sealed class ScarabPackCompletionTests
 {
     [GameFilesFact]
-    public async Task Adversaries_use_paid_counts_and_keep_paired_rare_identity_through_population_and_restore()
+    public async Task Paid_population_and_empowerment_retain_identity_across_spawn_and_restore()
+    {
+        await VerifyAdversaries();
+        await ScarabEmpowermentAssertions.Verify();
+    }
+
+    [GameFilesFact]
+    public async Task Typed_scarab_contacts_and_routing_preserve_lifecycle_and_unsupported_diagnostics()
+    {
+        VerifyMiscRouting();
+        await ScarabTempestAssertions.Verify();
+    }
+
+    static async Task VerifyAdversaries()
     {
         using var fixture = new TriggeredSummonTests.Fixture();
         MapScarabContent.LoadGameData(); MapScarabPacks.LoadGameData();
@@ -68,11 +81,11 @@ public sealed class ScarabPackCompletionTests
             s => s.AdditionalSource is not null);
     }
 
-    [Fact]
-    public void Unsupported_misc_encounters_are_named_in_opening_diagnostics()
+    static void VerifyMiscRouting()
     {
         using var fixture = new TriggeredSummonTests.Fixture();
         MapScarabContent.LoadGameData(); MapScarabPacks.LoadGameData();
+        MapWisps.LoadGameData(); MapTempests.LoadGameData();
         var catalog = MapRunCatalog.Load("data");
         var area = new MapDevice.MapArea(AreaTransitionCatalog.HashOf("MapWorldsBeach")!.Value, "MapWorldsBeach", "Beach", 16);
         foreach (var (leaf, content) in new[] { ("ScarabMisc4", "HuntedTraitors"), ("ScarabMisc8", "WildwoodWisps"),
@@ -82,10 +95,18 @@ public sealed class ScarabPackCompletionTests
             var slot = new MapDevice.Slot(type.Hash, type.Class, type.Name, type.Row, [], 0) { BaseId = type.Id };
             var request = new MapOpening(fixture.Player, [slot], false, new(area, catalog.Of([slot], Program.Items.Mods)), "");
             MapScarabContent.Describe(request); MapScarabPacks.Opening(request);
-            var warning = Assert.Single(request.UnhandledContent);
-            Assert.Contains("content=" + content, warning);
-            Assert.Contains(type.Id, warning);
-            Assert.Contains("no enabled provider", warning);
+            MapWisps.Opening(request); MapTempests.Opening(request);
+            if (content == "HuntedTraitors")
+            {
+                var warning = Assert.Single(request.UnhandledContent);
+                Assert.Contains("content=" + content, warning); Assert.Contains(type.Id, warning);
+                Assert.Contains("no enabled provider", warning);
+            }
+            else
+            {
+                Assert.Contains(content, request.HandledContent);
+                Assert.DoesNotContain(request.UnhandledContent, warning => warning.Contains("no enabled provider"));
+            }
         }
     }
 }
