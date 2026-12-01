@@ -185,7 +185,7 @@ public static partial class Game
         public ProjectileSession(Player player)
         {
             (Player, epoch) = (player, player.ProjectileEpoch);
-            Runtime = new(this, ProjectileSurfaces.GetOrCreateValue(player.Area));
+            Runtime = new(this, ProjectileSurfaces.GetOrCreateValue(player.Area)) { WrapScheduled = WrapMasterDistillerScheduled };
             OutputCompleted = RunOutput();
             lifetime = CombatLifetime?.Own(new ConnectionProjectileRetirement(player, this));
         }
@@ -507,7 +507,7 @@ public static partial class Game
                 Player.RetiredCombatObjects.Add(id);
         }
 
-        public void Enqueue(Func<Task> intent) => Write(intent, keepsWorldGroup: false);
+        public void Enqueue(Func<Task> intent) => Write(WrapMasterDistillerAsync(intent), keepsWorldGroup: false);
 
         // keepsWorldGroup: an intent that a world group may be sent ahead of (an immediate packet, a later item's marker);
         // anything else closes the open group, so no record goes out before an intent queued ahead of it.
@@ -1170,7 +1170,7 @@ public static partial class Game
                         Raw = primarySpider.Raw.Add(DamageType.Fire, immolateFire.Scale(primarySpider.AddedDamageEffectiveness)),
                     };
                     var profile = SpiderDamageProfile(immolateSpider, targetWebs, targetBlinded, targetIgnited,
-                        targetBleeding, targetLowLife, targetMaimed, contact: conditional, targetEffects: targetEffects, random: random);
+                        targetBleeding, targetLowLife, targetMaimed, contact: conditional, evaluatedEffects: targetEffects, random: random);
                     if (cone is not null)
                         shot = shot with
                         {
@@ -1192,7 +1192,7 @@ public static partial class Game
                                 {
                                     Raw = areaSpider.Raw.Add(DamageType.Fire, immolateFire.Scale(areaSpider.AddedDamageEffectiveness)),
                                 }, targetWebs, targetBlinded, targetIgnited, targetBleeding, targetLowLife, targetMaimed,
-                                contact: conditional, hitOnly: true, targetEffects: targetEffects, random: random).Hit.Scale(shot.HitProfileMore)
+                                contact: conditional, hitOnly: true, evaluatedEffects: targetEffects, random: random).Hit.Scale(shot.HitProfileMore)
                             : shot.AreaHit;
                         shot = shot with
                         {
@@ -1285,9 +1285,10 @@ public static partial class Game
             bool secondForm = contact.Projectile.Form > 0;
             var formCrit = secondForm ? shot.SecondFormOptions : null;
             int chance = secondForm && shot.SecondFormCriticalChance is int second
-                ? CriticalChanceOn(Player, contact.Target.Id, second, formCrit?.VsBlinded, formCrit?.VsGround)
+                ? CriticalChanceOn(Player, contact.Target.Id, second, formCrit?.VsBlinded, formCrit?.VsGround,
+                    applyTargetStateFactors: false)
                 : CriticalChanceOn(Player, contact.Target.Id, shot.CriticalChance, shot.VsBlindedCriticalChance,
-                    shot.VsGroundCriticalChance);
+                    shot.VsGroundCriticalChance, applyTargetStateFactors: false);
             chance = TargetStateCriticalChance(Player, target, chance, player, shot.SkillStats, shot.Spell, includeFullLifeIncrease: true,
                 at: at, targetId: contact.Target.Id, melee: false);
             // Base chance/multiplier belong to release; conditional owner state is read at this contact.
@@ -1297,7 +1298,7 @@ public static partial class Game
             rolled = damageRoll.CompleteCriticalMultiplier(rolled, random, critical, criticalDoubleDamage);
             int criticalMultiplier = formCrit?.MultiplierPlus is int bonus and not 0
                 ? ActorScale.Saturate((long)shot.CriticalMultiplier + bonus) : shot.CriticalMultiplier;
-            int sourceMultiplier = TargetStateCriticalMultiplier(target,
+            int sourceMultiplier = StunnedTargetCriticalMultiplier(target,
                 CriticalMultiplierWithWeapon(criticalMultiplier, target, weaponLocal), player, shot.SkillStats, at);
             int multiplier = CriticalMultiplierOn(target, sourceMultiplier, shot.TargetCritical, at, shot.NoExtraCriticalDamage);
             bool canBenefitResonance = !shot.FromTrapOrMine && (shot.ActualCaster is null || shot.Mirage);
@@ -1332,13 +1333,14 @@ public static partial class Game
             else if (!shot.FromTrapOrMine)
             {
                 taken = MonsterTakenComponents(target, mitigated, shot.Spell, at, takenRules);
-                LeechOnHitTargetLocked(Player, target, taken, damage, shot.Leech, contact.Target.Id);
+                LeechOnHitTargetLocked(Player, target, taken, damage, shot.Leech, contact.Target.Id, critical);
             }
             if (!immune)
             {
                 var rules = shot.ImpaleFor(critical);
                 long impaleMultiplier = shot.NoExtraCriticalDamage ? sourceMultiplier
-                    : sourceMultiplier + (target.MaxLife > 0 && target.Life >= target.MaxLife ? shot.TargetCritical.FullLife : 0);
+                    : sourceMultiplier + shot.TargetCritical.LifeBonus(target)
+                        + (target.MaxLife > 0 && target.Life >= target.MaxLife ? shot.TargetCritical.FullLife : 0);
                 double physical = rolled[DamageType.Physical].Min * (critical ? Math.Max(0, impaleMultiplier) / 100d : 1);
                 var impaleResult = ApplyPlayerImpaleContact(Player, target, damage, physical, at, at, rules, random);
                 damage = impaleResult.Damage;
@@ -1462,10 +1464,11 @@ public static partial class Game
                     playerIgnite: shot.ActualCaster is null,
                     attackGains: AttackAilmentGains.Capture(player, shot.ActualCaster is null && !shot.Spell),
                     ownIgnite: ownHit, playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed);
-            if (!immune && hit.Value.Life > 0 && rolled[DamageType.Physical].Max > 0)
+            bool physicalBleedHit = rolled[DamageType.Physical].Max > 0;
+            if (!immune && hit.Value.Life > 0 && (physicalBleedHit || !shot.Spell && CanAggravateBleed(shot.Bleed)))
                 BleedOnHitLocked(this, contact.Target.Id, target, shot.Bleed, critical, at,
                     BleedReflected(shot.ActualCaster is null ? player : CharacterPlayerStats(Player)), playerAilmentOwned,
-                    playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed);
+                    playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed, physicalHit: physicalBleedHit);
             if (shot.ActualCaster is null)
                 RageOnHitWithWeaponLocked(Player, attack: !shot.Spell, melee: false, critical,
                     shot.FromTrapOrMine || shot.FromTotem ? null : shot.WeaponClass, shot.SkillStats,

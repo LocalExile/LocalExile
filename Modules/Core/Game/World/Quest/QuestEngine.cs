@@ -316,7 +316,9 @@ public static partial class Game
                 $"0x0017 Voidstone slot {stone.Slot} from {m.Label}");
         }
         if (QuestsOf(player).AppearOnKill(area, variety.Id).Count > 0) await QuestNpcsAppear(player, variety, at);
-        if (QuestsOf(player).SecondForm(area, variety.Id) is { } next && Monsters.Find(next) is { Supported: true } form && form.Id == next)
+        string? next = area == BossForms.MaelstromArea && variety.Id == BossForms.MaelstromFirst
+            ? BossForms.MaelstromSecond : QuestsOf(player).SecondForm(area, variety.Id);
+        if (next is not null && Monsters.Find(next) is { Supported: true } form && form.Id == next)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} {m.Label} died: its second form {form.Name} appears");
             // The new form cannot be hurt while it takes shape, opens with its teleport when it has one, and the body

@@ -144,6 +144,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) §12.
 
 - Bladestorm swings around the player and creates timed Blood or Sand storms with their respective buffs.
+  A lockstep player stays in its swing for the whole attack time, as the client does (no walk-order snap after it).
 - Chain Hook pulls and hits at beam contact at range, and uses the weapon stance's swing at close range.
 - Chain Hook of Trarthus attaches, grants Rage on attack hits and deals area damage when a chain breaks.
 
@@ -171,6 +172,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Witchbane grants its timed immunity on player kills, and minion curse explosions use the killing minion's damage.
 - Hit-kill corpse destruction (`enemies_explode_on_kill` from Axe Mastery / Kitava's Feast, Unhinged, and ignited corpse
   destruction from Pyre / Cremator) removes corpses on lethal hits before death skills or corpse consumers run.
+  The destroyed corpse shows a gore burst (Deathrattle's corpse explosion art) for two seconds.
 - Hex Master and Defiled Forces govern curse duration and ailment refresh.
   A completed manual curse can remove the player's active alternative elemental ailments as well.
   Firestorm schedules timed hits.
@@ -417,7 +419,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Ancestral Commander defences. Docs: [Ancestral Commander](../docs/game/ancestral-commander.md),
   [20](../docs/protocol/20-damage.md) Â§4.
 - Aura restoration bootstrap fix. Docs: [11](../docs/protocol/11-skills.md), "Aura restoration bootstrap correction".
-- Aura lifecycle: town suppression, restoration and death. Docs: [11](../docs/protocol/11-skills.md), "Aura lifecycle".
+- Aura lifecycle: town suppression, restoration, and auras kept through death. Docs: [11](../docs/protocol/11-skills.md), "Aura lifecycle".
 - Aura presentation: distinct art, and source and received buffs together.
   Docs: [11](../docs/protocol/11-skills.md) Â§13.
 - Ordinary aura expansion: Determination, Grace, Anger, Hatred, Wrath, Zealotry, Malevolence and Envy.

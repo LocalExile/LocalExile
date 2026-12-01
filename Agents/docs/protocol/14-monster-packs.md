@@ -89,6 +89,10 @@ send-gate wait. Reusing one buffer across viewers corrupts another viewer's payl
 copying once for the entire fan-out is insufficient. `Game.ToOthers` and the combat/action mirrors own a separate
 copy for each recipient, including after rewriting player identities and action sequences.
 
+Oak and Aulen's Ancestral Protectors have separate ranges for their parent and for attack targets.
+The parent activation range comes from `GrantedEffectStatSets` rows 5564 and 5563 (70 cells).
+The check applies before selecting an attack and again at contact, including attacks on minions and companions.
+
 ## 3. Room points: where the camp is
 
 `data/room-points.json` also keeps rooms with a `default` start point, and marks each room's server objects with their

@@ -13,6 +13,8 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
     public int InstantLeechPerEnemyPower { get; init; }
     public int LifeOnBlindedHit { get; init; }
     public int LifeLeechVsBleeding { get; init; }
+    public int LifeLeechOnAttackCritical { get; init; }
+    public int LifeAndManaLeechAfterKill { get; init; }
     public int LifeLeechVsShocked { get; init; }
     public int LifeLeechVsChilled { get; init; }
     public int EnergyShieldLeechVsFrozen { get; init; }
@@ -78,6 +80,8 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
             InstantLeechPerEnemyPower = attack ? Local(Stat.HitsHaveLeechPctIsInstantPerMonsterPower) : 0,
             LifeOnBlindedHit = attack ? Math.Max(0, Local(Stat.LocalLifeGainPerTargetVsBlindedEnemies)) : 0,
             LifeLeechVsBleeding = attack ? Math.Max(0, get(Stat.LifeLeechFromAttackDamagePermyriadVsBleedingEnemies)) : 0,
+            LifeLeechOnAttackCritical = attack ? Math.Max(0, get(Stat.AttackCriticalStrikeDamageLifeLeechPermyriad)) : 0,
+            LifeAndManaLeechAfterKill = attack ? Math.Max(0, get(Stat.LifeAndManaLeechFromAttackDamagePermyriadIfKilledRecently)) : 0,
             LifeLeechVsShocked = Math.Max(0, get(Stat.BaseLifeLeechPermyriadVsShockedEnemies)),
             LifeLeechVsChilled = attack ? Math.Max(0, get(Stat.BaseLifeLeechFromAttackDamagePermyriadVsChilledEnemies)) : 0,
             EnergyShieldLeechVsFrozen = Math.Max(0, get(Stat.EnergyShieldLeechPermyriadVsFrozenEnemies)),

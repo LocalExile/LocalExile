@@ -231,7 +231,7 @@ public static partial class Game
                     basePenetration.Lightning + cursedPen, basePenetration.Chaos, basePenetration.ColdVsChilled)
                 : basePenetration;
             var mitigated = MitigateMonsterHit(target, contact, now, penetration,
-                cannotPenetrateOrIgnore: cannotPenetrate);
+                cannotPenetrateOrIgnore: cannotPenetrate, random: rng);
             int damage = MonsterTakesMitigated(target, mitigated, spell: false, now);
             if (damage > 0 && CommitMinionFireDamage(player, id, target, damage, at, now, "Minion Instability", minion)
                 && target.Life > 0 && !target.Dead && ignite.Max > 0

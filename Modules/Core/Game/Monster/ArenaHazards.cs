@@ -3,7 +3,7 @@ using GameServer.Core.World;
 using static Game;
 using static Program;
 
-/// <summary>Campaign-owned ground contacts: typed degeneration, ordinary hit defences and shared native actors.</summary>
+/// <summary>Arena ground contacts: typed degeneration, ordinary hit defences and shared native actors.</summary>
 public static class ArenaHazards
 {
     internal static bool Untargetable(Player c, SpawnedMonster m) =>
@@ -75,7 +75,7 @@ public static class ArenaHazards
         if (outcome is not null) await PresentMonsterHit(p, id, outcome);
     }
     public static async Task Ground(Player p, Exposure e, double now,
-        Func<(int X, int Y), bool, DamagePacket> rawAt, Func<bool> current)
+        Func<(int X, int Y), bool, DamagePacket> rawAt, Func<bool> current, bool affectsMinions = true)
     {
         double seconds = double.IsNaN(e.Last) ? 0 : Math.Clamp(now - e.Last, 0, .5); e.Last = now;
         if (seconds == 0) return;
@@ -100,7 +100,7 @@ public static class ArenaHazards
                 double factor = PlayerAilmentDamageTakenFactor(p, now, Get(global::Stat.BaseDamageTakenPlusPct)
                     + Get(global::Stat.DegenEffectPlusPct) + conditional
                     + Get(global::Stat.Of(type.ToString().ToLowerInvariant() + "_damage_taken_+%")))
-                    * IncomingResourceDefences.FinalOverTimeTakenFactor(p.Pools, Get);
+                    * PlayerFinalOverTimeTakenFactor(p, Get, p.FlaskEffects.AnyLife);
                 double amount = (immune.Contains(type) ? 0 : raw[type].Min * Math.Max(0, 1 - resistance / 100d) * seconds * factor) + e.Carry[slot];
                 int damage = (int)Math.Min(int.MaxValue, Math.Floor(amount)); e.Carry[slot] = amount - damage;
                 loss += type == DamageType.Chaos
@@ -113,7 +113,8 @@ public static class ArenaHazards
             shieldChanged = shield != p.EnergyShield.Current;
             manaChanged = manaBefore != p.PlayerMana;
             if (died = before > 0 && p.PlayerLife == 0) { p.InvalidateIncomingHits(); RecordHardcoreDeath(p); }
-            foreach (var g in p.Golems.All.Values.Concat(p.Reservations.Fighters.Values).Concat(p.Summons.Fighters.Values).ToArray())
+            foreach (var g in affectsMinions
+                ? p.Golems.All.Values.Concat(p.Reservations.Fighters.Values).Concat(p.Summons.Fighters.Values).ToArray() : [])
             {
                 if (g.Monster.Dead || GolemIgnoresDots(g)) continue;
                 var packet = rawAt(g.Monster.Walk.Position(now), true);
@@ -139,7 +140,7 @@ public static class ArenaHazards
                 u2c: p.PlayerLife == 0 ? InstanceProtocol.DeathKindDegen : InstanceProtocol.DeathKindNormal);
         });
         if (shieldChanged) await SendPlayerEnergyShield(p);
-        if (manaChanged) await SendPlayerMana(p, "campaign arena ground mana");
-        if (died) await PlayerDied(p, "campaign arena ground", deathKind: InstanceProtocol.DeathKindDegen);
+        if (manaChanged) await SendPlayerMana(p, "arena ground mana");
+        if (died) await PlayerDied(p, "arena ground", deathKind: InstanceProtocol.DeathKindDegen);
     }
 }

@@ -58,6 +58,7 @@ public static class ResistanceOvercap
         bool tempered = StatOf(Stat.KeystoneTemperedByWar) != 0;
         int coldForOvercap = tempered ? (coldRaw + penalty) / 2 : coldRaw + penalty;
         int lightningForOvercap = tempered ? (lightningRaw + penalty) / 2 : lightningRaw + penalty;
+        if (StatOf(Stat.ZeroElementalResistance) != 0) coldForOvercap = lightningForOvercap = 0;
         var derived = Increases(coldForOvercap, coldMax, Enabled(stats, sources, ColdEvasionFlag),
             lightningForOvercap, lightningMax, Enabled(stats, sources, LightningCritFlag));
         int manaDivisor = StatOf(Stat.ManaIncreasedPerXOvercappedLightningResistanceChoirOfTheStorm);
@@ -87,7 +88,7 @@ public static class ResistanceOvercap
         or Stat.ElementalResistancesAreLimitedByHighestMaximumElementalResistance or Stat.BaseMaximumFireDamageResistancePct
         or Stat.BaseMaximumColdDamageResistancePct or Stat.BaseMaximumLightningDamageResistancePct
         or Stat.AdditionalMaximumAllResistancesPct or Stat.AdditionalMaximumAllElementalResistancesPct
-        or Stat.KeystoneTemperedByWar or Stat.ManaIncreasedPerXOvercappedLightningResistanceChoirOfTheStorm
+        or Stat.KeystoneTemperedByWar or Stat.ZeroElementalResistance or Stat.ManaIncreasedPerXOvercappedLightningResistanceChoirOfTheStorm
         or Stat.EnergyShieldIncreasedByChaosResistance or Stat.ZeroChaosResistance;
 
     /// <summary>Whether a flag stat is set in the passive and item sources.</summary>

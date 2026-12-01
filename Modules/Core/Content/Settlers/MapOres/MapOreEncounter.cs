@@ -201,8 +201,8 @@ public sealed class MapOreEncounter
         if (player.Instance is not { } instance) return "no instance";
         if (_instances.TryGetValue(instance, out _)) return "already populated";
         var layout = player.Layout;
-        if (IsNonCombatHub(player) || layout.Walkable is null)
-            return "town, hideout, hub, or no walk grid";
+        if (!AllowsRandomLeagueEncounters(player) || layout.Walkable is null)
+            return "random league encounters disabled for area or no walk grid";
 
         // Never spawn map ores inside Kingsmarch or Settlers boss arenas themselves.
         if (layout.Id is "KalguuranSettlersLeague" or MapOreTables.StarfallAreaId

@@ -21,6 +21,7 @@ public static partial class Game
     {
         bool hasTargetConditions = required || inputs.Conversion.HasRandomElementGain
             || HasSpiderDamage(inputs.Get) || HasTypedTargetDamage(inputs.Get)
+            || !inputs.Secondary && HasStormfireFlatDamage(inputs.Get)
             || HasConditionalHitDamage(inputs) || HasLocalTargetDamage(local)
             || TargetStateModifiers.HasAnyHitModifier(inputs.Get, local);
         if (!hasTargetConditions && !forMarkedTarget) return null;
@@ -40,6 +41,7 @@ public static partial class Game
             WeaponTypedIncreases: inputs.WeaponTypedIncreases)
         {
             Armed = inputs.Armed, Claw = inputs.Claw, OffHand = offHand, HitIntensityMore = SupportedHitIntensityMore(inputs),
+            BurningWeaponMeleeBonus = inputs.BurningWeaponMeleeBonus,
             ReleaseAilmentMore = inputs.ReleaseAilmentMore,
             ProjectileAttackHitIncrease = inputs.Attack && inputs.Projectile
                 ? (long)inputs.Get(Stat.ProjectileDamagePlusPct) - inputs.FrozenStats.GetValueOrDefault(Stat.ProjectileDamagePlusPct) : 0,
@@ -56,14 +58,18 @@ public static partial class Game
 
     internal static PlacedSkills.DamageProfile SpiderDamageProfile(SpiderDamageSource source, int webs, bool blinded,
         bool ignited, bool bleeding, bool lowLife, bool maimed, bool close = false, TargetContact contact = default,
-        bool hitOnly = false, TargetStateEffects targetEffects = default, Random? random = null)
+        bool hitOnly = false, TargetStateEffects? evaluatedEffects = null, Random? random = null)
     {
         int RawStat(uint key) => source.Stats.GetValueOrDefault(key);
         bool attack = source.Attack && !source.Secondary;
-        int Get(uint name) => TypedTargetDamageStat(RawStat, name, ignited, bleeding, lowLife, attack);
+        int Get(uint name) => TypedTargetDamageStat(RawStat, name, ignited, bleeding, lowLife, attack, blinded);
         var target = TargetModifiers(RawStat, lowLife, maimed && attack, close && source.Melee && !source.Secondary,
             claw: attack && source.Claw, contact: contact);
         long increased = SpiderDamageIncrease(Get, webs) + (blinded ? Get(PlayerHitDamage.VsBlindedDamageStat) : 0) + source.ExtraIncreased;
+        var targetEffects = evaluatedEffects ?? (default(TargetStateEffects) with
+        {
+            AddedHitLightning = ignited && !source.Secondary ? StormfireFlatDamage(Get) : default,
+        });
         var raw = SpiderRawDamage(source.Raw, Get, webs, source.Effectiveness);
         if (!source.Secondary)
         {
@@ -105,6 +111,8 @@ public static partial class Game
             hit = WithVaalWarchiefBuff(hit, Get);
         if (source.HitIntensityMore != 1) hit = hit.Scale(source.HitIntensityMore);
         if (!contact.AddedPhysical.IsZero || !contact.AddedFire.IsZero) hit = ApplyRoilingTempest(hit, Get);
+        if (source.BurningWeaponMeleeBonus != 0)
+            hit = hit.Scale(DamageFactor(source.BurningWeaponMeleeBonus));
         if (source.Context)
             hit = new SkillDamageContext(source.Secondary ? SkillHitKind.Secondary
                 : source.Attack ? SkillHitKind.Attack : SkillHitKind.Spell, source.Caster).Hit(hit);

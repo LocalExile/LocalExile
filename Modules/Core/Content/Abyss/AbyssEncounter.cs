@@ -283,7 +283,7 @@ public sealed partial class AbyssEncounter
     {
         var player = area.Player;
         var layout = player.Layout;
-        if (player.Instance is not { } instance || layout.Walkable is not { } walkable) return null;
+        if (!AllowsRandomLeagueEncounters(player) || player.Instance is not { } instance || layout.Walkable is not { } walkable) return null;
         // The encounter's own draws, apart from the packs' (the same instance gets the same encounter).
         var rng = new Random(area.Seed ^ 0x41627973);
         if (AllOf(player).Count > 0) return null;
