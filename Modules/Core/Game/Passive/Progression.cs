@@ -1327,11 +1327,12 @@ public static partial class Game
                     sources.GetValueOrDefault(Stat.BaseCriticalStrikeMultiplierPlus)
                     + Math.Min(40L, (long)count * perMineMultiplier));
         }
-        if (recentAmounts.GetValueOrDefault(StatConditions.TriggeredTrap) is long traps and > 0)
+        // Read only by characters with the stat, so a trap trigger does not discard everyone else's cached sum.
+        if (sources.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePctPerTrapTriggeredRecentlyUpTo20Pct) is int perTrap and not 0
+            && recentAmounts.GetValueOrDefault(StatConditions.TriggeredTrap) is long traps and > 0)
         {
             int count = ActorScale.Saturate(traps);
-            long recovery = Math.Min(600L, (long)count * sources.GetValueOrDefault(
-                Stat.LifeRegenerationRatePerMinutePctPerTrapTriggeredRecentlyUpTo20Pct));
+            long recovery = Math.Min(600L, (long)count * perTrap);
             if (recovery != 0)
                 sources[Stat.LifeRegenerationRatePerMinutePct] = ActorScale.Saturate(
                     sources.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct) + recovery);
