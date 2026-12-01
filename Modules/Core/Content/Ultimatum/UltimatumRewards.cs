@@ -30,7 +30,8 @@ public sealed partial class UltimatumModule
                 "legion" => t.Id.Contains("Legion", StringComparison.Ordinal) && t.Class is "StackableCurrency" or "MapFragment",
                 "blight" => t.Id.StartsWith("Metadata/Items/Currency/Mushrune", StringComparison.Ordinal),
                 "delirium" => t.Id.Contains("Delirium", StringComparison.Ordinal) && t.Class is "StackableCurrency" or "MapFragment",
-                "heist" => t.Id.StartsWith("Metadata/Items/Heist/", StringComparison.Ordinal) && t.Components.All(Item.Supported.Contains),
+                "heist" => t.Id == "Metadata/Items/Heist/HeistCoin"
+                    || t.Class == "HeistContract" && !t.Id.Contains("/QuestContracts/", StringComparison.Ordinal),
                 "corrupted_rares" => ItemDrops.EquipmentClasses.Contains(t.Class) && ItemDrops.Droppable(t),
                 "inscribed_ultimatums" => t.Id == UltimatumTables.ItemisedTrial,
                 _ => false,

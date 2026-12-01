@@ -126,7 +126,10 @@ public sealed partial class UltimatumModule : IModule
         GameEvents.Drops.Add(id, drop =>
         {
             if (Of(drop.Player) is { } live && live.Members.ContainsKey(drop.Monster.ObjectId))
-            { drop.Cancel = true; drop.Gold = 0; }
+            {
+                if (drop.Player.Area.Monsters.TryGetValue(drop.Monster.ObjectId, out var body) && body.Variety?.Id == UltimatumTables.Boss) return;
+                drop.Cancel = true; drop.Gold = 0;
+            }
         });
         module.Lifetime.Own(MonsterModEffects.HandOverMore(
             [Stat.Of("ultimatum_monster_life_+%_final")], [Stat.Of("ultimatum_monster_damage_+%_final")], []));
