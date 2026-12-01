@@ -576,5 +576,21 @@ public class StatuesAspectsAndGloveEnchantsTests
             false, null, 0, new SkillCriticalRoll(0)));
         Assert.Equal(20, player.Rage.Read(rvNow, rvInputs).Current);
         Assert.Equal(1, Game.ActiveRageVortexCount(player));
+
+        // Wave 11 (S-124): Animate Weapon and Animate Weapon of Ranged Arms discover Lingering Blades.
+        var bladeState = new BladefallTrarthusState(0, 0, 0);
+        bladeState.Blades.Add(new(0x8000220u, (105, 100), 0, rvNow + 30));
+        player.LingeringBladeSources.Add(bladeState);
+        var meleeAw = Game.SummonData.Find("AnimateWeapon");
+        var rangedAw = Game.SummonData.Find("AnimateWeaponAltY");
+        Assert.NotNull(meleeAw);
+        Assert.NotNull(rangedAw);
+        var meleeBlade = Game.LingeringBladeForAnimate(player, (105, 100), 15, ranged: false);
+        var rangedBlade = Game.LingeringBladeForAnimate(player, (105, 100), 15, ranged: true);
+        Assert.NotNull(meleeBlade);
+        Assert.NotNull(rangedBlade);
+        Assert.Equal("Dagger", Game.ItemsFor(player).ByHash(meleeBlade!.Equipment[PlayerInventories.Weapon1].TypeHash)?.Class);
+        Assert.Equal("Bow", Game.ItemsFor(player).ByHash(rangedBlade!.Equipment[PlayerInventories.Weapon1].TypeHash)?.Class);
+        player.LingeringBladeSources.Remove(bladeState);
     }
 }

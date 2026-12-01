@@ -65,7 +65,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Detonate Dead, Frost Blades of Katabasis chilled ground, Chain Hook of Angling pulls, Stone Golem Safeguarding
   ordering, Chaos Golem Maelstrom Wither pause, Frostblink blocker clamping, default-attack crafted triggers, linear
   Journey Tattoo stacking, projectile PlayerHitAt, Blessed Call Consecrated Ground, Hallowing Flame, Gruthkul
-  per-player attack slows, Pyroclast Mine exposure debuffs, and Rage Vortex storms resolve.
+  per-player attack slows, Pyroclast Mine exposure debuffs, Rage Vortex storms, Hardcore Petrified Blood cleanup,
+  overlapping banner selection, Animate Weapon Lingering Blades, and tattoo source-lifetime reconciliation resolve.
 - Once Primal Aegis is depleted, further hits cannot delay its five-second recharge.
 - Perfect Crime's Triggerbots release triggered Fireball from their own positions through Cast on Critical Strike
   and Cast while Channelling. Each cast pays its skill cost. The trigger shares one cooldown.

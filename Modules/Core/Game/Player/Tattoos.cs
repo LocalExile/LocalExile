@@ -72,4 +72,26 @@ public static partial class Game
         }
         return result;
     }
+
+    /// <summary>Commits an applied or removed tattoo under the area combat lock, reconciling gem source lifetimes
+    /// and clamping reserved pools when an attribute replacement invalidates an active skill source.</summary>
+    public static void CommitTattooChange(Player player, Dictionary<ushort, string> next,
+        Dictionary<ushort, ushort> nextKeystones)
+    {
+        lock (player.Area.Monsters)
+        {
+            var sourcesBefore = CaptureGemSourceRowsLocked(player);
+            player.Character.Tattoos = next;
+            player.Character.TattooKeystones = nextKeystones;
+            player.Character.TattooRevision++;
+            using (new PlayerStatScope(player, fresh: true))
+                RecomputePoolsAndSpeed(player);
+            ReconcileEquipmentSourceLifetimesLocked(player, sourcesBefore);
+            using (new PlayerStatScope(player, fresh: true))
+            {
+                player.PlayerLife = LifeReservation.Clamp(player.PlayerLife, LifeReservationOf(player));
+                player.PlayerMana = Math.Min(player.PlayerMana, (uint)UnreservedMana(player));
+            }
+        }
+    }
 }
