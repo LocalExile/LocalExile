@@ -11,6 +11,7 @@ public sealed class MasterSurgeonTests
         await Without_master_surgeon_life_flask_is_refused_at_full_life_and_removed_at_full_life();
         await MasterDistillerTests.Non_channelled_skill_consumes_qualifying_bismuth_diamond_and_amethyst_charges_and_grants_bonuses();
         await MasterDistillerTests.Channelled_and_insufficient_charge_flasks_are_not_consumed_and_lowest_slot_is_chosen();
+        await MasterDistillerTests.Master_distiller_avoids_synchronous_saves_and_cancelled_cast_charges();
     }
 
     static async Task Master_surgeon_allows_life_and_hybrid_flasks_at_full_life_applies_50_less_recovery_and_keeps_effect()

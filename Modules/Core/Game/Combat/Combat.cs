@@ -622,7 +622,8 @@ public static partial class Game
         }
         bool cryExerted;
         NotePlayerAttack(player);
-        var distiller = await ConsumeMasterDistillerAsync(player, channelled: false);
+        var distiller = await ConsumeMasterDistillerAsync(player, channelled: false,
+            still: () => PlayerActionCurrent(player, action));
         RecordUsedSkillLocked(player, begun);
         player.RecentEvents.Record("attacked", begun);
         bool eligibleWarcry = weapon.Melee && !ranged && !ConsumeAmbush(player, weapon, criticalRoll);
@@ -2231,7 +2232,8 @@ public static partial class Game
         if (gem.Name is not null) WitheringStepOnSkillUse(player, skillId);
         var distiller = !locationInstant && gem.Name is not null
             ? await ConsumeMasterDistillerAsync(player,
-                channelled: SkillsFor(player).IsChannelled(gem.Effect) && !IsTotemSkill(player, skillId))
+                channelled: SkillsFor(player).IsChannelled(gem.Effect) && !IsTotemSkill(player, skillId),
+                still: () => Current() && (placedAdmission is not null || actionToken is null || PlayerActionCurrent(player, action)))
             : MasterDistillerBonus.None;
         using var distillerScope = distiller.Any ? new MasterDistillerScope(new(player, skillId, distiller)) : null;
         using var pactScope = pactSpell is null ? null : new GhorrCastScope(pactSpell);

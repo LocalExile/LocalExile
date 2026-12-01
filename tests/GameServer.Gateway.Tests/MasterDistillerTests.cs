@@ -195,6 +195,58 @@ public sealed class MasterDistillerTests
         finally { Game.AreaUpdateContext.Value = previous; }
     }
 
+    internal static async Task Master_distiller_avoids_synchronous_saves_and_cancelled_cast_charges()
+    {
+        var clock = new TestClock { At = 10 };
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        var player = fixture.Player;
+        player.ProjectileRuntimeState = fixture.Session;
+        player.Walk.Teleport(100, 100, clock.At);
+        player.Connection.LockstepClient = false;
+        player.Connection.PlayerObjectCreated = true;
+
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        using var statSub = GameEvents.PlayerStatSources.Add("Game", (owner, stats) =>
+            !ReferenceEquals(owner, player) ? stats : new Dictionary<uint, int>(stats)
+            {
+                [Stat.PathfinderSkillsConsumeXChargesFromABismuthDiamondOrAmethystFlask] = 3,
+                [Stat.PathfinderSkillsPenetrateElementalResistancesPctIfChargesConsumedFromBismuthFlask] = 25,
+                [Stat.PathfinderSkillsCriticalStrikeChancePlusPctIfChargesConsumedFromDiamondFlask] = 250,
+                [Stat.PathfinderSkillsPhysicalDamagePctToAddAsChaosIfChargesConsumedFromAmethystFlask] = 37,
+            });
+        try
+        {
+            var items = Game.ItemsOf(player);
+            foreach (var existing in items.Items(PlayerInventories.Flask).ToArray())
+                items.Remove(PlayerInventories.Flask, existing.Id);
+
+            uint bismuth = items.Add(PlayerInventories.Flask, 0, 0, ItemCatalog.Create(Program.Items.Find("Bismuth Flask")!) with { Charges = 10 })!.Id;
+            uint diamond = items.Add(PlayerInventories.Flask, 1, 0, ItemCatalog.Create(Program.Items.Find("Diamond Flask")!) with { Charges = 10 })!.Id;
+            uint amethyst = items.Add(PlayerInventories.Flask, 2, 0, ItemCatalog.Create(Program.Items.Find("Amethyst Flask")!) with { Charges = 10 })!.Id;
+
+            ushort skill = Assert.Single(fixture.Equip(("Purifying Flame", 20)));
+            Game.RecomputePoolsAndSpeed(player);
+            fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+
+            // A cast whose action token is already superseded must not consume flask charges.
+            player.ActionCount = 5;
+            Assert.False(await Game.CastGemSkill(player, skill, (100, 100), (112, 100), actionToken: 4));
+            Assert.Equal(10, items.Items(PlayerInventories.Flask).Single(f => f.Id == bismuth).Item.Charges);
+            Assert.Equal(10, items.Items(PlayerInventories.Flask).Single(f => f.Id == diamond).Item.Charges);
+            Assert.Equal(10, items.Items(PlayerInventories.Flask).Single(f => f.Id == amethyst).Item.Charges);
+
+            // A valid cast must deduct charges via ChangeUnsaved without bumping Changes (synchronous Persist / stat invalidation).
+            long changesBefore = items.Changes;
+            Assert.True(await Game.CastGemSkill(player, skill, (100, 100), (112, 100), actionToken: 5));
+            Assert.Equal(7, items.Items(PlayerInventories.Flask).Single(f => f.Id == bismuth).Item.Charges);
+            Assert.Equal(7, items.Items(PlayerInventories.Flask).Single(f => f.Id == diamond).Item.Charges);
+            Assert.Equal(7, items.Items(PlayerInventories.Flask).Single(f => f.Id == amethyst).Item.Charges);
+            Assert.Equal(changesBefore, items.Changes);
+        }
+        finally { Game.AreaUpdateContext.Value = previous; }
+    }
+
     static SpawnedMonster SpawnTarget(Player player, uint id, (int X, int Y) at)
     {
         var monster = new SpawnedMonster("distiller target", new(at.X, at.Y, 0), 0, 0, 1_000_000)

@@ -667,7 +667,8 @@ public static partial class Game
                     SetChannelSkill(player, skill, decided.Start);
                     player.ChannelSkillSequence = sequence;
                     NotePlayerAttack(player);
-                    var distiller = await ConsumeMasterDistillerAsync(player, channelled: false);
+                    var distiller = await ConsumeMasterDistillerAsync(player, channelled: false,
+                        still: () => OrdinaryRangedReleaseCurrent(player, action, epoch));
                     await LaunchOrdinaryRanged(player, aim, LockstepAttackSeconds(player, skill, sequence), action,
                         epoch, ordinaryProjectile, sequence, CaptureSkillCriticalRoll(player, skill), decided.Start, distiller);
                 }

@@ -75,9 +75,11 @@ public static partial class Game
         return false;
     }
 
-    internal static async Task<MasterDistillerBonus> ConsumeMasterDistillerAsync(Player player, bool channelled)
+    internal static async Task<MasterDistillerBonus> ConsumeMasterDistillerAsync(Player player, bool channelled,
+        Func<bool>? still = null)
     {
-        if (channelled || !CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+        if (channelled || !CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0
+            || still is not null && !still())
             return MasterDistillerBonus.None;
         var stats = CharacterPlayerStats(player);
         int chargeCost = stats.GetValueOrDefault(Stat.PathfinderSkillsConsumeXChargesFromABismuthDiamondOrAmethystFlask);
@@ -90,6 +92,7 @@ public static partial class Game
         bool consumedBismuth = false, consumedDiamond = false, consumedAmethyst = false;
         await ChangeFlaskBar(player, items =>
         {
+            if (still is not null && !still()) return null;
             InventoryItem? bismuth = null, diamond = null, amethyst = null;
             foreach (var flask in items.Items(PlayerInventories.Flask))
             {
@@ -114,7 +117,7 @@ public static partial class Game
             void Deduct(InventoryItem? target, ref bool flag)
             {
                 if (target is null) return;
-                if (items.Change(PlayerInventories.Flask, target.Id, i => i.Charges >= chargeCost ? i with { Charges = i.Charges - chargeCost } : i) is { } done
+                if (items.ChangeUnsaved(PlayerInventories.Flask, target.Id, i => i.Charges >= chargeCost ? i with { Charges = i.Charges - chargeCost } : i) is { } done
                     && done.Item.Charges < target.Item.Charges)
                 {
                     changed.Add(done);
