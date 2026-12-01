@@ -134,6 +134,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
 - **Orb of Binding, the Eldritch Orb of Annulment and the Tainted family** (local rules; the Tainted orbs live 2026-11-14).
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
+- **Veiled Chaos/Exalted Orb and Jun's Unveiling** (live 2026-12-01): the orbs add a Veiled prefix or suffix (the
+  Exalted one refuses an item that has one); Unveil (C→S 0x243 → S→C 0x244, choice in C→S 0x245, shared with the
+  Divine Font) offers three domain-28 mods and teaches their Jun bench crafts (`Unveiling` in the Betrayal module).
 - **Orb of Dominance** (live 2026-11-29): on influenced armour one influenced mod leaves and another goes a tier up,
   the top tier to its Elevated mod, by the client's InfluenceModUpgrades table (`OrbOfDominance` in the Core Game
   module); refusing corrupted and mirrored items is the general currency rule.

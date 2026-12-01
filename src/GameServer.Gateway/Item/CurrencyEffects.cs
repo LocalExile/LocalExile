@@ -346,7 +346,7 @@ public static class CurrencyEffects
                 or "reroll_mod_values" or "reroll_implicit_mod" or "reroll_variable_defences"
                 or "remove_random_mod" or "fracture_random_mod" or "add_flask_seal" or "add_flask_injector"
                 or "conflict_orb" or "reroll_rare_eldritch" or "add_mod_to_rare_eldritch"
-                or "remove_random_mod_eldritch"
+                or "remove_random_mod_eldritch" or "reroll_rare_veiled" or "replace_rare_mod_veiled"
                 or "mutated_add_mod_to_magic" or "mutated_upgrade_magic_to_rare" or "mutated_add_mod_to_rare");
 
     public static bool Recognizes(ItemCatalog items, ItemCatalog.BaseType type, bool essence = false) =>
@@ -417,6 +417,8 @@ public static class CurrencyEffects
             "add_mod_to_rare_eldritch" => EldritchExalted(target, rolls, random),
             "remove_random_mod_eldritch" => EldritchAnnulment(target, rolls, random),
             "fracture_random_mod" => Fracture(target, rolls, random),
+            "reroll_rare_veiled" => rolls.VeiledChaos(target, random),
+            "replace_rare_mod_veiled" => rolls.VeiledExalted(target, random),
             "add_flask_seal" or "add_flask_injector" => targetType is not null
                 ? FlaskEnchantments.Apply(target, targetType, items.Mods, action == "add_flask_injector", random) : null,
             _ when ActionTier(action, "add_cleansing_fire_implicit_") is int ember && targetType is not null =>

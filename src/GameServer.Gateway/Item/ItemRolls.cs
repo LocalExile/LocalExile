@@ -312,6 +312,50 @@ public sealed class ItemRolls
         return Roll(item, ItemRarity.Rare, random, respectMetamods: true) with { Identified = true };
     }
 
+    /// <summary>Veiled Chaos Orb (<c>reroll_rare_veiled</c>): a Chaos Orb reroll whose new affixes include one Veiled
+    /// prefix or suffix (Mods.dat VeiledPrefix / VeiledSuffix, unveiled at Jun), on a side the protected affixes leave
+    /// open.</summary>
+    public Item? VeiledChaos(Item item, Random random)
+    {
+        if (item.Rarity != ItemRarity.Rare || IsMagicOnly(item) || !TryModifiable(item, out var type) ||
+            Pool(type, item).Count == 0) return null;
+        var rules = new MetacraftRules(item, catalog.Mods);
+        var kept = item.Mods.Where((m, i) => m.Section == ModSection.Explicit && rules.Protected(i))
+            .Select(m => catalog.Mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>().ToList();
+        if (VeiledAffix(kept, MaxAffixesPerSide(type, item), random) is not { } veiled) return null;
+        return Roll(item, ItemRarity.Rare, random, guaranteed: veiled, respectMetamods: true) with { Identified = true };
+    }
+
+    /// <summary>Veiled Exalted Orb (<c>replace_rare_mod_veiled</c>): an Annulment's random removal, then one Veiled
+    /// prefix or suffix on a side with room. Null (nothing spent) when the item already has a veiled mod (the client's
+    /// ItemErrorHasVeiledMod), nothing can be removed or no side is open.</summary>
+    public Item? VeiledExalted(Item item, Random random)
+    {
+        if (item.Rarity != ItemRarity.Rare || IsMagicOnly(item) || !TryModifiable(item, out var type) ||
+            HasVeiledMod(item) || Annul(item, random) is not { } annulled) return null;
+        var have = annulled.Mods.Where(m => m.Section == ModSection.Explicit)
+            .Select(m => catalog.Mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>().ToList();
+        return VeiledAffix(have, MaxAffixesPerSide(type, annulled), random) is { } veiled
+            ? InsertExplicit(annulled, veiled, random) : null;
+    }
+
+    /// <summary>Mods.dat domain of the still-veiled affixes (VeiledPrefix, VeiledSuffix and the Syndicate members' ones).</summary>
+    public const int VeiledDomain = 26;
+
+    /// <summary>The item carries a still-veiled explicit affix.</summary>
+    public bool HasVeiledMod(Item item) => item.Mods.Any(m => m.Section == ModSection.Explicit
+        && catalog.Mods.ByHash(m.Hash) is { Domain: VeiledDomain });
+
+    /// <summary>The Veiled prefix or suffix, chosen evenly among the sides below their cap whose family is not on the
+    /// item yet.</summary>
+    ModCatalog.Mod? VeiledAffix(IReadOnlyList<ModCatalog.Mod> have, (int Prefix, int Suffix) max, Random random)
+    {
+        var open = new[] { "VeiledPrefix", "VeiledSuffix" }.Select(catalog.Mods.ById).OfType<ModCatalog.Mod>()
+            .Where(m => have.Count(h => h.GenerationType == m.GenerationType) < (m.GenerationType == Prefix ? max.Prefix : max.Suffix)
+                && !have.Any(h => h.Families.Intersect(m.Families).Any())).ToArray();
+        return open.Length == 0 ? null : open[random.Next(open.Length)];
+    }
+
     /// <summary>A Tainted Chaos Orb's "removes all of its modifiers": every explicit but the fractured ones leaves a
     /// modifiable rare, which drops to the lowest rarity its fractured mods allow (none normal, at most one prefix and
     /// one suffix magic, else rare). Implicits and other lists stay.</summary>
@@ -765,7 +809,12 @@ public sealed class ItemRolls
         var allowed = AffixesToAdd(item, max, respectMetamods, requiredTag);
         if (allowed.Count == 0) return null;
         if (favorHigherTiers) allowed = FavorHigherTiers(allowed);
-        var added = Pick(allowed, rng);
+        return InsertExplicit(item, Pick(allowed, rng), rng);
+    }
+
+    /// <summary>The item with <paramref name="added"/> rolled as one more explicit, in its place on the tooltip.</summary>
+    Item InsertExplicit(Item item, ModCatalog.Mod added, Random rng)
+    {
         // Prefixes before suffixes, as Roll orders them.
         var mods = item.Mods.ToList();
         int at = added.GenerationType == Prefix

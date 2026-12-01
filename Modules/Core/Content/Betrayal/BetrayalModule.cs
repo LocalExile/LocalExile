@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
 
 namespace GameServer.Modules.Betrayal;
@@ -31,6 +32,10 @@ public sealed class BetrayalModule : IModule
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) => encounter.Has(player) ? encounter.Advance(player, seconds) : Task.CompletedTask));
         GameEvents.ObjectUse.Add(id, encounter.Use);
         GameEvents.Kill.Add(id, encounter.Killed);
+        module.Lifetime.Own(new Cleanup(Unveiling.Clear));
+        GameEvents.Packet(InstanceUnveiling.RequestId).Add(id, (player, _) => Unveiling.Request(player));
+        GameEvents.Packet(InstanceUnveiling.ChooseId).Add(id, (player, bytes) =>
+            bytes.Length >= 3 ? Unveiling.Choose(player, bytes[2]) : Task.FromResult(false));
     }
 
     public static void Opening(MapOpening request)

@@ -100,6 +100,9 @@ static partial class QuestobjectsRules
         }
     }
 
+    /// <summary>A Divine Font window is open for the player (C→S 0x0245 is also Jun's Unveiling choice).</summary>
+    internal static bool HasDivineFontSession(Player player) => TryGetDivineFontSession(player) is not null;
+
     static DivineFontSession? TryGetDivineFontSession(Player player)
     {
         if (!DivineFontSessions.TryGetValue(player.Instance, out var byChar)) return null;
