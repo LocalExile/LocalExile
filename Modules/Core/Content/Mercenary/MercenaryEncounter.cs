@@ -525,7 +525,7 @@ public sealed partial class MercenaryModule
 
     async Task<bool> Talk(Player player, uint id, SpawnedNpc npc)
     {
-        // 1. Check if clicking a hired/reserved mercenary (town, hideout, or active companion) -> open MercenaryLoadout (0x7b 0x60)
+        // 1. Town and hideout mercenaries open MercenaryLoadout (0x7b 0x60).
         if (loadoutNpcs.TryGetValue(player, out var map))
         {
             byte key;
@@ -1218,7 +1218,7 @@ public sealed partial class MercenaryModule
             await SpawnActiveCompanionIfEligible(player, latest, at);
             if (companions.TryGetValue(player, out var comp))
             {
-                // Keep MonsterOrigins entry too so instance-level checks see AlliedTeam / HiredStates
+                // Keep the follower's create record in MonsterOrigins too.
                 if (player.Area.Monsters.TryGetValue(comp.EntityId, out var m) && m.Variety is { } v)
                 {
                     string displayName = MercenaryTables.FormatName(run.FirstNameHash32, run.SecondNameHash32) ?? build.Name;
@@ -1226,7 +1226,7 @@ public sealed partial class MercenaryModule
                         InstanceEntities.ObjectTypeHash(MonsterObject.TypePath(v.Id, run.Level)),
                         new MonsterObject(at.X, at.Y, m.Life, v.ComponentsOrBase, Rarity: MonsterRarity.Unique,
                             StateMachine: m.States, Team: MercenaryWire.AlliedTeam)
-                        { Name = displayName, MercenaryBuild = build.Hash16 },
+                        { Name = displayName, MercenaryBuild = build.Hash16, MinimapIcon = MercenaryTables.FollowerMinimapIcon },
                         (ushort)v.Row, run.Level, MonsterRarity.Unique);
                 }
                 lock (run) run.Hired = comp.EntityId;

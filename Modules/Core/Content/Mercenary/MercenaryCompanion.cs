@@ -147,7 +147,7 @@ public sealed partial class MercenaryModule
         if (!roster.Slots.TryGetValue(key, out var merc) || merc.Dead) return;
         if (MercenaryTables.ClassOf(merc.ClassRow) is not { } kind || MercenaryTables.BuildOf(merc.BuildRow) is not { } build) return;
         if (Monsters.Find(kind.AlliedPath) is not { Supported: true } allied) return;
-        if (States(allied, MercenaryWire.HiredStates) is not { } hired) return;
+        if (States(allied, MercenaryWire.CombatFollowerStates) is not { } hired) return;
 
         await DespawnCompanion(player);
 
@@ -174,9 +174,8 @@ public sealed partial class MercenaryModule
                 Team = MercenaryWire.AlliedTeam,
                 StateMachine = hired,
                 MercenaryBuild = build.Hash16,
-                HasDialogue = true,
                 NpcFlags = 0,
-                InteractionFlags = 1,
+                MinimapIcon = MercenaryTables.FollowerMinimapIcon,
             });
         if (id == 0 || !player.Area.Monsters.TryGetValue(id, out var monster)) return;
 
@@ -185,7 +184,6 @@ public sealed partial class MercenaryModule
         monster.IsAlliedCompanion = true;
         monster.IsPermanentCompanion = merc.IsPermanent;
         monster.Aggro = true;
-        RegisterLoadoutNpc(player, id, key, kind, at);
         RecordEntitySync(player, id, looks, computed.ClientStats, monster.Life);
         RecordPlayerSnapshot(player);
 
@@ -244,10 +242,7 @@ public sealed partial class MercenaryModule
             ClearCompanionSelfBuffs(player, comp);
             if (player.Companion?.EntityId == entityId)
                 player.Companion = null;
-            if (loadoutNpcs.TryGetValue(player, out var map))
-                lock (map) map.Remove(entityId);
             RemoveEntitySync(player, entityId);
-            lock (player.Npcs) player.Npcs.Remove(entityId);
             player.Area.Monsters.Remove(entityId);
             player.Instance?.World.Area.Monsters.Remove(entityId);
             player.MinionOrigins.TryRemove(entityId, out _);
@@ -302,7 +297,6 @@ public sealed partial class MercenaryModule
                 player.Area.Monsters.Remove(comp.EntityId);
                 player.Instance?.World.Area.Monsters.Remove(comp.EntityId);
                 player.MinionOrigins.TryRemove(comp.EntityId, out _);
-                lock (player.Npcs) player.Npcs.Remove(comp.EntityId);
             }
             if (loadoutNpcs.TryGetValue(player, out var map))
             {
@@ -2503,9 +2497,6 @@ public sealed partial class MercenaryModule
 
         if (player.Companion?.EntityId == comp.EntityId)
             player.Companion = null;
-        if (loadoutNpcs.TryGetValue(player, out var map))
-            lock (map) map.Remove(comp.EntityId);
-        lock (player.Npcs) player.Npcs.Remove(comp.EntityId);
 
         byte key = comp.Mercenary.Key;
         MutateRoster(player, r =>

@@ -224,6 +224,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   party markers, without map icons. Rucksack items fill from cell (0,0), the cell the client's Take Item checks.
   A duel won in the campaign recruits for that area and the next two (the map only in maps). A hired Mercenary is the
   owner's minion of kind `0x49` under the default attack, which shows its portrait and life bar top-left.
+  Combat followers use `hired_state` 4 to disable world targeting. Their portrait still opens the loadout.
   Only permanent Mercenaries wait in town or a hideout (`hired_state` 2, with nameplates): a Luminary's at the town's
   three `MercenaryMarker` standards with the banner art behind them, and the owner's at the hideout's MercenaryBanner
   decorations, which the editor moves and turns with their Mercenary in front.
