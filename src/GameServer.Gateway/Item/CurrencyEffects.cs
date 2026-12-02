@@ -94,12 +94,13 @@ public static class CurrencyEffects
     public const string TaintedBlacksmithsWhetstone = "Metadata/Items/Currency/CurrencyHellscapeWeaponQuality";
     public const string TaintedCatalyst = "Metadata/Items/Currency/CurrencyJewelleryQualityVaal";
     public const string TaintedMythicOrb = "Metadata/Items/Currency/CurrencyHellscapeUpgradeToUnique";
+    public const string TaintedDivineTeardrop = "Metadata/Items/Currency/CurrencyHellscapeUpgradeModTier";
 
     /// <summary>The Tainted (Scourge) currencies this class applies: the ordinary effect, but only on a corrupted item.</summary>
     public static readonly IReadOnlySet<string> TaintedIds = new HashSet<string>
     {
         TaintedChaosOrb, TaintedExaltedOrb, TaintedChromaticOrb, TaintedOrbOfFusing, TaintedJewellersOrb,
-        TaintedArmourersScrap, TaintedBlacksmithsWhetstone, TaintedCatalyst, TaintedMythicOrb,
+        TaintedArmourersScrap, TaintedBlacksmithsWhetstone, TaintedCatalyst, TaintedMythicOrb, TaintedDivineTeardrop,
     };
 
     /// <summary>Tainted currency (the client's CurrencyItems descriptions): only on a corrupted item, which stays
@@ -125,6 +126,7 @@ public static class CurrencyEffects
             TaintedArmourersScrap => RandomQuality(plain, "Armour", random),
             TaintedBlacksmithsWhetstone => RandomQuality(plain, "Weapon", random),
             TaintedCatalyst => RandomJewelleryQuality(plain, type, Program.Items.JewelleryCatalystTypes, random),
+            TaintedDivineTeardrop => rolls.ChangeAffixTiers(plain, type, random),
             _ => null,
         };
         return result is { } changed ? changed with { Corrupted = true } : null;
@@ -360,7 +362,7 @@ public static class CurrencyEffects
             or GemcuttersPrism or FacetorsLens or FracturingOrb or CartographersChisel or EldritchChaosOrb or EldritchExaltedOrb
             or EldritchAnnulmentOrb or OrbOfBinding or OrbOfUnmaking or OrbOfConflict or OrbOfDominance
             or TaintedChaosOrb or TaintedExaltedOrb or TaintedChromaticOrb or TaintedOrbOfFusing or TaintedJewellersOrb
-            or TaintedArmourersScrap or TaintedBlacksmithsWhetstone or TaintedCatalyst or TaintedMythicOrb
+            or TaintedArmourersScrap or TaintedBlacksmithsWhetstone or TaintedCatalyst or TaintedMythicOrb or TaintedDivineTeardrop
             or LesserEldritchIchor or GreaterEldritchIchor or GrandEldritchIchor or ExceptionalEldritchIchor
             or LesserEldritchEmber or GreaterEldritchEmber or GrandEldritchEmber or ExceptionalEldritchEmber
             or FlaskEnchantments.Enkindling or FlaskEnchantments.Instilling;

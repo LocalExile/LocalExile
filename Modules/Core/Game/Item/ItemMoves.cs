@@ -721,7 +721,11 @@ public static class ItemMoves
     /// (null when it is gone), the changed target and the held item, or null (nothing changes) when either item is gone or
     /// something is held while <paramref name="held"/> is set.</summary>
     public static (InventoryItem? Left, InventoryItem? Changed, InventoryItem? Held)? Use(PlayerInventories items, AccountStash stash,
-        Spot used, Spot target, Item? change, Item? held, Item? expected = null, bool destroy = false)
+        Spot used, Spot target, Item? change, Item? held) =>
+        Use(items, stash, used, target, change, held, expected: null, destroy: false);
+
+    internal static (InventoryItem? Left, InventoryItem? Changed, InventoryItem? Held)? Use(PlayerInventories items, AccountStash stash,
+        Spot used, Spot target, Item? change, Item? held, Item? expected, bool destroy)
     {
         try
         {
