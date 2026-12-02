@@ -365,8 +365,9 @@ public static class SanctumCombat
                 int val = eff.StatValues[i];
                 if (val == 0) continue;
                 yield return (key, val);
-                // Tattered Blindfold's map stat is read off map mods, which the Sanctum has none of: the player's own.
+                // These map stats apply to the player in a Sanctum room.
                 if (key == Stat.MapPlayerLightRadiusPlusPct) yield return (Stat.LightRadiusPlusPct, val);
+                if (key == Stat.MapPlayersMovementSpeedPlusPct) yield return (Stat.BaseMovementVelocityPlusPct, val);
             }
         }
     }
@@ -383,21 +384,16 @@ public static class SanctumCombat
         return more;
     }
 
-    /// <summary>Movement speed factor from active Sanctum Boons/Afflictions (Hare Foot +60%, Worn Sandals -40%).</summary>
+    /// <summary>Movement speed factor while a timed Sanctum affliction is active.</summary>
     public static double MovementSpeedFactor(Player player, SanctumRun? run)
     {
         if (run is null || !run.Active || !SanctumTables.IsSanctumCombatArea(player.Layout.Hash))
             return 1.0;
 
-        double pct = 0;
-        if (run.HasEffect("BoonMovementSpeed")) pct += 60;
-        if (run.HasEffect("AfflictionReducedMovementSpeed")) pct -= 40;
-        double factor = Math.Max(0.5, 1.0 + pct / 100.0);
         // Chiselled Stone's Petrification all but stops the player; Chains of Binding's slow them.
         double now = AreaTime(player);
-        if (now < run.PetrifiedUntil) factor *= PetrifiedSpeed;
-        else if (now < run.BoundUntil) factor *= BoundSpeed;
-        return factor;
+        if (now < run.PetrifiedUntil) return PetrifiedSpeed;
+        return now < run.BoundUntil ? BoundSpeed : 1;
     }
 
     /// <summary>Speed left to a Petrified player (Chiselled Stone) and to one in Binding Chains (Chains of Binding).</summary>

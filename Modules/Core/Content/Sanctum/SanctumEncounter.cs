@@ -1503,6 +1503,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         int[] added = [.. run.PendingAddedEffects], removed = [.. run.PendingRemovedEffects];
         run.PendingAddedEffects.Clear();
         run.PendingRemovedEffects.Clear();
+        await RefreshPlayerStats(player);
         if (SanctumTables.SanctumRulesRow is not { } row) return;
         foreach (int r in removed) await SanctumWire.SendRemoveEffect(player, row, r, showToast: true);
         foreach (int r in added) await SanctumWire.SendAddEffect(player, row, r, showToast: true);
@@ -1617,7 +1618,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         return true;
     }
 
-    /// <summary>A stat source changed (defeat): the frame-built stats take it now, as AtlasBossFight does.</summary>
+    /// <summary>Apply changed Sanctum stat sources to the player and the displayed character stats.</summary>
     static async Task RefreshPlayerStats(Player player)
     {
         if (player.Closed || player.LeavingArea) return;
@@ -2178,12 +2179,11 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     async Task HandleRoomRewardInteraction(Player player, SanctumRun run, RoomSession session)
     {
         var rng = Random.Shared;
-        byte? rRow = SanctumTables.SanctumRulesRow;
         bool isFountain = session.RewardType is SanctumTables.RewardFountain or SanctumTables.RewardCurseFountain
             or SanctumTables.RewardBoonFountain or SanctumTables.RewardRainbowFountain;
         if (isFountain && !session.RewardUsed)
         {
-            await HandleRoomRewardSwitch(player, run, session, rng, rRow);
+            await HandleRoomRewardSwitch(player, run, session, rng);
             if (!session.RewardUsed) return;
             await MarkActivated(player, session.RewardObjectId);
             // Fountain-use effects: +40 Maximum Resolve, random Minor Boon, random Minor Affliction.
@@ -2201,11 +2201,11 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             return;
         }
         bool wasUsed = session.RewardUsed;
-        await HandleRoomRewardSwitch(player, run, session, rng, rRow);
+        await HandleRoomRewardSwitch(player, run, session, rng);
         if (!wasUsed && session.RewardUsed) await MarkActivated(player, session.RewardObjectId);
     }
 
-    async Task HandleRoomRewardSwitch(Player player, SanctumRun run, RoomSession session, Random rng, byte? rRow)
+    async Task HandleRoomRewardSwitch(Player player, SanctumRun run, RoomSession session, Random rng)
     {
         switch (session.RewardType)
         {
@@ -2240,11 +2240,10 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
                 if (session.RewardUsed) return;
                 session.RewardUsed = true;
                 SanctumCombat.GainInspiration(run, 200);
-                var removedAff = RemoveRandomAffliction(run, rng);
+                RemoveRandomAffliction(run, rng);
                 GrantTracked(run, SanctumTables.MinorBoons, rng);
                 SaveRun(player, run);
                 await SanctumWire.SyncCombatHud(player, run);
-                if (removedAff is not null && rRow is { } rr4) await SanctumWire.SendRemoveEffect(player, rr4, removedAff.Row, showToast: true);
                 break;
 
             case SanctumTables.RewardMerchant:
@@ -2587,13 +2586,10 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         return pick is not null && run.AddEffect(pick.Row) ? pick : null;
     }
 
-    static SanctumTables.PersistentEffectInfo? RemoveRandomAffliction(SanctumRun run, Random rng)
+    static void RemoveRandomAffliction(SanctumRun run, Random rng)
     {
         var affs = run.ActiveEffects().Where(e => e.IsAffliction).ToArray();
-        if (affs.Length == 0) return null;
-        var chosen = affs[rng.Next(affs.Length)];
-        run.RemoveEffect(chosen.Row);
-        return chosen;
+        if (affs.Length != 0) run.ConsumeEffect(affs[rng.Next(affs.Length)].Id);
     }
 
     static async Task DropRolledRelic(Player player, (int X, int Y) at, int areaLevel, Random rng, string log)
