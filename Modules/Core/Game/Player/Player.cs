@@ -1378,7 +1378,8 @@ public static partial class Game
             if (bloodRage > 0)
                 physicalRate -= bloodRage * Math.Clamp(PlayerDamageReduction(player, stats).Physical,
                     0, DamageModel.DamageReductionCap) / 100d;
-            physicalTrapCarry += physicalRate * GuardDamageOverTime(player, DamageType.Physical).Seconds(recoveryFrom, now) * trapTakenFactor;
+            physicalTrapCarry += physicalRate * GuardDamageOverTime(player, DamageType.Physical).Seconds(recoveryFrom, now)
+                * trapTakenFactor * MonsterPrideTakenFactorLocked(player, now);
         }
         int physicalWhole = (int)Math.Truncate(physicalTrapCarry); physicalTrapCarry -= physicalWhole;
         if (physicalWhole > 0)
