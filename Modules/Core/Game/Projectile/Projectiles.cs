@@ -1147,7 +1147,9 @@ public static partial class Game
                         || pEntity.Use.TargetPierce?.Invoke(contact.Target) == true);
                 bool chainedFrom = !pEntity.Profile.CannotChain && !pEntity.Profile.StopOnEnemy
                     && pEntity.ChainsRemaining > 0 && !piercing;
-                bool nearbyTarget = pEntity.Distance <= TargetStateModifiers.NearbyProjectileCells;
+                var emitter = Actor(pEntity.Use.Emitter, contact.At)?.Position(contact.At) ?? pEntity.Use.Origin;
+                bool nearbyTarget = (Vector(target.Walk.Position(at)) - emitter).Length
+                    <= TargetStateModifiers.NearbyProjectileCells;
                 var tsSnapshot = TargetStateSnapshotLocked(Player, contact.Target.Id, target, at, blinded: targetBlinded, nearby: nearbyTarget);
                 var tsContext = new TargetStateContext(
                     Spell: !tsSource.Attack && !tsSource.Secondary,
@@ -1401,7 +1403,7 @@ public static partial class Game
                     if (ownHit && !immune) SoulEaterWeaponKill(Player, target, shot.WeaponLocal, at);
                 }
             }
-            if (ownHit && shot.WeaponAttack && Player.TinctureEffects.AnyEffective)
+            if (ownHit && !immune && shot.WeaponAttack && Player.TinctureEffects.AnyEffective)
                 TinctureOnWeaponHitLocked(Player, player, target, lifeBefore, at, contact.Projectile.ReactionRandomSource);
             if (shot.ActualCaster is null && hit.Value.Life == 0) DevourOnKill(Player, target, shot.SkillStats);
             if (shot.MirageSource is not null && target.Hostile && contact.Projectile.Use.Emitter.Id == Player.Id)
