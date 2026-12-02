@@ -127,7 +127,7 @@ public sealed class MonsterIgnites
     // spreading ignite puts on this one, set again every AI tick (<see cref="Proliferated"/>).
     readonly record struct Ignite(double From, double Until, double DamagePerSecond, bool Aggravated = false, int Spread = 0,
         bool Proliferated = false, int DamageTakenPct = 0, ulong? Source = null, int ConcurrentLimit = 1, long Id = 0,
-        KillLootSupport Loot = default, Player? SpreadOwner = null);
+        KillLootSupport Loot = default, Player? SpreadOwner = null, bool Malediction = false);
     public readonly record struct SpreadingIgnite(double DamagePerSecond, double Until, int Radius, KillLootSupport Loot,
         int DamageTakenPct, Player? Owner);
     readonly List<Ignite> active = [];
@@ -247,6 +247,18 @@ public sealed class MonsterIgnites
             active[i] = active[i] with { Until = RecipientEffectTime.RetimedDeadline(active[i].Until, now, expiryRate, rate) };
         expiryRate = rate;
     }
+    public void SetLastMalediction()
+    {
+        if (active.Count > 0) active[^1] = active[^1] with { Malediction = true };
+    }
+
+    public bool Maledicted(double now)
+    {
+        foreach (var ignite in active)
+            if (ignite.Malediction && ignite.From <= now && now < ignite.Until) return true;
+        return false;
+    }
+
     public double RemainingBase(double now) => Math.Max(0, Until - now) * expiryRate;
 
     /// <summary>Discards uncommitted damage without removing or extending the timed instances.</summary>
