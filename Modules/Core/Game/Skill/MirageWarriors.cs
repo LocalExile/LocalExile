@@ -661,6 +661,22 @@ public static partial class Game
 
             var admittedGem = SupportedSkill(player, skillId);
             if (admittedGem.Effect != gem.Effect) return;
+            SupportedGem? wildStrikeFollowup = null;
+            DamageType? wildStrikeElement = null;
+            if (IsWildStrike(gem.Effect))
+            {
+                wildStrikeElement = SelectWildStrikeElement(player, gem.Effect, playerStats, mirage: true);
+                if (wildStrikeElement is not { } selectedElement) return;
+                wildStrikeFollowup = WildStrikeDamageSource(admittedGem, selectedElement, followup: true);
+                admittedGem = WildStrikeDamageSource(admittedGem, selectedElement, followup: false);
+            }
+            bool elementalHit = admittedGem.Stats.GetValueOrDefault(Stat.ElementalHitNoDamageOfUnchosenElementalType) != 0;
+            int element = -1;
+            if (elementalHit)
+            {
+                if (MirageElementalHit(player, admittedGem, playerStats, out element) is not { } selected) return;
+                admittedGem = selected;
+            }
             var skillStats = admittedGem.Stats;
             var weapon = WeaponFor(player);
             var local = weapon.LocalSources;
@@ -706,7 +722,11 @@ public static partial class Game
             }
 
             // Projectile component for hybrid melee skills (Lightning Strike, Molten Strike, Frost Blades, Volcanic Fissure, etc.).
-            bool hasProjectiles = UsesProjectileRuntime(gem.Effect) && ResolveProjectileDefinition(gem.Effect) is not null;
+            bool hasProjectiles = wildStrikeFollowup is not null
+                || (UsesProjectileRuntime(gem.Effect) && ResolveProjectileDefinition(gem.Effect) is not null);
+            bool frostBlades = IsFrostBlades(gem.Effect);
+            ProjectileStrikeContact? frostContact = null;
+            ProjectileStrikeContact? wildStrikeContact = null;
             uint meleeExcludedId = 0;
 
             // Resolve melee strike / area hit.
@@ -903,9 +923,11 @@ public static partial class Game
             }
 
             // Release linked projectiles (e.g. Lightning Strike bolts, Molten Strike balls, Frost Blades, Volcanic Fissure).
-            if (hasProjectiles && session.Active)
+            if (hasProjectiles && session.Active && (!frostBlades || frostContact is not null)
+                && (wildStrikeFollowup is null || wildStrikeContact is not null))
             {
-                var use = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, from: warriorPos);
+                var use = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, from: warriorPos,
+                    capturedSkill: wildStrikeFollowup);
                 var shot = (ProjectileOffense)use.Payload!;
                 ProjectileActorKey? excluded = meleeExcludedId != 0 && player.Area.Monsters.TryGetValue(meleeExcludedId, out var exM)
                     ? session.ActorKey(meleeExcludedId, exM) : null;
