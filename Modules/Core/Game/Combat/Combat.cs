@@ -6271,7 +6271,7 @@ public static partial class Game
     public static async Task<bool> HitMonster(Player player, uint id, SpawnedMonster m,
         int damage, string by, bool log = true, bool melee = false, ushort sequence = 0, int? actionToken = null,
         CooldownUseTicket? cooldownUse = null, Action? accepted = null, Func<int>? damageAtContact = null,
-        List<(uint Id, SpawnedMonster M)>? deaths = null)
+        List<(uint Id, SpawnedMonster M)>? deaths = null, bool playerSource = true)
     {
         MonsterHit? hit;
         using (ProjectileMutation(player))
@@ -6280,7 +6280,7 @@ public static partial class Game
             if (cooldownUse is not null ? !cooldownUse.Current(player) : actionToken is int token && !PlayerActionCurrent(player, token)) return false;
             if (m.Dead || m.Life == 0 || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m)) return false;
             if (damageAtContact is not null) damage = damageAtContact();
-            hit = HitUnlessBlockedLocked(player, m, damage);
+            hit = HitUnlessBlockedLocked(player, m, damage, playerSource);
             if (hit is { StageStarts: true } staged)
             {
                 CommitBossStage(player, id, m, ProjectileWorldTime(player));
@@ -6449,7 +6449,7 @@ public static partial class Game
         bool? rampageSource, IReadOnlyDictionary<uint, int>? playerStats, (int X, int Y)? allyAt,
         Cull cull, IReadOnlyDictionary<uint, int>? cullPlayer, int chaosDamage, ImpaleContact? impale = null,
         bool bypassesShell = false, bool ignoresProximityShield = false, bool? ownHit = null, bool hitContact = true,
-        Player? reapHitOwner = null, bool critical = false)
+        Player? reapHitOwner = null, bool critical = false, bool playerSource = true)
     {
         if (m.Dead || m.Life == 0) return null;
         // The Divine shrine's aura: a monster wearing base_cannot_be_damaged (MonsterAuraEffect puts it in the monster's
@@ -6467,6 +6467,16 @@ public static partial class Game
             var impaleResult = ApplyImpaleContact(m, damage, contact.Physical, contact.At, hitNow, contact.Rules, contact.Random);
             damage = impaleResult.Damage;
             if (impaleResult.Applied || m.Impale.Stacks != beforeImpales) NotifyMonsterImpaleChanged(player, m);
+        }
+        if (playerSource)
+        {
+            int taken = m.Effects[Stat.BlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal];
+            if (taken != 0)
+            {
+                long multiplier = Math.Max(0, 100L + taken);
+                damage = ActorScale.Saturate(damage * multiplier / 100);
+                chaosDamage = ActorScale.Saturate(chaosDamage * multiplier / 100);
+            }
         }
         int afterShell = AbsorbSomaticShell(m, damage, ref chaosDamage, hitNow, bypassesShell);
         int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, hitNow);

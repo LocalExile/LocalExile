@@ -765,7 +765,7 @@ public static class BlightTowers
         // Mitigate through the monster's matching resistance and increased damage taken (Scorch, Smothering, Shock, Malediction, Stone Gaze, Glacial Cage).
         var (mitigated, _, _) = MonsterHitDamage(m, DamagePacket.Of(damageType, damage, damage), critical: false, attack: false, now, default);
         if (mitigated <= 0) return;
-        await HitMonster(player, id, m, mitigated, source, log: false);
+        await HitMonster(player, id, m, mitigated, source, log: false, playerSource: false);
     }
 
     static async Task StepBurningGrounds(Player player, Defence d,

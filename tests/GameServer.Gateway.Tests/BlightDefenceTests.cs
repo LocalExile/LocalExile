@@ -294,8 +294,12 @@ public sealed class BlightDefenceTests
         Assert.Equal(Phase.Won, d.Phase);
         Assert.Equal(1, d.PumpStates[5]);
 
-        // Fungal Horizons granted Blightreach to the instance; Templar Ingenuity spawned a salvaged Rank-4 tower chest!
-        Assert.True(BlightEncounter.HasBlightreach(area.Instance));
+        // Fungal Horizons granted timed Blightreach to both members.
+        foreach (var member in new[] { area.A, area.B })
+        {
+            Assert.True(BlightEncounter.HasBlightreach(member));
+            Assert.Equal((uint?)Buff.Seconds(60), member.Area.Buffs.Get(member.Id, BlightTowers.BlightreachBuffRow, member.Id)?.U68);
+        }
         var salvaged = Assert.Single(d.Chests.Values, c => c.IsSalvagedTower);
         Assert.Equal(4, salvaged.SalvagedRank);
         Assert.Equal("Metadata/Chests/BlightTowerChestRank4", salvaged.ChestType);
@@ -448,7 +452,6 @@ sealed class BlightArea : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        BlightEncounter.ClearBlightreach();
         BlightTowers.ClearAllImbuements();
         BlightSpores.ClearAll();
         Program.InGame.TryRemove(A, out _);
