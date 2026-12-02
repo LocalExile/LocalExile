@@ -246,6 +246,8 @@ public static partial class Game
         }
         if (stats.GetValueOrDefault(Stat.RemoveBleedOnFlaskUse) != 0)
             player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
+        if (stats.GetValueOrDefault(Stat.RemoveShockOnFlaskUse) != 0)
+            player.ElementalAilments.RemoveOrProtectShock(now, 0);
         if (stats.GetValueOrDefault(Stat.RemoveIgniteAndBurningOnFlaskUse) != 0)
         {
             player.ElementalAilments.RemoveOrProtectIgnite(now, 0);

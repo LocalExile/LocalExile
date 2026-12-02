@@ -73,6 +73,7 @@ public static partial class Game
             FlaskToLinkedTargetsLocked(player, flask.Item, local, utility, Get);
             QueueMapFlaskMeteor(player, now);
             TriggerTauntingContraptionOnFlaskUseLocked(player, now);
+            ApplyPaidLionFlaskLocked(player, local, character, now);
             TryRestoreBrokenWard(player, now, Get(Stat.WardPctChanceToRestoreOnFlaskUse), AreaRng(player));
             if (Get(Stat.CannotBeAffectedByFlasks) == 0) ProtectFlaskMovementDebuffsLocked(player, local, now);
             RemoveFlaskMovementDebuffsLocked(player, Get(Stat.RemoveMaimAndHinderOnFlaskUse));
@@ -142,6 +143,33 @@ public static partial class Game
             await EnemyDebuffsTick(player, AreaTime(player));
         }
         return true;
+    }
+
+    const int LionFlaskUseRadius = 30;
+
+    static IEnumerable<SpawnedMonster> NearbyFlaskEnemies(Player player, (int X, int Y) at, int radius, double now)
+    {
+        foreach (var (_, enemy) in player.Area.MonstersNear(at, radius))
+            if (enemy is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, EntranceGrace: false, WorldHidden: false }
+                && Dist(enemy.Walk.Position(now), at) <= radius)
+                yield return enemy;
+    }
+
+    static void ApplyPaidLionFlaskLocked(Player player, IReadOnlyDictionary<uint, int> local,
+        IReadOnlyDictionary<uint, int> character, double now)
+    {
+        int chance = local.GetValueOrDefault(Stat.LocalFlaskUseCausesMonsterFleeChancePct);
+        bool knockback = local.GetValueOrDefault(Stat.LocalFlaskUseCausesAreaKnockback) != 0;
+        if (chance <= 0 && !knockback) return;
+        var from = player.Walk.Position(now);
+        var random = AreaRng(player);
+        foreach (var enemy in NearbyFlaskEnemies(player, from, LionFlaskUseRadius, now).ToArray())
+        {
+            if (knockback)
+                KnockbackOnHitLocked(player, enemy, character, null, now, random, origin: from, guaranteed: true, nativeHit: false);
+            if (!enemy.Asleep && !enemy.StageRunning && !enemy.Scripted)
+                TryFleeFromHitLocked(player, enemy, from, chance, now);
+        }
     }
 
     /// <summary>What one use of a utility flask applies, from the character's stats <paramref name="get"/>: the effect's
