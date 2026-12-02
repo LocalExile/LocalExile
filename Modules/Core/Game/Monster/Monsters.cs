@@ -2453,7 +2453,13 @@ public static partial class Game
         // native Melee action is established here; off-hand selection likewise needs its own clip metadata.
         if (catalog.ActionName(attack.SkillId) != "Melee") return false;
         double period = MonsterSwingSeconds(player, m, now);
-        if (MonsterMeleeContactSeconds(catalog.MeleeClock(variety.Id, sequence), variety.SlowAnimationsGoToIdle, period)
+        var clip = catalog.MeleeClock(variety.Id, sequence);
+        // Replace the variety's base attack duration with this clip's base duration. Keep the speed modifiers
+        // already included in period; virtual action speed is applied separately by the clock below.
+        if (clip is { LengthMs: > 0 } && variety.AttackMs > 0 && !attack.Scripted && attack.Effect is int effect
+            && NativeMonsterStat(NativeMonsterSkillStats(catalog, effect, m.Level), Stat.ActionAttackOrCastTimeUsesAnimationLength) != 0)
+            period *= clip.LengthMs / (double)variety.AttackMs;
+        if (MonsterMeleeContactSeconds(clip, variety.SlowAnimationsGoToIdle, period)
             is not { } contact) return false;
         // Native body +0x1f8 changes when virtual_action_speed_+% is published, independently of the clip's raw
         // speed. Use the same rounded stat, rather than folding an unrounded action factor into the clip duration.
