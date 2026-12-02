@@ -13,7 +13,8 @@ public static partial class Game
         int DoNotConsumeHitChance = 0,
         int AdditionalImpaleChance = 0,
         int IgnorePhysReductionChance = 0,
-        int OverwhelmPhysReductionPct = 0)
+        int OverwhelmPhysReductionPct = 0,
+        int MatureEffectPercent = 0)
     {
         public static implicit operator ImpaleRules(ImpaleStats.Settings baseSettings) => new(baseSettings);
     }
@@ -105,7 +106,7 @@ public static partial class Game
             applications++;
         return recipient.Impale.TryInflict(physical, at, effect, rules.Base.Hits, rules.Base.Duration,
             applications, rules.Base.ReapplicationDelay, random, recipient.Effects[Stat.AvoidImpalePct],
-            rules.IgnorePhysReductionChance, rules.OverwhelmPhysReductionPct);
+            rules.IgnorePhysReductionChance, rules.OverwhelmPhysReductionPct, rules.MatureEffectPercent);
     }
 
     static (int Damage, double Reflected, bool Applied) ApplyImpaleContact(SpawnedMonster target, int directDamage,
@@ -154,7 +155,8 @@ public static partial class Game
             DoNotConsumeHitChance: (int)Math.Clamp(doNotConsume, 0, 100),
             AdditionalImpaleChance: (int)Math.Clamp(Get(Stat.ChanceToInflictAdditionalImpalePct), 0, 100),
             IgnorePhysReductionChance: (int)Math.Clamp(Get(Stat.ImpaleHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance), 0, 100),
-            OverwhelmPhysReductionPct: (int)Math.Clamp(Get(Stat.ImpalePhysReductionPctPenalty), 0, 100));
+            OverwhelmPhysReductionPct: (int)Math.Clamp(Get(Stat.ImpalePhysReductionPctPenalty), 0, 100),
+            MatureEffectPercent: ActorScale.Saturate(Get(Stat.ImpaleEffectPlusPctForImpalesPast1000Millisecond)));
     }
 
     static ImpaleStats.Settings WithRingImpaleDuration(ImpaleStats.Settings settings, IReadOnlyDictionary<uint, int> stats) =>
@@ -184,7 +186,7 @@ public static partial class Game
     {
         if (chance <= 0 || killed.Impale.Stacks == 0) return;
         killed.Impale.Expire(now);
-        double stored = killed.Impale.Bonus;
+        double stored = killed.Impale.BonusAt(now);
         if (stored <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) return;
 
         // The killing contact has settled. This is the reflected damage of the active impales, including one

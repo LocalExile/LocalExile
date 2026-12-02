@@ -251,7 +251,7 @@ public static partial class Game
     const uint FleshZone = 0x10000, BlindZone = 0x10001, AegisBlindZone = 0x10002, DoryaniZone = 0x10003, CurseZone = 0x20000;
     const uint NearbyChillZone = 0x10004, NearbyFireExposureZone = 0x10005, NearbyColdExposureZone = 0x10006,
         NearbyLightningExposureZone = 0x10007, RamakoZone = 0x10008, SettlingAshZone = 0x10009, ChampionTauntZone = 0x1000A,
-        FortifyTakenZone = 0x1000B, OriginalSinZone = 0x1000C, PresenceZone = 0x1000D;
+        FortifyTakenZone = 0x1000B, OriginalSinZone = 0x1000C, PresenceZone = 0x1000D, MaddeningPresenceZone = 0x1000E;
     static readonly uint[] NearbyExposureZones = [NearbyFireExposureZone, NearbyColdExposureZone, NearbyLightningExposureZone];
     const int OriginalSinAuraTemplate = 280, OriginalSinAuraRadius = 60;
     const string OriginalSinZeroChaosResistance = "original_sin_zero_chaos_resistance";
@@ -637,6 +637,7 @@ public static partial class Game
                 new(ReachesHostileMonsters(player, body: false), Changed: id => MonsterDebuffsChanged(player, id.Value)));
         steps.HadSurveillanceTotems = surveillance.Length > 0;
         bool zeroChaosResistance = cursing && playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemyNoChaosDamageResistance) != 0;
+        bool maddening = MaddeningPresenceActive(player, now);
         // Who each aura reaches follows the walkers' moves; entering or leaving one steps that monster.
         SyncZones(player, player.Id, EnemyAuraZones, !alive ? []
             : [.. auras.Select(a => ((uint)a.Definition, a.Radius, here)),
@@ -648,6 +649,7 @@ public static partial class Game
                 .. settlingAsh ? [(SettlingAshZone, SettlingAshRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. championTauntRadius > 0 ? [(ChampionTauntZone, championTauntRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. trackPresence ? [(PresenceZone, PresenceRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
+                .. maddening ? [(MaddeningPresenceZone, MaddeningPresenceRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. blindRadius is int blindAt and > 0 ? [(BlindZone, blindAt, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. aegisReach > 0 ? [(AegisBlindZone, aegisReach, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. nearbyExposures.Fire < 0 ? [(NearbyFireExposureZone, 30, here)] : Array.Empty<(uint, int, (int, int))>(),
@@ -660,7 +662,7 @@ public static partial class Game
         int perAilmentType = StatOf(playerStats, Stat.AilmentTypesApplyDamageTakenPlusPct);
         var hash = new HashCode();
         hash.Add(alive); hash.Add(InTown(player)); hash.Add(player.EnemyDebuffs.TauntedDamageTakenPct); hash.Add(perAilmentType);
-        hash.Add(trackPresence);
+        hash.Add(trackPresence); hash.Add(maddening);
         foreach (var a in auras)
         {
             hash.Add(a.Definition); hash.Add(a.Radius); hash.Add(a.Template);
@@ -931,7 +933,7 @@ public static partial class Game
         ushort? prideBuff = living && scope.PrideBuff.HasValue && In(AuraCatalog.PrideBuffRow) ? scope.PrideBuff : null;
         int flesh = living && scope.FleshPhysical > 0 && In(FleshZone) ? scope.FleshPhysical : 0;
         StepPhysicalEnemyAuras(m, player, now, prideBuff, scope.PrideValues, flesh, scope.FleshRadius);
-        double wake = StepMalignantMadnessLocked(player, m, scope.Curses, now, living);
+        double wake = StepMalignantMadnessLocked(player, m, scope.Curses, now, living, living && In(MaddeningPresenceZone));
         // Doryani's Prototype: the monsters in its zone keep his lightning resistance until they leave it, he dies or
         // takes the chest off (a hash change re-steps everyone). Offset keeps 0% distinct from SetSourceValue's removal.
         m.SetSourceValue(player.Id, LightningResistEqualsYours,

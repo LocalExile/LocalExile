@@ -297,8 +297,14 @@ public static partial class Game
         if (player.PlayerLife > 0 && !player.IncomingAilments.Idle)
         {
             int fromBlinded = Get(FromBlindedDamageTakenStat);
-            Func<uint, double, double>? sourceFactor = fromBlinded == 0 ? null
-                : (source, at) => Blinded(player, source, at) ? Math.Max(0, 1 + fromBlinded / 100d) : 1;
+            int focalPoint = Get(Stat.DamageTakenPlusPctFinalFromEnemiesNearMarkedEnemy);
+            Func<uint, double, double>? sourceFactor = fromBlinded == 0 && focalPoint == 0 ? null : SourceFactor;
+            double SourceFactor(uint source, double at)
+            {
+                if (!player.Area.Monsters.TryGetValue(source, out var attacker)) return 1;
+                double blindFactor = fromBlinded != 0 && Blinded(player, source, at) ? DamageFactor(fromBlinded) : 1;
+                return focalPoint == 0 ? blindFactor : blindFactor * FocalPointTakenFactor(player, attacker, at, Get);
+            }
             var physical = DamageType.Physical;
             var chaos = DamageType.Chaos;
             int bleedRes = Resistance(player, physical), bleedMaxRes = MaxResistance(player, physical);
