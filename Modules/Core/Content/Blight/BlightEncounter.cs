@@ -1400,7 +1400,7 @@ public sealed class BlightEncounter
         if (inst is null) return;
 
         // Fungal Horizons uses the same timed buff on the looting player that the client displays.
-        if (HasBlightreach(player))
+        if (PlayerHasBlightreach(player))
         {
             var stats = AreaStats(player);
             int convPct = stats.GetValueOrDefault(Stat.MapDropChanceToConvertToBlightMapPct);
@@ -1587,6 +1587,18 @@ public sealed class BlightEncounter
         }
     }
 
-    public static bool HasBlightreach(Player player) =>
+    public static bool PlayerHasBlightreach(Player player) =>
         player.Area.Buffs.Has(player.Id, BlightTowers.BlightreachBuffRow, player.Id);
+
+    /// <summary>Whether a current member of the instance has the timed Blightreach buff.</summary>
+    public static bool HasBlightreach(InstanceState? instance) =>
+        instance is not null && instance.PlayersExcept(0).Any(player =>
+            ReferenceEquals(player.Instance, instance) && PlayerHasBlightreach(player));
+
+    /// <summary>Clears Blightreach from connected players.</summary>
+    public static void ClearBlightreach()
+    {
+        foreach (var player in InGame.Keys)
+            player.Area.Buffs.Clear(player.Id, BlightTowers.BlightreachBuffRow, player.Id);
+    }
 }

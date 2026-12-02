@@ -222,9 +222,10 @@ public static partial class Game
         var league = LeagueFor(player);
         var ctx = context ?? DropContext.MapCurrency(rarity, areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
         var area = MapRunOf(player)?.Area;
-        ItemDrops.Drop? RollCard() => area?.SecondaryDivinationCardArea is { } second
-            ? drops.Card(rng, monsterLevel, area.DivinationCardArea ?? area.Id, area.Tier, weights, ctx, second)
-            : drops.Card(rng, monsterLevel, weights, ctx);
+        ItemDrops.Drop? RollCard() => area is null
+            ? drops.Card(rng, monsterLevel, weights, ctx)
+            : drops.Card(rng, monsterLevel, area.DivinationCardArea ?? area.Id, area.Tier, weights, ctx,
+                area.SecondaryDivinationCardArea);
         if (rarity == MonsterRarity.Magic && mods.PacksDropCards > 0 && RollCard() is { } packCard)
             yield return packCard;
         double card = MapDropFactor(mods, Stat.MapDivinationCardDropChancePlusPct, Stat.MapDivinationCardDropChancePlusPctFinalFromQuality,
