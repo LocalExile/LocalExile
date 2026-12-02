@@ -1557,8 +1557,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
                 if (member.PlayerLife == 0 || member.Closed || member.LeavingArea) continue;
                 var state = new Defeat();
                 if (!_defeated.TryAdd(member, state)) continue;
-                member.Area.Buffs.Set(member.Id, new Buff(FailureBuff, member.Id));
-                InvalidatePlayerStatSources(member);
+                ProtectFailedPlayer(member);
                 eligible.Add((member, state));
             }
             await Task.WhenAll(eligible.Select(m => SendFailedRun(m.Player, m.State, run,
@@ -1625,6 +1624,12 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     const ushort FailureBuff = 2119;
     public bool IsDefeated(Player player) => player.Area.Buffs.Has(player.Id, FailureBuff, player.Id);
 
+    static void ProtectFailedPlayer(Player player)
+    {
+        player.Area.Buffs.Set(player.Id, new Buff(FailureBuff, player.Id));
+        InvalidatePlayerStatSources(player);
+    }
+
     async Task RestoreFailedPanel(Player player)
     {
         var state = new Defeat();
@@ -1666,6 +1671,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             {
                 _defeated.TryRemove(player, out _);
                 if (result.Ok) player.Area.Buffs.Clear(player.Id, FailureBuff, player.Id);
+                else if (!player.Closed) ProtectFailedPlayer(player); // transfer preparation can clear the old area's buffs
             },
         }, "leave the failed Sanctum");
         return true;
