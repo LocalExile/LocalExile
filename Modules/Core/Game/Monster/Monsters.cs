@@ -3565,7 +3565,7 @@ public static partial class Game
         bool hadEnergyShield = player.EnergyShield.Current > 0;
         long lifeBefore = player.PlayerLife;
         int lifeDamage = DamagePlayerHitFrom(player, physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage), chaosDamage,
-            now, stats, ailmentTaken, attacker: id, enemyHit: m.Hostile);
+            now, stats, ailmentTaken, attacker: id, enemyHit: m.Hostile, reportHit: GameEvents.MonsterHitTaken.Any, out var report);
         player.PlayerLife = (uint)Math.Max(0, lifeBefore - lifeDamage);
         // Culling Strike from the monster: map_kill_enemy_on_hit_if_under_20%_life ("Monsters Kill things with 20% or
         // lower Life on Hit", MapModApply) kills a player the hit leaves at 20% of maximum Life or lower.
@@ -3615,7 +3615,8 @@ public static partial class Game
             projectile: projectile, attack: attackHit, attacker: m, fireDamage: Math.Clamp(fireDamage, 0, Math.Max(0, damage)));
         BarkskinOnEnemyHitLocked(player, attackHit, spellHit, now, stats);
         GameEvents.RunMonsterHitPlayer(player, id, m, now);
-        GameEvents.RunMonsterHitTaken(new(player, id, m, shifted, ailmentTaken, damage, blocked, now));
+        if (report.Taken is { } hitTaken)
+            GameEvents.RunMonsterHitTaken(new(player, id, m, shifted, hitTaken, report.Damage, blocked, now));
         if (suppressed && m.Hostile && !m.Dead && m.Life > 0
             && StatOf(Stat.DebilitateEnemiesForXMillisecondsWhenSuppressingTheirSpell) is > 0 and var debilitateMs)
             ApplyDebilitateLocked(player, id, m, now, debilitateMs / 1000d);

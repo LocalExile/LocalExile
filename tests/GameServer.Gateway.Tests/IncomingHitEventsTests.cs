@@ -177,6 +177,37 @@ public sealed class IncomingHitEventsTests
         }
     }
 
+    [Fact]
+    public void Monster_hit_event_reports_mitigation_and_actual_pool_loss_for_direct_and_essence_hits()
+    {
+        using var battle = new ArrowRainAndMirageTests.Battle("Fireball");
+        var player = battle.Player;
+        var hitEvents = new List<MonsterHitTaken>();
+        using var subscription = GameEvents.MonsterHitTaken.Add("Game", hitEvents.Add);
+        double now = Game.AreaTime(player);
+        Assert.True(Game.FortificationOf(player).State.GrantExplicitStacks(now, 20));
+        player.Ward.SetMaximum(100);
+        var attack = new MonsterAttack(0, 1, 10, DamagePacket.Of(DamageType.Physical, 100, 100)) { Secondary = true };
+        Assert.NotNull(Game.CommitMonsterHitLocked(player, 200, battle.Enemy, attack, now, (100, 100), (100, 100), false));
+        var warded = Assert.Single(hitEvents);
+        Assert.Same(battle.Enemy, warded.Attacker);
+        Assert.Equal(200u, warded.AttackerId);
+        Assert.Equal(100, warded.Incoming[DamageType.Physical].Min);
+        Assert.Equal(80, warded.Taken[DamageType.Physical].Min);
+        Assert.Equal(0, warded.Damage);
+
+        player.EnergyShield.SetMaximum(30, refill: true);
+        uint before = player.PlayerLife;
+        Assert.True(Game.TrySyntheticEnemyHit(player, DamageType.Physical, 100, block: false, spell: true, suppress: false,
+            out _, battle.Enemy));
+        Assert.Equal(2, hitEvents.Count);
+        Assert.Same(battle.Enemy, hitEvents[1].Attacker);
+        Assert.Equal(80, hitEvents[1].Taken[DamageType.Physical].Min);
+        Assert.Equal(80, hitEvents[1].Damage);
+        Assert.Equal(50u, before - player.PlayerLife);
+        Assert.Equal(0u, player.EnergyShield.Current);
+    }
+
     static void VerifySocketedSpellOnBlock()
     {
         using var battle = new ArrowRainAndMirageTests.Battle("Fireball");

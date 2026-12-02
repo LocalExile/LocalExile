@@ -10,8 +10,8 @@ public sealed record MonsterInfo(string VarietyId, string Name, int Level, GameS
 }
 
 /// <summary>A monster hit applied to a player (<see cref="GameEvents.MonsterHitTaken"/>): <paramref name="Incoming"/> per type
-/// after conversion and before avoidance and mitigation, <paramref name="Taken"/> per type after mitigation, and
-/// <paramref name="Damage"/> the final total to life and energy shield.</summary>
+/// after conversion and before avoidance and mitigation, <paramref name="Taken"/> after mitigation and before absorption
+/// or redirection, and <paramref name="Damage"/> the total life and energy shield lost to the hit.</summary>
 public sealed record MonsterHitTaken(Player Player, uint AttackerId, SpawnedMonster Attacker, GameServer.Core.World.DamagePacket Incoming,
     GameServer.Core.World.DamagePacket Taken, int Damage, bool Blocked, double Now);
 

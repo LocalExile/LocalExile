@@ -36,7 +36,8 @@ public static partial class MapEssences
         {
             if (player.Immune || InGracePeriod(player)) continue;
             int amount = (int)Math.Clamp(damage.Roll(Random.Shared).MinTotal, 0, int.MaxValue);
-            if (amount > 0 && TrySyntheticEnemyHit(player, DamageType.Cold, amount, block: true, spell: true, suppress: true, out _))
+            if (amount > 0 && TrySyntheticEnemyHit(player, DamageType.Cold, amount, block: true, spell: true, suppress: true,
+                out _, monster))
             {
                 await SendWorldRecord(player, player.Id,
                     InstanceProtocol.LifeUpdate(player.Id, player.PlayerLife, player.PlayerReservedLife), "essence frost bomb");
