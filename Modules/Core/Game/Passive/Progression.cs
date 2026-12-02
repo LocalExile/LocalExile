@@ -371,6 +371,7 @@ public static partial class Game
             ? ActorScale.Saturate((long)sources.GetValueOrDefault(k) + mapBuffTime)
             : sources.GetValueOrDefault(k);
         FortificationOf(player).SetExpiryRate(now, RecipientEffectTime.Rate(1, Get));
+        if (player.SupportGems.SetArcaneSurgeExpiryRate(now, RecipientEffectTime.Rate(13, Get))) PresentStats(player);
         player.UtilityFlaskEffects.SetExpiryRate(now, RecipientEffectTime.Rate(16, Get));
         player.ElementalAilments.SetExpiryRate(now, RecipientEffectTime.Rate(2, Get));
         MadnessExpiryRateLocked(player, AreaTime(player), RecipientEffectTime.Rate(2, Get));
