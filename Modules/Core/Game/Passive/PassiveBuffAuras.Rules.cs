@@ -31,10 +31,9 @@ public static partial class Game
     // player at contact (an applied aura's base_physical_damage_%_to_convert_to_fire or Reliquarian Kaom's Binding's
     // base_from_enemy_physical_damage_%_to_convert_to_fire), by the player's own conversion rules
     // (DamageStats.Conversion); null when none applies. Shaper of Flames' "Enemies Ignited by you have 40% of Physical
-    // Damage converted to Fire Damage" joins it while the monster burns with the player's ignite (<paramref name="stat"/>:
-    // the player's merged stats). Call in the area's frame.
-    public static DamageConversion? EnemyAuraConversionLocked(Player player, SpawnedMonster m, (int X, int Y) playerAt, double now,
-        Func<uint, int>? stat = null)
+    // Damage converted to Fire Damage" joins it while the monster still carries an ignite from that source.
+    // Call in the area's frame.
+    public static DamageConversion? EnemyAuraConversionLocked(Player player, SpawnedMonster m, (int X, int Y) playerAt, double now)
     {
         if (!m.Hostile || player.PlayerLife == 0) return null;
         var at = m.Walk.Position(now);
@@ -47,12 +46,9 @@ public static partial class Game
                         ? Stat.BasePhysicalDamagePctToConvertToFire : key;
                     stats[target] = stats.GetValueOrDefault(target) + value;
                 }
-        int ignited = stat?.Invoke(Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire) ?? 0;
-        if (ignited > 0 && m.Ignites.Burning && Stat.BasePhysicalDamagePctToConvertToFire is var fireKey)
-        {
-            stats[fireKey] = stats.GetValueOrDefault(fireKey) + ignited;
-            Console.WriteLine($"[gateway] monster ({m.Label}) is ignited: {ignited}% of its physical damage converts to fire");
-        }
+        int ignited = m.Ignites.ActivePhysicalConversion(now);
+        if (ignited > 0)
+            stats[Stat.BasePhysicalDamagePctToConvertToFire] = stats.GetValueOrDefault(Stat.BasePhysicalDamagePctToConvertToFire) + ignited;
         var conversion = DamageStats.Conversion(stats, Stats, attack: true);
         return conversion.IsEmpty ? null : conversion;
     }

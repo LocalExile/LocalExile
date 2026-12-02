@@ -828,7 +828,7 @@ public static partial class Game
                 player.RecentEvents.Record(StatConditions.FrozeEnemy, now);
                 if (m.Hostile)
                 {
-                    ApplyPolaricFrostOnFreezeLocked(player, m, now);
+                    if (owned && playerAilmentOwned) ApplyPolaricFrostOnFreezeLocked(player, m, now);
                     GainFromAttackAilmentLocked(player, attackGains.FreezeEndurance,
                         ChargeType.Endurance, EnduranceOnAttackFreeze);
                 }

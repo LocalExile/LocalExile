@@ -41,14 +41,16 @@ public class ShaperOfFlamesTests
         var player = new Player(new(1, "shaper", 300, 300, 100, 100, null, []), 1, 1) { PlayerLife = 300 };
         var m = At(100);
         player.Area.Monsters[1] = m;
-        var shaper = With(("enemies_ignited_by_you_have_physical_damage_%_converted_to_fire", 40));
-        Assert.Null(Game.EnemyAuraConversionLocked(player, m, (100, 100), .25, shaper));
+        var ally = new Player(new(2, "ally", 300, 300, 100, 100, null, []), 2, 2) { PlayerLife = 300 };
+        Assert.True(m.Ignites.Add(0, 20, 8));
+        Assert.Null(Game.EnemyAuraConversionLocked(player, m, (100, 100), .25));
 
-        Assert.True(m.Ignites.Add(0, 10, 4));
-        var conversion = Game.EnemyAuraConversionLocked(player, m, (100, 100), .25, shaper);
+        var settings = new MonsterIgnites.Settings(100, 10, 10, 10, 10, 4);
+        Assert.True(m.Ignites.TryApply(settings, false, 0, 0, false, new Random(1), 0, out _, player, physicalConversion: 40));
+        var conversion = Game.EnemyAuraConversionLocked(ally, m, (100, 100), .25);
         Assert.NotNull(conversion);
         var hit = DamagePacket.Of(DamageType.Physical, 100, 100).Convert(conversion);
         Assert.Equal((60.0, 40.0), (hit[DamageType.Physical].Min, hit[DamageType.Fire].Min));
-        Assert.Null(Game.EnemyAuraConversionLocked(player, m, (100, 100), .25, With()));
+        Assert.Null(Game.EnemyAuraConversionLocked(ally, m, (100, 100), 4.25));
     }
 }

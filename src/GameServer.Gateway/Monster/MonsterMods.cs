@@ -313,9 +313,14 @@ public sealed class MonsterModEffects
 
     /// <summary>Also applies the target's increased critical chance to the attacker's other increases.</summary>
     public int CriticalChanceWith(int basePermyriad, int increasedAgainstTarget) =>
+        (int)Math.Min(10_000, UncappedCriticalChanceWith(basePermyriad, increasedAgainstTarget));
+
+    /// <summary>Critical chance before the final cap for effects that multiply the resulting chance.</summary>
+    public long UncappedCriticalChanceWith(int basePermyriad, int increasedAgainstTarget) =>
         this[Stat.AlwaysCrit] > 0 ? 10_000
         : basePermyriad <= 0 ? 0
-        : (int)Math.Clamp(basePermyriad * Math.Max(0L, 100L + this[Stat.CriticalStrikeChancePlusPct] + increasedAgainstTarget) / 100, 0, 10_000);
+        : (long)Math.Floor(basePermyriad * Math.Max(0d,
+            100d + this[Stat.CriticalStrikeChancePlusPct] + increasedAgainstTarget) / 100);
 
     /// <summary>A monster's critical multiplier on the player: Monster.ot's 130%, less the player's
     /// base_self_critical_strike_multiplier_-% (the panel's extra_damage_taken_from_crit_+%), at least 100%.</summary>

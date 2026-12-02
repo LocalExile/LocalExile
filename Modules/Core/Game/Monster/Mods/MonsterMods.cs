@@ -148,10 +148,13 @@ public static partial class Game
         var e = m.Effects;
         // additionalCritical: the target's Brittle (PlayerBrittleCriticalChance), in hundredths as the mods' chance.
         int basePermyriad = baseCritPermyriad >= 0 ? baseCritPermyriad : MonsterBaseCritChancePermyriad;
-        int baseCrit = e.CriticalChanceWith(basePermyriad, increasedCriticalAgainstTarget);
-        int chance = ActorScale.Saturate((long)baseCrit + additionalCritical);
-        if (m.CoveredInFrostUntil > now)
-            chance = ActorScale.Saturate(chance * (100L + CoveredInFrostCriticalPct) / 100);
+        if (playerMaxLife > 0 && playerLife >= playerMaxLife)
+            increasedCriticalAgainstTarget = ActorScale.Saturate((long)increasedCriticalAgainstTarget
+                + e[Stat.CriticalStrikeChanceAgainstEnemiesOnFullLifePlusPct]);
+        long chance = m.CoveredInFrostUntil > now
+            ? (e.UncappedCriticalChanceWith(basePermyriad, increasedCriticalAgainstTarget) + additionalCritical)
+                * (100 + CoveredInFrostCriticalPct) / 100
+            : (long)e.CriticalChanceWith(basePermyriad, increasedCriticalAgainstTarget) + additionalCritical;
         critical = !cannotCrit && !(m.HasCurses && m.Curses.PreventsCritical(now))
             && (forceCritical || chance > 0 && random.Next(10_000) < chance);
         if (damageSuppressed) return DamagePacket.Empty;
@@ -180,9 +183,10 @@ public static partial class Game
         return 1 + extra * (100d - Math.Min(reduction, 100)) / 10_000d;
     }
 
-    static bool MonsterAttackCannotCrit(Player player, SpawnedMonster source, MonsterAttack attack) =>
+    static bool MonsterAttackCannotCrit(Player player, SpawnedMonster source, MonsterAttack attack, double now) =>
         VaalOversoul.CannotCrit(source, attack)
         || source.Effects[Stat.GlobalCannotCrit] != 0
+        || GarbPreventsMonsterCritical(player, source, now)
         || attack.Effect is int effect
             && NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), effect, source.Level), Stat.GlobalCannotCrit) != 0;
 
