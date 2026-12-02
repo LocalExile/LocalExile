@@ -100,7 +100,8 @@ public static class ArenaHazards
                 double factor = PlayerAilmentDamageTakenFactor(p, now, Get(global::Stat.BaseDamageTakenPlusPct)
                     + Get(global::Stat.DegenEffectPlusPct) + conditional
                     + Get(global::Stat.Of(type.ToString().ToLowerInvariant() + "_damage_taken_+%")))
-                    * PlayerFinalOverTimeTakenFactor(p, Get, p.FlaskEffects.AnyLife);
+                    * PlayerFinalOverTimeTakenFactor(p, Get, p.FlaskEffects.AnyLife)
+                    * PlayerDamageTaken.TypedFinalFactor(type, Get);
                 double amount = (immune.Contains(type) ? 0 : raw[type].Min * Math.Max(0, 1 - resistance / 100d) * seconds * factor) + e.Carry[slot];
                 int damage = (int)Math.Min(int.MaxValue, Math.Floor(amount)); e.Carry[slot] = amount - damage;
                 loss += type == DamageType.Chaos

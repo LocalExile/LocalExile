@@ -1363,7 +1363,8 @@ public static partial class Game
         ref double trapCarry, ref double physicalTrapCarry, out double elementalGroundDamage, IReadOnlyDictionary<uint, int>? stats = null)
     {
         double groundDamage = player.Degens.Other * seconds;
-        elementalGroundDamage = player.Degens.Elemental * elementalWindow.Seconds(recoveryFrom, now);
+        double elementalFinal = PlayerDamageTaken.ElementalFinalFactor(incomingStat);
+        elementalGroundDamage = player.Degens.Elemental * elementalWindow.Seconds(recoveryFrom, now) * elementalFinal;
         if (!healsElemental) groundDamage += elementalGroundDamage;
         trapCarry += groundDamage * trapTakenFactor;
         int trapWhole = (int)Math.Truncate(trapCarry); trapCarry -= trapWhole;
@@ -1372,7 +1373,7 @@ public static partial class Game
             Span<double> amounts = stackalloc double[6]; // five types and the legacy unattributed share
             player.Degens.GetTypedRates(amounts);
             amounts[(int)DamageType.Physical] = 0; // paid separately below
-            double elementalSeconds = healsElemental ? 0 : elementalWindow.Seconds(recoveryFrom, now);
+            double elementalSeconds = healsElemental ? 0 : elementalWindow.Seconds(recoveryFrom, now) * elementalFinal;
             double known = 0;
             for (int i = 0; i < 5; i++)
             {
@@ -1645,7 +1646,8 @@ public static partial class Game
                     var elementalWindow = burnPerSecond > 0 || player.Degens.Elemental > 0
                         ? GuardDamageOverTime(player, DamageType.Fire) : default;
                     burnCarry += (InGracePeriod(player) ? 0 : burnPerSecond * PlayerAilmentDamageTakenFactor(player, now))
-                        * elementalWindow.Seconds(recoveryFrom, now) * takenFactor;
+                        * elementalWindow.Seconds(recoveryFrom, now) * takenFactor
+                        * PlayerDamageTaken.ElementalFinalFactor(RecoveryStat);
                     int burnWhole = (int)Math.Truncate(burnCarry); burnCarry -= burnWhole;
                     bool healsElemental = ConvertsElementalDamageToHealing(DamageType.Fire, RecoveryStat);
                     if (!healsElemental && burnWhole > 0) GameEvents.RunPlayerDamageOverTime(player, DamageType.Fire, burnWhole, now);
