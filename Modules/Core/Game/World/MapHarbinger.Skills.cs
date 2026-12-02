@@ -836,7 +836,15 @@ public static partial class MapHarbinger
                 }
             }
 
-            if (active is not null && CurseImmune(member)) active = null;
+            if (active is not null)
+            {
+                var stats = CharacterPlayerStats(member);
+                if (CurseImmune(member, now, stats))
+                    active = null;
+                else if (stats.GetValueOrDefault(Stat.Hexproof) != 0 || stats.GetValueOrDefault(Stat.VirtualHexproof) != 0)
+                    foreach (string hex in active.Keys.Where(id => id != "AvatarAssassinsMarkAura").ToArray())
+                        active.Remove(hex);
+            }
             if (active is null)
             {
                 if (ActivePlayerCurses.TryGetValue(member, out var existing) && (existing.Stats.Count > 0 || existing.Holders.Count > 0))
@@ -871,13 +879,8 @@ public static partial class MapHarbinger
         }
     }
 
-    static bool CurseImmune(Player player)
-    {
-        if (player.Immune || InGracePeriod(player)) return true;
-        var stats = CharacterPlayerStats(player);
-        return PlayerCurseImmunityAt(player, AreaTime(player), stats.GetValueOrDefault)
-            || stats.GetValueOrDefault(Stat.Hexproof) != 0;
-    }
+    static bool CurseImmune(Player player, double now, IReadOnlyDictionary<uint, int> stats) =>
+        player.Immune || InGracePeriod(player) || PlayerCurseImmunityAt(player, now, stats.GetValueOrDefault);
 
     static void CollectCurseEmitters(Player player, byte level, double now, uint actorId,
         ref List<(uint SourceId, string EffectId, ushort BuffRow, (int X, int Y) Pos, double Radius, Dictionary<uint, int> Stats)>? emitters)
