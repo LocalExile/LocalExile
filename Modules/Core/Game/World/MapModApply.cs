@@ -291,7 +291,7 @@ public static partial class Game
         string cardArea = areaId ?? map?.Area.DivinationCardArea ?? player.Layout.Id;
         int tier = mapTier > 0 ? mapTier : map?.Area.Tier ?? 0;
         double penalty = double.IsFinite(dropPenalty) ? Math.Clamp(dropPenalty, 0.0, 1.0) : 1.0;
-        double iiqScale = (loot?.MonsterQuantityFactor ?? 1.0) * (loot?.SafePartyCurrencyFactor ?? 1.0) * league.Rules.ItemDropMultiplier;
+        double iiqScale = (loot?.MonsterQuantityFactor ?? 1.0) * (loot?.SafePartyFactor ?? 1.0) * league.Rules.ItemDropMultiplier;
         var cat = categoryMults ?? DropCategoryMultipliers.Neutral;
         double packShare = mods.PacksDropCards / (12.0 + mods.PacksDropCards);
         double expected = Math.Clamp(SystemSettings.Default.Get("drop_card_chance_pct"), 0, 100) / 100.0

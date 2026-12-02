@@ -1090,7 +1090,7 @@ public sealed class ItemDrops
             double cardMore = double.IsFinite(cat.CardMore) ? Math.Max(0, cat.CardMore) : 1.0;
             double cardInc = double.IsFinite(cat.CardIncreased) ? Math.Max(0, cat.CardIncreased) : 1.0;
             double cardBase = Math.Clamp(SystemSettings.Default.Get("drop_card_chance_pct"), 0, 100) / 100.0;
-            double cardExpected = cardBase * rareDropScale * quantity * partyCurrencyRatio * dropPenalty * cardInc * cardMore * (weights?.Cards ?? 1);
+            double cardExpected = cardBase * rareDropScale * quantity * dropPenalty * cardInc * cardMore * (weights?.Cards ?? 1);
             int cardCount = RollExactCount(cardExpected, rng);
             for (int c = 0; c < cardCount; c++)
                 if (Card(rng, monsterLevel, areaId, mapTier, weights, ctx) is { } card)
@@ -1098,7 +1098,7 @@ public sealed class ItemDrops
         }
         else if (!string.IsNullOrEmpty(areaId) && HasCampaignCards(state, areaId, monsterLevel, in ctx))
         {
-            double campaignChance = SystemSettings.Default.DropCampaignCardChancePct / 100.0 * rareDropScale * quantity * partyCurrencyRatio * dropPenalty * (weights?.Cards ?? 1);
+            double campaignChance = SystemSettings.Default.DropCampaignCardChancePct / 100.0 * rareDropScale * quantity * dropPenalty * (weights?.Cards ?? 1);
             int cardCount = RollExactCount(campaignChance, rng);
             for (int c = 0; c < cardCount; c++)
                 if (Card(rng, monsterLevel, areaId, mapTier: 0, weights, ctx) is { } card)

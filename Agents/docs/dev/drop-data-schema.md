@@ -118,11 +118,14 @@ provenance. A change to the rows is a world update file (`sql/updates/pending_wo
 - `LootModifiers` separates Player IIQ/IIR (including Item Quantity/Rarity
   Support folded before diminishing returns, monster kills only), Area IIQ/IIR
   (linear, monsters/maps/chests/strongboxes; respects `Stats.IsScalable = 0`
-  and `BaseItemTypes.IgnoreQuantBonus`), Party quantity (+23% Normal / +53%
-  Ruthless per extra nearby same-instance player plus +0.5 per friendly
-  Mercenary from `GameConstants`; never maps, Cartographer's/Diviner's
-  strongboxes or fixed league chests), Monster IIQ/IIR, and the over-level drop
-  penalty (currency and divination cards only). Map drops additionally apply
+  and `BaseItemTypes.IgnoreQuantBonus`), Party (per extra living player in the
+  same instance, within 220 cells of the kill: +23% items and cards, +53% in
+  Ruthless, from `GameConstants`; +100% currency and gold, 3.26.0 patch notes;
+  +50% uniques, from the poewiki Partying table's quantity × rarity equivalents;
+  a mercenary is not a party member, 3.29.0 patch notes; never maps,
+  Cartographer's/Diviner's strongboxes or fixed league chests), Monster IIQ/IIR
+  (a rare monster's extra affixes beyond two: `MonsterModSet.AffixCount`), and
+  the over-level drop penalty (currency and divination cards only). Map drops additionally apply
   Atlas completion bonus tier upgrade and monster-rarity tier caps (+0/+1/+2).
 - A bad row fails the load with a line naming the table, key and value. Accept
   nothing silently: non-finite or negative weights, `chance` outside 0..1,

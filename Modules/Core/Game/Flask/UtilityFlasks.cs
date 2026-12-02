@@ -289,6 +289,7 @@ public static partial class Game
 
         int resolvedAreaLevel = areaLevel ?? (ServerLevels.AreaLevel(player.Layout.Id) is > 0 and var al ? al : monster?.Level ?? 0);
         double penalty = resolvedAreaLevel > 0 ? ItemDrops.DropPenaltyMultiplier(player.Pools.Level, resolvedAreaLevel) : 1.0;
+        var party = PartyFactorsOf(player, killAt);
 
         return new LootModifiers(
             RawPlayerIiqPct: rawPlayerIiq,
@@ -298,12 +299,12 @@ public static partial class Game
             AreaIiqPct: areaIiq,
             AreaIirPct: areaIir,
             MapDroppedMapsRarityPct: mapDroppedMapsRarity,
-            PartyQuantityFactor: PartyQuantityFactor(player, killAt),
+            PartyQuantityFactor: party.Quantity,
             MonsterIiqFactor: monsterIiq,
             MonsterIirFactor: monsterIir,
             OverlevelPenalty: penalty,
-            PartyCurrencyFactor: PartyCurrencyQuantityFactor(player, killAt),
-            PartyUniqueFactor: PartyUniqueFactor(player, killAt));
+            PartyCurrencyFactor: party.Currency,
+            PartyUniqueFactor: party.Unique);
     }
 
     // The pools and the walk speed again (in the area's frame): after a utility flask effect started or ended, or the

@@ -159,11 +159,11 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
             Assert.InRange(highAreaMaps, expectedBase * 1.75, expectedBase * 2.25);
             output.WriteLine($"[Map Isolation] 6p 0% AreaIIQ={soloPartyMaps}/{trials} ({100.0 * soloPartyMaps / trials:0.00}%), 100% AreaIIQ={highAreaMaps}/{trials} ({100.0 * highAreaMaps / trials:0.00}%)");
 
-            // Verify PartyQuantityFactor: Standard +23%/player (Equipment), +100%/player (Currency/Gold), +35%/player (Unique); Ruthless +53%/player.
+            // Verify the party factors: Standard +23%/player (items and cards), +100%/player (currency/gold), +50%/player (uniques); Ruthless +53%/player.
             f.Player.PartySize = 4;
             Assert.Equal(1.69, Game.PartyQuantityFactor(f.Player), precision: 6);
-            Assert.Equal(4.0, Game.PartyCurrencyQuantityFactor(f.Player), precision: 6);
-            Assert.Equal(2.05, Game.PartyUniqueFactor(f.Player), precision: 6);
+            Assert.Equal(4.0, Game.PartyFactorsOf(f.Player).Currency, precision: 6);
+            Assert.Equal(2.5, Game.PartyFactorsOf(f.Player).Unique, precision: 6);
             // Verify Eldritch Altar additive IIQ routes through Meticulous Appraiser & scales Map drops.
             f.Player.Instance.AltarAreaIiqPct = 40;
             Assert.Equal(1.40, Game.LootModifiersOf(f.Player, areaLevel: 83).AreaQuantityFactor, precision: 6);
