@@ -498,13 +498,21 @@ public static partial class Game
     }
 
     /// <summary>The player's base_self_critical_strike_multiplier_-% (critical strikes against them deal less extra damage).</summary>
-    public static int SelfCriticalReduction(Player player)
+    public static int SelfCriticalReduction(Player player) => SelfCriticalReduction(player, null, AreaTime(player));
+
+    static int SelfCriticalReduction(Player player, SpawnedMonster? attacker, double now)
     {
         var stats = CharacterPlayerStats(player);
-        if (stats.GetValueOrDefault(Stat.SelfTakeNoExtraDamageFromCriticalStrikesIfHaveBeenCritRecently) != 0
-            && AreaTime(player) - player.LastCritTakenAt <= RecentEvents.WindowSeconds)
-            return 100;
-        return SelfCriticalReduction(name => name is var key ? stats.GetValueOrDefault(key) : 0);
+        int Get(uint stat) => stats.GetValueOrDefault(stat);
+        double rechargeAge = now - player.EnergyShield.LastRechargeStartedAt;
+        if (Get(Stat.SelfTakeNoExtraDamageFromCriticalStrikes) != 0
+            || Get(Stat.SelfTakeNoExtraDamageFromCriticalStrikesIfEnergyShieldRechargeStartedRecently) != 0
+                && rechargeAge >= 0 && rechargeAge < RecentEvents.WindowSeconds
+            || Get(Stat.SelfTakeNoExtraDamageFromCriticalStrikesIfHaveBeenCritRecently) != 0
+                && now - player.LastCritTakenAt <= RecentEvents.WindowSeconds) return 100;
+        int reduction = SelfCriticalReduction(Get);
+        return attacker is not null && Get(Stat.ExtraDamageTakenFromCritPlusPctFromPoisonedEnemy) is int modifier and not 0
+            && attacker.Poisons.Stacks(now) > 0 ? ActorScale.Saturate((long)reduction - modifier) : reduction;
     }
 
     public static int SelfCriticalReduction(Func<uint, int> get) =>

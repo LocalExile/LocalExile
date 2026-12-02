@@ -23,6 +23,7 @@ public sealed class EnergyShield
     public Action? Changed;
     double interruptedAt = double.NegativeInfinity, fraction;
     double rechargeStartedAt = double.NegativeInfinity, rechargeProtection;
+    public double LastRechargeStartedAt { get; private set; } = double.NegativeInfinity;
 
     public void SetRechargeProtection(double seconds) => rechargeProtection = Math.Max(0, seconds);
 
@@ -55,7 +56,7 @@ public sealed class EnergyShield
         if (!double.IsFinite(now) || Current >= Maximum || Recharging || RechargePerMinute(Maximum, get) <= 0
             || get(Stat.CannotRecoverEnergyShield) != 0 || get(Stat.NoEnergyShieldRecovery) != 0) return;
         interruptedAt = double.NegativeInfinity;
-        rechargeStartedAt = now;
+        LastRechargeStartedAt = rechargeStartedAt = now;
         Recharging = true;
         RechargeStarted?.Invoke(now);
     }
@@ -187,7 +188,7 @@ public sealed class EnergyShield
         if (to >= start && recharge > 0)
         {
             bool started = !Recharging;
-            if (started) rechargeStartedAt = Math.Max(from, start);
+            if (started) LastRechargeStartedAt = rechargeStartedAt = Math.Max(from, start);
             Recharging = true;
             if (started) RechargeStarted?.Invoke(rechargeStartedAt);
         }
