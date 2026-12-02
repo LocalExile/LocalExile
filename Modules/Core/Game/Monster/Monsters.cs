@@ -1649,11 +1649,16 @@ public static partial class Game
                             m.Walk.Order(stop.X, stop.Y, now);
                             if (walkUp) begins = Math.Max(now, m.Walk.ArrivesAt);
                         }
-                        m.BusyUntil = begins + ma.Seconds;
+                        var repeats = BeastMeleeSequence(player, id, m, ma, begins);
+                        double seconds = repeats?.Seconds ?? ma.Seconds;
+                        m.BusyUntil = begins + seconds;
                         m.LastTarget = null;
                         var attack = new PlayerMinions.Attack(id, m, (mx, my), target.Id, target.Monster, target.At,
-                            begins + ma.Seconds * (ma.Release?.Fraction ?? .5))
-                            { TemporaryAllyUntil = m.TemporarilyAllied ? m.TemporaryAllyUntil : null };
+                            begins + seconds * (ma.Release?.Fraction ?? .5))
+                        {
+                            TemporaryAllyUntil = m.TemporarilyAllied ? m.TemporaryAllyUntil : null,
+                            Repeats = repeats,
+                        };
                         player.Minions.Attacks[id] = attack;
                         plan.MinionSwings.Add(attack);
                     }
