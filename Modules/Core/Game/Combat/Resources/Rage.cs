@@ -51,8 +51,9 @@ public static partial class Game
                 (long)RageStat(stats, Stat.MainHandAttackSpeedPlusPct)
                 + pools.AttackSpeedWithIncrease(increased) - pools.AttackSpeedPct);
         }
-        foreach (var (name, amount) in RageStats.Display(value, inputs))
-            if (name is var key) stats[key] = amount;
+        bool grantsSpellDamage = RageStat(stats, Stat.RageGrantsSpellDamageInstead) != 0;
+        foreach (var (key, amount) in RageStats.Display(value, inputs))
+            stats[key] = grantsSpellDamage && key == Stat.AttackDamagePlusPctFinalFromRage ? 0 : amount;
     }
 
     // Only accepted contacts call these, in the same Monsters critical section as life mutation, before any await.
