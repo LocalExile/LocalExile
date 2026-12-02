@@ -85,6 +85,14 @@ public static class Charges
 
     /// <summary>What a type allows now: its maximum, its minimum (already capped by the maximum) and how long a gained
     /// charge lasts, in milliseconds.</summary>
+    public static Func<int, int, double, double>? DurationMsFormula;
+
+    public static double ComputeDurationMs(int increased, int more)
+    {
+        double code = BaseDurationMs * Math.Max(0, 100 + increased) / 100.0 * Math.Max(0, 100 + more) / 100.0;
+        return DurationMsFormula is { } f ? f(increased, more, code) : code;
+    }
+
     public readonly record struct Limits(int Maximum, int Minimum, int DurationMs);
 
     /// <summary>
@@ -110,7 +118,7 @@ public static class Charges
             _ => get(Stat.PowerChargeDurationPlusPct),
         };
         int more = type == ChargeType.Power ? get(Stat.PowerChargeDurationPlusPctFinal) : 0;
-        double ms = BaseDurationMs * Math.Max(0, 100 + increased) / 100.0 * Math.Max(0, 100 + more) / 100.0;
+        double ms = ComputeDurationMs(increased, more);
         return new(maximum.Value, minimum, (int)Math.Floor(ms));
     }
 
@@ -203,6 +211,14 @@ public static class Charges
             int i = (int)type;
             held[i] = Math.Clamp(count, 0, Math.Max(0, limits.Maximum));
             expiresAt[i] = held[i] > 0 ? now + limits.DurationMs / 1000.0 / expiryRate : double.NegativeInfinity;
+        }
+
+        /// <summary>Goblinedge: extends the remaining duration of held charges of <paramref name="type"/> by <paramref name="seconds"/>.</summary>
+        public void Extend(ChargeType type, double seconds, double now)
+        {
+            int i = (int)type;
+            if (held[i] <= 0 || seconds <= 0 || expiresAt[i] <= now) return;
+            expiresAt[i] += seconds / expiryRate;
         }
 
         /// <summary>The types whose duration ran out by <paramref name="now"/>: all their gained charges go at once (the

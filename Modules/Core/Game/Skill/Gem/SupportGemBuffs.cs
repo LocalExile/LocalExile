@@ -168,7 +168,16 @@ public static partial class Game
         }
         long kurgalEffect = Math.Min(40L, (long)Get(Stat.ArcaneSurgeEffectOnSelfPlusPctPerCasterAbyssJewelUpToPlus40Pct)
             * Math.Max(0, Get(Stat.NumberOfCasterAbyssJewels)));
-        long effect = Math.Clamp(100L + Get(Stat.ArcaneSurgeEffectPlusPct) + flaskEffect + kurgalEffect, 0, int.MaxValue);
+        long totemArcaneEffect = 0;
+        if (Get(Stat.ArcaneSurgeEffectPlusPctPerActiveTotem) is int perTotemArcane and not 0)
+        {
+            int liveTotems = 0;
+            foreach (var totem in player.Totems.All)
+                if (totem.Alive(now)) liveTotems++;
+            totemArcaneEffect = (long)perTotemArcane * liveTotems;
+        }
+        long effect = Math.Clamp(100L + Get(Stat.ArcaneSurgeEffectPlusPct) + flaskEffect + kurgalEffect
+            + totemArcaneEffect + BrinerotArcaneSurgeBonusEffect(player, now), 0, int.MaxValue);
         long Buff(int value) => value * effect / 100;
         Add(Stat.HasArcaneSurge, 1);
         int castSpeed = Math.Max(timed ? player.SupportGems.ArcaneSurgeCastSpeedPct : 0, fromFlask ? ArcaneSurgeCastSpeed : 0);

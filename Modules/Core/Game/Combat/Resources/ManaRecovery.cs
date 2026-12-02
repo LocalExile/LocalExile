@@ -65,15 +65,16 @@ public static class ManaRecoveryRules
         return decimal.Round(scaled * multiplier, 0, MidpointRounding.AwayFromZero);
     }
 
-    static readonly string[] CostEfficiencyInputs = ["scaled", "efficiency"];
+    static readonly string[] CostEfficiencyInputs = ["scaled", "efficiency"], LifeSplitInputs = ["base_split", "attack_split"];
     static int _costFormulaVersion = -1;
-    static Formula? _costEfficiencyFormula;
+    static Formula? _costEfficiencyFormula, _lifeSplitFormula;
 
     static void RefreshCostFormula()
     {
         int version = Quantities.Version;
         if (version == _costFormulaVersion) return;
         _costEfficiencyFormula = Quantities.For("cost_after_efficiency", CostEfficiencyInputs);
+        _lifeSplitFormula = Quantities.For("mana_cost_life_split_pct", LifeSplitInputs);
         _costFormulaVersion = version;
     }
 
@@ -94,9 +95,16 @@ public static class ManaRecoveryRules
     /// <summary>Percentage of Mana cost paid as Life instead: Life6 Mastery's
     /// <c>base_skill_cost_life_instead_of_mana_%</c> for all skills plus Cannibalistic Rite's
     /// <c>base_attack_skill_cost_life_instead_of_mana_%</c> for attacks, clamped to 0..100.</summary>
+    public static int ComputeLifeCostSplitPct(int baseSplit, int attackSplit)
+    {
+        RefreshCostFormula();
+        int code = Math.Clamp(baseSplit + attackSplit, 0, 100);
+        return _lifeSplitFormula is { } f ? (int)Math.Clamp(decimal.Round(Quantities.Run(f, code, [baseSplit, attackSplit]), MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue) : code;
+    }
+
     public static int LifeCostSplitPct(Func<uint, int> player, bool isAttack) =>
-        Math.Clamp(player(Stat.BaseSkillCostLifeInsteadOfManaPct)
-            + (isAttack ? player(Stat.BaseAttackSkillCostLifeInsteadOfManaPct) : 0), 0, 100);
+        ComputeLifeCostSplitPct(player(Stat.BaseSkillCostLifeInsteadOfManaPct),
+            isAttack ? player(Stat.BaseAttackSkillCostLifeInsteadOfManaPct) : 0);
 
     /// <summary>Splits a skill's effective post-modifier Mana cost into a Life share and remaining Mana share
     /// (Life6 Mastery's <c>base_skill_cost_life_instead_of_mana_%</c> and Cannibalistic Rite's

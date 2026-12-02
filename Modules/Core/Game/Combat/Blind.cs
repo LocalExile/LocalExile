@@ -150,7 +150,8 @@ public static partial class Game
     {
         var owner = ResourceEffectsOf(player);
         if (!ResourceEffectsCurrent(player, owner)) return (0, 0);
-        bool immune = target.Dead || target.Life == 0 || target.Mods.Effects[Stat.CannotBeBlinded] != 0;
+        bool immune = target.Dead || target.Life == 0 || target.Mods.Effects[Stat.CannotBeBlinded] != 0
+            || target.OwnerId == player.Id && StatSourceValues(player).GetValueOrDefault(Stat.MinionsCannotBeBlinded) != 0;
         if (immune)
         {
             if (owner.Targets.TryGetValue(id, out var existing) && ReferenceEquals(existing.Target, target))

@@ -3559,6 +3559,12 @@ public static partial class Game
             physicalDamage = Math.Min((int)Math.Round((double)physicalDamage * damage / full), Math.Max(0, damage - chaosDamage));
             fireDamage = (int)Math.Round((double)fireDamage * damage / full);
         }
+        if (physicalDamage > 0 && BeastPhysicalDamageTakenModifier(m, StatOf) is int beastMod and not 0)
+        {
+            int nextPhys = Math.Max(0, physicalDamage + beastMod);
+            damage = Math.Max(0, damage + (nextPhys - physicalDamage));
+            physicalDamage = nextPhys;
+        }
         // Untiring & Divine Shield: avoidance, suppression and what a block keeps out count as prevented; damage taken as another type does not.
         double preventedPhysical = shifted[DamageType.Physical].Min - physicalDamage;
         PreventedDamageOf(player).Add(now, preventedPhysical);
@@ -3618,6 +3624,7 @@ public static partial class Game
         if (lifeDamage > 0 && player.PlayerLife > 0)
             RecordDefyPainAfterHitLocked(player, now, stats);
         if (ailmentTaken[DamageType.Fire].Min > 0) player.RecentEvents.Record(TakenFireElementHit, now);
+        if (fireDamage > 0) RecordWave6FireHitTakenLocked(player, fireDamage, now);
         if (ailmentTaken[DamageType.Cold].Min > 0) player.RecentEvents.Record(TakenColdElementHit, now);
         if (ailmentTaken[DamageType.Lightning].Min > 0) player.RecentEvents.Record(TakenLightningElementHit, now);
         // Culling Strike from the monster: map_kill_enemy_on_hit_if_under_20%_life ("Monsters Kill things with 20% or
@@ -3641,7 +3648,8 @@ public static partial class Game
         var incomingAilments = MergeMonsterModAilments(a.Ailments, m.Effects);
         bool blindedNoDamagingAilments = StatOf(Stat.EnemiesBlindedByYouCannotInflictDamagingAilments) != 0
             && Blinded(player, id, now);
-        if (blindedNoDamagingAilments) incomingAilments = incomingAilments with { NoIgnite = true };
+        if (blindedNoDamagingAilments || ImmuneToAilmentFromAilmentedAttacker(m, StatOf, ignite: true, bleed: false, now))
+            incomingAilments = incomingAilments with { NoIgnite = true };
         double dotAuraFactor = EnemyAuraDotDamageFactorLocked(player, m, here, now);
         var dotBaseHit = dotAuraFactor < 1 ? baseHit.Scale(dotAuraFactor) : baseHit;
         if (!BlockedByCursedEnemyAilmentImmunity(m, stats, now))
@@ -3653,7 +3661,7 @@ public static partial class Game
             AlternateAilmentsOnPlayerLocked(player, m, takenForAilments,
                 blocked, now, stats, incomingAilments, critical: monsterCritical);
         }
-        if (!blindedNoDamagingAilments)
+        if (!blindedNoDamagingAilments && !ImmuneToAilmentFromAilmentedAttacker(m, StatOf, ignite: false, bleed: true, now))
             ApplyMonsterDamagingAilmentsLocked(player, id, m, dotBaseHit, blocked, now, attack: attackHit, prepared: stats,
                 skillPoisonChance: a.PoisonChance, skillPoisonSeconds: a.PoisonSeconds, critical: monsterCritical,
                 skillAlwaysBleeds: a.AlwaysBleedsOnHit);
@@ -3672,6 +3680,8 @@ public static partial class Game
         RecordIncomingHitLocked(player, now, spellHit, blocked, suppressed, lifeDamage, damage > 0, monsterCritical,
             projectile: projectile, attack: attackHit, attacker: m, stats: stats, byId: id, physicalTaken: physicalDamage,
             fireDamage: Math.Clamp(fireDamage, 0, Math.Max(0, damage)));
+        if (monsterCritical) RecordWave6PlayerCritHitLocked(player, stats, now);
+        if (suppressed && player.PlayerLife > 0) _ = GrantWave6LifeFlaskChargesOnSuppress(player);
         BarkskinOnEnemyHitLocked(player, attackHit, spellHit, now, stats);
         GameEvents.RunMonsterHitPlayer(player, id, m, now);
         if (report.Taken is { } hitTaken)
@@ -3735,6 +3745,8 @@ public static partial class Game
                 HasCurrentEnergyShield: hadEnergyShield,
                 AlwaysStun: alwaysStun) { MaximumEnergyShield = player.EnergyShield.Maximum };
             recovery = CommitIncomingPlayerHitRecoveryLocked(player, stunDamage, now, id, hitContext, stats);
+            if (!blocked && recovery is not null)
+                RecordWave6PlayerStunnedLocked(player, stats, now);
         }
         else if (WardBreakEffects.StunRecoverySource is var turtle && stats.GetValueOrDefault(turtle) > 0)
             Console.WriteLine($"[gateway] Turtle Shell hit ineligible: block={blocked}, ranged={a.Ranged}, "

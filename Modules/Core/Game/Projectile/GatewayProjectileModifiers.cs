@@ -161,6 +161,8 @@ public static class GatewayProjectileModifiers
         int count = get(Stat.NumberOfAdditionalArrows);
         if (get(Stat.MainHandAccuracyRating) >= 3000)
             count += get(Stat.NumberOfAdditionalArrowsWhileMainHandAccuracyIs3000OrMore);
+        if (get(Stat.BowAttacksTurnFrenzyChargesIntoAdditionalArrows) != 0)
+            count += Math.Max(0, get(Stat.CurrentFrenzyCharges));
         return count;
     }
 }

@@ -180,6 +180,10 @@ public static partial class Game
         }
         var stats = RecipientStats(amplified ? amplify : 0);
         if (Get(Stat.EnemiesYouCurseAreUnnerved) != 0) stats[Stat.EnemiesYouCurseAreUnnerved] = 1;
+        if (Get(Stat.EnemiesCursedByYouHaveLifeRegenerationRatePlusPct) is int curseRegen and not 0)
+            stats[Stat.LifeRegenerationRatePlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.LifeRegenerationRatePlusPct) + curseRegen);
+        if (Get(Stat.EnemiesYouCurseCannotRechargeEnergyShield) != 0)
+            stats[Stat.EnemiesYouCurseCannotRechargeEnergyShield] = 1;
         if (aura && monster.Curses.All.GetValueOrDefault((caster, effect)) is { Aura: true } existing
             && existing.Skill == skill && existing.ExpandedCapacity == expandedCapacity && existing.CursedDamageTaken == damageTaken
             && existing.PreventsCriticalStrikes == preventsCritical && existing.IgnoresLimit == ignoresLimit

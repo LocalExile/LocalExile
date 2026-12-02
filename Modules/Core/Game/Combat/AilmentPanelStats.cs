@@ -144,12 +144,18 @@ public static class AilmentPanelStats
         if (get(Stat.UniqueFireDamageShocks) != 0) ignite = [.. ignite.Where(type => type != DamageType.Fire)];
         Add("ignite", DamageType.Fire, ignite, IgnitePercent);
         if (igniteOnly) return rows;
-        Add("poison", DamageType.Chaos, get(Stat.AllDamageCanPoison) != 0
+        DamageType[] poisonSources;
+        if (get(Stat.AllDamageCanPoison) != 0
             || context.AllDamageWithTriggeredSpell
             || context.Skill is not null && SkillPoisonStats.Of(context.Skill, get).AllDamage
             || context.Attack && (context.WeaponStats?.GetValueOrDefault(Stat.LocalAllDamageCanPoison) ?? 0) != 0
-            || tinctureWeapon && get(Stat.AllDamageWithTincturedWeaponsCanPoison) != 0
-            ? DamageTypes.ConversionOrder : [DamageType.Physical, DamageType.Chaos], PoisonPercent);
+            || tinctureWeapon && get(Stat.AllDamageWithTincturedWeaponsCanPoison) != 0)
+            poisonSources = DamageTypes.ConversionOrder;
+        else if (get(Stat.BaseLightningDamageCanPoison) != 0)
+            poisonSources = [DamageType.Physical, DamageType.Chaos, DamageType.Lightning];
+        else
+            poisonSources = [DamageType.Physical, DamageType.Chaos];
+        Add("poison", DamageType.Chaos, poisonSources, PoisonPercent);
         if (get(Stat.ChaosDamageChanceToPoisonPct) != 0)
             Add("poison", DamageType.Chaos, [DamageType.Chaos], PoisonPercent, chaosOnly: true);
         return rows;

@@ -54,15 +54,42 @@ public static partial class Game
     const double TrapRearmSeconds = .4;
     public const double PlacedThrowMaxRange = 70;
 
+    static readonly string[] PlacedDurationInputs = ["base_seconds", "increased"], TrapRadiusInputs = ["increased"];
+    static int _placedFormulaVersion = -1;
+    static Formula? _placedDurationFormula, _trapRadiusFormula;
+
+    static void RefreshPlacedFormulas()
+    {
+        int version = Quantities.Version;
+        if (version == _placedFormulaVersion) return;
+        _placedDurationFormula = Quantities.For("placed_duration_seconds", PlacedDurationInputs, inDoubles: true);
+        _trapRadiusFormula = Quantities.For("trap_trigger_radius", TrapRadiusInputs, inDoubles: true);
+        _placedFormulaVersion = version;
+    }
+
+    public static double ComputePlacedDurationSeconds(double baseSeconds, int increased)
+    {
+        RefreshPlacedFormulas();
+        double code = Math.Max(0, baseSeconds) * Math.Max(.01, 1 + increased / 100d);
+        return _placedDurationFormula is { } f ? Quantities.RunDouble(f, code, [baseSeconds, increased]) : code;
+    }
+
+    public static double ComputeTrapTriggerRadius(int increased)
+    {
+        RefreshPlacedFormulas();
+        double code = 10 * Math.Max(0, 1 + increased / 100d);
+        return _trapRadiusFormula is { } f ? Quantities.RunDouble(f, code, [increased]) : code;
+    }
+
     /// <summary>A trap's or mine's lifetime after landing: base_trap_duration (else 4 s) or base_mine_duration (else 5 s)
     /// with trap_duration_+% or mine_duration_+%.</summary>
     public static double PlacedDurationSeconds(bool mine, Func<uint, int> get) =>
-        Math.Max(0, get(mine ? Stat.BaseMineDuration : Stat.BaseTrapDuration) is > 0 and var ms ? ms / 1000d : mine ? 5 : 4)
-            * Math.Max(.01, 1 + get(mine ? Stat.MineDurationPlusPct : Stat.TrapDurationPlusPct) / 100d);
+        ComputePlacedDurationSeconds(get(mine ? Stat.BaseMineDuration : Stat.BaseTrapDuration) is > 0 and var ms ? ms / 1000d : mine ? 5 : 4,
+            get(mine ? Stat.MineDurationPlusPct : Stat.TrapDurationPlusPct));
 
     /// <summary>How near an enemy sets a trap off (cells), with trap_trigger_radius_+%. The player's traps have used
     /// 10; Trap.ot and the stats name no base radius.</summary>
-    public static double TrapTriggerRadius(Func<uint, int> get) => 10 * Math.Max(0, 1 + get(Stat.TrapTriggerRadiusPlusPct) / 100d);
+    public static double TrapTriggerRadius(Func<uint, int> get) => ComputeTrapTriggerRadius(get(Stat.TrapTriggerRadiusPlusPct));
 
     /// <summary>The object's stats: one life, no mana, and which kind it is (Trap.ot's is_trap_object), with the
     /// flight it was thrown for.</summary>
@@ -530,7 +557,13 @@ public static partial class Game
                 int Get(uint n) => GolemStat(gem.Stats, n) + GolemStat(playerStats, n);
                 int count = PlacedSkillCount(player, gem, admission.Mine) + randomExtra;
                 if (admission.Mine) count = Math.Min(count, admittedMines);
-                int circle = Get(Stat.ThrowTrapsInCircleRadius);
+                int circle = Math.Max(Get(Stat.ThrowTrapsInCircleRadius), Get(Stat.UniqueSunblastThrowTrapsInCircleRadius));
+                if (!admission.Mine && Get(Stat.MovementSpeedPlusPctOnThrowingTrap) is int trapMovePct and not 0)
+                {
+                    int trapMoveMs = Get(Stat.MovementSpeedBonusWhenThrowingTrapMs);
+                    double trapMoveSec = trapMoveMs > 0 ? trapMoveMs / 1000d : 4d;
+                    RecordTrapThrowMoveBonus(player, trapMovePct, AreaTime(player) + trapMoveSec);
+                }
                 int limit = PlacedSkillLimit(player, gem, admission.Mine);
                 if (count <= 0 || limit <= 0) return null;
                 var context = ReservationContext(player, admission.Skill);
@@ -1875,7 +1908,9 @@ public static partial class Game
                         || IsCracklingLance(effect) || effect == ManabondEffect);
                     var trigger = conversion ? ConversionTrapTarget(player, placed, now)
                         : targetedTrap ? PlacedSpellTarget(player, placed.At, placed.TriggerRadius, now) : default;
-                    bool nearby = !placed.Mine && (conversion || targetedTrap ? trigger.Value is not null
+                    bool enemyCanTrigger = !placed.Mine
+                        && PlayerStatValues(player).GetValueOrDefault(Stat.TrapsCannotBeTriggeredByEnemies) == 0;
+                    bool nearby = enemyCanTrigger && (conversion || targetedTrap ? trigger.Value is not null
                         : player.Area.MonstersNear(placed.At, placed.TriggerRadius).Any(m => ArcProxyTarget(player, m.Key, m.Value)
                             && Dist(m.Value.Walk.Position(now), placed.At) <= placed.TriggerRadius));
                     if (!skitter && !nearby && !expired && now < placed.DetonateAt) continue;
@@ -1953,6 +1988,18 @@ public static partial class Game
                         {
                             player.PlayerLife = Math.Min(LifeCap(player), player.PlayerLife + (uint)trapLife);
                             TrimLeechLocked(player);
+                        }
+                        if (nearby && ownerStats.GetValueOrDefault(Stat.PhasingPctFor3SecondsOnTrapTriggeredByAnEnemy) is int trapPhaseChance and > 0
+                            && RandomRolls.Chance(trapPhaseChance, 100, AreaRng(player)))
+                        {
+                            int phaseMs = ownerStats.GetValueOrDefault(Stat.PhasingOnTrapTriggeredByAnEnemyMs);
+                            GainPhasing(player, phaseMs > 0 ? phaseMs / 1000d : 3d);
+                        }
+                        if (nearby && ownerStats.GetValueOrDefault(Stat.PctChanceToGainRandomChargeOnTrapTriggeredByAnEnemy) is int randChargeChance and > 0
+                            && RandomRolls.Chance(randChargeChance, 100, AreaRng(player)))
+                        {
+                            var chosen = (ChargeType)AreaRng(player).Next(3);
+                            ChargesOf(player).Enqueue(new ChargeEvent.Grant(chosen, 1, "Slavedriver's Hand"));
                         }
                         TrapFogOfWarLocked(player, placed.At, now, ownerStats);
                     }

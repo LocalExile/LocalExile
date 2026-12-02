@@ -150,6 +150,8 @@ public static class DamageStats
             Stat.AttackMaximumAddedFireDamagePer10Strength, Stat.Strength, 10),
         (DamageType.Lightning, Stat.AttackMinimumAddedLightningDamagePer10Int,
             Stat.AttackMaximumAddedLightningDamagePer10Int, Stat.Intelligence, 10),
+        (DamageType.Lightning, Stat.AttackMinimumAddedLightningDamagePer10Dex,
+            Stat.AttackMaximumAddedLightningDamagePer10Dex, Stat.Dexterity, 10),
         (DamageType.Physical, Stat.AttackMinimumAddedPhysicalDamagePerLevel,
             Stat.AttackMaximumAddedPhysicalDamagePerLevel, Stat.Level, 1),
         (DamageType.Chaos, Stat.MinAttackAddedChaosDamagePer100Mana,
@@ -263,6 +265,12 @@ public static class DamageStats
             {
                 double added = WardAddedChaos(get);
                 if (added > 0) range = range.Add(new DamageRange(added, added));
+                if (spell && get(Stat.AdditionalChaosDamageToSpellsEqualToPctMaximumLife) is int lifeChaosPct and > 0
+                    && get(Stat.MaximumLife) is int maxLife and > 0)
+                {
+                    double lifeChaos = (long)maxLife * lifeChaosPct / 100.0;
+                    range = range.Add(new DamageRange(lifeChaos, lifeChaos));
+                }
             }
             hit = hit.Add(type, range.Scale(effectiveness));
         }

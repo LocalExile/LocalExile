@@ -825,9 +825,10 @@ public static partial class Game
                     AttackCriticalChanceVsGround(player, playerStats, release: false, hand, defaultExertedBaseCrit, extraIncreasedCrit: distiller.CriticalChancePct),
                     applyTargetStateFactors: false),
                     playerStats, ownPenetration, spell: false, includeFullLifeIncrease: true, at: contactAt, targetId: targetId, melee: weapon.Melee);
-                critical = RollCriticalStrike(player, WeaponCriticalChanceOverride(defaultCritChance, weapon.LocalSources),
+                critical = (RollCriticalStrike(player, WeaponCriticalChanceOverride(defaultCritChance, weapon.LocalSources),
                         ownPenetration, skillRoll: criticalRoll)
-                    && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
+                    && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom))
+                    || ConsumeLashOfRetributionCritLocked(player, attack: true, channelled: false, contactAt);
                 ownRolled = damageRoll.ApplyNonCritLightningLucky(hit, ownRolled, AreaRng(player), critical);
                 ownRolled = damageRoll.CompleteCriticalMultiplier(ownRolled, AreaRng(player), critical, criticalDoubleDamage);
                 if (exertedMore != 1) ownRolled = ownRolled.Scale(exertedMore);
@@ -922,6 +923,8 @@ public static partial class Game
                 RecordOwnerEnemyHitLocked(player, m, m.PlayerHitAt);
                 // The "recently" stats (issue #504): hit an enemy, and crit with it when the roll was a critical one.
                 player.RecentEvents.RecordHit(m.PlayerHitAt, critical, attack: true);
+                ClawStealChargeOnHitLocked(player, weapon, playerStats, m);
+                _ = GrantWave6LifeFlaskChargeOnHit(player, at);
                 if (m.Hostile) player.RecentEvents.Record(OwnedEnemyHitRecently, m.PlayerHitAt);
                 if (critical) TriggerConsecrateOnCriticalHitLocked(player, m);
                 TriggerIntuitivePlayerLinkLocked(player, m, at);

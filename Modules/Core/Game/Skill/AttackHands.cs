@@ -180,7 +180,8 @@ public static partial class Game
                 local?.GetValueOrDefault(Stat.LocalCriticalStrikeChance) ?? 0,
                 local?.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct) ?? 0,
                 (local?.GetValueOrDefault(Stat.LocalWeaponCritChanceIs100) ?? 0) != 0)
-            + playerStats.GetValueOrDefault(Stat.AdditionalOffHandCriticalStrikeChanceWhileDualWielding));
+            + playerStats.GetValueOrDefault(Stat.AdditionalOffHandCriticalStrikeChanceWhileDualWielding)
+            + playerStats.GetValueOrDefault(Stat.AdditionalOffHandCriticalStrikeChancePermyriad));
 
     /// <summary>The off-hand swing's weapon base critical chance for the target-conditional chances (null: the main
     /// hand's, also for both hands at once).</summary>
@@ -280,11 +281,15 @@ public static partial class Game
     static int DefaultMainHandAttackSpeed(CharacterStats.Pools pools, SkillCatalog.Unarmed weapon,
         IReadOnlyDictionary<uint, int> stats, int speed)
     {
-        if (weapon is not { ItemClass: null, Melee: true }) return speed;
-        speed = ActorScale.Saturate(speed + ResolvedUnarmedAttackSpeedIncrease(pools, stats.GetValueOrDefault));
-        int more = stats.GetValueOrDefault(Stat.UniqueBodyArmourUnarmedMeleeAttackSpeedPlusPctFinal);
-        if (more == 0) return speed;
-        return SkillAttackTiming.FinalSpeedPercent(speed, UnarmedMeleeAttackSpeedMultiplier(more));
+        if (weapon is { ItemClass: null, Melee: true })
+        {
+            speed = ActorScale.Saturate(speed + ResolvedUnarmedAttackSpeedIncrease(pools, stats.GetValueOrDefault));
+            int unarmedMore = stats.GetValueOrDefault(Stat.UniqueBodyArmourUnarmedMeleeAttackSpeedPlusPctFinal);
+            if (unarmedMore != 0)
+                speed = SkillAttackTiming.FinalSpeedPercent(speed, UnarmedMeleeAttackSpeedMultiplier(unarmedMore));
+        }
+        int mainHandMore = stats.GetValueOrDefault(Stat.MainHandAttackSpeedPlusPctFinal);
+        return mainHandMore == 0 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, Math.Max(.01, 1 + mainHandMore / 100d));
     }
 
     static double UnarmedMeleeAttackSpeedMultiplier(int more) => Math.Max(.01, 1 + more / 100d);

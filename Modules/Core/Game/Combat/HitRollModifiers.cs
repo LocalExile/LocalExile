@@ -27,6 +27,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     public bool IgnoreLightningResistance { get; init; }
     public int DoubleDamageVsBleedingChance { get; init; }
     int DoubleStrikeDoubleDamageVsBleedingChance { get; init; }
+    public bool NonCritsDealNoDamage { get; init; }
 
     public static HitRollModifiers From(Func<uint, int> get) => new(
         get(Stat.BaseExtraDamageRolls), get(Stat.BaseEnemyExtraDamageRolls),
@@ -52,6 +53,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         IgnoreLightningResistance = get(Stat.LightningResistanceDoesNotApplyToLightingDamage) != 0,
         DoubleDamageVsBleedingChance = get(Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies),
         DoubleStrikeDoubleDamageVsBleedingChance = get(Stat.DoubleStrikeChanceToDealDoubleDamagePctVsBleedingEnemies),
+        NonCritsDealNoDamage = get(Stat.NonCriticalStrikesDealNoDamage) != 0,
     };
 
     public int DebilitateDamagePct { get; init; }
@@ -212,9 +214,12 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         });
     }
 
-    internal DamagePacket CompleteCriticalMultiplier(DamagePacket rolled, Random random, bool critical, long criticalDoubleDamage) =>
-        criticalDoubleDamage == 0 ? rolled
+    internal DamagePacket CompleteCriticalMultiplier(DamagePacket rolled, Random random, bool critical, long criticalDoubleDamage)
+    {
+        if (!critical && NonCritsDealNoDamage) return DamagePacket.Empty;
+        return criticalDoubleDamage == 0 ? rolled
             : (critical ? WithExtraDoubleDamage(criticalDoubleDamage) : this).ApplyDamageMultiplier(rolled, random);
+    }
 
     internal DamagePacket ApplyDamageMultiplier(DamagePacket rolled, Random random)
     {

@@ -265,6 +265,12 @@ public static partial class Game
         int affectedAllies = rallying ? nearbyPlayers.Length + nearbyTotems + player.Area.Monsters.Values.Count(ally =>
             !ally.Hostile && !ally.Dead && ally.Life > 0 && RallyingCryAlly(ally) && Dist(ally.Walk.Position(now), at) <= radius) : 0;
         int power = WarcryPowerAt(player, at, radius, now, effectId, playerStats, nearbyPlayers.Length, nearbyTotems, own);
+        if (playerStats.GetValueOrDefault(Stat.WarcriesCostPctOfLife) is int warcryLifePct and > 0 && player.PlayerLife > 1)
+        {
+            uint lifeCost = (uint)Math.Min(player.PlayerLife - 1, (long)player.PlayerMaxLife * warcryLifePct / 100);
+            if (lifeCost > 0) player.PlayerLife -= lifeCost;
+        }
+        OnWave6WarcryLocked(player, power, playerStats, now);
         bool givesSelf = playerStats.GetValueOrDefault(Stat.KeystoneCallToArms) == 0;
         if (row == EnduringCryBuffRow)
         {

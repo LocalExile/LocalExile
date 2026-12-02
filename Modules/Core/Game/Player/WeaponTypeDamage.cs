@@ -52,7 +52,7 @@ public static class WeaponTypeDamage
     /// "increased Hit and Ailment Damage with Axes or Swords", and the tree's "with Two Handed / One Handed Weapons"
     /// rows, which are the Two Hand Mastery's 60% and its attack speed cost).</summary>
     public static int Any(SkillCatalog.Unarmed weapon, Func<uint, int> get) =>
-        ActorScale.Saturate((long)Any(FamiliesOf(weapon), TwoHanded(weapon.ItemClass), get, ailment: false)
+        ActorScale.Saturate((long)Any(FamiliesOf(weapon, get), TwoHanded(weapon.ItemClass), get, ailment: false)
             + (!weapon.OffHand ? get(Stat.BaseMainHandDamagePlusPct) : get(Stat.BaseOffHandDamagePlusPct))
             + (!weapon.OffHand && weapon.ItemClass is not null && get(Stat.IsDualWielding) != 0
                 ? (long)get(Stat.MainHandDamagePlusPctWhileDualWielding)
@@ -64,7 +64,7 @@ public static class WeaponTypeDamage
     /// <see cref="PlayerHitDamage.Resolve"/> applies after conversion.</summary>
     public static HitIncreases Of(SkillCatalog.Unarmed weapon, Func<uint, int> get)
     {
-        var weaponIncreases = Extra(FamiliesOf(weapon), TwoHanded(weapon.ItemClass), get, ailment: false);
+        var weaponIncreases = Extra(FamiliesOf(weapon, get), TwoHanded(weapon.ItemClass), get, ailment: false);
         int rangedPhysical = weapon.Bow || weapon.WieldingWand ? get(Stat.RangedWeaponPhysicalDamagePlusPct) : 0;
         int localElemental = weapon.LocalSources?.GetValueOrDefault(Stat.LocalAttacksWithThisWeaponElementalDamagePlusPct) ?? 0;
         return weaponIncreases with
@@ -134,8 +134,10 @@ public static class WeaponTypeDamage
     /// <summary>The families this hand counts as: its own class's family, or every one-hand melee family for a weapon
     /// that counts as all of them (Varunastra, <see cref="WeaponIdentity"/>). The native weapon-type enum a damaging
     /// ailment carries does not hold that identity, so the ailment path reads the one family it spells.</summary>
-    static Family[] FamiliesOf(SkillCatalog.Unarmed weapon) =>
-        WeaponIdentity.AllOneHandMelee(weapon.LocalSources) ? AllOneHandMeleeFamilies : Families(FamilyOf(weapon.ItemClass));
+    static Family[] FamiliesOf(SkillCatalog.Unarmed weapon, Func<uint, int> get) =>
+        WeaponIdentity.AllOneHandMelee(weapon.LocalSources) ? AllOneHandMeleeFamilies
+        : weapon.ItemClass is null && get(Stat.ModifiersToClawDamageAlsoAffectUnarmedMeleeDamage) != 0 ? Single["claw"]
+        : Families(FamilyOf(weapon.ItemClass));
 
     static Family[] FamiliesOf(int weaponType) => Families(FamilyOf(weaponType));
 

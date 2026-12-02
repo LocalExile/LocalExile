@@ -7,7 +7,23 @@ using GameServer.Core.World;
 public static partial class Game
 {
     public static readonly Store<Player, LeechSession> LeechSessions = new();
-    public static LeechSession LeechOf(Player player) => LeechSessions.GetValue(player, _ => new());
+    public static LeechSession LeechOf(Player player) => LeechSessions.GetValue(player, p => new()
+    {
+        LifeRemovedAtFull = now => OnLifeLeechRemovedAtFullLocked(p, now),
+    });
+
+    static void OnLifeLeechRemovedAtFullLocked(Player player, double now)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        var stats = StatSourceValues(player);
+        int adrChance = stats.GetValueOrDefault(Stat.ChanceToGainAdrenalineFor2SecondsOnLeechRemovedByFillingUnreservedLifePct);
+        if (adrChance > 0 && !player.WardBreak.Adrenaline(now) && RandomRolls.Chance(adrChance, 100, AreaRng(player))
+            && player.WardBreak.GrantAdrenaline(now, 2000, Stat.ChanceToGainAdrenalineFor2SecondsOnLeechRemovedByFillingUnreservedLifePct))
+            ApplyOnGainAdrenalineEffectsLocked(player, now, stats);
+        int onsChance = stats.GetValueOrDefault(Stat.ChanceToGainOnslaughtFor4SecondsOnLeechRemovedByFillingUnreservedLifePct);
+        if (onsChance > 0 && RandomRolls.Chance(onsChance, 100, AreaRng(player)))
+            KillOnslaughtOf(player).Gain(now, 4.0);
+    }
 
     // Invisible BuffDefinitions rows for the leech overlay on the life, mana and energy-shield orbs.
     const ushort LifeLeechBuffRow = 39, ManaLeechBuffRow = 38, EnergyShieldLeechBuffRow = 40;

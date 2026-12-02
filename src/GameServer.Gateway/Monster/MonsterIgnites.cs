@@ -50,6 +50,7 @@ public sealed class MonsterIgnites
         public bool FireCannotIgnite { get; init; }
         public bool ColdCanIgnite { get; init; }
         public bool ChaosCanIgnite { get; init; }
+        public bool DealsChaos { get; init; }
         public bool PreventsWitherExpiry { get; init; }
         public bool CriticalNeedsIgniteChance { get; init; }
         public DamageRanges? ChilledTarget { get; init; }
@@ -103,6 +104,7 @@ public sealed class MonsterIgnites
                 FireCannotIgnite = get(Stat.UniqueFireDamageShocks) != 0,
                 ColdCanIgnite = get(Stat.UniqueColdDamageIgnites) != 0,
                 ChaosCanIgnite = get(Stat.ChaosDamageCanIgniteChillAndShock) != 0,
+                DealsChaos = get(Stat.EnemiesYouIgniteTakeChaosDamageFromIgniteInstead) != 0,
                 CriticalNeedsIgniteChance = get(Stat.CriticalStrikesDoNotAlwaysIgnite) != 0,
             };
         }
@@ -153,7 +155,7 @@ public sealed class MonsterIgnites
     // spreading ignite puts on this one, set again every AI tick (<see cref="Proliferated"/>).
     readonly record struct Ignite(double From, double Until, double DamagePerSecond, bool Aggravated = false, int Spread = 0,
         bool Proliferated = false, int DamageTakenPct = 0, ulong? Source = null, int ConcurrentLimit = 1, long Id = 0,
-        KillLootSupport Loot = default, Player? SpreadOwner = null);
+        KillLootSupport Loot = default, Player? SpreadOwner = null, bool DealsChaos = false);
     public readonly record struct SpreadingIgnite(double DamagePerSecond, double Until, int Radius, KillLootSupport Loot,
         int DamageTakenPct, Player? Owner);
     readonly List<Ignite> active = [];
@@ -340,6 +342,20 @@ public sealed class MonsterIgnites
     public bool Burning => active.Count > 0;
     public bool BurningAt(double now) => active.Any(ignite => ignite.From <= now && now < ignite.Until);
 
+    /// <summary>Blackflame: whether the strongest live ignite deals Chaos damage instead of Fire.</summary>
+    public bool ActiveDealsChaos(double now)
+    {
+        double bestDps = -1;
+        bool chaos = false;
+        foreach (var ignite in active)
+            if (ignite.From <= now && now < ignite.Until && ignite.DamagePerSecond > bestDps)
+            {
+                bestDps = ignite.DamagePerSecond;
+                chaos = ignite.DealsChaos;
+            }
+        return chaos;
+    }
+
     /// <summary>Nothing burns and no buff is shown.</summary>
     public bool Idle => active.Count == 0 && Buff is null && accrued == 0;
 
@@ -404,7 +420,7 @@ public sealed class MonsterIgnites
         var (min, max) = critical ? (settings.CriticalMin, settings.CriticalMax) : (settings.Min, settings.Max);
         perSecond = min + (Math.Max(min, max) - min) * random.NextDouble();
         return Add(now, perSecond, settings.Seconds, settings.Aggravated, settings.Spread, damageTakenPct,
-            settings.Stacks, settings.Loot, spreadOwner);
+            settings.Stacks, settings.Loot, spreadOwner, settings.DealsChaos);
     }
 
     /// <summary>An ignite already worked out (its chance rolled, its damage and duration final). True when added.</summary>
@@ -425,7 +441,7 @@ public sealed class MonsterIgnites
         Add(now, perSecond, seconds, false, 0, 0, 1, loot);
 
     bool Add(double now, double perSecond, double seconds, bool aggravated, int spread, int damageTakenPct, int concurrentLimit,
-        KillLootSupport loot = default, Player? spreadOwner = null)
+        KillLootSupport loot = default, Player? spreadOwner = null, bool dealsChaos = false)
     {
         if (!(perSecond > 0) || !(seconds > 0)) return false;
         if (active.Count == 0) { last = now; carry = 0; }
@@ -433,7 +449,7 @@ public sealed class MonsterIgnites
         if (radius > 0) Interlocked.Increment(ref spreadsAdded);
         active.Add(new(now, now + seconds / expiryRate, perSecond, aggravated, radius,
             DamageTakenPct: Math.Max(0, damageTakenPct), ConcurrentLimit: concurrentLimit, Id: ++nextId, Loot: loot,
-            SpreadOwner: radius > 0 ? spreadOwner : null));
+            SpreadOwner: radius > 0 ? spreadOwner : null, DealsChaos: dealsChaos));
         hasConcurrentIgnites |= concurrentLimit > 1;
         LastApplied = now;
         return true;

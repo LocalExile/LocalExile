@@ -45,7 +45,15 @@ public static class QuantityHooks
         MitigateByInputs = ["damage", "effective_resistance"],
         MonsterEvasionInputs = ["base_evasion", "evasive_evasion", "pct"],
         MonsterArmourInputs = ["level_armour", "pct"],
-        MonsterEsInputs = ["base_life", "es_ratio", "pct"];
+        MonsterEsInputs = ["base_life", "es_ratio", "pct"],
+        RageMaxInputs = ["maximum_bonus", "half_maximum"],
+        RageDelayInputs = ["loss_delay_ms", "recovery_pct"],
+        RageLossInputs = ["loss_rate_pct"],
+        RageEffectiveInputs = ["current", "effect_pct"],
+        ChargeDurationInputs = ["increased", "more"],
+        ChargeMoreInputs = ["per_charge", "charges"],
+        RecoupRateInputs = ["amount", "seconds"],
+        EvadeClampedInputs = ["base_evade", "bonus_evade"];
     static int _installed;
 
     public static void Install()
@@ -236,5 +244,31 @@ public static class QuantityHooks
         var monEs = Quantities.For("monster_base_energy_shield", MonsterEsInputs, inDoubles: true);
         MonsterCatalog.BaseEnergyShieldFormula = monEs is null ? null
             : (life, ratio, pct, code) => Whole(Quantities.RunDouble(monEs, code, [life, ratio, pct]));
+
+        // Wave 8 formulas: Rage, Charges, Recoup, Evasion clamping.
+        var rageMax = Quantities.For("rage_maximum", RageMaxInputs);
+        RageState.MaximumFormula = rageMax is null ? null
+            : (bonus, half, code) => Whole(Quantities.Run(rageMax, code, [bonus, half ? 1 : 0]));
+        var rageDelay = Quantities.For("rage_loss_delay_seconds", RageDelayInputs, inDoubles: true);
+        RageState.LossDelayFormula = rageDelay is null ? null
+            : (delayMs, recPct, code) => Quantities.RunDouble(rageDelay, code, [delayMs, recPct]);
+        var rageLoss = Quantities.For("rage_loss_per_second", RageLossInputs, inDoubles: true);
+        RageState.LossPerSecondFormula = rageLoss is null ? null
+            : (lossPct, code) => Quantities.RunDouble(rageLoss, code, [lossPct]);
+        var rageEff = Quantities.For("rage_effective", RageEffectiveInputs);
+        RageState.EffectiveFormula = rageEff is null ? null
+            : (cur, effPct, code) => Whole(Quantities.Run(rageEff, code, [cur, effPct]));
+        var chargeDur = Quantities.For("charge_duration_ms", ChargeDurationInputs, inDoubles: true);
+        Charges.DurationMsFormula = chargeDur is null ? null
+            : (inc, more, code) => Quantities.RunDouble(chargeDur, code, [inc, more]);
+        var chargeMore = Quantities.For("charge_damage_more_factor", ChargeMoreInputs, inDoubles: true);
+        ChargeEffects.DamageMoreFormula = chargeMore is null ? null
+            : (per, count, code) => Quantities.RunDouble(chargeMore, code, [per, count]);
+        var recoupRate = Quantities.For("recoup_rate_per_second", RecoupRateInputs, inDoubles: true);
+        RecoupRecovery.RatePerSecondFormula = recoupRate is null ? null
+            : (amount, secs, code) => Quantities.RunDouble(recoupRate, code, [amount, secs]);
+        var evadeClamp = Quantities.For("evasion_chance_clamped", EvadeClampedInputs);
+        PanelStats.EvadeChanceClampedFormula = evadeClamp is null ? null
+            : (baseEv, bonusEv, code) => Whole(Quantities.Run(evadeClamp, code, [baseEv, bonusEv]));
     }
 }

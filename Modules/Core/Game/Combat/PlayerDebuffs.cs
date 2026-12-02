@@ -683,9 +683,14 @@ public static partial class Game
             rates[(int)DamageType.Lightning], rates[(int)DamageType.Chaos]);
     }
 
+    /// <summary>Maximum simultaneous self-inflicted curses on the player (default 1 + Self-Flagellation's <c>number_of_additional_curses_allowed_on_self</c>).</summary>
+    public static int PlayerSelfCurseLimit(Func<uint, int> get) =>
+        1 + Math.Max(0, get(Stat.NumberOfAdditionalCursesAllowedOnSelf));
+
     /// <summary>GameEvents.PlayerStatSources: the debuffs on the player add their stats.</summary>
     public static Dictionary<uint, int> PlayerDebuffStats(Player player, Dictionary<uint, int> sources)
     {
+        int activeCurseCount = 0;
         if (DebuffsOf.TryGetValue(player, out var set) && set.Active.Count > 0 && ReferenceEquals(set.Area, player.Layout))
         {
             double now = AreaTime(player);
@@ -695,6 +700,7 @@ public static partial class Game
                 bool isCurse = IsPlayerCurseRow(debuff.Row);
                 if (isCurse && (!set.ActiveCurses.TryGetValue(debuff.Row, out var active) || !ReferenceEquals(debuff, active)))
                     continue;
+                if (isCurse) activeCurseCount++;
                 bool unaffected = isCurse && PlayerUnaffectedByCurse(player, sources.GetValueOrDefault, debuff.Row);
                 foreach (var (name, value) in debuff.Stats)
                 {
@@ -706,6 +712,8 @@ public static partial class Game
                 }
             }
         }
+        if (activeCurseCount > 0 && sources.GetValueOrDefault(Stat.DamagePlusPctPerActiveCurseOnSelf) is int dmgPerCurse and not 0)
+            sources[Stat.DamagePlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.DamagePlusPct) + (long)dmgPerCurse * activeCurseCount);
         if (sources.GetValueOrDefault(Stat.SelfDebilitated) > 0)
             foreach (var (key, value) in DebilitateStats)
                 sources[key] = Math.Min(value, sources.GetValueOrDefault(key));

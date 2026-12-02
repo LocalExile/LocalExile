@@ -90,11 +90,14 @@ public static class SupportedAttackDamage
         AttackAccuracyProfile accuracy)
     {
         get = WeaponAttributeDamage.Read(WeaponAttributeDamage.Armed(weapon), get);
+        int extraIncreased = WeaponIncrease(weapon, get);
+        if (types.Contains(19) && types.Contains(7) && WeaponTypeDamage.TwoHanded(weapon.ItemClass) && !weapon.Bow)
+            extraIncreased = ActorScale.Saturate((long)extraIncreased + get(Stat.TwoHandedMeleeAreaDamagePlusPct));
         return PlayerHitDamage.Resolve(Raw(weapon, get, accuracy, melee: types.Contains(19)), HitModifiers(weapon, get, accuracy.Rating),
             WithWeaponGains(new(), weapon, get), spell: false,
             melee: types.Contains(19), area: types.Contains(7), projectile: types.Contains(2), skillTypes: types,
             wieldingBow: weapon.Bow, wieldingWand: weapon.WieldingWand, retaliation: types.Contains(120),
-            additionalIncreased: WeaponIncrease(weapon, get), additional: WeaponTypeDamage.Of(weapon, get));
+            additionalIncreased: extraIncreased, additional: WeaponTypeDamage.Of(weapon, get));
     }
 
     // Fan of Blades' damage is "with" the attacking weapon, unlike its either-hand "while wielding" count.

@@ -739,7 +739,9 @@ public static partial class Game
         if (Stat.ManaCost is var mana && own.TryGetValue(mana, out int baseCost))
         {
             long scopedCost = ((scope & SkillCostScope.Spectre) != 0 ? (long)read(Stat.RaiseSpectreManaCostPlusPct) : 0)
-                + ((scope & SkillCostScope.Minion) != 0 ? read(Stat.MinionSkillManaCostPlusPct) : 0);
+                + ((scope & SkillCostScope.Minion) != 0 ? read(Stat.MinionSkillManaCostPlusPct) : 0)
+                + (own.GetValueOrDefault(Stat.IsTotem) != 0 && own.GetValueOrDefault(OwnAuraRestriction.Aura) != 0
+                    ? read(Stat.ManaCostPlusPctOnTotemifiedAuraSkills) : 0);
             int ManaInput(uint name) => name == Stat.ManaCostPlusPct
                 ? ActorScale.Saturate(read(name) + scopedCost) : read(name);
             double manaMore = ScopedManaCostMore(costMore, (scope & SkillCostScope.Lightning) != 0, read, shocked);
@@ -974,6 +976,8 @@ public static partial class Game
             * Math.Max(.01, 1 + Get(Stat.SupportProjectileAttackSpeedPlusPctFinal) / 100.0);
         if (unarmedMelee && Get(Stat.UniqueBodyArmourUnarmedMeleeAttackSpeedPlusPctFinal) is not 0 and var unarmedMeleeSpeed)
             more *= UnarmedMeleeAttackSpeedMultiplier(unarmedMeleeSpeed);
+        if (offHand is null && Get(Stat.MainHandAttackSpeedPlusPctFinal) is int mainHandSpeedMore and not 0)
+            more *= Math.Max(.01, 1 + mainHandSpeedMore / 100d);
         if (proxy)
             more *= Math.Max(.01, 1 + Get(Stat.SupportAttackTotemAttackSpeedPlusPctFinal) / 100d)
                 * Math.Max(.01, 1 + Get(Stat.SupportFocusedBallistaTotemAttackSpeedPlusPctFinal) / 100d);
@@ -1280,8 +1284,19 @@ public static partial class Game
         {
             if (Get(Stat.RetaliationSkillDamagePlusPct) is int retaliation and not 0)
                 stats[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, Get(Stat.DamagePlusPct), retaliation);
+            if (Get(Stat.CounterAttacksMinimumAddedColdDamage) is int counterMin and not 0)
+                stats[Stat.AttackMinimumAddedColdDamage] = ActorScale.Saturate(
+                    (long)stats.GetValueOrDefault(Stat.AttackMinimumAddedColdDamage) + counterMin);
+            if (Get(Stat.CounterAttacksMaximumAddedColdDamage) is int counterMax and not 0)
+                stats[Stat.AttackMaximumAddedColdDamage] = ActorScale.Saturate(
+                    (long)stats.GetValueOrDefault(Stat.AttackMaximumAddedColdDamage) + counterMax);
             ApplyRetaliationAilmentDuration(stats);
         }
+        if (Get(Stat.DamagePlusPctIfSkillCostsLife) is int lifeCostDamage and not 0
+            && (Get(Stat.SkillCostLifeInsteadOfMana) != 0 || Get(Stat.BaseSkillCostLifeInsteadOfManaPct) > 0
+                || attack && Get(Stat.BaseAttackSkillCostLifeInsteadOfManaPct) > 0
+                || Get(Stat.BaseLifeCost) > 0 || Get(Stat.WarcriesCostPctOfLife) > 0))
+            stats[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, Get(Stat.DamagePlusPct), lifeCostDamage);
         // A strike and the projectiles it releases each use their own damage modifiers.
         bool projectileStrike = IsLightningStrike(gem.Effect) || IsFrostBlades(gem.Effect);
         if (projectileStrike) types.Remove(projectile ? 19 : 2);

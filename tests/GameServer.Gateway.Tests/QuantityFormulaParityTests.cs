@@ -38,6 +38,15 @@ public sealed class QuantityFormulaParityTests(ITestOutputHelper output)
         "life_gained_on_kill", "life_%_recovered_on_kill",
         "mana_gained_on_kill", "mana_%_recovered_on_kill",
         "energy_shield_gained_on_kill", "energy_shield_%_recovered_on_kill",
+        "fortification_maximum", "fortification_hit_damage_factor",
+        "fortification_duration_seconds", "fortification_stack_bonus",
+        "rage_maximum", "rage_loss_delay_seconds", "rage_loss_per_second", "rage_effective",
+        "elusive_avoid_pct", "elusive_movement_pct",
+        "blind_less_pct", "blind_applied_rating",
+        "charge_duration_ms", "charge_damage_more_factor",
+        "recoup_rate_per_second", "taunt_duration_seconds",
+        "placed_duration_seconds", "trap_trigger_radius",
+        "mana_cost_life_split_pct", "evasion_chance_clamped",
     ];
 
     static void LoadWorldFormulas()
@@ -78,6 +87,14 @@ public sealed class QuantityFormulaParityTests(ITestOutputHelper output)
         Assert.NotNull(FlaskCharges.MaxChargesFormula);
         Assert.NotNull(FlaskCharges.KillChargesFormula);
         Assert.NotNull(FlaskCharges.GainMultiplierFormula);
+        Assert.NotNull(RageState.MaximumFormula);
+        Assert.NotNull(RageState.LossDelayFormula);
+        Assert.NotNull(RageState.LossPerSecondFormula);
+        Assert.NotNull(RageState.EffectiveFormula);
+        Assert.NotNull(Charges.DurationMsFormula);
+        Assert.NotNull(ChargeEffects.DamageMoreFormula);
+        Assert.NotNull(RecoupRecovery.RatePerSecondFormula);
+        Assert.NotNull(PanelStats.EvadeChanceClampedFormula);
         Assert.NotNull(FlaskEffectScaling.MultiplierFormula);
         Assert.NotNull(AccuracyRating.CalculateFormula);
     }
@@ -981,5 +998,128 @@ public sealed class QuantityFormulaParityTests(ITestOutputHelper output)
         }
         swTable.Stop();
         output.WriteLine($"Batch 7 KillRecovery ({cases:N0} cases x6): code={swCode.ElapsedMilliseconds}ms, table={swTable.ElapsedMilliseconds}ms");
+    }
+
+    [Fact]
+    public void Batch_8_CoreCombat_formulas_match_code_on_200k_cases()
+    {
+        LoadWorldFormulas();
+        const int cases = 200_000;
+        var rng = new Random(8808);
+
+        var addedMax = new int[cases];
+        var stacks = new int[cases];
+        var perStack = new int[cases];
+        var baseSec = new double[cases];
+        var incPct = new int[cases];
+        var halfMax = new bool[cases];
+        var delayMs = new int[cases];
+        var recPct = new int[cases];
+        var currentRage = new int[cases];
+        var factor = new double[cases];
+        var rating = new int[cases];
+        var less = new int[cases];
+        var morePct = new int[cases];
+        var chargeCount = new int[cases];
+        var amount = new double[cases];
+        var splitA = new int[cases];
+        var splitB = new int[cases];
+
+        for (int i = 0; i < cases; i++)
+        {
+            addedMax[i] = rng.Next(-40, 100);
+            stacks[i] = rng.Next(0, 130);
+            perStack[i] = rng.Next(-20, 40);
+            baseSec[i] = 0.5 + rng.NextDouble() * 12.0;
+            incPct[i] = rng.Next(-130, 350);
+            halfMax[i] = (i & 1) == 0;
+            delayMs[i] = rng.Next(-2500, 6000);
+            recPct[i] = rng.Next(-95, 250);
+            currentRage[i] = rng.Next(0, 120);
+            factor[i] = rng.NextDouble() * 3.5;
+            rating[i] = rng.Next(-100, 100_000);
+            less[i] = rng.Next(0, 101);
+            morePct[i] = rng.Next(-120, 200);
+            chargeCount[i] = rng.Next(0, 16);
+            amount[i] = 1.0 + rng.NextDouble() * 50_000;
+            splitA[i] = rng.Next(-20, 110);
+            splitB[i] = rng.Next(-20, 110);
+        }
+
+        var cFortMax = new int[cases];
+        var cFortFac = new double[cases];
+        var cFortDur = new double[cases];
+        var cFortBon = new int[cases];
+        var cRageMax = new int[cases];
+        var cRageDel = new double[cases];
+        var cRageLos = new double[cases];
+        var cRageEff = new int[cases];
+        var cEluAv = new int[cases];
+        var cEluMv = new int[cases];
+        var cBldLs = new int[cases];
+        var cBldAp = new int[cases];
+        var cChgDu = new double[cases];
+        var cChgMr = new double[cases];
+        var cRecup = new double[cases];
+        var cTaunt = new double[cases];
+        var cPlcDu = new double[cases];
+        var cTrpRd = new double[cases];
+        var cSplit = new int[cases];
+        var cEvade = new int[cases];
+
+        Quantities.UseTable = false;
+        var swCode = Stopwatch.StartNew();
+        for (int i = 0; i < cases; i++)
+        {
+            cFortMax[i] = FortificationState.Maximum(addedMax[i]);
+            cFortFac[i] = FortificationState.ComputeHitDamageFactor(stacks[i]);
+            cFortDur[i] = FortificationState.DurationSeconds(baseSec[i], incPct[i]);
+            cFortBon[i] = FortificationState.StackBonus(stacks[i], perStack[i]);
+            cRageMax[i] = RageState.ComputeMaximum(addedMax[i], halfMax[i]);
+            cRageDel[i] = RageState.ComputeLossDelaySeconds(delayMs[i], recPct[i]);
+            cRageLos[i] = RageState.ComputeLossPerSecond(incPct[i]);
+            cRageEff[i] = RageState.ComputeEffective(currentRage[i], incPct[i]);
+            cEluAv[i] = Game.ElusiveAvoidPctFromFactor(factor[i]);
+            cEluMv[i] = Game.ElusiveMovementPctFromFactor(factor[i]);
+            cBldLs[i] = TimedBlind.LessPercent(incPct[i]);
+            cBldAp[i] = TimedBlind.Apply(rating[i], less[i]);
+            cChgDu[i] = Charges.ComputeDurationMs(incPct[i], morePct[i]);
+            cChgMr[i] = ChargeEffects.MoreFactor(perStack[i], chargeCount[i]);
+            cRecup[i] = RecoupRecovery.RatePerSecond(amount[i], baseSec[i]);
+            cTaunt[i] = Game.ComputeTauntSeconds(baseSec[i], incPct[i]);
+            cPlcDu[i] = Game.ComputePlacedDurationSeconds(baseSec[i], incPct[i]);
+            cTrpRd[i] = Game.ComputeTrapTriggerRadius(incPct[i]);
+            cSplit[i] = ManaRecoveryRules.ComputeLifeCostSplitPct(splitA[i], splitB[i]);
+            cEvade[i] = PanelStats.ClampedEvadeChance(splitA[i], splitB[i]);
+        }
+        swCode.Stop();
+
+        Quantities.UseTable = true;
+        var swTable = Stopwatch.StartNew();
+        for (int i = 0; i < cases; i++)
+        {
+            Assert.Equal(cFortMax[i], FortificationState.Maximum(addedMax[i]));
+            Assert.Equal(cFortFac[i], FortificationState.ComputeHitDamageFactor(stacks[i]), 12);
+            Assert.Equal(cFortDur[i], FortificationState.DurationSeconds(baseSec[i], incPct[i]), 12);
+            Assert.Equal(cFortBon[i], FortificationState.StackBonus(stacks[i], perStack[i]));
+            Assert.Equal(cRageMax[i], RageState.ComputeMaximum(addedMax[i], halfMax[i]));
+            Assert.Equal(cRageDel[i], RageState.ComputeLossDelaySeconds(delayMs[i], recPct[i]), 12);
+            Assert.Equal(cRageLos[i], RageState.ComputeLossPerSecond(incPct[i]), 12);
+            Assert.Equal(cRageEff[i], RageState.ComputeEffective(currentRage[i], incPct[i]));
+            Assert.Equal(cEluAv[i], Game.ElusiveAvoidPctFromFactor(factor[i]));
+            Assert.Equal(cEluMv[i], Game.ElusiveMovementPctFromFactor(factor[i]));
+            Assert.Equal(cBldLs[i], TimedBlind.LessPercent(incPct[i]));
+            Assert.Equal(cBldAp[i], TimedBlind.Apply(rating[i], less[i]));
+            Assert.Equal(cChgDu[i], Charges.ComputeDurationMs(incPct[i], morePct[i]), 9);
+            Assert.Equal(cChgMr[i], ChargeEffects.MoreFactor(perStack[i], chargeCount[i]), 12);
+            Assert.Equal(cRecup[i], RecoupRecovery.RatePerSecond(amount[i], baseSec[i]), 9);
+            Assert.Equal(cTaunt[i], Game.ComputeTauntSeconds(baseSec[i], incPct[i]), 12);
+            Assert.Equal(cPlcDu[i], Game.ComputePlacedDurationSeconds(baseSec[i], incPct[i]), 12);
+            Assert.Equal(cTrpRd[i], Game.ComputeTrapTriggerRadius(incPct[i]), 12);
+            Assert.Equal(cSplit[i], ManaRecoveryRules.ComputeLifeCostSplitPct(splitA[i], splitB[i]));
+            Assert.Equal(cEvade[i], PanelStats.ClampedEvadeChance(splitA[i], splitB[i]));
+        }
+        swTable.Stop();
+        output.WriteLine($"Batch 8 CoreCombat ({cases:N0} cases x20): code={swCode.ElapsedMilliseconds}ms, table={swTable.ElapsedMilliseconds}ms");
     }
 }

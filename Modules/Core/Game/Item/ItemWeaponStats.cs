@@ -47,9 +47,11 @@ public static class ItemWeaponStats
             if (type == DamageType.Physical && Get(Stat.LocalWeaponNoPhysicalDamage) != 0) continue;
             string slug = type.ToString().ToLowerInvariant();
             long minimum = (type == DamageType.Physical ? basis.Min : 0L) + Get(Stat.Of($"local_minimum_added_{slug}_damage"))
-                + (mainHand && type == DamageType.Fire ? Get(Stat.UniqueLocalMinimumAddedFireDamageWhenInMainHand) : 0L);
+                + (mainHand && type == DamageType.Fire ? Get(Stat.UniqueLocalMinimumAddedFireDamageWhenInMainHand) : 0L)
+                + (!mainHand && type == DamageType.Chaos ? Get(Stat.UniqueLocalMinimumAddedChaosDamageWhenInOffHand) : 0L);
             long maximum = (type == DamageType.Physical ? basis.Max : 0L) + Get(Stat.Of($"local_maximum_added_{slug}_damage"))
-                + (mainHand && type == DamageType.Fire ? Get(Stat.UniqueLocalMaximumAddedFireDamageWhenInMainHand) : 0L);
+                + (mainHand && type == DamageType.Fire ? Get(Stat.UniqueLocalMaximumAddedFireDamageWhenInMainHand) : 0L)
+                + (!mainHand && type == DamageType.Chaos ? Get(Stat.UniqueLocalMaximumAddedChaosDamageWhenInOffHand) : 0L);
             if (type == DamageType.Physical && level >= 3)
             {
                 int steps = level / 3;

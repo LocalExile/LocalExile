@@ -52,11 +52,14 @@ public sealed class ImpaleState
     /// A hit has landed, so every impale already on the target lasts one hit fewer; expired ones drop off.
     /// Call this before <see cref="Apply"/> for the same hit, or the new stack would lose one of its five hits.
     /// </summary>
-    public void AfterHit(double now = 0)
+    public void AfterHit(double now = 0) => AfterHit(now, skipIndex: -1);
+
+    void AfterHit(double now, int skipIndex)
     {
         Expire(now);
         for (int i = _stacks.Count - 1; i >= 0; i--)
         {
+            if (i == skipIndex) continue;
             var stack = _stacks[i];
             if (stack.HitsLeft <= 1) _stacks.RemoveAt(i);
             else _stacks[i] = (stack.Stored, stack.HitsLeft - 1, stack.ExpiresAt,
@@ -113,19 +116,27 @@ public sealed class ImpaleState
     }
 
     /// <summary>Collects live stacks into <paramref name="into"/> before stepping or consuming remaining hits.</summary>
-    public void Trigger(double now, bool consumeAll, bool consumeHit, List<ReflectedStack> into)
+    public void Trigger(double now, bool consumeAll, bool consumeHit, List<ReflectedStack> into,
+        bool preserveStrongest = false)
     {
         into.Clear();
         Expire(now);
         if (_stacks.Count == 0) return;
+        int strongestIndex = -1;
+        double strongestStored = -1;
         for (int i = 0; i < _stacks.Count; i++)
         {
             var stack = _stacks[i];
+            if (preserveStrongest && stack.Stored > strongestStored)
+            {
+                strongestStored = stack.Stored;
+                strongestIndex = i;
+            }
             double amount = consumeAll ? stack.Stored * stack.HitsLeft : stack.Stored;
             into.Add(new(amount, stack.IgnorePhysicalReductionChance, stack.OverwhelmPhysicalReductionPct));
         }
         if (consumeAll) _stacks.Clear();
-        else if (consumeHit) AfterHit(now);
+        else if (consumeHit) AfterHit(now, preserveStrongest ? strongestIndex : -1);
     }
 
     public (double Reflected, bool Applied) OnHit(double physicalDamage, double now, ImpaleStats.Settings settings, Random random,

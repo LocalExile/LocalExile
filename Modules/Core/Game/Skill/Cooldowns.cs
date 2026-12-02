@@ -84,6 +84,13 @@ public static partial class Game
         var skills = SkillsFor(player);
         int effect = supported.Effect;
         if (effect < 0) return null;
+        // Howlcrack: Non-Instant Warcries have no Cooldown.
+        if (skills.IsWarcry(effect)
+            && playerStats.GetValueOrDefault(Stat.NonInstantWarcriesHaveNoCooldown) != 0
+            && !skills.IsInstant(effect)
+            && supported.Stats.GetValueOrDefault(Stat.SkillIsInstant) == 0
+            && supported.Stats.GetValueOrDefault(Stat.BaseSkillIsInstant) == 0)
+            return null;
         bool focus = skills.EffectId(effect) == FocusEffect;
         var own = supported.Stats;
         if (skills.EffectId(effect) is "Convocation" or "ConvocationOld" && Stat.BaseCooldownSpeedPlusPct is var recovery)

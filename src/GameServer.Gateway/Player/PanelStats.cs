@@ -472,6 +472,13 @@ public static class PanelStats
 
     /// <summary>Path of Building's <c>EvadeChanceCap</c>: the 5% minimum hit chance leaves evasion at most 95%.</summary>
     public const int EvadeChanceCap = 95;
+    public static Func<int, int, int, int>? EvadeChanceClampedFormula;
+
+    public static int ClampedEvadeChance(int baseEvade, int bonusEvade)
+    {
+        int code = Math.Clamp(baseEvade + bonusEvade, 0, EvadeChanceCap);
+        return EvadeChanceClampedFormula is { } f ? f(baseEvade, bonusEvade, code) : code;
+    }
 
     /// <summary>
     /// The Defence tab's estimate rows (issue #75), which the client derives from nothing: the server works them out
@@ -533,8 +540,7 @@ public static class PanelStats
         }
         if (referenceAccuracy is int accuracy)
             result.Add((Stat.ChanceToEvadePct, get(Stat.KeystoneUnwaveringStance) != 0 ? 0
-                : Math.Clamp(DamageModel.EvadeChance(pools.Evasion, accuracy)
-                    + get(Stat.ChanceToEvadeAttacksPct), 0, EvadeChanceCap)));
+                : ClampedEvadeChance(DamageModel.EvadeChance(pools.Evasion, accuracy), get(Stat.ChanceToEvadeAttacksPct))));
         if (pools.Ward > 0)
             result.Add((Stat.WardDelay, (int)Math.Clamp(Math.Round(WardState.Delay(get) * 1000), 0, int.MaxValue)));
         if (get(Stat.EnergyShieldRechargeApplyToMana) != 0)
@@ -634,10 +640,25 @@ public static class PanelStats
     public static (double Life, double EnergyShield) LifeRegeneration(Func<uint, int> get, uint maxLife) =>
         LifeRegeneration(get, maxLife, 0, 1);
 
+    /// <summary>Gross life regeneration per minute before <c>life_recovery_from_regeneration_is_not_applied</c> (used by Kaom's Spirit).</summary>
+    public static double GrossLifeRegenerationPerMinute(Func<uint, int> get, uint maxLife, double lifeRegenerationFactor = 1)
+    {
+        if (LifeRegenerationBlocked(get)) return 0;
+        double flatLife = get(Stat.BaseLifeRegenerationRatePerMinute)
+            + (double)get(Stat.LifeRegenerationPerMinutePer1PctUncappedFireDamageResistance)
+                * Math.Max(0, get(Stat.UncappedFireDamageResistancePct));
+        int pctLife = get(Stat.LifeRegenerationRatePerMinutePct);
+        return (flatLife + maxLife * pctLife / 100.0)
+            * Math.Max(0, 1 + get(Stat.LifeRegenerationRatePlusPct) / 100.0)
+            * lifeRegenerationFactor
+            * Math.Max(0, 1 + get(Stat.LifeRecoveryRatePlusPct) / 100.0)
+            * MapRecoveryMultiplier(get);
+    }
+
     public static (double Life, double EnergyShield) LifeRegeneration(Func<uint, int> get, uint maxLife,
         uint maxEnergyShield, double lifeRegenerationFactor = 1)
     {
-        if (LifeRegenerationBlocked(get)) return (0, 0);
+        if (LifeRegenerationBlocked(get) || get(Stat.LifeRecoveryFromRegenerationIsNotApplied) != 0) return (0, 0);
         double flatLife = get(Stat.BaseLifeRegenerationRatePerMinute)
             + (double)get(Stat.LifeRegenerationPerMinutePer1PctUncappedFireDamageResistance)
                 * Math.Max(0, get(Stat.UncappedFireDamageResistancePct));

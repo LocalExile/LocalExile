@@ -96,7 +96,8 @@ public static partial class Game
         int Get(uint name) => Player(name) + Skill(name);
         bool allDamage = poisonSkill.AllDamage || settings.AllDamageWithTriggeredSpell
             || Get(Stat.AllDamageCanPoison) != 0 || !spell && !settings.Secondary && settings.AllDamageWithWeapon;
-        if ((allDamage ? mitigated.MinTotal : phys + chaos) <= 0) return false;
+        double lightning = Get(Stat.BaseLightningDamageCanPoison) != 0 ? mitigated[DamageType.Lightning].Min : 0;
+        if ((allDamage ? mitigated.MinTotal : phys + chaos + lightning) <= 0) return false;
 
         if (MonsterPoisons.Prohibited(Get)) return false;
         if (Get(Stat.CannotPoisonPoisonedEnemies) != 0 && target.Poisons.Stacks(now) > 0) return false;
@@ -110,8 +111,15 @@ public static partial class Game
         if (Skill(Stat.IsTrap) != 0 || Skill(Stat.IsRemoteMine) != 0
             || Skill(Stat.BaseSkillIsTrapped) != 0 || Skill(Stat.BaseSkillIsMined) != 0)
             chance += Get(Stat.TrapsAndMinesPctChanceToPoison);
-        if (!spell && !settings.Secondary && critical) chance += settings.WeaponCriticalChance;
+        if (!spell && !settings.Secondary && critical)
+        {
+            chance += settings.WeaponCriticalChance;
+            if (Player(Stat.MainHandWeaponType) is 10 or 16 || Player(Stat.OffHandWeaponType) is 10 or 16
+                || Player(WeaponIdentity.MainAllOneHandMelee) != 0 || Player(WeaponIdentity.OffAllOneHandMelee) != 0)
+                chance += Get(Stat.ChanceToPoisonOnCriticalStrikeWithDaggerPct);
+        }
         if (chaos > 0) chance += Get(Stat.ChaosDamageChanceToPoisonPct);
+        if (mitigated[DamageType.Lightning].Min > 0) chance += Get(Stat.LightningSkillsChanceToPoisonOnHitPct);
         bool cursed = cursedBeforeHit ?? (target.HasCurses && target.Curses.HasActive(now));
         if (cursed)
             chance += (long)Get(Stat.ChanceToPoisonPctVsCursedEnemies)

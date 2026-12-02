@@ -34,6 +34,8 @@ public sealed class LeechSession
     public Action? Changed;
     /// <summary>An instance was granted or removed, or the rates were configured (the orbs' leech buffs follow).</summary>
     public Action? DisplayChanged;
+    /// <summary>Tanu Ahi: invoked when active Life Leech is removed by reaching full unreserved Life.</summary>
+    public Action<double>? LifeRemovedAtFull;
 
     int Count => Life.Count + Mana.Count + EnergyShield.Count;
 
@@ -217,7 +219,12 @@ public sealed class LeechSession
         }
         if (shield) pendingShieldRecovery = 0;
         if (mana) ManaInstantCarry = 0;
-        if (life && !keepLife && !lifeRecoveryRedirected) Life.Clear(now);
+        if (life && !keepLife && !lifeRecoveryRedirected)
+        {
+            bool hadLifeLeech = Life.Active(now);
+            Life.Clear(now);
+            if (hadLifeLeech) LifeRemovedAtFull?.Invoke(now);
+        }
         if (mana) Mana.Clear(now);
         if (shield && !keepEnergyShield)
         {

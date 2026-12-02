@@ -31,12 +31,32 @@ public static partial class Game
         bool anyRes = false;
         for (int i = 0; i < SocketedGemResistances.Length; i++)
             if (stats.ContainsKey(SocketedGemResistances[i].Source)) { anyRes = true; break; }
-        if (!any && !anyRes) return;
+        bool anyDoomsower = stats.ContainsKey(Stat.AttackSkillsPctPhysicalAsExtraFireDamagePerSocketedRedGem)
+            || stats.ContainsKey(Stat.LocalGainVaalPactIfAllSocketedGemsRed);
+        if (!any && !anyRes && !anyDoomsower) return;
         for (int a = 0; a < active.Count; a++)
         {
             var item = active[a];
             if (item.Sockets.Count == 0) continue;
             var itemStats = PlainItemSum(item, catalog.Mods);
+            if (anyDoomsower)
+            {
+                int redGems = 0, totalGems = 0;
+                for (int s = 0; s < item.Sockets.Count; s++)
+                {
+                    var socket = item.Sockets[s];
+                    if (socket.Colour == SocketColour.Abyss || socket.Gem is not { } gem
+                        || catalog.ByHash(gem.TypeHash) is not { } type || catalog.Gem(type) is not { } gemInfo) continue;
+                    totalGems++;
+                    if (gemInfo.Colour == (int)SocketColour.Red) redGems++;
+                }
+                if (itemStats.TryGetValue(Stat.AttackSkillsPctPhysicalAsExtraFireDamagePerSocketedRedGem, out int firePerRed)
+                    && firePerRed != 0 && redGems > 0)
+                    GolemAdd(stats, Stat.AttackPhysicalDamagePctToAddAsFire, ActorScale.Saturate((long)firePerRed * redGems));
+                if (itemStats.GetValueOrDefault(Stat.LocalGainVaalPactIfAllSocketedGemsRed) != 0
+                    && totalGems > 0 && redGems == totalGems)
+                    stats[Stat.KeystoneVaalPact] = 1;
+            }
             if (any)
                 for (int i = 0; i < MinionSocketConversions.Length; i++)
                 {

@@ -175,6 +175,7 @@ public static partial class Game
         player.RecentEvents.RecordAmount(StatConditions.SpentMana, ResourceEffectsTime(player), amount);
         SigilManaSpent(player, amount, AreaTime(player));
         RecordArcaneWakeManaSpentLocked(player, amount, AreaTime(player));
+        RecordKalisaManaSpentLocked(player, amount, playerStats, AreaTime(player));
         var state = ResourceEffectsOf(player);
         if (!ResourceEffectsCurrent(player, state)) return;
         int Get(uint key) => playerStats.GetValueOrDefault(key);
@@ -216,6 +217,7 @@ public static partial class Game
         }
         var raw = StatSourceValues(player);
         if (activated && effect >= 0) BlindOnElementalSkillUseLocked(player, effect, now, raw);
+        OnWave6SkillUseLocked(player, effect, activated, raw, now);
         ApplySiphoningSkillUseLocked(player, now, raw);
         // An effect rule live for the stat loses the mana itself (lose_mana_on_skill).
         long loss = activated && !EffectRules.LiveFor(player, Stat.LoseXManaWhenYouUseSkill)
@@ -273,6 +275,7 @@ public static partial class Game
         if (player.PlayerLife > 0) AdvanceRecentHitLifeLossLocked(player, now);
         if (player.PlayerLife > 0) AdvanceDelayedHitLifeLossLocked(player, now);
         if (player.PlayerLife > 0) AdvanceMinionPoolLossLocked(player, from, now, stats);
+        if (player.PlayerLife > 0) AdvanceWave6DegenAndRegenLocked(player, from, now, stats);
         if (player.PlayerLife == 0)
         {
             manaCarry = 0; LeechOf(player).Clear(now); FortificationOf(player).Clear();

@@ -340,18 +340,25 @@ public static class ChargeEffects
     /// CalcPerform's Damage MORE with KeywordFlag.Ailment).
     /// <paramref name="get"/> reads the character's final stats, which hold both the per-charge values and the counts.
     /// </summary>
+    public static Func<int, int, double, double>? DamageMoreFormula;
+
+    public static double MoreFactor(int perCharge, int charges)
+    {
+        double code = Math.Max(0L, 100L + (long)perCharge * charges) / 100.0;
+        return DamageMoreFormula is { } f ? f(perCharge, charges, code) : code;
+    }
+
     public static double DamageMore(Func<uint, int> get, bool spell = false, bool ailment = false)
     {
-        static double More(long percent) => Math.Max(0, 100 + percent) / 100.0;
-        double more = More((long)get(Stat.ObjectInherentDamagePlusPctFinalPerFrenzyCharge) * get(Stat.CurrentFrenzyCharges));
+        double more = MoreFactor(get(Stat.ObjectInherentDamagePlusPctFinalPerFrenzyCharge), get(Stat.CurrentFrenzyCharges));
         if (spell)
         {
             int power = get(Stat.CurrentPowerCharges);
-            more *= More((long)get(Stat.ObjectInherentSpellDamagePlusPctFinalPerPowerCharge) * power)
-                * More((long)get(Stat.QuietMightKeystoneSpellDamagePlusPctFinalPerPowerCharge) * power);
+            more *= MoreFactor(get(Stat.ObjectInherentSpellDamagePlusPctFinalPerPowerCharge), power)
+                * MoreFactor(get(Stat.QuietMightKeystoneSpellDamagePlusPctFinalPerPowerCharge), power);
         }
         if (ailment)
-            more *= More((long)get(Stat.AilmentDamagePlusPctFinalPerAfflictionCharge) * get(Stat.CurrentAfflictionCharges));
+            more *= MoreFactor(get(Stat.AilmentDamagePlusPctFinalPerAfflictionCharge), get(Stat.CurrentAfflictionCharges));
         return more;
     }
 
