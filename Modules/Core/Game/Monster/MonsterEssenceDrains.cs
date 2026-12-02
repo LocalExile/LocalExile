@@ -43,6 +43,15 @@ static partial class Game
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells)
             + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.EssenceDrainDamagePlusPct);
         double more = EssenceDrainSupportMore.Aggregate(1.0, (m, name) => m * Math.Max(0, 1 + Own(name) / 100.0));
+        if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
+            more *= PlayerHitDamage.SpellDamageMore(Player, DamageTypeHistory.Chaos);
+        if (placedMine is { } mine)
+        {
+            increased += Get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)
+                + (double)Get(Stat.TrapOrMineDamagePlusPct);
+            more *= Math.Max(0, 1 + Own(Stat.SupportTrapAndMineDamagePlusPctFinal) / 100.0);
+        }
+        if (fromTotem) increased += Get(Stat.TotemDamagePlusPct);
         double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
             + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100.0;
         double dps = perSecond * Math.Max(0, 1 + increased / 100.0) * more * Math.Max(0, multiplier)
