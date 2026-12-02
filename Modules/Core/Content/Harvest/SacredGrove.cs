@@ -32,6 +32,10 @@ public static class SacredGrove
     /// <summary>The Overgrown Grove's world area (MapDeviceRecipes RandomContentHarvestGrove): the grove is the whole level.</summary>
     const string MemoryLineArea = "HarvestLeagueMemoryLine";
 
+    const string PortalSeenFlag = "HarvestTutorialPortalSeen",
+        EnteredGroveFlag = "HarvestTutorialEnteredSacredGrove",
+        SeedsHarvestedFlag = "HarvestTutorialSeedsHarvested",
+        InGardenFlag = "InMyHarvestGarden";
     public enum Phase { Idle, Running, Done, Withered }
 
     /// <summary>One grove object as it is created: type, place, model, the states set on top of the type's defaults and
@@ -60,7 +64,11 @@ public static class SacredGrove
         public List<uint> SeedObjects { get; set; } = [];
         public Phase Phase { get; set; }
         public List<uint> Monsters { get; set; } = [];
+        public List<HatchWork>? PendingHatches { get; set; }
+        public int NextHatch { get; set; }
     }
+
+    public sealed record HatchWork(uint SeedObject, int Offset);
 
     /// <summary>What the lifeforce and experience rules (<see cref="HarvestLifeforce"/>) need of a hatched monster: its
     /// seed's colour and tier, its crop, and whether it grew from a Faridun seed.</summary>
@@ -122,6 +130,31 @@ public static class SacredGrove
         public Random Random = new();
         /// <summary>Whether a crop runs: the tick reads only this while nothing does.</summary>
         public volatile bool Running;
+        public bool WholeArea;
+        public (int X0, int Y0, int X1, int Y1)[] Rects = [];
+        public (int X, int Y)[] Portals = [];
+
+        public bool InGrove((int X, int Y) pos)
+        {
+            if (WholeArea) return true;
+            for (int i = 0; i < Rects.Length; i++)
+            {
+                var r = Rects[i];
+                if (pos.X >= r.X0 && pos.X < r.X1 && pos.Y >= r.Y0 && pos.Y < r.Y1) return true;
+            }
+            return false;
+        }
+
+        public bool NearPortal((int X, int Y) pos, double range)
+        {
+            double maxSq = range * range;
+            for (int i = 0; i < Portals.Length; i++)
+            {
+                long dx = pos.X - Portals[i].X, dy = pos.Y - Portals[i].Y;
+                if (dx * dx + dy * dy <= maxSq) return true;
+            }
+            return false;
+        }
     }
 
     static readonly RuleTable<InstanceState, Area> Areas = new();
@@ -129,7 +162,7 @@ public static class SacredGrove
     public static bool IsActivePause(Player player) =>
         player.Instance is { } instance && Areas.TryGetValue(instance, out var area) && area.Running;
     static readonly RuleTable<Player, HashSet<uint>> Presented = new();
-    // Rulesets "HarvestRules" (row 105): the client's Harvest ruleset, created by S→C 0x1f.
+    // Rulesets "HarvestRules" (row 105): the client's Harvest ruleset, listed in the area header (0x1d).
     static byte? HarvestRules;
     static string Refusal = "You cannot perform that action while a Harvest encounter is in progress.";
 
@@ -319,14 +352,28 @@ public static class SacredGrove
     static int SeedColour(HarvestTables tables, int row, int cropColour) =>
         tables.SeedRow(row) is { Colour: >= HarvestTables.Red and <= HarvestTables.Blue } seed ? seed.Colour : cropColour;
 
-    static void Keep(Player player, Grove grove) => player.Instance.ContentState[SaveKey] = JsonSerializer.Serialize(grove);
+    static void Keep(InstanceState instance, Grove grove) => instance.ContentState[SaveKey] = JsonSerializer.Serialize(grove);
+
+    /// <summary>Whether this instance has a grove: the prepared layout carries a HarvestEncounter (or memory-line)
+    /// record, or the whole area is the Overgrown Grove, and the area runs on a map run. The same guard <see cref="Load"/>
+    /// uses, so the header (0x1d) and Enter read the same answer.</summary>
+    static bool HasGrove(Player player) =>
+        player.Instance is not null
+        && player.Layout.Level is { } level
+        && (WholeArea(player, level) || (AllowsRandomLeagueEncounters(player) && GroveRecords(level).Any()))
+        && MapRunOf(player) is not null;
+
+    /// <summary>The header's (0x1d) answer for this player: row 105 when the instance has a grove, else no opinion.</summary>
+    public static (byte Row, byte? PreloadGroup)? HeaderRuleset(Player player) =>
+        HarvestRules is byte rules && HasGrove(player) ? (rules, null) : null;
 
     /// <summary>The instance's grove, built on first entry or restored from its saved state (after a module reload);
     /// null on a layout without one. Call under no gate.</summary>
     static async Task<Area?> Load(Player player)
     {
-        if (player.Instance is null || player.Layout.Level is not { } level || !GroveRecords(level).Any() && !WholeArea(player, level)
-            || MapRunOf(player) is not { } run) return null;
+        // The grove plan is the header's answer too: read it instead of re-deciding, so the header and Enter
+        // can never disagree. MapRunOf is still read here for the run (Build needs run.Area.Level).
+        if (player.Instance is null || !HasGrove(player) || MapRunOf(player) is not { } run) return null;
         var area = Areas.GetOrCreateValue(player.Instance);
         if (area.Grove is not null) return area;
         await area.Gate.WaitAsync();
@@ -339,8 +386,15 @@ public static class SacredGrove
             if (grove is null)
             {
                 grove = Build(player, HarvestTables.Current, area.Stats, run.Area.Level, area.Random);
-                Keep(player, grove);
+                Keep(player.Instance, grove);
             }
+            var level = player.Layout.Level!;
+            area.WholeArea = WholeArea(player, level);
+            area.Rects = [.. GroveRecords(level).Select(r => (r.X * 23, r.Y * 23, (r.X + r.W) * 23, (r.Y + r.H) * 23))];
+            area.Portals = [.. player.Layout.AreaTransitions
+                .Where(t => t.Transition.Feature is { } f && FeatureRows.Contains(f))
+                .Select(t => (t.Transition.GridX, t.Transition.GridY))
+                .Where(p => !area.InGrove(p))];
             area.Running = grove.Crops.Any(c => c.Phase == Phase.Running);
             area.Grove = grove;
             return area;
@@ -348,9 +402,14 @@ public static class SacredGrove
         finally { area.Gate.Release(); }
     }
 
-    internal static IEnumerable<Player> Members(Player player) => player.Instance.PlayersExcept(player.Id)
+    internal static IEnumerable<Player> Members(Player player) => Members(player, player.Instance);
+
+    static bool Present(Player player, InstanceState instance) =>
+        !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance);
+
+    static IEnumerable<Player> Members(Player player, InstanceState instance) => instance.PlayersExcept(player.Id)
         .Prepend(player)
-        .Where(p => !p.Closed && !p.LeavingArea && p.Instance == player.Instance).Distinct();
+        .Where(p => Present(p, instance)).Distinct();
 
     internal static (QuestObject Object, HarvestTables.ObjectType Type)? Describe(GroveObject o)
     {
@@ -392,14 +451,56 @@ public static class SacredGrove
         shown.Add(o.Id);
     }
 
+    internal static async Task MarkEnteredGrove(Player player)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        bool firstEntry = !ClientHasQuestFlag(player, EnteredGroveFlag);
+        List<string>? toSet = null;
+        if (!ClientHasQuestFlag(player, PortalSeenFlag)) (toSet ??= []).Add(PortalSeenFlag);
+        if (firstEntry) (toSet ??= []).Add(EnteredGroveFlag);
+        if (!ClientHasQuestFlag(player, InGardenFlag)) (toSet ??= []).Add(InGardenFlag);
+        if (toSet is not null) await SetQuestFlags(player, toSet);
+        if (firstEntry && HarvestTables.Current.OshabiIntroAudio is var (npcRow, audioRow))
+            await Send(player, InstanceNpcs.TextAudio(0, npcRow, audioRow),
+                $"0x01c7 Oshabi OshabiIntroduction (NPCs {npcRow}, NPCTextAudio {audioRow})");
+    }
+
+    static async Task SyncPresence(Player player, Area area)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        var pos = player.Walk.Position(AreaTime(player));
+        if (area.InGrove(pos))
+        {
+            await MarkEnteredGrove(player);
+            return;
+        }
+        if (ClientHasQuestFlag(player, InGardenFlag))
+            await SetQuestFlags(player, [InGardenFlag], on: false);
+        if (!ClientHasQuestFlag(player, PortalSeenFlag) && area.NearPortal(pos, Quests.SightRange))
+            await SetQuestFlags(player, [PortalSeenFlag]);
+    }
+
+    /// <summary>GameEvents.LocalGateUsed: updates Sacred Grove entry/exit flags and intro callout immediately on portal use.</summary>
+    public static async Task OnLocalGateUsed(Player player)
+    {
+        if (player.Instance is not { } instance || !Areas.TryGetValue(instance, out var area) || area.Grove is null) return;
+        await SyncPresence(player, area);
+    }
+
     /// <summary>Shows the grove's objects to a player entering the area (GameEvents.AreaGenerated).</summary>
     public static async Task Enter(Player player)
     {
         if (await Load(player) is not { Grove: { } grove } area) return;
+        if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HarvestOshabiIntroduced))
+            await SetLeagueQuestFlags(player, [Quests.League.HarvestOshabiIntroduced]);
         // The client's HarvestRules ruleset must exist before an Extractor turns targetable: its label looks the ruleset up
-        // once and the client crashes without it (live 2026-11-18).
+        // once and the client crashes without it (live 2026-11-18). The ruleset now comes from the header (0x1d row 105),
+        // as the official does, so Enter sends only the snapshot.
         if (HarvestRules is byte rules)
-            await Send(player, InstanceProtocol.AddRuleset(rules), $"0x001f ruleset HarvestRules (row {rules})");
+        {
+            await Send(player, InstanceHarvest.HarvestRulesSnapshot(area.Running, rules),
+                $"0x02c9 HarvestRules snapshot (inProgress={area.Running})");
+        }
         if (grove.ReplacedBy is { } key)
         {
             if (Replacements.FirstOrDefault(r => r.Key == key) is { } replacement) await replacement.Place(player, SiteOf(player, grove));
@@ -417,11 +518,21 @@ public static class SacredGrove
         }
         finally { area.Gate.Release(); }
         foreach (var o in objects) await Present(player, o);
+        await SyncPresence(player, area);
+    }
+
+    static async Task BroadcastHarvestRules(Player player, InstanceState instance, byte rules, bool inProgress)
+    {
+        byte[] packet = InstanceHarvest.HarvestRulesUpdate(inProgress, rules);
+        string label = $"0x02c9 HarvestRules update (inProgress={inProgress})";
+        foreach (var member in Members(player, instance))
+            await Send(member, packet, label, still: () => Present(member, instance));
     }
 
     // Sets states on grove objects, keeps the grove, and sends each changed object's StateMachine (0x2bc) to every
     // member that has it.
-    static async Task SetStates(Player player, Grove grove, IEnumerable<(uint Id, string Name, int Value)> changes)
+    static async Task SetStates(Player player, InstanceState instance, Grove grove,
+        IEnumerable<(uint Id, string Name, int Value)> changes)
     {
         var changed = new List<GroveObject>();
         foreach (var (id, name, value) in changes)
@@ -430,8 +541,8 @@ public static class SacredGrove
                 o.States[name] = value;
                 if (!changed.Contains(o)) changed.Add(o);
             }
-        Keep(player, grove);
-        foreach (var member in Members(player))
+        Keep(instance, grove);
+        foreach (var member in Members(player, instance))
         {
             var shown = Presented.GetOrCreateValue(member);
             var previousView = Program.ViewOf.Value;
@@ -445,7 +556,8 @@ public static class SacredGrove
                     if (!shown.Contains(o.Id)) continue;
                     int index = type.Components.ToList().IndexOf("StateMachine");
                     await SendWorldRecord(member, o.Id,
-                        InstanceEntities.StateMachineUpdate(o.Id, (byte)index, quest.StateMachine!), null);
+                        InstanceEntities.StateMachineUpdate(o.Id, (byte)index, quest.StateMachine!), null,
+                        still: () => Present(member, instance));
                 }
             }
             finally { Program.ViewOf.Value = previousView; }
@@ -455,7 +567,7 @@ public static class SacredGrove
     /// <summary>A click on a crop (its Extractor or its Irrigator): walk up, then start it, unless another crop runs.</summary>
     public static async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
-        if (player.Instance is null || !Areas.TryGetValue(player.Instance, out var area) || area.Grove is not { } grove) return false;
+        if (player.Instance is not { } instance || !Areas.TryGetValue(instance, out var area) || area.Grove is not { } grove) return false;
         int index = grove.Crops.FindIndex(c => c.Extractor == use.TargetId || c.Irrigator == use.TargetId);
         if (index < 0) return false;
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return true;
@@ -488,9 +600,9 @@ public static class SacredGrove
         await area.Gate.WaitAsync();
         try
         {
-            if (crop.Phase != Phase.Idle || area.Running || !PlayerActionCurrent(player, action) || player.PlayerLife == 0
+            if (!Present(player, instance) || crop.Phase != Phase.Idle || area.Running || !PlayerActionCurrent(player, action) || player.PlayerLife == 0
                 || !PlayerWalk.InWalkUpRange(stop, (target.X, target.Y), reach)) return true;
-            await Start(player, area, grove, index);
+            await Start(player, instance, area, grove, index);
         }
         finally
         {
@@ -505,14 +617,14 @@ public static class SacredGrove
     /// <summary>C→S 0x275: a click on a crop label's Harvest button icon (carries the crop's Irrigator or Extractor id).</summary>
     public static async Task<bool> ActivateFromLabel(Player player, uint targetId)
     {
-        if (player.Instance is null || !Areas.TryGetValue(player.Instance, out var area) || area.Grove is not { } grove) return false;
+        if (player.Instance is not { } instance || !Areas.TryGetValue(instance, out var area) || area.Grove is not { } grove) return false;
         int index = grove.Crops.FindIndex(c => c.Irrigator == targetId || c.Extractor == targetId);
         if (index < 0 || !grove.Objects.TryGetValue(targetId, out var target)) return false;
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return true;
         await area.Gate.WaitAsync();
         try
         {
-            if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return true;
+            if (player.PlayerLife == 0 || !Present(player, instance)) return true;
             double now = AreaTime(player);
             if (PlayerActionBlocked(player, now, now)) return true;
             var pos = player.Walk.Position(now);
@@ -530,7 +642,7 @@ public static class SacredGrove
                 await PlayerOf(player).Tell(Refusal);
                 return true;
             }
-            await Start(player, area, grove, index);
+            await Start(player, instance, area, grove, index);
         }
         finally { area.Gate.Release(); }
         return true;
@@ -551,7 +663,7 @@ public static class SacredGrove
     }
 
     // Under the area's gate.
-    static async Task Start(Player player, Area area, Grove grove, int index)
+    static async Task Start(Player player, InstanceState instance, Area area, Grove grove, int index)
     {
         var tables = HarvestTables.Current;
         var crop = grove.Crops[index];
@@ -583,49 +695,86 @@ public static class SacredGrove
             else withered = $", site {pair.Site}.{pair.Slot} kept (not-wither chance {area.Stats.NotWitherChance}%)";
         }
         changes.AddRange(crop.SeedObjects.Select(id => (id, "hatched", 1)));
+        crop.PendingHatches = [];
+        crop.NextHatch = 0;
+        foreach (uint seedId in crop.SeedObjects)
+        {
+            var seedObject = grove.Objects[seedId];
+            if (seedObject.Seeds is not [{ } seedRow, ..] || tables.SeedRow(seedRow.Row) is not { } seed
+                || Monsters.Find(seed.Monster.ToString()) is not { Supported: true }) continue;
+            int count = MonsterCount(random, area.Stats, seed.Tier);
+            for (int k = 0; k < count; k++) crop.PendingHatches.Add(new(seedId, k));
+        }
         Console.WriteLine($"[harvest] {CharacterName(player)} started site {crop.Site}.{crop.Slot} colour {crop.Colour}{withered}");
-        await SetStates(player, grove, changes);
+        await SetStates(player, instance, grove, changes);
+        if (HarvestRules is byte rules)
+            await BroadcastHarvestRules(player, instance, rules, inProgress: true);
+        foreach (var member in Members(player, instance))
+            if (!ClientHasQuestFlag(member, SeedsHarvestedFlag))
+                await SetQuestFlags(member, [SeedsHarvestedFlag]);
+        await Hatch(player, instance, area, grove, index);
+    }
 
+    // The hatch plan belongs to the shared instance. A remaining player can resume it at the first uncommitted spawn.
+    static async Task<bool> Hatch(Player player, InstanceState instance, Area area, Grove grove, int index)
+    {
+        var crop = grove.Crops[index];
+        if (crop.PendingHatches is not { } pending) return true;
+        Player? Host() => Members(player, instance).FirstOrDefault();
+
+        var tables = HarvestTables.Current;
         byte level = (byte)Math.Clamp(grove.Level, 1, 100);
         var life = new MonsterModSet([], [], new MonsterModEffects(new Dictionary<uint, int>
         {
             [LevelMoreLife] = tables.MoreLife(grove.Level),
             [SextantMoreLife] = area.Stats.MonsterMoreLife,
         }.Where(kv => kv.Value != 0).ToDictionary()));
-        int spawned = 0, unsupported = 0;
-        foreach (uint seedId in crop.SeedObjects)
+        try
         {
-            if (player.Closed || player.LeavingArea) break;
-            var seedObject = grove.Objects[seedId];
-            if (seedObject.Seeds is not [{ } seedRow, ..] || tables.SeedRow(seedRow.Row) is not { } seed) continue;
-            if (Monsters.Find(seed.Monster.ToString()) is not { Supported: true } variety) { unsupported++; continue; }
-            int count = MonsterCount(random, area.Stats, seed.Tier);
-            for (int k = 0; k < count; k++)
+            while (crop.NextHatch < pending.Count)
             {
-                uint id = await SpawnMonster(player, variety, level,
+                if (Host() is not { } host) return false;
+                var (seedId, k) = pending[crop.NextHatch];
+                var seedObject = grove.Objects[seedId];
+                if (seedObject.Seeds is not [{ } seedRow, ..] || tables.SeedRow(seedRow.Row) is not { } seed
+                    || Monsters.Find(seed.Monster.ToString()) is not { Supported: true } variety)
+                {
+                    crop.NextHatch++;
+                    continue;
+                }
+                var tag = new MonsterTag(SeedColour(tables, seed.Row, crop.Colour), seed.Tier, index, seed.Faridun);
+                uint id = await global::Game.SpawnEncounterMonster(host, variety, level,
                     seed.Tier >= 4 ? MonsterRarity.Unique : MonsterRarity.Normal, seedObject.X + k % 2 * 3, seedObject.Y + k / 2 * 3,
-                    unrisen: false, alone: false, extraMods: life);
-                if (id == 0) continue;
-                crop.Monsters.Add(id);
-                lock (grove.Monsters) grove.Monsters[id] = new(SeedColour(tables, seed.Row, crop.Colour), seed.Tier, index, seed.Faridun);
-                spawned++;
+                    life, () => Present(host, instance), spawnId =>
+                    {
+                        crop.Monsters.Add(spawnId);
+                        lock (grove.Monsters) grove.Monsters[spawnId] = tag;
+                    });
+                if (id == 0)
+                {
+                    if (Present(host, instance)) return false;
+                    continue;
+                }
+                crop.NextHatch++;
             }
+            if (Host() is not { } viewer) return false;
+            // State 2 ends infusion and plays the hatch animation before the seed objects are removed.
+            await SetStates(viewer, instance, grove, crop.SeedObjects.Select(id => (id, "hatched", 2)));
+            RemoveSeedObjects(viewer, instance, grove, crop.SeedObjects);
+            crop.PendingHatches = null;
+            crop.NextHatch = 0;
+            Console.WriteLine($"[harvest] site {crop.Site}.{crop.Slot}: {crop.Monsters.Count} monsters hatched");
+            return true;
         }
-        // MonsterSeed.ot: hatched 1 is the infusion (the crop started), 2 the hatch itself, which ends the infusion effect
-        // and plays the colour's hatch effect; then remove hatched seed objects and collision blockers.
-        await SetStates(player, grove, crop.SeedObjects.Select(id => (id, "hatched", 2)));
-        await RemoveSeedObjects(player, grove, crop.SeedObjects);
-        Keep(player, grove);
-        Console.WriteLine($"[harvest] site {crop.Site}.{crop.Slot}: {spawned} monsters hatched"
-            + (unsupported > 0 ? $", {unsupported} seeds of unsupported varieties" : ""));
+        finally { Keep(instance, grove); }
     }
 
-    static async Task RemoveSeedObjects(Player player, Grove grove, IEnumerable<uint> ids)
+    static void RemoveSeedObjects(Player player, InstanceState instance, Grove grove, IEnumerable<uint> ids)
     {
         var list = ids.ToList();
         if (list.Count == 0) return;
         foreach (uint id in list) grove.Objects.Remove(id);
-        foreach (var member in Members(player))
+        foreach (var member in Members(player, instance))
         {
             var shown = Presented.GetOrCreateValue(member);
             var toRemove = new List<uint>();
@@ -634,13 +783,15 @@ public static class SacredGrove
                 member.RemoveBlocker(id);
                 if (shown.Remove(id)) toRemove.Add(id);
             }
-            // Together: a lockstep client's removal is written at the frame end, so one after another they would hold
-            // area.Gate for a frame per seed object.
             if (toRemove.Count > 0)
             {
                 var previousView = Program.ViewOf.Value;
                 Program.ViewOf.Value = member;
-                try { await Task.WhenAll(toRemove.Select(id => SendWorldRemoval(member, id, null))); }
+                try
+                {
+                    foreach (uint id in toRemove)
+                        RemoveAfterDelay(member, id, 0.6, $"0x02bd remove hatched Harvest seed 0x{id:x}");
+                }
                 finally { Program.ViewOf.Value = previousView; }
             }
         }
@@ -650,23 +801,27 @@ public static class SacredGrove
     /// crops can be targeted again, and under Crop Rotation idle crops of other colours roll tier upgrades.</summary>
     public static async Task Tick(Player player)
     {
-        if (player.Instance is null) return;
-        if (!Areas.TryGetValue(player.Instance, out var area))
+        if (player.Instance is not { } instance) return;
+        if (!Areas.TryGetValue(instance, out var area))
         {
             // After a module reload: the saved grove comes back, and the players already in the area have its objects.
-            if (!player.Instance.ContentState.ContainsKey(SaveKey) || await Load(player) is not { Grove: { } restored } loaded) return;
-            foreach (var member in Members(player)) Presented.GetOrCreateValue(member).UnionWith(restored.Objects.Keys);
+            if (!instance.ContentState.ContainsKey(SaveKey) || await Load(player) is not { Grove: { } restored } loaded
+                || !Present(player, instance)) return;
+            foreach (var member in Members(player, instance)) Presented.GetOrCreateValue(member).UnionWith(restored.Objects.Keys);
             area = loaded;
         }
-        if (!area.Running || area.Grove is not { } grove || player.Closed || player.LeavingArea || !area.Gate.Wait(0)) return;
+        if (area.Grove is not null) await SyncPresence(player, area);
+        if (!area.Running || area.Grove is not { } grove || !Present(player, instance) || !area.Gate.Wait(0)) return;
         try
         {
             for (int index = 0; index < grove.Crops.Count; index++)
             {
                 var crop = grove.Crops[index];
                 if (crop.Phase != Phase.Running) continue;
-                if (crop.Monsters.Any(id => player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0)) continue;
-                await Complete(player, area, grove, crop);
+                if (!await Hatch(player, instance, area, grove, index)) continue;
+                if (!Present(player, instance)) break;
+                if (crop.Monsters.Any(id => instance.World.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0)) continue;
+                await Complete(player, instance, area, grove, crop);
             }
             area.Running = grove.Crops.Any(c => c.Phase == Phase.Running);
         }
@@ -674,7 +829,7 @@ public static class SacredGrove
     }
 
     // Under the area's gate.
-    static async Task Complete(Player player, Area area, Grove grove, CropState crop)
+    static async Task Complete(Player player, InstanceState instance, Area area, Grove grove, CropState crop)
     {
         var tables = HarvestTables.Current;
         crop.Phase = Phase.Done;
@@ -684,8 +839,6 @@ public static class SacredGrove
             (crop.Extractor, "active", 0),
             (crop.Irrigator, "inactive", 1),
         };
-        foreach (var other in grove.Crops.Where(c => c != crop && c.Phase == Phase.Idle))
-            changes.AddRange([(other.Extractor, "in_combat", 0), (other.Irrigator, "in_combat", 0)]);
         // Crop Rotation. A changed crop's Extractor and Irrigator and its changed seed objects are created again: a seed's
         // model is part of its creation, and HarvestWorldObject's 0x2bc reader (its creation reader) sets a count per seed
         // row and never drops a row, so a row that left the crop would stay on its label as "0 x" (live 2026-11-20).
@@ -720,9 +873,11 @@ public static class SacredGrove
             }
         Console.WriteLine($"[harvest] site {crop.Site}.{crop.Slot} complete"
             + (regrown.Count > 0 ? $"; Crop Rotation changed {regrown.Count} objects" : ""));
-        await SetStates(player, grove, changes);
+        await SetStates(player, instance, grove, changes);
+        if (HarvestRules is byte rules)
+            await BroadcastHarvestRules(player, instance, rules, inProgress: grove.Crops.Any(c => c.Phase == Phase.Running));
         if (regrown.Count == 0) return;
-        foreach (var member in Members(player))
+        foreach (var member in Members(player, instance))
         {
             var shown = Presented.GetOrCreateValue(member);
             var again = regrown.Where(o => shown.Contains(o.Id)).ToList();

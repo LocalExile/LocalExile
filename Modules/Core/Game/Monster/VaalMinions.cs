@@ -69,25 +69,28 @@ public static partial class Game
     {
         var gem = SupportedSkill(player, source);
         bool Live() => current() && SameTriggerSource(gem, SupportedSkill(player, source));
-        if (!gem.RequirementsMet || !IsVaalMinion(SkillsFor(player).EffectId(gem.Effect))
+        string? effect = SkillsFor(player).EffectId(gem.Effect);
+        if (!gem.RequirementsMet || !IsVaalMinion(effect)
             || VaalMinionProxyDisabled(player, gem.Effect, source) is not null || !Live()) return false;
+        if (effect == "VaalAnimateWeapon")
+            return await ReleaseVaalWeapons(player, source, gem, aim, Live);
         double now = AreaTime(player);
         double duration = SkillDurationModifiers.Seconds(GolemStat(gem.Stats, Stat.BaseSkillEffectDuration),
             n => GolemStat(CharacterPlayerStats(player), n), n => GolemStat(gem.Stats, n), DurationKinds(player, gem.Effect));
-        if (SkillsFor(player).EffectId(gem.Effect) == "VaalSummonSkeletons")
+        if (effect == "VaalSummonSkeletons")
         {
             var definition=SummonData.Find("VaalSummonSkeletons")!;
             foreach (var (stat,body,variants) in new[] { ("melee","Melee",2), ("archer","Ranged",2), ("mage","Spellcaster",3), ("leader","General",4) })
                 for (int i=0;i<Math.Clamp(GolemStat(gem.Stats,Stat.Of("number_of_"+stat+"_skeletons_to_summon")),0,200)&&Live();i++)
                 {
-                    string path="Metadata/Monsters/RaisedSkeletons/RaisedSkeleton"+body+AreaRng(player).Next(1,variants+1)+"Army";
+                    int variant = AreaRng(player).Next(1, variants + 1);
+                    string path = ResolveVaalSkeletonArmyCosmeticVariety(player, source, body, variant)
+                        ?? $"Metadata/Monsters/RaisedSkeletons/RaisedSkeleton{body}{variant}Army";
                     if (await SummonFighter(player,source,definition,aim,restoredVariety:path,
                         current:Live,remaining:duration,triggered:true)==0) return false;
                 }
             return true;
         }
-        if (SkillsFor(player).EffectId(gem.Effect) == "VaalAnimateWeapon")
-            return await ReleaseVaalWeapons(player, source, gem, aim, duration, Live);
         var plan = VaalAscension(player, gem, target);
         if (plan.Limit<=0) return false;
         if (plan.Refresh is { } refreshed)
@@ -99,9 +102,12 @@ public static partial class Game
         }
         if (plan.Body is not { } old) return false;
         var regular=SupportedSkill(player,old.Source);
+        string vaalVariety = plan.Family == "VaalAbsolution"
+            ? Art.MonsterVariety("vaal_absolution_blast", SkillArtVariation(player, GemSkillEffects(player).FirstOrDefault(g => g.Id == source).Gem)) is { } vaalMtx && Monsters.Find(vaalMtx) is { Supported: true }
+                ? vaalMtx : "Metadata/Monsters/TemplarJudge/AbsolutionTemplarJudgeVaal"
+            : "Metadata/Monsters/Axis/AxisEliteSoldierDominatingBlowVaal";
         var definitionVaal=new SummonCatalog.Definition(SkillsFor(player).EffectId(regular.Effect)!,plan.Family,
-            plan.Family=="VaalAbsolution" ? "Metadata/Monsters/TemplarJudge/AbsolutionTemplarJudgeVaal"
-                : "Metadata/Monsters/Axis/AxisEliteSoldierDominatingBlowVaal",
+            vaalVariety,
             plan.Family=="VaalAbsolution" ? Stat.BaseMaxNumberOfVaalAbsolutionSentinels : Stat.BaseMaxNumberOfVaalDominatedMonsters, 0);
         var upgrade=new Dictionary<uint,int>();
         foreach(uint name in new[]{Stat.VaalUpgradeMinionDamagePlusPctFinal,Stat.VaalUpgradeMinionDamageTakenPlusPctFinal})

@@ -61,18 +61,62 @@ public static partial class Game
 
     internal static void EndTimedSkillBuffs(Player player)
     {
+        ClearBeheadBuff(player);
+        ClearVaalCleaveBuffs(player);
+        ClearLinkedPeerFlasks(player);
         EndVaalArcticArmour(player);
+        EndVaalRighteousFire(player);
+        ClearEnergyBlade(player);
+        ClearAmbush(player);
         ClearConvergence(player);
+        ClearRetributionConflux(player);
         ClearSteelworm(player);
+        ClearWildSavagery(player);
+        ClearInnervation(player);
+        ClearShadeForm(player);
+        ClearElementalWarding(player);
+        ClearThirstForBlood(player);
+        ClearCraftedAspects(player);
+        ClearPetrificationStatue(player);
+        ClearItemWalkTriggers(player);
+        ClearItemShockedGrounds(player);
+        ClearDancingDervishes(player);
+        ClearDeepwaterItemSkills(player);
+        ClearCrucibleBoneCorpses(player);
     }
 
     internal sealed class TimedSkillBuffCleanup : IDisposable
     {
         public void Dispose()
         {
+            foreach (var (player, _) in BeheadBuffs) ClearBeheadBuff(player);
+            foreach (var (player, _) in VaalCleaveExecutionerBuffs) ClearVaalCleaveExecutioner(player);
+            foreach (var (player, _) in VaalCleaveStolenBuffs) ClearVaalCleaveStolen(player);
+            foreach (var (player, _) in LinkedPeerFlasks) ClearLinkedPeerFlasks(player);
             foreach (var (player, _) in VaalArcticArmours) EndVaalArcticArmour(player);
+            foreach (var (player, state) in VaalRighteousFires) EndVaalRighteousFire(player, state);
+            foreach (var (player, _) in SelfBuffs)
+                if (ClearEnergyBlade(player))
+                {
+                    EnergyBladeChanged(player);
+                    _ = PublishEnergyBlade(player);
+                }
             foreach (var (player, _) in ConvergenceWindows) ClearConvergence(player);
+            foreach (var (player, _) in RetributionConflux) ClearRetributionConflux(player);
+            foreach (var (player, _) in AmbushBuffs) ClearAmbush(player);
             ClearAllSteelworms();
+            foreach (var (player, _) in WildSavagery) ClearWildSavagery(player);
+            foreach (var (player, _) in InnervationBuffs) ClearInnervation(player);
+            foreach (var (player, _) in ShadeFormStates) ClearShadeForm(player);
+            ClearAllElementalWarding();
+            ClearAllThirstForBlood();
+            ClearAllGlimpseOfEternity();
+            ClearAllCraftedAspects();
+            ClearAllPetrificationStatues();
+            ClearAllItemWalkTriggers();
+            ClearAllItemShockedGrounds();
+            ClearAllDancingDervishes();
+            ClearAllDeepwaterItemSkills();
         }
     }
 

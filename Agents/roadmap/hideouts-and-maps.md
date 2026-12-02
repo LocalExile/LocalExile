@@ -62,7 +62,6 @@ bench.
 - **Known:** the Lush Hideout works: travel, waypoint, stash, Nessa, the Edit button and the map device: slots,
   Activate and six portals into the map ([21](../docs/protocol/21-hideouts.md) §5).
   Its decoration (`data/hideouts.json`) lists every doodad with its type and model.
-  The Heist Locker is placed and opens its native storage window; contract/blueprint transfers need separate work.
   Moving/rotating installed furniture and NPCs now saves per character/template through C→S 0x5b.
   The map device, Nessa and stash were checked live, including restored positions after reconnect.
   Other installed objects use the same handler; their individual editor interactions need manual verification.
@@ -77,8 +76,10 @@ bench.
 - **Start:** live-verify custom decoration placement/reclaim/reset (`0x59`/`0x5a`/`0x5d`/`0x5e`), `/save_hideout`,
   music box (`0x255`), Item Display Case (`0x67`/`0x68`) and Horticrafting `0xf9`, plus default non-station doodads;
   maps: remaining scarab engines outside Bestiary/Sulphite, Delirium, Influence, Legion, Abyss, Mercenaries,
-  Expedition, Incursion, Betrayal and Pandemonium; retail temple door-bit mapping and the existing temple/board engines,
-  and Essence enhancement scaling (#505);
+  Expedition, Incursion, Betrayal and Pandemonium;
+  retail calibration for Ultimatum density, hazard placement, boss contacts and reward weights;
+  retail temple door-bit mapping and the existing temple/board engines,
+  and retail calibration of Essence enhancement scaling (#505);
   Bestiary follow-up: native captured-beast book/itemisation and Blood Altar, exact red-beast weights and
   party capture rules;
   Torment spirits' and Grips' skills (#1129);

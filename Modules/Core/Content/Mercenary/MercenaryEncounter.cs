@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
@@ -7,6 +8,9 @@ namespace GameServer.Modules.Mercenary;
 public sealed partial class MercenaryModule
 {
     static readonly string[] OwnerQuestFlags = [MercenaryWire.OwnerQuestFlag];
+    const string FirstMercenarySeenFlag = "FirstMercenarySeen",
+        FirstMercenaryMetFlag = "FirstMercenaryMet",
+        MercenaryCombatStartedFlag = "MercenaryCombatStarted";
 
     // ---- Quest flag (IsMapOwner / 0xbd0b7d78) ---------------------------------------------------------------------------------
 
@@ -40,13 +44,105 @@ public sealed partial class MercenaryModule
         return Math.Max(0L, chance) * Math.Max(0L, 100L + S(Stat.MapMercenaryChancePlusPct)) / 100;
     }
 
-    /// <summary>Evaluates whether a new combat instance (map or campaign) rolls a mercenary encounter, honoring retail 3.29
-    /// Act 3+ campaign rules, Warrant calls, map chances, and <see cref="GameEvents.EncounterSpawn"/> overrides (for Phase 2 mods).</summary>
+    /// <summary>The chance, in hundredths of a percent, that a Mercenary is Infamous. The wiki: "the base chance is
+    /// approximately 20%, though this chance varies with each class"; since 3.29.1 Infamous ones are "50% more common in tier
+    /// 1 Maps, scaling up to approximately twice as common in tier 16 Maps". map_mercenary_infamous_chance_+% raises it.
+    /// [ESTIMATE] 20% for every class (the per-class rates are not published) and a linear scale between tiers 1 and 16.</summary>
+    public static int InfamousChanceBasisPoints(int mapTier, int increasedPct)
+    {
+        double tierScale = mapTier <= 0 ? 1 : 1.5 + 0.5 * (Math.Clamp(mapTier, 1, 16) - 1) / 15.0;
+        return (int)Math.Round(2000 * tierScale * Math.Max(0, 100 + increasedPct) / 100.0);
+    }
+
+    /// <summary>An instance's encounter as decided: whether it is placed, its class and build, its level, whether it is a
+    /// campaign zone's guaranteed one, and the Warrant it answers.</summary>
+    sealed record Plan(bool Placed, int ClassRow, int BuildRow, byte Level, bool Guaranteed, WarrantBlueprint? Warrant);
+
+    /// <summary>The encounters <see cref="PlanTerrain"/> decided, by character and area, until <see cref="Place"/> takes them.</summary>
+    static readonly ConcurrentDictionary<(string Character, ushort Area), Plan> Plans = new();
+
+    static (string, ushort) PlanKey(string character, ushort area) => (character.ToLowerInvariant(), area);
+
+    /// <summary>Decides whether an instance holds a mercenary encounter, honoring retail 3.29 Act 3+ campaign rules, Warrant
+    /// calls, map chances, and <see cref="GameEvents.EncounterSpawn"/> overrides (for Phase 2 mods), and picks its class.</summary>
+    static Plan Decide(Player player, string areaId, ushort areaHash, byte areaLevel, int seed, IReadOnlyDictionary<uint, int> stats,
+        bool hardMode, WarrantBlueprint? warrant, int mapTier)
+    {
+        bool isMap = MapDevices.IsMapArea(areaHash);
+        bool allowed, guaranteed = false, force = warrant is not null;
+        long chance;
+        if (isMap)
+        {
+            allowed = true;
+            chance = force ? 100 : ChanceOf(areaId, hardMode, stats);
+        }
+        else
+        {
+            // Campaign: the area's own WorldAreaLeagueChances column (Act 3 16%, later acts less, 100 in five zones, 0 in
+            // Acts 1-2, labyrinth rooms, side areas and Ruthless), while playerLevel <= areaLevel + 10. The five guaranteed
+            // zones ignore the level gate.
+            var meta = MercenaryTables.AreaOf(areaId);
+            allowed = meta is { IsTown: false, IsHideout: false };
+            chance = allowed ? ChanceOf(areaId, hardMode, stats) : 0;
+            guaranteed = chance >= 100;
+            if (!guaranteed && player.Pools.Level > areaLevel + 10) { allowed = false; chance = 0; }
+            force |= guaranteed;
+        }
+
+        // Allow Phase 2 mods (e.g. 3.26 Mercenaries mod) to enable encounters from Mud Flats onward and scale level
+        var spawnRequest = new EncounterSpawnRequest(player, "mercenary", areaLevel, chance, allowed) { Force = force };
+        GameEvents.ResolveEncounterSpawn(spawnRequest);
+
+        var none = new Plan(false, -1, -1, spawnRequest.Level, guaranteed, null);
+        bool placed = spawnRequest.Allowed && (spawnRequest.Force || spawnRequest.Chance >= 100
+            || spawnRequest.Chance > 0 && new Random(seed ^ RollTag).Next(100) < spawnRequest.Chance);
+        if (!placed) return none;
+
+        if (warrant is not null && MercenaryTables.ClassOf(warrant.ClassRow) is { } wKind && MercenaryTables.BuildOf(warrant.BuildRow) is { } wBuild)
+            return new Plan(true, wKind.Row, wBuild.Row, warrant.Level, guaranteed, warrant);
+        var rng = new Random(seed ^ PlanTag);
+        bool infamous = stats.GetValueOrDefault(Stat.MapMercenariesAreInfamous) > 0
+            || rng.Next(10000) < InfamousChanceBasisPoints(isMap ? mapTier : 0, stats.GetValueOrDefault(Stat.MapMercenaryInfamousChancePlusPct));
+        return (MercenaryTables.Pick(rng, infamous, stats) ?? MercenaryTables.Pick(rng, false, stats)) is { } pick
+            ? new Plan(true, pick.Kind.Row, pick.Build.Row, spawnRequest.Level, guaranteed, null) : none;
+    }
+
+    /// <summary>InstanceEvents.TerrainPluginStates: the encounter of a new instance, decided before its level is generated.
+    /// One that is placed is declared with MercenaryPlugin's state, its class's MercenaryClasses row (one byte): the client
+    /// then generates the class's camp room (MercenaryClasses.TerrainFeature: Witch1.arm's market stalls, candles, fire and
+    /// markers …), and so does the Gateway (LevelGenerator.LeaguePluginFeature). Undecided (null) without the plugin row or
+    /// a player of that name in game: <see cref="Place"/> then decides on its own and the Mercenary stands without a room.</summary>
+    IReadOnlyList<(ushort Plugin, byte[] State)>? PlanTerrain(AreaStatsRequest request)
+    {
+        var key = PlanKey(request.Character, request.Area);
+        Plans.TryRemove(key, out _);
+        if (MercenaryTables.PluginId is not { } plugin || MercenaryTables.AreaIdOf(request.Area) is not { Length: > 0 } areaId
+            || MercenaryTables.IsTownOrHideout(areaId) || !AllowsRandomLeagueEncounters(request.Area, areaId, request.Map)) return null;
+        var player = InGame.Keys.FirstOrDefault(p => !p.Closed
+            && string.Equals(CharacterName(p), request.Character, StringComparison.OrdinalIgnoreCase));
+        if (player is null) return null;
+        byte level = request.Map is { Area.Level: > 0 } map ? (byte)Math.Clamp(map.Area.Level, 1, 100)
+            : (byte)Math.Clamp(MercenaryTables.AreaOf(areaId)?.AreaLevel ?? 1, 1, 100);
+        WarrantBlueprint? warrant = null;
+        if (MapDevices.IsMapArea(request.Area)) PendingWarrants.TryGetValue(request.Character, out warrant);
+        var plan = Decide(player, areaId, request.Area, level, unchecked((int)request.Seed), request.AreaStats ?? new Dictionary<uint, int>(),
+            request.HardMode, warrant, request.Map?.Area.Tier ?? 0);
+        Plans[key] = plan;
+        return plan.Placed && plan.ClassRow is >= 0 and <= byte.MaxValue ? [(plugin, [(byte)plan.ClassRow])] : null;
+    }
+
+    /// <summary>Where the class's camp room the level holds stands the Mercenary (its MercenarySpawnMarker line), or null
+    /// without one.</summary>
+    static (int X, int Y)? CampSpot(Player player) =>
+        player.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == MercenaryTables.SpawnMarker) is { } marker ? (marker.X, marker.Y) : null;
+
+    /// <summary>Places a new combat instance's (map or campaign) mercenary encounter: the one <see cref="PlanTerrain"/>
+    /// decided, in its camp room, or one decided now (<see cref="Decide"/>) at an encounter spot.</summary>
     async Task Place(AreaPopulated area)
     {
         var player = area.Player;
         var layout = player.Layout;
-        if (layout.Walkable is null || IsTownOrHideout(player)) return;
+        if (layout.Walkable is null || IsTownOrHideout(player) || !AllowsRandomLeagueEncounters(player)) return;
 
         var run = State(player);
         lock (run)
@@ -59,67 +155,26 @@ public sealed partial class MercenaryModule
         }
 
         bool isMap = MapDevices.IsMapArea(layout.Hash);
-        var stats = AreaLeagueStats(player);
-
         // Check if this map was opened with a Mercenary Warrant rematch blueprint
-        var warrant = ConsumePendingWarrant(player);
+        var warrant = isMap ? ConsumePendingWarrant(player) : null;
+        var plan = Plans.TryRemove(PlanKey(CharacterName(player), layout.Hash), out var planned) ? planned
+            : Decide(player, layout.Id, layout.Hash, area.Level, area.Seed, MercenaryEquipment.MapStatsOf(player), LeagueFor(player).HardMode, warrant,
+                isMap ? MapRunOf(player)?.Area.Tier ?? 0 : 0);
+        if (!isMap) lock (run) run.Guaranteed = plan.Guaranteed;
 
-        bool allowed;
-        long chance;
-        bool force = warrant is not null;
-
-        if (isMap)
+        if (plan.Placed && MercenaryTables.ClassOf(plan.ClassRow) is { } kind && MercenaryTables.BuildOf(plan.BuildRow) is { } build)
         {
-            allowed = true;
-            chance = force ? 100 : ChanceOf(layout.Id, LeagueFor(player).HardMode, stats);
-        }
-        else
-        {
-            // Campaign: the area's own WorldAreaLeagueChances column (Act 3 16%, later acts less, 100 in five zones, 0 in
-            // Acts 1-2, labyrinth rooms, side areas and Ruthless), while playerLevel <= areaLevel + 10.
-            var meta = MercenaryTables.AreaOf(layout.Id);
-            allowed = meta is { IsTown: false, IsHideout: false }
-                && player.Pools.Level <= area.Level + 10;
-            chance = allowed ? ChanceOf(layout.Id, LeagueFor(player).HardMode, stats) : 0;
-            force |= chance >= 100;
-        }
-
-        // Allow Phase 2 mods (e.g. 3.26 Mercenaries mod) to enable encounters from Mud Flats onward and scale level
-        var spawnRequest = new EncounterSpawnRequest(player, "mercenary", area.Level, chance, allowed) { Force = force };
-        GameEvents.ResolveEncounterSpawn(spawnRequest);
-
-        bool placed = spawnRequest.Allowed && (spawnRequest.Force || spawnRequest.Chance >= 100
-            || spawnRequest.Chance > 0 && new Random(area.Seed ^ RollTag).Next(100) < spawnRequest.Chance);
-
-        var rng = new Random(area.Seed ^ PlanTag);
-        if (placed)
-        {
-            (MercenaryTables.Class Kind, MercenaryTables.Build Build)? pick = null;
-            byte spawnLevel = spawnRequest.Level;
-            if (warrant is not null
-                && MercenaryTables.ClassOf(warrant.ClassRow) is { } wKind
-                && MercenaryTables.BuildOf(warrant.BuildRow) is { } wBuild)
-            {
-                pick = (wKind, wBuild);
-                spawnLevel = warrant.Level;
+            if (plan.Warrant is { } called)
                 lock (run)
                 {
                     run.IsWarrantCall = true;
-                    run.FirstNameHash32 = warrant.FirstNameHash32;
-                    run.SecondNameHash32 = warrant.SecondNameHash32;
-                    run.FlavourHash16 = warrant.FlavourHash16;
-                    run.Skills = warrant.Skills;
+                    run.FirstNameHash32 = called.FirstNameHash32;
+                    run.SecondNameHash32 = called.SecondNameHash32;
+                    run.FlavourHash16 = called.FlavourHash16;
+                    run.Skills = called.Skills;
                 }
-            }
-            else
-            {
-                bool infamous = stats.GetValueOrDefault(Stat.MapMercenariesAreInfamous) > 0
-                    || (spawnLevel >= 68 && rng.Next(100) < 5 + stats.GetValueOrDefault(Stat.MapMercenaryInfamousChancePlusPct));
-                pick = MercenaryTables.Pick(rng, infamous) ?? MercenaryTables.Pick(rng, false);
-            }
-
-            if (pick is { } chosen && AreaPopulation.EncounterSpot(area, area.Taken, rng) is { } at)
-                await Spawn(player, run, chosen.Kind, chosen.Build, at, spawnLevel, area.Seed);
+            if ((CampSpot(player) ?? AreaPopulation.EncounterSpot(area, area.Taken, new Random(area.Seed ^ PlanTag))) is { } at)
+                await Spawn(player, run, kind, build, at, plan.Level, area.Seed);
         }
         Save(player, run);
     }
@@ -162,7 +217,7 @@ public sealed partial class MercenaryModule
             return false;
 
         var rng = new Random(unchecked(seed * 397 ^ build.Row));
-        var stats = AreaLeagueStats(player);
+        var stats = MercenaryEquipment.MapStatsOf(player);
 
         if (run.FirstNameHash32 == 0 || run.SecondNameHash32 == 0 || run.FlavourHash16 == 0 || run.Skills.Count == 0)
         {
@@ -176,25 +231,32 @@ public sealed partial class MercenaryModule
 
         if (run.Equipment.Count == 0)
         {
-            run.Equipment = MercenaryEquipment.Roll(kind, build, level, rng,
-                stats.GetValueOrDefault(Stat.MapMercenaryAllUniqueItems) > 0, UniquesFor(player));
+            run.Equipment = MercenaryEquipment.WithInfamousModifier(MercenaryEquipment.Roll(kind, build, level, rng,
+                stats.GetValueOrDefault(Stat.MapMercenaryAllUniqueItems) > 0, UniquesFor(player),
+                stats.GetValueOrDefault(Stat.MapMercenaryUniqueItemChancePlusPct)), build, level, rng);
         }
 
         if (run.GearItems.Count == 0)
             run.GearItems = MercenaryEquipment.ToInventoryItems(run.Equipment, startingId: 1);
 
-        if (run.RucksackItems.Count == 0 && stats.GetValueOrDefault(Stat.MapMercenaryRucksackIsEmpty) <= 0)
-            run.RucksackItems = RollRucksack(level, rng, forceFull: stats.GetValueOrDefault(Stat.MapMercenaryRucksackIsFull) > 0);
+        // As in 3.29, every Mercenary carries a Rucksack except the guaranteed campaign ones, which carry none.
+        if (run.RucksackItems.Count == 0 && !run.Guaranteed && stats.GetValueOrDefault(Stat.MapMercenaryRucksackIsEmpty) <= 0)
+            run.RucksackItems = RollRucksack(level, rng, build.Infamous, MapDevices.IsMapArea(player.Layout.Hash), run.Skills,
+                full: stats.GetValueOrDefault(Stat.MapMercenaryRucksackIsFull) > 0);
 
         run.WagerCost = MercenaryTables.WagerGoldCost(level, build.Infamous, stats.GetValueOrDefault(Stat.MapMercenaryWagerGoldAmountPlusPct));
 
         var gear = GearOf(kind, build, level, seed, run);
         string displayName = MercenaryTables.FormatName(run.FirstNameHash32, run.SecondNameHash32) ?? build.Name;
+        // MinimapIcon's u16 is the MinimapIcons row + 1: row 668 itself drew row 667's ship's wheel (live 2026-11-27).
+        int iconRow = MercenaryTables.EncounterIconRow;
         uint id = await SpawnMonster(player, variety, level, MonsterRarity.Unique, at.X, at.Y, friendly: true, instanceOwned: true,
             scripted: true, ownedLooks: gear, shape: m => m with
             {
                 Name = displayName, Team = MercenaryWire.MercenaryTeam, StateMachine = met, MercenaryBuild = build.Hash16,
                 HasDialogue = true, NpcFlags = 1, InteractionFlags = 1,
+                MinimapIcon = iconRow >= 0 ? (ushort)(iconRow + 1) : (ushort)0,
+                Skills = WithPortalOut(player, variety, level, m.Skills),
             });
         if (id == 0) return false;
         if (player.Area.Monsters.TryGetValue(id, out var body))
@@ -210,41 +272,78 @@ public sealed partial class MercenaryModule
         Register(player, run);
         Save(player, run);
 
-        // Flush transient IsMapOwner quest flag to owner & send full 0xa1 encounter ruleset + manager-1 inventories
+        // Flush transient IsMapOwner quest flag to owner & send 0xa1 sub 0 (visuals); inventories + sub 1 follow at first talk
         if (IsEncounterOwner(player, run))
             await SendPlayerQuestFlags(player, "0x02bc player quest flags (Mercenary encounter owner)");
-        await SendEncounterState(player, run, kind, build, gear);
+        await SendEncounterVisuals(player, run, kind, build, gear);
 
         context.Log($"{player.Layout.Id}: mercenary {build.Name} ({kind.House}, {kind.Path.Split('/')[^1]}) at ({at.X}, {at.Y}), level {level}, id {id}, wager {run.WagerCost}g");
         return true;
     }
 
-    static List<InventoryItem> RollRucksack(byte level, Random rng, bool forceFull)
+    // [ESTIMATE] Retail's Rucksack table is server-side. The wiki (Mercenary, 2026-11) gives its shape: four slots that roll
+    // independently, each a currency stack or a Trarthan gem; Infamous Mercenaries roll rarer currency, bigger stacks and
+    // Trarthan gems a little more often; since 3.29 map Rucksacks roll no Transmutation or Augmentation. The weights, stack
+    // sizes and chances here are this server's. Common entries are left out for Infamous ones; Exalted needs level 68.
+    static readonly (string Id, int Weight, int Min, int Max, bool Common)[] RucksackCurrency =
+    [
+        // No Scroll of Wisdom (CurrencyIdentification): left out of the pool by choice.
+        ("UpgradeToMagic", 100, 2, 8, true), ("AddModToMagic", 80, 2, 6, true), ("Portal", 60, 2, 5, true), ("ArmourQuality", 60, 2, 6, true), ("WeaponQuality", 50, 2, 5, true),
+        ("RerollMagic", 70, 2, 6, true), ("RerollSocketColours", 50, 3, 8, true), ("RerollSocketNumbers", 40, 2, 6, false),
+        ("UpgradeRandomly", 30, 1, 4, false), ("UpgradeToRare", 30, 1, 3, false), ("RerollSocketLinks", 25, 1, 4, false),
+        ("ConvertToNormal", 20, 1, 3, false), ("PassiveRefund", 15, 1, 2, false), ("RerollImplicit", 12, 1, 3, false),
+        ("MapQuality", 15, 1, 3, false), ("FlaskQuality", 15, 1, 3, false), ("Corrupt", 10, 1, 2, false),
+        ("GemQuality", 6, 1, 1, false), ("UpgradeMagicToRare", 8, 1, 2, false), ("RerollRare", 15, 1, 3, false),
+        ("AddModToRare", 2, 1, 1, false),
+    ];
+
+    /// <summary>Fills the 2x2 Rucksack: each of its four cells rolls on its own (all four with <paramref name="full"/>), at
+    /// least one is filled, and a cell holds a currency stack or, for a Mercenary using a Trarthan skill, that gem.</summary>
+    static List<InventoryItem> RollRucksack(byte level, Random rng, bool infamous, bool map, IReadOnlyList<MercenaryTables.RolledSkill> skills,
+        bool full)
     {
-        if (!forceFull && rng.Next(100) >= 55) return [];
-        // Roll 1-2 currency items into the 2x2 rucksack slot (placed at (0,0) / (1,0))
-        string[] pool = level >= 68
-            ? ["Metadata/Items/Currency/CurrencyRerollRare", "Metadata/Items/Currency/CurrencyAddModToRare",
-               "Metadata/Items/Currency/CurrencyRerollSocketLinks", "Metadata/Items/Currency/CurrencyUpgradeToRare",
-               "Metadata/Items/Currency/CurrencyIdentification"]
-            : ["Metadata/Items/Currency/CurrencyUpgradeToRare", "Metadata/Items/Currency/CurrencyRerollMagic",
-               "Metadata/Items/Currency/CurrencyUpgradeRandomly", "Metadata/Items/Currency/CurrencyIdentification"];
+        var currency = RucksackCurrency.Where(c => !(infamous && c.Common) && !(map && c.Id is "UpgradeToMagic" or "AddModToMagic")
+            && (c.Id != "AddModToRare" || level >= 68)).ToArray();
+        var trarthan = skills.Select(s => MercenaryTables.SkillOf(s.SkillRow)?.Name).FirstOrDefault(n => n?.EndsWith(" of Trarthus") == true)
+            is { } name
+            ? Program.Items.All.Where(t => t.Supported).SelectMany(t => Program.Items.Gem(t)?.Variants.Where(v => v.Name == name)
+                .Select(v => (Type: t, Variant: v)) ?? []).FirstOrDefault()
+            : default;
+        bool[] filled = [.. Enumerable.Range(0, 4).Select(_ => full || rng.Next(100) < 50)];
+        if (!filled.Contains(true)) filled[rng.Next(4)] = true;
+
         var result = new List<InventoryItem>();
-        int count = forceFull ? 2 : 1;
-        for (int i = 0; i < count; i++)
+        bool gemTaken = false;
+        for (int cell = 0; cell < 4; cell++)
         {
-            string chosenId = pool[rng.Next(pool.Length)];
-            if (Program.Items.Find(chosenId) is not { Supported: true } bt) continue;
-            ushort stack = (ushort)Math.Clamp(rng.Next(1, level >= 68 ? 5 : 3), 1, Math.Max(1, (int)bt.MaxStack));
-            var item = ItemCatalog.Create(bt) with { StackSize = stack, Identified = true };
-            result.Add(new InventoryItem((uint)(100 + i), (byte)i, 0, item));
+            if (!filled[cell]) continue;
+            Item? item = null;
+            if (!gemTaken && trarthan.Type is not null && rng.Next(100) < (infamous ? 8 : 5))
+            {
+                item = ItemCatalog.Create(trarthan.Type) with { GemVariant = trarthan.Variant.Index };
+                gemTaken = true;
+            }
+            else if (currency.Length > 0)
+            {
+                int roll = rng.Next(currency.Sum(c => c.Weight));
+                var pick = currency.First(c => (roll -= c.Weight) < 0);
+                if (Program.Items.Find("Metadata/Items/Currency/Currency" + pick.Id) is not { Supported: true } bt) continue;
+                int max = infamous ? (pick.Max * 3 + 1) / 2 : pick.Max;
+                ushort stack = (ushort)Math.Clamp(rng.Next(pick.Min, max + 1), 1, Math.Max(1, (int)bt.MaxStack));
+                item = ItemCatalog.Create(bt) with { StackSize = stack, Identified = true };
+            }
+            // Packed from the top-left: the client lets Take Item pick the Rucksack only when its cell (0,0) holds an item
+            // (0x140319310 sets the grid's +0x682 from that cell; 0x140319250 fires the pick only with it set).
+            int at = result.Count;
+            if (item is not null) result.Add(new InventoryItem((uint)(100 + at), (byte)(at % 2), (byte)(at / 2), item));
         }
         return result;
     }
 
-    /// <summary>Sends ruleset <c>0xa1</c> (and <c>0xa2</c>), manager-1 encounter gear &amp; rucksack inventories,
-    /// and <c>0xa1</c> subs 0, 1, 2, 3 to <paramref name="player"/>.</summary>
-    async Task SendEncounterState(Player player, Run run, MercenaryTables.Class kind, MercenaryTables.Build build,
+    /// <summary>Sends ruleset <c>0xa1</c> sub 0 (visuals) to <paramref name="player"/> at entry.
+    /// Retail sends only sub 0 at entry; the gear/rucksack inventories and sub 1 follow at first talk
+    /// (see <see cref="SendEncounterDetails"/>).</summary>
+    async Task SendEncounterVisuals(Player player, Run run, MercenaryTables.Class kind, MercenaryTables.Build build,
         IReadOnlyList<VisibleItem> gear)
     {
         if (MercenaryTables.EncounterRulesRow is not { } encounter) return;
@@ -263,6 +362,24 @@ public sealed partial class MercenaryModule
         }
         if (firstForPlayer)
             await Send(player, InstanceProtocol.AddRuleset(encounter), $"0x001f ruleset MercenaryEncounterRules (row {encounter})");
+
+        // Sub 0: visual overrides (7 bytes per entry)
+        var visuals = MercenaryGear.Visuals(gear).Select(v => new InstanceMercenaries.MercenaryVisualOverride(v)).ToArray();
+        await Send(player, InstanceMercenaries.EncounterVisuals(MercenaryGear.Attributes(kind), visuals),
+            $"0x02c9 ruleset 0xa1 sub 0 ({visuals.Length} visuals)");
+    }
+
+    /// <summary>Sends the manager-1 encounter gear &amp; rucksack inventories and ruleset <c>0xa1</c> sub 1
+    /// (details) when the player first talks to the encounter mercenary, immediately before the talk panel
+    /// opens. Retail sends these only at talk, not at entry (two official captures of a summit mercenary);
+    /// sub 2 is sent when opt-in changes, and here only for a player already opted in; sub 3 is not sent (its wager is inside sub 1).</summary>
+    async Task SendEncounterDetails(Player player, Run run, MercenaryTables.Build build)
+    {
+        lock (sentEncounterDetails)
+        {
+            if (sentEncounterDetails.TryGetValue(player, out _)) return;
+            sentEncounterDetails.Add(player, new object());
+        }
 
         // 1. Register manager-1 encounter gear inventory (0x640) and optional rucksack (0x641) BEFORE sub 1 references them
         await Send(player, InstanceInventories.AddInventory(
@@ -284,24 +401,16 @@ public sealed partial class MercenaryModule
                 $"0x00c0 encounter rucksack inventory 0x{rucksackId:x} ({run.RucksackItems.Count} items)");
         }
 
-        // 2. Sub 0: visual overrides (7 bytes per entry)
-        var visuals = MercenaryGear.Visuals(gear).Select(v => new InstanceMercenaries.MercenaryVisualOverride(v)).ToArray();
-        await Send(player, InstanceMercenaries.EncounterVisuals(MercenaryGear.Attributes(kind), visuals),
-            $"0x02c9 ruleset 0xa1 sub 0 ({visuals.Length} visuals)");
-
-        // 3. Sub 1: full BaseMercenaryRecord + wager + warrant flag + gear/rucksack inventory IDs
+        // 2. Sub 1: full BaseMercenaryRecord + wager + warrant flag + gear/rucksack inventory IDs
         var baseRec = MercenaryWire.BaseRecord(build.Hash16, run.Level, run.FirstNameHash32, run.SecondNameHash32,
             run.FlavourHash16, run.Skills);
         await Send(player, InstanceMercenaries.EncounterDetails(baseRec, run.WagerCost, run.IsWarrantCall,
             MercenaryWire.EncounterGearInventoryId, rucksackId),
             $"0x02c9 ruleset 0xa1 sub 1 ({build.Name} lvl {run.Level}, wager {run.WagerCost}, warrant={run.IsWarrantCall})");
 
-        // 4. Sub 2: opted-in status for this player
-        bool optedIn = run.OptedInPlayers.Contains(CharacterName(player), StringComparer.OrdinalIgnoreCase);
-        await Send(player, InstanceMercenaries.EncounterOptIn(optedIn), $"0x02c9 ruleset 0xa1 sub 2 (optedIn={optedIn})");
-
-        // 5. Sub 3: wager cost
-        await Send(player, InstanceMercenaries.EncounterWagerCost(run.WagerCost), $"0x02c9 ruleset 0xa1 sub 3 (wager {run.WagerCost})");
+        // 3. Sub 2 only for a player who already opted in (e.g. after re-entering the area); no capture sends sub 2 = false
+        if (run.OptedInPlayers.Contains(CharacterName(player), StringComparer.OrdinalIgnoreCase))
+            await Send(player, InstanceMercenaries.EncounterOptIn(true), "0x02c9 ruleset 0xa1 sub 2 (optedIn=True)");
     }
 
     void Register(Player player, Run run)
@@ -342,18 +451,52 @@ public sealed partial class MercenaryModule
             Register(player, run);
         }
         if (run.Stage is Stage.Met or Stage.Talk or Stage.Countdown or Stage.Duel)
-            await SendEncounterState(player, run, kind, build, GearOf(kind, build, run.Level, run.Seed, run));
+            await SendEncounterVisuals(player, run, kind, build, GearOf(kind, build, run.Level, run.Seed, run));
+        if (run.Stage == Stage.Duel)
+        {
+            List<string>? duelFlags = null;
+            if (!ClientHasQuestFlag(player, FirstMercenarySeenFlag)) (duelFlags ??= []).Add(FirstMercenarySeenFlag);
+            if (!ClientHasQuestFlag(player, FirstMercenaryMetFlag)) (duelFlags ??= []).Add(FirstMercenaryMetFlag);
+            if (!ClientHasQuestFlag(player, MercenaryCombatStartedFlag)) (duelFlags ??= []).Add(MercenaryCombatStartedFlag);
+            if (duelFlags is not null) await SetQuestFlags(player, duelFlags);
+        }
     }
 
     async Task Remove(Player player, uint id)
     {
-        player.Instance.World.MonsterOrigins.TryRemove(id, out _);
+        var world = player.Instance.World;
+        int miIdx = -1;
+        if ((player.Area.Monsters.TryGetValue(id, out var existing)
+                || player.Area.DormantMonsters.TryGetValue(id, out existing)
+                || world.Area.Monsters.TryGetValue(id, out existing)
+                || world.Area.DormantMonsters.TryGetValue(id, out existing))
+            && existing.Variety is { } ev)
+            miIdx = IndexOf(ev.ComponentsOrBase, "MinimapIcon");
+        else if (world.MonsterOrigins.TryGetValue(id, out var origin))
+            miIdx = IndexOf(origin.Object.Components, "MinimapIcon");
+
+        bool removed = world.MonsterOrigins.TryRemove(id, out _);
+        removed |= player.Area.Monsters.Remove(id);
+        removed |= player.Area.DormantMonsters.Remove(id);
+        removed |= world.Area.Monsters.Remove(id);
+        removed |= world.Area.DormantMonsters.Remove(id);
+        lock (player.Npcs) removed |= player.Npcs.Remove(id);
+
+        Player? viewer = null;
         foreach (var member in Members(player))
         {
-            member.Area.Monsters.Remove(id);
-            lock (member.Npcs) member.Npcs.Remove(id);
+            viewer ??= member;
+            removed |= member.Area.Monsters.Remove(id);
+            removed |= member.Area.DormantMonsters.Remove(id);
+            lock (member.Npcs) removed |= member.Npcs.Remove(id);
         }
-        await Everyone(player, member => SendWorldRemoval(member, id, $"0x02bd remove mercenary 0x{id:x}"));
+        if (!removed || viewer is null) return;
+        // Hide MinimapIcon before 0x02bd: MercenaryEncounter (row 668) has __col3 == 0, so removing a visible
+        // entity detaches and permanently pins its crossed-swords icon on the minimap/tab map.
+        if (miIdx >= 0)
+            await Everyone(viewer, member => SendWorldRecord(member, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx),
+                $"0x02bc hide mercenary 0x{id:x} minimap icon"));
+        await Everyone(viewer, member => SendWorldRemoval(member, id, $"0x02bd remove mercenary 0x{id:x}"));
     }
 
     static int IndexOf(IReadOnlyList<string> items, string value)
@@ -405,14 +548,20 @@ public sealed partial class MercenaryModule
             first = run.Stage == Stage.Met;
             run.Stage = Stage.Talk;
         }
+        if (MercenaryTables.BuildOf(run.Build) is { } talkBuild)
+            await SendEncounterDetails(player, run, talkBuild);
         await Send(player, InstanceWaypoints.OpenUi(MercenaryWire.TalkPanelKind, id), $"0x007b mercenary 0x{id:x} panel");
         await Privately(player, () => SendWorldRecord(player, id,
-            MercenaryWire.Mark(id, 0, 0, MercenaryWire.TalkValue), $"0x0285 mercenary 0x{id:x} talk mark"));
+            InstanceEntities.CallFunction(id, MercenaryWire.TalkFunction), $"0x0285 mercenary 0x{id:x} talk mark"));
         if (first)
         {
             await SetStates(player, id, MercenaryWire.TalkStates, "(1, 0, 1, 1): its panel is open");
             Save(player, run);
         }
+        List<string>? talkFlags = null;
+        if (!ClientHasQuestFlag(player, FirstMercenarySeenFlag)) (talkFlags ??= []).Add(FirstMercenarySeenFlag);
+        if (!ClientHasQuestFlag(player, FirstMercenaryMetFlag)) (talkFlags ??= []).Add(FirstMercenaryMetFlag);
+        if (talkFlags is not null) await SetQuestFlags(player, talkFlags);
         return true;
     }
 
@@ -452,7 +601,8 @@ public sealed partial class MercenaryModule
         // Take Item, Rematch, Hire: owner-only in retail 3.29 (IsMapOwner / 0xbd0b7d78)
         if (!IsEncounterOwner(player, run)) return true;
 
-        if (action.Kind == InstanceMercenaries.EncounterActionKind.Rematch && (run.Level < 68 || run.IsWarrantCall))
+        // Rematch "is only available in maps" (wiki), and not for a Mercenary a Warrant called.
+        if (action.Kind == InstanceMercenaries.EncounterActionKind.Rematch && (!MapDevices.IsMapArea(player.Layout.Hash) || run.IsWarrantCall))
             return true;
         if (action.Kind == InstanceMercenaries.EncounterActionKind.TakeRucksack && run.RucksackItems.Count == 0)
             return true;
@@ -510,6 +660,11 @@ public sealed partial class MercenaryModule
             await Send(player, InstanceEntities.Gold(goldLeft),
                 $"0x026e gold {goldLeft} after mercenary duel wager ({wagerPaid})");
         await SetStates(player, run.Body, MercenaryWire.CountdownStates, "(7, 0, 1, 1): the duel was chosen");
+        // The "3, 2, 1, Fight!" banner: CountdownTimers row 0 (MercenaryCountdown) shown by S→C 0x162 from 3; the client
+        // steps it down itself (retail 3.29: 3 at the choice, Fight! about 1.6 s later, as the duel switch lands).
+        foreach (var member in Members(player))
+            await Send(member, InstanceTimers.CountdownTimer(3),
+                "0x0162 countdown timer: 3 (MercenaryCountdown)");
         Save(player, run);
         return true;
     }
@@ -522,9 +677,13 @@ public sealed partial class MercenaryModule
             && MapDevices.IsMapArea(player.Layout.Hash))
         {
             await PlaceWilds(player, pending, new AreaPopulated(player, pending.Level, pending.Seed, []),
-                AreaLeagueStats(player), new Random(pending.Seed ^ PlanTag));
+                MercenaryEquipment.MapStatsOf(player), new Random(pending.Seed ^ PlanTag));
             Save(player, pending);
         }
+        if (!player.Paused && Alive(player) && Peek(player) is { Stage: Stage.Met or Stage.Talk, Body: not 0 } seenRun
+            && !ClientHasQuestFlag(player, FirstMercenarySeenFlag)
+            && Dist(player.Walk.Position(AreaTime(player)), (seenRun.X, seenRun.Y)) <= Quests.SightRange)
+            await SetQuestFlags(player, [FirstMercenarySeenFlag]);
         if (player.Paused || Peek(player) is not { Stage: Stage.Countdown } run || !IsMonsterRunner(player)) return;
         lock (run)
         {
@@ -537,11 +696,12 @@ public sealed partial class MercenaryModule
             while (run.Steps < MercenaryWire.CountdownFrames.Length
                 && run.Clock >= MercenaryWire.CountdownFrames[run.Steps] * MercenaryWire.FrameSeconds)
             {
+                lock (run) if (run.Stage != Stage.Countdown) break;
                 int step = run.Steps++;
                 uint id = run.Body;
                 if (step == 0)
                     await Everyone(player, member => SendWorldRecord(member, id,
-                        MercenaryWire.Mark(id, 0, 0, MercenaryWire.CountdownValue),
+                        InstanceEntities.CallFunction(id, MercenaryWire.CountdownFunction),
                         $"0x0285 mercenary 0x{id:x} countdown mark"));
                 else if (step == 1) await SetStates(player, id, MercenaryWire.QuietStates, "(7, 0, 0, 1): the countdown");
                 else if (!await StartDuel(player, run))
@@ -555,19 +715,28 @@ public sealed partial class MercenaryModule
     }
 
     static IReadOnlyList<MonsterKitSkill>? KitOf(Player player, MonsterCatalog.Variety variety, MercenaryTables.Build build,
-        byte level, int seed, IReadOnlyList<MercenaryTables.RolledSkill>? rolled = null)
+        byte level, int seed, IReadOnlyList<MercenaryTables.RolledSkill>? rolled = null, IReadOnlyDictionary<uint, int>? area = null)
     {
         var effects = rolled is { Count: > 0 }
             ? MercenaryTables.EffectsFromRolled(rolled, encounter: true)
             : MercenaryTables.SkillsOf(build, level, new Random(unchecked(seed * 397 ^ build.Row)));
         var kit = BossKits.KitFromEffects(player, variety, level, effects);
-        if (kit.Any(k => k.Attack.Use is null && k.TriggerThreshold == 0)) return kit;
-        if (MercenaryTables.MeleeFallbackEffect >= 0)
+        if (!kit.Any(k => k.Attack.Use is null && k.TriggerThreshold == 0) && MercenaryTables.MeleeFallbackEffect >= 0)
         {
             var fallback = BossKits.KitFromEffects(player, variety, level, [MercenaryTables.MeleeFallbackEffect, .. effects]);
-            if (fallback.Count > 0) return fallback;
+            if (fallback.Count > 0) kit = fallback;
         }
-        return kit.Count > 0 ? kit : null;
+        if (kit.Count == 0) return null;
+        if (area is null) return kit;
+        bool onslaught = area.GetValueOrDefault(Stat.MapMercenaryHaveOnslaught) > 0;
+        int cdr = area.GetValueOrDefault(Stat.MapMercenaryCooldownSpeedPlusPct);
+        if (!onslaught && cdr == 0) return kit;
+        return [.. kit.Select(k => k with
+        {
+            Attack = onslaught ? k.Attack with { Seconds = k.Attack.Seconds / 1.2 } : k.Attack,
+            CooldownSeconds = cdr != 0 && k.CooldownSeconds > 0
+                ? Math.Max(0.2, k.CooldownSeconds / Math.Max(0.2, 1.0 + cdr / 100.0)) : k.CooldownSeconds,
+        })];
     }
 
     async Task<bool> StartDuel(Player player, Run run)
@@ -575,24 +744,100 @@ public sealed partial class MercenaryModule
         if (MercenaryTables.ClassOf(run.Class) is not { } kind || MercenaryTables.BuildOf(run.Build) is not { } build
             || Monsters.Find(kind.Path) is not { Supported: true } variety || States(variety, MercenaryWire.DuelStates) is not { } duel
             || !Alive(player)) return false;
-        uint old = run.Body;
-        string displayName = MercenaryTables.FormatName(run.FirstNameHash32, run.SecondNameHash32) ?? build.Name;
-        uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, run.X, run.Y,
-            ownedLooks: GearOf(kind, build, run.Level, run.Seed, run), extraMods: MercenaryEquipment.Effects(run.Equipment), shape: m => m with
-            {
-                Name = displayName, StateMachine = duel, MercenaryBuild = build.Hash16, HasDialogue = false, NpcFlags = 0,
-            }, ownedKit: KitOf(player, variety, build, run.Level, run.Seed, run.Skills));
-        if (id == 0) return false;
-        if (player.Area.Monsters.TryGetValue(id, out var body)) body.States = duel;
-        await Remove(player, old);
+        uint old;
         lock (run)
         {
-            run.Stage = Stage.Duel;
-            run.Body = id;
+            if (run.Stage != Stage.Countdown) return false;
+            old = run.Body;
         }
+        string displayName = MercenaryTables.FormatName(run.FirstNameHash32, run.SecondNameHash32) ?? build.Name;
+        var mapStats = MercenaryEquipment.MapStatsOf(player);
+        uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, run.X, run.Y,
+            ownedLooks: GearOf(kind, build, run.Level, run.Seed, run), extraMods: MercenaryEquipment.Effects(run.Equipment, area: mapStats), shape: m => m with
+            {
+                Name = displayName, StateMachine = duel, MercenaryBuild = build.Hash16, HasDialogue = false, NpcFlags = 0,
+                Skills = WithPortalOut(player, variety, run.Level, m.Skills),
+            }, ownedKit: KitOf(player, variety, build, run.Level, run.Seed, run.Skills, mapStats));
+        if (id == 0) return false;
+        bool aborted;
+        lock (run)
+        {
+            aborted = run.Stage != Stage.Countdown;
+            if (!aborted)
+            {
+                run.Stage = Stage.Duel;
+                run.Body = id;
+            }
+        }
+        if (aborted)
+        {
+            await Remove(player, id);
+            return false;
+        }
+        if (player.Area.Monsters.TryGetValue(id, out var body)) body.States = duel;
+        await Remove(player, old);
+        await JoinEscorts(player, run);
         Save(player, run);
+        foreach (var member in Members(player))
+        {
+            List<string>? duelFlags = null;
+            if (!ClientHasQuestFlag(member, FirstMercenarySeenFlag)) (duelFlags ??= []).Add(FirstMercenarySeenFlag);
+            if (!ClientHasQuestFlag(member, FirstMercenaryMetFlag)) (duelFlags ??= []).Add(FirstMercenaryMetFlag);
+            if (!ClientHasQuestFlag(member, MercenaryCombatStartedFlag)) (duelFlags ??= []).Add(MercenaryCombatStartedFlag);
+            if (duelFlags is not null) await SetQuestFlags(member, duelFlags);
+        }
         context.Log($"{player.Layout.Id}: mercenary 0x{old:x} duels as 0x{id:x} (offer={run.ChosenOffer})");
         return true;
+    }
+
+    /// <summary>The Trarthan Scarab of Infamy's two escorts join the duel as it starts: each idle body gives way to a hostile
+    /// one with its kit, where it stood (the wiki: they fight with the main Mercenary and go on if it is beaten).</summary>
+    async Task JoinEscorts(Player player, Run run)
+    {
+        Wild[] escorts;
+        lock (run)
+        {
+            if (run.Stage != Stage.Duel) return;
+            escorts = [.. run.Wilds.Where(w => w.Escort && !w.Joined && !w.Paid)];
+        }
+        foreach (var wild in escorts)
+        {
+            lock (run) if (run.Stage != Stage.Duel || wild.Paid) return;
+            if (MercenaryTables.ClassOf(wild.Class) is not { } kind || MercenaryTables.BuildOf(wild.Build) is not { } build
+                || Monsters.Find(kind.Path) is not { Supported: true } variety) continue;
+            uint oldBody = wild.Body;
+            var at = player.Area.Monsters.TryGetValue(oldBody, out var idle) ? idle.Walk.Position(AreaTime(player)) : (wild.X, wild.Y);
+            var looks = MercenaryEquipment.Looks(wild.Equipment, MercenaryGear.Of(kind, build, run.Level,
+                new Random(unchecked(run.Seed * 397 ^ build.Row))));
+            var mapStats = MercenaryEquipment.MapStatsOf(player);
+            uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, at.X, at.Y, instanceOwned: true,
+                ownedLooks: looks, extraMods: MercenaryEquipment.Effects(wild.Equipment, wild.Difficulty, mapStats),
+                ownedKit: KitOf(player, variety, build, run.Level, run.Seed, area: mapStats), shape: o => o with
+                {
+                    Name = wild.Name, MercenaryBuild = build.Hash16, HideMinimapIcon = true, // as when idle (PlaceWilds)
+                    StateMachine = States(variety, MercenaryWire.DuelStates), HasDialogue = false, NpcFlags = 0,
+                    Skills = WithPortalOut(player, variety, run.Level, o.Skills),
+                });
+            if (id == 0) continue;
+            bool aborted;
+            lock (run)
+            {
+                aborted = run.Stage != Stage.Duel || wild.Paid;
+                if (!aborted)
+                {
+                    wild.Body = id;
+                    wild.X = at.X;
+                    wild.Y = at.Y;
+                    wild.Joined = true;
+                }
+            }
+            if (aborted)
+            {
+                await Remove(player, id);
+                return;
+            }
+            await Remove(player, oldBody);
+        }
     }
 
     // ---- Duel Resolution (Win & Loss) -----------------------------------------------------------------------------------------
@@ -603,19 +848,152 @@ public sealed partial class MercenaryModule
         await DespawnCompanion(player);
 
         // If player died during a mercenary duel, wager is forfeited and encounter fails
-        if (Peek(player) is not { Stage: Stage.Duel } run) return;
-        if (!string.IsNullOrEmpty(run.DuelInitiator)
-            && !string.Equals(run.DuelInitiator, CharacterName(player), StringComparison.OrdinalIgnoreCase))
-            return;
-        uint duelId;
+        if (Peek(player) is { Stage: Stage.Duel or Stage.Countdown } run && IsDuelInitiator(player, run))
+            await LoseDuel(player, run, "the initiator died", leaving: false);
+    }
+
+    static bool IsDuelInitiator(Player player, Run run) => string.IsNullOrEmpty(run.DuelInitiator)
+        || string.Equals(run.DuelInitiator, CharacterName(player), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A lost duel (the wiki: "Dying to any of the mercenaries or leaving the area will forfeit the match ... both
+    /// the main mercenary and the accompanying wild mercenaries ... leave without dropping any items"). The wager is kept;
+    /// the Mercenary takes Mercenary.ot's encounter_state 3 ("Duel failed": its beat-player line, no minimap icon) and then
+    /// leaves, and the Trarthan Scarab of Infamy's escorts leave with it, unpaid. A player who left sees none of it.</summary>
+    async Task LoseDuel(Player player, Run run, string why, bool leaving)
+    {
+        uint body;
+        Wild[] escorts;
         lock (run)
         {
-            if (run.Stage != Stage.Duel) return;
+            if (run.Stage is not (Stage.Duel or Stage.Countdown)) return;
             run.Stage = Stage.Failed;
-            duelId = run.Body;
+            body = run.Body;
+            escorts = [.. run.Wilds.Where(w => w.Escort && !w.Paid)];
+            foreach (var wild in escorts) wild.Paid = true;
         }
         Save(player, run);
-        if (duelId != 0) await Remove(player, duelId);
+        context.Log($"{player.Layout.Id}: mercenary duel lost ({why}); 0x{body:x} and {escorts.Length} escort(s) leave");
+        uint[] leavers = [.. new[] { body }.Concat(escorts.Select(w => w.Body)).Where(id => id != 0)];
+        await RemoveEncounterInventories(player, run);
+        foreach (var member in Members(player))
+            if (ClientHasQuestFlag(member, MercenaryCombatStartedFlag))
+                await SetQuestFlags(member, [MercenaryCombatStartedFlag], on: false);
+        if (!leaving)
+        {
+            foreach (uint id in leavers) FreezeMonster(player, id);
+            if (body != 0)
+                await SetStates(player, body, MercenaryWire.FailedStates, "(3, 0, 0, 1): the duel was lost");
+            if (leavers.Length > 0)
+                _ = AreaFrames.Start(() => FinishFailedDuelAsync(player, body, leavers));
+            return;
+        }
+        foreach (uint id in leavers) await Remove(player, id);
+    }
+
+    async Task FinishFailedDuelAsync(Player player, uint body, uint[] leavers)
+    {
+        try
+        {
+            if (body != 0)
+                await AreaDelay(player, 1.5); // [ESTIMATE] time for its line before it goes
+            var viewer = Members(player).FirstOrDefault();
+            if (viewer is null)
+            {
+                foreach (uint id in leavers) await Remove(player, id);
+                return;
+            }
+            bool any = false;
+            foreach (uint id in leavers) any |= await StartPortalOut(viewer, id);
+            // portal_out_01 fires its "leave" event at 0.64 s; Merc_FadeOut (from 0.39 s) needs a little longer.
+            if (any) await AreaDelay(viewer, 1.0);
+            var finalViewer = Members(player).FirstOrDefault() ?? viewer;
+            foreach (uint id in leavers) await Remove(finalViewer, id);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { context.Log($"{player.Layout.Id}: mercenary duel-loss cleanup failed: {ex.Message}"); }
+    }
+
+    async Task RemoveFailedLeavers(Player player, Run run)
+    {
+        uint[] leavers;
+        lock (run)
+        {
+            if (run.Stage != Stage.Failed) return;
+            leavers = [.. new[] { run.Body }.Concat(run.Wilds.Where(w => w.Escort).Select(w => w.Body)).Where(id => id != 0).Distinct()];
+        }
+        var world = player.Instance.World;
+        foreach (uint id in leavers)
+            if (player.Area.Monsters.ContainsKey(id)
+                || player.Area.DormantMonsters.ContainsKey(id)
+                || world.Area.Monsters.ContainsKey(id)
+                || world.Area.DormantMonsters.ContainsKey(id)
+                || world.MonsterOrigins.ContainsKey(id))
+                await Remove(player, id);
+    }
+
+    /// <summary>Whether <paramref name="member"/> was sent the encounter inventories (at its first talk).</summary>
+    bool GotEncounterInventories(Player member)
+    {
+        lock (sentEncounterDetails) return sentEncounterDetails.TryGetValue(member, out _);
+    }
+
+    async Task RemoveEncounterInventories(Player player, Run run)
+    {
+        bool hasRucksack = run.RucksackItems.Count > 0;
+        foreach (var member in Members(player).Where(GotEncounterInventories))
+        {
+            await Send(member, InstanceInventories.RemoveInventory(MercenaryWire.EncounterGearInventoryId, InstanceMercenaries.EncounterInventoryManager),
+                "0x00c1 remove encounter gear inventory");
+            if (hasRucksack)
+                await Send(member, InstanceInventories.RemoveInventory(MercenaryWire.EncounterRucksackInventoryId, InstanceMercenaries.EncounterInventoryManager),
+                    "0x00c1 remove encounter rucksack inventory");
+        }
+    }
+
+    static void FreezeMonster(Player player, uint id)
+    {
+        double now = AreaTime(player);
+        if (player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead) Freeze(m, now);
+        if (!ReferenceEquals(player.Instance.World.Area.Monsters, player.Area.Monsters)
+            && player.Instance.World.Area.Monsters.TryGetValue(id, out var wm) && !wm.Dead)
+            Freeze(wm, now);
+
+        static void Freeze(SpawnedMonster m, double now)
+        {
+            var at = m.Walk.Position(now);
+            m.Walk.Order(at.X, at.Y, now);
+            ++m.ActionGeneration;
+            m.SwingGeneration = null;
+            m.BusyUntil = double.MaxValue;
+        }
+    }
+
+    /// <summary>The duel body's actor skills with EASMercenaryPortalOut added last, so it can leave as in retail.</summary>
+    static IReadOnlyList<GrantedSkill>? WithPortalOut(Player player, MonsterCatalog.Variety variety, byte level,
+        IReadOnlyList<GrantedSkill>? skills)
+    {
+        if (skills?.Any(s => s.Id == MercenaryWire.PortalOutSkillId) == true) return skills;
+        var catalog = SkillsFor(player);
+        int effect = variety.GrantedEffects?.FirstOrDefault(e => BossKits.IsLeavePortal(catalog, e), -1) ?? -1;
+        if (effect < 0 || catalog.FindByRow(MercenaryWire.PortalOutSkillId, effect, catalog.MaxLevelAt(effect, level)) is not { } portal)
+            return skills;
+        return [.. skills ?? [], portal];
+    }
+
+    /// <summary>Starts the body's portal_out_01 (from its class .ao: a town portal opens at 0.33 s and Merc_FadeOut plays at
+    /// 0.39 s) and stops its AI for good; the caller removes it once the clip has played.</summary>
+    async Task<bool> StartPortalOut(Player player, uint id)
+    {
+        if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead) return false;
+        FreezeMonster(player, id);
+        if (!player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin)
+            || origin.Object.Skills?.Any(s => s.Id == MercenaryWire.PortalOutSkillId) != true)
+            return false;
+        var at = m.Walk.Position(AreaTime(player));
+        // Sent directly, not by SendMonsterAction: that sends nothing once the player is dead, which is how most duels are lost.
+        await Everyone(player, member => SendWorldRecord(member, id, InstanceProtocol.ActionStarted(id, at.X, at.Y, at.X, at.Y,
+            MercenaryWire.PortalOutSkillId, member.NextActionSequence(), 0), $"mercenary 0x{id:x} portal_out_01"));
+        return true;
     }
 
     void OnKill(KillContext kill)
@@ -640,9 +1018,12 @@ public sealed partial class MercenaryModule
     async Task CompleteDuelWin(Player player, Run run, (int X, int Y) at)
     {
         if (MercenaryTables.ClassOf(run.Class) is not { } kind || MercenaryTables.BuildOf(run.Build) is not { } build) return;
+        foreach (var member in Members(player))
+            if (ClientHasQuestFlag(member, MercenaryCombatStartedFlag))
+                await SetQuestFlags(member, [MercenaryCombatStartedFlag], on: false);
 
         // 1. Refund wager gold (+ any map wager return bonus) to duel initiator and any opted-in party members
-        int bonusPct = AreaLeagueStats(player).GetValueOrDefault(Stat.MapMercenaryWagerGoldReturnedPlusPct);
+        int bonusPct = MercenaryEquipment.MapStatsOf(player).GetValueOrDefault(Stat.MapMercenaryWagerGoldReturnedPlusPct);
         if (run.WagerPaidByInitiator > 0)
         {
             uint refund = (uint)Math.Max(0, Math.Round(run.WagerPaidByInitiator * (1.0 + bonusPct / 100.0)));
@@ -661,9 +1042,10 @@ public sealed partial class MercenaryModule
             }
         }
 
-        // Clean up encounter manager-1 inventories on all clients in the instance
+        // Clean up encounter manager-1 inventories on the clients that were sent them (at their first talk)
         await Everyone(player, async member =>
         {
+            if (!GotEncounterInventories(member)) return;
             await Send(member, InstanceInventories.RemoveInventory(MercenaryWire.EncounterGearInventoryId, InstanceMercenaries.EncounterInventoryManager),
                 "0x00c1 remove encounter gear inventory");
             if (run.RucksackItems.Count > 0)
@@ -799,7 +1181,9 @@ public sealed partial class MercenaryModule
                     Skills = run.Skills,
                     Dead = false,
                     ReviveCost = MercenaryTables.ReviveGoldCost(run.Level, build.Infamous),
-                    RemainingAreas = isMap ? 0 : 3, // Current map only (expires on leaving map), or 3 campaign zones
+                    // 3.29 (wiki, Mercenary: "the current area (and the next two areas during the campaign)"): the map
+                    // only, or this campaign area plus two more; each new combat area spends one, at 0 the next expires it.
+                    RemainingAreas = isMap ? 0 : 2,
                     TemporaryMapOnly = isMap,
                     LastAreaId = player.Layout.Id,
                     LastAreaSeed = player.Seed,
@@ -862,7 +1246,8 @@ public sealed partial class MercenaryModule
         uint id = await SpawnMonster(player, allied, run.Level, MonsterRarity.Unique, at.X, at.Y, friendly: true, instanceOwned: true,
             scripted: true, ownedLooks: GearOf(kind, build, run.Level, run.Seed, run), shape: m => m with
             {
-                Name = displayName, Team = MercenaryWire.AlliedTeam, StateMachine = hired, MercenaryBuild = build.Hash16, NpcFlags = 0, InteractionFlags = 1,
+                Name = displayName, Team = MercenaryWire.AlliedTeam, StateMachine = hired, MercenaryBuild = build.Hash16,
+                NpcFlags = 0, InteractionFlags = 1, HideMinimapIcon = true,
             });
         if (id == 0) return;
         if (player.Area.Monsters.TryGetValue(id, out var body)) body.States = hired;

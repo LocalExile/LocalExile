@@ -36,7 +36,7 @@ public static partial class MapStrongboxes
             return Task.FromResult(false);
         var items = ItemsOf(player);
         foreach (byte row in CurrencyRows)
-            if (items.Items(row).FirstOrDefault(i => i.Item.TypeHash == req.TypeHash && items.RowOf(i.Id) == row) is { } stack)
+            if (items.Items(row).LastOrDefault(i => i.Item.TypeHash == req.TypeHash && items.RowOf(i.Id) == row) is { } stack)
                 return UseItemOnCore(player, new(PlayerInventories.InventoryId(row), stack.Id, req.TargetObjectId), "0x0079", allowPublicStash: false);
         if (OpenStash(player) is { } stash)
             for (int tab = 0; tab < stash.Count; tab++)
@@ -121,6 +121,9 @@ public static partial class MapStrongboxes
             area.Boxes[box.Index] = changed;
             Keep(player, area);
             await notify();
+            uint srcInv = fromChar ? PlayerInventories.InventoryId(row) : stash!.InventoryOf(stashTab);
+            await Send(player, InstanceItems.ItemUsed(used.Item.TypeHash, srcInv, used.Id),
+                $"0x0263 {currency!.Name} used on strongbox 0x{box.Id:x}");
             Console.WriteLine(Log($"{currency!.Name}: {Label(player, box)} → {Label(player, changed)}"));
             // ObjectMagicProperties has a 0x2bc reader: update the box's rarity and mods in place, where the client's
             // nameplate and selection stay put (a new object dropped the label). A unique roll and a change of the Chest

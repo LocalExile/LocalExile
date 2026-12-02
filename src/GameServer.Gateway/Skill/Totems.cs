@@ -44,6 +44,8 @@ public sealed class TotemState
         public double NextUse;
     }
 
+    public sealed record WalkState(PlayerWalk Path, Func<double> Now, int AggroRange);
+
     public sealed class Totem(uint id, ushort skillId, (int X, int Y) at, uint maxLife, double until, Aura? aura,
         Strike? strike = null, ushort grantedId = 0, Devour? devour = null,
         int row = 0, string varietyId = "", int level = 0, int effectRow = -1)
@@ -59,9 +61,17 @@ public sealed class TotemState
         public int Row => row;
         public string VarietyId => varietyId;
         public int Level => level;
-        public (int X, int Y) At { get; private set; } = at;
-        public void Relocate((int X, int Y) destination) => At = destination;
+        (int X, int Y) stationaryAt = at;
+        public WalkState? Movement { get; init; }
+        public (int X, int Y) At => Movement is { } movement ? movement.Path.Position(movement.Now()) : stationaryAt;
+
+        public void Relocate((int X, int Y) destination)
+        {
+            if (Movement is { } movement) movement.Path.Teleport(destination.X, destination.Y, movement.Now());
+            else stationaryAt = destination;
+        }
         public uint MaxLife { get; } = maxLife;
+        public int PhysicalDamageReductionPct { get; init; }
         public double Until { get; set; } = until;
         public Aura? Aura => aura;
         /// <summary>Its nova; null for every other totem (an aura, Devouring Totem, an adopted projectile spell).</summary>
@@ -90,7 +100,15 @@ public sealed class TotemState
         public ushort Sequence;
         public uint Life = maxLife;
         /// <summary>When it died; null while it lives.</summary>
-        public double? DiedAt;
+        public double? DiedAt
+        {
+            get;
+            set
+            {
+                field = value;
+                if (value is double now) Movement?.Path.Cancel(now);
+            }
+        }
         /// <summary>Whether its removal from the owner's minion roster was written.</summary>
         public bool RosterRemovalSent;
         public bool Alive(double now) => DiedAt is null && Life > 0 && now < Until;
@@ -122,10 +140,23 @@ public sealed class TotemState
 
     /// <summary>The bodies a placement replaces, in order. Each group's bonus raises the shared cap while that
     /// group is present and the largest live bonus applies. The incoming group still uses its own placement limit.</summary>
-    public List<Totem> Replacements(int limit, double now, int? ordinaryLimit, bool ballista, int group, int bonusSlots)
+    public List<Totem> Replacements(int limit, double now, int? ordinaryLimit, bool ballista, int group, int bonusSlots) =>
+        Replacements(limit, now, ordinaryLimit, ballista, group, bonusSlots, null);
+
+    public List<Totem> Replacements(int limit, double now, int? ordinaryLimit, bool ballista, int group, int bonusSlots,
+        (int Effect, int Limit)? effectCap)
     {
         var living = Living(now).ToList();
         var replaced = new List<Totem>();
+        if (effectCap is { Effect: >= 0, Limit: > 0 } cap)
+        {
+            var sameEffect = living.Where(totem => totem.EffectRow == cap.Effect).ToArray();
+            foreach (var old in sameEffect.Take(sameEffect.Length - cap.Limit + 1))
+            {
+                replaced.Add(old);
+                living.Remove(old);
+            }
+        }
         if (ordinaryLimit is not null && !ballista)
         {
             bool SameGroup(Totem totem) => !totem.Ballista && totem.PlacementGroup == group;
@@ -148,9 +179,13 @@ public sealed class TotemState
     }
 
     /// <summary>Adds a totem and retires the bodies the placement replaces.</summary>
-    public List<Totem> Place(Totem totem, int limit, double now, int? ordinaryLimit = null)
+    public List<Totem> Place(Totem totem, int limit, double now, int? ordinaryLimit = null) =>
+        Place(totem, limit, now, ordinaryLimit, null);
+
+    public List<Totem> Place(Totem totem, int limit, double now, int? ordinaryLimit, int? perEffectLimit)
     {
-        var replaced = Replacements(limit, now, ordinaryLimit, totem.Ballista, totem.PlacementGroup, totem.BonusSlots);
+        var replaced = Replacements(limit, now, ordinaryLimit, totem.Ballista, totem.PlacementGroup, totem.BonusSlots,
+            perEffectLimit is int cap ? (totem.EffectRow, cap) : null);
         foreach (var old in replaced) old.DiedAt = now;
         _totems.Add(totem);
         Changed?.Invoke();

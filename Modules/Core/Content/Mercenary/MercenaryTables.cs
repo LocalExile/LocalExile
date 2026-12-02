@@ -14,6 +14,10 @@ public static class MercenaryTables
     {
         public IReadOnlySet<string> AttributeTagIds { get; init; } = new HashSet<string>(StringComparer.Ordinal);
         public int AttributeRow { get; init; } = -1;
+        /// <summary>HouseSpawnChanceStats + AttributeSpawnChanceStats: the map stats (the Atlas House and alignment notables,
+        /// <c>map_mercenary_house_*_chance_+%</c>, <c>map_mercenary_*_aligned_chance_+%</c>) that raise or lower this class's
+        /// chance to be the one placed.</summary>
+        public uint[] SpawnChanceStats { get; init; } = [];
     }
 
     /// <summary>One MercenaryBuilds row: the build a mercenary carries, its name, and the HASH16 the create names it by.</summary>
@@ -76,13 +80,28 @@ public static class MercenaryTables
     static Dictionary<uint, string> WordsByHashData = [];
     static HashSet<string> DisabledUniquesData = new(StringComparer.OrdinalIgnoreCase);
     static Dictionary<string, AreaMeta> AreasById = new(StringComparer.OrdinalIgnoreCase);
+    static IReadOnlyDictionary<int, IReadOnlyList<(int Dx, int Dy)>> PartyOffsetsData =
+        new Dictionary<int, IReadOnlyList<(int Dx, int Dy)>>();
+    static Dictionary<int, (int LevelReq, double DamageEffectiveness)[]> EffectDamageEffectivenessData = [];
+    static Dictionary<int, (int LevelReq, int AttackSpeedMult)[]> EffectAttackSpeedMultData = [];
 
     public static AreaMeta? AreaOf(string areaId) => AreasById.TryGetValue(areaId, out var meta) ? meta : null;
+    /// <summary>The WorldAreas Id of an area's HASH16, null for none.</summary>
+    public static string? AreaIdOf(ushort hash) => AreaIdsByHash.GetValueOrDefault(hash);
+    static Dictionary<ushort, string> AreaIdsByHash = [];
     public static bool IsTownOrHideout(string areaId) => AreaOf(areaId) is { } m && (m.IsTown || m.IsHideout);
 
     /// <summary>The Rulesets rows of MercenaryEncounterRules (161) and MercenaryAreaRules (162), looked up by Id: a copy without
     /// the client rows then lists neither instead of a wrong row.</summary>
     public static byte? EncounterRulesRow { get; private set; }
+
+    /// <summary>MercenaryPlugin's TerrainPlugins id (<c>__col1</c>), null without the row. Its one-byte state, a
+    /// MercenaryClasses row, adds that class's camp room to the level (LevelGenerator.LeaguePluginFeature).</summary>
+    public static ushort? PluginId { get; private set; }
+
+    /// <summary>The camp room's line the Mercenary stands on, and the two its Trarthan Scarab of Infamy party stands on.</summary>
+    public const string SpawnMarker = "Metadata/Terrain/Leagues/Mercenaries/Objects/MercenarySpawnMarker",
+        PartyMarker = SpawnMarker + "PartyMember";
     public static byte? AreaRulesRow { get; private set; }
 
     /// <summary>The GrantedEffects row of the plain melee hit (MeleeAtAnimationSpeed): the swing a duel opponent falls back
@@ -99,9 +118,14 @@ public static class MercenaryTables
     public static IReadOnlyList<Class> Classes => ClassesData;
     public static IReadOnlyList<Build> Builds => BuildsData;
 
+    /// <summary>The MinimapIcons row of MercenaryEncounter (the encounter Mercenary's map icon), or -1.</summary>
+    public static int EncounterIconRow { get; private set; } = -1;
+
     /// <summary>Builds this module's game data at startup (before the Gateway listens), not on first use.</summary>
     public static void LoadGameData()
     {
+        EncounterIconRow = ClientTables.TableOrEmpty("MinimapIcons").FirstOrDefault(r => r.TextOrNull("Id") == "MercenaryEncounter")
+            is { Table: not null } icon ? icon.Index : -1;
         var tagNames = LoadTagNames();
         ClassesData = LoadClasses(tagNames);
         BuildsData = LoadBuilds();
@@ -111,12 +135,18 @@ public static class MercenaryTables
         FlavoursData = LoadFlavours();
         (FirstNamesData, SecondNamesData, WordsByHashData) = LoadWords();
         DisabledUniquesData = LoadDisabledUniques();
+        // Only with the game pack's MercenaryClasses (game-pack 6): the client builds the camp room from the state, so the
+        // Gateway must be able to as well.
+        PluginId = ClientTables.TableOrEmpty("TerrainPlugins").FirstOrDefault(r => r.TextOrNull("Id") == "MercenaryPlugin")
+            is { Table: not null } plugin && plugin.IntOrNull("__col1") is int pluginId && PackHasClasses() ? (ushort)pluginId : null;
         EncounterRulesRow = RulesetRow("MercenaryEncounterRules");
         AreaRulesRow = RulesetRow("MercenaryAreaRules");
         MeleeFallbackEffect = ClientTables.TableOrEmpty("GrantedEffects")
             .Where(r => r.TextOrNull("Id") == "MeleeAtAnimationSpeed").Select(r => r.Index).DefaultIfEmpty(-1).First();
         WarrantTypeHash = Program.Items.Find("Metadata/Items/MapFragments/MercenaryWarrant")?.Hash ?? 0;
-        AreasById = LoadAreas();
+        (AreasById, AreaIdsByHash) = LoadAreas();
+        PartyOffsetsData = LoadPartyOffsets();
+        (EffectDamageEffectivenessData, EffectAttackSpeedMultData) = LoadSkillScaling();
         var itemClasses = ClientTables.TableOrEmpty("ItemClasses");
         foreach (var r in itemClasses)
         {
@@ -139,19 +169,53 @@ public static class MercenaryTables
     public static IReadOnlyList<Class> Eligible(bool infamous = false) =>
         [.. Classes.Where(c => c.Path.Length > 0 && c.Supported && BuildsOf(c.Row, infamous).Count > 0)];
 
-    /// <summary>The builds one class draws from.</summary>
+    /// <summary>The builds one class draws from. A build that can wield nothing is an unfinished row (3.29's Bladereach,
+    /// Crit1HShadowSpectral: no weapons, no extra stats, only the "Do Nothing" skill) and is never drawn.</summary>
     public static IReadOnlyList<Build> BuildsOf(int classRow, bool infamous = false) =>
-        [.. Builds.Where(b => b.ClassRow == classRow && b.Infamous == infamous)];
+        [.. Builds.Where(b => b.ClassRow == classRow && b.Infamous == infamous && b.WieldableItemClasses.Length > 0)];
 
-    /// <summary>One eligible class and one of its builds, drawn uniformly from <paramref name="rng"/>; null when no class is
-    /// eligible.</summary>
-    public static (Class Kind, Build Build)? Pick(Random rng, bool infamous = false)
+    /// <summary>One eligible class and one of its builds, drawn from <paramref name="rng"/>; null when no class is eligible.
+    /// Classes are equally likely unless <paramref name="stats"/> (the map's) holds one of their
+    /// <see cref="Class.SpawnChanceStats"/>: each one present scales that class's weight by (100 + value)%.</summary>
+    public static (Class Kind, Build Build)? Pick(Random rng, bool infamous = false, IReadOnlyDictionary<uint, int>? stats = null)
     {
         var pool = Eligible(infamous);
         if (pool.Count == 0) return null;
-        var kind = pool[rng.Next(pool.Count)];
+        var weights = stats is null ? null : pool.Select(c => SpawnWeight(c, stats)).ToArray();
+        Class kind;
+        if (weights is null || weights.All(w => w == 1)) kind = pool[rng.Next(pool.Count)];
+        else
+        {
+            double total = weights.Sum();
+            if (total <= 0) return null;
+            double roll = rng.NextDouble() * total;
+            int at = -1;
+            for (int i = 0; i < pool.Count; i++)
+            {
+                if (weights[i] <= 0) continue;
+                at = i;
+                if ((roll -= weights[i]) < 0) break;
+            }
+            if (at < 0) return null;
+            kind = pool[at];
+        }
         var builds = BuildsOf(kind.Row, infamous);
         return (kind, builds[rng.Next(builds.Count)]);
+    }
+
+    /// <summary>A class's weight relative to 1: the product of (100 + X)% over its spawn-chance stats in the map.</summary>
+    public static double SpawnWeight(Class kind, IReadOnlyDictionary<uint, int> stats) =>
+        kind.SpawnChanceStats.Aggregate(1.0, (w, key) => stats.GetValueOrDefault(key) is int x and not 0 ? w * Math.Max(0, 100 + x) / 100.0 : w);
+
+    /// <summary>Which of its build's skill lists a GrantedEffects row comes from: 1 for <c>Skills1</c> (the build's main
+    /// skills, always rolled), 2 for <c>Skills2</c>, 3 for <c>Skills3</c> (the secondary pools), 4 when it is in none.
+    /// The panel lists them in that order.</summary>
+    public static int SkillTier(Build build, int grantedEffect)
+    {
+        if (!BuildSkillsData.TryGetValue(build.Row, out var listed)) return 4;
+        bool In(int[] rows) => rows.Any(r => SkillRowsData.TryGetValue(r, out var s)
+            && (s.GrantedEffect == grantedEffect || s.EncounterGrantedEffect == grantedEffect));
+        return In(listed.Skills1) ? 1 : In(listed.Skills2) ? 2 : In(listed.Skills3) ? 3 : 4;
     }
 
     /// <summary>The GrantedEffects rows a mercenary of this build fights with.</summary>
@@ -225,52 +289,79 @@ public static class MercenaryTables
         return rolled;
     }
 
+    /// <summary>The support count a skill rolls (<c>MercenarySupportCounts</c>: 0 Low, 1 Medium, 2 High, 3 None). From area
+    /// level 68 it is the wiki's endgame table: Low 2, Medium 2 (30%) or 3, High 4 (30%) or 5. [ESTIMATE] Below 68 "support
+    /// counts may be lower" with no numbers given, so the endgame count is capped at 1, 2 and 3 from levels 1, 24 and 45.</summary>
+    public static int SupportCount(int mode, int level, Random rng)
+    {
+        int endgame = mode switch
+        {
+            0 => 2,
+            1 => rng.Next(100) < 30 ? 2 : 3,
+            2 => rng.Next(100) < 30 ? 4 : 5,
+            _ => 0,
+        };
+        return Math.Min(endgame, level < 24 ? 1 : level < 45 ? 2 : level < 68 ? 3 : 5);
+    }
+
+    /// <summary>The weight of a support tier at <paramref name="level"/>. The wiki: lower tiers are more common at low levels
+    /// and less common high; at level 83 a three-tier support never rolls Tier I and rolls Tier III about 33% of the time.
+    /// [ESTIMATE] the other weights, and the levels a tier opens at (II from 35, III and Gilded from 65).</summary>
+    public static int SupportTierWeight(int tier, int level, bool threeTiers) => level switch
+    {
+        < 35 => tier == 1 ? 1 : 0,
+        < 65 => tier switch { 1 => 60, 2 => 40, _ => 0 },
+        < 83 => tier switch { 1 => 25, 2 => 45, _ => 30 },
+        _ => tier switch { 1 => threeTiers ? 0 : 25, 2 => 67, _ => 33 },
+    };
+
+    /// <summary>A support's tiers are rows that differ only by the Low / Mid / High end of their Id (LeechLow, LeechMid,
+    /// LeechHigh); a Gilded support is a single High row.</summary>
+    static string SupportStem(string id) =>
+        id.EndsWith("Low", StringComparison.Ordinal) || id.EndsWith("Mid", StringComparison.Ordinal) ? id[..^3]
+        : id.EndsWith("High", StringComparison.Ordinal) ? id[..^4] : id;
+
     static (List<int> Rows, List<ushort> Hashes) RollSupportsFor(SkillRow skill, int level, Random rng, int additionalSupportChancePct)
     {
         if (skill.SupportCountMode == 3 || skill.PossibleSupports.Length == 0) return ([], []);
-        int maxForLevel = level < 24 ? 1 : level < 45 ? 2 : level < 68 ? 3 : 4;
-        int baseCount = skill.SupportCountMode switch
-        {
-            0 => Math.Min(maxForLevel, rng.Next(1, 3)),
-            1 => Math.Min(maxForLevel, rng.Next(1, 4)),
-            2 => Math.Min(maxForLevel, rng.Next(2, 5)),
-            _ => 0,
-        };
+        int count = SupportCount(skill.SupportCountMode, level, rng);
         if (additionalSupportChancePct > 0 && rng.Next(100) < additionalSupportChancePct)
-            baseCount = Math.Min(5, baseCount + 1);
-        if (baseCount <= 0) return ([], []);
+            count = Math.Min(5, count + 1);
+        if (count <= 0) return ([], []);
 
-        int maxTier = level < 35 ? 1 : level < 65 ? 2 : 3;
-        var candidates = skill.PossibleSupports
-            .Select(r => SupportRowsData.TryGetValue(r, out var s) ? s : null)
-            .Where(s => s is not null && s.Hash16 != 0 && s.Tier <= maxTier)
-            .Cast<SupportRow>()
-            .ToArray();
-        if (candidates.Length == 0)
-            candidates = skill.PossibleSupports
-                .Select(r => SupportRowsData.TryGetValue(r, out var s) ? s : null)
-                .Where(s => s is not null && s.Hash16 != 0)
-                .Cast<SupportRow>()
-                .ToArray();
-        if (candidates.Length == 0) return ([], []);
+        // One tier per support, drawn by weight; a support with no tier open at this level is left out, unless none is open
+        // at all, when each support's lowest tier stands in (as the old roll did).
+        var groups = skill.PossibleSupports
+            .Select(r => SupportRowsData.TryGetValue(r, out var s) ? s : null).OfType<SupportRow>().Where(s => s.Hash16 != 0)
+            .GroupBy(s => SupportStem(s.Id)).Select(g => g.ToArray()).ToList();
+        var supports = new List<SupportRow>();
+        foreach (var rows in groups)
+        {
+            bool threeTiers = rows.Select(s => s.Tier).Distinct().Count() >= 3;
+            int total = rows.Sum(s => SupportTierWeight(s.Tier, level, threeTiers));
+            if (total <= 0) continue;
+            int roll = rng.Next(total);
+            supports.Add(rows.First(s => (roll -= SupportTierWeight(s.Tier, level, threeTiers)) < 0));
+        }
+        if (supports.Count == 0) supports = [.. groups.Select(rows => rows.MinBy(s => s.Tier)!)];
 
-        for (int i = candidates.Length - 1; i > 0; i--)
+        for (int i = supports.Count - 1; i > 0; i--)
         {
             int j = rng.Next(i + 1);
-            (candidates[i], candidates[j]) = (candidates[j], candidates[i]);
+            (supports[i], supports[j]) = (supports[j], supports[i]);
         }
 
-        List<int> rows = [];
+        List<int> picked = [];
         List<ushort> hashes = [];
         HashSet<int> families = [];
-        foreach (var supp in candidates)
+        foreach (var supp in supports)
         {
-            if (rows.Count >= baseCount) break;
+            if (picked.Count >= count) break;
             if (supp.SupportFamily is int fam && !families.Add(fam)) continue;
-            rows.Add(supp.Row);
+            picked.Add(supp.Row);
             hashes.Add(supp.Hash16);
         }
-        return (rows, hashes);
+        return (picked, hashes);
     }
 
     static IEnumerable<int> DrawRows(int[] rows, int count, int level, Random rng)
@@ -353,6 +444,122 @@ public static class MercenaryTables
         return AuraCatalog.Shared(trimmed) ? trimmed : null;
     }
 
+    /// <summary>Maps a mercenary curse/mark <c>GrantedEffects</c> id (e.g. <c>ConductivityMercenary</c>,
+    /// <c>FlammabilityBlasphemyMercenary</c>, <c>AssassinsMarkMercenary</c>) to its canonical <see cref="CurseCatalog"/> key.</summary>
+    public static string? CanonicalCurseName(string? effectId)
+    {
+        if (string.IsNullOrEmpty(effectId)) return null;
+        string trimmed = effectId.EndsWith("Mercenary", StringComparison.Ordinal) ? effectId[..^"Mercenary".Length] : effectId;
+        if (trimmed.EndsWith("Blasphemy", StringComparison.Ordinal))
+            trimmed = trimmed[..^"Blasphemy".Length];
+        if (CurseCatalog.All.ContainsKey(trimmed)) return trimmed;
+        return null;
+    }
+
+    /// <summary>True when <paramref name="grantedEffect"/> is a mercenary Blasphemy curse aura
+    /// (e.g. <c>FlammabilityBlasphemyMercenary</c>, <c>EnfeebleMercenary</c>).</summary>
+    public static bool IsBlasphemyCurse(SkillCatalog skills, int grantedEffect)
+    {
+        if (grantedEffect < 0 || skills.EffectId(grantedEffect) is not { } id) return false;
+        if (CanonicalCurseName(id) is not { } canonical || !CurseCatalog.Hex(canonical)) return false;
+        return id.Contains("Blasphemy", StringComparison.OrdinalIgnoreCase) || skills.IsAura(grantedEffect);
+    }
+
+    /// <summary>Added-damage effectiveness multiplier (<c>1 + DamageEffectiveness / 10000</c>) for a mercenary skill at
+    /// <paramref name="actorLevel"/>, matching <c>GrantedEffectStatSetsPerLevel</c>.</summary>
+    public static double DamageEffectiveness(int grantedEffect, int actorLevel)
+    {
+        if (!EffectDamageEffectivenessData.TryGetValue(grantedEffect, out var rows) || rows.Length == 0) return 1.0;
+        double picked = rows[0].DamageEffectiveness;
+        for (int i = 0; i < rows.Length; i++)
+        {
+            if (rows[i].LevelReq <= actorLevel) picked = rows[i].DamageEffectiveness;
+            else break;
+        }
+        return picked;
+    }
+
+    /// <summary>Skill-specific attack speed multiplier % from <c>GrantedEffectsPerLevel.AttackSpeedMultiplier</c>
+    /// (e.g. -20 for slow slams, +15 for fast attacks; 0 when unmodified).</summary>
+    public static int AttackSpeedMultiplierPct(int grantedEffect, int actorLevel)
+    {
+        if (!EffectAttackSpeedMultData.TryGetValue(grantedEffect, out var rows) || rows.Length == 0) return 0;
+        int picked = rows[0].AttackSpeedMult;
+        for (int i = 0; i < rows.Length; i++)
+        {
+            if (rows[i].LevelReq <= actorLevel) picked = rows[i].AttackSpeedMult;
+            else break;
+        }
+        return picked;
+    }
+
+    static (Dictionary<int, (int, double)[]>, Dictionary<int, (int, int)[]>) LoadSkillScaling()
+    {
+        var effMap = new Dictionary<int, (int, double)[]>();
+        var spdMap = new Dictionary<int, (int, int)[]>();
+        if (!ClientTables.Has("GrantedEffects")) return (effMap, spdMap);
+
+        var mercenaryEffects = new HashSet<int>();
+        foreach (var s in SkillRowsData.Values)
+        {
+            if (s.GrantedEffect >= 0) mercenaryEffects.Add(s.GrantedEffect);
+            if (s.EncounterGrantedEffect >= 0) mercenaryEffects.Add(s.EncounterGrantedEffect);
+        }
+        if (mercenaryEffects.Count == 0) return (effMap, spdMap);
+
+        var effects = ClientTables.Table("GrantedEffects");
+        var statSetToEffects = new Dictionary<int, List<int>>();
+        foreach (int ge in mercenaryEffects)
+        {
+            if (ge < 0 || ge >= effects.Count) continue;
+            if (effects[ge].IntOrNull("StatSet1") is int ss && ss >= 0)
+            {
+                if (!statSetToEffects.TryGetValue(ss, out var list)) statSetToEffects[ss] = list = [];
+                list.Add(ge);
+            }
+        }
+
+        if (ClientTables.Has("GrantedEffectStatSetsPerLevel") && statSetToEffects.Count > 0)
+        {
+            var perSet = new Dictionary<int, List<(int Req, double Eff)>>();
+            foreach (var r in ClientTables.Table("GrantedEffectStatSetsPerLevel"))
+            {
+                if (r.IntOrNull("StatSet") is not int ss || !statSetToEffects.ContainsKey(ss)) continue;
+                int req = r.IntOrNull("PlayerLevelReq") ?? 0;
+                double raw = r.Real("DamageEffectiveness");
+                double mult = Math.Max(0.1, 1.0 + raw / 10000.0);
+                if (!perSet.TryGetValue(ss, out var list)) perSet[ss] = list = [];
+                list.Add((req, mult));
+            }
+            foreach (var (ss, list) in perSet)
+            {
+                list.Sort(static (a, b) => a.Req.CompareTo(b.Req));
+                var arr = list.ToArray();
+                foreach (int ge in statSetToEffects[ss]) effMap[ge] = arr;
+            }
+        }
+
+        if (ClientTables.Has("GrantedEffectsPerLevel"))
+        {
+            var perEffect = new Dictionary<int, List<(int Req, int Spd)>>();
+            foreach (var r in ClientTables.Table("GrantedEffectsPerLevel"))
+            {
+                if (r.IntOrNull("GrantedEffect") is not int ge || !mercenaryEffects.Contains(ge)) continue;
+                int spd = r.IntOrNull("AttackSpeedMultiplier") ?? 0;
+                if (spd == 0) continue;
+                int req = r.IntOrNull("PlayerLevelReq") ?? 0;
+                if (!perEffect.TryGetValue(ge, out var list)) perEffect[ge] = list = [];
+                list.Add((req, spd));
+            }
+            foreach (var (ge, list) in perEffect)
+            {
+                list.Sort(static (a, b) => a.Req.CompareTo(b.Req));
+                spdMap[ge] = list.ToArray();
+            }
+        }
+        return (effMap, spdMap);
+    }
+
     public static bool IsDisabledUnique(string? uniqueName) =>
         !string.IsNullOrEmpty(uniqueName) && DisabledUniquesData.Contains(uniqueName);
 
@@ -373,6 +580,50 @@ public static class MercenaryTables
     public static Build? BuildOf(int row) => Builds.FirstOrDefault(b => b.Row == row);
     public static Build? BuildByHash(ushort hash16) => Builds.FirstOrDefault(b => b.Hash16 == hash16);
     public static SkillRow? SkillOf(int row) => SkillRowsData.GetValueOrDefault(row);
+
+    /// <summary>Where a class's party members stand, in cells from the Mercenary: its camp room (<c>MercenaryClasses.TerrainFeature</c>
+    /// → <c>ExtraTerrainFeatures.ArmFiles</c>, Witch1.arm …) puts a MercenarySpawnMarkerPartyMember on each side of its
+    /// MercenarySpawnMarker, 15 to 26 cells away. Empty without the room.</summary>
+    public static IReadOnlyList<(int Dx, int Dy)> PartyOffsets(int classRow) =>
+        PartyOffsetsData.TryGetValue(classRow, out var offsets) ? offsets : [];
+
+    static bool PackHasClasses()
+    {
+        try { return File.Exists(GameServer.Data.Ggpk.GamePack.DefaultFile) && GameServer.Data.Ggpk.GamePack.Default.TryRead("Data/MercenaryClasses.datc64") is not null; }
+        catch (Exception e) when (e is IOException or InvalidDataException) { return false; }
+    }
+
+    static IReadOnlyDictionary<int, IReadOnlyList<(int Dx, int Dy)>> LoadPartyOffsets()
+    {
+        if (!File.Exists(GameServer.Data.Ggpk.GamePack.DefaultFile))
+            return new Dictionary<int, IReadOnlyList<(int Dx, int Dy)>>();
+        const string Marker = SpawnMarker;
+        var armByFeature = new Dictionary<int, string>();
+        foreach (var room in ClientTables.TableOrEmpty("ExtraTerrainFeatures"))
+            if (room.Texts("ArmFiles").FirstOrDefault() is { } arm)
+                armByFeature[room.Index] = arm;
+        var offsets = new Dictionary<int, IReadOnlyList<(int Dx, int Dy)>>();
+        try
+        {
+            var pack = GameServer.Data.Ggpk.GamePack.Default;
+            foreach (var kind in ClientTables.TableOrEmpty("MercenaryClasses"))
+            {
+                if (kind.IntOrNull("TerrainFeature") is not int feature
+                    || !armByFeature.TryGetValue(feature, out var arm)
+                    || pack.TryRead(arm) is not { } bytes) continue;
+                var doodads = GameServer.Data.Terrain.RoomFile.Parse(GameServer.Data.Terrain.TerrainText.Decode(bytes)).Doodads;
+                if (doodads.FirstOrDefault(d => d.Type == Marker) is not { } main) continue;
+                var members = doodads.Where(d => d.Type == PartyMarker)
+                    .Select(d => ((int)MathF.Round(d.X - main.X), (int)MathF.Round(d.Y - main.Y))).ToArray();
+                if (members.Length > 0) offsets[kind.Index] = members;
+            }
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException)
+        {
+            return new Dictionary<int, IReadOnlyList<(int Dx, int Dy)>>();
+        }
+        return offsets;
+    }
     public static SkillRow? SkillByHash(ushort hash16) => hash16 == 0 ? null : SkillRowsData.Values.FirstOrDefault(s => s.Hash16 == hash16);
     public static SupportRow? SupportOf(int row) => SupportRowsData.GetValueOrDefault(row);
     public static SupportRow? SupportByHash(ushort hash16) => hash16 == 0 ? null : SupportRowsData.Values.FirstOrDefault(s => s.Hash16 == hash16);
@@ -520,6 +771,7 @@ public static class MercenaryTables
             {
                 AttributeRow = attrRow,
                 AttributeTagIds = attrTags,
+                SpawnChanceStats = [.. r.Ints("HouseSpawnChanceStats").Concat(r.Ints("AttributeSpawnChanceStats")).Select(k => (uint)(k + 1))],
             });
         }
         return rows;
@@ -656,15 +908,17 @@ public static class MercenaryTables
         return set;
     }
 
-    static Dictionary<string, AreaMeta> LoadAreas()
+    static (Dictionary<string, AreaMeta> ById, Dictionary<ushort, string> ByHash) LoadAreas()
     {
         var map = new Dictionary<string, AreaMeta>(StringComparer.OrdinalIgnoreCase);
+        var byHash = new Dictionary<ushort, string>();
         foreach (var r in ClientTables.TableOrEmpty("WorldAreas"))
         {
             if (r.TextOrNull("Id") is not { Length: > 0 } id) continue;
             map[id] = new AreaMeta(id, r.IntOrNull("Act") ?? 0, r.IntOrNull("AreaLevel") ?? 1,
                 r.IntOrNull("IsTown") is > 0, r.IntOrNull("IsHideout") is > 0);
+            if (r.IntOrNull("HASH16") is int hash) byHash.TryAdd((ushort)hash, id);
         }
-        return map;
+        return (map, byHash);
     }
 }

@@ -35,7 +35,7 @@ public static partial class Game
         var merged = MergeSkillStats(caster, own);
         int Get(uint key) => merged.GetValueOrDefault(key);
         // The debuff uses projectile damage modifiers. Its application area only determines which targets receive it.
-        double increased = (double)Get(Stat.DamagePlusPct) + Get(Stat.FireDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct)
             + Get(Stat.ProjectileDamagePlusPct) + (shot.FromTotem ? Get(Stat.TotemDamagePlusPct) : 0)
             + (trap || mine ? (double)Get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)
@@ -51,7 +51,8 @@ public static partial class Game
         double dotMultiplier = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)
             + Get(Stat.DotMultiplierPlusWithBowSkills)) / 100);
         double dps = own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100)
-            * more * dotMultiplier * (shot.Mirage ? MirageDamageFactor(own) : 1) * damageFactor;
+            * more * dotMultiplier * (shot.Mirage ? MirageDamageFactor(own) : 1) * damageFactor
+            * DamageStats.SkillDotMore(DamageType.Fire, Get);
         if (DamageStats.Prohibited(DamageType.Fire, Get)) dps = 0;
         return new SkillDamageContext(SkillHitKind.Attack, caster).OverTime(new(DamageType.Fire, dps, seconds));
     }
@@ -112,7 +113,7 @@ public static partial class Game
         session.Runtime.Schedule(landAt, () =>
         {
             if (!session.Active || player.PlayerLife == 0) return;
-            session.Runtime.Impact(use, at, new(TrarthusBlastRain, radius));
+            session.RainImpact(use, at, new(TrarthusBlastRain, radius));
             session.RainArt(at, "Metadata/Effects/Spells/blast_rain/blastrainexplosion_aoe.ao", 1, radius);
             if (waveRadius <= 0) return;
             session.RainArt(at, "Metadata/Effects/Spells/blast_rain/wave_effect_new.ao", 1, waveRadius, facing);

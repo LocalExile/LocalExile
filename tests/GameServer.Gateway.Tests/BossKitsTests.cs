@@ -175,6 +175,22 @@ public sealed class BossKitsTests
         Assert.Equal(3, Game.CorruptedBloodStacks(conn, 20.49));
         Assert.Equal(0, Game.CorruptedBloodStacks(conn, 20.5));
         Assert.Equal(UtilityFlasks.Support.Modelled, UtilityFlasks.SupportOf(Stat.ImmuneToCorruptedBlood));
+
+        conn.Pools = Game.PoolsFor(conn, 39) with { Life = 5000, SpellBlockChance = 0, BlockChance = 0 };
+        conn.PlayerLife = 5000;
+        var attacker = new SpawnedMonster("Piety", new(10, 10, 1), 39, 2, maxLife: 1000) { Variety = piety, Level = 39 };
+        var skills = Game.SkillsFor(conn);
+        int effect = skills.EffectRow("Pacify");
+        var pacify = new Game.SupportedGem(effect, 1, 0, [], skills.EffectStats(effect, 1).ToDictionary(s => s.Item1, s => s.Item2));
+        Assert.True(Game.ApplyCurseLocked(conn, attacker, 1, 21, false, captured: pacify));
+        var curse = Assert.Single(attacker.Curses.All.Values);
+        Assert.NotNull(curse.Delayed);
+        Game.MonsterHitOutcome BeamAt(double at) => Assert.IsType<Game.MonsterHitOutcome>(
+            Game.CommitMonsterHitLocked(conn, 200, attacker, beam, at, (10, 10), (10, 10), checkRange: false));
+        Assert.Equal(0, BeamAt(curse.Delayed.StartsAt).Damage);
+        Assert.Equal(0, Game.CorruptedBloodStacks(conn, curse.Delayed.StartsAt));
+        Assert.True(BeamAt(curse.Until).Damage > 0);
+        Assert.Equal(3, Game.CorruptedBloodStacks(conn, curse.Until));
     }
 
     [Fact]
@@ -344,6 +360,7 @@ public sealed class BossKitsTests
             Assert.NotNull(books);
             Assert.Equal("Metadata/Monsters/Totems/ShavronneTowerLightningBook", Game.Monsters.Find(books.Variety.ToString())?.Id);
             Assert.Equal(2, books.Count);
+            CheckAulenFormation(player);
         });
     }
 
@@ -449,6 +466,40 @@ public sealed class BossKitsTests
                 Assert.NotEmpty(entry.Object.Blob());
             }
         });
+    }
+
+    static void CheckAulenFormation(Player player)
+    {
+        const uint parentId = 0x500;
+        var skills = Game.SkillsFor(player);
+        var aulen = new SpawnedMonster("Aulen", new(10, 10, 0), 50, 0, 100)
+        {
+            Level = 68,
+            EncounterStats = new Dictionary<uint, int> { [Stat.NumberOfAdditionalTotemsAllowed] = 3 },
+        };
+        var formation = Assert.IsType<SkillCatalog.MonsterSummonInfo>(Game.MonsterTotemOf(skills, 5555, aulen.Level));
+        Assert.True(formation.FillTotemFormation);
+        var resolved = Game.ResolveMonsterSummon(player, aulen, formation);
+        Assert.Equal(4, resolved.Count);
+        Assert.Equal(4, resolved.Limit);
+        var variety = Assert.IsType<MonsterCatalog.Variety>(Game.Monsters.Find(resolved.Variety.ToString()));
+        var attack = new MonsterAttack(0x4000, formation.CastSeconds, 20, GameServer.Core.World.DamagePacket.Empty)
+        {
+            Summon = formation,
+        };
+        Assert.True(MonsterSkills.Usable(player, parentId, aulen, attack, 0));
+        for (uint i = 0; i < 4; i++)
+        {
+            var child = new SpawnedMonster("Ancestral Protector", new(10, 10, 0), 50, 0, 100) { Variety = variety };
+            Game.RegisterMonsterSummonLocked(child, parentId, aulen, resolved);
+            player.Area.Monsters.Add(parentId + i + 1, child);
+            Assert.Equal(i < 3, MonsterSkills.Usable(player, parentId, aulen, attack, 0));
+        }
+
+        var oak = new SpawnedMonster("Oak", new(10, 10, 0), 50, 0, 100) { Level = 68 };
+        var single = Assert.IsType<SkillCatalog.MonsterSummonInfo>(Game.MonsterTotemOf(skills, 5556, oak.Level));
+        Assert.False(single.FillTotemFormation);
+        Assert.Equal(1, Game.ResolveMonsterSummon(player, oak, single).Count);
     }
 
     /// <summary>Runs the body with the game module mounted on a connection of its own, as BossStageTests does.</summary>

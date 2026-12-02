@@ -13,9 +13,9 @@ public static partial class Game
     static bool ArrowRain(string? id) => IsRainOfArrows(id) || IsBlastRain(id) || id is TrarthusBlastRain or ConflagrationEffect
         || id == ThunderstormEffect || IsRainOfArrowsVariant(id) || IsToxicRain(id) || IsKineticRain(id) || IsStormRain(id);
 
-    static bool IsRainOfArrows(string? id) => id is "RainOfArrows" or "RainOfArrowsRoyale";
+    static bool IsRainOfArrows(string? id) => id is "RainOfArrows" or "RainOfArrowsRoyale" or RainOfArrowsTriggeredEffect;
     static bool IsBlastRain(string? id) => id is "BlastRain" or "BlastRainRoyale";
-    static bool IsToxicRain(string? id) => id is "ToxicRain" or "ToxicRainAltX" or "ToxicRainAltY" or "ToxicRainRoyale";
+    static bool IsToxicRain(string? id) => id is "ToxicRain" or "ToxicRainAltX" or "ToxicRainAltY" or "ToxicRainRoyale" or ToxicRainTriggeredEffect;
 
     static bool IsArtilleryBallista(string? id) =>
         id is "ArtilleryBallista" or "ArtilleryBallistaAltX" or "ArtilleryBallistaAltY" or "ArtilleryBallistaRoyale";
@@ -161,22 +161,23 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
         SkillCriticalRoll critical, ushort sequence, bool mirage = false,
         Func<ProjectileOffense, ProjectileOffense>? transform = null, double podDamageFactor = 1, (int X, int Y)? from = null,
-        double? actionStart = null)
+        double? actionStart = null, SupportedGem? capturedSkill = null)
         => ReleaseArrowRain(session, skill, gem, aim, critical, sequence, mirage, transform, podDamageFactor,
-            totem: null, from, actionStart);
+            totem: null, from, actionStart, capturedSkill);
 
     static void ReleaseArrowRain(ProjectileSession session, ushort skill,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
         SkillCriticalRoll critical, ushort sequence, bool mirage, Func<ProjectileOffense, ProjectileOffense>? transform,
-        double podDamageFactor, TotemState.Totem? totem, (int X, int Y)? from = null, double? actionStart = null)
+        double podDamageFactor, TotemState.Totem? totem, (int X, int Y)? from = null, double? actionStart = null,
+        SupportedGem? capturedSkill = null)
     {
         var player = session.Player;
         string id = SkillsFor(player).EffectId(gem.Effect)!;
         // from: where the volley leaves when it is not the player or a totem (a trap or mine).
         var use = CaptureGemProjectile(player, session, skill, gem, aim, critical, sequence, from: from, totem: totem,
-            fromMirage: mirage);
+            fromMirage: mirage, capturedSkill: capturedSkill);
         var shot = (ProjectileOffense)use.Payload!;
-        var supported = SupportedSkill(player, skill);
+        var supported = capturedSkill ?? SupportedSkill(player, skill);
         var own = supported.Stats;
         var playerStats = CharacterPlayerStats(player);
         var placedKind = from is not null ? PlacedKind(supported) : default;
@@ -192,8 +193,11 @@ public static partial class Game
         if (mirage) shot = MirageOffense(player, shot);
         if (transform is not null) shot = transform(shot);
         use = use with { Payload = shot with { AreaVisual = null, Presentation = new(), ClientPredicted = true,
+            VoidstormDriver = transform is null ? shot.VoidstormDriver : null,
             FromTrapOrMine = shot.FromTrapOrMine || from is not null,
-            FromMine = shot.FromMine || placedKind.Mine } };
+            FromMine = shot.FromMine || placedKind.Mine,
+            Penetration = placedKind.Mine && !shot.FromMine
+                ? WithMinePenetration(shot.Penetration, shot.ActualCaster ?? playerStats, own) : shot.Penetration } };
         if (id == ConflagrationEffect)
         {
             ReleaseConflagration(session, use, skill, gem.Effect, own, playerStats,
@@ -336,7 +340,7 @@ public static partial class Game
             session.Runtime.Schedule(land, () =>
             {
                 if (!session.Active || player.PlayerLife == 0) return;
-                session.Runtime.Impact(use, at, new(id, radius));
+                session.RainImpact(use, at, new(id, radius));
                 if (!toxic) session.RainArt(at, impact, 1, radius);
                 else if (duration > 0)
                 {
@@ -407,7 +411,7 @@ public static partial class Game
         bool trap = false, bool mine = false, bool recentMine = false)
     {
         if (DamageStats.Prohibited(DamageType.Chaos, get)) return 0;
-        double increased = (double)get(Stat.DamagePlusPct) + get(Stat.ChaosDamagePlusPct) + get(Stat.AreaDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ChaosDamagePlusPct) + get(Stat.AreaDamagePlusPct)
             + get(Stat.ProjectileDamagePlusPct) + get(Stat.DamageOverTimePlusPct) + get(Stat.ChaosDamageOverTimePlusPct)
             + (totem ? get(Stat.TotemDamagePlusPct) : 0)
             + (trap || mine ? (double)get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)
@@ -422,7 +426,8 @@ public static partial class Game
         }
         return Math.Max(0, get(Stat.BaseChaosDamageToDealPerMinute) / 60d) * more * Math.Max(0, 1 + increased / 100)
             * Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ChaosDotMultiplierPlus)
-                + get(Stat.DotMultiplierPlusWithBowSkills)) / 100);
+                + get(Stat.DotMultiplierPlusWithBowSkills)) / 100)
+            * DamageStats.SkillDotMore(DamageType.Chaos, get);
     }
 }
 

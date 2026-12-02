@@ -18,6 +18,7 @@ static partial class Game
         double now = AreaTime(player);
         player.RecentEvents.RecordAmount(StatConditions.ConsumedCorpse, now);
         QueueSoulwrestPhantasmLocked(player, corpse, now);
+        NoteNecromancerCorpseConsumedLocked(player, now);
     }
 
     /// <summary>The killing blow's corpse consumption: true when the corpse was consumed (the caller removes the corpse

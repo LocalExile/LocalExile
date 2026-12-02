@@ -10,6 +10,10 @@ internal sealed class DeepwaterRun
     /// rate_b) and the instance time it was sent at, its drop animation (1-3) and its place in the placing order.</summary>
     public sealed record Lantern(uint Id, int X, int Y, float A, float RateA, float B, float RateB, double SetAt, int Drop, int Order)
     {
+        /// <summary>When its light starts (instance seconds): its drop clip's <c>light</c> event
+        /// (<see cref="DeepwaterLanterns.LightDelay"/> after it is placed). No light before.</summary>
+        public double LitAt { get; init; }
+
         /// <summary>The task data as the client reads it (4 × f32 LE).</summary>
         public byte[] TaskData()
         {
@@ -41,6 +45,7 @@ internal sealed class DeepwaterRun
         /// lerp(10, BaseLanternRadius, clamp01(a)·(0.6 + 0.4·clamp01(b))); 0 once a reaches 0 (the task ends).</summary>
         public double Radius(double now)
         {
+            if (now < LitAt) return 0;
             double t = Math.Max(0, now - SetAt);
             double a = A - RateA * t;
             if (a <= 0) return 0;
@@ -70,6 +75,14 @@ internal sealed class DeepwaterRun
     public bool OwnerEntered { get; set; }
     public RunPhase Phase { get; set; } = RunPhase.Exploring;
     public readonly List<Lantern> Lanterns = [];
+    /// <summary>Lanterns placed whose drop clip has not reached its <c>light</c> event: created without their light task,
+    /// which they get when it does (DeepwaterModule.LanternLit).</summary>
+    public readonly HashSet<uint> Unlit = [];
+    /// <summary>Per-player <c>Deepwater/Objects/Pointer</c> entity IDs (keyed by <c>player.Id</c>, guarded by <see cref="Gate"/>).</summary>
+    public readonly Dictionary<uint, uint> Pointers = [];
+    /// <summary>The run's first lantern has not lit yet (it drops after the owner's arrival): until it does nobody drowns,
+    /// as the arrival point is dark.</summary>
+    public bool AwaitingFirstLight { get; set; }
     /// <summary>Lanterns placed by the player (the first, free one is not counted).</summary>
     public int Placed { get; set; }
     public int Total { get; set; }
@@ -99,6 +112,9 @@ internal sealed class DeepwaterRun
     /// <summary>Called once when the run ends (DeepwaterExtraction.End or Fail) with the players it ended for and whether it
     /// succeeded.</summary>
     public Func<IReadOnlyList<Player>, bool, Task>? OnEnd { get; set; }
+    /// <summary>Called for each player arriving on the encounter's PseudoHub deck after extraction (after
+    /// <see cref="OnEnd"/> has updated quest/league flags).</summary>
+    public Func<Player, Task>? OnDeckArrival { get; set; }
 
     // The board's cell rectangles as x0, y0, x1, y1 per cell, for CellIndex (built with Board).
     readonly int[] _rects = [];
@@ -162,6 +178,29 @@ internal sealed class DeepwaterRun
     /// <summary>The deck's CollectionChest, once someone rode up.</summary>
     public uint DeckChest { get; set; }
     public readonly object Gate = new();
+
+    // The run's delayed steps (a chest's open clip, a lantern's light, a beam's end, the ride up): each runs once, on the
+    // first tick of any member past its instance time (DeepwaterModule.TickSteps), never on a timer holding a player.
+    readonly List<(double At, Func<Player, Task> Step)> _steps = [];
+
+    /// <summary>Runs <paramref name="step"/> with the ticking member once instance time reaches <paramref name="at"/>.</summary>
+    public void After(double at, Func<Player, Task> step) { lock (Gate) _steps.Add((at, step)); }
+
+    /// <summary>The steps due at <paramref name="now"/>, taken off the list (null when none: no allocation per tick).</summary>
+    public List<Func<Player, Task>>? TakeDue(double now)
+    {
+        lock (Gate)
+        {
+            List<Func<Player, Task>>? due = null;
+            for (int i = 0; i < _steps.Count; i++)
+                if (_steps[i].At <= now)
+                {
+                    (due ??= []).Add(_steps[i].Step);
+                    _steps.RemoveAt(i--);
+                }
+            return due;
+        }
+    }
 
     public Lantern[] Snapshot() { lock (Gate) return [.. Lanterns]; }
 

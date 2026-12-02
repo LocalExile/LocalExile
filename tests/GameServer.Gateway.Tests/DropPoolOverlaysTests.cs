@@ -308,4 +308,82 @@ public sealed class DropPoolOverlaysTests
             GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
         }
     }
+
+    [Fact]
+    public void PickFlask_honors_IsUtilityFlask_subpool_routing_and_class_inference()
+    {
+        const string owner = "test-flask-subpool-routing";
+        const string customLifeId = "Metadata/Items/Flasks/FlaskOverlayCustomLife";
+        const string customUtilityId = "Metadata/Items/Flasks/FlaskOverlayCustomUtility";
+        var drops = new ItemDrops(Program.Items, Program.Rolls, maps: Game.MapDevices.Atlas, uniques: Game.Uniques);
+        var flaskOnly = new DropWeights { Currency = 0, Gems = 0, Equipment = 0, Flasks = 1 };
+
+        List<ItemDrops.Drop> RollFlasks(int count, int seed)
+        {
+            var rng = new Random(seed);
+            var results = new List<ItemDrops.Drop>(count);
+            for (int i = 0; i < count; i++)
+                results.AddRange(drops.Roll(68, MonsterRarity.Rare, rng, 0, 2, 1, 0, null, null, 1, null, null, flaskOnly));
+            return results;
+        }
+
+        try
+        {
+            ItemCatalog.RegisterOverlay(owner, new ItemCatalog.BaseType(-1, customLifeId, "Overlay Life Flask",
+                Hash: 0, Width: 1, Height: 2, VisualIdentity: 0x7c01,
+                Components: ["Base", "Flask"], MaxCharges: 30, Class: "LifeFlask", DropLevel: 1));
+            ItemCatalog.RegisterOverlay(owner, new ItemCatalog.BaseType(-1, customUtilityId, "Overlay Utility Flask",
+                Hash: 0, Width: 1, Height: 2, VisualIdentity: 0x7c02,
+                Components: ["Base", "Flask"], MaxCharges: 30, Class: "UtilityFlask", DropLevel: 1));
+
+            // 1. IsUtilityFlask = true routes even a LifeFlask base into the Utility sub-pool (~35%),
+            //    leaving the Recovery sub-pool (~55%) intact with stock recovery flasks.
+            using (DropPoolOverlays.Register(owner, new DropPoolEntry(DropPoolCategory.Flask, customLifeId, 1_000_000)
+            {
+                IsUtilityFlask = true,
+            }))
+            {
+                var rolled = RollFlasks(200, seed: 101);
+                int customCount = rolled.Count(d => d.Type.Id == customLifeId);
+                int stockRecoveryCount = rolled.Count(d => d.Type.Id != customLifeId && d.Type.Class is "LifeFlask" or "ManaFlask" or "HybridFlask");
+                int stockUtilityCount = rolled.Count(d => d.Type.Id != customLifeId && d.Type.Class is "UtilityFlask" or "UtilityFlaskCritical");
+                Assert.True(customCount > 0, "Expected utility-routed flask overlay to drop.");
+                Assert.True(stockRecoveryCount > customCount,
+                    $"Expected stock recovery flasks (~55%) to outnumber utility-routed overlay (~35%), got rec={stockRecoveryCount}, custom={customCount}.");
+                Assert.Equal(0, stockUtilityCount);
+            }
+
+            // 2. IsUtilityFlask = false routes even a UtilityFlask base into the Recovery sub-pool (~55%),
+            //    leaving the Utility sub-pool (~35%) intact with stock utility flasks.
+            using (DropPoolOverlays.Register(owner, new DropPoolEntry(DropPoolCategory.Flask, customUtilityId, 1_000_000)
+            {
+                IsUtilityFlask = false,
+            }))
+            {
+                var rolled = RollFlasks(200, seed: 202);
+                int customCount = rolled.Count(d => d.Type.Id == customUtilityId);
+                int stockRecoveryCount = rolled.Count(d => d.Type.Id != customUtilityId && d.Type.Class is "LifeFlask" or "ManaFlask" or "HybridFlask");
+                int stockUtilityCount = rolled.Count(d => d.Type.Id != customUtilityId && d.Type.Class is "UtilityFlask" or "UtilityFlaskCritical");
+                Assert.True(customCount > stockUtilityCount && stockUtilityCount > 0,
+                    $"Expected recovery-routed overlay (~55%) to dominate recovery while stock utility (~35%) still drops, got custom={customCount}, util={stockUtilityCount}.");
+                Assert.Equal(0, stockRecoveryCount);
+            }
+
+            // 3. IsUtilityFlask = null infers Utility vs Recovery from BaseType.Class.
+            using (DropPoolOverlays.Register(owner, new DropPoolEntry(DropPoolCategory.Flask, customUtilityId, 1_000_000)))
+            {
+                var rolled = RollFlasks(200, seed: 303);
+                int customCount = rolled.Count(d => d.Type.Id == customUtilityId);
+                int stockRecoveryCount = rolled.Count(d => d.Type.Class is "LifeFlask" or "ManaFlask" or "HybridFlask");
+                int stockUtilityCount = rolled.Count(d => d.Type.Id != customUtilityId && d.Type.Class is "UtilityFlask" or "UtilityFlaskCritical");
+                Assert.True(customCount > 0 && stockRecoveryCount > customCount,
+                    $"Expected inferred UtilityFlask overlay (~35%) to leave stock recovery (~55%) intact, got rec={stockRecoveryCount}, custom={customCount}.");
+                Assert.Equal(0, stockUtilityCount);
+            }
+        }
+        finally
+        {
+            GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
+        }
+    }
 }

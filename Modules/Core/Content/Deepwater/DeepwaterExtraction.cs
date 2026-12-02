@@ -35,6 +35,9 @@ internal static class DeepwaterExtraction
         public bool Retired { get; set; }
         /// <summary>A Voyage's entry capsule beside the start Bathysphere: it can only call the Bathysphere (the wiki).</summary>
         public bool Entry { get; init; }
+        /// <summary>A Bathysphere whose hatch opened when it became usable (its <c>open</c> clip), and one that is closing
+        /// for the ride up.</summary>
+        public bool HatchOpen, Closing;
         public string Name => Entry ? "entry capsule" : Kind.ToString();
         public string Type => Kind switch
         {
@@ -60,6 +63,17 @@ internal static class DeepwaterExtraction
     const string CollectionChest = "Metadata/Terrain/Leagues/Deepwater/Objects/CollectionChest";
     const string LootSpiralMarker = "Metadata/Terrain/Leagues/Deepwater/Objects/LootSpiralMarker";
     const string Sulphur = "Metadata/Items/Currency/CurrencyDeepwater";
+    /// <summary>MainBathysphere01.ao's rig (MainBathyspheres/rig.amd, clips in file order): <c>close</c> 0 (1666 ms:
+    /// HatchCreak, HatchClose, HatchSpin), <c>land_01</c> 7 (1666 ms), <c>open</c> 8 (1666 ms: steam, HatchOpen, its light,
+    /// the <c>blast</c> event). ExtractionObject.ot has no state hook for <c>open</c> or <c>close</c>, so only the server
+    /// plays them: <c>open</c> once the Bathysphere can be used (after <c>land_01</c> for a called one), <c>close</c> at
+    /// the ride up, which waits for it. The .ao's <c>open_idle_01</c> (a looping view of <c>open</c>'s last frame) has no
+    /// clip index that is known, so the hatch is left as <c>open</c> ends (G: whether it holds open; check live).</summary>
+    const uint HatchCloseClip = 0, HatchOpenClip = 8;
+    internal const double HatchSeconds = 1.666;
+    const double LandSeconds = 1.666;
+    internal static readonly object ExtractionProtectionOwner = new();
+    static readonly IReadOnlyDictionary<uint, int> ExtractionProtectionStats = new Dictionary<uint, int> { [Stat.BaseCannotBeDamaged] = 1 };
 
     static Dictionary<string, StateMachineData?> States = [];
 
@@ -75,18 +89,13 @@ internal static class DeepwaterExtraction
 
     // ---- the plan ----
 
-    /// <summary>The run's start devices: the Bathysphere on the ground at cell 0's <c>bathysphere</c> point (H), and a
-    /// Chart's backup capsule beside it, or a Voyage's entry capsule beside it and a capsule at every other cell's
-    /// <c>bathysphere</c> point (G: both places; the wiki only says the entry capsule can only call the Bathysphere).</summary>
+    /// <summary>The run's start devices: the Bathysphere on the ground at cell 0's <c>bathysphere</c> point (H), and for
+    /// a Voyage an entry capsule beside it plus a capsule at every other cell's <c>bathysphere</c> point. Individual 1×1
+    /// Charts (including the tutorial Chart) have only the starting Bathysphere — no Allflame Capsules.</summary>
     public static void Plan(Player player, DeepwaterRun run, (int X, int Y) start, Action<string> log)
     {
         var devices = new List<Device> { new() { Kind = Kind.Bathysphere, Id = player.TakeObjectId(), X = start.X, Y = start.Y, Landed = 2 } };
-        if (!run.Voyage)
-        {
-            var at = player.Layout.Near((start.X + BackupBeside, start.Y));
-            devices.Add(new() { Kind = Kind.Backup, Id = player.TakeObjectId(), X = at.X, Y = at.Y });
-        }
-        else
+        if (run.Voyage)
         {
             var at = player.Layout.Near((start.X + BackupBeside, start.Y));
             devices.Add(new() { Kind = Kind.Capsule, Entry = true, Id = player.TakeObjectId(), X = at.X, Y = at.Y });
@@ -95,8 +104,8 @@ internal static class DeepwaterExtraction
                     devices.Add(new() { Kind = Kind.Capsule, Id = player.TakeObjectId(), X = p.X, Y = p.Y });
         }
         lock (run.Gate) run.Devices.AddRange(devices);
-        log($"Allflame extraction: Bathysphere at ({start.X}, {start.Y}), " + (run.Voyage
-            ? $"entry capsule at ({devices[1].X}, {devices[1].Y}), {devices.Count(d => d.Kind == Kind.Capsule && !d.Entry)} cell capsules" : $"backup capsule at ({devices[^1].X}, {devices[^1].Y})"));
+        log($"Allflame extraction: Bathysphere at ({start.X}, {start.Y})" + (run.Voyage
+            ? $", entry capsule at ({devices[1].X}, {devices[1].Y}), {devices.Count(d => d.Kind == Kind.Capsule && !d.Entry)} cell capsules" : ""));
     }
 
     // ---- the objects ----
@@ -111,6 +120,7 @@ internal static class DeepwaterExtraction
             obj = obj with
             {
                 StateMachine = States.GetValueOrDefault(device.Type)?.Set("landed", device.Landed),
+                HideMinimapIcon = device.Retired,
                 // A re-entry during the descent picks it up at the current stage.
                 Tasks = device.Landed == 0 && !device.Retired && stage is { } s ? [(DeepwaterConstants.BathysphereDropTask, DropTask(DropStages, s))] : [],
             };
@@ -150,11 +160,34 @@ internal static class DeepwaterExtraction
             devices = [.. run.Devices];
             stage = run.Phase == DeepwaterRun.RunPhase.Descending && run.LandAt > 0 ? DropStage(run.DescentStart, now) : null;
         }
-        foreach (var device in devices) await Create(player, device, stage);
+        foreach (var device in devices)
+        {
+            await Create(player, device, stage);
+            // G: a hatch that opened before this entry opens again, as the clip's end pose has no create state.
+            if (device.HatchOpen && !device.Closing) await PlayHatch(player, device, open: true);
+        }
         if (run.Phase == DeepwaterRun.RunPhase.Descending && run.LandAt > now)
             await PlayerOf(player).Send(InstanceTimers.CountdownTimer((uint)Math.Max(1, Math.Ceiling(run.LandAt - now))),
                 $"0x0162 countdown timer: {Math.Max(1, Math.Ceiling(run.LandAt - now)):0} s (Bathysphere descent)");
         if (run.DeckChest != 0) await ShowDeckChest(player, run);
+    }
+
+    static Task PlayHatch(Player player, Device device, bool open) =>
+        global::Game.SendWorldRecord(PlayerOf(player), device.Id, InstanceProtocol.AnimationUpdate(device.Id, 0, open ? HatchOpenClip : HatchCloseClip, 1),
+            $"0x01b2 Allflame Bathysphere 0x{device.Id:x} hatch {(open ? "opens" : "closes")}");
+
+    /// <summary>The Bathysphere that can be used now (a Chart's start one, a Voyage's called one once landed) opens its
+    /// hatch on every member's connection; once per Bathysphere.</summary>
+    public static async Task OpenHatch(Player player, DeepwaterRun run)
+    {
+        Device? device;
+        lock (run.Gate)
+        {
+            device = run.Devices.LastOrDefault(d => d.Kind == Kind.Bathysphere && !d.Retired && (run.Voyage ? d.Landed == 1 : d.Landed == 2));
+            if (device is null || device.HatchOpen || run.Phase == DeepwaterRun.RunPhase.Ended) return;
+            device.HatchOpen = true;
+        }
+        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member => PlayHatch(member, device, open: true));
     }
 
     static async Task Transition(Player player, Device device)
@@ -179,7 +212,7 @@ internal static class DeepwaterExtraction
     public static async Task SyncFlags(Player player, DeepwaterRun run)
     {
         bool extract = run.Phase == DeepwaterRun.RunPhase.Extractable || run.Phase == DeepwaterRun.RunPhase.Collapsing && !run.Voyage;
-        bool defend = run.Phase is DeepwaterRun.RunPhase.Descending or DeepwaterRun.RunPhase.Extractable;
+        bool defend = run.Phase == DeepwaterRun.RunPhase.Descending;
         var on = new List<string>();
         var off = new List<string>();
         void Want(string flag, bool want) { if (player.Character.HasQuestFlag(flag) != want) (want ? on : off).Add(flag); }
@@ -241,8 +274,8 @@ internal static class DeepwaterExtraction
         switch (device.Kind)
         {
             case Kind.Bathysphere:
-                module.Log($"{modPlayer.Character} <= 0x0024 Allflame Bathysphere 0x{device.Id:x}: ride up");
-                await End(module, player, run, backup: false);
+                if (!await BeginBathysphereExtraction(module, player, run, device, arrivedAt))
+                    await DeepwaterLoot.EndAction(player);
                 break;
             case Kind.Backup:
                 lock (run.Gate)
@@ -251,7 +284,8 @@ internal static class DeepwaterExtraction
                     device.Called = true;
                 }
                 module.Log($"{modPlayer.Character} <= 0x0024 Allflame backup capsule 0x{device.Id:x}: an early exit, a failure");
-                foreach (var member in DeepwaterLoot.Members(player)) await Transition(member, device);
+                await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member => Transition(member, device));
+                await global::Game.AreaDelay(player, BackupTakeoffSeconds);
                 await End(module, player, run, backup: true);
                 break;
             default:
@@ -449,7 +483,7 @@ internal static class DeepwaterExtraction
         await SendCount(player);
         AfterWindow(module, player, "the capsule's take-off", async () =>
         {
-            foreach (var member in DeepwaterLoot.Members(player)) await Transition(member, capsule!);
+            await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member => Transition(member, capsule!));
         });
         int stayed = items.Items(CapsuleRow).Count;
         module.Log($"{modPlayer.Character} <= 0x02ca DeepwaterRules SendItemsToSurface: capsule 0x{capsule!.Id:x} sent {moved.Count} items to inventory 114"
@@ -511,28 +545,42 @@ internal static class DeepwaterExtraction
         if (why is not null || bathysphere is null)
         {
             module.Log($"{modPlayer.Character} <= 0x02ca DeepwaterRules RequestExtraction refused: {why}");
+            await CloseWindow(player, run);
             return;
         }
         module.Log($"{modPlayer.Character} <= 0x02ca DeepwaterRules RequestExtraction: {capsule!.Name} 0x{capsule.Id:x} calls the Bathysphere 0x{bathysphere.Id:x}, {Descent:0} s");
         await CloseWindow(player, run);
         AfterWindow(module, player, "the Bathysphere call", async () =>
         {
-            foreach (var member in DeepwaterLoot.Members(player))
+            var members = DeepwaterLoot.Members(player).ToList();
+            await global::Game.SendToAreaMembers(members, async member =>
             {
                 await Transition(member, capsule);
                 await Create(member, bathysphere, 0);
-                if (start is not null) await SendLanded(member, start);
+                if (start is not null)
+                {
+                    await SendLanded(member, start);
+                    int miIdx = Info(start.Type)?.Components.ToList().IndexOf("MinimapIcon") ?? -1;
+                    if (miIdx >= 0)
+                        await global::Game.SendWorldRecord(PlayerOf(member), start.Id, InstanceEntities.HideMinimapIcon(start.Id, (byte)miIdx),
+                            $"0x02bc Allflame retired Bathysphere 0x{start.Id:x} hide minimap icon");
+                }
+            });
+            foreach (var member in members)
+            {
                 await SetQuestFlags(member, [DeepwaterConstants.VoyageDefend]);
                 await PlayerOf(member).Send(InstanceTimers.CountdownTimer((uint)Math.Ceiling(Descent)),
                     $"0x0162 countdown timer: {Descent:0} s (Bathysphere descent)");
             }
             // The light at the capsule holds (G: the lanterns of its cell and any lighting it); the others collapse.
             var cell = run.Board.CellAt((capsule.X, capsule.Y));
-            await DeepwaterCollapse.Start(module, player, run, l =>
+            if (await DeepwaterCollapse.Start(module, player, run, l =>
             {
                 long dx = l.X - capsule.X, dy = l.Y - capsule.Y;
                 return !(cell is not null && cell.Contains((l.X, l.Y)) || dx * dx + dy * dy <= (long)DeepwaterConstants.BaseLanternRadius * DeepwaterConstants.BaseLanternRadius);
-            }, null);
+            }, null))
+                // Valerie's warning, as at a Chart's collapse (lantern.ot LanternShrinkDialogueSubsequent).
+                foreach (var member in DeepwaterLoot.Members(player)) await DeepwaterSpeech.LanternsShrinking(member, run);
         });
     }
 
@@ -566,6 +614,8 @@ internal static class DeepwaterExtraction
 
     static async Task SendCount(Player player)
     {
+        // Ruleset 171 is only in the encounter areas (03 §8); The Sovereign's CollectionChest has no count to follow.
+        if (!DeepwaterGrid.IsEncounter(PlayerOf(player).AreaId)) return;
         int count = ItemsOf(player).Items(CollectionRow).Count;
         if (DeepwaterRuleset.CollectionCount((uint)count) is { } message)
             await PlayerOf(player).Send(message, $"0x02c9 ruleset DeepwaterRules mode 4: collection {count} items");
@@ -606,26 +656,124 @@ internal static class DeepwaterExtraction
             }
         if (lower is not null)
         {
-            foreach (var member in DeepwaterLoot.Members(player)) await SendDropStage(member, lower, stage);
+            await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member => SendDropStage(member, lower, stage));
             return;
         }
         if (landed is null) return;
         module.Log($"{CharacterName(player)}: Allflame Bathysphere 0x{landed.Id:x} landed at ({landed.X}, {landed.Y})");
         // M: whether Targetable re-reads its required quest flag on a flag change is untraced, so the flag goes first and
         // landed = 1 (which refreshes it) last. The stage past the last plays land_01 and ends the task.
-        foreach (var member in DeepwaterLoot.Members(player))
+        var members = DeepwaterLoot.Members(player).ToList();
+        foreach (var member in members)
         {
             // With the tracker's "extract" (QuestFlags 3573) in a Voyage from the deck (G: the trigger).
             await SetQuestFlags(member, run is { Voyage: true, Plan: not null }
                 ? [DeepwaterConstants.CanExtract, DeepwaterConstants.VoyageReturn] : [DeepwaterConstants.CanExtract]);
-            await SendDropStage(member, landed, DropStages);
-            await SendLanded(member, landed);
+            if (member.Character.HasQuestFlag(DeepwaterConstants.VoyageDefend))
+                await SetQuestFlags(member, [DeepwaterConstants.VoyageDefend], on: false);
             await PlayerOf(member).Send(InstanceTimers.HideCountdownTimer(),
                 "0x0162 hide countdown timer (Bathysphere landed)");
         }
+        await global::Game.SendToAreaMembers(members, async member =>
+        {
+            await SendDropStage(member, landed, DropStages);
+            await SendLanded(member, landed);
+        });
+        // The hatch opens once land_01 is over.
+        run.After(now + LandSeconds, ticking => OpenHatch(ticking, run));
     }
 
     // ---- the ends ----
+
+    /// <summary>Brief beat after triggering the backup capsule takeoff transition so its lift-off is visible before
+    /// the screen fades to black for the ride up.</summary>
+    const double BackupTakeoffSeconds = 0.4;
+
+    /// <summary>Commits a Bathysphere extraction as soon as the hatch starts closing so neither lethal damage,
+    /// drowning, nor a party member leaving during the <see cref="HatchSeconds"/> clip can fail an already-committed
+    /// ride up. Riders gain <c>BaseCannotBeDamaged</c> and <c>0x00bb</c> action freeze for the hold and clear both on
+    /// deck arrival (or on cancellation/error); capsule leftovers, Dredge unmarking, run-flag cleanup, and
+    /// <see cref="DeepwaterRun.OnEnd"/> commit immediately so even an owner disconnect mid-clip preserves completion.</summary>
+    internal static async Task<bool> BeginBathysphereExtraction(IModuleContext module, Player player, DeepwaterRun run, Device device, double arrivedAt)
+    {
+        if (!TryCommitExtraction(run, backup: false, device, out int sulphur, out bool success)) return false;
+        var committed = DeepwaterLoot.Members(player).ToList();
+        module.Log($"{CharacterName(player)} <= 0x0024 Allflame Bathysphere 0x{device.Id:x}: ride up after the hatch closes ({run.Outcome}, {sulphur} Sulphur, {committed.Count} players)");
+        try
+        {
+            foreach (var member in committed)
+            {
+                member.Area.SetStatBuff(new EntityId(member.Id), ExtractionProtectionOwner, ExtractionProtectionStats);
+                if (!member.Closed && !member.LeavingArea)
+                    await PlayerOf(member).Send(InstanceProtocol.FreezeActions(true), "0x00bb freeze actions for Bathysphere hatch close");
+                await PlayHatch(member, device, open: false);
+            }
+            await CommitMembersAndEnd(module, run, committed, success);
+            var rider = player;
+            var instance = player.Instance;
+            run.After(arrivedAt + HatchSeconds, ticking =>
+                CompleteRideUp(module, !rider.Closed && !rider.LeavingArea && rider.Instance == instance ? rider : ticking,
+                    run, sulphur, success, committed, actionsFrozen: true));
+            return true;
+        }
+        catch
+        {
+            foreach (var member in committed)
+            {
+                member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
+                if (!member.Closed && !member.LeavingArea)
+                {
+                    try
+                    {
+                        await PlayerOf(member).Send(InstanceProtocol.FreezeActions(false), "0x00bb unfreeze actions after Bathysphere extraction abort");
+                    }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+                }
+            }
+            throw;
+        }
+    }
+
+    static bool TryCommitExtraction(DeepwaterRun run, bool backup, Device? bathysphere, out int sulphur, out bool success)
+    {
+        lock (run.Gate)
+        {
+            if (run.Phase == DeepwaterRun.RunPhase.Ended || bathysphere is { Closing: true })
+            {
+                sulphur = 0;
+                success = false;
+                return false;
+            }
+            if (bathysphere is not null) bathysphere.Closing = true;
+            int cap;
+            (sulphur, cap) = (run.Sulphur, run.SulphurCap);
+            bool done = run.Voyage ? run.Phase == DeepwaterRun.RunPhase.Extractable : run.Phase == DeepwaterRun.RunPhase.Collapsing;
+            success = !backup && done && (cap == 0 || sulphur * 4 >= cap);
+            run.Phase = DeepwaterRun.RunPhase.Ended;
+            run.LandAt = 0;
+            run.CollapseEndAt = 0;
+            run.Outcome = success ? "success" : backup ? "failure: the backup capsule" : !done ? "failure: not finished" : $"failure: {sulphur}/{cap} Sulphur";
+            run.OpenCapsule.Clear();
+            return true;
+        }
+    }
+
+    static async Task CommitMember(IModuleContext module, Player member)
+    {
+        await Leftovers(module, member);
+        await DeepwaterDredge.Clear(module, member);
+        await SetQuestFlags(member,
+            [DeepwaterConstants.CanExtract, DeepwaterConstants.LanternController, DeepwaterConstants.MapOwner, DeepwaterConstants.VoyageDefend,
+                .. DeepwaterConstants.TutorialRunFlags.Where(member.Character.HasQuestFlag)], on: false);
+    }
+
+    static async Task CommitMembersAndEnd(IModuleContext module, DeepwaterRun run, IReadOnlyList<Player> members, bool success)
+    {
+        foreach (var member in members)
+            await CommitMember(module, member);
+        // Update post-run quest/league flags before deck arrival so the PseudoHub deck spawns Valerie and props in the new quest stage.
+        if (run.OnEnd is { } ended) await ended(members, success);
+    }
 
     /// <summary>The ride up: everyone in the run goes to the deck's <c>default</c> point with the run's flags off and 3625
     /// on, the HUD's state 3 and the success or fail line (mode 5/6), the collection count (mode 4); the CollectionChest
@@ -635,52 +783,86 @@ internal static class DeepwaterExtraction
     /// Returns the members who rode up.</summary>
     public static async Task<IReadOnlyList<Player>> End(IModuleContext module, Player player, DeepwaterRun run, bool backup)
     {
-        int sulphur, cap;
-        bool success;
-        lock (run.Gate)
-        {
-            if (run.Phase == DeepwaterRun.RunPhase.Ended) return [];
-            (sulphur, cap) = (run.Sulphur, run.SulphurCap);
-            bool done = run.Voyage ? run.Phase == DeepwaterRun.RunPhase.Extractable : run.Phase == DeepwaterRun.RunPhase.Collapsing;
-            success = !backup && done && (cap == 0 || sulphur * 4 >= cap);
-            run.Phase = DeepwaterRun.RunPhase.Ended;
-            run.LandAt = 0;
-            run.CollapseEndAt = 0;
-            run.Outcome = success ? "success" : backup ? "failure: the backup capsule" : !done ? "failure: not finished" : $"failure: {sulphur}/{cap} Sulphur";
-            run.OpenCapsule.Clear();
-        }
+        if (!TryCommitExtraction(run, backup, bathysphere: null, out int sulphur, out bool success)) return [];
         var members = DeepwaterLoot.Members(player).ToList();
         module.Log($"{CharacterName(player)}: Allflame {(run.Voyage ? "Voyage" : "Chart")} ends by the {(backup ? "backup capsule" : "Bathysphere")}: {run.Outcome}, {sulphur} Sulphur, {members.Count} players ride up");
-        var deck = run.Board.DeckDefault;
-        if (deck is not null && run.DeckChest == 0 && DeckChestAt(player) is not null) run.DeckChest = player.TakeObjectId();
-        for (int i = 0; i < members.Count; i++)
+        await CommitMembersAndEnd(module, run, members, success);
+        return await CompleteRideUp(module, player, run, sulphur, success, members);
+    }
+
+    static async Task<IReadOnlyList<Player>> CompleteRideUp(IModuleContext module, Player player, DeepwaterRun run,
+        int sulphur, bool success, IReadOnlyList<Player> committedMembers, bool actionsFrozen = false)
+    {
+        var members = DeepwaterLoot.Members(player).Where(m => !m.Closed && !m.LeavingArea).ToList();
+        var unfrozen = new HashSet<Player>();
+        try
         {
-            var member = members[i];
-            await Leftovers(module, member);
-            await DeepwaterDredge.Clear(module, member);
-            await SetQuestFlags(member,
-                [DeepwaterConstants.CanExtract, DeepwaterConstants.LanternController, DeepwaterConstants.MapOwner, DeepwaterConstants.VoyageDefend,
-                    .. DeepwaterConstants.TutorialRunFlags.Where(member.Character.HasQuestFlag)], on: false);
-            if (deck is not { } at)
+            foreach (var member in committedMembers)
+                member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
+            foreach (var member in members)
             {
-                module.Log($"{CharacterName(member)}: the deck has no default point; travelling to The Sovereign");
-                if (member == player) await Receive(player, sulphur);
-                await WorldOf(member).TravelTo(DeepwaterModule.HubId, "Allflame extraction (no deck)");
-                continue;
+                member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
+                if (!committedMembers.Contains(member))
+                    await CommitMember(module, member);
             }
-            await SetQuestFlags(member, [DeepwaterConstants.InPseudoHub]);
-            var to = member.Layout.Near((at.X + 4 * i, at.Y));
-            Interlocked.Increment(ref member.ActionCount);
-            member.Walk.Teleport(to.X, to.Y, AreaTime(member));
-            await global::Game.SendWorldRecord(member, member.Id, InstanceProtocol.Teleport(member.Id, to.X, to.Y),
-                $"player rides the Bathysphere up to the deck ({to.X}, {to.Y})");
-            await SendEnd(member, success);
-            if (run.DeckChest != 0) await ShowDeckChest(member, run);
-            await SendCount(member);
+            var deck = run.Board.DeckDefault;
+            if (deck is not null && run.DeckChest == 0 && DeckChestAt(player) is not null) run.DeckChest = player.TakeObjectId();
+            var recipient = members.Contains(player) ? player : members.FirstOrDefault(m => !m.Closed && !m.LeavingArea);
+            for (int i = 0; i < members.Count; i++)
+            {
+                var member = members[i];
+                await DeepwaterLoot.RemovePointer(member, run);
+                if (deck is not { } at)
+                {
+                    module.Log($"{CharacterName(member)}: the deck has no default point; travelling to The Sovereign");
+                    if (member == recipient) await Receive(member, sulphur);
+                    if (AreaTransitionCatalog.HashOf(DeepwaterModule.HubId) is { } hubHash)
+                        await ChangeArea(member, new PendingTransfer(hubHash, 0, false, AtSpawn: true)
+                        {
+                            TransitionType = InstanceTransfer.TransitionWaypoint,
+                        }, "Allflame extraction (no deck)");
+                    continue;
+                }
+                await SetQuestFlags(member, [DeepwaterConstants.InPseudoHub]);
+                var to = member.Layout.Near((at.X + 4 * i, at.Y));
+                Interlocked.Increment(ref member.ActionCount);
+                await global::Game.FadeTeleportPlayer(member, to, "Deepwater bathysphere extraction");
+                unfrozen.Add(member);
+                if (member.Closed || member.LeavingArea) continue;
+                await SendEnd(member, success);
+                await SendCount(member);
+            }
+            if (deck is not null)
+                await AreaEnvironments.Clear(player, DeepwaterConstants.EnvKey, -DeepwaterConstants.EnvTransitionSeconds,
+                    "0x00df clear Deepwater environment on deck return",
+                    fallbackRows: [DeepwaterConstants.EnvChartEncounter, DeepwaterConstants.EnvVoyageEncounter,
+                        DeepwaterConstants.EnvBossEncounter, DeepwaterConstants.EnvChartEscape, DeepwaterConstants.EnvVoyageEscape]);
+            if (deck is not null && run.DeckChest != 0)
+                await global::Game.SendToAreaMembers(members, member => ShowDeckChest(member, run));
+            if (deck is not null && sulphur > 0 && recipient is not null) await DropSulphur(module, recipient, sulphur);
+            if (deck is not null && run.OnDeckArrival is { } arrive)
+            {
+                foreach (var member in members)
+                    if (!member.Closed && !member.LeavingArea)
+                        await arrive(member);
+            }
+            return members;
         }
-        if (deck is not null && sulphur > 0 && members.Contains(player)) await DropSulphur(module, player, sulphur);
-        if (run.OnEnd is { } ended) await ended(members, success);
-        return members;
+        finally
+        {
+            if (actionsFrozen)
+            {
+                foreach (var member in committedMembers)
+                {
+                    if (unfrozen.Contains(member) || member.Closed || member.LeavingArea) continue;
+                    try
+                    {
+                        await PlayerOf(member).Send(InstanceProtocol.FreezeActions(false), "0x00bb unfreeze actions after Bathysphere extraction");
+                    }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+                }
+            }
+        }
     }
 
     /// <summary>At a ride up, what is still in the capsule grid (113) goes up with the player, unmarked: into the
@@ -774,6 +956,7 @@ internal static class DeepwaterExtraction
             await SetQuestFlags(member,
                 [DeepwaterConstants.CanExtract, DeepwaterConstants.VoyageDefend, .. DeepwaterConstants.TutorialRunFlags.Where(member.Character.HasQuestFlag)], on: false);
             await SendEnd(member, success: false);
+            await DeepwaterLoot.RemovePointer(member, run);
         }
         if (run.OnEnd is { } ended) await ended(members, false);
         return members;

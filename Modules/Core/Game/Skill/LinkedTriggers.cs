@@ -13,6 +13,7 @@ public static partial class Game
         public readonly Dictionary<int, double> ReadyAt = [];
         public Dictionary<ushort, ManaforgedProgress>? Manaforged;
         public readonly Dictionary<(uint Host, int Group, string Family), (LinkedSpell[]? Spells, int Next)> Rotation = [];
+        public double EnduranceLossWarcryReadyAt;
     }
     static readonly Store<Player, LinkedTriggerState> LinkedTriggers = new();
     static LinkedTriggerState LinkedTriggersOf(Player player)
@@ -71,6 +72,29 @@ public static partial class Game
             companion.Monster.Walk.Position(now), StillLinked);
     }
 
+    static void TriggerIntuitivePlayerLinkLocked(Player peer, SpawnedMonster enemy, double now)
+    {
+        if (peer.Links.Incoming is not { } incoming || incoming.Link.EffectId != "IntuitiveLink"
+            || enemy is not { Hostile: true, Invulnerable: false, EntranceGrace: false }
+            || !ActivePlayerLink(incoming.Source, peer, incoming.Link, now)
+            || !IntuitiveLinkSources.TryGetValue(incoming.Link, out var source)) return;
+
+        var caster = incoming.Source;
+        var contact = enemy.Walk.Position(now);
+        var origin = peer.Walk.Position(now);
+        // Queue across actor actions so an immediate spell hit (including a reciprocal link) does not recurse.
+        peer.Area.Defer(_ =>
+        {
+            double at = AreaTime(caster);
+            bool StillLinked() => ActivePlayerLink(caster, peer, incoming.Link, AreaTime(caster));
+            if (!StillLinked() || !LinkedSourceCurrent(caster, source)) return;
+            var session = ProjectilesFor(caster);
+            if (session.Active)
+                ReleaseLinkedSpell(caster, session, source, "Intuitive Link", contact, at, Stat.TriggerOnTriggerLinkTargetHit,
+                    origin, StillLinked);
+        });
+    }
+
     public static LinkedTriggerSource? CaptureCriticalTriggerSource(Player player, ushort skill)
     {
         var gem = SupportedSkill(player, skill);
@@ -127,7 +151,7 @@ public static partial class Game
     // group (an item's trigger cycles for the item: ReleaseItemCriticalTrigger).
     static bool ReleaseLinkedSpell(Player player, ProjectileSession session, LinkedTriggerSource source,
         string family, (int X, int Y) aim, double at, uint spellFlag, (int X, int Y)? origin = null,
-        Func<bool>? activeTarget = null, (uint Host, int Group)? rotation = null, bool announce = false)
+        Func<bool>? activeTarget = null, (uint Host, int Group)? rotation = null, bool announce = false, string? supportEffect = null)
     {
         var state = LinkedTriggersOf(player);
         var key = (rotation?.Host ?? source.Gem.Host, rotation?.Group ?? source.Gem.Group, family);
@@ -147,20 +171,20 @@ public static partial class Game
                 && SameTriggerSource(spell.Gem, SupportedSkill(player, spell.Skill)) && (activeTarget?.Invoke() ?? true);
             var release = PrepareTriggeredPayload(player, session, spell.Skill, aim, Current, origin);
             if (release is null) continue;
-            if (gem.Supports.FirstOrDefault(s => SupportHas(s, spellFlag)) is not { } trigger) continue;
-            if (!PayMana(player, spell.Skill, out uint mana, out uint life))
+            if (gem.Supports.FirstOrDefault(s => SupportHas(s, spellFlag)
+                    && (supportEffect is null || s.Effect.Id == supportEffect)) is not { } trigger) continue;
+            if (!PayMana(player, spell.Skill, out uint mana, out uint life, 100, triggered: true))
             {
                 state.Rotation[key] = (source.Spells, (index + 1) % source.Spells.Length);
                 return false;
             }
-            int milliseconds = Math.Max(SkillsFor(player).CooldownMs(gem.Effect, gem.Level),
+            int milliseconds = TriggeredSpellCooldownMilliseconds(player, gem,
                 SkillsFor(player).CooldownMs(trigger.Gem.Effect, trigger.Gem.Level));
-            if (gem.Stats.GetValueOrDefault(Stat.SpellCastTimeAddedToCooldownIfTriggered) != 0)
-                milliseconds += SkillsFor(player).CastTimeMs(gem.Effect);
             var playerStats = CharacterPlayerStats(player);
             double rate = Math.Max(0, 1 + (GolemStat(playerStats, Stat.VirtualCooldownSpeedPlusPct)
                 + GolemStat(playerStats, Stat.BaseSpellCooldownSpeedPlusPct) + GolemStat(gem.Stats, Stat.BaseSpellCooldownSpeedPlusPct)
-                + GolemStat(gem.Stats, Stat.BaseCooldownSpeedPlusPct) + GolemStat(gem.Stats, Stat.VirtualCooldownSpeedPlusPct)) / 100d);
+                + GolemStat(gem.Stats, Stat.BaseCooldownSpeedPlusPct) + GolemStat(gem.Stats, Stat.VirtualCooldownSpeedPlusPct)
+                + WardCooldownRecoveryPct(player, playerStats, gem.Stats)) / 100d);
             state.ReadyAt[gem.Effect] = milliseconds == 0 ? now
                 : rate > 0 ? now + milliseconds / 1000d / rate : double.PositiveInfinity;
             state.Rotation[key] = (source.Spells, (index + 1) % source.Spells.Length);

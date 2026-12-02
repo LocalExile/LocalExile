@@ -273,11 +273,11 @@ public static class ItemMoves
 
     public static VendorPurchase? PurchaseVendor(PlayerInventories items, AccountStash? stash, AccountStash gold,
         Item offer, ItemCatalog catalog, Func<Item, PlayerInventories.Shape?> shapeOf, Func<bool> consume,
-        byte? destination = null, byte x = 0, byte y = 0, bool expandedAllowed = false) => Saves.Atomically<VendorPurchase?>(() =>
+        byte? destination = null, byte x = 0, byte y = 0, bool expandedAllowed = false, bool ring3Allowed = false) => Saves.Atomically<VendorPurchase?>(() =>
     {
         if (offer.Price.Count == 0 || offer.Price.Any(p => p.Amount == 0)) return null;
         byte row = destination ?? Main;
-        bool equipment = row is >= 1 and <= 11 or 14 or 15 or 102;
+        bool equipment = row is >= 1 and <= 11 or 14 or 15 || (row == PlayerInventories.Ring3 && ring3Allowed);
         bool expanded = row == PlayerInventories.ExpandedInventory;
         if (row != Main && row != Cursor && !equipment && !(expanded && expandedAllowed)) return null;
         var bought = offer with { Price = [] };
@@ -364,17 +364,36 @@ public static class ItemMoves
     public sealed record BenchMove(byte From, byte To, InventoryItem Placed);
 
     /// <summary>
-    /// Ctrl + click with the crafting bench open: an item of the main inventory onto the empty bench slot, or the bench's
-    /// item into the main inventory's first free cell. Null (nothing changes) when the item is not there, the slot is taken
-    /// or the inventory has no room.
+    /// Ctrl + click with the crafting bench open: an item from main or expanded inventory onto the empty bench slot, or
+    /// the bench's item into the main (or expanded, when granted) inventory's first free cell. Null (nothing changes)
+    /// when the item is not there, the slot is taken or the inventory has no room.
     /// </summary>
     public static BenchMove? MoveToBench(PlayerInventories items, uint itemId, bool intoBench,
-        Func<Item, PlayerInventories.Shape?> shapeOf) => Saves.Atomically<BenchMove?>(() =>
+        Func<Item, PlayerInventories.Shape?> shapeOf, bool fromExpanded = false, bool expandedAllowed = false) => Saves.Atomically<BenchMove?>(() =>
     {
-        byte from = intoBench ? Main : PlayerInventories.CraftingBench, to = intoBench ? PlayerInventories.CraftingBench : Main;
+        byte from;
+        if (intoBench)
+        {
+            byte preferred = fromExpanded ? PlayerInventories.ExpandedInventory : Main;
+            if (items.Items(preferred).Any(i => i.Id == itemId)) from = preferred;
+            else if (items.RowOf(itemId) is byte src && src is Main or PlayerInventories.ExpandedInventory) from = src;
+            else return null;
+        }
+        else from = PlayerInventories.CraftingBench;
+        byte to = intoBench ? PlayerInventories.CraftingBench : Main;
         if (items.Items(from).FirstOrDefault(i => i.Id == itemId) is not { } item || shapeOf(item.Item) is not { } shape) return null;
-        var cell = intoBench ? (items.Items(to).Count == 0 ? ((byte)0, (byte)0) : null)
-            : items.FreeCell(to, shape.Width, shape.Height, shapeOf);
+        if (intoBench && (item.Item.Components.Contains("Quest") || shape.Class == "QuestItem")) return null;
+        (byte X, byte Y)? cell;
+        if (intoBench) cell = items.Items(to).Count == 0 ? ((byte)0, (byte)0) : null;
+        else
+        {
+            cell = items.FreeCell(to, shape.Width, shape.Height, shapeOf);
+            if (cell is null && expandedAllowed)
+            {
+                to = PlayerInventories.ExpandedInventory;
+                cell = items.FreeCell(to, shape.Width, shape.Height, shapeOf);
+            }
+        }
         if (cell is null || items.Remove(from, itemId) is not { } taken) return null;
         return new(from, to, items.Put(to, taken with { X = cell.Value.X, Y = cell.Value.Y }));
     });
@@ -433,10 +452,55 @@ public static class ItemMoves
         byte to = from == main ? device : main;
         if (shapeOf(item.Item) is not { } shape) return null;
         if (to == device && !MapDevice.AcceptsItem(item.Item.TypeHash, shape.Class, player)) return null;
-        if (items.FreeCell(to, shape.Width, shape.Height, shapeOf) is not { } cell
-            || items.Remove(from, itemId) is not { } taken) return null;
-        return new(from, to, items.Put(to, taken with { X = cell.X, Y = cell.Y }));
+        (byte X, byte Y)? cell = null;
+        bool scarab = to == device && MapDevice.IsScarab(item.Item.TypeHash);
+        if (to == device && player is not null)
+        {
+            int limit = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot) ? 6
+                : player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot) ? 5
+                : 4;
+            var current = items.Items(device);
+            if (current.Count >= limit) return null;
+            (byte X, byte Y)[] allowed = limit switch
+            {
+                6 => [(0, 0), (1, 0), (0, 1), (1, 1), (2, 0), (2, 1)],
+                5 => [(0, 0), (1, 0), (0, 1), (1, 1), (2, 0)],
+                _ => [(0, 0), (1, 0), (0, 1), (1, 1)],
+            };
+            // A scarab skips the top (waystone) slot.
+            foreach (var c in allowed)
+                if (!(scarab && c.X == MapDevice.TopSlotX && c.Y == MapDevice.TopSlotY)
+                    && !current.Any(e => e.X == c.X && e.Y == c.Y))
+                {
+                    cell = c;
+                    break;
+                }
+        }
+        else
+            cell = scarab
+                ? FreeCellBelowTopSlot(items, device, shape, shapeOf)
+                : items.FreeCell(to, shape.Width, shape.Height, shapeOf);
+        if (cell is not { } targetCell || items.Remove(from, itemId) is not { } taken) return null;
+        return new(from, to, items.Put(to, taken with { X = targetCell.X, Y = targetCell.Y }));
     });
+
+    // A scarab's first free Map1 cell other than the top (waystone) slot, in FreeCell's column-major order.
+    static (byte X, byte Y)? FreeCellBelowTopSlot(PlayerInventories items, byte device,
+        PlayerInventories.Shape shape, Func<Item, PlayerInventories.Shape?> shapeOf)
+    {
+        var grid = InstanceInventories.PlayerDefaults[device];
+        var inside = items.Items(device);
+        for (int x = 0; x + shape.Width <= grid.Width; x++)
+            for (int y = 0; y + shape.Height <= grid.Height; y++)
+            {
+                if (x <= MapDevice.TopSlotX && MapDevice.TopSlotX < x + shape.Width
+                    && y <= MapDevice.TopSlotY && MapDevice.TopSlotY < y + shape.Height) continue;
+                if (!inside.Any(i => shapeOf(i.Item) is { } s && i.X < x + shape.Width && x < i.X + s.Width
+                    && i.Y < y + shape.Height && y < i.Y + s.Height))
+                    return ((byte)x, (byte)y);
+            }
+        return null;
+    }
 
     /// <summary>
     /// C→S 0xf6: a Voidstone between the main inventory (or the cursor) and AtlasUpgrades1 (row 39, 4×1).
@@ -664,6 +728,7 @@ public static class ItemMoves
             bool there(Spot s) => s.Tab is int t ? t >= 0 && t < stash.Count && stash.Inventory(t).Items.Any(i => i.Id == s.Id)
                 : items.Items(s.Row).Any(i => i.Id == s.Id);
             if (change is null && held is null || !there(used) || !there(target)) return null;
+            if (target.Tab is null && items.IsOffered(target.Id)) return null;
             if (held is not null && items.Items(Cursor).Count > 0) return null;
             if (!TakeOne(items, stash, used, out var left)) return null;
             InventoryItem? changed = null;

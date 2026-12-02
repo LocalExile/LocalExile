@@ -23,13 +23,24 @@ public sealed class RitualEncounter
     public const string BlockerType = "Metadata/Terrain/Leagues/Ritual/RitualBlocker";
     public const string VesselsContentKey = "ritual.vessels";
     const string MapOwnerFlag = "IsMapOwner";
+    const string RitualFoundFlag = "RitualFound",
+        RitualProgress1Flag = "RitualFightInProgress1",
+        RitualProgress2Flag = "RitualFightInProgress2",
+        RitualProgress3Flag = "RitualFightInProgress3";
 
     /// <summary>An altar's state, as 0x165 carries it: 0 inactive, 1 ready, 2 running, 3 done.</summary>
     public const int Inactive = 0, Ready = 1, Running = 2, Done = 3;
 
+    /// <summary>Wildwood Wisp blessing radius in grid cells: client <c>wisp_zone.ao</c> (<c>pixieDust_U.mat</c> /
+    /// <c>skybeam_Update.mat</c> <c>DEBUG RADIUS = 325.0</c> cm) ÷ <see cref="RitualTables.Cell"/> = 29.9 cells.</summary>
+    public const double WispBlessingRadiusCells = 30.0;
+    public const int WispTributeBonusPct = 100;
+
     const uint RollSalt = 0x52697475;
     const double ScanSeconds = 0.5;
     const double RevealSeconds = 0.25;
+    const ushort WispMoveSkillId = 0x2909;
+    const double WispFirstMoveDelaySeconds = 1.5;
     static readonly string[] OwnerFlags = [MapOwnerFlag], NoFlags = [];
 
     public sealed class Altar
@@ -73,12 +84,23 @@ public sealed class RitualEncounter
         public int Next;
         public readonly List<Wave> Waves = [];
         public readonly Dictionary<uint, Revived> Alive = [];
+        // Retained SpawnedMonster refs so shattered/corpse-removed kills still preserve LastHitBy attribution.
+        public readonly Dictionary<uint, SpawnedMonster> AliveEntities = [];
         public readonly List<uint> Daemons = [];
         public int DaemonsDue;
         public double NextHazardAt;
         public uint Wisp;
+        public PlayerWalk? WispWalk;
+        public double NextWispMoveAt;
+        public readonly HashSet<uint> WispBlessed = [];
+        // Reusable per-run scratch buffers (serialized under state.Gate) to avoid 30 Hz tick allocations.
+        public readonly List<Player> WispClientsScratch = [];
+        public readonly HashSet<uint> WispPresentScratch = [];
+        public readonly List<uint> WispGoneScratch = [];
         public uint Blocker;
         public int Killed;
+
+        public (int X, int Y)? WispPosition(double now) => Wisp != 0 ? WispWalk?.Position(now) : null;
     }
 
     public sealed class State
@@ -117,11 +139,14 @@ public sealed class RitualEncounter
         public bool OpenedWithBloodVessel;
         public int VesselCount;
         public readonly List<(string Path, MonsterRarity Rarity)> VesselMonsters = [];
-        public double WispBuffUntil;
-        public bool WispBuffActive;
 
         public List<RitualFavours.Offer> Offers = [];
         public readonly HashSet<uint> ShopSentTo = [];
+        // Players the 0x0167 -> 0x0166 entry pair already went out to: via EnterMessages on re-entry /
+        // join, via Placed on first entry, or via the Entered safety net on concurrent entry. The pair
+        // carries no 0x00c0 stock; stock is sent only when the favour window opens (HandleOpen) or on
+        // reroll for players who already received it.
+        public readonly HashSet<uint> EntryPairSentTo = [];
         public double Now;
         public double ScanAt;
         public double RevealAt;
@@ -153,16 +178,14 @@ public sealed class RitualEncounter
     /// <summary>Applies <c>Stat.IsInRitual = 1</c> and active Wildwood Wisp tribute bonus while inside an active Ritual.</summary>
     public void ApplyStats(StatSheet sheet)
     {
-        if (Of(sheet.Player) is not { } state) return;
-        if (state.Run is { } run)
-        {
-            var altar = state.Altars[run.Altar];
-            var pos = sheet.Player.Walk.Position(AreaTime(sheet.Player));
-            if (Distance(pos, altar.Cell) <= RitualTables.RadiusCells + 6)
-                sheet.Add(Stat.IsInRitual, 1);
-        }
-        if (state.WispBuffActive && state.WispBuffUntil > state.Now)
-            sheet.Add(Stat.RitualTributePlusPct, 100);
+        if (Of(sheet.Player) is not { } state || state.Run is not { } run) return;
+        var altar = state.Altars[run.Altar];
+        double now = AreaTime(sheet.Player);
+        var pos = sheet.Player.Walk.Position(now);
+        if (Distance(pos, altar.Cell) <= RitualTables.RadiusCells + 6)
+            sheet.Add(Stat.IsInRitual, 1);
+        if (IsWispBlessed(sheet.Player, run, pos, now))
+            sheet.Add(Stat.RitualTributePlusPct, WispTributeBonusPct);
     }
 
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
@@ -274,7 +297,7 @@ public sealed class RitualEncounter
         if (player.Instance is not { } instance) return "no instance";
         if (_states.TryGetValue(instance, out _)) return "the instance has its Ritual already";
         var layout = player.Layout;
-        if (InTown(player) || HideoutCatalog.ByArea(layout.Hash) is not null) return "town or hideout";
+        if (!AllowsRandomLeagueEncounters(player)) return "random league encounters disabled for area";
         if (layout.Walkable is null || !RitualTables.Loaded) return "no walk map or no Ritual tables";
 
         bool isMap = MapDevices.IsMapArea(layout.Hash);
@@ -388,14 +411,27 @@ public sealed class RitualEncounter
         return null;
     }
 
-    public IEnumerable<(string Log, byte[] Message)> EnterMessages(Player player) =>
-        Of(player) is { Altars.Count: > 0 } state ? Entry(state) : [];
-
-    static IEnumerable<(string Log, byte[] Message)> Entry(State state)
+    public IEnumerable<(string Log, byte[] Message)> EnterMessages(Player player)
     {
-        yield return ($"0x167 Ritual tribute {state.Tribute}", RitualWire.Tribute(state.Tribute));
-        yield return ($"0x166 Ritual favours ({state.Completed}/{state.Altars.Count} done)",
-            RitualWire.Favours(state.Tribute, state.RerollsUsed, RitualFavours.BuildRows(state), state.Altars.Count, state.Completed));
+        if (Of(player) is not { Altars.Count: > 0 } state) return [];
+        // Re-entry / join: the state already exists when SendPlayer gathers this list, so the pair goes
+        // out here. Mark it so Placed / Entered do not send it again for this player.
+        // EnterMessages runs on the joiner's connection, Placed on the populating one: the set is shared, so lock it.
+        lock (state.EntryPairSentTo) state.EntryPairSentTo.Add(player.Id);
+        return Entry(state);
+    }
+
+    static (string Log, byte[] Message)[] Entry(State state)
+    {
+        int tribute = state.Tribute;
+        int completed = state.Completed;
+        int altars = state.Altars.Count;
+        return
+        [
+            ($"0x167 Ritual tribute {tribute}", RitualWire.Tribute(tribute)),
+            ($"0x166 Ritual favours ({completed}/{altars} done)",
+                RitualWire.Favours(tribute, state.RerollsUsed, RitualFavours.BuildRows(state), altars, completed)),
+        ];
     }
 
     public async Task Placed(Player player)
@@ -405,7 +441,15 @@ public sealed class RitualEncounter
         if (IsOwner(player, state))
             await SendPlayerQuestFlags(player, "0x02bc player quest flags (Ritual owner)");
         await RitualFavours.SyncSavedRewardsInventory(player);
-        await RitualFavours.SendShopState(player, state, openWindow: false);
+        // First entry only: SendPlayer gathered EnterMessages before PopulateArea created the state, so
+        // Entry sent nothing. Send the official pair (0x0167 -> 0x0166, once each) here, without the
+        // 0x00c0 stock. Placed runs only when Populate creates the state, so on re-entry / join this
+        // never runs; the Add guard is a second lock against a double send.
+        bool first;
+        lock (state.EntryPairSentTo) first = state.EntryPairSentTo.Add(player.Id);
+        if (first)
+            foreach (var (log, message) in Entry(state))
+                await Send(player, message, log);
     }
 
     static Altar MakeAltar((int X, int Y) cell, RitualTables.Rune rune, int level, Random rng)
@@ -419,6 +463,13 @@ public sealed class RitualEncounter
 
     // ---- Entering & Re-entry Replay ------------------------------------------------------------------------------------
 
+    public void Leaving(Player player)
+    {
+        if (Of(player) is not { } state) return;
+        lock (state.EntryPairSentTo) state.EntryPairSentTo.Remove(player.Id);
+        lock (state.ShopSentTo) state.ShopSentTo.Remove(player.Id);
+    }
+
     public async Task Entered(Player player)
     {
         if (Of(player) is not { } state || !Current(player)) return;
@@ -427,8 +478,17 @@ public sealed class RitualEncounter
         {
             await Sync(player, state);
             await RitualFavours.SyncSavedRewardsInventory(player);
-            if (!state.ShopSentTo.Contains(player.Id))
-                await RitualFavours.SendShopState(player, state, openWindow: false);
+            // Safety net only (e.g. concurrent co-op join before Populate published state): send the
+            // entry pair (0x0167 -> 0x0166, without 0x00c0 stock) if this player got neither the pair
+            // nor a previous shop state.
+            bool hasShop;
+            lock (state.ShopSentTo) hasShop = state.ShopSentTo.Contains(player.Id);
+            bool needPair;
+            lock (state.EntryPairSentTo)
+                needPair = !hasShop && state.EntryPairSentTo.Add(player.Id);
+            if (needPair)
+                foreach (var (log, message) in Entry(state))
+                    await Send(player, message, log);
             foreach (var altar in state.Altars)
                 if (altar.Shown && altar.Interactable != 0 && altar.State >= Ready)
                     await Send(player, RitualWire.AltarState(altar.Interactable, altar.Cell, altar.State),
@@ -438,8 +498,31 @@ public sealed class RitualEncounter
                 var runningAltar = state.Altars[run.Altar];
                 player.SetRingBlocker(run.Blocker, runningAltar.Cell.X, runningAltar.Cell.Y, RitualTables.RadiusCells);
                 if (runningAltar.Rune.Environment is int env)
-                    await Send(player, InstanceEnvironments.Data(((ushort)env, 0)), $"0xdf Ritual environment {env} on");
+                {
+                    AreaEnvironments.EnsureState(player, "ritual", ((ushort)env, 0f));
+                    await AreaEnvironments.Sync(player, $"0xdf Ritual environment {env} on");
+                }
+                if (run.Wisp != 0 && run.WispWalk is { } wispWalk)
+                {
+                    double areaNow = AreaTime(player);
+                    if (PlayerNearWisp(player, player.Walk.Position(areaNow), wispWalk.Position(areaNow)))
+                    {
+                        run.WispBlessed.Add(player.Id);
+                        player.Area.Buffs.Keep(player.Id, new(RitualTables.WispBuffRow, run.Wisp));
+                    }
+                    else
+                    {
+                        run.WispBlessed.Remove(player.Id);
+                        player.Area.Buffs.ClearRow(player.Id, RitualTables.WispBuffRow);
+                    }
+                    await SendCharacterStats(player, PlayerStatChange.Build);
+                }
             }
+            else
+            {
+                player.Area.Buffs.ClearRow(player.Id, RitualTables.WispBuffRow);
+            }
+            await SyncRitualProgressFlags(player, state);
         }
         finally { state.Gate.Release(); }
     }
@@ -465,9 +548,17 @@ public sealed class RitualEncounter
         }
         if (state.Run is { } run)
         {
-            foreach (uint id in run.Alive.Keys.Where(id => !MonsterShown(player, id)).ToList()) run.Alive.Remove(id);
+            foreach (uint id in run.Alive.Keys.Where(id => !MonsterShown(player, id)).ToList())
+            {
+                run.Alive.Remove(id);
+                run.AliveEntities.Remove(id);
+            }
             run.Daemons.Clear();
-            run.Wisp = await CreateWisp(player, state, state.Altars[run.Altar]);
+            double areaNow = AreaTime(player);
+            var wispCell = run.WispWalk?.Position(areaNow) ?? state.Altars[run.Altar].Cell;
+            ClearWispBlessings(player, run);
+            await SpawnWisp(player, state, run, wispCell);
+            await UpdateWispBlessings(player, run, areaNow);
             await Create(player, run.Blocker, BlockerType, RitualWire.Blocker(state.Altars[run.Altar].Cell, RitualTables.RadiusCells),
                 $"0x2bb Ritual blocker 0x{run.Blocker:x}");
         }
@@ -477,20 +568,13 @@ public sealed class RitualEncounter
 
     public async Task Advance(Player runner, double seconds)
     {
-        if (runner.Paused || Of(runner) is not { Altars.Count: > 0 } state || (state.Done && !state.WispBuffActive) || !IsMonsterRunner(runner) || !Current(runner)) return;
+        if (runner.Paused || Of(runner) is not { Altars.Count: > 0 } state || state.Done || !IsMonsterRunner(runner) || !Current(runner)) return;
         if (!await state.Gate.WaitAsync(0)) return;
         try
         {
-            if ((state.Done && !state.WispBuffActive) || !Current(runner)) return;
+            if (state.Done || !Current(runner)) return;
             await Sync(runner, state);
             state.Now += Math.Max(0, seconds);
-            if (state.WispBuffActive && state.Now >= state.WispBuffUntil)
-            {
-                state.WispBuffActive = false;
-                foreach (var peer in InstanceClients(runner))
-                    await SendCharacterStats(peer, PlayerStatChange.Build);
-            }
-            if (state.Done) return;
             double now = AreaTime(runner);
             if (state.Now >= state.RevealAt && HasUnshownAltar(state.Altars))
             {
@@ -556,15 +640,44 @@ public sealed class RitualEncounter
         await CreateAltar(player, altar);
         await SpawnGuards(player, state, k);
 
-        // Campaign & tutorial quest flags on first Ritual sight.
-        var flags = new List<string>();
-        if (!ClientHasQuestFlag(player, "RitualFound")) flags.Add("RitualFound");
-        if (!ClientHasQuestFlag(player, "RitualAltarSeen")) flags.Add("RitualAltarSeen");
-        if (player.Layout.Id == "1_2_8" && !ClientHasQuestFlag(player, "ForcedRitualUsedNorthernForest"))
-            flags.Add("ForcedRitualUsedNorthernForest");
-        else if (player.Layout.Id == "1_2_13" && !ClientHasQuestFlag(player, "ForcedRitualUsedDreadThicket"))
-            flags.Add("ForcedRitualUsedDreadThicket");
-        if (flags.Count > 0) await SetQuestFlags(player, flags);
+        // Campaign & tutorial quest flags on first Ritual sight (all clients in instance).
+        foreach (var peer in InstanceClients(player))
+        {
+            var flags = new List<string>();
+            if (!ClientHasQuestFlag(peer, RitualFoundFlag)) flags.Add(RitualFoundFlag);
+            if (!ClientHasQuestFlag(peer, "RitualAltarSeen")) flags.Add("RitualAltarSeen");
+            if (!ClientHasQuestFlag(peer, RitualProgress1Flag)) flags.Add(RitualProgress1Flag);
+            if (player.Layout.Id == "1_2_8" && !ClientHasQuestFlag(peer, "ForcedRitualUsedNorthernForest"))
+                flags.Add("ForcedRitualUsedNorthernForest");
+            else if (player.Layout.Id == "1_2_13" && !ClientHasQuestFlag(peer, "ForcedRitualUsedDreadThicket"))
+                flags.Add("ForcedRitualUsedDreadThicket");
+            if (flags.Count > 0) await SetQuestFlags(peer, flags);
+        }
+    }
+
+    static async Task SyncRitualProgressFlags(Player peer, State state)
+    {
+        if (!Current(peer)) return;
+        bool anyShown = false, anyInactive = false, anyReady = false, anyRunning = state.Run is not null;
+        for (int i = 0; i < state.Altars.Count; i++)
+        {
+            var a = state.Altars[i];
+            if (!a.Shown) continue;
+            anyShown = true;
+            if (a.State == Inactive) anyInactive = true;
+            else if (a.State == Ready) anyReady = true;
+            else if (a.State == Running) anyRunning = true;
+        }
+        List<string>? toSet = null, toClear = null;
+        if (anyShown && !ClientHasQuestFlag(peer, RitualFoundFlag)) (toSet ??= []).Add(RitualFoundFlag);
+        if (anyInactive) { if (!ClientHasQuestFlag(peer, RitualProgress1Flag)) (toSet ??= []).Add(RitualProgress1Flag); }
+        else if (ClientHasQuestFlag(peer, RitualProgress1Flag)) (toClear ??= []).Add(RitualProgress1Flag);
+        if (anyReady) { if (!ClientHasQuestFlag(peer, RitualProgress2Flag)) (toSet ??= []).Add(RitualProgress2Flag); }
+        else if (ClientHasQuestFlag(peer, RitualProgress2Flag)) (toClear ??= []).Add(RitualProgress2Flag);
+        if (anyRunning) { if (!ClientHasQuestFlag(peer, RitualProgress3Flag)) (toSet ??= []).Add(RitualProgress3Flag); }
+        else if (ClientHasQuestFlag(peer, RitualProgress3Flag)) (toClear ??= []).Add(RitualProgress3Flag);
+        if (toClear is not null) await SetQuestFlags(peer, toClear, on: false);
+        if (toSet is not null) await SetQuestFlags(peer, toSet);
     }
 
     static async Task CreateAltar(Player player, Altar altar)
@@ -698,6 +811,8 @@ public sealed class RitualEncounter
         altar.State = Ready;
         await Broadcast(player, RitualWire.AltarState(altar.Interactable, altar.Cell, Ready), $"0x165 Ritual altar 0x{altar.Interactable:x} ready");
         await States(player, altar, 1, [1, 1], 1);
+        foreach (var peer in InstanceClients(player))
+            await SyncRitualProgressFlags(peer, state);
     }
 
     static async Task States(Player player, Altar altar, byte action, int[] interactable, int state)
@@ -828,6 +943,7 @@ public sealed class RitualEncounter
             var added = new List<InventoryItem>();
             if (consumed.Left is { } left) added.Add(left);
 
+            uint srcInvId = PlayerInventories.InventoryId(row);
             byte depositRow = row == PlayerInventories.ExpandedInventory && !ExpandedInventoryGranted(player)
                 ? PlayerInventories.MainInventory : row;
             if (depositRow == row && items.Fits(row, vesselItem, ShapeOf))
@@ -836,12 +952,12 @@ public sealed class RitualEncounter
                 removed.AddRange(placed.Changed.Select(i => i.Id));
                 added.AddRange(placed.Changed);
                 added.AddRange(placed.Added);
-                await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), removed, added),
+                await Send(player, InstanceItems.InventoryChange(srcInvId, items.NextRevision(row), removed, added),
                     "0x00bf Ritual Vessel bottled -> Blood-filled Vessel");
             }
             else
             {
-                await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), removed, added),
+                await Send(player, InstanceItems.InventoryChange(srcInvId, items.NextRevision(row), removed, added),
                     "0x00bf Ritual Vessel consumed");
                 if (depositRow != row && items.Fits(depositRow, vesselItem, ShapeOf))
                 {
@@ -856,6 +972,8 @@ public sealed class RitualEncounter
                     await DropMadeItem(player, vesselItem, altar.Cell, "Ritual Vessel bottling");
                 }
             }
+            await Send(player, InstanceItems.ItemUsed(stack.Item.TypeHash, srcInvId, stack.Id),
+                $"0x0263 Ritual Vessel ({stack.Id}) used");
             await Send(player, InstanceChat.ChatLine("Captured the monsters of this Ritual Altar in a Blood-filled Vessel."),
                 "0x0017 Ritual Vessel bottled chat");
         }
@@ -932,26 +1050,22 @@ public sealed class RitualEncounter
         // Bottled vessel monsters enter once on the first activated altar and revive normally via state.Revived on later altars.
         state.VesselMonsters.Clear();
 
-        // Apply server-side circular arena containment ring + IsInRitual stat refresh for all clients in the instance.
-        run.Wisp = await CreateWisp(player, state, altar);
-        if (run.Wisp != 0)
-        {
-            state.WispBuffUntil = state.Now + 60.0;
-            state.WispBuffActive = true;
-        }
+        // Apply server-side circular arena containment ring, spawn the Wildwood Wisp (if Scarab active),
+        // evaluate per-player Wisp proximity blessing, and refresh IsInRitual / RitualTributePlusPct stats.
         foreach (var peer in InstanceClients(player))
-        {
             peer.SetRingBlocker(run.Blocker, altar.Cell.X, altar.Cell.Y, RitualTables.RadiusCells);
-            if (run.Wisp != 0)
-                peer.Area.Buffs.Set(peer.Id, new(RitualTables.WispBuffRow, peer.Id, U68: Buff.Seconds(60.0)));
+        await SpawnWisp(player, state, run, altar.Cell);
+        await UpdateWispBlessings(player, run, AreaTime(player), refreshStats: false);
+        foreach (var peer in InstanceClients(player))
             await SendCharacterStats(peer, PlayerStatChange.Build);
-        }
 
         await Broadcast(player, RitualWire.AltarState(altar.Interactable, altar.Cell, Running), $"0x165 Ritual altar 0x{altar.Interactable:x} starts");
         if (altar.Rune.Environment is int env)
-            await Broadcast(player, InstanceEnvironments.Data(((ushort)env, 0)), $"0xdf Ritual environment {env} on");
+            await AreaEnvironments.Set(player, "ritual", (ushort)env, 0f, $"0xdf Ritual environment {env} on");
         await States(player, altar, 0, [2, 0], 2);
         await Create(player, run.Blocker, BlockerType, RitualWire.Blocker(altar.Cell, RitualTables.RadiusCells), $"0x2bb Ritual blocker 0x{run.Blocker:x}");
+        foreach (var peer in InstanceClients(player))
+            await SyncRitualProgressFlags(peer, state);
     }
 
     async Task RunStep(Player player, State state, Run run)
@@ -959,6 +1073,14 @@ public sealed class RitualEncounter
         var altar = state.Altars[run.Altar];
         var layout = player.Layout;
         double t = state.Now - run.StartedAt;
+        double areaNow = AreaTime(player);
+
+        // 0. Wildwood Wisp wandering & per-player proximity blessing (updated before kill Tribute evaluation).
+        if (run.Wisp != 0 && run.WispWalk is not null)
+        {
+            await StepWisp(player, state, run, areaNow);
+            await UpdateWispBlessings(player, run, areaNow);
+        }
 
         // 1. Daemon spawning & combat hazard pulses.
         if (altar.Rune.Daemon is { Varieties.Count: > 0, EveryMs: > 0 } daemon)
@@ -973,7 +1095,10 @@ public sealed class RitualEncounter
                 if (row >= 0 && row < Monsters.All.Count && Monsters.All[row] is { Supported: true } variety
                     && RitualTables.IsMonsterType(variety)
                     && await Spawn(player, state, row, MonsterRarity.Normal, c, mine: true, rune: altar.Rune) is uint monster and not 0)
+                {
                     run.Alive[monster] = new Revived { Path = variety.Id, Rarity = MonsterRarity.Normal, N = 1 };
+                    if (player.Area.Monsters.TryGetValue(monster, out var spawned)) run.AliveEntities[monster] = spawned;
+                }
                 else if (await CreateDaemon(player, state, row, c) is uint id and not 0)
                     run.Daemons.Add(id);
             }
@@ -1009,6 +1134,7 @@ public sealed class RitualEncounter
                 if (id == 0) continue;
                 wave.Ids.Add(id);
                 run.Alive[id] = m;
+                if (player.Area.Monsters.TryGetValue(id, out var spawned)) run.AliveEntities[id] = spawned;
                 if (altar.Pools.Count > 0)
                 {
                     uint pool = altar.Pools[0];
@@ -1040,9 +1166,10 @@ public sealed class RitualEncounter
             foreach (var (id, m) in died)
             {
                 run.Alive.Remove(id);
+                run.AliveEntities.Remove(id, out var trackedEntity);
                 run.Killed++;
                 int baseTribute = RitualTables.TributeOf(m.Rarity, m.N);
-                int incPct = state.TributePct + (state.WispBuffActive && state.WispBuffUntil > state.Now ? 100 : 0);
+                int incPct = state.TributePct + WispTributeBonus(player, run, id, trackedEntity, areaNow);
                 double gained = baseTribute * Math.Max(0, 100 + incPct) / 100.0;
                 if (state.TributeMorePct != 0)
                     gained *= Math.Max(0, 100 + state.TributeMorePct) / 100.0;
@@ -1120,16 +1247,17 @@ public sealed class RitualEncounter
         altar.State = Done;
         state.Completed++;
 
-        // Clear circular arena blocker & refresh IsInRitual stat for every client in the instance.
+        // Clear circular arena blocker & Wildwood Wisp blessing before clearing state.Run and refreshing stats.
         foreach (var peer in InstanceClients(player))
             peer.RemoveBlocker(run.Blocker);
+        ClearWispBlessings(player, run);
 
         // Reveal newly unlocked Favour items before broadcasting 0x0166!
         await RitualFavours.RevealForProgress(player, state, InstanceClients);
 
         await Broadcast(player, RitualWire.AltarState(altar.Interactable, altar.Cell, Done), $"0x165 Ritual altar 0x{altar.Interactable:x} done");
         if (altar.Rune.Environment is int env)
-            await Broadcast(player, InstanceEnvironments.Data(((ushort)env, RitualTables.EndEnvironmentSeconds)), $"0xdf Ritual environment {env} off");
+            await AreaEnvironments.Clear(player, "ritual", (float)RitualTables.EndEnvironmentSeconds, $"0xdf Ritual environment {env} off", fallbackRows: [(ushort)env]);
         await Broadcast(player, RitualWire.Favours(state.Tribute, state.RerollsUsed, RitualFavours.BuildRows(state), state.Altars.Count, state.Completed),
             $"0x166 Ritual favours ({state.Completed}/{state.Altars.Count} done)");
         await Broadcast(player, RitualWire.Tribute(state.Tribute), $"0x167 Ritual tribute {state.Tribute}");
@@ -1143,6 +1271,10 @@ public sealed class RitualEncounter
         altar.Pools.Clear();
         altar.Faded.Clear();
         altar.Light = 0;
+        run.AliveEntities.Clear();
+        run.WispClientsScratch.Clear();
+        run.WispPresentScratch.Clear();
+        run.WispGoneScratch.Clear();
         state.Run = null;
 
         // Refresh stats now that state.Run is null so IsInRitual clears immediately.
@@ -1157,11 +1289,16 @@ public sealed class RitualEncounter
             if (state.VesselDropChancePct > 0 && run.Rng.Next(100) < state.VesselDropChancePct
                 && BuildBloodFilledVessel(player, state, altar) is { } vessel)
                 await DropMadeItem(player, vessel, altar.Cell, "Sacrificial Due final Ritual altar");
-            if (!ClientHasQuestFlag(player, "RitualCompleteAll"))
-                await SetQuestFlags(player, ["RitualCompleteAll"]);
+            foreach (var peer in InstanceClients(player))
+                if (!ClientHasQuestFlag(peer, "RitualCompleteAll"))
+                    await SetQuestFlags(peer, ["RitualCompleteAll"]);
         }
-        if (!ClientHasQuestFlag(player, "RitualFightComplete"))
-            await SetQuestFlags(player, ["RitualFightComplete"]);
+        foreach (var peer in InstanceClients(player))
+        {
+            await SyncRitualProgressFlags(peer, state);
+            if (!ClientHasQuestFlag(peer, "RitualFightComplete"))
+                await SetQuestFlags(peer, ["RitualFightComplete"]);
+        }
     }
 
     // ---- Monsters & Daemons --------------------------------------------------------------------------------------------
@@ -1181,12 +1318,183 @@ public sealed class RitualEncounter
         return id;
     }
 
-    Task<uint> CreateWisp(Player player, State state, Altar altar) =>
-        state.SpawnWisp && Monsters.Find("Metadata/Monsters/LeagueRitual/RitualWispDaemon") is { Supported: true } wisp
-            ? CreateDaemon(player, state, wisp.Row, altar.Cell)
-            : Task.FromResult(0u);
+    static bool PlayerNearWisp(Player player, (int X, int Y) playerPos, (int X, int Y) wispPos) =>
+        player.PlayerLife > 0 && Distance(playerPos, wispPos) <= WispBlessingRadiusCells;
 
-    async Task<uint> CreateDaemon(Player player, State state, int row, (int X, int Y) cell)
+    static bool IsWispBlessed(Player player, Run run, (int X, int Y) playerPos, double now) =>
+        run.Wisp != 0 && run.WispWalk is { } wispWalk && PlayerNearWisp(player, playerPos, wispWalk.Position(now));
+
+    static void FillInstanceClients(Player player, List<Player> target)
+    {
+        target.Clear();
+        bool hasPlayer = false;
+        foreach (var entry in InGame)
+        {
+            var c = entry.Key;
+            if (!c.HasClient || !ReferenceEquals(c.Instance, player.Instance) || !Current(c)) continue;
+            if (ReferenceEquals(c, player)) hasPlayer = true;
+            target.Add(c);
+        }
+        if (!hasPlayer) target.Insert(0, player);
+    }
+
+    int WispTributeBonus(Player runner, Run run, uint monsterId, SpawnedMonster? tracked, double areaNow)
+    {
+        if (run.Wisp == 0 || run.WispWalk is not { } wispWalk) return 0;
+        var wispPos = wispWalk.Position(areaNow);
+        var spawned = tracked ?? (runner.Area.Monsters.TryGetValue(monsterId, out var live) ? live : null);
+        if (spawned?.LastHitBy is { } killer)
+            return ReferenceEquals(killer.Instance, runner.Instance) && Current(killer)
+                && PlayerNearWisp(killer, killer.Walk.Position(AreaTime(killer)), wispPos)
+                ? WispTributeBonusPct : 0;
+        // Unattributed death (e.g. indirect or synthetic kill): credit if any present client is inside the blessing.
+        FillInstanceClients(runner, run.WispClientsScratch);
+        for (int i = 0; i < run.WispClientsScratch.Count; i++)
+        {
+            var peer = run.WispClientsScratch[i];
+            if (PlayerNearWisp(peer, peer.Walk.Position(AreaTime(peer)), wispPos))
+                return WispTributeBonusPct;
+        }
+        return 0;
+    }
+
+    async Task UpdateWispBlessings(Player runner, Run run, double areaNow, bool refreshStats = true)
+    {
+        if (run.Wisp == 0 || run.WispWalk is not { } wispWalk) return;
+        var wispPos = wispWalk.Position(areaNow);
+        var clients = run.WispClientsScratch;
+        FillInstanceClients(runner, clients);
+        bool trackPresent = run.WispBlessed.Count > 0;
+        var presentIds = run.WispPresentScratch;
+        if (trackPresent) presentIds.Clear();
+        for (int i = 0; i < clients.Count; i++)
+        {
+            var peer = clients[i];
+            if (trackPresent) presentIds.Add(peer.Id);
+            bool inside = PlayerNearWisp(peer, peer.Walk.Position(AreaTime(peer)), wispPos);
+            bool had = run.WispBlessed.Contains(peer.Id);
+            if (inside)
+            {
+                if (!had || !peer.Area.Buffs.Has(peer.Id, RitualTables.WispBuffRow, run.Wisp))
+                    peer.Area.Buffs.Set(peer.Id, new(RitualTables.WispBuffRow, run.Wisp));
+                if (!had)
+                {
+                    run.WispBlessed.Add(peer.Id);
+                    if (refreshStats) await SendCharacterStats(peer, PlayerStatChange.Build);
+                }
+            }
+            else if (had)
+            {
+                run.WispBlessed.Remove(peer.Id);
+                peer.Area.Buffs.Clear(peer.Id, RitualTables.WispBuffRow, run.Wisp);
+                if (refreshStats) await SendCharacterStats(peer, PlayerStatChange.Build);
+            }
+        }
+        if (trackPresent && run.WispBlessed.Count > 0)
+        {
+            var gone = run.WispGoneScratch;
+            gone.Clear();
+            foreach (uint id in run.WispBlessed)
+                if (!presentIds.Contains(id))
+                    gone.Add(id);
+            for (int i = 0; i < gone.Count; i++)
+            {
+                uint id = gone[i];
+                run.WispBlessed.Remove(id);
+                runner.Area.Buffs.Clear(id, RitualTables.WispBuffRow, run.Wisp);
+            }
+        }
+    }
+
+    void ClearWispBlessings(Player player, Run run)
+    {
+        if (run.Wisp != 0)
+            foreach (uint id in run.WispBlessed)
+                player.Area.Buffs.Clear(id, RitualTables.WispBuffRow, run.Wisp);
+        FillInstanceClients(player, run.WispClientsScratch);
+        for (int i = 0; i < run.WispClientsScratch.Count; i++)
+        {
+            var peer = run.WispClientsScratch[i];
+            peer.Area.Buffs.ClearRow(peer.Id, RitualTables.WispBuffRow);
+        }
+        run.WispBlessed.Clear();
+    }
+
+    async Task StepWisp(Player player, State state, Run run, double areaNow)
+    {
+        if (run.Wisp == 0 || run.WispWalk is not { } walk || areaNow < run.NextWispMoveAt) return;
+        var here = walk.Position(areaNow);
+        var altarCell = state.Altars[run.Altar].Cell;
+        double maxArenaRadius = Math.Max(16, RitualTables.RadiusCells - 18);
+
+        // Retail Wildwood Wisp gently wanders inside the Ritual arena and drifts away if a player steps dead-center on it.
+        (int X, int Y)? crowd = null;
+        double closest = 12.0;
+        FillInstanceClients(player, run.WispClientsScratch);
+        for (int i = 0; i < run.WispClientsScratch.Count; i++)
+        {
+            var peer = run.WispClientsScratch[i];
+            if (peer.PlayerLife == 0) continue;
+            var p = peer.Walk.Position(AreaTime(peer));
+            double d = Distance(p, here);
+            if (d < closest) { closest = d; crowd = p; }
+        }
+
+        (int X, int Y)? dest = null;
+        for (int attempt = 0; attempt < 16; attempt++)
+        {
+            double angle;
+            if (crowd is { } near && attempt < 8)
+                angle = Math.Atan2(here.Y - near.Y, here.X - near.X) + (run.Rng.NextDouble() - 0.5) * Math.PI * 0.75;
+            else if (Distance(here, altarCell) > maxArenaRadius * 0.75 && attempt < 8)
+                angle = Math.Atan2(altarCell.Y - here.Y, altarCell.X - here.X) + (run.Rng.NextDouble() - 0.5) * Math.PI;
+            else
+                angle = run.Rng.NextDouble() * Math.Tau;
+
+            double step = 18.0 + run.Rng.NextDouble() * 30.0;
+            var candidate = ((int)Math.Round(here.X + step * Math.Cos(angle)), (int)Math.Round(here.Y + step * Math.Sin(angle)));
+            if (Floor(player.Layout, candidate) && Distance(candidate, altarCell) <= maxArenaRadius && Distance(candidate, here) >= 10.0)
+            {
+                dest = candidate;
+                break;
+            }
+        }
+
+        if (dest is not { } target || walk.Order(target.X, target.Y, areaNow) == here)
+        {
+            run.NextWispMoveAt = areaNow + 1.5;
+            return;
+        }
+
+        await SendWorldRecord(player, run.Wisp,
+            InstanceProtocol.ActionStarted(run.Wisp, here.X, here.Y, target.X, target.Y, WispMoveSkillId,
+                player.NextActionSequence(), player.MonsterOrderFlags), null);
+        double travel = Distance(here, target) / Math.Max(1.0, walk.Speed);
+        run.NextWispMoveAt = areaNow + Math.Clamp(travel, 1.0, 4.0) + 1.2 + run.Rng.NextDouble() * 1.3;
+    }
+
+    async Task SpawnWisp(Player player, State state, Run run, (int X, int Y) cell)
+    {
+        if (!state.SpawnWisp || Monsters.Find("Metadata/Monsters/LeagueRitual/RitualWispDaemon") is not { Supported: true } wisp)
+        {
+            run.Wisp = 0;
+            run.WispWalk = null;
+            return;
+        }
+        var spawnCell = Snap(player.Layout, cell) ?? cell;
+        uint id = await CreateDaemon(player, state, wisp.Row, spawnCell, blocking: false);
+        run.Wisp = id;
+        if (id == 0)
+        {
+            run.WispWalk = null;
+            return;
+        }
+        double speed = Math.Max(1, wisp.MovementSpeed);
+        run.WispWalk = player.NewMonsterWalk(id, spawnCell.X, spawnCell.Y, speed, size: 0, unique: false, throughBodies: true);
+        run.NextWispMoveAt = AreaTime(player) + WispFirstMoveDelaySeconds;
+    }
+
+    async Task<uint> CreateDaemon(Player player, State state, int row, (int X, int Y) cell, bool blocking = true)
     {
         var all = Monsters.All;
         if (row < 0 || row >= all.Count || all[row] is not { Supported: true } variety || !InMap(player.Layout, cell)) return 0;
@@ -1208,7 +1516,10 @@ public sealed class RitualEncounter
         }
         uint id = player.TakeObjectId();
         state.Mine.Add(id);
-        var blob = new MonsterObject(cell.X, cell.Y, 1, variety.ComponentsOrBase, StateMachine: variety.StateMachine).Blob();
+        var blob = new MonsterObject(cell.X, cell.Y, 1, variety.ComponentsOrBase, StateMachine: variety.StateMachine)
+        {
+            Blocking = blocking,
+        }.Blob();
         await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MonsterObject.TypePath(variety.Id, level)), blob),
             $"0x2bb Ritual daemon 0x{id:x} {variety.Id.Split('/')[^1]}", wake: true, awaitBirth: false);
         return id;

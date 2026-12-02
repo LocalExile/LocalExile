@@ -1,10 +1,226 @@
 using GameServer.Core.Projectiles;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
 
 namespace GameServer.Gateway.Tests;
 
 public sealed class ProjectileReleaseRegressionTests
 {
+    [Fact]
+    public async Task Spectral_throw_approach_uses_the_equipped_variant_and_projectile_speed_modifiers()
+    {
+        var clock = new Clock();
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        var player = Prepare(fixture, 1, "Rusted Sword");
+        (int Range, int Precision)? Reach(params (string Name, int Level)[] gems)
+        {
+            var skill = fixture.Equip(gems).First();
+            var gem = Game.GemSkillEffects(player).Single(g => g.Id == skill);
+            return Game.ProjectileApproach(player, skill, gem.Effect, Game.WeaponFor(player), 0x8001);
+        }
+        Assert.Equal((45, 4), Reach(("Spectral Throw", 1)));
+        Assert.Equal((97, 4), Reach(("Spectral Throw", 1), ("Faster Projectiles Support", 1)));
+        Assert.Equal((29, 4), Reach(("Spectral Throw", 1), ("Slower Projectiles Support", 1)));
+        Assert.Equal((63, 4), Reach(("Spectral Throw of Materialising", 1)));
+        Assert.Equal(33, Reach(("Spectral Helix", 1))?.Range);
+        Assert.Equal(45, Reach(("Splitting Steel", 1))?.Range);
+        Assert.Equal(50, Reach(("Shattering Steel", 1))?.Range);
+        Assert.Equal((128, 4), Reach(("Lancing Steel", 1)));
+        Assert.Equal((70, 4), Reach(("Spectral Shield Throw", 1)));
+        Assert.Equal((80, 1), Reach(("Volcanic Fissure", 1)));
+        Assert.Equal((100, 4), Reach(("Cobra Lash", 1)));
+        Assert.Equal((120, 4), Reach(("Venom Gyre", 1)));
+        Prepare(fixture, 1, "Crude Bow");
+        Assert.Equal((120, 3), Reach(("Lightning Arrow", 1)));
+        using (GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
+        {
+            if (owner == player) values[Stat.AttackMaximumActionDistancePlus] = 7;
+            return values;
+        }))
+        {
+            Assert.Equal((127, 1), Reach(("Rain of Arrows", 1)));
+            Assert.Equal(127, Game.OrdinaryRangedApproachRange(player, Game.WeaponFor(player)));
+        }
+        int rain = Program.Skills.EffectRow("RainOfArrows");
+        player.Use(player.Layout with { Clearance = (x, _, size) => x == 100 && size == 0 });
+        Assert.Equal(1, Game.ProjectileGroundTolerance(player, rain, (100, 100)));
+        Assert.Equal(-1, Game.ProjectileGroundTolerance(player, rain, (101, 100)));
+        Assert.Equal(-1, Game.ProjectileGroundTolerance(player, Program.Skills.EffectRow("LightningArrow"), (100, 100)));
+        Prepare(fixture, 1, "Driftwood Wand");
+        Assert.Equal((120, 3), Reach(("Kinetic Blast", 1)));
+        Prepare(fixture, 1, "Rusted Sword");
+        Assert.Null(Reach(("Lightning Strike", 1)));
+        using (GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
+        {
+            if (owner == player) values[Stat.SpectralThrowDecelerationOverride] = 50;
+            return values;
+        }))
+            Assert.Equal((87, 4), Reach(("Spectral Throw of Materialising", 1)));
+        Assert.Null(Reach(("Double Strike", 1)));
+        Assert.Null(Reach(("Molten Strike", 1)));
+
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        try
+        {
+            ushort skill = fixture.Equip(("Spectral Throw", 1), ("Faster Projectiles Support", 1)).First();
+            Assert.True(await Game.CastGemSkill(player, skill, (100, 100), (197, 100), sequence: 0x8001));
+            clock.At += 1.1;
+            fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+            var flight = Assert.Single(fixture.Session.Runtime.Projectiles);
+            // 138 cells/s, decelerating at 100 cells/s²: the supported weapon reaches 95.22 cells
+            // from its muzzle in 1.38 s, placing the target inside the real outgoing sweep.
+            fixture.Session.AdvanceTo(flight.CreatedAt + ProjectileRuntime.Time(1.37));
+            Assert.Equal(0, flight.Phase);
+            Assert.InRange(flight.Position.X - flight.Use.Origin.X, 95.10, 95.23);
+            fixture.Session.AdvanceTo(flight.CreatedAt + ProjectileRuntime.Time(1.381));
+            Assert.Equal(1, flight.Phase);
+            Assert.InRange(flight.Position.X - flight.Use.Origin.X, 95.15, 95.23);
+
+            var wall = new ProjectileRuntime(new Arena(wall: true));
+            wall.Release(flight.Use with { ReturnPoint = new(100, 100) });
+            wall.AdvanceTo(ProjectileRuntime.Time(.8));
+            var blocked = Assert.Single(wall.Projectiles);
+            Assert.Equal(0, blocked.Phase);
+            Assert.InRange(blocked.Position.X, 124.49, 124.51);
+            wall.AdvanceTo(ProjectileRuntime.Time(1.45));
+            Assert.Equal(1, blocked.Phase);
+            Assert.True(blocked.Position.X < 124.49);
+        }
+        finally { Game.AreaUpdateContext.Value = previous; }
+    }
+
+    [Theory]
+    [InlineData(false, true, 24, false, false)]
+    [InlineData(true, true, 24, false, false)]
+    [InlineData(false, false, 60, false, false)]
+    [InlineData(true, false, 60, false, false)]
+    [InlineData(false, true, 24, false, true)]
+    [InlineData(true, true, 24, false, true)]
+    [InlineData(false, false, 60, true, false)]
+    [InlineData(true, false, 60, true, false)]
+    [InlineData(false, true, 60, true, true)]
+    [InlineData(true, true, 60, true, true)]
+    [InlineData(true, false, 130, false, false, true)]
+    [InlineData(true, false, 130, false, false, true, true)]
+    [InlineData(false, false, 130, false, false, true)]
+    [InlineData(false, false, 130, true, false, true)]
+    [InlineData(true, false, 130, true, false, true)]
+    [InlineData(false, true, 130, true, true, true)]
+    [InlineData(true, true, 130, true, true, true)]
+    public async Task A_projectile_attack_approaches_only_when_its_target_requires_it(
+        bool lockstep, bool objectTarget, int distance, bool inPlace, bool obstructed, bool ordinaryBow = false,
+        bool swapToWand = false)
+    {
+        var clock = new Clock();
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        var player = Prepare(fixture, clock.At, ordinaryBow ? "Crude Bow" : "Rusted Sword");
+        player.Use(player.Layout with { Sight = (x, y) => obstructed && x == 112 && y == 100 ? 3 : 5 });
+        player.Connection.LockstepClient = lockstep;
+        player.Connection.LockstepFrame = lockstep ? (clock.At, clock.At + .033) : null;
+        ushort skill = ordinaryBow ? SkillCatalog.FirstSkillId : Assert.Single(fixture.Equip(("Spectral Throw", 1)));
+        ushort flags = (ushort)(inPlace ? 0x0401 : 0x0400);
+        const ushort sequence = 0x8001;
+        var aim = (X: 100 + distance, Y: 100);
+        uint mana = player.PlayerMana;
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var shotConfirmed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var actionEnd = InstanceProtocol.ActionEnded(player.Id);
+        var previous = Game.AreaUpdateContext.Value;
+        var outgoing = Program.Outgoing;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        Program.Outgoing = (owner, bytes) =>
+        {
+            if (owner == player && bytes.Length >= 2 && bytes[0] == 1 && bytes[1] == 0xab)
+                started.TrySetResult();
+            if (owner == player && bytes.AsSpan().EndsWith(actionEnd))
+                shotConfirmed.TrySetResult();
+        };
+        try
+        {
+            Task use;
+            if (objectTarget)
+            {
+                const uint id = 0x3000;
+                var monster = new SpawnedMonster("target", new(aim.X, aim.Y, 0, size: 2), 0, 4, 10000)
+                    { ObjectId = id, NoRewards = true };
+                player.Area.Monsters[id] = monster;
+                use = Game.OnUseObject(player, new(id, skill, sequence, flags), clock.At);
+            }
+            else if (lockstep && Game.LockstepGroundAttack(player, skill, flags))
+                use = Game.StartLockstepGroundAttack(player, aim, skill, sequence, flags);
+            else
+            {
+                var packet = new LoginWriter().U16(InstanceProtocol.UseSkillAtLocationId).U32((uint)aim.X)
+                    .U32((uint)aim.Y).U16(skill).U16(sequence).U16(flags).ToArray();
+                use = Game.OnClientMessages([(InstanceProtocol.UseSkillAtLocationId, packet)], [], player);
+            }
+
+            int reach = ordinaryBow ? 119 : 44;
+            bool walks = !inPlace && (distance > reach || obstructed);
+            if (lockstep && walks)
+            {
+                await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                var approach = Assert.IsType<LockstepAttack>(player.LockstepAttack);
+                Assert.True(approach.Open);
+                Assert.Equal((reach, ordinaryBow ? 3 : 4), (approach.Reach, approach.Precision));
+                Assert.Equal(mana, player.PlayerMana);
+                Assert.Empty(fixture.Session.Runtime.Projectiles);
+                if (swapToWand)
+                {
+                    var items = Game.ItemsOf(player);
+                    Assert.NotNull(items.Add(PlayerInventories.Weapon2, 0, 0, ItemCatalog.Create(Program.Items.Find("Driftwood Wand")!)));
+                    byte[] swap = new LoginWriter().U16(InstanceProtocol.SwapWeaponsId).U8(1).ToArray();
+                    await Game.OnClientMessages([(InstanceProtocol.SwapWeaponsId, swap)], [], player);
+                    Assert.True(Game.WeaponProfileFor(player, activeSet: true).Wand);
+                }
+                for (int frame = 1; frame <= 90 && approach.Open; frame++)
+                {
+                    double at = 1 + frame * .033;
+                    clock.At = at;
+                    player.Connection.LockstepFrame = (at, at + .033);
+                    Game.StepWalkers(player, at);
+                }
+                Assert.False(approach.Open);
+            }
+            await use.WaitAsync(TimeSpan.FromSeconds(5));
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            if (!walks) Assert.Equal((100, 100), player.Walk.Destination);
+            else if (obstructed)
+            {
+                Assert.NotEqual((100, 100), player.Walk.Destination);
+                Assert.True(ClientPathfinder.InReach(player.Walk.Destination, aim, 0, 44, 2, player.Layout.Sight, 4));
+            }
+            else
+                Assert.InRange(player.Walk.Destination.X, aim.X - reach, aim.X - reach + 3);
+            if (ordinaryBow)
+            {
+                if (!lockstep || inPlace && !objectTarget)
+                    await shotConfirmed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                for (int frame = 0; frame < 40 && !fixture.Session.Runtime.Projectiles.Any(); frame++)
+                {
+                    clock.At += .033;
+                    fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+                }
+                if (swapToWand)
+                {
+                    Assert.Empty(fixture.Session.Runtime.Projectiles);
+                    return;
+                }
+                var shot = Assert.Single(fixture.Session.Runtime.Projectiles);
+                Assert.Equal(OrdinaryRangedAttack.Arrow, shot.Profile.Id);
+                Assert.True(shot.Use.Origin.X >= player.Walk.Destination.X);
+            }
+        }
+        finally
+        {
+            player.LockstepAttack?.Fails();
+            Program.Outgoing = outgoing;
+            Game.AreaUpdateContext.Value = previous;
+        }
+    }
+
     [Fact]
     public async Task Spectral_Helix_launches_one_spiral_and_converts_extra_projectiles_to_wall_bounces()
     {

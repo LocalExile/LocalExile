@@ -163,6 +163,15 @@ public sealed class NpcCatalog
             .Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value)
             .Where(s => s.Length > 0).Distinct(StringComparer.Ordinal)];
 
+        /// <summary><c>triggerer.GoToKingsmarch()</c>: the row transfers the player to the Kingsmarch hub area.</summary>
+        public bool GoToKingsmarch => Scripts.Contains("GoToKingsmarch(", StringComparison.Ordinal);
+
+        /// <summary><c>triggerer.UnlockHideout()</c>: HelenaClaim unlocks the cleared hideout template account-wide.</summary>
+        public bool UnlocksHideout => Scripts.Contains("UnlockHideout(", StringComparison.Ordinal);
+
+        /// <summary><c>triggerer.CreateHideout()</c>: Helena creates the account's personal hideout from unlocked templates.</summary>
+        public bool CreatesHideout => Scripts.Contains("CreateHideout(", StringComparison.Ordinal);
+
         /// <summary><c>StartTimer()</c> in Script2 (Act 3 Fairgraves NPCTalk 502): starts the NPC's scripted countdown timer.</summary>
         public bool StartsTimer => Script2.Contains("StartTimer(", StringComparison.Ordinal);
 
@@ -191,6 +200,8 @@ public sealed class NpcCatalog
         public bool FromRoom { get; init; }
         /// <summary>League quest flag id required for this placement to appear (e.g. EagonHideout requires 1492).</summary>
         public int? RequiredLeagueFlag { get; init; }
+        /// <summary>When true, appears in the hideout once invited via <c>InviteToHideout</c> (saved on the league stash).</summary>
+        public bool RequiresInvite { get; init; }
     }
 
     // The campaign towns are TownNpcs (their rooms' NPC lines); other towns here. Facing in radians (Positioned +0x29c).
@@ -205,11 +216,14 @@ public sealed class NpcCatalog
         // renders with Einhar's model while keeping the Menagerie's own NPCTalk rows ("The Blood Altar", row 1600).
         [StashCatalog.MenagerieHub] = [new("Metadata/NPC/League/Bestiary/EinharMenagerie", 495, 485, 290 * MathF.PI / 180,
             Model: "Metadata/NPC/League/Bestiary/Einhar.ao")],
-        // The Forbidden Sanctum (SanctumFoyer_Fellshrine): Divinia by the waypoint (126, 149), to be placed live with /npc_place.
+        // The Forbidden Sanctum (SanctumFoyer_Fellshrine): church_intro.arm's own NPC line (placement code 0 at
+        // origin (46, 46) in the 391x391 grid): (96 + 46, 87 + 46) = (142, 133) — Divinia standing by the Relic Locker
+        // (129, 130) and the Sanctum entrance archway (151, 161).
         // Kingsmarch (KalguuranSettlersLeague), the Rogue Harbour (HeistHub) and the Monastery of the Keepers
         // (ChayulaLeague) are not here: their hub rooms name their NPCs, so they are placed from their rooms' lines
         // (TownNpcs), as a campaign town's are.
-        [StashCatalog.SanctumHub] = [new("Metadata/NPC/League/Sanctum/SanctumNPCTown", 136, 158, 4.0f)],
+        [StashCatalog.SanctumHub] = [new("Metadata/NPC/League/Sanctum/SanctumNPCAirlock", 142, 133, 2 * MathF.PI - 2.27165f,
+            Model: "Metadata/NPC/League/Sanctum/Valencienne/Valencienne.ao") { FromRoom = true }],
     };
 
     sealed record RegisteredNpcOverlay(long Id, string Owner, Npc Npc, int SyntheticRow);
@@ -486,7 +500,11 @@ public sealed class NpcCatalog
     /// quest flags the character meets (rows that share one differ in them: Alva's "View Temple" in the player's own
     /// hideout, else "Sell Items"). The rows' other conditions (17-npcs.md §3) are not read, as for a picked option.</summary>
     public Talk? ShortcutOf(Npc npc, Shortcut keys, IReadOnlySet<string> flags) =>
-        keys == Shortcut.None ? null : TalksOf(npc).FirstOrDefault(t => t.Shortcut == keys && t.Available(flags));
+        ShortcutOf(npc, keys, flags, null);
+
+    public Talk? ShortcutOf(Npc npc, Shortcut keys, IReadOnlySet<string> flags, IReadOnlySet<int>? leagueFlags) =>
+        keys == Shortcut.None ? null : TalksOf(npc).FirstOrDefault(t => t.Shortcut == keys
+            && (leagueFlags is null ? t.Available(flags) : t.Available(flags, leagueFlags)));
 
     public bool HasAvailableReward(Npc npc, int offer, IReadOnlySet<string> flags)
     {
@@ -517,29 +535,78 @@ public sealed class NpcCatalog
         : snap.Rows.FirstOrDefault(r => r.Name == npc.Name && snap.Talk.Keys.Any(k => k.Npc == r.Row)) ?? npc;
 
     /// <summary>The town's NPCs, or none.</summary>
-    // Hideouts: Nessa, at the cell the user picked in the Lush Hideout (2026-10-20); the real game has no town NPCs in
-    // hideouts. Niko and Kirac (their hideout NPCs.dat rows) stand to her right and left on screen (2026-10-21): screen
-    // right is +x / -y on the grid.
+    // Hideout masters and utility NPCs: each appears once unlocked via its retail league quest flag.
     static readonly Placement[] Hideout =
     [
-        new("Metadata/NPC/Act1/Nessa", 256, 351, 4.0f),
-        new("Metadata/NPC/League/Delve/DelveMinerHideout", 263, 344, 4.0f),
+        new("Metadata/NPC/League/Delve/DelveMinerHideout", 263, 344, 4.0f) { RequiredLeagueFlag = Quests.League.DelveEncounterComplete },
         new("Metadata/NPC/Missions/Hideout/Helena", 270, 337, 4.0f),
-        new("Metadata/NPC/Epilogue/KiracHideout", 249, 358, 4.0f),
-        new("Metadata/NPC/Epilogue/LillyHideout", 235, 372, 4.0f),
-        new("Metadata/NPC/League/Bestiary/EinharHideout", 242, 365, 4.0f),
+        new("Metadata/NPC/Epilogue/KiracHideout", 249, 358, 4.0f) { RequiredLeagueFlag = Quests.League.KiracUnlocked },
+        new("Metadata/NPC/Epilogue/LillyHideout", 235, 372, 4.0f) { RequiredLeagueFlag = Quests.League.LillyHideoutUnlocked },
+        new("Metadata/NPC/League/Bestiary/EinharHideout", 242, 365, 4.0f) { RequiredLeagueFlag = Quests.League.EinharMissionComplete },
         // Last, and two steps past Helena on screen: on every hideout's floor this moves nothing placed before or after him.
-        new("Metadata/NPC/League/Kalguur/VillageFaustusHideout", 284, 323, 4.0f),
+        new("Metadata/NPC/League/Kalguur/VillageFaustusHideout", 284, 323, 4.0f) { RequiredLeagueFlag = Quests.League.VillageFaustusMet },
         // Eagon Caeserius (Secrets of the Atlas): appears once unlocked via EagonWild (LQF 1492 EagonUnlocked).
         new("Metadata/NPC/Epilogue/EagonHideout", 291, 316, 4.0f) { RequiredLeagueFlag = 1492 },
+        // Invited league & endgame NPCs (appear once invited via "Invite to Hideout"):
+        new("Metadata/NPC/League/Expedition/HagglerHideout", 256, 330, 4.0f) { RequiresInvite = true },
+        new("Metadata/NPC/League/Expedition/GamblerHideout", 249, 337, 4.0f) { RequiresInvite = true },
+        new("Metadata/NPC/League/Expedition/DealerHideout", 242, 344, 4.0f) { RequiresInvite = true },
+        new("Metadata/NPC/League/Expedition/SagaHideout", 235, 351, 4.0f) { RequiresInvite = true },
+        new("Metadata/NPC/League/Incursion/TreasureHunterHideout", 277, 330, 4.0f) { RequiresInvite = true },
+        new("Metadata/NPC/League/Betrayal/BetrayalNinjaCopHideout", 277, 344, 4.0f) { RequiresInvite = true },
+        new("Metadata/NPC/League/Blight/BlightBuilderHideout", 270, 351, 4.0f) { RequiresInvite = true },
+        new("Metadata/NPC/League/Metamorphosis/MetamorphosisNPCHideout", 263, 358, 4.0f) { RequiresInvite = true },
+        new("Metadata/NPC/League/Necropolis/GraveyardKeeperHideout", 256, 365, 4.0f) { RequiresInvite = true },
+        new("Metadata/NPC/League/Kalguur/VillageMayorHideout", 291, 330, 4.0f) { RequiresInvite = true },
     ];
+
+    /// <summary>Maps any invitable town/wild/hub NPC id to its hideout NPC id and optional native league unlock flag.</summary>
+    public static (string HideoutNpcId, int? LeagueFlag)? HideoutInviteTarget(string npcId) => npcId switch
+    {
+        "Metadata/NPC/Act2/HelenaTown" or "Metadata/NPC/Act7/Helena" or "Metadata/NPC/Epilogue/Helena"
+            => ("Metadata/NPC/Missions/Hideout/Helena", null),
+        "Metadata/NPC/Act6/Lilly" or "Metadata/NPC/Act10/Lilly" or "Metadata/NPC/Epilogue/Lilly" or "Metadata/NPC/Epilogue/Lilly2"
+            => ("Metadata/NPC/Epilogue/LillyHideout", Quests.League.LillyHideoutUnlocked),
+        "Metadata/NPC/Epilogue/Kirac"
+            => ("Metadata/NPC/Epilogue/KiracHideout", Quests.League.KiracUnlocked),
+        "Metadata/NPC/League/Bestiary/Einhar" or "Metadata/NPC/League/Bestiary/EinharMenagerie"
+            => ("Metadata/NPC/League/Bestiary/EinharHideout", Quests.League.EinharMissionComplete),
+        "Metadata/NPC/League/Delve/DelveMiner" or "Metadata/NPC/League/Delve/DelveMinerHub"
+            => ("Metadata/NPC/League/Delve/DelveMinerHideout", Quests.League.DelveEncounterComplete),
+        "Metadata/NPC/League/Incursion/TreasureHunter" or "Metadata/NPC/League/Incursion/TreasureHunterWild"
+            => ("Metadata/NPC/League/Incursion/TreasureHunterHideout", null),
+        "Metadata/NPC/League/Betrayal/BetrayalNinjaCop"
+            => ("Metadata/NPC/League/Betrayal/BetrayalNinjaCopHideout", null),
+        "Metadata/NPC/League/Blight/BlightBuilder" or "Metadata/Monsters/Masters/BlightBuilderWild"
+            => ("Metadata/NPC/League/Blight/BlightBuilderHideout", null),
+        "Metadata/NPC/League/Metamorphosis/MetamorphosisNPCHub" or "Metadata/NPC/League/Metamorphosis/MetamorphosisNPCWild"
+            => ("Metadata/NPC/League/Metamorphosis/MetamorphosisNPCHideout", null),
+        "Metadata/NPC/League/Expedition/Haggler" or "Metadata/Monsters/LeagueExpedition/NPC/ExpeditionTujen"
+            => ("Metadata/NPC/League/Expedition/HagglerHideout", null),
+        "Metadata/NPC/League/Expedition/Gambler" or "Metadata/Monsters/LeagueExpedition/NPC/ExpeditionGwennen_"
+            => ("Metadata/NPC/League/Expedition/GamblerHideout", null),
+        "Metadata/NPC/League/Expedition/Dealer" or "Metadata/Monsters/LeagueExpedition/NPC/ExpeditionRog"
+            => ("Metadata/NPC/League/Expedition/DealerHideout", null),
+        "Metadata/NPC/League/Expedition/Saga" or "Metadata/Monsters/LeagueExpedition/NPC/ExpeditionDannig"
+            => ("Metadata/NPC/League/Expedition/SagaHideout", null),
+        "Metadata/NPC/League/Necropolis/GraveyardKeeperNecropolis"
+            => ("Metadata/NPC/League/Necropolis/GraveyardKeeperHideout", null),
+        "Metadata/NPC/League/Kalguur/VillageFaustus" or "Metadata/NPC/League/Kalguur/VillageFaustusTown"
+            => ("Metadata/NPC/League/Kalguur/VillageFaustusHideout", Quests.League.VillageFaustusMet),
+        "Metadata/NPC/League/Kalguur/VillageMayorTown" or "Metadata/NPC/League/Kalguur/VillageMayor"
+            => ("Metadata/NPC/League/Kalguur/VillageMayorHideout", null),
+        "Metadata/NPC/League/Chayula/ChayulaFarmerHub"
+            => ("Metadata/NPC/League/Chayula/ChayulaFarmerHideout", null),
+        _ => null,
+    };
 
     public static IReadOnlyList<Placement> HideoutNpcs => Hideout;
 
     /// <summary>The NPCs of an area instance of <paramref name="seed"/>: a campaign town's (the notes say which room's are
     /// left out for another seed), another town's, a hideout's, or none.</summary>
-    public static IReadOnlyList<Placement> In(ushort areaHash, uint seed, List<string>? notes = null) =>
-        TownNpcs.Of(areaHash) is { } town ? town.Placements(seed, notes)
+    public static IReadOnlyList<Placement> In(ushort areaHash, uint seed, List<string>? notes = null,
+        IReadOnlyList<GameServer.Data.Terrain.Generation.PlacedArmRoom>? rooms = null) =>
+        TownNpcs.Of(areaHash) is { } town ? town.Placements(seed, notes, rooms)
         : Towns.GetValueOrDefault(areaHash) ?? (HideoutCatalog.ByArea(areaHash) is not null ? Hideout : []);
 
     /// <summary>The NPC a placement stands for, with the placement's model, height and state.</summary>

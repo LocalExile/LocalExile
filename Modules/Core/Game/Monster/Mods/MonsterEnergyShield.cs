@@ -18,6 +18,7 @@ public static partial class Game
         public uint Current;
         public double LastHitAt = double.NegativeInfinity;
         public double RechargeCarry;
+        public double RegenerationCarry;
         public bool Counted;
     }
 
@@ -47,6 +48,9 @@ public static partial class Game
         return effects.MaxEnergyShield(baseEs, maxLife);
     }
 
+    static uint InitialMonsterEnergyShield(MonsterModEffects effects, uint maxEs) =>
+        effects[Stat.StartAtZeroEnergyShield] != 0 ? 0 : maxEs;
+
     /// <summary>Initializes Energy Shield state for a newly spawned hostile monster. No-op when <paramref name="maxEs"/> is 0.</summary>
     public static void InitMonsterEnergyShield(GameArea area, SpawnedMonster m, uint maxEs)
     {
@@ -58,9 +62,9 @@ public static partial class Game
             AreaMonsterEsCounts.GetValue(area, _ => new AreaMonsterEsCounter()).Count++;
         }
         state.Max = maxEs;
-        state.Current = maxEs;
+        state.Current = InitialMonsterEnergyShield(m.Effects, maxEs);
         state.LastHitAt = double.NegativeInfinity;
-        state.RechargeCarry = 0;
+        state.RechargeCarry = state.RegenerationCarry = 0;
     }
 
     /// <summary>Updates a monster's maximum Energy Shield dynamically (e.g., entering/leaving an allied Discipline aura)
@@ -143,37 +147,51 @@ public static partial class Game
     public static int ApplyMonsterDotEnergyShieldLocked(GameArea area, SpawnedMonster m, int damage, bool chaos, double now) =>
         AbsorbMonsterEnergyShieldLocked(area, m, damage, chaos ? damage : 0, now);
 
-    /// <summary>Advances Energy Shield recharge for one living monster in <see cref="MonsterRegeneration"/>. Starts
-    /// recharging after 4 s out of hit (shortened by <c>energy_shield_delay_-%</c>) at 20%/s (scaled by
-    /// <c>energy_shield_recharge_rate_+%</c>).</summary>
+    /// <summary>Advances a living monster's Energy Shield recharge and converted life regeneration.
+    /// Recharge starts after its post-hit delay. Converted regeneration runs during that delay.</summary>
     public static void StepMonsterEnergyShieldLocked(GameArea area, uint id, SpawnedMonster m, double seconds, double now)
     {
         if (!HasAreaMonsterEs(area) || seconds <= 0 || m.Dead || m.EntranceGrace || m.OnNonLethalZero is not null || m.Life == 0) return;
         if (!MonsterEsStates.TryGetValue(m, out var state) || state.Max == 0 || state.Current >= state.Max) return;
-        double delay = MonsterEsBaseRechargeDelaySeconds / Math.Max(0.01, 1 + m.Effects[Stat.EnergyShieldDelayMinusPct] / 100.0);
-        if (now < state.LastHitAt + delay) return;
-        double rechargeSeconds = Math.Min(seconds, now - (state.LastHitAt + delay));
-        if (rechargeSeconds <= 0) return;
-        double rate = state.Max * MonsterEsBaseRechargeRatePerSecond
-            * Math.Max(0, 1 + m.Effects[Stat.EnergyShieldRechargeRatePlusPct] / 100.0);
-        if (rate <= 0) return;
-        double total = state.RechargeCarry + rate * rechargeSeconds;
-        uint whole = (uint)Math.Truncate(total);
-        state.RechargeCarry = total - whole;
+        var effects = m.Effects;
+        double delay = MonsterEsBaseRechargeDelaySeconds / Math.Max(0.01, 1 + effects[Stat.EnergyShieldDelayMinusPct] / 100.0);
+        double from = now - seconds;
+        double rechargeStart = Math.Max(from, state.LastHitAt + delay);
+        double rechargeSeconds = rechargeStart < now ? now - rechargeStart - EnervationOverlap(m, rechargeStart, now) : 0;
+        double rechargeRate = state.Max * MonsterEsBaseRechargeRatePerSecond
+            * Math.Max(0, 1 + effects[Stat.EnergyShieldRechargeRatePlusPct] / 100.0);
+        double recharge = state.RechargeCarry + rechargeRate * rechargeSeconds;
+        double regeneration = 0;
+        int Get(uint key) => effects[key];
+        if (PanelStats.ZealotsOath(Get))
+        {
+            double perMinute = PanelStats.LifeRegeneration(Get, m.MaxLife, state.Max).EnergyShield;
+            if (perMinute > 0)
+                regeneration = state.RegenerationCarry + perMinute * (seconds - EnervationOverlap(m, from, now)) / 60d;
+        }
+
+        double rechargeWhole = Math.Truncate(recharge), regenerationWhole = Math.Truncate(regeneration);
+        state.RechargeCarry = recharge - rechargeWhole;
+        state.RegenerationCarry = regeneration - regenerationWhole;
+        uint whole = (uint)Math.Min(state.Max - state.Current, rechargeWhole + regenerationWhole);
         if (whole == 0) return;
-        state.Current = (uint)Math.Min(state.Max, (long)state.Current + whole);
-        if (state.Current >= state.Max) state.RechargeCarry = 0;
+        state.Current += whole;
+        if (state.Current == state.Max)
+            state.RechargeCarry = state.RegenerationCarry = 0;
         area.Life.Set(id, AreaLife.EnergyShieldPool, state.Current);
     }
 
     /// <summary>Restores a living monster's Energy Shield pool to maximum (if it has one) and publishes the update.</summary>
-    public static void RefillMonsterEnergyShieldLocked(GameArea area, uint id, SpawnedMonster m)
+    public static void RefillMonsterEnergyShieldLocked(GameArea area, uint id, SpawnedMonster m) =>
+        RestoreMonsterEnergyShieldLocked(area, id, m, 100);
+
+    public static void RestoreMonsterEnergyShieldLocked(GameArea area, uint id, SpawnedMonster m, int percent)
     {
-        if (!MonsterEsStates.TryGetValue(m, out var state) || state.Max == 0) return;
-        state.RechargeCarry = 0;
-        if (state.Current == state.Max) return;
-        state.Current = state.Max;
-        area.Life.Set(id, AreaLife.EnergyShieldPool, state.Current);
+        if (!MonsterEsStates.TryGetValue(m, out var state) || state.Max == 0 || percent <= 0) return;
+        uint before = state.Current;
+        state.Current = (uint)Math.Min(state.Max, state.Current + (long)state.Max * Math.Min(percent, 100) / 100);
+        if (state.Current == state.Max) state.RechargeCarry = state.RegenerationCarry = 0;
+        if (state.Current != before) area.Life.Set(id, AreaLife.EnergyShieldPool, state.Current);
     }
 
     /// <summary>Clears Energy Shield state and per-area counter on death so the client ES bar zeroes cleanly.</summary>
@@ -185,7 +203,7 @@ public static partial class Game
             state.Counted = false;
             if (AreaMonsterEsCounts.TryGetValue(area, out var c) && c.Count > 0) c.Count--;
         }
-        state.RechargeCarry = 0;
+        state.RechargeCarry = state.RegenerationCarry = 0;
         if (state.Current == 0) return;
         state.Current = 0;
         if (m.ObjectId != 0) area.Life.Set(m.ObjectId, AreaLife.EnergyShieldPool, 0);
@@ -193,11 +211,23 @@ public static partial class Game
 
     /// <summary>Unified monster death cleanup for ES, Temporal proximity shield counters, and charge buffs across
     /// hit, default melee, and damage-over-time kills.</summary>
-    public static void CleanupDeadMonsterLocked(GameArea area, uint id, SpawnedMonster m)
+    public static void CleanupDeadMonsterLocked(GameArea area, uint id, SpawnedMonster m, Player? reapHitOwner = null,
+        double? reapDamageEnd = null)
     {
+        SettleReapMarksOnDeathLocked(area, m, reapHitOwner, reapDamageEnd);
+        MaimDotTaken.Remove(m);
         ClearMonsterEnergyShieldLocked(area, m);
+        ClearMonsterWardLocked(area, id, m);
         ClearMonsterAuraCarrier(area, m);
         ClearMonsterChargesLocked(area, id, m);
         ClearSomaticShellLocked(m);
+        if (id == 0 || m.CorpseConsumed || m.Effects[Stat.BaseMonsterWillBeDeletedOnDeath] == 0) return;
+        // Exclude the body immediately from corpse selection, then remove its object after the lethal frame.
+        m.CorpseConsumed = true;
+        area.Defer(world =>
+        {
+            if (ReferenceEquals(world.Monsters.GetValueOrDefault(id), m) && m.Dead && m.Life == 0)
+                world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
+        });
     }
 }

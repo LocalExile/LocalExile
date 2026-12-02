@@ -20,6 +20,7 @@ public sealed record ProjectileActor(ProjectileActorKey Key, int Team, Func<long
     /// <summary>The actor's Positioned size in cells (a monster's ObjectSize − 1), for <see cref="ProjectileProfile.ContactCells"/>;
     /// −1 is no footprint, which the client never contacts.</summary>
     public int Size { get; init; }
+    public bool CanBeChainTarget { get; init; } = true;
 }
 public readonly record struct TerrainContact(double Fraction, ProjectileVector Normal)
 {
@@ -100,6 +101,7 @@ public sealed record ProjectileSplitFormRecipe(double SpeedMultiplier, int Pierc
 {
     public string? Metadata { get; init; }
     public bool PreservePierce { get; init; }
+    public bool HidePredictedVisual { get; init; }
     public int? ContactCells { get; init; }
     public ProjectileAreaRecipe? EndArea { get; init; }
 }
@@ -223,7 +225,8 @@ public sealed record ProjectileProfile(string Id)
     public bool DirectDamage { get; init; } = true;
     public int Pierce { get; init; }
     public int Fork { get; init; }
-    public double ForkAngleRadians { get; init; } = Math.PI / 6;
+    /// <summary>Half of the client's fork fan: two children at center -/+ 45 degrees (Agents/docs/re/projectiles/continuation-and-memory.md §8).</summary>
+    public double ForkAngleRadians { get; init; } = Math.PI / 4;
     public bool PierceAllAfterFork { get; init; }
     /// <summary>"X% chance for an additional Projectile when Forking" (Greater Fork): the extra child flies straight
     /// ahead between the fork's two.</summary>
@@ -334,6 +337,7 @@ public sealed record ProjectileUse(ProjectileProfile Profile, ProjectileActorKey
     public Func<ProjectileActorKey, long, int>? TargetSplit { get; init; }
     /// <summary>The current recipient grants a pierce without using a point of the projectile's own pierce budget.</summary>
     public Func<ProjectileActorKey, bool>? TargetPierce { get; init; }
+    public bool IgnoreForceWall { get; init; }
     public object? Payload { get; init; }
     /// <summary>Optional initial-projectile snapshots; continuation children inherit their parent's selected payload.</summary>
     public IReadOnlyList<object?>? ProjectilePayloads { get; init; }
@@ -393,8 +397,10 @@ public sealed class ProjectileEntity
     public int Form { get; internal set; }
     public int GroundBounces { get; internal set; }
     public int ChainsRemaining => Chain;
+    public int PiercesRemaining => Pierce;
     public int CompletedChains { get; internal set; }
     public int EnemiesPierced { get; internal set; }
+    public int SuccessfulHits { get; internal set; }
     public double DamageMultiplier { get; internal set; } = 1;
     internal int Pierce, Fork, Chain, Split, TerrainBounces;
     internal bool HasSplit;
@@ -418,6 +424,9 @@ public sealed class ProjectileEntity
     public Random ReactionRandomSource { get; }
     internal readonly HashSet<ProjectileActorKey> Contacts = [];
     internal readonly HashSet<long> Interactions = [];
+    internal bool ContactedForceWall;
+    /// <summary>Host state acquired from an augmenting surface and carried by the continuing flight.</summary>
+    public object? Augmentation { get; set; }
     // The first actor this flight meets (its place in the step's actors, -1 for none, and when), as last worked out
     // (ProjectileRuntime.NextContact), with the runtime's contactEpoch and the flight's path then: kept while both stand.
     internal long ContactEpoch = -1, ContactAt, ContactEnd;

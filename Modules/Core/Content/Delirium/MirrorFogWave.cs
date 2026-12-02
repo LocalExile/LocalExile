@@ -13,7 +13,7 @@ public readonly record struct MirrorFogWave(float InitialSpeed, float TravelSpee
         return new(F("__col14"), F("__col1"), F("__col13"),
             F("__col3") + stats.GetValueOrDefault(Stat.MapAfflictionSecondaryWaveDelayMsPlus) / 1000f, F("__col2"),
             F("__col4") * (1 + stats.GetValueOrDefault(Stat.MapAfflictionSecondaryWaveAccelerationPlusPct) / 100f),
-            stats.GetValueOrDefault(Stat.MapDeliriumFogNeverDissipates) > 0);
+            stats.GetValueOrDefault(Stat.MapDeliriumFogNeverDissipates) > 0 || DeliriumMirrorEncounter.IsDeliriousMapStats(stats));
     }
 
     public float OuterRadius(float elapsed)

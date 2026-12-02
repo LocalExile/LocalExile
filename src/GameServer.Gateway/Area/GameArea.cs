@@ -12,6 +12,8 @@ public sealed class GameArea(ulong seed)
 {
     /// <summary>The area's seed: the first player's (an area made before anyone came takes theirs then).</summary>
     public ulong Seed { get; internal set; } = seed;
+    /// <summary>The league this area instance belongs to (set when the area is created for its first player).</summary>
+    public LeagueRuntime? League { get; internal set; }
     public readonly Entities Entities = new();
     public readonly AreaEvents Events = new();
     public readonly AreaSystems Systems = new();
@@ -226,6 +228,9 @@ public sealed class GameArea(ulong seed)
             LastStepMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         }
     }
+
+    /// <summary>The area whose frame this thread is currently running, or null outside an area frame.</summary>
+    public static GameArea? Current => stepping;
 
     /// <summary>Whether this thread runs this area's frame now.</summary>
     public bool Owned => ReferenceEquals(stepping, this);

@@ -74,14 +74,24 @@ public static partial class Game
     public static void UnhingedHitRecoveryLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
     {
         if (player.PlayerLife == 0) return;
-        var state = UnhingedAt(player, now);
-        if (!state.Exists || state.Enabled) return;
         int Get(uint key) => stats.GetValueOrDefault(key);
-        int percent = Get(SaneHitRecovery);
+        var state = UnhingedAt(player, now);
+        if (state.Exists && !state.Enabled)
+            BeginOneSecondHitRecovery(player, state.HitRecovery, now, Get(SaneHitRecovery), Get);
+        BeginOneSecondHitRecovery(player, player.HitRegenRecovery, now,
+            Get(Stat.VirtualRegeneratePctLifeOver1SecondWhenHit), Get);
+    }
+
+    static void BeginOneSecondHitRecovery(Player player, TimedLifeRecovery recovery, double now, int percent, Func<uint, int> get)
+    {
         if (percent <= 0) return;
-        double perSecond = player.PlayerMaxLife * (double)percent / 100
-            * PanelStats.LifeRegenerationMultiplier(Get);
-        if (perSecond > 0) state.HitRecovery.Begin(now, 1, perSecond);
+        bool oath = PanelStats.ZealotsOath(get);
+        uint pool = oath ? player.Pools.EnergyShield : player.PlayerMaxLife;
+        double multiplier = oath
+            ? (PanelStats.LifeRegenerationBlocked(get) || !EnergyShield.ConversionAllowed(get) ? 0 : EnergyShield.RegenerationMultiplier(get))
+            : PanelStats.LifeRegenerationMultiplier(get);
+        double perSecond = pool * (double)percent / 100 * multiplier;
+        if (perSecond > 0) recovery.Begin(now, 1, perSecond);
     }
 
     public static bool UnhingedCorpseDestruction(Player player)
@@ -149,6 +159,28 @@ public static partial class Game
         return !m.Ailments.Shattered;
     }
 
+    /// <summary>The gore burst a corpse destroyed on hit kill leaves where it was, for as long as Deathrattle's corpse
+    /// explosion shows the same art (<see cref="CorpseExplosionAo"/>): without it the monster only vanished.</summary>
+    public static async Task SendDestroyedCorpseArt(Player player, (int X, int Y) at)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
+        uint effect = player.TakeObjectId();
+        if (!await SendWorldCreate(player, effect, () => InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                new EffectObject(at.X, at.Y, CorpseExplosionAo).Blob()),
+                $"0x02bb create effect 0x{effect:x} {CorpseExplosionAo} at ({at.X}, {at.Y}) (corpse destroyed on hit kill)",
+                wake: true, awaitBirth: false))
+            return;
+        var area = player.Area;
+        SendAfter(player, CorpseExplosionArtMs / 1000.0, async () =>
+        {
+            if (!CurrentGameWork) return;
+            if (!player.Closed && !player.LeavingArea) { await SendWorldRemoval(player, effect, null); return; }
+            var remove = InstanceProtocol.RemoveObject(effect);
+            if (area.Owned) area.Delta.RemoveSharedObject(effect, remove);
+            else area.Objects.RecordDirect(effect, remove, AreaDelta.Kind.Remove, player);
+        });
+    }
+
     public static Task PublishUnhingedCorpseDestruction(Player player, uint id, SpawnedMonster m, bool committed)
     {
         if (!committed) return Task.CompletedTask;
@@ -167,15 +199,21 @@ public static partial class Game
         bool toggled = false;
         await SendWorldRecord(player, player.Id, [], "0x01c1 player buff unhinged toggled", atGate: () =>
         {
+            using var mutation = ProjectileMutation(player, advance: false);
             if (!current()) return null;
             var actor = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);
             if (actor.Effect != effect || SkillEffectId(player, skillId) != UnhingeEffect) return null;
             double now = ResourceEffectsTime(player);
             var state = UnhingedAt(player, now);
             if (!state.Exists || state.Source is not { } source || IsInactive(player, source.Host)) return null;
-            bool enabled = state.Toggle();
+            bool activated = state.Toggle();
             toggled = true;
-            if (enabled) player.Area.Buffs.Set(player.Id, new(UnhingedBuffRow, player.Id));
+            if (activated)
+            {
+                player.Area.Buffs.Set(player.Id, new(UnhingedBuffRow, player.Id));
+                PhaseRunOnSkillUse(player, skillId);
+                WitheringStepOnSkillUse(player, skillId);
+            }
             else player.Area.Buffs.Clear(player.Id, UnhingedBuffRow, player.Id);
             return [];
         });

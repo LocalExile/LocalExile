@@ -9,7 +9,7 @@
 /// LifeCost MORE × the BloodCharge multiplier). The maximum is Character.ot's <c>maximum_blood_scythe_charges</c> 5
 /// (PoB Misc.lua characterConstants) plus the Reap enchantment's stat; BuffDefinitions 1822 <c>blood_scythe_charge</c>
 /// (<c>CancelOnDeath</c>, <c>ShowCount</c>) shows them. No game table gives them a duration and PoB has none: they
-/// stay until a kill, death or logout takes them. Vaal Reap's temporary maximum is not modelled.
+/// stay until a kill, death or logout takes them. Vaal Reap adds a separate temporary capacity bonus.
 /// </summary>
 public static class BloodCharges
 {

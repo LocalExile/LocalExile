@@ -110,6 +110,19 @@ public sealed class ItemRolls
         return result;
     }
 
+    public ItemMod? RollCorruptedImplicit(ItemCatalog.BaseType type, int itemLevel, Random random, int? domainOverride = null)
+    {
+        var pool = CorruptedImplicitPool(type, itemLevel, domainOverride);
+        if (pool.Count == 0) return null;
+        long pick = random.NextInt64(pool.Sum(entry => (long)entry.Weight));
+        foreach (var (mod, weight) in pool)
+        {
+            if (pick < weight) return mod.Roll(ModSection.Implicit, random);
+            pick -= weight;
+        }
+        return null;
+    }
+
     /// <summary>The affixes that can roll on this base at this item level. Influence mods are ordinary affixes behind a
     /// tag per item class (InfluenceTags.dat: boots_shaper, ring_eyrie …), so an influence opens them.</summary>
     public IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> Pool(ItemCatalog.BaseType t, int itemLevel,
@@ -118,19 +131,25 @@ public sealed class ItemRolls
     /// <summary>The same with a tag the item itself has beyond its base's: a cluster jewel's theme, behind which its
     /// notables are. Its own overload: mods built against the three-parameter one keep working.</summary>
     public IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> Pool(ItemCatalog.BaseType t, int itemLevel,
-        ItemInfluence influences, string? tag)
+        ItemInfluence influences, string? tag) =>
+        PoolWithTags(t, itemLevel, influences, tag is { Length: > 0 } ? [tag] : []);
+
+    /// <summary>The pool with extra item tags; the cache key joins them in order, so equal sets share a pool.</summary>
+    IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> PoolWithTags(ItemCatalog.BaseType t, int itemLevel,
+        ItemInfluence influences, IReadOnlyCollection<string> extra)
     {
         var tables = CurrentTables();
-        return tables.Pools.GetOrAdd((t.Row, itemLevel, influences, tag), _ =>
+        string? key = extra.Count == 0 ? null : string.Join('\n', extra.Distinct().Order(StringComparer.Ordinal));
+        return tables.Pools.GetOrAdd((t.Row, itemLevel, influences, key), _ =>
         {
             if (!tables.AffixesByDomain.TryGetValue(t.ModDomain, out var domainMods)) return [];
             var tags = TagsWith(t, influences);
-            if (tag is { Length: > 0 }) tags = new HashSet<string>(tags) { tag };
+            if (extra.Count > 0) tags = new HashSet<string>(tags.Concat(extra));
             var result = new List<(ModCatalog.Mod, int)>();
             for (int i = 0; i < domainMods.Length; i++)
             {
                 var m = domainMods[i];
-                if (m.Level > itemLevel) continue;
+                if (m.Level > itemLevel || itemLevel > m.MaxLevel) continue;
                 int weight = m.WeightFor(tags);
                 if (weight > 0) result.Add((m, weight));
             }
@@ -140,7 +159,20 @@ public sealed class ItemRolls
 
     /// <summary>The affixes that can roll on this item.</summary>
     public IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> Pool(ItemCatalog.BaseType t, Item item) =>
-        Pool(t, item.ItemLevel, item.Influences, ClusterJewels.ThemeOf(t, item)?.Tag);
+        ItemPool(t, item, item.ItemLevel);
+
+    /// <summary>The item's pool at a mod level cap (a currency's maximum mod level).</summary>
+    IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> ItemPool(ItemCatalog.BaseType t, Item item, int itemLevel)
+    {
+        var extra = new List<string>();
+        var affixTag = ClusterJewels.ThemeOf(t, item)?.Tag ?? Program.GameLogicOrNull?.ItemAffixTag(item, catalog.Mods);
+        if (!string.IsNullOrEmpty(affixTag)) extra.Add(affixTag);
+        // An implicit's TagsKeys are item tags: the Originator's MapZanaInfluenced makes a map uber_tier_map.
+        foreach (var mod in item.Mods)
+            if (mod.Section != ModSection.Explicit && catalog.Mods.ByHash(mod.Hash) is { AddedTags.Count: > 0 } row)
+                extra.AddRange(row.AddedTags);
+        return PoolWithTags(t, itemLevel, item.Influences, extra);
+    }
 
     /// <summary>A base's spawn tags with those its influences open.</summary>
     public IReadOnlySet<string> TagsWith(ItemCatalog.BaseType t, ItemInfluence influences)
@@ -156,6 +188,9 @@ public sealed class ItemRolls
     /// <summary>Whether the item accepts affix changes (<see cref="TryModifiable"/>).</summary>
     public bool Modifiable(Item item) => TryModifiable(item, out _);
 
+    /// <summary>A base the client marks Unmodifiable (BaseItemTypes.Unmodifiable: Valdo Maps, …): no currency changes it.</summary>
+    bool Unmodifiable(Item item) => catalog.ByHash(item.TypeHash) is { Unmodifiable: true };
+
     /// <summary>The item and its base accept affix changes: the item is not corrupted or mirrored, has Mods, and its
     /// base is known, serializable, has Mods and is not unmodifiable.</summary>
     bool TryModifiable(Item item, out ItemCatalog.BaseType type)
@@ -168,13 +203,13 @@ public sealed class ItemRolls
         return true;
     }
 
-    /// <summary>Hinekora's Lock: a modifiable rare item that is not already foreseeing enters the state with a
-    /// non-zero seed. Normal, magic, gem, corrupted, mirrored and unmodifiable items are refused (the item text says
-    /// "left click a rare item"; gems have no Mods component and the rest fail <see cref="TryModifiable"/>). The
-    /// original is unchanged on refusal.</summary>
+    /// <summary>Hinekora's Lock: a modifiable item of any rarity (uniques included) that is not already foreseeing
+    /// enters the state with a non-zero seed. The client's CurrencyItems text says "left click an item", with no
+    /// rarity limit. Gem, corrupted, mirrored and unmodifiable items are refused (gems have no Mods component and the
+    /// rest fail <see cref="TryModifiable"/>). The original is unchanged on refusal.</summary>
     public Item? ApplyLock(Item item, Random random)
     {
-        if (item.Foreseeing || item.Rarity != ItemRarity.Rare || !TryModifiable(item, out _)) return null;
+        if (item.Foreseeing || !TryModifiable(item, out _)) return null;
         uint seed = (uint)random.NextInt64(1, (long)uint.MaxValue + 1);
         return item with { Foreseeing = true, ForeseeSeed = seed };
     }
@@ -203,6 +238,11 @@ public sealed class ItemRolls
     public Item? Augment(Item item, Random random) =>
         item.Rarity == ItemRarity.Magic && TryModifiable(item, out _) ? AddAffix(item, 1, random) : null;
 
+    /// <summary>Foulborn Orb of Augmentation (<c>mutated_add_mod_to_magic</c>): augments a magic item with a new random
+    /// modifier with higher-level modifiers being more likely (weight × (1 + level / 20)).</summary>
+    public Item? FoulbornAugment(Item item, Random random) =>
+        item.Rarity == ItemRarity.Magic && TryModifiable(item, out _) ? AddAffixCore(item, (1, 1), random, respectMetamods: true, requiredTag: null, favorHigherTiers: true) : null;
+
     static bool IsMagicOnly(Item item) => item.Components.Contains("Flask") || item.Components.Contains("Tincture");
 
     /// <summary>Regal Orb's validated magic-to-rare upgrade: the magic affixes stay, one more comes from the rare
@@ -212,6 +252,16 @@ public sealed class ItemRolls
         if (item.Rarity != ItemRarity.Magic || IsMagicOnly(item) || !TryModifiable(item, out var type))
             return null;
         return AddAffix(item, MaxAffixesPerSide(type, item), random) is not { } added ? null
+            : added with { Rarity = ItemRarity.Rare, Identified = true, NameWords = RareName(type, random) };
+    }
+
+    /// <summary>Foulborn Regal Orb (<c>mutated_upgrade_magic_to_rare</c>): upgrades a magic item to rare while favoring
+    /// higher-level modifiers (weight × (1 + level / 20)).</summary>
+    public Item? FoulbornRegal(Item item, Random random)
+    {
+        if (item.Rarity != ItemRarity.Magic || IsMagicOnly(item) || !TryModifiable(item, out var type))
+            return null;
+        return AddAffixCore(item, MaxAffixesPerSide(type, item), random, respectMetamods: true, requiredTag: null, favorHigherTiers: true) is not { } added ? null
             : added with { Rarity = ItemRarity.Rare, Identified = true, NameWords = RareName(type, random) };
     }
 
@@ -241,6 +291,15 @@ public sealed class ItemRolls
         if (item.Rarity != ItemRarity.Rare || IsMagicOnly(item) || !TryModifiable(item, out var type))
             return null;
         return AddAffix(item, MaxAffixesPerSide(type, item), random);
+    }
+
+    /// <summary>Foulborn Exalted Orb (<c>mutated_add_mod_to_rare</c>): augments a rare item with a new random modifier
+    /// while favoring higher-level modifiers (weight × (1 + level / 20)).</summary>
+    public Item? FoulbornExalted(Item item, Random random)
+    {
+        if (item.Rarity != ItemRarity.Rare || IsMagicOnly(item) || !TryModifiable(item, out var type))
+            return null;
+        return AddAffixCore(item, MaxAffixesPerSide(type, item), random, respectMetamods: true, requiredTag: null, favorHigherTiers: true);
     }
 
     /// <summary>Chaos Orb's validated rare reroll: every unprotected explicit affix is replaced by 4-6 new weighted
@@ -429,13 +488,13 @@ public sealed class ItemRolls
         return item with { Mods = kept };
     }
 
-    /// <summary>Orb of Chance, the documented LocalExile rule: a modifiable normal weapon or armour piece becomes
-    /// rare (30%, 4-6 affixes and a rare name) or magic (2-4 affixes, at most two of each side). Refused targets
-    /// return null before rolling or spending, including missing/empty pools.</summary>
+    /// <summary>Orb of Chance, the documented LocalExile rule: a modifiable normal non-magic-only item (weapon, armour,
+    /// jewellery, jewel, map, etc. — excluding flasks and tinctures) becomes rare (30%, 4-6 affixes and a rare name) or
+    /// magic (2-4 affixes, at most two of each side). Refused targets return null before rolling or spending, including
+    /// missing/empty pools.</summary>
     public Item? Chance(Item item, Random random)
     {
-        if (item.Rarity != ItemRarity.Normal ||
-            !(item.Components.Contains("Weapon") || item.Components.Contains("Armour")) ||
+        if (item.Rarity != ItemRarity.Normal || IsMagicOnly(item) ||
             !TryModifiable(item, out var type) || Pool(type, item).Count == 0) return null;
         return (random.Next(100) < 30 ? Roll(item, ItemRarity.Rare, random)
             : Roll(item, ItemRarity.Magic, random, (random.Next(2, 5), 2))) with { Identified = true };
@@ -541,7 +600,7 @@ public sealed class ItemRolls
     /// <summary>A Harvest reforge that must include one modifier with this Tags.dat tag (fire, life, attack �?�). Null when
     /// the base has no room for one at this item level.</summary>
     public Item? RollRequiredTag(Item item, ItemRarity rarity, Random rng, string tag) =>
-        rarity == ItemRarity.Rare ? RollCore(item, rarity, rng, null, null, null, false, tag, null) : null;
+        rarity == ItemRarity.Rare ? RollCore(item, rarity, rng, null, null, null, true, tag, null) : null;
 
     /// <summary>A Harvest "more/less likely to receive the same modifier types" reforge. <paramref name="percent"/> is the
     /// client parameter (900 = ten times the chance of a tag the item already has, -90 = a tenth); a local, documented
@@ -578,7 +637,7 @@ public sealed class ItemRolls
                 ? t.Class == "AnimalCharm" ? (1, 1, 1) : (rng.Next(1, 3), 1, 1)
                 : RarePlan(t, item, rng);
         var generation = new MetacraftRules(item with { Mods = kept }, catalog.Mods);
-        var pool = Pool(t, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel), item.Influences, ClusterJewels.ThemeOf(t, item)?.Tag)
+        var pool = ItemPool(t, item, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel))
             .Where(p => (!respectMetamods || generation.Allows(p.Mod)) && (allow is null || allow(p.Mod))).ToList();
         var chosen = kept.Where(m => m.Section == ModSection.Explicit).Select(m => catalog.Mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>().ToList();
         int keptCount = chosen.Count;
@@ -594,7 +653,7 @@ public sealed class ItemRolls
         }
         // The affinity recipes weight the rest of the pool by whether it shares a tag with the item's current affixes.
         var affinityTags = affinityPercent is null ? null
-            : kept.Where(m => m.Section == ModSection.Explicit).Select(m => catalog.Mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>()
+            : item.Mods.Where(m => m.Section == ModSection.Explicit).Select(m => catalog.Mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>()
                 .SelectMany(m => m.Tags).ToHashSet();
         while (chosen.Count < count)
         {
@@ -614,7 +673,7 @@ public sealed class ItemRolls
     /// change the mod, and the client reorders the tooltip by mod). Null when the item has no explicit mods.</summary>
     public Item? Reforge(Item item, Random rng, UniqueCatalog.StatRoll? own = null)
     {
-        if (item.Vestigial) return null;
+        if (item.Vestigial || Unmodifiable(item)) return null;
         var rules = new MetacraftRules(item, catalog.Mods);
         bool Mutable(int i) => item.Mods[i].Section == ModSection.Explicit && !rules.Protected(i) && catalog.Mods.ByHash(item.Mods[i].Hash) is not null;
         if (!Enumerable.Range(0, item.Mods.Count).Any(Mutable)) return null;
@@ -629,7 +688,7 @@ public sealed class ItemRolls
 
     public Item? Scour(Item item)
     {
-        if (item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare)) return null;
+        if (item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare) || Unmodifiable(item)) return null;
         var rules = new MetacraftRules(item, catalog.Mods);
         var kept = item.Mods.Where((m, i) => m.Section != ModSection.Explicit || rules.Protected(i)).ToArray();
         int count = kept.Count(m => m.Section == ModSection.Explicit);
@@ -695,10 +754,17 @@ public sealed class ItemRolls
             !have.Any(h => h.Families.Intersect(p.Mod.Families).Any()) && (requiredTag is null || p.Mod.Tags.Contains(requiredTag)))];
     }
 
-    Item? AddAffixCore(Item item, (int Prefix, int Suffix) max, Random rng, bool respectMetamods, string? requiredTag)
+    /// <summary>The Foulborn orbs' "higher level modifiers being more likely" (their CurrencyItems text): each eligible
+    /// affix weighs <c>weight × (1 + Mods.Level / 20)</c>, the rule Deepwater's vat used, so low tiers can still roll.</summary>
+    static IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> FavorHigherTiers(IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool) =>
+        [.. pool.Select(p => (p.Mod, Math.Max(1, p.Weight * (1 + p.Mod.Level / 20))))];
+
+    Item? AddAffixCore(Item item, (int Prefix, int Suffix) max, Random rng, bool respectMetamods, string? requiredTag,
+        bool favorHigherTiers = false)
     {
         var allowed = AffixesToAdd(item, max, respectMetamods, requiredTag);
         if (allowed.Count == 0) return null;
+        if (favorHigherTiers) allowed = FavorHigherTiers(allowed);
         var added = Pick(allowed, rng);
         // Prefixes before suffixes, as Roll orders them.
         var mods = item.Mods.ToList();

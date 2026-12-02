@@ -121,12 +121,13 @@ public static partial class Game
 
             void Land(uint victim, int remaining, (int X, int Y) from)
             {
-                var at = player.Area.Monsters[victim].Walk.Position(now);
+                if (!player.Area.Monsters.TryGetValue(victim, out var target) || target.Dead || target.Life == 0) return;
+                var at = target.Walk.Position(now);
                 double chainMore = Math.Max(0, 1 + remaining * (Get(Stat.ArcDamagePlusPctFinalForEachRemainingChain) / 100d));
                 var task = AreaSkillHitForUse(null, player, gem.Id, gem, from, at, immediate: true, sequence: sequence,
                     repeat: repeat, radiusOverride: 1, damageMore: damageMore, criticalRoll: critical, sacrifice: sacrifice,
                     triggeredCurrent: Current, scheduledSession: session, targetFilter: (id, _) => id == victim,
-                    hitAndAilmentMore: hitAndAilmentMore * chainMore);
+                    hitAndAilmentMore: hitAndAilmentMore * chainMore, decayMore: chainMore);
                 if (!task.IsCompleted) throw new InvalidOperationException("Scheduled Arc hit must not yield.");
                 task.GetAwaiter().GetResult();
             }
@@ -172,27 +173,33 @@ public static partial class Game
         int Get(uint name) => GolemStat(stats, name);
         var inputs = SupportedHitInputsFor(player, skillId, area: false, totem: totem);
         if (inputs is null) return;
-        var hit = new SkillDamageContext(SkillHitKind.Spell, caster).Hit(SupportedHitFrom(inputs, suppress: false));
+        var damageContext = new SkillDamageContext(SkillHitKind.Spell, caster);
+        var hit = damageContext.Hit(SupportedHitFrom(inputs, suppress: false));
         var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
         var penetration = Penetration.Of(caster, Stats, false, skill.Stats);
         var resistance = HitResistMods(caster, skill.Stats);
-        var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: true);
+        var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: true,
+            elementalSkill: IsElementalSkill(player, skill.Effect));
         int range = Get(Stat.ArcChainDistance);
         int chains = Math.Max(0, Get(Stat.NumberOfChains));
         string? effect = SkillsFor(player).EffectId(skill.Effect);
-        int extraRolls = ArcExtraRolls(player, effect, caster);
+        int extraRolls = hitRolls.WithSkillLuck(ArcExtraRolls(player, effect, caster)).DamageExtraRolls;
         void Land(uint id, int remaining, (int X, int Y) from)
         {
             if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0) return;
-            if (m.Invulnerable || MonsterBlocks(m, AreaRng(player), spell: true)) return;
+            if (m.Invulnerable || MonsterBlocks(m, AreaRng(player), spell: true, now, skill.Stats)) return;
             double more = damageMore * Math.Max(0, 1 + remaining * (Get(Stat.ArcDamagePlusPctFinalForEachRemainingChain) / 100d));
+            var addedPhysical = PoachersAddedPhysical(m, now);
+            var contactHit = addedPhysical.IsZero ? hit : damageContext.Hit(
+                SupportedHitFrom(inputs, suppress: false, addedPhysical: addedPhysical));
             var rolled = WithConditionalSupportDamageLocked(player, skill.Stats, false, m,
-                GameEvents.WithOutgoingDamage(player, caster, m, hit.Scale(more).Roll(AreaRng(player), extraRolls)), now);
+                GameEvents.WithOutgoingDamage(player, caster, m, contactHit.Scale(more).Roll(AreaRng(player), extraRolls)), now);
             int chance = CriticalChanceOn(player, id, SupportedCriticalChance(player, skillId),
                 SupportedCriticalChanceVsBlinded(player, skillId, false), SupportedCriticalChanceVsGround(player, skillId, false));
             bool crit = RollCriticalStrike(player, chance, skill.Stats, attack: false, skillRoll: criticalRoll, playerStats: caster);
-            rolled = hitRolls.ForCriticalStrike(crit, caster, skill.Stats).ApplyDamageMultiplier(rolled, AreaRng(player));
-            var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, crit, false, now, resistance, penetration,
+            rolled = hitRolls.Against(m, now).ForCriticalStrike(crit, caster, skill.Stats).ApplyDamageMultiplier(rolled, AreaRng(player));
+            var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, crit, false, now, resistance,
+                PenetrationAgainst(player, id, now, penetration),
                 hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player), trapOrMine: !totem);
             if (crit) damage = DamageModel.CriticalDamage(damage,
                 CriticalMultiplierOn(m, SupportedCriticalMultiplier(player, skillId), now, caster, skill.Stats));
@@ -207,15 +214,19 @@ public static partial class Game
             if (!m.Dead && damage > 0)
                 AilmentsOnHitLocked(player, id, m, mitigated, true, crit, 100, caster, skill.Stats, now, AreaRng(player),
                     sourceEffect: skill.Effect, blind: blind, hitOrigin: from, attackerSize: bodySize,
-                    attackerHasReversedStat: false, playerHit: false);
+                    attackerHasReversedStat: false, playerHit: false,
+                    decay: new(totem ? DecayActor.Totem : mine ? DecayActor.Mine : DecayActor.Trap,
+                        totem ? emitter : 0, More: more));
             WriteSpellProxyHit(session, emitter, sequence, id, m, from, now, mitigated, damage, crit, accepted.Life);
             if (accepted.StageStarts)
             {
                 CommitProjectileBossStage(session, id, m, session.Runtime.Now);
                 accepted = accepted with { StageStarts = false };
             }
-            OwnedKillLocked(m, accepted.Life);
-            CommitAcceptedHitLocked(player, id, m, accepted, damage, now, totem ? "Arc totem" : "placed Arc", playerKill: false);
+            if (totem) TotemKillLocked(m, accepted.Life);
+            else OwnedKillLocked(m, accepted.Life);
+            CommitAcceptedHitLocked(player, id, m, accepted, damage, now, totem ? "Arc totem" : "placed Arc", playerKill: false,
+                skill: skill.Stats);
         }
 
         if (effect == ArcSurgingEffect)

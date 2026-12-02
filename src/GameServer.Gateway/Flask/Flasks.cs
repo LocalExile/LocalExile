@@ -12,7 +12,13 @@ public static class Flasks
     public sealed record Flask(int LifePerUse, int ManaPerUse, double Seconds, int ChargesPerUse, int MaxCharges);
 
     /// <summary>The flask after a use, or null when it has fewer charges than a use needs.</summary>
-    public static Item? Spend(Item flask, Flask f) => flask.Charges < f.ChargesPerUse ? null : flask with { Charges = flask.Charges - f.ChargesPerUse };
+    public static Item? Spend(Item flask, Flask f) => Spend(flask, f, consumeCharges: true);
+
+    /// <summary>The flask after a use (unchanged when <paramref name="consumeCharges"/> is false), or null when it has
+    /// fewer charges than a use needs.</summary>
+    public static Item? Spend(Item flask, Flask f, bool consumeCharges) =>
+        flask.Charges < f.ChargesPerUse ? null
+        : consumeCharges ? flask with { Charges = flask.Charges - f.ChargesPerUse } : flask;
 
     /// <summary>Gives each flask in the flask bar (life, mana and utility: <see cref="ItemCatalog.FlaskChargesOf"/>) up to
     /// <paramref name="charges"/> charges, up to its maximum with its mods (<see cref="FlaskCharges.Of"/>), saved now or, with <paramref name="saveNow"/> false, with the next save
@@ -31,7 +37,13 @@ public static class Flasks
 
     /// <summary>Recovery flasks need room in at least one pool they restore. Mana's cap excludes reservations.</summary>
     public static bool CanRecover(Flask f, uint life, uint maxLife, uint mana, uint unreservedMana) =>
-        (f.LifePerUse > 0 && life < maxLife) || (f.ManaPerUse > 0 && mana < unreservedMana);
+        CanRecover(f, life, maxLife, mana, unreservedMana, lifeStaysAtFull: false, manaStaysAtFull: false);
+
+    /// <summary>Recovery flasks need room in at least one pool they restore, unless that pool's flask effect stays at full. Mana's cap excludes reservations.</summary>
+    public static bool CanRecover(Flask f, uint life, uint maxLife, uint mana, uint unreservedMana,
+        bool lifeStaysAtFull, bool manaStaysAtFull) =>
+        (f.LifePerUse > 0 && (life < maxLife || lifeStaysAtFull))
+        || (f.ManaPerUse > 0 && (mana < unreservedMana || manaStaysAtFull));
 
     /// <summary>The flask with <paramref name="charges"/> more, up to its maximum.</summary>
     public static Item Gain(Item flask, Flask f, int charges) =>
@@ -53,17 +65,20 @@ public static class Flasks
     /// Give each resource its own existing recovery queue, native buff and remaining duration. Its companion continues
     /// after one resource fills or expires. Legacy/manual Use records retain their shared Seconds fallback.</summary>
     public static List<Effect> RecoveryEffects(FlaskRecovery.Use use, byte slot, double now, Func<ushort> nextBuff,
-        ushort lifeBuffRow, ushort manaBuffRow)
+        ushort lifeBuffRow, ushort manaBuffRow) => RecoveryEffects(use, slot, now, nextBuff, lifeBuffRow, manaBuffRow, 0);
+
+    public static List<Effect> RecoveryEffects(FlaskRecovery.Use use, byte slot, double now, Func<ushort> nextBuff,
+        ushort lifeBuffRow, ushort manaBuffRow, uint itemId)
     {
         var effects = new List<Effect>();
         bool hybrid = use.Life > 0 && use.Mana + use.ManaAtEnd > 0;
         double lifeSeconds = use.LifeSeconds ?? use.Seconds, manaSeconds = use.ManaSeconds ?? use.Seconds;
         if (use.Life > 0 && lifeSeconds > 0)
             effects.Add(new(slot, nextBuff(), lifeBuffRow, use.Life / lifeSeconds, 0, now, now + lifeSeconds,
-                LifeStays: use.LifeStaysAtFull, NoQueue: hybrid ? use.LifeStaysAtFull : use.NoQueue));
+                LifeStays: use.LifeStaysAtFull, NoQueue: hybrid ? use.LifeStaysAtFull : use.NoQueue) { ItemId = itemId });
         if (use.Mana + use.ManaAtEnd > 0 && manaSeconds > 0)
             effects.Add(new(slot, nextBuff(), manaBuffRow, 0, use.Mana / manaSeconds, now, now + manaSeconds,
-                use.ManaAtEnd, ManaStays: use.ManaStaysAtFull, NoQueue: hybrid ? use.ManaStaysAtFull : use.NoQueue));
+                use.ManaAtEnd, ManaStays: use.ManaStaysAtFull, NoQueue: hybrid ? use.ManaStaysAtFull : use.NoQueue) { ItemId = itemId });
         return effects;
     }
 
@@ -77,6 +92,8 @@ public static class Flasks
     {
         // An accepted recipient snapshot, independent of the Game assembly that admitted the paid use.
         public bool CopyManaToLife { get; set; }
+        public uint ItemId { get; init; }
+        public int RecoverLifeAtEndPct { get; init; }
         public bool RestoresMana => ManaPerSecond > 0 || ManaAtEnd > 0;
 
         /// <summary>Whether a full pool ends it: a life effect when life is full, a mana one when mana is (a hybrid one when
@@ -108,6 +125,7 @@ public static class Flasks
         readonly List<Running> _lastEnded = [];
         readonly Lock _lock = new();
         const double Done = 1e-9;
+        double advancedThrough;
 
         /// <summary>Whether any flask is recovering.</summary>
         public bool Any
@@ -121,9 +139,39 @@ public static class Flasks
             get { lock (_lock) return AnyManaLocked(); }
         }
 
+        /// <summary>Whether this item's recovery actually applies now, rather than waiting behind another flask.</summary>
+        public bool IsActive(uint itemId, double now)
+        {
+            lock (_lock)
+            {
+                Running? life = null, mana = null;
+                foreach (var entry in _running)
+                {
+                    if (entry.Remaining <= Done || entry.Effect.Started > now + Done) continue;
+                    switch (entry.Effect.Queue)
+                    {
+                        case 0 when entry.Effect.ItemId == itemId: return true;
+                        case 1 when First(entry, life): life = entry; break;
+                        case 2 when First(entry, mana): mana = entry; break;
+                    }
+                }
+                return life?.Effect.ItemId == itemId || mana?.Effect.ItemId == itemId;
+            }
+
+            static bool First(Running entry, Running? first) => first is null || entry.Effect.Rate > first.Effect.Rate
+                || entry.Effect.Rate == first.Effect.Rate && entry.Effect.Started < first.Effect.Started;
+        }
+
         bool AnyManaLocked() => _running.Any(r => r.Remaining > Done && r.Effect.RestoresMana);
 
-        /// <summary><see cref="Any"/> or <see cref="AnyMana"/> changed. Called outside the lock.</summary>
+        public bool AnyLife
+        {
+            get { lock (_lock) return AnyLifeLocked(); }
+        }
+
+        bool AnyLifeLocked() => _running.Any(r => r.Remaining > Done && r.Effect.LifePerSecond > 0 && r.Effect.BuffRow != 0);
+
+        /// <summary>A running recovery flask category changed. Called outside the lock.</summary>
         public Action? AnyChanged;
 
         T Changing<T>(Func<T> change)
@@ -132,9 +180,9 @@ public static class Flasks
             T result;
             lock (_lock)
             {
-                bool before = _running.Count > 0, hadMana = AnyManaLocked();
+                bool before = _running.Count > 0, hadMana = AnyManaLocked(), hadLife = AnyLifeLocked();
                 result = change();
-                changed = before != (_running.Count > 0) || hadMana != AnyManaLocked();
+                changed = before != (_running.Count > 0) || hadMana != AnyManaLocked() || hadLife != AnyLifeLocked();
             }
             if (changed) AnyChanged?.Invoke();
             return result;
@@ -143,6 +191,7 @@ public static class Flasks
         /// <summary>Starts an effect: it recovers at once, or waits in its queue. Nothing is replaced (null).</summary>
         public Effect? Start(Effect effect) => Changing<Effect?>(() =>
         {
+            if (_running.Count == 0) advancedThrough = effect.Started;
             _running.Add(new Running(effect));
             return null;
         });
@@ -151,6 +200,39 @@ public static class Flasks
         public double Remaining(Effect effect)
         {
             lock (_lock) return _running.FirstOrDefault(r => ReferenceEquals(r.Effect, effect))?.Remaining ?? 0;
+        }
+
+        /// <summary>Reanchors the recovery queue when a new writer takes over without consuming the interval between writers.</summary>
+        public void ResumeAt(double at)
+        {
+            lock (_lock) advancedThrough = at;
+        }
+
+        /// <summary>The effect's projected finish if it ends by the given time, infinity if it is still active then,
+        /// or null if the use has not started or has already been retired. Does not advance recovery or its consumers.</summary>
+        public double? ExpectedEnd(Effect effect, double at)
+        {
+            if (effect.Started > at) return null;
+            lock (_lock)
+            {
+                var current = _running.FirstOrDefault(r => ReferenceEquals(r.Effect, effect));
+                if (current is null || current.Remaining <= Done) return null;
+                if (at <= advancedThrough) return double.PositiveInfinity;
+                double earliestEnd = Math.Max(advancedThrough, effect.Started) + current.Remaining;
+                if (at < earliestEnd) return double.PositiveInfinity;
+                if (effect.Queue == 0) return earliestEnd;
+                var pending = _running.Where(r => r.Effect.Queue == effect.Queue)
+                    .Select(r => new Running(r.Effect) { Remaining = r.Remaining }).ToList();
+                double endAt = double.PositiveInfinity;
+                AdvanceQueue(pending, effect.Queue, advancedThrough, at, (r, started, seconds) =>
+                {
+                    r.Remaining -= seconds;
+                    if (r.Remaining > Done) return;
+                    pending.Remove(r);
+                    if (ReferenceEquals(r.Effect, effect)) endAt = started + seconds;
+                });
+                return endAt;
+            }
         }
 
         /// <summary>The earliest instant at which a running recovery effect can finish, or null when none are running.</summary>
@@ -168,11 +250,15 @@ public static class Flasks
         /// <summary>The life and mana recovered between <paramref name="from"/> and <paramref name="to"/>, and the effects
         /// that ran out by <paramref name="to"/> (removed; one with mana at the end gives it then).</summary>
         public (double Life, double Mana, List<Effect> Ended) Advance(double from, double to,
-            Action<Effect, double>? continuousStep = null)
+            Action<Effect, double>? continuousStep = null) => Advance(from, to, continuousStep, null);
+
+        /// <summary>Advances recovery and reports each consumed effect's exact end, including the time it spent queued.</summary>
+        public (double Life, double Mana, List<Effect> Ended) Advance(double from, double to,
+            Action<Effect, double>? continuousStep, Action<Effect, double>? completedAt)
         {
             double life = 0, mana = 0;
             List<Effect> ended = [];
-            void Run(Running r, double seconds)
+            void Run(Running r, double started, double seconds)
             {
                 life += r.Effect.LifePerSecond * seconds;
                 mana += r.Effect.ManaPerSecond * seconds;
@@ -182,31 +268,41 @@ public static class Flasks
                 mana += r.Effect.ManaAtEnd;
                 _running.Remove(r);
                 ended.Add(r.Effect);
+                completedAt?.Invoke(r.Effect, started + seconds);
             }
             return Changing(() =>
             {
                 foreach (var r in _running.Where(r => r.Effect.Queue == 0).ToList())
-                    Run(r, Math.Min(r.Remaining, Math.Max(0, to - Math.Max(from, r.Effect.Started))));
-                foreach (int queue in new[] { 1, 2 })
-                    for (double t = from; t < to - Done;)
-                    {
-                        var waiting = _running.Where(r => r.Effect.Queue == queue).ToList();
-                        var now = waiting.Where(r => r.Effect.Started <= t + Done).ToList();
-                        double nextStart = waiting.Where(r => r.Effect.Started > t + Done).Select(r => r.Effect.Started).DefaultIfEmpty(to).Min();
-                        if (now.Count == 0)
-                        {
-                            if (nextStart >= to) break;
-                            t = nextStart;
-                            continue;
-                        }
-                        // The highest rate first; of equal ones the earlier.
-                        var first = now.OrderByDescending(r => r.Effect.Rate).ThenBy(r => r.Effect.Started).First();
-                        double seconds = Math.Min(first.Remaining, Math.Min(nextStart, to) - t);
-                        Run(first, seconds);
-                        t += seconds;
-                    }
+                {
+                    double started = Math.Max(from, r.Effect.Started);
+                    Run(r, started, Math.Min(r.Remaining, Math.Max(0, to - started)));
+                }
+                AdvanceQueue(_running, 1, from, to, Run);
+                AdvanceQueue(_running, 2, from, to, Run);
+                advancedThrough = to;
                 return (life, mana, ended);
             });
+        }
+
+        static void AdvanceQueue(List<Running> running, int queue, double from, double to, Action<Running, double, double> run)
+        {
+            for (double t = from; t < to - Done;)
+            {
+                var waiting = running.Where(r => r.Effect.Queue == queue).ToList();
+                var current = waiting.Where(r => r.Effect.Started <= t + Done).ToList();
+                double nextStart = waiting.Where(r => r.Effect.Started > t + Done).Select(r => r.Effect.Started).DefaultIfEmpty(to).Min();
+                if (current.Count == 0)
+                {
+                    if (nextStart >= to) break;
+                    t = nextStart;
+                    continue;
+                }
+                // The highest rate first; of equal ones the earlier.
+                var first = current.OrderByDescending(r => r.Effect.Rate).ThenBy(r => r.Effect.Started).First();
+                double seconds = Math.Min(first.Remaining, Math.Min(nextStart, to) - t);
+                run(first, t, seconds);
+                t += seconds;
+            }
         }
 
         /// <summary>Of the effects a full pool ended (<paramref name="ended"/>, from <see cref="End"/>), the ones that stay at

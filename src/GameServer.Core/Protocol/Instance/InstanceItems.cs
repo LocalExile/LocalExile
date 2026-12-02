@@ -36,6 +36,17 @@ public sealed record ItemMod(ModSection Section, ushort Hash, IReadOnlyList<int>
 }
 
 /// <summary>
+/// Optional per-item wire extension for the <c>Mods</c> component (<c>0x1421e6050</c>): flag-only bits plus raw bytes
+/// written at the component's extension slots (flag bit 6 before <c>RelicStyle</c>, and flag bit 7 between
+/// <c>MagicProperties</c> and <c>MemoryStrands</c>). Core masks out its own flag bits and derives bits 6 and 7 strictly
+/// from whether their byte arrays are non-empty, preventing wire stream desyncs.
+/// </summary>
+public readonly record struct ItemModsWireExtension(
+    ushort ExtraFlags = 0,
+    byte[]? BeforeRelic = null,
+    byte[]? AfterMagicProperties = null);
+
+/// <summary>
 /// An item as the client deserializes it (Agents/docs/protocol/05-inventories-and-ui.md §6). The type is a BaseItemTypes
 /// row: <see cref="TypeHash"/> is its HASH32 (MurmurHash2 of the Id, <see cref="InstanceEntities.ObjectTypeHash"/>),
 /// which the client looks up in Metadata/ItemTypeRegister; <see cref="Components"/> are the type's components from its
@@ -124,8 +135,17 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// <summary>Synthesised: the Mods component's flag bit 5 (+0x2e5, "synthetic" in its debug dump 0x1421e7b00).</summary>
     public bool Synthesised { get; init; }
 
+    /// <summary>Mods flag bit 9 (0x0200, <c>0x1421e614e</c> → <c>Mods + 0x2e6</c>): Foulborn / mutated item (shows the
+    /// Breach/Foulborn icon, prefixes unique names with "Foulborn {0}", and enforces Foulborn currency rules).</summary>
+    public bool Foulborn { get; init; }
+
     /// <summary>Mods flag bit 10: a vestigial item, which the client excludes from currency modification.</summary>
     public bool Vestigial { get; init; }
+
+    /// <summary>The BrequelFruit component (Component 170, reader <c>0x141ebaec0</c>): 4-byte <c>u32 LE</c>
+    /// <c>fleshgraftLevel</c> stored at <c>+0x18</c> (default 1), driving Wombgift Hiveblood cost via
+    /// <c>BrequelItemResourceValues</c>.</summary>
+    public uint? BrequelFruitLevel { get; init; }
     public HeistBlueprintState? HeistBlueprint { get; init; }
 
     /// <summary>The DeepwaterChart component (slot 5 0x1424bbe90): u8 +0x30 the Area Level its tooltip shows, u8 +0x31
@@ -137,6 +157,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// u8 monster count, u32 LE monster level, count × (u16 LE MonsterVarieties HASH16, u16 LE count), u16 LE WorldAreas HASH16.</summary>
     public RitualEncounterData? RitualEncounter { get; init; }
     public IncursionTempleData? IncursionTemple { get; init; }
+    public UltimatumTrialData? UltimatumTrial { get; init; }
     public ExpeditionSagaData? ExpeditionSaga { get; init; }
 
     /// <summary>MercenaryContract component 173 (Mercenary Warrant rematch blueprint, 0x1424ac0f0): serialized directly
@@ -181,6 +202,23 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// precedence over <see cref="NameWords"/> when non-null.</summary>
     public string? CustomName { get; init; }
 
+    /// <summary>Server-side data a module or mod keeps with this item: what an item needs to remember beyond its mods,
+    /// keyed by the owner. Saved with the item. Sent to the client only as the SanctumKey component's bytes
+    /// (<see cref="SanctumKeyContentKey"/>).</summary>
+    public IReadOnlyDictionary<string, string>? ContentData { get; init => field = Owned.StringMap(value); }
+
+    /// <summary>The MapKey component's optional fields (<see cref="MapKeyData"/>); null for a plain map key.</summary>
+    public MapKeyData? MapKey { get; init; }
+
+    /// <summary><see cref="ContentData"/> key holding the SanctumKey component's bytes (hex), as the module that owns the
+    /// item wrote them; absent: an empty component.</summary>
+    public const string SanctumKeyContentKey = "SanctumKey";
+
+    /// <summary>The SanctumKey component (165, the "Sanctum … Research" items: reader slot 5 0x1423f9840, writer
+    /// 0x1423f9730): u8 +0x2e, u8 +0x2d, u32 +0x1c, +0x20, +0x24, +0x18, 17 bytes +0x50, then u8 n and n u8 rows
+    /// (0x1424dc030). The bytes come from <see cref="ContentData"/>[<see cref="SanctumKeyContentKey"/>].</summary>
+    public const int SanctumKeyEmptySize = 36;
+
     /// <summary>A vendor price: (item type hash, amount) entries, Base flag bit 7 (17-npcs.md §5). Empty for items not
     /// in a shop.</summary>
     public IReadOnlyList<(uint TypeHash, uint Amount)> Price { get; init => field = Owned.List(value); } = [];
@@ -195,7 +233,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     public static readonly HashSet<string> NoData = ["LocalStats", "AttributeRequirements", "Weapon", "Usable", "Flask", "Quest", "Shield", "RenderItem"];
 
     /// <summary>Components <see cref="Payload"/> can write.</summary>
-    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "ExpeditionSaga", "MercenaryContract"];
+    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "UltimatumTrial", "ExpeditionSaga", "MercenaryContract", "BrequelFruit", "SanctumKey"];
 
     /// <summary>The character level the item requires, sent in the Mods component (+0x2bc). The client keeps the byte
     /// it receives (it only recomputes it, 0x1421e6d40, when an item's mods change on its side) and shows it in the
@@ -203,15 +241,25 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// mods; without it 0 is sent. <see cref="RequiredLevel"/> overrides it for one item.</summary>
     public static Func<Item, int>? LevelRequirementOf { get; set; }
 
+    /// <summary>Optional <c>Mods</c>-component wire extension for an item (flag-only bits, pre-relic bit-6 bytes, and
+    /// post-<c>MagicProperties</c> bit-7 bytes). Wired by the Gateway to <c>GameEvents.ItemModsWire</c>.</summary>
+    public static Func<Item, ItemModsWireExtension>? ModsWireOf { get; set; }
+
+    /// <summary>Optional extra mods appended when serializing <see cref="MagicProperties"/> (without mutating
+    /// <see cref="Mods"/> or persisting derived mods). Wired by the Gateway to <c>GameEvents.ItemExtraMods</c>.</summary>
+    public static Func<Item, IReadOnlyList<ItemMod>?>? ExtraModsOf { get; set; }
+
     /// <summary>This item's recorded level requirement, instead of <see cref="LevelRequirementOf"/>.
-    /// Modifier or socket replacement invalidates the recorded value so subsequent crafting recalculates it.</summary>
+    /// Modifier, socket or content-data replacement invalidates the recorded value so subsequent crafting recalculates it.</summary>
     int? requiredLevel;
     IReadOnlyList<ItemMod>? requiredLevelMods;
     IReadOnlyList<ItemSocket>? requiredLevelSockets;
+    IReadOnlyDictionary<string, string>? requiredLevelContentData;
     public int? RequiredLevel
     {
-        get => ReferenceEquals(Mods, requiredLevelMods) && ReferenceEquals(Sockets, requiredLevelSockets) ? requiredLevel : null;
-        init { requiredLevel = value; requiredLevelMods = Mods; requiredLevelSockets = Sockets; }
+        get => ReferenceEquals(Mods, requiredLevelMods) && ReferenceEquals(Sockets, requiredLevelSockets)
+            && ReferenceEquals(ContentData, requiredLevelContentData) ? requiredLevel : null;
+        init { requiredLevel = value; requiredLevelMods = Mods; requiredLevelSockets = Sockets; requiredLevelContentData = ContentData; }
     }
 
     public static bool CanSerialize(IEnumerable<string> components) => components.All(Supported.Contains);
@@ -268,12 +316,23 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 // incubator; bit 5 synthetic; bit 6 incubator; bit 7 a 0x1c8 record; bit 10 vestigial), the base magic
                 // properties 0x142208700 (MagicProperties), u8, u8.
                 case "Mods":
-                    w.U8(ItemLevel).U8((byte)Math.Clamp(RequiredLevel ?? LevelRequirementOf?.Invoke(this) ?? 0, 0, 255))
-                        .U16((ushort)((Mirrored ? 0x2 : 0) | (Split ? 0x4 : 0) | (Synthesised ? 0x20 : 0) | (Foreseeing ? 0x100 : 0)
-                            | (RelicStyle is not null ? 0x10 : 0) | (Vestigial ? 0x400 : 0)));
+                {
+                    const ushort coreAndSlotFlags = 0x0002 | 0x0004 | 0x0010 | 0x0020 | 0x0040 | 0x0080 | 0x0100 | 0x0200 | 0x0400;
+                    ItemModsWireExtension ext = ModsWireOf is { } modsWire ? modsWire(this) : default;
+                    byte[]? beforeRelic = ext.BeforeRelic is { Length: > 0 } br ? br : null;
+                    byte[]? afterMagic = ext.AfterMagicProperties is { Length: > 0 } am ? am : null;
+                    ushort flags = (ushort)((Mirrored ? 0x2 : 0) | (Split ? 0x4 : 0) | (Synthesised ? 0x20 : 0)
+                        | (Foreseeing ? 0x100 : 0) | (Foulborn ? 0x200 : 0) | (RelicStyle is not null ? 0x10 : 0)
+                        | (Vestigial ? 0x400 : 0) | (beforeRelic is not null ? 0x40 : 0) | (afterMagic is not null ? 0x80 : 0)
+                        | (ext.ExtraFlags & ~coreAndSlotFlags));
+                    w.U8(ItemLevel).U8((byte)Math.Clamp(RequiredLevel ?? LevelRequirementOf?.Invoke(this) ?? 0, 0, 255)).U16(flags);
+                    if (beforeRelic is not null) w.Bytes(beforeRelic);
                     if (RelicStyle is byte relic) w.U8(relic);
-                    MagicProperties(w); w.U8(MemoryStrands).U8(Intangibility);
+                    MagicProperties(w);
+                    if (afterMagic is not null) w.Bytes(afterMagic);
+                    w.U8(MemoryStrands).U8(Intangibility);
                     break;
+                }
                 case "Quality": w.U8(AlternateQualityType is null ? Quality : (byte)0); break; // 0x1424b5720
                 // The transformed original uses an unframed ordinary item payload.
                 case "Transformed":
@@ -290,7 +349,13 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 case "Map": w.U8(0).U8(0).U8(0); break;
                 // MapKey 0x1424b5290 reads a flag byte, then optional u32/u16/u8. The generic map base already names its
                 // tier; 0 sends no overrides.
-                case "MapKey": w.U8(0); break;
+                case "MapKey":
+                    var key = MapKey;
+                    w.U8((byte)((key?.RewardWord is null ? 0 : 1) | (key?.Area is null ? 0 : 2) | (key?.Extra is null ? 0 : 4)));
+                    if (key?.RewardWord is uint word) w.U32(word);
+                    if (key?.Area is ushort keyArea) w.U16(keyArea);
+                    if (key?.Extra is byte extra) w.U8(extra);
+                    break;
                 case "HeistBlueprint":
                     (HeistBlueprint ?? new HeistBlueprintState(0, 1, 1, false, [])).Write(w);
                     break;
@@ -309,11 +374,26 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 case "IncursionTemple":
                     (IncursionTemple ?? new IncursionTempleData(0, [], 0)).Write(w);
                     break;
+                case "UltimatumTrial":
+                    (UltimatumTrial ?? throw new InvalidDataException("An Inscribed Ultimatum needs native trial data")).Write(w);
+                    break;
                 case "ExpeditionSaga":
                     (ExpeditionSaga ?? new ExpeditionSagaData(0, [])).Write(w);
                     break;
                 case "MercenaryContract":
                     (MercenaryContract ?? new MercenaryContractData(new(0, 0, 0, 0, 0, []))).Write(w);
+                    break;
+                // BrequelFruit (Component 170, reader 0x141ebaec0 / writer 0x141ebae80): u32 LE fleshgraftLevel (+0x18, default 1).
+                case "BrequelFruit":
+                    w.U32(Math.Max(1u, BrequelFruitLevel ?? 1u));
+                    break;
+                case "SanctumKey":
+                    // Saved data: a malformed value is written as an empty key rather than failing the whole inventory.
+                    if (ContentData?.GetValueOrDefault(SanctumKeyContentKey) is { Length: > 0 } sanctumHex
+                        && sanctumHex.Length % 2 == 0 && sanctumHex.All(char.IsAsciiHexDigit))
+                        w.Bytes(Convert.FromHexString(sanctumHex));
+                    else
+                        w.Bytes(new byte[SanctumKeyEmptySize]);
                     break;
                 // 0x1424755d0: i32 experience (-1: one level over the cap), u32 +0x3c the variant (the copy 0x142476520
                 // checks it against the GemVariants count and sets +0x10 bit 5 when it is not 0), u8 +0x10, u16 +0x40 an
@@ -353,9 +433,14 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// bit 5. A mod (0x142436e50): u16 Mods.dat HASH16 (unknown → "Deserialised a mod that we don't recognise"), then a
     /// signed compact (0x141e4c7e0) per stat of the row.
     /// </summary>
-    void MagicProperties(BlobWriter w) =>
-        global::GameServer.Core.Protocol.Instance.MagicProperties.Write(w, (byte)Rarity, Identified, Mods, nameWords: NameWords, customName: CustomName, u7a: FracturedCount,
+    void MagicProperties(BlobWriter w)
+    {
+        IReadOnlyList<ItemMod> mods = Mods;
+        if (ExtraModsOf?.Invoke(this) is { Count: > 0 } extra)
+            mods = mods.Count == 0 ? extra : [.. mods, .. extra];
+        global::GameServer.Core.Protocol.Instance.MagicProperties.Write(w, (byte)Rarity, Identified, mods, nameWords: NameWords, customName: CustomName, u7a: FracturedCount,
             alternateQualityType: AlternateQualityType, alternateQuality: Quality);
+    }
 
     /// <summary>The item as inventories and other messages carry it (0x1421f2b40 / 0x1421f2c30): u16 big-endian length,
     /// then <see cref="Payload"/>.</summary>
@@ -497,6 +582,12 @@ public static class InstanceItems
     /// (row 0x6c) has an extra argument of unknown length and is not framed.</summary>
     public const ushort MissionSlotMoveId = 0x010e, CraftingSlotMoveId = 0x010f,
         LockerMoveId = 0x0111, ExtractionMoveId = 0x0112, CollectionTakeId = 0x0113, SocketStorageMoveId = 0x0115;
+    /// <summary>Ctrl + click quick-move opcodes (8-byte <see cref="LeagueWindowMove"/>) for Expedition Map (row 41),
+    /// Expedition Locker (row 69), Sentinel Locker (row 73), and Necropolis Locker (row 85).</summary>
+    public const ushort ExpeditionMapMoveId = 0x00ff, ExpeditionLockerMoveId = 0x0100,
+        SentinelLockerMoveId = 0x0105, NecropolisLockerMoveId = 0x0108;
+    /// <summary>C→S 0x00da (3 bytes): refresh an Expedition vendor's stock (u8 mode: 0/1/2); C→S 0x0177 (11 bytes): Tujen haggle offer.</summary>
+    public const ushort ExpeditionVendorRerollId = 0x00da, ExpeditionHaggleId = 0x0177;
     public const int LeagueWindowMoveLength = 8, CollectionTakeLength = 6;
 
     public readonly record struct LeagueWindowMove(uint ItemId, bool FromExpanded, bool Into);
@@ -580,6 +671,15 @@ public static class InstanceItems
     /// <summary>Commands.dat row 44 (WarpToHideout, "/hideout") + 1: the chat command that goes to the hideout.</summary>
     public const byte WarpToHideoutCommand = 45;
 
+    /// <summary>Commands.dat row 45 (WarpToGuildHideout, "/guild") + 1.</summary>
+    public const byte WarpToGuildHideoutCommand = 46;
+
+    /// <summary>Commands.dat row 47 (WarpToMenagerie, "/menagerie") + 1.</summary>
+    public const byte WarpToMenagerieCommand = 48;
+
+    /// <summary>Commands.dat row 48 (WarpToDelveMineHub, "/delve") + 1.</summary>
+    public const byte WarpToDelveHubCommand = 49;
+
     /// <summary>Commands.dat row 49 (SaveHideout, "/save_hideout") + 1: exports/saves the current hideout layout.</summary>
     public const byte SaveHideoutCommand = 50;
 
@@ -588,6 +688,18 @@ public static class InstanceItems
 
     /// <summary>Commands.dat row 55 (<c>ShowKills</c>, "/kills") + 1.</summary>
     public const byte KillsCommand = 56;
+
+    /// <summary>Commands.dat row 60 (WarpToSanctumEntrance, "/sanctum") + 1.</summary>
+    public const byte WarpToSanctumCommand = 61;
+
+    /// <summary>Commands.dat row 65 (WarpToKingsmarch, "/kingsmarch") + 1.</summary>
+    public const byte WarpToKingsmarchCommand = 66;
+
+    /// <summary>Commands.dat row 67 (WarpToHeistHub, "/heist") + 1.</summary>
+    public const byte WarpToHeistHubCommand = 68;
+
+    /// <summary>Commands.dat row 68 (WarpToBrequelHub, "/monastery") + 1.</summary>
+    public const byte WarpToBrequelHubCommand = 69;
 
     /// <summary>Commands.dat row 70 (WarpToDeepwaterHub, "/boat") + 1: the chat command that goes to The Sovereign.</summary>
     public const byte WarpToDeepwaterHubCommand = 71;
@@ -824,12 +936,12 @@ public static class InstanceItems
     /// <summary>
     /// C→S 0x57 (11 bytes, live 2026-11-22): right-clicking a self-usable stacked item such as Stacked Deck
     /// (<c>0057 00000807 40000061 00</c> from stash, <c>0057 00000001 40000061 00</c> from inventory):
-    /// u32 inventory id, u32 item id, u8 flag.
+    /// u32 inventory id, u32 item id, u8 flag (0 plain right-click, 1 Ctrl + right-click, 2 Shift + right-click).
     /// </summary>
     public static UseItemRequest ReadUseItemClick(ReadOnlySpan<byte> m)
     {
         var r = new LoginReader(m[2..]);
-        return new(r.U32(), r.U32());
+        return new(r.U32(), r.U32()) { Flag = m.Length > 10 ? m[10] : (byte)0 };
     }
 
     public const ushort UseItemId = 0x58;
@@ -839,7 +951,12 @@ public static class InstanceItems
     /// C→S 0x58 (class 0x1435ca2c0, write 0x141f98f90; 10 bytes): use an item that needs no target, such as an Orb of
     /// Regret. u32 inventory id, u32 item id, both big-endian. The client sends it again while a usable item is held.
     /// </summary>
-    public sealed record UseItemRequest(uint InventoryId, uint ItemId);
+    public sealed record UseItemRequest(uint InventoryId, uint ItemId)
+    {
+        /// <summary>C→S 0x57 modifier flag (0 plain right-click, 1 Ctrl + right-click, 2 Shift + right-click). An init
+        /// property so the 2-arg constructor and Deconstruct mods compiled against stay binary-compatible.</summary>
+        public byte Flag { get; init; }
+    }
 
     public static UseItemRequest ReadUseItem(ReadOnlySpan<byte> m)
     {
@@ -857,13 +974,34 @@ public static class InstanceItems
     /// </summary>
     public static uint ReadUseFlask(ReadOnlySpan<byte> m) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m[2..]);
 
+    public const ushort ItemUsedId = 0x0263, CurrencyUseEffectId = 0x0225;
+
     /// <summary>
-    /// S→C 0x263: item-use result. Reader 0x1421b4840: u32 type HASH32, inventory id, item id, string, u32 result.
-    /// The empty string and zero result let the native callback play the base item's use sound; 0x4e2 refuses a full
-    /// recovery pool without that sound. The result occupies four wire bytes despite its u16 client field.
+    /// S→C 0x263: item-use result (vtable 0x1435e7830, reader 0x1421b4840, handler 0x14215a26b → 0x140dda620 &amp; 0x14027b040).
+    /// Wire: u32 type HASH32, inventory id, item id, wstr soundEffectId, u32 result.
+    /// With <paramref name="result"/> == 0 and empty <paramref name="soundEffectId"/>, the client plays the base item's
+    /// <c>BaseItemTypes.SoundEffect</c> (or tattoo/runegraft sound when the passive tree is open); a non-empty
+    /// <paramref name="soundEffectId"/> plays that <c>SoundEffects.dat</c> key directly. With <paramref name="result"/> != 0,
+    /// 0x4e2 refuses a full recovery flask silently, any other non-zero on a flask plays <c>UseFlaskEmpty</c>, and any
+    /// non-zero on a non-flask plays <c>GenericFail.ogg</c> and shows the floating error message.
     /// </summary>
-    public static byte[] ItemUsed(uint typeHash, uint inventoryId, uint itemId, ushort result = 0) =>
-        new LoginWriter().U16(0x263).U32(typeHash).U32(inventoryId).U32(itemId).U16(0).U32(result).ToArray();
+    public static byte[] ItemUsed(uint typeHash, uint inventoryId, uint itemId, ushort result = 0, string soundEffectId = "")
+    {
+        var w = new LoginWriter().U16(ItemUsedId).U32(typeHash).U32(inventoryId).U32(itemId);
+        if (string.IsNullOrEmpty(soundEffectId)) w.U16(0); else w.WStr(soundEffectId);
+        return w.U32(result).ToArray();
+    }
+
+    /// <summary>
+    /// S→C 0x0225: <c>CurrencyUseEffect</c> (vtable 0x1435e6f10, reader 0x1421b3100, handler 0x1421591b6 → 0x1402df2d0).
+    /// 34 bytes: u32 BE rectLeft, rectTop, rectRight, rectBottom, currencyTypeHash, targetInventoryId, 0, 0.
+    /// Plays the matching <c>Data/CurrencyUseEffects.dat</c> sound and <c>.bk2</c> overlay over the target item's grid rect.
+    /// </summary>
+    public static byte[] CurrencyUseEffect(uint rectLeft, uint rectTop, uint rectRight, uint rectBottom,
+        uint currencyTypeHash, uint targetInventoryId) =>
+        new LoginWriter().U16(CurrencyUseEffectId)
+            .U32(rectLeft).U32(rectTop).U32(rectRight).U32(rectBottom)
+            .U32(currencyTypeHash).U32(targetInventoryId).U32(0).U32(0).ToArray();
 
     public const ushort UseItemTypeOnId = 0x72;
     public const int UseItemTypeOnLength = 23;
@@ -1060,3 +1198,8 @@ public static class InstanceItems
 /// row. Rotation: quarter turns applied to the room's connection mask as the DeepwaterPlugin cell orientation
 /// (0x141fbeda0); not copied by the client's component copy.</summary>
 public readonly record struct ChartData(byte AreaLevel, byte Rotation, byte Room);
+
+/// <summary>The MapKey component's optional fields (reader 0x1424b5290, a flag byte then each present field): bit 0 a
+/// <c>Words</c> HASH32 (+0x30: the unique a Valdo Map rewards, "Reward: Foil {0}"), bit 1 a <c>WorldAreas</c> HASH16
+/// (+0x20: the layout the map names, "Burial Chambers Map"), bit 2 a u8 (+0x40, meaning unknown). Null sends none.</summary>
+public sealed record MapKeyData(uint? RewardWord = null, ushort? Area = null, byte? Extra = null);

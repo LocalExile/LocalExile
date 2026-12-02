@@ -16,10 +16,13 @@ public sealed partial class BestiaryEncounter
     /// <summary>Einhar's monster type.</summary>
     public const string EinharType = "Metadata/Monsters/Masters/Einhar";
 
-    /// <summary>The mission's quest flags (QuestFlags Ids): Received when Einhar arrives, Complete at the last capture. Both
-    /// are session flags (SessionQuestFlags), so each player's follow the instance's mission, not their save.</summary>
+    /// <summary>The mission's quest flags (QuestFlags Ids): Seen and Received when Einhar arrives, Complete at the last
+    /// capture, Failed if a mission beast is lost uncaptured. All four are session flags (SessionQuestFlags), so each
+    /// player's follow the instance's mission, not their save.</summary>
+    public const string SeenFlag = "EinharMissionSeen";
     public const string ReceivedFlag = "EinharMission-Received";
     public const string CompleteFlag = "EinharMission-Complete";
+    public const string FailedFlag = "EinharMission-Failed";
 
     /// <summary>Einhar's StateMachine state that detaches his exclamation mark (his type's on_state_mission_1).</summary>
     public const string MissionState = "mission";
@@ -51,7 +54,7 @@ public sealed partial class BestiaryEncounter
         public readonly List<RedWave> Waves = [];
         public uint Einhar;
         public int EinharNpc = -1;
-        public bool EinharArriving, EinharDialogueSent, Left, Done, Stopped;
+        public bool EinharArriving, EinharDialogueSent, FirstMissionComplete, Left, Done, Stopped;
         public double Clock;
         public double KeptAt;
         public double? CompletedAt;
@@ -162,14 +165,22 @@ public sealed partial class BestiaryEncounter
     public async Task Place(AreaPopulated area)
     {
         var player = area.Player;
-        if (stopped) return;
+        if (stopped || !AllowsRandomLeagueEncounters(player)) return;
         var layout = player.Layout;
         if (player.Instance is not { } instance || layout.Walkable is not { } walkable) return;
         if (LiveOf(player) is not null) return;
         var rng = new Random(area.Seed ^ 0x42657374);
-        if (!Rolled(layout.Id, AreaLeagueStats(player), MapDevices.IsMapArea(layout.Hash), rng,
-            LeagueFor(player).HardMode, ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")))) return;
-        if (BestiaryTables.PlanFor(layout.Id, area.Level, rng, AreaLeagueStats(player)) is not { } plan) return;
+        var stats = AreaLeagueStats(player);
+        bool isMap = MapDevices.IsMapArea(layout.Hash);
+        bool hardMode = LeagueFor(player).HardMode;
+        int? forced = ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES"));
+        bool guaranteedIntro = !isMap && layout.Id == "1_2_2"
+            && !player.Character.LeagueQuestFlags.Contains(Quests.League.EinharMissionComplete);
+        bool campaignRoll = !isMap && !IsNonCombatHub(player) && BestiaryTables.LeagueRow >= 0
+            && LeagueChances.Current.ChanceOf(layout.Id, BestiaryTables.LeagueRow, alternate: hardMode).Chance is > 0 and var campChance
+            && (campChance >= 100 || rng.Next(100) < campChance);
+        if (!guaranteedIntro && !campaignRoll && !Rolled(layout.Id, stats, isMap, rng, hardMode, forced)) return;
+        if (BestiaryTables.PlanFor(layout.Id, area.Level, rng, stats) is not { } plan) return;
         var taken = area.Taken.ToList();
         var arrival = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY));
         (int X, int Y)? Spot()
@@ -184,11 +195,26 @@ public sealed partial class BestiaryEncounter
         }
         var run = new BestiaryRun { MissionId = plan.Mission.Id, Level = area.Level };
         var live = new Live(run, rng);
+        // A real map's saved area stats already include the opener's Atlas bonuses.
+        var rageSources = MapRunOf(player) is not null && instance.KeptAreaStats is { Count: > 0 } mapStats
+            ? mapStats : stats;
+        int rageStacks = Math.Clamp(rageSources.GetValueOrDefault(Stat.MapBestiaryBeastHasXBestialRage), 0, 100);
+        MonsterModSet? rageMods = rageStacks == 0 ? null : new([], [], new MonsterModEffects(new Dictionary<uint, int>
+        {
+            [Stat.BaseActorScalePlusPct] = 10 * rageStacks,
+            [Stat.BaseMovementVelocityPlusPct] = 5 * rageStacks,
+            [Stat.AttackSpeedPlusPct] = 10 * rageStacks,
+            [Stat.DamagePlusPct] = 20 * rageStacks,
+        }));
         async Task Spawn(ushort row, MonsterRarity rarity, (int X, int Y) at, bool red)
         {
             if (Monsters.All[row] is not { Supported: true } variety) return;
-            uint id = await SpawnMonster(player, variety, area.Level, rarity, at.X, at.Y, bulk: true);
-            if (id != 0 && player.Area.Monsters.TryGetValue(id, out var body)) run.Add(id, body, red);
+            uint id = await SpawnMonster(player, variety, area.Level, rarity, at.X, at.Y, bulk: true, extraMods: rageMods);
+            if (id != 0 && player.Area.Monsters.TryGetValue(id, out var body))
+            {
+                run.Add(id, body, red);
+                if (rageStacks > 0) player.Area.Buffs.Set(id, new(2426, id, Stacks: (ushort)rageStacks));
+            }
         }
         foreach (var red in plan.Reds)
             if (Spot() is { } at)
@@ -224,8 +250,8 @@ public sealed partial class BestiaryEncounter
 
     static async Task SyncFlags(Player player, BestiaryRun? run)
     {
-        bool received = run?.Received == true, complete = run?.Complete == true;
-        foreach (var (flag, on) in new[] { (ReceivedFlag, received), (CompleteFlag, complete) })
+        bool seen = run?.Received == true, received = run?.Received == true, complete = run?.Complete == true, failed = run?.Failed == true;
+        foreach (var (flag, on) in new[] { (SeenFlag, seen), (ReceivedFlag, received), (CompleteFlag, complete), (FailedFlag, failed) })
             if (ClientHasQuestFlag(player, flag) != on) await SetQuestFlags(player, [flag], on);
     }
 
@@ -259,29 +285,50 @@ public sealed partial class BestiaryEncounter
         if (run.Received && live.Einhar == 0 && !live.EinharArriving)
             await ArriveEinhar(player, live, player.Walk.Position(now));
         // A real death whose kill output has not run yet can still be captured; despawns never award beasts.
+        bool lostBeast = false;
         foreach (var beast in run.Beasts)
-            if (!beast.Captured && player.Area.Monsters.GetValueOrDefault(beast.Id) is { } body)
+            if (!beast.Captured)
             {
-                if (!ReferenceEquals(beast.Body, body)) run.Bind(beast.Id, body);
-                if ((body.Dead || body.Life == 0) && !body.NoRewards)
+                if (player.Area.Monsters.GetValueOrDefault(beast.Id) is { } body)
                 {
-                    BestiaryRun.Capture? capture;
-                    lock (live.Gate)
+                    if (!ReferenceEquals(beast.Body, body)) run.Bind(beast.Id, body);
+                    if ((body.Dead || body.Life == 0) && !body.NoRewards)
                     {
-                        if (live.Stopped) return;
-                        capture = run.Kill(body);
-                        if (capture is { } accepted)
+                        BestiaryRun.Capture? capture;
+                        lock (live.Gate)
                         {
-                            CreditCapture(player, live, accepted, body.Walk.Position(now));
-                            if (accepted.Last) live.CompletedAt ??= live.Clock;
-                            Keep(player.Instance, live);
+                            if (live.Stopped) return;
+                            capture = run.Kill(body);
+                            if (capture is { } accepted)
+                            {
+                                CreditCapture(player, live, accepted, body.Walk.Position(now));
+                                if (accepted.Last) live.CompletedAt ??= live.Clock;
+                                Keep(player.Instance, live);
+                            }
                         }
+                        await Taken(player, live, capture, body.Walk.Position(now));
                     }
-                    await Taken(player, live, capture, body.Walk.Position(now));
+                    else if ((body.Dead || body.Life == 0) && body.NoRewards)
+                    {
+                        lostBeast = true;
+                    }
+                    else if (body.MaxLife > 0 && (ulong)body.Life * 100 <= (ulong)body.MaxLife * ArrivalLifePercent && run.TryArrive())
+                        await ArriveEinhar(player, live, body.Walk.Position(now));
                 }
-                else if (body.MaxLife > 0 && (ulong)body.Life * 100 <= (ulong)body.MaxLife * ArrivalLifePercent && run.TryArrive())
-                    await ArriveEinhar(player, live, body.Walk.Position(now));
+                else if (run.Received && !player.Area.DormantMonsters.ContainsKey(beast.Id))
+                {
+                    lostBeast = true;
+                }
             }
+        if (lostBeast && run.MarkFailed())
+        {
+            lock (live.Gate)
+            {
+                live.CompletedAt ??= live.Clock;
+                Keep(player.Instance, live);
+            }
+            await SetFlagsForAll(player, run);
+        }
         double? completedAt;
         lock (live.Gate) completedAt = live.CompletedAt;
         if (completedAt is { } completed && live.Clock - completed >= LeaveFrames * FrameSeconds)
@@ -384,10 +431,44 @@ public sealed partial class BestiaryEncounter
         if (taken is not { } capture || live.Stopped) return;
         if (capture.First) await ArriveEinhar(player, live, cell);
         await SendEffect(player, live, BestiaryEffects.HarpoonBody(cell, live.Rng.NextDouble() * 2 * Math.PI), BestiaryEffects.HarpoonLifeFrames, "harpoon");
+        // Unlock the Menagerie on first capture, and mark Einhar's mission complete (for Hideout Einhar) on the last capture.
+        bool firstMissionComplete = false;
+        foreach (var peer in Clients(player))
+        {
+            var missing = new List<int>();
+            if (!peer.Character.LeagueQuestFlags.Contains(Quests.League.MenagerieUnlocked))
+                missing.Add(Quests.League.MenagerieUnlocked);
+            if (capture.Last && !peer.Character.LeagueQuestFlags.Contains(Quests.League.EinharMissionComplete))
+            {
+                missing.Add(Quests.League.EinharMissionComplete);
+                firstMissionComplete = true;
+            }
+            if (missing.Count > 0)
+                await SetLeagueQuestFlags(peer, missing);
+        }
+        uint einharId;
+        lock (live.Gate)
+        {
+            einharId = live.Einhar;
+            if (firstMissionComplete) live.FirstMissionComplete = true;
+        }
+        await SayEinhar(player, einharId,
+            capture.Beast.Red ? BestiaryTables.EinharRedCaptureVoices : BestiaryTables.EinharCaptureVoices,
+            capture.Beast.Red ? "red capture" : "capture");
         if (!capture.Last) return;
         await SetFlagsForAll(player, live.Run);
         await SendCompleteDialogue(player, live);
         lock (live.Gate) live.CompletedAt ??= live.Clock;
+    }
+
+    /// <summary>Sends a random Einhar <c>NPCTextAudio</c> line (<c>0x01c7</c>) with a fresh packet buffer per party member.</summary>
+    static async Task SayEinhar(Player player, uint entityId, IReadOnlyList<ushort> rows, string what, uint delayMs = 0)
+    {
+        if (rows.Count == 0 || BestiaryTables.EinharNpcRow == 0) return;
+        ushort row = rows[Random.Shared.Next(rows.Count)];
+        foreach (var peer in Clients(player))
+            await Send(peer, InstanceNpcs.TextAudio(entityId, BestiaryTables.EinharNpcRow, row, delayMs),
+                $"0x01c7 Einhar {what} (row {row})");
     }
 
     static void CreditCapture(Player player, Live live, BestiaryRun.Capture capture, (int X, int Y) cell)
@@ -521,6 +602,7 @@ public sealed partial class BestiaryEncounter
             }
             if (live.Left || live.Stopped) return;
             await SendEffect(player, live, BestiaryEffects.ArriveBody(cell, live.Rng.NextDouble() * 2 * Math.PI), BestiaryEffects.EffectLifeFrames, "einhar arrives");
+            await SayEinhar(player, id, BestiaryTables.EinharArriveVoices, "arrives");
             if (live.Run.Complete)
             {
                 lock (live.Gate) live.CompletedAt ??= live.Clock;
@@ -538,17 +620,39 @@ public sealed partial class BestiaryEncounter
     async Task Leave(Player player, Live live)
     {
         uint id;
+        bool playComplete, firstComplete;
         lock (live.Gate)
         {
             live.Left = true;
             id = live.Einhar;
             live.Einhar = 0;
+            playComplete = live.Run.Complete;
+            firstComplete = live.FirstMissionComplete;
+        }
+        if (playComplete)
+        {
+            if (firstComplete && BestiaryTables.EinharFirstMissionCompleteVoice is ushort firstRow)
+                await SayEinhar(player, 0, [firstRow], "first mission complete");
+            else
+                await SayEinhar(player, 0, BestiaryTables.EinharMissionEndVoices, "mission complete");
         }
         if (id == 0) return;
+        foreach (var member in player.Instance.PlayersExcept(player.Id).Prepend(player).Distinct())
+        {
+            if (member.Closed || member.LeavingArea || member.TalkingTo != id) continue;
+            member.TalkingTo = 0;
+            member.InNpcTalk = false;
+            await Send(member, InstanceNpcs.Talk(0), $"0x0084 close dialogue for departing Einhar 0x{id:x}");
+        }
         var at = player.Area.Monsters.TryGetValue(id, out var body) ? body.Walk.Position(AreaTime(player)) : player.Walk.Position(AreaTime(player));
         await SendEffect(player, live, BestiaryEffects.LeaveBody(at, id), BestiaryEffects.EffectLifeFrames, "einhar leaves");
+        int miIdx = -1;
+        if (player.Area.Monsters.TryGetValue(id, out var existing) && existing.Variety is { } ev)
+            miIdx = ev.ComponentsOrBase.ToList().IndexOf("MinimapIcon");
         if (player.Area.Monsters.Remove(id, out var einhar)) { einhar.Dead = true; einhar.Life = 0; einhar.ActionGeneration++; }
         player.Instance.World.MonsterOrigins.TryRemove(id, out _);
-        await SendWorldRemoval(player, id, $"Einhar 0x{id:x} removed");
+        if (miIdx >= 0)
+            await SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx), $"0x02bc hide Einhar 0x{id:x} minimap icon");
+        RemoveAfterDelay(player, id, BestiaryEffects.EffectLifeFrames * FrameSeconds, $"Einhar 0x{id:x} removed after departure portal");
     }
 }

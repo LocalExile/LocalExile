@@ -15,7 +15,7 @@ public sealed partial class Player
     public readonly Dictionary<uint, double> TemporarySkillEffects = [];
     public ConnectionWorker PlayerUpdatesWorker { get; } = new("player-updates");
     /// <summary>The area's frames the player update loops wait on: the instance's, or this connection's own outside one.</summary>
-    public AreaFrames Frames => Instance?.World.Frames ?? LazyInitializer.EnsureInitialized(ref ownFrames, () => new AreaFrames(() => Clock));
+    public AreaFrames Frames => Instance?.World.Frames ?? Volatile.Read(ref ownFrames) ?? LazyInitializer.EnsureInitialized(ref ownFrames, () => new AreaFrames(() => Clock));
     AreaFrames? ownFrames;
 
     public void RetirePlayerUpdates()

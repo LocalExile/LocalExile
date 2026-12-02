@@ -34,12 +34,15 @@ public static partial class Game
         internal readonly ConcurrentQueue<CryGift> Inbox = new();
         internal readonly List<CryGift> Gifts = [];
         internal int Exerts, SeismicExerts, SeismicArea, AncestralExerts, AncestralTargets, PresentedMovement;
+        // The Seismic Cry area last folded into the client's slam skill records (SeismicSlamArea).
+        internal int PresentedSeismicArea;
         internal int RallyingExerts, RallyingDamage;
         internal int InfernalExerts, BattlemagesExerts;
         internal (ushort Id, ushort Action) IntimidatingDisplay, SeismicDisplay, AncestralDisplay,
             RallyingDisplay, InfernalDisplay, BattlemagesDisplay;
         internal CombustSource? Combust;
         internal BattlemagesCrySource? BattlemagesSource;
+        internal Dictionary<string, CorruptingCryBlood>? CorruptingCries;
         internal ushort Buff;
     }
     static readonly Store<Player, CryRuntime> CryRuntimes = new();
@@ -55,11 +58,13 @@ public static partial class Game
             state.Epoch = player.ProjectileEpoch;
             state.Sources.Clear(); state.Pending.Clear(); state.Gifts.Clear();
             state.Exerts = state.SeismicExerts = state.AncestralExerts = state.RallyingExerts = 0;
+            state.SeismicArea = state.PresentedSeismicArea = 0;
             state.InfernalExerts = state.BattlemagesExerts = 0;
             state.IntimidatingDisplay = state.SeismicDisplay = state.AncestralDisplay = default;
             state.RallyingDisplay = state.InfernalDisplay = state.BattlemagesDisplay = default;
             state.Combust = null;
             state.BattlemagesSource = null;
+            state.CorruptingCries = null;
             if (initialized) while (state.Inbox.TryDequeue(out _)) { }
         }
         return state;
@@ -97,6 +102,20 @@ public static partial class Game
         Sync(RallyingExertTag, cry.RallyingExerts, cry.RallyingDisplay);
         Sync(InfernalExertTag, cry.InfernalExerts, cry.InfernalDisplay);
         Sync(BattlemagesExertTag, cry.BattlemagesExerts, cry.BattlemagesDisplay);
+        // The client sizes a slam's art from its skill record's area stats (GemSkills), not from the exertion buff:
+        // resend the records when Seismic Cry's more area starts or ends.
+        if (SeismicSlamArea(player) is var seismic && seismic != cry.PresentedSeismicArea)
+        {
+            cry.PresentedSeismicArea = seismic;
+            ProjectilesFor(player).Enqueue(() => SendSkills(player));
+        }
+    }
+
+    /// <summary>Seismic Cry's more area for the player's next exerted slam, 0 when no slam is exerted by it.</summary>
+    internal static int SeismicSlamArea(Player player)
+    {
+        var cry = CryOf(player);
+        return cry.SeismicExerts > 0 ? cry.SeismicArea : 0;
     }
 
     static void ReconcileCatCrySourcesLocked(Player player, double now)
@@ -145,7 +164,7 @@ public static partial class Game
         double now = AreaTime(player);
         int key = CooldownKey(player, source.Effect, source.Level);
         var cooldown = CooldownStateLocked(player, key, plan, now);
-        if (!cooldown.Ready || !PayMana(player, source.Id, out _, out uint lifeCost)) return null;
+        if (!cooldown.Ready || !PayMana(player, source.Id, out _, out uint lifeCost, 100, triggered: true)) return null;
         if (!cooldown.TryUse(now, plan)) return null;
         loss.Consumed = true;
         loss.LifeCost = lifeCost;
@@ -163,22 +182,22 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> playerStats, double now) =>
         ApplyIntimidatingCryLocked(player, own, playerStats, now, applyMovementBuff: true, skillId: 0);
 
-    static void ApplyIntimidatingCryLocked(Player player, IReadOnlyDictionary<uint, int> own,
-        IReadOnlyDictionary<uint, int> playerStats, double now, bool applyMovementBuff, ushort skillId = 0)
+    static int ApplyIntimidatingCryLocked(Player player, IReadOnlyDictionary<uint, int> own,
+        IReadOnlyDictionary<uint, int> playerStats, double now, bool applyMovementBuff, ushort skillId = 0,
+        int? radiusOverride = null)
     {
         int Own(uint n) => GolemStat(own, n);
         int Player(uint n) => GolemStat(playerStats, n);
         var at = player.Walk.Position(now);
-        int radius = SkillArea.Radius(WarcryRadius, n => ActorScale.Saturate((long)Player(n) + Own(n)), spell: false);
+        int radius = radiusOverride ?? SkillArea.Radius(WarcryRadius,
+            n => ActorScale.Saturate((long)Player(n) + Own(n)), spell: false);
         var enemies = player.Area.Monsters.Values.Where(m => m.Hostile && !m.Dead && m.Life > 0
             && Dist(m.Walk.Position(now), at) <= radius).ToArray();
         int power = Player(Stat.WarcriesHaveInfinitePower) != 0 ? InfiniteWarcryPower
             : enemies.Sum(m => WarcryPower(m.Rarity));
-        double taunt = TauntSeconds(Player);
-        TauntLocked(player, at, radius, now, taunt);
-        if (Own(Stat.EnemiesTauntedByYourWarciesAreIntimidated) != 0 && taunt > 0)
-            foreach (var m in enemies)
-                { m.IntimidatedUntil = Math.Max(m.IntimidatedUntil, now + taunt / m.RecipientDebuffRate); m.PresentationChanged?.Invoke(); }
+        double taunt = TauntSeconds(key => ActorScale.Saturate((long)Player(key) + Own(key)));
+        int taunted = TauntLocked(player, at, radius, now, taunt, Own(Stat.EnemiesTauntedByYourWarciesAreIntimidated) != 0,
+            Player(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), fromWarcry: true);
         double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own)
             * SkillDurationModifiers.CallToArmsMore(Player);
         double effect = Math.Max(0, 1 + ((long)Player(Stat.WarcryBuffEffectPlusPct) + Own(Stat.SkillBuffEffectPlusPct)) / 100d);
@@ -208,12 +227,14 @@ public static partial class Game
         }
         var cry = CryOf(player);
         cry.Exerts = WarcryExertionCount(Own(Stat.SkillEmpowersNextXMeleeAttacks), playerStats, own, AreaRng(player));
+        cry.CorruptingCries?.Remove("IntimidatingCry");
         cry.IntimidatingDisplay = ResolveWarcryDisplaySkill(player, skillId, "IntimidatingCry");
         SyncExertedAttackBuffsLocked(player);
         player.RecentEvents.Record(StatConditions.UsedWarcry, now);
         player.AuraStatsDirty = true;
-        Console.WriteLine($"[gateway] Intimidating Cry: power={power} taunted={enemies.Length} movement={movement} "
+        Console.WriteLine($"[gateway] Intimidating Cry: power={power} taunted={taunted} movement={movement} "
             + $"duration={duration:0.###} exerts={cry.Exerts}");
+        return taunted;
     }
 
     public static int IntimidatingCryMovement(Player player)
@@ -236,6 +257,7 @@ public static partial class Game
             state.InfernalExerts = state.BattlemagesExerts = 0;
             state.Combust = null;
             state.BattlemagesSource = null;
+            state.CorruptingCries = null;
             if (hadExerts) SyncExertedAttackBuffsLocked(player);
         }
         state.Gifts.RemoveAll(g => !ReferenceEquals(g.Instance, player.Instance.Presence) || g.Until <= now);
@@ -336,26 +358,45 @@ public static partial class Game
     }
 
     internal static (bool Intimidating, int? SeismicArea, int AncestralTargets, int? RallyingDamage) ConsumeMeleeWarcryExertsLocked(
-        Player player, ushort skill, int effect, SkillCriticalRoll attack, bool eligible)
+        Player player, ushort skill, int effect, SkillCriticalRoll attack, bool eligible, ushort sequence = 0)
     {
         if (!eligible || !WarcryCanExert(player, skill, effect)) return default;
+        if (AmbushBuffs.TryGetValue(player, out _) && ShieldWeapon(player, skill) is null
+            && ConsumeAmbush(player, HandWeapon(player, AttackHandFor(player, skill, sequence)), attack)) return default;
         var cry = CryOf(player);
         IntimidatingCryMovementLocked(player);
+        var skills = SkillsFor(player);
+        bool strike = skills.IsStrike(effect), slam = skills.HasType(effect, "Slam");
+        CaptureCorruptingCryExertion(cry, attack, strike, slam);
         bool consume = !ExertedAttackKeepsCountLocked(player);
         ConsumeMeleeWarcryTriggers(cry, attack, consume);
         bool intimidating = cry.Exerts > 0;
         if (intimidating && consume) cry.Exerts--;
-        var skills = SkillsFor(player);
-        int ancestralTargets = cry.AncestralExerts > 0 && skills.IsStrike(effect) ? ConsumeAncestralCry(cry, consume) : 0;
+        int ancestralTargets = cry.AncestralExerts > 0 && strike ? ConsumeAncestralCry(cry, consume) : 0;
         int? rallyingDamage = ConsumeRallyingCry(cry, consume);
         int? seismicArea = null;
-        if (cry.SeismicExerts > 0 && skills.HasType(effect, "Slam"))
+        if (cry.SeismicExerts > 0 && slam)
         {
             if (consume) cry.SeismicExerts--;
             seismicArea = cry.SeismicArea;
         }
         SyncExertedAttackBuffsLocked(player);
+        int totalWarcries = (intimidating ? 1 : 0) + (seismicArea.HasValue ? 1 : 0)
+            + (ancestralTargets > 0 ? 1 : 0) + (rallyingDamage.HasValue ? 1 : 0)
+            + (MeleeWarcryTriggersFor(attack)?.Count ?? 0);
+        ExertedAttackSelfHitLocked(player, totalWarcries, AreaTime(player));
         return (intimidating, seismicArea, ancestralTargets, rallyingDamage);
+    }
+
+    static void ExertedAttackSelfHitLocked(Player player, int totalWarcries, double now)
+    {
+        if (totalWarcries <= 0 || player.PlayerLife == 0) return;
+        int pct = PlayerStatValues(player).GetValueOrDefault(Stat.SelfPhysicalDamageOnSkillUsePctMaxLifePerWarcryExertingAction);
+        if (pct <= 0) return;
+        int physical = (int)Math.Clamp((long)player.PlayerMaxLife * pct * totalWarcries / 100, 0, int.MaxValue);
+        if (physical > 0)
+            ApplyImmediateSelfHitLocked(player, GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, physical, physical),
+                now, "death from Echoes of Creation self-damage");
     }
 
     static bool WarcryCanExert(Player player, ushort skill, int effect)
@@ -414,10 +455,10 @@ public static partial class Game
                 + (skillStats?.GetValueOrDefault(Stat.EmpoweredAttackAccuracyRatingPlusPct) ?? 0);
 
     static double ExertedAttackMore(IReadOnlyDictionary<uint, int>? skill, bool exerted, int otherWarcries = 0,
-        int? rallyingDamage = null, IReadOnlyDictionary<uint, int>? playerStats = null)
+        int? rallyingDamage = null, IReadOnlyDictionary<uint, int>? playerStats = null, bool ambush = false)
     {
         int warcries = (exerted ? 1 : 0) + otherWarcries + (rallyingDamage.HasValue ? 1 : 0);
-        if (warcries == 0)
+        if (warcries == 0 && !ambush)
             return ((playerStats?.GetValueOrDefault(Stat.NonExertedAttacksDealNoDamage) ?? 0) != 0
                 || (skill?.GetValueOrDefault(Stat.NonExertedAttacksDealNoDamage) ?? 0) != 0) ? 0 : 1;
         double warcryMore = Math.Max(0, 1 + (skill?.GetValueOrDefault(Stat.SupportOverexertionDamagePlusPctFinalPerWarcryExertingAction) ?? 0) / 100d * warcries);
@@ -432,9 +473,9 @@ public static partial class Game
     }
 
     static DamagePacket WithExertedAttackDamage(DamagePacket hit, IReadOnlyDictionary<uint, int>? skill, bool exerted,
-        int otherWarcries = 0, int? rallyingDamage = null, IReadOnlyDictionary<uint, int>? playerStats = null)
+        int otherWarcries = 0, int? rallyingDamage = null, IReadOnlyDictionary<uint, int>? playerStats = null, bool ambush = false)
     {
-        double more = ExertedAttackMore(skill, exerted, otherWarcries, rallyingDamage, playerStats);
+        double more = ExertedAttackMore(skill, exerted, otherWarcries, rallyingDamage, playerStats, ambush);
         return more == 1 ? hit : hit.Scale(more);
     }
 

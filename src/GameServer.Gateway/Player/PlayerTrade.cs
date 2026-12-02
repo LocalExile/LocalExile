@@ -13,8 +13,9 @@ public sealed class PlayerTrade(Player a, Player b)
     public readonly Player A = a, B = b;
     public readonly object Lock = new();
     public bool Over;
-    /// <summary>Per client: the revision of its own offer inventory and of the other's, as last sent to it.</summary>
-    public readonly Dictionary<Player, (uint Mine, uint Theirs)> Revisions = new() { [a] = (0, 0), [b] = (0, 0) };
+    /// <summary>Per client: the revision of its own offer inventory and of the other's, as last sent to it.
+    /// <c>0x00c0</c> AddInventory initializes client <c>Inventory+0x1e8</c> to <c>1</c> (<c>0x1421f4753</c>).</summary>
+    public readonly Dictionary<Player, (uint Mine, uint Theirs)> Revisions = new() { [a] = (1, 1), [b] = (1, 1) };
     /// <summary>Per client: the revision of the other's offer it accepted, or null.</summary>
     public readonly Dictionary<Player, uint?> Accepted = new() { [a] = null, [b] = null };
     /// <summary>Per offering client: its item id → the id the other client sees it under (its own id space).</summary>

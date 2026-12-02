@@ -4,7 +4,7 @@ public static partial class Game
 {
     /// <summary>Left in the character's saved data from the moment of a Hardcore death until it has moved, so that a crash in between
     /// cannot bring the character back.</summary>
-    public const string HardcoreDeathMark = "hardcore.dead";
+    public const string HardcoreDeathMark = HardcoreDeathRules.PendingDeathKey;
 
     // Called synchronously inside the lethal damage mutation, before its first network write. The player sees the death screen and
     // stays connected; the character (only: stashes stay) moves to the parent league once they have left (CommitHardcoreDeath).
@@ -12,12 +12,19 @@ public static partial class Game
     {
         if (!player.Character.Hardcore || player.PlayerLife != 0 || player.Character.HardcoreDeathRecorded) return;
         string name = CharacterName(player);
-        ItemsOf(player).SaveUnsaved();
-        // Loading the save includes the pending XP total, so this saves it without consuming its retry buffer.
-        CharacterSaves.ClearActiveAuras(name);
-        CharacterSaves.ChangeModuleData(name, HardcoreDeathMark, _ => "1");
         player.Character.HardcoreDeathRecorded = true;
         player.PendingTransfer = null;
+        Saves.Atomically(() =>
+        {
+            ItemsOf(player).SaveUnsaved();
+            // Loading the save includes the pending XP total, so this saves it without consuming its retry buffer.
+            CharacterSaves.ClearActiveAuras(name);
+            CharacterSaves.SetPetrifiedBlood(name, false);
+            CharacterSaves.ChangeModuleData(name, HardcoreDeathMark, _ => "1");
+        });
+        // A failed disk flush leaves the staged death and items available to disconnect or the save timer.
+        // The personal stash can hold the other half of an earlier inventory move.
+        Saves.FlushSession(name, player.Character.Account, player.Character.League);
         Console.WriteLine($"[gateway] {name}: Hardcore death in {player.Character.League}: moves to the parent league when the player leaves");
     }
 
@@ -35,7 +42,9 @@ public static partial class Game
             ItemsOf(player).SaveUnsaved();
             Saves.FlushSession(name, player.Character.Account, player.Character.League);
         }, expectedCharacterId: player.Character.Id);
+        CharacterSaves.SetPetrifiedBlood(name, false);
         CharacterSaves.ChangeModuleData(name, HardcoreDeathMark, _ => "");
+        Saves.FlushSession(name, player.Character.Account, player.Character.League);
         Console.WriteLine($"[gateway] {name}: Hardcore death committed: {source.Name} → {dead.League}" +
             (dead.HardcoreDeath?.PermanentlyDead == true ? " (permanently dead)" : " (carried items retained)"));
     }

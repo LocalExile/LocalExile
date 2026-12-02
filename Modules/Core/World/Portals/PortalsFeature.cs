@@ -6,6 +6,11 @@ using static Program;
 
 static class PortalsFeature
 {
+    internal static int MapDeviceSlotLimit(Player player) =>
+        player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot) ? 6
+        : player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot) ? 5
+        : 4;
+
     /// <summary>Sentinel <see cref="MapOpening.Target"/> value indicating a C→S 0x0297 Memory Line Map Device activation.</summary>
     internal const ushort MemoryLineActivateTarget = 0xFFFF;
 
@@ -60,10 +65,11 @@ static class PortalsFeature
     {
         var origin = MapReturnOrigin(player);
         var hideout = HomeHideout(player);
-        if (origin is null && (!MapDevices.IsMapArea(player.Layout.Hash) || hideout is null)) return;
+        ushort fallbackTown = player.Character.LastTown != 0 ? player.Character.LastTown : AreaLayouts.LioneyesWatch;
+        if (origin is null && !MapDevices.IsMapArea(player.Layout.Hash)) return;
         // Another player's or own town portal in this map instance stands instead (SpawnTownPortals): don't place an extra one at start.
         if (ActiveMapPortal(player.Layout.Hash, player.InstanceNumber) is not null) return;
-        ushort destination = origin?.Area ?? hideout!.AreaHash16;
+        ushort destination = origin?.Area ?? hideout?.AreaHash16 ?? fallbackTown;
         var (x, y) = player.Layout.Near((player.Layout.SpawnX, player.Layout.SpawnY));
         uint id = player.TakeObjectId();
         ushort? variation = global::Game.MapRunOf(player) is { PortalVariation: not 0 } run ? run.PortalVariation : null;
@@ -115,6 +121,7 @@ static class PortalsFeature
             + (spot is { } own ? $", at the player's own portal ({own.X}, {own.Y})" : ""));
         await ChangeArea(player, new PendingTransfer(map.Area.Hash16, map.Instance, map.Instance == 0, ArriveAt: spot)
         {
+            TransitionType = InstanceTransfer.TransitionMapPortal,
             Map = MapDevice.Run.Of(character, map),
             Done = r =>
             {
@@ -209,6 +216,11 @@ static class PortalsFeature
         bool endgameTown = player.Layout.Id == MapDevice.EndgameTownArea;
         if (!device.Value.Campaign && !endgameTown && !OwnHideout(player)) { await Tell("Only the hideout owner can activate this Map Device."); return; }
         if (!allowCampaign && device.Value.Campaign) { await Tell("This Map Device cannot activate that mode."); return; }
+        if (inventoryRow == PlayerInventories.MapDevice && !campaign && slots.Count > MapDeviceSlotLimit(player))
+        {
+            await Tell("You have not unlocked that many Map Device slots.");
+            return;
+        }
         MapDevice.Slot[] checkedSlots = [.. slots.Select(i => Items.ByHash(i.Item.TypeHash) is { } t
             ? new MapDevice.Slot(i.Item.TypeHash, t.Class, t.Name, t.Row, i.Item.Mods, i.Item.Quality)
             {
@@ -288,8 +300,13 @@ static class PortalsFeature
             portalVariation: opening.PortalVariation, contentData: opening.ContentData);
         if (campaign)
             await SetQuestFlags(player, ["a7q2-DeliveredItem"]);
-        else if (!ClientHasQuestFlag(player, "MapDeviceActive"))
-            await SetQuestFlags(player, ["MapDeviceActive"]);
+        else
+        {
+            if (!ClientHasQuestFlag(player, "MapDeviceActive"))
+                await SetQuestFlags(player, ["MapDeviceActive"]);
+            if (!player.Character.LeagueQuestFlags.Contains(Quests.League.UsedMapDevice))
+                await SetLeagueQuestFlags(player, [Quests.League.UsedMapDevice]);
+        }
         if (area.Id == "MavenHub" && player.Connection.PlayerSent)
             await global::Game.SendWorldRecord(player, player.Id,
                 InstanceEntities.PlayerQuestFlagsUpdate(player.Id, global::Game.PlayerQuestFlags(player)),
@@ -315,13 +332,14 @@ static class PortalsFeature
     // A click on the portal back (C→S 0x24, the map's own or a Portal Scroll's): walk there, then to the hideout next to its
     // waypoint, or to the town the scroll's portal leads to (ReturnPortalTo), at its spawn.
     internal static async Task UseMapReturnPortal(Player player,
-        InstanceTransfer.UseSkillOnObject use, (int X, int Y) at, double requestedAt, ushort? returnToTown = null)
+        InstanceTransfer.UseSkillOnObject use, (int X, int Y) at, double requestedAt, ushort? returnToTown = null,
+        Func<bool>? portalStillOpen = null)
     {
         if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, AreaTransitionObjectSize, out var objectWalk)) return;
         var (action, now, here, stop, arrive) = objectWalk;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 portal back 0x{use.TargetId:x} from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
         if (arrive > now) await AreaDelay(player, arrive - now);
-        if (!PlayerActionCurrent(player, action)) return;
+        if (!PlayerActionCurrent(player, action) || portalStillOpen is not null && !portalStillOpen()) return;
         ushort town = returnToTown ?? player.ReturnPortalTo;
         if (MapReturnOrigin(player) is { } origin)
         {
@@ -329,13 +347,17 @@ static class PortalsFeature
             if (AreaInstances.RecreatedOnEntry(origin.Area) && origin.Instance != 0)
                 gone = await AreaInstances.Gone(player, origin.Area, origin.Instance);
             if (!PlayerActionCurrent(player, action)) return;   // the instance list took a moment
-            await ChangeArea(player, ReturnTransfer(origin, gone),
+            await ChangeArea(player, ReturnTransfer(origin, gone) with { TransitionType = InstanceTransfer.TransitionMapPortal },
                 gone ? "return to the map device: its instance is gone, a new one" : "return to the map device");
         }
         else if (town != 0)
-            await ChangeArea(player, new PendingTransfer(town, 0, false, AtSpawn: true), "portal to town");
+            await ChangeArea(player, new PendingTransfer(town, 0, false, AtSpawn: true) { TransitionType = InstanceTransfer.TransitionTownPortal },
+                "portal to town");
+        else if (HasPersonalHideout(player))
+            await WarpToHideout(player, "map portal back", InstanceTransfer.TransitionMapPortal);
         else
-            await WarpToHideout(player, "map portal back");
+            await ChangeArea(player, new PendingTransfer(player.Character.LastTown != 0 ? player.Character.LastTown : AreaLayouts.LioneyesWatch, 0, false, AtSpawn: true)
+                { TransitionType = InstanceTransfer.TransitionMapPortal }, "map portal back to town");
     }
 
     internal static async Task UseEndgameTownMapDevice(Player player,
@@ -374,18 +396,51 @@ static class PortalsFeature
     internal static async Task MoveToMapDevice(Player player,
         InstanceMapDevice.Move request)
     {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         var items = ItemsOf(player);
         if (ItemMoves.MoveToMapDevice(items, request.ItemId, ShapeOf, player) is not { } move)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e8 Ctrl + click item {request.ItemId} on the map device: refused (not there, wrong class or no room) ({request})");
             return;
         }
+        await SendDeviceMove(player, items, request.ItemId, move, "0x00e8 Ctrl + click");
+        if (move.To == PlayerInventories.MapDevice) await EjectScarabsBesideMaplessSet(player);
+    }
+
+    static async Task SendDeviceMove(Player player, PlayerInventories items, uint itemId, ItemMoves.BenchMove move, string why)
+    {
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(move.From),
-            items.NextRevision(move.From), [request.ItemId], []),
-            $"0x00e8 Ctrl + click: item {request.ItemId} leaves row {move.From}");
+            items.NextRevision(move.From), [itemId], []),
+            $"{why}: item {itemId} leaves row {move.From}");
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(move.To),
             items.NextRevision(move.To), [], [move.Placed]),
-            $"0x00e8 Ctrl + click: item {request.ItemId} into row {move.To} at ({move.Placed.X}, {move.Placed.Y})");
+            $"{why}: item {itemId} into row {move.To} at ({move.Placed.X}, {move.Placed.Y})");
+    }
+
+    // As in 3.29, a set that opens its area without a map (a boss fragment set, an invitation) hides the scarab slots:
+    // scarabs already in the device go back to the inventory instead of blocking Activate.
+    internal static async Task EjectScarabsBesideMaplessSet(Player player)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        var items = ItemsOf(player);
+        var inside = items.Items(PlayerInventories.MapDevice).ToList();
+        var scarabs = inside.Where(i => MapDevice.IsScarab(i.Item.TypeHash)).ToList();
+        var rest = inside.Where(i => !MapDevice.IsScarab(i.Item.TypeHash)).ToList();
+        if (scarabs.Count == 0 || rest.Count == 0) return;
+        var types = rest.Select(i => Items.ByHash(i.Item.TypeHash)).ToList();
+        if (types.Any(t => t is null || t.Class is MapDevice.MapClass or MapDevice.MapKeyClass)) return;
+        if (!MapDevices.OpensWithoutMap([.. types.Select(t => t!.Row)])) return;
+        int stuck = 0;
+        foreach (var scarab in scarabs)
+        {
+            if (ItemMoves.MoveToMapDevice(items, scarab.Id, ShapeOf, player) is { } move)
+                await SendDeviceMove(player, items, scarab.Id, move, "map device: scarab beside a mapless set");
+            else stuck++;
+        }
+        string text = stuck == 0
+            ? "Scarabs need a map: they were moved to your inventory."
+            : "Scarabs need a map: there is no room in your inventory to take them out.";
+        await Send(player, InstanceChat.ChatLine(text), $"0x0017 chat line \"{text}\"");
     }
 
     // Drops the character's town portal whose source instance Auth no longer has: the area it leads to then gets no
@@ -474,6 +529,8 @@ static class PortalsFeature
         uint inventoryId = PlayerInventories.InventoryId(row);
         await Send(player, InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [item.Id], taken.Left is { } left ? [left] : []),
             $"0x00bf inventory {inventoryId}: {type.Name} used" + (taken.Left is { } now ? $", {now.Item.StackSize} left" : ", stack empty"));
+        await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id),
+            $"0x0263 {type.Name} used");
         var (px, py) = player.Walk.Position(AreaTime(player));
         await OpenTownPortal(player, px, py, type.Name);
     }
@@ -503,19 +560,19 @@ static class PortalsFeature
         Program.ViewOf.Value = player;
         try
         {
-            // One portal per player: the old one closes (0x8f with area 0) and goes.
+            // One portal per player: the old one closes (0x8f with area 0) and goes after its close VFX plays.
             if (player.ReturnPortal is { } old)
             {
                 await Send(player, InstanceMapDevice.Portals(0, [new(old.Id, 0)]), null);
-                await global::Game.SendWorldRemoval(player, old.Id, $"0x{InstanceProtocol.RemoveObjectId:x4} remove the old portal 0x{old.Id:x}");
+                global::Game.RemoveAfterDelay(player, old.Id, 0.5, $"0x{InstanceProtocol.RemoveObjectId:x4} remove the old portal 0x{old.Id:x}");
                 player.ReturnPortal = null;
                 player.ReturnPortalTo = 0;
             }
             // Standing again on entry (not replace): listed before its create, so it shows idle rather than opening.
             if (!replace) await global::Game.ListStandingPortal(player, id, leadsTo, "the town portal", variation: variation);
-            if (!await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
-                new MapPortalObject(x, y, -1, MapPortalType, Open: 1).Blob()), $"0x02bb create the Portal Scroll's portal 0x{id:x} at ({x}, {y})")) return;
-            await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), null);
+            if (!await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
+                new MapPortalObject(x, y, -1, MapPortalType, Open: 1).Blob()), $"0x02bb create the Portal Scroll's portal 0x{id:x} at ({x}, {y})",
+                wake: true, awaitBirth: false)) return;
         }
         finally { Program.ViewOf.Value = previousView; }
         player.ReturnPortal = (id, x, y);
@@ -550,7 +607,7 @@ static class PortalsFeature
         // 0x8f only reaches a portal the client has finished creating (Game.ListPortal).
         global::Game.ListPortal(player, id, leadsTo,
             $"the Portal Scroll's portal, to {(toHideout ? "the hideout" : "the last town")}",
-            global::Game.PortalScrollListMs, global::Game.PortalScrollRelistMs, variation: variation);
+            global::Game.PortalScrollListMs, global::Game.PortalScrollRelistMs);
         if (replace && player.Instance is { } instance)
         {
             foreach (var other in instance.Presence.PlayersExcept(player.Id))
@@ -598,7 +655,7 @@ static class PortalsFeature
         try
         {
             await Send(viewer, InstanceMapDevice.Portals(0, [new(stale, 0)]), null);
-            await global::Game.SendWorldRemoval(viewer, stale, $"0x{InstanceProtocol.RemoveObjectId:x4} remove old peer portal 0x{stale:x}");
+            global::Game.RemoveAfterDelay(viewer, stale, 0.5, $"0x{InstanceProtocol.RemoveObjectId:x4} remove old peer portal 0x{stale:x}");
         }
         finally { Program.ViewOf.Value = previousView; }
     }
@@ -622,7 +679,7 @@ static class PortalsFeature
             id = viewer.TakeObjectId();
             viewer.PeerPortals[id] = entry;
         }
-        ushort variation = portal.Variation;
+        ushort variation = global::Game.PortalVariationForOwner(viewer, owner, id);
         bool created = false;
         var previousView = Program.ViewOf.Value;
         Program.ViewOf.Value = viewer;
@@ -631,15 +688,14 @@ static class PortalsFeature
             if (oldId is uint stale)
             {
                 await Send(viewer, InstanceMapDevice.Portals(0, [new(stale, 0)]), null);
-                await global::Game.SendWorldRemoval(viewer, stale, $"0x{InstanceProtocol.RemoveObjectId:x4} remove old peer portal 0x{stale:x}");
+                global::Game.RemoveAfterDelay(viewer, stale, 0.5, $"0x{InstanceProtocol.RemoveObjectId:x4} remove old peer portal 0x{stale:x}");
             }
             if (!replace)
                 await global::Game.ListStandingPortal(viewer, id, portal.LeadsTo, $"{owner}'s town portal", owner, variation);
-            if (!await global::Game.SendWorldCreate(viewer, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
+            if (!await global::Game.SendWorldCreate(viewer, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
                 new MapPortalObject(portal.X, portal.Y, -1, MapPortalType, Open: 1).Blob()),
-                $"0x02bb create {owner}'s portal 0x{id:x} at ({portal.X}, {portal.Y})")) return;
+                $"0x02bb create {owner}'s portal 0x{id:x} at ({portal.X}, {portal.Y})", wake: true, awaitBirth: false)) return;
             created = true;
-            await global::Game.SendWorldRecord(viewer, id, InstanceProtocol.EnterWakeZone(id), null);
         }
         finally
         {
@@ -651,7 +707,7 @@ static class PortalsFeature
             $"{owner}'s portal, to {(toHideout ? "the hideout" : "the last town")}",
             replace ? global::Game.PortalScrollListMs : global::Game.MapPortalListMs,
             replace ? global::Game.PortalScrollRelistMs : null,
-            owner, variation);
+            owner);
     }
     // C→S 0x00e7: an Atlas map node picked in the hideout map device (u16 WorldAreas HASH16, u8). The layout becomes
     // what the next generic map key opens; non-layout nodes (e.g. Atlas Anomalies) are remembered in module data.
@@ -662,13 +718,14 @@ static class PortalsFeature
         if (layout is not null && character is not null)
         {
             MapDevices.Atlas!.Select(character, layout);
+            global::Game.SetSelectedAtlasLayout(player, layout.Id);
             CharacterSaves.SetAtlasLayout(character, layout.Id);
-            CharacterSaves.ChangeModuleData(character, "atlas.selectedTarget", _ => "");
+            PersonalStashOf(player).ChangeModuleData("atlas.selectedTarget", _ => "");
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e7 Atlas node 0x{picked.Area:x4} selected: {layout.Name} ({layout.Id}), mode 0x{picked.Mode:x2}");
         }
         else if (picked.Area != 0 && character is not null)
         {
-            CharacterSaves.ChangeModuleData(character, "atlas.selectedTarget", _ => picked.Area.ToString());
+            PersonalStashOf(player).ChangeModuleData("atlas.selectedTarget", _ => picked.Area.ToString());
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e7 Atlas special target 0x{picked.Area:x4} selected, mode 0x{picked.Mode:x2}");
         }
         else Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e7 Atlas node 0x{picked.Area:x4} (mode 0x{picked.Mode:x2}) is not a known layout");

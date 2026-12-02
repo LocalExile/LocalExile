@@ -42,6 +42,7 @@ public static class PassiveBuffAuras
     {
         public ushort BuffRow => Definition;
         public bool Enemies => Targets.Contains(EnemiesTarget);
+        public bool AffectsPlayerAndAllies => Targets.Contains(PlayerTarget) && Targets.Contains(AlliesTarget);
     }
 
     const int PlayerTarget = 1, AlliesTarget = 2, EnemiesTarget = 3;
@@ -83,6 +84,47 @@ public static class PassiveBuffAuras
     static Dictionary<ushort, Aura[]> normal = default!;
     static Dictionary<ushort, Aura[]> ruthlessAuras = default!;
 
+    /// <summary>Zero-allocation check for whether any node in <paramref name="nodes"/> grants a passive buff.</summary>
+    public static bool AnyFor(IReadOnlyList<ushort> nodes, bool ruthless = false)
+    {
+        if (nodes.Count == 0) return false;
+        var map = ruthless ? ruthlessAuras : normal;
+        for (int i = 0; i < nodes.Count; i++)
+            if (map.ContainsKey(nodes[i])) return true;
+        return false;
+    }
+
+    /// <summary>Zero-allocation check for whether any node in <paramref name="nodes"/> grants a passive buff.</summary>
+    public static bool AnyFor(HashSet<ushort> nodes, bool ruthless = false)
+    {
+        if (nodes.Count == 0) return false;
+        var map = ruthless ? ruthlessAuras : normal;
+        foreach (ushort node in nodes)
+            if (map.ContainsKey(node)) return true;
+        return false;
+    }
+
+    /// <summary>Every buff of these node sets (PassiveSkillGraphIds), one per template, with zero allocation when none match.</summary>
+    public static IReadOnlyList<Aura> For(IReadOnlyList<ushort> passives, IReadOnlyList<ushort> ascendancy,
+        HashSet<ushort> descendancy, IReadOnlyList<ushort>? extra = null, bool ruthless = false)
+    {
+        var map = ruthless ? ruthlessAuras : normal;
+        List<Aura>? found = null;
+        HashSet<string>? seen = null;
+        void AddNode(ushort node)
+        {
+            if (!map.TryGetValue(node, out var auras)) return;
+            for (int j = 0; j < auras.Length; j++)
+                if ((seen ??= []).Add(auras[j].Template)) (found ??= []).Add(auras[j]);
+        }
+        for (int i = 0; i < passives.Count; i++) AddNode(passives[i]);
+        for (int i = 0; i < ascendancy.Count; i++) AddNode(ascendancy[i]);
+        if (descendancy.Count > 0) foreach (ushort node in descendancy) AddNode(node);
+        if (extra is { Count: > 0 })
+            for (int i = 0; i < extra.Count; i++) AddNode(extra[i]);
+        return found is null ? [] : found;
+    }
+
     /// <summary>Every buff of these nodes (PassiveSkillGraphIds), one per template however many nodes grant it.</summary>
     public static IReadOnlyList<Aura> For(IEnumerable<ushort> nodes, bool ruthless = false)
     {
@@ -103,21 +145,79 @@ public static class PassiveBuffAuras
     }
 
     /// <summary>The enemy auras of these nodes the server applies.</summary>
-    public static IReadOnlyList<Aura> EnemyAurasFor(IEnumerable<ushort> nodes, bool ruthless, Func<Aura, bool> acts) =>
-        [.. For(nodes, ruthless).Where(acts)];
+    public static IReadOnlyList<Aura> EnemyAurasFor(IEnumerable<ushort> nodes, bool ruthless, Func<Aura, bool> acts)
+    {
+        var all = For(nodes, ruthless);
+        if (all.Count == 0) return [];
+        List<Aura>? matched = null;
+        for (int i = 0; i < all.Count; i++)
+            if (acts(all[i])) (matched ??= []).Add(all[i]);
+        return matched is null ? [] : matched;
+    }
 
     /// <summary>Whether this enemy aura is applied: by name.</summary>
     public static bool AppliedByName(Aura aura) => aura.Template == BlindTemplate || EnemyAuraTemplates.Contains(aura.Template)
         || moduleTemplates.Contains(aura.Template);
 
     /// <summary>The player-and-ally auras of these nodes the server applies.</summary>
-    public static IReadOnlyList<Aura> AllyAurasFor(IEnumerable<ushort> nodes, bool ruthless) =>
-        [.. For(nodes, ruthless).Where(a => a.Radius > 0 && AllyAuraTemplates.Contains(a.Template)
-            && a.Targets.SequenceEqual([PlayerTarget, AlliesTarget]))];
+    public static IReadOnlyList<Aura> AllyAurasFor(IEnumerable<ushort> nodes, bool ruthless)
+    {
+        var all = For(nodes, ruthless);
+        if (all.Count == 0) return [];
+        List<Aura>? matched = null;
+        for (int i = 0; i < all.Count; i++)
+        {
+            var a = all[i];
+            if (a.Radius > 0 && AllyAuraTemplates.Contains(a.Template) && a.AffectsPlayerAndAllies)
+                (matched ??= []).Add(a);
+        }
+        return matched is null ? [] : matched;
+    }
+
+    /// <summary>The player-and-ally auras of these nodes accepted by <paramref name="acts"/>.</summary>
+    public static IReadOnlyList<Aura> AllyAurasFor(IEnumerable<ushort> nodes, bool ruthless, Func<Aura, bool> acts)
+    {
+        var all = For(nodes, ruthless);
+        if (all.Count == 0) return [];
+        List<Aura>? matched = null;
+        for (int i = 0; i < all.Count; i++)
+        {
+            var a = all[i];
+            if (a.Radius > 0 && a.AffectsPlayerAndAllies && acts(a))
+                (matched ??= []).Add(a);
+        }
+        return matched is null ? [] : matched;
+    }
 
     /// <summary>The self buffs of these nodes the server applies: the ones a module's nodes give (<see cref="Apply"/>).</summary>
-    public static IReadOnlyList<Aura> SelfBuffsFor(IEnumerable<ushort> nodes, bool ruthless) =>
-        [.. For(nodes, ruthless).Where(a => a.Radius == 0 && moduleTemplates.Contains(a.Template))];
+    public static IReadOnlyList<Aura> SelfBuffsFor(IEnumerable<ushort> nodes, bool ruthless)
+    {
+        var all = For(nodes, ruthless);
+        if (all.Count == 0) return [];
+        List<Aura>? matched = null;
+        for (int i = 0; i < all.Count; i++)
+        {
+            var a = all[i];
+            if (a.Radius == 0 && moduleTemplates.Contains(a.Template))
+                (matched ??= []).Add(a);
+        }
+        return matched is null ? [] : matched;
+    }
+
+    /// <summary>The radius-0 buffs of these nodes accepted by <paramref name="acts"/>.</summary>
+    public static IReadOnlyList<Aura> SelfBuffsFor(IEnumerable<ushort> nodes, bool ruthless, Func<Aura, bool> acts)
+    {
+        var all = For(nodes, ruthless);
+        if (all.Count == 0) return [];
+        List<Aura>? matched = null;
+        for (int i = 0; i < all.Count; i++)
+        {
+            var a = all[i];
+            if (a.Radius == 0 && acts(a))
+                (matched ??= []).Add(a);
+        }
+        return matched is null ? [] : matched;
+    }
 
     /// <summary>The largest blind radius of these auras, or null without one.</summary>
     public static int? BlindRadius(IEnumerable<Aura> auras) =>

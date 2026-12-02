@@ -1,0 +1,94 @@
+using GameServer.Core.World;
+
+internal sealed class VaalTemptationState
+{
+    internal const ushort BuffRow = 1135;
+    internal sealed record Snapshot((ushort Skill, double Seconds, int PerMinute)[] Stacks, double DamageCarry);
+
+    readonly List<(ushort Tag, ushort Skill, double Start, double End, int PerMinute)> stacks = [];
+    ushort tag;
+    internal double DamageCarry;
+    internal bool Active => stacks.Count != 0;
+
+    internal VaalTemptationState() { }
+
+    internal VaalTemptationState(Player player, Snapshot value, double now)
+    {
+        DamageCarry = value.DamageCarry;
+        foreach (var stack in value.Stacks)
+            Add(player, stack.Skill, now, stack.Seconds, stack.PerMinute);
+    }
+
+    internal void Add(Player player, ushort skill, double now, double seconds, int perMinute)
+    {
+        if (seconds <= 0 || perMinute <= 0) return;
+        stacks.Add((++tag, skill, now, now + seconds, perMinute));
+        player.Area.Buffs.Set(player.Id, new(BuffRow, player.Id, skill, Values: [(uint)perMinute],
+            U68: Buff.Seconds(seconds), Tag: tag));
+    }
+
+    internal double Take(Player player, double from, double now)
+    {
+        var window = Game.GuardDamageOverTime(player, DamageType.Physical);
+        double damage = 0;
+        for (int i = stacks.Count - 1; i >= 0; i--)
+        {
+            var stack = stacks[i];
+            double first = Math.Max(from, stack.Start), last = Math.Min(now, stack.End);
+            if (first < last) damage += stack.PerMinute * window.Seconds(first, last) / 60d;
+            if (stack.End > now) continue;
+            player.Area.Buffs.Clear(player.Id, BuffRow, player.Id, tag: stack.Tag);
+            stacks.RemoveAt(i);
+        }
+        return damage;
+    }
+
+    internal Snapshot? Capture(double now) => Active
+        ? new([.. stacks.Where(s => s.End > now).Select(s => (s.Skill, s.End - now, s.PerMinute))], DamageCarry)
+        : null;
+
+    internal void Clear(Player player)
+    {
+        foreach (var stack in stacks)
+            player.Area.Buffs.Clear(player.Id, BuffRow, player.Id, tag: stack.Tag);
+        stacks.Clear();
+        DamageCarry = 0;
+    }
+}
+
+public static partial class Game
+{
+    static void StartVaalTemptation(Player player, ushort skill, double now, double seconds, int perMinute)
+    {
+        var effects = ResourceEffectsOf(player);
+        if (ResourceEffectsCurrent(player, effects))
+            (effects.Temptation ??= new()).Add(player, skill, now, seconds, perMinute);
+    }
+
+    static void AdvanceVaalTemptationLocked(Player player, double from, double now, IReadOnlyDictionary<uint, int> stats)
+    {
+        if (player.ResourceEffectsState is not ResourceEffectsState { Temptation: { Active: true } state } effects
+            || !ResourceEffectsCurrent(player, effects)) return;
+        double raw = state.Take(player, from, now);
+        if (raw > 0 && !InGracePeriod(player) && !InTown(player) && !player.Immune && !HardcoreProgressBlocked(player))
+        {
+            int Get(uint key) => stats.GetValueOrDefault(key);
+            if (!DamageImmunities.From(Get).Contains(DamageType.Physical) && Get(Stat.BaseCannotBeDamaged) == 0)
+            {
+                int damage = PlayerTakenOverTime(player, raw, Get, ref state.DamageCarry,
+                    IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.PhysicalDamageTakenPlusPct),
+                    reductionPct: ChargeEffects.Reduction(Get).Physical, finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
+                int life = DamagePlayerNonChaosOverTime(player, DamageType.Physical, damage, now, Get);
+                RecordRechargeLifeDamage(player, life, now, stats);
+                player.PlayerLife = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - life), now);
+                if (player.PlayerLife == 0)
+                {
+                    state.Clear(player);
+                    player.InvalidateIncomingHits();
+                    RecordHardcoreDeath(player);
+                }
+            }
+        }
+        if (!state.Active) effects.Temptation = null;
+    }
+}

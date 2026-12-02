@@ -180,14 +180,18 @@ public static class CosmeticsFeature
             await Send(player, InstanceMicrotransactions.Added([], InstanceMicrotransactions.StoreSecond),
                 "0x01f4 microtransactions: the guild's list, empty");
         if (asked.HasFlag(InstanceMicrotransactions.Lists.Hideouts))
-            await Send(player, InstanceMicrotransactions.Hideouts(HideoutCatalog.OwnedRows),
-                $"0x01f5 owned hideouts: all {HideoutCatalog.OwnedRows.Length} templates including MTX");
+        {
+            byte[] personalRows = global::Game.AccountSelectableHideoutRows(player);
+            await Send(player, InstanceMicrotransactions.Hideouts(personalRows),
+                $"0x01f5 owned hideouts: {personalRows.Length} unlocked template(s)");
+        }
         if (asked.HasFlag(InstanceMicrotransactions.Lists.GuildHideouts))
         {
-            byte[] guildRows = GameEvents.ResolveGuildStorageKey(player) is not null ? HideoutCatalog.OwnedRows : [];
+            byte[] guildRows = GameEvents.ResolveGuildStorageKey(player) is not null
+                ? global::Game.AccountSelectableHideoutRows(player) : [];
             await Send(player, InstanceMicrotransactions.Hideouts(guildRows, guild: true),
                 guildRows.Length > 0
-                    ? $"0x01f5 guild hideouts: all {guildRows.Length} templates"
+                    ? $"0x01f5 guild hideouts: {guildRows.Length} template(s)"
                     : "0x01f5 guild hideouts: none");
         }
     }
@@ -232,10 +236,9 @@ public static class CosmeticsFeature
         // A Righteous Fire already burning from this gem takes the new art at once: casting again while it burns does
         // nothing, so it is lit again with the new ring and buff visuals only while the exact pick-time owner still exists.
         await RelightRighteousFire(player, "restyled by the skill pick", expectedRelight, slot.GemHash);
-        // Active reservation skills (Tempest Shield, auras, heralds, Arctic Armour) likewise re-emit their buffs with
-        // the new art variation / hide flag so the pick applies immediately.
+        // Active reservation skills (Tempest Shield, auras, heralds, Arctic Armour) re-emit their buffs with the new
+        // art variation / hide flag so the pick applies immediately; summoned minions and spectres refresh via CosmeticChanged.
         await RefreshReservationCosmetics(player, slot.GemHash);
-        global::Game.RefreshSpectreCosmetics(player, slot.GemHash);
         await GameEvents.RunCosmeticChanged(new(player, slot.SlotType, pick.RecordId, record?.MtxTypeHash ?? 0, GemHash: slot.GemHash));
     }
 
@@ -323,6 +326,7 @@ public static class CosmeticsFeature
         if (key == 0) return;
         await Send(player, InstanceMicrotransactions.ExtraSlotUpdate(new(key, record.Id, record.MtxTypeHash, record.Qword, equip.Option)),
             $"0x0202 extra cosmetic slot key {key} = record {record.Id} (option {equip.Option})");
+        await GameEvents.RunCosmeticChanged(new(player, 0, record.Id, record.MtxTypeHash, equip.Option));
     }
 
     internal static async Task UnequipExtraCosmetic(Player player, uint key)
@@ -332,6 +336,7 @@ public static class CosmeticsFeature
         if (!removed) return;
         await Send(player, InstanceMicrotransactions.ExtraSlotRemove(key),
             $"0x0203 remove extra cosmetic slot key {key}");
+        await GameEvents.RunCosmeticChanged(new(player, 0, 0, 0));
     }
 
     internal static async Task SetSlotTier(Player player, (byte Slot, byte Tier) change)
@@ -348,6 +353,7 @@ public static class CosmeticsFeature
         await Send(player, InstanceMicrotransactions.WornSlotUpdate(new(change.Slot, record.Id, record.MtxTypeHash, record.Qword, tier)),
             $"0x01ff cosmetic slot {change.Slot} tier set to {tier}");
         await SendEquipment(player, ItemsOf(player), refreshCosmetics: false);
+        await GameEvents.RunCosmeticChanged(new(player, change.Slot, record.Id, record.MtxTypeHash, tier));
     }
 
     internal static async Task SetExtraTier(Player player, (uint Key, byte Tier) change)
@@ -369,6 +375,7 @@ public static class CosmeticsFeature
         if (updated is null) return;
         await Send(player, InstanceMicrotransactions.ExtraSlotUpdate(updated),
             $"0x0202 extra cosmetic slot key {change.Key} tier set to {updated.Option}");
+        await GameEvents.RunCosmeticChanged(new(player, 0, updated.Id, updated.MtxTypeHash, updated.Option));
     }
 
     internal static async Task QueryReclaim(Player player, uint recordId)
@@ -564,17 +571,24 @@ public static class CosmeticsFeature
         var morph = WornMorph(player);
         global::Game.SavedMannequin updated = new();
         HashSet<byte> changedSlots = [];
+        List<(byte Slot, CharacterSaves.SavedCosmetic? After)> slotChanges = [];
         ushort newPortalVariation = player.Character.CosmeticPortalVariation;
         Saves.Atomically(() =>
         {
+            changedSlots.Clear();
+            slotChanges.Clear();
             var charWorn = new Dictionary<byte, CharacterSaves.SavedCosmetic>(CharacterSaves.Cosmetics(character));
             var mannequin = global::Game.LoadMannequin(player, targetId);
             var manWorn = mannequin.Worn is null ? new Dictionary<byte, CharacterSaves.SavedCosmetic>() : new Dictionary<byte, CharacterSaves.SavedCosmetic>(mannequin.Worn);
             updated = global::Game.UpdateMannequin(player, targetId, m => m with { Worn = charWorn });
-            foreach (byte slot in charWorn.Keys.Union(manWorn.Keys))
+            foreach (byte slot in charWorn.Keys.Union(manWorn.Keys).Order())
             {
-                CharacterSaves.SetCosmetic(character, slot, manWorn.GetValueOrDefault(slot));
+                var before = charWorn.GetValueOrDefault(slot);
+                var after = manWorn.GetValueOrDefault(slot);
+                CharacterSaves.SetCosmetic(character, slot, after);
                 changedSlots.Add(slot);
+                if (!Equals(before, after))
+                    slotChanges.Add((slot, after));
             }
             if (changedSlots.Contains(InstanceMicrotransactions.PortalSlot))
             {
@@ -608,6 +622,20 @@ public static class CosmeticsFeature
             ushort frame = WornFrame(player);
             var told = await InstanceControl.CallAsync(new ControlRequest { Op = "set_portrait_frame", Ticket = player.Ticket, PortraitFrame = frame });
             if (!told.Ok) Console.WriteLine($"[gateway] {player.Connection.Remote} set_portrait_frame {frame}: {told.Error}");
+        }
+        foreach (var (slot, after) in slotChanges)
+        {
+            if (after is null)
+            {
+                await GameEvents.RunCosmeticChanged(new(player, slot, 0, 0, 0));
+            }
+            else
+            {
+                var resolved = LocalShopFeature.ResolveSaved(player, after);
+                uint recordId = resolved?.Id ?? after.Record;
+                uint hash = resolved?.MtxTypeHash ?? after.Hash ?? 0;
+                await GameEvents.RunCosmeticChanged(new(player, slot, recordId, hash, after.Option));
+            }
         }
     }
 

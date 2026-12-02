@@ -202,22 +202,18 @@ public static class GuildFeature
         else await SendSafely(player, InstanceChat.ChatLine(message), $"0x0017 guild reply: {message}");
     }
 
-    public static IEnumerable<(string Log, byte[] Message)> Enter(Player player)
+    public static IEnumerable<(string Log, byte[] Message)> BeforeEnter(Player player)
     {
         Register(player);
         if (!Saves.IsOpen || !player.Listed) yield break;
         string account = AccountOf(player);
         (string Name, string Tag, string Status, ulong CreatedAt, List<InstanceGuilds.Member> Members)? guildInfo = null;
-        List<(ushort Index, string Name, string Tag, string Status, ulong CreatedAt, string Inviter)> pendingInvites = [];
         var cache = Cache;
         lock (cache.Gate)
         {
             EnsureLoadedLocked(cache);
             if (cache.AccountGuild.TryGetValue(account, out ulong gid) && cache.Guilds.TryGetValue(gid, out var guild))
                 guildInfo = (guild.Name, guild.Tag, guild.Status, guild.CreatedAt, SnapshotMembersLocked(guild, cache));
-            foreach (var inv in cache.Invites.Values.Where(i => string.Equals(i.TargetAccount, account, StringComparison.OrdinalIgnoreCase)))
-                if (cache.Guilds.TryGetValue(inv.GuildId, out var g))
-                    pendingInvites.Add((inv.Index, g.Name, g.Tag, g.Status, g.CreatedAt, inv.InviterAccount));
         }
         if (guildInfo is { } info)
         {
@@ -225,6 +221,22 @@ public static class GuildFeature
                 yield return ($"0x00a7 guild member {m.Account}", MemberKnownPacket(m.Account));
             yield return ($"0x0148 guild info \"{info.Name}\" ({info.Members.Count} member(s))",
                 InstanceGuilds.GuildInfo(info.Name, info.Tag, info.Status, info.CreatedAt, info.Members));
+        }
+    }
+
+    public static IEnumerable<(string Log, byte[] Message)> Enter(Player player)
+    {
+        Register(player);
+        if (!Saves.IsOpen || !player.Listed) yield break;
+        string account = AccountOf(player);
+        List<(ushort Index, string Name, string Tag, string Status, ulong CreatedAt, string Inviter)> pendingInvites = [];
+        var cache = Cache;
+        lock (cache.Gate)
+        {
+            EnsureLoadedLocked(cache);
+            foreach (var inv in cache.Invites.Values.Where(i => string.Equals(i.TargetAccount, account, StringComparison.OrdinalIgnoreCase)))
+                if (cache.Guilds.TryGetValue(inv.GuildId, out var g))
+                    pendingInvites.Add((inv.Index, g.Name, g.Tag, g.Status, g.CreatedAt, inv.InviterAccount));
         }
         foreach (var inv in pendingInvites)
             yield return ($"0x0146 pending guild invite #{inv.Index} from \"{inv.Name}\"",
@@ -297,7 +309,7 @@ public static class GuildFeature
                     Tag = "",
                     Status = "",
                     CreatedAt = now,
-                    HideoutArea = HideoutCatalog.DefaultArea,
+                    HideoutArea = null,
                 };
                 created.Members[account] = new SavedMember(account, now, InstanceGuilds.RankLeader);
                 cache.Guilds[created.Id] = created;
@@ -312,6 +324,7 @@ public static class GuildFeature
         await SendSafely(player, MemberKnownPacket(account), $"0x00a7 guild creator {account}");
         await SendSafely(player, InstanceGuilds.GuildInfo(created.Name, created.Tag, created.Status, created.CreatedAt, members),
             $"0x0148 guild info \"{created.Name}\"");
+        await PushGuildLeagueFlags(player);
     }
 
     /// <summary>C→S 0x0141: invite another online player to the sender's guild (Officer or Leader).</summary>
@@ -442,6 +455,7 @@ public static class GuildFeature
             await SendSafely(player, MemberKnownPacket(m.Account), $"0x00a7 guild member {m.Account}");
         await SendSafely(player, InstanceGuilds.GuildInfo(gName, gTag, gStatus, gCreatedAt, members),
             $"0x0148 guild info \"{gName}\"");
+        await PushGuildLeagueFlags(player);
         foreach (var peer in existingPeers)
         {
             await SendSafely(peer, MemberKnownPacket(account), $"0x00a7 new guild member {account}");
@@ -548,9 +562,12 @@ public static class GuildFeature
 
         Console.WriteLine($"[gateway] <= 0x0144 guild rank: {actor} set {targetAccount} -> {newRank}");
         foreach (var peer in guildPeers)
+        {
             foreach (var (acc, joined, rank) in updates)
                 await SendSafely(peer, InstanceGuilds.MemberUpsert(acc, joined, rank),
                     $"0x014a guild rank {acc}={rank}");
+            await PushGuildLeagueFlags(peer);
+        }
     }
 
     /// <summary>C→S 0x0145: leave the guild (empty or self) or kick a member / cancel an invite.</summary>
@@ -657,13 +674,19 @@ public static class GuildFeature
         foreach (var (invPeer, idx) in expiredInvites)
             await SendSafely(invPeer, InstanceGuilds.InviteExpired(idx), $"0x0147 guild invite #{idx} cancelled");
         if (wasMember && kickedOnline is not null)
+        {
             await SendSafely(kickedOnline, InstanceGuilds.GuildLeft(), $"0x0149 guild left ({removedAccount})");
+            await PushGuildLeagueFlags(kickedOnline);
+        }
         foreach (var peer in remainingPeers)
         {
             await SendSafely(peer, InstanceGuilds.MemberRemove(removedAccount), $"0x014b guild member removed {removedAccount}");
             if (promotedLeader is { } next)
+            {
                 await SendSafely(peer, InstanceGuilds.MemberUpsert(next.Account, next.JoinedAt, next.Rank),
                     $"0x014a guild leader promoted {next.Account}");
+                await PushGuildLeagueFlags(peer);
+            }
         }
     }
 
@@ -838,7 +861,90 @@ public static class GuildFeature
                 return null;
             areaId = guild.HideoutArea;
         }
-        return HideoutCatalog.Selected(areaId)?.Hash16;
+        return HideoutCatalog.ByAreaId(areaId)?.Hash16;
+    }
+
+    /// <summary>Synchronizes in-memory guild league quest flags (<c>HaveGuild</c> 2, <c>HaveGuildHideout</c> 1033,
+    /// <c>IsGuildLeader</c> 1034) onto <paramref name="player"/> before Player creation.</summary>
+    public static bool SyncGuildLeagueFlagsInMemory(Player player)
+    {
+        bool inGuild = false, hasGuildHideout = false, isLeaderOrOfficer = false;
+        if (Saves.IsOpen)
+        {
+            string account = AccountOf(player);
+            var cache = Cache;
+            lock (cache.Gate)
+            {
+                EnsureLoadedLocked(cache);
+                if (cache.AccountGuild.TryGetValue(account, out ulong gid)
+                    && cache.Guilds.TryGetValue(gid, out var guild)
+                    && guild.Members.TryGetValue(account, out var member))
+                {
+                    inGuild = true;
+                    hasGuildHideout = HideoutCatalog.ByAreaId(guild.HideoutArea) is not null;
+                    isLeaderOrOfficer = member.Rank is InstanceGuilds.RankLeader or InstanceGuilds.RankOfficer;
+                }
+            }
+        }
+        bool changed = false;
+        void Set(int flag, bool on)
+        {
+            if (on) changed |= player.Character.LeagueQuestFlags.Add(flag);
+            else changed |= player.Character.LeagueQuestFlags.Remove(flag);
+        }
+        Set(Quests.League.HaveGuild, inGuild);
+        Set(Quests.League.HaveGuildHideout, hasGuildHideout);
+        Set(Quests.League.IsGuildLeader, isLeaderOrOfficer);
+        return changed;
+    }
+
+    public static async Task PushGuildLeagueFlags(Player player)
+    {
+        if (!SyncGuildLeagueFlagsInMemory(player)) return;
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        await global::Game.SendWorldRecord(player, player.Id,
+            InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, Quests.League.Bits(player.Character.LeagueQuestFlags)),
+            "0x02bc guild league quest flags");
+        await global::Game.UpdateQuestNpcs(player, "guild league quest flags");
+    }
+
+    /// <summary>C→S 0x0185 / <c>/guild</c>: travel to the guild's hideout when the account is in a guild that has created one.</summary>
+    public static async Task VisitGuildHideout(Player player, string why)
+    {
+        if (!CanAct(player) || player.PendingTransfer is not null || !Saves.IsOpen) return;
+        string account = AccountOf(player);
+        string? areaId = null;
+        bool inGuild = false, isLeaderOrOfficer = false;
+        var cache = Cache;
+        lock (cache.Gate)
+        {
+            EnsureLoadedLocked(cache);
+            if (cache.AccountGuild.TryGetValue(account, out ulong gid)
+                && cache.Guilds.TryGetValue(gid, out var guild)
+                && guild.Members.TryGetValue(account, out var member))
+            {
+                inGuild = true;
+                areaId = guild.HideoutArea;
+                isLeaderOrOfficer = member.Rank is InstanceGuilds.RankLeader or InstanceGuilds.RankOfficer;
+            }
+        }
+        if (!inGuild)
+        {
+            await Reply(player, "You are not a member of a guild.");
+            return;
+        }
+        if (HideoutCatalog.ByAreaId(areaId) is not { } hideout)
+        {
+            await Reply(player, isLeaderOrOfficer
+                ? (global::Game.HasPersonalHideout(player)
+                    ? "Talk to Helena to create a Guild Hideout."
+                    : "You must first unlock a personal Hideout before you can create a Guild Hideout.")
+                : "The Guild Leader has not yet created a Guild Hideout.");
+            return;
+        }
+        await global::Game.ChangeArea(player, new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true)
+            { TransitionType = InstanceTransfer.TransitionWaypoint },
+            $"{why}: Guild Hideout ({hideout.Name})");
     }
 
     /// <summary>C→S 0x0254 (bit 15 set): select the guild's hideout template (Officer or Leader).</summary>
@@ -848,9 +954,17 @@ public static class GuildFeature
         Register(player);
         var hideout = HideoutCatalog.Hideouts.FirstOrDefault(h => h.Row == row);
         if (hideout is null) return false;
+        if (!global::Game.AccountCanSelectHideout(player, hideout))
+        {
+            await Reply(player, global::Game.HasUnlockedAnyHideout(player)
+                ? "You have not unlocked that Hideout."
+                : "You must first unlock a personal Hideout before you can create a Guild Hideout.");
+            return true;
+        }
 
         string account = AccountOf(player);
         string? error = null;
+        List<Player> onlinePeers = [];
         var cache = Cache;
         lock (cache.Gate)
         {
@@ -864,6 +978,7 @@ public static class GuildFeature
             {
                 guild.HideoutArea = hideout.AreaId;
                 PersistLocked(cache);
+                onlinePeers = OnlineMembersLocked(guild, exclude: player);
             }
         }
         if (error is not null) { await Reply(player, error); return true; }
@@ -872,10 +987,19 @@ public static class GuildFeature
         player.InNpcTalk = false;
         ushort personalHash = global::Game.HomeHideout(player)?.Hash16 ?? 0;
         await SendSafely(player, InstanceNpcs.Talk(0), "0x0084 close guild hideout dialogue");
+        await PushGuildLeagueFlags(player);
         await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.PlayerHideoutsUpdate(player.Id, personalHash, hideout.Hash16),
             $"0x02bc selected guild hideout: {hideout.Name}");
+        foreach (var peer in onlinePeers)
+        {
+            await PushGuildLeagueFlags(peer);
+            await global::Game.SendWorldRecord(peer, peer.Id,
+                InstanceEntities.PlayerHideoutsUpdate(peer.Id, global::Game.HomeHideout(peer)?.Hash16 ?? 0, hideout.Hash16),
+                $"0x02bc guild hideout updated: {hideout.Name}");
+        }
         Console.WriteLine($"[gateway] {CharacterName(player)} selected guild hideout row {hideout.Row}: {hideout.AreaId}");
-        await global::Game.ChangeArea(player, new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true),
+        await global::Game.ChangeArea(player, new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true)
+            { TransitionType = InstanceTransfer.TransitionWaypoint },
             $"Helena: Select Guild Hideout ({hideout.Name})");
         return true;
     }

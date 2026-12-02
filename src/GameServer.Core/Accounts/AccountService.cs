@@ -3,7 +3,7 @@ using System.Text;
 
 namespace GameServer.Core.Accounts;
 
-public enum AuthError { None, NameTaken, InvalidName, WeakPassword, BadCredentials, CharacterNameTaken, InvalidCharacterName, LimitReached, NotFound, SessionInvalid, InvalidClass, InvalidLevel }
+public enum AuthError { None, NameTaken, InvalidName, WeakPassword, BadCredentials, CharacterNameTaken, InvalidCharacterName, LimitReached, NotFound, SessionInvalid, InvalidClass, InvalidLevel, MigrationUnavailable }
 
 public readonly record struct Result<T>(T? Value, AuthError Error)
 {
@@ -181,6 +181,28 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
 
     public Character? FindCharacter(string name) => store.FindCharacter(name);
 
+    /// <summary>True when the account has freed the Scion in Act 3 (or already has a legacy Scion character).</summary>
+    public bool IsScionUnlocked(Guid accountId)
+    {
+        lock (_gate)
+        {
+            if (store.GetAccount(accountId) is not { } acc) return false;
+            return acc.ScionUnlocked || store.CharactersOf(accountId).Any(c => c.Class == CharacterClass.Scion);
+        }
+    }
+
+    /// <summary>Marks Scion as unlocked account-wide (persisted in <see cref="Account.ScionUnlocked"/>).</summary>
+    public bool UnlockScion(Guid accountId)
+    {
+        lock (_gate)
+        {
+            if (store.GetAccount(accountId) is not { } acc) return false;
+            if (acc.ScionUnlocked) return false;
+            store.UpdateAccount(acc with { ScionUnlocked = true });
+            return true;
+        }
+    }
+
     /// <summary>Creates a character at <paramref name="level"/> (1 by default) in <paramref name="inLeague"/> (default: the service's league).</summary>
     public Result<Character> CreateCharacter(Guid accountId, string name, CharacterClass cls, string? inLeague = null, int level = 1)
     {
@@ -189,8 +211,11 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
         if (level is < 1 or > 100) return Result<Character>.Fail(AuthError.InvalidLevel);
         lock (_gate)
         {
-            if (store.GetAccount(accountId) is null) return Result<Character>.Fail(AuthError.NotFound);
-            if (store.CharactersOf(accountId).Count >= maxCharacters) return Result<Character>.Fail(AuthError.LimitReached);
+            if (store.GetAccount(accountId) is not { } acc) return Result<Character>.Fail(AuthError.NotFound);
+            var existing = store.CharactersOf(accountId);
+            if (cls == CharacterClass.Scion && !acc.ScionUnlocked && !existing.Any(c => c.Class == CharacterClass.Scion))
+                return Result<Character>.Fail(AuthError.InvalidClass);
+            if (existing.Count >= maxCharacters) return Result<Character>.Fail(AuthError.LimitReached);
             if (store.FindCharacter(name) is not null) return Result<Character>.Fail(AuthError.CharacterNameTaken);
             var now = _clock.GetUtcNow();
             var c = new Character(Guid.NewGuid(), accountId, name, cls, level, inLeague ?? league, StartingArea, now, now);
@@ -231,9 +256,11 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
             var c = store.GetCharacter(characterId);
             if (c is null || c.AccountId != accountId || c.HardcoreDeath?.PermanentlyDead == true)
                 return Result<Character>.Fail(AuthError.NotFound);
-            var migrated = c with { League = targetLeague };
-            store.UpdateCharacter(migrated);
-            return Result<Character>.Success(migrated);
+            store.UpdateCharacter(c with { League = targetLeague });
+            if (store.GetCharacter(characterId) is not { } migrated) return Result<Character>.Fail(AuthError.NotFound);
+            return migrated.League == targetLeague
+                ? Result<Character>.Success(migrated)
+                : Result<Character>.Fail(AuthError.MigrationUnavailable);
         }
     }
 

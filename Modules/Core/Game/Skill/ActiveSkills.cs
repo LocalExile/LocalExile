@@ -18,6 +18,7 @@ public static partial class Game
         public readonly long ItemChanges = itemChanges;
         public readonly (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[] Gems = gems;
         public readonly Dictionary<ushort, SupportedGem> Supported = supported;
+        public SocketedHitHex[]? HitHexes;
         // Where the skills come from (PlayerSkillSourcesLocked): made on the first use, kept while the gems are.
         public IReadOnlyList<PlayerSkillSource>? Sources;
         // The final stats (FinalPlayerStats) and those a skill's area and hits start from (AreaPlayerStats), made on the
@@ -51,7 +52,11 @@ public static partial class Game
         // The same gems with the stats of a later step (a build that found its skills unchanged).
         public ActiveSkillSet WithValues(IReadOnlyDictionary<uint, int> next)
         {
-            var later = new ActiveSkillSet(next, Items, ItemChanges, Gems, Supported, null) { Sources = Sources };
+            var later = new ActiveSkillSet(next, Items, ItemChanges, Gems, Supported, null)
+            {
+                Sources = Sources,
+                HitHexes = HitHexes,
+            };
             foreach (var (gem, variation) in ArtVariations) later.ArtVariations[gem] = variation;
             // The skills' graphs go on: each one runs again only for the player stats it read that changed (Changed).
             foreach (var (skill, graph) in Graphs) later.Graphs[skill] = graph;
@@ -73,10 +78,14 @@ public static partial class Game
         readonly int merge, area, cooldown, timing;
         public readonly SupportedGem Supported;
         public readonly bool Channelled;
+        readonly SkillCostScope costScope;
+        readonly bool costsMaximumMana, costsMaximumLife;
         double costMore = double.NaN;
-        (int Support, uint Maximum) manaCostPool = (-1, 0);
+        bool? shockedForPayment;
+        (int ManaSupport, uint MaximumMana, uint MaximumLife) resourceCostPools = (-1, 0, 0);
         IReadOnlyDictionary<uint, int> costStats;
         object? mapMods;
+        uint cooldownWard = uint.MaxValue;
         IReadOnlyDictionary<uint, int> player = new Dictionary<uint, int>(), areaPlayer = new Dictionary<uint, int>();
         Dictionary<uint, int> areaWritten = [];
         SkillStatValues? stats, areaStats;
@@ -87,21 +96,26 @@ public static partial class Game
         {
             (this.owner, Supported, Channelled) = (owner, supported, channelled);
             costStats = supported.Stats;
+            costsMaximumMana = costStats.GetValueOrDefault(Stat.BaseManaCostPct) > 0;
+            costsMaximumLife = costStats.GetValueOrDefault(Stat.BaseLifeCostPct) > 0;
             int Tracked(IReadOnlyDictionary<uint, int> from, uint key)
             {
                 StatGraph.ReadInput((int)key);
                 return from.GetValueOrDefault(key);
             }
             // The skill's own stats and costs over the player's (Merged): written into the graph's values.
-            var scope = SkillCostScopeFor(SkillsFor(owner), supported);
-            Dictionary<uint, int> Merge(IReadOnlyDictionary<uint, int> over, double cost)
+            costScope = SkillCostScopeFor(SkillsFor(owner), supported);
+            Dictionary<uint, int> Merge(IReadOnlyDictionary<uint, int> over, double cost, bool? shocked = null)
             {
                 var written = new Dictionary<uint, int>();
                 MergeSkillStatsInto(key => written.TryGetValue(key, out int own) ? own : Tracked(over, key),
-                    (key, value) => written[key] = value, costStats, Channelled, cost, scope);
+                    (key, value) => written[key] = value, costStats, Channelled, cost, costScope, shocked);
                 return written;
             }
-            merge = graph.AddRule(view => { foreach (var (key, value) in Merge(player, costMore)) view[key] = value; });
+            merge = graph.AddRule(view =>
+            {
+                foreach (var (key, value) in Merge(player, costMore, shockedForPayment)) view[key] = value;
+            });
             area = graph.AddRule(_ => areaWritten = Merge(areaPlayer, 1));
             cooldown = graph.AddRule(_ => Cooldown = SkillsFor(owner).EffectId(Supported.Effect) == MadnessEffect ? null
                 : CooldownPlan(owner, Supported, new TrackedStats(player)));
@@ -121,12 +135,16 @@ public static partial class Game
         {
             (player, areaPlayer) = (playerStats, areaPlayerStats);
             if (cost != costMore) { costMore = cost; graph.MarkRule(merge); }
-            var nextPool = (Support: ManaCostPool(owner, Supported),
-                Maximum: Supported.Stats.GetValueOrDefault(Stat.BaseManaCostPct) > 0 ? owner.Pools.Mana : 0u);
-            if (manaCostPool != nextPool)
+            // The last character frame can predate an ailment change in this use's admission frame.
+            bool? shocked = LightningCostShock(owner, costScope, playerStats, Supported.Stats);
+            if (shocked != shockedForPayment) { shockedForPayment = shocked; graph.MarkRule(merge); }
+            var nextPools = (ManaSupport: ManaCostPool(owner, Supported),
+                MaximumMana: costsMaximumMana ? owner.Pools.Mana : 0u,
+                MaximumLife: costsMaximumLife ? owner.Pools.Life : 0u);
+            if (resourceCostPools != nextPools)
             {
-                manaCostPool = nextPool;
-                costStats = WithManaPoolCost(owner, Supported, Supported.Stats, nextPool.Support);
+                resourceCostPools = nextPools;
+                costStats = WithResourcePoolCosts(owner, Supported, Supported.Stats, nextPools.ManaSupport);
                 graph.MarkRule(merge);
                 graph.MarkRule(area);
                 graph.MarkRule(timing);
@@ -134,6 +152,13 @@ public static partial class Game
             // The map's cooldown mod (WithMapCooldown) is the area's, not a stat.
             var mods = MapModsOf(owner);
             if (!ReferenceEquals(mods, mapMods)) { mapMods = mods; graph.MarkRule(cooldown); }
+            if ((Supported.Stats.GetValueOrDefault(Stat.CooldownRecoveryRatePlusPctPer100Ward) != 0
+                    || playerStats.GetValueOrDefault(Stat.CooldownRecoveryRatePlusPctPer100Ward) != 0)
+                && owner.Pools.Ward != cooldownWard)
+            {
+                cooldownWard = owner.Pools.Ward;
+                graph.MarkRule(cooldown);
+            }
             if (graph.Step() || stats is null || !ReferenceEquals(stats.Player, playerStats)) stats = new(graph.Values, playerStats);
             if (areaStats is null || !ReferenceEquals(areaStats.Player, areaPlayerStats) || !ReferenceEquals(areaStats.Own, areaWritten))
                 areaStats = new(areaWritten, areaPlayerStats);

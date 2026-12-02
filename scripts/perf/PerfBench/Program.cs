@@ -52,7 +52,8 @@ static class PerfBenchMain
                 case "statflips": PerfBench.Statflips_stat_builds(); break;
                 case "pause": await PerfBench.Pause_and_resume(); break;
                 case "rf": await PerfBench.Righteous_fire_toggles(); break;
-                default: Console.Error.WriteLine("usage: PerfBench catalogue|area|busy|planner|kits|single|idle|sweep|stats|statflips|pause|rf"); return 2;
+                case "charges": ChargeRollsBench.Run(PerfBench.Record); break;
+                default: Console.Error.WriteLine("usage: PerfBench catalogue|area|busy|planner|kits|single|idle|sweep|stats|statflips|pause|rf|charges"); return 2;
             }
         }
         // The run's save database (EnsureSaves), deleted here: a ProcessExit handler ran too late to let go of it.
@@ -68,7 +69,7 @@ static class PerfBench
     // The results go to the real stdout: the scenarios' own logging goes to a file (ConsoleLog).
     static readonly TextWriter Out = Console.Out;
 
-    static void Record(string scenario, string metric, double value, string unit)
+    internal static void Record(string scenario, string metric, double value, string unit)
     {
         Out.WriteLine($"{scenario,-24} {metric,-48} {value,12:0.###} {unit}");
         Directory.CreateDirectory(Path.Combine("artifacts", "perf"));
@@ -1065,12 +1066,38 @@ static class PerfBench
         var inventories = Game.ItemsOf(player);
         inventories.Put(PlayerInventories.BodyArmour, new InventoryItem(inventories.NewItemId(), 0, 0,
             ItemCatalog.Create(robe) with { Sockets = [new ItemSocket(SocketColour.Blue, created)] }));
+        // Meet level 20 Ice Nova's requirements natively so CharacterPlayerStats / SupportedSkill / SupportedHit stay on normal gameplay paths.
+        var (reqLevel, _, _, reqInt) = Game.SocketedGemRequirements(player, created, Game.AttributeRequirementsPct(player));
+        var passives = Game.PassivesFor(player);
+        int needInt = reqInt - player.Pools.Intelligence;
+        foreach (string nodeId in (string[])["savant878", "savant903", "savant937", "savant954", "intelligence879", "intelligence880", "intelligence881"])
+        {
+            if (needInt <= 0) break;
+            if (passives.FindById(nodeId) is { } node && !player.Character.Passives.Contains(node.GraphId))
+            {
+                player.Character.Passives.Add(node.GraphId);
+                needInt -= node.Stats.Where(s => s.Key == Stat.BaseIntelligence).Sum(s => s.Value);
+            }
+        }
+        player.Pools = Game.PoolsFor(player, Math.Max(player.Pools.Level, reqLevel)) with { Life = 100_000_000, Mana = 1000 };
+        player.PlayerLife = player.Pools.Life;
+        player.PlayerMana = 1000;
         var nova = Game.GemSkillEffects(player).First(g => g.Name.Contains("Ice Nova"));
+        var supported = Game.SupportedSkill(player, nova.Id);
+        if (supported.Effect != nova.Effect || !supported.RequirementsMet)
+            throw new InvalidOperationException($"Area_sweep: Ice Nova inactive before sweep (effect={supported.Effect}, expected={nova.Effect}, requirementsMet={supported.RequirementsMet})");
+        if (Game.SupportedHit(player, nova.Id).IsZero)
+            throw new InvalidOperationException("Area_sweep: SupportedHit produced zero damage before sweep");
+        int radius = Game.SkillRadius(player, supported.Stats, spell: true, nova.Effect);
+        int spread = Math.Min(15, (int)Math.Floor(radius / Math.Sqrt(2)));
+        if (spread <= 0)
+            throw new InvalidOperationException($"Area_sweep: Ice Nova resolved radius {radius} is too small");
         var kind = Game.Monsters.Find("Metadata/Monsters/Zombies/ZombieBite") ?? Game.Packs.For(id)!.Scattered
             .SelectMany(p => p.Pack.Entries).Select(e => Game.Monsters.Find(e.Variety.ToString()))
             .OfType<MonsterCatalog.Variety>().First(v => v.Supported && Game.Emerges.Kind(v, MonsterRarity.Normal) == EmergeKind.None);
         var (px, py) = (layout.SpawnX, layout.SpawnY);
         var random = new Random(7);
+        const uint MonsterLife = 1_000_000_000;
         foreach (int crowd in (int[])[100, 300, 500])
         {
             while (player.Area.Monsters.Count < crowd)
@@ -1082,21 +1109,28 @@ static class PerfBench
             // Crowded spawns push each other apart: put every monster back inside the radius (overlapping is fine here).
             double now0 = player.Clock.Elapsed.TotalSeconds;
             foreach (var m in player.Area.Monsters.Values)
-            {
-                m.Walk.Teleport(px + random.Next(-15, 16), py + random.Next(-15, 16), now0);
-                m.Life = 1_000_000_000; m.FlinchUntil = 0;
-            }
+                m.Walk.Teleport(px + random.Next(-spread, spread + 1), py + random.Next(-spread, spread + 1), now0);
             const int Sweeps = 6;
             var times = new List<double>();
             long allocated = 0, sent = 0;
             for (int i = 0; i < Sweeps; i++)
             {
-                foreach (var m in player.Area.Monsters.Values) m.FlinchUntil = 0;
+                foreach (var m in player.Area.Monsters.Values) { m.Life = MonsterLife; m.FlinchUntil = 0; }
                 long a0 = Allocated(), s0 = Interlocked.Read(ref wire.Received);
                 var clock = Stopwatch.StartNew();
                 await Game.AreaSkillHit(player, nova.Id, nova, (px, py), (px, py), immediate: true);
                 times.Add(clock.Elapsed.TotalMilliseconds);
                 if (i > 0) { allocated += Allocated() - a0; sent += Interlocked.Read(ref wire.Received) - s0; }
+                int damaged = 0, dead = 0;
+                foreach (var m in player.Area.Monsters.Values)
+                {
+                    if (m.Dead || m.Life == 0) dead++;
+                    else if (m.Life < MonsterLife) damaged++;
+                }
+                if (dead > 0)
+                    throw new InvalidOperationException($"Area_sweep: killed {dead}/{crowd} monsters on sweep {i}");
+                if (damaged != crowd)
+                    throw new InvalidOperationException($"Area_sweep: damaged {damaged}/{crowd} monsters on sweep {i} (radius={radius})");
             }
             // The first sweep is a fresh process's JIT; the median of the others.
             var warm = times.Skip(1).Order().ToList();
@@ -1116,8 +1150,13 @@ static class PerfBench
         }
         var first = player.Area.Monsters.First();
         var playerStats = Game.CharacterPlayerStats(player);
-        var skillStats = Game.SupportedSkill(player, nova.Id).Stats;
+        supported = Game.SupportedSkill(player, nova.Id);
+        if (supported.Effect != nova.Effect || !supported.RequirementsMet)
+            throw new InvalidOperationException($"Area_sweep: Ice Nova inactive after sweeps (effect={supported.Effect}, expected={nova.Effect}, requirementsMet={supported.RequirementsMet})");
+        var skillStats = supported.Stats;
         var hit = Game.SupportedHit(player, nova.Id);
+        if (hit.IsZero)
+            throw new InvalidOperationException("Area_sweep: SupportedHit produced zero damage after sweeps");
         var pen = Penetration.Of(playerStats, Program.Stats, attack: false, skillStats, null);
         var mods = Game.HitResistMods(playerStats, skillStats);
         Time("CharacterPlayerStats", () => Game.CharacterPlayerStats(player), 200);

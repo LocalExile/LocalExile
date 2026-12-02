@@ -9,13 +9,18 @@ public static partial class Game
     /// not (or the connection closed). A run still sending skips the next.
     /// </summary>
     static void EveryAsPlayer(Player player, int ms, Func<bool> keep,
-        Func<Player, Task> work, Func<bool>? needsWork = null)
+        Func<Player, Task> work, Func<bool>? needsWork = null, Action? stopped = null)
     {
         int interval = Math.Max(1, (int)Math.Round(ms / (double)Program.FrameMs));
         Task pass = Task.CompletedTask;
         InArea(player, a => a.Timers.Every(a.Frame, interval, timer =>
         {
-            if (player.Closed || !keep()) { timer.Cancel(); return; }
+            if (player.Closed || !keep())
+            {
+                timer.Cancel();
+                stopped?.Invoke();
+                return;
+            }
             if (!pass.IsCompleted || !CurrentGameWork || player.LeavingArea || player.Paused
                 || player.PlayerUpdatesState is not PlayerUpdatesState updates || !PlayerUpdatesCurrent(player, updates)
                 || needsWork?.Invoke() == false) return;
@@ -26,15 +31,19 @@ public static partial class Game
     /// <summary>The player's work of every frame of the area (the fixed update): <paramref name="work"/> runs as the player
     /// each frame while <paramref name="keep"/> holds. The work reads the elapsed game time itself.</summary>
     static void EveryFrameAsPlayer(Player player, Func<bool> keep,
-        Func<Player, Task> work, Func<bool>? needsWork = null) => EveryAsPlayer(player, Program.FrameMs, keep, work, needsWork);
+        Func<Player, Task> work, Func<bool>? needsWork = null, Action? stopped = null) =>
+        EveryAsPlayer(player, Program.FrameMs, keep, work, needsWork, stopped);
 
     /// <summary>One frame of the area, in seconds.</summary>
     static double FrameSeconds => Program.FrameMs / 1000.0;
 
+    static long AreaDelayFrames(double seconds) =>
+        Math.Max(1, (long)Math.Ceiling(Math.Max(0, seconds) * 1000 / Program.FrameMs));
+
     /// <summary>Runs <paramref name="work"/> once on the area's timers in <paramref name="seconds"/> (an effect's end).</summary>
     static void AfterSeconds(Player player, double seconds, Action work)
     {
-        long frames = Math.Max(1, (long)Math.Ceiling(Math.Max(0, seconds) * 1000 / Program.FrameMs));
+        long frames = AreaDelayFrames(seconds);
         InArea(player, a => a.Timers.After(a.Frame, frames, _ => { if (!player.Closed && CurrentGameWork) work(); }, source: CombatLifetime));
     }
 
@@ -58,7 +67,7 @@ public static partial class Game
                 ? state.Schedule.Wait((int)Math.Clamp(Math.Ceiling(Math.Max(0, seconds) * 1000), 0, int.MaxValue), stopping)
                 : Task.Delay(TimeSpan.FromSeconds(Math.Max(0, seconds)), stopping);
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        long frames = Math.Max(1, (long)Math.Ceiling(Math.Max(0, seconds) * 1000 / Program.FrameMs));
+        long frames = AreaDelayFrames(seconds);
         InArea(player, a => a.Timers.After(a.Frame, frames, _ => done.TrySetResult(), source: CombatLifetime));
         if (stopping.CanBeCanceled) stopping.Register(() => done.TrySetCanceled(stopping));
         return done.Task;

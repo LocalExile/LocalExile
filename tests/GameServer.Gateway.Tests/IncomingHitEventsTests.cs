@@ -11,6 +11,54 @@ public sealed class IncomingHitEventsTests
         public override double NextDouble() => 0;
     }
 
+    sealed class ArmourRoll(int value) : Random
+    {
+        public int Draws { get; private set; }
+
+        public override int Next(int maxValue)
+        {
+            Draws++;
+            return value * maxValue / 10_000;
+        }
+    }
+
+    [Fact]
+    public void Missing_energy_shield_uses_its_own_armour_multiplier()
+    {
+        var player = new Player(new(1, "armour-mastery-test", 100, 100, 10, 10, null, []), 1, 1)
+        {
+            Pools = new(1, 1000, 100, 0, 0, Armour: 1000),
+        };
+        const uint mastery = Stat.ChanceToDefendWith150PctArmourPctPer5PctMissingEnergyShield;
+        var stats = new Dictionary<uint, int> { [mastery] = 2 };
+        int Defend(int roll, int draws, bool relevant = true)
+        {
+            var random = new ArmourRoll(roll);
+            player.IncomingHitRandom = random;
+            int effectiveArmour = Game.IncomingArmourLocked(player, relevant, 0, stats).EffectiveArmour;
+            Assert.Equal(draws, random.Draws);
+            return effectiveArmour;
+        }
+
+        Assert.Equal(1000, Defend(0, 0));
+        player.EnergyShield.SetMaximum(100, refill: true);
+        Assert.Equal(1000, Defend(0, 0));
+        player.EnergyShield.Damage(4, bypass: false, now: 0);
+        Assert.Equal(1000, Defend(0, 0));
+        player.EnergyShield.Damage(21, bypass: false, now: 0);
+        Assert.Equal(1500, Defend(999, 1));
+        Assert.Equal(1000, Defend(1000, 1));
+        Assert.Equal(1000, Defend(0, 0, relevant: false));
+
+        stats[RecentEnemyHits.GenericChance] = 5;
+        Assert.Equal(2000, Defend(499, 1));
+        Assert.Equal(1500, Defend(500, 1));
+        Assert.Equal(1500, Defend(1449, 1));
+        Assert.Equal(1000, Defend(1450, 1));
+        stats.Remove(mastery);
+        Assert.Equal(1000, Defend(500, 1));
+    }
+
     [Fact]
     public async Task Real_and_synthetic_hits_record_the_same_block_suppression_and_recovery_events()
     {
@@ -127,6 +175,38 @@ public sealed class IncomingHitEventsTests
             Program.SetGameLogic(previousLogic!);
             TestEnvironment.ReleaseSaves(path);
         }
+    }
+
+    [Fact]
+    public void Monster_hit_event_reports_mitigation_and_actual_pool_loss_for_direct_and_essence_hits()
+    {
+        using var battle = new ArrowRainAndMirageTests.Battle("Fireball");
+        var player = battle.Player;
+        player.Clock.Start();
+        var hitEvents = new List<MonsterHitTaken>();
+        using var subscription = GameEvents.MonsterHitTaken.Add("Game", hitEvents.Add);
+        double now = Game.AreaTime(player);
+        Assert.True(Game.FortificationOf(player).State.GrantExplicitStacks(now, 20));
+        player.Ward.SetMaximum(100);
+        var attack = new MonsterAttack(0, 1, 10, DamagePacket.Of(DamageType.Physical, 100, 100)) { Secondary = true };
+        Assert.NotNull(Game.CommitMonsterHitLocked(player, 200, battle.Enemy, attack, now, (100, 100), (100, 100), false));
+        var warded = Assert.Single(hitEvents);
+        Assert.Same(battle.Enemy, warded.Attacker);
+        Assert.Equal(200u, warded.AttackerId);
+        Assert.Equal(100, warded.Incoming[DamageType.Physical].Min);
+        Assert.Equal(80, warded.Taken[DamageType.Physical].Min);
+        Assert.Equal(0, warded.Damage);
+
+        player.EnergyShield.SetMaximum(30, refill: true);
+        uint before = player.PlayerLife;
+        Assert.True(Game.TrySyntheticEnemyHit(player, DamageType.Physical, 100, block: false, spell: true, suppress: false,
+            out _, battle.Enemy));
+        Assert.Equal(2, hitEvents.Count);
+        Assert.Same(battle.Enemy, hitEvents[1].Attacker);
+        Assert.Equal(80, hitEvents[1].Taken[DamageType.Physical].Min);
+        Assert.Equal(80, hitEvents[1].Damage);
+        Assert.Equal(50u, before - player.PlayerLife);
+        Assert.Equal(0u, player.EnergyShield.Current);
     }
 
     static void VerifySocketedSpellOnBlock()

@@ -29,11 +29,15 @@ public static partial class Game
         long limit = (long)BaseTotemsAllowed + GolemStat(stats, Stat.NumberOfAdditionalTotemsAllowed)
             + Math.Max(0, GolemStat(own, Stat.BaseNumberOfTotemsAllowed));
         if (GolemStat(stats, Stat.KeystoneAncestralBond) != 0) limit++;
+        if (GolemStat(stats, Stat.KeystoneRunebinder) != 0) limit--;
         if (GolemStat(own, Stat.NumberOfAdditionalTotemsAllowedPerMaximumPowerCharge) is int perPower and not 0)
             limit += (long)perPower * OwnerMaximumPowerCharges(stats);
         if (SkillsFor(player).IsAttack(effect)) limit += GolemStat(stats, Stat.AttackSkillsAdditionalTotemsAllowed);
         if (GolemStat(own, Stat.IsRangedAttackTotem) != 0)
             limit += GolemStat(stats, Stat.AttackSkillsAdditionalBallistaTotemsAllowed);
+        if (GolemStat(stats, Stat.NumberOfAdditionalSiegeBallistaePer200Dexterity) is not 0 and var perDexterity
+            && SkillsFor(player).EffectId(effect) is "SiegeBallista" or "SiegeBallistaAltX" or "SiegeBallistaAltY" or "SiegeBallistaRoyale")
+            limit += (long)perDexterity * (Math.Max(0, GolemStat(stats, Stat.Dexterity)) / 200);
         return (int)Math.Clamp(limit, 0, int.MaxValue);
     }
 

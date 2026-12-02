@@ -28,7 +28,7 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem admitted,
         (int X, int Y) from, (int X, int Y) aim, ushort sequence, int repeat, AttackHand hand,
         SkillCatalog.Unarmed weapon, int? offCritical, SkillCriticalRoll critical, int radius,
-        double damageMore, double ruthless, bool exerted, double now, int? rallyingDamage, bool seismicExerted = false)
+        double damageMore, RuthlessUse ruthless, bool exerted, double now, int? rallyingDamage, bool seismicExerted = false)
     {
         var session = ProjectilesFor(player);
         int Get(uint key) => admitted.Stats.GetValueOrDefault(key);
@@ -40,7 +40,7 @@ public static partial class Game
             : spent > 0 ? Get(Stat.HolyHammersDamagePlusPctFinalIfConsumingPowerCharge) : 0;
         double more = damageMore * Math.Max(0, 1 + chargeBonus / 100);
         var source = CaptureExertedAreaAttack(player, gem.Id, admitted, hand, weapon, offCritical, more, more, "hammer",
-            exerted, (seismicExerted ? 1 : 0) + (MeleeWarcryTriggersFor(critical)?.Count ?? 0), rallyingDamage);
+            exerted, (seismicExerted ? 1 : 0) + (MeleeWarcryTriggersFor(critical)?.Count ?? 0), rallyingDamage, critical);
         double firstFactor = spirals ? 1 : Math.Max(0, 1 + Get(Stat.HolyHammersDamagePlusPctFinalForInitialHammerInCascade) / 100d);
         var first = source with { HitMore = more * firstFactor, AilmentMore = more * firstFactor };
         int cascades = Math.Max(0, Get(Stat.HolyHammersMaximumNumberOfHammerslamCascades));

@@ -11,6 +11,21 @@ public static partial class Game
         ("Journey Tattoo of the Soul", Stat.BaseMaximumEnergyShield, 40),
     ];
 
+    // PassiveSkillTattoos.Tribe indexes these ten tribes in this order.
+    static readonly (uint Count, uint LeadershipEffect)[] TribeTattooStats =
+    [
+        (Stat.NumNgamahuTattoos, Stat.AncestralEmbraceEffectPlusPctPerNgamahuTattoo),
+        (Stat.NumKitavaTattoos, Stat.AncestralEmbraceEffectPlusPctPerKitavaTattoo),
+        (Stat.NumTukohamaTattoos, Stat.AncestralEmbraceEffectPlusPctPerTukohamaTattoo),
+        (Stat.NumRongokuraiTattoos, Stat.AncestralEmbraceEffectPlusPctPerRongokuraiTattoo),
+        (Stat.NumTasalioTattoos, Stat.AncestralEmbraceEffectPlusPctPerTasalioTattoo),
+        (Stat.NumArohonguiTattoos, Stat.AncestralEmbraceEffectPlusPctPerArohonguiTattoo),
+        (Stat.NumRamakoTattoos, Stat.AncestralEmbraceEffectPlusPctPerRamakoTattoo),
+        (Stat.NumHinekoraTattoos, Stat.AncestralEmbraceEffectPlusPctPerHinekoraTattoo),
+        (Stat.NumTawhoaTattoos, Stat.AncestralEmbraceEffectPlusPctPerTawhoaTattoo),
+        (Stat.NumValakoTattoos, Stat.AncestralEmbraceEffectPlusPctPerValakoTattoo),
+    ];
+
     /// <summary>The counting tattoos' aggregate stats: Journey Body/Mind/Soul grant their flat pool per allocated
     /// copy, and Ancestral Bloodlines grants recovery per distinct tribe among the allocated tattoos. The marker
     /// stats on each node are ignored by consumers; this pass emits the real stat keys once per character.</summary>
@@ -29,8 +44,8 @@ public static partial class Game
         }
         foreach (var (name, stat, value) in JourneyTattoos)
         {
-            int copies = tattoos.Count(kv => allocated.Contains(kv.Key) && kv.Value == name);
-            if (copies > 0) Add(stat, copies * PerTattoo(name, value));
+            int total = PerTattoo(name, value);
+            if (total != 0) Add(stat, total);
         }
         bool ancestral = tattoos.Any(kv => allocated.Contains(kv.Key)
             && kv.Value == "Ancestral Tattoo of Bloodlines");
@@ -49,8 +64,34 @@ public static partial class Game
             Add(Stat.ManaRecoveryRatePlusPct, recovery);
             Add(Stat.EnergyShieldRecoveryRatePlusPct, recovery);
         }
-        int grafts = tattoos.Count(kv => allocated.Contains(kv.Key) && TattooCatalogue.Find(kv.Value)?.IsRunegraft == true);
-        if (grafts > 0) Add(Stat.NumberOfRunegraftedMasteries, grafts);
+        foreach (var (node, name) in tattoos)
+        {
+            if (!allocated.Contains(node) || TattooCatalogue.Find(name) is not { } entry) continue;
+            if (entry.IsRunegraft) Add(Stat.NumberOfRunegraftedMasteries, 1);
+            else if ((uint)entry.Tribe < TribeTattooStats.Length) Add(TribeTattooStats[entry.Tribe].Count, 1);
+        }
         return result;
+    }
+
+    /// <summary>Commits an applied or removed tattoo under the area combat lock, reconciling gem source lifetimes
+    /// and clamping reserved pools when an attribute replacement invalidates an active skill source.</summary>
+    public static void CommitTattooChange(Player player, Dictionary<ushort, string> next,
+        Dictionary<ushort, ushort> nextKeystones)
+    {
+        lock (player.Area.Monsters)
+        {
+            var sourcesBefore = CaptureGemSourceRowsLocked(player);
+            player.Character.Tattoos = next;
+            player.Character.TattooKeystones = nextKeystones;
+            player.Character.TattooRevision++;
+            using (new PlayerStatScope(player, fresh: true))
+                RecomputePoolsAndSpeed(player);
+            ReconcileEquipmentSourceLifetimesLocked(player, sourcesBefore);
+            using (new PlayerStatScope(player, fresh: true))
+            {
+                player.PlayerLife = LifeReservation.Clamp(player.PlayerLife, LifeReservationOf(player));
+                player.PlayerMana = Math.Min(player.PlayerMana, (uint)UnreservedMana(player));
+            }
+        }
     }
 }

@@ -84,10 +84,7 @@ public sealed class HeistCacheEncounter
     {
         var player = area.Player;
         var layout = player.Layout;
-        if (layout.Walkable is null || InTown(player)
-            || HideoutCatalog.ByArea(layout.Hash) is not null
-            || layout.Id == TutorialObjects.Strand
-            || LabyrinthTrials.InLabyrinth(layout.Id)) return;
+        if (layout.Walkable is null || !AllowsRandomLeagueEncounters(player)) return;
         var state = For(player);
         await state.Gate.WaitAsync();
         try
@@ -124,7 +121,8 @@ public sealed class HeistCacheEncounter
         for (int i = 0; i < count; i++)
         {
             if (AreaPopulation.EncounterSpot(layout.GridW, layout.GridH, layout.Walkable!, (layout.SpawnX, layout.SpawnY),
-                    transitions, takenCells, rng, HeistCacheTables.PlaceApart) is not { } cell) break;
+                    transitions, takenCells, rng, HeistCacheTables.PlaceApart,
+                    featureAreas: layout.Level?.FeatureAreas) is not { } cell) break;
             takenCells.Add(cell);
             var box = new Box { Cell = cell, Level = level };
             state.Boxes.Add(box);
@@ -173,8 +171,8 @@ public sealed class HeistCacheEncounter
         w.U8(opened ? (byte)1 : (byte)0).U8((byte)Math.Clamp(level, 0, 255)).U8(0); // Chest: opened@19, level@20
         w.U8(0x00).U32(0).U32(0x40400000).U8(0x01);               // Stats: 0 pairs + tail [measured]
         w.U16(0x0008).U8(0x00).U8(0x00);                         // ObjectMagicProperties 08 00 00 00 [measured]
-        w.U8(0x01);                                               // InteractionAction
-        w.U8(0x00);                                               // MinimapIcon
+        w.U8(opened ? (byte)0x00 : (byte)0x01);                   // InteractionAction (0 once opened)
+        w.U8(opened ? (byte)0x06 : (byte)0x00);                   // MinimapIcon (0x06 = hidden once opened)
         return w.U8(0x00).ToArray();                              // tasks
     }
 
@@ -249,7 +247,10 @@ public sealed class HeistCacheEncounter
             await Present(player, box);
         }
         finally { state.Gate.Release(); }
+        if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HeistFoundCoin))
+            await SetLeagueQuestFlags(player, [Quests.League.HeistFoundCoin]);
         await DropLoot(player, box);
+        await ChestAnimations.PlayOpen(player, box.Id, 0);
         return true;
     }
 
@@ -303,7 +304,11 @@ public sealed class HeistCacheEncounter
         if (level >= 50)
         {
             int bpChance = contracts.Length > 0 ? 15 : 35;
-            if (rng.Next(100) < bpChance)
+            int increasedChance = isCampaign ? 0 : stats.GetValueOrDefault(Stat.MapHeistBlueprintDropChancePlusPct);
+            int chancePermyriad = (int)Math.Clamp(bpChance * (100L + increasedChance), 0, 10_000);
+            bool dropsBlueprint = increasedChance == 0 ? rng.Next(100) < bpChance
+                : RandomRolls.Chance(chancePermyriad, 10_000, rng);
+            if (dropsBlueprint)
             {
                 var blueprints = catalog.All
                     .Where(t => t.Class == "HeistBlueprint" && t.Supported && t.DropLevel <= level)
@@ -314,6 +319,9 @@ public sealed class HeistCacheEncounter
                     if (BuildBlueprint(bpType, level, hardMode, rng) is { } bpItem)
                     {
                         bpItem = RollHeistItemRarity(bpItem, rolls, rng);
+                        if (!isCampaign && RandomRolls.Chance(stats.GetValueOrDefault(
+                            Stat.MapBlueprintsDropWithAdditionalSpecialImplicitPctChance), 100, rng))
+                            bpItem = WithBlueprintRewardImplicit(bpItem, catalog.Mods, rng);
                         drops.Add(new(bpItem, bpType));
                     }
                 }
@@ -339,6 +347,19 @@ public sealed class HeistCacheEncounter
         if (roll < 10) return rolls.Roll(item, ItemRarity.Rare, rng) with { Identified = false };
         if (roll < 35) return rolls.Roll(item, ItemRarity.Magic, rng) with { Identified = false };
         return item;
+    }
+
+    static readonly string[] BlueprintRewardImplicits =
+    [
+        "HeistBlueprintRewardAlwaysUnique", "HeistBlueprintRewardAlwaysExperimented",
+        "HeistBlueprintRewardAlwaysEnchanted", "HeistBlueprintRewardAlwaysCurrencyScarab",
+        "HeistBlueprintRewardAlwaysTrinket",
+    ];
+
+    static Item WithBlueprintRewardImplicit(Item item, ModCatalog mods, Random rng)
+    {
+        var pool = BlueprintRewardImplicits.Select(mods.ById).OfType<ModCatalog.Mod>().ToArray();
+        return pool.Length == 0 ? item : item with { Mods = [.. item.Mods, pool[rng.Next(pool.Length)].Roll(ModSection.Implicit, rng)] };
     }
 
     static Item? BuildBlueprint(ItemCatalog.BaseType type, int areaLevel, bool hardMode, Random rng)

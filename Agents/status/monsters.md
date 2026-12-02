@@ -201,12 +201,47 @@ Part of [Status](../Status.md); what to build next in this area is in
   possessed exiles (Torment) and the special and exceptional rewards' contents are guesses or missing; the active Atlas
   preset is the last one changed.
   Docs: [league encounters](../docs/game/league-encounters.md).
-- Bestiary: maps roll Einhar's mission from their master-mission stats; red and yellow beasts, captured at the kill.
+- Bestiary: maps use their mission and Bestiary Atlas rules, including Bestial Rage on spawned beasts.
 - Abyss: pit, crack arms, wave, reward chest per instance. [Docs](../docs/game/league-encounters.md)
-- Mercenaries & Luminary: Act 3+ campaign and map encounters (`0xa1`/`0xa2`, `0x7b` `0x60`/`0x61`, `0x010c`), Take Item/Rucksack, Rematch Warrants, temporary recruits, persistent 3-slot permanent roster (`Mercenary1..3`), full `CanMercenaryEquipItem` validation, companion AI/auras/taunt/recoup/death/revive, and all Scion Luminary ascendancy passives (`Noble Blood`, `Oath of Fealty`, `Golden Glory`, `Loyal Bodyguard`, `Bestowed Knighthood`, `Legendary Arms` + unique-slot nodes). Verified live on 3.29.3d.
+- Mercenaries & Luminary: Act 3+ campaign and map encounters (`0xa1`/`0xa2`, `0x7b` `0x60`/`0x61`, `0x010c`),
+  Take Item/Rucksack, Rematch Warrants, temporary recruits, persistent 3-slot permanent roster (`Mercenary1..3`),
+  full `CanMercenaryEquipItem` validation, companion owned-skills/weapon-scaled AI/auras/taunt/recoup/death/revive,
+  and all Scion Luminary ascendancy passives (`Noble Blood`, `Oath of Fealty`, `Golden Glory`, `Loyal Bodyguard`,
+  `Bestowed Knighthood`, `Legendary Arms` + unique-slot nodes).
+  Supports roll 3.29 endgame counts from area level 68 with one tier per support by level.
+  Guaranteed campaign zones ignore the level gate with no Rucksack; other encounters carry a 2x2 currency/Trarthan
+  gem Rucksack, show the `MercenaryEncounter` map icon, and exclude the empty Bladereach build.
+  Infamous encounters roll at 20% (1.5x to 2x in T1-T16 maps) with an Infamous modifier from level 68 and at least
+  one unique item.
+  Atlas Mercenary notables apply in maps: chance, Infamous, supports, Rucksack, wager, drops, scarabs, House and
+  alignment class weights, unique chance, aura effect, cooldown and Onslaught on map-found Mercenaries, and Contract
+  Killers on allied Mercenaries (not verified live). Faith in Arms' shrine and Civil War's league chance are not read.
+  A lost duel (death or leaving the area) keeps the wager; the Mercenary plays its failed state (3) and leaves with
+  its Scarab of Infamy escorts, none of them dropping items. Rematch is offered only in maps. Their
+  `EASMercenaryPortalOut` exit (`portal_out_01`) is sent before removal; its portal is not yet confirmed visible live.
+  Encounters are rolled before generation and declared with `MercenaryPlugin` (one byte, the MercenaryClasses row), so
+  both sides build the class's camp room; the Mercenary stands on its spawn marker, Scarab of Infamy escorts on its two
+  party markers, without map icons. Rucksack items fill from cell (0,0), the cell the client's Take Item checks.
+  A duel won in the campaign recruits for that area and the next two (the map only in maps). A hired Mercenary is the
+  owner's minion of kind `0x49` under the default attack, which shows its portrait and life bar top-left.
+  Only permanent Mercenaries wait in town or a hideout (`hired_state` 2, with nameplates): a Luminary's at the town's
+  three `MercenaryMarker` standards with the banner art behind them, and the owner's at the hideout's MercenaryBanner
+  decorations, which the editor moves and turns with their Mercenary in front.
+  Generated gear uses general-drop bases only (no Heist, Breach, Kalandra or Atlas), armour of its own attributes, its
+  build's weapon types and items within 70% of their level. A hired Mercenary on screen gets its owner's buff shrines
+  (not spell or lesser shrines) and every player aura reaching it (Defence panel included); it notices at MinAgroRange 105, chases to 200, leads with
+  its strongest no-cooldown attack (Smite included) and uses cooldown set-up skills when ready. Cyclone is not in its kit.
+  Its strikes release their follow-ups (Frost Blades, Lightning Strike, Molten Strike, Wild Strike, Elemental Hit),
+  its projectiles fly at their row's speed, Frost Bomb is a pulsing crystal and spells are cast in place; its other
+  spells use the generic area and projectile shapes. Verified live on 3.29.3d.
   Docs: [league encounters](../docs/game/league-encounters.md).
 - Ritual: maps and Act 2 campaign altars, waves, Tribute, Favour window, Vessels, Scarabs, Atlas, and Omens.
   Docs: [league encounters](../docs/game/league-encounters.md).
+- Forbidden Sanctum: Foyer (Relic Altar and Locker, slot unlocks by league flag), 4 floors with airlocks and the
+  Sanctum Map, Lycia (two halves, transformation) and Beyond, the final reward room (Gilded Font), Resolve/Inspiration/
+  Aegis, fountains, Merchant, Offer (now/floor/Sanctum)/Pact windows, every Boon/Affliction/Pact
+  (`SanctumPersistentEffects`), and room hazards (server-run approximations of the `.arm` hazards). Not yet: retail
+  numbers for Arcane Aegis, Musty Wine's duration and Lycia's phase timings, which the client data does not give.
 - Population follows local gates and waits for walkability; isolated pockets stay empty and cleared saves stay cleared.
 
 - Native variety weapons, helmets, back attachments, `MonsterArmours` slots, and deterministic non-zero `Actor`
@@ -234,6 +269,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Dread run dedicated multi-phase controllers with `world.db` `drop_boss_items` tables.
   Code: `Modules/Core/Game/Monster/PinnacleBosses/`, `ItemDrops.cs`, `sql/updates/pending_world/`.
   Docs: [21](../docs/protocol/21-hideouts.md).
+
+- Enemy Ancestral Protector attacks use the native parent range ([14](../docs/protocol/14-monster-packs.md)).
 
 - Monsters using the ordinary AI can acquire an in-range fighting golem even while its owner is outside aggro range.
 - Campaign bosses play their whole skill kit rather than one attack: a monster an act's area names as its boss
@@ -394,7 +431,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Not working yet
 
-- Area monsters: pack counts, magic/rare chances and rare mod counts are our own numbers;
+- Area monsters: pack counts, magic/rare chances (maps: 30% rare, 20% magic, at least a quarter rare) and rare mod
+  counts are our own numbers;
   Act 1 Twilight Strand caps new populations at a provisional 45 including Hillock and the tutorial zombie, with
   scattered packs kept Normal rarity only (Hillock is the sole non-normal monster).
   The reference capture misses its opening, so this is calibration rather than a verified official total;

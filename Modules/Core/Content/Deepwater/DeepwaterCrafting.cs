@@ -39,14 +39,9 @@ public static class DeepwaterCrafting
         ["Metadata/Items/Currency/CurrencyAddModToRareElder"] = ItemInfluence.Elder,
     };
 
-    // 3 Foulborn Orbs (BaseItemTypes Id).
-    const string FoulbornAug = "Metadata/Items/Currency/CurrencyMutatedAddModToMagic";
-    const string FoulbornRegal = "Metadata/Items/Currency/CurrencyMutatedUpgradeMagicToRare";
-    const string FoulbornExalt = "Metadata/Items/Currency/CurrencyMutatedAddModToRare";
-
     /// <summary>One row of <c>DeepwaterCraftingCurrencies</c> joined via <c>CurrencyItems.BaseItemTypesKey</c>.</summary>
     public sealed record CurrencyRow(uint CurrencyHash, int Tier, int MinCopies, int MaxCopies, int Cost,
-        int RequiredLeagueFlag, int IntangMin, int IntangMax, int HardModeCost, bool DisabledInRuthless);
+        int RequiredLeagueFlag, int IntangMin, int IntangMax, int HardModeCost, bool DisabledInRuthless, int? NpcAudio = null);
 
     /// <summary>One row of <c>DeepwaterCraftingClasses</c>: allowed <c>ItemClasses</c> row, cost multiplier %, and whether
     /// item level scales cost via <c>DeepwaterBalancePerLevel</c> (false only for Jewel).</summary>
@@ -83,7 +78,8 @@ public static class DeepwaterCrafting
                 r.IntOrNull("__col12") ?? 0,
                 r.IntOrNull("__col13") ?? 0,
                 r.IntOrNull("__col14") ?? 0,
-                r.BoolOrNull("__col15") == true);
+                r.BoolOrNull("__col15") == true,
+                r.IntOrNull("NPCAudio") is int audio and >= 0 ? audio : null);
             if (!map.TryGetValue(hash, out var list)) map[hash] = list = [];
             list.Add(entry);
         }
@@ -112,6 +108,7 @@ public static class DeepwaterCrafting
         VatStates = ObjectTypes.All().Where(t => t.Type == VatType)
             .Select(t => ObjectTypes.StateMachine(t.Row, ObjectTypes.SharedStates()))
             .FirstOrDefault();
+        VatDisplayIndex = VatInfo?.Components.ToList().IndexOf("HeistRewardDisplay") ?? -1;
     }
 
     public static bool HasCurrency(uint currencyHash) => Currencies.ContainsKey(currencyHash);
@@ -203,7 +200,7 @@ public static class DeepwaterCrafting
     public static async Task QuickMove(IModuleContext module, Player player, InstanceItems.LeagueWindowMove move)
     {
         var modPlayer = PlayerOf(player);
-        if (modPlayer.AreaId != DeepwaterModule.HubId)
+        if (!DeepwaterModule.IsOnDeck(player))
         {
             module.Log($"{modPlayer.Character} <= 0x010f Allflame Crafting quick-move: refused (not on The Sovereign)");
             return;
@@ -314,6 +311,8 @@ public static class DeepwaterCrafting
         {
             string why = !isHubOwner ? "not the hub owner" : "unclaimed Ghostly Copies are waiting in the display cases";
             module.Log($"{modPlayer.Character} <= Vesper NPCTalk {talk.Row} \"{talk.Option}\": refused ({why})");
+            if (player.TalkingTo != 0)
+                await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed after refusal");
             return false;
         }
         player.TalkingTo = 0;
@@ -333,7 +332,7 @@ public static class DeepwaterCrafting
     {
         var modPlayer = PlayerOf(player);
         string who = modPlayer.Character;
-        if (modPlayer.AreaId != DeepwaterModule.HubId || !isHubOwner || args.Length < 8)
+        if (!DeepwaterModule.IsOnDeck(player) || !isHubOwner || args.Length < 8)
         {
             module.Log($"{who} <= 0x02ca DeepwaterHubRules DoCraft: refused (area={modPlayer.AreaId}, owner={isHubOwner}, len={args.Length})");
             return;
@@ -408,6 +407,8 @@ public static class DeepwaterCrafting
         if (held < cost)
         {
             module.Log($"{who} <= 0x02ca DeepwaterHubRules DoCraft: refused ({cost} Sulphur needed, {held} held)");
+            await modPlayer.Send(InstanceChat.ChatLine($"Not enough Dead Man's Sulphur ({cost} needed, {held} held)."),
+                "0x0017 chat line: insufficient Sulphur for Allflame crafting");
             return;
         }
 
@@ -424,6 +425,8 @@ public static class DeepwaterCrafting
             if (targetInvItem is null || targetInvItem.Item.Intangibility == 0)
             {
                 module.Log($"{who} <= 0x02ca DeepwaterHubRules DoCraft: refused (Tzamoto's Ducat requires Intangibility > 0)");
+                await modPlayer.Send(InstanceChat.ChatLine("Tzamoto's Ducat requires an item with Intangibility."),
+                    "0x0017 chat line: Tzamoto's Ducat refused");
                 return;
             }
             if (DeepwaterDucats.ApplyTzamoto(targetInvItem.Item, random, out destroyed) is { } survived)
@@ -444,6 +447,8 @@ public static class DeepwaterCrafting
                     if (i == 0)
                     {
                         module.Log($"{who} <= 0x02ca DeepwaterHubRules DoCraft: refused ({currencyType.Name} cannot apply to {targetType?.Name ?? "none"} or is not implemented)");
+                        await modPlayer.Send(InstanceChat.ChatLine($"{currencyType.Name} cannot be applied to {targetType?.Name ?? "this item"}."),
+                            "0x0017 chat line: Allflame craft currency refused");
                         return;
                     }
                     break;
@@ -451,10 +456,13 @@ public static class DeepwaterCrafting
                 rolled = ItemRolls.ClearForesee(rolled);
                 if (targetInvItem is { Item: var src })
                 {
-                    // G: Intangibility increase rolled independently per Ghostly Copy; preserve prior Intangibility and
-                    // MemoryStrands unconditionally so currencies that build a new Item (e.g. Ancient Orb) cannot wipe them.
-                    int add = row.IntangMax > 0 ? random.Next(row.IntangMin, Math.Max(row.IntangMin, row.IntangMax) + 1) : 0;
-                    byte intang = (byte)Math.Min(100, src.Intangibility + add);
+                    // Ordinary copies keep accumulated Intangibility and roll their own increase. The special
+                    // Ghostflame-crafted unique's implicit also prohibits Intangibility on the finished copy.
+                    bool preventsIntangibility = rolled.Rarity == ItemRarity.Unique
+                        && ItemModStats.LocalValue(rolled, catalog.Mods, TreatUniqueAsRareStat) != 0;
+                    int add = !preventsIntangibility && row.IntangMax > 0
+                        ? random.Next(row.IntangMin, Math.Max(row.IntangMin, row.IntangMax) + 1) : 0;
+                    byte intang = preventsIntangibility ? (byte)0 : (byte)Math.Min(100, src.Intangibility + add);
                     if (rolled.Intangibility != intang || rolled.MemoryStrands != src.MemoryStrands)
                         rolled = rolled with { Intangibility = intang, MemoryStrands = src.MemoryStrands };
                 }
@@ -541,6 +549,14 @@ public static class DeepwaterCrafting
         module.Log($"{who} <= 0x02ca DeepwaterHubRules DoCraft: {currencyType.Name} on {targetType?.Name ?? "(none)"} for {cost} Sulphur → {placedOutputs.Count} copies"
             + (intangTriggered ? $" (Intangibility {targetInvItem!.Item.Intangibility}% triggered → 1 copy)" : ""));
 
+        // The copies in the vats, the bench's pulse and Vesper's line.
+        async Task Present()
+        {
+            await ShowCopies(module, player, placedOutputs, targetInvItem?.Item);
+            await DeepwaterUpgrades.PulseBench(player);
+            await DeepwaterSpeech.VesperCraft(player, DeepwaterProgression.VesperObject(player), row.NpcAudio, targetType?.ClassRow,
+                awake: HasLeagueFlag(player, DeepwaterProgression.VesperFlameGivenLqf), delayMs: CraftLineDelayMs);
+        }
         // If the crafting window pauses a lone player, update the world vats once unpaused so lockstep records never stall.
         if (player.Paused)
         {
@@ -551,16 +567,19 @@ public static class DeepwaterCrafting
                 {
                     await global::Program.WhilePaused(player);
                     if (!player.Closed && !player.LeavingArea && player.Instance == instance)
-                        await ShowCopies(module, player, placedOutputs, targetInvItem?.Item);
+                        await Present();
                 }
                 catch (Exception ex) { module.Log($"{who}: Allflame crafting vat update failed: {ex.Message}"); }
             });
         }
         else
         {
-            await ShowCopies(module, player, placedOutputs, targetInvItem?.Item);
+            await Present();
         }
     }
+
+    /// <summary>Vesper speaks a moment after the copies appear (G).</summary>
+    const uint CraftLineDelayMs = 600;
 
     // ---- currency application ----
 
@@ -568,9 +587,14 @@ public static class DeepwaterCrafting
     /// Returns null for invalid targets or deferred niche currencies (Resonators, Veiled, Conflict/Dominance, Heist, Memory)
     /// before any Sulphur or currency is spent.</summary>
     public static Item? ApplyCraftCurrency(Player player, ItemCatalog.BaseType currencyType, Item? target,
-        ItemCatalog.BaseType? targetType, Random random) =>
-        ApplyCraftCurrency(ItemsFor(player), RollsFor(player), EssencesFor(player), UniquesFor(player), DropsFor(player),
+        ItemCatalog.BaseType? targetType, Random random)
+    {
+        var result = ApplyCraftCurrency(ItemsFor(player), RollsFor(player), EssencesFor(player), UniquesFor(player), DropsFor(player),
             currencyType, target, targetType, random);
+        return result is not null && target is not null
+            ? GameEvents.ResolveCurrencyCrafted(player, target, result, currencyType.Hash, random)
+            : result;
+    }
 
     public static Item? ApplyCraftCurrency(ItemCatalog catalog, ItemRolls rolls, EssenceCrafting essences,
         UniqueCatalog uniques, ItemDrops drops, ItemCatalog.BaseType currencyType, Item? target,
@@ -633,9 +657,9 @@ public static class DeepwaterCrafting
                 CurrencyEffects.EldritchExaltedOrb => CurrencyEffects.EldritchExalted(effective, rolls, random),
                 CurrencyEffects.EldritchAnnulmentOrb => CurrencyEffects.EldritchAnnulment(effective, rolls, random),
                 CurrencyEffects.FracturingOrb => CurrencyEffects.Fracture(effective, rolls, random),
-                FoulbornAug => ApplyFoulborn(catalog, rolls, effective, targetType, FoulbornKind.Augment, random),
-                FoulbornRegal => ApplyFoulborn(catalog, rolls, effective, targetType, FoulbornKind.Regal, random),
-                FoulbornExalt => ApplyFoulborn(catalog, rolls, effective, targetType, FoulbornKind.Exalt, random),
+                CurrencyEffects.FoulbornOrbOfAugmentation => CurrencyEffects.FoulbornAugmentation(effective, rolls, random),
+                CurrencyEffects.FoulbornRegalOrb => CurrencyEffects.FoulbornRegal(effective, rolls, random),
+                CurrencyEffects.FoulbornExaltedOrb => CurrencyEffects.FoulbornExalted(effective, rolls, random),
                 // Deferred niche currencies (Resonators, Veiled, Conflict/Dominance, Tempering/Tailoring, Memory): refuse cleanly.
                 _ => null,
             };
@@ -667,43 +691,6 @@ public static class DeepwaterCrafting
         return DeepwaterDucats.InsertExplicitMod(influenced, catalog.Mods, chosen, random);
     }
 
-    enum FoulbornKind { Augment, Regal, Exalt }
-
-    // G: Foulborn orbs bias eligible affixes toward higher-level tiers via weight * (1 + mod.Level / 20).
-    static Item? ApplyFoulborn(ItemCatalog catalog, ItemRolls rolls, Item target, ItemCatalog.BaseType targetType,
-        FoulbornKind kind, Random random)
-    {
-        if (!rolls.Modifiable(target)) return null;
-        if (kind is FoulbornKind.Augment or FoulbornKind.Regal && target.Rarity != ItemRarity.Magic) return null;
-        if (kind == FoulbornKind.Exalt && target.Rarity != ItemRarity.Rare) return null;
-        if (kind is FoulbornKind.Regal or FoulbornKind.Exalt && target.Components.Contains("Flask")) return null;
-
-        var max = kind == FoulbornKind.Augment ? (1, 1) : rolls.RareMaxAffixes(target);
-        var affixes = rolls.AffixesToAdd(target, max);
-        if (affixes.Count == 0) return null;
-
-        long total = 0;
-        var weighted = new (ModCatalog.Mod Mod, long Weight)[affixes.Count];
-        for (int i = 0; i < affixes.Count; i++)
-        {
-            long w = Math.Max(1L, (long)affixes[i].Weight * (1 + affixes[i].Mod.Level / 20));
-            weighted[i] = (affixes[i].Mod, w);
-            total += w;
-        }
-        long roll = random.NextInt64(Math.Max(1, total));
-        var chosen = weighted[^1].Mod;
-        foreach (var (mod, weight) in weighted)
-        {
-            if (roll < weight) { chosen = mod; break; }
-            roll -= weight;
-        }
-
-        var result = DeepwaterDucats.InsertExplicitMod(target, catalog.Mods, chosen, random);
-        return kind == FoulbornKind.Regal
-            ? result with { Rarity = ItemRarity.Rare, Identified = true, NameWords = rolls.RareName(targetType, random) }
-            : result;
-    }
-
     // ---- 4 GhostflameCraftingOutput display cases & relog reconstruction ----
 
     sealed class VatGroup
@@ -725,19 +712,26 @@ public static class DeepwaterCrafting
         public Item? Original;     // Secondary item (in-session hover mod diff; null after relog)
         public int OpenAttempts;   // 0 = intact, 1 = cracked (CrackMeAllflame.epk)
         public int TakeState;      // 0 = idle, 2 = audio_attach.ao after claim
+        public bool Revealed = true; // has_item went to 1 (false between a fill's creation and its has_item change)
+        public int Generation;       // bumped by each fill or emptying (a delayed emptying skips a vat filled since)
     }
 
     static readonly ConditionalWeakTable<InstanceState, VatGroup> Vats = new();
 
     static QuestObjectTypes.Info? VatInfo;
     static StateMachineData? VatStates;
+    /// <summary>The vat's HeistRewardDisplay component, or −1: its item and cracks then change by creating the vat again.</summary>
+    static int VatDisplayIndex = -1;
+
+    /// <summary>Whether a vat's displayed item and cracks change in place (0x2bc to its HeistRewardDisplay, keeping its id).</summary>
+    static bool VatsInPlace => VatDisplayIndex >= 0 && VatInfo is not null && VatStates is not null;
 
     /// <summary>Spawns the 4 <c>GhostflameCraftingOutput</c> vats below deck on The Sovereign, reconstructing any unclaimed
     /// Ghostly Copies from inventory 106 and syncing <c>QF 3578 HasDeepwaterCraftInProgress</c>.</summary>
     public static async Task SpawnVats(IModuleContext module, Player player, bool isHubOwner)
     {
         var modPlayer = PlayerOf(player);
-        if (modPlayer.AreaId != DeepwaterModule.HubId || player.Instance is not { } instance) return;
+        if (!DeepwaterModule.IsOnDeck(player) || player.Instance is not { } instance) return;
         if (VatInfo is not { } info || VatStates is null)
         {
             module.Log($"{modPlayer.Character}: {VatType} cannot be serialized ({string.Join(", ", QuestObjectTypes.Find(VatType)?.Components ?? [])})");
@@ -797,27 +791,71 @@ public static class DeepwaterCrafting
     }
 
     /// <summary>Populates the 4 vats with the newly rolled Ghostly Copies (and pre-craft <paramref name="original"/> as
-    /// <c>Secondary</c> so hovering shows the client's native mod diff).</summary>
+    /// <c>Secondary</c> so hovering shows the client's native mod diff).
+    /// <para>The displayed item changes in place (a HeistRewardDisplay 0x2bc, the vat keeping its id); a vat that stays
+    /// empty is left alone. A filled vat's <c>has_item</c> goes 0 (where it showed an item) and then 1 as a change, which
+    /// plays its shared on_state_has_item_1 (<c>animate</c>: pipeSurge.epk) and makes it targetable. Without the
+    /// component's index the vat is created again instead, with <c>has_item</c> 0, then set to 1.</para></summary>
     public static async Task ShowCopies(IModuleContext module, Player player, IReadOnlyList<InventoryItem> outputs, Item? original)
     {
         if (player.Instance is not { } instance || !Vats.TryGetValue(instance, out var group)) return;
-        var updates = new List<(Vat Vat, uint OldId)>();
+        bool inPlace = VatsInPlace;
+        var updates = new List<(Vat Vat, uint OldId, bool Shown)>();
         lock (group.Gate)
         {
             group.Owner = PlayerOf(player).Character;
             for (int i = 0; i < group.List.Count; i++)
             {
                 var v = group.List[i];
+                bool fills = i < outputs.Count;
+                if (!fills && v.Copy is null && v.OpenAttempts == 0 && v.TakeState == 0) continue;
                 uint oldId = v.Id;
-                v.Id = player.TakeObjectId();
-                if (i < outputs.Count)
-                    (v.OutputItemId, v.Copy, v.Original, v.OpenAttempts, v.TakeState) = (outputs[i].Id, outputs[i].Item, original, 0, 0);
+                bool shown = v.Copy is not null && v.Revealed || v.TakeState != 0;
+                if (!inPlace) v.Id = player.TakeObjectId();
+                v.Generation++;
+                if (fills)
+                    (v.OutputItemId, v.Copy, v.Original, v.OpenAttempts, v.TakeState, v.Revealed) = (outputs[i].Id, outputs[i].Item, original, 0, 0, false);
                 else
-                    (v.OutputItemId, v.Copy, v.Original, v.OpenAttempts, v.TakeState) = (0, null, null, 0, 0);
-                updates.Add((v, oldId));
+                    (v.OutputItemId, v.Copy, v.Original, v.OpenAttempts, v.TakeState, v.Revealed) = (0, null, null, 0, 0, true);
+                updates.Add((v, oldId, shown));
             }
         }
-        foreach (var (vat, oldId) in updates) await RecreateVat(player, vat, oldId);
+        foreach (var (vat, oldId, shown) in updates)
+        {
+            if (!inPlace) { await RecreateVat(player, vat, oldId); continue; }
+            // has_item 0 / take 0 first where the vat shows something, so the fill's has_item 1 is a change again.
+            if (shown) await SendVatState(player, vat, "has_item", 0);
+            await SendVatDisplay(player, vat, vat.Copy is null ? "emptied" : "Ghostly Copy");
+        }
+        foreach (var (vat, _, _) in updates)
+        {
+            if (vat.Copy is null) continue;
+            vat.Revealed = true;
+            await SendVatState(player, vat, "has_item", 1);
+        }
+    }
+
+    /// <summary>A live change of one vat's displayed item and cracks for every member (0x2bc to its HeistRewardDisplay,
+    /// keeping its id): the client rebuilds the item and adds or removes CrackMeAllflame.epk by openAttempts.</summary>
+    static async Task SendVatDisplay(Player player, Vat vat, string what)
+    {
+        if (VatDisplayIndex < 0) return;
+        var display = new RewardDisplayData(vat.Copy, vat.Original, vat.OpenAttempts);
+        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member =>
+            global::Game.SendWorldRecord(PlayerOf(member), vat.Id, InstanceEntities.RewardDisplayUpdate(vat.Id, (byte)VatDisplayIndex, display),
+                $"0x02bc GhostflameCraftingOutput 0x{vat.Id:x} display: {what}, open {vat.OpenAttempts}"));
+    }
+
+    /// <summary>A live change of one vat's state for every member (0x2bc), keeping its id.</summary>
+    static async Task SendVatState(Player player, Vat vat, string name, int value, int? take = null)
+    {
+        if (VatInfo is not { } info || VatStates is not { } states) return;
+        int index = info.Components.ToList().IndexOf("StateMachine");
+        if (index < 0) return;
+        var update = states.Set("has_item", vat.Copy is not null && vat.Revealed ? 1 : 0).Set("take", take ?? vat.TakeState).Set(name, value);
+        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member =>
+            global::Game.SendWorldRecord(PlayerOf(member), vat.Id, InstanceEntities.StateMachineUpdate(vat.Id, (byte)index, update),
+                $"0x02bc GhostflameCraftingOutput 0x{vat.Id:x} {name} = {value}"));
     }
 
     /// <summary>C→S 0x0024 (<c>Interact</c>) on one of the 4 <c>GhostflameCraftingOutput</c> vats: click 1 cracks the glass
@@ -826,7 +864,7 @@ public static class DeepwaterCrafting
     public static async Task<bool> UseVat(IModuleContext module, Player player, InstanceTransfer.UseSkillOnObject use, double at, bool isHubOwner)
     {
         var modPlayer = PlayerOf(player);
-        if (modPlayer.AreaId != DeepwaterModule.HubId || player.Instance is not { } instance || !Vats.TryGetValue(instance, out var group))
+        if (!DeepwaterModule.IsOnDeck(player) || player.Instance is not { } instance || !Vats.TryGetValue(instance, out var group))
             return false;
 
         Vat? clicked;
@@ -845,8 +883,11 @@ public static class DeepwaterCrafting
         }
 
         // Click 1: crack this vat (openAttempts = 1) and reset any previously cracked vat back to 0 (G: Heist display case rule).
+        // openAttempts is HeistRewardDisplay data, updated in place (CrackMeAllflame.epk added or removed on the vat itself);
+        // without the component's index the vat is created again.
         if (clicked.OpenAttempts == 0)
         {
+            bool inPlace = VatsInPlace;
             var updates = new List<(Vat Vat, uint OldId)>();
             lock (group.Gate)
             {
@@ -861,16 +902,18 @@ public static class DeepwaterCrafting
                         if (other == clicked || other.OpenAttempts == 0) continue;
                         uint oldOtherId = other.Id;
                         other.OpenAttempts = 0;
-                        other.Id = player.TakeObjectId();
+                        if (!inPlace) other.Id = player.TakeObjectId();
                         updates.Add((other, oldOtherId));
                     }
                     uint oldId = clicked.Id;
                     clicked.OpenAttempts = 1;
-                    clicked.Id = player.TakeObjectId();
+                    if (!inPlace) clicked.Id = player.TakeObjectId();
                     updates.Add((clicked, oldId));
                 }
             }
-            foreach (var (vat, oldId) in updates) await RecreateVat(player, vat, oldId);
+            foreach (var (vat, oldId) in updates)
+                if (inPlace) await SendVatDisplay(player, vat, vat.OpenAttempts > 0 ? "cracked" : "mended");
+                else await RecreateVat(player, vat, oldId);
             module.Log($"{modPlayer.Character} <= 0x0024 GhostflameCraftingOutput at ({clicked.X}, {clicked.Y}): cracked (attempt 1/2)");
             await DeepwaterLoot.EndAction(player);
             return true;
@@ -931,16 +974,19 @@ public static class DeepwaterCrafting
             return true;
         }
 
-        var clearedVats = new List<(Vat Vat, uint OldId)>();
+        // The claim keeps the vats' ids: the claimed one gets take = 2 (on_state_take_2 attaches audio_attach.ao, the
+        // Crafting/MakeRealB sound) and every filled one has_item = 0 (no longer targetable). Once the sound had its moment
+        // (G: 2 s) their items and cracks go in place (HeistRewardDisplay 0x2bc) and the claimed one's take returns to 0
+        // (on_or_create_state_take_0 detaches the sound); without the component's index they are created again empty.
+        var emptied = new List<(Vat Vat, int Generation)>();
         lock (group.Gate)
         {
             group.Owner = null;
             foreach (var v in group.List)
             {
-                uint oldId = v.Id;
-                v.Id = player.TakeObjectId();
-                (v.OutputItemId, v.Copy, v.Original, v.OpenAttempts, v.TakeState) = (0, null, null, 0, v == clicked ? 2 : 0);
-                clearedVats.Add((v, oldId));
+                if (v.Copy is null && v.OpenAttempts == 0) continue;
+                (v.OutputItemId, v.Copy, v.Original, v.OpenAttempts, v.TakeState, v.Revealed) = (0, null, null, 0, 0, true);
+                emptied.Add((v, ++v.Generation));
             }
         }
 
@@ -956,7 +1002,35 @@ public static class DeepwaterCrafting
             await DeepwaterLoot.Drop(player, here.X, here.Y, 1, "Allflame crafting vat", [new(claimedCopy, claimedType)]);
         }
 
-        foreach (var (vat, oldId) in clearedVats) await RecreateVat(player, vat, oldId);
+        foreach (var (vat, _) in emptied)
+            await SendVatState(player, vat, vat == clicked ? "take" : "has_item", vat == clicked ? 2 : 0);
+        var instanceNow = player.Instance;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await AreaDelay(player, ClaimSoundSeconds);
+                if (global::Game.LiveAreaPlayer(player, instanceNow) is not { } live) return;
+                bool inPlace = VatsInPlace;
+                var again = new List<(Vat Vat, uint OldId)>();
+                lock (group.Gate)
+                    foreach (var (v, generation) in emptied)
+                    {
+                        // A new craft filled it meanwhile (ShowCopies changed it).
+                        if (v.Generation != generation || v.Copy is not null) continue;
+                        uint oldId = v.Id;
+                        if (!inPlace) v.Id = live.TakeObjectId();
+                        again.Add((v, oldId));
+                    }
+                foreach (var (vat, oldId) in again)
+                {
+                    if (!inPlace) { await RecreateVat(live, vat, oldId); continue; }
+                    await SendVatDisplay(live, vat, "emptied");
+                    if (vat == clicked) await SendVatState(live, vat, "take", 0);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+        });
 
         await SetQuestFlags(player, [CraftInProgress], on: false);
         module.Log($"{modPlayer.Character} <= 0x0024 GhostflameCraftingOutput at ({clicked.X}, {clicked.Y}): claimed copy"
@@ -965,12 +1039,15 @@ public static class DeepwaterCrafting
         return true;
     }
 
+    /// <summary>Seconds the claimed vat keeps its take = 2 sound before the vats are emptied (G).</summary>
+    const double ClaimSoundSeconds = 2.0;
+
     static async Task CreateVat(Player player, Vat vat)
     {
         if (VatInfo is not { } info || VatStates is not { } states) return;
         var blob = new QuestObject(vat.X, vat.Y, info.Components, vat.Rotation, vat.Z, vat.Model)
         {
-            StateMachine = states.Set("has_item", vat.Copy is not null ? 1 : 0).Set("take", vat.TakeState),
+            StateMachine = states.Set("has_item", vat.Copy is not null && vat.Revealed ? 1 : 0).Set("take", vat.TakeState),
             RewardDisplay = new RewardDisplayData(vat.Copy, vat.Original, vat.OpenAttempts),
         }.Blob();
         var modPlayer = PlayerOf(player);
@@ -983,11 +1060,16 @@ public static class DeepwaterCrafting
 
     static async Task RecreateVat(Player player, Vat vat, uint oldId)
     {
-        foreach (var member in DeepwaterLoot.Members(player))
-        {
+        var members = DeepwaterLoot.Members(player).ToList();
+        foreach (var member in members)
             member.RemoveBlocker(oldId);
+        await global::Game.SendToAreaMembers(members, async member =>
+        {
             await global::Game.SendWorldRemoval(PlayerOf(member), oldId, $"0x02bc remove GhostflameCraftingOutput 0x{oldId:x}");
             await CreateVat(member, vat);
-        }
+        });
+        if (VatInfo is { Blocking: true } info)
+            foreach (var member in members)
+                member.SetObjectBlocker(vat.Id, vat.X, vat.Y, Math.Max(1, info.Size), info.ActorOrChest);
     }
 }

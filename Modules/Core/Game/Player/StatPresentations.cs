@@ -8,11 +8,11 @@ public static partial class Game
     // (PresentStats), not on the player tick.
     static readonly Func<Player, Task>[] StatPresentations =
     [
-        SendWardBreak, SendKillOnslaught, SendSoulEater, SendRecentEnemyHits,
+        SendWardBreak, SendKillOnslaught, SendChaoticMight, SendSoulEater, SendRecentEnemyHits,
         SendAvatarOfFire, SendHerEmbrace, SendElusive, SendConditionalItemStats, SendElementalAilmentChanges,
         SendIncomingAilmentChanges, SendLeechBuffs, SendSpreadPoisonRegeneration,
         SendSupportGemBuffs, SendLifetap, SendPetrifiedBloodLoss,
-        SendPhysicalAegis, SendUnhinged, SyncPhasing, SendLifeAndManaEndings,
+        SendPhysicalAegis, SendElementalAegis, SendVoidArrows, SendUnhinged, SyncPhasing, SendLifeAndManaEndings,
         SendAttackerSlows, SendExpandedInventory, SendQuestItems, SendRage, SendFortification, DrainFlaskTriggers,
         SendConsumedCorpseCharges, SendPlayerStatsChanged,
     ];
@@ -45,7 +45,7 @@ public static partial class Game
     static readonly Func<Player, Task>[] NearbyPresentations =
     [
         SendNearbyAuras, SendReceivedTotemAura, TickPassiveAuras, SendBlind, SendPushOut, SendNearbyWorld,
-        SendQuestThresholds, SendFlaskGrounds,
+        SendQuestThresholds, SendFlaskGrounds, SendCraftedAspects, SendThirstForBlood,
     ];
 
     // A monster that never dies reached its quest threshold (its PresentationChanged).
@@ -150,7 +150,7 @@ public static partial class Game
         }
         else if (player.BladefallTrarthus is { PaysLife: false } bladefall)
         {
-            bool freeMana = CharacterPlayerStats(player).GetValueOrDefault(Stat.NoManaCost) != 0;
+            bool freeMana = NoManaCostFor(player, CharacterPlayerStats(player).GetValueOrDefault(Stat.NoManaCost));
             if (!freeMana && player.PlayerMana == 0)
                 await EndBladefallTrarthus(player, "out of mana");
             else
@@ -184,16 +184,20 @@ public static partial class Game
         IncomingDamagingAilments.State nextIncoming;
         IncomingDamagingAilments.State presented;
         int incomingEpoch;
-        nextIncoming = player.IncomingAilments.Snapshot(AreaTime(player));
+        var actual = player.IncomingAilments.Snapshot(AreaTime(player));
+        nextIncoming = actual;
         presented = player.PresentedIncomingAilments ??
             new(false, double.NegativeInfinity, 0, double.NegativeInfinity, 0, 0);
         incomingEpoch = player.IncomingHitEpoch;
+        if (actual.Bleeding && presented.Bleeding && actual.BleedRevision == presented.BleedRevision
+            && Math.Abs(actual.BleedUntil - presented.BleedUntil) < .25)
+            nextIncoming = nextIncoming with { BleedUntil = presented.BleedUntil };
         if (nextIncoming == presented) return;
         {
             IncomingAilmentBuffs(player, presented, nextIncoming, AreaTime(player));
             await Task.CompletedTask;
             if (!player.Closed && !player.LeavingArea && player.IncomingHitEpoch == incomingEpoch
-                && player.IncomingAilments.Snapshot(AreaTime(player)) == nextIncoming)
+                && player.IncomingAilments.Snapshot(AreaTime(player)) == actual)
             {
                 player.PresentedIncomingAilments = nextIncoming;
             }

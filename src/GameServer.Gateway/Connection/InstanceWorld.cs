@@ -25,7 +25,7 @@ public sealed class InstanceWorld
 
     /// <summary>The instance's frames: one driver ends every connection's frames and steps every connection's loops on the
     /// Clock's grid, while someone is here (AreaFrames).</summary>
-    public AreaFrames Frames => LazyInitializer.EnsureInitialized(ref frames, () => new AreaFrames(() => Clock));
+    public AreaFrames Frames => Volatile.Read(ref frames) ?? LazyInitializer.EnsureInitialized(ref frames, () => new AreaFrames(() => Clock));
     AreaFrames? frames;
 
     /// <summary>While the area steps its walkers (one pass of the area's movement, in the area's frame): what stands in
@@ -35,6 +35,17 @@ public sealed class InstanceWorld
     /// <summary>The connection whose Escape menu stopped the Clock (Connection.SetPaused), until its pause ends. Under the
     /// Monsters lock.</summary>
     public Player? PausedBy;
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<InstanceWorld,
+        System.Collections.Concurrent.ConcurrentDictionary<string, byte>> ModulePauses = new();
+
+    /// <summary>Named holds on this world's clock, independent of a connection's Escape menu.</summary>
+    public bool HasModulePause => ModulePauses.TryGetValue(this, out var owners) && !owners.IsEmpty;
+
+    public void SetModulePauseHold(string owner, bool held)
+    {
+        if (held) ModulePauses.GetValue(this, static _ => new(1, 1, StringComparer.Ordinal))[owner] = 0;
+        else if (ModulePauses.TryGetValue(this, out var owners)) owners.TryRemove(owner, out _);
+    }
 
     /// <summary>Server objects of the instance (effects, projectiles, stashes, minions): ids unique to all its clients, from
     /// 0x04000000. A client numbers the objects it makes itself (its predicted projectiles: a wand's bolt) from 0x3000:

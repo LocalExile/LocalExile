@@ -10,8 +10,8 @@ public static partial class Game
     static void CreateBladestormLocked(Player player,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem admitted,
         AttackHand hand, SkillCatalog.Unarmed weapon, int? offCritical, (int X, int Y) at, (int X, int Y) aim,
-        double interval, ushort sequence, double now, double radiusMore, double damageMore, double ruthless,
-        bool? cryExerted, int? rallyingDamage, int otherWarcries = 0)
+        double interval, ushort sequence, double now, double radiusMore, double damageMore, RuthlessUse ruthless,
+        bool? cryExerted, int? rallyingDamage, int otherWarcries, SkillCriticalRoll critical)
     {
         var stats = CharacterPlayerStats(player);
         int Own(uint key) => admitted.Stats.GetValueOrDefault(key);
@@ -29,7 +29,7 @@ public static partial class Game
             stormStats = new Dictionary<uint, int>(stormStats) { [Stat.BleedOnHitWithAttacksPct] = 100 };
         double more = Math.Max(0, 1 + Own(Stat.BladestormStormDamagePlusPctFinal) / 100d) * damageMore;
         var attack = CaptureExertedAreaAttack(player, gem.Id, admitted with { Stats = stormStats }, hand, weapon, offCritical,
-            more, more, sand ? "sand storm" : "blood storm", cryExerted == true, otherWarcries, rallyingDamage);
+            more, more, sand ? "sand storm" : "blood storm", cryExerted == true, otherWarcries, rallyingDamage, critical);
         var session = ProjectilesFor(player);
         session.PlaceBladestorm(gem, attack, at, aim, sand, limit, radius, sequence, now, interval, duration, ruthless,
             cryExerted, rallyingDamage, Own(Stat.BladestormMovementSpeedPlusPctWhileInSandstorm), sand ? BlindEffectLess(stats) : 0,
@@ -88,7 +88,7 @@ public static partial class Game
         internal void PlaceBladestorm(
             (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, RetainedAreaAttack attack,
             (int X, int Y) origin, (int X, int Y) aim, bool sand, int limit, int radius, ushort sequence, double now,
-            double interval, double duration, double ruthless, bool? cryExerted, int? rallyingDamage, int moveIncreased,
+            double interval, double duration, RuthlessUse ruthless, bool? cryExerted, int? rallyingDamage, int moveIncreased,
             int blindLess, int otherWarcries = 0)
         {
             bladestorms ??= [];
@@ -149,7 +149,7 @@ public static partial class Game
                         criticalRoll: CaptureSkillCriticalRoll(Player, gem.Id), channelGeneration: null, targetId: 0,
                         repeat: 0, radiusOverride: radius, once: null, repeatDelay: 0, radiusMore: 1, sacrifice: null,
                         swingAt: null, triggeredCurrent: Current, discharge: null, strikeIndex: 0, firstContactAt: null,
-                        ruthlessMore: ruthless, priorTargets: null, scaledBlastChaos: 0, singleStrikeTarget: null,
+                        ruthlessUse: ruthless, priorTargets: null, scaledBlastChaos: 0, singleStrikeTarget: null,
                         onHit: null, scheduledSession: this, cryExerted, prepaidRawExtra: 0, baseChaos: 0, hammer: null,
                         retainedAttack: attack, rallyingDamage: rallyingDamage, extraOtherWarcries: otherWarcries);
                     if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Bladestorm hit must not yield.");

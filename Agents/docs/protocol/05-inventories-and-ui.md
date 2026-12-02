@@ -56,8 +56,8 @@ inventory object        +0x18   write 0x1421fb3d0 / read 0x1421fb650 → ctor 0x
   u8  flags             bit0 +0x148 single-item slot, bit1 +0x149 the character's own slot (13 §3), bit2 +0x14a, bit3 → raw u64 +0x158 follows,
                         bit4 → 4 × u32 BE follow (+0x1f0 block), bit5 +0x160, bit6 +0x161
   compact int n items   (0x14089f790 / 0x1421fb910), then n × (u32 id, u8 x, u8 y, item 0x1421f2b40; 13 §2-3)
-u8                      +0x28   (bool)
-u8                      +0x29   (bool)
+u8                      +0x28   (bool, unused: nothing reads it)
+u8                      +0x29   (bool, unused)
 ```
 
 `AddInventory(id, slot)` = `00C0 00 <id BE> <kind> <row> <w> <h> 00 00 00 00`. The Gateway sends ids 1..117, one per

@@ -94,6 +94,7 @@ public static partial class MapTorment
 
     static readonly Store<InstanceState, Area> Areas = new();
     static readonly Store<Player, Shown> Presented = new();
+    static readonly RuleTable<SpawnedMonster, object> PendingDerivedStats = new();
     static readonly ConcurrentDictionary<(string Area, int Level), AreaInfo?> AreaInfos = new();
 
     // The drop stats of the Touch and Grip mods that MonsterKilled pays out (MonsterVarieties-independent).
@@ -104,15 +105,6 @@ public static partial class MapTorment
         Stat.PossessedMonsterDropTemplateAnyMap, Stat.PossessedMonsterDropTemplateAnyScarab,
         Stat.MonsterDropAdditionalWisdomScrolls, Stat.MonsterDropAdditionalPortalScrolls, Stat.MonsterDropAdditionalRingsAmulets,
         Stat.MonsterDropAdditionalCurrencyItems, Stat.MonsterDropAdditionalVaalItems,
-    ];
-
-    // Map, Atlas and Idol stats this provider does not act on yet; an opening that has them says so. Wild Rogue Exiles
-    // (Exiled Will, an Idol) come with the Anarchy league's content, the scarab weights with the drops' scarab types,
-    // Refiner's Bargain's dust with Kingsmarch.
-    static readonly uint[] Unsupported =
-    [
-        Stat.MapRogueExilesPossessedPctChance, Stat.MapTormentScarabMoreLikelyPct,
-        Stat.MapPossessedMonsterEquipmentDropsConvertedToDustPctChance,
     ];
 
     // A possessed monster's own chance to drop an item of a kind (the Atlas's sextant-era map stats).
@@ -134,18 +126,20 @@ public static partial class MapTorment
 
     public static void Opening(MapOpening request)
     {
-        if (request.Opening is not { } opening || TormentCatalog.All.Count == 0) return;
+        if (request.Opening is null || TormentCatalog.All.Count == 0) return;
         request.HandledContent.Add(Content);
-        var present = Unsupported.Where(s => opening.Mods.Get(s) != 0).Select(Program.Stats.Name).ToArray();
-        if (present.Length > 0)
-            request.ContentWarnings.Add(("Torment.Parity",
-                $"area={opening.Area.Id} content=Torment: spirits enabled; not acted on: {string.Join(", ", present)}"));
     }
+
+    static bool HasExplicitTormentMod(Player player) =>
+        AreaStat(player, Stat.MapSpawnExtraTormentSpirits) > 0
+        || AreaStat(player, Stat.MapRareMonstersPossessedChancePct) > 0
+        || AreaStat(player, Stat.MapRogueExilesPossessedPctChance) > 0;
 
     /// <summary>How many spirits the area gets: the client's own league roll over the area's stats (the map's, the
     /// scarabs' <c>map_spawn_extra_torment_spirits</c> and the Atlas tree's chance), 0 where its row allows none.</summary>
     static int Count(Player player, byte level)
     {
+        if (!AllowsRandomLeagueEncounters(player)) return Math.Max(0, AreaStat(player, Stat.MapSpawnExtraTormentSpirits));
         var info = AreaInfos.GetOrAdd((player.Layout.Id, level), k =>
         {
             try { return AreaInfo.Load(GamePack.Default.TryRead, k.Area, k.Level); }
@@ -233,9 +227,12 @@ public static partial class MapTorment
 
     public static async Task Enter(Player player)
     {
-        if (TormentCatalog.All.Count == 0 || player.Layout.Walkable is null) return;
+        if (TormentCatalog.All.Count == 0
+            || (!AllowsRandomLeagueEncounters(player) && !HasExplicitTormentMod(player))
+            || player.Layout.Walkable is null) return;
         bool hasPacks = InstancePacks(player)?.Scattered.Count > 0;
-        if (!hasPacks && AreaStat(player, Stat.MapRareMonstersPossessedChancePct) <= 0 && !player.Instance.ContentState.ContainsKey(SaveKey))
+        if (!hasPacks && AreaStat(player, Stat.MapRareMonstersPossessedChancePct) <= 0
+            && AreaStat(player, Stat.MapRogueExilesPossessedPctChance) <= 0 && !player.Instance.ContentState.ContainsKey(SaveKey))
             return;
         var area = Areas.GetValue(player.Instance, _ => new());
         await area.Gate.WaitAsync();
@@ -515,23 +512,13 @@ public static partial class MapTorment
         if (grip && AreaStat(player, Stat.MapMonsterDamageTakenPlusPctWhilePossessed) is int taken and not 0)
             stats[Stat.BaseDamageTakenPlusPct] = stats.GetValueOrDefault(Stat.BaseDamageTakenPlusPct) + taken;
         var before = m.Effects;
-        uint oldLife = m.MaxLife;
         m.Mods = m.Mods with { Mods = [.. m.Mods.Mods, .. mods], Effects = m.Mods.Effects.Combine(stats) };
-        var after = m.Effects;
-        int scale = after.MaxLife(100000);
-        if (scale != before.MaxLife(100000))
-        {
-            m.MaxLife = (uint)Math.Clamp((long)oldLife * scale / Math.Max(1, before.MaxLife(100000)), 1, uint.MaxValue);
-            m.Life = (uint)Math.Clamp(Math.Ceiling(m.Life * (double)m.MaxLife / Math.Max(1, oldLife)), 1, m.MaxLife);
-        }
         if (m.Attack is { } attack)
             m.Attack = attack with
             {
                 Damage = MonsterModEffects.AddedTo(attack.Damage, stats),
                 Seconds = before.AttackSeconds(attack.Seconds, stats.GetValueOrDefault(Stat.AttackSpeedPlusPct)),
             };
-        if (after.MovementPct != before.MovementPct)
-            m.Walk.SetSpeed(m.Walk.Speed * (100.0 + after.MovementPct) / Math.Max(1, 100.0 + before.MovementPct), now);
         Show(player, area, id, m, mark =>
         {
             mark.Grip |= grip;
@@ -539,7 +526,41 @@ public static partial class MapTorment
             foreach (uint stat in DropStatIds)
                 if (stats.GetValueOrDefault(stat) is int value and not 0) mark.DropStats[stat] = mark.DropStats.GetValueOrDefault(stat) + value;
         });
+        QueueDerivedStats(player, area, id, m, before, now);
         Console.WriteLine($"[torment] {(grip ? "possessed" : "touched")} 0x{id:x} {m.Variety?.Id} ({m.Rarity}) by {spirit.Variety}");
+    }
+
+    static void QueueDerivedStats(Player player, Area area, uint id, SpawnedMonster monster, MonsterModEffects before, double appliedAt)
+    {
+        if (PendingDerivedStats.TryGetValue(monster, out _)) return;
+        PendingDerivedStats.GetValue(monster, static _ => new object());
+        var world = player.Area;
+        monster.AfterStatsRebuild((_, after) =>
+        {
+            PendingDerivedStats.Remove(monster);
+            if (monster.Dead || monster.Life == 0 || !world.Monsters.TryGetValue(id, out var current)
+                || !ReferenceEquals(monster, current)) return;
+            int oldScale = before.MaxLife(100000), newScale = after.MaxLife(100000);
+            if (oldScale != newScale)
+            {
+                uint oldMaximum = monster.MaxLife;
+                monster.MaxLife = (uint)Math.Clamp((long)oldMaximum * newScale / Math.Max(1, oldScale), 1, uint.MaxValue);
+                monster.Life = (uint)Math.Clamp(Math.Ceiling(monster.Life * (double)monster.MaxLife / Math.Max(1, oldMaximum)), 1, monster.MaxLife);
+                world.Life.Set(id, AreaLife.LifePool, monster.Life);
+            }
+            if (after.MovementPct != before.MovementPct)
+                monster.Walk.SetSpeed(monster.Walk.Speed * (100.0 + after.MovementPct)
+                    / Math.Max(1, 100.0 + before.MovementPct), ReferenceEquals(player.Area, world) ? AreaTime(player) : appliedAt);
+            if (oldScale != newScale || after[Stat.MaximumLifePctToAddAsMaximumEnergyShield] != before[Stat.MaximumLifePctToAddAsMaximumEnergyShield]
+                || after[Stat.MaximumEnergyShieldPlusPct] != before[Stat.MaximumEnergyShieldPlusPct])
+            {
+                long baseLife = monster.Variety is { } variety ? Monsters.BaseLife(variety, monster.Level) ?? (long)monster.MaxLife : monster.MaxLife;
+                uint maximum = ComputeMonsterMaxEnergyShield(monster.Variety, monster.Level, baseLife, monster.MaxLife, after);
+                SyncMonsterMaxEnergyShieldLocked(world, id, monster, maximum);
+            }
+            if (ReferenceEquals(player.Area, world) && (oldScale != newScale || after.MovementPct != before.MovementPct
+                || after.ActorScalePct != before.ActorScalePct)) Show(player, area, id, monster, static _ => { });
+        });
     }
 
     /// <summary>A touched or possessed monster's record for the clients (its mods, the stats they
@@ -633,7 +654,9 @@ public static partial class MapTorment
     public static void Kill(KillContext kill)
     {
         uint id = kill.Monster.ObjectId;
-        if (id == 0 || kill.Player.Instance is null || !Areas.TryGetValue(kill.Player.Instance, out var area)) return;
+        if (id == 0 || kill.Player.Instance is null) return;
+        Game.QueueMartyrExplosionLocked(kill.Player, id, kill.Monster, kill.At);
+        if (!Areas.TryGetValue(kill.Player.Instance, out var area)) return;
         Mark? mark;
         bool spirit;
         lock (area.Marks)
@@ -705,6 +728,9 @@ public static partial class MapTorment
                         if (AreaStat(killer, stat) is int chance and > 0 && random.Next(100) < chance)
                             if ((kind == "unique" ? Unique(killer, level, random) : kind == "map" ? drops.Map(level, MonsterRarity.Unique, Math.Max(1, tier), random, 0, 1, 0, 0, corruptEightMods)
                                 : Game.MapScarab(drops, random, level, Game.MapModsOf(player))) is { } extra) items.Add(extra);
+                    int dustChance = AreaStat(killer, Stat.MapPossessedMonsterEquipmentDropsConvertedToDustPctChance);
+                    if (dustChance > 0)
+                        VillageResourceHooks.ConvertPossessedDrops(killer, items, dustChance, random);
                     await Release(killer, area, mark, payout.At);
                 }
             }

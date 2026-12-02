@@ -54,23 +54,35 @@ public static partial class Game
             }
         }
         var request = player.LockstepSkill;
-        if (request.Target is { } target)
+        var target = request.Target;
+        var skill = request.Skill;
+        var flags = request.Flags;
+        var aim = request.Aim;
+        if (target is { } objectTarget)
         {
             _ = AreaFrames.Start(async () =>
             {
-                try { await OnUseObject(player, new(target, request.Skill, sequence, request.Flags), at); }
+                using var skillStats = new PlayerStatScope(player);
+                try { await OnUseObject(player, new(objectTarget, skill, sequence, flags), at); }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
                 finally { ReleaseIfRejected(); }
             });
             return;
         }
-        if (LockstepGroundMelee(player, request.Skill, request.Flags))
+        if (LockstepGroundAttack(player, skill, flags))
         {
-            _ = StartLockstepGroundMelee(player, request.Aim, request.Skill, sequence, request.Flags);
+            _ = RunGroundAttack();
             return;
+            async Task RunGroundAttack()
+            {
+                using var skillStats = new PlayerStatScope(player);
+                try { await StartLockstepGroundAttack(player, aim, skill, sequence, flags); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+                finally { ReleaseIfRejected(); }
+            }
         }
-        byte[] use = new LoginWriter().U16(InstanceProtocol.UseSkillAtLocationId).U32((uint)request.Aim.X).U32((uint)request.Aim.Y)
-            .U16(request.Skill).U16(sequence).U16(request.Flags).ToArray();
+        byte[] use = new LoginWriter().U16(InstanceProtocol.UseSkillAtLocationId).U32((uint)aim.X).U32((uint)aim.Y)
+            .U16(skill).U16(sequence).U16(flags).ToArray();
         _ = AreaFrames.Start(async () =>
         {
             try
@@ -82,11 +94,28 @@ public static partial class Game
         });
     }
 
+    static void RecordLockstepTrail(Player player, double frameStart)
+    {
+        if (player.Connection.LockstepTrailTeleportCount != player.Walk.TeleportCount)
+        {
+            player.Connection.LockstepTrail.Clear();
+            player.Connection.LockstepTrailTeleportCount = player.Walk.TeleportCount;
+        }
+        player.Connection.LockstepTrail.Enqueue((frameStart, player.Walk.Position(frameStart)));
+        if (player.Connection.LockstepTrail.Count > 150) player.Connection.LockstepTrail.Dequeue();
+    }
+
     // Differs from GGG: its server steps by frames and so can know the frame the client was on; a lockstep request carries
     // no frame here, so this estimates it. The client runs a round trip and about two frames behind the server (160 to
     // 220 ms at 100 ms, 66 to 100 ms on loopback), and its offsets are from the cell it had then. Called under conn.Monsters.
     public static (int X, int Y) LockstepClientCell(Player player, double now)
     {
+        if (player.Connection.LockstepTrailTeleportCount != player.Walk.TeleportCount)
+        {
+            player.Connection.LockstepTrail.Clear();
+            player.Connection.LockstepTrailTeleportCount = player.Walk.TeleportCount;
+            return player.Walk.Position(now);
+        }
         double lowest = player.Connection.LockstepLatency.Lowest;
         double when = now - ((double.IsNaN(lowest) ? 0 : lowest / 1000) + 2d * FrameMs / 1000);
         (int X, int Y)? cell = null;

@@ -19,20 +19,16 @@ public static partial class Game
         }
         var state = EffigyAuras.GetOrCreateValue(effigy);
         var at = effigy.Monster.Walk.Position(now);
-        int penalty = GolemStat(effigy.Player, Stat.CursePillarCurseEffectPlusPctFinal);
-        if (penalty == 0) penalty = GolemStat(effigy.Own, Stat.CursePillarCurseEffectPlusPctFinal);
-        double multiplier = Math.Max(0, 1 + penalty / 100d);
         foreach (var row in GemSkillEffects(player))
         {
-            string? effect = SkillsFor(player).EffectId(row.Effect);
-            if (effect is null || !CurseCatalog.Hex(effect)) continue;
+            if (CurseCatalog.HexFamily(SkillsFor(player).EffectId(row.Effect)) is not { } effect) continue;
             var hex = SupportedSkill(player, row.Id);
             if (!hex.RequirementsMet || hex.Host != grant.Host || hex.SourceGem is null) continue;
             int radius = CurseRadius(player, row.Id, true, hex, effigy.Player);
             foreach (var (_, monster) in player.Area.MonstersNear(at, radius))
                 if (Dist(at, monster.Walk.Position(now)) <= radius
                     && ApplyCurseDataLocked(player, monster, row.Id, effect, hex.Stats, now, true, effigy.Player,
-                        effectMultiplier: multiplier, casterId: effigy.Id, additionalCapacity: EffigyAdditionalHexes))
+                        casterId: effigy.Id, additionalCapacity: EffigyAdditionalHexes))
                     state.Current.Add((monster, effect));
         }
         foreach (var (monster, effect) in state.Covered)

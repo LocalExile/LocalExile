@@ -39,6 +39,7 @@ public sealed class PlayerWalk
     private (int X, int Y) _rest;
     private double _restSince;
     private (int X, int Y) _target;
+    private (int X, int Y) _facing = (0, -1);
     private int _maxRange, _tolerance = -1;
     // The current order's precision (MoveTo +0x528): the projectile grid value its line to the target needs; 1 again once
     // a search above 1 found nothing (0x141e82010), for the rest of the order.
@@ -51,6 +52,9 @@ public sealed class PlayerWalk
     // which it holds; a walk set up before then, in the stop's own frame, does not take it (Walk).
     private (double Seconds, double From) _kept;
     private (double At, double Moving, int Teleports)? _travel;
+    private (double At, double Cells) _distance;
+
+    public bool TrackDistance { get; init; }
 
     // Joined: the next segment goes on along the same piece of the path (steps already due, split off by InFrame), so
     // this one's last cell is no waypoint (EndsPiece).
@@ -132,18 +136,29 @@ public sealed class PlayerWalk
     /// entered, in order, as <see cref="Position"/> reports them. A hold delays them.</summary>
     public List<(double At, (int X, int Y) Cell)> Steps(double from, double to)
     {
-        var steps = new List<(double, (int, int))>();
-        foreach (var s in _segments)
+        var steps = new List<(double At, (int X, int Y) Cell)>();
+        Steps(from, to, steps);
+        return steps;
+    }
+
+    /// <summary>Zero-allocation overload of <see cref="Steps(double, double)"/>: clears <paramref name="output"/> and
+    /// appends due steps in (<paramref name="from"/>, <paramref name="to"/>].</summary>
+    public void Steps(double from, double to, List<(double At, (int X, int Y) Cell)> output)
+    {
+        output.Clear();
+        var segments = _segments;
+        if (segments.Count == 0 || segments[^1].End <= from) return;
+        for (int i = 0; i < segments.Count; i++)
         {
+            var s = segments[i];
             if (s.End <= from) continue;
             for (int k = 1; k <= s.Cells.Length; k++)
             {
                 double at = s.T0 + k * (double)s.Step;
-                if (at > to) return steps;
-                if (at > from) steps.Add((at, s.Cells[k - 1]));
+                if (at > to) return;
+                if (at > from) output.Add((at, s.Cells[k - 1]));
             }
         }
-        return steps;
     }
 
     /// <summary>Ends the walk before its step at <paramref name="at"/> (a time from <see cref="Steps"/>): the client found
@@ -151,13 +166,15 @@ public sealed class PlayerWalk
     /// 0x141e82310). The steps before stay, so a position asked for an earlier time is still the walked cell.</summary>
     public void StopAt(double at)
     {
-        var here = At(at - 1e-9, out _);
+        double before = at - 1e-9;
+        var here = At(before, out _);
+        _facing = PathFacing(before);
         var kept = new List<Segment>();
         foreach (var s in _segments)
         {
-            if (s.End < at - 1e-9) { kept.Add(s); continue; }
-            int k = (int)Math.Round((at - s.T0) / s.Step);
-            if (k > 1) kept.Add(s with { Cells = s.Cells[..(k - 1)] });
+            if (before >= s.End) { kept.Add(s); continue; }
+            int done = Math.Min(s.Cells.Length, (int)Math.Max(0, (before - s.T0) / s.Step));
+            if (done > 0) kept.Add(done == s.Cells.Length ? s : s with { Cells = s.Cells[..done] });
             break;
         }
         _rest = here;
@@ -192,6 +209,7 @@ public sealed class PlayerWalk
     {
         bool atWaypoint = false;
         if (from is { } tick && WaypointIn(tick, until) is { } waypoint) (until, atWaypoint) = (waypoint, true);
+        _facing = PathFacing(until);
         var kept = new List<Segment>();
         double last = _segments.Count > 0 ? _segments[0].T0 : until;
         bool beyond = false;
@@ -296,7 +314,7 @@ public sealed class PlayerWalk
         var end = _segments[last].Cells[^1];
         if (end == here) return;
         float step = StepTime(here, end);
-        double start = now < left.T0 ? left.T0 : now - fraction * step;
+        double start = now < left.T0 ? left.T0 : left.Joined ? now : now - fraction * step;
         var walk = new List<Segment>(_segments.Count - last) { new(here, ClientPathfinder.LineRest(here, end), start, step) };
         for (int j = last + 1; j < _segments.Count; j++)
         {
@@ -316,6 +334,26 @@ public sealed class PlayerWalk
     /// <summary>The walker's cell at <paramref name="now"/> (seconds, any monotonic clock).</summary>
     public (int X, int Y) Position(double now) => At(Frame(now), out _);
 
+    /// <summary>Facing of the path piece at this cell, or the last known facing when standing.</summary>
+    public (int X, int Y) Facing(double now) => PathFacing(Frame(now));
+
+    public void Face((int X, int Y) from, (int X, int Y) target)
+    {
+        if (from != target) _facing = (target.X - from.X, target.Y - from.Y);
+    }
+
+    (int X, int Y) PathFacing(double now)
+    {
+        for (int i = _segments.Count - 1; i >= 0; i--)
+        {
+            var segment = _segments[i];
+            if (now < segment.T0 || segment.Cells.Length == 0) continue;
+            var end = segment.Cells[^1];
+            if (end != segment.From) return (end.X - segment.From.X, end.Y - segment.From.Y);
+        }
+        return _facing;
+    }
+
     /// <summary>Where the current walk has the walker <paramref name="seconds"/> after <paramref name="now"/>: a cell
     /// ahead on its path. <see cref="Position"/> cannot answer that on frames: a time past the current frame reads as the
     /// frame's start (the walker has not stepped there yet).</summary>
@@ -331,9 +369,10 @@ public sealed class PlayerWalk
     public sealed class Snapshot
     {
         readonly List<Segment> _segments;
-        readonly (int X, int Y) _rest, _target;
+        readonly (int X, int Y) _rest, _target, _facing;
         readonly double _restSince;
         readonly (double At, double Moving, int Teleports)? _travel;
+        readonly (double At, double Cells) _distance;
         readonly (double, double) _kept;
         readonly int _maxRange, _tolerance, _precision;
         readonly bool _reached, _goalReached, _walksThrough, _chargesThrough, _slides;
@@ -341,6 +380,8 @@ public sealed class PlayerWalk
         internal Snapshot(PlayerWalk w)
         {
             _travel = w._travel;
+            _distance = w._distance;
+            _facing = w._facing;
             (_segments, _rest, _target, _restSince, _kept, _maxRange, _tolerance, _precision, _reached, _goalReached, _walksThrough, _chargesThrough, _slides) =
                 (w._segments, w._rest, w._target, w._restSince, w._kept, w._maxRange, w._tolerance, w._precision, w.Reached, w._goalReached, w.WalksThrough, w.ChargesThrough, w.Slides);
         }
@@ -351,6 +392,8 @@ public sealed class PlayerWalk
                 (_segments, _rest, _target, _restSince, _kept, _maxRange, _tolerance, _precision);
             (w.Reached, w._goalReached, w.WalksThrough, w.ChargesThrough, w.Slides) = (_reached, _goalReached, _walksThrough, _chargesThrough, _slides);
             w._travel = _travel;
+            w._distance = _distance;
+            w._facing = _facing;
         }
     }
 
@@ -395,14 +438,19 @@ public sealed class PlayerWalk
     /// correction of where the server thinks the walker is, not a displacement. No walk in progress.</summary>
     public void Place(int x, int y, double now) => Put(x, y, now, displaced: false);
 
+    /// <summary>Monotonic counter incremented whenever <see cref="Teleport"/> actually moves the walker to a different cell.</summary>
+    public int TeleportCount { get; private set; }
+
     void Put(int x, int y, double now, bool displaced)
     {
+        if (displaced && At(now, out _) != (x, y)) TeleportCount++;
         if (displaced && _travel is not null)
         {
             SettleTravel(now);
             if (_travel is { } travel && At(now, out _) != (x, y))
                 _travel = (travel.At, travel.Moving, travel.Teleports + 1);
         }
+        else SettleDistance(now);
         Slides = false;
         _segments = EmptySegments;
         _rest = (x, y);
@@ -462,6 +510,38 @@ public sealed class PlayerWalk
     {
         if (_travel is { } travel && now > travel.At)
             _travel = (now, travel.Moving + MovingSeconds(travel.At, now), travel.Teleports);
+        SettleDistance(now);
+    }
+
+    /// <summary>Distance along the walked cells, excluding teleports and corrections.</summary>
+    public double TravelledCells(double now) => TrackDistance
+        ? _distance.Cells + PathDistance(_distance.At, Frame(now)) : 0;
+
+    private void SettleDistance(double now)
+    {
+        _facing = PathFacing(now);
+        if (!TrackDistance || now <= _distance.At) return;
+        _distance = (now, _distance.Cells + PathDistance(_distance.At, now));
+    }
+
+    private double PathDistance(double from, double until)
+    {
+        if (until <= from) return 0;
+        double cells = 0;
+        foreach (var segment in _segments)
+        {
+            if (segment.End <= from) continue;
+            if (segment.T0 >= until) break;
+            int first = from <= segment.T0 ? 0 : (int)((from - segment.T0) / segment.Step);
+            int last = until >= segment.End ? segment.Cells.Length : (int)((until - segment.T0) / segment.Step);
+            if (first >= last) continue;
+            var a = first == 0 ? segment.From : segment.Cells[first - 1];
+            var b = segment.Cells[last - 1];
+            int x = Math.Abs(b.X - a.X), y = Math.Abs(b.Y - a.Y);
+            // Each piece is a Bresenham line, with one or two axes advancing at each step.
+            cells += Math.Max(x, y) + (Math.Sqrt(2) - 1) * Math.Min(x, y);
+        }
+        return cells;
     }
 
     /// <summary>Where the current walk ends.</summary>
@@ -650,6 +730,7 @@ public sealed class PlayerWalk
     /// time, not at the walking speed.</summary>
     public void Slide(int x, int y, double seconds, double now)
     {
+        now = Frame(now);
         var here = At(now, out _);
         var cells = ClientPathfinder.LineRest(here, (x, y));
         if (cells.Length == 0 || seconds <= 0)
@@ -728,17 +809,20 @@ public sealed class PlayerWalk
             }
         }
         if (due == 0) return walk;
+        float minGap = Math.Max(float.Epsilon, (float)(Math.BitIncrement(now) - now));
+        while (now + (double)minGap <= now) minGap = MathF.BitIncrement(minGap);
         float gap;
         if (FrameOf?.Invoke(now) is { } frame)
         {
             if (frame.End <= now) return walk;
             gap = (float)((Math.Min(next, frame.End) - now) / (due + 1));
+            if (!(gap > 0f) || now + (double)gap <= now) gap = minGap;
         }
         else
         {
             // With no known client frame, retain the continuous clock. Due steps belong just after the order, so its
             // origin stays put and the collision pass sees every step. Use clock precision, not an invented tick delay.
-            gap = Math.Max(float.Epsilon, (float)(Math.BitIncrement(now) - now));
+            gap = minGap;
         }
         var placed = new List<Segment>();
         int before = 0;

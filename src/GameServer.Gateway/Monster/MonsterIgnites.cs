@@ -32,6 +32,7 @@ public sealed class MonsterIgnites
         // hit counts as non-critical for ailments, so the two together stop hits applying ailments at all.
         bool OnlyFromCrit = false)
     {
+        public int AggravateOlderThanMs { get; init; }
         public static readonly Settings None = new(0, 0, 0, 0, 0, 0);
 
         /// <summary>Whether a hit of <paramref name="hit"/> (rolled, before mitigation) can ignite: its fire damage, or any
@@ -39,7 +40,10 @@ public sealed class MonsterIgnites
         public bool CanIgnite(DamagePacket hit)
         {
             if (!AllDamage)
-                return (!FireCannotIgnite && hit[DamageType.Fire].Max > 0) || (ColdCanIgnite && hit[DamageType.Cold].Max > 0);
+                return (!FireCannotIgnite && hit[DamageType.Fire].Max > 0)
+                    || (ColdCanIgnite && hit[DamageType.Cold].Max > 0)
+                    || (PhysicalCanIgnite && hit[DamageType.Physical].Max > 0)
+                    || (ChaosCanIgnite && hit[DamageType.Chaos].Max > 0);
             foreach (var type in DamageTypes.ConversionOrder)
                 if ((type != DamageType.Fire || !FireCannotIgnite) && hit[type].Max > 0) return true;
             return false;
@@ -47,7 +51,12 @@ public sealed class MonsterIgnites
 
         public bool FireCannotIgnite { get; init; }
         public bool ColdCanIgnite { get; init; }
+        public bool PhysicalCanIgnite { get; init; }
+        public bool ChaosCanIgnite { get; init; }
+        public bool PreventsWitherExpiry { get; init; }
+        public bool CriticalNeedsIgniteChance { get; init; }
         public DamageRanges? ChilledTarget { get; init; }
+        public KillLootSupport Loot { get; init; }
         public DamageRanges Ranges => new(Min, Max, CriticalMin, CriticalMax);
 
         public Settings WithRanges(DamageRanges range) => this with
@@ -95,6 +104,9 @@ public sealed class MonsterIgnites
             {
                 FireCannotIgnite = get(Stat.UniqueFireDamageShocks) != 0,
                 ColdCanIgnite = get(Stat.UniqueColdDamageIgnites) != 0,
+                PhysicalCanIgnite = get(Stat.BasePhysicalDamageCanIgnite) != 0,
+                ChaosCanIgnite = get(Stat.ChaosDamageCanIgniteChillAndShock) != 0 || get(Stat.BaseChaosDamageCanIgnite) != 0,
+                CriticalNeedsIgniteChance = get(Stat.CriticalStrikesDoNotAlwaysIgnite) != 0,
             };
         }
     }
@@ -119,8 +131,12 @@ public sealed class MonsterIgnites
     // Spread: its proliferation radius in cells (0: it does not spread). Proliferated: the copy another monster's
     // spreading ignite puts on this one, set again every AI tick (<see cref="Proliferated"/>).
     readonly record struct Ignite(double From, double Until, double DamagePerSecond, bool Aggravated = false, int Spread = 0,
-        bool Proliferated = false, int DamageTakenPct = 0, ulong? Source = null, int ConcurrentLimit = 1);
+        bool Proliferated = false, int DamageTakenPct = 0, ulong? Source = null, int ConcurrentLimit = 1, long Id = 0,
+        KillLootSupport Loot = default, Player? SpreadOwner = null);
+    public readonly record struct SpreadingIgnite(double DamagePerSecond, double Until, int Radius, KillLootSupport Loot,
+        int DamageTakenPct, Player? Owner);
     readonly List<Ignite> active = [];
+    long nextId;
     // The spreading ignites it had when it died: a corpse goes on spreading them until they end (wiki Ignite
     // Proliferation Support: the aura continues through death on intact corpses). They deal no damage.
     List<Ignite> corpse = [];
@@ -129,13 +145,58 @@ public sealed class MonsterIgnites
     /// <summary>When an ignite was last applied (Controlled Blaze's "Enemy Ignited Recently" window).</summary>
     public double LastApplied { get; private set; }
 
+    /// <summary>Monotonic id of the latest applied instance (0 when none has been applied).</summary>
+    public long LatestAppliedId => nextId;
+
     /// <summary>How many of the strongest deal damage at once: 1, or Crimson Dance's 8 for bleeds.</summary>
     public int Stacks { get; set; } = 1;
 
-    /// <summary>Aggravates every bleed on the monster for its remaining duration (wiki Bleeding).</summary>
-    public void Aggravate()
+    /// <summary>Whether any active instance was applied at or before <paramref name="maxId"/> (or any active instance when null).</summary>
+    public bool HasActiveUpTo(long? maxId)
     {
-        for (int i = 0; i < active.Count; i++) active[i] = active[i] with { Aggravated = true };
+        if (active.Count == 0) return false;
+        if (maxId is not long limit) return true;
+        foreach (var ignite in active)
+            if (ignite.Id <= limit) return true;
+        return false;
+    }
+
+    /// <summary>Aggravates every bleed on the monster for its remaining duration (wiki Bleeding).</summary>
+    public void Aggravate() => Aggravate(null);
+
+    /// <summary>Aggravates active bleeds applied at or before <paramref name="maxId"/> (or all active bleeds when null).</summary>
+    public void Aggravate(long? maxId)
+    {
+        for (int i = 0; i < active.Count; i++)
+            if (maxId is not long limit || active[i].Id <= limit)
+                active[i] = active[i] with { Aggravated = true };
+    }
+
+    /// <summary>Whether any active bleed at <paramref name="now"/> is at least <paramref name="minAgeSeconds"/> old.</summary>
+    public bool HasActiveOlderThan(double now, double minAgeSeconds)
+    {
+        if (minAgeSeconds <= 0) return false;
+        foreach (var ignite in active)
+            if (ignite.From <= now && now < ignite.Until && now - ignite.From >= minAgeSeconds)
+                return true;
+        return false;
+    }
+
+    /// <summary>Aggravates active bleeds whose elapsed age at <paramref name="now"/> is at least <paramref name="minAgeSeconds"/>.</summary>
+    public int AggravateOlderThan(double now, double minAgeSeconds)
+    {
+        if (minAgeSeconds <= 0) return 0;
+        int count = 0;
+        for (int i = 0; i < active.Count; i++)
+        {
+            var ignite = active[i];
+            if (ignite.From <= now && now < ignite.Until && !ignite.Aggravated && now - ignite.From >= minAgeSeconds)
+            {
+                active[i] = ignite with { Aggravated = true };
+                count++;
+            }
+        }
+        return count;
     }
 
     /// <summary>Refreshes every live ignite's remaining duration to its full duration from <paramref name="now"/>
@@ -155,26 +216,62 @@ public sealed class MonsterIgnites
         return refreshed;
     }
 
-    // The damage per second of the live instances: the Stacks strongest, plus aggravatedExtra × the strongest aggravated
-    // one (an aggravated bleed's "as though moving" part, which does not stack with the moving bonus).
-    double Dealing(List<Ignite> live, double aggravatedExtra)
+    // The damage per second of the live instances: the Stacks strongest by effective DPS, where an aggravated bleed
+    // scales by (1 + aggravatedExtra) and competes as one instance rather than adding on top of a stronger unaggravated one.
+    double Dealing(List<Ignite> live, double aggravatedExtra, out Player? spreadOwner)
     {
+        spreadOwner = null;
+        if (live.Count == 0) return 0;
         int limit = Math.Max(1, Stacks);
         if (hasConcurrentIgnites)
             foreach (var ignite in live) limit = Math.Max(limit, ignite.ConcurrentLimit);
-        return live.Select(i => i.DamagePerSecond).OrderDescending().Take(limit).Sum()
-            + aggravatedExtra * live.Where(i => i.Aggravated).Select(i => i.DamagePerSecond).DefaultIfEmpty().Max();
+        double extra = Math.Max(0, aggravatedExtra);
+        double Effective(Ignite i) => i.Aggravated && extra > 0 ? i.DamagePerSecond * (1 + extra) : i.DamagePerSecond;
+        if (limit == 1)
+        {
+            double strongest = 0;
+            foreach (var ignite in live)
+            {
+                double dps = Effective(ignite);
+                if (dps <= strongest) continue;
+                strongest = dps;
+                spreadOwner = ignite.Proliferated ? ignite.SpreadOwner : null;
+            }
+            return strongest;
+        }
+        double total = 0;
+        foreach (var ignite in live.OrderByDescending(Effective).Take(limit))
+        {
+            if (total == 0 && ignite.Proliferated) spreadOwner = ignite.SpreadOwner;
+            total += Effective(ignite);
+        }
+        return total;
     }
 
     bool hasConcurrentIgnites;
     double last, carry;
     int accrued;
 
+    public double AccruedThrough => last;
+    public DegenLootSource? DamageLoot { get; private set; }
+    public double DamageLootAt { get; private set; }
+    public Player? DamageSpreadOwner { get; private set; }
+
+    public DegenLootSource? EarliestLootAt(double now)
+    {
+        DegenLootSource? earliest = null;
+        foreach (var effect in active)
+            earliest = DegenLootSource.Include(earliest, effect.From, effect.Until, now, effect.Loot);
+        return earliest;
+    }
+
     /// <summary>Settle damage before an effect changes, retaining it for the normal damage-commit tick.</summary>
     public void Accrue(double until, double factor, double aggravatedExtra = 0) =>
         accrued = Advance(until, factor, aggravatedExtra);
 
     double expiryRate = 1;
+    public double ExpiryRate => expiryRate;
+
     public void SetExpiryRate(double now, double rate)
     {
         rate = Math.Max(.25, rate);
@@ -199,6 +296,7 @@ public sealed class MonsterIgnites
     {
         if (ReferenceEquals(this, target)) return;
         target.active.AddRange(active);
+        target.nextId = Math.Max(target.nextId, nextId);
         target.last = last;
         target.carry = carry;
         target.expiryRate = expiryRate;
@@ -220,6 +318,7 @@ public sealed class MonsterIgnites
     }
 
     public bool Burning => active.Count > 0;
+    public bool BurningAt(double now) => active.Any(ignite => ignite.From <= now && now < ignite.Until);
 
     /// <summary>Nothing burns and no buff is shown.</summary>
     public bool Idle => active.Count == 0 && Buff is null && accrued == 0;
@@ -247,7 +346,15 @@ public sealed class MonsterIgnites
 
     /// <summary>The strongest ignite's damage per second at <paramref name="now"/> (0 when none burns; the
     /// <see cref="Stacks"/> strongest together).</summary>
-    public double PerSecond(double now) => Dealing(active.Where(i => i.From <= now && now < i.Until).ToList(), 0);
+    public double PerSecond(double now) => Dealing(active.Where(i => i.From <= now && now < i.Until).ToList(), 0, out _);
+
+    public double StrongestDamagePerSecond(double now)
+    {
+        double strongest = 0;
+        foreach (var ignite in active)
+            if (ignite.From <= now && now < ignite.Until) strongest = Math.Max(strongest, ignite.DamagePerSecond);
+        return strongest;
+    }
 
     /// <summary>A hit that dealt fire damage tries to ignite. Critical hits always do; otherwise the chance rolls, then the
     /// target's avoidance. The damage per second is an independent roll in the context's range, as the incoming
@@ -262,16 +369,22 @@ public sealed class MonsterIgnites
         int damageTakenPct) => TryApply(settings, critical, now, avoid, immune, random, damageTakenPct, out _);
 
     public bool TryApply(Settings settings, bool critical, double now, int avoid, bool immune, Random random,
-        int damageTakenPct, out double perSecond)
+        int damageTakenPct, out double perSecond) =>
+        TryApply(settings, critical, now, avoid, immune, random, damageTakenPct, out perSecond, null);
+
+    public bool TryApply(Settings settings, bool critical, double now, int avoid, bool immune, Random random,
+        int damageTakenPct, out double perSecond, Player? spreadOwner)
     {
         perSecond = 0;
         if (settings.NeverFromCrit) critical = false;
         if (settings.OnlyFromCrit && !critical) return false;
-        if (immune || settings.Seconds <= 0 || !critical && !RandomRolls.Chance(settings.Chance, 100, random)
+        if (immune || settings.Seconds <= 0
+            || (!critical || settings.CriticalNeedsIgniteChance) && !RandomRolls.Chance(settings.Chance, 100, random)
             || avoid > 0 && RandomRolls.Chance(avoid, 100, random)) return false;
         var (min, max) = critical ? (settings.CriticalMin, settings.CriticalMax) : (settings.Min, settings.Max);
         perSecond = min + (Math.Max(min, max) - min) * random.NextDouble();
-        return Add(now, perSecond, settings.Seconds, settings.Aggravated, settings.Spread, damageTakenPct, settings.Stacks);
+        return Add(now, perSecond, settings.Seconds, settings.Aggravated, settings.Spread, damageTakenPct,
+            settings.Stacks, settings.Loot, spreadOwner);
     }
 
     /// <summary>An ignite already worked out (its chance rolled, its damage and duration final). True when added.</summary>
@@ -288,14 +401,19 @@ public sealed class MonsterIgnites
     public bool Add(double now, double perSecond, double seconds, bool aggravated, int spread, int damageTakenPct) =>
         Add(now, perSecond, seconds, aggravated, spread, damageTakenPct, 1);
 
-    bool Add(double now, double perSecond, double seconds, bool aggravated, int spread, int damageTakenPct, int concurrentLimit)
+    public bool Add(double now, double perSecond, double seconds, KillLootSupport loot) =>
+        Add(now, perSecond, seconds, false, 0, 0, 1, loot);
+
+    bool Add(double now, double perSecond, double seconds, bool aggravated, int spread, int damageTakenPct, int concurrentLimit,
+        KillLootSupport loot = default, Player? spreadOwner = null)
     {
         if (!(perSecond > 0) || !(seconds > 0)) return false;
         if (active.Count == 0) { last = now; carry = 0; }
         int radius = Math.Max(0, spread);
         if (radius > 0) Interlocked.Increment(ref spreadsAdded);
         active.Add(new(now, now + seconds / expiryRate, perSecond, aggravated, radius,
-            DamageTakenPct: Math.Max(0, damageTakenPct), ConcurrentLimit: concurrentLimit));
+            DamageTakenPct: Math.Max(0, damageTakenPct), ConcurrentLimit: concurrentLimit, Id: ++nextId, Loot: loot,
+            SpreadOwner: radius > 0 ? spreadOwner : null));
         hasConcurrentIgnites |= concurrentLimit > 1;
         LastApplied = now;
         return true;
@@ -318,7 +436,7 @@ public sealed class MonsterIgnites
             active[index] = current with { Until = now };
         }
         if (active.Count == 0) { last = now; carry = 0; }
-        active.Add(new(now, end, perSecond, Source: source));
+        active.Add(new(now, end, perSecond, Source: source, Id: ++nextId));
     }
 
     /// <summary>The whole damage the strongest ignites deal (<see cref="Dealing"/>) from the last advance to
@@ -329,7 +447,10 @@ public sealed class MonsterIgnites
 
     /// <summary>The same advance, also reporting the end of the last cut where the active set dealt positive damage:
     /// not the frame time, and null when no positive mitigated subinterval existed.</summary>
-    public int Advance(double until, double factor, double aggravatedExtra, out double? lastDamageAt)
+    public int Advance(double until, double factor, double aggravatedExtra, out double? lastDamageAt) =>
+        Advance(until, factor, aggravatedExtra, out lastDamageAt, double.PositiveInfinity);
+
+    public int Advance(double until, double factor, double aggravatedExtra, out double? lastDamageAt, double damageToKill)
     {
         lastDamageAt = null;
         int pending = accrued;
@@ -342,9 +463,18 @@ public sealed class MonsterIgnites
         {
             double mid = (cuts[k - 1] + cuts[k]) / 2;
             double seconds = cuts[k] - cuts[k - 1];
-            double mitigated = Dealing(active.Where(i => i.From <= mid && mid < i.Until).ToList(), aggravatedExtra)
-                * Math.Max(0, factor);
-            if (mitigated > 0 && seconds > 0) lastDamageAt = cuts[k];
+            var live = active.Where(i => i.From <= mid && mid < i.Until).ToList();
+            double mitigated = Dealing(live, aggravatedExtra, out var spreadOwner) * Math.Max(0, factor);
+            if (mitigated > 0 && seconds > 0)
+            {
+                lastDamageAt = cuts[k];
+                if (pending + damage < damageToKill)
+                {
+                    DamageLoot = EarliestLootAt(mid);
+                    DamageSpreadOwner = spreadOwner;
+                    DamageLootAt = cuts[k - 1] + Math.Min(seconds, (damageToKill - pending - damage) / mitigated);
+                }
+            }
             damage += mitigated * seconds;
         }
         last = until;
@@ -367,6 +497,7 @@ public sealed class MonsterIgnites
         active.Clear();
         carry = 0;
         accrued = 0;
+        DamageSpreadOwner = null;
     }
 
     /// <summary>Drops a corpse's retained spreading ignites (shattered or consumed: nothing left to spread from).</summary>
@@ -378,30 +509,46 @@ public sealed class MonsterIgnites
 
     /// <summary>Its own live ignites that spread (a corpse's included): each an aura of its own radius in cells.</summary>
     public IEnumerable<(double DamagePerSecond, double Until, int Radius)> Spreads(double now) =>
-        (active.Count > 0 ? active : corpse).Where(i => i.Spread > 0 && !i.Proliferated && i.From <= now && now < i.Until)
-            .Select(i => (i.DamagePerSecond, i.Until, i.Spread));
+        LootSpreads(now).Select(i => (i.DamagePerSecond, i.Until, i.Radius));
 
     /// <summary>The widest radius of its own ignites (0: none spreads), for the log.</summary>
     public int SpreadRadius => active.Where(i => !i.Proliferated).Select(i => i.Spread).DefaultIfEmpty().Max();
+
+    public IEnumerable<(double DamagePerSecond, double Until, int Radius, KillLootSupport Loot)> LootSpreads(double now) =>
+        SpreadingIgnites(now).Select(i => (i.DamagePerSecond, i.Until, i.Radius, i.Loot));
+
+    public IEnumerable<SpreadingIgnite> SpreadingIgnites(double now)
+    {
+        foreach (var i in active.Count > 0 ? active : corpse)
+            if (i.Spread > 0 && !i.Proliferated && i.From <= now && now < i.Until)
+                yield return new(i.DamagePerSecond, i.Until, i.Spread, i.Loot, i.DamageTakenPct, i.SpreadOwner);
+    }
 
     /// <summary>Ignite proliferation (wiki Elemental proliferation): the strongest spreading ignite that reaches this
     /// monster burns it at the same damage per second until that one ends, like an aura, competing with its own ignites
     /// (only the strongest deals damage). The copy does not spread and is not a new ignite (LastApplied stays). Null takes
     /// it off: the old copy ends at <paramref name="now"/>, so the next advance still counts it up to then. True when a
     /// new copy started.</summary>
-    public bool Proliferated((double DamagePerSecond, double Until)? source, double now)
+    public bool Proliferated((double DamagePerSecond, double Until)? source, double now) => Proliferated(source, now, default);
+
+    public bool Proliferated((double DamagePerSecond, double Until)? source, double now, KillLootSupport loot)
+        => ApplySpread(source is { } s ? new SpreadingIgnite(s.DamagePerSecond, s.Until, 0, loot, 0, null) : null, now);
+
+    public bool ApplySpread(SpreadingIgnite? source, double now)
     {
         int at = active.FindIndex(i => i.Proliferated && i.Until > now);
         if (at >= 0)
         {
             var current = active[at];
-            if (source is { } same && same.DamagePerSecond == current.DamagePerSecond && same.Until == current.Until)
+            if (source is { } same && same.DamagePerSecond == current.DamagePerSecond && same.Until == current.Until
+                && same.Loot == current.Loot && same.DamageTakenPct == current.DamageTakenPct && same.Owner == current.SpreadOwner)
                 return false;
             active[at] = current with { Until = now };
         }
         if (source is not { } s || !(s.DamagePerSecond > 0) || !(s.Until > now)) return false;
         if (active.Count == 0) { last = now; carry = 0; }
-        active.Add(new(now, s.Until, s.DamagePerSecond, Proliferated: true));
+        active.Add(new(now, s.Until, s.DamagePerSecond, Proliferated: true, Id: ++nextId, Loot: s.Loot,
+            DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner));
         return true;
     }
 

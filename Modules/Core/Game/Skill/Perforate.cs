@@ -48,7 +48,7 @@ public static partial class Game
     static void SchedulePerforateLocked(Player player,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem admitted,
         (int X, int Y) from, (int X, int Y) to, ushort sequence, int repeat, AttackHand hand, SkillCatalog.Unarmed weapon,
-        int? offCritical, SkillCriticalRoll critical, double radiusMore, double damageMore, double ruthless,
+        int? offCritical, SkillCriticalRoll critical, double radiusMore, double damageMore, RuthlessUse ruthless,
         bool exerted, bool seismicExerted, double now, int? rallyingDamage = null)
     {
         var session = ProjectilesFor(player);
@@ -68,7 +68,7 @@ public static partial class Game
 
         double more = damageMore * (sand ? 1 : PerforateBloodDamageMore(StatValue));
         var source = CaptureExertedAreaAttack(player, gem.Id, admitted, hand, weapon, offCritical, more, more, "spike",
-            exerted, (seismicExerted ? 1 : 0) + (MeleeWarcryTriggersFor(critical)?.Count ?? 0), rallyingDamage);
+            exerted, (seismicExerted ? 1 : 0) + (MeleeWarcryTriggersFor(critical)?.Count ?? 0), rallyingDamage, critical);
         HashSet<uint>? struck = sand ? [] : null;
         bool Active() => session.Active && player.PlayerLife > 0;
         long start = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now));

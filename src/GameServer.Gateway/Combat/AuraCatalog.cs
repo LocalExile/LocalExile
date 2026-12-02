@@ -24,6 +24,7 @@ public static class AuraCatalog
         public bool SelfOnly { get; init; }
         public int MoreEffectPct { get; init; }
         public bool FixedManaReservation { get; init; }
+        public bool FixedLifeReservation { get; init; }
     }
 
     // The source supplies the ground art; the received buff supplies the HUD icon and active-skill association.
@@ -84,11 +85,14 @@ public static class AuraCatalog
         ["BloodAndSand"] = FleshAndStoneBloodRow,
         ["ArcticArmour"] = 427,
         ["TempestShield"] = 112,
+        ["ManaInfusedStaff"] = 2792,
+        ["Spellslinger"] = 1527,
         ["HeraldOfAsh"] = 344,
         ["HeraldOfIce"] = 345,
         ["HeraldOfThunder"] = 346,
         ["HeraldOfPurity"] = 1173,
         ["HeraldOfAgony"] = 1177,
+        ["HeraldOfTheBreach"] = 348,
         ["SummonSkitterbots"] = 1390,
         ["TemporalRift"] = 1915,
         ["CatAspect"] = 1036,
@@ -128,6 +132,9 @@ public static class AuraCatalog
     public static string Family(string effectId) => effectId switch
     {
         "GraceHardMode" => "Grace", "DeterminationHardMode" => "Determination",
+        "PrecisionRoyale" => "Precision", "VitalityRoyale" => "Vitality", "ClarityRoyale" => "Clarity",
+        "BloodAndSandRoyale" => StanceCatalog.BloodAndSand,
+        "ElementalWeaknessRoyale" or "VulnerabilityRoyale" or "DespairRoyale" => CurseCatalog.Family(effectId),
         "AspectOfTheCat" => "CatAspect", _ => effectId,
     };
 
@@ -174,12 +181,22 @@ public static class AuraCatalog
     public static int PerAuraEffectPctFor(string effectId, IReadOnlyDictionary<uint, int> sources) =>
         PerAuraEffectStats.TryGetValue(Family(effectId), out uint key) ? sources.GetValueOrDefault(key) : 0;
 
-    /// <summary>The character stat that exempts a supported aura family from Mana reservation. The shipped rows use the
-    /// lower snake-case effect family (for example EnvyNoReservationUnique__1 carries envy_reserves_no_mana).</summary>
+    /// <summary>The reservation exemption input by effect name. Preserve the derived key for mod-defined families.</summary>
     public static uint NoManaReservationStat(string effectId)
     {
-        if (Family(effectId) == "AspectOfTheCrab") return Stat.Of("crab_aspect_reserves_no_mana");
-        string family = Family(effectId);
+        if (Program.Skills is { } skills && skills.ReservationExemptionInput(skills.EffectRow(effectId)) is uint input)
+            return input;
+        return Stat.Of(LegacyReservationName(effectId));
+    }
+
+    /// <summary>Mods can register a server-only Mana exemption under the historical family name.</summary>
+    public static uint? RegisteredManaExemption(string effectId) => Program.Stats?.RegisteredServerId(LegacyReservationName(effectId));
+
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> legacyReservationNames = new();
+
+    static string LegacyReservationName(string effectId) => legacyReservationNames.GetOrAdd(Family(effectId), static family =>
+    {
+        if (family == "AspectOfTheCrab") return "crab_aspect_reserves_no_mana";
         var stat = new System.Text.StringBuilder(family.Length + 16);
         for (int i = 0; i < family.Length; i++)
         {
@@ -187,8 +204,8 @@ public static class AuraCatalog
             if (i > 0 && char.IsUpper(c)) stat.Append('_');
             stat.Append(char.ToLowerInvariant(c));
         }
-        return Stat.Of(stat.Append("_reserves_no_mana").ToString());
-    }
+        return stat.Append("_reserves_no_mana").ToString();
+    });
 
     /// <summary>Pride's "more Physical Damage taken" at its minimum and maximum, scaled by aura effect.</summary>
     public static (int Min, int Max) PridePhysicalDamageTaken(Aura aura, int auraEffectPct, SkillCatalog skills,
@@ -215,13 +232,19 @@ public static class AuraCatalog
     {
         if (inTown) return [];
         var gems = available.Where(a => Supported(a.EffectId)).GroupBy(RestoreFamily)
-            .ToDictionary(g => g.Key, g => g.First());
+            .ToDictionary(g => g.Key, g => g.ToArray());
         var restored = new List<Aura>();
-        foreach (string effect in saved.Select(RestoreFamily).Distinct())
-            if (gems.TryGetValue(effect, out var aura))
+        foreach (string effect in saved.DistinctBy(RestoreFamily))
+        {
+            if (!gems.TryGetValue(RestoreFamily(effect), out var candidates)) continue;
+            // Several Spellslingers run side by side: each one that fits comes back.
+            Aura[] picks = effect == "Spellslinger" ? candidates
+                : [candidates.FirstOrDefault(a => a.EffectId == effect) ?? candidates[0]];
+            foreach (var aura in picks)
                 if ((!IsAspect(aura.EffectId) || !restored.Any(a => IsAspect(a.EffectId)))
                     && RequiredMana(pools, restored.Append(aura)) <= pools.Mana
                     && RequiredLife(pools, restored.Append(aura)) < pools.Life) restored.Add(aura);
+        }
         return restored;
     }
 
@@ -251,7 +274,7 @@ public static class AuraCatalog
         double flat = 0, percent = 0;
         foreach (var aura in auras)
         {
-            double efficiency = !life && aura.FixedManaReservation ? 1
+            double efficiency = (life ? aura.FixedLifeReservation : aura.FixedManaReservation) ? 1
                 : Math.Max(-99L, (long)efficiencyPct + aura.ReservationEfficiencyPct) / 100.0 + 1;
             var (flatCost, percentCost) = life
                 ? ExplicitLife(aura) ? (aura.LifeFlat, aura.LifePercent) : (aura.ManaFlat, aura.ManaPercent)
@@ -406,7 +429,7 @@ public static class AuraCatalog
                     groupCommanderSpeed = Math.Max(groupCommanderSpeed, CommanderSpeed(aura, auraEffectPct));
                     commanderDamage = Math.Max(commanderDamage, aura.CommanderDamagePct);
                 }
-                switch (aura.EffectId)
+                switch (Family(aura.EffectId))
                 {
                     case "AvianMightShared":
                         Add(Stat.ChanceToDealDoubleDamagePct); Add(Stat.MinionChanceToDealDoubleDamagePct);
@@ -451,6 +474,10 @@ public static class AuraCatalog
                     case "HeraldOfAgony":
                         Add(Stat.BaseChanceToPoisonOnHitPct, Stat.SkillBuffGrantsChanceToPoisonPct);
                         Add(Stat.HeraldOfAgonyPoisonDamagePlusPctFinal);
+                        break;
+                    case "HeraldOfTheBreach":
+                        Add(Stat.DamagePlusPctFinalPerHeraldSkillAffectingYou, Stat.SkillBuffGrantsDamagePlusPctFinalPerHeraldSkillAffectingYou);
+                        family[Stat.AffectedByHeraldOfTheBreach] = 1;
                         break;
                     case "Anger":
                         Add(Stat.AttackMinimumAddedFireDamage); Add(Stat.AttackMaximumAddedFireDamage);

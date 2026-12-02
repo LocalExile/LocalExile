@@ -62,6 +62,21 @@ public static partial class Game
         return SendWorldRecord(player, id, bytes, log);
     }
 
+    /// <summary>Sends a private world-group record about <paramref name="player"/> (such as <c>0x02bc</c> player
+    /// experience or guard cooldown) into the area's frame delta strictly for <paramref name="player"/> when frames are
+    /// running, falling back to a direct send otherwise. Keeps party peers isolated while avoiding mid-frame writes.</summary>
+    public static Task SendOwnWorldRecord(Player player, byte[] bytes, string? log, Func<byte[]?>? atGate = null)
+    {
+        if (InAreaFrame(player))
+        {
+            if (atGate is not null) bytes = atGate() ?? [];
+            if (bytes.Length == 0) return Task.CompletedTask;
+            Program.ToArea(player, bytes, log, only: player);
+            return Task.CompletedTask;
+        }
+        return Send(player, bytes, log, atGate: atGate);
+    }
+
     /// <summary>S→C 0x2c8 to the player's client (InstanceProtocol.ActionData) as a world record of the object: data for the
     /// action the object runs, matched by its action type, skill id, sequence and sub-id.</summary>
     public static Task SendActionData(Player player, uint id, ushort actionType, ushort skillId, ushort sequence, byte subId,
@@ -93,6 +108,38 @@ public static partial class Game
     // In the area's frame, with the connection's frames begun: a world record is the area's (Program.SendRecords puts it in
     // the frame every client of the area is written), whatever the client's network mode.
     static bool InAreaFrame(Player player) => player.Area.Owned && player.Connection.WorldOutput.Started;
+
+    /// <summary>Runs a shared world send across <paramref name="members"/> without duplicating records in framed areas:
+    /// when <see cref="Program.ViewOf"/> is null, framed members (<see cref="InAreaFrame"/>) share one <c>Only: null</c>
+    /// delta entry via the first live framed member, while unframed members each receive their own send.</summary>
+    public static async Task SendToAreaMembers(IEnumerable<Player> members, Func<Player, Task> send)
+    {
+        bool framedSent = false;
+        bool scoped = Program.ViewOf.Value is not null;
+        foreach (var member in members)
+        {
+            if (member.Closed || member.LeavingArea) continue;
+            if (!scoped && InAreaFrame(member))
+            {
+                if (framedSent) continue;
+                framedSent = true;
+            }
+            await send(member);
+        }
+    }
+
+    /// <summary>Returns <paramref name="preferred"/> if still live in <paramref name="instance"/>, else any other live
+    /// player in <paramref name="instance"/>, or null if the instance is empty. Prevents delayed shared world removals
+    /// or resets from leaking when the initiating player leaves while guests remain.</summary>
+    public static Player? LiveAreaPlayer(Player preferred, InstanceState instance)
+    {
+        if (!preferred.Closed && !preferred.LeavingArea && ReferenceEquals(preferred.Instance, instance))
+            return preferred;
+        foreach (var peer in instance.PlayersExcept(0))
+            if (!peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, instance))
+                return peer;
+        return null;
+    }
 
     // A declared single create; its common header is not inferred from an opaque concatenated send.
     // `awaitBirth` holds the producer until the create is written. A presentation object that no later action depends

@@ -98,6 +98,25 @@ public static partial class Game
             });
         }
 
+        static (int X, int Y)? MirageTarget(GameArea area, (int X, int Y) from, double at)
+        {
+            const int range = 80;
+            (int X, int Y)? target = null;
+            double shortest = double.PositiveInfinity;
+            foreach (var (_, monster) in area.MonstersNear(from, range))
+            {
+                if (!monster.Hostile || monster.Dead || monster.Life == 0) continue;
+                var position = monster.Walk.Position(at);
+                double distance = Dist(from, position);
+                if (distance <= range && distance < shortest)
+                {
+                    target = position;
+                    shortest = distance;
+                }
+            }
+            return target;
+        }
+
         void MirageOnArrowHit(ProjectileOffense shot)
         {
             if (shot.MirageSource is not { } source || !WeaponProfileFor(this.Player, activeSet: true).Bow
@@ -133,9 +152,7 @@ public static partial class Game
                 {
                     double now = Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
                     var from = this.Player.Walk.Position(now);
-                    var target = Player.Area.Monsters.Values.Where(m => m.Hostile && !m.Dead && m.Life > 0)
-                        .Select(m => m.Walk.Position(now)).Where(p => Dist(from, p) <= 80)
-                        .OrderBy(p => Dist(from, p)).Select(p => ((int X, int Y)?)p).FirstOrDefault();
+                    var target = MirageTarget(Player.Area, from, now);
                     if (target is { } aim)
                     {
                         var gem = GemSkillEffects(Player).FirstOrDefault(g => g.Id == current.Skill);

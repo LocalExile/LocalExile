@@ -6,8 +6,22 @@ public static partial class Game
 {
     sealed record MinionHitProfile(MonsterIgnites.Settings Ignite, MonsterIgnites.Settings Bleed,
         MonsterPoisons.Settings Poison, int PoisonChance, int AdditionalPoisons, Penetration.PerType Penetration,
-        DamagePacket LifeLeech, DamagePacket ShieldLeech, GolemState.Ability? AgainstIgnited = null);
+        DamagePacket LifeLeech, DamagePacket ShieldLeech, GolemState.Ability? AgainstIgnited = null)
+    {
+        public Func<DamageRange, DamageRange, DamagePacket>? HitWithAddedDamage { get; init; }
+    }
     static readonly RuleTable<GolemState.Ability, MinionHitProfile> MinionHitProfiles = new();
+
+    static DamagePacket MinionHitAgainst(GolemState.Ability ability, MinionHitProfile? profile,
+        SpawnedMonster target, double now, DamageRange addedFire = default)
+    {
+        if (profile?.HitWithAddedDamage is not { } resolve) return ability.Attack.Damage;
+        var added = PoachersAddedPhysical(target, now);
+        if (added.IsZero && addedFire.IsZero) return ability.Attack.Damage;
+        var hit = resolve(added, addedFire);
+        return MinionDamageScalings.TryGetValue(ability, out var scaling) && scaling.HitMore != 1
+            ? hit.Scale(scaling.HitMore) : hit;
+    }
 
     static void MinionExposureOnHitLocked(IReadOnlyDictionary<uint, int> skillStats, SpawnedMonster target,
         DamagePacket mitigated, double now, Random random)
@@ -42,6 +56,14 @@ public static partial class Game
         bool controlledBlaze, int recentIgnites)
     {
         if (!MinionHitProfiles.TryGetValue(ability, out var profile)) return;
+        ApplyMinionAilmentsLocked(player, minion, ability.Effect, own, id, target, critical, now, profile, factor,
+            controlledBlaze, recentIgnites);
+    }
+
+    static void ApplyMinionAilmentsLocked(Player player, GolemState.Golem minion, int effect,
+        IReadOnlyDictionary<uint, int> own, uint id, SpawnedMonster target, bool critical, double now,
+        MinionHitProfile profile, double factor = 1, bool controlledBlaze = false, int recentIgnites = 0)
+    {
         if (factor != 1)
         {
             MonsterIgnites.Settings Scale(MonsterIgnites.Settings s) => s with
@@ -52,11 +74,13 @@ public static partial class Game
                     CriticalMin = poison.CriticalMin * factor, CriticalMax = poison.CriticalMax * factor } };
         }
         var packets = new List<byte[]>();
+        var loot = KillLootSupport.Read(own);
         double igniteMore = controlledBlaze ? ControlledBlazeIgniteFactor(
             GolemStat(own, Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinal),
             GolemStat(own, Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinalMaximum), recentIgnites) : 1;
         var ignite = profile.Ignite with
         {
+            Loot = loot,
             Chance = ActorScale.Saturate((long)profile.Ignite.Chance + target.Effects[Stat.ChanceToBeIgnitedPct]),
             Seconds = profile.Ignite.Seconds * MonsterIgnites.SelfDuration(n => target.Effects[n]),
             Min = profile.Ignite.Min * igniteMore, Max = profile.Ignite.Max * igniteMore,
@@ -68,7 +92,7 @@ public static partial class Game
             if (controlledBlaze)
             {
                 var skills = minion.RecentSkillIgnites ??= [];
-                if (!skills.TryGetValue(ability.Effect, out var ignites)) skills.Add(ability.Effect, ignites = new());
+                if (!skills.TryGetValue(effect, out var ignites)) skills.Add(effect, ignites = new());
                 ignites.Enqueue(now);
             }
             player.Area.ActiveIgniteMonsters.Add(id);
@@ -76,15 +100,19 @@ public static partial class Game
             ApplyIgniteFirePenaltyLocked(target, ignite, now);
             ShowDotBuffLocked(player, id, target.Ignites, IgnitedBuffRow, now);
         }
-        if (BleedOnHitLocked(player, id, target, profile.Bleed, critical, now) is { } bleeding) packets.AddRange(bleeding);
-        if (profile.Poison.Seconds > 0 && profile.PoisonChance > 0 && RandomRolls.Chance(profile.PoisonChance, 100, AreaRng(player))
+        if (BleedOnHitLocked(player, id, target, profile.Bleed with { Loot = loot }, critical, now, reflect: false, playerOwned: false)
+            is { } bleeding) packets.AddRange(bleeding);
+        int poisonChance = profile.PoisonChance;
+        if (target.HasCurses && target.Curses.HasActive(now))
+            poisonChance = ActorScale.Saturate((long)poisonChance + minion.Monster.Effects[Stat.ChanceToPoisonPctVsCursedEnemies]);
+        if (profile.Poison.Seconds > 0 && poisonChance > 0 && RandomRolls.Chance(poisonChance, 100, AreaRng(player))
             && target.Effects[Stat.CannotBePoisoned] == 0 && !RandomRolls.Chance(target.Effects[Stat.AvoidPoisonPct], 100, AreaRng(player)))
         {
             var p = profile.Poison;
             double min = critical ? p.CriticalMin : p.Min, max = critical ? p.CriticalMax : p.Max;
             double dps = min + (Math.Max(min, max) - min) * AreaRng(player).NextDouble();
             if (ApplyHitPoisonsLocked(target.Poisons, now, dps, p.Seconds * MonsterPoisons.SelfDuration(n => target.Effects[n]),
-                profile.AdditionalPoisons))
+                profile.AdditionalPoisons, out _, loot: loot))
                 player.Area.ActivePoisonMonsters.Add(id);
         }
         foreach (var packet in packets) player.Minions.OutputQueue.Add(new(packet, null));

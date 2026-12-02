@@ -54,7 +54,10 @@ public static class WeaponTypeDamage
     public static int Any(SkillCatalog.Unarmed weapon, Func<uint, int> get) =>
         ActorScale.Saturate((long)Any(FamiliesOf(weapon), TwoHanded(weapon.ItemClass), get, ailment: false)
             + (!weapon.OffHand && weapon.ItemClass is not null && get(Stat.IsDualWielding) != 0
-                ? get(Stat.MainHandDamagePlusPctWhileDualWielding) : 0));
+                ? (long)get(Stat.MainHandDamagePlusPctWhileDualWielding)
+                    + (get(Stat.MainHandAttackDamagePlusPctWhileWieldingTwoWeaponTypes) is var different and not 0
+                        && WeaponIdentity.WieldingDifferentTypes(get) ? different : 0)
+                : 0));
 
     /// <summary>The physical, elemental and per-element rows of this hand's weapon type, in the shape
     /// <see cref="PlayerHitDamage.Resolve"/> applies after conversion.</summary>
@@ -68,6 +71,7 @@ public static class WeaponTypeDamage
             Physical = ActorScale.Saturate((long)weaponIncreases.Physical + rangedPhysical),
             Elemental = ActorScale.Saturate((long)weaponIncreases.Elemental + localElemental),
             MeleePhysicalMorePct = get(Stat.WarBannerPhysicalDamagePlusPctFinalWithMeleeSkills),
+            AdditionalMeleePhysicalMorePct = get(Stat.UniqueLionsRoarMeleePhysicalDamagePlusPctFinal),
             MaximumMore = (DamageTypeHistory.Physical, get(Stat.MaximumPhysicalAttackDamagePlusPctFinal)),
             AttackMorePct = get(Game.NonInstantAttackMore),
         };
@@ -75,13 +79,20 @@ public static class WeaponTypeDamage
 
 
 
-    /// <summary>The same rows for a damaging ailment of that hand: the ailment-only ids join the common bucket and the
-    /// two-handed melee ailment row joins the physical one.</summary>
-    public static (int Any, HitIncreases Extra) Ailment(int weaponType, Func<uint, int> get)
+    /// <summary>The same rows for a damaging ailment of that hand: the ailment-only ids (including melee and
+    /// two-handed melee ailment rows) join the common bucket.</summary>
+    public static (int Any, HitIncreases Extra) Ailment(int weaponType, Func<uint, int> get) =>
+        Ailment(weaponType, get, offHand: false);
+
+    public static (int Any, HitIncreases Extra) Ailment(int weaponType, Func<uint, int> get, bool offHand)
     {
         var families = FamiliesOf(weaponType);
         bool twoHanded = TwoHanded(weaponType);
-        return (Any(families, twoHanded, get, ailment: true), Extra(families, twoHanded, get, ailment: true));
+        long any = Any(families, twoHanded, get, ailment: true);
+        if (!offHand && weaponType is not (WeaponTypeStats.EmptyHand or WeaponTypeStats.Shield)
+            && get(Stat.IsDualWielding) != 0)
+            any += get(Stat.MainHandDamagePlusPctWhileDualWielding);
+        return (ActorScale.Saturate(any), Extra(families, twoHanded, get, ailment: true));
     }
 
     static readonly DamageType[] DamageTypeFamilies = [DamageType.Fire, DamageType.Cold, DamageType.Lightning];
@@ -136,6 +147,7 @@ public static class WeaponTypeDamage
             value += get(family.Damage) + get(family.HitAndAilment);
             if (ailment) value += get(family.Ailment) + get(family.AttackAilment);
         }
+        if (ailment && melee) value += get(Stat.MeleeWeaponAilmentDamagePlusPct);
         // The handedness rows are separate ids from the family's own, and the two-handed melee ones sit beside them.
         if (twoHanded)
         {
@@ -143,7 +155,8 @@ public static class WeaponTypeDamage
                 + (melee ? get(Stat.TwoHandedMeleeWeaponHitAndAilmentDamagePlusPct) : 0);
             if (ailment) value += get(Stat.TwoHandedWeaponAilmentDamagePlusPct)
                 + get(Stat.AttackAilmentDamagePlusPctWhileWieldingTwoHandedWeapon)
-                + get(Stat.DamageOverTimePlusPctWhileWieldingTwoHandedWeapon);
+                + get(Stat.DamageOverTimePlusPctWhileWieldingTwoHandedWeapon)
+                + (melee ? get(Stat.TwoHandedMeleeWeaponAilmentDamagePlusPct) : 0);
         }
         else
         {
@@ -184,7 +197,6 @@ public static class WeaponTypeDamage
         if (twoHanded)
         {
             physical += get(Stat.TwoHandedMeleePhysicalDamagePlusPct);
-            if (ailment) physical += get(Stat.TwoHandedMeleeWeaponAilmentDamagePlusPct);
             foreach (var (history, stat) in TwoHandedMeleeTyped)
                 if (get(stat) is var value && value != 0) (typed ??= []).Add((history, value));
         }

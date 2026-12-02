@@ -209,4 +209,44 @@ public class AreaExitsTests
         // Returning from The Cloven Pass (teleport4) lands at the west exit beside DoorAbberathPhase1.
         Assert.Equal((ExitKind.Teleport, 4, (westGate.X, westGate.Y)), (exits[3].Kind, exits[3].Number, exits[3].Target));
     }
+
+    [Fact]
+    public void MultiGateSameRoomAndOverlappingAuthoredRoomsKeepDistinctTargets()
+    {
+        // Multi-gate same-room teleports (Forking River's entrance1.arm, Laboratory's boss_01.arm, Tukohama's Fortress):
+        // more than two same-room gates must not collapse onto the first gate or loop onto their own telepad.
+        var multi = Room("entrance1", 0, 0,
+            ["telepad1", "teleport2", "telepad2", "teleport1", "teleport5-Arena", "telepad5", "teleport6-%areaname%", "telepad6"],
+            [(10, 10, "telepad"), (30, 10, "telepad"), (60, 70, "telepad"), (60, 40, "telepad")]);
+        var multiExits = Resolve([multi], [At(11, 10), At(31, 10), At(60, 70), At(60, 40)]);
+        Assert.All(multiExits, e =>
+        {
+            Assert.Equal(ExitKind.Teleport, e.Kind);
+            Assert.NotNull(e.Target);
+            Assert.NotEqual((e.Object.X, e.Object.Y), e.Target);
+        });
+        var toArena = multiExits.Single(e => e.Number == 5);
+        var fromArena = multiExits.Single(e => e.Number == 6);
+        Assert.Equal((60, 40), (toArena.Object.X, toArena.Object.Y));
+        Assert.Equal((60, 70), toArena.Target);
+        Assert.Equal((60, 70), (fromArena.Object.X, fromArena.Object.Y));
+        Assert.Equal((60, 40), fromArena.Target);
+
+        // Overlapping rooms with authored objects at the same cell (The Twilight Temple's door_solaris.arm &
+        // door_lunaris.arm): each object stays attached to its SourceRoom rather than both going to the later room.
+        var doorA = Room("door_solaris", 0, 0, ["teleport1-Arena", "telepad2"], [(50, 50, "telepad")]);
+        var doorB = Room("door_lunaris", 0, 0, ["teleport3-Arena", "telepad4"], [(50, 50, "telepad")]);
+        var bossA = Room("boss_solaris", 10, 0, ["telepad1", "teleport2-%areaname%"], [(40, 40, "telepad")]);
+        var bossB = Room("boss_lunaris", 20, 0, ["telepad3", "teleport4-%areaname%"], [(40, 40, "telepad")]);
+        var redPortal = At(50, 50, "red.ao") with { SourceRoom = doorA };
+        var bluePortal = At(50, 50, "blue.ao") with { SourceRoom = doorB };
+        var bossAExit = At(230 + 40, 40, "red.ao") with { SourceRoom = bossA };
+        var bossBExit = At(460 + 40, 40, "blue.ao") with { SourceRoom = bossB };
+
+        var overlap = Resolve([doorA, doorB, bossA, bossB], [redPortal, bluePortal, bossAExit, bossBExit]);
+        Assert.Equal((ExitKind.Teleport, 1, (230 + 40, 40)), (overlap[0].Kind, overlap[0].Number, overlap[0].Target));
+        Assert.Equal((ExitKind.Teleport, 3, (460 + 40, 40)), (overlap[1].Kind, overlap[1].Number, overlap[1].Target));
+        Assert.Equal((ExitKind.Teleport, 2, (50, 50)), (overlap[2].Kind, overlap[2].Number, overlap[2].Target));
+        Assert.Equal((ExitKind.Teleport, 4, (50, 50)), (overlap[3].Kind, overlap[3].Number, overlap[3].Target));
+    }
 }

@@ -166,6 +166,11 @@ public class GuildsAsyncTradeShopTests
             Assert.Single(WithId(alphaMsgs, InstanceGuilds.MemberUpsertId));
             Assert.Equal(GuildFeature.StorageKeyOf(alpha), GuildFeature.StorageKeyOf(beta));
 
+            var beforeEnter = GuildFeature.BeforeEnter(alpha).Select(m => m.Message).ToList();
+            Assert.Single(WithId(beforeEnter, InstanceGuilds.GuildInfoId));
+            Assert.Equal(2, WithId(beforeEnter, InstanceSocial.KnownPlayerId).Count);
+            Assert.Empty(WithId([.. GuildFeature.Enter(alpha).Select(m => m.Message)], InstanceGuilds.GuildInfoId));
+
             alphaMsgs.Clear();
             betaMsgs.Clear();
             await GuildFeature.SetMemberRank(alpha, accB.Name, InstanceGuilds.RankOfficer);
@@ -210,8 +215,11 @@ public class GuildsAsyncTradeShopTests
             Assert.Single(WithId(alphaMsgs, InstanceGuilds.MemberRemoveId));
             Assert.Null(GuildFeature.StorageKeyOf(beta));
 
-            // 7. Guild Hideout selection (C->S 0x254 bit 15) persists hideout hash on guild.
+            // 7. Guild Hideout selection (C->S 0x254 bit 15) requires unlocking a personal hideout first, then persists hideout hash on guild.
             var pickedHideout = HideoutCatalog.Hideouts[0];
+            Assert.True(await GuildFeature.SelectGuildHideout(alpha, pickedHideout.Row));
+            Assert.Null(GuildFeature.HideoutHashOf(alpha));
+            Assert.True(Game.UnlockAccountHideout(alpha, pickedHideout.AreaId));
             Assert.True(await GuildFeature.SelectGuildHideout(alpha, pickedHideout.Row));
             Assert.Equal(pickedHideout.Hash16, GuildFeature.HideoutHashOf(alpha));
         }

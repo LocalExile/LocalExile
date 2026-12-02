@@ -100,7 +100,8 @@ public static partial class Game
             .FirstOrDefault(candidate => Skills.Projectile(candidate) is not null) ?? fallback;
         string bow = Row(OrdinaryRangedAttack.Arrow, "Arrow"), wandRow = Row(OrdinaryRangedAttack.Wand, "Wand", "Projectile");
         var parameters = new ProjectileSkillParameters((get, speed, fromBow) => GatewayProjectileSkillProfiles.Resolve(id,
-            arrows && (fromBow || !wand) ? bow : wandRow, get, speed, attack: true, fromBow));
+            arrows && (fromBow || !wand) ? bow : wandRow, get, speed, attack: true, fromBow,
+            baseId => Skills.IsVariantOf(effect, baseId)));
         var definition = SkillProjectileDefinition(id, arrows ? bow : wandRow, parameters);
         var specialize = definition.SpecializeRelease!;
         return definition with
@@ -144,7 +145,8 @@ public static partial class Game
 
     static ProjectileSkillParameters SkillProjectileParameters(string effect, string profileId) =>
         new((get, speed, arrows) => GatewayProjectileSkillProfiles.Resolve(effect, profileId, get, speed,
-            Skills.IsAttack(Skills.EffectRow(effect)), arrows))
+            Skills.IsAttack(Skills.EffectRow(effect)), arrows,
+            baseId => Skills.IsVariantOf(Skills.EffectRow(effect), baseId)))
         {
             PanelStats = (profile, stats) =>
             {
@@ -162,10 +164,15 @@ public static partial class Game
             {
                 // Player base increased area is already included in the panel total. Lay the skill's own
                 // supported stats over the area-specific player snapshot, then scale each base radius once.
-                var areaStats = SkillAreaStats(context.Player, SupportedSkill(context.Player, context.SkillId).Stats, context.Gem.Effect);
+                var own = context.CapturedStats ?? SupportedSkill(context.Player, context.SkillId).Stats;
+                var areaStats = SkillAreaStats(context.Player, own, context.Gem.Effect);
+                if (context.RepeatAreaIncrease != 0)
+                    areaStats[SkillArea.BaseIncreased] = ActorScale.Saturate((long)areaStats.GetValueOrDefault(SkillArea.BaseIncreased)
+                        + context.RepeatAreaIncrease);
                 int Get(uint id) => areaStats.GetValueOrDefault(id);
                 use = use with { Profile = GatewayProjectileSkillProfiles.ScaleAreas(use.Profile, effect, Get,
-                    !Skills.IsAttack(context.Gem.Effect)) };
+                    !Skills.IsAttack(context.Gem.Effect), context.SingleBowProjectileAreaMultiplier,
+                    baseId => Skills.IsVariantOf(Skills.EffectRow(effect), baseId)) };
                 if (effect is "LancingSteel" or "LancingSteelAltX" or "ShatteringSteelAltX" or "SplittingSteelAltX"
                     or SteelShrapnelBallistaEffect)
                     return PrepareSteelRelease(context, use, effect);

@@ -18,6 +18,7 @@ public sealed class KillOnslaught
     // "You gain Onslaught for 4 seconds on Hit" (gain_onslaught_on_hit_duration_ms): every hit, no roll.
     public int HitMs;
     public int TauntedKillMs;
+    public int EnemyOnslaughtChance, EnemyChaoticMightChance;
     public double Until = double.NegativeInfinity;
     public double SentUntil = double.NegativeInfinity;
     public ushort Buff;
@@ -93,6 +94,93 @@ public static partial class Game
         onslaught.Rolls = rolls;
         onslaught.HitMs = get(Stat.GainOnslaughtOnHitDurationMs);
         onslaught.TauntedKillMs = get(Stat.OnslaughtBuffDurationOnKillingTauntedEnemyMs);
+        onslaught.EnemyOnslaughtChance = get(Stat.ChanceToGrantNearbyEnemiesOnslaughtOnKillPct);
+        onslaught.EnemyChaoticMightChance = get(Stat.ChanceToGrantNearbyEnemiesOldUnholyMightOnKillPct);
+    }
+
+    const int ExtractorEnemyRadius = 40;
+    const int EnemyOnslaughtSpeed = 20;
+    const double ExtractorEnemySeconds = 4;
+    const ushort EnemyOnslaughtRow = 215, EnemyChaoticMightRow = 2452;
+    const string EnemyOnslaughtKey = "extractor-onslaught", EnemyChaoticMightKey = "extractor-chaotic-might";
+    static readonly IReadOnlyDictionary<uint, int> EnemyOnslaughtStats = new Dictionary<uint, int>
+    {
+        [Stat.AttackSpeedPlusPct] = EnemyOnslaughtSpeed,
+        [Stat.BaseCastSpeedPlusPct] = EnemyOnslaughtSpeed,
+        [Stat.BaseMovementVelocityPlusPct] = EnemyOnslaughtSpeed,
+    };
+    static readonly IReadOnlyDictionary<uint, int> EnemyChaoticMightStats = new Dictionary<uint, int>
+    {
+        [Stat.PhysicalDamagePctToAddAsChaos] = 30,
+    };
+    sealed class ExtractorBuffTimers(GameArea area, uint id)
+    {
+        public readonly GameArea Area = area;
+        public readonly uint Id = id;
+        public AreaTimer? Onslaught, ChaoticMight;
+    }
+    static readonly RuleTable<SpawnedMonster, ExtractorBuffTimers> ExtractorTimers = new();
+
+    static void GrantEnemiesKillBuffsLocked(Player player, SpawnedMonster slain, double now)
+    {
+        if (!KillOnslaughts.TryGetValue(player, out var equipment)
+            || (equipment.EnemyOnslaughtChance <= 0 && equipment.EnemyChaoticMightChance <= 0)) return;
+        var rng = AreaRng(player);
+        bool onslaught = RandomRolls.Chance(equipment.EnemyOnslaughtChance, 100, rng);
+        bool chaoticMight = RandomRolls.Chance(equipment.EnemyChaoticMightChance, 100, rng);
+        if (!onslaught && !chaoticMight) return;
+        var area = player.Area;
+        var centre = slain.Walk.Position(now);
+        foreach (var (id, enemy) in area.MonstersNear(centre, ExtractorEnemyRadius))
+        {
+            if (enemy.Dead || enemy.Life == 0 || !enemy.Hostile
+                || Dist(centre, enemy.Walk.Position(now)) > ExtractorEnemyRadius) continue;
+            var timers = ExtractorTimers.GetValue(enemy, _ => new(area, id));
+            if (onslaught) SetBuff(EnemyOnslaughtKey, EnemyOnslaughtRow, EnemyOnslaughtStats, isOnslaught: true);
+            if (chaoticMight) SetBuff(EnemyChaoticMightKey, EnemyChaoticMightRow, EnemyChaoticMightStats, isOnslaught: false);
+
+            void SetBuff(string key, ushort row, IReadOnlyDictionary<uint, int> stats, bool isOnslaught)
+            {
+                ref var active = ref (isOnslaught ? ref timers.Onslaught : ref timers.ChaoticMight);
+                long frames = (long)Math.Ceiling(ExtractorEnemySeconds / FrameSeconds);
+                if (active is null)
+                {
+                    enemy.SetTemporaryStats(key, stats);
+                    if (isOnslaught) enemy.PresentationChanged?.Invoke();
+                    active = area.Timers.After(area.Frame, frames, _ =>
+                    {
+                        if (isOnslaught) timers.Onslaught = null;
+                        else timers.ChaoticMight = null;
+                        ClearEnemyKillBuff(enemy, timers, key, row);
+                        if (timers.Onslaught is null && timers.ChaoticMight is null) ExtractorTimers.Remove(enemy);
+                    }, source: CombatLifetime);
+                }
+                else active.EndFrame = area.Frame + frames;
+                area.Buffs.Set(id, BuffRows.Spec(row, 0, stats, ExtractorEnemySeconds, tag: 1));
+            }
+        }
+    }
+
+    static void ClearEnemyKillBuff(SpawnedMonster enemy, ExtractorBuffTimers timers, string key, ushort row)
+    {
+        enemy.RemoveTemporaryStats(key);
+        if (!timers.Area.Monsters.TryGetValue(timers.Id, out var existing) || !ReferenceEquals(existing, enemy)) return;
+        timers.Area.Buffs.Clear(timers.Id, row, tag: 1);
+        if (row == EnemyOnslaughtRow) enemy.PresentationChanged?.Invoke();
+    }
+
+    public static IDisposable CleanupExtractorBuffs() => new ExtractorBuffCleanup();
+
+    sealed class ExtractorBuffCleanup : IDisposable
+    {
+        public void Dispose()
+        {
+            foreach (var (enemy, timers) in ExtractorTimers)
+            {
+                if (timers.Onslaught is not null) ClearEnemyKillBuff(enemy, timers, EnemyOnslaughtKey, EnemyOnslaughtRow);
+                if (timers.ChaoticMight is not null) ClearEnemyKillBuff(enemy, timers, EnemyChaoticMightKey, EnemyChaoticMightRow);
+            }
+        }
     }
 
     // A hostile monster the player killed (MonsterKilled, CommitProjectileKill): whether Onslaught started or lengthened.
@@ -118,9 +206,14 @@ public static partial class Game
     }
 
     // "You gain Onslaught for X seconds on Hit" (the Honoured Berserker tattoo and other sources): every player hit.
-    public static bool OnslaughtOnHitLocked(Player player, double now)
+    public static bool OnslaughtOnHitLocked(Player player, double now) => OnslaughtOnHitLocked(player, now, 0);
+
+    public static bool OnslaughtOnHitLocked(Player player, double now, int criticalDurationMs)
     {
-        return player.PlayerLife > 0 && KillOnslaughtOf(player).Hit(now) && Marked(player, PlayerStatStep.Onslaught);
+        if (player.PlayerLife == 0) return false;
+        var onslaught = KillOnslaughtOf(player);
+        return onslaught.Gain(now, Math.Max(onslaught.HitMs, criticalDurationMs) / 1000d)
+            && Marked(player, PlayerStatStep.Onslaught);
     }
 
     // The kill Onslaught's stats while applied, as sources of the same buff as a Silver Flask's (UtilityStats): with both,

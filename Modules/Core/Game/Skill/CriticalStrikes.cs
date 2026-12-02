@@ -1,6 +1,9 @@
 
 public static partial class Game
 {
+    static int LowestStrengthOrIntelligenceCriticalIncrease(CharacterStats.Pools pools, int enabled) =>
+        enabled != 0 ? Math.Min(pools.Strength, pools.Intelligence) : 0;
+
     static void LoseLifeOnCriticalStrikeLocked(Player player, int percent, double now)
     {
         if (percent <= 0 || player.PlayerLife == 0) return;
@@ -29,12 +32,19 @@ public static partial class Game
             || Flag(Stat.KeystoneElementalOverload) || Flag(Stat.KeystoneAilmentCrit);
     }
 
-    public static int CriticalHitMultiplier(long ordinary, bool noExtra) => noExtra ? 100
-        : (int)Math.Clamp(ordinary, int.MinValue, int.MaxValue);
+    public static int CriticalHitMultiplier(long ordinary, bool noExtra) =>
+        CriticalHitMultiplier(ordinary, noExtra, fixedMultiplier: false);
+
+    public static int CriticalHitMultiplier(long ordinary, bool noExtra, bool fixedMultiplier) => noExtra ? 100
+        : fixedMultiplier ? 300 : (int)Math.Clamp(ordinary, int.MinValue, int.MaxValue);
+
+    static bool FixedCriticalHitMultiplier(IReadOnlyDictionary<uint, int>? player, IReadOnlyDictionary<uint, int>? own) =>
+        (player?.GetValueOrDefault(Stat.CriticalStrikeMultiplierIs300) ?? 0) != 0
+        || (own?.GetValueOrDefault(Stat.CriticalStrikeMultiplierIs300) ?? 0) != 0;
 
     public static int CriticalHitMultiplier(long ordinary, IReadOnlyDictionary<uint, int> player,
         IReadOnlyDictionary<uint, int>? own = null) => CriticalHitMultiplier(ordinary,
-            CriticalHitsDealNoExtraDamage(player, own));
+            CriticalHitsDealNoExtraDamage(player, own), FixedCriticalHitMultiplier(player, own));
 
     static long ClawDaggerCriticalBonus(SkillCatalog.Unarmed weapon, IReadOnlyDictionary<uint, int> player,
         IReadOnlyDictionary<uint, int>? own)
@@ -110,12 +120,18 @@ public static partial class Game
                 || Flag(Stat.ResoluteTechnique) || Flag(Stat.KeystonePreciseTechnique));
     }
 
+    static int WeaponCriticalChanceOverride(int chance, IReadOnlyDictionary<uint, int>? weaponLocal) =>
+        weaponLocal?.GetValueOrDefault(Stat.LocalWeaponCritChanceIsPct) is > 0 and var fixedPct
+            ? Math.Min(100, fixedPct) * 100 : chance;
+
     // The original per-type damage draws still precede the original critical Next(10000). Conditional luck adds
     // at most one following draw. This RNG order is a local policy, not evidence of the official server's sequence.
     public static bool RollCriticalStrike(Player player, int chance, IReadOnlyDictionary<uint, int>? own = null,
         bool attack = true, SkillCriticalRoll? skillRoll = null, IReadOnlyDictionary<uint, int>? playerStats = null)
     {
-        if (chance <= 0 && !HoldingFishingRod(player)) return false;
+        if (chance <= 0 && !(playerStats is null
+            ? BoundFateRotations.TryGetValue(player, out _)
+            : playerStats.GetValueOrDefault(Stat.AlwaysCrit) != 0) && !HoldingFishingRod(player)) return false;
         playerStats ??= CharacterPlayerStats(player);
         if (AlwaysCritical(player, name => name is var key ? playerStats.GetValueOrDefault(key) : 0))
             return !CriticalProhibitedBy(playerStats, attack, own);
@@ -139,7 +155,7 @@ public static partial class Game
     // virtual_always_crit calculator (0x1427625b0) reads the stat only for main_hand_weapon_type 15; PoB: CritChance
     // OVERRIDE 100.
     static bool AlwaysCritical(Player player, Func<uint, int> get) =>
-        get(Stat.AlwaysCritWhileHoldingFishingRod) != 0 && HoldingFishingRod(player);
+        get(Stat.AlwaysCrit) != 0 || get(Stat.AlwaysCritWhileHoldingFishingRod) != 0 && HoldingFishingRod(player);
 
     // The chance the panel shows under it: 100% where the hit could crit at all; a 0% base still shows 0 although its
     // hits crit (wiki Baited Breath). Prohibited chances are already 0.

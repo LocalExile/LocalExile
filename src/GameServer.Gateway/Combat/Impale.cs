@@ -9,7 +9,9 @@ public sealed class ImpaleState
     public const double BaseDuration = 8;
     public const double StoredShare = 0.10;
 
-    readonly List<(double Stored, int HitsLeft, double ExpiresAt)> _stacks = [];
+    public readonly record struct ReflectedStack(double Stored, int IgnorePhysicalReductionChance = 0, int OverwhelmPhysicalReductionPct = 0);
+
+    readonly List<(double Stored, int HitsLeft, double ExpiresAt, int IgnorePhysicalReductionChance, int OverwhelmPhysicalReductionPct)> _stacks = [];
     double _cannotBeImpaledUntil = double.NegativeInfinity;
 
     public int Stacks => _stacks.Count;
@@ -19,21 +21,26 @@ public sealed class ImpaleState
 
     public void Expire(double now) => _stacks.RemoveAll(s => s.ExpiresAt <= now);
 
+    /// <summary>Expires stale stacks and returns the live count at <paramref name="now"/>.</summary>
+    public int LiveStacks(double now) { Expire(now); return _stacks.Count; }
+
     /// <summary>Store the rolled physical damage including the inflicting critical multiplier, before target mitigation.
-    /// Effect, hit count and expiry are captured at application; subsequent source changes do not rewrite an instance.</summary>
+    /// Effect, hit count, expiry, and creator physical-reduction modifiers are captured at application; subsequent source changes do not rewrite an instance.</summary>
     public bool Apply(double physicalDamage, double now = 0, int effectPercent = 0,
         int hits = HitsPerStack, double duration = BaseDuration)
     {
         Expire(now);
-        return Store(physicalDamage, now, effectPercent, hits, duration, 1);
+        return Store(physicalDamage, now, effectPercent, hits, duration, 1, 0, 0);
     }
 
-    bool Store(double physicalDamage, double now, int effectPercent, int hits, double duration, int count)
+    bool Store(double physicalDamage, double now, int effectPercent, int hits, double duration, int count,
+        int ignorePhysicalReductionChance, int overwhelmPhysicalReductionPct)
     {
         if (now < _cannotBeImpaledUntil) return false;
         double stored = physicalDamage * StoredShare * Math.Max(0, 1 + effectPercent / 100.0);
         if (!double.IsFinite(stored) || stored <= 0 || hits <= 0 || !double.IsFinite(duration) || duration <= 0) return false;
-        for (int i = 0; i < count; i++) _stacks.Add((stored, hits, now + duration));
+        for (int i = 0; i < count; i++)
+            _stacks.Add((stored, hits, now + duration, ignorePhysicalReductionChance, overwhelmPhysicalReductionPct));
         return true;
     }
 
@@ -48,7 +55,8 @@ public sealed class ImpaleState
         {
             var stack = _stacks[i];
             if (stack.HitsLeft <= 1) _stacks.RemoveAt(i);
-            else _stacks[i] = (stack.Stored, stack.HitsLeft - 1, stack.ExpiresAt);
+            else _stacks[i] = (stack.Stored, stack.HitsLeft - 1, stack.ExpiresAt,
+                stack.IgnorePhysicalReductionChance, stack.OverwhelmPhysicalReductionPct);
         }
     }
 
@@ -59,14 +67,61 @@ public sealed class ImpaleState
         return TryInflict(physicalDamage, now, settings, random, avoidChance);
     }
 
+    /// <summary>Attempts to apply <paramref name="applications"/> stacks at <paramref name="now"/>, preserving the creator's physical-reduction modifiers.</summary>
+    public bool TryInflict(double physicalDamage, double now, int effectPercent, int hits, double duration,
+        int applications, double reapplicationDelay, Random random, int avoidChance = 0,
+        int ignorePhysicalReductionChance = 0, int overwhelmPhysicalReductionPct = 0)
+    {
+        Expire(now);
+        if (now < _cannotBeImpaledUntil
+            || avoidChance > 0 && random.Next(100) < Math.Clamp(avoidChance, 0, 100)) return false;
+        bool applied = Store(physicalDamage, now, effectPercent, hits, duration, Math.Max(1, applications),
+            ignorePhysicalReductionChance, overwhelmPhysicalReductionPct);
+        if (applied && reapplicationDelay > 0) _cannotBeImpaledUntil = now + reapplicationDelay;
+        return applied;
+    }
+
     bool TryInflict(double physicalDamage, double now, ImpaleStats.Settings settings, Random random, int avoidChance)
     {
         if (now < _cannotBeImpaledUntil
             || avoidChance > 0 && random.Next(100) < Math.Clamp(avoidChance, 0, 100)) return false;
         bool applied = Store(physicalDamage, now, settings.EffectPercent, settings.Hits, settings.Duration,
-            Math.Max(1, settings.Applications));
+            Math.Max(1, settings.Applications), 0, 0);
         if (applied && settings.ReapplicationDelay > 0) _cannotBeImpaledUntil = now + settings.ReapplicationDelay;
         return applied;
+    }
+
+    /// <summary>Zero-allocation summary of live stacks and their longest and earliest expiries for monster buff presentation.</summary>
+    public (int Stacks, double LongestUntil, double EarliestUntil) ActivePresentation(double now)
+    {
+        int stacks = 0;
+        double longest = double.NegativeInfinity;
+        double earliest = double.PositiveInfinity;
+        for (int i = 0; i < _stacks.Count; i++)
+        {
+            double expires = _stacks[i].ExpiresAt;
+            if (expires <= now) continue;
+            stacks++;
+            if (expires > longest) longest = expires;
+            if (expires < earliest) earliest = expires;
+        }
+        return (stacks, longest, earliest);
+    }
+
+    /// <summary>Collects live stacks into <paramref name="into"/> before stepping or consuming remaining hits.</summary>
+    public void Trigger(double now, bool consumeAll, bool consumeHit, List<ReflectedStack> into)
+    {
+        into.Clear();
+        Expire(now);
+        if (_stacks.Count == 0) return;
+        for (int i = 0; i < _stacks.Count; i++)
+        {
+            var stack = _stacks[i];
+            double amount = consumeAll ? stack.Stored * stack.HitsLeft : stack.Stored;
+            into.Add(new(amount, stack.IgnorePhysicalReductionChance, stack.OverwhelmPhysicalReductionPct));
+        }
+        if (consumeAll) _stacks.Clear();
+        else if (consumeHit) AfterHit(now);
     }
 
     public (double Reflected, bool Applied) OnHit(double physicalDamage, double now, ImpaleStats.Settings settings, Random random,
@@ -85,7 +140,7 @@ public sealed class ImpaleState
     {
         Expire(now);
         var remaining = (Count: _stacks.Count, Reflected: 0d);
-        foreach (var (stored, hits, _) in _stacks) remaining.Reflected += stored * hits;
+        foreach (var stack in _stacks) remaining.Reflected += stack.Stored * stack.HitsLeft;
         _stacks.Clear();
         return remaining;
     }

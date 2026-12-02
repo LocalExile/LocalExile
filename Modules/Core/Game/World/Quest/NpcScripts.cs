@@ -20,6 +20,16 @@ public static partial class Game
         ["CharacterPassiveTreeScreen"] = InstanceNpcs.PassiveTreeUi,
         ["HideoutSelectionWindow"] = InstanceNpcs.HideoutSelectionUi,
         ["DelveMapScreen"] = 0x1c,
+        ["KalguurRecombinatorWindow"] = InstanceVillage.RecombinatorWindowUi,
+        ["KalguurRecruitmentWindow"] = InstanceVillage.RecruitmentWindowUi,
+        ["KalguurTownMapWindow"] = InstanceVillage.TownMapWindowUi,
+        ["KalguurMineWindow"] = InstanceVillage.MineWindowUi,
+        ["KalguurPortWindow"] = InstanceVillage.PortWindowUi,
+        ["KalguurFarmWindow"] = InstanceVillage.FarmWindowUi,
+        ["KalguurBlackSmithWindow"] = InstanceVillage.BlackSmithWindowUi,
+        ["KalguurDisenchantingWindow"] = InstanceVillage.DisenchantingWindowUi,
+        ["KalguurMapRunnersWindow"] = InstanceVillage.MapRunnersWindowUi,
+        ["KalguurFishingWindow"] = InstanceVillage.FishingWindowUi,
     };
 
     static Dictionary<string, int>? _npcTextAudioRows;
@@ -65,6 +75,7 @@ public static partial class Game
     /// <summary>Whether the row does something when its talk ends (or at once without a talk).</summary>
     public static bool EndsWithScript(NpcCatalog.Talk talk) =>
         talk.NextChat is not null || talk.FinishesChat || talk.AreaTransition is not null || talk.OpenScreenRequest is not null
+        || talk.GoToKingsmarch || talk.UnlocksHideout || talk.CreatesHideout
         || talk.RulesetEvents.Count > 0 || talk.MavenDialogs.Count > 0 || talk.ScriptTextAudios.Count > 0 || talk.PlayAnimations.Count > 0;
 
     // The row's world changes, when it is chosen: the NPC's own Transitionable steps on (Dialla withers, NPCTalk 534),
@@ -149,6 +160,38 @@ public static partial class Game
         await OnQuestTalk(player, npcId, npc, talk);
     }
 
+    // A shortcut has no open talk to close. Let subscribers claim event-only rows before deciding
+    // whether the caller should show the options. A handled event may open its own screen.
+    static async Task<bool> RunShortcutEvents(Player player, uint npcId, SpawnedNpc npc, NpcCatalog.Talk talk,
+        IReadOnlyList<string> events, IReadOnlyList<string> dialogs)
+    {
+        bool handled = false;
+        foreach (string ev in events)
+            handled |= await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, ev);
+
+        List<string>? unhandledDialogs = null;
+        foreach (string dialog in dialogs)
+        {
+            if (await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, "maven_dialog:" + dialog))
+                handled = true;
+            else (unhandledDialogs ??= []).Add(dialog);
+        }
+        if (!handled) return false;
+        if (player.TalkingTo == npcId && !player.InNpcTalk) player.TalkingTo = 0;
+        if (!await GameEvents.RunNpcTalkScript(player, npcId, npc, talk) && unhandledDialogs is not null)
+            foreach (string dialog in unhandledDialogs)
+                await SendMavenDialogAudio(player, npcId, npc, talk, dialog);
+        return true;
+    }
+
+    static Task SendMavenDialogAudio(Player player, uint npcId, SpawnedNpc npc, NpcCatalog.Talk talk, string dialogId)
+    {
+        if (FindMavenDialogAudioRow(dialogId) is not int audioRow) return Task.CompletedTask;
+        int speakerRow = Npcs.Find("Metadata/NPC/Epilogue/Maven")?.Row ?? npc.Npc.Row;
+        return Send(player, InstanceNpcs.TextAudio(npcId, (ushort)speakerRow, (ushort)audioRow),
+            $"0x01c7 SendMavenDialog({dialogId}) -> NPCTextAudio {audioRow} (NPCTalk {talk.Row})");
+    }
+
     /// <summary>When a row's talk ends (C→S 0x85 after it, or at once for a row without text): its next page
     /// (DoNPCChat), or the end of the dialogue (FinishNPCChat) with the screen it opens or the area it moves to. True when
     /// the script decided what comes next (the option list does not come back).</summary>
@@ -167,8 +210,9 @@ public static partial class Game
                 $"0x0084 npc 0x{npcId:x} {npc.Npc.Name} talks on: NPCTalk row {page.Row} (index {page.Index}, DoNPCChat)");
             return true;
         }
-        bool closes = talk.FinishesChat || talk.AreaTransition is not null || talk.OpenScreenRequest is not null;
-        bool hasPostActions = talk.RulesetEvents.Count > 0 || talk.MavenDialogs.Count > 0
+        bool closes = talk.FinishesChat || talk.AreaTransition is not null || talk.OpenScreenRequest is not null
+            || talk.GoToKingsmarch || talk.CreatesHideout;
+        bool hasPostActions = talk.UnlocksHideout || talk.RulesetEvents.Count > 0 || talk.MavenDialogs.Count > 0
             || talk.ScriptTextAudios.Count > 0 || talk.PlayAnimations.Count > 0;
         if (!closes && !hasPostActions) return false;
         if (closes)
@@ -180,17 +224,36 @@ public static partial class Game
             player.NpcTalkScript = null;
             await Send(player, InstanceNpcs.Talk(0), $"0x0084 object 0: {npc.Npc.Name}'s dialogue ends (FinishNPCChat, NPCTalk {talk.Row})");
         }
+        if (await GameEvents.RunNpcTalkScript(player, npcId, npc, talk)) return true;
+        if (talk.UnlocksHideout)
+        {
+            string claimArea = HideoutCatalog.ClaimForSpawnArea(player.Layout.Id)?.AreaId
+                ?? HideoutCatalog.ClaimForClaimArea(player.Layout.Id)?.AreaId
+                ?? HideoutCatalog.DefaultArea;
+            await UnlockHideoutForPlayer(player, claimArea, $"{npc.Npc.Name}: {talk.Option}");
+        }
+        if (talk.CreatesHideout)
+        {
+            string? preferred = HideoutCatalog.ClaimForSpawnArea(player.Layout.Id)?.AreaId
+                ?? HideoutCatalog.ClaimForClaimArea(player.Layout.Id)?.AreaId;
+            await CreateHideoutForPlayer(player, preferred, $"{npc.Npc.Name}: {talk.Option}");
+            return true;
+        }
         foreach (string ev in talk.RulesetEvents)
+        {
+            if (string.Equals(ev, "create_hideout", StringComparison.OrdinalIgnoreCase))
+            {
+                string? preferred = HideoutCatalog.ClaimForSpawnArea(player.Layout.Id)?.AreaId
+                    ?? HideoutCatalog.ClaimForClaimArea(player.Layout.Id)?.AreaId;
+                await CreateHideoutForPlayer(player, preferred, $"{npc.Npc.Name}: {talk.Option}");
+                return true;
+            }
             await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, ev);
+        }
         foreach (string dialogId in talk.MavenDialogs)
         {
-            if (!await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, "maven_dialog:" + dialogId)
-                && FindMavenDialogAudioRow(dialogId) is int audioRow)
-            {
-                int speakerRow = Npcs.Find("Metadata/NPC/Epilogue/Maven")?.Row ?? npc.Npc.Row;
-                await Send(player, InstanceNpcs.TextAudio(npcId, (ushort)speakerRow, (ushort)audioRow),
-                    $"0x01c7 SendMavenDialog({dialogId}) -> NPCTextAudio {audioRow} (NPCTalk {talk.Row})");
-            }
+            if (!await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, "maven_dialog:" + dialogId))
+                await SendMavenDialogAudio(player, npcId, npc, talk, dialogId);
         }
         foreach (var (audioId, npcTypeId, _) in talk.ScriptTextAudios)
         {
@@ -206,6 +269,11 @@ public static partial class Game
             if (!await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, "play_animation:" + clip)
                 && string.Equals(clip, "portal_out_01", StringComparison.OrdinalIgnoreCase))
                 await StepNpcTransition(player, npcId, npc, $"PlayAnimation({clip}) (NPCTalk {talk.Row})");
+        }
+        if (talk.GoToKingsmarch)
+        {
+            // SettlersModule intercepts GoToKingsmarch via GameEvents.NpcTalkScript; if not loaded, do nothing.
+            return true;
         }
         if (talk.OpenScreenRequest is var (screen, screenArg))
         {
@@ -228,6 +296,51 @@ public static partial class Game
                 $"{npc.Npc.Name}: {talk.Option} (AreaTransitionTo {area}, {index})");
         }
         return closes;
+    }
+
+    /// <summary>Unlocks a discoverable hideout template account-wide, sets <c>UnlockedHideouts</c> (LQF 3), and refreshes S→C 0x01f6.</summary>
+    public static async Task<bool> UnlockHideoutForPlayer(Player player, string hideoutAreaId, string why)
+    {
+        if (HardcoreProgressBlocked(player) || HideoutCatalog.ByAreaId(hideoutAreaId) is not { } hideout) return false;
+        bool hadUnlockedFlag = player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts);
+        bool newlyUnlocked = UnlockAccountHideout(player, hideout.AreaId);
+        if (!hadUnlockedFlag)
+            await SetLeagueQuestFlags(player, [Quests.League.UnlockedHideouts]);
+        if (player.Connection.PlayerSent && !player.Closed && !player.LeavingArea)
+            await Send(player, InstanceMicrotransactions.HideoutUnlocks(AccountCampaignHideoutRows(player)),
+                $"0x01f6 campaign hideout unlocked: {hideout.Name} ({why})");
+        if (newlyUnlocked && player.Commands is not null)
+            await player.Commands.Reply($"You have unlocked the {hideout.Name}!");
+        Console.WriteLine($"[gateway] {CharacterName(player)} unlocked hideout {hideout.AreaId} ({why}, newly={newlyUnlocked})");
+        return newlyUnlocked;
+    }
+
+    /// <summary>Creates the account's personal hideout (Helena <c>CreateHideout()</c> / <c>create_hideout</c>), sets LQF 3 &amp; 200,
+    /// pushes the hideout key, and warps the player into their new hideout.</summary>
+    public static async Task CreateHideoutForPlayer(Player player, string? preferredArea, string why,
+        byte transitionType = InstanceTransfer.TransitionExit)
+    {
+        if (HardcoreProgressBlocked(player)) return;
+        if (!string.IsNullOrWhiteSpace(preferredArea) && HideoutCatalog.ByAreaId(preferredArea) is not null)
+            UnlockAccountHideout(player, preferredArea);
+        string? area = CreateAccountHideout(player, preferredArea);
+        if (area is null || HideoutCatalog.ByAreaId(area) is not { } hideout)
+        {
+            if (player.Commands is not null)
+                await player.Commands.Reply("You have not unlocked a Hideout yet. Clear the Hideout in The Dread Thicket first.");
+            return;
+        }
+        await SetLeagueQuestFlags(player, [Quests.League.UnlockedHideouts, Quests.League.HaveHideout]);
+        if (player.Connection.PlayerSent && !player.Closed && !player.LeavingArea)
+        {
+            await Send(player, InstanceMicrotransactions.HideoutUnlocks(AccountCampaignHideoutRows(player)),
+                $"0x01f6 campaign hideout unlocks ({why})");
+            await SendWorldRecord(player, player.Id,
+                InstanceEntities.PlayerHideoutsUpdate(player.Id, hideout.Hash16, GameEvents.ResolveGuildHideoutHash(player) ?? 0),
+                $"0x02bc created personal hideout: {hideout.Name}");
+        }
+        Console.WriteLine($"[gateway] {CharacterName(player)} created hideout {hideout.AreaId} ({why})");
+        await WarpToHideout(player, why, transitionType, allowAutoCreate: false);
     }
 
     // The quest objects the engine created of this type (Quests.ObjectRule) go to their last Transitionable state on this

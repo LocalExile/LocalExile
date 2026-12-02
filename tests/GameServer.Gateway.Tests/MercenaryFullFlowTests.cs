@@ -341,20 +341,55 @@ public sealed class MercenaryFullFlowTests
             Assert.True(CharacterSaves.ChangeModuleData(player.Character.Name!, "mercenary.roster", _ => seedJson));
 
             byte areaRow = MercenaryTables.AreaRulesRow!.Value;
+            // With no mercenary spawned in the area (entityId == 0), ShowCurrent/ShowTemporary are clean no-ops.
             Assert.True(await GameEvents.AnyPacket(player, InstanceRulesets.ActionId, [0x02, 0xca, areaRow, 0x01, 0x04]));
             Assert.True(await GameEvents.AnyPacket(player, InstanceRulesets.ActionId, [0x02, 0xca, areaRow, 0x01, 0x05]));
 
-            writer.Dispose();
-            await drain;
+            // In a combat area where the invited permanent mercenary actually spawns, ShowCurrent emits 0x7b 0x60 with its non-zero entity id.
+            var combatPlayer = new Player(new(1, "1_1_2", 200, 200, 50, 50, (_, _) => true, []), 1, 1)
+            {
+                Connection = { LockstepClient = false, PlayerSent = true, Session = new("merc-show-combat", writer.GetStream(), cipher) },
+                Character = { Name = player.Character.Name, ClassRow = 2, League = "Standard", Experience = CharacterStats.LevelStarts[80] },
+                Instance = new InstanceState(),
+                PlayerLife = 2000,
+                PlayerMana = 1000,
+                Pools = new(80, 2000, 1000, 500, 0, Strength: 200, Dexterity: 200, Intelligence: 200),
+                LeagueModule = player.LeagueModule,
+            };
+            combatPlayer.Clock.Stop();
+            combatPlayer.Character.Passives.Add(Program.Passives.FindById("AscendancyLuminaryStart")!.GraphId);
+            combatPlayer.Character.Passives.Add(Program.Passives.FindById("AscendancyLuminary5")!.GraphId);
+            combatPlayer.Character.Passives.Add(Program.Passives.FindById("AscendancyLuminary9_")!.GraphId);
+            combatPlayer.Character.StatsChanged?.Invoke(StatInput.Passives);
+            try
+            {
+                await GameEvents.RunPlayerEntered(combatPlayer);
+                Assert.NotNull(combatPlayer.Companion);
+                uint spawnedId = combatPlayer.Companion!.EntityId;
+                Assert.NotEqual(0u, spawnedId);
 
-            byte[] expectedCurrent = InstanceWaypoints.OpenUi(InstanceWaypoints.MercenaryLoadoutUi, 0u, 0u);
-            byte[] expectedTemp = InstanceWaypoints.OpenUi(InstanceWaypoints.MercenaryLoadoutUi, 0u, 3u);
-            byte[] wireBytes = captured.ToArray();
-            var decrypt = new ConnectionCiphers(new byte[64], isClient: true);
-            decrypt.Receive.Process(wireBytes);
+                Assert.True(await GameEvents.AnyPacket(combatPlayer, InstanceRulesets.ActionId, [0x02, 0xca, areaRow, 0x01, 0x04]));
+                // Temporary slot 3 is not spawned in this area, so sub 5 still emits no entity-0 packet.
+                Assert.True(await GameEvents.AnyPacket(combatPlayer, InstanceRulesets.ActionId, [0x02, 0xca, areaRow, 0x01, 0x05]));
 
-            Assert.True(wireBytes.AsSpan().IndexOf(expectedCurrent) >= 0, "Expected S->C 0x7b 0x60 for invited permanent key 0");
-            Assert.True(wireBytes.AsSpan().IndexOf(expectedTemp) >= 0, "Expected S->C 0x7b 0x60 for temporary key 3");
+                writer.Dispose();
+                await drain;
+
+                byte[] forbiddenZeroCurrent = InstanceWaypoints.OpenUi(InstanceWaypoints.MercenaryLoadoutUi, 0u, 0u);
+                byte[] forbiddenZeroTemp = InstanceWaypoints.OpenUi(InstanceWaypoints.MercenaryLoadoutUi, 0u, 3u);
+                byte[] expectedSpawned = InstanceWaypoints.OpenUi(InstanceWaypoints.MercenaryLoadoutUi, spawnedId, 0u);
+                byte[] wireBytes = captured.ToArray();
+                var decrypt = new ConnectionCiphers(new byte[64], isClient: true);
+                decrypt.Receive.Process(wireBytes);
+
+                Assert.True(wireBytes.AsSpan().IndexOf(forbiddenZeroCurrent) < 0, "ShowCurrentMercenary must not send 0x7b 0x60 with entityId 0");
+                Assert.True(wireBytes.AsSpan().IndexOf(forbiddenZeroTemp) < 0, "ShowTemporaryMercenary must not send 0x7b 0x60 with entityId 0");
+                Assert.True(wireBytes.AsSpan().IndexOf(expectedSpawned) >= 0, "Expected S->C 0x7b 0x60 for spawned invited permanent mercenary");
+            }
+            finally
+            {
+                combatPlayer.Closed = true;
+            }
         }
         finally
         {

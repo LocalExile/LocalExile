@@ -21,14 +21,8 @@ public static class MercenaryWire
     /// <summary>QuestFlags Id whose HASH32 is <c>0xbd0b7d78</c> (row 2020): required on the encounter owner for Take/Rematch/Hire.</summary>
     public const string OwnerQuestFlag = "IsMapOwner";
 
-    /// <summary>S→C 0x285 (world group, 13 bytes: entity header, u16, u8).</summary>
-    public const ushort MarkId = 0x285;
-
-    /// <summary>Marks following talk open and countdown start.</summary>
-    public const ushort TalkValue = 0x61ad, CountdownValue = 0x2d50;
-
-    public static byte[] Mark(uint entityId, uint chain, ushort subframe, ushort value) =>
-        new LoginWriter().U16(MarkId).U32(entityId).U32(chain).U16(subframe).U16(value).U8(0).ToArray();
+    /// <summary>The mercenary's client Functions (S→C 0x285) called after the talk opens and the countdown starts.</summary>
+    public const string TalkFunction = "merc_enemyinspect_dialogue", CountdownFunction = "merc_leaving_dialogue";
 
     /// <summary>Rematch with Should Recruit = 1, C→S 0x2ca payload for ruleset 0xa1.</summary>
     public static readonly byte[] DuelChoice = [0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00];
@@ -45,7 +39,17 @@ public static class MercenaryWire
 
     /// <summary>The four shared states of a Mercenaries type, in .ot order: encounter_state, hired_state, leavetalk_enabled, light.</summary>
     public static readonly int[] MetStates = [1, 0, 0, 1], TalkStates = [1, 0, 1, 1], CountdownStates = [7, 0, 1, 1],
-        QuietStates = [7, 0, 0, 1], DuelStates = [2, 0, 0, 1], HiredStates = [0, 1, 0, 1];
+        QuietStates = [7, 0, 0, 1], DuelStates = [2, 0, 0, 1], HiredStates = [0, 1, 0, 1],
+        // encounter_state 8, "Party Member idle" in Mercenary.ot: the companions that wait beside the main Mercenary.
+        PartyIdleStates = [8, 0, 0, 1],
+        // hired_state 2, "Inactive follower e.g. town or hideout" in Mercenary.ot: a permanent Mercenary at its standard.
+        WaitingStates = [0, 2, 0, 1],
+        // encounter_state 3, "Duel failed": the client plays the Mercenary's beat-player line and hides its minimap icon.
+        FailedStates = [3, 0, 0, 1];
+
+    /// <summary>The actor skill id of a duel body's EASMercenaryPortalOut: above every kit (0x4000+) and combo child (0x4400+) id,
+    /// since the client binary-searches the actor's skills by id.</summary>
+    public const ushort PortalOutSkillId = 0x4ff0;
 
     /// <summary>The frames, counted from the duel choice, of the second mark, the quiet state and the switch to the duel.</summary>
     public static readonly int[] CountdownFrames = [18, 24, 54];

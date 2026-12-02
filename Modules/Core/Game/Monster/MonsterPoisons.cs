@@ -6,11 +6,20 @@ using GameServer.Core.World;
 public static partial class Game
 {
     static MonsterPoisons.Settings PoisonSettingsFrom(IEnumerable<(uint Stat, int Value)> rows, string hand, Func<uint, int> get,
-        IReadOnlyDictionary<uint, int>? local = null, bool projectileAttack = false)
+        IReadOnlyDictionary<uint, int>? local = null, bool projectileAttack = false,
+        bool applyTriggeredSpellPoison = false, Player? player = null)
     {
-        var settings = MonsterPoisons.Settings.From(rows, hand, get, local, projectileAttack);
+        var settings = MonsterPoisons.Settings.From(rows, hand, get, local, projectileAttack,
+            UnappliedAilmentDurationPct(player, StatConditions.PoisonedEnemy, get));
         double factor = Math.Max(0, 1 + get(Stat.UniqueVolkuursClutchPoisonDurationPlusPctFinal) / 100d);
-        return settings with { Seconds = settings.Seconds * factor };
+        bool alwaysPoisons = applyTriggeredSpellPoison && get(Stat.TriggeredSpellsPoisonOnHit) != 0;
+        return settings with
+        {
+            Seconds = settings.Seconds * factor,
+            Chance = alwaysPoisons ? 100 : settings.Chance,
+            TriggeredSpellPoisonsOnHit = alwaysPoisons,
+            AllDamageWithTriggeredSpell = applyTriggeredSpellPoison && get(Stat.TriggeredSpellsAllDamageCanPoison) != 0,
+        };
     }
 
     /// <summary>BuffDefinitions row 10 <c>poison</c>.</summary>
@@ -22,26 +31,33 @@ public static partial class Game
         SupportedHitInputs? capturedInputs = null, int addedChaos = 0)
     {
         var get = SupportedAilmentStats(player, skillId, playerStats, capturedInputs);
-        string hand = spell ? "spell" : "main_hand";
-        var rows = capturedInputs is null
-            ? SupportedAilmentRows(player, skillId, hand, weapon, additionalIncreased, addedChaos: addedChaos)
-            : SupportedAilmentRowsFrom(capturedInputs, hand, additionalIncreased);
+        var inputs = capturedInputs ?? SupportedHitInputsFor(player, skillId, weapon: weapon, addedChaos: addedChaos);
+        string hand = inputs?.Secondary == true ? "secondary" : spell ? "spell" : "main_hand";
+        var rows = inputs is null ? [] : SupportedAilmentRowsFrom(inputs, hand, additionalIncreased);
         return WithOverheat(player, skillId, PoisonSettingsFrom(rows, hand, get,
-            spell ? null : weapon is null ? MainHandLocalSources(player) : weapon.LocalSources));
+            spell ? null : weapon is null ? MainHandLocalSources(player) : weapon.LocalSources,
+            applyTriggeredSpellPoison: inputs?.ApplyTriggeredSpellPoison == true, player: player));
     }
 
     /// <summary>The default melee attack's poison, from the rows <see cref="DefaultAttackIgnite"/> reads.</summary>
     public static MonsterPoisons.Settings DefaultAttackPoison(Player player, IReadOnlyDictionary<uint, int> playerStats,
         SkillCatalog.Unarmed? weapon = null, long additionalIncreased = 0, DamageConversion? conversion = null,
-        int? accuracy = null)
+        int? accuracy = null, TargetStateEffects targetEffects = default)
     {
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         var sourceWeapon = weapon ?? WeaponFor(player);
-        return PoisonSettingsFrom(AilmentPanelStats.Compute(new("main_hand", Spell: false, Melee: true) { WeaponStats = sourceWeapon.LocalSources },
+        var raw = targetEffects.AddBaseTo(
             SupportedAttackDamage.Raw(sourceWeapon, Get, new(accuracy ?? PlayerAccuracy(player, playerStats)), melee: true),
-            conversion ?? SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(playerStats, Stats, attack: true), sourceWeapon, Get),
-            Get, additionalIncreased),
-            "main_hand", Get, sourceWeapon.LocalSources);
+            1.0);
+        var damageConversion = targetEffects.ApplyConversionGain(conversion ?? SupportedAttackDamage.WithWeaponGains(
+            DamageStats.Conversion(playerStats, Stats, attack: true), sourceWeapon, Get));
+        return PoisonSettingsFrom(AilmentPanelStats.Compute(new("main_hand", Spell: false, Melee: true)
+            {
+                WeaponStats = sourceWeapon.LocalSources,
+                TargetIncreases = targetEffects.AilmentIncreases,
+            },
+            raw, damageConversion, Get, additionalIncreased),
+            "main_hand", Get, sourceWeapon.LocalSources, player: player);
     }
 
     // A landed hit's poison: the chance the panel shows (virtual_total_{hand}_chance_to_poison_on_hit_%: the caster's and
@@ -51,13 +67,19 @@ public static partial class Game
     // the hit's own increases and the monster's resistance, already in <paramref name="mitigated"/>, must not reach it.
     public static void PoisonOnHitLocked(Player player, SpawnedMonster target, DamagePacket mitigated,
         bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
-        MonsterPoisons.Settings settings, double now, Random random) =>
+        MonsterPoisons.Settings settings, double now, Random random, SkillPoisonStats poisonSkill = default) =>
         TryPoisonOnHitLocked(player, target, mitigated, spell, critical, playerStats, skill, settings, now, random,
-            out _, out _);
+            poisonSkill, out _, out _);
+    public static bool TryPoisonOnHitLocked(Player player, SpawnedMonster target, DamagePacket mitigated,
+        bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
+        MonsterPoisons.Settings settings, double now, Random random, out double perSecond, out double seconds) =>
+        TryPoisonOnHitLocked(player, target, mitigated, spell, critical, playerStats, skill, settings, now, random,
+            default, out perSecond, out seconds, playerOwned: true);
 
     public static bool TryPoisonOnHitLocked(Player player, SpawnedMonster target, DamagePacket mitigated,
         bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
-        MonsterPoisons.Settings settings, double now, Random random, out double perSecond, out double seconds)
+        MonsterPoisons.Settings settings, double now, Random random, SkillPoisonStats poisonSkill, out double perSecond, out double seconds,
+        bool playerOwned = true, bool? cursedBeforeHit = null)
     {
         perSecond = seconds = 0;
         if (target.Dead || target.Life == 0 || settings.Seconds <= 0) return false;
@@ -67,7 +89,8 @@ public static partial class Game
         int Player(uint key) => playerStats.GetValueOrDefault(key);
         int Skill(uint name) => skill is not null && name is var key ? skill.GetValueOrDefault(key) : 0;
         int Get(uint name) => Player(name) + Skill(name);
-        bool allDamage = Get(Stat.AllDamageCanPoison) != 0 || !spell && !settings.Secondary && settings.AllDamageWithWeapon;
+        bool allDamage = poisonSkill.AllDamage || settings.AllDamageWithTriggeredSpell
+            || Get(Stat.AllDamageCanPoison) != 0 || !spell && !settings.Secondary && settings.AllDamageWithWeapon;
         if ((allDamage ? mitigated.MinTotal : phys + chaos) <= 0) return false;
 
         if (MonsterPoisons.Prohibited(Get)) return false;
@@ -78,9 +101,15 @@ public static partial class Game
                 ? Get(Stat.SpellsChanceToPoisonOnHitPct)
                 : settings.Secondary ? 0
                 : Get(Stat.ChanceToPoisonOnHitWithAttacksPct) + settings.WeaponChance + settings.ProjectileChance);
+        if (!spell && !settings.Secondary && critical) chance += settings.WeaponCriticalChance;
         if (chaos > 0) chance += Get(Stat.ChaosDamageChanceToPoisonPct);
+        bool cursed = cursedBeforeHit ?? (target.HasCurses && target.Curses.HasActive(now));
+        if (cursed)
+            chance += (long)Get(Stat.ChanceToPoisonPctVsCursedEnemies)
+                + Get(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies);
 
-        if (chance <= 0 || !RandomRolls.Chance((int)Math.Clamp(chance, 0, 100), 100, random)) return false;
+        if (!settings.TriggeredSpellPoisonsOnHit
+            && (chance <= 0 || !RandomRolls.Chance((int)Math.Clamp(chance, 0, 100), 100, random))) return false;
         if (target.Mods.Effects[Stat.CannotBePoisoned] != 0) return false;
         int avoid = target.Mods.Effects[Stat.AvoidPoisonPct];
         if (avoid > 0 && RandomRolls.Chance(avoid, 100, random)) return false;
@@ -95,23 +124,40 @@ public static partial class Game
         bool additionalAllowed = Get(Stat.CannotInflictAdditionalPoisons) == 0;
         int extraOnFreshTarget = additionalAllowed ? Get(Stat.AdditionalPoisonsPlusToApplyVsNonPoisonedEnemies) : 0;
         int extraWithWeapon = additionalAllowed && !spell && !settings.Secondary ? settings.AdditionalWithWeapon : 0;
-        if (!ApplyHitPoisonsLocked(target.Poisons, now, perSecond, seconds,
-            extraOnFreshTarget, doubleChance, random, extraWithWeapon)) return false;
-        InflictedLocked(player, target, AilmentType.Poison, now + seconds);
+        int extraFromChance = additionalAllowed
+            && RandomRolls.Chance(Get(Stat.AdditionalPoisonChancePctWhenInflictingPoison), 100, random) ? 1 : 0;
+        if (!ApplyHitPoisonsLocked(target.Poisons, now, perSecond, seconds, extraOnFreshTarget, out double appliedDps, doubleChance, random,
+            ActorScale.Saturate((long)extraWithWeapon + extraFromChance), poisonSkill, KillLootSupport.Read(skill))) return false;
+        if (playerOwned)
+        {
+            PlagueBearerOnPoisonInflictedLocked(player, appliedDps * seconds);
+            InflictedLocked(player, target, AilmentType.Poison, now + seconds / target.RecipientDebuffRate);
+            if (target.Hostile) player.RecentEvents.Record(StatConditions.PoisonedEnemy, now);
+        }
         ReservationPoisonLocked(player, now);
         return true;
     }
 
-    static bool ApplyHitPoisonsLocked(MonsterPoisons target, double now, double perSecond, double seconds, int additional,
-        int doubleChance = 0, Random? random = null, int additionalAlways = 0)
+    static bool ApplyHitPoisonsLocked(MonsterPoisons target, double now, double perSecond, double seconds, int additional, out double appliedDps,
+        int doubleChance = 0, Random? random = null, int additionalAlways = 0, SkillPoisonStats poisonSkill = default,
+        KillLootSupport loot = default)
     {
         // Decide whether Lethal Dose applies before inserting any poisons from this hit.
         int extra = additional > 0 && target.Stacks(now) == 0 ? additional : 0;
         extra = ActorScale.Saturate((long)extra + Math.Max(0, additionalAlways));
-        bool AddPoison() => target.Add(now,
-            doubleChance > 0 && random is not null && RandomRolls.Chance(doubleChance, 100, random) ? perSecond * 2 : perSecond, seconds);
+        int totalDouble = Math.Clamp(doubleChance + poisonSkill.DoubleChance, 0, 100);
+        double totalDps = 0;
+        bool AddPoison()
+        {
+            double dps = totalDouble > 0 && random is not null && RandomRolls.Chance(totalDouble, 100, random)
+                ? perSecond * 2 : perSecond;
+            if (!target.Add(now, dps, seconds, loot)) return false;
+            totalDps += dps;
+            return true;
+        }
         bool applied = AddPoison();
         for (int i = 0; i < extra; i++) applied |= AddPoison();
+        appliedDps = totalDps;
         return applied;
     }
 
@@ -151,7 +197,10 @@ public static partial class Game
                     if (m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] != 0
                         || m.Effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] != 0)
                         damageToKill = (uint)Math.Min(uint.MaxValue, (long)m.Life + MonsterEnergyShieldOf(m).Current);
-                    damage = m.Poisons.Advance(now, MonsterDotTaken(m, DamageType.Chaos, now), damageToKill);
+                    if (MaimDotTaken.TryGetValue(m, out var maim) && maim.Overlaps(m.Poisons.AccruedThrough, now))
+                        damage = m.Poisons.Advance(now, maim.Boundaries(m.Poisons.AccruedThrough, now),
+                            at => MonsterDotTaken(m, DamageType.Chaos, at), damageToKill);
+                    else damage = m.Poisons.Advance(now, MonsterDotTaken(m, DamageType.Chaos, now, maimTaken: 0), damageToKill);
                 }
                 if (damage > 0)
                 {
@@ -165,6 +214,7 @@ public static partial class Game
                         CleanupDeadMonsterLocked(player.Area, id, m);
                         CollectVaalSoulAtDeathLocked(player, m);
                         m.Poisons.ClearAtDeath(now, poisonDeath: true);
+                        RecordDegenLoot(player.Area, m, m.Poisons.DeathLootAt ?? now, m.Poisons.DeathLoot);
                     }
                     hits.Add((id, m, m.Life, damage));
                     if (stageStarts) CommitBossStage(player, id, m, now);

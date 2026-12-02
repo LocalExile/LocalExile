@@ -441,7 +441,16 @@ sealed class DungeonLayout(TerrainCache files, LevelRandom rng, List<string> not
         }
         foreach (var row in used) pool.Remove(row, true);
         if (waiting.Count == 0 || share == 0) return;
-        if (share < waiting.Count) throw new NotSupportedException("more extra feature rooms than the share (0x1421347c0's shuffle) is not ported");
+        if (share < waiting.Count)
+        {
+            // 0x142108fbd → 0x1421347c0: partial forward Fisher-Yates shuffle keeping `share` entries, then resize.
+            for (int i = 0, remaining = waiting.Count; i < share && remaining > 0; i++, remaining--)
+            {
+                int j = remaining < 2 ? 0 : (int)rng.Uniform((uint)remaining);
+                (waiting[i], waiting[i + j]) = (waiting[i + j], waiting[i]);
+            }
+            waiting.RemoveRange(share, waiting.Count - share);
+        }
         if (waiting.Any(w => w.Row.Tiles.Count != 0)) throw new NotSupportedException("extra feature tiles (the pool's tile store, +0x90) are not ported");
 
         var saved = Save();

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 
 public static partial class Game
 {
@@ -18,13 +19,48 @@ public static partial class Game
     // In the area's frame, with the other on-hit curses. Each hit reapplies a hex for its full duration, at most once a
     // second so a fast attacker does not re-send the buff on every hit.
     internal static void ItemCursesOnHitLocked(Player player, SpawnedMonster target, IReadOnlyDictionary<uint, int> hitStats,
-        double now, bool mayTriggerMark = true)
+        double now, bool mayTriggerMark = true, Random? random = null)
     {
+        if ((!target.HasCurses || !target.Curses.HasActive(now))
+            && hitStats.GetValueOrDefault(Stat.CurseWithEnfeebleOnHitPctAgainstUncursedEnemies) is > 0 and var enfeebleChance
+            && GameServer.Core.World.RandomRolls.Chance(enfeebleChance, 100, random ?? AreaRng(player)))
+            ApplyItemCurseLocked(player, target, "Enfeeble", 1, now, hitStats);
         foreach (var (stat, effect) in ItemCurseOnHitStats)
             ApplyItemCurseLocked(player, target, effect, hitStats.GetValueOrDefault(stat), now, hitStats);
         if (mayTriggerMark && !ItemEffectRules.Enabled)
             TryTriggeredAssassinsMarkLocked(player, target, hitStats.GetValueOrDefault(Stat.CurseOnHitLevelAssassinsMark),
                 now, hitStats, "AssassinsMarkTriggered");
+    }
+
+    readonly record struct SocketedHitHex(ushort Skill, SupportedGem Gem, int Chance);
+
+    static SocketedHitHex[] CaptureSocketedHitHexes(Player player, ActiveSkillSet? active)
+    {
+        List<SocketedHitHex>? hexes = null;
+        var skills = SkillsFor(player);
+        var gems = active is null ? GemSkillEffects(player) : active.Gems;
+        foreach (var (id, effect, _, _, _, gemId) in gems)
+        {
+            if (gemId == 0 || !CurseCatalog.Hex(skills.EffectId(effect))) continue;
+            var gem = BaseSupportedSkill(player, id);
+            int chance = gem.Stats.GetValueOrDefault(Stat.UniqueCurseEnemiesWithSocketedCurseOnHitPctChance);
+            if (gem.RequirementsMet && chance > 0 && gem.Supports.Count(s => s.Effect.Added.Contains(36)) == 1)
+                (hexes ??= []).Add(new(id, gem, chance));
+        }
+        return hexes?.ToArray() ?? [];
+    }
+
+    static void ApplySocketedHitHexesLocked(Player player, SpawnedMonster target, double now,
+        IReadOnlyDictionary<uint, int> hitStats, Random random)
+    {
+        // Mark of Submission's own support carries the Hex's chance. Cache the compatible sockets, including
+        // the empty result, for the lifetime of the current active skills.
+        var active = CurrentActiveSkills(player);
+        var hexes = active is null ? CaptureSocketedHitHexes(player, null)
+            : (active.HitHexes ??= CaptureSocketedHitHexes(player, active));
+        foreach (var hex in hexes)
+            if (RandomRolls.Chance(hex.Chance, 100, random))
+                ApplyCurseLocked(player, target, hex.Skill, now, aura: false, hex.Gem, hitStats);
     }
 
     static void TryDeathmarkedLocked(Player player, SpawnedMonster target, double now, IReadOnlyDictionary<uint, int> stats) =>
@@ -69,13 +105,13 @@ public static partial class Game
     }
 
     static void ApplyItemCurseLocked(Player player, SpawnedMonster target, string effect, int level, double now,
-        IReadOnlyDictionary<uint, int> stats)
+        IReadOnlyDictionary<uint, int> stats, bool ignoresLimit = false)
     {
         if (level <= 0) return;
         if (target.HasCurses && target.Curses.All.TryGetValue((player.Id, effect), out var held)
-            && now < held.Until && now - held.Applied < 1) return;
+            && held.IgnoresLimit == ignoresLimit && now < held.Until && now - held.Applied < 1) return;
         var curse = ItemCurseStats(SkillsFor(player), effect, level);
-        if (curse.Count != 0) ApplyCurseDataLocked(player, target, 0, effect, curse, now, false, stats);
+        if (curse.Count != 0) ApplyCurseDataLocked(player, target, 0, effect, curse, now, false, stats, ignoresLimit: ignoresLimit);
     }
 
     static IReadOnlyDictionary<uint, int> ItemCurseStats(SkillCatalog skills, string effect, int level) =>

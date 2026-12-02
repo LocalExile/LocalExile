@@ -149,7 +149,8 @@ public static partial class Game
     static void SyncShieldChargeMovementStat(Player player, double at)
     {
         player.Pools = PoolsFor(player, player.Pools.Level);
-        int publishedPct = player.Pools.MovementVelocityPct + player.Rampage.Current.MovementPercent;
+        int publishedPct = player.Pools.MovementVelocityPct
+            + (player.Pools.FixedMovementVelocity ? 0 : player.Rampage.Current.MovementPercent);
         // Publish into Area.Stats immediately so the 0x1b3 movement-speed update ships in the same frame as Shield Charge's
         // 0x1ab start/end for both Lockstep and Predictive clients.
         if (player.Frames.Running && player.Area.Stats.HasWritten(player.Id))
@@ -260,10 +261,10 @@ public static partial class Game
             player.NextAttackAt = AttackTiming.After(startAt, baseNext, endSeconds);
             if (player.Connection.LockstepClient)
             {
-                double frameEnd = player.Connection.LockstepFrame?.End ?? startAt;
+                double frameStart = player.Connection.LockstepFrame?.Start ?? startAt;
                 string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
                 double cutIn = endSeconds * Animations.AttackCutIn(ao, AnimationWeaponProfileFor(player), "bash1");
-                player.LockstepBusyUntil = Math.Max(player.LockstepBusyUntil, Math.Min(startAt + endSeconds, frameEnd + cutIn));
+                player.LockstepBusyUntil = Math.Max(player.LockstepBusyUntil, Math.Min(startAt + endSeconds, frameStart + cutIn));
             }
             return run.Token;
         }
@@ -373,7 +374,7 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} Shield Charge damage: shield base {shieldWeapon.MinDamage}-{shieldWeapon.MaxDamage}, " +
                 $"up to {maximumMore}% more at {run.MaxDistance:0} cells{(charged ? "" : " (no-charge)")}");
         criticalRoll ??= CaptureSkillCriticalRoll(player, skillId);
-        double ruthless = RuthlessBlowMore(player, skillId, id => skillStats.GetValueOrDefault(id));
+        RuthlessUse ruthless = CaptureRuthlessUse(player, skillId, id => skillStats.GetValueOrDefault(id));
         var pathHit = new HashSet<uint>();
         Task Hit((int X, int Y) at, int radius, ISet<uint>? once, int? hitAction, double distForScale,
             Func<uint, (int X, int Y), bool>? targetFilter = null)

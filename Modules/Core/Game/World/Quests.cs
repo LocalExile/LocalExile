@@ -127,6 +127,9 @@ public static partial class Game
         await UpdateQuestNpcs(player, $"quest flags {string.Join(", ", change.Effective)}");
         if (change.Effective.Contains(GlyphQuest.PlacedGlyphs))
             await ChangeSubmergedPassage(player, ClientHasQuestFlag(player, GlyphQuest.PlacedGlyphs));
+        if (on && change.Changed.Contains("a6q4-AreaCleared")
+            && !player.Character.LeagueQuestFlags.Contains(Quests.League.LillyHideoutUnlocked))
+            await SetLeagueQuestFlags(player, [Quests.League.LillyHideoutUnlocked]);
         // The quest engine's objects and chests whose state follows a flag (World/Quest/QuestEngine.cs).
         await UpdateQuestObjectStates(player, change.Effective);
         foreach (uint id in change.Removed)
@@ -361,6 +364,7 @@ public static partial class Game
         if (DepravedTrinity.GateShown(player, id, transition) is bool shown) return shown;
         if (KitavaActFive.GateShown(player, transition) is bool kitavaShown) return kitavaShown;
         if (KitavaActTen.GateShown(player, transition) is bool finalKitavaShown) return finalKitavaShown;
+        if (MalachaiEncounter.GateShown(player, transition) is bool coreShown) return coreShown;
         // The Reverie Device's six consumable portals replace the old permanent quest exit.
         if (QuestsOf(player).Includes("QuestObjects") && player.Layout.Id == MapDevice.CampaignDeviceArea
             && transition.DestinationHash16 == AreaTransitionCatalog.HashOf(MapDevice.CampaignMapArea)) return false;

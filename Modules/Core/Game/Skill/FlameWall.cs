@@ -1,0 +1,137 @@
+using GameServer.Core.Projectiles;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
+
+public static partial class Game
+{
+    const string FlameWallEffect = "FlameWall";
+    const string FlameWallType = "Metadata/Monsters/Anomalies/Firewall";
+    const int FlameWallHalfWidth = 4;
+
+    static readonly StateMachineData FlameWallStates = new([0, 0, 0], 0,
+        ["parent_gameobject_id", "firewall_action_id", "firewall_detach_id"]);
+
+    public sealed partial class ProjectileSession
+    {
+        sealed record FlameWall(GameArea Area, uint Id, DamageGround Primary, DamageGround Secondary,
+            ProjectileInteraction Surface)
+        {
+            public bool Ended;
+        }
+
+        sealed record FlameWallAugment(GameArea Area, DamageGround Secondary, DamageRange AddedFire);
+
+        readonly List<FlameWall> flameWalls = [];
+
+        internal static DamageRange FlameWallAddedFire(ProjectileEntity projectile) =>
+            (projectile.Augmentation as FlameWallAugment)?.AddedFire ?? default;
+
+        internal static void ApplyFlameWallBurn(ProjectileDamage contact, SpawnedMonster target, GameArea area)
+        {
+            if (contact.Projectile.Augmentation is not FlameWallAugment fire || !ReferenceEquals(fire.Area, area)
+                || !fire.Secondary.Source.Active || fire.Secondary.Dps <= 0 || fire.Secondary.Linger <= 0
+                || !DamageGroundTarget(target)) return;
+
+            var ground = fire.Secondary;
+            var state = DamageGroundsByArea.GetOrCreateValue(area);
+            long at = Math.Max(contact.At, state.Previous);
+            ground.Mark(contact.Target.Id, target, at);
+            if (!ground.Registered)
+                ground.Source.RegisterDamageGround(area, state, ground, at, at + ground.Linger);
+        }
+
+        internal void ReleaseFlameWall(uint actor, int effect, IReadOnlyDictionary<uint, int> own,
+            IReadOnlyDictionary<uint, int> caster, (int X, int Y) from, (int X, int Y) target, double more)
+        {
+            int length = own.GetValueOrDefault(Stat.WallMaximumLength);
+            int limit = own.GetValueOrDefault(Stat.NumberOfAllowedFirewalls);
+            var kinds = DurationKinds(Player, effect);
+            double Seconds(uint stat) => SkillDurationModifiers.Seconds(own.GetValueOrDefault(stat),
+                caster.GetValueOrDefault, own.GetValueOrDefault, kinds);
+
+            double duration = Seconds(Stat.BaseSkillEffectDuration);
+            if (length <= 0 || limit <= 0 || duration <= 0) return;
+            double secondaryDuration = Seconds(Stat.BaseSecondarySkillEffectDuration);
+            var stats = SkillAreaStats(Player, own, effect, caster);
+            double Burn(uint stat, double seconds) =>
+                FireSpellGroundDps(own, caster, stats, seconds, own.GetValueOrDefault(stat)) * more;
+
+            var at = Player.Layout.WalkableFor(target.X, target.Y, 0) ? target : Player.Layout.Near(target);
+            var centre = Vector(at);
+            var direction = (Vector(target) - Vector(from)).Unit;
+            if (direction.Length == 0) direction = new(1, 0);
+            var half = new ProjectileVector(-direction.Y, direction.X) * (length * .5);
+            var area = Player.Area;
+            long start = Runtime.Now;
+            while (flameWalls.Count >= limit) EndFlameWall(flameWalls[0], start);
+
+            var primary = AddDamageGround(centre - half, FlameWallHalfWidth, duration, DamageType.Fire,
+                Burn(Stat.BaseFireDamageToDealPerMinute, duration), start, segmentEnd: centre + half,
+                wallBurn: FlameWallBurn.Primary);
+            var secondary = AddDamageGround(centre - half, FlameWallHalfWidth, duration, DamageType.Fire,
+                Burn(Stat.SecondaryBaseFireDamageToDealPerMinute, secondaryDuration), start, segmentEnd: centre + half,
+                linger: ProjectileRuntime.Time(secondaryDuration), wallBurn: FlameWallBurn.Secondary);
+            uint id = Player.TakeObjectId();
+            var addedFire = new DamageRange(own.GetValueOrDefault(Stat.FlameWallMinimumAddedFireDamage),
+                own.GetValueOrDefault(Stat.FlameWallMaximumAddedFireDamage)).Normalized.NonNegative;
+            var augment = new FlameWallAugment(area, secondary, addedFire);
+            var surface = new ProjectileInteraction(id, ProjectileInteractionKind.Augment, centre - half, centre + half)
+            {
+                Team = 1,
+                StartsAt = primary.Start,
+                EndsAt = primary.End,
+                OnAugment = projectile =>
+                {
+                    // Passing additional walls refreshes the strongest augmentation instead of stacking base fire.
+                    if (projectile.Augmentation is not FlameWallAugment current
+                        || addedFire.Average > current.AddedFire.Average
+                        || addedFire.Average == current.AddedFire.Average && secondary.Dps > current.Secondary.Dps)
+                        projectile.Augmentation = augment;
+                },
+            };
+            var surfaces = ProjectileSurfaces.GetOrCreateValue(area);
+            lock (surfaces) surfaces.Add(surface);
+            var wall = new FlameWall(area, id, primary, secondary, surface);
+            flameWalls.Add(wall);
+
+            var states = FlameWallStates.Set("parent_gameobject_id", unchecked((int)actor));
+            var blob = new BlobWriter()
+                .U8(0).U8(0)
+                .Positioned(at.X, at.Y, (float)Math.Atan2(direction.Y, direction.X), blocking: false, blocksNoWalker: true)
+                .Stats([(Stat.WallMaximumLength, length)]).U32(0).U32(0).U8(0)
+                .U16(0) // Buffs.
+                .U32(1).Zeros(51) // Life.
+                .U8(0); // Animated uses the type's own rig.
+            states.Write(blob);
+            var bytes = blob.U8(0).ToArray(); // Tasks.
+            Player.TrackProjectileObject(wall.Id);
+            Create(wall.Id, () => wall.Ended ? null : InstanceEntities.CreateObject(wall.Id,
+                InstanceEntities.ObjectTypeHash(FlameWallType), bytes), wake: true, log: "Flame Wall");
+            Runtime.Schedule(primary.End, () => EndFlameWall(wall, primary.End));
+        }
+
+        void EndFlameWall(FlameWall wall, long at)
+        {
+            if (wall.Ended) return;
+            wall.Ended = true;
+            flameWalls.Remove(wall);
+            if (ProjectileSurfaces.TryGetValue(wall.Area, out var surfaces))
+                lock (surfaces) surfaces.Remove(wall.Surface);
+            wall.Primary.End = Math.Min(wall.Primary.End, at);
+            wall.Secondary.End = Math.Min(wall.Secondary.End, at);
+            RemoveTemporaryWallObject(wall.Area, wall.Id);
+        }
+
+        void ClearFlameWalls()
+        {
+            if (flameWalls.Count == 0) return;
+            var area = flameWalls[0].Area;
+            void Remove(GameArea _)
+            {
+                while (flameWalls.Count > 0) EndFlameWall(flameWalls[^1], Runtime.Now);
+            }
+            if (area.Driven && !area.Owned) area.Defer(Remove);
+            else Remove(area);
+        }
+    }
+}

@@ -7,7 +7,7 @@ public static partial class Game
 
     internal sealed record EarthshatterAttack(ProjectileSession Session,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) Gem, ushort Sequence,
-        SkillCriticalRoll Critical, double Ruthless, bool Exerted, bool SeismicExerted, int? RallyingDamage,
+        SkillCriticalRoll Critical, RuthlessUse Ruthless, bool Exerted, bool SeismicExerted, int? RallyingDamage,
         RetainedAreaAttack Fissure, RetainedAreaAttack Burst)
     {
         internal bool Active => Session.Active && Session.Player.PlayerLife > 0;
@@ -137,7 +137,7 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem admitted,
         (int X, int Y) from, (int X, int Y) to, ushort sequence, int repeats, AttackHand hand,
         SkillCatalog.Unarmed weapon, int? offCritical, SkillCriticalRoll critical, double radiusMore, double damageMore,
-        double ruthless, bool exerted, bool seismicExerted, int? rallyingDamage, double contactAt)
+        RuthlessUse ruthless, bool exerted, bool seismicExerted, int? rallyingDamage, double contactAt)
     {
         var session = ProjectilesFor(player);
         long contact = ProjectileRuntime.Time(contactAt);
@@ -162,7 +162,7 @@ public static partial class Game
         double fissureMore = More(Stat.SpikeSlamFissureDamagePlusPctFinal) * damageMore;
         double spikeMore = More(Stat.SpikeSlamExplosionDamagePlusPctFinal) * More(Stat.SpikeSlamSpikeDamagePlusPctFinal) * damageMore;
         var fissureSource = CaptureExertedAreaAttack(player, skillId, admitted, hand, weapon, offCritical, fissureMore, fissureMore, "fissure",
-            exerted, (seismicExerted ? 1 : 0) + (MeleeWarcryTriggersFor(critical)?.Count ?? 0), rallyingDamage);
+            exerted, (seismicExerted ? 1 : 0) + (MeleeWarcryTriggersFor(critical)?.Count ?? 0), rallyingDamage, critical);
         var attack = new EarthshatterAttack(session, gem, sequence, critical, ruthless, exerted, seismicExerted, rallyingDamage, fissureSource,
             fissureSource with { HitMore = spikeMore, AilmentMore = spikeMore, Phase = "spike" });
         int capacity = AreaStat(Stat.SpikeSlamMaxSpikes);

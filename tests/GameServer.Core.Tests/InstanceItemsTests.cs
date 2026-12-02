@@ -106,6 +106,10 @@ public class InstanceItemsTests
         Assert.Equal(InstanceItems.UseItemOnLength, m.Length);
         Assert.Equal(InstanceItems.UseItemOnLength, InstanceProtocol.KnownClientLength(InstanceItems.UseItemOnId));
         Assert.Equal(new InstanceItems.UseItemOn(1, 0x40000018, 1, 187), InstanceItems.ReadUseItemOn(m));
+        Assert.Equal("0225" + "00000002000000030000000400000006" + "12345678000000010000000000000000",
+            Convert.ToHexString(InstanceItems.CurrencyUseEffect(2, 3, 4, 6, 0x12345678, 1)));
+        Assert.Equal("0263AABBCCDD000000010000002A" + "000B4964656E74696679416C6C" + "00000000",
+            Convert.ToHexString(InstanceItems.ItemUsed(0xAABBCCDD, 1, 42, soundEffectId: "IdentifyAll")));
     }
 
     [Fact]

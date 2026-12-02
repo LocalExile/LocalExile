@@ -25,6 +25,63 @@ public class CampaignDoorTests
     }
 
     [GameFilesFact]
+    public void Ossuary_hidden_door_seals_corridor_with_full_model_hull_until_unblocked()
+    {
+        var layout = AreaLayouts.For(AreaTransitionCatalog.HashOf(Act5Areas.Ossuary)!.Value, 1);
+        var placed = new QuestObjectTypes.AreaPlacements(Act5Areas.Ossuary, 1, []);
+        var door = Assert.Single(placed.Of(Act5Objects.OssuaryDoor));
+        var info = QuestObjectTypes.Find(Act5Objects.OssuaryDoor)!;
+        var player = new Player(layout, 1, 1) { Instance = new() };
+
+        const uint id = 0x5001;
+        Game.ApplyQuestObjectBarrier(player, id, door, info, blocked: true);
+        Assert.True(player.DoorBarriers.TryGetValue(id, out var hull));
+        Assert.True(hull.Count > 500);
+        Assert.True(player.SightDoorBarriers.TryGetValue(id, out var sight));
+        Assert.NotEmpty(sight);
+
+        // Local corridor BFS across the secret wall: blocked by full model hull, open once unblocked.
+        bool CanCrossCorridor()
+        {
+            var walk = layout.Walkable!;
+            var barrier = player.Barrier;
+            (int X, int Y)? left = null, right = null;
+            for (int d = 15; d <= 50 && left is null; d++)
+            {
+                if (walk(door.X - d, door.Y) && !barrier.Contains((door.X - d, door.Y))) left = (door.X - d, door.Y);
+                else if (walk(door.X, door.Y - d) && !barrier.Contains((door.X, door.Y - d))) left = (door.X, door.Y - d);
+            }
+            for (int d = 15; d <= 50 && right is null; d++)
+            {
+                if (walk(door.X + d, door.Y) && !barrier.Contains((door.X + d, door.Y))) right = (door.X + d, door.Y);
+                else if (walk(door.X, door.Y + d) && !barrier.Contains((door.X, door.Y + d))) right = (door.X, door.Y + d);
+            }
+            if (left is null || right is null) return false;
+            var seen = new HashSet<(int, int)> { left.Value };
+            var queue = new Queue<(int X, int Y)>();
+            queue.Enqueue(left.Value);
+            while (queue.Count > 0)
+            {
+                var (x, y) = queue.Dequeue();
+                if ((x, y) == right.Value) return true;
+                foreach (var (nx, ny) in new[] { (x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1) })
+                {
+                    if (Math.Abs(nx - door.X) > 65 || Math.Abs(ny - door.Y) > 65) continue;
+                    if (!walk(nx, ny) || barrier.Contains((nx, ny)) || !seen.Add((nx, ny))) continue;
+                    queue.Enqueue((nx, ny));
+                }
+            }
+            return false;
+        }
+
+        Assert.False(CanCrossCorridor());
+        Game.ApplyQuestObjectBarrier(player, id, door, info, blocked: false);
+        Assert.Empty(player.DoorBarriers);
+        Assert.Empty(player.SightDoorBarriers);
+        Assert.True(CanCrossCorridor());
+    }
+
+    [GameFilesFact]
     public void A_guardian_door_only_blocks_a_room_with_a_working_inbound_teleport()
     {
         const string module = "guardian-door-test";

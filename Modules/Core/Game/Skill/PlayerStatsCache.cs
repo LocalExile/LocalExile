@@ -19,14 +19,19 @@ public static partial class Game
         FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame && frame.Graph is { } graph
             ? graph.Values.GetValueOrDefault(key) : CachedPlayerStats(player, out _).GetValueOrDefault(key);
 
-    /// <summary>The raw stats of the passives and items (CharacterStatSources): in an area's frames those the graph's last
-    /// Sources step summed, not to be changed; off them worked out now.</summary>
-    /// A stat rule works them out itself, so the graph records what it read.
+    // The last Sources step is usable between rules while its inventory is current. A weapon swap can change it mid-frame.
+    static IReadOnlyDictionary<uint, int>? CurrentFrameStatSources(Player player)
+    {
+        if (StatGraph.InRule || !FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame
+            || frame.Outputs.Sources is not { } sources) return null;
+        var items = ItemsOfUnread(player);
+        return ReferenceEquals(items, frame.Items) && items.Changes == frame.ItemChanges ? sources : null;
+    }
+
+    /// <summary>The raw passive and item stats. Uses the current frame's sources when available, otherwise rebuilds them.
+    /// Stat rules can read their in-scope <see cref="StatMap"/> for inputs tracked by <see cref="StatGraph"/>.</summary>
     public static IReadOnlyDictionary<uint, int> StatSourceValues(Player player) =>
-        !StatGraph.InRule && FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame && frame.Outputs.Sources is { } sources
-            && ReferenceEquals(ItemsOfUnread(player), frame.Items)
-            && ItemsOfUnread(player).Changes == frame.ItemChanges
-            ? sources : CharacterStatSources(player).Stats;
+        CurrentFrameStatSources(player) ?? CharacterStatSources(player).Stats;
 
     /// <summary>The player's stats, not to be changed: in an area's frames the graph's last step's values, off them a
     /// fresh build.</summary>
@@ -36,6 +41,18 @@ public static partial class Game
 
     public static Dictionary<uint, int> CachedPlayerStats(Player player, out double baselineLifePerSecond) =>
         CachedPlayerStats(player, out baselineLifePerSecond, out _);
+
+    public static Dictionary<uint, int> CachedPlayerStats(Player player, out double baselineLifePerSecond,
+        out double baselineEnergyShieldFromLifePerSecond)
+    {
+        if (FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame && frame.Graph is { } graph)
+        {
+            baselineLifePerSecond = frame.Outputs.BaselineLifePerSecond;
+            baselineEnergyShieldFromLifePerSecond = frame.Outputs.BaselineEnergyShieldFromLifePerSecond;
+            return new(graph.Values);
+        }
+        return CharacterPlayerStatsSnapshot(player, out baselineLifePerSecond, out baselineEnergyShieldFromLifePerSecond, out _);
+    }
 
     /// <summary>The stats as of the graph's last step in an area's frames, else a fresh build; with
     /// <paramref name="capturePanelSources"/>, the panel's sources too (what the tail's first step saw).</summary>
@@ -209,6 +226,7 @@ public static partial class Game
     /// <summary>The framework's hand-over (Player.StatsChanged): marks the steps that read the input.</summary>
     internal static void PlayerStatInputChanged(Player player, StatInput input)
     {
+        if (input == StatInput.Pools) RefreshBloodRageDegen(player);
         if (!FrameStatsOf.TryGetValue(player, out var frame) || frame.Graph is not { } graph) return;
         switch (input)
         {
@@ -223,7 +241,8 @@ public static partial class Game
                 break;
             case StatInput.RecentEnemyHits:
                 if (graph.Values.GetValueOrDefault(RecentEnemyHits.PerHit) != 0
-                    || graph.Values.GetValueOrDefault(RecentEnemyHits.GenericChance) != 0)
+                    || graph.Values.GetValueOrDefault(RecentEnemyHits.GenericChance) != 0
+                    || graph.Values.GetValueOrDefault(Stat.WardDelayRecoveryPlusPctPerEnemyHitTakenRecently) != 0)
                     graph.MarkRule((int)PlayerStatStep.RecentHits);
                 break;
             case StatInput.FlaskEffects:
@@ -267,10 +286,12 @@ public static partial class Game
     static bool PetrifiedBloodCapped(Player player, IReadOnlyDictionary<uint, int> stats)
     {
         if (!player.PetrifiedBlood.Active || player.PlayerLife == 0) return false;
+        var recoveryGet = PanelStats.WhileMoving(name => name is var key ? stats.GetValueOrDefault(key) : 0,
+            player.Walk.Moving(AreaTime(player)));
         var (lifeRegenPerMinute, _) = PanelStats.LifeRegeneration(
-            name => name is var key ? stats.GetValueOrDefault(key) : 0, player.Pools.Life);
-        double factor = LifeRegenerationKeystoneFactor(name => stats.GetValueOrDefault(name));
-        uint margin = PetrifiedBlood.RecoveryMargin(lifeRegenPerMinute * factor / 60);
+            recoveryGet, player.Pools.Life, player.Pools.EnergyShield,
+            LifeRegenerationKeystoneFactor(name => stats.GetValueOrDefault(name)));
+        uint margin = PetrifiedBlood.RecoveryMargin(lifeRegenPerMinute / 60);
         return (long)player.PlayerLife + margin >= (uint)((long)player.PlayerMaxLife * LowLifeThresholdPct(stats) / 100);
     }
 
@@ -304,6 +325,8 @@ public static partial class Game
         if (!ReferenceEquals(items, frame.Items) || items.Changes != frame.ItemChanges || frame.WorldRevision != worldRevision)
         {
             if (frame.Items is not null) graph.MarkInput((int)StatInput.Items);
+            // Reconfigure cached effects even when a world rule changed but its source stat still has the same value.
+            if (frame.WorldRevision != worldRevision) frame.Updated = true;
             (frame.Items, frame.ItemChanges, frame.WorldRevision) = (items, items.Changes, worldRevision);
         }
         long statsRev = GameEvents.Stats.Revision;
@@ -318,6 +341,11 @@ public static partial class Game
             if (frame.PlayerStatSourcesEventRevision >= 0) graph.MarkRule((int)PlayerStatStep.Sources);
             frame.PlayerStatSourcesEventRevision = sourcesRev;
         }
+        // A moving or newly spawned enemy can cross the radius while the player stands still.
+        if (player.StatSourcesCache?.Key.Flags is ReadFlags watched
+            && watched.TryGetValueUnrecorded(NearbyRareOrUniqueFlag, out bool wasNearby)
+            && wasNearby != (player.PlayerLife > 0 && RareOrUniqueForStatSnapshot(player, clock)))
+            graph.MarkRule((int)PlayerStatStep.Sources);
         runningFrame = frame;
         bool built;
         long statProbe = ConnectionPerformance.ProbeStart();
@@ -406,14 +434,16 @@ public static partial class Game
                 MarkPlayerStats(player, PlayerStatStep.TailCritical);
             if (player.StatSourcesCache?.Key.Amounts?.WasRead(key) == true
                 || key == StatConditions.ConsumedCorpse
-                    && graph.Values.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPctPerCorpseConsumedRecently) > 0)
+                    && graph.Values.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPctPerCorpseConsumedRecently) > 0
+                || key == ShockedUnshockedEnemy
+                    && graph.Values.GetValueOrDefault(Stat.BurningDamagePlusPctPerNonShockedEnemyShockedRecentlyUpTo120Pct) > 0)
                 MarkPlayerStats(player, PlayerStatStep.Sources);
         };
         On([PlayerStatStep.Rage], a => player.Rage.Changed = a);
         // A soul eaten at the cap changes no stat, but its beam is shown.
         On([PlayerStatStep.SoulEater, PlayerStatStep.AttackSpeed], a => player.SoulEater.Changed = () => { a(); PresentStats(player); });
         On([PlayerStatStep.SpiritLeadership], a => player.SpiritChieftains.Changed = a);
-        On([PlayerStatStep.Ward], a => player.Ward.Changed = a);
+        On([PlayerStatStep.Ward, PlayerStatStep.Sources], a => player.Ward.Changed = a);
         On([PlayerStatStep.Sources, PlayerStatStep.TimedRecovery], a => player.WardBreak.Changed = a);
         On([PlayerStatStep.TotemAura], a => player.Totems.Changed = a);
         On([PlayerStatStep.Rampage], a => player.Rampage.Changed = a);
@@ -454,6 +484,23 @@ public static partial class Game
     public static void MarkPlayerStats(Player player, PlayerStatStep step)
     {
         if (FrameStatsOf.TryGetValue(player, out var frame) && frame.Graph is { } graph) graph.MarkRule((int)step);
+    }
+
+    /// <summary>A source changed during combat. Further reads must see it before the next Stats phase.</summary>
+    public static void InvalidatePlayerStatSources(Player player)
+    {
+        if (!FrameStatsOf.TryGetValue(player, out var frame)) return;
+        frame.Graph?.MarkRule((int)PlayerStatStep.Sources);
+        frame.ByFrame = false;
+    }
+
+    static void ReservedLifeLimitsChanged(Player player)
+    {
+        if (!FrameStatsOf.TryGetValue(player, out var frame) || frame.Graph is not { } graph
+            || graph.Values.GetValueOrDefault(Stat.MaximumLifeLeechAmountPerLeechPlusPctPer5PctLifeReserved) == 0) return;
+        graph.MarkRule((int)PlayerStatStep.TailPanels);
+        // Combat keeps fractions even when the rounded panel result is unchanged.
+        frame.Updated = true;
     }
 
     internal static int PlayerStatStepRuns(Player player, PlayerStatStep step) =>

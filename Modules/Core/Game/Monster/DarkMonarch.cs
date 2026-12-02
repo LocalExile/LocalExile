@@ -38,12 +38,12 @@ public static partial class Game
                 }
                 if (player.Golems.All.ContainsKey(minion.Id) && fighter is not null)
                 {
-                    RemoveGolemLocked(player, fighter, now);
+                    RetireGolemWithDeathEffectsLocked(player, fighter, now);
                     saveGolems = true;
                 }
                 else if (player.Summons.Fighters.ContainsKey(minion.Id) && fighter is not null)
                 {
-                    RemoveSummonLocked(player, fighter, now);
+                    RetireSummonWithDeathEffectsLocked(player, fighter, now);
                     saveSummons = true;
                 }
                 else if (player.Reservations.Fighters.ContainsKey(minion.Id) && fighter is not null)

@@ -20,6 +20,18 @@ public static partial class Game
     public static bool RunBossKilled(MapDevice.OpenMap? run) => run is not null
         && MapRuns.Any(p => p.Value.Run == run.Run && p.Value.Completed);
 
+    public static bool CurrentMapBossesKilled(Player player) => MapRunOf(player) is not null
+        && player.Instance is { } instance && MapRuns.TryGetValue(instance, out var progress) && progress.Completed;
+
+    public static bool CurrentMapBossesKilled(Player player, bool checkCurrentMonsters)
+    {
+        if (!checkCurrentMonsters) return CurrentMapBossesKilled(player);
+        if (player.Instance is not { } instance || MapDevice.ForInstance(player) is not { } run) return false;
+        var progress = MapRuns.GetValue(instance, _ => new(run.Run, CompletionBosses(run.Area.Id)));
+        lock (progress)
+            return progress.Completed || MapBossesDefeatedLocked(player, progress);
+    }
+
     static int[] CompletionBosses(string area)
     {
         var bosses = (Packs.For(area)?.Bosses ?? []).Select(row => Monsters.Find(row.ToString()))
@@ -36,19 +48,13 @@ public static partial class Game
             || MapDevice.ForInstance(player) is not { } run) return;
         var progress = MapRuns.GetValue(instance, _ => new(run.Run, CompletionBosses(run.Area.Id)));
         double now = AreaTime(player);
-        if (progress.Completed || progress.Bosses.Count == 0 || !force && now < progress.NextCheck) return;
-        progress.NextCheck = now + 0.25;
-        bool alive = false;
-        foreach (var monster in player.Area.Monsters.Values.Concat(player.Area.DormantMonsters.Values))
+        lock (progress)
         {
-            if (!monster.Hostile || monster.Variety is not { } variety || !progress.Bosses.Contains(variety.Row)) continue;
-            if (monster.Dead || monster.Life <= 0) progress.Killed.Add(variety.Row);
-            else alive = true;
+            if (progress.Completed || progress.Bosses.Count == 0 || !force && now < progress.NextCheck) return;
+            progress.NextCheck = now + 0.25;
+            if (!MapBossesDefeatedLocked(player, progress)) return;
+            progress.Completed = true;
         }
-        // Remember kills before a corpse is consumed, but never complete while a twin or a later boss is alive
-        // or a required boss has not spawned yet.
-        if (alive || !progress.Bosses.IsSubsetOf(progress.Killed)) return;
-        progress.Completed = true;
         Console.WriteLine($"[gateway] {run.Owner} map run {run.Run} completed: {run.Area.Id}");
         if (run.PantheonSoul is { } soul)
             await DeliverCapturedSouls(player, run.Owner, soul.VesselItemId);
@@ -71,6 +77,20 @@ public static partial class Game
                 // A visitor disconnected; the next listing still reads this run's completed state.
             }
         }
+    }
+
+    static bool MapBossesDefeatedLocked(Player player, MapRunProgress progress)
+    {
+        if (progress.Bosses.Count == 0) return false;
+        bool alive = false;
+        foreach (var monster in player.Area.Monsters.Values.Concat(player.Area.DormantMonsters.Values))
+        {
+            if (!monster.Hostile || monster.Variety is not { } variety || !progress.Bosses.Contains(variety.Row)) continue;
+            if (monster.Dead || monster.Life <= 0) progress.Killed.Add(variety.Row);
+            else alive = true;
+        }
+        // Keep a defeated boss after its corpse leaves the roster. Check live twins and later forms too.
+        return !alive && progress.Bosses.IsSubsetOf(progress.Killed);
     }
 
     const string PendingSoulsKey = "pantheon.pendingSouls";
@@ -164,6 +184,20 @@ public static partial class Game
     public static async Task<bool> ResendMapPortals(Player player)
     {
         bool single = await SendSinglePortals(player, "listed again");
+        if (player.Instance is { } instance)
+        {
+            string self = CharacterName(player);
+            foreach (var other in instance.Presence.PlayersExcept(player.Id))
+            {
+                if (other.Closed || other.LeavingArea || !other.Connection.PlayerSent) continue;
+                bool hasSelfPortal;
+                lock (other.PeerPortals)
+                    hasSelfPortal = other.PeerPortals.Values.Any(p => string.Equals(p.Owner, self, StringComparison.OrdinalIgnoreCase));
+                if (!hasSelfPortal) continue;
+                try { single |= await SendSinglePortals(other, "owner portal cosmetic changed"); }
+                catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
+            }
+        }
         uint deviceId = MapDeviceHere(player)?.Id ?? 0;
         lock (player.MapPortals)
             if (player.MapPortals.Count == 0) return single;
@@ -219,8 +253,19 @@ public static partial class Game
         return (ushort)Cosmetics.Portals[(int)((uint)seed % (uint)Cosmetics.Portals.Count)].Index;
     }
 
+    public static ushort PortalVariationForOwner(Player viewer, string? owner, uint portal)
+    {
+        if (owner is null || string.Equals(owner, CharacterName(viewer), StringComparison.OrdinalIgnoreCase))
+            return PortalVariation(viewer, portal);
+        byte mode = CharacterSaves.Cosmetics(owner).GetValueOrDefault(InstanceMicrotransactions.PortalSlot) is
+            { Record: 0, Option: 1 or 2 } choice ? choice.Option : (byte)0;
+        if (mode == 0 || Cosmetics.Portals.Count == 0) return CharacterSaves.PortalCosmetic(owner);
+        int seed = mode == 1 ? HashCode.Combine(viewer.Seed, viewer.Ticket) : HashCode.Combine(viewer.Seed, viewer.Ticket, portal);
+        return (ushort)Cosmetics.Portals[(int)((uint)seed % (uint)Cosmetics.Portals.Count)].Index;
+    }
+
     static InstanceMapDevice.Portal SinglePortalEntry(Player player, uint id, ushort area, string? owner = null, ushort? variation = null) =>
-        new(id, area, owner ?? CharacterName(player), Variation: variation ?? PortalVariation(player, id));
+        new(id, area, owner ?? CharacterName(player), Variation: variation ?? PortalVariationForOwner(player, owner, id));
 
     /// <summary>
     /// For a portal that already stands when the player arrives: its 0x8f entry, sent before its create. The client plays a
@@ -320,7 +365,7 @@ public static partial class Game
             try
             {
                 await Send(player, InstanceMapDevice.Portals(0, [new(id, 0)]), null);
-                await SendWorldRemoval(player, id, $"0x02bd remove custom portal 0x{id:x}");
+                RemoveAfterDelay(player, id, 0.5, $"0x02bd remove custom portal 0x{id:x}");
             }
             finally { Program.ViewOf.Value = previousView; }
         }
@@ -381,6 +426,7 @@ public static partial class Game
             int originX = portal.X, originY = portal.Y;
             var transfer = new PendingTransfer(destArea, targetInstance, newInstance, ArriveAt: arriveAt)
             {
+                TransitionType = InstanceTransfer.TransitionMapPortal,
                 Done = response =>
                 {
                     if (!response.Ok || response.Instance == 0) return;

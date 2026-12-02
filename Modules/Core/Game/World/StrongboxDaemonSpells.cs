@@ -211,6 +211,10 @@ public static partial class MapStrongboxes
         void Set(string name, int value) { if (Stats.Key(name) is uint key) stats[key] = value; }
         Set("active_skill_area_of_effect_radius", radius);
         Set("total_skill_area_of_effect_radius_+%_including_final", SkillArea.RadiusPercent(GetKey, true));
+        // Actions::FireStorm::StartStorm (0x141d34a85) reads skill_effect_duration (stat 0x168), not
+        // base_skill_effect_duration; without it the meteor/bolt loop exits after the first impact at t = 0.
+        int baseDuration = GetStat("base_skill_effect_duration");
+        if (baseDuration > 0) Set("skill_effect_duration", baseDuration);
         // GrantedEffects SkillID: the client's own skill-stat builder adds it as skill_behaviour_variation, and an action
         // takes its data row from it (ChestExplode's is 30: its geometry; without it the box's Explodes drew nothing).
         Set("skill_behaviour_variation", catalog.BehaviourVariation(effect));
@@ -282,8 +286,8 @@ public static partial class MapStrongboxes
             if (player.Immune || InGracePeriod(player)) continue;
             var stats = CharacterPlayerStats(player);
             double now = AreaTime(player);
-            ApplyPlayerAilmentsLocked(player, now, a => a.Inflict(kind, magnitude, seconds, now,
-                key => stats.GetValueOrDefault(key), player.IncomingHitRandom));
+            var defences = PlayerElementalDefencesAt(player, now, stats.GetValueOrDefault);
+            ApplyPlayerAilmentsLocked(player, now, a => a.Inflict(kind, magnitude, seconds, now, defences, player.IncomingHitRandom));
             double after = player.ElementalAilments.Magnitude(kind, now);
             Console.WriteLine($"[map-content] strongbox daemon {kind} {magnitude:0.#} for {seconds:0.#} s on {CharacterName(player)}: " +
                 (after > 0 ? $"active ({after:0.#})" : "avoided or immune"));
@@ -298,9 +302,11 @@ public static partial class MapStrongboxes
         foreach (var player in PlayersNear(source, at, radius).ToArray())
         {
             if (player.Immune || InGracePeriod(player)) continue;
-            var stats = skillStats.Where(p => CurseOnPlayerStats.Contains(Stats.Name(p.Key) ?? "")).ToDictionary(p => p.Key, p => p.Value);
+            double casterMore = Math.Max(0, 1 + skillStats.GetValueOrDefault(Stat.CurseEffectPlusPctFinalVsPlayers) / 100d);
+            var stats = skillStats.Where(p => CurseOnPlayerStats.Contains(Stats.Name(p.Key) ?? ""))
+                .ToDictionary(p => p.Key, p => p.Value);
             if (Stats.Key("you_are_cursed_with_" + curse.Name) is uint flag) stats[flag] = 1;
-            await AddPlayerDebuff(player, curse.Buff, 0, stats, seconds);
+            await AddPlayerDebuff(player, curse.Buff, 0, stats, seconds, endsOnDeath: false, casterMore: casterMore);
         }
     }
 
@@ -333,14 +339,15 @@ public static partial class MapStrongboxes
     /// as the box's guards: its loot waits for them too.</summary>
     static async Task Revive(Player player, Area area, Box box, int radius)
     {
-        var dead = new List<(uint Id, MonsterCatalog.Variety Variety, byte Level, MonsterRarity Rarity, (int X, int Y) At, bool Remove)>();
+        var dead = new List<(uint Id, MonsterCatalog.Variety Variety, byte Level, MonsterRarity Rarity,
+            MonsterModSet Mods, (int X, int Y) At, bool Remove)>();
         double now = AreaTime(player);
         foreach (var (id, m) in player.Area.Monsters)
             if (m.Hostile && m.Dead && !m.CorpseConsumed && !m.Ailments.Shattered && !Game.IsSpectreCorpse(m) && m.Variety is { } variety
                 && Distance(m.Walk.Position(now), (box.X, box.Y)) <= radius * 2)
             {
                 m.CorpseConsumed = true;
-                dead.Add((id, variety, (byte)m.Level, m.Rarity, m.Walk.Position(now), !m.CreatedAsCorpse));
+                dead.Add((id, variety, (byte)m.Level, m.Rarity, m.Mods, m.Walk.Position(now), !m.CreatedAsCorpse));
             }
         if (dead.Count == 0) return;
         var onslaught = new MonsterModSet([], [], new MonsterModEffects(new Dictionary<uint, int>
@@ -348,11 +355,11 @@ public static partial class MapStrongboxes
             [Stat.AttackSpeedPlusPct] = 20, [Stat.CastSpeedPlusPct] = 20, [Stat.BaseMovementVelocityPlusPct] = 20,
         }));
         var risen = new List<uint>();
-        foreach (var (id, variety, level, rarity, at, remove) in dead)
+        foreach (var (id, variety, level, rarity, mods, at, remove) in dead)
         {
             if (remove) await SendWorldRemoval(player, id, null);
-            uint again = await SpawnMonster(player, variety, level, rarity, at.X, at.Y, alone: false, log: false,
-                extraMods: onslaught, owned: (_, m) => m.Aggro = true);
+            // Rebuild native modifiers from the corpse's affix rolls before applying the box's Onslaught.
+            uint again = await ReviveMonster(player, variety, level, rarity, at, mods, onslaught);
             if (again != 0) risen.Add(again);
         }
         await area.Gate.WaitAsync();
@@ -460,22 +467,38 @@ public static partial class MapStrongboxes
         var here = player.Walk.Position(at);
         bool alive = player.PlayerLife > 0 && !player.Paused && !InGracePeriod(player);
         var inside = alive ? zones.Where(z => Distance(here, z.At) <= z.Radius).ToArray() : [];
+        var contact = GroundContact.None;
+        foreach (var zone in inside)
+        {
+            if (zone.Type == DamageType.Fire && zone.Dps > 0) contact |= GroundContact.Burning;
+            if (zone.Ailment == "chill") contact |= GroundContact.Chilled;
+            if (zone.Ailment == "shock") contact |= GroundContact.Shocked;
+        }
+        SetGroundContact(player, GroundContactSource.Strongbox, contact);
         if (inside.Length > 0 && UnaffectedByGround(player) is var unaffected)
             inside = [.. inside.Where(z => !(unaffected.Burning && z.Type == DamageType.Fire && z.Dps > 0
                 || unaffected.Chilled && z.Ailment == "chill" || unaffected.Shocked && z.Ailment == "shock"))];
         var immune = inside.Length > 0 ? PlayerImmunities(player) : [];
-        double dps = inside.Where(z => z.Dps > 0 && !immune.Contains(z.Type))
-            .Sum(z => z.Dps * (z.Type == DamageType.Physical ? 1 : 1 - Math.Min(MaxResistance(player, z.Type), Resistance(player, z.Type)) / 100.0));
-        player.Degens[share] = dps;
-        share.Dps = dps;
+        Span<double> rates = stackalloc double[5];
+        rates.Clear();
+        foreach (var zone in inside)
+        {
+            if (zone.Dps <= 0 || immune.Contains(zone.Type)) continue;
+            double resisted = zone.Type == DamageType.Physical ? zone.Dps
+                : zone.Dps * (1 - Math.Min(MaxResistance(player, zone.Type), DamageTakenResistance(player, zone.Type)) / 100.0);
+            rates[(int)zone.Type] += resisted;
+        }
+        player.Degens.Set(share, rates[(int)DamageType.Physical], rates[(int)DamageType.Fire], rates[(int)DamageType.Cold],
+            rates[(int)DamageType.Lightning], rates[(int)DamageType.Chaos]);
+        share.Dps = player.Degens[share];
         foreach (var zone in inside.Where(z => z.Ailment is not null))
         {
             var kind = zone.Ailment == "chill" ? PlayerElementalAilments.Kind.Chill : PlayerElementalAilments.Kind.Shock;
             int magnitude = kind == PlayerElementalAilments.Kind.Chill ? 10 : 15;
             if (player.ElementalAilments.Magnitude(kind, at) >= magnitude) continue;
             var stats = CharacterPlayerStats(player);
-            ApplyPlayerAilmentsLocked(player, at, a => a.Inflict(kind, magnitude, .3, at,
-                key => stats.GetValueOrDefault(key), player.IncomingHitRandom));
+            var defences = PlayerElementalDefencesAt(player, at, stats.GetValueOrDefault);
+            ApplyPlayerAilmentsLocked(player, at, a => a.Inflict(kind, magnitude, .3, at, defences, player.IncomingHitRandom));
         }
     }
 
@@ -485,6 +508,7 @@ public static partial class MapStrongboxes
     /// <summary>The zones' share of a leaving player's degen goes with them.</summary>
     static void LeaveZones(Player player)
     {
+        SetGroundContact(player, GroundContactSource.Strongbox, GroundContact.None);
         if (!ZoneShare.TryGetValue(player, out var share)) return;
         player.Degens[share] = 0;
         share.Dps = 0;

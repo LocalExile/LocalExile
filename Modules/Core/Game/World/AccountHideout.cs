@@ -17,7 +17,8 @@ public static partial class Game
         Dictionary<string, List<CharacterSaves.SavedMonsterStatue>> Statues,
         Dictionary<string, List<SavedHideoutDecoration>>? Decorations = null,
         Dictionary<string, ushort>? Music = null,
-        Dictionary<string, SavedHideoutDecoration>? MapDevices = null);
+        Dictionary<string, SavedHideoutDecoration>? MapDevices = null,
+        List<string>? UnlockedAreas = null);
     public sealed class HideoutMigrationSettings
     {
         public string? LegacySourceCharacter { get; set; }
@@ -61,10 +62,17 @@ public static partial class Game
         return store.FindCharacter(character) is { } owner ? store.GetAccount(owner.AccountId)?.Name : null;
     }
 
-    static AccountHideoutProfile FromLegacyHideout(string character, CharacterSaves.Save save, string? area = null) =>
-        new(area ?? save.SelectedHideout ?? HideoutCatalog.DefaultArea, character,
+    static AccountHideoutProfile FromLegacyHideout(string character, CharacterSaves.Save save, string? area = null)
+    {
+        string chosen = area ?? save.SelectedHideout ?? "";
+        List<string> unlocked = !string.IsNullOrWhiteSpace(chosen) && HideoutCatalog.ByAreaId(chosen) is { } h && !HideoutCatalog.IsMtx(h.Row)
+            ? [chosen]
+            : !string.IsNullOrWhiteSpace(chosen) ? [HideoutCatalog.DefaultArea] : [];
+        return new(chosen, character,
             save.HideoutPlacements is null ? [] : new(save.HideoutPlacements),
-            save.MonsterStatues is null ? [] : new(save.MonsterStatues));
+            save.MonsterStatues is null ? [] : new(save.MonsterStatues),
+            UnlockedAreas: unlocked);
+    }
 
     static AccountHideoutProfile? SharedHideout(Player player, bool instanceOwner = false, bool create = false) => Saves.Atomically<AccountHideoutProfile?>(() =>
     {
@@ -80,17 +88,141 @@ public static partial class Game
                 .FirstOrDefault(c => c.Save?.SelectedHideout is not null);
             AccountHideoutProfile? initial = first is { Save: { } legacy }
                 ? FromLegacyHideout(first.Value.Name, legacy)
-                : create ? FromLegacyHideout(CharacterName(player), CharacterSaves.Load(CharacterName(player)) ?? new([])) : null;
+                : create ? new("", CharacterName(player), [], [], UnlockedAreas: []) : null;
             if (initial is null) return null;
             stash.ChangeModuleData(AccountHideoutKey, prior => prior ?? JsonSerializer.Serialize(initial));
             text = stash.ModuleData(AccountHideoutKey);
-            SynchronizeHomeSelection(account, initial.Area);
+            if (!string.IsNullOrWhiteSpace(initial.Area))
+                SynchronizeHomeSelection(account, initial.Area);
         }
         var profile = JsonSerializer.Deserialize<AccountHideoutProfile>(text!)
             ?? throw new InvalidDataException("The account hideout profile is empty.");
-        if (!instanceOwner && CharacterSaves.Load(CharacterName(player))?.SelectedHideout != profile.Area)
+        if (!instanceOwner && !string.IsNullOrWhiteSpace(profile.Area)
+            && CharacterSaves.Load(CharacterName(player))?.SelectedHideout != profile.Area)
             CharacterSaves.SetSelectedHideout(CharacterName(player), profile.Area);
         return profile;
+    });
+
+    /// <summary>Account-wide unlocked non-MTX hideout area IDs (shared across all leagues, matching retail PoE).</summary>
+    public static HashSet<string> AccountUnlockedHideouts(Player player)
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (SharedHideout(player) is { } profile)
+        {
+            if (profile.UnlockedAreas is not null)
+                foreach (string a in profile.UnlockedAreas)
+                    if (!string.IsNullOrWhiteSpace(a)) result.Add(a);
+            // Legacy profiles saved before UnlockedAreas existed always have their selected area (and Lush if MTX) unlocked.
+            if (profile.UnlockedAreas is null && !string.IsNullOrWhiteSpace(profile.Area))
+            {
+                if (HideoutCatalog.ByAreaId(profile.Area) is { } h && !HideoutCatalog.IsMtx(h.Row))
+                    result.Add(profile.Area);
+                else
+                    result.Add(HideoutCatalog.DefaultArea);
+            }
+        }
+        else if (CharacterSaves.Load(CharacterName(player))?.SelectedHideout is { Length: > 0 } legacyArea)
+        {
+            if (HideoutCatalog.ByAreaId(legacyArea) is { } h && !HideoutCatalog.IsMtx(h.Row))
+                result.Add(legacyArea);
+            else
+                result.Add(HideoutCatalog.DefaultArea);
+        }
+        return result;
+    }
+
+    /// <summary>True when the account has unlocked at least one gameplay hideout template (e.g. via Act 2 "Safe and Sound").</summary>
+    public static bool HasUnlockedAnyHideout(Player player) =>
+        AccountUnlockedHideouts(player).Count > 0 || player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts)
+        || player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout);
+
+    /// <summary>True when the player has a personal hideout available to visit.</summary>
+    public static bool HasPersonalHideout(Player player) =>
+        HomeHideout(player) is not null && player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout);
+
+    /// <summary>Rows (&lt; 128) for S→C 0x01f6 campaign hideout unlock bitmask.</summary>
+    public static int[] AccountCampaignHideoutRows(Player player)
+    {
+        var unlocked = AccountUnlockedHideouts(player);
+        if (unlocked.Count == 0) return [];
+        return [.. HideoutCatalog.Hideouts
+            .Where(h => h.Row is >= 0 and < 128 && unlocked.Contains(h.AreaId))
+            .Select(h => h.Row).Distinct().Order()];
+    }
+
+    /// <summary>Rows for S→C 0x01f5 personal owned hideouts: empty before Act 2 unlock; unlocked gameplay + MTX rows once unlocked.</summary>
+    public static byte[] AccountSelectableHideoutRows(Player player)
+    {
+        if (!HasUnlockedAnyHideout(player)) return [];
+        var unlocked = AccountUnlockedHideouts(player);
+        return HideoutCatalog.SelectableRows(HideoutCatalog.Hideouts.Where(h =>
+            unlocked.Contains(h.AreaId) || HideoutCatalog.IsMtx(h.Row)));
+    }
+
+    /// <summary>Whether <paramref name="player"/> is allowed to select <paramref name="hideout"/> via Helena (C→S 0x0254).</summary>
+    public static bool AccountCanSelectHideout(Player player, HideoutCatalog.Hideout hideout) =>
+        HasUnlockedAnyHideout(player) && (AccountUnlockedHideouts(player).Contains(hideout.AreaId) || HideoutCatalog.IsMtx(hideout.Row));
+
+    /// <summary>Unlocks a discoverable hideout area account-wide (persisted in <see cref="AccountHideoutProfile.UnlockedAreas"/>).
+    /// Returns true if newly added.</summary>
+    public static bool UnlockAccountHideout(Player player, string areaId)
+    {
+        if (string.IsNullOrWhiteSpace(areaId)) return false;
+        if (player.Character.Account is null) return true;
+        bool added = false;
+        ChangeSharedHideout(player, p =>
+        {
+            var list = p.UnlockedAreas is null ? new List<string>() : new List<string>(p.UnlockedAreas);
+            if (!string.IsNullOrWhiteSpace(p.Area) && p.UnlockedAreas is null
+                && HideoutCatalog.ByAreaId(p.Area) is { } cur && !HideoutCatalog.IsMtx(cur.Row))
+                list.Add(p.Area);
+            if (list.Any(a => string.Equals(a, areaId, StringComparison.OrdinalIgnoreCase))) return p;
+            list.Add(areaId);
+            added = true;
+            return p with { UnlockedAreas = list };
+        });
+        player.Character.LeagueQuestFlags.Add(Quests.League.UnlockedHideouts);
+        return added;
+    }
+
+    /// <summary>Creates/activates the account's personal hideout from its unlocked templates, returning the chosen area ID or null.</summary>
+    public static string? CreateAccountHideout(Player player, string? preferredArea = null)
+    {
+        var unlocked = AccountUnlockedHideouts(player);
+        string? area = !string.IsNullOrWhiteSpace(preferredArea) && HideoutCatalog.ByAreaId(preferredArea) is not null
+            ? preferredArea
+            : unlocked.Contains(HideoutCatalog.DefaultArea) ? HideoutCatalog.DefaultArea
+            : unlocked.FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(area)) return null;
+        if (player.Character.Account is not null) UnlockAccountHideout(player, area);
+        SelectAccountHideout(player, area);
+        player.Character.LeagueQuestFlags.Add(Quests.League.UnlockedHideouts);
+        player.Character.LeagueQuestFlags.Add(Quests.League.HaveHideout);
+        return area;
+    }
+
+    /// <summary>Backfills a legacy character's default hideout when <c>SelectedHideout</c> was never saved, migrating
+    /// any character-scoped <c>HideoutPlacements</c> and <c>MonsterStatues</c> into the shared account profile so
+    /// existing furniture and statue layouts are preserved.</summary>
+    static string? BackfillLegacyAccountHideout(Player player, CharacterSaves.Save save, string defaultArea) => Saves.Atomically(() =>
+    {
+        if (HideoutCatalog.ByAreaId(defaultArea) is null) return null;
+        if (player.Character.Account is not null && (save.HideoutPlacements is { Count: > 0 } || save.MonsterStatues is { Count: > 0 }))
+        {
+            ChangeSharedHideout(player, p =>
+            {
+                var placements = p.Placements.Count == 0 && save.HideoutPlacements is { Count: > 0 }
+                    ? new Dictionary<string, Dictionary<string, HideoutPlacement>>(save.HideoutPlacements)
+                    : p.Placements;
+                var statues = p.Statues.Count == 0 && save.MonsterStatues is { Count: > 0 }
+                    ? new Dictionary<string, List<CharacterSaves.SavedMonsterStatue>>(save.MonsterStatues)
+                    : p.Statues;
+                return ReferenceEquals(placements, p.Placements) && ReferenceEquals(statues, p.Statues)
+                    ? p
+                    : p with { Placements = placements, Statues = statues };
+            });
+        }
+        return CreateAccountHideout(player, defaultArea);
     });
 
     static void SynchronizeHomeSelection(string account, string area)
@@ -118,7 +250,14 @@ public static partial class Game
     public static void SelectAccountHideout(Player player, string area) => Saves.Atomically(() =>
     {
         if (player.Character.Account is null) { CharacterSaves.SetSelectedHideout(CharacterName(player), area); return; }
-        ChangeSharedHideout(player, p => p with { Area = area });
+        ChangeSharedHideout(player, p =>
+        {
+            var unlocked = p.UnlockedAreas is null ? new List<string>() : new List<string>(p.UnlockedAreas);
+            if (HideoutCatalog.ByAreaId(area) is { } h && !HideoutCatalog.IsMtx(h.Row)
+                && !unlocked.Any(a => string.Equals(a, area, StringComparison.OrdinalIgnoreCase)))
+                unlocked.Add(area);
+            return p with { Area = area, UnlockedAreas = unlocked };
+        });
         SynchronizeHomeSelection(player.Character.Account, area);
     });
 
@@ -171,10 +310,11 @@ public static partial class Game
         return added;
     }
 
-    public static void UpdateAccountHideoutDecoration(Player player, string area, string key, HideoutPlacement position,
+    public static bool UpdateAccountHideoutDecoration(Player player, string area, string key, HideoutPlacement position,
         byte variation, bool mirrored)
     {
-        if (player.Character.Account is null) return;
+        if (player.Character.Account is null) return false;
+        bool updated = false;
         ChangeSharedHideout(player, p =>
         {
             if (p.Decorations is null || !p.Decorations.TryGetValue(area, out var old)) return p;
@@ -184,8 +324,10 @@ public static partial class Game
             var list = new List<SavedHideoutDecoration>(old);
             list[idx] = list[idx] with { X = position.X, Y = position.Y, Rotation = position.Rotation, Variation = variation, Mirrored = mirrored };
             areas[area] = list;
+            updated = true;
             return p with { Decorations = areas };
         });
+        return updated;
     }
 
     public static bool RemoveAccountHideoutDecoration(Player player, string area, string key)

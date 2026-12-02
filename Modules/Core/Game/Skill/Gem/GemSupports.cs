@@ -14,7 +14,8 @@ public sealed class GemSupports
         _effects = Load(folder);
         _grantedLevels = LoadGrantedLevels();
         _levels = LoadLevels();
-        _indexable = LoadIndexable();
+        _indexable = LoadIndexable("IndexableSupportGems");
+        _nonActiveIndexable = LoadIndexable("IndexableNonActiveSupportGems");
     }
 
     public sealed record Effect(int Row, string Id, bool Support, int[] Allowed, int[] Excluded, int[] Added,
@@ -52,7 +53,7 @@ public sealed class GemSupports
     public IEnumerable<Candidate> ItemCandidates(Item host, ModCatalog mods)
     {
         int source = host.Sockets.Count;
-        foreach (var itemMod in host.Mods)
+        foreach (var itemMod in ItemModStats.AllMods(host))
         {
             if (mods.ByHash(itemMod.Hash) is not { } mod) continue;
             var grants = mod.GrantedEffectLevels.Where(row => row >= 0 && row < _grantedLevels.Length)
@@ -107,20 +108,33 @@ public sealed class GemSupports
 
     /// <summary>The support an IndexableSupportGems Index names: its SkillGems row's first GemVariants entry's
     /// GrantedEffect (the normal gem's support effect), or null for an index the table does not have.</summary>
-    public int? RandomSupportEffect(int index) => _indexable.TryGetValue(index, out int effect) ? effect : null;
+    public int? RandomSupportEffect(int index) => _indexable.TryGetValue(index, out var effects) ? effects[0] : null;
 
-    readonly Dictionary<int, int> _indexable;
+    /// <summary>The same for an IndexableNonActiveSupportGems Index (Pearl of Tsoatha's
+    /// display_indexable_non_active_support).</summary>
+    public int? NonActiveSupportEffect(int index) => _nonActiveIndexable.TryGetValue(index, out var effects) ? effects[0] : null;
 
-    Dictionary<int, int> LoadIndexable()
+    /// <summary>All support effects (including GrantedEffect2 for dual-effect supports such as Hextouch, Cast On
+    /// Critical Strike, Cast while Channelling, Cast on Melee Kill and Guardian's Blessing) for an
+    /// IndexableNonActiveSupportGems Index.</summary>
+    public IReadOnlyList<int> NonActiveSupportEffects(int index) =>
+        _nonActiveIndexable.TryGetValue(index, out var effects) ? effects : [];
+
+    readonly Dictionary<int, int[]> _indexable, _nonActiveIndexable;
+
+    Dictionary<int, int[]> LoadIndexable(string table)
     {
         var gems = Read("SkillGems");
         var effects = Read("GemEffects");
-        var result = new Dictionary<int, int>();
-        foreach (var row in Read("IndexableSupportGems"))
+        var result = new Dictionary<int, int[]>();
+        foreach (var row in Read(table))
             if (row.IntOrNull("Index") is int index && row.IntOrNull("SupportGem") is int gem and >= 0 && gem < gems.Count
                 && gems[gem].Ints("GemVariants").FirstOrDefault(-1) is int variant and >= 0 && variant < effects.Count
                 && effects[variant].IntOrNull("GrantedEffect") is int effect and >= 0)
-                result.TryAdd(index, effect);
+            {
+                int effect2 = effects[variant].IntOrNull("GrantedEffect2") ?? -1;
+                result.TryAdd(index, effect2 >= 0 ? [effect, effect2] : [effect]);
+            }
         return result;
     }
 

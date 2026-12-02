@@ -81,6 +81,9 @@ public static partial class Game
     public static void ReconcileEquipmentSourceLifetimesLocked(Player player, IReadOnlyList<PlayerSkillSource> before)
     {
         ReconcileSteelwormSourceLocked(player);
+        ReconcileQueensHungerLocked(player);
+        ReconcileFeastOfFleshLocked(player);
+        ReconcileSquirmingTerrorLocked(player);
         if (before.Count == 0) return;
         var pending = before.DistinctBy(source => source.Identity).ToList();
         int limit = pending.Count + 1;

@@ -215,7 +215,7 @@ public partial class Program
             int bytes = 0;
             // The frame's records and its end in one write.
             var records = FrameRecords(player, frame, delta);
-            var packets = new List<(byte[], string?, WorldOutput.Packet?)>(frame.Packets.Count + 1);
+            var packets = new List<(byte[], string?, WorldOutput.Packet?)>(records.Count + 1);
             foreach (var packet in records)
             {
                 bytes += packet.Bytes.Length;
@@ -224,7 +224,7 @@ public partial class Program
             packets.Add((InstanceProtocol.FrameEnd(), null, null));
             await WritePackets(wire.Remote, wire.Stream, wire.Ciphers, packets);
             player.Connection.WorldOutput.Written(frame.Births, frame.Removals, frameEnded: true);
-            player.Frames.Wrote(frame.Packets.Count, bytes, Stopwatch.GetElapsedTime(writing).TotalMilliseconds);
+            player.Frames.Wrote(records.Count, bytes, Stopwatch.GetElapsedTime(writing).TotalMilliseconds);
             return true;
         }
         catch { if (committed) FailWorldOutput(player); throw; }
@@ -237,10 +237,89 @@ public partial class Program
     {
         if (delta is not { Count: > 0 }) return frame.Packets;
         var shared = new List<WorldOutput.Packet>(delta.Count);
-        foreach (var record in delta)
-            if (record.For(player))
+        for (int i = 0; i < delta.Count; i++)
+        {
+            var record = delta[i];
+            if (record.For(player) && (record.Kind != AreaDelta.Kind.NpcTalk || player.Connection.TakeTalk(record.Bytes)))
                 shared.Add(new(record.Bytes, record.Log, record.Order, IsWorld: record.Kind != AreaDelta.Kind.Message, SharedView: true));
-        return shared.Count > 0 ? [.. frame.Packets.Concat(shared).OrderBy(p => p.Order)] : frame.Packets;
+        }
+        if (shared.Count == 0) return frame.Packets;
+        StableSortByOrder(shared);
+        if (frame.Packets.Count == 0) return shared;
+        var merged = new List<WorldOutput.Packet>(frame.Packets.Count + shared.Count);
+        int fi = 0, si = 0;
+        while (fi < frame.Packets.Count && si < shared.Count)
+        {
+            if (frame.Packets[fi].Order.CompareTo(shared[si].Order) <= 0)
+                merged.Add(frame.Packets[fi++]);
+            else
+                merged.Add(shared[si++]);
+        }
+        while (fi < frame.Packets.Count) merged.Add(frame.Packets[fi++]);
+        while (si < shared.Count) merged.Add(shared[si++]);
+        return merged;
+    }
+
+    static void StableSortByOrder(List<WorldOutput.Packet> list)
+    {
+        int n = list.Count;
+        if (n <= 1) return;
+        var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(list);
+        bool sorted = true;
+        for (int i = 1; i < n; i++)
+            if (span[i - 1].Order.CompareTo(span[i].Order) > 0) { sorted = false; break; }
+        if (sorted) return;
+        if (n <= 32)
+        {
+            InsertionSortByOrder(span);
+            return;
+        }
+        var scratch = System.Buffers.ArrayPool<WorldOutput.Packet>.Shared.Rent(n);
+        try
+        {
+            const int Run = 16;
+            for (int start = 0; start < n; start += Run)
+                InsertionSortByOrder(span.Slice(start, Math.Min(Run, n - start)));
+            var src = span;
+            var dst = scratch.AsSpan(0, n);
+            bool swapped = false;
+            for (int width = Run; width < n; width <<= 1)
+            {
+                for (int left = 0; left < n; left += width << 1)
+                {
+                    int mid = Math.Min(left + width, n);
+                    int right = Math.Min(left + (width << 1), n);
+                    int i = left, j = mid, k = left;
+                    while (i < mid && j < right)
+                        dst[k++] = src[i].Order.CompareTo(src[j].Order) <= 0 ? src[i++] : src[j++];
+                    if (i < mid) src.Slice(i, mid - i).CopyTo(dst.Slice(k));
+                    else if (j < right) src.Slice(j, right - j).CopyTo(dst.Slice(k));
+                }
+                var tmp = src; src = dst; dst = tmp;
+                swapped = !swapped;
+            }
+            if (swapped) src.CopyTo(span);
+        }
+        finally
+        {
+            Array.Clear(scratch, 0, n);
+            System.Buffers.ArrayPool<WorldOutput.Packet>.Shared.Return(scratch);
+        }
+    }
+
+    static void InsertionSortByOrder(Span<WorldOutput.Packet> span)
+    {
+        for (int i = 1; i < span.Length; i++)
+        {
+            var current = span[i];
+            int j = i - 1;
+            while (j >= 0 && span[j].Order.CompareTo(current.Order) > 0)
+            {
+                span[j + 1] = span[j];
+                j--;
+            }
+            span[j + 1] = current;
+        }
     }
 
     /// <summary>While paused, what the server sends the player (a passive point's stats, an item's) still reaches a lockstep

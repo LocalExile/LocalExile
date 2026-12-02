@@ -12,7 +12,7 @@ public static partial class Game
 
     sealed record InfernalBlowUse(ushort SkillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) Gem,
-        SupportedGem Source, SkillCriticalRoll? Critical, ushort Sequence, double Ruthless, int Repeat, bool Exerted);
+        SupportedGem Source, SkillCriticalRoll? Critical, ushort Sequence, RuthlessUse Ruthless, int Repeat, bool Exerted);
 
     sealed class InfernalBlowMark(ProjectileSession session, InfernalBlowUse first, uint entity, SpawnedMonster? target)
     {
@@ -150,10 +150,11 @@ public static partial class Game
         int ExplosionStat(uint key) => key == Stat.ElementalDamagePlusPct
             ? Get(key) + Get(Stat.ElementalDamageWithAttackSkillsPlusPct) : Get(key);
         double raw = (corpse.MaxLifeWithoutParty ?? corpse.MaxLife) * (double)percent / 100;
-        var packet = PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Fire, raw, raw), ExplosionStat,
-            DamageStats.Conversion(stats, Stats, attack: null), spell: false, area: true, secondary: true,
-            supportModifiers: use.Source.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value)));
-        ReleaseSkillCorpseExplosion(session, corpseId, corpse, at, now, radius, packet,
+        var conversion = DamageStats.Conversion(stats, Stats, attack: null);
+        var supports = use.Source.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value));
+        DamagePacket Resolve(DamagePacket basis) => PlayerHitDamage.Resolve(basis, ExplosionStat, conversion,
+            spell: false, area: true, secondary: true, supportModifiers: supports);
+        ReleaseSkillCorpseExplosion(session, corpseId, corpse, at, now, radius, DamagePacket.Of(DamageType.Fire, raw, raw), Resolve,
             Penetration.Of(stats, Stats, attack: false), Get(Stat.CannotPenetrateOrIgnoreElementalResistances), "Infernal Blow");
     }
 

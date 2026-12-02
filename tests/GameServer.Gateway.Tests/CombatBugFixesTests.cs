@@ -71,6 +71,13 @@ public sealed class CombatBugFixesTests
             sources = Game.PlayerDebuffStats(player, []);
             Assert.Equal(35, sources.GetValueOrDefault(Stat.PhysicalDamageTakenPlusPct));
 
+            var currentCurses = Game.ActivePlayerDebuffs(player, Game.AreaTime(player));
+            var strongest = Assert.Single(currentCurses, d => d.Row == vulnerabilityRow);
+            Assert.Equal(202u, strongest.Caster);
+            var atExpiry = Game.ActivePlayerDebuffs(player, strongest.Until);
+            Assert.Equal(201u, Assert.Single(atExpiry, d => d.Row == vulnerabilityRow).Caster);
+            Assert.Equal(103u, Assert.Single(atExpiry, d => d.Row == temporalChainsRow).Caster);
+
             // Releasing the held Vulnerability leaves the timed +35% intact; holding a stronger one replaces it.
             await Game.ReleasePlayerDebuff(player, heldVuln);
             sources = Game.PlayerDebuffStats(player, []);
@@ -382,9 +389,9 @@ public sealed class CombatBugFixesTests
             // 1. Baseline without Tribal Fury: Heavy Strike hits primary (109, 100) and cannot reach nearby (122, 100, dist 13 > 12).
             ushort heavyStrike = Assert.Single(f.Equip(("Heavy Strike", 1)));
             var primary = Monster(901, 109);
-            var nearby = Monster(902, 122);   // distance 13 from primary (> 12 direct sweep, <= 14 base splash)
-            var edge = Monster(903, 124);     // distance 15 from primary (> 14 base splash, <= 15 with +30% splash AoE)
-            var far = Monster(904, 130);      // distance 21 from primary (> 15)
+            var nearby = Monster(902, 122);   // distance 13 from primary (> 12 direct sweep, <= 14 + 2 body base splash)
+            var edge = Monster(903, 126);     // distance 17 from primary (> 14 + 2 body base splash, <= 15 + 2 with +30% splash AoE)
+            var far = Monster(904, 130);      // distance 21 from primary (> 15 + 2)
 
             Assert.True(await Game.CastGemSkill(player, heavyStrike, (100, 100), (109, 100), 901));
             AdvanceUntilHit(primary, primary.Life);
@@ -585,6 +592,192 @@ public sealed class CombatBugFixesTests
         finally
         {
             Game.AreaUpdateContext.Value = previous;
+        }
+    }
+
+    [Fact]
+    public async Task Player_curse_debuffs_scale_by_self_curse_effect_preserve_flags_and_avoid_shackles_double_scaling()
+    {
+        using var f = new MinionUtilityTests.Fixture();
+        var player = f.Player;
+        player.Connection.LockstepClient = false;
+        await player.Frames.Join("test", f.Stream, f.Ciphers, player);
+        int selfEffect = 0, selfFinalEffect = 0, casterCurseEffect = 0;
+        using var statHook = GameEvents.PlayerStatSources.Add("Game", (owner, s) =>
+        {
+            if (!ReferenceEquals(owner, player)) return s;
+            if (selfEffect != 0) s[Stat.CurseEffectOnSelfPlusPct] = s.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPct) + selfEffect;
+            if (selfFinalEffect != 0) s[Stat.CurseEffectOnSelfPlusPctFinal] = s.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPctFinal) + selfFinalEffect;
+            if (casterCurseEffect != 0) s[Stat.CurseEffectPlusPct] = s.GetValueOrDefault(Stat.CurseEffectPlusPct) + casterCurseEffect;
+            return s;
+        });
+        try
+        {
+            await player.Frames.Run(async () =>
+            {
+                player.EntryProtection.End(Game.AreaTime(player), player.Walk.Position(Game.AreaTime(player)), action: true);
+                const ushort flammabilityRow = 71;
+                const ushort assassinsMarkRow = 77;
+
+                // 1. "of the Owl" utility flask emits CurseEffectOnSelfPlusPct once (no duplicate source in ItemUtilityFlaskFor).
+                var quicksilverBase = Program.Items.Find("Metadata/Items/Flasks/FlaskUtility6")!;
+                var utility = Program.Items.UtilityFlaskOf(quicksilverBase)!;
+                var owlMod = Program.Items.Mods.ById("FlaskBuffCurseEffect5")!;
+                var owlFlask = ItemCatalog.Create(quicksilverBase) with
+                {
+                    Rarity = ItemRarity.Magic,
+                    Mods = [new(ModSection.Explicit, owlMod.Hash, [-65])],
+                };
+                var owlLocal = ItemModStats.Local(owlFlask, Program.Items.Mods);
+                var owlResult = Game.ItemUtilityFlaskFor(utility, owlFlask, owlLocal, _ => 0, playerLevel: 80);
+                var curseSources = owlResult.Stats.Where(s => s.Stat == Stat.CurseEffectOnSelfPlusPct).ToList();
+                Assert.Single(curseSources);
+                Assert.Equal(-65, curseSources[0].Value);
+
+                // Starting the Owl utility flask feeds CurseEffectOnSelfPlusPct = -65 into PlayerStatValues and scales
+                // hostile hexes (-30 * 35 / 100 = -10) while keeping you_are_cursed_with_* intact; ending it restores -30.
+                double now = Game.AreaTime(player);
+                player.UtilityFlaskEffects.Start(new(1, 0, "Quicksilver Flask", utility, player.NextBuff++, null,
+                    owlResult.Stats, now, now + 10));
+                Game.MarkPlayerStats(player, PlayerStatStep.UtilityFlasks);
+                Game.StepPlayerStats(player);
+                Assert.Equal(-65, Game.PlayerStatValues(player).GetValueOrDefault(Stat.CurseEffectOnSelfPlusPct));
+                await Game.AddPlayerDebuff(player, flammabilityRow, caster: 101, new Dictionary<uint, int>
+                {
+                    [Stat.BaseFireDamageResistancePct] = -30,
+                    [Stat.YouAreCursedWithFlammability] = 1,
+                }, 10);
+                var underOwl = Game.PlayerDebuffStats(player, []);
+                Assert.Equal(-10, underOwl.GetValueOrDefault(Stat.BaseFireDamageResistancePct));
+                Assert.Equal(1, underOwl.GetValueOrDefault(Stat.YouAreCursedWithFlammability));
+
+                player.UtilityFlaskEffects.End(now + 100, all: true, out _);
+                Game.MarkPlayerStats(player, PlayerStatStep.UtilityFlasks);
+                Game.StepPlayerStats(player);
+                await Game.PlayerDebuffsTick(player);
+                var afterOwl = Game.PlayerDebuffStats(player, []);
+                Assert.Equal(-30, afterOwl.GetValueOrDefault(Stat.BaseFireDamageResistancePct));
+                Assert.Equal(1, afterOwl.GetValueOrDefault(Stat.YouAreCursedWithFlammability));
+
+                // 2. Hostile hex scales by CurseEffectOnSelfPlusPct (+Final) and preserves boolean curse flag stats,
+                //    including when total curse effect clamps at 0 (<= -100%).
+                selfEffect = -50;
+                Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+                Game.StepPlayerStats(player);
+                await Game.PlayerDebuffsTick(player);
+                var scaled = Game.PlayerDebuffStats(player, []);
+                Assert.Equal(-15, scaled.GetValueOrDefault(Stat.BaseFireDamageResistancePct));
+                Assert.Equal(1, scaled.GetValueOrDefault(Stat.YouAreCursedWithFlammability));
+
+                // 3. Dynamic rescaling on PlayerDebuffsTick when CurseEffectOnSelfPlusPct changes mid-curse:
+                //    <= -100% clamps numeric stats to 0 while keeping you_are_cursed_with_* == 1, and recovers when lifted.
+                selfEffect = -120;
+                Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+                Game.StepPlayerStats(player);
+                await Game.PlayerDebuffsTick(player);
+                var zeroed = Game.PlayerDebuffStats(player, []);
+                Assert.Equal(0, zeroed.GetValueOrDefault(Stat.BaseFireDamageResistancePct));
+                Assert.Equal(1, zeroed.GetValueOrDefault(Stat.YouAreCursedWithFlammability));
+
+                selfEffect = 15;
+                selfFinalEffect = -50;
+                Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+                Game.StepPlayerStats(player);
+                await Game.PlayerDebuffsTick(player);
+                // -30 * 115 * 50 / 10000 = -17.25 -> -17 (exact decimal truncation)
+                var boostedLess = Game.PlayerDebuffStats(player, []);
+                Assert.Equal(-17, boostedLess.GetValueOrDefault(Stat.BaseFireDamageResistancePct));
+                Assert.Equal(1, boostedLess.GetValueOrDefault(Stat.YouAreCursedWithFlammability));
+
+                // 4. Hostile mark on the player also scales by CurseEffectOnSelfPlusPct.
+                selfEffect = -50;
+                selfFinalEffect = 0;
+                Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+                Game.StepPlayerStats(player);
+                await Game.AddPlayerDebuff(player, assassinsMarkRow, caster: 102, new Dictionary<uint, int>
+                {
+                    [Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf] = 200,
+                }, 10);
+                var markScaled = Game.PlayerDebuffStats(player, []);
+                Assert.Equal(100, markScaled.GetValueOrDefault(Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf));
+
+                // 5. Shackles of the Wretched reflected hexes scale CurseEffectOnSelfPlusPct ONCE (additive with caster
+                //    curse effect, never double-scaled) and preserve curse flags.
+                var shacklesMod = new ItemMod(ModSection.Explicit,
+                    Program.Items.Mods.ById("SocketedCursesAreReflectedUniqueGlovesStrInt1")!.Hash, []);
+                var glovesBase = Program.Items.Find("Metadata/Items/Armours/Gloves/GlovesStrInt1")!;
+                var vulnGemItem = ItemCatalog.Create(Program.Items.FindGem("Vulnerability")!.Value.Type);
+                Game.ItemsOf(player).Put(PlayerInventories.Gloves, new(450, 0, 0, ItemCatalog.Create(glovesBase) with
+                {
+                    Sockets = [new(SocketColour.White, vulnGemItem)],
+                    Links = [1],
+                    Mods = [shacklesMod],
+                }));
+                var vulnGem = Game.GemSkillEffects(player).Single(g => Game.SkillsFor(player).EffectId(g.Effect) == "Vulnerability");
+                var vulnSource = Game.SupportedSkill(player, vulnGem.Id);
+                int rawPhysTaken = vulnSource.Stats.GetValueOrDefault(Stat.PhysicalDamageTakenPlusPct);
+                Assert.True(rawPhysTaken > 0);
+
+                // +50% caster curse effect + (-100%) curse effect on self => additive net -50% (0.5x), NOT 0x!
+                casterCurseEffect = 50;
+                selfEffect = -100;
+                selfFinalEffect = 0;
+                Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+                Game.StepPlayerStats(player);
+
+                var enemy = new SpawnedMonster("shackles-target", new(110, 100, 0), 0, 0, 100_000) { Hostile = true };
+                player.Area.Monsters[960] = enemy;
+                Assert.True(Game.ApplyCurseLocked(player, enemy, vulnGem.Id, Game.AreaTime(player) + 1, aura: false));
+                await Task.Yield();
+                var reflected = Game.PlayerDebuffStats(player, []);
+                Assert.Equal(1, reflected.GetValueOrDefault(Stat.YouAreCursedWithVulnerability));
+                Assert.Equal(1, reflected.GetValueOrDefault(Stat.CursedByVulnerability));
+                int expected = (int)Math.Truncate(rawPhysTaken * 0.5);
+                Assert.Equal(expected, reflected.GetValueOrDefault(Stat.PhysicalDamageTakenPlusPct));
+            });
+        }
+        finally
+        {
+            player.Frames.Detach(player);
+        }
+    }
+
+    [Fact]
+    public async Task Destroyed_corpse_art_cleans_up_area_objects_even_when_killer_leaves_early()
+    {
+        using var f = new MinionUtilityTests.Fixture();
+        var player = f.Player;
+        player.Connection.LockstepClient = false;
+        await player.Frames.Join("test", f.Stream, f.Ciphers, player);
+        try
+        {
+            uint effectId = 0;
+            await player.Frames.Run(async () =>
+            {
+                var before = player.Area.Objects.SnapshotCreates().Select(c => c.Id).ToHashSet();
+                await Game.SendDestroyedCorpseArt(player, (120, 100));
+                foreach (var rec in player.Area.Delta.Take()) player.Area.Objects.Written(rec);
+                effectId = Assert.Single(player.Area.Objects.SnapshotCreates().Select(c => c.Id), id => !before.Contains(id));
+                Assert.True(player.Area.Objects.Has(effectId));
+            });
+            // Let SendAfter's AreaFrames.Start body post and register its AreaDelay timer, then simulate early leave.
+            await player.Frames.Run(() =>
+            {
+                Assert.True(player.Area.Timers.Count > 0);
+                player.LeavingArea = true;
+                player.Area.Timers.Update(player.Area.Frame + 200);
+            });
+            // Pump the frame after the async timer continuation posts back to FrameContext.
+            await Task.Yield();
+            await player.Frames.Run(() =>
+            {
+                foreach (var rec in player.Area.Delta.Take()) player.Area.Objects.Written(rec);
+            });
+            Assert.False(player.Area.Objects.Has(effectId));
+        }
+        finally
+        {
+            player.Frames.Detach(player);
         }
     }
 

@@ -241,7 +241,7 @@ public static partial class Game
                 var centre = points[i];
                 int radius = ChargedDashRadius(wave.Progress, scale, i == points.Length - 1 ? final : 0);
                 if (radius <= 0) continue;
-                await AreaSkillHitForUse(1, player, dash.Skill, gem, centre, centre, immediate: true,
+                await AreaSkillHitForUse(RuthlessUse.None, player, dash.Skill, gem, centre, centre, immediate: true,
                     sequence: dash.Sequence, damageMore: hitMore * focusedMore, hitAndAilmentMore: hitAndAilmentMore,
                     criticalRoll: rolledCrit, radiusOverride: radius, once: hit, triggeredCurrent: () => ChargedDashWaveCurrent(player, dash),
                     targetFilter: (id, at) => player.Area.Monsters.TryGetValue(id, out var m) && !m.WorldHidden

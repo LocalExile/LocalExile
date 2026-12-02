@@ -28,11 +28,14 @@ public sealed class MonsterPoisons
         public static readonly Settings None = new(0, 0, 0, 0, 0, 0);
 
         public bool AllDamageWithWeapon { get; init; }
+        public int WeaponCriticalChance { get; init; }
+        public bool AllDamageWithTriggeredSpell { get; init; }
+        public bool TriggeredSpellPoisonsOnHit { get; init; }
         public int AdditionalWithWeapon { get; init; }
 
         /// <summary><paramref name="local"/>: the attacking weapon's local stats (none for a spell).</summary>
         public static Settings From(IEnumerable<(uint Stat, int Value)> rows, string hand, Func<uint, int> get,
-            IReadOnlyDictionary<uint, int>? local = null, bool projectileAttack = false)
+            IReadOnlyDictionary<uint, int>? local = null, bool projectileAttack = false, int additionalDurationPct = 0)
         {
             if (Prohibited(get)) return None;
             var r = rows.ToDictionary(x => x.Stat, x => x.Value);
@@ -43,7 +46,7 @@ public sealed class MonsterPoisons
             long chance = (long)get(Stat.BaseChanceToPoisonOnHitPct) + get(Stat.ChaosDamageChanceToPoisonPct);
             int projectileChance = projectileAttack
                 ? Math.Clamp(get(Stat.ProjectileAttacksChanceToPoisonOnHitPctIfYouHaveBeastMinion), 0, 100) : 0;
-            double seconds = BaseSeconds(get) / faster * MonsterIgnites.DurationMultiplier(get);
+            double seconds = BaseSeconds(get, additionalDurationPct) / faster * MonsterIgnites.DurationMultiplier(get);
             return new((int)Math.Clamp(chance, 0, 100), Row("minimum", "non_critical"), Row("maximum", "non_critical"),
                 Row("minimum", "critical"), Row("maximum", "critical"), seconds,
                 local?.GetValueOrDefault(Stat.LocalPoisonOnHitPct) ?? 0, projectileChance, Secondary: hand == "secondary",
@@ -51,28 +54,33 @@ public sealed class MonsterPoisons
                 OnlyFromCrit: get(Stat.KeystoneAilmentCrit) != 0)
             {
                 AllDamageWithWeapon = local?.GetValueOrDefault(Stat.LocalAllDamageCanPoison) is not (null or 0),
+                WeaponCriticalChance = local?.GetValueOrDefault(Stat.LocalPoisonOnCriticalStrikeChancePct) ?? 0,
                 AdditionalWithWeapon = local?.GetValueOrDefault(Stat.LocalNumAdditionalPoisonsToInflictWhenInflictingPoison) ?? 0,
             };
         }
     }
 
     /// <summary>Whether the attacker cannot poison: poison deals chaos damage, so a chaos prohibition stops it even from
-    /// physical damage (PoB CalcOffence gates poison on <c>canDeal.Chaos</c>).</summary>
+    /// physical damage (PoB CalcOffence gates poison on <c>canDeal.Chaos</c>). There is no attacker-side
+    /// "cannot_poison_enemies" row in the client Stats table, so only the real prohibitions are read:
+    /// <c>never_damaging_ailments</c> and the chaos prohibition.</summary>
     public static bool Prohibited(Func<uint, int> get) =>
-        get(Stat.Of("cannot_poison_enemies")) != 0 || get(Stat.NeverDamagingAilments) != 0
-        || DamageStats.Prohibited(DamageType.Chaos, get);
+        get(Stat.NeverDamagingAilments) != 0 || DamageStats.Prohibited(DamageType.Chaos, get);
 
-    public static double BaseSeconds(Func<uint, int> get) => Ailments.PoisonDurationSeconds
+    public static double BaseSeconds(Func<uint, int> get, int additionalDurationPct = 0) => Ailments.PoisonDurationSeconds
         * Math.Max(0, 1 + ((double)get(Stat.BasePoisonDurationPlusPct) + get(Stat.PoisonDurationPlusPct)
-            + get(Stat.BaseAllAilmentDurationPlusPct)) / 100);
+            + get(Stat.BaseAllAilmentDurationPlusPct) + additionalDurationPct) / 100);
 
     public static double Faster(Func<uint, int> get) =>
         Math.Max(0, 1 + ((double)get(Stat.FasterPoisonPct) + get(Stat.DamagingAilmentsDealDamagePlusPctFaster)) / 100.0);
 
+    /// <summary>The target's poison duration multiplier. There is no <c>base_self_poison_duration_-%</c> row in the
+    /// client Stats table. The player side already reads the real ones (<c>self_poison_duration_+%</c> and its
+    /// <c>_final</c> form among them), so a monster target uses the same rule.</summary>
     public static double SelfDuration(Func<uint, int> target) =>
-        Math.Max(0, 1 - target(Stat.Of("base_self_poison_duration_-%")) / 100.0);
+        IncomingDamagingAilments.SelfDuration(target, bleed: false);
 
-    readonly record struct Poison(double From, double Until, double DamagePerSecond);
+    readonly record struct Poison(double From, double Until, double DamagePerSecond, KillLootSupport Loot);
     readonly List<Poison> active = [];
     double last, carry;
 
@@ -110,7 +118,13 @@ public sealed class MonsterPoisons
 
     public double Until => active.Count == 0 ? 0 : active.Max(p => p.Until);
 
-    public int Stacks(double now) => active.Count(p => p.From <= now && now < p.Until);
+    public int Stacks(double now)
+    {
+        int count = 0;
+        foreach (var p in active)
+            if (p.From <= now && now < p.Until) count++;
+        return count;
+    }
 
     public double TotalDps(double now) =>
         active.Where(p => p.From <= now && now < p.Until).Sum(p => p.DamagePerSecond);
@@ -126,12 +140,14 @@ public sealed class MonsterPoisons
         return Add(now, dps, settings.Seconds);
     }
 
-    public bool Add(double now, double perSecond, double seconds)
+    public bool Add(double now, double perSecond, double seconds) => Add(now, perSecond, seconds, default);
+
+    public bool Add(double now, double perSecond, double seconds, KillLootSupport loot)
     {
         if (!(perSecond > 0) || !(seconds > 0)) return false;
         cleared = advancedDeath = null; DiedPoisoned = false;
         if (active.Count == 0) { last = now; carry = 0; }
-        active.Add(new(now, now + seconds / expiryRate, perSecond));
+        active.Add(new(now, now + seconds / expiryRate, perSecond, loot));
         return true;
     }
 
@@ -142,22 +158,32 @@ public sealed class MonsterPoisons
     /// <summary>The same advance, also reporting the end of the last cut where the active stacks dealt positive damage:
     /// not the frame time, and null when no positive mitigated subinterval existed.</summary>
     public int Advance(double until, double factor, out double? lastDamageAt, uint? lifeAtStart = null)
+        => Advance(until, factor, out lastDamageAt, lifeAtStart, null, null);
+
+    public double AccruedThrough => last;
+
+    public int Advance(double until, IEnumerable<double> boundaries, Func<double, double> factorAt, uint? lifeAtStart) =>
+        Advance(until, 0, out _, lifeAtStart, boundaries, factorAt);
+
+    int Advance(double until, double factor, out double? lastDamageAt, uint? lifeAtStart,
+        IEnumerable<double>? boundaries, Func<double, double>? factorAt)
     {
         lastDamageAt = null;
         if (active.Count == 0 || !(until > last)) return 0;
         advancedDeath = null;
-        var cuts = active.SelectMany(p => new[] { p.From, p.Until }).Where(t => last < t && t < until)
-            .Append(last).Append(until).Distinct().Order().ToArray();
+        var deadlines = active.SelectMany(p => new[] { p.From, p.Until });
+        if (boundaries is not null) deadlines = deadlines.Concat(boundaries);
+        var cuts = deadlines.Where(t => last < t && t < until).Append(last).Append(until).Distinct().Order().ToArray();
         double damage = carry;
         for (int k = 1; k < cuts.Length; k++)
         {
             double mid = (cuts[k - 1] + cuts[k]) / 2;
             double sumDps = active.Where(p => p.From <= mid && mid < p.Until).Sum(p => p.DamagePerSecond);
             double seconds = cuts[k] - cuts[k - 1];
-            double mitigated = sumDps * Math.Max(0, factor);
+            double mitigated = sumDps * Math.Max(0, factorAt?.Invoke(mid) ?? factor);
             if (mitigated > 0 && seconds > 0) lastDamageAt = cuts[k];
 
-            double stepDamage = sumDps * Math.Max(0, factor) * (cuts[k] - cuts[k - 1]);
+            double stepDamage = mitigated * seconds;
             // Preserve the stacks at the lethal contact, even when this advance also expires them. Death callbacks
             // run after the step and cannot recover that state from the live list.
             if (advancedDeath is null && lifeAtStart is > 0 && mitigated > 0 && damage + stepDamage >= lifeAtStart.Value)
@@ -196,8 +222,19 @@ public sealed class MonsterPoisons
         DiedPoisoned = cleared is not null;
     }
 
-    readonly record struct DeathPoison(double At, double Remaining, (double DamagePerSecond, double Until) Strongest, int Stacks);
+    readonly record struct DeathPoison(double At, double Remaining, (double DamagePerSecond, double Until) Strongest, int Stacks,
+        DegenLootSource Loot);
     DeathPoison? cleared, advancedDeath;
+    public DegenLootSource? DeathLoot => (cleared ?? advancedDeath)?.Loot;
+    public double? DeathLootAt => (cleared ?? advancedDeath)?.At;
+
+    public DegenLootSource? EarliestLootAt(double now)
+    {
+        DegenLootSource? earliest = null;
+        foreach (var poison in active)
+            earliest = DegenLootSource.Include(earliest, poison.From, poison.Until, now, poison.Loot);
+        return earliest;
+    }
 
     /// <summary>The death's timestamp and remaining poison damage before target mitigation. A deferred death callback
     /// retains that snapshot even after the poison ticker drops the live stacks.</summary>
@@ -214,17 +251,20 @@ public sealed class MonsterPoisons
         (double DamagePerSecond, double Until)? strongest = null;
         double remaining = 0;
         int count = 0;
+        Poison? first = null;
         foreach (var poison in active)
         {
             if (poison.From <= at && at < poison.Until)
                 remaining += poison.DamagePerSecond * (poison.Until - at) * expiryRate;
             if (!(poison.From <= sample && sample < poison.Until)) continue;
+            if (first is null || poison.From < first.Value.From) first = poison;
             count++;
             if (strongest is not { } old || poison.DamagePerSecond > old.DamagePerSecond
                 || poison.DamagePerSecond == old.DamagePerSecond && poison.Until > old.Until)
                 strongest = (poison.DamagePerSecond, poison.Until);
         }
-        return strongest is { } best ? new(at, remaining, best, count) : null;
+        return strongest is { } best && first is { } source
+            ? new(at, remaining, best, count, new(source.From, source.Loot)) : null;
     }
 
     /// <summary>The highest damage stack still running at <paramref name="now"/>, or the one the death that cleared the

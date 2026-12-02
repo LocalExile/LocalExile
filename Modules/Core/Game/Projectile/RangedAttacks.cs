@@ -1,8 +1,66 @@
 using System.Net.Sockets;
+using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
+    static async Task UseOrdinaryRangedAtGround(Player player, InstanceProtocol.UseSkillAtLocation use, double at, string projectileId)
+    {
+        try
+        {
+            var aim = (use.X, use.Y);
+            int epoch = player.ProjectileEpoch;
+            double duration = DefaultAttackSeconds(player, use.Slot, CharacterPlayerStats(player));
+            int? walkAction = null;
+            if (!player.Connection.LockstepClient && (use.Flags & 1) == 0)
+            {
+                var weapon = HandWeapon(player, DefaultAttackHand(player, use.Slot));
+                int range = Math.Max(OrdinaryRangedApproachRange(player, weapon), 1) - 1;
+                double arrive;
+                (int X, int Y) here;
+                using (ProjectileMutation(player))
+                {
+                    here = player.Walk.Position(at);
+                    if (GroundAttackWalks(here, aim, range))
+                    {
+                        double now = ProjectileWorldTime(player);
+                        if (!player.ProjectileActive(epoch) || player.Paused || player.RageRetired || player.PlayerLife == 0
+                            || PlayerActionBlocked(player, at, now) || !AttackTiming.Ready(now, player.NextAttackAt, duration)) return;
+                        walkAction = Interlocked.Increment(ref player.ActionCount);
+                        SetChannelSkill(player, 0, at);
+                        arrive = player.Walk.Approach(use.X, use.Y, range, at, precision: RangedPrecision).At;
+                    }
+                    else arrive = at;
+                }
+                if (walkAction is { } approach)
+                {
+                    await SendWorldRecord(player, player.Id,
+                        InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, use.X, use.Y, use.SkillId, use.Slot, use.Flags),
+                        $"0x01ab ranged attack-move to ({use.X}, {use.Y}) from ({here.X}, {here.Y})",
+                        still: () => OrdinaryRangedReleaseCurrent(player, approach, epoch));
+                    if (!OrdinaryRangedReleaseCurrent(player, approach, epoch)) return;
+                    double remaining = arrive - AreaTime(player);
+                    if (remaining > 0) await AreaDelay(player, remaining);
+                    if (!OrdinaryRangedReleaseCurrent(player, approach, epoch)
+                        || !await WaitProjectileTime(player, arrive, epoch)) return;
+                    at = AreaTime(player);
+                    if (!player.Walk.InReachOf(player.Walk.Position(at), aim, range, -1)
+                        || OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) != projectileId) return;
+                    duration = DefaultAttackSeconds(player, use.Slot, CharacterPlayerStats(player));
+                }
+            }
+            if (!TryBeginRangedAttack(player, at, duration, use.SkillId, use.Slot, out var shot, walkAction)) return;
+            NotePlayerAttack(player);
+            var distiller = await ConsumeMasterDistillerAsync(player, channelled: false,
+                still: () => OrdinaryRangedReleaseCurrent(player, shot.Action, epoch));
+            await ConfirmAndLaunchOrdinaryRanged(player,
+                [InstanceProtocol.ActionStarted(player.Id, shot.X, shot.Y, use.X, use.Y, use.SkillId, use.Slot, use.Flags), InstanceProtocol.ActionEnded(player.Id)],
+                $"0x01ab ranged attack ({projectileId}) at ({use.X}, {use.Y}) from ({shot.X}, {shot.Y}) (t={at:0.000})",
+                aim, duration, shot.Action, epoch, projectileId, use.Slot, shot.CriticalRoll, distiller);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+    }
+
     // The original action guards release only. Once created, an arrow or wand bolt owns the area's flight lifetime.
     // A frozen player (PlayerElementalAilments) or hit recovery cancels an unreleased shot, as a newer action does.
     public static bool OrdinaryRangedReleaseCurrent(Player player, int action, int epoch)
@@ -30,10 +88,15 @@ public static partial class Game
 
     // The runtime schedules the release first, anchored to the accepted input rather than to the send gate; the echo
     // follows. The release guard rechecks the action token, so a cancelled or replaced action creates no projectile.
+    public static Task ConfirmAndLaunchOrdinaryRanged(Player player, byte[][] actionBytes, string actionLog, (int X, int Y) aim, double attackSeconds, int action, int epoch,
+        string projectileId, ushort sequence, SkillCriticalRoll criticalRoll) =>
+        ConfirmAndLaunchOrdinaryRanged(player, actionBytes, actionLog, aim, attackSeconds, action, epoch,
+            projectileId, sequence, criticalRoll, MasterDistillerBonus.None);
+
     public static async Task ConfirmAndLaunchOrdinaryRanged(Player player, byte[][] actionBytes, string actionLog, (int X, int Y) aim, double attackSeconds, int action, int epoch,
-        string projectileId, ushort sequence, SkillCriticalRoll criticalRoll)
+        string projectileId, ushort sequence, SkillCriticalRoll criticalRoll, MasterDistillerBonus distiller)
     {
-        await LaunchOrdinaryRanged(player, aim, attackSeconds, action, epoch, projectileId, sequence, criticalRoll);
+        await LaunchOrdinaryRanged(player, aim, attackSeconds, action, epoch, projectileId, sequence, criticalRoll, swingAt: null, distiller: distiller);
         await SendOrdinaryRangedAction(player, actionBytes, actionLog, action, epoch);
     }
 
@@ -74,5 +137,11 @@ public static partial class Game
         (int X, int Y) aim, double attackSeconds, int action, int epoch, string projectileId, ushort sequence,
         SkillCriticalRoll criticalRoll, double? swingAt = null) =>
         ScheduleOrdinaryRanged(player, aim, attackSeconds, action, epoch, projectileId, sequence, criticalRoll,
-            swingAt);
+            swingAt, MasterDistillerBonus.None);
+
+    public static Task LaunchOrdinaryRanged(Player player,
+        (int X, int Y) aim, double attackSeconds, int action, int epoch, string projectileId, ushort sequence,
+        SkillCriticalRoll criticalRoll, double? swingAt, MasterDistillerBonus distiller) =>
+        ScheduleOrdinaryRanged(player, aim, attackSeconds, action, epoch, projectileId, sequence, criticalRoll,
+            swingAt, distiller);
 }

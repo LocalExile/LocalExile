@@ -58,13 +58,26 @@ public static class InstanceProtocol
     /// Flag bit 2 is "this is my own hideout" (→ session +0xcd36); without it the Decorations panel never leaves
     /// "Loading…" (03-area-and-world.md §5).</remarks>
     public static byte[] EnterArea(IReadOnlyList<InstanceStash.Tab>? stash = null, bool secondWeaponSet = false,
-        byte frameMs = 0, IReadOnlyList<InstanceStash.Tab>? tradeStash = null, bool ownHideout = false)
+        byte frameMs = 0, IReadOnlyList<InstanceStash.Tab>? tradeStash = null, bool ownHideout = false,
+        uint lockerAffinities = 0)
     {
         var w = new LoginWriter().U16(EnterAreaId);
         InstanceStash.WriteTabs(w, stash ?? []);
         InstanceStash.WriteTabs(w, tradeStash ?? []);
-        byte flags = (byte)((secondWeaponSet ? 0x01 : 0) | (ownHideout ? 0x04 : 0));
-        return w.U16(0).WStr("").Bytes([flags, 0, 0]).U8(frameMs).U8(0).ToArray();
+        byte flags0 = (byte)((secondWeaponSet ? 0x01 : 0) | (ownHideout ? 0x04 : 0));
+        // 3.29.3d EnterArea (0x142153cc9..0x142153dd0): 24-bit flags hold the 7 league locker affinities:
+        // bit 12 -> 22 (Heist), bit 13 -> 23 (Expedition), bit 14 -> 24 (Sentinel), bit 16 -> 25 (Relic),
+        // bit 19 -> 26 (Necropolis), bit 21 -> 27 (Wombgift), bit 22 -> 28 (Chart).
+        byte flags1 = (byte)(
+            ((lockerAffinities & (1u << InstanceStash.HeistLockerAffinity)) != 0 ? 0x10 : 0)
+            | ((lockerAffinities & (1u << InstanceStash.ExpeditionLockerAffinity)) != 0 ? 0x20 : 0)
+            | ((lockerAffinities & (1u << InstanceStash.SentinelLockerAffinity)) != 0 ? 0x40 : 0));
+        byte flags2 = (byte)(
+            ((lockerAffinities & (1u << InstanceStash.RelicLockerAffinity)) != 0 ? 0x01 : 0)
+            | ((lockerAffinities & (1u << InstanceStash.NecropolisLockerAffinity)) != 0 ? 0x08 : 0)
+            | ((lockerAffinities & (1u << InstanceStash.BrequelLockerAffinity)) != 0 ? 0x20 : 0)
+            | ((lockerAffinities & (1u << InstanceStash.DeepwaterLockerAffinity)) != 0 ? 0x40 : 0));
+        return w.U16(0).WStr("").Bytes([flags0, flags1, flags2]).U8(frameMs).U8(0).ToArray();
     }
 
     /// <summary>C→S 0xdd (3 bytes, built by 0x14216faa0): swap the weapon set. u8: the set wanted (1 the second, 0 the
@@ -733,14 +746,87 @@ public static class InstanceProtocol
     public const ushort FadeMoveId = 0xcb;
 
     /// <summary>S→C 0xcb (class 0x1435e7860, dispatcher case 0x3d, read 0x1421ab370; no object header): u32 object id,
-    /// i32 x, i32 y, f32 seconds, u32, f32, f32 (all big-endian), u8 flags (bit0 fade, bit1, bit2 → one u8 more). The case
-    /// calls the world's slot +0x350 (0x141659e10), which hands the object, the seconds and the cell to 0x14218ba10 and,
-    /// when the object is the local player and bit0 is set, darkens the screen over 0.8 × seconds (the UI fade
-    /// 0x1410c3720 that ClientGameWorld::FadeToBlack uses too). Both floats above 0 schedule another step (not traced),
-    /// so they stay 0. The u32 is not traced either.</summary>
-    public static byte[] FadeMove(uint objectId, int x, int y, float seconds, bool fade = true) =>
-        new LoginWriter().U16(FadeMoveId).U32(objectId).U32((uint)x).U32((uint)y).U32(BitConverter.SingleToUInt32Bits(seconds))
-            .U32(0).U32(0).U32(0).U8((byte)(fade ? 1 : 0)).ToArray();
+    /// i32 x, i32 y, f32 seconds, u32, f32, f32 (all big-endian), u8 flags (bit0 fade, bit1 altClear, bit2 → trailing
+    /// u8 clearStyle). The case calls the world's slot +0x350 (0x141659e10), which hands the object, the seconds and
+    /// the cell to 0x14218ba10 and, when the object is the local player and bit0 is set, darkens the screen over
+    /// 0.8 × seconds (0x1410c3720). On expiry (0x141659f70), clearStyle 1 clears over 2.0 s, 2 over 3.0 s, bit1 clears
+    /// over 1.5 s after 2.0 − 0.2 × seconds, else default 0.8 × seconds.</summary>
+    public static byte[] FadeMove(uint objectId, int x, int y, float seconds, bool fade = true, bool altClear = false, byte? clearStyle = null)
+    {
+        byte flags = (byte)((fade ? 0x01 : 0) | (altClear ? 0x02 : 0) | (clearStyle.HasValue ? 0x04 : 0));
+        var w = new LoginWriter().U16(FadeMoveId).U32(objectId).U32((uint)x).U32((uint)y)
+            .U32(BitConverter.SingleToUInt32Bits(seconds)).U32(0).U32(0).U32(0).U8(flags);
+        if (clearStyle is byte style) w.U8(style);
+        return w.ToArray();
+    }
+
+    public const ushort AnimatedSwapRowId = 0x026f, AnimatedSwapPathId = 0x0270, AnimatedSpeedId = 0x0271;
+
+    /// <summary>S→C 0x026f (world group, vtable 0x1435e83c8, read 0x141fe5a20, Animated::HandleMessage 0x141e5d687):
+    /// swaps an Animated entity's model/rig at runtime to a 0-based <c>MiscAnimated.dat</c> row without recreating the entity.</summary>
+    public static byte[] AnimatedSwapRow(uint objectId, uint miscAnimatedRow) =>
+        new LoginWriter().U16(AnimatedSwapRowId).U32(objectId).U32(0).U16(0).U32(miscAnimatedRow).ToArray();
+
+    /// <summary>S→C 0x0270 (world group, vtable 0x1435e8328, read 0x141fe5b60, Animated::HandleMessage 0x141e5d4b7):
+    /// swaps an Animated entity's <c>.ao</c> path at runtime without recreating the entity.</summary>
+    public static byte[] AnimatedSwapPath(uint objectId, string aoPath) =>
+        new LoginWriter().U16(AnimatedSwapPathId).U32(objectId).U32(0).U16(0).WStr(aoPath).ToArray();
+
+    /// <summary>S→C 0x0271 (world group, vtable 0x1435e8348, read 0x141fe5bf0, Animated::HandleMessage 0x141e5d492):
+    /// adjusts an Animated entity's playback speed/blend scale (<c>slot = false</c> writes +0x250, <c>true</c> writes +0x254).</summary>
+    public static byte[] AnimatedSpeed(uint objectId, float speed, bool slot = false) =>
+        new LoginWriter().U16(AnimatedSpeedId).U32(objectId).U32(0).U16(0)
+            .U32(BitConverter.SingleToUInt32Bits(speed)).U8((byte)(slot ? 1 : 0)).ToArray();
+
+    public const ushort CompletionNotificationId = 0x02d8;
+
+    /// <summary>S→C 0x02d8 (instance group, vtable 0x1435e6cd0, read 0x1421b9d40, handler 0x142154709 → 0x1402ab2c0):
+    /// displays a <c>CompletionNotification.dat</c> HUD banner/toast (0-based row, 0xFFFF = none) with optional int/string format args.</summary>
+    public static byte[] CompletionNotification(ushort rowIndex, IReadOnlyList<(byte Tag, int Value)>? intParams = null,
+        IReadOnlyList<string>? strParams = null)
+    {
+        int ints = Math.Min(intParams?.Count ?? 0, byte.MaxValue);
+        int strs = Math.Min(strParams?.Count ?? 0, byte.MaxValue);
+        var w = new LoginWriter().U16(CompletionNotificationId).U16(rowIndex).U8((byte)ints).U8((byte)strs);
+        for (int i = 0; i < ints; i++)
+        {
+            var (tag, val) = intParams![i];
+            w.U8(tag);
+            CompactInt(w, val);
+        }
+        for (int i = 0; i < strs; i++) w.WStr(strParams![i]);
+        return w.ToArray();
+    }
+
+    public const ushort AreaStatsId = 0x019d, AreaStatUpdateId = 0x019e, AreaSecondaryStatUpdateId = 0x019f, MapOverlayNoticeId = 0x015b;
+
+    /// <summary>S→C 0x019d (instance group, vtable 0x1435e71d0, read 0x1421af700, handler 0x142157066): replaces primary (+0x120)
+    /// and secondary (+0x140) dynamic area stats and refreshes the Map Overlay mod list.</summary>
+    public static byte[] AreaStats(IReadOnlyList<(uint StatId, int Value)> primary, IReadOnlyList<(uint StatId, int Value)>? secondary = null)
+    {
+        var w = new LoginWriter().U16(AreaStatsId);
+        CompactUInt(w, (uint)primary.Count);
+        foreach (var (id, val) in primary) { CompactUInt(w, id); CompactInt(w, val); }
+        int secCount = secondary?.Count ?? 0;
+        CompactUInt(w, (uint)secCount);
+        if (secondary is not null)
+            foreach (var (id, val) in secondary) { CompactUInt(w, id); CompactInt(w, val); }
+        return w.ToArray();
+    }
+
+    /// <summary>S→C 0x019e (instance group, vtable 0x1435e64f8, read 0x1421af830, handler 0x142157110): updates one primary
+    /// area stat (u16 BE statId, i32 BE value) and refreshes the Map Overlay.</summary>
+    public static byte[] AreaStatUpdate(ushort statId, int value) =>
+        new LoginWriter().U16(AreaStatUpdateId).U16(statId).U32((uint)value).ToArray();
+
+    /// <summary>S→C 0x019f (instance group, vtable 0x1435e64f8, read 0x1421af830, handler 0x14215715b): updates one secondary
+    /// area stat (u16 BE statId, i32 BE value) and refreshes the Map Overlay.</summary>
+    public static byte[] AreaSecondaryStatUpdate(ushort statId, int value) =>
+        new LoginWriter().U16(AreaSecondaryStatUpdateId).U16(statId).U32((uint)value).ToArray();
+
+    /// <summary>S→C 0x015b (instance group, vtable 0x14346cd00, read 0x140e27980, handler 0x142156b2c → 0x1406b2400):
+    /// formats ClientStrings row 181 with a u8 counter on the Map Overlay.</summary>
+    public static byte[] MapOverlayNotice(byte value) => [0x01, 0x5b, value];
 
     public static byte[] Teleport(uint objectId, int x, int y, uint height = FollowTerrain, float worldZ = 0) =>
         new LoginWriter().U16(TeleportId).U32(objectId).U32(0).U16(0).U32((uint)x).U32((uint)y)

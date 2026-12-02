@@ -9,6 +9,8 @@ public static partial class Game
         GroundCritical CriticalVsGround, double HitMore, double AilmentMore, string Phase)
     {
         internal (uint Id, (int X, int Y) At)? ProxyActor { get; init; }
+        internal bool AmbushExerted { get; init; }
+        internal WeaponHitTrigger[]? WeaponHitTriggers { get; init; }
     }
 
     static RetainedAreaAttack CaptureAreaAttack(Player player, ushort skillId, SupportedGem gem, AttackHand hand,
@@ -21,18 +23,27 @@ public static partial class Game
             SupportedCriticalMultiplier(player, skillId, weapon),
             SupportedCriticalChanceVsBlinded(player, skillId, release: false, swingCritical, extraIncrease: 0, extraBaseCrit: extraBaseCrit),
             SupportedCriticalChanceVsGround(player, skillId, release: false, swingCritical, extraIncrease: 0, extraBaseCrit: extraBaseCrit),
-            hitMore, ailmentMore, phase);
+            hitMore, ailmentMore, phase)
+        {
+            WeaponHitTriggers = CaptureWeaponHitTriggers(player, skillId, hand, weapon,
+                hand == AttackHand.Both ? OffhandWeaponFor(player) : null,
+                allowUnarmedCritical: ShieldWeapon(player, skillId) is null && SkillsFor(player).IsMelee(gem.Effect)),
+        };
     }
 
     static RetainedAreaAttack CaptureExertedAreaAttack(Player player, ushort skillId, SupportedGem gem, AttackHand hand,
         SkillCatalog.Unarmed weapon, int? offCritical, double hitMore, double ailmentMore, string phase,
-        bool cryExerted, int otherWarcries, int? rallyingDamage)
+        bool cryExerted, int otherWarcries, int? rallyingDamage, SkillCriticalRoll? critical = null)
     {
         int totalWarcries = (cryExerted ? 1 : 0) + otherWarcries + (rallyingDamage.HasValue ? 1 : 0);
         var playerStats = CharacterPlayerStats(player);
         long exertedAcc = ExertedAttackAccuracyIncrease(totalWarcries, playerStats, gem.Stats);
-        int exertedCrit = ExertedAttackBonusCritPermyriad(totalWarcries, playerStats, gem.Stats);
-        return CaptureAreaAttack(player, skillId, gem, hand, weapon, offCritical, hitMore, ailmentMore, phase, exertedAcc, exertedCrit);
+        int exertedCrit = ActorScale.Saturate((long)ExertedAttackBonusCritPermyriad(totalWarcries, playerStats, gem.Stats)
+            + (critical?.AmbushBaseCrit ?? 0));
+        var attack = CaptureAreaAttack(player, skillId, gem, hand, weapon, offCritical, hitMore, ailmentMore, phase, exertedAcc, exertedCrit);
+        return critical is { AmbushExerted: true }
+            ? attack with { AmbushExerted = true, CriticalMultiplier = ActorScale.Saturate((long)attack.CriticalMultiplier + critical.AmbushCritMultiplier) }
+            : attack;
     }
 
     public sealed partial class ProjectileSession
@@ -53,7 +64,7 @@ public static partial class Game
     static void ScheduleEarthquakeAftershockLocked(Player player, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem admitted,
         (int X, int Y) centre, ushort sequence, AttackHand hand, SkillCatalog.Unarmed weapon, int? offCritical,
-        SkillCriticalRoll critical, double now, double radiusMore, double damageMore, double ruthlessMore, bool cryExerted, bool seismicExerted, int? rallyingDamage)
+        SkillCriticalRoll critical, double now, double radiusMore, double damageMore, RuthlessUse ruthlessUse, bool cryExerted, bool seismicExerted, int? rallyingDamage)
     {
         var session = ProjectilesFor(player);
         if (session.EarthquakePending) return;
@@ -70,7 +81,7 @@ public static partial class Game
         var source = CaptureExertedAreaAttack(player, skillId, admitted, hand, weapon, offCritical,
             More(Stat.EarthquakeSkillAftershockHitDamagePlusPctFinalPer100msDuration) * damageMore,
             More(Stat.EarthquakeSkillAftershockAilmentDamagePlusPctFinalPer100msDuration) * damageMore, "aftershock",
-            cryExerted, (seismicExerted ? 1 : 0) + (MeleeWarcryTriggersFor(critical)?.Count ?? 0), rallyingDamage);
+            cryExerted, (seismicExerted ? 1 : 0) + (MeleeWarcryTriggersFor(critical)?.Count ?? 0), rallyingDamage, critical);
 
         long at = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now + seconds));
         bool Current() => session.Active && player.PlayerLife != 0;
@@ -80,7 +91,7 @@ public static partial class Game
                 actionToken: null, cooldownUse: null, melee: true, damageMore: 1, excludeMonster: 0, critical,
                 channelGeneration: null, targetId: 0, repeat: 0, radiusOverride: radius, once: null, repeatDelay: 0,
                 radiusMore, sacrifice: null, swingAt: null, triggeredCurrent: Current, discharge: null, strikeIndex: 0,
-                firstContactAt: null, ruthlessMore, priorTargets: null, scaledBlastChaos: 0,
+                firstContactAt: null, ruthlessUse, priorTargets: null, scaledBlastChaos: 0,
                 singleStrikeTarget: null, onHit: null, scheduledSession: session, cryExerted, prepaidRawExtra: 0,
                 baseChaos: 0, hammer: null, retainedAttack: source, seismicExerted: seismicExerted, rallyingDamage: rallyingDamage);
             if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Earthquake aftershock must not yield.");

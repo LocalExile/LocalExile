@@ -10,7 +10,7 @@ public sealed class Act11FoundationTests
     {
         using var fixture = new TriggeredSummonTests.Fixture();
         var player = fixture.Player;
-        var data = Program.WorldOf(player).CharacterData;
+        var data = Program.WorldOf(player).AccountData;
 
         // 1. Restore does NOT auto-grant UnlockLeagueFlags / UnlockFlags (no unconditional endgame bypass).
         Assert.Equal(0, player.Character.AtlasPassivePoints);

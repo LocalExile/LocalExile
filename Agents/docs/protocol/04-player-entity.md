@@ -257,9 +257,9 @@ Three pools at component `+0x178`, `+0x1c8` and `+0x210` (presumably life, mana 
 |---|---|---|
 | u32 | +0x30 | **current** |
 | u32 | +0x10 | **reserved** (flat; the HUD clamps it to the maximum) |
-| i16 | +0x14 | probably reserved percent |
+| i16 | +0x14 | **reserved share** in 1/100 %: reserved = flat + ceil(max × it / 10000) (`0x1401f2340`) |
 | u32 | +0x28 | |
-| u32 | +0x40 | |
+| f32 | +0x40 | **recharge delay**: seconds left before the pool recharges; the tick counts it down and starts the recharge at 0 (`0x141e718c0`); damage sets it from `virtual_energy_shield_delay_-%` (`0x141e72380`) |
 
 Then u8 flags (`0x141e72810`): bit0 → `+0x26a` (corpse usable), bit1 → `+0x26b` (prevent corpse sinking).
 The **maximum is not in the blob**: the client derives
@@ -326,10 +326,10 @@ u32. With 0 nothing else is read.
 | u32 n + n × UTF-16 | +0x168 | **name** (`0x140e27600`) |
 | u8 | → `+0x158` of the player data | **class**: Characters.dat **IntegerId** (Marauder 1, Witch 3; the row put the panel on Marauder, [13](13-items.md) §6), bit5 and bits 6–7 ascendancy. Changing it fires `0x141e4aaf0` |
 | u32 | +0x18c | **experience** (`0x141e85da0`). The level `+0x1ac` is derived from it (`0x14242d1d0`) |
-| u32 | +0x188 | |
+| u32 | +0x188 | **item-allocation key** (`PlayerObject.AllocationKey`): a WorldItem whose first u32 equals it is this player's; the ground label (`0x140c998a0`) colours others' items while the allocation timer runs ([13](13-items.md) §5) |
 | u16 | +0x1a8 | the portrait frame ([23](23-microtransactions.md) §3) |
 | u16 | +0x1aa | the portrait ([23](23-microtransactions.md) §3) |
-| vec16⟨u8 + 8 bytes⟩ | +0x1b8 | `0x141e89be0` |
+| vec16⟨u8 + 8 bytes⟩ | +0x1b8 | **quest flags**, QuestFlags.dat rows (`0x141e89be0`, `PlayerObject.QuestFlags`) |
 | vec16⟨u8 + 8 bytes⟩ | +0x1d0 | **league quest flags**: bit id − 1 of the client's built-in list ([21](21-hideouts.md) §1) |
 | 9 raw bytes | +0x1e8 | |
 | u16, u16 | → +0x1f8, +0x208 | Hideouts.dat keys by HASH16 (lookups that fail give null and are tolerated); the first is the character's hideout ([21](21-hideouts.md) §1) |
@@ -428,7 +428,7 @@ keeps the account's stash from before (`AccountStash.Key`).
   else the weapon's) when its Inventories component changes, not when the object is created (Frida, 2026-11-01; the script is
   LocalExile-Mods' `mods/playerbots/tools/trace-stance.js`). An observer therefore needs the peer's equipment (0x2bc)
   right after creating it for the town stance (not yet verified live).
-- Real meanings of the unnamed Player fields and Life +0x14/+0x28/+0x40.
+- Real meanings of Player +0x1e8 (9 bytes), +0x1af, +0x238 and the vtable +0x158 list, and Life +0x28.
 - What comp1 (stats) pairs the client expects for a working character (attributes, max life …).
 - Components 10/11 and the `type+0x80` count: why the loop stops after comp 9.
 - Base-data entries and tasks (empty for now).

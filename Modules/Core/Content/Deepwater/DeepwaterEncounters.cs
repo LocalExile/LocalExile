@@ -10,7 +10,8 @@ namespace GameServer.Modules.Deepwater;
 /// Brinerot Plunder. The level generator places their 3×3-tile room (ExtraTerrainFeatures 66-68, rolled by
 /// <c>map_deepwater_league</c>); the server creates the room's chest and parts (Level.RoomObjects), places the bone-pile
 /// spawner of the two locked chests, spawns the guards when the encounter starts, and once they are dead lets the chest be
-/// opened for one Chart and ordinary chest loot. Per instance, shared by a party and kept in the instance's content state.
+/// opened for one Chart and ordinary chest loot (the unlocked Coral Nest opens itself: one click starts it and shatters
+/// its coral). Per instance, shared by a party and kept in the instance's content state.
 /// The flow, counts and trigger are guesses (G, world.db <c>deepwater_encounter_*</c>) where the client data says nothing:
 /// research in the PR. The opener's buff is DeepwaterBuffs'.</summary>
 internal static class DeepwaterEncounters
@@ -48,6 +49,14 @@ internal static class DeepwaterEncounters
         public List<AreaPopulation.Spawn> Pending { get; } = [];
         /// <summary>The characters who opened it (one buff grant per instance and character: DeepwaterBuffs).</summary>
         public HashSet<string> Granted { get; } = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>A Coral Nest whose coral has shattered (its chest is created with <c>buff</c> 1, the shatter's end).</summary>
+        public bool Shattered { get; set; }
+        /// <summary>Who started it: a Coral Nest opens itself when its guards are dead, and the buff is theirs.</summary>
+        public string? Starter { get; set; }
+        /// <summary>Cursed Treasure's crawlers whose death beam was sent.</summary>
+        public HashSet<uint> Beamed { get; } = [];
+        /// <summary>The chest's id until its open clip has played and it is created again (SwapAfterClip), else 0.</summary>
+        public uint WasId { get; set; }
     }
 
     sealed class Area
@@ -88,12 +97,26 @@ internal static class DeepwaterEncounters
         _ => null,
     };
 
-    // The guards' MonsterVarieties by Id (resolved to rows at first use): Coral's golem and crabs, the crawler, the plain
-    // Brinerots (the ...EncounterBarrel varieties carry AbyssCantTouchThis and a `free` state the server does not model:
-    // the plain ones stand in at the broken barrels, G).
+    // The guards' MonsterVarieties by Id (resolved to rows at first use): Coral's golem and crabs, the crawler, the
+    // Brinerots. At a barrel the ...EncounterBarrel variety (DeepwaterBrinerotEncounterBase.ot: created in its barrel,
+    // `free` 1 climbs out with its shout); the plain one where that is not spawnable, and for the extras, who come in the
+    // spawner's BrinerotSpawnPoof (TableMonsterSpawners 2878-2883). The barrel varieties' AbyssCantTouchThis
+    // (abyss_cannot_touch_this) is a non-public stat the server does not act on.
     const string Golem = Monsters_ + "CoralGolemEncounter", Crawler = Monsters_ + "DrownedCrawlerEncounter";
     static readonly string[] Crabs = [Monsters_ + "CoconutCrabEncounter", Monsters_ + "NimbleCrabEncounter", Monsters_ + "QuillCrabEncounter"];
     static readonly string[] Brinerots = [Monsters_ + "BrinerotSpearmanEncounter", Monsters_ + "BrinerotJavelineerEncounter", Monsters_ + "BrinerotSwordsmanEncounter"];
+    static readonly string[] BarrelBrinerots = [Monsters_ + "BrinerotSpearmanEncounterBarrel", Monsters_ + "BrinerotJavelineerEncounterBarrel", Monsters_ + "BrinerotSwordsmanEncounterBarrel_"];
+
+    /// <summary>MiscAnimated <c>BrinerotSpawnPoof</c> (8226): the smoke puff and spawn sound an extra pirate comes in.</summary>
+    const string SpawnPoof = "Metadata/Effects/Environment/League_Deepwater/BrinerotStoresAmbush/ambushPuff.ao";
+    // G: how long the puff's effect object stays (its single "animate" clip starts the particles and the sound).
+    const double PoofSeconds = 3;
+    /// <summary>The chests' open clips (index 0 of each rig, the .amd's only animation): the coral's <c>shatter</c>
+    /// (LargeCoralRock rig.amd, 6666 ms; the Chests row's open animation) and the pirate chest's <c>open</c>
+    /// (PirateChest03 rig.amd, 1866 ms).</summary>
+    const double ShatterSeconds = 6.7, PirateOpenSeconds = 1.9;
+    // G: how long a crawler's death beam to the chest stays.
+    const double DeathBeamSeconds = 1.0;
 
     // The regular Ducats (BaseItemTypes 5418, 5419, 5438-5446; not 5420 "[DNT] UNUSED"): a Brinerot guard's drop.
     static readonly string[] Ducats =
@@ -112,9 +135,14 @@ internal static class DeepwaterEncounters
     static Dictionary<string, int> VarietyRows = new(StringComparer.Ordinal);
     static Dictionary<string, int> ChestItems = new(StringComparer.Ordinal);
     static Dictionary<string, StateMachineData?> States = new(StringComparer.Ordinal);
+    /// <summary>MiscBeams <c>DeepwaterCrawlerDeathBeam</c> (its MiscAnimated is CursedTreasure/ondeath_beam.ao), by Id.</summary>
+    static ushort? DeathBeamRow;
 
     public static void LoadGameData()
     {
+        DeathBeamRow = null;
+        foreach (var r in ClientTables.TableOrEmpty("MiscBeams"))
+            if (r.Text("Id") == "DeepwaterCrawlerDeathBeam") { DeathBeamRow = (ushort)r.Index; break; }
         VarietyRows = ClientTables.TableOrEmpty("MonsterVarieties")
             .Where(r => r.Text("Id") is not null).GroupBy(r => r.Text("Id")!).ToDictionary(g => g.Key, g => g.First().Index, StringComparer.Ordinal);
         ChestItems = ClientTables.TableOrEmpty("Chests")
@@ -136,6 +164,8 @@ internal static class DeepwaterEncounters
     }
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> Unsupported = new(StringComparer.Ordinal);
 
+    static bool Spawnable(string id) => VarietyRows.TryGetValue(id, out int row) && Monsters.Find(row.ToString()) is { Supported: true };
+
     static QuestObjectTypes.Info? Info(string type) =>
         QuestObjectTypes.Find(type) is { } info && QuestObject.CanSerialize(info.Components, States.GetValueOrDefault(type) is not null) ? info : null;
 
@@ -155,33 +185,44 @@ internal static class DeepwaterEncounters
     public static async Task Enter(IModuleContext module, Player player)
     {
         if (player.Instance is not { } instance || player.Layout.Level is null) return;
-        Area? area;
-        if (!Areas.TryGetValue(instance, out area))
-        {
-            var planned = Plan(module, player);
-            if (planned.Count == 0) return;
-            lock (Areas)
-            {
-                if (!Areas.TryGetValue(instance, out area))
-                {
-                    area = Areas.GetOrCreateValue(instance);
-                    lock (area.Encounters) area.Encounters.AddRange(planned);
-                }
-            }
-        }
+        Area? area = EnsureArea(module, player, planIfMissing: true);
+        if (area is null) return;
         await area.Gate.WaitAsync();
         try
         {
             foreach (var e in area.Encounters)
             {
-                await Create(player, e.Type, e.Id, e.X, e.Y, e.Rotation, e.Model, ChestStates(e), e.Phase == Phase.Opened);
+                await Create(player, e.Type, e.Id, e.X, e.Y, e.Rotation, e.Model, ChestStates(e), ShownOpened(e));
                 foreach (var p in e.Parts) await Create(player, p.Type, p.Id, p.X, p.Y, p.Rotation, p.Model, PartStates(e, p), false);
             }
         }
         finally { area.Gate.Release(); }
     }
 
-    sealed record Saved(EncounterKind Kind, int Index, Phase Phase, string[] Granted);
+    /// <summary>Gets the instance's encounter state, rehydrating live object IDs from <see cref="InstanceState.ContentState"/>
+    /// after a module hot-reload so already-spawned encounters remain interactive and proximity-triggered.</summary>
+    static Area? EnsureArea(IModuleContext module, Player player, bool planIfMissing = false)
+    {
+        if (player.Instance is not { } instance || player.Layout.Level is null) return null;
+        if (Areas.TryGetValue(instance, out var existing)) return existing;
+        bool hasSaved = instance.ContentState.ContainsKey(SaveKey);
+        if (!planIfMissing && !hasSaved) return null;
+        var planned = Plan(module, player);
+        if (planned.Count == 0) return null;
+        Area area;
+        lock (Areas)
+        {
+            if (!Areas.TryGetValue(instance, out area!))
+            {
+                area = Areas.GetOrCreateValue(instance);
+                lock (area.Encounters) area.Encounters.AddRange(planned);
+                if (!hasSaved) Keep(player, area);
+            }
+        }
+        return area;
+    }
+
+    sealed record Saved(EncounterKind Kind, int Index, Phase Phase, string[] Granted, uint Id = 0, uint[]? PartIds = null, bool Shattered = false);
 
     static List<Encounter> Plan(IModuleContext module, Player player)
     {
@@ -241,8 +282,14 @@ internal static class DeepwaterEncounters
                 foreach (var s in JsonSerializer.Deserialize<List<Saved>>(saved) ?? [])
                     if (encounters.FirstOrDefault(e => e.Index == s.Index && e.Kind == s.Kind) is { } e)
                     {
-                        e.Phase = s.Phase == Phase.Fighting ? Phase.Idle : s.Phase;
+                        e.Shattered = s.Shattered;
+                        // A shattered Coral Nest cannot start again: its fight counts as won and it opens at the next tick.
+                        e.Phase = s.Phase == Phase.Fighting ? (e.Shattered ? Phase.Ready : Phase.Idle) : s.Phase;
                         e.Granted.UnionWith(s.Granted);
+                        if (s.Id != 0) e.Id = s.Id;
+                        if (s.PartIds is { Length: > 0 } partIds)
+                            for (int pi = 0; pi < e.Parts.Count && pi < partIds.Length; pi++)
+                                if (partIds[pi] != 0) e.Parts[pi].Id = partIds[pi];
                     }
             }
             catch (JsonException ex) { module.Log($"Allflame encounters: the saved state is not read ({ex.Message})"); }
@@ -253,9 +300,13 @@ internal static class DeepwaterEncounters
     }
 
     static void Keep(Player player, Area area) =>
-        player.Instance.ContentState[SaveKey] = JsonSerializer.Serialize(area.Encounters.Select(e => new Saved(e.Kind, e.Index, e.Phase, [.. e.Granted])).ToList());
+        player.Instance.ContentState[SaveKey] = JsonSerializer.Serialize(area.Encounters.Select(e =>
+            new Saved(e.Kind, e.Index, e.Phase, [.. e.Granted], e.Id, [.. e.Parts.Select(p => p.Id)], e.Shattered)).ToList());
 
     // ---- the objects ----
+
+    /// <summary>Whether the chest is presented opened (no nameplate, no minimap icon): opened, or a shattered coral.</summary>
+    static bool ShownOpened(Encounter e) => e.Phase == Phase.Opened || e.Kind == EncounterKind.CoralNest && e.Shattered;
 
     static StateMachineData? ChestStates(Encounter e)
     {
@@ -264,7 +315,7 @@ internal static class DeepwaterEncounters
         return e.Kind switch
         {
             // buff 1: the shatter (created: at the animation's end).
-            EncounterKind.CoralNest => states.Set("buff", opened ? 1 : 0),
+            EncounterKind.CoralNest => states.Set("buff", opened || e.Shattered ? 1 : 0),
             // spawning 1: untargetable with the chains while end > -1; end -1: targetable (the chains open); ghost/buff 1: no
             // minimap icon (Cursed also untargetable).
             EncounterKind.CursedTreasure => states.Set("spawning", started ? 1 : 0).Set("end", cleared ? -1 : 0).Set("ghost", opened ? 1 : 0),
@@ -313,26 +364,96 @@ internal static class DeepwaterEncounters
     // Every member sees the encounter's states now (the chest and its parts).
     static async Task Broadcast(Player player, Encounter e, string what)
     {
-        foreach (var member in DeepwaterLoot.Members(player))
+        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), async member =>
         {
-            await SendStates(member, e.Type, e.Id, ChestStates(e), what);
+            // Not while the chest's open clip plays: the clients have its old id until it is created again.
+            if (e.WasId == 0) await SendStates(member, e.Type, e.Id, ChestStates(e), what);
             foreach (var p in e.Parts) await SendStates(member, p.Type, p.Id, PartStates(e, p), what);
-        }
+        });
     }
 
     // ---- start ----
 
-    /// <summary>Starts an idle encounter (under the gate): the states, and its guards queued and spawned.</summary>
+    /// <summary>Starts an idle encounter (under the gate): the states, and its guards queued and spawned. A Coral Nest's
+    /// coral shatters as it starts (its chest is unlocked: one click opens it, and the client hides its minimap icon
+    /// after that first interaction, GiantCoralChest.ot); it opens itself once its guards are dead.</summary>
     static async Task Start(IModuleContext module, Player player, Area area, Encounter e)
     {
         if (e.Phase != Phase.Idle) return;
         e.Phase = Phase.Fighting;
+        e.Starter = CharacterName(player);
         e.Pending.AddRange(Guards(module, player, e));
+        if (e.Kind == EncounterKind.CoralNest) e.Shattered = true;
         Keep(player, area);
         module.Log($"{CharacterName(player)}: Allflame {e.Kind} 0x{e.Id:x} at ({e.X}, {e.Y}) starts, {e.Pending.Count} guards");
         await Broadcast(player, e, "started");
+        if (e.Kind == EncounterKind.CoralNest) await SwapAfterClip(player, area, e, ShatterSeconds, "shatter");
         await SpawnPending(player, area, e);
     }
+
+    /// <summary>The chest's open clip (index 0 of its rig: the coral's <c>shatter</c>, the pirate chest's <c>open</c>) on
+    /// the object the clients have, then, once it has played, the chest created again under a new id as it now is (the
+    /// Chest has no 0x2bc reader, so its opened flag only arrives in a creation): the strongbox's opening
+    /// (MapStrongboxes.OpenPresentation). Under the gate; the new id is the encounter's at once, so a client that comes
+    /// meanwhile is created the new chest by Enter, and the swap goes only to the members that had the old one.</summary>
+    static async Task SwapAfterClip(Player player, Area area, Encounter e, double seconds, string clip)
+    {
+        uint was = e.Id;
+        e.WasId = was;
+        e.Id = player.TakeObjectId();
+        Keep(player, area);
+        var members = DeepwaterLoot.Members(player).ToArray();
+        await global::Game.SendToAreaMembers(members, member =>
+            global::Game.SendWorldRecord(PlayerOf(member), was, InstanceProtocol.AnimationUpdate(was, 0, 0, 1),
+                $"0x01b2 Allflame encounter 0x{was:x} plays its {clip} clip"));
+        var instance = player.Instance;
+        global::Game.SendAfter(player, seconds, async () =>
+        {
+            await area.Gate.WaitAsync();
+            var previousView = Program.ViewOf.Value;
+            try
+            {
+                int miIdx = QuestObjectTypes.Find(e.Type)?.Components.ToList().IndexOf("MinimapIcon") ?? -1;
+                foreach (var member in members)
+                {
+                    if (member.Closed || member.LeavingArea || member.Instance != instance) continue;
+                    // Each member's own object, as Enter makes it: one shared create per member would reach every client twice.
+                    Program.ViewOf.Value = member;
+                    member.RemoveBlocker(was);
+                    // Hide MinimapIcon before 0x02bd: DeepwaterCoral/CursedTreasure/BrinerotStores have MinimapIcons.__col3 == 0,
+                    // so removing a still-visible entity detaches and permanently pins its icon on the minimap/tab map.
+                    if (miIdx >= 0)
+                        await global::Game.SendWorldRecord(PlayerOf(member), was, InstanceEntities.HideMinimapIcon(was, (byte)miIdx),
+                            $"0x02bc Allflame encounter 0x{was:x} hide minimap icon");
+                    await global::Game.SendWorldRemoval(PlayerOf(member), was);
+                    await Create(member, e.Type, e.Id, e.X, e.Y, e.Rotation, e.Model, ChestStates(e), ShownOpened(e));
+                }
+                if (e.WasId == was) e.WasId = 0;
+            }
+            finally
+            {
+                Program.ViewOf.Value = previousView;
+                area.Gate.Release();
+            }
+        });
+    }
+
+    /// <summary>The smoke puff and sound an extra Brinerot comes in (the spawner's <c>triggerer.PlayEffect( BrinerotSpawnPoof )</c>):
+    /// an effect object whose clip is started, removed after 3 s (G), as MapStrongboxes.SummonEffect does.</summary>
+    static async Task Poof(Player player, int x, int y)
+    {
+        uint id = player.TakeObjectId();
+        if (!await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
+            InstanceEntities.ObjectTypeHash(EffectObject.TypePath), new EffectObject(x, y, SpawnPoof).Blob()),
+            $"0x02bb BrinerotSpawnPoof at ({x}, {y})")) return;
+        await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), null);
+        await global::Game.SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, 0, 1), null);
+        global::Game.SendAfter(player, PoofSeconds, () => RemoveEffect(player, id));
+    }
+
+    /// <summary>Removes an area effect through whoever of the instance is still here (its maker may have left).</summary>
+    static Task RemoveEffect(Player maker, uint id) =>
+        DeepwaterLoot.Members(maker).FirstOrDefault() is { } member ? global::Game.SendWorldRemoval(member, id, null) : Task.CompletedTask;
 
     /// <summary>The encounter's guards (G: counts from world.db; rarity as the league's packs, magic and rare possible:
     /// 3.29.3's "rare monsters in specific Allflame encounters").</summary>
@@ -373,7 +494,11 @@ internal static class DeepwaterEncounters
                     Add(Crawler, Spot(pile.Item1, pile.Item2, 4));
                 break;
             case EncounterKind.BrinerotPlunder:
-                foreach (var p in e.Parts.Where(p => p.Kind == PartKind.Barrel)) Add(Brinerots[random.Next(Brinerots.Length)], Spot(p.X, p.Y, 1));
+                foreach (var p in e.Parts.Where(p => p.Kind == PartKind.Barrel))
+                {
+                    int kind = random.Next(Brinerots.Length);
+                    Add(Spawnable(BarrelBrinerots[kind]) ? BarrelBrinerots[kind] : Brinerots[kind], Spot(p.X, p.Y, 0));
+                }
                 for (int i = Between("deepwater_encounter_brinerot_extra_min", "deepwater_encounter_brinerot_extra_max"); i > 0; i--)
                     Add(Brinerots[random.Next(Brinerots.Length)], Spot(pile.Item1, pile.Item2, 4));
                 break;
@@ -381,7 +506,9 @@ internal static class DeepwaterEncounters
         return spawns;
     }
 
-    // As MapStrongboxes.SpawnPending: at the area level, aggressive, each guard kept as it spawns.
+    // As MapStrongboxes.SpawnPending: at the area level, aggressive, each guard kept as it spawns, with its entrance
+    // (DeepwaterEntrances: the golem's reviving, the crabs' Emerge, a barrel pirate's free after its barrel broke in
+    // Start's states); an extra Brinerot comes in its puff. The crawlers' entrance is the client's own (on_spawned_alive).
     static async Task SpawnPending(Player player, Area area, Encounter e)
     {
         byte level = (byte)AreaLevel(player);
@@ -393,13 +520,32 @@ internal static class DeepwaterEncounters
                 e.Pending.RemoveAt(0);
                 continue;
             }
+            var entrance = DeepwaterEntrances.Of(variety);
             uint id = await SpawnMonster(player, variety, level, spawn.Rarity, spawn.X, spawn.Y,
-                unrisen: false, alone: false, owned: (_, monster) => monster.Aggro = true);
+                unrisen: DeepwaterEntrances.Unrisen(entrance), alone: false, shape: DeepwaterEntrances.Shape(entrance),
+                owned: (_, monster) => monster.Aggro = true);
             if (id == 0) return;
             e.Guards.Add(id);
             if (e.Kind == EncounterKind.BrinerotPlunder) lock (area.Brinerot) area.Brinerot.Add(id);
             e.Pending.RemoveAt(0);
+            if (entrance is not (DeepwaterEntrances.Entrance.None or DeepwaterEntrances.Entrance.Framework))
+                await DeepwaterEntrances.Play(player, id, entrance, $"Allflame {e.Kind} guard");
+            else if (e.Kind == EncounterKind.BrinerotPlunder) await Poof(player, spawn.X, spawn.Y);
         }
+    }
+
+    /// <summary>A Cursed Treasure crawler's death: DeepwaterCrawlerDeathBeam from its corpse to the chest (MiscBeams by
+    /// Id; no .ot names it, so it is the server's beam, G), gone after 1 s (G). Once per crawler.</summary>
+    static async Task DeathBeam(Player player, Encounter e, uint crawler, SpawnedMonster m)
+    {
+        if (DeathBeamRow is not ushort row || !e.Beamed.Add(crawler)) return;
+        var at = m.Walk.Position(AreaTime(player));
+        uint id = player.TakeObjectId();
+        if (!await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath),
+            new BeamEffectObject(at.X, at.Y, crawler, e.X * BeamEffectObject.WorldPerCell, e.Y * BeamEffectObject.WorldPerCell, e.Id, row).Blob()),
+            $"0x02bb DeepwaterCrawlerDeathBeam 0x{id:x} from crawler 0x{crawler:x} to the chest 0x{e.Id:x}")) return;
+        await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), null);
+        global::Game.SendAfter(player, DeathBeamSeconds, () => RemoveEffect(player, id));
     }
 
     // ---- tick ----
@@ -409,7 +555,7 @@ internal static class DeepwaterEncounters
     /// idle locked chest in reach) it costs a table lookup and a walk over the area's few encounters, with no allocation.</summary>
     public static async Task Tick(IModuleContext module, Player player)
     {
-        if (player.Instance is not { } instance || !Areas.TryGetValue(instance, out var area) || player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || EnsureArea(module, player) is not { } area) return;
         (int X, int Y)? at = null;
         int radius = 0;
         List<Encounter>? due = null;
@@ -421,7 +567,8 @@ internal static class DeepwaterEncounters
                     if (at is null) (at, radius) = (player.Walk.Position(AreaTime(player)), Setting("deepwater_encounter_trigger_radius"));
                     if (!Near(at.Value, (e.X, e.Y), radius)) continue;
                 }
-                else if (e.Phase != Phase.Fighting) continue;
+                // A cleared Coral Nest opens itself (its one click started it).
+                else if (e.Phase != Phase.Fighting && !(e.Phase == Phase.Ready && e.Kind == EncounterKind.CoralNest)) continue;
                 (due ??= []).Add(e);
             }
         if (due is null) return;
@@ -433,15 +580,28 @@ internal static class DeepwaterEncounters
             foreach (var e in due)
             {
                 if (e.Phase == Phase.Idle && e.Kind != EncounterKind.CoralNest && Near(at.Value, (e.X, e.Y), radius)) await Start(module, player, area, e);
+                if (e.Phase == Phase.Ready && e.Kind == EncounterKind.CoralNest)
+                {
+                    await Open(module, Opener(player, e), area, e);
+                    continue;
+                }
                 if (e.Phase != Phase.Fighting) continue;
                 if (e.Pending.Count > 0) await SpawnPending(player, area, e);
                 if (e.Pending.Count > 0) continue;
-                if (e.Guards.Any(id => player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0)) continue;
+                bool alive = false;
+                foreach (uint id in e.Guards)
+                {
+                    if (!player.Area.Monsters.TryGetValue(id, out var m)) continue;
+                    if (!m.Dead && m.Life > 0) alive = true;
+                    else if (e.Kind == EncounterKind.CursedTreasure && !e.Beamed.Contains(id)) await DeathBeam(player, e, id, m);
+                }
+                if (alive) continue;
                 if (!player.Instance.SetState($"Deepwater/encounter/{e.Index}/ready")) continue;
                 e.Phase = Phase.Ready;
                 Keep(player, area);
                 module.Log($"{CharacterName(player)}: Allflame {e.Kind} 0x{e.Id:x} cleared ({e.Guards.Count} guards)");
                 await Broadcast(player, e, "cleared");
+                if (e.Kind == EncounterKind.CoralNest) await Open(module, Opener(player, e), area, e);
             }
         }
         finally { area.Gate.Release(); }
@@ -449,15 +609,19 @@ internal static class DeepwaterEncounters
 
     // ---- use and open ----
 
-    /// <summary>C→S 0x24 on an encounter's chest: the Coral Nest starts at its first use (it is not <c>locked</c>), and a
-    /// cleared chest opens; anything else ends the action. False when the object is no encounter's chest.</summary>
+    /// <summary>C→S 0x24 on an encounter's chest: the Coral Nest starts at its first use (it is not <c>locked</c>; it opens
+    /// itself when its guards are dead), and a cleared chest opens; anything else ends the action. False when the object
+    /// is no encounter's chest.</summary>
     public static async Task<bool> Use(IModuleContext module, Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
-        if (player.Instance is not { } instance || !Areas.TryGetValue(instance, out var area)) return false;
+        if (EnsureArea(module, player) is not { } area) return false;
         Encounter? e;
-        lock (area.Encounters) e = area.Encounters.FirstOrDefault(x => x.Id == use.TargetId);
+        // The old id too while the chest's open clip plays (SwapAfterClip): that use only ends.
+        lock (area.Encounters) e = area.Encounters.FirstOrDefault(x => x.Id == use.TargetId || x.WasId != 0 && x.WasId == use.TargetId);
         if (e is null) return false;
-        bool usable = e.Phase == Phase.Ready || e.Phase == Phase.Idle && e.Kind == EncounterKind.CoralNest;
+        // All three encounter chests are targetable when Idle (spawning=0); clicking an Idle Brinerot Plunder or
+        // Cursed Treasure starts the ambush just like proximity does, and clicking a Ready chest opens it.
+        bool usable = (e.Phase is Phase.Ready or Phase.Idle) && e.Id == use.TargetId;
         if (!usable || player.PlayerLife == 0 || player.Closed || player.LeavingArea || QuestObjectTypes.Find(e.Type) is not { } info)
         {
             await DeepwaterLoot.EndAction(player);
@@ -475,7 +639,7 @@ internal static class DeepwaterEncounters
         {
             if (!PlayerActionCurrent(player, action) || player.PlayerLife == 0
                 || !GameServer.Core.World.PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (e.X, e.Y), reach)) return true;
-            if (e.Phase == Phase.Idle && e.Kind == EncounterKind.CoralNest) await Start(module, player, area, e);
+            if (e.Phase == Phase.Idle) await Start(module, player, area, e);
             else if (e.Phase == Phase.Ready) await Open(module, player, area, e);
         }
         finally
@@ -490,7 +654,7 @@ internal static class DeepwaterEncounters
     /// and an idle Coral Nest starts (G).</summary>
     public static async Task OpenNear(IModuleContext module, Player player, (int X, int Y) at, int radius)
     {
-        if (player.Instance is not { } instance || !Areas.TryGetValue(instance, out var area)) return;
+        if (EnsureArea(module, player) is not { } area) return;
         await area.Gate.WaitAsync();
         try
         {
@@ -504,22 +668,35 @@ internal static class DeepwaterEncounters
         finally { area.Gate.Release(); }
     }
 
-    /// <summary>Opens a cleared chest (under the gate, one opener): the chest created again opened under a new id, one
-    /// Chart and the chest's ordinary loot.</summary>
+    /// <summary>Who opens a cleared Coral Nest: the member who started it, else this connection's player.</summary>
+    static Player Opener(Player player, Encounter e)
+    {
+        if (e.Starter is { } starter)
+            foreach (var member in DeepwaterLoot.Members(player))
+                if (string.Equals(CharacterName(member), starter, StringComparison.OrdinalIgnoreCase)) return member;
+        return player;
+    }
+
+    /// <summary>Opens a cleared chest (under the gate, one opener): one Chart and the chest's ordinary loot, and the chest
+    /// presented opened: a pirate chest plays its open clip and is created again opened after it (SwapAfterClip); a
+    /// Coral Nest's chest was already swapped for its shattered self when it started.</summary>
     static async Task Open(IModuleContext module, Player player, Area area, Encounter e)
     {
         if (e.Phase != Phase.Ready || !player.Instance.SetState($"Deepwater/encounter/{e.Index}/opened")) return;
         uint was = e.Id;
         e.Phase = Phase.Opened;
-        e.Id = player.TakeObjectId();
         e.Granted.Add(CharacterName(player));
         Keep(player, area);
-        foreach (var member in DeepwaterLoot.Members(player))
+        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), async member =>
         {
-            member.RemoveBlocker(was);
-            await global::Game.SendWorldRemoval(PlayerOf(member), was);
-            await Create(member, e.Type, e.Id, e.X, e.Y, e.Rotation, e.Model, ChestStates(e), true);
             foreach (var p in e.Parts) await SendStates(member, p.Type, p.Id, PartStates(e, p), "opened");
+        });
+        if (e.Kind != EncounterKind.CoralNest) await SwapAfterClip(player, area, e, PirateOpenSeconds, "open");
+        else if (!e.Shattered)
+        {
+            // Cleared under the old two-click flow (a saved instance): it shatters now.
+            e.Shattered = true;
+            await SwapAfterClip(player, area, e, ShatterSeconds, "shatter");
         }
         var drops = Loot(player, e);
         module.Log($"{CharacterName(player)}: Allflame {e.Kind} 0x{was:x} opened (now 0x{e.Id:x}): {string.Join(", ", drops.Select(d => d.Type.Name))}");

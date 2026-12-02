@@ -19,6 +19,17 @@ static partial class Game
     const bool ContagionBuffShown = false;
     sealed record AreaChaosDot(SpawnedMonster Monster, MonsterContagion Damage);
 
+    static DegenLootSource? EarliestChaosDebuffLootAt(GameArea area, SpawnedMonster monster, double at)
+    {
+        var earliest = DegenLootSource.Earliest(monster.Bane?.EarliestLootAt(at), FromArea(SoulrendDots));
+        earliest = DegenLootSource.Earliest(earliest, FromArea(DarktongueKissDots));
+        return DegenLootSource.Earliest(earliest, FromArea(PestilentDots));
+
+        DegenLootSource? FromArea(RuleTable<GameArea, Dictionary<uint, AreaChaosDot>> index) =>
+            index.TryGetValue(area, out var dots) && dots.TryGetValue(monster.ObjectId, out var entry)
+            && ReferenceEquals(entry.Monster, monster) ? entry.Damage.EarliestLootAt(at) : null;
+    }
+
     // More multipliers for an area spell's chaos damage over time.
     static readonly uint[] ChaosAreaDotSupportMore =
     [
@@ -37,11 +48,11 @@ static partial class Game
     /// gem level's resolved value) with the increases a spell's chaos damage over time takes (its implicit
     /// spell_damage_modifiers_apply_to_skill_dot and is_area_damage admit spell and area damage), the supports' more
     /// multipliers and the damage over time multipliers. Transference spreads on hit.</summary>
-    internal static MonsterContagion.Cast? ContagionCast(Player player, ushort skillId, int effect)
+    internal static MonsterContagion.Cast? ContagionCast(Player player, ushort skillId, int effect, SupportedGem? supported = null)
     {
         string? id = SkillsFor(player).EffectId(effect);
         if (!IsContagionEffect(id)) return null;
-        var gem = SupportedSkill(player, skillId);
+        var gem = supported ?? SupportedSkill(player, skillId);
         var own = gem.Stats;
         var playerStats = CharacterPlayerStats(player);
         var merged = MergeSkillStats(playerStats, own);
@@ -51,7 +62,7 @@ static partial class Game
 
         double perSecond = Get(Stat.BaseChaosDamageToDealPerMinute) / 60.0;
         if (!(perSecond > 0) || DamageStats.Prohibited(DamageType.Chaos, Get)) return null;
-        double increased = (double)Get(Stat.DamagePlusPct) + Get(Stat.SpellDamagePlusPct) + Get(Stat.AreaDamagePlusPct) + Get(Stat.ChaosDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get) + Get(Stat.AreaDamagePlusPct) + Get(Stat.ChaosDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct);
         var placed = PlacedKind(gem);
         if (placed.Trap || placed.Mine)
@@ -59,11 +70,12 @@ static partial class Game
         double more = ChaosAreaDotSupportMore.Aggregate(1.0, (m, name) => m * Math.Max(0, 1 + Own(name) / 100.0));
         double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)) / 100.0;
         double dps = perSecond * Math.Max(0, 1 + increased / 100.0) * more * Math.Max(0, multiplier)
-            * GhorrDotMore(player, skillId);
+            * GhorrDotMore(player, skillId) * DamageStats.SkillDotMore(DamageType.Chaos, Get);
         double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own);
         int radius = SkillRadius(player, own, spell: true, effect);
         return new(dps, seconds, radius, id == "ContagionAltX" ? 0.75 : 1, skillId, Caster: player)
         {
+            Loot = KillLootSupport.Read(own),
             SpreadOnHitChance = id == "ContagionAltY" ? Own(Stat.ContagionSpreadOnHitAffectedEnemyPct) : 0,
         };
     }
@@ -210,12 +222,13 @@ static partial class Game
     {
         int spread = 0;
         var next = cast with { DamagePerSecond = cast.DamagePerSecond * cast.SpreadMore };
-        foreach (var (_, other) in player.Area.MonstersNear(at, cast.Radius))
+        foreach (var (otherId, other) in player.Area.MonstersNear(at, cast.Radius))
             if (!ReferenceEquals(other, source) && other is { Hostile: true, Dead: false, Invulnerable: false, Life: > 0, OwnerId: null }
                 && Dist(other.Walk.Position(now), at) <= cast.Radius)
             {
                 other.Contagion.Apply(now, next);
                 if (drain is not null) other.EssenceDrain.ApplySpread(now, drain);
+                SpreadBlightLocked(player.Area, source, otherId, other, now);
                 spread++;
             }
         return spread;
@@ -259,7 +272,8 @@ static partial class Game
     internal static async Task TickContagions(Player player)
     {
         if (!MonsterContagion.AnyApplied && !HasPestilentDamage(player.Area) && !HasSoulrendDamage(player.Area)
-            && !HasFleshrendDamage(player.Area)) return;
+            && !HasDarktongueKissDamage(player.Area) && !HasFleshrendDamage(player.Area) && !HasBlightDamage(player.Area)
+            && !HasScorchingRayDamage(player.Area) && !HasBloodSpellDamage(player.Area)) return;
         var hits = new List<(uint Id, SpawnedMonster M, uint Life, int Damage, Player? Owner, string Effect)>();
         using (ProjectileMutation(player))
         {
@@ -279,6 +293,8 @@ static partial class Game
                 TickIndexed(pestilent, "Pestilent Strike", PestilentStrikeDamageRow);
             if (SoulrendDots.TryGetValue(player.Area, out var soulrend))
                 TickIndexed(soulrend, "Soulrend", SoulrendBuffRow);
+            if (DarktongueKissDots.TryGetValue(player.Area, out var darktongue))
+                TickIndexed(darktongue, "Darktongue's Kiss", DarktongueKissBuffRow);
             if (FleshrendMonsters.TryGetValue(player.Area, out var fleshrend))
                 foreach (var (id, m) in fleshrend)
                 {
@@ -300,6 +316,98 @@ static partial class Game
                     fleshrend.Remove(id);
                 }
 
+            if (BloodSpellMonsters.TryGetValue(player.Area, out var bloodMonsters))
+                foreach (var (id, m) in bloodMonsters)
+                {
+                    if (!BloodSpellDebuffs.TryGetValue(m, out var effects) || player.Area.Monsters.GetValueOrDefault(id) != m)
+                    {
+                        BloodSpellDebuffs.Remove(m);
+                        bloodMonsters.Remove(id);
+                        continue;
+                    }
+                    TickBloodSpell(id, m, effects.Tendrils, "Exsanguinate");
+                    TickBloodSpell(id, m, effects.Reap, "Reap");
+                    if (!effects.Idle) continue;
+                    BloodSpellDebuffs.Remove(m);
+                    bloodMonsters.Remove(id);
+                }
+
+            if (BlightMonsters.TryGetValue(player.Area, out var blightArea))
+            {
+                var blighted = blightArea.Monsters;
+                var pending = blightArea.Tick;
+                // An encounter's life floor can spread Contagion while Commit runs.
+                pending.Clear();
+                pending.AddRange(blighted);
+                foreach (var (id, m) in pending)
+                {
+                    if (!BlightDebuffs.TryGetValue(m, out var state) || player.Area.Monsters.GetValueOrDefault(id) != m)
+                    {
+                        blighted.Remove(id);
+                        BlightDebuffs.Remove(m);
+                        continue;
+                    }
+                    if (!m.Dead && m.Life > 0)
+                    {
+                        state.Accrue(m, now);
+                        int damage = (int)Math.Clamp(state.Carry, 0, int.MaxValue);
+                        state.Carry -= damage;
+                        Commit(id, m, damage, DotOwner(player, state.DamagingCaster), "Blight", chaos: true);
+                    }
+                    bool living = !m.Dead && m.Life > 0;
+                    PresentBlight(player.Area, id, state, living);
+                    // Recovery steps less often than damage. Keep the last fraction of Atrophy's Hinder available.
+                    double recoveryCursor = state.Regeneration == 0 ? now : now - MonsterRegeneration.IntervalSeconds;
+                    if (living && (state.Layers.Count != 0 || state.HinderUntil > recoveryCursor)) continue;
+                    blighted.Remove(id);
+                    // A killing application must remain available for Contagion's death callback.
+                    if (living || m.Contagion.Idle) BlightDebuffs.Remove(m);
+                }
+                pending.Clear();
+            }
+
+            if (ScorchingRayAreas.TryGetValue(player.Area, out var rays) && rays.Targets.Count > 0)
+            {
+                var pending = rays.Pending;
+                pending.Clear();
+                pending.AddRange(rays.Targets);
+                foreach (var (id, m) in pending)
+                {
+                    if (!ScorchingRayBurns.TryGetValue(m, out var burn) || player.Area.Monsters.GetValueOrDefault(id) != m)
+                    {
+                        rays.Targets.Remove(id);
+                        ScorchingRayBurns.Remove(m);
+                        continue;
+                    }
+                    if (!m.Dead && m.Life > 0)
+                    {
+                        burn.Accrue(m, now);
+                        int damage = (int)Math.Clamp(burn.Carry, 0, int.MaxValue);
+                        burn.Carry -= damage;
+                        Commit(id, m, damage, DotOwner(player, burn.DamageOwner), "Scorching Ray", chaos: false);
+                    }
+                    bool living = !m.Dead && m.Life > 0;
+                    PresentScorchingRay(player.Area, id, burn, now, living);
+                    if (living && burn.ShownStages != 0) continue;
+                    rays.Targets.Remove(id);
+                    ScorchingRayBurns.Remove(m);
+                }
+                pending.Clear();
+            }
+
+            void TickBloodSpell(uint id, SpawnedMonster m, BloodSpellDamage dot, string by)
+            {
+                if (!m.Dead && m.Life > 0)
+                {
+                    dot.Accrue(m, now);
+                    Commit(id, m, dot.TakeDamage(), DotOwner(player, dot.Owner), by, chaos: false, dot.LastReapDamageEnd);
+                    dot.ExpiredMarks?.Clear();
+                    dot.LastReapDamageEnd = null;
+                }
+                if (m.Dead || m.Life == 0) dot.Active.Clear();
+                dot.Present(player.Area, id, now);
+            }
+
             void TickIndexed(Dictionary<uint, AreaChaosDot> dots, string by, ushort row)
             {
                 List<uint>? expired = null;
@@ -320,17 +428,21 @@ static partial class Game
             void Tick(uint id, SpawnedMonster m, MonsterContagion dot, string by, ushort row = 0)
             {
                 if (dot.Idle) return;
-                var previous = row is PestilentStrikeDamageRow or SoulrendBuffRow ? dot.Active : null;
+                var previous = row is PestilentStrikeDamageRow or SoulrendBuffRow or DarktongueKissBuffRow ? dot.Active : null;
                 int damage = 0;
                 if (m.Dead || m.Life == 0) dot.Clear();
+                else if (MaimDotTaken.TryGetValue(m, out _))
+                    damage = dot.Advance(now, (from, until) => MonsterDotTakenOver(m, DamageType.Chaos, from, until, now));
                 else damage = dot.Advance(now, MonsterDotTaken(m, DamageType.Chaos, now));
                 if (damage > 0)
                 {
                     double fraction = Math.Min(1.0, (double)m.Life / damage);
                     // The kill and its owner-only gains (Rampage, Vaal soul, the kill itself) go to the owner of the
                     // application whose damage landed it, never to this connection for running the world.
-                    var owner = DotOwner(player, dot.WinnerAt(fraction)?.Caster);
-                    Commit(id, m, damage, owner, by, chaos: true);
+                    var winner = dot.WinnerAt(fraction);
+                    var owner = DotOwner(player, winner?.Caster);
+                    double lootAt = Math.BitDecrement(dot.SampleTime(fraction));
+                    Commit(id, m, damage, owner, by, chaos: true, lootAt: lootAt, loot: dot.EarliestLootAt(lootAt));
                     // Its own damage killed it partway through the tick: what affected it then spreads, with the
                     // time it had left then (also when this tick ended it).
                     if (m.Life == 0) dot.Died(fraction);
@@ -347,6 +459,12 @@ static partial class Game
                         PresentSoulrendDamage(player, id, dot, now);
                     return;
                 }
+                if (row == DarktongueKissBuffRow)
+                {
+                    if (m.Dead || m.Life == 0 || !ReferenceEquals(previous, dot.Active))
+                        PresentDarktongueKissDamage(player, id, dot, now);
+                    return;
+                }
                 if (row != ContagionBuffRow) return;
                 if (m.Dead || m.Life == 0 || dot.Active is null)
                 {
@@ -360,18 +478,22 @@ static partial class Game
                 }
             }
 
-            void Commit(uint id, SpawnedMonster m, int damage, Player? owner, string effect, bool chaos)
+            void Commit(uint id, SpawnedMonster m, int damage, Player? owner, string effect, bool chaos,
+                double? reapDamageEnd = null, double? lootAt = null, DegenLootSource? loot = null)
             {
                 if (damage <= 0) return;
                 int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos, AreaTime(player));
                 bool stageStarts = false;
                 if (lifeDamage > 0)
-                    (m.Life, stageStarts) = owner is null ? TakeDamageLocked(m, lifeDamage) : TakeOwnerDamageLocked(owner, m, lifeDamage);
+                    (m.Life, stageStarts) = owner is null ? TakeAreaDamageLocked(player.Area, m, lifeDamage, now)
+                        : TakeOwnerDamageLocked(owner, m, lifeDamage);
                 m.Aggro = m.Life > 0;
                 if (m.Life == 0)
                 {
+                    if (owner is null) CaptureLootAilmentsAtDeath(m, now);
+                    RecordDegenLoot(player.Area, m, lootAt ?? now, loot);
                     m.Dead = true;
-                    CleanupDeadMonsterLocked(player.Area, id, m);
+                    CleanupDeadMonsterLocked(player.Area, id, m, reapDamageEnd: reapDamageEnd);
                     m.LastHitBy = owner;
                     if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
                 }

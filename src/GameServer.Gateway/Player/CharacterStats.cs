@@ -63,9 +63,16 @@ public static class CharacterStats
         // Calculated zero attributes are valid; legacy partial pool records may still need class defaults.
         public bool AttributesResolved { get; init; }
         public bool IgnoreAttributeRequirements { get; init; }
+        public bool FixedMovementVelocity { get; init; }
         public bool EvasionBasedOnWard { get; init; }
         public bool ImpalesNearbyEnemies { get; init; }
         public bool HalveColdAndLightningResistance { get; init; }
+        public bool ZeroElementalResistance { get; init; }
+        public bool ZeroChaosResistance { get; init; }
+        public bool IgnoreLightningResistance { get; init; }
+        public int ChaosResistancePerLightningResistance { get; init; }
+        public bool ImmuneToAllyBuffAuras { get; init; }
+        public bool BuffAurasDoNotReachAllies { get; init; }
         public int? AttackSpeedIncreasedPct { get; init; }
         public int AttackSpeedMorePct { get; init; }
 
@@ -77,7 +84,12 @@ public static class CharacterStats
         public int MapTemporalChainsActionSpeedPct { get; init; }
         public int AttackerSlowPct { get; init; }
         public int EnemyRegenerationOnHitPct { get; init; }
+        public int RecentlyHitEnemyEvasionPct { get; init; }
+        public int ArmourPctPer50ReservedMana { get; init; }
+        public int ArmourPctFromReservedMana { get; init; }
         public int VsBlindedCriticalPct { get; init; }
+        public int VsPoisonedCriticalPct { get; init; }
+        public bool ChillsUnchilledEnemiesOnBleed { get; init; }
         public bool WhileMovingStats { get; init; }
         public bool ConvertSuppressionToSpellDodge { get; init; }
         public int BaseSpellDodgeChance { get; init; }
@@ -129,7 +141,7 @@ public static class CharacterStats
         int SharedShieldDefencesPct = 0, bool NoShieldDefences = false,
         // Body values are likewise local subsets of the flat totals, before slot-specific global operators.
         decimal BodyArmour = 0, decimal BodyEvasion = 0, int BodyEnergyShield = 0, int BodyEnergyShieldPct = 0,
-        bool DoubleBodyArmour = false, bool NoBodyArmour = false,
+        bool DoubleBodyArmour = false, bool DoubleBodyDefences = false, bool NoBodyArmour = false, decimal BodyWard = 0,
         int BodyArmourPct = 0, int BodyEvasionPct = 0,
         // The helmet's local ES and the gloves' and boots' local armour and evasion, for the masteries' slot increases.
         int HelmetEnergyShield = 0, int HelmetEnergyShieldPct = 0,
@@ -139,7 +151,7 @@ public static class CharacterStats
         int SpellSuppressionWhileFullEnergyShield = 0,
         bool ArmourAppliesToChaosDamage = false, AttributeModifiers Attributes = default,
         int StrengthPct = 0, int DexterityPct = 0, int IntelligencePct = 0, int AllAttributesPct = 0,
-        int LifePerLevel = 0, int ManaPerLevel = 0,
+        int LifePerLevel = 0, int ManaPerLevel = 0, int ManaPerTwoIntelligence = 0,
         int LifePerTenDexterity = 0, int LifePerTenIntelligence = 0,
         int LifePerFourDexterity = 0, int LifePerTwoIntelligence = 0,
         int EnergyShieldPctPerTenStrength = 0, int EvasionPctPerTenIntelligence = 0,
@@ -156,10 +168,27 @@ public static class CharacterStats
         public int BaseSpellDodgeChance { get; init; }
         public bool NoEnergyShield { get; init; }
         public bool NoEnergyShieldFromIntelligence { get; init; }
+        public bool EnergyShieldAdditiveModifiersInsteadApplyToWard { get; init; }
+        public int GlobalDefencesPct { get; init; }
         public int LifeToEnergyShieldPct { get; init; }
         public int EvasionPerTenMaximumLife { get; init; }
+        public int ArmourStrengthDivisor { get; init; }
         public int ManaStrengthDivisor { get; init; }
         public int EnergyShieldStrengthDivisor { get; init; }
+        public decimal HelmetGlovesArmour { get; init; }
+        public decimal GlovesArmour { get; init; }
+        public decimal HelmetBootsEvasion { get; init; }
+        public decimal BootsEvasion { get; init; }
+        public long GlovesBootsEnergyShield { get; init; }
+        public int HelmetGlovesArmourPct { get; init; }
+        public int HelmetBootsEvasionPct { get; init; }
+        public int GlovesBootsEnergyShieldPct { get; init; }
+        public decimal EquipmentWard { get; init; }
+        public decimal ShieldWard { get; init; }
+        public decimal HelmetWard { get; init; }
+        public decimal GlovesBootsWard { get; init; }
+        public int EquipmentWardPct { get; init; }
+        public decimal WardMorePct { get; init; }
         public static readonly Bonus None = new();
     }
 
@@ -208,7 +237,7 @@ public static class CharacterStats
         return (int)Math.Clamp(chance, 0L, DamageModel.SpellDodgeChanceCap);
     }
 
-    static long UncappedSuppressionChance(Pools p, bool fullLife, bool moving, bool hitRecently, bool fullEnergyShield) =>
+    public static long UncappedSuppressionChance(Pools p, bool fullLife, bool moving, bool hitRecently, bool fullEnergyShield) =>
         (long)(p.SpellSuppressionChanceUncapped ?? p.SpellSuppressionChance)
             + (fullLife ? p.SpellSuppressionWhileFullLife : 0)
             + (moving ? p.SpellSuppressionWhileMoving : 0)
@@ -240,7 +269,7 @@ public static class CharacterStats
         decimal flatLife = c.BaseMaxLife + 12m * level + strengthLife + b.Life
             + LifeManaPoolSources.AdditionalLife(level, dex, intel, b);
         long flatMana = c.BaseMaxMana + 6L * level + intelligenceMana + b.Mana
-            + LifeManaPoolSources.AdditionalMana(level, b);
+            + LifeManaPoolSources.AdditionalMana(level, intel, b);
         int lifeConversion = Math.Clamp(b.LifeToEnergyShieldPct, 0, 100);
         decimal lifeMore = Math.Max(0m, 100m + b.LifeMorePct) / 100m;
         uint life = b.ChaosInoculation ? 1 : (uint)Math.Clamp(decimal.Floor(flatLife
@@ -260,20 +289,28 @@ public static class CharacterStats
         // character's 15 base and gains 1% per 5 dexterity; armour has no base outside items and passives. The
         // overcapped cold resistance's increase is one of the evasion increases (it applies before the conversion, so
         // Iron Reflexes' converted evasion keeps it, as PoB's converted branch reads the same Evasion INC bucket).
-        int armourPct = b.ArmourPct;
+        int armourPct = ActorScale.Saturate((long)b.ArmourPct + (b.ArmourStrengthDivisor > 0 ? str / b.ArmourStrengthDivisor : 0));
         // Native slot calculations add slot-specific increases to the applicable global bucket. Sum fractional
         // contributions before rounding the final rating (AR 0x142739a97, EV 0x14273114b, ES 0x142533297).
         // A further slot (the helmet, or the gloves and boots) has its own increase in the same way.
         decimal Increased(decimal total, decimal shield, decimal body, long increase, long shieldIncrease,
-            long bodyIncrease = 0, bool bodyAsArmour = false, decimal slot = 0, long slotIncrease = 0)
+            long bodyIncrease = 0, bool bodyAsArmour = false, decimal slot = 0, long slotIncrease = 0,
+            decimal extraSlot = 0, long extraSlotIncrease = 0, decimal overlap = 0)
         {
             // Keep each known local source even if the aggregate was saturated while merging equipment.
             decimal fromShield = Math.Max(0m, shield), fromBody = Math.Max(0m, body), fromSlot = Math.Max(0m, slot);
-            decimal bodyFactor = bodyAsArmour ? b.NoBodyArmour ? 0m : b.DoubleBodyArmour ? 2m : 1m : 1m;
-            return Math.Max(0m, total - fromShield - fromBody - fromSlot) * Math.Max(0m, 100m + increase) / 100m
-                + (b.NoShieldDefences ? 0m : fromShield * Math.Max(0m, 100m + increase + shieldIncrease) / 100m)
-                + fromBody * Math.Max(0m, 100m + increase + bodyIncrease) / 100m * bodyFactor
-                + fromSlot * Math.Max(0m, 100m + increase + slotIncrease) / 100m;
+            decimal bodyFactor = bodyAsArmour
+                ? b.NoBodyArmour ? 0m : (b.DoubleBodyArmour || b.DoubleBodyDefences) ? 2m : 1m
+                : b.DoubleBodyDefences ? 2m : 1m;
+            decimal fromExtra = Math.Max(0m, extraSlot);
+            decimal fromBoth = Math.Clamp(overlap, 0m, Math.Min(fromSlot, fromExtra));
+            decimal Scale(decimal basis, long added = 0) => basis * Math.Max(0m, 100m + increase + added) / 100m;
+            return Scale(Math.Max(0m, total - fromShield - fromBody - fromSlot - fromExtra + fromBoth))
+                + (b.NoShieldDefences ? 0m : Scale(fromShield, shieldIncrease))
+                + Scale(fromBody, bodyIncrease) * bodyFactor
+                + Scale(fromSlot - fromBoth, slotIncrease)
+                + Scale(fromExtra - fromBoth, extraSlotIncrease)
+                + Scale(fromBoth, slotIncrease + extraSlotIncrease);
         }
         decimal More(decimal value, decimal increase)
         {
@@ -283,7 +320,8 @@ public static class CharacterStats
         int Rating(decimal value) => (int)Math.Clamp(Math.Round(value, MidpointRounding.AwayFromZero), 0m, int.MaxValue);
         decimal armourValue = More(More(Increased(b.Armour, b.ShieldArmour, b.BodyArmour, armourPct,
             (long)b.ShieldArmourPct + b.SharedShieldDefencesPct, b.BodyArmourPct, bodyAsArmour: true,
-            b.GlovesBootsArmour, b.GlovesBootsArmourPct), b.ArmourMorePct), b.ExtraDefenceMorePct);
+            b.GlovesBootsArmour, b.GlovesBootsArmourPct,
+            b.HelmetGlovesArmour, b.HelmetGlovesArmourPct, b.GlovesArmour), b.ArmourMorePct), b.ExtraDefenceMorePct);
         // These item coefficients use complete groups of final production attributes. They join ordinary INC,
         // before slot increases/MORE; Iron Reflexes retains this item term while excluding inherent Dexterity.
         long ordinaryEvasionPct = (long)b.EvasionPct + b.ColdOvercapEvasionPct
@@ -292,12 +330,14 @@ public static class CharacterStats
         int evasionPct = (int)Math.Clamp(totalEvasionPct, int.MinValue, int.MaxValue);
         decimal evasionBase = BaseEvasion + b.Evasion + (long)b.EvasionPerTenMaximumLife * (life / 10);
         decimal evasionValue = More(More(Increased(evasionBase, b.ShieldEvasion, b.BodyEvasion, totalEvasionPct,
-            (long)b.ShieldEvasionPct + b.SharedShieldDefencesPct, b.BodyEvasionPct), b.EvasionMorePct), b.ExtraDefenceMorePct);
+            (long)b.ShieldEvasionPct + b.SharedShieldDefencesPct, b.BodyEvasionPct,
+            slot: b.HelmetBootsEvasion, slotIncrease: b.HelmetBootsEvasionPct), b.EvasionMorePct), b.ExtraDefenceMorePct);
         // "Increased evasion while moving" joins the same increased bucket while the condition holds (PoB Condition Moving).
         // shortcut: Iron Reflexes' converted armour does not get it; upgrade when armour reads a moving condition.
         int? evasionWhileMoving = b.EvasionWhileMovingPct == 0 || b.IronReflexes ? null
             : Rating(More(More(Increased(evasionBase, b.ShieldEvasion, b.BodyEvasion, totalEvasionPct + b.EvasionWhileMovingPct,
-                (long)b.ShieldEvasionPct + b.SharedShieldDefencesPct, b.BodyEvasionPct), b.EvasionMorePct), b.ExtraDefenceMorePct));
+                (long)b.ShieldEvasionPct + b.SharedShieldDefencesPct, b.BodyEvasionPct,
+                slot: b.HelmetBootsEvasion, slotIncrease: b.HelmetBootsEvasionPct), b.EvasionMorePct), b.ExtraDefenceMorePct));
         if (b.IronReflexes)
         {
             // Iron Reflexes converts all evasion rating to armour and removes dexterity's evasion bonus. The converted
@@ -308,7 +348,8 @@ public static class CharacterStats
             decimal converted = More(More(More(Increased(evasionBase, b.ShieldEvasion, b.BodyEvasion, convertedPct,
                 (long)b.ShieldArmourPct + b.ShieldEvasionPct + b.SharedShieldDefencesPct,
                 (long)b.BodyArmourPct + b.BodyEvasionPct, bodyAsArmour: true,
-                b.GlovesBootsEvasion, b.GlovesBootsArmourPct), b.EvasionMorePct), b.ArmourMorePct), b.ExtraDefenceMorePct);
+                b.GlovesBootsEvasion, b.GlovesBootsArmourPct,
+                b.HelmetBootsEvasion, b.HelmetBootsEvasionPct, b.BootsEvasion), b.EvasionMorePct), b.ArmourMorePct), b.ExtraDefenceMorePct);
             armourValue = armourValue > decimal.MaxValue - converted ? decimal.MaxValue : armourValue + converted;
             evasionPct = (int)Math.Clamp(ordinaryEvasionPct, int.MinValue, int.MaxValue);
             evasionValue = 0;
@@ -317,7 +358,7 @@ public static class CharacterStats
         if (b.MentalConditioning && !b.NoMana)
         {
             long rawFlatManaTwice = (long)Math.Clamp(2m * (c.BaseMaxMana + 6L * level + b.Mana
-                + LifeManaPoolSources.AdditionalMana(level, b) + StrengthMana.Flat(str, b.ManaPerFourStrength))
+                + LifeManaPoolSources.AdditionalMana(level, intel, b) + StrengthMana.Flat(str, b.ManaPerFourStrength))
                 + (b.NoManaFromIntelligence || b.NoIntelligenceBonuses ? 0 : intel), long.MinValue, long.MaxValue);
             (mana, armour) = PowerOfPurpose.Pools(rawFlatManaTwice, b with { ManaPct = manaPct }, intel);
         }
@@ -327,14 +368,39 @@ public static class CharacterStats
         long totalEnergyShieldPct = (b.NoIntelligenceBonuses || b.NoEnergyShieldFromIntelligence ? 0L : intel / 10L) + b.EnergyShieldPct
             + (long)b.EnergyShieldPctPerTenStrength * (str / 10)
             + (b.EnergyShieldStrengthDivisor > 0 ? str / b.EnergyShieldStrengthDivisor : 0);
+        long wardIncreased = b.WardPct;
+        bool faithguard = b.EnergyShieldAdditiveModifiersInsteadApplyToWard;
+        if (faithguard)
+        {
+            // Native 3.29.3c FUN_142531880 (0x142531f1c->0x14253222c) & FUN_14273bbb0 (0x14273c7bb): Faithguard zeroes
+            // combined_energy_shield_+% (including Global Defences) and all slot ES% on ES; Ward takes that bucket
+            // instead of combined_global_defences_+% so Global Defences applies once on Ward and zero times on ES.
+            wardIncreased += totalEnergyShieldPct - b.GlobalDefencesPct;
+            totalEnergyShieldPct = 0;
+        }
         int energyShieldPct = (int)Math.Clamp(totalEnergyShieldPct, int.MinValue, int.MaxValue);
         // Life-to-Shield conversion retains the source's Life increases and gains the destination's Shield increases.
         decimal convertedShield = lifeConversion == 0 ? 0m : b.ChaosInoculation ? 1m
             : Math.Max(0m, flatLife) * lifeConversion / 100m
                 * Math.Max(0m, 100m + b.LifePct + totalEnergyShieldPct) / 100m * lifeMore;
         uint energyShield = b.NoEnergyShield ? 0u : (uint)Rating(Increased(b.EnergyShield, b.ShieldEnergyShield, b.BodyEnergyShield,
-            totalEnergyShieldPct, (long)b.ShieldEnergyShieldPct + b.SharedShieldDefencesPct, b.BodyEnergyShieldPct,
-            slot: b.HelmetEnergyShield, slotIncrease: b.HelmetEnergyShieldPct) + convertedShield);
+            totalEnergyShieldPct,
+            faithguard ? 0 : (long)b.ShieldEnergyShieldPct + b.SharedShieldDefencesPct,
+            faithguard ? 0 : b.BodyEnergyShieldPct,
+            slot: b.HelmetEnergyShield, slotIncrease: faithguard ? 0 : b.HelmetEnergyShieldPct,
+            extraSlot: b.GlovesBootsEnergyShield, extraSlotIncrease: faithguard ? 0 : b.GlovesBootsEnergyShieldPct) + convertedShield);
+        decimal WardTerm(decimal basis, long addedIncrease) =>
+            basis <= 0m ? 0m : basis * Math.Max(0m, 100m + wardIncreased + addedIncrease) / 100m;
+        decimal shieldWard = Math.Max(0m, b.ShieldWard), bodyWard = Math.Max(0m, b.BodyWard),
+            helmetWard = Math.Max(0m, b.HelmetWard), glovesBootsWard = Math.Max(0m, b.GlovesBootsWard);
+        decimal otherEquipmentWard = Math.Max(0m, b.EquipmentWard - shieldWard - bodyWard - helmetWard - glovesBootsWard);
+        decimal wardTotal = WardTerm(b.Ward, 0)
+            + WardTerm(otherEquipmentWard, b.EquipmentWardPct)
+            + (b.NoShieldDefences ? 0m : WardTerm(shieldWard, (long)b.EquipmentWardPct + b.SharedShieldDefencesPct + (faithguard ? b.ShieldEnergyShieldPct : 0)))
+            + WardTerm(bodyWard * (b.DoubleBodyDefences ? 2m : 1m), (long)b.EquipmentWardPct + (faithguard ? b.BodyEnergyShieldPct : 0))
+            + WardTerm(helmetWard, (long)b.EquipmentWardPct + (faithguard ? b.HelmetEnergyShieldPct : 0))
+            + WardTerm(glovesBootsWard, (long)b.EquipmentWardPct + (faithguard ? b.GlovesBootsEnergyShieldPct : 0));
+        uint ward = (uint)Math.Clamp(decimal.Truncate(wardTotal * Math.Max(0m, (100m + b.WardMorePct) / 100m)), 0m, int.MaxValue);
         int Max(int bonus) => Math.Min(DamageModel.MaxResistCap, DamageModel.DefaultMaxResistance + bonus);
         int maxBlock = Math.Min(DamageModel.BlockChanceCap, DamageModel.DefaultMaxBlockChance + b.BlockChanceMax);
         int maxSpellBlock = Math.Min(DamageModel.BlockChanceCap, DamageModel.DefaultMaxSpellBlockChance + b.SpellBlockChanceMax);
@@ -393,7 +459,8 @@ public static class CharacterStats
             LifeReservationEfficiencyPct: b.LifeReservationEfficiencyPct,
             AuraEffectPct: b.AuraEffectPct, AuraAreaPct: b.AuraAreaPct,
             ColdOvercapEvasionPct: b.ColdOvercapEvasionPct, LightningOvercapCritPct: b.LightningOvercapCritPct,
-            ArmourAppliesToChaosDamage: b.ArmourAppliesToChaosDamage, Ward: WardState.Max(b.Ward, b.WardPct),
+            ArmourAppliesToChaosDamage: b.ArmourAppliesToChaosDamage,
+            Ward: ward,
             EvasionWhileMoving: evasionWhileMoving)
             {
                 AttributesResolved = true, AccuracyBase = accuracyBase,

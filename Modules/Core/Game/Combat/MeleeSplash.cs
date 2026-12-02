@@ -8,6 +8,11 @@ public static class MeleeSplash
 {
     public const int BaseRadius = 14;
 
+    /// <summary>Whether a monster at <paramref name="distance"/> with collision <paramref name="bodySize"/> is
+    /// covered by a splash of <paramref name="radius"/>.</summary>
+    public static bool InRange(int radius, double distance, int bodySize) =>
+        radius > 0 && distance <= radius + Math.Max(0, bodySize);
+
     /// <summary>The splash radius and damage multiplier when a passive, item, support or tincture grants splash.</summary>
     public static (int Radius, double More)? Settings(Func<uint, int> get) => Settings(get, null);
 

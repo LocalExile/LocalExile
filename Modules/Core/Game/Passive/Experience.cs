@@ -21,6 +21,8 @@ public static partial class Game
         uint beforePenalty = Progression.MonsterExperience(baseExperience, multiplierPercent, rarity, playerLevel,
             monsterLevel, levelPenalty: false, partyMultiplier: partyMultiplier);
         var owner = PlayerOf(player);
+        // "Players gain no Experience" (map_no_experience_gain): a hard block, whatever increases experience gain.
+        if (MapModsOf(owner)?.Get(Stat.MapNoExperienceGain) > 0) return (0, 0);
         // "#% increased Experience gain": one stat read per kill per player.
         if (PlayerStat(owner, Stat.ExperienceGainPlusPct) is int gain and not 0)
         {
@@ -68,13 +70,29 @@ public static partial class Game
         }
     }
 
+    public static (bool Spent, ExperienceChange? Change) ExchangeForExperience(Player player, uint gain, Func<bool> spend)
+    {
+        var updates = LevelUpdatesFor(player);
+        lock (updates.Gate)
+        {
+            if (HardcoreProgressBlocked(player)) return (false, null);
+            return Saves.Atomically<(bool, ExperienceChange?)>(() =>
+            {
+                if (!spend()) return (false, null);
+                var change = RecordExperienceGain(player, gain);
+                if (change is not null) CharacterSaves.SaveExperience(CharacterName(player));
+                return (true, change);
+            });
+        }
+    }
+
     public static uint CurrentExperience(Player player) =>
         CharacterSaves.Experience(CharacterName(player)) ?? player.Character.Experience;
 
     public static async Task<bool> PublishExperienceChange(Player player, ExperienceChange change, string why)
     {
         var updates = LevelUpdatesFor(player);
-        await Send(player, [], $"0x02bc current player experience ({why})", atGate: () =>
+        await SendOwnWorldRecord(player, [], $"0x02bc current player experience ({why})", atGate: () =>
         {
             lock (updates.Gate)
             {

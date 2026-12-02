@@ -139,6 +139,29 @@ public sealed class NpcConversationTests
         // system the server does not have.
         var einhar = Game.Npcs.Find("Metadata/NPC/League/Bestiary/EinharHideout")!;
         Assert.Equal(options, await Click(0x0408 | InstanceTransfer.CtrlFlag, einhar));
+
+        // Eagon has nine Ctrl-click rows in the owner's hideout. Only the fourth matches this memory-line state.
+        using var eagonWire = new Wire();
+        var eagonPlayer = eagonWire.Player;
+        var home = HideoutCatalog.Selected(HideoutCatalog.DefaultArea)!;
+        eagonPlayer.Use(eagonPlayer.Layout with { Hash = home.AreaHash16, Id = home.AreaId });
+        eagonPlayer.Character.LeagueQuestFlags.Add(MemoryTears.LqfMemoryLineZana1);
+        var eagon = Game.Npcs.Find("Metadata/NPC/Epilogue/EagonHideout")!;
+        var (x, y) = eagonPlayer.Walk.Position(0);
+        eagonPlayer.Npcs[0x300] = new SpawnedNpc(eagon, x, y);
+        using var leagueFlags = GameEvents.NpcUsesLeagueFlags.Add("Game", (_, who) => who == eagon);
+        var dispatched = new List<int>();
+        using var events = GameEvents.RulesetEvent.Add("Game", (_, _, _, talk, name) =>
+        {
+            if (name != "open_memory_line") return Task.FromResult(false);
+            dispatched.Add(talk.Row);
+            return Task.FromResult(true);
+        });
+        await Game.OnUseObject(eagonPlayer, new InstanceTransfer.UseSkillOnObject(0x300, 0x266, 1, 0x0408 | InstanceTransfer.CtrlFlag),
+            eagonPlayer.Clock.Elapsed.TotalSeconds);
+        Assert.Equal([3680], dispatched);
+        Assert.Equal(0u, eagonPlayer.TalkingTo);
+        Assert.Null(eagonWire.Sent(options.Length));
         await VerifyLillyGemIntroduction();
     }
 
@@ -179,6 +202,14 @@ public sealed class NpcConversationTests
         Assert.Equal([2257], heard);
         Assert.Contains(1035, player.Character.LeagueQuestFlags);
         Assert.Null(player.NpcRewardOffer);
+        // Before activating a map (LQF 348 UsedMapDevice), Kirac's BuyItems (NPCTalk 2255) stays hidden.
+        foreach (ushort modifier in new[] { InstanceTransfer.CtrlFlag, InstanceTransfer.AltFlag,
+                     (ushort)(InstanceTransfer.CtrlFlag | InstanceTransfer.AltFlag) })
+            await Game.OnUseObject(player, new InstanceTransfer.UseSkillOnObject(id, 0x266, 1, (ushort)(0x0408 | modifier)),
+                player.Clock.Elapsed.TotalSeconds);
+        Assert.Equal(["SellItems", "RespecAtlasPassivePointsForGold"], shortcuts);
+        shortcuts.Clear();
+        player.Character.LeagueQuestFlags.Add(Quests.League.UsedMapDevice);
         foreach (ushort modifier in new[] { InstanceTransfer.CtrlFlag, InstanceTransfer.AltFlag,
                      (ushort)(InstanceTransfer.CtrlFlag | InstanceTransfer.AltFlag) })
             await Game.OnUseObject(player, new InstanceTransfer.UseSkillOnObject(id, 0x266, 1, (ushort)(0x0408 | modifier)),

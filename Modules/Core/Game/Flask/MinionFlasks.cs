@@ -69,7 +69,7 @@ public static partial class Game
             double now = AreaTime(player);
             foreach (var flask in inventory.Items(PlayerInventories.Flask))
             {
-                if (MagebloodBlocksFlaskUse(player, flask.Item) || catalog.ByHash(flask.Item.TypeHash) is not { } type
+                if (MagebloodBlocksFlaskUse(player, flask.Item, stats.GetValueOrDefault) || catalog.ByHash(flask.Item.TypeHash) is not { } type
                     || catalog.FlaskChargesOf(type) is not { } native) continue;
                 var utility = catalog.UtilityFlaskOf(type);
                 var recovery = catalog.FlaskOf(type);
@@ -163,7 +163,7 @@ public static partial class Game
         if (!GolemCurrent(player, minion) || minion.Monster.Dead) return;
         RefreshGolemLocked(player, minion, minion.Player, now);
         var body = minion.Monster;
-        body.Walk.SetSpeed(GolemWalkSpeed(body, now, MonsterActionFactor(body, now)), now);
+        body.Walk.SetSpeed(GolemWalkSpeed(minion, now, MonsterActionFactor(body, now)), now);
     }
 
     static IReadOnlyList<UtilityFlasks.Source> MinionUtilityFlaskSources(Player player, GolemState.Golem minion, double now)

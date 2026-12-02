@@ -14,6 +14,19 @@ public static partial class Game
 
     public static void AddRecentEnemyHitStatsLocked(Player player, StatMap stats)
     {
+        double now = AreaTime(player);
+        int wardDelayPerHit = stats.GetValueOrDefault(Stat.WardDelayRecoveryPlusPctPerEnemyHitTakenRecently);
+        int? recentCount = null;
+        bool scheduledChange = false;
+        if (wardDelayPerHit != 0)
+        {
+            recentCount = player.RecentEnemyHits.Count(now);
+            if (player.RecentEnemyHits.NextChangeIn(now) is double wardLeft) StatsChangeIn(wardLeft);
+            scheduledChange = true;
+            if (recentCount.Value > 0)
+                stats[Stat.WardDelayRecoveryPlusPct] = ActorScale.Saturate(
+                    (long)stats.GetValueOrDefault(Stat.WardDelayRecoveryPlusPct) + (long)recentCount.Value * wardDelayPerHit);
+        }
         int perHit = stats.GetValueOrDefault(RecentEnemyHits.PerHit);
         int generic = stats.GetValueOrDefault(RecentEnemyHits.GenericChance);
         if (perHit == 0 && generic == 0)
@@ -22,24 +35,48 @@ public static partial class Game
             if (stats.GetValueOrDefault(RecentEnemyHits.VirtualChance) != 0) stats[RecentEnemyHits.VirtualChance] = 0;
             return;
         }
-        var value = RecentEnemyHitStatsLocked(player, stats);
-        if (player.RecentEnemyHits.NextChangeIn(AreaTime(player)) is double left) StatsChangeIn(left);
-        if (RecentEnemyHits.Counter is var counter) stats[counter] = value.Count;
-        if (RecentEnemyHits.VirtualChance is var chance) stats[chance] = value.Chance;
+        int count = recentCount ?? player.RecentEnemyHits.Count(now);
+        int chance = RecentEnemyHits.Chance(count, perHit, generic);
+        if (!scheduledChange && player.RecentEnemyHits.NextChangeIn(now) is double left) StatsChangeIn(left);
+        if (RecentEnemyHits.Counter is var counter) stats[counter] = count;
+        if (RecentEnemyHits.VirtualChance is var chanceStat) stats[chanceStat] = chance;
     }
 
     public static RecentEnemyHits.Decision IncomingArmourLocked(Player player, bool relevant, int priorContacts,
-        IReadOnlyDictionary<uint, int> stats)
+        IReadOnlyDictionary<uint, int> stats, bool projectile = false)
     {
         // The caller captures membership before ALL stat readers, which may prune a later clock boundary.
+        EnsureConditionalItemPools(player);
         int Get(uint key) => stats.GetValueOrDefault(key);
-        int chance = RecentEnemyHits.Chance(priorContacts, Get(RecentEnemyHits.PerHit), Get(RecentEnemyHits.GenericChance));
-        int armour = HitArmour(player, player.Pools.Armour, stats);
-        return RecentEnemyHits.Resolve(armour, chance, relevant, player.IncomingHitRandom);
+        int doubleArmourChance = RecentEnemyHits.Chance(priorContacts, Get(RecentEnemyHits.PerHit), Get(RecentEnemyHits.GenericChance));
+        int armour = HitArmour(player, player.Pools.Armour, stats, projectile);
+        if (!relevant || armour <= 0 || doubleArmourChance == 100)
+            return RecentEnemyHits.Resolve(armour, doubleArmourChance, relevant, player.IncomingHitRandom);
+        int perMissingShield = Get(Stat.ChanceToDefendWith150PctArmourPctPer5PctMissingEnergyShield);
+        uint maximumShield = player.EnergyShield.Maximum;
+        if (perMissingShield <= 0 || maximumShield == 0)
+            return RecentEnemyHits.Resolve(armour, doubleArmourChance, relevant, player.IncomingHitRandom);
+        long missing = maximumShield - Math.Min(maximumShield, player.EnergyShield.Current);
+        int masteryChance = (int)Math.Min(100L, 20 * missing / maximumShield * perMissingShield);
+        if (masteryChance == 0)
+            return RecentEnemyHits.Resolve(armour, doubleArmourChance, relevant, player.IncomingHitRandom);
+
+        // One draw accounts for both chances. Double armour wins if both would succeed.
+        int doubleThreshold = doubleArmourChance * 100;
+        int masteryThreshold = doubleThreshold + (100 - doubleArmourChance) * masteryChance;
+        int roll = player.IncomingHitRandom.Next(10_000);
+        if (roll < doubleThreshold) return new(ActorScale.Saturate(2L * armour), doubleArmourChance, true);
+        if (roll < masteryThreshold) armour = ActorScale.Saturate(3L * armour / 2);
+        return new(armour, doubleArmourChance, false);
     }
 
-    static int HitArmour(Player player, int ordinary, IReadOnlyDictionary<uint, int> stats)
-        => stats.GetValueOrDefault(Stat.KeystoneVoranasAdaption) == 0 ? ordinary : WardDefenceRating(player);
+    static int HitArmour(Player player, int ordinary, IReadOnlyDictionary<uint, int> stats, bool projectile = false)
+    {
+        if (stats.GetValueOrDefault(Stat.KeystoneVoranasAdaption) != 0) return WardDefenceRating(player);
+        return projectile
+            ? PanelStats.ProjectileArmour(player.Pools, stats.GetValueOrDefault(Stat.PhysicalDamageReductionRatingPlusPctAgainstProjectiles))
+            : ordinary;
+    }
 
     static int WardDefenceRating(Player player) => ActorScale.Saturate(2L * player.Pools.Ward);
 

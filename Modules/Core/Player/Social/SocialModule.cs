@@ -20,7 +20,23 @@ public sealed class SocialModule : IModule
     public void Load(IModuleContext module)
     {
         LoadData();
+        GameEvents.BeforeEnterMessages.Add(module.Manifest.Id, player =>
+        {
+            GuildFeature.SyncGuildLeagueFlagsInMemory(player);
+            return GuildFeature.BeforeEnter(player);
+        });
         GameEvents.EnterMessages.Add(module.Manifest.Id, player => FriendsFeature.Enter(player).Concat(GuildFeature.Enter(player)));
+        GameEvents.Packet(InstanceWaypoints.VisitGuildHideoutId).Add(module.Manifest.Id, async (player, _) =>
+        {
+            await GuildFeature.VisitGuildHideout(player, "World panel Guild Hideout pin");
+            return true;
+        });
+        GameEvents.Packet(InstanceItems.CommandId).Add(module.Manifest.Id, async (player, bytes) =>
+        {
+            if (InstanceItems.ReadCommand(bytes).Id != InstanceItems.WarpToGuildHideoutCommand) return false;
+            await GuildFeature.VisitGuildHideout(player, "/guild");
+            return true;
+        });
         // The first tick after the entry: the party (after an area change) and the friends' presence as they are now.
         GameEvents.AreaTick.Add(module.Manifest.Id, _ =>
         {
@@ -286,6 +302,7 @@ static class SocialFeature
     {
         if (player.Instance.Player(target) is not { Connection.Outbox: not null } other || !PlayerTradeAllowed(player, other)
             || other.Trade is not null || player.Trade is not null
+            || other.Sale is not null || player.Sale is not null
             || FriendsFeature.IsIgnoring(other.Character.Account, player.Character.Account ?? CharacterName(player)))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00ba trade request to 0x{target:x}: not available");
@@ -327,7 +344,8 @@ static class SocialFeature
     internal static async Task AcceptTradeRequest(Player player, uint requester)
     {
         if (player.Instance.Player(requester) is not { } other || other.TradeRequestTo != player.Id
-            || !PlayerTradeAllowed(player, other) || other.Trade is not null || player.Trade is not null)
+            || !PlayerTradeAllowed(player, other) || other.Trade is not null || player.Trade is not null
+            || other.Sale is not null || player.Sale is not null)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00b0 trade accept from 0x{requester:x}: no pending request");
             return;
@@ -424,18 +442,23 @@ static class SocialFeature
         }
         var other = trade.Other(player);
         var shown = waiting with { X = at.X, Y = at.Y };
-        uint mine, theirs, view;
+        uint mine = 0, theirs = 0, view = 0;
+        bool over;
         lock (trade.Lock)
         {
-            if (trade.Over) return;
-            view = ItemsOf(other).NewItemId();
-            trade.Views[player][itemId] = view;
-            mine = trade.Revisions[player].Mine + 1;
-            trade.Revisions[player] = (mine, trade.Revisions[player].Theirs);
-            theirs = trade.Revisions[other].Theirs + 1;
-            trade.Revisions[other] = (trade.Revisions[other].Mine, theirs);
-            trade.Accepted[player] = trade.Accepted[other] = null;
+            over = trade.Over;
+            if (!over)
+            {
+                view = ItemsOf(other).NewItemId();
+                trade.Views[player][itemId] = view;
+                mine = trade.Revisions[player].Mine + 1;
+                trade.Revisions[player] = (mine, trade.Revisions[player].Theirs);
+                theirs = trade.Revisions[other].Theirs + 1;
+                trade.Revisions[other] = (trade.Revisions[other].Mine, theirs);
+                trade.Accepted[player] = trade.Accepted[other] = null;
+            }
         }
+        if (over) { items.TakeBack(itemId); return; }
         await SendTo(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(waits), items.NextRevision(waits), [itemId], []),
             $"0x00bf inventory {PlayerInventories.InventoryId(waits)}: hide traded item {itemId}");
         await SendTo(player, InstanceItems.InventoryChange(PlayerTradeMine, mine, [], [shown], NpcShops.Manager), $"0x00bf trade offer: item {itemId} at ({at.X}, {at.Y})");

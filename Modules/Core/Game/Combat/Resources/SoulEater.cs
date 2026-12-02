@@ -49,7 +49,17 @@ public static partial class Game
         || SoulEaterStatPresent(stats) && AnyFlaskEffect(player);
 
     public static bool SoulEaterActive(Player player, IReadOnlyDictionary<uint, int> stats) =>
-        NearbySoulsActive(player, stats) || SoulEaterHitCooldownMs(stats) > 0;
+        NearbySoulsActive(player, stats) || SoulEaterHitCooldownMs(stats) > 0
+        || HasWeaponSoulEaterOnKill(player);
+
+    static bool HasWeaponSoulEaterOnKill(Player player)
+    {
+        var mods = ItemsFor(player).Mods;
+        return (ActiveMainHand(player) is { } main
+                && ItemModStats.LocalValue(main.Item, mods, Stat.LocalGainXSoulEaterStacksOnKillVsRareOrUniqueWithThisWeapon) > 0)
+            || (ActiveOffHand(player) is { } off
+                && ItemModStats.LocalValue(off.Item, mods, Stat.LocalGainXSoulEaterStacksOnKillVsRareOrUniqueWithThisWeapon) > 0);
+    }
 
     /// <summary>The buff's attack speed part, added to the final main-hand value without rebuilding the pools.</summary>
     public static int SoulEaterAttackSpeed(Player player, IReadOnlyDictionary<uint, int> stats)
@@ -73,7 +83,7 @@ public static partial class Game
     {
         bool flask = NearbySoulsActive(player, stats);
         int hitCooldown = SoulEaterHitCooldownMs(stats);
-        bool active = flask || hitCooldown > 0;
+        bool active = flask || hitCooldown > 0 || HasWeaponSoulEaterOnKill(player);
         player.SoulEater.Enabled = active;
         player.SoulEater.FlaskFed = flask;
         player.SoulEater.HitFed = hitCooldown > 0;
@@ -123,6 +133,21 @@ public static partial class Game
         player.SoulEater.TryHitSoul(AreaTime(player));
     }
 
+    internal static void SoulEaterWeaponKill(Player player, SpawnedMonster monster, IReadOnlyDictionary<uint, int>? weaponLocal, double now)
+    {
+        if (weaponLocal is null || player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        if (monster.Rarity is not (MonsterRarity.Rare or MonsterRarity.Unique)) return;
+        int stacks = weaponLocal.GetValueOrDefault(Stat.LocalGainXSoulEaterStacksOnKillVsRareOrUniqueWithThisWeapon);
+        if (stacks <= 0) return;
+        if (!player.SoulEater.Enabled)
+        {
+            player.SoulEater.Enabled = true;
+            player.SoulEater.SetMaximum(SoulEaterMaximum(CharacterPlayerStats(player)));
+        }
+        for (int i = 0; i < stacks; i++)
+            player.SoulEater.Soul(now);
+    }
+
     static void QueueSoul(Player player, uint id, (int X, int Y) at)
     {
         if (player.SoulEater.Souls.Count >= 32) player.SoulEater.Souls.RemoveAt(0);
@@ -146,9 +171,19 @@ public static partial class Game
         bool usingFlask = Stat.UsingFlask is var flaskKey && currentStats.GetValueOrDefault(flaskKey) != 0;
         int stacks = SoulEaterCount(player, now);
         bool auraChanged = active != (player.SoulEater.AuraBuff != 0);
-        bool statsChanged = auraChanged || stacks != player.SoulEater.SentStacks || usingFlask != player.SoulEater.SentUsingFlask;
+        bool stacksChanged = stacks != player.SoulEater.SentStacks;
+        bool usingFlaskChanged = usingFlask != player.SoulEater.SentUsingFlask;
         if (!active) player.SoulEater.Souls.Clear();
-        if (!statsChanged && player.SoulEater.Souls.Count == 0) return null;
+        if (!auraChanged && !stacksChanged && !usingFlaskChanged && player.SoulEater.Souls.Count == 0) return null;
+        // When Soul Eater itself is inactive and only using_flask toggled (e.g. an ordinary life/mana flask starting
+        // or ending), update the single client stat in place instead of rebuilding full stats + skills and logging 0/45.
+        if (!active && !auraChanged && !stacksChanged && player.SoulEater.Souls.Count == 0)
+        {
+            if (Stat.UsingFlask is var usingKey) SetStats(player, player.Id, [(usingKey, usingFlask ? 1 : 0)]);
+            player.SoulEater.SentUsingFlask = usingFlask;
+            return null;
+        }
+        bool statsChanged = auraChanged || stacksChanged || usingFlaskChanged;
         if (player.SoulEater.Souls.Count > 0)
         {
             // One line per soul, from the corpse to the player, as the official server's ServerBeamEffect.

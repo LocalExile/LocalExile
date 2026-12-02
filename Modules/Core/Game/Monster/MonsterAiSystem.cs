@@ -22,13 +22,57 @@ public static partial class Game
     }
     static readonly ConditionalWeakTable<Player, AreaAi> AreaAis = new();
 
+    sealed class MonsterAreaStatBuffSync
+    {
+        public bool RebuildPending;
+    }
+    static readonly ConditionalWeakTable<SpawnedMonster, MonsterAreaStatBuffSync> AreaStatBuffSyncs = new();
+    const string AreaStatBuffsKey = "area_stat_buffs";
+
     public static void StartMonsterAi(GameArea area, Player player, object source)
     {
         var frames = player.Frames;
+        var monsters = player.Area.Monsters;
+        area.Events.On<StatBuffsChanged>(e => SyncMonsterAreaStatBuffs(area, monsters, frames, e.Entity), source);
         area.Systems.Add("monster ai", AreaPhase.Ai, a =>
         {
             foreach (var peer in frames.Players()) AreaMonsterAi(a, peer);
         }, source: source);
+    }
+
+    /// <summary>Projects <see cref="AreaStatBuffs"/> changes onto a monster's temporary stat layer.
+    /// Monsters without active <see cref="AreaStatBuffs"/> never receive <see cref="StatBuffsChanged"/> (zero-alloc hot path).</summary>
+    public static void SyncMonsterAreaStatBuffs(GameArea area, MonsterTable monsters, AreaFrames? frames, EntityId entity)
+    {
+        if (!monsters.TryGetValue(entity.Value, out var monster)) return;
+        var combined = area.CombinedStatBuffs(entity);
+        int beforeMovementPct = monster.Effects.MovementPct;
+        if (combined is { Count: > 0 })
+            monster.SetTemporaryStats(AreaStatBuffsKey, combined);
+        else if (!monster.RemoveTemporaryStats(AreaStatBuffsKey))
+            return;
+        var sync = AreaStatBuffSyncs.GetValue(monster, static _ => new());
+        if (!sync.RebuildPending)
+        {
+            sync.RebuildPending = true;
+            monster.AfterStatsRebuild((_, after) =>
+            {
+                sync.RebuildPending = false;
+                if (beforeMovementPct != after.MovementPct && !monster.Dead && monster.Life > 0)
+                {
+                    double now = area.Time;
+                    int speed = (int)Math.Round(100 * (MonsterActionFactor(monster, now, freeze: false) - 1));
+                    SyncMonsterWalkLocked(area, entity.Value, monster, now, speed,
+                        ToxicWalkFactor(monster), BearTrapWalkFactor(monster, now), EnsnaredWalkFactor(monster, now),
+                        MonsterGroundHinder(area, monster, now), StepMonsterGraspingVinesLocked(area, entity.Value, monster, now),
+                        MonsterOnLowLife(monster) && after[Stat.MovementVelocityPlusPctWhenOnLowLife] != 0,
+                        after.MovementPct != monster.Mods.Effects.MovementPct);
+                }
+                if (frames?.View is { } swingView && monster.Attack is not null)
+                    SendAttackerSlows(swingView, entity.Value);
+            });
+        }
+        monster.PresentationChanged?.Invoke();
     }
 
 
@@ -50,7 +94,6 @@ public static partial class Game
                 plan = PlanMonsterAi(peer, ai.Cadence, Math.Max(ProjectileWorldTime(peer), AreaTime(peer)));
         }
         finally { (AreaUpdateContext.Value, Program.ProjectileOutputGuard.Value) = (context, guard); }
-        var player = peer;
         ai.Pass = AsPlayer(peer, updates, async () =>
         {
             await SendMonsterAiPlan(peer, ai.Cadence, plan);
@@ -60,13 +103,35 @@ public static partial class Game
     }
 
     // The plan's records and actions, sent as the AI loop sent them: each order built at its frame's gate.
-    static async Task SendMonsterAiPlan(Player player, MonsterAiCadence cadence, MonsterAiPlan plan)
+    internal static async Task SendMonsterAiPlan(Player player, MonsterAiCadence cadence, MonsterAiPlan plan)
     {
-        foreach (var (packet, log) in plan.Ailments) await Send(player, packet, log);
-        foreach (uint id in plan.EndedActions)
-            await SendWorldRecord(player, id, InstanceProtocol.ActionEnded(id), ServerTrace.Ai ? $"0x01ac monster 0x{id:x} action ended" : null);
-        await SendMonsterAiOrders(player, plan);
-        await MonsterAiActions(player, cadence, plan);
+        bool swingsDispatched = false;
+        try
+        {
+            foreach (var (packet, log) in plan.Ailments) await Send(player, packet, log);
+            foreach (uint id in plan.EndedActions)
+                await SendWorldRecord(player, id, InstanceProtocol.ActionEnded(id), ServerTrace.Ai ? $"0x01ac monster 0x{id:x} action ended" : null);
+            await SendMonsterAiOrders(player, plan);
+            swingsDispatched = await MonsterAiActions(player, cadence, plan);
+        }
+        finally
+        {
+            if (!swingsDispatched) CompletePendingPlanSwings(cadence, plan);
+        }
+    }
+
+    static void CompletePendingPlanSwings(MonsterAiCadence cadence, MonsterAiPlan plan)
+    {
+        foreach (var (_, m, action) in plan.Swings) CompleteInterruptedPlannedSwing(cadence, m, action);
+        foreach (var (_, m, action, _) in plan.ArrivedSwings) CompleteInterruptedPlannedSwing(cadence, m, action);
+        foreach (var (_, m, action, _, _) in plan.WeaponSwings) CompleteInterruptedPlannedSwing(cadence, m, action);
+        foreach (var (_, m, action, _) in plan.DecoySwings) CompleteInterruptedPlannedSwing(cadence, m, action);
+    }
+
+    static void CompleteInterruptedPlannedSwing(MonsterAiCadence cadence, SpawnedMonster m, int action)
+    {
+        cadence.CompleteSwing(m, action);
+        if (m.SwingGeneration == action) m.SwingGeneration = null;
     }
 
     // The pass's upkeep, before its plan as in the AI loop: summons running out, traps, markers, grounds, debuffs.
@@ -83,14 +148,14 @@ public static partial class Game
     }
 
     // What the pass starts besides its orders: boss bars, swings (each waits for its contact on the player's frames).
-    static async Task MonsterAiActions(Player player, MonsterAiCadence cadence, MonsterAiPlan plan)
+    static async Task<bool> MonsterAiActions(Player player, MonsterAiCadence cadence, MonsterAiPlan plan)
     {
         foreach (var (id, m) in plan.BossBars)
         {
             if (!MonsterPresent(player, id, m)) continue; BossBars(player).Add(id);
             await ShowBossLifeBar(id, m, player);
         }
-        if (!CurrentGameWork) return;
+        if (!CurrentGameWork) return false;
         foreach (var (id, m, action) in plan.Swings)
             _ = RunPlannedMonsterSwing(player, cadence, id, m, action);
         foreach (var (id, m, action, begun) in plan.ArrivedSwings)
@@ -101,6 +166,7 @@ public static partial class Game
             _ = RunPlannedRampageWeaponSwing(player, cadence, id, m, action, target, weapon);
         foreach (var (id, m, action, totem) in plan.DecoySwings)
             _ = RunDecoySwing(player, cadence, id, m, action, totem);
+        return true;
     }
 
     // Work of the area's pass that sends, run as the player's: on their frame waits (AreaUpdateContext) and output guard.

@@ -220,7 +220,7 @@ public sealed class WarcryExertionTests
             if (ReferenceEquals(owner, player)) stats[Stat.GlobalAlwaysHit] = 1;
             return stats;
         });
-        var near = new SpawnedMonster("inside either wave", new(115, 100, 0), 0, 0, 1_000_000);
+        var near = new SpawnedMonster("inside either wave", new(110, 100, 0), 0, 0, 1_000_000);
         var far = new SpawnedMonster("outside the regular wave", new(167, 100, 0), 0, 0, 1_000_000);
         player.Area.Monsters.Add(901, near);
         player.Area.Monsters.Add(902, far);
@@ -248,7 +248,7 @@ public sealed class WarcryExertionTests
 
             player.NextAttackAt = 0;
             uint previousLife = near.Life;
-            Assert.True(await Game.CastGemSkill(player, strike.Id, origin, (115, 100), 901));
+            Assert.True(await Game.CastGemSkill(player, strike.Id, origin, (110, 100), 901));
             Assert.True(near.Life < previousLife);
             for (int i = 0; i < 6; i++) await Slam(true);
             await Slam(false);
@@ -722,6 +722,121 @@ public sealed class WarcryExertionTests
         finally { Game.AreaUpdateContext.Value = previous; }
     }
 
+    internal static async Task VerifyAutoexertionGeneralsCryMirageWarriors()
+    {
+        var clock = new AttackClock();
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        var player = fixture.Player;
+        var origin = (X: 100, Y: 100);
+        player.Walk.Teleport(origin.X, origin.Y, clock.At);
+        player.ProjectileRuntimeState = fixture.Session;
+        var items = Game.ItemsOf(player);
+        var weapon = Assert.Single(items.Items(PlayerInventories.Weapon1));
+        items.Change(PlayerInventories.Weapon1, weapon.Id, _ => ItemCatalog.Create(Program.Items.Find("Driftwood Club")!));
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        try
+        {
+            fixture.Equip(("Autoexertion", 1), ("General's Cry", 1), ("Heavy Strike", 1));
+            var autoexert = Game.GemSkillEffects(player).Single(g => Program.Skills.EffectId(g.Effect) == "Autoexertion");
+            var generalsCry = Game.GemSkillEffects(player).Single(g => Program.Skills.EffectId(g.Effect) == "GeneralsCry");
+            var heavyStrike = Game.GemSkillEffects(player).Single(g => Program.Skills.EffectId(g.Effect) == "HeavyStrike");
+
+            var crySupported = Game.SupportedSkill(player, generalsCry.Id);
+            Assert.Contains(crySupported.Supports, s => s.Effect.Id == "SupportAutoexertion");
+            Assert.Equal(1, crySupported.Stats.GetValueOrDefault(Stat.SupportAutocastWarcries));
+            Assert.Equal(10, crySupported.Stats.GetValueOrDefault(Stat.ManaCost));
+            Assert.NotNull(Game.GemSkillInstanceDisabled(player, generalsCry.Effect, generalsCry.Id));
+            Assert.Null(Game.GemSkillInstanceDisabled(player, generalsCry.Effect, generalsCry.Id, triggered: true));
+
+            var strikeSupported = Game.SupportedSkill(player, heavyStrike.Id);
+            Assert.Contains(strikeSupported.Supports, s => s.Effect.Id == Game.GeneralsCrySupportEffect);
+            Assert.Contains(Game.GeneralsCryLinkedMeleeSkills(player, crySupported), s => s.Id == heavyStrike.Id);
+
+            var skillRecords = Game.PlayerSkills(player);
+            var autoRecord = skillRecords.Single(s => s.Id == autoexert.Id);
+            var cryRecord = skillRecords.Single(s => s.Id == generalsCry.Id);
+            Assert.Equal(1, autoRecord.Stats!.First(s => s.Key == Stat.MetaSkillLinkedSkillCount).Value);
+            Assert.Contains(cryRecord.Supports, s => Program.Skills.EffectsPerLevel((int)s.EffectsPerLevelRow)?.Effect == Program.Skills.EffectRow("SupportAutoexertion"));
+
+            player.Pools = Game.PoolsFor(player, player.Pools.Level);
+            player.PlayerMana = player.Pools.Mana;
+            await Game.UseInstantSkill(player, autoexert.Id, player.Id, origin);
+            var exertBuff = player.Area.Buffs.Get(player.Id, 2438, player.Id, tag: autoexert.Id);
+            Assert.NotNull(exertBuff);
+            int expectedReserved = PetrifiedBlood.Required(player.Pools.Mana, player.Pools.ManaReservationEfficiencyPct, 2000, 0);
+            Assert.Equal(expectedReserved, Game.ReservedMana(player));
+
+            var zombie = Game.Monsters.Find("Metadata/Monsters/Zombies/Zombie")!;
+            var corpse = new SpawnedMonster("corpse", new(106, 100, 0), 0, 0, 1000) { Hostile = true, Dead = true, Life = 0, Variety = zombie };
+            var target = new SpawnedMonster("gc target", new(108, 100, 0), 0, 0, 100_000)
+            {
+                Hostile = true,
+                Variety = zombie,
+                Rarity = GameServer.Core.Protocol.Instance.MonsterRarity.Unique,
+            };
+            player.Area.Monsters[991] = corpse;
+            player.Area.Monsters[992] = target;
+
+            async Task<SpawnedMonster> WaitForMirageWarrior()
+            {
+                var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+                while (DateTime.UtcNow < deadline)
+                {
+                    using (Game.ProjectileMutation(player, advance: false))
+                    {
+                        var found = player.Area.Monsters.Values.SingleOrDefault(m => m.NonBlocking && !m.Hostile);
+                        if (found is not null) return found;
+                    }
+                    await Task.Delay(5);
+                }
+                throw new TimeoutException("Timed out waiting for Autoexertion-triggered Mirage Warrior to spawn.");
+            }
+
+            // Autoexertion triggers General's Cry with a usable corpse and target present, pays its overridden mana cost (10),
+            // spawns a Mirage Warrior armed with the linked Heavy Strike, hits the target, respects cooldown, and triggers again once recovered.
+            uint manaBeforeTrigger = player.PlayerMana;
+            uint targetLifeBefore = target.Life;
+            await Game.ReservationSkillsTick(player, clock.At);
+            Assert.Equal(manaBeforeTrigger - 10u, player.PlayerMana);
+
+            var warrior = await WaitForMirageWarrior();
+            Assert.Contains(warrior.SkillIds, s => s.Id == heavyStrike.Id && s.Effect == heavyStrike.Effect);
+            Assert.False(corpse.CorpseConsumed);
+
+            double attackAt = clock.At;
+            await Game.MirageWarriorsTick(player, attackAt + 0.05);
+            await Game.MirageWarriorsTick(player, attackAt + 1.5);
+            Assert.True(target.Life < targetLifeBefore);
+            await Game.MirageWarriorsTick(player, attackAt + 1.6);
+            Assert.DoesNotContain(player.Area.Monsters.Values, m => m.NonBlocking && !m.Hostile);
+
+            clock.At += 0.5;
+            await Game.ReservationSkillsTick(player, clock.At);
+            Assert.Equal(manaBeforeTrigger - 10u, player.PlayerMana);
+            Assert.DoesNotContain(player.Area.Monsters.Values, m => m.NonBlocking && !m.Hostile);
+
+            clock.At += 4.0;
+            uint targetLifeBeforeSecond = target.Life;
+            await Game.ReservationSkillsTick(player, clock.At);
+            Assert.Equal(manaBeforeTrigger - 20u, player.PlayerMana);
+
+            var secondWarrior = await WaitForMirageWarrior();
+            Assert.NotSame(warrior, secondWarrior);
+            Assert.Contains(secondWarrior.SkillIds, s => s.Id == heavyStrike.Id && s.Effect == heavyStrike.Effect);
+
+            double secondAttackAt = clock.At;
+            await Game.MirageWarriorsTick(player, secondAttackAt + 0.05);
+            await Game.MirageWarriorsTick(player, secondAttackAt + 1.5);
+            Assert.True(target.Life < targetLifeBeforeSecond);
+        }
+        finally
+        {
+            Game.MirageWarriorsRetire(player);
+            Game.AreaUpdateContext.Value = previous;
+        }
+    }
+
     static Dictionary<uint, int> IntimidatingCryStats()
     {
         int effect = Program.Items.FindGem("Intimidating Cry")!.Value.Variant.Effect;
@@ -730,12 +845,18 @@ public sealed class WarcryExertionTests
 
     sealed class AttackClock : IPlayerUpdateSchedule
     {
-        public double At = 1;
+        readonly Lock gate = new();
+        double at = 1;
+        public double At
+        {
+            get { lock (gate) return at; }
+            set { lock (gate) at = value; }
+        }
         public double Now(Player player) => At;
         public Task Wait(int milliseconds, CancellationToken stopping)
         {
             stopping.ThrowIfCancellationRequested();
-            At += milliseconds / 1000d;
+            lock (gate) at += milliseconds / 1000d;
             return Task.CompletedTask;
         }
     }

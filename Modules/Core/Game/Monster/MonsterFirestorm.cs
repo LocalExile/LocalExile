@@ -7,6 +7,17 @@ public static partial class Game
     /// is the closest one that flies and explodes in fire; the damage is the skill's own (SkillCatalog.MonsterStorm).</summary>
     public const string StormFallProjectile = "Metadata/Projectiles/MonsterGenericProjectileFire";
 
+    internal static SkillCatalog.StormInfo? MonsterStormOf(SkillCatalog catalog, int effect, int level)
+    {
+        int? cascadeBaseRadius = catalog.EffectId(effect) switch
+        {
+            "SwordStormCascade" or "FrostfireMageFireStormCascade" or "FrostfireMageFrostStormCascade"
+                or "TotemMapBossLightningStormCascade" => 12,
+            _ => null,
+        };
+        return catalog.MonsterStorm(effect, level, cascadeBaseRadius);
+    }
+
     /// <summary>One cast's falls: when each lands (<paramref name="startsAt"/> is the first, seconds of the connection
     /// clock) and the cell it lands on. Every fall is scattered uniformly inside the skill's drop area around the cell
     /// the cast was aimed at — Fire Fury's 30 falls, 5.1 cells wide, 0.1 s apart. The scatter is seeded from the
@@ -20,7 +31,7 @@ public static partial class Game
         {
             var random = new AnimationVariantSelector.NativeRandom([sequence, (uint)i, owner, 0, 0, 0, 0, 0]);
             double angle = random.Range(0, 6.2831855f);
-            double distance = Math.Sqrt(random.Range(0, 1)) * storm.Radius;
+            double distance = Math.Sqrt(random.Range(0, 1)) * storm.Radius * (i == 0 ? storm.FirstPlacementFactor : 1);
             falls[i] = (startsAt + i * storm.IntervalSeconds,
                 ((int)Math.Round(aim.X + Math.Sin(angle) * distance), (int)Math.Round(aim.Y - Math.Cos(angle) * distance)));
         }
@@ -59,8 +70,31 @@ public static partial class Game
         if (profile.EndArea is not { } area) return;
         var offense = new HostileProjectileOffense(id, m, falling, action, $"{m.Label} {fall.Metadata}")
             { Sequence = sequence };
-        foreach (var (at, cell) in StormFalls(scaledStorm, startsAt, aim, id, sequence))
-            ScheduleMonsterFirestormFall(session, player, id, m, profile, area, offense, at, cell);
+        var falls = scaledStorm.CascadeCount > 0
+            ? DirectedCascadeFalls(scaledStorm, startsAt, m.Walk.Position(startsAt), aim)
+            : StormFalls(scaledStorm, startsAt, aim, id, sequence);
+        for (int i = 0; i < falls.Length; i++)
+        {
+            var (at, cell) = falls[i];
+            var hit = i == 0 && storm.FirstDamageFactor != 1 ? offense with
+                { Attack = falling with { Damage = falling.Damage.Scale(storm.FirstDamageFactor) } } : offense;
+            var hitArea = i == 0 && storm.FirstAreaFactor != 1 ? area with { Radius = area.Radius * storm.FirstAreaFactor } : area;
+            ScheduleMonsterFirestormFall(session, player, id, m, profile, hitArea, hit, at, cell);
+        }
+    }
+
+    static (double At, (int X, int Y) Cell)[] DirectedCascadeFalls(SkillCatalog.StormInfo storm, double startsAt,
+        (int X, int Y) origin, (int X, int Y) aim)
+    {
+        var falls = new (double At, (int X, int Y) Cell)[storm.Falls];
+        for (int i = 0; i < falls.Length; i++)
+        {
+            double progress = (i + 1d) / falls.Length;
+            falls[i] = (startsAt + i * storm.IntervalSeconds,
+                (origin.X + (int)Math.Round((aim.X - origin.X) * progress),
+                    origin.Y + (int)Math.Round((aim.Y - origin.Y) * progress)));
+        }
+        return falls;
     }
 
     /// <summary>One fall of a storm: no projectile object. At the fall's time, resolve the bolt's own EndArea where

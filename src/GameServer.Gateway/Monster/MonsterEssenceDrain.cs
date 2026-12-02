@@ -13,6 +13,8 @@ public sealed class MonsterEssenceDrain
         Player? Caster = null)
     {
         public int LossPermyriad { get; init; }
+        public bool CanSpread { get; init; } = true;
+        public KillLootSupport Loot { get; init; }
     }
 
     // Each hit's instance counts from Start (when it landed) to Until.
@@ -23,8 +25,18 @@ public sealed class MonsterEssenceDrain
 
     /// <summary>The strongest instance affecting the monster at the last advance; null when none is.</summary>
     public Cast? Active => Strongest(last)?.Cast;
+    public DegenLootSource? DamageLoot { get; private set; }
+    public double DamageLootAt { get; private set; }
 
-    public Cast? ForHitSpread(double now) => Strongest(now) is { } active
+    public DegenLootSource? EarliestLootAt(double now)
+    {
+        DegenLootSource? earliest = null;
+        foreach (var effect in instances)
+            earliest = DegenLootSource.Include(earliest, effect.Start, effect.Until, now, effect.Cast.Loot);
+        return earliest;
+    }
+
+    public Cast? ForHitSpread(double now) => Strongest(now, spreadOnly: true) is { } active
         ? active.Cast with { Seconds = active.Until - now } : null;
 
     public void ApplySpread(double now, Cast cast)
@@ -63,8 +75,17 @@ public sealed class MonsterEssenceDrain
     /// advance. Ended instances are dropped. Also returns the life leeched from that damage, and hands each dealing
     /// instance's cast, the damage it dealt and its leech to <paramref name="dealt"/> in time order (instances may have
     /// different casters: the leech and a kill belong to the one dealing).</summary>
-    public (int Damage, double Leech) Advance(double now, double factor, Action<Cast, double, double>? dealt = null)
+    public (int Damage, double Leech) Advance(double now, double factor, Action<Cast, double, double>? dealt = null) =>
+        Advance(now, factor, dealt, null);
+
+    public (int Damage, double Leech) Advance(double now, double factor, Action<Cast, double, double>? dealt,
+        Func<double, double, double>? factorBetween) =>
+        Advance(now, factor, dealt, factorBetween, double.PositiveInfinity);
+
+    public (int Damage, double Leech) Advance(double now, double factor, Action<Cast, double, double>? dealt,
+        Func<double, double, double>? factorBetween, double damageToKill)
     {
+        DamageLoot = null;
         if (instances.Count == 0 || !(now > last)) return (0, 0);
         double damage = carry, leech = 0, t = last;
         while (t < now)
@@ -79,7 +100,12 @@ public sealed class MonsterEssenceDrain
             }
             if (Strongest(t) is { } strongest)
             {
-                double segment = strongest.Cast.DamagePerSecond * (next - t) * Math.Max(0, factor);
+                double segment = strongest.Cast.DamagePerSecond * (next - t) * Math.Max(0, factorBetween?.Invoke(t, next) ?? factor);
+                if (segment > 0 && damage < damageToKill)
+                {
+                    DamageLoot = EarliestLootAt(t);
+                    DamageLootAt = t + (next - t) * Math.Min(1, (damageToKill - damage) / segment);
+                }
                 double share = segment * strongest.Cast.LeechPermyriad / 10000.0;
                 damage += segment;
                 leech += share;
@@ -96,7 +122,7 @@ public sealed class MonsterEssenceDrain
 
     public void Clear()
     {
-        if (Strongest(last) is { } strongest) diedWith = strongest;
+        if (Strongest(last, spreadOnly: true) is { } strongest) diedWith = strongest;
         instances.Clear();
         carry = 0;
     }
@@ -106,18 +132,19 @@ public sealed class MonsterEssenceDrain
     /// Seconds (wiki: the proc spreads "the remaining duration of both effects"); null when none is left.</summary>
     public Cast? TakeSpread(double now)
     {
-        var taken = Strongest(now) ?? Strongest(last) ?? diedWith;
+        var taken = Strongest(now, spreadOnly: true) ?? Strongest(last, spreadOnly: true) ?? diedWith;
         diedWith = null;
         instances.Clear();
         carry = 0;
         return taken is { } t && t.Until > now ? t.Cast with { Seconds = t.Until - now } : null;
     }
 
-    (Cast Cast, double Start, double Until)? Strongest(double t)
+    (Cast Cast, double Start, double Until)? Strongest(double t, bool spreadOnly = false)
     {
         (Cast Cast, double Start, double Until)? best = null;
         foreach (var i in instances)
-            if (i.Start <= t && i.Until > t && (best is null || i.Cast.DamagePerSecond > best.Value.Cast.DamagePerSecond)) best = i;
+            if (i.Start <= t && i.Until > t && (!spreadOnly || i.Cast.CanSpread)
+                && (best is null || i.Cast.DamagePerSecond > best.Value.Cast.DamagePerSecond)) best = i;
         return best;
     }
 }

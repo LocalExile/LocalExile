@@ -225,4 +225,77 @@ public sealed class CosmeticsSocialAndLoginTests
         Assert.Equal("LegacyEvent", accounts.FindCharacter("PastOne")!.League);
         Assert.Equal("LegacyEvent", accounts.FindCharacter("PastTwo")!.League);
     }
+
+    internal static async Task AssertOneSidedPlayerTradeAcceptsInitialRevisionOneAsync()
+    {
+        TestEnvironment.OpenOwnSaves("trade-rev");
+        Player? giver = null, receiver = null;
+        try
+        {
+            using var runtime = new PartyFollowerTests.Runtime();
+            var instance = new InstanceState();
+            var layout = new AreaLayout(0x235c, "1_1_town", 300, 300, 100, 100, null, []);
+            giver = new Player(layout, 1, 1) { Id = 1, Instance = instance, Character = { Account = "TradeAccA", Name = "TradeGiver", League = "Standard" } };
+            receiver = new Player(layout, 1, 1) { Id = 2, Instance = instance, Character = { Account = "TradeAccB", Name = "TradeReceiver", League = "Standard" } };
+            giver.PlayerLife = receiver.PlayerLife = 1000;
+            giver.Connection.PlayerSent = receiver.Connection.PlayerSent = true;
+            var (_, giverOutbox) = Capture();
+            var (_, receiverOutbox) = Capture();
+            giver.Connection.Outbox = giverOutbox;
+            receiver.Connection.Outbox = receiverOutbox;
+            instance.AddPlayer(giver);
+            instance.AddPlayer(receiver);
+            Program.InGame.TryAdd(giver, 0);
+            Program.InGame.TryAdd(receiver, 0);
+
+            var chaosType = Program.Items.Find("Metadata/Items/Currency/CurrencyRerollRare")!;
+            var chaos = ItemCatalog.Create(chaosType);
+            var giverInv = PlayerInventories.For("TradeGiver", Program.Items);
+            uint chaosId = giverInv.NewItemId();
+            var placed = Assert.IsType<InventoryItem>(giverInv.Put(PlayerInventories.MainInventory, new InventoryItem(chaosId, 0, 0, chaos)));
+
+            await SocialFeature.RequestTrade(giver, receiver.Id);
+            await SocialFeature.AcceptTradeRequest(receiver, giver.Id);
+            var trade = Assert.IsType<PlayerTrade>(giver.Trade);
+            Assert.Same(trade, receiver.Trade);
+            Assert.Equal((1u, 1u), trade.Revisions[giver]);
+            Assert.Equal((1u, 1u), trade.Revisions[receiver]);
+
+            // One-sided gift: giver offers 1 item; receiver leaves offer empty (revision stays 1).
+            uint mineInvId = PlayerInventories.InventoryId(PlayerInventories.MainInventory);
+            await SocialFeature.PlayerTradeOffer(giver, trade, mineInvId, placed.Id);
+            Assert.Equal((2u, 1u), trade.Revisions[giver]);
+            Assert.Equal((1u, 2u), trade.Revisions[receiver]);
+
+            // Stale revisions are rejected; initial revision 1 on the empty side is accepted.
+            await SocialFeature.PlayerTradeAccept(giver, trade, 0);
+            Assert.Null(trade.Accepted[giver]);
+            await SocialFeature.PlayerTradeAccept(receiver, trade, 1);
+            Assert.Null(trade.Accepted[receiver]);
+
+            await SocialFeature.PlayerTradeAccept(giver, trade, 1);
+            Assert.Equal(1u, trade.Accepted[giver]);
+            Assert.False(trade.Over);
+
+            await SocialFeature.PlayerTradeAccept(receiver, trade, 2);
+            Assert.True(trade.Over);
+            Assert.Null(giver.Trade);
+            Assert.Null(receiver.Trade);
+            Assert.DoesNotContain(giverInv.Items(PlayerInventories.MainInventory), i => i.Id == placed.Id);
+            Assert.Contains(PlayerInventories.For("TradeReceiver", Program.Items).Items(PlayerInventories.MainInventory),
+                i => i.Item.TypeHash == chaos.TypeHash);
+        }
+        finally
+        {
+            foreach (var c in new[] { giver, receiver })
+            {
+                if (c is null) continue;
+                c.Closed = true;
+                Program.InGame.TryRemove(c, out _);
+            }
+            PlayerInventories.Forget("TradeGiver");
+            PlayerInventories.Forget("TradeReceiver");
+            TestEnvironment.ReleaseOwnSaves();
+        }
+    }
 }

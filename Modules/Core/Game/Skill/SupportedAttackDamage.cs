@@ -32,15 +32,24 @@ public static class SupportedAttackDamage
             Stat.Of($"attack_maximum_added_{t.ToString().ToLowerInvariant()}_damage_with_bow"),
             Stat.Of($"attack_maximum_added_{t.ToString().ToLowerInvariant()}_damage_with_bows")))];
 
+    static readonly uint[] WeaponScopedStats =
+    [
+        ColdPerDexterityMin, ColdPerDexterityMax, Stat.WeaponPhysicalDamagePctToAddAsEachElement,
+        Stat.WeaponPhysicalDamagePctToAddAsRandomElement,
+        Stat.HitsHaveCriticalStrikeMultiplerPlusPerMonsterPower, Stat.HitsHaveLeechPctIsInstantPerMonsterPower,
+        Stat.LocalAttacksWithThisWeaponElementalDamagePlusPct, Stat.LocalHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance,
+        Stat.MinimumAddedChaosDamageVsEnemiesWith5PlusPoisons, Stat.MaximumAddedChaosDamageVsEnemiesWith5PlusPoisons,
+        Stat.GhostCutlassMeleeDamagePlusPctFinalWhileBurning,
+        Stat.MinimumAddedFireDamageToHitsVsBlindedEnemies, Stat.MaximumAddedFireDamageToHitsVsBlindedEnemies,
+    ];
+
     // These weapon-scoped stats belong to attacks by their source hand; base weapon construction reads the local packet.
     public static IReadOnlyDictionary<uint, int> WeaponSources(Item item, ModCatalog mods)
     {
         var sources = ItemModStats.Local(item, mods);
         var other = Game.PlainItemSum(item, mods);
-        foreach (uint name in new[] { ColdPerDexterityMin, ColdPerDexterityMax, Stat.WeaponPhysicalDamagePctToAddAsEachElement,
-            Stat.HitsHaveCriticalStrikeMultiplerPlusPerMonsterPower, Stat.HitsHaveLeechPctIsInstantPerMonsterPower,
-            Stat.LocalAttacksWithThisWeaponElementalDamagePlusPct })
-            if (other.TryGetValue(name, out int value)) sources[name] = value;
+        for (int i = 0; i < WeaponScopedStats.Length; i++)
+            if (other.TryGetValue(WeaponScopedStats[i], out int value)) sources[WeaponScopedStats[i]] = value;
         return sources.ToFrozenDictionary();
     }
 
@@ -107,9 +116,13 @@ public static class SupportedAttackDamage
         var local = WeaponBase(weapon);
         var added = DamageStats.RawAdded(DamagePacket.Empty, get, spell: false);
         if (melee && !WeaponAttributeDamage.Armed(weapon))
+        {
             added = added.Add(DamageType.Lightning, new DamageRange(
                 get(Stat.AttackMinimumAddedMeleeLightningDamageWhileUnarmed),
                 get(Stat.AttackMaximumAddedMeleeLightningDamageWhileUnarmed)));
+            var physical = Game.HollowPalmAddedPhysical(get, melee: true, armed: false);
+            if (!physical.IsZero) added = added.Add(DamageType.Physical, physical);
+        }
         // Use the hand/skill's resolved rating, before target-conditional hit-chance modifiers.
         long accuracyGroups = Math.Max(0, accuracy.Rating) / 200;
         added = added.Add(DamageType.Lightning, new(
@@ -165,7 +178,15 @@ public static class SupportedAttackDamage
             conversion.AddGain(DamageType.Physical, DamageType.Lightning, gain)
                 .AddGain(DamageType.Physical, DamageType.Cold, gain)
                 .AddGain(DamageType.Physical, DamageType.Fire, gain);
-        if (weapon.WieldingWand && get is not null) AddWandGains(conversion, get);
+        int randomGain = weapon.LocalSources is not null
+            ? weapon.LocalSources.GetValueOrDefault(Stat.WeaponPhysicalDamagePctToAddAsRandomElement)
+            : get?.Invoke(Stat.WeaponPhysicalDamagePctToAddAsRandomElement) ?? 0;
+        if (randomGain > 0) conversion.AddPhysicalRandomElementGain(randomGain);
+        if (weapon.WieldingWand && get is not null)
+        {
+            conversion.AddGlobal(DamageType.Physical, DamageType.Lightning, get(Stat.WandPhysicalDamagePctToConvertToLightning));
+            AddWandGains(conversion, get);
+        }
         return conversion;
     }
 

@@ -27,6 +27,8 @@ public sealed class PortalsModule : IModule
         if (MapDevices.IsMapArea(player.Layout.Hash)) return FlagInMapArea;
         if (HideoutCatalog.ByArea(player.Layout.Hash) is not null)
         {
+            if (!player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedMapDevice))
+                return FlagNone;
             // Keep MapDeviceActive off while mid-a11q1 (LQF 1036 seen, 1038 not completed) until portals are opened
             // so the quest tracker waits at state 4 ("Place it in the Map Device and activate it") instead of skipping.
             const int kiracMapTutorialSeen = 1036, kiracMapTutorialDone = 1038;
@@ -43,6 +45,18 @@ public sealed class PortalsModule : IModule
     {
         LoadData();
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, TransientMapAreaFlags);
+        GameEvents.InventoryPlace.Add(module.Manifest.Id, (player, place) =>
+        {
+            if (PlayerInventories.Row(place.InventoryId) != PlayerInventories.MapDevice)
+                return Task.FromResult(false);
+            int limit = MapDeviceSlotLimit(player);
+            bool locked = (place.X == 2 && place.Y == 0 && limit < 5)
+                || (place.X == 2 && place.Y == 1 && limit < 6)
+                || place.X >= 3 || place.Y >= 2;
+            return Task.FromResult(locked);
+        });
+        GameEvents.InventoryChanged.Add(module.Manifest.Id, (player, row) =>
+            row == PlayerInventories.MapDevice ? EjectScarabsBesideMaplessSet(player) : Task.CompletedTask);
         // The portals a player can take are their own view (each keeps its own portal state): theirs alone to see.
         GameEvents.PlayerEntered.Add(module.Manifest.Id, async player =>
         {
@@ -87,13 +101,14 @@ public sealed class PortalsModule : IModule
                     return true;
                 }
                 if (PlayerActionCurrent(player, homeAction) && OpenPortals.TryGetValue(CharacterName(player), out var current) && current == origin)
-                    await ChangeArea(player, new PendingTransfer(origin.Area, origin.Instance, false, ArriveAt: (origin.X, origin.Y)),
-                        "back through the town portal");
+                    await ChangeArea(player, new PendingTransfer(origin.Area, origin.Instance, false, ArriveAt: (origin.X, origin.Y))
+                        { TransitionType = InstanceTransfer.TransitionTownPortal }, "back through the town portal");
                 return true;
             }
             if (player.ReturnPortal is { } back && use.TargetId == back.Id)
             {
-                await UseMapReturnPortal(player, use, (back.X, back.Y), requestedAt);
+                await UseMapReturnPortal(player, use, (back.X, back.Y), requestedAt,
+                    portalStillOpen: () => player.ReturnPortal?.Id == use.TargetId);
                 return true;
             }
             (string Owner, int X, int Y, ushort ReturnToTown)? peerPortal = null;
@@ -101,7 +116,13 @@ public sealed class PortalsModule : IModule
                 if (player.PeerPortals.TryGetValue(use.TargetId, out var pp)) peerPortal = pp;
             if (peerPortal is { } clickedPeer)
             {
-                await UseMapReturnPortal(player, use, (clickedPeer.X, clickedPeer.Y), requestedAt, clickedPeer.ReturnToTown);
+                await UseMapReturnPortal(player, use, (clickedPeer.X, clickedPeer.Y), requestedAt, clickedPeer.ReturnToTown,
+                    portalStillOpen: () =>
+                    {
+                        lock (player.PeerPortals)
+                            return player.PeerPortals.TryGetValue(use.TargetId, out var live)
+                                && live.X == clickedPeer.X && live.Y == clickedPeer.Y;
+                    });
                 return true;
             }
             (int X, int Y, int Index)? portal;

@@ -99,9 +99,14 @@ public sealed partial class AbyssEncounter
     const string SaveKey = "Abyss.Pits", CrystalKey = "Abyss.Crystals", ReturnKey = "Abyss.Return";
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
     readonly ConditionalWeakTable<InstanceState, List<State>> _states = new();
+    readonly ConditionalWeakTable<InstanceState, StrongBox<bool>> _envOn = new();
 
     /// <summary>The module's unload: the encounters go with it (the objects stay in their areas).</summary>
-    public void Clear() => _states.Clear();
+    public void Clear()
+    {
+        _states.Clear();
+        _envOn.Clear();
+    }
 
     public IReadOnlyList<State> AllOf(Player player)
     {
@@ -278,7 +283,7 @@ public sealed partial class AbyssEncounter
     {
         var player = area.Player;
         var layout = player.Layout;
-        if (player.Instance is not { } instance || layout.Walkable is not { } walkable) return null;
+        if (!AllowsRandomLeagueEncounters(player) || player.Instance is not { } instance || layout.Walkable is not { } walkable) return null;
         // The encounter's own draws, apart from the packs' (the same instance gets the same encounter).
         var rng = new Random(area.Seed ^ 0x41627973);
         if (AllOf(player).Count > 0) return null;
@@ -351,6 +356,12 @@ public sealed partial class AbyssEncounter
         }
         finally { state.Gate.Release(); }
         }
+        if (IsActivePause(player) && AbyssTables.EnvironmentRow is var envRow && envRow != 0)
+        {
+            if (player.Instance is { } instance) _envOn.GetOrCreateValue(instance).Value = true;
+            AreaEnvironments.EnsureState(player, "abyss", (envRow, 1.5f));
+            await AreaEnvironments.Sync(player, "0x00df Abyss environment override");
+        }
     }
 
     /// <summary>The objects the encounter holds, made again in an area that is not the one they were made in, as they
@@ -390,6 +401,24 @@ public sealed partial class AbyssEncounter
     public async Task Advance(Player player, double seconds)
     {
         foreach (var state in AllOf(player)) await Advance(player, state, seconds);
+        await SyncEnvironment(player);
+    }
+
+    async Task SyncEnvironment(Player player)
+    {
+        if (player.Instance is not { } instance || !IsMonsterRunner(player) || !Current(player)) return;
+        var flag = _envOn.GetOrCreateValue(instance);
+        bool active = IsActivePause(player);
+        if (active && !flag.Value && AbyssTables.EnvironmentRow is var envRow && envRow != 0)
+        {
+            flag.Value = true;
+            await AreaEnvironments.Set(player, "abyss", envRow, 1.5f, $"0x00df Abyss environment override [{envRow}], 1.5 s");
+        }
+        else if (!active && flag.Value)
+        {
+            flag.Value = false;
+            await AreaEnvironments.Clear(player, "abyss", log: "0x00df Abyss environment override cleared");
+        }
     }
 
     async Task Advance(Player player, State state, double seconds)
@@ -467,8 +496,7 @@ public sealed partial class AbyssEncounter
         if (AllOf(player).FirstOrDefault(s => s.Chest != 0 && s.Chest == use.TargetId) is not { } state) return false;
         // A dead, leaving or just-arrived player's click is the encounter's too, and does nothing.
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea || InGracePeriod(player)) return true;
-        if (state.ChestOpened) return true;
-        if (!state.ChestReady)
+        if (state.ChestOpened || !state.ChestReady)
         {
             // Only the action this click would have ended: a later one is not cancelled.
             int current = player.ActionCount;
@@ -904,13 +932,16 @@ public sealed partial class AbyssEncounter
         await CreateChest(player, state);
     }
 
-    /// <summary>The pit's minimap icon once the chest is there (AbyssChestActive).</summary>
+    /// <summary>The pit's minimap icon once the chest is there (AbyssChestActive, 1-based wire id).</summary>
     static async Task PitIcon(Player player, State state)
     {
         int icon = AbyssTables.ChestIconRow;
         if (icon >= 0)
+        {
+            int wire = icon + 1;
             await SendWorldRecord(player, state.Pit, InstanceEntities.ComponentUpdate(state.Pit,
-                Component(QuestObjectTypes.Find(AbyssTables.PitType), "MinimapIcon", 5), [0x01, (byte)icon, (byte)(icon >> 8)]), "0x02bc Abyss pit icon");
+                Component(QuestObjectTypes.Find(AbyssTables.PitType), "MinimapIcon", 5), [0x01, (byte)wire, (byte)(wire >> 8)]), "0x02bc Abyss pit icon");
+        }
     }
 
     static Task CreatePlinth(Player player, State state) =>
@@ -943,6 +974,9 @@ public sealed partial class AbyssEncounter
             "0x02bc Abyss chest magic properties");
         await SendWorldRecord(player, state.Chest, InstanceEntities.TransitionableUpdate(state.Chest, Component(info, "Transitionable", 8), AbyssTables.ChestOpenedState),
             "0x02bc Abyss chest opened");
+        if (state.Pit != 0)
+            await SendWorldRecord(player, state.Pit, InstanceEntities.HideMinimapIcon(state.Pit,
+                Component(QuestObjectTypes.Find(AbyssTables.PitType), "MinimapIcon", 5)), "0x02bc Abyss pit hide minimap icon");
     }
 
     static async Task Reward(Player player, State state)

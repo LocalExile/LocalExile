@@ -16,12 +16,13 @@ public static partial class Game
             && skills.VaalBudget(gem.Effect, gem.Level) is null && TriggerPayloadAvailable(player, gem);
     }
 
-    // A normal paid bow use is the driver. Automatic payload payment does not enter this callback.
+    // Player payments include a bow attack's placement cost. A totem, trap or mine executing its payload has no
+    // player payment, and the Manaforged Arrows release itself cannot charge another link.
     static void RecordPaidBowAttackLocked(Player player, ushort driver, SupportedGem source, uint mana, (int X, int Y) aim)
     {
         var skills = SkillsFor(player);
-        if (!skills.IsAttack(source.Effect) || !WeaponProfileFor(player, activeSet: true).Bow
-            || source.Stats.GetValueOrDefault(Stat.IsTotem) != 0 || source.Supports.Any(s => s.Effect.Added.Contains(36))) return;
+        if (mana == 0 || !skills.IsAttack(source.Effect) || !WeaponProfileFor(player, activeSet: true).Bow
+            || source.Stats.GetValueOrDefault(Stat.SupportManaforgedArrowsManaCostPctThreshold) > 0) return;
 
         var state = LinkedTriggersOf(player);
         var progress = state.Manaforged;
@@ -39,7 +40,7 @@ public static partial class Game
             state.Manaforged ??= [];
             if (!state.Manaforged.TryGetValue(skill.Id, out var counter) || !SameTriggerSource(counter.Gem, gem))
                 state.Manaforged[skill.Id] = counter = new(gem);
-            bool payable = SkillCostLocked(player, skill.Id, gem.Stats, out uint manaCost, out _, out _, out _, out _);
+            bool payable = SkillCostLocked(player, skill.Id, gem, out uint manaCost, out _, out _, out _, out _, out _);
             long required = (long)manaCost * gem.Stats.GetValueOrDefault(Stat.SupportManaforgedArrowsManaCostPctThreshold) / 100 + 1;
             counter.ManaSpent = Math.Min(required, counter.ManaSpent + mana);
             if (!payable || counter.ManaSpent < required || now < state.ReadyAt.GetValueOrDefault(gem.Effect)

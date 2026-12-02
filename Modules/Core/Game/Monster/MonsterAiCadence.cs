@@ -95,4 +95,9 @@ public sealed class MonsterAiCadence
     {
         if (monsters.TryGetValue(monster, out var schedule) && schedule.PendingSwing == action) schedule.PendingSwing = null;
     }
+
+    public void ClearPendingSwing(SpawnedMonster monster)
+    {
+        if (monsters.TryGetValue(monster, out var schedule)) schedule.PendingSwing = null;
+    }
 }

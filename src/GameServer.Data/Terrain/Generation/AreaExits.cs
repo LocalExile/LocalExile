@@ -97,51 +97,94 @@ public static class AreaExits
     /// sub-area is filled, and so whether the gate stands, is the server's to decide.</summary>
     internal static LinkRooms Links(IReadOnlyList<DoodadRecord> records)
     {
-        var extra = new Dictionary<PlacedRoom, (string[], string, int)>(ReferenceEqualityComparer.Instance);
-        var areas = new Dictionary<string, int>(StringComparer.Ordinal);
+        var extra = new Dictionary<PlacedRoom, (string[] Descriptions, string? Row, int Into)>(ReferenceEqualityComparer.Instance);
         var unpaired = new HashSet<PlacedRoom>(ReferenceEqualityComparer.Instance);
-        var order = new List<string>();
-        var pool = new Dictionary<string, List<PlacedRoom>>(StringComparer.Ordinal);
-        var sub = new Dictionary<string, List<PlacedRoom>>(StringComparer.Ordinal);
         var seen = new HashSet<PlacedRoom>(ReferenceEqualityComparer.Instance);
-        static bool Link(IReadOnlyList<string> d) => d.Any(s => s.Equals("link", StringComparison.OrdinalIgnoreCase));
-        void Add(Dictionary<string, List<PlacedRoom>> to, string row, PlacedRoom room)
+        static string? LinkLabel(IReadOnlyList<string> d)
         {
-            if (!seen.Add(room)) return;
-            if (!pool.ContainsKey(row) && !sub.ContainsKey(row)) order.Add(row);
-            if (!to.TryGetValue(row, out var list)) to[row] = list = [];
-            list.Add(room);
-        }
-        foreach (var record in records)
-            foreach (var room in record.Rooms)
-                if (room.Feature is { } row && Link(room.FeatureDescriptions)) Add(pool, row, room);
-        foreach (var record in records)
-            if (record.FeatureRow is { } row)
+            foreach (string s in d)
             {
-                if (record.FeatureWorldArea >= 0) areas.TryAdd(row, record.FeatureWorldArea);
-                foreach (var room in record.Rooms)
-                    if (room.Feature is null && Link(room.Descriptions)) Add(sub, row, room);
+                if (s.Equals("link", StringComparison.OrdinalIgnoreCase)) return "";
+                if (s.Length > 5 && s.StartsWith("link-", StringComparison.OrdinalIgnoreCase)) return s[5..];
             }
+            return null;
+        }
+        static string TeleportDesc(int number, string label) => label.Length > 0 ? $"teleport{number}-{label}" : $"teleport{number}";
+        static string? SubAreaTagOf(IReadOnlyList<string> d)
+        {
+            foreach (string s in d)
+                if (s.Length > 8 && s.StartsWith("subarea=", StringComparison.OrdinalIgnoreCase))
+                    return s[8..];
+            return null;
+        }
         int k = 0;
-        foreach (var row in order)
+        void PairByKey(StringComparer comparer, Action<
+            Action<Dictionary<string, List<(PlacedRoom Room, string Label)>>, string, PlacedRoom, string>,
+            Dictionary<string, List<(PlacedRoom Room, string Label)>>,
+            Dictionary<string, List<(PlacedRoom Room, string Label)>>,
+            Dictionary<string, int>> collect, bool exposeFeature)
         {
-            var a = pool.GetValueOrDefault(row) ?? [];
-            var b = sub.GetValueOrDefault(row) ?? [];
-            int n = Math.Min(a.Count, b.Count);
-            for (int i = 0; i < n; i++, k++)
+            var order = new List<string>();
+            var pool = new Dictionary<string, List<(PlacedRoom Room, string Label)>>(comparer);
+            var sub = new Dictionary<string, List<(PlacedRoom Room, string Label)>>(comparer);
+            var areas = new Dictionary<string, int>(comparer);
+            void Add(Dictionary<string, List<(PlacedRoom Room, string Label)>> to, string key, PlacedRoom room, string label)
             {
-                int to = LinkNumbers + 2 * k, back = to + 1;
-                extra[a[i]] = ([$"teleport{to}", $"telepad{back}"], row, areas.GetValueOrDefault(row, -1));
-                extra[b[i]] = ([$"teleport{back}", $"telepad{to}"], row, -1);
+                if (!seen.Add(room)) return;
+                if (!pool.ContainsKey(key) && !sub.ContainsKey(key)) order.Add(key);
+                if (!to.TryGetValue(key, out var list)) to[key] = list = [];
+                list.Add((room, label));
             }
-            foreach (var room in a.Skip(n).Concat(b.Skip(n))) unpaired.Add(room);
+            collect(Add, pool, sub, areas);
+            foreach (var key in order)
+            {
+                var a = pool.GetValueOrDefault(key) ?? [];
+                var b = sub.GetValueOrDefault(key) ?? [];
+                int n = Math.Min(a.Count, b.Count);
+                for (int i = 0; i < n; i++, k++)
+                {
+                    int to = LinkNumbers + 2 * k, back = to + 1;
+                    extra[a[i].Room] = ([TeleportDesc(to, a[i].Label), $"telepad{back}"], exposeFeature ? key : null, areas.GetValueOrDefault(key, -1));
+                    extra[b[i].Room] = ([TeleportDesc(back, b[i].Label), $"telepad{to}"], exposeFeature ? key : null, -1);
+                }
+                foreach (var item in a.Skip(n).Concat(b.Skip(n))) unpaired.Add(item.Room);
+            }
         }
+        PairByKey(StringComparer.Ordinal, (add, pool, sub, areas) =>
+        {
+            foreach (var record in records)
+                foreach (var room in record.Rooms)
+                    if (room.Feature is { } row && LinkLabel(room.FeatureDescriptions) is { } label) add(pool, row, room, label);
+            foreach (var record in records)
+                if (record.FeatureRow is { } row)
+                {
+                    if (record.FeatureWorldArea >= 0) areas.TryAdd(row, record.FeatureWorldArea);
+                    foreach (var room in record.Rooms)
+                        if (room.Feature is null && LinkLabel(room.Descriptions) is { } label && SubAreaTagOf(room.Descriptions) is null)
+                            add(sub, row, room, label);
+                }
+        }, exposeFeature: true);
+        PairByKey(StringComparer.OrdinalIgnoreCase, (add, subPool, subTarget, subAreas) =>
+        {
+            foreach (var record in records)
+                foreach (var room in record.Rooms)
+                    if (room.Feature is null && LinkLabel(room.Descriptions) is { } label && SubAreaTagOf(room.Descriptions) is { Length: > 0 } tag)
+                        add(subPool, tag, room, label);
+            foreach (var record in records)
+                if (record.SubAreaTag is { Length: > 0 } tag)
+                {
+                    if (record.SubAreaWorldArea >= 0) subAreas.TryAdd(tag, record.SubAreaWorldArea);
+                    foreach (var room in record.Rooms)
+                        if (room.Feature is null && LinkLabel(room.Descriptions) is { } label && SubAreaTagOf(room.Descriptions) is null)
+                            add(subTarget, tag, room, label);
+                }
+        }, exposeFeature: false);
         return new(extra, unpaired);
     }
 
     /// <summary>The paired "link" rooms' added descriptions, row and the sub-area's WorldAreas row the map-side room leads
     /// into (-1 for the sub-area's own room), and the "link" rooms without a partner.</summary>
-    internal sealed record LinkRooms(Dictionary<PlacedRoom, (string[] Descriptions, string Row, int Into)> Extra, HashSet<PlacedRoom> Unpaired);
+    internal sealed record LinkRooms(Dictionary<PlacedRoom, (string[] Descriptions, string? Row, int Into)> Extra, HashSet<PlacedRoom> Unpaired);
 
     /// <summary>Where each "entranceN" of the layout is (its slot, else its room's first usable transition object, else
     /// the room's centre).</summary>
@@ -174,11 +217,17 @@ public static class AreaExits
         var byRoom = new Dictionary<LayoutRoom, List<PlacedTileObject>>();
         foreach (var o in objects)
         {
-            // The room it stands in: of those whose footprint holds it, one whose node names an exit (a background fill
-            // room around The Rogue Harbour's rooms names none), the last placed (rooms placed later lie on top).
-            // An object a few cells outside such a room, in one that names none, is the exit room's (The Cathedral
-            // Rooftop's Kitava ladder, 3 cells off bossentry.arm in a fill room).
-            var room = rooms.LastOrDefault(r => r.Contains(o.X, o.Y) && r.Descriptions.Any(d => !d.IsTelepad))
+            // The room it stands in: if the object was authored by a specific placed room (.arm object line) whose node
+            // names an exit, keep it attached to that room even when another room overlaps it (The Twilight Temple's
+            // Solaris and Lunaris doors sit at the same cell in overlapping sub-graph rooms). Otherwise, of those whose
+            // footprint holds it, pick one whose node names an exit (a background fill room around The Rogue Harbour's
+            // rooms names none), the last placed (rooms placed later lie on top). An object a few cells outside such a
+            // room, in one that names none, is the exit room's (The Cathedral Rooftop's Kitava ladder, 3 cells off
+            // bossentry.arm in a fill room).
+            var room = (o.SourceRoom is { } authored
+                    ? rooms.FirstOrDefault(r => ReferenceEquals(r.Room, authored) && r.Descriptions.Any(d => !d.IsTelepad))
+                    : null)
+                ?? rooms.LastOrDefault(r => r.Contains(o.X, o.Y) && r.Descriptions.Any(d => !d.IsTelepad))
                 ?? rooms.LastOrDefault(r => r.Contains(o.X, o.Y, 23) && r.Descriptions.Any(d => !d.IsTelepad))
                 ?? rooms.LastOrDefault(r => r.Contains(o.X, o.Y));
             if (room is null) { exits.Add(new PlacedExit(o, ExitKind.Unused, 0, false, null, null, null, "in no placed room")); continue; }
@@ -285,13 +334,48 @@ public static class AreaExits
             {
                 if (teleportPoints.FirstOrDefault(p => Number(p, TeleportPointName) == g.Number) is { } numbered) { _slots[g] = numbered; continue; }
                 var target = RoomOf(d => d.IsTelepad && d.Number == g.Number);
-                var arrival = Descriptions.Where(d => d.IsTelepad && d.Number != g.Number && _slots.ContainsKey(d))
-                    .FirstOrDefault(d => target is not null && ReferenceEquals(RoomOf(t => t.Kind == ExitKind.Teleport && t.Number == d.Number), target));
+                var arrivals = Descriptions.Where(d => d.IsTelepad && d.Number != g.Number && _slots.ContainsKey(d))
+                    .Where(d => target is not null && ReferenceEquals(RoomOf(t => t.Kind == ExitKind.Teleport && t.Number == d.Number), target))
+                    .ToList();
+                // For same-room teleports (target == this), only pair by room when there is a single inverse arrival
+                // (a 2-gate pair such as Grand Promenade's garden2 or Gardens' boss room); multi-gate rooms (Forking
+                // River, Laboratory's boss room, Tukohama's Fortress) would otherwise collapse every gate onto the
+                // first telepad slot.
+                var arrival = ReferenceEquals(target, this)
+                    ? (arrivals.Count == 1 ? arrivals[0] : null)
+                    : arrivals.FirstOrDefault();
                 if (arrival is not null) { _slots[g] = _slots[arrival]; gateTaken.Add(_slots[g]); }
             }
             var generic = teleportPoints.Where(p => Number(p, TeleportPointName) == 0).ToList();
+            var genericAssigned = new List<Description>();
+            RoomPoint? OwnPadSlot(Description g) =>
+                Descriptions.FirstOrDefault(d => d.IsTelepad && d.Number == g.Number) is { } own && _slots.TryGetValue(own, out var s) ? s : null;
             foreach (var g in gates.Where(g => !_slots.ContainsKey(g)))
-                if (generic.FirstOrDefault(p => !gateTaken.Contains(p)) is { } free) { _slots[g] = free; gateTaken.Add(free); }
+            {
+                var ownSlot = OwnPadSlot(g);
+                var free = generic.FirstOrDefault(p => !gateTaken.Contains(p) && !ReferenceEquals(p, ownSlot))
+                    ?? generic.FirstOrDefault(p => !gateTaken.Contains(p));
+                if (free is null) continue;
+                _slots[g] = free;
+                gateTaken.Add(free);
+                // If the last remaining generic point happened to be this gate's own telepad slot, swap with an
+                // earlier generic gate whose own telepad isn't at that slot so neither gate loops onto itself.
+                if (ReferenceEquals(free, ownSlot))
+                {
+                    for (int k = genericAssigned.Count - 1; k >= 0; k--)
+                    {
+                        var prev = genericAssigned[k];
+                        var prevSlot = _slots[prev];
+                        if (!ReferenceEquals(prevSlot, ownSlot) && !ReferenceEquals(free, OwnPadSlot(prev)))
+                        {
+                            _slots[g] = prevSlot;
+                            _slots[prev] = free;
+                            break;
+                        }
+                    }
+                }
+                genericAssigned.Add(g);
+            }
             var taken = new HashSet<RoomPoint>(_slots.Where(s => !s.Key.IsTelepad).Select(s => s.Value), ReferenceEqualityComparer.Instance);
             var left = EntrancePoints.Concat(teleportPoints).Where(p => !taken.Contains(p)).ToList();
             foreach (var d in Descriptions.Where(d => !_slots.ContainsKey(d) && !d.IsTelepad))
@@ -315,7 +399,7 @@ public static class AreaExits
     {
         var list = rooms.Select(r =>
         {
-            (string[] Descriptions, string Row, int Into)? more = links?.Extra.TryGetValue(r, out var found) == true ? found : null;
+            (string[] Descriptions, string? Row, int Into)? more = links?.Extra.TryGetValue(r, out var found) == true ? found : null;
             return new LayoutRoom
             {
                 Room = r, Points = Points(files, r),
@@ -437,8 +521,14 @@ public static class AreaExits
         {
             var e = exits[i];
             if (e.Kind != ExitKind.Teleport || !roomOf.TryGetValue(e.Object, out var from) || PadRoom(e.Number, from) is not { } to) continue;
-            var back = gates.FirstOrDefault(g => g.Number != e.Number && roomOf.TryGetValue(g.Object, out var r) && ReferenceEquals(r, to)
-                && PadRoom(g.Number, to) is { } there && ReferenceEquals(there, from));
+            var candidates = gates.Where(g => g.Number != e.Number && roomOf.TryGetValue(g.Object, out var r) && ReferenceEquals(r, to)
+                && PadRoom(g.Number, to) is { } there && ReferenceEquals(there, from)).ToList();
+            // For same-room teleports (to == from), only snap to the gate back when it is unique (a 2-gate pair);
+            // rooms with >2 same-room gates (Forking River, Laboratory's boss room, Tukohama's Fortress) keep each
+            // gate's own telepad target.
+            var back = ReferenceEquals(to, from)
+                ? (candidates.Count == 1 ? candidates[0] : null)
+                : candidates.FirstOrDefault();
             if (back is not null) exits[i] = e with { Target = (back.Object.X, back.Object.Y) };
         }
     }

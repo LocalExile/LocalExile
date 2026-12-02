@@ -16,7 +16,7 @@ public static partial class Game
     static ProjectileUse? ReleaseWildStrike(Player player, ProjectileSession session, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) from, (int X, int Y) aim, uint targetId, SkillCriticalRoll critical, ushort sequence,
-        int repeat, bool cryExerted, double ruthless, int ancestralTargets, int? rallyingDamage, TraumaUse? traumaUse = null)
+        int repeat, bool cryExerted, RuthlessUse ruthless, int ancestralTargets, int? rallyingDamage, TraumaUse? traumaUse = null)
     {
         double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
         uint primary = LightningStrikeTarget(player, from, aim, targetId, now);

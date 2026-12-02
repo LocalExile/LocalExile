@@ -54,8 +54,9 @@ public static class FlaskGrounds
     /// <summary>What the player gets standing on consecrated ground: 5% of maximum life regenerated per second (Path of
     /// Building CalcPerform: LifeRegenPercent 5, as life_regeneration_rate_per_minute_% 300) and curses 50% less effective
     /// (the stat's reminder text and PoB).</summary>
+    public const int DefaultConsecratedRegenPerMinutePct = 300;
     public static readonly IReadOnlyList<(uint Stat, int Value)> ConsecratedStats =
-        [(Stat.LifeRegenerationRatePerMinutePct, 300), (Stat.CurseEffectOnSelfPlusPct, -50)];
+        [(Stat.LifeRegenerationRatePerMinutePct, DefaultConsecratedRegenPerMinutePct), (Stat.CurseEffectOnSelfPlusPct, -50)];
 
     /// <summary>Consecrated ground's stats raised by consecrated_ground_effect_+% (Anointed Champion's 50%: 450 and -75).
     /// Every ground the engine makes is the player's own, so "Consecrated Ground you create" is all of them (PoB CalcPerform
@@ -139,6 +140,7 @@ public static class FlaskGrounds
         public uint Id { get; init; } = Interlocked.Increment(ref lastId);
         public Func<double, bool>? SourceAlive { get; init; }
         public bool GrantsCurseImmunity { get; init; }
+        public int LifeRegenerationPerMinutePct { get; init; } = DefaultConsecratedRegenPerMinutePct;
         public int AdditionalLingerMs { get; init; }
         public bool Covers((int X, int Y) at) => (at.X - X) * (at.X - X) + (at.Y - Y) * (at.Y - Y) <= Radius * Radius;
     }
@@ -163,8 +165,9 @@ public static class FlaskGrounds
         int _stationaryRadius;
         double _lingerSeconds, _profaneLingerSeconds, _lastCovered = double.NegativeInfinity;
         Ground? _stationary;
-        double _lastCurseImmune = double.NegativeInfinity;
-        Coverage _coverage, _curseCoverage;
+        double _lastCurseImmune = double.NegativeInfinity, _lastEnhancedRegen = double.NegativeInfinity;
+        Coverage _coverage, _curseCoverage, _enhancedRegenCoverage;
+        int _enhancedRegen, _lastEnhancedRegenValue;
         bool _curseImmune;
 
         public bool Any
@@ -242,28 +245,43 @@ public static class FlaskGrounds
         /// <summary>Records effect coverage. An optional rule resolves extra linger from the previous and current values.
         /// Keeping the values here lets the current rule resume after a module reload.</summary>
         public bool OnConsecrated(bool alive, double now, Coverage coverage, Coverage curseCoverage,
-            Func<Coverage, Coverage, double, Coverage>? resolveLinger = null)
+            Func<Coverage, Coverage, double, Coverage>? resolveLinger = null) =>
+            OnConsecrated(alive, now, coverage, curseCoverage, default, 0, resolveLinger);
+
+        public bool OnConsecrated(bool alive, double now, Coverage coverage, Coverage curseCoverage,
+            Coverage enhancedRegenCoverage, int enhancedRegen, Func<Coverage, Coverage, double, Coverage>? resolveLinger)
         {
             lock (_lock)
             {
                 if (!alive)
                 {
-                    _lastCovered = _lastCurseImmune = double.NegativeInfinity;
-                    _coverage = _curseCoverage = default;
+                    _lastCovered = _lastCurseImmune = _lastEnhancedRegen = double.NegativeInfinity;
+                    _coverage = _curseCoverage = _enhancedRegenCoverage = default;
+                    _enhancedRegen = _lastEnhancedRegenValue = 0;
                     _curseImmune = false;
                     return false;
                 }
                 if (coverage.Inside) _lastCovered = now;
                 if (curseCoverage.Inside) _lastCurseImmune = now;
+                if (enhancedRegenCoverage.Inside)
+                {
+                    _lastEnhancedRegen = now;
+                    _lastEnhancedRegenValue = enhancedRegen;
+                }
                 _coverage = resolveLinger?.Invoke(_coverage, coverage, now) ?? coverage;
                 _curseCoverage = resolveLinger?.Invoke(_curseCoverage, curseCoverage, now) ?? curseCoverage;
                 _curseImmune = curseCoverage.Inside || now < CurseLingerEnd;
+                _enhancedRegenCoverage = resolveLinger?.Invoke(_enhancedRegenCoverage, enhancedRegenCoverage, now)
+                    ?? enhancedRegenCoverage;
+                _enhancedRegen = enhancedRegenCoverage.Inside || now < EnhancedRegenLingerEnd
+                    ? _lastEnhancedRegenValue : 0;
                 return coverage.Inside || now < ConsecratedLingerEnd;
             }
         }
 
         double ConsecratedLingerEnd => Math.Max(_lastCovered, _coverage.LingersUntil ?? double.NegativeInfinity) + _lingerSeconds;
         double CurseLingerEnd => Math.Max(_lastCurseImmune, _curseCoverage.LingersUntil ?? double.NegativeInfinity) + _lingerSeconds;
+        double EnhancedRegenLingerEnd => Math.Max(_lastEnhancedRegen, _enhancedRegenCoverage.LingersUntil ?? double.NegativeInfinity) + _lingerSeconds;
 
         /// <summary>Adds a ground; returns whether the legacy ticker flag was idle. Game's current area owner advances it.</summary>
         public bool Add(Ground ground)
@@ -305,6 +323,7 @@ public static class FlaskGrounds
                 foreach (var g in _grounds) Next(g.Ends);
                 if (_consecrated is not null) Next(ConsecratedLingerEnd);
                 if (_curseImmune) Next(CurseLingerEnd);
+                if (_enhancedRegen != 0) Next(EnhancedRegenLingerEnd);
                 foreach (var (_, profane) in _profane) Next(profane.LastCovered + _profaneLingerSeconds);
                 return double.IsFinite(next) ? next : null;
             }
@@ -449,11 +468,21 @@ public static class FlaskGrounds
         /// consecrated_ground_effect_+%.</summary>
         public IReadOnlyList<(uint Stat, int Value)> PlayerStats(int effectPct = 0)
         {
-            lock (_lock) return _consecrated is null ? [] : _curseImmune
-                ? [.. Consecrated(effectPct), (Stat.ImmuneToCurses, 1)] : Consecrated(effectPct);
+            lock (_lock)
+            {
+                if (_consecrated is null) return [];
+                var stats = Consecrated(effectPct);
+                if (_enhancedRegen != 0)
+                {
+                    int regen = (int)((long)_enhancedRegen * (100 + effectPct) / 100);
+                    stats = [(Stat.LifeRegenerationRatePerMinutePct, regen), stats[1]];
+                }
+                return _curseImmune ? [.. stats, (Stat.ImmuneToCurses, 1)] : stats;
+            }
         }
 
         public bool CurseImmune { get { lock (_lock) return _curseImmune; } }
+        public int EnhancedLifeRegenerationPerMinutePct { get { lock (_lock) return _enhancedRegen; } }
 
         /// <summary>Whether the player currently carries the ground_consecration effect maintained by the ticker.</summary>
         public bool Consecrated

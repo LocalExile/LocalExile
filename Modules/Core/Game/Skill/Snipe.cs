@@ -271,6 +271,7 @@ public static partial class Game
             int toTrigger = Math.Min(stages, linked.Count);
             uint totalLifeCost = 0;
             bool paidAnyCost = false;
+            using (ProjectileMutation(player, advance: false))
             {
                 if (!session.Active || player.PlayerLife == 0) return 0;
                 double now = ProjectileWorldTime(player);
@@ -280,7 +281,7 @@ public static partial class Game
                     var (linkedId, linkedGem, linkedEffect) = linked[i];
                     if (now < triggers.ReadyAt.GetValueOrDefault(linkedGem.Effect)) continue;
                     if (GemSkillInstanceDisabled(player, linkedGem.Effect, linkedId, triggered: true) is not null) continue;
-                    if (!PayMana(player, linkedId, out uint mana, out uint life)) continue;
+                    if (!PayMana(player, linkedId, out uint mana, out uint life, 100, triggered: true)) continue;
                     if (mana > 0 || life > 0) { paidAnyCost = true; totalLifeCost += life; }
 
                     // ChannelledSnipeSupport's native 50 ms cooldown prevents the same skill firing twice in one release.
@@ -297,15 +298,16 @@ public static partial class Game
                         double podFactor = Math.Max(0, 1 + GolemStat(linkedGem.Stats, Stat.SnipeTriggeredSkillDamagePlusPctFinal) / 100.0);
                         ReleaseArrowRain(session, linkedId, linkedEffect, aim, critical, 0,
                             transform: shot => ScaleSnipeOffense(shot, hitFactor, ailmentFactor), podDamageFactor: podFactor);
-                        fired++;
                     }
                     else if (ResolveProjectileDefinition(linkedGem.Effect) is not null)
                     {
                         var use = CaptureGemProjectile(player, session, linkedId, linkedEffect, aim, critical);
                         var scaled = ScaleSnipeOffense((ProjectileOffense)use.Payload!, hitFactor, ailmentFactor);
                         session.ReleaseNow(use with { Payload = scaled });
-                        fired++;
                     }
+                    else continue;
+                    fired++;
+                    RecordPaidBowAttackLocked(player, linkedId, linkedGem, mana, aim);
                 }
             }
             if (paidAnyCost)

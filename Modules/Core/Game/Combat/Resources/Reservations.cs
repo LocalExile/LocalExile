@@ -8,7 +8,7 @@ public static partial class Game
         ["ArcticArmour"] = "arctic_armour", ["TempestShield"] = "tempest_shield",
         ["HeraldOfAsh"] = "herald_of_ash", ["HeraldOfIce"] = "herald_of_ice",
         ["HeraldOfThunder"] = "herald_of_thunder", ["HeraldOfPurity"] = "herald_of_purity",
-        ["HeraldOfAgony"] = "herald_of_agony", ["SummonSkitterbots"] = "skitterbots",
+        ["HeraldOfAgony"] = "herald_of_agony", [HeraldHiveEffect] = "herald_of_the_breach", ["SummonSkitterbots"] = "skitterbots",
         ["PetrifiedBlood"] = "petrified_blood", ["TemporalChains"] = "temporal_chains",
         ["ElementalWeakness"] = "elemental_weakness", ["Enfeeble"] = "enfeeble",
         ["Flammability"] = "flammability", ["Frostbite"] = "frostbite", ["Conductivity"] = "conductivity",
@@ -20,13 +20,23 @@ public static partial class Game
     public static bool IsBlasphemySupport(string effect) => effect is "SupportBlasphemy"
         or "SupportAwakenedBlasphemy" or "SupportEldritchBlasphemy" or "SupportBlasphemyPlus";
 
+    // The conversion supports carry remote_mined_by_support. Base reservation is independent of cost modifiers.
+    static SkillCatalog.ReservationCost? ConvertedMineBaseReservation(SkillCatalog skills, SupportedGem gem)
+    {
+        if (gem.Stats.GetValueOrDefault(Stat.RemoteMinedBySupport) == 0) return null;
+        var (mana, manaPercent, life, lifePercent) = skills.BaseResourceCosts(gem.Effect, gem.Level);
+        return mana == 0 && manaPercent == 0 && life == 0 && lifePercent == 0
+            ? null : new(mana, manaPercent * 100, life, lifePercent * 100);
+    }
+
     // Whether the skill's reservation is taken from Life: its own gem, a support or player stat, or Blood Magic.
-    static bool ReservesLifeInstead(Player player, SupportedGem gem, bool curse, Func<uint, int> get) =>
-        SkillsFor(player).LifeReservation(gem.Effect, gem.Level)
+    static bool ReservesLifeInstead(Player player, SupportedGem gem, bool curse, Func<uint, int> get,
+        SkillCatalog.ReservationCost? convertedMineReservation = null) =>
+        SkillsFor(player).LifeReservation(gem.Effect, gem.Level) || convertedMineReservation is { IsLife: true }
         || get(Stat.KeystoneBloodMagic) != 0
         || get(Stat.BaseSkillReserveLifeInsteadOfMana) != 0 || get(Stat.SkillReserveLifeInsteadOfMana) != 0
         || curse && get(Stat.CurseAuraSkillsReserveLife) != 0
-        || Supports.Of(gem.Effect)?.Types.Contains(35) == true && get(Stat.SkillsThatThrowMinesReserveLife) != 0;
+        || get(Stat.SkillsThatThrowMinesReserveLife) != 0 && PlacedKind(gem).Mine;
 
     static bool HasFixedManaReservation(string effect, Func<uint, int> get) =>
         IsHeraldAura(effect) && get(Stat.HeraldManaReservationOverride45Pct) != 0;
@@ -38,17 +48,19 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? playerStats)
     {
         var gem = SupportedSkill(player, skill);
+        var skills = SkillsFor(player);
+        if (skills.EffectId(gem.Effect) is ManaInfusedStaffEffect or SpellslingerEffect) return (false, 0);
         playerStats ??= StatSourceValues(player);
         int Own(uint n) => GolemStat(gem.Stats, n);
         int Get(uint n) => Own(n) + (n is var key
             ? playerStats.GetValueOrDefault(key) : 0);
         bool curse = gem.Supports.Any(s => IsBlasphemySupport(s.Effect.Id));
-        bool life = ReservesLifeInstead(player, gem, curse, Get);
+        bool life = ReservesLifeInstead(player, gem, curse, Get, ConvertedMineBaseReservation(skills, gem));
         string resource = life ? "life" : "mana";
         // Global efficiency is already in Pools. Add skill-local/support and family modifiers only.
         int efficiency = Own(Stat.BaseReservationEfficiencyPlusPct) + Own(Stat.ReservationEfficiencyPlusPct)
             + Own(Stat.Of($"base_{resource}_reservation_efficiency_+%")) + Own(Stat.Of($"{resource}_reservation_efficiency_+%"));
-        string effect = AuraCatalog.Family(SkillsFor(player).EffectId(gem.Effect) ?? "");
+        string effect = AuraCatalog.Family(skills.EffectId(gem.Effect) ?? "");
         string name = ReservationStatName(effect);
         if (!life)
         {
@@ -57,6 +69,9 @@ public static partial class Game
             if (effect.StartsWith("HeraldOf", StringComparison.Ordinal))
                 efficiency += Get(Stat.HeraldSkillsManaReservationEfficiencyPlusPct)
                     - 2 * Get(Stat.HeraldSkillsManaReservationEfficiencyMinus2PctPer1);
+            if (Own(Stat.SpellslingerTriggerOnWandAttackPct) > 0)
+                efficiency += Get(Stat.SpellslingerManaReservationEfficiencyPlusPct)
+                    - 2 * Get(Stat.SpellslingerManaReservationEfficiencyMinus2PctPer1);
             if (curse) efficiency += Get(Stat.CurseAuraSkillsManaReservationEfficiencyPlusPct)
                 - 2 * Get(Stat.CurseAuraSkillsManaReservationEfficiencyMinus2PctPer1);
             int mineEfficiency = Get(Stat.ManaReservationEfficiencyPlusPctForSkillsThatThrowMines);
@@ -68,11 +83,17 @@ public static partial class Game
         return (life, efficiency);
     }
 
-    public static bool ReservationBudgetFits(Player player) => ReservationBudgetFits(player,
-        player.PetrifiedBlood.Active ? player.PetrifiedBlood.ManaPercent : 0,
-        player.PetrifiedBlood.ReservesLife, player.PetrifiedBlood.ReservationEfficiencyPct);
+    public static bool ReservationBudgetFits(Player player) => ReservationBudgetFits(player, player.Placed.All.Values);
 
-    public static bool ReservationBudgetFits(Player player, int percent, bool reservesLife, int efficiency)
+    static bool ReservationBudgetFits(Player player, IEnumerable<PlacedSkills.Placed> placements) => ReservationBudgetFits(
+        player, player.PetrifiedBlood.Active ? player.PetrifiedBlood.ManaPercent : 0,
+        player.PetrifiedBlood.ReservesLife, player.PetrifiedBlood.ReservationEfficiencyPct, placements);
+
+    public static bool ReservationBudgetFits(Player player, int percent, bool reservesLife, int efficiency) =>
+        ReservationBudgetFits(player, percent, reservesLife, efficiency, player.Placed.All.Values);
+
+    static bool ReservationBudgetFits(Player player, int percent, bool reservesLife, int efficiency,
+        IEnumerable<PlacedSkills.Placed> placements)
     {
         int mana = reservesLife ? 0 : PetrifiedBlood.Required(player.Pools.Mana, player.Pools.ManaReservationEfficiencyPct, percent, efficiency);
         int proposedLife = reservesLife
@@ -81,20 +102,41 @@ public static partial class Game
         var lifeReservation = LifeReservation.Of(player.Pools, player.QualifiedItemLifeReservationPercent,
             player.Auras.Values, proposedLife);
         return (long)AuraCatalog.RequiredMana(player.Pools, player.Auras.Values) + mana
-                + PlacedSkills.Reserved(player.Pools, player.Placed.All.Values, false) + CooldownTriggerReservation(player, life: false) <= player.Pools.Mana
-            && (long)lifeReservation.Required + PlacedSkills.Reserved(player.Pools, player.Placed.All.Values, true)
-                + CooldownTriggerReservation(player, life: true) < player.Pools.Life;
+                + PlacedSkills.Reserved(player.Pools, placements, false) + CooldownTriggerReservation(player, life: false)
+                + CraftedAspectsReservedMana(player, player.Pools) <= player.Pools.Mana
+            && (long)lifeReservation.Required + PlacedSkills.Reserved(player.Pools, placements, true)
+                + CooldownTriggerReservation(player, life: true) + player.TemporarySkillLifeReserved
+                + CraftedAspectsReservedLife(player)
+                + ThirstForBloodReservedLife(player) < player.Pools.Life;
     }
 
     public static int AdditionalLifeReservation(Player player) => (int)Math.Clamp(
         (long)PetrifiedBlood.RequiredLife(player.Pools, player.PetrifiedBlood)
         + PlacedSkills.Reserved(player.Pools, player.Placed.All.Values, true)
-        + CooldownTriggerReservation(player, life: true),
+        + CooldownTriggerReservation(player, life: true) + player.TemporarySkillLifeReserved
+        + CraftedAspectsReservedLife(player)
+        + ThirstForBloodReservedLife(player),
         0, int.MaxValue);
+
+    static int ReservedManaArmourIncrease(int reserved, int per50) =>
+        ActorScale.Saturate((long)(reserved / 50) * per50);
 
     public static void ClampReservedResources(Player player)
     {
-        player.PlayerMana = Math.Min(player.PlayerMana, (uint)UnreservedMana(player));
+        int reserved = ReservedMana(player);
+        bool radiantChanged = RadiantFaithReservationChanged(player);
+        if (radiantChanged || player.Pools.ArmourPctPer50ReservedMana != 0
+            && ReservedManaArmourIncrease(reserved, player.Pools.ArmourPctPer50ReservedMana) != player.Pools.ArmourPctFromReservedMana)
+        {
+            player.Pools = PoolsFor(player, player.Pools.Level);
+            player.AuraStatsDirty = true;
+            if (radiantChanged)
+            {
+                player.EnergyShield.SetMaximum(player.Pools.EnergyShield);
+                MarkPlayerStats(player, PlayerStatStep.Sources);
+            }
+        }
+        player.PlayerMana = Math.Min(player.PlayerMana, (uint)Math.Max(0, (long)player.Pools.Mana - reserved));
         player.PlayerLife = LifeReservation.Clamp(player.PlayerLife, LifeReservationOf(player));
         TrimLeechLocked(player);
     }

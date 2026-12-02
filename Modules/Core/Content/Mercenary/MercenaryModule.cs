@@ -56,6 +56,8 @@ public sealed partial class MercenaryModule : IModule
         public string? OwnerName { get; set; }
         public uint WagerCost { get; set; }
         public bool IsWarrantCall { get; set; }
+        /// <summary>A campaign zone's guaranteed encounter (100% chance): no level gate and an empty Rucksack.</summary>
+        public bool Guaranteed { get; set; }
         public DuelOfferKind ChosenOffer { get; set; }
         public uint ChosenItemId { get; set; }
         public bool ShouldRecruit { get; set; }
@@ -80,6 +82,7 @@ public sealed partial class MercenaryModule : IModule
     readonly ConditionalWeakTable<InstanceState, Run> runs = new();
     readonly ConditionalWeakTable<Player, object> toldEncounter = new();
     readonly ConditionalWeakTable<Player, object> sentEncounterData = new();
+    readonly ConditionalWeakTable<Player, object> sentEncounterDetails = new();
     readonly ConditionalWeakTable<Player, object> toldAreaRules = new();
     readonly ConditionalWeakTable<Player, CompanionRuntime> companions = new();
     readonly ConditionalWeakTable<Player, Dictionary<uint, byte>> loadoutNpcs = new();
@@ -109,12 +112,15 @@ public sealed partial class MercenaryModule : IModule
                 if (p.Companion?.EntityId == comp.EntityId) p.Companion = null;
             }
             PendingWarrants.Clear();
+            Plans.Clear();
             runs.Clear();
             toldEncounter.Clear();
             sentEncounterData.Clear();
+            sentEncounterDetails.Clear();
             toldAreaRules.Clear();
             companions.Clear();
             loadoutNpcs.Clear();
+            hideoutBanners.Clear();
             lastPlayerSnapshot.Clear();
             lastEntitySync.Clear();
             refreshingPlayer.Clear();
@@ -131,8 +137,12 @@ public sealed partial class MercenaryModule : IModule
             lock (toldEncounter) toldEncounter.AddOrUpdate(player, new object());
             return (row, null);
         });
+        // The roll, once per instance and before its seed: the camp room is a generation input of both sides.
+        InstanceEvents.TerrainPluginStates.Add(id, PlanTerrain);
         GameEvents.AreaPopulated.Add(id, Place);
         GameEvents.PlayerEntered.Add(id, Enter);
+        GameEvents.ShrineBuffGranted.Add(id, ShareShrineBuff);
+        GameEvents.HideoutObjectMoved.Add(id, BannerMoved);
         GameEvents.AreaTick.Add(id, _ => (player, seconds) => Tick(player, seconds));
         GameEvents.CompanionTick.Add(id, TickCompanion);
         GameEvents.AreaQuestFlags.Add(id, EncounterQuestFlags);
@@ -179,5 +189,5 @@ public sealed partial class MercenaryModule : IModule
         return GameEvents.ResolveCompanionRules(player, native).CanHavePermanentFollower;
     }
 
-    static bool IsTownOrHideout(Player player) => InTown(player) || MercenaryTables.IsTownOrHideout(player.Layout.Id);
+    static bool IsTownOrHideout(Player player) => IsNonCombatHub(player) || MercenaryTables.IsTownOrHideout(player.Layout.Id);
 }

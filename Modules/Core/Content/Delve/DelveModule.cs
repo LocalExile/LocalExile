@@ -5,6 +5,7 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using GameServer.Modding;
 using GameServer.Core;
+using GameServer.Storage;
 
 namespace GameServer.Modules.Delve;
 
@@ -12,15 +13,44 @@ namespace GameServer.Modules.Delve;
 /// upgrades, account checkpoints and route trips. Darkness and biome-specific encounter scripts remain partial.</summary>
 public sealed partial class DelveModule : IModule
 {
+    const string NikoEnoughSulphiteFlag = "NikoHaveEnoughSulphite",
+        EnteredDelveMineFlag = "EnteredDelveMine",
+        DelveInProgressFlag = "DelveInProgress",
+        DelvePathCompleteFlag = "DelvePathComplete",
+        DelveEncounterStartedFlag = "DelveEncounterStarted",
+        NikoMissionReceivedFlag = "NikoMission-Received",
+        NikoMissionCompleteFlag = "NikoMission-Complete",
+        NikoMissionFailedFlag = "NikoMission-Failed";
+
+    static (ushort NpcRow, ushort AudioRow)? NikoFindFirstOreAudio, NikoFirstOreFoundAudio,
+        NikoClaimOreAudio, NikoFullGeneratorAudio;
+
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
     public static void LoadDelveModuleData()
     {
+        NikoFindFirstOreAudio = NikoFirstOreFoundAudio = NikoClaimOreAudio = NikoFullGeneratorAudio = null;
+        foreach (var row in ClientTables.TableOrEmpty("NPCTextAudio"))
+        {
+            string? id = row.TextOrNull("Id");
+            if (id is not ("NikoFindFirstOre" or "NikoFirstOreFound" or "NikoClaimOreFirstRandom" or "NikoFullGeneratorFirstRandom"))
+                continue;
+            int[] npcs = row.Ints("NPCs");
+            if (npcs.Length == 0 || npcs[0] is < 0 or > ushort.MaxValue || row.Index is < 0 or > ushort.MaxValue) continue;
+            var entry = ((ushort)npcs[0], (ushort)row.Index);
+            switch (id)
+            {
+                case "NikoFindFirstOre": NikoFindFirstOreAudio = entry; break;
+                case "NikoFirstOreFound": NikoFirstOreFoundAudio = entry; break;
+                case "NikoClaimOreFirstRandom": NikoClaimOreAudio = entry; break;
+                case "NikoFullGeneratorFirstRandom": NikoFullGeneratorAudio = entry; break;
+            }
+        }
     }
 
     /// <summary>The Azurite Mine Encampment (<c>WorldAreas</c> Delve_Hub).</summary>
     public const ushort Hub = 0x8b9b;
     const string HubId = "Delve_Hub";
-    /// <summary>Where a module saves: the account's equipment and the character's sulphite.</summary>
+    /// <summary>Where a module saves the league account's equipment and sulphite.</summary>
     public const string EquipmentKey = "delve", SulphiteKey = "delve.sulphite", DepthKey = "delve.depth", ReturnAreaKey = "delve.return";
 
     /// <summary>Where the Crawler stands in the encampment, on the rails by the mine entrance, and its facing
@@ -79,6 +109,22 @@ public sealed partial class DelveModule : IModule
         return global::Game.ResolveReturnWorldArea(player, recent, saved);
     }
 
+    const string GeneratorWindowOwner = "delve-generator";
+
+    async Task VisitMineEncampment(Player player, string why)
+    {
+        if (player.Closed || player.LeavingArea || player.PendingTransfer is not null) return;
+        if (!player.Character.LeagueQuestFlags.Contains(Quests.League.NikoHaveMinedSulphite))
+        {
+            await PlayerOf(player).Tell("You must complete Niko's quests to unlock the Mine Encampment.");
+            return;
+        }
+        if (player.Layout.Hash == Hub) return;
+        RememberReturnArea(player, player.Layout.Hash, player.InstanceNumber);
+        await ChangeArea(player, new PendingTransfer(Hub, 0, false, AtWaypoint: true)
+            { TransitionType = InstanceTransfer.TransitionWaypoint }, why);
+    }
+
     /// <summary>The account's equipment, in the league.</summary>
     public static DelveProgress Equipment(ISavedData account) =>
         account.Get(EquipmentKey) is { } text ? JsonSerializer.Deserialize<DelveProgress>(text, Json) ?? new() : new();
@@ -89,13 +135,38 @@ public sealed partial class DelveModule : IModule
     public static bool ChangeEquipment(ISavedData account, Func<DelveProgress, DelveProgress?> change) => account.Change(EquipmentKey, text =>
         change(text is null ? new() : JsonSerializer.Deserialize<DelveProgress>(text, Json) ?? new()) is { } next ? JsonSerializer.Serialize(next, Json) : null);
 
-    static ushort Sulphite(ISavedData character) => ushort.TryParse(character.Get(SulphiteKey), out ushort amount) ? amount : (ushort)0;
-
-    static byte[] DelveData(IPlayerWorld world)
+    static ISavedData SulphiteAccount(Player player, IPlayerWorld world)
     {
+        var account = world.AccountData;
+        if (account.Get(SulphiteKey) is not null) return account;
+        account.Change(SulphiteKey, old =>
+        {
+            if (old is not null) return null;
+            static ushort Read(string? value) => ushort.TryParse(value, out ushort balance) ? balance : (ushort)0;
+            long amount = Read(world.CharacterData.Get(SulphiteKey));
+            if (player.Character.Account is { } accountName && player.Character.League is { } league)
+            {
+                var store = new SqliteAccountStore(Saves.Db);
+                if (store.FindAccount(accountName) is { } owner)
+                    foreach (var character in store.CharactersOf(owner.Id))
+                        if (string.Equals(character.League, league, StringComparison.OrdinalIgnoreCase)
+                            && !string.Equals(character.Name, CharacterName(player), StringComparison.OrdinalIgnoreCase))
+                            amount += Read(CharacterSaves.ModuleData(character.Name, SulphiteKey));
+            }
+            return Math.Min(amount, Capacity(world)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        });
+        return account;
+    }
+
+    static ushort Sulphite(Player player, IPlayerWorld world) =>
+        ushort.TryParse(SulphiteAccount(player, world).Get(SulphiteKey), out ushort amount) ? amount : (ushort)0;
+
+    static byte[] DelveData(IPlayer player)
+    {
+        var world = WorldOf(player);
         var equipment = Equipment(world.AccountData);
         var current = DelveMine.Load(world.AccountData).Current;
-        return InstanceDelve.DelveData(Sulphite(world.CharacterData), equipment.Azurite, equipment.Flares, equipment.Dynamite, equipment.Upgrades,
+        return InstanceDelve.DelveData(Sulphite(PlayerOf(player), world), equipment.Azurite, equipment.Flares, equipment.Dynamite, equipment.Upgrades,
             (short)Math.Clamp(current.X, short.MinValue, short.MaxValue), (ushort)Math.Clamp(current.Y, 0, ushort.MaxValue));
     }
 
@@ -116,17 +187,30 @@ public sealed partial class DelveModule : IModule
         module.Lifetime.Own(DelveRailRoute.ForgetOnUnload());
         RegisterSulphite(module);
         RegisterTrips(module);
+        GameEvents.NpcUsesLeagueFlags.Add(module.Manifest.Id, (_, npc) =>
+            npc.Id.StartsWith("Metadata/NPC/League/Delve/", StringComparison.Ordinal));
+        GameEvents.Packet(InstanceWaypoints.VisitDelveHubId).Add(module.Manifest.Id, async (player, _) =>
+        {
+            await VisitMineEncampment(player, "World panel Mine Encampment pin");
+            return true;
+        });
+        GameEvents.Packet(InstanceItems.CommandId).Add(module.Manifest.Id, async (player, bytes) =>
+        {
+            if (InstanceItems.ReadCommand(bytes).Id != InstanceItems.WarpToDelveHubCommand) return false;
+            await VisitMineEncampment(player, "/delve");
+            return true;
+        });
         // The gauge and the Subterranean Chart read the character's sulphite from it, in the encampment and the mine.
         GameEvents.EnterMessages.Add(module.Manifest.Id, player =>
         {
             var modPlayer = PlayerOf(player);
             if (!modPlayer.AreaId.StartsWith("Delve", StringComparison.Ordinal)) return [];
-            var world = WorldOf(modPlayer);
-            return [("0x0228 Delve resources and equipment", DelveData(world))];
+            return [("0x0228 Delve resources and equipment", DelveData(modPlayer))];
         });
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, why) =>
         {
             if (why == "disconnected") _lastWorldArea.TryRemove(CharacterName(player), out _);
+            if (_states.TryGetValue(PlayerOf(player), out var st)) st.GeneratorOpen = false;
             return Task.CompletedTask;
         });
         GameEvents.AreaHeader.Add(module.Manifest.Id, player =>
@@ -173,8 +257,18 @@ public sealed partial class DelveModule : IModule
         GameEvents.PlayerEntered.Add(module.Manifest.Id, async player =>
         {
             var modPlayer = PlayerOf(player);
-            if (modPlayer.AreaId is HubId or "Delve_Main" && !player.Character.HasQuestFlag("DelveOwner"))
-                await SetQuestFlags(player, ["DelveOwner"]);
+            if (modPlayer.AreaId is HubId or "Delve_Main")
+            {
+                List<string>? enterFlags = null;
+                if (!player.Character.HasQuestFlag("DelveOwner")) (enterFlags ??= []).Add("DelveOwner");
+                if (modPlayer.AreaId == "Delve_Main" && !ClientHasQuestFlag(player, EnteredDelveMineFlag))
+                    (enterFlags ??= []).Add(EnteredDelveMineFlag);
+                if (Sulphite(player, WorldOf(modPlayer)) >= DelveMine.FirstDepthCost && !player.Character.HasQuestFlag(NikoEnoughSulphiteFlag))
+                    (enterFlags ??= []).Add(NikoEnoughSulphiteFlag);
+                if (enterFlags is not null) await SetQuestFlags(player, enterFlags);
+            }
+            if (modPlayer.AreaId == HubId && !player.Character.LeagueQuestFlags.Contains(Quests.League.VisitedDelveMine))
+                await SetLeagueQuestFlags(player, [Quests.League.VisitedDelveMine]);
             _states.GetOrCreateValue(modPlayer).GaugePending = true;
             Program.ViewOf.Value = player;
             try
@@ -200,7 +294,10 @@ public sealed partial class DelveModule : IModule
                 if (await world.WalkUpTo(GeneratorAt.X, GeneratorAt.Y, ObjectReach, at))
                 {
                     state.GeneratorOpen = true;
-                    await PlayerOf(player).Send(DelveData(world), "Voltaxic Generator resources");
+                    player.BenchOpen = false;
+                    player.ModuleWindow = GeneratorWindowOwner;
+                    player.ModuleWindowAnchor = (GeneratorWindowOwner, GeneratorAt.X, GeneratorAt.Y);
+                    await PlayerOf(player).Send(DelveData(PlayerOf(player)), "Voltaxic Generator resources");
                     await PlayerOf(player).Send(InstanceWaypoints.OpenUi(InstanceDelve.UpgradesUi, 1), "Open Delve equipment upgrades");
                 }
                 return true;
@@ -230,13 +327,7 @@ public sealed partial class DelveModule : IModule
             if (talk.Script.Contains("BeginDelve", StringComparison.Ordinal))
             {
                 await world.NpcClose("0x0084 close NPC dialogue for Mine Encampment");
-                var player = talk.Player;
-                if (player.Layout.Hash != Hub)
-                {
-                    RememberReturnArea(player, player.Layout.Hash, player.InstanceNumber);
-                    await ChangeArea(player,
-                        new PendingTransfer(Hub, 0, false, AtWaypoint: true), $"{talk.Npc}: {talk.Option}");
-                }
+                await VisitMineEncampment(talk.Player, $"{talk.Npc}: {talk.Option}");
                 return true;
             }
             return false;
@@ -253,7 +344,8 @@ public sealed partial class DelveModule : IModule
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0186 Delve return to world 0x{dest:x4}" +
                 (instance != 0 ? $" instance {instance}" : ""));
             await ChangeArea(player,
-                new PendingTransfer(dest, instance, false, AtWaypoint: atWaypoint, AtSpawn: !atWaypoint), "Delve return to world");
+                new PendingTransfer(dest, instance, false, AtWaypoint: atWaypoint, AtSpawn: !atWaypoint)
+                    { TransitionType = InstanceTransfer.TransitionWaypoint }, "Delve return to world");
             return true;
         });
         GameEvents.Packet(InstanceDelve.RouteId).Add(module.Manifest.Id, async (player, bytes) =>
@@ -277,18 +369,20 @@ public sealed partial class DelveModule : IModule
             IReadOnlyList<InstanceDelve.Cell> cells = probe is { } value ? value.Cells : mine.Chart();
             await PlayerOf(player).Send(InstanceDelve.Chart(a, b, cells), $"0x0240 Delve chart: {a}, {b}, {cells.Count} cell(s) {string.Join(" ", cells)}");
             var world = WorldOf(PlayerOf(player));
-            await PlayerOf(player).Send(DelveData(world), "Delve chart resource snapshot");
+            await PlayerOf(player).Send(DelveData(PlayerOf(player)), "Delve chart resource snapshot");
             await RefreshGauge(PlayerOf(player), world);
             return true;
         });
         GameEvents.Command(module.Manifest.Id, "delve_crawler", "/delve_crawler [x y degrees] (dev: create the Delve Crawler in the Azurite Mine Encampment, or move and turn the one there; a click on it opens the Subterranean Chart)", (player, args) => CrawlerCommand(module, PlayerOf(player), args));
-        GameEvents.Command(module.Manifest.Id, "sulphite", "/sulphite <amount 0-65535> (dev: the character's Voltaxic Sulphite, saved and sent as the Delve data 0x228)", async (player, args) =>
+        GameEvents.Command(module.Manifest.Id, "sulphite", "/sulphite <amount 0-65535> (dev: the league account's Voltaxic Sulphite, sent as Delve data 0x228)", async (player, args) =>
         {
             if (args.Length != 1 || !ushort.TryParse(args[0], out ushort amount)) throw new ArgumentException("/sulphite <amount 0-65535>");
             var world = WorldOf(PlayerOf(player));
-            world.CharacterData.Change(SulphiteKey, _ => amount.ToString());
-            await PlayerOf(player).Send(DelveData(world), $"0x0228 Delve data: {amount} sulphite (/sulphite)");
+            SulphiteAccount(player, world).Change(SulphiteKey, _ => amount.ToString());
+            await PlayerOf(player).Send(DelveData(PlayerOf(player)), $"0x0228 Delve data: {amount} sulphite (/sulphite)");
             await RefreshGauge(PlayerOf(player), world);
+            if (amount >= DelveMine.FirstDepthCost && !player.Character.HasQuestFlag(NikoEnoughSulphiteFlag))
+                await SetQuestFlags(player, [NikoEnoughSulphiteFlag]);
             await PlayerOf(player).Tell($"Sulphite: {amount}");
         });
         GameEvents.Command(module.Manifest.Id, "delve_chart", "/delve_chart <u32> <u16> [<u16> <u16> <u64> <u8> <u32> ...] (dev: what the next Delve chart (S→C 0x240) carries, to work out its fields)", async (player, args) =>
@@ -353,25 +447,28 @@ public sealed partial class DelveModule : IModule
     {
         var world = WorldOf(player);
         if (!_states.TryGetValue(player, out var state) || !world.PlayerReady || world.AreaHash != Hub || !state.GeneratorOpen || state.Generator == 0) return;
-        if (!PlayerWalk.InWalkUpRange(player.Position, GeneratorAt, ObjectReach))
+        if (world.OpenWindowOwner != GeneratorWindowOwner || !PlayerWalk.InWalkUpRange(player.Position, GeneratorAt, ObjectReach))
         {
             state.GeneratorOpen = false;
             return;
         }
         bool changed = false;
+        int upgradeType = -1;
         if (id == InstanceDelve.UpgradeId)
         {
-            int type = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(2));
-            changed = ChangeEquipment(world.AccountData, p => DelveEquipment.UpgradeEquipment(p, type));
+            upgradeType = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(2));
+            changed = ChangeEquipment(world.AccountData, p => DelveEquipment.UpgradeEquipment(p, upgradeType));
         }
         else if (id == InstanceDelve.PurchaseId && bytes[2] <= 1)
             changed = ChangeEquipment(world.AccountData, p => DelveEquipment.Purchase(p, bytes[2] != 0, bytes[3]));
-        await player.Send(DelveData(world), "Delve equipment state");
+        await player.Send(DelveData(player), "Delve equipment state");
         if (changed)
         {
             var equipment = Equipment(world.AccountData);
             await player.Send(InstanceDelve.AzuriteChanged(equipment.Azurite), $"0x0227 Delve azurite: {equipment.Azurite}");
             await world.RefreshStats();
+            if (id == InstanceDelve.UpgradeId && upgradeType == 0)
+                await RefreshGauge(player, world);
             if (id == InstanceDelve.PurchaseId)
             {
                 var p = PlayerOf(player);
@@ -431,6 +528,7 @@ public sealed partial class DelveModule : IModule
 
     async Task OpenChart(IModuleContext module, IPlayer player)
     {
+        if (_states.TryGetValue(player, out var st)) st.GeneratorOpen = false;
         await PublishChart(module, player);
         await player.Send(InstanceWaypoints.OpenUi(InstanceNpcs.DelveMapUi, 1), "Open Delve chart at saved checkpoint");
     }
@@ -439,7 +537,7 @@ public sealed partial class DelveModule : IModule
     {
         var mine = Mine(module, player);
         await player.Send(InstanceDelve.Chart(mine.Seed, 0, mine.Chart()), $"Delve chart saved checkpoint ({mine.Current.X}, {mine.Current.Y})");
-        await player.Send(DelveData(WorldOf(player)), "Delve chart resource snapshot");
+        await player.Send(DelveData(player), "Delve chart resource snapshot");
     }
 
     static async Task CreateCrawlerBody(IPlayer player, State state, int x, int y, float rotation, bool roaming)

@@ -555,10 +555,12 @@ public static class DaressoKaomEncounters
                 && (ulong)boss.Life * 100 <= (ulong)Math.Max(1u, boss.MaxLife) * (ulong)EnrageThresholds[enrageCount])
             {
                 enrageCount++;
-                enrageEndsAt = now + 8.0;
+                int durationMs = GolemData.Skill(SkillsFor(runner), 4652, boss.Level).Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration);
+                double enrageSeconds = durationMs > 0 ? durationMs / 1000d : 6;
+                enrageEndsAt = now + enrageSeconds;
                 boss.SetTemporaryStats(EnrageStatsKey, DaressoEnrageStats);
                 boss.RebuildStats();
-                runner.Area.Buffs.Set(bossId, new(DaressoEnrageBuff, bossId, U68: Buff.Seconds(8)));
+                runner.Area.Buffs.Set(bossId, new(DaressoEnrageBuff, bossId, U68: Buff.Seconds(enrageSeconds)));
                 var rng = AreaRng(runner);
                 int livingClones = clones.Count(id => runner.Area.Monsters.TryGetValue(id, out var c) && Alive(c));
                 for (int i = 0; i < 2 && livingClones + i < 4; i++)
@@ -591,6 +593,14 @@ public static class DaressoKaomEncounters
                 var aim = target.Walk.Position(now);
                 await SpawnTimedEffect(runner, effects, aim, DaressoReaveArt, now + 1.1, scale: 1.15f);
                 var atk = PhysicalAttack(boss, enrageEndsAt > now ? 1.45 : 1.15, radius: 14);
+                const int reaveEffect = 5075;
+                int physicalToCold = GolemData.Skill(SkillsFor(runner), reaveEffect, boss.Level)
+                    .Stats.GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToCold);
+                atk = atk with
+                {
+                    Effect = reaveEffect,
+                    Damage = atk.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Cold, physicalToCold)),
+                };
                 foreach (var p in players)
                     await ArenaHazards.Hit(p, bossId, boss, atk, at => Distance(at, aim) <= 14, () => !stopped && Alive(boss));
             }

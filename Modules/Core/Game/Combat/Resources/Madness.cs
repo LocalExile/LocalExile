@@ -13,7 +13,16 @@ public static partial class Game
         var state = player.Madness;
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || !ReferenceEquals(state.Owner, CombatLifetime))
             state.Explosions.Clear();
-        var grant = !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && !InTown(player) && CurrentGameRules
+        bool canUse = !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && !InTown(player) && CurrentGameRules;
+        if (state.PassiveNode != 0)
+        {
+            if (canUse && ReferenceEquals(state.Owner, CombatLifetime) && player.Character.DescendancyNodes.Contains(state.PassiveNode)
+                && LeagueFor(player).Rules.AllowsGemEffect(MadnessEffect)) return state;
+            state.Clear();
+            state.Skill = 0;
+            player.AuraStatsDirty = true;
+        }
+        var grant = canUse
             ? AllWornGrantedSkillsOf(player).Where(g => g.EffectId == MadnessEffect && !g.Support
                 && !IsInactive(player, g.Host) && LeagueFor(player).Rules.AllowsGemEffect(g.EffectId))
                 .Select(g => (WornGrantedSkills.Grant?)g).FirstOrDefault() : null;
@@ -152,8 +161,13 @@ public static partial class Game
             var state = MadnessAt(player);
             var source = SupportedSkill(player, skill);
             double now = AreaTime(player);
+            ushort passive = source.Granted
+                && CurrentPlayerSkillSourceLocked(player, skill)?.PassiveGrant is { EffectId: MadnessEffect } node ? node.Node : (ushort)0;
+            bool currentSource = passive != 0
+                ? player.Character.DescendancyNodes.Contains(passive) && (!state.Active || passive == state.PassiveNode)
+                : state.Source is not null && state.Source == source.WornGrant;
             if (source.Effect != effect || SkillsFor(player).EffectId(effect) != MadnessEffect
-                || source.WornGrant != state.Source || state.Source is null || !source.RequirementsMet
+                || !currentSource || !source.RequirementsMet
                 || (admission is null ? now < state.ReadyAt : !admission.Current(player))) return null;
             var plan = CooldownFor(player, effect, source.Level, source.Quality);
             double baseMilliseconds = SkillsFor(player).CooldownMs(effect, 1)
@@ -169,6 +183,9 @@ public static partial class Game
             {
                 activated = true;
                 state.Active = true;
+                state.PassiveNode = passive;
+                if (passive != 0) state.Source = null;
+                state.Owner = CombatLifetime;
                 state.Skill = skill;
                 state.NextTouch = now + MadnessSkillValue(player, Stat.GloriousMadnessTimerMs) / 1000d;
                 state.Revision++; MarkPlayerStats(player, PlayerStatStep.Sources);

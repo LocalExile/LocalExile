@@ -1,25 +1,42 @@
 /// <summary>Recipient-owned curse slots. No module callbacks or catalogue mutations survive a reload.</summary>
 public sealed class MonsterCurses(Action? changed = null)
 {
+    public sealed record EndTrigger(ushort Skill, int Effect, GemSourceLifetimes.SourceLifetime Source);
+    public sealed record DelayedBuff(ushort Row, double StartsAt, IReadOnlyDictionary<uint, int> Stats);
+    public sealed record HexTransfer(string Effect, double Radius, IReadOnlyDictionary<uint, int> SkillStats,
+        IReadOnlyDictionary<uint, int> CasterStats, int AddedEffect, double EffectMultiplier);
+
     public sealed record Curse(uint Caster, string Effect, ushort Skill, ushort Row, ushort Buff,
         double Applied, double Until, bool Aura, bool Mark, IReadOnlyDictionary<uint, int> Stats)
     {
         public bool RemainsOnDeath { get; init; }
         public int CursedDamageTaken { get; init; }
         public int TransferChance { get; init; }
+        public HexTransfer? Transfer { get; init; }
         public bool PreventsCriticalStrikes { get; init; }
         public double Rate { get; init; } = 1;
+        public double SkillEffectSeconds { get; init; }
         public bool UsesBaseExpiryRate { get; init; }
+        public bool FixedExpiryRate { get; init; }
+        public DelayedBuff? Delayed { get; init; }
+        public ushort VisibleRow(double now) => Delayed is { } later && now >= later.StartsAt ? later.Row : Row;
         public double AmplifiesAt { get; init; } = double.PositiveInfinity;
+        public double MaledictionAt { get; init; } = double.PositiveInfinity;
         public IReadOnlyDictionary<uint, int>? AmplifiedStats { get; init; }
         public int ExpandedCapacity { get; init; }
+        public bool IgnoresLimit { get; init; }
+        public (int Radius, double Seconds, int FireArt, int CausticArt)? AlchemistGround { get; init; }
+        public EndTrigger? TriggerOnEnd { get; init; }
+        public uint BuffCaster { get; init; } = Caster;
     }
     public readonly Dictionary<(uint Caster, string Effect), Curse> All = [];
     public readonly Dictionary<(uint Caster, string Effect), Curse> Presented = [];
     public readonly HashSet<uint> PresentedStats = [];
     public int Version, PresentedVersion;
+    public bool HexTransferResolved { get; set; }
     Dictionary<uint, int> stats = [];
-    bool hasCursedDamageTaken, hasCriticalPrevention, hasExpandedCurse;
+    bool hasCursedDamageTaken, hasCriticalPrevention, hasExpandedCurse, hasDelayedBuff, hasMalediction;
+    List<Curse>? endedTriggers;
 
     public bool HasActive(double now)
     {
@@ -35,6 +52,16 @@ public sealed class MonsterCurses(Action? changed = null)
             if (curse.PreventsCriticalStrikes && curse.Until > now) return true;
         return false;
     }
+    public int DelayedStat(uint stat, double now)
+    {
+        if (!hasDelayedBuff) return 0;
+        int value = 0;
+        foreach (var curse in All.Values)
+            if (curse.Delayed is { } later && now >= later.StartsAt && now < curse.Until)
+                value = Math.Max(value, later.Stats.GetValueOrDefault(stat));
+        return value;
+    }
+
     public int this[uint stat] => stats.GetValueOrDefault(stat);
     public IReadOnlyDictionary<uint, int> Stats => stats;
 
@@ -42,6 +69,14 @@ public sealed class MonsterCurses(Action? changed = null)
     {
         foreach (var mark in All.Values)
             if (mark.Mark && mark.Caster == caster && mark.Until > now) return true;
+        return false;
+    }
+
+    public bool Malediction(double now)
+    {
+        if (!hasMalediction) return false;
+        foreach (var curse in All.Values)
+            if (curse.MaledictionAt <= now && curse.Until > now) return true;
         return false;
     }
 
@@ -56,27 +91,34 @@ public sealed class MonsterCurses(Action? changed = null)
 
     public void Put(Curse curse, int limit)
     {
-        if (limit < 1 && curse.ExpandedCapacity < 1) return;
-        All[(curse.Caster, curse.Effect)] = curse;
-        if (curse.Mark)
-            foreach (var old in All.Values.Where(c => c.Mark && c.Effect != curse.Effect).ToArray()) All.Remove((old.Caster, old.Effect));
-        if (All.Count > limit)
+        if (limit < 1 && curse.ExpandedCapacity < 1 && !curse.IgnoresLimit) return;
+        var key = (curse.Caster, curse.Effect);
+        if (All.GetValueOrDefault(key) is { } previous)
         {
-            var ordinaryCurses = All.Values.Where(c => c.ExpandedCapacity == 0);
+            if (!curse.IgnoresLimit && previous.IgnoresLimit && previous.Until > curse.Applied) return;
+            if (previous.TriggerOnEnd is not null && previous.Until <= curse.Applied)
+                (endedTriggers ??= []).Add(previous);
+        }
+        All[key] = curse;
+        if (curse.Mark)
+            foreach (var old in All.Values.Where(c => c.Mark && c.Effect != curse.Effect).ToArray()) End((old.Caster, old.Effect));
+        if (!curse.IgnoresLimit && All.Count > limit)
+        {
+            var ordinaryCurses = All.Values.Where(c => !c.IgnoresLimit && c.ExpandedCapacity == 0);
             var ordinary = curse.ExpandedCapacity == 0 ? PreferredEffects(ordinaryCurses, limit)
                 : ordinaryCurses.Select(c => c.Effect).ToHashSet();
             if (curse.ExpandedCapacity == 0)
                 foreach (var old in ordinaryCurses.Where(c => !ordinary.Contains(c.Effect)).ToArray())
-                    All.Remove((old.Caster, old.Effect));
+                    End((old.Caster, old.Effect), curse);
 
             // The extra slots belong to the emitter that granted them. Ordinary spells still use the caster's limit.
             if (hasExpandedCurse || curse.ExpandedCapacity > 0)
-                foreach (var emitter in All.Values.Where(c => c.ExpandedCapacity > 0).GroupBy(c => c.Caster).ToArray())
+                foreach (var emitter in All.Values.Where(c => !c.IgnoresLimit && c.ExpandedCapacity > 0).GroupBy(c => c.Caster).ToArray())
                 {
                     int specialSlots = Math.Max(0, emitter.Max(c => c.ExpandedCapacity) - ordinary.Count);
                     var keep = PreferredEffects(emitter.Where(c => !ordinary.Contains(c.Effect)), specialSlots);
                     foreach (var old in emitter)
-                        if (!ordinary.Contains(old.Effect) && !keep.Contains(old.Effect)) All.Remove((old.Caster, old.Effect));
+                        if (!ordinary.Contains(old.Effect) && !keep.Contains(old.Effect)) End((old.Caster, old.Effect), curse);
                 }
         }
         Rebuild();
@@ -88,9 +130,29 @@ public sealed class MonsterCurses(Action? changed = null)
             .Take(capacity).Select(g => g.Key).ToHashSet();
 
     public void Remove(uint caster, string effect)
-    { if (All.Remove((caster, effect))) Rebuild(); }
+    { if (End((caster, effect))) Rebuild(); }
 
-    public void Clear() { if (All.Count > 0) { All.Clear(); Rebuild(); } }
+    bool End((uint Caster, string Effect) key, Curse? uncommitted = null)
+    {
+        if (!All.Remove(key, out var curse)) return false;
+        if (curse.TriggerOnEnd is not null && !ReferenceEquals(curse, uncommitted))
+            (endedTriggers ??= []).Add(curse);
+        return true;
+    }
+
+    public List<Curse>? DrainEndTriggers()
+    {
+        var ended = endedTriggers;
+        endedTriggers = null;
+        return ended;
+    }
+
+    public void Clear()
+    {
+        endedTriggers = null;
+        HexTransferResolved = false;
+        if (All.Count > 0) { All.Clear(); Rebuild(); }
+    }
 
     public void Expire(double now)
     {
@@ -98,7 +160,7 @@ public sealed class MonsterCurses(Action? changed = null)
         foreach (var c in All.Values.Where(c => c.Until <= now || c.AmplifiesAt <= now).ToArray())
         {
             var key = (c.Caster, c.Effect);
-            if (c.Until <= now) changed |= All.Remove(key);
+            if (c.Until <= now) changed |= End(key);
             else if (c.AmplifiedStats is { } amplified)
             {
                 All[key] = c with { Stats = amplified, AmplifiesAt = double.PositiveInfinity, AmplifiedStats = null };
@@ -114,14 +176,14 @@ public sealed class MonsterCurses(Action? changed = null)
     {
         bool any = false;
         foreach (var curse in All.Values)
-            if (double.IsFinite(curse.Until) && curse.Rate != (curse.UsesBaseExpiryRate ? baseRate : effectRate))
+            if (!curse.FixedExpiryRate && double.IsFinite(curse.Until) && curse.Rate != (curse.UsesBaseExpiryRate ? baseRate : effectRate))
             {
                 any = true;
                 break;
             }
         if (!any) return;
         double Rate(Curse curse) => curse.UsesBaseExpiryRate ? baseRate : effectRate;
-        foreach (var curse in All.Values.Where(c => double.IsFinite(c.Until) && c.Rate != Rate(c)).ToArray())
+        foreach (var curse in All.Values.Where(c => !c.FixedExpiryRate && double.IsFinite(c.Until) && c.Rate != Rate(c)).ToArray())
         {
             double rate = Rate(curse);
             All[(curse.Caster, curse.Effect)] = curse with
@@ -129,6 +191,9 @@ public sealed class MonsterCurses(Action? changed = null)
                 Rate = rate,
                 Until = RecipientEffectTime.RetimedDeadline(curse.Until, now, curse.Rate, rate),
                 AmplifiesAt = RecipientEffectTime.RetimedDeadline(curse.AmplifiesAt, now, curse.Rate, rate),
+                Delayed = curse.Delayed is { } delayed ? delayed with
+                { StartsAt = RecipientEffectTime.RetimedDeadline(delayed.StartsAt, now, curse.Rate, rate) } : null,
+                MaledictionAt = RecipientEffectTime.RetimedDeadline(curse.MaledictionAt, now, curse.Rate, rate),
             };
         }
     }
@@ -136,12 +201,14 @@ public sealed class MonsterCurses(Action? changed = null)
     void Rebuild()
     {
         stats = [];
-        hasCursedDamageTaken = hasCriticalPrevention = hasExpandedCurse = false;
+        hasCursedDamageTaken = hasCriticalPrevention = hasExpandedCurse = hasDelayedBuff = hasMalediction = false;
         foreach (var curse in All.Values)
         {
             hasCursedDamageTaken |= curse.CursedDamageTaken > 0;
             hasCriticalPrevention |= curse.PreventsCriticalStrikes;
             hasExpandedCurse |= curse.ExpandedCapacity > 0;
+            hasDelayedBuff |= curse.Delayed is not null;
+            hasMalediction |= double.IsFinite(curse.MaledictionAt);
         }
         // The same curse from several casters never stacks; take the strongest application as a whole.
         foreach (var family in All.Values.GroupBy(c => c.Effect))
@@ -154,14 +221,23 @@ public sealed class MonsterCurses(Action? changed = null)
 
 public static class CurseCatalog
 {
-    public sealed record Definition(ushort Buff, bool Mark = false);
+    public sealed record Definition(ushort Buff, bool Mark = false, string? Family = null);
     public static readonly IReadOnlyDictionary<string, Definition> All = new Dictionary<string, Definition>
     {
         ["TemporalChains"] = new(69), ["ElementalWeakness"] = new(70), ["Flammability"] = new(71),
         ["Frostbite"] = new(72), ["Conductivity"] = new(73), ["Enfeeble"] = new(76),
-        ["Vulnerability"] = new(79), ["Punishment"] = new(81), ["Despair"] = new(1016),
+        ["Vulnerability"] = new(79), ["Punishment"] = new(81), ["Despair"] = new(1016), ["Pacify"] = new(2339),
         ["WarlordsMark"] = new(74, true), ["AssassinsMark"] = new(77, true), ["SnipersMark"] = new(78, true),
-        ["PoachersMark"] = new(80, true), ["AlchemistsMark"] = new(2093, true),
+        ["PoachersMark"] = new(80, true), ["AlchemistsMark"] = new(2093, true), ["PenanceMark"] = new(2332, true),
+        ["ElementalWeaknessRoyale"] = new(70, Family: "ElementalWeakness"),
+        ["VulnerabilityRoyale"] = new(79, Family: "Vulnerability"),
+        ["DespairRoyale"] = new(1016, Family: "Despair"),
+        ["WarlordsMarkRoyale"] = new(74, true, "WarlordsMark"),
+        ["AssassinsMarkRoyale"] = new(77, true, "AssassinsMark"),
+        ["PoachersMarkRoyale"] = new(80, true, "PoachersMark"),
     };
+    public static string Family(string effect) => All.GetValueOrDefault(effect)?.Family ?? effect;
     public static bool Hex(string? effect) => effect is not null && All.TryGetValue(effect, out var curse) && !curse.Mark;
+    public static string? HexFamily(string? effect) =>
+        effect is not null && All.TryGetValue(effect, out var curse) && !curse.Mark ? curse.Family ?? effect : null;
 }

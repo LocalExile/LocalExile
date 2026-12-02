@@ -31,7 +31,7 @@ public static partial class Game
     static void ScheduleEviscerateLocked(Player player,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
         SkillCatalog.Unarmed weapon, SkillCriticalRoll critical, (int X, int Y) aim, ushort sequence,
-        double now, int range, int width, double damageMore, double ruthless)
+        double now, int range, int width, double damageMore, RuthlessUse ruthless)
     {
         if (range <= 0 || width <= 0) return;
         var origin = player.Walk.Position(now);

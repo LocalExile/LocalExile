@@ -10,10 +10,10 @@ public static partial class Game
         public double Started, Until, Settled, Accrued, Carry, ProtectedUntil, ExpiryRate = 1;
         public ushort? Buff;
 
-        public void Settle(double now)
+        public void Settle(double now, DamageTakenWindow damageTime)
         {
             if (now <= Settled) return;
-            Accrued += Math.Max(0, Math.Min(now, Until) - Settled) * Stacks.Sum();
+            Accrued += damageTime.Seconds(Settled, Math.Min(now, Until)) * Stacks.Sum();
             Settled = now;
             if (now >= Until) Stacks.Clear();
         }
@@ -45,7 +45,7 @@ public static partial class Game
             + (hit.MinTotal + hit.MaxTotal) * .5 * skill.AverageHitPercentPerMinute / 6000d;
         if (dps <= 0 || RandomRolls.Chance(Get(Stat.AvoidCorruptedBloodPctChance), 100, player.IncomingHitRandom)) return;
         var state = Blood.GetValue(player, _ => new());
-        state.Settle(now);
+        state.Settle(now, GuardDamageOverTime(player, DamageType.Physical));
         if (now < state.ProtectedUntil || state.Stacks.Count >= 5 && Get(Stat.CannotGainCorruptedBloodWhileYouHaveAtLeast5Stacks) != 0) return;
         if (state.Stacks.Count == 0) state.Started = now;
         for (int i = 0; i < Math.Min(10, skill.Stacks); i++)
@@ -79,10 +79,16 @@ public static partial class Game
     internal static int CorruptedBloodStacks(Player player, double now) =>
         Blood.TryGetValue(player, out var state) && now < state.Until ? state.Stacks.Count : 0;
 
+    /// <summary>Active Corrupted Blood stacks, base DPS, and expiry time on the player.</summary>
+    public static (int Stacks, double Dps, double Until) PlayerCorruptedBloodInfo(Player player, double now) =>
+        Blood.TryGetValue(player, out var state) && now < state.Until && state.Stacks.Count > 0
+            ? (state.Stacks.Count, state.Stacks.Sum(), state.Until)
+            : default;
+
     internal static void RemoveCorruptedBlood(Player player, double now, double protection)
     {
         if (CorruptedBloodStacks(player, now) == 0 || !Blood.TryGetValue(player, out var state)) return;
-        state.Settle(now);
+        state.Settle(now, GuardDamageOverTime(player, DamageType.Physical));
         state.Stacks.Clear();
         state.Until = now;
         state.ProtectedUntil = now + protection;
@@ -98,10 +104,10 @@ public static partial class Game
     }
 
     static int AdvanceCorruptedBlood(Player player, BloodState state, double now, IReadOnlyDictionary<uint, int> stats,
-        bool physicalImmune, double letheFactor)
+        bool physicalImmune, double letheFactor, double[]? observationWeights)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
-        state.Settle(now);
+        state.Settle(now, GuardDamageOverTime(player, DamageType.Physical));
         bool immune = Get(Stat.ImmuneToCorruptedBlood) != 0;
         if (immune) state.Stacks.Clear();
         if (state.Stacks.Count == 0)
@@ -125,13 +131,13 @@ public static partial class Game
         if (immune || unaffected || physicalImmune || player.Immune || InGracePeriod(player) || Get(Stat.BaseCannotBeDamaged) != 0)
             damage = state.Carry = 0;
         else if (damage > 0)
-            damage *= player.ElementalAilments.DamageTakenFactor(now, 0) * letheFactor;
-        int whole = IncomingResourceDefences.TakenOverTime(damage, Get, ref state.Carry,
+            damage *= PlayerAilmentDamageTakenFactor(player, now, 0) * letheFactor;
+        int whole = PlayerTakenOverTime(player, damage, Get, ref state.Carry,
             IncomingResourceDefences.LessTakenPct(player.Pools, Get),
             typedIncreasedPct: Get(Stat.PhysicalDamageTakenPlusPct)
                 + (player.Walk.Moving(now) ? Get(Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving) : 0),
             reductionPct: ChargeEffects.Reduction(Get).Physical, finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
         if (state.Stacks.Count == 0 && now >= state.ProtectedUntil) Blood.Remove(player);
-        return IncomingResourceDefences.DamageOverTime(player.EnergyShield, whole, Get(IncomingResourceDefences.BypassStat), now, ref player.NonChaosDotBypassCarry);
+        return DamagePlayerNonChaosOverTime(player, DamageType.Physical, whole, now, Get, ref player.NonChaosDotBypassCarry, observationWeights);
     }
 }

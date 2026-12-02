@@ -73,4 +73,105 @@ public class AreaPopulationTests
             placed.Add((s.X, s.Y));
         }
     }
+
+    // A league encounter never stands in a sub-area an ExtraTerrainFeatures row adds (the Sacred Grove beside a map, a
+    // Harvest grove's room): that room holds its own mechanic, and the map's content belongs to the main layout only.
+    [Fact]
+    public void Encounter_spots_stay_out_of_feature_areas()
+    {
+        const int w = 240, h = 240;
+        bool Walk(int x, int y) => x is > 6 and < w - 7 && y is > 6 and < h - 7;
+        var room = new List<(int X0, int Y0, int X1, int Y1)> { (w / 2, h / 2, w, h) };
+        static bool InRoom((int X, int Y) p, int half) => p.X >= half && p.Y >= half;
+        int unguardedInside = 0;
+        for (int seed = 0; seed < 40; seed++)
+        {
+            var free = AreaPopulation.EncounterSpot(w, h, Walk, (10, 10), [], [], new Random(seed));
+            if (free is { } f && InRoom(f, w / 2)) unguardedInside++;
+            var guarded = AreaPopulation.EncounterSpot(w, h, Walk, (10, 10), [], [], new Random(seed), featureAreas: room);
+            Assert.NotNull(guarded);
+            Assert.False(InRoom(guarded!.Value, w / 2), $"seed {seed}: an encounter stood inside the feature area");
+        }
+        Assert.True(unguardedInside > 0, "the chooser never reached the room, so the check proves nothing");
+    }
+
+    [Fact]
+    public void Map_packs_use_map_rarity_floor_and_promote_without_demoting_rares()
+    {
+        var saved = SystemSettings.Default.Values;
+        Assert.Equal(20.0, SystemSettings.Default.MapPackMagicChancePct);
+        Assert.Equal(30.0, SystemSettings.Default.MapPackRareChancePct);
+        foreach (string key in new[] { "map_pack_magic_chance_pct", "map_pack_rare_chance_pct" })
+        {
+            Assert.True(SystemSettings.Validate(key, 0, saved, out _));
+            Assert.True(SystemSettings.Validate(key, 100, saved, out _));
+            Assert.False(SystemSettings.Validate(key, -1, saved, out _));
+            Assert.False(SystemSettings.Validate(key, 101, saved, out _));
+            Assert.False(SystemSettings.Validate(key, double.NaN, saved, out _));
+        }
+
+        Assert.True(ServerLevels.IsMapArea("MapWorldsBeach"));
+        Assert.False(ServerLevels.IsMapArea("1_1_2"));
+
+        bool Field(int x, int y) => x is > 5 and < 595 && y is > 5 and < 595;
+        static PackCatalog.AreaPacks AreaOf(string id, double density = 1) =>
+            new(id, 1, [(Pack, 100)], new Dictionary<string, PackCatalog.Pack>(), []) { Density = density };
+        static (int Total, int Rare, int Magic) PackCounts(List<AreaPopulation.Spawn> spawns)
+        {
+            int total = 0, rare = 0, magic = 0;
+            foreach (var group in spawns.GroupBy(s => s.PackId))
+            {
+                total++;
+                if (group.Any(s => s.Rarity == GameServer.Core.Protocol.Instance.MonsterRarity.Rare)) rare++;
+                else if (group.Any(s => s.Rarity == GameServer.Core.Protocol.Instance.MonsterRarity.Magic)) magic++;
+            }
+            return (total, rare, magic);
+        }
+
+        var mapBase = AreaPopulation.Plan(AreaOf("MapWorldsBeach"), 600, 600, Field, (50, 50), [], [], 77, _ => true, []);
+        Assert.Equal(mapBase, AreaPopulation.Plan(AreaOf("MapWorldsBeach"), 600, 600, Field, (50, 50), [], [], 77, _ => true, []));
+        var baseCounts = PackCounts(mapBase);
+        Assert.True(baseCounts.Total >= 20, $"expected at least 20 packs, got {baseCounts.Total}");
+        Assert.True(baseCounts.Rare >= baseCounts.Total / 4);
+
+        // Huge magic increase must never demote rare packs to magic, and saturates cleanly without overflow.
+        var magicFlood = PackCounts(AreaPopulation.Plan(AreaOf("MapWorldsBeach"), 600, 600, Field, (50, 50), [], [], 77, _ => true, [],
+            scale: new(MagicIncrease: int.MaxValue)));
+        Assert.Equal(baseCounts.Rare, magicFlood.Rare);
+        Assert.Equal(baseCounts.Total - baseCounts.Rare, magicFlood.Magic);
+
+        // Huge rare increase saturates cleanly to all rare without 32-bit overflow.
+        var rareFlood = PackCounts(AreaPopulation.Plan(AreaOf("MapWorldsBeach"), 600, 600, Field, (50, 50), [], [], 77, _ => true, [],
+            scale: new(RareIncrease: int.MaxValue)));
+        Assert.Equal(baseCounts.Total, rareFlood.Rare);
+
+        // Negative RareIncrease does not cancel ExtraRare or throw; 0-pack density does not throw.
+        var negativeIncrease = PackCounts(AreaPopulation.Plan(AreaOf("MapWorldsBeach"), 600, 600, Field, (50, 50), [], [], 77, _ => true, [],
+            scale: new(ExtraRare: 2, RareIncrease: -200)));
+        Assert.True(negativeIncrease.Rare >= baseCounts.Rare);
+        Assert.Empty(AreaPopulation.Plan(AreaOf("MapWorldsBeach", density: 0), 600, 600, Field, (50, 50), [], [], 77, _ => true, [],
+            scale: new(RareIncrease: 100, MagicIncrease: 100)));
+
+        // Even with 0% rolled rare chance, maps enforce the 25% rare floor while campaign areas keep only MinRares.
+        try
+        {
+            var custom = new Dictionary<string, double>(saved, StringComparer.OrdinalIgnoreCase)
+            {
+                ["map_pack_rare_chance_pct"] = 0,
+                ["map_pack_magic_chance_pct"] = 20,
+                ["campaign_pack_rare_chance_pct"] = 0,
+                ["campaign_pack_magic_chance_pct"] = 12,
+            };
+            SystemSettings.Default.Replace(custom);
+            var mapFloor = PackCounts(AreaPopulation.Plan(AreaOf("MapWorldsBeach"), 600, 600, Field, (50, 50), [], [], 77, _ => true, []));
+            var campaignFloor = PackCounts(AreaPopulation.Plan(AreaOf("1_1_2"), 600, 600, Field, (50, 50), [], [], 77, _ => true, []));
+            Assert.Equal(mapFloor.Total / 4, mapFloor.Rare);
+            Assert.Equal(AreaPopulation.MinRares, campaignFloor.Rare);
+            Assert.True(mapFloor.Magic > 0, "rare floor should raise normal packs before overwriting magic packs");
+        }
+        finally
+        {
+            SystemSettings.Default.Replace(saved);
+        }
+    }
 }

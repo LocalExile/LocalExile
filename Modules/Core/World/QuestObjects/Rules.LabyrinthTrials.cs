@@ -3,6 +3,7 @@ using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.Diagnostics;
+using GameServer.Core.World;
 using GameServer.Data.Terrain.Generation;
 
 static partial class QuestobjectsRules
@@ -46,7 +47,7 @@ static partial class QuestobjectsRules
     internal static async Task UsePlazaReturnPortal(Player player)
     {
         ushort town = player.Character.LastTown != 0 ? player.Character.LastTown : AreaTransitionCatalog.HashOf(Act3Areas.SarnEncampment) ?? 0;
-        if (town != 0) await ChangeArea(player, new PendingTransfer(town, 0, false), "the plaza's portal back to town");
+        if (town != 0) await ChangeArea(player, new PendingTransfer(town, 0, false) { TransitionType = InstanceTransfer.TransitionTownPortal }, "the plaza's portal back to town");
     }
 
     // The Sarn Encampment's Ascendancy plaque (Act3Objects.LabyrinthPlaque), once the player is at it: with the six Normal
@@ -470,7 +471,7 @@ static partial class QuestobjectsRules
                     perSecond = GameServer.Core.World.DamageModel.Mitigate(player.PlayerMaxLife * lifeShare + player.EnergyShield.Maximum * shieldShare,
                         Resistance(player, fire), MaxResistance(player, fire));
                 }
-                await degen.Set(player, perSecond, burns ? LabyrinthTrials.LavaBuffRow : null, "on a trial hot plate");
+                await degen.Set(player, perSecond, burns ? LabyrinthTrials.LavaBuffRow : null, "on a trial hot plate", DamageType.Fire);
                 await AreaDelay(player, SpikeTickMilliseconds / 1000.0);
             }
         }
@@ -1231,11 +1232,13 @@ static partial class QuestobjectsRules
     // on the trap for as long as it plays.
     static async Task PressureClick(Player player, AreaPopulation.RoomObject trap)
     {
+        var instance = player.Instance;
         uint id = player.TakeObjectId();
         await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
             new EffectObject(trap.X, trap.Y, LabyrinthTrials.PressureSpikeClick).Blob()), null, wake: true, awaitBirth: false);
         await AreaDelay(player, LabyrinthTrials.PressureSpikeDelaySeconds);
-        if (!player.Closed) await global::Game.SendWorldRemoval(player, id, null);
+        if (instance is not null && global::Game.LiveAreaPlayer(player, instance) is { } live)
+            await global::Game.SendWorldRemoval(live, id, null);
     }
 
     // Risen spikes are impassable (wiki: "Spike traps are impassable and block movement while they are out"): the trap's
@@ -1323,6 +1326,7 @@ static partial class QuestobjectsRules
     internal static uint? TrapHitLocked(Player player, int damage, double now)
     {
         if (player.PlayerLife == 0 || HardcoreProgressBlocked(player)) return null;
+        damage = (int)Math.Round(damage * InfusedChannellingHitFactor(player, now));
         long before = player.PlayerLife, lifeDamage = DamagePlayerHitTyped(player, damage, 0, 0, now, CharacterPlayerStats(player),
             GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, damage, damage));
         player.PlayerLife = (uint)Math.Max(0, before - lifeDamage);
@@ -1350,11 +1354,12 @@ static partial class QuestobjectsRules
 
     // Whether the player cannot bleed (the character panel's cannot_gain_bleeding, virtual_immune_to_bleeding: a flask's
     // immunity too): no spike trap bleed. A roomba's cut is no bleed: it harms such a player too (live 2026-11-01).
-    static bool CannotBleed(Player player)
+    static bool CannotBleed(Player player, double now)
     {
         var stats = CharacterPlayerStats(player);
         int Get(uint key) => stats.GetValueOrDefault(key);
-        return Get(Stat.CannotGainBleeding) != 0 || Get(Stat.VirtualImmuneToBleeding) != 0;
+        return Get(Stat.CannotGainBleeding) != 0 || Get(Stat.VirtualImmuneToBleeding) != 0
+            || !MasteryMechanics.AllowsPlayerDamagingAilment(player, Get, now);
     }
 
     // A trial hit contributes to the shared incoming ailment owner. The recovery writer advances it;
@@ -1362,8 +1367,9 @@ static partial class QuestobjectsRules
     static Task SpikeBleed(Player player, int hit,
         double share = LabyrinthTrials.SpikeBleedPerSecond, double seconds = LabyrinthTrials.SpikeBleedSeconds)
     {
-        if (!CannotBleed(player))
-            player.IncomingAilments.ApplyBleed(AreaTime(player), hit * share, seconds);
+        double now = AreaTime(player);
+        if (!CannotBleed(player, now))
+            player.IncomingAilments.ApplyBleed(now, hit * share, seconds);
         return Task.CompletedTask;
     }
 
@@ -1532,8 +1538,10 @@ static partial class QuestobjectsRules
         if (hit <= 0) return Task.CompletedTask;
         var stats = CharacterPlayerStats(player);
         int Get(uint key) => stats.GetValueOrDefault(key);
-        if (Get(Stat.CannotBePoisoned) == 0 && Get(Stat.ImmuneToPoison) == 0)
-            player.IncomingAilments.ApplyPoison(AreaTime(player),
+        double now = AreaTime(player);
+        if (Get(Stat.CannotBePoisoned) == 0 && Get(Stat.ImmuneToPoison) == 0
+            && MasteryMechanics.AllowsPlayerDamagingAilment(player, Get, now))
+            player.IncomingAilments.ApplyPoison(now,
                 hit * LabyrinthTrials.ArrowPoisonPerSecond, LabyrinthTrials.ArrowPoisonSeconds);
         return Task.CompletedTask;
     }
@@ -1817,13 +1825,13 @@ static partial class QuestobjectsRules
         // This tick's degeneration (0 out of the trap) and buff row: the buff swapped as the row changes, and the client's
         // recovery rates sent again on entering and leaving (PlayerStatsUpdateAtGate).
         public async Task Set(Player player, double perSecond, ushort? row,
-            string where)
+            string where, DamageType type = DamageType.Physical)
         {
             bool was, degen;
             ushort instance = 0;
             was = mine > 0;
             if (player.PlayerLife == 0) perSecond = 0;
-            player.Degens[this] = perSecond;
+            player.Degens.Set(this, type, perSecond);
             mine = perSecond;
             degen = mine > 0;
             if (!degen) row = null;

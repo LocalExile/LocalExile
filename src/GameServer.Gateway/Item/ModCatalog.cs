@@ -120,6 +120,9 @@ public sealed class ModCatalog
         /// <summary>ModType.dat's Name for ModTypeKey: the Harvest conversion groups (ColdResistance, FireDamage …).</summary>
         public string ModType { get; init; } = "";
         public IReadOnlySet<string> Tags { get; init; } = new HashSet<string>();
+        /// <summary>The tags this mod gives the item it is on (Mods.dat TagsKeys alone): MapZanaInfluenced gives a map
+        /// uber_tier_map and zana_influenced_map, which open the tier-17 affix pool.</summary>
+        public IReadOnlySet<string> AddedTags { get; init; } = new HashSet<string>();
         public bool Unscalable { get; init; }
         /// <summary>What a mod does beyond its stats (monster mods: MonsterModCatalog): its BuffTemplates row (an aura or
         /// buff, BuffTemplate1), the monster it leaves on death (MonsterOnDeath) and its granted skills
@@ -350,6 +353,7 @@ public sealed class ModCatalog
                 Tags = new[] { "TagsKeys", "ImplicitTagsKeys" }
                     .SelectMany(key => r.Ints(key))
                     .Where(k => k >= 0 && k < tags.Count).Select(k => tags[k]).ToHashSet(),
+                AddedTags = r.Ints("TagsKeys").Where(k => k >= 0 && k < tags.Count).Select(k => tags[k]).ToHashSet(),
             });
         }
         var byHash = new Dictionary<ushort, Mod>();

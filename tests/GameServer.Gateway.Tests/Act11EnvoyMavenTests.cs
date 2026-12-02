@@ -12,7 +12,7 @@ public sealed class Act11EnvoyMavenTests
     {
         using var fixture = new TriggeredSummonTests.Fixture();
         var player = fixture.Player;
-        var data = Program.WorldOf(player).CharacterData;
+        var data = Program.WorldOf(player).AccountData;
 
         // 1. Pick three distinct witnessable Atlas maps and persist them as Maven-witnessed.
         var witnessable = AtlasProgress.Maps.Where(n => n.IsWitnessable && n.AreaHashes.Count > 0).Take(3).ToList();
@@ -87,11 +87,22 @@ public sealed class Act11EnvoyMavenTests
             UsedWitnessHashes = usedHashes,
         };
         await MavenWitnessing.CompleteCrucibleFight(player, crucibleState, (10, 10));
-        Assert.Contains(atlas1.CompleteLeagueFlag, player.Character.LeagueQuestFlags);
+        Assert.True(crucibleState.Completed);
+        Assert.False(crucibleState.RewardClaimed);
+        Assert.DoesNotContain(atlas1.CompleteLeagueFlag, player.Character.LeagueQuestFlags);
         Assert.Contains(MavenWitnessing.LqfCompletedAnyMavenFight, player.Character.LeagueQuestFlags);
         Assert.Contains(MavenWitnessing.LqfVoidQuestUnlocked, player.Character.LeagueQuestFlags);
         Assert.DoesNotContain(MavenWitnessing.LqfAtlasReady, player.Character.LeagueQuestFlags);
         Assert.Equal(0, MavenWitnessing.CountWitnessedAtlasMaps(MavenWitnessing.WitnessedAreas(data)));
+        Assert.Equal(pointsBefore, player.Character.AtlasPassivePoints);
+
+        await MavenWitnessing.ClaimCrucibleReward(player, crucibleState);
+        Assert.True(crucibleState.RewardClaimed);
+        Assert.Contains(atlas1.CompleteLeagueFlag, player.Character.LeagueQuestFlags);
+        Assert.Equal(pointsBefore + 1, player.Character.AtlasPassivePoints);
+        Assert.Equal(respecBefore + 2, Game.AtlasRespecPoints(player));
+        // Repeating claim is a no-op once claimed.
+        await MavenWitnessing.ClaimCrucibleReward(player, crucibleState);
         Assert.Equal(pointsBefore + 1, player.Character.AtlasPassivePoints);
         Assert.Equal(respecBefore + 2, Game.AtlasRespecPoints(player));
 

@@ -1,0 +1,90 @@
+public static partial class Game
+{
+    const ushort MalignantMadnessBuff = 983;
+    const string MalignantMadnessKey = "MalignantMadness";
+    static readonly IReadOnlyDictionary<uint, int> MalignantMadnessStats = new Dictionary<uint, int>
+    {
+        [Stat.ActionSpeedMinusPct] = 10,
+        [Stat.DamagePlusPct] = -10,
+    };
+
+    sealed class MalignantMadnessState(GameArea area)
+    {
+        public readonly GameArea Area = area;
+        public readonly Dictionary<(Player Caster, ushort Skill), double> ReadyAt = [];
+        public bool Applied;
+
+        public void Present(SpawnedMonster monster, bool active)
+        {
+            if (active == Applied) return;
+            Applied = active;
+            if (active)
+            {
+                monster.SetTemporaryStats(MalignantMadnessKey, MalignantMadnessStats);
+                Area.Buffs.Set(monster.ObjectId, new(MalignantMadnessBuff, monster.ObjectId));
+            }
+            else if (monster.TemporaryStats.TryGetValue(MalignantMadnessKey, out var current)
+                && ReferenceEquals(MalignantMadnessStats, current))
+            {
+                monster.RemoveTemporaryStats(MalignantMadnessKey);
+                Area.Buffs.Clear(monster.ObjectId, MalignantMadnessBuff, monster.ObjectId);
+            }
+            monster.PresentationChanged?.Invoke();
+        }
+    }
+
+    static readonly RuleTable<SpawnedMonster, MalignantMadnessState> MalignantMadness = new();
+
+    static double StepMalignantMadnessLocked(Player player, SpawnedMonster monster, CurseAura[] auras, double now, bool living)
+    {
+        MalignantMadness.TryGetValue(monster, out var state);
+        if (state is null && auras.Length == 0) return double.PositiveInfinity;
+
+        bool Covers(CurseAura aura) => living && aura.MadnessSeconds > 0
+            && InZone(player, player.Id, EnemyAuraZones, CurseZone + aura.Aura.SkillId, monster.ObjectId);
+        if (state is not null)
+            foreach (var key in state.ReadyAt.Keys)
+                if (key.Caster == player && !auras.Any(a => a.Aura.SkillId == key.Skill && Covers(a)))
+                    state.ReadyAt.Remove(key);
+
+        double wake = double.PositiveInfinity;
+        foreach (var aura in auras)
+        {
+            if (!Covers(aura)) continue;
+            state ??= MalignantMadness.GetValue(monster, _ => new(player.Area));
+            var key = (player, aura.Aura.SkillId);
+            if (!state.ReadyAt.TryGetValue(key, out double ready))
+                state.ReadyAt.Add(key, ready = now + aura.MadnessSeconds);
+            if (ready > now) wake = Math.Min(wake, ready);
+        }
+        if (state is not null) RefreshMalignantMadness(monster, state, now);
+        return wake;
+    }
+
+    static void RefreshMalignantMadness(SpawnedMonster monster, MalignantMadnessState state, double now)
+    {
+        state.Present(monster, monster.Hostile && !monster.Dead && monster.Life > 0
+            && state.ReadyAt.Values.Any(ready => ready <= now));
+        if (state.ReadyAt.Count == 0) MalignantMadness.Remove(monster);
+    }
+
+    static void ForgetMalignantMadnessSource(Player player, SpawnedMonster monster, double now)
+    {
+        if (!MalignantMadness.TryGetValue(monster, out var state)) return;
+        foreach (var key in state.ReadyAt.Keys)
+            if (key.Caster == player) state.ReadyAt.Remove(key);
+        RefreshMalignantMadness(monster, state, now);
+    }
+
+    internal static IDisposable CleanupMalignantMadness() => new MalignantMadnessCleanup();
+
+    sealed class MalignantMadnessCleanup : IDisposable
+    {
+        public void Dispose()
+        {
+            foreach (var (monster, state) in MalignantMadness)
+                if (state.Area.Driven && !state.Area.Owned) state.Area.Defer(_ => state.Present(monster, false));
+                else state.Present(monster, false);
+        }
+    }
+}

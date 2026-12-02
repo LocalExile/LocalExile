@@ -12,10 +12,25 @@ public class HardcoreAuthIntegrationTests
 {
     [Theory]
     [InlineData("Hardcore", "Standard", false)]
+    [InlineData("SSF Hardcore", "SSF Standard", true)]
     public async Task Committed_death_invalidates_resolve_and_transfer_but_allows_softcore_reentry(
         string source, string destination, bool ssf)
     {
         using var fixture = await Fixture.Create(source);
+        if (ssf)
+        {
+            fixture.MarkDeath("DeathProbe");
+            foreach (var request in new[]
+            {
+                new WStringMessage(LoginServerSession.MigrateCharacterId, "DeathProbe"),
+                new WStringMessage(LoginServerSession.MigrateLeagueAllId, source),
+            })
+            {
+                var refused = Assert.IsType<U16Message>(Assert.Single(fixture.Session.Handle(request)));
+                Assert.Equal(LoginServerSession.ResultActionTemporarilyDisabled, refused.Value);
+                Assert.Equal(source, fixture.Accounts.FindCharacter("DeathProbe")!.League);
+            }
+        }
         var first = Assert.IsType<InstanceInfo>(Assert.Single(fixture.Session.Handle(new U8U32(0, 0))));
         var resolved = fixture.Directory.Handle(new() { Op = "resolve", Ticket = first.U32_38 });
         Assert.True(resolved.Ok);
@@ -74,6 +89,15 @@ public class HardcoreAuthIntegrationTests
             var peer = await listener.AcceptTcpClientAsync();
             return new Fixture(client, peer, league);
         }
+
+        public void MarkDeath(string name) => _db.Atomically(() =>
+        {
+            using var save = _db.Command("INSERT INTO character_saves (name, has_inventories) VALUES ($name, 0) RETURNING id", ("$name", name));
+            long id = (long)save.ExecuteScalar()!;
+            using var marker = _db.Command("INSERT INTO character_module_data (save, key, value) VALUES ($id, $key, '1')",
+                ("$id", id), ("$key", HardcoreDeathRules.PendingDeathKey));
+            marker.ExecuteNonQuery();
+        });
 
         public void Dispose()
         {

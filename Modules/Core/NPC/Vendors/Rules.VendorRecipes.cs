@@ -1,6 +1,7 @@
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core;
+using GameServer.Core.World;
 
 
 /// <summary>One sale quote: ingredients are consumed once, outputs are rolled once and retained until acceptance.</summary>
@@ -8,18 +9,32 @@ sealed partial class VendorRecipes
 {
     readonly ItemCatalog _catalog;
     readonly ItemRolls _rolls;
+    readonly UniqueCatalog _uniques;
+    readonly ItemDrops _scarabDrops;
+    readonly HashSet<int> _scarabRows;
     readonly Dictionary<ushort, int[]> _sellTypes = [];
     readonly Dictionary<ushort, string> _sellFamilies = [];
+    // Sell types >= 9 (other than 34) that no table settles: the item sells without a special reward, and each such
+    // type is logged once per gateway process (the vendor table is one shared instance), instead of refusing the sale.
+    readonly HashSet<int> _loggedUnpricedTypes = [];
     readonly Dictionary<uint, int> _upgradeCosts = [];
     readonly Dictionary<uint, uint> _upgrades = [];
+    readonly HashSet<uint> _genericMapUpgrades = [];
+    readonly ItemCatalog.BaseType[] _catalysts;
     readonly List<ItemCatalog.BaseType> _types;
     readonly Dictionary<string, ItemCatalog.BaseType> _byId;
     readonly Dictionary<string, ItemCatalog.BaseType> _byName;
+    readonly Dictionary<int, (ItemCatalog.BaseType Type, int Variant, ItemCatalog.GemType Gem)> _hungryLoopGems = [];
 
-    public VendorRecipes(ItemCatalog catalog, string folder = "data")
+    public VendorRecipes(ItemCatalog catalog, string folder = "data") : this(catalog, folder, null, null) { }
+
+    internal VendorRecipes(ItemCatalog catalog, string folder, UniqueCatalog? uniques, ItemDrops? scarabDrops)
     {
         _catalog = catalog;
         _rolls = new(catalog, folder);
+        _uniques = uniques ?? new UniqueCatalog(catalog, folder);
+        _scarabDrops = scarabDrops ?? new ItemDrops(catalog, _rolls, folder, uniques: _uniques);
+        _scarabRows = Read("Scarabs").SelectMany(r => r.Ints("Items")).ToHashSet();
         _types = [];
         _byId = new(StringComparer.Ordinal);
         _byName = new(StringComparer.Ordinal);
@@ -29,7 +44,12 @@ sealed partial class VendorRecipes
             _types.Add(t);
             _byId.TryAdd(t.Id, t);
             _byName.TryAdd(t.Name, t);
+            if (catalog.Gem(t) is { IsSupport: true } supportGem)
+                for (int v = 0; v < supportGem.Variants.Count; v++)
+                    if (supportGem.Variants[v].ConsumedModRow is int consumedRow)
+                        _hungryLoopGems.TryAdd(consumedRow, (t, v, supportGem));
         }
+        _catalysts = _types.Where(t => t.Stackable && catalog.CurrencyAction(t) == "add_jewellery_quality").ToArray();
         var modTypes = Read("ModType");
         if (modTypes.Count == 0) throw new InvalidOperationException("Vendor pricing data is missing: run scripts/dev/extract-data.ps1 and restart Gateway.");
         var sellTypesByModType = new int[modTypes.Count][];
@@ -61,6 +81,15 @@ sealed partial class VendorRecipes
                 && catalog.Row(map.Int("BaseItemTypesKey")) is { Supported: true } from
                 && catalog.Row(next) is { Supported: true } to)
                 _upgrades.TryAdd(from.Hash, to.Hash);
+        var atlas = new AtlasCatalog(catalog, folder);
+        for (int tier = 1; tier < 16; tier++)
+            if (atlas.KeyOfTier(tier) is uint from && !atlas.IsSpecialKey(from)
+                && atlas.KeyOfTier(tier + 1) is uint to && !atlas.IsSpecialKey(to)
+                && catalog.ByHash(from) is { Supported: true } && catalog.ByHash(to) is { Supported: true })
+            {
+                _upgrades.TryAdd(from, to);
+                _genericMapUpgrades.Add(from);
+            }
         string[] oils = ["Clear", "Sepia", "Amber", "Verdant", "Teal", "Azure", "Indigo", "Violet", "Crimson", "Black", "Opalescent", "Silver", "Golden"];
         foreach (var (a, b) in oils.Zip(oils.Skip(1)))
             if (Exact(a + " Oil") is { } from && Exact(b + " Oil") is { } to) _upgrades.TryAdd(from.Hash, to.Hash);
@@ -70,6 +99,46 @@ sealed partial class VendorRecipes
             { _upgrades[from.Hash] = to.Hash; _upgradeCosts[from.Hash] = 5; }
 
         IReadOnlyList<ClientRow> Read(string name) => ClientTables.TableOrNull(name) ?? (IReadOnlyList<ClientRow>)[];
+    }
+
+    void ScarabRecipes(List<Ingredient> pool, List<Item> rewards, List<string> recipes, Random rng)
+    {
+        var entries = pool.Where(i => i.Left > 0 && _scarabRows.Contains(i.Type.Row)).ToArray();
+        int count = entries.Sum(i => i.Left) / 3;
+        if (count == 0) return;
+
+        int cursor = 0;
+        bool anyConverted = false;
+        for (int group = 0; group < count; group++)
+        {
+            int remaining = 3;
+            int probe = cursor;
+            var excluded = new DropWeights();
+            var taken = new List<(Ingredient Entry, int Used)>(3);
+            while (remaining > 0)
+            {
+                var entry = entries[probe];
+                int used = Math.Min(remaining, entry.Left);
+                excluded.Items[entry.Type.Id] = 0;
+                taken.Add((entry, used));
+                remaining -= used;
+                if (entry.Left == used) probe++;
+            }
+            if (_scarabDrops.Scarab(rng, level: 0, mods: null, factors: excluded) is not { } scarab)
+                break;
+            foreach (var (entry, used) in taken) entry.Left -= used;
+            cursor = probe;
+            anyConverted = true;
+            rewards.Add(scarab.Item);
+            recipes.Add("three scarabs for a different scarab");
+        }
+        if (!anyConverted) return;
+        foreach (var entry in entries.Skip(cursor))
+        {
+            if (entry.Left == 0) continue;
+            rewards.Add(entry.Item with { StackSize = (ushort)entry.Left });
+            entry.Left = 0;
+        }
     }
 
     ItemCatalog.BaseType? Exact(string idOrName) =>
@@ -134,8 +203,10 @@ sealed partial class VendorRecipes
         }
         var rng = random;
         var pool = ordered.Select(i => new Ingredient(i, Type(i.Item))).ToList();
-        if (pool.Any(i => i.Item.Mods.Any(m => (_sellTypes.GetValueOrDefault(m.Hash) ?? []).Any(t => t >= 9 && t != 34))))
-            throw new NotSupportedException("This item's special vendor recipe is not implemented yet. Nothing has been sold.");
+        // An item with a special sell type no table settles takes part in no recipe: it is only sold, at its
+        // ordinary price, by the final pass below (before, the whole sale was refused).
+        var unpriced = pool.Where(i => UnpricedSpecialTypes(i.Item).Count > 0).ToList();
+        pool.RemoveAll(unpriced.Contains);
         var rewards = customRewards ?? new List<Item>();
         var recipes = customRecipes ?? new List<string>();
         var currency = new Dictionary<uint, int>();
@@ -151,9 +222,9 @@ sealed partial class VendorRecipes
             recipes.Add(recipe);
         }
         Ingredient? Find(Func<Ingredient, bool> predicate) => pool.FirstOrDefault(i => i.Left > 0 && predicate(i));
-        bool Spend(string name, int count)
+        bool Spend(string name, int count) => SpendStacks(pool.Where(i => i.Left > 0 && i.Type.Name == name).ToList(), count);
+        bool SpendStacks(List<Ingredient> stacks, int count)
         {
-            var stacks = pool.Where(i => i.Left > 0 && i.Type.Name == name).ToList();
             if (stacks.Sum(i => i.Left) < count) return false;
             foreach (var stack in stacks)
             {
@@ -166,6 +237,32 @@ sealed partial class VendorRecipes
         bool Has(string name, int count = 1) => pool.Where(i => i.Type.Name == name).Sum(i => i.Left) >= count;
         Item Fresh(Ingredient item, ItemCatalog.BaseType? type = null, ItemRarity? rarity = null) =>
             _rolls.Roll(ItemCatalog.Create(type ?? item.Type) with { ItemLevel = item.Item.ItemLevel }, rarity ?? item.Item.Rarity, rng);
+
+        RecipeUniques(pool, rewards, rng, Has, Spend, Use);
+
+        // The Hungry Loop: vendoring the ring returns every consumed support gem at max level (0% quality) and consumes the ring.
+        foreach (var ring in pool.Where(i => i.Left > 0 && i.Item.Rarity == ItemRarity.Unique && i.Item.Identified).ToList())
+        {
+            List<Item>? gems = null;
+            foreach (var mod in ring.Item.Mods)
+            {
+                if (_catalog.Mods.ByHash(mod.Hash) is not { } def
+                    || !def.Stats.Any(stat => stat.Id == Stat.LocalUniqueHungryLoopHasConsumedGem)) continue;
+                if (_hungryLoopGems.TryGetValue(def.Row, out var match))
+                {
+                    gems ??= [];
+                    gems.Add(ItemCatalog.Create(match.Type) with
+                    {
+                        GemVariant = match.Variant,
+                        GemExperience = match.Gem.ExperienceFor(match.Gem.MaxLevel),
+                        Quality = 0,
+                    });
+                }
+            }
+            if (gems is not { Count: > 0 }) continue;
+            Use("The Hungry Loop consumed support gems", ring);
+            rewards.AddRange(gems);
+        }
 
         // Gem transformations must run before currency downgrades or quality recipes.
         foreach (var gem in pool.Where(i => i.Type.Components.Contains("SkillGem")))
@@ -256,7 +353,8 @@ sealed partial class VendorRecipes
                 var mods = source.Item.Mods.Where(m => m.Section == ModSection.Explicit)
                     .Select(m => _catalog.Mods.ByHash(m.Hash)?.Roll(m.Section, rng) ?? m).ToList();
                 mods.InsertRange(0, ItemCatalog.Create(source.Type).Mods);
-                rewards.Add(source.Item with { Mods = mods, Quality = 0, Sockets = [], Links = null, Identified = false, Price = [] });
+                var rerolled = source.Item with { Mods = mods, Quality = 0, Sockets = [], Links = null, Identified = false, Price = [] };
+                rewards.Add(UniqueCatalog.WithUniqueSockets(rerolled, source.Type, _catalog, rng, fixedOnly: true));
                 Use("three identical uniques", used); list.RemoveRange(0, 3);
             }
         }
@@ -309,7 +407,8 @@ sealed partial class VendorRecipes
         }
 
         // Three matching essences or maps. Currency remainders are returned, not silently sold.
-        foreach (var group in pool.Where(i => i.Left > 0 && _upgrades.ContainsKey(i.Item.TypeHash)).GroupBy(i => i.Item.TypeHash))
+        foreach (var group in pool.Where(i => i.Left > 0 && _upgrades.ContainsKey(i.Item.TypeHash)
+            && (i.Item.Rarity != ItemRarity.Unique || !_genericMapUpgrades.Contains(i.Item.TypeHash))).GroupBy(i => i.Item.TypeHash))
         {
             var entries = group.ToList();
             int cost = _upgradeCosts.GetValueOrDefault(group.Key, 3);
@@ -324,6 +423,22 @@ sealed partial class VendorRecipes
             if (entries[0].Type.Stackable)
                 foreach (var i in entries.Where(i => i.Left > 0)) { rewards.Add(i.Item with { StackSize = (ushort)i.Left }); i.Left = 0; }
         }
+
+        if (_catalysts.Length > 1)
+            foreach (var catalyst in _catalysts)
+            {
+                var stacks = pool.Where(i => i.Left > 0 && i.Item.TypeHash == catalyst.Hash).ToList();
+                int exchanges = stacks.Sum(i => i.Left) / 3;
+                if (exchanges == 0) continue;
+                SpendStacks(stacks, exchanges * 3);
+                var outputs = _catalysts.Where(t => t.Hash != catalyst.Hash).ToArray();
+                for (int n = 0; n < exchanges; n++)
+                {
+                    var output = outputs[rng.Next(outputs.Length)];
+                    currency[output.Hash] = currency.GetValueOrDefault(output.Hash) + 1;
+                }
+                recipes.Add("three matching catalysts");
+            }
 
         // Three tattoos of one tribe vendor into one random tattoo of that tribe (tattoos.md, "Vendor"; the weights
         // live in TattooCatalogue.VendorPool because the client tables carry the tribe but not the recipe weights).
@@ -353,6 +468,7 @@ sealed partial class VendorRecipes
             }
         }
 
+        ScarabRecipes(pool, rewards, recipes, rng);
         FlaskRecipes(pool, rewards, recipes, rng, Has, Spend);
 
         // 40 quality must be covered by disjoint item subsets, not floor(total / 40).
@@ -360,15 +476,18 @@ sealed partial class VendorRecipes
         {
             var singles = group.Where(i => i.Item.Rarity == ItemRarity.Normal && i.Item.Quality >= 20 && !LinkedRgb(i.Item)).ToArray();
             foreach (var single in singles) { Money(group.Key!); Use("20 quality", single); }
-            while (QualitySubset(group.Where(i => i.Left > 0).ToList()) is { Count: > 0 } used)
+            var remaining = group.Where(i => i.Left > 0).OrderByDescending(i => i.Item.Quality).ToList();
+            foreach (var used in QualityGroups(remaining))
             { Money(group.Key!); Use("40 total quality", used.ToArray()); }
         }
 
         foreach (var remainder in pool.Where(i => i.Left > 0 && usedCurrency.Contains(i.Item.TypeHash)))
         { rewards.Add(remainder.Item with { StackSize = (ushort)remainder.Left }); remainder.Left = 0; }
 
+        pool.AddRange(unpriced);
         foreach (var i in pool.Where(i => i.Left > 0))
         {
+            foreach (int type in UnpricedSpecialTypes(i.Item).Order()) LogUnpricedOnce(type);
             int amount = i.Left;
             i.Left = 0;
             if (i.Item.Sockets.Count == 6 && i.Item.Links?.Contains((byte)6) == true)
@@ -381,15 +500,17 @@ sealed partial class VendorRecipes
             else if (i.Type.Name is "Portal Scroll" or "Armourer's Scrap" or "Blacksmith's Whetstone" or "Orb of Transmutation" or "Orb of Alteration")
                 Money("Scroll of Wisdom", amount * (i.Type.Name == "Portal Scroll" ? 1 : i.Type.Name == "Armourer's Scrap" ? 2 : 4));
             else if (!i.Item.Identified && i.Item.Rarity != ItemRarity.Normal)
+            {
                 Money("Transmutation Shard", amount * (i.Item.Rarity == ItemRarity.Magic ? 2 : 5));
+            }
             else if (i.Item.Rarity == ItemRarity.Rare && i.Item.Mods.Count(m => m.Section == ModSection.Explicit) is var affixes && affixes is 2 or 6)
                 Money(affixes == 2 ? "Orb of Scouring" : "Orb of Augmentation", amount);
             else
             {
                 var special = i.Item.Mods.SelectMany(m => _sellTypes.GetValueOrDefault(m.Hash) ?? []).Where(t => t >= 9).ToHashSet();
                 if (special.Contains(34)) { Money("Scroll Fragment", amount); continue; }
-                if (special.Count > 0)
-                    throw new NotSupportedException("This item's special vendor recipe is not implemented yet. Nothing has been sold.");
+                // No table settles these types, so the item sells at its ordinary price (ModPrice below)
+                // instead of refusing the whole sale; each type is logged once.
                 var price = ModPrice(i.Item);
                 if (price.Alteration == 0 && price.Alchemy == 0) Money("Scroll Fragment", amount);
                 else { if (price.Alteration > 0) Money("Alteration Shard", price.Alteration * amount); if (price.Alchemy > 0) Money("Alchemy Shard", price.Alchemy * amount); }
@@ -419,23 +540,35 @@ sealed partial class VendorRecipes
         var placements = offered.ToArray();
         if (placements.Select(i => i.Id).Distinct().Count() != placements.Length)
             throw new ArgumentException("Duplicate vendor ingredient id");
+        var returned = new List<Item>();
         foreach (var placement in placements)
         {
             var item = placement.Item;
             var type = Type(item);
             int count = item.StackSize;
+            foreach (int sellType in UnpricedSpecialTypes(item).Order()) LogUnpricedOnce(sellType);
             if (type.Class == "StackableCurrency")
             {
-                int wisdoms = type.Name switch
+                // No client table prices any other currency's basic sale (CurrencyItems carries no price
+                // column), so refuse just this stack -- return it in the offer and log it -- instead of
+                // throwing and refusing the whole trade.
+                int? wisdoms = type.Name switch
                 {
                     "Portal Scroll" => 1, "Armourer's Scrap" => 2,
                     "Blacksmith's Whetstone" or "Orb of Transmutation" or "Orb of Alteration" => 4,
-                    _ => throw new NotSupportedException("This currency's basic sale is not implemented. Nothing has been sold."),
+                    _ => null,
                 };
-                Add("Scroll of Wisdom", (long)wisdoms * count);
+                if (wisdoms is null)
+                {
+                    returned.Add(item);
+                    System.Console.WriteLine($"[gateway] vendor: basic sale refused {type.Name} x{count}: no table price; item returned");
+                }
+                else Add("Scroll of Wisdom", (long)wisdoms.Value * count);
             }
             else if (!item.Identified && item.Rarity != ItemRarity.Normal)
+            {
                 Add("Transmutation Shard", (item.Rarity == ItemRarity.Magic ? 2L : 5L) * count);
+            }
             else
             {
                 var modPrice = ModPrice(item);
@@ -469,7 +602,50 @@ sealed partial class VendorRecipes
                 rewards.Add(ItemCatalog.Create(type) with { StackSize = (ushort)amount });
                 left -= amount;
             }
+        rewards.AddRange(returned);
         return new(rewards, placements.Length == 0 ? [] : ["basic sale"]);
+    }
+
+    void RecipeUniques(List<Ingredient> pool, List<Item> rewards, Random rng, Func<string, int, bool> has,
+        Func<string, int, bool> spend, Action<string, Ingredient[]> use)
+    {
+        var offered = pool.Where(i => i.Item.Rarity == ItemRarity.Unique && !i.Item.Mirrored && Empty(i.Item)).ToArray();
+        if (offered.Length < 2) return;
+        var uniques = _uniques;
+        Ingredient? FindNamed(string name)
+        {
+            if (uniques.Find(name) is not { } definition || definition.Name != name
+                || uniques.NameWord(definition) is not uint word || Exact(definition.BaseTypeId) is not { } type)
+                return null;
+            return offered.FirstOrDefault(i => i.Left > 0 && i.Type.Hash == type.Hash && i.Item.NameWords.Contains(word));
+        }
+
+        bool Award(string name, Ingredient[] materials)
+        {
+            if (uniques.Find(name) is not { } definition || definition.Name != name) return false;
+            byte itemLevel = materials.Min(i => i.Item.ItemLevel);
+            if (uniques.Create(definition with { ItemLevel = itemLevel }, rng) is not { } reward) return false;
+            var influence = materials[0].Item.Influences;
+            if (influence is ItemInfluence.Shaper or ItemInfluence.Elder
+                && materials.All(i => i.Item.Influences == influence))
+                reward = reward with { Influences = influence };
+            rewards.Add(reward);
+            use(name, materials);
+            return true;
+        }
+
+        var rings = offered.Where(i => i.Type.Class == "Ring").Take(60).ToArray();
+        if (rings.Length == 60) Award("Loreweave", rings);
+
+        while (has("Orb of Fusing", 1)
+            && FindNamed("Soul Taker") is { } axe && FindNamed("Heartbreaker") is { } dagger
+            && Award("Kingmaker", [axe, dagger]))
+            spend("Orb of Fusing", 1);
+
+        while (FindNamed("Berek's Grip") is { } grip && FindNamed("Berek's Pass") is { } pass
+            && FindNamed("Berek's Respite") is { } respite && Award("The Taming", [grip, pass, respite]))
+        {
+        }
     }
 
     static bool Empty(Item i) => i.Sockets.All(s => s.Gem is null);
@@ -479,6 +655,52 @@ sealed partial class VendorRecipes
     static string? QualityCurrency(Ingredient i) => i.Type.Components.Contains("SkillGem") ? "Gemcutter's Prism"
         : Weapon(i.Type) ? "Blacksmith's Whetstone" : Armour(i.Type) ? "Armourer's Scrap"
         : i.Type.Class.Contains("Flask") ? "Glassblower's Bauble" : null;
+
+    static IEnumerable<List<Ingredient>> QualityGroups(List<Ingredient> entries)
+    {
+        int total = entries.Sum(i => i.Item.Quality);
+        var groups = new List<List<Ingredient>>();
+        // For small offers, try to reach the theoretical maximum by choosing groups together. Bound the search;
+        // larger offers and unsolved partitions have a deterministic least-overfill fallback.
+        int budget = 32768;
+        if (entries.Count <= 16 && total >= 80 && Partition((1 << entries.Count) - 1, total, total / 40))
+            return groups;
+        groups.Clear();
+        while (QualitySubset(entries) is { Count: > 0 } group)
+        {
+            groups.Add(group);
+            foreach (var entry in group) entries.Remove(entry);
+        }
+        return groups;
+
+        bool Partition(int available, int quality, int needed)
+        {
+            if (needed == 0) return true;
+            if (quality < 40 * needed || budget <= 0) return false;
+            return Choose(0, 0, 0);
+
+            bool Choose(int next, int mask, int sum)
+            {
+                if (budget-- <= 0) return false;
+                if (sum >= 40)
+                {
+                    if (!Partition(available ^ mask, quality - sum, needed - 1)) return false;
+                    groups.Add(entries.Where((_, index) => (mask & (1 << index)) != 0).ToList());
+                    return true;
+                }
+                int previous = -1;
+                for (int i = next; i < entries.Count && budget > 0; i++)
+                {
+                    int value = entries[i].Item.Quality;
+                    if ((available & (1 << i)) == 0 || value == previous) continue;
+                    previous = value;
+                    if (sum + value <= quality - (needed - 1) * 40 && Choose(i + 1, mask | (1 << i), sum + value))
+                        return true;
+                }
+                return false;
+            }
+        }
+    }
 
     static List<Ingredient>? QualitySubset(List<Ingredient> entries)
     {
@@ -506,32 +728,57 @@ sealed partial class VendorRecipes
 
     void RareSets(List<Ingredient> pool, Action<string, int> money, Action<string, Ingredient[]> use)
     {
+        bool Quality(Ingredient i) => i.Type.Class is "Ring" or "Amulet" or "Belt" || i.Item.Quality >= 20;
+        var rares = pool.Where(i => i.Left > 0 && i.Item.Rarity == ItemRarity.Rare && Empty(i.Item))
+            .OrderBy(i => i.Item.ItemLevel).ToList();
+        var influences = Enum.GetValues<ItemInfluence>().Where(influence => influence != ItemInfluence.None);
+        foreach (bool unidentified in new[] { true, false })
+            foreach (var influence in influences)
+                while (TakeRareSet(rares.Where(i => i.Left > 0 && i.Item.Influences == influence
+                    && (!unidentified || !i.Item.Identified)).ToList()) is { } influencedSet)
+                {
+                    money("Exalted Shard", unidentified ? 4 : 2);
+                    use("full influenced rare set", influencedSet);
+                }
+
         foreach (int mode in new[] { 3, 1, 2, 0 })
             foreach (int floor in new[] { 75, 60, 1 })
-                while (true)
+                while (TakeRareSet(rares.Where(i => i.Left > 0 && i.Item.ItemLevel >= floor
+                    && ((mode & 1) == 0 || !i.Item.Identified) && ((mode & 2) == 0 || Quality(i))).ToList()) is { } set)
                 {
-                    bool Quality(Ingredient i) => i.Type.Class is "Ring" or "Amulet" or "Belt" || i.Item.Quality >= 20;
-                    var eligible = pool.Where(i => i.Left > 0 && i.Item.Rarity == ItemRarity.Rare && Empty(i.Item) && i.Item.ItemLevel >= floor
-                        && ((mode & 1) == 0 || !i.Item.Identified) && ((mode & 2) == 0 || Quality(i))).OrderBy(i => i.Item.ItemLevel).ToList();
-                    var set = new List<Ingredient>();
-                    foreach (string slot in new[] { "Helmet", "Body Armour", "Gloves", "Boots", "Belt", "Amulet", "Ring", "Ring" })
-                        if (eligible.FirstOrDefault(i => i.Type.Class == slot && !set.Contains(i)) is { } item) set.Add(item);
-                    if (set.Count != 8) break;
-                    if (eligible.FirstOrDefault(i => Weapon(i.Type) && TwoHanded(i.Type)) is { } two) set.Add(two);
-                    else
-                    {
-                        var weapons = eligible.Where(i => Weapon(i.Type) && !TwoHanded(i.Type)).ToList();
-                        if (weapons.Count == 0) break;
-                        set.Add(weapons[0]);
-                        var offhand = eligible.FirstOrDefault(i => i.Type.Class == "Shield") ?? weapons.Skip(1).FirstOrDefault();
-                        if (offhand is null) break;
-                        set.Add(offhand);
-                    }
                     int level = set.Min(i => i.Item.ItemLevel);
                     money(level >= 75 ? "Regal Orb" : level >= 60 ? "Chaos Orb" : "Orb of Chance",
                         1 + (set.All(i => !i.Item.Identified) ? 1 : 0) + (set.All(Quality) ? 1 : 0));
-                    use("full rare set", set.ToArray());
+                    use("full rare set", set);
                 }
+    }
+
+    // The sell types >= 9 (other than 34) no table settles, for one item. These sell at the item's
+    // ordinary price (ModPrice) instead of refusing the whole sale; each type is logged once per gateway process.
+    HashSet<int> UnpricedSpecialTypes(Item item) => item.Mods
+        .SelectMany(m => _sellTypes.GetValueOrDefault(m.Hash) ?? [])
+        .Where(t => t >= 9 && t != 34).ToHashSet();
+
+    void LogUnpricedOnce(int type)
+    {
+        // Quotes run on several players' connections at once; the set is shared by the one vendor table.
+        lock (_loggedUnpricedTypes)
+            if (!_loggedUnpricedTypes.Add(type)) return;
+        System.Console.WriteLine($"[gateway] vendor: special sell type {type} has no table price; the item sells without a special reward");
+    }
+
+    static Ingredient[]? TakeRareSet(List<Ingredient> eligible)
+    {
+        var set = new List<Ingredient>();
+        foreach (string slot in new[] { "Helmet", "Body Armour", "Gloves", "Boots", "Belt", "Amulet", "Ring", "Ring" })
+            if (eligible.FirstOrDefault(i => i.Type.Class == slot && !set.Contains(i)) is { } item) set.Add(item);
+        if (set.Count != 8) return null;
+        if (eligible.FirstOrDefault(i => Weapon(i.Type) && TwoHanded(i.Type)) is { } two)
+            return [.. set, two];
+        var weapons = eligible.Where(i => Weapon(i.Type) && !TwoHanded(i.Type)).Take(2).ToList();
+        if (weapons.Count == 0) return null;
+        var offhand = eligible.FirstOrDefault(i => i.Type.Class == "Shield") ?? weapons.Skip(1).FirstOrDefault();
+        return offhand is not null ? [.. set, weapons[0], offhand] : null;
     }
 
     public (int Alteration, int Alchemy) ModPrice(Item item)

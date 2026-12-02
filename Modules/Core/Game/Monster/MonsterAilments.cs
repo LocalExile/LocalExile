@@ -6,6 +6,13 @@ using Kind = MonsterElementalAilments.Kind;
 // inflicted by every outgoing hit, shock as increased damage taken, chill and freeze in the monster AI, and their buffs.
 public static partial class Game
 {
+    static int UnappliedAilmentDurationPct(Player? player, string recentEvent, Func<uint, int> get)
+    {
+        int bonus = get(Stat.BaseAllAilmentDurationPlusPctIfYouHaveNotAppliedThatAilmentRecently);
+        return bonus != 0 && player is not null && !player.RecentEvents.Happened(recentEvent, AreaTime(player))
+            ? bonus : 0;
+    }
+
     static void ApplyRetaliationAilmentDuration(Dictionary<uint, int> stats)
     {
         uint duration = Stat.BaseAllAilmentDurationPlusPct;
@@ -35,18 +42,43 @@ public static partial class Game
         bool chaos, bool overTime) => MonsterDamageTaken(m, spell, now, elemental, hit, chaos, 0, overTime);
 
     static double MonsterDamageTaken(SpawnedMonster m, bool spell, double now, bool elemental, bool hit,
-        bool chaos, double increasedPct, bool overTime = false) =>
+        bool chaos, double increasedPct, bool overTime = false, int? maimTaken = null, int? mineAuraTaken = null) =>
         m.Effects.DamageTaken(spell, increasedPct + m.Ailments.Magnitude(Kind.Shock, now) + m.Ailments.ChillDamageTakenPct(now)
             + m.TakenFromPlayer.All + (elemental ? m.TakenFromPlayer.Elemental + m.Effects[Stat.ElementalDamageTakenPlusPct] : 0)
             + (overTime ? m.Effects[Stat.DegenEffectPlusPct] : 0) + (hit ? HitDebuffTaken(m, spell, now) : 0)
+            + GlacialCageTakenPct(m, now) + MistyReflectionDamageTaken(m, now) + (mineAuraTaken ?? StormblastDamageTaken(m, now))
+            + (overTime ? maimTaken ?? (MaimDotTaken.TryGetValue(m, out var maim) ? maim.Strongest(now) : 0) : 0)
             + m.SpiderWebs.Taken(now)
-            + (chaos ? WitheredTaken(m, now) : 0)
+            + (chaos ? WitheredTaken(m, now) + HinderChaosDamageTakenPct(m, now) : 0)
             + m.Ignites.DamageTaken(now)
             + PerAilmentTypeTakenPct(m, now)
-            + (m.HasCurses ? m.Curses.DamageTaken(now) : 0)
+            + (m.HasCurses ? m.Curses.DamageTaken(now)
+                + m.Curses.DelayedStat(Stat.EnemiesPacifiedByYouTakePlusPctDamage, now) + MaledictionPct(m, now) : 0)
             + BrandMonsterTakenPctLocked(m)
+            + SurveillanceTakenPct(m) + BannerDamageTaken(m)
             + (m.Life * 2L <= m.MaxLife ? m.Curses[Stat.DamageTakenPlusPctOnLowLife] : 0))
-        * MonsterToughnessFactor(m.Effects);
+        * MonsterToughnessFactor(m.Effects) * (hit ? EnemyFortificationHitFactor(m, now) : 1);
+
+    static MonsterElementalAilments.ShockRules MonsterShockRules(Func<uint, int> get) =>
+        new(get(Stat.RaiderShockMaximumEffectOverridePct), get(Stat.RaiderShocksYouApplyCanStackUpTo50Times) != 0 ? 50 : 0);
+
+    static MonsterElementalAilments.HitRules MonsterHitAilmentRules(Func<uint, int> get)
+    {
+        bool buildup = get(Stat.HoarfrostOnNonFreezingFreezingHit) != 0;
+        return new(MonsterShockRules(get), new(buildup ? 20 : 0, buildup ? 10 : 0,
+            get(Stat.EnemiesChillAsUnfrozen) != 0 ? 30 : 0));
+    }
+
+    static int MaledictionPct(SpawnedMonster monster, double now) =>
+        monster.HasCurses && monster.Curses.Malediction(now) ? 10 : 0;
+
+    static double SurveillanceTakenPct(SpawnedMonster monster)
+    {
+        if (!monster.HasSourceValues) return 0;
+        double total = 0;
+        foreach (var (_, value) in monster.SourceValues(SurveillanceDamageTaken)) total += value;
+        return total;
+    }
 
     /// <summary>Yoke of Suffering: "Enemies take X% increased Damage for each type of Ailment you have inflicted on them".
     /// Each wearer keeps their own value on the monster (SpawnedMonster.SetSourceValue, EnemyDebuffsTick); the enemy
@@ -93,21 +125,157 @@ public static partial class Game
     {
         int count = 0;
         for (var type = AilmentType.Ignite; type <= AilmentType.Poison; type++)
-            if (m.SourceMarked(source, InflictedKeys[(int)type], now) && AilmentOn(m, type, now)) count++;
+            if (AilmentInflictedBy(m, source, type, now)) count++;
         return count;
     }
+
+    static bool AilmentInflictedBy(SpawnedMonster monster, uint source, AilmentType type, double now) =>
+        monster.SourceMarked(source, InflictedKeys[(int)type], now) && AilmentOn(monster, type, now);
 
     /// <summary>Records that this player (their hit, or their own totem's, trap's or mine's) inflicted an ailment of
     /// <paramref name="type"/> on a monster lasting until <paramref name="until"/>. A minion's ailments are not its
     /// owner's. Under the Monsters lock.</summary>
+    const string PoisonedChaosResistance = "poisoned_chaos_resistance";
+
     public static void InflictedLocked(Player player, SpawnedMonster m, AilmentType type, double until) =>
+        InflictedLocked(player, m, type, until, countAsInflicted: true);
+
+    internal static void InflictedLocked(Player player, SpawnedMonster m, AilmentType type, double until, bool countAsInflicted)
+    {
         m.MarkSource(player.Id, InflictedKeys[(int)type], until);
+        if (countAsInflicted) GainHeraldHivePressureLocked(player);
+        if (type == AilmentType.Poison)
+            m.SetSourceValue(player.Id, PoisonedChaosResistance, PlayerStat(player, Stat.EnemiesPoisonedByYouChaosResistancePlusPct));
+    }
+
+    static int PoisonedChaosResistancePct(SpawnedMonster target, double now)
+    {
+        if (!target.HasSourceValues || target.Poisons.Stacks(now) == 0) return 0;
+        int weakestResistance = 0;
+        foreach (var (source, value) in target.SourceValues(PoisonedChaosResistance))
+            if (target.SourceMarked(source, InflictedKeys[(int)AilmentType.Poison], now))
+                weakestResistance = Math.Min(weakestResistance, value);
+        return weakestResistance;
+    }
 
     /// <summary><see cref="InflictedLocked(Player, SpawnedMonster, AilmentType, double)"/> for a chill, freeze or
     /// shock the player's hit or effect put on it (null: none).</summary>
-    public static void InflictedLocked(Player player, SpawnedMonster m, MonsterElementalAilments.Effect? effect)
+    public static void InflictedLocked(Player player, SpawnedMonster m, MonsterElementalAilments.Effect? effect) =>
+        InflictedLocked(player, m, effect, countAsInflicted: true);
+
+    internal static void InflictedLocked(Player player, SpawnedMonster m, MonsterElementalAilments.Effect? effect, bool countAsInflicted)
     {
-        if (effect is not null) InflictedLocked(player, m, TypeOf(effect.Kind), effect.Until);
+        if (effect is null) return;
+        InflictedLocked(player, m, TypeOf(effect.Kind), effect.Until, countAsInflicted);
+        if (effect.Kind == Kind.Chill)
+        {
+            player.RecentEvents.Record(StatConditions.ChilledEnemy, effect.From);
+            RecordGlacialCageChill(player, m, effect.From, effect.Until);
+        }
+    }
+
+    sealed class GlacialCageChill(double from, int perSecond)
+    {
+        double earned, since = from;
+        public int PerSecond = perSecond;
+        public double DirectUntil = from;
+        public readonly Dictionary<ulong, double> Auras = [];
+
+        public double Taken(double now)
+        {
+            double until = DirectUntil;
+            foreach (double end in Auras.Values) until = Math.Max(until, end);
+            return Math.Min(10, earned + Math.Max(0, Math.Min(now, until) - since) * PerSecond);
+        }
+
+        public void Settle(double now)
+        {
+            if (now <= since) return;
+            earned = Taken(now);
+            since = now;
+            List<ulong>? expired = null;
+            foreach (var (aura, until) in Auras)
+                if (until <= now) (expired ??= []).Add(aura);
+            if (expired is not null)
+                foreach (ulong aura in expired) Auras.Remove(aura);
+        }
+    }
+
+    static readonly RuleTable<SpawnedMonster, Dictionary<uint, GlacialCageChill>> GlacialCageChills = new();
+
+    static void RecordGlacialCageChill(Player player, SpawnedMonster monster, double from, double until)
+    {
+        int perSecond = PlayerStat(player, Stat.PermanentDamagePlusPctPerSecondOfChill);
+        if (perSecond <= 0 || until <= from) return;
+        var state = GlacialCageChillFor(monster, player.Id, from, perSecond);
+        state.DirectUntil = Math.Max(state.DirectUntil, until);
+    }
+
+    static GlacialCageChill GlacialCageChillFor(SpawnedMonster monster, uint owner, double now, int perSecond)
+    {
+        var sources = GlacialCageChills.GetOrCreateValue(monster);
+        if (!sources.TryGetValue(owner, out var state)) sources.Add(owner, state = new(now, perSecond));
+        state.Settle(now);
+        state.PerSecond = perSecond;
+        return state;
+    }
+
+    static void RecordGlacialCageAuraChill(SpawnedMonster monster, uint owner, ulong aura, double now, double until,
+        int perSecond)
+    {
+        if (perSecond > 0 && until > now)
+            GlacialCageChillFor(monster, owner, now, perSecond).Auras[aura] = until;
+        else EndGlacialCageAuraChill(monster, owner, aura, now);
+    }
+
+    static void EndGlacialCageAuraChill(SpawnedMonster monster, uint owner, ulong aura, double now)
+    {
+        if (!GlacialCageChills.TryGetValue(monster, out var sources) || !sources.TryGetValue(owner, out var state)
+            || !state.Auras.ContainsKey(aura)) return;
+        state.Settle(now);
+        state.Auras.Remove(aura);
+    }
+
+    static int GlacialCageTakenPct(SpawnedMonster monster, double now)
+    {
+        if (!double.IsFinite(now) || !GlacialCageChills.TryGetValue(monster, out var sources)) return 0;
+        double strongest = 0;
+        foreach (var source in sources.Values) strongest = Math.Max(strongest, source.Taken(now));
+        return (int)Math.Floor(strongest + 1e-9);
+    }
+
+    static void RetimeGlacialCageChills(SpawnedMonster monster, double now, double previousRate, double newRate)
+    {
+        if (!GlacialCageChills.TryGetValue(monster, out var sources)) return;
+        foreach (var state in sources.Values)
+        {
+            state.Settle(now);
+            state.DirectUntil = RecipientEffectTime.RetimedDeadline(state.DirectUntil, now, previousRate, newRate);
+            foreach (ulong aura in state.Auras.Keys.ToArray())
+                state.Auras[aura] = RecipientEffectTime.RetimedDeadline(state.Auras[aura], now, previousRate, newRate);
+        }
+    }
+
+    static void EndGlacialCageChills(SpawnedMonster monster, double now)
+    {
+        if (!GlacialCageChills.TryGetValue(monster, out var sources)) return;
+        foreach (var state in sources.Values)
+        {
+            state.Settle(now);
+            state.DirectUntil = now;
+            state.Auras.Clear();
+        }
+    }
+
+    static void RefreshGlacialCageChills(SpawnedMonster monster, double now)
+    {
+        if (!GlacialCageChills.TryGetValue(monster, out var sources)) return;
+        foreach (var (source, state) in sources)
+            if (state.DirectUntil > now)
+            {
+                state.Settle(now);
+                state.DirectUntil = monster.Ailments.AppliedUntil(Kind.Chill, source, now);
+            }
     }
 
     /// <summary>A proliferated ailment is its inflicters' too: the source monster's marks of the type pass to the
@@ -139,7 +307,8 @@ public static partial class Game
                 }
         }
         if (Get(Stat.EnemyShockOnKill) != 0)
-            InflictedLocked(player, m, m.Ailments.ShockOnKill(now, Get, name => m.Effects[name], AilmentArea(Get, _ => 0, spell: false)));
+            InflictedLocked(player, m, m.Ailments.ShockOnKill(now, Get, name => m.Effects[name],
+                AilmentArea(Get, _ => 0, spell: false), MonsterShockRules(Get)));
     }
 
     /// <summary>The chills and shocks without damage (MonsterElementalAilments.WithoutDamage) a monster hit that lands on
@@ -166,16 +335,37 @@ public static partial class Game
             m.IntimidatedUntil = double.PositiveInfinity;
             m.PresentationChanged?.Invoke();
         }
-        AlternateAilmentsOnBlockLocked(m, playerStats, now);
+        AlternateAilmentsOnBlockLocked(player, m, playerStats, now);
         if (RandomRolls.Chance(playerStats(Stat.ChillAttackersFor4SecondsOnBlockPctChance), 100, random))
             InflictedLocked(player, m, m.Ailments.WithoutDamage(Kind.Chill, 4, now, playerStats, Target, area));
         if (RandomRolls.Chance(playerStats(Stat.ShockAttackersFor4SecondsOnBlockPctChance), 100, random))
-            InflictedLocked(player, m, m.Ailments.WithoutDamage(Kind.Shock, 4, now, playerStats, Target, area));
+        {
+            bool unshocked = IsUnshockedLivingEnemy(m, now);
+            if (m.Ailments.WithoutDamage(Kind.Shock, 4, now, playerStats, Target, area,
+                stated: null, rules: MonsterShockRules(playerStats)) is { } shock)
+            {
+                InflictedLocked(player, m, shock);
+                player.ProjectileRuntime?.GalvanicOnShock(m, now);
+                if (unshocked) player.RecentEvents.RecordAmount(ShockedUnshockedEnemy, now);
+            }
+        }
     }
+
+    static bool IsUnshockedLivingEnemy(SpawnedMonster monster, double now) =>
+        monster is { Hostile: true, Dead: false, Life: > 0 } && monster.Ailments.Magnitude(Kind.Shock, now) <= 0;
 
     /// <summary>The area of effect modifier a hit's shock spreads by (SkillArea.Modifier): the player's panel total
     /// skill_area_of_effect_+% (which holds the player's base form, so that is left out, as AreaPlayerStats does) and the
     /// skill's own stats.</summary>
+    static uint AilmentThresholdOf(SpawnedMonster monster)
+    {
+        double scale = MonsterAilmentThresholdScaling;
+        long threshold = scale > 0 && monster.Variety is { } variety
+            ? Math.Max(1L, (long)Math.Round(Monsters.AilmentThreshold(variety, monster.Level, monster.MaxLife) * scale))
+            : monster.MaxLife;
+        return (uint)Math.Min(uint.MaxValue, threshold);
+    }
+
     static double AilmentArea(Func<uint, int> player, Func<uint, int> skill, bool spell) =>
         SkillArea.Modifier(name => (name == SkillArea.BaseIncreased ? 0 : player(name)) + skill(name), spell);
 
@@ -202,7 +392,15 @@ public static partial class Game
                 var reaching = reached ? sources!.Where(s => s.Ailment.Kind == kind && !ReferenceEquals(s.M, m)
                     && Dist(s.At, at) <= s.Ailment.Spread).ToList() : [];
                 var chosen = reaching.Count == 0 ? default : reaching.MaxBy(s => (s.Ailment.Magnitude, s.Ailment.Until));
-                m.Ailments.Proliferated(kind, chosen.M is null ? null : chosen.Ailment, name => m.Effects[name]);
+                // A weaker Bonechill can still increase cold damage taken under a stronger ordinary chill.
+                MonsterElementalAilments.Effect? coldTaken = chosen.Ailment is { ColdTaken: true } marked ? marked : null;
+                if (kind == Kind.Chill && coldTaken is null)
+                    foreach (var (_, _, ailment) in reaching)
+                        if (ailment.ColdTaken && (coldTaken is null
+                            || (ailment.Magnitude, ailment.Until).CompareTo((coldTaken.Magnitude, coldTaken.Until)) > 0))
+                            coldTaken = ailment;
+                m.Ailments.Proliferated(kind, chosen.M is null ? null : chosen.Ailment, name => m.Effects[name],
+                    coldTaken);
                 if (chosen.M is not null) ProliferatedMarksLocked(chosen.M, m, TypeOf(kind), chosen.Ailment.Until);
             }
         }
@@ -212,10 +410,10 @@ public static partial class Game
     /// spreading ignite's own radius (cells) of the monster it is on, a corpse included, burns with the strongest that
     /// reaches it (MonsterIgnites.Proliferated). A monster that starts burning from it gets the ignited buff. Under the
     /// Monsters lock.</summary>
-    static void ProliferateIgnitesLocked(Player player, double now, List<(byte[] Packet, string Log)> packets)
+    static void ProliferateIgnitesLocked(Player player, double now)
     {
         if (!MonsterIgnites.AnySpreadAdded && !player.Area.HasProliferatedIgnites) return;
-        List<(uint Id, SpawnedMonster M, (int X, int Y) At, double Dps, double Until, int Radius)>? sources = null;
+        List<(uint Id, (int X, int Y) At, MonsterIgnites.SpreadingIgnite Ignite)>? sources = null;
         foreach (var (id, m) in player.Area.Monsters)
         {
             if (!m.Ignites.MaySpread) continue;
@@ -225,33 +423,33 @@ public static partial class Game
                 m.Ignites.RetireCorpse();
                 continue;
             }
-            foreach (var (dps, until, radius) in m.Ignites.Spreads(now))
-                (sources ??= []).Add((id, m, m.Walk.Position(now), dps, until, radius));
+            foreach (var ignite in m.Ignites.SpreadingIgnites(now))
+                (sources ??= []).Add((id, m.Walk.Position(now), ignite));
         }
         if (sources is null && !player.Area.HasProliferatedIgnites) return;
         player.Area.HasProliferatedIgnites = sources is not null;
         foreach (var (id, m) in player.Area.Monsters)
         {
             if (sources is null && m.Ignites.Idle) continue;
-            (double Dps, double Until)? best = null;
+            MonsterIgnites.SpreadingIgnite? best = null;
             uint from = 0;
-            SpawnedMonster? fromMonster = null;
             var e = m.Mods.Effects;
             if (sources is not null && !m.Dead && m.Life > 0 && m.Hostile && !m.Invulnerable
                 && e[Stat.ImmuneToIgnite] == 0 && e[Stat.CannotBeIgnited] == 0)
             {
                 var at = m.Walk.Position(now);
                 foreach (var s in sources)
-                    if (!ReferenceEquals(s.M, m) && Dist(s.At, at) <= s.Radius
-                        && (best is not { } b || (s.Dps, s.Until).CompareTo((b.Dps, b.Until)) > 0))
-                        (best, from, fromMonster) = ((s.Dps, s.Until), s.Id, s.M);
+                    if (s.Id != id && Dist(s.At, at) <= s.Ignite.Radius && (best is not { } b
+                        || (s.Ignite.DamagePerSecond, s.Ignite.Until).CompareTo((b.DamagePerSecond, b.Until)) > 0))
+                        (best, from) = (s.Ignite, s.Id);
             }
             bool showing = m.Ignites.Buff is not null;
-            bool started = m.Ignites.Proliferated(best, now);
-            if (fromMonster is not null && best is { } spread) ProliferatedMarksLocked(fromMonster, m, AilmentType.Ignite, spread.Until);
+            bool started = m.Ignites.ApplySpread(best, now);
+            if (best is { Owner: { } owner } spread)
+                m.MarkSource(owner.Id, InflictedKeys[(int)AilmentType.Ignite], spread.Until);
             if (!started || showing) continue;
             player.Area.ActiveIgniteMonsters.Add(id);
-            string log = $"monster 0x{id:x} ({m.Label}) ignited by proliferation from 0x{from:x}: {best!.Value.Dps:0.#}/s for {best.Value.Until - now:0.##} s";
+            string log = $"monster 0x{id:x} ({m.Label}) ignited by proliferation from 0x{from:x}: {best!.Value.DamagePerSecond:0.#}/s for {best.Value.Until - now:0.##} s";
             Console.WriteLine($"[gateway] {log}");
             // Not showing yet, so this is the add alone (no old instance to take off).
             ShowDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, now);
@@ -262,32 +460,43 @@ public static partial class Game
     /// Freeze stops actions, while Unstoppable floors the final factor at the base value without discarding haste.</summary>
     public static double MonsterActionFactor(SpawnedMonster m, double now) => MonsterActionFactor(m, now, freeze: true);
 
-    static double MonsterActionFactor(SpawnedMonster m, double now, bool freeze) =>
-        Math.Max(m.Effects[Stat.ActionSpeedCannotBeReducedBelowBase] > 0 || m.ReceivedActionFloor ? 1 : 0,
-            freeze && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0 ? 0
-                : (1 - (m.Effects[Stat.ActionSpeedMinusPct] + m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now)) / 100.0)
-                    * (now < m.ReceivedActionUntil ? m.ReceivedActionFactor : 1));
+    static double MonsterActionFactor(SpawnedMonster m, double now, bool freeze)
+    {
+        if (freeze && MonsterPetrifiedByStatue(m, now)) return 0;
+        double factor = freeze && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0 ? 0
+            : (1 - (m.Effects[Stat.ActionSpeedMinusPct] + PetrificationStatueGazeSlowPct(m, now)
+                + GlimpseOfEternityActionSlowPct(m, now)
+                + m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now)) / 100.0)
+                * (now < m.ReceivedActionUntil ? m.ReceivedActionFactor : 1);
+        if (m.Effects[Stat.ActionSpeedIsAtMost90Pct] > 0) factor = Math.Min(factor, 0.9);
+        return Math.Max(m.Effects[Stat.ActionSpeedCannotBeReducedBelowBase] > 0 || m.ReceivedActionFloor ? 1 : 0, factor);
+    }
 
     /// <summary>Maim's relative walk factor and the movement_velocity_+% the client should hold. Maim adds -30 into the
     /// monster's existing increased/reduced movement bucket; it never overwrites the speed roll or another modifier.</summary>
-    public static (double Factor, int Pct) MaimedMovementFactor(SpawnedMonster m, double now)
+    public static (double Factor, int Pct) MaimedMovementFactor(SpawnedMonster m, double now) => MaimedMovementFactor(m, now, 0);
+
+    static (double Factor, int Pct) MaimedMovementFactor(SpawnedMonster m, double now, int groundHinder)
     {
-        int basePct = m.Effects.MovementPct;
-        int maimPct = now < m.MaimedUntil ? -30 : 0;
+        int onslaught = m.TemporaryStats.ContainsKey(EnemyOnslaughtKey) ? EnemyOnslaughtSpeed : 0;
+        int basePct = m.Effects.MovementPct - onslaught;
+        int maimPct = EnemyMaimed(m, now) ? -30 : 0;
         // The totem notable's local stat specifies 25%. The common 30% Hinder can expire independently.
         int timedHinder = Math.Max(m.HinderedUntil > now ? 30 : 0, m.TotemHinderedUntil > now ? 25 : 0);
-        int hinderPct = Math.Max(SpiderHinder(m, now), timedHinder);
+        int hinderPct = Math.Max(Math.Max(groundHinder, Math.Max(SpiderHinder(m, now), timedHinder)),
+            Math.Max(WitherHinder(m, now), BlightHinder(m, now).Slow));
         int lowLife = MonsterOnLowLife(m) ? m.Effects[Stat.MovementVelocityPlusPctWhenOnLowLife] : 0;
-        int totalPct = basePct + maimPct - hinderPct + lowLife;
+        int shockMove = m.Ailments.ShockSpeedModifiers(now).Movement;
+        int totalPct = basePct + onslaught + maimPct - hinderPct + lowLife + shockMove;
         bool debilitated = now < m.DebilitatedUntil;
         if (debilitated) totalPct = ActorScale.Saturate((100L + totalPct) * (100 + DebilitateMovementPct) / 100 - 100);
-        if ((maimPct != 0 || hinderPct != 0 || lowLife != 0 || debilitated)
+        if ((maimPct != 0 || hinderPct != 0 || lowLife != 0 || shockMove != 0 || debilitated)
             && m.Effects[Stat.MovementSpeedCannotBeReducedBelowBase] > 0)
             totalPct = Math.Max(0, totalPct);
         double Movement(double pct) => m.Variety is { } variety
             ? MonsterSpeedRoll.Factor(m.SpeedRoll) * Math.Max(1, variety.MovementSpeed * (100 + pct) / 100.0)
             : Math.Max(.01, 1 + pct / 100.0);
-        double before = Movement(basePct);
+        double before = Movement(m.Mods.Effects.MovementPct);
         double after = Movement(totalPct);
         return (after / before, totalPct);
     }
@@ -309,19 +518,19 @@ public static partial class Game
         bool critical, int criticalMultiplier, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
         double now, Random random, List<MonsterElementalAilments.Effect>? reflected = null,
         MonsterPoisons.Settings poison = default, ushort sourceSkill = 0, BlindHitInput blind = default, (int X, int Y)? hitOrigin = null,
-        bool playerHit = true, int attackerSize = LivingCollision.PlayerSize, bool attackerHasReversedStat = true) =>
+        bool playerHit = true, int attackerSize = LivingCollision.PlayerSize, bool attackerHasReversedStat = true, SkillPoisonStats poisonSkill = default) =>
         AilmentsOnHitLocked(player, targetId, m, mitigated, spell, critical, criticalMultiplier, playerStats, skill,
             now, random, default(AttackAilmentGains), reflected, poison, sourceSkill, blind, hitOrigin, playerHit,
-            attackerSize, attackerHasReversedStat);
+            attackerSize, attackerHasReversedStat, poisonSkill);
 
     public static void AilmentsOnHitLocked(Player player, uint targetId, SpawnedMonster m, DamagePacket mitigated, bool spell,
         bool critical, int criticalMultiplier, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
         double now, Random random, AttackAilmentGains attackGains, List<MonsterElementalAilments.Effect>? reflected = null,
         MonsterPoisons.Settings poison = default, ushort sourceSkill = 0, BlindHitInput blind = default, (int X, int Y)? hitOrigin = null,
-        bool playerHit = true, int attackerSize = LivingCollision.PlayerSize, bool attackerHasReversedStat = true) =>
+        bool playerHit = true, int attackerSize = LivingCollision.PlayerSize, bool attackerHasReversedStat = true, SkillPoisonStats poisonSkill = default) =>
         AilmentsOnHitLocked(player, targetId, m, mitigated, spell, critical, criticalMultiplier, playerStats, skill,
             now, random, attackGains, false, 0, reflected, poison, sourceSkill, blind, hitOrigin, playerHit,
-            attackerSize, attackerHasReversedStat);
+            attackerSize, attackerHasReversedStat, poisonSkill: poisonSkill);
 
     static void AilmentsOnHitLocked(Player player, uint targetId, SpawnedMonster m, DamagePacket mitigated, bool spell,
         bool critical, int criticalMultiplier, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
@@ -329,21 +538,35 @@ public static partial class Game
         List<MonsterElementalAilments.Effect>? reflected = null, MonsterPoisons.Settings poison = default,
         ushort sourceSkill = 0, BlindHitInput blind = default, (int X, int Y)? hitOrigin = null,
         bool playerHit = true, int attackerSize = LivingCollision.PlayerSize, bool attackerHasReversedStat = true,
-        bool? ownHit = null) =>
+        SkillPoisonStats poisonSkill = default, bool? ownHit = null, bool playerAilmentOwned = true, DecayContact decay = default) =>
         AilmentsOnHitLocked(player, targetId, m, mitigated, spell, critical, criticalMultiplier, playerStats, skill,
             now, random, attackGains, false, 0, reflected, poison, sourceSkill, blind, hitOrigin, playerHit,
-            attackerSize, attackerHasReversedStat, sourceEffect: sourceEffect, ownHit: ownHit);
+            attackerSize, attackerHasReversedStat, sourceEffect: sourceEffect, ownHit: ownHit, poisonSkill: poisonSkill,
+            playerAilmentOwned: playerAilmentOwned, decay: decay);
 
-    static void AilmentsOnHitLocked(Player player, uint targetId, SpawnedMonster m, DamagePacket mitigated, bool spell,
+    static bool AilmentsOnHitLocked(Player player, uint targetId, SpawnedMonster m, DamagePacket mitigated, bool spell,
         bool critical, int criticalMultiplier, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
         double now, Random random, AttackAilmentGains attackGains, bool projectileDamage, int projectileFreezeChance,
         List<MonsterElementalAilments.Effect>? reflected = null, MonsterPoisons.Settings poison = default,
         ushort sourceSkill = 0, BlindHitInput blind = default, (int X, int Y)? hitOrigin = null,
         bool playerHit = true, int attackerSize = LivingCollision.PlayerSize, bool attackerHasReversedStat = true,
         bool areaHit = false, int glacialFreezeMore = 0, int sourceEffect = -1, bool? ownHit = null,
-        int weaponWitherChance = 0, int extraShockChance = 0, CascadeBurst cascadeBurst = CascadeBurst.None)
+        SkillPoisonStats poisonSkill = default,
+        int weaponWitherChance = 0, int extraShockChance = 0, CascadeBurst cascadeBurst = CascadeBurst.None,
+        bool meleeAttack = false, bool closeRangeBowKnockback = false, bool playerAilmentOwned = true, DecayContact decay = default,
+        bool meleeStrike = false, bool weaponAllDamageChills = false)
     {
         bool owned = ownHit ?? playerHit;
+        if (owned && !spell && m.Hostile && skill is not null
+            && (RandomRolls.Chance(skill.GetValueOrDefault(Stat.MainHandChanceToGainPhasingOnHitPct), 100, random)
+                || RandomRolls.Chance(skill.GetValueOrDefault(Stat.OffHandChanceToGainPhasingOnHitPct), 100, random)))
+            GainPhasing(player, 4);
+        if (owned && m.Hostile && m.Effects[Stat.ChillEnemyWhenHitDurationMs] is > 0 and var retaliatoryChill)
+        {
+            double magnitude = 10 * DamageFactor(m.Effects[Stat.ChillEffectPlusPct]);
+            ApplyPlayerAilmentsLocked(player, now, ailments => ailments.Inflict(PlayerElementalAilments.Kind.Chill,
+                magnitude, retaliatoryChill / 1000.0, now, playerStats.GetValueOrDefault, player.IncomingHitRandom));
+        }
         int blindChilled = owned && m is { Hostile: true, EntranceGrace: false, Invulnerable: false }
             ? Math.Max(0, playerStats.GetValueOrDefault(Stat.BlindChilledEnemiesOnHitPct)) : 0;
         long Effect(uint key) => (long)playerStats.GetValueOrDefault(key) + (skill?.GetValueOrDefault(key) ?? 0);
@@ -359,7 +582,25 @@ public static partial class Game
             ? HighestElementalDamageTaken(m, mitigated, now) : null;
         int witherAgainstCursed = ActorScale.Saturate((long)Player(Stat.WitheredOnHitChancePctVsCursedEnemies)
             + Skill(Stat.WitheredOnHitChancePctVsCursedEnemies));
-        bool preCursed = witherAgainstCursed != 0 && m.HasCurses && m.Curses.HasActive(now);
+        bool preCursed = m.HasCurses && m.Curses.HasActive(now);
+        long sapChilling = (long)Player(Stat.ChanceToSapPctVsEnemiesInChillingAreas)
+            + Skill(Stat.ChanceToSapPctVsEnemiesInChillingAreas);
+        long coldSnapSap = (long)Player(Stat.CreepingFrostColdSnapChanceToSapPctVsEnemiesInChillingAreas)
+            + Skill(Stat.CreepingFrostColdSnapChanceToSapPctVsEnemiesInChillingAreas);
+        long extraSapChance = 0;
+        if ((sapChilling != 0 || coldSnapSap != 0)
+            && (ProjectileSession.OnChillingDamageGround(player.Area, m, now)
+                || InFlaskGround(player, FlaskGrounds.Kind.ChilledGround, targetId)))
+        {
+            extraSapChance = sapChilling;
+            if (coldSnapSap != 0)
+            {
+                int effect = sourceEffect >= 0 ? sourceEffect : sourceSkill != 0 ? SupportedSkill(player, sourceSkill).Effect : -1;
+                if (effect >= 0 && SkillsFor(player).EffectId(effect) is { } effectId
+                    && (IsColdSnap(effectId) || IsCreepingFrost(effectId)))
+                    extraSapChance += coldSnapSap;
+            }
+        }
         HitSummonsOnHitLocked(player, m, skill, sourceSkill, now, random);
         if (playerHit) QueueLivingLightningLocked(player, targetId, m, sourceSkill, skill, mitigated, now);
         if (playerHit && !spell && skill is not null && GolemStat(skill, Stat.HolyStrikeAnimatesOwnersMainHandWeapon) != 0)
@@ -367,34 +608,96 @@ public static partial class Game
         if (sourceSkill != 0 && !spell && (ownHit ?? playerHit) && m.Hostile
             && skill?.GetValueOrDefault(Stat.TriggerPrismaticBurstOnHitPctChance) is > 0 and var burstChance)
             TriggerPrismaticBurstLocked(player, sourceSkill, sourceEffect, m.Walk.Position(now), now, playerStats, burstChance);
+        if (sourceSkill != 0 && !spell && owned && m is { Hostile: true, EntranceGrace: false, Invulnerable: false }
+            && skill?.GetValueOrDefault(WindburstDistanceStat) is > 0 and var movementMetres)
+            TriggerWindburstLocked(player, sourceSkill, sourceEffect, m.Walk.Position(now), now, movementMetres, playerStats);
         PhantasmsOnHitLocked(player, m, sourceSkill, now, random, skill: skill);
-        CursesOnHitLocked(player, m, sourceSkill, spell, now, skill, playerStats, playerHit, owned, random);
-        if (ownHit ?? playerHit) ItemMarksOnHitLocked(player, m, now);
+        CursesOnHitLocked(player, m, sourceSkill, spell, now, skill, playerStats, playerHit, owned, random, meleeStrike);
+        if (ownHit ?? playerHit)
+        {
+            ItemMarksOnHitLocked(player, m, now);
+            StealMonsterChargesOnHitLocked(player, m, now, Player(Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct), random);
+            RemoveMonsterChargesOnHitLocked(player, m, now, Player(Stat.RemoveChargesOnHitPct), random);
+            GameEvents.RunPlayerHitMonster(player, targetId, m, now);
+        }
+        if (!mitigated.IsZero && m.Hostile && !m.Dead && !m.Invulnerable)
+        {
+            QueueTalismanBloodWormsOnHitLocked(player, targetId, m, now, random);
+            if (playerHit && !spell && sourceSkill != 0 && ShieldWeapon(player, sourceSkill) is not null)
+                TryCreateBarnacleOnOffhandEventLocked(player, m, sourceEffect, offhandAttack: true,
+                    killingBlow: m.Life == 0 || m.Dead, now, random);
+        }
         if (playerHit && critical) ArcaneSurgeOnCritLocked(player, playerStats, now, random);
-        if (critical && (ownHit ?? playerHit) && m.Hostile && !m.Invulnerable)
+        if (critical && owned && m.Hostile && !m.Invulnerable)
+        {
+            if (player.PlayerLife > 0)
+                SpectralCompanionsOnCriticalLocked(player, m, sourceEffect, playerStats, now);
+            if (Player(Stat.LosePctOfEsOnCrit) is > 0 and var shieldLoss && player.PlayerLife > 0)
+            {
+                double carry = 0;
+                player.EnergyShield.Lose(player.EnergyShield.Maximum * (long)shieldLoss / 100, ref carry);
+            }
             LoseLifeOnCriticalStrikeLocked(player, Player(Stat.LosePctOfLifeOnCrit), now);
+        }
         bool criticalProjectileKnockback = critical && projectileDamage
             && (playerStats.GetValueOrDefault(Stat.KnockbackOnCritWithProjectileDamage) != 0
                 || skill?.GetValueOrDefault(Stat.KnockbackOnCritWithProjectileDamage) > 0);
         if (criticalProjectileKnockback && skill?.GetValueOrDefault(Stat.BaseIsProjectile, 1) == 0)
             criticalProjectileKnockback = false;
+        bool criticalKnockback = critical && (Player(Stat.GlobalKnockbackOnCrit) != 0 || Skill(Stat.GlobalKnockbackOnCrit) != 0
+            || Player(Stat.VirtualGlobalKnockbackOnCrit) != 0 || Skill(Stat.VirtualGlobalKnockbackOnCrit) != 0);
+        if (!criticalKnockback && critical && !spell && owned
+            && (Player(Stat.KnockbackOnCritWithBow) != 0 || Skill(Stat.KnockbackOnCritWithBow) != 0
+                || Player(Stat.KnockbackOnCritWithStaff) != 0 || Skill(Stat.KnockbackOnCritWithStaff) != 0
+                || Player(Stat.KnockbackOnCritWithWand) != 0 || Skill(Stat.KnockbackOnCritWithWand) != 0))
+        {
+            bool hasWeaponTypes = playerStats.TryGetValue(Stat.MainHandWeaponType, out int mainType);
+            int offType = playerStats.GetValueOrDefault(Stat.OffHandWeaponType, WeaponTypeStats.EmptyHand);
+            bool bow = hasWeaponTypes ? mainType == WeaponTypeStats.Bow : WeaponProfileFor(player, activeSet: true).Bow;
+            bool staff = hasWeaponTypes ? WeaponTypeDamage.FamilyOf(mainType) == "staff" : WeaponProfileFor(player, activeSet: true).Staff;
+            bool wand = hasWeaponTypes
+                ? WeaponTypeDamage.FamilyOf(mainType) == "wand" || WeaponTypeDamage.FamilyOf(offType) == "wand"
+                : WeaponProfileFor(player, activeSet: true).Wand;
+            criticalKnockback = bow && (Player(Stat.KnockbackOnCritWithBow) != 0 || Skill(Stat.KnockbackOnCritWithBow) != 0)
+                || staff && (Player(Stat.KnockbackOnCritWithStaff) != 0 || Skill(Stat.KnockbackOnCritWithStaff) != 0)
+                || wand && (Player(Stat.KnockbackOnCritWithWand) != 0 || Skill(Stat.KnockbackOnCritWithWand) != 0);
+        }
+        bool ownMeleeHit = !spell && !projectileDamage && (ownHit ?? playerHit)
+            && (meleeAttack || sourceEffect >= 0 && SkillsFor(player).IsMelee(sourceEffect));
+        bool meleeKnockback = ownMeleeHit && (Player(Stat.MeleeKnockback) != 0
+            || (Player(Stat.StrikeSkillsKnockbackOnMeleeHit) != 0 || Skill(Stat.StrikeSkillsKnockbackOnMeleeHit) != 0)
+                && (meleeAttack || sourceEffect >= 0 && SkillsFor(player).IsStrike(sourceEffect)));
+        bool shockedCriticalKnockback = critical
+            && (Player(Stat.CriticalStrikesAlwaysKnockbackShockedEnemies) != 0
+                || Skill(Stat.CriticalStrikesAlwaysKnockbackShockedEnemies) != 0)
+            && m.Ailments.Magnitude(Kind.Shock, now) > 0;
         bool limitCascadeKnockback = cascadeBurst == CascadeBurst.Early && m.Rarity == MonsterRarity.Unique;
+        bool barbedTipsKnockback = !spell && projectileDamage && (Player(Stat.KeystoneBarbedTips) != 0 || Skill(Stat.KeystoneBarbedTips) != 0);
         if (cascadeBurst != CascadeBurst.Final
             && (!limitCascadeKnockback || !CascadeKnockbacks.TryGetValue(m, out var last) || now >= last.ReadyAt)
             && KnockbackOnHitLocked(player, m, playerStats, skill, now, random, hitOrigin,
-                attackerSize: attackerSize, attackerHasReversedStat: attackerHasReversedStat, guaranteed: criticalProjectileKnockback,
-                area: areaHit)
+                attackerSize: attackerSize, attackerHasReversedStat: attackerHasReversedStat,
+                guaranteed: criticalProjectileKnockback || criticalKnockback || meleeKnockback || shockedCriticalKnockback || closeRangeBowKnockback || barbedTipsKnockback,
+                area: areaHit, spell: spell)
             && limitCascadeKnockback)
             CascadeKnockbacks.GetValue(m, static _ => new()).ReadyAt = now + 1;
         // "You gain Onslaught for 4 seconds on Hit" and "Gain Arcane Surge on Hit with Spells" (Honoured Berserker
         // and Flood tattoos): every player hit, the spells-only one gated by the hit's own spell flag.
-        if (playerHit) OnslaughtOnHitLocked(player, now);
+        if (playerHit)
+            OnslaughtOnHitLocked(player, now, critical && (ownHit ?? playerHit)
+                ? playerStats.GetValueOrDefault(Stat.OnslaughtOnCritDurationMs) : 0);
         if (playerHit && m.Hostile && m.Rarity == MonsterRarity.Unique)
+        {
             player.RecentEvents.Record(StatConditions.HitUniqueEnemy, now);
+            int surgeVsUnique = ActorScale.Saturate((long)Player(Stat.GainArcaneSurgeOnHitVsUniqueEnemyPctChance)
+                + Skill(Stat.GainArcaneSurgeOnHitVsUniqueEnemyPctChance));
+            if (surgeVsUnique > 0 && RandomRolls.Chance(surgeVsUnique, 100, random))
+                GainArcaneSurgeLocked(player, now);
+        }
         if (playerHit && spell) ArcaneSurgeOnSpellHitLocked(player, playerStats, now, random);
         // "on Critical Strike against Marked Unique Enemy" (Loyalty Tattoo of Rakiata).
         if (playerHit && critical) LoyaltyCritVsMarkedUniqueLocked(player, m, playerStats);
-        if (playerHit && !spell && player.Summons.Fighters.Values.Any(g => g.Definition.Kind == "HolyRelic"))
+        if (playerHit && !spell && player.Summons.Fighters.Count > 0 && player.Summons.Fighters.Values.Any(g => g.Definition.Kind == "HolyRelic"))
             HolyRelicsOnHitLocked(player, targetId, m, now);
         if (playerHit && !spell && m.Hostile && skill?.GetValueOrDefault(Stat.GainVaalSoulOnHitCooldownMs) is int soulInterval and > 0
             && skill.GetValueOrDefault(Stat.PreventVaalSoulsOnHit) == 0)
@@ -421,9 +724,12 @@ public static partial class Game
         long criticalEffect = critical && Player(Stat.KeystoneElementalOverload) == 0
             ? (long)Player(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes)
                 + Skill(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes) : 0;
+        var galvanic = playerHit ? player.ProjectileRuntime?.GalvanicShockBonus() ?? default : default;
         int Attacker(uint name)
         {
             int value = Player(name) + PanelStats.Of(name, Skill);
+            if (name == Stat.ChillMinimumSlowPct)
+                value = Math.Max(value, Player(Stat.ChillMinimumSlowPctFromMastery) + Skill(Stat.ChillMinimumSlowPctFromMastery));
             long effect = name switch
             {
                 Stat.VirtualShockEffectPlusPct => criticalEffect + shockVsCursed + lightningVsChilled,
@@ -433,8 +739,47 @@ public static partial class Game
                 _ => 0,
             };
             if (effect != 0) value = ActorScale.Saturate(value + effect);
-            if (name == Stat.ChanceToShockPct) value = ActorScale.Saturate((long)value + frozenShock + extraShockChance);
-            if (name == Stat.ChanceToFreezePct) value = ActorScale.Saturate((long)value + projectileFreezeChance);
+            long cursedAilmentChance = preCursed
+                ? (long)Player(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies)
+                    + Skill(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies)
+                : 0;
+            if (name == Stat.ChanceToShockPct)
+                value = ActorScale.Saturate((long)value + frozenShock + extraShockChance + galvanic.Chance + cursedAilmentChance);
+            if (name == Stat.VirtualShockDurationPlusPct)
+                value = ActorScale.Saturate((long)value + galvanic.Duration);
+            if (preCursed && name == Stat.VirtualFreezeDurationPlusPct)
+                value = ActorScale.Saturate((long)value + Player(Stat.FreezeDurationAgainstCursedEnemiesPlusPct)
+                    + Skill(Stat.FreezeDurationAgainstCursedEnemiesPlusPct));
+            if (extraSapChance != 0 && name == Stat.ChanceToInflictSappedPct)
+                value = ActorScale.Saturate((long)value + extraSapChance);
+            if (playerAilmentOwned && name is Stat.VirtualChillDurationPlusPct or Stat.VirtualFreezeDurationPlusPct
+                or Stat.VirtualShockDurationPlusPct or Stat.VirtualScorchDurationPlusPct
+                or Stat.VirtualFrostburnDurationPlusPct or Stat.VirtualSapDurationPlusPct)
+            {
+                int unapplied = Player(Stat.BaseAllAilmentDurationPlusPctIfYouHaveNotAppliedThatAilmentRecently)
+                    + Skill(Stat.BaseAllAilmentDurationPlusPctIfYouHaveNotAppliedThatAilmentRecently);
+                if (unapplied != 0)
+                {
+                    string eventKey = name switch
+                    {
+                        Stat.VirtualChillDurationPlusPct => StatConditions.ChilledEnemy,
+                        Stat.VirtualFreezeDurationPlusPct => StatConditions.FrozeEnemy,
+                        Stat.VirtualShockDurationPlusPct => StatConditions.ShockedEnemy,
+                        Stat.VirtualScorchDurationPlusPct => StatConditions.ScorchedEnemy,
+                        Stat.VirtualFrostburnDurationPlusPct => StatConditions.BrittleEnemy,
+                        _ => StatConditions.SappedEnemy,
+                    };
+                    if (!player.RecentEvents.Happened(eventKey, now))
+                        value = ActorScale.Saturate((long)value + unapplied);
+                }
+            }
+            if (name == Stat.ChanceToFreezePct)
+                value = ActorScale.Saturate((long)value + projectileFreezeChance + cursedAilmentChance);
+            if (weaponAllDamageChills && name == Stat.AllDamageCanChill)
+                value |= 1;
+            if ((name == Stat.ChaosDamageCanChill || name == Stat.ChaosDamageCanShock)
+                && (Player(Stat.ChaosDamageCanIgniteChillAndShock) != 0 || Skill(Stat.ChaosDamageCanIgniteChillAndShock) != 0))
+                value |= 1;
             if (!tinctureWeapon) return value;
             return name switch
             {
@@ -449,13 +794,11 @@ public static partial class Game
                 _ => value,
             };
         }
-        double thresholdScale = MonsterAilmentThresholdScaling;
-        long ailmentThreshold = thresholdScale > 0 && m.Variety is not null
-            ? Math.Max(1L, (long)Math.Round(Monsters.AilmentThreshold(m.Variety, m.Level, m.MaxLife) * thresholdScale))
-            : m.MaxLife;
-        var added = m.Ailments.Inflict(taken, critical, (uint)Math.Min(uint.MaxValue, ailmentThreshold), now, Attacker, name => m.Effects[name], random,
-            AilmentArea(Player, Skill, spell), coldTakenFromChill: Player(Stat.KeystoneColdPurist) != 0,
-            freezeDamageMultiplier: Math.Max(0, 1 + glacialFreezeMore / 100.0));
+        bool unshocked = owned && IsUnshockedLivingEnemy(m, now);
+        var added = m.Ailments.Inflict(taken, critical, AilmentThresholdOf(m), now, Attacker, name => m.Effects[name], random,
+            AilmentArea(Player, Skill, spell), coldTakenFromChill: Player(Stat.KeystoneColdPurist) != 0
+                || Attacker(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0,
+            freezeDamageMultiplier: Math.Max(0, 1 + glacialFreezeMore / 100.0), rules: MonsterHitAilmentRules(Attacker));
         if (!spell && m.Hostile && !m.Dead && m.Life > 0 && !m.Invulnerable
             && Skill(Stat.LocalChillOnHitMsIfInOffHand) is > 0 and var chillMs
             && !MonsterElementalAilments.CannotInflict("chill", Attacker)
@@ -463,19 +806,40 @@ public static partial class Game
                 AilmentArea(Player, Skill, spell)) is { } weaponChill)
             added.Add(weaponChill);
         // Scorch, Brittle and Sap (MonsterAlternateAilments): only from a source, after chill, freeze and shock's draws.
-        var alternate = AlternateAilmentsOnHitLocked(m, taken, critical, now, Attacker, random);
+        var alternate = AlternateAilmentsOnHitLocked(m, taken, critical, now, Attacker, random, attack: !spell);
+        if (playerAilmentOwned && alternate.Count != 0) GainHeraldHivePressureLocked(player, alternate.Count);
+        if (playerHit)
+        {
+            RecordUnboundFuryAilmentsLocked(player, added, alternate, now);
+            if (m.Hostile)
+                for (int i = 0; i < alternate.Count; i++)
+                    player.RecentEvents.Record(alternate[i].A.Kind switch
+                    {
+                        AlternateKind.Scorch => StatConditions.ScorchedEnemy,
+                        AlternateKind.Brittle => StatConditions.BrittleEnemy,
+                        _ => StatConditions.SappedEnemy,
+                    }, now);
+        }
+        bool froze = false;
         foreach (var effect in added)
         {
-            InflictedLocked(player, m, effect);
+            froze |= effect.Kind == Kind.Freeze;
+            if (playerAilmentOwned) InflictedLocked(player, m, effect);
             if (playerHit && effect.Kind == Kind.Freeze)
             {
                 player.RecentEvents.Record(StatConditions.FrozeEnemy, now);
-                if (m.Hostile) GainFromAttackAilmentLocked(player, attackGains.FreezeEndurance,
-                    ChargeType.Endurance, EnduranceOnAttackFreeze);
+                if (m.Hostile)
+                {
+                    ApplyPolaricFrostOnFreezeLocked(player, m, now);
+                    GainFromAttackAilmentLocked(player, attackGains.FreezeEndurance,
+                        ChargeType.Endurance, EnduranceOnAttackFreeze);
+                }
             }
             else if (effect.Kind == Kind.Shock)
             {
                 player.RecentEvents.Record(StatConditions.ShockedEnemy, now);
+                if (playerHit) player.ProjectileRuntime?.GalvanicOnShock(m, now);
+                if (unshocked) player.RecentEvents.RecordAmount(ShockedUnshockedEnemy, now);
                 if (playerHit && m.Hostile && !m.Dead && m.Life > 0
                     && Player(Stat.CreateHeraldOfThunderStormOnShockingEnemy) != 0)
                     ReservationShockLocked(player, now);
@@ -483,29 +847,51 @@ public static partial class Game
         }
         if (m.Dead || m.Life == 0)
         {
+            if (owned) GainInnervationLocked(player, m, skill, playerStats, now, sourceEffect);
+            if (ownMeleeHit && m.Hostile
+                && RandomRolls.Chance(Player(Stat.ChanceToCreateConsecratedGroundOnMeleeKillPct), 100, AreaRng(player)))
+            {
+                var at = m.Walk.Position(now);
+                player.FlaskGrounds.Add(CreateOwnConsecratedGroundLocked(player, at, 14, now + 4, playerStats));
+                PresentNearby(player);
+            }
             int intimidate = Player(Stat.ChanceToIntimidateNearbyEnemiesOnMeleeKillPct);
             if (intimidate > 0 && (ownHit ?? playerHit) && !spell && !projectileDamage
                 && sourceEffect >= 0 && SkillsFor(player).IsMelee(sourceEffect))
-                FearsomeWarriorOnMeleeKillLocked(player, m, now, intimidate, random);
+                FearsomeWarriorOnMeleeKillLocked(player, m, now, intimidate,
+                    Player(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), random);
             if (playerHit && Player(Stat.ExplodeOnKillPctFireDamageToDeal) > 0
                 && (spell || sourceSkill != 0 && SkillsFor(player).IsAttack(SupportedSkill(player, sourceSkill).Effect)))
                 CaptureEquippedHitExplosionLocked(m, playerStats);
             // Shatter (wiki Shatter, Freeze): a non-unique monster a hit kills while frozen, the killing hit's own freeze
             // included, leaves no corpse, so nothing spreads from it and the kill's shock has nothing to land on.
-            if (m.Rarity != MonsterRarity.Unique && m.Ailments.Magnitude(Kind.Freeze, now) > 0)
+            bool shatterByState = (Player(Stat.ShatterOnKillVsBleedingEnemies) != 0 || Skill(Stat.ShatterOnKillVsBleedingEnemies) != 0)
+                    && m.Bleeds.IgnitedAt(now)
+                || (Player(Stat.ShatterOnKillVsPoisonedEnemies) != 0 || Skill(Stat.ShatterOnKillVsPoisonedEnemies) != 0)
+                    && m.Poisons.Stacks(now) > 0;
+            if (m.Rarity != MonsterRarity.Unique && (m.Ailments.Magnitude(Kind.Freeze, now) > 0 || shatterByState))
             {
                 m.Ailments.Shatter();
                 m.RuleAilments.Clear();
                 player.RecentEvents.Record(StatConditions.ShatteredEnemy, now);
             }
             else ShockOnKillLocked(player, m, playerStats, now);
-            return;
+            return froze;
         }
+        ApplySkillDecayLocked(player, targetId, m, playerStats, skill, spell, now, decay);
+        long chanceToTaunt = (long)Player(Stat.ChanceToTauntOnHitPct) + Skill(Stat.ChanceToTauntOnHitPct);
+        if (projectileDamage)
+            chanceToTaunt += (long)Player(Stat.TauntOnProjectileHitChancePct) + Skill(Stat.TauntOnProjectileHitChancePct);
         if ((ownHit ?? playerHit) && m.Hostile && !m.Invulnerable
-            && RandomRolls.Chance(ActorScale.Saturate((long)Player(Stat.ChanceToTauntOnHitPct)
-                + Skill(Stat.ChanceToTauntOnHitPct)), 100, random))
+            && RandomRolls.Chance(ActorScale.Saturate(chanceToTaunt), 100, random))
             ApplyPlayerTauntLocked(player, m, now, TauntSeconds(Attacker));
         HitDebuffsOnHitLocked(m, name => Player(name) + Skill(name), spell, critical, now, random);
+        if ((ownHit ?? playerHit) && m.Hostile && !m.Invulnerable && m.Rarity is (MonsterRarity.Rare or MonsterRarity.Unique)
+            && RandomRolls.Chance(Player(Stat.ApplyCoveredInAshToAttackerOnHitPctVsRareOrUniqueEnemy), 100, random))
+        {
+            m.CoveredInAshUntil = Math.Max(m.CoveredInAshUntil, now + 10 / m.RecipientDebuffRate);
+            m.PresentationChanged?.Invoke();
+        }
         if (blindChilled > 0 && chilledBeforeHit)
         {
             if (blind == default) blind = BlindHitInput.Capture(playerStats, skill);
@@ -531,25 +917,78 @@ public static partial class Game
             + (!spell && name == Stat.WitheredOnHitFor2SecondsPctChance ? weaponWitherChance : 0));
         uint? witherSource = owned ? player.Id : null;
         WitherOnHitLocked(m, WitherStat, now, AreaRng(player), witherSource);
+        if (playerHit) CorruptingFeverOnHitLocked(player, targetId, m, playerStats, now, random);
         int poisonStacksBefore = m.Poisons.Stacks(now);
+        if (!spell && (ownHit ?? playerHit) && sourceEffect >= 0 && poisonStacksBefore > 0
+            && IsViperStrike(SkillsFor(player).EffectId(sourceEffect)))
+        {
+            const uint gain = Stat.ViperStrikeChanceToGainUnholyMightPctOnHitPerPoisonStackOnEnemy;
+            int chance = (int)Math.Clamp(((long)Player(gain) + Skill(gain)) * poisonStacksBefore, 0, 100);
+            if (RandomRolls.Chance(chance, 100, random)) GrantTimedUnholyMightLocked(player, now, 4);
+        }
         double poisonUntilBefore = m.Poisons.Until;
-        if (TryPoisonOnHitLocked(player, m, mitigated, spell, critical, playerStats, skill, poison, now, random,
-                out double poisonDps, out double poisonSeconds))
+        var effectivePoison = poison;
+        if (effectivePoison.Seconds > 0 && (effectivePoison.Max > 0 || effectivePoison.CriticalMax > 0))
+        {
+            double poisonScale = 1;
+            if (poisonStacksBefore == 0
+                && (long)Player(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) + Skill(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) is long freshPct and not 0)
+            {
+                long baseIncreased = 100L + Player(Stat.DamagePlusPct) + Skill(Stat.DamagePlusPct)
+                    + Player(Stat.OnWeaponGlobalDamagePlusPct) + Skill(Stat.OnWeaponGlobalDamagePlusPct)
+                    + Player(Stat.DamageOverTimePlusPct) + Skill(Stat.DamageOverTimePlusPct)
+                    + Player(Stat.BaseAilmentDamagePlusPct) + Skill(Stat.BaseAilmentDamagePlusPct)
+                    + Player(Stat.ChaosDamagePlusPct) + Skill(Stat.ChaosDamagePlusPct)
+                    + Player(Stat.ChaosDamageOverTimePlusPct) + Skill(Stat.ChaosDamageOverTimePlusPct)
+                    + Player(Stat.BasePoisonDamagePlusPct) + Skill(Stat.BasePoisonDamagePlusPct)
+                    + (!spell ? (long)Player(Stat.AttackAilmentDamagePlusPct) + Skill(Stat.AttackAilmentDamagePlusPct) : 0);
+                if (baseIncreased > 0)
+                    poisonScale *= Math.Max(0, (baseIncreased + freshPct) / (double)baseIncreased);
+            }
+            double nonCritScale = poisonScale, critScale = poisonScale;
+            if (m.Bleeds.IgnitedAt(now) && Player(Stat.KeystoneAilmentCrit) == 0 && Skill(Stat.KeystoneAilmentCrit) == 0
+                && (long)Player(Stat.PoisonDotMultiplierPlusVsBleedingEnemies) + Skill(Stat.PoisonDotMultiplierPlusVsBleedingEnemies) is long bleedMulti and not 0)
+            {
+                long baseMulti = 100L + Player(Stat.DotMultiplierPlus) + Skill(Stat.DotMultiplierPlus)
+                    + Player(Stat.ChaosDotMultiplierPlus) + Skill(Stat.ChaosDotMultiplierPlus)
+                    + Player(Stat.AilmentDotMultiplierPlus) + Skill(Stat.AilmentDotMultiplierPlus)
+                    + Player(Stat.PoisonDotMultiplierPlus) + Skill(Stat.PoisonDotMultiplierPlus)
+                    + (spell ? (long)Player(Stat.PoisonDotMultiplierPlusWithSpells) + Skill(Stat.PoisonDotMultiplierPlusWithSpells) : 0);
+                long critBonus = Player(Stat.KeystoneElementalOverload) == 0 && Skill(Stat.KeystoneElementalOverload) == 0
+                    ? (long)Player(Stat.CriticalAilmentDotMultiplierPlus) + Skill(Stat.CriticalAilmentDotMultiplierPlus)
+                        + Player(Stat.CriticalPoisonDotMultiplierPlus) + Skill(Stat.CriticalPoisonDotMultiplierPlus) : 0;
+                if (baseMulti > 0) nonCritScale *= Math.Max(0, (baseMulti + bleedMulti) / (double)baseMulti);
+                if (baseMulti + critBonus > 0) critScale *= Math.Max(0, (baseMulti + critBonus + bleedMulti) / (double)(baseMulti + critBonus));
+            }
+            if (nonCritScale != 1 || critScale != 1)
+                effectivePoison = effectivePoison with
+                {
+                    Min = effectivePoison.Min * nonCritScale,
+                    Max = effectivePoison.Max * nonCritScale,
+                    CriticalMin = effectivePoison.CriticalMin * critScale,
+                    CriticalMax = effectivePoison.CriticalMax * critScale,
+                };
+        }
+        if (TryPoisonOnHitLocked(player, m, mitigated, spell, critical, playerStats, skill, effectivePoison, now, random,
+                poisonSkill, out double poisonDps, out double poisonSeconds, playerAilmentOwned, cursedBeforeHit: preCursed))
         {
             player.Area.ActivePoisonMonsters.Add(targetId);
+            if (owned) AlchemistGroundOnAilmentLocked(player, m, DamageType.Chaos, now);
             if (m.Poisons.Stacks(now) > poisonStacksBefore || m.Poisons.Until > poisonUntilBefore)
                 ShowPoisonBuff(player, targetId, m, PoisonBuffToShow(player, m, now));
-            if (playerHit && Player(Stat.PoisonReflectedToSelf) != 0 && Player(Stat.CannotBePoisoned) == 0
-                && Player(Stat.ImmuneToPoison) == 0
-                // Golden Rule's reflected-poison source stops adding player stacks at 100; this is not an incoming cap.
-                && player.IncomingAilments.PoisonStacks(now) < 100)
+            int reflectionCap = playerHit && Player(Stat.PoisonReflectedToSelf) != 0 ? 100
+                : (ownHit ?? playerHit) && sourceEffect >= 0
+                    && Player(Stat.TravelSkillsPoisonReflectedToSelfUpTo5Poisons) != 0
+                    && SkillsFor(player).IsTravel(sourceEffect) ? 5 : 0;
+            if (reflectionCap > 0 && Player(Stat.CannotBePoisoned) == 0 && Player(Stat.ImmuneToPoison) == 0
+                && MasteryMechanics.AllowsPlayerDamagingAilment(player, Player, now))
             {
                 int accepted = m.Poisons.Stacks(now) - poisonStacksBefore;
-                for (int i = 0; i < accepted && player.IncomingAilments.PoisonStacks(now) < 100; i++)
+                if (Player(Stat.CannotHaveMoreThan1DamagingAilment) != 0) accepted = Math.Min(accepted, 1);
+                for (int i = 0; i < accepted && player.IncomingAilments.PoisonStacks(now) < reflectionCap; i++)
                     player.IncomingAilments.ApplyPoison(now, poisonDps, poisonSeconds, reflected: true, victim: Player);
             }
         }
-        // Fleeing (MonsterFlee): its own draws (AreaRng(player)), so a projectile's reaction draws stay in order.
         int fleeChance = MonsterFlee.Chance(spell, Player, Skill);
         if (owned && m.Bleeds.IgnitedAt(now))
             fleeChance = ActorScale.Saturate((long)fleeChance + Player(Stat.PctChanceToCauseBleedingEnemiesToFleeOnHit));
@@ -560,13 +999,22 @@ public static partial class Game
             Console.WriteLine($"[gateway] monster 0x{targetId:x} ({m.Label}) flees from a {(spell ? "spell" : "hit")} " +
                 $"0x{sourceSkill:x4}: {fleeChance}% chance, {m.Effects[Stat.MonsterChanceToNotFleePct]}% not to, to {m.FleeTo}");
         }
-        if (added.Count + alternate.Count == 0 || player.PlayerLife == 0
-            || !RandomRolls.Chance(m.Effects[Stat.ReflectNonDamagingAilmentsPctChance], 100, random)) return;
-        // Scorch and Brittle stop no action, so they act on the player at once, even inside a sweep.
-        ReflectAlternateAilmentsLocked(player, alternate, now, Player, random);
-        if (added.Count == 0) return;
+        if (added.Count + alternate.Count == 0 || player.PlayerLife == 0) return froze;
+        if ((ownHit ?? playerHit) && Player(Stat.NonDamagingAilmentsReflectedToSelf) != 0
+            || RandomRolls.Chance(m.Effects[Stat.ReflectNonDamagingAilmentsPctChance], 100, random))
+        {
+            // Scorch and Brittle stop no action, so they act on the player at once, even inside a sweep.
+            ReflectAlternateAilmentsLocked(player, alternate, now, Player, random);
+        }
+        else
+        {
+            if (!(ownHit ?? playerHit) || Player(Stat.ShocksReflectedToSelf) == 0) return froze;
+            added.RemoveAll(static effect => effect.Kind != Kind.Shock);
+        }
+        if (added.Count == 0) return froze;
         if (reflected is not null) reflected.AddRange(added);
         else ReflectAilmentsLocked(player, added, now, playerStats, random);
+        return froze;
     }
 
     static bool TryFleeFromHitLocked(Player player, SpawnedMonster monster, (int X, int Y) from, int chance, double now)
@@ -595,12 +1043,12 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> playerStats, Random random)
     {
         if (player.PlayerLife == 0) return;
-        int Player(uint key) => playerStats.GetValueOrDefault(key);
+        var defences = PlayerElementalDefencesAt(player, now, playerStats.GetValueOrDefault);
         ApplyPlayerAilmentsLocked(player, now, ailments =>
         {
             foreach (var e in added)
                 ailments.Inflict(Enum.Parse<PlayerElementalAilments.Kind>(e.Kind.ToString()), e.Magnitude,
-                    e.Until - e.From, now, Player, random);
+                    e.Until - e.From, now, defences, random);
         });
     }
 
@@ -616,48 +1064,83 @@ public static partial class Game
         AreaAilmentChangesLocked(player, now);
 
     /// <summary><see cref="MonsterAilmentChangesLocked"/> for the whole area.</summary>
-    public static List<(byte[] Packet, string Log)> AreaAilmentChangesLocked(Player player, double now)
+    public static List<(byte[] Packet, string Log)> AreaAilmentChangesLocked(Player player, double now) =>
+        CollectAreaAilmentChangesLocked(player, now) ?? [];
+
+    internal static IReadOnlyList<(byte[] Packet, string Log)> AreaAilmentChangesReadOnlyLocked(Player player, double now) =>
+        CollectAreaAilmentChangesLocked(player, now) is { } list ? list : [];
+
+    static List<(byte[] Packet, string Log)>? CollectAreaAilmentChangesLocked(Player player, double now)
     {
         ProliferateLocked(player, now);
-        var packets = new List<(byte[], string)>();
-        ExpireConversionTrapsLocked(player, now, packets);
-        ProliferateIgnitesLocked(player, now, packets);
+        List<(byte[] Packet, string Log)>? changes = null;
+        if (ConvertedMonsters.TryGetValue(player.Area, out var converted) && converted.Count > 0)
+            ExpireConversionTrapsLocked(player, now, changes ??= []);
+        ProliferateIgnitesLocked(player, now);
         if (!MonsterElementalAilments.AnyApplied && !player.Area.HasProliferatedAilments && !player.Area.HasSpiderWebs)
         {
             var living = player.Area.SyncLivingMonsters();
             for (int i = 0; i < living.Count; i++)
             {
                 var (id, m) = living[i];
-                ProcessMonsterAilmentLocked(player, id, m, now, packets);
+                if (m.Dead || m.Life <= 0 || m.Asleep) continue;
+                ProcessMonsterAilmentLocked(player, id, m, now, ref changes);
             }
-            return packets;
+            return changes;
         }
         foreach (var (id, m) in player.Area.Monsters)
-            ProcessMonsterAilmentLocked(player, id, m, now, packets);
-        return packets;
+        {
+            if (m.Asleep) continue;
+            if ((m.Dead || m.Life <= 0)
+                && (m.CorpseConsumed || m.Ailments.Shattered
+                    || (m.Ailments.Idle && m.RuleAilments.Idle && m.TemporaryAllyUntil <= 0
+                        && m.KnockbackPending is null && !BearTraps.TryGetValue(m, out _))))
+                continue;
+            ProcessMonsterAilmentLocked(player, id, m, now, ref changes);
+        }
+        return changes;
     }
 
-    static void ProcessMonsterAilmentLocked(Player player, uint id, SpawnedMonster m, double now, List<(byte[] Packet, string Log)> packets)
+    static void ProcessMonsterAilmentLocked(Player player, uint id, SpawnedMonster m, double now,
+        ref List<(byte[] Packet, string Log)>? packets)
     {
         if (m.TemporaryAllyUntil > 0 && (now >= m.TemporaryAllyUntil || m.Dead || m.Life == 0))
-            EndConversionTrap(player, id, m, now, packets);
-        BearTrapChangesLocked(player, id, m, now, packets);
+            EndConversionTrap(player, id, m, now, packets ??= []);
+        if (BearTraps.TryGetValue(m, out _))
+            BearTrapChangesLocked(player, id, m, now, packets ??= []);
         // A knockback is presented before the ailment-idle skip: an idle monster still moves.
         if (m.KnockbackPending is (int kx, int ky))
         {
             m.KnockbackPending = null;
-            packets.Add((InstanceProtocol.Teleport(id, kx, ky),
+            (packets ??= []).Add((InstanceProtocol.Teleport(id, kx, ky),
                 $"0x0f8 monster 0x{id:x} ({m.Label}) knocked back to ({kx}, {ky})"));
         }
         var a = m.Ailments;
+        const ushort HoarfrostBuffRow = 2513;
+        if (a.FreezeBuildupChanged(m.Dead || m.Life == 0 ? double.PositiveInfinity : now, out double hoarfrostRemaining))
+        {
+            if (hoarfrostRemaining > 0)
+                player.Area.Buffs.Set(id, BuffRows.Spec(HoarfrostBuffRow, id, null, hoarfrostRemaining));
+            else player.Area.Buffs.Clear(id, HoarfrostBuffRow, id);
+        }
         double vines = ToxicWalkFactor(m);
+        double grasping = StepMonsterGraspingVinesLocked(player.Area, id, m, now);
         double trap = BearTrapWalkFactor(m, now);
         double snare = EnsnaredWalkFactor(m, now);
-        if (!m.RuleAilments.Idle) packets.AddRange(AlternateAilmentBuffs(id, $"monster 0x{id:x} ({m.Label})", m.RuleAilments, now));
+        if (!m.RuleAilments.Idle)
+        {
+            var alternateBuffs = AlternateAilmentBuffs(id, $"monster 0x{id:x} ({m.Label})", m.RuleAilments, now);
+            if (alternateBuffs.Count > 0) (packets ??= []).AddRange(alternateBuffs);
+        }
+        int groundHinder = MonsterGroundHinder(player.Area, m, now);
         bool elementalIdle = a.Idle && now >= m.ReceivedActionUntil;
         bool lowLifeMove = MonsterOnLowLife(m) && m.Effects[Stat.MovementVelocityPlusPctWhenOnLowLife] != 0;
-        if (elementalIdle && !TimedWalkDebuff(now, m) && SpiderHinder(m, now) == 0 && vines == 1 && trap == 1 && snare == 1
-            && m.Effects[Stat.ActionSpeedMinusPct] == 0 && a.WalkFactor == 1 && a.SentActionSpeed == 0 && !m.MaimedMovementShown && !lowLifeMove) return;
+        bool temporaryMove = m.Effects.MovementPct != m.Mods.Effects.MovementPct;
+        bool onslaught = m.TemporaryStats.ContainsKey(EnemyOnslaughtKey);
+        if (elementalIdle && groundHinder == 0 && !onslaught && !TimedWalkDebuff(now, m) && SpiderHinder(m, now) == 0
+            && vines == 1 && grasping == 1 && trap == 1 && snare == 1
+            && m.Effects[Stat.ActionSpeedMinusPct] == 0 && m.Effects[Stat.ActionSpeedIsAtMost90Pct] == 0
+            && a.WalkFactor == 1 && a.SentActionSpeed == 0 && !m.MaimedMovementShown && !lowLifeMove && !temporaryMove) return;
         if (!elementalIdle)
         {
             foreach (var (kind, removed, added, magnitude, source) in a.PresentWithSource(now))
@@ -668,7 +1151,28 @@ public static partial class Game
             }
         }
         double action = MonsterActionFactor(m, now, freeze: false);
-        var (walk, movementPct) = MonsterWalkModifiers(m, now, action, vines, trap, snare);
+        int speed = (int)Math.Round(100 * (action - 1));
+        if (speed != a.SentActionSpeed && Stat.VirtualActionSpeedPlusPct is var key)
+        {
+            RetimeMonsterMeleeClockLocked(m, now, speed);
+            a.SentActionSpeed = speed;
+            SetStats(player, id, [(key, speed)]);
+        }
+        var shockSpeeds = a.ShockSpeedModifiers(now);
+        if (m.Attack?.Spell == true && shockSpeeds.Cast != 0) player.Area.SlowedAttackers.Add(id);
+        SyncMonsterWalkLocked(player.Area, id, m, now, speed, vines, trap, snare, groundHinder,
+            grasping, lowLifeMove, temporaryMove);
+    }
+
+    static int MonsterGroundHinder(GameArea area, SpawnedMonster monster, double now) =>
+        Math.Max(StormbindHinder(area, monster, now),
+            Math.Max(VoidSphereHinder(area, monster, now), TornadoHinder(area, monster, now)));
+
+    static void SyncMonsterWalkLocked(GameArea area, uint id, SpawnedMonster m, double now, int speed,
+        double vines, double trap, double snare, int groundHinder, double grasping, bool lowLifeMove, bool temporaryMove)
+    {
+        var a = m.Ailments;
+        var (walk, movementPct) = MonsterWalkModifiers(m, now, speed, vines, trap, snare, groundHinder, grasping);
         if (walk != a.WalkFactor)
         {
             // PlayerWalk cannot represent zero. Keep the last recoverable speed so thawing or an expiry can restore
@@ -686,15 +1190,8 @@ public static partial class Game
             }
             a.WalkFactor = walk;
         }
-        int speed = (int)Math.Round(100 * (action - 1));
-        if (speed != a.SentActionSpeed && Stat.VirtualActionSpeedPlusPct is var key)
-        {
-            RetimeMonsterMeleeClockLocked(m, now, speed);
-            a.SentActionSpeed = speed;
-            SetStats(player, id, [(key, speed)]);
-        }
-        bool maimed = TimedWalkDebuff(now, m) || SpiderHinder(m, now) != 0
-            || lowLifeMove || trap != 1 || snare != 1;
+        bool maimed = groundHinder != 0 || TimedWalkDebuff(now, m) || SpiderHinder(m, now) != 0 || a.ShockSpeedModifiers(now).Movement != 0
+            || lowLifeMove || temporaryMove || trap != 1 || snare != 1 || grasping != 1;
         bool maimShown = m.MaimedMovementShown;
         bool movementChanged = maimed
             ? !maimShown || movementPct != m.MaimedMovementShownPct
@@ -703,7 +1200,7 @@ public static partial class Game
         if (movementChanged)
         {
             m.MaimedMovementShownPct = movementPct;
-            SetStats(player, id, [(Stat.MovementVelocityPlusPct, movementPct)]);
+            area.Stats.Set(id, Stat.MovementVelocityPlusPct, movementPct);
         }
         else if (!m.MaimedMovementShown)
         {
@@ -711,16 +1208,35 @@ public static partial class Game
         }
     }
 
-    static (double Factor, int Pct) MonsterWalkModifiers(SpawnedMonster m, double now, double action, double vines, double trap, double snare)
+    static (double Factor, int Pct) MonsterWalkModifiers(SpawnedMonster m, double now, int actionSpeedPct, double vines,
+        double trap, double snare, int groundHinder = 0, double grasping = 1)
     {
         // Maim changes movement only. Bear Trap's movement multiplier also enters the client's movement_velocity stat.
         bool speedFloored = m.Effects[Stat.MovementSpeedCannotBeReducedBelowBase] > 0;
-        var movement = MaimedMovementFactor(m, now);
-        double lessMove = trap * snare * (now < m.CoveredInAshUntil ? .8 : 1);
+        var movement = MaimedMovementFactor(m, now, groundHinder);
+        int finalPct = movement.Pct;
+        double lessMove = trap * snare * grasping * (now < m.CoveredInAshUntil ? .8 : 1) * (Enervated(m, now) ? .8 : 1);
         if (lessMove != 1 && !(speedFloored && lessMove < 1))
-            movement = (movement.Factor * lessMove, (int)Math.Round((100 + movement.Pct) * lessMove - 100));
-        double walk = (speedFloored ? Math.Max(1, action) : action) * movement.Factor;
-        return (speedFloored ? walk : walk * vines, movement.Pct);
+            finalPct = (int)Math.Round((100 + finalPct) * lessMove - 100);
+        // Match the client's float32 walk speed by deriving both factors from the exact integer-rounded
+        // VirtualActionSpeedPlusPct and MovementVelocityPlusPct stats published in 0x01b3.
+        double clientAction = Math.Max(0, 1 + actionSpeedPct / 100.0);
+        int clientBasePct = MonsterClientMovementPct(m.Mods.Effects, m.Mods.Effects.MovementPct);
+        int clientFinalPct = MonsterClientMovementPct(m.Effects, finalPct);
+        double movementFactor;
+        if (lessMove == 0 && !speedFloored)
+            movementFactor = 0;
+        else if (clientFinalPct == clientBasePct)
+            movementFactor = 1;
+        else
+        {
+            double Movement(int pct) => m.Variety is { } variety
+                ? MonsterSpeedRoll.Factor(m.SpeedRoll) * Math.Max(1, variety.MovementSpeed * (100 + pct) / 100.0)
+                : Math.Max(.01, 1 + pct / 100.0);
+            movementFactor = Movement(clientFinalPct) / Movement(clientBasePct);
+        }
+        double walk = (speedFloored ? Math.Max(1, clientAction) : clientAction) * movementFactor;
+        return (speedFloored ? walk : walk * vines, clientFinalPct);
     }
 
     /// <summary>

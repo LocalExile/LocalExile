@@ -225,7 +225,7 @@ public static class AstrolabesAndVaults
     public static Task SendShapedRegions(Player player)
     {
         var modPlayer = PlayerOf(player);
-        var data = WorldOf(modPlayer).CharacterData;
+        var data = WorldOf(modPlayer).AccountData;
         var slots = AtlasFeature.SlotsOf(modPlayer);
         var (tangle, cleansing) = AtlasFeature.PrimordialTrackerCounts(data);
         var regions = ShapedRegionsWire(data);
@@ -304,7 +304,7 @@ public static class AstrolabesAndVaults
     {
         if (request.Campaign || request.Opening is not { Area.UsesAtlas: true } opening) return;
         if (AtlasProgress.OfArea(opening.Area.Id) is not { } node) return;
-        var data = WorldOf(PlayerOf(request.Player)).CharacterData;
+        var data = WorldOf(PlayerOf(request.Player)).AccountData;
         var regions = LoadShapedRegions(data);
         var region = regions.FirstOrDefault(r => r.RemainingNodeIds.Contains(node.Id));
         if (region is null || !_byMissionRow.TryGetValue(region.MissionTypeRow, out var mission)) return;
@@ -331,7 +331,7 @@ public static class AstrolabesAndVaults
     /// Completing the final map in a Shaped Region unlocks a Memory Vault (<c>LQF 1717</c>).</summary>
     public static async Task OnMapCompleted(Player player, AtlasProgress.Node node)
     {
-        var data = WorldOf(PlayerOf(player)).CharacterData;
+        var data = WorldOf(PlayerOf(player)).AccountData;
         bool regionUpdated = false;
         bool regionCompleted = false;
         byte completedQuadrant = 0;
@@ -376,6 +376,12 @@ public static class AstrolabesAndVaults
         if (string.Equals(option.Category, "ApplyAtlasMission", StringComparison.OrdinalIgnoreCase)
             || option.Row == 3728)
         {
+            if (player.TalkingTo != 0)
+            {
+                player.TalkingTo = 0;
+                player.InNpcTalk = false;
+                await Send(player, InstanceNpcs.Talk(0), "0x0084 close Eagon dialogue before opening Atlas");
+            }
             await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.AtlasScryingUi, 0),
                 $"0x007b open Atlas for Astrolabe/Memory Thread application (NPCTalk {option.Row})");
             return true;
@@ -384,6 +390,9 @@ public static class AstrolabesAndVaults
             || option.Row == 3729)
         {
             await OpenNextMemoryVault(player);
+            if (player.TalkingTo != 0)
+                await Send(player, InstanceNpcs.Talk(player.TalkingTo),
+                    "0x0084 refresh Eagon dialogue after Memory Vault");
             return true;
         }
         return false;
@@ -408,7 +417,7 @@ public static class AstrolabesAndVaults
         foreach (var vault in Vaults)
             if (!lqfs.Contains(vault.DialogueLqf) && !lqfs.Contains(vault.VisitedLqf))
                 return vault;
-        var data = WorldOf(PlayerOf(player)).CharacterData;
+        var data = WorldOf(PlayerOf(player)).AccountData;
         int cursor = int.TryParse(data.Get(VaultCursorKey), out int c) ? c : 0;
         var chosen = Vaults[Math.Abs(cursor) % Vaults.Count];
         data.Change(VaultCursorKey, _ => ((cursor + 1) % Vaults.Count).ToString());
@@ -542,15 +551,25 @@ public static class AstrolabesAndVaults
 
         var info = QuestObjectTypes.Find(TemplarVaultDisplayPath);
         int smIdx = info?.Components.ToList().IndexOf("StateMachine") ?? -1;
-        if (smIdx >= 0)
+        int displayIdx = info?.Components.ToList().IndexOf("HeistRewardDisplay") ?? -1;
+        if (smIdx >= 0 || displayIdx >= 0)
         {
             foreach (var (id, entry) in state.Displays)
             {
                 bool isChosen = id == use.TargetId;
-                var sm = new StateMachineData([isChosen ? 1 : 0, 1], 0, ["opened", "deactivated"]);
-                await global::Game.SendWorldRecord(player, id,
-                    InstanceEntities.StateMachineUpdate(id, (byte)smIdx, sm),
-                    $"0x02bc TemplarVaultRewardDisplay 0x{id:x} opened={isChosen}");
+                if (smIdx >= 0)
+                {
+                    var sm = new StateMachineData([0, 0], 0, ["opened", "deactivated"])
+                        .Set("opened", isChosen ? 1 : 0)
+                        .Set("deactivated", 1);
+                    await global::Game.SendWorldRecord(player, id,
+                        InstanceEntities.StateMachineUpdate(id, (byte)smIdx, sm),
+                        $"0x02bc TemplarVaultRewardDisplay 0x{id:x} opened={isChosen}");
+                }
+                if (isChosen && displayIdx >= 0)
+                    await global::Game.SendWorldRecord(player, id,
+                        InstanceEntities.RewardDisplayUpdate(id, (byte)displayIdx, RewardDisplayData.Empty),
+                        $"0x02bc TemplarVaultRewardDisplay 0x{id:x} reward cleared");
             }
         }
 

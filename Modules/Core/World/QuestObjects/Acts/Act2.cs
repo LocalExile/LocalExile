@@ -114,6 +114,12 @@ sealed class Act2 : Act
                 On.TalkRow(462, "a2q6-HelenaInTown"),
                 On.Chest(ChamberOfSins2, Act2Objects.StrangeDevice, Act2Items.BalefulGem, opensWith: "a2q6-KilledDemon"),
             },
+            // hideout1 "Safe and Sound": Helena offers "Secret Hideout" (NPCTalk 471) once rescued; clearing the
+            // Dread Thicket hideout subarea (HideoutForest_Claim) unlocks the account's first hideout.
+            new Quest("hideout1")
+            {
+                On.TalkRow(471, Quests.HideoutMissionReceived),
+            },
             // a2q4 "Sharp and Cruel": the Weaver (mapboss of SpiderGrove/Rooms/Unique/treasure.arm) drops Maligaro's Spike
             // (grant a2q4-HavePoisonSpear, remove a2q9-PoisonedTree). Silk's "Maligaro's Spike" does not take it (a2q9 needs
             // it); her reward is offer 15 (support gems).

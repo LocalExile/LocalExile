@@ -138,6 +138,7 @@ public static partial class MapHarbinger
         {
             Spell = true,
             Scripted = true,
+            Effect = skill.Role == SkillRole.FireMortar ? skill.EffectRow : null,
             Ranged = projectile is not null,
             Projectile = projectile,
         };
@@ -757,8 +758,9 @@ public static partial class MapHarbinger
                 default:
                     continue;
             }
+            double radius = AllyAuraDefaultRadius * Math.Max(0, 1 + Raw(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100d);
             sources.Add(new(actorId, $"harbinger:aura:{actorId}:{skill.EffectId}", buffRow, actor.Walk.Position(now),
-                AllyAuraDefaultRadius, statMap, null));
+                radius, statMap, null));
         }
     }
 
@@ -809,7 +811,7 @@ public static partial class MapHarbinger
     static async Task SyncPlayerCurses(Player player, Area area, Player[] members, (int X, int Y)[] positions)
     {
         // Gather curse aura emitters on active Harbingers and King helpers.
-        List<(uint SourceId, string EffectId, ushort BuffRow, (int X, int Y) Pos, Dictionary<uint, int> Stats)>? emitters = null;
+        List<(uint SourceId, string EffectId, ushort BuffRow, (int X, int Y) Pos, double Radius, Dictionary<uint, int> Stats)>? emitters = null;
         double now = AreaTime(player);
         byte level = AreaLevel(player);
         foreach (var h in area.Encounters!)
@@ -829,7 +831,7 @@ public static partial class MapHarbinger
             {
                 foreach (var e in emitters)
                 {
-                    if (Distance(ppos, e.Pos) <= CurseAuraDefaultRadius)
+                    if (Distance(ppos, e.Pos) <= e.Radius)
                         (active ??= new(StringComparer.Ordinal))[e.EffectId] = (e.BuffRow, e.SourceId, e.Stats);
                 }
             }
@@ -873,13 +875,12 @@ public static partial class MapHarbinger
     {
         if (player.Immune || InGracePeriod(player)) return true;
         var stats = CharacterPlayerStats(player);
-        return stats.GetValueOrDefault(Stat.ImmuneToCurses) != 0
-            || stats.GetValueOrDefault(Stat.VirtualImmuneToCurses) != 0
+        return PlayerCurseImmunityAt(player, AreaTime(player), stats.GetValueOrDefault)
             || stats.GetValueOrDefault(Stat.Hexproof) != 0;
     }
 
     static void CollectCurseEmitters(Player player, byte level, double now, uint actorId,
-        ref List<(uint SourceId, string EffectId, ushort BuffRow, (int X, int Y) Pos, Dictionary<uint, int> Stats)>? emitters)
+        ref List<(uint SourceId, string EffectId, ushort BuffRow, (int X, int Y) Pos, double Radius, Dictionary<uint, int> Stats)>? emitters)
     {
         if (actorId == 0 || !player.Area.Monsters.TryGetValue(actorId, out var actor) || actor.Dead || actor.Variety is null) return;
         var kit = HarbingerCatalog.KitFor(actor.Variety.Id);
@@ -917,7 +918,8 @@ public static partial class MapHarbinger
                 default:
                     continue;
             }
-            (emitters ??= []).Add((actorId, skill.EffectId, buffRow, actor.Walk.Position(now), curseStats));
+            double radius = CurseAuraDefaultRadius * Math.Max(0, 1 + Raw(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100d);
+            (emitters ??= []).Add((actorId, skill.EffectId, buffRow, actor.Walk.Position(now), radius, curseStats));
         }
     }
 
@@ -927,6 +929,8 @@ public static partial class MapHarbinger
             if (ActivePlayerCurses.TryGetValue(member, out var s) && (s.Stats.Count > 0 || s.Holders.Count > 0))
                 await ClearPlayerCursesAsync(member);
     }
+
+    internal static Task ClearHarbingerPlayerCursesAsync(Player player) => ClearPlayerCursesAsync(player);
 
     static async Task ClearPlayerCursesAsync(Player player)
     {

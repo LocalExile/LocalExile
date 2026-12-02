@@ -134,7 +134,8 @@ function Get-SessionName([string]$name) {
 # worktree nested in it (.claude\worktrees\<name>) is another checkout.
 function Test-Here($process) {
     $s = [regex]::Escape([IO.Path]::DirectorySeparatorChar)
-    $null -ne $process -and [regex]::IsMatch("$($process.CommandLine)|$($process.ExecutablePath)",
+    $paths = "$($process.CommandLine)|$($process.ExecutablePath)".Replace([IO.Path]::AltDirectorySeparatorChar, [IO.Path]::DirectorySeparatorChar)
+    $null -ne $process -and [regex]::IsMatch($paths,
         [regex]::Escape($repo) + $s + "(?!\.claude${s}worktrees$s)", [Text.RegularExpressions.RegexOptions]::IgnoreCase)
 }
 
@@ -161,6 +162,25 @@ function Get-OwnClients([string]$session) {
         -not @($pending | Where-Object { $p.CreationDate.ToFileTimeUtc() -ge $_ }).Count })
 }
 
+# Servers started with relative paths can only inherit ownership from their original launcher.
+function Test-ServerHere($process, $parent) {
+    if (Test-Here $process) { return $true }
+    if ($null -eq $parent.CreationDate -or $null -eq $process.CreationDate -or
+        $parent.CreationDate -gt $process.CreationDate -or -not (Test-Here $parent)) { return $false }
+
+    $root = '(?:[a-z]:[\\/]|\\\\|/)'
+    $serverPath = '(?:src[\\/]GameServer\.|logs[\\/]live-)'
+    $absolute = "^$root(?:.*[\\/])?$serverPath"
+    if ($process.ExecutablePath -match $absolute) { return $false }
+    if ($null -ne $process.ArgumentList) { return -not ($process.ArgumentList -match $absolute) }
+
+    # Windows supplies one command line. A quoted path can contain spaces. An unquoted path ends
+    # at the next argument, so an absolute dotnet.exe followed by a relative DLL still inherits.
+    $quoted = '"' + $root + '(?:[^"]*[\\/])?'
+    $unquoted = '(?:^|[\s=>])' + $root + '(?:[^\s"]*[\\/])?'
+    return $process.CommandLine -notmatch "(?:$quoted|$unquoted)$serverPath"
+}
+
 # This checkout's processes of the given servers: `dotnet <server>.dll`, an older run's `dotnet watch`, and their cmd
 # wrappers, found by their command line (one still loading its game data holds no port yet, and its cmd wrapper keeps the
 # log open), with everything they started (`dotnet watch` runs `dotnet run`, which runs GameServer.Gateway.exe). They
@@ -176,7 +196,7 @@ function Get-OwnServers([string[]]$names) {
         foreach ($s in $names) {
             $server = $p.Name -eq "GameServer.$s.exe" -or ($p.Name -in 'dotnet.exe', 'cmd.exe' -and $line -like "*GameServer.$s*" -and
                 $line -notmatch "GameServer\.$s\.Tests|\s(build|test)\s" -and ($line -like "*GameServer.$s.dll*" -or $line -match '\bwatch\b|DOTNET_WATCH'))
-            if ($server -and ((Test-Here $p) -or (Test-Here $byId[[int]$p.ParentProcessId]))) { $queue.Enqueue($p); break }
+            if ($server -and (Test-ServerHere $p $byId[[int]$p.ParentProcessId])) { $queue.Enqueue($p); break }
         }
     }
     $found = @{}
@@ -476,6 +496,17 @@ function Read-PortBase([string]$file) {
 }
 # The first block of 100 from 21000 to 29900 that no other checkout (a sibling of this one, or a worktree nested in
 # .claude\worktrees of either) records and on whose five ports nothing listens.
+# Whether something accepts a TCP connection on 127.0.0.1:<port> (a server bound elsewhere is still found by the
+# listener table, which the callers keep as the other way to tell). Get-NetTCPConnection can return a partial table
+# (seen on Windows 11 26300: -ClientOnly refused with "missing port" while all three servers ran), so a port is
+# checked by connecting to it.
+function Test-LocalPort([int]$port) {
+    $client = [System.Net.Sockets.TcpClient]::new()
+    try { return $client.ConnectAsync('127.0.0.1', $port).Wait(500) -and $client.Connected }
+    catch { return $false }
+    finally { $client.Dispose() }
+}
+
 function Find-FreePortBase {
     $parent = Split-Path $repo
     $checkouts = @(Get-ChildItem $parent -Directory -ErrorAction SilentlyContinue | ForEach-Object {
@@ -486,7 +517,7 @@ function Find-FreePortBase {
     $listening = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.LocalPort })
     for ($base = 21000; $base -le 29900; $base += 100) {
         if (@($claimed | Where-Object { [math]::Abs($_ - $base) -lt 5 }).Count) { continue }
-        if (-not @($base..($base + 4) | Where-Object { $_ -in $listening }).Count) { return $base }
+        if (-not @($base..($base + 4) | Where-Object { $_ -in $listening -or (Test-LocalPort $_) }).Count) { return $base }
     }
     throw 'no free port block between 21000 and 29900: give -PortBase'
 }
@@ -590,7 +621,7 @@ if ($ClientOnly) {
         return
     }
     foreach ($port in @($stack.Ports.patch, $stack.Ports.login, $stack.Ports.gateway)) {
-        Need (@(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue).Count -gt 0) "local servers must be running before -ClientOnly (missing port $port)"
+        Need ((Test-LocalPort $port) -or @(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue).Count -gt 0) "local servers must be running before -ClientOnly (missing port $port)"
     }
     if ($session -eq 'default') { Assert-GlobalSlot }
     if (-not $stack.Base) { Select-LocalGateway $stack.Ports.login -Strict }
@@ -639,9 +670,9 @@ Stop-Processes (Get-OwnServers $servers)
 foreach ($port in ($servers | ForEach-Object { $ports[$_] })) {
     foreach ($c in Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
         $proc = Get-CimInstance Win32_Process -Filter "ProcessId = $($c.OwningProcess)" -ErrorAction SilentlyContinue
-        if (-not $proc) { continue }
+        if (-not $proc -or [int]$c.OwningProcess -eq 0) { continue }
         $parent = Get-CimInstance Win32_Process -Filter "ProcessId = $($proc.ParentProcessId)" -ErrorAction SilentlyContinue
-        if ($proc.Name -in 'dotnet.exe', 'GameServer.Gateway.exe' -and ((Test-Here $proc) -or (Test-Here $parent))) {
+        if ($proc.Name -in 'dotnet.exe', 'GameServer.Gateway.exe' -and (Test-ServerHere $proc $parent)) {
             Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
         }
         else {

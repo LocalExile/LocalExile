@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Modules.Atlas;
@@ -21,13 +22,57 @@ public sealed class EldritchAltarsTests
         using var fixture = new TriggeredSummonTests.Fixture();
         var player = fixture.Player;
 
-        // 2. Verify client.db loaded Eldritch packs, all 267 AltarChoices, and every currency drop ID resolves in ItemCatalog.
+        // 2. Verify client.db loaded Eldritch packs, all 267 AltarChoices, and EVERY currency & scarab upside stat resolves in ItemCatalog.
         Assert.NotEmpty(EldritchInfluence.Packs[PrimordialBoss.Tangle]);
         Assert.NotEmpty(EldritchInfluence.Packs[PrimordialBoss.CleansingFire]);
         Assert.Equal(267, EldritchAltars.AllChoices.Count);
         Assert.NotEmpty(EldritchAltars.CurrencyDropStatToItem);
-        foreach (string itemId in EldritchAltars.CurrencyDropStatToItem.Values.Distinct())
-            Assert.NotNull(Program.Items.ById(itemId));
+        Assert.NotEmpty(EldritchAltars.ScarabDropStatToItems);
+        Assert.Equal("Metadata/Items/Currency/CurrencyRerollUnique",
+            EldritchAltars.CurrencyDropStatToItem[Stat.Of("chance_%_to_drop_additional_ancient_orb")]);
+        Assert.Equal("Metadata/Items/Currency/CurrencyRerollUnique",
+            EldritchAltars.CurrencyDropStatToItem[Stat.Of("map_boss_additional_ancient_orb_to_drop")]);
+
+        var statsTable = ClientTables.Table("Stats");
+        var mappedScarabStats = 0;
+        var mappedCurrencyStats = 0;
+        foreach (var choice in EldritchAltars.AllChoices.Where(c => c.IsUpside && c.TargetType != EldritchAltars.TargetPlayer))
+        {
+            foreach (var (statId, _, _) in choice.Stats)
+            {
+                string statName = statsTable.Row((int)statId - 1)?.Text("Id") ?? "";
+                if (statName.Contains("divination_cards", StringComparison.Ordinal))
+                    continue;
+                if (statName.Contains("scarab", StringComparison.Ordinal))
+                {
+                    Assert.True(EldritchAltars.ScarabDropStatToItems.TryGetValue(statId, out string[]? scarabs),
+                        $"Unmapped Eldritch Altar scarab upside stat: {statName}");
+                    Assert.NotEmpty(scarabs);
+                    foreach (string scarabId in scarabs)
+                    {
+                        var bt = Program.Items.ById(scarabId);
+                        Assert.NotNull(bt);
+                        Assert.True(bt.Supported, $"Unsupported scarab in altar pool: {scarabId}");
+                        Assert.DoesNotContain("Rusted ", bt.Name, StringComparison.Ordinal);
+                        Assert.DoesNotContain("Polished ", bt.Name, StringComparison.Ordinal);
+                        Assert.DoesNotContain("Gilded ", bt.Name, StringComparison.Ordinal);
+                        Assert.DoesNotContain("Winged ", bt.Name, StringComparison.Ordinal);
+                    }
+                    mappedScarabStats++;
+                }
+                else
+                {
+                    Assert.True(EldritchAltars.CurrencyDropStatToItem.TryGetValue(statId, out string? itemId),
+                        $"Unmapped Eldritch Altar currency upside stat: {statName}");
+                    var bt = Program.Items.ById(itemId);
+                    Assert.NotNull(bt);
+                    Assert.True(bt.Supported, $"Unsupported currency in altar pool: {itemId}");
+                    mappedCurrencyStats++;
+                }
+            }
+        }
+        Assert.True(mappedScarabStats >= 52, $"Expected >=52 scarab upside mappings (26 minion + 26 boss), got {mappedScarabStats}");
+        Assert.True(mappedCurrencyStats >= 58, $"Expected >=58 currency upside mappings (29 minion + 29 boss), got {mappedCurrencyStats}");
 
         // 3. Roll choices with Eldritch Gaze (extra downside + 50% upside effect) and Wrath of the Cosmos (100% Exarch downside effect + extra upside).
         var gazeStats = new Dictionary<uint, int>
@@ -118,7 +163,7 @@ public sealed class EldritchAltarsTests
     {
         using var fixture = new TriggeredSummonTests.Fixture();
         var player = fixture.Player;
-        var data = Program.WorldOf(player).CharacterData;
+        var data = Program.WorldOf(player).AccountData;
 
         // 1. Tangle story progression T9..T16 (AtlasPrimordialBossInfluence rows 0..8).
         player.Character.LeagueQuestFlags.Add(EldritchInfluence.LqfTangleUnlocked); // 351

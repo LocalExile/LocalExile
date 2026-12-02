@@ -14,7 +14,8 @@ public sealed partial class PlayerInventories
         Ring1 = 6, Ring2 = 7, Gloves = 8, Boots = 9, Belt = 10, Flask = 11, MapDevice = 13, Weapon2 = 14,
         Offhand2 = 15, CraftingBench = 16, PassiveJewels = 23, AtlasUpgrades = 39, HarvestCrafting = 43,
         HeistNpcEquipmentFirst = 45, HeistNpcEquipmentCount = 9,
-        ExpandedInventory = 84, MavenInvitations = 86, MemoryLineMaps = 94,
+        ExpandedInventory = 84, MavenInvitations = 86, KalguurDisenchanting = 87, KalguurMapping = 88,
+        RecombinatorInput = 92, RecombinatorOutput = 93, MemoryLineMaps = 94, BrequelStorage = 101,
         Mercenary1 = 95, Mercenary2 = 96, Mercenary3 = 97,
         Ring3 = 102, MercenaryTemporary = 107, DeepwaterCollection = 114,
         Cursor = InstanceInventories.CursorRow;
@@ -104,6 +105,7 @@ public sealed partial class PlayerInventories
     private readonly Lock _lock = new();
     private readonly GemSourceLifetimes.SourceStore _gemSourceLifetimes = new();
     private string? _owner;   // the character whose save this is; null while the start kit is being built
+    private Guid? _characterId;  // immutable account_characters.id this cached inventory belongs to
     private ModCatalog? _mods;  // to save mods by their Mods.dat Id
     private Item? _startWeapon;
     CharacterSaves.OpeningTutorial? newTutorial;
@@ -157,7 +159,7 @@ public sealed partial class PlayerInventories
     /// <summary>Monotonic count of all inventory mutations (saved and unsaved).</summary>
     public long Mutations => Interlocked.Read(ref _mutations);
 
-    void Persist()
+    void Persist(bool saveWeaponSet = false)
     {
         Interlocked.Increment(ref _changes);
         Interlocked.Increment(ref _mutations);
@@ -176,14 +178,18 @@ public sealed partial class PlayerInventories
             // of the save (skill bar, experience, passives) stays as it is.
             Dictionary<byte, List<CharacterSaves.SavedPlacement>> saved;
             CharacterSaves.SavedItem? weapon;
+            byte weaponSet;
             lock (_lock)
             {
                 _unsaved = false;   // this copy has it (a rollback drops the whole object)
                 saved = _items.Where(kv => kv.Value.Count > 0).ToDictionary(kv => kv.Key,
                     kv => kv.Value.Select(i => new CharacterSaves.SavedPlacement(i.Id, i.X, i.Y, CharacterSaves.ToSaved(i.Item, _mods))).ToList());
                 weapon = _startWeapon is null ? null : CharacterSaves.ToSaved(_startWeapon, _mods);
+                weaponSet = WeaponSet;
             }
             CharacterSaves.SetInventories(owner, saved, weapon);
+            if (saveWeaponSet)
+                CharacterSaves.ChangeModuleData(owner, WeaponSetSaveKey, _ => weaponSet == 1 ? "1" : "0");
         });
     }
 
@@ -234,6 +240,7 @@ public sealed partial class PlayerInventories
         InventoryItem updated;
         lock (_lock)
         {
+            if (_offered.ContainsKey(itemId)) return null;
             if (!_items.TryGetValue(row, out var list)) return null;
             int at = list.FindIndex(i => i.Id == itemId);
             if (at < 0) return null;
@@ -246,7 +253,10 @@ public sealed partial class PlayerInventories
     /// <summary>What an item needs for placement: its grid size, ItemClasses Id, how many share a cell (1: no stack),
     /// what a full stack becomes (null: it stays; 5 Scroll Fragments → a Scroll of Wisdom) and whether it is a Delve Fossil.</summary>
     public readonly record struct Shape(byte Width, byte Height, string Class, ushort MaxStack = 1, Func<Item>? FullStack = null,
-        bool IsFossil = false);
+        bool IsFossil = false)
+    {
+        public bool UsesBothHands { get; init; }
+    }
 
     /// <summary>A stack that reached its max becomes its full-stack item (one of it, same id and cell).</summary>
     public static InventoryItem Completed(InventoryItem it, Shape shape) =>
@@ -319,6 +329,19 @@ public sealed partial class PlayerInventories
     Placement? PlaceCore(byte row, int x, int y, Func<Item, Shape?> shapeOf, out string why, bool one = false, bool expandedAllowed = false,
         InventoryItem? incoming = null, bool preview = false, bool allowDisplace = true, Player? player = null)
     {
+        if (!preview && player is not null && GameEvents.InventoryRefusal.Any)
+        {
+            Item? candidate = incoming?.Item;
+            if (candidate is null)
+                lock (_lock) candidate = ItemsIn(Cursor).FirstOrDefault()?.Item;
+            if (candidate is not null)
+                foreach (var (owner, run) in GameEvents.InventoryRefusal.Subscribers(player))
+                {
+                    string? refused = null;
+                    GameEventOwners.Guard(owner, nameof(GameEvents.InventoryRefusal), () => refused = run(player, row, candidate));
+                    if (refused is not null) { why = refused; return null; }
+                }
+        }
         lock (_lock)
         {
             why = "";
@@ -339,7 +362,7 @@ public sealed partial class PlayerInventories
             {
                 slot = InstanceInventories.PlayerDefaults[row];
                 if (!Accepts(row, shape.Class)) { why = $"{shape.Class} does not go in row {row}"; return null; }
-                if (HandConflict(row, shape.Class, shapeOf) is { } conflict) { why = conflict; return null; }
+                if (HandConflict(row, shape, shapeOf) is { } conflict) { why = conflict; return null; }
                 (x, y) = (0, 0);
                 inTheWay = [.. ItemsIn(row)];
             }
@@ -349,7 +372,7 @@ public sealed partial class PlayerInventories
                 if (MercenarySlotAtX(x) is not { } spec || y < 0 || y >= spec.Height) { why = "invalid mercenary slot"; return null; }
                 if (!Accepts(spec.EquipmentRow, shape.Class)) { why = $"{shape.Class} does not go in mercenary slot {spec.EquipmentRow}"; return null; }
                 if (shape.Width > spec.Width || shape.Height > spec.Height) { why = "item does not fit in mercenary slot"; return null; }
-                if (MercenaryHandConflict(row, spec.EquipmentRow, shape.Class, shapeOf) is { } conflict) { why = conflict; return null; }
+                if (MercenaryHandConflict(row, spec.EquipmentRow, shape, shapeOf) is { } conflict) { why = conflict; return null; }
                 (x, y) = (spec.CellX, 0);
                 inTheWay = [.. ItemsIn(row).Where(i => i.X >= spec.CellX && i.X < spec.CellX + spec.Width)];
             }
@@ -358,6 +381,7 @@ public sealed partial class PlayerInventories
                 if (x < 0 || y < 0 || x + shape.Width > slot.Width || y + shape.Height > slot.Height) { why = "outside the grid"; return null; }
                 if (row == Flask && !Accepts(row, shape.Class)) { why = $"{shape.Class} does not go in the flask slots"; return null; }
                 if (row == MapDevice && !global::MapDevice.AcceptsItem(held.Item.TypeHash, shape.Class, player)) { why = $"{shape.Class} does not go in the map device"; return null; }
+                if (row == MapDevice && !global::MapDevice.AcceptsAt(held.Item.TypeHash, shape.Class, x, y, player)) { why = "a scarab does not go in the map device's top slot"; return null; }
                 if (row == MavenInvitations && !AcceptsItem(row, held.Item.TypeHash, shape.Class)) { why = "only Maven invitations go in the Maven invitation slots"; return null; }
                 if (row == MemoryLineMaps && !AcceptsItem(row, held.Item.TypeHash, shape.Class)) { why = $"{shape.Class} does not go in the memory line map device"; return null; }
                 inTheWay = [.. ItemsIn(row).Where(i => shapeOf(i.Item) is { } s && i.X < x + shape.Width && x < i.X + s.Width && i.Y < y + shape.Height && y < i.Y + s.Height)];
@@ -366,6 +390,7 @@ public sealed partial class PlayerInventories
             if (inTheWay.Any(i => _offered.ContainsKey(i.Id))) { why = "an item offered for sale is in the way"; return null; }
             bool canMerge = inTheWay is [var mergeTarget] && mergeTarget.Item.TypeHash == held.Item.TypeHash
                 && held.Item.MercenaryContract is null && mergeTarget.Item.MercenaryContract is null
+                && held.Item.ContentData is not { Count: > 0 } && mergeTarget.Item.ContentData is not { Count: > 0 }
                 && shape.MaxStack > 1 && mergeTarget.Item.StackSize < shape.MaxStack;
             if (!allowDisplace && inTheWay.Count > 0 && !canMerge) { why = "cell is occupied"; return null; }
             if (inTheWay is [var lockedTarget] && lockedTarget.Item.MercenaryLocked && !IsPermanentMercenaryRow(row))
@@ -376,6 +401,7 @@ public sealed partial class PlayerInventories
             int amount = one ? 1 : held.Item.StackSize;
             if (inTheWay is [var under] && under.Item.TypeHash == held.Item.TypeHash
                 && held.Item.MercenaryContract is null && under.Item.MercenaryContract is null
+                && held.Item.ContentData is not { Count: > 0 } && under.Item.ContentData is not { Count: > 0 }
                 && shape.MaxStack > 1 && under.Item.StackSize < shape.MaxStack)
             {
                 int moved = Math.Min(amount, shape.MaxStack - under.Item.StackSize);
@@ -723,7 +749,12 @@ public sealed partial class PlayerInventories
 
     /// <summary>Updates socketed gems using the owning item and original socket under the inventory lock.</summary>
     public IReadOnlyList<(byte Row, InventoryItem Item, IReadOnlyList<(Item Before, Item After)> Gems)> ChangeSocketedGems(
-        Func<uint, Item, ItemSocket, Item?> change)
+        Func<uint, Item, ItemSocket, Item?> change) => ChangeSocketedGems(change, null);
+
+    /// <summary>Allows a gem change to update its host atomically. The returned gem pairs describe each change before
+    /// the host is finalized, even if finalizing removes a gem.</summary>
+    public IReadOnlyList<(byte Row, InventoryItem Item, IReadOnlyList<(Item Before, Item After)> Gems)> ChangeSocketedGems(
+        Func<uint, Item, ItemSocket, Item?> change, Func<Item, Item, Item>? finishHost)
     {
         var changed = new List<(byte, InventoryItem, IReadOnlyList<(Item, Item)>)>();
         lock (_lock)
@@ -732,21 +763,25 @@ public sealed partial class PlayerInventories
                 if (!_items.TryGetValue(row, out var items)) continue;
                 for (int at = 0; at < items.Count; at++)
                 {
-                    if (items[at].Item.Sockets is not { Count: > 0 } held) continue;
+                    var original = items[at];
+                    var host = original.Item;
+                    if (host.Sockets is not { Count: > 0 } held) continue;
                     var sockets = held.ToArray();
                     var gems = new List<(Item, Item)>();
                     for (int socket = 0; socket < sockets.Length; socket++)
                         if (sockets[socket] is { Colour: not (SocketColour.Abyss or SocketColour.Delve), Gem: { } gem } entry
-                            && change(items[at].Id, items[at].Item, entry) is { } after)
+                            && change(original.Id, original.Item, entry) is { } after)
                         {
                             after = PreserveGemIdentity(gem, after);
                             gems.Add((gem, after));
-                            sockets[socket] = sockets[socket] with { Gem = after };
+                            sockets[socket] = entry with { Gem = after };
                         }
                     if (gems.Count == 0) continue;
+                    var updated = host with { Sockets = sockets };
+                    if (finishHost is not null) updated = finishHost(host, updated);
                     _unsaved = true;
                     Interlocked.Increment(ref _mutations);
-                    items[at] = items[at] with { Item = items[at].Item with { Sockets = sockets } };
+                    items[at] = original with { Item = updated };
                     changed.Add((row, items[at], gems));
                 }
             }
@@ -793,12 +828,17 @@ public sealed partial class PlayerInventories
     /// not with a two-handed weapon (a bow included); a wand only dual-wields with another wand, not a melee weapon. Call
     /// under the lock.
     /// </summary>
-    string? HandConflict(byte row, string itemClass, Func<Item, Shape?> shapeOf)
+    string? HandConflict(byte row, Shape shape, Func<Item, Shape?> shapeOf)
     {
         if (row is not (Weapon1 or Offhand1 or Weapon2 or Offhand2)) return null;
         bool main = row is Weapon1 or Weapon2;
         byte other = main ? (byte)(row + 1) : (byte)(row - 1);
-        string? otherClass = _items.TryGetValue(other, out var l) && l.Count > 0 ? shapeOf(l[0].Item)?.Class : null;
+        var otherShape = _items.TryGetValue(other, out var l) && l.Count > 0 ? shapeOf(l[0].Item) : null;
+        string itemClass = shape.Class;
+        string? otherClass = otherShape?.Class;
+        if (shape.UsesBothHands)
+            return main && otherClass is null ? null : "this weapon uses both hand slots";
+        if (!main && otherShape?.UsesBothHands == true) return "the main hand weapon uses both hand slots";
         if (main)
         {
             if (itemClass == "Bow") return otherClass is null or "Quiver" ? null : "a bow goes only with an empty off hand or a quiver";
@@ -815,14 +855,19 @@ public sealed partial class PlayerInventories
         return null;
     }
 
-    string? MercenaryHandConflict(byte row, byte equipmentRow, string itemClass, Func<Item, Shape?> shapeOf)
+    string? MercenaryHandConflict(byte row, byte equipmentRow, Shape shape, Func<Item, Shape?> shapeOf)
     {
         if (equipmentRow is not (Weapon1 or Offhand1)) return null;
         bool main = equipmentRow == Weapon1;
         var otherSpec = MercenarySlotForEquipmentRow(main ? Offhand1 : Weapon1)!.Value;
-        string? otherClass = _items.TryGetValue(row, out var list)
+        var otherShape = _items.TryGetValue(row, out var list)
             && list.FirstOrDefault(i => i.X >= otherSpec.CellX && i.X < otherSpec.CellX + otherSpec.Width) is { } other
-            ? shapeOf(other.Item)?.Class : null;
+            ? shapeOf(other.Item) : null;
+        string itemClass = shape.Class;
+        string? otherClass = otherShape?.Class;
+        if (shape.UsesBothHands)
+            return main && otherClass is null ? null : "this weapon uses both hand slots";
+        if (!main && otherShape?.UsesBothHands == true) return "the main hand weapon uses both hand slots";
         if (main)
         {
             if (itemClass == "Bow") return otherClass is null or "Quiver" ? null : "a bow goes only with an empty off hand or a quiver";
@@ -845,7 +890,8 @@ public sealed partial class PlayerInventories
         uint[] removed;
         lock (_lock)
         {
-            if (!_items.TryGetValue(row, out var list) || list.Count == 0) return [];
+            if (!_items.TryGetValue(row, out var list) || list.Count == 0
+                || list.Any(i => _offered.ContainsKey(i.Id))) return [];
             removed = [.. list.Select(i => i.Id)];
             list.Clear();
             if (row == Cursor) _heldFrom = null;
@@ -864,6 +910,7 @@ public sealed partial class PlayerInventories
         lock (_lock)
         {
             var list = ItemsIn(row);
+            if (list.Any(i => _offered.ContainsKey(i.Id))) return ([], []);
             removed = [.. list.Select(i => i.Id)];
             list.Clear();
             foreach (var (x, y, item) in items)
@@ -903,7 +950,7 @@ public sealed partial class PlayerInventories
             {
                 if (!Accepts(spec.EquipmentRow, shape.Class)) continue;
                 if (shape.Width > spec.Width || shape.Height > spec.Height) continue;
-                if (MercenaryHandConflict(targetRow, spec.EquipmentRow, shape.Class, shapeOf) is not null) continue;
+                if (MercenaryHandConflict(targetRow, spec.EquipmentRow, shape, shapeOf) is not null) continue;
                 if (canEquip is not null && !canEquip(spec.EquipmentRow, item.Item)) continue;
                 bool empty = !targetList.Any(i => i.X >= spec.CellX && i.X < spec.CellX + spec.Width);
                 if (empty) { chosen = spec; chosenEmpty = true; break; }
@@ -1024,7 +1071,7 @@ public sealed partial class PlayerInventories
                 if (InstanceInventories.PlayerDefaults[row].SingleItem)
                 {
                     if (ItemsIn(row).Count != 0) continue;
-                    if (HandConflict(row, shape.Class, shapeOf) is not null) continue;
+                    if (HandConflict(row, shape, shapeOf) is not null) continue;
                     return (row, (0, 0));
                 }
                 if (FreeCellCore(row, shape.Width, shape.Height, shapeOf) is { } cell)
@@ -1043,7 +1090,7 @@ public sealed partial class PlayerInventories
         lock (_lock)
         {
             foreach (byte row in AutoEquipRows)
-                if (Accepts(row, shape.Class) && ItemsIn(row).Count == 0 && HandConflict(row, shape.Class, shapeOf) is null)
+                if (Accepts(row, shape.Class) && ItemsIn(row).Count == 0 && HandConflict(row, shape, shapeOf) is null)
                     return (row, 0, 0);
             if (Accepts(Flask, shape.Class) && FreeCell(Flask, shape.Width, shape.Height, shapeOf) is { } flaskCell)
                 return (Flask, flaskCell.X, flaskCell.Y);
@@ -1075,22 +1122,40 @@ public sealed partial class PlayerInventories
     }
 
     /// <summary>Which weapon set is in the hands: 0 the first, 1 the second (the 0x21 / 0xde flag the panel's I / II tab
-    /// shows). Kept for the character while the server runs (C→S 0xdd, 13-items.md "Weapon swap").</summary>
-    public byte WeaponSet { get; set; }
+    /// shows). Saved with the inventory rows (C→S 0xdd, 13-items.md "Weapon swap").</summary>
+    public byte WeaponSet { get; private set; }
+    const string WeaponSetSaveKey = "inventory.weaponSet";
 
     /// <summary>The weapon swap: the hands' rows (Weapon1, Offhand1) and the other set's (Weapon2, Offhand2, rows 14, 15)
     /// trade their items, keeping ids and cells, as the client shows the active set in the hands' rows. Saved.</summary>
-    public void SwapWeaponSets()
+    public void SwapWeaponSets() => SwapWeaponSetsCore(null);
+    public void SwapWeaponSets(byte desiredSet)
     {
-        lock (_lock)
-            foreach (var (hand, other) in new[] { (Weapon1, Weapon2), (Offhand1, Offhand2) })
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(desiredSet, (byte)1);
+        SwapWeaponSetsCore(desiredSet);
+    }
+
+    void SwapWeaponSetsCore(byte? requestedSet)
+    {
+        void Swap()
+        {
+            lock (_lock)
             {
-                var inHand = _items.TryGetValue(hand, out var a) ? a : [];
-                var away = _items.TryGetValue(other, out var b) ? b : [];
-                _items[hand] = away;
-                _items[other] = inHand;
+                byte desiredSet = requestedSet ?? (byte)(WeaponSet ^ 1);
+                if (desiredSet == WeaponSet) return;
+                foreach (var (hand, other) in new[] { (Weapon1, Weapon2), (Offhand1, Offhand2) })
+                {
+                    var inHand = _items.TryGetValue(hand, out var a) ? a : [];
+                    var away = _items.TryGetValue(other, out var b) ? b : [];
+                    _items[hand] = away;
+                    _items[other] = inHand;
+                }
+                WeaponSet = desiredSet;
             }
-        Persist();
+            Persist(saveWeaponSet: true);
+        }
+        if (_owner is null) Swap();
+        else Saves.Atomically(Swap);
     }
 
     /// <summary>A free cell for an item of this size in a grid inventory, row by row; null when it is full.</summary>
@@ -1166,6 +1231,7 @@ public sealed partial class PlayerInventories
     {
         lock (_lock)
         {
+            if (_offered.ContainsKey(itemId)) return null;
             var items = ItemsIn(row);
             int at = items.FindIndex(i => i.Id == itemId);
             if (at < 0) return null;
@@ -1201,7 +1267,7 @@ public sealed partial class PlayerInventories
         {
             var items = ItemsIn(row);
             for (int i = 0; i < items.Count; i++)
-                if (!items[i].Item.Identified && items[i].Item.Components.Contains("Mods"))
+                if (!items[i].Item.Identified && !_offered.ContainsKey(items[i].Id) && items[i].Item.Components.Contains("Mods"))
                     identified.Add(items[i] = items[i] with { Item = items[i].Item with { Identified = true } });
         }
         if (identified.Count > 0) Persist();
@@ -1215,6 +1281,7 @@ public sealed partial class PlayerInventories
         InventoryItem? result = null;
         lock (_lock)
         {
+            if (_offered.ContainsKey(itemId)) return null;
             var items = ItemsIn(row);
             int at = items.FindIndex(i => i.Id == itemId);
             if (at < 0) return null;
@@ -1295,8 +1362,8 @@ public sealed partial class PlayerInventories
         int max = Math.Max((int)shape.MaxStack, 1), left = item.StackSize;
         var changed = new List<InventoryItem>();
         var added = new List<InventoryItem>();
-        if (max > 1 && item.MercenaryContract is null)
-            foreach (var s in items.Where(i => i.Item.MercenaryContract is null && i.Item.TypeHash == item.TypeHash && i.Item.StackSize < max).OrderByDescending(i => i.Item.StackSize).ToList())
+        if (max > 1 && item.MercenaryContract is null && item.ContentData is not { Count: > 0 })
+            foreach (var s in items.Where(i => !_offered.ContainsKey(i.Id) && i.Item.MercenaryContract is null && i.Item.ContentData is not { Count: > 0 } && i.Item.TypeHash == item.TypeHash && i.Item.StackSize < max).OrderByDescending(i => i.Item.StackSize).ToList())
             {
                 if (left == 0) break;
                 int take = Math.Min(left, max - s.Item.StackSize);
@@ -1346,6 +1413,30 @@ public sealed partial class PlayerInventories
             ItemsIn(Cursor).Add(held);
             return held;
         }
+    }
+
+    /// <summary>Consumes two unchanged inputs and optionally puts their result in an empty output row, in one save.</summary>
+    public bool TryExchangePair(byte inputRow, InventoryItem first, InventoryItem second, byte outputRow, Item? result,
+        out InventoryItem? placed)
+    {
+        placed = null;
+        lock (_lock)
+        {
+            var inputs = ItemsIn(inputRow);
+            var outputs = ItemsIn(outputRow);
+            if (first.Id == second.Id || outputs.Count != 0 || _offered.ContainsKey(first.Id) || _offered.ContainsKey(second.Id)
+                || !inputs.Contains(first) || !inputs.Contains(second)) return false;
+            inputs.Remove(first);
+            inputs.Remove(second);
+            if (result is not null)
+            {
+                placed = new InventoryItem(_nextItemId++, 0, 0, result);
+                outputs.Add(placed);
+            }
+            if (inputRow == Cursor || outputRow == Cursor) _heldFrom = null;
+        }
+        Persist();
+        return true;
     }
 
     /// <summary>Takes an item out of an inventory; null when it is not there.</summary>
@@ -1449,20 +1540,31 @@ public sealed partial class PlayerInventories
     public Action? Changed;
 
     private static readonly ConcurrentDictionary<string, int> ClassRows = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, Guid> CharacterIds = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The character's class (Characters.dat row), for its start kit: set when it connects, before its items
-    /// are first used. Items kept in memory without a save file belonged to a deleted character of the same name (Auth
-    /// sets the save aside, and every character's items are saved as soon as they exist), so they are dropped.</summary>
-    public static void SetClass(string character, int characterRow)
+    /// <summary>The character's class (Characters.dat row) and immutable id, set when it connects before its items are
+    /// first used. Cached per-name state belonging to a deleted or renamed character of the same name (missing save or a
+    /// different <paramref name="characterId"/>) is dropped so a rename/delete+reuse never serves another character's items.</summary>
+    public static void SetClass(string character, int characterRow, Guid? characterId = null)
     {
         ClassRows[character] = characterRow;
-        if (CharacterSaves.Load(character) is not null) return;
-        CharacterSaves.ForgetExperience(character);   // a deleted character's, if any
+        bool identityChanged = false;
+        if (characterId is Guid id)
+        {
+            if (CharacterIds.TryGetValue(character, out var previousId) && previousId != id)
+                identityChanged = true;
+            if (ByCharacter.TryGetValue(character, out var existing) && existing._characterId is Guid ownerId && ownerId != id)
+                identityChanged = true;
+            CharacterIds[character] = id;
+        }
+        if (!identityChanged && CharacterSaves.Load(character) is not null) return;
+        CharacterSaves.ForgetExperience(character);   // a deleted or renamed character's, if any
+        CharacterEquipmentState.Replaced(character);
         if (ByCharacter.TryRemove(character, out var gone))
         {
             gone._stale = true;
             gone._gemSourceLifetimes.RetireOwner();
-            Console.WriteLine($"[gateway] {character}: no save any more (deleted?), items start over");
+            Console.WriteLine($"[gateway] {character}: {(identityChanged ? "character identity changed" : "no save any more (deleted?)")}, items reloaded");
         }
     }
 
@@ -1511,6 +1613,7 @@ public sealed partial class PlayerInventories
             var saved = FromSave(name, catalog);
             var inv = saved ?? StartKit(catalog, folder, ClassRows.GetValueOrDefault(name, 1));
             inv._owner = name;
+            inv._characterId = CharacterIds.TryGetValue(name, out var cid) ? cid : null;
             inv._mods = catalog.Mods;
             if (saved is null) Saves.Atomically(() =>
             {
@@ -1524,7 +1627,7 @@ public sealed partial class PlayerInventories
     static PlayerInventories? FromSave(string character, ItemCatalog catalog)
     {
         if (CharacterSaves.Load(character) is not { } save) return null;
-        var inv = new PlayerInventories();
+        var inv = new PlayerInventories { WeaponSet = save.ModuleData?.GetValueOrDefault(WeaponSetSaveKey) == "1" ? (byte)1 : (byte)0 };
         foreach (var (row, items) in save.Inventories)
             foreach (var p in items)
             {
@@ -1544,6 +1647,12 @@ public sealed partial class PlayerInventories
                 .Select(i => i with { X = _offered[i.Id].X, Y = _offered[i.Id].Y })];
     }
 
+    /// <summary>Whether <paramref name="itemId"/> is currently locked in an open vendor sale or player trade offer.</summary>
+    public bool IsOffered(uint itemId)
+    {
+        lock (_lock) return _offered.ContainsKey(itemId);
+    }
+
     /// <summary>
     /// Offers an item for sale at (x, y) of the offer window. An item in an inventory stays in its cell, as the greyed
     /// imprint; the held item goes back to the main inventory cell it was picked up from (or the first free one) and waits
@@ -1556,7 +1665,7 @@ public sealed partial class PlayerInventories
         bool moved = false;
         lock (_lock)
         {
-            if (row == MercenaryTemporary || _offered.ContainsKey(itemId) || ItemsIn(row).FirstOrDefault(i => i.Id == itemId) is not { } it
+            if (IsMercenaryRow(row) || _offered.ContainsKey(itemId) || ItemsIn(row).FirstOrDefault(i => i.Id == itemId) is not { } it
                 || it.Item.MercenaryLocked || it.Item.SkinTransferSource is not null || it.Item.Sockets.Any(s => s.Gem is not null)) return null;
             if (row == Cursor)
             {

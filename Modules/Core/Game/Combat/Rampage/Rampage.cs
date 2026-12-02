@@ -31,9 +31,13 @@ public static partial class Game
     }
 
     static (uint Life, bool StageStarts) TakeOwnerDamageLocked(Player player, SpawnedMonster m, int damage,
-        bool? rampageSource = null, IReadOnlyDictionary<uint, int>? playerStats = null, bool poisonDeath = false)
+        bool? rampageSource = null, IReadOnlyDictionary<uint, int>? playerStats = null, bool poisonDeath = false,
+        bool deferLifeLoss = false)
     {
-        var result = TakeDamageLocked(m, damage);
+        var result = deferLifeLoss ? TakeDamageLocked(m, damage, player.Area)
+            : TakeAreaDamageLocked(player.Area, m, damage, ProjectileWorldTime(player));
+        if (result.Life > 0 && result.Life < m.Life && m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
+            HarvestVaalSoulsAtLifeThresholdLocked(player, m, m.Life, result.Life);
         if (m.Life > 0 && result.Life == 0)
         {
             CaptureMadnessExplosionLocked(player, m);
@@ -42,6 +46,7 @@ public static partial class Game
             m.TauntedAtDeath = m.TauntedUntil > now || DecoyTarget(m, now) is not null
                 || ActiveMinionTaunter(player, m.ObjectId, m, now) is not null;
             m.WitherStacksAtDeath = ReadWithered(m, now).Count;
+            CaptureLootAilmentsAtDeath(m, now);
             m.CursedAtDeath = false;
             m.NonAuraHexUntilAtDeath = 0;
             foreach (var curse in m.Curses.All.Values)
@@ -104,7 +109,10 @@ public static partial class Game
         double now = ProjectileWorldTime(player);
         ReconcileRampage(player, enabled, now);
         int movement = player.Rampage.Current.MovementPercent;
-        player.Rampage.Kill(now, target, enabled, true, true, true);
+        if (player.Rampage.Kill(now, target, enabled, true, true, true)
+            && player.Rampage.KillsInStreak % 50 == 0
+            && (playerStats ?? StatSourceValues(player)).GetValueOrDefault(Stat.AddFrenzyChargeEvery50RampageStacks) != 0)
+            ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Frenzy, 1, "Rampage kill"));
         RampageThresholdEffects(player);
         if (movement != player.Rampage.Current.MovementPercent) player.ApplyMovementSpeedAt(now);
     }
@@ -115,12 +123,24 @@ public static partial class Game
     {
         int[] crossed = player.Rampage.TakeThresholds();
         if (crossed.Length == 0) return;
+        double now = AreaTime(player);
+        player.RecentEvents.Record(RampagedRecently, now);
         int Get(uint key) => PlayerStat(player, key);
         int heal = Get(Stat.RecoverPctMaximumLifeOnRampageThreshold);
         if (heal > 0 && player.PlayerLife > 0 && !LifeRecovery.NonLeechBlocked(Get))
             player.PlayerLife = (uint)Math.Min(player.PlayerMaxLife,
                 (long)player.PlayerLife + (long)player.PlayerMaxLife * heal / 100);
-        double now = AreaTime(player);
+        if (Get(Stat.GroundSmokeOnRampageThresholdMs) is int smokeMs and > 0)
+        {
+            const int radius = 16;
+            var at = player.Walk.Position(now);
+            var kind = FlaskGrounds.Kind.SmokeCloud;
+            player.FlaskGrounds.Add(new(kind, at.X, at.Y, radius, now + smokeMs / 1000d,
+                QueueGroundArtLocked(player, kind, at, radius)));
+            PresentNearby(player);
+        }
+        if (Get(Stat.GainUnholyMightOnRampageThresholdMs) is int mightMs and > 0)
+            GrantTimedUnholyMightLocked(player, now, mightMs / 1000d);
         if (Get(Stat.GainPhysicalDamageImmunityOnRampageThresholdMs) is int immuneMs and > 0)
             player.PhysicalImmunityUntil = Math.Max(player.PhysicalImmunityUntil, now + immuneMs / 1000.0);
         if (Get(Stat.PhasingOnRampageThresholdMs) is int phasingMs and > 0) GainPhasing(player, phasingMs / 1000.0);
@@ -191,7 +211,8 @@ public static partial class Game
                 stats[key] = (int)Math.Clamp((long)stats.GetValueOrDefault(key) + amount, int.MinValue, int.MaxValue);
         }
         Add(Stat.DamagePlusPct, value.DamagePercent);
-        Add(Stat.MovementVelocityPlusPct, value.MovementPercent);
+        if (!player.Pools.FixedMovementVelocity)
+            Add(Stat.MovementVelocityPlusPct, value.MovementPercent);
         // "1% increased Rarity of Items found per X Rampage Kills": the streak's stack count.
         if (Stat.ItemFoundRarityPlus1PctPerXRampageStacks is var rarityPerStacks
             && stats.GetValueOrDefault(rarityPerStacks) is int perKills)

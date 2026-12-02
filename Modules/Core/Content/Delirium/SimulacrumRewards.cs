@@ -5,6 +5,11 @@ namespace GameServer.Modules.Delirium;
 
 public sealed partial class DeliriumModule
 {
+    static IReadOnlySet<int> BasicOilRows = new HashSet<int>();
+
+    static void LoadRewardData() => BasicOilRows = ClientTables.TableOrEmpty("BlightCraftingItems")
+        .Where(row => row.Int("Tier") > 0).Select(row => row.Int("Oil")).ToHashSet();
+
     static readonly string[] EncounterUniques = ["Voices", "Megalomaniac", "Split Personality", "Assailum", "Algor Mortis", "Perfidy",
         "The Front Line", "The Interrogation", "Natural Affinity"];
 
@@ -38,23 +43,28 @@ public sealed partial class DeliriumModule
         UniqueCatalog.Definition[] GetUniquePool()
         {
             if (_uniquePool is null)
-                _uniquePool = [.. Uniques.All.Where(u => !EncounterUniques.Contains(u.Name) && Catalog.Find(u.BaseTypeId) is { } t
+                _uniquePool = [.. Uniques.All.Where(u => !u.EncounterOnly && !EncounterUniques.Contains(u.Name) && Catalog.Find(u.BaseTypeId) is { } t
                     && t.DropLevel <= Level && ItemDrops.Droppable(t))];
             return _uniquePool;
         }
 
         /// <summary>One item of one AfflictionRewardTypes kind, or null when its pool has nothing at this level.</summary>
-        public Item? Kind(int kind)
+        public Item? Kind(int kind, int orbChancePct = 0)
         {
+            if (kind == 18)
+                kind = DeliriumMirrorEncounter.MirrorRewardPool[Random.Next(DeliriumMirrorEncounter.MirrorRewardPool.Length)];
             Item? item;
-            if (kind == 0) item = Currency();
+            if (kind is 0 or 9 or 16) item = Currency();
             else if (kind == 14) item = Drops.Scarab(Random, Level)?.Item;
             else if (kind == 17) item = Drops.Card(Random, Level)?.Item;
             else if (kind == 3) item = Drops.Map(Level, MonsterRarity.Rare, Math.Clamp(Level - 67, 1, 16), Random, 0, 1, 0, 0, CorruptEightModMaps)?.Item;
             else if (kind == 1) item = Drops.PickUnique(GetUniquePool(), Random) is { } unique ? Uniques.Create(unique, Random) : null;
             else if (kind == 25)
             {
-                bool wantCluster = Random.Next(100) < 45;
+                const double BaseOrbChance = 0.55;
+                bool wantCluster = orbChancePct == 0
+                    ? Random.Next(100) < 45
+                    : Random.NextDouble() >= Math.Clamp(BaseOrbChance * (1 + orbChancePct / 100d), 0, 1);
                 var preferred = All.Where(t => wantCluster ? t.Cluster is not null : Eligible(25, t, Gems) && t.Cluster is null).ToArray();
                 var pool = preferred.Length > 0 ? preferred : All.Where(t => Eligible(25, t, Gems)).ToArray();
                 var type = pool.Length == 0 ? null : pool[Random.Next(pool.Length)];
@@ -122,15 +132,24 @@ public sealed partial class DeliriumModule
     public static List<Item> RollMirrorRewards(Player player, byte level, IReadOnlyList<int> rewards, IReadOnlyList<int> counts, int splinters)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return [];
-        var rolls = new RewardRolls(player, level);
-        var result = new List<Item>();
+        bool hasTileRewards = false;
         for (int i = 0; i < rewards.Count; i++)
         {
-            int count = i < counts.Count ? counts[i] : 0;
-            for (int n = 0; n < count; n++)
-                if (rolls.Kind(rewards[i]) is { } earned) result.Add(earned);
+            if (i < counts.Count && counts[i] > 0) { hasTileRewards = true; break; }
         }
-        if (splinters > 0 && rolls.Catalog.Find("Metadata/Items/Currency/CurrencyAfflictionShard") is { Supported: true } shard)
+        var result = new List<Item>();
+        if (hasTileRewards)
+        {
+            var rolls = new RewardRolls(player, level);
+            int orbChance = AreaLeagueStats(player).GetValueOrDefault(Stat.MapAfflictionRewardsPlusPctChanceToDropDeliriumOrbs);
+            for (int i = 0; i < rewards.Count; i++)
+            {
+                int count = i < counts.Count ? counts[i] : 0;
+                for (int n = 0; n < count; n++)
+                    if (rolls.Kind(rewards[i], orbChance) is { } earned) result.Add(earned);
+            }
+        }
+        if (splinters > 0 && ItemsFor(player).Find("Metadata/Items/Currency/CurrencyAfflictionShard") is { Supported: true } shard)
         {
             int remaining = splinters;
             while (remaining > 0)
@@ -160,9 +179,11 @@ public sealed partial class DeliriumModule
         15 => t.Id.Contains("/CurrencyDelveCrafting", StringComparison.Ordinal),
         19 => t.Class == "Amulet" && t.Id.Contains("Talisman", StringComparison.Ordinal),
         20 => t.Id.Contains("/CurrencyOfferingToTheGoddess", StringComparison.Ordinal),
-        22 => t.Class is "Incubator" or "IncubatorStackable" || t.Id.Contains("CurrencyLegion", StringComparison.Ordinal),
-        23 => t.Class == "StackableCurrency" && t.Id.Contains("Oil", StringComparison.Ordinal),
-        24 => t.Class == "StackableCurrency" && t.Id.Contains("/CurrencyJewelleryQuality", StringComparison.Ordinal),
+        22 => t.Class == "IncubatorStackable" || t.Id.Contains("CurrencyLegion", StringComparison.Ordinal),
+        23 => t.Class == "StackableCurrency" && (BasicOilRows.Contains(t.Row)
+            || t.Id == "Metadata/Items/Currency/CurrencyExtractOil"),
+        24 => t.Class == "StackableCurrency" && t.Id.Contains("/CurrencyJewelleryQuality", StringComparison.Ordinal)
+            && t.Id != CurrencyEffects.TaintedCatalyst,
         25 => t.Cluster is not null || (t.Id.Contains("/CurrencyAfflictionOrb", StringComparison.Ordinal)
             && !t.Id.Contains("Harbinger", StringComparison.Ordinal)
             && !t.Id.Contains("Prophecies", StringComparison.Ordinal)

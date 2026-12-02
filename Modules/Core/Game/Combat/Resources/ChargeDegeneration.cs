@@ -25,7 +25,10 @@ public sealed class ChargeDegeneration
         Array.Clear(PerMinute); Hosts = []; Items = [];
     }
 
-    public void Advance(double now, ChargeSession session, Func<double, double, double> moving)
+    public void Advance(double now, ChargeSession session, Func<double, double, double> moving) =>
+        Advance(now, session, moving, default);
+
+    internal void Advance(double now, ChargeSession session, Func<double, double, double> moving, DamageTakenWindow damageTime)
     {
         if (double.IsNaN(At)) { At = now; return; }
         if (now <= At) return;
@@ -36,7 +39,7 @@ public sealed class ChargeDegeneration
             var limits = session.Limits(type);
             int minimum = limits.Minimum, count = session.Effective(type);
             double end = Math.Min(now, i == 0 ? HitUntil : i == 2 ? CritUntil : double.PositiveInfinity);
-            double Seconds(double until) => i == 1 ? moving(At, until) : Math.Max(0, until - At);
+            double Seconds(double until) => i == 1 ? damageTime.MovingSeconds(At, until, moving) : damageTime.Seconds(At, until);
             double seconds = minimum * Seconds(end)
                 + Math.Max(0, count - minimum) * Seconds(Math.Min(end, session.State.ExpiresAt(type)));
             Pending[i] += seconds * PerMinute[i] / 60d;
@@ -101,13 +104,12 @@ public static partial class Game
             if (raw <= 0 || player.PlayerLife == 0 || player.Closed || player.LeavingArea || !CurrentGameWork
                 || InGracePeriod(player) || InTown(player) || player.Immune || HardcoreProgressBlocked(player)
                 || DamageImmunities.From(Get).Contains(type)) continue;
-            double resistance = Math.Clamp(Resistance(player, type), -200, MaxResistance(player, type));
-            int damage = IncomingResourceDefences.TakenOverTime(raw * (1 - resistance / 100d), Get, ref state.TakenCarry[i],
+            double resistance = Math.Clamp(DamageTakenResistance(player, type), -200, MaxResistance(player, type));
+            int damage = PlayerTakenOverTime(player, raw * (1 - resistance / 100d), Get, ref state.TakenCarry[i],
                 IncomingResourceDefences.LessTakenPct(player.Pools, Get),
                 typedIncreasedPct: ActorScale.Saturate((long)Get(Stat.Of($"{type.ToString().ToLowerInvariant()}_damage_taken_+%")) + Get(Stat.ElementalDamageTakenPlusPct)),
                 reductionPct: ChargeEffects.Reduction(Get).Elemental);
-            int life = IncomingResourceDefences.DamageOverTime(player.EnergyShield, damage,
-                Get(IncomingResourceDefences.BypassStat), now, ref state.BypassCarry[i]);
+            int life = DamagePlayerNonChaosOverTime(player, type, damage, now, Get, ref state.BypassCarry[i]);
             player.PlayerLife = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - life), now);
             total = ActorScale.Saturate((long)total + life);
         }

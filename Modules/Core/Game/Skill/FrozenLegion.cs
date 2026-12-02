@@ -176,7 +176,7 @@ public static partial class Game
                         actionToken: null, cooldownUse: null, melee: true, damageMore: 1, excludeMonster: 0, critical,
                         channelGeneration: null, targetId: 0, repeat: 0, radiusOverride: radius, once: null,
                         repeatDelay: 0, radiusMore: 1, sacrifice: null, swingAt: null, triggeredCurrent: Current,
-                        discharge: null, strikeIndex: 0, firstContactAt: null, ruthlessMore: 1, priorTargets: null,
+                        discharge: null, strikeIndex: 0, firstContactAt: null, ruthlessUse: RuthlessUse.None, priorTargets: null,
                         scaledBlastChaos: 0, singleStrikeTarget: null, onHit: null, scheduledSession: session,
                         cryExerted: false, prepaidRawExtra: 0, baseChaos: 0, hammer: null,
                         retainedAttack: attack, allowMeleeSplash: false, contactTargets: targets);
