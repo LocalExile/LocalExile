@@ -3452,6 +3452,8 @@ public static partial class Game
             && GameServer.Core.World.RandomRolls.Chance(halfAreaChance, 100, player.IncomingHitRandom);
         double reservationFactor = ReservationHitTakenFactor(player, m, now, StatOf) * RavenousTakenFactor(player, m);
         double windDancer = WindDancerHitFactor(player, attackHit, now, stats) * InfusedChannellingHitFactor(player, now);
+        int beastPhysicalTaken = StatOf(Stat.PhysicalDamageTakenPlusVsBeasts) is int beastFlat and not 0
+            && m.Variety is { } beast && MonsterModRolls.HasVarietyTag(beast.Row, "beast") ? beastFlat : 0;
         double spellTakenFinal = spellHit && StatOf(Stat.RareMonsterModSpellDamageTakenPlusPctFinal) is int spellFinal and not 0
             ? Math.Max(0, 1.0 + spellFinal / 100.0) : 1.0;
         foreach (var (type, range) in mitigated.Components)
@@ -3466,7 +3468,8 @@ public static partial class Game
             // unless ranged.
             if (!immune.Contains(type))
             {
-                value = Math.Max(0, value + PlayerDamageTaken.Flat(type, attack: attackHit, StatOf));
+                value = Math.Max(0, ActorScale.Saturate((long)value + PlayerDamageTaken.Flat(type, attack: attackHit, StatOf)
+                    + (type == DamageType.Physical ? beastPhysicalTaken : 0)));
                 if (spellHit && StatOf(Stat.SpellDamageTakenPlusPerBarkskinStack) is int perBark and not 0
                     && StatOf(Stat.CurrentBarkskinStacks) is int barkStacks and > 0)
                     value = Math.Max(0, value + perBark * barkStacks);
