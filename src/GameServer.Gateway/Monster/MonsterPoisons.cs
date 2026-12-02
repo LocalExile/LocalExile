@@ -30,12 +30,12 @@ public sealed class MonsterPoisons
         public static readonly Settings None = new(0, 0, 0, 0, 0, 0);
 
         public bool AllDamageWithWeapon { get; init; }
-        internal ContactPoisonRanges?[]? TargetConditions { get; init; }
+        public ContactPoisonRanges?[]? TargetConditions { get; init; }
 
-        internal ContactPoisonRanges RangesFor(int conditions) =>
+        public ContactPoisonRanges RangesFor(int conditions) =>
             TargetConditions?[conditions] ?? new(new(Min, Max, CriticalMin, CriticalMax), AllDamageAgainstVines);
 
-        internal Settings ForTarget(bool fresh, bool bleeding)
+        public Settings ForTarget(bool fresh, bool bleeding)
         {
             if (TargetConditions is null) return this;
             var ranges = RangesFor((fresh ? FreshTarget : 0) | (bleeding ? BleedingTarget : 0));
@@ -116,9 +116,9 @@ public sealed class MonsterPoisons
         }
     }
 
-    internal const int FreshTarget = 1, BleedingTarget = 2;
+    public const int FreshTarget = 1, BleedingTarget = 2;
 
-    internal readonly record struct ContactPoisonRanges(MonsterIgnites.DamageRanges Regular,
+    public readonly record struct ContactPoisonRanges(MonsterIgnites.DamageRanges Regular,
         MonsterIgnites.DamageRanges? AgainstVines)
     {
         public ContactPoisonRanges Scale(double nonCritical, double critical)
@@ -129,7 +129,7 @@ public sealed class MonsterPoisons
         }
     }
 
-    internal static uint ContactPoisonDamageRow(string hand, int conditions, bool vines, bool maximum, bool critical) =>
+    public static uint ContactPoisonDamageRow(string hand, int conditions, bool vines, bool maximum, bool critical) =>
         Stat.Of($"server_poison_contact_{hand}_{conditions}_{vines}_{maximum}_{critical}");
 
     public static uint VinePoisonDamageRow(string hand, bool maximum, bool critical) =>

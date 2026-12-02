@@ -455,7 +455,8 @@ public static partial class Game
         {
             var owner = CurseOwnerInArea(player, mark.Caster);
             if (owner is null || !RandomRolls.Chance(mark.TransferChance, 100, AreaRng(owner))) continue;
-            int limit = CurseLimit(owner, CharacterPlayerStats(owner));
+            var ownerStats = CharacterPlayerStats(owner);
+            int limit = CurseLimit(owner, ownerStats);
             if (limit < 1) continue;
             foreach (var target in owner.Area.MonstersNear(at, radius).Select(entry => entry.Value)
                 .Where(m => m is { Hostile: true, Dead: false, Life: > 0, WorldHidden: false }
@@ -467,7 +468,7 @@ public static partial class Game
                 {
                     Applied = now,
                     Buff = owner.NextBuff++,
-                    TrackMarkDamageTimeline = stats.GetValueOrDefault(Stat.DamageTakenPlusPctFinalFromEnemiesNearMarkedEnemy) != 0,
+                    TrackMarkDamageTimeline = ownerStats.GetValueOrDefault(Stat.DamageTakenPlusPctFinalFromEnemiesNearMarkedEnemy) != 0,
                 };
                 target.Monster.Curses.Put(transferred, limit);
                 if (!ReferenceEquals(target.Monster.Curses.All.GetValueOrDefault((mark.Caster, mark.Effect)), transferred)) continue;

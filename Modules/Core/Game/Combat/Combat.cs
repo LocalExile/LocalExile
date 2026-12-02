@@ -1049,19 +1049,32 @@ public static partial class Game
 
     internal readonly record struct SweepHandHits(DamagePacket Main, DamagePacket Off)
     {
-        public DamagePacket TakenFromHand(bool main, DamagePacket rollRange, DamagePacket rolled, DamagePacket mitigated) =>
-            mitigated.Select((type, range) =>
+        public DamagePacket TakenFromHand(bool main, DamagePacket rollRange, DamagePacket rolled, DamagePacket mitigated,
+            double fireBeforeHallow = 0, double hallowFire = 0)
+        {
+            var hits = this;
+            double HandFraction(DamageType type)
             {
-                var hand = (main ? Main : Off)[type];
-                if (hand.IsZero) return default;
-                var total = Main[type].Add(Off[type]);
+                var hand = (main ? hits.Main : hits.Off)[type];
+                if (hand.IsZero) return 0;
+                var total = hits.Main[type].Add(hits.Off[type]);
                 var scaled = rollRange[type];
                 double position = scaled.Max > scaled.Min
                     ? Math.Clamp((rolled[type].Min - scaled.Min) / (scaled.Max - scaled.Min), 0, 1) : 0;
                 double handDamage = hand.Min + (hand.Max - hand.Min) * position;
                 double totalDamage = total.Min + (total.Max - total.Min) * position;
-                return range.Scale(totalDamage > 0 ? Math.Clamp(handDamage / totalDamage, 0, 1) : 0);
+                return totalDamage > 0 ? Math.Clamp(handDamage / totalDamage, 0, 1) : 0;
+            }
+
+            return mitigated.Select((type, range) =>
+            {
+                double fraction = HandFraction(type);
+                if (type == DamageType.Fire && hallowFire > 0)
+                    fraction = (fireBeforeHallow * fraction + hallowFire * HandFraction(DamageType.Physical))
+                        / (fireBeforeHallow + hallowFire);
+                return range.Scale(fraction);
             });
+        }
     }
 
     static MonsterIgnites.Settings SupportedHandIgnite(Player player, ushort skillId, bool spell, string hand,
@@ -5813,8 +5826,9 @@ public static partial class Game
                     if (targetHitMore != 1) rolled = rolled.Scale(targetHitMore);
                     // Hallow: an attack by another attacker against an enemy affected by Hallowing Flame gains its share
                     // of physical damage as extra fire, and removes the flame.
-                    if (!spell)
-                        TryConsumeHallowingFlameLocked(player, m, ref rolled, ProjectileWorldTime(player));
+                    double fireBeforeHallow = rolled[DamageType.Fire].Min;
+                    double hallowFire = !spell && TryConsumeHallowingFlameLocked(player, m, ref rolled, ProjectileWorldTime(player))
+                        ? rolled[DamageType.Fire].Min - fireBeforeHallow : 0;
                     if (attack)
                         rolled = WithExertedAttackDamage(rolled, skillStats, cryExerted == true, otherWarcries, rallyingDamage,
                             playerStats, ambush: retainedAttack?.AmbushExerted ?? criticalRoll.AmbushExerted);
@@ -6092,9 +6106,10 @@ public static partial class Game
                         }
                         bool preCursed = m.HasCurses && m.Curses.HasActive(at);
                         DamagePacket? mainHandTaken = null, offHandTaken = null;
+                        DamagePacket TakeFromHand(bool main) => profile.HandHits?.TakenFromHand(main, rollRange, baseRoll,
+                            mitigated, fireBeforeHallow, hallowFire) ?? DamagePacket.Empty;
                         DamagePacket HandTaken(bool main) => main
-                            ? mainHandTaken ??= profile.HandHits?.TakenFromHand(true, rollRange, baseRoll, mitigated) ?? DamagePacket.Empty
-                            : offHandTaken ??= profile.HandHits?.TakenFromHand(false, rollRange, baseRoll, mitigated) ?? DamagePacket.Empty;
+                            ? mainHandTaken ??= TakeFromHand(true) : offHandTaken ??= TakeFromHand(false);
                         AilmentsOnHitLocked(player, id, m, mitigated, spell, critical, multiplier, playerStats, ailmentSkillStats!, at,
                             AreaRng(player), sourceEffect: gem.Effect, reflected: ownerContact ? reflected : null,
                             poison: profile.Poison, sourceSkill: skillId,
@@ -6127,7 +6142,8 @@ public static partial class Game
                                 out double igniteDps, playerIgnite: ownerContact, ownIgnite: ownerContact,
                                 playerStats: playerStats, skillStats: skillStats, cursedBeforeHit: preCursed,
                                 weaponIgnite: profile.WeaponIgnite is { } localIgnite && profile.HandHits is { } hands
-                                    && localIgnite.CanIgnite(hands.TakenFromHand(primaryFate, rollRange, baseRoll, rolled))
+                                    && localIgnite.CanIgnite(hands.TakenFromHand(primaryFate, rollRange, baseRoll, rolled,
+                                        fireBeforeHallow, hallowFire))
                                     ? localIgnite : null) is { } packets)
                         {
                             (ignited, igniteLog) = (packets, IgnitedLog(id, m, critical, at));

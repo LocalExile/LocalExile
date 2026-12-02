@@ -26,7 +26,7 @@ public sealed class TimedAreaChainTests
             var third = trial.Target(903, secondX + split - 1);
 
             await trial.Cast(id);
-            trial.AdvanceUntil(() => primary.Life < primary.MaxLife);
+            await trial.AdvanceUntil(() => primary.Life < primary.MaxLife);
             if (second is not null) Assert.True(second.Life < second.MaxLife);
             Assert.Equal(linked && intermediary, third.Life < third.MaxLife);
         }
@@ -50,10 +50,10 @@ public sealed class TimedAreaChainTests
 
             var primary = trial.Target(901, 108);
             await trial.Cast(id);
-            trial.AdvanceUntil(() => trial.Player.Area.Buffs.Get(trial.Player.Id, 2091, trial.Player.Id) is not null);
+            await trial.AdvanceUntil(() => trial.Player.Area.Buffs.Get(trial.Player.Id, 2091, trial.Player.Id) is not null);
             await trial.Cast(shock);
             double Magnitude() => primary.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, trial.Now);
-            trial.AdvanceUntil(() => Magnitude() > 0);
+            await trial.AdvanceUntil(() => Magnitude() > 0);
             Assert.Null(trial.Player.Area.Buffs.Get(trial.Player.Id, 2091, trial.Player.Id));
 
             int fieldRadius = Game.SkillRadius(trial.Player,
@@ -63,7 +63,7 @@ public sealed class TimedAreaChainTests
             uint lifeAfterShock = primary.Life;
             var second = trial.Target(902, 108 + fieldRadius - 2);
             var third = trial.Target(903, 108 + fieldRadius + 6);
-            trial.AdvanceUntil(() => primary.Life < lifeAfterShock);
+            await trial.AdvanceUntil(() => primary.Life < lifeAfterShock);
             Assert.Equal(linked, second.Life < second.MaxLife);
             Assert.Equal(linked, third.Life < third.MaxLife);
         }
@@ -126,12 +126,19 @@ public sealed class TimedAreaChainTests
             return target;
         }
 
-        public void AdvanceUntil(Func<bool> observed)
+        public async Task AdvanceUntil(Func<bool> observed)
         {
             for (int step = 0; step < 200 && !observed(); step++)
             {
                 clock.At += .025;
                 fixture.Session.AdvanceTo(ProjectileRuntime.Time(Now));
+                var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                fixture.Session.Enqueue(() =>
+                {
+                    drained.SetResult();
+                    return Task.CompletedTask;
+                });
+                await drained.Task;
             }
             Assert.True(observed(), "The expected contact must occur before the observation limit.");
         }
