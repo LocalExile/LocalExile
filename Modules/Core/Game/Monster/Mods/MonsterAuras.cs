@@ -6,7 +6,8 @@ using GameServer.Core.World;
 //   - Allied buff auras (radius 50 cells from BuffTemplates.AuraRadius):
 //       of Haste (MonsterModSpeedAura), of Damaging (MonsterModPhysicalDamageAura),
 //       of Precision (MonsterModAccuracyAndCritAura), of Discipline (MonsterModEnergyShieldAura + MonsterImplicitAuraEnergyShield1),
-//       of Recovery (MonsterModHealingAura, radius 45), Consecrated Ground (MonsterModConsecratedGround, radius 30)
+//   - Consecrated Ground (MonsterModConsecratedGround): timed ground that heals monsters standing on it.
+//   - Recovery (MonsterModHealingAura): charge, then pulse timed effects on nearby allies and players.
 //   - Player-affecting aura mods:
 //       of Hindering (MonsterModHinderAura, radius 30 -> -30% movement speed Hinder debuff)
 //       Temporal (MonsterModTemporalAura, radius 32 -> Proximity Shield + -25% action speed bubble)
@@ -22,8 +23,6 @@ public static partial class Game
     const double AlliedAuraRadius = 50.0;
     const int UndyingTotemRow = 1079;
     const double HinderAuraRadius = 30.0;
-    const double RecoveryAuraRadius = 45.0;
-    const double ConsecratedAuraRadius = 30.0;
     const double ManaSiphonInnerRadius = 12.0;
     const double ManaSiphonOuterRadius = 35.0;
     const double HatredBannerRadius = AuraCatalog.BaseRadius * 1.25;
@@ -39,8 +38,8 @@ public static partial class Game
         EnergyShield35 = 1 << 4,   // MonsterImplicitAuraEnergyShield1: +35% life as extra max ES
         Hinder = 1 << 5,           // of Hindering: -30% ms to nearby players (r=30)
         Temporal = 1 << 6,         // Temporal: proximity shield (r=32) + -25% action speed to nearby players
-        Recovery = 1 << 7,         // of Recovery: 4%/s life regen to self & allies (r=45)
-        Consecrated = 1 << 8,      // Consecrated Ground: 5%/s life regen to self & allies (r=30)
+        Recovery = 1 << 7,         // of Recovery: timed rejuvenation pulse
+        Consecrated = 1 << 8,      // Creates or stands on hostile consecrated ground
         ManaSiphon = 1 << 9,       // Siphoning: ring 12..35 drains mana & lightning DoT
         TotemSlow = 1 << 10,
         TotemRegen = 1 << 11,
@@ -48,6 +47,9 @@ public static partial class Game
         TotemSpeed = 1 << 13,
         TotemUndying = 1 << 14,
         HatredBanner = 1 << 15,
+        Pride = 1 << 16,           // Sevet Tetherein: rising physical damage taken on nearby players
+        TemporalChains = 1 << 17,  // The Dreadstone's Temporal Chains totem
+        Smothered = 1 << 18,       // Tormented Embezzler's recovery debuff
     }
 
     sealed class MonsterAuraState
@@ -261,9 +263,32 @@ public static partial class Game
                 (carriers ??= []).Add((id, m, m.Walk.Position(now), flags));
         }
 
+        var players = frames.Players();
+        MonsterConsecratedGrounds.TryGetValue(area, out var grounds);
+        if (grounds is not null)
+            for (int i = grounds.Count - 1; i >= 0; i--)
+            {
+                var ground = grounds[i];
+                if (now < ground.Ends) continue;
+                if (ground.Visual != 0)
+                {
+                    area.Delta.Add(ground.Visual, InstanceEntities.GroundEffectUpdate(ground.Visual, 0, 0f));
+                    area.Delta.RemoveSharedObject(ground.Visual, InstanceProtocol.RemoveObject(ground.Visual));
+                }
+                grounds.RemoveAt(i);
+            }
+        if (carriers is not null)
+            foreach (var carrier in carriers)
+                if ((carrier.Flags & MonsterAuraFlags.Consecrated) != 0
+                    && MonsterConsecratesLocked(carrier.Monster, now))
+                {
+                    grounds ??= MonsterConsecratedGrounds.GetValue(area, _ => []);
+                    grounds.Add(CreateMonsterConsecrationLocked(area, players, carrier.At, now));
+                }
+
         // 2. Apply/clear allied aura flags for every living hostile monster.
         const MonsterAuraFlags alliedMask = MonsterAuraFlags.Speed | MonsterAuraFlags.Damage | MonsterAuraFlags.AccuracyCrit
-            | MonsterAuraFlags.EnergyShield40 | MonsterAuraFlags.EnergyShield35 | MonsterAuraFlags.Recovery | MonsterAuraFlags.Consecrated
+            | MonsterAuraFlags.EnergyShield40 | MonsterAuraFlags.EnergyShield35 | MonsterAuraFlags.Consecrated
             | MonsterAuraFlags.TotemSpeed | MonsterAuraFlags.TotemDamage | MonsterAuraFlags.TotemRegen
             | MonsterAuraFlags.TotemUndying | MonsterAuraFlags.HatredBanner;
         for (int i = 0; i < living.Count; i++)
@@ -271,22 +296,23 @@ public static partial class Game
             var (id, m) = living[i];
             if (!m.Hostile || m.Dead || m.Life == 0 || m.EntranceGrace || m.OnNonLethalZero is not null) continue;
             var received = MonsterAuraFlags.None;
-            if (carriers is not null)
+            if (carriers is not null || grounds is { Count: > 0 })
             {
                 var at = m.Walk.Position(now);
-                for (int c = 0; c < carriers.Count; c++)
+                if (grounds is { Count: > 0 })
+                    foreach (var ground in grounds)
+                    {
+                        double dx = (double)at.X - ground.At.X, dy = (double)at.Y - ground.At.Y;
+                        if (dx * dx + dy * dy > ConsecratedGroundRadius * ConsecratedGroundRadius) continue;
+                        received |= MonsterAuraFlags.Consecrated;
+                        break;
+                    }
+                for (int c = 0; carriers is not null && c < carriers.Count; c++)
                 {
                     var carrier = carriers[c];
                     var cf = carrier.Flags & alliedMask;
-                    if (cf == MonsterAuraFlags.None) continue;
-                    bool self = ReferenceEquals(carrier.Monster, m);
-                    // Self already owns Speed/Damage/AccuracyCrit/ES stats from its own mod; Recovery and Consecrated
-                    // are daemon mods with empty Mods.dat stats so they apply to self too.
-                    if (self)
-                    {
-                        received |= cf & (MonsterAuraFlags.Recovery | MonsterAuraFlags.Consecrated);
-                        continue;
-                    }
+                    // Self already owns Speed/Damage/AccuracyCrit/ES stats from its own mod.
+                    if (cf == MonsterAuraFlags.None || ReferenceEquals(carrier.Monster, m)) continue;
                     double dx = at.X - carrier.At.X, dy = at.Y - carrier.At.Y;
                     double d2 = dx * dx + dy * dy;
                     if (d2 <= AlliedAuraRadius * AlliedAuraRadius)
@@ -309,6 +335,13 @@ public static partial class Game
             state ??= MonsterAuraStates.GetValue(m, _ => new MonsterAuraState());
             state.AppliedAlliedFlags = received;
             ApplyAlliedAuraStatsLocked(area, id, m, received);
+            if (((prev ^ received) & MonsterAuraFlags.Consecrated) != 0)
+            {
+                if ((received & MonsterAuraFlags.Consecrated) != 0)
+                    area.Buffs.Keep(id, BuffRows.Spec(FlaskGrounds.ConsecratedBuffRow, 0, MonsterConsecratedGroundStats));
+                else
+                    area.Buffs.Clear(id, FlaskGrounds.ConsecratedBuffRow);
+            }
         }
 
         // 3. Apply/release player-affecting auras (Hinder, Temporal Bubble, Mana Siphoner).
@@ -333,7 +366,7 @@ public static partial class Game
                 {
                     var carrier = carriers[c];
                     if ((carrier.Flags & (MonsterAuraFlags.Hinder | MonsterAuraFlags.Temporal | MonsterAuraFlags.ManaSiphon
-                        | MonsterAuraFlags.TotemSlow)) == 0) continue;
+                        | MonsterAuraFlags.TotemSlow | MonsterAuraFlags.Pride | MonsterAuraFlags.TemporalChains | MonsterAuraFlags.Smothered)) == 0) continue;
                     double dx = pat.X - carrier.At.X, dy = pat.Y - carrier.At.Y;
                     double d2 = dx * dx + dy * dy;
                     if (hinderCaster == 0 && (carrier.Flags & MonsterAuraFlags.Hinder) != 0 && d2 <= HinderAuraRadius * HinderAuraRadius)
