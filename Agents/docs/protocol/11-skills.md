@@ -3795,8 +3795,9 @@ evidence and limits: [Paladin](../game/paladin.md#link-skills).
     duration) are not. Skill-specific reservation efficiency/effect stats are not modelled.
   - **Systems:** party/minion auras and reservation-declining or special supports.
 - **Life reservation.** GEPL `LifeReservationFlat` / `LifeReservationPercent` share the active aura's source identity
-  with Mana reservation. `base_skill_reserve_life_instead_of_mana` moves the whole skill cost to Life; Mana-only aura
-  exemptions leave Life untouched. Worn `life_reserved_by_stat_%` is permanent while its item qualifies (Midnight
+  with Mana reservation. A character stat paired with `base_skill_no_reservation` on the skill's `ActiveSkills` row
+  waives both pools. Otherwise `base_skill_reserve_life_instead_of_mana` moves the Mana reservation to Life.
+  Worn `life_reserved_by_stat_%` is permanent while its item qualifies (Midnight
   Bargain rolls 30), while Life reservation efficiency reprices skills per skill before summation. Full maximum Life
   remains `Pools.Life`; the owner exposes a separate unreserved cap used by payment, leech, flask/recovery, level,
   resurrection and wire publication. Proposed aura sets use a pure budget check; invalid or over-capacity sets are
