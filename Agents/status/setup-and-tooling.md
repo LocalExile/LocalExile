@@ -261,6 +261,10 @@ Mocked execute/RPC regressions cover this wait, rejection 6 and timeouts; this f
 It also creates and deletes characters, travels by waypoint (by WorldAreas Id too), waits for an area and knows the
 current area; it uses items, deposits into the stash and picks up ground items (the campaign driver's requests).
 
+Client function naming: 27,445 names from the 2026-12-02 run are in the [address index](../docs/protocol/address-index.md)
+and in the database, each with its evidence in the proposal table; the ledger and what was accepted, dropped or left open
+are in [re/cloud-naming-2026-12-02](../docs/re/cloud-naming-2026-12-02/REVIEW.md).
+
 ## Doc caveats
 
 `docs/re/003`–`004` are early notes with known errors (for example "login is HTTPS"; it is custom TCP, see `re/007`).
