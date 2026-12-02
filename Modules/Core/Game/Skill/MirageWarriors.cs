@@ -494,8 +494,12 @@ public static partial class Game
                         {
                             w.Phase = MirageWarriorPhase.Attacking;
                             w.Monster.Walk.Cancel(now);
-                            double attackSeconds = Math.Max(0.15, SupportedAttackSeconds(player, w.LinkedSkillId));
-                            double contact = GemAttackContactDelay(player, w.LinkedGem.Effect, attackSeconds, out _, out _);
+                            var skill = SupportedSkill(player, w.LinkedSkillId);
+                            w.Hand = skill.Stats.GetValueOrDefault(Stat.SkillDoubleHitsWhenDualWielding) != 0
+                                && SelectAttackHand(player, w.LinkedSkillId, 0) == AttackHand.Both
+                                ? AttackHand.Both : AttackHand.Main;
+                            double attackSeconds = Math.Max(0.15, SupportedAttackSeconds(player, w.LinkedSkillId, w.Hand));
+                            double contact = GemAttackContactDelay(player, w.LinkedGem.Effect, attackSeconds, out var contactClip, out _);
                             if (w.Channelled)
                             {
                                 double interval = Math.Max(0.1, SupportedChannelSeconds(player, w.LinkedSkillId) ?? attackSeconds);
@@ -671,13 +675,24 @@ public static partial class Game
             if (SupportedHitInputsFor(player, skillId, weapon: weapon, capturedGem: admittedGem,
                 area: IsSmite(gem.Effect) ? true : null) is { } capturedInputs)
             {
-                var hitPacket = SupportedHitFrom(capturedInputs, suppress: false).Scale(factor);
+                var off = w.Hand == AttackHand.Both ? OffhandWeaponFor(player) : null;
+                var offInputs = off is null ? null
+                    : SupportedHitInputsFor(player, skillId, weapon: off, capturedGem: admittedGem);
+                DamagePacket WeaponHit(DamageRange addedPhysical)
+                {
+                    DamagePacket Contact(SupportedHitInputs source) =>
+                        SupportedHitFrom(source, suppress: false, addedPhysical: addedPhysical);
+                    return (offInputs is { } second
+                        ? SupportedSwingHit(player, skillId, w.Hand, hand => Contact(hand is not null ? second : capturedInputs))
+                        : Contact(capturedInputs)).Scale(factor);
+                }
+                var hitPacket = WeaponHit(default);
                 var ignite = ScaleSnipeIgnite(SupportedIgnite(player, skillId, false, playerStats, null, 0, capturedInputs), factor);
                 var bleed = ScaleSnipeIgnite(SupportedBleed(player, skillId, false, playerStats, null, melee: true, 0, capturedInputs), factor);
                 var poison = ScaleSnipePoison(SupportedPoison(player, skillId, false, playerStats, null, 0, capturedInputs), factor);
-                var accuracy = SupportedAccuracy(player, skillId, AttackHand.Main);
+                var accuracy = SupportedAccuracy(player, skillId, w.Hand);
                 var pen = Penetration.Of(playerStats, Stats, attack: true, skillStats, local);
-                var ailmentStats = WithWeaponAilmentStats(skillStats, local);
+                var ailmentStats = WithWeaponAilmentStats(skillStats, local, otherWeapon: off?.LocalSources);
                 var resMods = HitResistMods(playerStats, skillStats, local);
                 int critMult = SupportedCriticalMultiplier(player, skillId);
                 bool meleeStrike = SkillsFor(player).IsMelee(gem.Effect);
