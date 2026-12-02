@@ -228,7 +228,13 @@ public static class DynamicScalingStats
         if (Game.HasOnslaught(player) && TrackRow(215, seenRows)) count++;
         if (player.IsPhasing && TrackRow(336, seenRows)) count++;
         if (player.IsElusive && TrackRow(1374, seenRows)) count++;
-        if (stats.GetValueOrDefault(Stat.CurrentFortification) > 0 && TrackRow(407, seenRows)) count++;
+        if (stats.GetValueOrDefault(Stat.CurrentFortification) > 0)
+        {
+            int grants = Game.FortificationOf(player).State.ActiveGrantCount(now);
+            if (stats.GetValueOrDefault(Stat.YouHaveYourMaximumFortification) != 0) grants++;
+            if (TrackRow(Game.FortificationBuffRow, seenRows)) count++;
+            count += Math.Max(0, grants - 1);
+        }
         if ((stats.GetValueOrDefault(Stat.HasArcaneSurge) != 0 || player.SupportGems.ArcaneSurgeActiveAt(now))
             && TrackRow(895, seenRows)) count++;
         if (stats.GetValueOrDefault(Stat.HasUnholyMight) != 0 && TrackRow(297, seenRows)) count++;

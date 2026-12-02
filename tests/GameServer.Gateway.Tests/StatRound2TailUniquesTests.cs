@@ -442,6 +442,20 @@ public sealed class StatRound2TailUniquesTests
             player.Links.Remove(901);
             player.Area.Buffs.Clear(player.Id, 1948, player.Id, tag: 1);
 
+            // Three fortifying hits grant twelve stacks with three independent lifetimes behind one icon.
+            var fortification = Game.FortificationOf(player);
+            for (int i = 0; i < 3; i++)
+            {
+                double at = clock.At + i * .2;
+                Assert.True(fortification.State.TryGrantFromHit(at, 4, 0));
+                fortification.Read(at);
+                Game.SendFortification(player).GetAwaiter().GetResult();
+                Assert.True(player.Area.Buffs.HasRow(player.Id, Game.FortificationBuffRow));
+                Assert.Equal(i + 1, DynamicScalingStats.CountActiveBuffs(player, Game.CharacterPlayerStats(player), at));
+            }
+            fortification.Clear();
+            Game.SendFortification(player).GetAwaiter().GetResult();
+
             // Uncounted buff entries must not crowd a counted buff out of the scan.
             for (ushort tag = 1; tag <= 64; tag++)
                 player.Area.Buffs.Set(player.Id, new(10, player.Id, Tag: tag));
