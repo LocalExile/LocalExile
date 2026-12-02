@@ -63,7 +63,8 @@ public static class PlayerHitDamage
             attackCold = attack ? get(Stat.ColdDamageWithAttackSkillsPlusPct) : 0,
             attackLightning = attack ? get(Stat.LightningDamageWithAttackSkillsPlusPct) : 0;
         double charges = ChargeEffects.DamageMore(get, spell);
-        double elementalMore = DamageStats.ElementalMore(get(Stat.CombinedElementalDamagePlusPctFinal));
+        double elementalMore = DamageStats.ElementalMore(get(Stat.CombinedElementalDamagePlusPctFinal))
+            * DamageStats.ElementalMore(get(Stat.LocalDisplaySocketedGemsElementalDamagePlusPctFinal));
         var result = DamagePacket.Empty;
         foreach (var path in conversion.Trace(raw))
         {

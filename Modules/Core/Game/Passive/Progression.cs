@@ -992,15 +992,17 @@ public static partial class Game
                 return WithGems(ItemModStats.ApplyBaseRequirementOverrides(requirements, catalog.Mods))
                     with { Item = i.Item };
             }).ToList();
-        // Old equipment can contain an off-hand pairing now rejected by placement. Keep the item in its slot,
-        // but exclude it from qualification, granted skills, and stats until the pairing is removed.
+        // Keep equipment blocked by the slot rules in its slot, outside qualification, granted skills and stats.
         uint invalidOffHand = 0;
         var mainHand = equipment.FirstOrDefault(e => e.Row == PlayerInventories.Weapon1).Item;
         var offHand = equipment.FirstOrDefault(e => e.Row == PlayerInventories.Offhand1).Item;
         if (offHand is not null && (UsesBothHandSlots(offHand.Item, catalog.Mods)
             || mainHand is not null && UsesBothHandSlots(mainHand.Item, catalog.Mods)))
             invalidOffHand = offHand.Id;
-        var qualifying = invalidOffHand == 0 ? wornItems : wornItems.Where(w => w.Id != invalidOffHand).ToList();
+        uint invalidHelmet = HelmetSlotDisabled(passives)
+            ? equipment.FirstOrDefault(e => e.Row == PlayerInventories.Helmet).Item?.Id ?? 0 : 0;
+        var qualifying = invalidOffHand == 0 && invalidHelmet == 0 ? wornItems
+            : wornItems.Where(w => w.Id != invalidOffHand && w.Id != invalidHelmet).ToList();
         // The mod catalog lets the resolver see the hidden modifier that waives requirements.
         HashSet<uint> inactive;
         IReadOnlyList<Item> active;
@@ -1022,12 +1024,13 @@ public static partial class Game
         // Exempt items must join the active list as well as leave the inactive set, so their mods reach the stats.
         if (exemptions.Count > 0)
         {
-            var exempt = wornItems.Where(w => exemptions.Contains(w.Id) && inactive.Contains(w.Id))
+            var exempt = qualifying.Where(w => exemptions.Contains(w.Id) && inactive.Contains(w.Id))
                 .Select(w => w.Item).ToList();
             if (exempt.Count > 0) active = [.. active, .. exempt];
             inactive.ExceptWith(exemptions);
         }
         if (invalidOffHand != 0) inactive.Add(invalidOffHand);
+        if (invalidHelmet != 0) inactive.Add(invalidHelmet);
         // Keep the actual active equipment set before Kalandra's Touch reflection or Necromantic Aegis filtering
         // so influence thresholds (Bound By Destiny) count genuine equipped items without double-counting reflections.
         var equippedActive = active;

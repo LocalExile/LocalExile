@@ -40,11 +40,19 @@ public static partial class Game
         return false;
     }
 
-    public static string? EquipmentPlacementRefusal(Player player, byte row, Item item) =>
-        row == PlayerInventories.Ring3
-        && !Ring3Enabled(player, ItemsOf(player).EquipmentSnapshot())
-        && CharacterPlayerStats(player).GetValueOrDefault(Stat.EnableRingSlot3) <= 0
-            ? "third ring slot is not unlocked (requires enable_ring_slot_3)" : null;
+    static bool HelmetSlotDisabled(IReadOnlyDictionary<uint, int> stats) =>
+        stats.GetValueOrDefault(Stat.VirtualDisableHelmetSlot) != 0
+        || stats.GetValueOrDefault(Stat.KeystoneSharpAndBrittle) != 0;
+
+    public static string? EquipmentPlacementRefusal(Player player, byte row, Item item) => row switch
+    {
+        PlayerInventories.Helmet when HelmetSlotDisabled(CharacterStatSources(player).Stats) =>
+            "helmet slot is disabled",
+        PlayerInventories.Ring3 when !Ring3Enabled(player, ItemsOf(player).EquipmentSnapshot())
+            && CharacterPlayerStats(player).GetValueOrDefault(Stat.EnableRingSlot3) <= 0 =>
+            "third ring slot is not unlocked (requires enable_ring_slot_3)",
+        _ => null,
+    };
 
     sealed class StatEquipment(IReadOnlyList<(byte Row, InventoryItem Item)> items) : IReadOnlyList<(byte Row, InventoryItem Item)>
     {

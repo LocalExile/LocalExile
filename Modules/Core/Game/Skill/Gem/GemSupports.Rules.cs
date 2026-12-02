@@ -239,6 +239,7 @@ public static partial class Game
             own[Stat.NoManaCost] = 1;
         if (local.GetValueOrDefault(Stat.LocalDisplaySpendEnergyShieldForCostsBeforeManaForSocketedSkills) != 0)
             own[Stat.SpendEnergyShieldForCostsBeforeMana] = 1;
+        ApplySocketedDamageModifiers(local, own);
         ApplySocketedGolemEquipment(player, selected.Effect, host, local, own);
         AddIntensityBaseStats(player, selected.Effect, own);
         if (CrueltySupportedStat is var crueltyFlag && own.GetValueOrDefault(crueltyFlag) != 0
@@ -407,6 +408,20 @@ public static partial class Game
             }
         }
         return Supports.Resolve(effect, candidates, SkillsFor(player), weaponClass, level, sourceIsGem, allOneHandMelee);
+    }
+
+    static void ApplySocketedDamageModifiers(IReadOnlyDictionary<uint, int> local, Dictionary<uint, int> own)
+    {
+        // Item mods can also grant a native support that delivers the same effect.
+        CopyFallback(Stat.LocalDisplaySocketedGemsElementalDamagePlusPctFinal, Stat.EssenceSupportElementalDamagePlusPctFinal);
+        CopyFallback(Stat.LocalDisplaySocketedGemsDamageOverTimePlusPctFinal, Stat.EssenceSupportDamageOverTimePlusPctFinal);
+        CopyFallback(Stat.LocalDisplaySocketedGemsDamagePlusPctFinalWhileOnLowLife, Stat.EssenceHysteriaBootsDamagePlusPctFinalWhileOnLowLife);
+
+        void CopyFallback(uint localKey, uint supportKey)
+        {
+            if (own.GetValueOrDefault(supportKey) == 0 && local.GetValueOrDefault(localKey) is var percent and not 0)
+                own[localKey] = percent;
+        }
     }
 
     static void ApplySupportStats(Player player, Dictionary<uint, int> own, IReadOnlyList<GemSupports.Applied> supports)
