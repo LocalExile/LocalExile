@@ -1312,6 +1312,7 @@ public static partial class Game
                 TryConsumeHallowingFlameLocked(Player, target, ref rolled, at);
             bool projectileAttack = !shot.Spell
                 && (shot.ProjectileAttack ?? (shot.Effect < 0 || SkillsFor(Player).IsProjectile(shot.Effect)));
+            bool kineticism = projectileAttack && player.GetValueOrDefault(Stat.KeystoneBarbedTips) != 0;
             int additionalTaken = projectileAttack ? EnsnaredProjectileAttackTaken(target, at) : 0;
             if (shot.Spell || projectileAttack)
                 additionalTaken = ActorScale.Saturate((long)additionalTaken
@@ -1445,6 +1446,7 @@ public static partial class Game
                     attackerSize: emitterTotem?.BodySize ?? LivingCollision.PlayerSize,
                     attackerHasReversedStat: emitterTotem is null, projectileDamage: true, projectileFreezeChance: projectileFreezeChance,
                     areaHit: contact.IsArea, sourceEffect: shot.Effect, ownHit: ownHit, playerAilmentOwned: playerAilmentOwned,
+                    kineticismKnockback: kineticism,
                     decay: shot.FromTotem ? new(DecayActor.Totem, contact.Projectile.Use.Emitter.Id)
                         : shot.FromTrapOrMine ? new(shot.FromMine ? DecayActor.Mine : DecayActor.Trap) : default,
                     weaponWitherChance: weaponLocal?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
@@ -1466,8 +1468,9 @@ public static partial class Game
                 if (shot.ConflagrationBurn is { } conflagration)
                     ApplyConflagrationBurn(Player, contact.Target.Id, target, conflagration, at);
             }
-            if (!immune && hit.Value.Life > 0 && !shot.Spell && shot.MaimChance > 0)
-                TryMaimOnHitLocked(target, shot.MaimChance, 0, at, contact.Projectile.ReactionRandomSource,
+            int maimChance = kineticism ? 100 : shot.MaimChance;
+            if (!immune && hit.Value.Life > 0 && !shot.Spell && maimChance > 0)
+                TryMaimOnHitLocked(target, maimChance, 0, at, contact.Projectile.ReactionRandomSource,
                     player.GetValueOrDefault(Stat.EnemiesYouMaimHaveDamageTakenOverTimePlusPct));
             if (!immune && hit.Value.Life > 0 && shot.Ignite.CanIgnite(rolled))
                 IgniteOnHitLocked(this, contact.Target.Id, target, shot.Ignite, critical, at,
