@@ -995,7 +995,11 @@ public static partial class Game
         if (offHand is not null && (UsesBothHandSlots(offHand.Item, catalog.Mods)
             || mainHand is not null && UsesBothHandSlots(mainHand.Item, catalog.Mods)))
             invalidOffHand = offHand.Id;
-        var qualifying = invalidOffHand == 0 ? wornItems : wornItems.Where(w => w.Id != invalidOffHand).ToList();
+        var incompatible = passives.GetValueOrDefault(Stat.KeystoneChaosInoculation) != 0
+            ? wornItems.Where(w => IncompatibleWithChaosInoculation(w.Item, catalog.Mods)).Select(w => w.Id).ToHashSet()
+            : null;
+        var qualifying = invalidOffHand == 0 && incompatible is not { Count: > 0 }
+            ? wornItems : wornItems.Where(w => w.Id != invalidOffHand && incompatible?.Contains(w.Id) != true).ToList();
         // The mod catalog lets the resolver see the hidden modifier that waives requirements.
         HashSet<uint> inactive;
         IReadOnlyList<Item> active;
@@ -1017,12 +1021,13 @@ public static partial class Game
         // Exempt items must join the active list as well as leave the inactive set, so their mods reach the stats.
         if (exemptions.Count > 0)
         {
-            var exempt = wornItems.Where(w => exemptions.Contains(w.Id) && inactive.Contains(w.Id))
+            var exempt = qualifying.Where(w => exemptions.Contains(w.Id) && inactive.Contains(w.Id))
                 .Select(w => w.Item).ToList();
             if (exempt.Count > 0) active = [.. active, .. exempt];
             inactive.ExceptWith(exemptions);
         }
         if (invalidOffHand != 0) inactive.Add(invalidOffHand);
+        if (incompatible is { Count: > 0 }) inactive.UnionWith(incompatible);
         // Keep the actual active equipment set before Kalandra's Touch reflection or Necromantic Aegis filtering
         // so influence thresholds (Bound By Destiny) count genuine equipped items without double-counting reflections.
         var equippedActive = active;

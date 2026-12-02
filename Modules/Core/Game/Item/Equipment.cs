@@ -5,6 +5,9 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
+    static bool IncompatibleWithChaosInoculation(Item item, ModCatalog mods) =>
+        ItemModStats.LocalValue(item.OriginalItem ?? item, mods, Stat.LocalCannotBeUsedWithChaosInnoculation) != 0;
+
     static bool IsTwoHandMeleeClass(string? itemClass) => itemClass is "Two Hand Sword" or "Two Hand Axe"
         or "Two Hand Mace" or "Staff" or "Warstaff";
 
