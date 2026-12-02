@@ -271,7 +271,7 @@ public static class PlayerDamageTaken
     /// <summary>Tainted Pact (<c>chaos_damage_over_time_heals_while_leeching_life</c>): whether incoming Chaos DoT
     /// currently converts to Life healing because the player has an active Life Leech instance.</summary>
     public static bool IsHealingChaosOverTime(Player player, double now, IReadOnlyDictionary<uint, int> playerStats) =>
-        IsHealingChaosOverTime(player, now, playerStats.GetValueOrDefault);
+        playerStats.GetValueOrDefault(Stat.ChaosDamageOverTimeHealsWhileLeechingLife) != 0 && Game.LeechOf(player).Active(now).Life;
 
     public static bool IsHealingChaosOverTime(Player player, double now, Func<uint, int> get) =>
         get(Stat.ChaosDamageOverTimeHealsWhileLeechingLife) != 0 && Game.LeechOf(player).Active(now).Life;

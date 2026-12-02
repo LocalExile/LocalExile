@@ -67,14 +67,14 @@ public static class DissolutionOfTheFlesh
     /// <summary>Advances the <c>X</c>-ms no-damage-to-life window on <paramref name="now"/> (<see cref="Game.AreaTime"/>),
     /// clearing the damage-reserved pool once elapsed or when the jewel/area/town state is no longer active.</summary>
     public static bool Step(Player player, double now, IReadOnlyDictionary<uint, int> stats) =>
-        Step(player, now, stats.GetValueOrDefault);
+        Step(player, now, stats.GetValueOrDefault(ReserveLifeInsteadOfLossStat));
 
-    public static bool Step(Player player, double now, Func<uint, int> get)
+    public static bool Step(Player player, double now, Func<uint, int> get) =>
+        Step(player, now, get(ReserveLifeInsteadOfLossStat));
+
+    static bool Step(Player player, double now, int windowMs)
     {
-        if (player.PlayerLife == 0 || Game.InTown(player))
-            return Reset(player);
-        int windowMs = get(ReserveLifeInsteadOfLossStat);
-        if (windowMs <= 0)
+        if (windowMs <= 0 || player.PlayerLife == 0 || Game.InTown(player))
             return Reset(player);
         if (!States.TryGetValue(player, out var s) || s.ReservedLife <= 0)
             return player.DissolutionLifeReserved > 0 && Reset(player);
@@ -102,25 +102,34 @@ public static class DissolutionOfTheFlesh
     /// the amount (if any) that <see cref="Player.PlayerLife"/> must be reduced by to stay within unreserved Life
     /// (0 when current Life is already below the new unreserved cap; full remaining Life when lethal).</summary>
     public static int ApplyLifeDamage(Player player, int lifeDamage, double now,
-        IReadOnlyDictionary<uint, int> stats, bool leaveOneLife = false) =>
-        ApplyLifeDamage(player, lifeDamage, now, stats.GetValueOrDefault, leaveOneLife);
+        IReadOnlyDictionary<uint, int> stats, bool leaveOneLife = false)
+    {
+        if (lifeDamage <= 0) return lifeDamage;
+        int windowMs = stats.GetValueOrDefault(ReserveLifeInsteadOfLossStat);
+        return windowMs <= 0 ? lifeDamage
+            : ReserveDamage(player, lifeDamage, now, windowMs, stats.GetValueOrDefault(Stat.BaseCannotBeDamaged), leaveOneLife);
+    }
 
     public static int ApplyLifeDamage(Player player, int lifeDamage, double now, Func<uint, int> get,
         bool leaveOneLife = false)
     {
-        if (lifeDamage <= 0 || player.PlayerLife == 0)
-            return lifeDamage;
+        if (lifeDamage <= 0) return lifeDamage;
         int windowMs = get(ReserveLifeInsteadOfLossStat);
-        if (windowMs <= 0)
-            return lifeDamage;
-        if (player.Immune || get(Stat.BaseCannotBeDamaged) != 0)
+        return windowMs <= 0 ? lifeDamage
+            : ReserveDamage(player, lifeDamage, now, windowMs, get(Stat.BaseCannotBeDamaged), leaveOneLife);
+    }
+
+    static int ReserveDamage(Player player, int lifeDamage, double now, int windowMs, int cannotBeDamaged, bool leaveOneLife)
+    {
+        if (player.PlayerLife == 0) return lifeDamage;
+        if (player.Immune || cannotBeDamaged != 0)
             return 0;
         if (Game.InTown(player))
         {
             Reset(player);
             return 0;
         }
-        Step(player, now, get);
+        Step(player, now, windowMs);
         var s = States.GetOrCreateValue(player);
         if (s.ReservedLife > 0 && player.DissolutionLifeReserved == 0)
             s.ReservedLife = 0;
