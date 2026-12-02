@@ -472,8 +472,11 @@ public static partial class Game
         var playerStats = CharacterPlayerStats(player);
         // The influenced blind and unique intimidate BuffTemplates use 35 and 25 cells respectively;
         // Rage Mastery's nearby_enemies_are_intimidated_while_you_have_rage uses 60 cells (6 metres).
-        if (StatOf(playerStats, Stat.VirtualNearbyEnemiesAreBlinded) > 0)
+        if (StatOf(playerStats, Stat.VirtualNearbyEnemiesAreBlinded) > 0
+            || LocalBlindWeapon(ActiveMainHand(player)) || LocalBlindWeapon(ActiveOffHand(player)))
             blindRadius = Math.Max(blindRadius ?? 0, 35);
+        bool LocalBlindWeapon((Item Item, ItemCatalog.BaseType? Type)? hand) => hand is { Item.Rarity: ItemRarity.Unique } held
+            && ItemModStats.ModifierStatValue(held.Item, ItemsFor(player).Mods, Stat.LocalDisplayNearbyEnemiesAreBlinded) > 0;
         int intimidateRadius = StatOf(playerStats, Stat.VirtualNearbyEnemiesAreIntimidated) > 0 ? 25 : 0;
         if (StatOf(playerStats, Stat.NearbyEnemiesAreIntimidatedWhileYouHaveRage) > 0
             && StatOf(playerStats, Stat.CurrentRage) > 0)
