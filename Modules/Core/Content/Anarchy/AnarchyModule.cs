@@ -243,18 +243,15 @@ public sealed class AnarchyModule : IModule
                 && !RogueExiles.Current.IsExile(boss.Id))
                 for (int i = S(Stat.MapBossDropsXAdditionalScarabsAnarchy); i > 0; i--) roll.Items.Add(AnarchyScarab(rng));
         }
-        if (player.Instance is null || !PlacedExiles.TryGetValue(player.Instance, out var placed)) return;
+        if (player.Instance is not { } instance || !PlacedExiles.TryGetValue(instance, out var placed)) return;
         Exile exile;
         lock (placed)
         {
             if (!placed.Exiles.TryGetValue(roll.Monster.ObjectId, out var found)
                 || found.VarietyId != roll.Monster.VarietyId) return;
             exile = found;
+            if (!roll.IsPreview) placed.Exiles.Remove(exile.Id);
         }
-        roll.OnAward(() =>
-        {
-            lock (placed) placed.Exiles.Remove(exile.Id);
-        });
         // An exile drops as a rare monster does, more richly: the wild exiles' increased rarity and the map's.
         roll.Rarity *= Math.Max(0, 1 + (S(Stat.MapWildRogueExileDroppedItemRarityPlusPct) + S(Stat.MapLeaguestoneRogueExilesDroppedItemRarityPlusPctFinal)) / 100.0);
         // Exile Currency Chance: each 100% one currency item, the rest a chance of one; the leaguestone's several.

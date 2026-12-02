@@ -176,6 +176,9 @@ public sealed class DropRoll(Player player, MonsterInfo monster)
     /// <summary>What died.</summary>
     public MonsterInfo Monster { get; } = monster;
 
+    /// <summary>True when the caller previews loot. Subscribers should leave one-time rewards available.</summary>
+    public bool IsPreview { get; internal init; }
+
     /// <summary>Scales how many items drop (1: the server's own).</summary>
     public double Quantity { get; set; } = 1;
 
