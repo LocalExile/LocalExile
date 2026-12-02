@@ -187,7 +187,10 @@ public static partial class Game
             if (hit.Life == 0) SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
             session.World(id, InstanceProtocol.LifeUpdate(id, hit.Life),
                 $"{skill} corpse explosion target=0x{id:x} damage={damage} life={hit.Life}/{enemy.MaxLife}");
-            if (hit.Life == 0) CommitProjectileKill(session, id, enemy, session.Runtime.Now, AreaRng(player));
+            if (!enemy.Dead && damage > 0 && ignite.Seconds > 0)
+                IgniteOnHitLocked(session, id, enemy, ignite, critical: false, now, default(AttackAilmentGains),
+                    playerIgnite: playerOwned, ownIgnite: playerOwned);
+            if (hit.Life == 0) CommitProjectileKill(session, id, enemy, session.Runtime.Now, AreaRng(player), playerKill: playerOwned);
             if (enemy.ThresholdReached) session.Enqueue(() => QuestThreshold(player, id, enemy));
         }
     }

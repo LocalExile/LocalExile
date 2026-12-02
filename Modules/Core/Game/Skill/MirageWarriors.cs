@@ -787,6 +787,17 @@ public static partial class Game
                     SpawnedMonster.NativeKnockback? knockback = null;
                     if (!m.Invulnerable)
                     {
+                        if (i == 0 && pestilentStrike)
+                            MarkPestilentStrike(player, id, m, gem.Effect, skillStats, playerStats, now);
+                        if (i == 0 && effectId == "InfernalBlow")
+                        {
+                            using var mutation = ProjectileMutation(player, advance: false);
+                            var attack = CaptureAreaAttack(player, skillId, admittedGem, AttackHand.Main, weapon,
+                                null, factor, factor, "charge explosion") with { ProxyActor = (w.Id, warriorPos), MirageProxy = true };
+                            var use = new InfernalBlowUse(skillId, gem, admittedGem, criticalRoll, 0xffff, RuthlessUse.None, 0,
+                                Exerted: false, MirageAttack: attack);
+                            ApplyInfernalBlowContact(player, id, m, use, immolation: false, splash: false, playerStats, now);
+                        }
                         AilmentsOnHitLocked(player, id, m, mitigated, spell: false, critical, multiplier, playerStats, ailmentStats, now,
                             AreaRng(player), attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
                             sourceEffect: gem.Effect, poison: damageMore == 1 ? poison : RepeatAilment(poison, damageMore),
