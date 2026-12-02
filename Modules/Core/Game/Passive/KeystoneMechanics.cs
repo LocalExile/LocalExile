@@ -37,21 +37,21 @@ public static partial class Game
     sealed class GuardianWarcryTracker
     {
         readonly object gate = new();
-        readonly HashSet<uint> bearers = [];
-        public int Count;
+        readonly HashSet<uint> members = [];
+        public uint[] Bearers = [];
 
         public void SetBearer(uint playerId, bool hasStat)
         {
             lock (gate)
             {
-                bool changed = hasStat ? bearers.Add(playerId) : bearers.Remove(playerId);
-                if (changed) Volatile.Write(ref Count, bearers.Count);
+                bool changed = hasStat ? members.Add(playerId) : members.Remove(playerId);
+                if (changed) Volatile.Write(ref Bearers, [.. members]);
             }
         }
     }
 
-    static bool HasGuardianWarcryBearer(InstanceState instance) =>
-        GuardianWarcryInstances.TryGetValue(instance, out var tracker) && Volatile.Read(ref tracker.Count) > 0;
+    static uint[] GuardianWarcryBearers(InstanceState instance) =>
+        GuardianWarcryInstances.TryGetValue(instance, out var tracker) ? Volatile.Read(ref tracker.Bearers) : [];
 
     static void TrackGuardianWarcryBearer(Player player, bool hasStat)
     {
@@ -93,7 +93,7 @@ public static partial class Game
         public double LastNonVaalGuardEndedAt = double.NegativeInfinity;
         public bool ShownVeteransPenalty;
 
-        public bool LastWarcryRecent;
+        public int LastWarcrySpeed;
         public Func<double>? AreaTimeClock;
 
         public bool HasAnyActiveState =>
@@ -106,7 +106,7 @@ public static partial class Game
             || WasNonVaalGuardActive
             || double.IsFinite(LastNonVaalGuardEndedAt)
             || ShownVeteransPenalty
-            || LastWarcryRecent;
+            || LastWarcrySpeed > 0;
 
         public void ResetAll()
         {
@@ -123,7 +123,7 @@ public static partial class Game
             ActiveGuardUntil = 0;
             LastNonVaalGuardEndedAt = double.NegativeInfinity;
             ShownVeteransPenalty = false;
-            LastWarcryRecent = false;
+            LastWarcrySpeed = 0;
         }
     }
 
@@ -283,12 +283,12 @@ public static partial class Game
             if (player.RecentEvents.LastWindow(StatConditions.UsedWarcry) is { } ownWin && ownWin.Until > now)
                 nextExpiry = Math.Min(nextExpiry, ownWin.Until);
         }
-        if (player.Instance is { } instance && HasGuardianWarcryBearer(instance))
+        if (player.Instance is { } instance && GuardianWarcryBearers(instance) is { Length: > 0 } bearers)
         {
             var here = player.Walk.Position(now);
-            foreach (var peer in instance.PlayersExcept(player.Id))
+            foreach (uint id in bearers)
             {
-                if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0) continue;
+                if (id == player.Id || instance.Player(id) is not { PlayerLife: > 0 } peer) continue;
                 if (Dist(here, peer.Walk.Position(now)) > GuardianWarcryAllyRadius) continue;
                 int peerPct = peer.StatSourcesCache?.Sources.GetValueOrDefault(
                     Stat.GuardianWarcryGrantAttackCastAndMovementSpeedToYouAndNearbyAlliesPlusPct) ?? 0;
@@ -318,9 +318,9 @@ public static partial class Game
                 best = pct;
         }
         Consider(player);
-        if (player.Instance is { } instance && HasGuardianWarcryBearer(instance))
-            foreach (var peer in instance.PlayersExcept(player.Id))
-                Consider(peer);
+        if (player.Instance is { } instance)
+            foreach (uint id in GuardianWarcryBearers(instance))
+                if (id != player.Id && instance.Player(id) is { } peer) Consider(peer);
         if (best <= 0) return;
         values[Stat.AttackSpeedPlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.AttackSpeedPlusPct) + best);
         values[Stat.BaseCastSpeedPlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.BaseCastSpeedPlusPct) + best);
@@ -525,21 +525,27 @@ public static partial class Game
             if (cached.GetValueOrDefault(Stat.KeystoneDiscipleOfKitava) != 0
                 || cached.GetValueOrDefault(Stat.KeystoneNaturesPresence) != 0
                 || cached.GetValueOrDefault(Stat.KeystoneVeteransAwareness) != 0
-                || cached.GetValueOrDefault(Stat.GuardianWarcryGrantAttackCastAndMovementSpeedToYouAndNearbyAlliesPlusPct) != 0)
+                || cached.GetValueOrDefault(Stat.GuardianWarcryGrantAttackCastAndMovementSpeedToYouAndNearbyAlliesPlusPct) != 0
+                    && player.RecentEvents.Happened(StatConditions.UsedWarcry, AreaTime(player)))
                 return true;
         }
         else if (HasTreeOrClusterStat(player, Stat.KeystoneDiscipleOfKitava)
             || HasTreeOrClusterStat(player, Stat.KeystoneNaturesPresence)
             || HasTreeOrClusterStat(player, Stat.KeystoneVeteransAwareness)
-            || HasTreeOrClusterStat(player, Stat.GuardianWarcryGrantAttackCastAndMovementSpeedToYouAndNearbyAlliesPlusPct))
+            || HasTreeOrClusterStat(player, Stat.GuardianWarcryGrantAttackCastAndMovementSpeedToYouAndNearbyAlliesPlusPct)
+                && player.RecentEvents.Happened(StatConditions.UsedWarcry, AreaTime(player)))
         {
             return true;
         }
-        if (player.Instance is { } instance && HasGuardianWarcryBearer(instance))
-            foreach (var peer in instance.PlayersExcept(player.Id))
-                if ((peer.StatSourcesCache?.Sources.GetValueOrDefault(
-                        Stat.GuardianWarcryGrantAttackCastAndMovementSpeedToYouAndNearbyAlliesPlusPct) ?? 0) > 0)
+        if (player.Instance is { } instance && GuardianWarcryBearers(instance) is { Length: > 0 } bearers)
+        {
+            double now = AreaTime(player);
+            foreach (uint id in bearers)
+                if (id != player.Id && instance.Player(id) is { PlayerLife: > 0 } peer
+                    && peer.RecentEvents.Happened(StatConditions.UsedWarcry, now)
+                    && Dist(player.Walk.Position(now), peer.Walk.Position(now)) <= GuardianWarcryAllyRadius)
                     return true;
+        }
         return false;
     }
 
@@ -653,9 +659,9 @@ public static partial class Game
             : (HasTreeOrClusterStat(player, Stat.GuardianWarcryGrantAttackCastAndMovementSpeedToYouAndNearbyAlliesPlusPct)
                 && player.RecentEvents.Happened(StatConditions.UsedWarcry, now) ? 1 : 0);
         bool warcryActive = warcrySpeed > 0;
-        if (warcryActive != state.LastWarcryRecent)
+        if (warcrySpeed != state.LastWarcrySpeed)
         {
-            state.LastWarcryRecent = warcryActive;
+            state.LastWarcrySpeed = warcrySpeed;
             statsDirty = true;
             poolsDirty = true;
             speedDirty = true;

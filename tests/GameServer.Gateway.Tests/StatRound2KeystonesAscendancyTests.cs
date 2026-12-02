@@ -228,8 +228,10 @@ public sealed class StatRound2KeystonesAscendancyTests
         {
             var inst = new InstanceState();
             var partyLayout = new AreaLayout(1, "party-test", 500, 500, 100, 100, null, []);
-            var partyA = new Player(partyLayout, 1u, 1u) { Id = 1001u, Instance = inst, PlayerLife = 1000, Connection = { PlayerSent = true } };
-            var partyB = new Player(partyLayout, 2u, 1u) { Id = 1002u, Instance = inst, PlayerLife = 1000, Connection = { PlayerSent = true } };
+            var partyA = new Player(partyLayout, 1u, 1u) { Id = 1001u, Instance = inst, PlayerLife = 1000, Connection = { PlayerSent = true },
+                Character = { Name = $"WarcryAlly{Guid.NewGuid():N}" }, LeagueModule = player.LeagueModule };
+            var partyB = new Player(partyLayout, 2u, 1u) { Id = 1002u, Instance = inst, PlayerLife = 1000, Connection = { PlayerSent = true },
+                Character = { Name = $"WarcryBearer{Guid.NewGuid():N}" }, LeagueModule = player.LeagueModule };
             inst.AddPlayer(partyA);
             inst.AddPlayer(partyB);
             partyA.Walk.Teleport(100, 100, 11.0);
@@ -254,27 +256,33 @@ public sealed class StatRound2KeystonesAscendancyTests
             Assert.Equal(0, allocAfter - allocBefore);
             Console.WriteLine($"[party-tick-alloc] legacy PlayersExcept={legacyScanBytes} B/tick, NeedsKeystoneTick={allocAfter - allocBefore} B/tick");
 
-            // Register partyB as a Guardian warcry bearer (Prayer of Glory, node 50356) and verify partyA receives +15% speed when nearby.
-            partyB.Character.Passives.Add(prayerOfGloryNode);
-            partyB.StatSourcesCache = null;
+            // Deidbellow is a current equipment source for the warcry stat. An idle wearer costs peers no allocations.
+            using var waive = TestRequirements.Waive(partyB);
+            var inventory = Game.ItemsOf(partyB);
+            var helm = inventory.Add(PlayerInventories.Helmet, 0, 0, Game.Uniques.Create("Deidbellow", new Random(17))!);
             var bearerSources = Game.CharacterStatSources(partyB).Stats;
-            partyB.RecentEvents.RecordAmount(StatConditions.UsedWarcry, 10.0);
-            Game.WithKeystoneMechanicStats(partyB, bearerSources, 11.0);
+            Assert.Equal(20, bearerSources.GetValueOrDefault(Stat.GuardianWarcryGrantAttackCastAndMovementSpeedToYouAndNearbyAlliesPlusPct));
+            long beforeIdleGuardian = GC.GetAllocatedBytesForCurrentThread();
+            bool idleGuardian = Game.NeedsKeystoneTick(partyA);
+            long idleGuardianBytes = GC.GetAllocatedBytesForCurrentThread() - beforeIdleGuardian;
+            Assert.False(idleGuardian);
+            Assert.Equal(0, idleGuardianBytes);
+            partyB.RecentEvents.RecordAmount(StatConditions.UsedWarcry, Game.AreaTime(partyB));
             Assert.True(Game.NeedsKeystoneTick(partyA));
-            var peerBuffed = Game.WithKeystoneMechanicStats(partyA, new Dictionary<uint, int>(), 11.0);
-            Assert.Equal(15, peerBuffed.GetValueOrDefault(Stat.AttackSpeedPlusPct));
-            Assert.Equal(15, peerBuffed.GetValueOrDefault(Stat.BaseCastSpeedPlusPct));
-            Assert.Equal(15, peerBuffed.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct));
+            var peerBuffed = Game.CharacterStatSources(partyA).Stats;
+            Assert.Equal(20, peerBuffed.GetValueOrDefault(Stat.AttackSpeedPlusPct));
+            Assert.Equal(20, peerBuffed.GetValueOrDefault(Stat.BaseCastSpeedPlusPct));
+            Assert.Equal(20, peerBuffed.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct));
 
             // Unregister bearer and confirm partyA returns to 0-byte passive-free idle.
-            partyB.Character.Passives.Remove(prayerOfGloryNode);
-            partyB.StatSourcesCache = null;
+            inventory.Remove(PlayerInventories.Helmet, helm.Id);
             Game.CharacterStatSources(partyB);
-            Game.WithKeystoneMechanicStats(partyB, new Dictionary<uint, int>(), 12.0);
             Assert.False(Game.NeedsKeystoneTick(partyA));
             long allocBefore2 = GC.GetAllocatedBytesForCurrentThread();
             Assert.False(Game.NeedsKeystoneTick(partyA));
             Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - allocBefore2);
+            PlayerInventories.Forget(partyA.Character.Name!);
+            PlayerInventories.Forget(partyB.Character.Name!);
         }
 
         // 3. local_nearby_enemies_base_physical_damage_%_to_convert_to_fire (Born under Fire / Kaom's Binding)
