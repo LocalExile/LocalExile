@@ -13,6 +13,9 @@ using static Game;
 /// </summary>
 public static partial class BossSummons
 {
+    internal const int SummonEyeEffect = 5139;
+    internal const int DwellerSummonEffect = 12107;
+
     static readonly ConcurrentDictionary<(int Boss, int Effect), SkillCatalog.MonsterSummonInfo?> Cache = new();
 
     /// <summary>The summon for a boss's skill whose tables name no monster, or null for a skill that summons nothing
@@ -48,6 +51,7 @@ public static partial class BossSummons
         [6246] = ("Metadata/Monsters/AnimatedItem/AnimatedArmourTreasureGolem", 1),           // SummonGoldAnimatedArmour
         [6674] = ("Metadata/Monsters/Totems/ShavronneTowerLightningBook", 2),                 // ShavronneSummonLightningBooks
         [6675] = ("Metadata/Monsters/Totems/ShavronneTowerLightningBook", 2),                 // ShavronneSummonLightningBooksOnTarget
+        [DwellerSummonEffect] = ("Metadata/Monsters/SandSpitters/SandSpitterColdDwellerMinion", 2),
     };
 
     /// <summary>Whether the row has an explicit summon override (<see cref="Overrides"/>).</summary>
