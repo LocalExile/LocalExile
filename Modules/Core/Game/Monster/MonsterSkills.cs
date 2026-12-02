@@ -96,7 +96,7 @@ public static partial class MonsterSkills
         // raises a minion from it is no hit (the server raises none).
         if (IsCorpseSkill(effect))
             return skills.HasType(effect, "Minion") ? null : skills.IsTravel(effect) ? MonsterSkillShape.Travel : MonsterSkillShape.Corpse;
-        if (skills.HasType(effect, "Hex")) return MonsterSkillShape.Curse;
+        if (skills.HasType(effect, "Hex") || MonsterMark(effect) != 0) return MonsterSkillShape.Curse;
         // A travel that summons or channels plays as no simple move (Blink Arrow's clone, Charged Dash's hold).
         if (skills.IsTravel(effect) && !skills.IsChannelled(effect) && !skills.HasType(effect, "Minion")) return MonsterSkillShape.Travel;
         // A boss's own teleport and a monster-only movement skill carry it the same way (BossMoves).
