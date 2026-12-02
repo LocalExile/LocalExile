@@ -262,7 +262,9 @@ public static partial class Game
             var mapCurrencyContext = DropContext.MapCurrency(m.Rarity, isBoss, m.Variety?.Id,
                 areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
             drops.AddRange(ExtraDropsFromMap(player, m.Level, m.Rarity, rng, modded?.Weights, cardArea, mapTier, dropPenalty, mapCurrencyContext, loot, catMults));
-            if (m.Rarity == MonsterRarity.Unique && mapTier > 0)
+            // The Atlas "map boss drops ..." stats belong to the map's own boss, not to every unique in the map (rogue
+            // exiles, league uniques).
+            if (m.Rarity == MonsterRarity.Unique && mapTier > 0 && MapEssences.IsMapBoss(player, m.Variety))
                 drops.AddRange(AtlasBossExtraDrops(player, m.Level, mapTier, cardArea, rng, modded?.Weights));
             drops.AddRange(sirusRewards);
         }
