@@ -1576,6 +1576,7 @@ public static partial class Game
         var merged = MergeSkillStats(playerStats, brand.Gem.Stats);
         int Raw(uint k) => merged.GetValueOrDefault(k) + (k == Stat.ChillEffectPlusPct ? chillEffect : 0);
         int Get(uint k) => PanelStats.Of(k, Raw);
+        if (MonsterElementalAilments.CannotInflict("chill", Get)) return;
         InflictedLocked(player, target, target.Ailments.WithoutDamage(Kind.Chill, 2.0, now, Get, k => target.Effects[k], 1.0));
     }
 
@@ -1597,6 +1598,7 @@ public static partial class Game
         int chillEffect = BrandStat(merged, "winter_brand_chill_effect_+%");
         int Raw(uint k) => merged.GetValueOrDefault(k) + (k == Stat.ChillEffectPlusPct ? chillEffect : 0);
         int Get(uint k) => PanelStats.Of(k, Raw);
+        bool canChill = !MonsterElementalAilments.CannotInflict("chill", Get);
 
         foreach (var (id, m) in player.Area.Monsters)
         {
@@ -1605,7 +1607,8 @@ public static partial class Game
             if (!state.WintertideEnds.TryGetValue(id, out var end) || !ReferenceEquals(end.Monster, m))
                 state.WintertideEnds[id] = end = new(m, now);
             end.Apply(now, until, dps);
-            InflictedLocked(player, m, m.Ailments.WithoutDamage(Kind.Chill, duration, now, Get, k => m.Effects[k], 1.0));
+            if (canChill)
+                InflictedLocked(player, m, m.Ailments.WithoutDamage(Kind.Chill, duration, now, Get, k => m.Effects[k], 1.0));
         }
     }
 
