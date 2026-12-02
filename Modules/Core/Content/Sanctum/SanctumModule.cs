@@ -79,11 +79,12 @@ public sealed class SanctumModule : IModule
             await _encounter.OnPlayerEntered(player);
             await _airlock.OnPlayerEntered(player);
         });
-        GameEvents.AreaTick.Add(id, GameEvents.Always(async (player, seconds) =>
+        GameEvents.AreaTick.Add(id, player =>
         {
-            await _hub.OnTick(player);
-            await _encounter.OnTick(player, seconds);
-        }));
+            if (SanctumTables.IsSanctumFoyerArea(player.Layout.Hash)) return (p, _) => _hub.OnTick(p);
+            if (SanctumTables.IsSanctumCombatArea(player.Layout.Hash)) return _encounter.OnTick;
+            return null;
+        });
         GameEvents.HitReceived.Add(id, _encounter.OnHitReceived);
         // The Sanctum Run Failed panel's buttons (C->S 0x54): ours while the player is defeated, the Gateway's otherwise.
         GameEvents.Packet(InstanceProtocol.ResurrectId).Add(id, (player, bytes) =>
@@ -122,9 +123,6 @@ public sealed class SanctumModule : IModule
             }
             return sources;
         });
-        // The player's own speed only: the hook is asked for every entity.
-        GameEvents.MovementSpeed.Add(id, (player, entity, speed) => entity == player.Id && SanctumTables.IsSanctumCombatArea(player.Layout.Hash)
-            ? speed * SanctumCombat.MovementSpeedFactor(player, _encounter.LoadRun(player)) : speed);
         // The player's Hits: Blunt Sword's less and Ornate Dagger's more Damage, Assassin's Blade on Guards.
         GameEvents.OutgoingDamage.Add(id, (player, _, target, rolled) =>
         {

@@ -1364,10 +1364,12 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         // Before the run check: a failed run is no longer Active.
         if (_defeated.TryGetValue(player, out var defeat)) return ShowRunFailedPanel(player, defeat);
         if (!player.LeavingArea && IsDefeated(player)) return RestoreFailedPanel(player);
-        if (SessionOf(player) is { } traps) Traps.Tick(player, AreaTime(player), traps.Cleared || traps.Failed);
+        double now = AreaTime(player);
+        if (player.Walk.Moving(now))
+            Observe(RemoveTimedPlayerDebuff(player, BindingChainsBuffRow), "break Binding Chains");
+        if (SessionOf(player) is { } traps) Traps.Tick(player, now, traps.Cleared || traps.Failed);
         var run = LoadRun(player);
         if (run is null || !run.Active) return Task.CompletedTask;
-        double now = AreaTime(player);
         TickTomeSave(player, now);
         SanctumCombat.TickAegis(player, run, now);
         TickFlaskUses(player, run);
@@ -1439,6 +1441,11 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     // BuffDefinitions rows the on-hit Afflictions put on the player.
     const ushort ResolveWeaknessBuffRow = 2163, BindingChainsBuffRow = 2162, PetrifiedBuffRow = 613;
     static readonly IReadOnlyDictionary<uint, int> NoStats = new Dictionary<uint, int>();
+    // Binding Chains grants the Grasping Vines final movement stat. Keep the existing 40% walking speed.
+    static readonly IReadOnlyDictionary<uint, int> BindingChainsStats = new Dictionary<uint, int>
+    {
+        [Stat.GraspingVinesMovementSpeedPlusPctFinal] = -60,
+    };
     /// <summary>Petrified: the debuff's own is_petrified, and its hold on every action (the player's action speed reads
     /// debuff stats; 90% slower, as a factor of 0 would freeze the clock).</summary>
     static readonly IReadOnlyDictionary<uint, int> PetrifiedStats = new Dictionary<uint, int>
@@ -1447,8 +1454,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     };
 
     /// <summary>A monster's Hit under the on-hit Afflictions, each for its stat's seconds: Mark of Terror (Resolve
-    /// Weakness, 4 s), Chains of Binding (2 s) and Chiselled Stone (Petrified, 4 s; not again until 2 s after it ends).
-    /// The slows are <see cref="SanctumCombat.MovementSpeedFactor"/>'s.</summary>
+    /// Weakness, 4 s), Chains of Binding (2 s) and Chiselled Stone (Petrified, 4 s; not again until 2 s after it ends).</summary>
     static async Task InflictOnHit(Player player, SanctumRun run, uint attacker, double now)
     {
         static int Seconds(string id, int fallback) =>
@@ -1462,8 +1468,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         if (run.HasEffect("AfflictionMonstersBindingChainsOnHit"))
         {
             int s = Seconds("AfflictionMonstersBindingChainsOnHit", 2);
-            run.BoundUntil = now + s;
-            await AddPlayerDebuff(player, BindingChainsBuffRow, attacker, NoStats, s);
+            await AddPlayerDebuff(player, BindingChainsBuffRow, attacker, BindingChainsStats, s);
         }
         if (run.HasEffect("AfflictionMonsterPetrifyOnHit") && now >= run.PetrifiedUntil + 2)
         {

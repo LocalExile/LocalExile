@@ -382,21 +382,6 @@ public static class SanctumCombat
         return more;
     }
 
-    /// <summary>Movement speed factor while a timed Sanctum affliction is active.</summary>
-    public static double MovementSpeedFactor(Player player, SanctumRun? run)
-    {
-        if (run is null || !run.Active || !SanctumTables.IsSanctumCombatArea(player.Layout.Hash))
-            return 1.0;
-
-        // Chiselled Stone's Petrification all but stops the player; Chains of Binding's slow them.
-        double now = AreaTime(player);
-        if (now < run.PetrifiedUntil) return PetrifiedSpeed;
-        return now < run.BoundUntil ? BoundSpeed : 1;
-    }
-
-    /// <summary>Speed left to a Petrified player (Chiselled Stone) and to one in Binding Chains (Chains of Binding).</summary>
-    const double PetrifiedSpeed = 0.05, BoundSpeed = 0.4;
-
     static bool HasNoResolveDefences(SanctumRun run) =>
         run.IsOriginalScriptureRun || run.HasEffect("AfflictionNoDefences");
 

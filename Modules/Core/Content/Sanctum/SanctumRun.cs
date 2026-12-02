@@ -307,9 +307,8 @@ public sealed class SanctumRun
     public int RoomAureus { get; set; }
     /// <summary>Mark of Terror's Resolve Weakness ("Hits against you impact 50% more Resolve") lasts until this area time.</summary>
     [JsonIgnore] public double ResolveWeakUntil { get; set; } = double.NegativeInfinity;
-    /// <summary>Chiselled Stone's Petrification and Chains of Binding last until these area times.</summary>
+    /// <summary>Chiselled Stone's Petrification lasts until this area time.</summary>
     [JsonIgnore] public double PetrifiedUntil { get; set; } = double.NegativeInfinity;
-    [JsonIgnore] public double BoundUntil { get; set; } = double.NegativeInfinity;
     /// <summary>Arcane Aegis's Arcane Buffer: no Resolve is lost until this area time.</summary>
     [JsonIgnore] public double ArcaneBufferUntil { get; set; } = double.NegativeInfinity;
 
