@@ -48,6 +48,9 @@ public sealed class SanctumEncounter
 
     public sealed class RoomSession
     {
+        /// <summary>The run's owner: the player whose run populated the room. Its objectives, Aureus and clear are theirs,
+        /// whoever in the party lands the kill.</summary>
+        public Player? Owner { get; set; }
         /// <summary>Lycia, Unholy Heretic (floor 4's boss): her id, the corridor spots she falls back to, how many she
         /// has used, and whether she is on her way to one.</summary>
         public uint LyciaId { get; set; }
@@ -713,6 +716,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         var session = _sessions.GetOrCreateValue(player.Instance);
         if (session.Spawned || session.Cleared) return;
         session.Spawned = true;
+        session.Owner = player;
 
         bool isBeyond = SanctumTables.BeyondAreaHash != 0 && hash == SanctumTables.BeyondAreaHash;
         session.IsBeyond = isBeyond;
@@ -1316,7 +1320,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     {
         if (!SanctumTables.IsSanctumCombatArea(player.Layout.Hash)) return Task.CompletedTask;
         // Before the run check: a failed run is no longer Active.
-        if (_pendingDeaths.ContainsKey(player)) return RunPendingDeath(player, AreaTime(player));
+        if (_defeated.TryGetValue(player, out double defeatedAt)) return LeaveAfterDefeat(player, defeatedAt);
         var run = LoadRun(player);
         if (run is null || !run.Active) return Task.CompletedTask;
         double now = AreaTime(player);
@@ -1348,6 +1352,33 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         or SanctumTables.RoomMaze or SanctumTables.RoomVault;
 
     /// <summary>Applies Resolve/Inspiration/Aegis loss on enemy hits in Sanctum rooms, updates the native HUD bar live, and triggers 0-Resolve defeat.</summary>
+    /// <summary>What a monster's hit costs in Resolve: the <c>base_sanctum_damage</c> of the skill it is using (its
+    /// <see cref="SpawnedMonster.Attack"/>, through its own skill list to the GrantedEffect; e.g. 15 for the Sanctum melee
+    /// attacks, 30 for Rin's Snipe), not the hit's life damage. A skill that names none costs the ordinary Sanctum melee's.</summary>
+    static int HitSanctumDamage(Player player, uint attacker)
+    {
+        if (attacker == 0 || !player.Area.Monsters.TryGetValue(attacker, out var m) || m.Attack is not { } attack)
+            return DefaultHitSanctumDamage;
+        int effect = attack.Effect ?? attack.ReleaseEffect ?? -1;
+        if (effect < 0)
+            foreach (var (e, id) in m.SkillIds)
+                if (id == attack.SkillId) { effect = e; break; }
+        if (effect < 0) return DefaultHitSanctumDamage;
+        int value = HitSanctumDamageByEffect.GetOrAdd(effect, row =>
+        {
+            foreach (var (key, v) in SkillsFor(player).EffectStats(row, 1))
+                if (key == Stat.BaseSanctumDamage) return v;
+            return 0;
+        });
+        return value > 0 ? value : DefaultHitSanctumDamage;
+    }
+
+    /// <summary>base_sanctum_damage by GrantedEffects row (a constant stat: the same at every level).</summary>
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<int, int> HitSanctumDamageByEffect = new();
+
+    /// <summary>MeleeAtAnimationSpeedSanctum's base_sanctum_damage (the Sanctum monsters' ordinary attack).</summary>
+    const int DefaultHitSanctumDamage = 15;
+
     public void OnPlayerHit(Player player, int damage, double at, uint attacker)
     {
         if (!SanctumTables.IsSanctumFloorArea(player.Layout.Hash)) return;
@@ -1358,7 +1389,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         if (run.IsInBeyond) return;
 
         int aureusBefore = run.Aureus;
-        bool failed = SanctumCombat.ApplyEnemyHitResolveDamage(player, run, damage, at, Random.Shared);
+        bool failed = SanctumCombat.ApplyEnemyHitResolveDamage(player, run, HitSanctumDamage(player, attacker), at, Random.Shared);
         if (!failed && attacker != 0) Observe(InflictOnHit(player, run, attacker, at), "InflictOnHit");
         SaveRun(player, run);
 
@@ -1522,47 +1553,38 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         // Mode 10 marks the client's Sanctum run failed (handler 0x14175a360: +0x2eb = 1, +0x2e0 = 12) ...
         await SanctumWire.SendDefeat(player);
 
-        // ... and 0 Resolve kills the player, as in retail. The death screen (0x55) then opens the HUD's "Sanctum Run
-        // Failed" panel instead of "You have died!" (HUD death handler 0x140d838f0 takes that branch while its Sanctum
-        // field +0xf10 is set), titled from ClientStrings SanctumRunFailed and "In Room {N} of <floor>" from the floor
-        // state the client already holds, so the run's floor/stage are left as they were. Its Resurrect buttons are the
-        // death screen's (C->S 0x54): in town -> last town; at checkpoint -> back to the Foyer (OnResurrected).
-        if (player.PlayerLife > 0 && !player.Closed && !player.LeavingArea)
+        // ... which ends the run, not the character: no death (a Hardcore character keeps its league). The player cannot be
+        // damaged from here (base_cannot_be_damaged through PlayerStatSources), and leaves for the Foyer by the overlay's
+        // Exit (ExitAfterDefeat) or, failing that, after DefeatExitSeconds.
+        if (!player.Closed && !player.LeavingArea && _defeated.TryAdd(player, AreaTime(player)))
         {
             await SanctumWire.SendRunEndedSummary(player, run);
-            await SetLifeZero(player);
-            // The death screen goes out immediately while the life-0 record waits for the frame end (live 2026-11-29:
-            // 0x55 30 ms before the life row, so the client stayed alive, could walk, and its buttons sent nothing).
-            // Die on a later tick, once the life row is out, as a lethal hit does.
-            _pendingDeaths[player] = AreaTime(player);
+            await RefreshPlayerStats(player);
         }
     }
 
-    /// <summary>Players whose Resolve hit 0: area time the life-0 record was sent; OnTick runs the death after it.</summary>
-    readonly System.Collections.Concurrent.ConcurrentDictionary<Player, double> _pendingDeaths = new();
-    const double PendingDeathDelay = 0.1;
+    /// <summary>Players whose Resolve ran out in this area, by the area time it did: untouchable until they leave.</summary>
+    readonly System.Collections.Concurrent.ConcurrentDictionary<Player, double> _defeated = new();
+    const double DefeatExitSeconds = 6;
 
-    static Task SetLifeZero(Player player)
+    /// <summary>A player whose Resolve ran out here: they cannot be damaged (no Hardcore death from it).</summary>
+    public bool IsDefeated(Player player) => _defeated.ContainsKey(player);
+
+    Task LeaveAfterDefeat(Player player, double defeatedAt)
     {
-        player.PlayerLife = 0;
-        player.EnergyShield.Empty();
-        return SendWorldRecord(player, player.Id, InstanceProtocol.LifeUpdate(player.Id, 0, player.PlayerReservedLife),
-            "player life 0 (Sanctum Resolve depleted)");
+        if (player.Closed || player.LeavingArea || AreaTime(player) - defeatedAt < DefeatExitSeconds) return Task.CompletedTask;
+        if (!_defeated.TryRemove(player, out _)) return Task.CompletedTask;
+        return ReturnToFoyer(player, "Sanctum Resolve depleted");
     }
 
-    async Task RunPendingDeath(Player player, double now)
+    /// <summary>A stat source changed (defeat): the frame-built stats take it now, as AtlasBossFight does.</summary>
+    static async Task RefreshPlayerStats(Player player)
     {
-        if (!_pendingDeaths.TryGetValue(player, out double at) || now - at < PendingDeathDelay) return;
-        if (player.Closed || player.LeavingArea) { _pendingDeaths.TryRemove(player, out _); return; }
-        if (player.PlayerLife > 0)
-        {
-            // Regenerated in between: zero it again and wait for that record too.
-            _pendingDeaths[player] = now;
-            await SetLifeZero(player);
-            return;
-        }
-        if (!_pendingDeaths.TryRemove(player, out _)) return;
-        await PlayerDied(player, "0x0055 Sanctum Run Failed (Resolve depleted)");
+        if (player.Closed || player.LeavingArea) return;
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+        player.Pools = PoolsFor(player, player.Pools.Level);
+        player.ApplyMovementSpeed();
+        await SendPlayerStatSnapshot(player, () => PlayerStatsOffFrames(player), null);
     }
 
     /// <summary>"Resurrect at Checkpoint" after a failed run revives in the room; the run is over, so leave for the Foyer.</summary>
@@ -1576,9 +1598,10 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     /// <summary>Tracks Sanctum objective kills, awards Aureus coins, drops boss Relics, and unlocks the reward room upon clear.</summary>
     public async Task OnKill(KillContext kill)
     {
-        var player = kill.Player;
-        if (!SanctumTables.IsSanctumCombatArea(player.Layout.Hash)) return;
-        if (SessionOf(player) is not { } session || session.Failed) return;
+        if (!SanctumTables.IsSanctumCombatArea(kill.Player.Layout.Hash)) return;
+        if (SessionOf(kill.Player) is not { } session || session.Failed) return;
+        // The room is its owner's: a guest's kill (with no tome of their own) counts toward the owner's objectives.
+        var player = session.Owner is { Closed: false } owner && ReferenceEquals(owner.Instance, kill.Player.Instance) ? owner : kill.Player;
         var run = LoadRun(player);
         if (run is null || !run.Active) return;
 
@@ -2534,7 +2557,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
 
     static async Task DropRolledRelic(Player player, (int X, int Y) at, int areaLevel, Random rng, string log)
     {
-        if (SanctumRelics.RollRelic(areaLevel, rng) is { } relic)
+        if (SanctumRelics.RollRelic(player, areaLevel, rng) is { } relic)
             await DropGroundItem(player, at, relic, log);
     }
 
@@ -2713,11 +2736,12 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
                 catch (Exception ex) { Console.WriteLine($"[sanctum] unload: run of {owner.Character.Name} not saved: {ex.Message}"); }
         _runCaches.Clear();
         _pendingRooms.Clear();
-        _pendingDeaths.Clear();
+        _defeated.Clear();
         _sessions.Clear();
         _flaskCharges.Clear();
         ObjectStates.Clear();
         MerchantSlots.Clear();
+        HitSanctumDamageByEffect.Clear();
         PactSlots.Clear();
         Traps.Clear();
     }
@@ -2725,7 +2749,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     /// <summary>Leaving the area or the game: a changed run reaches its tome now, and a pending defeat is dropped.</summary>
     public Task OnPlayerLeaving(Player player, string why)
     {
-        _pendingDeaths.TryRemove(player, out _);
+        _defeated.TryRemove(player, out _);
         if (TryCache(player, out var cache) && cache.Dirty) FlushRun(player, notify: false);
         return Task.CompletedTask;
     }

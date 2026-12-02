@@ -66,14 +66,13 @@ public static class SanctumCombat
     /// Applies Resolve/Inspiration/Aegis loss from an incoming enemy hit in a Sanctum floor room.
     /// Returns true if the hit caused Resolve to drop to 0 (failing the Sanctum run).
     /// </summary>
-    public static bool ApplyEnemyHitResolveDamage(Player player, SanctumRun run, int hitDamage, double now, Random rng)
+    public static bool ApplyEnemyHitResolveDamage(Player player, SanctumRun run, int sanctumDamage, double now, Random rng)
     {
-        if (!run.Active || run.Failed || run.Completed || run.IsInBeyond || hitDamage <= 0)
+        if (!run.Active || run.Failed || run.Completed || run.IsInBeyond || sanctumDamage <= 0)
             return false;
 
-        // Convert raw life/ES hit into 3.29 Sanctum Resolve damage scale (roughly 8..45 Resolve per enemy hit depending on floor & hit size).
-        double baseResolveDamage = Math.Clamp(6.0 + hitDamage / Math.Max(60.0, player.PlayerMaxLife * 0.03), 6.0, 55.0);
-        baseResolveDamage *= 1.0 + run.CurrentFloor * 0.12;
+        // The hit's Resolve cost is its skill's base_sanctum_damage (the caller reads it off the monster's skill).
+        double baseResolveDamage = sanctumDamage;
 
         // Monster damage and "Monsters impact X% Resolve" modifiers.
         if (run.HasEffect("AfflictionMonsterDamage")) baseResolveDamage *= 1.50;

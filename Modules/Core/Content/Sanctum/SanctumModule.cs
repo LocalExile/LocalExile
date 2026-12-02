@@ -97,6 +97,8 @@ public sealed class SanctumModule : IModule
         {
             // Hot path (every stat build): the run is read only inside the Sanctum.
             if (!SanctumTables.IsSanctumCombatArea(player.Layout.Hash)) return sources;
+            // Resolve ran out: the run is over, not the character (it leaves for the Foyer untouched).
+            if (_encounter.IsDefeated(player)) sources[Stat.BaseCannotBeDamaged] = 1;
             var run = _encounter.LoadRun(player);
             foreach (var (key, val) in SanctumCombat.PlayerStatContributions(player, run))
                 sources[key] = sources.GetValueOrDefault(key) + val;

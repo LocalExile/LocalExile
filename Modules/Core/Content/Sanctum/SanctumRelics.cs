@@ -3,7 +3,7 @@ using GameServer.Core.Protocol.Instance;
 namespace GameServer.Modules.Sanctum;
 
 /// <summary>
-/// Sanctum Relic generation (3.29 Relic drop pool with rolled Domain 7 modifiers),
+/// Sanctum Relic generation (3.29 Relic bases, rolled by the game's item rolls),
 /// Unique Relic &amp; Lycia unique creation (including <c>The Original Scripture</c> and <c>Original Sin</c>),
 /// and parsing equipped Relics into <see cref="SanctumRun.RelicBonuses"/>.
 /// </summary>
@@ -14,8 +14,9 @@ public static class SanctumRelics
     public const byte SpecialRelicInventoryId = 78; // SanctumSpecialRelic1 (Inventories.dat row 78)
     public const byte CurrentRunInventoryId = 82;   // CurrentSanctumRun1 (Inventories.dat row 82)
 
-    /// <summary>Rolls a Magic Sanctum Relic from the 3.29 Relic base pool with 1–2 rolled Domain 7 modifiers.</summary>
-    public static Item? RollRelic(int areaLevel, Random rng)
+    /// <summary>Rolls a Magic Sanctum Relic: a Relic base the area level can drop, made magic by the game's own item rolls
+    /// (<see cref="ItemRolls.Transmute"/>: 1-2 affixes from the base's mod domain by spawn weight, tags and families).</summary>
+    public static Item? RollRelic(Player player, int areaLevel, Random rng)
     {
         int ilvl = Math.Clamp(areaLevel, 68, 86);
         var eligibleBases = SanctumTables.RelicBaseIds
@@ -23,54 +24,8 @@ public static class SanctumRelics
             .Where(bt => bt is { Supported: true } && bt.DropLevel <= ilvl)
             .ToArray();
         if (eligibleBases.Length == 0) return null;
-
-        var baseType = eligibleBases[rng.Next(eligibleBases.Length)]!;
-        var item = ItemCatalog.Create(baseType) with
-        {
-            ItemLevel = (byte)ilvl,
-            Rarity = ItemRarity.Magic,
-            Identified = true,
-        };
-
-        // Roll 1 prefix and/or 1 suffix from ModDomain 7 (Sanctum Relics).
-        var domainMods = Items.Mods.All
-            .Where(m => m.Domain == baseType.ModDomain && m.Level <= ilvl
-                && m.GenerationType is 1 or 2)
-            .ToArray();
-
-        var prefixes = domainMods.Where(m => m.GenerationType == 1).ToArray();
-        var suffixes = domainMods.Where(m => m.GenerationType == 2).ToArray();
-
-        var rolled = new List<ItemMod>(2);
-        bool rollPrefix = prefixes.Length > 0 && (suffixes.Length == 0 || rng.Next(100) < 85);
-        bool rollSuffix = suffixes.Length > 0 && (!rollPrefix || rng.Next(100) < 75);
-
-        if (rollPrefix)
-        {
-            var p = prefixes[rng.Next(prefixes.Length)];
-            rolled.Add(RollModValues(p, rng));
-        }
-        if (rollSuffix)
-        {
-            var s = suffixes[rng.Next(suffixes.Length)];
-            rolled.Add(RollModValues(s, rng));
-        }
-
-        if (rolled.Count > 0)
-            item = item with { Mods = [.. item.Mods, .. rolled] };
-
-        return item;
-    }
-
-    static ItemMod RollModValues(ModCatalog.Mod mod, Random rng)
-    {
-        var values = new int[mod.Stats.Count];
-        for (int i = 0; i < mod.Stats.Count; i++)
-        {
-            var (min, max) = (mod.Stats[i].Min, mod.Stats[i].Max);
-            values[i] = min >= max ? min : rng.Next(min, max + 1);
-        }
-        return new ItemMod(ModSection.Explicit, mod.Hash, values);
+        var normal = ItemCatalog.Create(eligibleBases[rng.Next(eligibleBases.Length)]!) with { ItemLevel = (byte)ilvl };
+        return RollsFor(player).Transmute(normal, rng);
     }
 
     /// <summary>Creates a named Unique item from <c>world.db</c> (<see cref="UniqueCatalog"/>), e.g. <c>The Original Scripture</c> or <c>Original Sin</c>.</summary>
