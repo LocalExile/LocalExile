@@ -109,6 +109,7 @@ public static partial class Game
             count = Math.Clamp(count, 1, 32);
             int chance = Own(Stat.CremationChanceToExplodeNearbyCorpseWhenFiringProjectiles);
             int spread = SkillRadius(Player, GeyserSpread, gem.Stats, spell: true, gem.Effect, stats);
+            double speed = Math.Max(1, ProjectileSpeed.Scale(90, Owner, Own));
             long end = Runtime.Now + ProjectileRuntime.Time(duration);
             long spacing = Math.Max(1, ProjectileRuntime.Time(interval / count));
             Runtime.Schedule(end, () => { if (geyser.List is not null) RemoveCremationGeyser(geyser); });
@@ -134,7 +135,6 @@ public static partial class Game
                 double distance = Math.Sqrt(random.NextDouble()) * spread;
                 var destination = (X: at.X + (int)Math.Round(Math.Cos(angle) * distance),
                     Y: at.Y + (int)Math.Round(Math.Sin(angle) * distance));
-                double speed = Math.Max(1, 90 * (1 + Get(Stat.ProjectileSpeedPlusPct) / 100d));
                 Runtime.Schedule(Runtime.Now + ProjectileRuntime.Time(.17 + distance / speed), () =>
                 {
                     if (!Active || !current()) return;
