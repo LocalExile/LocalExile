@@ -189,7 +189,7 @@ public static partial class Game
         double clock = AreaTime(player);
         if (!totem.Alive(clock)) return false;
         var random = player.IncomingHitRandom;
-        var rolled = MonsterModHit(attacker, attack.Damage.Roll(random, BoneFeederHitUnlucky(attacker, now) ? -1 : 0),
+        var rolled = MonsterModHitWithBlind(attacker, attack.Damage.Roll(random, BoneFeederHitUnlucky(attacker, now) ? -1 : 0),
             totem.Life, totem.MaxLife, random,
             out _, now: now, cannotCrit: MonsterAttackCannotCrit(player, attacker, attack, now), blindViewer: player)
             .Scale(multiplier * SappedDamageFactor(attacker, now));

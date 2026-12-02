@@ -137,8 +137,14 @@ public static partial class Game
     /// charge more damage (+4% per charge), and Executioner's missing-life scaling. Call in the area's frame.</summary>
     public static DamagePacket MonsterModHit(SpawnedMonster m, DamagePacket rolled, uint playerLife, uint playerMaxLife, Random random,
         out bool critical, Func<int>? selfCriticalReduction = null, double now = double.NaN, bool cannotCrit = false,
-        int additionalCritical = 0, Func<int>? extraCriticalMultiplier = null, int baseCritPermyriad = -1,
-        Player? blindViewer = null) =>
+        int additionalCritical = 0, Func<int>? extraCriticalMultiplier = null, int baseCritPermyriad = -1) =>
+        MonsterModHitWithBlind(m, rolled, playerLife, playerMaxLife, random, out critical, selfCriticalReduction, now,
+            cannotCrit, additionalCritical, extraCriticalMultiplier, baseCritPermyriad);
+
+    /// <summary>Resolves a monster hit with critical-strike modifiers for the player who inflicted Blind.</summary>
+    public static DamagePacket MonsterModHitWithBlind(SpawnedMonster m, DamagePacket rolled, uint playerLife, uint playerMaxLife,
+        Random random, out bool critical, Func<int>? selfCriticalReduction = null, double now = double.NaN, bool cannotCrit = false,
+        int additionalCritical = 0, Func<int>? extraCriticalMultiplier = null, int baseCritPermyriad = -1, Player? blindViewer = null) =>
         MonsterModHitAgainstTarget(m, rolled, playerLife, playerMaxLife, random, out critical, selfCriticalReduction, now,
             cannotCrit, additionalCritical, extraCriticalMultiplier, baseCritPermyriad, increasedCriticalAgainstTarget: 0,
             damageSuppressed: MonsterDamageSuppressed(m, now), blindViewer: blindViewer);
@@ -847,6 +853,7 @@ public static partial class Game
             if (MonsterLifeLeeches.TryGetValue(m, out _)) MonsterLifeLeeches.Remove(m);
             m.Regen = 0;
             hinder?.ForgetEnded(now);
+            m.Poisons.ForgetLifeRegenerationBlocks(now);
             return;
         }
         var effects = m.Effects;
@@ -910,12 +917,14 @@ public static partial class Game
                         elapsed -= baseElapsed * blightReduction;
                     return Math.Max(0, elapsed);
                 }
+                double AfterPoison(double first, double last) => m.Poisons.LifeRegenerationTime(first, last, RecoveryBetween);
                 return Enervations.TryGetValue(m, out var enervation) && enervation.Started < now && enervation.Until > from
-                    ? RecoveryBetween(from, enervation.Started) + RecoveryBetween(enervation.Until, now)
-                    : RecoveryBetween(from, now);
+                    ? AfterPoison(from, enervation.Started) + AfterPoison(enervation.Until, now)
+                    : AfterPoison(from, now);
             }
         }
         hinder?.ForgetEnded(now);
+        m.Poisons.ForgetLifeRegenerationBlocks(now);
         if (windows is not null)
         {
             windows.RemoveAll(window => window.Until <= now);

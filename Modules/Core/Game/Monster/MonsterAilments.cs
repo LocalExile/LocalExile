@@ -897,12 +897,14 @@ public static partial class Game
             && RandomRolls.Chance(ActorScale.Saturate(chanceToTaunt), 100, random))
             ApplyPlayerTauntLocked(player, m, now, TauntSeconds(Attacker));
         HitDebuffsOnHitLocked(m, name => Player(name) + Skill(name), spell, critical, now, random);
-        if ((ownHit ?? playerHit) && m.Hostile && !m.Invulnerable && m.Rarity is (MonsterRarity.Rare or MonsterRarity.Unique)
+        if (owned && m is { Hostile: true, Invulnerable: false, Dead: false, Life: > 0 }
+            && ActorScale.Add(Stat.CoverInAshOnHitPctWhileYouAreBurning, Player(Stat.CoverInAshOnHitPctWhileYouAreBurning),
+                Skill(Stat.CoverInAshOnHitPctWhileYouAreBurning)) is > 0 and var ashChance
+            && PlayerBurningAt(player, now) && RandomRolls.Chance(ashChance, 100, random))
+            ApplyCoveredInAshLocked(m, now, HitDebuffSeconds);
+        if (owned && m.Hostile && !m.Invulnerable && m.Rarity is (MonsterRarity.Rare or MonsterRarity.Unique)
             && RandomRolls.Chance(Player(Stat.ApplyCoveredInAshToAttackerOnHitPctVsRareOrUniqueEnemy), 100, random))
-        {
-            m.CoveredInAshUntil = Math.Max(m.CoveredInAshUntil, now + 10 / m.RecipientDebuffRate);
-            m.PresentationChanged?.Invoke();
-        }
+            ApplyCoveredInAshLocked(m, now, 10);
         if (blindChilled > 0 && chilledBeforeHit)
         {
             if (blind == default) blind = BlindHitInput.Capture(playerStats, skill);

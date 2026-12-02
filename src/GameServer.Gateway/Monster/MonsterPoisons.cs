@@ -12,6 +12,8 @@ public sealed class MonsterPoisons
         rate = Math.Max(.25, rate);
         for (int i = 0; i < active.Count; i++)
             active[i] = active[i] with { Until = RecipientEffectTime.RetimedDeadline(active[i].Until, now, expiryRate, rate) };
+        if (lifeRegenerationBlocks is { Count: > 0 } blocks && blocks[^1].Until > now)
+            blocks[^1] = (blocks[^1].From, RecipientEffectTime.RetimedDeadline(blocks[^1].Until, now, expiryRate, rate));
         expiryRate = rate;
     }
     /// <param name="WeaponChance">The attacking weapon's own local_poison_on_hit_% ("X% chance to Poison on Hit" on
@@ -91,6 +93,7 @@ public sealed class MonsterPoisons
 
     readonly record struct Poison(double From, double Until, double DamagePerSecond, KillLootSupport Loot);
     readonly List<Poison> active = [];
+    List<(double From, double Until)>? lifeRegenerationBlocks;
     double last, carry;
 
     /// <summary>The native <c>poison</c> buff instance on the monster (BuffDefinitions row 10).</summary>
@@ -105,6 +108,8 @@ public sealed class MonsterPoisons
     {
         if (ReferenceEquals(this, target)) return;
         target.active.AddRange(active);
+        target.lifeRegenerationBlocks = lifeRegenerationBlocks;
+        lifeRegenerationBlocks = null;
         target.last = last;
         target.carry = carry;
         target.expiryRate = expiryRate;
@@ -151,14 +156,41 @@ public sealed class MonsterPoisons
 
     public bool Add(double now, double perSecond, double seconds) => Add(now, perSecond, seconds, default);
 
-    public bool Add(double now, double perSecond, double seconds, KillLootSupport loot)
+    public bool Add(double now, double perSecond, double seconds, KillLootSupport loot, bool preventsLifeRegeneration = false)
     {
         if (!(perSecond > 0) || !(seconds > 0)) return false;
         cleared = advancedDeath = null; DiedPoisoned = false;
         if (active.Count == 0) { last = now; carry = 0; }
-        active.Add(new(now, now + seconds / expiryRate, perSecond, loot));
+        double until = now + seconds / expiryRate;
+        active.Add(new(now, until, perSecond, loot));
+        if (preventsLifeRegeneration)
+        {
+            var blocks = lifeRegenerationBlocks ??= [];
+            if (blocks.Count > 0 && now <= blocks[^1].Until)
+                blocks[^1] = (blocks[^1].From, Math.Max(until, blocks[^1].Until));
+            else
+                blocks.Add((now, until));
+        }
         return true;
     }
+
+    public double LifeRegenerationTime(double from, double until, Func<double, double, double> measure)
+    {
+        if (lifeRegenerationBlocks is not { Count: > 0 } blocks) return measure(from, until);
+        double result = 0;
+        foreach (var block in blocks)
+        {
+            if (block.Until <= from) continue;
+            if (block.From >= until) break;
+            if (from < block.From) result += measure(from, block.From);
+            from = Math.Max(from, block.Until);
+            if (from >= until) return result;
+        }
+        return result + measure(from, until);
+    }
+
+    public void ForgetLifeRegenerationBlocks(double through) =>
+        lifeRegenerationBlocks?.RemoveAll(block => block.Until <= through);
 
     /// <summary>Sums the concurrent chaos damage of all active poison stacks from last advance to <paramref name="until"/>,
     /// multiplied by the monster's chaos mitigation <paramref name="factor"/>.</summary>
@@ -211,7 +243,7 @@ public sealed class MonsterPoisons
 
     public void Clear()
     {
-        active.Clear(); carry = 0;
+        active.Clear(); lifeRegenerationBlocks = null; carry = 0;
         cleared = advancedDeath = null; DiedPoisoned = false;
     }
 
@@ -219,7 +251,7 @@ public sealed class MonsterPoisons
     {
         cleared = (poisonDeath ? advancedDeath : null) ?? cleared
             ?? CaptureDeath(now, now);
-        DiedPoisoned = cleared is not null; active.Clear(); carry = 0;
+        DiedPoisoned = cleared is not null; active.Clear(); lifeRegenerationBlocks = null; carry = 0;
     }
 
     /// <summary>Freeze the poison on an accepted death before asynchronous kill presentation can outlive it.</summary>
