@@ -492,11 +492,16 @@ public static partial class Game
         AttackCriticalChanceVsGround(player, playerStats, release, hand, extraBaseCrit: 0);
 
     internal static GroundCritical AttackCriticalChanceVsGround(Player player, IReadOnlyDictionary<uint, int> playerStats, bool release,
-        AttackHand hand, int extraBaseCrit, long extraIncreasedCrit = 0) =>
-        GroundCriticalWith(player, extra => AttackCriticalChanceWith(player, playerStats, extra + extraIncreasedCrit, release, hand, extraBaseCrit), StatOf(playerStats, VsBlindedCriticalStat), StatOf(playerStats, Stat.CriticalStrikeChancePlusPctVsPoisonedEnemies), playerStats);
+        AttackHand hand, int extraBaseCrit, long extraIncreasedCrit = 0)
+    {
+        long increased = HandAttackCriticalIncrease(player, hand, playerStats) + extraIncreasedCrit;
+        return GroundCriticalWith(player,
+            extra => AttackCriticalChanceWith(player, playerStats, extra, release, hand, extraBaseCrit, increased),
+            StatOf(playerStats, VsBlindedCriticalStat), StatOf(playerStats, Stat.CriticalStrikeChancePlusPctVsPoisonedEnemies), playerStats);
+    }
 
     static int? AttackCriticalChanceWith(Player player, IReadOnlyDictionary<uint, int> playerStats, long extra, bool release,
-        AttackHand hand, int extraBaseCrit = 0)
+        AttackHand hand, int extraBaseCrit = 0, long? handIncreased = null)
     {
         var weapon = WeaponProfileFor(player, activeSet: true);
         int Get(uint name) => release && IsCriticalProhibition(name) ? 0 : StatOf(playerStats, name);
@@ -506,8 +511,9 @@ public static partial class Game
         bool melee = hand == AttackHand.Off && OffhandWeaponFor(player) is { } off
             ? off.Melee : weapon.Unarmed || weapon.Melee;
         int meleeMore = SecondSightCriticalMore(player, playerStats, melee);
+        long increased = (handIncreased ?? HandAttackCriticalIncrease(player, hand, playerStats)) + extra;
         int basis = ActorScale.Saturate((long)AttackBaseCriticalStrike.OfMainHand(!weapon.Unarmed, weaponBase, Get) + extraBaseCrit);
-        return AttackBaseCriticalStrike.ChanceOfBase(basis, player.Pools.CriticalStrikeChancePct + extra, Get, meleeMore: meleeMore);
+        return AttackBaseCriticalStrike.ChanceOfBase(basis, increased, Get, meleeMore: meleeMore);
     }
 
     // A supported gem's chance against a Blinded target (its attack or spell base, the pooled and own increases).
