@@ -980,8 +980,11 @@ public static partial class Game
                 TriggerGloveEnchantsOnHitLocked(player, m, attack: true, critical, at);
                 TriggerItemElementalOnHitLocked(player, m, attack: true, critical, at, melee: weapon.Melee);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);
-                if (life == 0) RecordTinctureKill(m, TinctureKillBonusFor(player, playerStats, hand));
-                if (player.TinctureEffects.AnyEffective) TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player));
+                if (weapon.ItemClass is not null)
+                {
+                    if (life == 0) RecordTinctureKill(m, TinctureKillBonusFor(player, playerStats, hand));
+                    if (player.TinctureEffects.AnyEffective) TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player));
+                }
                 if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, at, ownPenetration, critical);
             }
             ChargesOnHit(player, m, critical, spell: false, primary: !primaryCharged);
@@ -2081,6 +2084,7 @@ public static partial class Game
             if (!TryDashLanding(player, gem.Effect, to, out dashFrom, out dashTo)) return false;
         }
         SkillCriticalRoll? criticalRoll = vaalUse?.CriticalRoll;
+        int skillLifePaid = 0;
         PlayerStatScope? postPaymentScope = null;
         try
         {
@@ -2106,12 +2110,13 @@ public static partial class Game
                     if (currentKind.Trap || currentKind.Mine) return false;
                 }
                 // A cooldown use paid when it was accepted (TryBeginCooldownUseCore) is not paid again.
-                if (cooldownUse?.Paid is { } prepaid) (paid, cost, lifeCost) = (true, prepaid.Mana, prepaid.Life);
+                if (cooldownUse?.Paid is { } prepaid)
+                    (paid, cost, lifeCost, skillLifePaid) = (true, prepaid.Mana, prepaid.Life, cooldownUse.SkillLifePaid);
                 else
                 {
                     if (placedAdmission is { Mine: true } && !CanReserveMineThrow(player, skillId, paymentGem))
                         return false;
-                    paid = PayMana(player, skillId, out cost, out lifeCost);
+                    paid = PayMana(player, skillId, out cost, out lifeCost, out skillLifePaid);
                 }
                 if (paid && dash) player.Walk.Teleport(dashTo.X, dashTo.Y, ProjectileWorldTime(player));
                 if (paid)
@@ -2308,7 +2313,7 @@ public static partial class Game
             double firstInterval = IsSnipe(gem.Effect) ? interval / 2 : IsIncinerate(SkillsFor(player).EffectId(gem.Effect))
                 ? interval * IncinerateFirstStageFraction : interval;
             player.NextChannelHitAt = AreaTime(player) + firstInterval;
-            _ = RunChannel(player, skillId, gem, action, to, initialCostPaid: true);
+            _ = RunChannel(player, skillId, gem, action, to, initialCostPaid: true, initialLifePaid: skillLifePaid);
             if (IsDivineIre(player, gem.Effect) || IsStormbind(player, gem.Effect)
                 || IsFlameblast(SkillsFor(player).EffectId(gem.Effect))
                 || IsDeathWish(SkillsFor(player).EffectId(gem.Effect))
@@ -2471,7 +2476,7 @@ public static partial class Game
                 actionToken: actionToken, cooldownUse: cooldownUse, criticalRoll: criticalRoll, channelGeneration: channelGeneration,
                 swingAt: cooldownUse?.Attack?.At ?? swingAt, leap: leap, previousNextAttackAt: reservedNextAttackAt,
                 doubleStrikePairs: doubleStrikePairs, useDamageMore: vaalUse?.PactDamageMore
-                    ?? LyciaDamageMore(player, skillId, channelGeneration), movedByCast: movedByCast);
+                    ?? LyciaDamageMore(player, skillId, channelGeneration), movedByCast: movedByCast, skillLifePaid: skillLifePaid);
         return CompleteSupportedUse(true);
         }
         finally { postPaymentScope?.Dispose(); }
@@ -2846,7 +2851,8 @@ public static partial class Game
         int groundRadius = SkillArea.Radius(16, groundStats.GetValueOrDefault, spell: true);
         double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own);
         var crit = CaptureSkillCriticalRoll(player, gem.Id);
-        var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem, triggered: triggeredCurrent is not null);
+        var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem, triggered: triggeredCurrent is not null,
+            lifePaid: use?.SkillLifePaid ?? 0);
         if (use?.Current(player) != true) return;
         if (ChillingAreaIncreasesColdTaken(groundStats))
         {
@@ -3098,13 +3104,13 @@ public static partial class Game
         int? actionToken = null, CooldownUseTicket? cooldownUse = null, SkillCriticalRoll? criticalRoll = null,
         int? channelGeneration = null, double? swingAt = null, LeapSlam.Use? leap = null) =>
         LaunchProjectileForUse(player, null, skillId, from, to, recoveryGeneration, targetId, sequence, actionToken,
-            cooldownUse, criticalRoll, channelGeneration, swingAt, leap);
+            cooldownUse, criticalRoll, channelGeneration, swingAt, leap, skillLifePaid: cooldownUse?.SkillLifePaid ?? 0);
 
     static Task LaunchProjectileForUse(Player player, Action<Action>? onShieldChargeReady,
         ushort skillId, (int X, int Y) from, (int X, int Y) to, int recoveryGeneration, uint targetId = 0, ushort sequence = 0,
         int? actionToken = null, CooldownUseTicket? cooldownUse = null, SkillCriticalRoll? criticalRoll = null,
         int? channelGeneration = null, double? swingAt = null, LeapSlam.Use? leap = null, double? previousNextAttackAt = null,
-        DoubleStrikePairs? doubleStrikePairs = null, double useDamageMore = 1, bool movedByCast = false)
+        DoubleStrikePairs? doubleStrikePairs = null, double useDamageMore = 1, bool movedByCast = false, int skillLifePaid = 0)
     {
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);
         if (gem.Name is null) return Task.CompletedTask;
@@ -3199,7 +3205,7 @@ public static partial class Game
             && !CremationEffect(SkillsFor(player).EffectId(gem.Effect)))
             return ScheduleGemProjectile(player, skillId, gem, to,
                 actionToken ?? cooldownUse?.ActionToken ?? player.ActionCount, recoveryGeneration, cooldownUse, criticalRoll,
-                sequence, swingAt, cryExerted, seals, reoccurrenceMore, rallyingDamage);
+                sequence, swingAt, cryExerted, seals, reoccurrenceMore, rallyingDamage, skillLifePaid);
         // A channelled skill (Cyclone, ActiveSkillType 47) hits as it starts: its spin is already in motion, and the later
         // sweeps follow on the attack timer (RunChannel).
         bool channelled = Supports.Of(gem.Effect)?.Types.Contains(47) == true;
@@ -3240,7 +3246,7 @@ public static partial class Game
         if (leap is not null && IsLeapSlam(player, gem.Effect))
             return ScheduleLeapSlam(player, skillId, gem, leap, criticalRoll,
                 sequence, fistMore, radiusMore, cryExerted, seismicArea.HasValue, rallyingDamage);
-        var sacrifice = new SacrificeUse(player, skillId, gem.Effect, gem.Gem);
+        var sacrifice = new SacrificeUse(player, skillId, gem.Effect, gem.Gem, lifePaid: skillLifePaid);
         // Spell Cascade: the spell also lands in the areas beside the target, one per side along the aim and, with
         // support_spell_cascade_sideways, one per side across it. Each centre is one effective radius from the aim
         // (live 2026-11-04: Reap at the character's area of effect had radius 28.5 and repeats 28-29 cells apart; the
@@ -3478,7 +3484,7 @@ public static partial class Game
 
     static async Task RunChannel(Player player,
         ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, int action,
-        (int X, int Y) initialAim, bool initialCostPaid)
+        (int X, int Y) initialAim, bool initialCostPaid, int initialLifePaid = 0)
     {
         int generation = player.ChannelGeneration;
         ushort channelSequence = player.ChannelSkillSequence;
@@ -3588,6 +3594,7 @@ public static partial class Game
                             session.Enqueue(() => SendNativeCooldownRefresh(player));
                     }
                 uint cost, lifeCost;
+                int stageLifePaid = 0;
                 if (!Running() || player.Paused || now < player.NextChannelHitAt) continue;
                 // A freeze or a stun's hit recovery interrupts the channelled action: no stage is paid or swept until it
                 // ends. The client's updates are dropped meanwhile, so a longer one ends the channel by silence.
@@ -3634,9 +3641,10 @@ public static partial class Game
                 {
                     // The cast already paid for the first stage.
                     cost = lifeCost = 0;
+                    stageLifePaid = initialLifePaid;
                     firstStagePaid = false;
                 }
-                else if (!PayMana(player, skillId, out cost, out lifeCost, 100, useSpell: false, triggered: true,
+                else if (!PayMana(player, skillId, out cost, out lifeCost, out stageLifePaid, useSpell: false, triggered: true,
                              channelSeconds: now - channelStarted, upfront: false))
                 {
                     if (dash is not null || divineIre || stormbind || incinerate is not null || stormBurst) await EndPaidChannel(now);
@@ -3737,7 +3745,7 @@ public static partial class Game
                 var at = player.Walk.Position(AreaTime(player));
                 await AreaSkillHitForUse(null, player, skillId, gem, at, at,
                     immediate: true, sequence: player.ChannelSkillSequence, actionToken: action, channelGeneration: generation,
-                    damageMore: focusedMore,
+                    sacrifice: new SacrificeUse(player, skillId, gem.Effect, gem.Gem, lifePaid: stageLifePaid), damageMore: focusedMore,
                     hitAndAilmentMore: lycia?.Pact.DamageMore ?? 1);
             }
         }
@@ -4170,7 +4178,8 @@ public static partial class Game
         var criticalTrigger = spell || !linkedSource ? null : CaptureCriticalTriggerSource(player, skillId);
         var meleeKillTrigger = spell || !linkedSource ? null : CaptureMeleeKillTriggerSource(player, skillId);
         if (retainedAttack is null && infernalBlast is null)
-            sacrifice ??= new SacrificeUse(player, skillId, gem.Effect, gem.Gem, triggered: triggeredCurrent is not null);
+            sacrifice ??= new SacrificeUse(player, skillId, gem.Effect, gem.Gem, triggered: triggeredCurrent is not null,
+                lifePaid: cooldownUse?.SkillLifePaid ?? 0);
         var skillStats = admittedGem.Stats;
         bool shockwaveSupport = linkedSource && !spell
             && skillStats.GetValueOrDefault(global::Stat.SupportBluntChanceToTriggerShockwaveOnHitPct) > 0;
@@ -5260,11 +5269,13 @@ public static partial class Game
                         }
                         bool? hitArea = boneshatter?.Pulse ?? (infernalBlast is not null ? true
                             : infernalStrike || pestilentStrike ? false : IsSmite(gem.Effect) ? singleStrikeTarget is null : (bool?)null);
-                        if (SupportedHitInputsFor(player, skillId, weapon: sourceWeapon, charges: discharge?.Charges, capturedGem: admittedGem, area: hitArea)
-                            is not { } capturedInputs) break;
+                        int paidLifeCost = sacrifice?.LifePaid ?? 0;
+                        if (SupportedHitInputsFor(player, skillId, weapon: sourceWeapon, charges: discharge?.Charges,
+                                capturedGem: admittedGem, area: hitArea, paidLifeCost: paidLifeCost) is not { } capturedInputs) break;
                         var bothOff = shield is null && hand == AttackHand.Both ? OffhandWeaponFor(player) : null;
                         var offInputs = bothOff is not null
-                            ? SupportedHitInputsFor(player, skillId, weapon: bothOff, charges: discharge?.Charges, capturedGem: admittedGem, area: hitArea)
+                            ? SupportedHitInputsFor(player, skillId, weapon: bothOff, charges: discharge?.Charges,
+                                capturedGem: admittedGem, area: hitArea, paidLifeCost: paidLifeCost)
                             : null;
                         if (ownerContact && attackContact && !capturedInputs.Secondary
                             && (weaponAttack || sourceWeapon.Melee && SkillsFor(player).IsMelee(gem.Effect)))
@@ -5929,7 +5940,8 @@ public static partial class Game
                                 skillStats.GetValueOrDefault(global::Stat.ApplyEnemyImpaleDamageToNearbyEnemiesOnKillingBlowPctChance),
                                 at, playerStats, playerKill: true);
                         }
-                        if (ownerContact && !spell && player.TinctureEffects.AnyEffective) TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player));
+                        if (ownerContact && weaponAttack && player.TinctureEffects.AnyEffective)
+                            TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player));
                         // Devour: a killing blow recovers the support's life/mana and consumes the corpse (the kill removes it).
                         if (ownerContact && applied.Value.Life == 0)
                         {

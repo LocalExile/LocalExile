@@ -231,6 +231,12 @@ public static partial class Game
             + GemQualityBonus(player, selected.Place.Gem);
         var own = SkillsFor(player).EffectStats(selected.Effect, level, quality).ToDictionary(kv => kv.Item1, kv => kv.Item2);
         ApplySupportStats(player, own, supports);
+        if (own.GetValueOrDefault(Stat.SupportVertexManaCostPlusPctFinal) == 0
+            && local.GetValueOrDefault(Stat.LocalDisplaySocketedGemsManaCostMinusPct) is var manaLess and not 0)
+            own[Stat.SupportVertexManaCostPlusPctFinal] = ActorScale.Saturate(-(long)manaLess);
+        if (gemSkills.IsMovement(selected.Effect)
+            && local.GetValueOrDefault(Stat.LocalDisplaySocketedMovementSkillsHaveNoManaCost) != 0)
+            own[Stat.NoManaCost] = 1;
         ApplySocketedGolemEquipment(player, selected.Effect, host, local, own);
         AddIntensityBaseStats(player, selected.Effect, own);
         if (CrueltySupportedStat is var crueltyFlag && own.GetValueOrDefault(crueltyFlag) != 0
@@ -1152,7 +1158,7 @@ public static partial class Game
 
     public static SupportedHitInputs? SupportedHitInputsFor(Player player, ushort skillId, bool? area = null,
         SkillCatalog.Unarmed? weapon = null, IReadOnlyDictionary<ChargeType, int>? charges = null, SupportedGem? capturedGem = null,
-        bool projectile = false, int addedChaos = 0, bool totem = false, uint? projectileTotemLife = null)
+        bool projectile = false, int addedChaos = 0, bool totem = false, uint? projectileTotemLife = null, int paidLifeCost = 0)
     {
         var gem = capturedGem ?? SupportedSkill(player, skillId);
         bool wildStrike = IsWildStrike(gem.Effect);
@@ -1375,6 +1381,22 @@ public static partial class Game
         if (!attack && !secondary && Get(Stat.KeystoneBattlemage) != 0
             && WeaponIn(player, ActiveMainHand(player))?.LocalDamage is { } mainHandDamage)
             raw = raw.Add(mainHandDamage.Scale(AddedEffectiveness(player, gem.Effect, gem.Level)));
+        if (paidLifeCost > 0 && !totem && !secondary)
+        {
+            long chaos = (long)paidLifeCost * Math.Max(0, Get(Stat.AddedChaosDamagePctLifeCostIfPayable)) / 100;
+            long physical = !attack && skills.IsSpell(gem.Effect)
+                ? (long)paidLifeCost * Math.Max(0, Get(Stat.SpellsYouCastGainAddedPhysicalDamagePctLifeCostIfPayable)) / 100 : 0;
+            if (chaos > 0 || physical > 0)
+            {
+                double effectiveness = AddedEffectiveness(player, gem.Effect, gem.Level);
+                if (chaos > 0)
+                    raw = raw.Add(GameServer.Core.World.DamageType.Chaos,
+                        new GameServer.Core.World.DamageRange(chaos, chaos).Scale(effectiveness));
+                if (physical > 0)
+                    raw = raw.Add(GameServer.Core.World.DamageType.Physical,
+                        new GameServer.Core.World.DamageRange(physical, physical).Scale(effectiveness));
+            }
+        }
         if (!attack && !secondary && addedChaos > 0)
             raw = raw.Add(GameServer.Core.World.DamageType.Chaos,
                 new GameServer.Core.World.DamageRange(addedChaos, addedChaos).Scale(AddedEffectiveness(player, gem.Effect, gem.Level)));

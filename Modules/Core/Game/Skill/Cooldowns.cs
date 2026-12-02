@@ -427,9 +427,11 @@ public static partial class Game
             // and unpaid, and an accepted use is never refunded. A bypass charge is committed with the quoted cost,
             // since losing the charge may itself change that cost.
             (uint Mana, uint Life)? paid = null;
+            int skillLifePaid = 0;
             if (payer is ushort accepted && (plan is not null || attack is not null))
             {
-                if (!PayMana(player, accepted, out uint mana, out uint life, 100, cooldownBypass: bypass, triggered: triggered)) return false;
+                if (!PayMana(player, accepted, out uint mana, out uint life, out skillLifePaid,
+                        cooldownBypass: bypass, triggered: triggered)) return false;
                 paid = (mana, life);
             }
             else if (reserve && bypass is { } unpaidBypass && !ChargesOf(player).Spend(unpaidBypass)) return false;
@@ -457,7 +459,7 @@ public static partial class Game
             if (plan is not null || stance is not null || attack is not null) ticket = new(effect, player.ActionCount, player.ProjectileEpoch,
                 instant, reserve, bypass is null ? state : null, bypass is null ? state?.UseVersion ?? 0 : 0, stance)
             {
-                SharedUses = sharedUses, Paid = paid, Attack = attack, TotemPlacements = totemPlacements,
+                SharedUses = sharedUses, Paid = paid, SkillLifePaid = skillLifePaid, Attack = attack, TotemPlacements = totemPlacements,
                 FrozenLegionUses = frozenLegionUses,
                 CooldownReset = cooldownReset, ResetBaseMilliseconds = resetBaseMilliseconds
             };

@@ -1407,7 +1407,7 @@ public static partial class Game
                     if (ownHit && !immune) SoulEaterWeaponKill(Player, target, shot.WeaponLocal, at);
                 }
             }
-            if (shot.ActualCaster is null && !shot.Spell && Player.TinctureEffects.AnyEffective)
+            if (ownHit && shot.WeaponAttack && Player.TinctureEffects.AnyEffective)
                 TinctureOnWeaponHitLocked(Player, player, target, lifeBefore, at, contact.Projectile.ReactionRandomSource);
             if (shot.ActualCaster is null && hit.Value.Life == 0) DevourOnKill(Player, target, shot.SkillStats);
             if (shot.MirageSource is not null && target.Hostile && contact.Projectile.Use.Emitter.Id == Player.Id)
