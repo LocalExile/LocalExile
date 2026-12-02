@@ -421,29 +421,35 @@ public static partial class Game
             int avoidChance = Math.Clamp(TinctureStat(recoveryStats, "chance_to_not_gain_tincture_toxicity_%"), 0, 100);
             int deactivateAt = TinctureStat(recoveryStats, "tinctures_deactivate_on_reaching_X_toxicity");
             int stacksBefore = effects.BurnStacks;
-            bool thresholdDeactivated = false;
-
+            int ignored = Math.Max(0, TinctureStat(recoveryStats, "first_X_stacks_of_tincture_toxicity_have_no_effect"));
+            uint maximum = lifeBurn ? player.PlayerMaxLife : player.Pools.Mana;
+            double drainFrom = now - seconds, drain = 0;
+            double Rate() => Tinctures.BurnPerSecond(effects.BurnStacks, maximum, ignored);
+            PriorityQueue<(Tinctures.Active Active, int Steps), (double At, byte Slot)>? due = null;
             foreach (var active in effects.ActiveSnapshot())
+                if (active.NextBurnAt <= now)
+                    (due ??= new()).Enqueue((active, 0), (active.NextBurnAt, active.Slot));
+            while (due is not null && due.TryDequeue(out var entry, out var time))
             {
-                if (double.IsInfinity(active.NextBurnAt)) continue;
-                int steps = 0;
-                while (now >= active.NextBurnAt && steps++ < 100)
-                {
-                    active.NextBurnAt += active.DebuffInterval;
-                    if (avoidChance > 0 && AreaRng(player).Next(100) < avoidChance) continue;
-                    int next = effects.AddBurnStacks(1);
-                    if (deactivateAt > 0 && next >= deactivateAt)
-                    {
-                        deactivatedIds ??= [];
-                        DeactivateAllTincturesLocked(player, now, recoveryStats,
-                            $"reached {deactivateAt} Mana Burn", allowLinger: true, deactivatedIds);
-                        thresholdDeactivated = true;
-                        statsChanged = true;
-                        break;
-                    }
-                }
-                if (thresholdDeactivated) break;
+                var active = entry.Active;
+                double burnAt = Math.Max(drainFrom, time.At);
+                drain += Rate() * (burnAt - drainFrom);
+                drainFrom = burnAt;
+                active.NextBurnAt += active.DebuffInterval;
+                if (entry.Steps < 99 && active.NextBurnAt <= now)
+                    due.Enqueue((active, entry.Steps + 1), (active.NextBurnAt, active.Slot));
+                if (avoidChance > 0 && AreaRng(player).Next(100) < avoidChance) continue;
+                int stacks = effects.AddBurnStacks(1);
+                if (deactivateAt <= 0 || stacks < deactivateAt) continue;
+                deactivatedIds ??= [];
+                DeactivateAllTincturesLocked(player, now, recoveryStats,
+                    $"reached {deactivateAt} Mana Burn", allowLinger: true, deactivatedIds);
+                statsChanged = true;
+                break;
             }
+            if (effects.AnyActive) drain += Rate() * (now - drainFrom);
+            if (lifeBurn) lifeDrain = drain;
+            else manaDrain = drain;
 
             if (effects.AnyActive)
             {
@@ -470,11 +476,6 @@ public static partial class Game
                     SyncTinctureBurnBuffLocked(player, lifeBurn);
                     statsChanged = true;
                 }
-                int ignored = Math.Max(0, TinctureStat(recoveryStats, "first_X_stacks_of_tincture_toxicity_have_no_effect"));
-                double drain = Tinctures.BurnPerSecond(effects.BurnStacks,
-                    lifeBurn ? player.PlayerMaxLife : player.Pools.Mana, ignored) * seconds;
-                if (lifeBurn) lifeDrain = drain;
-                else manaDrain = drain;
             }
         }
 
