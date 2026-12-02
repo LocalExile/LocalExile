@@ -1888,7 +1888,7 @@ public static partial class Game
         int blindedCrit = player.Pools.VsBlindedCriticalPct;
         int critChance = CriticalChanceOn(player, monsterId, Chance(0), blindedCrit != 0 ? Chance(blindedCrit) : null,
             SpellCriticalChanceVsGround(player, Chance, blindedCrit));
-        bool critical = RollCriticalStrike(player, critChance, gem.Stats, attack: false, playerStats: playerStats);
+        bool critical = RollCriticalStrike(player, critChance, out bool twiceCritical, gem.Stats, attack: false, playerStats: playerStats);
         var hitRolls = critical ? multipliers.Critical : multipliers.Ordinary;
         rolled = hitRolls.Against(m, now).ApplyDamageMultiplier(rolled, AreaRng(player));
         int critMult = CriticalMultiplierOn(m, SupportedCriticalMultiplier(player, gem, hitWeapon: null, playerStats),
@@ -1910,7 +1910,7 @@ public static partial class Game
             PenetrationAgainst(player, monsterId, now, pen),
             hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player), trapOrMine: placement is not null,
             additionalElementalTakenPct: witheredElemental);
-        if (critical) damage = DamageModel.CriticalDamage(damage, critMult);
+        if (critical) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(critMult, twiceCritical));
         if (damage <= 0) return;
 
         DamagePacket? brandTaken = null;

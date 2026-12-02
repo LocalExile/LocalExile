@@ -313,10 +313,16 @@ public static partial class Game
                     : CriticalChanceFinal.Project((long)Player(AddedBaseCriticalStrike.Generic) + Own(AddedBaseCriticalStrike.Generic)
                         + (herald ? Player(Stat.AdditionalCriticalStrikeChancePermyriadWithHeraldSkills) : 0),
                         (long)Player(Stat.CriticalStrikeChancePlusPct) + Own(Stat.CriticalStrikeChancePlusPct), Player, Own);
-                bool critical = RandomRolls.Chance(criticalChance + BrittleCriticalChance(m, now), 10000, AreaRng(player));
+                criticalChance += BrittleCriticalChance(m, now);
+                bool twiceCritical = false;
+                bool critical = spell && BifurcatesSpellCritical(playerStats, skill.Stats)
+                    ? RollCriticalStrike(player, criticalChance, out twiceCritical, skill.Stats, attack: false,
+                        playerStats: playerStats, random: AreaRng(player))
+                    : RandomRolls.Chance(criticalChance, 10000, AreaRng(player));
                 int multiplier = spell ? SupportedCriticalMultiplier(player, aura.SkillId)
                     : CriticalHitMultiplier(150L + Player(Stat.BaseCriticalStrikeMultiplierPlus)
                         + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, skill.Stats);
+                multiplier = BifurcatedCriticalMultiplier(multiplier, twiceCritical);
                 var rolled = targetPacket.Roll(AreaRng(player)).Scale(critical ? multiplier / 100.0 : 1);
                 rolled = hitRolls.Against(m, now).ForCriticalStrike(critical, playerStats, skill.Stats)
                     .ApplyDamageMultiplier(rolled, AreaRng(player));

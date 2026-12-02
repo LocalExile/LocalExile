@@ -5628,6 +5628,7 @@ public static partial class Game
                     // applying per-victim ground, blind, curse/mark, brittle, bleeding and full/low-life modifiers.
                     double at = ProjectileWorldTime(player);
                     bool meleeSkill = !spell && SkillsFor(player).IsMelee(gem.Effect);
+                    bool twiceCritical = false;
                     if (!linkedSource && retainedAttack is { } source)
                     {
                         int capturedChance = TargetStateCriticalChance(player, m,
@@ -5699,8 +5700,8 @@ public static partial class Game
                         criticalChance = TargetStateCriticalChance(player, m, criticalChance, playerStats, skillStats, spell, includeFullLifeIncrease: false,
                             at: at, targetId: id, melee: meleeSkill);
                         int targetChance = forceCritical || shatteringCritical ? 10_000 : fullLifeStrike.CriticalChance(criticalChance);
-                        critical = RollCriticalStrike(player, WeaponCriticalChanceOverride(targetChance, weaponLocal), skillStats,
-                                attack: !spell, skillRoll: criticalRoll, playerStats: playerStats)
+                        critical = RollCriticalStrike(player, WeaponCriticalChanceOverride(targetChance, weaponLocal), out twiceCritical, skillStats,
+                                attack: !spell, skillRoll: criticalRoll, playerStats: playerStats, forced: forceCritical || shatteringCritical)
                             && (spell || GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom));
                     }
                     rolled = damageRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage);
@@ -5721,7 +5722,7 @@ public static partial class Game
                         overwhelmPhysicalReduction: overwhelmPhys, cannotSuppress: cannotSuppress);
                     hitCode = HitCode(mitigated);
                     var taken = MonsterTakenComponents(m, mitigated, spell, at, takenRules);
-                    if (critical) damage = DamageModel.CriticalDamage(damage, multiplier);
+                    if (critical) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(multiplier, twiceCritical));
                     double more = (infernalBlast is null ? damageMore : 1) * bloodMore;
                     if (flameSurgeBurningMore != 0 && BurningTarget(player, m, at))
                         more *= Math.Max(0, 1 + flameSurgeBurningMore / 100d);
