@@ -977,7 +977,9 @@ public static partial class Game
                 TriggerItemElementalOnHitLocked(player, m, attack: true, critical, at, melee: weapon.Melee);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);
                 if (life == 0) RecordTinctureKill(m, TinctureKillBonusFor(player, playerStats, hand));
-                if (player.TinctureEffects.AnyEffective) TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player));
+                if (player.TinctureEffects.AnyEffective)
+                    TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player),
+                        meleeWeapon: weapon.Melee && weapon.ItemClass is not null);
                 if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, at, ownPenetration, critical);
             }
             ChargesOnHit(player, m, critical, spell: false, primary: !primaryCharged);
@@ -5056,6 +5058,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? weaponLocal = null, offHandLocal = null;
         int weaponWitherChance = 0;
         string? sweepWeaponClass = null, secondSweepWeaponClass = null;
+        bool sweepMeleeWeapon = false;
         ImpaleRules impale = default, criticalImpale = default;
         // Every monster gets its hit before the sweep's deaths run their loot, experience and quest work, and before a
         // Mirrored monster's reflected ailments reach the player (its freeze would end the action between two targets).
@@ -5223,6 +5226,7 @@ public static partial class Game
                         {
                             tinctureKill = TinctureKillBonusFor(player, playerStats, hand);
                             weaponContactSource = SkeletonWeaponContactSource(player, hand, local);
+                            sweepMeleeWeapon = sourceWeapon.Melee;
                             weaponWitherChance = local?.GetValueOrDefault(global::Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0;
                         }
                         bool? hitArea = boneshatter?.Pulse ?? (infernalBlast is not null ? true
@@ -5248,6 +5252,7 @@ public static partial class Game
                         {
                             offHandLocal = bothOff?.LocalSources;
                             secondWeaponContactSource = SkeletonWeaponContactSource(player, AttackHand.Off, offHandLocal);
+                            sweepMeleeWeapon |= bothOff is { Melee: true, ItemClass: not null };
                             secondSweepWeaponClass = bothOff?.ItemClass;
                             weaponWitherChance = Math.Max(weaponWitherChance,
                                 offHandLocal?.GetValueOrDefault(global::Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0);
@@ -5881,7 +5886,8 @@ public static partial class Game
                                 skillStats.GetValueOrDefault(global::Stat.ApplyEnemyImpaleDamageToNearbyEnemiesOnKillingBlowPctChance),
                                 at, playerStats, playerKill: true);
                         }
-                        if (ownerContact && !spell && player.TinctureEffects.AnyEffective) TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player));
+                        if (ownerContact && !spell && player.TinctureEffects.AnyEffective)
+                            TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player), meleeWeapon: sweepMeleeWeapon);
                         // Devour: a killing blow recovers the support's life/mana and consumes the corpse (the kill removes it).
                         if (ownerContact && applied.Value.Life == 0)
                         {

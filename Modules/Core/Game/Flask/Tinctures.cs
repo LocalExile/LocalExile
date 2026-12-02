@@ -635,7 +635,12 @@ public static partial class Game
     // handles The Battle Within (on-hit Mana Burn), Grasping Nightshade (Wither and vines), Wildfire Phloem (Ignite
     // refresh & Covered in Ash on full life), and Nature's Concoction (adjacent flask charges on weapon hit, 0.5 s ICD).
     public static void TinctureOnWeaponHitLocked(Player player, IReadOnlyDictionary<uint, int> playerStats,
-        SpawnedMonster target, uint targetLifeBefore, double now, Random? random = null)
+        SpawnedMonster target, uint targetLifeBefore, double now, Random? random = null) =>
+        TinctureOnWeaponHitLocked(player, playerStats, target, targetLifeBefore, now, random,
+            WeaponFor(player) is { Melee: true, ItemClass: not null });
+
+    static void TinctureOnWeaponHitLocked(Player player, IReadOnlyDictionary<uint, int> playerStats,
+        SpawnedMonster target, uint targetLifeBefore, double now, Random? random, bool meleeWeapon)
     {
         var effects = player.TinctureEffects;
         if (!effects.AnyEffective) return;
@@ -667,11 +672,11 @@ public static partial class Game
         int adjCharges = Get("flasks_adjacent_to_active_tinctures_gain_X_charges_on_weapon_hit");
         if (adjCharges > 0 && now - effects.LastAdjacentChargeGrantAt >= 0.5)
         {
-            effects.LastAdjacentChargeGrantAt = now;
-            foreach (var active in effects.ActiveSnapshot())
+            if (meleeWeapon && target.Hostile)
             {
-                if (active.Slot > 0) effects.QueuePendingAdjacentCharges((byte)(active.Slot - 1), adjCharges);
-                if (active.Slot < 4) effects.QueuePendingAdjacentCharges((byte)(active.Slot + 1), adjCharges);
+                effects.LastAdjacentChargeGrantAt = now;
+                for (byte slot = 0; slot < 5; slot++)
+                    if (effects.HasActiveAdjacentTo(slot)) effects.QueuePendingAdjacentCharges(slot, adjCharges);
             }
         }
 
