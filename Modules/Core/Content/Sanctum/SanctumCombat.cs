@@ -66,7 +66,7 @@ public static class SanctumCombat
     /// Applies Resolve/Inspiration/Aegis loss from an incoming enemy hit in a Sanctum floor room.
     /// Returns true if the hit caused Resolve to drop to 0 (failing the Sanctum run).
     /// </summary>
-    public static bool ApplyEnemyHitResolveDamage(Player player, SanctumRun run, int sanctumDamage, double now, Random rng)
+    public static bool ApplyEnemyHitResolveDamage(Player player, SanctumRun run, double sanctumDamage, double now, Random rng)
     {
         if (!run.Active || run.Failed || run.Completed || run.IsInBeyond || sanctumDamage <= 0)
             return false;
@@ -152,7 +152,7 @@ public static class SanctumCombat
     }
 
     /// <summary>Applies trap Resolve damage (bypasses Armour/Evasion/Aegis; honours Deadly Snare, Dark Pit, and Black Pearl).</summary>
-    public static bool ApplyTrapResolveDamage(SanctumRun run, int baseTrapDamage, double now)
+    public static bool ApplyTrapResolveDamage(SanctumRun run, double baseTrapDamage, double now)
     {
         if (!run.Active || run.Failed || run.Completed || run.IsInBeyond) return false;
 
@@ -182,7 +182,7 @@ public static class SanctumCombat
 
     /// <summary>Resolve lost outright, not from a Hit or a trap (Liquid Cowardice, Corrupted Lockpick): no Mitigation,
     /// Avoidance or Aegis; the "more Resolve lost" modifiers and Inspiration apply.</summary>
-    public static bool ApplyFlatResolveLoss(SanctumRun run, int amount, double now)
+    public static bool ApplyFlatResolveLoss(SanctumRun run, double amount, double now)
     {
         if (!run.Active || run.Failed || run.Completed || run.IsInBeyond || amount <= 0) return false;
         int loss = Math.Max(0, (int)Math.Round(amount * ResolveLostMultiplier(run)));

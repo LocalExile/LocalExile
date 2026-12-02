@@ -51,6 +51,10 @@ public sealed class SanctumEncounter
         /// <summary>The run's owner: the player whose run populated the room. Its objectives, Aureus and clear are theirs,
         /// whoever in the party lands the kill.</summary>
         public Player? Owner { get; set; }
+        public bool OwnsRun(Player player) => Owner is null || ReferenceEquals(Owner, player)
+            || string.Equals(Owner.Character.Name, player.Character.Name, StringComparison.OrdinalIgnoreCase);
+        // The instance can stay occupied while the owner reconnects. Only keep what is needed to credit those kills.
+        internal List<(uint Id, string Variety, (int X, int Y) At)>? PendingKills;
         /// <summary>Lycia, Unholy Heretic (floor 4's boss): her id, the corridor spots she falls back to, how many she
         /// has used, and whether she is on her way to one.</summary>
         public uint LyciaId { get; set; }
@@ -144,26 +148,37 @@ public sealed class SanctumEncounter
     /// <summary>Lycia's blood floor: Resolve lost while standing in it (a degeneration: no trap modifiers).</summary>
     async Task BloodResolveLoss(Player player, int amount)
     {
-        if (LoadRun(player) is not { Active: true } run) return;
-        bool failed = SanctumCombat.ApplyFlatResolveLoss(run, amount, AreaTime(player));
-        SaveRun(player, run);
-        await SyncAfterHit(player, run, failed);
+        if (RunOwner(player) is not { } owner || LoadRun(owner) is not { Active: true } run) return;
+        bool failed = SanctumCombat.ApplyFlatResolveLoss(run, MemberResolveDamage(player, owner, amount), AreaTime(player));
+        SaveRun(owner, run);
+        await SyncAfterHit(owner, run, failed);
     }
 
     /// <summary>A trap's Resolve cost (its skill's base_sanctum_damage), through the trap rules: Deadly Snare, Dark Pit,
     /// Black Pearl, Resolve-lost modifiers, Inspiration.</summary>
     async Task TrapResolveHit(Player player, int baseResolve)
     {
-        if (LoadRun(player) is not { Active: true } run) return;
-        bool failed = SanctumCombat.ApplyTrapResolveDamage(run, baseResolve, AreaTime(player));
-        SaveRun(player, run);
-        await SyncAfterHit(player, run, failed);
+        if (RunOwner(player) is not { } owner || LoadRun(owner) is not { Active: true } run) return;
+        bool failed = SanctumCombat.ApplyTrapResolveDamage(run, MemberResolveDamage(player, owner, baseResolve), AreaTime(player));
+        SaveRun(owner, run);
+        await SyncAfterHit(owner, run, failed);
     }
 
     /// <summary>The floor airlocks (set by the module).</summary>
     public SanctumAirlock? Airlock { get; set; }
 
     public RoomSession? SessionOf(Player player) => _sessions.TryGetValue(player.Instance, out var s) ? s : null;
+
+    Player? RunOwner(Player player) => SessionOf(player)?.Owner switch
+    {
+        null => player,
+        { Closed: false, LeavingArea: false } owner => owner,
+        _ => null,
+    };
+
+    // BuffTemplates 527 SanctumLessResolveDamageNonOwner: 30% less Sanctum damage from a party member.
+    static double MemberResolveDamage(Player struck, Player owner, int damage) =>
+        ReferenceEquals(struck, owner) ? damage : damage * 0.70;
 
     /// <summary>
     /// The run of the Research tome in the Relic Altar's tome slot (<see cref="SanctumTome"/>): none for an empty slot
@@ -172,6 +187,7 @@ public sealed class SanctumEncounter
     /// </summary>
     public SanctumRun? LoadRun(Player player)
     {
+        if (SessionOf(player) is { } room && !room.OwnsRun(player)) return null;
         var altar = SanctumTome.InAltar(player);
         TryCache(player, out var cache);
         if (altar is null) return cache is { Run.Active: false } ? cache.Run : null;
@@ -300,6 +316,7 @@ public sealed class SanctumEncounter
         // Op 1: MakeRoomChoice(u8 roomRow) — player clicked a connected room in SanctumMapWindow!
         if (op == SanctumWire.OpAirlockMakeRoomChoice && span.Length >= 2)
         {
+            if (SessionOf(player) is { } room && !room.OwnsRun(player)) return true;
             int chosenRow = span[1];
             var run = LoadRun(player);
             if (run is null || !run.Active)
@@ -714,9 +731,12 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         if (run is null || !run.Active) return;
 
         var session = _sessions.GetOrCreateValue(player.Instance);
-        if (session.Spawned || session.Cleared) return;
-        session.Spawned = true;
-        session.Owner = player;
+        lock (session.StepGate)
+        {
+            if (session.Spawned || session.Cleared) return;
+            session.Owner = player;
+            session.Spawned = true;
+        }
 
         bool isBeyond = SanctumTables.BeyondAreaHash != 0 && hash == SanctumTables.BeyondAreaHash;
         session.IsBeyond = isBeyond;
@@ -1250,6 +1270,12 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     public async Task OnPlayerEntered(Player player)
     {
         if (!SanctumTables.IsSanctumCombatArea(player.Layout.Hash)) return;
+        if (SessionOf(player) is { } existing && !existing.OwnsRun(player))
+        {
+            if (RunOwner(player) is { } owner && LoadRun(owner) is { } shared)
+                await SanctumWire.SyncCombatHud(player, shared, includeFloorMap: true);
+            return;
+        }
         var run = LoadRun(player);
         if (run is { Completed: true } && SessionOf(player) is { IsBeyond: false, SanctumRewardsOut: false } done
             && run.LyciaRoomInstance != 0 && player.InstanceNumber == run.LyciaRoomInstance)
@@ -1261,6 +1287,20 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
 
         await EnsureRoomPopulated(player);
         var session = SessionOf(player);
+        if (session is not null && session.OwnsRun(player))
+        {
+            List<(uint Id, string Variety, (int X, int Y) At)>? pending;
+            lock (session.StepGate)
+            {
+                session.Owner = player;
+                pending = session.PendingKills;
+                session.PendingKills = null;
+            }
+            if (pending is not null)
+                foreach (var kill in pending)
+                    if (run.Active && !session.Failed)
+                        await CreditKill(player, run, session, kill.Id, kill.Variety, kill.At);
+        }
         if (session is { Cleared: true } && !run.CurrentRoomCleared)
         {
             run.CurrentRoomCleared = true;
@@ -1321,6 +1361,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         if (!SanctumTables.IsSanctumCombatArea(player.Layout.Hash)) return Task.CompletedTask;
         // Before the run check: a failed run is no longer Active.
         if (_defeated.TryGetValue(player, out var defeat)) return ShowRunFailedPanel(player, defeat);
+        if (SessionOf(player) is { } traps) Traps.Tick(player, AreaTime(player), traps.Cleared || traps.Failed);
         var run = LoadRun(player);
         if (run is null || !run.Active) return Task.CompletedTask;
         double now = AreaTime(player);
@@ -1333,8 +1374,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             Observe(EndBossGrace(player, graceSession), "EndBossGrace");
         if (SessionOf(player) is { LyciaId: not 0, LyciaMoving: false } lyciaSession)
             StepLycia(player, lyciaSession);
-        if (SessionOf(player) is { } trapSession)
-            Traps.Tick(player, now, trapSession.Cleared || trapSession.Failed);
 
         if (SessionOf(player) is { IsExploreObjective: true, Cleared: false, Failed: false, Spots.EncounterExitDoor: { } exit } session)
         {
@@ -1382,14 +1421,14 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     public void OnHitReceived(Player player, SpawnedMonster m, MonsterAttack attack, bool blocked)
     {
         if (blocked || !SanctumTables.IsSanctumFloorArea(player.Layout.Hash)) return;
-        var run = LoadRun(player);
-        if (run is null || !run.Active || run.IsInBeyond) return;
+        if (RunOwner(player) is not { } owner || LoadRun(owner) is not { Active: true, IsInBeyond: false } run) return;
         double at = AreaTime(player);
         int aureusBefore = run.Aureus;
-        bool failed = SanctumCombat.ApplyEnemyHitResolveDamage(player, run, HitSanctumDamage(player, m, attack), at, Random.Shared);
+        double damage = MemberResolveDamage(player, owner, HitSanctumDamage(player, m, attack));
+        bool failed = SanctumCombat.ApplyEnemyHitResolveDamage(player, run, damage, at, Random.Shared);
         if (!failed && m.ObjectId != 0) Observe(InflictOnHit(player, run, m.ObjectId, at), "InflictOnHit");
-        SaveRun(player, run);
-        Observe(SyncAfterHit(player, run, failed, run.Aureus != aureusBefore), "SyncAfterHit");
+        SaveRun(owner, run);
+        Observe(SyncAfterHit(owner, run, failed, run.Aureus != aureusBefore), "SyncAfterHit");
     }
 
     /// <summary>Resolve, not life, in a Sanctum room (retail): nobody in one can be damaged, so no monster, ailment or
@@ -1515,6 +1554,8 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         if (SanctumTables.SanctumRulesRow is { } row)
         {
             await SanctumWire.SendResolve(player, row, run.Resolve, run.MaxResolve, run.Inspiration);
+            foreach (var guest in player.Instance.PlayersExcept(player.Id))
+                Observe(SanctumWire.SendResolve(guest, row, run.Resolve, run.MaxResolve, run.Inspiration), "guest Resolve HUD");
             if (aureusChanged) await SanctumWire.SendAureus(player, row, run.Aureus, run.RoomAureus);
         }
 
@@ -1642,26 +1683,45 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         if (!SanctumTables.IsSanctumCombatArea(kill.Player.Layout.Hash)) return;
         if (SessionOf(kill.Player) is not { } session || session.Failed) return;
         // The room is its owner's: a guest's kill (with no tome of their own) counts toward the owner's objectives.
-        var player = session.Owner is { Closed: false } owner && ReferenceEquals(owner.Instance, kill.Player.Instance) ? owner : kill.Player;
+        Player player;
+        lock (session.StepGate)
+        {
+            if (session.Owner is not { Closed: false, LeavingArea: false } owner)
+            {
+                (session.PendingKills ??= []).Add((kill.Monster.ObjectId, kill.VarietyId, kill.At));
+                return;
+            }
+            player = owner;
+        }
         var run = LoadRun(player);
         if (run is null || !run.Active) return;
+        await CreditKill(player, run, session, kill.Monster.ObjectId, kill.VarietyId, kill.At);
+    }
 
+    async Task CreditKill(Player player, SanctumRun run, RoomSession session, uint id, string variety, (int X, int Y) at)
+    {
         var rng = Random.Shared;
-        var at = kill.At;
-
-        bool isObjective = session.ObjectiveMonsters.Remove(kill.Monster.ObjectId);
+        bool wasGuard, cleared, gainedResolve;
+        int killGain;
+        lock (session.StepGate)
+        {
+            bool isObjective = session.ObjectiveMonsters.Remove(id);
+            wasGuard = session.Guards.Remove(id);
+            int baseAureus = isObjective ? rng.Next(12, 26) : rng.Next(2, 7);
+            killGain = SanctumCombat.ScaleAureusGain(run, baseAureus, SanctumCombat.AureusSource.Monster);
+            run.Aureus += killGain;
+            run.RoomAureus += killGain;
+            gainedResolve = SanctumCombat.OnAureusGained(run, killGain) > 0;
+            cleared = !session.Cleared && !session.IsExploreObjective && session.ObjectiveMonsters.Count == 0;
+        }
         // Concealed Anomaly: "Guards release a Volatile Anomaly on Death".
-        if (session.Guards.Remove(kill.Monster.ObjectId) && run.HasEffect("AfflictionMonstersVolatileOnDeath")
+        if (wasGuard && run.HasEffect("AfflictionMonstersVolatileOnDeath")
             && Monsters.Find(VolatileVariety) is { } volatileVariety)
             Observe(SpawnMonster(player, volatileVariety, (byte)Math.Clamp(run.AreaLevel, 1, 100), MonsterRarity.Normal, at.X, at.Y,
                 log: false, owned: (_, m) => m.NoRewards = true), "SpawnMonster");
-        int baseAureus = isObjective ? rng.Next(12, 26) : rng.Next(2, 7);
-        int killGain = SanctumCombat.ScaleAureusGain(run, baseAureus, SanctumCombat.AureusSource.Monster);
-        run.Aureus += killGain;
-        run.RoomAureus += killGain;
-        if (SanctumCombat.OnAureusGained(run, killGain) > 0) Observe(SanctumWire.SyncCombatHud(player, run), "SyncCombatHud");
+        if (gainedResolve) Observe(SanctumWire.SyncCombatHud(player, run), "SyncCombatHud");
 
-        if (SanctumTables.MinibossIds.Contains(kill.VarietyId, StringComparer.OrdinalIgnoreCase) && rng.Next(100) < 60)
+        if (SanctumTables.MinibossIds.Contains(variety, StringComparer.OrdinalIgnoreCase) && rng.Next(100) < 60)
             await DropRolledRelic(player, at, run.AreaLevel, rng, "Sanctum Miniboss Relic");
 
         SaveRun(player, run);
@@ -1671,17 +1731,18 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             await SanctumWire.SendAureus(player, rRow, run.Aureus, run.RoomAureus);
         }
 
-        if (session.Cleared || session.IsExploreObjective || session.ObjectiveMonsters.Count > 0) return;
-        await ClearRoom(player, run, session, at, rng);
+        if (cleared) await ClearRoom(player, run, session, at, rng);
     }
 
     /// <summary>Room objective done (last objective killed, or the exit of an explore room reached).</summary>
     async Task ClearRoom(Player player, SanctumRun run, RoomSession session, (int X, int Y) at, Random rng)
     {
-        if (session.Cleared) return;
-        // Room objective cleared! Sync silently (Mode 9 + Mode 0) — NEVER auto-open SanctumMapWindow until player clicks Next Room Door!
-        session.Cleared = true;
-        run.CurrentRoomCleared = true;
+        lock (session.StepGate)
+        {
+            if (session.Cleared || session.Failed) return;
+            session.Cleared = true;
+            run.CurrentRoomCleared = true;
+        }
         SaveRun(player, run);
         // Relic Altar slots: a floor's boss and its miniboss room each open theirs.
         if (!session.IsBeyond && session.EncounterType == SanctumTables.RoomBoss) await SanctumRelicSlots.OnFloorCompleted(player, session.Floor);
@@ -1982,7 +2043,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         if (!SanctumTables.IsSanctumCombatArea(player.Layout.Hash)) return false;
         if (SessionOf(player) is not { } session) return false;
         var run = LoadRun(player);
-        if (run is null) return false;
 
         // Return Portal -> back to Foyer.
         if (use.TargetId == session.ReturnPortalId && session.ReturnPortalId != 0)
@@ -1990,11 +2050,12 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             if (session.ReturnPortalPos != default && !await WalkUpToSanctumObject(player, use, requestedAt, session.ReturnPortalPos))
                 return true;
             // Beyond's portal leads back to Lycia's platform (her room's instance), the rest to the Forbidden Sanctum.
-            if (session.IsBeyond && run.LyciaRoomInstance != 0 && SanctumTables.Floors.Count >= SanctumRun.FloorCount
+            var portalRun = run ?? (RunOwner(player) is { } owner ? LoadRun(owner) : null);
+            if (session.IsBeyond && portalRun is { LyciaRoomInstance: not 0 } && SanctumTables.Floors.Count >= SanctumRun.FloorCount
                 && SanctumTables.Floors[SanctumRun.FloorCount - 1].AreaHash is var lyciaArea and not 0)
             {
-                var back = (run.LyciaPortalX + 6, run.LyciaPortalY + 6);
-                await ChangeArea(player, new PendingTransfer(lyciaArea, run.LyciaRoomInstance, false, ArriveAt: back),
+                var back = (portalRun.LyciaPortalX + 6, portalRun.LyciaPortalY + 6);
+                await ChangeArea(player, new PendingTransfer(lyciaArea, portalRun.LyciaRoomInstance, false, ArriveAt: back),
                     "Sanctum Beyond -> Lycia's platform");
                 return true;
             }
@@ -2002,7 +2063,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             return true;
         }
 
-        if (session.Failed || run.Failed)
+        if (session.Failed || run is { Failed: true })
         {
             await ReturnToFoyer(player, "Sanctum failed return");
             return true;
@@ -2032,6 +2093,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         }
 
         // Portal to Beyond (Lycia true form).
+        if (run is null) return false;
         if (use.TargetId == session.LyciaPortalId && session.LyciaPortalId != 0)
         {
             if (session.LyciaPortalPos != default && !await WalkUpToSanctumObject(player, use, requestedAt, session.LyciaPortalPos))
