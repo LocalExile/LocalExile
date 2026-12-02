@@ -106,7 +106,14 @@ public sealed class TimedAreaChainTests
         public async Task Cast(ushort id)
         {
             uint mana = Player.PlayerMana;
-            Assert.True(await Game.CastGemSkill(Player, id, Origin, Origin, sequence: Player.NextActionSequence()));
+            CooldownUseTicket? ticket = null;
+            if (Game.CooldownForSkill(Player, id) is { } cooldown)
+            {
+                int effect = Game.SupportedSkill(Player, id).Effect;
+                Assert.True(Game.TryBeginSkillCooldownUse(Player, id, effect, cooldown, false, () => { }, out ticket));
+            }
+            Assert.True(await Game.CastGemSkill(Player, id, Origin, Origin,
+                sequence: Player.NextActionSequence(), cooldownUse: ticket));
             Assert.True(Player.PlayerMana < mana);
         }
 
