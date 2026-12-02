@@ -1572,9 +1572,10 @@ public static partial class Game
             ? SupportedAilmentRowsFrom(inputs, hand, additionalIncreased) : [];
 
     public static List<(uint Stat, int Value)> SupportedAilmentRowsFrom(SupportedHitInputs inputs, string hand,
-        long additionalIncreased = 0)
+        long additionalIncreased = 0, bool capturePoisonAgainstVines = false)
     {
-        return AilmentPanelStats.Compute(AilmentContext(inputs, hand), inputs.Raw, inputs.Conversion, inputs.Get,
+        return AilmentPanelStats.Compute(AilmentContext(inputs, hand) with { CapturePoisonAgainstVines = capturePoisonAgainstVines },
+            inputs.Raw, inputs.Conversion, inputs.Get,
             additionalIncreased);
     }
 

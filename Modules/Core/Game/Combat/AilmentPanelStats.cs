@@ -37,6 +37,7 @@ public static class AilmentPanelStats
         public bool Dead { get; init; }
         internal bool AllDamageWithTriggeredSpell { get; init; }
         internal DamageType? AilmentSourceType { get; init; }
+        internal bool CapturePoisonAgainstVines { get; init; }
         public HitIncreases TargetIncreases { get; init; }
         public int BleedIncreased { get; init; }
         public int BleedMorePct { get; init; }
@@ -144,6 +145,15 @@ public static class AilmentPanelStats
             ? DamageTypes.ConversionOrder : get(Stat.BaseLightningDamageCanPoison) != 0
                 ? [DamageType.Physical, DamageType.Lightning, DamageType.Chaos]
                 : [DamageType.Physical, DamageType.Chaos], PoisonPercent);
+        if (context.CapturePoisonAgainstVines
+            && get(Stat.UniqueBootsAllDamageInflictsPoisonAgainstEnemiesWithAtLeastXGraspingVines) > 0)
+            foreach (bool critical in new[] { false, true })
+            {
+                var (min, max) = Range(paths, "poison", DamageTypes.ConversionOrder, DamageType.Chaos,
+                    context, get, critical, additionalIncreased + context.PoisonOnlyIncrease);
+                rows.Add((MonsterPoisons.VinePoisonDamageRow(context.Hand, false, critical), PerMinute(min * PoisonPercent / 100d * more)));
+                rows.Add((MonsterPoisons.VinePoisonDamageRow(context.Hand, true, critical), PerMinute(max * PoisonPercent / 100d * more)));
+            }
         if (get(Stat.ChaosDamageChanceToPoisonPct) != 0)
             Add("poison", DamageType.Chaos, [DamageType.Chaos], PoisonPercent, chaosOnly: true);
         return rows;

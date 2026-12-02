@@ -1073,7 +1073,7 @@ public static partial class Game
         if (spell || hand == "main_hand")
             return SupportedPoison(player, skillId, spell, playerStats, weapon, additionalIncreased, inputs);
         var get = SupportedAilmentStats(player, skillId, playerStats, inputs);
-        var rows = SupportedAilmentRowsFrom(inputs, hand, additionalIncreased);
+        var rows = SupportedAilmentRowsFrom(inputs, hand, additionalIncreased, capturePoisonAgainstVines: true);
         return WithOverheat(player, skillId, PoisonSettingsFrom(rows, hand, get, weapon?.LocalSources, player: player));
     }
 
@@ -1114,14 +1114,18 @@ public static partial class Game
         if (off is not { } second)
         {
             double factor = mainMore * dualMore;
-            return factor == 1 ? main : main with
-            {
-                Min = main.Min * factor, Max = main.Max * factor,
-                CriticalMin = main.CriticalMin * factor, CriticalMax = main.CriticalMax * factor,
-            };
+            return factor == 1 ? main : main.ScaleDamage(factor);
         }
         var merged = main.Seconds > 0 ? main : second;
         if (merged.Seconds <= 0) return MonsterPoisons.Settings.None;
+        MonsterIgnites.DamageRanges? againstVines = null;
+        if (main.AllDamageAgainstVines is not null || second.AllDamageAgainstVines is not null)
+        {
+            var a = main.AllDamageAgainstVines ?? new(main.Min, main.Max, main.CriticalMin, main.CriticalMax);
+            var b = second.AllDamageAgainstVines ?? new(second.Min, second.Max, second.CriticalMin, second.CriticalMax);
+            againstVines = new((a.Min * mainMore + b.Min) * dualMore, (a.Max * mainMore + b.Max) * dualMore,
+                (a.CriticalMin * mainMore + b.CriticalMin) * dualMore, (a.CriticalMax * mainMore + b.CriticalMax) * dualMore);
+        }
         return merged with
         {
             Min = (main.Min * mainMore + second.Min) * dualMore,
@@ -1131,6 +1135,7 @@ public static partial class Game
             WeaponChance = Math.Max(main.WeaponChance, second.WeaponChance),
             AllDamageWithWeapon = main.AllDamageWithWeapon || second.AllDamageWithWeapon,
             AdditionalWithWeapon = Math.Max(main.AdditionalWithWeapon, second.AdditionalWithWeapon),
+            AllDamageAgainstVines = againstVines,
         };
     }
 
