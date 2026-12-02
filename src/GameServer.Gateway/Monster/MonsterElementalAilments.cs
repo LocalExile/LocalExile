@@ -393,7 +393,7 @@ public sealed class MonsterElementalAilments
         if (ChillFromHit(damage, critical, threshold, now, attacker, target, area, chillIncreasesColdTaken) is { } chilled)
             added.Add(chilled);
         // The chance rolls first, so a prohibition leaves the random sequence of the hits after it unchanged.
-        int freezeChance = (int)Math.Clamp((long)attacker(Stat.ChanceToFreezePct)
+        int freezeChance = (int)Math.Clamp((long)attacker(Stat.ChanceToFreezePct) + attacker(Stat.ChanceToFreezeShockIgnitePct)
             + (wasChilled ? attacker(Stat.AdditionalChanceToFreezeChilledEnemiesPct) : 0)
             + target(Stat.ChanceToBeFrozenPct), int.MinValue, int.MaxValue);
         if (freezing > 0 && (guaranteedByCritical && attacker(Stat.CriticalStrikesDoNotAlwaysFreeze) == 0
@@ -406,7 +406,8 @@ public sealed class MonsterElementalAilments
             Add(new(Kind.Freeze, now, now + Math.Min(3, duration), 100)
                 { Spread = SpreadRadius(Kind.Freeze, attacker, area) });
         }
-        int shockChance = (int)Math.Clamp((long)attacker(Stat.ChanceToShockPct) + target(Stat.ChanceToBeShockedPct)
+        int shockChance = (int)Math.Clamp((long)attacker(Stat.ChanceToShockPct) + attacker(Stat.ChanceToFreezeShockIgnitePct)
+            + target(Stat.ChanceToBeShockedPct)
             + (wasChilled ? attacker(Stat.ChanceToShockChilledEnemiesPct) : 0),
             int.MinValue, int.MaxValue);
         if (shocking > 0 && (guaranteedByCritical || attacker(Stat.AlwaysShock) != 0
