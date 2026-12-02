@@ -366,6 +366,7 @@ public static partial class Game
         if (sources.GetValueOrDefault(Stat.KeystoneLightningPurist) != 0)
             sources[Stat.DealNoNonLightningDamage] = 1;
         double now = AreaTime(player);
+        AddCoruscatingRegeneration(player, sources, now);
         ApplyZombieDamageBonus(player, sources, now);
         int mapBuffTime = MapModsOf(player)?.Get(Stat.MapPlayerBuffTimePassedPlusPctOnlyBuffCategory) ?? 0;
         int Get(uint k) => k == Stat.BuffTimePassedPlusPctOnlyBuffCategory
