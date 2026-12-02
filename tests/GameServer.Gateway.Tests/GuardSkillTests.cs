@@ -9,6 +9,7 @@ public sealed class GuardSkillTests
     public async Task A_peer_guard_stays_on_cooldown_until_the_used_guard_allows_it()
     {
         using var f = new MinionUtilityTests.Fixture();
+        using var clock = new FixedAreaClock(f.Lifetime);
         f.Equip(("Molten Shell", 1), ("Steelskin", 1));
         var molten = Game.GemSkillEffects(f.Player).Single(gem => gem.Name == "Molten Shell");
         var steel = Game.GemSkillEffects(f.Player).Single(gem => gem.Name == "Steelskin");
@@ -30,6 +31,7 @@ public sealed class GuardSkillTests
     public void A_damage_triggered_guard_holds_every_group_skill_and_publishes_one_clock()
     {
         using var f = new MinionUtilityTests.Fixture();
+        using var clock = new FixedAreaClock(f.Lifetime);
         var player = f.Player;
         f.Equip(("Immortal Call", 1), ("Cast when Damage Taken Support", 1), ("Steelskin", 1));
         var items = Game.ItemsOf(player);
@@ -67,7 +69,7 @@ public sealed class GuardSkillTests
     public async Task Casting_immortal_call_applies_its_buff_and_holds_the_shared_guard_cooldown()
     {
         using var f = new MinionUtilityTests.Fixture();
-        using var clock = new GuardClock(f);
+        using var clock = new FixedAreaClock(f.Lifetime);
         f.Equip(("Immortal Call", 1));
         var gem = Game.GemSkillEffects(f.Player).Single(g => Game.SkillsFor(f.Player).EffectId(g.Effect) == "ImmortalCall");
         var charges = Game.ChargesOf(f.Player);
@@ -142,16 +144,6 @@ public sealed class GuardSkillTests
         Assert.Null(cloak.Player.Area.Buffs.Get(cloak.Player.Id, 1302, cloak.Player.Id));
     }
 
-    sealed class GuardClock : IPlayerUpdateSchedule, IDisposable
-    {
-        readonly PlayerUpdatesState? previous = Game.AreaUpdateContext.Value;
-        public GuardClock(MinionUtilityTests.Fixture fixture) =>
-            Game.AreaUpdateContext.Value = new(fixture.Lifetime, this);
-        public double Now(Player player) => 1;
-        public Task Wait(int milliseconds, CancellationToken stopping) => Task.CompletedTask;
-        public void Dispose() => Game.AreaUpdateContext.Value = previous;
-    }
-
     // Issue #1127: a guard's stat-only start rebuilt the skill bar (0x53), which re-creates every slot and resets its
     // cooldown entry to the skill's own recovery rate, replaying the bar's cooldown animation. Only a real skill change
     // (a skill added or removed) rebuilds the bar; a pure stat refresh keeps the slots and their entries.
@@ -192,6 +184,7 @@ public sealed class GuardSkillTests
     public async Task A_skill_refresh_during_a_held_guard_republishes_its_frozen_entry()
     {
         using var f = new MinionUtilityTests.Fixture();
+        using var clock = new FixedAreaClock(f.Lifetime);
         f.Player.Connection.LockstepClient = false;
         f.Equip(("Immortal Call", 1));
         var gem = Game.GemSkillEffects(f.Player).Single(g => Game.SkillsFor(f.Player).EffectId(g.Effect) == "ImmortalCall");
@@ -226,6 +219,7 @@ public sealed class GuardSkillTests
     public async Task An_aura_toggle_during_a_held_guard_refreezes_it_after_the_skill_bar()
     {
         using var f = new MinionUtilityTests.Fixture();
+        using var clock = new FixedAreaClock(f.Lifetime);
         f.Player.Connection.LockstepClient = false;
         f.Equip(("Immortal Call", 1), ("Clarity", 1));
         CharacterSaves.SetSkillBar(f.Player.Character.Name!, 2, "ImmortalCall");

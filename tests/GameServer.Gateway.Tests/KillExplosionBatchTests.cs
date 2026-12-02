@@ -277,6 +277,7 @@ public sealed class KillExplosionBatchTests
         // 1) Sporeguard Fungal Ground: 5s duration, explosion on Fungal Ground, visual purge on area exit.
         using (var fixture = new TriggeredSummonTests.Fixture())
         {
+            using var areaClock = new FixedAreaClock(fixture.Lifetime);
             var player = fixture.Player;
             player.Walk.Teleport(100, 100, 1);
             var items = Game.ItemsOf(player);
