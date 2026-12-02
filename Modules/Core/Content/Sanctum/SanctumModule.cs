@@ -98,6 +98,7 @@ public sealed class SanctumModule : IModule
         });
         GameEvents.NpcOption.Add(id, _hub.OnNpcOption);
         GameEvents.NpcTalk.Add(id, _encounter.OnNpcTalk);
+        GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) => npc.Id == "Metadata/NPC/League/Sanctum/SanctumNPCAirlock");
         GameEvents.PlayerStatSources.Add(id, (player, sources) =>
         {
             // Hot path (every stat build): the run is read only inside the Sanctum.
