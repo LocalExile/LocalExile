@@ -1102,7 +1102,11 @@ public static partial class Game
                 ? shot.ActualCaster ?? StatSourceValues(Player) : null;
             if (MonsterBlocks(target, random, shot.Spell, at, shot.SkillStats, attacker ?? shot.ActualCaster ?? StatSourceValues(Player),
                     projectile: projectileContact, playerId: Player.Id))
+            {
+                if (shot is { ActualCaster: null, FromTrapOrMine: false, FromTotem: false, Mirage: false })
+                    QueueMonsterTempestShieldLocked(Player, target, AreaTime(Player));
                 return ProjectileHitResult.Blocked;
+            }
             // Select the profile only for an accepted contact, before this hit can apply Blind or other ailments.
             TargetContact conditional = default;
             var addedPhysical = shot.Spider is not null || shot.ExplosiveBlast is not null

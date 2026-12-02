@@ -6468,6 +6468,8 @@ public static partial class Game
         if (damage > 0 && AvoidsMonsterHit(m)) return null;
         onAccepted?.Invoke();
         double hitNow = ProjectileWorldTime(player);
+        if (hitContact && damage >= 0 && m.Hostile && !m.Invulnerable && (ownHit ?? (allyAt is null)))
+            QueueMonsterColdThornsLocked(player, m, AreaTime(player));
         if (impale is { } contact)
         {
             int beforeImpales = m.Impale.Stacks;

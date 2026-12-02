@@ -82,6 +82,10 @@ public static partial class MonsterSkills
     public static MonsterSkillShape? ShapeOf(SkillCatalog skills, int effect)
     {
         if (TemporaryExileAura(effect) || effect == ProximityShieldEffect) return MonsterSkillShape.Self;
+        if (IsFleshrendRaise(effect)) return MonsterSkillShape.Corpse;
+        if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield)
+            return MonsterSkillShape.Self;
+        if (effect == HailrakeArcticArmour || skills.EffectId(effect) == "MonsterPhaseRun") return MonsterSkillShape.Self;
         if (skills.IsAura(effect)) return null;
         if (skills.EffectId(effect) == "RestoreEnergyShield") return MonsterSkillShape.Self;
         if (effect is 6193 or 6824) return MonsterSkillShape.Self;
