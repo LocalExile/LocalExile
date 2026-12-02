@@ -151,7 +151,6 @@ public static partial class Game
         destroyCorpse = playerKill && TakeUnhingedHitKillLocked(player, monster);
         QueueEssenceDeathSpawnLocked(player, id, monster);
         if (playerKill) QueueMadnessExplosionLocked(player, id, monster);
-        QueueEssenceDeathSpawnLocked(player, id, monster);
         if (!destroyCorpse || HardcoreProgressBlocked(player) || monster.Variety is null || !monster.Hostile)
             StopCorpseBlocking(player, id, monster);
         DetonateExplosiveFusesOnDeath(monster, session);

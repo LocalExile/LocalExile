@@ -314,7 +314,7 @@ public static partial class Game
 
         // 2. Apply/clear allied aura flags for every living hostile monster.
         const MonsterAuraFlags alliedMask = MonsterAuraFlags.Speed | MonsterAuraFlags.Damage | MonsterAuraFlags.AccuracyCrit
-            | MonsterAuraFlags.EnergyShield40 | MonsterAuraFlags.EnergyShield35 | MonsterAuraFlags.Consecrated
+            | MonsterAuraFlags.EnergyShield40 | MonsterAuraFlags.EnergyShield35
             | MonsterAuraFlags.TotemSpeed | MonsterAuraFlags.TotemDamage | MonsterAuraFlags.TotemRegen
             | MonsterAuraFlags.TotemUndying | MonsterAuraFlags.HatredBanner;
         for (int i = 0; i < living.Count; i++)
@@ -344,8 +344,6 @@ public static partial class Game
                     if (d2 <= AlliedAuraRadius * AlliedAuraRadius)
                         received |= cf & (MonsterAuraFlags.Speed | MonsterAuraFlags.Damage | MonsterAuraFlags.AccuracyCrit
                             | MonsterAuraFlags.EnergyShield40 | MonsterAuraFlags.EnergyShield35);
-                    if (d2 <= ConsecratedAuraRadius * ConsecratedAuraRadius)
-                        received |= cf & MonsterAuraFlags.Consecrated;
                     if (d2 <= 60 * 60)
                         received |= cf & (MonsterAuraFlags.TotemSpeed | MonsterAuraFlags.TotemDamage | MonsterAuraFlags.TotemRegen);
                     if (d2 <= AlliedAuraRadius * AlliedAuraRadius && m.Variety?.Row != UndyingTotemRow)
@@ -554,7 +552,6 @@ public static partial class Game
 
     // ArchnemesisConsecrate (4039): radius 10 from GroundEffectTypes Consecration, with 30% more radius.
     const double ConsecratedGroundRadius = 13, ConsecratedGroundDuration = 6;
-    const double ConsecratedAuraRadius = 30;
     const int ConsecratedGroundRegen = 120;
     static readonly IReadOnlyDictionary<uint, int> MonsterConsecratedGroundStats =
         new Dictionary<uint, int> { [Stat.LifeRegenerationRatePerMinutePct] = ConsecratedGroundRegen };
