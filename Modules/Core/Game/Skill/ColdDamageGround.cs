@@ -119,8 +119,11 @@ public static partial class Game
                 stat => stat == Stat.SkillEffectDurationPlusPct ? Own(stat) + Get(Stat.ArcticBreathDurationPlusPct) : Own(stat));
             int secondary = Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius);
             int radius = SkillArea.Radius(secondary > 4 ? secondary : 18 + secondary, Get, spell: true);
-            double dps = new SkillDamageContext(SkillHitKind.Spell, caster).Suppressed ? 0
-                : ColdGroundDps(Get, Own, spell: true, shot.FromMine, trap: shot.FromTrapOrMine && !shot.FromMine) * shot.GhorrDotMore;
+            double baseDps = ColdGroundDps(Get, Own, spell: true, shot.FromMine,
+                trap: shot.FromTrapOrMine && !shot.FromMine, totem: shot.FromTotem);
+            double releaseMore = shot.FromTotem || shot.FromTrapOrMine ? shot.DotProfileMore : 1;
+            double dps = new SkillDamageContext(SkillHitKind.Spell, caster)
+                .OverTime(new(DamageType.Cold, baseDps * shot.GhorrDotMore * releaseMore, duration)).DamagePerSecond;
             // Local starting speed for the chilling ground. The Floes gem's native movement modifier applies to it.
             double increase = (long)Get(Stat.ArcticBreathChillingAreaMovementVelocityPlusPct)
                 + Get(Stat.ChillingAreaMovementVelocityPlusPct);
@@ -139,8 +142,7 @@ public static partial class Game
             double duration = placed?.EffectDurationSeconds
                 ?? SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), caster.GetValueOrDefault, Own);
             double dps = ColdGroundDps(Get, Own, spell: true, mine: placed is { Mine: true }, trap: placed is { Mine: false });
-            if (placed is null)
-                dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Cold, dps, duration)).DamagePerSecond;
+            dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Cold, dps, duration)).DamagePerSecond;
             int radius = SkillArea.Radius(Math.Max(1, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius)), Get, spell: true);
             PlaceDamageGround(Vector(at), radius, duration, DamageType.Cold, dps * damageMore, Runtime.Now,
                 chillStats: area, loot: KillLootSupport.Read(own));

@@ -58,7 +58,8 @@ static partial class Game
             * GhorrDotMore(player, skillId) * DamageStats.SkillDotMore(DamageType.Chaos, Get);
         double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own)
             * Math.Max(0, 1 + Get(Stat.SiphonDurationPlusPct) / 100.0);
-        return new(dps, seconds, Math.Max(0, Get(Stat.SiphonLifeLeechFromDamagePermyriad)), skillId, player)
+        var damage = damageContext.OverTime(new(DamageType.Chaos, dps, seconds));
+        return new(damage.DamagePerSecond, seconds, Math.Max(0, Get(Stat.SiphonLifeLeechFromDamagePermyriad)), skillId, player)
         {
             Loot = KillLootSupport.Read(own),
             CanSpread = id != "EssenceDrainAltY",
