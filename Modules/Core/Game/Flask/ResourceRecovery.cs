@@ -83,6 +83,12 @@ public static partial class Game
             waiver[effect] = at;
             RememberLinkedManaWaiverEnd(player, effect, at);
         });
+        double continuousLife = result.Life + copy;
+        if (continuousLife > 0)
+        {
+            result.Life = continuousLife * Math.Max(0, 1 + PlayerStat(player, Stat.LifeRecoveryRatePlusPct) / 100d);
+            copy = 0;
+        }
         waivedSeconds = trackManaWaiver ? ManaWaiverSeconds(waiver, from, to) : 0;
         double lifeAtEnd = result.Ended.Sum(effect => effect.RecoverLifeAtEndPct * (double)player.PlayerMaxLife / 100);
         return (result.Life + copy + lifeAtEnd, result.Mana, result.Ended);
