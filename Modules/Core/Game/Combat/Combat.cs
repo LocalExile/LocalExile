@@ -1038,6 +1038,13 @@ public static partial class Game
         MonsterIgnites.Settings Bleed, MonsterPoisons.Settings Poison)
     {
         internal SweepHandHits? HandHits { get; init; }
+        internal MonsterIgnites.Settings? WeaponIgnite { get; init; }
+
+        internal AreaSkillDamageProfile ScaleSweepIgnite(double factor) => this with
+        {
+            Ignite = RepeatAilment(Ignite, factor),
+            WeaponIgnite = WeaponIgnite is { } weapon ? RepeatAilment(weapon, factor) : null,
+        };
     }
 
     internal readonly record struct SweepHandHits(DamagePacket Main, DamagePacket Off)
@@ -1128,6 +1135,17 @@ public static partial class Game
             CriticalAggravate = critAgg,
             Aggravated = aggravated,
             ChilledTarget = chilled,
+        };
+    }
+
+    static AreaSkillDamageProfile WithSwingWeaponIgnite(AreaSkillDamageProfile profile,
+        MonsterIgnites.Settings main, MonsterIgnites.Settings? off, bool mainInflicts, double mainMore, double dualMore)
+    {
+        var source = mainInflicts ? main : off.GetValueOrDefault();
+        return profile with
+        {
+            Ignite = profile.Ignite with { Guaranteed = false },
+            WeaponIgnite = source.ScaleDamage((mainInflicts ? mainMore : 1) * dualMore) with { Guaranteed = true },
         };
     }
 
@@ -5161,6 +5179,7 @@ public static partial class Game
         LeechSources? leech = null;
         bool weaponAttack = false, maceOrSceptreContact = false;
         bool primaryMace = false, mixedMace = false, captureHandHits = false;
+        bool primaryFate = false, mixedFate = false;
         Item? weaponContactSource = null, secondWeaponContactSource = null;
         WeaponHitTrigger[]? weaponTriggers = null;
         BowKillTrigger? bowKillTrigger = null;
@@ -5359,7 +5378,12 @@ public static partial class Game
                         mixedMace = offInputs is not null && primaryMace != offMace
                             && (playerStats.GetValueOrDefault(global::Stat.AllDamageFromMaceAndSceptreAlsoChills) != 0
                                 || skillStats.GetValueOrDefault(global::Stat.AllDamageFromMaceAndSceptreAlsoChills) != 0);
-                        captureHandHits = mixedMace;
+                        primaryFate = attackContact && !capturedInputs.Secondary
+                            && local?.GetValueOrDefault(global::Stat.LocalHitsAlwaysInflictElementalAilments) > 0;
+                        bool offFate = attackContact && offInputs is { Secondary: false }
+                            && bothOff?.LocalSources?.GetValueOrDefault(global::Stat.LocalHitsAlwaysInflictElementalAilments) > 0;
+                        mixedFate = offInputs is not null && primaryFate != offFate;
+                        captureHandHits = mixedMace || mixedFate;
                         if (ownerContact && attackContact && !capturedInputs.Secondary
                             && (weaponAttack || sourceWeapon.Melee && SkillsFor(player).IsMelee(gem.Effect)))
                         {
@@ -5460,10 +5484,13 @@ public static partial class Game
                                 offBleed = SupportedHandBleed(player, skillId, false, "off_hand", playerStats, bothOff, isMelee, offAilmentInputs, increased);
                                 offPoison = SupportedHandPoison(player, skillId, false, "off_hand", playerStats, bothOff, offAilmentInputs, increased);
                             }
-                            return new(hit,
+                            var result = new AreaSkillDamageProfile(hit,
                                 MergeSwingAilment(mainIgnite, offIgnite, handMain, handDual),
                                 MergeSwingAilment(mainBleed, offBleed, handMain, handDual),
                                 MergeSwingPoison(mainPoison, offPoison, handMain, handDual)) { HandHits = handHits };
+                            return mixedFate
+                                ? WithSwingWeaponIgnite(result, mainIgnite, offIgnite, primaryFate, handMain, handDual)
+                                : result;
                         }
                         sweepProfile = Profile(exertedIncreased);
                         double targetEffectiveness = AddedEffectiveness(player, admittedGem.Effect, admittedGem.Level);
@@ -5661,6 +5688,8 @@ public static partial class Game
                             MergeSwingAilment(woven.Ignite, offWoven?.Ignite, mainHandMore, dualWieldMore),
                             MergeSwingAilment(woven.Bleed, offWoven?.Bleed, mainHandMore, dualWieldMore),
                             MergeSwingPoison(woven.Poison, offWoven?.Poison, mainHandMore, dualWieldMore)) { HandHits = handHits };
+                        if (mixedFate)
+                            profile = WithSwingWeaponIgnite(profile, woven.Ignite, offWoven?.Ignite, primaryFate, mainHandMore, dualWieldMore);
                     }
                     var fullLifeStrike = dualStrikeBonuses.Against(m);
                     double profileMore = phaseDamageMore * hitAndAilmentMore * fullLifeStrike.DamageMore;
@@ -5673,10 +5702,9 @@ public static partial class Game
                     if (profileMore != 1 || hitMore != 1 || spellMore != 1 || ailmentMore != 1 || ruthlessAilmentMore != 1)
                     {
                         double damagingAilments = profileMore * ailmentMore * ruthlessAilmentMore;
-                        profile = profile with
+                        profile = profile.ScaleSweepIgnite(damagingAilments) with
                         {
                             Hit = profile.Hit.Scale(profileMore * hitMore * spellMore),
-                            Ignite = RepeatAilment(profile.Ignite, damagingAilments),
                             Bleed = RepeatAilment(profile.Bleed, damagingAilments),
                             Poison = RepeatAilment(profile.Poison, damagingAilments),
                         };
@@ -5690,18 +5718,16 @@ public static partial class Game
                     if (!spell && repeat > 0 && retainedAttack is null)
                     {
                         double repeatMore = MeleeRepeatDamageMore(player, skillId, repeat);
-                        profile = profile with
+                        profile = profile.ScaleSweepIgnite(repeatMore) with
                         {
-                            Ignite = RepeatAilment(profile.Ignite, repeatMore),
                             Bleed = RepeatAilment(profile.Bleed, repeatMore),
                             Poison = RepeatAilment(profile.Poison, repeatMore),
                         };
                     }
                     if (overexertionMore != 1)
                     {
-                        profile = profile with
+                        profile = profile.ScaleSweepIgnite(overexertionMore) with
                         {
-                            Ignite = RepeatAilment(profile.Ignite, overexertionMore),
                             Bleed = RepeatAilment(profile.Bleed, overexertionMore),
                             Poison = RepeatAilment(profile.Poison, overexertionMore),
                         };
@@ -5713,9 +5739,8 @@ public static partial class Game
                     double targetAilmentMore = hex is null ? elementalMore
                         : Math.Max(0, 1 + Stat(global::Stat.HexblastAilmentDamagePlusPctFinalIfHexed) / 100d);
                     if (targetAilmentMore != 1)
-                        profile = profile with
+                        profile = profile.ScaleSweepIgnite(targetAilmentMore) with
                         {
-                            Ignite = RepeatAilment(profile.Ignite, targetAilmentMore),
                             Bleed = RepeatAilment(profile.Bleed, targetAilmentMore),
                             Poison = RepeatAilment(profile.Poison, targetAilmentMore),
                         };
@@ -5724,9 +5749,8 @@ public static partial class Game
                     if (retainedAttack is { } savedAttack)
                     {
                         contactHit = contactHit.Scale(savedAttack.HitMore);
-                        profile = profile with
+                        profile = profile.ScaleSweepIgnite(savedAttack.AilmentMore) with
                         {
-                            Ignite = RepeatAilment(profile.Ignite, savedAttack.AilmentMore),
                             Bleed = RepeatAilment(profile.Bleed, savedAttack.AilmentMore),
                             Poison = RepeatAilment(profile.Poison, savedAttack.AilmentMore),
                         };
@@ -5735,9 +5759,8 @@ public static partial class Game
                     if (waveDamageMore != 1)
                     {
                         contactHit = contactHit.Scale(waveDamageMore);
-                        profile = profile with
+                        profile = profile.ScaleSweepIgnite(waveDamageMore) with
                         {
-                            Ignite = RepeatAilment(profile.Ignite, waveDamageMore),
                             Bleed = RepeatAilment(profile.Bleed, waveDamageMore),
                             Poison = RepeatAilment(profile.Poison, waveDamageMore),
                         };
@@ -6068,6 +6091,10 @@ public static partial class Game
                                     wand: sweepWeaponClass == "Wand" || secondSweepWeaponClass == "Wand");
                         }
                         bool preCursed = m.HasCurses && m.Curses.HasActive(at);
+                        DamagePacket? mainHandTaken = null, offHandTaken = null;
+                        DamagePacket HandTaken(bool main) => main
+                            ? mainHandTaken ??= profile.HandHits?.TakenFromHand(true, rollRange, baseRoll, mitigated) ?? DamagePacket.Empty
+                            : offHandTaken ??= profile.HandHits?.TakenFromHand(false, rollRange, baseRoll, mitigated) ?? DamagePacket.Empty;
                         AilmentsOnHitLocked(player, id, m, mitigated, spell, critical, multiplier, playerStats, ailmentSkillStats!, at,
                             AreaRng(player), sourceEffect: gem.Effect, reflected: ownerContact ? reflected : null,
                             poison: profile.Poison, sourceSkill: skillId,
@@ -6080,9 +6107,8 @@ public static partial class Game
                             weaponWitherChance: weaponWitherChance, extraShockChance: extraShockChance, cascadeBurst: cascadeBurst,
                             decay: decayMore == 1 ? default : new(DecayActor.Player, More: decayMore),
                             meleeStrike: !spell && SkillsFor(player).IsStrike(gem.Effect), maceOrSceptreContact: maceOrSceptreContact,
-                            maceChillDamage: mixedMace
-                                ? (profile.HandHits?.TakenFromHand(primaryMace, rollRange, baseRoll, mitigated) ?? DamagePacket.Empty)
-                                : null);
+                            maceChillDamage: mixedMace ? HandTaken(primaryMace) : null,
+                            weaponGuaranteedDamage: mixedFate ? HandTaken(primaryFate) : null);
                         if (ownerContact && critical && hitPlan.Kind == SkillHitKind.Attack)
                             TryDeathmarkedLocked(player, m, at, playerStats);
                         if (removeChillOnHit)
@@ -6099,7 +6125,10 @@ public static partial class Game
                             && IgniteOnHitLocked(player, id, m, profile.Ignite, critical, at,
                                 sweepAttackGains,
                                 out double igniteDps, playerIgnite: ownerContact, ownIgnite: ownerContact,
-                                playerStats: playerStats, skillStats: skillStats, cursedBeforeHit: preCursed) is { } packets)
+                                playerStats: playerStats, skillStats: skillStats, cursedBeforeHit: preCursed,
+                                weaponIgnite: profile.WeaponIgnite is { } localIgnite && profile.HandHits is { } hands
+                                    && localIgnite.CanIgnite(hands.TakenFromHand(primaryFate, rollRange, baseRoll, rolled))
+                                    ? localIgnite : null) is { } packets)
                         {
                             (ignited, igniteLog) = (packets, IgnitedLog(id, m, critical, at));
                             if (flameSurgeNewIgnite > 0)

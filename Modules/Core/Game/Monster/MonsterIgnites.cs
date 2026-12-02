@@ -305,12 +305,13 @@ public static partial class Game
         MonsterIgnites.Settings settings, bool critical, double now, AttackAilmentGains attackGains,
         out double igniteDps, bool playerIgnite = true, bool ownIgnite = true,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
-        bool? cursedBeforeHit = null)
+        bool? cursedBeforeHit = null, MonsterIgnites.Settings? weaponIgnite = null)
     {
         igniteDps = 0;
         if (target.Invulnerable) return null;
-        if (settings.ChilledTarget is { } chilled && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
-            settings = settings.WithRanges(chilled);
+        bool targetChilled = (settings.ChilledTarget is not null || weaponIgnite?.ChilledTarget is not null)
+            && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0;
+        if (targetChilled && settings.ChilledTarget is { } chilled) settings = settings.WithRanges(chilled);
         if (playerIgnite && (cursedBeforeHit ?? (target.HasCurses && target.Curses.HasActive(now))))
         {
             var stats = playerStats ?? StatSourceValues(player);
@@ -320,16 +321,31 @@ public static partial class Game
                 settings = settings with { Chance = ActorScale.Saturate((long)settings.Chance + extraChance) };
         }
         var e = target.Mods.Effects;
+        bool immune = e[Stat.ImmuneToIgnite] != 0 || e[Stat.CannotBeIgnited] != 0;
+        double targetDuration = MonsterIgnites.SelfDuration(name => target.Effects[name]);
         settings = settings with
         {
-            Seconds = settings.Seconds * MonsterIgnites.SelfDuration(name => target.Effects[name]),
+            Seconds = settings.Seconds * targetDuration,
             Chance = ActorScale.Saturate((long)settings.Chance + target.Effects[Stat.ChanceToBeIgnitedPct]),
         };
+        if (weaponIgnite is { } weapon && !immune && settings.Seconds > 0)
+        {
+            bool igniteCritical = critical && !settings.NeverFromCrit;
+            if (settings.OnlyFromCrit && !igniteCritical) return null;
+            if (settings.PassesChance(igniteCritical, player.IgniteRandom))
+                settings = settings with { Guaranteed = true };
+            else
+            {
+                if (targetChilled && weapon.ChilledTarget is { } weaponChilled) weapon = weapon.WithRanges(weaponChilled);
+                if ((igniteCritical ? weapon.CriticalMax : weapon.Max) <= 0) return null;
+                settings = weapon with { Seconds = weapon.Seconds * targetDuration };
+            }
+        }
         double freshRecovery = playerIgnite && ownIgnite ? LifeOnFreshIgnite(player, target, now) : 0;
         int physicalConversion = playerIgnite && ownIgnite
             ? (playerStats ?? StatSourceValues(player)).GetValueOrDefault(Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire) : 0;
         if (!target.Ignites.TryApply(settings, critical, now, MonsterIgniteAvoidance(e),
-                e[Stat.ImmuneToIgnite] != 0 || e[Stat.CannotBeIgnited] != 0, player.IgniteRandom,
+                immune, player.IgniteRandom,
                 UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectTakenStat), out igniteDps, player, physicalConversion)) return null;
         player.Area.ActiveIgniteMonsters.Add(id);
         player.Area.RecentlyIgnitedMonsters.Add(id);
