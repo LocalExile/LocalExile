@@ -38,7 +38,8 @@ public static partial class Game
         int Get(uint key) => stats.GetValueOrDefault(key);
         if (Get(Stat.AlternateMinion) != 0 || Monsters.Find(definition.Variety) is not { Supported: true } variety) return null;
         int ms = Get(Stat.BaseSkillEffectDuration);
-        return new(variety.Row, SummonCount(definition, Get), 0, false, catalog.CastTimeMs(effect) / 1000.0,
+        int count = Math.Clamp(SummonCount(definition, Get), 1, 12);
+        return new(variety.Row, count, 0, false, catalog.CastTimeMs(effect) / 1000.0,
             catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000.0)
         {
             Limit = definition.LimitStat == 0 ? 0 : Math.Max(0, Get(definition.LimitStat)),

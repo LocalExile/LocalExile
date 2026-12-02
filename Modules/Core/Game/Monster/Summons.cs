@@ -472,11 +472,12 @@ public static partial class Game
         return exact.Name is not null ? exact.Id : candidates.FirstOrDefault().Id;
     }
 
-    /// <summary>How many minions one use brings: Summon Skeletons its melee, archer and mage counts together (at least
-    /// one), every other summon one.</summary>
+    /// <summary>How many minions one use brings: Summon Skeletons / Vaal Summon Skeletons its leader, melee, archer and
+    /// mage counts together (at least one), every other summon one.</summary>
     public static int SummonCount(SummonCatalog.Definition definition, Func<uint, int> stat) =>
-        definition.Family == "Skeleton" ? Math.Max(1, new[] { Stat.NumberOfMeleeSkeletonsToSummon,
-            Stat.NumberOfArcherSkeletonsToSummon, Stat.NumberOfMageSkeletonsToSummon }.Sum(stat)) : 1;
+        definition.Family is "Skeleton" or "VaalSkeleton" ? Math.Max(1, new[] { Stat.NumberOfLeaderSkeletonsToSummon,
+            Stat.NumberOfMeleeSkeletonsToSummon, Stat.NumberOfArcherSkeletonsToSummon,
+            Stat.NumberOfMageSkeletonsToSummon }.Sum(stat)) : 1;
 
     internal static string? DarkMonarchMinionFamily(int value) => value switch
     {

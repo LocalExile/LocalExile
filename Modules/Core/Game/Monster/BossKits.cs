@@ -169,6 +169,8 @@ public static class BossKits
         if (SolarisLunaris.IsBody(variety) && effect is 6739 or 6740) return false;
         if (effect < 0 || effect == GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || IsDamageTakenTrigger(catalog, effect)
             || IsUnsafeGenericTarget(effect) || IsMissingContactAnimationPool(catalog, variety, effect)
+            // Repeating monster ChargedBlast (Flameblast) has no client ground-ring sync yet and locks client walk.
+            || SkillCatalog.ActionTypeId(effect) == "ChargedBlast"
             // A summon's movement attack is how it reaches the player (Doubt's spider MonsterFlickerStrike); a boss
             // keeps only its non-movement skills.
             || (catalog.IsMovement(effect) && !(forSummon && catalog.IsAttack(effect)))
@@ -428,6 +430,7 @@ public static class BossKits
                         : Math.Max(variety.AggroRange, attack.Range);
                 attack = attack with { Use = use, Range = reach };
                 cooldown = isTeleport ? (cooldown > 0 ? cooldown : BossMoves.TeleportCooldown)
+                    : SkillCatalog.ActionTypeId(effect) == "Cyclone" ? Math.Max(cooldown, 5.0)
                     : BossMoves.IsMove(catalog, effect) ? (cooldown > 0 ? Math.Max(cooldown, 3) : BossMoves.MoveCooldown)
                     : use.Shape == MonsterSkillShape.Travel ? Math.Max(cooldown, 3)
                     : use.Shape == MonsterSkillShape.Corpse ? Math.Max(cooldown, 2) : Math.Max(cooldown, use.Seconds + 2);
@@ -486,6 +489,8 @@ public static class BossKits
             if (!Acts(attack) && !kept) continue;
             var scaled = Scaled(attack);
             var (minRange, cdGroup) = KitSkillConstraints(catalog, effect, level, scaled.Range);
+            if (scaled.Summon is not null && cooldown <= 0)
+                cooldown = 3.0;
             kit.Add(new(effect, scaled, Math.Max(0, cooldown))
             {
                 TriggerThreshold = trigger, IsTeleport = isTeleport, IsBarrage = isBarrage,
@@ -600,11 +605,25 @@ public static class BossKits
         var kind = ActionClasses.OfEffect(effect);
         string? effectId = catalog.EffectId(effect);
         var groundSpec = ActionGround(effectId, kind);
-        if (catalog.HasType(effect, "Trapped") && !setOff)
+        bool trapped = catalog.HasType(effect, "Trapped")
+            || Get(Stat.BaseSkillIsTrapped) != 0 || Get(Stat.IsTrap) != 0;
+        if (trapped && !setOff)
         {
             // A trap is thrown at the aim; what it plays when set off is the skill as any other use of it plays.
             if (Shaped(player, variety, level, effect, attack, setOff: true, body) is not { } payload || !Acts(payload)) return null;
-            return attack with { Trap = payload, Projectile = null, Release = null, ReleaseEffect = null, AreaRadius = 0, Ground = null };
+            double throwSeconds = PlacedThrowSeconds(Get, mine: false);
+            return attack with
+            {
+                Seconds = Math.Max(0.25, throwSeconds),
+                Ranged = true,
+                Range = Math.Max(attack.Range, 45),
+                Trap = payload,
+                Projectile = null,
+                Release = null,
+                ReleaseEffect = null,
+                AreaRadius = 0,
+                Ground = null,
+            };
         }
         var nativeDebuffs = NativeHitDebuffs(catalog, effect, Get);
         attack = attack with
@@ -685,6 +704,17 @@ public static class BossKits
             {
                 AreaAtSelf = true, AreaHitsAllPlayers = true, AreaRadius = selfRadius, Range = selfRadius, Projectile = null,
             };
+        }
+        string? actionType = SkillCatalog.ActionTypeId(effect);
+        if (actionType == "IceCrash_")
+        {
+            double stage0 = SkillArea.Radius(IceCrashUse.BaseRadius(0, stats), Get, spell: false);
+            return attack with { AreaRadius = Math.Max(1, stage0), Projectile = null };
+        }
+        if (actionType == "VaalGroundSlam")
+        {
+            double slamRadius = SkillArea.Radius(GroundSlamWave.VaalBaseRadius, Get, spell: false);
+            return attack with { AreaRadius = Math.Max(1, slamRadius), Projectile = null };
         }
         if (body) attack = attack with { Summon = null };
         else if (attack.Summon is not null) return attack;
@@ -971,8 +1001,11 @@ public static class BossKits
         bool spell = catalog.IsSpell(effect) || Raw(Stat.CastingSpell) != 0;
         bool isDischarge = SkillCatalog.ActionTypeId(effect) == "Discharge";
         // A ranged skill reaches its variety's MaximumAttackDistance (AttackRange); a spell keeps the aggro range it is
-        // given, as the default attack of a ranged spell does (Monsters.Spawn). A melee skill reaches its swing.
-        bool ranged = spell && !catalog.IsMelee(effect) || catalog.IsRangedAttack(effect);
+        // given, as the default attack of a ranged spell does (Monsters.Spawn). Weapon-polymorphic attacks like Puncture
+        // stay ranged on bow/wand monsters, and trapped skills are thrown at range rather than walked up in melee.
+        bool ranged = spell && !catalog.IsMelee(effect) || catalog.IsRangedAttack(effect)
+            || (variety.RangedWeapon && catalog.IsAttack(effect) && catalog.IsProjectile(effect))
+            || Raw(Stat.BaseSkillIsTrapped) != 0 || Raw(Stat.IsTrap) != 0;
         var damage = DamagePacket.Empty;
         // A spell's damage is its spell_*_base_{type}_damage; one with none deals its secondary_*_base_{type}_damage
         // (Bear Trap's), the damage its action deals when it is not cast as a spell hit.

@@ -65,7 +65,7 @@ public static partial class MonsterSkills
             _ => null,
         };
 
-    internal static bool TemporaryExileAura(int effect) => effect is 1964 or 1965 or 1995;
+    internal static bool TemporaryExileAura(int effect) => effect is 1964 or 1965 or 1966 or 1995 or 1996;
     internal const int ProximityShieldEffect = 2830;
 
     /// <summary>What the skill does beyond a hit; null for a plain hit or a permanent spawn aura.</summary>
@@ -83,6 +83,8 @@ public static partial class MonsterSkills
         if (IsCorpseSkill(effect))
             return skills.HasType(effect, "Minion") ? null : skills.IsTravel(effect) ? MonsterSkillShape.Travel : MonsterSkillShape.Corpse;
         if (skills.HasType(effect, "Hex")) return MonsterSkillShape.Curse;
+        // Classic non-channelled monster Cyclone (ActionType Cyclone, 0x00c8) spins along a walk to the target.
+        if (SkillCatalog.ActionTypeId(effect) == "Cyclone" && !skills.IsChannelled(effect)) return MonsterSkillShape.Travel;
         // A travel that summons or channels plays as no simple move (Blink Arrow's clone, Charged Dash's hold).
         if (skills.IsTravel(effect) && !skills.IsChannelled(effect) && !skills.HasType(effect, "Minion")) return MonsterSkillShape.Travel;
         // A boss's own teleport and a monster-only movement skill carry it the same way (BossMoves).
@@ -120,7 +122,7 @@ public static partial class MonsterSkills
                 ? own : BuffRowOf(skills.EffectId(effect) ?? "", shape);
         if (TemporaryExileAura(effect))
         {
-            row = BuffRows.GetValueOrDefault(effect == 1995 ? "vaal_aura_dodge" : "vaal_aura_speed");
+            row = BuffRows.GetValueOrDefault(effect is 1995 or 1996 ? "vaal_aura_dodge" : "vaal_aura_speed");
             stats.Remove(Stat.BaseDealNoDamage);
             if (stats.Remove(Stat.CastSpeedPlusPct, out int cast))
                 stats[Stat.BaseCastSpeedPlusPct] = cast;
@@ -135,7 +137,8 @@ public static partial class MonsterSkills
         }
         return shape switch
         {
-            MonsterSkillShape.Travel => new(shape, 0, 0, stats, TravelMinRange),
+            MonsterSkillShape.Travel => new(shape, 0, 0, stats,
+                SkillCatalog.ActionTypeId(effect) == "Cyclone" ? 0 : TravelMinRange),
             MonsterSkillShape.Curse => new(shape, row, seconds ?? CurseSeconds, stats),
             _ => new(shape, row, Math.Max(seconds ?? SelfSeconds, 1), stats)
             {
@@ -374,7 +377,9 @@ public static partial class MonsterSkills
         foreach (int effect in variety.GrantedEffects ?? [])
         {
             if (effect < 0 || !skills.IsAura(effect) || TemporaryExileAura(effect)) continue;
-            foreach (var (name, value) in StatsOf(skills, effect, level).Stats) stats[name] = stats.GetValueOrDefault(name) + value;
+            var auraStats = StatsOf(skills, effect, level).Stats;
+            auraStats.Remove(Stat.BaseDealNoDamage);
+            foreach (var (name, value) in auraStats) stats[name] = stats.GetValueOrDefault(name) + value;
             if (BuffRowOf(skills.EffectId(effect) ?? "", null) is > 0 and var row && !rows.Contains(row)) rows.Add(row);
         }
         return (stats, rows);
@@ -407,7 +412,7 @@ public static partial class MonsterSkills
         return Suffix().Replace(id, "");
     }
 
-    [GeneratedRegex("^(Dark)?(Exile|Monster)(Duelist|Ranger|Templar|Shadow|Marauder|Witch|Scion)?")]
+    [GeneratedRegex("^(Dark)?(Exile|Monster|GladiatorBoss)(Duelist|Ranger|Templar|Shadow|Marauder|Witch|Scion|Elite|Leader|Support)?")]
     private static partial Regex Prefix();
 
     [GeneratedRegex("(OnDamageTaken|Weak|Fast|Stun)?[0-9]*$")]
@@ -478,6 +483,13 @@ public static partial class MonsterSkills
         if (isShieldCharge)
         {
             await Charge(player, id, m, action, a, chargePct > 0 ? chargePct : 75);
+            return;
+        }
+        bool isCyclone = use.Shape == MonsterSkillShape.Travel
+            && a.Effect is int cycEffect && SkillCatalog.ActionTypeId(cycEffect) == "Cyclone";
+        if (isCyclone)
+        {
+            await MonsterCyclone(player, id, m, action, a);
             return;
         }
         string? effectId = a.Effect is int effectRow && use.Shape == MonsterSkillShape.Travel
@@ -603,6 +615,8 @@ public static partial class MonsterSkills
                     if (use.SelfEnduranceCharges > 0 && MonsterPresent(player, id, m) && !m.Dead && m.Life > 0)
                         GrantMonsterChargeLocked(player.Area, id, m, ChargeType.Endurance, AreaTime(player), use.SelfEnduranceCharges);
                     await BuffSelf(player, id, m, use);
+                    if (a.Effect is int auraEffect && TemporaryExileAura(auraEffect))
+                        await BuffNearbyAllies(player, id, m, use, radius: 45);
                 }
                 break;
             case MonsterSkillShape.Curse:
@@ -826,6 +840,82 @@ public static partial class MonsterSkills
             await MonsterContact(player, id, m, action, seq, a with { Range = ChargeEndRadius, Use = null });
     }
 
+    const int CycloneMaxDistance = 35, CycloneMinDistance = 8, CycloneOvershoot = 6;
+
+    /// <summary>Classic non-channelled monster Cyclone (<c>ActionType Cyclone</c>, 0x00c8): the client pathfinds and
+    /// spins along a straight walk to the aim cell (3.29.3c <c>0x141d46760</c> / <c>0x1414b5b90</c>), so the server
+    /// drives the monster's walk at its cyclone speed and applies melee area hits along the path.</summary>
+    static async Task MonsterCyclone(Player player, uint id, SpawnedMonster m, int action, MonsterAttack a)
+    {
+        var own = a.Effect is int eff ? GolemData.Skill(SkillsFor(player), eff, m.Level).Stats : null;
+        int speedMore = own?.GetValueOrDefault(Stat.CycloneMovementSpeedPlusPctFinal) ?? 0;
+        double walkSpeed = m.Walk.Speed;
+        double cycloneSpeed = Math.Max(4.0, walkSpeed * Math.Max(0.25, 1 + speedMore / 100.0));
+        double radius = SkillArea.Radius(16, key => own?.GetValueOrDefault(key) ?? 0, spell: false) * m.Effects.AreaScaleFactor;
+        double startedAt = 0, arrives = 0;
+        ushort seq = player.NextActionSequence();
+        (int X, int Y) from = default, target = default;
+        bool startedWalk = false;
+        bool sent = await SendMonsterAction(player, id, m, action, () =>
+        {
+            if (MonsterSwingOrderLocked(player, m, a, action, false, a.Seconds, AreaTime(player), seq) is not { } order) return null;
+            (startedAt, seq) = (order.StartedAt, order.Sequence);
+            from = order.From;
+            if (CycloneDestination(player, m, from, order.Player) is not { } dest) return null;
+            target = dest;
+            m.Walk.SetSpeed(cycloneSpeed, startedAt);
+            m.Walk.Charge(target.X, target.Y, CycloneMaxDistance, startedAt);
+            m.Walk.ChargesThrough = true;
+            startedWalk = true;
+            arrives = Math.Max(m.Walk.ArrivesAt, startedAt + 0.45);
+            m.BusyUntil = Math.Max(m.BusyUntil, arrives + player.LockstepActionTail);
+            return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags);
+        }, $"0x01ab monster 0x{id:x} ({m.Label}) cyclones with skill 0x{a.SkillId:x4}");
+        if (!sent) return;
+        try
+        {
+            double hitInterval = Math.Clamp(a.Seconds * 0.5, 0.22, 0.5);
+            var hitAttack = a with { Use = null, AreaAtSelf = true, AreaRadius = radius };
+            for (double nextHit = startedAt + hitInterval * 0.5; nextHit <= arrives + 0.05; nextHit += hitInterval)
+            {
+                if (!await WaitMonsterActionTime(player, id, m, action, Math.Min(nextHit, arrives))) return;
+                if (!a.Damage.IsZero)
+                {
+                    var currentAt = m.Walk.Position(AreaTime(player));
+                    await MonsterAreaHit(player, id, m, hitAttack, action, currentAt, radius, seq);
+                }
+                if (nextHit >= arrives) break;
+            }
+            await WaitMonsterActionTime(player, id, m, action, arrives);
+        }
+        finally
+        {
+            if (startedWalk)
+            {
+                m.Walk.SetSpeed(walkSpeed, AreaTime(player));
+                m.Walk.ChargesThrough = false;
+            }
+        }
+    }
+
+    static (int X, int Y)? CycloneDestination(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) playerAt)
+    {
+        double dx = playerAt.X - from.X, dy = playerAt.Y - from.Y;
+        double d = Math.Sqrt(dx * dx + dy * dy);
+        if (d < 0.5) (dx, dy, d) = (1, 0, 1);
+        double desired = Math.Clamp(d + CycloneOvershoot, CycloneMinDistance, CycloneMaxDistance);
+        var intended = (from.X + (int)Math.Round(dx / d * desired), from.Y + (int)Math.Round(dy / d * desired));
+        (int X, int Y)? lastValid = null;
+        int size = Math.Max(0, LivingCollision.Size(m));
+        foreach (var cell in GameServer.Core.World.ClientPathfinder.Line(from, intended))
+        {
+            if (cell == from) continue;
+            if (player.Barrier.Contains(cell) || !player.Layout.WalkableFor(cell.X, cell.Y, size)) break;
+            lastValid = cell;
+        }
+        return lastValid is { } dest && Dist(from, dest) >= 3 ? dest : null;
+    }
+
     /// <summary>Where a travel lands: short of the player on the line from the monster, on a walkable cell outside
     /// barriers; null when no valid cell exists (cancelling the travel).</summary>
     static (int X, int Y)? Landing(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) playerAt)
@@ -859,6 +949,22 @@ public static partial class MonsterSkills
         if (use.BuffRow > 0)
             player.Area.Buffs.Set(id, global::BuffRows.Spec(use.BuffRow, id, use.Stats, use.Seconds, tag: buff));
         _ = EndBuff(player, id, m, use, buffs, buff, player.Layout);
+    }
+
+    static async Task BuffNearbyAllies(Player player, uint casterId, SpawnedMonster caster, MonsterSkillUse use, double radius)
+    {
+        if (player.Closed || player.LeavingArea || caster.Dead || caster.Life == 0 || !caster.Hostile) return;
+        double now = AreaTime(player);
+        var origin = caster.Walk.Position(now);
+        double r2 = radius * radius;
+        foreach (var (allyId, ally) in player.Area.MonstersNear(origin, (int)Math.Ceiling(radius) + 4))
+        {
+            if (allyId == casterId || !ally.Hostile || ally.Dead || ally.Life == 0 || ally.EntranceGrace) continue;
+            var at = ally.Walk.Position(now);
+            double dx = at.X - origin.X, dy = at.Y - origin.Y;
+            if (dx * dx + dy * dy <= r2)
+                await BuffSelf(player, allyId, ally, use);
+        }
     }
 
     static async Task EndBuff(Player player, uint id, SpawnedMonster m, MonsterSkillUse use, Buffs buffs, ushort buff, object area)

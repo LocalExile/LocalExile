@@ -130,6 +130,64 @@ public static partial class Game
             }
         }
 
+        /// <summary>Spawns a ring of temporary Frost Wall segments around <paramref name="centre"/> (e.g. Vaal Glacial
+        /// Hammer's crystalline cage), reusing the same area blockers, projectile surfaces and expiry cleanup.</summary>
+        internal void ReleaseFrostWallRing(uint actor, (int X, int Y) centre, double radius, double seconds,
+            byte team, Func<bool> current)
+        {
+            if (seconds <= 0 || radius < FrostWallBlocker + 4 || !Active || !current()) return;
+            double ringRadius = Math.Clamp(radius, 11, 22);
+            int count = Math.Clamp((int)Math.Round(Math.Tau * ringRadius / FrostWallSectionWidth), 8, 18);
+            double halfChord = Math.Max(2.0, Math.PI * ringRadius / count);
+            var area = Player.Area;
+            var wall = new FrostWall(area, actor, Runtime.Now + ProjectileRuntime.Time(seconds));
+            var areaWalls = FrostWallsByArea.GetOrCreateValue(area);
+            frostWalls.Add(wall);
+            lock (areaWalls)
+            {
+                areaWalls.Add(wall);
+                foreach (var viewer in Player.Frames.Players()) wall.Attach(viewer);
+                wall.Attach(Player);
+            }
+
+            var playersNow = AreaPlayers(Player).Select(p => p.Walk.Position(AreaTime(p))).ToArray();
+            var placed = new HashSet<(int X, int Y)>();
+            for (int i = 0; i < count; i++)
+            {
+                double angle = i * (Math.Tau / count);
+                double nx = Math.Cos(angle), ny = Math.Sin(angle);
+                var point = new ProjectileVector(centre.X + nx * ringRadius, centre.Y + ny * ringRadius);
+                var at = (X: (int)Math.Round(point.X), Y: (int)Math.Round(point.Y));
+                if (!placed.Add(at) || !Player.Layout.WalkableFor(at.X, at.Y, 0) || Player.Barrier.Contains(at)) continue;
+                // Keep wall segments from spawning directly on top of a player and pinning them inside a blocker cell.
+                if (playersNow.Any(p => Math.Abs(p.X - at.X) <= FrostWallBlocker + 1 && Math.Abs(p.Y - at.Y) <= FrostWallBlocker + 1)) continue;
+                uint id = Player.TakeObjectId();
+                var along = new ProjectileVector(-ny, nx);
+                float rotation = (float)Math.Atan2(ny, nx);
+                var half = along * halfChord;
+                var surface = new ProjectileInteraction(id, ProjectileInteractionKind.Solid, point - half, point + half)
+                {
+                    Team = team, StartsAt = Runtime.Now, EndsAt = wall.End,
+                };
+                var surfaces = ProjectileSurfaces.GetOrCreateValue(area);
+                lock (surfaces) surfaces.Add(surface);
+                lock (areaWalls)
+                {
+                    wall.Sections.Add((at, surface));
+                    foreach (var viewer in wall.Viewers)
+                        if (!viewer.Closed && !viewer.LeavingArea && ReferenceEquals(viewer.Area, area))
+                            viewer.SetObjectBlocker(id, at.X, at.Y, FrostWallBlocker, actorOrChest: false);
+                }
+
+                Player.TrackProjectileObject(id);
+                Create(id, () => wall.Ended ? null : InstanceEntities.CreateObject(id,
+                    InstanceEntities.ObjectTypeHash(FrostWallType), TemporaryWallBlob(at.X, at.Y, rotation, blocking: true)),
+                    wake: true, log: "Vaal Glacial Hammer ice wall section");
+            }
+            if (wall.Sections.Count == 0) EndFrostWall(wall);
+            else Runtime.Schedule(wall.End, () => EndFrostWall(wall));
+        }
+
         static void PushFromFrostWall(Player player, SpawnedMonster monster, ProjectileVector section,
             ProjectileVector normal, double now)
         {
