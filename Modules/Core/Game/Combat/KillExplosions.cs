@@ -384,6 +384,23 @@ public static partial class Game
             totalPacket = totalPacket.Add(SecondaryKillExplosionPacket(corpse.MaxLife, annElement, 10, playerStats, conversion));
         if (totalFirePercent > 0)
             totalPacket = totalPacket.Add(SecondaryKillExplosionPacket(corpse.MaxLife, DamageType.Fire, totalFirePercent, playerStats, conversion));
+        var rolls = HitRollsFor(playerStats);
+        var cull = Cull.Of(playerStats, null, critical: false, spell: false);
+        var leech = SecondaryHitLeechSources(playerStats);
+        var blind = BlindHitInput.Capture(playerStats);
+        var poisonBasis = DamagePacket.Empty;
+        void AddPoisonBase(DamageType type, long pct)
+        {
+            double amount = corpse.MaxLife * (double)pct / 100;
+            if (amount > 0) poisonBasis = poisonBasis.Add(type, new(amount, amount));
+        }
+        AddPoisonBase(DamageType.Physical, percent);
+        AddPoisonBase(DamageType.Chaos, chaosPercent);
+        AddPoisonBase(DamageType.Lightning, inpulsaPercent);
+        if (element is { } poisonElement) AddPoisonBase(poisonElement, 10);
+        if (annihilationElement is { } poisonAnnihilation) AddPoisonBase(poisonAnnihilation, 10);
+        AddPoisonBase(DamageType.Fire, totalFirePercent);
+        var poison = SecondaryExplosionPoison(poisonBasis, conversion, Get);
         var penetration = Penetration.Of(playerStats, Stats, attack: false);
         int cannotPenetrate = Get(Stat.CannotPenetrateOrIgnoreElementalResistances);
         bool lowestResist = Get(Stat.ElementalDamageResistedByLowestElementalResistance) != 0;
@@ -415,13 +432,28 @@ public static partial class Game
                     conversion, spell: false, area: true, secondary: true);
                 contact = contact.Add(addedPacket.Roll(rng));
             }
+            contact = rolls.ApplyDamageMultiplier(contact, rng);
             var mitigated = MitigateMonsterHit(m, contact, now, PenetrationAgainst(player, id, now, penetration),
                 cannotPenetrate, lowestResist);
             int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);
             int damage = MonsterTakesMitigated(m, mitigated, false, now, additionalElementalTakenPct: witheredElemental);
-            int bypass = MonsterHitChaosDamage(m, mitigated, false, now, damage,
-                new HitTakenRules(0, witheredElemental, false));
-            if (ApplyTypedMonsterHitLocked(player, m, damage, bypass, allyAt: at) is not { } hit) continue;
+            var taken = new HitTakenRules(0, witheredElemental, false);
+            int bypass = MonsterHitChaosDamage(m, mitigated, false, now, damage, taken);
+            void LeechFromExplosion() => LeechOnHitTargetLocked(player, m,
+                MonsterTakenComponents(m, mitigated, spell: false, now, taken), damage, leech!, id);
+            if (ApplyTypedMonsterHitLocked(player, m, damage, bypass, allyAt: at, cull: cull,
+                onAccepted: leech is null ? null : LeechFromExplosion) is not { } hit) continue;
+            if (damage > 0)
+            {
+                GainConvergenceOnHitLocked(player, m, now, playerStats);
+                if (hit.Life > 0)
+                {
+                    var poisonOnTarget = added.IsZero ? poison
+                        : SecondaryExplosionPoison(poisonBasis.Add(DamageType.Physical, added), conversion, Get);
+                    ApplySecondaryExplosionPoison(player, id, m, mitigated, critical: false, playerStats, poisonOnTarget, now, rng);
+                    InflictMonsterBlind(player, id, m, now, blind, spell: false, critical: false, rng);
+                }
+            }
             hits.Add((id, m, hit));
         }
         // A corpse that explodes shows the explosion whether or not anyone stood in it: the art is the corpse's
