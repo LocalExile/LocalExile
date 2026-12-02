@@ -576,7 +576,8 @@ public static partial class Game
         SkillPoisonStats poisonSkill = default,
         int weaponWitherChance = 0, int extraShockChance = 0, CascadeBurst cascadeBurst = CascadeBurst.None,
         bool meleeAttack = false, bool closeRangeBowKnockback = false, bool playerAilmentOwned = true, DecayContact decay = default,
-        bool meleeStrike = false, bool maceOrSceptreContact = false, DamagePacket? maceChillDamage = null)
+        bool meleeStrike = false, bool maceOrSceptreContact = false, DamagePacket? maceChillDamage = null,
+        DamagePacket? weaponGuaranteedDamage = null)
     {
         bool owned = ownHit ?? playerHit;
         if (poison.TargetConditions is not null)
@@ -765,7 +766,7 @@ public static partial class Game
         {
             if (name == Stat.VirtualAlwaysInflictSapped && prismaticSap) return 1;
             if (name == Stat.LocalHitsAlwaysInflictElementalAilments)
-                return spell ? 0 : Skill(name);
+                return spell || weaponGuaranteedDamage is not null ? 0 : Skill(name);
             int value = Player(name) + PanelStats.Of(name, Skill);
             if (name == Stat.AllDamageCanChill && allMaceDamageCanChill) return 1;
             if (name == Stat.ChillMinimumSlowPct)
@@ -835,7 +836,8 @@ public static partial class Game
                 || Attacker(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0,
             freezeDamageMultiplier: Math.Max(0, 1 + glacialFreezeMore / 100.0),
             rules: MonsterHitAilmentRules(Attacker) with { ShockInflicter = playerAilmentOwned ? player.Id : 0 },
-            maceChillDamage: maceChillDamage?.Select((type, range) => range.Scale(TakeFactor(type))));
+            maceChillDamage: maceChillDamage?.Select((type, range) => range.Scale(TakeFactor(type))),
+            weaponGuaranteedDamage: weaponGuaranteedDamage?.Select((type, range) => range.Scale(TakeFactor(type))));
         if (!spell && m.Hostile && !m.Dead && m.Life > 0 && !m.Invulnerable
             && Skill(Stat.LocalChillOnHitMsIfInOffHand) is > 0 and var chillMs
             && !MonsterElementalAilments.CannotInflict("chill", Attacker)

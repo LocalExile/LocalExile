@@ -54,6 +54,9 @@ public sealed class MonsterIgnites
         public KillLootSupport Loot { get; init; }
         public DamageRanges Ranges => new(Min, Max, CriticalMin, CriticalMax);
 
+        public bool PassesChance(bool critical, Random random) =>
+            Guaranteed || critical && !CriticalNeedsIgniteChance || RandomRolls.Chance(Chance, 100, random);
+
         public Settings WithRanges(DamageRanges range) => this with
         {
             Min = range.Min, Max = range.Max, CriticalMin = range.CriticalMin, CriticalMax = range.CriticalMax,
@@ -375,8 +378,7 @@ public sealed class MonsterIgnites
         if (settings.NeverFromCrit) critical = false;
         if (settings.OnlyFromCrit && !critical) return false;
         if (immune || settings.Seconds <= 0
-            || !settings.Guaranteed && (!critical || settings.CriticalNeedsIgniteChance)
-                && !RandomRolls.Chance(settings.Chance, 100, random)
+            || !settings.PassesChance(critical, random)
             || avoid > 0 && RandomRolls.Chance(avoid, 100, random)) return false;
         var (min, max) = critical ? (settings.CriticalMin, settings.CriticalMax) : (settings.Min, settings.Max);
         perSecond = min + (Math.Max(min, max) - min) * random.NextDouble();

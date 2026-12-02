@@ -259,18 +259,23 @@ public static partial class Game
         double letheFactor = letheShade && until <= dotStart + 1 ? .5 : 1;
         int damage = 0, lifeDamage = auraDamage;
         bool cannotBeDamaged = player.Immune || Get(Stat.BaseCannotBeDamaged) > 0;
+        int focalPoint = Get(Stat.DamageTakenPlusPctFinalFromEnemiesNearMarkedEnemy);
+        double FocalPointForSource(uint source, double at) =>
+            focalPoint != 0 && player.Area.Monsters.TryGetValue(source, out var attacker)
+                ? FocalPointTakenFactor(player, attacker, at, Get) : 1;
         Func<double, double, double> bleedMovingSeconds = !player.IncomingAilments.Idle
             && Get(Stat.EnemiesInPresenceAndYouCountAsMovingWhenAffectedByElementalAilments) != 0
             ? BleedMovingSeconds(player, from, until, Get(Stat.ActionSpeedMinusPctFromChill))
             : player.Walk.MovingSeconds;
         if (player.ElementalAilments.HasEffects)
         {
+            Func<uint, double, double>? focalSourceFactor = focalPoint == 0 ? null : FocalPointForSource;
             if (HasOverTimeShift(DamageType.Fire, Get, out _))
             {
                 double rawIgnite = player.ElementalAilments.AdvanceRaw(from, until, Get,
                     source => DamageTakenFromBlindedPct(player, source, stats)
                         + DamageTakenFromMonster(player.Area.Monsters.GetValueOrDefault(source), stats),
-                    letheFactor, PaidChannelSuppressesShock(player));
+                    letheFactor, PaidChannelSuppressesShock(player), focalSourceFactor);
                 if (cannotBeDamaged) rawIgnite = 0;
                 int shiftedLife = ApplyShiftedOverTimeDamageLocked(player, DamageType.Fire, rawIgnite, from, until,
                     stats, immunities, out damage);
@@ -282,7 +287,7 @@ public static partial class Game
                     MaxResistance(player, DamageType.Fire), immunities.Contains(DamageType.Fire), GuardDamageOverTime(player, DamageType.Fire),
                     source => DamageTakenFromBlindedPct(player, source, stats)
                         + DamageTakenFromMonster(player.Area.Monsters.GetValueOrDefault(source), stats),
-                    letheFactor * PlayerDamageTaken.ElementalFinalFactor(Get), PaidChannelSuppressesShock(player));
+                    letheFactor * PlayerDamageTaken.ElementalFinalFactor(Get), PaidChannelSuppressesShock(player), focalSourceFactor);
                 if (Get(Stat.BaseCannotBeDamaged) > 0) damage = 0;
                 damage = PlayerTakenOverTime(player, damage, Get, ref player.NonChaosDotTakenCarry,
                     IncomingResourceDefences.LessTakenPct(player.Pools, Get));
@@ -297,7 +302,6 @@ public static partial class Game
         if (player.PlayerLife > 0 && !player.IncomingAilments.Idle)
         {
             int fromBlinded = Get(FromBlindedDamageTakenStat);
-            int focalPoint = Get(Stat.DamageTakenPlusPctFinalFromEnemiesNearMarkedEnemy);
             Func<uint, double, double>? sourceFactor = fromBlinded == 0 && focalPoint == 0 ? null : SourceFactor;
             Func<uint, double, double, IEnumerable<double>>? blindBoundaries = fromBlinded == 0 ? null
                 : (source, start, end) => BlindDamageBoundaries(player, source, start, end);

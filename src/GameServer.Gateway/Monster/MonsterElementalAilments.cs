@@ -432,7 +432,14 @@ public sealed class MonsterElementalAilments
 
     public List<Effect> Inflict(DamagePacket damage, bool critical, double threshold, double now,
         Func<uint, int> attacker, Func<uint, int> target, Random random, double area,
-        bool coldTakenFromChill, double freezeDamageMultiplier, HitRules rules, DamagePacket? maceChillDamage)
+        bool coldTakenFromChill, double freezeDamageMultiplier, HitRules rules, DamagePacket? maceChillDamage) =>
+        Inflict(damage, critical, threshold, now, attacker, target, random, area, coldTakenFromChill,
+            freezeDamageMultiplier, rules, maceChillDamage, weaponGuaranteedDamage: null);
+
+    public List<Effect> Inflict(DamagePacket damage, bool critical, double threshold, double now,
+        Func<uint, int> attacker, Func<uint, int> target, Random random, double area,
+        bool coldTakenFromChill, double freezeDamageMultiplier, HitRules rules, DamagePacket? maceChillDamage,
+        DamagePacket? weaponGuaranteedDamage)
     {
         var added = new List<Effect>();
         if (threshold <= 0) return added;
@@ -461,9 +468,16 @@ public sealed class MonsterElementalAilments
         int freezeChance = (int)Math.Clamp((long)attacker(Stat.ChanceToFreezePct)
             + (wasChilled ? attacker(Stat.AdditionalChanceToFreezeChilledEnemiesPct) : 0)
             + target(Stat.ChanceToBeFrozenPct), int.MinValue, int.MaxValue);
-        if (freezing > 0 && (guaranteedByWeapon || guaranteedByCritical && attacker(Stat.CriticalStrikesDoNotAlwaysFreeze) == 0
-                || RandomRolls.Chance(freezeChance, 100, random))
-            && !CannotInflict("freeze", attacker))
+        double Eligible(double total, string ailment, DamageType type, bool guaranteed, int chance)
+        {
+            if (total <= 0 || guaranteedByWeapon || guaranteed) return total;
+            double fromWeapon = weaponGuaranteedDamage is null ? 0
+                : Inflicting(ailment, type, weaponGuaranteedDamage, attacker, critical);
+            return fromWeapon >= total || RandomRolls.Chance(chance, 100, random) ? total : fromWeapon;
+        }
+        freezing = Eligible(freezing, "freeze", DamageType.Cold,
+            guaranteedByCritical && attacker(Stat.CriticalStrikesDoNotAlwaysFreeze) == 0, freezeChance);
+        if (freezing > 0 && !CannotInflict("freeze", attacker))
         {
             if (wasChilled)
                 freezeDamageMultiplier *= Math.Max(0, 1 + attacker(Stat.FreezeChilledEnemiesAsThoughDealtDamagePlusPct) / 100d);
@@ -474,9 +488,9 @@ public sealed class MonsterElementalAilments
         int shockChance = (int)Math.Clamp((long)attacker(Stat.ChanceToShockPct) + target(Stat.ChanceToBeShockedPct)
             + (wasChilled ? attacker(Stat.ChanceToShockChilledEnemiesPct) : 0),
             int.MinValue, int.MaxValue);
-        if (shocking > 0 && (guaranteedByWeapon || guaranteedByCritical || attacker(Stat.AlwaysShock) != 0
-                || RandomRolls.Chance(shockChance, 100, random))
-            && !CannotInflict("shock", attacker))
+        shocking = Eligible(shocking, "shock", DamageType.Lightning,
+            guaranteedByCritical || attacker(Stat.AlwaysShock) != 0, shockChance);
+        if (shocking > 0 && !CannotInflict("shock", attacker))
             Add(new(Kind.Shock, now, now + 2, Effectiveness(shocking * AsThough(Kind.Shock, attacker), threshold,
                 EffectModifier(Kind.Shock, attacker, target), rules.Shock.MagnitudeLimit > 0 ? int.MaxValue : ShockCap(attacker),
                 attacker(Stat.ShockMinimumDamageTakenIncreasePct)))

@@ -3438,14 +3438,15 @@ public static partial class Game
         var baseHit = baseDamage.Scale(SpiderOutgoingFactor(m, now) * IntimidateOutgoingFactor(m, now));
         if (EnemyAuraConversionLocked(player, m, here, now) is { } auraConversion)
             (rolled, baseHit) = (rolled.Convert(auraConversion), baseHit.Convert(auraConversion));
-        // Glacial Wave, Sap and Frigid Wake: less/reduced damage dealt scales both the hit and its ailment base.
+        // Damage modifiers shared by the hit and the ailment base.
         double lessened = m.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(m, now)
             * SigilEnemyDamageFactor(player, m, now)
             * PlaguebringerEnemyDamageFactorLocked(player, m, now)
             * CompanionTauntedHitAgainstOtherFactor(player, m, now)
-            * BringTheBattleFactor(player, m, player.Id, now)
-            * EnemyAuraHitDamageFactorLocked(player, m, here, now);
-        if (lessened < 1) (rolled, baseHit) = (rolled.Scale(lessened), baseHit.Scale(lessened));
+            * BringTheBattleFactor(player, m, player.Id, now);
+        if (lessened < 1) baseHit = baseHit.Scale(lessened);
+        double hitFactor = lessened * EnemyAuraHitDamageFactorLocked(player, m, here, now);
+        if (hitFactor < 1) rolled = rolled.Scale(hitFactor);
         double eleAuraFactor = EnemyAuraElementalDamageFactorLocked(player, m, here, now);
         if (eleAuraFactor < 1)
         {
@@ -3682,7 +3683,7 @@ public static partial class Game
         {
             ConsecrateOnBlockLocked(player, now, stats);
             DesecrateOnBlockLocked(player, now, stats);
-            VulnerabilityOnBlockLocked(player, m, now, stats);
+            ItemCursesOnBlockLocked(player, m, now, stats, spellHit, projectile, attackHit && !projectile && !a.Ranged);
             CreateTarOnBlockLocked(player, now, stats);
         }
         if (attackHit) ChilledGroundWhenHitByAttackLocked(player, now, stats);

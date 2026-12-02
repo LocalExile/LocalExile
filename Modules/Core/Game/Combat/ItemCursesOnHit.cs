@@ -38,12 +38,20 @@ public static partial class Game
                 now, hitStats, "AssassinsMarkTriggered");
     }
 
-    static void VulnerabilityOnBlockLocked(Player player, SpawnedMonster attacker, double now,
-        IReadOnlyDictionary<uint, int> stats)
+    static void ItemCursesOnBlockLocked(Player player, SpawnedMonster attacker, double now,
+        IReadOnlyDictionary<uint, int> stats, bool spell, bool projectile, bool melee)
     {
-        int level = stats.GetValueOrDefault(Stat.CurseOnBlockLevel5Vulnerability);
-        if (level > 0 && player.PlayerLife > 0 && attacker is { Hostile: true, Dead: false, Life: > 0 })
-            ApplyItemCurseLocked(player, attacker, "Vulnerability", level, now, stats);
+        if (player.PlayerLife == 0 || attacker is not { Hostile: true, Dead: false, Life: > 0 }) return;
+        ApplyItemCurseLocked(player, attacker, "Vulnerability", stats.GetValueOrDefault(Stat.CurseOnBlockLevel5Vulnerability),
+            now, stats);
+        (uint stat, string effect) = spell ? (Stat.CurseOnSpellBlockLevel15ElementalWeakness, "ElementalWeakness")
+            : projectile ? (Stat.CurseOnProjectileBlockLevel15TemporalChains, "TemporalChains")
+            : melee ? (Stat.CurseOnMeleeBlockLevel15Punishment, "Punishment") : (0u, "");
+        if (stat != 0 && stats.GetValueOrDefault(stat) > 0)
+            ApplyItemCurseLocked(player, attacker, effect, 15, now, stats, ignoresLimit: true);
+        if (stats.GetValueOrDefault(Stat.CurseOnBlockPctChanceFlammabilityWithPlus20PctEffect) is > 0 and var chance
+            && RandomRolls.Chance(chance, 100, AreaRng(player)))
+            ApplyItemCurseLocked(player, attacker, "Flammability", 1, now, stats, addedEffect: 20);
     }
 
     static readonly string[] RandomRetaliationHexes =
@@ -134,13 +142,13 @@ public static partial class Game
     }
 
     static void ApplyItemCurseLocked(Player player, SpawnedMonster target, string effect, int level, double now,
-        IReadOnlyDictionary<uint, int> stats, bool ignoresLimit = false)
+        IReadOnlyDictionary<uint, int> stats, bool ignoresLimit = false, int addedEffect = 0)
     {
         if (level <= 0) return;
         if (target.HasCurses && target.Curses.All.TryGetValue((player.Id, effect), out var held)
-            && held.IgnoresLimit == ignoresLimit && now < held.Until && now - held.Applied < 1) return;
+            && addedEffect == 0 && held.IgnoresLimit == ignoresLimit && now < held.Until && now - held.Applied < 1) return;
         var curse = ItemCurseStats(SkillsFor(player), effect, level);
-        if (curse.Count != 0) ApplyCurseDataLocked(player, target, 0, effect, curse, now, false, stats, ignoresLimit: ignoresLimit);
+        if (curse.Count != 0) ApplyCurseDataLocked(player, target, 0, effect, curse, now, false, stats, addedEffect: addedEffect, ignoresLimit: ignoresLimit);
     }
 
     static IReadOnlyDictionary<uint, int> ItemCurseStats(SkillCatalog skills, string effect, int level) =>
