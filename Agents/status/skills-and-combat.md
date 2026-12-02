@@ -875,6 +875,15 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Frozen Legion and Rallying spend stored uses per placed statue; each statue steps inward and attacks once with
   Frozen Sweep.
 - Whirling Blades selects targets along its resolved slide and hits them in travel order.
+- Mercenary companions spawn temporary bow clones on Blink Arrow / Mirror Arrow (`BlinkArrowMercenary`,
+  `MirrorArrowMercenary`).
+- Delirium `AfflictionSplit*` monster grants resolve their native `AfflictionSplitDemons` varieties via
+  `alternate_minion`, and `GeometryTrigger` monster skills resolve child `GrantedEffect` subskills generically.
+- Mana-Infused Staff resets its block wave cooldown across area changes and catches inward-moving enemies; Cursed Ground
+  triggers Doom Blast on hex removal and marks Bursting Toad costs as triggered; Bodyswap uses native radius and emits
+  corpse explosion art; Exsanguinate chain range uses floating-point scaling; Divine Ire beam includes caster origin,
+  Void Sphere skips knockback-immune/untargetable targets, Hydrosphere syncs ailment visuals on hit, and Tornado skips
+  untargetable chase targets.
 
 ## Not working yet
 
