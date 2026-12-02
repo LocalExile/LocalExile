@@ -406,6 +406,18 @@ public sealed class IncomingDamagingAilments
     static bool PreventsPoison(Func<uint, int> get) =>
         get(Stat.CannotBePoisoned) != 0 || get(Stat.ImmuneToPoison) != 0;
 
+    public static Func<double, int, int, int, int, double, double>? SelfDurationFormula;
+
+    public static double ComputeSelfDuration(double increased, int finalPct, int combinedFinalPct, int pantheonFinal, int timePassed)
+    {
+        double code = Math.Max(0, 1 + increased / 100.0)
+            * Math.Max(0, 1 + finalPct / 100.0)
+            * Math.Max(0, 1 + combinedFinalPct / 100.0)
+            * Math.Max(0, 1 + pantheonFinal / 100.0);
+        if (timePassed != 0) code /= Math.Max(0.1, 1 + timePassed / 100.0);
+        return SelfDurationFormula is { } f ? f(increased, finalPct, combinedFinalPct, pantheonFinal, timePassed, code) : code;
+    }
+
     public static double SelfDuration(Func<uint, int>? get, bool bleed)
     {
         if (get is null) return 1;
@@ -416,14 +428,10 @@ public sealed class IncomingDamagingAilments
         double increased = get(combined);
         if (increased == 0) increased = get(plain);
         increased += get(Stat.BaseAllAilmentDurationOnSelfPlusPct);
-        double factor = Math.Max(0, 1 + increased / 100.0)
-            * Math.Max(0, 1 + get(final) / 100.0)
-            * Math.Max(0, 1 + get(combinedFinal) / 100.0)
-            * Math.Max(0, 1 + get(bleed ? Stat.Of("pantheon_shakari_self_bleed_duration_+%_final")
-                : Stat.PantheonShakariSelfPoisonDurationPlusPctFinal) / 100.0);
-        if (!bleed && get(Stat.PoisonTimePassedPlusPct) is int timePassed and not 0)
-            factor /= Math.Max(0.1, 1 + timePassed / 100.0);
-        return factor;
+        int pantheon = get(bleed ? Stat.Of("pantheon_shakari_self_bleed_duration_+%_final")
+            : Stat.PantheonShakariSelfPoisonDurationPlusPctFinal);
+        int timePassed = !bleed ? get(Stat.PoisonTimePassedPlusPct) : 0;
+        return ComputeSelfDuration(increased, get(final), get(combinedFinal), pantheon, timePassed);
     }
 
 }

@@ -47,6 +47,7 @@ public static partial class Game
             player.EnergyShield.StartRecharge(now, Get);
         ScorchCloseEnemiesOnBlockLocked(player, stats, now);
         OnWave7PlayerBlockLocked(player, attacker: null, stats, now);
+        OnWave8PlayerBlockLocked(player, stats, now);
         TryRestoreBrokenWard(player, now, Get(Stat.RestoreWardOnBlockPct), player.IncomingHitRandom);
         TrimLeechLocked(player);
     }

@@ -22,9 +22,18 @@ public static class DamageStats
         return ElementalMoreFormula is { } f ? f(percent, code) : code;
     }
 
+    public static Func<int, double, double>? QuillRainMoreFormula;
+    public static Func<int, bool, double, double>? EssenceLowLifeMoreFormula;
+    public static Func<int, double, double, double, double>? EssenceDotMoreFormula;
+
     public static double EssenceLowLifeMore(Func<uint, int> get) =>
-        get(Stat.EssenceHysteriaBootsDamagePlusPctFinalWhileOnLowLife) is int bonus and not 0
-            && get(Stat.OnLowLife) != 0 ? Math.Max(0, 1 + bonus / 100d) : 1;
+        ComputeEssenceLowLifeMore(get(Stat.EssenceHysteriaBootsDamagePlusPctFinalWhileOnLowLife), get(Stat.OnLowLife) != 0);
+
+    public static double ComputeEssenceLowLifeMore(int bonus, bool onLowLife)
+    {
+        double code = bonus != 0 && onLowLife ? Math.Max(0, 1 + bonus / 100d) : 1;
+        return EssenceLowLifeMoreFormula is { } f ? f(bonus, onLowLife, code) : code;
+    }
 
     public static double HeraldOfTheHiveMore(Func<uint, int> get) =>
         ComputeHeraldMore(get(Stat.DamagePlusPctFinalPerHeraldSkillAffectingYou), get(Stat.NumberOfActiveHeralds));
@@ -36,16 +45,28 @@ public static class DamageStats
     }
 
     public static double QuillRainMore(Func<uint, int> get) =>
-        get(Stat.UniqueQuillRainDamagePlusPctFinal) is var quillRainMore and not 0
-            ? Math.Max(0, 1 + quillRainMore / 100d) : 1;
+        ComputeQuillRainMore(get(Stat.UniqueQuillRainDamagePlusPctFinal));
+
+    public static double ComputeQuillRainMore(int quillRainMore)
+    {
+        double code = quillRainMore != 0 ? Math.Max(0, 1 + quillRainMore / 100d) : 1;
+        return QuillRainMoreFormula is { } f ? f(quillRainMore, code) : code;
+    }
 
     public static double SkillDotMore(DamageType type, Func<uint, int> get) =>
         EssenceSkillDotMore(type, get) * HeraldOfTheHiveMore(get) * QuillRainMore(get);
+
+    public static double ComputeEssenceDotMore(int dotMore, double eleMoreFactor, double lowLifeFactor)
+    {
+        double code = Math.Max(0, 1 + dotMore / 100d) * eleMoreFactor * lowLifeFactor;
+        return EssenceDotMoreFormula is { } f ? f(dotMore, eleMoreFactor, lowLifeFactor, code) : code;
+    }
+
     public static double EssenceSkillDotMore(DamageType type, Func<uint, int> get) =>
-        Math.Max(0, 1 + get(Stat.EssenceSupportDamageOverTimePlusPctFinal) / 100d)
-        * ((DamageTypes.HistoryOf(type) & DamageTypeHistory.Elemental) != 0
-            ? ElementalMore(get(Stat.EssenceSupportElementalDamagePlusPctFinal)) : 1)
-        * EssenceLowLifeMore(get);
+        ComputeEssenceDotMore(get(Stat.EssenceSupportDamageOverTimePlusPctFinal),
+            (DamageTypes.HistoryOf(type) & DamageTypeHistory.Elemental) != 0
+                ? ElementalMore(get(Stat.EssenceSupportElementalDamagePlusPctFinal)) : 1,
+            EssenceLowLifeMore(get));
 
     /// <summary>Additive global increased damage, including weapon-slot global damage (<c>on_weapon_global_damage_+%</c>).</summary>
     public static double GlobalDamageIncrease(Func<uint, int> get) =>

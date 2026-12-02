@@ -927,6 +927,8 @@ public static partial class Game
                 if (weapon.Melee) ApplyOverlordFortifyOnMeleeHitLocked(player, weapon, playerStats, at);
                 OnWave7PlayerHitMonsterLocked(player, m, playerStats, isAttack: true, isChaosSkill: false,
                     isCrit: critical, isShieldAttackFirstTarget: false, inflictedElementalAilment: false, at);
+                OnWave8PlayerHitMonsterLocked(player, m, playerStats, isAttack: true, isSpell: false,
+                    isChannelled: false, isVaalSkill: false, inflictedIgnite: false, at);
                 _ = GrantWave6LifeFlaskChargeOnHit(player, at);
                 if (m.Hostile) player.RecentEvents.Record(OwnedEnemyHitRecently, m.PlayerHitAt);
                 if (critical) TriggerConsecrateOnCriticalHitLocked(player, m);

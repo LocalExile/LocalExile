@@ -278,6 +278,7 @@ public static partial class Game
         if (player.PlayerLife > 0) AdvanceMinionPoolLossLocked(player, from, now, stats);
         if (player.PlayerLife > 0) AdvanceWave6DegenAndRegenLocked(player, from, now, stats);
         if (player.PlayerLife > 0) AdvanceWave7EffectsLocked(player, from, now, stats);
+        if (player.PlayerLife > 0) AdvanceWave8EffectsLocked(player, from, now, stats);
         if (player.PlayerLife == 0)
         {
             manaCarry = 0; LeechOf(player).Clear(now); FortificationOf(player).Clear();

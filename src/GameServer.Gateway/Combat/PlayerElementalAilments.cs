@@ -178,12 +178,27 @@ public sealed class PlayerElementalAilments
     /// still stops you (wiki Changing Seasons).</summary>
     public double TotalActionFactor(double now, double statReduction) => TotalActionFactor(now, statReduction, 0);
 
+    public static Func<double, double, bool, double, double, double, double, double>? ActionFactorFormula;
+    public static Func<double, int, bool, double, double>? DamageTakenFactorFormula;
+
+    public static double ComputeActionFactor(double freeze, double chill, bool reversed, double statReduction, double floorVal, double ceilingVal)
+    {
+        double change = (reversed && freeze <= 0 ? chill : -Math.Max(freeze, reversed ? 0 : chill)) - statReduction;
+        double code = Math.Min(ceilingVal, Math.Max(floorVal, 1 + change / 100));
+        return ActionFactorFormula is { } f ? f(freeze, chill, reversed, statReduction, floorVal, ceilingVal, code) : code;
+    }
+
+    public static double ComputeDamageTakenFactor(double shockPct, int increasedPct, bool suppressed)
+    {
+        double code = Math.Max(0, 1 + ((suppressed ? 0 : shockPct) + increasedPct) / 100);
+        return DamageTakenFactorFormula is { } f ? f(shockPct, increasedPct, suppressed, code) : code;
+    }
+
     public double TotalActionFactor(double now, double statReduction, int groundChill)
     {
         double freeze = unaffectedByFreeze ? 0 : Magnitude(Kind.Freeze, now) * freezeEffect,
             chill = unaffectedByChill ? 0 : Math.Max(groundChill, Magnitude(Kind.Chill, now));
-        double change = (chillReversed && freeze <= 0 ? chill : -Math.Max(freeze, chillReversed ? 0 : chill)) - statReduction;
-        return Math.Min(actionCeiling, Math.Max(actionFloor, 1 + change / 100));
+        return ComputeActionFactor(freeze, chill, chillReversed, statReduction, actionFloor, actionCeiling);
     }
 
     public double ActionFactor(double now) => TotalActionFactor(now, 0);
@@ -192,8 +207,7 @@ public sealed class PlayerElementalAilments
     public double DamageTakenFactor(double now, int increasedPct = 0) => DamageTakenFactor(now, increasedPct, false);
 
     public double DamageTakenFactor(double now, int increasedPct, bool suppressShock) =>
-        Math.Max(0, 1 + ((unaffectedByShock || suppressShock
-            ? 0 : Math.Max(GroundShockPct, Magnitude(Kind.Shock, now))) + increasedPct) / 100);
+        ComputeDamageTakenFactor(Math.Max(GroundShockPct, Magnitude(Kind.Shock, now)), increasedPct, unaffectedByShock || suppressShock);
 
     static string Name(Kind kind) => kind.ToString().ToLowerInvariant();
     // Per Kind: immune_to_*, base_immune_to_*, cannot_be_*, base_cannot_be_*, self_*_duration_-% and avoid_*_%.

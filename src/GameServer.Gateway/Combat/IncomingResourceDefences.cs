@@ -124,14 +124,25 @@ public static class IncomingResourceDefences
     static double FinalOverTimeTakenFactor(Func<uint, int> get, int lessPct) =>
         FinalTakenFactor(get, lessPct) * OverTimeMultipliers.Factor(get);
 
+    public static Func<double, long, int, double, int, double, double, double>? TakenOverTimeEarnedFormula;
+
+    public static double ComputeTakenOverTimeEarned(double damage, long totalInc, int reductionPct,
+        double overTimeFactor, int finalTakenPct, double carry)
+    {
+        double code = Math.Max(0, damage)
+            * Math.Max(0, 1 + totalInc / 100.0)
+            * Math.Max(0, 1 - Math.Clamp(reductionPct, 0, 100) / 100.0)
+            * overTimeFactor
+            * Math.Max(0, 1 + finalTakenPct / 100.0) + carry;
+        return TakenOverTimeEarnedFormula is { } f ? f(damage, totalInc, reductionPct, overTimeFactor, finalTakenPct, carry, code) : code;
+    }
+
     public static int TakenOverTime(double damage, Func<uint, int> get, ref double carry, int lessPct = 0,
         int typedIncreasedPct = 0, int reductionPct = 0, int finalTakenPct = 0)
     {
-        double earned = Math.Max(0, damage)
-            * Math.Max(0, 1 + ((long)get(Stat.BaseDamageTakenPlusPct) + get(Stat.DegenEffectPlusPct) + typedIncreasedPct) / 100.0)
-            * Math.Max(0, 1 - Math.Clamp(reductionPct, 0, 100) / 100.0)
-            * FinalOverTimeTakenFactor(get, lessPct)
-            * Math.Max(0, 1 + finalTakenPct / 100.0) + carry;
+        long totalInc = (long)get(Stat.BaseDamageTakenPlusPct) + get(Stat.DegenEffectPlusPct) + typedIncreasedPct;
+        double earned = ComputeTakenOverTimeEarned(damage, totalInc, reductionPct,
+            FinalOverTimeTakenFactor(get, lessPct), finalTakenPct, carry);
         int whole = (int)Math.Min(int.MaxValue, Math.Floor(earned + 1e-9));
         carry = Math.Max(0, earned - whole);
         return whole;

@@ -272,6 +272,7 @@ public static partial class Game
         }
         OnWave6WarcryLocked(player, power, playerStats, now);
         OnWave7WarcryLocked(player, power, duration, playerStats, now);
+        OnWave8WarcryLocked(player, radius, playerStats, now);
         bool givesSelf = playerStats.GetValueOrDefault(Stat.KeystoneCallToArms) == 0;
         if (row == EnduringCryBuffRow)
         {

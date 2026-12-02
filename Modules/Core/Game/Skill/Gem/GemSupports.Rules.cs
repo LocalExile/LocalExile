@@ -839,6 +839,17 @@ public static partial class Game
         return mult;
     }
 
+    static readonly string[] HallowMagInputs = ["magnitude_pct"];
+    static (int Version, Formula? FirePct) _hallowFormulas = (-1, null);
+
+    public static double ComputeHallowingFlameAddedFirePct(long magnitudePct)
+    {
+        double code = 25 * Math.Max(0, 1 + magnitudePct / 100.0);
+        int v = Quantities.Version;
+        if (_hallowFormulas.Version != v) _hallowFormulas = (v, Quantities.For("hallowing_flame_added_fire_pct", HallowMagInputs, inDoubles: true));
+        return _hallowFormulas.FirePct is { } f ? Quantities.RunDouble(f, code, [magnitudePct]) : code;
+    }
+
     const ushort HallowingFlameBuffRow = 2689;
     sealed record HallowingFlameOwner(Player Owner);
     static readonly RuleTable<SpawnedMonster, HallowingFlameOwner> HallowingFlameOwners = new();
@@ -862,9 +873,10 @@ public static partial class Game
         double seconds = fromSupport ? Math.Max(0, skill!.GetValueOrDefault(Stat.HallowingFlameDurationMs)) / 1000.0 : 4.0;
         if (seconds <= 0) return;
         long magnitude = (skill?.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct) ?? 0L)
-            + (!ReferenceEquals(skill, playerStats) ? playerStats.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct) : 0);
+            + (!ReferenceEquals(skill, playerStats) ? playerStats.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct) : 0)
+            + Wave8HallowingFlameBonusMagnitudePct(player, playerStats);
         m.HallowingFlameUntil = Math.Max(m.HallowingFlameUntil, now + seconds);
-        m.HallowingFlamePct = 25 * Math.Max(0, 1 + magnitude / 100.0);
+        m.HallowingFlamePct = ComputeHallowingFlameAddedFirePct(magnitude);
         HallowingFlameOwners.AddOrUpdate(m, new(player));
         if (m.ObjectId != 0)
             player.Area.Buffs.Set(m.ObjectId, BuffRows.Spec(HallowingFlameBuffRow, 0,
@@ -884,6 +896,8 @@ public static partial class Game
         if (flameFire <= 0) return false;
         rolled = rolled.Add(DamageType.Fire, new(flameFire, flameFire));
         m.HallowingFlameUntil = 0;
+        if (owner is not null)
+            RecordMarshalHallowingFlameConsumed(owner.Owner, StatSourceValues(owner.Owner), now);
         HallowingFlameOwners.Remove(m);
         if (m.ObjectId != 0) attacker.Area.Buffs.Clear(m.ObjectId, HallowingFlameBuffRow, 0);
         return true;

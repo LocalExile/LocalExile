@@ -280,6 +280,14 @@ public static class PetrifiedBlood
         return cap;
     }
 
+    public static Func<uint, int, uint, uint>? RecoveryCeilingLifeFormula;
+
+    public static uint ComputeRecoveryCeilingLife(uint maxLife, int ceilingPct)
+    {
+        uint code = (uint)((long)maxLife * ceilingPct / 100);
+        return RecoveryCeilingLifeFormula is { } f ? f(maxLife, ceilingPct, code) : code;
+    }
+
     public static uint RecoverLife(Player player, uint current, double amount, ref double carry, uint minimum = 0, int ceilingPct = 100)
     {
         uint maximum = player.PlayerUnreservedLife;
@@ -292,7 +300,7 @@ public static class PetrifiedBlood
             }
             if (ceilingPct is > 0 and < 100)
             {
-                uint ceil = (uint)((long)player.PlayerMaxLife * ceilingPct / 100);
+                uint ceil = ComputeRecoveryCeilingLife(player.PlayerMaxLife, ceilingPct);
                 maximum = Math.Min(maximum, current >= ceil ? current : ceil);
             }
         }
