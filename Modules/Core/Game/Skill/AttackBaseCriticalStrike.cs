@@ -55,6 +55,10 @@ public static class AttackBaseCriticalStrike
         return increased;
     }
 
+    public static long UnarmedClawIncrease(Func<uint, long> raw) =>
+        raw(Stat.ModifiersToClawCriticalStrikeChanceAlsoAffectUnarmedMeleeCriticalStrikeChance) != 0
+            ? raw(Stat.ClawCriticalStrikeChancePlusPct) : 0;
+
     public static int IncreasedPct(WeaponProfile weapons, Func<uint, int> raw) =>
         (int)Math.Clamp(IncreasedSum(weapons, name => raw(name)), int.MinValue, int.MaxValue);
 

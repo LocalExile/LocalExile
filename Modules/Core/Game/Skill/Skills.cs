@@ -358,8 +358,8 @@ public static partial class Game
         var effectiveConversion = targetEffects.ApplyConversionGain(conversion ?? new());
         var hit = PlayerHitDamage.Resolve(raw, SupportedAttackDamage.HitModifiers(weapon, Get, accuracy.Rating),
             effectiveConversion, spell: false, melee: melee, projectile: !melee, wieldingBow: weapon.Bow, wieldingWand: weapon.WieldingWand,
-            additionalIncreased: additionalIncreased + targetEffects.HitIncreased + SupportedAttackDamage.WeaponIncrease(weapon, Get),
-            additional: targetEffects.CombineIncreases(WeaponTypeDamage.Of(weapon, Get)));
+            additionalIncreased: additionalIncreased + targetEffects.HitIncreased + SupportedAttackDamage.WeaponIncrease(weapon, Get, melee),
+            additional: targetEffects.CombineIncreases(WeaponTypeDamage.Of(weapon, Get, melee)));
         if (melee) hit = WithVaalWarchiefBuff(hit, Get);
         hit = GameEvents.WithAttackHit(RageStats.ApplyAttack(hit, Get), Get);
         return ApplyRoilingTempest(hit, Get).Scale(HitRollsFor(stats).DamageFactor * targetEffects.GeneralMoreFactor);

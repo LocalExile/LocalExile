@@ -211,11 +211,14 @@ public static partial class Game
         return (int)Math.Clamp(reduction, 0L, 100L);
     }
 
+    static int WeaponReflectedPhysical(IReadOnlyDictionary<uint, int>? weapon) =>
+        weapon?.GetValueOrDefault(Stat.MinimumPhysicalDamageToReflectToSelfOnAttack) ?? 0;
+
     static void ReflectAttackSelfHitLocked(Player player, IReadOnlyDictionary<uint, int> playerStats, double now,
-        IReadOnlyDictionary<uint, int>? skillStats, bool critical)
+        IReadOnlyDictionary<uint, int>? skillStats, bool critical, long weaponReflection)
     {
         if (player.PlayerLife == 0) return;
-        int physical = playerStats.GetValueOrDefault(Stat.MinimumPhysicalDamageToReflectToSelfOnAttack);
+        int physical = ActorScale.Saturate(weaponReflection + playerStats.GetValueOrDefault(Stat.MinimumPhysicalDamageToReflectToSelfOnAttack));
         if (physical <= 0) return;
         int preventPct = PlayerReflectReductionPct(player, DamageType.Physical, playerStats, now, skillStats, critical);
         if (preventPct >= 100) return;

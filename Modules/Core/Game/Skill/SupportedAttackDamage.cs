@@ -40,6 +40,7 @@ public static class SupportedAttackDamage
         Stat.LocalAttacksWithThisWeaponElementalDamagePlusPct, Stat.LocalHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance,
         Stat.MinimumAddedChaosDamageVsEnemiesWith5PlusPoisons, Stat.MaximumAddedChaosDamageVsEnemiesWith5PlusPoisons,
         Stat.GhostCutlassMeleeDamagePlusPctFinalWhileBurning,
+        Stat.MinimumPhysicalDamageToReflectToSelfOnAttack,
         Stat.MinimumAddedFireDamageToHitsVsBlindedEnemies, Stat.MaximumAddedFireDamageToHitsVsBlindedEnemies,
     ];
 
@@ -56,14 +57,15 @@ public static class SupportedAttackDamage
     // The tree's "with <weapon type>" rows for the attacking hand (issue #1102, batch 1), including ModParser's
     // "with Claws" (Claw + Hit, not an ailment increase). WeaponTypeDamage reads the hand's family through
     // WeaponIdentity, so a weapon that counts as all one-hand melee types (Varunastra) takes every family's row.
-    public static int WeaponIncrease(SkillCatalog.Unarmed weapon, Func<uint, int> get) =>
-        WeaponIncrease(weapon, get, skillProjectileSpeed: 0);
+    public static int WeaponIncrease(SkillCatalog.Unarmed weapon, Func<uint, int> get, bool melee = false) =>
+        WeaponIncrease(weapon, get, skillProjectileSpeed: 0, melee: melee);
 
-    internal static int WeaponIncrease(SkillCatalog.Unarmed weapon, Func<uint, int> get, int skillProjectileSpeed)
+    internal static int WeaponIncrease(SkillCatalog.Unarmed weapon, Func<uint, int> get, int skillProjectileSpeed, bool melee)
     {
-        int increased = WeaponTypeDamage.Any(weapon, get);
+        int increased = WeaponTypeDamage.Any(weapon, get, melee);
         if (get(Stat.ClawDamagePlusPctWhileOnLowLife) is int lowLifeClaw and not 0 && get(Stat.OnLowLife) != 0
-            && WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "Claw"))
+            && (WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "Claw")
+                || WeaponTypeDamage.AppliesClawDamage(weapon, get, melee)))
             increased = ActorScale.Saturate((long)increased + lowLifeClaw);
         if (weapon.Bow && get(Stat.ArrowSpeedAdditiveModifiersAlsoApplyToBowDamage) != 0)
             increased = ActorScale.Saturate((long)increased + get(Stat.ProjectileSpeedPlusPct) + skillProjectileSpeed);
@@ -86,7 +88,8 @@ public static class SupportedAttackDamage
             WithWeaponGains(new(), weapon, get), spell: false,
             melee: types.Contains(19), area: types.Contains(7), projectile: types.Contains(2), skillTypes: types,
             wieldingBow: weapon.Bow, wieldingWand: weapon.WieldingWand, retaliation: types.Contains(120),
-            additionalIncreased: WeaponIncrease(weapon, get), additional: WeaponTypeDamage.Of(weapon, get));
+            additionalIncreased: WeaponIncrease(weapon, get, melee: types.Contains(19)),
+            additional: WeaponTypeDamage.Of(weapon, get, melee: types.Contains(19)));
     }
 
     // Fan of Blades' damage is "with" the attacking weapon, unlike its either-hand "while wielding" count.

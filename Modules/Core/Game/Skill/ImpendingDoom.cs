@@ -15,7 +15,7 @@ public static partial class Game
             || hex.Supports.FirstOrDefault(s => SupportHas(s, trigger)) is not { } support) return null;
         string effect = support.Effect.Id == "SupportImpendingDoomRoyale" ? RoyaleDoomBlastEffect : DoomBlastEffect;
         return SupportCompanionSourceLocked(player, hex, support, effect, "HungryLoopSupportedByImpendingDoom") is { } blast
-            ? new(blast.Id, blast.Effect, CaptureGemSourceLifetimeLocked(player, blast)) : null;
+            ? new(blast.Id, blast.Effect, CaptureGemSourceLifetimeLocked(player, blast), player.Id) : null;
     }
 
     static void ReleaseEndedDoomBlastsLocked(Player viewer, SpawnedMonster monster, double now)
@@ -26,10 +26,11 @@ public static partial class Game
         var centre = monster.Walk.Position(now);
         foreach (var hex in ended)
         {
-            var caster = viewer.Id == hex.Caster ? viewer
-                : viewer.Instance.PlayersExcept(viewer.Id).OfType<Player>().FirstOrDefault(p => p.Id == hex.Caster);
+            if (hex.TriggerOnEnd is not { } blast) continue;
+            var caster = viewer.Id == blast.Owner ? viewer
+                : viewer.Instance.PlayersExcept(viewer.Id).OfType<Player>().FirstOrDefault(p => p.Id == blast.Owner);
             if (caster is { Closed: false, LeavingArea: false, Paused: false, PlayerLife: > 0 }
-                && ReferenceEquals(caster.Area, viewer.Area) && hex.TriggerOnEnd is { } blast)
+                && ReferenceEquals(caster.Area, viewer.Area))
                 TriggerDoomBlastLocked(caster, blast, centre, now);
         }
     }
