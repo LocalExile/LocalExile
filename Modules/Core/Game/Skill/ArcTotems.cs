@@ -176,6 +176,8 @@ public static partial class Game
         if (inputs is null) return;
         var damageContext = new SkillDamageContext(SkillHitKind.Spell, caster);
         var hit = damageContext.Hit(SupportedHitFrom(inputs, suppress: false));
+        var ignite = SupportedIgnite(player, skillId, spell: true, caster, capturedInputs: inputs);
+        var poison = SupportedPoison(player, skillId, spell: true, caster, capturedInputs: inputs);
         var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
         var penetration = Penetration.Of(caster, Stats, false, skill.Stats);
         var resistance = HitResistMods(caster, skill.Stats);
@@ -214,11 +216,16 @@ public static partial class Game
             }
             if (mine) LeechPlacedMineHitLocked(player, m, mitigated, spell: true, damage, now, caster, id, takenRules);
             if (!m.Dead && damage > 0)
-                AilmentsOnHitLocked(player, id, m, mitigated, true, crit, 100, caster, skill.Stats, now, AreaRng(player),
-                    sourceEffect: skill.Effect, blind: blind, hitOrigin: from, attackerSize: bodySize,
-                    attackerHasReversedStat: false, playerHit: false,
+            {
+                AilmentsOnHitLocked(player, id, m, mitigated, true, crit, criticalMultiplier, caster, skill.Stats, now, AreaRng(player),
+                    sourceEffect: skill.Effect, sourceSkill: skillId, blind: blind, hitOrigin: from, attackerSize: bodySize,
+                    attackerHasReversedStat: false, playerHit: false, poison: RepeatAilment(poison, more),
                     decay: new(totem ? DecayActor.Totem : mine ? DecayActor.Mine : DecayActor.Trap,
                         totem ? emitter : 0, More: more));
+                if ((crit ? ignite.CriticalMax : ignite.Max) > 0)
+                    foreach (var packet in IgniteOnHitLocked(player, id, m, RepeatAilment(ignite, more), crit, now, playerIgnite: false) ?? [])
+                        session.World(id, packet);
+            }
             WriteSpellProxyHit(session, emitter, sequence, id, m, from, now, mitigated, damage, crit, accepted.Life);
             if (accepted.StageStarts)
             {
