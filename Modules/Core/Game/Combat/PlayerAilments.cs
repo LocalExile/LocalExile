@@ -228,8 +228,8 @@ public static partial class Game
                 damage = player.ElementalAilments.Advance(from, until, Get, Resistance(player, DamageType.Fire),
                     MaxResistance(player, DamageType.Fire), immunities.Contains(DamageType.Fire), GuardDamageOverTime(player, DamageType.Fire),
                     source => DamageTakenFromBlindedPct(player, source, stats)
-                        + DamageTakenFromMonster(player.Area.Monsters.GetValueOrDefault(source), stats), letheFactor,
-                    PaidChannelSuppressesShock(player));
+                        + DamageTakenFromMonster(player.Area.Monsters.GetValueOrDefault(source), stats),
+                    letheFactor * PlayerDamageTaken.ElementalFinalFactor(Get), PaidChannelSuppressesShock(player));
                 if (Get(Stat.BaseCannotBeDamaged) > 0) damage = 0;
                 damage = PlayerTakenOverTime(player, damage, Get, ref player.NonChaosDotTakenCarry,
                     IncomingResourceDefences.LessTakenPct(player.Pools, Get));
@@ -740,6 +740,7 @@ public static partial class Game
                     ? Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0);
                 part = DamageModel.Mitigate(part, res, MaxResistance(player, type));
             }
+            part *= PlayerDamageTaken.TypedFinalFactor(type, Get);
             int whole = PlayerTakenOverTime(player, part, Get, ref player.NonChaosDotTakenCarry, less,
                 typedIncreasedPct: TypedDotIncreasedPct(type, Get, type == DamageType.Chaos && player.InCausticCloud),
                 reductionPct: type == DamageType.Physical ? ChargeEffects.Reduction(Get).Physical : 0,
