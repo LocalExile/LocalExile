@@ -152,6 +152,7 @@ public static partial class Game
             if (OnslaughtOnKill(player, now, monster.TauntedAtDeath))
                 ProjectilesFor(player).EnqueueLater(() => SendKillOnslaught(player));
             GainChaoticMightOnKill(player, now);
+            ArcaneSurgeOnKillLocked(player, now, AreaRng(player));
             if (AdrenalineOnKillLocked(player, now))
                 ProjectilesFor(player).EnqueueLater(() => SendWardBreak(player));
             if (RecoverOnKill(player, monster, tincture: null) is int deathEpoch)
