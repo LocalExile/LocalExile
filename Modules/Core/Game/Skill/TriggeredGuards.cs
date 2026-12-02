@@ -82,6 +82,7 @@ public static partial class Game
         guard.LightningDamage = 0;
         guard.LifeRegenPerMinute = 0;
         bool regular = guard.Effect != VaalMoltenShellEffect;
+        if (regular) guard.VeteranGuardLostAt = now;
         var cooldown = player.SingleUseCooldowns.GetValueOrDefault(GuardCooldownKey);
         bool resume = regular && cooldown is not null && cooldown.UseVersion == guard.CooldownVersion;
         if (resume) cooldown!.Resume(now, cooldown.TotalBaseMilliseconds);
@@ -436,7 +437,14 @@ public static partial class Game
             if (name is var key) stats[key] = stats.GetValueOrDefault(key) + value;
         }
         Add(Stat.AffectedByGuardSkill, 1);
-        Add(Stat.BasePhysicalDamageReductionRating, guard.Armour);
+        if (guard.Effect != VaalMoltenShellEffect && stats.GetValueOrDefault(Stat.KeystoneVeteransAwareness) != 0)
+        {
+            Add(Stat.BaseResistAllElementsPct, 10);
+            Add(Stat.AdditionalMaximumAllElementalResistancesPct, 10);
+            Add(Stat.BaseAdditionalPhysicalDamageReductionPct, 20);
+        }
+        long selfEffect = Math.Max(0L, 100L + stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct));
+        Add(Stat.BasePhysicalDamageReductionRating, ActorScale.Saturate(guard.Armour * selfEffect / 100));
         if (guard.Effect == "QuickGuard") Add(Stat.ImmuneToBleeding, 1);
         if (guard.LightningDamage > 0)
         {
@@ -460,6 +468,10 @@ public static partial class Game
         CurrentTriggeredGuard(player, at) is { Until: > 0 } guard
             ? ((int)(physical * guard.Physical), (int)(other * guard.Elemental), chaos)
             : (physical, other, chaos);
+
+    static bool VeteranGuardRecentlyLost(Player player, double at) =>
+        CurrentTriggeredGuard(player, at) is { } guard
+        && at >= guard.VeteranGuardLostAt && at < guard.VeteranGuardLostAt + RecentEvents.WindowSeconds;
 
     internal static DamageTakenWindow GuardDamageOverTime(Player player, DamageType type) =>
         type != DamageType.Chaos && TriggeredGuards.TryGetValue(player, out var guard) && TriggeredGuardCurrent(player, guard)
