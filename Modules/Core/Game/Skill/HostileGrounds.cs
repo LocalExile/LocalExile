@@ -177,13 +177,30 @@ public static partial class Game
             if (!ReferenceEquals(player.Area, area)) break;
             var holder = holders.TryGetValue(row, out var h) ? h : holders[row] = new object();
             if (ground is null) { await ReleasePlayerDebuff(player, holder); holders.Remove(row); }
-            else await HoldPlayerDebuff(player, holder, row, ground.Owner, ground.Stats);
+            else
+            {
+                if (ground.Stats.GetValueOrDefault(Stat.ActionSpeedMinusPctFromChill) is > 0 and var chill
+                    && !UnaffectedByGround(player).Chilled)
+                {
+                    using var mutation = ProjectileMutation(player);
+                    double now = AreaTime(player);
+                    if (!player.Immune && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Chill, now) < chill)
+                    {
+                        var stats = CharacterPlayerStats(player);
+                        var defences = PlayerElementalDefencesAt(player, now, stats.GetValueOrDefault);
+                        ApplyPlayerAilmentsLocked(player, now, a => a.Inflict(PlayerElementalAilments.Kind.Chill, chill, .15, now,
+                            defences, player.IncomingHitRandom));
+                    }
+                }
+                await HoldPlayerDebuff(player, holder, row, ground.Owner, ground.Stats);
+            }
         }
     }
 
     // A ground's strength: its damage a minute of every type (the grounds of one kind name one type).
     static long Strength(MonsterPlacedObjects.Ground ground) =>
-        ground.Stats.Where(s => GroundDamageStat(s.Key)).Sum(s => (long)s.Value);
+        ground.Stats.Where(s => s.Key == Stat.ActionSpeedMinusPctFromChill
+            || GroundDamageStat(s.Key)).Sum(s => (long)s.Value);
 
     static bool GroundDamageStat(uint stat) => Stats.Name(stat).EndsWith("_damage_taken_per_minute", StringComparison.Ordinal);
 }
