@@ -154,6 +154,12 @@ public static partial class Game
             if (GetIn(stats, Stat.EssenceDisplayElementalDamageTakenWhileNotMovingPlusPct) is int stationaryElemental and not 0
                 && !player.Walk.Moving(now))
                 AddTo(stats, Stat.ElementalDamageTakenPlusPct, stationaryElemental);
+            int kalisaArea = GetIn(stats, Stat.GainAreaOfEffectPlusPctFor2SecondsWhenYouSpend800Mana);
+            if (ReplicaKalisaRemaining(player, kalisaArea) is > 0 and var remainingKalisa)
+            {
+                AddTo(stats, SkillArea.BaseIncreased, kalisaArea);
+                StatsChangeAt(ResourceEffectsTime(player) + remainingKalisa, () => ResourceEffectsTime(player));
+            }
             if (GetIn(stats, Stat.AreaOfEffectPlusPctForYouAndMinionsIfConsumedCorpseRecently) is int corpseArea and not 0
                 && player.RecentEvents.Happened(StatConditions.ConsumedCorpse, now))
                 AddTo(stats, SkillArea.BaseIncreased, corpseArea);

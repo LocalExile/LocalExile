@@ -5144,6 +5144,7 @@ public static partial class Game
         double overexertionMore = 1;
         int hitExertWarcries = 0, exertedCritBonus = 0, baseSourceMultiplier = 0, perChill = 0;
         bool isMeleeSkill = false, isAttackSkill = false, isStrikeSkill = false, isMovementSkill = false;
+        int retaliationRageOnHit = 0;
         bool isLeapSlam = false, ignoresProximityShield = false, removeChillOnHit = false;
         bool hasProfaneGroundChance = false, hasElusiveCrit = false, cachedElusiveActive = false;
         bool sweepCritReady = false, extraCritCached = false;
@@ -5491,6 +5492,9 @@ public static partial class Game
                                 offHand: hand == AttackHand.Off, otherWeapon: offInputs is not null ? bothOff?.LocalSources : null);
                         var skillCatalog = SkillsFor(player);
                         isMeleeSkill = !spell && skillCatalog.IsMelee(gem.Effect);
+                        if (skillCatalog.IsRetaliation(gem.Effect))
+                            retaliationRageOnHit = ActorScale.Saturate((long)playerStats.GetValueOrDefault(global::Stat.RetaliationSkillsGainXRagePerEnemyHit)
+                                + skillStats.GetValueOrDefault(global::Stat.RetaliationSkillsGainXRagePerEnemyHit));
                         isAttackSkill = !spell && skillCatalog.IsAttack(gem.Effect);
                         isStrikeSkill = !spell && skillCatalog.IsStrike(gem.Effect);
                         isMovementSkill = skillCatalog.IsMovement(gem.Effect);
@@ -6058,6 +6062,8 @@ public static partial class Game
                             movement: isMovementSkill));
                         if (fortifiedThisHit) AfterFortificationGainLocked(player, playerStats);
                         stun = stun with { FortificationDamage = fortificationDamage, Fortified = fortifiedThisHit };
+                        if (retaliationRageOnHit > 0 && m.Hostile && !m.Invulnerable)
+                            GainRageLocked(player, retaliationRageOnHit, playerStats);
                         if (!rageGranted) rageGranted = RageOnHitWithWeaponLocked(player, attack: !spell,
                             melee: isMeleeSkill, critical, sweepWeaponClass,
                             skillStats, playerStats: playerStats, secondWeaponClass: secondSweepWeaponClass, target: m);
