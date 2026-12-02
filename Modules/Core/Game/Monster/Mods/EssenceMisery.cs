@@ -180,7 +180,7 @@ public static partial class MapEssences
             {
                 // Each player's own effects object is the degeneration source's key, so one source ending never cancels
                 // another's degen.
-                conn.Degens[effects] = dps;
+                conn.Degens.Set(effects, DamageType.Chaos, dps);
                 effects.MiseryShare = dps;
             }
             changed = count != effects.MiserySentCount;

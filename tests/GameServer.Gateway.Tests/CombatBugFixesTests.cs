@@ -71,6 +71,13 @@ public sealed class CombatBugFixesTests
             sources = Game.PlayerDebuffStats(player, []);
             Assert.Equal(35, sources.GetValueOrDefault(Stat.PhysicalDamageTakenPlusPct));
 
+            var currentCurses = Game.ActivePlayerDebuffs(player, Game.AreaTime(player));
+            var strongest = Assert.Single(currentCurses, d => d.Row == vulnerabilityRow);
+            Assert.Equal(202u, strongest.Caster);
+            var atExpiry = Game.ActivePlayerDebuffs(player, strongest.Until);
+            Assert.Equal(201u, Assert.Single(atExpiry, d => d.Row == vulnerabilityRow).Caster);
+            Assert.Equal(103u, Assert.Single(atExpiry, d => d.Row == temporalChainsRow).Caster);
+
             // Releasing the held Vulnerability leaves the timed +35% intact; holding a stronger one replaces it.
             await Game.ReleasePlayerDebuff(player, heldVuln);
             sources = Game.PlayerDebuffStats(player, []);
