@@ -967,6 +967,9 @@ public static partial class Game
         if (TryPoisonOnHitLocked(player, m, mitigated, spell, critical, playerStats, skill, effectivePoison, now, random,
                 poisonSkill, out double poisonDps, out double poisonSeconds, playerAilmentOwned, cursedBeforeHit: preCursed))
         {
+            if (player.Reservations.Secondary && playerAilmentOwned && sourceEffect >= 0
+                && SkillsFor(player).EffectId(sourceEffect) == "HeraldOfThunder")
+                ReservationPoisonLocked(player, now, thunderPoison: true);
             player.Area.ActivePoisonMonsters.Add(targetId);
             if (owned) AlchemistGroundOnAilmentLocked(player, m, DamageType.Chaos, now);
             if (m.Poisons.Stacks(now) > poisonStacksBefore || m.Poisons.Until > poisonUntilBefore)
