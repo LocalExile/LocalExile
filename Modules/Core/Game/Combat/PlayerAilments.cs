@@ -187,6 +187,19 @@ public static partial class Game
             MapEssences.ClearEffects(player);
             return 0;
         }
+        if (HeartstopperPhaseAt(player, from) is { } phase)
+        {
+            double boundary = from + phase.RemainingSeconds;
+            if (from < boundary && boundary < until)
+            {
+                int first = AdvancePlayerAilmentsLocked(player, from, boundary, stats);
+                return player.PlayerLife == 0 ? first
+                    : ActorScale.Saturate((long)first + AdvancePlayerAilmentsLocked(player, boundary, until, stats));
+            }
+            int phaseDot = phase.HitPhase ? 0 : phase.DotPct;
+            if (phaseDot != stats.GetValueOrDefault(Stat.TricksterDamageOverTimeTakenPlusPctFinal))
+                stats = new Dictionary<uint, int>(stats) { [Stat.TricksterDamageOverTimeTakenPlusPctFinal] = phaseDot };
+        }
         double previousAction = player.ElementalAilments.ActionFactor(from);
         int Get(uint key) => stats.GetValueOrDefault(key);
         // Lethe Shade: "Take 50% less Damage over Time if you've started taking Damage over Time in the past second".

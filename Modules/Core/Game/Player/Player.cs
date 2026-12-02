@@ -1463,6 +1463,7 @@ public static partial class Game
                     // A failed transfer can resume this connection. Do not catch up old cached rates through loading.
                     // These sessions accrue independently of 'last'; settle and discard their loading-time recovery.
                     DiscardLoadingRecovery(player, now);
+                    player.ElusiveLowLifeReached = false;
                     periodicRegenStart = periodicShieldRegenStart = periodicCleanseStart = masteryRecoveryStart = null;
                     last = now;
                     rates.Stale = true;
@@ -1789,6 +1790,7 @@ public static partial class Game
                     if (survived) CheckTinctureResourceDeactivationLocked(player, now, recoveryStats, ref deactivatedTinctures);
                     // The once-per-transition Loyalty triggers: Energy Shield Recharge started, Low Life reached.
                     LoyaltyResourceStateLocked(player, recoveryStats, now);
+                    if (survived) GrantLowLifeElusiveLocked(player);
                     if (!survived)
                     {
                         DeactivateAllTincturesOnDeathLocked(player, now, recoveryStats, ref deactivatedTinctures);

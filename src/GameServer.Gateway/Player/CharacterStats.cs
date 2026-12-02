@@ -280,13 +280,15 @@ public static class CharacterStats
         uint mana = b.ManaPerFourStrength == 0
             ? (uint)Math.Clamp(decimal.Floor(flatMana * (100m + manaPct) / 100m), 0m, int.MaxValue)
             : StrengthMana.Maximum(flatMana, str, b.ManaPerFourStrength, manaPct);
+        int armourPct = ActorScale.Saturate((long)b.ArmourPct + (b.ArmourStrengthDivisor > 0 ? str / b.ArmourStrengthDivisor : 0));
         int? convertedManaArmour = null;
         if (b.MentalConditioning && !b.NoMana)
         {
             long rawFlatManaTwice = (long)Math.Clamp(2m * (c.BaseMaxMana + 6L * level + b.Mana
                 + LifeManaPoolSources.AdditionalMana(level, intel, b) + StrengthMana.Flat(str, b.ManaPerFourStrength))
                 + (b.NoManaFromIntelligence || b.NoIntelligenceBonuses ? 0 : intel), long.MinValue, long.MaxValue);
-            var (convertedMana, convertedArmour) = PowerOfPurpose.Pools(rawFlatManaTwice, b with { ManaPct = manaPct }, intel);
+            var (convertedMana, convertedArmour) = PowerOfPurpose.Pools(rawFlatManaTwice,
+                b with { ManaPct = manaPct, ArmourPct = armourPct }, intel);
             mana = convertedMana;
             convertedManaArmour = convertedArmour;
         }
@@ -302,7 +304,6 @@ public static class CharacterStats
         // character's 15 base and gains 1% per 5 dexterity; armour has no base outside items and passives. The
         // overcapped cold resistance's increase is one of the evasion increases (it applies before the conversion, so
         // Iron Reflexes' converted evasion keeps it, as PoB's converted branch reads the same Evasion INC bucket).
-        int armourPct = ActorScale.Saturate((long)b.ArmourPct + (b.ArmourStrengthDivisor > 0 ? str / b.ArmourStrengthDivisor : 0));
         // Native slot calculations add slot-specific increases to the applicable global bucket. Sum fractional
         // contributions before rounding the final rating (AR 0x142739a97, EV 0x14273114b, ES 0x142533297).
         // A further slot (the helmet, or the gloves and boots) has its own increase in the same way.
