@@ -122,9 +122,9 @@ Effective quality is the saved Quality byte plus `local_item_quality_+`.
 `local_quality_does_not_increase_defences` suppresses this multiplier; maximum-quality modifiers do not add quality.
 The Harvest quality enchantments that do so (and `local_quality_does_not_increase_physical_damage` on weapons) grant
 their `local_*_per_N%_quality` stat instead, in whole steps of effective quality, rounded down; quality above 20%
-counts (local rule: unpublished). Weapon ones (attack speed, critical strike chance, accuracy, range, elemental damage)
-stay local to the weapon; Area of Effect, attributes, life, mana and resistances go to the character
-(`QualityReplacement`, through `IGameLogic.ItemDerivedValues`). `local_accuracy_rating_+%` has no consumer yet.
+counts (local rule: unpublished). The client's wording decides where each goes: the weapon "has" attack speed, critical
+strike chance and range (local to it); it "Grants" accuracy, elemental damage and Area of Effect, and body armour
+attributes, life, mana and resistances, to the character (`QualityReplacement`, through `IGameLogic.ItemDerivedValues`).
 Global item/passive/aura modifiers and Iron Reflexes continue through the shared character-pool calculation afterward.
 Equipment changes and quality currency on worn items refresh those pools and send the resulting panel stats.
 ES uses that same final half-up rounding instead of truncating between local increases and quality.

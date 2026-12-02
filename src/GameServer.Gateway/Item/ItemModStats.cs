@@ -162,8 +162,8 @@ public static class ItemModStats
                     }
             }
         if (game?.ItemDerivedValues(item, mods) is { } derived)
-            foreach (var value in derived)
-                if (value.Local == local) yield return (value.Id, value.Value);
+            for (int i = 0; i < derived.Length; i++)
+                if (derived[i].Local == local) yield return (derived[i].Id, derived[i].Value);
     }
 
     /// <summary>The item's own increased-effect stats, summed raw: explicit (every explicit modifier), prefix,

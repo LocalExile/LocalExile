@@ -61,7 +61,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   tripled implicits of The Grey Spire and String of Servitude (live check pending).
   Current native tooltip comparison is pending ([13 §2c](../docs/protocol/13-items.md)).
 - Harvest quality enchantments grant their per-quality effect (attack speed, critical strike chance, range, elemental
-  damage, Area of Effect, attributes, life, mana, resistances; local accuracy has no consumer yet; live check pending).
+  damage, accuracy, Area of Effect, attributes, life, mana, resistances; live check pending).
 - Optional backpack mods can enable the native 20 slots; pickup stacks span both carried grids and quest rewards can enter the enabled backpack. Stored items remain removable after disabling the mod.
 
 - Character-build imports validate native items, trees, tattoo targets and limits, preserving secondary ascendancy and module-owned progress. Runtime golem sessions are cleared.
