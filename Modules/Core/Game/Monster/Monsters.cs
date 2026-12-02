@@ -3636,7 +3636,8 @@ public static partial class Game
             if (type == DamageType.Physical)
                 value = WardBreakEffects.RangedPhysical(value, attackHit && (projectile || a.Projectile is not null), StatOf);
             int extraTakenPct = sourceTakenPct + (DamageTypes.IsElemental(type) ? pantheonElemTakenPct : 0);
-            double unblockedRaw = value * PlayerAilmentDamageTakenFactor(player, now,
+            double prideFactor = type == DamageType.Physical && value > 0 ? MonsterPrideTakenFactorLocked(player, here, now) : 1;
+            double unblockedRaw = value * prideFactor * PlayerAilmentDamageTakenFactor(player, now,
                     extraTakenPct + PlayerDamageTaken.IncreasedPct(type, melee: !a.Ranged && attackHit, StatOf, spell: spellHit, projectile: projectile))
                 * reservationFactor * ReservationTypedHitTakenFactor(player, type, now, StatOf) * windDancer * opportunisticFactor
                 * spellTakenFinal * (halfAreaDamage ? 0.5 : 1.0);

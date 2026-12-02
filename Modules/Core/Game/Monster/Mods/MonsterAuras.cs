@@ -81,6 +81,8 @@ public static partial class Game
         public readonly object TotemSlowHolder = new();
         public double SiphonDps;
         public double SiphonManaCarry;
+        public GameArea? PrideArea;
+        public Dictionary<SpawnedMonster, (uint Id, double Entered, double Seen)>? PrideSources;
     }
 
     static readonly RuleTable<SpawnedMonster, MonsterAuraState> MonsterAuraStates = new();
@@ -128,6 +130,10 @@ public static partial class Game
             4872 => MonsterAuraFlags.HatredBanner,
             _ => MonsterAuraFlags.None,
         };
+        if (m.Effects[Stat.PhysicalDamageAuraNearbyEnemiesPhysicalDamageTakenPlusPct] > 0)
+            flags |= MonsterAuraFlags.Pride;
+        if (m.Variety?.Row == TemporalChainsTotemVariety)
+            flags |= MonsterAuraFlags.TemporalChains;
         if (m.Effects[Stat.CannotBeDamagedByThingsOutsideRadius] > 0
             && !m.TemporaryStats.ContainsKey(EncounterProximityShieldKey))
             flags |= MonsterAuraFlags.Temporal;
@@ -359,6 +365,8 @@ public static partial class Game
             }
             uint hinderCaster = 0, temporalCaster = 0, slowTotem = 0;
             SpawnedMonster? siphonSource = null;
+            PlayerMonsterAuraExposures.TryGetValue(player, out var exp);
+            if (exp is not null && !ReferenceEquals(exp.PrideArea, area)) exp.PrideSources?.Clear();
             if (carriers is not null)
             {
                 var pat = player.Walk.Position(now);
@@ -378,12 +386,23 @@ public static partial class Game
                     if (siphonSource is null && (carrier.Flags & MonsterAuraFlags.ManaSiphon) != 0
                         && d2 >= ManaSiphonInnerRadius * ManaSiphonInnerRadius && d2 <= ManaSiphonOuterRadius * ManaSiphonOuterRadius)
                         siphonSource = carrier.Monster;
+                    if ((carrier.Flags & MonsterAuraFlags.Pride) != 0 && InMonsterPrideRange(d2))
+                    {
+                        exp ??= PlayerMonsterAuraExposures.GetValue(player, _ => new PlayerAuraExposure());
+                        exp.PrideArea = area;
+                        var sources = exp.PrideSources ??= [];
+                        double entered = sources.TryGetValue(carrier.Monster, out var contact) ? contact.Entered : now;
+                        sources[carrier.Monster] = (carrier.Id, entered, now);
+                    }
                 }
             }
-            if (hinderCaster == 0 && temporalCaster == 0 && slowTotem == 0 && siphonSource is null
-                && !PlayerMonsterAuraExposures.TryGetValue(player, out _))
+            if (exp?.PrideSources is { Count: > 0 } prideSources)
+                foreach (var (source, contact) in prideSources)
+                    if (contact.Seen != now) prideSources.Remove(source);
+            if (hinderCaster == 0 && temporalCaster == 0 && slowTotem == 0 && temporalChainsCaster == 0
+                && smotheredCaster == 0 && siphonSource is null && exp is null)
                 continue;
-            var exp = PlayerMonsterAuraExposures.GetValue(player, _ => new PlayerAuraExposure());
+            exp ??= PlayerMonsterAuraExposures.GetValue(player, _ => new PlayerAuraExposure());
             if (FlaskMovementImmune(player, HinderedBuffRow, AreaTime(player))) hinderCaster = 0;
             if (hinderCaster != 0 && !exp.Hindered)
             {
@@ -666,6 +685,8 @@ public static partial class Game
     static void QueueClearPlayerMonsterAuras(Player player)
     {
         if (!PlayerMonsterAuraExposures.TryGetValue(player, out var exp)) return;
+        exp.PrideSources?.Clear();
+        exp.PrideArea = null;
         if (exp.Hindered) { exp.Hindered = false; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.HinderHolder)); }
         if (exp.Temporal) { exp.Temporal = false; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.TemporalHolder)); }
         if (exp.TotemSlowed) { exp.TotemSlowed = false; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.TotemSlowHolder)); }
@@ -678,6 +699,8 @@ public static partial class Game
     public static async Task ClearPlayerMonsterAurasAsync(Player player)
     {
         if (!PlayerMonsterAuraExposures.TryGetValue(player, out var exp)) return;
+        exp.PrideSources?.Clear();
+        exp.PrideArea = null;
         bool releaseHinder = exp.Hindered;
         bool releaseTemporal = exp.Temporal;
         bool releaseTotemSlow = exp.TotemSlowed;
