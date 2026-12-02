@@ -209,7 +209,8 @@ public static partial class Game
         }
         double radius = MinionFireRadius(minion, 22);
         double basis = monster.MaxLife * (percent / 100d);
-        double raw = MinionFireDamage(minion, basis, damageOverTime: false);
+        double raw = MinionFireDamage(minion, basis, damageOverTime: false)
+            * DoedreSewers.MinionDamageFactor(player);
         var damagePacket = DamagePacket.Of(DamageType.Fire, raw, raw);
         var ignite = raw > 0 ? MinionInstabilityIgnite(minion, basis) : MonsterIgnites.Settings.None;
         int cannotPenetrate = monster.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances];
