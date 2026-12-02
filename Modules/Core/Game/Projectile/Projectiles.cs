@@ -1332,6 +1332,9 @@ public static partial class Game
             int chaosDamage = MonsterHitChaosDamage(target, mitigated, shot.Spell, at, damage, takenRules);
             bool immune = target.Invulnerable;
             DamagePacket? taken = null;
+            double totemPhysicalLeech = shot.FromTotem && !immune && directDamage > 0
+                && shot.SkillStats.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0
+                ? TotemPhysicalAttackLeechRate(target, mitigated, !shot.Spell, at, takenRules, player) : 0;
             if (shot.FromMine)
                 LeechPlacedMineHitLocked(Player, target, mitigated, shot.Spell, damage, at, player, contact.Target.Id, takenRules);
             else if (!shot.FromTrapOrMine)
@@ -1360,11 +1363,7 @@ public static partial class Game
                 bypassesShell: shot.BypassesSomaticShell, ownHit: ownHit && !immune, critical: critical);
             if (hit is null) return ProjectileHitResult.Miss;
             ApplyFlameWallBurn(contact, target, Player.Area);
-            if (shot.FromTotem && !immune)
-            {
-                LeechFromTotemHitLocked(Player, target, directDamage, at, player);
-                LeechPhysicalAttackFromTotemHitLocked(Player, target, !shot.Spell, mitigated, directDamage, at, player);
-            }
+            if (shot.FromTotem && !immune) LeechFromTotemHitLocked(Player, target, directDamage, at, player, totemPhysicalLeech);
             if (!immune) steel?.Targets.Add(contact.Target);
             if (canGainResonance && !immune && (hit.Value.Life < lifeBefore || MonsterEnergyShieldOf(target).Current < shieldBefore))
                 RecordResonanceHitLocked(Player, target, shot.SkillStats, rolled, at);

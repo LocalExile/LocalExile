@@ -231,10 +231,21 @@ public static partial class Game
         LeechFromOwnedDamageLocked(player, target, damage * (rate / 100d), now);
     }
 
-    static void LeechFromTotemHitLocked(Player player, SpawnedMonster target, int damage, double now,
-        IReadOnlyDictionary<uint, int> ownerStats)
+    // Capture the damage-type split before applying the hit, which may change the monster's phase or debuffs.
+    static double TotemPhysicalAttackLeechRate(SpawnedMonster target, DamagePacket mitigated, bool attack,
+        double now, HitTakenRules rules, IReadOnlyDictionary<uint, int> ownerStats)
     {
-        int rate = ownerStats.GetValueOrDefault(Stat.TotemDamageLeechedAsLifeToYouPermyriad);
+        if (!attack || mitigated[DamageType.Physical].Min <= 0
+            || ownerStats.GetValueOrDefault(Stat.TotemPhysicalAttackDamageLeechedAsLifeToYouPermyriad) is not (> 0 and var rate))
+            return 0;
+        var taken = MonsterTakenComponents(target, mitigated, spell: false, now, rules);
+        return taken.MinTotal > 0 ? rate * Math.Clamp(taken[DamageType.Physical].Min / taken.MinTotal, 0, 1) : 0;
+    }
+
+    static void LeechFromTotemHitLocked(Player player, SpawnedMonster target, int damage, double now,
+        IReadOnlyDictionary<uint, int> ownerStats, double physicalAttackLeechRate = 0)
+    {
+        double rate = ownerStats.GetValueOrDefault(Stat.TotemDamageLeechedAsLifeToYouPermyriad) + physicalAttackLeechRate;
         if (rate <= 0 || damage <= 0 || !target.Hostile || target.Invulnerable || player.PlayerLife == 0
             || target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0 || target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0)
             return;
