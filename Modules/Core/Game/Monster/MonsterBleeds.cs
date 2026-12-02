@@ -137,24 +137,36 @@ public static partial class Game
     // cannot_gain_bleeding stop it. First the hit aggravates the bleeds already on the target, whether or not it bleeds
     // or deals physical damage (wiki Bleeding, Aggravate): they deal damage as though it moved for the rest of their
     // durations.
-    static bool CanAggravateBleed(MonsterIgnites.Settings settings) => settings.Aggravate > 0 || settings.CriticalAggravate > 0;
+    static int BleedAggravationFromCurse(SpawnedMonster target, double now) =>
+        ProjectileCurseStat(target, Stat.EnemyAggravateBleedingOnAttackHitChancePctAgainstSelf, now);
+
+    static bool CanAggravateBleed(MonsterIgnites.Settings settings, SpawnedMonster target, double now, bool attackHit = true) =>
+        settings.Aggravate > 0 || settings.CriticalAggravate > 0 || attackHit && BleedAggravationFromCurse(target, now) > 0;
 
     public static List<byte[]>? BleedOnHitLocked(Player player, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect = false, bool physicalHit = true) =>
         BleedOnHitLocked(player, id, target, settings, critical, now, reflect, playerOwned: true, physicalHit: physicalHit);
 
+    internal static List<byte[]>? BleedOnHitLocked(Player player, uint id, SpawnedMonster target,
+        MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool physicalHit, bool attackHit) =>
+        BleedOnHitLocked(player, id, target, settings, critical, now, reflect, playerOwned: true,
+            physicalHit: physicalHit, attackHit: attackHit);
+
     static List<byte[]>? BleedOnHitLocked(Player player, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
-        bool? cursedBeforeHit = null, bool physicalHit = true)
+        bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false)
     {
         if (target.Invulnerable || LabyrinthTrials.BleedingBuffRow is not ushort row) return null;
         // Elemental Overload: the ailment is not from a critical strike, so it rolls the hit's chance and aggravate.
         if (settings.NeverFromCrit) critical = false;
         SettleBleeding(target, now);
-        if (target.Bleeds.Burning
-            && RandomRolls.Chance(critical ? settings.CriticalAggravate : settings.Aggravate, 100, player.IgniteRandom))
-            target.Bleeds.Aggravate();
+        if (target.Bleeds.Burning)
+        {
+            int aggravate = ActorScale.Saturate((long)(critical ? settings.CriticalAggravate : settings.Aggravate)
+                + (attackHit ? BleedAggravationFromCurse(target, now) : 0));
+            if (RandomRolls.Chance(aggravate, 100, player.IgniteRandom)) target.Bleeds.Aggravate();
+        }
         if (!physicalHit || settings.Seconds <= 0 || settings.OnlyFromCrit && !critical
             || (critical ? settings.CriticalMax : settings.Max) <= 0) return null;
         long extraChance = 0;
@@ -235,9 +247,9 @@ public static partial class Game
     static void BleedOnHitLocked(ProjectileSession session, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
-        bool? cursedBeforeHit = null, bool physicalHit = true) =>
+        bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false) =>
         QueueDotBuff(session, BleedOnHitLocked(session.Player, id, target, settings, critical, now, reflect, playerOwned,
-            playerStats, skillStats, cursedBeforeHit, physicalHit),
+            playerStats, skillStats, cursedBeforeHit, physicalHit, attackHit),
             BleedingLog(id, target, critical, now));
 
     /// <summary>A bleeding monster's mitigation: its physical damage over time taken (resistance, damage taken, Pride;

@@ -953,10 +953,10 @@ public static partial class Game
                         cursedBeforeHit: preCursed) is { } packets)
                     (ignited, igniteLog) = (packets, IgnitedLog(targetId, m, critical, at));
                 bool physicalBleedHit = ownRolled[DamageType.Physical].Max > 0;
-                if (life > 0 && (physicalBleedHit || CanAggravateBleed(prehit.Bleed))
+                if (life > 0 && (physicalBleedHit || CanAggravateBleed(prehit.Bleed, m, at))
                     && BleedOnHitLocked(player, targetId, m, prehit.Bleed, critical, at,
                         BleedReflected(playerStats), playerOwned: true, playerStats: playerStats, skillStats: ownPenetration,
-                        cursedBeforeHit: preCursed, physicalHit: physicalBleedHit) is { } cut)
+                        cursedBeforeHit: preCursed, physicalHit: physicalBleedHit, attackHit: true) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(targetId, m, critical, at));
                 TriggerElementalRelicLocked(player, m, hit: damage > 0, killed: life == 0);
                 if (!isSplash)
@@ -5927,10 +5927,11 @@ public static partial class Game
                                     igniteDps * flameSurgeNewIgnite / 100d, skillStats, playerStats);
                         }
                         bool physicalBleedHit = rolled[DamageType.Physical].Max > 0;
-                        if (m.Life > 0 && !spell && (physicalBleedHit || CanAggravateBleed(profile.Bleed))
+                        if (m.Life > 0 && !spell && (physicalBleedHit || CanAggravateBleed(profile.Bleed, m, at))
                             && BleedOnHitLocked(player, id, m, profile.Bleed, critical, at,
                                 BleedReflected(playerStats), playerOwned: ownerContact, playerStats: playerStats,
-                                skillStats: skillStats, cursedBeforeHit: preCursed, physicalHit: physicalBleedHit) is { } cut)
+                                skillStats: skillStats, cursedBeforeHit: preCursed, physicalHit: physicalBleedHit,
+                                attackHit: true) is { } cut)
                             (bled, bleedLog) = (cut, BleedingLog(id, m, critical, at));
                         if (hex is not null)
                         {

@@ -1667,10 +1667,12 @@ public static partial class Game
                 foreach (var packet in IgniteOnHitLocked(player, id, m, ignite, critical, now, playerIgnite: false) ?? [])
                     player.Minions.OutputQueue.Add(new(packet, "trap/mine ignite", id, m));
             }
-            if (!m.Dead && !spell && rolled[DamageType.Physical].Max > 0)
+            bool physicalBleedHit = rolled[DamageType.Physical].Max > 0;
+            if (!m.Dead && !spell && (physicalBleedHit || CanAggravateBleed(profile.Bleed, m, now)))
             {
                 var bleed = RepeatAilment(profile.Bleed, targetAilmentMore);
-                foreach (var packet in BleedOnHitLocked(player, id, m, bleed, critical, now, reflect: false, playerOwned: false) ?? [])
+                foreach (var packet in BleedOnHitLocked(player, id, m, bleed, critical, now, reflect: false,
+                    playerOwned: false, physicalHit: physicalBleedHit, attackHit: true) ?? [])
                     player.Minions.OutputQueue.Add(new(packet, "trap/mine bleed", id, m));
             }
             if (hex is not null)

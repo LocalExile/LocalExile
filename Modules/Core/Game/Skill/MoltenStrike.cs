@@ -531,7 +531,10 @@ public static partial class Game
                     : ignite;
                 if (m.Life > 0 && hitIgnite.CanIgnite(rolled) && IgniteOnHitLocked(player, id, m, hitIgnite, critical, now) is { } ignitePackets)
                     (ignited, igniteLog) = (ignitePackets, IgnitedLog(id, m, critical, now));
-                if (m.Life > 0 && rolled[DamageType.Physical].Max > 0 && BleedOnHitLocked(player, id, m, bleed, critical, now) is { } cut)
+                bool physicalBleedHit = rolled[DamageType.Physical].Max > 0;
+                if (m.Life > 0 && (physicalBleedHit || CanAggravateBleed(bleed, m, now))
+                    && BleedOnHitLocked(player, id, m, bleed, critical, now, reflect: false,
+                        physicalHit: physicalBleedHit, attackHit: true) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(id, m, critical, now));
                 if (hit.StageStarts)
                 {
