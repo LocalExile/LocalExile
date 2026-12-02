@@ -1127,7 +1127,7 @@ public static partial class Game
                 aim = PlacedProjectileAim(placed.At, ownerAt, [enemy.Walk.Position(now)], AreaRng(player));
             else
                 aim = PlacedProjectileAim(placed.At, ownerAt, player.Area.MonstersNear(placed.At, 60)
-                    .Where(m => m.Value is { Hostile: true, Dead: false, Life: > 0 }).Select(m => m.Value.Walk.Position(now)), AreaRng(player));
+                    .Where(m => ArcProxyTarget(player, m.Key, m.Value)).Select(m => m.Value.Walk.Position(now)), AreaRng(player));
         }
         else if (rainSkill)
         {
