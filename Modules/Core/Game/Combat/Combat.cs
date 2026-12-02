@@ -5143,7 +5143,7 @@ public static partial class Game
         long criticalDoubleDamage = 0, vsBleedingCritIncrease = 0, vsFullLifeCritIncrease = 0;
         double overexertionMore = 1;
         int hitExertWarcries = 0, exertedCritBonus = 0, baseSourceMultiplier = 0, perChill = 0;
-        bool isMeleeSkill = false, isAttackSkill = false, isStrikeSkill = false, isMovementSkill = false;
+        bool isMeleeSkill = false, isAttackSkill = false, isStrikeSkill = false, isMovementSkill = false, isRetaliationSkill = false;
         int retaliationRageOnHit = 0;
         bool isLeapSlam = false, ignoresProximityShield = false, removeChillOnHit = false;
         bool hasProfaneGroundChance = false, hasElusiveCrit = false, cachedElusiveActive = false;
@@ -5492,7 +5492,8 @@ public static partial class Game
                                 offHand: hand == AttackHand.Off, otherWeapon: offInputs is not null ? bothOff?.LocalSources : null);
                         var skillCatalog = SkillsFor(player);
                         isMeleeSkill = !spell && skillCatalog.IsMelee(gem.Effect);
-                        if (skillCatalog.IsRetaliation(gem.Effect))
+                        isRetaliationSkill = skillCatalog.IsRetaliation(gem.Effect);
+                        if (isRetaliationSkill)
                             retaliationRageOnHit = ActorScale.Saturate((long)playerStats.GetValueOrDefault(global::Stat.RetaliationSkillsGainXRagePerEnemyHit)
                                 + skillStats.GetValueOrDefault(global::Stat.RetaliationSkillsGainXRagePerEnemyHit));
                         isAttackSkill = !spell && skillCatalog.IsAttack(gem.Effect);
@@ -6059,7 +6060,7 @@ public static partial class Game
                             VaalCleaveOnKillLocked(player, m, skillStats, playerStats);
                         bool fortifiedThisHit = !fortificationGranted && (fortificationGranted = FortificationOnHitLocked(player, m,
                             fortificationDamage, isMeleeSkill, playerStats, fortifySkill,
-                            movement: isMovementSkill));
+                            movement: isMovementSkill, retaliation: isRetaliationSkill));
                         if (fortifiedThisHit) AfterFortificationGainLocked(player, playerStats);
                         stun = stun with { FortificationDamage = fortificationDamage, Fortified = fortifiedThisHit };
                         if (retaliationRageOnHit > 0 && m.Hostile && !m.Invulnerable)

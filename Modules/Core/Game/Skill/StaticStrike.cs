@@ -194,8 +194,11 @@ static partial class Game
         var source = SupportedSkill(player, state.SkillId);
         var from = player.Walk.Position(now);
         // Client StaticStrikeNew (3.29.3c FUN_141b16ad0) uses 25 cells (0x19 = 2.5 m) scaled by AoE.
-        int radius = SkillRadius(player, 25, source.Stats, spell: false, source.Effect);
-        int chainRadius = Math.Max(1, (int)Math.Round(radius * (100.0 + source.Stats.GetValueOrDefault(Stat.ChainingRangePlusPct)) / 100.0));
+        var playerStats = CharacterPlayerStats(player);
+        int radius = SkillRadius(player, 25, source.Stats, spell: false, source.Effect, playerStats);
+        int chainRangeIncrease = ActorScale.Add(Stat.ChainingRangePlusPct,
+            playerStats.GetValueOrDefault(Stat.ChainingRangePlusPct), source.Stats.GetValueOrDefault(Stat.ChainingRangePlusPct));
+        int chainRadius = Math.Max(1, (int)Math.Round(radius * (100.0 + chainRangeIncrease) / 100.0));
         int count = Math.Max(1, source.Stats.GetValueOrDefault(Stat.StaticStrikeNumberOfBeamTargets)
             + source.Stats.GetValueOrDefault(Stat.StaticStrikeAdditionalNumberOfBeamTargets));
         int chains = Math.Max(0, source.Stats.GetValueOrDefault(Stat.NumberOfChains));
