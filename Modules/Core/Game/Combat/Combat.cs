@@ -811,6 +811,7 @@ public static partial class Game
                 var hitRolls = HitRollsFor(playerStats);
                 var damageRoll = WithExertedAttackRollModifiers(hitRolls.WithoutDamageScaling(), cryExerted,
                     defaultTotalWarcries, playerStats, ownPenetration).ForWeapon(weapon.LocalSources).Against(m, contactAt);
+                damageRoll = WithAilmentDoubleDamage(damageRoll, player.Id, m, contactAt, playerStats);
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, ownPenetration);
                 var ownRolled = GameEvents.WithOutgoingDamage(player, playerStats, m,
                     damageRoll.RollBeforeCritical(hit, AreaRng(player), criticalDoubleDamage));
@@ -5635,6 +5636,18 @@ public static partial class Game
                     if (SkillsFor(player).EffectId(gem.Effect) == "HeavyStrike")
                         damageRoll = damageRoll with { DoubleDamageChance = ActorScale.Saturate((long)damageRoll.DoubleDamageChance
                             + playerStats.GetValueOrDefault(global::Stat.HeavyStrikeChanceToDealDoubleDamagePct)) };
+                    damageRoll = WithAilmentDoubleDamage(damageRoll, player.Id, m, hitAt, playerStats);
+                    if (!spell && ownerContact && SkillsFor(player).IsMelee(gem.Effect))
+                    {
+                        double bleedMore = 1;
+                        int fullLifeMore = skillStats.GetValueOrDefault(global::Stat.SupportDamageWhileOnFullLifePlusPctFinal);
+                        if (fullLifeMore != 0 && AttackSupportOnFullLife(player))
+                            bleedMore *= Math.Max(0, 1 + fullLifeMore / 100d);
+                        int chilledMore = skillStats.GetValueOrDefault(global::Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal);
+                        if (chilledMore != 0 && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, ProjectileWorldTime(player)) > 0)
+                            bleedMore *= Math.Max(0, 1 + chilledMore / 100d);
+                        if (bleedMore != 1) profile = profile with { Bleed = RepeatAilment(profile.Bleed, bleedMore) };
+                    }
                     var rolled = WithConditionalSupportDamageLocked(player, skillStats, !spell, m,
                         GameEvents.WithOutgoingDamage(player, playerStats, m,
                             damageRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage)),

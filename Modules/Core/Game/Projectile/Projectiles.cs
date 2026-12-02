@@ -1279,6 +1279,7 @@ public static partial class Game
                     elementalSkill: IsElementalSkill(Player, shot.Effect),
                     effectId: shotEffectId), shot.IntimidatingCryExerted,
                 shotExertWarcries, player, shot.SkillStats).ForWeapon(shot.WeaponLocal).Against(target, at);
+            damageRoll = WithAilmentDoubleDamage(damageRoll, Player.Id, target, at, player);
             long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(player, shot.SkillStats);
             var rolled = WithConditionalSupportDamageLocked(Player, shot.SkillStats, !shot.Spell, target,
                 GameEvents.WithOutgoingDamage(Player, player, target,

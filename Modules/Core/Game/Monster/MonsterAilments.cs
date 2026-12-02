@@ -95,9 +95,8 @@ public static partial class Game
         return total;
     }
 
-    /// <summary>The ailment types the server models, by the key a player's inflicting of one is marked with on a monster
-    /// (InflictedLocked). Scorch, brittle and sap are not modelled.</summary>
-    public enum AilmentType { Ignite, Chill, Freeze, Shock, Bleed, Poison }
+    /// <summary>The ailment types that can qualify a monster for damage modifiers.</summary>
+    public enum AilmentType { Ignite, Chill, Freeze, Shock, Bleed, Poison, Scorch, Brittle, Sap }
     static readonly string[] InflictedKeys = ["inflicted_ignite", "inflicted_chill", "inflicted_freeze", "inflicted_shock",
         "inflicted_bleed", "inflicted_poison"];
 
@@ -108,7 +107,8 @@ public static partial class Game
         AilmentType.Poison => m.Poisons.Stacks(now) > 0,
         AilmentType.Chill => m.Ailments.Magnitude(Kind.Chill, now) > 0,
         AilmentType.Freeze => m.Ailments.Magnitude(Kind.Freeze, now) > 0,
-        _ => m.Ailments.Magnitude(Kind.Shock, now) > 0,
+        AilmentType.Shock => m.Ailments.Magnitude(Kind.Shock, now) > 0,
+        _ => m.RuleAilments.Magnitude(AlternateAilmentKey(type), now) > 0,
     };
 
     static AilmentType TypeOf(Kind kind) => kind switch
@@ -124,13 +124,16 @@ public static partial class Game
     public static int AilmentTypesInflicted(SpawnedMonster m, uint source, double now)
     {
         int count = 0;
-        for (var type = AilmentType.Ignite; type <= AilmentType.Poison; type++)
+        for (var type = AilmentType.Ignite; type <= AilmentType.Sap; type++)
             if (AilmentInflictedBy(m, source, type, now)) count++;
         return count;
     }
 
     static bool AilmentInflictedBy(SpawnedMonster monster, uint source, AilmentType type, double now) =>
-        monster.SourceMarked(source, InflictedKeys[(int)type], now) && AilmentOn(monster, type, now);
+        type >= AilmentType.Scorch ? monster.RuleAilments.ActiveFrom(AlternateAilmentKey(type), source, now)
+            : monster.SourceMarked(source, InflictedKeys[(int)type], now) && AilmentOn(monster, type, now);
+
+    static int AlternateAilmentKey(AilmentType type) => (int)AlternateKind.Scorch + (int)type - (int)AilmentType.Scorch;
 
     /// <summary>Records that this player (their hit, or their own totem's, trap's or mine's) inflicted an ailment of
     /// <paramref name="type"/> on a monster lasting until <paramref name="until"/>. A minion's ailments are not its
@@ -803,7 +806,7 @@ public static partial class Game
                 AilmentArea(Player, Skill, spell)) is { } weaponChill)
             added.Add(weaponChill);
         // Scorch, Brittle and Sap (MonsterAlternateAilments): only from a source, after chill, freeze and shock's draws.
-        var alternate = AlternateAilmentsOnHitLocked(m, taken, critical, now, Attacker, random, attack: !spell);
+        var alternate = AlternateAilmentsOnHitLocked(m, taken, critical, now, Attacker, random, attack: !spell, source: playerAilmentOwned ? player.Id : 0);
         if (playerAilmentOwned && alternate.Count != 0) GainHeraldHivePressureLocked(player, alternate.Count);
         if (playerHit)
         {

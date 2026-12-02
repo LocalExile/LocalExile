@@ -427,6 +427,7 @@ public static partial class Game
                     hitRolls.WithoutDamageScaling().ForSkill(Stat, spell: false, finalRepeat: repeat == totalRepeats,
                         intelligence: player.Pools.Intelligence, elementalSkill: IsElementalSkill(player, gem.Effect)),
                     cryExerted, totalExertWarcries, playerStats, skillStats).ForWeapon(local).Against(m, now);
+                damageRoll = WithAilmentDoubleDamage(damageRoll, player.Id, m, now, playerStats);
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
                 var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
                     GameEvents.WithOutgoingDamage(player, playerStats, m,
