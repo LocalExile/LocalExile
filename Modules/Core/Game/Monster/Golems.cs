@@ -762,13 +762,10 @@ public static partial class Game
                 var gem = SupportedSkill(player, golem.Source);
                 if (!gem.RequirementsMet || !MinionFamilyAllowed(n => GolemStat(playerStats, n), "Golem"))
                 { RetireGolemWithDeathEffectsLocked(player, golem, now); changed = true; continue; }
-                if (golem.Monster.Dead)
-                {
-                    continue;
-                }
+                golem.Limit = GolemRosterLimit(gem.Stats, playerStats);
+                if (golem.Monster.Dead) continue;
                 golem.Own = new(gem.Stats); golem.GemLevel = gem.Level; golem.Quality = gem.Quality;
                 ApplyMinionRadiantFaith(player, golem, now);
-                golem.Limit = GolemRosterLimit(gem.Stats, playerStats);
                 int level = GolemStat(gem.Stats, Stat.BaseDisplayMinionActorLevel);
                 if (level != golem.Monster.Level)
                 {
