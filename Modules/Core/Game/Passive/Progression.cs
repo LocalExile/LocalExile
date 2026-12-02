@@ -2119,6 +2119,7 @@ public static partial class Game
             pools = pools with
             {
                 Armour = blockDerivedDefences.Armour,
+                ArmourWhileMoving = blockDerivedDefences.ArmourWhileMoving,
                 Evasion = blockDerivedDefences.Evasion,
                 EvasionWhileMoving = blockDerivedDefences.EvasionWhileMoving,
             };
@@ -2135,7 +2136,14 @@ public static partial class Game
             pools = pools with { EnergyShield = shieldPools.EnergyShield, EnergyShieldPct = shieldPools.EnergyShieldPct, Ward = shieldPools.Ward };
         }
         if (map?.Get(Stat.MapPlayersArmourPlusPctFinal) is int armourMore and not 0)
-            pools = pools with { Armour = ActorScale.Saturate((pools.Armour * Math.Max(0, 100L + armourMore) + 50) / 100) };
+        {
+            int ScaleArmour(int value) => ActorScale.Saturate((value * Math.Max(0, 100L + armourMore) + 50) / 100);
+            pools = pools with
+            {
+                Armour = ScaleArmour(pools.Armour),
+                ArmourWhileMoving = pools.ArmourWhileMoving is int moving ? ScaleArmour(moving) : null,
+            };
+        }
         player.AppliedAdrenaline = player.WardBreak.Adrenaline(AreaTime(player));
         ConfigureFortificationRecovery(player, pools.Life, sources);
         int lifeAsEnergyShield = ActorScale.Saturate((long)EquipmentInput(Stat.MaximumLifePctToAddAsMaximumEnergyShield)
@@ -2151,6 +2159,7 @@ public static partial class Game
             pools = pools with
             {
                 Armour = ActorScale.Saturate(Scale(pools.Armour)),
+                ArmourWhileMoving = pools.ArmourWhileMoving is int movingArmour ? ActorScale.Saturate(Scale(movingArmour)) : null,
                 Evasion = ActorScale.Saturate(Scale(pools.Evasion)),
                 EvasionWhileMoving = pools.EvasionWhileMoving is int moving ? ActorScale.Saturate(Scale(moving)) : null,
                 EnergyShield = (uint)Math.Min(uint.MaxValue, Scale(pools.EnergyShield)),

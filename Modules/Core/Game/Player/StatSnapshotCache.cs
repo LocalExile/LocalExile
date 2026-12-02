@@ -141,13 +141,14 @@ public static partial class Game
 
         if (stage == StatSnapshotStage.Panels)
         {
+            var defencePools = pools with { Armour = pools.ArmourAt(inputs.Moving) };
             bool projectileAttack = OrdinaryRangedAttack.ProjectileId(Profile()) is not null;
             foreach (var (stat, value) in PanelStats.Compute(Get, n => mainLocal.GetValueOrDefault(n), n => offLocal.GetValueOrDefault(n),
                 playerLevel: pools.Level, mainArmed: WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand(), mainHand: true) is not null,
                 offArmed: OffhandWeaponFor() is not null, mainProjectileAttack: projectileAttack,
                 offProjectileAttack: projectileAttack && AttackOffHand() is { Type.Class: "Wand" })
-                .Concat(PanelStats.FromPools(Get, pools))
-                .Concat(PanelStats.Defence(Get, pools, Monsters.BaseDamage(pools.Level), Monsters.BaseAccuracy(pools.Level)))
+                .Concat(PanelStats.FromPools(Get, defencePools))
+                .Concat(PanelStats.Defence(Get, defencePools, Monsters.BaseDamage(pools.Level), Monsters.BaseAccuracy(pools.Level)))
                 .Concat(PanelStats.Recovery(PanelStats.WhileMoving(Get, inputs.Moving), pools.Life, pools.Mana,
                     LifeRegenerationKeystoneFactor(Get), pools.EnergyShield))
                 // Leech limits and the client display use the full maximum pool. Petrified Blood caps only the
