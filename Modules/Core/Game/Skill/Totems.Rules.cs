@@ -576,6 +576,7 @@ public static partial class Game
 
         await EnsureMonsterTypeSent(player, variety, level, Valid);
         uint? created = null;
+        bool threeTotems = false;
         // The objects are registered and created at the send gate, so the tick's presentation never sends a totem the client lacks.
         await SendWorldBatch(player, [], admission =>
         {
