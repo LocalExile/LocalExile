@@ -2,6 +2,13 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    public static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, MonsterAttack attack, Random random)
+    {
+        var hit = MonsterTemporaryHit(monster, attack.Damage, random, attack: !attack.Spell && !attack.Secondary);
+        return attack.OnlyDamageType is { } type && !ReferenceEquals(hit, attack.Damage)
+            ? DamagePacket.Of(type, hit[type]) : hit;
+    }
+
     /// <summary>Temporary offensive sources are added together, then converted once. The attack already includes
     /// its permanent monster modifiers; temporary type increases also apply to newly gained damage.</summary>
     public static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, DamagePacket hit, Random random, bool attack = true)

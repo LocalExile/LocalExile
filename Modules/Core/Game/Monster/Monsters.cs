@@ -213,12 +213,73 @@ public static partial class Game
     public static bool HasOffHandWeapon(MonsterCatalog.Variety variety) =>
         variety.Weapons.Any(w => w.Slot == 1 && w.Stance is not (9 or 10) && w.Type != 0x68);
 
+    const int VaalGargantuanWildStrike = 5175;
+    const int VaalFallenElementalHit = 296;
+    internal const int LitaniusCurseNova = 5997;
+
     // The native selector seeds the clip from this action (0x141e9fa80). Keep its contact and launch point together;
     // another action may start on the actor while this shot is in flight. Scripted releases retain their own recipe.
-    public static MonsterAttack MonsterAttackForSequence(Player player, SpawnedMonster monster, MonsterAttack attack, ushort sequence) =>
-        attack is { ReleaseEffect: int effect, Projectile: { } projectile } && monster.Variety is { } variety
-            ? attack with { Release = MonsterReleaseFor(player, variety, effect, monster.Level, projectile, sequence) }
-            : attack;
+    public static MonsterAttack MonsterAttackForSequence(Player player, SpawnedMonster monster, MonsterAttack attack, ushort sequence)
+    {
+        if (attack.Effect == VaalGargantuanWildStrike)
+        {
+            int percent = NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), VaalGargantuanWildStrike, monster.Level),
+                Stat.ElementalStrikePhysicalDamagePctToConvert);
+            if (percent > 0)
+            {
+                var element = SelectMonsterAttackElement(player, ref monster.LastWildStrikeElement);
+                attack = attack with
+                {
+                    Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, element, percent)),
+                };
+            }
+        }
+        else if (attack.Effect == VaalFallenElementalHit)
+        {
+            var element = SelectMonsterAttackElement(player, ref monster.LastElementalHitElement);
+            if (monster.ObjectId != 0)
+            {
+                uint index = (uint)((int)DamageType.Fire - (int)element);
+                player.Area.Buffs.Set(monster.ObjectId, new(ElementalHitMemoryBuff, monster.ObjectId, sequence, List: [index]));
+            }
+            // This effect supplies a weapon multiplier, with no separate elemental base ranges.
+            // Deliver the scaled weapon basis as the selected element, keeping only matching added damage.
+            attack = attack with
+            {
+                Damage = DamagePacket.Of(element, attack.Damage[DamageType.Physical].Add(attack.Damage[element])),
+                OnlyDamageType = element,
+            };
+        }
+        else if (attack.Effect == LitaniusCurseNova && attack.Projectile is { } nova)
+        {
+            double now = AreaTime(player);
+            int removed = RemoveMonsterCursesForNova(player, monster, now);
+            int perCurse = NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), LitaniusCurseNova, monster.Level),
+                Stat.CurseNovaDamagePlusPctFinalPerCurseRemoved);
+            var element = (DamageType)((int)DamageType.Lightning + AreaRng(player).Next(3));
+            var art = SkillsFor(player).Projectile("Metadata/Projectiles/CurseNova" + element);
+            attack = attack with
+            {
+                Damage = DamagePacket.Of(element, attack.Damage[DamageType.Physical].Add(attack.Damage[element]))
+                    .Scale(1 + removed * perCurse / 100d),
+                Projectile = art is { } shot ? nova with { Metadata = shot.Id, Speed = shot.Speed } : nova,
+                OnlyDamageType = element,
+            };
+        }
+        if (attack is { ReleaseEffect: int effect, Projectile: { } projectile } && monster.Variety is { } variety)
+            attack = attack with { Release = MonsterReleaseFor(player, variety, effect, monster.Level, projectile, sequence) };
+        return attack;
+    }
+
+    static DamageType SelectMonsterAttackElement(Player player, ref DamageType? previous)
+    {
+        Span<DamageType> elements = [DamageType.Lightning, DamageType.Cold, DamageType.Fire];
+        int count = elements.Length;
+        if (previous is { } last) elements[(int)last - (int)DamageType.Lightning] = elements[--count];
+        var chosen = elements[AreaRng(player).Next(count)];
+        previous = chosen;
+        return chosen;
+    }
 
     // Creates one monster: registers its type at this level (0x20, once per connection), creates it (0x2bb) and puts it in
     // the wake zone (0x1a9), and keeps it for the AI. /spawn_mob, the area's packs (PopulateArea) and the player's minions

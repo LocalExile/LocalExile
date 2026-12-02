@@ -200,6 +200,8 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public bool AlwaysStuns { get; init; }
     public bool CannotBeStunnedDuringAction { get; init; }
     public bool CannotBeBlockedDodgedOrSuppressed { get; init; }
+    /// <summary>Elemental Hit's chosen element for this action, including after temporary added damage.</summary>
+    public DamageType? OnlyDamageType { get; init; }
     /// <summary>The skill's own poison chance (%) and duration (seconds), applied on an unblocked hit beside the monster's
     /// mods (an essence boulder whose skill carries 100% poison). Zero: the skill adds none.</summary>
     public bool AlwaysBleedsOnHit { get; init; }
@@ -655,6 +657,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int? SwingGeneration;
     public double SwingOrderedAt;
     public int? StunImmuneSwing;
+    public DamageType? LastWildStrikeElement;
+    public DamageType? LastElementalHitElement;
     // A known ordinary melee clip's contact and recovery, measured before action speed. The generation prevents
     // a later ailment update from retiming a canceled swing or a different action's busy period.
     public (int Generation, ActionTimeClock Clock, double Contact, double Duration, double Tail)? MeleeClock;
