@@ -40,7 +40,7 @@ public static partial class Game
         ProjectilesFor(player).AddChillingGround(at, radius, duration, stats);
     }
 
-    static double ColdGroundDps(Func<uint, int> get, Func<uint, int> own, bool spell, bool mine, bool trap)
+    static double ColdGroundDps(Func<uint, int> get, Func<uint, int> own, bool spell, bool mine, bool trap, bool totem = false)
     {
         if (DamageStats.Prohibited(DamageType.Cold, get)) return 0;
         double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ColdDamagePlusPct)
@@ -49,6 +49,7 @@ public static partial class Game
         if (spell && own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(get);
         if (mine || trap)
             increased += (double)get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + get(Stat.TrapOrMineDamagePlusPct);
+        if (totem) increased += get(Stat.TotemDamagePlusPct);
         double more = ColdGroundMore.Aggregate(1d, (value, stat) => value * Math.Max(0, 1 + own(stat) / 100d));
         double multiplier = Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ColdDotMultiplierPlus)) / 100d);
         return Math.Max(0, own(Stat.BaseColdDamageToDealPerMinute) / 60d) * Math.Max(0, 1 + increased / 100) * more * multiplier
