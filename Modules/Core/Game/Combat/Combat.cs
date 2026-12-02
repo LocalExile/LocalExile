@@ -631,8 +631,9 @@ public static partial class Game
         player.RecentEvents.Record("attacked", begun);
         bool eligibleWarcry = weapon.Melee && !ranged && !ConsumeAmbush(player, weapon, criticalRoll);
         var warcries = eligibleWarcry ? CryOf(player) : null;
-        bool consumeWarcry = eligibleWarcry && !ExertedAttackKeepsCountLocked(player);
         cryExerted = warcries is not null && IntimidatingCryExerts(player) > 0;
+        bool consumeWarcry = warcries is not null && HasMeleeWarcryExerts(warcries, strike: true, slam: false)
+            && !ExertedAttackKeepsCountLocked(player);
         if (warcries is not null) CaptureCorruptingCryExertion(warcries, criticalRoll, strike: true, slam: false);
         if (cryExerted && consumeWarcry) warcries!.Exerts--;
         var warcryTriggers = warcries is null ? null : ConsumeMeleeWarcryTriggers(warcries, criticalRoll, consumeWarcry);
