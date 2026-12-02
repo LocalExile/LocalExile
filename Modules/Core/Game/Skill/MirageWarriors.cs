@@ -736,15 +736,15 @@ public static partial class Game
                 var off = w.Hand == AttackHand.Both ? OffhandWeaponFor(player) : null;
                 var offInputs = off is null ? null
                     : SupportedHitInputsFor(player, skillId, weapon: off, capturedGem: admittedGem);
-                DamagePacket WeaponHit(DamageRange addedPhysical)
+                DamagePacket WeaponHit(SupportedHitInputs main, SupportedHitInputs? second, DamageRange addedPhysical)
                 {
                     DamagePacket Contact(SupportedHitInputs source) =>
                         SupportedHitFrom(source, suppress: false, addedPhysical: addedPhysical);
-                    return (offInputs is { } second
-                        ? SupportedSwingHit(player, skillId, w.Hand, hand => Contact(hand is not null ? second : capturedInputs))
-                        : Contact(capturedInputs)).Scale(factor);
+                    return (second is not null
+                        ? SupportedSwingHit(player, skillId, w.Hand, hand => Contact(hand is not null ? second : main))
+                        : Contact(main)).Scale(factor);
                 }
-                var hitPacket = WeaponHit(default);
+                var hitPacket = WeaponHit(capturedInputs, offInputs, default);
                 var ignite = ScaleSnipeIgnite(SupportedIgnite(player, skillId, false, playerStats, null, 0, capturedInputs), factor);
                 var bleed = ScaleSnipeIgnite(SupportedBleed(player, skillId, false, playerStats, null, melee: true, 0, capturedInputs), factor);
                 var poison = ScaleSnipePoison(SupportedPoison(player, skillId, false, playerStats, null, 0, capturedInputs), factor);
@@ -825,8 +825,10 @@ public static partial class Game
                     double damageMore = fullLifeStrike.DamageMore * elementalMore;
                     var addedPhysical = PoachersAddedPhysical(m, now);
                     var hitInputs = ResolveRandomElementInputs(capturedInputs, AreaRng(player));
+                    var offHitInputs = offInputs is null ? null : ResolveRandomElementInputs(offInputs, AreaRng(player));
                     var contactHit = addedPhysical.IsZero && ReferenceEquals(hitInputs, capturedInputs)
-                        ? hitPacket : SupportedHitFrom(hitInputs, suppress: false, addedPhysical: addedPhysical).Scale(factor);
+                        && ReferenceEquals(offHitInputs, offInputs)
+                        ? hitPacket : WeaponHit(hitInputs, offHitInputs, addedPhysical);
                     if (damageMore != 1) contactHit = contactHit.Scale(damageMore);
                     var targetRoll = damageRoll.Against(m, now);
                     var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
