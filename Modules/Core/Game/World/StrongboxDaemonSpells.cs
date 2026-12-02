@@ -479,17 +479,18 @@ public static partial class MapStrongboxes
             inside = [.. inside.Where(z => !(unaffected.Burning && z.Type == DamageType.Fire && z.Dps > 0
                 || unaffected.Chilled && z.Ailment == "chill" || unaffected.Shocked && z.Ailment == "shock"))];
         var immune = inside.Length > 0 ? PlayerImmunities(player) : [];
-        double physical = 0, elemental = 0, chaos = 0;
+        Span<double> rates = stackalloc double[5];
+        rates.Clear();
         foreach (var zone in inside)
         {
             if (zone.Dps <= 0 || immune.Contains(zone.Type)) continue;
-            if (zone.Type == DamageType.Physical) { physical += zone.Dps; continue; }
-            double resisted = zone.Dps * (1 - Math.Min(MaxResistance(player, zone.Type), DamageTakenResistance(player, zone.Type)) / 100.0);
-            if (zone.Type == DamageType.Chaos) chaos += resisted;
-            else elemental += resisted;
+            double resisted = zone.Type == DamageType.Physical ? zone.Dps
+                : zone.Dps * (1 - Math.Min(MaxResistance(player, zone.Type), DamageTakenResistance(player, zone.Type)) / 100.0);
+            rates[(int)zone.Type] += resisted;
         }
-        player.Degens.Set(share, physical, elemental, chaos);
-        share.Dps = physical + elemental + chaos;
+        player.Degens.Set(share, rates[(int)DamageType.Physical], rates[(int)DamageType.Fire], rates[(int)DamageType.Cold],
+            rates[(int)DamageType.Lightning], rates[(int)DamageType.Chaos]);
+        share.Dps = player.Degens[share];
         foreach (var zone in inside.Where(z => z.Ailment is not null))
         {
             var kind = zone.Ailment == "chill" ? PlayerElementalAilments.Kind.Chill : PlayerElementalAilments.Kind.Shock;

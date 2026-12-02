@@ -231,11 +231,19 @@ public static partial class Game
         // Necromancer Fell Fen / zero_chaos_resistance: enemy Chaos Resistance is treated as 0.
         if (type == DamageType.Chaos && m.Effects[Stat.ZeroChaosResistance] != 0)
             return resistance with { Value = 0, Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type) };
-        return resistance with { Value = resistance.Value + m.Effects.Resistance(type) + MonsterExposure(m, type, now)
-                + ScorchedResistance(m, type, now)
-                + (type == DamageType.Fire ? SolarisAspectFireExposurePct(m, now) : 0)
-                + (type == DamageType.Chaos ? PoisonedChaosResistancePct(m, now) + VoidGazeChaosResistancePct(m, now) : 0)
-                + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now)),
+        int totalResistance = resistance.Value + m.Effects.Resistance(type) + MonsterExposure(m, type, now)
+            + ScorchedResistance(m, type, now)
+            + (type == DamageType.Fire ? SolarisAspectFireExposurePct(m, now) : 0)
+            + (type == DamageType.Chaos ? PoisonedChaosResistancePct(m, now) + VoidGazeChaosResistancePct(m, now) : 0)
+            + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now));
+        int resistInc = type switch
+        {
+            DamageType.Fire => m.Effects[Stat.FireDamageResistancePlusPct],
+            DamageType.Cold => m.Effects[Stat.ColdDamageResistancePlusPct],
+            _ => 0,
+        };
+        if (resistInc != 0) totalResistance = (int)((long)totalResistance * (100L + resistInc) / 100L);
+        return resistance with { Value = totalResistance,
             Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type) + (type == DamageType.Cold
                 && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0 ? pen.ColdVsChilled : 0) };
     }
@@ -410,7 +418,7 @@ public static partial class Game
             && additionalElementalTakenPct == 0 ? common
             : MonsterDamageTaken(m, spell, now, elemental: true, hit: true, chaos: false,
                 increasedPct: (double)additionalTakenPct + additionalElementalTakenPct, mineAuraTaken: mineAuraTaken);
-        double withered = hasChaos ? WitheredTaken(m, now) : 0;
+        double withered = hasChaos ? WitheredTaken(m, now) + HinderChaosDamageTakenPct(m, now) : 0;
         double chaos = withered == 0 ? common : MonsterDamageTaken(m, spell, now, elemental: false, hit: true, chaos: false,
             increasedPct: additionalTakenPct + withered, mineAuraTaken: mineAuraTaken);
         double chill = hasCold ? m.Ailments.ColdDamageTakenFromChillPct(now) : 0;
@@ -453,7 +461,8 @@ public static partial class Game
         DamageType.Fire => (double)effects[Stat.FireDamageTakenPlusPct] + CoveredInAshFireTaken(m, now),
         DamageType.Cold => (double)effects[Stat.ColdDamageTakenPlusPct]
             + (m.CoveredInFrostUntil > now ? CoveredInFrostColdTakenPct : 0),
-        DamageType.Lightning => effects[Stat.LightningDamageTakenPlusPct],
+        DamageType.Lightning => (double)effects[Stat.LightningDamageTakenPlusPct]
+            + m.Ailments.LightningDamageTakenFromChillPct(now),
         _ => 0,
     };
 
@@ -530,8 +539,15 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? skill = null, IReadOnlyDictionary<uint, int>? attacker = null, uint playerId = 0) =>
         MonsterBlocks(m, random, spell, now, skill, attacker, projectile: false, playerId: playerId);
 
+    public static bool MonsterBlocks(SpawnedMonster m, Random random, bool spell, double now,
+        IReadOnlyDictionary<uint, int>? skill, IReadOnlyDictionary<uint, int>? attacker, uint playerId,
+        SkillCatalog.Unarmed? weapon = null, string? weaponClass = null, IReadOnlyDictionary<uint, int>? weaponLocal = null) =>
+        MonsterBlocks(m, random, spell, now, skill, attacker, projectile: false, playerId: playerId, weapon: weapon,
+            weaponClass: weaponClass, weaponLocal: weaponLocal);
+
     static bool MonsterBlocks(SpawnedMonster m, Random random, bool spell, double now,
-        IReadOnlyDictionary<uint, int>? skill, IReadOnlyDictionary<uint, int>? attacker, bool projectile, uint playerId = 0)
+        IReadOnlyDictionary<uint, int>? skill, IReadOnlyDictionary<uint, int>? attacker, bool projectile, uint playerId = 0,
+        SkillCatalog.Unarmed? weapon = null, string? weaponClass = null, IReadOnlyDictionary<uint, int>? weaponLocal = null)
     {
         if (TargetStateModifiers.CannotBeBlockedOrSuppressed(m, now, playerId, attacker, skill)) return false;
         var effects = m.Effects;
@@ -542,16 +558,11 @@ public static partial class Game
         static int Skill(IReadOnlyDictionary<uint, int>? skill, uint name) => skill?.GetValueOrDefault(name) ?? 0;
         if (!spell && ((attacker?.GetValueOrDefault(Stat.YourAttacksCannotBeBlocked) ?? 0) != 0
             || Skill(skill, Stat.YourAttacksCannotBeBlocked) != 0)) return false;
-        if (m.HasCurses && m.Curses.All.Values.Any(c => c.Mark && c.Until > now)
-            && ((attacker?.GetValueOrDefault(Stat.HitsAgainstMarkedEnemyCannotBeBlockedOrSuppressed) ?? 0) != 0
-                || Skill(skill, Stat.HitsAgainstMarkedEnemyCannotBeBlockedOrSuppressed) != 0)) return false;
+        long swordReduce = MasteryMechanics.SwordReduceEnemyBlockPct(
+            skill, attacker, weaponClass ?? weapon?.ItemClass, weaponLocal ?? weapon?.LocalSources, spell);
         long globalReduce = spell ? 0 : Math.Max(0L, (long)Skill(skill, Stat.GlobalReduceEnemyBlockPct)
-            + (!ReferenceEquals(skill, attacker) ? (attacker?.GetValueOrDefault(Stat.GlobalReduceEnemyBlockPct) ?? 0) : 0));
-        if (!spell && attacker is not null
-            && attacker.GetValueOrDefault(Stat.WhileUsingSwordReduceEnemyBlockPct) is int swordReduce and > 0
-            && ((attacker.TryGetValue(Stat.MainHandWeaponType, out int mh) && mh is 0 or 1 or 2)
-                || (attacker.TryGetValue(Stat.OffHandWeaponType, out int oh) && oh is 0 or 1 or 2)))
-            globalReduce += swordReduce;
+            + (!ReferenceEquals(skill, attacker) ? (attacker?.GetValueOrDefault(Stat.GlobalReduceEnemyBlockPct) ?? 0) : 0)
+            + swordReduce);
         long chance = baseChance - Math.Max(0L, Skill(skill, Stat.SupportReduceEnemyBlockAndSpellBlockPct)) - globalReduce;
         if (m.OverpoweredUntil > now) chance -= m.OverpoweredPercent;
         if (chance <= 0 || random.Next(100) >= chance) return false;
@@ -669,7 +680,8 @@ public static partial class Game
             DamageType.Physical => (double)m.Effects[Stat.PhysicalDamageTakenPlusPct] + MaimedPhysicalTaken(m, now) + FortifyPhysicalTakenPct(m),
             DamageType.Fire => (double)m.Effects[Stat.FireDamageTakenPlusPct] + CoveredInAshFireTaken(m, now),
             DamageType.Cold => ElementalHitTakenPercent(m.Effects, m, DamageType.Cold, now) + m.Ailments.ColdDamageTakenFromChillPct(now),
-            DamageType.Lightning => m.Effects[Stat.LightningDamageTakenPlusPct],
+            DamageType.Lightning => (double)m.Effects[Stat.LightningDamageTakenPlusPct]
+                + m.Ailments.LightningDamageTakenFromChillPct(now),
             _ => 0,
         };
         increasedTaken += FleshrendDamageTaken(m, now);
@@ -769,6 +781,18 @@ public static partial class Game
     /// <summary>One regeneration step over the living, damaged monsters (in the area's frame): the ones whose life
     /// changed, with their new life. The part of the step within 4 s of the player's last hit on a monster regenerates at
     /// (1 + <paramref name="onHitPct"/> / 100) of its rate, at least 0.</summary>
+    public static List<(uint Id, uint Life)> RegenerateMonstersLocked(GameArea area, IReadOnlyList<(uint Id, SpawnedMonster Monster)> monsters,
+        double seconds, double now = 0, int onHitPct = 0)
+    {
+        var changed = new List<(uint, uint)>();
+        for (int i = 0; i < monsters.Count; i++)
+        {
+            var (id, m) = monsters[i];
+            RegenerateOneMonsterLocked(id, m, seconds, now, onHitPct, changed, area);
+        }
+        return changed;
+    }
+
     public static List<(uint Id, uint Life)> RegenerateMonstersLocked(IReadOnlyList<(uint Id, SpawnedMonster Monster)> monsters,
         double seconds, double now = 0, int onHitPct = 0)
     {
@@ -776,7 +800,7 @@ public static partial class Game
         for (int i = 0; i < monsters.Count; i++)
         {
             var (id, m) = monsters[i];
-            RegenerateOneMonsterLocked(id, m, seconds, now, onHitPct, changed);
+            RegenerateOneMonsterLocked(id, m, seconds, now, onHitPct, changed, area: null);
         }
         return changed;
     }
@@ -786,7 +810,7 @@ public static partial class Game
     {
         var changed = new List<(uint, uint)>();
         foreach (var (id, m) in monsters)
-            RegenerateOneMonsterLocked(id, m, seconds, now, onHitPct, changed);
+            RegenerateOneMonsterLocked(id, m, seconds, now, onHitPct, changed, area: null);
         return changed;
     }
 
@@ -797,10 +821,11 @@ public static partial class Game
     {
         if (damage <= 0 || Enervated(monster, now) || monster.Dead || monster.Life == 0 || monster.Life >= monster.MaxLife) return;
         var effects = monster.Effects;
-        double amount = damage * (Math.Max(0, effects[Stat.LifeLeechFromAnyDamagePermyriad]) / 10_000d)
-            + Math.Max(0, physicalAttackDamage) * Math.Max(0, effects[Stat.LifeLeechFromPhysicalAttackDamagePermyriad]) / 10_000d
-            + Math.Max(0, physical) * Math.Max(0, effects[Stat.BaseLifeLeechFromPhysicalDamagePermyriad]) / 10_000d
-            + Math.Max(0, elemental) * Math.Max(0, effects[Stat.BaseLifeLeechFromElementalDamagePermyriad]) / 10_000d;
+        double amount = MonsterModEffects.ComputeMonsterLeechAmount(
+            damage, effects[Stat.LifeLeechFromAnyDamagePermyriad],
+            physicalAttackDamage, effects[Stat.LifeLeechFromPhysicalAttackDamagePermyriad],
+            physical, effects[Stat.BaseLifeLeechFromPhysicalDamagePermyriad],
+            elemental, effects[Stat.BaseLifeLeechFromElementalDamagePermyriad]);
         if (amount > 0) GrantMonsterLifeLeech(monster, now, amount);
     }
 
@@ -817,7 +842,7 @@ public static partial class Game
         leech.Grant(now, amount, monster.MaxLife, monster.MaxLife * LeechLimits.BaseInstancePercent / 100d);
     }
 
-    static void RegenerateOneMonsterLocked(uint id, SpawnedMonster m, double seconds, double now, int onHitPct, List<(uint Id, uint Life)> changed)
+    static void RegenerateOneMonsterLocked(uint id, SpawnedMonster m, double seconds, double now, int onHitPct, List<(uint Id, uint Life)> changed, GameArea? area = null)
     {
         double spreadRecovery = SpreadPoisonRecovery(m, now);
         if (Enervated(m, now)) spreadRecovery = 0;
@@ -856,6 +881,8 @@ public static partial class Game
             if (MonsterOnLowLife(m))
                 perSecond += m.MaxLife * (double)effects[Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife] / 6000d;
         }
+        if (perSecond > 0 && area is not null)
+            perSecond *= NearbyPlayerEnemyRegenFactorLocked(area, m, now);
         double recovery = 0, periodicRecovery = 0;
         if (seconds > 0 && (perSecond > 0 || periodic > 0))
         {

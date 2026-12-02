@@ -34,7 +34,7 @@ public static partial class Game
             }
         }
         if (!damageOverTime && monster.Hostile && source is not null)
-            LeechFromMinionDamageLocked(player, monster, damage, now, fighter?.Player);
+            LeechFromMinionDamageLocked(player, monster, damage, now, fighter?.Player, fighter?.Definition.Kind == "Zombie");
         CommitAcceptedHitLocked(player, id, monster, hit, damage, now, by, playerKill: false, stun: stun, skill: skill);
         if (!damageOverTime && monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
             ReleaseIntuitiveLinkLocked(player, fighter, monster.Walk.Position(now), now);
@@ -152,7 +152,7 @@ public static partial class Game
             if (OnslaughtOnKill(player, now, monster.TauntedAtDeath))
                 ProjectilesFor(player).EnqueueLater(() => SendKillOnslaught(player));
             GainChaoticMightOnKill(player, now);
-            if (AdrenalineOnKillLocked(player, now))
+            if (GrantKillBuffsLocked(player, monster, meleeKill: false, now, AreaRng(player)))
                 ProjectilesFor(player).EnqueueLater(() => SendWardBreak(player));
             if (RecoverOnKill(player, monster, tincture: null) is int deathEpoch)
                 ProjectilesFor(player).EnqueueLater(() => PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch));

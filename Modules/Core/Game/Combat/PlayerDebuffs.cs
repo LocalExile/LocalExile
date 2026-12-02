@@ -50,6 +50,17 @@ public static partial class Game
 
     static readonly ConditionalWeakTable<Player, PlayerDebuffSet> DebuffsOf = new();
 
+    // GroundEffectTypes.Ice and Lightning inflict their ailments through held debuffs.
+    internal const ushort ChilledGroundBuff = 168, ShockedGroundBuff = 232;
+
+    static bool HasAilmentGround(Player player, double now)
+    {
+        if (DebuffsOf.TryGetValue(player, out var set) && ReferenceEquals(set.Area, player.Layout))
+            foreach (var debuff in set.Active)
+                if (debuff.Row is ChilledGroundBuff or ShockedGroundBuff && debuff.Until > now) return true;
+        return false;
+    }
+
     /// <summary>A debuff for its time (seconds): a curse, Withered, an immobilise.</summary>
     public static Task AddPlayerDebuff(Player player, ushort row, uint caster, IReadOnlyDictionary<uint, int> stats,
         double seconds) => ApplyPlayerDebuff(player, row, caster, stats, seconds, null);
@@ -73,12 +84,48 @@ public static partial class Game
         await EndPlayerDebuffs(player, set, gone);
     }
 
+    /// <summary>Ends a timed debuff when its gameplay condition breaks it before its normal expiry.</summary>
+    public static Task RemoveTimedPlayerDebuff(Player player, ushort row)
+    {
+        if (DebuffsOf.TryGetValue(player, out var set) && ReferenceEquals(set.Area, player.Layout))
+            for (int i = 0; i < set.Active.Count; i++)
+            {
+                var debuff = set.Active[i];
+                if (debuff.Row != row || debuff.Holder is not null) continue;
+                set.Active.RemoveAt(i);
+                return EndPlayerDebuffs(player, set, [debuff]);
+            }
+        return Task.CompletedTask;
+    }
+
     /// <summary>Whether a debuff of this row is on the player now.</summary>
     public static bool HasPlayerDebuff(Player player, ushort row)
     {
-        if (!DebuffsOf.TryGetValue(player, out var set)) return false;
+        if (!DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.Area, player.Layout)) return false;
         double now = AreaTime(player);
-        return ReferenceEquals(set.Area, player.Layout) && set.Active.Any(d => d.Row == row && d.Until > now);
+        foreach (var debuff in set.Active)
+            if (debuff.Row == row && debuff.Until > now) return true;
+        return false;
+    }
+
+    /// <summary>All active debuffs currently on the player (curses deduplicated to the strongest active per row).</summary>
+    public static IReadOnlyList<PlayerDebuff> ActivePlayerDebuffs(Player player, double now)
+    {
+        if (!DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.Area, player.Layout) || set.Active.Count == 0)
+            return [];
+        var list = new List<PlayerDebuff>(set.Active.Count);
+        foreach (var d in set.Active)
+        {
+            if (d.Until <= now) continue;
+            if (IsPlayerCurseRow(d.Row))
+            {
+                set.ActiveCurses.TryGetValue(d.Row, out var active);
+                if (active is null || active.Until <= now) active = StrongestPlayerCurse(set, d.Row, now);
+                if (!ReferenceEquals(d, active)) continue;
+            }
+            list.Add(d);
+        }
+        return list;
     }
 
     static readonly IReadOnlyDictionary<ushort, KeyValuePair<string, CurseCatalog.Definition>> PlayerCurseRows =
@@ -294,6 +341,9 @@ public static partial class Game
             replaced.Add(held);
             set.Active.Remove(held);
         }
+        else if (row is ChilledGroundBuff or ShockedGroundBuff
+            && PlayerStat(player, Stat.CannotHaveMoreThan1NonDamagingAilment) != 0
+            && MasteryMechanics.HasActiveNonDamagingAilment(player, now)) return;
         foreach (var expired in set.Active.Where(d => d.Until <= now).ToArray()) { replaced.Add(expired); set.Active.Remove(expired); }
         if (row != 0 && info is { Stacks: true })
         {
@@ -570,11 +620,7 @@ public static partial class Game
         if (rows is null) return;
         foreach (ushort row in rows)
         {
-            var winner = row == TemporalChainsPlayerBuffRow
-                ? set.Active.Where(d => d.Row == row && d.Until > now)
-                    .MinBy(d => (TemporalChainsSlow(d), d.Stats.GetValueOrDefault(Stat.BuffTimePassedPlusPctOtherThanTemporalChains), -d.Until))
-                : set.Active.Where(d => d.Row == row && d.Until > now)
-                    .MaxBy(d => (CurseStrength(d), d.Until));
+            var winner = StrongestPlayerCurse(set, row, now);
             set.ActiveCurses.TryGetValue(row, out var previous);
             if (ReferenceEquals(winner, previous)) continue;
             if (previous is not null)
@@ -588,6 +634,14 @@ public static partial class Game
             player.Area.Buffs.Set(player.Id, BuffRows.Spec(winner.Row, winner.Caster, winner.Stats,
                 double.IsFinite(winner.Until) ? winner.Until - now : null, winner.Instance));
         }
+    }
+
+    static PlayerDebuff? StrongestPlayerCurse(PlayerDebuffSet set, ushort row, double now)
+    {
+        var active = set.Active.Where(d => d.Row == row && d.Until > now);
+        return row == TemporalChainsPlayerBuffRow
+            ? active.MinBy(d => (TemporalChainsSlow(d), d.Stats.GetValueOrDefault(Stat.BuffTimePassedPlusPctOtherThanTemporalChains), -d.Until))
+            : active.MaxBy(d => (CurseStrength(d), d.Until));
     }
 
     // Held sources such as Doedre's pillar also use this buff row.
@@ -626,7 +680,9 @@ public static partial class Game
     static void RefreshDebuffDegenerationLocked(Player player, PlayerDebuffSet set)
     {
         if (!ReferenceEquals(set.Area, player.Layout)) { player.Degens[set] = 0; return; }
-        double now = AreaTime(player), physical = 0, elemental = 0, chaos = 0;
+        double now = AreaTime(player);
+        Span<double> rates = stackalloc double[5];
+        rates.Clear();
         HashSet<DamageType>? immune = null;
         for (int s = 0; s < DebuffDegenStats.Length; s++)
         {
@@ -651,16 +707,20 @@ public static partial class Game
                     + (player.InCausticCloud ? PlayerStat(player, Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) : 0)) / 100.0);
             else if (type == DamageType.Physical && player.Walk.Moving(now))
                 rate *= Math.Max(0, 1 + PlayerStat(player, Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving) / 100.0);
-            if (type == DamageType.Physical) physical += rate;
-            else if (type == DamageType.Chaos) chaos += rate;
-            else elemental += rate;
+            rates[(int)type] += rate;
         }
-        player.Degens.Set(set, physical, elemental, chaos);
+        player.Degens.Set(set, rates[(int)DamageType.Physical], rates[(int)DamageType.Fire], rates[(int)DamageType.Cold],
+            rates[(int)DamageType.Lightning], rates[(int)DamageType.Chaos]);
     }
+
+    /// <summary>Maximum simultaneous self-inflicted curses on the player (default 1 + Self-Flagellation's <c>number_of_additional_curses_allowed_on_self</c>).</summary>
+    public static int PlayerSelfCurseLimit(Func<uint, int> get) =>
+        1 + Math.Max(0, get(Stat.NumberOfAdditionalCursesAllowedOnSelf));
 
     /// <summary>GameEvents.PlayerStatSources: the debuffs on the player add their stats.</summary>
     public static Dictionary<uint, int> PlayerDebuffStats(Player player, Dictionary<uint, int> sources)
     {
+        int activeCurseCount = 0;
         if (DebuffsOf.TryGetValue(player, out var set) && set.Active.Count > 0 && ReferenceEquals(set.Area, player.Layout))
         {
             double now = AreaTime(player);
@@ -670,6 +730,7 @@ public static partial class Game
                 bool isCurse = IsPlayerCurseRow(debuff.Row);
                 if (isCurse && (!set.ActiveCurses.TryGetValue(debuff.Row, out var active) || !ReferenceEquals(debuff, active)))
                     continue;
+                if (isCurse) activeCurseCount++;
                 bool unaffected = isCurse && PlayerUnaffectedByCurse(player, sources.GetValueOrDefault, debuff.Row);
                 foreach (var (name, value) in debuff.Stats)
                 {
@@ -681,6 +742,8 @@ public static partial class Game
                 }
             }
         }
+        if (activeCurseCount > 0 && sources.GetValueOrDefault(Stat.DamagePlusPctPerActiveCurseOnSelf) is int dmgPerCurse and not 0)
+            sources[Stat.DamagePlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.DamagePlusPct) + (long)dmgPerCurse * activeCurseCount);
         if (sources.GetValueOrDefault(Stat.SelfDebilitated) > 0)
             foreach (var (key, value) in DebilitateStats)
                 sources[key] = Math.Min(value, sources.GetValueOrDefault(key));

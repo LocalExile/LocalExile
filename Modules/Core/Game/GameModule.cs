@@ -175,6 +175,7 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(Rules.CleanupMonsterSummons());
         module.Lifetime.Own(Rules.CleanupExtractorBuffs());
         module.Lifetime.Own(Rules.CleanupRemnantAuras());
+        module.Lifetime.Own(Rules.InstallKeystoneMechanics());
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea(global::Sirus.Area, global::Sirus.Tick));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.CloseInteractionsIfMovingAway(player, null, Rules.AreaTime(player))));
         // A map device's portal labels read "<area> (Completed)" once that run's boss is dead (World/Portals.cs).
@@ -391,6 +392,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.Kill.Add(module.Manifest.Id, Rules.GrantLinkedMinionRareModifiers);
         GameEvents.Kill.Add(module.Manifest.Id, Rules.ItemMinionsOnKill);
         GameEvents.Kill.Add(module.Manifest.Id, Rules.HonouredAllianceOnKill);
+        GameEvents.Kill.Add(module.Manifest.Id, kill => { if (kill.PlayerKill) { double t = Rules.AreaTime(kill.Player); Rules.OnWave6KillLocked(kill.Player, kill.Monster, t); Rules.OnWave7KillLocked(kill.Player, kill.Monster, t); Rules.OnWave8KillLocked(kill.Player, kill.Monster, t); Rules.OnWave9KillLocked(kill.Player, kill.Monster, t); } });
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, Rules.ItemMinionStatSources);
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, Rules.ItemHarbingerStatSources);
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => global::Slayer.Tick(player)));

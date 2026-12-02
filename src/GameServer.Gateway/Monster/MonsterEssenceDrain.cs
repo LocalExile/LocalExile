@@ -13,6 +13,7 @@ public sealed class MonsterEssenceDrain
         Player? Caster = null)
     {
         public int LossPermyriad { get; init; }
+        public bool CanSpread { get; init; } = true;
         public KillLootSupport Loot { get; init; }
     }
 
@@ -35,7 +36,7 @@ public sealed class MonsterEssenceDrain
         return earliest;
     }
 
-    public Cast? ForHitSpread(double now) => Strongest(now) is { } active
+    public Cast? ForHitSpread(double now) => Strongest(now, spreadOnly: true) is { } active
         ? active.Cast with { Seconds = active.Until - now } : null;
 
     public void ApplySpread(double now, Cast cast)
@@ -81,6 +82,22 @@ public sealed class MonsterEssenceDrain
         Func<double, double, double>? factorBetween) =>
         Advance(now, factor, dealt, factorBetween, double.PositiveInfinity);
 
+    public static Func<double, int, double, double>? SegmentLeechFormula;
+    public static Func<double, double, double, double, double, double, double>? KillTimeFormula;
+
+    public static double ComputeSegmentLeech(double segment, int leechPermyriad)
+    {
+        double code = segment * leechPermyriad / 10000.0;
+        return SegmentLeechFormula is { } f ? f(segment, leechPermyriad, code) : code;
+    }
+
+    public static double ComputeKillTime(double t, double next, double damageToKill, double damage, double segment)
+    {
+        if (!double.IsFinite(damageToKill)) return t + (next - t);
+        double code = t + (next - t) * Math.Min(1, (damageToKill - damage) / segment);
+        return KillTimeFormula is { } f ? f(t, next, damageToKill, damage, segment, code) : code;
+    }
+
     public (int Damage, double Leech) Advance(double now, double factor, Action<Cast, double, double>? dealt,
         Func<double, double, double>? factorBetween, double damageToKill)
     {
@@ -103,9 +120,9 @@ public sealed class MonsterEssenceDrain
                 if (segment > 0 && damage < damageToKill)
                 {
                     DamageLoot = EarliestLootAt(t);
-                    DamageLootAt = t + (next - t) * Math.Min(1, (damageToKill - damage) / segment);
+                    DamageLootAt = ComputeKillTime(t, next, damageToKill, damage, segment);
                 }
-                double share = segment * strongest.Cast.LeechPermyriad / 10000.0;
+                double share = ComputeSegmentLeech(segment, strongest.Cast.LeechPermyriad);
                 damage += segment;
                 leech += share;
                 dealt?.Invoke(strongest.Cast, segment, share);
@@ -121,7 +138,7 @@ public sealed class MonsterEssenceDrain
 
     public void Clear()
     {
-        if (Strongest(last) is { } strongest) diedWith = strongest;
+        if (Strongest(last, spreadOnly: true) is { } strongest) diedWith = strongest;
         instances.Clear();
         carry = 0;
     }
@@ -131,18 +148,19 @@ public sealed class MonsterEssenceDrain
     /// Seconds (wiki: the proc spreads "the remaining duration of both effects"); null when none is left.</summary>
     public Cast? TakeSpread(double now)
     {
-        var taken = Strongest(now) ?? Strongest(last) ?? diedWith;
+        var taken = Strongest(now, spreadOnly: true) ?? Strongest(last, spreadOnly: true) ?? diedWith;
         diedWith = null;
         instances.Clear();
         carry = 0;
         return taken is { } t && t.Until > now ? t.Cast with { Seconds = t.Until - now } : null;
     }
 
-    (Cast Cast, double Start, double Until)? Strongest(double t)
+    (Cast Cast, double Start, double Until)? Strongest(double t, bool spreadOnly = false)
     {
         (Cast Cast, double Start, double Until)? best = null;
         foreach (var i in instances)
-            if (i.Start <= t && i.Until > t && (best is null || i.Cast.DamagePerSecond > best.Value.Cast.DamagePerSecond)) best = i;
+            if (i.Start <= t && i.Until > t && (!spreadOnly || i.Cast.CanSpread)
+                && (best is null || i.Cast.DamagePerSecond > best.Value.Cast.DamagePerSecond)) best = i;
         return best;
     }
 }

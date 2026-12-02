@@ -62,6 +62,24 @@ public static class DamageModel
     public static Func<int, int, int, int>? SuppressFormula;
     /// <summary>(damage, multiplier %, code) → a critical hit's damage.</summary>
     public static Func<int, int, int, int>? CriticalDamageFormula;
+    /// <summary>(resistance, maximum resistance, code) → overcapped resistance.</summary>
+    public static Func<int, int, int, int>? OvercapFormula;
+    /// <summary>(chance, lucky, unlucky, code) → effective spell suppression chance %.</summary>
+    public static Func<int, bool, bool, double, double>? EffectiveSuppressionFormula;
+    /// <summary>(chance, lucky, unlucky, code) → effective block chance %.</summary>
+    public static Func<int, bool, bool, double, double>? EffectiveBlockFormula;
+    /// <summary>(damage, effective resistance, code) → mitigated damage.</summary>
+    public static Func<double, int, double, double>? ResistanceMitigatedFormula;
+    /// <summary>(damage, capped resistance, code) → rounded integer mitigated damage.</summary>
+    public static Func<int, int, int, int>? MitigatedRoundedFormula;
+    /// <summary>(damage, capped resistance, code) → fractional DoT mitigated damage.</summary>
+    public static Func<double, int, double, double>? DotMitigatedFormula;
+    /// <summary>(damage, armour PDR %, extra PDR %, code) → mitigated physical hit damage.</summary>
+    public static Func<int, int, int, int, int>? MitigatePhysicalFormula;
+    /// <summary>(damage, reduction %, code) → hit damage after additional reduction.</summary>
+    public static Func<int, int, int, int>? ReduceFormula;
+    /// <summary>(hit chance %, code) → evade chance %.</summary>
+    public static Func<int, int, int>? EvadeFromHitFormula;
 
     /// <summary>The same critical chance expressed as a percentage for diagnostics and chance-based consumers.</summary>
     public static double CriticalStrikeChance(int basePerMyriad, long increasedPct) =>
@@ -95,7 +113,8 @@ public static class DamageModel
         double p = Math.Clamp(chance, 0, SpellSuppressionChanceCap) / 100.0;
         if (lucky != unlucky)
             p = lucky ? 1 - (1 - p) * (1 - p) : p * p;
-        return p * 100;
+        double code = p * 100;
+        return EffectiveSuppressionFormula is { } f ? f(chance, lucky, unlucky, code) : code;
     }
 
     /// <summary>A successful suppression's damage after the suppression effect, rounded to the nearest point. PoB does
@@ -116,21 +135,26 @@ public static class DamageModel
     /// <c>output[type.."ResistOverCap"] = m_max(0, total - max)</c>, where <c>total</c> is the uncapped resistance
     /// and <c>max</c> the per-type maximum capped at <see cref="MaxResistCap"/>. The overcapped part is what the
     /// "increased by overcapped resistance" modifiers read (CalcDefence's Evasion / CalcOffence's CritChance).</summary>
-    public static int Overcap(int resistance, int maxResistance) =>
-        Math.Max(0, resistance - Math.Min(maxResistance, MaxResistCap));
+    public static int Overcap(int resistance, int maxResistance)
+    {
+        int code = Math.Max(0, resistance - Math.Min(maxResistance, MaxResistCap));
+        return OvercapFormula is { } f ? f(resistance, maxResistance, code) : code;
+    }
 
     /// <summary>The damage left after a resistance, rounded to the nearest point.</summary>
     public static int Mitigate(int damage, int resistance, int maxResistance = DefaultMaxResistance)
     {
-        if (damage <= 0) return 0;
-        return (int)Math.Max(0, Math.Round(damage * (100.0 - Capped(resistance, maxResistance)) / 100.0));
+        int capped = Capped(resistance, maxResistance);
+        int code = damage <= 0 ? 0 : (int)Math.Max(0, Math.Round(damage * (100.0 - capped) / 100.0));
+        return MitigatedRoundedFormula is { } f ? f(damage, capped, code) : code;
     }
 
     /// <summary>The damage left after a resistance, for damage over time where fractions are carried between ticks.</summary>
     public static double Mitigate(double damage, int resistance, int maxResistance = DefaultMaxResistance)
     {
-        if (damage <= 0) return 0;
-        return damage * (100.0 - Capped(resistance, maxResistance)) / 100.0;
+        int capped = Capped(resistance, maxResistance);
+        double code = damage <= 0 ? 0 : damage * (100.0 - capped) / 100.0;
+        return DotMitigatedFormula is { } f ? f(damage, capped, code) : code;
     }
 
     /// <summary>The resistance, maximum resistance and penetration for one damage type: penetration subtracts from
@@ -155,8 +179,8 @@ public static class DamageModel
     /// damage. The caller rounds the final total once, not the components.</summary>
     public static double MitigateBy(double damage, int effectiveResistance)
     {
-        if (damage <= 0) return 0;
-        return Math.Max(0, damage * (100.0 - effectiveResistance) / 100.0);
+        double code = damage <= 0 ? 0 : Math.Max(0, damage * (100.0 - effectiveResistance) / 100.0);
+        return ResistanceMitigatedFormula is { } f ? f(damage, effectiveResistance, code) : code;
     }
 
     /// <summary>Path of Building's <c>BlockChanceCap</c>: block chance cannot exceed 90%.</summary>
@@ -174,7 +198,8 @@ public static class DamageModel
     public static double EffectiveBlockChance(int chance, bool lucky = false, bool unlucky = false)
     {
         double p = Math.Clamp(chance, 0, BlockChanceCap) / 100.0;
-        return lucky == unlucky ? p * 100 : lucky ? (1 - (1 - p) * (1 - p)) * 100 : p * p * 100;
+        double code = lucky == unlucky ? p * 100 : lucky ? (1 - (1 - p) * (1 - p)) * 100 : p * p * 100;
+        return EffectiveBlockFormula is { } f ? f(chance, lucky, unlucky, code) : code;
     }
 
     /// <summary>
@@ -227,9 +252,10 @@ public static class DamageModel
     /// </summary>
     public static int MitigatePhysical(int damage, int armour, int additionalReduction)
     {
-        if (damage <= 0) return 0;
-        int reduction = Math.Clamp(ArmourReduction(armour, damage) + Math.Max(0, additionalReduction), 0, DamageReductionCap);
-        return (int)Math.Max(0, Math.Round(damage * (100.0 - reduction) / 100.0));
+        int armourPdr = damage <= 0 ? 0 : ArmourReduction(armour, damage);
+        int reduction = Math.Clamp(armourPdr + Math.Max(0, additionalReduction), 0, DamageReductionCap);
+        int code = damage <= 0 ? 0 : (int)Math.Max(0, Math.Round(damage * (100.0 - reduction) / 100.0));
+        return MitigatePhysicalFormula is { } f ? f(damage, armourPdr, additionalReduction, code) : code;
     }
 
     /// <summary>Damage after an additional damage reduction (elemental damage reduction from Endurance Charges, applied
@@ -237,11 +263,16 @@ public static class DamageModel
     /// the nearest point.</summary>
     public static int Reduce(int damage, int reduction)
     {
-        if (damage <= 0) return 0;
-        return (int)Math.Max(0, Math.Round(damage * (100.0 - Math.Clamp(reduction, 0, DamageReductionCap)) / 100.0));
+        int code = damage <= 0 ? 0 : (int)Math.Max(0, Math.Round(damage * (100.0 - Math.Clamp(reduction, 0, DamageReductionCap)) / 100.0));
+        return ReduceFormula is { } f ? f(damage, reduction, code) : code;
     }
 
     /// <summary>The chance for an attack to evade a defender with this evasion rating, given the attacker's accuracy.
     /// The 5% minimum hit chance means evasion cannot exceed 95%.</summary>
-    public static int EvadeChance(int evasion, int accuracy) => 100 - AccuracyHitChance(evasion, accuracy);
+    public static int EvadeChance(int evasion, int accuracy)
+    {
+        int hit = AccuracyHitChance(evasion, accuracy);
+        int code = 100 - hit;
+        return EvadeFromHitFormula is { } f ? f(hit, code) : code;
+    }
 }

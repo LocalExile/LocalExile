@@ -12,10 +12,26 @@ public static partial class Game
     /// <summary><c>impaled_debuff</c> (<c>BuffDefinitions</c> row 1217).</summary>
     public const ushort ImpaledBuffRow = 1217;
 
+    static readonly string[] TauntDurationInputs = ["base_seconds", "increased"];
+    static int _tauntFormulaVersion = -1;
+    static Formula? _tauntDurationFormula;
+
+    public static double ComputeTauntSeconds(double baseSeconds, int increased)
+    {
+        int version = Quantities.Version;
+        if (version != _tauntFormulaVersion)
+        {
+            _tauntDurationFormula = Quantities.For("taunt_duration_seconds", TauntDurationInputs, inDoubles: true);
+            _tauntFormulaVersion = version;
+        }
+        double code = baseSeconds * Math.Max(0, 1 + increased / 100.0);
+        return _tauntDurationFormula is { } f ? Quantities.RunDouble(f, code, [baseSeconds, increased]) : code;
+    }
+
     /// <summary>How long the player's taunts last: 3 s (wiki Taunt; the Basalt Flask's reminder text), raised by
     /// taunt_duration_+%.</summary>
     public static double TauntSeconds(Func<uint, int> get) =>
-        FlaskGrounds.TauntSeconds * Math.Max(0, 1 + get(Stat.TauntDurationPlusPct) / 100.0);
+        ComputeTauntSeconds(FlaskGrounds.TauntSeconds, get(Stat.TauntDurationPlusPct));
 
     /// <summary>Taunts the hostile living monsters within <paramref name="radius"/> cells of <paramref name="at"/> for
     /// <paramref name="seconds"/> (a warcry, a Basalt Flask); a new taunt replaces the player's old one on a monster (wiki
@@ -51,9 +67,13 @@ public static partial class Game
         target.TauntingPlayerId = player.Id;
         target.TakenFromPlayer = target.TakenFromPlayer with { All = player.EnemyDebuffs.TauntedDamageTakenPct };
         target.PresentationChanged?.Invoke();
-        int chance = StatSourceValues(player).GetValueOrDefault(Stat.ChanceToGainEnduranceChargeWhenYouTauntEnemyPct);
+        var sourceStats = StatSourceValues(player);
+        int chance = sourceStats.GetValueOrDefault(Stat.ChanceToGainEnduranceChargeWhenYouTauntEnemyPct);
         if (RandomRolls.Chance(chance, 100, AreaRng(player)))
             ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Endurance, 1, "taunt"));
+        // Replica Allure: "Gain # Life when you Taunt an Enemy".
+        if (sourceStats.GetValueOrDefault(Stat.LifeGainedOnTauntingEnemy) is int tauntLife and > 0)
+            RecoverByRuleLocked(player, "life", false, tauntLife, 0);
         return true;
     }
 
@@ -97,7 +117,8 @@ public static partial class Game
                 U68: Buff.Seconds((target.TauntedUntil - now) * target.RecipientDebuffRate)));
             counts[0]++;
         }
-        return taunter.EnemyDebuffs.TauntedDamageTakenPct;
+        return ActorScale.Saturate((long)taunter.EnemyDebuffs.TauntedDamageTakenPct
+            + WarcryTauntedDamageTakenPct(target, taunter, now));
     }
 
     /// <summary>This player's Yoke of Suffering value on a monster, as their enemy-debuff step sets it (0 while they do
@@ -470,7 +491,7 @@ public static partial class Game
         int championTauntRadius = current.Where(a => a.Template == ChampionNearbyTauntedTemplate && a.Radius > 0)
             .Select(a => a.Radius).DefaultIfEmpty().Max();
         var playerStats = CharacterPlayerStats(player);
-        StepDiscipleOfKitavaLocked(player, playerStats, now);
+        // Disciple of Kitava is ticked by upstream KeystoneMechanics.TickKeystoneMechanics.
         // The influenced blind and unique intimidate BuffTemplates use 35 and 25 cells respectively;
         // Rage Mastery's nearby_enemies_are_intimidated_while_you_have_rage uses 60 cells (6 metres).
         if (StatOf(playerStats, Stat.VirtualNearbyEnemiesAreBlinded) > 0)

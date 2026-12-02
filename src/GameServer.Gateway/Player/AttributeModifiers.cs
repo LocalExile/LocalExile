@@ -42,14 +42,20 @@ public readonly record struct AttributeModifiers(long Strength = 0, long Dexteri
     public (int Strength, int Dexterity, int Intelligence) Flat =>
         (Signed(Strength), Signed(Dexterity), Signed(Intelligence));
 
-    static int Final(decimal flat, long increased)
+    public static Func<decimal, long, int, int>? FinalFormula;
+
+    public static int ComputeFinal(decimal flat, long increased)
     {
         // Keep raw buckets wide through cancellation and scaling. Clamp only the final stat. Test the product's
         // magnitude before multiplying so even a directly constructed extreme long input cannot overflow decimal.
         decimal factor = 100m + increased;
-        if (flat == 0 || factor == 0 || Math.Sign(flat) != Math.Sign(factor)) return 0;
+        if (flat == 0 || factor == 0 || Math.Sign(flat) != Math.Sign(factor))
+            return FinalFormula is { } f0 ? f0(flat, increased, 0) : 0;
         if (Math.Abs(flat) >= int.MaxValue * 100m / Math.Abs(factor)) return int.MaxValue;
         decimal value = flat * factor / 100m;
-        return (int)Math.Clamp(decimal.Floor(value + 0.5m), 0, int.MaxValue);
+        int code = (int)Math.Clamp(decimal.Floor(value + 0.5m), 0, int.MaxValue);
+        return FinalFormula is { } f ? f(flat, increased, code) : code;
     }
+
+    static int Final(decimal flat, long increased) => ComputeFinal(flat, increased);
 }

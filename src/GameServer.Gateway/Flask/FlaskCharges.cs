@@ -169,6 +169,9 @@ public static class FlaskCharges
         int localExtra = local.GetValueOrDefault(Stat.LocalExtraMaxCharges);
         int maxCharges = Math.Max(1, type.MaxCharges + localExtra);
         if (MaxChargesFormula is { } maxF) maxCharges = maxF(type.MaxCharges, localExtra, maxCharges);
+        // Soul Ripper: "Consumes Maximum Charges to use".
+        if (local.GetValueOrDefault(Stat.LocalFlaskConsumesMaxChargesOnUse) != 0)
+            perUse = maxCharges;
         return type with
         {
             ChargesPerUse = perUse,

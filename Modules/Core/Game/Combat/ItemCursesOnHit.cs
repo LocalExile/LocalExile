@@ -33,8 +33,18 @@ public static partial class Game
             CurseOnHitLocked(player, target, effect, level, hitStats, now, 1);
         }
         if (mayTriggerMark && !ItemEffectRules.Enabled)
-            TryTriggeredAssassinsMarkLocked(player, target, hitStats.GetValueOrDefault(Stat.CurseOnHitLevelAssassinsMark),
-                now, hitStats, "AssassinsMarkTriggered");
+        {
+            int assMark = Math.Max(hitStats.GetValueOrDefault(Stat.CurseOnHitLevelAssassinsMark),
+                hitStats.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXAssassinsMarkWhenYouHitRareOrUniqueEnemy));
+            TryTriggeredMarkLocked(player, target, assMark, now, hitStats, "AssassinsMarkTriggered", "AssassinsMark");
+            int poachMark = Math.Max(hitStats.GetValueOrDefault(Stat.CurseOnHitLevelPoachersMark),
+                hitStats.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXPoachersMarkWhenYouHitRareOrUniqueEnemy));
+            TryTriggeredMarkLocked(player, target, poachMark, now, hitStats, "PoachersMarkTriggered", "PoachersMark");
+            int warMark = Math.Max(hitStats.GetValueOrDefault(Stat.CurseOnHitLevelWarlordsMark),
+                hitStats.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXWarlordsMarkWhenYouHitRareOrUniqueEnemy));
+            TryTriggeredMarkLocked(player, target, warMark, now, hitStats, "WarlordsMarkTriggered", "WarlordsMark");
+        }
+        TryExtinguishOnHitLocked(player, target, hitStats, now, random);
     }
 
     /// <summary>Whether a curse (a hex, not a mark) is running on the monster: "against Cursed Enemies".</summary>
@@ -100,16 +110,21 @@ public static partial class Game
             now, stats, "AssassinsMarkTriggeredAssassin");
 
     static void TryTriggeredAssassinsMarkLocked(Player player, SpawnedMonster target, int level, double now,
-        IReadOnlyDictionary<uint, int> stats, string sourceEffect)
+        IReadOnlyDictionary<uint, int> stats, string sourceEffect) =>
+        TryTriggeredMarkLocked(player, target, level, now, stats, sourceEffect, "AssassinsMark");
+
+    static void TryTriggeredMarkLocked(Player player, SpawnedMonster target, int level, double now,
+        IReadOnlyDictionary<uint, int> stats, string sourceEffect, string markEffect)
     {
         if (level <= 0 || !MayPaySkillCost(player)
             || target is not { Hostile: true, Dead: false, Life: > 0, Rarity: MonsterRarity.Rare or MonsterRarity.Unique }
             || ActiveMarkTarget(player, now) is not null) return;
         var skills = SkillsFor(player);
         int row = skills.EffectRow(sourceEffect);
+        if (row < 0) row = skills.EffectRow(markEffect);
         if (row < 0 || now < player.SkillReadyAt.GetValueOrDefault(row)
             || GemDisabled(player, row) is not null) return;
-        var own = ItemCurseStats(skills, sourceEffect, level);
+        var own = ItemCurseStats(skills, row == skills.EffectRow(sourceEffect) ? sourceEffect : markEffect, level);
         if (own.Count == 0) return;
         var triggered = new SupportedGem(row, level, 0, [], own, Granted: true);
         var caster = FinalPlayerStats(player).ToDictionary(p => p.Item1, p => p.Item2);
@@ -130,9 +145,9 @@ public static partial class Game
         {
             player.Frames.Area?.Life.Resend(player);
             if (player.ProjectileRuntime is { Active: true } session)
-                session.Enqueue(() => SendSkillCost(player, lifePaid, "Triggered Assassin's Mark cost"));
+                session.Enqueue(() => SendSkillCost(player, lifePaid, $"Triggered {markEffect} cost"));
         }
-        ApplyCurseDataLocked(player, target, 0, "AssassinsMark", own, now, false, stats);
+        ApplyCurseDataLocked(player, target, 0, markEffect, own, now, false, stats);
     }
 
     static void ApplyItemCurseLocked(Player player, SpawnedMonster target, string effect, int level, double now,

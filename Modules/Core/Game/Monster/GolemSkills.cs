@@ -15,6 +15,10 @@ public static partial class Game
     const uint FreshMeatDurationPercent = Stat.SupportRecentMinionsEffectDurationIsPctSummonDuration;
     const uint WakenedFuryChance = Stat.SupportRecentMinionsAdditionalCriticalStrikeChanceFromWakenedFury;
     const uint WakenedFuryMultiplier = Stat.SupportRecentMinionsAdditionalCriticalStrikeMultiplierFromWakenedFury;
+    static readonly uint ClawCriticalStrikeChancePlusPct = Stat.Of("claw_critical_strike_chance_+%");
+    static readonly uint ClawCriticalStrikeMultiplierPlus = Stat.Of("claw_critical_strike_multiplier_+");
+    static readonly uint ClawCritChanceAppliesToMinion = Stat.Of("modifiers_to_claw_critical_strike_chance_apply_minion_critical_strike_chance");
+    static readonly uint ClawCritMultiplierAppliesToMinion = Stat.Of("modifiers_to_claw_critical_strike_multiplier_apply_minion_critical_strike_multiplier");
     static readonly DamageType[] AvatarOfFireConversionSources = [DamageType.Physical, DamageType.Cold, DamageType.Lightning];
 
     static double FreshMeatSeconds(IReadOnlyDictionary<uint, int> own, double summonSeconds)
@@ -162,6 +166,10 @@ public static partial class Game
         {
             if (value != 0) values[stat] = ActorScale.Saturate((long)values.GetValueOrDefault(stat) + value);
         }
+        if (GolemStat(golem.Own, ClawCritChanceAppliesToMinion) != 0)
+            AddStat(Stat.CriticalStrikeChancePlusPct, GolemStat(playerStats, ClawCriticalStrikeChancePlusPct));
+        if (GolemStat(golem.Own, ClawCritMultiplierAppliesToMinion) != 0)
+            AddStat(Stat.BaseCriticalStrikeMultiplierPlus, GolemStat(playerStats, ClawCriticalStrikeMultiplierPlus));
         AddStat(Stat.BaseSkillAreaOfEffectPlusPct, PlaguebringerArea(player, playerStats, now));
         int helmetPhysical = MinionPhysicalFromHelmet(player, playerStats);
         AddStat(Stat.GlobalMinimumAddedPhysicalDamage, helmetPhysical);
@@ -306,7 +314,9 @@ public static partial class Game
         GolemAdd(values, Stat.EnemyPhysReductionPctPenaltyVsHit, Get(Stat.MinionsAttacksOverwhelmPctPhysicalDamageReduction));
         // "Minions have X% increased Damage over Time Multiplier": the id carries the
         // minion prefix in the middle, so the strip above never reaches it.
-        GolemAdd(values, Stat.DotMultiplierPlus, Get(Stat.BaseMinionDotMultiplierPlus));
+        GolemAdd(values, Stat.DotMultiplierPlus, Get(Stat.BaseMinionDotMultiplierPlus)
+            + Math.Min(30, Get(Stat.MinionDamageOverTimeMultiplierPlusPerMinionAbyssJewelUpToPlus30)
+                * Math.Max(0, Get(Stat.NumberOfMinionAbyssJewels))));
         GolemAdd(values, Stat.WitheredOnHitFor2SecondsPctChance, Get(Stat.MinionsHavePctChanceToInflictWitherOnHit));
         int ashChance = golem.Definition.Kind switch
         {
@@ -353,8 +363,14 @@ public static partial class Game
         {
             if (golem.Definition.Kind == "RagingSpirit" && Get(Stat.RagingSpiritDamagePlusPct) is int spiritDamage and not 0)
                 values[Stat.DamagePlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.DamagePlusPct) + spiritDamage);
-            if (golem.Definition.Kind == "Spectre" && Get(Stat.SpectresCriticalStrikeChancePlusPct) is int spectreCrit and not 0)
-                values[Stat.CriticalStrikeChancePlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.CriticalStrikeChancePlusPct) + spectreCrit);
+            if (golem.Definition.Kind == "Spectre")
+            {
+                if (Get(Stat.SpectresCriticalStrikeChancePlusPct) is int spectreCrit and not 0)
+                    values[Stat.CriticalStrikeChancePlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.CriticalStrikeChancePlusPct) + spectreCrit);
+                AddStat(Stat.DamagePlusPct, Get(Stat.SpectreDamagePlusPct));
+            }
+            if (golem.Definition.Kind == "AnimatedGuardian")
+                AddStat(Stat.BaseResistAllElementsPct, Get(Stat.AnimateGuardianElementalResistancesPct));
             values[Stat.GlobalMinimumAddedPhysicalDamage] = values.GetValueOrDefault(Stat.GlobalMinimumAddedPhysicalDamage)
                 + Get(Stat.NonGolemMinionGlobalMinimumAddedPhysicalDamage);
             values[Stat.GlobalMaximumAddedPhysicalDamage] = values.GetValueOrDefault(Stat.GlobalMaximumAddedPhysicalDamage)
@@ -363,6 +379,7 @@ public static partial class Game
             values[Stat.BaseMovementVelocityPlusPct] = values.GetValueOrDefault(Stat.Of("movement_speed_+%")) + values.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct);
             if (golem.Definition.Kind is "Skeleton" or "VaalSkeleton")
             {
+                AddStat(Stat.DamagePlusPct, Get(Stat.SkeletonsDamagePlusPct));
                 values[Stat.AttackSpeedPlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.AttackSpeedPlusPct)
                     + Get(Stat.SkeletonAttackSpeedPlusPct));
                 values[Stat.CastSpeedPlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.CastSpeedPlusPct)
@@ -608,6 +625,13 @@ public static partial class Game
             conversion.AddGlobal(DamageType.Fire, DamageType.Chaos, mods[Stat.BaseFireDamagePctToConvertToChaos]);
             int physicalAsChaos = GolemStat(playerStats, Stat.MinionsDealPctOfPhysicalDamageAsAdditionalChaosDamage);
             if (physicalAsChaos != 0) conversion.AddGain(DamageType.Physical, DamageType.Chaos, physicalAsChaos);
+            int elementalAsChaos = GolemStat(playerStats, Stat.MinionElementalDamagePctToAddAsChaos);
+            if (elementalAsChaos != 0)
+            {
+                conversion.AddGain(DamageType.Fire, DamageType.Chaos, elementalAsChaos);
+                conversion.AddGain(DamageType.Cold, DamageType.Chaos, elementalAsChaos);
+                conversion.AddGain(DamageType.Lightning, DamageType.Chaos, elementalAsChaos);
+            }
             if (avatarOfFire)
                 foreach (var type in AvatarOfFireConversionSources)
                     conversion.AddGlobal(type, DamageType.Fire, 50);
@@ -649,6 +673,8 @@ public static partial class Game
             if (projectileSkill) types.Add(2);
             var supportStats = golem.Own.Select(p => (Id: p.Key, p.Value))
                 .Where(p => multistrike || p.Id != Stat.SupportMultipleAttackDamagePlusPctFinal).ToArray();
+            bool zombieSlam = golem.Definition.Kind == "Zombie" && IsMonsterSlamEffect(effect);
+            int zombieSlamDamage = zombieSlam ? Own(Stat.ZombieSlamDamagePlusPct) + GolemStat(playerStats, Stat.ZombieSlamDamagePlusPct) : 0;
             (DamagePacket Hit, DamagePacket Ignited) ResolveDamage(DamagePacket source, int againstIgnited)
             {
                 var modified = DamagePacket.Empty;
@@ -658,7 +684,7 @@ public static partial class Game
                     if (effect == ElementalHitCloneShot && path.Type != prismatic) continue;
                     if (DamageStats.Prohibited(path.Type, DamageStat, attack: !spell)
                         || GemSupportDamage.Prohibited(path.Type, supportStats)) continue;
-                    double increase = (double)mods[Stat.DamagePlusPct] + animatedWeaponDamage
+                    double increase = (double)mods[Stat.DamagePlusPct] + animatedWeaponDamage + zombieSlamDamage
                         + (spell ? mods[Stat.SpellDamagePlusPct] : mods[Stat.AttackDamagePlusPct])
                         + (Raw(Stat.IsAreaDamage) != 0 ? mods[Stat.AreaDamagePlusPct] : 0);
                     if (projectileSkill && IsBeastCompanionKind(golem.Definition.Kind))
@@ -702,9 +728,8 @@ public static partial class Game
             double radius = Raw(Stat.ActiveSkillBaseAreaOfEffectRadius);
             if (radius <= 0) radius = SpectreChargeRoar(golem, effect) is not null ? 60
                 : id.Contains("Slam", StringComparison.Ordinal) ? 15 : 10;
-            bool zombieSlam = golem.Definition.Kind == "Zombie" && IsMonsterSlamEffect(effect);
             int areaIncrease = mods[Stat.BaseSkillAreaOfEffectPlusPct] + Raw(Stat.BaseSkillAreaOfEffectPlusPct);
-            if (zombieSlam) areaIncrease += Own(Stat.ZombieSlamAreaOfEffectPlusPct);
+            if (zombieSlam) areaIncrease += Own(Stat.ZombieSlamAreaOfEffectPlusPct) + GolemStat(playerStats, Stat.ZombieSlamAreaOfEffectPlusPct);
             radius *= (1 + Raw(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100.0)
                 * Math.Sqrt(Math.Max(0, 1 + areaIncrease / 100.0));
             ushort skill = (ushort)(0x4000 + index);
@@ -721,7 +746,7 @@ public static partial class Game
             int cooldownRecovery = GolemStat(playerStats, Stat.MinionCooldownRecoveryPlusPct)
                 + Own(Stat.MinionCooldownRecoveryPlusPct);
             if (golem.Definition.IsGolem) cooldownRecovery += GolemStat(playerStats, Stat.GolemCooldownRecoveryPlusPct);
-            if (zombieSlam) cooldownRecovery += Own(Stat.ZombieSlamCooldownSpeedPlusPct);
+            if (zombieSlam) cooldownRecovery += Own(Stat.ZombieSlamCooldownSpeedPlusPct) + GolemStat(playerStats, Stat.ZombieSlamCooldownSpeedPlusPct);
             if (golem.Definition.Kind == "HolyRelic" && effect is 9927 or 9928)
                 cooldownRecovery += GolemStat(playerStats, Stat.HolyRelicCooldownRecoveryPlusPct)
                     + Own(Stat.HolyRelicCooldownRecoveryPlusPct);

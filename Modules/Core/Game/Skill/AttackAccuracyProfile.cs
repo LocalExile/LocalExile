@@ -12,13 +12,15 @@ public readonly record struct AttackAccuracyProfile(int Rating, int MoreVsUnique
 
     public static AttackAccuracyProfile From(CharacterStats.Pools pools, IReadOnlyDictionary<uint, int> player,
         StatCatalog catalog, IReadOnlyDictionary<uint, int>? own = null,
-        IReadOnlyDictionary<uint, int>? local = null)
+        IReadOnlyDictionary<uint, int>? local = null, bool melee = false, bool blockedRecently = false)
     {
         bool Flag(uint key) => (player.GetValueOrDefault(key) != 0 || (own?.GetValueOrDefault(key) ?? 0) != 0);
         return new AttackAccuracyProfile(pools.Accuracy, pools.AccuracyMoreVsUniquePct, pools.AccuracyMoreInCloseRangePct,
             // Resolute Technique: "Your hits can't be Evaded".
             Flag(Stat.GlobalAlwaysHit) || (local?.GetValueOrDefault(Stat.LocalAlwaysHit) ?? 0) != 0
-            || Flag(Stat.ResoluteTechnique))
+            || Flag(Stat.ResoluteTechnique)
+            || (melee && Flag(Stat.MeleeHitsCannotBeEvadedWhileWieldingSword))
+            || (blockedRecently && (local?.GetValueOrDefault(Stat.LocalHitsWithThisWeaponAlwaysHitIfHaveBlockedRecently) ?? 0) != 0))
         {
             AlwaysHitsBurningEnemies = (local?.GetValueOrDefault(Stat.LocalAlwaysHitBurningEnemies) ?? 0) != 0,
             MoreVsMarked = TargetStateModifiers.MarkedAccuracyMorePct(player, own),

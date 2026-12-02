@@ -161,6 +161,13 @@ public static partial class Game
     {
         var before = player.Rampage.Current;
         var value = player.Rampage.Observe(now, enabled, player.PlayerLife > 0, !player.Closed && !player.RageRetired);
+        // Wyrmsign: "Lose all Endurance Charges when Rampage ends".
+        if (before.Active && !value.Active
+            && CharacterPlayerStats(player).GetValueOrDefault(Stat.LoseEnduranceChargesOnRampageEnd) != 0)
+        {
+            var charges = ChargesOf(player);
+            while (charges.CanSpend(ChargeType.Endurance)) charges.Spend(ChargeType.Endurance);
+        }
         if (before.MovementPercent != value.MovementPercent)
             player.ApplyMovementSpeedAt(enabled && player.PlayerLife > 0 && before.ExpiresAt is double end && now >= end ? end : now);
         if (enabled && player.PlayerLife > 0 && !player.Closed && !player.LeavingArea && !player.RageRetired)

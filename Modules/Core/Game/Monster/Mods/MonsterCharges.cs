@@ -92,6 +92,7 @@ public static partial class Game
     public static void GrantMonsterChargeLocked(GameArea? area, uint id, SpawnedMonster m, ChargeType type, double now, int count = 1, bool allowFriendly = false)
     {
         if (count <= 0 || m.Dead || m.Life == 0 || (!allowFriendly && !m.Hostile)) return;
+        if (area is not null && m.Hostile && NearbyPlayerBlocksMonsterChargesLocked(area, m, now)) return;
         var state = GetOrCreateChargeState(m);
         double until = now + MonsterChargeDurationSeconds;
         int maximum = MonsterChargeMaximum(m, type);
@@ -325,7 +326,8 @@ public static partial class Game
 
             ChargeType? refreshed = null;
             // of Endurance: +1 Endurance charge every 1 s while hit within the last 4 s.
-            if (hasEnduranceGen && now - m.PlayerHitAt <= RecentlySeconds && now - state.LastEnduranceTickAt >= 1.0)
+            if (hasEnduranceGen && now - m.PlayerHitAt <= RecentlySeconds && now - state.LastEnduranceTickAt >= 1.0
+                && !NearbyPlayerBlocksMonsterChargesLocked(area, m, now))
             {
                 state.LastEnduranceTickAt = now;
                 int gain = m.Effects[Stat.GainEnduranceChargePerSecondIfHaveBeenHitRecently];

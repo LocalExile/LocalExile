@@ -7,7 +7,23 @@ using GameServer.Core.World;
 public static partial class Game
 {
     public static readonly Store<Player, LeechSession> LeechSessions = new();
-    public static LeechSession LeechOf(Player player) => LeechSessions.GetValue(player, _ => new());
+    public static LeechSession LeechOf(Player player) => LeechSessions.GetValue(player, p => new()
+    {
+        LifeRemovedAtFull = now => OnLifeLeechRemovedAtFullLocked(p, now),
+    });
+
+    static void OnLifeLeechRemovedAtFullLocked(Player player, double now)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        var stats = StatSourceValues(player);
+        int adrChance = stats.GetValueOrDefault(Stat.ChanceToGainAdrenalineFor2SecondsOnLeechRemovedByFillingUnreservedLifePct);
+        if (adrChance > 0 && !player.WardBreak.Adrenaline(now) && RandomRolls.Chance(adrChance, 100, AreaRng(player))
+            && player.WardBreak.GrantAdrenaline(now, 2000, Stat.ChanceToGainAdrenalineFor2SecondsOnLeechRemovedByFillingUnreservedLifePct))
+            ApplyOnGainAdrenalineEffectsLocked(player, now, stats);
+        int onsChance = stats.GetValueOrDefault(Stat.ChanceToGainOnslaughtFor4SecondsOnLeechRemovedByFillingUnreservedLifePct);
+        if (onsChance > 0 && RandomRolls.Chance(onsChance, 100, AreaRng(player)))
+            KillOnslaughtOf(player).Gain(now, 4.0);
+    }
 
     // Invisible BuffDefinitions rows for the leech overlay on the life, mana and energy-shield orbs.
     const ushort LifeLeechBuffRow = 39, ManaLeechBuffRow = 38, EnergyShieldLeechBuffRow = 40;
@@ -206,6 +222,14 @@ public static partial class Game
         player.EnergyShield.Gain(instant.EnergyShield + (session.RecoversEnergyShield ? gain.EnergyShield : 0));
         session.InstantLifeChanged |= life != player.PlayerLife;
         session.InstantManaChanged |= mana != player.PlayerMana;
+        if (sources.LifeLeechAppliesToEnemiesPct > 0 && amounts.Life > 0 && !target.Dead && target.Life > 1 && !target.Invulnerable)
+        {
+            double rawChaos = amounts.Life * sources.LifeLeechAppliesToEnemiesPct / 100.0;
+            int retchDamage = (int)Math.Clamp(Math.Round(DamageModel.Mitigate(
+                rawChaos, target.Effects[Stat.BaseChaosDamageResistancePct], 75)), 0, int.MaxValue);
+            if (retchDamage > 0)
+                target.Life = target.Life > (uint)retchDamage ? target.Life - (uint)retchDamage : 1;
+        }
         TrimLeechLocked(player);
     }
 
@@ -232,13 +256,27 @@ public static partial class Game
     }
 
     static void LeechFromMinionDamageLocked(Player player, SpawnedMonster target, int damage, double now,
-        IReadOnlyDictionary<uint, int>? ownerStats)
+        IReadOnlyDictionary<uint, int>? ownerStats, bool isZombie = false)
     {
         if (damage <= 0 || player.PlayerLife == 0 || target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0
             || target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0) return;
         ownerStats ??= CharacterPlayerStats(player);
-        int rate = ownerStats.GetValueOrDefault(Stat.LifeLeechFromMinionDamagePct);
-        LeechFromOwnedDamageLocked(player, target, damage * (rate / 100d), now);
+        double lifeAmount = damage * (ownerStats.GetValueOrDefault(Stat.LifeLeechFromMinionDamagePct) / 100d);
+        if (isZombie && ownerStats.GetValueOrDefault(Stat.Strength) >= 1000
+            && ownerStats.GetValueOrDefault(Stat.ZombieDamageLeechedAsLifeToYouPermyriadIfOver1000Strength) is int zLife and > 0)
+            lifeAmount += damage * (zLife / 10000d);
+        if (lifeAmount > 0) LeechFromOwnedDamageLocked(player, target, lifeAmount, now);
+        if (isZombie && ownerStats.GetValueOrDefault(Stat.Intelligence) >= 1000
+            && ownerStats.GetValueOrDefault(Stat.ZombieDamageLeechedAsEnergyShieldToYouPermyriadIfOver1000Intelligence) is int zEs and > 0
+            && target.Effects[Stat.CannotHaveEnergyShieldLeechedFrom] == 0)
+        {
+            var session = LeechOf(player);
+            var instant = session.Hit(now, (0, 0, damage * (zEs / 10000d)),
+                player.PlayerLife >= LifeCap(player), player.PlayerMana >= (uint)UnreservedMana(player),
+                player.EnergyShield.Current >= player.EnergyShield.Maximum);
+            player.EnergyShield.Gain(instant.EnergyShield);
+            TrimLeechLocked(player);
+        }
     }
 
     static void LeechFromTotemHitLocked(Player player, SpawnedMonster target, int damage, double now,

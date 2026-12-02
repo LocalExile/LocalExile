@@ -79,10 +79,11 @@ public static partial class Game
             ApplyPolaricAshOnIgniteLocked(player, m, now);
         }
         ShowDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, now);
-        if (player.PlayerLife > 0 && CharacterPlayerStats(player).GetValueOrDefault(Stat.ElementalAilmentsReflectedToSelf) != 0)
+        if (player.PlayerLife > 0 && CharacterPlayerStats(player) is var reflectStats
+            && (reflectStats.GetValueOrDefault(Stat.ElementalAilmentsReflectedToSelf) != 0
+                || reflectStats.GetValueOrDefault(Stat.IgnitesReflectedToSelf) != 0))
         {
-            var stats = CharacterPlayerStats(player);
-            var defences = PlayerElementalDefencesAt(player, now, stats.GetValueOrDefault);
+            var defences = PlayerElementalDefencesAt(player, now, reflectStats.GetValueOrDefault);
             ApplyPlayerAilmentsLocked(player, now, ailments =>
                 ailments.Inflict(PlayerElementalAilments.Kind.Ignite, ignite.DamagePerSecond, ignite.RemainingSeconds,
                     now, defences, player.IncomingHitRandom));
@@ -222,6 +223,7 @@ public static partial class Game
     {
         get(Stat.SupportIgniteProliferationRadius), get(Stat.IgniteProliferationRadius),
         get(Stat.GlovesIgniteProliferationRadius), get(Stat.PassiveNotableIgniteProliferationRadius),
+        get(Stat.LocalEmberglowIgniteProliferationRadius),
         get(Stat.SpreadIgniteToNearbyEnemies) != 0 ? 15 : 0,
         get(Stat.FlaskIgniteProliferationRadius), hand == "main_hand" ? get(Stat.MainHandIgniteProliferationRadius) : 0,
         get(Stat.ElementalStatusEffectAuraRadius), get(Stat.ElementalistElementalStatusEffectAuraRadius),
@@ -331,7 +333,7 @@ public static partial class Game
         double freshRecovery = playerIgnite && ownIgnite ? LifeOnFreshIgnite(player, target, now) : 0;
         if (!target.Ignites.TryApply(settings, critical, now, e[Stat.AvoidIgnitePct],
                 e[Stat.ImmuneToIgnite] != 0 || e[Stat.CannotBeIgnited] != 0, player.IgniteRandom,
-                UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectTakenStat), out igniteDps)) return null;
+                UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectTakenStat), out igniteDps, player)) return null;
         player.Area.ActiveIgniteMonsters.Add(id);
         player.Area.RecentlyIgnitedMonsters.Add(id);
         InflictedLocked(player, target, AilmentType.Ignite, now + settings.Seconds);
@@ -355,6 +357,17 @@ public static partial class Game
                 && PlayerStatValues(player).GetValueOrDefault(Stat.FireDamageTakenWhenEnemyIgnited) is int fireSelfDamage and > 0)
                 ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Fire, fireSelfDamage, fireSelfDamage), now,
                     "death from Eye of Innocence self-damage");
+            if (ownIgnite && player.PlayerLife > 0 && igniteDps > 0 && settings.Seconds > 0
+                && (playerStats ?? CharacterPlayerStats(player)) is var ignReflectStats
+                && (ignReflectStats.GetValueOrDefault(Stat.IgnitesReflectedToSelf) != 0
+                    || ignReflectStats.GetValueOrDefault(Stat.ElementalAilmentsReflectedToSelf) != 0))
+            {
+                double reflectedDps = igniteDps;
+                var defences = PlayerElementalDefencesAt(player, now, ignReflectStats.GetValueOrDefault);
+                ApplyPlayerAilmentsLocked(player, now, ailments =>
+                    ailments.Inflict(PlayerElementalAilments.Kind.Ignite, reflectedDps, settings.Seconds,
+                        now, defences, player.IncomingHitRandom));
+            }
         }
         ShowDotBuffLocked(player, id, target.Ignites, IgnitedBuffRow, now);
         return [];
@@ -438,7 +451,8 @@ public static partial class Game
     // Fire's burn (BurnAround) commits them. They burn on while the player is dead (the kill then gives no experience,
     // MonsterKilled).
     public static Task BurnIgnited(Player player) =>
-        TickStrongestDots(player, player.Area.ActiveIgniteMonsters, m => m.Ignites, (m, now) => MonsterDotTaken(m, DamageType.Fire, now),
+        TickStrongestDots(player, player.Area.ActiveIgniteMonsters, m => m.Ignites,
+            (m, now) => MonsterDotTaken(m, m.Ignites.ActiveDealsChaos(now) ? DamageType.Chaos : DamageType.Fire, now),
             "burnt to death by ignite");
 
     // One tick of a strongest-only set (ignites, bleeds: <paramref name="of"/>), <paramref name="factor"/> the monster's
@@ -448,7 +462,7 @@ public static partial class Game
         Func<SpawnedMonster, double, double>? aggravated = null, Action<SpawnedMonster, double>? settle = null, bool chaos = false)
     {
         if (activeSet.Count == 0) return;
-        var hits = new List<(uint Id, SpawnedMonster M, uint Life, int Damage)>();
+        var hits = new List<(uint Id, SpawnedMonster M, uint Life, int Damage, bool Unowned)>();
         using (ProjectileMutation(player))
         {
             if (player.Closed || player.LeavingArea || activeSet.Count == 0) return;
@@ -483,24 +497,30 @@ public static partial class Game
                 if (damage == 0) continue;
                 int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos, AreaTime(player));
                 bool stageStarts = false;
-                if (lifeDamage > 0) (m.Life, stageStarts) = TakeOwnerDamageLocked(player, m, lifeDamage);
+                var spreadOwner = set.DamageSpreadOwner;
+                var owner = spreadOwner is null ? player : DotOwner(player, spreadOwner);
+                if (lifeDamage > 0)
+                    (m.Life, stageStarts) = owner is null ? TakeAreaDamageLocked(player.Area, m, lifeDamage, now)
+                        : TakeOwnerDamageLocked(owner, m, lifeDamage);
                 m.Aggro = m.Life > 0;
                 if (m.Life == 0)
                 {
+                    if (owner is null) CaptureLootAilmentsAtDeath(m, now);
+                    if (spreadOwner is not null) m.LastHitBy = owner;
                     m.Dead = true;
                     CleanupDeadMonsterLocked(player.Area, id, m);
-                    CollectVaalSoulAtDeathLocked(player, m);
+                    if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
                     EndDot(player, id, ref set.Buff, set.BuffSource);
                     RecordDegenLoot(player.Area, m, set.DamageLoot is null ? now : set.DamageLootAt, set.DamageLoot);
                     set.Clear(burnt: true);
                     (done ??= []).Add(id);
                 }
-                hits.Add((id, m, m.Life, damage));
+                hits.Add((id, m, m.Life, damage, owner is null));
                 if (stageStarts) CommitBossStage(player, id, m, now);
             }
             if (done is not null) foreach (uint id in done) activeSet.Remove(id);
         }
-        foreach (var (id, m, life, damage) in hits)
+        foreach (var (id, m, life, damage, unowned) in hits)
         {
             if (life == 0)
             {
@@ -513,7 +533,11 @@ public static partial class Game
                     $"0x01b1 monster 0x{id:x} ({m.Label}) {died}");
             else
                 Note(life == 0 ? $"0x01b1 monster 0x{id:x} ({m.Label}) {died}" : null);
-            if (life == 0) await DotKilled(player, id, m);
+            if (life == 0)
+            {
+                if (unowned) await MonsterKilled(player, id, m, byMinion: true);
+                else await DotKilled(player, id, m);
+            }
         }
     }
 }

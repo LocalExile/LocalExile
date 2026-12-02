@@ -90,11 +90,14 @@ public static class SupportedAttackDamage
         AttackAccuracyProfile accuracy)
     {
         get = WeaponAttributeDamage.Read(WeaponAttributeDamage.Armed(weapon), get);
+        int extraIncreased = WeaponIncrease(weapon, get);
+        if (types.Contains(19) && types.Contains(7) && WeaponTypeDamage.TwoHanded(weapon.ItemClass) && !weapon.Bow)
+            extraIncreased = ActorScale.Saturate((long)extraIncreased + get(Stat.TwoHandedMeleeAreaDamagePlusPct));
         return PlayerHitDamage.Resolve(Raw(weapon, get, accuracy, melee: types.Contains(19)), HitModifiers(weapon, get, accuracy.Rating),
             WithWeaponGains(new(), weapon, get), spell: false,
             melee: types.Contains(19), area: types.Contains(7), projectile: types.Contains(2), skillTypes: types,
             wieldingBow: weapon.Bow, wieldingWand: weapon.WieldingWand, retaliation: types.Contains(120),
-            additionalIncreased: WeaponIncrease(weapon, get), additional: WeaponTypeDamage.Of(weapon, get));
+            additionalIncreased: extraIncreased, additional: WeaponTypeDamage.Of(weapon, get));
     }
 
     // Fan of Blades' damage is "with" the attacking weapon, unlike its either-hand "while wielding" count.
@@ -124,9 +127,13 @@ public static class SupportedAttackDamage
         var local = WeaponBase(weapon);
         var added = DamageStats.RawAdded(DamagePacket.Empty, get, spell: false);
         if (melee && !WeaponAttributeDamage.Armed(weapon))
+        {
             added = added.Add(DamageType.Lightning, new DamageRange(
                 get(Stat.AttackMinimumAddedMeleeLightningDamageWhileUnarmed),
                 get(Stat.AttackMaximumAddedMeleeLightningDamageWhileUnarmed)));
+            var physical = Game.HollowPalmAddedPhysical(get, melee: true, armed: false);
+            if (!physical.IsZero) added = added.Add(DamageType.Physical, physical);
+        }
         // Use the hand/skill's resolved rating, before target-conditional hit-chance modifiers.
         long accuracyGroups = Math.Max(0, accuracy.Rating) / 200;
         added = added.Add(DamageType.Lightning, new(
@@ -192,6 +199,8 @@ public static class SupportedAttackDamage
             ? weapon.LocalSources.GetValueOrDefault(Stat.WeaponPhysicalDamagePctToAddAsRandomElement)
             : get?.Invoke(Stat.WeaponPhysicalDamagePctToAddAsRandomElement) ?? 0;
         if (randomGain > 0) conversion.AddPhysicalRandomElementGain(randomGain);
+        int coldOrLightningGain = weapon.LocalSources?.GetValueOrDefault(Stat.LocalPhysicalDamagePctToGainAsColdOrLightning) ?? 0;
+        if (coldOrLightningGain > 0) conversion.AddPhysicalColdOrLightningGain(coldOrLightningGain);
         if (weapon.WieldingWand && get is not null)
         {
             conversion.AddGlobal(DamageType.Physical, DamageType.Lightning, get(Stat.WandPhysicalDamagePctToConvertToLightning));

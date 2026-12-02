@@ -297,9 +297,6 @@ public static partial class Game
             player.OnBurningGround = onBurning;
             SetGroundContact(player, GroundContactSource.MonsterSkill, contact);
             player.InCausticCloud = inCaustic;
-            player.ElementalAilments.GroundShockPct = standing.GetValueOrDefault(lightningRow) is { } shock
-                ? (int)Math.Truncate(shock.Stats.GetValueOrDefault(Stat.BaseDamageTakenPlusPctFromShock)
-                    * DamageFactor(PlayerStat(player, Stat.ShockedGroundEffectOnSelfPlusPct))) : 0;
             if (burningChanged && PlayerStat(player, Stat.MovementSpeedPlusPctWhileOnBurningGround) != 0)
             {
                 MarkPlayerStats(player, PlayerStatStep.Sources);
@@ -328,6 +325,10 @@ public static partial class Game
             var holder = holders.TryGetValue(row, out var h) ? h : holders[row] = new object();
             if (ground is null) { await ReleasePlayerDebuff(player, holder); holders.Remove(row); }
             else await HoldPlayerDebuff(player, holder, row, ground.Owner, ground.Stats);
+            if (row == ShockedGroundBuff)
+                player.ElementalAilments.GroundShockPct = ground is not null && HasPlayerDebuff(player, row)
+                    ? (int)Math.Truncate(ground.Stats.GetValueOrDefault(Stat.BaseDamageTakenPlusPctFromShock)
+                        * DamageFactor(PlayerStat(player, Stat.ShockedGroundEffectOnSelfPlusPct))) : 0;
         }
     }
 

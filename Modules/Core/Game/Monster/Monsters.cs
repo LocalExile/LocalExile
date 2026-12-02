@@ -3369,7 +3369,10 @@ public static partial class Game
             () => SelfCriticalReduction(player),
             now: now, cannotCrit: MonsterAttackCannotCrit(player, m, a)
                 || m.Effects[Stat.GlobalCannotCrit] != 0
-                || (StatOf(Stat.EnemiesPoisonedByYouCannotDealCriticalStrikes) != 0 && m.Poisons.Stacks(now) > 0),
+                || (StatOf(Stat.EnemiesPoisonedByYouCannotDealCriticalStrikes) != 0 && m.Poisons.Stacks(now) > 0)
+                || (EnemyMaimed(m, now) && StatOf(Stat.AbyssalGazeRangedAbyssJewelsNeeded) is int rNeed and > 0
+                    && StatOf(Stat.NumberOfRangedAbyssJewels) >= rNeed
+                    && StatOf(Stat.AbyssalGazeMaimYouApplyCausesCannotDealCriticalStrikesIfEnoughRangedAbyssJewels) != 0),
             additionalCritical: PlayerBrittleCriticalChance(player, now) + StatOf(Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf),
             // Overwhelm's aura lowers the multiplier of a monster in it: -30 base_critical_strike_multiplier_+.
             extraCriticalMultiplier: () => EnemyAuraStatLocked(player, m, here, now, Stat.BaseCriticalStrikeMultiplierPlus),
@@ -3381,6 +3384,14 @@ public static partial class Game
         var baseHit = baseDamage.Scale(SpiderOutgoingFactor(m, now));
         if (EnemyAuraConversionLocked(player, m, here, now, StatOf) is { } auraConversion)
             (rolled, baseHit) = (rolled.Convert(auraConversion), baseHit.Convert(auraConversion));
+        // Pyroshock Clasp: enemies shocked by you have X% of Physical Damage converted to Lightning.
+        if (StatOf(Stat.EnemiesShockedByYouHavePhysicalDamagePctConvertedToLightning) is int shockPhysConv and > 0
+            && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0)
+        {
+            var shockConv = new DamageConversion();
+            shockConv.AddGlobal(DamageType.Physical, DamageType.Lightning, Math.Min(100, shockPhysConv));
+            (rolled, baseHit) = (rolled.Convert(shockConv), baseHit.Convert(shockConv));
+        }
         // Glacial Wave, Sap and Frigid Wake: less/reduced damage dealt scales both the hit and its ailment base.
         double lessened = m.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(m, now)
             * SigilEnemyDamageFactor(player, m, now)
@@ -3388,6 +3399,21 @@ public static partial class Game
             * CompanionTauntedHitAgainstOtherFactor(player, m, now)
             * EnemyAuraHitDamageFactorLocked(player, m, here, now)
             * (m.HasCurses && m.Curses.DelayedStat(Stat.WhileCurseIs33PctExpiredMalediction, now) != 0 ? 0.9 : 1.0);
+        // Deadeye Focal Point: less damage taken from other enemies near your Marked enemy.
+        if (StatOf(Stat.DamageTakenPlusPctFinalFromEnemiesNearMarkedEnemy) is int focalPct and not 0
+            && ActiveMarkTarget(player, now) is { } focalMarked && !ReferenceEquals(focalMarked, m)
+            && Dist(focalMarked.Walk.Position(now), m.Walk.Position(now)) <= 60)
+            lessened *= Math.Max(0, 1 + focalPct / 100d);
+        // Champion Bring the Battle: enemies taunted by another target deal less damage to you.
+        if (StatOf(Stat.TauntedEnemiesDamagePlusPctFinalVsNonTauntTarget) is int tauntOtherPct and not 0
+            && (m.TauntedUntil > now && m.TauntingPlayerId is uint taunter && taunter != player.Id
+                || DecoyTarget(m, now) is not null))
+            lessened *= Math.Max(0, 1 + tauntOtherPct / 100d);
+        // Abyssal Gaze (Melee): Intimidated enemies deal less damage when enough Murderous Eye Jewels are socketed.
+        if (m.IntimidatedUntil > now && StatOf(Stat.AbyssalGazeMeleeAbyssJewelsNeeded) is int mNeed and > 0
+            && StatOf(Stat.NumberOfMeleeAbyssJewels) >= mNeed
+            && StatOf(Stat.AbyssalGazeIntimidateYouApplyCausesDamagePlusPctFinalIfEnoughMeleeAbyssJewels) is int gazeIntimidateDmg and not 0)
+            lessened *= Math.Max(0, 1 + gazeIntimidateDmg / 100d);
         if (lessened < 1) (rolled, baseHit) = (rolled.Scale(lessened), baseHit.Scale(lessened));
         double eleAuraFactor = EnemyAuraElementalDamageFactorLocked(player, m, here, now);
         if (eleAuraFactor < 1)
@@ -3475,7 +3501,15 @@ public static partial class Game
             }
             if (type == DamageType.Physical)
                 value = WardBreakEffects.RangedPhysical(value, attackHit && (projectile || a.Projectile is not null), StatOf);
-            int extraTakenPct = sourceTakenPct + (DamageTypes.IsElemental(type) ? pantheonElemTakenPct : 0);
+            int damnationPct = StatOf(Stat.DamageTakenPlusPctToAnElementFor4SecondsWhenHitByDamageFromAnElement);
+            int damnationElem = damnationPct != 0 && type switch
+            {
+                DamageType.Fire => player.RecentEvents.Happened(TakenFireElementHit, now),
+                DamageType.Cold => player.RecentEvents.Happened(TakenColdElementHit, now),
+                DamageType.Lightning => player.RecentEvents.Happened(TakenLightningElementHit, now),
+                _ => false,
+            } ? damnationPct : 0;
+            int extraTakenPct = sourceTakenPct + (DamageTypes.IsElemental(type) ? pantheonElemTakenPct + damnationElem : 0);
             double unblockedRaw = value * PlayerAilmentDamageTakenFactor(player, now,
                     extraTakenPct + PlayerDamageTaken.IncreasedPct(type, melee: !a.Ranged && attackHit, StatOf, spell: spellHit, projectile: projectile))
                 * reservationFactor * ReservationTypedHitTakenFactor(player, type, now, StatOf) * windDancer * opportunisticFactor
@@ -3525,6 +3559,12 @@ public static partial class Game
             physicalDamage = Math.Min((int)Math.Round((double)physicalDamage * damage / full), Math.Max(0, damage - chaosDamage));
             fireDamage = (int)Math.Round((double)fireDamage * damage / full);
         }
+        if (physicalDamage > 0 && BeastPhysicalDamageTakenModifier(m, StatOf) is int beastMod and not 0)
+        {
+            int nextPhys = Math.Max(0, physicalDamage + beastMod);
+            damage = Math.Max(0, damage + (nextPhys - physicalDamage));
+            physicalDamage = nextPhys;
+        }
         // Untiring & Divine Shield: avoidance, suppression and what a block keeps out count as prevented; damage taken as another type does not.
         double preventedPhysical = shifted[DamageType.Physical].Min - physicalDamage;
         PreventedDamageOf(player).Add(now, preventedPhysical);
@@ -3562,13 +3602,31 @@ public static partial class Game
             new(FortificationDamageTakenLocked(player, (int)r.Min, now, stats), FortificationDamageTakenLocked(player, (int)r.Max, now, stats))), now, stats, suppressed);
         // Ghost Dance: when Hit, lose 1 Ghost Shroud to recover ES equal to 3% of Evasion Rating before taking the hit.
         ConsumeGhostShroudOnHitLocked(player, now, stats);
+        // Berserker Defy Pain: recover missing unreserved Life per Defiance stack before taking the hit.
+        ApplyDefyPainBeforeHitLocked(player, now, stats);
         // Retail PoE: having > 0 Energy Shield at the time of the hit grants 50% chance to avoid stun,
         // even if the hit depletes Energy Shield to 0.
         bool hadEnergyShield = player.EnergyShield.Current > 0;
         long lifeBefore = player.PlayerLife;
         int lifeDamage = DamagePlayerHitFrom(player, physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage), chaosDamage,
-            now, stats, ailmentTaken, attacker: id, enemyHit: m.Hostile);
+            now, stats, ailmentTaken, attacker: id, enemyHit: m.Hostile, reportHit: GameEvents.MonsterHitTaken.Any, out var report,
+            suppressed: suppressed);
         player.PlayerLife = (uint)Math.Max(0, lifeBefore - lifeDamage);
+        // Araku Tiki: "Gain Elusive on reaching Low Life".
+        if (lifeDamage > 0 && player.PlayerLife > 0 && player.PlayerMaxLife > 0
+            && StatOf(Stat.GainElusiveOnReachingLowLife) != 0)
+        {
+            long threshold = LowLifeThresholdPct(stats);
+            if (lifeBefore * 100 > (long)player.PlayerMaxLife * threshold
+                && (long)player.PlayerLife * 100 <= (long)player.PlayerMaxLife * threshold)
+                GrantLowLifeElusiveLocked(player, now);
+        }
+        if (lifeDamage > 0 && player.PlayerLife > 0)
+            RecordDefyPainAfterHitLocked(player, now, stats);
+        if (ailmentTaken[DamageType.Fire].Min > 0) player.RecentEvents.Record(TakenFireElementHit, now);
+        if (fireDamage > 0) RecordWave6FireHitTakenLocked(player, fireDamage, now);
+        if (ailmentTaken[DamageType.Cold].Min > 0) player.RecentEvents.Record(TakenColdElementHit, now);
+        if (ailmentTaken[DamageType.Lightning].Min > 0) player.RecentEvents.Record(TakenLightningElementHit, now);
         // Culling Strike from the monster: map_kill_enemy_on_hit_if_under_20%_life ("Monsters Kill things with 20% or
         // lower Life on Hit", MapModApply) kills a player the hit leaves at 20% of maximum Life or lower.
         if (!blocked && player.PlayerLife > 0 && m.Effects[Stat.KillEnemyOnHitIfUnder20PctLife] > 0
@@ -3588,6 +3646,10 @@ public static partial class Game
         }
         TrimLeechLocked(player);
         var incomingAilments = MergeMonsterModAilments(a.Ailments, m.Effects);
+        bool blindedNoDamagingAilments = StatOf(Stat.EnemiesBlindedByYouCannotInflictDamagingAilments) != 0
+            && Blinded(player, id, now);
+        if (blindedNoDamagingAilments || ImmuneToAilmentFromAilmentedAttacker(m, StatOf, ignite: true, bleed: false, now))
+            incomingAilments = incomingAilments with { NoIgnite = true };
         double dotAuraFactor = EnemyAuraDotDamageFactorLocked(player, m, here, now);
         var dotBaseHit = dotAuraFactor < 1 ? baseHit.Scale(dotAuraFactor) : baseHit;
         if (!BlockedByCursedEnemyAilmentImmunity(m, stats, now))
@@ -3599,9 +3661,10 @@ public static partial class Game
             AlternateAilmentsOnPlayerLocked(player, m, takenForAilments,
                 blocked, now, stats, incomingAilments, critical: monsterCritical);
         }
-        ApplyMonsterDamagingAilmentsLocked(player, id, m, dotBaseHit, blocked, now, attack: attackHit, prepared: stats,
-            skillPoisonChance: a.PoisonChance, skillPoisonSeconds: a.PoisonSeconds, critical: monsterCritical,
-            skillAlwaysBleeds: a.AlwaysBleedsOnHit);
+        if (!blindedNoDamagingAilments && !ImmuneToAilmentFromAilmentedAttacker(m, StatOf, ignite: false, bleed: true, now))
+            ApplyMonsterDamagingAilmentsLocked(player, id, m, dotBaseHit, blocked, now, attack: attackHit, prepared: stats,
+                skillPoisonChance: a.PoisonChance, skillPoisonSeconds: a.PoisonSeconds, critical: monsterCritical,
+                skillAlwaysBleeds: a.AlwaysBleedsOnHit);
         if (!damageSuppressed)
         {
             ApplyMonsterDecayLocked(player, id, m, blocked, now, stats);
@@ -3617,8 +3680,12 @@ public static partial class Game
         RecordIncomingHitLocked(player, now, spellHit, blocked, suppressed, lifeDamage, damage > 0, monsterCritical,
             projectile: projectile, attack: attackHit, attacker: m, stats: stats, byId: id, physicalTaken: physicalDamage,
             fireDamage: Math.Clamp(fireDamage, 0, Math.Max(0, damage)));
+        if (monsterCritical) RecordWave6PlayerCritHitLocked(player, stats, now);
+        if (suppressed && player.PlayerLife > 0) _ = GrantWave6LifeFlaskChargesOnSuppress(player);
         BarkskinOnEnemyHitLocked(player, attackHit, spellHit, now, stats);
         GameEvents.RunMonsterHitPlayer(player, id, m, now);
+        if (report.Taken is { } hitTaken)
+            GameEvents.RunMonsterHitTaken(new(player, id, m, shifted, hitTaken, report.Damage, blocked, now));
         // "Recover # Life when you Suppress Spell Damage" (Elevore).
         // A live effect rule (when_hit, suppressed) recovers it instead; this runs with the rules off.
         if (suppressed && !EffectRules.LiveFor(player, Stat.RecoverXLifeOnSuppressingSpell)
@@ -3678,6 +3745,11 @@ public static partial class Game
                 HasCurrentEnergyShield: hadEnergyShield,
                 AlwaysStun: alwaysStun) { MaximumEnergyShield = player.EnergyShield.Maximum };
             recovery = CommitIncomingPlayerHitRecoveryLocked(player, stunDamage, now, id, hitContext, stats);
+            if (!blocked && recovery is not null)
+            {
+                RecordWave6PlayerStunnedLocked(player, stats, now);
+                if (player.RecentEvents.Happened(StatConditions.CastSpell, now)) RecordWave7PlayerStunnedWhileCastingLocked(player, now);
+            }
         }
         else if (WardBreakEffects.StunRecoverySource is var turtle && stats.GetValueOrDefault(turtle) > 0)
             Console.WriteLine($"[gateway] Turtle Shell hit ineligible: block={blocked}, ranged={a.Ranged}, "
@@ -3690,6 +3762,14 @@ public static partial class Game
             player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, (long)damage * recoverPct / 100, ref carry);
             TrimLeechLocked(player);
         }
+        if (spellHit && !blocked && damage > 0)
+            OnWave7PlayerHitBySpellLocked(player, damage, stats, now);
+        if (!blocked && damage > 0)
+        {
+            OnWave8PlayerHitLocked(player, m, damage, monsterCritical, stats, now);
+            OnWave9PlayerHitLocked(player, damage, wardBroken: false, stats, now);
+        }
+        if (blocked) OnWave7PlayerBlockLocked(player, m, stats, now);
         if (!blocked && player.PlayerLife > 0)
             IncomingImpaleContactLocked(player, id, m, attackHit, rolled[DamageType.Physical].Min, now, here, stats);
         uint life = player.PlayerLife;

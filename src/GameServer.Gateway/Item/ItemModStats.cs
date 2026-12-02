@@ -272,10 +272,38 @@ public static class ItemModStats
     static bool CelestialBossInPresence(StatConditions.Subject subject) =>
         subject.Flags is null || !subject.Flags.TryGetValue(StatConditions.CelestialBossInPresence, out bool present) || present;
 
+    public static Func<int, long, int, int>? ScaledValueFormula;
+    public static Func<bool, int, int, int, int, int>? ShieldBlockFormula;
+    public static Func<int, int, int, int, int, int>? AttributeRequirementFormula;
+    public static Func<int, int, int>? ModLevelRequirementFormula;
+
     /// <summary>The game's increased-effect multiplication on one integer value, rounded down like the Adorned's
     /// jewel effect (Items.AdornedJewel).</summary>
-    static int Scale(int value, long percent) => percent == 0 ? value
-        : (int)Math.Clamp(Math.Floor((decimal)value * (100 + percent) / 100), int.MinValue, int.MaxValue);
+    public static int Scale(int value, long percent)
+    {
+        int code = percent == 0 ? value
+            : (int)Math.Clamp(Math.Floor((decimal)value * (100 + percent) / 100), int.MinValue, int.MaxValue);
+        return ScaledValueFormula is { } f ? f(value, percent, code) : code;
+    }
+
+    public static int ComputeShieldBlock(bool noBlock, int baseBlock, int addedBlock, int incPct)
+    {
+        int code = noBlock ? 0
+            : (int)(Math.Max(0L, (long)baseBlock + addedBlock) * Math.Max(0L, 100L + incPct) / 100L);
+        return ShieldBlockFormula is { } f ? f(noBlock, baseBlock, addedBlock, incPct, code) : code;
+    }
+
+    public static int ComputeAttributeRequirement(int basis, int flat, int allPct, int attrPct)
+    {
+        int code = (int)Math.Clamp(Math.Floor((basis + (double)flat) * (100L + allPct + attrPct) / 100.0), 0, int.MaxValue);
+        return AttributeRequirementFormula is { } f ? f(basis, flat, allPct, attrPct, code) : code;
+    }
+
+    public static int ComputeModLevelRequirement(int modLevel)
+    {
+        int code = modLevel * 4 / 5;
+        return ModLevelRequirementFormula is { } f ? f(modLevel, code) : code;
+    }
 
     /// <summary>Wide per-key attribute totals: retain them until complete raw-key replacement and bucket scaling.</summary>
     public static Dictionary<uint, long> RawAttributes(IEnumerable<Item> items, ModCatalog mods,
@@ -357,9 +385,10 @@ public static class ItemModStats
     public static int ShieldBlock(ItemCatalog items, Item item, ItemCatalog.BaseType type)
     {
         var local = LocalCached(item, items.Mods);
-        if (local.GetValueOrDefault(Stat.LocalNoBlockChance) != 0) return 0;
-        long flat = Math.Max(0, items.ShieldBlock(type) + local.GetValueOrDefault(Stat.LocalAdditionalBlockChancePct));
-        return (int)(flat * Math.Max(0, 100 + local.GetValueOrDefault(Stat.LocalBlockChancePlusPct)) / 100);
+        return ComputeShieldBlock(local.GetValueOrDefault(Stat.LocalNoBlockChance) != 0,
+            items.ShieldBlock(type),
+            local.GetValueOrDefault(Stat.LocalAdditionalBlockChancePct),
+            local.GetValueOrDefault(Stat.LocalBlockChancePlusPct));
     }
 
     /// <summary>An item's attribute requirements after its own local modifiers: the base's requirement raised or lowered
@@ -393,12 +422,11 @@ public static class ItemModStats
             return 0;
         }
         int all = Value(Stat.LocalAttributeRequirementsPlusPct);
-        int Scale(int basis, uint flat, uint percent) => (int)Math.Clamp(
-            Math.Floor((basis + (double)Value(flat)) * (100L + all + Value(percent)) / 100.0), 0, int.MaxValue);
+        int ScaleReq(int basis, uint flat, uint percent) => ComputeAttributeRequirement(basis, Value(flat), all, Value(percent));
         var (str, dex, intel) = items.Requirements(type);
-        return (Scale(str, Stat.LocalStrengthRequirementPlus, Stat.LocalStrengthRequirementPlusPct),
-            Scale(dex, Stat.LocalDexterityRequirementPlus, Stat.LocalDexterityRequirementPlusPct),
-            Scale(intel, Stat.LocalIntelligenceRequirementPlus, Stat.LocalIntelligenceRequirementPlusPct));
+        return (ScaleReq(str, Stat.LocalStrengthRequirementPlus, Stat.LocalStrengthRequirementPlusPct),
+            ScaleReq(dex, Stat.LocalDexterityRequirementPlus, Stat.LocalDexterityRequirementPlusPct),
+            ScaleReq(intel, Stat.LocalIntelligenceRequirementPlus, Stat.LocalIntelligenceRequirementPlusPct));
     }
 
     /// <summary>A worn item with what it needs: strength, dexterity, intelligence and character level.</summary>
@@ -513,7 +541,7 @@ public static class ItemModStats
         int required = dropLevel;
         foreach (var mod in AllMods(item))
             if (mods.ByHash(mod.Hash) is { } row)
-                required = Math.Max(required, row.Level * 4 / 5);
+                required = Math.Max(required, ComputeModLevelRequirement(row.Level));
         return Math.Max(0, required + local.GetValueOrDefault(Stat.LocalLevelRequirementPlus));
     }
 

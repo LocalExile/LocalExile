@@ -11,7 +11,34 @@ public static partial class Game
         && !Has(player, Stat.ImmuneToBleeding);
 
     /// <summary>The wiki's Bleeding: a moving enemy takes 200% more damage from it (the trial spike traps' bleed too).</summary>
-    public const double BleedMovingMore = 3;
+    public static double BleedMovingMore => BleedFormulas().MovingMore;
+
+    static readonly string[] BleedBaseDurInputs = ["base_seconds", "increased"], BleedFasterInputs = ["faster"];
+    static (int Version, double MovingMore, Formula? BaseDur, Formula? Faster) _bleedFormulas = (-1, 3, null, null);
+    static (int Version, double MovingMore, Formula? BaseDur, Formula? Faster) BleedFormulas()
+    {
+        var cached = _bleedFormulas;
+        int version = Quantities.Version;
+        if (cached.Version == version) return cached;
+        cached = (version,
+            Quantities.Constant("bleed_moving_multiplier", 3),
+            Quantities.For("bleed_base_duration_seconds", BleedBaseDurInputs, inDoubles: true),
+            Quantities.For("bleed_faster_multiplier", BleedFasterInputs, inDoubles: true));
+        _bleedFormulas = cached;
+        return cached;
+    }
+
+    public static double BleedBaseSeconds(double baseSeconds, double increasedPct)
+    {
+        double code = baseSeconds * Math.Max(0, 1 + increasedPct / 100.0);
+        return BleedFormulas().BaseDur is { } f ? Quantities.RunDouble(f, code, [baseSeconds, increasedPct]) : code;
+    }
+
+    public static double BleedFasterMultiplier(double fasterPct)
+    {
+        double code = Math.Max(0, 1 + fasterPct / 100.0);
+        return BleedFormulas().Faster is { } f ? Quantities.RunDouble(f, code, [fasterPct]) : code;
+    }
 
     /// <summary>Crimson Dance: "You can inflict Bleeding on an Enemy up to 8 times" (ReminderTextKeystoneCrimsonDance).</summary>
     public const int CrimsonDanceStacks = 8;
@@ -42,14 +69,15 @@ public static partial class Game
         int rawAggravate = dance ? 0 : get(Stat.BaseAggravateBleedingOnAttackHitChancePct);
         int aggravate = Math.Clamp(rawAggravate, 0, 100);
         int criticalAggravate = dance ? 0 : (int)Math.Clamp((long)rawAggravate + get(Stat.AggravateBleedingOnAttackCritChancePct), 0, 100);
+        int aggravateOlderMs = get(Stat.AggravateBleedingOlderThanMsOnHit);
         int stacks = Math.Max(dance ? CrimsonDanceStacks : 1, Math.Clamp(get(Stat.BleedingStacksUpToXTimes), 1, 100));
         bool neverFromCrit = get(Stat.KeystoneElementalOverload) != 0;
-        MonsterIgnites.Settings AggravateOnlyOrNone() => aggravate > 0 || criticalAggravate > 0
+        MonsterIgnites.Settings AggravateOnlyOrNone() => aggravate > 0 || criticalAggravate > 0 || aggravateOlderMs > 0
             ? new(0, 0, 0, 0, 0, 0, Stacks: stacks, Aggravate: aggravate, CriticalAggravate: criticalAggravate,
-                NeverFromCrit: neverFromCrit)
+                NeverFromCrit: neverFromCrit) { AggravateOlderThanMs = aggravateOlderMs }
             : MonsterIgnites.Settings.None;
         if (get(Stat.CannotCauseBleeding) != 0 || get(Stat.NeverDamagingAilments) != 0) return AggravateOnlyOrNone();
-        double faster = Math.Max(0, 1 + ((double)get(Stat.FasterBleedPct) + get(Stat.DamagingAilmentsDealDamagePlusPctFaster)) / 100.0);
+        double faster = BleedFasterMultiplier((double)get(Stat.FasterBleedPct) + get(Stat.DamagingAilmentsDealDamagePlusPctFaster));
         if (faster <= 0) return AggravateOnlyOrNone();
         var r = rows.ToDictionary(x => x.Stat, x => x.Value);
         double Row(string bound, string kind) =>
@@ -73,10 +101,10 @@ public static partial class Game
             ? SkillDurationModifiers.Seconds(get(Stat.BaseSkillEffectDuration), _ => 0, get,
                 bow ? SkillDurationModifiers.Kinds.Bow : SkillDurationModifiers.Kinds.None)
             : Ailments.BleedDurationSeconds;
-        double seconds = baseSeconds * Math.Max(0, 1 + ((double)get(Stat.BleedDurationPlusPct)
+        double seconds = BleedBaseSeconds(baseSeconds, (double)get(Stat.BleedDurationPlusPct)
             + get(Stat.BaseBleedDurationPlusPct) + get(Stat.BaseAllAilmentDurationPlusPct)
             + UnappliedAilmentDurationPct(player, StatConditions.BledEnemy, get)
-            + (bow ? get(Stat.StatusAilmentsYouInflictDurationPlusPctWithBows) : 0)) / 100) / faster
+            + (bow ? get(Stat.StatusAilmentsYouInflictDurationPlusPctWithBows) : 0)) / faster
             * MonsterIgnites.DurationMultiplier(get);
         // Rupture Support: a critical strike of the supported skill that inflicts bleeding also ruptures the target.
         int rupture = get(Stat.CriticalStrikesThatInflictBleedingAlsoRupture) != 0
@@ -86,7 +114,11 @@ public static partial class Game
             stacks, aggravate, criticalAggravate,
             !dance && get(Stat.AggravateInflictedBleeding) != 0, rupture,
             NeverFromCrit: neverFromCrit,
-            OnlyFromCrit: get(Stat.KeystoneAilmentCrit) != 0) { Loot = KillLootSupport.Read(get) };
+            OnlyFromCrit: get(Stat.KeystoneAilmentCrit) != 0)
+        {
+            Loot = KillLootSupport.Read(get),
+            AggravateOlderThanMs = aggravateOlderMs,
+        };
     }
 
     /// <summary>A skill's bleed, as <see cref="SupportedIgnite"/>: none for a spell; the swung weapon
@@ -137,16 +169,17 @@ public static partial class Game
     // cannot_gain_bleeding stop it. First the hit aggravates the bleeds already on the target, whether or not it bleeds
     // or deals physical damage (wiki Bleeding, Aggravate): they deal damage as though it moved for the rest of their
     // durations.
-    static bool CanAggravateBleed(MonsterIgnites.Settings settings) => settings.Aggravate > 0 || settings.CriticalAggravate > 0;
+    static bool CanAggravateBleed(MonsterIgnites.Settings settings) =>
+        settings.Aggravate > 0 || settings.CriticalAggravate > 0 || settings.AggravateOlderThanMs > 0;
 
     public static List<byte[]>? BleedOnHitLocked(Player player, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect = false, bool physicalHit = true) =>
         BleedOnHitLocked(player, id, target, settings, critical, now, reflect, playerOwned: true, physicalHit: physicalHit);
 
-    static List<byte[]>? BleedOnHitLocked(Player player, uint id, SpawnedMonster target,
+    internal static List<byte[]>? BleedOnHitLocked(Player player, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
-        bool? cursedBeforeHit = null, bool physicalHit = true)
+        bool? cursedBeforeHit = null, bool physicalHit = true, bool exerted = false)
     {
         if (target.Invulnerable || LabyrinthTrials.BleedingBuffRow is not ushort row) return null;
         // Elemental Overload: the ailment is not from a critical strike, so it rolls the hit's chance and aggravate.
@@ -155,6 +188,8 @@ public static partial class Game
         if (target.Bleeds.Burning
             && RandomRolls.Chance(critical ? settings.CriticalAggravate : settings.Aggravate, 100, player.IgniteRandom))
             target.Bleeds.Aggravate();
+        if (target.Bleeds.Burning)
+            MasteryMechanics.ApplyMasteryBleedAggravateLocked(target, settings, exerted, playerStats, skillStats, now, player.IgniteRandom);
         if (!physicalHit || settings.Seconds <= 0 || settings.OnlyFromCrit && !critical
             || (critical ? settings.CriticalMax : settings.Max) <= 0) return null;
         long extraChance = 0;
@@ -200,9 +235,13 @@ public static partial class Game
         if (reflect)
         {
             var victimStats = playerStats ?? CharacterPlayerStats(player);
-            player.IncomingAilments.ApplyBleed(now, perSecond, settings.Seconds, reflected: true,
-                victim: name => name is var key ? victimStats.GetValueOrDefault(key) : 0);
+            int VictimStat(uint key) => victimStats.GetValueOrDefault(key);
+            if (MasteryMechanics.AllowsPlayerDamagingAilment(player, VictimStat, now))
+                player.IncomingAilments.ApplyBleed(now, perSecond, settings.Seconds, reflected: true, victim: VictimStat);
         }
+        // The Tempest Rising: enemies in presence count as moving while affected by elemental ailments.
+        if (playerOwned && (playerStats?.GetValueOrDefault(Stat.EnemiesInPresenceAndYouCountAsMovingWhenAffectedByElementalAilments) ?? 0) != 0)
+            TempestRisingBleeds.GetOrCreateValue(target).Active = true;
         ShowDotBuffLocked(player, id, target.Bleeds, row, now);
         return PresentRupturesLocked(player, id, target, now);
     }
@@ -245,14 +284,25 @@ public static partial class Game
     /// stacks.</summary>
     public static double BleedTaken(SpawnedMonster m, double now) => BleedTaken(m, now, preventsMovingBonus: false);
 
+    sealed class TempestRisingMark { public bool Active; }
+    static readonly RuleTable<SpawnedMonster, TempestRisingMark> TempestRisingBleeds = new();
+
+    static bool CountsAsMovingForBleed(SpawnedMonster m, double now) =>
+        m.Walk.Moving(now) || IsEnsnared(m, now)
+        || (TempestRisingBleeds.TryGetValue(m, out var tr) && tr.Active
+            && (m.Ignites.IgnitedAt(now)
+                || m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0
+                || m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0
+                || m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0));
+
     static double BleedTaken(SpawnedMonster m, double now, bool preventsMovingBonus) =>
         MonsterDotTaken(m, DamageType.Physical, now) * m.Ruptures.More(now)
-        * (!preventsMovingBonus && m.Bleeds.Stacks == 1 && (m.Walk.Moving(now) || IsEnsnared(m, now)) ? BleedMovingMore : 1);
+        * (!preventsMovingBonus && m.Bleeds.Stacks == 1 && CountsAsMovingForBleed(m, now) ? BleedMovingMore : 1);
 
     /// <summary>Extra damage factor for an aggravated bleed on a standing, non-ensnared monster (total 3x base,
     /// competing as a single strongest bleed); moving or ensnared already deals 3x and does not stack (wiki Bleeding, Aggravate).</summary>
     public static double AggravatedExtra(SpawnedMonster m, double now) =>
-        m.Bleeds.Stacks == 1 && !m.Walk.Moving(now) && !IsEnsnared(m, now) ? BleedMovingMore - 1 : 0;
+        m.Bleeds.Stacks == 1 && !CountsAsMovingForBleed(m, now) ? BleedMovingMore - 1 : 0;
 
     // Rupture changes the target's running bleed clocks, including the bleed from the hit that applied it.
     // GGG's mechanics Q&A: https://www.pathofexile.com/forum/view-thread/3123794

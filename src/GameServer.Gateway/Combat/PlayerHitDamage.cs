@@ -59,10 +59,16 @@ public static class PlayerHitDamage
             (History: DamageTypes.HistoryOf(type), Increased: get(TypedIncreased[(int)type]))).ToArray();
         int elemental = get(Stat.ElementalDamagePlusPct)
             + (attack ? get(Stat.ElementalDamageWithAttackSkillsPlusPct) : 0), meleePhysical = melee ? get(Stat.MeleePhysicalDamagePlusPct) : 0;
-        int physicalAttack = attack ? get(Stat.PhysicalAttackDamagePlusPct) : 0;
+        int physicalAttack = attack ? get(Stat.PhysicalAttackDamagePlusPct) + get(Stat.PhysicalDamageWithAttackSkillsPlusPct) : 0;
         int attackFire = attack ? get(Stat.FireDamageWithAttackSkillsPlusPct) : 0,
             attackCold = attack ? get(Stat.ColdDamageWithAttackSkillsPlusPct) : 0,
-            attackLightning = attack ? get(Stat.LightningDamageWithAttackSkillsPlusPct) : 0;
+            attackLightning = attack ? get(Stat.LightningDamageWithAttackSkillsPlusPct) : 0,
+            attackChaos = attack ? get(Stat.ChaosDamageWithAttackSkillsPlusPct) : 0;
+        int spellPhysical = spell ? get(Stat.PhysicalDamageWithSpellSkillsPlusPct) : 0,
+            spellFire = spell ? get(Stat.FireDamageWithSpellSkillsPlusPct) : 0,
+            spellCold = spell ? get(Stat.ColdDamageWithSpellSkillsPlusPct) : 0,
+            spellLightning = spell ? get(Stat.LightningDamageWithSpellSkillsPlusPct) : 0,
+            spellChaos = spell ? get(Stat.ChaosDamageWithSpellSkillsPlusPct) : 0;
         double charges = ChargeEffects.DamageMore(get, spell);
         double elementalMore = DamageStats.ElementalMore(get(Stat.CombinedElementalDamagePlusPctFinal));
         var result = DamagePacket.Empty;
@@ -79,10 +85,15 @@ public static class PlayerHitDamage
             if (attackFire != 0 && (path.History & DamageTypeHistory.Fire) != 0) increased += attackFire;
             if (attackCold != 0 && (path.History & DamageTypeHistory.Cold) != 0) increased += attackCold;
             if (attackLightning != 0 && (path.History & DamageTypeHistory.Lightning) != 0) increased += attackLightning;
+            if (attackChaos != 0 && (path.History & DamageTypeHistory.Chaos) != 0) increased += attackChaos;
+            if (spellFire != 0 && (path.History & DamageTypeHistory.Fire) != 0) increased += spellFire;
+            if (spellCold != 0 && (path.History & DamageTypeHistory.Cold) != 0) increased += spellCold;
+            if (spellLightning != 0 && (path.History & DamageTypeHistory.Lightning) != 0) increased += spellLightning;
+            if (spellChaos != 0 && (path.History & DamageTypeHistory.Chaos) != 0) increased += spellChaos;
             if ((path.History & DamageTypeHistory.Elemental) != 0) increased += elemental + additional.Elemental;
             bool physicalHistory = (path.History & DamageTypeHistory.Physical) != 0;
             if (physicalHistory)
-                increased += (double)physicalAttack + meleePhysical + additional.Physical
+                increased += (double)physicalAttack + spellPhysical + meleePhysical + additional.Physical
                     + (lifeLeech ? (double)get(Stat.PhysicalDamagePlusPctWhileLifeLeeching) : 0)
                     + (get(Stat.HasUnholyMight) != 0 || get(Stat.HaveUnholyMight) != 0 || get(Stat.BaseShouldHaveUnholyMight) != 0
                         ? (double)get(Stat.PhysicalDamagePlusPctWithUnholyMight) : 0);
@@ -99,51 +110,50 @@ public static class PlayerHitDamage
             // Preserve the existing attack multiply-before-divide projection and spell factor construction.
             // Clamp the complete increased bucket once: a negative original-type subtotal must survive until here.
             var range = spell
-                ? path.Range.Scale(Math.Max(0, 1 + increased / 100.0) * (SpellDamageMore(get, path.History) * charges))
+                ? path.Range.Scale(ComputeSpellScaleFactor(increased, SpellDamageMore(get, path.History), charges))
                 : DamageStats.IncreaseAttackRange(path.Range, increased);
             var support = GemSupportDamage.Multipliers(path.History, modifiers, supportTypes, fullShield, shieldLeech);
             range = range.Scale(support.GeneralOrPhysical).Scale(support.ElementalOrChaos);
             if ((path.History & DamageTypeHistory.Physical) != 0)
             {
-                range = range.Scale(Math.Max(0, 1 + get(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal) / 100.0));
+                range = range.Scale(ComputeMoreFactor(get(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal)));
                 if (attack)
                 {
-                    range = range.Scale(Math.Max(0, 1 + get(Stat.CombinedAttackPhysicalDamagePlusPctFinal) / 100.0));
+                    range = range.Scale(ComputeMoreFactor(get(Stat.CombinedAttackPhysicalDamagePlusPctFinal)));
                     int ryslathaMin = get(Stat.UniqueRyuslathasClutchesMinimumPhysicalAttackDamagePlusPctFinal);
                     int ryslathaMax = get(Stat.UniqueRyuslathasClutchesMaximumPhysicalAttackDamagePlusPctFinal);
                     if (ryslathaMin != 0 || ryslathaMax != 0)
                     {
-                        double min = range.Min * Math.Max(0, 100d + ryslathaMin) / 100d;
-                        double max = range.Max * Math.Max(0, 100d + ryslathaMax) / 100d;
+                        double min = ComputeRyslathaBound(range.Min, ryslathaMin);
+                        double max = ComputeRyslathaBound(range.Max, ryslathaMax);
                         range = new(min, Math.Max(min, max));
                     }
                 }
                 if (melee && additional.AdditionalMeleePhysicalMorePct != 0)
-                    range = range.Scale(Math.Max(0, 1 + additional.AdditionalMeleePhysicalMorePct / 100d));
+                    range = range.Scale(ComputeMoreFactor(additional.AdditionalMeleePhysicalMorePct));
                 if (melee && additional.MeleePhysicalMorePct != 0)
-                    range = range.Scale(Math.Max(0, 1 + additional.MeleePhysicalMorePct / 100d));
+                    range = range.Scale(ComputeMoreFactor(additional.MeleePhysicalMorePct));
             }
             if (melee && area)
-                range = range.Scale(Math.Max(0, 1 + get(get(Stat.InSandStance) != 0
+                range = range.Scale(ComputeMoreFactor(get(get(Stat.InSandStance) != 0
                     ? Stat.BloodSandStanceMeleeSkillsAreaDamagePlusPctFinalInSandStance
-                    : Stat.BloodSandStanceMeleeSkillsAreaDamagePlusPctFinalInBloodStance) / 100.0));
+                    : Stat.BloodSandStanceMeleeSkillsAreaDamagePlusPctFinalInBloodStance)));
             if (preciseTechnique) range = range.Scale(1.4);
             // Elemental Overload: "40% more Elemental Damage with Hits and Ailments" while its window is open. The
             // stat is the client's own carrier, published by the live stat view; a converted portion is elemental by
             // its history, as the other elemental buckets are.
             if ((path.History & DamageTypeHistory.Elemental) != 0)
-                range = range.Scale(elementalMore * Math.Max(0, 1 + get(Stat.KeystoneElementalOverloadDamagePlusPctFinal) / 100.0));
+                range = range.Scale(elementalMore * ComputeMoreFactor(get(Stat.KeystoneElementalOverloadDamagePlusPctFinal)));
             if ((path.History & DamageTypeHistory.Cold) != 0
                 && get(Stat.OccultistColdDamagePlusPctFinal) is var occultistCold and not 0)
-                range = range.Scale(Math.Max(0, 1 + occultistCold / 100.0));
+                range = range.Scale(ComputeMoreFactor(occultistCold));
             if ((path.History & DamageTypeHistory.Chaos) != 0
                 && get(Stat.OccultistChaosDamagePlusPctFinal) is var occultistChaos and not 0)
-                range = range.Scale(Math.Max(0, 1 + occultistChaos / 100.0));
+                range = range.Scale(ComputeMoreFactor(occultistChaos));
             if ((path.History & DamageTypeHistory.Chaos) != 0 && additional.ChaosMorePct != 0)
-                range = range.Scale(Math.Max(0, 1 + additional.ChaosMorePct / 100.0));
+                range = range.Scale(ComputeMoreFactor(additional.ChaosMorePct));
             if ((path.History & additional.MaximumMore.History) != 0 && additional.MaximumMore.Percent != 0)
-                range = range with { Max = Math.Max(range.Min,
-                    range.Max * Math.Max(0, 100d + additional.MaximumMore.Percent) / 100d) };
+                range = range with { Max = ComputeMaxBoundScaled(range.Min, range.Max, additional.MaximumMore.Percent) };
             result = result.Add(path.Type, range, trackPhysicalOrigin && (path.History & DamageTypeHistory.Physical) != 0);
         }
         // WithCharges expands increases and additions, but leaves more multipliers separate. Spell portions retain
@@ -154,7 +164,7 @@ public static class PlayerHitDamage
         // Ritual of Awakening: "3% more Damage per Summoned Totem", the count the server sends (Hierophant). Here, not
         // per hit, so the skill's damage stats (its tooltip) carry it too; a totem's hits read its owner's stats.
         if (get(Stat.HierophantPassiveDamagePlusPctFinalPerTotem) is var perTotem and not 0)
-            result = result.Scale(Math.Max(0, 1 + (double)perTotem * get(Stat.NumberOfActiveTotems) / 100));
+            result = result.Scale(ComputePerCountMore(perTotem, get(Stat.NumberOfActiveTotems)));
         // Quill Rain: "#% more Damage" (a less), on everything the character deals with hits.
         if (get(Stat.UniqueQuillRainDamagePlusPctFinal) is var quillRain and not 0)
             result = result.Scale(Math.Max(0, 1 + quillRain / 100.0));
@@ -166,7 +176,7 @@ public static class PlayerHitDamage
         if (DamageStats.QuillRainMore(get) is var quillRainMore and not 1) result = result.Scale(quillRainMore);
         // Trickster Polymath: "3% more Damage for each different type of Mastery you have Allocated" (1% Ascendant).
         if (get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) is var perMastery and not 0)
-            result = result.Scale(Math.Max(0, 1 + (double)perMastery * get(Stat.NumberOfDifferentMasteries) / 100));
+            result = result.Scale(ComputePerCountMore(perMastery, get(Stat.NumberOfDifferentMasteries)));
         // Saboteur Perfect Crime: triggered spells from Triggerbots deal less damage.
         if (spell && supportTypes.Contains(36) && get(Stat.TriggeredSkillsTriggerFromTriggerbots) != 0
             && get(Stat.TriggerbotsDamagePlusPctFinalWithTriggeredSpells) is var triggerbotMore and not 0)
@@ -178,21 +188,76 @@ public static class PlayerHitDamage
         // Black Zenith is hit damage only. Ailments resolve independently from the unscaled raw skill damage.
         if (get(Stat.UniqueEbbAndFlowSupportHitDamagePlusPctFinal) is int zenithMore and not 0)
             result = result.Scale(Math.Max(0, 1 + zenithMore / 100d));
-        double final = (spell ? 1 : charges) * DamageStats.ElementalMore(get(Stat.EnfeebleDamagePlusPctFinal));
+        double final = (spell ? 1 : charges) * DamageStats.ElementalMore(get(Stat.EnfeebleDamagePlusPctFinal))
+            * DamageStats.ElementalMore(get(Stat.MapPlayersDamagePlusPctFinalPerEquippedItem));
         return final == 1 ? result : result.Scale(final);
+    }
+
+    public static Func<int, int, int, int, bool, bool, bool, int, bool, int, double, double>? SpellDamageMoreFormula;
+    public static Func<int, int, double, double>? PerCountMoreFormula;
+    public static Func<double, int, double, double>? RyslathaBoundFormula;
+    public static Func<int, double, double>? MoreFactorFormula;
+    public static Func<double, double, int, double, double>? MaxBoundScaledFormula;
+    public static Func<double, double, double, double, double>? SpellScaleFactorFormula;
+
+    public static double ComputeMoreFactor(int pct)
+    {
+        double code = Math.Max(0, 1 + pct / 100.0);
+        return MoreFactorFormula is { } f ? f(pct, code) : code;
+    }
+
+    public static double ComputeMaxBoundScaled(double minVal, double maxVal, int maxMorePct)
+    {
+        double code = Math.Max(minVal, maxVal * Math.Max(0, 100d + maxMorePct) / 100d);
+        return MaxBoundScaledFormula is { } f ? f(minVal, maxVal, maxMorePct, code) : code;
+    }
+
+    public static double ComputeSpellScaleFactor(double increased, double spellMore, double charges)
+    {
+        double code = Math.Max(0, 1 + increased / 100.0) * (spellMore * charges);
+        return SpellScaleFactorFormula is { } f ? f(increased, spellMore, charges, code) : code;
+    }
+
+    public static double ComputePerCountMore(int perUnit, int count)
+    {
+        double code = perUnit == 0 ? 1 : Math.Max(0, 1 + (double)perUnit * count / 100);
+        return PerCountMoreFormula is { } f ? f(perUnit, count, code) : code;
+    }
+
+    public static double ComputeRyslathaBound(double value, int morePct)
+    {
+        double code = value * Math.Max(0, 100d + morePct) / 100d;
+        return RyslathaBoundFormula is { } f ? f(value, morePct, code) : code;
+    }
+
+    public static double ComputeSpellDamageMore(int auraMore, int rfMore, int vrfMore, int surgeMore,
+        bool painAttune, bool lowLife, bool rageSpell, int rageMore, bool isLightning, int wrathMore)
+    {
+        double code = Math.Max(0, 1 + auraMore / 100.0)
+            * Math.Max(0, 1 + rfMore / 100.0)
+            * Math.Max(0, 1 + vrfMore / 100.0)
+            * Math.Max(0, 1 + surgeMore / 100.0)
+            * (painAttune && lowLife ? 1.3 : 1)
+            * (rageSpell ? Math.Max(0, 1 + rageMore / 100.0) : 1)
+            * (isLightning ? Math.Max(0, 1 + wrathMore / 100.0) : 1);
+        return SpellDamageMoreFormula is { } f
+            ? f(auraMore, rfMore, vrfMore, surgeMore, painAttune, lowLife, rageSpell, rageMore, isLightning, wrathMore, code)
+            : code;
     }
 
     /// <summary>The caster's spell damage multipliers, including those inherited through conversion.</summary>
     public static double SpellDamageMore(Func<uint, int> get, DamageTypeHistory history) =>
-        Math.Max(0, 1 + get(Stat.SpellDamageAuraSpellDamagePlusPctFinal) / 100.0)
-        * Math.Max(0, 1 + get(Stat.RighteousFireSpellDamagePlusPctFinal) / 100.0)
-        * Math.Max(0, 1 + get(Stat.VaalRighteousFireSpellDamagePlusPctFinal) / 100.0)
-        // Arcane Surge's own more Spell Damage (Arcane Blessing), a stat of the buff on the player.
-        * Math.Max(0, 1 + get(Stat.SpellDamagePlusPctFinalFromArcaneSurge) / 100.0)
-        // Pain Attunement: "30% more Spell Damage when on Low Life".
-        * (get(Stat.KeystonePainAttunement) != 0 && get(Stat.OnLowLife) != 0 ? 1.3 : 1)
-        * ((history & DamageTypeHistory.Lightning) != 0
-            ? Math.Max(0, 1 + get(Stat.WrathAuraSpellLightningDamagePlusPctFinal) / 100.0) : 1);
+        ComputeSpellDamageMore(
+            get(Stat.SpellDamageAuraSpellDamagePlusPctFinal),
+            get(Stat.RighteousFireSpellDamagePlusPctFinal),
+            get(Stat.VaalRighteousFireSpellDamagePlusPctFinal),
+            get(Stat.SpellDamagePlusPctFinalFromArcaneSurge),
+            get(Stat.KeystonePainAttunement) != 0,
+            get(Stat.OnLowLife) != 0,
+            get(Stat.RageGrantsSpellDamageInstead) != 0,
+            get(Stat.AttackDamagePlusPctFinalFromRage),
+            (history & DamageTypeHistory.Lightning) != 0,
+            get(Stat.WrathAuraSpellLightningDamagePlusPctFinal));
 
     static IReadOnlySet<int> ContextTypes(bool spell, bool melee, bool area, bool projectile)
     {

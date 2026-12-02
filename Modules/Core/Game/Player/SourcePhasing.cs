@@ -8,7 +8,8 @@ public static partial class Game
         captured = RequalifyChargeOnslaught(player, captured, sources);
         int Get(uint key) => sources.GetValueOrDefault(key);
         bool source = CurrentGameWork && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
-            && (Get(Stat.GainPhasingWhileYouHaveLowLife) > 0 && captured.GetValueOrDefault("_while_on_low_life")
+            && (Get(Stat.BasePhasingWithoutVisual) > 0
+                || Get(Stat.GainPhasingWhileYouHaveLowLife) > 0 && captured.GetValueOrDefault("_while_on_low_life")
                 || Get(Stat.GainPhasingIfEnemyKilledRecently) > 0 && recent.Contains(StatConditions.KilledEnemy)
                 || Get(Stat.PhasingIfBlockedRecently) > 0 && recent.Contains(StatConditions.Blocked)
                 || Get(Stat.GainPhasingWhileYouHaveOnslaught) > 0 && captured.GetValueOrDefault("_while_have_onslaught")

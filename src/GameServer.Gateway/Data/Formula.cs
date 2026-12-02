@@ -324,7 +324,7 @@ public static class Quantities
     /// <summary>The same for a formula compiled in doubles: no buffer of decimals.</summary>
     public static double RunDouble(Formula formula, double code, ReadOnlySpan<double> values)
     {
-        var buffers = _doubleBuffers ??= new double[16][];
+        var buffers = _doubleBuffers ??= new double[32][];
         int size = values.Length + 1;
         var all = size < buffers.Length ? buffers[size] ??= new double[size] : new double[size];
         all[0] = code;
@@ -336,7 +336,7 @@ public static class Quantities
     /// <paramref name="values"/>.</summary>
     public static decimal Run(Formula formula, decimal code, ReadOnlySpan<decimal> values)
     {
-        var buffers = _buffers ??= new decimal[16][];
+        var buffers = _buffers ??= new decimal[32][];
         int size = values.Length + 1;
         var all = size < buffers.Length ? buffers[size] ??= new decimal[size] : new decimal[size];
         all[0] = code;
@@ -350,7 +350,7 @@ public static class Quantities
     {
         if (For(id, names) is not { } formula) return code;
         // One buffer per thread and size: a formula is worked out on every hit for some quantities.
-        var buffers = _buffers ??= new decimal[16][];
+        var buffers = _buffers ??= new decimal[32][];
         int size = values.Length + 1;
         var all = size < buffers.Length ? buffers[size] ??= new decimal[size] : new decimal[size];
         all[0] = code;

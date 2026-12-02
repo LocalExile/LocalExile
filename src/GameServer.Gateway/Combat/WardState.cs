@@ -31,6 +31,13 @@ public sealed class WardState
     public static Func<int, int, double, double>? DelayFormula;
     public static Func<decimal, int, decimal, int, decimal, uint, uint>? MaxFormula;
     public static Func<int, int, int, int>? BypassFormula;
+    public static Func<uint, int, int, int, int>? AbsorbedFormula;
+
+    public static int ComputeAbsorbed(uint maximum, int amount, int bypass)
+    {
+        int code = (int)Math.Min(maximum, (uint)Math.Max(0, amount - bypass));
+        return AbsorbedFormula is { } f ? f(maximum, amount, bypass, code) : code;
+    }
 
     public static double Delay(Func<uint, int> get)
     {
@@ -71,7 +78,7 @@ public sealed class WardState
         int bypassPct = get(Stat.BaseDamageBypassWardPct);
         int bypassCode = (int)((long)amount * Math.Clamp(bypassPct, 0, 100) / 100);
         int bypass = BypassFormula is { } f ? f(amount, bypassPct, bypassCode) : bypassCode;
-        int absorbed = (int)Math.Min(Maximum, (uint)(amount - bypass));
+        int absorbed = ComputeAbsorbed(Maximum, amount, bypass);
         if (absorbed > 0 && get(Stat.WardDoesNotBreak) == 0)
         {
             Broken = true;

@@ -34,6 +34,27 @@ public sealed class PlayerHitRecovery
     public static Func<double, double, bool, double, double>? EffectiveDamageFormula;
     public static Func<int, int, double, bool, double, double>? StunDurationFormula;
     public static Func<int, double, double, double>? BlockDurationFormula;
+    public static Func<uint, uint, int, int, double, double>? StunThresholdFormula;
+    public static Func<double, double, double, double>? StunRawChanceFormula;
+    public static Func<double, int, bool, double, double>? StunFinalChanceFormula;
+
+    public static double ComputeStunThreshold(uint maxLife, uint maxEs, int esPct, int thresholdIncPct)
+    {
+        double code = (maxLife + maxEs * (double)esPct / 100) * (1 + thresholdIncPct / 100.0);
+        return StunThresholdFormula is { } f ? f(maxLife, maxEs, esPct, thresholdIncPct, code) : code;
+    }
+
+    public static double ComputeStunRawChance(double effectiveDamage, double threshold)
+    {
+        double code = threshold <= 0 ? 0 : Math.Min(100, 200 * effectiveDamage / threshold) is var c && c <= 20 ? 0 : c;
+        return StunRawChanceFormula is { } f ? f(effectiveDamage, threshold, code) : code;
+    }
+
+    public static double ComputeStunFinalChance(double rawChance, int avoidPct, bool hasCurrentEs)
+    {
+        double code = rawChance * (100 - Math.Clamp(avoidPct, 0, 100)) / 100.0 * (hasCurrentEs ? 0.5 : 1.0);
+        return StunFinalChanceFormula is { } f ? f(rawChance, avoidPct, hasCurrentEs, code) : code;
+    }
 
     public static double Chance(int damage, uint maximumLife, Func<uint, int> get) =>
         Chance(damage, maximumLife, get, HitContext.Default);
@@ -63,8 +84,8 @@ public sealed class PlayerHitRecovery
         }
         else
         {
-            double threshold = (maximumLife + hit.MaximumEnergyShield * (double)get(Stat.AdditionalStunThresholdBasedOnPctOfEnergyShield) / 100)
-                * (1 + get(Stat.StunThresholdPlusPct) / 100.0);
+            double threshold = ComputeStunThreshold(maximumLife, hit.MaximumEnergyShield,
+                get(Stat.AdditionalStunThresholdBasedOnPctOfEnergyShield), get(Stat.StunThresholdPlusPct));
             if (threshold <= 0) return 0;
             double physShare = Math.Clamp(hit.PhysicalShare, 0.0, 1.0);
             double inherent = hit.Melee ? 1.25 : 1.0;
@@ -72,15 +93,12 @@ public sealed class PlayerHitRecovery
                 * (hit.Melee ? 1.0 : 0.75);
             double effectiveDamage = EffectiveDamageFormula is { } f
                 ? f(damage, physShare, hit.Melee, effectiveDamageCode) : effectiveDamageCode;
-            chance = Math.Min(100, 200 * effectiveDamage / threshold);
-            if (chance <= 20) return 0;
+            chance = ComputeStunRawChance(effectiveDamage, threshold);
+            if (chance <= 0) return 0;
         }
         int avoidPct = get(Stat.AvoidStunPct);
         if (avoidPct == 0) avoidPct = get(Stat.BaseAvoidStunPct);
-        chance = chance * (100 - Math.Clamp(avoidPct, 0, 100)) / 100.0;
-        // Retail PoE: having > 0 current Energy Shield when hit grants a multiplicative 50% chance to avoid stun.
-        if (hit.HasCurrentEnergyShield) chance *= 0.5;
-        return chance;
+        return ComputeStunFinalChance(chance, avoidPct, hit.HasCurrentEnergyShield);
     }
 
     public static bool EnergyShieldPresent(Func<uint, int> get, int equippedBase = 0) =>

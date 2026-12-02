@@ -54,18 +54,33 @@ public sealed class WardBreakState
         Changed?.Invoke();
     }
 
+    public static Func<uint, int, double, double>? StunRecoveryPerSecondFormula;
+    public static Func<double, double, double, double, double, double>? IntegratedRecoveryFormula;
+
+    public static double ComputeStunRecoveryPerSecond(uint maximumLife, int percent)
+    {
+        double code = maximumLife * Math.Max(0d, percent) / 100;
+        return StunRecoveryPerSecondFormula is { } f ? f(maximumLife, percent, code) : code;
+    }
+
+    public static double ComputeIntegratedRecovery(double now, double until, double lastAt, double perSecond)
+    {
+        double code = Math.Max(0, Math.Min(now, until) - lastAt) * perSecond;
+        return IntegratedRecoveryFormula is { } f ? f(now, until, lastAt, perSecond, code) : code;
+    }
+
     // LocalExile v1: another accepted stun refreshes this one-second recovery, without stacking rates.
     public void Stunned(double now, uint maximumLife, int percent)
     {
         Integrate(now);
         recoveryAt = now; recoveryUntil = now + 1;
-        recoveryPerSecond = maximumLife * Math.Max(0d, percent) / 100;
+        recoveryPerSecond = ComputeStunRecoveryPerSecond(maximumLife, percent);
         Changed?.Invoke();
     }
 
     void Integrate(double now)
     {
-        pendingRecovery += Math.Max(0, Math.Min(now, recoveryUntil) - recoveryAt) * recoveryPerSecond;
+        pendingRecovery += ComputeIntegratedRecovery(now, recoveryUntil, recoveryAt, recoveryPerSecond);
         recoveryAt = Math.Max(recoveryAt, now);
     }
 

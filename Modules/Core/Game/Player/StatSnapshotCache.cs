@@ -188,7 +188,7 @@ public static partial class Game
             // virtual_blind_does_not_affect_light_radius (0x2fa8, calculator 0x1428b52f0: keystone_blind_monk ||
             // blind_does_not_affect_light_radius). Direct light stats (blinded, unique_loris_lantern_golden_light,
             // disable_player_light, light_radius_scales_with_energy_shield) pass through from character stat sources.
-            bool phased = inputs.IsPhasing || Get(Stat.PhaseThroughObjects) != 0;
+            bool phased = inputs.IsPhasing || Get(Stat.PhaseThroughObjects) != 0 || Get(Stat.BasePhasingWithoutVisual) != 0;
             int virtualLight = ActorScale.Saturate((long)Get(Stat.LightRadiusPlusPct)
                 + (phased ? Get(Stat.LightRadiusPlusPctWhilePhased) : 0) + inputs.MapLightRadiusPct);
             if (virtualLight != 0)

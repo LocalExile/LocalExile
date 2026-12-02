@@ -35,6 +35,66 @@ public sealed class LeechRecoveryState
         settings = new(Positive(value.TotalMultiplier), Positive(value.MaximumPerSecond), Positive(value.RecoveryMultiplier));
     }
 
+    static readonly string[] ClampedGrantInputs = ["amount", "max_per_instance"],
+        InstantPortionInputs = ["amount", "instant_pct"],
+        InstanceExpiryInputs = ["at", "remaining", "rate"],
+        DisplayPerMinuteInputs = ["base_rate", "total_mult", "max_per_sec", "rec_mult"],
+        AccruedRecoveryInputs = ["elapsed", "base_rate", "total_mult", "max_per_sec", "rec_mult"];
+
+    static (int Version, Formula? ClampedGrant, Formula? InstantPortion, Formula? InstanceExpiry,
+        Formula? DisplayPerMinute, Formula? AccruedRecovery) _formulas = (-1, null, null, null, null, null);
+
+    static (int Version, Formula? ClampedGrant, Formula? InstantPortion, Formula? InstanceExpiry,
+        Formula? DisplayPerMinute, Formula? AccruedRecovery) Formulas()
+    {
+        var cached = _formulas;
+        int v = Quantities.Version;
+        if (cached.Version == v) return cached;
+        cached = (v,
+            Quantities.For("leech_clamped_grant", ClampedGrantInputs, inDoubles: true),
+            Quantities.For("leech_instant_portion", InstantPortionInputs, inDoubles: true),
+            Quantities.For("leech_instance_expiry", InstanceExpiryInputs, inDoubles: true),
+            Quantities.For("leech_display_per_minute", DisplayPerMinuteInputs, inDoubles: true),
+            Quantities.For("leech_accrued_recovery", AccruedRecoveryInputs, inDoubles: true));
+        _formulas = cached;
+        return cached;
+    }
+
+    public static double ComputeClampedGrant(double amount, double maxPerInstance)
+    {
+        double a = Positive(amount), m = Positive(maxPerInstance);
+        double code = Math.Min(a, m);
+        return Formulas().ClampedGrant is { } f ? Quantities.RunDouble(f, code, [a, m]) : code;
+    }
+
+    public static double ComputeInstantPortion(double amount, double instantPercent)
+    {
+        double pct = double.IsFinite(instantPercent) ? instantPercent : 0;
+        double code = amount * Math.Clamp(pct, 0, 100) / 100;
+        return Formulas().InstantPortion is { } f ? Quantities.RunDouble(f, code, [amount, pct]) : code;
+    }
+
+    public static double ComputeInstanceExpiry(double at, double remaining, double rate)
+    {
+        double code = at + remaining / rate;
+        return Formulas().InstanceExpiry is { } f ? Quantities.RunDouble(f, code, [at, remaining, rate]) : code;
+    }
+
+    public static int ComputeDisplayPerMinute(double baseRate, double totalMult, double maxPerSec, double recMult)
+    {
+        double rate = Math.Min(baseRate * totalMult, maxPerSec) * recMult;
+        int code = (int)Math.Clamp(Math.Round(rate * 60), 0, int.MaxValue);
+        return Formulas().DisplayPerMinute is { } f
+            ? (int)Math.Clamp(Quantities.RunDouble(f, code, [baseRate, totalMult, maxPerSec, recMult]), 0, int.MaxValue) : code;
+    }
+
+    public static double ComputeAccruedRecovery(double elapsed, double baseRate, double totalMult, double maxPerSec, double recMult)
+    {
+        double code = elapsed * Math.Min(baseRate * totalMult, maxPerSec) * recMult;
+        return Formulas().AccruedRecovery is { } f
+            ? Quantities.RunDouble(f, code, [elapsed, baseRate, totalMult, maxPerSec, recMult]) : code;
+    }
+
     // Returns the instant portion. The remaining nominal amount determines duration, not a drainable recovery bank:
     // increased total recovery can recover more than that nominal amount without shortening the instance.
     public double Grant(double now, double amount, uint maximumPool, double maximumPerInstance, double instantPercent = 0,
@@ -43,14 +103,14 @@ public sealed class LeechRecoveryState
         if (!double.IsFinite(now)) return 0;
         Settle(now);
         if (maximumPool == 0) return 0;
-        amount = Math.Min(Positive(amount), Positive(maximumPerInstance));
+        amount = ComputeClampedGrant(amount, maximumPerInstance);
         if (amount == 0) return 0;
-        double instant = amount * Math.Clamp(double.IsFinite(instantPercent) ? instantPercent : 0, 0, 100) / 100;
+        double instant = ComputeInstantPortion(amount, instantPercent);
         double remaining = amount - instant;
         if (remaining > 0)
         {
             double rate = maximumPool * LeechLimits.InstanceRateShare;
-            expiries.Enqueue(new(rate, attack), at + remaining / rate);
+            expiries.Enqueue(new(rate, attack), ComputeInstanceExpiry(at, remaining, rate));
             if (attack) attackCount++;
             baseRate += rate;
         }
@@ -81,9 +141,7 @@ public sealed class LeechRecoveryState
     {
         Settle(now);
         if (expiries.Count == 0) return new(0, now);
-        double rate = Math.Min(baseRate * settings.TotalMultiplier, settings.MaximumPerSecond)
-            * settings.RecoveryMultiplier;
-        int perMinute = (int)Math.Clamp(Math.Round(rate * 60), 0, int.MaxValue);
+        int perMinute = ComputeDisplayPerMinute(baseRate, settings.TotalMultiplier, settings.MaximumPerSecond, settings.RecoveryMultiplier);
         double expiry = expiries.UnorderedItems.Max(instance => instance.Priority);
         return new(perMinute, expiry);
     }
@@ -127,8 +185,7 @@ public sealed class LeechRecoveryState
 
     void Accrue(double end)
     {
-        pending += (end - at) * Math.Min(baseRate * settings.TotalMultiplier, settings.MaximumPerSecond)
-            * settings.RecoveryMultiplier;
+        pending += ComputeAccruedRecovery(end - at, baseRate, settings.TotalMultiplier, settings.MaximumPerSecond, settings.RecoveryMultiplier);
         at = end;
     }
 

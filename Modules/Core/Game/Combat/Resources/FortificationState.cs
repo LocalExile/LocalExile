@@ -35,14 +35,54 @@ public sealed class FortificationState
     public readonly record struct Value(int Current, long Uncapped, int Maximum, double? NextExpiry)
     {
         public double? LatestExpiry { get; init; }
-        public int LifeRegenerationPerMinutePercent(int perStack) => Product(Current, perStack);
-        public int IncreasedAttackSpeedPercent(int perStack) => Product(Current, perStack);
-        public double HitDamageFactor => Math.Max(0d, 1d - Current / 100d);
-        static int Product(int count, int perStack) => (int)Math.Clamp((long)count * perStack, int.MinValue, int.MaxValue);
+        public int LifeRegenerationPerMinutePercent(int perStack) => StackBonus(Current, perStack);
+        public int IncreasedAttackSpeedPercent(int perStack) => StackBonus(Current, perStack);
+        public double HitDamageFactor => ComputeHitDamageFactor(Current);
     }
 
-    public static int Maximum(int addedMaximum) =>
-        (int)Math.Clamp((long)BaseMaximum + addedMaximum, 0, int.MaxValue);
+    static readonly string[] MaxInputs = ["added_maximum"], FactorInputs = ["stacks"],
+        DurationInputs = ["base_seconds", "increased"], BonusInputs = ["stacks", "per_stack"];
+    static int _formulaVersion = -1;
+    static Formula? _maxFormula, _factorFormula, _durationFormula, _bonusFormula;
+
+    static void RefreshFormulas()
+    {
+        int version = Quantities.Version;
+        if (version == _formulaVersion) return;
+        _maxFormula = Quantities.For("fortification_maximum", MaxInputs);
+        _factorFormula = Quantities.For("fortification_hit_damage_factor", FactorInputs, inDoubles: true);
+        _durationFormula = Quantities.For("fortification_duration_seconds", DurationInputs, inDoubles: true);
+        _bonusFormula = Quantities.For("fortification_stack_bonus", BonusInputs);
+        _formulaVersion = version;
+    }
+
+    public static int Maximum(int addedMaximum)
+    {
+        RefreshFormulas();
+        int code = (int)Math.Clamp((long)BaseMaximum + addedMaximum, 0, int.MaxValue);
+        return _maxFormula is { } f ? (int)Math.Clamp(decimal.Round(Quantities.Run(f, code, [addedMaximum]), MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue) : code;
+    }
+
+    public static double ComputeHitDamageFactor(int stacks)
+    {
+        RefreshFormulas();
+        double code = Math.Max(0d, 1d - stacks / 100d);
+        return _factorFormula is { } f ? Quantities.RunDouble(f, code, [stacks]) : code;
+    }
+
+    public static double DurationSeconds(double baseDurationSeconds, int durationIncreasePercent)
+    {
+        RefreshFormulas();
+        double code = baseDurationSeconds * Math.Max(0d, 1d + durationIncreasePercent / 100d);
+        return _durationFormula is { } f ? Quantities.RunDouble(f, code, [baseDurationSeconds, durationIncreasePercent]) : code;
+    }
+
+    public static int StackBonus(int count, int perStack)
+    {
+        RefreshFormulas();
+        int code = (int)Math.Clamp((long)count * perStack, int.MinValue, int.MaxValue);
+        return _bonusFormula is { } f ? (int)Math.Clamp(decimal.Round(Quantities.Run(f, code, [count, perStack]), MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue) : code;
+    }
 
     public Value Read(double now, int addedMaximum = 0, int additiveFloor = 0, int minimumOverride = 0)
     {
@@ -74,7 +114,7 @@ public sealed class FortificationState
     {
         Advance(now);
         if (!double.IsFinite(baseDurationSeconds) || baseDurationSeconds <= 0) return false;
-        double duration = baseDurationSeconds * Math.Max(0d, 1d + durationIncreasePercent / 100d);
+        double duration = DurationSeconds(baseDurationSeconds, durationIncreasePercent);
         if (count <= 0 || duration <= 0) return false;
         grants.Add(new(count, now + duration / ExpiryRate));
         return true;

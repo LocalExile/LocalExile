@@ -53,6 +53,7 @@ public readonly record struct TargetStateSnapshot(
     int PresenceSeconds,
     int CurseCount = 0)
 {
+    public int ImpaleStacks { get; init; }
     public bool Poisoned => PoisonStacks > 0;
     public bool RareOrUnique => Rare || Unique;
 
@@ -80,7 +81,7 @@ public readonly record struct TargetStateSnapshot(
         bool hindered = target.HinderedUntil > now || target.TotemHinderedUntil > now
             || target.Effects[Stat.IsHindered] != 0
             || (target.WitherHinders is { Count: > 0 } wh && HasActiveWitherHinder(wh, now));
-        bool intimidated = target.IntimidatedUntil > now || HasIntimidateAura(target);
+        bool intimidated = target.IntimidatedUntil > now || HasPlayerAura(target, Game.IntimidatedBuffRow);
         bool taunted = target.TauntedUntil > now || (target.DecoyTaunt is { } dt && dt.Until > now);
         bool coveredInAsh = target.CoveredInAshUntil > now || Game.HasNearbyAsh(target);
         bool withered = HasActiveWither(target, now);
@@ -109,7 +110,7 @@ public readonly record struct TargetStateSnapshot(
             Hindered: hindered,
             Maimed: target.MaimedUntil > now,
             Intimidated: intimidated,
-            Unnerved: target.UnnervedUntil > now,
+            Unnerved: target.UnnervedUntil > now || HasPlayerAura(target, Game.UnnervedBuffRow),
             Taunted: taunted,
             Impaled: target.Impale.Stacks > 0,
             CoveredInAsh: coveredInAsh,
@@ -126,7 +127,10 @@ public readonly record struct TargetStateSnapshot(
             OnConsecratedGround: onConsecratedGround,
             Nearby: nearby,
             PresenceSeconds: presence,
-            CurseCount: curseCount);
+            CurseCount: curseCount)
+        {
+            ImpaleStacks = target.Impale.Stacks,
+        };
     }
 
     internal static int CountActiveCurses(SpawnedMonster target, double now)
@@ -152,10 +156,10 @@ public readonly record struct TargetStateSnapshot(
         return false;
     }
 
-    static bool HasIntimidateAura(SpawnedMonster target)
+    internal static bool HasPlayerAura(SpawnedMonster target, ushort definition)
     {
-        foreach (var key in target.PlayerAuras.Keys)
-            if (key.Definition == Game.IntimidatedBuffRow) return true;
+        foreach (var entry in target.PlayerAuras)
+            if (entry.Key.Definition == definition) return true;
         return false;
     }
 
@@ -277,6 +281,7 @@ public static class TargetStateModifiers
 
     public static bool HasAnyHitModifier(Func<uint, int> get, IReadOnlyDictionary<uint, int>? weaponLocal = null) =>
         get(Stat.ElementalDamagePlusPctPerDifferentEnemyElementalAilment) != 0
+        || get(Stat.BleedDotMultiplierPlusPerImpaleOnEnemy) != 0
         || get(Stat.AttackDamageVsBleedingEnemiesPlusPct) != 0
         || get(Stat.MeleeDamageVsBleedingEnemiesPlusPct) != 0
         || get(Stat.MeleePhysicalDamagePlusPctVsIgnitedEnemies) != 0
@@ -288,6 +293,7 @@ public static class TargetStateModifiers
         || get(Stat.ProjectileDamagePlusPctVsChainedEnemy) != 0
         || get(Stat.GladiatorDamageVsRareUniqueEnemiesPlusPctFinalPerSecondInYourPresenceUpTo100Pct) != 0
         || get(Stat.GladiatorDamageVsRareUniqueEnemiesPlusPctFinalPer2SecondsInYourPresenceUpTo50Pct) != 0
+        || get(Stat.AbyssalGazeIntimidateYouApplyCausesAttackDamageTakenPlusPctIfEnoughMeleeAbyssJewels) != 0
         || get(Stat.LightningDamagePctToAddAsColdVsChilledEnemies) != 0
         || get(Stat.MinimumAddedColdDamageVsChilledEnemies) != 0
         || get(Stat.MaximumAddedColdDamageVsChilledEnemies) != 0
@@ -407,6 +413,15 @@ public static class TargetStateModifiers
                 generalMorePct = ActorScale.Saturate((long)generalMorePct + Math.Min(50L, (long)per2s * (state.PresenceSeconds / 2)));
         }
 
+        if (state.Intimidated && context.Attack
+            && Sum(Stat.AbyssalGazeMeleeAbyssJewelsNeeded) is > 0 and var meleeNeeded
+            && Sum(Stat.NumberOfMeleeAbyssJewels) >= meleeNeeded)
+        {
+            int taken = Sum(Stat.AbyssalGazeIntimidateYouApplyCausesAttackDamageTakenPlusPctIfEnoughMeleeAbyssJewels);
+            if (taken != 0)
+                generalMorePct = ActorScale.Saturate((long)generalMorePct + taken);
+        }
+
         // 2. Conditional Gain-as-Extra (ColdAsExtraFire is handled by TargetDamage.ContactDamage)
         int lightningAsExtraCold = state.Chilled ? Math.Max(0, Sum(Stat.LightningDamagePctToAddAsColdVsChilledEnemies)) : 0;
 
@@ -500,6 +515,9 @@ public static class TargetStateModifiers
             bleedIncreased = ActorScale.Saturate((long)bleedIncreased + Sum(Stat.BleedingDamagePlusPctVsPoisonedEnemies));
             bleedDotMulti = ActorScale.Saturate((long)bleedDotMulti + Sum(Stat.BleedingDotMultiplierPlusVsPoisonedEnemies));
         }
+        if (state.ImpaleStacks > 0)
+            bleedDotMulti = ActorScale.Saturate((long)bleedDotMulti
+                + Game.MasteryMechanics.BleedDotMultiplierPerImpale(state.ImpaleStacks, playerStats, skillStats));
         int igniteIncreased = state.Cursed ? Sum(Stat.IgniteDamageAgainstCursedEnemiesPlusPct) : 0;
         return new(
             HitIncreased: hitIncreased,

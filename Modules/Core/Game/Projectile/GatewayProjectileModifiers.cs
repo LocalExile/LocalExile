@@ -53,7 +53,9 @@ public static class GatewayProjectileModifiers
             ExtraProjectiles = extra, Pierce = pierce,
             Fork = forkCount, Chain = chains,
             ForkExtraProjectileChance = Math.Clamp(get(Stat.ChanceToForkExtraProjectilePct), 0, 100),
-            TerrainChainChance = Math.Clamp(get(Stat.ProjectileChainFromTerrainChancePct), 0, 100),
+            TerrainChainChance = Math.Clamp(get(Stat.ProjectileChainFromTerrainChancePct)
+                + Math.Min(20, get(Stat.ProjecitleChanceToBeAbleToChainFromTerrainPctPerRangedAbyssJewelUpTo20Pct)
+                    * Math.Max(0, get(Stat.NumberOfRangedAbyssJewels))), 0, 100),
             Split = Math.Max(splitTargets, get(Stat.IntermediaryProjectileNumberOfTargetsToSplitTo)),
             Returns = get(Stat.ProjectilesReturn) != 0 || attack && get(Stat.AttackProjectilesReturn) != 0
                 || get(Stat.ProjectileReturnPctChance) >= 100,
@@ -159,6 +161,8 @@ public static class GatewayProjectileModifiers
         int count = get(Stat.NumberOfAdditionalArrows);
         if (get(Stat.MainHandAccuracyRating) >= 3000)
             count += get(Stat.NumberOfAdditionalArrowsWhileMainHandAccuracyIs3000OrMore);
+        if (get(Stat.BowAttacksTurnFrenzyChargesIntoAdditionalArrows) != 0)
+            count += Math.Max(0, get(Stat.CurrentFrenzyCharges));
         return count;
     }
 }

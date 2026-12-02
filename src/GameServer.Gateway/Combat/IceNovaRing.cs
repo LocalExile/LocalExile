@@ -9,9 +9,19 @@ public static class IceNovaRing
     /// <summary>ActionTypes "IceNova" HASH16 (row 34): the action whose constructor 0x141c02130 takes it.</summary>
     public const ushort Action = 0x2748;
 
-    public static double Seconds(int artVariation) => artVariation == 3 ? 0.25 : 0.2;
+    public static Func<int, double, double>? SecondsFormula;
+    public static Func<double, int, int, double, double>? ReachFormula;
+
+    public static double Seconds(int artVariation)
+    {
+        double code = artVariation == 3 ? 0.25 : 0.2;
+        return SecondsFormula is { } f ? f(artVariation, code) : code;
+    }
 
     /// <summary>Seconds after the release the ring reaches a target <paramref name="distance"/> cells from the centre.</summary>
-    public static double Reach(double distance, int radius, int artVariation) =>
-        Seconds(artVariation) * Math.Clamp(distance / Math.Max(1, radius), 0, 1);
+    public static double Reach(double distance, int radius, int artVariation)
+    {
+        double code = Seconds(artVariation) * Math.Clamp(distance / Math.Max(1, radius), 0, 1);
+        return ReachFormula is { } f ? f(distance, radius, artVariation, code) : code;
+    }
 }

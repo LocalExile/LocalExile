@@ -21,15 +21,37 @@ public sealed class RampageState
             throw new ArgumentException("Rampage thresholds must be strictly increasing and between 1 and 1000.", nameof(thresholds));
     }
 
+    public static Func<int, int, int>? DamagePercentFormula;
+    public static Func<int, int, int>? MovementPercentFormula;
+    public static Func<double, double, double, double>? RemainingSecondsFormula;
+
+    public static int ComputeDamagePercent(int stacks)
+    {
+        int code = Math.Clamp(stacks, 0, MaximumStacks) / 20 * 2;
+        return DamagePercentFormula is { } f ? f(stacks, code) : code;
+    }
+
+    public static int ComputeMovementPercent(int stacks)
+    {
+        int code = Math.Clamp(stacks, 0, MaximumStacks) / 20;
+        return MovementPercentFormula is { } f ? f(stacks, code) : code;
+    }
+
+    public static double ComputeRemainingSeconds(double until, double now)
+    {
+        double code = Math.Clamp(until - now, 0, DurationSeconds);
+        return RemainingSecondsFormula is { } f ? f(until, now, code) : code;
+    }
+
     public readonly record struct Value(int Stacks, double? ExpiresAt)
     {
         // Character.ot's names say per_10, but pinned PoB 16de4b82 CalcSetup.lua 593-594 divides by 20.
         // ModStore.lua 382 floors the complete groups. These are increased damage/movement, never attack speed.
-        public int DamagePercent => Math.Clamp(Stacks, 0, MaximumStacks) / 20 * 2;
-        public int MovementPercent => Math.Clamp(Stacks, 0, MaximumStacks) / 20;
+        public int DamagePercent => ComputeDamagePercent(Stacks);
+        public int MovementPercent => ComputeMovementPercent(Stacks);
         public bool Active => Stacks > 0 && ExpiresAt is not null;
         public double RemainingSeconds(double now) => ExpiresAt is double until && double.IsFinite(until)
-            && double.IsFinite(now) && now >= 0 ? Math.Clamp(until - now, 0, DurationSeconds) : 0;
+            && double.IsFinite(now) && now >= 0 ? ComputeRemainingSeconds(until, now) : 0;
     }
 
     public sealed record Change(bool Accepted, Value Before, Value After, IReadOnlyList<int> CrossedThresholds)

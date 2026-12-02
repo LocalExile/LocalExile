@@ -84,6 +84,13 @@ public static partial class Game
         var skills = SkillsFor(player);
         int effect = supported.Effect;
         if (effect < 0) return null;
+        // Howlcrack: Non-Instant Warcries have no Cooldown.
+        if (skills.IsWarcry(effect)
+            && playerStats.GetValueOrDefault(Stat.NonInstantWarcriesHaveNoCooldown) != 0
+            && !skills.IsInstant(effect)
+            && supported.Stats.GetValueOrDefault(Stat.SkillIsInstant) == 0
+            && supported.Stats.GetValueOrDefault(Stat.BaseSkillIsInstant) == 0)
+            return null;
         bool focus = skills.EffectId(effect) == FocusEffect;
         var own = supported.Stats;
         if (skills.EffectId(effect) is "Convocation" or "ConvocationOld" && Stat.BaseCooldownSpeedPlusPct is var recovery)
@@ -127,6 +134,7 @@ public static partial class Game
         if (Bonus(Stat.PactCooldownSpeedPlusPct) is long pact and not 0 && skills.HasType(effect, "Pact"))
             scoped += pact;
         scoped += WardCooldownRecoveryPct(player, playerStats, own);
+        scoped += SpellslingerCooldownSpeedBonus(supported, playerStats);
         uint scopedRecovery = skills.IsGuard(effect) ? Stat.GuardSkillCooldownRecoveryPlusPct
             : retaliation ? Stat.CounterattacksCooldownRecoveryPlusPct : 0;
         if (scopedRecovery != 0 || scoped != 0)
@@ -167,6 +175,9 @@ public static partial class Game
         if (SingleUseCooldown.ForSkill(skills, Stats, effect, supported.Level, playerStats, own, addedMilliseconds,
                 minimumUses, managesActivePause: focus) is not { } plan)
             return null;
+        if (FindSpellslingerSupport(supported) is not null
+            && Bonus(Stat.SpellslingerCooldownDurationPlusPct) is long ssCooldown and not 0)
+            plan = plan with { BaseMilliseconds = (int)Math.Clamp(Math.Round(plan.BaseMilliseconds * Math.Max(0.0, (100.0 + ssCooldown) / 100.0)), 0, int.MaxValue) };
         if (dischargeCooldown > 0)
             plan = plan with { BaseMilliseconds = ActorScale.Saturate(dischargeCooldown) };
         if (skills.IsWarcry(effect) && (playerStats.GetValueOrDefault(Stat.WarcrySkillsCooldownIs4Seconds) != 0

@@ -221,6 +221,14 @@ public static partial class Game
                 Stat.LocalLeftRingSlotMinusPctOfYourElementalDamageCannotBeReflected);
             reduction += ring != 0 ? ring
                 : -(long)playerStats.GetValueOrDefault(Stat.LocalLeftRingSlotMinusPctOfYourElementalDamageCannotBeReflected);
+            // Watcher's Eye Purity of Fire / Ice / Lightning element-specific reflect reduction (gated by StatConditions).
+            reduction -= type switch
+            {
+                DamageType.Fire => playerStats.GetValueOrDefault(Stat.MinusPctOfYourFireDamageCannotBeReflectedWhileAffectedByPurityOfFire),
+                DamageType.Cold => playerStats.GetValueOrDefault(Stat.MinusPctOfYourColdDamageCannotBeReflectedWhileAffectedByPurityOfIce),
+                DamageType.Lightning => playerStats.GetValueOrDefault(Stat.MinusPctOfYourLightningDamageCannotBeReflectedWhileAffectedByPurityOfLightning),
+                _ => 0,
+            };
         }
         return (int)Math.Clamp(reduction, 0L, 100L);
     }

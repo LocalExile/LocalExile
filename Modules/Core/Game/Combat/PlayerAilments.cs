@@ -88,12 +88,25 @@ public static partial class Game
         double durationFactor = LetheShadeAilmentDuration(Get);
         var defences = PlayerElementalDefencesAt(player, now, Get);
         int reflectChance = Get(Stat.ReflectNonDamagingAilmentsPctChance);
+        int shockReflectRadius = Get(Stat.ReflectShocksToEnemiesInRadius);
         long chillBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Chill) : 0;
         long freezeBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Freeze) : 0;
-        long shockBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock) : 0;
+        long shockBefore = reflectChance > 0 || shockReflectRadius > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock) : 0;
         ApplyPlayerAilmentsLocked(player, now, ailments =>
             ailments.Apply(ailmentBase, taken, critical, player.PlayerMaxLife, now, defences, player.IncomingHitRandom, settings, source,
-                durationFactor));
+                durationFactor, canInflict: null, maxEs: player.EnergyShield.Maximum), stats);
+        if (shockReflectRadius > 0 && player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock) > shockBefore)
+        {
+            int mag = (int)Math.Round(player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, now));
+            var here = player.Walk.Position(now);
+            foreach (var monster in player.Area.Monsters.Values)
+            {
+                if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.Invulnerable) continue;
+                if (Dist(monster.Walk.Position(now), here) > shockReflectRadius) continue;
+                InflictedLocked(player, monster, monster.Ailments.WithoutDamage(
+                    MonsterElementalAilments.Kind.Shock, 2, now, Get, k => monster.Effects[k], stated: Math.Max(5, mag)));
+            }
+        }
         if (reflectChance > 0 && source is uint reflectSourceId
             && player.Area.Monsters.TryGetValue(reflectSourceId, out var reflectTarget)
             && reflectTarget is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false })
@@ -124,7 +137,11 @@ public static partial class Game
 
     /// <summary>Apply one source's ailments under the combat lock. Hit, ground and reflected sources retain their
     /// own admission, magnitude and duration rules; accepted changes share flask events, recent freeze and movement.</summary>
-    public static void ApplyPlayerAilmentsLocked(Player player, double now, Action<PlayerElementalAilments> apply)
+    public static void ApplyPlayerAilmentsLocked(Player player, double now, Action<PlayerElementalAilments> apply) =>
+        ApplyPlayerAilmentsLocked(player, now, apply, null);
+
+    static void ApplyPlayerAilmentsLocked(Player player, double now, Action<PlayerElementalAilments> apply,
+        IReadOnlyDictionary<uint, int>? sources)
     {
         if (player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0) return;
         var previousAilments = player.ElementalAilments.Snapshot(now);
@@ -132,7 +149,13 @@ public static partial class Game
         double previousAction = player.ElementalAilments.ActionFactor(now);
         long previousIgnite = player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Ignite);
         long previousShock = player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock);
-        apply(player.ElementalAilments);
+        sources ??= PlayerStatValues(player);
+        bool capDamaging = sources.GetValueOrDefault(Stat.CannotHaveMoreThan1DamagingAilment) != 0;
+        bool capNonDamaging = sources.GetValueOrDefault(Stat.CannotHaveMoreThan1NonDamagingAilment) != 0;
+        if (capDamaging || capNonDamaging)
+            ApplyCappedPlayerAilments(player, now, capDamaging, capNonDamaging, apply);
+        else
+            apply(player.ElementalAilments);
         if (player.ElementalAilments.FreezeStatusUntil(now) > previousFreeze)
             player.RecentEvents.Record(StatConditions.BeenFrozen, now);
         if (player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Ignite) > previousIgnite)
@@ -141,6 +164,19 @@ public static partial class Game
             player.RecentEvents.Record(StatConditions.BeenShocked, now);
         QueueFlaskAilmentChanges(player, previousAilments, player.ElementalAilments.Snapshot(now));
         PlayerAilmentsChangedLocked(player, previousAction, now);
+    }
+
+    static void ApplyCappedPlayerAilments(Player player, double now, bool capDamaging, bool capNonDamaging,
+        Action<PlayerElementalAilments> apply)
+    {
+        var ailments = player.ElementalAilments;
+        var previousGate = ailments.AdmissionGate;
+        ailments.AdmissionGate = kind => (previousGate is null || previousGate(kind))
+            && (kind == PlayerElementalAilments.Kind.Ignite
+                ? !capDamaging || !MasteryMechanics.HasActiveDamagingAilment(player, now)
+                : !capNonDamaging || !MasteryMechanics.HasActiveNonDamagingAilment(player, now));
+        try { apply(ailments); }
+        finally { ailments.AdmissionGate = previousGate; }
     }
 
     // A new freeze, or one that outlasts the last, cancels the player's action and channel and holds its walk (ShowFreeze
@@ -279,13 +315,15 @@ public static partial class Game
                 {
                     double chaosShare = chaosProfile.ChaosShare;
                     DamageType primaryNonChaos = chaosProfile.PrimaryNonChaos;
+                    var poisonWeights = chaosProfile.Weights;
                     routePoison = (poisonDmg, poisonAt) =>
                     {
                         int chaosPart = (int)Math.Round(poisonDmg * chaosShare);
                         int nonChaosPart = poisonDmg - chaosPart;
                         int life = 0;
                         if (chaosPart > 0) life += DamagePlayerChaosOverTime(player, chaosPart, poisonAt, stats);
-                        if (nonChaosPart > 0) life += DamagePlayerNonChaosOverTime(player, primaryNonChaos, nonChaosPart, poisonAt, Get);
+                        if (nonChaosPart > 0) life += DamagePlayerNonChaosOverTime(player, primaryNonChaos, nonChaosPart, poisonAt, Get,
+                            ref player.NonChaosDotBypassCarry, poisonWeights, DotShares.ShiftedPoisonNonChaos);
                         return life;
                     };
                 }
@@ -295,12 +333,15 @@ public static partial class Game
                 var innerGet = ailmentGet;
                 ailmentGet = key => key is Stat.BaseUnaffectedByBleeding or Stat.BaseUnaffectedByPoison ? 1 : innerGet(key);
             }
+            Action<int, double>? observeBleed = GameEvents.PlayerDamageOverTime.Any
+                ? ObserveBleed(player, physProfile.Weights)
+                : null;
             lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + player.IncomingAilments.Advance(from, until,
                 player.Pools, player.EnergyShield, ailmentGet, bleedRes, bleedMaxRes,
                 poisonRes, poisonMaxRes, cannotBeDamaged,
                 bleedImmune, poisonImmune, player.Walk.MovingSeconds,
                 ref player.NonChaosDotBypassCarry, ref player.ChaosDotBypassCarry, GuardDamageOverTime(player, physical),
-                letheFactor * PlayerLifeFlaskOverTimeTakenFactor(player, Get), routePoison, inCausticCloud: player.InCausticCloud));
+                letheFactor * PlayerLifeFlaskOverTimeTakenFactor(player, Get), routePoison, player.InCausticCloud, observeBleed));
         }
         bool decayImmune = immunities.Contains(DamageType.Chaos);
         double decayFactor = letheFactor;
@@ -313,7 +354,7 @@ public static partial class Game
             decayFactor = !decayImmune && baseDecay > 0 ? letheFactor * (chaosProfile.Factor / baseDecay) : 0;
         }
         lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + AdvancePlayerDecayLocked(player, until, stats,
-            decayImmune, decayFactor));
+            decayImmune, decayFactor, chaosProfile.Weights));
         if (blood is not null)
         {
             bool cbImmune = immunities.Contains(DamageType.Physical);
@@ -325,7 +366,7 @@ public static partial class Game
                 cbFactor = !cbImmune && basePhys > 0 ? letheFactor * (physProfile.Factor / basePhys) : 0;
             }
             lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + AdvanceCorruptedBlood(player, blood, until, stats,
-                cbImmune, cbFactor));
+                cbImmune, cbFactor, physProfile.Weights));
         }
         uint lifeAfter = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - lifeDamage), until);
         RecordRechargeLifeDamage(player, (long)player.PlayerLife - lifeAfter, until, stats);
@@ -351,8 +392,10 @@ public static partial class Game
         bool Enabled(uint stat) => player.PlayerLife > 0 && stats.GetValueOrDefault(stat) != 0;
         double bleed = Enabled(Stat.ChilledWhileBleeding) ? player.IncomingAilments.BleedingUntil(now) : double.NegativeInfinity;
         double poison = Enabled(Stat.ChilledWhilePoisoned) ? player.IncomingAilments.PoisonUntil(now) : double.NegativeInfinity;
-        player.ElementalAilments.HoldChill(Stat.ChilledWhileBleeding, 10, bleed, now, stats.GetValueOrDefault);
-        player.ElementalAilments.HoldChill(Stat.ChilledWhilePoisoned, 10, poison, now, stats.GetValueOrDefault);
+        bool AllowsNewChill(double until) => until <= now
+            || MasteryMechanics.AllowsPlayerNonDamagingAilment(player, stats.GetValueOrDefault, now);
+        player.ElementalAilments.HoldChill(Stat.ChilledWhileBleeding, 10, bleed, now, stats.GetValueOrDefault, AllowsNewChill(bleed));
+        player.ElementalAilments.HoldChill(Stat.ChilledWhilePoisoned, 10, poison, now, stats.GetValueOrDefault, AllowsNewChill(poison));
     }
 
     /// <summary>
@@ -395,6 +438,7 @@ public static partial class Game
         if (bleedChance > 0 && physical > 0 && Player(Stat.CannotGainBleeding) == 0
             && Player(Stat.BaseCannotGainBleeding) == 0
             && Player(Stat.VirtualImmuneToBleeding) == 0 && Player(Stat.ImmuneToBleeding) == 0
+            && MasteryMechanics.AllowsPlayerDamagingAilment(player, Player, now)
             && GameServer.Core.World.RandomRolls.Chance(bleedChance, 100, player.IncomingHitRandom)
             && !GameServer.Core.World.RandomRolls.Chance(Player(Stat.AvoidBleedPct) + critAvoid, 100, player.IncomingHitRandom))
         {
@@ -407,6 +451,7 @@ public static partial class Game
         }
         if (poisonChance > 0 && poisonable && Player(Stat.CannotBePoisoned) == 0
             && Player(Stat.ImmuneToPoison) == 0
+            && MasteryMechanics.AllowsPlayerDamagingAilment(player, Player, now)
             && GameServer.Core.World.RandomRolls.Chance(poisonChance, 100, player.IncomingHitRandom)
             && !GameServer.Core.World.RandomRolls.Chance(Player(Stat.AvoidPoisonPct) + critAvoid, 100, player.IncomingHitRandom))
         {
@@ -523,6 +568,9 @@ public static partial class Game
         extra += ArcaneWakeActionSpeedPct(player, now);
         int mapSpeed = MapSkillActionSpeedPerUse(player);
         if (mapSpeed != 0) extra += (double)mapSpeed * player.RecentEvents.Amount(StatConditions.UsedSkill, now);
+        if ((MapModsOf(player)?.Get(Stat.MapPlayersActionSpeedPlusPctWhileChilled) ?? 0) is int chilledSpeed and not 0
+            && player.ElementalAilments.Snapshot(now).Chill > 0)
+            extra += chilledSpeed;
         bool unaffectedByTc = get(Stat.UnaffectedByTemporalChains) != 0
             || get(Stat.VirtualUnaffectedByTemporalChains) != 0
             || get(Stat.UnaffectedByCurses) != 0
@@ -585,10 +633,85 @@ public static partial class Game
         return factor;
     }
 
-    static (double Factor, double ChaosShare, double PhysicalShare, DamageType PrimaryNonChaos) OverTimeShiftProfile(
+    enum DotShares { Ground, ShiftedPhysical, ShiftedChaos, ShiftedPoisonNonChaos }
+
+    sealed class DotRounding
+    {
+        public readonly double[]?[] Balances = new double[4][];
+        public long Revision;
+    }
+
+    static readonly Store<Player, DotRounding> DotRoundingByPlayer = new();
+
+    static void ResetDotRounding(Player player)
+    {
+        if (DotRoundingByPlayer.TryGetValue(player, out var rounding)) Array.Clear(rounding.Balances);
+    }
+
+    // The resource writer rounds mixed sources together. Keep their fractions across frames so a low-rate type
+    // still gets its share of whole points. Slot 5 is for a mod that used an untyped degeneration setter.
+    static void ReportDotShares(Player player, DotShares source, ReadOnlySpan<double> amounts, int whole, double now)
+    {
+        if (whole < 0) return;
+        if (!DotRoundingByPlayer.TryGetValue(player, out var rounding)) rounding = DotRoundingByPlayer.GetOrCreateValue(player);
+        long revision = GameEvents.PlayerDamageOverTime.Revision;
+        if (rounding.Revision != revision)
+        {
+            Array.Clear(rounding.Balances);
+            rounding.Revision = revision;
+        }
+        var balance = rounding.Balances[(int)source] ??= new double[amounts.Length];
+        Span<int> paid = stackalloc int[amounts.Length];
+        int left = whole;
+        for (int i = 0; i < balance.Length; i++)
+        {
+            balance[i] += amounts[i];
+            paid[i] = (int)Math.Clamp(Math.Floor(balance[i]), 0, left);
+            balance[i] -= paid[i];
+            left -= paid[i];
+        }
+        while (left > 0)
+        {
+            int best = 0;
+            for (int i = 1; i < balance.Length; i++)
+                if (balance[i] > balance[best]) best = i;
+            // Normally at most one point per slot remains. A newly attached observer may inherit resource carry.
+            int portion = Math.Max(1, left - balance.Length + 1);
+            paid[best] += portion;
+            balance[best] -= portion;
+            left -= portion;
+        }
+        for (int i = 0; i < 5; i++)
+            if (paid[i] > 0) GameEvents.RunPlayerDamageOverTime(player, (DamageType)i, paid[i], now);
+    }
+
+    static Action<int, double> ObserveBleed(Player player, double[]? weights) =>
+        (amount, at) => ReportShiftedDot(player, DotShares.ShiftedPhysical, weights, DamageType.Physical, amount, at);
+
+    static void ReportShiftedDot(Player player, DotShares source, double[]? weights, DamageType fallback,
+        int amount, double now)
+    {
+        if (amount <= 0) return;
+        if (weights is null)
+        {
+            GameEvents.RunPlayerDamageOverTime(player, fallback, amount, now);
+            return;
+        }
+        double total = 0;
+        for (int i = 0; i < weights.Length; i++)
+            if (source != DotShares.ShiftedPoisonNonChaos || i != (int)DamageType.Chaos) total += weights[i];
+        if (total <= 0) return;
+        Span<double> amounts = stackalloc double[5];
+        for (int i = 0; i < amounts.Length; i++)
+            amounts[i] = source == DotShares.ShiftedPoisonNonChaos && i == (int)DamageType.Chaos ? 0 : weights[i] / total * amount;
+        ReportDotShares(player, source, amounts, amount, now);
+    }
+
+    static (double Factor, double ChaosShare, double PhysicalShare, DamageType PrimaryNonChaos, double[]? Weights) OverTimeShiftProfile(
         Player player, DamagePacket unitShift, Func<uint, int> get, HashSet<DamageType> immunities)
     {
         double total = 0, chaos = 0, physical = 0, bestNonChaos = 0;
+        var weights = GameEvents.PlayerDamageOverTime.Any ? new double[5] : null;
         DamageType primaryNonChaos = DamageType.Physical;
         foreach (var (type, range) in unitShift.Components)
         {
@@ -603,6 +726,7 @@ public static partial class Game
             part *= BaseOverTimeFactor(type, get, type == DamageType.Chaos && player.InCausticCloud);
             if (part <= 0) continue;
             total += part;
+            if (weights is not null) weights[(int)type] += part;
             if (type == DamageType.Chaos) chaos += part;
             else
             {
@@ -610,7 +734,7 @@ public static partial class Game
                 if (part > bestNonChaos) { bestNonChaos = part; primaryNonChaos = type; }
             }
         }
-        return (total, total > 0 ? chaos / total : 0, total > 0 ? physical / total : 0, primaryNonChaos);
+        return (total, total > 0 ? chaos / total : 0, total > 0 ? physical / total : 0, primaryNonChaos, weights);
     }
 
     static int ApplyShiftedOverTimeDamageLocked(Player player, DamageType source, double rawDamage,

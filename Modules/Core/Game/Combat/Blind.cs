@@ -73,14 +73,24 @@ public static partial class Game
             || stats.GetValueOrDefault(Stat.YouAreBlind) != 0);
         if ((value.Less > 0 || selfBlinded) && BlindImmune(player, stats))
             return state.PlayerBlind.Read(now, true);
-        return selfBlinded && value.Less < 20 ? (20, double.PositiveInfinity) : value;
+        return selfBlinded && value.Less <= 20 ? (20, double.PositiveInfinity) : value;
     }
+    /// <summary>Effective accuracy/evasion penalty (%) and active Blind expiry, or (0, 0) when clear.
+    /// An unaffected player keeps the expiry with a zero penalty. A permanent self-Blind has infinite expiry.</summary>
+    public static (int Less, double Until) PlayerBlindInfo(Player player)
+    {
+        var stats = player.PlayerLife > 0 ? StatSourceValues(player) : null;
+        var blind = PlayerBlindValue(player, stats);
+        return (EffectiveBlindPenalty(blind.Less, stats), blind.Until);
+    }
+
+    static int EffectiveBlindPenalty(int less, IReadOnlyDictionary<uint, int>? stats) =>
+        less != 0 && stats is not null && stats.GetValueOrDefault(Stat.UnaffectedByBlind) != 0 ? 0 : less;
+
     static int PlayerBlindPenalty(Player player, IReadOnlyDictionary<uint, int>? playerStats = null)
     {
         var stats = playerStats ?? (player.PlayerLife > 0 ? StatSourceValues(player) : null);
-        int less = PlayerBlindValue(player, stats).Less;
-        return less != 0 && stats is not null && stats.GetValueOrDefault(Stat.UnaffectedByBlind) != 0
-            ? 0 : less;
+        return EffectiveBlindPenalty(PlayerBlindValue(player, stats).Less, stats);
     }
 
     public static int PlayerBlindAccuracy(Player player, int rating, IReadOnlyDictionary<uint, int>? playerStats = null) =>
@@ -140,7 +150,8 @@ public static partial class Game
     {
         var owner = ResourceEffectsOf(player);
         if (!ResourceEffectsCurrent(player, owner)) return (0, 0);
-        bool immune = target.Dead || target.Life == 0 || target.Mods.Effects[Stat.CannotBeBlinded] != 0;
+        bool immune = target.Dead || target.Life == 0 || target.Mods.Effects[Stat.CannotBeBlinded] != 0
+            || target.OwnerId == player.Id && StatSourceValues(player).GetValueOrDefault(Stat.MinionsCannotBeBlinded) != 0;
         if (immune)
         {
             if (owner.Targets.TryGetValue(id, out var existing) && ReferenceEquals(existing.Target, target))
@@ -192,6 +203,12 @@ public static partial class Game
         => InflictMonsterBlind(player, id, target, at, input.Chance(spell, critical,
                 (input.GlobalVsBleedingChance > 0 || !spell && input.AttackVsBleedingChance > 0) && target.Bleeds.IgnitedAt(at)),
             input.Effect, input.Seconds, random);
+    sealed class DarkSeerMalediction { public double Until; }
+    static readonly RuleTable<SpawnedMonster, DarkSeerMalediction> DarkSeerMaledictions = new();
+
+    internal static bool HasDarkSeerMalediction(SpawnedMonster monster, double now) =>
+        DarkSeerMaledictions.TryGetValue(monster, out var m) && m.Until > now;
+
     static bool InflictMonsterBlind(Player player, uint id, SpawnedMonster target, double at, int chance,
         int effect, double seconds, Random? random)
     {
@@ -202,6 +219,16 @@ public static partial class Game
         var state = ResourceEffectsOf(player);
         if (!(ResourceEffectsCurrent(player, state) && state.TargetBlind(id, target)
             .Inflict(at, seconds, effect, target.Mods.Effects[Stat.CannotBeBlinded] != 0))) return false;
+        var playerStats = CharacterPlayerStats(player);
+        // Retaliation Charm: "Blind you inflict is Reflected to you".
+        if (playerStats.GetValueOrDefault(Stat.BlindReflectedToSelf) != 0)
+            InflictPlayerBlind(player, seconds, effect);
+        // The Dark Seer: "Enemies Blinded by you have Malediction".
+        if (playerStats.GetValueOrDefault(Stat.EnemiesBlindedByYouHaveMalediction) != 0)
+        {
+            var mal = DarkSeerMaledictions.GetOrCreateValue(target);
+            mal.Until = Math.Max(mal.Until, at + seconds);
+        }
         target.PresentationChanged?.Invoke();
         return true;
     }

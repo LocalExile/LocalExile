@@ -973,6 +973,26 @@ public static class GameEvents
     public static readonly GameEvent<Action<Player, uint, SpawnedMonster, double>> PlayerHitMonster = new();
     /// <summary>Fired under the combat lock when a monster hit lands on a player: (player, attackerId, attacker, now).</summary>
     public static readonly GameEvent<Action<Player, uint, SpawnedMonster, double>> MonsterHitPlayer = new();
+    /// <summary>Fired under the combat lock after a monster hit is applied to a player, with its damage per type: what landed
+    /// (after conversion, before avoidance and mitigation), what was taken after mitigation, and the final total.</summary>
+    public static readonly GameEvent<Action<MonsterHitTaken>> MonsterHitTaken = new();
+    /// <summary>Damage over time a player takes (ailments, degens, grounds), by type, after resistances and damage taken
+    /// modifiers and before energy shield and life: (player, type, amount, now). Under the combat lock. Legacy ground
+    /// sources that only supply an aggregate amount can report their physical share but cannot identify the other types.</summary>
+    public static readonly GameEvent<Action<Player, GameServer.Core.World.DamageType, int, double>> PlayerDamageOverTime = new();
+
+    public static void RunPlayerDamageOverTime(Player player, GameServer.Core.World.DamageType type, int amount, double now)
+    {
+        var snapshot = PlayerDamageOverTime.Snapshot;
+        if (snapshot.IsEmpty || amount <= 0) return;
+        var league = Program.LeagueFor(player);
+        foreach (var subscriber in snapshot)
+        {
+            if (!subscriber.AppliesTo(league)) continue;
+            try { subscriber.Run(player, type, amount, now); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(PlayerDamageOverTime), ex); }
+        }
+    }
 
     public static void RunPlayerHitMonster(Player player, uint targetId, SpawnedMonster monster, double now)
     {
@@ -981,6 +1001,19 @@ public static class GameEvents
         var league = Program.LeagueFor(player);
         for (int i = 0; i < snapshot.Length; i++)
             if (snapshot[i].AppliesTo(league)) snapshot[i].Run(player, targetId, monster, now);
+    }
+
+    public static void RunMonsterHitTaken(MonsterHitTaken hit)
+    {
+        var snapshot = MonsterHitTaken.Snapshot;
+        if (snapshot.IsEmpty) return;
+        var league = Program.LeagueFor(hit.Player);
+        foreach (var subscriber in snapshot)
+        {
+            if (!subscriber.AppliesTo(league)) continue;
+            try { subscriber.Run(hit); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterHitTaken), ex); }
+        }
     }
 
     public static void RunMonsterHitPlayer(Player player, uint attackerId, SpawnedMonster attacker, double now)

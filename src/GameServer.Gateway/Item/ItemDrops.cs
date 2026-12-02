@@ -91,13 +91,42 @@ public sealed class ItemDrops
         _ => new(0.0006, 0.02, 0.18),
     };
 
+    public static Func<int, double, double>? EffectivePlayerIiqFormula;
+    public static Func<int, double, double>? EffectivePlayerIirFormula;
+    public static Func<bool, int, int, int, int, double, double, double>? DropPenaltyFormula;
+    public static Func<int, double, double, double>? RarityFactorFormula;
+    public static Func<double, double, double, double>? RarityChanceScaledFormula;
+    public static Func<int, double, double>? GoldRarityScaleFormula;
+    public static Func<int, double, double>? GoldBaseForLevelFormula;
+
     /// <summary>PoE-style diminishing returns for player increased item quantity (returns fractional bonus, e.g. 0.67 for +100%).</summary>
-    public static double EffectivePlayerIiq(int rawIncreasedPct) =>
-        rawIncreasedPct <= 0 ? Math.Max(-100, rawIncreasedPct) / 100.0 : rawIncreasedPct / (100.0 + 0.5 * rawIncreasedPct);
+    public static double EffectivePlayerIiq(int rawIncreasedPct)
+    {
+        double code = rawIncreasedPct <= 0 ? Math.Max(-100, rawIncreasedPct) / 100.0 : rawIncreasedPct / (100.0 + 0.5 * rawIncreasedPct);
+        return EffectivePlayerIiqFormula is { } f ? f(rawIncreasedPct, code) : code;
+    }
 
     /// <summary>PoE-style diminishing returns for player increased item rarity (returns effective percentage, e.g. 80 for +100%).</summary>
-    public static double EffectivePlayerIir(int rawIncreasedPct) =>
-        rawIncreasedPct <= 0 ? Math.Max(-100, rawIncreasedPct) : rawIncreasedPct / (1.0 + 0.0025 * rawIncreasedPct);
+    public static double EffectivePlayerIir(int rawIncreasedPct)
+    {
+        double code = rawIncreasedPct <= 0 ? Math.Max(-100, rawIncreasedPct) : rawIncreasedPct / (1.0 + 0.0025 * rawIncreasedPct);
+        return EffectivePlayerIirFormula is { } f ? f(rawIncreasedPct, code) : code;
+    }
+
+    public static double ComputeDropPenalty(bool enabled, int characterLevel, int areaLevel,
+        int levelCap, int levelOffset, double perLevelPct)
+    {
+        double code;
+        if (!enabled || characterLevel <= 0 || areaLevel <= 0) code = 1.0;
+        else
+        {
+            int effectiveLevel = Math.Min(characterLevel, levelCap);
+            int excess = effectiveLevel - (areaLevel + levelOffset);
+            code = excess <= 0 ? 1.0 : Math.Max(0.0, 1.0 - excess * (perLevelPct / 100.0));
+        }
+        return DropPenaltyFormula is { } f
+            ? f(enabled, characterLevel, areaLevel, levelCap, levelOffset, perLevelPct, code) : code;
+    }
 
     /// <summary>Retail PoE currency and divination card drop-rate penalty for over-levelled characters farming low areas.
     /// Character level is capped at <c>drop_penalty_character_level_cap</c> (68); levels up to <c>areaLevel + offset</c>
@@ -105,19 +134,31 @@ public sealed class ItemDrops
     public static double DropPenaltyMultiplier(int characterLevel, int areaLevel)
     {
         var settings = SystemSettings.Default;
-        if (!settings.DropPenaltyEnabled || characterLevel <= 0 || areaLevel <= 0) return 1.0;
-        int effectiveLevel = Math.Min(characterLevel, settings.DropPenaltyCharacterLevelCap);
-        int excess = effectiveLevel - (areaLevel + settings.DropPenaltyLevelOffset);
-        if (excess <= 0) return 1.0;
-        return Math.Max(0.0, 1.0 - excess * (settings.DropPenaltyPerLevelPct / 100.0));
+        return ComputeDropPenalty(settings.DropPenaltyEnabled, characterLevel, areaLevel,
+            settings.DropPenaltyCharacterLevelCap, settings.DropPenaltyLevelOffset, settings.DropPenaltyPerLevelPct);
+    }
+
+    public static double ComputeRarityFactor(int increased, double multiplier)
+    {
+        double mult = double.IsFinite(multiplier) ? Math.Max(0, multiplier) : 1;
+        double code = Math.Max(0, 100 + increased) / 100.0 * mult;
+        return RarityFactorFormula is { } f ? f(increased, mult, code) : code;
+    }
+
+    public static double ComputeRarityChanceScaled(double baseChance, double factor)
+    {
+        double code = Math.Min(1, baseChance * factor);
+        return RarityChanceScaledFormula is { } f ? f(baseChance, factor, code) : code;
     }
 
     /// <summary>The chances with item rarity: each × (1 + increased / 100) × the multiplier (a league's, a mod's), at most
     /// 1. As in the game, more rarity makes every better rarity likelier, uniques too; past 1 the better one takes all.</summary>
     public static Chances WithIncreasedRarity(Chances chances, int increased, double multiplier = 1)
     {
-        double factor = Math.Max(0, 100 + increased) / 100.0 * (double.IsFinite(multiplier) ? Math.Max(0, multiplier) : 1);
-        return new(Math.Min(1, chances.Unique * factor), Math.Min(1, chances.Rare * factor), Math.Min(1, chances.Magic * factor));
+        double factor = ComputeRarityFactor(increased, multiplier);
+        return new(ComputeRarityChanceScaled(chances.Unique, factor),
+            ComputeRarityChanceScaled(chances.Rare, factor),
+            ComputeRarityChanceScaled(chances.Magic, factor));
     }
 
     // (BaseItemTypes Id, weight), each only from its own DropLevel: Scrolls of Wisdom most, then the basic orbs, down to the
@@ -1190,14 +1231,22 @@ public sealed class ItemDrops
     /// <summary>Retail-aligned base gold per normal-monster pile across monster levels 1–100:
     /// ~2.2 at L1, ~4.2 at L20, ~6.8 at L45, ~9.1 at L68 (T1), ~10.7 at L72 (T5), ~16.7 at L83 (T16),
     /// ~17.3 at L84 (T17), and ~25.3 at L100 (gentle linear tail above T17, avoiding exponential blowup).</summary>
-    public static double GoldBaseForLevel(int monsterLevel) => GoldBaseTable[Math.Clamp(monsterLevel, 1, 100) - 1];
+    public static double GoldBaseForLevel(int monsterLevel)
+    {
+        int clamped = Math.Clamp(monsterLevel, 1, 100);
+        double code = GoldBaseTable[clamped - 1];
+        return GoldBaseForLevelFormula is { } f ? f(monsterLevel, code) : code;
+    }
 
     /// <summary>Concave IIR multiplier for gold drops mirroring PoE's equipment-rarity conversion:
     /// +50% → 1.25×, +100% → 1.43×, +200% → 1.67×, +300% → 1.82×, +500% → 2.00× (asymptote 2.50×).</summary>
-    public static double GoldRarityScale(int increasedRarity) =>
-        increasedRarity <= 0
+    public static double GoldRarityScale(int increasedRarity)
+    {
+        double code = increasedRarity <= 0
             ? Math.Max(0.0, 1.0 + increasedRarity / 100.0)
             : 1.0 + 1.5 * increasedRarity / (increasedRarity + 250.0);
+        return GoldRarityScaleFormula is { } f ? f(increasedRarity, code) : code;
+    }
 
     /// <summary>The gold a dying monster drops, 0 for none: normal monsters 25% of the time, magic 60%, rare and unique
     /// always; <see cref="GoldBaseForLevel"/> × 1 / 2.5 / 6 / 15 by rarity, ±25%.</summary>

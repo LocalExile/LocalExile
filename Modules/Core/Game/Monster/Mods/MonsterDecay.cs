@@ -36,6 +36,9 @@ public static partial class Game
         DecayContact contact)
     {
         long basis = (long)caster.GetValueOrDefault(DecayOnHit) + (skill?.GetValueOrDefault(DecayOnHit) ?? 0);
+        if (caster.GetValueOrDefault(Stat.Deal1000ChaosDamagePerSecondFor10SecondsOnHit) != 0
+            || (skill?.GetValueOrDefault(Stat.Deal1000ChaosDamagePerSecondFor10SecondsOnHit) ?? 0) != 0)
+            basis += 1000;
         if (basis <= 0 || target is not { Hostile: true, Dead: false, Invulnerable: false, EntranceGrace: false }) return;
 
         int Get(uint key) => ActorScale.Saturate((long)caster.GetValueOrDefault(key) + (skill?.GetValueOrDefault(key) ?? 0));
@@ -155,8 +158,18 @@ public static partial class Game
         if (state.Buff is not null) DecayIcon(player, state, now);
     }
 
+    /// <summary>Whether Decay is active on the player and when it ends.</summary>
+    public static (bool Active, double Until) PlayerDecayInfo(Player player, double now) =>
+        Decays.TryGetValue(player, out var state) && state.Damage.Burning && state.Damage.Until > now
+            ? (true, state.Damage.Until)
+            : default;
+
     public static int AdvancePlayerDecayLocked(Player player, double now, IReadOnlyDictionary<uint, int> playerStats,
-        bool chaosImmune, double dotTakenFactor)
+        bool chaosImmune, double dotTakenFactor) =>
+        AdvancePlayerDecayLocked(player, now, playerStats, chaosImmune, dotTakenFactor, null);
+
+    static int AdvancePlayerDecayLocked(Player player, double now, IReadOnlyDictionary<uint, int> playerStats,
+        bool chaosImmune, double dotTakenFactor, double[]? observationWeights)
     {
         if (!Decays.TryGetValue(player, out var state) || !state.Damage.Burning) return 0;
         RetimeDecay(player, state, now, playerStats);
@@ -171,6 +184,6 @@ public static partial class Game
             IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.ChaosDamageTakenPlusPct) + Get(Stat.ChaosDamageTakenOverTimePlusPct)
                 + (player.InCausticCloud ? Get(Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) : 0),
             finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
-        return DamagePlayerChaosOverTime(player, damage, now, playerStats);
+        return DamagePlayerChaosOverTime(player, damage, now, playerStats, observationWeights);
     }
 }

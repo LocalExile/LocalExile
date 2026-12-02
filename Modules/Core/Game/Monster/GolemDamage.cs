@@ -486,6 +486,7 @@ public static partial class Game
         ClearMinionAfflictionLocked(player, g);
         MarkPlayerStats(player, PlayerStatStep.Golems);   // the active-minion counts
         OwnedMinionDeathEffectsLocked(player, g, now);
+        OnWave8MinionDiedLocked(player, g, StatSourceValues(player), now);
         ClearSharedMinionAuras(player, g.Id);
         ClearMinionFlasksLocked(player, g, now);
         ReconcileLinkedMinionModifiersLocked(player, g, now, dead: true);
@@ -520,8 +521,10 @@ public static partial class Game
         g.Monster.Bleeds.Clear();
         g.Monster.Poisons.Clear();
         g.Hazards.Clear(); g.Pulses.Clear();
-        // Local gameplay rule: a successfully activated golem returns after two game seconds while its source remains valid.
-        g.ReviveAt = g.Definition.IsGolem ? now + 2 : double.PositiveInfinity;
+        // Local gameplay rule: a successfully activated golem returns after two game seconds while its source remains valid,
+        // or after Liege of the Primordial's revive_golems_if_killed_by_enemies_ms when allocated.
+        int golemReviveMs = g.Definition.IsGolem ? StatSourceValues(player).GetValueOrDefault(Stat.ReviveGolemsIfKilledByEnemiesMs) : 0;
+        g.ReviveAt = g.Definition.IsGolem ? now + (golemReviveMs > 0 ? golemReviveMs / 1000d : 2) : double.PositiveInfinity;
         // Marionette reformation also follows a lethal Infernal Legion tick or a Minion Instability explosion.
         if (canReform && g.Definition.Kind == "Spectre"
             && g.Monster.Mods.Effects[Stat.ReviveSpectreIfKilledByEnemiesMs] is int delay and > 0)

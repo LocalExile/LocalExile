@@ -132,6 +132,8 @@ public static partial class Game
                 accepted(done, spentCharges);
                 ApplyEquipmentFlaskUseEffectsLocked(player, now);
                 ApplyFlaskUseHinderLocked(player, now);
+                OnWave7FlaskUsedLocked(player, done.Item, 4.0, CharacterPlayerStats(player), now);
+                OnWave8FlaskUsedLocked(player, done.Item, now);
                 if (player.PlayerLife > 0 && player.PlayerLife < player.PlayerMaxLife)
                 {
                     var stats = CharacterPlayerStats(player);
@@ -263,7 +265,8 @@ public static partial class Game
         {
             if (killGain is double computed) return computed;
             var stats = PlayerStatValues(player);
-            long finalPct = Math.Max(0, 100L + stats.GetValueOrDefault(Stat.FlaskChargesGainedFromKillsPlusPctFinalFromUnique));
+            long finalPct = Math.Max(0, 100L + stats.GetValueOrDefault(Stat.FlaskChargesGainedFromKillsPlusPctFinalFromUnique)
+                + stats.GetValueOrDefault(Stat.UniqueJewelFlaskChargesGainedPlusPctFinalFromKills));
             double gain = FlaskCharges.KillCharges(rarity, ItemsFor(player).Mods, grantedPct) * finalPct / 100d;
             killGain = gain;
             return gain;

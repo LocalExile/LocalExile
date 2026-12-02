@@ -191,24 +191,48 @@ public static partial class Game
             NameDefaults = new Dictionary<string, string> { ["ignore"] = "", ["to"] = "enemy", ["of"] = "self" },
         });
 
-        // An ailment without damage on enemy / enemies_near / enemies_area.
+        // An ailment without damage on self / enemy / enemies_near / enemies_area.
         EffectRules.Register(new("ailment", ["seconds", "amount", "radius", "count"], ["ailment", "to", "of"], fire =>
         {
             var hit = fire.Event as HitLanded;
             var taken = fire.Event as ChargeEvent;
             double now = hit?.At ?? taken?.HitAt ?? ProjectileWorldTime(fire.Conn);
-            var enemies = ResolveEnemiesLocked(fire.Conn, fire.Event, fire.Word("to") ?? "enemy",
-                fire.Word("of") ?? "self", fire.Number("radius"), fire.Number("count"), now);
-            if (enemies.Count == 0) return;
-            var stats = hit?.PlayerStats ?? taken?.PlayerStats ?? StatSourceValues(fire.Conn);
+            string to = fire.Word("to") ?? "enemy";
             string ailment = fire.Word("ailment") ?? "";
             double seconds = fire.Number("seconds"), amount = fire.Number("amount");
+            var stats = hit?.PlayerStats ?? taken?.PlayerStats ?? StatSourceValues(fire.Conn);
+            if (to == "self")
+            {
+                var selfKind = ailment switch
+                {
+                    "shock" => (PlayerElementalAilments.Kind?)PlayerElementalAilments.Kind.Shock,
+                    "chill" => PlayerElementalAilments.Kind.Chill,
+                    "freeze" => PlayerElementalAilments.Kind.Freeze,
+                    "ignite" => PlayerElementalAilments.Kind.Ignite,
+                    _ => null,
+                };
+                if (selfKind is { } k)
+                {
+                    double mag = amount > 0 ? amount : k switch
+                    {
+                        PlayerElementalAilments.Kind.Shock => 50,
+                        PlayerElementalAilments.Kind.Chill => 10,
+                        PlayerElementalAilments.Kind.Freeze => 100,
+                        _ => 1,
+                    };
+                    fire.Conn.ElementalAilments.ApplyFixed(k, mag, seconds, now, key => stats.GetValueOrDefault(key), AreaRng(fire.Conn));
+                }
+                return;
+            }
+            var enemies = ResolveEnemiesLocked(fire.Conn, fire.Event, to,
+                fire.Word("of") ?? "self", fire.Number("radius"), fire.Number("count"), now);
+            if (enemies.Count == 0) return;
             foreach (var enemy in enemies)
                 AilmentOnAttackerLocked(fire.Conn, enemy.Monster, ailment, seconds, amount, key => stats.GetValueOrDefault(key), now);
         }, (parameter, word) => parameter switch
         {
             "ailment" => AttackerAilment(word),
-            "to" => EnemyTargetWord(word),
+            "to" => word == "self" || EnemyTargetWord(word),
             "of" => OriginWord(word),
             _ => true,
         })

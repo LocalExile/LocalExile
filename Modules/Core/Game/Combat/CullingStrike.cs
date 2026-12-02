@@ -11,10 +11,16 @@ public static partial class Game
     public readonly record struct Cull(int Threshold, int RecoverLifePct, int NormalMagicThreshold = 0, bool CannotKill = false)
     {
         public bool AgainstBleedingWithWeapon { get; init; }
+        public bool IfCritRecentlyWithWeapon { get; init; }
+        public bool BowAttack { get; init; }
         internal bool ShatterFrozen { get; init; }
 
         public Cull WithWeapon(IReadOnlyDictionary<uint, int>? local) => local is null ? this
-            : this with { AgainstBleedingWithWeapon = local.GetValueOrDefault(Stat.LocalCullingStrikeVsBleedingEnemies) != 0 };
+            : this with
+            {
+                AgainstBleedingWithWeapon = local.GetValueOrDefault(Stat.LocalCullingStrikeVsBleedingEnemies) != 0,
+                IfCritRecentlyWithWeapon = local.GetValueOrDefault(Stat.LocalCullingStrikeIfCritRecently) != 0,
+            };
 
         // The character's stats and the skill's own (support gems included); pass them apart, not merged.
         public static Cull Of(IReadOnlyDictionary<uint, int>? player, IReadOnlyDictionary<uint, int>? skill, bool critical,
@@ -55,9 +61,14 @@ public static partial class Game
             ? Math.Max(cull.Threshold, cull.NormalMagicThreshold) : cull.Threshold;
         if (cull.AgainstBleedingWithWeapon && m.Bleeds.IgnitedAt(ProjectileWorldTime(player)))
             threshold = Math.Max(10, threshold);
+        if (cull.IfCritRecentlyWithWeapon && player.RecentEvents.Happened(StatConditions.Crit, AreaTime(player)))
+            threshold = Math.Max(10, threshold);
+        bool cannotKill = cull.CannotKill
+            || (cullStats is not null && cullStats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) != 0
+                && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, AreaTime(player)) <= 0);
         // Conditional culling sources that depend on the target's state grant the standard 10% cull.
-        // Pacifism (CannotKill) still governs the hit.
-        if (threshold == 0 && !cull.CannotKill && cullStats is not null)
+        // Pacifism / Southbound (cannotKill) still governs the hit.
+        if (threshold == 0 && !cannotKill && cullStats is not null)
         {
             int Get(uint k) => cullStats.GetValueOrDefault(k);
             bool applies = false;
@@ -69,11 +80,12 @@ public static partial class Game
             if (Get(Stat.CullingStrikeOnEnemiesAffectedByPoachersMark) != 0
                 && m.Curses.All.Values.Any(c => c.Effect == "PoachersMark")) applies = true;
             if (Get(Stat.CulledIfHitWhileUnder10PctLife) != 0 && m.Life * 100L <= m.MaxLife * 10L) applies = true;
+            if (Get(Stat.BowAttacksHaveCullingStrike) != 0 && WeaponProfileFor(player).Bow) applies = true;
             if (applies) threshold = 10;
         }
-        if (cull.CannotKill)
+        if (cannotKill)
         {
-            // Pacifism: the hit cannot kill, so it leaves one Life and the cull below has nothing left to take.
+            // Pacifism / Southbound: the hit cannot kill, so it leaves one Life and the cull below has nothing left to take.
             damage = (int)Math.Min(damage, Math.Max(0, (long)m.Life - 1));
             threshold = 0;
         }

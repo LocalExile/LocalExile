@@ -137,7 +137,9 @@ public static partial class Game
             || KillOnslaughtActiveLocked(player)
             || CatOnslaughtActiveLocked(player)
             || DancingDervishManifested(player)
-            || HasLinkedPeerOnslaught(player);
+            || HasLinkedPeerOnslaught(player)
+            || (MapModsOf(player)?.Get(Stat.MapPlayersGainOnslaughtDuringFlaskEffect) ?? 0) != 0
+                && (player.FlaskEffects.Any || player.UtilityFlaskEffects.ActiveAt(AreaTime(player)));
     }
 
     /// <summary>Whether Mageblood or <c>magic_utility_flasks_cannot_be_used</c> forbids using this flask: magic utility

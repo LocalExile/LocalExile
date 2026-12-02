@@ -493,6 +493,14 @@ public static partial class Game
         if (FrameStatsOf.TryGetValue(player, out var frame) && frame.Graph is { } graph) graph.MarkRule((int)step);
     }
 
+    /// <summary>A source changed during combat. Further reads must see it before the next Stats phase.</summary>
+    public static void InvalidatePlayerStatSources(Player player)
+    {
+        if (!FrameStatsOf.TryGetValue(player, out var frame)) return;
+        frame.Graph?.MarkRule((int)PlayerStatStep.Sources);
+        frame.ByFrame = false;
+    }
+
     static void ReservedLifeLimitsChanged(Player player)
     {
         if (!FrameStatsOf.TryGetValue(player, out var frame) || frame.Graph is not { } graph

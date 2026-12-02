@@ -14,6 +14,7 @@ public static class MonsterRegeneration
     {
         // Capture area-scoped handles (never the joining Player, who may leave while others stay in the instance).
         var frames = player.Frames;
+        Game.RegisterAreaFrames(area, frames);
         double last = double.NaN;
         area.Systems.Add("monster regeneration", AreaPhase.Recovery, a =>
         {
@@ -23,7 +24,7 @@ public static class MonsterRegeneration
             var living = a.SyncLivingMonsters();
             if (living.Count > 0)
             {
-                Game.RegenerateMonstersLocked(living, seconds, now);
+                Game.RegenerateMonstersLocked(a, living, seconds, now);
                 for (int i = 0; i < living.Count; i++)
                 {
                     var (id, m) = living[i];

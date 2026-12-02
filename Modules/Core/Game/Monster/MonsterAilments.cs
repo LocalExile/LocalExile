@@ -49,11 +49,12 @@ public static partial class Game
             + GlacialCageTakenPct(m, now) + MistyReflectionDamageTaken(m, now) + (mineAuraTaken ?? StormblastDamageTaken(m, now))
             + (overTime ? maimTaken ?? (MaimDotTaken.TryGetValue(m, out var maim) ? maim.Strongest(now) : 0) : 0)
             + m.SpiderWebs.Taken(now)
-            + (chaos ? WitheredTaken(m, now) + HinderChaosDamageTaken(m, now) : 0)
+            + (chaos ? WitheredTaken(m, now) + HinderChaosDamageTakenPct(m, now) : 0)
             + m.Ignites.DamageTaken(now)
             + PerAilmentTypeTakenPct(m, now)
             + (m.HasCurses ? m.Curses.DamageTaken(now)
-                + m.Curses.DelayedStat(Stat.EnemiesPacifiedByYouTakePlusPctDamage, now) + MaledictionPct(m, now) : 0)
+                + m.Curses.DelayedStat(Stat.EnemiesPacifiedByYouTakePlusPctDamage, now) : 0)
+            + MaledictionPct(m, now)
             + BrandMonsterTakenPctLocked(m)
             + SurveillanceTakenPct(m) + BannerDamageTaken(m)
             + (m.Life * 2L <= m.MaxLife ? m.Curses[Stat.DamageTakenPlusPctOnLowLife] : 0))
@@ -70,7 +71,9 @@ public static partial class Game
     }
 
     static int MaledictionPct(SpawnedMonster monster, double now) =>
-        monster.HasCurses && monster.Curses.Malediction(now) ? 10 : 0;
+        (monster.HasCurses && (monster.Curses.Malediction(now)
+            || monster.Curses.DelayedStat(Stat.WhileCurseIs33PctExpiredMalediction, now) != 0))
+        || HasDarkSeerMalediction(monster, now) ? 10 : 0;
 
     static double SurveillanceTakenPct(SpawnedMonster monster)
     {
@@ -495,7 +498,7 @@ public static partial class Game
     static void ProliferateIgnitesLocked(Player player, double now)
     {
         if (!MonsterIgnites.AnySpreadAdded && !player.Area.HasProliferatedIgnites) return;
-        List<(uint Id, SpawnedMonster M, (int X, int Y) At, double Dps, double Until, int Radius, KillLootSupport Loot)>? sources = null;
+        List<(uint Id, (int X, int Y) At, MonsterIgnites.SpreadingIgnite Ignite)>? sources = null;
         foreach (var (id, m) in player.Area.Monsters)
         {
             if (!m.Ignites.MaySpread) continue;
@@ -505,34 +508,33 @@ public static partial class Game
                 m.Ignites.RetireCorpse();
                 continue;
             }
-            foreach (var (dps, until, radius, loot) in m.Ignites.LootSpreads(now))
-                (sources ??= []).Add((id, m, m.Walk.Position(now), dps, until, radius, loot));
+            foreach (var ignite in m.Ignites.SpreadingIgnites(now))
+                (sources ??= []).Add((id, m.Walk.Position(now), ignite));
         }
         if (sources is null && !player.Area.HasProliferatedIgnites) return;
         player.Area.HasProliferatedIgnites = sources is not null;
         foreach (var (id, m) in player.Area.Monsters)
         {
             if (sources is null && m.Ignites.Idle) continue;
-            (double Dps, double Until)? best = null;
-            KillLootSupport loot = default;
+            MonsterIgnites.SpreadingIgnite? best = null;
             uint from = 0;
-            SpawnedMonster? fromMonster = null;
             var e = m.Mods.Effects;
             if (sources is not null && !m.Dead && m.Life > 0 && m.Hostile && !m.Invulnerable
                 && e[Stat.ImmuneToIgnite] == 0 && e[Stat.CannotBeIgnited] == 0)
             {
                 var at = m.Walk.Position(now);
                 foreach (var s in sources)
-                    if (!ReferenceEquals(s.M, m) && Dist(s.At, at) <= s.Radius
-                        && (best is not { } b || (s.Dps, s.Until).CompareTo((b.Dps, b.Until)) > 0))
-                        (best, from, fromMonster, loot) = ((s.Dps, s.Until), s.Id, s.M, s.Loot);
+                    if (s.Id != id && Dist(s.At, at) <= s.Ignite.Radius && (best is not { } b
+                        || (s.Ignite.DamagePerSecond, s.Ignite.Until).CompareTo((b.DamagePerSecond, b.Until)) > 0))
+                        (best, from) = (s.Ignite, s.Id);
             }
             bool showing = m.Ignites.Buff is not null;
-            bool started = m.Ignites.Proliferated(best, now, loot);
-            if (fromMonster is not null && best is { } spread) ProliferatedMarksLocked(fromMonster, m, AilmentType.Ignite, spread.Until);
+            bool started = m.Ignites.ApplySpread(best, now);
+            if (best is { Owner: { } owner } spread)
+                m.MarkSource(owner.Id, InflictedKeys[(int)AilmentType.Ignite], spread.Until);
             if (!started || showing) continue;
             player.Area.ActiveIgniteMonsters.Add(id);
-            string log = $"monster 0x{id:x} ({m.Label}) ignited by proliferation from 0x{from:x}: {best!.Value.Dps:0.#}/s for {best.Value.Until - now:0.##} s";
+            string log = $"monster 0x{id:x} ({m.Label}) ignited by proliferation from 0x{from:x}: {best!.Value.DamagePerSecond:0.#}/s for {best.Value.Until - now:0.##} s";
             Console.WriteLine($"[gateway] {log}");
             // Not showing yet, so this is the add alone (no old instance to take off).
             ShowDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, now);
@@ -639,7 +641,7 @@ public static partial class Game
         SkillPoisonStats poisonSkill = default,
         int weaponWitherChance = 0, int extraShockChance = 0, CascadeBurst cascadeBurst = CascadeBurst.None,
         bool meleeAttack = false, bool closeRangeBowKnockback = false, bool playerAilmentOwned = true, string? who = null, DecayContact decay = default,
-        bool meleeStrike = false)
+        bool meleeStrike = false, bool weaponAllDamageChills = false)
     {
         bool owned = ownHit ?? playerHit;
         if (owned && !spell && m.Hostile && skill is not null
@@ -881,6 +883,11 @@ public static partial class Game
             }
             if (name == Stat.ChanceToFreezePct)
                 value = ActorScale.Saturate((long)value + projectileFreezeChance + cursedAilmentChance);
+            if (weaponAllDamageChills && name == Stat.AllDamageCanChill)
+                value |= 1;
+            if ((name == Stat.ChaosDamageCanChill || name == Stat.ChaosDamageCanShock)
+                && (Player(Stat.ChaosDamageCanIgniteChillAndShock) != 0 || Skill(Stat.ChaosDamageCanIgniteChillAndShock) != 0))
+                value |= 1;
             if (!tinctureWeapon) return value;
             return name switch
             {
@@ -978,7 +985,8 @@ public static partial class Game
             bool shatterByState = (Player(Stat.ShatterOnKillVsBleedingEnemies) != 0 || Skill(Stat.ShatterOnKillVsBleedingEnemies) != 0)
                     && m.Bleeds.IgnitedAt(now)
                 || (Player(Stat.ShatterOnKillVsPoisonedEnemies) != 0 || Skill(Stat.ShatterOnKillVsPoisonedEnemies) != 0)
-                    && m.Poisons.Stacks(now) > 0;
+                    && m.Poisons.Stacks(now) > 0
+                || Player(Stat.ChillsFromYourHitsCauseShattering) != 0 && m.Ailments.Magnitude(Kind.Chill, now) > 0;
             if (m.Rarity != MonsterRarity.Unique && (m.Ailments.Magnitude(Kind.Freeze, now) > 0 || shatterByState))
             {
                 m.Ailments.Shatter();
@@ -1097,9 +1105,11 @@ public static partial class Game
                 : (ownHit ?? playerHit) && sourceEffect >= 0
                     && Player(Stat.TravelSkillsPoisonReflectedToSelfUpTo5Poisons) != 0
                     && SkillsFor(player).IsTravel(sourceEffect) ? 5 : 0;
-            if (reflectionCap > 0 && Player(Stat.CannotBePoisoned) == 0 && Player(Stat.ImmuneToPoison) == 0)
+            if (reflectionCap > 0 && Player(Stat.CannotBePoisoned) == 0 && Player(Stat.ImmuneToPoison) == 0
+                && MasteryMechanics.AllowsPlayerDamagingAilment(player, Player, now))
             {
                 int accepted = m.Poisons.Stacks(now) - poisonStacksBefore;
+                if (Player(Stat.CannotHaveMoreThan1DamagingAilment) != 0) accepted = Math.Min(accepted, 1);
                 for (int i = 0; i < accepted && player.IncomingAilments.PoisonStacks(now) < reflectionCap; i++)
                     player.IncomingAilments.ApplyPoison(now, poisonDps, poisonSeconds, reflected: true, victim: Player);
             }

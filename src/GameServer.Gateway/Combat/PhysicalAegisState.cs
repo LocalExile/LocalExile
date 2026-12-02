@@ -54,11 +54,19 @@ public sealed class PhysicalAegisState
         return true;
     }
 
+    public static Func<int, int, int, int>? AbsorbedFormula;
+
+    public static int ComputeAbsorbed(int current, int amount)
+    {
+        int code = amount <= 0 ? 0 : Math.Min(current, amount);
+        return AbsorbedFormula is { } f ? f(current, amount, code) : code;
+    }
+
     public int Absorb(int amount, double now)
     {
         Advance(now);
         if (!Active || amount <= 0) return Math.Max(0, amount);
-        int absorbed = Math.Min(Current, amount);
+        int absorbed = ComputeAbsorbed(Current, amount);
         Current -= absorbed;
         // The extracted BuffDefinitions text says restoration follows a break in physical damage, not merely depletion.
         RestoresAt = now + RechargeDelay;

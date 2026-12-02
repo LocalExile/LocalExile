@@ -54,12 +54,16 @@ public static class AbyssJewels
     public static void Count(IReadOnlyList<Item> active, ItemCatalog catalog, StatCatalog stats, Dictionary<uint, int> sources)
     {
         var kinds = new HashSet<string>();
-        void Add(uint stat)
+        void Add(uint stat, int amount = 1)
         {
-            if (stat is var key) sources[key] = sources.GetValueOrDefault(key) + 1;
+            if (stat is var key && amount != 0) sources[key] = ActorScale.Saturate((long)sources.GetValueOrDefault(key) + amount);
         }
         foreach (var item in active)
         {
+            int minionAcc = ItemModStats.Local(item, catalog.Mods).GetValueOrDefault(Stat.LocalMinionAccuracyRatingWithMinionAbyssJewelSocketed);
+            if (minionAcc != 0 && item.Sockets.Any(s => s is { Colour: SocketColour.Abyss, Gem: { } j }
+                && catalog.ByHash(j.TypeHash)?.Id == "Metadata/Items/Jewels/JewelAbyssSummoner"))
+                Add(Stat.MinionAccuracyRating, minionAcc);
             if (catalog.ByHash(item.TypeHash) is not { Class: "AbyssJewel" } type) continue;
             Add(Stat.NumberOfAbyssJewels);
             if (item.Rarity is ItemRarity.Magic or ItemRarity.Rare or ItemRarity.Unique)
@@ -76,5 +80,20 @@ public static class AbyssJewels
             Add(Stat.Of($"number_of_{kind}_abyss_jewels"));
             if (kinds.Add(kind)) Add(Stat.NumberOfAbyssJewelTypes);
         }
+        int abyssCount = sources.GetValueOrDefault(Stat.NumberOfAbyssJewels);
+        if (abyssCount > 0 && sources.GetValueOrDefault(Stat.PenetrateElementalResistancePctPerAbyssalJewelAffectingYou) is int penPerAbyss and not 0)
+            Add(Stat.BasePenetrateElementalResistancesPct, ActorScale.Saturate((long)penPerAbyss * abyssCount));
+        int abyssTypes = sources.GetValueOrDefault(Stat.NumberOfAbyssJewelTypes);
+        if (abyssTypes > 0 && sources.GetValueOrDefault(Stat.DamagePlusPctPerAbyssJewelType) is int dmgPerType and not 0)
+            Add(Stat.DamagePlusPct, ActorScale.Saturate((long)dmgPerType * abyssTypes));
+        if (sources.GetValueOrDefault(Stat.NumberOfMagicAbyssJewels) > 0
+            && sources.GetValueOrDefault(Stat.MovementVelocityPlusPctWithMagicAbyssJewelSocketed) is int magicMove and not 0)
+            Add(Stat.BaseMovementVelocityPlusPct, magicMove);
+        if (sources.GetValueOrDefault(Stat.NumberOfRareAbyssJewels) > 0
+            && sources.GetValueOrDefault(Stat.ElementalAilmentOnSelfDurationPlusPctWithRareAbyssJewelSocketed) is int rareAilment and not 0)
+            Add(Stat.BaseAllAilmentDurationOnSelfPlusPct, rareAilment);
+        if (sources.GetValueOrDefault(Stat.NumberOfUniqueAbyssJewels) > 0
+            && sources.GetValueOrDefault(Stat.ReservationEfficiencyPlusPctWithUniqueAbyssJewelSocketed) is int uniqueRes and not 0)
+            Add(Stat.BaseReservationEfficiencyPlusPct, uniqueRes);
     }
 }

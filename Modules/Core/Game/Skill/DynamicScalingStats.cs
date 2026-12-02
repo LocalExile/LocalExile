@@ -100,12 +100,25 @@ public static class DynamicScalingStats
         }
     }
 
-    /// <summary>Ensures Elemental Conflux (e.g. Venarius' Astrolabe 6-influence gate) grants 100% ignite/shock chance.</summary>
-    public static void ApplyElementalConflux(StatMap stats)
+    /// <summary>Ensures Elemental Conflux (Venarius' Astrolabe 6-influence gate) and Elementalist's
+    /// Shaper of Desolation (14s rotating Chilling/Shocking/Igniting/Elemental Conflux) apply their ailment chances.</summary>
+    public static void ApplyElementalConflux(StatMap stats, double now = 0)
     {
-        if (stats.GetValueOrDefault(Stat.VirtualHasElementalConflux) == 0) return;
-        stats[Stat.BaseChanceToIgnitePct] = Math.Max(100, stats.GetValueOrDefault(Stat.BaseChanceToIgnitePct));
-        stats[Stat.ChanceToShockPct] = Math.Max(100, stats.GetValueOrDefault(Stat.ChanceToShockPct));
+        if (stats.GetValueOrDefault(Stat.VirtualHasElementalConflux) != 0)
+        {
+            stats[Stat.BaseChanceToIgnitePct] = Math.Max(100, stats.GetValueOrDefault(Stat.BaseChanceToIgnitePct));
+            stats[Stat.ChanceToShockPct] = Math.Max(100, stats.GetValueOrDefault(Stat.ChanceToShockPct));
+        }
+        if (stats.GetValueOrDefault(Stat.ElementalistGainShaperOfDesolationEvery10Seconds) != 0)
+        {
+            double phase = ((now % 14d) + 14d) % 14d;
+            if (phase is >= 4 and < 8 or >= 12)
+                stats[Stat.ChanceToShockPct] = Math.Max(100, stats.GetValueOrDefault(Stat.ChanceToShockPct));
+            if (phase >= 8)
+                stats[Stat.BaseChanceToIgnitePct] = Math.Max(100, stats.GetValueOrDefault(Stat.BaseChanceToIgnitePct));
+            if (phase < 4 || phase >= 12)
+                stats[Stat.ChanceToFreezePct] = Math.Max(100, stats.GetValueOrDefault(Stat.ChanceToFreezePct));
+        }
     }
 
     static void AddTo(StatMap stats, uint key, long value)
