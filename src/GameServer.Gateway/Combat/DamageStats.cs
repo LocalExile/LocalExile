@@ -14,8 +14,10 @@ public static class DamageStats
     public static double ElementalMore(int percent) => Math.Max(0, 1 + percent / 100d);
 
     public static double EssenceLowLifeMore(Func<uint, int> get) =>
-        get(Stat.EssenceHysteriaBootsDamagePlusPctFinalWhileOnLowLife) is int bonus and not 0
-            && get(Stat.OnLowLife) != 0 ? Math.Max(0, 1 + bonus / 100d) : 1;
+        get(Stat.OnLowLife) != 0
+            ? ElementalMore(get(Stat.EssenceHysteriaBootsDamagePlusPctFinalWhileOnLowLife))
+                * ElementalMore(get(Stat.LocalDisplaySocketedGemsDamagePlusPctFinalWhileOnLowLife))
+            : 1;
 
     public static double HeraldOfTheHiveMore(Func<uint, int> get) =>
         get(Stat.DamagePlusPctFinalPerHeraldSkillAffectingYou) is var perHerald and not 0
@@ -28,9 +30,11 @@ public static class DamageStats
     public static double SkillDotMore(DamageType type, Func<uint, int> get) =>
         EssenceSkillDotMore(type, get) * HeraldOfTheHiveMore(get) * QuillRainMore(get);
     public static double EssenceSkillDotMore(DamageType type, Func<uint, int> get) =>
-        Math.Max(0, 1 + get(Stat.EssenceSupportDamageOverTimePlusPctFinal) / 100d)
+        ElementalMore(get(Stat.EssenceSupportDamageOverTimePlusPctFinal))
+        * ElementalMore(get(Stat.LocalDisplaySocketedGemsDamageOverTimePlusPctFinal))
         * ((DamageTypes.HistoryOf(type) & DamageTypeHistory.Elemental) != 0
-            ? ElementalMore(get(Stat.EssenceSupportElementalDamagePlusPctFinal)) : 1)
+            ? ElementalMore(get(Stat.EssenceSupportElementalDamagePlusPctFinal))
+                * ElementalMore(get(Stat.LocalDisplaySocketedGemsElementalDamagePlusPctFinal)) : 1)
         * EssenceLowLifeMore(get);
 
     /// <summary>Additive global increased damage, including weapon-slot global damage and supported triggered skill damage.</summary>
