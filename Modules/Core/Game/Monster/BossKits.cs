@@ -902,7 +902,7 @@ public static class BossKits
             ? ActionClasses.GroundAt.Trap : ActionClasses.GroundAt.Landing;
         // An area of its own (a radius, or its class's ground where it lands) is the skill's hit; one without flies its
         // projectile when its art names one (Molten Shell's).
-        double? radius = area ? AreaRadius(catalog, effect, level) : null;
+        double? skillRadius = area ? AreaRadius(catalog, effect, level) : null;
         bool ownArea = groundSpec?.At != ActionClasses.GroundAt.ProjectileEnd
             && (skillRadius > 0 || groundSpec?.At == groundAt);
         if (attack.Projectile is null && (groundSpec?.At == ActionClasses.GroundAt.ProjectileEnd || fromUser || attack.Ranged && !ownArea)
@@ -924,7 +924,7 @@ public static class BossKits
             // CastGroundEffect has no client ground visuals of its own (0x141298280 installs the base action vtable)
             // and relies on a server-spawned ground effect; without a ground spec it would fire invisible ranged hits.
             if (ground is null && SkillCatalog.ActionTypeId(effect) == "CastGroundEffect") return null;
-            double reach = radius ?? ground?.Radius ?? 0;
+            double reach = skillRadius ?? ground?.Radius ?? 0;
             // Damaging area spells without an explicit radius stat (e.g. DelayedBlast, SeaWitchScreech) use a safe
             // 14-cell default radius rather than failing to shape.
             if (reach <= 0 && !attack.Damage.IsZero && catalog.HasType(effect, "AreaSpell"))
