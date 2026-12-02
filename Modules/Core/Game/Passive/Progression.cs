@@ -417,18 +417,20 @@ public static partial class Game
         var allocated = nodes.ToHashSet();
         var tree = PassivesFor(player);
         var selectedDefinition = selection is null ? null : Ascendancies.Find(selection);
+        var catalog = ItemsFor(player);
         var socketedJewels = items.Items(PlayerInventories.PassiveJewels);
         bool suppressOrdinaryJewels = selectedDefinition is not null && player.Character.MainAscendancy.Allocated.Any(node =>
             tree.Find(node) is { IsAscendancy: true } passive
             && AscendancyPolicies.NodeStats(player, selectedDefinition, node, passive.Stats)
                 .Any(stat => stat.Key == Stat.SocketedNonClusterJewelsHaveNoEffect && stat.Value != 0));
+        IReadOnlyList<InventoryItem> ordinaryJewelInputs = suppressOrdinaryJewels ? [] : socketedJewels;
         // Jewels in the passive tree count like worn items (their global mods, requirements and inactive state): the
         // PassiveJewels1 pane holds one per allocated ordinary jewel socket and one per open cluster jewel socket. The
         // Adorned scales corrupted magic jewels in those sockets before their mods are summed.
         var treeJewels = socketedJewels.Where(i => IsNormalJewel(i.Item)
                 && (tree.JewelNodeForSlot(i.X) is { } node && allocated.Contains(node) || ClusterSlotOpen(player, i.X))
-                && (!suppressOrdinaryJewels || ImpossibleEscapeCatalogue.Read(i.Item, items.Mods) is not null
-                    || RadiusJewelCatalogue.ReadConversion(i.Item, items.Mods) is { AllocateDisconnected: true }))
+                && (!suppressOrdinaryJewels || ImpossibleEscapeCatalogue.Read(i.Item, catalog.Mods) is not null
+                    || RadiusJewelCatalogue.ReadConversion(i.Item, catalog.Mods) is { AllocateDisconnected: true }))
             .ToList();
         // A Wildwood charm in one of the Primalist's three charm sockets counts like a worn item: its one Domain 35
         // modifier reaches the stats while its Charm Socket descendancy node is allocated.
@@ -503,7 +505,6 @@ public static partial class Game
             : previous.Key.Difference(sourcesKey);
         // A timeless jewel replaces (or augments) the stats of allocated ordinary nodes in its radius. The item is a
         // normal jewel in an ordinary tree socket; its local alternate-tree stats are read by TimelessJewelCatalog.
-        var catalog = ItemsFor(player);
         var pathJewels = JewelPathEffects.Apply(player, tree, catalog, family, sourcesKey.Nodes,
             sourcesKey.ClusterPassives, socketedJewels, treeJewels);
         if (!ReferenceEquals(pathJewels, treeJewels))

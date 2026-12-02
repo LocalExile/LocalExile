@@ -220,7 +220,7 @@ public static partial class Game
         state.ReplicaKalisaMana = (uint)(spent % 800);
         if (spent < 800) return;
         state.ReplicaKalisaUntil = ResourceEffectsTime(player) + 2;
-        player.Area.Buffs.Set(player.Id, new(ReplicaKalisaBuffRow, player.Id, [(uint)areaPct], U68: Buff.Seconds(2)));
+        player.Area.Buffs.Set(player.Id, new(ReplicaKalisaBuffRow, player.Id, Values: [(uint)areaPct], U68: Buff.Seconds(2)));
         InvalidatePlayerStatSources(player);
     }
 
@@ -249,7 +249,7 @@ public static partial class Game
             double remaining = ReplicaKalisaRemaining(player, areaPct);
             if (remaining > 0)
             {
-                player.Area.Buffs.Keep(player.Id, new(ReplicaKalisaBuffRow, player.Id, [(uint)areaPct], U68: Buff.Seconds(remaining)));
+                player.Area.Buffs.Keep(player.Id, new(ReplicaKalisaBuffRow, player.Id, Values: [(uint)areaPct], U68: Buff.Seconds(remaining)));
                 return;
             }
         }
