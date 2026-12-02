@@ -301,6 +301,33 @@ public static partial class Game
         monster.PresentationChanged?.Invoke();
     }
 
+    static void ApplyVariableHinderLocked(SpawnedMonster monster, double now, double seconds, int slow, int regeneration = 0)
+    {
+        if (seconds <= 0 || slow <= 0) return;
+        var effects = monster.Effects;
+        if (effects[Stat.ImmuneToHinder] != 0 || effects[Stat.YouCannotBeHindered] != 0) return;
+        int pct = (int)Math.Clamp(Math.Round(slow * (1 + effects[Stat.HinderEffectOnSelfPlusPct] / 100d)), 0, 100);
+        if (pct == 0) return;
+
+        double until = now + seconds;
+        var hinders = monster.VariableHinders ??= [];
+        int same = hinders.FindIndex(h => h.Pct == pct);
+        if (same < 0) hinders.Add((until, pct));
+        else hinders[same] = (Math.Max(until, hinders[same].Until), pct);
+        if (regeneration < 0)
+            HinderRegeneration.GetOrCreateValue(monster).Add(now, until, 0 - Math.Max(-100, regeneration));
+        monster.PresentationChanged?.Invoke();
+    }
+
+    internal static int VariableHinder(SpawnedMonster monster, double now)
+    {
+        int strongest = 0;
+        if (monster.VariableHinders is { } hinders)
+            foreach (var (until, pct) in hinders)
+                if (until > now) strongest = Math.Max(strongest, pct);
+        return strongest;
+    }
+
     /// <summary>The shared Maim application for a surviving hostile hit. RandomRolls.Chance returns false without drawing
     /// when the chance is at most zero, and true without drawing when it is at least the scale.</summary>
     public static bool TryMaimOnHitLocked(SpawnedMonster m, int chance, int physicalTaken, double now, Random random) =>
@@ -387,7 +414,7 @@ public static partial class Game
 
     internal static bool TimedWalkDebuff(double now, SpawnedMonster m) => EnemyMaimed(m, now) || m.HinderedUntil > now
         || m.TotemHinderedUntil > now || m.CoveredInAshUntil > now || HasNearbyAsh(m) || m.DebilitatedUntil > now
-        || Enervated(m, now) || WitherHinder(m, now) > 0 || BlightHinder(m, now).Slow > 0;
+        || Enervated(m, now) || VariableHinder(m, now) > 0 || BlightHinder(m, now).Slow > 0;
 
     /// <summary>The increased fire damage Covered in Ash applies at <paramref name="now"/> (20% while active, 0 otherwise).</summary>
     public static int CoveredInAshFireTaken(SpawnedMonster m, double now) =>

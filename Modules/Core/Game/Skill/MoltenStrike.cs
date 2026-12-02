@@ -545,6 +545,7 @@ public static partial class Game
                 bool fortifiedThisHit = !fortificationGranted && (fortificationGranted = FortificationOnHitLocked(player, m,
                     fortificationDamage, melee: true, playerStats, fortifySkill));
                 if (fortifiedThisHit) AfterFortificationGainLocked(player, playerStats);
+                if (hit.Life == 0) FortificationOnMeleeKillLocked(player, m, playerStats, skillStats);
                 stun = stun with { FortificationDamage = fortificationDamage, Fortified = fortifiedThisHit };
                 if (!rageGranted)
                     rageGranted = RageOnHitWithWeaponLocked(player, attack: true, melee: true, critical,
