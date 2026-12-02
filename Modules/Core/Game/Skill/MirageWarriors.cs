@@ -682,29 +682,15 @@ public static partial class Game
                         if (fallback.Value is not null) victims.Add(fallback);
                     }
                 }
-                if (splash is { } splashSettings && victims.Count > 0)
-                {
-                    var struck = victims.Select(v => v.Id).ToHashSet();
-                    foreach (var (_, _, primaryAt) in victims.ToArray())
-                        foreach (var (id, m) in player.Area.MonstersNear(primaryAt, splashSettings.Radius))
-                        {
-                            if (!m.Hostile || m.Dead || m.Life == 0 || m.OwnerId is not null || m.WorldHidden) continue;
-                            var mAt = m.Walk.Position(now);
-                            if (Dist(mAt, primaryAt) <= splashSettings.Radius && struck.Add(id))
-                            {
-                                victims.Add((id, m, mAt));
-                                splashMore[id] = splashSettings.More;
-                            }
-                        }
-                }
-
                 var hitRolls = HitRollsFor(playerStats);
                 int SkillStat(uint k) => skillStats.GetValueOrDefault(k);
                 var damageRoll = hitRolls.WithoutDamageScaling().ForSkill(SkillStat, spell: false,
                     elementalSkill: IsElementalSkill(player, gem.Effect)).ForWeapon(local);
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
                 var dualStrikeBonuses = DualStrikeBonuses.From(skillStats);
-                foreach (var (id, m, targetAt) in victims)
+                string? effectId = SkillsFor(player).EffectId(gem.Effect);
+                bool pestilentStrike = IsPestilentStrike(effectId);
+                for (int i = 0; i < victims.Count; i++)
                 {
                     if (m.Dead || m.Life == 0) continue;
                     var effectiveAccuracy = AccuracyAgainst(player, id, now, accuracy);
