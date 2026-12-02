@@ -239,24 +239,39 @@ public static partial class Game
             if (ClientTables.Has("WorldAreas"))
             {
                 var waTable = ClientTables.Table("WorldAreas");
-                if (waTable.HasColumn("FullClear_AchievementItemsKeys"))
+                bool hasEntry = waTable.HasColumn("Enter_AchievementItemsKey");
+                bool hasFullClear = waTable.HasColumn("FullClear_AchievementItemsKeys");
+                foreach (var row in waTable)
                 {
-                    foreach (var row in waTable)
-                    {
-                        if (row.Text("Id") is not { Length: > 0 } areaId) continue;
-                        List<ushort>? matched = null;
-                        foreach (int key in row.Ints("FullClear_AchievementItemsKeys"))
-                            if (key >= 0 && key <= ushort.MaxValue && IsTrackableItem((ushort)key))
-                                (matched ??= []).Add((ushort)key);
-                        if (matched is { Count: > 0 })
-                            catalog.FullClearItemsByArea[areaId] = [.. matched];
-                    }
+                    if (row.Text("Id") is not { Length: > 0 } areaId) continue;
+                    if (hasEntry && row.IntOrNull("Enter_AchievementItemsKey") is int entry
+                        && entry >= 0 && entry <= ushort.MaxValue && IsTrackableItem((ushort)entry))
+                        catalog.EntryItemByArea[areaId] = (ushort)entry;
+                    if (!hasFullClear) continue;
+                    List<ushort>? matched = null;
+                    foreach (int key in row.Ints("FullClear_AchievementItemsKeys"))
+                        if (key >= 0 && key <= ushort.MaxValue && IsTrackableItem((ushort)key))
+                            (matched ??= []).Add((ushort)key);
+                    if (matched is { Count: > 0 })
+                        catalog.FullClearItemsByArea[areaId] = [.. matched];
                 }
             }
 
             if (ClientTables.Has("BaseItemTypes"))
             {
                 var bitTable = ClientTables.Table("BaseItemTypes");
+                if (bitTable.HasColumn("VendorRecipe_AchievementItems"))
+                {
+                    foreach (var row in bitTable)
+                    {
+                        if (row.Text("Id") is not { Length: > 0 } baseId) continue;
+                        var matched = row.Ints("VendorRecipe_AchievementItems")
+                            .Where(key => key >= 0 && key <= ushort.MaxValue && IsTrackableItem((ushort)key))
+                            .Select(key => (ushort)key).ToArray();
+                        if (matched.Length > 0)
+                            catalog.VendorRecipeItemsByTypeHash[InstanceEntities.ObjectTypeHash(baseId)] = matched;
+                    }
+                }
                 if (bitTable.HasColumn("Equip_AchievementItemsKey"))
                 {
                     foreach (var row in bitTable)
@@ -602,12 +617,25 @@ public static partial class Game
 
     // ---- Gameplay Triggers ----
 
-    /// <summary><see cref="GameEvents.PlayerEntered"/>: awards <c>OpenAndEnterAMap</c> when entering a Map Device map.</summary>
+    /// <summary><see cref="GameEvents.PlayerEntered"/>: awards area-entry and Map Device entry achievements.</summary>
     public static async Task CheckAreaEntryAchievements(Player player)
     {
-        if (!player.EarnsProgress || player.Closed || player.LeavingArea || !player.Connection.PlayerSent || !AchievementsCatalog().IsLoaded) return;
+        if (!player.EarnsProgress || player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        var catalog = AchievementsCatalog();
+        if (!catalog.IsLoaded) return;
+        if (catalog.EntryItemByArea.TryGetValue(player.Layout.Id, out ushort row))
+            await AwardAchievementItem(player, row);
         if (MapRunOf(player) is not null && MapDevices.IsMapArea(player.Layout.Hash))
             await AwardAchievementItem(player, "OpenAndEnterAMap");
+    }
+
+    public static async Task CheckVendorRecipeAchievements(Player player, IReadOnlyList<Item> rewards)
+    {
+        var mapped = AchievementsCatalog().VendorRecipeItemsByTypeHash;
+        foreach (var rewardHash in rewards.Select(reward => reward.TypeHash).Distinct())
+            if (mapped.TryGetValue(rewardHash, out var rows))
+                foreach (ushort row in rows)
+                    await AwardAchievementItem(player, row);
     }
 
     /// <summary><see cref="GameEvents.Kill"/>: O(1) lookup by monster variety for boss/warband/endgame achievements.</summary>
@@ -852,6 +880,12 @@ public static partial class Game
         }
         else if (currencyId == CurrencyEffects.VaalOrb)
         {
+            var itemCatalog = ItemsFor(player);
+            if (after.Corrupted && after.TypeHash == before.TypeHash
+                && itemCatalog.ByHash(after.TypeHash) is { } gemType && itemCatalog.Gem(gemType) is { } gem
+                && ((gem.Level(after.GemExperience) == 21 && gem.Level(before.GemExperience) != 21)
+                    || (after.Quality == 23 && before.Quality != 23)))
+                await AwardAchievementItem(player, "DeepwaterGemCrafting1_3");
             if (after.Sockets.Any(s => s.Colour == SocketColour.White) && !before.Sockets.Any(s => s.Colour == SocketColour.White))
                 await AwardAchievementItem(player, "CorruptItemWhiteSocket");
             if (ImplicitModsChanged(before, after))
