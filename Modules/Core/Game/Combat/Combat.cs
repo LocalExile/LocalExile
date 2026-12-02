@@ -6688,7 +6688,7 @@ public static partial class Game
         {
             MaximumEnergyShield = player.EnergyShield.Maximum,
         };
-        double chance = PlayerHitRecovery.Chance(damage, player.PlayerMaxLife, Get, hit);
+        double chance = PlayerHitRecovery.Chance(damage, player.Pools.LifeBasedHitThreshold, Get, hit);
         if (skillAvoidance > 0) chance *= (100 - skillAvoidance) / 100d;
         int ignoreWhileCasting = Get(Stat.AvoidInterruptionWhileCastingPct);
         if (chance > 0 && ignoreWhileCasting > 0 && InSpellCast(player, now))
