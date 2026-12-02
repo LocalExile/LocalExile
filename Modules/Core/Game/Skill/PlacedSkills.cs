@@ -1731,8 +1731,11 @@ public static partial class Game
                 : Stat.Of("%_chance_to_gain_frenzy_charge_on_trap_triggered_by_an_enemy")),
             (ChargeType.Power, placed.Mine ? Stat.Of("%_chance_to_gain_power_charge_on_mine_detonated_targeting_an_enemy")
                 : Stat.Of("%_chance_to_gain_power_charge_on_trap_triggered_by_an_enemy")) })
-            if (GolemStat(placed.Own, stat) is > 0 and var chance && AreaRng(player).Next(100) < chance)
+        {
+            long chance = (long)GolemStat(placed.Own, stat) + GolemStat(character, stat);
+            if (chance > 0 && AreaRng(player).Next(100) < chance)
                 ChargesOf(player).Enqueue(new ChargeEvent.Grant(type, 1, placed.Mine ? "Charged Mines" : "Charged Traps"));
+        }
     }
 
     static void PlacedGroundRecordsLocked(Player player, double now, WorldRecordBuilder bytes)
