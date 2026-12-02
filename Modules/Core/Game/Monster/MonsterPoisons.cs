@@ -44,7 +44,8 @@ public static partial class Game
     /// <summary>The default melee attack's poison, from the rows <see cref="DefaultAttackIgnite"/> reads.</summary>
     public static MonsterPoisons.Settings DefaultAttackPoison(Player player, IReadOnlyDictionary<uint, int> playerStats,
         SkillCatalog.Unarmed? weapon = null, long additionalIncreased = 0, DamageConversion? conversion = null,
-        int? accuracy = null, TargetStateEffects targetEffects = default)
+        int? accuracy = null, TargetStateEffects targetEffects = default, int freshTargetIncrease = 0,
+        int poisonDotMultiplierPlus = 0)
     {
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         var sourceWeapon = weapon ?? WeaponFor(player);
@@ -57,9 +58,15 @@ public static partial class Game
             {
                 WeaponStats = sourceWeapon.LocalSources,
                 TargetIncreases = targetEffects.AilmentIncreases,
+                PoisonOnlyIncrease = freshTargetIncrease,
+                PoisonDotMultiplierPlus = poisonDotMultiplierPlus,
             },
             raw, damageConversion, Get, additionalIncreased),
-            "main_hand", Get, sourceWeapon.LocalSources, player: player);
+            "main_hand", Get, sourceWeapon.LocalSources, player: player) with
+        {
+            FreshTargetIncreaseApplied = freshTargetIncrease != 0,
+            BleedingTargetMultiplierApplied = poisonDotMultiplierPlus != 0,
+        };
     }
 
     // A landed hit's poison: the chance the panel shows (virtual_total_{hand}_chance_to_poison_on_hit_%: the caster's and
@@ -81,7 +88,7 @@ public static partial class Game
     public static bool TryPoisonOnHitLocked(Player player, SpawnedMonster target, DamagePacket mitigated,
         bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
         MonsterPoisons.Settings settings, double now, Random random, SkillPoisonStats poisonSkill, out double perSecond, out double seconds,
-        bool playerOwned = true, bool? cursedBeforeHit = null)
+        bool playerOwned = true, bool? cursedBeforeHit = null, int lightningSkillChance = 0)
     {
         perSecond = seconds = 0;
         if (target.Dead || target.Life == 0 || settings.OnlyFromCrit && !critical) return false;
@@ -97,12 +104,13 @@ public static partial class Game
         int Get(uint name) => Player(name) + Skill(name);
         bool allDamage = poisonSkill.AllDamage || settings.AllDamageWithTriggeredSpell
             || Get(Stat.AllDamageCanPoison) != 0 || !spell && !settings.Secondary && settings.AllDamageWithWeapon;
-        if ((allDamage ? mitigated.MinTotal : phys + chaos) <= 0) return false;
+        double lightning = Get(Stat.BaseLightningDamageCanPoison) != 0 ? mitigated[DamageType.Lightning].Min : 0;
+        if ((allDamage ? mitigated.MinTotal : phys + chaos + lightning) <= 0) return false;
 
         if (MonsterPoisons.Prohibited(Get)) return false;
         if (Get(Stat.CannotPoisonPoisonedEnemies) != 0 && target.Poisons.Stacks(now) > 0) return false;
 
-        long chance = (long)Get(Stat.BaseChanceToPoisonOnHitPct)
+        long chance = (long)Get(Stat.BaseChanceToPoisonOnHitPct) + lightningSkillChance
             + (spell
                 ? Get(Stat.SpellsChanceToPoisonOnHitPct)
                 : settings.Secondary ? 0

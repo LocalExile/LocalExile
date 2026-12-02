@@ -31,6 +31,7 @@ public static class AilmentPanelStats
     public readonly record struct Context(string Hand, bool Spell, bool Melee = false, string? Skill = null)
     {
         public long PoisonOnlyIncrease { get; init; }
+        internal int PoisonDotMultiplierPlus { get; init; }
         public bool Attack => Hand is "main_hand" or "off_hand";
         public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
         public bool Dead { get; init; }
@@ -140,7 +141,9 @@ public static class AilmentPanelStats
             || context.Skill is not null && SkillPoisonStats.Of(context.Skill, get).AllDamage
             || context.Attack && (context.WeaponStats?.GetValueOrDefault(Stat.LocalAllDamageCanPoison) ?? 0) != 0
             || tinctureWeapon && get(Stat.AllDamageWithTincturedWeaponsCanPoison) != 0
-            ? DamageTypes.ConversionOrder : [DamageType.Physical, DamageType.Chaos], PoisonPercent);
+            ? DamageTypes.ConversionOrder : get(Stat.BaseLightningDamageCanPoison) != 0
+                ? [DamageType.Physical, DamageType.Lightning, DamageType.Chaos]
+                : [DamageType.Physical, DamageType.Chaos], PoisonPercent);
         if (get(Stat.ChaosDamageChanceToPoisonPct) != 0)
             Add("poison", DamageType.Chaos, [DamageType.Chaos], PoisonPercent, chaosOnly: true);
         return rows;
@@ -229,6 +232,7 @@ public static class AilmentPanelStats
             : Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.Of(Slug(ailmentType) + "_dot_multiplier_+"))
                 + get(Stat.AilmentDotMultiplierPlus) + get(Stat.Of(ailment + "_dot_multiplier_+")) + localDotMultiplier
                 + (ailment == "bleeding" ? context.BleedDotMultiplierPlus : 0)
+                + (ailment == "poison" ? context.PoisonDotMultiplierPlus : 0)
                 + attackDotMultiplier
                 + (context.Spell && ailment == "poison" ? get(Stat.PoisonDotMultiplierPlusWithSpells) : 0)
                 + (bowAttack ? get(Stat.DotMultiplierPlusWithBowSkills) : 0)

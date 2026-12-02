@@ -49,6 +49,7 @@ public sealed class MonsterIgnites
         public bool ColdCanIgnite { get; init; }
         public bool PreventsWitherExpiry { get; init; }
         public bool CriticalNeedsIgniteChance { get; init; }
+        public bool Guaranteed { get; init; }
         public DamageRanges? ChilledTarget { get; init; }
         public KillLootSupport Loot { get; init; }
         public DamageRanges Ranges => new(Min, Max, CriticalMin, CriticalMax);
@@ -355,7 +356,8 @@ public sealed class MonsterIgnites
         if (settings.NeverFromCrit) critical = false;
         if (settings.OnlyFromCrit && !critical) return false;
         if (immune || settings.Seconds <= 0
-            || (!critical || settings.CriticalNeedsIgniteChance) && !RandomRolls.Chance(settings.Chance, 100, random)
+            || !settings.Guaranteed && (!critical || settings.CriticalNeedsIgniteChance)
+                && !RandomRolls.Chance(settings.Chance, 100, random)
             || avoid > 0 && RandomRolls.Chance(avoid, 100, random)) return false;
         var (min, max) = critical ? (settings.CriticalMin, settings.CriticalMax) : (settings.Min, settings.Max);
         perSecond = min + (Math.Max(min, max) - min) * random.NextDouble();

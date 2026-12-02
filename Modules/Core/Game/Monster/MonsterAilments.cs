@@ -755,6 +755,8 @@ public static partial class Game
             && (Player(Stat.AllDamageFromMaceAndSceptreAlsoChills) != 0 || Skill(Stat.AllDamageFromMaceAndSceptreAlsoChills) != 0);
         int Attacker(uint name)
         {
+            if (name == Stat.LocalHitsAlwaysInflictElementalAilments)
+                return spell ? 0 : Skill(name);
             int value = Player(name) + PanelStats.Of(name, Skill);
             if (name == Stat.AllDamageCanChill && allMaceDamageCanChill) return 1;
             if (name == Stat.ChillMinimumSlowPct)
@@ -968,7 +970,7 @@ public static partial class Game
         if (effectivePoison.Seconds > 0 && (effectivePoison.Max > 0 || effectivePoison.CriticalMax > 0))
         {
             double poisonScale = 1;
-            if (poisonStacksBefore == 0
+            if (!effectivePoison.FreshTargetIncreaseApplied && poisonStacksBefore == 0
                 && (long)Player(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) + Skill(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) is long freshPct and not 0)
             {
                 long baseIncreased = 100L + Player(Stat.DamagePlusPct) + Skill(Stat.DamagePlusPct)
@@ -983,7 +985,8 @@ public static partial class Game
                     poisonScale *= Math.Max(0, (baseIncreased + freshPct) / (double)baseIncreased);
             }
             double nonCritScale = poisonScale, critScale = poisonScale;
-            if (m.Bleeds.IgnitedAt(now) && Player(Stat.KeystoneAilmentCrit) == 0 && Skill(Stat.KeystoneAilmentCrit) == 0
+            if (!effectivePoison.BleedingTargetMultiplierApplied && m.Bleeds.IgnitedAt(now)
+                && Player(Stat.KeystoneAilmentCrit) == 0 && Skill(Stat.KeystoneAilmentCrit) == 0
                 && (long)Player(Stat.PoisonDotMultiplierPlusVsBleedingEnemies) + Skill(Stat.PoisonDotMultiplierPlusVsBleedingEnemies) is long bleedMulti and not 0)
             {
                 long baseMulti = 100L + Player(Stat.DotMultiplierPlus) + Skill(Stat.DotMultiplierPlus)
@@ -1006,8 +1009,17 @@ public static partial class Game
                     CriticalMax = effectivePoison.CriticalMax * critScale,
                 };
         }
+        int lightningPoison = owned
+            ? ActorScale.Saturate((long)Player(Stat.LightningSkillsChanceToPoisonOnHitPct) + Skill(Stat.LightningSkillsChanceToPoisonOnHitPct))
+            : 0;
+        if (lightningPoison != 0)
+        {
+            int effect = sourceEffect >= 0 ? sourceEffect : sourceSkill != 0 ? SupportedSkill(player, sourceSkill).Effect : -1;
+            if (effect < 0 || !SkillsFor(player).HasType(effect, "Lightning")) lightningPoison = 0;
+        }
         if (TryPoisonOnHitLocked(player, m, mitigated, spell, critical, playerStats, skill, effectivePoison, now, random,
-                poisonSkill, out double poisonDps, out double poisonSeconds, playerAilmentOwned, cursedBeforeHit: preCursed))
+                poisonSkill, out double poisonDps, out double poisonSeconds, playerAilmentOwned, cursedBeforeHit: preCursed,
+                lightningSkillChance: lightningPoison))
         {
             player.Area.ActivePoisonMonsters.Add(targetId);
             if (owned) AlchemistGroundOnAilmentLocked(player, m, DamageType.Chaos, now);

@@ -191,6 +191,8 @@ public static partial class Game
     {
         hand ??= context.Hand;
         var settings = IgniteSettingsFrom(rows, hand, get, player);
+        if (!context.Spell && context.WeaponStats?.GetValueOrDefault(Stat.LocalHitsAlwaysInflictElementalAilments) > 0)
+            settings = settings with { Guaranteed = true };
         int increasedAgainstChilled = get(Stat.IgniteDamagePlusPctVsChilledEnemies);
         if (settings.Seconds <= 0 || increasedAgainstChilled == 0) return settings;
         var chilled = AilmentPanelStats.Ignite(context, raw, conversion, damageStats,
