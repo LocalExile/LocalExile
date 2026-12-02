@@ -36,6 +36,22 @@ public static partial class Game
     }
 
     static readonly RuleTable<SpawnedMonster, MonsterChargeState> MonsterCharges = new();
+    static readonly RuleTable<GameArea, AreaFrames> MonsterChargeAreas = new();
+
+    internal static void RegisterMonsterChargeArea(GameArea area, AreaFrames frames) => MonsterChargeAreas.AddOrUpdate(area, frames);
+
+    static bool NearbyPlayerPreventsMonsterCharges(GameArea? area, SpawnedMonster monster, double now)
+    {
+        if (area is null || !MonsterChargeAreas.TryGetValue(area, out var frames)) return false;
+        const int nearbyRadius = 60;
+        var position = monster.Walk.Position(now);
+        foreach (var player in frames.Players())
+            if (!player.Closed && !player.LeavingArea && player.PlayerLife > 0 && ReferenceEquals(player.Area, area)
+                && Dist(position, player.Walk.Position(now)) <= nearbyRadius
+                && PlayerStat(player, Stat.GuardianNearbyEnemiesCannotGainCharges) != 0)
+                return true;
+        return false;
+    }
 
     static ushort _chargedModHash;
     static ushort _enragingModHash;
@@ -89,7 +105,8 @@ public static partial class Game
     /// when already at max stacks).</summary>
     public static void GrantMonsterChargeLocked(GameArea? area, uint id, SpawnedMonster m, ChargeType type, double now, int count = 1)
     {
-        if (count <= 0 || m.Dead || m.Life == 0 || !m.Hostile) return;
+        if (count <= 0 || m.Dead || m.Life == 0 || !m.Hostile
+            || NearbyPlayerPreventsMonsterCharges(area, m, now)) return;
         var state = GetOrCreateChargeState(m);
         double until = now + MonsterChargeDurationSeconds;
         int maximum = MonsterChargeMaximum(m, type);

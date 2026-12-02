@@ -88,10 +88,10 @@ public static partial class Game
             soulGainPrevention: Get(Stat.HasSoulGainPrevention) != 0);
     }
 
-    internal static void RageOnMarkedStunLocked(Player player, int rage, double now)
+    internal static void GainRageLocked(Player player, int rage, IReadOnlyDictionary<uint, int>? stats = null)
     {
         if (player.RageRetired || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return;
-        var stats = CharacterPlayerStats(player);
+        stats ??= CharacterPlayerStats(player);
         int Get(uint name) => RageStat(stats, name);
         player.Rage.Gain(rage, ProjectileWorldTime(player), RageStats.Inputs(player, Get), Get(Stat.HasSoulGainPrevention) != 0);
     }
