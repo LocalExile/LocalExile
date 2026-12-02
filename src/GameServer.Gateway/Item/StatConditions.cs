@@ -215,8 +215,11 @@ public static class StatConditions
             or "extra_damage_taken_from_crit_while_no_power_charges_+%"
             or "no_extra_bleed_damage_while_moving";
 
-    static string? StateSuffix(string statId) =>
-        IsRecipientRule(statId) ? null : StateSuffixes.FirstOrDefault(s => EndsWithCondition(statId, s));
+    static string? StateSuffix(string statId) => statId switch
+    {
+        "damage_+%_on_consecrated_ground" => "_on_consecrated_ground",
+        _ => IsRecipientRule(statId) ? null : StateSuffixes.FirstOrDefault(s => EndsWithCondition(statId, s)),
+    };
 
     /// <summary>The plain stat a conditional id names: <c>spell_damage_+%_while_dual_wielding</c> →
     /// <c>spell_damage_+%</c>, and <c>damage_+%_if_you_have_frozen_enemy_recently</c> → <c>damage_+%</c>. Null when the
@@ -908,8 +911,11 @@ public static class StatConditions
             return static subject => subject.OneHanded is bool o ? (o ? State.Holds : State.Fails) : State.NotModelled;
 
         if (StateSuffix(statId) is { } stateSuffix)
-            return subject => subject.Flags is { } stateFlags && stateFlags.TryGetValue(stateSuffix, out bool stateActive)
+        {
+            string flag = stateSuffix == "_on_consecrated_ground" ? "_while_on_consecrated_ground" : stateSuffix;
+            return subject => subject.Flags is { } stateFlags && stateFlags.TryGetValue(flag, out bool stateActive)
                 ? stateActive ? State.Holds : State.Fails : State.NotModelled;
+        }
 
         // "while affected by X": X is a buff the character may carry. Only an ordinary aura the server already runs can
         // be answered; a shrine or a league buff is a subject it does not model yet, so those stats keep their
