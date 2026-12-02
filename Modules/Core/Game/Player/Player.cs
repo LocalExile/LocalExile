@@ -1910,7 +1910,7 @@ public static partial class Game
     }
 
     // Each entry grants more or less damage to this fire area DoT once its support is admitted.
-    static readonly uint[] RighteousFireSupportMore =
+    static readonly uint[] FireAreaDotSupportMore =
     [
         Stat.SupportBurningDamagePlusPctFinal, Stat.SupportGemElementalDamagePlusPctFinal,
         Stat.SupportAreaConcentrateAreaDamagePlusPctFinal, Stat.SupportEfficacyDamageOverTimePlusPctFinal,
@@ -1955,7 +1955,7 @@ public static partial class Game
                 spellMore *= Math.Max(0, 1 + Own(stat) / 100d);
         }
         double dps = basis * Math.Max(0, 100 + increased) / 100 * spellMore;
-        foreach (uint stat in RighteousFireSupportMore) dps *= Math.Max(0, 1 + Own(stat) / 100d);
+        foreach (uint stat in FireAreaDotSupportMore) dps *= Math.Max(0, 1 + Own(stat) / 100d);
         double dotMultiplier = Combined(Stat.DotMultiplierPlus) + Combined(Stat.FireDotMultiplierPlus);
         dps = dps * Math.Max(0, 100 + dotMultiplier) / 100;
         int deliriumMore = playerStats.GetValueOrDefault(Stat.DeliriumAuraDamageOverTimePlusPctFinal);

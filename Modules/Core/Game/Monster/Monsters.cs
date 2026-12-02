@@ -232,12 +232,13 @@ public static partial class Game
     public static Task<uint> RestoreMonster(Player player, MonsterCatalog.Variety variety, SavedMonster saved, bool bulk = false) =>
         saved.Planned
             ? SpawnPackMonster(saved.PackId, player, variety, saved.Level, saved.Rarity, saved.X, saved.Y,
-                log: false, mods: saved.Mods.Mods.Count == 0 ? null : saved.Mods, alone: false, bulk: bulk)
+                log: false, mods: saved.Mods.Mods.Count == 0 ? null : saved.Mods, alone: false, bulk: bulk,
+                dropsAreaCard: saved.DropsAreaCard)
             : WasItemisedCorpse(saved) ? PlaceItemisedCorpse(player, variety, (saved.X, saved.Y), saved.Level, saved.Mods)
             : SpawnPackMonster(saved.PackId, player, variety, saved.Level, saved.Rarity, saved.X, saved.Y,
                 friendly: !saved.Hostile, log: false, damagedLife: saved.Life, mods: saved.Mods,
                 unrisen: saved.Unrisen, placement: MonsterPlacement.Established, bulk: bulk,
-                scripted: saved.Scripted, ownedLooks: saved.Equipped,
+                scripted: saved.Scripted, ownedLooks: saved.Equipped, dropsAreaCard: saved.DropsAreaCard,
                 owned: saved.NoRewards ? (_, m) => m.NoRewards = true : null,
                 shape: o => o with { StateMachine = saved.States ?? o.StateMachine, CurrentAction = saved.CurrentAction, MercenaryBuild = saved.ActorBuild },
                 ownedKit: saved.OwnedSkillEffects is { Length: > 0 } effects ? BossKits.KitFromEffects(player, variety, saved.Level, effects) : null);
@@ -491,7 +492,8 @@ public static partial class Game
         // No body on the server (no living collision: SpawnedMonster.NonBlocking) until the caller sets NonBlocking false;
         // unlike nonBlocking the client keeps the type's blocking, for a monster whose client action holds its collision.
         bool noBodyUntilReleased = false,
-        IReadOnlyList<MonsterKitSkill>? ownedKit = null, bool rebuildAffixes = false, Action<uint>? register = null)
+        IReadOnlyList<MonsterKitSkill>? ownedKit = null, bool rebuildAffixes = false, Action<uint>? register = null,
+        bool dropsAreaCard = false)
     {
         // Flag 0x02 wakes the object in its create, which only the owned branch sends that way; the other one wakes it separately.
         if (ownedBaseData is not null && owned is null) throw new ArgumentException("base data needs an owned spawn", nameof(ownedBaseData));
@@ -934,6 +936,7 @@ public static partial class Game
                 variety.AggroRange, Math.Max(2, variety.ObjectSize + 1), life)
             {
                 PackId = packId,
+                DropsAreaCard = dropsAreaCard,
                 MaxLifeWithoutParty = lifeWithoutParty,
                 SpawnAnchor = (x, y),
                 PresentationChanged = () => { foreach (var p in player.Frames.Players()) MonsterDebuffsChanged(p, id); },
@@ -1066,7 +1069,10 @@ public static partial class Game
             {
                 player.Instance.World.HeldBackMonsters.Add(new(s.Variety, level, s.Rarity, Hostile: true, s.X, s.Y,
                     Life: uint.MaxValue, Unrisen: true)
-                    { Planned = true, PackId = s.PackId, Mods = pantheon?.GetValueOrDefault(s) ?? MonsterModSet.None });
+                    {
+                        Planned = true, PackId = s.PackId, DropsAreaCard = s.DropsAreaCard,
+                        Mods = pantheon?.GetValueOrDefault(s) ?? MonsterModSet.None,
+                    });
                 continue;
             }
             now.Add(s);
@@ -1076,7 +1082,7 @@ public static partial class Game
         // starts in order, so the ids and rolls are taken in order before its first wait.
         Task<uint> Spawn(AreaPopulation.Spawn s) => SpawnPackMonster(s.PackId, player, Monsters.Find(s.Variety.ToString())!, level,
             s.Rarity, s.X, s.Y, log: s.Rarity is MonsterRarity.Unique or MonsterRarity.Rare,
-            mods: pantheon?.GetValueOrDefault(s), alone: false, bulk: true);
+            mods: pantheon?.GetValueOrDefault(s), alone: false, bulk: true, dropsAreaCard: s.DropsAreaCard);
         if (player.Connection.LockstepClient) await Task.WhenAll(now.Select(Spawn).ToList());
         else foreach (var s in now) await Spawn(s);
         if (ServerTrace.Latency)
