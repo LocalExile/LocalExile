@@ -262,6 +262,8 @@ public static class DamageStats
             if (type == DamageType.Chaos)
             {
                 double added = WardAddedChaos(get);
+                if (spell)
+                    added += (double)get(Stat.MaximumLife) * get(Stat.AdditionalChaosDamageToSpellsEqualToPctMaximumLife) / 100;
                 if (added > 0) range = range.Add(new DamageRange(added, added));
             }
             hit = hit.Add(type, range.Scale(effectiveness));
