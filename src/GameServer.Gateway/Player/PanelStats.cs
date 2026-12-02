@@ -565,7 +565,8 @@ public static class PanelStats
     {
         var result = new List<(uint, int)>();
         var (regeneration, _) = LifeRegeneration(get, maxLife, maxEnergyShield, lifeRegenerationFactor);
-        double life = get(Stat.KeystoneVaalPact) != 0 ? 0 : regeneration;
+        double life = get(Stat.KeystoneVaalPact) != 0 || get(Stat.LifeRecoveryFromRegenerationIsNotApplied) != 0
+            ? 0 : regeneration;
         if (life != 0)
         {
             result.Add((Stat.TotalLifeRecoveryPerMinuteFromRegeneration, RecoveryValue(life)));
@@ -622,9 +623,7 @@ public static class PanelStats
 
     /// <summary>Whether Pious Path's Consecrated Ground Life-regeneration-to-Energy-Shield mirror is active.</summary>
     public static bool PiousPathActive(Func<uint, int> get) =>
-        get(Stat.RecoverEsAsWellAsLifeFromLifeRegeneration) != 0
-        || get(Stat.ConsecratedGroundAlliesRecoverEsAsWellAsLifeFromLifeRegeneration) != 0
-            && get(Stat.OnConsecratedGround) != 0;
+        get(Stat.RecoverEsAsWellAsLifeFromLifeRegeneration) != 0;
 
     /// <summary>Life regeneration per minute, split into the part applied to Life and the part converted or mirrored to
     /// Energy Shield (Zealot's Oath, <c>x%_life_regeneration_applies_to_energy_shield</c>, and Inquisitor Pious Path).
