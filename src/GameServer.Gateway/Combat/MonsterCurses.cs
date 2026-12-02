@@ -23,6 +23,7 @@ public sealed class MonsterCurses(Action? changed = null)
         public int TransferChance { get; init; }
         public HexTransfer? Transfer { get; init; }
         public bool PreventsCriticalStrikes { get; init; }
+        public bool PreventsLifeRegeneration { get; init; }
         public double Rate { get; init; } = 1;
         public double SkillEffectSeconds { get; init; }
         public bool UsesBaseExpiryRate { get; init; }
@@ -74,6 +75,13 @@ public sealed class MonsterCurses(Action? changed = null)
         return value;
     }
 
+
+    public bool PreventsRegeneration(double now)
+    {
+        foreach (var curse in All.Values)
+            if (curse.PreventsLifeRegeneration && curse.Until > now) return true;
+        return false;
+    }
     public int this[uint stat] => stats.GetValueOrDefault(stat);
     public IReadOnlyDictionary<uint, int> Stats => stats;
 

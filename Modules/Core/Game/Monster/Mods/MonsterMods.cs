@@ -854,7 +854,8 @@ public static partial class Game
             rejuvenation = null;
         }
         double recovery = 0, periodicRecovery = 0;
-        if (seconds > 0 && (perSecond > 0 || periodic > 0))
+        if (seconds > 0 && (perSecond > 0 || periodic > 0 || rejuvenation is not null)
+            && (!m.HasCurses || !m.Curses.PreventsRegeneration(now)))
         {
             double from = now - seconds;
             FrostBombDebuffs.TryGetValue(m, out var frostBomb);
