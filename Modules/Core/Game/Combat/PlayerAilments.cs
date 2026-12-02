@@ -260,22 +260,28 @@ public static partial class Game
         int damage = 0, lifeDamage = auraDamage;
         bool cannotBeDamaged = player.Immune || Get(Stat.BaseCannotBeDamaged) > 0;
         int focalPoint = Get(Stat.DamageTakenPlusPctFinalFromEnemiesNearMarkedEnemy);
+        var markPeriods = focalPoint != 0 && (player.ElementalAilments.HasIgnites || !player.IncomingAilments.Idle)
+            ? FocalPointMarkPeriods(player, from, until) : null;
+        var markBoundaries = markPeriods?.SelectMany(mark => new[] { mark.From, mark.Until })
+            .Where(at => from < at && at < until).Distinct().ToArray();
         double FocalPointForSource(uint source, double at) =>
-            focalPoint != 0 && player.Area.Monsters.TryGetValue(source, out var attacker)
-                ? FocalPointTakenFactor(player, attacker, at, Get) : 1;
+            markPeriods is { Count: > 0 } && player.Area.Monsters.TryGetValue(source, out var attacker)
+                && markPeriods.Any(mark => mark.From <= at && at < mark.Until && !ReferenceEquals(mark.Target, attacker)
+                    && Dist(attacker.Walk.Position(at), mark.Target.Walk.Position(at)) <= Slayer.NearbyRadius)
+                ? DamageFactor(focalPoint) : 1;
         Func<double, double, double> bleedMovingSeconds = !player.IncomingAilments.Idle
             && Get(Stat.EnemiesInPresenceAndYouCountAsMovingWhenAffectedByElementalAilments) != 0
             ? BleedMovingSeconds(player, from, until, Get(Stat.ActionSpeedMinusPctFromChill))
             : player.Walk.MovingSeconds;
         if (player.ElementalAilments.HasEffects)
         {
-            Func<uint, double, double>? focalSourceFactor = focalPoint == 0 ? null : FocalPointForSource;
+            Func<uint, double, double>? focalSourceFactor = markPeriods is { Count: > 0 } ? FocalPointForSource : null;
             if (HasOverTimeShift(DamageType.Fire, Get, out _))
             {
                 double rawIgnite = player.ElementalAilments.AdvanceRaw(from, until, Get,
                     source => DamageTakenFromBlindedPct(player, source, stats)
                         + DamageTakenFromMonster(player.Area.Monsters.GetValueOrDefault(source), stats),
-                    letheFactor, PaidChannelSuppressesShock(player), focalSourceFactor);
+                    letheFactor, PaidChannelSuppressesShock(player), focalSourceFactor, markBoundaries);
                 if (cannotBeDamaged) rawIgnite = 0;
                 int shiftedLife = ApplyShiftedOverTimeDamageLocked(player, DamageType.Fire, rawIgnite, from, until,
                     stats, immunities, out damage);
@@ -287,7 +293,8 @@ public static partial class Game
                     MaxResistance(player, DamageType.Fire), immunities.Contains(DamageType.Fire), GuardDamageOverTime(player, DamageType.Fire),
                     source => DamageTakenFromBlindedPct(player, source, stats)
                         + DamageTakenFromMonster(player.Area.Monsters.GetValueOrDefault(source), stats),
-                    letheFactor * PlayerDamageTaken.ElementalFinalFactor(Get), PaidChannelSuppressesShock(player), focalSourceFactor);
+                    letheFactor * PlayerDamageTaken.ElementalFinalFactor(Get), PaidChannelSuppressesShock(player), focalSourceFactor,
+                    markBoundaries);
                 if (Get(Stat.BaseCannotBeDamaged) > 0) damage = 0;
                 damage = PlayerTakenOverTime(player, damage, Get, ref player.NonChaosDotTakenCarry,
                     IncomingResourceDefences.LessTakenPct(player.Pools, Get));
@@ -302,14 +309,15 @@ public static partial class Game
         if (player.PlayerLife > 0 && !player.IncomingAilments.Idle)
         {
             int fromBlinded = Get(FromBlindedDamageTakenStat);
-            Func<uint, double, double>? sourceFactor = fromBlinded == 0 && focalPoint == 0 ? null : SourceFactor;
-            Func<uint, double, double, IEnumerable<double>>? blindBoundaries = fromBlinded == 0 ? null
-                : (source, start, end) => BlindDamageBoundaries(player, source, start, end);
+            Func<uint, double, double>? sourceFactor = fromBlinded != 0 || markPeriods is { Count: > 0 } ? SourceFactor : null;
+            Func<uint, double, double, IEnumerable<double>>? sourceBoundaries = fromBlinded != 0
+                ? (source, start, end) => BlindDamageBoundaries(player, source, start, end).Concat(markBoundaries ?? [])
+                : markBoundaries is { Length: > 0 } ? (_, _, _) => markBoundaries : null;
             double SourceFactor(uint source, double at)
             {
                 if (!player.Area.Monsters.TryGetValue(source, out var attacker)) return 1;
                 double blindFactor = fromBlinded != 0 && BlindedAtDamageTime(player, attacker, at) ? DamageFactor(fromBlinded) : 1;
-                return focalPoint == 0 ? blindFactor : blindFactor * FocalPointTakenFactor(player, attacker, at, Get);
+                return blindFactor * FocalPointForSource(source, at);
             }
             var physical = DamageType.Physical;
             var chaos = DamageType.Chaos;
@@ -383,7 +391,7 @@ public static partial class Game
                 bleedImmune, poisonImmune, bleedMovingSeconds,
                 ref player.NonChaosDotBypassCarry, ref player.ChaosDotBypassCarry, GuardDamageOverTime(player, physical),
                 letheFactor * PlayerLifeFlaskOverTimeTakenFactor(player, Get), routePoison, player.InCausticCloud,
-                observeBleed, sourceFactor, blindBoundaries));
+                observeBleed, sourceFactor, sourceBoundaries));
         }
         bool decayImmune = immunities.Contains(DamageType.Chaos);
         double decayFactor = letheFactor;

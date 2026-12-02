@@ -145,8 +145,8 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> stats, bool ignoresLimit = false, int addedEffect = 0)
     {
         if (level <= 0) return;
-        if (target.HasCurses && target.Curses.All.TryGetValue((player.Id, effect), out var held)
-            && addedEffect == 0 && held.IgnoresLimit == ignoresLimit && now < held.Until && now - held.Applied < 1) return;
+        if (target.HasCurses && target.Curses.FindApplication(player.Id, effect, ignoresLimit) is { } held
+            && addedEffect == 0 && now < held.Until && now - held.Applied < 1) return;
         var curse = ItemCurseStats(SkillsFor(player), effect, level);
         if (curse.Count != 0) ApplyCurseDataLocked(player, target, 0, effect, curse, now, false, stats, addedEffect: addedEffect, ignoresLimit: ignoresLimit);
     }
