@@ -77,7 +77,9 @@ public static class MonsterKits
             || id.StartsWith("EAS", StringComparison.Ordinal) || id.StartsWith("GA", StringComparison.Ordinal))
             return true;
         for (int i = 0; i < ExcludedOrdinaryTokens.Length; i++)
-            if (id.Contains(ExcludedOrdinaryTokens[i], StringComparison.Ordinal)) return true;
+            if (id.Contains(ExcludedOrdinaryTokens[i], StringComparison.Ordinal)
+                && (ExcludedOrdinaryTokens[i] != "Taunt" || variety.Row != 451 || effect != 224)
+                && (ExcludedOrdinaryTokens[i] != "Mark" || MonsterSkills.MonsterMark(effect) == 0)) return true;
         return false;
     }
 

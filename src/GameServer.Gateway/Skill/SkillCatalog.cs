@@ -1791,7 +1791,7 @@ public sealed class SkillCatalog
         var active = ClientTables.Table("ActiveSkills");
         var mortarSkills = active.Select((r, i) => (r, i))
             .Where(a => a.r.TextOrNull("Id") is { } name
-                && name.StartsWith("monster_mortar", StringComparison.Ordinal))
+                && (name.StartsWith("monster_mortar", StringComparison.Ordinal) || name == "mortar_with_ground_effects"))
             .ToDictionary(a => a.i, a => a.r.Text("Id") == "monster_mortar_attack");
         var spellProjectileSkills = active.Select((r, i) => (r, i))
             .Where(a => a.r.TextOrNull("Id") is "monster_projectile_spell" or "monster_projectile_spell_self"

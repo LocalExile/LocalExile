@@ -1072,6 +1072,9 @@ public static class BossKits
         var summon = MonsterSummonOf(catalog, effect, actorLevel) 
             // A boss's own summon the tables name no monster for; a player minion skill's monster version stays as it is.
             ?? (SummonData.ForActiveSkill(effect) is null ? BossSummons.For(catalog, variety, effect) : null);
+        if (effect == 5572 && summon is not null
+            && catalog.Projectile("Metadata/Projectiles/MortarSummonSilverOrb") is { } orbMortar)
+            projectile = new(orbMortar.Id, orbMortar.Speed, true, 2) { MinimumRange = Raw(Stat.ProjectileMinimumRange) };
         int hits = 1 + Math.Max(0, Raw(Stat.BaseSkillNumberOfAdditionalHits))
             + (Raw(Stat.SkillDoubleHitsWhenDualWielding) != 0 && DualWields(variety) ? 1 : 0);
         return new(skillId, summon is { CastSeconds: > 0, KeepsAttack: false } ? summon.CastSeconds : Math.Max(.25, seconds), reach, damage)

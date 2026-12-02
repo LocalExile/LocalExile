@@ -103,6 +103,8 @@ public static partial class Game
         {
             SpeedVariationPercent = Math.Clamp(SkillStat(Stat.ProjectileSpeedVariationPlusPct), 0, 99),
         };
+        if (a.Effect == 5572 && a.Summon is not null)
+            profile = profile with { DirectDamage = false, EndArea = null };
         if (!profile.Lobbed)
             profile = profile with
             {
@@ -194,7 +196,8 @@ public static partial class Game
                         MinionDamageFactor = Math.Max(0, 1 + SkillStat(Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d),
                         CloseRangePenaltyPct = Math.Clamp(SkillStat(Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange), 0, 100),
                         SecondFormCriticalIncreasePct = secondFormCritical,
-                        OnEnd = a.Ground is null ? null : at => LeaveSkillGround(player, id, a, at) } };
+                        OnEnd = a.Effect == 5572 && a.Summon is { } orb ? at => MonsterSummon(player, id, m, orb, at)
+                            : a.Ground is null ? null : at => LeaveSkillGround(player, id, a, at) } };
     }
 
     /// <summary>The flight the server simulates for a monster's shot. A lobbed shot's range is its landing distance; a
