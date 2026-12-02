@@ -344,6 +344,8 @@ public static partial class Game
         // monsters cannot be damaged while it is unclaimed, as the row's own buff promises.
         if (m.Effects[Stat.BaseCannotBeDamaged] > 0) return 0;
         var e = m.Effects;
+        mitigated = e.RemoveImmuneDamage(mitigated);
+        if (e.ImmuneTo(DamageType.Physical)) physicalAfterReduction = 0;
         double physical = mitigated[DamageType.Physical].Min;
         double physicalTaken = (physicalAfterReduction ?? PhysicalAfterReduction(physical, MonsterPhysicalReduction(m, physical, now),
             ignorePhysicalReduction, overwhelmPhysicalReduction))
@@ -387,9 +389,11 @@ public static partial class Game
     static int MonsterHitChaosDamage(SpawnedMonster m, DamagePacket mitigated, bool spell, double now,
         int finalDamage, HitTakenRules rules)
     {
-        double rawChaos = mitigated[DamageType.Chaos].Min;
-        if (finalDamage <= 0 || rawChaos <= 0 || m.Effects[Stat.BaseCannotBeDamaged] > 0) return 0;
         var e = m.Effects;
+        if (finalDamage <= 0 || e[Stat.BaseCannotBeDamaged] > 0 || e.ImmuneTo(DamageType.Chaos)) return 0;
+        mitigated = e.RemoveImmuneDamage(mitigated);
+        double rawChaos = mitigated[DamageType.Chaos].Min;
+        if (rawChaos <= 0) return 0;
         double physical = mitigated[DamageType.Physical].Min;
         double physReduction = HitMitigation.PhysicalReduction(Monsters, m, physical,
             e.PhysicalReduction - CrushReduction(m, now), MonsterArmourEnabled);
@@ -475,6 +479,7 @@ public static partial class Game
         double now = double.NaN)
     {
         var effects = m.Effects;
+        mitigated = effects.RemoveImmuneDamage(mitigated);
         double physReduction = HitMitigation.PhysicalReduction(Monsters, m, mitigated[DamageType.Physical].Min,
             effects.PhysicalReduction - CrushReduction(m, now), MonsterArmourEnabled);
         double physicalFactor = effects[Stat.PhysicalImmunity] != 0 ? 0 : Math.Max(0, 1 - physReduction / 100.0)
@@ -664,8 +669,8 @@ public static partial class Game
 
     static double MonsterDotTaken(SpawnedMonster m, DamageType type, double now, int? maimTaken)
     {
-        if (m.Effects[Stat.BaseCannotBeDamaged] > 0
-            || type == DamageType.Physical && m.Effects[Stat.PhysicalImmunity] != 0) return 0;
+        var effects = m.Effects;
+        if (effects[Stat.BaseCannotBeDamaged] > 0 || effects.ImmuneTo(type)) return 0;
         var resistance = MonsterHitResistance(m, type, default, now);
         // Ramako, Sun's Light: nearby enemies' Fire Resistance against Damage over Time is -20% (0% in Hardmode) while stationary.
         if (type == DamageType.Fire && RamakoFireDotResistance(m) is int ramakoResist)
@@ -913,7 +918,8 @@ public static partial class Game
             if (windows.Count == 0) EnemyRegenWindows.Remove(m);
         }
         if (recovery <= 0 && spreadRecovery <= 0 && periodicRecovery <= 0 && leechRecovery <= 0) return;
-        double total = m.Regen + recovery + spreadRecovery + periodicRecovery + leechRecovery;
+        double curseFactor = m.HasCurses ? m.Curses.LifeRegenerationFactor(now) : 1;
+        double total = m.Regen + (recovery + periodicRecovery) * curseFactor + spreadRecovery + leechRecovery;
         uint whole = (uint)Math.Truncate(total);
         m.Regen = total - whole;
         if (whole == 0) return;

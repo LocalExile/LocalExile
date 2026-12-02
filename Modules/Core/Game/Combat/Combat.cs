@@ -6332,13 +6332,13 @@ public static partial class Game
         int additionalElementalTakenPct = 0, bool? spell = null, int overwhelmPhysicalReduction = 0, bool cannotSuppress = false)
     {
         var described = new List<string>();
+        rolled = m.Effects.RemoveImmuneDamage(rolled);
         mods = ImpurityHitMods(m, now, mods);
         var strike = new HitResistances.Strike(Critical: critical, Attack: attack);
         var elemental = ReadElementalHitResistances(m, rolled, now, pen, strike, mods);
         var mitigated = rolled.Select((type, range) =>
         {
             if (range.IsZero) return range;
-            if (type == DamageType.Physical && m.Effects[Stat.PhysicalImmunity] != 0) return default;
             if (AvoidsMonsterDamageType(m, random)) return default;
             var (resistanceType, value) = ElementalHitResistance(m, type, pen, now, strike, mods, elemental);
             if (type == DamageType.Chaos

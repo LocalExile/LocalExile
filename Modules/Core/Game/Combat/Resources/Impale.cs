@@ -111,6 +111,7 @@ public static partial class Game
     static (int Damage, double Reflected, bool Applied) ApplyImpaleContact(SpawnedMonster target, int directDamage,
         double physical, double at, double mitigationAt, ImpaleRules rules, Random random)
     {
+        if (target.Effects.ImmuneTo(DamageType.Physical)) return (directDamage, 0, false);
         bool wasNonImpaled = target.Impale.LiveStacks(at) == 0;
         var triggered = s_triggeredImpales ??= [];
         bool consumeAll = rules.ConsumeAllChance > 0 && RandomRolls.Chance(rules.ConsumeAllChance, 100, random);

@@ -11,6 +11,7 @@ public sealed class MonsterCurses(Action? changed = null)
     {
         public bool RemainsOnDeath { get; init; }
         public int CursedDamageTaken { get; init; }
+        public int LifeRegenerationPct { get; init; }
         public int TransferChance { get; init; }
         public HexTransfer? Transfer { get; init; }
         public bool PreventsCriticalStrikes { get; init; }
@@ -22,6 +23,7 @@ public sealed class MonsterCurses(Action? changed = null)
         public ushort VisibleRow(double now) => Delayed is { } later && now >= later.StartsAt ? later.Row : Row;
         public double AmplifiesAt { get; init; } = double.PositiveInfinity;
         public double MaledictionAt { get; init; } = double.PositiveInfinity;
+        public double SoulAt { get; init; } = double.PositiveInfinity;
         public IReadOnlyDictionary<uint, int>? AmplifiedStats { get; init; }
         public int ExpandedCapacity { get; init; }
         public bool IgnoresLimit { get; init; }
@@ -36,7 +38,10 @@ public sealed class MonsterCurses(Action? changed = null)
     public bool HexTransferResolved { get; set; }
     Dictionary<uint, int> stats = [];
     bool hasCursedDamageTaken, hasCriticalPrevention, hasExpandedCurse, hasDelayedBuff, hasMalediction;
+    bool hasRegenerationReduction;
+    double nextSoulAt = double.PositiveInfinity;
     List<Curse>? endedTriggers;
+    List<uint>? soulRecipients;
 
     public bool HasActive(double now)
     {
@@ -78,6 +83,16 @@ public sealed class MonsterCurses(Action? changed = null)
         foreach (var curse in All.Values)
             if (curse.MaledictionAt <= now && curse.Until > now) return true;
         return false;
+    }
+
+    public double LifeRegenerationFactor(double now)
+    {
+        if (!hasRegenerationReduction) return 1;
+        int reduction = 0;
+        foreach (var curse in All.Values)
+            if (curse.Applied <= now && now < curse.Until)
+                reduction = Math.Min(reduction, curse.LifeRegenerationPct);
+        return Math.Max(0, 1 + reduction / 100d);
     }
 
     public int DamageTaken(double now)
@@ -150,12 +165,32 @@ public sealed class MonsterCurses(Action? changed = null)
     public void Clear()
     {
         endedTriggers = null;
+        soulRecipients = null;
         HexTransferResolved = false;
         if (All.Count > 0) { All.Clear(); Rebuild(); }
     }
 
-    public void Expire(double now)
+    public void SettleSoulThresholds(double now)
     {
+        if (!(now >= nextSoulAt) || !double.IsFinite(nextSoulAt)) return;
+        foreach (var curse in All.Values.Where(c => c.SoulAt <= now).ToArray())
+        {
+            (soulRecipients ??= []).Add(curse.Caster);
+            All[(curse.Caster, curse.Effect)] = curse with { SoulAt = double.PositiveInfinity };
+        }
+        nextSoulAt = All.Values.Min(c => c.SoulAt);
+    }
+
+    public List<uint>? DrainSoulRecipients()
+    {
+        var recipients = soulRecipients;
+        soulRecipients = null;
+        return recipients;
+    }
+
+    public void Expire(double now, bool rewardSouls = false)
+    {
+        if (rewardSouls) SettleSoulThresholds(now);
         bool changed = false;
         foreach (var c in All.Values.Where(c => c.Until <= now || c.AmplifiesAt <= now).ToArray())
         {
@@ -194,16 +229,22 @@ public sealed class MonsterCurses(Action? changed = null)
                 Delayed = curse.Delayed is { } delayed ? delayed with
                 { StartsAt = RecipientEffectTime.RetimedDeadline(delayed.StartsAt, now, curse.Rate, rate) } : null,
                 MaledictionAt = RecipientEffectTime.RetimedDeadline(curse.MaledictionAt, now, curse.Rate, rate),
+                SoulAt = RecipientEffectTime.RetimedDeadline(curse.SoulAt, now, curse.Rate, rate),
             };
         }
+        if (double.IsFinite(nextSoulAt)) nextSoulAt = All.Values.Min(c => c.SoulAt);
     }
 
     void Rebuild()
     {
         stats = [];
         hasCursedDamageTaken = hasCriticalPrevention = hasExpandedCurse = hasDelayedBuff = hasMalediction = false;
+        hasRegenerationReduction = false;
+        nextSoulAt = double.PositiveInfinity;
         foreach (var curse in All.Values)
         {
+            nextSoulAt = Math.Min(nextSoulAt, curse.SoulAt);
+            hasRegenerationReduction |= curse.LifeRegenerationPct < 0;
             hasCursedDamageTaken |= curse.CursedDamageTaken > 0;
             hasCriticalPrevention |= curse.PreventsCriticalStrikes;
             hasExpandedCurse |= curse.ExpandedCapacity > 0;

@@ -50,7 +50,7 @@ public static partial class Game
 
     public static bool SoulEaterActive(Player player, IReadOnlyDictionary<uint, int> stats) =>
         NearbySoulsActive(player, stats) || SoulEaterHitCooldownMs(stats) > 0
-        || HasWeaponSoulEaterOnKill(player);
+        || stats.GetValueOrDefault(Stat.EatSoulAfterHex90PctCurseExpire) > 0 || HasWeaponSoulEaterOnKill(player);
 
     static bool HasWeaponSoulEaterOnKill(Player player)
     {
@@ -83,7 +83,8 @@ public static partial class Game
     {
         bool flask = NearbySoulsActive(player, stats);
         int hitCooldown = SoulEaterHitCooldownMs(stats);
-        bool active = flask || hitCooldown > 0 || HasWeaponSoulEaterOnKill(player);
+        bool active = flask || hitCooldown > 0 || stats.GetValueOrDefault(Stat.EatSoulAfterHex90PctCurseExpire) > 0
+            || HasWeaponSoulEaterOnKill(player);
         player.SoulEater.Enabled = active;
         player.SoulEater.FlaskFed = flask;
         player.SoulEater.HitFed = hitCooldown > 0;
