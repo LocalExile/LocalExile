@@ -63,6 +63,8 @@ public static partial class Game
             + SkillStat(Stat.NumberOfAdditionalArrows), 1, 256);
         projectile = projectile with { Count = count };
         int EffectStat(uint id) => effects[id];
+        int nativeEffect = grantedEffect ?? -1;
+        bool ballLightning = MonsterBallLightningArt(nativeEffect) is not null;
         bool scaleAnimation = SkillStat(Stat.MortarProjectileScaleAnimationSpeedInsteadOfProjectileSpeed) != 0;
         int IncreasedSpeed(uint key) => scaleAnimation ? 0 : EffectStat(key);
         int RawSpeed(uint key) => scaleAnimation ? 0 : ActorScale.Saturate((long)EffectStat(key) + SkillStat(key));
