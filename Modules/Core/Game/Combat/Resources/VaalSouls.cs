@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net.Sockets;
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 
@@ -7,6 +8,33 @@ public static partial class Game
 {
     public sealed record SoulTransfer(string Character, DateTime At, VaalSoulState.Carried State, double PreventionRemaining);
     public static readonly ConcurrentDictionary<uint, SoulTransfer> CarriedVaalSouls = new();
+
+    const string VaalUseHistory = "vaal_skill_uses_last_eight_seconds";
+
+    static bool ShepherdOfSouls(IReadOnlyDictionary<uint, int> stats) =>
+        stats.GetValueOrDefault(Stat.KeystoneShepherdOfSouls) > 0;
+
+    static int RecentVaalUseCount(Player player) => player.RecentEvents.CountIndexed(VaalUseHistory,
+        VaalResourceTime(player), distinctWindow: 0, totalWindow: RecentEvents.EightSecondWindow).Total;
+
+    static void RecordShepherdVaalUse(Player player, double now)
+    {
+        player.RecentEvents.RecordIndexed(VaalUseHistory, 0, now, RecentEvents.EightSecondWindow);
+        RefreshShepherd();
+        var session = ProjectilesFor(player);
+        var lifetime = CombatLifetime;
+        session.ScheduleContact(ProjectileRuntime.Time(now + RecentEvents.EightSecondWindow),
+            () => ReferenceEquals(lifetime, CombatLifetime) && player.PlayerLife > 0 && !player.Closed && !player.LeavingArea,
+            RefreshShepherd);
+
+        void RefreshShepherd()
+        {
+            if (!ShepherdOfSouls(CharacterPlayerStats(player))) return;
+            RefreshVaalSouls(player, onlyWhenChanged: true);
+            player.PlayerSkillsCache = null;
+            if (!PublishByFrame(player, PlayerStatChange.Panel)) PresentStats(player);
+        }
+    }
 
     // Only the proved native getter inputs are projected. Explicit development values win, including zero.
     public static int VaalSoulInput(Player player, IReadOnlyDictionary<uint, int> playerStats,
@@ -18,6 +46,11 @@ public static partial class Game
         if (key is VaalSoulCost.AuraMultiplier or VaalSoulCost.NonAuraMultiplier)
             value += (long)playerStats.GetValueOrDefault(Stat.VaalSkillSoulRequirementPlusPct)
                 + own.GetValueOrDefault(Stat.VaalSkillSoulRequirementPlusPct);
+        if (own.GetValueOrDefault(VaalSoulCost.Aura) == 0 && ShepherdOfSouls(playerStats))
+        {
+            if (key == VaalSoulCost.NonAuraMultiplier) value += 100L * RecentVaalUseCount(player);
+            if (key == VaalSoulCost.FinalPercent) value = (100 + value) / 5 - 100;
+        }
         return (int)Math.Clamp(value, int.MinValue, int.MaxValue);
     }
 
@@ -38,6 +71,8 @@ public static partial class Game
         public VaalSourceInputs? Inputs;
         public IReadOnlyDictionary<uint, int>? FrameStats;
         public bool HasCandidates;
+        public bool Shepherd;
+        public int RecentUses;
     }
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, VaalRefreshCache> VaalRefreshCaches = new();
@@ -63,7 +98,8 @@ public static partial class Game
             character.MasteryEffects, GameEvents.GrantedSkillExecutable.Revision, GameEvents.RequirementExemptions.Revision);
         var cache = VaalRefreshCaches.GetOrCreateValue(player);
         if (cache.Inputs == inputs && (!cache.HasCandidates && !player.VaalSouls.HasSources
-            || onlyWhenChanged && ReferenceEquals(cache.FrameStats, stats))) return;
+            || onlyWhenChanged && ReferenceEquals(cache.FrameStats, stats)
+                && (!cache.Shepherd || cache.RecentUses == RecentVaalUseCount(player)))) return;
         var playerStats = CharacterPlayerStats(player);
         var requirements = CurrentGemRequirements(player);
         var skills = SkillsFor(player);
@@ -89,6 +125,8 @@ public static partial class Game
         cache.Inputs = inputs;
         cache.FrameStats = stats;
         cache.HasCandidates = hasCandidates;
+        cache.Shepherd = hasCandidates && ShepherdOfSouls(playerStats);
+        cache.RecentUses = cache.Shepherd ? RecentVaalUseCount(player) : 0;
     }
 
     // Called with Life=0/Dead=true in the SAME Monsters section as the lethal mutation, before notification awaits.
