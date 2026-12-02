@@ -173,8 +173,10 @@ public static partial class Game
             if (map.Count == 0) return 0;
             var catalog = ItemsFor(player);
             int total = 0;
-            foreach (var (row, equipped) in EquipmentForStats(player))
+            var equipment = EquipmentForStats(player);
+            for (int i = 0; i < equipment.Count; i++)
             {
+                var (row, equipped) = equipment[i];
                 if (row is not (PlayerInventories.BodyArmour or PlayerInventories.Offhand1)) continue;
                 if (IsInactive(player, equipped.Id)) continue;
                 if (catalog.ByHash(equipped.Item.TypeHash) is not { } baseType) continue;
