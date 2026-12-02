@@ -149,6 +149,7 @@ public static partial class Game
         bool destroyCorpse;
         tinctureKill = playerKill ? TakeTinctureKill(player, monster) : null;
         destroyCorpse = playerKill && TakeUnhingedHitKillLocked(player, monster);
+        QueueEssenceDeathSpawnLocked(player, id, monster);
         if (playerKill) QueueMadnessExplosionLocked(player, id, monster);
         QueueEssenceDeathSpawnLocked(player, id, monster);
         if (!destroyCorpse || HardcoreProgressBlocked(player) || monster.Variety is null || !monster.Hostile)
