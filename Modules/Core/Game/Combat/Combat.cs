@@ -5366,6 +5366,9 @@ public static partial class Game
                             secondary: hitPlan.Kind == SkillHitKind.Secondary);
                         impale = WeaponImpaleRules(playerStats, Stats, !spell, skillStats, spell || shield is not null ? null : sourceWeapon, melee: meleeStrike);
                         criticalImpale = WeaponImpaleRules(playerStats, Stats, !spell, skillStats, spell || shield is not null ? null : sourceWeapon, critical: true, melee: meleeStrike);
+                        int exertKnockback = totalExertWarcries > 0
+                            ? ActorScale.Saturate((long)playerStats.GetValueOrDefault(global::Stat.ExertedAttackKnockbackChancePct)
+                                + skillStats.GetValueOrDefault(global::Stat.ExertedAttackKnockbackChancePct)) : 0;
                         if (removeStunAndKnockback)
                         {
                             var adjusted = new Dictionary<uint, int>(skillStats)
@@ -5374,9 +5377,13 @@ public static partial class Game
                             };
                             ailmentSkillStats = adjusted;
                         }
-                        else if (extraKnockbackDistancePct != 0 || (offHandWeapon && skillStats.GetValueOrDefault(global::Stat.GlobalKnockback) != 0))
+                        else if (exertKnockback != 0 || extraKnockbackDistancePct != 0
+                            || (offHandWeapon && skillStats.GetValueOrDefault(global::Stat.GlobalKnockback) != 0))
                         {
                             var adjusted = new Dictionary<uint, int>(skillStats);
+                            if (exertKnockback != 0)
+                                adjusted[global::Stat.BaseGlobalChanceToKnockbackPct] = ActorScale.Saturate((long)exertKnockback
+                                    + adjusted.GetValueOrDefault(global::Stat.BaseGlobalChanceToKnockbackPct));
                             if (extraKnockbackDistancePct != 0)
                                 adjusted[global::Stat.KnockbackDistancePlusPct] = adjusted.GetValueOrDefault(global::Stat.KnockbackDistancePlusPct) + extraKnockbackDistancePct;
                             if (offHandWeapon && adjusted.GetValueOrDefault(global::Stat.GlobalKnockback) != 0
