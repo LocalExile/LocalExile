@@ -1109,6 +1109,7 @@ public static partial class Game
         bool hexblast = hexblastTarget != 0;
         string? effect = SkillsFor(player).EffectId(skill.Effect);
         bool shockConduit = ConsumesConduitShock(effect);
+        bool shockwave = effect is "ShockwaveTotem" or "ShockwaveTotemAltX";
         bool reap = IsReap(effect);
         var bloodDebuff = !attack && IsBloodSpell(effect)
             ? CaptureBloodSpell(player, totem.SkillId, reap, caster, skill.Stats,
@@ -1176,7 +1177,9 @@ public static partial class Game
                 damage = WithImpaleHitLocked(player, m, damage, rolled, crit,
                     sourceMultiplier + LifeCriticalMultiplier(m, caster, skill.Stats), settings).Damage;
             }
-            if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: totem.At) is not { } accepted) return;
+            uint lifeBefore = m.Life;
+            var cull = shockwave ? Cull.Of(null, skill.Stats, crit, spell: true) with { RecoverLifePct = 0 } : default;
+            if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: totem.At, cull: cull) is not { } accepted) return;
             if (bloodDebuff is not null) ApplyBloodSpellLocked(player.Area, id, m, bloodDebuff, now);
             onHit?.Invoke(id);
             if (!attack) ArcaneSurgeOnSpellHitLocked(player, ownerStats, m);
@@ -1220,7 +1223,10 @@ public static partial class Game
             session.World(totem.Id, InstanceProtocol.ActionHit(totem.Id, feedbackSequence, id, flags: hitFlags,
                 kind: hitKind, code: hitCode, angle: hitAngle, u3c: u3c, u3e: u3e));
             TotemKillLocked(m, accepted.Life);
-            CommitAcceptedHitLocked(player, id, m, accepted, damage, now, "totem", playerKill: false, skill: skill.Stats);
+            StunHit? stun = shockwave ? OwnerStun(player, skill.Effect, m, directDamage, mitigated, melee: false,
+                spell: true, crit, caster, skill.Stats, lifeBefore) with { Owner = null } : null;
+            CommitAcceptedHitLocked(player, id, m, accepted, damage, now, "totem", playerKill: false,
+                stun: stun, skill: skill.Stats);
         }
 
         long release = session.Runtime.Now;
