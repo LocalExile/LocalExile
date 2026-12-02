@@ -125,6 +125,7 @@ public static partial class Game
             captured.CriticalMultiplier, wand ? "ordinary wand" : "ordinary bow")
         {
             WeaponAttack = true,
+            CloseArrowHitMorePct = wand ? 0 : Get(Stat.UniqueChinSolCloseRangeBowDamagePlusPctFinal),
             WeaponClass = sourceWeapon.ItemClass,
             BowKillTrigger = CaptureBowKillTrigger(player, sourceWeapon, character),
             DirectAttackContact = true,

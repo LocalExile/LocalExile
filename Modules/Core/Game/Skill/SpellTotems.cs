@@ -131,7 +131,7 @@ public static partial class Game
             payload[Stat.SkillEffectDuration] = (int)Math.Round(1000 * duration);
             payload[Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal] = SkillArea.RadiusPercent(area.GetValueOrDefault, spell: true);
         }
-        if (SkillsFor(player).IsNova(gem.Effect) && CharacterPlayerStats(player).GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0)
+        if (NovaTargetsLocation(player, gem.Effect))
             payload[Stat.VirtualSelfTargetedSkillsTargetLocationInstead] = 1;
         if (!SkillsFor(player).IsAttack(gem.Effect) && TotemCastSeconds(player, skill) is double seconds && Stat.CastSpeedPlusPct is var speed)
             payload[speed] = (int)Math.Round(100 * (SkillsFor(player).CastTimeMs(gem.Effect) / (seconds * 1000) - 1));
@@ -326,12 +326,13 @@ public static partial class Game
             var summon = TotemSummon(player, gem.Effect);
             var golem = GolemData.Find(effect);
             bool nova = SpellTotemNova(player, gem.Effect);
+            bool targetedNova = NovaTargetsLocation(player, gem.Effect);
             bool nativeChannel = effect == WitherEffect || NativeProjectileTotem(player, gem.Effect);
             if (effect == TrarthanBargain)
                 range = Math.Min(range, SkillRadius(player, SupportedSkill(player, totem.SkillId).Stats, spell: true, gem.Effect));
             else if (IsBloodTendrils(effect))
                 range = Math.Min(range, BloodTendrilReach);
-            else if (effect is "ShockNova" or "ShockNovaRoyale")
+            else if (!targetedNova && (effect is "ShockNova" or "ShockNovaRoyale"))
                 range = Math.Min(range, SkillRadius(player, 26, SupportedSkill(player, totem.SkillId).Stats, spell: true, gem.Effect));
             FormationTargets.TryGetValue(totem, out var formation);
             bool preferSight = !nova && summon is null && golem is null;
@@ -340,7 +341,7 @@ public static partial class Game
                 : default;
             if (movement is not null && target.Monster is not null)
             {
-                if (nova && !daggerDetonation)
+                if (nova && !daggerDetonation && !targetedNova)
                     range = Math.Min(range, SkillRadius(player, SupportedSkill(player, totem.SkillId).Stats, spell: true, gem.Effect));
                 int reach = Math.Max(1, (int)range);
                 int tolerance = preferSight ? 0 : -1;
@@ -370,10 +371,10 @@ public static partial class Game
                 if (nativeChannel) StopTotemChannel(totem, bytes);
                 continue;
             }
-            var aim = formation?.At ?? (nova || target.Monster is null ? totem.At : target.Pos);
+            var aim = formation?.At ?? ((nova && !targetedNova) || target.Monster is null ? totem.At : target.Pos);
             if (daggerDetonation && target.Monster is not null)
                 aim = SpellCentre(player, gem.Effect, totem.At, target.Pos);
-            if (!nova && summon is null && golem is null) aim = NonZeroTotemAim(totem.At, aim);
+            if (!nova && !targetedNova && summon is null && golem is null) aim = NonZeroTotemAim(totem.At, aim);
             uint summonTarget = 0;
             if (summon is { Corpse: true } && SummonNeedsCorpse(summon, PlayerStatValues(player)))
             {
@@ -525,14 +526,14 @@ public static partial class Game
                         if (daggerDetonation)
                             TotemNovaLocked(player, session, totem, aim, radius, sequence);
                         else
-                            ReleaseTotemNova(player, session, totem, radius, sequence, SkillArtVariation(player, gem.Gem));
+                            TotemNovaLocked(player, session, totem, aim, radius, sequence, ringArt: SkillArtVariation(player, gem.Gem));
                     }
                     else if (shockNova)
                     {
                         double releasedAt = ProjectileWorldTime(player);
-                        var at = target.Monster is { } live && player.Area.Monsters.GetValueOrDefault(target.Id) == live
+                        var at = !targetedNova && target.Monster is { } live && player.Area.Monsters.GetValueOrDefault(target.Id) == live
                             && SpellTotemTargetable(player, target.Id, live) ? live.Walk.Position(releasedAt) : aim;
-                        session.ReleaseTotemShockNova(totem, at, sequence, Current);
+                        session.ReleaseTotemShockNova(totem, at, sequence, Current, targetedNova);
                     }
                     else if (cascade)
                         session.ReleaseTotemGlacialCascade(effect, totem, aim, sequence, Current);
@@ -557,7 +558,7 @@ public static partial class Game
             var initialAim = aim;
             (int X, int Y) ReleaseAim()
             {
-                if (targetMonster is null
+                if (targetedNova || targetMonster is null
                     || !player.Area.Monsters.TryGetValue(targetId, out var live) || !ReferenceEquals(live, targetMonster)
                     || !SpellTotemTargetable(player, targetId, live)) return initialAim;
                 double releaseNow = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
@@ -648,7 +649,10 @@ public static partial class Game
                         TotemNovaLocked(player, session, totem, totem.At, BloodTendrilReach, sequence, selected: selected);
                     }
                     else
-                        TotemNovaLocked(player, session, totem, SpellCentre(player, gem.Effect, totem.At, releasedAim), radius, sequence);
+                    {
+                        var centre = targetedNova ? releasedAim : SpellCentre(player, gem.Effect, totem.At, releasedAim);
+                        TotemNovaLocked(player, session, totem, centre, radius, sequence);
+                    }
                 });
                 continue;
             }
@@ -697,7 +701,7 @@ public static partial class Game
                         var spell = SupportedSkill(player, totem.SkillId);
                         var caster = TotemCasterStats(CharacterPlayerStats(player));
                         double more = Math.Max(0, 1 + spell.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
-                        var centre = IsVortex(effect) ? SpellCentre(player, gem.Effect, totem.At, at) : at;
+                        var centre = IsVortex(effect) && !targetedNova ? SpellCentre(player, gem.Effect, totem.At, at) : at;
                         int radius = SkillRadius(player, spell.Stats, spell: true, gem.Effect);
                         TotemNovaLocked(player, session, totem, centre, radius, sequence, damageMore: more);
                         if (IsVortex(effect))

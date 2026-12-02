@@ -499,6 +499,12 @@ public static partial class Game
         if (!double.IsFinite(speed) || speed <= 0)
             throw new InvalidOperationException("Projectile release requires a finite positive speed.");
         var profile = definition.Parameters.Resolve(Get, speed, ArrowsFor(player, gem.Effect));
+        if (!GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(effect)
+            && WeaponTypeDamage.FamilyOf(attackSource?.ItemClass) is "axe" or "sword" or "mace" or "claw" or "dagger" or "staff")
+        {
+            int weaponVariation = Get(Stat.ProjectileSpeedVariationPlusPctFinalWithMeleeWeaponAttacks);
+            profile = profile with { SpeedVariationPercent = (int)Math.Clamp((long)profile.SpeedVariationPercent + weaponVariation, 0, 99) };
+        }
         var concoction = IsConcoction(effect) && totem is null && from is null && !fromMirage
             ? SpendConcoctionFlasks(session, effect!, profile.Count, Get)
             : default;
@@ -605,6 +611,8 @@ public static partial class Game
             criticalMultiplier, gem.Name)
         {
             WeaponAttack = weaponAttack,
+            CloseArrowHitMorePct = hitInputs is { WieldingBow: true, Attack: true, Secondary: false, Projectile: true }
+                ? Get(Stat.UniqueChinSolCloseRangeBowDamagePlusPctFinal) : 0,
             DirectAttackContact = hitInputs is { Attack: true, Secondary: false },
             FreezingBowTrigger = weaponAttack && totem is null && swingHand == AttackHand.Main && attackSource?.Bow == true
                 ? CaptureFreezingBowTrigger(player, skillId, Player(Stat.MainHandTriggerSocketedSpellOnFreezingHit)) : null,
