@@ -1101,6 +1101,7 @@ public static partial class Game
         target.Ailments.Inflict(mitigated, critical, target.MaxLife, now, Golem,
             n => target.Effects[n], AreaRng(player), ailmentArea,
             coldTakenFromChill: Golem(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0);
+        RefreshSummonDurationOnHit(player, g, target, currentPlayer, now, random);
         CommitMinionHitLocked(player, id, target, hit, damage, now, $"golem {g.Id:x} {a.Id}", stun, g.Monster, g.Own, g);
         MinionHitChargesLocked(player, g, target, supported.Stats, critical, hit.Life == 0, now, random);
         if (g.Definition.Kind == "Spectre" && damage > 0) SpectreRoleOnHitLocked(player, g, a, id, target, now);
