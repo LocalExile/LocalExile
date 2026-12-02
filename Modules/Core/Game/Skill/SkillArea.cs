@@ -99,7 +99,7 @@ public static class SkillArea
     public const uint IncreasedPerRepeat = Stat.SupportGreaterSpellEchoAreaOfEffectPlusPctPerRepeat;
 
     /// <summary>A "more area" percentage as the radius multiplier it gives: the square root of (1 + more), as the area
-    /// modifier is (Fist of War's 59% more area is ×1.26 radius, not ×1.59).</summary>
+    /// modifier is (59% more area is ×1.26 radius, not ×1.59).</summary>
     public static double RadiusMultiplier(int moreAreaPercent) => Math.Sqrt(Math.Max(0, 1 + moreAreaPercent / 100.0));
 
     /// <summary>The area modifier: (1 + increased) × each more multiplier, at least 0.</summary>

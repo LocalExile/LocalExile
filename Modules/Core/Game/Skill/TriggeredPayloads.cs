@@ -2,6 +2,8 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
+    const string FrostblinkWintryBlastEffect = "FrostblinkAltX";
+
     // These spells can release through the area hit executor, including Hexblast's primary and conditional splash.
     static bool TriggerAreaSpell(Player player, SupportedGem gem)
     {
@@ -28,7 +30,8 @@ public static partial class Game
         if (gem.WornGrant is { } consecrate && IsConsecrateGrant(consecrate)) return true;
         if (payload is CorpseBodyswapEffect or BodyswapSacrificeEffect or BodyswapTriggeredEffect or AmbushEffect
             or MirrorArrowTriggeredEffect or BlinkArrowTriggeredEffect or BloodSandTriggeredEffect or BoneCorpsesTriggeredEffect
-            || IsRegularLightningWarp(payload) || TriggerChaosDebuff(payload) || TriggeredArrowRain(payload)) return true;
+            || IsRegularLightningWarp(payload) || payload == FrostblinkWintryBlastEffect
+            || TriggerChaosDebuff(payload) || TriggeredArrowRain(payload)) return true;
         if (SpatialSpellEffect(payload)) return SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality).CanHit;
         if (TriggerGuardSpell(player, gem) || TriggerSummonSpell(player, gem)
             || TriggerBrandSpell(player, gem.Effect) || MinionUtility(SkillsFor(player).EffectId(gem.Effect))) return true;
@@ -80,6 +83,10 @@ public static partial class Game
                 if (current()) ReleaseArrowRain(session, id, skill, aim, critical, 0);
             };
         }
+        uint preferredTarget = triggerTarget != 0 ? triggerTarget : brandedTarget?.ObjectId ?? 0;
+        if (SkillsFor(player).EffectId(gem.Effect) == FrostblinkWintryBlastEffect)
+            return player.PlayerLife == 0 || InTown(player) ? null
+                : PrepareTriggeredWintryBlast(player, session, skill, aim, preferredTarget, current);
         if (brandOrigin is null && TryWrapTriggerbotsPayload(player, session, id, aim, current, brandedTarget, triggerTarget, out var botRelease, allowDead))
             return botRelease;
         if (SkillsFor(player).EffectId(gem.Effect) == "Portal")
@@ -95,7 +102,6 @@ public static partial class Game
             {
                 if (current()) ReleaseConsecrateLocked(player, session, gem, brandOrigin ?? aim);
             };
-        uint preferredTarget = triggerTarget != 0 ? triggerTarget : brandedTarget?.ObjectId ?? 0;
         if (IsRegularLightningWarp(SkillsFor(player).EffectId(gem.Effect)))
             return () => ScheduleLightningWarp(player, skill, aim, current,
                 CaptureSkillCriticalRoll(player, id), triggered: true);

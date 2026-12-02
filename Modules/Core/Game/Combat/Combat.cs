@@ -2897,22 +2897,7 @@ public static partial class Game
                 return;
             double now = ProjectileWorldTime(player);
             origin = player.Walk.Position(now);
-            var own = SupportedSkill(player, skillId).Stats;
-            var playerStats = CharacterPlayerStats(player);
-            int travelPct = GolemStat(own, Stat.SkillMaximumTravelDistancePlusPct)
-                + GolemStat(playerStats, Stat.SkillMaximumTravelDistancePlusPct);
-            var resolvedAim = aim;
-            if (targetId is uint tid && player.Area.Monsters.TryGetValue(tid, out var target)
-                && !target.Dead && target.Life > 0 && target.Variety is { ObjectSize: >= 1 and <= 128 } variety)
-            {
-                var targetPos = target.Walk.Position(now);
-                if (InstantLocationSkill.ObjectAim(origin, targetPos, 1, variety.ObjectSize - 1) is { } trace)
-                    resolvedAim = trace.End;
-                else
-                    resolvedAim = targetPos;
-            }
-            if (!InstantLocationSkill.TryResolveLanding(player, origin, resolvedAim, travelPct, allowTerrainFallback: true, out landing))
-                landing = origin;
+            landing = WintryBlastLanding(player, skillId, origin, aim, targetId, now);
             if (landing != origin)
                 player.Walk.Teleport(landing.X, landing.Y, now);
         }
@@ -2920,6 +2905,53 @@ public static partial class Game
             await AreaSkillHit(player, skillId, gem, centre, centre, immediate: true,
                 actionToken: actionToken, cooldownUse: cooldownUse, criticalRoll: criticalRoll,
                 repeat: repeat, sacrifice: sacrifice, damageMore: damageMore);
+    }
+
+    static (int X, int Y) WintryBlastLanding(Player player, ushort skillId, (int X, int Y) origin,
+        (int X, int Y) aim, uint? targetId, double now)
+    {
+        var own = SupportedSkill(player, skillId).Stats;
+        var playerStats = CharacterPlayerStats(player);
+        int travelPct = GolemStat(own, Stat.SkillMaximumTravelDistancePlusPct)
+            + GolemStat(playerStats, Stat.SkillMaximumTravelDistancePlusPct);
+        if (targetId is uint tid && player.Area.Monsters.TryGetValue(tid, out var target)
+            && !target.Dead && target.Life > 0 && target.Variety is { ObjectSize: >= 1 and <= 128 } variety)
+        {
+            var targetPos = target.Walk.Position(now);
+            aim = InstantLocationSkill.ObjectAim(origin, targetPos, 1, variety.ObjectSize - 1)?.End ?? targetPos;
+        }
+        return InstantLocationSkill.TryResolveLanding(player, origin, aim, travelPct, allowTerrainFallback: true, out var landing)
+            ? landing : origin;
+    }
+
+    static Action PrepareTriggeredWintryBlast(Player player, ProjectileSession session,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+        (int X, int Y) aim, uint targetId, Func<bool> current)
+    {
+        var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem, triggered: true);
+        var critical = CaptureSkillCriticalRoll(player, gem.Id);
+        bool Current() => current() && sacrifice.Current && player.PlayerLife > 0 && !InTown(player);
+        return () => session.ScheduleContact(session.Runtime.Now, Current, () =>
+        {
+            double now = ProjectileWorldTime(player);
+            var origin = player.Walk.Position(now);
+            var landing = WintryBlastLanding(player, gem.Id, origin, aim, targetId == 0 ? null : targetId, now);
+            if (landing != origin)
+            {
+                player.Walk.Teleport(landing.X, landing.Y, now);
+                session.World(player.Id, InstanceProtocol.Teleport(player.Id, landing.X, landing.Y), "triggered Frostblink landing");
+            }
+            Hit(origin);
+            if (landing != origin) Hit(landing);
+        });
+
+        void Hit((int X, int Y) centre)
+        {
+            var hit = AreaSkillHit(player, gem.Id, gem, centre, centre, immediate: true, sequence: 0xffff,
+                criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: Current, scheduledSession: session);
+            if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Frostblink hit must not yield.");
+            hit.GetAwaiter().GetResult();
+        }
     }
 
     // Aura skills toggle: the first cast reserves their mana and puts their buff on the player, the next cast turns them
@@ -3215,8 +3247,7 @@ public static partial class Game
         bool channelled = Supports.Of(gem.Effect)?.Types.Contains(47) == true;
         // A spell's repeats (SpellRepeats) land again a cast time apart, with the use's critical roll; a melee attack's
         // Multistrike repeats are swings of the same paid use, each a full attack time apart.
-        int spellRepeats = Math.Max(0, SpellRepeats(player, skillId, gem.Effect)
-            - ShockNovaProcessionRepeats(player, gem.Effect, gem.Level, gem.Quality));
+        int spellRepeats = IsShockNovaProcession(effectId) ? 0 : SpellRepeats(player, skillId, gem.Effect);
         int meleeRepeats = channelled || spellRepeats > 0 ? 0 : MeleeAttackRepeats(player, skillId);
         double repeatInterval = meleeRepeats > 0 ? SupportedAttackSeconds(player, skillId, sequence) : 0;
         if (meleeRepeats > 0) actionToken ??= player.ActionCount;
@@ -3225,8 +3256,9 @@ public static partial class Game
             key => repeatStats.GetValueOrDefault(key));
         var repeatTargets = CaptureMeleeRepeatTargets(player, skillId, supported, meleeRepeats, sequence, targetId, to);
         if (repeatTargets is not null) swingAt ??= AreaTime(player);
-        // Fist of War: every ancestral_slam_interval_duration the next slam use is the big hit (more damage and area).
+        // Fist of War: every ancestral_slam_interval_duration the next slam use gains more damage and increased area.
         double fistMore = 1;
+        int fistArea = 0;
         double radiusMore = seismicArea is int extraArea ? SkillArea.RadiusMultiplier(extraArea) : 1;
         bool spell = SkillsFor(player).IsSpell(gem.Effect);
         if (!spell && !channelled)
@@ -3243,13 +3275,13 @@ public static partial class Game
                 if (ready)
                 {
                     fistMore = 1 + Fist(Stat.SupportAncestralSlamBigHitDamageWithHitsAndAilmentsPlusPctFinal) / 100.0;
-                    radiusMore *= SkillArea.RadiusMultiplier(Fist(Stat.SupportAncestralSlamBigHitAreaPlusPct));
+                    fistArea = Fist(Stat.SupportAncestralSlamBigHitAreaPlusPct);
                 }
             }
         }
         if (leap is not null && IsLeapSlam(player, gem.Effect))
             return ScheduleLeapSlam(player, skillId, gem, leap, criticalRoll,
-                sequence, fistMore, radiusMore, cryExerted, seismicArea.HasValue, rallyingDamage);
+                sequence, fistMore, radiusMore, cryExerted, seismicArea.HasValue, rallyingDamage, fistArea);
         var sacrifice = new SacrificeUse(player, skillId, gem.Effect, gem.Gem, lifePaid: skillLifePaid);
         // Spell Cascade: the spell also lands in the areas beside the target, one per side along the aim and, with
         // support_spell_cascade_sideways, one per side across it. Each centre is one effective radius from the aim
@@ -3263,7 +3295,7 @@ public static partial class Game
         var discharge = DischargeUseFor(player, gem.Effect, gem.Level, gem.Quality);
         bool darkBargain = IsDarkBargain(player, gem.Effect);
         bool arc = PlacedArcPayload(SkillsFor(player).EffectId(gem.Effect));
-        bool wintryBlast = SkillsFor(player).EffectId(gem.Effect) == "FrostblinkAltX";
+        bool wintryBlast = SkillsFor(player).EffectId(gem.Effect) == FrostblinkWintryBlastEffect;
         // Storm Call sets a marker at every landing (each repeat and cascade area) that strikes later (StormCall.cs).
         bool stormCall = IsStormCall(SkillsFor(player).EffectId(gem.Effect));
         var timedAreaCast = TimedAreaSpellEffect(SkillsFor(player).EffectId(gem.Effect)) ? CastMs(player, gem.Effect, skillId) : null;
@@ -3438,7 +3470,7 @@ public static partial class Game
                 damageMore: fistMore * (reoccurrence ? reoccurrenceMore : 1) * (meleeRepeats > 0 ? MeleeRepeatDamageMore(player, skillId, repeat) : 1),
                 discharge: discharge, cryExerted: cryExerted, hitAndAilmentMore: (beidat?.More ?? 1) * useDamageMore,
                 seismicExerted: seismicArea.HasValue, ancestralTargets: ancestralTargets, rallyingDamage: rallyingDamage,
-                traumaUse: traumaUse, repeatTargets: repeatTargets));
+                traumaUse: traumaUse, repeatTargets: repeatTargets, fistArea: fistArea));
             Hit(to);
             foreach (var area in cascadeAreas) Hit(area);
         }
@@ -4100,7 +4132,7 @@ public static partial class Game
         int? rallyingDamage = null, RetainedAreaAttack? retainedAttack = null, IReadOnlyList<uint>? contactTargets = null,
         double hitMore = 1, double spellMore = 1, double ailmentMore = 1, bool forceCritical = false, IncinerateWave? incinerateWave = null,
         TraumaUse? traumaUse = null, SupportedGem? triggeredSpellSource = null, MeleeRepeatTargets? repeatTargets = null,
-        double decayMore = 1) =>
+        double decayMore = 1, int fistArea = 0) =>
         AreaSkillHitStrike(player, skillId, gem, from, to, immediate, sequence, actionToken, cooldownUse,
             melee, damageMore, excludeMonster, criticalRoll, channelGeneration, targetId, repeat, radiusOverride, once,
             repeatDelay, radiusMore, sacrifice, swingAt, triggeredCurrent, discharge, 0, null, ruthlessUse, null, scaledBlastChaos,
@@ -4113,7 +4145,7 @@ public static partial class Game
             flurryRelease: flurryRelease, nearbyOnly: nearbyOnly, seismicExerted: seismicExerted, ancestralTargets: ancestralTargets,
             rallyingDamage: rallyingDamage, contactTargets: contactTargets, hitMore: hitMore, spellMore: spellMore, ailmentMore: ailmentMore,
             forceCritical: forceCritical, incinerateWave: incinerateWave, traumaUse: traumaUse,
-            triggeredSpellSource: triggeredSpellSource, repeatTargets: repeatTargets, decayMore: decayMore);
+            triggeredSpellSource: triggeredSpellSource, repeatTargets: repeatTargets, decayMore: decayMore, fistArea: fistArea);
 
     private static async Task AreaSkillHitStrike(Player player,
         ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) from, (int X, int Y) to,
@@ -4135,7 +4167,7 @@ public static partial class Game
         LacerateUse? lacerate = null, SupportedGem? triggeredSpellSource = null, bool seismicExerted = false,
         int ancestralTargets = 0, int? rallyingDamage = null, TraumaUse? traumaUse = null, int extraOtherWarcries = 0,
         double hitMore = 1, double spellMore = 1, double ailmentMore = 1, bool forceCritical = false, IncinerateWave? incinerateWave = null,
-        MeleeRepeatTargets? repeatTargets = null, double decayMore = 1)
+        MeleeRepeatTargets? repeatTargets = null, double decayMore = 1, int fistArea = 0)
     {
         var paidVaal = SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null ? null : player.VaalUse;
         var hitPlan = SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality);
@@ -4312,13 +4344,10 @@ public static partial class Game
                 + repeatDelay;
         // A caller's own shape (Shield Charge's path and end, ShieldCharge.cs) replaces the skill's area radius.
         bool isFinalSpellRepeat = spell && repeat > 0 && repeat == SpellRepeats(player, skillId, gem.Effect);
-        var areaStats = skillStats;
         int RepeatAreaStat(uint key) => key == global::Stat.FinalRepeatOfSpellsAreaOfEffectPlusPct
             ? ActorScale.Saturate((long)Stat(key) + PlayerStat(player, key)) : Stat(key);
         int repeatArea = spell ? RepeatSpellAreaIncrease(RepeatAreaStat, repeat, isFinalSpellRepeat) : 0;
-        if (repeatArea != 0)
-            areaStats = new Dictionary<uint, int>(skillStats)
-            { [SkillArea.BaseIncreased] = ActorScale.Saturate((long)skillStats.GetValueOrDefault(SkillArea.BaseIncreased) + repeatArea) };
+        var areaStats = WithIncreasedSkillArea(skillStats, ActorScale.Saturate((long)repeatArea + fistArea));
         int flameSurgeBurningMore = effectId == "FlameSurge" ? Stat(global::Stat.FlameWhipDamagePlusPctFinalVsBurningEnemies) : 0;
         int flameSurgeExistingIgnite = effectId == "FlameSurge" ? Stat(global::Stat.FlameSurgeIgniteDamageAsBurningGroundDamagePct) : 0;
         int flameSurgeNewIgnite = effectId == "FlameSurgeAltX" ? Stat(global::Stat.FlameSurgeBurningGroundOnIgniteDamagePct) : 0;
@@ -4657,12 +4686,12 @@ public static partial class Game
                 var source = CaptureExertedAreaAttack(player, skillId, admittedGem, hand, weapon, offCritical,
                     damageMore, damageMore, "fissure", cryExerted == true, otherWarcries, rallyingDamage, criticalRoll);
                 ScheduleSnakingFissureLocked(player, skillId, gem, source, from, to, now, fissureAction,
-                    sequence, repeat, radiusMore * chargeRadius, criticalRoll, ruthless, cryExerted == true, seismicExerted, rallyingDamage);
+                    sequence, repeat, radiusMore * chargeRadius, criticalRoll, ruthless, cryExerted == true, seismicExerted, rallyingDamage, areaStats);
                 return;
             }
             if (retainedAttack is null && strikeIndex == 0 && Stat(global::Stat.IsPlayerEarthquake) != 0)
                 ScheduleEarthquakeAftershockLocked(player, skillId, gem, admittedGem, centre, sequence, hand, weapon,
-                    offCritical, criticalRoll, now, radiusMore, damageMore, ruthless, cryExerted == true, seismicExerted, rallyingDamage);
+                    offCritical, criticalRoll, now, radiusMore, damageMore, ruthless, cryExerted == true, seismicExerted, rallyingDamage, areaStats);
             if (!spell && strikeIndex == 0 && scheduledSession is null && triggeredCurrent is null)
             {
                 bool cataclysm = Stat(global::Stat.QualityDisplayAlternateTectonicSlamIsGem) != 0;
@@ -4953,7 +4982,7 @@ public static partial class Game
             {
                 fissureEnd = VolcanicFissureSweep.End(player.Layout, from, to, radius);
                 ScheduleFissureEruption(player, ProjectilesFor(player), skillId, gem, from, fissureEnd,
-                    now, epoch, criticalRoll, sequence, repeat, damageMore, cryExerted == true, seismicExerted, radiusMore, rallyingDamage);
+                    now, epoch, criticalRoll, sequence, repeat, damageMore, cryExerted == true, seismicExerted, radiusMore, rallyingDamage, fistArea);
             }
             targets = [.. found.Select(f => (f.Key, f.Value))];
             if (!travellingSweep && targetId == 0 && contactTargets is null && targetFilter is null && ownerContact
@@ -6203,7 +6232,7 @@ public static partial class Game
                 extraKnockbackDistancePct: extraKnockbackDistancePct, removeStunAndKnockback: removeStunAndKnockback,
                 offHandWeapon: offHandWeapon, shieldUse: shieldUse, additionalStrikeTargets: additionalStrikeTargets,
                 lacerate: lacerate, seismicExerted: seismicExerted, ancestralTargets: ancestralTargets, rallyingDamage: rallyingDamage,
-                traumaUse: traumaUse);
+                traumaUse: traumaUse, fistArea: fistArea);
         }
     }
 
