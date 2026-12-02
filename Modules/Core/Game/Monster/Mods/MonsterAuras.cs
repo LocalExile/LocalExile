@@ -76,6 +76,8 @@ public static partial class Game
     sealed class PlayerAuraExposure
     {
         public bool Hindered;
+        public bool Smothered;
+        public readonly object SmotheredHolder = new();
         public bool Temporal;
         public bool TotemSlowed;
         public readonly object HinderHolder = new();
@@ -102,6 +104,9 @@ public static partial class Game
     static readonly IReadOnlyDictionary<uint, int> TotemSlowPlayerStats =
         new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -25 };
 
+    sealed record SmotheredAura(ushort Hash, ushort Buff, int Radius, IReadOnlyDictionary<uint, int> Stats);
+    static SmotheredAura? EmbezzlerAura;
+
     static ushort _auraSpeedHash, _auraDamageHash, _auraAccCritHash, _auraEsHash, _auraHinderHash,
         _auraTemporalHash, _auraHealHash, _auraConsecratedHash, _auraSiphonHash, _auraEsImplicitHash;
 
@@ -119,6 +124,14 @@ public static partial class Game
         _auraConsecratedHash = HashOf("MonsterModConsecratedGround");
         _auraSiphonHash = HashOf("MonsterModManaSiphonAura");
         _auraEsImplicitHash = HashOf("MonsterImplicitAuraEnergyShield1");
+        EmbezzlerAura = null;
+        if (MonsterModRolls.Mods.ById("TormentSpiritEmbezzler") is { Hash: > 0, BuffTemplate: int row } mod
+            && ClientTables.TableOrNull("BuffTemplates")?.Row(row) is { } template
+            && template.IntOrNull("BuffDefinitionsKey") is int buff && template.Int("AuraRadius") is > 0 and var radius)
+        {
+            var stats = mod.Stats.ToDictionary(s => s.Id, s => s.Min);
+            EmbezzlerAura = new(mod.Hash, checked((ushort)buff), radius, stats);
+        }
     }
 
     static MonsterAuraFlags DetectCarrierFlags(SpawnedMonster m)
@@ -159,6 +172,7 @@ public static partial class Game
                 else if (h == _auraHealHash) flags |= MonsterAuraFlags.Recovery;
                 else if (h == _auraConsecratedHash) flags |= MonsterAuraFlags.Consecrated;
                 else if (h == _auraSiphonHash) flags |= MonsterAuraFlags.ManaSiphon;
+                else if (h == EmbezzlerAura?.Hash) flags |= MonsterAuraFlags.Smothered;
             }
         }
 
@@ -386,6 +400,10 @@ public static partial class Game
                     double d2 = dx * dx + dy * dy;
                     if (hinderCaster == 0 && (carrier.Flags & MonsterAuraFlags.Hinder) != 0 && d2 <= HinderAuraRadius * HinderAuraRadius)
                         hinderCaster = carrier.Id;
+                    if (smotheredCaster == 0 && (carrier.Flags & MonsterAuraFlags.Smothered) != 0
+                        && !carrier.Monster.WorldHidden && EmbezzlerAura is { } smothered
+                        && d2 <= (double)smothered.Radius * smothered.Radius)
+                        smotheredCaster = carrier.Id;
                     if (temporalCaster == 0 && (carrier.Flags & MonsterAuraFlags.Temporal) != 0 && d2 <= TemporalBubbleRadius * TemporalBubbleRadius)
                         temporalCaster = carrier.Id;
                     if (slowTotem == 0 && (carrier.Flags & MonsterAuraFlags.TotemSlow) != 0 && d2 <= 50 * 50)
@@ -452,7 +470,13 @@ public static partial class Game
                 exp.TotemSlowed = false;
                 _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.TotemSlowHolder));
             }
-            if (siphonSource is not null && seconds > 0 && !player.Immune)
+            if (smotheredCaster != 0 && !exp.Smothered && EmbezzlerAura is { } smotheredAura)
+            {
+                exp.Smothered = true;
+                _ = AreaFrames.Start(() => HoldPlayerDebuff(player, exp.SmotheredHolder, smotheredAura.Buff,
+                    smotheredCaster, smotheredAura.Stats));
+            }
+            else if (smotheredCaster == 0 && exp.Smothered)
             {
                 StepManaSiphonLocked(player, siphonSource, exp, seconds, now);
             }
@@ -705,6 +729,9 @@ public static partial class Game
         if (exp.Hindered) { exp.Hindered = false; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.HinderHolder)); }
         if (exp.Temporal) { exp.Temporal = false; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.TemporalHolder)); }
         if (exp.TotemSlowed) { exp.TotemSlowed = false; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.TotemSlowHolder)); }
+        if (exp.Smothered) { exp.Smothered = false; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.SmotheredHolder)); }
+        StepTemporalChainsTotem(player, exp, 0, null, 0);
+        exp.SiphonSource = null;
         if (exp.SiphonDps > 0) { exp.SiphonDps = 0; player.Degens[exp] = 0; }
         exp.SiphonManaCarry = 0;
     }
@@ -717,6 +744,8 @@ public static partial class Game
         exp.PrideSources?.Clear();
         exp.PrideArea = null;
         bool releaseHinder = exp.Hindered;
+        bool releaseSmothered = exp.Smothered;
+        exp.Smothered = false;
         bool releaseTemporal = exp.Temporal;
         bool releaseTotemSlow = exp.TotemSlowed;
         bool releaseTemporalChains = exp.TemporalChainsCaster != 0;
@@ -728,6 +757,7 @@ public static partial class Game
         if (exp.SiphonDps > 0) { exp.SiphonDps = 0; player.Degens[exp] = 0; }
         exp.SiphonManaCarry = 0;
         if (releaseHinder) await ReleasePlayerDebuff(player, exp.HinderHolder);
+        if (releaseSmothered) await ReleasePlayerDebuff(player, exp.SmotheredHolder);
         if (releaseTemporal) await ReleasePlayerDebuff(player, exp.TemporalHolder);
         if (releaseTotemSlow) await ReleasePlayerDebuff(player, exp.TotemSlowHolder);
         if (releaseTemporalChains) await ReleasePlayerDebuff(player, exp.TemporalChainsHolder);

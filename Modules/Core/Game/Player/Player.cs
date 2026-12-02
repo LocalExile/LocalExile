@@ -364,6 +364,7 @@ public static partial class Game
         ClearGluttonyOnDeath(player);
         ClearSteelBuffsOnDeath(player);
         ClearSmokeMineSpeed(player);
+        ClearUnholyMight(player);
         ClearResonance(player);
         bool bladeEnded = false;
         if (CurrentEnergyBlade(player) is not null)
@@ -632,17 +633,8 @@ public static partial class Game
             }
             else
             {
-                lifeBasis = (int)Math.Min(cost, int.MaxValue);
-                if (player.PetrifiedBlood.Active && Read(ItemChargeCosts.ManaEfficiency) != 0
-                    && (own.TryGetValue(Stat.ManaCost, out int unsplitBase) || Own(Stat.BaseManaCostPct) > 0))
-                {
-                    if (Own(Stat.ManaweaveCostEqualsPctUnreservedMana) > 0 || Own(Stat.FrostmageCostEqualsPctReservedMana) > 0
-                        || Own(Stat.BaseManaCostPct) > 0)
-                        unsplitBase = Read(Stat.BaseManaCost);
-                    lifeBasis = ManaRecoveryRules.Cost(unsplitBase, Read, channelled,
-                        ScopedManaCostMore(player, SkillCostMore(player, own), skills.HasType(effect, "Lightning"), Read),
-                        applyManaEfficiency: false, focusedPercent);
-                }
+                lifeBasis = Own(Stat.NoManaCost) != 0 ? 0
+                    : playerStats.GetValueOrDefault(Stat.BaseManaCost, Own(Stat.ManaCost));
             }
             petrifiedLife = Read(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0 ? 0 : PetrifiedBlood.LifeCost(player, lifeBasis);
         }
@@ -1495,7 +1487,9 @@ public static partial class Game
                             double periodicBeforeRecovery = player.PlayerMaxLife * (double)periodic / 6000
                                 * Math.Max(0, 1 + RecoveryStat(Stat.LifeRegenerationRatePlusPct) / 100.0) * lifeRegenFactor;
                             periodicLifePerSecond = periodicBeforeRecovery
-                                * Math.Max(0, 1 + RecoveryStat(Stat.LifeRecoveryRatePlusPct) / 100.0) * PanelStats.MapRecoveryMultiplier(RecoveryStat);
+                                * Math.Max(0, 1 + RecoveryStat(Stat.LifeRecoveryRatePlusPct) / 100.0)
+                                * PanelStats.MapRecoveryMultiplier(RecoveryStat)
+                                * PanelStats.FinalRecoverySpeedMultiplier(RecoveryStat, Stat.LifeRecoverySpeedPlusPctFinalFromMap);
                             if (esAllowed)
                             {
                                 int sharePct = RecoveryStat(Stat.XPctLifeRegenerationAppliesToEnergyShield);
@@ -1503,7 +1497,9 @@ public static partial class Game
                                     ? player.Pools.EnergyShield * (periodic * Math.Min(sharePct, 100) / 100.0) / 6000 * EnergyShield.RegenerationMultiplier(RecoveryStat)
                                     : 0;
                                 double piousRate = PanelStats.PiousPathActive(RecoveryStat)
-                                    ? periodicBeforeRecovery * Math.Max(0, 1 + RecoveryStat(Stat.EnergyShieldRecoveryRatePlusPct) / 100.0) * PanelStats.MapRecoveryMultiplier(RecoveryStat)
+                                    ? periodicBeforeRecovery * Math.Max(0, 1 + RecoveryStat(Stat.EnergyShieldRecoveryRatePlusPct) / 100.0)
+                                        * PanelStats.MapRecoveryMultiplier(RecoveryStat)
+                                        * PanelStats.FinalRecoverySpeedMultiplier(RecoveryStat, Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap)
                                     : 0;
                                 periodicEsPerSecond = shareRate + piousRate;
                             }
@@ -1675,7 +1671,9 @@ public static partial class Game
                     double fortificationLife = FortificationOf(player).TakeRecovery(AreaTime(player));
                     if (convertLifeRegen) player.EnergyShield.Gain(fortificationLife, esCeiling);
                     double wardBreakLife = player.WardBreak.TakeRecovery(now) * (noRegeneration ? 0 : mapRecovery);
-                    if (convertLifeRegen) player.EnergyShield.Gain(wardBreakLife, esCeiling);
+                    double wardBreakPoolFactor = PanelStats.FinalRecoverySpeedMultiplier(RecoveryStat,
+                        convertLifeRegen ? Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap : Stat.LifeRecoverySpeedPlusPctFinalFromMap);
+                    if (convertLifeRegen) player.EnergyShield.Gain(wardBreakLife * wardBreakPoolFactor, esCeiling);
                     double unhingedHitLife = player.Unhinged.HitRecovery.Take(now) + player.HitRegenRecovery.Take(now);
                     if (noRegeneration) unhingedHitLife = 0;
                     double preventedLife = PreventedDamageOf(player).Take(recoveryFrom, now, preventedPerSecond);
@@ -1683,8 +1681,11 @@ public static partial class Game
                     if (convertLifeRegen) player.EnergyShield.Gain(unhingedHitLife, esCeiling);
                     if (piousEsActive)
                         player.EnergyShield.Gain((fortificationLife + preventedLife + unhingedHitLife) * piousScaledFactor
-                            + wardBreakLife * piousWardBreakFactor, esCeiling);
-                    double recoupLife = player.LifeRecoup.Take(now) * mapRecovery;
+                            + wardBreakLife * piousWardBreakFactor
+                                * PanelStats.FinalRecoverySpeedMultiplier(RecoveryStat, Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap), esCeiling);
+                    wardBreakLife *= wardBreakPoolFactor;
+                    double recoupLife = player.LifeRecoup.Take(now) * mapRecovery
+                        * PanelStats.FinalRecoverySpeedMultiplier(RecoveryStat, Stat.LifeRecoverySpeedPlusPctFinalFromMap);
                     AdvanceShieldRecoupLocked(player, now, RecoveryStat, mapRecovery, esCeiling);
                     // Flask recovery alone may pass Low Life under Petrified Blood. Every other source, leech included,
                     // stops at the boundary; leech instances stay alive, but their recovery above Low Life is ignored.
@@ -1711,7 +1712,7 @@ public static partial class Game
                     double baseManaDelta = mana + manaPerSecond * seconds + leeched.Mana
                         - BladefallManaSpent(player, seconds, waivedManaSeconds) - tinctureManaDrain;
                     var (agnosticSacrifice, agnosticLife) = AgnosticStep(lifeBefore, player.PlayerMaxLife, lifeCap,
-                        manaBefore, player.Pools.Mana, seconds, recoveryStats, Math.Max(0, baseManaDelta));
+                        manaBefore, player.Pools.Mana, seconds, recoveryStats, availableManaRecovery);
                     if (agnosticLife > 0) { nonFlaskLife += agnosticLife; lifeUnpredicted = true; }
                     uint afterNonFlask = PetrifiedBlood.RecoverLife(player, lifeBefore, nonFlaskLife, ref lifeCarry, minimum: 1, ceilingPct: recoveryCeilingPct);
                     uint afterBurn = (uint)Math.Max(1, (long)afterNonFlask - lifeBurn);
@@ -1954,6 +1955,7 @@ public static partial class Game
         dps = dps * Math.Max(0, 100 + dotMultiplier) / 100;
         int deliriumMore = playerStats.GetValueOrDefault(Stat.DeliriumAuraDamageOverTimePlusPctFinal);
         return dps * Math.Max(0, 1 + deliriumMore / 100d) * ChargeDamageMore(playerStats)
+            * SummonedTotemDamageMore(playerStats.GetValueOrDefault)
             * DamageStats.ElementalMore(playerStats.GetValueOrDefault(Stat.CombinedElementalDamagePlusPctFinal))
             * DamageStats.SkillDotMore(DamageType.Fire,
                 key => ActorScale.Saturate((long)playerStats.GetValueOrDefault(key) + Own(key)));
@@ -1964,6 +1966,7 @@ public static partial class Game
     static void StartRighteousFireBurn(Player player, RighteousFireState rf) => StartDamageAura(player, new DamageAura
     {
         Name = "Righteous Fire",
+        AppliesBurning = true,
         Radius = () => rf.Radius,
         BuffRow = RighteousFireAuraBuffRow,
         Skill = rf.Skill,
@@ -2536,4 +2539,9 @@ public static partial class Game
         if (player.PeerTemplate is { WashedUp: true })
             CharacterSaves.ChangeTutorial(CharacterName(player), tutorial => tutorial with { WakeUpShown = true });
     }
+    static double SummonedTotemDamageMore(Func<uint, int> get) =>
+        get(Stat.HierophantPassiveDamagePlusPctFinalPerTotem) is var perTotem and not 0
+            ? Math.Max(0, 1 + (double)perTotem * get(Stat.NumberOfActiveTotems) / 100d)
+            : 1;
+
 }

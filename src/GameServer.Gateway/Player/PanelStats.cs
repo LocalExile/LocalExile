@@ -593,6 +593,9 @@ public static class PanelStats
     public static double MapRecoveryMultiplier(Func<uint, int> get) =>
         Math.Max(0, 1 + get(Stat.MapPlayerLifeAndEsRecoverySpeedPlusPctFinal) / 100.0);
 
+    public static double FinalRecoverySpeedMultiplier(Func<uint, int> get, uint stat) =>
+        Math.Max(0, 1 + get(stat) / 100.0);
+
     /// <summary>Whether Life regeneration is disabled by <c>no_life_regeneration</c>, <c>cannot_recover_life</c>, or the
     /// map's no-regeneration modifier. Vaal Pact blocks committing non-leech recovery to Life, not the stats themselves.</summary>
     public static bool LifeRegenerationBlocked(Func<uint, int> get) =>
@@ -604,7 +607,8 @@ public static class PanelStats
     public static double LifeRegenerationMultiplier(Func<uint, int> get) =>
         LifeRegenerationBlocked(get) ? 0 :
         Math.Max(0, 1 + get(Stat.LifeRegenerationRatePlusPct) / 100.0)
-        * Math.Max(0, 1 + get(Stat.LifeRecoveryRatePlusPct) / 100.0) * MapRecoveryMultiplier(get);
+        * Math.Max(0, 1 + get(Stat.LifeRecoveryRatePlusPct) / 100.0) * MapRecoveryMultiplier(get)
+        * FinalRecoverySpeedMultiplier(get, Stat.LifeRecoverySpeedPlusPctFinalFromMap);
 
     /// <summary>Flat plus percentage Life regeneration, scaled by regeneration and recovery increases.
     /// PoB 3.29.x CalcDefence's regeneration calculation; conditional/conversion operators remain separate.
@@ -663,9 +667,10 @@ public static class PanelStats
                 es += (flatLife * share + maxEnergyShield * (pctLife * share) / 100.0) * EnergyShield.RegenerationMultiplier(get);
             }
             if (PiousPathActive(get))
-                es += lifeBeforeRecovery * Math.Max(0, 1 + get(Stat.EnergyShieldRecoveryRatePlusPct) / 100.0) * MapRecoveryMultiplier(get);
+                es += lifeBeforeRecovery * Math.Max(0, 1 + get(Stat.EnergyShieldRecoveryRatePlusPct) / 100.0)
+                    * MapRecoveryMultiplier(get) * FinalRecoverySpeedMultiplier(get, Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap);
         }
-        return (life, es);
+        return (life * FinalRecoverySpeedMultiplier(get, Stat.LifeRecoverySpeedPlusPctFinalFromMap), es);
     }
 
     /// <summary>
@@ -680,5 +685,6 @@ public static class PanelStats
         (maxMana * (BaseManaRegenPctPerMinute + (double)get(Stat.ManaRegenerationRatePerMinutePct)) / 100.0
             + get(Stat.BaseManaRegenerationRatePerMinute))
         * Math.Max(0, 1 + get(Stat.ManaRegenerationRatePlusPct) / 100.0)
-        * Math.Max(0, 1 + get(Stat.ManaRecoveryRatePlusPct) / 100.0);
+        * Math.Max(0, 1 + get(Stat.ManaRecoveryRatePlusPct) / 100.0)
+        * FinalRecoverySpeedMultiplier(get, Stat.ManaRecoverySpeedPlusPctFinalFromMap);
 }

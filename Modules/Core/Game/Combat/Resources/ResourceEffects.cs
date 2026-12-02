@@ -282,7 +282,14 @@ public static partial class Game
             player.EnergyShield.Empty(); ClearWardBreakOnDeath(player); return false;
         }
         var state = ResourceEffectsOf(player);
-        double recoup = ResourceEffectsCurrent(player, state) ? state.Mana.Take(now) : 0;
+        double recoup = ResourceEffectsCurrent(player, state) ? state.Mana.Take(now)
+            * PanelStats.FinalRecoverySpeedMultiplier(stats.GetValueOrDefault, Stat.ManaRecoverySpeedPlusPctFinalFromMap) : 0;
+        if (manaIntegratedBySource ? SiphonBlocksManaRecovery(player) : ManaRecoveryBlocked(player, now))
+        {
+            recoup = 0;
+            earnedMana = Math.Min(earnedMana, 0);
+            manaCarry = Math.Min(manaCarry, 0);
+        }
         // Advance from live PlayerMana so Chaos DoT Mana-before-Life drain applied above is preserved.
         player.PlayerMana = RecoveryPool.Advance(player.PlayerMana, manaCap, earnedMana + recoup - manaSpent, ref manaCarry);
         if (player.PlayerMana >= manaCap && ResourceEffectsCurrent(player, state)) state.Mana.DiscardRecoveryFraction();
