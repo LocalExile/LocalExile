@@ -74,9 +74,7 @@ public static class SanctumCombat
         // The hit's Resolve cost is its skill's base_sanctum_damage (the caller reads it off the monster's skill).
         double baseResolveDamage = sanctumDamage;
 
-        // Monster damage and "Monsters impact X% Resolve" modifiers.
-        if (run.HasEffect("AfflictionMonsterDamage")) baseResolveDamage *= 1.50;
-        if (run.HasEffect("BoonMonsterDamage")) baseResolveDamage *= 0.60;
+        // Only modifiers to a monster's Resolve impact scale this channel.
         if (run.HasEffect("AfflictionMonsterSanctumDamage")) baseResolveDamage *= 1.25;
         if (run.HasEffect("BoonMonsterReducedSanctumDamage")) baseResolveDamage *= 0.75;
         baseResolveDamage *= ResolveLostMultiplier(run);

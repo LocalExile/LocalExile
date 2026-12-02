@@ -1093,6 +1093,8 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         // The effect's StatValues[index] (its Stats in the same order), or the fallback when the row has no such value.
         static int Value(string id, int fallback, int index = 0) =>
             SanctumTables.EffectsById.TryGetValue(id, out var e) && e.StatValues.Length > index ? e.StatValues[index] : fallback;
+        if (run.HasEffect("AfflictionMonsterDamage")) stats[Stat.MonsterDamagePlusPctFinalFromDeadlyAtlas] = Value("AfflictionMonsterDamage", 50);
+        if (run.HasEffect("BoonMonsterDamage")) stats[Stat.MonsterDamagePlusPctFinalFromVitalAtlas] = Value("BoonMonsterDamage", -40);
         if (run.HasEffect("AfflictionMonsterSpeed"))
         {
             int speed = Value("AfflictionMonsterSpeed", 30);
@@ -1361,6 +1363,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         if (!SanctumTables.IsSanctumCombatArea(player.Layout.Hash)) return Task.CompletedTask;
         // Before the run check: a failed run is no longer Active.
         if (_defeated.TryGetValue(player, out var defeat)) return ShowRunFailedPanel(player, defeat);
+        if (!player.LeavingArea && IsDefeated(player)) return RestoreFailedPanel(player);
         if (SessionOf(player) is { } traps) Traps.Tick(player, AreaTime(player), traps.Cleared || traps.Failed);
         var run = LoadRun(player);
         if (run is null || !run.Active) return Task.CompletedTask;
@@ -1416,26 +1419,20 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     /// <summary>MeleeAtAnimationSpeedSanctum's base_sanctum_damage (the Sanctum monsters' ordinary attack).</summary>
     const int DefaultHitSanctumDamage = 15;
 
-    /// <summary>A monster's hit in a Sanctum room (GameEvents.HitReceived): it costs Resolve, never life (the player cannot be
-    /// damaged there: <see cref="ProtectedFromLife"/>). A blocked hit costs nothing. Beyond runs on life, as on retail.</summary>
+    /// <summary>A contact with a guard charges the skill's Resolve cost independently of ordinary damage and block.
+    /// If the hit killed the character, the game's death handler ends the run.</summary>
     public void OnHitReceived(Player player, SpawnedMonster m, MonsterAttack attack, bool blocked)
     {
-        if (blocked || !SanctumTables.IsSanctumFloorArea(player.Layout.Hash)) return;
+        if (!SanctumTables.IsSanctumFloorArea(player.Layout.Hash) || player.PlayerLife == 0) return;
         if (RunOwner(player) is not { } owner || LoadRun(owner) is not { Active: true, IsInBeyond: false } run) return;
         double at = AreaTime(player);
         int aureusBefore = run.Aureus;
         double damage = MemberResolveDamage(player, owner, HitSanctumDamage(player, m, attack));
         bool failed = SanctumCombat.ApplyEnemyHitResolveDamage(player, run, damage, at, Random.Shared);
-        if (!failed && m.ObjectId != 0) Observe(InflictOnHit(player, run, m.ObjectId, at), "InflictOnHit");
+        if (!blocked && !failed && m.ObjectId != 0) Observe(InflictOnHit(player, run, m.ObjectId, at), "InflictOnHit");
         SaveRun(owner, run);
         Observe(SyncAfterHit(owner, run, failed, run.Aureus != aureusBefore), "SyncAfterHit");
     }
-
-    /// <summary>Resolve, not life, in a Sanctum room (retail): nobody in one can be damaged, so no monster, ailment or
-    /// ground kills a character there (Hardcore included). It is the area alone, never module state: a failed run, a
-    /// guest, a reconnect or a module reload (which drops every table here) leaves it in place. Beyond (not a floor area)
-    /// and the Foyer/airlocks are ordinary.</summary>
-    public static bool ProtectedFromLife(Player player) => SanctumTables.IsSanctumFloorArea(player.Layout.Hash);
 
     const string GargoyleVariety = "Metadata/Monsters/LeagueSanctum/Fodder/GargoyleMedium";
     const string VolatileVariety = "Metadata/Monsters/LeagueSanctum/Hazards/SanctumVolatile";
@@ -1550,6 +1547,24 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
 
     async Task SyncAfterHit(Player player, SanctumRun run, bool failed, bool aureusChanged = false)
     {
+        if (failed)
+        {
+            if (SessionOf(player) is { } session) session.Failed = true;
+            // Put everyone still alive into the failed state before waiting on any connection.
+            var eligible = new List<(Player Player, Defeat State)>();
+            foreach (var member in player.Instance.PlayersExcept(player.Id).Prepend(player))
+            {
+                if (member.PlayerLife == 0 || member.Closed || member.LeavingArea) continue;
+                var state = new Defeat();
+                if (!_defeated.TryAdd(member, state)) continue;
+                member.Area.Buffs.Set(member.Id, new Buff(FailureBuff, member.Id));
+                InvalidatePlayerStatSources(member);
+                eligible.Add((member, state));
+            }
+            await Task.WhenAll(eligible.Select(m => SendFailedRun(m.Player, m.State, run,
+                aureusChanged && ReferenceEquals(player, m.Player))).Append(FlushEffectChanges(player, run)));
+            return;
+        }
         await FlushEffectChanges(player, run);
         if (SanctumTables.SanctumRulesRow is { } row)
         {
@@ -1558,9 +1573,20 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
                 Observe(SanctumWire.SendResolve(guest, row, run.Resolve, run.MaxResolve, run.Inspiration), "guest Resolve HUD");
             if (aureusChanged) await SanctumWire.SendAureus(player, row, run.Aureus, run.RoomAureus);
         }
+    }
 
-        if (failed)
-            await FailRun(player, run, "Your Resolve has been depleted! Your Forbidden Sanctum run has ended.");
+    static async Task SendFailedRun(Player player, Defeat state, SanctumRun run, bool aureusChanged)
+    {
+        if (SanctumTables.SanctumRulesRow is { } row)
+        {
+            await SanctumWire.SendResolve(player, row, run.Resolve, run.MaxResolve, run.Inspiration);
+            if (aureusChanged) await SanctumWire.SendAureus(player, row, run.Aureus, run.RoomAureus);
+        }
+        await SanctumWire.SendDefeat(player);
+        await SanctumWire.SendRunEndedSummary(player, run);
+        await SendWorldRecord(player, player.Id, InstanceEntities.StatsUpdate(player.Id, [(Stat.IsDead, 1)]),
+            "client is_dead 1 (Sanctum Run Failed; life untouched)");
+        state.ReadyAt = AreaTime(player);
     }
 
     /// <summary>Dying in Sanctum (including Beyond against Lycia) fails the Sanctum run.</summary>
@@ -1580,44 +1606,12 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         await SanctumWire.SendDefeat(player);
     }
 
-    async Task FailRun(Player player, SanctumRun run, string reason)
+    sealed class Defeat
     {
-        if (SessionOf(player) is { } session)
-        {
-            if (session.Failed) return;
-            session.Failed = true;
-        }
-        run.Resolve = 0;
-        run.Failed = true;
-        run.Active = false;
-        SaveRun(player, run);
-
-        if (SanctumTables.SanctumRulesRow is { } row)
-            await SanctumWire.SendResolve(player, row, 0, run.MaxResolve, 0);
-        // Mode 10 marks the client's Sanctum run failed (handler 0x14175a360: +0x2eb = 1, +0x2e0 = 12) ...
-        await SanctumWire.SendDefeat(player);
-
-        // ... which ends the run, not the character: the HUD's "Sanctum Run Failed" panel (the death screen's Sanctum form,
-        // taken while its Sanctum field is set) opens with no life change and no death played. Its buttons (C->S 0x54) are
-        // taken here (LeaveDefeated), not by the Gateway's resurrect, so nothing records a death and a Hardcore character
-        // keeps its league. The player cannot be damaged meanwhile (base_cannot_be_damaged, ProtectedFromLife).
-        if (!player.Closed && !player.LeavingArea && _defeated.TryAdd(player, new Defeat(AreaTime(player))))
-        {
-            await SanctumWire.SendRunEndedSummary(player, run);
-            await RefreshPlayerStats(player);
-            // Resolve, not life: no life change, no dying (no life 0, no dead alive-state: those play the death). Only the
-            // is_dead row, which the HUD's death panel needs, to this client only (the server's stats stay as they are, so
-            // nothing records a death). The panel goes out on a later tick (ShowRunFailedPanel), once that row is out.
-            await SendWorldRecord(player, player.Id, InstanceEntities.StatsUpdate(player.Id, [(Stat.IsDead, 1)]),
-                "client is_dead 1 (Sanctum Run Failed; life untouched)");
-        }
-    }
-
-    /// <summary>A player whose Resolve ran out in this area: when it did and whether the Run Failed panel is up.</summary>
-    sealed class Defeat(double at)
-    {
-        public double At { get; } = at;
+        // The panel follows the frame that delivers the client-only is_dead row.
+        public double ReadyAt = double.PositiveInfinity;
         public bool PanelShown;
+        public bool Leaving;
     }
 
     readonly System.Collections.Concurrent.ConcurrentDictionary<Player, Defeat> _defeated = new();
@@ -1627,13 +1621,23 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     /// Hardcore "Exit" (bit 0): this is not a death.</summary>
     const byte RunFailedPanelFlags = 0x0C;
 
-    /// <summary>A player whose Resolve ran out here: they cannot be damaged (no Hardcore death from it).</summary>
-    public bool IsDefeated(Player player) => _defeated.ContainsKey(player);
+    // BuffDefinitions[2119] sanctum_failure. The area retains it across a module reload and a refused transfer.
+    const ushort FailureBuff = 2119;
+    public bool IsDefeated(Player player) => player.Area.Buffs.Has(player.Id, FailureBuff, player.Id);
+
+    async Task RestoreFailedPanel(Player player)
+    {
+        var state = new Defeat();
+        if (!_defeated.TryAdd(player, state)) return;
+        await SendWorldRecord(player, player.Id, InstanceEntities.StatsUpdate(player.Id, [(Stat.IsDead, 1)]),
+            "restore the Sanctum Run Failed panel");
+        state.ReadyAt = AreaTime(player);
+    }
 
     Task ShowRunFailedPanel(Player player, Defeat defeat)
     {
         // The tick after the defeat: its is_dead row went out at that frame's end, so the panel comes after it.
-        if (defeat.PanelShown || player.Closed || player.LeavingArea || AreaTime(player) <= defeat.At) return Task.CompletedTask;
+        if (defeat.PanelShown || player.Closed || player.LeavingArea || AreaTime(player) <= defeat.ReadyAt) return Task.CompletedTask;
         defeat.PanelShown = true;
         return ShowPanel(player);
     }
@@ -1648,14 +1652,22 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     /// for their last town ("in town") or the Foyer ("at checkpoint"). False when the player is not defeated here.</summary>
     public async Task<bool> LeaveDefeated(Player player, bool inTown)
     {
-        if (!_defeated.TryRemove(player, out _)) return false;
+        if (!IsDefeated(player)) return false;
+        var defeat = _defeated.GetOrAdd(player, static _ => new Defeat());
+        if (defeat.Leaving || player.LeavingArea) return true;
+        defeat.Leaving = true;
         await Send(player, InstanceProtocol.DeathScreen(0x02), "0x0055 hide the Sanctum Run Failed panel");
         await SendWorldRecord(player, player.Id, InstanceEntities.StatsUpdate(player.Id, [(Stat.IsDead, 0)]), "client is_dead 0 (Sanctum)");
         ushort town = player.Character.LastTown;
-        if (inTown && town != 0 && town != player.Layout.Hash)
-            await ChangeArea(player, new PendingTransfer(town, 0, false, AtSpawn: true), "Sanctum Run Failed: to town");
-        else
-            await ReturnToFoyer(player, "Sanctum Run Failed: to the Foyer");
+        ushort destination = inTown && town != 0 && town != player.Layout.Hash ? town : SanctumTables.FoyerAreaHash;
+        await ChangeArea(player, new PendingTransfer(destination, 0, false, AtSpawn: true)
+        {
+            Done = result =>
+            {
+                _defeated.TryRemove(player, out _);
+                if (result.Ok) player.Area.Buffs.Clear(player.Id, FailureBuff, player.Id);
+            },
+        }, "leave the failed Sanctum");
         return true;
     }
 

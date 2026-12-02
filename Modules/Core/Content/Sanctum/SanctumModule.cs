@@ -22,6 +22,10 @@ public sealed class SanctumModule : IModule
     SanctumHub _hub = default!;
     SanctumAirlock _airlock = default!;
 
+    // GrantedFlags of BuffDefinitions[2119], sanctum_failure.
+    static readonly uint[] FailureFlags = [Stat.BaseCannotBeDamaged, Stat.IsHiddenMonster, Stat.MinionsTakeNoActions,
+        Stat.InGracePeriod, Stat.BaseDealNoDamage, Stat.MinionsDealNoDamage, Stat.MinionsCannotBeDamaged];
+
     public static void LoadData() => SanctumTables.LoadGameData();
 
     public void Load(IModuleContext module)
@@ -103,8 +107,9 @@ public sealed class SanctumModule : IModule
         {
             // Hot path (every stat build): the run is read only inside the Sanctum.
             if (!SanctumTables.IsSanctumCombatArea(player.Layout.Hash)) return sources;
-            // In a Sanctum room hits cost Resolve, not life (and a defeated player leaves untouched): no death there.
-            if (SanctumEncounter.ProtectedFromLife(player)) sources[Stat.BaseCannotBeDamaged] = 1;
+            // Keep a living player safe while the Run Failed panel waits for a destination.
+            if (_encounter.IsDefeated(player))
+                foreach (uint flag in FailureFlags) sources[flag] = 1;
             var run = _encounter.LoadRun(player);
             foreach (var (key, val) in SanctumCombat.PlayerStatContributions(player, run))
                 sources[key] = sources.GetValueOrDefault(key) + val;
