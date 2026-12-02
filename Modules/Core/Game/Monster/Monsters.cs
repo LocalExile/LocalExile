@@ -3673,14 +3673,20 @@ public static partial class Game
             || player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Ignite, AreaTime(player)) > 0
             || player.RighteousFire is { } burn && RighteousFireOwnerCurrentLocked(player, burn)))
             baseDamage = baseDamage.Scale(Math.Max(0, 1 + a.DamageMoreVsBurning / 100d));
-        if (attackHit && !a.Ranged && !projectile
-            && MonsterSkills.ConsumePhaseRunMeleeLocked(player, id, m, now) is > 0 and var physicalMore)
+        var map = MapModsOf(player);
+        int phaseRunMore = attackHit && !a.Ranged && !projectile && baseDamage[DamageType.Physical].Max > 0
+            ? MonsterSkills.PhaseRunMeleeBonus(m, now) : 0;
+        // Phase Run empowers the first melee hit that gets through block.
+        bool? phaseRunBlocked = phaseRunMore > 0 ? RollBlock() : null;
+        if (phaseRunBlocked == false)
+        {
             baseDamage = baseDamage.Select((type, range) => type == DamageType.Physical
-                ? range.Scale(1 + physicalMore / 100d) : range);
+                ? range.Scale(1 + phaseRunMore / 100d) : range);
+            MonsterSkills.ConsumePhaseRunMeleeLocked(player, id, m, now);
+        }
         var hitDamage = baseDamage;
         if (KingInMists.IsBoss(m.Variety) && player.KingPortentStacks > 0 && now < player.KingPortentUntil)
             hitDamage = hitDamage.Scale(1 + 0.1 * player.KingPortentStacks);
-        var map = MapModsOf(player);
         var suppression = spellHit && !a.CannotBeBlockedDodgedOrSuppressed && (map?.Get(Stat.MapPlayerCannotSuppressSpellDamage) ?? 0) == 0
             ? Suppression(player) : default;
         bool RollSuppression() => spellHit && suppression.Chance > 0
@@ -3748,20 +3754,24 @@ public static partial class Game
             new DamageModel.ResistanceValue(Resistance(player, type), MaxResistance(player, type),
                 Penetration: Math.Max(0, MonsterPenetration(m.Effects, type))), player.IncomingHitRandom);
         var immune = PlayerImmunities(player, stats);
-        // This remains the original next RNG draw when the feature is absent. Blocking never
-        // consumes an armour draw; one lazy decision is shared by the whole rolled packet.
-        int blockChance = a.Spell ? player.Pools.SpellBlockChance : player.Pools.BlockChance;
-        if (projectile)
-            blockChance = stats.GetValueOrDefault(a.Spell ? Stat.SpellProjectileBlockPct : Stat.ProjectileAttackBlockPct, blockChance);
-        if (attackHit && StatOf(Stat.BlockChancePctVsCursedEnemies) is not 0 and var cursedBlock && m.Curses.HasActive(now))
-            blockChance = (int)Math.Clamp((long)blockChance + cursedBlock, 0, Math.Max(0, player.Pools.BlockChanceMax));
-        if (StatOf(Stat.NeverBlock) != 0 || StatOf(a.Spell ? Stat.CannotBlockSpells : Stat.CannotBlockAttacks) != 0
-            || map is not null && (map.Get(Stat.MapPlayerCannotBlock) != 0
-            || map.Get(a.Spell ? Stat.MapPlayerCannotBlockSpells : Stat.MapPlayerCannotBlockAttacks) != 0))
-            blockChance = 0;
-        bool blocked = !a.Secondary && !a.CannotBeBlockedDodgedOrSuppressed && DamageModel.Blocks(blockChance,
-            player.IncomingHitRandom.NextDouble() * 100, a.Spell ? player.Pools.SpellBlockLucky : player.Pools.AttackBlockLucky,
-            a.Spell ? player.Pools.SpellBlockUnlucky : player.Pools.AttackBlockUnlucky);
+        // Uncharged attacks keep the ordinary block draw position.
+        bool blocked = phaseRunBlocked ?? RollBlock();
+        bool RollBlock()
+        {
+            if (a.Secondary || a.CannotBeBlockedDodgedOrSuppressed) return false;
+            int blockChance = a.Spell ? player.Pools.SpellBlockChance : player.Pools.BlockChance;
+            if (projectile)
+                blockChance = stats.GetValueOrDefault(a.Spell ? Stat.SpellProjectileBlockPct : Stat.ProjectileAttackBlockPct, blockChance);
+            if (attackHit && StatOf(Stat.BlockChancePctVsCursedEnemies) is not 0 and var cursedBlock && m.Curses.HasActive(now))
+                blockChance = (int)Math.Clamp((long)blockChance + cursedBlock, 0, Math.Max(0, player.Pools.BlockChanceMax));
+            if (StatOf(Stat.NeverBlock) != 0 || StatOf(a.Spell ? Stat.CannotBlockSpells : Stat.CannotBlockAttacks) != 0
+                || map is not null && (map.Get(Stat.MapPlayerCannotBlock) != 0
+                || map.Get(a.Spell ? Stat.MapPlayerCannotBlockSpells : Stat.MapPlayerCannotBlockAttacks) != 0))
+                blockChance = 0;
+            return DamageModel.Blocks(blockChance, player.IncomingHitRandom.NextDouble() * 100,
+                a.Spell ? player.Pools.SpellBlockLucky : player.Pools.AttackBlockLucky,
+                a.Spell ? player.Pools.SpellBlockUnlucky : player.Pools.AttackBlockUnlucky);
+        }
         int overwhelmChance = m.Effects[Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance];
         bool ignorePhysicalReduction = overwhelmChance > 0 && mitigated[DamageType.Physical].Min > 0
             && GameServer.Core.World.RandomRolls.Chance(overwhelmChance, 100, player.IncomingHitRandom);

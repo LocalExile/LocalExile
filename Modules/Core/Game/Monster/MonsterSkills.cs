@@ -1062,19 +1062,32 @@ public static partial class MonsterSkills
             ? PlaceHostileGround(player, owner, ice, ArcticTrailStats, at, ArcticTrailRadius, seconds)
             : Task.CompletedTask;
 
-    internal static int ConsumePhaseRunMeleeLocked(Player player, uint id, SpawnedMonster monster, double now)
+    const uint PhaseRunMeleeStat = Stat.PhaseRunMeleePhysicalDamagePlusPctFinal;
+
+    static int PhaseRunMeleeSource(SpawnedMonster monster, double now, out Buffs? buffs)
     {
-        const uint key = Stat.PhaseRunMeleePhysicalDamagePlusPctFinal;
-        if (monster.BuffStats?.GetValueOrDefault(key) is not (> 0) || !MonsterBuffs.TryGetValue(monster, out var buffs))
-            return 0;
-        int source = buffs.Active.FindLastIndex(b => now < b.Until && b.Stats.GetValueOrDefault(key) > 0);
-        if (source < 0) return 0;
+        buffs = null;
+        return monster.BuffStats?.GetValueOrDefault(PhaseRunMeleeStat) is > 0
+            && MonsterBuffs.TryGetValue(monster, out buffs)
+            ? buffs.Active.FindLastIndex(b => now < b.Until && b.Stats.GetValueOrDefault(PhaseRunMeleeStat) > 0)
+            : -1;
+    }
+
+    internal static int PhaseRunMeleeBonus(SpawnedMonster monster, double now)
+    {
+        int source = PhaseRunMeleeSource(monster, now, out var buffs);
+        return source < 0 ? 0 : buffs!.Active[source].Stats[PhaseRunMeleeStat];
+    }
+
+    internal static void ConsumePhaseRunMeleeLocked(Player player, uint id, SpawnedMonster monster, double now)
+    {
+        int source = PhaseRunMeleeSource(monster, now, out var buffs);
+        if (source < 0 || buffs is null) return;
         var phase = buffs.Active[source];
         buffs.Active.RemoveAt(source);
         monster.BuffStats = Sum(buffs.Active.Select(b => b.Stats));
         if (BuffRows.GetValueOrDefault("phase_run") is > 0 and var row)
             player.Area.Buffs.Clear(id, row, id, tag: phase.Buff);
-        return phase.Stats[key];
     }
 
     internal static IReadOnlyDictionary<uint, int>? ActiveSkillBuff(SpawnedMonster monster, int effect, double now)
