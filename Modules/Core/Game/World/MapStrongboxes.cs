@@ -953,10 +953,8 @@ public static partial class MapStrongboxes
         var contents = StrongboxLoot.Roll(player, type,
             id => StrongboxMods.Stat(catalog, type, mods, id) + StrongboxMods.RarityStat(catalog, box.Rarity, id),
             AreaLevel(player), AreaMods(player), AreaRng(player), box.Corrupted);
-        // The party bonus, as on a kill (Game.PartyCurrency, the client's own constants); poewiki (Strongbox): Diviner's
-        // and Cartographer's Strongboxes "do not drop extra items for additional party members".
-        if (type.Kind is not (StrongboxCatalog.Contents.Card or StrongboxCatalog.Contents.Map) && box.Unique != StrongboxCatalog.AtziriVessel)
-            contents.AddRange(PartyCurrency(player, contents, AreaRng(player)));
+        // StrongboxLoot.Roll already applies party scaling to eligible boxes (excluding Diviner's, Cartographer's, and
+        // Vaults of Atziri), so do not double-apply PartyCurrency here.
         var items = ItemDrops.Stacked(contents);
         foreach (var drop in items)
         {

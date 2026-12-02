@@ -1382,13 +1382,16 @@ public sealed class ExpeditionEncounter : IDisposable
         var (min, max) = ExpeditionTables.ChestItems(tier);
         int want = rng.Next(min, max + 1);
         int quantity = StatOf(mods, Stat.ChestItemQuantityPlusPct), rarity = StatOf(mods, Stat.ChestItemRarityPlusPctFinalFromMod);
-        if (quantity != 0) want = Math.Max(1, (int)Math.Round(want * (100.0 + quantity) / 100.0));
+        double scaledWant = want * Math.Max(0.1, (100.0 + quantity) / 100.0) * Math.Max(0.2, league.Rules.ItemDropMultiplier);
+        want = Math.Max(1, (int)Math.Round(scaledWant));
         var rolled = new List<ItemDrops.Drop>();
         for (int attempt = 0; attempt < want * 4 && rolled.Count < want; attempt++)
-            rolled.AddRange(drops.Container(level, want - rolled.Count, rarity, rng, accepts: null, context: context));
+            rolled.AddRange(drops.Container(level, want - rolled.Count, rarity, rng, accepts: null, context: context,
+                rarityMultiplier: league.Rules.EquipmentRarityMultiplier));
 
         int mapStat(uint s) => mapMods?.Get(s) ?? 0;
-        double currencyScale = Math.Max(0.0, 100.0 + StatOf(mods, Stat.ExpeditionChestCurrencyDropQuantityPlusPct)) / 100.0;
+        double currencyScale = Math.Max(0.0, 100.0 + StatOf(mods, Stat.ExpeditionChestCurrencyDropQuantityPlusPct)
+            + mapStat(Stat.MapExpeditionArtifactQuantityPlusPct)) / 100.0;
 
         void AddStackable(ItemCatalog.BaseType? type, int count)
         {

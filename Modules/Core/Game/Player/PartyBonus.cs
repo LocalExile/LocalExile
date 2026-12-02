@@ -50,33 +50,35 @@ public static partial class Game
     {
         double extraHumans = 0;
         int declaredExtra = Math.Max(0, player.PartySize - 1);
+        double now = killAt is not null ? AreaTime(player) : 0;
         if (declaredExtra > 0)
         {
             var inst = player.Instance;
-            int inInstance = 0;
-            int nearby = 0;
+            int totalPeersInInstance = 0;
+            int nearbyLiving = 0;
             if (inst is not null)
             {
-                double now = killAt is not null ? AreaTime(player) : 0;
                 foreach (var peer in inst.PlayersExcept(player.Id))
                 {
-                    if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0) continue;
-                    inInstance++;
+                    if (peer.Closed || peer.LeavingArea) continue;
+                    totalPeersInInstance++;
+                    if (peer.PlayerLife == 0) continue;
                     if (killAt is { } at)
                     {
                         var pos = peer.Walk.Position(now);
                         double dx = pos.X - at.X, dy = pos.Y - at.Y;
-                        if (dx * dx + dy * dy <= PartyLootProximitySq) nearby++;
+                        if (dx * dx + dy * dy <= PartyLootProximitySq) nearbyLiving++;
                     }
                     else
                     {
-                        nearby++;
+                        nearbyLiving++;
                     }
                 }
             }
-            if (inInstance > 0)
+            if (totalPeersInInstance > 0)
             {
-                extraHumans = Math.Min(declaredExtra, nearby);
+                // Dead or distant party members in the same instance contribute 0 bonus (never fall back to declaredExtra).
+                extraHumans = Math.Min(declaredExtra, nearbyLiving);
             }
             else
             {
@@ -101,10 +103,16 @@ public static partial class Game
         {
             foreach (var m in monsters.Values)
             {
-                if (!m.Dead && m.Life > 0 && !m.Hostile
-                    && m.Variety is { Id: var vid }
-                    && vid.Contains("/Mercenaries/", StringComparison.Ordinal))
-                    activeMercenaries++;
+                // Only hired allied mercenary companions count (never wild neutral mercenary encounters!).
+                if (m.Dead || m.Life == 0 || m.Hostile || !m.IsAlliedCompanion) continue;
+                if (m.Variety is not { Id: var vid } || !vid.Contains("/Mercenaries/", StringComparison.Ordinal)) continue;
+                if (killAt is { } at)
+                {
+                    var pos = m.Walk.Position(now);
+                    double dx = pos.X - at.X, dy = pos.Y - at.Y;
+                    if (dx * dx + dy * dy > PartyLootProximitySq) continue;
+                }
+                activeMercenaries++;
             }
         }
         return extraHumans + activeMercenaries * Math.Max(0.0, PartyConstants.MercenaryScale);
@@ -124,15 +132,31 @@ public static partial class Game
         return (int)Math.Round(extra * perPlayer);
     }
 
-    /// <summary>Multiplicative party item-quantity factor for eligible monster drops and non-map/non-diviner containers:
-    /// 1 + effectiveExtraPlayers × 0.23 in Normal leagues (0.53 in HardMode/Ruthless), including active mercenary
-    /// followers (+0.5 each) and excluding AFK party members outside the instance or kill proximity.</summary>
+    /// <summary>Multiplicative party item-quantity factor for generic equipment/flask/gem drops and eligible
+    /// non-map/non-diviner containers: 1 + effectiveExtraPlayers × 0.23 in Normal leagues (0.53 in HardMode/Ruthless),
+    /// including hired allied mercenary companions (+0.5 each) and excluding AFK/dead/distant party members.</summary>
     public static double PartyQuantityFactor(Player player, (int X, int Y)? killAt = null)
     {
         double extra = EffectiveExtraPartyPlayers(player, killAt);
         if (extra <= 0) return 1.0;
         double perPlayer = LeagueFor(player).HardMode ? PartyConstants.QtyHardMode : PartyConstants.QtyNormal;
         return 1.0 + extra * Math.Max(0.0, perPlayer);
+    }
+
+    /// <summary>Retail PoE 3.26–3.29 party scaling for valuable Currency, Divination Cards, and Gold: +100% MORE per
+    /// additional nearby living player (+50% per hired Mercenary companion).</summary>
+    public static double PartyCurrencyQuantityFactor(Player player, (int X, int Y)? killAt = null)
+    {
+        double extra = EffectiveExtraPartyPlayers(player, killAt);
+        return extra <= 0 ? 1.0 : 1.0 + extra;
+    }
+
+    /// <summary>Retail PoE 3.26–3.29 dedicated Unique-item party drop multiplier (+35% per additional nearby living
+    /// player, +17.5% per hired Mercenary) compensating for <c>PartyRarityBonusPerAdditionalPlayer = 0</c>.</summary>
+    public static double PartyUniqueFactor(Player player, (int X, int Y)? killAt = null)
+    {
+        double extra = EffectiveExtraPartyPlayers(player, killAt);
+        return extra <= 0 ? 1.0 : 1.0 + extra * 0.35;
     }
 
     // Retained helper for callers that explicitly duplicate currency drops by party bonus outside the main roll loop.

@@ -230,15 +230,24 @@ public sealed partial class UltimatumModule : IModule
         return peer is null ? Task.CompletedTask : SayTrialmaster(peer, UltimatumTables.PickTrialmasterAudio(result, previous), result);
     }
 
-    static bool CanPlace(Player p) => MapDevices.IsMapArea(p.Layout.Hash)
-        && S(p, "map_area_contains_ultimatum") > 0 && S(p, "map_nuke_everything") == 0
-        && S(p, "atlas_keystone_no_extra_content") == 0 && (S(p, "map_disable_leagues") & (1 << 24)) == 0;
+    static bool CanPlace(Player p, Random? rng = null)
+    {
+        if (!MapDevices.IsMapArea(p.Layout.Hash) || S(p, "map_nuke_everything") != 0
+            || S(p, "atlas_keystone_no_extra_content") != 0 || (S(p, "map_disable_leagues") & (1 << 24)) != 0)
+            return false;
+        if (S(p, "map_area_contains_ultimatum") > 0) return true;
+        if (rng is null || S(p, "map_disable_ultimatum_from_chance") > 0) return false;
+        // CoreLeagues row 24 natural spawn chance: 8% base + Atlas additional % scaled by Atlas increased %.
+        double basePct = 8.0 + Math.Max(0, S(p, "map_ultimatum_encounter_additional_chance_%"));
+        double effectivePct = basePct * Math.Max(0, 100 + S(p, "map_ultimatum_encounter_chance_+%")) / 100.0;
+        return effectivePct > 0 && rng.NextDouble() * 100.0 < effectivePct;
+    }
 
     async Task Place(IModuleContext module, AreaPopulated area)
     {
         var p = area.Player;
-        if (stopped || Of(p) is not null || !CanPlace(p)) return;
         var rng = new Random(area.Seed ^ 0x554c5449);
+        if (stopped || Of(p) is not null || !CanPlace(p, rng)) return;
         if (Npcs.Find(UltimatumTables.Trialmaster) is not { Supported: true }
             || UltimatumTables.Monsters.Count == 0 || UltimatumTables.MonsterChoices.Count < 3) return;
         if (AreaPopulation.EncounterSpot(area, area.Taken, rng) is not { } at) return;

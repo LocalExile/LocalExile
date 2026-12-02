@@ -1102,10 +1102,14 @@ public sealed class ItemCatalog
         return layouts[random.Next(layouts.Length)];
     }
 
-    public (IReadOnlyList<ItemSocket> Sockets, IReadOnlyList<byte>? Links) DropSockets(BaseType type, int level, Random random)
+    public (IReadOnlyList<ItemSocket> Sockets, IReadOnlyList<byte>? Links) DropSockets(BaseType type, int level, Random random) =>
+        DropSockets(type, level, random, quality: 0, noWhite: false);
+
+    public (IReadOnlyList<ItemSocket> Sockets, IReadOnlyList<byte>? Links) DropSockets(BaseType type, int level, Random random,
+        byte quality, bool noWhite)
     {
         if (!type.Components.Contains("Sockets") || ResonatorSockets(type) > 0 || type.Id == AbyssJewels.StygianVise || type.HasOneSocket)
-            return DefaultSockets(type, level, random: random);
+            return DefaultSockets(type, level, quality, random, noWhite);
         int capacity = Math.Min(SystemSettings.Default.SocketMax(type.Class), DropSocketCounts.Length);
         int total = 0, maximum = 0;
         while (maximum < capacity && DropSocketCounts[maximum].Level <= level)
@@ -1123,7 +1127,7 @@ public sealed class ItemCatalog
         var sockets = new List<ItemSocket>(count);
         var requirements = Requirements(type);
         for (int i = 0; i < count; i++)
-            sockets.Add(new(SocketColours.Roll(requirements, level, 0, random)));
+            sockets.Add(new(SocketColours.Roll(requirements, level, quality, random, noWhite: noWhite)));
         return (sockets, RollSocketLinks(count, random));
     }
 

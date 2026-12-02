@@ -804,16 +804,22 @@ public static class MapVaultMechanism
         var rng = AreaRng(player);
         var drops = DropsFor(player);
         var league = LeagueFor(player);
+        var rules = league.Rules;
+        string cardArea = MapRunOf(player)?.Area.DivinationCardArea ?? areaId;
         var context = DropContext.Container(areaId: areaId, leagueId: league.Id, hardMode: league.HardMode);
 
         var rolled = new List<ItemDrops.Drop>();
-        rolled.AddRange(drops.Roll(level, MonsterRarity.Rare, rng, increasedRarity: areaIir, quantityMultiplier: areaIiq,
-            rarityMultiplier: 1, mapTier: mapTier, mods: null, areaId: areaId, characterLevel: charLevel, areaLevel: level, context: context));
-        rolled.AddRange(drops.Roll(level, MonsterRarity.Magic, rng, increasedRarity: areaIir, quantityMultiplier: areaIiq,
-            rarityMultiplier: 1, mapTier: mapTier, mods: null, areaId: areaId, characterLevel: charLevel, areaLevel: level, context: context));
-        if (level >= 58 && drops.Map(level, MonsterRarity.Rare, mapTier: mapTier, rng, chanceFactor: areaIiq) is { } mapDrop)
+        double pileQty = areaIiq * Math.Max(0, rules.ItemDropMultiplier);
+        rolled.AddRange(drops.Roll(level, MonsterRarity.Rare, rng, increasedRarity: areaIir, quantityMultiplier: pileQty,
+            rarityMultiplier: rules.EquipmentRarityMultiplier, mapTier: mapTier, mods: mapMods, areaId: cardArea,
+            characterLevel: charLevel, areaLevel: level, context: context));
+        rolled.AddRange(drops.Roll(level, MonsterRarity.Magic, rng, increasedRarity: areaIir, quantityMultiplier: pileQty,
+            rarityMultiplier: rules.EquipmentRarityMultiplier, mapTier: mapTier, mods: mapMods, areaId: cardArea,
+            characterLevel: charLevel, areaLevel: level, context: context));
+        if (level >= 58 && RollMapDropForKill(player, level, MonsterRarity.Rare, mapTier, rng, chanceFactor: 1.0) is { } mapDrop)
             rolled.Add(mapDrop);
-        if (drops.Gold(level, MonsterRarity.Rare, rng, multiplier: 1.2, increasedRarity: areaIir, quantityFactor: areaIiq) is { } gold)
+        if (drops.Gold(level, MonsterRarity.Rare, rng, multiplier: 1.2 * rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier,
+            increasedRarity: areaIir, quantityFactor: areaIiq) is { } gold)
             rolled.Add(gold);
         if (rolled.Count == 0) return;
 

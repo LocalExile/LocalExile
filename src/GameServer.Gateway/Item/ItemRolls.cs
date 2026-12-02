@@ -377,8 +377,10 @@ public sealed class ItemRolls
     (int Count, int MaxPrefix, int MaxSuffix) RarePlan(ItemCatalog.BaseType type, Item item, Random rng)
     {
         bool jewel = SmallAffixClass(type.Class);
-        int weighted = jewel ? (rng.Next(20) < 13 ? 3 : 4) : rng.Next(12) switch { < 8 => 4, < 11 => 5, _ => 6 };
         var (maxPrefix, maxSuffix) = MaxAffixesPerSide(type, item);
+        if (type.Tags.Contains("map_force_6_mods"))
+            return (maxPrefix + maxSuffix, maxPrefix, maxSuffix);
+        int weighted = jewel ? (rng.Next(20) < 13 ? 3 : 4) : rng.Next(12) switch { < 8 => 4, < 11 => 5, _ => 6 };
         return (RareAffixCount(weighted, maxPrefix, maxSuffix, jewel ? 4 : 6), maxPrefix, maxSuffix);
     }
 

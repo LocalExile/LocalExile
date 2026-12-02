@@ -988,13 +988,17 @@ public static class MavenWitnessing
     {
         if (!GameEvents.AllowsLoot(player)) return;
         if (ItemsFor(player).Find(CrescentSplinterId) is not { Supported: true } type) return;
-        ushort count = fight?.Id switch
+        ushort baseCount = fight?.Id switch
         {
             "Void5" => 8,
             "Void1" or "Void2" or "Void3" or "Void4" or "Void6" => 5,
             "Atlas5" => 3,
             _ => 2,
         };
+        double iiq = global::Game.MapModsOf(player)?.QuantityFactor ?? 1.0;
+        double scaled = baseCount * Math.Max(0.5, iiq) * LeagueFor(player).Rules.ItemDropMultiplier;
+        int whole = (int)Math.Floor(scaled) + (AreaRng(player).NextDouble() < scaled - Math.Floor(scaled) ? 1 : 0);
+        ushort count = (ushort)Math.Clamp(Math.Max(1, whole), 1, Math.Max(1, (int)type.MaxStack));
         var pos = player.Layout.Near(at);
         var item = ItemCatalog.Create(type) with { StackSize = count };
         var ground = new WorldItemObject(pos.X, pos.Y, item);

@@ -215,7 +215,6 @@ public static class EldritchAltars
             ["cartographers_chisel"] = "Metadata/Items/Currency/CurrencyMapQuality",
             ["orb_of_alchemy"] = "Metadata/Items/Currency/CurrencyUpgradeToRare",
             ["orb_of_chance"] = "Metadata/Items/Currency/CurrencyUpgradeRandomly",
-            ["orb_of_horizons"] = "Metadata/Items/Currency/CurrencyRerollMapType",
             ["lesser_eldritch_ember"] = "Metadata/Items/Currency/CurrencyEldritchEmber1",
             ["greater_eldritch_ember"] = "Metadata/Items/Currency/CurrencyEldritchEmber2",
             ["grand_eldritch_ember"] = "Metadata/Items/Currency/CurrencyEldritchEmber3",
@@ -775,7 +774,16 @@ public static class EldritchAltars
 
             hudPacket = BuildHudPacketLocked(ctx);
             if (ctx.ActivePlayerDropStats.Count > 0)
+            {
                 ctx.PlayerDropSnapshot = new Dictionary<uint, int>(ctx.ActivePlayerDropStats);
+                // Publish Altar IIQ/IIR additively onto the instance's Area bucket so it stacks additively with Map
+                // IIQ/IIR, respects Meticulous Appraiser, and propagates to Maps, Gold, Strongboxes, and BossDrops.
+                if (player.Instance is not null)
+                {
+                    player.Instance.AltarAreaIiqPct = ctx.ActivePlayerDropStats.GetValueOrDefault(Stat.MapItemDropQuantityPlusPct);
+                    player.Instance.AltarAreaIirPct = ctx.ActivePlayerDropStats.GetValueOrDefault(Stat.MapItemDropRarityPlusPct);
+                }
+            }
             if (ctx.ActiveMinionDropStats.Count > 0)
                 ctx.MinionDropSnapshot = new Dictionary<uint, int>(ctx.ActiveMinionDropStats);
             if (ctx.ActiveBossDropStats.Count > 0)
@@ -912,14 +920,10 @@ public static class EldritchAltars
         var bossDropStats = ctx.BossDropSnapshot;
         if (playerDropStats is null && minionDropStats is null && bossDropStats is null) return;
 
-        // 1. Player upsides: map IIQ/IIR and category duplication chances apply to every kill in the map.
+        // 1. Player upsides: Altar IIQ/IIR is already applied additively into InstanceState.AltarAreaIiqPct/IirPct
+        // (respecting Meticulous Appraiser and scaling Maps/Gold/Strongboxes); apply category duplication chances here.
         if (playerDropStats is { Count: > 0 })
         {
-            int iiq = playerDropStats.GetValueOrDefault(Stat.MapItemDropQuantityPlusPct);
-            int iir = playerDropStats.GetValueOrDefault(Stat.MapItemDropRarityPlusPct);
-            if (iiq != 0) roll.Quantity *= Math.Max(0.1, 1.0 + iiq / 100.0);
-            if (iir != 0) roll.Rarity *= Math.Max(0.1, 1.0 + iir / 100.0);
-
             int dupCurrency = playerDropStats.GetValueOrDefault(Stat.PctChanceToDuplicateDroppedCurrency);
             int dupGems = playerDropStats.GetValueOrDefault(Stat.PctChanceToDuplicateDroppedGems);
             int dupUniques = playerDropStats.GetValueOrDefault(Stat.PctChanceToDuplicateDroppedUniques);
@@ -1003,11 +1007,13 @@ public static class EldritchAltars
 
         if (_scarabDropStatToItems.TryGetValue(statId, out string[]? matching) && matching.Length > 0)
         {
+            var mapMods = global::Game.MapModsOf(roll.Player);
+            if (global::Game.ScarabsDisabled(mapMods)) return;
+            var matchSet = new HashSet<string>(matching, StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < count; i++)
             {
-                string picked = matching[rng.Next(matching.Length)];
-                if (catalog.ById(picked) is { Supported: true })
-                    roll.Items.Add(picked);
+                if (drops.ScarabByFilter(rng, roll.Monster.Level, t => matchSet.Contains(t.Id), mapMods) is { } scarab)
+                    roll.Made.Add(scarab.Item);
             }
             return;
         }

@@ -216,6 +216,13 @@ public sealed partial class InstanceState : IHasComponents
     public InstanceState(InstancePresence? presence) => Presence = presence ?? new();
 
     public InstancePresence Presence { get; }
+    /// <summary>Per-area count of Nightmare (T17) maps already dropped in this instance (3.29 Voidstone diminishing returns).</summary>
+    public int NightmareMapsDroppedInArea;
+    /// <summary>Additive Area IIQ/IIR accrued mid-map from Eldritch Altars (flows into LootModifiers Area bucket).</summary>
+    public int AltarAreaIiqPct;
+    public int AltarAreaIirPct;
+    /// <summary>Per-instance Map Drop Equity accumulator for Voidstone sub-tier map drops.</summary>
+    public MapDropEquity MapEquity { get; } = new();
     public void AddPlayer(Player player) => Presence.AddPlayer(player);
     public void RemovePlayer(uint id) => Presence.RemovePlayer(id);
     public Player[] PlayersExcept(uint id) => Presence.PlayersExcept(id);

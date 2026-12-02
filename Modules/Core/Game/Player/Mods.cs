@@ -49,22 +49,53 @@ public static partial class Game
             else Console.WriteLine($"[mods] a mod's drop 0x{item.TypeHash:x8} is no item type the server knows");
     }
 
-    // Marks every corruptible item in a monster's drop list as corrupted (DropRoll.Corrupted): equipment, jewels, gems and maps.
-    public static void CorruptDrops(List<ItemDrops.Drop> drops) => CorruptDrops(drops, 100);
+    // Applies full 3.29 Vaal Orb corruption outcomes (Vaal implicits, 3.29 white->coloured sockets, 6-affix 1/36 6L
+    // bricks, L21/Vaal gems, flask quality, unique jewel corruptions, 8-mod/Vaal Temple maps) to eligible drops.
+    public static void CorruptDrops(List<ItemDrops.Drop> drops) =>
+        CorruptDrops(Program.Items, Rolls, Uniques, MapDevices, Drops.UniqueWeight, drops, 100, Random.Shared);
 
-    static void CorruptDrops(List<ItemDrops.Drop> drops, int chance, Random? rng = null)
+    public static void CorruptDrops(Player player, List<ItemDrops.Drop> drops, int chance, Random rng) =>
+        CorruptDrops(ItemsFor(player), RollsFor(player), UniquesFor(player), MapDevices, DropsFor(player).UniqueWeight, drops, chance, rng);
+
+    public static ItemDrops.Drop CorruptOneDrop(ItemCatalog catalog, ItemRolls rolls, UniqueCatalog uniques,
+        MapDevice? maps, Func<string, double>? uniqueWeight, ItemDrops.Drop drop, Random rng)
+    {
+        var item = drop.Item;
+        var type = drop.Type;
+        if (item.Corrupted || item.Mirrored || item.Vestigial || type.Stackable || type.Unmodifiable
+            || type.Components.Contains("Quest") || type.Components.Contains("DeepwaterChart")
+            || type.Components.Contains("HeistBlueprint"))
+            return drop;
+        bool wasUnidentified = !item.Identified;
+        // VaalCorruption.Apply refuses unidentified items (manual Vaal Orb rule), so temporarily mark identified while
+        // rolling the dropped corruption outcome and restore Identified=false unless bricked/8-modded/unidentified-changed.
+        var input = wasUnidentified && !item.Components.Contains("SkillGem") ? item with { Identified = true } : item;
+        if (VaalCorruption.Apply(catalog, rolls, uniques, maps, uniqueWeight, input, rng) is { } corrupted)
+        {
+            var outType = catalog.ByHash(corrupted.TypeHash) ?? type;
+            bool becameRareBrick = item.Rarity != ItemRarity.Rare && corrupted.Rarity == ItemRarity.Rare;
+            bool becameNewUnique = corrupted.Rarity == ItemRarity.Unique && corrupted.TypeHash != item.TypeHash;
+            if (wasUnidentified && !becameRareBrick && !becameNewUnique && !CurrencyEffects.IsMap(corrupted, outType))
+                corrupted = corrupted with { Identified = false };
+            return new(corrupted, outType);
+        }
+        if (type.CanBeCorrupted || type.Components.Contains("Mods") || type.Components.Contains("SkillGem")
+            || type.Components.Contains("Map") || type.Components.Contains("MapKey"))
+            return drop with { Item = item with { Corrupted = true } };
+        return drop;
+    }
+
+    static void CorruptDrops(ItemCatalog catalog, ItemRolls rolls, UniqueCatalog uniques, MapDevice? maps,
+        Func<string, double>? uniqueWeight, List<ItemDrops.Drop> drops, int chance, Random rng)
     {
         for (int i = 0; i < drops.Count; i++)
         {
             var d = drops[i];
             if (d.Item.Corrupted || d.Item.Mirrored || d.Item.Vestigial || d.Type.Stackable || d.Type.Unmodifiable
-                || d.Type.Components.Contains("Charges") || d.Type.Components.Contains("Quest")
-                || d.Type.Components.Contains("DeepwaterChart") || d.Type.Components.Contains("HeistBlueprint")) continue;
-            if ((d.Type.CanBeCorrupted || d.Type.Components.Contains("Mods")
-                || d.Type.Components.Contains("SkillGem") || d.Type.Components.Contains("Map")
-                || d.Type.Components.Contains("MapKey"))
-                && (chance >= 100 || rng is not null && rng.Next(100) < chance))
-                drops[i] = d with { Item = d.Item with { Corrupted = true } };
+                || d.Type.Components.Contains("Quest") || d.Type.Components.Contains("DeepwaterChart")
+                || d.Type.Components.Contains("HeistBlueprint")) continue;
+            if (chance < 100 && rng.Next(100) >= chance) continue;
+            drops[i] = CorruptOneDrop(catalog, rolls, uniques, maps, uniqueWeight, d, rng);
         }
     }
 

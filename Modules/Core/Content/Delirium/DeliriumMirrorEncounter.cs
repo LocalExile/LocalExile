@@ -925,6 +925,14 @@ public sealed class DeliriumMirrorEncounter
     public void OnDrop(DropRoll drop)
     {
         if (!IsEligibleMap(drop.Player) || Existing(drop.Player) is not { Stage: MirrorStage.Active } state) return;
+        // Official PoE: Delirium fog depth / Delirium Orb % (20/40/60/80/100%) scales monster IIQ and IIR across all
+        // monsters in the fog (up to +100% IIQ and +200% IIR at 100% Deliriousness).
+        int depth = Math.Clamp(state.DepthPercent, 0, 100);
+        if (depth > 0)
+        {
+            drop.Quantity *= 1.0 + depth / 100.0;
+            drop.Rarity *= 1.0 + depth * 2.0 / 100.0;
+        }
         string variety = drop.Monster.VarietyId;
         bool boss = variety is SimulacrumRules.Omniphobia or SimulacrumRules.Kosis;
         if (!boss && !variety.Contains("LeagueAffliction/", StringComparison.Ordinal)) return;
@@ -936,13 +944,15 @@ public sealed class DeliriumMirrorEncounter
             drop.RolledItems.Add(clusters[rng.Next(clusters.Length)]);
             return;
         }
+        int atlasClusterPermyriad = drop.Player.Instance.AreaStats(() => AreaLeagueStats(drop.Player))
+            .GetValueOrDefault(Stat.MapDeliriumMonsterClusterJewelDropChancePermyriad);
         double chance = (drop.Monster.Rarity switch
         {
             MonsterRarity.Unique => 0.25,
             MonsterRarity.Rare => 0.04,
             MonsterRarity.Magic => 0.012,
             _ => 0.004,
-        }) + Math.Max(0, state.DepthPercent) * 0.0004;
+        }) + depth * 0.0004 + Math.Max(0, atlasClusterPermyriad) / 10_000.0;
         if (rng.NextDouble() < chance)
             drop.RolledItems.Add(clusters[rng.Next(clusters.Length)]);
     }

@@ -272,12 +272,13 @@ public static partial class MapBeyond
         // Faction Atlas notable / Idol drop bonuses (Swarming Hive, Voracious Throng, Pale Clarion).
         // shortcut: server estimates for each faction's base divination-card / unique / basic-currency roll chances
         // (retail scales the underlying monster drop tables by the *_+%_final stat without published base rates).
+        double dropPenalty = ItemDrops.DropPenaltyMultiplier(player.Pools.Level, level);
         int faction = BeyondCatalog.FactionOfVariety(drop.Monster.VarietyId);
         if (faction == 0 && AreaStat(player, Stat.MapBeyondDivinationCardQuantityPlusPctFinalFromDemonFaction) is int cardPct and > 0)
         {
             double baseCard = isBoss ? 35.0 : drop.Monster.Rarity switch { MonsterRarity.Rare => 12.0, MonsterRarity.Magic => 6.0, _ => 3.0 };
             var mapRun = MapRunOf(player);
-            if (rng.NextDouble() * 100.0 < baseCard * cardPct / 100.0
+            if (rng.NextDouble() * 100.0 < baseCard * cardPct / 100.0 * dropPenalty
                 && DropsFor(player).Card(rng, level, mapRun?.Area.DivinationCardArea ?? player.Layout.Id, mapRun?.Area.Tier ?? 0) is { } card)
                 drop.Made.Add(card.Item);
         }
@@ -290,7 +291,7 @@ public static partial class MapBeyond
         else if (faction == 2 && AreaStat(player, Stat.MapBeyondBasicCurrencyQuantityPlusPctFinalFromPaleFaction) is int curPct and > 0)
         {
             double baseCur = isBoss ? 100.0 : drop.Monster.Rarity switch { MonsterRarity.Rare => 40.0, MonsterRarity.Magic => 20.0, _ => 10.0 };
-            double chance = baseCur * curPct / 100.0;
+            double chance = baseCur * curPct / 100.0 * dropPenalty;
             int rolls = (int)(chance / 100.0) + (rng.NextDouble() * 100.0 < chance % 100.0 ? 1 : 0);
             for (int i = 0; i < rolls; i++)
                 if (PickBasicCurrency(player, level, rng) is { } cur)
@@ -302,7 +303,7 @@ public static partial class MapBeyond
             && AreaStat(player, Stat.MapRareBeyondMonstersDropXAdditionalCurrencyItems) is int extraCur and > 0)
         {
             for (int i = 0; i < extraCur; i++)
-                if (PickBasicCurrency(player, level, rng) is { } cur)
+                if ((dropPenalty >= 1.0 || rng.NextDouble() < dropPenalty) && PickBasicCurrency(player, level, rng) is { } cur)
                     drop.Stacks.Add((cur, 1));
         }
     }

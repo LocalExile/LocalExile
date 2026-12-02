@@ -27,6 +27,8 @@ public sealed partial class DeliriumModule
                 && !t.Components.Contains("Quest"))];
         public readonly IReadOnlySet<int> Gems = GemSources.DropPool(ItemsFor(player));
         public readonly IReadOnlySet<int> FragmentStashRows = FragmentStashRowsOf();
+        public readonly MapMods? MapMods = global::Game.MapModsOf(player);
+        public readonly int Voidstones = System.Numerics.BitOperations.PopCount((uint)global::Game.SocketedVoidstoneMask(player));
         public readonly bool CorruptEightModMaps = (global::Game.MapModsOf(player)?.Get(Stat.MapDroppedMapsAreCorruptedWith8Mods) ?? 0) > 0;
 
         static IReadOnlySet<int> FragmentStashRowsOf()
@@ -45,9 +47,9 @@ public sealed partial class DeliriumModule
                 kind = DeliriumMirrorEncounter.MirrorRewardPool[Random.Next(DeliriumMirrorEncounter.MirrorRewardPool.Length)];
             Item? item;
             if (kind is 0 or 9 or 16) item = Currency();
-            else if (kind == 14) item = Drops.Scarab(Random, Level)?.Item;
+            else if (kind == 14) item = global::Game.ScarabsDisabled(MapMods) ? null : Drops.Scarab(Random, Level, MapMods)?.Item;
             else if (kind == 17) item = Drops.Card(Random, Level)?.Item;
-            else if (kind == 3) item = Drops.Map(Level, MonsterRarity.Rare, Math.Clamp(Level - 67, 1, 16), Random, voidstones: 0, chanceFactor: 100, tierUpgradePermillage: 0, increasedRarity: 0, corruptEightMods: CorruptEightModMaps)?.Item;
+            else if (kind == 3) item = Drops.Map(Level, MonsterRarity.Rare, Math.Clamp(Level - 67, 1, 16), Random, voidstones: Voidstones, chanceFactor: 100, tierUpgradePermillage: 0, increasedRarity: 0, corruptEightMods: CorruptEightModMaps)?.Item;
             else if (kind == 1) item = Drops.UniqueDrop(Level, Random, itemLevel: Level, inMap: true)?.Item;
             else if (kind == 25)
             {

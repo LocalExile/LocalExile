@@ -63,20 +63,16 @@ static class LegionRewards
     static readonly (string Id, int Weight, bool Stackable)[] HarbingerItems =
     [
         ("/CurrencyRerollRareShard", 40, true),
-        ("/CurrencyStrongboxQualityShard", 40, true),
         ("/CurrencyUpgradeMagicToRareShard", 35, true),
         ("/CurrencyUpgradeToRareAndSetSocketsShard", 35, true),
-        ("/CurrencyRerollMapTypeShard", 30, true),
-        ("/CurrencyUpgradeMapTierShard", 15, true),
+        ("/CurrencyUpgradeMapTierShard", 18, true),
         ("/CurrencyRemoveModShard", 12, true),
         ("/CurrencyRerollUniqueShard", 10, true),
         ("/CurrencyAddModToRareShard", 8, true),
         ("/CurrencyFractureRareShard", 3, true),
         ("/CurrencyDuplicateShard", 1, false),
-        ("/CurrencyStrongboxQuality", 10, false),
         ("/CurrencyUpgradeToRareAndSetSockets", 10, false),
-        ("/CurrencyRerollMapType", 8, false),
-        ("/CurrencyUpgradeMapTier", 6, false),
+        ("/CurrencyUpgradeMapTier", 4, false),
         ("/CurrencyRemoveMod", 3, false),
         ("/CurrencyRerollUnique", 3, false),
     ];
@@ -518,25 +514,25 @@ static class LegionRewards
             }
             case "maps":
             {
-                // Uses RollMapDropForKill (Area IIQ, Voidstones, Atlas map rarity, MapMonsterNoMapDrops; never Player IIQ/IIR).
+                // Fixed Legion reward chests/Domain rewards do NOT leak Area IIQ or Atlas map-drop chance via RollMapDropForKill.
                 int before = made.Count;
                 int mapTier = level >= 68 ? Math.Clamp(level - 67, 1, 16) : 0;
+                int voidstones = mapTier > 0 ? System.Numerics.BitOperations.PopCount((uint)global::Game.SocketedVoidstoneMask(player)) : 0;
                 if (mapTier > 0)
                 {
                     for (int i = 0; i < count; i++)
-                        if (global::Game.RollMapDropForKill(player, level, MonsterRarity.Rare, mapTier, rng, 100) is { } map)
+                        if (drops.Map(level, MonsterRarity.Rare, mapTier, rng, voidstones: voidstones, chanceFactor: 1000) is { } map)
                             made.Add(map.Item);
                 }
-                if (made.Count == before) made.AddRange(Items(drops.Container(level, count, 0, rng)));
+                if (made.Count == before) made.AddRange(Items(drops.Container(level, count, 0, rng, null, null, LeagueFor(player).Rules.EquipmentRarityMultiplier)));
                 return;
             }
             case "scarabs":
             {
                 int before = made.Count;
-                var mapMods = global::Game.MapModsOf(player);
                 for (int i = 0; i < count; i++)
-                    if (drops.Scarab(rng, level, mapMods) is { } scarab) made.Add(scarab.Item with { ItemLevel = (byte)level });
-                if (made.Count == before) made.AddRange(Items(drops.Container(level, count, 0, rng)));
+                    if (drops.Scarab(rng, level) is { } scarab) made.Add(scarab.Item with { ItemLevel = (byte)level });
+                if (made.Count == before) made.AddRange(Items(drops.Container(level, count, 0, rng, null, null, LeagueFor(player).Rules.EquipmentRarityMultiplier)));
                 return;
             }
             case "divination":

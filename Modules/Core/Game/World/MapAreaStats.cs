@@ -238,17 +238,39 @@ public static partial class Game
         return set;
     }
 
+    static readonly Dictionary<int, int> UberMonsterLifeByLevel = LoadUberMonsterLife();
+
+    static Dictionary<int, int> LoadUberMonsterLife()
+    {
+        var map = new Dictionary<int, int>();
+        if (!ClientTables.Has("AtlasUberMonsterLifeScalingPerLevel")) return map;
+        foreach (var row in ClientTables.Table("AtlasUberMonsterLifeScalingPerLevel"))
+            if (row.IntOrNull("AreaLevel") is int lvl && row.IntOrNull("MoreLife") is int life)
+                map[lvl] = life;
+        return map;
+    }
+
     static void AddMapModStats(MapMods mods, int effect, Action<uint, int> add)
     {
-        foreach (var mod in mods.ExplicitMods)
-            foreach (var (id, value) in mod)
+        bool noPrefixes = mods.Fragments.GetValueOrDefault(Stat.MapPrefixesDoNotApply) > 0;
+        bool noSuffixes = mods.Fragments.GetValueOrDefault(Stat.MapSuffixesDoNotApply) > 0;
+        int prefixBonus = mods.Fragments.GetValueOrDefault(Stat.MapPrefixModifierEffectPlusPct);
+        int suffixBonus = mods.Fragments.GetValueOrDefault(Stat.MapSuffixModifierEffectPlusPct);
+        for (int i = 0; i < mods.ExplicitMods.Count; i++)
+        {
+            int kind = i < mods.ExplicitModKinds.Count ? mods.ExplicitModKinds[i] : 0;
+            if (kind == 1 && noPrefixes) continue;
+            if (kind == 2 && noSuffixes) continue;
+            int modEffect = effect + (kind == 1 ? prefixBonus : kind == 2 ? suffixBonus : 0);
+            foreach (var (id, value) in mods.ExplicitMods[i])
             {
                 if (value == 0) continue;
-                int scaled = effect != 0 && !UnscalableMapStats.Contains(id)
-                    ? (int)Math.Clamp((long)value * (100L + effect) / 100, int.MinValue, int.MaxValue)
+                int scaled = modEffect != 0 && !UnscalableMapStats.Contains(id)
+                    ? (int)Math.Clamp((long)value * (100L + modEffect) / 100, int.MinValue, int.MaxValue)
                     : value;
                 add(id, scaled);
             }
+        }
         foreach (var (id, value) in mods.Implicit) if (value != 0) add(id, value);
         foreach (var (id, value) in mods.Fragments) if (value != 0) add(id, value);
         // Older modules construct a flat MapMods. Preserve their stats when there is no breakdown to compose.
@@ -284,6 +306,11 @@ public static partial class Game
             || atlas is not null && atlas.GetValueOrDefault(Stat.MapItemDropQualityAlsoAppliesToMapItemDropRarity) > 0;
         if (qualityToRarity && mods.Quality > 0)
             Add(Stat.MapItemDropRarityPlusPct, mods.Quality);
+
+        bool quantAlsoRarity = stats.GetValueOrDefault(Stat.ModifiersToMapItemDropQuantityAlsoApplyToMapItemDropRarity) != 0
+            || atlas is not null && atlas.GetValueOrDefault(Stat.ModifiersToMapItemDropQuantityAlsoApplyToMapItemDropRarity) != 0;
+        if (quantAlsoRarity && stats.TryGetValue(Stat.MapItemDropQuantityPlusPct, out int alsoQty) && alsoQty != 0)
+            Add(Stat.MapItemDropRarityPlusPct, alsoQty);
 
         // Meticulous Appraiser: the quantity modifiers apply to rarity instead, at 300%.
         bool appraiser = stats.GetValueOrDefault(Stat.MapItemDropQuantityInsteadAppliesToMapItemDropRarityAt3TimesValue) != 0
@@ -355,13 +382,16 @@ public static partial class Game
             Set(Stat.MapNumScarabs, mods.ScarabCount);
             foreach (var (kind, count) in mods.ScarabKinds) Set(Stat.Of($"map_{kind}_scarab_count"), count);
         }
-        // The tier block and the device.
-        if (tier is >= 1 and <= 16)
+        // The tier block and the device (supports T1-16 + Valdo T17, plus AtlasUberMonsterLifeScalingPerLevel on T17 Nightmare).
+        if (tier is >= 1 and <= 17)
         {
+            int clampedTier = Math.Min(tier, 16);
             Set(Stat.MapTier, tier);
-            Set(Stat.MapAtlasInformation, 6912 + tier);
-            Set(Stat.MapHiddenMonsterLifePlusPctFinal, MapHiddenLife[tier]);
-            if (tier > 1) Set(Stat.MapHiddenMonsterDamagePlusPctFinal, tier - 1);
+            Set(Stat.MapAtlasInformation, 6912 + clampedTier);
+            int hiddenLife = stats.GetValueOrDefault(Stat.MapIsUberMap) > 0 && UberMonsterLifeByLevel.TryGetValue(84, out int uberLife)
+                ? uberLife : MapHiddenLife[clampedTier];
+            Set(Stat.MapHiddenMonsterLifePlusPctFinal, hiddenLife);
+            if (tier > 1) Set(Stat.MapHiddenMonsterDamagePlusPctFinal, clampedTier - 1);
         }
         Set(Stat.MapDeviceType, 1);
         // Stat 0x2a03 (10755, map_atlas_primordial_boss_influence) selects Eldritch Altar UI art (0x140c78279):

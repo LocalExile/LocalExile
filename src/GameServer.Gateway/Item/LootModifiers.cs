@@ -4,10 +4,11 @@
 /// - Player IIQ / IIR (diminishing returns): applies only to monster kills, never to chests, strongboxes, league reward
 ///   chests, map drops, or boss-guaranteed pools.
 /// - Area IIQ / IIR (linear, from map explicits scaled by Atlas modifier effect, map quality, fragments, Atlas nodes,
-///   scarabs): applies to monster kills, map drops, gold, cards, scarabs, strongboxes, and ordinary chests; never to
-///   fixed-reward league chests.
-/// - Party Quantity (multiplicative per additional player): applies to eligible monster drops (currency, gold, gems,
-///   equipment, uniques), never to map drops or excluded containers.
+///   scarabs, Eldritch Altars, Delirium fog): applies to monster kills, map drops, gold, cards, scarabs, strongboxes,
+///   and ordinary chests; never to fixed-reward league chests.
+/// - Party Quantity (multiplicative per additional nearby living player + 0.5 per hired mercenary): split per PoE
+///   3.26–3.29 categories (Currency/Gold +100%/player, Equipment diminishing +27/+51/+73/+93/+112%, Uniques dedicated
+///   multiplier); never applied to map drops, Cartographer's/Diviner's strongboxes, or fixed league chests.
 /// - Monster IIQ / IIR (species, rarity, monster mods, league empowerment): applies to that monster's kills only.
 /// - Over-level drop penalty: applies exclusively to currency and divination cards.
 /// </summary>
@@ -22,7 +23,9 @@ public readonly record struct LootModifiers(
     double PartyQuantityFactor,
     double MonsterIiqFactor,
     double MonsterIirFactor,
-    double OverlevelPenalty)
+    double OverlevelPenalty,
+    double PartyCurrencyFactor = 0,
+    double PartyUniqueFactor = 0)
 {
     public static LootModifiers Neutral { get; } = new(0, 0, 0, 0, 0, 0, 0, 1.0, 1.0, 1.0, 1.0);
 
@@ -42,14 +45,22 @@ public readonly record struct LootModifiers(
     /// <summary>Area IIR multiplier (linear; no diminishing returns).</summary>
     public double AreaRarityFactor => Math.Max(0.0, 100.0 + AreaIirPct) / 100.0;
 
-    /// <summary>Safe party quantity multiplier (&gt;= 1.0).</summary>
+    /// <summary>Safe party equipment/generic quantity multiplier (&gt;= 1.0).</summary>
     public double SafePartyFactor => double.IsFinite(PartyQuantityFactor) ? Math.Max(1.0, PartyQuantityFactor) : 1.0;
+
+    /// <summary>Safe party Currency &amp; Gold quantity multiplier (&gt;= 1.0; defaults to <see cref="SafePartyFactor"/> when unset).</summary>
+    public double SafePartyCurrencyFactor =>
+        double.IsFinite(PartyCurrencyFactor) && PartyCurrencyFactor > 0 ? Math.Max(1.0, PartyCurrencyFactor) : SafePartyFactor;
+
+    /// <summary>Safe party Unique-item multiplier (&gt;= 1.0; defaults to 1.0 when unset).</summary>
+    public double SafePartyUniqueFactor =>
+        double.IsFinite(PartyUniqueFactor) && PartyUniqueFactor > 0 ? Math.Max(1.0, PartyUniqueFactor) : 1.0;
 
     /// <summary>Total monster-kill item quantity multiplier (Player × Area × Monster; Party applied per drop rules).</summary>
     public double MonsterQuantityFactor =>
         PlayerQuantityFactor * AreaQuantityFactor * Math.Max(0.0, MonsterIiqFactor);
 
-    /// <summary>Total monster-kill item quantity multiplier including party scaling.</summary>
+    /// <summary>Total monster-kill item quantity multiplier including generic party scaling.</summary>
     public double MonsterQuantityWithPartyFactor => MonsterQuantityFactor * SafePartyFactor;
 
     /// <summary>Total monster-kill increased item rarity percentage (Player × Area × Monster).</summary>
@@ -83,4 +94,53 @@ public readonly record struct LootModifiers(
 
     /// <summary>Effective over-level penalty multiplier (currency and divination cards only).</summary>
     public double CurrencyAndCardPenalty => double.IsFinite(OverlevelPenalty) ? Math.Clamp(OverlevelPenalty, 0.0, 1.0) : 1.0;
+}
+
+/// <summary>Category-specific true multiplicative drop multipliers (e.g. T17 More Currency/Scarabs, Maven Chisels,
+/// Atlas Scarab notables, party currency/unique split) applied directly inside <see cref="ItemDrops.Roll"/>.</summary>
+public readonly record struct DropCategoryMultipliers(
+    double CurrencyMore = 1.0,
+    double ScarabMore = 1.0,
+    double CardMore = 1.0,
+    double CardIncreased = 1.0,
+    double ScarabRarityExponent = 1.0,
+    double PartyCurrencyRatio = 1.0,
+    double PartyUniqueMultiplier = 1.0)
+{
+    public DropCategoryMultipliers() : this(1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0) { }
+    public static DropCategoryMultipliers Neutral { get; } = new(1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0);
+}
+
+/// <summary>Retail Path of Exile Map Drop Equity accumulator: each tier is worth 3^(tier - 1) equity. When a dropped
+/// map rolls below the Atlas minimum tier (e.g. T1–T15 in a 4-Voidstone quadrant), its equity is banked until it
+/// reaches a target tier's threshold, guaranteeing sustain without discarding lower rolls.</summary>
+public sealed class MapDropEquity
+{
+    double _banked;
+    readonly Lock _gate = new();
+
+    public static double ValueOfTier(int tier) => Math.Pow(3.0, Math.Clamp(tier, 1, 16) - 1);
+
+    public double Banked
+    {
+        get { lock (_gate) return _banked; }
+    }
+
+    /// <summary>Deposits <paramref name="droppedTier"/> equity and returns true (consuming <paramref name="targetTier"/>
+    /// equity) if the accumulated pool is now enough to promote the drop to <paramref name="targetTier"/>.</summary>
+    public bool TryDepositAndPromote(int droppedTier, int targetTier)
+    {
+        double add = ValueOfTier(droppedTier);
+        double needed = ValueOfTier(targetTier);
+        lock (_gate)
+        {
+            _banked += add;
+            if (_banked >= needed)
+            {
+                _banked -= needed;
+                return true;
+            }
+            return false;
+        }
+    }
 }

@@ -243,15 +243,23 @@ public static partial class Game
         int rawPlayerIir = ActorScale.Saturate((long)Get(Stat.BaseItemFoundRarityPlusPct) + Get(Stat.ItemFoundRarityPlusPct)
             + (monster?.Rarity == MonsterRarity.Magic ? Get(Stat.MagicMonsterDroppedItemRarityPlusPct) : 0)
             + (monster?.Rarity == MonsterRarity.Unique ? Get(Stat.UniqueMonsterDroppedItemRarityPlusPct) : 0)
+            + (monster?.Rarity is MonsterRarity.Rare or MonsterRarity.Unique ? Get(Stat.RareOrUniqueMonsterDroppedItemRarityPlusPct) : 0)
             + (shocked ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenShocked) : 0)
             + (frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozen) : 0)
+            + (monster?.Ailments.Shattered == true ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenShattered) : 0)
             + (shocked || frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozenOrShocked) : 0));
         int skillIiq = Math.Max(0, monster?.KilledWithItemQuantityPct ?? 0);
         int skillIir = Math.Max(0, monster?.KilledWithItemRarityPct ?? 0);
 
         var mapMods = MapModsOf(player);
-        int areaIiq = mapMods?.Quantity ?? 0;
-        int areaIir = mapMods?.Rarity ?? 0;
+        int altarIiq = player.Instance?.AltarAreaIiqPct ?? 0;
+        int altarIir = player.Instance?.AltarAreaIirPct ?? 0;
+        bool appraiser = (mapMods?.Get(Stat.MapItemDropQuantityInsteadAppliesToMapItemDropRarityAt3TimesValue) ?? 0) != 0;
+        int areaIiq = (mapMods?.Quantity ?? 0) + (appraiser ? 0 : altarIiq);
+        int areaIir = (mapMods?.Rarity ?? 0) + altarIir + (appraiser ? 3 * altarIiq : 0);
+        int zanaFinalIiq = mapMods?.Get(Stat.MapItemDropQuantityPlusPctFinalFromZanaInfluence) ?? 0;
+        if (zanaFinalIiq != 0)
+            areaIiq = (int)Math.Round(((100.0 + areaIiq) * Math.Max(0, 100 + zanaFinalIiq) / 100.0) - 100.0);
         int mapDroppedMapsRarity = mapMods?.Get(Stat.MapDroppedMapsRarityPlusPct) ?? 0;
 
         double monsterIiq = 1.0;
@@ -262,9 +270,12 @@ public static partial class Game
             int baseIiq = BaselineMonsterIiq(monster.Rarity);
             double innateIiq = rawMonsterIiq > baseIiq ? (100.0 + rawMonsterIiq) / (100.0 + baseIiq)
                 : rawMonsterIiq < 0 ? Math.Max(0.0, 100.0 + rawMonsterIiq) / 100.0 : 1.0;
-            monsterIiq = innateIiq
-                * Math.Max(0.0, 1.0 + monster.Effects[Stat.BaseItemFoundQuantityPlusPct] / 100.0)
-                * Math.Max(0.0, 1.0 + monster.Effects[MapSulphite.EnragedQuantity] / 10000.0);
+            // Retail 3.20+ rare monster per-affix reward scaling beyond baseline 2 affixes (+15% IIQ / +30% IIR per extra mod).
+            int extraRareMods = monster.Rarity == MonsterRarity.Rare ? Math.Max(0, monster.Mods.Mods.Count - 2) : 0;
+            double extraMonsterIiq = monster.Effects[Stat.BaseItemFoundQuantityPlusPct]
+                + monster.Effects[MapSulphite.EnragedQuantity] / 100.0
+                + extraRareMods * 15.0;
+            monsterIiq = innateIiq * Math.Max(0.0, 1.0 + extraMonsterIiq / 100.0);
 
             int rawMonsterIir = monster.Effects[Stat.MonsterDroppedItemRarityPlusPct];
             int baseIir = BaselineMonsterIir(monster.Rarity);
@@ -279,8 +290,9 @@ public static partial class Game
             {
                 innateIir = Math.Max(0.0, 100.0 + rawMonsterIir) / 100.0;
             }
-            int extraMonsterIir = monster.Effects[Stat.BaseItemFoundRarityPlusPct]
-                + monster.Effects[Stat.FromLeagueItemRarityPlusPctPermyriad] / 100;
+            double extraMonsterIir = monster.Effects[Stat.BaseItemFoundRarityPlusPct]
+                + monster.Effects[Stat.FromLeagueItemRarityPlusPctPermyriad] / 100.0
+                + extraRareMods * 30.0;
             monsterIir = innateIir * Math.Max(0.0, 100.0 + extraMonsterIir) / 100.0;
         }
 
@@ -298,7 +310,9 @@ public static partial class Game
             PartyQuantityFactor: PartyQuantityFactor(player, killAt),
             MonsterIiqFactor: monsterIiq,
             MonsterIirFactor: monsterIir,
-            OverlevelPenalty: penalty);
+            OverlevelPenalty: penalty,
+            PartyCurrencyFactor: PartyCurrencyQuantityFactor(player, killAt),
+            PartyUniqueFactor: PartyUniqueFactor(player, killAt));
     }
 
     // The pools and the walk speed again (in the area's frame): after a utility flask effect started or ended, or the

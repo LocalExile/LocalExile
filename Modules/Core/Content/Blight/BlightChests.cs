@@ -531,22 +531,25 @@ public static class BlightChests
             }
             case "Maps":
             {
+                // Fixed Blight reward chests must NOT leak Area IIQ or Atlas map-drop chance via RollMapDropForKill.
                 int tier = level >= 68 ? Math.Clamp(level - 67, 1, 16) : 0;
+                int voidstones = tier > 0 ? System.Numerics.BitOperations.PopCount((uint)SocketedVoidstoneMask(player)) : 0;
+                int count = Math.Max(1, (int)Math.Round(baseCount * Math.Max(0.2, LeagueFor(player).Rules.ItemDropMultiplier)));
                 if (tier > 0)
                 {
-                    for (int i = 0; i < baseCount; i++)
-                        if (RollMapDropForKill(player, level, MonsterRarity.Rare, tier, rng, 20) is { } map)
+                    for (int i = 0; i < count; i++)
+                        if (drops.Map(level, MonsterRarity.Rare, tier, rng, voidstones: voidstones, chanceFactor: 1000) is { } map)
                             items.Add(map.Item);
                 }
-                if (items.Count == 0) items.AddRange(drops.Container(level, baseCount, 100, rng).Select(d => d.Item));
+                if (items.Count == 0) items.AddRange(drops.Container(level, count, 100, rng, null, null, LeagueFor(player).Rules.EquipmentRarityMultiplier).Select(d => d.Item));
                 break;
             }
             case "Scarabs":
             {
-                var mapMods = MapModsOf(player);
-                for (int i = 0; i < baseCount; i++)
-                    if (drops.Scarab(rng, level, mapMods) is { } scarab) items.Add(scarab.Item with { ItemLevel = (byte)level });
-                if (items.Count == 0) items.AddRange(drops.Container(level, baseCount, 100, rng).Select(d => d.Item));
+                int count = Math.Max(1, (int)Math.Round(baseCount * Math.Max(0.2, LeagueFor(player).Rules.ItemDropMultiplier)));
+                for (int i = 0; i < count; i++)
+                    if (drops.Scarab(rng, level) is { } scarab) items.Add(scarab.Item with { ItemLevel = (byte)level });
+                if (items.Count == 0) items.AddRange(drops.Container(level, count, 100, rng, null, null, LeagueFor(player).Rules.EquipmentRarityMultiplier).Select(d => d.Item));
                 break;
             }
             case "DivinationCards":

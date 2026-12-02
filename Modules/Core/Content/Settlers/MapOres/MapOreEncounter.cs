@@ -1012,14 +1012,16 @@ public sealed class MapOreEncounter
             }
         }
 
-        // 2-4 currency drops scaled to area level.
-        int currCount = rng.Next(2, 5);
+        // 2-4 currency drops scaled to area level and league drop rules (Ruthless scarcity).
+        var rules = LeagueFor(player).Rules;
+        double rawCurr = rng.Next(2, 5) * Math.Max(0.2, rules.ItemDropMultiplier);
+        int currCount = Math.Max(1, (int)Math.Floor(rawCurr) + (rng.NextDouble() < rawCurr - Math.Floor(rawCurr) ? 1 : 0));
         for (int c = 0; c < currCount; c++)
             if (drops.CurrencyDrop(state.AreaLevel, rng) is { } curr)
                 items.Add(curr);
 
-        // Generous gold pile (equivalent to a Unique/chest shipment payout).
-        if (drops.Gold(state.AreaLevel, MonsterRarity.Unique, rng, 2.0 * SystemSettings.Default.GoldDropMultiplier) is { } gold)
+        // Generous gold pile (equivalent to a Unique/chest shipment payout), respecting league GoldMultiplier.
+        if (drops.Gold(state.AreaLevel, MonsterRarity.Unique, rng, 2.0 * rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier) is { } gold)
             items.Add(gold);
 
         foreach (var drop in items)

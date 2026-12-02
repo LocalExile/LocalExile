@@ -695,8 +695,8 @@ public static partial class MapTorment
                 items.AddRange(Rares(killer, level, 1 + Math.Max(0, AreaStat(killer, Stat.MapTormentedSpiritsDropXAdditionalRareItems)), random));
                 if (TormentCatalog.ByRow(payout.SpiritRow) is { Unusual: true } unusual
                     && (unusual.Variety.EndsWith("Betrayer", StringComparison.Ordinal) ? Game.MapScarab(drops, random, level, Game.MapModsOf(player))
-                        : unusual.Variety.EndsWith("Felon", StringComparison.Ordinal) ? Unique(killer, level, random)
-                        : Game.RollMapDropForKill(killer, level, MonsterRarity.Unique, Math.Max(1, tier), random, chanceFactor: 100)) is { } own) items.Add(own);
+                        : unusual.Variety.EndsWith("Felon", StringComparison.Ordinal) ? Unique(killer, level, payout.Rarity, random)
+                        : (tier > 0 || level >= 58 ? Game.RollMapDropForKill(killer, level, MonsterRarity.Unique, tier, random, chanceFactor: 100) : null)) is { } own) items.Add(own);
             }
             if (payout.Mark is { } mark)
             {
@@ -707,9 +707,9 @@ public static partial class MapTorment
                 if (mark.Grip) rares = Math.Max(rares, payout.Rarity == MonsterRarity.Unique ? 3 : 2);
                 items.AddRange(Rares(killer, level, rares, random));
                 for (int i = Chance(Stat.MonsterDropAdditionalUniqueItems) + Count(Stat.PossessedMonsterDropItemTemplateForUniqueItem); i > 0; i--)
-                    if (Unique(killer, level, random) is { } unique) items.Add(unique);
+                    if (Unique(killer, level, payout.Rarity, random) is { } unique) items.Add(unique);
                 for (int i = Chance(Stat.MonsterDropAdditionalMapItems) + Count(Stat.PossessedMonsterDropTemplateAnyMap); i > 0; i--)
-                    if (Game.RollMapDropForKill(killer, level, MonsterRarity.Unique, Math.Max(1, tier), random, chanceFactor: 100) is { } map) items.Add(map);
+                    if ((tier > 0 || level >= 58) && Game.RollMapDropForKill(killer, level, MonsterRarity.Unique, tier, random, chanceFactor: 100) is { } map) items.Add(map);
                 for (int i = Count(Stat.PossessedMonsterDropTemplateAnyScarab); i > 0; i--)
                     if (Game.MapScarab(drops, random, level, Game.MapModsOf(player)) is { } scarab) items.Add(scarab);
                 foreach (var (stat, name) in new[] { (Stat.MonsterDropAdditionalWisdomScrolls, "Scroll of Wisdom"), (Stat.MonsterDropAdditionalPortalScrolls, "Portal Scroll") })
@@ -725,8 +725,8 @@ public static partial class MapTorment
                 {
                     foreach (var (stat, kind) in PossessedDropChances)
                         if (AreaStat(killer, stat) is int chance and > 0 && random.Next(100) < chance)
-                            if ((kind == "unique" ? Unique(killer, level, random)
-                                : kind == "map" ? Game.RollMapDropForKill(killer, level, MonsterRarity.Unique, Math.Max(1, tier), random, chanceFactor: 100)
+                            if ((kind == "unique" ? Unique(killer, level, payout.Rarity, random)
+                                : kind == "map" ? (tier > 0 || level >= 58 ? Game.RollMapDropForKill(killer, level, MonsterRarity.Unique, tier, random, chanceFactor: 100) : null)
                                 : Game.MapScarab(drops, random, level, Game.MapModsOf(player))) is { } extra) items.Add(extra);
                     int dustChance = AreaStat(killer, Stat.MapPossessedMonsterEquipmentDropsConvertedToDustPctChance);
                     if (dustChance > 0)
@@ -778,8 +778,8 @@ public static partial class MapTorment
                     ItemRarity.Rare, random) with { Identified = false } });
     }
 
-    static ItemDrops.Drop? Unique(Player player, int level, Random random) =>
-        DropsFor(player).UniqueDrop(level, random, itemLevel: level, inMap: level >= 68);
+    static ItemDrops.Drop? Unique(Player player, int level, MonsterRarity rarity, Random random) =>
+        DropsFor(player).UniqueDrop(level, random, itemLevel: level + ItemDrops.ItemLevelBonus(rarity), inMap: level >= 68);
 
     static async Task DropAll(Player player, List<ItemDrops.Drop> items, (int X, int Y) at, string label)
     {

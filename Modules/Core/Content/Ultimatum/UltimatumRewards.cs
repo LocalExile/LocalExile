@@ -62,12 +62,28 @@ public sealed partial class UltimatumModule
             return selected is not null && UniquesFor(p).Create(selected, rng) is { } unique
                 ? unique with { ItemLevel = level, Corrupted = true } : null;
         }
-        var weighted = chosen.Category == "currency_items" ? DropsFor(p).CurrencyDrop(level, rng)
+        var weighted = chosen.Category == "currency_items" ? DropsFor(p).CurrencyDrop(level, rng, excludeScrolls: true)
             : chosen.Category == "divination_cards" ? DropsFor(p).Card(rng, level, areaId: null, mapTier: 0) : null;
         var type = weighted?.Type ?? chosen.Pool[rng.Next(chosen.Pool.Length)];
         int tier = Math.Max(1, round + S(p, "map_ultimatum_reward_tiers_+"));
+        int stackCount;
+        if (chosen.Category == "currency_items")
+        {
+            double w = DropDataProvider.Default.Current.CurrencyWeights.TryGetValue(type.Id, out var row) ? row.Weight : 10.0;
+            // Prevent rare chase currency (Divine, Exalt, Sacred, Mirror, Lock) from exploding into stacks of 10 on round 10.
+            stackCount = w >= 80.0 ? Math.Min(tier, 8) : w >= 20.0 ? Math.Clamp((tier + 1) / 2, 1, 4) : 1;
+        }
+        else if (chosen.Category == "divination_cards")
+        {
+            double w = DropsFor(p).PublishedCategoryWeight("card", type.Id);
+            stackCount = w >= 0.002 ? Math.Clamp((tier + 1) / 3, 1, 3) : 1;
+        }
+        else
+        {
+            stackCount = tier;
+        }
         var item = (weighted?.Item ?? ItemCatalog.Create(type)) with { ItemLevel = level,
-            StackSize = (ushort)Math.Clamp(tier, 1, Math.Max(1, (int)type.MaxStack)) };
+            StackSize = (ushort)Math.Clamp(stackCount, 1, Math.Max(1, (int)type.MaxStack)) };
         if (chosen.Category is "jewellery" or "abyss" or "corrupted_rares" || type.Class == "Map")
             item = RollsFor(p).Alchemy(item, rng) ?? item;
         if (chosen.Category is "corrupted_rares" or "gem" || type.Class == "Map") item = item with { Corrupted = true };

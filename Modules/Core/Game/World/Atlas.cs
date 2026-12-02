@@ -329,12 +329,24 @@ public static partial class Game
         return global::AtlasStats.Compose(nodes);
     }
 
-    /// <summary>Number of completed Atlas bonus objectives on this account/league stash (each grants +1% = +10
-    /// permillage chance for dropped maps to drop 1 tier higher).</summary>
-    public static int AtlasBonusCompletedCount(Player player) =>
-        PersonalStashOf(player).ModuleData("atlas.bonusCompleted") is { Length: > 0 } raw
-            ? raw.Split(',', StringSplitOptions.RemoveEmptyEntries).Length
-            : 0;
+    /// <summary>Number of completed normal (non-unique, non-nightmare) Atlas bonus objectives on this account/league
+    /// stash (each grants +1% = +10 permillage chance for dropped maps to drop 1 tier higher in Standard; 0 in Ruthless).</summary>
+    public static int AtlasBonusCompletedCount(Player player)
+    {
+        if (LeagueFor(player).HardMode) return 0;
+        if (PersonalStashOf(player).ModuleData("atlas.bonusCompleted") is not { Length: > 0 } raw) return 0;
+        int count = 0;
+        foreach (string id in raw.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            if (!id.Contains("Unique", StringComparison.OrdinalIgnoreCase)
+                && !id.Contains("Nightmare", StringComparison.OrdinalIgnoreCase)
+                && !id.Contains("Sanctuary", StringComparison.OrdinalIgnoreCase)
+                && !id.Contains("Citadel", StringComparison.OrdinalIgnoreCase)
+                && !id.Contains("Fortress", StringComparison.OrdinalIgnoreCase)
+                && !id.Contains("Abomination", StringComparison.OrdinalIgnoreCase)
+                && !id.Contains("Ziggurat", StringComparison.OrdinalIgnoreCase))
+                count++;
+        return count;
+    }
 
     /// <summary>The stats of the area the player is in that league mechanics read: a map's own (its affixes, scarabs and
     /// fragments) and, in a map, the Atlas passives'. Uses <see cref="InstanceState.KeptAreaStats"/> directly when
