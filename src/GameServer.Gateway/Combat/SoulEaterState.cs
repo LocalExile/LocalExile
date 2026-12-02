@@ -4,10 +4,14 @@
 /// character size while the buff's source lasts. A soul is lost every half second once four seconds pass without
 /// eating one (poedb's buff text); Path of Building's base maximum is 45.
 /// </summary>
-public sealed class SoulEaterState
+public sealed class SoulEaterState(bool nonPlayer)
 {
+    public SoulEaterState() : this(false) { }
+
     public const int MaximumStacks = 45;
     public const double DecayIntervalSeconds = 0.5, RecentlySeconds = 4, AscensionCooldownSeconds = 0.5;
+    readonly double decayInterval = nonPlayer ? 0.2 : DecayIntervalSeconds;
+    readonly double recently = nonPlayer ? 2 : RecentlySeconds;
 
     int stacks;
     double lastSoul = double.NegativeInfinity, lastHitSoul = double.NegativeInfinity;
@@ -46,7 +50,7 @@ public sealed class SoulEaterState
     public Action? Changed;
 
     /// <summary>When the next soul is lost, as of the last read; null without souls.</summary>
-    public double? NextLossAt => stacks > 0 ? lastSoul + RecentlySeconds + DecayIntervalSeconds : null;
+    public double? NextLossAt => stacks > 0 ? lastSoul + recently + decayInterval : null;
 
     public int Stacks(double now)
     {
@@ -97,11 +101,12 @@ public sealed class SoulEaterState
     {
         if (!double.IsFinite(now) || now < 0) return;
         if (stacks == 0) { lastSoul = now; return; }
-        double idle = now - lastSoul - RecentlySeconds;
+        double idle = now - lastSoul - recently;
         if (idle < 0) return;
-        int lost = (int)Math.Floor(idle / DecayIntervalSeconds);
+        int lost = (int)Math.Min(stacks, Math.Floor((idle + 1e-9) / decayInterval));
         if (lost <= 0) return;
         stacks = Math.Max(0, stacks - lost);
-        lastSoul = stacks > 0 ? lastSoul + lost * DecayIntervalSeconds : now;
+        if (stacks == 0) DevourFed = false;
+        lastSoul = stacks > 0 ? lastSoul + lost * decayInterval : now;
     }
 }
