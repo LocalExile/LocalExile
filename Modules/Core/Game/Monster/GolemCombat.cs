@@ -1023,7 +1023,7 @@ public static partial class Game
             && GolemStat(g.Player, Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies) is int cursedPen and not 0)
             penetration = new(penetration.Fire + cursedPen, penetration.Cold + cursedPen, penetration.Lightning + cursedPen,
                 penetration.Chaos, penetration.ColdVsChilled);
-        var mitigated = rolled.Select((type, range) =>
+        var mitigated = target.Effects.RemoveImmuneDamage(rolled).Select((type, range) =>
         {
             if (range.IsZero || AvoidsMonsterDamageType(target, random)) return default;
             var resistance = MonsterHitResistance(target, type, penetration, now);
@@ -1446,6 +1446,11 @@ public static partial class Game
                             key => key == Stat.WitheredEffectPlusPct ? GolemStat(g.Own, Stat.MinionWitheredEffectPlusPct) : 0, now);
                         hazard.Carry[id] = now + .3;
                     }
+                }
+                if (m.Effects.ImmuneTo(hazard.Type))
+                {
+                    hazard.DamageCarry.Remove(id);
+                    continue;
                 }
                 bool elemental = DamageTypes.IsElemental(hazard.Type), chaos = hazard.Type == DamageType.Chaos;
                 double taken = Taken();

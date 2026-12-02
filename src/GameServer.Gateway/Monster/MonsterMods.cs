@@ -36,7 +36,21 @@ public sealed class MonsterModEffects
     readonly IReadOnlyDictionary<uint, int> ids;
 
     /// <summary>By stat id (StatCatalog.Id): a monster's stat graph's values, held as they are.</summary>
-    public MonsterModEffects(IReadOnlyDictionary<uint, int> ids) => this.ids = ids;
+    public MonsterModEffects(IReadOnlyDictionary<uint, int> ids)
+    {
+        this.ids = ids;
+        if (this[Stat.PhysicalImmunity] != 0) immunityMask |= 1 << (int)DamageType.Physical;
+        if (this[Stat.BaseFireImmunity] != 0) immunityMask |= 1 << (int)DamageType.Fire;
+        if (this[Stat.BaseColdImmunity] != 0) immunityMask |= 1 << (int)DamageType.Cold;
+        if (this[Stat.BaseLightningImmunity] != 0) immunityMask |= 1 << (int)DamageType.Lightning;
+        if (this[Stat.ChaosImmunity] != 0) immunityMask |= 1 << (int)DamageType.Chaos;
+    }
+
+    readonly int immunityMask;
+    public bool ImmuneTo(DamageType type) => (immunityMask & (1 << (int)type)) != 0;
+
+    public DamagePacket RemoveImmuneDamage(DamagePacket packet) => immunityMask == 0 ? packet
+        : packet.Select((type, range) => ImmuneTo(type) ? default : range);
 
     /// <summary>Monster.ot's <c>base_critical_strike_multiplier</c> (130), the critical multiplier of every monster.
     /// Game.exe (0x141e77eef) gives every monster weapon a 500 permyriad (5.00%) base critical strike chance.</summary>
@@ -434,6 +448,7 @@ public sealed class MonsterModCatalog
         Stat.BaseFireDamageResistancePct, Stat.BaseColdDamageResistancePct, Stat.BaseLightningDamageResistancePct,
         Stat.BaseChaosDamageResistancePct, Stat.BaseResistAllElementsPct, Stat.ResistAllPct,
         Stat.BaseAdditionalPhysicalDamageReductionPct,
+        Stat.PhysicalImmunity, Stat.BaseFireImmunity, Stat.BaseColdImmunity, Stat.BaseLightningImmunity, Stat.ChaosImmunity,
         Stat.EvasionRatingPlusPct, Stat.AccuracyRatingPlusPct, Stat.AlwaysCrit,
         Stat.LifeRegenerationRatePerMinutePct, Stat.RareMonsterModSpellDamageTakenPlusPctFinal, Stat.BaseDamageTakenPlusPct,
         Stat.MonsterBaseBlockPct, Stat.BaseCannotBeStunned, Stat.HitDamagePlusPctPer10PctMissingEnemyLife,
