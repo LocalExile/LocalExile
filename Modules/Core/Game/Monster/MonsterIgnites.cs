@@ -459,13 +459,14 @@ public static partial class Game
     // MonsterKilled).
     public static Task BurnIgnited(Player player) =>
         TickStrongestDots(player, player.Area.ActiveIgniteMonsters, m => m.Ignites, (m, now) => MonsterDotTaken(m, DamageType.Fire, now),
-            "burnt to death by ignite");
+            "burnt to death by ignite", beforeAdvance: SettleBleedingBeforeIgniteExpiry);
 
     // One tick of a strongest-only set (ignites, bleeds: <paramref name="of"/>), <paramref name="factor"/> the monster's
     // mitigation of it, <paramref name="aggravated"/> the strongest aggravated bleed's extra share (MonsterIgnites.Advance).
     static async Task TickStrongestDots(Player player, HashSet<uint> activeSet,
         Func<SpawnedMonster, MonsterIgnites> of, Func<SpawnedMonster, double, double> factor, string died,
-        Func<SpawnedMonster, double, double>? aggravated = null, Action<SpawnedMonster, double>? settle = null, bool chaos = false)
+        Func<SpawnedMonster, double, double>? aggravated = null, Action<SpawnedMonster, double>? settle = null,
+        bool chaos = false, Action<SpawnedMonster, double>? beforeAdvance = null)
     {
         if (activeSet.Count == 0) return;
         var hits = new List<(uint Id, SpawnedMonster M, uint Life, int Damage, bool Unowned)>();
@@ -493,6 +494,7 @@ public static partial class Game
                                 set.Accrue(boundary, factor(m, Math.BitDecrement(boundary)));
                         sample = Math.BitDecrement(now);
                     }
+                    beforeAdvance?.Invoke(m, now);
                     bool shieldProtects = !chaos || m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] != 0
                         || m.Effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] != 0;
                     double damageToKill = m.Life + (shieldProtects ? (double)MonsterEnergyShieldOf(m).Current : 0);

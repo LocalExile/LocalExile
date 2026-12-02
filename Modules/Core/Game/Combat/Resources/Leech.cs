@@ -178,7 +178,7 @@ public static partial class Game
         var gain = sources.GainOnHit;
         var cursedGain = sources.GainOnCursedAttackHit;
         if (sources.Attack && (cursedGain.Life > 0 || cursedGain.Mana > 0) && target.HasCurses
-            && target.Curses.All.Values.Any(curse => curse.Until > now))
+            && target.Curses.HasActive(now))
         {
             gain.Life = ActorScale.Saturate((long)gain.Life + cursedGain.Life);
             gain.Mana = ActorScale.Saturate((long)gain.Mana + cursedGain.Mana);
