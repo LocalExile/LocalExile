@@ -430,7 +430,7 @@ public static partial class Game
         TotemState.Totem? totem = null, bool cryExerted = false, int repeat = 0, SacrificeUse? sacrifice = null, double reoccurrenceMore = 1,
         (int X, int Y)? from = null, SupportedGem? capturedSkill = null, double hitAndAilmentMore = 1, int otherWarcryExertions = 0,
         int? rallyingDamage = null, bool fromMirage = false, bool seismicExerted = false, bool ancestralExerted = false,
-        bool allowDisgorge = false, bool playerAction = false)
+        bool allowDisgorge = false, bool playerAction = false, bool? placedMine = null)
     {
         // from: where a placed trap or mine stands, when it and not the player releases the skill.
         // A delayed release reads current combat state once, independently of the input handler's earlier snapshot.
@@ -624,9 +624,9 @@ public static partial class Game
             // Child stages and release specialization can introduce areas after this root is resolved.
             AreaHit = areaHitInputs is null ? DamagePacket.Empty : SupportedHitFrom(areaHitInputs, suppress: false, additionalIncreased: exertedIncreased),
             VsBlindedCriticalChance = SupportedCriticalChanceVsBlinded(player, skillId, release: true, handCritical, extraIncrease: 0, extraBaseCrit: exertedBaseCrit),
-            VsGroundCriticalChance = SupportedCriticalChanceVsGround(player, skillId, release: true, handCritical, extraIncrease: 0,
-                extraBaseCrit: exertedBaseCrit, stats: playerStats),
-            ActualCaster = totem is null ? null : TotemCasterStats(playerStats), FromTotem = totem is not null,
+            VsGroundCriticalChance = SupportedCriticalChanceVsGround(player, skillId, release: true, handCritical, extraIncrease: 0, extraBaseCrit: exertedBaseCrit, stats: playerStats),
+            ActualCaster = actualCaster,
+            FromTotem = totem is not null, FromTrapOrMine = placedMine.HasValue, FromMine = placedMine == true,
             Effect = gem.Effect, Level = gem.Level, Quality = gem.Quality, SourceSkill = skillId, Gem = gem.Gem,
             HitPacket = true, ActionSequence = sequence, PlayerAction = playerAction,
             VoidstormDriver = Own(VoidstormTrigger) > 0 && !spell && totem is null && from is null && !fromMirage
