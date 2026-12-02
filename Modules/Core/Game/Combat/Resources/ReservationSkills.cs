@@ -44,9 +44,11 @@ public static partial class Game
             StartThunderStormLocked(player, thunder, now);
     }
 
-    static void ReservationShockLocked(Player player, double now)
+    static void ReservationShockLocked(Player player, double now, int sourceEffect)
     {
-        if (!player.Reservations.Secondary && ReservationAura(player, "HeraldOfThunder") is { } thunder)
+        if (player.Reservations.Secondary
+            && (sourceEffect < 0 || SkillsFor(player).EffectId(sourceEffect) != "TempestShield")) return;
+        if (ReservationAura(player, "HeraldOfThunder") is { } thunder)
             StartThunderStormLocked(player, thunder, now);
     }
 
@@ -307,7 +309,16 @@ public static partial class Game
                 if (m.Hostile != true || m.Dead || m.Life == 0 || m.Invulnerable || m.Asleep
                     || MonsterAsleep(player, id)
                     || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m)) continue;
-                // Select the target profile before any RNG, outgoing effects, or this contact's own Blind.
+                if (tempest && MonsterBlocks(m, AreaRng(player), spell: true, now, skill.Stats, playerStats, player.Id))
+                {
+                    var atBlock = m.Walk.Position(now);
+                    player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionHit(player.Id, 0xffff, id,
+                        flags: MonsterHitFlags(blocked: true, critical: false), kind: 0x03,
+                        angle: HitAngle(atBlock.X - origin.X, atBlock.Y - origin.Y)),
+                        aura.Name + " blocked hit", id, m, WorldId: player.Id));
+                    continue;
+                }
+                // Select the target profile before applying this contact's own Blind or Chill.
                 bool targetWasBlinded = Blinded(player, id, now);
                 var contact = contactDamage ? ContactDamage(player, m, now, playerStats) : default;
                 contact = contact with { AddedPhysical = PoachersAddedPhysical(m, now) };

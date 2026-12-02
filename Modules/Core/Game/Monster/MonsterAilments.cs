@@ -837,7 +837,7 @@ public static partial class Game
                 if (unshocked) player.RecentEvents.RecordAmount(ShockedUnshockedEnemy, now);
                 if (playerHit && m.Hostile && !m.Dead && m.Life > 0
                     && Player(Stat.CreateHeraldOfThunderStormOnShockingEnemy) != 0)
-                    ReservationShockLocked(player, now);
+                    ReservationShockLocked(player, now, sourceEffect);
             }
         }
         if (m.Dead || m.Life == 0)
