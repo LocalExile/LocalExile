@@ -116,10 +116,13 @@ public static class SupportedAttackDamage
         var local = WeaponBase(weapon);
         var added = DamageStats.RawAdded(DamagePacket.Empty, get, spell: false);
         if (melee && !WeaponAttributeDamage.Armed(weapon))
+        {
             added = added.Add(DamageType.Lightning, new DamageRange(
                 get(Stat.AttackMinimumAddedMeleeLightningDamageWhileUnarmed),
-                get(Stat.AttackMaximumAddedMeleeLightningDamageWhileUnarmed)))
-                .Add(DamageType.Physical, Game.HollowPalmAddedPhysical(get, melee: true, armed: false));
+                get(Stat.AttackMaximumAddedMeleeLightningDamageWhileUnarmed)));
+            var physical = Game.HollowPalmAddedPhysical(get, melee: true, armed: false);
+            if (!physical.IsZero) added = added.Add(DamageType.Physical, physical);
+        }
         // Use the hand/skill's resolved rating, before target-conditional hit-chance modifiers.
         long accuracyGroups = Math.Max(0, accuracy.Rating) / 200;
         added = added.Add(DamageType.Lightning, new(
