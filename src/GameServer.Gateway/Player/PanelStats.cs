@@ -637,11 +637,21 @@ public static class PanelStats
     public static (double Life, double EnergyShield) LifeRegeneration(Func<uint, int> get, uint maxLife,
         uint maxEnergyShield, double lifeRegenerationFactor = 1)
     {
-        if (LifeRegenerationBlocked(get)) return (0, 0);
         double flatLife = get(Stat.BaseLifeRegenerationRatePerMinute)
             + (double)get(Stat.LifeRegenerationPerMinutePer1PctUncappedFireDamageResistance)
                 * Math.Max(0, get(Stat.UncappedFireDamageResistancePct));
-        int pctLife = get(Stat.LifeRegenerationRatePerMinutePct);
+        return SplitLifeRegeneration(get, flatLife, get(Stat.LifeRegenerationRatePerMinutePct), maxLife, maxEnergyShield,
+            lifeRegenerationFactor);
+    }
+
+    /// <summary>Routes regeneration earned during a resource step through the same modifiers as a flat regeneration rate.</summary>
+    public static (double Life, double EnergyShield) FlatLifeRegeneration(Func<uint, int> get, double earned,
+        double lifeRegenerationFactor) => SplitLifeRegeneration(get, earned, 0, 0, 0, lifeRegenerationFactor);
+
+    static (double Life, double EnergyShield) SplitLifeRegeneration(Func<uint, int> get, double flatLife, int pctLife,
+        uint maxLife, uint maxEnergyShield, double lifeRegenerationFactor)
+    {
+        if (LifeRegenerationBlocked(get)) return (0, 0);
         bool esAllowed = EnergyShield.ConversionAllowed(get);
         if (ZealotsOath(get))
         {

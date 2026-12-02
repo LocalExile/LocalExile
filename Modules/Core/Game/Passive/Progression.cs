@@ -2165,12 +2165,16 @@ public static partial class Game
                 pools.EnergyShield * Math.Max(0, 100L + bladeShield) / 100) };
         if (EquipmentInput(Stat.KeystoneMedvedsExchange) != 0)
             pools = pools with { Ward = (uint)(pools.Ward * 60L / 100) };
+        bool defencesAreZero = EquipmentInput(Stat.DefencesAreZero) != 0;
+        if (defencesAreZero)
+            pools = pools with { Armour = 0, Evasion = 0, EvasionWhileMoving = null, EnergyShield = 0 };
+
         player.Ward.SetMaximum(player.PlayerLife > 0 ? pools.Ward : 0);
         return pools with
         {
             IgnoreAttributeRequirements = ignoreAttributeRequirements,
             FixedMovementVelocity = fixedMovement > 0,
-            EvasionBasedOnWard = EquipmentInput(Stat.KeystoneVoranasAdaption) != 0,
+            EvasionBasedOnWard = !defencesAreZero && EquipmentInput(Stat.KeystoneVoranasAdaption) != 0,
             ImpalesNearbyEnemies = EquipmentInput(Stat.KeystoneImpale) != 0,
             HalveColdAndLightningResistance = EquipmentInput(Stat.KeystoneTemperedByWar) != 0,
             ZeroElementalResistance = EquipmentInput(Stat.ZeroElementalResistance) != 0,

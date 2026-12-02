@@ -1571,6 +1571,7 @@ public static partial class Game
                     FortificationOf(player).Clear();
                     leech.Clear(now);
                     player.LifeRecoup.Clear();
+                    SiphonRegenerationByPlayer.Remove(player);
                     ShieldRecoup.Remove(player);
                     PreventedDamageOf(player).Clear();
                     ClearDivineShield(player);
@@ -1676,8 +1677,9 @@ public static partial class Game
                         ? player.Pools.EnergyShield * (double)itemAuras.LifePerMinutePct / 6000
                             * EnergyShield.RegenerationMultiplier(RecoveryStat) * seconds
                         : piousEsActive ? itemLifeRegen * piousScaledFactor : 0;
+                    var siphon = TakeSiphonRegenerationLocked(player, RecoveryStat, lifeRegenFactor);
                     player.EnergyShield.Gain(leeched.EnergyShield + esFromLifeRate * seconds + periodicEs + periodicShield
-                        + divineShieldEs + itemEsRegen, esCeiling);
+                        + divineShieldEs + itemEsRegen + siphon.EnergyShield, esCeiling);
                     double fortificationLife = FortificationOf(player).TakeRecovery(AreaTime(player));
                     if (convertLifeRegen) player.EnergyShield.Gain(fortificationLife, esCeiling);
                     double wardBreakLife = player.WardBreak.TakeRecovery(now) * (noRegeneration ? 0 : mapRecovery);
@@ -1696,7 +1698,7 @@ public static partial class Game
                     // stops at the boundary; leech instances stay alive, but their recovery above Low Life is ignored.
                     double nonFlaskLife = (zealotsOath ? 0 : lifeRate * seconds + periodicLife + itemLifeRegen
                         + (fortificationLife + wardBreakLife + preventedLife + unhingedHitLife) * lifeRegenFactor)
-                        + leeched.Life + recoupLife + lifeRecharge;
+                        + leeched.Life + recoupLife + lifeRecharge + siphon.Life;
                     // Vaal Pact: "Cannot Recover Life other than from Leech" — only leech recovers life here; the
                     // regeneration, flask, recoup and other non-leech shares are blocked. Their Energy Shield
                     // conversions under Zealot's Oath above still apply (the stats are not removed).
@@ -1711,7 +1713,7 @@ public static partial class Game
                     // Only the base regeneration rate is known to the client; every other source reaches it by the update.
                     lifeUnpredicted = instantLifeChanged || wholeHealing > 0 || life > 0 || leeched.Life > 0 || recoupLife > 0 || lifeRecharge > 0
                         || (!zealotsOath && (periodicLife > 0 || itemLifeRegen > 0 || fortificationLife > 0 || wardBreakLife > 0
-                            || unhingedHitLife > 0 || preventedLife > 0));
+                            || unhingedHitLife > 0 || preventedLife > 0 || siphon.Life > 0));
                     AdvanceTincturesLocked(player, now, seconds, recoveryStats, out double tinctureManaDrain,
                         out double tinctureLifeDrain, ref deactivatedTinctures);
                     double baseManaDelta = mana + manaPerSecond * seconds + leeched.Mana
@@ -1874,6 +1876,7 @@ public static partial class Game
         player.WardBreak.TakeRecovery(now);
         player.Unhinged.HitRecovery.Take(now);
         player.HitRegenRecovery.Take(now);
+        SiphonRegenerationByPlayer.Remove(player);
         player.LifeRecoup.Take(now);
         if (ShieldRecoup.TryGetValue(player, out var recoup)) recoup.Take(now);
         DiscardDivineShieldLoading(player, now);

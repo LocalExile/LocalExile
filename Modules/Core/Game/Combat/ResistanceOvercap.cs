@@ -58,9 +58,12 @@ public static class ResistanceOvercap
         bool tempered = StatOf(Stat.KeystoneTemperedByWar) != 0;
         int coldForOvercap = tempered ? (coldRaw + penalty) / 2 : coldRaw + penalty;
         int lightningForOvercap = tempered ? (lightningRaw + penalty) / 2 : lightningRaw + penalty;
-        if (StatOf(Stat.ZeroElementalResistance) != 0) coldForOvercap = lightningForOvercap = 0;
+        bool zeroElemental = StatOf(Stat.ZeroElementalResistance) != 0;
+        if (zeroElemental) coldForOvercap = lightningForOvercap = 0;
         var derived = Increases(coldForOvercap, coldMax, Enabled(stats, sources, ColdEvasionFlag),
             lightningForOvercap, lightningMax, Enabled(stats, sources, LightningCritFlag));
+        int armourIncrease = zeroElemental || StatOf(Stat.ArmourIncreasedByOvercappedFireResistance) == 0 ? 0
+            : GameServer.Core.World.DamageModel.Overcap(ActorScale.Saturate((long)bonus.FireResistance + penalty), fireMax);
         int manaDivisor = StatOf(Stat.ManaIncreasedPerXOvercappedLightningResistanceChoirOfTheStorm);
         int manaIncrease = manaDivisor > 0
             ? GameServer.Core.World.DamageModel.Overcap(lightningForOvercap, lightningMax) / manaDivisor : 0;
@@ -70,6 +73,7 @@ public static class ResistanceOvercap
                 GameServer.Core.World.DamageModel.DefaultMaxResistance + bonus.ChaosMaxResistance);
         return bonus with
         {
+            ArmourPct = ActorScale.Saturate((long)bonus.ArmourPct + armourIncrease),
             ManaPct = ActorScale.Saturate((long)bonus.ManaPct + manaIncrease),
             EnergyShieldPct = ActorScale.Saturate((long)bonus.EnergyShieldPct + chaosIncrease),
             ColdResistance = coldRaw - CharacterStats.BaseResistance,
@@ -83,6 +87,7 @@ public static class ResistanceOvercap
 
     public static bool IsInput(uint name) => name is ColdEvasionFlag or LightningCritFlag or ColdAndLightningResistance
         or Stat.FireAndColdDamageResistancePct or Stat.FireAndLightningDamageResistancePct
+        or Stat.ArmourIncreasedByOvercappedFireResistance or Stat.BaseFireDamageResistancePct
         or Stat.BaseColdDamageResistancePct or Stat.BaseLightningDamageResistancePct or Stat.BaseResistAllElementsPct
         or Stat.BaseChaosDamageResistancePct or Stat.BaseMaximumChaosDamageResistancePct
         or Stat.ElementalResistancesAreLimitedByHighestMaximumElementalResistance or Stat.BaseMaximumFireDamageResistancePct
