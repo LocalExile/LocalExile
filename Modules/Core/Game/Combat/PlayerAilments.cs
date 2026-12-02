@@ -76,7 +76,7 @@ public static partial class Game
         // Ailment damage is a separate ordinary roll from the pre-hit range. Hit luck and the hit's critical
         // multiplier cannot alter its distribution; non-damaging ailments still use the actual mitigated hit.
         var ailmentBase = DamagePacket.Empty;
-        if (critical || settings.IgniteChance > 0)
+        if (!settings.NeverIgnite && (critical || settings.IgniteChance > 0))
         {
             if (settings.AllDamageCanIgnite) ailmentBase = baseHit.Roll(player.IncomingHitRandom);
             else

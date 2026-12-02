@@ -13,6 +13,7 @@ public sealed class PlayerElementalAilments
     public readonly record struct HitSettings(int IgniteChance, int FreezeChance, int ShockChance,
         int ChillEffectFinalPct, int ShockDurationFinalPct, int IgniteDamageFinalPct)
     {
+        public bool NeverIgnite { get; init; }
         public bool NeverFreeze { get; init; }
         public bool AllDamageCanIgnite { get; init; }
         public bool AllDamageCanFreeze { get; init; }
@@ -259,7 +260,7 @@ public sealed class PlayerElementalAilments
                 seconds * durationFactor, now, get, random, source, critAvoid,
                 kind == Kind.Ignite ? damagingAilmentDurationPct : 0);
             double SourceFactor(uint stat) => Math.Max(0, 1 + (settings.SourceStats?.Invoke(stat) ?? 0) / 100d);
-            if (critical || RandomRolls.Chance(settings.IgniteChance, 100, random))
+            if (!settings.NeverIgnite && (critical || RandomRolls.Chance(settings.IgniteChance, 100, random)))
             {
                 double fire = settings.AllDamageCanIgnite ? baseHit.MinTotal : baseHit[DamageType.Fire].Min;
                 Add(Kind.Ignite, fire * .9 * (critical ? MonsterCriticalAilmentMultiplier : 1)

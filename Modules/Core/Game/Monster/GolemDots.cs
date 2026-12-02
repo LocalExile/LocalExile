@@ -261,6 +261,8 @@ public static partial class Game
         SpawnedMonster source, DamagePacket rolled, bool critical, bool attack, double now,
         PlayerElementalAilments.HitSettings ailments, double damagingAilmentFactor, double hitCriticalMultiplier)
     {
+        if (BlindedEnemyModifier(player, source, now, Stat.EnemiesBlindedByYouCannotInflictDamagingAilments, reduction: false) != 0)
+            return;
         var target = golem.Monster;
         var effects = source.Mods.Effects;
         var victim = target.Effects;

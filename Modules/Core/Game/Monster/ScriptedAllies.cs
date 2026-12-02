@@ -33,7 +33,7 @@ public static partial class Game
         var damageRoll = FriendlyHitAgainst(source, attack, target, now).Roll(random, source.Effects[Stat.BaseExtraDamageRolls]);
         var rolled = MonsterModHit(source, damageRoll, target.Life, target.MaxLife, random, out bool critical,
             () => target.Effects.NoExtraCriticalDamage ? 100 : target.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct],
-            now: now, cannotCrit: cannotCrit, baseCritPermyriad: crit);
+            now: now, cannotCrit: cannotCrit, baseCritPermyriad: crit, blindViewer: player);
         rolled = default(HitRollModifiers).Against(target, now).ApplyDamageMultiplier(rolled, random);
         var mitigated = MitigateMonsterHit(target, rolled, now, penetration);
         hitCode = HitCode(mitigated);

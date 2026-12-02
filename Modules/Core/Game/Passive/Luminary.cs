@@ -415,7 +415,8 @@ public static partial class Game
         }
         var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, random, !attack.Spell && !attack.Secondary).Roll(random),
             m.Life, m.MaxLife, random, out bool critical, now: now,
-            cannotCrit: MonsterAttackCannotCrit(player, source, attack, now), additionalCritical: BrittleCriticalChance(m, now))
+            cannotCrit: MonsterAttackCannotCrit(player, source, attack, now), additionalCritical: BrittleCriticalChance(m, now),
+            blindViewer: player)
             .Scale(SappedDamageFactor(source, now) * SigilEnemyDamageFactor(player, source, now));
         double total = 0;
         var mitigated = DamagePacket.Empty;

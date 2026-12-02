@@ -215,11 +215,12 @@ public static partial class Game
         int PlayerStat(uint key) => playerStats.GetValueOrDefault(key);
         int RawCritical(uint key) => IsCriticalProhibition(key) ? 0 : PlayerStat(key);
         var weapon = WeaponProfileFor(player, activeSet: true);
-        int weaponBase = hand == AttackHand.Off && OffhandWeaponFor(player) is not null
-            ? HandWeaponCritical(player, hand, playerStats) : weapon.Critical;
+        var off = hand == AttackHand.Off ? OffhandWeaponFor(player) : null;
+        int weaponBase = off is not null ? HandWeaponCritical(player, hand, playerStats) : weapon.Critical;
         int basis = ActorScale.Saturate((long)AttackBaseCriticalStrike.OfMainHand(!weapon.Unarmed, weaponBase, RawCritical) + extraBaseCrit);
+        int meleeMore = SecondSightCriticalMore(player, playerStats, off?.Melee ?? (weapon.Unarmed || weapon.Melee));
         return DisplayedCriticalChance(player, AttackBaseCriticalStrike.ChanceOfBase(basis,
-            player.Pools.CriticalStrikeChancePct + extraIncreasedCrit, RawCritical), RawCritical);
+            player.Pools.CriticalStrikeChancePct + extraIncreasedCrit, RawCritical, meleeMore: meleeMore), RawCritical);
     }
 
     /// <summary>Increased attack speed exclusive to the off hand, before inherent dual-wield multipliers.</summary>

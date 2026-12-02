@@ -242,7 +242,7 @@ public static partial class Game
             m.Life, m.MaxLife, random, out critical,
             selfCriticalReduction: effects.NoExtraCriticalDamage ? static () => 100 : null,
             now: now, cannotCrit: MonsterAttackCannotCrit(player, source, attack, now),
-            additionalCritical: BrittleCriticalChance(m, now), baseCritPermyriad: baseCrit)
+            additionalCritical: BrittleCriticalChance(m, now), baseCritPermyriad: baseCrit, blindViewer: player)
             .Scale(source.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(source, now)
                 * TauntedHitAgainstMinion(player, attacker, source, g, now) * SigilEnemyDamageFactor(player, source, now)
                 * BringTheBattleFactor(player, source, g.Id, now)
