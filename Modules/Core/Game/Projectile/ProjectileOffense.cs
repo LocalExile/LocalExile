@@ -176,6 +176,8 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     /// <summary>The client spawns this use's primary projectiles itself (its own skill use), so the server sends no object
     /// for them; continuation children still get one.</summary>
     public bool ClientPredicted { get; init; }
+    /// <summary>Released by the player's ordinary gem action, whose animation can supply the flight visual.</summary>
+    public bool PlayerAction { get; init; }
     public Game.ProjectilePresentation? Presentation { get; init; }
     /// <summary>Send S→C 0x1af on each contact (the target's blood and particles), as the melee default attack does.
     /// <see cref="ActionSequence"/> is the shot's action, so the client matches the package to it (kind 3,
