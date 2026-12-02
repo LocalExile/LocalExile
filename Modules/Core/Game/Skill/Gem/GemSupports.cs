@@ -167,11 +167,14 @@ public sealed class GemSupports
         if (Of(active) is not { Support: false, CannotBeSupported: false } target) return [];
         var types = target.Types.ToHashSet();
         var minionTypes = target.MinionTypes.ToHashSet();
+        var activeWeapons = allOneHandMelee ? skills.WeaponRestrictions(active) : null;
         var all = candidates.Where(c => Of(c.Effect) is { Support: true } support
                 && (sourceIsGem || !support.SupportsGemsOnly))
             .Where(c => Of(c.Effect)?.Id != "SupportCastWhenDamageTaken"
                 || skills.PlayerLevelReq(active, activeLevel) <= skills.PlayerLevelReq(c.Effect, c.Level))
             .Select(c => (Gem: c, Effect: Of(c.Effect)!))
+            .Where(c => activeWeapons is not { Count: > 0 } || c.Effect.Weapons.Length == 0
+                || activeWeapons.Overlaps(c.Effect.Weapons))
             .GroupBy(c => Family(c.Effect))
             .Select(g => g.OrderByDescending(c => c.Effect.Regular is not null).ThenByDescending(c => c.Gem.Level)
                 .ThenByDescending(c => c.Gem.Quality).ThenBy(c => c.Gem.Socket).First()).ToList();
