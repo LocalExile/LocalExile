@@ -1209,6 +1209,12 @@ public static partial class Game
             GrandSpectrum.Apply(sources, Stats);
         }
         sourcesKey = sourcesKey with { Flags = conditionFlags };
+        if (sources.GetValueOrDefault(Stat.GlobalDefencesPlusPctIfNoDefenceModifiersOnEquipmentExceptBodyArmour)
+                is int noDefenceModsBonus and not 0
+            && !equipment.Any(e => e.Row != PlayerInventories.BodyArmour && !inactive.Contains(e.Item.Id)
+                && e.Item.Item.Mods.Any(mod => catalog.Mods.ByHash(mod.Hash)?.Tags.Contains("defences") == true)))
+            sources[Stat.GlobalDefencesPlusPct] = ActorScale.Add(Stat.GlobalDefencesPlusPct,
+                sources.GetValueOrDefault(Stat.GlobalDefencesPlusPct), noDefenceModsBonus);
         if (!ItemEffectRules.Enabled)
         {
             // The legacy trigger reads the item-local level from actual active equipment.
