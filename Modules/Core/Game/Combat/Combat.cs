@@ -5761,7 +5761,7 @@ public static partial class Game
                             at: at, targetId: id, melee: meleeSkill);
                         int targetChance = forceCritical || shatteringCritical ? 10_000 : fullLifeStrike.CriticalChance(criticalChance);
                         critical = RollCriticalStrike(player, WeaponCriticalChanceOverride(targetChance, weaponLocal), skillStats,
-                                attack: !spell, skillRoll: criticalRoll, playerStats: playerStats)
+                                attack: !spell, skillRoll: criticalRoll, playerStats: playerStats, finalRepeat: isFinalSpellRepeat)
                             && (spell || GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom));
                     }
                     rolled = damageRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage);

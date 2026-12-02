@@ -129,8 +129,12 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int>? skill)
     {
         uint stat = critical ? Stat.CriticalStrikesDealNoDamage : Stat.NonCriticalStrikesDealNoDamage;
-        return player.GetValueOrDefault(stat) != 0 || (skill?.GetValueOrDefault(stat) ?? 0) != 0
-            ? DamagePacket.Empty : rolled;
+        if (player.GetValueOrDefault(stat) != 0 || (skill?.GetValueOrDefault(stat) ?? 0) != 0)
+            return DamagePacket.Empty;
+        if (critical) return rolled;
+        long nonCritical = (long)player.GetValueOrDefault(Stat.NonCriticalDamageMultiplierPlusPct)
+            + (skill?.GetValueOrDefault(Stat.NonCriticalDamageMultiplierPlusPct) ?? 0);
+        return nonCritical == 0 ? rolled : rolled.Scale(Math.Max(0, 1 + nonCritical / 100d));
     }
 
     internal DamagePacket CompleteCriticalMultiplier(DamagePacket rolled, Random random, bool critical, long criticalDoubleDamage) =>
