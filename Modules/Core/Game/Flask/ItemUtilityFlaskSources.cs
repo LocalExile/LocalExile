@@ -14,6 +14,7 @@ public static partial class Game
         (Stat.LocalUniqueFlaskLeechLightningDamagePctAsLifeDuringFlaskEffect, Stat.BaseLifeLeechFromLightningDamagePermyriad, false),
         (Stat.LocalUniqueFlaskMinimumAddedLightningDamageToAttacksDuringFlaskEffect, Stat.AttackMinimumAddedLightningDamage, false),
         (Stat.LocalUniqueFlaskMaximumAddedLightningDamageToAttacksDuringFlaskEffect, Stat.AttackMaximumAddedLightningDamage, false),
+        (Stat.LocalFlaskAdditionalPhysicalDamageReductionPct, Stat.BaseAdditionalPhysicalDamageReductionPct, false),
         (Stat.LocalFlaskZealotsOath, Stat.KeystoneZealotsOath, true),
         (Stat.LocalFlaskUnholyMightDuringFlaskEffect, Stat.HasUnholyMight, true),
         (Stat.LocalFlaskLifeRecoveryFromFlasksAlsoRecoversEnergyShield, Stat.LifeRecoveryFromFlasksAlsoRecoversEnergyShield, true),
