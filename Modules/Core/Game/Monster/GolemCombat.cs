@@ -1135,7 +1135,7 @@ public static partial class Game
         int Golem(uint name) => PanelStats.Of(name, golemRaw);
         double ailmentArea = golemRaw(Stat.ElementalStatusEffectAuraRadius) > 0
             ? SkillArea.Modifier(golemRaw, a.Attack.Spell) : 1;
-        target.Ailments.Inflict(mitigated, critical, target.MaxLife, now, Golem,
+        target.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(target), now, Golem,
             n => target.Effects[n], AreaRng(player), ailmentArea,
             coldTakenFromChill: Golem(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0);
         CommitMinionHitLocked(player, id, target, hit, damage, now, $"golem {g.Id:x} {a.Id}", stun, g.Monster, g.Own, g);
@@ -1147,8 +1147,11 @@ public static partial class Game
             if (damage > 0 && (Golem(Stat.FireExposureOnHitMagnitude) < 0 || Golem(Stat.ColdExposureOnHitMagnitude) < 0
                 || Golem(Stat.LightningExposureOnHitMagnitude) < 0))
                 ExposureOnHitLocked(target, Golem, mitigated, now, random);
-            if (damage > 0 && mitigated.MinTotal > 0 && Golem(Stat.ChanceToInflictSappedPct) > 0)
-                AlternateAilmentsOnHitLocked(target, mitigated.Scale(damage / mitigated.MinTotal), critical, now, Golem, random);
+            if (damage > 0 && mitigated.MinTotal > 0
+                && (Golem(Stat.ChanceToScorchPct) > 0 || Golem(Stat.ChanceToInflictFrostburnPct) > 0
+                    || Golem(Stat.ChanceToInflictSappedPct) > 0))
+                AlternateAilmentsOnHitLocked(target, mitigated.Scale(damage / mitigated.MinTotal), critical, now, Golem,
+                    random, attack: !a.Attack.Spell && !a.Attack.Secondary);
             HitDebuffsOnHitLocked(target, Golem, a.Attack.Spell, critical, now, AreaRng(player),
                 targetWasFullLife: false, minionAttack: !a.Attack.Spell && !a.Attack.Secondary);
             TemporalChainsOnSuccessfulHitLocked(player, target, now, effects.Stats,
