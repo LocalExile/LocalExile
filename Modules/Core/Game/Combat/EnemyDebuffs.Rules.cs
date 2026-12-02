@@ -560,11 +560,11 @@ public static partial class Game
                 Resistance(player, GameServer.Core.World.DamageType.Lightning),
                 MaxResistance(player, GameServer.Core.World.DamageType.Lightning))
             : null;
-        var cursedCorpses = alive && StatOf(playerStats, CursedCorpseBlast) > 0 ? OwnCursedCorpses(player, now).ToArray() : [];
-        if (cursedCorpses.Length > 0 || steps.HadCursedCorpses)
+        var cursedCorpses = alive ? OwnCursedCorpses(player, now, StatOf(playerStats, CursedCorpseBlast)) : [];
+        if (cursedCorpses.Count > 0 || steps.HadCursedCorpses)
             SyncZones(player, player.Id, ZoneKind.CursedCorpses, cursedCorpses.Select(c => (c.Id, KillExplosionRadius, c.At)),
                 new(ReachesHostileMonsters(player, body: false), Changed: id => MonsterDebuffsChanged(player, id.Value)));
-        steps.HadCursedCorpses = cursedCorpses.Length > 0;
+        steps.HadCursedCorpses = cursedCorpses.Count > 0;
         var aegis = PhysicalAegisStatus(player, now);
         int aegisReach = alive && aegis.Active && PhysicalAegisHasBlind(player, aegis) ? PhysicalAegisRadius(player, aegis) : 0;
         bool trackPresence = alive
