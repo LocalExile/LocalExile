@@ -69,6 +69,7 @@ public static class IncomingResourceDefences
     {
         double factor = Math.Max(0, 1 + get(TakenStat) / 100.0)
             * Math.Max(0, 1 + get(ConditionalTakenStat) / 100.0)
+            * Math.Max(0, 1 + get(Stat.DamageTakenPlusPctFinalIfYouHaveAnActiveTotemFromAbyssBloodline) / 100.0)
             * Math.Max(0, 1 - Math.Clamp(lessPct, 0, 100) / 100.0);
         uint[] extra = _finalTaken;
         for (int i = 0; i < extra.Length; i++)
@@ -84,6 +85,7 @@ public static class IncomingResourceDefences
         decimal value = Math.Max(0, damage)
             * Math.Max(0m, 1 + get(TakenStat) / 100m)
             * Math.Max(0m, 1 + get(ConditionalTakenStat) / 100m)
+            * Math.Max(0m, 1 + get(Stat.DamageTakenPlusPctFinalIfYouHaveAnActiveTotemFromAbyssBloodline) / 100m)
             * (1 - Math.Clamp(lessPct, 0, 100) / 100m);
         uint[] extra = _finalTaken;
         for (int i = 0; i < extra.Length; i++)
