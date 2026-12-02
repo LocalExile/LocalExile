@@ -404,7 +404,10 @@ public sealed class MonsterIgnites
         Add(now, perSecond, seconds, false, 0, 0, 1, loot);
 
     public bool AddEquivalentOnKill(double now, double perSecond, double seconds, Player owner) =>
-        Add(now, perSecond, seconds, false, 0, 0, 1, equivalentIgniteOwner: owner);
+        AddEquivalentOnKill(now, perSecond, seconds, owner, 0);
+
+    public bool AddEquivalentOnKill(double now, double perSecond, double seconds, Player owner, int physicalConversion) =>
+        Add(now, perSecond, seconds, false, 0, 0, 1, physicalConversion: physicalConversion, equivalentIgniteOwner: owner);
 
     bool Add(double now, double perSecond, double seconds, bool aggravated, int spread, int damageTakenPct, int concurrentLimit,
         KillLootSupport loot = default, Player? spreadOwner = null, int physicalConversion = 0, Player? equivalentIgniteOwner = null)

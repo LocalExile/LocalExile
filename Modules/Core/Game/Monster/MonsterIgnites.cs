@@ -452,6 +452,7 @@ public static partial class Game
         var ignites = kill.Monster.Ignites;
         double damage = Math.Max(ignites.StrongestDamagePerSecond(now), ignites.KillingDamagePerSecond);
         if (damage <= 0) return;
+        int physicalConversion = StatSourceValues(player).GetValueOrDefault(Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire);
         const int radius = 20;
         foreach (var (id, enemy) in player.Area.MonstersNear(kill.At, radius))
         {
@@ -461,7 +462,7 @@ public static partial class Game
             int avoid = MonsterIgniteAvoidance(enemy.Effects);
             if (avoid > 0 && RandomRolls.Chance(avoid, 100, AreaRng(player))) continue;
             double seconds = Ailments.IgniteDurationSeconds * MonsterIgnites.SelfDuration(key => enemy.Effects[key]);
-            if (!enemy.Ignites.AddEquivalentOnKill(now, damage, seconds, player)) continue;
+            if (!enemy.Ignites.AddEquivalentOnKill(now, damage, seconds, player, physicalConversion)) continue;
             player.Area.ActiveIgniteMonsters.Add(id);
             player.Area.RecentlyIgnitedMonsters.Add(id);
             InflictedLocked(player, enemy, AilmentType.Ignite, now + seconds / enemy.RecipientDebuffRate);

@@ -820,8 +820,8 @@ public sealed class MonsterElementalAilments
             seconds = Math.Max(seconds, attacker(Stat.FreezeMinimumDurationXMs) / 1000.0);
             effect = effect with
             {
-                FreezeDamageTakenPct = Math.Max(attacker(Stat.FrozenMonstersTakePctIncreasedDamage),
-                    attacker(Stat.FrozenMonstersTakeIncreasedDamage) != 0 ? 20 : 0),
+                FreezeDamageTakenPct = (int)Math.Clamp((long)attacker(Stat.FrozenMonstersTakePctIncreasedDamage)
+                    + (attacker(Stat.FrozenMonstersTakeIncreasedDamage) != 0 ? 20 : 0), 0, int.MaxValue),
             };
             if (rules.Freeze.ThawChillMagnitude > 0 && !CannotInflict("chill", attacker) && !Immune(Kind.Chill, target))
                 effect = effect with
