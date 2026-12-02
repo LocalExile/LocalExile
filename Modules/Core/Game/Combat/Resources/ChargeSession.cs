@@ -55,6 +55,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     /// <summary>An event was queued: the ticker steps again if it had stopped.</summary>
     public Action? Woken;
     internal Action<double, double>? OnslaughtFromFrenzy;
+    internal Action<ChargeType, double>? ShareCharge { get; init; }
 
     /// <summary>Events wait: the ticker works the character's stats out (outside the lock) before the next step.</summary>
     public bool Pending => !events.IsEmpty;
@@ -107,6 +108,8 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         foreach (var p in ChargeGains.Periodics) Record(p.Stat);
         foreach (uint name in ChargeTriggers.Observed) Record(name);
         Record(Stat.KeystoneQuietMight);
+        Record(Stat.KeystoneConduit);
+        Record(Stat.EnduranceOnlyConduit);
         observed = seen;
     }
 
@@ -241,6 +244,8 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     {
         SettleDegeneration(now);
         observed[Stat.KeystoneQuietMight] = stats(Stat.KeystoneQuietMight);
+        observed[Stat.KeystoneConduit] = stats(Stat.KeystoneConduit);
+        observed[Stat.EnduranceOnlyConduit] = stats(Stat.EnduranceOnlyConduit);
         if (e is ChargeEvent.WhenHit) { LastHitAt = now; Degeneration.HitUntil = now + RecentlySeconds; }
         if (e is ChargeEvent.Hit { Critical: true }) Degeneration.CritUntil = now + RecentlySeconds;
         if (e is ChargeEvent.Set set)
@@ -370,7 +375,13 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         expected[(int)gain.Type] = State.Held(gain.Type);
         // A successful gain refreshes the type even at its cap. Minimums, direct sets and converted charges
         // cannot manufacture a standard-charge gain history.
-        if (gain.Count > 0 && l.Maximum > 0 && !Converted(gain.Type)) gained?.Invoke(gain.Type, now);
+        if (gain.Count > 0 && l.Maximum > 0 && !Converted(gain.Type))
+        {
+            gained?.Invoke(gain.Type, now);
+            if (!gain.Shared && now2 > l.Minimum && (Observed(Stat.KeystoneConduit) != 0
+                || gain.Type == ChargeType.Endurance && Observed(Stat.EnduranceOnlyConduit) != 0))
+                ShareCharge?.Invoke(gain.Type, now);
+        }
         log.Add($"{gain.Source}: {Charges.Label(gain.Type, Converted(gain.Type))} charges {before} -> {now2}/{l.Maximum}" +
             (toMaximum ? " (to maximum)" : "") + $", {l.DurationMs / 1000.0:0.###} s");
         // "On reaching maximum" (Tulfall, Malachai's Loop, The Eternal Apple): only the gain that reaches it.
