@@ -200,8 +200,8 @@ public static class ChargeGains
     /// minimum), and the stat or rule that granted it (for the log). <paramref name="ToMaximum"/>: up to the maximum.</summary>
     public readonly record struct Gain(ChargeType Type, int Count, string Source, bool ToMaximum = false)
     {
-        internal bool Shared { get; init; }
         public const int All = -int.MaxValue;
+        internal bool Shared { get; init; }
     }
 
     /// <summary>Whether a chance (percent) succeeds: never at 0 or below, always at 100 or above, otherwise one
