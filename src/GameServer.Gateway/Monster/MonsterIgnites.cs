@@ -319,6 +319,16 @@ public sealed class MonsterIgnites
         return false;
     }
 
+    /// <summary>The next start or expiry of an ignite after this time.</summary>
+    public double NextChangeAt(double now)
+    {
+        double next = double.PositiveInfinity;
+        foreach (var ignite in active)
+            if (ignite.From > now) next = Math.Min(next, ignite.From);
+            else if (ignite.Until > now) next = Math.Min(next, ignite.Until);
+        return next;
+    }
+
     /// <summary>The strongest ignite's damage per second at <paramref name="now"/> (0 when none burns; the
     /// <see cref="Stacks"/> strongest together).</summary>
     public double PerSecond(double now) => Dealing(active.Where(i => i.From <= now && now < i.Until).ToList(), 0, out _);

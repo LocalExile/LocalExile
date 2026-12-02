@@ -11,6 +11,89 @@ public sealed class AilmentsDebuffsAuditTests
     }
 
     [Fact]
+    public async Task Tempest_Rising_counts_elementally_afflicted_wearer_and_enemies_in_presence_as_moving()
+    {
+        var clock = new VineClock { At = 10 };
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        var player = fixture.Player;
+        player.Walk.Teleport(100, 100, clock.At);
+        var boots = Assert.IsType<Item>(Game.UniquesFor(player).Create("The Tempest Rising", new Random(1)));
+        Game.ItemsOf(player).Add(PlayerInventories.Boots, 0, 0, boots with { Identified = true });
+        var stats = Game.CharacterPlayerStats(player);
+        Assert.NotEqual(0, stats.GetValueOrDefault(Stat.EnemiesInPresenceAndYouCountAsMovingWhenAffectedByElementalAilments));
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        try
+        {
+            SpawnedMonster Enemy(uint id, int x, bool affected, bool aggravated = false, int stacks = 1,
+                double chillSeconds = 3, Player? source = null)
+            {
+                var enemy = new SpawnedMonster("bleed target", new(x, 100, 0), 0, 0, 1000)
+                    { ObjectId = id, Hostile = true };
+                player.Area.Monsters[id] = enemy;
+                Game.BleedOnHitLocked(source ?? player, id, enemy,
+                    new(100, 10, 10, 10, 10, 5, 100, Stacks: stacks, Aggravated: aggravated), false, clock.At);
+                if (affected)
+                    Assert.NotNull(enemy.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, chillSeconds, clock.At,
+                        _ => 0, _ => 0, stated: 15));
+                Assert.False(enemy.Walk.Moving(clock.At));
+                return enemy;
+            }
+
+            var near = Enemy(101, 175, affected: true);
+            var far = Enemy(102, 185, affected: true);
+            var clean = Enemy(103, 175, affected: false);
+            var aggravated = Enemy(104, 175, affected: true, aggravated: true);
+            var crimsonDance = Enemy(105, 175, affected: true, stacks: Game.CrimsonDanceStacks);
+            var chillExpires = Enemy(106, 175, affected: true, chillSeconds: .5);
+            var scorchExpires = Enemy(107, 175, affected: false);
+            Assert.NotNull(scorchExpires.RuleAilments.Add((int)Game.AlternateKind.Scorch, clock.At, .5, 20));
+            var igniteExpires = Enemy(108, 175, affected: false);
+            Game.IgniteOnHitLocked(player, 108, igniteExpires, new(100, 4, 4, 4, 4, .5, 100), false, clock.At);
+
+            var peer = new Player(new(1, "animate", 1000, 1000, 100, 100, null, []), 2, 1)
+                { Instance = player.Instance, Connection = { PlayerSent = true }, PlayerLife = 1000 };
+            player.Instance.AddPlayer(player);
+            var peerBleed = Enemy(109, 175, affected: true, source: peer);
+            peer.LeavingArea = true;
+
+            clock.At++;
+            await Game.BurnIgnited(player);
+            await Game.BleedMonsters(player);
+            Assert.Equal(970u, near.Life);
+            Assert.Equal(990u, far.Life);
+            Assert.Equal(990u, clean.Life);
+            Assert.Equal(970u, aggravated.Life);
+            Assert.Equal(990u, crimsonDance.Life);
+            Assert.Equal(980u, chillExpires.Life);
+            Assert.Equal(980u, scorchExpires.Life);
+            Assert.Equal(978u, igniteExpires.Life);
+            Assert.Equal(970u, peerBleed.Life);
+
+            player.Walk.Teleport(90, 100, clock.At);
+            clock.At++;
+            await Game.BleedMonsters(player);
+            Assert.Equal(960u, near.Life);
+            Assert.Equal(940u, aggravated.Life);
+
+            double start = clock.At;
+            player.EnergyShield.Empty();
+            Assert.True(player.IncomingAilments.ApplyBleed(start, 100, 5));
+            player.ElementalAilments.Inflict(PlayerElementalAilments.Kind.Chill, 15, .5, start, _ => 0, new ZeroRandom());
+            uint life = player.PlayerLife;
+            Game.AdvancePlayerAilmentsLocked(player, start, start + 1, stats);
+            Assert.Equal(life - 200, player.PlayerLife);
+            Game.AdvancePlayerAilmentsLocked(player, start + 1, start + 2, stats);
+            Assert.Equal(life - 300, player.PlayerLife);
+        }
+        finally
+        {
+            player.Instance.RemovePlayer(player.Id);
+            Game.AreaUpdateContext.Value = previous;
+        }
+    }
+
+    [Fact]
     public async Task Vinespike_Cordial_slows_enemies_on_hits_only_during_paid_life_flask_recovery()
     {
         var clock = new VineClock();

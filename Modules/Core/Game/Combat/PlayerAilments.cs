@@ -170,6 +170,42 @@ public static partial class Game
     public static double PlayerAilmentDamageTakenFactor(Player player, double now, int increasedPct = 0) =>
         player.ElementalAilments.DamageTakenFactor(now, increasedPct, PaidChannelSuppressesShock(player));
 
+    // Take the intervals before the elemental DoT advance prunes expired effects. Count only the portion of a
+    // bleed's requested interval that overlaps one of these or the player's actual walk.
+    static Func<double, double, double> BleedMovingSeconds(Player player, double from, double until, int groundChill)
+    {
+        if (player.ElementalAilments.GroundShockPct > 0 || groundChill > 0)
+            return (start, end) => end - start;
+
+        List<(double Start, double End)>? affected = null;
+        var elemental = player.ElementalAilments;
+        var alternate = player.RuleAilments;
+        for (double at = from; at < until;)
+        {
+            double next = Math.Min(until, elemental.NextChangeAt(at) ?? until);
+            next = NextAlternateElementalAilmentExpiry(alternate, at, next);
+            var (ignite, chill, freeze, shock) = elemental.Snapshot(at);
+            if (ignite || chill > 0 || freeze || shock > 0 || HasAlternateElementalAilment(alternate, at))
+                (affected ??= []).Add((at, next));
+            at = next;
+        }
+        return affected is null ? player.Walk.MovingSeconds : MovingSeconds;
+
+        double MovingSeconds(double start, double end)
+        {
+            double result = 0;
+            foreach (var (ailmentStart, ailmentEnd) in affected!)
+            {
+                if (ailmentEnd <= start) continue;
+                if (end <= ailmentStart) break;
+                if (start < ailmentStart) result += player.Walk.MovingSeconds(start, ailmentStart);
+                result += Math.Min(end, ailmentEnd) - Math.Max(start, ailmentStart);
+                start = ailmentEnd;
+            }
+            return result + (start < end ? player.Walk.MovingSeconds(start, end) : 0);
+        }
+    }
+
     public static int AdvancePlayerAilmentsLocked(Player player, double from, double until,
         IReadOnlyDictionary<uint, int> stats)
     {
@@ -223,6 +259,10 @@ public static partial class Game
         double letheFactor = letheShade && until <= dotStart + 1 ? .5 : 1;
         int damage = 0, lifeDamage = auraDamage;
         bool cannotBeDamaged = player.Immune || Get(Stat.BaseCannotBeDamaged) > 0;
+        Func<double, double, double> bleedMovingSeconds = !player.IncomingAilments.Idle
+            && Get(Stat.EnemiesInPresenceAndYouCountAsMovingWhenAffectedByElementalAilments) != 0
+            ? BleedMovingSeconds(player, from, until, Get(Stat.ActionSpeedMinusPctFromChill))
+            : player.Walk.MovingSeconds;
         if (player.ElementalAilments.HasEffects)
         {
             if (HasOverTimeShift(DamageType.Fire, Get, out _))
@@ -328,7 +368,7 @@ public static partial class Game
             lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + player.IncomingAilments.Advance(from, until,
                 player.Pools, player.EnergyShield, ailmentGet, bleedRes, bleedMaxRes,
                 poisonRes, poisonMaxRes, cannotBeDamaged,
-                bleedImmune, poisonImmune, player.Walk.MovingSeconds,
+                bleedImmune, poisonImmune, bleedMovingSeconds,
                 ref player.NonChaosDotBypassCarry, ref player.ChaosDotBypassCarry, GuardDamageOverTime(player, physical),
                 letheFactor * PlayerLifeFlaskOverTimeTakenFactor(player, Get), routePoison, player.InCausticCloud,
                 observeBleed, sourceFactor));
