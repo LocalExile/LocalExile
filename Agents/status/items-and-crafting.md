@@ -38,14 +38,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
-- Retail 3.29 loot parity (offline verified; live client check pending): 4-bucket IIQ/IIR/party(+hired mercenary
-  category split)/map/gold isolation, additive Eldritch Altars, Delirium fog scaling, `DropCategoryMultipliers` (T17
-  More Currency/Scarabs/Cards), `MapDropEquity` and Voidstone Nightmare DR, `IgnoreQuantBonus` and `IsScalable=0`,
-  over-level penalty, 104 restored core bases, core `UniqueMapDrop()`, natural unique sockets & Ancient Orb ilvl,
-  88 restored gems & Ruthless `Uncarved Gemstone`, calibrated 3.29 currency & Ruthless weights, monotonic
-  Standard/Ruthless tier-weighted uniques (0 inversions, 636 locked exclusives + corrupted-only global filter), 96 boss pools (427 rows), 24
-  future-proof `drop_reward_pools` (431 rows), 437 `drop_currency_sources` (incl. 5 active `GlobalRare` drops),
-  Atlas/Scarab/Strongbox/league parity fixes, and `ItemRolls` hot-path caching.
+- Retail 3.29 loot parity, checked offline only (live client check pending): separate player, area, party and monster
+  quantity/rarity buckets, over-level penalty, tiered unique pools, boss pools and future league reward pools.
   Docs: [drop data](../docs/dev/drop-data-schema.md).
 - Voidbringer loses mana after a successful skill use, independently of the skill cost.
 - Equipped jewel, weapon and flask modifiers affect qualifying hits, projectiles and recovery.
