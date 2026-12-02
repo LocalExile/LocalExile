@@ -166,6 +166,15 @@ public static partial class Game
         .Where(g => g is { Kind: FlaskGrounds.Kind.ConsecratedGround, EnemyDamageTakenPct: > 0 } && InZone(player, player.Id, FlaskGroundZones, g.Id, id))
         .Select(g => g.EnemyDamageTakenPct).DefaultIfEmpty(0).Max();
 
+    public static int OwnConsecratedDamagingAilmentDurationPct(Player player, double now, Func<uint, int> get)
+    {
+        int pct = get(Stat.ConsecratedGroundDamagingAilmentDurationOnSelfPlusPct);
+        if (pct == 0) return 0;
+        var at = player.Walk.Position(now);
+        return player.FlaskGrounds.Grounds.Any(ground => ground.Kind == FlaskGrounds.Kind.ConsecratedGround
+            && ground.Ends > now && ground.Covers(at) && ground.SourceAlive?.Invoke(now) != false) ? pct : 0;
+    }
+
     internal static bool OnConsecratedGround(FlaskGrounds.State state, bool alive, IEnumerable<FlaskGrounds.Ground> covering, double now)
     {
         FlaskGrounds.Coverage coverage = default, curseCoverage = default, enhancedRegenCoverage = default;

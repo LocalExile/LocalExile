@@ -133,7 +133,8 @@ public static partial class Game
         // The auras shared with allies (readers skip a dead or in-town giver); their zones follow the player.
         player.SharedAuras = [.. player.Auras.Values.Where(a => !a.SelfOnly && SharedPlayerAura(a.EffectId)).Select(a => new SharedAura(a,
                 AuraRadius.Of(a, player.Pools.AuraAreaPct, SkillsFor(player), Stats),
-                player.Pools.AuraEffectPct + a.SupportEffectPct)).Concat(SharedAvianAuras(player))];
+                player.Pools.AuraEffectPct + a.SupportEffectPct)).Concat(SharedAvianAuras(player)),
+            .. HasPerquilAllyLuck(player) ? [PerquilLuck] : Array.Empty<SharedAura>()];
         player.Fortification = OwnFortificationShareLocked(player, AreaTime(player));
         SyncSharedAuraZones(player, player.SharedAuras);
     }
