@@ -311,13 +311,21 @@ public sealed class WardloopAndCwdtMechanicsTests
             Assert.Equal(life - 50u, player.PlayerLife);
             overrides.Remove(Stat.FireDamageTakenWhenEnemyIgnited);
 
-            // 3. Scold's Bridle: 400% of mana cost as Physical damage on manual PayMana, 0 when triggered.
+            // 3. Scold's Bridle: 400% of mana actually paid upfront, including when triggered.
             overrides[Stat.SelfPhysicalDamageOnSkillUsePctManaCost] = 400;
             life = player.PlayerLife;
+            Assert.True(Game.PayMana(player, fireballId, out uint freeMana, out _, 0, triggered: true));
+            Assert.Equal(0u, freeMana);
+            Assert.Equal(life, player.PlayerLife);
+            Assert.True(Game.PayMana(player, fireballId, out uint nonUpfrontMana, out _, 100, upfront: false));
+            Assert.True(nonUpfrontMana > 0);
+            Assert.Equal(life, player.PlayerLife);
             Assert.True(Game.PayMana(player, fireballId, out uint paidMana, out _, 100, triggered: true));
             Assert.True(paidMana > 0);
-            Assert.Equal(life, player.PlayerLife);
+            Assert.Equal(life - paidMana * 4, player.PlayerLife);
+            life = player.PlayerLife;
             Assert.True(Game.PayMana(player, fireballId, out paidMana, out _));
+            Assert.True(paidMana > 0);
             Assert.Equal(life - paidMana * 4, player.PlayerLife);
             overrides.Remove(Stat.SelfPhysicalDamageOnSkillUsePctManaCost);
 

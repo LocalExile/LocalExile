@@ -542,8 +542,14 @@ public static partial class Game
             && ReservationAura(player, "HeraldOfIce") is { AffectsSelf: true };
         bool heraldryLightning = playerStats.GetValueOrDefault(Stat.NearbyEnemiesHaveLightningExposureWhileYouAreAffectedByHeraldOfThunder) != 0
             && ReservationAura(player, "HeraldOfThunder") is { AffectsSelf: true };
+        bool greyWind = false;
+        if (alive && playerStats.GetValueOrDefault(Stat.NearbyEnemiesHaveFireExposureWhileYouAreAtMaximumRage) != 0)
+        {
+            var rage = player.Rage.Read(now, RageStats.Inputs(player, playerStats.GetValueOrDefault));
+            greyWind = rage.Maximum > 0 && rage.Current == rage.Maximum;
+        }
         var nearbyExposures = (
-            Fire: alive && (masterOfFire || heraldryFire)
+            Fire: alive && (masterOfFire || heraldryFire || greyWind)
                 ? InflictedExposure(playerStats.GetValueOrDefault, DamageType.Fire, DefaultExposure) : 0,
             Cold: alive && heraldryCold
                 ? InflictedExposure(playerStats.GetValueOrDefault, DamageType.Cold, DefaultExposure) : 0,

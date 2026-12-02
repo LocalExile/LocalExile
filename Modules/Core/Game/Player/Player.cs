@@ -756,6 +756,8 @@ public static partial class Game
                     GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, physical, physical),
                     AreaTime(player), "death from Scold's Bridle self-damage");
         }
+        if (upfront && !triggered)
+            TawhanukuOnPaidSpellLocked(player, supported.Effect, (long)cost + life + es + fromEs + rage, playerStats);
         if (upfront && (cost > 0 || life > 0)) QueueKitavaCostTrigger(player, supported, cost, life, playerStats);
         return true;
     }
@@ -2124,6 +2126,15 @@ public static partial class Game
     public static int Resistance(Player player, DamageType type)
     {
         if (player.Pools.ZeroElementalResistance && DamageTypes.IsElemental(type)) return 0;
+        var fixedResistances = player.Pools.FixedElementalResistances;
+        int? fixedValue = type switch
+        {
+            DamageType.Fire => fixedResistances.Fire,
+            DamageType.Cold => fixedResistances.Cold,
+            DamageType.Lightning => fixedResistances.Lightning,
+            _ => null,
+        };
+        if (fixedValue is int value) return value;
         int modifier = type switch
         {
             DamageType.Fire => player.Pools.FireResistance,

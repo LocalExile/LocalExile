@@ -56,14 +56,18 @@ public static class ResistanceOvercap
         if (StatOf(Stat.ElementalResistancesAreLimitedByHighestMaximumElementalResistance) != 0)
             fireMax = coldMax = lightningMax = Math.Max(fireMax, Math.Max(coldMax, lightningMax));
         bool tempered = StatOf(Stat.KeystoneTemperedByWar) != 0;
-        int coldForOvercap = tempered ? (coldRaw + penalty) / 2 : coldRaw + penalty;
-        int lightningForOvercap = tempered ? (lightningRaw + penalty) / 2 : lightningRaw + penalty;
+        int fireForOvercap = Fixed(sources, Stat.FireDamageResistanceIsPct)
+            ?? ActorScale.Saturate((long)bonus.FireResistance + penalty);
+        int coldForOvercap = Fixed(sources, Stat.ColdDamageResistanceIsPct)
+            ?? (tempered ? (coldRaw + penalty) / 2 : coldRaw + penalty);
+        int lightningForOvercap = Fixed(sources, Stat.LightningDamageResistanceIsPct)
+            ?? (tempered ? (lightningRaw + penalty) / 2 : lightningRaw + penalty);
         bool zeroElemental = StatOf(Stat.ZeroElementalResistance) != 0;
         if (zeroElemental) coldForOvercap = lightningForOvercap = 0;
         var derived = Increases(coldForOvercap, coldMax, Enabled(stats, sources, ColdEvasionFlag),
             lightningForOvercap, lightningMax, Enabled(stats, sources, LightningCritFlag));
         int armourIncrease = zeroElemental || StatOf(Stat.ArmourIncreasedByOvercappedFireResistance) == 0 ? 0
-            : GameServer.Core.World.DamageModel.Overcap(ActorScale.Saturate((long)bonus.FireResistance + penalty), fireMax);
+            : GameServer.Core.World.DamageModel.Overcap(fireForOvercap, fireMax);
         int manaDivisor = StatOf(Stat.ManaIncreasedPerXOvercappedLightningResistanceChoirOfTheStorm);
         int manaIncrease = manaDivisor > 0
             ? GameServer.Core.World.DamageModel.Overcap(lightningForOvercap, lightningMax) / manaDivisor : 0;
@@ -85,7 +89,11 @@ public static class ResistanceOvercap
         };
     }
 
+    internal static int? Fixed(IReadOnlyDictionary<uint, int> sources, uint key) =>
+        sources.GetValueOrDefault(key) is int value and not 0 ? value : null;
+
     public static bool IsInput(uint name) => name is ColdEvasionFlag or LightningCritFlag or ColdAndLightningResistance
+        or Stat.FireDamageResistanceIsPct or Stat.ColdDamageResistanceIsPct or Stat.LightningDamageResistanceIsPct
         or Stat.FireAndColdDamageResistancePct or Stat.FireAndLightningDamageResistancePct
         or Stat.ArmourIncreasedByOvercappedFireResistance or Stat.BaseFireDamageResistancePct
         or Stat.BaseColdDamageResistancePct or Stat.BaseLightningDamageResistancePct or Stat.BaseResistAllElementsPct
