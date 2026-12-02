@@ -3,7 +3,12 @@ using GameServer.Core.Protocol.Instance;
 public static partial class Game
 {
     sealed record SkeletonWeaponSlot(Item? MainHand, Item? Equipped, SkillCatalog.Unarmed? Weapon, Dictionary<uint, int> Gear);
-    sealed class SkeletonWeaponHit { public double At = double.NegativeInfinity; }
+    sealed class SkeletonWeaponHit
+    {
+        public double At = double.NegativeInfinity;
+        public double CriticalAt = double.NegativeInfinity;
+        public int CriticalEpoch;
+    }
     static readonly RuleTable<Player, SkeletonWeaponSlot> SkeletonWeaponSlots = new();
     static readonly RuleTable<Player, System.Runtime.CompilerServices.ConditionalWeakTable<Item, SkeletonWeaponHit>> SkeletonWeaponHits = new();
 
@@ -31,14 +36,46 @@ public static partial class Game
     }
 
     static Item? SkeletonWeaponContactSource(Player player, AttackHand hand, IReadOnlyDictionary<uint, int>? local) =>
-        (local?.GetValueOrDefault(Stat.LocalGrantSkeletonWarriorsTripleDamageOnHit) > 0 || local?.GetValueOrDefault(Stat.LocalUseSkillOnCritPct) > 0)
+        (local?.GetValueOrDefault(Stat.LocalGrantSkeletonWarriorsTripleDamageOnHit) > 0
+            || local?.GetValueOrDefault(Stat.LocalUseSkillOnCritPct) > 0
+            || local?.GetValueOrDefault(Stat.LocalEnergyShieldRegenerationPerMinutePctIfCritRecently) > 0)
             ? (hand == AttackHand.Off ? ActiveOffHand(player) : ActiveMainHand(player))?.Item : null;
 
-    static void RecordWeaponContactLocked(Player player, double now, Item? source, Item? second = null)
+    static void RecordWeaponContactLocked(Player player, double now, Item? source, bool critical, Item? second = null)
     {
         player.RecentEvents.Record(StatConditions.HitEnemyWithWeapon, now);
-        if (source is not null) SkeletonWeaponHits.GetOrCreateValue(player).GetValue(source, static _ => new()).At = now;
-        if (second is not null) SkeletonWeaponHits.GetOrCreateValue(player).GetValue(second, static _ => new()).At = now;
+        if (source is not null) Record(source);
+        if (second is not null && !ReferenceEquals(source, second)) Record(second);
+
+        void Record(Item weapon)
+        {
+            var contact = SkeletonWeaponHits.GetOrCreateValue(player).GetValue(weapon, static _ => new());
+            contact.At = now;
+            if (!critical || player.PlayerLife == 0 || ItemModStats.LocalValue(weapon, ItemsFor(player).Mods,
+                Stat.LocalEnergyShieldRegenerationPerMinutePctIfCritRecently) <= 0) return;
+            contact.CriticalAt = now;
+            contact.CriticalEpoch = player.IncomingHitEpoch;
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+        }
+    }
+
+    static int WeaponCriticalShieldRegeneration(Player player, double now)
+    {
+        if (player.PlayerLife == 0 || !SkeletonWeaponHits.TryGetValue(player, out var history)) return 0;
+        int main = From(ActiveMainHand(player)?.Item);
+        return ActorScale.Saturate((long)main + From(ActiveOffHand(player)?.Item));
+
+        int From(Item? weapon)
+        {
+            if (weapon is null || !history.TryGetValue(weapon, out var contact)
+                || contact.CriticalEpoch != player.IncomingHitEpoch || now < contact.CriticalAt) return 0;
+            double remaining = contact.CriticalAt + RecentEvents.WindowSeconds - now;
+            if (remaining <= 0) return 0;
+            int regen = ItemModStats.LocalValue(weapon, ItemsFor(player).Mods,
+                Stat.LocalEnergyShieldRegenerationPerMinutePctIfCritRecently);
+            if (regen > 0) StatsChangeIn(remaining);
+            return regen;
+        }
     }
 
     static void RecordWeaponHitEventsLocked(Player player, double now, AttackHand hand, string? weaponClass,

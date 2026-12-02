@@ -144,6 +144,9 @@ public static partial class Game
             if (GetIn(stats, Stat.EsRegenerationPerMinutePctWhileStationary) is int stationaryRegen and not 0
                 && !player.Walk.Moving(now))
                 AddTo(stats, Stat.BaseEnergyShieldRegenerationRatePerMinutePct, stationaryRegen);
+            int weaponCriticalRegen = WeaponCriticalShieldRegeneration(player, now);
+            if (weaponCriticalRegen > 0)
+                AddTo(stats, Stat.BaseEnergyShieldRegenerationRatePerMinutePct, weaponCriticalRegen);
             if (GetIn(stats, Stat.EnergyShieldRegenerationPctPerMinuteIfEnemyCursedRecently) is int cursedRegen and not 0
                 && player.RecentEvents.Happened(CursedEnemyRecently, now))
                 AddTo(stats, Stat.BaseEnergyShieldRegenerationRatePerMinutePct, cursedRegen);

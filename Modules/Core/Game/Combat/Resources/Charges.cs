@@ -183,7 +183,10 @@ public static partial class Game
 
     // A skill the player used, after its cost (CastGemSkill): the "when you use a Vaal Skill / Cast a Curse Spell /
     // Throw a Trap" gains.
-    public static void ChargesOnSkillUse(Player player, int effect, bool vaal, bool threwTrap = false)
+    public static void ChargesOnSkillUse(Player player, int effect, bool vaal) =>
+        ChargesOnSkillUse(player, effect, vaal, threwTrap: false);
+
+    static void ChargesOnSkillUse(Player player, int effect, bool vaal, bool threwTrap)
     {
         if (effect < 0) return;
         var skills = SkillsFor(player);

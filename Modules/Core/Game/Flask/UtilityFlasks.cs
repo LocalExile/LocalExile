@@ -87,8 +87,10 @@ public static partial class Game
             // The "during effect" suffix buffs this use sends — one buff instance per suffix, on the
             // flask's slot with the flask's duration (UtilityFlasks.ShowBuffs), so the effect carries them and
             // EndBuffs removes exactly those.
-            var suffixBuffs = UtilityFlasks.SuffixBuffRowsFor(local, ItemsFor(player).SuffixBuffRows)
-                .Select(row => (Buff: player.NextBuff++, Row: row)).ToArray();
+            var suffixRows = UtilityFlasks.SuffixBuffRowsFor(local, ItemsFor(player).SuffixBuffRows);
+            bool petrifies = local.GetValueOrDefault(Stat.LocalFlaskIsPetrified) != 0;
+            if (petrifies) suffixRows = [.. suffixRows, BuffRow("petrified", 613)];
+            var suffixBuffs = suffixRows.Select(row => (Buff: player.NextBuff++, Row: row)).ToArray();
             var effect = new UtilityFlasks.Active(flask.Id, (byte)slot, type.Name, utility, player.NextBuff++,
                 utility.Extra is null ? null : player.NextBuff++, stats, now, now + seconds)
                 {
@@ -99,6 +101,13 @@ public static partial class Game
             if (player.UtilityFlaskEffects.Of(flask.Id) is { } previous)
                 QueueUtilityFlaskEnd(player, state, previous, "refreshed");
             UtilityFlasks.Start(player, effect, () => RecomputePoolsAndSpeed(player));
+            if (petrifies && EffectivePlayerActionFactor(player) <= 0)
+            {
+                CancelMeleeRepeats(player, now);
+                Interlocked.Increment(ref player.ActionCount);
+                SetChannelSkill(player, 0, now);
+                player.Walk.Cancel(now);
+            }
             gainedSouls = ApplyUtilityResourceEffectsLocked(player, local, spentCharges, now, effectPower, Get);
             if (local.GetValueOrDefault(Stat.LocalFlaskConsumesXFrenzyChargesOnUse) is > 0 and var frenzyCost)
             {

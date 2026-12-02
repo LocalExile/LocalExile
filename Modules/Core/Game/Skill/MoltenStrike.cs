@@ -492,7 +492,7 @@ public static partial class Game
                 if (hit.Life < lifeBefore) RecordResonanceHitLocked(player, m, skillStats, rolled, now);
                 if (weapon.ItemClass is not null)
                 {
-                    RecordWeaponContactLocked(player, now, weaponContactSource);
+                    RecordWeaponContactLocked(player, now, weaponContactSource, critical && m.Hostile);
                     if (m.Hostile)
                         RecordWeaponHitEventsLocked(player, now, hand, weapon.ItemClass, weapon.LocalSources, critical);
                 }
