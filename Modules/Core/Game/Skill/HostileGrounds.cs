@@ -65,36 +65,51 @@ public static partial class Game
     /// keeping its buff with <paramref name="stats"/> on the player standing in it. A kind without art (Art "") sends no
     /// object: the skill's own action draws that ground.</summary>
     public static async Task PlaceHostileGround(Player player, uint owner, GroundKind kind,
-        IReadOnlyDictionary<uint, int> stats, (int X, int Y) at, double radius, double seconds)
+        IReadOnlyDictionary<uint, int> stats, (int X, int Y) at, double radius, double seconds,
+        (int X, int Y)? trailEnd = null)
     {
         if (radius <= 0 || seconds <= 0) return;
-        uint placed = 0;
+        int count = 0;
+        uint first = 0;
         await SendWorldBatch(player, [], admission =>
         {
             if (player.Closed || player.LeavingArea) return null;
             double now = AreaTime(player);
             if (player.Area.Monsters.TryGetValue(owner, out var source) && MonsterDamageSuppressed(source, now))
                 stats = stats.Where(s => !GroundDamageStat(s.Key)).ToDictionary();
-            uint ground = player.TakeObjectId();
             bool drawn = kind.Art.Length > 0;
-            HostileGrounds.GetOrCreateValue(player.Area)[ground] = new(ground, owner, kind.BuffRow, stats, at, radius,
-                now + seconds, drawn, kind.UseEffectObject);
-            placed = ground;
-            if (!drawn) return null;
             float scale = kind.ArtRadius > 0 ? (float)(radius * WorldPerCell / kind.ArtRadius) : 1;
             var bytes = new WorldRecordBuilder(player, admission);
-            if (kind.UseEffectObject)
-                bytes.Create(ground, InstanceEntities.CreateObject(ground, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                    new EffectObject(at.X, at.Y, kind.Art) { Flags0 = EffectObject.FixedRotation }.Blob()));
-            else
-                bytes.Create(ground, InstanceEntities.CreateObject(ground, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath),
-                    new GroundEffectObject(at.X, at.Y, kind.ArtRow, kind.Art, (float)seconds) { Scale = scale, Team = 1 }.Blob()));
-            bytes.Presentation(ground, InstanceProtocol.EnterWakeZone(ground));
-            return bytes.Build();
+            var end = trailEnd ?? at;
+            int segments = (int)Math.Ceiling(Dist(at, end) / Math.Max(1, radius));
+            (int X, int Y)? previous = null;
+            for (int i = 0; i <= segments; i++)
+            {
+                double fraction = segments > 0 ? (double)i / segments : 0;
+                var point = (X: (int)Math.Round(at.X + (end.X - at.X) * fraction),
+                    Y: (int)Math.Round(at.Y + (end.Y - at.Y) * fraction));
+                if (point == previous) continue;
+                previous = point;
+                uint ground = player.TakeObjectId();
+                if (count == 0) first = ground;
+                HostileGrounds.GetOrCreateValue(player.Area)[ground] = new(ground, owner, kind.BuffRow, stats, point,
+                    radius, now + seconds, drawn, kind.UseEffectObject);
+                count++;
+                if (!drawn) continue;
+                if (kind.UseEffectObject)
+                    bytes.Create(ground, InstanceEntities.CreateObject(ground, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                        new EffectObject(point.X, point.Y, kind.Art) { Flags0 = EffectObject.FixedRotation }.Blob()));
+                else
+                    bytes.Create(ground, InstanceEntities.CreateObject(ground, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath),
+                        new GroundEffectObject(point.X, point.Y, kind.ArtRow, kind.Art, (float)seconds) { Scale = scale, Team = 1 }.Blob()));
+                bytes.Presentation(ground, InstanceProtocol.EnterWakeZone(ground));
+            }
+            return bytes.Count > 0 ? bytes.Build() : null;
         });
-        if (placed != 0)
-            Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{owner:x} leaves {kind.Type} ground 0x{placed:x} (GroundEffects row {kind.ArtRow}) at "
-                + $"({at.X}, {at.Y}), radius {radius:0.#}, {seconds:0.#} s: " + string.Join(", ", stats.Select(s => $"{s.Key} {s.Value}")));
+        if (count != 0)
+            Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{owner:x} leaves {kind.Type} ground 0x{first:x} (GroundEffects row {kind.ArtRow}) at "
+                + $"({at.X}, {at.Y}), radius {radius:0.#}, {seconds:0.#} s: " + string.Join(", ", stats.Select(s => $"{s.Key} {s.Value}"))
+                + (count > 1 ? $" ({count} patches)" : ""));
     }
 
     /// <summary>World units per cell (the client's 10.869565 = 250 / 23).</summary>
@@ -128,7 +143,7 @@ public static partial class Game
                 }
             var playerAt = player.Walk.Position(now);
             bool exposed = player.PlayerLife > 0 && !InGracePeriod(player);
-            var unaffected = exposed && grounds is { IsEmpty: false } ? UnaffectedByGround(player) : default;
+            var unaffected = exposed && (grounds is { IsEmpty: false } || shared is { IsEmpty: false }) ? UnaffectedByGround(player) : default;
             ushort fireRow = GroundTypes.GetValueOrDefault("Fire").Buff;
             ushort causticRow = GroundTypes.GetValueOrDefault("CausticCloud").Buff;
             ushort fireBuff = unaffected.Burning ? fireRow : (ushort)0;

@@ -760,6 +760,42 @@ public static partial class MonsterSkills
         }
     }
 
+    internal static async Task PlaceWhirlingTrail(Player player, uint id, (int X, int Y) from, (int X, int Y) to,
+        IReadOnlyDictionary<uint, int> stats, double seconds)
+    {
+        if (from == to) return;
+        int fire = stats.GetValueOrDefault(Stat.WhirlingBladesBaseGroundFireDamageToDealPerMinute);
+        int chaos = stats.GetValueOrDefault(Stat.WhirlingBladesBaseGroundChaosDamageToDealPerMinute);
+        if (seconds <= 0 || fire <= 0 && chaos <= 0) return;
+        var instance = player.Instance;
+        if (fire > 0 && GroundKindOf("Fire", stats.GetValueOrDefault(Stat.GroundFireArtVariation)) is { } burning)
+            await Place(burning, Stat.BaseFireDamageTakenPerMinute, fire);
+        if (chaos > 0 && GroundKindOf("CausticCloud", stats.GetValueOrDefault(Stat.GroundCausticArtVariation)) is { } caustic)
+            await Place(caustic, Stat.BaseChaosDamageTakenPerMinute, chaos);
+
+        async Task Place(GroundKind kind, uint damageStat, int damage)
+        {
+            var groundStats = new Dictionary<uint, int> { [damageStat] = damage };
+            foreach (var peer in player.Frames.Players())
+                if (ReferenceEquals(peer.Instance, instance) && !peer.Closed && !peer.LeavingArea)
+                    await PlaceHostileGround(peer, id, kind, groundStats, from, kind.ArtCells, seconds, trailEnd: to);
+        }
+    }
+
+    static uint ThornsAlly(Player player, uint caster, (int X, int Y) from, double now)
+    {
+        uint closest = 0;
+        double closestDistance = ThornsAllyReach;
+        foreach (var (id, ally) in player.Area.MonstersNear(from, ThornsAllyReach))
+        {
+            if (id == caster || !ally.Hostile || ally.Dead || ally.Life == 0) continue;
+            double distance = Dist(from, ally.Walk.Position(now));
+            if (distance > closestDistance || (distance == closestDistance && closest != 0 && id >= closest)) continue;
+            (closest, closestDistance) = (id, distance);
+        }
+        return closest;
+    }
+
     static void RallyAllies(Player player, uint id, SpawnedMonster caster, ChargeType type, int count, double radius)
     {
         if (player.Closed || player.LeavingArea || caster.Dead || caster.Life == 0 || !caster.Hostile) return;
