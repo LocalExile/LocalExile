@@ -477,7 +477,9 @@ public static partial class MonsterSkills
                 || (a.Effect is int ce && SkillCatalog.ActionTypeId(ce) is "ShieldCharge" or "NewShieldCharge" or "NewNewShieldCharge"));
         if (isShieldCharge)
         {
-            await Charge(player, id, m, action, a, chargePct > 0 ? chargePct : 75);
+            int throughDistance = use.Stats.GetValueOrDefault(Stat.ShieldChargeContinuePastTarget) != 0
+                ? Math.Max(1, use.Stats.GetValueOrDefault(Stat.ShieldChargeExtraDistance)) : 0;
+            await Charge(player, id, m, action, a, chargePct > 0 ? chargePct : 75, throughDistance, use.Stats);
             return;
         }
         string? effectId = a.Effect is int effectRow && use.Shape == MonsterSkillShape.Travel
@@ -770,7 +772,7 @@ public static partial class MonsterSkills
     /// The skill's movement bonus goes to the client as the monster's movement_velocity_+% (0xf5) while it runs, the
     /// server's walk charges at the same speed (PlayerWalk.Charge), and the hit lands where and when the walk arrives.</summary>
     static async Task Charge(Player player, uint id,
-        SpawnedMonster m, int action, MonsterAttack a, int bonusPct)
+        SpawnedMonster m, int action, MonsterAttack a, int bonusPct, int throughDistance, IReadOnlyDictionary<uint, int> stats)
     {
         int ownPct = m.Mods.Effects.MovementPct;
         double walkSpeed, chargeSpeed;
@@ -784,7 +786,10 @@ public static partial class MonsterSkills
             if (MonsterSwingOrderLocked(player, m, a, action, false, a.Seconds, AreaTime(player), seq) is not { } order) return null;
             (startedAt, seq) = (order.StartedAt, order.Sequence);
             from = order.From;
-            if (Landing(player, m, from, order.Player) is not { } chargeTarget) return null;
+            var landing = throughDistance > 0
+                ? ChargeThroughLanding(player, m, from, order.Player, throughDistance)
+                : Landing(player, m, from, order.Player);
+            if (landing is not { } chargeTarget) return null;
             target = chargeTarget;
             // The client drops a charge whose straight line meets terrain: its monster stays where it stands, so there is
             // no charge to send (sync trace 2026-11-17: Jonah Unchained stood still on five lines past a pillar that the
@@ -823,7 +828,36 @@ public static partial class MonsterSkills
         if (!player.Closed && !m.Dead)
             SetStats(player, id, [(Stat.MovementVelocityPlusPct, ownPct)]);
         if (arrived && !a.Damage.IsZero)
-            await MonsterContact(player, id, m, action, seq, a with { Range = ChargeEndRadius, Use = null });
+        {
+            double fraction = Math.Clamp(Dist(from, m.Walk.Position(AreaTime(player))) / ChargeDistance, 0, 1);
+            double more = Math.Max(0, 1 + stats.GetValueOrDefault(Stat.ShieldChargeDamagePlusPctMaximum) * fraction / 100);
+            await MonsterContact(player, id, m, action, seq, a with
+            {
+                Range = ChargeEndRadius,
+                Use = null,
+                Damage = a.Damage.Scale(more),
+                StunDurationIncrease = stats.GetValueOrDefault(Stat.ShieldChargeStunDurationPlusPctMaximum) * fraction,
+            });
+        }
+    }
+
+    static (int X, int Y)? ChargeThroughLanding(Player player, SpawnedMonster m,
+        (int X, int Y) from, (int X, int Y) aimed, int extra)
+    {
+        double distance = Dist(from, aimed);
+        if (distance < 1) return Landing(player, m, from, aimed);
+        double scale = Math.Min(ChargeDistance, distance + extra) / distance;
+        var end = (from.X + (int)Math.Round((aimed.X - from.X) * scale),
+            from.Y + (int)Math.Round((aimed.Y - from.Y) * scale));
+        int size = Math.Max(0, LivingCollision.Size(m));
+        var last = from;
+        foreach (var cell in GameServer.Core.World.ClientPathfinder.Line(from, end))
+        {
+            if (cell == from) continue;
+            if (player.Barrier.Contains(cell) || !player.Layout.WalkableFor(cell.X, cell.Y, size)) break;
+            last = cell;
+        }
+        return last == from ? null : last;
     }
 
     /// <summary>Where a travel lands: short of the player on the line from the monster, on a walkable cell outside
