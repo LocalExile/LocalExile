@@ -1003,6 +1003,8 @@ public static partial class Game
         if (!proxy && gem.Stats.GetValueOrDefault(Stat.BladestormAttackSpeedPlusPctFinalWhileInBloodstorm) is > 0 and var stormSpeed
             && BladestormBonuses(player).Blood)
             more *= 1 + stormSpeed / 100d;
+        if (offHand is null && !SkillsFor(player).RequiresShield(gem.Effect))
+            more *= Math.Max(.01, 1 + Get(Stat.MainHandAttackSpeedPlusPctFinal) / 100d);
         // Close Combat's Combat Rush: more Attack Speed for a travel skill it does not support.
         more *= CombatRushMore(player, skillId, gem, AreaTime(player));
         // Supports.AttackSpeedMultiplier reads the skill's own GEPL row too: its inherent -20 on Tornado Shot is

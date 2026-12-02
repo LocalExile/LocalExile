@@ -286,6 +286,8 @@ public static partial class Game
     static int DefaultMainHandAttackSpeed(CharacterStats.Pools pools, SkillCatalog.Unarmed weapon,
         IReadOnlyDictionary<uint, int> stats, int speed)
     {
+        int handMore = stats.GetValueOrDefault(Stat.MainHandAttackSpeedPlusPctFinal);
+        if (handMore != 0) speed = SkillAttackTiming.FinalSpeedPercent(speed, Math.Max(.01, 1 + handMore / 100d));
         if (weapon is not { ItemClass: null, Melee: true }) return speed;
         speed = ActorScale.Saturate(speed + ResolvedUnarmedAttackSpeedIncrease(pools, stats.GetValueOrDefault));
         int more = stats.GetValueOrDefault(Stat.UniqueBodyArmourUnarmedMeleeAttackSpeedPlusPctFinal);
