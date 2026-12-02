@@ -31,6 +31,13 @@ public static class SkillGemLevel
     public const uint ElementalSkillGems = Stat.BaseElementalSkillGemLevelPlusIf6UniqueInfluenceAmoungEquippedNonAmuletItems;
     public const uint ElementalSupportGems = Stat.BaseElementalSupportGemLevelPlusIf6UniqueInfluenceAmoungEquippedNonAmuletItems;
     public static readonly string[] ElementalTags = ["fire", "cold", "lightning"];
+    public static bool HasElementalTag(SkillCatalog skills, int gemRow, int variant)
+    {
+        foreach (string tag in ElementalTags)
+            if (skills.GemHasTag(gemRow, variant, tag)) return true;
+        return false;
+    }
+
     public const uint AllSkillGemQuality = Stat.AllSkillGemQualityPlus;
 
     public static int Resolve(int intrinsic, int supportedBonus, IEnumerable<int> familyBonuses) =>
