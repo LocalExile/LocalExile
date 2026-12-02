@@ -736,8 +736,8 @@ public static partial class Game
                 bool meleeStrike = SkillsFor(player).IsMelee(gem.Effect);
                 var impale = WeaponImpaleRules(playerStats, Stats, attack: true, skillStats, weapon, melee: meleeStrike);
                 var critImpale = WeaponImpaleRules(playerStats, Stats, attack: true, skillStats, weapon, critical: true, melee: meleeStrike);
-                bool isArea = Supports.Of(gem.Effect)?.Types.Contains(7) == true
-                    || SkillsFor(player).IsChannelled(gem.Effect);
+                bool isArea = !elementalHit && wildStrikeFollowup is null && (Supports.Of(gem.Effect)?.Types.Contains(7) == true
+                    || SkillsFor(player).IsChannelled(gem.Effect));
                 int radius = isArea
                     ? SkillRadius(player, skillStats, spell: false, gem.Effect)
                     : Math.Max(weapon.Range + 2, 8);
@@ -782,6 +782,9 @@ public static partial class Game
                 }
                 var hitRolls = HitRollsFor(playerStats);
                 int SkillStat(uint k) => skillStats.GetValueOrDefault(k);
+                int elementalHitPerAilment = SkillStat(Stat.ElementalHitDamagePlusPctFinalPerEnemyElementalAilment);
+                int elementalRadius = elementalHit ? SkillRadius(player, skillStats, spell: false, gem.Effect) : 0;
+                bool elementalRadiusBonus = SkillStat(Stat.ElementalHitAreaOfEffectPlus100PctFinalVsEnemyWithAssociatedAilment) != 0;
                 var damageRoll = hitRolls.WithoutDamageScaling().ForSkill(SkillStat, spell: false,
                     elementalSkill: IsElementalSkill(player, gem.Effect)).ForWeapon(local);
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
@@ -797,7 +800,9 @@ public static partial class Game
                     if (!effectiveAccuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) continue;
                     if (MonsterBlocks(m, AreaRng(player), spell: false, now, skillStats, playerStats)) continue;
                     var fullLifeStrike = dualStrikeBonuses.Against(m);
-                    double damageMore = fullLifeStrike.DamageMore;
+                    var priorAilments = elementalHit ? ElementalHitAilmentsOn(m, now) : ElementalHitAilments.None;
+                    double elementalMore = ElementalHitDamageMore(elementalHitPerAilment, priorAilments);
+                    double damageMore = fullLifeStrike.DamageMore * elementalMore;
                     var addedPhysical = PoachersAddedPhysical(m, now);
                     var hitInputs = ResolveRandomElementInputs(capturedInputs, AreaRng(player));
                     var contactHit = addedPhysical.IsZero && ReferenceEquals(hitInputs, capturedInputs)
@@ -870,8 +875,30 @@ public static partial class Game
                                 critical, now, reflect: false, playerOwned: false) is { } bld)
                             dotPackets.AddRange(bld);
                     }
-                    if (meleeExcludedId == 0 && IsLightningStrike(gem.Effect)) meleeExcludedId = id;
-                    hits.Add((id, m, applied, damage, HitCode(mitigated), targetAt, critical, stun));
+                    if (i == 0 && !m.Invulnerable && IsLightningStrike(gem.Effect)) meleeExcludedId = id;
+                    if (i == 0 && frostBlades && !m.Invulnerable)
+                        frostContact = new(id, targetAt, session.ActorKey(id, m), 0);
+                    if (i == 0 && wildStrikeFollowup is not null && !m.Invulnerable)
+                        wildStrikeContact = new(id, targetAt, session.ActorKey(id, m), 0);
+                    hits.Add((id, m, applied, damage, HitCode(mitigated), targetAt, critical, stun, knockback));
+                    if (i == 0 && !m.Invulnerable)
+                    {
+                        int burstRadius = elementalRadiusBonus
+                            ? ElementalHitRadius(elementalRadius, element, priorAilments) : elementalRadius;
+                        int reach = Math.Max(burstRadius, splash?.Radius ?? 0);
+                        if (reach <= 0) continue;
+                        foreach (var (nearId, nearby) in player.Area.MonstersNear(targetAt, reach))
+                        {
+                            if (nearId == id || !nearby.Hostile || nearby.Dead || nearby.Life == 0
+                                || nearby.OwnerId is not null || nearby.WorldHidden) continue;
+                            var nearAt = nearby.Walk.Position(now);
+                            double distance = Dist(nearAt, targetAt);
+                            if (distance > reach) continue;
+                            victims.Add((nearId, nearby, nearAt));
+                            if ((burstRadius <= 0 || distance > burstRadius) && splash is { } splashSettings)
+                                splashMore[nearId] = splashSettings.More;
+                        }
+                    }
                 }
             }
 
