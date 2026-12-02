@@ -1440,6 +1440,7 @@ public static partial class Game
                     // A failed transfer can resume this connection. Do not catch up old cached rates through loading.
                     // These sessions accrue independently of 'last'; settle and discard their loading-time recovery.
                     DiscardLoadingRecovery(player, now);
+                    player.UtilityFlaskEffects.ForgetManaRestrictionsThrough(now);
                     periodicRegenStart = periodicShieldRegenStart = periodicCleanseStart = null;
                     last = now;
                     rates.Stale = true;
@@ -1540,7 +1541,9 @@ public static partial class Game
                 bool lifeFlaskActive = player.FlaskEffects.AnyLife;
                 double life, mana;
                 bool trackManaWaiver = player.BladefallTrarthus is { Ended: false, PaysLife: false };
-                (life, mana, ended) = AdvanceFlaskRecovery(player, last, now, trackManaWaiver, out double waivedManaSeconds);
+                var manaRestrictions = player.UtilityFlaskEffects;
+                (life, mana, ended) = AdvanceFlaskRecovery(player, last, now, trackManaWaiver, out double waivedManaSeconds,
+                    RecoveryStat, manaRestrictions.TracksManaRecoveryRestrictions ? manaRestrictions : null);
                 last = now;
                 lifeBefore = player.PlayerLife; lifeMarkedBefore = player.Frames.Area?.Life.LifeChanged(player) ?? true;
                 manaBefore = player.PlayerMana;
@@ -1709,8 +1712,10 @@ public static partial class Game
                             || unhingedHitLife > 0 || preventedLife > 0));
                     AdvanceTincturesLocked(player, now, seconds, recoveryStats, out double tinctureManaDrain,
                         out double tinctureLifeDrain, ref deactivatedTinctures);
-                    double baseManaDelta = mana + manaPerSecond * seconds + leeched.Mana
-                        - BladefallManaSpent(player, seconds, waivedManaSeconds) - tinctureManaDrain;
+                    double manaRegenSeconds = manaPerSecond > 0 ? manaRestrictions.ManaRecoverySeconds(recoveryFrom, now) : seconds;
+                    double earnedMana = mana + manaPerSecond * manaRegenSeconds + leeched.Mana;
+                    double manaSpent = BladefallManaSpent(player, seconds, waivedManaSeconds) + tinctureManaDrain;
+                    double availableManaRecovery = SiphonBlocksManaRecovery(player) ? 0 : Math.Max(0, earnedMana - manaSpent);
                     var (agnosticSacrifice, agnosticLife) = AgnosticStep(lifeBefore, player.PlayerMaxLife, lifeCap,
                         manaBefore, player.Pools.Mana, seconds, recoveryStats, availableManaRecovery);
                     if (agnosticLife > 0) { nonFlaskLife += agnosticLife; lifeUnpredicted = true; }
@@ -1751,7 +1756,9 @@ public static partial class Game
                     }
                     lifeCommitted = player.PlayerLife;
                     bool survived = CompleteResourceRecoveryLocked(player, recoveryFrom, now, recoveryStats,
-                        baseManaDelta - agnosticSacrifice, manaBefore, manaCap, ref manaCarry);
+                        earnedMana, manaBefore, manaCap, ref manaCarry, manaSpent: manaSpent + agnosticSacrifice,
+                        manaIntegratedBySource: true);
+                    manaRestrictions.ForgetManaRestrictionsThrough(now);
                     lifeAfter = player.PlayerLife;
                     if (survived) CheckTinctureResourceDeactivationLocked(player, now, recoveryStats, ref deactivatedTinctures);
                     // The once-per-transition Loyalty triggers: Energy Shield Recharge started, Low Life reached.

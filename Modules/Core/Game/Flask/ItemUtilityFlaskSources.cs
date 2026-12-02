@@ -52,6 +52,14 @@ public static partial class Game
     static bool KiaraImmunityAt(Player player, double now) =>
         player.UtilityFlaskEffects.HasActiveLocalStat(Stat.LocalUniqueFlaskKiarasDetermination, now);
 
+    static bool ManaRecoveryBlocked(Player player, double now) =>
+        player.UtilityFlaskEffects.HasActiveLocalStat(Stat.LocalFlaskNoManaRecoveryDuringEffect, now)
+        || SiphonBlocksManaRecovery(player);
+
+    static bool SiphonBlocksManaRecovery(Player player) =>
+        !player.Immune && PlayerMonsterAuraExposures.TryGetValue(player, out var exposure)
+        && exposure.SiphonSource is { Dead: false, Life: > 0 };
+
     public static Func<uint, int> PlayerElementalDefencesAt(Player player, double now, Func<uint, int> read) =>
         KiaraImmunityAt(player, now)
             ? stat => stat is Stat.ImmuneToChill or Stat.ImmuneToFreeze ? 1 : read(stat)

@@ -68,7 +68,7 @@ public static partial class Game
         AdvanceFlaskRecovery(player, from, to, false, out _, PlayerStatValues(player).GetValueOrDefault);
 
     static (double Life, double Mana, List<Flasks.Effect> Ended) AdvanceFlaskRecovery(Player player, double from, double to,
-        bool trackManaWaiver, out double waivedSeconds)
+        bool trackManaWaiver, out double waivedSeconds, Func<uint, int> get, UtilityFlasks.Effects? manaRestrictions = null)
     {
         var owner = ResourceEffectsOf(player);
         double copy = 0;
@@ -82,7 +82,7 @@ public static partial class Game
             if (waiver?.ContainsKey(effect) != true) return;
             waiver[effect] = at;
             RememberLinkedManaWaiverEnd(player, effect, at);
-        });
+        }, manaRestrictions);
         waivedSeconds = trackManaWaiver ? ManaWaiverSeconds(waiver, from, to) : 0;
         double lifeAtEnd = result.Ended.Sum(effect => effect.RecoverLifeAtEndPct * (double)player.PlayerMaxLife / 100);
         double life = (result.Life + copy) * PanelStats.FinalRecoverySpeedMultiplier(get, Stat.LifeRecoverySpeedPlusPctFinalFromMap);

@@ -8,7 +8,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
     public IModuleLifetime? Rules { get; } = rules;
     public IModuleLifetime? Source { get; } = source;
     public long Generation;
-    public readonly ManaRecoupState Mana = new();
+    public readonly ManaRecoupState Mana = new(player?.UtilityFlaskEffects);
     internal readonly PriorityQueue<uint, double> DelayedHitLifeLoss = new();
     public readonly TimedBlind PlayerBlind = new();
     internal FlameTouchedState? FlameTouched;

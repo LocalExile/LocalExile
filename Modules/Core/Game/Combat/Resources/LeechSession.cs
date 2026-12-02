@@ -1,10 +1,12 @@
 
 
 /// <summary>Owner-local leech state. All callers hold the owner's combat lock and use its pausable game clock.</summary>
-public sealed class LeechSession
+public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
 {
+    public LeechSession() : this(null) { }
+
     public LeechRecoveryState Life { get; } = new();
-    public LeechRecoveryState Mana { get; } = new();
+    public LeechRecoveryState Mana { get; } = new(manaRestrictions);
     public LeechRecoveryState EnergyShield { get; } = new();
     LeechLimits.Snapshot? limits;
     bool keepLife, keepEnergyShield, keepAttackEnergyShield;
