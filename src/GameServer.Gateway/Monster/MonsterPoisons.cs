@@ -38,6 +38,18 @@ public sealed class MonsterPoisons
         public int AdditionalWithWeapon { get; init; }
         public double UnclampedSeconds { get; init; }
         public double SecondsPerRecentPoison { get; init; }
+        public MonsterIgnites.DamageRanges? AllDamageAgainstVines { get; init; }
+
+        public Settings ScaleDamage(double more) => ScaleDamage(more, more);
+
+        public Settings ScaleDamage(double nonCritical, double critical) => this with
+        {
+            Min = Min * nonCritical, Max = Max * nonCritical,
+            CriticalMin = CriticalMin * critical, CriticalMax = CriticalMax * critical,
+            AllDamageAgainstVines = AllDamageAgainstVines is { } vines
+                ? new(vines.Min * nonCritical, vines.Max * nonCritical, vines.CriticalMin * critical, vines.CriticalMax * critical)
+                : null,
+        };
 
         /// <summary><paramref name="local"/>: the attacking weapon's local stats (none for a spell).</summary>
         public static Settings From(IEnumerable<(uint Stat, int Value)> rows, string hand, Func<uint, int> get,
@@ -49,6 +61,8 @@ public sealed class MonsterPoisons
             if (faster <= 0) return None;
             double Row(string bound, string kind) =>
                 r.GetValueOrDefault(Stat.Of($"{bound}_poison_damage_to_deal_per_minute_from_{kind}_{hand}_damage")) / 60.0 * faster;
+            double VinesRow(bool maximum, bool critical) =>
+                r.GetValueOrDefault(VinePoisonDamageRow(hand, maximum, critical)) / 60.0 * faster;
             long chance = (long)get(Stat.BaseChanceToPoisonOnHitPct) + get(Stat.ChaosDamageChanceToPoisonPct);
             int projectileChance = projectileAttack
                 ? Math.Clamp(get(Stat.ProjectileAttacksChanceToPoisonOnHitPctIfYouHaveBeastMinion), 0, 100) : 0;
@@ -66,9 +80,14 @@ public sealed class MonsterPoisons
                 AdditionalWithWeapon = local?.GetValueOrDefault(Stat.LocalNumAdditionalPoisonsToInflictWhenInflictingPoison) ?? 0,
                 UnclampedSeconds = unclampedSeconds,
                 SecondsPerRecentPoison = Ailments.PoisonDurationSeconds * (durationPerPoison / 100d) / faster * durationMultiplier,
+                AllDamageAgainstVines = get(Stat.UniqueBootsAllDamageInflictsPoisonAgainstEnemiesWithAtLeastXGraspingVines) > 0
+                    ? new(VinesRow(false, false), VinesRow(true, false), VinesRow(false, true), VinesRow(true, true)) : null,
             };
         }
     }
+
+    public static uint VinePoisonDamageRow(string hand, bool maximum, bool critical) =>
+        Stat.Of($"server_poison_against_grasping_vines_{hand}_{(maximum ? "maximum" : "minimum")}_{(critical ? "critical" : "non_critical")}");
 
     /// <summary>Whether the attacker cannot poison: poison deals chaos damage, so a chaos prohibition stops it even from
     /// physical damage (PoB CalcOffence gates poison on <c>canDeal.Chaos</c>). There is no attacker-side

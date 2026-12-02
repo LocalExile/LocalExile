@@ -978,7 +978,8 @@ public static partial class Game
         }
         double poisonUntilBefore = m.Poisons.Until;
         var effectivePoison = poison;
-        if (effectivePoison.Seconds > 0 && (effectivePoison.Max > 0 || effectivePoison.CriticalMax > 0))
+        if (effectivePoison.Seconds > 0 && (effectivePoison.Max > 0 || effectivePoison.CriticalMax > 0
+            || effectivePoison.AllDamageAgainstVines is not null))
         {
             double poisonScale = 1;
             if (!effectivePoison.FreshTargetIncreaseApplied && poisonStacksBefore == 0
@@ -1012,13 +1013,7 @@ public static partial class Game
                 if (baseMulti + critBonus > 0) critScale *= Math.Max(0, (baseMulti + critBonus + bleedMulti) / (double)(baseMulti + critBonus));
             }
             if (nonCritScale != 1 || critScale != 1)
-                effectivePoison = effectivePoison with
-                {
-                    Min = effectivePoison.Min * nonCritScale,
-                    Max = effectivePoison.Max * nonCritScale,
-                    CriticalMin = effectivePoison.CriticalMin * critScale,
-                    CriticalMax = effectivePoison.CriticalMax * critScale,
-                };
+                effectivePoison = effectivePoison.ScaleDamage(nonCritScale, critScale);
         }
         int lightningPoison = owned
             ? ActorScale.Saturate((long)Player(Stat.LightningSkillsChanceToPoisonOnHitPct) + Skill(Stat.LightningSkillsChanceToPoisonOnHitPct))
