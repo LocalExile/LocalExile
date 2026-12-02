@@ -243,8 +243,9 @@ public static partial class Game
         int skillIir = Math.Max(0, monster?.KilledWithItemRarityPct ?? 0);
 
         var mapMods = MapModsOf(player);
-        int altarIiq = player.Instance?.AltarAreaIiqPct ?? 0;
-        int altarIir = player.Instance?.AltarAreaIirPct ?? 0;
+        var instanceLoot = LootStateIfAny(player.Instance);
+        int altarIiq = instanceLoot?.AltarIiqPct ?? 0;
+        int altarIir = instanceLoot?.AltarIirPct ?? 0;
         bool appraiser = (mapMods?.Get(Stat.MapItemDropQuantityInsteadAppliesToMapItemDropRarityAt3TimesValue) ?? 0) != 0;
         int areaIiq = (mapMods?.Quantity ?? 0) + (appraiser ? 0 : altarIiq);
         int areaIir = (mapMods?.Rarity ?? 0) + altarIir + (appraiser ? 3 * altarIiq : 0);

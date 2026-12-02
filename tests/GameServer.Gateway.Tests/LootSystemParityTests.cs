@@ -165,9 +165,9 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
             Assert.Equal(4.0, Game.PartyFactorsOf(f.Player).Currency, precision: 6);
             Assert.Equal(2.5, Game.PartyFactorsOf(f.Player).Unique, precision: 6);
             // Verify Eldritch Altar additive IIQ routes through Meticulous Appraiser & scales Map drops.
-            f.Player.Instance.AltarAreaIiqPct = 40;
+            Game.LootStateOf(f.Player.Instance).AltarIiqPct = 40;
             Assert.Equal(1.40, Game.LootModifiersOf(f.Player, areaLevel: 83).AreaQuantityFactor, precision: 6);
-            f.Player.Instance.AltarAreaIiqPct = 0;
+            Game.LootStateOf(f.Player.Instance).AltarIiqPct = 0;
             f.Player.LeagueModule = ServerLeagues.Resolve(null, "Ruthless", GameServer.Core.Accounts.LeagueCatalog.Startup);
             Assert.True(f.Player.LeagueModule.HardMode);
             Assert.Equal(2.59, Game.PartyQuantityFactor(f.Player), precision: 6);

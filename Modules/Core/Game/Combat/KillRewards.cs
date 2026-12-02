@@ -225,7 +225,7 @@ public static partial class Game
             if (!noMaps && RollMapDropForKill(player, m.Level, m.Rarity, mapTier, rng, modded?.MapRelated ?? 1) is { } mapDrop)
             {
                 if (mapDrop.Type.Id == "Metadata/Items/Maps/MapKeyNightmareBoss" && player.Instance is not null)
-                    Interlocked.Increment(ref player.Instance.NightmareMapsDroppedInArea);
+                    Interlocked.Increment(ref LootStateOf(player.Instance).NightmareMapsDropped);
                 drops.Add(mapDrop);
                 if (mapMods is not null && mapMods.Get(Stat.MapDroppedMapsAreDuplicatedChancePermillage) is int dupPerm and > 0
                     && rng.Next(1000) < dupPerm)

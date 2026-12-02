@@ -189,8 +189,9 @@ public static partial class Game
         if (league.HardMode) chanceFactor *= 0.35;
         int areaIiq = mods?.Quantity ?? 0;
         int areaIir = mods?.Rarity ?? 0;
-        int altarIiq = player.Instance?.AltarAreaIiqPct ?? 0;
-        int altarIir = player.Instance?.AltarAreaIirPct ?? 0;
+        var instanceLoot = LootStateIfAny(player.Instance);
+        int altarIiq = instanceLoot?.AltarIiqPct ?? 0;
+        int altarIir = instanceLoot?.AltarIirPct ?? 0;
         bool appraiser = (mods?.Get(Stat.MapItemDropQuantityInsteadAppliesToMapItemDropRarityAt3TimesValue) ?? 0) != 0;
         double effectiveAreaIiqFactor = Math.Max(0, 100 + areaIiq + (appraiser ? 0 : altarIiq)) / 100.0;
         int effectiveAreaIir = areaIir + altarIir + (appraiser ? 3 * altarIiq : 0);
@@ -221,11 +222,11 @@ public static partial class Game
             corruptEightMods: corruptEightMods, nightmareChancePermyriad: 0,
             elevatedRegion: mods?.ContentFlags.Contains(MapInfluence.ElevatedVoidstoneQuadrant) == true,
             uniqueMapPermillage: uniqueMapPermillage,
-            nightmareDroppedInArea: player.Instance?.NightmareMapsDroppedInArea ?? 0,
+            nightmareDroppedInArea: instanceLoot?.NightmareMapsDropped ?? 0,
             goldQuantityFactor: effectiveAreaIiqFactor,
             goldIncreasedRarity: effectiveAreaIir,
             useTierDistribution: tier >= 2,
-            equity: player.Instance?.MapEquity);
+            equity: player.Instance is { } equityInstance ? LootStateOf(equityInstance).Equity : null);
     }
 
     /// <summary>Builds true multiplicative <see cref="DropCategoryMultipliers"/> for <see cref="ItemDrops.Roll"/>:

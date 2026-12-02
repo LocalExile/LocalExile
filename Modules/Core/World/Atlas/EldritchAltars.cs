@@ -780,8 +780,9 @@ public static class EldritchAltars
                 // IIQ/IIR, respects Meticulous Appraiser, and propagates to Maps, Gold, Strongboxes, and BossDrops.
                 if (player.Instance is not null)
                 {
-                    player.Instance.AltarAreaIiqPct = ctx.ActivePlayerDropStats.GetValueOrDefault(Stat.MapItemDropQuantityPlusPct);
-                    player.Instance.AltarAreaIirPct = ctx.ActivePlayerDropStats.GetValueOrDefault(Stat.MapItemDropRarityPlusPct);
+                    var instanceLoot = global::Game.LootStateOf(player.Instance);
+                    instanceLoot.AltarIiqPct = ctx.ActivePlayerDropStats.GetValueOrDefault(Stat.MapItemDropQuantityPlusPct);
+                    instanceLoot.AltarIirPct = ctx.ActivePlayerDropStats.GetValueOrDefault(Stat.MapItemDropRarityPlusPct);
                 }
             }
             if (ctx.ActiveMinionDropStats.Count > 0)
@@ -920,7 +921,7 @@ public static class EldritchAltars
         var bossDropStats = ctx.BossDropSnapshot;
         if (playerDropStats is null && minionDropStats is null && bossDropStats is null) return;
 
-        // 1. Player upsides: Altar IIQ/IIR is already applied additively into InstanceState.AltarAreaIiqPct/IirPct
+        // 1. Player upsides: Altar IIQ/IIR is already applied additively into Game.InstanceLootState's AltarIiqPct/AltarIirPct
         // (respecting Meticulous Appraiser and scaling Maps/Gold/Strongboxes); apply category duplication chances here.
         if (playerDropStats is { Count: > 0 })
         {

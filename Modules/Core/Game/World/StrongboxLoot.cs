@@ -92,8 +92,9 @@ public static class StrongboxLoot
         // Official PoE: Area/Map IIQ and IIR (including additive Eldritch Altars) scale Strongboxes; Player IIQ/IIR
         // NEVER apply to chests or strongboxes. Party quantity applies to eligible strongboxes except Cartographer's
         // (Map), Diviner's (Card), and fixed-content unique boxes (e.g. Vaults of Atziri).
-        int altarIiq = player.Instance?.AltarAreaIiqPct ?? 0;
-        int altarIir = player.Instance?.AltarAreaIirPct ?? 0;
+        var instanceLoot = LootStateIfAny(player.Instance);
+        int altarIiq = instanceLoot?.AltarIiqPct ?? 0;
+        int altarIir = instanceLoot?.AltarIirPct ?? 0;
         bool appraiser = stats.Get(global::Stat.MapItemDropQuantityInsteadAppliesToMapItemDropRarityAt3TimesValue) != 0;
         var boxLoot = LootModifiers.Neutral with
         {
@@ -399,9 +400,9 @@ public static class StrongboxLoot
                 tierUpgradePermillage: upgrade, increasedRarity: mapRarity, corruptEightMods: corruptEight,
                 nightmareChancePermyriad: 0, elevatedRegion: stats.ContentFlags.Contains(MapInfluence.ElevatedVoidstoneQuadrant),
                 uniqueMapPermillage: uniqueMapPermillage,
-                nightmareDroppedInArea: player.Instance?.NightmareMapsDroppedInArea ?? 0,
+                nightmareDroppedInArea: LootStateIfAny(player.Instance)?.NightmareMapsDropped ?? 0,
                 goldQuantityFactor: boxLoot.AreaQuantityFactor, goldIncreasedRarity: boxLoot.AreaIirPct,
-                equity: player.Instance?.MapEquity);
+                equity: player.Instance is { } equityInstance ? LootStateOf(equityInstance).Equity : null);
         }
     }
 }
