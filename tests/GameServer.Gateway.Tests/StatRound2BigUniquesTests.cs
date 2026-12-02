@@ -563,6 +563,14 @@ public sealed class StatRound2BigUniquesTests
             Assert.True(Game.AdvanceKeystoneRecovery(rp, 81.0, 81.5, needsLife: true, eternalYouthStats.GetValueOrDefault) > 0);
             rp.Degens.Set("test_ey_ground", DamageType.Physical, 0);
             DissolutionOfTheFlesh.Reset(rp);
+
+            // A lethal ground reservation must survive through recovery until the trap death is committed.
+            var (_, _, lethalGroundLoss) = Game.ResolveRecoveryOverTimeLoss(
+                rp, 0, 1000, 82.0, eternalYouthStats, eternalYouthStats.GetValueOrDefault, ref eyLifeCap);
+            Assert.Equal(500, lethalGroundLoss);
+            Assert.Equal(0u, eyLifeCap);
+            Assert.Equal(500u, rp.PlayerLife);
+            Assert.Equal(1000u, rp.PlayerReservedLife);
         }
 
         // 5. Dissolution turns off cancellable life-reserving aura so a 600 hit at 1000 max / 500 aura leaves 400 life & 600 reserved.

@@ -1413,7 +1413,8 @@ public static partial class Game
             ? PlayerDamageTaken.ApplyDissolutionLifeDamage(player, lifeTrap, now, recoveryStats)
             : lifeTrap;
         if (dissolutionActive && (lifeBurn > 0 || lifeTrap > 0))
-            lifeCap = LifeCap(player);
+            // ApplyLifeDamage already calculated the cap. LifeCap() also commits death and clears its reservation.
+            lifeCap = (uint)player.PlayerLifeCap;
         RecordRechargeLifeDamage(player, Math.Max(burnLoss, trapLoss), now, recoveryStats);
         return (dissolutionActive, burnLoss, trapLoss);
     }
@@ -1754,10 +1755,9 @@ public static partial class Game
                         : DissolutionOfTheFlesh.ApplyBurn(player, afterNonFlask, lifeBurn, now, RecoveryStat);
                     if (tinctureLifeDrain > 0)
                         afterBurn = RecoveryPool.Advance(afterBurn, lifeCap, -tinctureLifeDrain, ref player.TinctureEffects.LifeBurnCarry, minimum: 1);
-                    uint currentLifeCap = LifeCap(player);
                     uint flaskCap = recoveryCeilingPct < 100
-                        ? Math.Min(currentLifeCap, Math.Max(afterBurn, (uint)((long)player.PlayerMaxLife * recoveryCeilingPct / 100)))
-                        : currentLifeCap;
+                        ? Math.Min(lifeCap, Math.Max(afterBurn, (uint)((long)player.PlayerMaxLife * recoveryCeilingPct / 100)))
+                        : lifeCap;
                     player.PlayerLife = lifeAfter = RecoveryPool.Advance(afterBurn, flaskCap, life, ref flaskCarry);
                     if (player.BladefallTrarthus is { PaysLife: true, Ended: false, OutOfLife: false } blades)
                     {
@@ -1770,7 +1770,7 @@ public static partial class Game
                     if (lifeTrap > 0 && !HardcoreProgressBlocked(player))
                     {
                         uint targetAfterTrap = dissolutionActive
-                            ? (player.PlayerLifeCap == 0 ? 0u : (uint)Math.Min(lifeAfter, player.PlayerLifeCap))
+                            ? Math.Min(lifeAfter, lifeCap)
                             : (uint)Math.Max(0, (long)lifeAfter - trapLoss);
                         player.PlayerLife = lifeAfter = VaalImmortalCallLife(player, targetAfterTrap, now);
                         if (trapDeath = lifeAfter == 0) { player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }
