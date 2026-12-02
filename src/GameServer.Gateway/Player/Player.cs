@@ -95,7 +95,12 @@ public sealed record MonsterKitSkill(int Effect, MonsterAttack Attack, double Co
 /// none), how long the impact art stays, and whether the strike also calls down every other marker of the same skill
 /// its owner has out (Storm Call's).</summary>
 public sealed record MonsterDelayedStrike(double Seconds, string? MarkerArt, string? ImpactArt, double ImpactSeconds,
-    bool StrikesTogether);
+    bool StrikesTogether)
+{
+    public double PulseSeconds { get; init; }
+    public double PulseRadius { get; init; }
+    public double TargetRadius { get; init; }
+}
 
 /// <summary>Objects a monster's skill leaves in the area: its thrown traps (Game.MonsterTraps).</summary>
 public sealed class MonsterPlacedObjects
@@ -113,7 +118,10 @@ public sealed class MonsterPlacedObjects
 
     /// <summary>A delayed strike's marker: its object, its owner, the skill (Effect) and the hit it lands, where and when.</summary>
     public sealed record Marker(uint Id, uint Owner, SpawnedMonster Monster, int Effect, MonsterAttack Payload,
-        MonsterDelayedStrike Strike, (int X, int Y) At, double StrikeAt);
+        MonsterDelayedStrike Strike, (int X, int Y) At, double StrikeAt)
+    {
+        public double NextPulseAt { get; set; }
+    }
     /// <summary>A ground a monster's skill left (Game.HostileGrounds): its object, its owner, the BuffDefinitions row it
     /// keeps on the player standing in it with that buff's stats, where it lies, how far it reaches (cells), when it ends
     /// (area time), and whether the skill or a separate object draws it.</summary>
