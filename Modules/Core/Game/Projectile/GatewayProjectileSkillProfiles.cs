@@ -71,6 +71,16 @@ public static class GatewayProjectileSkillProfiles
         {
             CannotReturn = CannotReturn.Contains(effect), ReturnOnDistance = effect != "FreezingPulse"
         };
+        // These flights fade independently of the generic range cap. Freezing Pulse uses Mark_GGG's ~375 ms
+        // (p13504526). The 2800-unit/s Ethereal Knives projectile's 45-cell native action reach gives ~175 ms.
+        // For Frost Blades, the 3.29.3c ice shard's contact and trail finish at 227 and 251 ms, respectively.
+        p = effect switch
+        {
+            "FreezingPulse" => p with { Lifetime = ProjectileRuntime.Time(.375) },
+            "EtherealKnives" => p with { Lifetime = ProjectileRuntime.Time(.175) },
+            "FrostBlades" => p with { Lifetime = ProjectileRuntime.Time(.25) },
+            _ => p,
+        };
         if (effect == Game.SpectrumHitEffect) p = p with { ContactArea = Game.ElementalHitBurst(0) };
         if (Game.VenomGyreEffect(effect)) p = p with { ReturnOvershoot = 0 };
         if (IsKineticBlast(effect))

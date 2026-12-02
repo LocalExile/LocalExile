@@ -211,7 +211,7 @@ public static partial class Game
             changed = true;
         }
         if (stats.GetValueOrDefault(Stat.IntimidateEnemiesFor4SecondsOnBlockWhileHoldingAShield) != 0
-            && attacker is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
+            && attacker is { Hostile: true, Dead: false, Life: > 0, EntranceGrace: false, Invulnerable: false }
             && (holdingShield ?? WeaponProfileFor(player, activeSet: true).Shield))
         {
             ApplyIntimidateLocked(attacker, now, now + HitDebuffSeconds,
