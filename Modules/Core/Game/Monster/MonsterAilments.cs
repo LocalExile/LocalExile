@@ -435,9 +435,9 @@ public static partial class Game
             if (sources is null && m.Ignites.Idle) continue;
             MonsterIgnites.SpreadingIgnite? best = null;
             uint from = 0;
-            var e = m.Mods.Effects;
+            var e = m.Effects;
             if (sources is not null && !m.Dead && m.Life > 0 && m.Hostile && !m.Invulnerable
-                && e[Stat.ImmuneToIgnite] == 0 && e[Stat.CannotBeIgnited] == 0)
+                && e[Stat.ImmuneToIgnite] == 0 && e[Stat.CannotBeIgnited] == 0 && MonsterIgniteAvoidance(e) < 100)
             {
                 var at = m.Walk.Position(now);
                 foreach (var s in sources)

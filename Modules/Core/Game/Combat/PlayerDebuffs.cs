@@ -20,6 +20,12 @@ public static partial class Game
     const ushort TemporalChainsPlayerBuffRow = 69;
     const ushort VulnerabilityPlayerBuffRow = 79;
     const ushort SilencePlayerBuffRow = 275;
+    internal const ushort PetrifiedBuff = 613;
+    internal static readonly IReadOnlyDictionary<uint, int> PetrifiedFreezeStats = new Dictionary<uint, int>
+    {
+        [Stat.ActionSpeedMinusPct] = 90,
+        [Stat.BaseMovementVelocityPlusPct] = -100,
+    };
     static readonly IReadOnlyDictionary<uint, int> SilencePlayerDebuffStats = new Dictionary<uint, int>
     {
         [Stat.SilenceCannotUseSpellsOrWarcries] = 1,
@@ -249,6 +255,7 @@ public static partial class Game
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player) || seconds <= 0) return;
         double now = AreaTime(player);
         if (FlaskMovementImmune(player, row, now)
+            || row == PetrifiedBuff && PlayerStat(player, Stat.ImmuneToPetrification) != 0
             || row == MaimedBuffRow && PlayerAvoidsMaim(PlayerStatValues(player).GetValueOrDefault, AreaRng(player)))
             return;
         bool curse = PlayerCurseRows.TryGetValue(row, out var definition);

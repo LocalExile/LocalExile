@@ -322,6 +322,8 @@ public sealed class MonsterIgnites
     /// <see cref="Stacks"/> strongest together).</summary>
     public double PerSecond(double now) => Dealing(active.Where(i => i.From <= now && now < i.Until).ToList(), 0, out _);
 
+    public double KillingDamagePerSecond { get; private set; }
+
     public double StrongestDamagePerSecond(double now)
     {
         double strongest = 0;
@@ -447,6 +449,8 @@ public sealed class MonsterIgnites
                     DamageLoot = EarliestLootAt(mid);
                     DamageSpreadOwner = spreadOwner;
                     DamageLootAt = cuts[k - 1] + Math.Min(seconds, (damageToKill - pending - damage) / mitigated);
+                    if (pending + damage + mitigated * seconds >= damageToKill)
+                        KillingDamagePerSecond = live.Max(ignite => ignite.DamagePerSecond);
                 }
             }
             damage += mitigated * seconds;
