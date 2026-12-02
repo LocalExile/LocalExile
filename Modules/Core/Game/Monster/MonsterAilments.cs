@@ -559,6 +559,9 @@ public static partial class Game
         bool meleeStrike = false)
     {
         bool owned = ownHit ?? playerHit;
+        if (critical && owned && m is { Hostile: true, Life: 0, Dead: true })
+            m.KilledWithCriticalItemRarityPct = ActorScale.Saturate((long)Player(Stat.KilledMonsterDroppedItemRarityPlusPctOnCrit)
+                + Skill(Stat.KilledMonsterDroppedItemRarityPlusPctOnCrit));
         if (owned && !spell && m.Hostile && skill is not null
             && (RandomRolls.Chance(skill.GetValueOrDefault(Stat.MainHandChanceToGainPhasingOnHitPct), 100, random)
                 || RandomRolls.Chance(skill.GetValueOrDefault(Stat.OffHandChanceToGainPhasingOnHitPct), 100, random)))

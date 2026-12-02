@@ -714,6 +714,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int KilledWithItemQuantityPct;
     // The same kill's increased rarity of dropped items from the skill of the last player hit (Item Rarity Support).
     public int KilledWithItemRarityPct;
+    public int KilledWithCriticalItemRarityPct;
     // His Exposure on it (Game.ExposureOnHitLocked): until when, by element and magnitude, the highest running one lowering
     // its resistance; per element (fire, cold, lightning) when the last of them ends and its shown buff.
     public readonly Dictionary<(DamageType Type, int Magnitude), double> Exposures = [];
