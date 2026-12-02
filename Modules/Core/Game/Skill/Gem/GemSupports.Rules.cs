@@ -629,7 +629,11 @@ public static partial class Game
     }
 
     [Flags]
-    enum SkillCostScope { None = 0, Spell = 1, Curse = 2, Spectre = 4, Minion = 8, Trap = 16, Mark = 32, Lightning = 64, Mine = 128, Attack = 256 }
+    enum SkillCostScope
+    {
+        None = 0, Spell = 1, Curse = 2, Spectre = 4, Minion = 8, Trap = 16, Mark = 32, Lightning = 64,
+        Mine = 128, Attack = 256, TotemAura = 512,
+    }
 
     static SkillCostScope SkillCostScopeFor(SkillCatalog skills, SupportedGem skill)
     {
@@ -642,7 +646,9 @@ public static partial class Game
             | (skills.HasType(skill.Effect, "Minion") ? SkillCostScope.Minion : SkillCostScope.None)
             | (placed.Trap ? SkillCostScope.Trap : SkillCostScope.None)
             | (placed.Mine ? SkillCostScope.Mine : SkillCostScope.None)
-            | (skills.HasType(skill.Effect, "Lightning") ? SkillCostScope.Lightning : SkillCostScope.None);
+            | (skills.HasType(skill.Effect, "Lightning") ? SkillCostScope.Lightning : SkillCostScope.None)
+            | (skills.HasType(skill.Effect, "Aura") && skill.Stats.GetValueOrDefault(Stat.IsTotem) != 0
+                ? SkillCostScope.TotemAura : SkillCostScope.None);
     }
 
     static double SkillCostMore(Player player, IReadOnlyDictionary<uint, int> own)
@@ -733,7 +739,8 @@ public static partial class Game
         if (Stat.ManaCost is var mana && own.TryGetValue(mana, out int baseCost))
         {
             long scopedCost = ((scope & SkillCostScope.Spectre) != 0 ? (long)read(Stat.RaiseSpectreManaCostPlusPct) : 0)
-                + ((scope & SkillCostScope.Minion) != 0 ? read(Stat.MinionSkillManaCostPlusPct) : 0);
+                + ((scope & SkillCostScope.Minion) != 0 ? read(Stat.MinionSkillManaCostPlusPct) : 0)
+                + ((scope & SkillCostScope.TotemAura) != 0 ? read(Stat.ManaCostPlusPctOnTotemifiedAuraSkills) : 0);
             int ManaInput(uint name) => name == Stat.ManaCostPlusPct
                 ? ActorScale.Saturate(read(name) + scopedCost) : read(name);
             double manaMore = ScopedManaCostMore(costMore, (scope & SkillCostScope.Lightning) != 0, read, shocked);

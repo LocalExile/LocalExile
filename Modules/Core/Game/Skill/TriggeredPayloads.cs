@@ -136,12 +136,13 @@ public static partial class Game
             };
         }
         if (PlacedArcPayload(SkillsFor(player).EffectId(gem.Effect)))
-            return () => ScheduleTriggeredArc(player, session, skill, aim, brandOrigin, current, preferredTarget);
+            return () => ScheduleTriggeredArc(player, session, skill, aim, brandOrigin, current, preferredTarget, brandedTarget);
         if (IsStormCall(SkillsFor(player).EffectId(gem.Effect)))
         {
             var sacrifice = new SacrificeUse(player, id, skill.Effect, skill.Gem, triggered: true);
             var critical = CaptureSkillCriticalRoll(player, id);
-            return () => session.Enqueue(() => TriggerStormCall(player, id, skill, aim, brandOrigin, critical, sacrifice, current, allowDead));
+            return () => session.Enqueue(() => TriggerStormCall(player, id, skill, aim, brandOrigin, critical, sacrifice,
+                current, allowDead, brandedTarget));
         }
         if (IsFallingStorm(player, gem.Effect))
         {

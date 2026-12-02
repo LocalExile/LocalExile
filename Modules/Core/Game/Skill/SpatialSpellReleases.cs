@@ -199,6 +199,7 @@ public static partial class Game
                         (centre, radius) => Hit(centre, radius, nearbyOnly: true));
                 else if (effect is not null && GlacialCascadeEffect(effect))
                     ScheduleGlacialCascade(effect, from, aim, source.Stats,
+                        caster.GetValueOrDefault(Stat.GlacialCascadeNumberOfAdditionalBursts),
                         () => SkillRadius(Player, source.Stats, spell: true, gem.Effect), CurrentSource,
                         pulse => Hit(pulse.Centre, pulse.Radius, burstMore: pulse.DamageMore, cascadeBurst: pulse.Burst));
                 else if (effect == StormCascadeEffect)
