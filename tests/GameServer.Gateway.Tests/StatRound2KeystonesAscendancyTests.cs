@@ -8,8 +8,34 @@ public sealed class StatRound2KeystonesAscendancyTests
     [Fact]
     public void Round2_keystones_ascendancies_and_bloodlines_work_end_to_end()
     {
+        Equipped_hollow_palm_stats_and_default_attack_timing_agree();
         Keystones_HollowPalm_DiscipleOfKitava_NaturesPatience_VeteransAwareness_work_end_to_end();
         Ascendancy_and_Bloodline_stats_spellslinger_guardian_warcry_phys_to_fire_auras_chaos_ailments_and_regen_work();
+    }
+
+    static void Equipped_hollow_palm_stats_and_default_attack_timing_agree()
+    {
+        using var registration = Game.InstallKeystoneMechanics();
+        using var fixture = new TriggeredSummonTests.Fixture();
+        var player = fixture.Player;
+        var items = Game.ItemsOf(player);
+        items.Remove(PlayerInventories.Weapon1, items.Items(PlayerInventories.Weapon1).Single().Id);
+        var jewel = Game.Uniques.Create("One With Nothing", new Random(1))!;
+        Game.ItemsOf(player).Add(PlayerInventories.PassiveJewels, 20, 0, jewel);
+        ushort clusterSocket = Game.PassivesFor(player).JewelNodeForSlot(20)!.Value;
+        player.Character.Passives.Add(clusterSocket);
+        player.Character.ClusterPassives.Add(199);
+        player.Pools = Game.PoolsFor(player, player.Pools.Level);
+        var character = Game.CharacterPlayerStats(player);
+        Assert.Equal(1, character.GetValueOrDefault(Stat.UnarmedCountsAsDualWielding));
+        int dexGroups = character.GetValueOrDefault(Stat.Dexterity) / 10;
+        Assert.True(dexGroups > 0);
+        Assert.Equal(dexGroups * 14, character.GetValueOrDefault(Stat.HollowPalmTechniqueMeleeSkillAttackMinimumAddedPhysicalDamage));
+        var attack = Game.PlayerDefaultSkills(player, Game.FinalPlayerStatsCore(player).ToList(), character)
+            .Single(skill => skill.Id == SkillCatalog.FirstSkillId);
+        int publishedSpeed = attack.Stats!.Single(stat => stat.Key == Stat.MainHandAttackSpeedPlusPct).Value;
+        double swingSeconds = Game.WeaponFor(player).AttackMs / 1000d / (1 + publishedSpeed / 100d);
+        Assert.Equal(swingSeconds, Game.DefaultAttackSeconds(player, AttackHand.Main, character), 9);
     }
 
     static void Keystones_HollowPalm_DiscipleOfKitava_NaturesPatience_VeteransAwareness_work_end_to_end()
@@ -67,28 +93,6 @@ public sealed class StatRound2KeystonesAscendancyTests
         Assert.Equal(50, Game.DefaultMainHandAttackSpeed(player.Pools, unarmedWeapon, withSevenTeachings, 0));
         var defaultCombined = Game.PlayerDefaultSkills(player, [], withSevenTeachings);
         Assert.Contains(defaultCombined.SelectMany(s => s.Stats ?? []), s => s == (Stat.MainHandAttackSpeedPlusPct, 65));
-
-        var savedPools = player.Pools;
-        var jewel = Game.Uniques.Create("One With Nothing", new Random(1))!;
-        var jewelSlot = Game.ItemsOf(player).Add(PlayerInventories.PassiveJewels, 20, 0, jewel);
-        ushort clusterSocket = Game.PassivesFor(player).JewelNodeForSlot(20)!.Value;
-        player.Character.Passives.Add(clusterSocket);
-        player.Character.ClusterPassives.Add(199);
-        player.Pools = Game.PoolsFor(player, savedPools.Level);
-        var character = Game.CharacterPlayerStats(player);
-        Assert.Equal(1, character.GetValueOrDefault(Stat.UnarmedCountsAsDualWielding));
-        int dexGroups = character.GetValueOrDefault(Stat.Dexterity) / 10;
-        Assert.True(dexGroups > 0);
-        Assert.Equal(dexGroups * 14, character.GetValueOrDefault(Stat.HollowPalmTechniqueMeleeSkillAttackMinimumAddedPhysicalDamage));
-        var attack = Game.PlayerDefaultSkills(player, Game.FinalPlayerStatsCore(player).ToList(), character)
-            .Single(skill => skill.Id == SkillCatalog.FirstSkillId);
-        int publishedSpeed = attack.Stats!.Single(stat => stat.Key == Stat.MainHandAttackSpeedPlusPct).Value;
-        double swingSeconds = Game.WeaponFor(player).AttackMs / 1000d / (1 + publishedSpeed / 100d);
-        Assert.Equal(swingSeconds, Game.DefaultAttackSeconds(player, AttackHand.Main, character), 9);
-        player.Character.ClusterPassives.Remove(199);
-        player.Character.Passives.Remove(clusterSocket);
-        Game.ItemsOf(player).Remove(PlayerInventories.PassiveJewels, jewelSlot.Id);
-        player.Pools = savedPools;
 
         var gloves = ItemCatalog.Create(Program.Items.Find("Iron Gauntlets")!);
         Game.ItemsOf(player).Put(PlayerInventories.Gloves, new(2, 0, 0, gloves));
