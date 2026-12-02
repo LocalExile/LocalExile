@@ -507,26 +507,27 @@ public static partial class Game
     // owner's global increases and more multipliers, then his global conversion and gain as extra (poewiki Explode: global,
     // not attack or spell, stats apply). Increases apply before conversion, as for every hit on the server.
     public static DamagePacket CorpseExplosionHit(uint corpseMaxLife, int percent, Func<uint, int> get, DamageConversion conversion) =>
-        CorpseExplosionHit(corpseMaxLife, percent, get, conversion, default);
+        PlayerHitDamage.Resolve(WarcryCorpseExplosionBase(corpseMaxLife, percent, get), get, conversion,
+            spell: false, area: true, secondary: true);
 
-    static DamagePacket CorpseExplosionHit(uint corpseMaxLife, int percent, Func<uint, int> get, DamageConversion conversion,
-        DamageRange addedPhysical)
+    static DamagePacket WarcryCorpseExplosionBase(uint corpseMaxLife, int percent, Func<uint, int> get)
     {
         double damage = corpseMaxLife * (double)percent / 100;
-        long increased = (long)get(Stat.DamagePlusPct) + get(Stat.OnWeaponGlobalDamagePlusPct) + get(Stat.PhysicalDamagePlusPct) + get(Stat.AreaDamagePlusPct);
-        return DamagePacket.Of(DamageType.Physical, new DamageRange(damage, damage).Add(addedPhysical))
-            .Scale(Math.Max(0, 1 + increased / 100.0) * ChargeEffects.DamageMore(get)).Convert(conversion);
+        return DamageStats.AddGlobalBaseDamage(DamagePacket.Of(DamageType.Physical, damage, damage), get);
     }
 
-    // Deathrattle: every corpse within the warcry's radius explodes and is consumed; each explosion hits the living hostile
-    // monsters around its corpse (not an attack or a spell: no block, no evasion; 0% base crit, and flat crit chance and
-    // global added damage, which the wiki's Explode page says apply, are not modelled).
+    // Deathrattle consumes nearby corpses and deals secondary area hits centred on each corpse.
     static async Task ExplodeCorpses(Player player,
         (int X, int Y) at, int radius, int epoch, int percent, IReadOnlyDictionary<uint, int> stats)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         int blast = SkillArea.Radius(CorpseExplosionRadius, Get, spell: false);
         var conversion = DamageStats.Conversion(stats, Stats, attack: null);
+        var rolls = HitRollsFor(stats);
+        var leech = SecondaryHitLeechSources(stats);
+        var blind = BlindHitInput.Capture(stats);
+        DamagePacket Resolve(DamagePacket basis) =>
+            PlayerHitDamage.Resolve(basis, Get, conversion, spell: false, area: true, secondary: true);
         var penetration = Penetration.Of(stats, Stats, attack: false);
         int cannotPenetrate = Get(Stat.CannotPenetrateOrIgnoreElementalResistances);
         bool lowestElemental = Get(Stat.ElementalDamageResistedByLowestElementalResistance) != 0;
@@ -544,7 +545,9 @@ public static partial class Game
                 NoteCorpseConsumedLocked(player, corpse);
                 player.RecentEvents.Record(StatConditions.ConsumedCorpse, now);
                 player.Area.Monsters.Remove(id);
-                var hit = CorpseExplosionHit(corpse.MaxLife, percent, Get, conversion);
+                var basis = WarcryCorpseExplosionBase(corpse.MaxLife, percent, Get);
+                var hit = Resolve(basis);
+                var poison = SecondaryExplosionPoison(basis, conversion, Get);
                 var centre = corpse.Walk.Position(now);
                 consumed.Add((id, corpse.Label, centre, !corpse.CreatedAsCorpse));
                 foreach (var (targetId, m) in player.Area.MonstersNear(centre, blast).Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0
@@ -552,14 +555,34 @@ public static partial class Game
                 {
                     var rng = AreaRng(player);
                     var added = PoachersAddedPhysical(m, now);
-                    var contact = added.IsZero ? hit : CorpseExplosionHit(corpse.MaxLife, percent, Get, conversion, added);
-                    var resisted = MitigateMonsterHit(m, contact.Roll(rng), now, PenetrationAgainst(player, targetId, now, penetration),
+                    var raw = added.IsZero ? basis : basis.Add(DamageType.Physical, added);
+                    var contact = added.IsZero ? hit : Resolve(raw);
+                    bool critical = RollCriticalStrike(player, CriticalChanceOn(player, targetId,
+                        Get(Stat.AdditionalBaseCriticalStrikeChance), null), attack: false, playerStats: stats);
+                    contact = rolls.Against(m, now).ForCriticalStrike(critical, stats, null).RollOutgoingHit(contact, rng);
+                    var resisted = MitigateMonsterHit(m, contact, now, PenetrationAgainst(player, targetId, now, penetration),
                         cannotPenetrate, lowestElemental);
                     int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, witherElementalPerStack);
                     int damage = MonsterTakesMitigated(m, resisted, false, now, random: rng, additionalElementalTakenPct: witheredElemental);
-                    int chaosDamage = MonsterHitChaosDamage(m, resisted, false, now, damage,
-                        new HitTakenRules(0, witheredElemental, false));
-                    if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage) is not { } applied) continue;
+                    if (critical)
+                    {
+                        int multiplier = CriticalHitMultiplier(DamageModel.BaseCriticalStrikeMultiplier
+                            + (long)Get(Stat.BaseCriticalStrikeMultiplierPlus), stats);
+                        damage = DamageModel.CriticalDamage(damage, CriticalMultiplierOn(m, multiplier, now, stats, null));
+                    }
+                    var taken = new HitTakenRules(0, witheredElemental, false);
+                    int chaosDamage = MonsterHitChaosDamage(m, resisted, false, now, damage, taken);
+                    void LeechFromExplosion() => LeechOnHitTargetLocked(player, m,
+                        MonsterTakenComponents(m, resisted, spell: false, now, taken), damage, leech!, targetId);
+                    var cull = Cull.Of(stats, null, critical, spell: false);
+                    if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, cull: cull, critical: critical,
+                        onAccepted: leech is null ? null : LeechFromExplosion) is not { } applied) continue;
+                    if (applied.Life > 0 && damage > 0)
+                    {
+                        var poisonOnTarget = added.IsZero ? poison : SecondaryExplosionPoison(raw, conversion, Get);
+                        ApplySecondaryExplosionPoison(player, targetId, m, resisted, critical, stats, poisonOnTarget, now, rng);
+                        InflictMonsterBlind(player, targetId, m, now, blind, spell: false, critical, rng);
+                    }
                     if (applied.StageStarts)
                     {
                         CommitBossStage(player, targetId, m, now);
