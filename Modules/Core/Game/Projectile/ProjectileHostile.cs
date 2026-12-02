@@ -326,6 +326,40 @@ public static partial class Game
             () => MonsterProjectileUse(session, id, m, a, projectile, action, orderedAim: orderedAim, sequence: sequence, turn: turn, releasedFrom: releasedFrom));
     }
 
+    static void LaunchMonsterFireballSpiral(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+        SkillCatalog.MonsterProjectileInfo fireball, int action, (int X, int Y) aim, ushort sequence)
+    {
+        var stats = NativeMonsterSkillStats(SkillsFor(player), IgnaVaalFireball, monster.Level);
+        int count = NativeMonsterStat(stats, Stat.BaseNumberOfProjectilesInSpiralNova);
+        int span = NativeMonsterStat(stats, Stat.ProjectileSpiralNovaTimeMs);
+        double sweep = NativeMonsterStat(stats, Stat.ProjectileSpiralNovaAngle) * Math.PI / 180;
+        var session = ProjectilesFor(player);
+        if (!session.Active || count <= 0 || span <= 0) return;
+        session.Advance();
+        long start = session.Runtime.Now;
+        ProjectileUse? captured = null;
+        for (int index = 0; index < count; index++)
+        {
+            double fraction = index / (double)count;
+            session.Schedule(start + ProjectileRuntime.Time(fraction * span / 1000d),
+                () => session.Active && MonsterPresent(player, id, monster) && monster.Hostile
+                    && (captured is not null || MonsterActionCurrent(player, id, monster, action)),
+                () =>
+                {
+                    if (captured is null)
+                    {
+                        var use = MonsterProjectileUse(session, id, monster, attack, fireball, action, orderedAim: aim,
+                            sequence: sequence, releasedFrom: monster.Walk.Position(AreaTime(player)));
+                        captured = use with { ProjectileTargets = null,
+                            Profile = use.Profile with { Count = 1, SpreadRadians = 0, HideVisual = false } };
+                    }
+                    var line = captured.Aim - captured.Origin;
+                    var direction = (line.Length > 0 ? line.Unit : new ProjectileVector(1, 0)).Rotate(fraction * sweep);
+                    return captured with { Aim = captured.Origin + direction * captured.Profile.Range };
+                });
+        }
+    }
+
     // Called under the XP -> Monsters lock by the runtime. Only the player takes a monster's projectile; a friendly monster in
     // its way is passed through. The monster's damage pipeline (CommitMonsterHitLocked) owns evasion, block, armour,
     // ailments, recovery and the hit packet; the presentation follows through the session's ordered outbox.

@@ -2922,6 +2922,11 @@ public static partial class Game
         }
         if (a.Projectile is { } projectile)
         {
+            if (a.Effect == IgnaVaalFireball)
+            {
+                LaunchMonsterFireballSpiral(player, id, m, a, projectile, action, beamAim, seq);
+                return false;
+            }
             // The shot leaves at the contact and flies; its hit lands when it reaches the player (Program.ProjectileHostile.cs).
             LaunchMonsterProjectile(player, id, m, a, projectile, action, projectileAim, sequence: seq);
             // A barrage (BossMoves.Barrages: Merveil's Ice Spears): the rest follow from the same cast, each at where
