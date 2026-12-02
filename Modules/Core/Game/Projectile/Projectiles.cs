@@ -1434,9 +1434,14 @@ public static partial class Game
                 var emitterTotem = shot.FromTotem
                     ? Player.Totems.All.FirstOrDefault(t => t.Id == contact.Projectile.Use.Emitter.Id)
                     : null;
+                var poison = shot.FromTrapOrMine ? shot.Poison with
+                {
+                    PlacedChance = ActorScale.Saturate((long)player.GetValueOrDefault(Stat.TrapsAndMinesPctChanceToPoison)
+                        + (shot.SkillStats?.GetValueOrDefault(Stat.TrapsAndMinesPctChanceToPoison) ?? 0)),
+                } : shot.Poison;
                 froze = AilmentsOnHitLocked(Player, contact.Target.Id, target, mitigated, shot.Spell, critical, multiplier, player,
                     WithWeaponAilmentStats(shot.SkillStats, weaponLocal, offHand: shot.OffHandWeapon),
-                    at, contact.Projectile.ReactionRandomSource, poison: shot.Poison,
+                    at, contact.Projectile.ReactionRandomSource, poison: poison,
                     sourceSkill: shot.SourceSkill, poisonSkill: shot.PoisonSkill, blind: shot.Blind, playerHit: !shot.FromTotem,
                     attackGains: AttackAilmentGains.Capture(player, shot.ActualCaster is null && !shot.Spell),
                     hitOrigin: emitterTotem?.At,

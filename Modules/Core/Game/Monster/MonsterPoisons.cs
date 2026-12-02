@@ -96,7 +96,7 @@ public static partial class Game
         if (MonsterPoisons.Prohibited(Get)) return false;
         if (Get(Stat.CannotPoisonPoisonedEnemies) != 0 && target.Poisons.Stacks(now) > 0) return false;
 
-        long chance = (long)Get(Stat.BaseChanceToPoisonOnHitPct)
+        long chance = (long)Get(Stat.BaseChanceToPoisonOnHitPct) + settings.PlacedChance
             + (spell
                 ? Get(Stat.SpellsChanceToPoisonOnHitPct)
                 : settings.Secondary ? 0

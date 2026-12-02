@@ -1650,7 +1650,11 @@ public static partial class Game
             double targetAilmentMore = ailmentMore * targetMore;
             if (hex is not null)
                 targetAilmentMore *= Math.Max(0, 1 + GolemStat(placed.Own, Stat.HexblastAilmentDamagePlusPctFinalIfHexed) / 100d);
-            var poison = RepeatAilment(profile.Poison, targetAilmentMore);
+            var poison = RepeatAilment(profile.Poison, targetAilmentMore) with
+            {
+                PlacedChance = ActorScale.Saturate((long)playerStats.GetValueOrDefault(Stat.TrapsAndMinesPctChanceToPoison)
+                    + placed.Own.GetValueOrDefault(Stat.TrapsAndMinesPctChanceToPoison)),
+            };
             AilmentsOnHitLocked(player, id, m, mitigated, spell, critical, hitMultiplier, playerStats, placed.Own, now,
                 AreaRng(player), attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
                 sourceEffect: placed.Effect, poison: poison, sourceSkill: placed.Skill,
