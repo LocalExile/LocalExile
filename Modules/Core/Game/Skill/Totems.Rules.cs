@@ -1001,18 +1001,11 @@ public static partial class Game
         }
         if (totem.Strike is not { } strike || now < strike.NextCast) return;
         double range = TotemTargetRange(player, totem.SkillId);
-        var targets = player.Area.Monsters.Values.Where(m => TotemTargetable(m) && Dist(m.Walk.Position(now), totem.At) <= range);
-        bool ownerCentred = SkillsFor(player).EffectId(totem.EffectRow) == "ShockwaveTotemAltX";
-        var aim = ownerCentred ? player.Walk.Position(now) : totem.At;
-        if (!ownerCentred && NovaTargetsLocation(player, totem.EffectRow))
-        {
-            var nearest = targets.MinBy(m => Dist(m.Walk.Position(now), totem.At));
-            if (nearest is null) return;
-            aim = nearest.Walk.Position(now);
-        }
-        else if (!targets.Any()) return;
+        if (!player.Area.Monsters.Values.Any(m => TotemTargetable(m) && Dist(m.Walk.Position(now), totem.At) <= range)) return;
         if (TotemCastSeconds(player, totem, now) is not double seconds) return;
         var session = ProjectilesFor(player);
+        bool ownerCentred = SkillsFor(player).EffectId(totem.EffectRow) == "ShockwaveTotemAltX";
+        var aim = ownerCentred ? player.Walk.Position(now) : totem.At;
         ushort sequence = ++totem.Sequence;
         strike.NextCast = now + seconds;
         bytes.World(totem.Id, InstanceProtocol.ActionStarted(totem.Id, totem.At.X, totem.At.Y, aim.X, aim.Y,
@@ -1024,7 +1017,7 @@ public static partial class Game
             if (session.Active && ReferenceEquals(lifetime, CombatLifetime) && !player.Closed && totem.Alive(at))
             {
                 using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
-                var centre = ownerCentred ? player.Walk.Position(at) : aim;
+                var centre = ownerCentred ? player.Walk.Position(at) : totem.At;
                 TotemNovaLocked(player, session, totem, centre, strike.Radius, sequence);
             }
         });
@@ -1079,6 +1072,10 @@ public static partial class Game
     // (TotemCasterStats: Ancestral Bond's "no damage yourself" is the owner's, not the totem's), in the Arc totem's steps
     // (ArcTotems.cs): block, crit, penetration, the 0x1af, ailments. The totem's kills give the player their experience
     // but are not his for his on-kill effects.
+    static void ReleaseTotemNova(Player player, ProjectileSession session, TotemState.Totem totem, int radius,
+        ushort sequence, int? ringArt = null) =>
+        TotemNovaLocked(player, session, totem, totem.At, radius, sequence, ringArt: ringArt);
+
     static void TotemNovaLocked(Player player, ProjectileSession session, TotemState.Totem totem,
         (int X, int Y) centre, double radius, ushort sequence, bool hitSummon = false, int? ringArt = null,
         Func<(int X, int Y), bool>? covers = null, double damageMore = 1, bool spellImpale = false, int extraCriticalIncrease = 0,
