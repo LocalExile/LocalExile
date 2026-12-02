@@ -72,6 +72,25 @@ public sealed class QuantityFormulaParityTests(ITestOutputHelper output)
         "player_ailment_damage_taken_factor", "player_ailment_action_factor",
         "physical_aegis_absorbed_damage", "petrified_blood_recovery_ceiling_life",
         "spirit_charge_maximum", "omniscience_total_value", "omniscience_step_bonus", "hallowing_flame_added_fire_pct",
+        "attribute_final_value", "character_additional_life_sources", "character_additional_mana_sources",
+        "strength_mana_flat", "strength_mana_maximum",
+        "character_suppression_chance_capped", "character_spell_dodge_chance",
+        "character_suppression_effect", "character_suppression_from_dex",
+        "character_accuracy_after_more", "character_versatile_max_block",
+        "character_attack_speed_with_accuracy", "character_ward_final", "character_defence_more_scaled",
+        "life_reservation_item_amount", "life_reservation_unreserved", "life_reservation_es_bonus",
+        "charge_maximum_standard", "charge_maximum_mirrored",
+        "aura_commander_speed", "aura_defence_scaled_stat", "aura_general_scaled_stat",
+        "arcane_might_ratio_pct", "arcane_might_attack_increase",
+        "attack_effectiveness_factor", "spell_damage_per_use_display", "spell_damage_dps_display",
+        "spell_hit_more_factor", "hit_per_count_more_factor", "ryslatha_min_damage_scaled",
+        "support_more_damage_factor", "damage_taken_window_seconds", "damage_taken_window_moving_seconds",
+        "impale_chance_capped", "impale_hits_total", "impale_duration_scaled", "impale_reflected_total",
+        "lifetap_duration_seconds", "lifetap_ongoing_paid_life", "incoming_poison_per_stack_bonus",
+        "penetration_target_total", "poison_dps_from_per_minute", "poison_effective_seconds",
+        "mana_cost_reduced_base", "mana_cost_scaled_increased", "mana_cost_final_multiplied",
+        "blood_phylactery_max", "blood_phylactery_gain", "farewell_herald_reserved_more_pct",
+        "unlight_silhouette_added_chaos",
     ];
 
     static void LoadWorldFormulas()
@@ -182,6 +201,50 @@ public sealed class QuantityFormulaParityTests(ITestOutputHelper output)
         Assert.NotNull(PlayerElementalAilments.ActionFactorFormula);
         Assert.NotNull(PhysicalAegisState.AbsorbedFormula);
         Assert.NotNull(PetrifiedBlood.RecoveryCeilingLifeFormula);
+        // Wave 11 (43 Gateway hooks + 3 ManaRecovery + 4 Wave9 = 50 new table-driven formulas -> 252 total)
+        Assert.NotNull(AttributeModifiers.FinalFormula);
+        Assert.NotNull(LifeManaPoolSources.AdditionalLifeFormula);
+        Assert.NotNull(LifeManaPoolSources.AdditionalManaFormula);
+        Assert.NotNull(StrengthMana.FlatFormula);
+        Assert.NotNull(StrengthMana.MaximumFormula);
+        Assert.NotNull(CharacterStats.SuppressionChanceFormula);
+        Assert.NotNull(CharacterStats.SpellDodgeChanceFormula);
+        Assert.NotNull(CharacterStats.SuppressionEffectFormula);
+        Assert.NotNull(CharacterStats.DexSuppressionFormula);
+        Assert.NotNull(CharacterStats.AccuracyAfterMoreFormula);
+        Assert.NotNull(CharacterStats.VersatileMaxBlockFormula);
+        Assert.NotNull(CharacterStats.AttackSpeedWithAccuracyFormula);
+        Assert.NotNull(CharacterStats.WardFinalFormula);
+        Assert.NotNull(CharacterStats.DefenceMoreFormula);
+        Assert.NotNull(LifeReservation.ItemReservedFormula);
+        Assert.NotNull(LifeReservation.UnreservedFormula);
+        Assert.NotNull(LifeReservation.EnergyShieldFormula);
+        Assert.NotNull(ChargePanelStats.StandardMaximumFormula);
+        Assert.NotNull(ChargePanelStats.MirroredMaximumFormula);
+        Assert.NotNull(AuraCatalog.CommanderSpeedFormula);
+        Assert.NotNull(AuraCatalog.DefenceStatValueFormula);
+        Assert.NotNull(AuraCatalog.GeneralStatValueFormula);
+        Assert.NotNull(ArcaneMight.RatioPercentFormula);
+        Assert.NotNull(ArcaneMight.IncreaseFormula);
+        Assert.NotNull(SpellDamage.EffectivenessFactorFormula);
+        Assert.NotNull(SpellDamage.DisplayPerUseFormula);
+        Assert.NotNull(SpellDamage.DisplayPerSecondFormula);
+        Assert.NotNull(PlayerHitDamage.SpellDamageMoreFormula);
+        Assert.NotNull(PlayerHitDamage.PerCountMoreFormula);
+        Assert.NotNull(PlayerHitDamage.RyslathaBoundFormula);
+        Assert.NotNull(GemSupportDamage.MoreFactorFormula);
+        Assert.NotNull(DamageTakenWindow.SecondsFormula);
+        Assert.NotNull(DamageTakenWindow.MovingSecondsFormula);
+        Assert.NotNull(ImpaleStats.ChanceFormula);
+        Assert.NotNull(ImpaleStats.HitsFormula);
+        Assert.NotNull(ImpaleStats.DurationFormula);
+        Assert.NotNull(ImpaleStats.ReflectedTotalFormula);
+        Assert.NotNull(Lifetap.DurationSecondsFormula);
+        Assert.NotNull(Lifetap.OngoingPaidFormula);
+        Assert.NotNull(IncomingAilmentEffects.PerStackBonusFormula);
+        Assert.NotNull(Penetration.TotalFormula);
+        Assert.NotNull(MonsterPoisons.DpsFromPerMinuteFormula);
+        Assert.NotNull(MonsterPoisons.EffectiveSecondsFormula);
     }
 
     [Fact]
@@ -1628,5 +1691,244 @@ public sealed class QuantityFormulaParityTests(ITestOutputHelper output)
         }
         swTable.Stop();
         output.WriteLine($"Batch 10 CoreCombat ({cases:N0} cases x40): code={swCode.ElapsedMilliseconds}ms, table={swTable.ElapsedMilliseconds}ms");
+    }
+
+    [Fact]
+    public void Batch_11_CharacterAndCombat_formulas_match_code_on_200k_cases()
+    {
+        LoadWorldFormulas();
+        const int cases = 200_000;
+        var rng = new Random(1111);
+
+        var flatA = new int[cases];
+        var incA = new int[cases];
+        var incB = new int[cases];
+        var incC = new int[cases];
+        var incD = new int[cases];
+        var level = new int[cases];
+        var str = new int[cases];
+        var dex = new int[cases];
+        var intel = new int[cases];
+        var perA = new int[cases];
+        var perB = new int[cases];
+        var perC = new int[cases];
+        var perD = new int[cases];
+        var acc = new int[cases];
+        var maxLife = new uint[cases];
+        var flagA = new bool[cases];
+        var flagB = new bool[cases];
+        var flagC = new bool[cases];
+        var decVal = new decimal[cases];
+        var decMore = new decimal[cases];
+        var dblMin = new double[cases];
+        var dblMax = new double[cases];
+        var dblFac = new double[cases];
+        var dblUps = new double[cases];
+        var tFrom = new double[cases];
+        var tUntil = new double[cases];
+        var tStart = new double[cases];
+        var tEnd = new double[cases];
+        var moved = new double[cases];
+        var overlap = new double[cases];
+
+        for (int i = 0; i < cases; i++)
+        {
+            flatA[i] = rng.Next(-200, 3000);
+            incA[i] = rng.Next(-120, 300);
+            incB[i] = rng.Next(-120, 300);
+            incC[i] = rng.Next(-120, 300);
+            incD[i] = rng.Next(-120, 300);
+            level[i] = rng.Next(1, 101);
+            str[i] = rng.Next(-20, 1500);
+            dex[i] = rng.Next(-20, 1500);
+            intel[i] = rng.Next(-20, 1500);
+            perA[i] = rng.Next(-12, 20);
+            perB[i] = rng.Next(-5, 15);
+            perC[i] = rng.Next(-5, 15);
+            perD[i] = rng.Next(-5, 15);
+            acc[i] = rng.Next(0, 20_000);
+            maxLife[i] = (uint)rng.Next(100, 25_000);
+            flagA[i] = (i & 1) == 0;
+            flagB[i] = (i & 2) == 0;
+            flagC[i] = (i & 4) == 0;
+            decVal[i] = rng.Next(0, 50_000) / 10m;
+            decMore[i] = rng.Next(-100, 250);
+            dblMin[i] = rng.NextDouble() * 4000.0;
+            dblMax[i] = dblMin[i] + rng.NextDouble() * 4000.0;
+            dblFac[i] = i % 15 == 0 ? 0.0 : 0.25 + rng.NextDouble() * 3.0;
+            dblUps[i] = 0.2 + rng.NextDouble() * 10.0;
+            tFrom[i] = rng.NextDouble() * 50.0;
+            tUntil[i] = tFrom[i] + (i % 10 == 0 ? -1.0 : rng.NextDouble() * 10.0);
+            tStart[i] = tFrom[i] + rng.NextDouble() * 6.0 - 2.0;
+            tEnd[i] = tStart[i] + rng.NextDouble() * 8.0;
+            moved[i] = rng.NextDouble() * 8.0;
+            overlap[i] = rng.NextDouble() * 8.0;
+        }
+
+        var cAttrFin = new int[cases];
+        var cAddLife = new long[cases];
+        var cAddMana = new long[cases];
+        var cStrMFlat = new long[cases];
+        var cStrMMax = new uint[cases];
+        var cSuppCh = new int[cases];
+        var cSplDdg = new int[cases];
+        var cSuppEf = new int[cases];
+        var cDexSup = new int[cases];
+        var cAccMr = new int[cases];
+        var cVersBlk = new int[cases];
+        var cAtkAcc = new int[cases];
+        var cWrdFin = new uint[cases];
+        var cDefMr = new decimal[cases];
+        var cLrItem = new int[cases];
+        var cLrUnres = new int[cases];
+        var cLrEs = new int[cases];
+        var cChStd = new int[cases];
+        var cChMir = new int[cases];
+        var cAuCmd = new int[cases];
+        var cAuDef = new int[cases];
+        var cAuGen = new int[cases];
+        var cArcRat = new int[cases];
+        var cArcInc = new double[cases];
+        var cSplEff = new double[cases];
+        var cSplUse = new int[cases];
+        var cSplDps = new int[cases];
+        var cSplMore = new double[cases];
+        var cPcMore = new double[cases];
+        var cRysBnd = new double[cases];
+        var cSupMore = new double[cases];
+        var cWinSec = new double[cases];
+        var cWinMov = new double[cases];
+        var cImpCh = new int[cases];
+        var cImpHts = new int[cases];
+        var cImpDur = new double[cases];
+        var cImpRef = new int[cases];
+        var cLtDur = new double[cases];
+        var cLtPaid = new uint[cases];
+        var cPsStk = new long[cases];
+        var cPenTot = new int[cases];
+        var cPsDps = new double[cases];
+        var cPsSec = new double[cases];
+        var cMcRed = new decimal[cases];
+        var cMcInc = new decimal[cases];
+        var cMcFin = new decimal[cases];
+        var cBpMax = new int[cases];
+        var cBpGain = new int[cases];
+        var cFwMore = new int[cases];
+        var cUnlCh = new int[cases];
+
+        Quantities.UseTable = false;
+        var swCode = Stopwatch.StartNew();
+        for (int i = 0; i < cases; i++)
+        {
+            cAttrFin[i] = AttributeModifiers.ComputeFinal(flatA[i], incA[i]);
+            cAddLife[i] = LifeManaPoolSources.ComputeAdditionalLife(level[i], perA[i], dex[i], perB[i], intel[i], perC[i], perD[i], perB[i]);
+            cAddMana[i] = LifeManaPoolSources.ComputeAdditionalMana(level[i], perA[i], intel[i], perC[i]);
+            cStrMFlat[i] = StrengthMana.Flat(str[i], perB[i]);
+            cStrMMax[i] = StrengthMana.Maximum(flatA[i] + 300, str[i], perB[i], incA[i]);
+            cSuppCh[i] = CharacterStats.ComputeSuppressionChance(incA[i], flagA[i]);
+            cSplDdg[i] = CharacterStats.ComputeSpellDodgeChance(Math.Max(0, perA[i]), incA[i], flagA[i]);
+            cSuppEf[i] = CharacterStats.ComputeSuppressionEffect(incB[i]);
+            cDexSup[i] = CharacterStats.ComputeDexSuppression(incA[i], dex[i], perB[i]);
+            cAccMr[i] = CharacterStats.ComputeAccuracyAfterMore(acc[i], incB[i]);
+            cVersBlk[i] = CharacterStats.ComputeVersatileMaxBlock(Math.Clamp(incA[i], 0, 100), flagA[i]);
+            cAtkAcc[i] = CharacterStats.ComputeAttackSpeedIncreased(incA[i], acc[i], perB[i]);
+            cWrdFin[i] = CharacterStats.ComputeWardFinal(decVal[i], decMore[i]);
+            cDefMr[i] = CharacterStats.ComputeDefenceMore(decVal[i], decMore[i]);
+            cLrItem[i] = LifeReservation.ComputeItemReserved((int)maxLife[i], incA[i]);
+            cLrUnres[i] = LifeReservation.ComputeUnreserved((int)maxLife[i], cLrItem[i], Math.Max(0, flatA[i]));
+            cLrEs[i] = LifeReservation.EnergyShield(Math.Max(0, flatA[i]), perA[i]);
+            cChStd[i] = ChargePanelStats.ComputeMaximum(perA[i], perB[i], perC[i], perD[i]);
+            cChMir[i] = ChargePanelStats.ComputeMirrored(flagA[i], flatA[i]);
+            cAuCmd[i] = AuraCatalog.ComputeCommanderSpeed(perA[i], incA[i], incB[i]);
+            cAuDef[i] = AuraCatalog.ComputeDefenceStatValue(flatA[i], incA[i], incB[i]);
+            cAuGen[i] = AuraCatalog.ComputeGeneralStatValue(flatA[i], incA[i], incB[i]);
+            cArcRat[i] = ArcaneMight.ComputeRatioPercent(flagA[i] ? 1 : 0, flagB[i] ? 1 : 0, Math.Max(0, incA[i]), Math.Max(0, incB[i]), Math.Max(0, incC[i]), flagC[i], Math.Max(0, incD[i]), flagA[i]);
+            cArcInc[i] = ArcaneMight.ComputeIncrease(cArcRat[i], incA[i], dblFac[i] * 20.0, flagA[i], flagB[i]);
+            cSplEff[i] = SpellDamage.ComputeEffectivenessFactor(acc[i]);
+            cSplUse[i] = SpellDamage.ComputeDisplayPerUse(dblMin[i], dblMax[i], dblFac[i]);
+            cSplDps[i] = SpellDamage.ComputeDisplayPerSecond(dblMin[i], dblMax[i], dblFac[i], dblUps[i]);
+            cSplMore[i] = PlayerHitDamage.ComputeSpellDamageMore(incA[i], incB[i], incC[i], incD[i], flagA[i], flagB[i], flagC[i], perA[i] * 2, flagA[i], incB[i]);
+            cPcMore[i] = PlayerHitDamage.ComputePerCountMore(perA[i], Math.Max(0, perB[i]));
+            cRysBnd[i] = PlayerHitDamage.ComputeRyslathaBound(dblMin[i], incA[i]);
+            cSupMore[i] = GemSupportDamage.ComputeMoreFactor(incA[i]);
+            cWinSec[i] = DamageTakenWindow.ComputeSeconds(tFrom[i], tUntil[i], tStart[i], tEnd[i], dblFac[i]);
+            cWinMov[i] = DamageTakenWindow.ComputeMovingSeconds(tFrom[i], tUntil[i], tStart[i], tEnd[i], dblFac[i], moved[i], overlap[i]);
+            cImpCh[i] = ImpaleStats.ComputeChance(incA[i]);
+            cImpHts[i] = ImpaleStats.ComputeHits(5, perA[i]);
+            cImpDur[i] = ImpaleStats.ComputeDuration(8.0, incB[i]);
+            cImpRef[i] = ImpaleStats.AddReflected(Math.Max(0, flatA[i]), Math.Max(0, acc[i]));
+            cLtDur[i] = Lifetap.ComputeDurationSeconds(flatA[i] * 2);
+            cLtPaid[i] = Lifetap.ComputeOngoingPaid(maxLife[i], dblFac[i], dblUps[i] * 5.0);
+            cPsStk[i] = IncomingAilmentEffects.ComputePerStackBonus(perA[i], Math.Max(-2, perB[i]), flagA[i] ? 50 : 0);
+            cPenTot[i] = Penetration.ComputeTotal(flagA[i], perA[i], perB[i], perC[i], perD[i], incA[i]);
+            cPsDps[i] = MonsterPoisons.ComputeDpsFromPerMinute(acc[i], dblFac[i]);
+            cPsSec[i] = MonsterPoisons.ComputeEffectiveSeconds(dblUps[i], dblFac[i], 1.0 + Math.Max(0, perB[i]) / 10.0);
+            cMcRed[i] = ManaRecoveryRules.ComputeReducedBase(flatA[i], incA[i]);
+            cMcInc[i] = ManaRecoveryRules.ComputeIncreasedScaled(cMcRed[i], incB[i]);
+            cMcFin[i] = ManaRecoveryRules.ComputeFinalMultiplied(cMcInc[i], flagA[i] ? 0 : incC[i], flagB[i] ? 0 : incD[i]);
+            cBpMax[i] = Game.ComputeBloodPhylacteryMax(maxLife[i], incA[i]);
+            cBpGain[i] = Game.ComputeBloodPhylacteryGain(flatA[i], perA[i]);
+            cFwMore[i] = Game.ComputeFarewellHeraldMorePct(Math.Clamp(incA[i], -10, 100), perB[i]);
+            cUnlCh[i] = Game.ComputeUnlightSilhouetteAddedChaos(flatA[i], incB[i]);
+        }
+        swCode.Stop();
+
+        Quantities.UseTable = true;
+        var swTable = Stopwatch.StartNew();
+        for (int i = 0; i < cases; i++)
+        {
+            Assert.Equal(cAttrFin[i], AttributeModifiers.ComputeFinal(flatA[i], incA[i]));
+            Assert.Equal(cAddLife[i], LifeManaPoolSources.ComputeAdditionalLife(level[i], perA[i], dex[i], perB[i], intel[i], perC[i], perD[i], perB[i]));
+            Assert.Equal(cAddMana[i], LifeManaPoolSources.ComputeAdditionalMana(level[i], perA[i], intel[i], perC[i]));
+            Assert.Equal(cStrMFlat[i], StrengthMana.Flat(str[i], perB[i]));
+            Assert.Equal(cStrMMax[i], StrengthMana.Maximum(flatA[i] + 300, str[i], perB[i], incA[i]));
+            Assert.Equal(cSuppCh[i], CharacterStats.ComputeSuppressionChance(incA[i], flagA[i]));
+            Assert.Equal(cSplDdg[i], CharacterStats.ComputeSpellDodgeChance(Math.Max(0, perA[i]), incA[i], flagA[i]));
+            Assert.Equal(cSuppEf[i], CharacterStats.ComputeSuppressionEffect(incB[i]));
+            Assert.Equal(cDexSup[i], CharacterStats.ComputeDexSuppression(incA[i], dex[i], perB[i]));
+            Assert.Equal(cAccMr[i], CharacterStats.ComputeAccuracyAfterMore(acc[i], incB[i]));
+            Assert.Equal(cVersBlk[i], CharacterStats.ComputeVersatileMaxBlock(Math.Clamp(incA[i], 0, 100), flagA[i]));
+            Assert.Equal(cAtkAcc[i], CharacterStats.ComputeAttackSpeedIncreased(incA[i], acc[i], perB[i]));
+            Assert.Equal(cWrdFin[i], CharacterStats.ComputeWardFinal(decVal[i], decMore[i]));
+            Assert.Equal(cDefMr[i], CharacterStats.ComputeDefenceMore(decVal[i], decMore[i]));
+            Assert.Equal(cLrItem[i], LifeReservation.ComputeItemReserved((int)maxLife[i], incA[i]));
+            Assert.Equal(cLrUnres[i], LifeReservation.ComputeUnreserved((int)maxLife[i], cLrItem[i], Math.Max(0, flatA[i])));
+            Assert.Equal(cLrEs[i], LifeReservation.EnergyShield(Math.Max(0, flatA[i]), perA[i]));
+            Assert.Equal(cChStd[i], ChargePanelStats.ComputeMaximum(perA[i], perB[i], perC[i], perD[i]));
+            Assert.Equal(cChMir[i], ChargePanelStats.ComputeMirrored(flagA[i], flatA[i]));
+            Assert.Equal(cAuCmd[i], AuraCatalog.ComputeCommanderSpeed(perA[i], incA[i], incB[i]));
+            Assert.Equal(cAuDef[i], AuraCatalog.ComputeDefenceStatValue(flatA[i], incA[i], incB[i]));
+            Assert.Equal(cAuGen[i], AuraCatalog.ComputeGeneralStatValue(flatA[i], incA[i], incB[i]));
+            Assert.Equal(cArcRat[i], ArcaneMight.ComputeRatioPercent(flagA[i] ? 1 : 0, flagB[i] ? 1 : 0, Math.Max(0, incA[i]), Math.Max(0, incB[i]), Math.Max(0, incC[i]), flagC[i], Math.Max(0, incD[i]), flagA[i]));
+            Assert.Equal(cArcInc[i], ArcaneMight.ComputeIncrease(cArcRat[i], incA[i], dblFac[i] * 20.0, flagA[i], flagB[i]), 10);
+            Assert.Equal(cSplEff[i], SpellDamage.ComputeEffectivenessFactor(acc[i]), 12);
+            Assert.Equal(cSplUse[i], SpellDamage.ComputeDisplayPerUse(dblMin[i], dblMax[i], dblFac[i]));
+            Assert.Equal(cSplDps[i], SpellDamage.ComputeDisplayPerSecond(dblMin[i], dblMax[i], dblFac[i], dblUps[i]));
+            Assert.Equal(cSplMore[i], PlayerHitDamage.ComputeSpellDamageMore(incA[i], incB[i], incC[i], incD[i], flagA[i], flagB[i], flagC[i], perA[i] * 2, flagA[i], incB[i]), 9);
+            Assert.Equal(cPcMore[i], PlayerHitDamage.ComputePerCountMore(perA[i], Math.Max(0, perB[i])), 12);
+            Assert.Equal(cRysBnd[i], PlayerHitDamage.ComputeRyslathaBound(dblMin[i], incA[i]), 9);
+            Assert.Equal(cSupMore[i], GemSupportDamage.ComputeMoreFactor(incA[i]), 12);
+            Assert.Equal(cWinSec[i], DamageTakenWindow.ComputeSeconds(tFrom[i], tUntil[i], tStart[i], tEnd[i], dblFac[i]), 9);
+            Assert.Equal(cWinMov[i], DamageTakenWindow.ComputeMovingSeconds(tFrom[i], tUntil[i], tStart[i], tEnd[i], dblFac[i], moved[i], overlap[i]), 9);
+            Assert.Equal(cImpCh[i], ImpaleStats.ComputeChance(incA[i]));
+            Assert.Equal(cImpHts[i], ImpaleStats.ComputeHits(5, perA[i]));
+            Assert.Equal(cImpDur[i], ImpaleStats.ComputeDuration(8.0, incB[i]), 10);
+            Assert.Equal(cImpRef[i], ImpaleStats.AddReflected(Math.Max(0, flatA[i]), Math.Max(0, acc[i])));
+            Assert.Equal(cLtDur[i], Lifetap.ComputeDurationSeconds(flatA[i] * 2), 12);
+            Assert.Equal(cLtPaid[i], Lifetap.ComputeOngoingPaid(maxLife[i], dblFac[i], dblUps[i] * 5.0));
+            Assert.Equal(cPsStk[i], IncomingAilmentEffects.ComputePerStackBonus(perA[i], Math.Max(-2, perB[i]), flagA[i] ? 50 : 0));
+            Assert.Equal(cPenTot[i], Penetration.ComputeTotal(flagA[i], perA[i], perB[i], perC[i], perD[i], incA[i]));
+            Assert.Equal(cPsDps[i], MonsterPoisons.ComputeDpsFromPerMinute(acc[i], dblFac[i]), 9);
+            Assert.Equal(cPsSec[i], MonsterPoisons.ComputeEffectiveSeconds(dblUps[i], dblFac[i], 1.0 + Math.Max(0, perB[i]) / 10.0), 9);
+            Assert.Equal(cMcRed[i], ManaRecoveryRules.ComputeReducedBase(flatA[i], incA[i]));
+            Assert.Equal(cMcInc[i], ManaRecoveryRules.ComputeIncreasedScaled(cMcRed[i], incB[i]));
+            Assert.Equal(cMcFin[i], ManaRecoveryRules.ComputeFinalMultiplied(cMcInc[i], flagA[i] ? 0 : incC[i], flagB[i] ? 0 : incD[i]));
+            Assert.Equal(cBpMax[i], Game.ComputeBloodPhylacteryMax(maxLife[i], incA[i]));
+            Assert.Equal(cBpGain[i], Game.ComputeBloodPhylacteryGain(flatA[i], perA[i]));
+            Assert.Equal(cFwMore[i], Game.ComputeFarewellHeraldMorePct(Math.Clamp(incA[i], -10, 100), perB[i]));
+            Assert.Equal(cUnlCh[i], Game.ComputeUnlightSilhouetteAddedChaos(flatA[i], incB[i]));
+        }
+        swTable.Stop();
+        output.WriteLine($"Batch 11 CharacterAndCombat ({cases:N0} cases x50): code={swCode.ElapsedMilliseconds}ms, table={swTable.ElapsedMilliseconds}ms");
     }
 }

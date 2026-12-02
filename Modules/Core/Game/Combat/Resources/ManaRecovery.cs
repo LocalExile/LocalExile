@@ -40,13 +40,8 @@ public static class ManaRecoveryRules
         // flat -14 publishes 16 (flooring the product gives 15), 50% less publishes 14 (13). Those samples carry no
         // increase, so a reduction together with an increased mana cost is not measured: the increase keeps its own floor.
         int reduction = player(Stat.BaseManaCostMinusPct);
-        decimal baseCost = Math.Max(0, supportedBase);
-        decimal reduced = reduction > 0
-            ? baseCost - decimal.Floor(baseCost * Math.Min(100, reduction) / 100m)
-            : baseCost * (100m - reduction) / 100m;
-        decimal scaled = decimal.Floor(reduced
-            * Math.Max(0m, 100m + player(Stat.ManaCostPlusPct) + player(Stat.BaseCostPlusPct)) / 100m);
-        scaled = Math.Clamp(scaled, 0m, int.MaxValue);
+        decimal reduced = ComputeReducedBase(supportedBase, reduction);
+        decimal scaled = ComputeIncreasedScaled(reduced, player(Stat.ManaCostPlusPct) + player(Stat.BaseCostPlusPct));
         if (more != 1)
             scaled = (decimal)Math.Clamp(Math.Round((double)scaled * more), 0, int.MaxValue);
         int inspiration = player(Stat.SupportInspirationManaCostPlusPctFinal);
@@ -55,19 +50,15 @@ public static class ManaRecoveryRules
         return focusedPercent == 100 ? scaled : decimal.Floor(scaled * focusedPercent / 100m);
     }
 
-    static decimal ApplyManaFinalMultipliers(decimal scaled, Func<uint, int> player)
-    {
-        int staff = player(Stat.SkillManaCostPlusPctFinalFromManaInfusedStaff);
-        int vertex = player(Stat.SupportVertexManaCostPlusPctFinal);
-        if (staff == 0 && vertex == 0) return scaled;
-        // The Vertex's item-granted support and the infused staff each multiply the Mana portion.
-        decimal multiplier = Math.Max(0m, 100m + staff) / 100m * (Math.Max(0m, 100m + vertex) / 100m);
-        return decimal.Round(scaled * multiplier, 0, MidpointRounding.AwayFromZero);
-    }
+    static decimal ApplyManaFinalMultipliers(decimal scaled, Func<uint, int> player) =>
+        ComputeFinalMultiplied(scaled, player(Stat.SkillManaCostPlusPctFinalFromManaInfusedStaff),
+            player(Stat.SupportVertexManaCostPlusPctFinal));
 
-    static readonly string[] CostEfficiencyInputs = ["scaled", "efficiency"], LifeSplitInputs = ["base_split", "attack_split"];
+    static readonly string[] CostEfficiencyInputs = ["scaled", "efficiency"], LifeSplitInputs = ["base_split", "attack_split"],
+        ReducedBaseInputs = ["base_cost", "reduction"], IncreasedScaledInputs = ["reduced", "inc_pct"],
+        FinalMultInputs = ["scaled", "staff", "vertex"];
     static int _costFormulaVersion = -1;
-    static Formula? _costEfficiencyFormula, _lifeSplitFormula;
+    static Formula? _costEfficiencyFormula, _lifeSplitFormula, _reducedBaseFormula, _increasedScaledFormula, _finalMultFormula;
 
     static void RefreshCostFormula()
     {
@@ -75,7 +66,35 @@ public static class ManaRecoveryRules
         if (version == _costFormulaVersion) return;
         _costEfficiencyFormula = Quantities.For("cost_after_efficiency", CostEfficiencyInputs);
         _lifeSplitFormula = Quantities.For("mana_cost_life_split_pct", LifeSplitInputs);
+        _reducedBaseFormula = Quantities.For("mana_cost_reduced_base", ReducedBaseInputs);
+        _increasedScaledFormula = Quantities.For("mana_cost_scaled_increased", IncreasedScaledInputs);
+        _finalMultFormula = Quantities.For("mana_cost_final_multiplied", FinalMultInputs);
         _costFormulaVersion = version;
+    }
+
+    public static decimal ComputeReducedBase(int supportedBase, int reduction)
+    {
+        RefreshCostFormula();
+        decimal baseCost = Math.Max(0, supportedBase);
+        decimal code = reduction > 0
+            ? baseCost - decimal.Floor(baseCost * Math.Min(100, reduction) / 100m)
+            : baseCost * (100m - reduction) / 100m;
+        return _reducedBaseFormula is { } f ? Quantities.Run(f, code, [supportedBase, reduction]) : code;
+    }
+
+    public static decimal ComputeIncreasedScaled(decimal reduced, int incPct)
+    {
+        RefreshCostFormula();
+        decimal code = Math.Clamp(decimal.Floor(reduced * Math.Max(0m, 100m + incPct) / 100m), 0m, int.MaxValue);
+        return _increasedScaledFormula is { } f ? Quantities.Run(f, code, [reduced, incPct]) : code;
+    }
+
+    public static decimal ComputeFinalMultiplied(decimal scaled, int staff, int vertex)
+    {
+        RefreshCostFormula();
+        decimal code = staff == 0 && vertex == 0 ? scaled
+            : decimal.Round(scaled * (Math.Max(0m, 100m + staff) / 100m * (Math.Max(0m, 100m + vertex) / 100m)), 0, MidpointRounding.AwayFromZero);
+        return _finalMultFormula is { } f ? Quantities.Run(f, code, [scaled, staff, vertex]) : code;
     }
 
     public static decimal ApplyCostEfficiency(decimal scaled, long efficiency)

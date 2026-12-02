@@ -3765,7 +3765,10 @@ public static partial class Game
         if (spellHit && !blocked && damage > 0)
             OnWave7PlayerHitBySpellLocked(player, damage, stats, now);
         if (!blocked && damage > 0)
+        {
             OnWave8PlayerHitLocked(player, m, damage, monsterCritical, stats, now);
+            OnWave9PlayerHitLocked(player, damage, wardBroken: false, stats, now);
+        }
         if (blocked) OnWave7PlayerBlockLocked(player, m, stats, now);
         if (!blocked && player.PlayerLife > 0)
             IncomingImpaleContactLocked(player, id, m, attackHit, rolled[DamageType.Physical].Min, now, here, stats);

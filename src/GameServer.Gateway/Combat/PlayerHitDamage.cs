@@ -113,8 +113,8 @@ public static class PlayerHitDamage
                     int ryslathaMax = get(Stat.UniqueRyuslathasClutchesMaximumPhysicalAttackDamagePlusPctFinal);
                     if (ryslathaMin != 0 || ryslathaMax != 0)
                     {
-                        double min = range.Min * Math.Max(0, 100d + ryslathaMin) / 100d;
-                        double max = range.Max * Math.Max(0, 100d + ryslathaMax) / 100d;
+                        double min = ComputeRyslathaBound(range.Min, ryslathaMin);
+                        double max = ComputeRyslathaBound(range.Max, ryslathaMax);
                         range = new(min, Math.Max(min, max));
                     }
                 }
@@ -154,7 +154,7 @@ public static class PlayerHitDamage
         // Ritual of Awakening: "3% more Damage per Summoned Totem", the count the server sends (Hierophant). Here, not
         // per hit, so the skill's damage stats (its tooltip) carry it too; a totem's hits read its owner's stats.
         if (get(Stat.HierophantPassiveDamagePlusPctFinalPerTotem) is var perTotem and not 0)
-            result = result.Scale(Math.Max(0, 1 + (double)perTotem * get(Stat.NumberOfActiveTotems) / 100));
+            result = result.Scale(ComputePerCountMore(perTotem, get(Stat.NumberOfActiveTotems)));
         // Quill Rain: "#% more Damage" (a less), on everything the character deals with hits.
         if (get(Stat.UniqueQuillRainDamagePlusPctFinal) is var quillRain and not 0)
             result = result.Scale(Math.Max(0, 1 + quillRain / 100.0));
@@ -166,7 +166,7 @@ public static class PlayerHitDamage
         if (DamageStats.QuillRainMore(get) is var quillRainMore and not 1) result = result.Scale(quillRainMore);
         // Trickster Polymath: "3% more Damage for each different type of Mastery you have Allocated" (1% Ascendant).
         if (get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) is var perMastery and not 0)
-            result = result.Scale(Math.Max(0, 1 + (double)perMastery * get(Stat.NumberOfDifferentMasteries) / 100));
+            result = result.Scale(ComputePerCountMore(perMastery, get(Stat.NumberOfDifferentMasteries)));
         // Saboteur Perfect Crime: triggered spells from Triggerbots deal less damage.
         if (spell && supportTypes.Contains(36) && get(Stat.TriggeredSkillsTriggerFromTriggerbots) != 0
             && get(Stat.TriggerbotsDamagePlusPctFinalWithTriggeredSpells) is var triggerbotMore and not 0)
@@ -183,19 +183,50 @@ public static class PlayerHitDamage
         return final == 1 ? result : result.Scale(final);
     }
 
+    public static Func<int, int, int, int, bool, bool, bool, int, bool, int, double, double>? SpellDamageMoreFormula;
+    public static Func<int, int, double, double>? PerCountMoreFormula;
+    public static Func<double, int, double, double>? RyslathaBoundFormula;
+
+    public static double ComputePerCountMore(int perUnit, int count)
+    {
+        double code = perUnit == 0 ? 1 : Math.Max(0, 1 + (double)perUnit * count / 100);
+        return PerCountMoreFormula is { } f ? f(perUnit, count, code) : code;
+    }
+
+    public static double ComputeRyslathaBound(double value, int morePct)
+    {
+        double code = value * Math.Max(0, 100d + morePct) / 100d;
+        return RyslathaBoundFormula is { } f ? f(value, morePct, code) : code;
+    }
+
+    public static double ComputeSpellDamageMore(int auraMore, int rfMore, int vrfMore, int surgeMore,
+        bool painAttune, bool lowLife, bool rageSpell, int rageMore, bool isLightning, int wrathMore)
+    {
+        double code = Math.Max(0, 1 + auraMore / 100.0)
+            * Math.Max(0, 1 + rfMore / 100.0)
+            * Math.Max(0, 1 + vrfMore / 100.0)
+            * Math.Max(0, 1 + surgeMore / 100.0)
+            * (painAttune && lowLife ? 1.3 : 1)
+            * (rageSpell ? Math.Max(0, 1 + rageMore / 100.0) : 1)
+            * (isLightning ? Math.Max(0, 1 + wrathMore / 100.0) : 1);
+        return SpellDamageMoreFormula is { } f
+            ? f(auraMore, rfMore, vrfMore, surgeMore, painAttune, lowLife, rageSpell, rageMore, isLightning, wrathMore, code)
+            : code;
+    }
+
     /// <summary>The caster's spell damage multipliers, including those inherited through conversion.</summary>
     public static double SpellDamageMore(Func<uint, int> get, DamageTypeHistory history) =>
-        Math.Max(0, 1 + get(Stat.SpellDamageAuraSpellDamagePlusPctFinal) / 100.0)
-        * Math.Max(0, 1 + get(Stat.RighteousFireSpellDamagePlusPctFinal) / 100.0)
-        * Math.Max(0, 1 + get(Stat.VaalRighteousFireSpellDamagePlusPctFinal) / 100.0)
-        // Arcane Surge's own more Spell Damage (Arcane Blessing), a stat of the buff on the player.
-        * Math.Max(0, 1 + get(Stat.SpellDamagePlusPctFinalFromArcaneSurge) / 100.0)
-        // Pain Attunement: "30% more Spell Damage when on Low Life".
-        * (get(Stat.KeystonePainAttunement) != 0 && get(Stat.OnLowLife) != 0 ? 1.3 : 1)
-        // Ravenous Passion: "Rage grants Spell Damage instead of Attack Damage".
-        * (get(Stat.RageGrantsSpellDamageInstead) != 0 ? Math.Max(0, 1 + get(Stat.AttackDamagePlusPctFinalFromRage) / 100.0) : 1)
-        * ((history & DamageTypeHistory.Lightning) != 0
-            ? Math.Max(0, 1 + get(Stat.WrathAuraSpellLightningDamagePlusPctFinal) / 100.0) : 1);
+        ComputeSpellDamageMore(
+            get(Stat.SpellDamageAuraSpellDamagePlusPctFinal),
+            get(Stat.RighteousFireSpellDamagePlusPctFinal),
+            get(Stat.VaalRighteousFireSpellDamagePlusPctFinal),
+            get(Stat.SpellDamagePlusPctFinalFromArcaneSurge),
+            get(Stat.KeystonePainAttunement) != 0,
+            get(Stat.OnLowLife) != 0,
+            get(Stat.RageGrantsSpellDamageInstead) != 0,
+            get(Stat.AttackDamagePlusPctFinalFromRage),
+            (history & DamageTypeHistory.Lightning) != 0,
+            get(Stat.WrathAuraSpellLightningDamagePlusPctFinal));
 
     static IReadOnlySet<int> ContextTypes(bool spell, bool melee, bool area, bool projectile)
     {

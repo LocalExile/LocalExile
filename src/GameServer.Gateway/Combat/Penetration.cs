@@ -63,6 +63,14 @@ public static class Penetration
             : this;
     }
 
+    public static Func<bool, long, long, long, long, long, int, int>? TotalFormula;
+
+    public static int ComputeTotal(bool blocked, long general, long attackOnly, long withWeapon, long localPen, long extra)
+    {
+        int code = blocked ? 0 : (int)Math.Clamp(general + attackOnly + withWeapon + localPen + extra, int.MinValue, int.MaxValue);
+        return TotalFormula is { } f ? f(blocked, general, attackOnly, withWeapon, localPen, extra, code) : code;
+    }
+
     /// <summary>The penetration of one hit: the general stats on every hit, the attack-only ones added for an attack.
     /// The player's and skill's contributions to the same raw penetration stat add, without overwriting either source.</summary>
     public static PerType Of(IReadOnlyDictionary<uint, int> stats, StatCatalog catalog, bool attack,
@@ -83,11 +91,11 @@ public static class Penetration
             : Get(ElementStats[element].Attack) + Get(Stat.BaseAttackDamagePenetratesElementalResistPct);
         long WithWeapon(int element) => !withWeapon ? 0
             : Get(ElementStats[element].Weapons) + Get(Stat.ReduceEnemyElementalResistanceWithWeaponsPct);
-        int Element(int element) => elementalBlocked ? 0 : Project(General(element) + AttackOnly(element)
-            + WithWeapon(element) + Local(ElementStats[element].Local) + Local(Stat.LocalElementalPenetrationPct)
-            + (element == 2 && (skill?.ContainsKey(Stat.DisplayManabondLength) == true
+        int Element(int element) => ComputeTotal(elementalBlocked, General(element), AttackOnly(element),
+            WithWeapon(element), Local(ElementStats[element].Local) + Local(Stat.LocalElementalPenetrationPct),
+            element == 2 && (skill?.ContainsKey(Stat.DisplayManabondLength) == true
                 || (skill?.GetValueOrDefault(Stat.ManabondLightningPenetrationPctWhileOnLowMana) ?? 0) != 0)
-                ? Get(Stat.ManabondLightningPenetrationPctWhileOnLowMana) : 0));
+                ? Get(Stat.ManabondLightningPenetrationPctWhileOnLowMana) : 0);
         return new PerType(
             Element(0), Element(1), Element(2),
             Project(Get(Stat.ReduceEnemyChaosResistancePct) + Local(Stat.LocalChaosPenetrationPct)

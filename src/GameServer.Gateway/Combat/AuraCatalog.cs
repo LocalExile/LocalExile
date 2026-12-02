@@ -605,12 +605,36 @@ public static class AuraCatalog
     /// own effect (its ExternalEffectPct, else the caller's aura effect plus the aura's support effect, plus its
     /// per-aura effect stat, as <see cref="Value"/> reads them) and rounded down, per aura. Call only for an
     /// eligible aura.</summary>
+    public static Func<int, int, int, int, int>? CommanderSpeedFormula;
+    public static Func<int, int, int, int, int>? DefenceStatValueFormula;
+    public static Func<int, int, int, int, int>? GeneralStatValueFormula;
+
+    public static int ComputeCommanderSpeed(int baseVal, int effectPct, int morePct)
+    {
+        int value = Math.Max(0, baseVal);
+        int code = (int)Math.Clamp((decimal)value * Math.Max(0, 100 + effectPct)
+            * (100 + morePct) / 10_000m, 0, int.MaxValue);
+        return CommanderSpeedFormula is { } f ? f(baseVal, effectPct, morePct, code) : code;
+    }
+
+    public static int ComputeDefenceStatValue(int value, int effectPct, int morePct)
+    {
+        int code = (int)Math.Clamp(decimal.Truncate(value * Math.Max(0m, 100m + effectPct)
+            * (100 + morePct) / 10_000m), int.MinValue, int.MaxValue);
+        return DefenceStatValueFormula is { } f ? f(value, effectPct, morePct, code) : code;
+    }
+
+    public static int ComputeGeneralStatValue(int value, int effectPct, int morePct)
+    {
+        int code = (int)Math.Clamp(Math.Round(value * (double)Math.Max(0, 100 + effectPct)
+            * (100 + morePct) / 10_000.0, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
+        return GeneralStatValueFormula is { } f ? f(value, effectPct, morePct, code) : code;
+    }
+
     static int CommanderSpeed(Aura aura, int auraEffectPct)
     {
         int effect = (aura.ExternalEffectPct ?? auraEffectPct + aura.SupportEffectPct) + aura.PerAuraEffectPct;
-        int value = Math.Max(0, aura.CommanderAttackCastSpeedPct);
-        return (int)Math.Clamp((decimal)value * Math.Max(0, 100 + effect)
-            * (100 + aura.MoreEffectPct) / 10_000m, 0, int.MaxValue);
+        return ComputeCommanderSpeed(aura.CommanderAttackCastSpeedPct, effect, aura.MoreEffectPct);
     }
 
     private static int Value(SkillCatalog skills, StatCatalog stats, Aura aura, uint name, int auraEffectPct,
@@ -629,10 +653,8 @@ public static class AuraCatalog
         // PoB ModStore.ScaleAddList truncates these integer defence-aura stats before character-wide scaling.
         // Decimal preserves the exact hundredths from the integer aura-effect percentage.
         if (Family(aura.EffectId) is "Discipline" or "Determination" or "Grace")
-            return (int)Math.Clamp(decimal.Truncate(value * Math.Max(0m, 100m + auraEffectPct)
-                * (100 + aura.MoreEffectPct) / 10_000m), int.MinValue, int.MaxValue);
-        return (int)Math.Clamp(Math.Round(value * (double)Math.Max(0, 100 + auraEffectPct)
-            * (100 + aura.MoreEffectPct) / 10_000.0, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
+            return ComputeDefenceStatValue(value, auraEffectPct, aura.MoreEffectPct);
+        return ComputeGeneralStatValue(value, auraEffectPct, aura.MoreEffectPct);
     }
 
     static IReadOnlyList<(uint Key, int Value)> EffectStats(Aura aura, SkillCatalog skills) =>

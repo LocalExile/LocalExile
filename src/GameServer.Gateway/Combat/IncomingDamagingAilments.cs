@@ -278,7 +278,8 @@ public sealed class IncomingDamagingAilments
         int less = IncomingResourceDefences.LessTakenPct(pools, get);
         int chaosTaken = get(Stat.ChaosDamageTakenPlusPct)
             + (inCausticCloud ? get(Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) : 0);
-        int bleedTaken = chaosBleed ? chaosTaken : get(Stat.PhysicalDamageTakenPlusPct);
+        int bleedTaken = chaosBleed ? chaosTaken
+            : get(Stat.PhysicalDamageTakenPlusPct) + get(Stat.BasePhysicalDamageOverTimeTakenPlusPct);
         int bleedReduction = chaosBleed ? 0 : ChargeEffects.Reduction(get).Physical;
         int bleedRaw = IncomingResourceDefences.TakenOverTime(bleedMitigated, get, ref bleedTakenFraction, less,
             typedIncreasedPct: bleedTaken,

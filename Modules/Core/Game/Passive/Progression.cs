@@ -2216,6 +2216,9 @@ public static partial class Game
                     SpellBlockChance = Math.Min(pools.SpellBlockChance + 2 * overcap, pools.SpellBlockChanceMax)
                 };
         }
+        // Magebane (spell_block_equals_attack_block): Spell Block Chance equals Attack Block Chance (capped to Spell Block max).
+        if (sources.GetValueOrDefault(Stat.SpellBlockEqualsAttackBlock) != 0)
+            pools = pools with { SpellBlockChance = Math.Clamp(pools.BlockChance, 0, pools.SpellBlockChanceMax) };
         // The source's condition has already been evaluated from the captured blocked history. The Replica's
         // retained value 75 is an unscalable flag, not a chance to add or a replacement for the current maximum.
         if (pools.SpellBlockAtMaximum) pools = pools with { SpellBlockChance = pools.SpellBlockChanceMax };

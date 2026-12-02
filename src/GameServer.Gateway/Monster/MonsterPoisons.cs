@@ -43,11 +43,11 @@ public sealed class MonsterPoisons
             double faster = Faster(get);
             if (faster <= 0) return None;
             double Row(string bound, string kind) =>
-                r.GetValueOrDefault(Stat.Of($"{bound}_poison_damage_to_deal_per_minute_from_{kind}_{hand}_damage")) / 60.0 * faster;
+                ComputeDpsFromPerMinute(r.GetValueOrDefault(Stat.Of($"{bound}_poison_damage_to_deal_per_minute_from_{kind}_{hand}_damage")), faster);
             long chance = (long)get(Stat.BaseChanceToPoisonOnHitPct) + get(Stat.ChaosDamageChanceToPoisonPct);
             int projectileChance = projectileAttack
                 ? Math.Clamp(get(Stat.ProjectileAttacksChanceToPoisonOnHitPctIfYouHaveBeastMinion), 0, 100) : 0;
-            double seconds = BaseSeconds(get, additionalDurationPct) / faster * MonsterIgnites.DurationMultiplier(get);
+            double seconds = ComputeEffectiveSeconds(BaseSeconds(get, additionalDurationPct), faster, MonsterIgnites.DurationMultiplier(get));
             return new((int)Math.Clamp(chance, 0, 100), Row("minimum", "non_critical"), Row("maximum", "non_critical"),
                 Row("minimum", "critical"), Row("maximum", "critical"), seconds,
                 // The weapon's own chance, and for an attack that is not a projectile "Melee Attacks have #% chance to
@@ -74,6 +74,20 @@ public sealed class MonsterPoisons
 
     public static Func<double, double, double, double>? BaseSecondsFormula;
     public static Func<double, double, double>? FasterFormula;
+    public static Func<int, double, double, double>? DpsFromPerMinuteFormula;
+    public static Func<double, double, double, double, double>? EffectiveSecondsFormula;
+
+    public static double ComputeDpsFromPerMinute(int perMinute, double faster)
+    {
+        double code = perMinute / 60.0 * faster;
+        return DpsFromPerMinuteFormula is { } f ? f(perMinute, faster, code) : code;
+    }
+
+    public static double ComputeEffectiveSeconds(double baseSeconds, double faster, double durationMult)
+    {
+        double code = faster <= 0 ? 0 : baseSeconds / faster * durationMult;
+        return EffectiveSecondsFormula is { } f ? f(baseSeconds, faster, durationMult, code) : code;
+    }
 
     public static double BaseSeconds(Func<uint, int> get, int additionalDurationPct = 0)
     {

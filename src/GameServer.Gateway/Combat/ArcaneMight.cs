@@ -8,14 +8,26 @@ public static class ArcaneMight
     public const uint Retaliation = Stat.AdditiveSpellDamageModifiersApplyToRetaliationAttackDamageAtPctValue;
     public const uint Skill = Stat.ActiveSkillAdditiveSpellDamageModifiersApplyToAttackDamageAtPctValue;
 
-    public static int RatioPercent(Func<uint, int> get, bool wieldingWand = false, bool retaliation = false)
+    public static Func<int, int, int, int, int, bool, int, bool, int, int>? RatioPercentFormula;
+    public static Func<int, int, double, bool, bool, double, double>? IncreaseFormula;
+
+    public static int ComputeRatioPercent(int basic, int fixed150, int ratio, int skill, int wand, bool wieldingWand, int retal, bool retaliation)
     {
-        int ratio = Math.Max(get(Basic) != 0 ? 100 : 0, get(Fixed150) != 0 ? 150 : 0);
-        ratio = Math.Max(ratio, Math.Max(get(Ratio), get(Skill)));
-        if (wieldingWand) ratio = Math.Max(ratio, get(Wand));
-        if (retaliation) ratio = Math.Max(ratio, get(Retaliation));
-        return ratio;
+        int r = Math.Max(basic != 0 ? 100 : 0, fixed150 != 0 ? 150 : 0);
+        r = Math.Max(r, Math.Max(ratio, skill));
+        if (wieldingWand) r = Math.Max(r, wand);
+        if (retaliation) r = Math.Max(r, retal);
+        return RatioPercentFormula is { } f ? f(basic, fixed150, ratio, skill, wand, wieldingWand, retal, retaliation, r) : r;
     }
+
+    public static double ComputeIncrease(int ratio, int spellInc, double strBonus, bool includeIronWill, bool strongCasting)
+    {
+        double code = ratio == 0 ? 0 : (spellInc + (includeIronWill && strongCasting ? strBonus : 0)) * (ratio / 100.0);
+        return IncreaseFormula is { } f ? f(ratio, spellInc, strBonus, includeIronWill, strongCasting, code) : code;
+    }
+
+    public static int RatioPercent(Func<uint, int> get, bool wieldingWand = false, bool retaliation = false) =>
+        ComputeRatioPercent(get(Basic), get(Fixed150), get(Ratio), get(Skill), get(Wand), wieldingWand, get(Retaliation), retaliation);
 
     public static double Increase(Func<uint, int> get, bool wieldingWand = false, bool retaliation = false) =>
         Increase(get, wieldingWand, retaliation, includeIronWill: true);
@@ -24,12 +36,9 @@ public static class ArcaneMight
     {
         int ratio = RatioPercent(get, wieldingWand, retaliation);
         if (ratio == 0) return 0;
-        // Choose the ratio before multiplying: reductions must use the strongest grant too.
-        // Iron Will (StrongCasting): Strength's damage bonus is a Spell Damage increase, so Arcane Might transfers it
-        // to eligible attacks unless Strength's inherent bonus already applies directly to that damage portion.
-        double spellIncrease = get(Stat.SpellDamagePlusPct)
-            + (includeIronWill && get(Stat.StrongCasting) != 0 ? DamageStats.StrengthDamageBonus(get) : 0);
-        return spellIncrease * (ratio / 100.0);
+        bool strongCasting = includeIronWill && get(Stat.StrongCasting) != 0;
+        double strBonus = strongCasting ? DamageStats.StrengthDamageBonus(get) : 0;
+        return ComputeIncrease(ratio, get(Stat.SpellDamagePlusPct), strBonus, includeIronWill, strongCasting);
     }
 
     public static double Increase(IReadOnlyDictionary<uint, int>? stats, bool wieldingWand = false, bool retaliation = false) =>

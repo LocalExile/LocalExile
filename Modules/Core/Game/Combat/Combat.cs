@@ -929,6 +929,7 @@ public static partial class Game
                     isCrit: critical, isShieldAttackFirstTarget: false, inflictedElementalAilment: false, at);
                 OnWave8PlayerHitMonsterLocked(player, m, playerStats, isAttack: true, isSpell: false,
                     isChannelled: false, isVaalSkill: false, inflictedIgnite: false, at);
+                OnWave9PlayerHitMonsterLocked(player, m, playerStats, isRetaliation: false, isMelee: weapon.Melee, at);
                 _ = GrantWave6LifeFlaskChargeOnHit(player, at);
                 if (m.Hostile) player.RecentEvents.Record(OwnedEnemyHitRecently, m.PlayerHitAt);
                 if (critical) TriggerConsecrateOnCriticalHitLocked(player, m);
