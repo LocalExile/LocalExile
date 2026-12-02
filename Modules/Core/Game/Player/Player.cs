@@ -1365,15 +1365,20 @@ public static partial class Game
         ref double trapCarry, ref double physicalTrapCarry, out double elementalGroundDamage, IReadOnlyDictionary<uint, int>? stats = null)
     {
         double groundDamage = player.Degens.Other * seconds;
+        int chaosTaken = groundDamage > 0 ? IncomingResourceDefences.ChaosOverTimeSpecificPct(incomingStat, player.InCausticCloud) : 0;
+        bool observe = (groundDamage > 0 || player.Degens.Elemental > 0) && GameEvents.PlayerDamageOverTime.Any;
+        Span<double> amounts = stackalloc double[6]; // five types and the legacy unattributed share
+        if (chaosTaken != 0 || observe) player.Degens.GetTypedRates(amounts);
+        double chaosFactor = Math.Max(0, 1 + chaosTaken / 100d);
+        if (chaosTaken != 0) groundDamage += amounts[(int)DamageType.Chaos] * seconds * (chaosFactor - 1);
         double elementalFinal = PlayerDamageTaken.ElementalFinalFactor(incomingStat);
         elementalGroundDamage = player.Degens.Elemental * elementalWindow.Seconds(recoveryFrom, now) * elementalFinal;
         if (!healsElemental) groundDamage += elementalGroundDamage;
         trapCarry += groundDamage * trapTakenFactor;
         int trapWhole = (int)Math.Truncate(trapCarry); trapCarry -= trapWhole;
-        if (groundDamage > 0 && trapTakenFactor > 0 && GameEvents.PlayerDamageOverTime.Any)
+        if (groundDamage > 0 && trapTakenFactor > 0 && observe)
         {
-            Span<double> amounts = stackalloc double[6]; // five types and the legacy unattributed share
-            player.Degens.GetTypedRates(amounts);
+            amounts[(int)DamageType.Chaos] *= chaosFactor;
             amounts[(int)DamageType.Physical] = 0; // paid separately below
             double elementalSeconds = healsElemental ? 0 : elementalWindow.Seconds(recoveryFrom, now) * elementalFinal;
             double known = 0;

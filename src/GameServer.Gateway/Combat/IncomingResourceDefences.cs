@@ -108,6 +108,14 @@ public static class IncomingResourceDefences
     static double FinalOverTimeTakenFactor(Func<uint, int> get, int lessPct) =>
         FinalTakenFactor(get, lessPct) * OverTimeMultipliers.Factor(get);
 
+    public static int ChaosOverTimeIncreasedPct(Func<uint, int> get, bool inCausticCloud) =>
+        (int)Math.Clamp((long)get(Stat.ChaosDamageTakenPlusPct) + ChaosOverTimeSpecificPct(get, inCausticCloud),
+            int.MinValue, int.MaxValue);
+
+    public static int ChaosOverTimeSpecificPct(Func<uint, int> get, bool inCausticCloud) =>
+        (int)Math.Clamp((long)get(Stat.ChaosDamageTakenOverTimePlusPct)
+            + (inCausticCloud ? get(Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) : 0), int.MinValue, int.MaxValue);
+
     public static int TakenOverTime(double damage, Func<uint, int> get, ref double carry, int lessPct = 0,
         int typedIncreasedPct = 0, int reductionPct = 0, int finalTakenPct = 0)
     {

@@ -84,7 +84,8 @@ public static partial class Game
         int resistance = ActorScale.Saturate((long)Resistance(player, type) + Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct));
         double resisted = DamageModel.Mitigate(raw, resistance, MaxResistance(player, type));
         int damage = PlayerTakenOverTime(player, resisted, Get, ref progress.TakenCarry,
-            IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.ChaosDamageTakenPlusPct),
+            IncomingResourceDefences.LessTakenPct(player.Pools, Get),
+            typedIncreasedPct: IncomingResourceDefences.ChaosOverTimeIncreasedPct(Get, player.InCausticCloud),
             finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
         int life = DamagePlayerChaosOverTime(player, damage, now, stats);
         player.PlayerLife = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - life), now);

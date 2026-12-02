@@ -96,10 +96,11 @@ public static class ArenaHazards
                 double resistance = type == DamageType.Physical ? PlayerDamageReduction(p, stats).Physical
                     : Math.Min(Resistance(p, type) + (type == DamageType.Chaos ? Get(global::Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0), MaxResistance(p, type));
                 int conditional = type == DamageType.Physical && p.Walk.Moving(now) ? Get(global::Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving)
-                    : type == DamageType.Chaos && p.InCausticCloud ? Get(global::Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) : 0;
+                    : 0;
+                int typedTaken = type == DamageType.Chaos ? IncomingResourceDefences.ChaosOverTimeIncreasedPct(Get, p.InCausticCloud)
+                    : Get(global::Stat.Of(type.ToString().ToLowerInvariant() + "_damage_taken_+%"));
                 double factor = PlayerAilmentDamageTakenFactor(p, now, Get(global::Stat.BaseDamageTakenPlusPct)
-                    + Get(global::Stat.DegenEffectPlusPct) + conditional
-                    + Get(global::Stat.Of(type.ToString().ToLowerInvariant() + "_damage_taken_+%")))
+                    + Get(global::Stat.DegenEffectPlusPct) + conditional + typedTaken)
                     * PlayerFinalOverTimeTakenFactor(p, Get, p.FlaskEffects.AnyLife)
                     * PlayerDamageTaken.TypedFinalFactor(type, Get);
                 double amount = (immune.Contains(type) ? 0 : raw[type].Min * Math.Max(0, 1 - resistance / 100d) * seconds * factor) + e.Carry[slot];
