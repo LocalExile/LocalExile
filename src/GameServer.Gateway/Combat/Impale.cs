@@ -11,6 +11,20 @@ public sealed class ImpaleState
     public static double BaseDuration = DefaultBaseDuration;
     public static double StoredShare = 0.10;
     public static Func<double, double, int, double, double>? StoredDamageFormula;
+    public static Func<double, int, bool, double, double>? ReflectedAmountFormula;
+    public static Func<int, int, int>? RemainingHitsFormula;
+
+    public static double ComputeReflectedAmount(double stored, int hitsLeft, bool consumeAll)
+    {
+        double code = consumeAll ? stored * hitsLeft : stored;
+        return ReflectedAmountFormula is { } f ? f(stored, hitsLeft, consumeAll, code) : code;
+    }
+
+    public static int ComputeRemainingHits(int hitsLeft)
+    {
+        int code = Math.Max(0, hitsLeft - 1);
+        return RemainingHitsFormula is { } f ? f(hitsLeft, code) : code;
+    }
 
     public readonly record struct ReflectedStack(double Stored, int IgnorePhysicalReductionChance = 0, int OverwhelmPhysicalReductionPct = 0);
 
@@ -62,7 +76,7 @@ public sealed class ImpaleState
             if (i == skipIndex) continue;
             var stack = _stacks[i];
             if (stack.HitsLeft <= 1) _stacks.RemoveAt(i);
-            else _stacks[i] = (stack.Stored, stack.HitsLeft - 1, stack.ExpiresAt,
+            else _stacks[i] = (stack.Stored, ComputeRemainingHits(stack.HitsLeft), stack.ExpiresAt,
                 stack.IgnorePhysicalReductionChance, stack.OverwhelmPhysicalReductionPct);
         }
     }
@@ -132,7 +146,7 @@ public sealed class ImpaleState
                 strongestStored = stack.Stored;
                 strongestIndex = i;
             }
-            double amount = consumeAll ? stack.Stored * stack.HitsLeft : stack.Stored;
+            double amount = ComputeReflectedAmount(stack.Stored, stack.HitsLeft, consumeAll);
             into.Add(new(amount, stack.IgnorePhysicalReductionChance, stack.OverwhelmPhysicalReductionPct));
         }
         if (consumeAll) _stacks.Clear();

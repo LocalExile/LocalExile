@@ -43,11 +43,11 @@ public static class ManaRecoveryRules
         decimal reduced = ComputeReducedBase(supportedBase, reduction);
         decimal scaled = ComputeIncreasedScaled(reduced, player(Stat.ManaCostPlusPct) + player(Stat.BaseCostPlusPct));
         if (more != 1)
-            scaled = (decimal)Math.Clamp(Math.Round((double)scaled * more), 0, int.MaxValue);
+            scaled = ComputeMoreScaled(scaled, more);
         int inspiration = player(Stat.SupportInspirationManaCostPlusPctFinal);
         if (inspiration != 0)
-            scaled = decimal.Round(scaled * Math.Max(0m, 1m + inspiration / 100m), 0, MidpointRounding.AwayFromZero);
-        return focusedPercent == 100 ? scaled : decimal.Floor(scaled * focusedPercent / 100m);
+            scaled = ComputeInspirationScaled(scaled, inspiration);
+        return ComputeFocusedScaled(scaled, focusedPercent);
     }
 
     static decimal ApplyManaFinalMultipliers(decimal scaled, Func<uint, int> player) =>
@@ -56,9 +56,12 @@ public static class ManaRecoveryRules
 
     static readonly string[] CostEfficiencyInputs = ["scaled", "efficiency"], LifeSplitInputs = ["base_split", "attack_split"],
         ReducedBaseInputs = ["base_cost", "reduction"], IncreasedScaledInputs = ["reduced", "inc_pct"],
-        FinalMultInputs = ["scaled", "staff", "vertex"];
+        FinalMultInputs = ["scaled", "staff", "vertex"],
+        MoreScaledInputs = ["scaled", "more"], InspirationScaledInputs = ["scaled", "inspiration"],
+        FocusedScaledInputs = ["scaled", "focused_pct"];
     static int _costFormulaVersion = -1;
-    static Formula? _costEfficiencyFormula, _lifeSplitFormula, _reducedBaseFormula, _increasedScaledFormula, _finalMultFormula;
+    static Formula? _costEfficiencyFormula, _lifeSplitFormula, _reducedBaseFormula, _increasedScaledFormula, _finalMultFormula,
+        _moreScaledFormula, _inspirationScaledFormula, _focusedScaledFormula;
 
     static void RefreshCostFormula()
     {
@@ -69,7 +72,31 @@ public static class ManaRecoveryRules
         _reducedBaseFormula = Quantities.For("mana_cost_reduced_base", ReducedBaseInputs);
         _increasedScaledFormula = Quantities.For("mana_cost_scaled_increased", IncreasedScaledInputs);
         _finalMultFormula = Quantities.For("mana_cost_final_multiplied", FinalMultInputs);
+        _moreScaledFormula = Quantities.For("mana_cost_more_scaled", MoreScaledInputs, inDoubles: true);
+        _inspirationScaledFormula = Quantities.For("mana_cost_inspiration_scaled", InspirationScaledInputs);
+        _focusedScaledFormula = Quantities.For("mana_cost_focused_scaled", FocusedScaledInputs);
         _costFormulaVersion = version;
+    }
+
+    public static decimal ComputeMoreScaled(decimal scaled, double more)
+    {
+        RefreshCostFormula();
+        decimal code = (decimal)Math.Clamp(Math.Round((double)scaled * more), 0, int.MaxValue);
+        return _moreScaledFormula is { } f ? (decimal)Math.Clamp(Quantities.RunDouble(f, (double)code, [(double)scaled, more]), 0, int.MaxValue) : code;
+    }
+
+    public static decimal ComputeInspirationScaled(decimal scaled, int inspiration)
+    {
+        RefreshCostFormula();
+        decimal code = decimal.Round(scaled * Math.Max(0m, 1m + inspiration / 100m), 0, MidpointRounding.AwayFromZero);
+        return _inspirationScaledFormula is { } f ? Quantities.Run(f, code, [scaled, inspiration]) : code;
+    }
+
+    public static decimal ComputeFocusedScaled(decimal scaled, int focusedPercent)
+    {
+        RefreshCostFormula();
+        decimal code = focusedPercent == 100 ? scaled : decimal.Floor(scaled * focusedPercent / 100m);
+        return _focusedScaledFormula is { } f ? Quantities.Run(f, code, [scaled, focusedPercent]) : code;
     }
 
     public static decimal ComputeReducedBase(int supportedBase, int reduction)
@@ -253,14 +280,41 @@ public sealed class ManaRecoupState
     /// only the rate changes.</param>
     public void Hit(double now, int damage, int percent, double seconds) => Hit(now, damage, percent, seconds, 1);
 
+    static readonly string[] RecoupTotalInputs = ["damage", "percent", "recovery_rate"], RecoupRateInputs = ["total", "seconds"];
+    static int _recoupFormulaVersion = -1;
+    static Formula? _recoupTotalFormula, _recoupRateFormula;
+
+    static void RefreshRecoupFormulas()
+    {
+        int version = Quantities.Version;
+        if (version == _recoupFormulaVersion) return;
+        _recoupTotalFormula = Quantities.For("mana_recoup_total", RecoupTotalInputs);
+        _recoupRateFormula = Quantities.For("mana_recoup_rate_per_sec", RecoupRateInputs);
+        _recoupFormulaVersion = version;
+    }
+
+    public static decimal ComputeRecoupTotal(int damage, int percent, double recoveryRate)
+    {
+        RefreshRecoupFormulas();
+        decimal code = damage * (decimal)percent / 100m * (decimal)recoveryRate;
+        return _recoupTotalFormula is { } f ? Quantities.Run(f, code, [damage, percent, (decimal)recoveryRate]) : code;
+    }
+
+    public static decimal ComputeRecoupRatePerSec(decimal total, double seconds)
+    {
+        RefreshRecoupFormulas();
+        decimal code = total / (decimal)seconds;
+        return _recoupRateFormula is { } f ? Quantities.Run(f, code, [total, (decimal)seconds]) : code;
+    }
+
     public void Hit(double now, int damage, int percent, double seconds, double recoveryRate)
     {
         Integrate(now);
         if (damage <= 0 || percent <= 0 || !(seconds > 0) || !double.IsFinite(seconds)
             || !(recoveryRate > 0) || !double.IsFinite(recoveryRate)) return;
-        decimal total = damage * (decimal)percent / 100m * (decimal)recoveryRate;
+        decimal total = ComputeRecoupTotal(damage, percent, recoveryRate);
         if (total > 0)
-            recoup.Add(new(now + seconds, total / (decimal)seconds, total));
+            recoup.Add(new(now + seconds, ComputeRecoupRatePerSec(total, seconds), total));
     }
     void Integrate(double now)
     {

@@ -235,7 +235,42 @@ public static class QuantityHooks
         RecoupSegInputs = ["now", "until", "paid", "rate"],
         HitMoreFacInputs = ["pct"],
         HitMaxBoundInputs = ["min_val", "max_val", "max_more_pct"],
-        HitSpellScaleInputs = ["increased", "spell_more", "charges"];
+        HitSpellScaleInputs = ["increased", "spell_more", "charges"],
+        IceNovaSecInputs = ["art_variation"],
+        IceNovaReachInputs = ["distance", "radius", "art_variation"],
+        BladefallFreqInputs = ["base_ms", "inc_per_100", "max_mana"],
+        BladefallManaMinInputs = ["pct_per_min", "max_mana"],
+        GrandSpecBonusInputs = ["existing", "coeff", "count"],
+        ImpaleRefAmtInputs = ["stored", "hits_left", "consume_all"],
+        ImpaleRemHitsInputs = ["hits_left"],
+        PoisonChanceInputs = ["raw_chance"],
+        PoisonUntilInputs = ["now", "seconds", "expiry_rate"],
+        PoisonSegMitInputs = ["sum_dps", "factor"],
+        PoisonRemDmgInputs = ["dps", "until", "at", "expiry_rate"],
+        PlAilColdThreshInputs = ["max_life", "max_es", "es_pct"],
+        PlAilIgnDpsInputs = ["fire", "critical", "dmg_final_pct", "burn_pct"],
+        PlAilChillModInputs = ["self_pct", "final_pct"],
+        PlAilShockModInputs = ["self_pct", "skill_final_pct"],
+        PlAilSelfDurInputs = ["use_ignite", "reduction", "abberath_pct"],
+        PlAilSolipInputs = ["intel"],
+        PlAilRefMagInputs = ["magnitude", "cap", "self_pct"],
+        EsResizedInputs = ["current", "maximum", "previous"],
+        EsRecovClampInputs = ["current", "amount", "maximum"],
+        EsGainCapInputs = ["current", "ceiling", "maximum"],
+        CharPctFloorInputs = ["value", "percent"],
+        CharStrLifeInputs = ["strength", "suppressed"],
+        CharIntManaInputs = ["intel", "suppressed"],
+        CharLifeMoreInputs = ["more_pct"],
+        CharEvaIntInputs = ["per_10_int", "intel"],
+        CharEsStrInputs = ["per_10_str", "str"],
+        CharWardTermInputs = ["basis", "ward_inc", "added_inc"],
+        CharRatingRndInputs = ["value"],
+        LifeResReqInputs = ["item_reserved", "skill_required"],
+        LifeResClampInputs = ["current", "unreserved"],
+        LifeResSkillInputs = ["aura_life", "additional"],
+        IncAilUntilInputs = ["now", "seconds"],
+        IncAilEffSecInputs = ["seconds", "self_dur", "dur_factor", "reflected"],
+        IncAilProtInputs = ["current_until", "now", "seconds"];
     static int _installed;
 
     public static void Install()
@@ -1055,5 +1090,124 @@ public static class QuantityHooks
         var htSp = Quantities.For("hit_spell_scale_factor", HitSpellScaleInputs, inDoubles: true);
         PlayerHitDamage.SpellScaleFactorFormula = htSp is null ? null
             : (ic, sm, cg, code) => Quantities.RunDouble(htSp, code, [ic, sm, cg]);
+
+        // Wave 14 formulas (36 Gateway hooks + 10 Wave12 + 3 SpellCastTiming + 5 ManaRecovery + 2 SkillArea = 56 new table-driven formulas -> 420 total!).
+        var inSec = Quantities.For("ice_nova_ring_seconds", IceNovaSecInputs, inDoubles: true);
+        IceNovaRing.SecondsFormula = inSec is null ? null
+            : (av, code) => Quantities.RunDouble(inSec, code, [av]);
+        var inRch = Quantities.For("ice_nova_ring_reach", IceNovaReachInputs, inDoubles: true);
+        IceNovaRing.ReachFormula = inRch is null ? null
+            : (ds, rd, av, code) => Quantities.RunDouble(inRch, code, [ds, rd, av]);
+
+        var bfFrq = Quantities.For("bladefall_volley_frequency_ms", BladefallFreqInputs);
+        BladefallVolleys.FrequencyMsFormula = bfFrq is null ? null
+            : (bm, ip, mm, code) => Whole(Quantities.Run(bfFrq, code, [bm, ip, mm]));
+        var bfMpm = Quantities.For("bladefall_mana_per_minute", BladefallManaMinInputs);
+        BladefallVolleys.ManaPerMinuteFormula = bfMpm is null ? null
+            : (pm, mm, code) => Whole(Quantities.Run(bfMpm, code, [pm, mm]));
+
+        var gsBon = Quantities.For("grand_spectrum_total_bonus", GrandSpecBonusInputs);
+        GrandSpectrum.TotalBonusFormula = gsBon is null ? null
+            : (ex, cf, ct, code) => Whole(Quantities.Run(gsBon, code, [ex, cf, ct]));
+
+        var imRef = Quantities.For("impale_reflected_amount", ImpaleRefAmtInputs, inDoubles: true);
+        ImpaleState.ReflectedAmountFormula = imRef is null ? null
+            : (st, hl, ca, code) => Quantities.RunDouble(imRef, code, [st, hl, ca ? 1 : 0]);
+        var imRem = Quantities.For("impale_remaining_hits", ImpaleRemHitsInputs);
+        ImpaleState.RemainingHitsFormula = imRem is null ? null
+            : (hl, code) => Whole(Quantities.Run(imRem, code, [hl]));
+
+        var psCh = Quantities.For("poison_chance_clamped", PoisonChanceInputs);
+        MonsterPoisons.ChanceClampedFormula = psCh is null ? null
+            : (rc, code) => Whole(Quantities.Run(psCh, code, [rc]));
+        var psPch = Quantities.For("poison_projectile_chance_clamped", PoisonChanceInputs);
+        MonsterPoisons.ProjectileChanceClampedFormula = psPch is null ? null
+            : (rc, code) => Whole(Quantities.Run(psPch, code, [rc]));
+        var psUn = Quantities.For("poison_effective_until", PoisonUntilInputs, inDoubles: true);
+        MonsterPoisons.EffectiveUntilFormula = psUn is null ? null
+            : (nw, sc, er, code) => Quantities.RunDouble(psUn, code, [nw, sc, er]);
+        var psSm = Quantities.For("poison_segment_mitigated", PoisonSegMitInputs, inDoubles: true);
+        MonsterPoisons.SegmentMitigatedFormula = psSm is null ? null
+            : (sd, fc, code) => Quantities.RunDouble(psSm, code, [sd, fc]);
+        var psRd = Quantities.For("poison_remaining_damage", PoisonRemDmgInputs, inDoubles: true);
+        MonsterPoisons.RemainingDamageFormula = psRd is null ? null
+            : (dp, un, at, er, code) => Quantities.RunDouble(psRd, code, [dp, un, at, er]);
+
+        var paCt = Quantities.For("player_ailment_cold_threshold", PlAilColdThreshInputs, inDoubles: true);
+        PlayerElementalAilments.ColdThresholdFormula = paCt is null ? null
+            : (ml, me, ep, code) => Quantities.RunDouble(paCt, code, [ml, me, ep]);
+        var paIg = Quantities.For("player_ailment_ignite_dps", PlAilIgnDpsInputs, inDoubles: true);
+        PlayerElementalAilments.IgniteDpsFormula = paIg is null ? null
+            : (fr, cr, df, bp, code) => Quantities.RunDouble(paIg, code, [fr, cr ? 1 : 0, df, bp]);
+        var paCm = Quantities.For("player_ailment_chill_mod", PlAilChillModInputs, inDoubles: true);
+        PlayerElementalAilments.ChillModFormula = paCm is null ? null
+            : (sp, fp, code) => Quantities.RunDouble(paCm, code, [sp, fp]);
+        var paSm = Quantities.For("player_ailment_shock_mod", PlAilShockModInputs, inDoubles: true);
+        PlayerElementalAilments.ShockModFormula = paSm is null ? null
+            : (sp, sfp, code) => Quantities.RunDouble(paSm, code, [sp, sfp]);
+        var paSd = Quantities.For("player_ailment_self_duration_factor", PlAilSelfDurInputs, inDoubles: true);
+        PlayerElementalAilments.SelfDurationFactorFormula = paSd is null ? null
+            : (ui, rd, ap, code) => Quantities.RunDouble(paSd, code, [ui ? 1 : 0, rd, ap]);
+        var paSo = Quantities.For("player_ailment_solipsism_reduction", PlAilSolipInputs);
+        PlayerElementalAilments.SolipsismReductionFormula = paSo is null ? null
+            : (it, code) => Whole(Quantities.Run(paSo, code, [it]));
+        var paRm = Quantities.For("player_ailment_reflected_magnitude", PlAilRefMagInputs, inDoubles: true);
+        PlayerElementalAilments.ReflectedMagnitudeFormula = paRm is null ? null
+            : (mg, cp, sp, code) => Quantities.RunDouble(paRm, code, [mg, cp, sp]);
+
+        var esRsz = Quantities.For("es_resized_current", EsResizedInputs, inDoubles: true);
+        EnergyShield.ResizedCurrentFormula = esRsz is null ? null
+            : (cu, mx, pr, code) => (uint)Math.Clamp(Quantities.RunDouble(esRsz, code, [cu, mx, pr]), 0, uint.MaxValue);
+        var esRcv = Quantities.For("es_recovered_clamped", EsRecovClampInputs);
+        EnergyShield.RecoveredClampedFormula = esRcv is null ? null
+            : (cu, am, mx, code) => (uint)Math.Clamp(Quantities.Run(esRcv, code, [cu, am, mx]), 0, uint.MaxValue);
+        var esGcp = Quantities.For("es_gain_cap", EsGainCapInputs);
+        EnergyShield.GainCapFormula = esGcp is null ? null
+            : (cu, cl, mx, code) => (uint)Math.Clamp(Quantities.Run(esGcp, code, [cu, cl, mx]), 0, uint.MaxValue);
+
+        var chPf = Quantities.For("char_percent_floored", CharPctFloorInputs, inDoubles: true);
+        CharacterStats.PercentFlooredFormula = chPf is null ? null
+            : (vl, pc, code) => Whole(Quantities.RunDouble(chPf, code, [vl, pc]));
+        var chSl = Quantities.For("char_strength_life_grant", CharStrLifeInputs);
+        CharacterStats.StrengthLifeGrantFormula = chSl is null ? null
+            : (st, sp, code) => Whole(Quantities.Run(chSl, code, [st, sp ? 1 : 0]));
+        var chIm = Quantities.For("char_intelligence_mana_grant", CharIntManaInputs);
+        CharacterStats.IntelligenceManaGrantFormula = chIm is null ? null
+            : (it, sp, code) => Whole(Quantities.Run(chIm, code, [it, sp ? 1 : 0]));
+        var chLm = Quantities.For("char_life_more_factor", CharLifeMoreInputs);
+        CharacterStats.LifeMoreFactorFormula = chLm is null ? null
+            : (mp, code) => Quantities.Run(chLm, code, [mp]);
+        var chEi = Quantities.For("char_evasion_int_pct", CharEvaIntInputs);
+        CharacterStats.EvasionIntPctFormula = chEi is null ? null
+            : (p10, it, code) => (long)decimal.Truncate(Quantities.Run(chEi, code, [p10, it]));
+        var chEs = Quantities.For("char_es_str_pct", CharEsStrInputs);
+        CharacterStats.EnergyShieldStrPctFormula = chEs is null ? null
+            : (p10, st, code) => (long)decimal.Truncate(Quantities.Run(chEs, code, [p10, st]));
+        var chWt = Quantities.For("char_ward_term", CharWardTermInputs);
+        CharacterStats.WardTermFormula = chWt is null ? null
+            : (bs, wi, ai, code) => Quantities.Run(chWt, code, [bs, wi, ai]);
+        var chRr = Quantities.For("char_rating_rounded", CharRatingRndInputs);
+        CharacterStats.RatingRoundedFormula = chRr is null ? null
+            : (vl, code) => Whole(Quantities.Run(chRr, code, [vl]));
+
+        var lrReq = Quantities.For("life_res_required_total", LifeResReqInputs);
+        LifeReservation.RequiredTotalFormula = lrReq is null ? null
+            : (ir, sr, code) => Whole(Quantities.Run(lrReq, code, [ir, sr]));
+        var lrClm = Quantities.For("life_res_clamped_life", LifeResClampInputs);
+        LifeReservation.ClampedLifeFormula = lrClm is null ? null
+            : (cu, ur, code) => (uint)Math.Clamp(Quantities.Run(lrClm, code, [cu, ur]), 0, uint.MaxValue);
+        var lrSk = Quantities.For("life_res_skill_total", LifeResSkillInputs);
+        LifeReservation.SkillLifeTotalFormula = lrSk is null ? null
+            : (al, ad, code) => Whole(Quantities.Run(lrSk, code, [al, ad]));
+
+        var iaUn = Quantities.For("incoming_ailment_bleed_until", IncAilUntilInputs, inDoubles: true);
+        IncomingDamagingAilments.BleedUntilFormula = iaUn is null ? null
+            : (nw, sc, code) => Quantities.RunDouble(iaUn, code, [nw, sc]);
+        var iaEs = Quantities.For("incoming_ailment_effective_seconds", IncAilEffSecInputs, inDoubles: true);
+        IncomingDamagingAilments.EffectiveSecondsFormula = iaEs is null ? null
+            : (sc, sd, df, rf, code) => Quantities.RunDouble(iaEs, code, [sc, sd, df, rf ? 1 : 0]);
+        var iaPr = Quantities.For("incoming_ailment_protected_until", IncAilProtInputs, inDoubles: true);
+        IncomingDamagingAilments.ProtectedUntilFormula = iaPr is null ? null
+            : (cu, nw, sc, code) => Quantities.RunDouble(iaPr, code, [cu, nw, sc]);
     }
 }

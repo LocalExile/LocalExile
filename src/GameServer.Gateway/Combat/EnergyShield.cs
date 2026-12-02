@@ -37,10 +37,7 @@ public sealed class EnergyShield
         uint previous = Maximum;
         Maximum = maximum;
         // A change between two non-zero maximums keeps the same percentage of maximum energy shield.
-        Current = refill ? maximum
-            : previous > 0 && maximum > 0 && maximum != previous
-                ? (uint)Math.Min(maximum, Math.Round((double)Current * maximum / previous))
-                : Math.Min(Current, maximum);
+        Current = refill ? maximum : ComputeResizedCurrent(Current, maximum, previous);
         if (Current == Maximum) { fraction = 0; StopRecharge(); }
     }
     public void Interrupt(double now)
@@ -65,6 +62,29 @@ public sealed class EnergyShield
     public static Func<bool, int, int, double, double, double>? RegenMultiplierFormula;
     public static Func<double, double, bool, double, double>? PredictionFormula;
     public static Func<double, double, double, double, double, double, double>? AdvanceChangeFormula;
+    public static Func<uint, uint, uint, uint, uint>? ResizedCurrentFormula;
+    public static Func<uint, uint, uint, uint, uint>? RecoveredClampedFormula;
+    public static Func<uint, uint, uint, uint, uint>? GainCapFormula;
+
+    public static uint ComputeResizedCurrent(uint current, uint maximum, uint previous)
+    {
+        uint code = previous > 0 && maximum > 0 && maximum != previous
+            ? (uint)Math.Min(maximum, Math.Round((double)current * maximum / previous))
+            : Math.Min(current, maximum);
+        return ResizedCurrentFormula is { } f ? f(current, maximum, previous, code) : code;
+    }
+
+    public static uint ComputeRecoveredClamped(uint current, uint amount, uint maximum)
+    {
+        uint code = (uint)Math.Min(maximum, (long)current + amount);
+        return RecoveredClampedFormula is { } f ? f(current, amount, maximum, code) : code;
+    }
+
+    public static uint ComputeGainCap(uint current, uint ceiling, uint maximum)
+    {
+        uint code = Math.Min(maximum, Math.Max(current, ceiling));
+        return GainCapFormula is { } f ? f(current, ceiling, maximum, code) : code;
+    }
 
     public static uint ComputeAbsorbed(uint current, int amount, bool bypass)
     {
@@ -92,7 +112,7 @@ public sealed class EnergyShield
     /// <summary>Instant recovery (Kiloava's Leadership on block), up to the maximum.</summary>
     public void Recover(uint amount)
     {
-        Current = (uint)Math.Min(Maximum, (long)Current + amount);
+        Current = ComputeRecoveredClamped(Current, amount, Maximum);
         if (Current == Maximum) { fraction = 0; StopRecharge(); }
     }
     // Leech/gain does not start recharge or reset its interruption timer.
@@ -101,7 +121,7 @@ public sealed class EnergyShield
     public void Gain(double amount, uint ceiling)
     {
         if (!double.IsFinite(amount) || amount <= 0) return;
-        uint cap = Math.Min(Maximum, Math.Max(Current, ceiling));
+        uint cap = ComputeGainCap(Current, ceiling, Maximum);
         Current = RecoveryPool.Advance(Current, cap, amount, ref fraction);
         if (Current >= cap) StopRecharge();
     }

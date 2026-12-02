@@ -46,9 +46,9 @@ public sealed class MonsterPoisons
                 ComputeDpsFromPerMinute(r.GetValueOrDefault(Stat.Of($"{bound}_poison_damage_to_deal_per_minute_from_{kind}_{hand}_damage")), faster);
             long chance = (long)get(Stat.BaseChanceToPoisonOnHitPct) + get(Stat.ChaosDamageChanceToPoisonPct);
             int projectileChance = projectileAttack
-                ? Math.Clamp(get(Stat.ProjectileAttacksChanceToPoisonOnHitPctIfYouHaveBeastMinion), 0, 100) : 0;
+                ? ComputeProjectileChanceClamped(get(Stat.ProjectileAttacksChanceToPoisonOnHitPctIfYouHaveBeastMinion)) : 0;
             double seconds = ComputeEffectiveSeconds(BaseSeconds(get, additionalDurationPct), faster, MonsterIgnites.DurationMultiplier(get));
-            return new((int)Math.Clamp(chance, 0, 100), Row("minimum", "non_critical"), Row("maximum", "non_critical"),
+            return new(ComputeChanceClamped(chance), Row("minimum", "non_critical"), Row("maximum", "non_critical"),
                 Row("minimum", "critical"), Row("maximum", "critical"), seconds,
                 // The weapon's own chance, and for an attack that is not a projectile "Melee Attacks have #% chance to
                 // Poison on Hit" (Voidheart): both count for attack hits only.
@@ -76,6 +76,41 @@ public sealed class MonsterPoisons
     public static Func<double, double, double>? FasterFormula;
     public static Func<int, double, double, double>? DpsFromPerMinuteFormula;
     public static Func<double, double, double, double, double>? EffectiveSecondsFormula;
+    public static Func<long, int, int>? ChanceClampedFormula;
+    public static Func<int, int, int>? ProjectileChanceClampedFormula;
+    public static Func<double, double, double, double, double>? EffectiveUntilFormula;
+    public static Func<double, double, double, double>? SegmentMitigatedFormula;
+    public static Func<double, double, double, double, double, double>? RemainingDamageFormula;
+
+    public static int ComputeChanceClamped(long rawChance)
+    {
+        int code = (int)Math.Clamp(rawChance, 0, 100);
+        return ChanceClampedFormula is { } f ? f(rawChance, code) : code;
+    }
+
+    public static int ComputeProjectileChanceClamped(int rawChance)
+    {
+        int code = Math.Clamp(rawChance, 0, 100);
+        return ProjectileChanceClampedFormula is { } f ? f(rawChance, code) : code;
+    }
+
+    public static double ComputeEffectiveUntil(double now, double seconds, double expiryRate)
+    {
+        double code = now + seconds / expiryRate;
+        return EffectiveUntilFormula is { } f ? f(now, seconds, expiryRate, code) : code;
+    }
+
+    public static double ComputeSegmentMitigated(double sumDps, double factor)
+    {
+        double code = sumDps * Math.Max(0, factor);
+        return SegmentMitigatedFormula is { } f ? f(sumDps, factor, code) : code;
+    }
+
+    public static double ComputeRemainingDamage(double dps, double until, double at, double expiryRate)
+    {
+        double code = dps * (until - at) * expiryRate;
+        return RemainingDamageFormula is { } f ? f(dps, until, at, expiryRate, code) : code;
+    }
 
     public static double ComputeDpsFromPerMinute(int perMinute, double faster)
     {
@@ -177,7 +212,7 @@ public sealed class MonsterPoisons
         if (!(perSecond > 0) || !(seconds > 0)) return false;
         cleared = advancedDeath = null; DiedPoisoned = false;
         if (active.Count == 0) { last = now; carry = 0; }
-        active.Add(new(now, now + seconds / expiryRate, perSecond, loot));
+        active.Add(new(now, ComputeEffectiveUntil(now, seconds, expiryRate), perSecond, loot));
         return true;
     }
 
@@ -210,7 +245,7 @@ public sealed class MonsterPoisons
             double mid = (cuts[k - 1] + cuts[k]) / 2;
             double sumDps = active.Where(p => p.From <= mid && mid < p.Until).Sum(p => p.DamagePerSecond);
             double seconds = cuts[k] - cuts[k - 1];
-            double mitigated = sumDps * Math.Max(0, factorAt?.Invoke(mid) ?? factor);
+            double mitigated = ComputeSegmentMitigated(sumDps, factorAt?.Invoke(mid) ?? factor);
             if (mitigated > 0 && seconds > 0) lastDamageAt = cuts[k];
 
             double stepDamage = mitigated * seconds;
@@ -285,7 +320,7 @@ public sealed class MonsterPoisons
         foreach (var poison in active)
         {
             if (poison.From <= at && at < poison.Until)
-                remaining += poison.DamagePerSecond * (poison.Until - at) * expiryRate;
+                remaining += ComputeRemainingDamage(poison.DamagePerSecond, poison.Until, at, expiryRate);
             if (!(poison.From <= sample && sample < poison.Until)) continue;
             if (first is null || poison.From < first.Value.From) first = poison;
             count++;

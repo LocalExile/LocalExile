@@ -183,6 +183,57 @@ public sealed class PlayerElementalAilments
 
     public static Func<double, double, bool, double, double, double, double, double>? ActionFactorFormula;
     public static Func<double, int, bool, double, double>? DamageTakenFactorFormula;
+    public static Func<uint, uint, int, double, double>? ColdThresholdFormula;
+    public static Func<double, bool, int, int, double, double>? IgniteDpsFormula;
+    public static Func<int, int, double, double>? ChillModFormula;
+    public static Func<int, int, double, double>? ShockModFormula;
+    public static Func<bool, int, int, double, double>? SelfDurationFactorFormula;
+    public static Func<int, int, int>? SolipsismReductionFormula;
+    public static Func<double, int, int, double, double>? ReflectedMagnitudeFormula;
+
+    public static double ComputeColdThreshold(uint maxLife, uint maxEs, int esPct)
+    {
+        double code = esPct > 0 ? Math.Max(1.0, maxEs * esPct / 100.0) : maxLife;
+        return ColdThresholdFormula is { } f ? f(maxLife, maxEs, esPct, code) : code;
+    }
+
+    public static double ComputeIgniteDps(double fire, bool critical, int dmgFinalPct, int burnPct)
+    {
+        double code = fire * .9 * (critical ? MonsterCriticalAilmentMultiplier : 1)
+            * Math.Max(0, 1 + dmgFinalPct / 100.0) * Math.Max(0, 1 + burnPct / 100d);
+        return IgniteDpsFormula is { } f ? f(fire, critical, dmgFinalPct, burnPct, code) : code;
+    }
+
+    public static double ComputeChillMod(int selfPct, int finalPct)
+    {
+        double code = Math.Max(0, 1 + selfPct / 100.0) * Math.Max(0, 1 + finalPct / 100.0);
+        return ChillModFormula is { } f ? f(selfPct, finalPct, code) : code;
+    }
+
+    public static double ComputeShockMod(int selfPct, int skillFinalPct)
+    {
+        double code = Math.Max(0, 1 + selfPct / 100.0) * Math.Max(0, 1 + skillFinalPct / 100d);
+        return ShockModFormula is { } f ? f(selfPct, skillFinalPct, code) : code;
+    }
+
+    public static double ComputeSelfDurationFactor(bool useIgnite, int reduction, int abberathPct)
+    {
+        double factor = Math.Max(0, 1 - reduction / 100.0);
+        double code = useIgnite ? factor * Math.Max(0, 1 + abberathPct / 100.0) : factor;
+        return SelfDurationFactorFormula is { } f ? f(useIgnite, reduction, abberathPct, code) : code;
+    }
+
+    public static int ComputeSolipsismReduction(int intel)
+    {
+        int code = Math.Max(0, intel) / 15 * 2;
+        return SolipsismReductionFormula is { } f ? f(intel, code) : code;
+    }
+
+    public static double ComputeReflectedMagnitude(double magnitude, int cap, int selfPct)
+    {
+        double code = Math.Min(cap, Math.Floor(magnitude * Math.Max(0, 1 + selfPct / 100.0)));
+        return ReflectedMagnitudeFormula is { } f ? f(magnitude, cap, selfPct, code) : code;
+    }
 
     public static double ComputeActionFactor(double freeze, double chill, bool reversed, double statReduction, double floorVal, double ceilingVal)
     {
@@ -261,48 +312,41 @@ public sealed class PlayerElementalAilments
         Apply(baseHit, taken, critical, maxLife, now, get, random, default, source, durationFactor);
 
     public void Apply(DamagePacket baseHit, DamagePacket taken, bool critical, uint maxLife, double now,
-        Func<uint, int> get, Random random, HitSettings settings, uint? source = null, double durationFactor = 1) =>
-        Apply(baseHit, taken, critical, maxLife, now, get, random, settings, source, durationFactor, canInflict: null, maxEs: 0);
-
-    public void Apply(DamagePacket baseHit, DamagePacket taken, bool critical, uint maxLife, double now,
-        Func<uint, int> get, Random random, HitSettings settings, uint? source, double durationFactor,
-        Func<Kind, bool>? canInflict, uint maxEs = 0)
+        Func<uint, int> get, Random random, HitSettings settings, uint? source = null, double durationFactor = 1,
+        Func<Kind, bool>? canInflict = null, uint maxEs = 0)
     {
         lock (effects)
         {
             Reconcile(get);
             // The caller's duration factor scales the ailments a hit puts on you; a reflected one (Inflict) is excluded.
             int critAvoid = critical ? Math.Max(0, get(Stat.AvoidAilmentsPctFromCrit)) : 0;
+            bool critGuaranteesAilment = critical && get(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0;
             void Add(Kind kind, double magnitude, double seconds) => AddLocked(kind, magnitude,
                 seconds * durationFactor, now, get, random, source, critAvoid, canInflict);
             double SourceFactor(uint stat) => Math.Max(0, 1 + (settings.SourceStats?.Invoke(stat) ?? 0) / 100d);
-            if (!settings.NoIgnite && (critical || RandomRolls.Chance(settings.IgniteChance, 100, random)))
+            if (!settings.NoIgnite && (critGuaranteesAilment || RandomRolls.Chance(settings.IgniteChance, 100, random)))
             {
                 double fire = settings.AllDamageCanIgnite ? baseHit.MinTotal : baseHit[DamageType.Fire].Min;
-                Add(Kind.Ignite, fire * .9 * (critical ? MonsterCriticalAilmentMultiplier : 1)
-                    * Math.Max(0, 1 + settings.IgniteDamageFinalPct / 100.0) * SourceFactor(Stat.BurnDamagePlusPct),
+                Add(Kind.Ignite, ComputeIgniteDps(fire, critical, settings.IgniteDamageFinalPct, settings.SourceStats?.Invoke(Stat.BurnDamagePlusPct) ?? 0),
                     4 * SourceFactor(Stat.ActiveSkillIgniteDurationPlusPctFinal));
             }
             if (maxLife == 0) return;
             // Auxium: chill and freeze thresholds use a percentage of maximum Energy Shield instead of maximum Life.
-            double coldThreshold = get(Stat.ChillAndFreezeDurationBasedOnPctEnergyShield) is int esPct and > 0
-                ? Math.Max(1.0, maxEs * esPct / 100.0)
-                : maxLife;
+            double coldThreshold = ComputeColdThreshold(maxLife, maxEs, get(Stat.ChillAndFreezeDurationBasedOnPctEnergyShield));
             double cold = taken[DamageType.Cold].Min / coldThreshold;
             double freeze = settings.AllDamageCanFreeze ? taken.MinTotal / coldThreshold : cold;
             double lightning = (settings.AllDamageCanShock ? taken.MinTotal : taken[DamageType.Lightning].Min) / maxLife;
             // Changing Seasons (all_damage_taken_can_chill): every type of the hit's damage counts toward its chill.
             double chilling = get(Stat.AllDamageTakenCanChill) != 0 ? taken.MinTotal / coldThreshold
                 : cold + (settings.PhysicalDamageCanChill ? taken[DamageType.Physical].Min / coldThreshold : 0);
-            double chillMod = Math.Max(0, 1 + EffectOnSelfPct(Kind.Chill, get) / 100.0)
-                * Math.Max(0, 1 + settings.ChillEffectFinalPct / 100.0);
+            double chillMod = ComputeChillMod(EffectOnSelfPct(Kind.Chill, get), settings.ChillEffectFinalPct);
             int chill = MonsterElementalAilments.Effectiveness(chilling, 1, chillMod, 30);
             if (chill > 0) Add(Kind.Chill, chill, MonsterElementalAilments.ChillDurationSeconds * SourceFactor(Stat.ActiveSkillChillDurationPlusPctFinal));
-            if (!settings.NeverFreeze && (critical || RandomRolls.Chance(settings.FreezeChance, 100, random)))
+            if (!settings.NeverFreeze && (critGuaranteesAilment || RandomRolls.Chance(settings.FreezeChance, 100, random)))
                 Add(Kind.Freeze, 100, MonsterElementalAilments.FreezeBaseDuration(freeze, 1) * SourceFactor(Stat.ActiveSkillFreezeDurationPlusPctFinal));
             int shock = MonsterElementalAilments.Effectiveness(lightning, 1,
-                Math.Max(0, 1 + EffectOnSelfPct(Kind.Shock, get) / 100.0) * SourceFactor(Stat.ActiveSkillShockEffectPlusPctFinal), 50);
-            if (shock > 0 && (critical || RandomRolls.Chance(settings.ShockChance, 100, random)))
+                ComputeShockMod(EffectOnSelfPct(Kind.Shock, get), settings.SourceStats?.Invoke(Stat.ActiveSkillShockEffectPlusPctFinal) ?? 0), 50);
+            if (shock > 0 && (critGuaranteesAilment || RandomRolls.Chance(settings.ShockChance, 100, random)))
                 Add(Kind.Shock, shock, MonsterElementalAilments.ShockDurationSeconds * Math.Max(0, 1 + settings.ShockDurationFinalPct / 100.0));
         }
     }
@@ -333,7 +377,7 @@ public sealed class PlayerElementalAilments
         int reducedPct = get(KindStats[(int)kind].SelfDuration);
         // Solipsism: "2% reduced Duration of Elemental Ailments on you per 15 Intelligence".
         if (get(Stat.KeystoneSolipsism) != 0)
-            reducedPct += Math.Max(0, get(Stat.Intelligence)) / 15 * 2;
+            reducedPct += ComputeSolipsismReduction(get(Stat.Intelligence));
         seconds *= SelfDurationFactor(kind == Kind.Ignite, reducedPct, get);
         if (magnitude <= 0 || seconds <= 0 || kind == Kind.Freeze && seconds < .3 || Immune(kind, get)
             || RandomRolls.Chance(ActorScale.Saturate((long)get(KindStats[(int)kind].Avoid) + extraAvoidPct), 100, random)) return;
@@ -347,8 +391,8 @@ public sealed class PlayerElementalAilments
     {
         bool useIgniteModifiers = ignite || get(Stat.HasIgniteDurationOnSelfAsAllElementalAilmentsOnSelf) != 0;
         if (useIgniteModifiers && !ignite) reduction += get(Stat.BaseSelfIgniteDurationMinusPct);
-        double factor = Math.Max(0, 1 - reduction / 100.0);
-        return useIgniteModifiers ? factor * Math.Max(0, 1 + get(Stat.PantheonAbberathIgniteDurationOnSelfPlusPctFinal) / 100.0) : factor;
+        int abberath = useIgniteModifiers ? get(Stat.PantheonAbberathIgniteDurationOnSelfPlusPctFinal) : 0;
+        return ComputeSelfDurationFactor(useIgniteModifiers, reduction, abberath);
     }
 
     // A chill, freeze or shock reflected back onto the player (a Mirrored monster) with the effect and duration it
@@ -363,8 +407,7 @@ public sealed class PlayerElementalAilments
         {
             Reconcile(get);
             if (kind is Kind.Chill or Kind.Shock)
-                magnitude = Math.Min(kind == Kind.Chill ? 30 : 50,
-                    Math.Floor(magnitude * Math.Max(0, 1 + EffectOnSelfPct(kind, get) / 100.0)));
+                magnitude = ComputeReflectedMagnitude(magnitude, kind == Kind.Chill ? 30 : 50, EffectOnSelfPct(kind, get));
             if (kind is not (Kind.Chill or Kind.Shock) || magnitude >= 5)
                 AddLocked(kind, magnitude, seconds, now, get, random, canInflict: canInflict);
         }

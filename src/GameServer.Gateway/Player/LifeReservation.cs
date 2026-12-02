@@ -13,12 +13,33 @@ public static class LifeReservation
     public readonly record struct Value(int Maximum, int ItemReserved, int SkillRequired, int Reserved, int Unreserved)
     {
         /// <summary>The unclamped amount demanded by current items and skills.</summary>
-        public int Required => (int)Math.Min(int.MaxValue, (long)ItemReserved + SkillRequired);
+        public int Required => ComputeRequiredTotal(ItemReserved, SkillRequired);
     }
 
     public static Func<int, int, int, int>? ItemReservedFormula;
     public static Func<int, int, int, int, int>? UnreservedFormula;
     public static Func<int, int, int, int>? EnergyShieldFormula;
+    public static Func<int, int, int, int>? RequiredTotalFormula;
+    public static Func<uint, int, uint, uint>? ClampedLifeFormula;
+    public static Func<int, int, int, int>? SkillLifeTotalFormula;
+
+    public static int ComputeRequiredTotal(int itemReserved, int skillRequired)
+    {
+        int code = (int)Math.Min(int.MaxValue, (long)itemReserved + skillRequired);
+        return RequiredTotalFormula is { } f ? f(itemReserved, skillRequired, code) : code;
+    }
+
+    public static uint ComputeClampedLife(uint current, int unreserved)
+    {
+        uint code = current == 0 ? 0 : Math.Min(current, (uint)Math.Max(0, unreserved));
+        return ClampedLifeFormula is { } f ? f(current, unreserved, code) : code;
+    }
+
+    public static int ComputeSkillLifeTotal(int auraLife, int additional)
+    {
+        int code = (int)Math.Clamp((long)auraLife + additional, 0, int.MaxValue);
+        return SkillLifeTotalFormula is { } f ? f(auraLife, additional, code) : code;
+    }
 
     public static int ComputeItemReserved(int maximum, int itemPercent)
     {
@@ -63,8 +84,7 @@ public static class LifeReservation
     public static int RequiredSkillLife(CharacterStats.Pools pools, IEnumerable<AuraCatalog.Aura> auras,
         int additionalSkillReserved = 0)
     {
-        return (int)Math.Clamp((long)AuraCatalog.RequiredLife(pools, auras) + additionalSkillReserved,
-            0, int.MaxValue);
+        return ComputeSkillLifeTotal(AuraCatalog.RequiredLife(pools, auras), additionalSkillReserved);
     }
 
     public static int EnergyShield(int reserved, int perHundred)
@@ -74,5 +94,5 @@ public static class LifeReservation
     }
 
     public static uint Clamp(uint current, Value value) =>
-        current == 0 ? 0 : Math.Min(current, (uint)Math.Max(0, value.Unreserved));
+        ComputeClampedLife(current, value.Unreserved);
 }

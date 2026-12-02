@@ -214,8 +214,7 @@ public static class CharacterStats
     public static (int Strength, int Dexterity, int Intelligence) Attributes(Func<uint, int> get)
         => AttributeModifiers.From(get).Flat;
 
-    static int Percent(int value, int percent) =>
-        percent == 0 ? value : (int)Math.Floor(value * (100 + percent) / 100.0);
+    static int Percent(int value, int percent) => ComputePercentFloored(value, percent);
 
     /// <summary>
     /// Resolve ordinary attributes from the whole class/flat bucket and additive typed/all increases. Pools and
@@ -240,6 +239,62 @@ public static class CharacterStats
     public static Func<int, int, int, int, int>? AttackSpeedWithAccuracyFormula;
     public static Func<decimal, decimal, uint, uint>? WardFinalFormula;
     public static Func<decimal, decimal, decimal, decimal>? DefenceMoreFormula;
+    public static Func<int, int, int, int>? PercentFlooredFormula;
+    public static Func<int, bool, int, int>? StrengthLifeGrantFormula;
+    public static Func<int, bool, int, int>? IntelligenceManaGrantFormula;
+    public static Func<decimal, decimal, decimal>? LifeMoreFactorFormula;
+    public static Func<int, int, long, long>? EvasionIntPctFormula;
+    public static Func<int, int, long, long>? EnergyShieldStrPctFormula;
+    public static Func<decimal, long, long, decimal, decimal>? WardTermFormula;
+    public static Func<decimal, int, int>? RatingRoundedFormula;
+
+    public static int ComputePercentFloored(int value, int percent)
+    {
+        int code = percent == 0 ? value : (int)Math.Floor(value * (100 + percent) / 100.0);
+        return PercentFlooredFormula is { } f ? f(value, percent, code) : code;
+    }
+
+    public static int ComputeStrengthLifeGrant(int strength, bool suppressed)
+    {
+        int code = suppressed ? 0 : strength / 2;
+        return StrengthLifeGrantFormula is { } f ? f(strength, suppressed, code) : code;
+    }
+
+    public static int ComputeIntelligenceManaGrant(int intel, bool suppressed)
+    {
+        int code = suppressed ? 0 : intel / 2;
+        return IntelligenceManaGrantFormula is { } f ? f(intel, suppressed, code) : code;
+    }
+
+    public static decimal ComputeLifeMoreFactor(decimal morePct)
+    {
+        decimal code = Math.Max(0m, 100m + morePct) / 100m;
+        return LifeMoreFactorFormula is { } f ? f(morePct, code) : code;
+    }
+
+    public static long ComputeEvasionIntPct(int per10Int, int intel)
+    {
+        long code = (long)per10Int * (intel / 10);
+        return EvasionIntPctFormula is { } f ? f(per10Int, intel, code) : code;
+    }
+
+    public static long ComputeEnergyShieldStrPct(int per10Str, int str)
+    {
+        long code = (long)per10Str * (str / 10);
+        return EnergyShieldStrPctFormula is { } f ? f(per10Str, str, code) : code;
+    }
+
+    public static decimal ComputeWardTerm(decimal basis, long wardIncreased, long addedIncrease)
+    {
+        decimal code = basis <= 0m ? 0m : basis * Math.Max(0m, 100m + wardIncreased + addedIncrease) / 100m;
+        return WardTermFormula is { } f ? f(basis, wardIncreased, addedIncrease, code) : code;
+    }
+
+    public static int ComputeRatingRounded(decimal value)
+    {
+        int code = (int)Math.Clamp(Math.Round(value, MidpointRounding.AwayFromZero), 0m, int.MaxValue);
+        return RatingRoundedFormula is { } f ? f(value, code) : code;
+    }
 
     public static int ComputeSuppressionChance(long uncapped, bool converted)
     {
@@ -342,8 +397,8 @@ public static class CharacterStats
             (long)c.Dexterity + b.Dexterity, (long)c.Intelligence + b.Intelligence);
         // These prohibitions remove only inherent grants. Final attributes still supply item group terms and
         // requirements; narrow and broad flags suppress their shared contribution once.
-        int strengthLife = b.NoLifeFromStrength || b.NoStrengthBonuses ? 0 : str / 2;
-        int intelligenceMana = b.NoManaFromIntelligence || b.NoIntelligenceBonuses ? 0 : intel / 2;
+        int strengthLife = ComputeStrengthLifeGrant(str, b.NoLifeFromStrength || b.NoStrengthBonuses);
+        int intelligenceMana = ComputeIntelligenceManaGrant(intel, b.NoManaFromIntelligence || b.NoIntelligenceBonuses);
         // Complete attribute groups and signed per-level additions join the flat bucket after final attributes.
         // Preserve the existing floor projection; pinned PoB's final pool round is a separate parity question.
         // Equipment ES-to-Life conversion can supply a large flat value. Keep the signed panel stat representable.
@@ -352,7 +407,7 @@ public static class CharacterStats
         decimal flatLife = c.BaseMaxLife + 12m * level + strengthLife + b.Life + additionalLife;
         long flatMana = c.BaseMaxMana + 6L * level + intelligenceMana + b.Mana + additionalMana;
         int lifeConversion = Math.Clamp(b.LifeToEnergyShieldPct, 0, 100);
-        decimal lifeMore = Math.Max(0m, 100m + b.LifeMorePct) / 100m;
+        decimal lifeMore = ComputeLifeMoreFactor(b.LifeMorePct);
         uint life = b.ChaosInoculation ? 1 : (uint)Math.Clamp(decimal.Floor(flatLife
             * (100m + b.LifePct) / 100m * lifeMore * (100 - lifeConversion) / 100m), 1m, int.MaxValue);
         // The table's formula (fx_quantities "maximum_life"), when it has one; the code above is its "code".
@@ -409,7 +464,7 @@ public static class CharacterStats
                 + Scale(fromBoth, slotIncrease + extraSlotIncrease);
         }
         decimal More(decimal value, decimal increase) => ComputeDefenceMore(value, increase);
-        int Rating(decimal value) => (int)Math.Clamp(Math.Round(value, MidpointRounding.AwayFromZero), 0m, int.MaxValue);
+        int Rating(decimal value) => ComputeRatingRounded(value);
         decimal armourValue = More(More(Increased(b.Armour, b.ShieldArmour, b.BodyArmour, armourPct,
             (long)b.ShieldArmourPct + b.SharedShieldDefencesPct, b.BodyArmourPct, bodyAsArmour: true,
             b.GlovesBootsArmour, b.GlovesBootsArmourPct,
@@ -417,7 +472,7 @@ public static class CharacterStats
         // These item coefficients use complete groups of final production attributes. They join ordinary INC,
         // before slot increases/MORE; Iron Reflexes retains this item term while excluding inherent Dexterity.
         long ordinaryEvasionPct = (long)b.EvasionPct + b.ColdOvercapEvasionPct
-            + (long)b.EvasionPctPerTenIntelligence * (intel / 10);
+            + ComputeEvasionIntPct(b.EvasionPctPerTenIntelligence, intel);
         long evasionFromDex = b.NoDexterityBonuses || b.NoDexterityEvasion ? 0L : dex / 5L;
         if (Quantities.Active("evasion_rating_+%_from_dexterity"))
             evasionFromDex = (long)Quantities.Of("evasion_rating_+%_from_dexterity", evasionFromDex, AttributeShareInputs,
@@ -468,7 +523,7 @@ public static class CharacterStats
             energyShieldFromInt = (long)Quantities.Of("energy_shield_+%_from_intelligence", energyShieldFromInt, AttributeShareInputs,
                 [intel, b.NoIntelligenceBonuses || b.NoEnergyShieldFromIntelligence ? 1 : 0]);
         long totalEnergyShieldPct = energyShieldFromInt + b.EnergyShieldPct
-            + (long)b.EnergyShieldPctPerTenStrength * (str / 10)
+            + ComputeEnergyShieldStrPct(b.EnergyShieldPctPerTenStrength, str)
             + (b.EnergyShieldStrengthDivisor > 0 ? str / b.EnergyShieldStrengthDivisor : 0);
         long wardIncreased = b.WardPct;
         bool faithguard = b.EnergyShieldAdditiveModifiersInsteadApplyToWard;
@@ -495,7 +550,7 @@ public static class CharacterStats
             slot: b.HelmetEnergyShield, slotIncrease: faithguard ? 0 : b.HelmetEnergyShieldPct,
             extraSlot: b.GlovesBootsEnergyShield, extraSlotIncrease: faithguard ? 0 : b.GlovesBootsEnergyShieldPct) + b.SlotEnergyShieldBonus + convertedShield);
         decimal WardTerm(decimal basis, long addedIncrease) =>
-            basis <= 0m ? 0m : basis * Math.Max(0m, 100m + wardIncreased + addedIncrease) / 100m;
+            ComputeWardTerm(basis, wardIncreased, addedIncrease);
         decimal shieldWard = Math.Max(0m, b.ShieldWard), bodyWard = Math.Max(0m, b.BodyWard),
             helmetWard = Math.Max(0m, b.HelmetWard), glovesBootsWard = Math.Max(0m, b.GlovesBootsWard);
         decimal otherEquipmentWard = Math.Max(0m, b.EquipmentWard - shieldWard - bodyWard - helmetWard - glovesBootsWard);
