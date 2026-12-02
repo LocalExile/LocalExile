@@ -236,6 +236,10 @@ public sealed class StatRound2KeystonesAscendancyTests
             partyB.Walk.Teleport(120, 100, 11.0);
             Game.CharacterStatSources(partyA);
             Game.CharacterStatSources(partyB);
+            // Expired guard entries stay around for their cooldown. A guard alone has no keystone tick.
+            var expiredGuard = Game.TriggeredGuards.GetValue(partyA, _ => new(partyA.ProjectileEpoch, Game.CombatLifetime));
+            expiredGuard.Effect = "QuickGuard";
+            expiredGuard.Until = 0;
             // Warm up both paths and confirm old PlayersExcept scan allocated per tick while NeedsKeystoneTick allocates 0 B.
             _ = inst.PlayersExcept(partyA.Id);
             long legacyScanBefore = GC.GetAllocatedBytesForCurrentThread();

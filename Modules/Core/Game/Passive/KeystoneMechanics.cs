@@ -519,7 +519,6 @@ public static partial class Game
     internal static bool NeedsKeystoneTick(Player player)
     {
         if (KeystoneStates.TryGetValue(player, out var state) && state.HasAnyActiveState) return true;
-        if (TriggeredGuards.TryGetValue(player, out _)) return true;
         var cached = player.StatSourcesCache?.Sources;
         if (cached is not null)
         {
