@@ -6031,16 +6031,12 @@ public static partial class Game
                         }
                         if (reflected.Count > 0 && playerStats is not null)
                             ReflectPendingAilmentsLocked(player, reflected, ProjectileWorldTime(player), playerStats, AreaRng(player));
-                        if (singleStrikeTarget is not null && hit.Life == 0) SetAcceptedKillSkill(player, skillStats);
-                        try
-                        {
-                            CommitScheduledMeleeHit(scheduled, id, m, hit, damage, critical, stun, feedbackSequence,
-                                infernalBlast is not null ? $"{gem.Name} charge explosion"
-                                    : retainedAttack is null ? gem.Name : $"{gem.Name} ({retainedAttack.Phase})",
-                                settleKill: singleStrikeTarget is not null, hitCode: hitCode, knockback: nativeKnockback,
-                                actionHit: infernalBlast is null, proxyActor: retainedAttack?.ProxyActor);
-                        }
-                        finally { if (singleStrikeTarget is not null && hit.Life == 0) ClearAcceptedKillSkill(player); }
+                        CommitScheduledMeleeHit(scheduled, id, m, hit, damage, critical, stun, feedbackSequence,
+                            infernalBlast is not null ? $"{gem.Name} charge explosion"
+                                : retainedAttack is null ? gem.Name : $"{gem.Name} ({retainedAttack.Phase})",
+                            settleKill: singleStrikeTarget is not null, hitCode: hitCode, knockback: nativeKnockback,
+                            actionHit: infernalBlast is null, proxyActor: retainedAttack?.ProxyActor,
+                            playerKill: ownerContact, meleeKill: isMeleeSkill, skillStats: skillStats);
                         if (singleStrikeTarget is null && hit.Life == 0) deaths.Add((id, m));
                     }
                     scheduled.Enqueue(() => SendDotBuff(player, ignited, igniteLog));

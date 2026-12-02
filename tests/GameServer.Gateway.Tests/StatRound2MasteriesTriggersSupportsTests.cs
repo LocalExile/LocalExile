@@ -24,10 +24,11 @@ public sealed class StatRound2MasteriesTriggersSupportsTests
     }
 
     [Fact]
-    public void Round2_combat_masteries_triggers_cruelty_and_supports_work()
+    public async Task Round2_combat_masteries_triggers_cruelty_and_supports_work()
     {
         Safe_hit_kill_block_triggers_and_debuff_masteries_work();
         Combat_masteries_bleed_aggravate_ailment_caps_and_support_gems_work();
+        await Smite_melee_kill_grants_Fortification();
     }
 
     static void Safe_hit_kill_block_triggers_and_debuff_masteries_work()
@@ -337,6 +338,46 @@ public sealed class StatRound2MasteriesTriggersSupportsTests
 
             // Spot-check already wired avoid_blind_%
             Assert.False(Game.InflictPlayerBlind(player, 4.0, playerStats: new Dictionary<uint, int> { [Stat.AvoidBlindPct] = 100 }));
+        }
+        finally { Game.AreaUpdateContext.Value = previous; }
+    }
+
+    static async Task Smite_melee_kill_grants_Fortification()
+    {
+        var clock = new TestClock { At = 1 };
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        var player = fixture.Player;
+        player.Use(new(1, "smite-fortification", 350, 350, 100, 100, (_, _) => true, []) { Sight = (_, _) => 2 });
+        player.Walk.Teleport(100, 100, clock.At);
+        player.Connection.PlayerObjectCreated = true;
+        player.ProjectileRuntimeState = fixture.Session;
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        try
+        {
+            using var mastery = GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
+            {
+                if (ReferenceEquals(player, owner))
+                {
+                    values[Stat.GainXFortificationOnKillingRareOrUniqueMonster] = 20;
+                    values[Stat.GlobalAlwaysHit] = 1;
+                }
+                return values;
+            });
+            ushort skill = Assert.Single(fixture.Equip(("Smite", 1)));
+            var target = new SpawnedMonster("Smite target", new(108, 100, 0), 0, 0, 1)
+            {
+                ObjectId = 941, Rarity = MonsterRarity.Rare, NoRewards = true,
+                Variety = Game.Monsters.Find("Metadata/Monsters/Zombies/Zombie"),
+            };
+            player.Area.Monsters[target.ObjectId] = target;
+            player.Area.Grid.Set(new(target.ObjectId), (108, 100));
+            fixture.Session.AdvanceTo(GameServer.Core.Projectiles.ProjectileRuntime.Time(clock.At));
+            Assert.True(await Game.CastGemSkill(player, skill, (100, 100), (108, 100), target.ObjectId));
+            clock.At += 1;
+            fixture.Session.AdvanceTo(GameServer.Core.Projectiles.ProjectileRuntime.Time(clock.At));
+            Assert.True(target.Dead);
+            Assert.Equal(20, Game.FortificationOf(player).Read(clock.At).Current);
         }
         finally { Game.AreaUpdateContext.Value = previous; }
     }
