@@ -598,6 +598,202 @@ public static class BossKits
         int Get(uint key) => stats.GetValueOrDefault(key);
         var names = stats.Where(p => p.Value != 0).Select(p => Stats.Name(p.Key)).OfType<string>().ToList();
         var kind = ActionClasses.OfEffect(effect);
+        // The Sentry's Blast Rain uses the action radius and delayed ground impacts, not a direct weapon contact.
+        if (effect == Game.KraitynSentryBlastRain && kind?.BaseRadius is int blastRainRadius && blastRainRadius > 0)
+            return attack with
+            {
+                Ranged = true,
+                AreaRadius = SkillArea.Radius(blastRainRadius + Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: false),
+                AreaAtSelf = false,
+                Projectile = null,
+            };
+        if (effect == 12126 && BuffRows.Find("hellscape_blood_drain_debuff") is > 0 and var drain
+            && Get(Stat.BasePhysicalDamageToDealPerMinute) is > 0 and var drainDamage
+            && Get(Stat.BaseSkillEffectDuration) is > 0 and var drainDuration)
+        {
+            var debuff = new Dictionary<uint, int>
+            {
+                [Stat.BasePhysicalDamageTakenPerMinute] = drainDamage,
+                // The debuff names the slow, but the skill tables give no magnitude.
+                [Stat.BaseMovementVelocityPlusPct] = -30,
+            };
+            return attack with
+            {
+                Ranged = true,
+                Range = variety.AttackRange,
+                AreaRadius = variety.AttackRange,
+                AreaAtSelf = true,
+                Damage = DamagePacket.Empty,
+                Release = new("blood_siphon_01", .59104 / 2.5, null, false),
+                Debuffs = [new(drain, debuff, drainDuration / 1000d)],
+            };
+        }
+        if (IsToruulSpectralThrow(effect) && catalog.Projectile("Metadata/Projectiles/HandfingerHammer") is { } hammer)
+        {
+            var projectile = new SkillCatalog.MonsterProjectileInfo(hammer.Id, hammer.Speed, false, 2)
+                { AnimationKey = "SpectralThrow", FallbackAnimationKey = "Melee", SpreadRadians = Math.PI / 6 };
+            double speed = ProjectileSpeed.CellsPerSecond(hammer.Speed, _ => 0, Get);
+            double reach = SpectralThrowLegs.Leash(speed, ToruulDeceleration(Get(Stat.SpectralThrowDecelerationOverride)));
+            return attack with
+            {
+                Ranged = true,
+                Range = Math.Max(variety.AttackRange, reach),
+                Projectile = projectile,
+                ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, projectile),
+            };
+        }
+        if (MonsterBallLightningArt(effect) is { } ballArt && catalog.Projectile(ballArt) is { } ball)
+        {
+            var projectile = new SkillCatalog.MonsterProjectileInfo(ball.Id, ball.Speed, false, 2)
+                { AnimationKey = "SpellProjectileLightning" };
+            return attack with
+            {
+                Projectile = projectile,
+                ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, projectile),
+            };
+        }
+        if (effect == BoarBanditReaveEffect)
+        {
+            int radius = SkillArea.Radius(22, Get, spell: false);
+            return attack with { AreaRadius = radius, StationaryAttack = true };
+        }
+        if (effect == DwellerGroundSlamEffect)
+        {
+            int radius = SkillArea.Radius(SkillArea.BaseRadius("GroundSlam", Get), Get, spell: false);
+            return attack with { AreaRadius = radius, StationaryAttack = true };
+        }
+        if (effect == BossMoves.ForemanGroundSlamEffect
+            && Get(Stat.BaseColdDamageToDealPerMinute) is > 0 and var cold
+            && Get(Stat.BaseSkillEffectDuration) is > 0 and var foremanGroundMs
+            && GroundKindOf("VaalColdSnap") is { ArtCells: > 0 } coldGround)
+        {
+            double radius = AreaRadius(catalog, effect, level)
+                ?? SkillArea.Radius((int)Math.Round(coldGround.ArtCells), Get, spell: false);
+            if (radius > 0)
+                return attack with
+                {
+                    AreaRadius = radius,
+                    StationaryAttack = true,
+                    Ground = new(coldGround.Type, 0,
+                        new Dictionary<uint, int> { [Stat.BaseColdDamageTakenPerMinute] = cold },
+                        radius, foremanGroundMs / 1000d),
+                };
+        }
+        if (effect == IgnaVaalFireball && catalog.Projectile("Metadata/Projectiles/Fireball") is { } fireball)
+        {
+            var spiralShot = new SkillCatalog.MonsterProjectileInfo(fireball.Id, fireball.Speed, false,
+                catalog.ProjectileContactCells(fireball.Id) ?? 2);
+            return attack with { Ranged = true, Projectile = spiralShot, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, spiralShot) };
+        }
+        if (effect == 3045 && Game.ExileVaalStormCallStrikeOf(Get) is { } vaalStormCall)
+            return attack with { AreaRadius = SkillArea.Radius(32, Get, spell: true), Strike = vaalStormCall };
+        if (effect == ExileVaalColdSnap && GroundKindOf("Ice") is { } ice && Get(Stat.BaseSkillEffectDuration) > 0)
+        {
+            double radius = AreaRadius(catalog, effect, level) ?? SkillArea.Radius(60, Get, spell: true);
+            double duration = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), _ => 0, Get);
+            return attack with
+            {
+                AreaAtSelf = true, AreaRadius = radius, Range = radius,
+                Ground = new(ice.Type, 0, new Dictionary<uint, int> { [Stat.ActionSpeedMinusPctFromChill] = 10 },
+                    radius * 0.42, duration),
+            };
+        }
+        if (effect == AurelioFrostbolt && catalog.Projectile("Metadata/Projectiles/FrostBolt") is { } frostbolt)
+        {
+            var missile = new SkillCatalog.MonsterProjectileInfo(frostbolt.Id, frostbolt.Speed, false,
+                catalog.ProjectileContactCells(frostbolt.Id) ?? 2)
+            {
+                Count = Math.Max(1, Get(Stat.BaseNumberOfProjectiles) + Get(Stat.NumberOfAdditionalProjectiles)),
+                SpreadRadians = Math.PI / 9,
+            };
+            return attack with { Ranged = true, Projectile = missile, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, missile) };
+        }
+        if (effect == AurelioVortex)
+        {
+            int Radius(uint stat) => SkillArea.Radius(Get(stat),
+                key => Get(key) + (key == SkillArea.BaseIncreased ? Get(Stat.FrostBoltNovaRadiusPlusPct) : 0), spell: true);
+            double duration = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), _ => 0,
+                key => Get(key) + (key == Stat.SkillEffectDurationPlusPct ? Get(Stat.FrostBoltNovaDurationPlusPct) : 0));
+            int radius = Radius(Stat.ActiveSkillBaseAreaOfEffectRadius);
+            var ground = new MonsterGroundSpec("Maelstorm", Get(Stat.GroundMaelstromArtVariation), new Dictionary<uint, int>
+            {
+                [Stat.BaseColdDamageTakenPerMinute] = Get(Stat.BaseColdDamageToDealPerMinute),
+                [Stat.ActionSpeedMinusPctFromChill] = 10,
+            }, Radius(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), duration);
+            return attack with { AreaRadius = radius, AreaAtSelf = true, Ground = ground };
+        }
+        if (effect == ExilePerforate)
+            return attack with { AreaRadius = PerforateBloodBaseRadius };
+        if (effect == TempleScholarIncinerate && catalog.Projectile("Metadata/Projectiles/Flamethrower1") is { } firstFlame)
+        {
+            var flame = new SkillCatalog.MonsterProjectileInfo(firstFlame.Id, firstFlame.Speed, false, 1);
+            return attack with
+            {
+                Projectile = flame, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, flame),
+                Seconds = TempleIncinerateStageCount * catalog.CastTimeMs(effect) / 1000d,
+                Range = variety.AttackRange,
+            };
+        }
+        if (effect == AntalieVaalBurningArrow && catalog.Projectile("Metadata/Projectiles/VaalBurningArrow") is { } arrow)
+        {
+            var burningArrow = new SkillCatalog.MonsterProjectileInfo(arrow.Id, arrow.Speed, false,
+                catalog.ProjectileContactCells(arrow.Id) ?? 1);
+            var fireDamage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
+                Get(Stat.SkillPhysicalDamagePctToConvertToFire)));
+            return attack with { Ranged = true, Damage = fireDamage, Projectile = burningArrow, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, burningArrow) };
+        }
+        if (effect == AntalieIceShot && catalog.Projectile("Metadata/Projectiles/IceArrow") is { } iceArrow)
+        {
+            var iceShot = new SkillCatalog.MonsterProjectileInfo(iceArrow.Id, iceArrow.Speed, false,
+                catalog.ProjectileContactCells(iceArrow.Id) ?? 1)
+            {
+                Count = Math.Max(1, Get(Stat.BaseNumberOfProjectiles)) + Get(Stat.NumberOfAdditionalProjectiles),
+                SpreadRadians = Math.PI / 6,
+            };
+            return attack with { Ranged = true, Projectile = iceShot, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, iceShot) };
+        }
+        if (effect == BossMoves.GreustSpearBarrageEffect && ArtShot(catalog, effect, level) is { } spear)
+            return attack with
+            {
+                Ranged = true,
+                Range = Math.Max(45, attack.Range),
+                Projectile = spear with { Count = 1, SpreadRadians = 0 },
+                ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, spear),
+            };
+        if (effect == 5215 && catalog.MonsterProjectile(effect) is { } mortar)
+        {
+            var causticVolley = mortar with { SpreadRadians = Math.PI / 6 };
+            var groundAction = new ActionClasses.ActionClass("MortarWithGroundEffects")
+                { Ground = new("CausticCloud", Stat.GroundCausticArtVariation, ActionClasses.GroundAt.ProjectileEnd) };
+            return attack with { Ranged = true, Projectile = causticVolley,
+                ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, causticVolley),
+                Ground = SkillGround(groundAction, groundAction.Ground, ActionClasses.GroundAt.ProjectileEnd, Get, names, null, spell: true) };
+        }
+        if (SkillCatalog.ActionTypeId(effect) == "QuakeSlam"
+            && Get(Stat.BaseSkillEffectDuration) is > 0 and var quakeMs
+            && Get(Stat.QuakeSlamFullyChargedExplosionDamagePlusPctFinal) is int aftershock and not 0)
+        {
+            double quakeRadius = AreaRadius(catalog, effect, level) ?? SkillArea.Radius(16, Get, spell: false);
+            return attack with
+            {
+                AreaRadius = quakeRadius,
+                AreaAtSelf = true,
+                StationaryAttack = true,
+                Range = quakeRadius,
+                Aftershock = new(quakeMs / 1000d, "Metadata/Effects/Spells/quake_slam/marker_animations.ao",
+                    "Metadata/Effects/Spells/quake_slam/quakeslam_second.ao", .5, StrikesTogether: false),
+                AftershockDamageFactor = Math.Max(0, 1 + aftershock / 100d),
+            };
+        }
+        bool nativeTrap = Get(Stat.IsTrap) != 0;
         string? effectId = catalog.EffectId(effect);
         var groundSpec = ActionGround(effectId, kind);
         if ((nativeTrap || catalog.HasType(effect, "Trapped")) && !setOff)
