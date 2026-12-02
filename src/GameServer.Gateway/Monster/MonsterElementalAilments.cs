@@ -426,7 +426,13 @@ public sealed class MonsterElementalAilments
 
     public List<Effect> Inflict(DamagePacket damage, bool critical, double threshold, double now,
         Func<uint, int> attacker, Func<uint, int> target, Random random, double area,
-        bool coldTakenFromChill, double freezeDamageMultiplier, HitRules rules)
+        bool coldTakenFromChill, double freezeDamageMultiplier, HitRules rules) =>
+        Inflict(damage, critical, threshold, now, attacker, target, random, area, coldTakenFromChill,
+            freezeDamageMultiplier, rules, maceChillDamage: null);
+
+    public List<Effect> Inflict(DamagePacket damage, bool critical, double threshold, double now,
+        Func<uint, int> attacker, Func<uint, int> target, Random random, double area,
+        bool coldTakenFromChill, double freezeDamageMultiplier, HitRules rules, DamagePacket? maceChillDamage)
     {
         var added = new List<Effect>();
         if (threshold <= 0) return added;
@@ -448,7 +454,8 @@ public sealed class MonsterElementalAilments
         // "X% chance to Freeze Enemies which are Chilled" (Hypothermia) counts the target's chill from earlier hits, not
         // the one this hit is about to add.
         bool wasChilled = Magnitude(Kind.Chill, now) > 0;
-        if (ChillFromHit(damage, critical, threshold, now, attacker, target, area, chillIncreasesColdTaken) is { } chilled)
+        if (ChillFromHit(damage, critical, threshold, now, attacker, target, area, chillIncreasesColdTaken,
+                includeAllDamage: false, source: 0, maceChillDamage: maceChillDamage) is { } chilled)
             added.Add(chilled);
         // The chance rolls first, so a prohibition leaves the random sequence of the hits after it unchanged.
         int freezeChance = (int)Math.Clamp((long)attacker(Stat.ChanceToFreezePct)
@@ -491,12 +498,17 @@ public sealed class MonsterElementalAilments
 
     public Effect? ChillFromHit(DamagePacket damage, bool critical, double threshold, double now,
         Func<uint, int> attacker, Func<uint, int> target, double area, bool coldTakenFromChill,
-        bool includeAllDamage = false, uint source = 0)
+        bool includeAllDamage = false, uint source = 0) =>
+        ChillFromHit(damage, critical, threshold, now, attacker, target, area, coldTakenFromChill, includeAllDamage, source, null);
+
+    Effect? ChillFromHit(DamagePacket damage, bool critical, double threshold, double now,
+        Func<uint, int> attacker, Func<uint, int> target, double area, bool coldTakenFromChill,
+        bool includeAllDamage, uint source, DamagePacket? maceChillDamage)
     {
         if (threshold <= 0 || CannotInflict("chill", attacker)) return null;
         if (attacker(Stat.KeystoneElementalOverload) != 0) critical = false;
         if (attacker(Stat.KeystoneAilmentCrit) != 0 && !critical) return null;
-        double chilling = Inflicting("chill", DamageType.Cold, damage, attacker, critical);
+        double chilling = Inflicting("chill", DamageType.Cold, damage, attacker, critical, maceChillDamage);
         if (includeAllDamage)
         {
             double combined = Inflicting("chill", DamageType.Cold, damage,
@@ -520,21 +532,26 @@ public sealed class MonsterElementalAilments
     /// Sign) keeps a type out whatever lets it, as a cannot does. A critical strike also lets every type with "All Damage
     /// from Critical Strikes can Shock" (all_damage_from_critical_strikes_can_*: Stormblood during its effect).</summary>
     static double Inflicting(string ailment, DamageType own, DamagePacket damage, Func<uint, int> attacker,
-        bool critical = false)
+        bool critical = false, DamagePacket? additionalEligible = null)
     {
-        bool Counts(DamageType type)
+        bool Counts(DamageType type, bool allowAllDamage = false)
         {
             string name = type.ToString().ToLowerInvariant();
             bool reassigned = (type, ailment) is (DamageType.Cold, "freeze" or "chill") && attacker(Stat.UniqueColdDamageIgnites) != 0
                 || (type, ailment) is (DamageType.Lightning, "shock") && attacker(Stat.UniqueLightningDamageFreezes) != 0;
             bool enabled = (type, ailment) is (DamageType.Fire, "shock") && attacker(Stat.UniqueFireDamageShocks) != 0
                 || (type, ailment) is (DamageType.Lightning, "freeze") && attacker(Stat.UniqueLightningDamageFreezes) != 0;
-            return !reassigned && attacker(Stat.Of($"{name}_damage_cannot_{ailment}")) == 0 && (type == own || enabled
+            return !reassigned && attacker(Stat.Of($"{name}_damage_cannot_{ailment}")) == 0 && (allowAllDamage || type == own || enabled
                 || attacker(Stat.Of($"all_damage_can_{ailment}")) != 0 || attacker(Stat.Of($"{name}_damage_can_{ailment}")) != 0
                 || critical && attacker(Stat.Of($"all_damage_from_critical_strikes_can_{ailment}")) != 0
                 || ailment == "shock" && DamageTypes.IsElemental(type) && attacker(Stat.ElementalDamageCanShock) != 0);
         }
-        return damage.Components.Where(c => Counts(c.Type)).Sum(c => c.Range.Min);
+        double total = 0;
+        foreach (var (type, range) in damage.Components)
+            if (Counts(type)) total += range.Min;
+            else if (additionalEligible is not null && Counts(type, allowAllDamage: true))
+                total += additionalEligible[type].Min;
+        return total;
     }
 
     /// <summary>Whether the attacker's hits cannot inflict this elemental ailment ("ignite", "chill", "freeze" or

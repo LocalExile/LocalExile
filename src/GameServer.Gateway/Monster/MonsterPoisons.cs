@@ -30,8 +30,23 @@ public sealed class MonsterPoisons
         public static readonly Settings None = new(0, 0, 0, 0, 0, 0);
 
         public bool AllDamageWithWeapon { get; init; }
-        internal bool FreshTargetIncreaseApplied { get; init; }
-        internal bool BleedingTargetMultiplierApplied { get; init; }
+        internal ContactPoisonRanges?[]? TargetConditions { get; init; }
+
+        internal ContactPoisonRanges RangesFor(int conditions) =>
+            TargetConditions?[conditions] ?? new(new(Min, Max, CriticalMin, CriticalMax), AllDamageAgainstVines);
+
+        internal Settings ForTarget(bool fresh, bool bleeding)
+        {
+            if (TargetConditions is null) return this;
+            var ranges = RangesFor((fresh ? FreshTarget : 0) | (bleeding ? BleedingTarget : 0));
+            return this with
+            {
+                Min = ranges.Regular.Min, Max = ranges.Regular.Max,
+                CriticalMin = ranges.Regular.CriticalMin, CriticalMax = ranges.Regular.CriticalMax,
+                AllDamageAgainstVines = ranges.AgainstVines,
+                TargetConditions = null,
+            };
+        }
         public int WeaponCriticalChance { get; init; }
         public bool AllDamageWithTriggeredSpell { get; init; }
         public bool TriggeredSpellPoisonsOnHit { get; init; }
@@ -49,6 +64,8 @@ public sealed class MonsterPoisons
             AllDamageAgainstVines = AllDamageAgainstVines is { } vines
                 ? new(vines.Min * nonCritical, vines.Max * nonCritical, vines.CriticalMin * critical, vines.CriticalMax * critical)
                 : null,
+            TargetConditions = TargetConditions is null ? null : Array.ConvertAll(TargetConditions,
+                ranges => ranges?.Scale(nonCritical, critical)),
         };
 
         /// <summary><paramref name="local"/>: the attacking weapon's local stats (none for a spell).</summary>
@@ -61,8 +78,21 @@ public sealed class MonsterPoisons
             if (faster <= 0) return None;
             double Row(string bound, string kind) =>
                 r.GetValueOrDefault(Stat.Of($"{bound}_poison_damage_to_deal_per_minute_from_{kind}_{hand}_damage")) / 60.0 * faster;
-            double VinesRow(bool maximum, bool critical) =>
-                r.GetValueOrDefault(VinePoisonDamageRow(hand, maximum, critical)) / 60.0 * faster;
+            MonsterIgnites.DamageRanges ReadRanges(int conditions, bool vines)
+            {
+                double Bound(bool maximum, bool critical) => r.GetValueOrDefault(conditions == 0
+                    ? VinePoisonDamageRow(hand, maximum, critical)
+                    : ContactPoisonDamageRow(hand, conditions, vines, maximum, critical)) / 60.0 * faster;
+                return new(Bound(false, false), Bound(true, false), Bound(false, true), Bound(true, true));
+            }
+            bool againstVines = get(Stat.UniqueBootsAllDamageInflictsPoisonAgainstEnemiesWithAtLeastXGraspingVines) > 0;
+            ContactPoisonRanges?[]? targetConditions = null;
+            for (int condition = 1; condition <= (FreshTarget | BleedingTarget); condition++)
+            {
+                if (!r.ContainsKey(ContactPoisonDamageRow(hand, condition, false, false, false))) continue;
+                targetConditions ??= new ContactPoisonRanges?[4];
+                targetConditions[condition] = new(ReadRanges(condition, false), againstVines ? ReadRanges(condition, true) : null);
+            }
             long chance = (long)get(Stat.BaseChanceToPoisonOnHitPct) + get(Stat.ChaosDamageChanceToPoisonPct);
             int projectileChance = projectileAttack
                 ? Math.Clamp(get(Stat.ProjectileAttacksChanceToPoisonOnHitPctIfYouHaveBeastMinion), 0, 100) : 0;
@@ -80,11 +110,27 @@ public sealed class MonsterPoisons
                 AdditionalWithWeapon = local?.GetValueOrDefault(Stat.LocalNumAdditionalPoisonsToInflictWhenInflictingPoison) ?? 0,
                 UnclampedSeconds = unclampedSeconds,
                 SecondsPerRecentPoison = Ailments.PoisonDurationSeconds * (durationPerPoison / 100d) / faster * durationMultiplier,
-                AllDamageAgainstVines = get(Stat.UniqueBootsAllDamageInflictsPoisonAgainstEnemiesWithAtLeastXGraspingVines) > 0
-                    ? new(VinesRow(false, false), VinesRow(true, false), VinesRow(false, true), VinesRow(true, true)) : null,
+                AllDamageAgainstVines = againstVines ? ReadRanges(0, true) : null,
+                TargetConditions = targetConditions,
             };
         }
     }
+
+    internal const int FreshTarget = 1, BleedingTarget = 2;
+
+    internal readonly record struct ContactPoisonRanges(MonsterIgnites.DamageRanges Regular,
+        MonsterIgnites.DamageRanges? AgainstVines)
+    {
+        public ContactPoisonRanges Scale(double nonCritical, double critical)
+        {
+            MonsterIgnites.DamageRanges ScaleOne(MonsterIgnites.DamageRanges value) =>
+                new(value.Min * nonCritical, value.Max * nonCritical, value.CriticalMin * critical, value.CriticalMax * critical);
+            return new(ScaleOne(Regular), AgainstVines is { } vines ? ScaleOne(vines) : null);
+        }
+    }
+
+    internal static uint ContactPoisonDamageRow(string hand, int conditions, bool vines, bool maximum, bool critical) =>
+        Stat.Of($"server_poison_contact_{hand}_{conditions}_{vines}_{maximum}_{critical}");
 
     public static uint VinePoisonDamageRow(string hand, bool maximum, bool critical) =>
         Stat.Of($"server_poison_against_grasping_vines_{hand}_{(maximum ? "maximum" : "minimum")}_{(critical ? "critical" : "non_critical")}");

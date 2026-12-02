@@ -644,9 +644,13 @@ public static partial class Game
         return chosen;
     }
 
-    static void TryConsumeHexblastHex(Player player, uint id, SpawnedMonster monster, MonsterCurses.Curse curse, int keep)
+    static void TryConsumeHexblastHex(Player player, uint id, SpawnedMonster monster, MonsterCurses.Curse curse, int keep,
+        double now)
     {
         if (keep >= 100 || keep > 0 && GameServer.Core.World.RandomRolls.Chance(keep, 100, AreaRng(player))) return;
+        if (monster.Curses.All.GetValueOrDefault((curse.Caster, curse.Effect))?.Buff != curse.Buff) return;
+        if (monster is { Hostile: true, Dead: false, Life: > 0 }) monster.Curses.SettleSoulThresholds(now);
+        GrantHexSoulsLocked(player, monster, now);
         monster.Curses.Remove(curse.Caster, curse.Effect);
         if (monster.Curses.Presented.Remove((curse.Caster, curse.Effect), out var presented))
             player.Area.Buffs.Clear(id, presented.Row, presented.BuffCaster, tag: presented.Buff);

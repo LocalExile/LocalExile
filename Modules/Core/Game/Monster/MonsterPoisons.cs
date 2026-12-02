@@ -45,8 +45,12 @@ public static partial class Game
     /// <summary>The default melee attack's poison, from the rows <see cref="DefaultAttackIgnite"/> reads.</summary>
     public static MonsterPoisons.Settings DefaultAttackPoison(Player player, IReadOnlyDictionary<uint, int> playerStats,
         SkillCatalog.Unarmed? weapon = null, long additionalIncreased = 0, DamageConversion? conversion = null,
-        int? accuracy = null, TargetStateEffects targetEffects = default, int freshTargetIncrease = 0,
-        int poisonDotMultiplierPlus = 0)
+        int? accuracy = null, TargetStateEffects targetEffects = default) =>
+        DefaultAttackPoisonForContact(player, playerStats, weapon, additionalIncreased, conversion, accuracy, targetEffects);
+
+    static MonsterPoisons.Settings DefaultAttackPoisonForContact(Player player, IReadOnlyDictionary<uint, int> playerStats,
+        SkillCatalog.Unarmed? weapon, long additionalIncreased, DamageConversion? conversion, int? accuracy,
+        TargetStateEffects targetEffects, int? freshTargetIncrease = null, int poisonDotMultiplierPlus = 0)
     {
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         var sourceWeapon = weapon ?? WeaponFor(player);
@@ -60,15 +64,12 @@ public static partial class Game
                 WeaponStats = sourceWeapon.LocalSources,
                 TargetIncreases = targetEffects.AilmentIncreases,
                 CapturePoisonAgainstVines = true,
-                PoisonOnlyIncrease = freshTargetIncrease,
+                PoisonTargetConditionsKnown = freshTargetIncrease.HasValue,
+                PoisonOnlyIncrease = freshTargetIncrease.GetValueOrDefault(),
                 PoisonDotMultiplierPlus = poisonDotMultiplierPlus,
             },
             raw, damageConversion, Get, additionalIncreased),
-            "main_hand", Get, sourceWeapon.LocalSources, player: player) with
-        {
-            FreshTargetIncreaseApplied = freshTargetIncrease != 0,
-            BleedingTargetMultiplierApplied = poisonDotMultiplierPlus != 0,
-        };
+            "main_hand", Get, sourceWeapon.LocalSources, player: player);
     }
 
     // A landed hit's poison: the chance the panel shows (virtual_total_{hand}_chance_to_poison_on_hit_%: the caster's and
@@ -101,6 +102,8 @@ public static partial class Game
     {
         perSecond = seconds = 0;
         if (target.Dead || target.Life == 0 || settings.OnlyFromCrit && !critical) return false;
+        if (settings.TargetConditions is not null)
+            settings = settings.ForTarget(target.Poisons.Stacks(now) == 0, target.Bleeds.IgnitedAt(now));
         double duration = playerOwned && settings.SecondsPerRecentPoison != 0
             ? settings.UnclampedSeconds + settings.SecondsPerRecentPoison * player.RecentEvents.Amount(StatConditions.PoisonedEnemy, now)
             : settings.Seconds;

@@ -202,7 +202,9 @@ public sealed class MonsterCurses(Action? changed = null)
         return recipients;
     }
 
-    public void Expire(double now, bool rewardSouls = false)
+    public void Expire(double now) => Expire(now, rewardSouls: false);
+
+    public void Expire(double now, bool rewardSouls)
     {
         if (rewardSouls) SettleSoulThresholds(now);
         bool changed = false;

@@ -918,6 +918,8 @@ public static partial class Game
                 {
                     if (life == 0) FortificationOnMeleeKillLocked(player, m, playerStats, ownPenetration);
                     GainValourFromMeleeLocked(player, m, life == 0, at, playerStats);
+                    if (life > 0 && m.Hostile && !m.Invulnerable)
+                        HallowOnMeleeHit(player, m, skill: null, now: at, playerStats);
                     if (GoreShockwaveForHit(player, playerStats) is { } gore)
                         TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(at), at);
                 }
@@ -1033,7 +1035,27 @@ public static partial class Game
 
     /// <summary>The immutable hit and damaging-ailment outputs chosen for one AreaSkillHit victim.</summary>
     public sealed record AreaSkillDamageProfile(DamagePacket Hit, MonsterIgnites.Settings Ignite,
-        MonsterIgnites.Settings Bleed, MonsterPoisons.Settings Poison);
+        MonsterIgnites.Settings Bleed, MonsterPoisons.Settings Poison)
+    {
+        internal SweepHandHits? HandHits { get; init; }
+    }
+
+    internal readonly record struct SweepHandHits(DamagePacket Main, DamagePacket Off)
+    {
+        public DamagePacket TakenFromHand(bool main, DamagePacket rollRange, DamagePacket rolled, DamagePacket mitigated) =>
+            mitigated.Select((type, range) =>
+            {
+                var hand = (main ? Main : Off)[type];
+                if (hand.IsZero) return default;
+                var total = Main[type].Add(Off[type]);
+                var scaled = rollRange[type];
+                double position = scaled.Max > scaled.Min
+                    ? Math.Clamp((rolled[type].Min - scaled.Min) / (scaled.Max - scaled.Min), 0, 1) : 0;
+                double handDamage = hand.Min + (hand.Max - hand.Min) * position;
+                double totalDamage = total.Min + (total.Max - total.Min) * position;
+                return range.Scale(totalDamage > 0 ? Math.Clamp(handDamage / totalDamage, 0, 1) : 0);
+            });
+    }
 
     static MonsterIgnites.Settings SupportedHandIgnite(Player player, ushort skillId, bool spell, string hand,
         IReadOnlyDictionary<uint, int> playerStats, SupportedHitInputs inputs, long additionalIncreased)
@@ -1119,14 +1141,21 @@ public static partial class Game
         }
         var merged = main.Seconds > 0 ? main : second;
         if (merged.Seconds <= 0) return MonsterPoisons.Settings.None;
-        MonsterIgnites.DamageRanges? againstVines = null;
-        if (main.AllDamageAgainstVines is not null || second.AllDamageAgainstVines is not null)
-        {
-            var a = main.AllDamageAgainstVines ?? new(main.Min, main.Max, main.CriticalMin, main.CriticalMax);
-            var b = second.AllDamageAgainstVines ?? new(second.Min, second.Max, second.CriticalMin, second.CriticalMax);
-            againstVines = new((a.Min * mainMore + b.Min) * dualMore, (a.Max * mainMore + b.Max) * dualMore,
+        MonsterIgnites.DamageRanges Merge(MonsterIgnites.DamageRanges a, MonsterIgnites.DamageRanges b) =>
+            new((a.Min * mainMore + b.Min) * dualMore, (a.Max * mainMore + b.Max) * dualMore,
                 (a.CriticalMin * mainMore + b.CriticalMin) * dualMore, (a.CriticalMax * mainMore + b.CriticalMax) * dualMore);
+        MonsterPoisons.ContactPoisonRanges RangesFor(int condition)
+        {
+            var a = main.RangesFor(condition);
+            var b = second.RangesFor(condition);
+            return new(Merge(a.Regular, b.Regular), a.AgainstVines is null && b.AgainstVines is null
+                ? null : Merge(a.AgainstVines ?? a.Regular, b.AgainstVines ?? b.Regular));
         }
+        var baseRanges = RangesFor(0);
+        MonsterPoisons.ContactPoisonRanges?[]? conditionalRanges =
+            main.TargetConditions is null && second.TargetConditions is null
+                ? null : [null, RangesFor(MonsterPoisons.FreshTarget), RangesFor(MonsterPoisons.BleedingTarget),
+                    RangesFor(MonsterPoisons.FreshTarget | MonsterPoisons.BleedingTarget)];
         return merged with
         {
             Min = (main.Min * mainMore + second.Min) * dualMore,
@@ -1136,7 +1165,8 @@ public static partial class Game
             WeaponChance = Math.Max(main.WeaponChance, second.WeaponChance),
             AllDamageWithWeapon = main.AllDamageWithWeapon || second.AllDamageWithWeapon,
             AdditionalWithWeapon = Math.Max(main.AdditionalWithWeapon, second.AdditionalWithWeapon),
-            AllDamageAgainstVines = againstVines,
+            AllDamageAgainstVines = baseRanges.AgainstVines,
+            TargetConditions = conditionalRanges,
         };
     }
 
@@ -1181,7 +1211,7 @@ public static partial class Game
         long ailmentIncrease = additionalIncreased + modifiers.AilmentIncrease + tsEffects.AilmentIncreased;
         var ignite = DefaultAttackIgnite(player, playerStats, weapon, ailmentIncrease, conversion, rating, tsEffects);
         var bleed = DefaultAttackBleed(player, playerStats, weapon, ailmentIncrease, conversion, rating, tsEffects);
-        var poison = DefaultAttackPoison(player, playerStats, weapon, ailmentIncrease, conversion, rating, tsEffects,
+        var poison = DefaultAttackPoisonForContact(player, playerStats, weapon, ailmentIncrease, conversion, rating, tsEffects,
             contact.FreshPoisonIncrease, contact.PoisonDotMultiplierPlus);
         double ailmentMore = modifiers.AilmentMore * tsEffects.GeneralMoreFactor;
         if (ailmentMore != 1)
@@ -5121,6 +5151,7 @@ public static partial class Game
         AreaSkillDamageProfile? blindedProfile = null;
         AreaSkillDamageProfile? coldSplashProfile = null, blindedColdSplashProfile = null;
         DamagePacket? alternateBurningHit = null, alternateBlindedBurningHit = null;
+        SweepHandHits? alternateBurningHands = null, alternateBlindedBurningHands = null;
         bool initiallyBurning = false;
         int burningMain = 0, burningOff = 0;
         SpiderDamageSource? sweepSpider = null, sweepOffSpider = null;
@@ -5129,6 +5160,7 @@ public static partial class Game
         AttackAccuracyProfile accuracy = default;
         LeechSources? leech = null;
         bool weaponAttack = false, maceOrSceptreContact = false;
+        bool primaryMace = false, mixedMace = false, captureHandHits = false;
         Item? weaponContactSource = null, secondWeaponContactSource = null;
         WeaponHitTrigger[]? weaponTriggers = null;
         BowKillTrigger? bowKillTrigger = null;
@@ -5320,9 +5352,14 @@ public static partial class Game
                             ? SupportedHitInputsFor(player, skillId, weapon: bothOff, charges: discharge?.Charges,
                                 capturedGem: admittedGem, area: hitArea, paidLifeCost: paidLifeCost)
                             : null;
-                        maceOrSceptreContact = attackContact && !capturedInputs.Secondary
-                            && (MaceOrSceptreContact(sourceWeapon.ItemClass, local)
-                                || offInputs is { Secondary: false } && MaceOrSceptreContact(bothOff?.ItemClass, bothOff?.LocalSources));
+                        primaryMace = attackContact && !capturedInputs.Secondary && MaceOrSceptreContact(sourceWeapon.ItemClass, local);
+                        bool offMace = attackContact && offInputs is { Secondary: false }
+                            && MaceOrSceptreContact(bothOff?.ItemClass, bothOff?.LocalSources);
+                        maceOrSceptreContact = primaryMace || offMace;
+                        mixedMace = offInputs is not null && primaryMace != offMace
+                            && (playerStats.GetValueOrDefault(global::Stat.AllDamageFromMaceAndSceptreAlsoChills) != 0
+                                || skillStats.GetValueOrDefault(global::Stat.AllDamageFromMaceAndSceptreAlsoChills) != 0);
+                        captureHandHits = mixedMace;
                         if (ownerContact && attackContact && !capturedInputs.Secondary
                             && (weaponAttack || sourceWeapon.Melee && SkillsFor(player).IsMelee(gem.Effect)))
                         {
@@ -5362,15 +5399,31 @@ public static partial class Game
                             totalExertWarcries, seismicExerted, ancestralTargets > 0);
                         long additionalIncreased = PlayerHitDamage.VsBlindedDamageStat is var key
                             ? (long)playerStats.GetValueOrDefault(key) + admittedGem.Stats.GetValueOrDefault(key) : 0;
-                        DamagePacket Hit(long increased, bool? burning = null)
+                        DamagePacket Hit(long increased, out SweepHandHits? handHits, bool? burning = null)
                         {
+                            SweepHandHits? capturedHands = null;
                             DamagePacket HandHit(SupportedHitInputs inputs) => SupportedHitFrom(
                                 burning is bool active ? inputs with
                                 { BurningWeaponMeleeBonus = active ? inputs.BurningWeaponMeleeModifier : 0 } : inputs,
                                 suppress: true, additionalIncreased: increased);
                             var hit = shield is not null ? HandHit(capturedInputs)
-                                : SupportedSwingHit(player, skillId, hand, w => HandHit(w is not null && offInputs is not null
-                                    ? offInputs : capturedInputs));
+                                : SupportedSwingHit(player, skillId, hand, w =>
+                                {
+                                    bool isOff = w is not null && offInputs is not null;
+                                    var result = HandHit(isOff ? offInputs! : capturedInputs);
+                                    if (captureHandHits)
+                                    {
+                                        var captured = capturedHands ?? new SweepHandHits(DamagePacket.Empty, DamagePacket.Empty);
+                                        capturedHands = isOff ? captured with { Off = result } : captured with { Main = result };
+                                    }
+                                    return result;
+                                });
+                            handHits = capturedHands;
+                            if (handHits is { } parts)
+                            {
+                                var (mainMore, _) = HandDamageMore(player, admittedGem.Stats);
+                                handHits = parts with { Main = mainMore == 1 ? parts.Main : parts.Main.Scale(mainMore) };
+                            }
                             if (ruthless.HitMore != 1) hit = hit.Scale(ruthless.HitMore);
                             if (scaledBlastChaos > 0) hit = hit.Add(DamageType.Chaos, new(scaledBlastChaos, scaledBlastChaos));
                             return hit;
@@ -5380,13 +5433,13 @@ public static partial class Game
                         if (burningMain != 0 || burningOff != 0)
                         {
                             initiallyBurning = capturedInputs.BurningWeaponMeleeBonus != 0 || (offInputs?.BurningWeaponMeleeBonus ?? 0) != 0;
-                            alternateBurningHit = Hit(exertedIncreased, !initiallyBurning);
+                            alternateBurningHit = Hit(exertedIncreased, out alternateBurningHands, !initiallyBurning);
                             if (additionalIncreased != 0)
-                                alternateBlindedBurningHit = Hit(exertedIncreased + additionalIncreased, !initiallyBurning);
+                                alternateBlindedBurningHit = Hit(exertedIncreased + additionalIncreased, out alternateBlindedBurningHands, !initiallyBurning);
                         }
                         AreaSkillDamageProfile Profile(long increased, DamageType? ailmentSourceType = null)
                         {
-                            var hit = Hit(increased);
+                            var hit = Hit(increased, out var handHits);
                             var ailmentInputs = ailmentSourceType is null ? capturedInputs
                                 : capturedInputs with { AilmentSourceType = ailmentSourceType };
                             var (handMain, handDual) = !spell && shield is null
@@ -5410,7 +5463,7 @@ public static partial class Game
                             return new(hit,
                                 MergeSwingAilment(mainIgnite, offIgnite, handMain, handDual),
                                 MergeSwingAilment(mainBleed, offBleed, handMain, handDual),
-                                MergeSwingPoison(mainPoison, offPoison, handMain, handDual));
+                                MergeSwingPoison(mainPoison, offPoison, handMain, handDual)) { HandHits = handHits };
                         }
                         sweepProfile = Profile(exertedIncreased);
                         double targetEffectiveness = AddedEffectiveness(player, admittedGem.Effect, admittedGem.Level);
@@ -5546,7 +5599,11 @@ public static partial class Game
                     // Both hit variants use the admitted hand. Contacts can straddle a change in burning state.
                     bool burningChanged = alternateBurningHit is not null && PlayerBurningAt(player, hitAt) != initiallyBurning;
                     if (burningChanged)
-                        profile = profile with { Hit = useBlindedProfile ? alternateBlindedBurningHit! : alternateBurningHit! };
+                        profile = profile with
+                        {
+                            Hit = useBlindedProfile ? alternateBlindedBurningHit! : alternateBurningHit!,
+                            HandHits = useBlindedProfile ? alternateBlindedBurningHands : alternateBurningHands,
+                        };
                     bool blindedAtContact = Blinded(player, id, hitAt);
                     var addedPhysical = PoachersAddedPhysical(m, hitAt).Add(MasterOfMetalAddedPhysical(playerStats, m));
                     var immolateFire = sweepSpider is not null
@@ -5594,13 +5651,16 @@ public static partial class Game
                                 ailmentSourceType: coldSplash ? DamageType.Cold : null);
                             conditionalHit = conditionalHit.Add(offWoven.Hit);
                         }
+                        var handHits = captureHandHits && offWoven is not null
+                            ? new SweepHandHits(mainHandMore == 1 ? woven.Hit : woven.Hit.Scale(mainHandMore), offWoven.Hit)
+                            : profile.HandHits;
                         double contactMore = ruthless.HitMore * dualWieldMore;
                         if (contactMore != 1) conditionalHit = conditionalHit.Scale(contactMore);
                         if (scaledBlastChaos > 0) conditionalHit = conditionalHit.Add(DamageType.Chaos, new(scaledBlastChaos, scaledBlastChaos));
                         profile = new(conditionalHit,
                             MergeSwingAilment(woven.Ignite, offWoven?.Ignite, mainHandMore, dualWieldMore),
                             MergeSwingAilment(woven.Bleed, offWoven?.Bleed, mainHandMore, dualWieldMore),
-                            MergeSwingPoison(woven.Poison, offWoven?.Poison, mainHandMore, dualWieldMore));
+                            MergeSwingPoison(woven.Poison, offWoven?.Poison, mainHandMore, dualWieldMore)) { HandHits = handHits };
                     }
                     var fullLifeStrike = dualStrikeBonuses.Against(m);
                     double profileMore = phaseDamageMore * hitAndAilmentMore * fullLifeStrike.DamageMore;
@@ -5613,8 +5673,13 @@ public static partial class Game
                     if (profileMore != 1 || hitMore != 1 || spellMore != 1 || ailmentMore != 1 || ruthlessAilmentMore != 1)
                     {
                         double damagingAilments = profileMore * ailmentMore * ruthlessAilmentMore;
-                        profile = new(profile.Hit.Scale(profileMore * hitMore * spellMore), RepeatAilment(profile.Ignite, damagingAilments),
-                            RepeatAilment(profile.Bleed, damagingAilments), RepeatAilment(profile.Poison, damagingAilments));
+                        profile = profile with
+                        {
+                            Hit = profile.Hit.Scale(profileMore * hitMore * spellMore),
+                            Ignite = RepeatAilment(profile.Ignite, damagingAilments),
+                            Bleed = RepeatAilment(profile.Bleed, damagingAilments),
+                            Poison = RepeatAilment(profile.Poison, damagingAilments),
+                        };
                     }
                     if (incinerateWave is { } fireWave)
                     {
@@ -5713,9 +5778,12 @@ public static partial class Game
                     if (SkillsFor(player).EffectId(gem.Effect) == "HeavyStrike")
                         damageRoll = damageRoll with { DoubleDamageChance = ActorScale.Saturate((long)damageRoll.DoubleDamageChance
                             + playerStats.GetValueOrDefault(global::Stat.HeavyStrikeChanceToDealDoubleDamagePct)) };
+                    var rollRange = DamagePacket.Empty;
+                    var baseRoll = profile.HandHits is null
+                        ? damageRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage)
+                        : damageRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage, out rollRange);
                     var rolled = WithConditionalSupportDamageLocked(player, skillStats, !spell, m,
-                        GameEvents.WithOutgoingDamage(player, playerStats, m,
-                            damageRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage)),
+                        GameEvents.WithOutgoingDamage(player, playerStats, m, baseRoll),
                         ProjectileWorldTime(player), immolateResolved: sweepSpider is not null);
                     double targetHitMore = hex is null ? 1
                         : Math.Max(0, 1 + Stat(global::Stat.HexblastHitDamagePlusPctFinalIfHexed) / 100d);
@@ -6011,7 +6079,10 @@ public static partial class Game
                             projectileDamage: false, projectileFreezeChance: 0, glacialFreezeMore: glacialFreezeMore,
                             weaponWitherChance: weaponWitherChance, extraShockChance: extraShockChance, cascadeBurst: cascadeBurst,
                             decay: decayMore == 1 ? default : new(DecayActor.Player, More: decayMore),
-                            meleeStrike: !spell && SkillsFor(player).IsStrike(gem.Effect), maceOrSceptreContact: maceOrSceptreContact);
+                            meleeStrike: !spell && SkillsFor(player).IsStrike(gem.Effect), maceOrSceptreContact: maceOrSceptreContact,
+                            maceChillDamage: mixedMace
+                                ? (profile.HandHits?.TakenFromHand(primaryMace, rollRange, baseRoll, mitigated) ?? DamagePacket.Empty)
+                                : null);
                         if (ownerContact && critical && hitPlan.Kind == SkillHitKind.Attack)
                             TryDeathmarkedLocked(player, m, at, playerStats);
                         if (removeChillOnHit)
@@ -6044,7 +6115,7 @@ public static partial class Game
                         if (hex is not null)
                         {
                             if (victim == 0) hexblastExpanded = true;
-                            TryConsumeHexblastHex(player, id, m, hex, Stat(global::Stat.HexblastPctChanceToNotConsumeHex));
+                            TryConsumeHexblastHex(player, id, m, hex, Stat(global::Stat.HexblastPctChanceToNotConsumeHex), at);
                         }
                     }
                     if (applied is { StageStarts: true } staged)
