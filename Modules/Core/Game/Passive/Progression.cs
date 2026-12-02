@@ -2179,7 +2179,13 @@ public static partial class Game
             {
                 EnergyShieldPct = ActorScale.Saturate((long)bonus.EnergyShieldPct + pools.SpellBlockChance),
             }, ResolveAccuracy);
-            pools = pools with { EnergyShield = shieldPools.EnergyShield, EnergyShieldPct = shieldPools.EnergyShieldPct, Ward = shieldPools.Ward };
+            pools = pools with
+            {
+                EnergyShield = shieldPools.EnergyShield,
+                EnergyShieldPct = shieldPools.EnergyShieldPct,
+                Ward = shieldPools.Ward,
+                SpellBlockEnergyShieldIncrease = pools.SpellBlockChance,
+            };
         }
         if (map?.Get(Stat.MapPlayersArmourPlusPctFinal) is int armourMore and not 0)
         {
