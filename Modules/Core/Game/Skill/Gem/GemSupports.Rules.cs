@@ -232,6 +232,13 @@ public static partial class Game
             + GemQualityBonus(player, selected.Place.Gem);
         var own = SkillsFor(player).EffectStats(selected.Effect, level, quality).ToDictionary(kv => kv.Item1, kv => kv.Item2);
         ApplySupportStats(player, own, supports);
+        // Stats.dat marks this enchant local to the helmet. Any of the wearer's Spark gems can use it.
+        const uint sparkProjectiles = Stat.SparkNumOfAdditionalProjectiles;
+        if (GatewayProjectileSkillProfiles.IsSpark(gemSkills.EffectId(selected.Effect))
+            && equipment.FirstOrDefault(e => e.Row == PlayerInventories.Helmet).Item is { } helmet
+            && (requirements?.Inactive ?? inactive)?.Contains(helmet.Id) != true
+            && ItemModStats.LocalValue(helmet.Item, ItemsFor(player).Mods, sparkProjectiles) is int bonus and not 0)
+            own[sparkProjectiles] = own.GetValueOrDefault(sparkProjectiles) + bonus;
         ApplySocketedGolemEquipment(player, selected.Effect, host, local, own);
         AddIntensityBaseStats(player, selected.Effect, own);
         if (MasteryMechanics.GrantsCruelty(own)

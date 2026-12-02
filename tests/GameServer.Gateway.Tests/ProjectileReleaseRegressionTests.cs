@@ -557,6 +557,28 @@ public sealed class ProjectileReleaseRegressionTests
     }
 
     [Fact]
+    public void Spark_in_a_weapon_gains_projectiles_only_while_the_enchanted_helmet_is_equipped()
+    {
+        using var fixture = new TriggeredSummonTests.Fixture();
+        var player = Prepare(fixture, 1, "Gnarled Branch");
+        var skill = Assert.Single(fixture.Equip(("Spark", 1)));
+        var gem = Assert.Single(Game.GemSkillEffects(player), g => g.Id == skill);
+        int Count() => Game.CaptureGemProjectile(player, fixture.Session, skill, gem,
+            (195, 100), new SkillCriticalRoll(0)).Profile.Count;
+
+        Assert.Equal(4, Count());
+        var enchant = Program.Items.Mods.ById("EnchantmentSparkNumOfAdditionalProjectiles2")!;
+        var inventory = Game.ItemsOf(player);
+        var helmet = inventory.Add(PlayerInventories.Helmet, 0, 0, ItemCatalog.Create(Program.Items.Find("Iron Hat")!) with
+        {
+            Mods = [new(ModSection.Enchant, enchant.Hash, [3])],
+        });
+        Assert.Equal(7, Count());
+        inventory.Remove(PlayerInventories.Helmet, helmet.Id);
+        Assert.Equal(4, Count());
+    }
+
+    [Fact]
     public void Split_arrow_variant_splits_at_terrain_and_at_range_end()
     {
         using var fixture = new TriggeredSummonTests.Fixture();

@@ -39,6 +39,7 @@ public static class GatewayProjectileSkillProfiles
     internal static bool UnearthEffect(string? effect) => effect is "Unearth" or "UnearthRoyale";
     public static bool IsFireball(string metadata) => metadata.Contains("Fireball", StringComparison.Ordinal);
     internal static bool IsBlazingSalvo(string? effect) => effect is "BlazingSalvo" or "BlazingSalvoRoyale";
+    internal static bool IsSpark(string? effect) => effect is "Spark" or "SparkAltX" or "SparkAltY" or "VaalSpark";
     internal static bool IsSelfThrownSpectralWeapon(string? effect) =>
         effect is "SpectralThrow" or "SpectralThrowAltX" or "SpectralThrowRoyale";
     internal static bool IsSpectralThrowTrap(string? effect) => effect == "SpectralThrowAltY";
@@ -127,7 +128,7 @@ public static class GatewayProjectileSkillProfiles
         // Wiki Spark: a set of sparks forgets the enemies it hit every 0.66 seconds, so one cast can hit a target again.
         // The transfigured and Vaal versions share the rule.
         // Their wander is the client's own legs (SparkLegs, set at release from the use's sequence).
-        else if (effect is "Spark" or "SparkAltX" or "SparkAltY" or "VaalSpark")
+        else if (IsSpark(effect))
             p = p with { HitRule = new(ProjectileHitScope.Emission, ProjectileRepeat.Window, ProjectileRuntime.Time(0.66)) };
         // Spark behaviour variation 4 selects tornado art and forgets contacts every 100 ms (native action).
         // An official server contact trace remains separate from this client-side repeat policy.
