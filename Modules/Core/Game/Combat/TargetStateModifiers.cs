@@ -154,8 +154,8 @@ public readonly record struct TargetStateSnapshot(
 
     static bool HasActiveWither(SpawnedMonster target, double now)
     {
-        foreach (var (until, _, _) in target.Withered)
-            if (until > now) return true;
+        foreach (var stack in target.Withered)
+            if (stack.Until > now) return true;
         return false;
     }
 }

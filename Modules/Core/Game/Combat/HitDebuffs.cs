@@ -662,19 +662,24 @@ public static partial class Game
         seconds *= Math.Max(0, 1 + m.Effects[Stat.SelfWitherDurationPlusPct] / 100d);
         if (seconds <= 0) return;
         double pct = WitheredPct * Math.Max(0, 1 + get(Stat.WitheredEffectPlusPct) / 100.0);
+        int resistances = source is null ? 0 : get(Stat.EnemiesYouWitherHaveAllResistancesPct);
         PruneTimedWitherLocked(m, now);
         if (random is not null && RandomRolls.Chance(get(Stat.ApplyMaximumWitherStacksPctChanceWhenYouApplyWithered), 100, random))
             stacks = Math.Max(stacks, WitheredMaxStacks - m.Withered.Count);
         for (int i = 0; i < stacks; i++)
         {
             if (m.Withered.Count >= WitheredMaxStacks) m.Withered.Remove(m.Withered.MinBy(s => s.Until));
-            m.Withered.Add((now + seconds, pct, source));
+            m.Withered.Add(new(now + seconds, pct, source, resistances));
         }
         m.PresentationChanged?.Invoke();
     }
 
     /// <summary>The increased chaos damage from active Withered stacks at <paramref name="now"/>.</summary>
     public static double WitheredTaken(SpawnedMonster m, double now) => ReadWithered(m, now).Taken;
+
+    static int ActiveWitherResistances(SpawnedMonster m, double now) =>
+        !double.IsNaN(now) && (m.Withered.Count > 0 || ToxicVines.TryGetValue(m, out _))
+            ? ReadWithered(m, now).Resistances : 0;
 
     static int WitheredElementalHitTaken(SpawnedMonster m, uint source, double now, IReadOnlyDictionary<uint, int> stats) =>
         WitheredElementalHitTaken(m, source, now,
@@ -688,33 +693,36 @@ public static partial class Game
 
     // A Withering pod contributes once while an enemy is in its radius. It shares the timed stacks' cap, and
     // leaving removes that pod immediately without changing any of the Withered stacks from hits or other skills.
-    static (int Count, double Taken, double Until, int Own) ReadWithered(SpawnedMonster m, double now,
+    static (int Count, double Taken, double Until, int Own, int Resistances) ReadWithered(SpawnedMonster m, double now,
         uint? source = null)
     {
-        int count = 0, own = 0;
+        int count = 0, own = 0, resistances = 0;
         double taken = 0, latest = 0;
         double expiryFloor = m.Withered.Count > 0 ? ActiveWitherExpiryFloor(m, now) : 0;
-        foreach (var (until, pct, owner) in m.Withered)
+        foreach (var (until, pct, owner, resistancePct) in m.Withered)
         {
             double expiry = Math.Max(until, expiryFloor);
             if (expiry <= now) continue;
             count++;
             if (source is uint id && owner == id) own++;
+            resistances = Math.Min(resistances, resistancePct);
             taken += pct;
             latest = Math.Max(latest, expiry);
         }
         if (count < WitheredMaxStacks && ToxicVines.TryGetValue(m, out var pods) && m.Mods.Effects[Stat.ImmuneToWither] == 0)
             lock (pods)
-                foreach (var (pod, _) in pods)
+                foreach (var (pod, start) in pods)
                 {
                     if (pod.Withered is not double pct || pod.Until <= now) continue;
                     count++;
                     if (source is uint id && pod.Source == id) own++;
+                    if (pod.WitheredResistances < resistances && start <= now && pod.Covers(m, now))
+                        resistances = pod.WitheredResistances;
                     taken += pct;
                     latest = Math.Max(latest, pod.Until);
                     if (count == WitheredMaxStacks) break;
                 }
-        return (count, taken, latest, own);
+        return (count, taken, latest, own, resistances);
     }
 
     /// <summary>The increased damage a hit takes from them at <paramref name="now"/>: Intimidate's on an attack, Unnerve's

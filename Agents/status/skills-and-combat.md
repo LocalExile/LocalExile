@@ -185,6 +185,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Vaal Immortal Call protects the last point of Life from on-kill Life loss while active.
 - Aura-dependent recovery, mana-spent charges and the wearer's Withered hit modifiers resolve on the server.
 - The equipped weapon and the target's pre-hit ailments govern qualified hit recovery and debuffs.
+- Inextricable Fate uses its equipped aura's interval when adding Grasping Vines to stationary enemies.
 - Recent critical strikes can grant Tailwind. Glacial Cage counts a player's applied chill intervals once, including
   cold ground, Frost Shield, Frigid Bond and nearby chills. Sadist reads accepted ailments from those same sources.
 - Skill payment samples current Shock and Low Life. Kiara's Determination's immunities and Lavianga's Spirit's free
