@@ -911,8 +911,12 @@ public static class GameEvents
         var snapshot = PlayerDamageOverTime.Snapshot;
         if (snapshot.IsEmpty || amount <= 0) return;
         var league = Program.LeagueFor(player);
-        for (int i = 0; i < snapshot.Length; i++)
-            if (snapshot[i].AppliesTo(league)) snapshot[i].Run(player, type, amount, now);
+        foreach (var subscriber in snapshot)
+        {
+            if (!subscriber.AppliesTo(league)) continue;
+            try { subscriber.Run(player, type, amount, now); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(PlayerDamageOverTime), ex); }
+        }
     }
 
     public static void RunPlayerHitMonster(Player player, uint targetId, SpawnedMonster monster, double now)
@@ -929,8 +933,12 @@ public static class GameEvents
         var snapshot = MonsterHitTaken.Snapshot;
         if (snapshot.IsEmpty) return;
         var league = Program.LeagueFor(hit.Player);
-        for (int i = 0; i < snapshot.Length; i++)
-            if (snapshot[i].AppliesTo(league)) snapshot[i].Run(hit);
+        foreach (var subscriber in snapshot)
+        {
+            if (!subscriber.AppliesTo(league)) continue;
+            try { subscriber.Run(hit); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterHitTaken), ex); }
+        }
     }
 
     public static void RunMonsterHitPlayer(Player player, uint attackerId, SpawnedMonster attacker, double now)
