@@ -143,7 +143,8 @@ public static partial class Game
                     + t.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf]) / 100d : 1;
             offense = offense.Scale(ailmentFactor * conditional * Math.Max(0, crit));
         }
-        var rolled = default(HitRollModifiers).Against(t, now).ApplyDamageMultiplier(offense.Roll(random), random);
+        var damageRoll = offense.Roll(random, effects[Stat.BaseExtraDamageRolls]);
+        var rolled = default(HitRollModifiers).Against(t, now).ApplyDamageMultiplier(damageRoll, random);
         var mitigated = MitigateMonsterHit(t, rolled, now, profile?.Penetration ?? default,
             cannotPenetrateOrIgnore: m.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances], random: random);
         bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, m.Effects, t, random, supported?.Stats);

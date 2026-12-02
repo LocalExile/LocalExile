@@ -6,6 +6,20 @@ public static partial class Game
     // friendly monsters: an ally coming in or going out presents its auras again (a minion: its owner's stats).
     const ZoneKind SharedAuraZones = ZoneKind.SharedAuras;
 
+    static readonly SharedAura PerquilLuck = new(new(ushort.MaxValue - 2, -1,
+        AuraCatalog.PerquilAllyLuck, "Perquil's Toe", 0, 1175, 0, 0), 50, 0);
+
+    static bool HasPerquilAllyLuck(Player player)
+    {
+        if (player.PlayerLife == 0 || InTown(player)
+            || ItemsOf(player).Items(PlayerInventories.Amulet) is not [var amulet, ..]
+            || amulet.Item.Rarity != ItemRarity.Unique || IsInactive(player, amulet.Id)
+            || ItemsFor(player).Mods.ById("UniqueNearbyAlliesAreLuckyDisplay") is not { } source) return false;
+        foreach (var mod in ItemModStats.AllMods(amulet.Item))
+            if (mod.Hash == source.Hash && mod.Values is [> 0, ..]) return true;
+        return false;
+    }
+
     static bool NonCurseAurasOnlyReachLinks(Player player) =>
         StatSourceValues(player).GetValueOrDefault(Stat.NonCurseAurasOnlyApplyToYouAndLinkedTargets) != 0;
 
@@ -122,6 +136,9 @@ public static partial class Game
             foreach (var a in player.Auras.Values)
                 if (!a.SelfOnly && SharedPlayerAura(a.EffectId) && SharedAuraReaches(player, player.Id, a.SkillId, id))
                     icons.Add((a.BuffRow, player.Id));
+        if (player.PlayerLife > 0 && player.SharedAuras.Contains(PerquilLuck)
+            && SharedAuraReaches(player, player.Id, PerquilLuck.Aura.SkillId, id))
+            icons.Add((PerquilLuck.Aura.BuffRow, player.Id));
         foreach (var p in player.Instance.PlayersExcept(player.Id).Where(p => p.PlayerLife > 0))
             foreach (var a in p.SharedAuras)
                 if (SharedAuraReaches(player, p.Id, a.Aura.SkillId, id)) icons.Add((a.Aura.BuffRow, p.Id));
@@ -146,6 +163,8 @@ public static partial class Game
                 .SelectMany(p => p.SharedAuras.Where(a => Reaches(p.Id, a.Aura.SkillId))
                     .Select(a => a.Aura with { AffectsSelf = true, ExternalEffectPct = a.Effect })))
             .ToList();
+        if (player.PlayerLife > 0 && player.SharedAuras.Contains(PerquilLuck) && Reaches(player.Id, PerquilLuck.Aura.SkillId))
+            auras.Add(PerquilLuck.Aura);
         var shared = SelectMinionAuras(player, id, auras, 0);
         var values = AuraCatalog.RawStats(auras, 0, skills, Stats).ToDictionary(p => p.Key, p => p.Value);
         WithTemporaryAuraStats(auras, 0, values);

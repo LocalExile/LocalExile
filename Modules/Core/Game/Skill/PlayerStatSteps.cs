@@ -241,6 +241,9 @@ public static partial class Game
             ApplyThirstForBloodStats(player, stats);
             List<AuraCatalog.Aura> auras;
             auras = AffectingAuras(player);
+            int hasteExpiry = GetIn(stats, Stat.DebuffTimePassedMinusPctWhileAffectedByHaste);
+            if (hasteExpiry != 0 && auras.Any(aura => aura.AffectsSelf && aura.EffectId == "Haste"))
+                AddTo(stats, Stat.DebuffTimePassedPlusPct, -(long)hasteExpiry);
             if (ManaStaffAura(player) is { } staff && WeaponRestricted(player, staff.Effect) is null)
             {
                 var (manaCost, block) = ManaStaffGrants(staff);

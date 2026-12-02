@@ -243,7 +243,12 @@ public sealed class PlayerElementalAilments
         Apply(baseHit, taken, critical, maxLife, now, get, random, default, source, durationFactor);
 
     public void Apply(DamagePacket baseHit, DamagePacket taken, bool critical, uint maxLife, double now,
-        Func<uint, int> get, Random random, HitSettings settings, uint? source = null, double durationFactor = 1)
+        Func<uint, int> get, Random random, HitSettings settings, uint? source = null, double durationFactor = 1) =>
+        Apply(baseHit, taken, critical, maxLife, now, get, random, settings, source, durationFactor, 0);
+
+    public void Apply(DamagePacket baseHit, DamagePacket taken, bool critical, uint maxLife, double now,
+        Func<uint, int> get, Random random, HitSettings settings, uint? source, double durationFactor,
+        int damagingAilmentDurationPct)
     {
         lock (effects)
         {
@@ -251,7 +256,8 @@ public sealed class PlayerElementalAilments
             // The caller's duration factor scales the ailments a hit puts on you; a reflected one (Inflict) is excluded.
             int critAvoid = critical ? Math.Max(0, get(Stat.AvoidAilmentsPctFromCrit)) : 0;
             void Add(Kind kind, double magnitude, double seconds) => AddLocked(kind, magnitude,
-                seconds * durationFactor, now, get, random, source, critAvoid);
+                seconds * durationFactor, now, get, random, source, critAvoid,
+                kind == Kind.Ignite ? damagingAilmentDurationPct : 0);
             double SourceFactor(uint stat) => Math.Max(0, 1 + (settings.SourceStats?.Invoke(stat) ?? 0) / 100d);
             if (critical || RandomRolls.Chance(settings.IgniteChance, 100, random))
             {
@@ -288,10 +294,10 @@ public sealed class PlayerElementalAilments
         + get(Stat.NonDamagingAilmentEffectPlusPctOnSelf);
 
     void AddLocked(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
-        uint? source = null, int extraAvoidPct = 0)
+        uint? source = null, int extraAvoidPct = 0, int additionalDurationPct = 0)
     {
         if (now < protectedUntil[(int)kind]) return;
-        int reducedPct = get(KindStats[(int)kind].SelfDuration);
+        int reducedPct = ActorScale.Saturate((long)get(KindStats[(int)kind].SelfDuration) - additionalDurationPct);
         // Solipsism: "2% reduced Duration of Elemental Ailments on you per 15 Intelligence".
         if (get(Stat.KeystoneSolipsism) != 0)
             reducedPct += Math.Max(0, get(Stat.Intelligence)) / 15 * 2;

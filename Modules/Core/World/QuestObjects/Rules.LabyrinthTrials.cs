@@ -1367,7 +1367,11 @@ static partial class QuestobjectsRules
         double share = LabyrinthTrials.SpikeBleedPerSecond, double seconds = LabyrinthTrials.SpikeBleedSeconds)
     {
         if (!CannotBleed(player))
-            player.IncomingAilments.ApplyBleed(AreaTime(player), hit * share, seconds);
+        {
+            double now = AreaTime(player);
+            int pct = OwnConsecratedDamagingAilmentDurationPct(player, now, StatSourceValues(player).GetValueOrDefault);
+            player.IncomingAilments.ApplyBleed(now, hit * share, seconds, durationFactor: Math.Max(0, 1 + pct / 100d));
+        }
         return Task.CompletedTask;
     }
 
@@ -1537,8 +1541,12 @@ static partial class QuestobjectsRules
         var stats = CharacterPlayerStats(player);
         int Get(uint key) => stats.GetValueOrDefault(key);
         if (Get(Stat.CannotBePoisoned) == 0 && Get(Stat.ImmuneToPoison) == 0)
-            player.IncomingAilments.ApplyPoison(AreaTime(player),
-                hit * LabyrinthTrials.ArrowPoisonPerSecond, LabyrinthTrials.ArrowPoisonSeconds);
+        {
+            double now = AreaTime(player);
+            int pct = OwnConsecratedDamagingAilmentDurationPct(player, now, Get);
+            player.IncomingAilments.ApplyPoison(now, hit * LabyrinthTrials.ArrowPoisonPerSecond,
+                LabyrinthTrials.ArrowPoisonSeconds, durationFactor: Math.Max(0, 1 + pct / 100d));
+        }
         return Task.CompletedTask;
     }
 

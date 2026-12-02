@@ -1310,6 +1310,7 @@ public static partial class Game
             rolled = resonance.Packet;
             if (!shot.Spell && !shot.FromTrapOrMine)
                 TryConsumeHallowingFlameLocked(Player, target, ref rolled, at);
+            rolled = HitRollModifiers.RestrictCriticalDamage(rolled, critical, player, shot.SkillStats);
             bool projectileAttack = !shot.Spell
                 && (shot.ProjectileAttack ?? (shot.Effect < 0 || SkillsFor(Player).IsProjectile(shot.Effect)));
             int additionalTaken = projectileAttack ? EnsnaredProjectileAttackTaken(target, at) : 0;

@@ -1904,6 +1904,7 @@ public static partial class Game
             };
         var resistMods = HitResistMods(playerStats, gem.Stats);
 
+        rolled = HitRollModifiers.RestrictCriticalDamage(rolled, critical, playerStats, gem.Stats);
         int witheredElemental = placement is null ? WitheredElementalHitTaken(m, player.Id, now, playerStats) : 0;
         var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: false, now, resistMods,
             PenetrationAgainst(player, monsterId, now, pen),
