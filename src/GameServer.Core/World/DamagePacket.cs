@@ -94,11 +94,30 @@ public sealed class DamagePacket
 {
     private readonly DamageRange[] _ranges;
     private readonly DamageRange[]? _physicalOrigin;
+    private readonly DamageRange _pendingChaosGain;
 
     public static DamagePacket Empty { get; } = new(new DamageRange[5]);
 
-    internal DamagePacket(DamageRange[] ranges, DamageRange[]? physicalOrigin = null) =>
-        (_ranges, _physicalOrigin) = (ranges, physicalOrigin);
+    internal DamagePacket(DamageRange[] ranges, DamageRange[]? physicalOrigin = null, DamageRange pendingChaosGain = default) =>
+        (_ranges, _physicalOrigin, _pendingChaosGain) = (ranges, physicalOrigin, pendingChaosGain);
+
+    /// <summary>Chaos damage that a chance-based gain of non-chaos damage as extra chaos would add at 100%, already
+    /// modified like the packet's other gained chaos. It is not part of the ranges or totals: a hit roller adds the share
+    /// it rolls before rolling (<see cref="WithPendingChaosGained"/>), and rolling or converting the packet drops it.
+    /// Scaling, adding packets and per-type changes (as chaos) carry it along.</summary>
+    public DamageRange PendingChaosGain => _pendingChaosGain;
+
+    public DamagePacket WithPendingChaosGain(DamageRange chaos) =>
+        new(_ranges, _physicalOrigin, chaos.Normalized.NonNegative);
+
+    /// <summary>Add <paramref name="percent"/>% of <see cref="PendingChaosGain"/> to the chaos range, and clear it.</summary>
+    public DamagePacket WithPendingChaosGained(int percent)
+    {
+        if (_pendingChaosGain.IsZero) return this;
+        var ranges = (DamageRange[])_ranges.Clone();
+        if (percent > 0) ranges[Index(DamageType.Chaos)] = ranges[Index(DamageType.Chaos)].Add(_pendingChaosGain.Scale(percent / 100.0));
+        return new DamagePacket(ranges, _physicalOrigin);
+    }
 
     private static int Index(DamageType type) => (int)type;
 
@@ -172,12 +191,13 @@ public sealed class DamagePacket
         var ranges = new DamageRange[5];
         for (int i = 0; i < ranges.Length; i++)
             ranges[i] = _ranges[i].Add(other._ranges[i]);
+        var pending = _pendingChaosGain.Add(other._pendingChaosGain);
         if (_physicalOrigin is not { } left || other._physicalOrigin is not { } right)
-            return new DamagePacket(ranges, _physicalOrigin ?? other._physicalOrigin);
+            return new DamagePacket(ranges, _physicalOrigin ?? other._physicalOrigin, pending);
         var physicalOrigin = new DamageRange[5];
         for (int i = 0; i < physicalOrigin.Length; i++)
             physicalOrigin[i] = left[i].Add(right[i]);
-        return new DamagePacket(ranges, physicalOrigin);
+        return new DamagePacket(ranges, physicalOrigin, pending);
     }
 
     public DamagePacket Add(DamageType type, DamageRange range) => Add(type, range, physicalOrigin: false);
@@ -189,10 +209,10 @@ public sealed class DamagePacket
         var ranges = (DamageRange[])_ranges.Clone();
         int i = Index(type);
         ranges[i] = ranges[i].Add(range);
-        if (!physicalOrigin || range.IsZero) return new DamagePacket(ranges, _physicalOrigin);
+        if (!physicalOrigin || range.IsZero) return new DamagePacket(ranges, _physicalOrigin, _pendingChaosGain);
         var physical = _physicalOrigin is null ? new DamageRange[5] : (DamageRange[])_physicalOrigin.Clone();
         physical[i] = physical[i].Add(range);
-        return new DamagePacket(ranges, physical);
+        return new DamagePacket(ranges, physical, _pendingChaosGain);
     }
 
     public DamagePacket Scale(double factor)
@@ -200,10 +220,11 @@ public sealed class DamagePacket
         if (factor <= 0) return Empty;
         var ranges = new DamageRange[5];
         for (int i = 0; i < ranges.Length; i++) ranges[i] = _ranges[i].Scale(factor);
-        if (_physicalOrigin is not { } physical) return new DamagePacket(ranges);
+        var pending = _pendingChaosGain.Scale(factor);
+        if (_physicalOrigin is not { } physical) return new DamagePacket(ranges, null, pending);
         var scaled = new DamageRange[5];
         for (int i = 0; i < scaled.Length; i++) scaled[i] = physical[i].Scale(factor);
-        return new DamagePacket(ranges, scaled);
+        return new DamagePacket(ranges, scaled, pending);
     }
 
     public DamagePacket ScalePhysicalOrigin(double factor)
@@ -214,7 +235,7 @@ public sealed class DamagePacket
         for (int i = 0; i < ranges.Length; i++)
             ranges[i] = new DamageRange(_ranges[i].Min + physical[i].Min * change,
                 _ranges[i].Max + physical[i].Max * change).Normalized.NonNegative;
-        return new DamagePacket(ranges);
+        return new DamagePacket(ranges, null, _pendingChaosGain);
     }
 
     /// <summary>Apply an increased/more multiplier to every type: <c>(1 + increased / 100) × more</c>.</summary>
@@ -226,12 +247,13 @@ public sealed class DamagePacket
         var ranges = new DamageRange[5];
         for (int i = 0; i < ranges.Length; i++)
             ranges[i] = change((DamageType)i, _ranges[i]).Normalized.NonNegative;
-        if (_physicalOrigin is not { } physical) return new DamagePacket(ranges);
+        var pending = _pendingChaosGain.IsZero ? default : change(DamageType.Chaos, _pendingChaosGain).Normalized.NonNegative;
+        if (_physicalOrigin is not { } physical) return new DamagePacket(ranges, null, pending);
         var scaled = new DamageRange[5];
         static double Share(double portion, double total, double changed) => total > 0 ? portion / total * changed : 0;
         for (int i = 0; i < scaled.Length; i++)
             scaled[i] = new(Share(physical[i].Min, _ranges[i].Min, ranges[i].Min), Share(physical[i].Max, _ranges[i].Max, ranges[i].Max));
-        return new DamagePacket(ranges, scaled);
+        return new DamagePacket(ranges, scaled, pending);
     }
 
     public DamagePacket Round() =>

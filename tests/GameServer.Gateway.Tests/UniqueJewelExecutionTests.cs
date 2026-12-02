@@ -475,9 +475,29 @@ public class UniqueJewelExecutionTests
         Assert.True(harnessRolls.ExtraChaos100Chance > 0);
         bool sawExtraChaos = false;
         var rng = new Random(123);
+        var harnessHit = PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Physical, 100, 100), harnessStats.GetValueOrDefault,
+            DamageStats.Conversion(harnessStats, Program.Stats, attack: false), spell: true);
         for (int i = 0; i < 64 && !sawExtraChaos; i++)
-            sawExtraChaos = harnessRolls.RollOutgoingHit(DamagePacket.Of(DamageType.Physical, 100, 100), rng)[DamageType.Chaos].Min > 0;
+            sawExtraChaos = harnessRolls.RollOutgoingHit(harnessHit, rng)[DamageType.Chaos].Min > 0;
         Assert.True(sawExtraChaos);
+        // The gained chaos goes through conversion: it takes chaos and fire modifiers (100 × (1 + 20% + 50%)), and
+        // Avatar of Fire's "Deal no Non-Fire Damage" removes it.
+        var certainGain = new Dictionary<uint, int>
+        {
+            [Stat.PctChanceToGain100PctNonChaosDamageToAddAsChaosDamage] = 100,
+            [Stat.FireDamagePlusPct] = 20,
+            [Stat.ChaosDamagePlusPct] = 50,
+        };
+        DamagePacket CertainGainHit() => HitRollModifiers.From(certainGain.GetValueOrDefault).RollOutgoingHit(
+            PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Fire, 100, 100), certainGain.GetValueOrDefault,
+                DamageStats.Conversion(certainGain, Program.Stats, attack: false), spell: true), new Random(1));
+        var gainedHit = CertainGainHit();
+        Assert.Equal(120, gainedHit[DamageType.Fire].Min);
+        Assert.Equal(170, gainedHit[DamageType.Chaos].Min);
+        certainGain[Stat.DealNoNonFireDamage] = 1;
+        var avatarHit = CertainGainHit();
+        Assert.Equal(120, avatarHit[DamageType.Fire].Min);
+        Assert.True(avatarHit[DamageType.Chaos].IsZero);
         }
         finally
         {

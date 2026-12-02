@@ -135,8 +135,8 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     {
         if (criticalDoubleDamage == 0) return RollOutgoingHit(hit, random);
         double factor = DamageFactor * RollAreaMoreFactor(random);
-        var rolled = (factor == 1 ? hit : hit.Scale(factor)).Roll(random, DamageExtraRolls);
-        return ApplyNonChaosAsExtraChaos(rolled, random);
+        hit = WithRolledChaosGain(hit, random);
+        return (factor == 1 ? hit : hit.Scale(factor)).Roll(random, DamageExtraRolls);
     }
 
     internal DamagePacket CompleteCriticalMultiplier(DamagePacket rolled, Random random, bool critical, long criticalDoubleDamage) =>
@@ -154,25 +154,23 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     public DamagePacket RollOutgoingHit(DamagePacket hit, Random random)
     {
         double factor = DamageFactor * RollDamageMultiplier(random) * RollAreaMoreFactor(random);
-        var rolled = hit.Scale(factor).Roll(random, DamageExtraRolls);
-        return ApplyNonChaosAsExtraChaos(rolled, random);
+        return WithRolledChaosGain(hit, random).Scale(factor).Roll(random, DamageExtraRolls);
     }
 
     double RollAreaMoreFactor(Random random) =>
         AreaHit && MoreAreaDamageChance > 0 && RandomRolls.Chance(MoreAreaDamageChance, 100, random) ? 1.5 : 1.0;
 
-    DamagePacket ApplyNonChaosAsExtraChaos(DamagePacket rolled, Random random)
+    // Harness the Void: each chance rolls on its own and the hit gains the sum of the rolled percentages, before the
+    // damage roll. PlayerHitDamage.Resolve put the modified chaos of a 100% gain on the packet (zero when prohibited).
+    DamagePacket WithRolledChaosGain(DamagePacket hit, Random random)
     {
-        if (ExtraChaos25Chance <= 0 && ExtraChaos50Chance <= 0 && ExtraChaos100Chance <= 0) return rolled;
+        if (ExtraChaos25Chance <= 0 && ExtraChaos50Chance <= 0 && ExtraChaos100Chance <= 0 || hit.PendingChaosGain.IsZero)
+            return hit;
         int extraPct = 0;
         if (ExtraChaos25Chance > 0 && RandomRolls.Chance(ExtraChaos25Chance, 100, random)) extraPct += 25;
         if (ExtraChaos50Chance > 0 && RandomRolls.Chance(ExtraChaos50Chance, 100, random)) extraPct += 50;
         if (ExtraChaos100Chance > 0 && RandomRolls.Chance(ExtraChaos100Chance, 100, random)) extraPct += 100;
-        if (extraPct == 0) return rolled;
-        DamageRange nonChaos = default;
-        foreach (var (type, range) in rolled.Components)
-            if (type != DamageType.Chaos) nonChaos = nonChaos.Add(range);
-        return nonChaos.IsZero ? rolled : rolled.Add(DamageType.Chaos, nonChaos.Scale(extraPct / 100.0));
+        return hit.WithPendingChaosGained(extraPct);
     }
 
     // Triple damage overrides double, so double only rolls when triple misses.
