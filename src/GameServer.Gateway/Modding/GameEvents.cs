@@ -927,8 +927,10 @@ public static class GameEvents
 
     public static void RunPlayerDamageOverTime(Player player, GameServer.Core.World.DamageType type, int amount, double now)
     {
+        if (amount <= 0) return;
+        player.RecentEvents.Record(StatConditions.TakenAnyDamage, now);
         var snapshot = PlayerDamageOverTime.Snapshot;
-        if (snapshot.IsEmpty || amount <= 0) return;
+        if (snapshot.IsEmpty) return;
         var league = Program.LeagueFor(player);
         foreach (var subscriber in snapshot)
         {

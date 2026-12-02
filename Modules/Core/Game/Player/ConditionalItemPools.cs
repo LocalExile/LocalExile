@@ -275,7 +275,7 @@ public static partial class Game
         // Hit outcomes (RecordHit/RecordCriticalOutcome), mine detonation; the curse casts come from the constructor.
         StatConditions.NonCrit, StatConditions.Crit8Seconds, StatConditions.DetonatedMine,
         StatConditions.OwnedMinionDied, StatConditions.UsedMinionSkill, StatConditions.SpentLife, StatConditions.CritWithHerald,
-        StatConditions.SummonedTotem, StatConditions.TakenDamage, StatConditions.TakenSpellDamage,
+        StatConditions.SummonedTotem, StatConditions.TakenDamage, StatConditions.TakenAnyDamage, StatConditions.TakenSpellDamage,
         StatConditions.CastSpell, StatConditions.Attacked, StatConditions.Impaled,
         StatConditions.InflictedExposure, StatConditions.StunnedEnemy, StatConditions.CastMarkSpell,
         StatConditions.HitWithClaw, StatConditions.HitWithMainHandWeapon, StatConditions.HitWithOffHandWeapon,
