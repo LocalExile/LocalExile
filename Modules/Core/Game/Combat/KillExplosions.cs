@@ -90,7 +90,7 @@ public static partial class Game
         {
             BannerPhysicalChance = bannerChance,
             FungalChaosChance = fungalChance,
-            BleedingAtDeath = victim.Bleeds.DiedBurning || victim.Bleeds.IgnitedAt(now),
+            BleedingAtDeath = victim.Bleeds.DiedBurning || (victim.BleedingAtDeath ?? victim.Bleeds.IgnitedAt(now)),
         };
     }
 
