@@ -1350,6 +1350,7 @@ public static partial class Game
                 if (impaleResult.Applied && ownHit) Player.RecentEvents.Record("impaled", at);
             }
             uint lifeBefore = target.Life;
+            uint shieldBefore = canGainResonance && !immune ? MonsterEnergyShieldOf(target).Current : 0;
             var hit = ApplyMonsterHitCoreLocked(Player, target, damage, rampageSource: null, playerStats: player,
                 allyAt: shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage ? null : ((int)contact.Projectile.Use.Origin.X, (int)contact.Projectile.Use.Origin.Y),
                 cull: Cull.Of(player, shot.SkillStats, critical, shot.Spell).WithWeapon(weaponLocal),
@@ -1363,7 +1364,7 @@ public static partial class Game
                 LeechPhysicalAttackFromTotemHitLocked(Player, target, !shot.Spell, mitigated, directDamage, at, player);
             }
             if (!immune) steel?.Targets.Add(contact.Target);
-            if (canGainResonance && !immune && hit.Value.Life < lifeBefore)
+            if (canGainResonance && !immune && (hit.Value.Life < lifeBefore || MonsterEnergyShieldOf(target).Current < shieldBefore))
                 RecordResonanceHitLocked(Player, target, shot.SkillStats, rolled, at);
             if (!immune && hit.Value.Life > 0 && shot.SomaticApplications is not null)
                 ApplySomaticShell(contact, target, shot, player);

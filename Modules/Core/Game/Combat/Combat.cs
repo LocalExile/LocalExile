@@ -5787,6 +5787,7 @@ public static partial class Game
                     var rampageSource = RampageOnMeleeHitLocked(player, m, ownerContact && isMeleeSkill, rampagePlayer);
                     bool pyreTarget = pyreSupport && m.Ignites.IgnitedAt(at);
                     uint lifeBefore = m.Life;
+                    uint shieldBefore = ownerContact ? MonsterEnergyShieldOf(m).Current : 0;
                     var cull = critical ? cullCritical : cullNormal;
                     if (shatterFrozen && !isSplashVictim) cull = cull with { ShatterFrozen = true };
                     if (cleaveAttack && VaalCleaveExecutionerCullingActive(player, at) && !cull.CannotKill)
@@ -5806,7 +5807,7 @@ public static partial class Game
                             AddElementalHitNearby(player, m.Walk.Position(at), at, splashRadius, elementalHitSplash,
                                 targets, elementalHitStruck, splashMore, once);
                         }
-                        if (ownerContact && applied.Value.Life < lifeBefore)
+                        if (ownerContact && (applied.Value.Life < lifeBefore || MonsterEnergyShieldOf(m).Current < shieldBefore))
                             RecordResonanceHitLocked(player, m, skillStats, rolled, at);
                         if (ownerContact) CrueltyOnHitLocked(player, skillId, damage, lifeBefore, m.MaxLife, skillStats, at);
                         if (!spell)
