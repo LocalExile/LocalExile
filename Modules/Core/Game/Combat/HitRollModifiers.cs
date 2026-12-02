@@ -17,7 +17,9 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     int DoubleStrikeDoubleDamageVsBleedingChance { get; init; }
 
     public static HitRollModifiers From(Func<uint, int> get) => new(
-        get(Stat.BaseExtraDamageRolls), get(Stat.BaseEnemyExtraDamageRolls),
+        get(Stat.BaseExtraDamageRolls), ActorScale.Saturate((long)get(Stat.BaseEnemyExtraDamageRolls)
+            + (get(Stat.CursedByVulnerability) != 0 || get(Stat.YouAreCursedWithVulnerability) != 0
+                ? get(Stat.EnemyExtraDamageRollsWhileAffectedByVulnerability) : 0)),
         get(Stat.BaseChanceToDealTripleDamagePct), get(Stat.MarauderHiddenAscendancyDamagePlusPctFinal),
         get(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance),
         get(Stat.EnemyHitsPctChanceToTreatElementalResistancesAs90Pct),
