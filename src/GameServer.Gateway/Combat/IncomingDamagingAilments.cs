@@ -38,6 +38,9 @@ public sealed class IncomingDamagingAilments
         poisons.Where(p => Active(p.From, p.Until, now)).Select(p => p.Until)
             .DefaultIfEmpty(double.NegativeInfinity).Max();
     public bool Idle => bleeds.Count == 0 && poisons.Count == 0;
+    public double OldestUnsettledTime => Idle ? double.PositiveInfinity : Math.Max(last, Math.Min(
+        bleeds.Select(bleed => bleed.From).DefaultIfEmpty(double.PositiveInfinity).Min(),
+        poisons.Select(poison => poison.From).DefaultIfEmpty(double.PositiveInfinity).Min()));
 
     /// <summary>A bleed or poison was added or removed (the stats and presentation that show them follow).</summary>
     public Action? Changed;
@@ -206,7 +209,18 @@ public sealed class IncomingDamagingAilments
         Func<double, double, double> movingSeconds, ref double nonChaosBypassCarry, ref double chaosBypassCarry,
         DamageTakenWindow physicalDamageTime, double dotTakenFactor,
         Func<int, double, int>? damageChaos, bool inCausticCloud, Action<int, double>? observeBleed,
-        Func<uint, double, double>? sourceFactor)
+        Func<uint, double, double>? sourceFactor) =>
+        Advance(from, until, pools, shield, get, bleedResistance, bleedMaxResistance, poisonResistance, poisonMaxResistance,
+            immune, physicalImmune, chaosImmune, movingSeconds, ref nonChaosBypassCarry, ref chaosBypassCarry,
+            physicalDamageTime, dotTakenFactor, damageChaos, inCausticCloud, observeBleed, sourceFactor, null);
+
+    public int Advance(double from, double until, CharacterStats.Pools pools, EnergyShield shield,
+        Func<uint, int> get, int bleedResistance, int bleedMaxResistance, int poisonResistance,
+        int poisonMaxResistance, bool immune, bool physicalImmune, bool chaosImmune,
+        Func<double, double, double> movingSeconds, ref double nonChaosBypassCarry, ref double chaosBypassCarry,
+        DamageTakenWindow physicalDamageTime, double dotTakenFactor,
+        Func<int, double, int>? damageChaos, bool inCausticCloud, Action<int, double>? observeBleed,
+        Func<uint, double, double>? sourceFactor, Func<uint, double, double, IEnumerable<double>>? sourceBoundaries)
     {
         LastBleedTaken = 0;
         Reconcile(get);
@@ -236,6 +250,9 @@ public sealed class IncomingDamagingAilments
                 if (p.From > from && p.From < until) cuts.Add(p.From);
                 if (p.Until > from && p.Until < until) cuts.Add(p.Until);
             }
+            if (sourceBoundaries is not null)
+                foreach (uint source in bleeds.Select(b => b.Source).Concat(poisons.Select(p => p.Source)).OfType<uint>().Distinct())
+                    cuts.AddRange(sourceBoundaries(source, from, until).Where(at => at > from && at < until));
             cuts.Sort();
             for (int i = 0; i + 1 < cuts.Count; i++)
             {

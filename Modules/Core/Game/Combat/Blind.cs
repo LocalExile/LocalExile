@@ -271,7 +271,15 @@ public static partial class Game
         bool hasRampageBlind = player.StandingRampageWorld is { Blinds.Count: > 0 };
         // Each Blind's end shows again (a nearby presentation, PresentIn).
         double next = state.PlayerBlind.NextEnd ?? double.PositiveInfinity;
-        foreach (var (_, target) in state.Targets) next = Math.Min(next, target.Blind.NextEnd ?? double.PositiveInfinity);
+        double incomingThrough = now;
+        if (state.Targets.Count > 0)
+            foreach (var recipient in AreaPlayers(player))
+                incomingThrough = Math.Min(incomingThrough, recipient.IncomingAilments.OldestUnsettledTime);
+        foreach (var (_, target) in state.Targets)
+        {
+            target.Blind.ForgetHistory(incomingThrough);
+            next = Math.Min(next, target.Blind.NextEnd ?? double.PositiveInfinity);
+        }
         if (hasRampageBlind)
             foreach (var (until, _) in player.StandingRampageWorld!.Blinds.Values)
                 if (until > now) next = Math.Min(next, until);
@@ -343,6 +351,36 @@ public static partial class Game
         player.Area.Monsters.TryGetValue(monster, out var target)
         && MonsterBlindValue(player, monster, target, at,
             HasAreaBlind(player, monster) ? BlindEffectLess(StatSourceValues(player)) : 0).Less > 0;
+
+    static IEnumerable<TimedBlind> TimedBlindsFromArea(Player viewer, SpawnedMonster source)
+    {
+        foreach (var owner in AreaPlayers(viewer))
+            if (ReferenceEquals(owner.Area, viewer.Area) && owner.ResourceEffectsState is ResourceEffectsState state
+                && ResourceEffectsCurrent(owner, state) && state.Targets.TryGetValue(source.ObjectId, out var entry)
+                && ReferenceEquals(entry.Target, source)) yield return entry.Blind;
+    }
+
+    static bool BlindedAtDamageTime(Player viewer, SpawnedMonster source, double at) =>
+        source.Mods.Effects[Stat.CannotBeBlinded] == 0
+        && (BlindSourceDeathTime(source) is not double death || at < death)
+        && (source.RampageBlindFrom <= at && at < source.RampageBlindUntil
+            || TimedBlindsFromArea(viewer, source).Any(blind => blind.ActiveAt(at))
+            || !source.Dead && (SandstormBlindLess(source) > 0 || AreaPlayers(viewer).Any(owner =>
+                ReferenceEquals(owner.Area, viewer.Area) && !owner.Closed && !owner.LeavingArea && owner.PlayerLife > 0
+                && HasAreaBlind(owner, source.ObjectId) && BlindEffectLess(StatSourceValues(owner)) > 0)));
+
+    static double? BlindSourceDeathTime(SpawnedMonster source) =>
+        source.Dead || source.Life == 0 ? source.LastLifeEndedAt : null;
+
+    static IEnumerable<double> BlindDamageBoundaries(Player viewer, uint sourceId, double from, double until)
+    {
+        if (!viewer.Area.Monsters.TryGetValue(sourceId, out var source)) yield break;
+        if (BlindSourceDeathTime(source) is double death && from < death && death < until) yield return death;
+        if (from < source.RampageBlindFrom && source.RampageBlindFrom < until) yield return source.RampageBlindFrom;
+        if (from < source.RampageBlindUntil && source.RampageBlindUntil < until) yield return source.RampageBlindUntil;
+        foreach (var blind in TimedBlindsFromArea(viewer, source))
+            foreach (double boundary in blind.Boundaries(from, until)) yield return boundary;
+    }
 
     static int BlindedEnemyModifier(Player viewer, SpawnedMonster target, double now, uint stat, bool reduction)
     {

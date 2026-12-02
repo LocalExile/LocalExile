@@ -299,10 +299,12 @@ public static partial class Game
             int fromBlinded = Get(FromBlindedDamageTakenStat);
             int focalPoint = Get(Stat.DamageTakenPlusPctFinalFromEnemiesNearMarkedEnemy);
             Func<uint, double, double>? sourceFactor = fromBlinded == 0 && focalPoint == 0 ? null : SourceFactor;
+            Func<uint, double, double, IEnumerable<double>>? blindBoundaries = fromBlinded == 0 ? null
+                : (source, start, end) => BlindDamageBoundaries(player, source, start, end);
             double SourceFactor(uint source, double at)
             {
                 if (!player.Area.Monsters.TryGetValue(source, out var attacker)) return 1;
-                double blindFactor = fromBlinded != 0 && Blinded(player, source, at) ? DamageFactor(fromBlinded) : 1;
+                double blindFactor = fromBlinded != 0 && BlindedAtDamageTime(player, attacker, at) ? DamageFactor(fromBlinded) : 1;
                 return focalPoint == 0 ? blindFactor : blindFactor * FocalPointTakenFactor(player, attacker, at, Get);
             }
             var physical = DamageType.Physical;
@@ -377,7 +379,7 @@ public static partial class Game
                 bleedImmune, poisonImmune, bleedMovingSeconds,
                 ref player.NonChaosDotBypassCarry, ref player.ChaosDotBypassCarry, GuardDamageOverTime(player, physical),
                 letheFactor * PlayerLifeFlaskOverTimeTakenFactor(player, Get), routePoison, player.InCausticCloud,
-                observeBleed, sourceFactor));
+                observeBleed, sourceFactor, blindBoundaries));
         }
         bool decayImmune = immunities.Contains(DamageType.Chaos);
         double decayFactor = letheFactor;
