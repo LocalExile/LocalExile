@@ -1630,6 +1630,7 @@ public static partial class Game
             if (beginAction) player.Walk.Order(from.X, from.Y, acceptedAt);
             player.Walk.Teleport(to.X, to.Y, acceptedAt);
             PhaseRunOnSkillUse(player, skillId);
+            WitheringStepOnSkillUse(player, skillId);
             RecordAcceptedGemUseAt(player, effect, to, acceptedAt, manualSkill: skillId);
             if (player.ProjectileRuntime is { Active: true } stormRuntime) stormRuntime.StormOrbOnLightningUse(effect, acceptedAt);
             if (CastingSpell(player, effect) && !SkillsFor(player).IsInstant(effect))
@@ -1926,19 +1927,31 @@ public static partial class Game
         if (gem.Name is not null && BannerAuraRow(SkillsFor(player).EffectId(gem.Effect)) != 0)
         {
             var (accepted, activated) = await ToggleBanner(player, skillId, Current);
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
+            if (accepted)
+            {
+                if (activated) { PhaseRunOnSkillUse(player, skillId); WitheringStepOnSkillUse(player, skillId); }
+                RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
+            }
             return accepted;
         }
         if (gem.Name is not null && CooldownTriggerController(SkillsFor(player).EffectId(gem.Effect)) != 0)
         {
             var (accepted, activated) = await ToggleCooldownTrigger(player, skillId, Current);
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
+            if (accepted)
+            {
+                if (activated) { PhaseRunOnSkillUse(player, skillId); WitheringStepOnSkillUse(player, skillId); }
+                RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
+            }
             return accepted;
         }
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == ApproachingFlamesEffect)
         {
             var (accepted, activated) = await ToggleApproachingFlames(player, skillId, Current);
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
+            if (accepted)
+            {
+                if (activated) { PhaseRunOnSkillUse(player, skillId); WitheringStepOnSkillUse(player, skillId); }
+                RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
+            }
             return accepted;
         }
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == UnhingeEffect)
@@ -1946,7 +1959,11 @@ public static partial class Game
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == MadnessEffect)
         {
             var (accepted, activated) = await ToggleMadnessWithActivation(player, skillId, gem.Effect, Current, cooldownUse);
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
+            if (accepted)
+            {
+                if (activated) { PhaseRunOnSkillUse(player, skillId); WitheringStepOnSkillUse(player, skillId); }
+                RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
+            }
             return accepted;
         }
         // An attack gem swings with the weapon's attack time, like the default attack (see Attack): while the button is held
@@ -2047,8 +2064,14 @@ public static partial class Game
                 activated = effectId == "TemporalRift" || !player.Auras.ContainsKey(skillId);
                 accepted = await ToggleAura(player, skillId, gem.Effect, gem.Name, reservation,
                     SupportedSkill(player, skillId).Level, SupportedSkill(player, skillId).Quality);
+                if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
+                return accepted;
             }
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
+            if (accepted)
+            {
+                if (activated) { PhaseRunOnSkillUse(player, skillId); WitheringStepOnSkillUse(player, skillId); }
+                RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
+            }
             return accepted;
         }
         (int X, int Y) dashFrom = default, dashTo = default;
@@ -2251,8 +2274,8 @@ public static partial class Game
                 using (ProjectileMutation(player, advance: false))
                     TryTriggerTawhoasChosenLocked(player, skillId, from, to, targetId, ProjectileWorldTime(player));
             PhaseRunOnSkillUse(player, skillId);
+            WitheringStepOnSkillUse(player, skillId);
         }
-        if (gem.Name is not null) WitheringStepOnSkillUse(player, skillId);
         var distiller = !locationInstant && gem.Name is not null
             ? await ConsumeMasterDistillerAsync(player,
                 channelled: SkillsFor(player).IsChannelled(gem.Effect) && !IsTotemSkill(player, skillId),
@@ -2750,6 +2773,7 @@ public static partial class Game
                         });
                     }
                     PhaseRunOnSkillUse(player, skillId);
+                    WitheringStepOnSkillUse(player, skillId);
                     accepted = true;
                     RecordAcceptedGemUseAt(player, gem.Effect, to, acceptedAt, manualSkill: skillId);
                     return PlayerInstantAction(player, skillId, rawAim, monsterTarget ? targetObjectId : null);
@@ -2960,6 +2984,9 @@ public static partial class Game
             if (eternal) SuspendManaReservedAurasLocked(player);
             started = aura;
             ClampReservedResources(player);
+        }
+        if (started is not null)
+        {
             PhaseRunOnSkillUse(player, skillId);
             WitheringStepOnSkillUse(player, skillId);
         }
@@ -3716,6 +3743,15 @@ public static partial class Game
                     player.PaidChannel = null;
                 if (ChannelHitSupports.TryGetValue(player, out var support) && support.Generation == generation)
                     ChannelHitSupports.Remove(player);
+                if (OwnsChannel() && IsMovingChannel(player, gem.Effect))
+                {
+                    double endedAt = AreaTime(player);
+                    var (x, y) = player.Walk.Position(endedAt);
+                    player.Walk.Order(x, y, endedAt);
+                    SetChannelSkill(player, 0, endedAt);
+                    player.ChannelGeneration++;
+                    MarkPlayerStats(player, PlayerStatStep.Sources);
+                }
                 if (SkillsFor(player).EffectId(gem.Effect) == WitherEffect
                     && WitherChannels.TryGetValue(player, out var wither) && wither.Generation == generation)
                     WitherChannels.Remove(player);

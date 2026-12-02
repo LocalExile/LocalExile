@@ -319,6 +319,8 @@ public sealed class CombatCacheTests
                 Assert.Equal(1, Game.PlayerStat(player, 973u));
                 Assert.Equal(blindedAcc, Game.PlayerAccuracy(player));
                 Assert.Equal(blindedEva, Game.PlayerEvasion(player));
+                Assert.True(Game.ResourceEffectsOf(player).PlayerBlind.Inflict(Game.ResourceEffectsTime(player), 10, 0, false));
+                Assert.Equal((20, double.PositiveInfinity), Game.PlayerBlindInfo(player));
 
                 // UnaffectedByBlind keeps the Blind flag active while removing accuracy/evasion penalties.
                 unaffectedByBlind = 1;
@@ -333,6 +335,7 @@ public sealed class CombatCacheTests
                 Assert.Equal(0, Game.PlayerStat(player, 15024u));
                 Assert.Equal(baseAcc, Game.PlayerAccuracy(player));
                 Assert.Equal(baseEva, Game.PlayerEvasion(player));
+                Assert.Equal((0, double.PositiveInfinity), Game.PlayerBlindInfo(player));
 
                 // YouAreBlind self-blinds and respects CannotBeBlinded both in-frame and off-frame.
                 unaffectedByBlind = 0;
@@ -360,6 +363,7 @@ public sealed class CombatCacheTests
                 Assert.Equal(baseAcc, Game.PlayerStat(player, Stat.AccuracyRating));
                 Assert.Equal(baseEva, Game.PlayerStat(player, Stat.EvasionRating));
                 Assert.Equal(0, Game.PlayerStat(player, 973u));
+                Assert.Equal((0, 0d), Game.PlayerBlindInfo(player));
             }
             finally
             {

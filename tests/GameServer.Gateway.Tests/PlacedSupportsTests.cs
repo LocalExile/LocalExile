@@ -146,6 +146,7 @@ public sealed class PlacedSupportsTests(ITestOutputHelper output)
             Assert.True(Game.CanDetonateMines(player));
             Game.DetonateMinesLocked(player, clock.At);
             Assert.Equal(double.PositiveInfinity, near.DetonateAt);
+            await Game.PlayerMinionsTick(player, clock.At);
             Assert.Equal(2, player.Placed.Chain);
             clock.At += .75;
             await Game.PlayerMinionsTick(player, clock.At);

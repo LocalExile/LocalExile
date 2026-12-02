@@ -22,6 +22,8 @@ public sealed class IncomingDamagingAilments
     // ignite start in PlayerElementalAilments). NegativeInfinity while none has landed.
     double latestStart = double.NegativeInfinity;
     public double LatestStart => latestStart;
+    /// <summary>The mitigated bleed amount passed to the non-chaos resource route in the last Advance. A chaos-converted bleed joins poison.</summary>
+    public int LastBleedTaken { get; private set; }
     long bleedRevision, poisonRevision;
 
     public bool Bleeding(double now) => bleeds.Any(b => Active(b.From, b.Until, now));
@@ -183,8 +185,19 @@ public sealed class IncomingDamagingAilments
         int poisonMaxResistance, bool immune, bool physicalImmune, bool chaosImmune,
         Func<double, double, double> movingSeconds, ref double nonChaosBypassCarry, ref double chaosBypassCarry,
         DamageTakenWindow physicalDamageTime, double dotTakenFactor = 1,
-        Func<int, double, int>? damageChaos = null, bool inCausticCloud = false)
+        Func<int, double, int>? damageChaos = null, bool inCausticCloud = false) =>
+        Advance(from, until, pools, shield, get, bleedResistance, bleedMaxResistance, poisonResistance, poisonMaxResistance,
+            immune, physicalImmune, chaosImmune, movingSeconds, ref nonChaosBypassCarry, ref chaosBypassCarry,
+            physicalDamageTime, dotTakenFactor, damageChaos, inCausticCloud, null);
+
+    public int Advance(double from, double until, CharacterStats.Pools pools, EnergyShield shield,
+        Func<uint, int> get, int bleedResistance, int bleedMaxResistance, int poisonResistance,
+        int poisonMaxResistance, bool immune, bool physicalImmune, bool chaosImmune,
+        Func<double, double, double> movingSeconds, ref double nonChaosBypassCarry, ref double chaosBypassCarry,
+        DamageTakenWindow physicalDamageTime, double dotTakenFactor,
+        Func<int, double, int>? damageChaos, bool inCausticCloud, Action<int, double>? observeBleed)
     {
+        LastBleedTaken = 0;
         Reconcile(get);
         from = Math.Max(from, last);
         Prune(from);
@@ -296,8 +309,10 @@ public sealed class IncomingDamagingAilments
             poisonRaw = (int)Math.Min(int.MaxValue, (long)poisonRaw + bleedRaw);
             bleedRaw = 0;
         }
+        LastBleedTaken = Math.Max(0, bleedRaw);
         if (bleedRaw > 0)
         {
+            observeBleed?.Invoke(bleedRaw, until);
             int bleedBypass = ActorScale.Saturate((long)get(IncomingResourceDefences.BypassStat)
                 + get(Stat.PctPhysicalDamageBypassesEnergyShield));
             life += IncomingResourceDefences.DamageOverTime(shield, bleedRaw,

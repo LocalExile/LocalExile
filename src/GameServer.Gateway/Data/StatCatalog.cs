@@ -55,6 +55,9 @@ public sealed class StatCatalog
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, uint> _serverIds = new(StringComparer.Ordinal);
     readonly List<string> _serverNames = [];
 
+    /// <summary>A server-only stat that has already been registered.</summary>
+    public uint? RegisteredServerId(string name) => _serverIds.TryGetValue(name, out uint id) ? id : null;
+
     /// <summary>The id of any stat name: the client's key, or one of the server's own (<see cref="FirstServerId"/>) for a
     /// name the client does not have. Resolve it once, not per use.</summary>
     public uint Id(string name) => Key(name) ?? _serverIds.GetOrAdd(name, n =>

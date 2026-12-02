@@ -207,13 +207,22 @@ public static class AuraCatalog
         if (table.Count > 0) Console.WriteLine($"[rules] {table.Count} aura(s) with an effect stat of their own from the fx tables");
     }
 
-    /// <summary>The character stat that exempts a supported aura family from Mana reservation. The shipped rows use the
-    /// lower snake-case effect family (for example EnvyNoReservationUnique__1 carries envy_reserves_no_mana).</summary>
+    /// <summary>The reservation exemption input by effect name. Preserve the derived key for mod-defined families.</summary>
     public static uint NoManaReservationStat(string effectId)
     {
-        if (Family(effectId) == "AspectOfTheCrab") return Stat.Of("crab_aspect_reserves_no_mana");
-        if (Family(effectId) == "ArcticArmour") return Stat.ArcticArmourNoReservation;
-        string family = Family(effectId);
+        if (Program.Skills is { } skills && skills.ReservationExemptionInput(skills.EffectRow(effectId)) is uint input)
+            return input;
+        return Stat.Of(LegacyReservationName(effectId));
+    }
+
+    /// <summary>Mods can register a server-only Mana exemption under the historical family name.</summary>
+    public static uint? RegisteredManaExemption(string effectId) => Program.Stats?.RegisteredServerId(LegacyReservationName(effectId));
+
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> legacyReservationNames = new();
+
+    static string LegacyReservationName(string effectId) => legacyReservationNames.GetOrAdd(Family(effectId), static family =>
+    {
+        if (family == "AspectOfTheCrab") return "crab_aspect_reserves_no_mana";
         var stat = new System.Text.StringBuilder(family.Length + 16);
         for (int i = 0; i < family.Length; i++)
         {
@@ -221,8 +230,8 @@ public static class AuraCatalog
             if (i > 0 && char.IsUpper(c)) stat.Append('_');
             stat.Append(char.ToLowerInvariant(c));
         }
-        return Stat.Of(stat.Append("_reserves_no_mana").ToString());
-    }
+        return stat.Append("_reserves_no_mana").ToString();
+    });
 
     /// <summary>Pride's "more Physical Damage taken" at its minimum and maximum, scaled by aura effect.</summary>
     public static (int Min, int Max) PridePhysicalDamageTaken(Aura aura, int auraEffectPct, SkillCatalog skills,

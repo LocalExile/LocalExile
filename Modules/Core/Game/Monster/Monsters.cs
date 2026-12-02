@@ -3603,7 +3603,7 @@ public static partial class Game
         bool hadEnergyShield = player.EnergyShield.Current > 0;
         long lifeBefore = player.PlayerLife;
         int lifeDamage = DamagePlayerHitFrom(player, physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage), chaosDamage,
-            now, stats, ailmentTaken, attacker: id, enemyHit: m.Hostile);
+            now, stats, ailmentTaken, attacker: id, enemyHit: m.Hostile, reportHit: GameEvents.MonsterHitTaken.Any, out var report);
         player.PlayerLife = (uint)Math.Max(0, lifeBefore - lifeDamage);
         if (lifeDamage > 0 && player.PlayerLife > 0)
             RecordDefyPainAfterHitLocked(player, now, stats);
@@ -3664,6 +3664,8 @@ public static partial class Game
             fireDamage: Math.Clamp(fireDamage, 0, Math.Max(0, damage)));
         BarkskinOnEnemyHitLocked(player, attackHit, spellHit, now, stats);
         GameEvents.RunMonsterHitPlayer(player, id, m, now);
+        if (report.Taken is { } hitTaken)
+            GameEvents.RunMonsterHitTaken(new(player, id, m, shifted, hitTaken, report.Damage, blocked, now));
         // "Recover # Life when you Suppress Spell Damage" (Elevore).
         // A live effect rule (when_hit, suppressed) recovers it instead; this runs with the rules off.
         if (suppressed && !EffectRules.LiveFor(player, Stat.RecoverXLifeOnSuppressingSpell)
