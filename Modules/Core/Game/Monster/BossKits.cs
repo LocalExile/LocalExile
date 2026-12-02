@@ -343,11 +343,11 @@ public static class BossKits
 
     /// <summary>The life a kit monster just lost to a hit (the hit funnel, Game.ApplyMonsterHitLocked): it counts toward
     /// each of its triggers on damage taken. In the area's frame.</summary>
-    public static void TakeDamage(SpawnedMonster monster, long lost)
+    public static void TakeDamage(SpawnedMonster monster, long lost, bool dot = false)
     {
         if (lost <= 0) return;
         foreach (var entry in monster.Kit)
-            if (entry.TriggerThreshold > 0)
+            if (entry.TriggerThreshold > 0 && (!dot || entry.TriggerTracksDot))
                 monster.KitDamageTaken[entry.Effect] = monster.KitDamageTaken.GetValueOrDefault(entry.Effect) + lost;
     }
 

@@ -40,6 +40,8 @@ public static class MonsterKits
 
     static readonly RuleTable<SkillCatalog, ConcurrentDictionary<(int VarietyRow, byte Level, int FilterVersion, int ComboVersion), CachedKit>> Cache = new();
 
+    const int EyeSpawnerFleshCall = 3070;
+
     static readonly string[] ExcludedOrdinaryTokens =
     [
         "Spectre", "WhileSpectred", "EmptyAction", "Wait", "Taunt", "ChangeToStance",
@@ -62,7 +64,7 @@ public static class MonsterKits
             || catalog.IsAura(effect) && !MonsterSkills.TemporaryExileAura(effect)
             || BossKits.IsUnsafeGenericTarget(effect) && MonsterSkills.AllyThornsRow(effect) == 0 || BossKits.IsMissingContactAnimationPool(catalog, variety, effect))
             return true;
-        if (catalog.HasType(effect, "Triggered") || catalog.HasType(effect, "RemoteMined"))
+        if ((effect != EyeSpawnerFleshCall && catalog.HasType(effect, "Triggered")) || catalog.HasType(effect, "RemoteMined"))
             return true;
         // Skip skills flagged skill_unusable (they are script/death-only), combo parents included.
         if (catalog.EffectStats(effect, 1).Any(s => s.Item1 == Stat.SkillUnusable && s.Item2 != 0))
@@ -379,7 +381,17 @@ public static class MonsterKits
             else if (shaped.Spell && shaped.Ranged && shaped.Summon is null && shaped.Range > 45)
                 shaped = shaped with { Range = Math.Min(shaped.Range, shaped.Projectile is not null ? 45 : 32) };
 
-            if (shaped.IsDischarge)
+            if (effect == EyeSpawnerFleshCall)
+            {
+                int threshold = BossKits.DamageTakenThreshold(catalog, effect, lvl);
+                if (threshold > 0)
+                    primaries.Add((5, new MonsterKitSkill(effect, shaped, cd)
+                    {
+                        TriggerThreshold = threshold,
+                        TriggerTracksDot = GolemData.Skill(catalog, effect, level).Stats.GetValueOrDefault(Stat.CastOnDamageTakenAlsoTracksDot) != 0,
+                    }));
+            }
+            else if (shaped.IsDischarge)
             {
                 cd = Math.Max(cd, 4.0);
                 primaries.Add((2, new MonsterKitSkill(effect, shaped, cd)));
