@@ -287,9 +287,11 @@ public static partial class MapStrongboxes
             var stats = CharacterPlayerStats(player);
             double now = AreaTime(player);
             var defences = PlayerElementalDefencesAt(player, now, stats.GetValueOrDefault);
-            ApplyPlayerAilmentsLocked(player, now, a => a.Inflict(kind, magnitude, seconds, now, defences, player.IncomingHitRandom));
+            double duration = kind == PlayerElementalAilments.Kind.Ignite
+                ? seconds * LetheShadeAilmentDuration(stats.GetValueOrDefault) : seconds;
+            ApplyPlayerAilmentsLocked(player, now, a => a.Inflict(kind, magnitude, duration, now, defences, player.IncomingHitRandom));
             double after = player.ElementalAilments.Magnitude(kind, now);
-            Console.WriteLine($"[map-content] strongbox daemon {kind} {magnitude:0.#} for {seconds:0.#} s on {CharacterName(player)}: " +
+            Console.WriteLine($"[map-content] strongbox daemon {kind} {magnitude:0.#} for {duration:0.#} s on {CharacterName(player)}: " +
                 (after > 0 ? $"active ({after:0.#})" : "avoided or immune"));
         }
     }
