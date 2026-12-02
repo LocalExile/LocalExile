@@ -776,9 +776,11 @@ public static class BossKits
             var causticVolley = mortar with { SpreadRadians = Math.PI / 6 };
             var groundAction = new ActionClasses.ActionClass("MortarWithGroundEffects")
                 { Ground = new("CausticCloud", Stat.GroundCausticArtVariation, ActionClasses.GroundAt.ProjectileEnd) };
+            int GroundStat(uint key) => key == Stat.BaseChaosDamageTakenPerMinute
+                ? Get(Stat.BaseProjectileGroundCausticCloudDamagePerMinute) : Get(key);
             return attack with { Ranged = true, Projectile = causticVolley,
                 ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, causticVolley),
-                Ground = SkillGround(groundAction, groundAction.Ground, ActionClasses.GroundAt.ProjectileEnd, Get, names, null, spell: true) };
+                Ground = SkillGround(groundAction, groundAction.Ground, ActionClasses.GroundAt.ProjectileEnd, GroundStat, names, null, spell: true) };
         }
         if (SkillCatalog.ActionTypeId(effect) == "QuakeSlam"
             && Get(Stat.BaseSkillEffectDuration) is > 0 and var quakeMs
