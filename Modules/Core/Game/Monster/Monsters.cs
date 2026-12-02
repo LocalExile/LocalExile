@@ -3385,6 +3385,7 @@ public static partial class Game
             * SigilEnemyDamageFactor(player, m, now)
             * PlaguebringerEnemyDamageFactorLocked(player, m, now)
             * CompanionTauntedHitAgainstOtherFactor(player, m, now)
+            * BringTheBattleFactor(player, m, player.Id, now)
             * EnemyAuraHitDamageFactorLocked(player, m, here, now);
         if (lessened < 1) (rolled, baseHit) = (rolled.Scale(lessened), baseHit.Scale(lessened));
         double eleAuraFactor = EnemyAuraElementalDamageFactorLocked(player, m, here, now);
@@ -3635,7 +3636,7 @@ public static partial class Game
         AilmentsWhenHitLocked(player, m, StatOf, blocked, now, AreaRng(player));
         if (StatOf(Stat.BlindEnemiesWhenHitPctChance) is > 0 and var blindAttackerChance)
             InflictMonsterBlind(player, id, m, now, (blindAttackerChance, StatOf(Stat.BlindEffectPlusPct), BlindSeconds(StatOf)),
-                AreaRng(player));
+                AreaRng(player), ownerStats: stats);
         ReservationWhenHitLocked(player, id, m, blocked, now);
         OnPlayerHitAscendancyLocked(player, now, stats);
         if (player.PlayerLife > 0)

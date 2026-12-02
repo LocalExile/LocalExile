@@ -192,18 +192,21 @@ public static partial class Game
         var at = player.Walk.Position(now);
         var input = (100, sources.GetValueOrDefault(Stat.BlindEffectPlusPct), BlindSeconds(sources.GetValueOrDefault));
         foreach (var (id, enemy) in player.Area.MonstersNear(at, radius))
-            if (Dist(enemy.Walk.Position(now), at) <= radius) InflictMonsterBlind(player, id, enemy, now, input);
+            if (Dist(enemy.Walk.Position(now), at) <= radius)
+                InflictMonsterBlind(player, id, enemy, now, input, ownerStats: sources);
     }
     public static bool InflictMonsterBlind(Player player, uint id, SpawnedMonster target, double at,
-        (int Chance, int Effect, double Seconds) input, Random? random = null)
-        => InflictMonsterBlind(player, id, target, at, input.Chance, input.Effect, input.Seconds, random);
+        (int Chance, int Effect, double Seconds) input, Random? random = null,
+        IReadOnlyDictionary<uint, int>? ownerStats = null)
+        => InflictMonsterBlind(player, id, target, at, input.Chance, input.Effect, input.Seconds, random, ownerStats);
     public static bool InflictMonsterBlind(Player player, uint id, SpawnedMonster target, double at,
-        BlindHitInput input, bool spell, bool critical, Random? random = null)
+        BlindHitInput input, bool spell, bool critical, Random? random = null,
+        IReadOnlyDictionary<uint, int>? ownerStats = null)
         => InflictMonsterBlind(player, id, target, at, input.Chance(spell, critical,
                 (input.GlobalVsBleedingChance > 0 || !spell && input.AttackVsBleedingChance > 0) && target.Bleeds.IgnitedAt(at)),
-            input.Effect, input.Seconds, random);
+            input.Effect, input.Seconds, random, ownerStats);
     static bool InflictMonsterBlind(Player player, uint id, SpawnedMonster target, double at, int chance,
-        int effect, double seconds, Random? random)
+        int effect, double seconds, Random? random, IReadOnlyDictionary<uint, int>? ownerStats)
     {
         if (!target.Hostile || target.Dead || target.Life == 0
             || !player.Area.Monsters.TryGetValue(id, out var registered) || !ReferenceEquals(registered, target)) return false;
@@ -213,6 +216,8 @@ public static partial class Game
         if (!(ResourceEffectsCurrent(player, state) && state.TargetBlind(id, target)
             .Inflict(at, seconds, effect, target.Mods.Effects[Stat.CannotBeBlinded] != 0))) return false;
         target.PresentationChanged?.Invoke();
+        if (ownerStats is not null && ownerStats.GetValueOrDefault(Stat.BlindReflectedToSelf) != 0)
+            InflictPlayerBlind(player, seconds, effect, ownerStats);
         return true;
     }
     public static byte[]? BlindPresentation(Player player, IReadOnlyDictionary<uint, int>? snapshot = null)
