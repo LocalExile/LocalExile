@@ -2930,8 +2930,24 @@ public static partial class Game
             modifiers = modifiers with { Effects = modifiers.Effects.Plus(Stat.MaximumLifePlusPct, life) };
         }
         int created = 0;
+        double angle = summon.PlacementRadiusPercent.HasValue ? AreaRng(player).NextDouble() * Math.Tau : 0;
         for (int k = 0; k < summon.Count; k++)
-            if (await SpawnMonster(player, variety, m.Level, MonsterRarity.Normal, at.X, at.Y, alone: true,
+        {
+            var spot = at;
+            if (summon.Count > 1 && summon.PlacementRadiusPercent is int radiusPct)
+            {
+                const double baseRadius = 20;
+                double radius = baseRadius * Math.Max(0, 1 + radiusPct / 100d);
+                double bearing = angle + k * Math.Tau / summon.Count;
+                var candidate = ((int)Math.Round(at.X + radius * Math.Cos(bearing)),
+                    (int)Math.Round(at.Y + radius * Math.Sin(bearing)));
+                if (player.Layout.WalkableFor(candidate.Item1, candidate.Item2, 0) && !player.Barrier.Contains(candidate))
+                    spot = candidate;
+            }
+            if (await SpawnMonster(player, variety, m.Level, MonsterRarity.Normal, spot.X, spot.Y, alone: true,
+                placement: summon.Count > 1 && summon.PlacementRadiusPercent.HasValue
+                    && player.Layout.WalkableFor(spot.X, spot.Y, 0) && !player.Barrier.Contains(spot)
+                    ? MonsterPlacement.Established : MonsterPlacement.Proposed,
                 extraMods: modifiers,
                 ownedSkills: skills,
                 extraKit: summon.Effect >= 0 ? null : BossKits.SummonKit(player, variety, m.Level),
@@ -2943,6 +2959,7 @@ public static partial class Game
                     RegisterProtectorTotemLocked(player, m, id, summoned, childId, summon);
                     if (acts is not null) summoned.Attack = acts;
                 }) != 0) created++;
+        }
         Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) summons {created}/{summon.Count} {variety.Name} at ({at.X}, {at.Y})");
         // Doubt's spiders land with their mortar burst; the essence's own landing art for the variety.
         if (created > 0) MapEssences.OnSummonSpawned(player, variety.Id, at);

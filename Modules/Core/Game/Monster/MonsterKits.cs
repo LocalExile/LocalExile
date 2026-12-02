@@ -634,7 +634,7 @@ public static class MonsterKits
         foreach (var spec in template.DeathSkills)
         {
             if (!Still()) return;
-            if (spec.Ground is null && !anyLivingPlayer) continue;
+            if (spec.Ground is null && spec.BaseAttack.Summon is null && !anyLivingPlayer) continue;
             if (spec.ChancePct < 100 && rng.Next(100) >= spec.ChancePct) continue;
             var attack = spec.BaseAttack;
             if (!attack.Damage.IsZero)
