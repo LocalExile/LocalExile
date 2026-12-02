@@ -162,7 +162,11 @@ public static partial class Game
             : default;
 
     public static int AdvancePlayerDecayLocked(Player player, double now, IReadOnlyDictionary<uint, int> playerStats,
-        bool chaosImmune, double dotTakenFactor)
+        bool chaosImmune, double dotTakenFactor) =>
+        AdvancePlayerDecayLocked(player, now, playerStats, chaosImmune, dotTakenFactor, null);
+
+    static int AdvancePlayerDecayLocked(Player player, double now, IReadOnlyDictionary<uint, int> playerStats,
+        bool chaosImmune, double dotTakenFactor, double[]? observationWeights)
     {
         if (!Decays.TryGetValue(player, out var state) || !state.Damage.Burning) return 0;
         RetimeDecay(player, state, now, playerStats);
@@ -177,6 +181,6 @@ public static partial class Game
             IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.ChaosDamageTakenPlusPct)
                 + (player.InCausticCloud ? Get(Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) : 0),
             finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
-        return DamagePlayerChaosOverTime(player, damage, now, playerStats);
+        return DamagePlayerChaosOverTime(player, damage, now, playerStats, observationWeights);
     }
 }

@@ -135,11 +135,12 @@ public static partial class Game
         DamagePlayerNonChaosOverTime(player, type, damage, now, stat, ref player.NonChaosDotBypassCarry);
 
     static int DamagePlayerNonChaosOverTime(Player player, DamageType type, int damage, double now, Func<uint, int> stat,
-        ref double bypassCarry)
+        ref double bypassCarry, double[]? observationWeights = null, DotShares observation = DotShares.ShiftedPhysical)
     {
         if (!ConvertsElementalDamageToHealing(type, stat))
         {
-            GameEvents.RunPlayerDamageOverTime(player, type, damage, now);
+            if (observationWeights is null) GameEvents.RunPlayerDamageOverTime(player, type, damage, now);
+            else ReportShiftedDot(player, observation, observationWeights, type, damage, now);
             int bypass = ActorScale.Saturate((long)stat(IncomingResourceDefences.BypassStat)
                 + (type == DamageType.Physical ? stat(Stat.PctPhysicalDamageBypassesEnergyShield) : 0));
             return IncomingResourceDefences.DamageOverTime(player.EnergyShield, damage, bypass, now, ref bypassCarry);
@@ -334,10 +335,15 @@ public static partial class Game
     /// <summary>Takes already-mitigated Chaos damage over time through Energy Shield (when not bypassed) and then from
     /// Mana before Life (<c>chaos_damage_%_taken_from_mana_before_life</c> and shared Mana-before-Life), returning
     /// the remaining Life loss.</summary>
-    public static int DamagePlayerChaosOverTime(Player player, int chaosDamage, double at, IReadOnlyDictionary<uint, int> playerStats)
+    public static int DamagePlayerChaosOverTime(Player player, int chaosDamage, double at, IReadOnlyDictionary<uint, int> playerStats) =>
+        DamagePlayerChaosOverTime(player, chaosDamage, at, playerStats, null);
+
+    static int DamagePlayerChaosOverTime(Player player, int chaosDamage, double at, IReadOnlyDictionary<uint, int> playerStats,
+        double[]? observationWeights)
     {
         if (chaosDamage <= 0) return 0;
-        GameEvents.RunPlayerDamageOverTime(player, GameServer.Core.World.DamageType.Chaos, chaosDamage, at);
+        if (observationWeights is null) GameEvents.RunPlayerDamageOverTime(player, DamageType.Chaos, chaosDamage, at);
+        else ReportShiftedDot(player, DotShares.ShiftedChaos, observationWeights, DamageType.Chaos, chaosDamage, at);
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         bool protectsMana = Get(Stat.VirtualEnergyShieldProtectsMana) != 0 || Get(Stat.KeystoneEldritchBattery) != 0;
         int chaosBypass = Get(Stat.KeystoneDivineFlesh) != 0 ? 100 : ChaosEnergyShieldBypassPct(player, playerStats);

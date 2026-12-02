@@ -250,7 +250,7 @@ public sealed class StatEngineL2MetaUniquesTests
     }
 
     [Fact]
-    public void Incoming_dot_observations_preserve_ground_fractions()
+    public void Incoming_dot_observations_preserve_ground_fractions_and_report_shifted_bleeding_before_shield_loss()
     {
         using var f = new MinionUtilityTests.Fixture();
         var player = f.Player;
@@ -277,6 +277,14 @@ public sealed class StatEngineL2MetaUniquesTests
         foreach (var type in new[] { DamageType.Cold, DamageType.Lightning, DamageType.Chaos })
             Assert.Equal(1, Assert.Single(events, e => e.Type == type).Amount);
 
+        events.Clear();
+        player.IncomingAilments.ApplyBleed(now + 4, 100, 5, source: 1);
+        Game.AdvancePlayerAilmentsLocked(player, now + 4, now + 5,
+            new Dictionary<uint, int> { [Stat.PhysicalDamageOverTimePctTakenAsCold] = 100 });
+        var bleed = Assert.Single(events);
+        Assert.Equal(DamageType.Cold, bleed.Type);
+        Assert.Equal(496u, bleed.Shield);
+        Assert.Equal(bleed.Shield - (uint)bleed.Amount, player.EnergyShield.Current);
     }
 
     [Fact]
