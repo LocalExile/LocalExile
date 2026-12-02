@@ -73,17 +73,24 @@ public static partial class Game
             || stats.GetValueOrDefault(Stat.YouAreBlind) != 0);
         if ((value.Less > 0 || selfBlinded) && BlindImmune(player, stats))
             return state.PlayerBlind.Read(now, true);
-        return selfBlinded && value.Less < 20 ? (20, double.PositiveInfinity) : value;
+        return selfBlinded && value.Less <= 20 ? (20, double.PositiveInfinity) : value;
     }
-    /// <summary>Active Blind penalty (%) and expiry time on the player.</summary>
-    public static (int Less, double Until) PlayerBlindInfo(Player player) => PlayerBlindValue(player);
+    /// <summary>Effective accuracy/evasion penalty (%) and active Blind expiry, or (0, 0) when clear.
+    /// An unaffected player keeps the expiry with a zero penalty. A permanent self-Blind has infinite expiry.</summary>
+    public static (int Less, double Until) PlayerBlindInfo(Player player)
+    {
+        var stats = player.PlayerLife > 0 ? StatSourceValues(player) : null;
+        var blind = PlayerBlindValue(player, stats);
+        return (EffectiveBlindPenalty(blind.Less, stats), blind.Until);
+    }
+
+    static int EffectiveBlindPenalty(int less, IReadOnlyDictionary<uint, int>? stats) =>
+        less != 0 && stats is not null && stats.GetValueOrDefault(Stat.UnaffectedByBlind) != 0 ? 0 : less;
 
     static int PlayerBlindPenalty(Player player, IReadOnlyDictionary<uint, int>? playerStats = null)
     {
         var stats = playerStats ?? (player.PlayerLife > 0 ? StatSourceValues(player) : null);
-        int less = PlayerBlindValue(player, stats).Less;
-        return less != 0 && stats is not null && stats.GetValueOrDefault(Stat.UnaffectedByBlind) != 0
-            ? 0 : less;
+        return EffectiveBlindPenalty(PlayerBlindValue(player, stats).Less, stats);
     }
 
     public static int PlayerBlindAccuracy(Player player, int rating, IReadOnlyDictionary<uint, int>? playerStats = null) =>
