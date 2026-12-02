@@ -44,7 +44,8 @@ public static partial class Game
         if (player.PlayerLife > 0 && !player.Closed && !player.LeavingArea && !InTown(player)
             && PlayerStat(player, Stat.UniqueBootsAllDamageInflictsPoisonAgainstEnemiesWithAtLeastXGraspingVines) > 0
             && ItemsOf(player).Items(PlayerInventories.Boots).FirstOrDefault() is { } boots && !IsInactive(player, boots.Id))
-            intervalMs = ItemModStats.LocalValue(boots.Item, ItemsFor(player).Mods, Stat.LocalDisplayNearbyStationaryEnemiesGainAGraspingVineEveryXMs);
+            intervalMs = ItemModStats.AuraModifierValues(boots.Item, ItemsFor(player).Mods, InextricableFateBuffTemplate,
+                localParameter: Stat.LocalDisplayNearbyStationaryEnemiesGainAGraspingVineEveryXMs).Sum(stat => stat.Value);
         if (intervalMs <= 0)
         {
             InextricableFatePulses.Remove(player);

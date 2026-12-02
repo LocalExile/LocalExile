@@ -723,8 +723,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public readonly double[] ExposureUntil = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
     public readonly double[] ExposureShownUntil = new double[3];
     public readonly ushort[] ExposureBuff = new ushort[3];
-    // His Withered stacks on it (Game.WitherOnHitLocked): each one's end and chaos damage taken; the buff shown for them.
-    public readonly List<(double Until, double Pct, uint? Source)> Withered = [];
+    public readonly record struct WitherStack(double Until, double Pct, uint? Source, int Resistances);
+    public readonly List<WitherStack> Withered = [];
     public int WitherShownStacks;
     public double WitherShownUntil;
     public uint WitherShownTotal;

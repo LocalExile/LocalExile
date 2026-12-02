@@ -248,7 +248,7 @@ public static partial class Game
             + ScorchedResistance(m, type, now)
             + (type == DamageType.Fire ? SolarisAspectFireExposurePct(m, now) : 0)
             + (type == DamageType.Chaos ? PoisonedChaosResistancePct(m, now) + VoidGazeChaosResistancePct(m, now) : 0)
-            + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now));
+            + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now) + ActiveWitherResistances(m, now));
         int increased = type switch
         {
             DamageType.Fire => m.Effects[Stat.FireDamageResistancePlusPct],

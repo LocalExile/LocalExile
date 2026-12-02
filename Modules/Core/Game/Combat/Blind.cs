@@ -212,15 +212,22 @@ public static partial class Game
         var input = (100, sources.GetValueOrDefault(Stat.BlindEffectPlusPct), BlindSeconds(sources.GetValueOrDefault));
         foreach (var (id, enemy) in player.Area.MonstersNear(at, radius))
             if (Dist(enemy.Walk.Position(now), at) <= radius)
-                InflictMonsterBlind(player, id, enemy, now, input, ownerStats: sources);
+                InflictMonsterBlind(player, id, enemy, now, input, random: null, ownerStats: sources);
     }
     public static bool InflictMonsterBlind(Player player, uint id, SpawnedMonster target, double at,
-        (int Chance, int Effect, double Seconds) input, Random? random = null,
-        IReadOnlyDictionary<uint, int>? ownerStats = null)
+        (int Chance, int Effect, double Seconds) input, Random? random = null) =>
+        InflictMonsterBlind(player, id, target, at, input, random, ownerStats: null);
+
+    static bool InflictMonsterBlind(Player player, uint id, SpawnedMonster target, double at,
+        (int Chance, int Effect, double Seconds) input, Random? random, IReadOnlyDictionary<uint, int>? ownerStats)
         => InflictMonsterBlind(player, id, target, at, input.Chance, input.Effect, input.Seconds, random, ownerStats);
+
     public static bool InflictMonsterBlind(Player player, uint id, SpawnedMonster target, double at,
-        BlindHitInput input, bool spell, bool critical, Random? random = null,
-        IReadOnlyDictionary<uint, int>? ownerStats = null)
+        BlindHitInput input, bool spell, bool critical, Random? random = null) =>
+        InflictMonsterBlind(player, id, target, at, input, spell, critical, random, ownerStats: null);
+
+    static bool InflictMonsterBlind(Player player, uint id, SpawnedMonster target, double at,
+        BlindHitInput input, bool spell, bool critical, Random? random, IReadOnlyDictionary<uint, int>? ownerStats)
         => InflictMonsterBlind(player, id, target, at, input.Chance(spell, critical,
                 (input.GlobalVsBleedingChance > 0 || !spell && input.AttackVsBleedingChance > 0) && target.Bleeds.IgnitedAt(at)),
             input.Effect, input.Seconds, random, ownerStats);

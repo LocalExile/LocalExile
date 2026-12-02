@@ -303,7 +303,7 @@ public static partial class Game
         {
             if (Get(Stat.NonCursedEnemiesYouCurseAreBlindedFor4Seconds) != 0)
                 InflictMonsterBlind(player, monster.ObjectId, monster, now,
-                    (100, Get(Stat.BlindEffectPlusPct), BlindSeconds(Get)), ownerStats: playerStats);
+                    (100, Get(Stat.BlindEffectPlusPct), BlindSeconds(Get)), random: null, ownerStats: playerStats);
             RecoverOnFreshCurseLocked(player, Get);
         }
         if (!aura || casterId is not null) monster.PresentationChanged?.Invoke();
