@@ -819,6 +819,8 @@ public static partial class Game
                     ClientPredicted = false,
                     ActualCaster = playerStats,
                     ExcludedTarget = excluded,
+                    AccuracyProfile = excluded is not null && shot.AccuracyProfile is { } projectileAccuracy
+                        ? projectileAccuracy with { CannotBeEvaded = true } : shot.AccuracyProfile,
                     Leech = new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty),
                     Hit = shot.Hit.Scale(factor),
                     AreaHit = shot.AreaHit?.Scale(factor),
