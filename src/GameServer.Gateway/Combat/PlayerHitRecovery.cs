@@ -101,7 +101,7 @@ public sealed class PlayerHitRecovery
         || name.StartsWith("stun_recovery_+%_", StringComparison.Ordinal) && !ChargeEffects.Expands(id)
         || name.StartsWith("skill_cannot_be_stunned", StringComparison.Ordinal)
         || id is Stat.StunThresholdPlus or Stat.StunThresholdIncreasedByOvercappedFireResistance
-            or Stat.LocalFlaskStunRecoveryPlusPctWhileHealing or Stat.BlockAndStunPlusPctRecoveryPerFortification;
+            or Stat.LocalFlaskStunRecoveryPlusPctWhileHealing;
 
     public static float Duration(Func<uint, int> get, double actionSpeed = 1) =>
         Duration(get, actionSpeed, melee: true);
