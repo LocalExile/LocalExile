@@ -290,6 +290,11 @@ public static partial class Game
             stats = stats.ToDictionary(pair => pair.Key,
                 pair => ActorScale.Saturate((long)pair.Value * scale / 100));
         }
+        if (isCurse && holder is null && defence is not null)
+        {
+            seconds *= Math.Max(0, 1 + defence.GetValueOrDefault(Stat.SelfCurseDurationPlusPct) / 100d);
+            if (seconds <= 0) return;
+        }
         // Curses on the player (both hexes and marks) take the player's own CurseEffectOnSelfPlusPct (+Final), additive
         // with any caster curse effect (e.g. Shackles of the Wretched reflection). Boolean curse flag stats stay intact so
         // reduced or zero curse effect still preserves the cursed state.
