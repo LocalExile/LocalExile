@@ -1123,7 +1123,8 @@ public static partial class Game
                 long previousHitIncrease = (long)shot.DamageIncreasePerPreviousHit * contact.Projectile.SuccessfulHits;
                 conditional = conditional with
                 {
-                    HitIncrease = conditional.HitIncrease + trajectoryIncrease + remainingIncrease + previousHitIncrease,
+                    HitIncrease = conditional.HitIncrease + trajectoryIncrease + remainingIncrease + previousHitIncrease
+                        + (contact.IsArea ? 0 : shot.DistanceDamage.IncreasedHit(contact.Projectile.Distance)),
                     AilmentIncrease = conditional.AilmentIncrease + remainingIncrease,
                     AddedPhysical = addedPhysical,
                     AddedFire = FlameWallAddedFire(contact.Projectile),
@@ -1264,6 +1265,8 @@ public static partial class Game
                 more *= DamageFactor(shot.CloseArrowHitMorePct);
             if (ReferenceEquals(shot.BrandedTarget, target))
                 more *= Math.Max(0, 1 + GolemStat(shot.SkillStats, Stat.TriggerBrandSupportHitDamagePlusPctFinalVsBrandedEnemy) / 100.0);
+            if (!contact.IsArea && shot.DistanceDamage.FarMore != 0)
+                more *= shot.DistanceDamage.More(contact.Projectile.Distance);
             if (!shot.Spell && shot.FarShot) more *= WardBreakEffects.FarShot(contact.Projectile.Distance);
             if (!shot.Spell && shot.PointBlank) more *= WardBreakEffects.PointBlank(contact.Projectile.Distance);
             if (shot.ShatteringSteelAmmoHitBonus > 0)
