@@ -233,7 +233,7 @@ public static partial class Game
                 drops.Add(new(ItemCatalog.Create(wisdom) with { StackSize = 1 }, wisdom));
             var mapCurrencyContext = DropContext.MapCurrency(m.Rarity, isBoss, m.Variety?.Id,
                 areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
-            drops.AddRange(ExtraDropsFromMap(player, m.Level, m.Rarity, rng, modded?.Weights, mapCurrencyContext));
+            drops.AddRange(ExtraDropsFromMap(player, m, rng, modded?.Weights, mapCurrencyContext));
             drops.AddRange(sirusRewards);
         }
 

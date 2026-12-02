@@ -214,19 +214,21 @@ public static partial class Game
     /// (<c>drop_card_chance_pct</c>, <c>drop_scarab_chance_pct</c>, ItemDrops.Roll): a factor f adds the base chance
     /// × (f − 1) per kill. A mod's factors per card, scarab and currency (<see cref="DropWeights.Item"/>) weigh the picks;
     /// a currency kind factor of 0 leaves the extra currency out.</summary>
-    static IEnumerable<ItemDrops.Drop> ExtraDropsFromMap(Player player, int monsterLevel, MonsterRarity rarity, Random rng,
+    static IEnumerable<ItemDrops.Drop> ExtraDropsFromMap(Player player, SpawnedMonster monster, Random rng,
         DropWeights? weights = null, DropContext? context = null)
     {
         if (MapModsOf(player) is not { } mods) yield break;
         var drops = DropsFor(player);
         var league = LeagueFor(player);
+        int monsterLevel = monster.Level;
+        var rarity = monster.Rarity;
         var ctx = context ?? DropContext.MapCurrency(rarity, areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
         var area = MapRunOf(player)?.Area;
         ItemDrops.Drop? RollCard() => area is null
             ? drops.Card(rng, monsterLevel, weights, ctx)
             : drops.Card(rng, monsterLevel, area.DivinationCardArea ?? area.Id, area.Tier, weights, ctx,
                 area.SecondaryDivinationCardArea);
-        if (rarity == MonsterRarity.Magic && mods.PacksDropCards > 0 && RollCard() is { } packCard)
+        if (monster.DropsAreaCard && RollCard() is { } packCard)
             yield return packCard;
         double card = MapDropFactor(mods, Stat.MapDivinationCardDropChancePlusPct, Stat.MapDivinationCardDropChancePlusPctFinalFromQuality,
             Stat.MapDivinationCardDropChancePlusPctFinalFromFaridunWish);

@@ -863,6 +863,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool Aggro, Dead;
     /// <summary>Instance-local pack identifier from AreaPopulation.Spawn (0 when spawned standalone).</summary>
     public int PackId { get; init; }
+    public bool DropsAreaCard { get; init; }
     /// <summary>Original spawn cell for leash return when pulled past 2 × AggroRange.</summary>
     public (int X, int Y) SpawnAnchor { get; init; }
     /// <summary>True while walking back to <see cref="SpawnAnchor"/> after breaking pursuit.</summary>

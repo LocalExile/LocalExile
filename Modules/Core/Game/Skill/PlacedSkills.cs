@@ -1726,7 +1726,9 @@ public static partial class Game
                 "damage_over_time_+%_final", "trap_damage_+%_final", "area_damage_+%_final" }
                 .Aggregate(DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal)),
                     (factor, n) => factor * Math.Max(0, 1 + Get(Stat.Of(n)) / 100d));
-            groundMore *= Math.Max(0, 1 + GolemStat(placed.Own, Stat.UniqueRingSupportEffectDamagePlusPctFinal) / 100d);
+            foreach (uint supportStat in FireAreaDotSupportMore)
+                groundMore *= DamageStats.ElementalMore(GolemStat(placed.Own, supportStat));
+            groundMore *= DamageStats.ElementalMore(GolemStat(placed.Own, Stat.UniqueRingSupportEffectDamagePlusPctFinal));
             double dps = Get(Stat.BaseFireDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d)
                 * Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100d) * groundMore * skitterMore * damageMore
                 * DamageStats.SkillDotMore(DamageType.Fire, Get);
