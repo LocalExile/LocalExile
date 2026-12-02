@@ -445,8 +445,7 @@ public static partial class Game
                 AddTo(stats, Stat.WitheredOnHitFor2SecondsPctChance, 25);
             }
             ApplyWiseOak(stats, running);
-            if (player.FlaskGrounds.Consecrated
-                && GetIn(stats, Stat.ConsecratedGroundAlliesRecoverEsAsWellAsLifeFromLifeRegeneration) != 0)
+            if (player.FlaskGrounds.ShieldRegeneration)
                 stats[Stat.RecoverEsAsWellAsLifeFromLifeRegeneration] = 1;
         });
         Step(PlayerStatStep.SelfVulnerability, (player, stats, _) =>

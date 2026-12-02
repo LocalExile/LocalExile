@@ -2097,6 +2097,8 @@ public static partial class Game
         if (pools.SpellBlockAtMaximum) pools = pools with { SpellBlockChance = pools.SpellBlockChanceMax };
         if (EquipmentInput(Stat.NeverBlock) != 0)
             pools = pools with { BlockChance = 0, SpellBlockChance = 0 };
+        if (EquipmentInput(Stat.CannotBlockSpells) != 0)
+            pools = pools with { SpellBlockChance = 0, SpellBlockChanceUncapped = 0, SpellBlockAtMaximum = false };
         if (EquipmentInput(Stat.CriticalStrikeMultiplierPlusPer1PctBlockChance) is int perBlock and not 0)
         {
             long multiplier = (long)perBlock * pools.BlockChance;

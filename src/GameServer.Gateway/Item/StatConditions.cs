@@ -438,7 +438,7 @@ public static class StatConditions
             "fire_penetration_%" or "reduce_enemy_fire_resistance_%" => "base_reduce_enemy_fire_resistance_%",
             "reduce_enemy_cold_resistance_%" => "base_reduce_enemy_cold_resistance_%",
             "reduce_enemy_lightning_resistance_%" => "base_reduce_enemy_lightning_resistance_%",
-            "elemental_penetration_%" => "base_penetrate_elemental_resistances_%",
+            "elemental_penetration_%" or "damage_penetrates_%_elemental_resistance" => "base_penetrate_elemental_resistances_%",
             "block_%" => "additional_block_%",
             "chance_to_deal_triple_damage_%" => "base_chance_to_deal_triple_damage_%",
             "double_damage_chance_%" => "chance_to_deal_double_damage_%",
