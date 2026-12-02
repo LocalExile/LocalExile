@@ -1416,6 +1416,7 @@ public static partial class Game
     {
         ResetDotRounding(player);
         double lifeCarry = 0, manaCarry = 0, burnCarry = 0, trapCarry = 0, physicalTrapCarry = 0, elementalHealingCarry = 0, flaskCarry = 0, last = updates.Schedule.Now(player);
+        double equipmentLifeLossCarry = 0;
         player.FlaskEffects.ResumeAt(last);
         double lifeRate = 0, esFromLifeRate = 0, manaRate = 0, burnPerSecond = 0, preventedPerSecond = 0, lifeRegenFactor = 1;
         bool zealotsOath = false, convertLifeRegen = false, vaalPact = false, piousEsActive = false;
@@ -1608,6 +1609,7 @@ public static partial class Game
                     player.LastCritTakenAt = double.NegativeInfinity;
                     player.StationarySince = double.NegativeInfinity;
                     periodicRegenStart = periodicShieldRegenStart = periodicCleanseStart = masteryRecoveryStart = null;
+                    equipmentLifeLossCarry = 0;
                     lifeAfter = lifeBefore;
                     manaAfter = manaBefore;
                 }
@@ -1702,7 +1704,10 @@ public static partial class Game
                     var siphon = TakeSiphonRegenerationLocked(player, RecoveryStat, lifeRegenFactor);
                     player.EnergyShield.Gain(leeched.EnergyShield + esFromLifeRate * seconds + periodicEs + periodicShield
                         + divineShieldEs + itemEsRegen + siphon.EnergyShield, esCeiling);
-                    double fortificationLife = FortificationOf(player).TakeRecovery(AreaTime(player));
+                    var fortification = FortificationOf(player);
+                    double fortificationTime = AreaTime(player);
+                    if (fortification.RegenPerStack != 0) EvaluateFortificationLocked(player, fortificationTime);
+                    double fortificationLife = fortification.TakeRecovery(fortificationTime);
                     if (convertLifeRegen) player.EnergyShield.Gain(fortificationLife, esCeiling);
                     double wardBreakLife = player.WardBreak.TakeRecovery(now) * (noRegeneration ? 0 : mapRecovery);
                     if (convertLifeRegen) player.EnergyShield.Gain(wardBreakLife, esCeiling);
@@ -1777,15 +1782,27 @@ public static partial class Game
                     }
                     // Petrified Blood's own life loss is not damage and cannot be mitigated; it may kill, through the
                     // same death gates as trap degeneration.
+                    bool inGrace = InGracePeriod(player);
                     double pbLoss = player.PetrifiedBlood.Take(now);
-                    if (InGracePeriod(player)) pbLoss = 0;
-                    lifeLost = lifeBurn > 0 || lifeTrap > 0 || tinctureLifeDrain > 0 || pbLoss > 0
+                    if (inGrace) pbLoss = 0;
+                    int equipmentLossRate = RecoveryStat(Stat.LifeDegenerationPerMinuteNotInGrace);
+                    equipmentLifeLossCarry = !inGrace && equipmentLossRate > 0
+                        ? equipmentLifeLossCarry + equipmentLossRate * seconds / 60d : 0;
+                    long equipmentLoss = (long)Math.Min(uint.MaxValue, Math.Truncate(equipmentLifeLossCarry));
+                    equipmentLifeLossCarry -= equipmentLoss;
+                    lifeLost = lifeBurn > 0 || lifeTrap > 0 || tinctureLifeDrain > 0 || pbLoss > 0 || equipmentLoss > 0
                         || player.BladefallTrarthus is { PaysLife: true, Ended: false };
-                    if (pbLoss > 0 && lifeAfter > 0 && !HardcoreProgressBlocked(player))
+                    if ((pbLoss > 0 || equipmentLoss > 0) && lifeAfter > 0 && !HardcoreProgressBlocked(player))
                     {
+                        long lostLife = equipmentLoss + (long)Math.Round(pbLoss, MidpointRounding.AwayFromZero);
                         player.PlayerLife = lifeAfter = VaalImmortalCallLife(player,
-                            (uint)Math.Max(0, (long)lifeAfter - (long)Math.Round(pbLoss, MidpointRounding.AwayFromZero)), now);
-                        if (pbDeath = lifeAfter == 0) { player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }
+                            (uint)Math.Max(0, (long)lifeAfter - lostLife), now);
+                        if (lifeAfter == 0)
+                        {
+                            pbDeath = pbLoss > 0;
+                            player.InvalidateIncomingHits();
+                            ClearWardBreakOnDeath(player);
+                        }
                         RecordHardcoreDeath(player);
                     }
                     lifeCommitted = player.PlayerLife;
@@ -1801,6 +1818,7 @@ public static partial class Game
                         DeactivateAllTincturesOnDeathLocked(player, now, recoveryStats, ref deactivatedTinctures);
                         ailmentDeathEpoch = player.IncomingHitEpoch; dead = true;
                         ResetDotRounding(player);
+                        equipmentLifeLossCarry = 0;
                         lifeCarry = manaCarry = burnCarry = trapCarry = physicalTrapCarry = elementalHealingCarry = flaskCarry = 0; manaAfter = manaBefore;
                     }
                     else
