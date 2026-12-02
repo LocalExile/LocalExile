@@ -1059,12 +1059,16 @@ public static partial class Game
             ? new(physicalAttack ? rolled[DamageType.Physical].Min : 0, now, settings, random) : null;
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: from, cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale) is not { } hit) return false;
-        if (!a.Attack.Spell && !a.Attack.Secondary && damage > 0)
-            MinionGainsLifeOnHitLocked(player, g, a);
-        if (damage > 0 && profile is not null)
+        bool attackHit = !a.Attack.Spell && !a.Attack.Secondary;
+        if (attackHit && damage > 0)
+            MinionGainsLifeOnHitLocked(player, g, a, target);
+        if (damage > 0)
         {
-            GrantMinionLifeLeech(g, target, profile.LifeLeech, mitigated, damage, now);
-            GrantMinionShieldLeech(g, target, profile.ShieldLeech, mitigated, damage, now);
+            int markLeech = attackHit && effects[Stat.CannotLeech] == 0 && effects[Stat.BaseCannotLeech] == 0
+                && effects[Stat.CannotLeechLife] == 0 && effects[Stat.BaseCannotLeechLife] == 0
+                ? target.Curses[Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad] : 0;
+            GrantMinionLifeLeech(g, target, profile?.LifeLeech ?? DamagePacket.Empty, mitigated, damage, now, markLeech);
+            if (profile is not null) GrantMinionShieldLeech(g, target, profile.ShieldLeech, mitigated, damage, now);
         }
         if (!target.Dead && damage > 0) MinionExposureOnHitLocked(g.Own, target, mitigated, now, AreaRng(player));
         if (hit.StageStarts)
@@ -1180,18 +1184,17 @@ public static partial class Game
         else player.Minions.OutputQueue.Add(new([], null, golem.Id, body, PlayerMinions.OutputKind.Life));
     }
 
-    static void MinionGainsLifeOnHitLocked(Player player, GolemState.Golem minion, GolemState.Ability ability)
+    static void MinionGainsLifeOnHitLocked(Player player, GolemState.Golem minion, GolemState.Ability ability,
+        SpawnedMonster target)
     {
         var monster = minion.Monster;
-        if (monster.Life >= monster.MaxLife || monster.Effects[Stat.CannotRecoverLife] != 0) return;
+        if (monster.Life >= monster.MaxLife) return;
         var local = minion.Weapon?.LocalSources;
         long gain = (long)monster.Effects[Stat.BaseLifeGainPerTarget] + GolemStat(ability.Stats, Stat.BaseLifeGainPerTarget)
             + (local?.GetValueOrDefault(Stat.LocalLifeGainPerTarget) ?? 0)
-            + (local?.GetValueOrDefault(Stat.LocalLifeAndManaGainPerTarget) ?? 0);
-        if (gain <= 0) return;
-        monster.Life = (uint)Math.Min(monster.MaxLife, monster.Life + gain);
-        if (monster.Life == monster.MaxLife) MinionLifeLeeches.Remove(minion);
-        player.Minions.OutputQueue.Add(new([], null, minion.Id, monster, PlayerMinions.OutputKind.Life));
+            + (local?.GetValueOrDefault(Stat.LocalLifeAndManaGainPerTarget) ?? 0)
+            + target.Curses[Stat.LifeGrantedWhenHitByAttacks];
+        RecoverMinionLifeLocked(player, minion, gain);
     }
 
     static bool MinionIgnoresPhysicalReduction(DamagePacket hit, MonsterModEffects effects, SpawnedMonster target, Random random,

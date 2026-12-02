@@ -25,6 +25,7 @@ public static partial class Game
                 monster.KilledWithItemRarityPct = ActorScale.Saturate((long)monster.KilledWithItemRarityPct
                     + fighter.Monster.Effects[Stat.BaseItemFoundRarityPlusPct]);
                 CurseCharges(player, monster, death: true, now, fighter);
+                RecoverMinionLifeLocked(player, fighter, monster.Curses[Stat.LifeGrantedWhenKilled]);
                 MinionOnslaughtOnKillLocked(player, fighter, now);
                 MinionUnholyMightOnKillLocked(player, fighter, now);
                 MinionRecoversFromPoisonedKillLocked(player, fighter, monster, now);
