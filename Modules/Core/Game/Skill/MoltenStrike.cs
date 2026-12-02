@@ -567,7 +567,8 @@ public static partial class Game
                 if (goreShockwave is { } gore)
                     TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(now), now);
                 ApplyMonsterReflectToPlayerLocked(player, id, m, taken, directDamage, critical, now, playerStats, skillStats);
-                if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, now, skillStats, critical);
+                if (m.Hostile && !m.Invulnerable)
+                    ReflectAttackSelfHitLocked(player, playerStats, now, skillStats, critical, WeaponReflectedPhysical(weapon.LocalSources));
                 results.Add((id, m, hit, damage, critical, resistance, ignited, igniteLog, bled, bleedLog, stun));
             }
 

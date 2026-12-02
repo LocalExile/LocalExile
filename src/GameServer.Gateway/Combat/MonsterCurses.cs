@@ -1,7 +1,7 @@
 /// <summary>Recipient-owned curse slots. No module callbacks or catalogue mutations survive a reload.</summary>
 public sealed class MonsterCurses(Action? changed = null)
 {
-    public sealed record EndTrigger(ushort Skill, int Effect, GemSourceLifetimes.SourceLifetime Source);
+    public sealed record EndTrigger(ushort Skill, int Effect, GemSourceLifetimes.SourceLifetime Source, uint Owner);
     public sealed record DelayedBuff(ushort Row, double StartsAt, IReadOnlyDictionary<uint, int> Stats);
     public sealed record HexTransfer(string Effect, double Radius, IReadOnlyDictionary<uint, int> SkillStats,
         IReadOnlyDictionary<uint, int> CasterStats, int AddedEffect, double EffectMultiplier);
@@ -12,6 +12,7 @@ public sealed class MonsterCurses(Action? changed = null)
         public bool RemainsOnDeath { get; init; }
         public int CursedDamageTaken { get; init; }
         public int LifeRegenerationPct { get; init; }
+        public bool Hinders { get; init; }
         public int TransferChance { get; init; }
         public HexTransfer? Transfer { get; init; }
         public bool PreventsCriticalStrikes { get; init; }
@@ -38,7 +39,7 @@ public sealed class MonsterCurses(Action? changed = null)
     public bool HexTransferResolved { get; set; }
     Dictionary<uint, int> stats = [];
     bool hasCursedDamageTaken, hasCriticalPrevention, hasExpandedCurse, hasDelayedBuff, hasMalediction;
-    bool hasRegenerationReduction;
+    bool hasRegenerationReduction, hasHinder;
     double nextSoulAt = double.PositiveInfinity;
     List<Curse>? endedTriggers;
     List<uint>? soulRecipients;
@@ -83,6 +84,16 @@ public sealed class MonsterCurses(Action? changed = null)
         foreach (var curse in All.Values)
             if (curse.MaledictionAt <= now && curse.Until > now) return true;
         return false;
+    }
+
+    public double HinderUntil(double now)
+    {
+        double until = double.NegativeInfinity;
+        if (!hasHinder) return until;
+        foreach (var curse in All.Values)
+            if (curse.Hinders && curse.Applied <= now && curse.Until > now)
+                until = Math.Max(until, curse.Until);
+        return until;
     }
 
     public double LifeRegenerationFactor(double now)
@@ -239,12 +250,13 @@ public sealed class MonsterCurses(Action? changed = null)
     {
         stats = [];
         hasCursedDamageTaken = hasCriticalPrevention = hasExpandedCurse = hasDelayedBuff = hasMalediction = false;
-        hasRegenerationReduction = false;
+        hasRegenerationReduction = hasHinder = false;
         nextSoulAt = double.PositiveInfinity;
         foreach (var curse in All.Values)
         {
             nextSoulAt = Math.Min(nextSoulAt, curse.SoulAt);
             hasRegenerationReduction |= curse.LifeRegenerationPct < 0;
+            hasHinder |= curse.Hinders;
             hasCursedDamageTaken |= curse.CursedDamageTaken > 0;
             hasCriticalPrevention |= curse.PreventsCriticalStrikes;
             hasExpandedCurse |= curse.ExpandedCapacity > 0;

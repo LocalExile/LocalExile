@@ -1482,6 +1482,7 @@ public static partial class Game
         int burningWeaponModifier = attackWeapon is not null && !secondary && types.Contains(19) && !projectile
             && !totem && !placed.Trap && !placed.Mine && !skills.RequiresShield(gem.Effect)
             ? BurningWeaponMeleeModifier(attackWeapon) : 0;
+        bool unarmedMeleeScaling = types.Contains(19) && !projectile && !skills.RequiresShield(gem.Effect);
         return new(raw, hitStats, conversion, attack,
             Melee: attack && types.Contains(19), Area: attack ? (iceShot && area is bool iceArea ? iceArea : types.Contains(7))
                 : Get(Stat.IsAreaDamage) != 0,
@@ -1492,10 +1493,10 @@ public static partial class Game
             ApplyTriggeredSpellPoison = applyTriggeredSpellPoison,
             AddedDamageEffectiveness = addedDamageEffectiveness,
             WeaponIncreased = attackWeapon is not null && !secondary ? SupportedAttackDamage.WeaponIncrease(attackWeapon, Get,
-                gem.Stats.GetValueOrDefault(Stat.BaseProjectileSpeedPlusPct))
+                gem.Stats.GetValueOrDefault(Stat.BaseProjectileSpeedPlusPct), unarmedMeleeScaling)
                 : !attack && !secondary && Get(Stat.SpellStaffDamagePlusPct) is int staff and not 0
                     && WeaponTypeDamage.FamilyOf(WeaponFor(player).ItemClass) == "staff" ? staff : 0,
-            WeaponTypedIncreases = attackWeapon is null || secondary ? default : WeaponTypeDamage.Of(attackWeapon, Get),
+            WeaponTypedIncreases = attackWeapon is null || secondary ? default : WeaponTypeDamage.Of(attackWeapon, Get, unarmedMeleeScaling),
             WeaponStats = secondary ? null : attackWeapon?.LocalSources,
             BurningWeaponMeleeModifier = burningWeaponModifier,
             BurningWeaponMeleeBonus = burningWeaponModifier != 0 && PlayerBurningAt(player, ProjectileWorldTime(player))
@@ -1681,6 +1682,8 @@ public static partial class Game
                 basis = ActorScale.Saturate((long)basis + extraBaseCrit);
             long increased = player.Pools.CriticalStrikeChancePct + extraIncrease
                 + AttackBaseCriticalStrike.IncreasedSum(weapon, name => Own(name));
+            if (weapon.Unarmed && !projectileContact && skills.IsMelee(gem.Effect) && !skills.RequiresShield(gem.Effect))
+                increased += AttackBaseCriticalStrike.UnarmedClawIncrease(name => (long)Player(name) + Own(name));
             if (skills.IsProjectile(gem.Effect))
                 increased += (long)Player(Stat.ProjectileAttackSkillCriticalStrikeChancePlusPct)
                     + Own(Stat.ProjectileAttackSkillCriticalStrikeChancePlusPct);

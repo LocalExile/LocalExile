@@ -803,6 +803,7 @@ public static partial class Game
         Timed(ref m.CrushedUntil, ref m.CrushShownUntil, ref m.CrushBuff, CrushedBuffRow, null);
         Timed(ref m.MaimedUntil, ref m.MaimShownUntil, ref m.MaimBuff, MaimedBuffRow, null);
         double hinderUntil = Math.Max(Math.Max(m.HinderedUntil, m.TotemHinderedUntil), BlightHinder(m, now).Until);
+        hinderUntil = Math.Max(hinderUntil, CurseHinder(m, now).Until);
         if (m.VariableHinders is { } variableHinders)
         {
             variableHinders.RemoveAll(h => !living || h.Until <= now);

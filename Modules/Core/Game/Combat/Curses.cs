@@ -182,6 +182,7 @@ public static partial class Game
         uint caster = casterId ?? auraSource ?? player.Id;
         int damageTaken = GolemStat(playerStats, Stat.EnemiesDamageTakenPlusPctWhileCursed);
         int regeneration = GolemStat(playerStats, Stat.EnemiesCursedByYouHaveLifeRegenerationRatePlusPct);
+        bool hinders = casterId is null && Get(Stat.EnemiesYouCurseHave15PctHinder) != 0;
         bool preventsCritical = Get(definition.Mark ? Stat.MarkedEnemiesCannotDealCriticalStrikes : Stat.HexedEnemiesCannotDealCriticalStrikes) != 0;
         int limit = curseLimit ?? CurseLimit(player, playerStats);
         int expandedCapacity = additionalCapacity > 0 ? ActorScale.Saturate((long)limit + additionalCapacity) : 0;
@@ -208,7 +209,7 @@ public static partial class Game
         var stats = RecipientStats(amplified ? amplify : 0);
         if (aura && monster.Curses.All.GetValueOrDefault((caster, effect)) is { Aura: true } existing
             && existing.Skill == skill && existing.ExpandedCapacity == expandedCapacity && existing.CursedDamageTaken == damageTaken
-            && existing.LifeRegenerationPct == regeneration
+            && existing.LifeRegenerationPct == regeneration && existing.Hinders == hinders
             && existing.PreventsCriticalStrikes == preventsCritical && existing.IgnoresLimit == ignoresLimit
             && existing.Stats.Count == stats.Count && existing.Stats.All(p => stats.GetValueOrDefault(p.Key) == p.Value)) return true;
         bool newlyCursed = !monster.HasCurses || !monster.Curses.HasActive(now);
@@ -238,6 +239,7 @@ public static partial class Game
             IgnoresLimit = ignoresLimit,
             CursedDamageTaken = damageTaken,
             LifeRegenerationPct = regeneration,
+            Hinders = hinders,
             PreventsCriticalStrikes = preventsCritical,
             TransferChance = definition.Mark ? Get(Stat.YourMarksTransferToNearbyEnemiesOnDeathPctChance) : 0,
             Transfer = transfer,

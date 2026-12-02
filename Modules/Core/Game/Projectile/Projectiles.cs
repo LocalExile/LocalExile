@@ -1426,7 +1426,7 @@ public static partial class Game
             {
                 ApplyMonsterReflectToPlayerLocked(Player, contact.Target.Id, target, taken!, directDamage, critical, at, player, shot.SkillStats);
                 if (!shot.Spell && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect)))
-                    ReflectAttackSelfHitLocked(Player, player, at, shot.SkillStats, critical);
+                    ReflectAttackSelfHitLocked(Player, player, at, shot.SkillStats, critical, WeaponReflectedPhysical(weaponLocal));
             }
             bool froze = false;
             bool preCursed = target.HasCurses && target.Curses.HasActive(at);

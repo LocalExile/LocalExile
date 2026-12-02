@@ -51,8 +51,12 @@ public static class WeaponTypeDamage
     /// <summary>The rows that apply to every damage type of this hand's hits ("increased Damage with Maces",
     /// "increased Hit and Ailment Damage with Axes or Swords", and the tree's "with Two Handed / One Handed Weapons"
     /// rows, which are the Two Hand Mastery's 60% and its attack speed cost).</summary>
-    public static int Any(SkillCatalog.Unarmed weapon, Func<uint, int> get) =>
+    internal static bool AppliesClawDamage(SkillCatalog.Unarmed weapon, Func<uint, int> get, bool melee) =>
+        melee && weapon.ItemClass is null && get(Stat.ModifiersToClawDamageAlsoAffectUnarmedMeleeDamage) != 0;
+
+    public static int Any(SkillCatalog.Unarmed weapon, Func<uint, int> get, bool melee = false) =>
         ActorScale.Saturate((long)Any(FamiliesOf(weapon), TwoHanded(weapon.ItemClass), get, ailment: false)
+            + (AppliesClawDamage(weapon, get, melee) ? (long)get(Claw.Damage) + get(Claw.HitAndAilment) : 0)
             + (!weapon.OffHand && weapon.ItemClass is not null && get(Stat.IsDualWielding) != 0
                 ? (long)get(Stat.MainHandDamagePlusPctWhileDualWielding)
                     + (get(Stat.MainHandAttackDamagePlusPctWhileWieldingTwoWeaponTypes) is var different and not 0
@@ -61,9 +65,10 @@ public static class WeaponTypeDamage
 
     /// <summary>The physical, elemental and per-element rows of this hand's weapon type, in the shape
     /// <see cref="PlayerHitDamage.Resolve"/> applies after conversion.</summary>
-    public static HitIncreases Of(SkillCatalog.Unarmed weapon, Func<uint, int> get)
+    public static HitIncreases Of(SkillCatalog.Unarmed weapon, Func<uint, int> get, bool melee = false)
     {
-        var weaponIncreases = Extra(FamiliesOf(weapon), TwoHanded(weapon.ItemClass), get, ailment: false);
+        var families = AppliesClawDamage(weapon, get, melee) ? Single["claw"] : FamiliesOf(weapon);
+        var weaponIncreases = Extra(families, TwoHanded(weapon.ItemClass), get, ailment: false);
         int rangedPhysical = weapon.Bow || weapon.WieldingWand ? get(Stat.RangedWeaponPhysicalDamagePlusPct) : 0;
         int localElemental = weapon.LocalSources?.GetValueOrDefault(Stat.LocalAttacksWithThisWeaponElementalDamagePlusPct) ?? 0;
         return weaponIncreases with
@@ -117,6 +122,7 @@ public static class WeaponTypeDamage
     static readonly Family[] NoFamily = [];
     static readonly Dictionary<string, Family[]> Single = new[] { "sword", "mace", "axe", "claw", "dagger", "staff", "wand" }
         .ToDictionary(name => name, name => new[] { new Family(name) }, StringComparer.Ordinal);
+    static readonly Family Claw = Single["claw"][0];
     static readonly Family[] AllOneHandMeleeFamilies = [.. new[] { "sword", "mace", "axe", "claw", "dagger" }.Select(name => Single[name][0])];
 
     /// <summary>The families this hand counts as: its own class's family, or every one-hand melee family for a weapon

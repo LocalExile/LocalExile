@@ -309,9 +309,7 @@ public static partial class Game
     static void ApplyVariableHinderLocked(SpawnedMonster monster, double now, double seconds, int slow, int regeneration = 0)
     {
         if (seconds <= 0 || slow <= 0) return;
-        var effects = monster.Effects;
-        if (effects[Stat.ImmuneToHinder] != 0 || effects[Stat.YouCannotBeHindered] != 0) return;
-        int pct = (int)Math.Clamp(Math.Round(slow * (1 + effects[Stat.HinderEffectOnSelfPlusPct] / 100d)), 0, 100);
+        int pct = HinderMagnitude(monster, slow);
         if (pct == 0) return;
 
         double until = now + seconds;
@@ -322,6 +320,20 @@ public static partial class Game
         if (regeneration < 0)
             HinderRegeneration.GetOrCreateValue(monster).Add(now, until, 0 - Math.Max(-100, regeneration));
         monster.PresentationChanged?.Invoke();
+    }
+
+    static int HinderMagnitude(SpawnedMonster monster, int slow)
+    {
+        var effects = monster.Effects;
+        if (effects[Stat.ImmuneToHinder] != 0 || effects[Stat.YouCannotBeHindered] != 0) return 0;
+        return (int)Math.Clamp(Math.Round(slow * (1 + effects[Stat.HinderEffectOnSelfPlusPct] / 100d)), 0, 100);
+    }
+
+    static (int Slow, double Until) CurseHinder(SpawnedMonster monster, double now)
+    {
+        double until = monster.HasCurses ? monster.Curses.HinderUntil(now) : double.NegativeInfinity;
+        int slow = until > now ? HinderMagnitude(monster, 15) : 0;
+        return (slow, slow > 0 ? until : double.NegativeInfinity);
     }
 
     internal static int VariableHinder(SpawnedMonster monster, double now)
@@ -419,7 +431,7 @@ public static partial class Game
 
     internal static bool TimedWalkDebuff(double now, SpawnedMonster m) => EnemyMaimed(m, now) || m.HinderedUntil > now
         || m.TotemHinderedUntil > now || m.CoveredInAshUntil > now || HasNearbyAsh(m) || m.DebilitatedUntil > now
-        || Enervated(m, now) || VariableHinder(m, now) > 0 || BlightHinder(m, now).Slow > 0;
+        || Enervated(m, now) || VariableHinder(m, now) > 0 || BlightHinder(m, now).Slow > 0 || CurseHinder(m, now).Slow > 0;
 
     /// <summary>The increased fire damage Covered in Ash applies at <paramref name="now"/> (20% while active, 0 otherwise).</summary>
     public static int CoveredInAshFireTaken(SpawnedMonster m, double now) =>
