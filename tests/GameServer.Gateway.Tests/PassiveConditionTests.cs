@@ -9,12 +9,14 @@ public sealed class PassiveConditionTests
     public void A_conditional_passive_stat_counts_only_while_its_condition_holds()
     {
         uint conditional = Program.Stats.Key("physical_damage_while_dual_wielding_+%")!.Value;
-        uint plain = Program.Stats.Key("physical_damage_+%")!.Value;
+        uint physical = Program.Stats.Key("physical_damage_+%")!.Value;
+        uint physicalAttack = Program.Stats.Key("physical_attack_damage_+%")!.Value;
         var passives = new Dictionary<uint, int> { [conditional] = 25 };
 
-        // Dual wielding: the stat moves onto the plain name every consumer already reads.
+        // The dual-wield modifier is physical attack damage and must stay out of the shared physical stat.
         var holding = Game.FoldPassiveConditions(passives, new StatConditions.Subject(DualWield: true));
-        Assert.Equal(25, holding.GetValueOrDefault(plain));
+        Assert.Equal(25, holding.GetValueOrDefault(physicalAttack));
+        Assert.False(holding.ContainsKey(physical));
         Assert.False(holding.ContainsKey(conditional));
 
         // One weapon only: the stat does not count at all.
