@@ -43,7 +43,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   More Currency/Scarabs/Cards), `MapDropEquity` and Voidstone Nightmare DR, `IgnoreQuantBonus` and `IsScalable=0`,
   over-level penalty, 104 restored core bases, core `UniqueMapDrop()`, natural unique sockets & Ancient Orb ilvl,
   88 restored gems & Ruthless `Uncarved Gemstone`, calibrated 3.29 currency & Ruthless weights, monotonic
-  Standard/Ruthless tier-weighted uniques (0 inversions, 672 locked exclusives), 96 boss pools (427 rows), 24
+  Standard/Ruthless tier-weighted uniques (0 inversions, 636 locked exclusives + corrupted-only global filter), 96 boss pools (427 rows), 24
   future-proof `drop_reward_pools` (431 rows), 437 `drop_currency_sources` (incl. 5 active `GlobalRare` drops),
   Atlas/Scarab/Strongbox/league parity fixes, and `ItemRolls` hot-path caching.
   Docs: [drop data](../docs/dev/drop-data-schema.md).

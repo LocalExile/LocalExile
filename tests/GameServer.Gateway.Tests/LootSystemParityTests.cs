@@ -262,8 +262,8 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
         Assert.Contains("The Dark Monarch", encounterOnlyNames);
         Assert.Contains("Death's Door", encounterOnlyNames);
         Assert.Contains("Blackflame", encounterOnlyNames);
-        // Zero corrupted=1 uniques in the core droppable pool.
-        Assert.All(uniques.All.Where(u => !u.EncounterOnly), u => Assert.False(u.Corrupted, $"Corrupted unique leaked into core pool: {u.Name}"));
+        // Zero corrupted=1 uniques are eligible for the global core drop pool (while Vaal Orb corrupted jewels remain usable via VaalCorruption).
+        Assert.All(uniques.All.Where(u => u.Corrupted), u => Assert.False(drops.IsDropEligibleUnique(u, 83), $"Corrupted unique leaked into core pool: {u.Name}"));
 
         // L50 campaign unique drops: ZERO T0s with min_drop_level >= 60 (Mageblood, Headhunter, Defiance, Squire, Kalandra's Touch).
         var lowLeaks = new HashSet<string>();

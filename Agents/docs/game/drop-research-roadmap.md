@@ -76,7 +76,7 @@ is not in the client tables needs a source and a confidence note.
   430 map bosses and 140 unique-map bosses next).
 - [x] Add the **boss-only currency** rows to the currency source model; do not
   put them in the global core table.
-- [x] Add **boss-only & area/league-scoped cards** (`drop_card_sources`, 71 rows;
+- [x] Add **boss-only & area/league-scoped cards** (`drop_card_sources`, 70 rows;
   excluded from generic map and container card pools, while `source_kind = 'area'`
   routes into `CardAreaIndex` for areas like `MapAtziri2` / `The Alluring Abyss`).
 - [ ] Collect community samples for the important chances (Maven's Orb ~25% from

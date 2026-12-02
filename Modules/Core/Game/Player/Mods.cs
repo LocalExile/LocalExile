@@ -63,6 +63,7 @@ public static partial class Game
         var item = drop.Item;
         var type = drop.Type;
         if (item.Corrupted || item.Mirrored || item.Vestigial || type.Stackable || type.Unmodifiable
+            || type.Components.Contains("Charges")
             || type.Components.Contains("Quest") || type.Components.Contains("DeepwaterChart")
             || type.Components.Contains("HeistBlueprint"))
             return drop;
@@ -92,6 +93,7 @@ public static partial class Game
         {
             var d = drops[i];
             if (d.Item.Corrupted || d.Item.Mirrored || d.Item.Vestigial || d.Type.Stackable || d.Type.Unmodifiable
+                || d.Type.Components.Contains("Charges")
                 || d.Type.Components.Contains("Quest") || d.Type.Components.Contains("DeepwaterChart")
                 || d.Type.Components.Contains("HeistBlueprint")) continue;
             if (chance < 100 && rng.Next(100) >= chance) continue;

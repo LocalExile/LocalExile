@@ -43,8 +43,7 @@ UPDATE drop_currency_weights SET weight = 0.06, drop_level = 68, enabled = 1 WHE
 UPDATE drop_currency_weights SET weight = 0.005, drop_level = 72, enabled = 1 WHERE currency_id = 'Metadata/Items/Currency/CurrencyHinekorasLock';
 UPDATE drop_currency_weights SET weight = 0.001, drop_level = 35, enabled = 1 WHERE currency_id = 'Metadata/Items/Currency/CurrencyDuplicate';
 
--- 3. Lock corrupted-only, retired Fated, retired Quest/Threshold jewels, and encounter/boss/lab/ritual/simulacrum exclusives.
-UPDATE unique_items SET encounter_only = 1 WHERE corrupted = 1 AND encounter_only = 0;
+-- 3. Lock retired Fated, retired Quest/Threshold jewels, and encounter/boss/lab/ritual exclusives (corrupted=1 uniques are excluded from global drops in ItemDrops.BuildUniqueIndex so Vaal Orb corrupted jewels remain usable).
 UPDATE unique_items SET encounter_only = 1 WHERE name IN ('Amplification Rod', 'Anatomical Knowledge', 'Apparitions', 'Asenath''s Chant', 'Assassin''s Haste', 'Blackflame', 'Brawn', 'Bulwark Legion', 'Cameria''s Avarice', 'Chaber Cairn');
 UPDATE unique_items SET encounter_only = 1 WHERE name IN ('Cheap Construction', 'Chitus'' Needle', 'Clear Mind', 'Coated Shrapnel', 'Cold Steel', 'Collateral Damage', 'Conqueror''s Efficiency', 'Conqueror''s Longevity', 'Conqueror''s Potency', 'Corona Solaris');
 UPDATE unique_items SET encounter_only = 1 WHERE name IN ('Cragfall', 'Crystal Vault', 'Dead Reckoning', 'Death''s Door', 'Death''s Opus', 'Deidbellow', 'Divine Inferno', 'Doedre''s Malevolence', 'Doomfletch''s Prism', 'Dreadbeak');
@@ -129,7 +128,6 @@ INSERT OR REPLACE INTO drop_card_sources (card_id, source_kind, source_id, min_m
   ('Metadata/Items/DivinationCards/DivinationCardThePriceOfLoyalty', 'league', 'Incursion', NULL, 68, 'verified', 'poewiki-3.29', 'Vaal Temple / Incursion card'),
   ('Metadata/Items/DivinationCards/DivinationCardThePriceOfPrescience', 'league', 'Incursion', NULL, 68, 'verified', 'poewiki-3.29', 'Vaal / Incursion card'),
   ('Metadata/Items/DivinationCards/DivinationCardSambodhisVow', 'league', 'Incursion', NULL, 68, 'verified', 'poewiki-3.29', 'Incursion / Vaal card'),
-  ('Metadata/Items/DivinationCards/DivinationCardTreasuresOfTheVaal', 'league', 'Incursion', NULL, 68, 'verified', 'poewiki-3.29', 'Vaal / Incursion card'),
   ('Metadata/Items/DivinationCards/DivinationCardDarkerHalf', 'league', 'Eldritch', NULL, 81, 'verified', 'poewiki-3.29', 'Eldritch influenced map exclusive'),
   ('Metadata/Items/DivinationCards/DivinationCardDarkDreams', 'league', 'Elder', NULL, 75, 'verified', 'poewiki-3.29', 'Elder influenced map exclusive'),
   ('Metadata/Items/DivinationCards/DivinationCardKeepersCorruption', 'league', 'Elder', NULL, 75, 'verified', 'poewiki-3.29', 'Elder influenced map exclusive'),

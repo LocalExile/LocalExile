@@ -1390,8 +1390,7 @@ public sealed class ExpeditionEncounter : IDisposable
                 rarityMultiplier: league.Rules.EquipmentRarityMultiplier));
 
         int mapStat(uint s) => mapMods?.Get(s) ?? 0;
-        double currencyScale = Math.Max(0.0, 100.0 + StatOf(mods, Stat.ExpeditionChestCurrencyDropQuantityPlusPct)
-            + mapStat(Stat.MapExpeditionArtifactQuantityPlusPct)) / 100.0;
+        double currencyScale = Math.Max(0.0, 100.0 + StatOf(mods, Stat.ExpeditionChestCurrencyDropQuantityPlusPct)) / 100.0;
 
         void AddStackable(ItemCatalog.BaseType? type, int count)
         {

@@ -1067,14 +1067,15 @@ public sealed class ItemDrops
                 }
             }
         }
-        // Monster rarity scaling for independent Scarab, Divination Card, and Global Rare drops (Normal 0.30x,
-        // Magic 1.25x, Rare 3.50x, Unique 8.00x) so Magic/Rare/Boss kills drive map farming rather than 79% coming from white mobs.
+        // Monster rarity scaling for independent Scarab, Divination Card, and Global Rare drops (Normal 1.0x baseline,
+        // Magic 2.0x, Rare 4.5x, Unique 9.0x) so Magic/Rare/Boss kills strongly drive map farming while keeping
+        // Normal-monster base chances exact for DropWeights scaling.
         double rareDropScale = rarity switch
         {
-            MonsterRarity.Magic => 1.25,
-            MonsterRarity.Rare => 3.50,
-            MonsterRarity.Unique => 8.00,
-            _ => 0.30,
+            MonsterRarity.Magic => 2.0,
+            MonsterRarity.Rare => 4.5,
+            MonsterRarity.Unique => 9.0,
+            _ => 1.0,
         };
         if (mapTier > 0)
         {
@@ -1103,19 +1104,22 @@ public sealed class ItemDrops
                 if (Card(rng, monsterLevel, areaId, mapTier: 0, weights, ctx) is { } card)
                     drops.Add(card);
         }
-        if ((monsterLevel >= DivineVesselDropLevel || mapTier >= 1)
+        if (mapTier >= 1 && (weights is null || weights.Equipment > 0 || weights.Scarabs > 0)
             && DivineVessel(monsterLevel, rarity, quantity, rng) is { } vessel)
             drops.Add(vessel);
         // Data-driven global rare drops from world.db drop_currency_sources (source_kind='core', source_id='GlobalRare'):
         // Valdo's Puzzle Box (dl 83), Voidborn Reliquary Key (dl 35), Reflecting Mist (dl 68), Forbidden Tome (dl 68).
-        var globalRares = state.Pools.GlobalRareDrops;
-        for (int i = 0; i < globalRares.Count; i++)
+        if (weights is null || weights.Equipment > 0)
         {
-            var gr = globalRares[i];
-            if (monsterLevel < gr.DropLevel || gr.Chance <= 0) continue;
-            double effChance = Math.Min(1.0, gr.Chance * rareDropScale * quantity);
-            if (effChance > 0 && rng.NextDouble() < effChance)
-                drops.Add(new Drop(ItemCatalog.Create(gr.Type) with { ItemLevel = (byte)Math.Clamp(monsterLevel, 1, 100) }, gr.Type));
+            var globalRares = state.Pools.GlobalRareDrops;
+            for (int i = 0; i < globalRares.Count; i++)
+            {
+                var gr = globalRares[i];
+                if (monsterLevel < gr.DropLevel || gr.Chance <= 0) continue;
+                double effChance = Math.Min(1.0, gr.Chance * rareDropScale * quantity);
+                if (effChance > 0 && rng.NextDouble() < effChance)
+                    drops.Add(new Drop(ItemCatalog.Create(gr.Type) with { ItemLevel = (byte)Math.Clamp(monsterLevel, 1, 100) }, gr.Type));
+            }
         }
         AppendChanceOverlays(state, drops, monsterLevel, itemLevel, chances, rng, ctx, quantity);
         return drops;
@@ -2577,8 +2581,10 @@ public sealed class ItemDrops
         if (chosen is null) return null;
         if (uniques.Create(chosen.Definition with { ItemLevel = (byte)Math.Clamp(itemLevel, 1, 100) }, rng) is not { } item)
             return null;
+        var outType = catalog.ByHash(item.TypeHash) ?? chosen.BaseType;
+        item = UniqueCatalog.WithUniqueSockets(item, outType, catalog, rng, naturalDropSockets: true);
         chosenName = chosen.Definition.Name;
-        return new Drop(item with { Identified = false }, catalog.ByHash(item.TypeHash) ?? chosen.BaseType);
+        return new Drop(item with { Identified = false }, outType);
     }
 
     /// <summary>Try rolling a drop-eligible unique of <paramref name="type"/> at <paramref name="monsterLevel"/>, respecting
@@ -2594,7 +2600,7 @@ public sealed class ItemDrops
     /// (not encounter-only, and meeting both its mod-derived drop level and T0 drop-level floor).</summary>
     public bool IsDropEligibleUnique(UniqueCatalog.Definition definition, int monsterLevel, DropContext? context = null)
     {
-        if (definition.EncounterOnly) return false;
+        if (definition.EncounterOnly || definition.Corrupted) return false;
         var state = CurrentState();
         if (context is { } rawCtx && state.UniqueOverlaysByName.TryGetValue(UniqueCatalog.NameKey(definition.Name), out var ovList))
         {
@@ -2664,7 +2670,7 @@ public sealed class ItemDrops
         bool hasWeights = _uniqueWeightProvider.HasTable || _uniqueWeightsFile.Count > 0;
         foreach (var definition in all)
         {
-            if (definition.EncounterOnly) continue;
+            if (definition.EncounterOnly || definition.Corrupted) continue;
             if (catalog.Find(definition.BaseTypeId) is not { Supported: true } baseType) continue;
             int dropLevel = EffectiveUniqueDropLevel(dropData, definition, hasWeights, uniqueOverlaysByName);
             bool hasOverlay = uniqueOverlaysByName.ContainsKey(UniqueCatalog.NameKey(definition.Name));
@@ -2721,7 +2727,9 @@ public sealed class ItemDrops
         if (state.Uniques is not { } index || !index.ByBase.TryGetValue(type.Id, out var candidates)) return null;
         var allowed = candidates.Where(c => c.DropLevel <= monsterLevel).Select(c => c.Definition).ToList();
         if (allowed.Count == 0 || PickUnique(state, allowed, rng, monsterLevel, context) is not { } chosen) return null;
-        return uniques!.Create(chosen with { ItemLevel = (byte)Math.Clamp(itemLevel, 1, 100) }, rng);
+        if (uniques!.Create(chosen with { ItemLevel = (byte)Math.Clamp(itemLevel, 1, 100) }, rng) is not { } item) return null;
+        var outType = catalog.ByHash(item.TypeHash) ?? type;
+        return UniqueCatalog.WithUniqueSockets(item, outType, catalog, rng, naturalDropSockets: true);
     }
 
     // Minimum monster level for a unique drop: at least its base DropLevel and its mod-derived required level (matching

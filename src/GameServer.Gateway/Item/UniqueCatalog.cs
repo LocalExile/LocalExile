@@ -407,7 +407,7 @@ public sealed partial class UniqueCatalog
     }
 
     public static Item WithUniqueSockets(Item item, ItemCatalog.BaseType type, ItemCatalog items, Random random,
-        bool fixedOnly = false)
+        bool fixedOnly = false, bool naturalDropSockets = false)
     {
         if (item.Rarity == ItemRarity.Unique && type.Id == "Metadata/Items/Armours/BodyArmours/BodyInt1"
             && !item.Mods.Any(m => m.Section == ModSection.Explicit))
@@ -465,7 +465,12 @@ public sealed partial class UniqueCatalog
         if (local.Keys.Any(id => id is Stat.LocalHasXSockets or Stat.LocalAllSocketsAreWhite
             or Stat.LocalHasXAbyssSockets or Stat.LocalCannotHaveNonAbyssalSockets)) return item;
         if (fixedOnly) return item;
-        var (sockets, links) = items.DropSockets(type, item.ItemLevel, random, item.Quality, noWhite);
+        if (naturalDropSockets)
+        {
+            var (natSockets, natLinks) = items.DropSockets(type, item.ItemLevel, random, item.Quality, noWhite);
+            return item with { Sockets = natSockets, Links = natLinks };
+        }
+        var (sockets, links) = items.DefaultSockets(type, item.ItemLevel, item.Quality, random, noWhite);
         return item with { Sockets = sockets, Links = links };
     }
 
