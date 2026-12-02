@@ -128,6 +128,9 @@ public static class UtilityFlasks
         (Stat.LocalFlaskRecoverPctMaximumManaOnKillDuringFlaskEffect, Stat.RecoverPctMaximumManaOnKill, 1, false),
         (Stat.LocalFlaskRecoverPctMaximumEnergyShieldOnKillDuringFlaskEffect, Stat.RecoverEnergyShieldPctOnKill, 1, false),
         (Stat.LocalFlaskEnemiesIgnitedDuringFlaskEffectDamageTakenPlusPct, IgnitedDuringEffectTakenStat, 1, false),
+        (Stat.LocalFlaskLifeLeechExpectedIgniteDamagePermyriadDuringEffect, Stat.LifeLeechExpectedIgniteDamagePermyriad, 1, false),
+        (Stat.LocalFlaskLifeLeechOnDamageTakenPctPermyriadDuringFlaskEffect, Stat.LifeLeechOnDamageTakenPctPermyriad, 1, false),
+        (Stat.LocalFlaskIgnitedEnemiesDuringEffectHaveMalediction, Stat.IgnitedEnemiesHaveMalediction, 1, true),
         // Rumi's Concoction and its Replica: additional chance to block attack and spell damage (the buff's own stats,
         // BuffDefinitions unique_flask_rumis_concoction), added to the pools' block before its increases (Apply).
         (Stat.LocalUniqueFlaskBlockPctWhileHealing, Stat.MonsterBaseBlockPct, 1, false),
@@ -205,6 +208,7 @@ public static class UtilityFlasks
         FlaskGrounds.VsConsecratedCriticalStat, FlaskGrounds.EnemyDamageTakenStat,   // Bottled Faith
         Stat.RecoverPctMaximumLifeOnKill, Stat.RecoverPctMaximumManaOnKill, Stat.RecoverEnergyShieldPctOnKill,
         IgnitedDuringEffectTakenStat,   // Cinderswallow Urn
+        Stat.LifeLeechExpectedIgniteDamagePermyriad, Stat.LifeLeechOnDamageTakenPctPermyriad, Stat.IgnitedEnemiesHaveMalediction,
         Stat.MonsterBaseBlockPct, Stat.BaseSpellBlockPct,   // Rumi's Concoction (Apply)
         Stat.AllDamageFromCriticalStrikesCanShock, Stat.AllDamageFromCriticalStrikesCanChill,
         Stat.AllDamageFromCriticalStrikesCanFreeze,   // Stormblood
