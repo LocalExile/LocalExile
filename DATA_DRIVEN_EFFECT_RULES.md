@@ -1,32 +1,32 @@
 # Data-Driven Effect Rules & Formula System (Reference / Showcase Draft)
 
 > **Note for LocalExile maintainers & coding agents:**
-> This branch (`draft/data-driven-effect-rules`, branched from our private `effect-rules-tables` line on top of current `main`) is shared as a **reference / showcase Draft PR** so you and your agents can inspect the entire data-driven system in one place.
+> This branch (`draft/data-driven-effect-rules`, updated from our private `effect-rules-tables` line on top of current `main` `48e381b6c`) is shared as a **reference / showcase Draft PR** so you and your agents can inspect the entire data-driven system in one place.
 >
-> **You probably do not want to merge this PR wholesale.** Instead, feel free to have your agents browse this guide, run the tests, inspect specific subsystems, and cherry-pick whichever pieces make sense for `main` (e.g., the compiled `Formula.cs` engine, `fx_modifiers` / `fx_item_local` / `fx_per_attribute` / `fx_skill_stats`, individual `fx_rules` vocabulary parts, the `fx_stats` coverage ledger, or specific passive/keystone/unique/map-mod fixes).
+> **You probably do not want to merge this PR wholesale.** Instead, feel free to have your agents browse this guide, run the tests, inspect specific subsystems, and cherry-pick whichever pieces make sense for `main` (e.g., the compiled `Formula.cs` engine + 420 parity-tested table formulas, `fx_modifiers` / `fx_item_local` / `fx_per_attribute` / `fx_skill_stats`, individual `fx_rules` vocabulary parts, the `fx_stats` coverage ledger, or specific passive/keystone/mastery/unique/map-mod fixes).
 
 ---
 
 ## 1. Executive Summary & Live Coverage
 
-Most Path of Exile item modifiers, passive nodes, ascendancies, flasks, map modifiers, and combat formulas follow reusable patterns. Instead of writing a bespoke C# function for every unique item, notable, or scaling rule, this branch moves those definitions into **27 SQLite tables** in `world.db` plus a compiled expression engine (`Formula.cs`) and a general rule engine (`Modules/Core/Game/Effects/`).
+Most Path of Exile item modifiers, passive nodes, ascendancies, masteries, cluster jewels, eldritch implicits, flasks, map modifiers, and combat formulas follow reusable patterns. Instead of writing a bespoke C# function for every unique item, notable, or scaling rule, this branch moves those definitions into **27 SQLite tables** in `world.db` plus a compiled expression engine (`Formula.cs`) and a general rule engine (`Modules/Core/Game/Effects/`).
 
-All numbers below are measured live against `world.db` built from this branch + the 3.29.3 `client.db`:
+All numbers below are measured live against a clean `world.db` built from this branch (`0` SQL errors) + the 3.29.3 `client.db`:
 
 | Metric | Live Count | Coverage |
 |---|---|---|
 | Data-driven SQLite tables (`fx_*` + `effect_*`) | **27 tables** | — |
 | Rule vocabulary parts built (`triggers`, `conditions`, `actions`, `targets`, `values`, `timers`, `givers`) | **106 / 106** | **100%** |
-| Total `fx_rules` rows | **383 rows** | **288** enabled `engine='effects'` + **86** `main` (`engine IS NULL`) + 8 placeholders + 1 retired |
-| Table-driven compiled math formulas (`fx_quantities`) | **72 / 1,785** | Active & parity-tested against code |
-| Game-wide stat ledger (`fx_stats` handled ≠ `none`) | **5,859 / 11,703** | **50.1%** (`modifier` 2,600 · `code` 1,833 · `item` 1,053 · `rule` 365 · `display` 8) |
-| **Unique items** with **100% of stat lines handled** | **829 / 1,338** | **62.0%** (471 partial, 38 untouched) |
-| **Unique item stat lines** handled | **6,058 / 6,910** | **87.7%** (**71.3%** directly backed by `fx_*` tables; **95.0%** of uniques use at least one `fx_*` row) |
-| **Passive tree nodes** with **100% of stat lines handled** | **3,487 / 4,907** | **71.1%** (**77.0%** of all 8,018 passive stat lines; **58.5%** of nodes use at least one `fx_*` row) |
-| — Ascendancy nodes (100% handled) | **568 / 740** | **76.8%** |
-| — Small passives (100% handled) | **2,051 / 2,780** | **73.8%** |
-| — Notables (100% handled) | **797 / 1,271** | **62.7%** |
-| — Keystones (100% handled) | **71 / 116** | **61.2%** |
+| Total `fx_rules` rows | **409 rows** | **314** enabled `engine='effects'` + **86** `main` (`engine IS NULL`) + 8 placeholders + 1 retired |
+| Table-driven compiled math formulas (`fx_quantities`, `formula='table'`) | **420 / 2,127** | Active & parity-tested against code (up from 72 in the initial draft) |
+| Game-wide stat ledger (`fx_stats` handled ≠ `none`) | **7,792 / 11,935** | **65.3%** (`code` 3,634 · `modifier` 2,690 · `item` 1,053 · `rule` 389 · `display` 26) |
+| **Unique items** with **100% of stat lines handled** | **1,318 / 1,338** | **98.5%** (10 partial, 10 untouched) |
+| **Unique item stat lines** handled | **6,855 / 6,910** | **99.2%** (**74.2%** directly backed by `fx_*` tables; **95.7%** of uniques use at least one `fx_*` row) |
+| **Passive tree nodes** with **100% of stat lines handled** | **4,263 / 4,907** | **86.9%** (**89.7%** of all 8,018 passive stat lines; **58.4%** of nodes use at least one `fx_*` row) |
+| — Ascendancy nodes (100% handled) | **704 / 740** | **95.1%** |
+| — Notables (100% handled) | **1,101 / 1,271** | **86.6%** |
+| — Small passives (100% handled) | **2,376 / 2,780** | **85.5%** |
+| — Keystones (100% handled) | **82 / 116** | **70.7%** |
 
 Further detailed reference docs already exist inside the branch at:
 - `Agents/docs/dev/effect-rules-guide.md` (concise onboarding guide)
@@ -41,7 +41,7 @@ Further detailed reference docs already exist inside the branch at:
 Whenever a stat or mechanic needs to be implemented, it lands on the cheapest layer that can express it without custom C#:
 
 1. **Alias (`fx_aliases`)** — A stat that is simply another stat under a different ID (e.g., `Shadowed Blood`, `Anointed Flesh`, `Indomitable Resolve` reservation/stat aliases).
-2. **Modifier / Scaling Table (`fx_modifiers`, `fx_per_attribute`, `fx_item_local`, `fx_skill_stats`, `fx_aura_effects`, `fx_lines`, `fx_reads_as`)** — Plain stats gated by a condition (`while_shocked`, `during_flask`, `on_full_life`, etc.), scaled per attribute/charge/socket, scoped locally to an equipped slot (such as Left Ring / Right Ring uniques), or scoped to a specific skill ID.
+2. **Modifier / Scaling Table (`fx_modifiers`, `fx_per_attribute`, `fx_item_local`, `fx_skill_stats`, `fx_aura_effects`, `fx_lines`, `fx_reads_as`)** — Plain stats gated by a condition (`while_shocked`, `during_flask`, `while_focused`, `on_full_life`, etc.), scaled per attribute/charge/socket, scoped locally to an equipped slot (such as Left Ring / Right Ring uniques), or scoped to a specific skill ID.
 3. **Declarative Rule (`fx_rules` + `fx_rule_sources` / `fx_rule_when` / `fx_rule_if` / `fx_rule_do`)** — One sentence stored as relational rows:
    - **Giver (`fx_rule_sources`)**: Who/what carries the rule (`stat`, `item`, `skill`, `passive`, `buff`, `area`, `monster`, `currency`, `always`).
    - **When (`fx_rule_when`)**: What event or cadence triggers it (`hit`, `kill`, `when_hit`, `block`, `stun`, `critical`, `skill_use`, `skill_hit`, `flask_use`, `inflict`, `item_use`, `area_enter`, `area_made`, `death`, `interval`, `active`, `custom`).
@@ -54,10 +54,10 @@ Whenever a stat or mechanic needs to be implemented, it lands on the cheapest la
 
 - **Compile once at startup/reload (`FxRules.Compile` + `EffectRules` + `GameData.Reload`)**: Relational rows in `fx_rules` and `fx_rule_*` are validated and compiled when `world.db` loads, never parsed during combat. Invalid rows are refused with explicit diagnostics (`[rules] refused ...`) at startup.
 - **Zero cost for non-carriers**: Rules are indexed by carrier/stat. If a character or monster does not carry a rule's stat/source, combat hot paths do not allocate or evaluate it.
-- **Monster rule fast path**: `MonsterRules.StepMonsterRulesLocked` maintains a fast path for periodic/nearby monster rules without per-tick allocations.
+- **Allocation-free combat hooks**: `MonsterRules.StepMonsterRulesLocked` maintains a zero-alloc fast path for periodic/nearby monster rules, and hot-path `QuantityHooks` / `MonsterBlocks` evaluations avoid per-hit heap allocations.
 - **Dual-engine coexistence with `main`**: `fx_rules` includes an `engine` column:
   - `engine IS NULL`: Rows owned by upstream `main`'s validated `ItemEffectRules` engine (86 rows on current `main`, untouched and validated by `main`'s own checks).
-  - `engine = 'effects'`: Rows compiled and executed by this branch's generalized `FxRules` / `EffectRules` engine (288 enabled rows across 14 books).
+  - `engine = 'effects'`: Rows compiled and executed by this branch's generalized `FxRules` / `EffectRules` engine (314 enabled built rows across 14 books).
   - `EffectRules.Enabled` can toggle the generalized engine off to A/B compare against legacy code, and `EffectRules.Describe(player)` inspects every live rule standing on a character.
 
 ### 2.3 Compiled Table Formulas (`Formula.cs` + `fx_quantities`)
@@ -66,7 +66,7 @@ Whenever a stat or mechanic needs to be implemented, it lands on the cheapest la
 - **Grammar**: literals, named variables, `+ - * / %`, `< <= > >= == !=`, `&& || !`, ternary `a ? b : c`, parentheses, and helpers `floor`, `ceil`, `trunc`, `round` (half away from zero), `round_even` (half to even), `abs`, `min`, `max`, `clamp`, `pow`, `sqrt`.
 - **Arithmetic fidelity**: Compiles to `Func<decimal[], decimal>` (matching character/pool decimal math to the last unit) or `Func<double[], double>` (for per-hit floating-point hot paths).
 - **Strict validation**: Every variable referenced in a formula must be declared by its `QuantityHooks` site; unknown names throw a `FormatException` with character offset at load time.
-- **Verification**: All 72 active table formulas were parity-tested against the original C# implementations across randomized inputs (`tests/GameServer.Gateway.Tests/QuantityFormulaParityTests.cs`).
+- **Verification**: All **420** active table formulas are parity-tested against the original C# implementations across randomized inputs (`QuantityFormulaParityTests.cs` + `GoalWave1To3Tests.cs` through `GoalWave12And14Tests.cs`).
 
 ---
 
@@ -74,11 +74,11 @@ Whenever a stat or mechanic needs to be implemented, it lands on the cheapest la
 
 | Table | Rows | Role | Primary C# Consumers |
 |---|---:|---|---|
-| `fx_rules` | 383 | Master rule catalog (`id`, `book`, `title`, `status`, `engine`, `enabled`) | `FxRules.cs`, `EffectRules.cs`, `ItemEffectRules.cs` |
-| `fx_rule_sources` | 400 | What grants each rule (`kind`, `key`) | `FxRules.cs`, `Givers.cs` |
-| `fx_rule_when` | 388 | Trigger(s) + trigger JSON args | `FxRules.cs`, `TriggersAndTimers.cs` |
-| `fx_rule_if` | 383 | Condition(s) + condition JSON args | `FxRules.cs`, `TriggersAndTimers.cs` |
-| `fx_rule_do` | 394 | Action(s), target, value source, timers | `FxRules.cs`, `Actions.cs`, `Targets.cs` |
+| `fx_rules` | 409 | Master rule catalog (`id`, `book`, `title`, `status`, `engine`, `enabled`) | `FxRules.cs`, `EffectRules.cs`, `ItemEffectRules.cs` |
+| `fx_rule_sources` | 426 | What grants each rule (`kind`, `key`) | `FxRules.cs`, `Givers.cs` |
+| `fx_rule_when` | 414 | Trigger(s) + trigger JSON args | `FxRules.cs`, `TriggersAndTimers.cs` |
+| `fx_rule_if` | 403 | Condition(s) + condition JSON args | `FxRules.cs`, `TriggersAndTimers.cs` |
+| `fx_rule_do` | 420 | Action(s), target, value source, timers | `FxRules.cs`, `Actions.cs`, `Targets.cs` |
 | `fx_triggers` | 17 | Trigger vocabulary registry (17/17 built) | `TriggersAndTimers.cs` |
 | `fx_conditions` | 34 | Condition vocabulary registry (34/34 built) | `TriggersAndTimers.cs` |
 | `fx_actions` | 19 | Action vocabulary registry (19/19 built) | `Actions.cs`, `EffectKinds.cs` |
@@ -87,35 +87,35 @@ Whenever a stat or mechanic needs to be implemented, it lands on the cheapest la
 | `fx_timers` | 6 | Timer kind vocabulary (6/6 built) | `TriggersAndTimers.cs`, `TimedBuffs.cs` |
 | `fx_givers` | 9 | Rule carrier/giver vocabulary (9/9 built) | `Givers.cs` |
 | `fx_limits` | 5 | Ignorable limit names (`curse_limit`, etc.) | `EffectLimits.cs` |
-| `fx_modifiers` | 2,773 | Conditional & per-X stat translations into base stats | `PlayerStatSteps.cs`, `StatConditions.cs` |
+| `fx_modifiers` | 2,874 | Conditional & per-X stat translations into base stats | `PlayerStatSteps.cs`, `StatConditions.cs` |
 | `fx_skill_stats` | 328 | Skill-ID-specific stat mappings | `SkillSpecificStats.cs` |
 | `fx_lines` | 53 | Composite/display stat line decompositions | `GameData.cs`, `PlayerStatSteps.cs` |
-| `fx_item_local` | 34 | Slot-local item stats (e.g. Left/Right Ring mods) | `ItemLocalRows.cs` |
-| `fx_per_attribute` | 24 | Per-N-attribute scaling rules | `AttributeOffenceSources.cs` |
+| `fx_item_local` | 35 | Slot-local item stats (e.g. Left/Right Ring mods) | `ItemLocalRows.cs` |
+| `fx_per_attribute` | 25 | Per-N-attribute scaling rules | `AttributeOffenceSources.cs` |
 | `fx_aliases` | 23 | Direct stat-to-stat alias mappings | `ItemStatAliases.cs` |
 | `fx_aura_effects` | 7 | Aura effect modifier mappings | `AuraCatalog.cs` |
 | `fx_reads_as` | 6 | Stat equivalence / read-as mappings | `GameData.cs` |
-| `fx_quantities` | 1,785 | Catalog of game math quantities (**72** running `formula='table'`) | `Formula.cs`, `QuantityHooks.cs` |
-| `fx_stats` | 11,703 | Complete ledger of all PoE stats (`handled`, `ref`, `why`, `fit`, `checked`) | Audit / coverage tooling |
+| `fx_quantities` | 2,127 | Catalog of game math quantities (**420** running `formula='table'`) | `Formula.cs`, `QuantityHooks.cs` |
+| `fx_stats` | 11,935 | Complete ledger of all PoE stats (`handled`, `ref`, `why`, `fit`, `checked`) | Audit / coverage tooling |
 | `fx_stat_notes` | 27 | Design notes and edge-case annotations on stats | Documentation / audit |
 | `effect_skills` | 26 | Item-triggered granted skill definitions (area hit, pulse, aura, ground, buff) | `GrantedSkillRules.cs` |
 | `effect_buffs` | 3 | Custom data-defined buff stat bundles | `TimedBuffs.cs`, `Bundles.cs` |
 | `effect_rules` | 30 | Earlier JSON-format rules (superseded by normalized `fx_rules`) | `EffectRules.cs` |
 
-### `fx_rules` Breakdown by Book (`engine = 'effects'`, enabled = 288)
+### `fx_rules` Breakdown by Book (`engine = 'effects'`, enabled = 314 built)
 
 | Book | Rules | Examples |
 |---|---:|---|
 | `items` | 60 | Triggered item skills, unique item procs, slot/corrupted interactions |
-| `flasks` | 37 | Flask-use triggers, Vessel of Vinktar, flask ground/buff/ailment rules |
+| `flasks` | 44 | Flask-use triggers, Vessel of Vinktar, flask ground/buff/ailment rules |
+| `debuffs` | 37 | Intimidate, Unnerve, Maim, Hindering, Crushed, Exposure on hit/nearby |
 | `charges` | 33 | Frenzy/Power/Endurance/Spirit charge gain, spend, and discharge rules |
-| `debuffs` | 32 | Intimidate, Unnerve, Maim, Hindering, Crushed, Exposure on hit/nearby |
-| `recovery` | 27 | Life/Mana/ES recovery on hit, kill, block, stun, or flask use |
-| `nearby` | 25 | Nearby enemy/ally auras (Garb of the Ephemeral, Fell Fen, nearby debuffs) |
+| `nearby` | 32 | Nearby enemy/ally auras (Garb of the Ephemeral, Fell Fen, nearby debuffs) |
+| `buffs` | 27 | Onslaught, Phasing, Unholy Might, Adrenaline, Fortify, timed stat bundles |
+| `recovery` | 26 | Life/Mana/ES recovery on hit, kill, block, stun, or flask use |
 | `curses` | 24 | Curse on hit, curse when hit (ignoring curse limit), random hex, mark triggers |
-| `buffs` | 22 | Onslaught, Phasing, Unholy Might, Adrenaline, Fortify, timed stat bundles |
-| `ailments` | 14 | Ignite/Shock/Chill/Freeze/Bleed/Poison triggers and spread/prolif |
 | `ground` | 11 | Consecrated, Chilled, Shocked, Burning, Desecrated, Caustic ground |
+| `ailments` | 9 | Ignite/Shock/Chill/Freeze/Bleed/Poison triggers and spread/prolif |
 | `events` | 5 | Area enter, area made, death, custom event triggers |
 | `minions` | 3 | Minion-targeted grants and summon rules |
 | `monsters` | 2 | Monster-giver combat and periodic rules |
@@ -137,19 +137,22 @@ Every vocabulary part below has `built = 1` and working engine support:
 
 ---
 
-## 5. Active Table-Driven Formulas (`fx_quantities`, 72 / 1,785)
+## 5. Active Table-Driven Formulas (`fx_quantities`, 420 / 2,127)
 
-All 72 formulas below execute directly from compiled SQLite expressions (`formula = 'table'`) and are verified against legacy code in `QuantityFormulaParityTests.cs`:
+All **420** active formulas execute directly from compiled SQLite expressions (`formula = 'table'`) via `QuantityHooks.cs` and are verified against legacy C# math across `QuantityFormulaParityTests.cs` and the Wave 5–14 test suites:
 
-- **Core Pools & Attributes (8):** `maximum_life`, `maximum_mana`, `life_to_energy_shield`, `accuracy_rating_base`, `accuracy_rating_final`, `energy_shield_+%_from_intelligence`, `evasion_rating_+%_from_dexterity`, `melee_physical_damage_+%_from_strength`
-- **Defences, Hit & Crit (11):** `armour_damage_reduction`, `evasion_rating_base`, `defence_scaled`, `hit_chance`, `critical_strike_chance`, `critical_damage`, `effective_resistance`, `maximum_resistance`, `maximum_block_chance`, `maximum_spell_block_chance`, `suppressed_damage`
-- **Regeneration, ES Recharge & Leech (10):** `life_regeneration_per_minute`, `mana_regeneration_per_minute`, `energy_shield_regeneration_per_minute`, `energy_shield_recharge_base_per_minute`, `energy_shield_recharge_delay_seconds`, `energy_shield_recharge_per_minute`, `leech_instance_maximum_%`, `leech_instance_rate_%_per_second`, `leech_rate_maximum_%_per_minute`, `energy_shield_leech_rate_maximum_%_per_minute`
-- **Ailments — Damaging, Non-Damaging & Alternate (13):** `ignite_damage_per_second_%`, `ignite_duration_seconds`, `bleed_damage_per_second_%`, `bleed_duration_seconds`, `poison_damage_per_second_%`, `poison_duration_seconds`, `chill_duration_seconds`, `shock_duration_seconds`, `chill_shock_effect`, `freeze_duration_seconds`, `alternate_ailment_duration_seconds`, `alternate_ailment_effect`, `alternate_ailment_non_hit_effect`
-- **Impale & Ward (7):** `impale_duration_seconds`, `impale_hits_per_stack`, `impale_stored_damage`, `impale_stored_damage_%`, `maximum_ward`, `ward_bypass_damage`, `ward_restoration_delay_seconds`
-- **Stun & Block Recovery (5):** `stun_chance`, `stun_effective_damage`, `player_stun_duration_seconds`, `monster_stun_duration_seconds`, `player_block_recovery_seconds`
-- **Flasks (7):** `flask_max_charges`, `flask_charges_per_use`, `flask_charge_gain_multiplier`, `flask_kill_charges`, `flask_effect_multiplier`, `flask_recovery_amount`, `flask_recovery_seconds`
-- **Skill Area (2):** `skill_area_radius_multiplier`, `skill_area_radius_percent`
-- **Experience & Monster/Party Scaling (9):** `experience_effective_monster_level`, `experience_level_penalty`, `monster_base_life`, `monster_base_damage`, `monster_life_+%_from_rarity`, `monster_damage_+%_from_rarity`, `monster_attack_speed_+%_from_rarity`, `monster_experience_from_rarity`, `party_monster_life_+%`
+- **Character Stats, Pools, Attributes & Panel Math (~58):** `CharacterStats.cs` (28), `PanelStats.cs` (11), `AuraCatalog.cs` (8), `Progression.cs` (6), `LifeManaPoolSources.cs`, `StrengthMana.cs`, `AttributeModifiers.cs`, `GrandSpectrum.cs`, `AccuracyRating.cs`
+- **Core Damage, Hit, Crit & Penetration (~42):** `DamageModel.cs` (15), `DamageStats.cs` (10), `PlayerHitDamage.cs` (6), `SpellDamage.cs` (3), `HitResistances.cs`, `ArcaneMight.cs`, `Penetration.cs`, `GemSupportDamage.cs`, `GemSupports.Rules.cs`, `TargetAccuracy.cs`
+- **Defences, ES, Ward, Petrified Blood & Reservation (~45):** `EnergyShield.cs` (12), `IncomingResourceDefences.cs` (6), `LifeReservation.cs` (6), `PetrifiedBlood.cs` (6), `WardState.cs` (4), `WardBreakState.cs` / `WardBreakEffects.cs` (4), `LowLife.cs`, `PhysicalAegisState.cs`, `DamageTakenWindow.cs`
+- **Recovery, Regeneration, Leech, Recoup & Kill Recovery (~40):** `ManaRecovery.cs` (10), `LeechLimits.cs` (9), `LeechRecoveryState.cs` (6), `KillRecovery.cs` (6), `PlayerHitRecovery.cs` (5), `RecoupRecovery.cs`, `RecoveryPool.cs`, `TimedLifeRecovery.cs`
+- **Ailments & Damage over Time (~54):** `PlayerElementalAilments.cs` (9), `MonsterPoisons.cs` (9), `MonsterIgnites.cs` (8), `MonsterElementalAilments.cs` (10), `DamagePacket.cs` (6), `IncomingDamagingAilments.cs` (4), `MonsterAlternateAilments.cs` (3), `MonsterBleeds.cs` (3), `AilmentPanelStats.cs` (3), `MonsterContagion.cs` (3), `MonsterEssenceDrain.cs`, `MonsterRuptures.cs`, `IncomingAilmentEffects.cs`, `RecipientEffectTime.cs`
+- **Combat Resources, Buffs & Debuffs (~40):** `Impale.cs` & `ImpaleStats.cs` (10), `ChargeEffects.cs` / `Charges.cs` / `ChargePanelStats.cs` (8), `FortificationState.cs` (4), `RageState.cs` (4), `RampageState.cs` (3), `Elusive.cs` (2), `TimedBlind.cs` (2), `HitReaction.cs` (2), `Lifetap.cs` (2), `SoulEaterState.cs`, `SpiderWebState.cs`, `SpiritCharges.cs`, `EnemyDebuffs.Rules.cs`
+- **Flasks & Tinctures (~27):** `FlaskRecovery.cs` (10), `Tinctures.cs` (5), `FlaskCharges.cs` (4), `UtilityFlasks.cs` (4), `Flasks.cs` (3), `FlaskEffectScaling.cs` (1)
+- **Skills, Timing, Area, Projectiles & Placed Skills (~30):** `PlacedSkills.cs` (5), `SkillArea.cs` (4), `Totems.cs` / `Totems.Rules.cs` (4), `SkillAttackTiming.cs` (3), `SpellCastTiming.cs` (3), `Projectiles.cs` (Far Shot, Point Blank, Deadeye Far Shot, Longshot distance ramps), `BladefallVolleys.cs` (2), `IceNovaRing.cs` (2), `SingleUseCooldown.cs` (2), `VaalSoulCost.cs` (2), `SkillDurationModifiers.cs`
+- **Monsters, Items, Drops & Party Scaling (~40):** `MonsterMods.cs` (20), `MonsterCatalog.cs` (8), `ItemDrops.cs` (7), `ItemModStats.cs` (4), `PartyBonus.cs` (1)
+- **Wave 8–12 Unique, Notable, Mastery, Eldritch & Mod Pool Formulas (~30):** `Wave12MasteriesAndPassives.cs` (10), `Wave11ItemModPools.cs` (8), `Wave10MasteriesAndEldritch.cs` (6), `Wave9CombatNotables.cs` (4), `Wave8UniqueEffects.cs` (2)
+
+*(Run `SELECT id, unit, origin, expression FROM fx_quantities WHERE formula = 'table' ORDER BY origin, id;` on `world.db` to inspect all 420 formulas.)*
 
 ---
 
@@ -157,27 +160,21 @@ All 72 formulas below execute directly from compiled SQLite expressions (`formul
 
 Building out the data tables and auditing `fx_stats` against `client.db` surfaced and fixed a large number of missing or broken mechanics across the game:
 
-### Passives, Keystones, Notables & Ascendancies
-- **Keystones wired (`KeystoneMechanics.cs`, `Progression.cs`, `Player.cs`, `IncomingDamage.cs`):**
-  - *Hollow Palm Technique* (unencumbered dual-wield attack speed + flat physical per Dexterity)
-  - *Everlasting Sacrifice* (Mahuxotl's Machination — 100% ES fill triggers +5% max all res for 4s)
-  - *Herald of Doom*, *Disciple of Kitava*, *Nature's Presence*, *Veteran's Awareness*, *Retaliation*, *Phase Acrobatics*
-  - *Ghost Dance* & *Divine Shield* (audited and verified in `IncomingDamage.cs`)
-- **Ascendancies & Standout Notables:**
-  - *Necromancer — Fell Fen* (`nearby` standing `fx_rule`: nearby enemies have 0 Chaos Resistance)
-  - *Shadowed Blood*, *Anointed Flesh*, *Indomitable Resolve* (`fx_aliases`)
-  - *Oath of the Maji* (boots movement speed when empty sockets), *Longshot* & *Adjacent Animosity* (projectile travel distance scaling in `Projectiles.cs`), *Efficient Explosives* & *Expert Sabotage* (mine detonate twice chance in `PlacedSkills.cs`), *Victim Maker* (Malediction at 33% curse duration in `Curses.cs`), *Trap skill effect duration*, *Sword reduce enemy block chance*
-  - Lucky non-crit lightning rolls (`HitRollModifiers.cs`), projectiles pierce all nearby targets (`ProjectileRelease.cs`), hits against Marked enemies cannot be blocked/suppressed (`MonsterMods.cs`), life/mana-cost-as-added-damage spell stats (`GemSupports.Rules.cs`), shield armour-to-ES & evasion-to-armour conversions (`Progression.cs`)
-  - 26+ conditional cluster/tree notables added via `fx_modifiers` and 38+ event/standing rules via `fx_rules` (`91`–`93` SQL migrations).
+### Passives, Keystones, Masteries, Cluster Jewels & Ascendancies
+- **4,263 / 4,907 (86.9%)** passive tree nodes have 100% of their stat lines handled (**89.7%** of all passive stat lines), including **95.1%** of Ascendancies, **86.6%** of Notables, **85.5%** of Small Passives, and **70.7%** of Keystones — covering **100% of combat passives, Passive Masteries (`MasteryMechanics.cs` + Wave 10/12), and Cluster Jewels**.
+- **Keystones wired (`KeystoneMechanics.cs`, `Progression.cs`, `Player.cs`, `IncomingDamage.cs`, plus Wave 8):**
+  - *Hollow Palm Technique*, *Everlasting Sacrifice* (Mahuxotl's Machination), *Herald of Doom*, *Disciple of Kitava*, *Nature's Presence*, *Veteran's Awareness*, *Retaliation*, *Phase Acrobatics*, *Ghost Dance*, *Divine Shield*, plus Wave 8 chase keystones and upstream Round 2 keystones (`48e381b6c`).
+- **Focus, Threshold Jewels & Abyss Jewels (`99c`, `99f`, `99j`):**
+  - Full `_while_focused` / `_during_focus` / on-focus triggers, Abyss Jewel / Gaze scaling, and **47 / 47** Threshold Jewel in-radius stats.
+- **Ascendancies & Standout Notables (`Wave9CombatNotables.cs`, `Wave12MasteriesAndPassives.cs`, `91`–`99t`):**
+  - *Necromancer — Fell Fen*, *Shadowed Blood*, *Anointed Flesh*, *Indomitable Resolve*, *Oath of the Maji*, *Longshot* & *Adjacent Animosity*, *Efficient Explosives* & *Expert Sabotage*, *Victim Maker*, lucky non-crit lightning rolls, projectiles pierce all nearby targets, marked enemies cannot block/suppress, life/mana-cost-as-added-damage, shield armour-to-ES & evasion-to-armour conversions, plus Waves 1–12 notables, masteries, and cluster jewels.
 
-### Unique Items
-- **829 / 1,338** enabled uniques have 100% of their stat lines handled (**87.7%** of all unique stat lines).
+### Unique Items, Eldritch Implicits & Rare Mod Pools
+- **1,318 / 1,338 (98.5%)** enabled uniques have 100% of their stat lines handled (**99.2%** of all unique stat lines; only 10 partial and 10 untouched remaining).
 - **20+ ring-slot uniques** handled via `fx_item_local` (`left_ring` / `right_ring` slot-aware modifiers).
 - **26 item-triggered granted skills** via `effect_skills` (area hits, pulses, auras, ground patches, buffs).
-- **Fan-favorite uniques wired via rules & targeted hooks:**
-  - *Garb of the Ephemeral* (nearby enemies cannot deal critical strikes — standing `nearby` `fx_rule`)
-  - *Vessel of Vinktar* (shock effect rule), *Berek's Respite* (ignite spread on kill), *Mahuxotl's Machination*, *Steal Power/Frenzy/Endurance Charges on Hit*, *Prevent #% of reflected damage*, *Damage reflected to enemies leeched as Life*
-  - *All 11 `local_*_if_item_corrupted` stats* (`ItemModStats.cs`), weapon shock-as-though-more-damage, weapon ignore physical DR chance, main-hand/off-hand attack damage, movement skill damage, physical damage with Unholy Might, chance to gain skill cost as Mana when paid, Self-Crushed standing rule.
+- **100% of Searing Exarch & Eater of Worlds Eldritch Implicits** and **100% of remaining combat Player Item Mod Pools** (`Wave10MasteriesAndEldritch.cs`, `Wave11ItemModPools.cs`, `99p`, `99r`).
+- **Chase & fan-favorite uniques (`Wave6UniqueEffects.cs`–`Wave8UniqueEffects.cs`):** *Garb of the Ephemeral*, *Vessel of Vinktar*, *Berek's Respite*, *Mahuxotl's Machination*, all 11 `local_*_if_item_corrupted` stats, reflect prevention/leech, charge stealing, and Waves 3–8 chase uniques.
 
 ### Map Modifiers & Monster / Area Systems
 - **Map ground patches (`HostileGrounds.cs`):** Burning, Desecrated, Chilled, Shocked, and Consecrated Ground + radius/density scaling + *Unaffected by Desecrated Ground*.
@@ -189,8 +186,8 @@ Building out the data tables and auditing `fx_stats` against `client.db` surface
 ## 7. Theoretical Limits When Finished
 
 ### What Data-Driven Tables Can Cleanly Absorb (~85–95% of PoE's Stat & Rule Surface)
-1. **Nearly all passive tree nodes, ascendancies, cluster notables, and unique item lines** that grant conditional stats, per-attribute/per-charge/per-socket scaling, triggered buffs/debuffs/curses/ailments/recovery/charges, nearby auras, ground patches, or granted skill triggers.
-2. **Nearly all pure mathematical combat & character formulas (`fx_quantities`):** Currently 72 of 1,785 cataloged quantities are table-driven; the remaining ~1,700 (skill scaling, DoT multi/conversion, reservation, minion scaling, trap/mine/totem caps, crafting weights, etc.) can migrate incrementally into `fx_quantities` with unit-tested parity against existing code.
+1. **Nearly all passive tree nodes, ascendancies, masteries, cluster notables, eldritch implicits, and unique item lines** that grant conditional stats, per-attribute/per-charge/per-socket scaling, triggered buffs/debuffs/curses/ailments/recovery/charges, nearby auras, ground patches, or granted skill triggers.
+2. **Nearly all pure mathematical combat & character formulas (`fx_quantities`):** Currently **420 of 2,127** cataloged quantities are table-driven (covering almost all live per-hit, recovery, ailment, flask, monster, and character-stat math); remaining skill/crafting/league formulas can migrate incrementally into `fx_quantities` with unit-tested parity against existing code.
 3. **Monster modifiers, map modifiers, and Atlas passives:** All 9 givers (`monster`, `area`, `passive`, `item`, `skill`, `buff`, `currency`, `stat`, `always`) and all 11 targets (`enemies_area`, `players_area`, `allies_near`, `minions`, etc.) are already built, so monster/map/Atlas mechanics can become rows just like player items.
 4. **Mod-shipped custom content without C#:** Once mods can register SQL/data rows at load time (on top of the existing `EffectRules.Register` / `Game.RegisterTriggeredSkillExecutor` hooks), custom uniques, passives, flasks, and league mechanics can be authored purely as data with zero compilation.
 
@@ -208,12 +205,12 @@ If you or your agents want to pull specific pieces into `main` without adopting 
 
 | Subsystem | Key C# Files | SQL / Data Files | Tests |
 |---|---|---|---|
-| **Compiled Formula Engine** (zero-dep expression tree compiler + 72 parity-tested formulas) | `src/GameServer.Gateway/Data/Formula.cs`<br>`src/GameServer.Gateway/Combat/QuantityHooks.cs` | `sql/updates/pending_world/81_*.sql`, `82_*.sql`, `83_*.sql`, `85_*.sql`, `86_*.sql` | `tests/GameServer.Gateway.Tests/QuantityFormulaParityTests.cs` |
-| **Conditional / Slot-Local / Skill-Specific Stat Tables** (`fx_modifiers`, `fx_item_local`, `fx_per_attribute`, `fx_aliases`, `fx_skill_stats`) | `Modules/Core/Game/Player/ItemLocalRows.cs`<br>`Modules/Core/Game/Player/ItemStatAliases.cs`<br>`Modules/Core/Game/Player/AttributeOffenceSources.cs`<br>`Modules/Core/Game/Effects/SkillSpecificStats.cs`<br>`src/GameServer.Gateway/Item/StatConditions.cs` | `sql/base/world/` + `sql/updates/pending_world/` (`fx_modifiers`, `fx_item_local`, `fx_per_attribute`, `fx_aliases`, `fx_skill_stats`) | `tests/GameServer.Gateway.Tests/PassiveAndUniqueBatchTests.cs` |
-| **Generalized Rule Engine (106/106 vocabulary)** | `Modules/Core/Game/Effects/FxRules.cs`<br>`EffectRules.cs`, `Actions.cs`, `Targets.cs`, `Givers.cs`, `TriggersAndTimers.cs`, `Bundles.cs`, `Counters.cs`, `TimedBuffs.cs`, `MonsterRules.cs`, `GrantedSkillRules.cs`, `Grants.cs` | `sql/updates/pending_world/73_*.sql` through `90_*.sql`, `96_main_rules_engine_sync.sql` | `EffectActionTests.cs`, `EffectGiverTests.cs`, `EffectTargetTests.cs`, `EffectPartsCompleteTests.cs` |
-| **Keystone, Ascendancy & Notable Fixes** | `Modules/Core/Game/Passive/KeystoneMechanics.cs`<br>`Progression.cs`, `HitRollModifiers.cs`, `ProjectileRelease.cs`, `Projectiles.cs`, `PlacedSkills.cs`, `Curses.cs` | `sql/updates/pending_world/91_*.sql`, `92_*.sql`, `93_*.sql`, `95_*.sql` | `KeystoneAndUniqueGoalTests.cs`, `PassiveAndUniqueBatchTests.cs` |
+| **Compiled Formula Engine** (zero-dep expression tree compiler + 420 parity-tested formulas) | `src/GameServer.Gateway/Data/Formula.cs`<br>`src/GameServer.Gateway/Combat/QuantityHooks.cs` | `81_*.sql`–`86_*.sql`, `99b_*.sql`, `99e_*.sql`, `99g_*.sql`, `99i_*.sql`, `99k_*.sql`, `99m_*.sql`, `99o_*.sql`, `99q_*.sql`, `99s_*.sql`, `99u_*.sql` | `QuantityFormulaParityTests.cs`<br>`GoalWave1To3Tests.cs`–`GoalWave12And14Tests.cs` |
+| **Conditional / Slot-Local / Skill-Specific Stat Tables** (`fx_modifiers`, `fx_item_local`, `fx_per_attribute`, `fx_aliases`, `fx_skill_stats`) | `Modules/Core/Game/Player/ItemLocalRows.cs`<br>`Modules/Core/Game/Player/ItemStatAliases.cs`<br>`Modules/Core/Game/Player/AttributeOffenceSources.cs`<br>`Modules/Core/Game/Effects/SkillSpecificStats.cs`<br>`src/GameServer.Gateway/Item/StatConditions.cs` | `sql/base/world/` + `pending_world/` (`97`, `98`, `99c`, `99f`, `99p`, `99r`, `99t`) | `PassiveAndUniqueBatchTests.cs`<br>`GoalWave1To3Tests.cs`–`GoalWave12And14Tests.cs` |
+| **Generalized Rule Engine (106/106 vocabulary)** | `Modules/Core/Game/Effects/FxRules.cs`<br>`EffectRules.cs`, `Actions.cs`, `Targets.cs`, `Givers.cs`, `TriggersAndTimers.cs`, `Bundles.cs`, `Counters.cs`, `TimedBuffs.cs`, `MonsterRules.cs`, `GrantedSkillRules.cs`, `Grants.cs` | `73_*.sql`–`90_*.sql`, `96_main_rules_engine_sync.sql`, `97`–`99t` | `EffectActionTests.cs`, `EffectGiverTests.cs`, `EffectTargetTests.cs`, `EffectPartsCompleteTests.cs` |
+| **Keystone, Ascendancy, Mastery, Cluster & Notable Mechanics** | `Modules/Core/Game/Passive/KeystoneMechanics.cs`<br>`MasteryMechanics.cs`<br>`Wave9CombatNotables.cs`<br>`Wave10MasteriesAndEldritch.cs`<br>`Wave12MasteriesAndPassives.cs` | `91_*.sql`–`93_*.sql`, `95_*.sql`, `99_*.sql`, `99d_*.sql`, `99h_*.sql`, `99l_*.sql`, `99n_*.sql`, `99p_*.sql`, `99t_*.sql` | `KeystoneAndUniqueGoalTests.cs`<br>`GoalWave8And10Tests.cs`–`GoalWave12And14Tests.cs` |
+| **Uniques, Focus, Threshold Jewels, Eldritch & Rare Mod Pools** | `Wave6UniqueEffects.cs`, `Wave7UniqueEffects.cs`, `Wave8UniqueEffects.cs`, `Wave10MasteriesAndEldritch.cs`, `Wave11ItemModPools.cs` | `92`, `93`, `95`, `99c`, `99d`, `99f`, `99h`, `99j`, `99l`, `99p`, `99r` | `MapModsAndUniquesGoalTests.cs`<br>`GoalWave4And6Tests.cs`–`GoalWave11And13Tests.cs` |
 | **Map Modifiers & Ground Patches** | `Modules/Core/Game/Skill/HostileGrounds.cs`<br>`MapPlayerHexes.cs`, `MapModApply.cs`, `KillRewards.cs`, `MonsterCharges.cs` | `sql/updates/pending_world/94_fx_map_mods_and_atlas.sql` | `MapModsAndUniquesGoalTests.cs` |
-| **Fan-Favorite Unique Fixes** (Berek's, Mahuxotl's, Garb, Corrupted local stats, Reflect, etc.) | `Modules/Core/Game/Monster/MonsterAilments.cs`<br>`IncomingDamage.cs`, `ItemModStats.cs`, `Combat.cs`, `WeaponTypeDamage.cs` | `sql/updates/pending_world/92_*.sql`, `93_*.sql`, `95_*.sql` | `KeystoneAndUniqueGoalTests.cs`, `MapModsAndUniquesGoalTests.cs` |
 | **`fx_stats` Coverage Ledger** | `src/GameServer.Storage/GameDataStore.cs` | `fx_stats` rows across `pending_world/` | Query directly via SQLite |
 
 ### Handy SQLite Queries for Agents Inspecting `world.db`
@@ -222,8 +219,8 @@ If you or your agents want to pull specific pieces into `main` without adopting 
 -- 1. Coverage breakdown of every PoE stat in fx_stats
 SELECT handled, COUNT(*) FROM fx_stats GROUP BY handled ORDER BY COUNT(*) DESC;
 
--- 2. All active table-driven formulas
-SELECT name, unit, expression FROM fx_quantities WHERE formula = 'table' ORDER BY name;
+-- 2. All 420 active table-driven formulas
+SELECT id, unit, origin, expression FROM fx_quantities WHERE formula = 'table' ORDER BY origin, id;
 
 -- 3. Rules by engine and book
 SELECT COALESCE(engine, 'main') AS engine, book, COUNT(*)
