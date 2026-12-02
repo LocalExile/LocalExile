@@ -151,8 +151,11 @@ public static partial class Game
         ManaSpentLocked(player, plan.Mana, stats);
         ManaCostSelfHitLocked(player, plan.Mana, stats);
         uint adrenaline = Stat.AdrenalineOnVaalSkillUseDurationMs;
-        if (player.WardBreak.GrantAdrenaline(now, stats.GetValueOrDefault(adrenaline), adrenaline))
+        int adrenalineMs = stats.GetValueOrDefault(adrenaline);
+        if (adrenalineMs > 0 && !AlreadyHasAdrenaline(player, now, stats)
+            && player.WardBreak.GrantAdrenaline(now, adrenalineMs, adrenaline))
         {
+            OnAdrenalineGainedLocked(player, now, stats);
             player.Pools = PoolsFor(player, player.Pools.Level);
             player.ApplyMovementSpeed();
         }
