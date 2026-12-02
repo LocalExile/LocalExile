@@ -806,13 +806,15 @@ public static partial class Game
         if (!ExternalTemporalChains(player, "TemporalChains"))
         {
             double oldRate = m.RecipientDebuffRate;
+            int shapersPresence = m.Hostile ? 0 : ShapersPresenceForAlly(player.Area, id);
             double rate;
-            if (!anyActiveCurse && m.EncounterStats is null && m.BuffStats is null && m.TemporaryStats.Count == 0 && ReferenceEquals(m.Mods, MonsterModSet.None))
+            if (shapersPresence == 0 && !anyActiveCurse && m.EncounterStats is null && m.BuffStats is null
+                && m.TemporaryStats.Count == 0 && ReferenceEquals(m.Mods, MonsterModSet.None))
                 rate = 1;
             else
             {
                 var effects = m.Effects;
-                rate = RecipientEffectTime.Rate(2, n => effects[n]);
+                rate = RecipientEffectTime.Rate(2, n => effects[n] + (n == Stat.BuffTimePassedPlusPct ? shapersPresence : 0));
             }
             if (rate != oldRate)
             {
