@@ -1448,7 +1448,7 @@ public static partial class Game
                 if (pyroclast) use = PyroclastMortars(player, placed, use);
                 // The rig's flight clip is what shows art that has no default animation (Spark's sparks).
                 var offense = ((ProjectileOffense)use.Payload!).ScaleDamage(releaseMore);
-                return use with { Payload = offense with { ClientPredicted = false,
+                return use with { Payload = offense with { ClientPredicted = false, FromTrapOrMine = true, FromMine = placed.Mine,
                     Penetration = placed.Mine ? WithMinePenetration(offense.Penetration,
                         offense.ActualCaster ?? CharacterPlayerStats(player), offense.SkillStats) : offense.Penetration,
                     Presentation = WithProjectileClips(offense.Presentation, SkillsFor(player).Clips(use.Profile.Id),
@@ -1644,16 +1644,16 @@ public static partial class Game
                 takenRules = new(BearTrapDamageTaken(m, now), 0, false, overwhelmPhys);
             }
             int sourceMultiplier = StunnedTargetCriticalMultiplier(m, multiplier, owner, placed.Own, now);
-            int ordinaryMultiplier = critical ? CriticalMultiplierOn(m, sourceMultiplier, now, owner, placed.Own) : 100;
-            int hitMultiplier = BifurcatedCriticalMultiplier(ordinaryMultiplier, twiceCritical);
-            if (critical) damage = DamageModel.CriticalDamage(damage, hitMultiplier);
+            int hitMultiplier = critical ? CriticalMultiplierOn(m, sourceMultiplier, now, owner, placed.Own) : 100;
+            int criticalDamageMultiplier = BifurcatedCriticalMultiplier(hitMultiplier, twiceCritical);
+            if (critical) damage = DamageModel.CriticalDamage(damage, criticalDamageMultiplier);
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, now, damage, takenRules);
             if (placed.Mine && placed.Own.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0)
                 LeechPlacedMineHitLocked(player, m, mitigated, spell, damage, now, owner, rules: takenRules);
             if (spellImpale || killingBlowImpale > 0 || m.Impale.Stacks > 0)
             {
                 var impale = spellImpale ? (critical ? spellImpaleCritical : spellImpaleNormal) : secondaryImpale;
-                int physicalMultiplier = spellImpale ? hitMultiplier : critical ? multiplier : 100;
+                int physicalMultiplier = spellImpale ? criticalDamageMultiplier : critical ? multiplier : 100;
                 double physical = rolled[DamageType.Physical].Min * Math.Max(0, physicalMultiplier) / 100d;
                 damage = ApplyPlayerImpaleContact(player, m, damage, physical, now, now, impale, AreaRng(player)).Damage;
             }
@@ -1670,8 +1670,10 @@ public static partial class Game
             double targetAilmentMore = ailmentMore * targetMore;
             if (hex is not null)
                 targetAilmentMore *= Math.Max(0, 1 + GolemStat(placed.Own, Stat.HexblastAilmentDamagePlusPctFinalIfHexed) / 100d);
-            var poison = RepeatAilment(profile.Poison, targetAilmentMore);
-            AilmentsOnHitLocked(player, id, m, mitigated, spell, critical, ordinaryMultiplier, playerStats, placed.Own, now,
+            var poison = RepeatAilment(profile.Poison with { PlacedChance = ActorScale.Saturate(
+                (long)playerStats.GetValueOrDefault(Stat.TrapsAndMinesPctChanceToPoison)
+                + placed.Own.GetValueOrDefault(Stat.TrapsAndMinesPctChanceToPoison)) }, targetAilmentMore);
+            AilmentsOnHitLocked(player, id, m, mitigated, spell, critical, hitMultiplier, playerStats, placed.Own, now,
                 AreaRng(player), attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
                 sourceEffect: placed.Effect, poison: poison, sourceSkill: placed.Skill,
                 blind: BlindHitInput.Capture(playerStats, placed.Own, offenseSnapshot?.WeaponLocal),

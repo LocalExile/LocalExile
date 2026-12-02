@@ -12,7 +12,7 @@ public static partial class Game
 
     sealed record InfernalBlowUse(ushort SkillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) Gem,
-        SupportedGem Source, SkillCriticalRoll? Critical, ushort Sequence, RuthlessUse Ruthless, int Repeat, bool Exerted,
+        SupportedGem Source, SkillCriticalRoll? Critical, ushort Sequence, RuthlessUse Ruthless, int Repeat, bool Exerted, bool OwnerContact = true,
         RetainedAreaAttack? MirageAttack = null);
 
     sealed class InfernalBlowMark(ProjectileSession session, InfernalBlowUse first, uint entity, SpawnedMonster? target)
@@ -164,10 +164,10 @@ public static partial class Game
         var ignite = WithIgniteSpread(IgniteSettingsFrom(ailmentRows, "secondary", Get), stats, own, false, "secondary");
         if (use.MirageAttack is { } mirage)
             ignite = RepeatAilment(ignite, mirage.AilmentMore);
-        bool ownerContact = use.MirageAttack is null;
+        bool ownerContact = use.OwnerContact && use.MirageAttack is null;
         ReleaseSkillCorpseExplosion(session, corpseId, corpse, at, now, radius, basis, Resolve,
-            Penetration.Of(stats, Stats, attack: false), Get(Stat.CannotPenetrateOrIgnoreElementalResistances), "Infernal Blow",
-            cull: Cull.Of(null, own, critical: false, spell: false),
+            Penetration.Of(stats, Stats, attack: false, own), Get(Stat.CannotPenetrateOrIgnoreElementalResistances), "Infernal Blow",
+            source: new(use.Gem.Effect, stats, own, ownerContact), cull: Cull.Of(null, own, critical: false, spell: false),
             leech: ownerContact ? SecondaryHitLeechSources(stats, own) : null, ignite: ignite, playerOwned: ownerContact);
     }
 

@@ -153,9 +153,9 @@ public static partial class Game
         {
             if (observationWeights is null) GameEvents.RunPlayerDamageOverTime(player, type, damage, now);
             else ReportShiftedDot(player, observation, observationWeights, type, damage, now);
-            int bypass = ActorScale.Saturate((long)stat(IncomingResourceDefences.BypassStat)
+            int bypass = stat(Stat.KeystoneDivineFlesh) != 0
+                ? 100 : ActorScale.Saturate((long)stat(IncomingResourceDefences.BypassStat)
                 + (type == DamageType.Physical ? stat(Stat.PctPhysicalDamageBypassesEnergyShield) : 0));
-            if (stat(Stat.KeystoneDivineFlesh) != 0) bypass = 100;
             return IncomingResourceDefences.DamageOverTime(player.EnergyShield, damage, bypass, now, ref bypassCarry);
         }
         RecoverElementalDamageAsLife(player, damage, stat);
@@ -193,10 +193,10 @@ public static partial class Game
 
     static int DamagePlayerHitFrom(Player player, int physical, int other, int chaos, double at,
         IReadOnlyDictionary<uint, int> playerStats, DamagePacket types, uint attacker, bool enemyHit, bool reportHit,
-        out (DamagePacket? Taken, int Damage) report, DamagePacket? lifeAndShieldRecoup = null,
+        out (DamagePacket? Taken, int Damage, double LifeLeech) report, DamagePacket? lifeAndShieldRecoup = null,
         bool recoupSuppressed = false)
     {
-        report = (reportHit ? DamagePacket.Empty : null, 0);
+        report = (reportHit ? DamagePacket.Empty : null, 0, 0);
         uint lifeBefore = player.PlayerLife;
         if (player.Immune) return 0;
         // "You cannot be Damaged or Killed": base_cannot_be_damaged (BuffDefinitions 261 shrine_godmode, the Divine

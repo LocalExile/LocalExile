@@ -1093,7 +1093,6 @@ public static partial class Game
         var resistance = HitResistMods(caster, skill.Stats, weaponLocal);
         var blind = BlindHitInput.Capture(caster, skill.Stats, weaponLocal);
         var ailmentSkillStats = attack ? WithWeaponAilmentStats(skill.Stats, weaponLocal) : skill.Stats;
-        var cull = new Cull(0, 0, CannotKill: skill.Stats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0);
         var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: !attack,
             elementalSkill: IsElementalSkill(player, skill.Effect))
             .ForWeapon(weaponLocal);
@@ -1173,6 +1172,11 @@ public static partial class Game
                 damage = WithImpaleHitLocked(player, m, damage, rolled, crit,
                     BifurcatedCriticalMultiplier(sourceMultiplier + LifeCriticalMultiplier(m, caster, skill.Stats), twiceCritical), settings).Damage;
             }
+            bool shockwave = SkillsFor(player).EffectId(skill.Effect) is "ShockwaveTotem" or "ShockwaveTotemAltX";
+            bool cannotKill = skill.Stats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0;
+            var cull = shockwave
+                ? Cull.Of(null, skill.Stats, crit, spell: true) with { RecoverLifePct = 0, CannotKill = cannotKill }
+                : new Cull(0, 0, CannotKill: cannotKill);
             if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: totem.At, cull: cull) is not { } accepted) return;
             if (ElementalOverloadCritLocked(player, totem.SkillId, SkillsFor(player).EffectId(skill.Effect), ownerStats, crit)
                 is { } overload)

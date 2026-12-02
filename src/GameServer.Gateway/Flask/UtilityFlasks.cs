@@ -574,20 +574,21 @@ public static class UtilityFlasks
         }
 
         // Merge overlapping paid flask effects before integrating the eligible time.
-        public double ManaRecoverySeconds(double from, double to)
+        public double ManaRecoverySeconds(double from, double to, Func<double, double, double>? measure = null)
         {
             if (to <= from) return 0;
-            if (!tracksManaRestrictions) return to - from;
+            double total = measure?.Invoke(from, to) ?? to - from;
+            if (!tracksManaRestrictions) return total;
             double blocked = 0, through = from;
             lock (_lock)
                 foreach (var (start, end) in ManaRestrictions().OrderBy(window => window.Start))
                 {
                     double begin = Math.Max(through, start), finish = Math.Min(to, end);
                     if (finish <= begin) continue;
-                    blocked += finish - begin;
+                    blocked += measure?.Invoke(begin, finish) ?? finish - begin;
                     through = finish;
                 }
-            return Math.Max(0, to - from - blocked);
+            return Math.Max(0, total - blocked);
         }
 
         // The resource writer has consumed every source through this boundary.

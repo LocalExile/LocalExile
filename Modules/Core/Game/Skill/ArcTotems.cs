@@ -185,7 +185,6 @@ public static partial class Game
             elementalSkill: IsElementalSkill(player, skill.Effect));
         int range = ArcChainRange(Get(Stat.ArcChainDistance), Get(Stat.ChainingRangePlusPct));
         int chains = FinalChainCount(Get(Stat.NumberOfChains), Get(Stat.SupportChainCountPlusPctFinal));
-        var cull = new Cull(0, 0, CannotKill: Get(Stat.HitsCannotKillEnemies) != 0);
         string? effect = SkillsFor(player).EffectId(skill.Effect);
         int extraRolls = hitRolls.WithSkillLuck(ArcExtraRolls(player, effect, caster)).DamageExtraRolls;
         void Land(uint id, int remaining, (int X, int Y) from)
@@ -210,6 +209,10 @@ public static partial class Game
                 ? CriticalMultiplierOn(m, SupportedCriticalMultiplier(player, skillId), now, caster, skill.Stats) : 100;
             if (crit) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(criticalMultiplier, twiceCritical));
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, now, damage, takenRules);
+            bool cannotKill = Get(Stat.HitsCannotKillEnemies) != 0;
+            var cull = totem
+                ? Cull.Of(null, skill.Stats, crit, spell: true) with { RecoverLifePct = 0, CannotKill = cannotKill }
+                : new Cull(0, 0, CannotKill: cannotKill);
             if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: from, cull: cull) is not { } accepted) return;
             if (ElementalOverloadCritLocked(player, skillId, effect, ownerStats, crit) is { } overload)
                 session.Packet(overload);

@@ -109,6 +109,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         foreach (uint name in ChargeTriggers.Observed) Record(name);
         Record(Stat.KeystoneQuietMight);
         Record(Stat.KeystoneConduit);
+        Record(Stat.EnduranceOnlyConduit);
         observed = seen;
     }
 
@@ -244,6 +245,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         SettleDegeneration(now);
         observed[Stat.KeystoneQuietMight] = stats(Stat.KeystoneQuietMight);
         observed[Stat.KeystoneConduit] = stats(Stat.KeystoneConduit);
+        observed[Stat.EnduranceOnlyConduit] = stats(Stat.EnduranceOnlyConduit);
         if (e is ChargeEvent.WhenHit) { LastHitAt = now; Degeneration.HitUntil = now + RecentlySeconds; }
         if (e is ChargeEvent.Hit { Critical: true }) Degeneration.CritUntil = now + RecentlySeconds;
         if (e is ChargeEvent.Set set)
@@ -376,7 +378,8 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         if (gain.Count > 0 && l.Maximum > 0 && !Converted(gain.Type))
         {
             gained?.Invoke(gain.Type, now);
-            if (!gain.Shared && now2 > l.Minimum && Observed(Stat.KeystoneConduit) != 0)
+            if (!gain.Shared && now2 > l.Minimum && (Observed(Stat.KeystoneConduit) != 0
+                || gain.Type == ChargeType.Endurance && Observed(Stat.EnduranceOnlyConduit) != 0))
                 ShareCharge?.Invoke(gain.Type, now);
         }
         log.Add($"{gain.Source}: {Charges.Label(gain.Type, Converted(gain.Type))} charges {before} -> {now2}/{l.Maximum}" +

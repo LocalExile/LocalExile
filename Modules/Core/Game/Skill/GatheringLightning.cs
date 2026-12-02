@@ -21,9 +21,6 @@ static partial class Game
         GatheringLightningStates.TryGetValue(player, out var state) && ReferenceEquals(player.Area, state.Area)
             && now < state.Until && player.Area.Buffs.Has(player.Id, GatheringLightningBuffRow, player.Id) ? state : null;
 
-    static int FinalChainCount(long chains, int more) =>
-        (int)Math.Clamp(Math.Max(0, chains) * (100m + more) / 100m, 0, int.MaxValue);
-
     static int GatheringLightningChains(Func<uint, int> get, int stacks) =>
         FinalChainCount((long)get(Stat.NumberOfChains) + get(Stat.AdditionalBeamOnlyChains) + stacks,
             get(Stat.SupportChainCountPlusPctFinal));

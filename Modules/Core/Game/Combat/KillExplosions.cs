@@ -154,9 +154,29 @@ public static partial class Game
             conversion ?? DamageStats.Conversion(player, Stats, attack: null), spell: false, area: true, secondary: true);
     }
 
+    sealed record SkillCorpseExplosionContact(int Effect, IReadOnlyDictionary<uint, int> Caster,
+        IReadOnlyDictionary<uint, int> Skill, bool PlayerOwned);
+
+    static MonsterPoisons.Settings SecondaryExplosionPoison(DamagePacket basis, DamageConversion conversion, Func<uint, int> get)
+    {
+        if (get(Stat.BaseChanceToPoisonOnHitPct) <= 0 && get(Stat.ChaosDamageChanceToPoisonPct) <= 0) return default;
+        var profile = AilmentPanelStats.Compute(new("secondary", Spell: false), basis, conversion, get);
+        return PoisonSettingsFrom(profile, "secondary", get);
+    }
+
+    static void ApplySecondaryExplosionPoison(Player player, uint id, SpawnedMonster target, DamagePacket mitigated,
+        bool critical, IReadOnlyDictionary<uint, int> stats, MonsterPoisons.Settings poison, double now, Random rng)
+    {
+        if (!TryPoisonOnHitLocked(player, target, mitigated, spell: false, critical, stats, null, poison, now, rng,
+            out _, out _)) return;
+        player.Area.ActivePoisonMonsters.Add(id);
+        ShowPoisonBuff(player, id, target, PoisonBuffToShow(player, target, now));
+    }
+
     static void ReleaseSkillCorpseExplosion(ProjectileSession session, uint corpseId, SpawnedMonster corpse,
         (int X, int Y) at, double now, int radius, DamagePacket basis, Func<DamagePacket, DamagePacket> resolveHit,
-        Penetration.PerType penetration, int cannotPenetrate, string skill, Cull cull = default, LeechSources? leech = null,
+        Penetration.PerType penetration, int cannotPenetrate, string skill, SkillCorpseExplosionContact? source = null,
+        Cull cull = default, LeechSources? leech = null,
         MonsterIgnites.Settings ignite = default, bool playerOwned = true)
     {
         var player = session.Player;
@@ -169,20 +189,55 @@ public static partial class Game
         }
         var packet = resolveHit(basis);
         var rng = AreaRng(player);
+        var rolls = source is null ? default : HitRollsFor(source.Caster).ForSkill(source.Skill.GetValueOrDefault, spell: false);
+        var blind = source is null ? default : BlindHitInput.Capture(source.Caster, source.Skill);
         foreach (var (id, enemy) in player.Area.MonstersNear(at, radius))
         {
             if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || Dist(at, enemy.Walk.Position(now)) > radius)
                 continue;
             var added = PoachersAddedPhysical(enemy, now);
             var contact = added.IsZero ? packet : resolveHit(basis.Add(DamageType.Physical, added)).Roll(rng);
-            var resisted = MitigateMonsterHit(enemy, contact, now, PenetrationAgainst(player, id, now, penetration), cannotPenetrate);
+            bool invert = false;
+            if (source is not null)
+            {
+                int hypothermia = source.Skill.GetValueOrDefault(Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal);
+                if (hypothermia != 0 && enemy.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
+                    contact = contact.Scale(Math.Max(0, 1 + hypothermia / 100.0));
+                contact = rolls.Against(enemy, now).ApplyDamageMultiplier(contact, rng);
+                invert = rolls.InvertsResistance(rng, source.Skill.GetValueOrDefault(
+                    Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance));
+            }
+            var resisted = MitigateMonsterHit(enemy, contact, now, PenetrationAgainst(player, id, now, penetration),
+                cannotPenetrate, invertElemental: invert);
             int damage = MonsterTakesMitigated(enemy, resisted, false, now);
+            uint lifeBefore = enemy.Life;
             void LeechFromHit() => LeechOnHitTargetLocked(player, enemy,
                 MonsterTakenComponents(enemy, resisted, spell: false, now, default), damage, leech!, id);
             if (ApplyTypedMonsterHitLocked(player, enemy, damage,
                 MonsterHitChaosDamage(enemy, resisted, spell: false, now, damage), allyAt: at, cull: cull,
                 onAccepted: leech is null ? null : LeechFromHit) is not { } hit)
                 continue;
+            if (source is not null && hit.Life > 0 && damage > 0)
+            {
+                var targetAt = enemy.Walk.Position(now);
+                AilmentsOnHitLocked(player, id, enemy, resisted, spell: false, critical: false, 100,
+                    source.Caster, source.Skill, now, rng, sourceEffect: -1, blind: blind,
+                    hitOrigin: at, playerHit: source.PlayerOwned, playerAilmentOwned: source.PlayerOwned);
+                if (enemy.NativeKnockbackPending is not null)
+                {
+                    ushort flags = MonsterHitFlags(blocked: false, critical: false);
+                    byte kind = 3, angle = HitAngle(targetAt.X - at.X, targetAt.Y - at.Y);
+                    ConsumeNativeKnockbackLocked(enemy, ref flags, ref kind, ref angle, out ushort speed, out ushort distance);
+                    session.World(player.Id, InstanceProtocol.ActionHit(player.Id, 0xffff, id,
+                        flags: flags, kind: kind, code: HitCode(resisted), angle: angle, u3c: speed, u3e: distance));
+                }
+                var stun = OwnerStun(player, source.Effect, enemy, damage, resisted, melee: false, spell: false,
+                    critical: false, source.Caster, source.Skill, lifeBefore, localStunReduction: 0, weaponClass: "");
+                if (!source.PlayerOwned) stun = stun with { Owner = null };
+                if (HitReaction.TryFlinch(enemy, stun, now, rng))
+                    player.Minions.OutputQueue.Add(new([], $"0x01d1 monster 0x{id:x} TakeHit recovery", id, enemy,
+                        PlayerMinions.OutputKind.Flinch, enemy.FlinchUntil, enemy.ActionGeneration));
+            }
             if (hit.StageStarts) CommitBossStage(player, id, enemy, now);
             if (hit.Life == 0) SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
             session.World(id, InstanceProtocol.LifeUpdate(id, hit.Life),
