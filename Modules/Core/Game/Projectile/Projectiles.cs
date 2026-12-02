@@ -1391,7 +1391,7 @@ public static partial class Game
             }
             if (shot.WeaponAttack && shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage && target.Hostile)
             {
-                RecordWeaponContactLocked(Player, at, shot.SkeletonWeaponContactSource);
+                RecordWeaponContactLocked(Player, at, shot.SkeletonWeaponContactSource, critical && target.Hostile);
                 if (ownHit && !immune && shot.WeaponHitTriggers is { } weaponTriggers)
                     ReleaseWeaponHitTriggers(Player, weaponTriggers, target, at, critical);
                 if (ownHit && !immune && !string.IsNullOrEmpty(shot.WeaponClass))
