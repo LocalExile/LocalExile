@@ -1414,8 +1414,8 @@ public static partial class Game
         player.FlaskEffects.ResumeAt(last);
         double lifeRate = 0, esFromLifeRate = 0, manaRate = 0, burnPerSecond = 0, preventedPerSecond = 0, lifeRegenFactor = 1;
         double dotOnset = double.NegativeInfinity;
-        bool recoverySampleMoving = false;
         bool zealotsOath = false, convertLifeRegen = false, vaalPact = false, piousEsActive = false;
+        bool recoverySampleMoving = false;
         bool cleanseCurses = false, cleanseAilments = false;
         double? periodicRegenStart = null, periodicShieldRegenStart = null, periodicCleanseStart = null;
         double periodicLifePerSecond = 0, periodicEsPerSecond = 0, periodicShieldRegenPerEvasion = 0, piousScaledFactor = 0, piousWardBreakFactor = 0;
@@ -1614,11 +1614,8 @@ public static partial class Game
                         : player.PlayerMaxLife * (double)itemAuras.LifePerMinutePct / 6000
                             * PanelStats.LifeRegenerationMultiplier(RecoveryStat) * lifeRegenFactor * seconds;
                     double manaRecovery = manaRate * seconds;
-                    double lifeRecovery = lifeRate * seconds, shieldRecovery = esFromLifeRate * seconds;
-                    bool lifeDependsOnMoving = RecoveryStat(Stat.LifeRegenerationPerMinuteWhileMoving) != 0
-                        || RecoveryStat(Stat.LifeRegenerationRatePerMinutePctWhileMoving) != 0;
                     bool manaDependsOnMoving = RecoveryStat(Stat.ManaRegenerationRatePlusPctWhileMoving) != 0;
-                    double extraMoving = lifeDependsOnMoving || manaDependsOnMoving
+                    double extraManaMoving = manaDependsOnMoving
                         ? player.Walk.MovingSeconds(recoveryFrom, now) - (recoverySampleMoving ? seconds : 0) : 0;
                     double ManaPerSecond(bool moving)
                     {
@@ -1628,9 +1625,19 @@ public static partial class Game
                         return PanelStats.ManaPerMinute(ManaWithAura, player.Pools.Mana) / 60;
                     }
                     if (itemAuras.ManaRatePct != 0) manaRecovery = ManaPerSecond(recoverySampleMoving) * seconds;
-                    if (extraMoving != 0 && manaDependsOnMoving)
-                        manaRecovery += (ManaPerSecond(true) - ManaPerSecond(false)) * extraMoving;
-                    if (extraMoving != 0 && lifeDependsOnMoving)
+                    if (extraManaMoving != 0 && manaDependsOnMoving)
+                        manaRecovery += (ManaPerSecond(true) - ManaPerSecond(false)) * extraManaMoving;
+                    double takenFactor = RecoveryStat(Stat.BaseCannotBeDamaged) > 0 ? 0
+                        : PlayerFinalOverTimeTakenFactor(player, RecoveryStat, lifeFlaskActive)
+                            * Math.Max(0, 1 + RecoveryStat(Stat.DegenEffectPlusPct) / 100.0);
+                    bool movingNow = player.Walk.Moving(now);
+                    double manaPerSecond = seconds > 0 ? manaRecovery / seconds : 0;
+                    double lifeRecovery = lifeRate * seconds, shieldRecovery = esFromLifeRate * seconds;
+                    bool lifeDependsOnMoving = RecoveryStat(Stat.LifeRegenerationPerMinuteWhileMoving) != 0
+                        || RecoveryStat(Stat.LifeRegenerationRatePerMinutePctWhileMoving) != 0;
+                    double extraMoving = lifeDependsOnMoving
+                        ? player.Walk.MovingSeconds(recoveryFrom, now) - (recoverySampleMoving ? seconds : 0) : 0;
+                    if (extraMoving != 0)
                     {
                         var moved = PanelStats.LifeRegeneration(PanelStats.WhileMoving(RecoveryStat, true),
                             player.Pools.Life, player.Pools.EnergyShield, lifeRegenFactor);
@@ -1638,10 +1645,6 @@ public static partial class Game
                         lifeRecovery += (moved.Life - still.Life) * extraMoving / 60;
                         shieldRecovery += (moved.EnergyShield - still.EnergyShield) * extraMoving / 60;
                     }
-                    double takenFactor = RecoveryStat(Stat.BaseCannotBeDamaged) > 0 ? 0
-                        : PlayerFinalOverTimeTakenFactor(player, RecoveryStat, lifeFlaskActive)
-                            * Math.Max(0, 1 + RecoveryStat(Stat.DegenEffectPlusPct) / 100.0);
-                    bool movingNow = player.Walk.Moving(now);
                     if (movingNow) player.StationarySince = double.NegativeInfinity;
                     else if (!double.IsFinite(player.StationarySince)) player.StationarySince = now;
                     bool takingDotNow = player.TrapDegenPerSecond > 0 || burnPerSecond > 0
@@ -1744,7 +1747,7 @@ public static partial class Game
                             || unhingedHitLife > 0 || preventedLife > 0));
                     AdvanceTincturesLocked(player, now, seconds, recoveryStats, out double tinctureManaDrain,
                         out double tinctureLifeDrain, ref deactivatedTinctures);
-                    double baseManaDelta = mana + manaRecovery + leeched.Mana
+                    double baseManaDelta = mana + manaPerSecond * seconds + leeched.Mana
                         - BladefallManaSpent(player, seconds, waivedManaSeconds) - tinctureManaDrain;
                     var (agnosticSacrifice, agnosticLife) = AgnosticStep(lifeBefore, player.PlayerMaxLife, lifeCap,
                         manaBefore, player.Pools.Mana, seconds, recoveryStats, Math.Max(0, baseManaDelta));

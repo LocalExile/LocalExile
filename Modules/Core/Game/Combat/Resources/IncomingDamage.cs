@@ -142,12 +142,13 @@ public static partial class Game
         {
             if (observationWeights is null) GameEvents.RunPlayerDamageOverTime(player, type, damage, now);
             else ReportShiftedDot(player, observation, observationWeights, type, damage, now);
-            bool divineFlesh = stat(Stat.KeystoneDivineFlesh) != 0;
-            bool protectsMana = !divineFlesh
-                && (stat(Stat.VirtualEnergyShieldProtectsMana) != 0 || stat(Stat.KeystoneEldritchBattery) != 0);
-            int bypass = protectsMana ? 100 : ActorScale.Saturate((long)stat(IncomingResourceDefences.BypassStat)
+            int bypass = stat(Stat.KeystoneDivineFlesh) != 0
+                ? 100 : ActorScale.Saturate((long)stat(IncomingResourceDefences.BypassStat)
                 + (type == DamageType.Physical ? stat(Stat.PctPhysicalDamageBypassesEnergyShield) : 0));
-            int remaining = IncomingResourceDefences.DamageOverTime(player.EnergyShield, damage, bypass, now, ref bypassCarry);
+            bool protectsMana = stat(Stat.KeystoneDivineFlesh) == 0
+                && (stat(Stat.VirtualEnergyShieldProtectsMana) != 0 || stat(Stat.KeystoneEldritchBattery) != 0);
+            int remaining = IncomingResourceDefences.DamageOverTime(player.EnergyShield, damage,
+                protectsMana ? 100 : bypass, now, ref bypassCarry);
             return DamageManaBeforeLifeOverTime(player, type, remaining, now, stat, protectsMana, ref player.NonChaosDotManaCarry);
         }
         RecoverElementalDamageAsLife(player, damage, stat);
@@ -185,7 +186,8 @@ public static partial class Game
 
     static int DamagePlayerHitFrom(Player player, int physical, int other, int chaos, double at,
         IReadOnlyDictionary<uint, int> playerStats, DamagePacket types, uint attacker, bool enemyHit, bool reportHit,
-        out (DamagePacket? Taken, int Damage, double LifeLeech) report)
+        out (DamagePacket? Taken, int Damage, double LifeLeech) report, DamagePacket? lifeAndShieldRecoup = null,
+        bool recoupSuppressed = false)
     {
         report = (reportHit ? DamagePacket.Empty : null, 0, 0);
         uint lifeBefore = player.PlayerLife;

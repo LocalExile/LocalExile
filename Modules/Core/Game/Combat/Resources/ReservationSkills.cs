@@ -259,7 +259,8 @@ public static partial class Game
         {
             if (target == 0 || !player.Area.Monsters.TryGetValue(target, out var first) || !Available(target, first))
                 yield break;
-            int chains = Math.Max(0, GolemStat(skill.Stats, Stat.NumberOfChains));
+            int chains = FinalChainCount(GolemStat(skill.Stats, Stat.NumberOfChains),
+                GolemStat(skill.Stats, Stat.SupportChainCountPlusPctFinal));
             var centre = first.Walk.Position(now);
             yield return (target, first, player.Walk.Position(now));
             if (chains == 0) yield break;
@@ -290,9 +291,10 @@ public static partial class Game
         bool herald = IsHeraldAura(aura.EffectId);
         int Player(uint n) => GolemStat(playerStats, n);
         int Own(uint n) => GolemStat(skill.Stats, n);
+        var penetration = thunder || tempest ? Penetration.Of(playerStats, Stats, attack: false, skill.Stats) : default;
+        var leech = tempest ? HitLeechSources(playerStats, attack: false, skill.Stats) : default;
         var hitRolls = HitRollsFor(playerStats).ForSkill(Own, spell,
             elementalSkill: IsElementalSkill(player, aura.Effect));
-        var penetration = thunder ? Penetration.Of(playerStats, Stats, attack: false, skill.Stats) : default;
         LeechSources? thunderLeech = null;
         if (thunder && Own(Stat.LifeLeechFromAnyDamagePermyriad) is > 0 and var lifeLeech)
         {
@@ -335,10 +337,16 @@ public static partial class Game
                     : CriticalChanceFinal.Project((long)Player(AddedBaseCriticalStrike.Generic) + Own(AddedBaseCriticalStrike.Generic)
                         + (herald ? Player(Stat.AdditionalCriticalStrikeChancePermyriadWithHeraldSkills) : 0),
                         (long)Player(Stat.CriticalStrikeChancePlusPct) + Own(Stat.CriticalStrikeChancePlusPct), Player, Own);
-                bool critical = RandomRolls.Chance(criticalChance + BrittleCriticalChance(m, now), 10000, AreaRng(player));
+                criticalChance += BrittleCriticalChance(m, now);
+                bool twiceCritical = false;
+                bool critical = spell && BifurcatesSpellCritical(playerStats, skill.Stats)
+                    ? RollCriticalStrike(player, criticalChance, out twiceCritical, skill.Stats, attack: false,
+                        playerStats: playerStats, random: AreaRng(player))
+                    : RandomRolls.Chance(criticalChance, 10000, AreaRng(player));
                 int multiplier = spell ? SupportedCriticalMultiplier(player, aura.SkillId)
                     : CriticalHitMultiplier(150L + Player(Stat.BaseCriticalStrikeMultiplierPlus)
                         + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, skill.Stats);
+                multiplier = BifurcatedCriticalMultiplier(multiplier, twiceCritical);
                 var rolled = targetPacket.Roll(AreaRng(player)).Scale(critical ? multiplier / 100.0 : 1);
                 rolled = hitRolls.Against(m, now).ForCriticalStrike(critical, playerStats, skill.Stats)
                     .ApplyDamageMultiplier(rolled, AreaRng(player));
@@ -355,13 +363,14 @@ public static partial class Game
                     additionalElementalTakenPct: witheredElemental);
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, now, damage, takenRules);
                 uint lifeBefore = m.Life;
-                var cull = thunder ? Cull.Of(playerStats, skill.Stats, critical, spell: false) : default;
-                Action? leech = thunderLeech is { } sources && damage > 0
+                var cull = thunder || tempest ? Cull.Of(playerStats, skill.Stats, critical, spell) : default;
+                var counterLeech = thunder ? thunderLeech : tempest ? leech : null;
+                Action? onAccepted = counterLeech is { } sources && damage > 0
                     ? () => LeechOnHitTargetLocked(player, m, MonsterTakenComponents(m, mitigated, spell, now, takenRules),
                         damage, sources, id, critical)
                     : null;
-                if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, cull: cull, critical: critical,
-                        onAccepted: leech) is not { } hit) continue;
+                if (ApplyMonsterHitCoreLocked(player, m, damage, null, null, null, cull, playerStats, chaosDamage,
+                        critical: critical, onAccepted: onAccepted) is not { } hit) continue;
                 StunHit? stun = thunder ? OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false,
                     spell: false, critical, playerStats, skill.Stats, lifeBefore, localStunReduction: 0, weaponClass: "") : null;
                 if (thunder)
@@ -380,6 +389,19 @@ public static partial class Game
                 }
                 ApplyMonsterReflectToPlayerLocked(player, id, m, mitigated, damage, critical, now, playerStats,
                     skill.Stats, takenRules, spell);
+                if (tempest)
+                {
+                    ArcaneSurgeOnSpellHitLocked(player, playerStats, m);
+                    player.RecentEvents.RecordCriticalOutcome(now, critical);
+                    stun = OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false, spell: true,
+                        critical, playerStats, skill.Stats, lifeBefore);
+                    CrueltyOnHitLocked(player, aura.SkillId, damage, lifeBefore, m.MaxLife, skill.Stats, now);
+                    PhantasmsOnHitLocked(player, m, aura.SkillId, now, AreaRng(player), skill: skill.Stats);
+                    ChargesOnHit(player, m, critical, spell: true, skill.Effect, skill.Level, skill.Quality,
+                        melee: false, primary: id == target, skillStats: skill.Stats);
+                    if (ElementalOverloadCritLocked(player, aura.SkillId, aura.EffectId, playerStats, critical) is { } eoPacket)
+                        player.Minions.OutputQueue.Add(new(eoPacket, "Elemental Overload from Tempest Shield", WorldId: player.Id));
+                }
                 if (critical && herald) player.RecentEvents.Record(StatConditions.CritWithHerald, now);
                 bool thunderKill = thunder && hit.Life == 0;
                 if (thunderKill) DevourOnKill(player, m, skill.Stats);
@@ -392,6 +414,9 @@ public static partial class Game
                     AilmentsOnHitLocked(player, id, m, mitigated, spell, critical, 100, playerStats, own, now,
                         AreaRng(player), sourceEffect: skill.Effect, poison: profile.Poison,
                         blind: BlindHitInput.Capture(playerStats, own));
+                    if (thunder)
+                        CursesOnHitLocked(player, m, aura.SkillId, spell: false, now, own, playerStats,
+                            playerHit: false, ownHit: false, random: AreaRng(player), allowSecondaryHextouch: true);
                     if (m.Life > 0 && (critical ? profile.Ignite.CriticalMax : profile.Ignite.Max) > 0
                         && IgniteOnHitLocked(player, id, m, profile.Ignite, critical, now) is { } packets)
                         (ignited, igniteLog) = (packets, IgnitedLog(id, m, critical, now));

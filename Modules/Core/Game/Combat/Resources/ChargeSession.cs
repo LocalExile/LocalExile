@@ -55,7 +55,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     /// <summary>An event was queued: the ticker steps again if it had stopped.</summary>
     public Action? Woken;
     internal Action<double, double>? OnslaughtFromFrenzy;
-    internal Action<ChargeType, double>? ShareCharge { get; init; }
+    internal Action<ChargeType, double>? ShareCharge;
 
     /// <summary>Events wait: the ticker works the character's stats out (outside the lock) before the next step.</summary>
     public bool Pending => !events.IsEmpty;

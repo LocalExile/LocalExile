@@ -49,6 +49,7 @@ public static class Hierophant
     public static State Of(Player player) => States.GetValue(player, _ => new());
 
     public static long Revision(Player player) => States.TryGetValue(player, out var state) ? state.Revision : 0;
+    internal static int TotemCount(Player player) => States.TryGetValue(player, out var state) ? state.Totems : 0;
 
     // The passive and item sum (the stat sources cache), without what PlayerStats adds.
     static int Raw(Player player, uint name) => name is var key && player.StatSourcesCache is { } cached
