@@ -278,21 +278,29 @@ public static partial class Game
 
     // Keep the snapshot's timed speed. Claw increases join the pool before the inherent more multiplier, and a
     // separate final multiplier scales the resulting unarmed melee speed.
-    static int DefaultMainHandAttackSpeed(CharacterStats.Pools pools, SkillCatalog.Unarmed weapon,
+    internal static int DefaultMainHandAttackSpeed(CharacterStats.Pools pools, SkillCatalog.Unarmed weapon,
         IReadOnlyDictionary<uint, int> stats, int speed)
     {
         if (weapon is { ItemClass: null, Melee: true })
         {
             speed = ActorScale.Saturate(speed + ResolvedUnarmedAttackSpeedIncrease(pools, stats.GetValueOrDefault));
-            int unarmedMore = stats.GetValueOrDefault(Stat.UniqueBodyArmourUnarmedMeleeAttackSpeedPlusPctFinal);
-            if (unarmedMore != 0)
-                speed = SkillAttackTiming.FinalSpeedPercent(speed, UnarmedMeleeAttackSpeedMultiplier(unarmedMore));
+            double mult = UnarmedMeleeAttackSpeedMultiplier(stats.GetValueOrDefault);
+            if (mult != 1.0)
+                speed = SkillAttackTiming.FinalSpeedPercent(speed, mult);
         }
         int mainHandMore = stats.GetValueOrDefault(Stat.MainHandAttackSpeedPlusPctFinal);
         return mainHandMore == 0 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, Math.Max(.01, 1 + mainHandMore / 100d));
     }
 
-    static double UnarmedMeleeAttackSpeedMultiplier(int more) => Math.Max(.01, 1 + more / 100d);
+    internal static double UnarmedMeleeAttackSpeedMultiplier(Func<uint, int> get)
+    {
+        double mult = 1.0;
+        if (get(Stat.UniqueBodyArmourUnarmedMeleeAttackSpeedPlusPctFinal) is not 0 and var bodyMore)
+            mult *= Math.Max(.01, 1 + bodyMore / 100d);
+        if (get(Stat.HollowPalmTechniqueMeleeSkillAttackSpeedPlusPctFinalFromKeystone) is not 0 and var keystoneMore)
+            mult *= Math.Max(.01, 1 + keystoneMore / 100d);
+        return mult;
+    }
 
     /// <summary>The default attack's time for this use (its recorded hand), before the action factor.</summary>
     public static double DefaultAttackSeconds(Player player, ushort sequence, IReadOnlyDictionary<uint, int> playerStats) =>

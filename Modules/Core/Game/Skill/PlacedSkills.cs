@@ -1946,7 +1946,8 @@ public static partial class Game
                             }
                     }
                     var ownerStats = placed.Mine ? null : PlayerStatValues(player);
-                    if (nearby && !skitter && !chainTriggered && !expired && ownerStats is not null
+                    bool triggeredByEnemy = nearby && !skitter && !chainTriggered && !expired;
+                    if (triggeredByEnemy && ownerStats is not null
                         && ownerStats.GetValueOrDefault(Stat.ApplyHexOnEnemyThatTriggersTraps) > 0
                         && (trigger.Value ?? PlacedSpellTarget(player, placed.At, placed.TriggerRadius, now).Value) is { } enemy)
                         ApplyTrapTriggerHexesLocked(player, enemy, now, ownerStats);
@@ -1983,12 +1984,7 @@ public static partial class Game
                             player.EnergyShield.Recover((uint)shield);
                             TrimLeechLocked(player);
                         }
-                        if (nearby && ownerStats.GetValueOrDefault(Stat.GainXLifeOnTrapTriggeredByAnEnemy) is > 0 and var trapLife
-                            && player.PlayerLife > 0 && ownerStats.GetValueOrDefault(Stat.CannotRecoverLife) == 0)
-                        {
-                            player.PlayerLife = Math.Min(LifeCap(player), player.PlayerLife + (uint)trapLife);
-                            TrimLeechLocked(player);
-                        }
+                        if (triggeredByEnemy) MasteryMechanics.RecoverOnTrapTriggeredLocked(player, ownerStats);
                         if (nearby && ownerStats.GetValueOrDefault(Stat.PhasingPctFor3SecondsOnTrapTriggeredByAnEnemy) is int trapPhaseChance and > 0
                             && RandomRolls.Chance(trapPhaseChance, 100, AreaRng(player)))
                         {

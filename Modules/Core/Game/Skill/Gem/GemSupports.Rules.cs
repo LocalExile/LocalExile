@@ -238,10 +238,11 @@ public static partial class Game
         ApplySkillSpecificStats(selected.Effect, own, stat => RawGemStat(player, stat));
         ApplySocketedGolemEquipment(player, selected.Effect, host, local, own);
         AddIntensityBaseStats(player, selected.Effect, own);
-        if (CrueltySupportedStat is var crueltyFlag && own.GetValueOrDefault(crueltyFlag) != 0
+        if (MasteryMechanics.GrantsCruelty(own)
             && CrueltyActivePct(player, skillId) is int crueltyPct and > 0
             && CrueltyDotStat is var crueltyKey)
             own[crueltyKey] = own.GetValueOrDefault(crueltyKey) + crueltyPct;
+        MasteryMechanics.ApplyChaosSkillDuration(player, selected.Effect, own);
         ApplyBloodAndSandMeleeStats(player, selected.Effect, own);
         ApplyStanceMeleeBleed(player, selected.Effect, own);
         if (SkillsFor(player).IsAura(selected.Effect, supports.Select(s => s.Effect.Row)))
@@ -363,6 +364,11 @@ public static partial class Game
         if (grant.EffectId == IcestormEffect) own[Stat.FirestormUseServerEffects] = 1;
         if (grant.EffectId == BreachHandTrapEffect) ApplyBreachHandSocketDamage(host, own);
         AddIntensityBaseStats(player, grant.Effect, own);
+        if (MasteryMechanics.GrantsCruelty(own)
+            && CrueltyActivePct(player, 0) is int crueltyPct and > 0
+            && CrueltyDotStat is var crueltyKey)
+            own[crueltyKey] = own.GetValueOrDefault(crueltyKey) + crueltyPct;
+        MasteryMechanics.ApplyChaosSkillDuration(player, grant.Effect, own);
         if (SkillsFor(player).IsAura(grant.Effect, supports.Select(s => s.Effect.Row)))
             own[OwnAuraRestriction.BaseAura] = 1;
         own[OwnAuraRestriction.Aura] = OwnAuraRestriction.IsAura(own) ? 1 : 0;
@@ -1028,8 +1034,8 @@ public static partial class Game
             * Math.Max(.01, 1 + Get(Stat.SupportPulveriseAttackSpeedPlusPctFinal) / 100.0)
             // Vicious Projectiles: "10% less Attack Speed".
             * Math.Max(.01, 1 + Get(Stat.SupportProjectileAttackSpeedPlusPctFinal) / 100.0);
-        if (unarmedMelee && Get(Stat.UniqueBodyArmourUnarmedMeleeAttackSpeedPlusPctFinal) is not 0 and var unarmedMeleeSpeed)
-            more *= UnarmedMeleeAttackSpeedMultiplier(unarmedMeleeSpeed);
+        if (unarmedMelee)
+            more *= UnarmedMeleeAttackSpeedMultiplier(Get);
         if (offHand is null && Get(Stat.MainHandAttackSpeedPlusPctFinal) is int mainHandSpeedMore and not 0)
             more *= Math.Max(.01, 1 + mainHandSpeedMore / 100d);
         if (proxy)

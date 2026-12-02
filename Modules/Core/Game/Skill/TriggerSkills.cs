@@ -408,7 +408,8 @@ public static partial class Game
         long speedPct = (long)playerStats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)
             + gem.Stats.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)
             + gem.Stats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)
-            + WardCooldownRecoveryPct(player, playerStats, gem.Stats);
+            + WardCooldownRecoveryPct(player, playerStats, gem.Stats)
+            + SpellslingerCooldownSpeedBonus(gem, playerStats);
         if (SkillsFor(player).IsSpell(gem.Effect))
             speedPct += (long)playerStats.GetValueOrDefault(Stat.BaseSpellCooldownSpeedPlusPct)
                 + gem.Stats.GetValueOrDefault(Stat.BaseSpellCooldownSpeedPlusPct);
@@ -437,7 +438,8 @@ public static partial class Game
             + GolemStat(gem.Stats, Stat.BaseSpellCooldownSpeedPlusPct)
             + GolemStat(gem.Stats, Stat.BaseCooldownSpeedPlusPct)
             + GolemStat(gem.Stats, Stat.VirtualCooldownSpeedPlusPct)
-            + WardCooldownRecoveryPct(player, playerStats, gem.Stats)) / 100.0);
+            + WardCooldownRecoveryPct(player, playerStats, gem.Stats)
+            + SpellslingerCooldownSpeedBonus(gem, playerStats)) / 100.0);
 
     public static void TriggerCraftedWeaponSpells(Player player, (int X, int Y) aim, double at)
     {

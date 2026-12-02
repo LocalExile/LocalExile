@@ -134,6 +134,7 @@ public static partial class Game
         if (Bonus(Stat.PactCooldownSpeedPlusPct) is long pact and not 0 && skills.HasType(effect, "Pact"))
             scoped += pact;
         scoped += WardCooldownRecoveryPct(player, playerStats, own);
+        scoped += SpellslingerCooldownSpeedBonus(supported, playerStats);
         uint scopedRecovery = skills.IsGuard(effect) ? Stat.GuardSkillCooldownRecoveryPlusPct
             : retaliation ? Stat.CounterattacksCooldownRecoveryPlusPct : 0;
         if (scopedRecovery != 0 || scoped != 0)

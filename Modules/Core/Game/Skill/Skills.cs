@@ -1543,7 +1543,7 @@ public static partial class Game
         }
         if (!triggered && CurseCatalog.Hex(SkillsFor(player).EffectId(effect)) && IsBaneLinkedHex(player, gem))
             return "this curse is triggered by Bane";
-        if ((TravelSkillsExceptDashDisabled(player, effect, skillId) ?? TravelSkillsDisabledByMap(player, effect)) is { } travel) return travel;
+        if ((AllTravelSkillsDisabled(player, effect) ?? TravelSkillsExceptDashDisabled(player, effect, skillId) ?? TravelSkillsDisabledByMap(player, effect)) is { } travel) return travel;
         if (gem.Supports.Any(s => s.Effect.Added.Contains(36))
             && !TriggeredSpellExecutable(player, skillId, gem)
             && !CooldownTriggerExecutable(player, gem)
@@ -1583,6 +1583,11 @@ public static partial class Game
             return "this skill requires a bow";
         return null;
     }
+
+    static string? AllTravelSkillsDisabled(Player player, int effect) =>
+        SkillsFor(player).IsTravel(effect)
+        && CharacterPlayerStats(player).GetValueOrDefault(Stat.YourTravelSkillsAreDisabled) != 0
+            ? "travel skills are disabled" : null;
 
     static string? TravelSkillsExceptDashDisabled(Player player, int effect, ushort skillId)
     {

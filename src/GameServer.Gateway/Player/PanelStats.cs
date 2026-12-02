@@ -599,7 +599,8 @@ public static class PanelStats
         if (life != 0)
         {
             result.Add((Stat.TotalLifeRecoveryPerMinuteFromRegeneration, RecoveryValue(life)));
-            result.Add((Stat.LifeRecoveryPerMinute, RecoveryValue(life)));
+            if (get(Stat.LifeRecoveryFromRegenerationIsNotApplied) == 0)
+                result.Add((Stat.LifeRecoveryPerMinute, RecoveryValue(life)));
         }
         int mana = RecoveryValue(ManaPerMinute(get, maxMana));
         result.Add((Stat.TotalManaRecoveryPerMinuteFromRegeneration, mana));

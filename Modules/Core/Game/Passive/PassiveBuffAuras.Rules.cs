@@ -24,6 +24,7 @@ public static partial class Game
         TricksterActionSpeedCapTemplate,
         "NearbyEnemiesHaveReducedCooldownRecovery",
         "AscedancyEnemyPhysicalDamageConvertedToFire",
+        "CustomAscendancyEnemyPhysicalDamageConvertedToFire",
         ChampionNearbyTauntedTemplate,
     ];
 
@@ -39,6 +40,7 @@ public static partial class Game
         if (!m.Hostile || player.PlayerLife == 0) return null;
         var at = m.Walk.Position(now);
         var stats = new Dictionary<uint, int>();
+        int passivePhysToFire = 0;
         foreach (var aura in PassiveBuffAuras.EnemyAurasFor([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player)], LeagueFor(player).HardMode, EnemyAuraActs))
             if (aura.Stats.Count > 0 && Dist(at, playerAt) <= aura.Radius)
                 foreach (var (key, value) in aura.Stats)
@@ -46,7 +48,10 @@ public static partial class Game
                     uint target = key == Stat.BaseFromEnemyPhysicalDamagePctToConvertToFire
                         ? Stat.BasePhysicalDamagePctToConvertToFire : key;
                     stats[target] = stats.GetValueOrDefault(target) + value;
+                    if (target == Stat.BasePhysicalDamagePctToConvertToFire)
+                        passivePhysToFire = ActorScale.Saturate((long)passivePhysToFire + value);
                 }
+        ApplyNearbyEnemyPhysicalToFire(stats, at, playerAt, stat, passivePhysToFire);
         int ignited = stat?.Invoke(Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire) ?? 0;
         if (ignited > 0 && m.Ignites.Burning && Stat.BasePhysicalDamagePctToConvertToFire is var fireKey)
         {

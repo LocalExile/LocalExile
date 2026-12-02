@@ -142,6 +142,11 @@ public static class AilmentPanelStats
             ignite = [.. igniteTypes];
         }
         if (get(Stat.UniqueFireDamageShocks) != 0) ignite = [.. ignite.Where(type => type != DamageType.Fire)];
+        if (get(Stat.BasePhysicalDamageCanIgnite) != 0 && Array.IndexOf(ignite, DamageType.Physical) < 0)
+            ignite = [.. ignite, DamageType.Physical];
+        if ((get(Stat.ChaosDamageCanIgniteChillAndShock) != 0 || get(Stat.BaseChaosDamageCanIgnite) != 0)
+            && Array.IndexOf(ignite, DamageType.Chaos) < 0)
+            ignite = [.. ignite, DamageType.Chaos];
         Add("ignite", DamageType.Fire, ignite, IgnitePercent);
         if (igniteOnly) return rows;
         DamageType[] poisonSources;

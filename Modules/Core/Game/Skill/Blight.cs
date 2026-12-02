@@ -142,6 +142,7 @@ public static partial class Game
                         state.HinderFrom = now;
                         state.HinderUntil = now + hinder / rate;
                         state.Regeneration = regeneration;
+                        RecordHinderChaosTakenLocked(monster, now, hinder / rate, Get(Stat.HinderEnemyChaosDamageTakenPlusPct));
                         monster.PresentationChanged?.Invoke();
                     }
                 }
