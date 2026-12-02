@@ -1577,6 +1577,7 @@ public static partial class Game
                     ClearGhostDance(player);
                     player.EnergyShield.Empty();
                     KeystoneRecovery.Remove(player);
+                    RetaliationStates.Remove(player);
                     ClearWardBreakOnDeath(player);
                     ClearFlaskMovementImmunity(player);
                     player.LastStunnedOrBlockedStunAt = double.NegativeInfinity;
@@ -1590,6 +1591,7 @@ public static partial class Game
                 }
                 else
                 {
+                    TickPeriodicRetaliationLocked(player, now, RecoveryStat);
                     uint lifeCap = LifeCap(player);
                     var leeched = TakeLeechRecovery(player, now, lifeBefore >= lifeCap, manaBefore >= manaCap,
                         player.EnergyShield.Current >= player.EnergyShield.Maximum);

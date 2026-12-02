@@ -435,11 +435,12 @@ public static partial class Game
                 paid = (mana, life);
             }
             else if (reserve && bypass is { } unpaidBypass && !ChargesOf(player).Spend(unpaidBypass)) return false;
+            bool forcedCritical = false;
             if (reserve && opportunity is { } spent)
             {
                 if (!retainRetaliationUse) SpendRetaliationWindow(player, spent);
                 if (payer is null || paid is not null)
-                    player.RecentEvents.Record(StatConditions.UsedRetaliation, AreaTime(player));
+                    forcedCritical = RecordRetaliationUseLocked(player, effect, AreaTime(player));
             }
             // Snapshot the charges still held after paying any cooldown bypass. A later charge gain or expiry
             // must not change the attack already admitted by this ticket.
@@ -461,7 +462,7 @@ public static partial class Game
             {
                 SharedUses = sharedUses, Paid = paid, SkillLifePaid = skillLifePaid, Attack = attack, TotemPlacements = totemPlacements,
                 FrozenLegionUses = frozenLegionUses,
-                CooldownReset = cooldownReset, ResetBaseMilliseconds = resetBaseMilliseconds
+                CooldownReset = cooldownReset, ResetBaseMilliseconds = resetBaseMilliseconds, ForcedCritical = forcedCritical
             };
             if (ticket is not null) ticket.EnduranceChargesAfterCost = enduranceCharges;
             return true;

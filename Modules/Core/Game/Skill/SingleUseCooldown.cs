@@ -15,6 +15,7 @@ public sealed record CooldownUseTicket(int Effect, int ActionToken, int Projecti
     // admission paid nothing and the cast pays when its effect starts.
     public (uint Mana, uint Life)? Paid { get; init; }
     internal int SkillLifePaid { get; init; }
+    internal bool ForcedCritical { get; init; }
     internal int? TotemPlacements { get; init; }
     internal int FrozenLegionUses { get; init; }
     /// <summary>The attack window reserved with this use, before movement or the native action echo.</summary>
