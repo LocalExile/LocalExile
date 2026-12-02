@@ -79,7 +79,13 @@ public sealed class ImpaleState
     /// <summary>Attempts to apply <paramref name="applications"/> stacks at <paramref name="now"/>, preserving the creator's physical-reduction modifiers.</summary>
     public bool TryInflict(double physicalDamage, double now, int effectPercent, int hits, double duration,
         int applications, double reapplicationDelay, Random random, int avoidChance = 0,
-        int ignorePhysicalReductionChance = 0, int overwhelmPhysicalReductionPct = 0, int matureEffectPercent = 0)
+        int ignorePhysicalReductionChance = 0, int overwhelmPhysicalReductionPct = 0) =>
+        TryInflict(physicalDamage, now, effectPercent, hits, duration, applications, reapplicationDelay, random,
+            avoidChance, ignorePhysicalReductionChance, overwhelmPhysicalReductionPct, matureEffectPercent: 0);
+
+    public bool TryInflict(double physicalDamage, double now, int effectPercent, int hits, double duration,
+        int applications, double reapplicationDelay, Random random, int avoidChance,
+        int ignorePhysicalReductionChance, int overwhelmPhysicalReductionPct, int matureEffectPercent)
     {
         Expire(now);
         if (now < _cannotBeImpaledUntil
