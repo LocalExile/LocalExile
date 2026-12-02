@@ -1115,6 +1115,7 @@ public static partial class Game
             HitDebuffsOnHitLocked(target, Golem, a.Attack.Spell, critical, now, AreaRng(player));
             TemporalChainsOnSuccessfulHitLocked(player, target, now, effects.Stats,
                 Golem(Stat.CurseOnHitPctTemporalChains), random, g.Id);
+            if (g.Definition.Kind == "AnimatedGuardian") ItemHexesOnHitLocked(player, target, effects.Stats, now, g.Id);
             WitherOnHitLocked(target, Golem, now, random);
             if (g.Definition.Kind == VoidSpawnFamily
                 && RandomRolls.Chance(GolemStat(g.Own, Stat.VoidSpawnWitheredOnHitChancePct), 100, random))
@@ -1196,6 +1197,14 @@ public static partial class Game
     internal static void MinionHitChargesLocked(Player owner, GolemState.Golem fighter, SpawnedMonster target,
         IReadOnlyDictionary<uint, int> skillStats, bool critical, bool killed, double now, Random random)
     {
+        if (fighter.Definition.Kind == "AnimatedGuardian" && target.Hostile)
+        {
+            var effects = fighter.Monster.Effects;
+            if (critical && effects[Stat.GainPowerChargePerEnemyYouCrit] != 0)
+                GrantMinionChargeLocked(owner, fighter, ChargeType.Power, 1, now);
+            if (RandomRolls.Chance(effects[Stat.AddPowerChargeOnSkillHitPct], 100, random))
+                GrantMinionChargeLocked(owner, fighter, ChargeType.Power, 1, now);
+        }
         if (!ItemEffectRules.Enabled)
         {
             if (critical && RandomRolls.Chance(GolemStat(skillStats, Stat.AddPowerChargeOnCriticalStrikePct), 100, random))
