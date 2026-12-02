@@ -15,6 +15,8 @@ public static class MonsterKits
 {
     public const int MaxOrdinaryKitSkills = 16;
     const double KinDeathChargeRadiusCells = 60.0;
+    const string ParasiteSwarmEffect = "SummonParasitesOnDeath";
+    const int IcebearerDeathTrigger = 11918, IcebearerDeathCloud = 5722;
 
     /// <summary>Cached un-modded template for one <c>(Variety.Row, Level)</c>, including pre-built base
     /// <see cref="GrantedSkill"/> wire entries so unmodified spawns avoid per-skill stat-table rebuilds.</summary>
@@ -60,7 +62,7 @@ public static class MonsterKits
         if (effect < 0 || string.IsNullOrEmpty(id)) return true;
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id))
             return true;
-        if (effect == BossKits.GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || BossKits.IsDamageTakenTrigger(catalog, effect)
+        if (effect == BossKits.GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || effect != EyeSpawnerFleshCall && BossKits.IsDamageTakenTrigger(catalog, effect)
             || catalog.IsAura(effect) && !MonsterSkills.TemporaryExileAura(effect)
             || BossKits.IsUnsafeGenericTarget(effect) && MonsterSkills.AllyThornsRow(effect) == 0 || BossKits.IsMissingContactAnimationPool(catalog, variety, effect))
             return true;
@@ -510,8 +512,9 @@ public static class MonsterKits
             if (id is null || id.Contains("Beacon", StringComparison.Ordinal)
                 || id.Contains("Support", StringComparison.Ordinal))
                 continue;
-            // Skip summon-on-death skills handled by specialized controllers unless they are simple damaging/ground/curse skills.
-            if (catalog.HasType(effect, "Minion") || id.Contains("Summon", StringComparison.Ordinal))
+            // Other death summons may have their own encounter controller.
+            bool deathSummon = id is "SummonSilverOrbOnDeath" or ParasiteSwarmEffect;
+            if (!deathSummon && (catalog.HasType(effect, "Minion") || id.Contains("Summon", StringComparison.Ordinal)))
                 continue;
 
             var attack = BossKits.AttackFor(player, variety, level, effect, SkillCatalog.FirstSkillId) with { Effect = effect };
@@ -549,6 +552,15 @@ public static class MonsterKits
                 continue;
             }
             int chancePct = Math.Clamp(Math.Max(Get(Stat.CastOnDeathPct), Get(Stat.AttackOnDeathPct)), 1, 100);
+            if (deathSummon)
+            {
+                var summon = id == ParasiteSwarmEffect
+                    ? ParasiteSwarm(catalog, effect, Get(Stat.AlternateMinion), Get(Stat.NumberOfMonstersToSummon))
+                    : catalog.MonsterSummon(effect, catalog.MonsterEffectLevel(effect, level));
+                if (summon is not null)
+                    (list ??= []).Add(new DeathSkillSpec(effect, attack with { Summon = summon }, null, 0, null, null, false, chancePct));
+                continue;
+            }
 
             // Check for on-death curse (e.g. MonsterConductivityOnDeath)
             if (catalog.HasType(effect, "Hex") && MonsterSkills.UseOf(catalog, effect, level) is { } curseUse)
@@ -612,6 +624,12 @@ public static class MonsterKits
         return list is { Count: > 0 } ? list : [];
     }
 
+    static SkillCatalog.MonsterSummonInfo? ParasiteSwarm(SkillCatalog catalog, int effect, int variant, int count) =>
+        variant == 1 && count > 0
+        && Monsters.Find("Metadata/Monsters/Parasite/ParasiteEmergeOnDeath") is { Supported: true } parasite
+            ? new(parasite.Row, count, Offset: 0, NoRewards: true, CastSeconds: catalog.CastMs(effect) / 1000.0, CooldownSeconds: 0)
+            : null;
+
     /// <summary>Executes all <c>CastsOnDeath</c> skills carried by <paramref name="m"/> (Porcupine Goliath spine nova,
     /// death explosions, chilled/caustic ground, on-death curses) once on death, safely guarded against retired/invalid
     /// states and running on the area clock.</summary>
@@ -654,6 +672,21 @@ public static class MonsterKits
             if (spec.Ground is null && spec.BaseAttack.Summon is null && !anyLivingPlayer) continue;
             if (spec.ChancePct < 100 && rng.Next(100) >= spec.ChancePct) continue;
             var attack = spec.BaseAttack;
+            if (attack.Summon is { } summon)
+            {
+                if (Monsters.Find(summon.Variety.ToString()) is { Supported: true } summoned)
+                {
+                    bool swarm = SkillsFor(player).EffectId(spec.Effect) == ParasiteSwarmEffect;
+                    double startAngle = swarm ? rng.NextDouble() * Math.Tau : 0;
+                    for (int i = 0; i < summon.Count && Still(); i++)
+                    {
+                        var place = swarm ? CampaignBossHelpers.RingSpot(player, at, startAngle + i * Math.Tau / summon.Count, 4 + i % 5) : at;
+                        await SpawnMonster(player, summoned, m.Level, MonsterRarity.Normal, place.X, place.Y,
+                            alone: true, ownedAdmission: Still, owned: (_, child) => child.NoRewards = summon.NoRewards);
+                    }
+                }
+                continue;
+            }
             if (!attack.Damage.IsZero)
                 attack = attack with { Damage = m.Mods.Effects.Hit(attack.Damage, m.Level) };
             ushort seq = m.NextSequence();
