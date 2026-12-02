@@ -2866,6 +2866,41 @@ public static partial class Game
             await ThrowMonsterTraps(player, id, m, a, payload, areaAim);
             return false;
         }
+        if (a.Effect == BeardedSkycallerOrbOfStorms)
+        {
+            using (ProjectileMutation(player))
+            {
+                if (MonsterActionCurrent(player, id, m, action))
+                    ProjectilesFor(player).ReleaseHostileStormOrb(id, m, a, areaAim);
+            }
+            return false;
+        }
+        if (a.Effect == KraitynSentryBlastRain && a.AreaRadius > 0)
+        {
+            using (ProjectileMutation(player))
+                if (MonsterActionCurrent(player, id, m, action))
+                    ReleaseKraitynSentryBlastRain(player, id, m, a, areaAim, seq);
+            return false;
+        }
+        if (a.Effect == ExileVaalColdSnap && a.Ground is not null)
+        {
+            using (ProjectileMutation(player))
+                if (MonsterActionCurrent(player, id, m, action))
+                    ReleaseExileVaalColdSnap(player, id, m, a, seq);
+            return false;
+        }
+        if (a.Effect == AurelioVortex)
+        {
+            using (ProjectileMutation(player))
+                if (MonsterActionCurrent(player, id, m, action))
+                    ProjectilesFor(player).ReleaseAurelioVortex(id, m, a, beamAim, seq);
+            return false;
+        }
+        if (a.Effect == ExilePerforate)
+        {
+            ReleaseExilePerforate(player, id, m, a, action, beamAim, seq);
+            return false;
+        }
         if (a.Strike is { } strike)
         {
             // A hazard that stays (BossMoves.Strikes: Merveil's geysers): several come up, the first under the player and
