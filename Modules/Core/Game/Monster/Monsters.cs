@@ -3683,6 +3683,7 @@ public static partial class Game
             ConsecrateOnBlockLocked(player, now, stats);
             DesecrateOnBlockLocked(player, now, stats);
             VulnerabilityOnBlockLocked(player, m, now, stats);
+            CreateTarOnBlockLocked(player, now, stats);
         }
         if (attackHit) ChilledGroundWhenHitByAttackLocked(player, now, stats);
         SmokeCloudWhenHitLocked(player, now, stats);
@@ -3720,8 +3721,10 @@ public static partial class Game
         RecordHardcoreDeath(player);
         // Retail PoE melee thorns (*_damage_to_return_to_melee_attacker): reflected flat damage to melee attackers on hit,
         // including blocked hits; mitigated by monster PDR/resistances; cannot crit/leech/inflict ailments/re-reflect.
-        if (attackHit && !a.Ranged && !projectile)
-            ApplyMeleeThornsToMonsterLocked(player, id, m, stats, now);
+        bool meleeAttacker = attackHit && !a.Ranged && !projectile;
+        int fireOnBlock = blocked ? StatOf(Stat.FireDamageToReturnOnBlock) : 0;
+        if (meleeAttacker || fireOnBlock > 0)
+            ReturnIncomingDamageLocked(player, id, m, stats, now, meleeAttacker, fireOnBlock);
         bool spirit = m.Rarity == MonsterRarity.Unique
             && SpiritChieftainsWhenHitLocked(player, stats, blocked, monsterCritical, Math.Max(0, lifeBefore - player.PlayerLife));
         PlayerRecoveryIntent? recovery = null;
