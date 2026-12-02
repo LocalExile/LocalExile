@@ -166,7 +166,11 @@ public static partial class Game
             MarkPlayerStats(player, PlayerStatStep.SelfVulnerability);
         ChangeFragileRegrowthOnHitLocked(player, now);
         RollMovementOnHitLocked(player);
-        if (critical) player.LastCritTakenAt = now;
+        if (critical)
+        {
+            player.LastCritTakenAt = now;
+            if (enemy && damaged) GainPlayerGraspingVinesLocked(player, now);
+        }
         if (enemy || blocked)
             RetaliationOnHitLocked(player, enemy, blocked, now, PlayerStatValues(player).GetValueOrDefault);
         if (blocked)
