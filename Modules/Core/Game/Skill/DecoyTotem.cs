@@ -183,24 +183,64 @@ public static partial class Game
         MonsterAttack attack, double now, double multiplier) =>
         TotemTakeHitLocked(player, totem, 0, attacker, attack, now, multiplier);
 
+    static CharacterStats.Bonus? DecoyResistanceAuras(Player owner, (int X, int Y) at, double now)
+    {
+        List<AuraCatalog.Aura>? auras = null;
+        Collect(owner);
+        foreach (var peer in owner.Instance.PlayersExcept(owner.Id)) Collect(peer);
+        return auras is null ? null : AuraCatalog.Bonus(auras, 0, SkillsFor(owner), Stats);
+
+        void Collect(Player caster)
+        {
+            if (caster.PlayerLife == 0 || caster.Closed || caster.LeavingArea || caster.SharedAuras.Count == 0
+                || InTown(caster) || NonCurseAurasOnlyReachLinks(caster)) return;
+            var centre = caster.Walk.Position(now);
+            foreach (var shared in caster.SharedAuras)
+            {
+                if (AuraCatalog.Family(shared.Aura.EffectId) is not ("PurityOfFire" or "PurityOfIce" or "PurityOfLightning" or "PurityOfElements")
+                    || Dist(centre, at) > shared.Radius) continue;
+                (auras ??= []).Add(shared.Aura with { AffectsSelf = true, ExternalEffectPct = shared.Effect });
+            }
+        }
+    }
+
     static bool TotemTakeHitLocked(Player player, TotemState.Totem totem, uint attackerId, SpawnedMonster attacker,
         MonsterAttack attack, double now, double multiplier)
     {
         double clock = AreaTime(player);
         if (!totem.Alive(clock)) return false;
         var random = player.IncomingHitRandom;
+        bool decoy = totem.DecoyRadius > 0;
+        double sigil = decoy ? SigilEnemyDamageFactor(player, attacker, now) : 1;
         var rolled = MonsterModHit(attacker, attack.Damage.Roll(random, BoneFeederHitUnlucky(attacker, now) ? -1 : 0),
             totem.Life, totem.MaxLife, random,
             out _, now: now, cannotCrit: MonsterAttackCannotCrit(player, attacker, attack)).Scale(multiplier * SappedDamageFactor(attacker, now));
         // Totems/Totem.ot (the variety's base type) has -80% inherent damage taken. Its elemental and chaos resistances
         // are from MonsterTypes.
         var variety = Monsters.Find(totem.VarietyId);
+        if (sigil != 1) rolled = rolled.Scale(sigil);
         int eleResBonus = TotemElementalResistanceBonus(CharacterPlayerStats(player));
-        var resisted = rolled.Select((type, range) => range.Scale(type == DamageType.Physical
-            ? 1 - Math.Clamp(totem.PhysicalDamageReductionPct, 0, 90) / 100d
-            : 1 - DamageModel.Capped((variety is null ? 0 : Monsters.BaseResistance(variety, totem.Level, type) ?? 0)
-                + (DamageTypes.IsElemental(type) ? eleResBonus : 0)) / 100d));
+        var auras = decoy && rolled.Components.Any(component => DamageTypes.IsElemental(component.Type))
+            ? DecoyResistanceAuras(player, totem.At, now) : null;
+        var resisted = rolled.Select((type, range) =>
+        {
+            if (range.IsZero) return range;
+            if (type == DamageType.Physical)
+                return range.Scale(1 - Math.Clamp(totem.PhysicalDamageReductionPct, 0, 90) / 100d);
+            int resistance = variety is null ? 0 : Monsters.BaseResistance(variety, totem.Level, type) ?? 0;
+            if (DamageTypes.IsElemental(type)) resistance += eleResBonus;
+            var (added, maximum) = type switch
+            {
+                DamageType.Fire => (auras?.FireResistance ?? 0, auras?.FireMaxResistance ?? 0),
+                DamageType.Cold => (auras?.ColdResistance ?? 0, auras?.ColdMaxResistance ?? 0),
+                DamageType.Lightning => (auras?.LightningResistance ?? 0, auras?.LightningMaxResistance ?? 0),
+                _ => (0, 0),
+            };
+            return range.Scale(1 - DamageModel.Capped(resistance + added, DamageModel.DefaultMaxResistance + maximum) / 100d);
+        });
         long damage = Math.Max(0, (long)Math.Round(resisted.AverageTotal * .2));
+        if (decoy && attacker.Hostile)
+            damage = AbsorbFrostShield(player, totem.At, attacker.Walk.Position(now), damage, now);
         uint before = totem.Life;
         totem.Life = (uint)Math.Max(0, before - damage);
         RecoupTotemHitLocked(player, (uint)Math.Min(uint.MaxValue, damage), clock);
