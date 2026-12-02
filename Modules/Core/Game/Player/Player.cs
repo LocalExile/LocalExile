@@ -1380,6 +1380,7 @@ public static partial class Game
         if (!healsElemental) groundDamage += elementalGroundDamage;
         trapCarry += groundDamage * trapTakenFactor;
         int trapWhole = (int)Math.Truncate(trapCarry); trapCarry -= trapWhole;
+        if (trapWhole > 0) player.RecentEvents.Record(StatConditions.TakenAnyDamage, now);
         if (groundDamage > 0 && trapTakenFactor > 0 && observe)
         {
             amounts[(int)DamageType.Chaos] *= chaosFactor;

@@ -10,7 +10,7 @@ static partial class Game
     internal const int CorpseKillLifePct = 10;
 
     static bool ExorcisesOnKill(Player player, SpawnedMonster corpse) => corpse.CursedAtDeath
-        && CharacterPlayerStats(player).GetValueOrDefault(Stat.CursedEnemiesAreExorcisedOnKill) != 0;
+        && CanDestroyCorpse(player, corpse) && CharacterPlayerStats(player).GetValueOrDefault(Stat.CursedEnemiesAreExorcisedOnKill) != 0;
 
     /// <summary>A corpse the player consumed (a warcry, Devour, a raise or offering): an ignited one counts for
     /// Cinderswallow Urn's "Recharges X Charges when you Consume an Ignited corpse", which the flask-charge loop pays
