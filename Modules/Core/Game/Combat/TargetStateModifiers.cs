@@ -79,7 +79,7 @@ public readonly record struct TargetStateSnapshot(
             && (playerId != 0 ? target.Curses.HasMark(playerId, now) : HasAnyMark(target.Curses, now)));
         bool hindered = target.HinderedUntil > now || target.TotemHinderedUntil > now
             || target.Effects[Stat.IsHindered] != 0
-            || (target.WitherHinders is { Count: > 0 } wh && HasActiveWitherHinder(wh, now));
+            || Game.VariableHinder(target, now) > 0;
         bool intimidated = target.IntimidatedUntil > now || HasIntimidateAura(target);
         bool taunted = target.TauntedUntil > now || (target.DecoyTaunt is { } dt && dt.Until > now);
         bool coveredInAsh = target.CoveredInAshUntil > now || Game.HasNearbyAsh(target);
@@ -142,13 +142,6 @@ public readonly record struct TargetStateSnapshot(
     {
         foreach (var curse in curses.All.Values)
             if (curse.Mark && curse.Until > now) return true;
-        return false;
-    }
-
-    static bool HasActiveWitherHinder(List<(double Until, int Pct)> hinders, double now)
-    {
-        foreach (var (until, _) in hinders)
-            if (until > now) return true;
         return false;
     }
 

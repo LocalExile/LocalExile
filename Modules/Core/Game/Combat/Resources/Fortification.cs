@@ -81,6 +81,22 @@ public static partial class Game
         return gained;
     }
 
+    static void FortificationOnMeleeKillLocked(Player player, SpawnedMonster target,
+        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill)
+    {
+        if (target.Life != 0 || !target.Hostile || target.Rarity is not (MonsterRarity.Rare or MonsterRarity.Unique)
+            || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return;
+        int Get(uint key) => ActorScale.Saturate((long)playerStats.GetValueOrDefault(key) + (skill?.GetValueOrDefault(key) ?? 0));
+        int count = Get(Stat.GainXFortificationOnKillingRareOrUniqueMonster);
+        if (count <= 0) return;
+        var session = FortificationOf(player);
+        double now = AreaTime(player);
+        bool wasFortified = session.Read(now).Current > 0;
+        if (!session.GrantFromMeleeKill(now, count, Get)) return;
+        if (!wasFortified && session.Value.Current > 0) EnsureFortificationPools(player);
+        AfterFortificationGainLocked(player, playerStats);
+    }
+
     /// <summary>A successful melee stun (HitReaction.TryFlinch): roll the character's chance to Fortify and grant the
     /// hit's damage-based stacks. Called under the owner's Monsters lock.</summary>
     internal static bool FortificationFromMeleeStun(Player player, decimal rawDamage, decimal maximumLife,

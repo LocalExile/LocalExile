@@ -913,6 +913,7 @@ public static partial class Game
                 life = m.Life;
                 if (weapon.Melee)
                 {
+                    if (life == 0) FortificationOnMeleeKillLocked(player, m, playerStats, ownPenetration);
                     GainValourFromMeleeLocked(player, m, life == 0, at, playerStats);
                     if (GoreShockwaveForHit(player, playerStats) is { } gore)
                         TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(at), at);
@@ -6002,6 +6003,7 @@ public static partial class Game
                                 TriggerPyreLocked(player, skillId, admittedGem, hand, weapon, offCritical, m.Walk.Position(at), at);
                             if (goreShockwave is { } gore)
                                 TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(at), at);
+                            if (applied.Value.Life == 0) FortificationOnMeleeKillLocked(player, m, playerStats, skillStats);
                             GainValourFromMeleeLocked(player, m, applied.Value.Life == 0, at, playerStats);
                             CombatRushOnHit(player, skillStats, at);
                             HallowOnMeleeHit(player, m, skillStats, at, playerStats);
