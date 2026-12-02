@@ -58,7 +58,7 @@ public static class GatewayProjectileSkillProfiles
         || isVariantOf?.Invoke("molten_strike") == true;
     public static bool IsCausticArrow(string? effect) =>
         effect is "CausticArrow" or "CausticArrowAltX" or "CausticArrowAltY" or "VaalCausticArrow";
-    static bool IsRollingMagma(string? effect, Func<string, bool>? isVariantOf = null) =>
+    internal static bool IsRollingMagma(string? effect, Func<string, bool>? isVariantOf = null) =>
         effect is "RollingMagma" or "RollingMagmaAltX" or "RollingMagmaAltY" or "RollingMagmaRoyale"
         || isVariantOf?.Invoke("rolling_magma") == true;
 
@@ -137,8 +137,8 @@ public static class GatewayProjectileSkillProfiles
         // Rolling Magma lobs its orb onto the aim, where it explodes, then chains along the ground: each of its chains
         // (number_of_chains, 2 at level 1) is a bounce forward and another explosion, which may hit the same monsters.
         // The client's bounces go straight on without seeking an enemy (Frida 2026-11-01, trace-chain-decisions.js).
-        // shortcut: 16 cells between impacts and the 14-cell base radius (SkillArea.BaseRadius) are not read from the
-        // client; it takes 375 ms per bounce, slower than this flight at the orb's speed, so a bounce's hits land ~0.1 s early.
+        // The unmodified hop distance and 14-cell explosion radius are local estimates.
+        // The launch scales later hops with projectile speed while the first impact stays at the aim.
         else if (IsRollingMagma(effect, isVariantOf))
             p = p with
             {

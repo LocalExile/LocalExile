@@ -499,6 +499,8 @@ public static partial class Game
         if (!double.IsFinite(speed) || speed <= 0)
             throw new InvalidOperationException("Projectile release requires a finite positive speed.");
         var profile = definition.Parameters.Resolve(Get, speed, ArrowsFor(player, gem.Effect));
+        if (GatewayProjectileSkillProfiles.IsRollingMagma(effect, baseId => SkillsFor(player).IsVariantOf(gem.Effect, baseId)))
+            profile = profile with { GroundBounceDistance = ProjectileSpeed.Scale(profile.GroundBounceDistance, Player, ProjectileSkillSpeed) };
         if (effect is "FrostBolt" or "FrostBoltAltX" or "FrostBoltAltY" or "FrostBoltRoyale"
             && Get(Stat.FrostboltProjectileAcceleration) is > 0 and var acceleration)
             profile = profile with { Acceleration = profile.Speed * acceleration / 100d };
@@ -804,11 +806,8 @@ public static partial class Game
         var use = new ProjectileUse(profile, new(emitter, epoch), new(emitter, epoch), 1, origin, target)
         {
             Payload = shot, ReturnAnchor = new(emitter, epoch), Sequence = sequence, RepeatsLeft = repeatsLeft,
-            TargetPierce = projectileDamage && Get(Stat.AlwaysPierceBurningEnemies) != 0
-                ? key => player.Area.Monsters.TryGetValue(key.Id, out var monster)
-                    && monster is { Hostile: true, Dead: false, Life: > 0 }
-                    && BurningTarget(player, monster, session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond)
-                : null,
+            TargetPierce = BurningEnemyPierce(player, session,
+                projectileDamage && Get(Stat.AlwaysPierceBurningEnemies) != 0),
             IgnoreForceWall = Get(Stat.ProjectilesIgnoreWallOfForce) != 0,
             RadialLaunchOffset = radialRelease && totem is null && from is null ? ahead : 0,
         };
