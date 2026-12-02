@@ -491,7 +491,7 @@ public static partial class Game
             var warriors = skillId != 0 && IsGeneralsCry(player, effect)
                 ? GeneralsCryReleased(player, skillId, here, radius, epoch)
                 : Task.CompletedTask;
-            await Task.WhenAll(warriors, WarcryReleased(player, here, radius, epoch, effectId));
+            await Task.WhenAll(warriors, WarcryReleased(player, here, radius, epoch, effectId, own));
         });
         return true;
     }

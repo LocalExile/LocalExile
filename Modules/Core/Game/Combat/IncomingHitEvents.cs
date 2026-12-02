@@ -154,10 +154,11 @@ public static partial class Game
         ResetFragileRegrowthOnHitLocked(player, now);
         RollMovementOnHitLocked(player);
         if (critical) player.LastCritTakenAt = now;
+        if (enemy || blocked)
+            RetaliationOnHitLocked(player, enemy, blocked, now, PlayerStatValues(player).GetValueOrDefault);
         if (blocked)
         {
             player.RecentEvents.Record(StatConditions.Blocked, now);
-            OpenRetaliationWindows(player, blocked: true, now);
             player.RecentEvents.Record(spell ? StatConditions.BlockedSpell : StatConditions.BlockedAttack, now);
             QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Block);
             if (enemy) TryQueueManaStaffWave(player, now);

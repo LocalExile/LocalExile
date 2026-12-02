@@ -35,6 +35,7 @@ public static class AilmentPanelStats
         public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
         public bool Dead { get; init; }
         internal bool AllDamageWithTriggeredSpell { get; init; }
+        internal DamageType? AilmentSourceType { get; init; }
         public HitIncreases TargetIncreases { get; init; }
         public int BleedIncreased { get; init; }
         public int BleedMorePct { get; init; }
@@ -110,6 +111,7 @@ public static class AilmentPanelStats
             get(context.Hand == "off_hand" ? Stat.OffHandWeaponType : Stat.MainHandWeaponType)), get);
         var rows = new List<(uint, int)>();
         var paths = conversion.Trace(raw).ToList();
+        if (context.AilmentSourceType is { } sourceType) paths.RemoveAll(path => path.Type != sourceType);
         double more = ChargeEffects.DamageMore(get, context.Spell, ailment: true)
             * DamageStats.ElementalMore(get(Stat.EnfeebleDamagePlusPctFinal));
         void Add(string ailment, DamageType ailmentType, DamageType[] sources, int percent, bool chaosOnly = false)

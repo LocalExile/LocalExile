@@ -1138,6 +1138,7 @@ public static partial class Game
         public bool Claw { get; init; }
         public bool Dead { get; init; }
         internal bool ApplyTriggeredSpellPoison { get; init; }
+        internal DamageType? AilmentSourceType { get; init; }
         public double ReleaseAilmentMore { get; init; } = 1;
         public double AddedDamageEffectiveness { get; init; } = 1;
     }
@@ -1543,6 +1544,7 @@ public static partial class Game
         {
             WeaponStats = inputs.WeaponStats,
             Dead = inputs.Dead,
+            AilmentSourceType = inputs.AilmentSourceType,
             AllDamageWithTriggeredSpell = inputs.ApplyTriggeredSpellPoison && inputs.Get(Stat.TriggeredSpellsAllDamageCanPoison) != 0,
         };
     public static AttackAccuracyProfile SupportedAccuracy(Player player, ushort skillId) =>

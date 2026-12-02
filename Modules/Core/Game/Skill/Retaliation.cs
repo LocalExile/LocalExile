@@ -22,6 +22,29 @@ public static partial class Game
         _ => null,
     };
 
+    sealed class RetaliationState
+    {
+        public int EnemyHits;
+    }
+
+    static readonly RuleTable<Player, RetaliationState> RetaliationStates = new();
+
+    static void RetaliationOnHitLocked(Player player, bool enemy, bool blocked, double now, Func<uint, int> get)
+    {
+        if (player.PlayerLife == 0) return;
+        if (get(Stat.KeystoneRetaliationHits) == 0)
+        {
+            if (RetaliationStates.TryGetValue(player, out var previous)) previous.EnemyHits = 0;
+            if (blocked) OpenRetaliationWindows(player, blocked: true, now);
+            return;
+        }
+        if (!enemy) return;
+        var state = RetaliationStates.GetOrCreateValue(player);
+        if (++state.EnemyHits < 6) return;
+        state.EnemyHits = 0;
+        OpenRetaliationWindows(player, blocked: true, now);
+    }
+
     // The invisible BuffDefinitions rows unlock the native skill buttons for the same window the server validates.
     static void OpenRetaliationWindows(Player player, bool blocked, double now)
     {
