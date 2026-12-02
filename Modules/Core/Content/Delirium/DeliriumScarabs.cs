@@ -33,12 +33,14 @@ public static class DeliriumScarabs
             .Select(r => Program.Items.Mods.Row(r.Int("ModsKey"))).OfType<ModCatalog.Mod>()];
     }
 
-    public static bool Eligible(ushort area, IReadOnlyDictionary<uint, int> stats)
+    public static bool Eligible(ushort area, IReadOnlyDictionary<uint, int> stats) =>
+        MapDevices.IsRandomLeagueMapArea(area)
+        && stats.GetValueOrDefault(Stat.MapRarity) != (int)ItemRarity.Unique && AllowedByAreaStats(stats);
+
+    internal static bool AllowedByAreaStats(IReadOnlyDictionary<uint, int> stats)
     {
         int S(uint stat) => stats.GetValueOrDefault(stat);
-        return MapDevices.IsRandomLeagueMapArea(area)
-            && S(Stat.MapRarity) != (int)ItemRarity.Unique
-            && S(Stat.MapNukeEverything) == 0 && S(Stat.IsBlightedMap) == 0
+        return S(Stat.MapNukeEverything) == 0 && S(Stat.IsBlightedMap) == 0
             && S(Stat.GoAwayOtherLeagues) == 0 && S(Stat.AtlasKeystoneNoExtraContent) == 0
             && (S(Stat.MapDisableLeagues) & (1 << LeagueChances.Delirium)) == 0;
     }
