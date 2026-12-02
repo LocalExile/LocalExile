@@ -240,10 +240,10 @@ public static partial class Game
             }
         }
         AddNecromanticShieldStats(player, playerStats, values);
-        var guardian = SharedGuardianDefences(player, golem, playerStats);
-        AddStat(Stat.BasePhysicalDamageReductionRating, guardian.Armour);
-        AddStat(Stat.BaseEvasionRating, guardian.Evasion);
-        AddStat(Stat.BaseMaximumEnergyShield, guardian.EnergyShield);
+        var guardianDefences = SharedGuardianDefences(player, golem, playerStats);
+        AddStat(Stat.BasePhysicalDamageReductionRating, guardianDefences.Armour);
+        AddStat(Stat.BaseEvasionRating, guardianDefences.Evasion);
+        AddStat(Stat.BaseMaximumEnergyShield, guardianDefences.EnergyShield);
         if (golem.Definition.Kind is "Skeleton" or "VaalSkeleton")
         {
             const uint conversion = Stat.PhysicalDamagePctToConvertToChaos;
