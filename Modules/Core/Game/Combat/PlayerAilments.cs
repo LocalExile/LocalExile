@@ -93,9 +93,7 @@ public static partial class Game
         long shockBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock) : 0;
         ApplyPlayerAilmentsLocked(player, now, ailments =>
             ailments.Apply(ailmentBase, taken, critical, player.PlayerMaxLife, now, defences, player.IncomingHitRandom, settings, source,
-                durationFactor, kind => kind == PlayerElementalAilments.Kind.Ignite
-                    ? MasteryMechanics.AllowsPlayerDamagingAilment(player, Get, now)
-                    : MasteryMechanics.AllowsPlayerNonDamagingAilment(player, Get, now)));
+                durationFactor), stats);
         if (reflectChance > 0 && source is uint reflectSourceId
             && player.Area.Monsters.TryGetValue(reflectSourceId, out var reflectTarget)
             && reflectTarget is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false })
@@ -126,7 +124,11 @@ public static partial class Game
 
     /// <summary>Apply one source's ailments under the combat lock. Hit, ground and reflected sources retain their
     /// own admission, magnitude and duration rules; accepted changes share flask events, recent freeze and movement.</summary>
-    public static void ApplyPlayerAilmentsLocked(Player player, double now, Action<PlayerElementalAilments> apply)
+    public static void ApplyPlayerAilmentsLocked(Player player, double now, Action<PlayerElementalAilments> apply) =>
+        ApplyPlayerAilmentsLocked(player, now, apply, null);
+
+    static void ApplyPlayerAilmentsLocked(Player player, double now, Action<PlayerElementalAilments> apply,
+        IReadOnlyDictionary<uint, int>? sources)
     {
         if (player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0) return;
         var previousAilments = player.ElementalAilments.Snapshot(now);
@@ -134,28 +136,13 @@ public static partial class Game
         double previousAction = player.ElementalAilments.ActionFactor(now);
         long previousIgnite = player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Ignite);
         long previousShock = player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock);
-        var sources = PlayerStatValues(player);
+        sources ??= PlayerStatValues(player);
         bool capDamaging = sources.GetValueOrDefault(Stat.CannotHaveMoreThan1DamagingAilment) != 0;
         bool capNonDamaging = sources.GetValueOrDefault(Stat.CannotHaveMoreThan1NonDamagingAilment) != 0;
-        Func<PlayerElementalAilments.Kind, bool>? previousGate = null;
         if (capDamaging || capNonDamaging)
-        {
-            previousGate = player.ElementalAilments.AdmissionGate;
-            player.ElementalAilments.AdmissionGate = kind =>
-                (previousGate is null || previousGate(kind))
-                && (kind == PlayerElementalAilments.Kind.Ignite
-                    ? !capDamaging || !MasteryMechanics.HasActiveDamagingAilment(player, now)
-                    : !capNonDamaging || !MasteryMechanics.HasActiveNonDamagingAilment(player, now));
-        }
-        try
-        {
+            ApplyCappedPlayerAilments(player, now, capDamaging, capNonDamaging, apply);
+        else
             apply(player.ElementalAilments);
-        }
-        finally
-        {
-            if (capDamaging || capNonDamaging)
-                player.ElementalAilments.AdmissionGate = previousGate;
-        }
         if (player.ElementalAilments.FreezeStatusUntil(now) > previousFreeze)
             player.RecentEvents.Record(StatConditions.BeenFrozen, now);
         if (player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Ignite) > previousIgnite)
@@ -164,6 +151,19 @@ public static partial class Game
             player.RecentEvents.Record(StatConditions.BeenShocked, now);
         QueueFlaskAilmentChanges(player, previousAilments, player.ElementalAilments.Snapshot(now));
         PlayerAilmentsChangedLocked(player, previousAction, now);
+    }
+
+    static void ApplyCappedPlayerAilments(Player player, double now, bool capDamaging, bool capNonDamaging,
+        Action<PlayerElementalAilments> apply)
+    {
+        var ailments = player.ElementalAilments;
+        var previousGate = ailments.AdmissionGate;
+        ailments.AdmissionGate = kind => (previousGate is null || previousGate(kind))
+            && (kind == PlayerElementalAilments.Kind.Ignite
+                ? !capDamaging || !MasteryMechanics.HasActiveDamagingAilment(player, now)
+                : !capNonDamaging || !MasteryMechanics.HasActiveNonDamagingAilment(player, now));
+        try { apply(ailments); }
+        finally { ailments.AdmissionGate = previousGate; }
     }
 
     // A new freeze, or one that outlasts the last, cancels the player's action and channel and holds its walk (ShowFreeze
