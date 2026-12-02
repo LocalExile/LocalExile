@@ -29,6 +29,7 @@ public static partial class MonsterSkills
 
     /// <summary>How long a buff or curse lasts when its skill names no duration.</summary>
     const double SelfSeconds = 4, CurseSeconds = 8;
+    const double ThornsAllyReach = 45;
 
     /// <summary>How far a travel skill reaches and the nearest the player must be for it (cells, ours): within the
     /// nearer, the monster walks or swings.</summary>
@@ -133,6 +134,10 @@ public static partial class MonsterSkills
             stats[Stat.PhysicalImmunity] = 1;
             return new(shape, row, seconds is > 0 ? seconds.Value : SelfSeconds, stats);
         }
+        if (MonsterMark(effect) is > 0 and var markRow) row = markRow;
+        if (AllyThornsRow(effect) is > 0 and var thornsRow) row = thornsRow;
+        if (effect == IceElementalColdThorns) row = ColdThornsBuffRow;
+        if (effect == HailrakeArcticArmour) row = BuffRows.GetValueOrDefault("new_arctic_armour");
         return shape switch
         {
             MonsterSkillShape.Travel => new(shape, 0, 0, stats, TravelMinRange),
@@ -158,6 +163,8 @@ public static partial class MonsterSkills
             ? new(MonsterSkillShape.TargetDebuff, row, spec.Seconds, new Dictionary<uint, int> { [spec.StatId] = spec.Value })
             : null;
     }
+    internal static ushort MonsterMark(int effect) => effect switch { 1181 => 74, 1216 => 78, _ => 0 };
+    internal static ushort AllyThornsRow(int effect) => effect switch { 2442 => 192, 2443 => 898, _ => 0 };
 
     // ---- Corpses --------------------------------------------------------------------------------------------------------
 
@@ -490,6 +497,7 @@ public static partial class MonsterSkills
         ushort seq = player.NextActionSequence();
         (int X, int Y) from = default, target = default;
         (uint Id, SpawnedMonster Monster)? recipient = null;
+        bool allyThorns = a.Effect is int thornsEffect && AllyThornsRow(thornsEffect) != 0;
         if (!await SendMonsterAction(player, id, m, action, () =>
         {
             double now = AreaTime(player);
@@ -550,7 +558,15 @@ public static partial class MonsterSkills
             uint? targetObject = recipient?.Id
                 ?? (use.Shape is MonsterSkillShape.Curse or MonsterSkillShape.TargetDebuff ? player.Id : (uint?)null);
             // FireShield reads the target's Life component at contact even when the caster shields itself.
-            if (use.Shape == MonsterSkillShape.Self && (use.Stats.GetValueOrDefault(Stat.RestoreSkillEsPct) > 0
+            if (allyThorns)
+            {
+                uint allyId = ThornsAlly(player, id, from, startedAt);
+                if (allyId == 0 || !player.Area.Monsters.TryGetValue(allyId, out var ally)) return null;
+                target = ally.Walk.Position(startedAt);
+                recipient = (allyId, ally);
+                targetObject = allyId;
+            }
+            else if (use.Shape == MonsterSkillShape.Self && (use.Stats.GetValueOrDefault(Stat.RestoreSkillEsPct) > 0
                 || a.Effect is int effect && SkillCatalog.ActionTypeId(effect) is "FireShield" or "RalakeshBlessing"))
                 targetObject = id;
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags,
@@ -604,7 +620,7 @@ public static partial class MonsterSkills
                 {
                     if (use.SelfEnduranceCharges > 0 && MonsterPresent(player, id, m) && !m.Dead && m.Life > 0)
                         GrantMonsterChargeLocked(player.Area, id, m, ChargeType.Endurance, AreaTime(player), use.SelfEnduranceCharges);
-                    await BuffSelf(player, id, m, use);
+                    ApplyBuff(player, id, m, id, use, a.Effect);
                 }
                 break;
             case MonsterSkillShape.Curse:
@@ -891,17 +907,17 @@ public static partial class MonsterSkills
         m.BuffStats = Sum(buffs.Active.Select(b => b.Stats));
         // Each use is a buff of its own (its tag), with its countdown and any definition-required tail/behaviour data.
         if (use.BuffRow > 0)
-            player.Area.Buffs.Set(id, global::BuffRows.Spec(use.BuffRow, id, use.Stats, use.Seconds, tag: buff));
-        _ = EndBuff(player, id, m, use, buffs, buff, player.Layout);
+            player.Area.Buffs.Set(id, global::BuffRows.Spec(use.BuffRow, caster, use.Stats, use.Seconds, tag: buff));
+        _ = EndBuff(player, id, m, caster, use, buffs, buff, player.Layout);
     }
 
-    static async Task EndBuff(Player player, uint id, SpawnedMonster m, MonsterSkillUse use, Buffs buffs, ushort buff, object area)
+    static async Task EndBuff(Player player, uint id, SpawnedMonster m, uint caster, MonsterSkillUse use, Buffs buffs, ushort buff, object area)
     {
         await AreaDelay(player, use.Seconds);
         buffs.Active.RemoveAll(b => b.Buff == buff);
         m.BuffStats = Sum(buffs.Active.Select(b => b.Stats));
         if (use.BuffRow > 0 && !player.Closed && !m.Dead && ReferenceEquals(area, player.Layout))
-            player.Area.Buffs.Clear(id, use.BuffRow, id, tag: buff);
+            player.Area.Buffs.Clear(id, use.BuffRow, caster, tag: buff);
     }
 
     static Dictionary<uint, int> Sum(IEnumerable<IReadOnlyDictionary<uint, int>> all)
