@@ -44,6 +44,58 @@ public static partial class Game
         stats.GetValueOrDefault(Stat.VirtualDisableHelmetSlot) != 0
         || stats.GetValueOrDefault(Stat.KeystoneSharpAndBrittle) != 0;
 
+    static (HashSet<uint> Inactive, IReadOnlyList<Item> Active) ResolveRestrictedEquipment(
+        IReadOnlyList<ItemModStats.Worn> worn, IReadOnlyList<(byte Row, InventoryItem Item)> equipment, int level,
+        Func<IReadOnlyList<ItemModStats.Worn>, (int Str, int Dex, int Int)> attributes, IReadOnlySet<uint>? previous,
+        IReadOnlySet<uint> exemptions, ModCatalog mods)
+    {
+        (HashSet<uint> Inactive, IReadOnlyList<Item> Active) Resolve(IReadOnlyList<ItemModStats.Worn> candidates)
+        {
+            var (inactive, active) = ItemModStats.ResolveEquipment(candidates, level, attributes, previous, mods);
+            if (exemptions.Count > 0)
+            {
+                var exempt = candidates.Where(w => exemptions.Contains(w.Id) && inactive.Contains(w.Id))
+                    .Select(w => w.Item).ToList();
+                if (exempt.Count > 0) active = [.. active, .. exempt];
+                inactive.ExceptWith(exemptions);
+            }
+            return (inactive, active);
+        }
+
+        var chest = equipment.FirstOrDefault(e => e.Row == PlayerInventories.BodyArmour).Item;
+        var helmet = chest is null ? null : equipment.FirstOrDefault(e => e.Row == PlayerInventories.Helmet
+            && PlainItemSum(e.Item.Item, mods).GetValueOrDefault(Stat.DisableChestSlot) > 0
+            && worn.Any(w => w.Id == e.Item.Id)).Item;
+        var ringSlots = equipment.Where(e => e.Row is PlayerInventories.Ring1 or PlayerInventories.Ring2 or PlayerInventories.Ring3).ToArray();
+        uint[] restrictionRings = ringSlots.Length < 2 ? [] : ringSlots.OrderBy(e => e.Row).ThenBy(e => e.Item.Id)
+            .Where(e => ItemModStats.LocalValue(e.Item.Item, mods, Stat.LocalRingDisableOtherRing) > 0
+                || PlainItemSum(e.Item.Item, mods).GetValueOrDefault(Stat.LocalRingDisableOtherRing) > 0)
+            .Select(e => e.Item.Id).ToArray();
+        if (helmet is null && restrictionRings.Length == 0) return Resolve(worn);
+
+        // A restriction source must still qualify after its conflicting slots are removed.
+        // Legacy saves with several restriction rings use the first eligible inventory slot.
+        uint[] helmetChoices = helmet is null ? [0] : [helmet.Id, 0];
+        foreach (uint enabledHelmet in helmetChoices)
+            foreach (uint enabledRing in restrictionRings.Append(0u))
+            {
+                HashSet<uint> excluded = [];
+                if (helmet is not null && chest is not null)
+                    excluded.Add(enabledHelmet == 0 ? helmet.Id : chest.Id);
+                if (enabledRing == 0) excluded.UnionWith(restrictionRings);
+                else
+                    foreach (var (_, entry) in ringSlots)
+                        if (entry.Id != enabledRing) excluded.Add(entry.Id);
+
+                var tried = Resolve(worn.Where(w => !excluded.Contains(w.Id)).ToArray());
+                if (tried.Inactive.Contains(enabledHelmet) || tried.Inactive.Contains(enabledRing)) continue;
+                tried.Inactive.UnionWith(excluded);
+                return tried;
+            }
+
+        throw new InvalidOperationException("Equipment has no valid slot configuration");
+    }
+
     public static string? EquipmentPlacementRefusal(Player player, byte row, Item item) => row switch
     {
         PlayerInventories.Helmet when HelmetSlotDisabled(CharacterStatSources(player).Stats) =>

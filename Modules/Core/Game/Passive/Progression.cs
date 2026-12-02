@@ -1009,7 +1009,7 @@ public static partial class Game
         {
             // Keep forbiddenGranted out of the method-level display class allocated before the cache-hit fast return.
             ushort? resolveForbidden = forbiddenGranted;
-            (inactive, active) = ItemModStats.ResolveEquipment(qualifying, level ?? player.Pools.Level, active =>
+            (int Str, int Dex, int Int) Totals(IReadOnlyList<ItemModStats.Worn> active)
             {
                 var ids = active.Select(w => w.Id).ToHashSet();
                 var candidateItems = WithQuiverModifierEffect(AbyssJewels.Sources(active.Select(w => w.Item)
@@ -1019,15 +1019,9 @@ public static partial class Game
                 return (RequirementAttribute(player, Stat.Strength, str),
                     RequirementAttribute(player, Stat.Dexterity, dex),
                     RequirementAttribute(player, Stat.Intelligence, intel));
-            }, before, ItemsFor(player).Mods);
-        }
-        // Exempt items must join the active list as well as leave the inactive set, so their mods reach the stats.
-        if (exemptions.Count > 0)
-        {
-            var exempt = qualifying.Where(w => exemptions.Contains(w.Id) && inactive.Contains(w.Id))
-                .Select(w => w.Item).ToList();
-            if (exempt.Count > 0) active = [.. active, .. exempt];
-            inactive.ExceptWith(exemptions);
+            }
+            (inactive, active) = ResolveRestrictedEquipment(qualifying, equipment, level ?? player.Pools.Level,
+                Totals, before, exemptions, catalog.Mods);
         }
         if (invalidOffHand != 0) inactive.Add(invalidOffHand);
         if (invalidHelmet != 0) inactive.Add(invalidHelmet);
