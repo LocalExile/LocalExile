@@ -19,6 +19,7 @@ public sealed class DamageAura
     public required ushort BuffRow { get; init; }
     public required ushort Skill { get; init; }
     public ushort? Visual { get; init; }
+    public bool AppliesBurning { get; init; }
     /// <summary>The marks on the monsters inside: monster id → its buff id. The owner's end removes them.</summary>
     public required Dictionary<uint, ushort> Marks { get; init; }
     /// <summary>Whether the aura still runs (in the area's frame); once false the zone goes.</summary>
@@ -42,7 +43,13 @@ public sealed class DamageAura
 
 public static partial class Game
 {
-    static readonly RuleTable<GameArea, HashSet<DamageAura>> AreaDamageAuras = new();
+    internal static readonly RuleTable<GameArea, HashSet<DamageAura>> AreaDamageAuras = new();
+
+    static bool DamageAuraBurning(GameArea area, SpawnedMonster monster, double now) =>
+        AreaDamageAuras.TryGetValue(area, out var auras)
+        && area.Monsters.TryGetValue(monster.ObjectId, out var current) && ReferenceEquals(monster, current)
+        && auras.Any(aura => aura.AppliesBurning && aura.Applications.TryGetValue(monster.ObjectId, out double start)
+            && start <= now && aura.SourceCurrent() && aura.Active());
 
     static DegenLootSource? EarliestDamageAuraLootAt(GameArea area, SpawnedMonster monster, double at)
     {

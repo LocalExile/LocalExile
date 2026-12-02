@@ -160,10 +160,6 @@ public static partial class Game
         foreach (var other in player.Instance?.Presence.PlayersExcept(player.Id) ?? [])
             if (other.PlayerLife > 0 && other.Instance == player.Instance
                 && InfernalLegionFields.TryGetValue(other, out var otherField) && otherField.Burning.Contains(m)) return true;
-        if (player.RighteousFire is not { } rf || rf.Auras.Count == 0) return false;
-        if (m.ObjectId != 0 && rf.Auras.ContainsKey(m.ObjectId)) return true;
-        foreach (var id in rf.Auras.Keys)
-            if (player.Area.Monsters.TryGetValue(id, out var target) && ReferenceEquals(target, m)) return true;
-        return false;
+        return DamageAuraBurning(player.Area, m, now);
     }
 }
