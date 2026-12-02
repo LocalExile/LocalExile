@@ -26,6 +26,8 @@ public static partial class Game
     const double ManaSiphonInnerRadius = 12.0;
     const double ManaSiphonOuterRadius = 35.0;
     const double HatredBannerRadius = AuraCatalog.BaseRadius * 1.25;
+    const int TemporalChainsTotemVariety = 2392;
+    const int TemporalChainsTotemEffect = 1155;
 
     [Flags]
     enum MonsterAuraFlags
@@ -79,6 +81,9 @@ public static partial class Game
         public readonly object HinderHolder = new();
         public readonly object TemporalHolder = new();
         public readonly object TotemSlowHolder = new();
+        public uint TemporalChainsCaster;
+        public readonly object TemporalChainsHolder = new();
+        public SpawnedMonster? SiphonSource;
         public double SiphonDps;
         public double SiphonManaCarry;
         public GameArea? PrideArea;
@@ -244,9 +249,10 @@ public static partial class Game
             {
                 flags = st.CarrierFlags;
             }
-            else if (m.Rarity is MonsterRarity.Magic or MonsterRarity.Rare || m.Variety?.Row == UndyingTotemRow
-                || m.Effects[Stat.CannotBeDamagedByThingsOutsideRadius] > 0
-                || m.Effects[Stat.MaximumLifePctToAddAsMaximumEnergyShield] > 0)
+            else if (m.Rarity is MonsterRarity.Magic or MonsterRarity.Rare || m.Variety?.Row == UndyingTotemRow || m.Effects[Stat.CannotBeDamagedByThingsOutsideRadius] > 0
+                || m is { Scripted: true, Rarity: MonsterRarity.Unique } && EmbezzlerAura is not null
+                || m.Effects[Stat.PhysicalDamageAuraNearbyEnemiesPhysicalDamageTakenPlusPct] > 0
+                || m.Effects[Stat.MaximumLifePctToAddAsMaximumEnergyShield] > 0 || m.Variety?.Row == TemporalChainsTotemVariety)
             {
                 flags = DetectCarrierFlags(m);
                 var created = MonsterAuraStates.GetValue(m, _ => new MonsterAuraState());
@@ -363,7 +369,8 @@ public static partial class Game
                 QueueClearPlayerMonsterAuras(player);
                 continue;
             }
-            uint hinderCaster = 0, temporalCaster = 0, slowTotem = 0;
+            uint hinderCaster = 0, temporalCaster = 0, slowTotem = 0, temporalChainsCaster = 0, smotheredCaster = 0;
+            IReadOnlyDictionary<uint, int>? temporalChainsStats = null;
             SpawnedMonster? siphonSource = null;
             PlayerMonsterAuraExposures.TryGetValue(player, out var exp);
             if (exp is not null && !ReferenceEquals(exp.PrideArea, area)) exp.PrideSources?.Clear();
@@ -383,6 +390,14 @@ public static partial class Game
                         temporalCaster = carrier.Id;
                     if (slowTotem == 0 && (carrier.Flags & MonsterAuraFlags.TotemSlow) != 0 && d2 <= 50 * 50)
                         slowTotem = carrier.Id;
+                    if (temporalChainsCaster == 0 && (carrier.Flags & MonsterAuraFlags.TemporalChains) != 0
+                        && NativeMonsterSkillStats(SkillsFor(player), TemporalChainsTotemEffect, carrier.Monster.Level) is { } hex
+                        && hex.GetValueOrDefault(Stat.CurseApplyAsAura) != 0)
+                    {
+                        int radius = SkillArea.Radius(22, hex.GetValueOrDefault, spell: true);
+                        if (d2 <= (double)radius * radius)
+                            (temporalChainsCaster, temporalChainsStats) = (carrier.Id, hex);
+                    }
                     if (siphonSource is null && (carrier.Flags & MonsterAuraFlags.ManaSiphon) != 0
                         && d2 >= ManaSiphonInnerRadius * ManaSiphonInnerRadius && d2 <= ManaSiphonOuterRadius * ManaSiphonOuterRadius)
                         siphonSource = carrier.Monster;
@@ -704,14 +719,18 @@ public static partial class Game
         bool releaseHinder = exp.Hindered;
         bool releaseTemporal = exp.Temporal;
         bool releaseTotemSlow = exp.TotemSlowed;
+        bool releaseTemporalChains = exp.TemporalChainsCaster != 0;
         exp.Hindered = false;
         exp.Temporal = false;
         exp.TotemSlowed = false;
+        exp.TemporalChainsCaster = 0;
+        exp.SiphonSource = null;
         if (exp.SiphonDps > 0) { exp.SiphonDps = 0; player.Degens[exp] = 0; }
         exp.SiphonManaCarry = 0;
         if (releaseHinder) await ReleasePlayerDebuff(player, exp.HinderHolder);
         if (releaseTemporal) await ReleasePlayerDebuff(player, exp.TemporalHolder);
         if (releaseTotemSlow) await ReleasePlayerDebuff(player, exp.TotemSlowHolder);
+        if (releaseTemporalChains) await ReleasePlayerDebuff(player, exp.TemporalChainsHolder);
     }
 
     /// <summary>Enables or clears an encounter-owned proximity shield (e.g. Dominus Ascendant Blood Rain safe bubble)
