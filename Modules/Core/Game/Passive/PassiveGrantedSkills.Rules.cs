@@ -583,7 +583,7 @@ public static partial class Game
                 var hit = context.Hit(PlayerHitDamage.Resolve(woven.Add(DamageType.Physical, addedPhysical.Scale(effectiveness)),
                     Merged, conversion, spell: true,
                     area: Merged(Stat.IsAreaDamage) != 0, skillTypes: types, additionalIncreased: increased + staffSpell));
-                var rows = AilmentPanelStats.Compute(new("spell", Spell: true), woven, conversion, Merged, increased);
+                var rows = AilmentPanelStats.Compute(new("spell", Spell: true) { CapturePoisonAgainstVines = true }, woven, conversion, Merged, increased);
                 var ignite = IgniteSettingsFrom(rows, "spell", Merged, player);
                 var poison = PoisonSettingsFrom(rows, "spell", Merged, player: player);
                 double fireFactor = context.OverTime(new(DamageType.Fire, 1, 1)).DamagePerSecond;

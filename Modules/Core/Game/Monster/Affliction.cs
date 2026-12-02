@@ -148,7 +148,7 @@ public static partial class Game
         if (damage.MaxTotal <= 0) return;
 
         int StatValue(uint stat) => effects[stat];
-        var rows = AilmentPanelStats.Compute(new("secondary", false), raw, conversion, StatValue);
+        var rows = AilmentPanelStats.Compute(new("secondary", false) { CapturePoisonAgainstVines = true }, raw, conversion, StatValue);
         var ignite = WithIgniteSpread(IgniteSettingsFrom(rows, "secondary", StatValue),
             effects.Stats, null, spell: false, "secondary", includeActorBaseArea: true);
         var poison = PoisonSettingsFrom(rows, "secondary", StatValue);
