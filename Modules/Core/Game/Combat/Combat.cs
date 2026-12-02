@@ -4165,6 +4165,9 @@ public static partial class Game
         if (retainedAttack is null && infernalBlast is null)
             sacrifice ??= new SacrificeUse(player, skillId, gem.Effect, gem.Gem, triggered: triggeredCurrent is not null);
         var skillStats = admittedGem.Stats;
+        bool mirageProxy = retainedAttack?.MirageProxy == true;
+        bool presentAttacker = !mirageProxy || retainedAttack?.ProxyActor is { } mirageActor
+            && player.Area.Monsters.ContainsKey(mirageActor.Id);
         bool shockwaveSupport = linkedSource && !spell
             && skillStats.GetValueOrDefault(global::Stat.SupportBluntChanceToTriggerShockwaveOnHitPct) > 0;
         bool pyreSupport = linkedSource && !spell && skillStats.GetValueOrDefault(PyreTriggerChance) > 0;
@@ -5939,7 +5942,7 @@ public static partial class Game
                         if (removeChillOnHit)
                             if (m.Ailments.RemoveActive(MonsterElementalAilments.Kind.Chill, at)) EndGlacialCageChills(m, at);
                         if (shockConduit) m.Ailments.RemoveActive(ConduitShock, at);
-                        if (scheduledSession is not null || (melee ?? !spell) || damage > 0)
+                        if (presentAttacker && (scheduledSession is not null || (melee ?? !spell) || damage > 0))
                             nativeKnockback = TakeNativeKnockbackLocked(m);
                         if (flameSurgeGroundDps > 0)
                             ProjectilesFor(player).PlaceFlameSurgeGround(m, gem.Effect, combusting: false, at,
@@ -6048,7 +6051,7 @@ public static partial class Game
                                 infernalBlast is not null ? $"{gem.Name} charge explosion"
                                     : retainedAttack is null ? gem.Name : $"{gem.Name} ({retainedAttack.Phase})",
                                 settleKill: singleStrikeTarget is not null, hitCode: hitCode, knockback: nativeKnockback,
-                                actionHit: infernalBlast is null, proxyActor: retainedAttack?.ProxyActor);
+                                actionHit: infernalBlast is null && presentAttacker, proxyActor: retainedAttack?.ProxyActor);
                         }
                         finally { if (singleStrikeTarget is not null && hit.Life == 0) ClearAcceptedKillSkill(player); }
                         if (singleStrikeTarget is null && hit.Life == 0) deaths.Add((id, m));
