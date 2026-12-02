@@ -46,7 +46,7 @@ public static partial class Game
         {
             if (!monster.Hostile || monster.Dead || monster.Life == 0
                 || monster.Mods.Effects[Stat.BaseChaosDamagePctOfMaximumLifeTakenPerMinute] <= 0) continue;
-            if (EssenceDegenDefinition is { } essence && monster.Mods.Mods.Any(m => m.Hash == essence.Mod))
+            if (EssenceDegenDefinition is { } essence && HasMod(monster.Mods, essence.Mod))
                 state.Sources.Add(new(id, monster, essence));
             if (SpeciesDegenDefinition is { } innate && monster.Mods.SpeciesApplied
                 && monster.Variety?.ActiveSpeciesModsOrEmpty.Contains(innate.ModRow) == true)
