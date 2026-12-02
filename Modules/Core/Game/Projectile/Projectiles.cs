@@ -1285,10 +1285,14 @@ public static partial class Game
                     shot.RallyingDamage, player, ambush: shot.CriticalRoll?.AmbushExerted == true);
             bool secondForm = contact.Projectile.Form > 0;
             var formCrit = secondForm ? shot.SecondFormOptions : null;
-            int chance = secondForm && shot.SecondFormCriticalChance is int second
-                ? CriticalChanceOn(Player, contact.Target.Id, second, formCrit?.VsBlinded, formCrit?.VsGround,
-                    applyTargetStateFactors: false)
-                : CriticalChanceOn(Player, contact.Target.Id, shot.CriticalChance, shot.VsBlindedCriticalChance,
+            int chance;
+            if (secondForm && shot.SecondFormCriticalChance is int second)
+                chance = CriticalChanceOn(Player, contact.Target.Id, second, formCrit?.VsBlinded, formCrit?.VsGround, applyTargetStateFactors: false);
+            else if (shot.DistanceCritical is { } distanceCritical && contact.Projectile.Distance > 35
+                && (!contact.IsArea || shot.ProjectileAttack == true))
+                chance = distanceCritical.On(Player, contact.Target.Id, contact.Projectile.Distance);
+            else
+                chance = CriticalChanceOn(Player, contact.Target.Id, shot.CriticalChance, shot.VsBlindedCriticalChance,
                     shot.VsGroundCriticalChance, applyTargetStateFactors: false);
             chance = TargetStateCriticalChance(Player, target, chance, player, shot.SkillStats, shot.Spell, includeFullLifeIncrease: true,
                 at: at, targetId: contact.Target.Id, melee: false);

@@ -595,12 +595,21 @@ public static partial class Game
         var criticalImpale = spell && (Player(Stat.SpellImpaleOnCritPctChance) != 0 || Own(Stat.SpellImpaleOnCritPctChance) != 0)
             ? WeaponImpaleSettings(playerStats, Stats, attack: false, own, attackSource, critical: true)
             : impale.Base;
+        int arrowDistanceCrit = projectileAttack && ArrowsFor(player, gem.Effect)
+            ? Get(Stat.ArrowCriticalStrikeChancePlusPctMaxAsDistanceTravelledIncreases) : 0;
+        ArrowDistanceCritical? distanceCritical = null;
+        int chance = arrowDistanceCrit <= 0
+            ? SupportedCriticalChanceFor(player, skillId, release: true, extraIncrease: 0,
+                weaponCritical: handCritical, extraBaseCrit: exertedBaseCrit)
+            : SupportedCriticalChanceFor(player, SupportedSkill(player, skillId), release: true, extraIncrease: 0,
+                weaponCritical: handCritical, extraBaseCrit: exertedBaseCrit, caster: null,
+                captureAttackChance: roll => distanceCritical = CaptureArrowDistanceCritical(player, arrowDistanceCrit,
+                    player.Pools.VsBlindedCriticalPct, roll));
         var shot = new ProjectileOffense(
             hitInputs is null ? DamagePacket.Empty : SupportedHitFrom(hitInputs, suppress: false, additionalIncreased: exertedIncreased),
-            spell, rating,
-            SupportedCriticalChanceFor(player, skillId, release: true, extraIncrease: 0, weaponCritical: handCritical, extraBaseCrit: exertedBaseCrit),
-            criticalMultiplier, gem.Name)
+            spell, rating, chance, criticalMultiplier, gem.Name)
         {
+            DistanceCritical = distanceCritical,
             WeaponAttack = weaponAttack,
             DirectAttackContact = hitInputs is { Attack: true, Secondary: false },
             FreezingBowTrigger = weaponAttack && totem is null && swingHand == AttackHand.Main && attackSource?.Bow == true
