@@ -1389,7 +1389,7 @@ public static partial class Game
                     target.Walk.Position(at), at);
             KillLootSupport.Read(shot.SkillStats).Record(target);
             // Soul Ascension: this player hit on a rare or unique enemy eats a soul (its own cooldown).
-            SoulEaterHit(Player, target);
+            if (ownHit) SoulEaterHit(Player, target);
             if (ownHit && !immune && shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage && target.Hostile)
             {
                 TriggerGloveEnchantsOnHitLocked(Player, target, attack: !shot.Spell, critical, at);
@@ -1492,8 +1492,9 @@ public static partial class Game
                     shot.FromTrapOrMine || shot.FromTotem ? null : shot.WeaponClass, shot.SkillStats,
                     contact.Projectile.ReactionRandomSource, player,
                     target: !shot.FromTrapOrMine && !shot.FromTotem ? target : null);
-            if (shot.ActualCaster is null) ChargesOnHit(Player, target, critical, shot.Spell, shot.Effect, shot.Level, shot.Quality, melee: false,
-                primary: shot.FirstHit?.Claim() ?? true, skillStats: shot.SkillStats);
+            if (ownHit)
+                ChargesOnHit(Player, target, critical, shot.Spell, shot.Effect, shot.Level, shot.Quality, melee: false,
+                    primary: shot.FirstHit?.Claim() ?? true, skillStats: shot.SkillStats);
             if (shot.ActualCaster is null && !shot.FromTotem && !shot.FromTrapOrMine
                 && shot.Trauma is { Gained: false } trauma && shot.TraumaSource is { } traumaSource)
                 TryGainTraumaLocked(Player, this, traumaSource, trauma, at, "Trauma");
@@ -1516,7 +1517,7 @@ public static partial class Game
             CommitProjectileHit(this, contact, target, hit.Value, damage, shot, critical, projStun);
             if (froze && ownHit && target.Hostile && shot.FreezingBowTrigger is { } freezingBow)
                 ReleaseFreezingBowTriggerLocked(Player, this, freezingBow, target.Walk.Position(at), at);
-            if (critical) Enqueue(() => MaybeCreateProfaneGround(Player, target.Walk.Position(at)));
+            if (ownHit && critical) Enqueue(() => MaybeCreateProfaneGround(Player, target.Walk.Position(at)));
             return ProjectileHitResult.Hit;
         }
 
