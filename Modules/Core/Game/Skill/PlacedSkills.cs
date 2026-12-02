@@ -1644,6 +1644,9 @@ public static partial class Game
             }
             if (ApplyMonsterHitLocked(player, m, damage, null, null, allyAt: centre, default, null, chaosDamage) is not { } hit) continue;
             if (bloodDebuff is not null) ApplyBloodSpellLocked(player.Area, id, m, bloodDebuff, now);
+            if (ElementalOverloadCritLocked(player, placed.Skill, SkillsFor(player).EffectId(placed.Effect), owner, critical)
+                is { } overload)
+                ProjectilesFor(player).Packet(overload);
             onHit?.Invoke(id);
             if (hit.Life == 0)
                 ReflectKillingBlowImpalesLocked(player, m, killingBlowImpale, now, playerStats, playerKill: false);
