@@ -13,7 +13,8 @@ public static partial class Game
 
     // Pools and published stats already include effective item ES. Raw bases would count suppressed/converted ES.
     public static bool PlayerHasEnergyShieldForRecovery(Player player, Func<uint, int> get) =>
-        player.Pools.EnergyShield > 0 || PlayerHitRecovery.EnergyShieldPresent(get);
+        get(Stat.KeystoneEldritchBattery) == 0
+        && (player.Pools.EnergyShield > 0 || PlayerHitRecovery.EnergyShieldPresent(get));
 
     public static PlayerInventories ItemsOf(Player player)
     {
