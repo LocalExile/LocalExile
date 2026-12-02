@@ -1722,10 +1722,10 @@ public static partial class Game
 
     // Charged Traps: a trap an enemy set off may grant a Frenzy and a Power Charge. Charged Mines: so may a mine
     // detonated with an enemy in its target range (the 60 cells its skill aims within).
-    static void PlacedChargesLocked(Player player, PlacedSkills.Placed placed, bool enemyTriggered, double now)
+    static void PlacedChargesLocked(Player player, PlacedSkills.Placed placed, bool enemyTriggered)
     {
-        if (placed.Mine ? !player.Area.MonstersNear(placed.At, 60).Any(m => m.Value is { Hostile: true, Dead: false, Life: > 0 }
-                && Dist(m.Value.Walk.Position(now), placed.At) <= 60) : !enemyTriggered) return;
+        if (!enemyTriggered) return;
+        var character = CharacterPlayerStats(player);
         foreach (var (type, stat) in new[] {
             (ChargeType.Frenzy, placed.Mine ? Stat.Of("%_chance_to_gain_frenzy_charge_on_mine_detonated_targeting_an_enemy")
                 : Stat.Of("%_chance_to_gain_frenzy_charge_on_trap_triggered_by_an_enemy")),
@@ -1845,6 +1845,11 @@ public static partial class Game
                         : player.Area.MonstersNear(placed.At, placed.TriggerRadius).Any(m => ArcProxyTarget(player, m.Key, m.Value)
                             && Dist(m.Value.Walk.Position(now), placed.At) <= placed.TriggerRadius));
                     if (!skitter && !nearby && !expired && now < placed.DetonateAt) continue;
+                    bool enemyForCharges = placed.Mine
+                        ? GolemStat(placed.Own, Stat.SupportLocusMineMinesAlwaysTargetYourLocation) == 0
+                            && player.Area.MonstersNear(placed.At, 60).Any(m => ArcProxyTarget(player, m.Key, m.Value)
+                                && Dist(m.Value.Walk.Position(now), placed.At) <= 60)
+                        : nearby;
                     // Scheduling, an unarmed mine, a retired placement and a Skitterbot's detonation are not a
                     // player detonation. Record only this accepted player-chain trigger, even without a hit target.
                     bool chainDetonation = placed.Mine && !skitter;
@@ -1885,7 +1890,7 @@ public static partial class Game
                         TriggerSmokeMine(player, PrepareInventionRelease(placed, now, bytes, out _, out _), now, bytes);
                     else if (conversion) TriggerConversionTrap(player, placed, trigger, now, bytes);
                     else PlacedDamageLocked(player, placed, now, trigger, bytes);
-                    PlacedChargesLocked(player, placed, nearby, now);
+                    PlacedChargesLocked(player, placed, enemyForCharges);
                     // A repeated mine release keeps the original chain position and does not roll again.
                     if (chainDetonation && RandomRolls.Chance(
                         PlayerStatValues(player).GetValueOrDefault(Stat.MinePctChanceToDetonateTwice), 100, AreaRng(player)))
@@ -1894,7 +1899,7 @@ public static partial class Game
                         if (effect == SmokeMineEffect)
                             TriggerSmokeMine(player, PrepareInventionRelease(placed, now, bytes, out _, out _), now, bytes);
                         else PlacedDamageLocked(player, placed, now, trigger, bytes);
-                        PlacedChargesLocked(player, placed, nearby, now);
+                        PlacedChargesLocked(player, placed, enemyForCharges);
                     }
                     if (ownerStats is not null)
                     {
