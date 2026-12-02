@@ -10,16 +10,30 @@ using DamageType = GameServer.Core.World.DamageType;
 public static class DamageStats
 {
     public const uint SpellDamageIncreasesApplyToAttacks150 = ArcaneMight.Fixed150;
+    public static Func<int, double, double>? ElementalMoreFormula;
+    public static Func<int, int, double, double>? HeraldMoreFormula;
+    public static Func<double, double, double, double>? AttackRangeScaleFormula;
+    public static Func<int, bool, double, double>? StrengthBonusFormula;
+    public static Func<int, int, double, double>? PoolAddedDamageFormula;
 
-    public static double ElementalMore(int percent) => Math.Max(0, 1 + percent / 100d);
+    public static double ElementalMore(int percent)
+    {
+        double code = Math.Max(0, 1 + percent / 100d);
+        return ElementalMoreFormula is { } f ? f(percent, code) : code;
+    }
 
     public static double EssenceLowLifeMore(Func<uint, int> get) =>
         get(Stat.EssenceHysteriaBootsDamagePlusPctFinalWhileOnLowLife) is int bonus and not 0
             && get(Stat.OnLowLife) != 0 ? Math.Max(0, 1 + bonus / 100d) : 1;
 
     public static double HeraldOfTheHiveMore(Func<uint, int> get) =>
-        get(Stat.DamagePlusPctFinalPerHeraldSkillAffectingYou) is var perHerald and not 0
-            ? Math.Max(0, 1 + perHerald * (double)get(Stat.NumberOfActiveHeralds) / 100) : 1;
+        ComputeHeraldMore(get(Stat.DamagePlusPctFinalPerHeraldSkillAffectingYou), get(Stat.NumberOfActiveHeralds));
+
+    public static double ComputeHeraldMore(int perHerald, int activeHeralds)
+    {
+        double code = perHerald != 0 ? Math.Max(0, 1 + perHerald * (double)activeHeralds / 100) : 1;
+        return HeraldMoreFormula is { } f ? f(perHerald, activeHeralds, code) : code;
+    }
 
     public static double QuillRainMore(Func<uint, int> get) =>
         get(Stat.UniqueQuillRainDamagePlusPctFinal) is var quillRainMore and not 0
@@ -68,12 +82,17 @@ public static class DamageStats
         return Math.Max(ironWill, ironGrip);
     }
 
+    public static double ScaleAttackValue(double value, double increased)
+    {
+        double code = value * Math.Max(0, 100.0 + increased) / 100.0;
+        return AttackRangeScaleFormula is { } f ? f(value, increased, code) : code;
+    }
+
     public static DamageRange IncreaseAttackRange(DamageRange range, double increased)
     {
         // Multiply before dividing: 200 * 101.5 / 100 is exactly 203, whereas 200 * 1.015 can fall below it
         // and the panel's final floor would disagree with the hit roll. Non-integral damage stays fractional.
-        double percent = Math.Max(0, 100.0 + increased);
-        return new(range.Min * percent / 100.0, range.Max * percent / 100.0);
+        return new(ScaleAttackValue(range.Min, increased), ScaleAttackValue(range.Max, increased));
     }
 
     /// <summary>The additive increase bucket for an attack damage type in its actual skill context
@@ -100,20 +119,31 @@ public static class DamageStats
     /// <summary>Strength's damage bonus as PoB's actor.strDmgBonus does it: floor(Strength / 5), 0 with
     /// gain_no_inherent_bonus_from_strength.</summary>
     public static double StrengthDamageBonus(Func<uint, int> get) =>
-        get(Stat.GainNoInherentBonusFromStrength) != 0 ? 0 : Math.Max(0, get(Stat.Strength)) / 5;
+        ComputeStrengthDamageBonus(get(Stat.Strength), get(Stat.GainNoInherentBonusFromStrength) != 0);
+
+    public static double ComputeStrengthDamageBonus(int strength, bool disabled)
+    {
+        double code = disabled ? 0 : Math.Max(0, strength) / 5;
+        return StrengthBonusFormula is { } f ? f(strength, disabled, code) : code;
+    }
 
     /// <summary>"Attack skills have added lightning damage equal to % of maximum mana" (Stats.dat row 11881, client key
     /// 11882): PassiveSkills.dat graph id 22720, Whisperer "we know all", grants row 11881 with the value 6.</summary>
     public const uint MaxManaAddedLightning = Stat.AttackSkillsHaveAddedLightningDamageEqualToPctOfMaximumMana;
 
+    public static double ComputePoolAddedDamage(int poolMax, int percent)
+    {
+        double code = poolMax > 0 ? poolMax * (percent / 100.0) : 0;
+        return PoolAddedDamageFormula is { } f ? f(poolMax, percent, code) : code;
+    }
+
     // Raw attack-only added damage, before increases, effectiveness, support restrictions and conversion.
     // Read maximum mana, so spending or reserving the current pool cannot change the grant.
     public static double ManaAddedLightning(Func<uint, int> get) =>
-        get(Stat.MaximumMana) is > 0 and var mana ? mana * (get(MaxManaAddedLightning) / 100.0) : 0;
+        ComputePoolAddedDamage(get(Stat.MaximumMana), get(MaxManaAddedLightning));
 
     public static double ManaAddedPhysical(Func<uint, int> get) =>
-        get(Stat.MaximumMana) is > 0 and var mana
-            ? mana * (get(Stat.AddedPhysicalDamageToAttacksEqualToPctMaximumMana) / 100.0) : 0;
+        ComputePoolAddedDamage(get(Stat.MaximumMana), get(Stat.AddedPhysicalDamageToAttacksEqualToPctMaximumMana));
 
     // Burning Arrow of Vigour (GEPL AdditionalStats, 21–32): attack fire added from maximum life, as the mana grants above.
     public static double LifeAddedFire(Func<uint, int> get) =>

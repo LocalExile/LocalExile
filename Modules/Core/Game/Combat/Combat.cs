@@ -924,6 +924,9 @@ public static partial class Game
                 // The "recently" stats (issue #504): hit an enemy, and crit with it when the roll was a critical one.
                 player.RecentEvents.RecordHit(m.PlayerHitAt, critical, attack: true);
                 ClawStealChargeOnHitLocked(player, weapon, playerStats, m);
+                if (weapon.Melee) ApplyOverlordFortifyOnMeleeHitLocked(player, weapon, playerStats, at);
+                OnWave7PlayerHitMonsterLocked(player, m, playerStats, isAttack: true, isChaosSkill: false,
+                    isCrit: critical, isShieldAttackFirstTarget: false, inflictedElementalAilment: false, at);
                 _ = GrantWave6LifeFlaskChargeOnHit(player, at);
                 if (m.Hostile) player.RecentEvents.Record(OwnedEnemyHitRecently, m.PlayerHitAt);
                 if (critical) TriggerConsecrateOnCriticalHitLocked(player, m);

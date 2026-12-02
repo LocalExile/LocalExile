@@ -70,6 +70,8 @@ public static class DamageModel
     public static Func<int, bool, bool, double, double>? EffectiveBlockFormula;
     /// <summary>(damage, effective resistance, code) → mitigated damage.</summary>
     public static Func<double, int, double, double>? ResistanceMitigatedFormula;
+    /// <summary>(damage, capped resistance, code) → rounded integer mitigated damage.</summary>
+    public static Func<int, int, int, int>? MitigatedRoundedFormula;
 
     /// <summary>The same critical chance expressed as a percentage for diagnostics and chance-based consumers.</summary>
     public static double CriticalStrikeChance(int basePerMyriad, long increasedPct) =>
@@ -134,8 +136,9 @@ public static class DamageModel
     /// <summary>The damage left after a resistance, rounded to the nearest point.</summary>
     public static int Mitigate(int damage, int resistance, int maxResistance = DefaultMaxResistance)
     {
-        if (damage <= 0) return 0;
-        return (int)Math.Max(0, Math.Round(damage * (100.0 - Capped(resistance, maxResistance)) / 100.0));
+        int capped = Capped(resistance, maxResistance);
+        int code = damage <= 0 ? 0 : (int)Math.Max(0, Math.Round(damage * (100.0 - capped) / 100.0));
+        return MitigatedRoundedFormula is { } f ? f(damage, capped, code) : code;
     }
 
     /// <summary>The damage left after a resistance, for damage over time where fractions are carried between ticks.</summary>

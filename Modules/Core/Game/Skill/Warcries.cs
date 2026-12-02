@@ -271,6 +271,7 @@ public static partial class Game
             if (lifeCost > 0) player.PlayerLife -= lifeCost;
         }
         OnWave6WarcryLocked(player, power, playerStats, now);
+        OnWave7WarcryLocked(player, power, duration, playerStats, now);
         bool givesSelf = playerStats.GetValueOrDefault(Stat.KeystoneCallToArms) == 0;
         if (row == EnduringCryBuffRow)
         {

@@ -551,9 +551,6 @@ public static partial class Game
         static int Skill(IReadOnlyDictionary<uint, int>? skill, uint name) => skill?.GetValueOrDefault(name) ?? 0;
         if (!spell && ((attacker?.GetValueOrDefault(Stat.YourAttacksCannotBeBlocked) ?? 0) != 0
             || Skill(skill, Stat.YourAttacksCannotBeBlocked) != 0)) return false;
-        if (m.HasCurses && m.Curses.All.Values.Any(c => c.Mark && c.Until > now)
-            && ((attacker?.GetValueOrDefault(Stat.HitsAgainstMarkedEnemyCannotBeBlockedOrSuppressed) ?? 0) != 0
-                || Skill(skill, Stat.HitsAgainstMarkedEnemyCannotBeBlockedOrSuppressed) != 0)) return false;
         long globalReduce = spell ? 0 : Math.Max(0L, (long)Skill(skill, Stat.GlobalReduceEnemyBlockPct)
             + (!ReferenceEquals(skill, attacker) ? (attacker?.GetValueOrDefault(Stat.GlobalReduceEnemyBlockPct) ?? 0) : 0));
         if (!spell && attacker is not null

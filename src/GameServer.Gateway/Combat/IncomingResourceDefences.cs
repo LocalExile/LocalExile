@@ -50,13 +50,21 @@ public static class IncomingResourceDefences
         }
     }
 
+    public static Func<int, int, int, int>? AttributeLessFormula;
+    public static Func<int, int, int, double, double>? FinalTakenBaseFormula;
+    public static Func<int, int, int, int>? EsBypassFormula;
+
     /// <summary>The final "less Damage Taken" share from the attribute implicits: each stat's attribute total divided by
     /// its X, added together and capped at 100%. The attribute totals include the item's own attributes.</summary>
     public static int LessTakenPct(CharacterStats.Pools pools, Func<uint, int> get) =>
         Per(pools.Strength, get(LessPerStrength)) + Per(pools.Dexterity, get(LessPerDexterity))
         + Per(pools.Intelligence, get(LessPerIntelligence));
 
-    static int Per(int attribute, int per) => per > 0 ? Math.Clamp(attribute / per, 0, 100) : 0;
+    public static int Per(int attribute, int per)
+    {
+        int code = per > 0 ? Math.Clamp(attribute / per, 0, 100) : 0;
+        return AttributeLessFormula is { } f ? f(attribute, per, code) : code;
+    }
 
     /// <summary>The combined final damage-taken multiplier from <see cref="TakenStat"/>,
     /// <see cref="ConditionalTakenStat"/>, attribute implicits (<see cref="LessTakenPct"/>) and any handed-over
@@ -67,9 +75,11 @@ public static class IncomingResourceDefences
     /// <inheritdoc cref="FinalTakenFactor(CharacterStats.Pools, Func{uint, int})"/>
     public static double FinalTakenFactor(Func<uint, int> get, int lessPct = 0)
     {
-        double factor = Math.Max(0, 1 + get(TakenStat) / 100.0)
-            * Math.Max(0, 1 + get(ConditionalTakenStat) / 100.0)
+        int takenPct = get(TakenStat), condPct = get(ConditionalTakenStat);
+        double factorCode = Math.Max(0, 1 + takenPct / 100.0)
+            * Math.Max(0, 1 + condPct / 100.0)
             * Math.Max(0, 1 - Math.Clamp(lessPct, 0, 100) / 100.0);
+        double factor = FinalTakenBaseFormula is { } f ? f(takenPct, condPct, lessPct, factorCode) : factorCode;
         uint[] extra = _finalTaken;
         for (int i = 0; i < extra.Length; i++)
         {
@@ -96,9 +106,15 @@ public static class IncomingResourceDefences
         return (int)Math.Clamp(value, 0, int.MaxValue);
     }
 
+    public static int EsBypassShare(int damage, int bypassPercent)
+    {
+        int code = (int)(Math.Max(0L, damage) * Math.Clamp(bypassPercent, 0, 100) / 100);
+        return EsBypassFormula is { } f ? f(damage, bypassPercent, code) : code;
+    }
+
     public static int Damage(EnergyShield shield, int damage, int bypassPercent, double now)
     {
-        int bypass = (int)(Math.Max(0L, damage) * Math.Clamp(bypassPercent, 0, 100) / 100);
+        int bypass = EsBypassShare(damage, bypassPercent);
         return bypass + shield.Damage(Math.Max(0, damage) - bypass, false, now);
     }
 

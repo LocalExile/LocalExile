@@ -3746,7 +3746,10 @@ public static partial class Game
                 AlwaysStun: alwaysStun) { MaximumEnergyShield = player.EnergyShield.Maximum };
             recovery = CommitIncomingPlayerHitRecoveryLocked(player, stunDamage, now, id, hitContext, stats);
             if (!blocked && recovery is not null)
+            {
                 RecordWave6PlayerStunnedLocked(player, stats, now);
+                if (player.RecentEvents.Happened(StatConditions.CastSpell, now)) RecordWave7PlayerStunnedWhileCastingLocked(player, now);
+            }
         }
         else if (WardBreakEffects.StunRecoverySource is var turtle && stats.GetValueOrDefault(turtle) > 0)
             Console.WriteLine($"[gateway] Turtle Shell hit ineligible: block={blocked}, ranged={a.Ranged}, "
@@ -3759,6 +3762,9 @@ public static partial class Game
             player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, (long)damage * recoverPct / 100, ref carry);
             TrimLeechLocked(player);
         }
+        if (spellHit && !blocked && damage > 0)
+            OnWave7PlayerHitBySpellLocked(player, damage, stats, now);
+        if (blocked) OnWave7PlayerBlockLocked(player, m, stats, now);
         if (!blocked && player.PlayerLife > 0)
             IncomingImpaleContactLocked(player, id, m, attackHit, rolled[DamageType.Physical].Min, now, here, stats);
         uint life = player.PlayerLife;

@@ -504,13 +504,37 @@ public static class PanelStats
     /// null (no DefaultMonsterStats row for the level) leaves the rows that need them out rather than estimating
     /// against a 0-damage, 0-accuracy attacker.
     /// </summary>
+    public static Func<int, int, int, int, int>? ProjectileArmourFormula;
+    public static Func<int, int, bool, int, int>? PhysicalReductionEstimateFormula;
+    public static Func<long, int, int, int>? OmniscienceReqFormula;
+
     /// <summary>Armour rating after projectile-only increased/reduced modifiers, which join ordinary armour increases.</summary>
-    public static int ProjectileArmour(CharacterStats.Pools pools, int projectilePct)
+    public static int ProjectileArmour(CharacterStats.Pools pools, int projectilePct) =>
+        ComputeProjectileArmour(pools.Armour, pools.ArmourPct, projectilePct);
+
+    public static int ComputeProjectileArmour(int armour, int armourPct, int projectilePct)
     {
-        if (projectilePct == 0 || pools.Armour <= 0) return pools.Armour;
-        long baseline = 100L + pools.ArmourPct;
-        return baseline <= 0 ? pools.Armour
-            : (int)Math.Clamp((long)pools.Armour * Math.Max(0, baseline + projectilePct) / baseline, 0, int.MaxValue);
+        int code;
+        if (projectilePct == 0 || armour <= 0) code = armour;
+        else
+        {
+            long baseline = 100L + armourPct;
+            code = baseline <= 0 ? armour
+                : (int)Math.Clamp((long)armour * Math.Max(0, baseline + projectilePct) / baseline, 0, int.MaxValue);
+        }
+        return ProjectileArmourFormula is { } f ? f(armour, armourPct, projectilePct, code) : code;
+    }
+
+    public static int ComputePhysicalReductionEstimate(int armourPdr, int extraPdr, bool disabled)
+    {
+        int code = disabled ? 0 : Math.Clamp(armourPdr + Math.Max(0, extraPdr), 0, DamageModel.DamageReductionCap);
+        return PhysicalReductionEstimateFormula is { } f ? f(armourPdr, extraPdr, disabled, code) : code;
+    }
+
+    public static int ComputeOmniscienceRequirement(long omniscience, int percent)
+    {
+        int code = (int)Math.Clamp(omniscience * percent / 100, int.MinValue, int.MaxValue);
+        return OmniscienceReqFormula is { } f ? f(omniscience, percent, code) : code;
     }
 
     public static List<(uint Stat, int Value)> Defence(Func<uint, int> get, CharacterStats.Pools pools,
@@ -520,7 +544,7 @@ public static class PanelStats
         int additional = ChargeEffects.Reduction(get).Physical;
         bool noPhysicalReduction = get(Stat.NoPhysicalDamageReduction) != 0;
         int Estimate(int armour, int damage, int extra) =>
-            noPhysicalReduction ? 0 : Math.Clamp(DamageModel.ArmourReduction(armour, damage) + Math.Max(0, extra), 0, DamageModel.DamageReductionCap);
+            ComputePhysicalReductionEstimate(DamageModel.ArmourReduction(armour, damage), extra, noPhysicalReduction);
         if (referenceDamage is int damage)
         {
             result.Add((Stat.DisplayEstimatedPhysicalDamageReducitonPct, Estimate(pools.Armour, damage, additional)));
@@ -546,8 +570,8 @@ public static class PanelStats
         if (get(Stat.EnergyShieldRechargeApplyToMana) != 0)
             result.Add((Stat.ManaRechargeRatePerMinute, RecoveryValue(EnergyShield.RechargePerMinute(pools.Mana, get))));
         if (get(Stat.AttributeRequirementsCanBeSatisfiedByPctOfAscendance) is int omniscience and not 0)
-            result.Add((Stat.OmniscienceForAttributeRequirements, (int)Math.Clamp(
-                ((long)get(Stat.Ascendance) + get(Stat.BaseAscendance)) * omniscience / 100, int.MinValue, int.MaxValue)));
+            result.Add((Stat.OmniscienceForAttributeRequirements,
+                ComputeOmniscienceRequirement((long)get(Stat.Ascendance) + get(Stat.BaseAscendance), omniscience)));
         return result;
     }
 

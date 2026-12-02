@@ -47,6 +47,17 @@ public sealed class QuantityFormulaParityTests(ITestOutputHelper output)
         "recoup_rate_per_second", "taunt_duration_seconds",
         "placed_duration_seconds", "trap_trigger_radius",
         "mana_cost_life_split_pct", "evasion_chance_clamped",
+        "low_life_threshold_pct", "low_life_maximum",
+        "petrified_blood_life_cost", "petrified_blood_reserved_total",
+        "petrified_blood_immediate_loss", "petrified_blood_deferred_loss",
+        "recipient_effect_time_rate", "recipient_retimed_deadline",
+        "incoming_attribute_less_taken_pct", "incoming_final_taken_base_factor", "es_bypass_damage_share",
+        "elemental_more_factor", "strength_damage_bonus", "attack_range_scaled_value",
+        "herald_of_the_hive_more_factor", "mana_added_damage_from_pct",
+        "projectile_armour_rating", "panel_physical_reduction_estimate", "omniscience_attribute_requirement",
+        "mitigated_damage_rounded", "monster_life_regen_per_second", "monster_area_scale_factor",
+        "soul_eater_decay_lost", "vaal_soul_cost_required", "vaal_soul_capacity",
+        "attack_base_milliseconds", "attack_final_speed_pct", "attack_timing_seconds",
     ];
 
     static void LoadWorldFormulas()
@@ -95,6 +106,29 @@ public sealed class QuantityFormulaParityTests(ITestOutputHelper output)
         Assert.NotNull(ChargeEffects.DamageMoreFormula);
         Assert.NotNull(RecoupRecovery.RatePerSecondFormula);
         Assert.NotNull(PanelStats.EvadeChanceClampedFormula);
+        Assert.NotNull(LowLife.ThresholdFormula);
+        Assert.NotNull(PetrifiedBlood.LowLifeMaxFormula);
+        Assert.NotNull(PetrifiedBlood.LifeCostFormula);
+        Assert.NotNull(PetrifiedBlood.RequiredFormula);
+        Assert.NotNull(PetrifiedBlood.ImmediateLossFormula);
+        Assert.NotNull(PetrifiedBlood.DeferredLossFormula);
+        Assert.NotNull(RecipientEffectTime.RateFormula);
+        Assert.NotNull(RecipientEffectTime.RetimedDeadlineFormula);
+        Assert.NotNull(IncomingResourceDefences.AttributeLessFormula);
+        Assert.NotNull(IncomingResourceDefences.FinalTakenBaseFormula);
+        Assert.NotNull(IncomingResourceDefences.EsBypassFormula);
+        Assert.NotNull(DamageStats.ElementalMoreFormula);
+        Assert.NotNull(DamageStats.StrengthBonusFormula);
+        Assert.NotNull(DamageStats.AttackRangeScaleFormula);
+        Assert.NotNull(DamageStats.HeraldMoreFormula);
+        Assert.NotNull(DamageStats.PoolAddedDamageFormula);
+        Assert.NotNull(PanelStats.ProjectileArmourFormula);
+        Assert.NotNull(PanelStats.PhysicalReductionEstimateFormula);
+        Assert.NotNull(PanelStats.OmniscienceReqFormula);
+        Assert.NotNull(DamageModel.MitigatedRoundedFormula);
+        Assert.NotNull(MonsterModEffects.LifeRegenPerSecondFormula);
+        Assert.NotNull(MonsterModEffects.AreaScaleFactorFormula);
+        Assert.NotNull(SoulEaterState.DecayLostFormula);
         Assert.NotNull(FlaskEffectScaling.MultiplierFormula);
         Assert.NotNull(AccuracyRating.CalculateFormula);
     }
@@ -1121,5 +1155,206 @@ public sealed class QuantityFormulaParityTests(ITestOutputHelper output)
         }
         swTable.Stop();
         output.WriteLine($"Batch 8 CoreCombat ({cases:N0} cases x20): code={swCode.ElapsedMilliseconds}ms, table={swTable.ElapsedMilliseconds}ms");
+    }
+
+    [Fact]
+    public void Batch_9_CoreCombat_formulas_match_code_on_200k_cases()
+    {
+        LoadWorldFormulas();
+        const int cases = 200_000;
+        var rng = new Random(9909);
+
+        var ovPct = new int[cases];
+        var thPct = new int[cases];
+        var maxLife = new uint[cases];
+        var curLife = new long[cases];
+        var hitLoss = new int[cases];
+        var prevPct = new int[cases];
+        var lotPct = new int[cases];
+        var manaCost = new int[cases];
+        var effPct = new int[cases];
+        var addEffPct = new int[cases];
+        var resPct = new int[cases];
+        var timePct = new int[cases];
+        var dl = new double[cases];
+        var nowAt = new double[cases];
+        var prevRate = new double[cases];
+        var newRate = new double[cases];
+        var attrVal = new int[cases];
+        var attrPer = new int[cases];
+        var takenA = new int[cases];
+        var takenB = new int[cases];
+        var lessC = new int[cases];
+        var bypassPct = new int[cases];
+        var dmgVal = new double[cases];
+        var incVal = new int[cases];
+        var flagA = new bool[cases];
+        var flagB = new bool[cases];
+        var armourVal = new int[cases];
+        var armourPct = new int[cases];
+        var projPct = new int[cases];
+        var resistVal = new int[cases];
+        var areaPct = new int[cases];
+        var idleSec = new double[cases];
+        var baseSouls = new int[cases];
+        var soulMult = new int[cases];
+        var soulFinal = new int[cases];
+        var storedUses = new int[cases];
+        var wpnMs = new int[cases];
+        var addMs = new int[cases];
+        var moreSpd = new double[cases];
+        var actSpd = new double[cases];
+
+        for (int i = 0; i < cases; i++)
+        {
+            ovPct[i] = i % 3 == 0 ? 0 : rng.Next(-10, 110);
+            thPct[i] = i % 4 == 0 ? 0 : rng.Next(-10, 110);
+            maxLife[i] = (uint)rng.Next(100, 20_000);
+            curLife[i] = rng.Next(1, (int)maxLife[i] + 1);
+            hitLoss[i] = i % 20 == 0 ? -5 : rng.Next(0, 15_000);
+            prevPct[i] = rng.Next(0, 80);
+            lotPct[i] = rng.Next(50, 101);
+            manaCost[i] = rng.Next(-5, 300);
+            effPct[i] = rng.Next(-60, 150);
+            addEffPct[i] = rng.Next(-40, 100);
+            resPct[i] = i % 15 == 0 ? 0 : rng.Next(500, 5000);
+            timePct[i] = rng.Next(-100, 200);
+            nowAt[i] = rng.NextDouble() * 100.0;
+            dl[i] = nowAt[i] + (i % 10 == 0 ? -2.0 : rng.NextDouble() * 30.0);
+            prevRate[i] = 0.25 + rng.NextDouble() * 2.5;
+            newRate[i] = 0.1 + rng.NextDouble() * 2.5;
+            attrVal[i] = rng.Next(0, 2500);
+            attrPer[i] = i % 10 == 0 ? 0 : rng.Next(10, 200);
+            takenA[i] = rng.Next(-80, 150);
+            takenB[i] = rng.Next(-80, 150);
+            lessC[i] = rng.Next(-10, 110);
+            bypassPct[i] = rng.Next(-10, 115);
+            dmgVal[i] = rng.NextDouble() * 5000;
+            incVal[i] = rng.Next(-120, 400);
+            flagA[i] = (i & 1) == 0;
+            flagB[i] = (i & 2) == 0;
+            armourVal[i] = rng.Next(0, 60_000);
+            armourPct[i] = rng.Next(-110, 400);
+            projPct[i] = rng.Next(-100, 300);
+            resistVal[i] = rng.Next(-200, 90);
+            areaPct[i] = rng.Next(-95, 200);
+            idleSec[i] = i % 10 == 0 ? -0.5 : rng.NextDouble() * 30.0;
+            baseSouls[i] = rng.Next(0, 100);
+            soulMult[i] = rng.Next(-80, 100);
+            soulFinal[i] = rng.Next(-80, 100);
+            storedUses[i] = rng.Next(1, 6);
+            wpnMs[i] = rng.Next(100, 2000);
+            addMs[i] = rng.Next(-200, 500);
+            moreSpd[i] = 0.5 + rng.NextDouble() * 1.5;
+            actSpd[i] = 0.3 + rng.NextDouble() * 2.0;
+        }
+
+        var cLlTh = new int[cases];
+        var cLlMax = new uint[cases];
+        var cPbCost = new int[cases];
+        var cPbReq = new int[cases];
+        var cPbImm = new int[cases];
+        var cPbDef = new double[cases];
+        var cRecRate = new double[cases];
+        var cRetime = new double[cases];
+        var cAttrLess = new int[cases];
+        var cFinalTkn = new double[cases];
+        var cEsByp = new int[cases];
+        var cEleMore = new double[cases];
+        var cStrBon = new double[cases];
+        var cAtkScl = new double[cases];
+        var cHerMore = new double[cases];
+        var cPoolAdd = new double[cases];
+        var cProjArm = new int[cases];
+        var cPdrEst = new int[cases];
+        var cOmniReq = new int[cases];
+        var cMitRnd = new int[cases];
+        var cMonReg = new double[cases];
+        var cMonArea = new double[cases];
+        var cSeDec = new int[cases];
+        var cVaalReq = new int[cases];
+        var cVaalCap = new uint[cases];
+        var cAtkMs = new int[cases];
+        var cAtkSpd = new int[cases];
+        var cAtkSec = new double[cases];
+
+        Quantities.UseTable = false;
+        var swCode = Stopwatch.StartNew();
+        for (int i = 0; i < cases; i++)
+        {
+            cLlTh[i] = LowLife.Threshold(ovPct[i], thPct[i]);
+            cLlMax[i] = PetrifiedBlood.LowLifeMaximum(maxLife[i], cLlTh[i]);
+            cPbCost[i] = PetrifiedBlood.ComputeLifeCost(manaCost[i], prevPct[i]);
+            cPbReq[i] = PetrifiedBlood.Required(maxLife[i], effPct[i], resPct[i], addEffPct[i]);
+            (cPbImm[i], cPbDef[i]) = PetrifiedBlood.SplitHitLoss(curLife[i], maxLife[i], hitLoss[i], prevPct[i], lotPct[i]);
+            int tp = timePct[i];
+            cRecRate[i] = RecipientEffectTime.Rate(0, k => k == Stat.BuffTimePassedPlusPct ? tp : 0, temporalChains: true);
+            cRetime[i] = RecipientEffectTime.RetimedDeadline(dl[i], nowAt[i], prevRate[i], newRate[i]);
+            cAttrLess[i] = IncomingResourceDefences.Per(attrVal[i], attrPer[i]);
+            int ta = takenA[i], tb = takenB[i];
+            cFinalTkn[i] = IncomingResourceDefences.FinalTakenFactor(
+                k => k == IncomingResourceDefences.TakenStat ? ta : k == IncomingResourceDefences.ConditionalTakenStat ? tb : 0,
+                lessC[i]);
+            cEsByp[i] = IncomingResourceDefences.EsBypassShare(hitLoss[i], bypassPct[i]);
+            cEleMore[i] = DamageStats.ElementalMore(incVal[i]);
+            cStrBon[i] = DamageStats.ComputeStrengthDamageBonus(attrVal[i], flagA[i]);
+            cAtkScl[i] = DamageStats.ScaleAttackValue(dmgVal[i], incVal[i]);
+            cHerMore[i] = DamageStats.ComputeHeraldMore(takenA[i], storedUses[i]);
+            cPoolAdd[i] = DamageStats.ComputePoolAddedDamage((int)maxLife[i], prevPct[i]);
+            cProjArm[i] = PanelStats.ComputeProjectileArmour(armourVal[i], armourPct[i], projPct[i]);
+            cPdrEst[i] = PanelStats.ComputePhysicalReductionEstimate(prevPct[i], lessC[i], flagA[i]);
+            cOmniReq[i] = PanelStats.ComputeOmniscienceRequirement(attrVal[i], prevPct[i]);
+            cMitRnd[i] = DamageModel.Mitigate(hitLoss[i], resistVal[i], 90);
+            cMonReg[i] = MonsterModEffects.ComputeLifeRegenPerSecond(maxLife[i], prevPct[i], incVal[i]);
+            cMonArea[i] = MonsterModEffects.ComputeAreaScaleFactor(areaPct[i]);
+            cSeDec[i] = SoulEaterState.ComputeDecayLost(idleSec[i], 0.5);
+            cVaalReq[i] = VaalSoulCost.ComputeRequired(baseSouls[i], soulMult[i], soulFinal[i], flagA[i], flagB[i]);
+            cVaalCap[i] = VaalSoulCost.Capacity(cVaalReq[i], storedUses[i]);
+            cAtkMs[i] = SkillAttackTiming.BaseMilliseconds(wpnMs[i], addMs[i]);
+            cAtkSpd[i] = SkillAttackTiming.FinalSpeedPercent(incVal[i], moreSpd[i]);
+            cAtkSec[i] = SkillAttackTiming.Seconds(wpnMs[i], incVal[i], moreSpd[i], addMs[i], actSpd[i], flagA[i]);
+        }
+        swCode.Stop();
+
+        Quantities.UseTable = true;
+        var swTable = Stopwatch.StartNew();
+        for (int i = 0; i < cases; i++)
+        {
+            Assert.Equal(cLlTh[i], LowLife.Threshold(ovPct[i], thPct[i]));
+            Assert.Equal(cLlMax[i], PetrifiedBlood.LowLifeMaximum(maxLife[i], cLlTh[i]));
+            Assert.Equal(cPbCost[i], PetrifiedBlood.ComputeLifeCost(manaCost[i], prevPct[i]));
+            Assert.Equal(cPbReq[i], PetrifiedBlood.Required(maxLife[i], effPct[i], resPct[i], addEffPct[i]));
+            var (imm, def) = PetrifiedBlood.SplitHitLoss(curLife[i], maxLife[i], hitLoss[i], prevPct[i], lotPct[i]);
+            Assert.Equal(cPbImm[i], imm);
+            Assert.Equal(cPbDef[i], def, 9);
+            int tp = timePct[i];
+            Assert.Equal(cRecRate[i], RecipientEffectTime.Rate(0, k => k == Stat.BuffTimePassedPlusPct ? tp : 0, temporalChains: true), 12);
+            Assert.Equal(cRetime[i], RecipientEffectTime.RetimedDeadline(dl[i], nowAt[i], prevRate[i], newRate[i]), 10);
+            Assert.Equal(cAttrLess[i], IncomingResourceDefences.Per(attrVal[i], attrPer[i]));
+            int ta = takenA[i], tb = takenB[i];
+            Assert.Equal(cFinalTkn[i], IncomingResourceDefences.FinalTakenFactor(
+                k => k == IncomingResourceDefences.TakenStat ? ta : k == IncomingResourceDefences.ConditionalTakenStat ? tb : 0,
+                lessC[i]), 12);
+            Assert.Equal(cEsByp[i], IncomingResourceDefences.EsBypassShare(hitLoss[i], bypassPct[i]));
+            Assert.Equal(cEleMore[i], DamageStats.ElementalMore(incVal[i]), 12);
+            Assert.Equal(cStrBon[i], DamageStats.ComputeStrengthDamageBonus(attrVal[i], flagA[i]), 12);
+            Assert.Equal(cAtkScl[i], DamageStats.ScaleAttackValue(dmgVal[i], incVal[i]), 9);
+            Assert.Equal(cHerMore[i], DamageStats.ComputeHeraldMore(takenA[i], storedUses[i]), 12);
+            Assert.Equal(cPoolAdd[i], DamageStats.ComputePoolAddedDamage((int)maxLife[i], prevPct[i]), 9);
+            Assert.Equal(cProjArm[i], PanelStats.ComputeProjectileArmour(armourVal[i], armourPct[i], projPct[i]));
+            Assert.Equal(cPdrEst[i], PanelStats.ComputePhysicalReductionEstimate(prevPct[i], lessC[i], flagA[i]));
+            Assert.Equal(cOmniReq[i], PanelStats.ComputeOmniscienceRequirement(attrVal[i], prevPct[i]));
+            Assert.Equal(cMitRnd[i], DamageModel.Mitigate(hitLoss[i], resistVal[i], 90));
+            Assert.Equal(cMonReg[i], MonsterModEffects.ComputeLifeRegenPerSecond(maxLife[i], prevPct[i], incVal[i]), 9);
+            Assert.Equal(cMonArea[i], MonsterModEffects.ComputeAreaScaleFactor(areaPct[i]), 12);
+            Assert.Equal(cSeDec[i], SoulEaterState.ComputeDecayLost(idleSec[i], 0.5));
+            Assert.Equal(cVaalReq[i], VaalSoulCost.ComputeRequired(baseSouls[i], soulMult[i], soulFinal[i], flagA[i], flagB[i]));
+            Assert.Equal(cVaalCap[i], VaalSoulCost.Capacity(cVaalReq[i], storedUses[i]));
+            Assert.Equal(cAtkMs[i], SkillAttackTiming.BaseMilliseconds(wpnMs[i], addMs[i]));
+            Assert.Equal(cAtkSpd[i], SkillAttackTiming.FinalSpeedPercent(incVal[i], moreSpd[i]));
+            Assert.Equal(cAtkSec[i], SkillAttackTiming.Seconds(wpnMs[i], incVal[i], moreSpd[i], addMs[i], actSpd[i], flagA[i]), 12);
+        }
+        swTable.Stop();
+        output.WriteLine($"Batch 9 CoreCombat ({cases:N0} cases x28): code={swCode.ElapsedMilliseconds}ms, table={swTable.ElapsedMilliseconds}ms");
     }
 }

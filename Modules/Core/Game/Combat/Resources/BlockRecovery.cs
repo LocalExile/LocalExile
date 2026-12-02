@@ -46,6 +46,7 @@ public static partial class Game
         if (RandomRolls.Chance(Get(Stat.EnergyShieldRechargesOnBlockPct), 100, player.IncomingHitRandom))
             player.EnergyShield.StartRecharge(now, Get);
         ScorchCloseEnemiesOnBlockLocked(player, stats, now);
+        OnWave7PlayerBlockLocked(player, attacker: null, stats, now);
         TryRestoreBrokenWard(player, now, Get(Stat.RestoreWardOnBlockPct), player.IncomingHitRandom);
         TrimLeechLocked(player);
     }

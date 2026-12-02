@@ -191,6 +191,7 @@ public static partial class Game
         candidates.AddRange(Supports.ItemCandidates(host, ItemsFor(player).Mods));
         AddBodyArmourAscendancySupports(player, host, candidates);
         candidates.AddRange(OffhandSupportsForMainHand(player, skillId, selected.Place.ItemId, equipment, places, requirements));
+        candidates.AddRange(AmuletSupportsForBodyArmour(player, selected.Place.ItemId, equipment, places, requirements));
         if (PearlSlotOf(selected.Place.Row) is int pearlSlot)
             candidates.AddRange(PearlSupports(player, skillId, pearlSlot, equipment, requirements?.Inactive ?? inactive));
         var supports = ResolveEquippedSupports(player, selected.Effect, ItemsFor(player).GemLevel(selected.Place.Gem),
@@ -478,6 +479,33 @@ public static partial class Game
             OffhandSupportLog[(CharacterName(player), skillId)] = summary;
             Console.WriteLine($"[gateway] {CharacterName(player)}: off-hand {offhand.Id} supports main-hand skill {skillId}: {(summary.Length > 0 ? summary : "none")}");
         }
+        return result;
+    }
+
+    // Uul-Netol's Vow ("Socketed Support Gems can also Support Skills from your Body Armour"): every support gem in a
+    // worn active amulet carrying support_gems_socketed_in_amulet_also_support_body_skills supports body armour skills.
+    public const int AmuletSocketBase = 150;
+
+    static List<GemSupports.Candidate> AmuletSupportsForBodyArmour(Player player, uint selectedItem,
+        IReadOnlyList<(byte Row, InventoryItem Item)> equipment, IReadOnlyList<(byte Row, uint ItemId, int Socket, Item Gem)> places,
+        GemRequirementSnapshot? requirements)
+    {
+        var result = new List<GemSupports.Candidate>();
+        if (equipment.FirstOrDefault(e => e.Row == PlayerInventories.BodyArmour).Item?.Id != selectedItem
+            || equipment.FirstOrDefault(e => e.Row == PlayerInventories.Amulet).Item is not { } amulet
+            || !HasModStat(player, amulet.Item, Stat.SupportGemsSocketedInAmuletAlsoSupportBodySkills)
+            || (requirements is not null ? requirements.Inactive.Contains(amulet.Id) : IsInactive(player, amulet.Id)))
+            return result;
+        var local = ItemModStats.Local(amulet.Item, ItemsFor(player).Mods);
+        foreach (var p in places.Where(p => p.ItemId == amulet.Id && GemRequirementsUnmetAt(player, p.Gem, requirements) is null))
+            if (ItemsFor(player).ByHash(p.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { IsSupport: true } gem)
+            {
+                var bonus = SocketedGemBonuses.For(amulet.Item, p.Socket, p.Gem, ItemsFor(player), SkillsFor(player), local, player.Pools.Level);
+                int quality = p.Gem.Quality + bonus.Quality;
+                var variant = gem.Variant(p.Gem.GemVariant);
+                foreach (int effect in new[] { variant.Effect, variant.Effect2 }.Where(e => e >= 0))
+                    result.Add(new(effect, EffectiveGemLevel(player, p.Gem, bonus.Level), quality, AmuletSocketBase + p.Socket));
+            }
         return result;
     }
 
@@ -781,10 +809,13 @@ public static partial class Game
         if (!SkillsFor(player).IsAttack(gem.Effect) || !SkillsFor(player).IsMelee(gem.Effect)
             || SkillsFor(player).IsChannelled(gem.Effect)
             || Stat(global::Stat.DisableAttackRepeats) != 0 || Stat(global::Stat.DisableSkillRepeats) != 0) return 0;
+        int extra = Stat(global::Stat.AttacksYouUseYourselfRepeatCount);
+        if (!SkillsFor(player).IsMovement(gem.Effect))
+            extra += Stat(global::Stat.NonTravelAttackSkillRepeatCount);
         if (SkillsFor(player).EffectId(gem.Effect) is "VaalSweep" or VaalReaveEffect)
-            return Math.Clamp(gem.Stats.GetValueOrDefault(global::Stat.BaseAttackRepeatCount), 0, 64);
-        return Math.Clamp(global::Stat.BaseMeleeAttackRepeatCount is var key
-            ? gem.Stats.GetValueOrDefault(key) : 0, 0, 3);
+            return Math.Clamp(gem.Stats.GetValueOrDefault(global::Stat.BaseAttackRepeatCount) + extra, 0, 64);
+        return Math.Clamp((global::Stat.BaseMeleeAttackRepeatCount is var key
+            ? gem.Stats.GetValueOrDefault(key) : 0) + extra, 0, 3);
     }
 
     public static double MeleeRepeatDamageMore(Player player, ushort skillId, int repeat)
@@ -797,7 +828,15 @@ public static partial class Game
             2 => Stat.MultistrikeDamagePlusPctFinalOnSecondRepeat,
             _ => Stat.MultistrikeDamagePlusPctFinalOnThirdRepeat,
         };
-        return stat is var key ? Math.Max(0, 1 + gem.Stats.GetValueOrDefault(key) / 100.0) : 1;
+        double mult = stat is var key ? Math.Max(0, 1 + gem.Stats.GetValueOrDefault(key) / 100.0) : 1;
+        // Fatal Flourish: final repeat deals #% more damage.
+        int totalRepeats = MeleeAttackRepeats(player, skillId);
+        if (totalRepeats > 0 && repeat >= totalRepeats)
+        {
+            int finalMore = CharacterPlayerStats(player).GetValueOrDefault(Stat.DuelistHiddenAscendancyAttackSkillFinalRepeatDamagePlusPctFinal);
+            if (finalMore != 0) mult *= Math.Max(0, 1 + finalMore / 100.0);
+        }
+        return mult;
     }
 
     const ushort HallowingFlameBuffRow = 2689;
@@ -981,6 +1020,8 @@ public static partial class Game
         if (proxy)
             more *= Math.Max(.01, 1 + Get(Stat.SupportAttackTotemAttackSpeedPlusPctFinal) / 100d)
                 * Math.Max(.01, 1 + Get(Stat.SupportFocusedBallistaTotemAttackSpeedPlusPctFinal) / 100d);
+        if (!proxy && Get(Stat.AttacksYouUseYourselfAttackSpeedPlusPctFinalFromLioneyeGlare) is int lioneyeSpeed and not 0)
+            more *= Math.Max(.01, 1 + lioneyeSpeed / 100d);
         if (!proxy && Get(Stat.CycloneAttackSpeedPlusPctFinalPerStage) is int cycloneSpeed and not 0)
             more *= Math.Max(.01, 1 + cycloneSpeed * (double)CycloneStageCount(player, skillId) / 100);
         if (!proxy && gem.Stats.GetValueOrDefault(Stat.DoubleStrikeAttackSpeedPlusPctFinalPerStage) is int stageSpeed and not 0)

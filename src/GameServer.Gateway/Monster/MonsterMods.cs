@@ -323,8 +323,17 @@ public sealed class MonsterModEffects
 
     /// <summary>Life regenerated per second: life_regeneration_rate_per_minute_% of the maximum, scaled by
     /// life_regeneration_rate_+% (e.g. Occultist Void Beacon's -100%).</summary>
-    public double LifeRegenPerSecond(uint maxLife) => maxLife * this[Stat.LifeRegenerationRatePerMinutePct] / 6000.0
-        * Math.Max(0, 1 + this[Stat.LifeRegenerationRatePlusPct] / 100.0);
+    public static Func<uint, int, int, double, double>? LifeRegenPerSecondFormula;
+    public static Func<int, double, double>? AreaScaleFactorFormula;
+
+    public double LifeRegenPerSecond(uint maxLife) =>
+        ComputeLifeRegenPerSecond(maxLife, this[Stat.LifeRegenerationRatePerMinutePct], this[Stat.LifeRegenerationRatePlusPct]);
+
+    public static double ComputeLifeRegenPerSecond(uint maxLife, int pctPerMin, int ratePct)
+    {
+        double code = maxLife * pctPerMin / 6000.0 * Math.Max(0, 1 + ratePct / 100.0);
+        return LifeRegenPerSecondFormula is { } f ? f(maxLife, pctPerMin, ratePct, code) : code;
+    }
 
     /// <summary>The factor on damage the monster takes: base_damage_taken_+% with <paramref name="increasedPct"/> (its
     /// shock, Glacial Wave's chill and the player's debuffs on it, which add to it) added (increased/reduced), and for
@@ -346,8 +355,13 @@ public sealed class MonsterModEffects
     public int AdditionalProjectiles => Math.Max(0, this[Stat.NumberOfAdditionalProjectiles]);
 
     /// <summary>Radius scale factor from base_skill_area_of_effect_+% (of Giants +80% → √1.8 ≈ 1.34× radius).</summary>
-    public double AreaScaleFactor => this[Stat.BaseSkillAreaOfEffectPlusPct] is int pct and not 0
-        ? Math.Sqrt(Math.Max(0.1, 1 + pct / 100.0)) : 1.0;
+    public double AreaScaleFactor => ComputeAreaScaleFactor(this[Stat.BaseSkillAreaOfEffectPlusPct]);
+
+    public static double ComputeAreaScaleFactor(int areaPct)
+    {
+        double code = areaPct != 0 ? Math.Sqrt(Math.Max(0.1, 1 + areaPct / 100.0)) : 1.0;
+        return AreaScaleFactorFormula is { } f ? f(areaPct, code) : code;
+    }
 
     /// <summary>Extra monster_slain_experience_+% from species/boss mods (e.g. MonsterActBossAct1 +250%), excluding the
     /// rarity's innate XP mod (Magic 250, Rare 750, Unique 450) so Progression.RarityMultiplier never double-counts.</summary>
