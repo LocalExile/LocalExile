@@ -32,6 +32,7 @@ public static partial class Game
         /// next stage (Anguish's rubble fractures 1st → 2nd → 3rd). Null for a one-stage spawn.</summary>
         public uint? NextStat { get; init; }
         public int NextVariation { get; init; }
+        public bool Fractured { get; init; }
     }
     public sealed class EssenceDeathSpawn(InstanceState instance, uint parent, byte level, (int X, int Y) at,
         EssenceDeathDefinition definition)
@@ -87,6 +88,18 @@ public static partial class Game
         foreach (var (stat, accept) in EssenceDeathSources)
             if (source.Effects[stat] is > 0 and var v && EssenceDeathDefinitionFor(v, accept) is { } d)
                 (definitions ??= []).Add(d);
+        var map = source.Rarity == MonsterRarity.Rare && !MonsterGivesNoRewards(source) ? MapModsOf(player) : null;
+        int volatileChance = map?.Get(Stat.MapRareMonsterVolatileOnDeathPct) ?? 0;
+        if (volatileChance > 0 && EssenceDeathDefinitionFor(21, UberMapVolatileCore) is { } core
+            && RandomRolls.Chance(volatileChance, 100, AreaRng(player)))
+            (definitions ??= []).Add(core);
+        int fractureChance = source is { Variety.Supported: true } && source.Effects[Stat.MonsterDoNotFracture] == 0
+            ? map?.Get(Stat.MapRareMonsterFractureOnDeathChancePct) ?? 0 : 0;
+        // The map modifier gives the probability. The local implementation uses four ordinary copies.
+        if (fractureChance > 0 && source.Variety is { } variety && RandomRolls.Chance(fractureChance, 100, AreaRng(player)))
+            (definitions ??= []).Add(new(variety.Row, 4) { Fractured = true });
+        if (definitions is null && volatileChance <= 0 && fractureChance <= 0) return false;
+        EssenceDeathReceipts.Add(source, DeathSpawnRolled);
         if (definitions is null) return false;
         var at = source.Walk.Position(AreaTime(player));
         var queue = EssenceDeathQueues.GetOrCreateValue(instance).Pending;
@@ -132,17 +145,28 @@ public static partial class Game
             try
             {
                 if (Monsters.Find(spawn.Definition.Variety.ToString()) is not { Supported: true } variety) continue;
-                var deathKit = IsEssenceExplosiveInsect(variety.Id) ? null : BossKits.SummonKit(player, variety, spawn.Level);
+                bool fractured = spawn.Definition.Fractured;
+                if (fractured) variety = variety with { LifeData = variety.LifeData with { CorpseUsable = false } };
+                var deathKit = fractured || IsChasingSuicideMonster(variety.Id)
+                    ? null : BossKits.SummonKit(player, variety, spawn.Level);
                 while (true)
                 {
                     if (!EssenceDeathSpawnCurrentLocked(player, spawn)) break;
+                    var at = spawn.At;
+                    if (fractured)
+                    {
+                        double angle = Math.Tau * spawn.Created / spawn.Definition.Count;
+                        at = CampaignBossHelpers.WalkableNear(player, (at.X + (int)Math.Round(4 * Math.Cos(angle)),
+                            at.Y + (int)Math.Round(4 * Math.Sin(angle))));
+                    }
                     uint created = await SpawnMonster(player, variety, spawn.Level, MonsterRarity.Normal,
-                        spawn.At.X, spawn.At.Y, alone: true, unrisen: false, extraKit: deathKit,
+                        at.X, at.Y, alone: true, unrisen: false, extraKit: deathKit,
                         ownedAdmission: () => EssenceDeathSpawnCurrentLocked(player, spawn),
                         owned: (_, child) =>
                         {
                             child.SummonerId = spawn.Parent; // not linked to the already-dead parent's Life
                             child.Aggro = true;
+                            if (fractured || variety.Id == UberMapVolatileCore) child.NoRewards = true;
                             if (spawn.Definition.NextStat is { } next && spawn.Definition.NextVariation > 0)
                                 child.EncounterStats = new Dictionary<uint, int> { [next] = spawn.Definition.NextVariation };
                             CompleteEssenceDeathSpawnLocked(player, spawn, true);
