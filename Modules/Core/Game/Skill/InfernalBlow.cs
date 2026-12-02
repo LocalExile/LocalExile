@@ -14,6 +14,18 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) Gem,
         SupportedGem Source, SkillCriticalRoll? Critical, ushort Sequence, RuthlessUse Ruthless, int Repeat, bool Exerted);
 
+    sealed class ImmolationChargeAdmission
+    {
+        bool gained;
+
+        public bool TryGain()
+        {
+            if (gained) return false;
+            gained = true;
+            return true;
+        }
+    }
+
     sealed class InfernalBlowMark(ProjectileSession session, InfernalBlowUse first, uint entity, SpawnedMonster? target)
     {
         public readonly ProjectileSession Session = session;

@@ -1201,6 +1201,24 @@ public static partial class Game
             sources[Stat.PctPhysicalDamageBypassesEnergyShield] = Math.Max(50, sources.GetValueOrDefault(Stat.PctPhysicalDamageBypassesEnergyShield));
             sources[Stat.BaseChaosDamageDamagesEnergyShieldPct] = Math.Max(50, sources.GetValueOrDefault(Stat.BaseChaosDamageDamagesEnergyShieldPct));
         }
+        int esh = sources.GetValueOrDefault(Stat.HitsIgnoreEnemyLightningResistanceIfAllEquippedRingsAreSynaptic);
+        int tul = sources.GetValueOrDefault(Stat.HitsIgnoreEnemyColdResistanceIfAllEquippedRingsAreCryonic);
+        if (esh != 0 || tul != 0)
+        {
+            var equippedRings = equipment
+                .Where(slot => slot.Row is PlayerInventories.Ring1 or PlayerInventories.Ring2 or PlayerInventories.Ring3
+                    && !inactive.Contains(slot.Item.Id) && active.Contains(slot.Item.Item))
+                .Select(slot => slot.Item.Item.TypeHash).ToArray();
+            if (equippedRings.Length > 0)
+            {
+                if (esh != 0 && catalog.Find("Metadata/Items/Rings/RingB3") is { } synaptic
+                    && equippedRings.All(hash => hash == synaptic.Hash))
+                    sources[Stat.VirtualHitsIgnoreEnemyLightningResistance] = esh;
+                if (tul != 0 && catalog.Find("Metadata/Items/Rings/RingB1") is { } cryonic
+                    && equippedRings.All(hash => hash == cryonic.Hash))
+                    sources[Stat.VirtualHitsIgnoreEnemyColdResistance] = tul;
+            }
+        }
         // The Cloak of Tawm'r Isley's identification flag is local in the item data.
         // Its drops use the same character sources as other equipment loot rules.
         if (equipment.FirstOrDefault(entry => entry.Row == PlayerInventories.BodyArmour).Item is { } lootArmour

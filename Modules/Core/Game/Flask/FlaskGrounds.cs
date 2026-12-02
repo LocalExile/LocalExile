@@ -156,6 +156,40 @@ public static partial class Game
         PresentNearby(player);
     }
 
+    static readonly RuleTable<GameArea, List<(Player Owner, FlaskGrounds.Ground Ground)>> BlockTar = new();
+    const int BlockTarMovementReduction = 50;
+
+    static void CreateTarOnBlockLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
+    {
+        int radius = stats.GetValueOrDefault(Stat.GroundTarOnBlockBaseAreaOfEffectRadius);
+        int durationMs = stats.GetValueOrDefault(Stat.GroundTarOnBlockDurationMs);
+        if (player.PlayerLife == 0 || radius <= 0 || durationMs <= 0) return;
+        const FlaskGrounds.Kind kind = FlaskGrounds.Kind.Tar;
+        var at = player.Walk.Position(now);
+        var ground = new FlaskGrounds.Ground(kind, at.X, at.Y, radius, now + durationMs / 1000d,
+            QueueGroundArtLocked(player, kind, at, radius));
+        player.FlaskGrounds.Add(ground);
+        BlockTar.GetOrCreateValue(player.Area).Add((player, ground));
+        PresentNearby(player);
+    }
+
+    static int BlockTarSlow(GameArea area, SpawnedMonster target, double now)
+    {
+        if (!BlockTar.TryGetValue(area, out var patches)) return 0;
+        for (int i = patches.Count - 1; i >= 0; i--)
+        {
+            var (owner, ground) = patches[i];
+            if (now >= ground.Ends || owner.Closed || owner.LeavingArea || !ReferenceEquals(owner.Area, area))
+                patches.RemoveAt(i);
+        }
+        if (patches.Count == 0) { BlockTar.Remove(area); return 0; }
+        if (!target.Hostile || target.Dead || target.Life == 0) return 0;
+        var at = target.Walk.Position(now);
+        foreach (var (_, ground) in patches)
+            if (ground.Covers(at)) return BlockTarMovementReduction;
+        return 0;
+    }
+
     static void MaybeCreateProfaneGroundLocked(Player player, (int X, int Y) at, IReadOnlyDictionary<uint, int> playerStats)
     {
         int chance = FlaskGrounds.ProfaneChance(name => name is var key ? playerStats.GetValueOrDefault(key) : 0);

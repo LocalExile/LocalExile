@@ -3288,6 +3288,7 @@ public static partial class Game
             return ScheduleLeapSlam(player, skillId, gem, leap, criticalRoll,
                 sequence, fistMore, radiusMore, cryExerted, seismicArea.HasValue, rallyingDamage, fistArea);
         var sacrifice = new SacrificeUse(player, skillId, gem.Effect, gem.Gem, lifePaid: skillLifePaid);
+        var immolationUse = effectId == "InfernalBlowAltX" ? new ImmolationChargeAdmission() : null;
         // Spell Cascade: the spell also lands in the areas beside the target, one per side along the aim and, with
         // support_spell_cascade_sideways, one per side across it. Each centre is one effective radius from the aim
         // (live 2026-11-04: Reap at the character's area of effect had radius 28.5 and repeats 28-29 cells apart; the
@@ -3475,7 +3476,7 @@ public static partial class Game
                 damageMore: fistMore * (reoccurrence ? reoccurrenceMore : 1) * (meleeRepeats > 0 ? MeleeRepeatDamageMore(player, skillId, repeat) : 1),
                 discharge: discharge, cryExerted: cryExerted, hitAndAilmentMore: (beidat?.More ?? 1) * useDamageMore,
                 seismicExerted: seismicArea.HasValue, ancestralTargets: ancestralTargets, rallyingDamage: rallyingDamage,
-                traumaUse: traumaUse, repeatTargets: repeatTargets, fistArea: fistArea));
+                traumaUse: traumaUse, repeatTargets: repeatTargets, fistArea: fistArea, immolationUse: immolationUse));
             Hit(to);
             foreach (var area in cascadeAreas) Hit(area);
         }
@@ -4136,7 +4137,7 @@ public static partial class Game
         int? rallyingDamage = null, RetainedAreaAttack? retainedAttack = null, IReadOnlyList<uint>? contactTargets = null,
         double hitMore = 1, double spellMore = 1, double ailmentMore = 1, bool forceCritical = false, IncinerateWave? incinerateWave = null,
         TraumaUse? traumaUse = null, SupportedGem? triggeredSpellSource = null, MeleeRepeatTargets? repeatTargets = null,
-        double decayMore = 1, int fistArea = 0) =>
+        double decayMore = 1, int fistArea = 0, ImmolationChargeAdmission? immolationUse = null) =>
         AreaSkillHitStrike(player, skillId, gem, from, to, immediate, sequence, actionToken, cooldownUse,
             melee, damageMore, excludeMonster, criticalRoll, channelGeneration, targetId, repeat, radiusOverride, once,
             repeatDelay, radiusMore, sacrifice, swingAt, triggeredCurrent, discharge, 0, null, ruthlessUse, null, scaledBlastChaos,
@@ -4149,7 +4150,8 @@ public static partial class Game
             flurryRelease: flurryRelease, nearbyOnly: nearbyOnly, seismicExerted: seismicExerted, ancestralTargets: ancestralTargets,
             rallyingDamage: rallyingDamage, contactTargets: contactTargets, hitMore: hitMore, spellMore: spellMore, ailmentMore: ailmentMore,
             forceCritical: forceCritical, incinerateWave: incinerateWave, traumaUse: traumaUse,
-            triggeredSpellSource: triggeredSpellSource, repeatTargets: repeatTargets, decayMore: decayMore, fistArea: fistArea);
+            triggeredSpellSource: triggeredSpellSource, repeatTargets: repeatTargets, decayMore: decayMore, fistArea: fistArea,
+            immolationUse: immolationUse);
 
     private static async Task AreaSkillHitStrike(Player player,
         ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) from, (int X, int Y) to,
@@ -4171,7 +4173,8 @@ public static partial class Game
         LacerateUse? lacerate = null, SupportedGem? triggeredSpellSource = null, bool seismicExerted = false,
         int ancestralTargets = 0, int? rallyingDamage = null, TraumaUse? traumaUse = null, int extraOtherWarcries = 0,
         double hitMore = 1, double spellMore = 1, double ailmentMore = 1, bool forceCritical = false, IncinerateWave? incinerateWave = null,
-        MeleeRepeatTargets? repeatTargets = null, double decayMore = 1, int fistArea = 0)
+        MeleeRepeatTargets? repeatTargets = null, double decayMore = 1, int fistArea = 0,
+        ImmolationChargeAdmission? immolationUse = null)
     {
         var paidVaal = SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null ? null : player.VaalUse;
         var hitPlan = SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality);
@@ -5104,7 +5107,7 @@ public static partial class Game
         bool reap = bloodSpell && IsReap(effectId);
         BloodSpellCast? bloodDebuff = null;
         int landed = 0;
-        bool gainedImmolationCharge = false;
+        if (infernalStrike && immolation) immolationUse ??= new();
         // One sweep, one hit: its offensive inputs are read once, at the first contact (inside the projectile mutation, after
         // earlier contacts caught up), and rolled per monster. They were computed again for every monster (a whole stat
         // calculation each), which spread one sweep's hits over a second in a crowd.
@@ -5932,12 +5935,11 @@ public static partial class Game
                             is { } eoBuff)
                             ProjectilesFor(player).Packet(eoBuff, $"elemental overload on skill 0x{skillId:x4}");
                         landed++;
-                        if (infernalStrike && (!immolation || !gainedImmolationCharge))
+                        if (infernalStrike && (!immolation || immolationUse!.TryGain()))
                         {
                             var use = new InfernalBlowUse(skillId, gem, admittedGem, criticalRoll, sequence, ruthless,
                                 repeat, cryExerted == true);
                             ApplyInfernalBlowContact(player, id, m, use, immolation, !immolation && isSplashVictim, playerStats, at);
-                            gainedImmolationCharge |= immolation;
                         }
                         else if (infernalBlast is not null && !immolation
                             && (m.Life == 0 || RandomRolls.Chance(
@@ -6479,10 +6481,12 @@ public static partial class Game
             UnconditionalIgnoreElemental: ignoreResistances,
             IgnoreFire: Has(Stat.VirtualHitsIgnoreEnemyFireResistance),
             IgnoreChaos: ignoreResistances || Has(Stat.VirtualHitsIgnoreEnemyChaosResistance),
+            IgnoreLightning: Has(Stat.VirtualHitsIgnoreEnemyLightningResistance),
             IgnorePhysicalReduction: Has(Stat.HitsIgnoreEnemyMonsterPhysicalDamageReduction),
             IgnorePhysicalReductionChance: ActorScale.Saturate((long)Value(Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance)
                 + (weaponLocal?.GetValueOrDefault(Stat.LocalHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance) ?? 0)))
         {
+            IgnoreCold = Has(Stat.VirtualHitsIgnoreEnemyColdResistance),
             ElementalUsesLowestResistance = Has(Stat.ElementalDamageResistedByLowestElementalResistance),
             ChaosSelection = Has(Stat.ChaosDamageResistedByHighestResistance) ? HitResistances.ResistanceSelection.Highest
                 : Has(Stat.ChaosDamageResistedByLowestResistance) ? HitResistances.ResistanceSelection.Lowest
