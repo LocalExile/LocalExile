@@ -57,11 +57,12 @@ public static partial class Game
     // Several copies of one aura do not stack. External snapshots retain the caster's effect,
     // never the receiving player's aura-effect modifier; Generosity still reaches nearby allies.
     public static List<AuraCatalog.Aura> AffectingAuras(Player player) => player.Auras.Values.Where(a => a.AffectsSelf)
-        .Concat(player.ReceivedAuras.Values).ToList();
+        .Concat(player.Pools.ImmuneToAllyBuffAuras ? [] : player.ReceivedAuras.Values).ToList();
 
     static byte[][] ReconcileReceivedAuraRecordsLocked(Player player)
     {
-        var desired = player.PlayerLife == 0 || InTown(player) ? [] : player.Instance.PlayersExcept(player.Id)
+        var desired = player.PlayerLife == 0 || InTown(player) || player.Pools.ImmuneToAllyBuffAuras
+            ? [] : player.Instance.PlayersExcept(player.Id)
             .Where(p => p.PlayerLife > 0).SelectMany(p => p.SharedAuras.Where(a => SharedAuraReaches(player, p.Id, a.Aura.SkillId, player.Id))
                 .Select(a => (Key: (p.Id, a.Aura.SkillId), Aura: a.Aura with { SourceBuff = null,
                     AffectsSelf = true, ExternalEffectPct = a.Effect }))).ToDictionary(p => p.Key, p => p.Aura);
@@ -150,7 +151,7 @@ public static partial class Game
         // read the Luminary link to it here when that keystone and link skills meet.
         bool linkedOnly = player.Auras.Count > 0 && NonCurseAurasOnlyReachLinks(player);
         icons = [];
-        if (player.PlayerLife > 0 && !InTown(player) && !linkedOnly)
+        if (player.PlayerLife > 0 && !InTown(player) && !linkedOnly && !player.Pools.BuffAurasDoNotReachAllies)
             foreach (var a in player.Auras.Values)
                 if (!a.SelfOnly && SharedPlayerAura(a.EffectId) && SharedAuraReaches(player, player.Id, a.SkillId, id))
                     icons.Add((a.BuffRow, player.Id));
@@ -173,11 +174,11 @@ public static partial class Game
     {
         bool Reaches(uint owner, ushort skill) => body is null ? owner == player.Id : SharedAuraReaches(player, owner, skill, id);
         var skills = SkillsFor(player);
-        var own = player.PlayerLife == 0 || InTown(player) ? [] : player.Auras.Values
+        var own = player.PlayerLife == 0 || InTown(player) || player.Pools.BuffAurasDoNotReachAllies ? [] : player.Auras.Values
             .Where(a => !a.SelfOnly && SharedPlayerAura(a.EffectId) && (linkedOnly ? linked : Reaches(player.Id, a.SkillId)))
             .Select(a => a with { AffectsSelf = true, ExternalEffectPct = ActorScale.Saturate((long)player.Pools.AuraEffectPct
                 + a.SupportEffectPct + ownEffect) });
-        var directAvian = SharedAvianAuras(player).Where(a => Reaches(player.Id, a.Aura.SkillId))
+        var directAvian = player.Pools.BuffAurasDoNotReachAllies ? [] : SharedAvianAuras(player).Where(a => Reaches(player.Id, a.Aura.SkillId))
             .Select(a => a.Aura with { ExternalEffectPct = ActorScale.Saturate((long)a.Effect + ownEffect) });
         var auras = own.Concat(directAvian).Concat(player.Instance.PlayersExcept(player.Id).Where(p => p.PlayerLife > 0)
                 .SelectMany(p => p.SharedAuras.Where(a => Reaches(p.Id, a.Aura.SkillId))
