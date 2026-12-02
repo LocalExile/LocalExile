@@ -1787,8 +1787,10 @@ public static partial class Game
                     double pbLoss = player.PetrifiedBlood.Take(now);
                     if (inGrace) pbLoss = 0;
                     int equipmentLossRate = RecoveryStat(Stat.LifeDegenerationPerMinuteNotInGrace);
-                    equipmentLifeLossCarry = !inGrace && equipmentLossRate > 0
-                        ? equipmentLifeLossCarry + equipmentLossRate * seconds / 60d : 0;
+                    equipmentLifeLossCarry = equipmentLossRate > 0
+                        ? equipmentLifeLossCarry + equipmentLossRate
+                            * player.EntryProtection.UnprotectedSeconds(recoveryFrom, now) / 60d
+                        : 0;
                     long equipmentLoss = (long)Math.Min(uint.MaxValue, Math.Truncate(equipmentLifeLossCarry));
                     equipmentLifeLossCarry -= equipmentLoss;
                     lifeLost = lifeBurn > 0 || lifeTrap > 0 || tinctureLifeDrain > 0 || pbLoss > 0 || equipmentLoss > 0

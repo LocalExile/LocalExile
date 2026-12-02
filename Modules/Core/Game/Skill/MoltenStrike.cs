@@ -543,7 +543,7 @@ public static partial class Game
                 // chance to Fortify" rolls for this skill too.
                 var fortificationDamage = RawFortificationDamage(rolled, critical, multiplier);
                 var fortifySkill = WithStrikeFortifySkillStat(playerStats, skillStats, strike: true);
-                bool fortifiedThisHit = !fortificationGranted && (fortificationGranted = FortificationOnHitLocked(player, m,
+                bool fortifiedThisHit = !fortificationGranted && (fortificationGranted = FortificationOnDamageLocked(player, m,
                     fortificationDamage, melee: true, playerStats, fortifySkill, weaponClass: weapon.ItemClass));
                 if (fortifiedThisHit) AfterFortificationGainLocked(player, playerStats);
                 if (hit.Life == 0) FortificationOnMeleeKillLocked(player, m, playerStats, skillStats);
