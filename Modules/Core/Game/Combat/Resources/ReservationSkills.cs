@@ -287,6 +287,8 @@ public static partial class Game
         bool herald = IsHeraldAura(aura.EffectId);
         int Player(uint n) => GolemStat(playerStats, n);
         int Own(uint n) => GolemStat(skill.Stats, n);
+        var penetration = tempest ? Penetration.Of(playerStats, Stats, attack: false, skill.Stats) : default;
+        var leech = tempest ? HitLeechSources(playerStats, attack: false, skill.Stats) : default;
         var hitRolls = HitRollsFor(playerStats).ForSkill(Own, spell,
             elementalSkill: IsElementalSkill(player, aura.Effect));
         player.Reservations.Secondary = true;
@@ -318,17 +320,39 @@ public static partial class Game
                 var rolled = targetPacket.Roll(AreaRng(player)).Scale(critical ? multiplier / 100.0 : 1);
                 rolled = hitRolls.Against(m, now).ForCriticalStrike(critical, playerStats, skill.Stats)
                     .ApplyDamageMultiplier(rolled, AreaRng(player));
-                var mitigated = MitigateMonsterHit(m, rolled, now, cannotPenetrateOrIgnore:
+                var mitigated = MitigateMonsterHit(m, rolled, now, penetration, cannotPenetrateOrIgnore:
                     Math.Max(Player(Stat.CannotPenetrateOrIgnoreElementalResistances), Own(Stat.CannotPenetrateOrIgnoreElementalResistances)),
                     elementalUsesLowestResistance: Player(Stat.ElementalDamageResistedByLowestElementalResistance) != 0);
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);
                 int damage = MonsterTakesMitigated(m, mitigated, spell, now, random: AreaRng(player),
                     additionalElementalTakenPct: witheredElemental);
-                int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, now, damage,
-                    new HitTakenRules(0, witheredElemental, false));
-                if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, critical: critical) is not { } hit) continue;
+                var takenRules = new HitTakenRules(0, witheredElemental, false);
+                int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, now, damage, takenRules);
+                uint lifeBefore = m.Life;
+                var cull = tempest ? Cull.Of(playerStats, skill.Stats, critical, spell: true) : default;
+                void LeechFromCounter()
+                {
+                    if (leech is not null) LeechOnHitTargetLocked(player, m,
+                        MonsterTakenComponents(m, mitigated, spell: true, now, takenRules), damage, leech, id);
+                }
+                if (ApplyMonsterHitCoreLocked(player, m, damage, null, null, null, cull, playerStats, chaosDamage,
+                    critical: critical, onAccepted: tempest ? LeechFromCounter : null) is not { } hit) continue;
                 ApplyMonsterReflectToPlayerLocked(player, id, m, mitigated, damage, critical, now, playerStats,
-                    skill.Stats, new HitTakenRules(0, witheredElemental, false), spell);
+                    skill.Stats, takenRules, spell);
+                StunHit? stun = null;
+                if (tempest)
+                {
+                    ArcaneSurgeOnSpellHitLocked(player, playerStats, m);
+                    player.RecentEvents.RecordCriticalOutcome(now, critical);
+                    stun = OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false, spell: true,
+                        critical, playerStats, skill.Stats, lifeBefore);
+                    CrueltyOnHitLocked(player, aura.SkillId, damage, lifeBefore, m.MaxLife, skill.Stats, now);
+                    PhantasmsOnHitLocked(player, m, aura.SkillId, now, AreaRng(player), skill: skill.Stats);
+                    ChargesOnHit(player, m, critical, spell: true, skill.Effect, skill.Level, skill.Quality,
+                        melee: false, primary: id == target, skillStats: skill.Stats);
+                    if (ElementalOverloadCritLocked(player, aura.SkillId, aura.EffectId, playerStats, critical) is { } eoPacket)
+                        player.Minions.OutputQueue.Add(new(eoPacket, "Elemental Overload from Tempest Shield", WorldId: player.Id));
+                }
                 if (critical && herald) player.RecentEvents.Record(StatConditions.CritWithHerald, now);
                 if (hit.StageStarts)
                 { CommitBossStage(player, id, m, now); hit = hit with { StageStarts = false }; }
@@ -339,6 +363,9 @@ public static partial class Game
                     AilmentsOnHitLocked(player, id, m, mitigated, spell, critical, 100, playerStats, own, now,
                         AreaRng(player), sourceEffect: skill.Effect, poison: profile.Poison,
                         blind: BlindHitInput.Capture(playerStats, own));
+                    if (thunder)
+                        CursesOnHitLocked(player, m, aura.SkillId, spell: false, now, own, playerStats,
+                            playerHit: false, ownHit: false, random: AreaRng(player), allowSecondaryHextouch: true);
                     if (m.Life > 0 && (critical ? profile.Ignite.CriticalMax : profile.Ignite.Max) > 0
                         && IgniteOnHitLocked(player, id, m, profile.Ignite, critical, now) is { } packets)
                         (ignited, igniteLog) = (packets, IgnitedLog(id, m, critical, now));
@@ -349,7 +376,7 @@ public static partial class Game
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionHit(player.Id, 0xffff, id,
                     flags: MonsterHitFlags(blocked: false, critical), kind: 0x03, code: HitCode(mitigated),
                     angle: HitAngle(to.X - origin.X, to.Y - origin.Y)), aura.Name + " triggered hit", id, m, WorldId: player.Id));
-                CommitAcceptedHitLocked(player, id, m, hit, damage, now, aura.Name, playerKill: true);
+                CommitAcceptedHitLocked(player, id, m, hit, damage, now, aura.Name, playerKill: true, stun: stun);
                 if (selfDamage > 0)
                 {
                     ApplySelfHitLocked(player, DamagePacket.Of(DamageType.Lightning, selfDamage, selfDamage), now);

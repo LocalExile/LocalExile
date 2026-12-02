@@ -6438,6 +6438,7 @@ public static partial class Game
         if (!ignoresProximityShield && (MapEssences.ProximityShieldBlocksLocked(player, m, allyAt)
             || MonsterProximityShieldBlocksLocked(player, m, allyAt, hitContact))) return null;
         if (damage > 0 && AvoidsMonsterHit(m)) return null;
+        onAccepted?.Invoke();
         double hitNow = ProjectileWorldTime(player);
         if (impale is { } contact)
         {

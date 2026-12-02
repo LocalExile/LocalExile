@@ -436,8 +436,9 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? sourceStats, IReadOnlyDictionary<uint, int> hitStats,
         bool playerHit, bool ownHit, Random random, bool meleeStrike)
     {
-        if (target.Dead || target.Life == 0 || player.Reservations.Secondary) return;
-        if (playerHit)
+        bool secondary = player.Reservations.Secondary;
+        if (target.Dead || target.Life == 0 || secondary && !allowSecondaryHextouch) return;
+        if (!secondary && playerHit)
         {
             TemporalChainsOnSuccessfulHitLocked(player, target, now, hitStats,
                 hitStats.GetValueOrDefault(Stat.CurseOnHitPctTemporalChains), random);
@@ -448,7 +449,7 @@ public static partial class Game
                     now, hitStats, ignoresLimit: true);
         }
         if (ownHit) ApplySocketedHitHexesLocked(player, target, now, hitStats, random);
-        bool markOnHit = ownHit && !spell && target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique;
+        bool markOnHit = !secondary && ownHit && !spell && target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique;
         bool mayHextouch = sourceSkill != 0
             && (sourceStats is null || GolemStat(sourceStats, Stat.ApplyLinkedCursesOnHitPct) > 0);
         if (!mayHextouch && !markOnHit) return;
