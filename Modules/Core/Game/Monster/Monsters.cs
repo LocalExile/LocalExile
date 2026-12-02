@@ -1223,6 +1223,7 @@ public static partial class Game
         public readonly List<(uint Id, SpawnedMonster Monster, int Action, TotemState.Totem Totem)> DecoySwings = [];
         public readonly List<(uint Id, SpawnedMonster Monster)> BossBars = [];
         public readonly List<PlayerMinions.Attack> MinionSwings = [];
+        public List<(uint Owner, (int X, int Y) At, double Seconds)>? ArcticTrails;
         // What changed on the monsters' chill, freeze and shock (MonsterAilmentChangesLocked), sent before the orders.
         public readonly List<(byte[] Packet, string Log)> Ailments = [];
         // On a lockstep client, the start of the frame the walks were placed in (PlayerWalk.FrameOf at the plan's time).
@@ -1391,6 +1392,9 @@ public static partial class Game
                 if (IsBossControllerVariety(m.Variety)) continue;
                 if (m.Hostile && protectedEntry) continue;
                 var (mx, my) = m.Walk.Position(now);
+                if ((m.Target is null ? runner : ReferenceEquals(m.Target, player))
+                    && MonsterSkills.SampleArcticTrail(m, (mx, my), now) is > 0 and var trailSeconds)
+                    (plan.ArcticTrails ??= []).Add((id, (mx, my), trailSeconds));
                 double d = Math.Sqrt((double)(mx - px) * (mx - px) + (double)(my - py) * (my - py));
                 // Leash return walk back to SpawnAnchor: stepped on the runner even after dropping its player target.
                 if (m.ReturningHome && !m.Aggro)

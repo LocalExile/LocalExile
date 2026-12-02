@@ -929,17 +929,74 @@ public static partial class MonsterSkills
         return null;
     }
 
-    sealed class Buffs { public readonly List<(ushort Buff, IReadOnlyDictionary<uint, int> Stats, double Until)> Active = []; }
+    sealed class Buffs
+    {
+        public readonly List<(ushort Buff, IReadOnlyDictionary<uint, int> Stats, double Until, int? Effect)> Active = [];
+        public (int X, int Y) TrailAt;
+        public double TrailUntil;
+        public double TrailSeconds;
+    }
     static readonly ConditionalWeakTable<SpawnedMonster, Buffs> MonsterBuffs = new();
 
-    static async Task BuffSelf(Player player, uint id, SpawnedMonster m, MonsterSkillUse use)
+    const double ArcticTrailRadius = 5;
+    static readonly IReadOnlyDictionary<uint, int> ArcticTrailStats = new Dictionary<uint, int>
+    {
+        [Stat.ActionSpeedMinusPctFromChill] = 10,
+    };
+
+    internal static double SampleArcticTrail(SpawnedMonster monster, (int X, int Y) at, double now)
+    {
+        if (monster.BuffStats is not { Count: > 0 } || !monster.Hostile || !monster.Walk.Moving(now)
+            || !MonsterBuffs.TryGetValue(monster, out var buffs)
+            || now >= buffs.TrailUntil || Dist(at, buffs.TrailAt) < ArcticTrailRadius)
+            return 0;
+        buffs.TrailAt = at;
+        return buffs.TrailSeconds;
+    }
+
+    internal static Task PlaceArcticTrail(Player player, uint owner, (int X, int Y) at, double seconds) =>
+        GroundKindOf("Ice", variation: 6) is { } ice
+            ? PlaceHostileGround(player, owner, ice, ArcticTrailStats, at, ArcticTrailRadius, seconds)
+            : Task.CompletedTask;
+
+    internal static int ConsumePhaseRunMeleeLocked(Player player, uint id, SpawnedMonster monster, double now)
+    {
+        const uint key = Stat.PhaseRunMeleePhysicalDamagePlusPctFinal;
+        if (monster.BuffStats?.GetValueOrDefault(key) is not (> 0) || !MonsterBuffs.TryGetValue(monster, out var buffs))
+            return 0;
+        int source = buffs.Active.FindLastIndex(b => now < b.Until && b.Stats.GetValueOrDefault(key) > 0);
+        if (source < 0) return 0;
+        var phase = buffs.Active[source];
+        buffs.Active.RemoveAt(source);
+        monster.BuffStats = Sum(buffs.Active.Select(b => b.Stats));
+        if (BuffRows.GetValueOrDefault("phase_run") is > 0 and var row)
+            player.Area.Buffs.Clear(id, row, id, tag: phase.Buff);
+        return phase.Stats[key];
+    }
+
+    internal static IReadOnlyDictionary<uint, int>? ActiveSkillBuff(SpawnedMonster monster, int effect, double now)
+    {
+        if (!MonsterBuffs.TryGetValue(monster, out var buffs)) return null;
+        for (int i = buffs.Active.Count - 1; i >= 0; i--)
+            if (buffs.Active[i] is var buff && buff.Effect == effect && now < buff.Until)
+                return buff.Stats;
+        return null;
+    }
+
+    static void ApplyBuff(Player player, uint id, SpawnedMonster m, uint caster, MonsterSkillUse use, int? effect)
     {
         var buffs = MonsterBuffs.GetValue(m, _ => new());
         ushort buff;
         double until;
         buff = player.NextBuff++;
         until = AreaTime(player) + use.Seconds;
-        buffs.Active.Add((buff, use.Stats, until));
+        buffs.Active.Add((buff, use.Stats, until, effect));
+        if (effect == HailrakeArcticArmour)
+        {
+            buffs.TrailAt = m.Walk.Position(AreaTime(player));
+            buffs.TrailUntil = until;
+            buffs.TrailSeconds = use.Seconds;
+        }
         m.BuffStats = Sum(buffs.Active.Select(b => b.Stats));
         // Each use is a buff of its own (its tag), with its countdown and any definition-required tail/behaviour data.
         if (use.BuffRow > 0)
