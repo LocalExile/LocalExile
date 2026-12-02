@@ -108,6 +108,7 @@ public static partial class Game
                     // (GolemDamage) takes the base stat.
                     "spell_suppression_chance_%" => Stat.BaseSpellSuppressionChancePct,
                     "additional_physical_damage_reduction_%" => Stat.BaseAdditionalPhysicalDamageReductionPct,
+                    "damage_taken_+%" => Stat.BaseDamageTakenPlusPct,
                     "chance_to_impale_on_attack_hit_%" => Stat.AttacksImpaleOnHitPctChance,
                     "skill_area_of_effect_+%" or "area_of_effect_+%" => Stat.BaseSkillAreaOfEffectPlusPct,
                     "actor_scale_+%" => Stat.BaseActorScalePlusPct,
@@ -136,6 +137,7 @@ public static partial class Game
                     Stat.MinionChaosResistancePct => Stat.BaseChaosDamageResistancePct,
                     Stat.MinionChanceToImpaleOnAttackHitPct => Stat.AttacksImpaleOnHitPctChance,
                     Stat.MinionSpellSuppressionChancePct => Stat.BaseSpellSuppressionChancePct,
+                    Stat.MinionDamageTakenPlusPct => Stat.BaseDamageTakenPlusPct,
                     Stat.MinionActorScalePlusPct => Stat.BaseActorScalePlusPct,
                     _ => Stat.Of(name),
                 };
@@ -652,6 +654,8 @@ public static partial class Game
             if (projectileSkill) types.Add(2);
             var supportStats = golem.Own.Select(p => (Id: p.Key, p.Value))
                 .Where(p => multistrike || p.Id != Stat.SupportMultipleAttackDamagePlusPctFinal).ToArray();
+            bool zombieSlam = golem.Definition.Kind == "Zombie" && IsMonsterSlamEffect(effect);
+            int zombieSlamIncrease = zombieSlam ? GolemStat(playerStats, Stat.ZombieSlamDamagePlusPct) : 0;
             (DamagePacket Hit, DamagePacket Ignited) ResolveDamage(DamagePacket source, int againstIgnited)
             {
                 var modified = DamagePacket.Empty;
@@ -661,7 +665,7 @@ public static partial class Game
                     if (effect == ElementalHitCloneShot && path.Type != prismatic) continue;
                     if (DamageStats.Prohibited(path.Type, DamageStat, attack: !spell)
                         || GemSupportDamage.Prohibited(path.Type, supportStats)) continue;
-                    double increase = (double)mods[Stat.DamagePlusPct] + animatedWeaponDamage
+                    double increase = (double)mods[Stat.DamagePlusPct] + animatedWeaponDamage + zombieSlamIncrease
                         + (spell ? mods[Stat.SpellDamagePlusPct] : mods[Stat.AttackDamagePlusPct])
                         + (Raw(Stat.IsAreaDamage) != 0 ? mods[Stat.AreaDamagePlusPct] : 0);
                     if (projectileSkill && IsBeastCompanionKind(golem.Definition.Kind))
@@ -705,7 +709,6 @@ public static partial class Game
             double radius = Raw(Stat.ActiveSkillBaseAreaOfEffectRadius);
             if (radius <= 0) radius = SpectreChargeRoar(golem, effect) is not null ? 60
                 : id.Contains("Slam", StringComparison.Ordinal) ? 15 : 10;
-            bool zombieSlam = golem.Definition.Kind == "Zombie" && IsMonsterSlamEffect(effect);
             int areaIncrease = mods[Stat.BaseSkillAreaOfEffectPlusPct] + Raw(Stat.BaseSkillAreaOfEffectPlusPct);
             if (zombieSlam) areaIncrease += Own(Stat.ZombieSlamAreaOfEffectPlusPct);
             radius *= (1 + Raw(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100.0)
@@ -919,6 +922,8 @@ public static partial class Game
         if (golem.Definition.Kind == "RagingSpirit")
             hash.Add(GolemStat(playerStats, Stat.RagingSpiritsAlwaysIgnite));
         hash.Add(LivingZombieCorpse(golem, playerStats));
+        if (golem.Definition.Kind == "Zombie")
+            hash.Add(GolemStat(playerStats, Stat.ZombieSlamDamagePlusPct));
         if (golem.Definition.Kind == "RagingSpirit") hash.Add(GolemStat(playerStats, Stat.SummonRagingSpiritMeleeSplashFireDamageOnly));
         if (golem.Definition.Kind is "Skeleton" or "VaalSkeleton")
         {
