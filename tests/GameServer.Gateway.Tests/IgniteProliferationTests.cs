@@ -34,8 +34,7 @@ public class IgniteProliferationTests
         Assert.Equal(100, near.Ignites.Advance(1.25, 1));
     }
 
-    [Fact]
-    public void Physical_conversion_follows_the_selected_spreading_ignite()
+    static void VerifyPhysicalConversionFollowsTheSpreadingIgnite()
     {
         var player = new Player(new(1, "conversion", 300, 300, 100, 100, null, []), 1, 1);
         var (marked, target, stronger) = (At(100), At(110), At(120));
@@ -101,5 +100,6 @@ public class IgniteProliferationTests
         Assert.Empty(shattered.Ignites.Spreads(5));
         Assert.Equal(25, close.Ignites.Advance(6, 1));
         Assert.False(close.Ignites.Burning);
+        VerifyPhysicalConversionFollowsTheSpreadingIgnite();
     }
 }

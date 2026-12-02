@@ -135,6 +135,13 @@ public static partial class Game
             for (int i = 0; i < ExposureTypes.Length; i++)
                 if (SetNearbyExposure(m, i, player.Id, 0, out _))
                     PresentElementExposureLocked(player.Area, m.ObjectId, m, i, now);
+            if (m is { Hostile: true, Dead: false, Life: > 0 })
+            {
+                int tauntedTaken = m.TauntingPlayerId is uint taunterId && m.TauntedUntil > now
+                    && TauntingPlayer(player, taunterId) is { } taunter ? taunter.EnemyDebuffs.TauntedDamageTakenPct : 0;
+                m.TakenFromPlayer.All = ActorScale.Saturate((long)tauntedTaken
+                    + ConsecratedEnemyDamageTaken(player, m.ObjectId, excluding: player));
+            }
         }
     }
 
@@ -883,12 +890,16 @@ public static partial class Game
         m.SetSourceValue(player.Id, RamakoFireDotResistKey,
             living && scope.RamakoFireDotResist is int ramako && In(RamakoZone) ? ramako + RamakoResistOffset : 0);
         // Bottled Faith: consecrated ground created during its effect makes the enemies on it take more damage.
-        int consecrated = m is { Hostile: true, Dead: false, Life: > 0 }
-            ? ConsecratedEnemyDamageTaken(player, id) : 0;
+        int consecrated = living ? ConsecratedEnemyDamageTaken(player, id) : 0;
         m.TakenFromPlayer = (tauntedTaken + consecrated, elemental, m.TakenFromPlayer.Physical);
         m.StepPresence(player.Id, now, scope.TrackPresence && living
             && m.Rarity is (MonsterRarity.Rare or MonsterRarity.Unique) && In(PresenceZone));
         KeepPerAilmentTypeTakenLocked(player, m, living ? scope.PerAilmentType : 0);
+        // Ground coverage belongs to the area. An unrelated player refreshing their own debuffs cannot remove it.
+        if (!living && m is { Hostile: true, Dead: false, Life: > 0 })
+            consecrated = ConsecratedEnemyDamageTaken(player, id);
+        m.TakenFromPlayer.All = ActorScale.Saturate((long)tauntedTaken + consecrated);
+
         int nearbyTotems = 0;
         if (living)
             foreach (var totem in scope.SurveillanceTotems)
