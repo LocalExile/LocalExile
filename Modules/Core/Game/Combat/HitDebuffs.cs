@@ -240,13 +240,17 @@ public static partial class Game
         Random random) => HitDebuffsOnHitLocked(m, get, spell, critical, now, random, targetWasFullLife: false);
 
     public static void HitDebuffsOnHitLocked(SpawnedMonster m, Func<uint, int> get, bool spell, bool critical, double now,
-        Random random, bool targetWasFullLife)
+        Random random, bool targetWasFullLife) =>
+        HitDebuffsOnHitLocked(m, get, spell, critical, now, random, targetWasFullLife, secondary: false);
+
+    internal static void HitDebuffsOnHitLocked(SpawnedMonster m, Func<uint, int> get, bool spell, bool critical, double now,
+        Random random, bool targetWasFullLife, bool secondary)
     {
-        if (m.Hostile) ApplyContactDebuffsLocked(m, get, spell, critical, now, random, targetWasFullLife);
+        if (m.Hostile) ApplyContactDebuffsLocked(m, get, spell, critical, now, random, targetWasFullLife, secondary);
     }
 
     static void ApplyContactDebuffsLocked(SpawnedMonster m, Func<uint, int> get, bool spell, bool critical, double now,
-        Random random, bool targetWasFullLife = false)
+        Random random, bool targetWasFullLife = false, bool secondary = false)
     {
         if (m.Dead || m.Life == 0) return;
         bool fullLife = targetWasFullLife || ConsumeFullLifeHitMark(m, now);
@@ -271,7 +275,8 @@ public static partial class Game
             { m.CrushedUntil = Math.Max(m.CrushedUntil, now + CrushSeconds); m.PresentationChanged?.Invoke(); }
         int maim = !spell && (get(Stat.LocalMaimOnHit) != 0 || critical && get(Stat.CauseMaimOnCriticalStrikeAttack) != 0) ? 100
             : ActorScale.Saturate((long)get(Stat.MaimOnHitPct)
-                + (spell ? 0 : (long)get(Stat.LocalMaimOnHitPct) + (critical ? get(Stat.MaimOnCritPctWithAttacks) : 0)
+                + (spell ? 0 : (long)get(Stat.LocalMaimOnHitPct) + (secondary ? 0 : get(Stat.MinionMaimOnHitPct))
+                    + (critical ? get(Stat.MaimOnCritPctWithAttacks) : 0)
                     + (m.Poisons.Stacks(now) > 0 ? get(Stat.MaimOnHitPctVsPoisonedEnemies) : 0)));
         TryApplyMaimLocked(m, maim, Math.Max(0, get(Stat.SupportMaimedEnemiesPhysicalDamageTakenPlusPct)),
             now, random, get(Stat.EnemiesYouMaimHaveDamageTakenOverTimePlusPct));
