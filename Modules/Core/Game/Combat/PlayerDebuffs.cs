@@ -73,6 +73,20 @@ public static partial class Game
         await EndPlayerDebuffs(player, set, gone);
     }
 
+    /// <summary>Ends a timed debuff when its gameplay condition breaks it before its normal expiry.</summary>
+    public static Task RemoveTimedPlayerDebuff(Player player, ushort row)
+    {
+        if (DebuffsOf.TryGetValue(player, out var set) && ReferenceEquals(set.Area, player.Layout))
+            for (int i = 0; i < set.Active.Count; i++)
+            {
+                var debuff = set.Active[i];
+                if (debuff.Row != row || debuff.Holder is not null) continue;
+                set.Active.RemoveAt(i);
+                return EndPlayerDebuffs(player, set, [debuff]);
+            }
+        return Task.CompletedTask;
+    }
+
     /// <summary>Whether a debuff of this row is on the player now.</summary>
     public static bool HasPlayerDebuff(Player player, ushort row)
     {
