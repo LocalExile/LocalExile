@@ -31,6 +31,10 @@ public static partial class Game
         int radius = SkillArea.Radius(BondBeamRadius, Get, spell: true);
         double time = ProjectileWorldTime(player);
         ulong source = ((ulong)player.Id << 32) | link.Target;
+        dps *= LifetapDamageOverTimeMore(player, time, skill.GetValueOrDefault);
+        if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
+            dps *= PlayerHitDamage.SpellDamageMore(playerStats.GetValueOrDefault, DamageTypeHistory.Cold);
+        dps = new SkillDamageContext(SkillHitKind.Spell, playerStats).OverTime(new(DamageType.Cold, dps, seconds)).DamagePerSecond;
         var center = ((from.X + to.X) / 2d, (from.Y + to.Y) / 2d);
         foreach (var (id, monster) in player.Area.MonstersNear(center, Dist(from, to) / 2 + radius))
         {
