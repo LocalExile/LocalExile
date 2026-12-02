@@ -78,9 +78,14 @@ public static partial class Game
             long spent = player.SupportGems.ArcaneSurgeSpent.GetValueOrDefault(skillId) + cost;
             if (spent >= threshold)
             {
-                int durationMs = Get(Stat.SupportArcaneSurgeBaseDurationMs);
-                GainArcaneSurgeLocked(player, now, durationMs > 0 ? durationMs : ArcaneSurgeDurationMs,
-                    Get(Stat.SupportArcaneSurgeCastSpeedPlusPct), Get(Stat.SupportArcaneSurgeManaRegenerationRatePlusPct));
+                int baseDurationMs = Get(Stat.SupportArcaneSurgeBaseDurationMs);
+                var owner = CharacterPlayerStats(player);
+                double duration = SkillDurationModifiers.Seconds(baseDurationMs > 0 ? baseDurationMs : ArcaneSurgeDurationMs,
+                    owner.GetValueOrDefault, Get, SkillDurationModifiers.Kinds.Buff);
+                int durationMs = (int)Math.Clamp(Math.Round(duration * 1000), 0, int.MaxValue);
+                if (durationMs > 0)
+                    GainArcaneSurgeLocked(player, now, durationMs,
+                        Get(Stat.SupportArcaneSurgeCastSpeedPlusPct), Get(Stat.SupportArcaneSurgeManaRegenerationRatePlusPct));
                 spent = 0;
             }
             player.SupportGems.ArcaneSurgeSpent[skillId] = spent;
