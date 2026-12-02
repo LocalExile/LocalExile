@@ -12,7 +12,7 @@ public static partial class Game
 
     sealed record InfernalBlowUse(ushort SkillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) Gem,
-        SupportedGem Source, SkillCriticalRoll? Critical, ushort Sequence, RuthlessUse Ruthless, int Repeat, bool Exerted);
+        SupportedGem Source, SkillCriticalRoll? Critical, ushort Sequence, RuthlessUse Ruthless, int Repeat, bool Exerted, bool OwnerContact);
 
     sealed class InfernalBlowMark(ProjectileSession session, InfernalBlowUse first, uint entity, SpawnedMonster? target)
     {
@@ -155,7 +155,8 @@ public static partial class Game
         DamagePacket Resolve(DamagePacket basis) => PlayerHitDamage.Resolve(basis, ExplosionStat, conversion,
             spell: false, area: true, secondary: true, supportModifiers: supports);
         ReleaseSkillCorpseExplosion(session, corpseId, corpse, at, now, radius, DamagePacket.Of(DamageType.Fire, raw, raw), Resolve,
-            Penetration.Of(stats, Stats, attack: false), Get(Stat.CannotPenetrateOrIgnoreElementalResistances), "Infernal Blow");
+            Penetration.Of(stats, Stats, attack: false, own), Get(Stat.CannotPenetrateOrIgnoreElementalResistances), "Infernal Blow",
+            new(use.Gem.Effect, stats, own, use.OwnerContact));
     }
 
     public sealed partial class ProjectileSession

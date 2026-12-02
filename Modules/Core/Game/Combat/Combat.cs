@@ -5830,7 +5830,7 @@ public static partial class Game
                         if (infernalStrike && (!immolation || !gainedImmolationCharge))
                         {
                             var use = new InfernalBlowUse(skillId, gem, admittedGem, criticalRoll, sequence, ruthless,
-                                repeat, cryExerted == true);
+                                repeat, cryExerted == true, ownerContact);
                             ApplyInfernalBlowContact(player, id, m, use, immolation, !immolation && isSplashVictim, playerStats, at);
                             gainedImmolationCharge |= immolation;
                         }

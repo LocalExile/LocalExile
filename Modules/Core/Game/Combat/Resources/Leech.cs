@@ -322,4 +322,10 @@ public static partial class Game
             return LeechBuffPresentation(player);
         });
     }
+
+    static LeechSources? SecondaryHitLeechSources(IReadOnlyDictionary<uint, int> stats)
+    {
+        var life = LeechSources.Coefficients("life", stats.GetValueOrDefault, attack: null, local: null);
+        return life.IsZero ? null : new(life, DamagePacket.Empty, DamagePacket.Empty);
+    }
 }
