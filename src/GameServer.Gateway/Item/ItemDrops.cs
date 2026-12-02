@@ -1109,7 +1109,7 @@ public sealed class ItemDrops
                 if (Card(rng, monsterLevel, areaId, mapTier: 0, weights, ctx) is { } card)
                     drops.Add(card);
         }
-        if (mapTier >= 1 && (weights is null || weights.Equipment > 0 || weights.Scarabs > 0)
+        if ((monsterLevel >= DivineVesselDropLevel || mapTier >= 1) && (weights is null || weights.Equipment > 0 || weights.Scarabs > 0)
             && DivineVessel(monsterLevel, rarity, quantity, rng) is { } vessel)
             drops.Add(vessel);
         // Data-driven global rare drops from world.db drop_currency_sources (source_kind='core', source_id='GlobalRare'):
