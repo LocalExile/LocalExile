@@ -42,11 +42,12 @@ public static partial class Game
         int rawAggravate = dance ? 0 : get(Stat.BaseAggravateBleedingOnAttackHitChancePct);
         int aggravate = Math.Clamp(rawAggravate, 0, 100);
         int criticalAggravate = dance ? 0 : (int)Math.Clamp((long)rawAggravate + get(Stat.AggravateBleedingOnAttackCritChancePct), 0, 100);
+        int aggravateOlderMs = get(Stat.AggravateBleedingOlderThanMsOnHit);
         int stacks = Math.Max(dance ? CrimsonDanceStacks : 1, Math.Clamp(get(Stat.BleedingStacksUpToXTimes), 1, 100));
         bool neverFromCrit = get(Stat.KeystoneElementalOverload) != 0;
-        MonsterIgnites.Settings AggravateOnlyOrNone() => aggravate > 0 || criticalAggravate > 0
+        MonsterIgnites.Settings AggravateOnlyOrNone() => aggravate > 0 || criticalAggravate > 0 || aggravateOlderMs > 0
             ? new(0, 0, 0, 0, 0, 0, Stacks: stacks, Aggravate: aggravate, CriticalAggravate: criticalAggravate,
-                NeverFromCrit: neverFromCrit)
+                NeverFromCrit: neverFromCrit) { AggravateOlderThanMs = aggravateOlderMs }
             : MonsterIgnites.Settings.None;
         if (get(Stat.CannotCauseBleeding) != 0 || get(Stat.NeverDamagingAilments) != 0) return AggravateOnlyOrNone();
         double faster = Math.Max(0, 1 + ((double)get(Stat.FasterBleedPct) + get(Stat.DamagingAilmentsDealDamagePlusPctFaster)) / 100.0);
@@ -86,7 +87,11 @@ public static partial class Game
             stacks, aggravate, criticalAggravate,
             !dance && get(Stat.AggravateInflictedBleeding) != 0, rupture,
             NeverFromCrit: neverFromCrit,
-            OnlyFromCrit: get(Stat.KeystoneAilmentCrit) != 0) { Loot = KillLootSupport.Read(get) };
+            OnlyFromCrit: get(Stat.KeystoneAilmentCrit) != 0)
+        {
+            Loot = KillLootSupport.Read(get),
+            AggravateOlderThanMs = aggravateOlderMs,
+        };
     }
 
     /// <summary>A skill's bleed, as <see cref="SupportedIgnite"/>: none for a spell; the swung weapon
@@ -137,11 +142,14 @@ public static partial class Game
     // cannot_gain_bleeding stop it. First the hit aggravates the bleeds already on the target, whether or not it bleeds
     // or deals physical damage (wiki Bleeding, Aggravate): they deal damage as though it moved for the rest of their
     // durations.
+    static bool CanAggravateBleed(MonsterIgnites.Settings settings) =>
+        settings.Aggravate > 0 || settings.CriticalAggravate > 0 || settings.AggravateOlderThanMs > 0;
+
     static int BleedAggravationFromCurse(SpawnedMonster target, double now) =>
         ProjectileCurseStat(target, Stat.EnemyAggravateBleedingOnAttackHitChancePctAgainstSelf, now);
 
     static bool CanAggravateBleed(MonsterIgnites.Settings settings, SpawnedMonster target, double now, bool attackHit = true) =>
-        settings.Aggravate > 0 || settings.CriticalAggravate > 0 || attackHit && BleedAggravationFromCurse(target, now) > 0;
+        CanAggravateBleed(settings) || attackHit && BleedAggravationFromCurse(target, now) > 0;
 
     public static List<byte[]>? BleedOnHitLocked(Player player, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect = false, bool physicalHit = true) =>
@@ -152,10 +160,10 @@ public static partial class Game
         BleedOnHitLocked(player, id, target, settings, critical, now, reflect, playerOwned: true,
             physicalHit: physicalHit, attackHit: attackHit);
 
-    static List<byte[]>? BleedOnHitLocked(Player player, uint id, SpawnedMonster target,
+    internal static List<byte[]>? BleedOnHitLocked(Player player, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
-        bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false)
+        bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false, bool exerted = false)
     {
         if (target.Invulnerable || LabyrinthTrials.BleedingBuffRow is not ushort row) return null;
         // Elemental Overload: the ailment is not from a critical strike, so it rolls the hit's chance and aggravate.
@@ -166,6 +174,7 @@ public static partial class Game
             int aggravate = ActorScale.Saturate((long)(critical ? settings.CriticalAggravate : settings.Aggravate)
                 + (attackHit ? BleedAggravationFromCurse(target, now) : 0));
             if (RandomRolls.Chance(aggravate, 100, player.IgniteRandom)) target.Bleeds.Aggravate();
+            MasteryMechanics.ApplyMasteryBleedAggravateLocked(target, settings, exerted, playerStats, skillStats, now, player.IgniteRandom);
         }
         if (!physicalHit || settings.Seconds <= 0 || settings.OnlyFromCrit && !critical
             || (critical ? settings.CriticalMax : settings.Max) <= 0) return null;
@@ -212,8 +221,9 @@ public static partial class Game
         if (reflect)
         {
             var victimStats = playerStats ?? CharacterPlayerStats(player);
-            player.IncomingAilments.ApplyBleed(now, perSecond, settings.Seconds, reflected: true,
-                victim: name => name is var key ? victimStats.GetValueOrDefault(key) : 0);
+            int VictimStat(uint key) => victimStats.GetValueOrDefault(key);
+            if (MasteryMechanics.AllowsPlayerDamagingAilment(player, VictimStat, now))
+                player.IncomingAilments.ApplyBleed(now, perSecond, settings.Seconds, reflected: true, victim: VictimStat);
         }
         ShowDotBuffLocked(player, id, target.Bleeds, row, now);
         return PresentRupturesLocked(player, id, target, now);
