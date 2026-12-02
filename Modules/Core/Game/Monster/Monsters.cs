@@ -3278,15 +3278,42 @@ public static partial class Game
             if (Dist(golemAt, aim) <= radius)
                 GolemTakeHitLocked(player, golem, id, m, HitAt(golemAt), now, area: true);
         }
-        if (DarkEffigies.TryGetValue(player, out var effigy)
-            && effigy.Body.Walk.Position(now) is var effigyAt && Dist(effigyAt, aim) <= radius)
-            DarkEffigyEnemyHitLocked(effigy, id, m, HitAt(effigyAt), now);
-        if (player.Companion is { } comp && CompanionAliveInArea(player, comp)
-            && comp.Monster.Walk.Position(now) is var companionAt && Dist(companionAt, aim) <= radius)
-            CompanionTakeEnemyHitLocked(player, comp, id, m, HitAt(companionAt), now, area: true);
-        double dx = here.X - aim.X, dy = here.Y - aim.Y;
-        if (player.PlayerLife == 0 || dx * dx + dy * dy > radius * radius) return null;
-        return CommitMonsterHitLocked(player, id, m, HitAt(here), now, here, aim, checkRange: false, sequence: sequence);
+        var start = pathFrom ?? aim;
+        double dx = aim.X - start.X, dy = aim.Y - start.Y, lengthSquared = dx * dx + dy * dy;
+        double radiusSquared = radius * radius;
+        (double X, double Y) Closest((int X, int Y) at)
+        {
+            if (lengthSquared == 0) return aim;
+            double fraction = Math.Clamp(((at.X - start.X) * dx + (at.Y - start.Y) * dy) / lengthSquared, 0, 1);
+            return (start.X + fraction * dx, start.Y + fraction * dy);
+        }
+        bool Inside((int X, int Y) at, (double X, double Y) centre)
+        {
+            double px = at.X - centre.X, py = at.Y - centre.Y;
+            return px * px + py * py <= radiusSquared;
+        }
+        bool Touches(SpawnedMonster target)
+        {
+            var at = target.Walk.Position(now);
+            return reave is { } arc ? arc.Covers(at, 0) : Inside(at, Closest(at));
+        }
+        bool allyHit = false;
+        foreach (var golem in player.Golems.All.Values.Concat(player.Reservations.Fighters.Values)
+            .Concat(player.Summons.Fighters.Values).ToArray())
+            if (!golem.Monster.Dead && Touches(golem.Monster))
+                allyHit |= GolemTakeHitLocked(player, golem, id, m, HitAt(golem.Monster.Walk.Position(now)), now, area: true);
+        if (DarkEffigies.TryGetValue(player, out var effigy) && Touches(effigy.Body))
+            allyHit |= DarkEffigyEnemyHitLocked(effigy, id, m, HitAt(effigy.Body.Walk.Position(now)), now);
+        if (player.Companion is { } comp && CompanionAliveInArea(player, comp) && Touches(comp.Monster))
+            allyHit |= CompanionTakeEnemyHitLocked(player, comp, id, m, HitAt(comp.Monster.Walk.Position(now)), now, area: true);
+        var centre = Closest(here);
+        MonsterHitOutcome? outcome = null;
+        if (player.PlayerLife > 0 && (reave is { } sweep ? sweep.Covers(here, LivingCollision.PlayerSize) : Inside(here, centre)))
+            outcome = CommitMonsterHitLocked(player, id, m, HitAt(here), now, here,
+                reaveFrom ?? ((int)Math.Round(centre.X), (int)Math.Round(centre.Y)), checkRange: false, sequence: sequence);
+        if (reave is not null && (allyHit || outcome is { Blocked: false }))
+            GainMonsterReaveStage(m, now, reaveStages, reaveCap);
+        return outcome;
     }
 
     // A melee contact at the clip's keyframe: committed at the actual send gate under the monster's action, so a
