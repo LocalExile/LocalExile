@@ -530,25 +530,30 @@ public static partial class Game
         }
         var here = player.Walk.Position(now);
         // A synthetic enemy aura carries Pride's buff. Each affected monster keeps an independent ramp per source.
-        AuraCatalog.Aura? pride = player.Auras.Values.FirstOrDefault(a => AuraCatalog.Family(a.EffectId) == "Pride");
+        bool enemyAurasAllowed = playerStats.GetValueOrDefault(Stat.NonCurseAurasOnlyApplyToYouAndLinkedTargets) == 0;
+        int enemyEffect = ActorScale.Saturate((long)player.Pools.AuraEffectPct
+            - playerStats.GetValueOrDefault(Stat.AuraEffectOnSelfFromYourSkillsPlusPct)
+            + playerStats.GetValueOrDefault(Stat.NonCurseAuraEffectPlusPctVsEnemies));
+        var pride = enemyAurasAllowed ? player.Auras.Values.FirstOrDefault(a => AuraCatalog.Family(a.EffectId) == "Pride") : null;
         (int Min, int Max) prideValues = default;
         if (pride is not null)
         {
             var skills = SkillsFor(player);
             int prideRadius = AuraRadius.Of(pride, player.Pools.AuraAreaPct, skills, Stats);
-            prideValues = AuraCatalog.PridePhysicalDamageTaken(pride, player.Pools.AuraEffectPct, skills, Stats);
+            prideValues = AuraCatalog.PridePhysicalDamageTaken(pride, enemyEffect, skills, Stats);
             auras.Add(new PassiveBuffAuras.Aura(0, "Pride", AuraCatalog.PrideBuffRow, prideRadius, [3], []));
         }
         // Flesh and Stone's Blood Stance affects physical hits, with distance falloff (worked out when a hit reads it).
         // Sand Stance's hit reduction belongs to the incoming-hit executor, not the blind aura.
-        AuraCatalog.Aura? flesh = player.Auras.Values.FirstOrDefault(a => AuraCatalog.Family(a.EffectId) == "FleshAndStone");
+        var flesh = enemyAurasAllowed
+            ? player.Auras.Values.FirstOrDefault(a => AuraCatalog.Family(a.EffectId) == "FleshAndStone") : null;
         int fleshRadius = 0, fleshPhysical = 0;
         if (flesh is not null)
         {
             var skills = SkillsFor(player);
             fleshRadius = FleshAndStoneRadius(player, flesh, playerStats.GetValueOrDefault(Stat.FleshAndStoneAreaOfEffectPlusPct));
             if (flesh.Stance != "Sand")
-                fleshPhysical = AuraCatalog.FleshAndStonePhysicalTaken(flesh, player.Pools.AuraEffectPct, skills, Stats);
+                fleshPhysical = AuraCatalog.FleshAndStonePhysicalTaken(flesh, enemyEffect, skills, Stats);
         }
         var impurities = AddImpurityEnemyAuras(player, now, auras);
         var curses = CurseAuras(player, out var curseStats);
