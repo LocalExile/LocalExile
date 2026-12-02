@@ -162,6 +162,8 @@ public static partial class Game
             bool scavenging = SkillsFor(Player).EffectId(supported.Effect) == "DetonateDeadAltX";
             var criticalRoll = scavenging ? new SkillCriticalRoll(CriticalExtraRollsFor(Player, caster, own)) : null;
             int criticalChance = scavenging ? SupportedCriticalChance(Player, skill) : 0;
+            var cull = playerHit ? Cull.Of(null, own, critical: false, spell: false) : default;
+            var leech = playerHit ? SecondaryHitLeechSources(caster, own) : null;
 
             foreach (var (id, monster) in Player.Area.MonstersNear(at, radius).ToArray())
             {
@@ -188,8 +190,11 @@ public static partial class Game
                 if (critical) damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
                 int chaos = MonsterHitChaosDamage(monster, resisted, spell: false, now, damage, takenRules);
                 uint lifeBefore = monster.Life;
+                void LeechFromHit() => LeechOnHitTargetLocked(Player, monster,
+                    MonsterTakenComponents(monster, resisted, spell: false, now, takenRules), damage, leech!, id);
                 if (ApplyTypedMonsterHitLocked(Player, monster, damage, chaos,
-                        playerStats: playerHit ? caster : null, allyAt: playerHit ? null : at, critical: critical) is not { } accepted) continue;
+                        playerStats: playerHit ? caster : null, allyAt: playerHit ? null : at, cull: cull, critical: critical,
+                        onAccepted: leech is null ? null : LeechFromHit) is not { } accepted) continue;
                 if (playerHit && scavenging) CrueltyOnHitLocked(Player, skill, damage, lifeBefore, monster.MaxLife, own, now);
                 if (device?.Mine == true) LeechPlacedMineHitLocked(Player, monster, resisted, spell: false, damage, now, owner, id);
                 if (accepted.StageStarts)

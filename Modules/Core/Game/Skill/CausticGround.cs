@@ -71,8 +71,11 @@ public static partial class Game
             double dps = new SkillDamageContext(SkillHitKind.Attack, shot.ActualCaster ?? player).Suppressed
                 ? 0 : ChaosGroundDps(Get, Own, Stat.CausticArrowDamagePlusPct) * (shot.Mirage ? MirageDamageFactor(own) : 1);
             int worn = SkillCosmeticStat(Player, shot.Gem, Stat.GroundCausticArtVariation);
+            int radius = shot.FromTrapOrMine
+                ? SkillArea.Radius(20, SkillAreaStats(Player, own, shot.Effect, shot.ActualCaster ?? player).GetValueOrDefault, false)
+                : SkillArea.Radius(20, Get, false);
             dps *= LifetapDamageOverTimeMore(Player, ProjectileWorldTime(Player), Own);
-            PlaceCausticGround(value.Position, SkillArea.Radius(20, Get, false), duration, dps,
+            PlaceCausticGround(value.Position, radius, duration, dps,
                 (worn > 0 ? GroundArt.Of("CausticCloud", worn) : null) ?? GroundArt.Of("CausticCloud", CausticArrowGroundVariation),
                 KillLootSupport.Read(own));
         }

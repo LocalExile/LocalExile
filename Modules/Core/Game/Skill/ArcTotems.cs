@@ -189,6 +189,7 @@ public static partial class Game
             if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0) return;
             if (m.Invulnerable || MonsterBlocks(m, AreaRng(player), spell: true, now, skill.Stats)) return;
             double more = damageMore * Math.Max(0, 1 + remaining * (Get(Stat.ArcDamagePlusPctFinalForEachRemainingChain) / 100d));
+            uint lifeBefore = m.Life;
             var addedPhysical = PoachersAddedPhysical(m, now);
             var contactHit = addedPhysical.IsZero ? hit : damageContext.Hit(
                 SupportedHitFrom(inputs, suppress: false, addedPhysical: addedPhysical));
@@ -204,9 +205,13 @@ public static partial class Game
             if (crit) damage = DamageModel.CriticalDamage(damage,
                 CriticalMultiplierOn(m, SupportedCriticalMultiplier(player, skillId), now, caster, skill.Stats));
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, now, damage, takenRules);
-            uint lifeBefore = m.Life;
-            var cull = totem ? Cull.Of(null, skill.Stats, crit, spell: true) with { RecoverLifePct = 0 } : default;
+            bool cannotKill = Get(Stat.HitsCannotKillEnemies) != 0;
+            var cull = totem
+                ? Cull.Of(null, skill.Stats, crit, spell: true) with { RecoverLifePct = 0, CannotKill = cannotKill }
+                : new Cull(0, 0, CannotKill: cannotKill);
             if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: from, cull: cull) is not { } accepted) return;
+            if (ElementalOverloadCritLocked(player, skillId, effect, ownerStats, crit) is { } overload)
+                session.Packet(overload);
             if (totem)
             {
                 ArcaneSurgeOnSpellHitLocked(player, ownerStats, m);

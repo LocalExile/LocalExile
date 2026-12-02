@@ -102,19 +102,21 @@ public static partial class Game
                     state.EnergyShieldSpent = 0;
                     ShowRemembranceLocked(player, state, 0);
                     player.Area.Buffs.Set(player.Id, new(ShaperMemoryNoChargeBuff, id));
-                    ScheduleShaperMemory(player, ProjectilesFor(player), state, local, effect, level, from, aim, SourceCurrent);
+                    ScheduleShaperMemory(player, ProjectilesFor(player), state, variant with { Effect = effect, Level = level, Stats = local },
+                        from, aim, SourceCurrent);
                 }) != 0;
         }
         finally { state.Pending = false; }
     }
 
     static void ScheduleShaperMemory(Player player, ProjectileSession session, ShaperMemoryState state,
-        IReadOnlyDictionary<uint, int> own, int effect, int level, (int X, int Y) from, (int X, int Y) aim, Func<bool> sourceCurrent)
+        SupportedGem skill, (int X, int Y) from, (int X, int Y) aim, Func<bool> sourceCurrent)
     {
         uint id = state.Actor;
         var body = state.Body!;
         var area = player.Area;
         bool Alive() => sourceCurrent() && ReferenceEquals(area.Monsters.GetValueOrDefault(id), body);
+        var (effect, level, own) = (skill.Effect, skill.Level, skill.Stats);
         var playerStats = CharacterPlayerStats(player);
         var stats = MergeSkillStats(playerStats, own);
         int Get(uint key) => GolemStat(stats, key);
@@ -134,8 +136,9 @@ public static partial class Game
             var weapon = HandWeapon(player, AttackHand.Main);
             var (coefficient, effectiveness) = catalog.DamageCoefficients(effect, level);
             var raw = SupportedAttackDamage.Raw(weapon, Get, default, coefficient, effectiveness, melee: true);
-            var conversion = SupportedAttackDamage.WithWeaponGains(new(), weapon);
+            var conversion = SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(stats, Stats, attack: true), weapon, Get);
             long increased = SupportedAttackDamage.WeaponIncrease(weapon, Get);
+            DamagePacket WithAdded(DamageRange added) => raw.Add(DamageType.Physical, added.Scale(effectiveness / 10000d));
             DamagePacket Resolve(DamagePacket basis) => PlayerHitDamage.Resolve(basis, Get, conversion, spell: false,
                 melee: true, area: true, additionalIncreased: increased,
                 additional: new()
@@ -159,6 +162,17 @@ public static partial class Game
                     PoisonSettingsFrom(rows, "main_hand", Get, weapon.LocalSources));
             }
             var defaultAilments = Ailments(raw);
+            var critRoll = new SkillCriticalRoll(CriticalExtraRollsFor(player, playerStats, own));
+            int critChance = SupportedCriticalChanceFor(player, skill, release: false, extraIncrease: 0,
+                weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
+            int critMultiplier = SupportedCriticalMultiplier(player, skill, weapon, playerStats);
+            var impale = WeaponImpaleSettings(playerStats, Stats, attack: true, own, weapon);
+            var ailmentContext = new AilmentPanelStats.Context("main_hand", Spell: false, Melee: true)
+                { WeaponStats = weapon.LocalSources };
+            MonsterIgnites.Settings Bleed(DamagePacket basis) => BleedSettings(
+                AilmentPanelStats.Compute(ailmentContext, basis, conversion, Get, increased),
+                "main_hand", Get, weapon.LocalSources, melee: true, bow: false);
+            var bleed = Bleed(raw);
             session.Runtime.Schedule(finish, () =>
             {
                 if (Alive())
@@ -186,38 +200,50 @@ public static partial class Game
                         continue;
                     }
                     var added = PoachersAddedPhysical(enemy, now);
-                    var basis = added.IsZero ? raw : raw.Add(DamageType.Physical, added.Scale(effectiveness / 10000d));
+                    var basis = added.IsZero ? raw : WithAdded(added);
                     var rolled = (added.IsZero ? hit : Resolve(basis)).Roll(random, rolls.DamageExtraRolls);
                     rolled = WithConditionalSupportDamageLocked(player, own, attack: true, enemy, rolled, now);
                     rolled = rolls.Against(enemy, now).ApplyDamageMultiplier(rolled, random);
+                    bool critical = RollCriticalStrike(player, critChance, own, attack: true, skillRoll: critRoll, playerStats: playerStats);
                     bool invert = rolls.InvertsResistance(random, own.GetValueOrDefault(
                         Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance));
-                    var (damage, _, mitigated, takenRules) = ResolveMonsterHit(enemy, rolled, critical: false, attack: true, now,
+                    var (damage, _, mitigated, takenRules) = ResolveMonsterHit(enemy, rolled, critical, attack: true, now,
                         resistance, PenetrationAgainst(player, enemyId, now, penetration), invert, random);
+                    double physical = rolled[DamageType.Physical].Min;
+                    if (critical)
+                    {
+                        int multiplier = CriticalMultiplierOn(enemy, critMultiplier, now, playerStats, own);
+                        damage = DamageModel.CriticalDamage(damage, multiplier);
+                        physical *= Math.Max(0, critMultiplier + (double)LifeCriticalMultiplier(enemy, playerStats, own)) / 100d;
+                    }
                     uint lifeBefore = enemy.Life;
-                    var cull = Cull.Of(null, own, critical: false, spell: false) with { RecoverLifePct = 0 };
+                    var cull = Cull.Of(null, own, critical, spell: false) with { RecoverLifePct = 0 };
                     int chaosDamage = MonsterHitChaosDamage(enemy, mitigated, spell: false, now, damage, takenRules);
-                    if (damage <= 0 || ApplyTypedMonsterHitLocked(player, enemy, damage, chaosDamage,
-                        allyAt: aim, cull: cull) is not { } accepted) continue;
+                    if (damage <= 0 || ApplyMonsterHitCoreLocked(player, enemy, damage, null, null, aim, cull, null, chaosDamage,
+                        new ImpaleContact(physical, now, impale, random), critical: critical) is not { } accepted) continue;
                     if (accepted.Life > 0)
                     {
                         var ailments = added.IsZero ? defaultAilments : Ailments(basis);
-                        AilmentsOnHitLocked(player, enemyId, enemy, mitigated, spell: false, critical: false, 100,
+                        AilmentsOnHitLocked(player, enemyId, enemy, mitigated, spell: false, critical, 100,
                             playerStats, ailmentStats, now, random, sourceEffect: effect, poison: ailments.Poison,
                             blind: blind, hitOrigin: aim, playerHit: false, attackerSize: LivingCollision.Size(body),
-                            attackerHasReversedStat: false, playerAilmentOwned: false, fleeFromHitOrigin: true);
+                            attackerHasReversedStat: false, playerAilmentOwned: false);
                         if (ailments.Ignite.Max > 0)
-                            IgniteOnHitLocked(session, enemyId, enemy, ailments.Ignite, critical: false, now,
+                            IgniteOnHitLocked(session, enemyId, enemy, ailments.Ignite, critical, now,
                                 default(AttackAilmentGains), playerIgnite: false, ownIgnite: false);
                     }
-                    byte code = HitCode(rolled, damage, enemy.MaxLife, accepted.Life == 0);
-                    ushort flags = (ushort)(0x4200 | HitTypeFlag(code));
+                    if (accepted.Life > 0 && physical > 0)
+                        foreach (var packet in BleedOnHitLocked(player, enemyId, enemy, added.IsZero ? bleed : Bleed(basis),
+                            critical, now, reflect: false, playerOwned: false) ?? [])
+                            session.World(enemyId, packet);
+                    byte code = HitCode(rolled, damage, enemy.MaxLife, critical || accepted.Life == 0);
+                    ushort flags = (ushort)(0x4200 | HitTypeFlag(code) | (critical ? 0x0020 : 0));
                     byte kind = 3;
                     ConsumeNativeKnockbackLocked(enemy, ref flags, ref kind, ref angle, out ushort speed, out ushort distance);
                     session.World(id, InstanceProtocol.ActionHit(id, 0xffff, enemyId,
                         flags: flags, kind: kind, code: code, angle: angle, u3c: speed, u3e: distance));
                     var stun = OwnerStun(player, effect, enemy, damage, mitigated, melee: true, spell: false,
-                        critical: false, playerStats, own, lifeBefore,
+                        critical, playerStats, own, lifeBefore,
                         weapon.LocalSources?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct), weapon.ItemClass) with { Owner = null };
                     CommitDamage(enemyId, enemy, accepted, damage, dot: false, now, stun);
                 }

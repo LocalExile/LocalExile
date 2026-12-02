@@ -1109,7 +1109,6 @@ public static partial class Game
         bool hexblast = hexblastTarget != 0;
         string? effect = SkillsFor(player).EffectId(skill.Effect);
         bool shockConduit = ConsumesConduitShock(effect);
-        bool shockwave = effect is "ShockwaveTotem" or "ShockwaveTotemAltX";
         bool reap = IsReap(effect);
         var bloodDebuff = !attack && IsBloodSpell(effect)
             ? CaptureBloodSpell(player, totem.SkillId, reap, caster, skill.Stats,
@@ -1158,6 +1157,7 @@ public static partial class Game
             var hex = hexblast ? HexblastHex(m, now) : null;
             if (hex is not null)
                 rolled = rolled.Scale(Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.HexblastHitDamagePlusPctFinalIfHexed) / 100d));
+            uint lifeBefore = m.Life;
             int chance = CriticalChanceOn(player, id,
                 SupportedCriticalChanceFor(player, totem.SkillId, release: false, extraIncrease: extraCriticalIncrease),
                 SupportedCriticalChanceVsBlinded(player, totem.SkillId, false), SupportedCriticalChanceVsGround(player, totem.SkillId, false));
@@ -1177,9 +1177,15 @@ public static partial class Game
                 damage = WithImpaleHitLocked(player, m, damage, rolled, crit,
                     sourceMultiplier + LifeCriticalMultiplier(m, caster, skill.Stats), settings).Damage;
             }
-            uint lifeBefore = m.Life;
-            var cull = shockwave ? Cull.Of(null, skill.Stats, crit, spell: true) with { RecoverLifePct = 0 } : default;
+            bool shockwave = SkillsFor(player).EffectId(skill.Effect) is "ShockwaveTotem" or "ShockwaveTotemAltX";
+            bool cannotKill = skill.Stats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0;
+            var cull = shockwave
+                ? Cull.Of(null, skill.Stats, crit, spell: true) with { RecoverLifePct = 0, CannotKill = cannotKill }
+                : new Cull(0, 0, CannotKill: cannotKill);
             if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: totem.At, cull: cull) is not { } accepted) return;
+            if (ElementalOverloadCritLocked(player, totem.SkillId, SkillsFor(player).EffectId(skill.Effect), ownerStats, crit)
+                is { } overload)
+                session.Packet(overload);
             if (bloodDebuff is not null) ApplyBloodSpellLocked(player.Area, id, m, bloodDebuff, now);
             onHit?.Invoke(id);
             if (!attack) ArcaneSurgeOnSpellHitLocked(player, ownerStats, m);

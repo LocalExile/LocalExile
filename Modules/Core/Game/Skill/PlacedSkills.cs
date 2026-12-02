@@ -1658,11 +1658,9 @@ public static partial class Game
             double targetAilmentMore = ailmentMore * targetMore;
             if (hex is not null)
                 targetAilmentMore *= Math.Max(0, 1 + GolemStat(placed.Own, Stat.HexblastAilmentDamagePlusPctFinalIfHexed) / 100d);
-            var poison = RepeatAilment(profile.Poison, targetAilmentMore) with
-            {
-                PlacedChance = ActorScale.Saturate((long)playerStats.GetValueOrDefault(Stat.TrapsAndMinesPctChanceToPoison)
-                    + placed.Own.GetValueOrDefault(Stat.TrapsAndMinesPctChanceToPoison)),
-            };
+            var poison = RepeatAilment(profile.Poison with { PlacedChance = ActorScale.Saturate(
+                (long)playerStats.GetValueOrDefault(Stat.TrapsAndMinesPctChanceToPoison)
+                + placed.Own.GetValueOrDefault(Stat.TrapsAndMinesPctChanceToPoison)) }, targetAilmentMore);
             AilmentsOnHitLocked(player, id, m, mitigated, spell, critical, hitMultiplier, playerStats, placed.Own, now,
                 AreaRng(player), attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
                 sourceEffect: placed.Effect, poison: poison, sourceSkill: placed.Skill,
@@ -1716,10 +1714,10 @@ public static partial class Game
                 .Aggregate(DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal)),
                     (factor, n) => factor * Math.Max(0, 1 + Get(Stat.Of(n)) / 100d));
             groundMore *= Math.Max(0, 1 + GolemStat(placed.Own, Stat.UniqueRingSupportEffectDamagePlusPctFinal) / 100d);
-            if (fireTrap) groundMore *= LifetapDamageOverTimeMore(player, now, placed.Own.GetValueOrDefault);
             double dps = Get(Stat.BaseFireDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d)
                 * Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100d) * groundMore * skitterMore * damageMore
                 * DamageStats.SkillDotMore(DamageType.Fire, Get);
+            if (fireTrap) dps *= LifetapDamageOverTimeMore(player, now, placed.Own.GetValueOrDefault);
             var damage = new SkillDamageContext(SkillHitKind.Spell, placed.Offense?.Caster ?? TotemCasterStats(playerStats))
                 .OverTime(new(DamageType.Fire, dps, 1));
             int baseDuration = Get(Stat.BaseSkillEffectDuration);
