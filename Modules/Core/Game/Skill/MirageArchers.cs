@@ -195,14 +195,15 @@ public static partial class Game
                                         current.Skill, 0xffff, 0x0408), InstanceProtocol.ActionEnded(current.Actor)] : null);
                             }
                             var crit = CaptureSkillCriticalRoll(this.Player, current.Skill);
+                            // Occupying Force: a detached archer shoots from where it stands, so the volley's travel (Arrow
+                            // Nova's payload) and a rain's line (Artillery) start there, not at the player.
+                            (int X, int Y)? detachedFrom = current.Attached ? null : (from.X, from.Y);
                             if (ArrowRain(SkillsFor(this.Player).EffectId(gem.Effect)))
-                                ReleaseArrowRain(this, current.Skill, gem, ((int X, int Y))aim, crit, 0, mirage: true);
+                                ReleaseArrowRain(this, current.Skill, gem, ((int X, int Y))aim, crit, 0, mirage: true, from: detachedFrom);
                             else if (ResolveProjectileDefinition(gem.Effect) is not null)
                             {
                                 var use = CaptureGemProjectile(this.Player, this, current.Skill, gem, ((int X, int Y))aim, crit,
-                                    fromMirage: true);
-                                if (!current.Attached)
-                                    use = use with { Origin = new(from.X, from.Y) };
+                                    from: detachedFrom, fromMirage: true);
                                 Runtime.Release(use with { Seed = ++seed, Payload = MirageOffense(this.Player, (ProjectileOffense)use.Payload!) });
                             }
                         }
