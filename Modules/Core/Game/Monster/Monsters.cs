@@ -606,6 +606,9 @@ public static partial class Game
             mods = mods with { Effects = nextEffects, SpeciesApplied = true };
         }
         if (!friendly) mods = MapInfluence.MonsterMods(variety, mods, MapModsOf(player));
+        if (!friendly && rarity == MonsterRarity.Unique && mods.ShrineBuffRows is null
+            && MapModsOf(player)?.Get(Stat.MapUniqueMonstersHaveXShrineEffects) is int shrineCount and > 0)
+            mods = RollMonsterShrineBuffs(mods, shrineCount, AreaRng(player));
         // A hostile unique keeps its auras up (a Rogue Exile's Hatred, Haste): their stats are its own from the spawn, and
         // a kept one keeps them in its mods.
         var auras = !friendly && rarity == MonsterRarity.Unique ? MonsterSkills.Auras(SkillsFor(player), variety, level) : default;
@@ -984,6 +987,8 @@ public static partial class Game
         // A magic or rare monster's glow is a buff of its own (MonsterRarityBuffs.cs), cancelled by the client at death.
         // An area's population sends it with the create, above.
         if (admitAtCreate && MonsterRarityBuffs.Row(rarity) is ushort ownedGlow) player.Area.Buffs.Set(id, new(ownedGlow));
+        if (mods.ShrineBuffRows is { } shrineRows)
+            foreach (ushort row in shrineRows) player.Area.Buffs.Set(id, BuffRows.Spec(row, id, null));
         if (auras.Rows is { Count: > 0 }) await MonsterSkills.ShowAuras(player, id, auras.Rows, log);
         if (log && mods.Affixes.Any()) Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} mods: {MonsterModRolls.Describe(mods)}" +
             (mods.NameWords.Count > 0 ? $", named {MonsterModRolls.NameOf(mods.NameWords)}" : ""));

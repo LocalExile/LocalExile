@@ -40,7 +40,8 @@ public static partial class Game
     public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
         MonsterModSet? kept, bool alone, int extraMagicMods)
     {
-        if (kept is { Mods.Count: > 0 } || kept is not null && rarity == MonsterRarity.Normal) return kept;
+        if (kept is { Mods.Count: > 0 } or { ShrineBuffRows: not null }
+            || kept is not null && rarity == MonsterRarity.Normal) return kept;
         var rolls = MonsterModRolls;
         int magicExtra = rarity == MonsterRarity.Magic
             ? Math.Max(0, extraMagicMods + (MapModsOf(player)?.Get(Stat.MapMagicMonsterNumAdditionalModifiers) ?? 0))
