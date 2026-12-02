@@ -449,6 +449,7 @@ public static class StatConditions
             "burning_damage_+%" => "burn_damage_+%",
             "attacks_bleed_on_hit" => "global_bleed_on_hit",
             "gain_crimson_dance" => "keystone_crimson_dance",
+            "gain_vaal_pact" => "keystone_vaal_pact",
             "gain_iron_reflexes" => "keystone_iron_reflexes",
             "you_have_zealots_oath" => "keystone_zealots_oath",
             "life_leech_from_fire_damage_permyriad" => "base_life_leech_from_fire_damage_permyriad",
