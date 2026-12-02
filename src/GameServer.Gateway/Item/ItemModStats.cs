@@ -12,6 +12,9 @@ public static class ItemModStats
     /// <summary>A rule's replacement for one modifier value, or null to use the existing effect calculation.</summary>
     public delegate int? ModifierValueRule(ItemMod mod, ModCatalog.Mod row, int statIndex, long ordinaryEffect);
 
+    /// <summary>A stat an item gives beyond its modifiers' own values (<see cref="IGameLogic.ItemDerivedValues"/>).</summary>
+    public readonly record struct DerivedValue(uint Id, int Value, bool Local);
+
     /// <summary>Zero-allocation view over an item's own <see cref="Item.Mods"/> followed by any
     /// <see cref="GameEvents.ItemExtraMods"/> derived for it.</summary>
     public readonly struct ItemModList(IReadOnlyList<ItemMod> primary, IReadOnlyList<ItemMod>? extra)
@@ -158,6 +161,9 @@ public static class ItemModStats
                         else foreach (string target in targets) yield return (Stat.Of(target), value);
                     }
             }
+        if (game?.ItemDerivedValues(item, mods) is { } derived)
+            foreach (var value in derived)
+                if (value.Local == local) yield return (value.Id, value.Value);
     }
 
     /// <summary>The item's own increased-effect stats, summed raw: explicit (every explicit modifier), prefix,

@@ -120,6 +120,11 @@ Evasion also counts `local_evasion_rating_and_energy_shield`.
 Typed local increases add to the applicable armour/evasion, armour/ES, evasion/ES and triple-defence increases once.
 Effective quality is the saved Quality byte plus `local_item_quality_+`.
 `local_quality_does_not_increase_defences` suppresses this multiplier; maximum-quality modifiers do not add quality.
+The Harvest quality enchantments that do so (and `local_quality_does_not_increase_physical_damage` on weapons) grant
+their `local_*_per_N%_quality` stat instead, in whole steps of effective quality, rounded down; quality above 20%
+counts (local rule: unpublished). Weapon ones (attack speed, critical strike chance, accuracy, range, elemental damage)
+stay local to the weapon; Area of Effect, attributes, life, mana and resistances go to the character
+(`QualityReplacement`, through `IGameLogic.ItemDerivedValues`). `local_accuracy_rating_+%` has no consumer yet.
 Global item/passive/aura modifiers and Iron Reflexes continue through the shared character-pool calculation afterward.
 Equipment changes and quality currency on worn items refresh those pools and send the resulting panel stats.
 ES uses that same final half-up rounding instead of truncating between local increases and quality.
