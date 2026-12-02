@@ -9,6 +9,8 @@ public static partial class Game
         public readonly int Epoch = epoch;
         public readonly object? Rules = rules;
         public double Until, NextPulseAt;
+        public double VeteranGuardLostAt = double.NegativeInfinity;
+        public double ExpiryRate = 1;
         public int CooldownVersion = -1;
         public ushort[] PublishedGuardSkills = [];
         public int Percent, Remaining, Absorbed, AbsorbedSincePulse, Armour, Reflection, LightningDamage, LifeRegenPerMinute;
@@ -312,7 +314,8 @@ public static partial class Game
             guard.Percent = Math.Clamp(Own(Stat.MoltenShellDamageAbsorbedPct), 0, 100);
             guard.Reflection = Own(Stat.MoltenShellPctOfAbsorbedDamageDealtAsReflectedFire);
         }
-        duration /= RecipientEffectTime.Rate(1, key => GolemStat(playerStats, key));
+        guard.ExpiryRate = RecipientEffectTime.Rate(1, key => GolemStat(playerStats, key));
+        duration /= guard.ExpiryRate;
         guard.Until = now + duration;
         if (guard.Effect == "QuickGuard")
             player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
@@ -392,6 +395,24 @@ public static partial class Game
             if (player.Closed || player.LeavingArea || !player.ProjectileActive(epoch)) return;
             await SendWorldRemoval(player, id, null);
         });
+    }
+
+    static void RetimeTriggeredGuard(Player player, double now, double rate)
+    {
+        if (!TriggeredGuards.TryGetValue(player, out var guard) || !TriggeredGuardCurrent(player, guard)
+            || guard.Until <= now || guard.ExpiryRate == rate) return;
+        double previousUntil = guard.Until;
+        guard.Until = RecipientEffectTime.RetimedDeadline(guard.Until, now, guard.ExpiryRate, rate);
+        guard.ExpiryRate = rate;
+        if (guard.Effect == "ImmortalCall")
+        {
+            guard.PhysicalDamageWindow = guard.PhysicalDamageWindow with { End = guard.Until };
+            guard.ElementalDamageWindow = guard.ElementalDamageWindow with { End = guard.Until };
+        }
+        if (guard.NextPulseAt >= previousUntil && guard.NextPulseAt < guard.Until)
+            ScheduleGuardPulse(player, guard, now);
+        AfterSeconds(player, guard.Until - now, () => { _ = CurrentTriggeredGuard(player, AreaTime(player)); });
+        PresentTriggeredGuard(player, now);
     }
 
     // The guard's buff: its countdown and what it has left to absorb (list[0]); a new guard or a hit sets it again.
