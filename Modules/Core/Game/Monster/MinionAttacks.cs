@@ -143,6 +143,9 @@ public static partial class Game
                     + t.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf]) / 100d : 1;
             offense = offense.Scale(ailmentFactor * conditional * Math.Max(0, crit));
         }
+        if ((supported is not null || player.Minions.Owns(id, m))
+            && GolemStat(player.Golems.OwnerStats, Stat.MinionDealNoNonColdDamage) != 0)
+            offense = DamagePacket.Empty.Add(DamageType.Cold, offense[DamageType.Cold]);
         var damageRoll = offense.Roll(random, effects[Stat.BaseExtraDamageRolls]);
         var rolled = default(HitRollModifiers).Against(t, now).ApplyDamageMultiplier(damageRoll, random);
         var mitigated = MitigateMonsterHit(t, rolled, now, profile?.Penetration ?? default,

@@ -176,6 +176,9 @@ public static partial class Game
                 if (armour < 100 && double.IsFinite(arrives))
                     StatsChangeIn(arrives + Math.Max(0, Math.Floor(now - arrives)) + 1 - now);
             }
+            int plantedTotemDamage = GetIn(stats, Stat.TotemDamagePlusPctIfHaventSummonedTotemInPast2Seconds);
+            if (plantedTotemDamage != 0 && !player.RecentEvents.Happened(TotemSummonedInPastTwoSeconds, now))
+                AddTo(stats, Stat.TotemDamagePlusPct, plantedTotemDamage);
             int totemSpeed = GetIn(stats, Stat.AttackAndCastSpeedPlusPctOnPlacingTotem);
             if (totemSpeed != 0 && player.RecentEvents.Happened(StatConditions.SummonedTotem, now))
             {

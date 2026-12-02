@@ -714,10 +714,13 @@ public static partial class Game
             .Select(offset => ((int)Math.Round(at.X + acrossX * offset), (int)Math.Round(at.Y + acrossY * offset)))];
     }
 
+    const string TotemSummonedInPastTwoSeconds = "Totem.SummonedInPastTwoSeconds";
+
     static bool TotemSummonedLocked(Player player, (int X, int Y) at, double now,
         IReadOnlyDictionary<uint, int> stats)
     {
         player.RecentEvents.Record(StatConditions.SummonedTotem, now);
+        player.RecentEvents.Record(TotemSummonedInPastTwoSeconds, now, seconds: 2);
         int criticalDuration = stats.GetValueOrDefault(Stat.IncreasedCriticalStrikeChanceBuffForXMillisecondsOnPlacingATotem);
         if (criticalDuration > 0)
         {
