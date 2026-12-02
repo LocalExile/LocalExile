@@ -204,7 +204,9 @@ public static partial class Game
             if (crit) damage = DamageModel.CriticalDamage(damage,
                 CriticalMultiplierOn(m, SupportedCriticalMultiplier(player, skillId), now, caster, skill.Stats));
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, now, damage, takenRules);
-            if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: from) is not { } accepted) return;
+            uint lifeBefore = m.Life;
+            var cull = totem ? Cull.Of(null, skill.Stats, crit, spell: true) with { RecoverLifePct = 0 } : default;
+            if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: from, cull: cull) is not { } accepted) return;
             if (totem)
             {
                 ArcaneSurgeOnSpellHitLocked(player, ownerStats, m);
@@ -225,8 +227,10 @@ public static partial class Game
             }
             if (totem) TotemKillLocked(m, accepted.Life);
             else OwnedKillLocked(m, accepted.Life);
+            var stun = OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false,
+                spell: true, crit, caster, skill.Stats, lifeBefore) with { Owner = null };
             CommitAcceptedHitLocked(player, id, m, accepted, damage, now, totem ? "Arc totem" : "placed Arc", playerKill: false,
-                skill: skill.Stats);
+                stun: stun, skill: skill.Stats);
         }
 
         if (effect == ArcSurgingEffect)
