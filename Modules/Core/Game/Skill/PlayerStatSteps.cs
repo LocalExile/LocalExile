@@ -140,6 +140,8 @@ public static partial class Game
             if (GetIn(stats, Stat.AttackDamagePlusPctPer75ArmourOrEvasionOnShield) is int shieldDamage and not 0
                 && ActiveShieldDefences(player) is { } shield)
                 AddTo(stats, Stat.AttackDamagePlusPct, (long)((shield.Armour + shield.Evasion) / 75) * shieldDamage);
+            if (GetIn(stats, Stat.AdditiveEnergyShieldModifiersApplyToSpellDamageAt30PctValue) != 0)
+                AddTo(stats, Stat.SpellDamagePlusPct, GetIn(stats, Stat.MaximumEnergyShieldPlusPct) * 30L / 100);
             if (GetIn(stats, Stat.EsRegenerationPerMinutePctWhileStationary) is int stationaryRegen and not 0
                 && !player.Walk.Moving(now))
                 AddTo(stats, Stat.BaseEnergyShieldRegenerationRatePerMinutePct, stationaryRegen);
@@ -338,12 +340,24 @@ public static partial class Game
                 if (stat is var key) AddTo(stats, key, value);
         });
         // The class's attributes and the pools replace what the sources gave for those ids (the first of a repeated id).
-        Step(PlayerStatStep.ClassAttributes, (player, stats, _) =>
+        Step(PlayerStatStep.ClassAttributes, (player, stats, outputs) =>
         {
-            if (GetIn(stats, Stat.AdditiveEnergyShieldModifiersApplyToSpellDamageAt30PctValue) != 0)
-                AddTo(stats, Stat.SpellDamagePlusPct, ((long)GetIn(stats, Stat.MaximumEnergyShieldPlusPct)
-                    + GetIn(stats, Stat.MaximumLifeManaAndEnergyShieldPlusPct)
-                    + player.Pools.SpellBlockEnergyShieldIncrease) * 30 / 100);
+            var sourceStats = outputs.Sources;
+            uint soulConversion = Stat.AdditiveEnergyShieldModifiersApplyToSpellDamageAt30PctValue;
+            bool convertsEnergyShield = GetIn(stats, soulConversion) != 0;
+            bool convertedSource = sourceStats is not null && sourceStats.GetValueOrDefault(soulConversion) != 0;
+            if (convertsEnergyShield || convertedSource)
+            {
+                long sourceContribution = convertedSource
+                    ? sourceStats!.GetValueOrDefault(Stat.MaximumEnergyShieldPlusPct) * 30L / 100 : 0;
+                long fullContribution = convertsEnergyShield
+                    ? ((long)GetIn(stats, Stat.MaximumEnergyShieldPlusPct)
+                        + GetIn(stats, Stat.MaximumLifeManaAndEnergyShieldPlusPct)
+                        + player.Pools.SpellBlockEnergyShieldIncrease) * 30 / 100
+                    : 0;
+                if (fullContribution != sourceContribution)
+                    AddTo(stats, Stat.SpellDamagePlusPct, fullContribution - sourceContribution);
+            }
             var seen = new HashSet<uint>();
             foreach (var (k, v) in ClassAttributes(player.Character.ClassRow, player.Pools with
             {
