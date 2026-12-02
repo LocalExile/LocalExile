@@ -961,8 +961,9 @@ public static partial class Game
         }
         if (righteousFire)
         {
-            Add(Stat.RighteousFireSpellDamagePlusPctFinal, rf!.SpellDamageMore);
-            Add(Stat.RighteousFireCastSpeedPlusPctFinal, rf.CastSpeedMore);
+            int effect = sources.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct);
+            Add(Stat.RighteousFireSpellDamagePlusPctFinal, ScaleReceivedBuff(rf!.SpellDamageMore, effect));
+            Add(Stat.RighteousFireCastSpeedPlusPctFinal, ScaleReceivedBuff(rf.CastSpeedMore, effect));
         }
         if (alwaysIgnite) projected[Stat.AlwaysIgnite] = 1;
         return projected;
@@ -1539,7 +1540,8 @@ public static partial class Game
                         piousScaledFactor = 0;
                     }
                     vaalPact = RecoveryStat(Stat.KeystoneVaalPact) != 0;
-                    burnPerSecond = rf is null ? 0 : DamageModel.Mitigate(RighteousFireBaseDps(player, rf, self: true),
+                    burnPerSecond = rf is null ? 0 : DamageModel.Mitigate(RighteousFireBaseDps(player, rf, self: true)
+                        * Math.Max(0, 1 + RecoveryStat(Stat.BuffEffectOnSelfPlusPct) / 100d),
                         Resistance(player, DamageType.Fire), MaxResistance(player, DamageType.Fire));
                     cachedRf = rf;
                 }
