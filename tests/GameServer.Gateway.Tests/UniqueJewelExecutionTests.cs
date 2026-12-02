@@ -381,6 +381,19 @@ public class UniqueJewelExecutionTests
         var stolenAttrPools = Game.PoolsFor(player, 80);
         Assert.Equal(baselinePools.Strength + 50, stolenAttrPools.Strength);
         Assert.Equal(baselinePools.Intelligence + 50, stolenAttrPools.Intelligence);
+        // The stolen notable is kept while its inputs are unchanged (no allocation per lookup), and either half leaving
+        // its socket removes it.
+        Assert.Equal((ushort)53884, ForbiddenPassives.GrantedFor(player));
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++) _ = ForbiddenPassives.GrantedFor(player);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
+        inv.Remove(PlayerInventories.PassiveJewels, 2002);
+        Assert.Null(ForbiddenPassives.GrantedFor(player));
+        EquipPair(6, 53884, slotA, slotB);
+        Assert.Equal((ushort)53884, ForbiddenPassives.GrantedFor(player));
+        inv.Remove(PlayerInventories.PassiveJewels, 2001);
+        Assert.Null(ForbiddenPassives.GrantedFor(player));
+        EquipPair(6, 53884, slotA, slotB);
 
         // 3. Passive-granted enemy debuff aura: Augury of Penitence (40059, Templar).
         using (var auraRuntime = new PartyFollowerTests.Runtime())

@@ -54,7 +54,9 @@ public static class ForbiddenPassives
         var hash = new HashCode();
         foreach (ushort node in character.Passives) hash.Add(node);
         hash.Add(-1);
-        foreach (ushort node in character.MainAscendancy.Allocated) hash.Add(node);
+        // Indexed: a foreach over the IReadOnlyList would box its enumerator on every call.
+        var ascendancy = character.MainAscendancy.Allocated;
+        for (int i = 0; i < ascendancy.Count; i++) hash.Add(ascendancy[i]);
         hash.Add(-2);
         int descendancy = 0;
         // A set's order is not stable across rebuilds, so its members are combined order-independently.
