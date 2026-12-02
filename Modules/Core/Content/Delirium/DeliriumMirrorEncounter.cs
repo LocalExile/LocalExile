@@ -1005,7 +1005,9 @@ public sealed class DeliriumMirrorEncounter
                 prevCounts = [.. state.RewardCounts];
                 prevSplinters = state.Splinters;
             }
-            state.RecordKill(kill.Monster.Rarity, bonusPct, stats.GetValueOrDefault(Stat.MapAfflictionRewardKillsPlusPct), kill.At);
+            bool delirious = state.Monsters.Contains(kill.Monster.ObjectId) || state.IsCellInFog(kill.At.X, kill.At.Y);
+            state.RecordKill(kill.Monster.Rarity, delirious ? bonusPct : 0,
+                stats.GetValueOrDefault(Stat.MapAfflictionRewardKillsPlusPct), kill.At);
             if (boss is not null
                 && RandomRolls.Chance(stats.GetValueOrDefault(Stat.MapAfflictionPctChanceAdditionalRewardOnAfflictionUniqueMonsterKilled), 100, AreaRng(kill.Player)))
                 state.AddReward(AreaRng(kill.Player));
