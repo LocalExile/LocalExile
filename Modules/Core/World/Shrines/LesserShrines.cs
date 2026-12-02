@@ -11,12 +11,13 @@ namespace GameServer.Modules.Shrines;
 public sealed class LesserShrineTrigger
 {
     public string Source { get; private set; } = "";
-    double remaining, updatedAt, recoverySeconds;
-    public double ReadyAt => remaining <= 0 ? updatedAt : updatedAt + remaining * recoverySeconds;
+    double remaining, updatedAt, recoverySeconds, activeUntil;
+    public double ReadyAt => remaining <= 0 ? updatedAt : Math.Max(updatedAt, activeUntil) + remaining * recoverySeconds;
 
     void Settle(double now)
     {
-        remaining = recoverySeconds > 0 ? Math.Max(0, remaining - Math.Max(0, now - updatedAt) / recoverySeconds) : 0;
+        double elapsed = Math.Max(0, now - Math.Max(updatedAt, activeUntil));
+        remaining = recoverySeconds > 0 ? Math.Max(0, remaining - elapsed / recoverySeconds) : 0;
         updatedAt = now;
     }
 
@@ -24,10 +25,21 @@ public sealed class LesserShrineTrigger
     {
         Settle(now);
         recoverySeconds = cooldown;
-        if (source != Source) remaining = source.Length == 0 ? 0 : 1;
+        if (source != Source)
+        {
+            remaining = source.Length == 0 ? 0 : 1;
+            activeUntil = now;
+        }
         Source = source;
     }
-    public void Rebase(double before, double after) { Settle(before); updatedAt = after; }
+    public void Rebase(double before, double after)
+    {
+        Settle(before);
+        activeUntil = after + Math.Max(0, activeUntil - before);
+        updatedAt = after;
+    }
+
+    public void SetActiveUntil(double until) => activeUntil = Math.Max(updatedAt, until);
     public bool TryUse(double now, double cooldown)
     {
         Observe(Source, now, cooldown);
@@ -44,6 +56,7 @@ public static class LesserShrines
     {
         public readonly LesserShrineTrigger Trigger = new();
         public Stopwatch? Clock;
+        public Request? ActiveRequest;
         public ItemCatalog? CachedCatalog;
         public SkillCatalog? CachedSkills;
         public (uint Id, Item Item)[]? CachedActiveItems;
@@ -52,7 +65,7 @@ public static class LesserShrines
         public Grant? CachedGrant;
     }
     sealed record Grant(string Source, int Effect, int Level);
-    sealed record Request((int X, int Y) At, double Seconds, string Type);
+    sealed record Request((int X, int Y) At, double Seconds, string Type, Stopwatch Clock);
     static readonly ConditionalWeakTable<PlayerInventories, State> States = new();
     static readonly ConditionalWeakTable<Player, List<Request>> Pending = new();
 
@@ -151,7 +164,9 @@ public static class LesserShrines
         double now = AreaTime(player);
         if (state.Clock is { } old && !ReferenceEquals(old, player.Clock)) state.Trigger.Rebase(old.Elapsed.TotalSeconds, now);
         state.Clock = player.Clock;
-        state.Trigger.Observe(grant?.Source ?? "", now, cooldown);
+        string source = grant?.Source ?? "";
+        if (state.Trigger.Source != source) state.ActiveRequest = null;
+        state.Trigger.Observe(source, now, cooldown);
     }
 
     public static void OnKill(KillContext kill)
@@ -165,8 +180,15 @@ public static class LesserShrines
         {
             Observe(state, player, grant, cooldown);
             if (grant is null || !state.Trigger.TryUse(AreaTime(player), cooldown)) return;
+            QueueShrine(kill, state, grant);
         }
-        var stats = SkillsFor(player).EffectStats(grant.Effect, grant.Level).ToDictionary(s => s.Item1, s => s.Item2);
+    }
+
+    static void QueueShrine(KillContext kill, State state, Grant grant)
+    {
+        var player = kill.Player;
+        var skills = SkillsFor(player);
+        var stats = skills.EffectStats(grant.Effect, grant.Level).ToDictionary(s => s.Item1, s => s.Item2);
         var playerStats = PlayerStatValues(player);
         int Own(uint key) => stats.GetValueOrDefault(key);
         double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
@@ -175,7 +197,13 @@ public static class LesserShrines
         if (seconds <= 0 || choices.Length == 0) return;
         // This request is committed synchronously with the kill, including atomic projectile kills.
         // The tick publishes it through the same instance gate as generated shrines and claims.
-        Pending.GetOrCreateValue(player).Add(new(kill.At, seconds, choices[AreaRng(player).Next(choices.Length)].Id));
+        var request = new Request(kill.At, seconds, choices[AreaRng(player).Next(choices.Length)].Id, player.Clock);
+        if (skills.CooldownPausesWhileActive(grant.Effect))
+        {
+            state.ActiveRequest = request;
+            state.Trigger.SetActiveUntil(AreaTime(player) + seconds);
+        }
+        Pending.GetOrCreateValue(player).Add(request);
     }
 
     public static async Task Tick(Player player)
@@ -183,10 +211,29 @@ public static class LesserShrines
         Request[] requests;
         var state = States.GetOrCreateValue(ItemsOf(player));
         var grant = Equipped(player, state);
-        lock (state) Observe(state, player, grant, Cooldown(player, grant));
-        if (!Pending.TryGetValue(player, out var pending)) return;
-        requests = [.. pending]; pending.Clear();
+        double cooldown = Cooldown(player, grant);
+        lock (state)
+        {
+            Observe(state, player, grant, cooldown);
+            if (!Pending.TryGetValue(player, out var pending)) return;
+            requests = [.. pending];
+            pending.Clear();
+        }
         foreach (var request in requests)
-            await ShrineManager.SpawnLesser(player, request.At, request.Seconds, request.Type);
+        {
+            void SetActiveUntil(double until)
+            {
+                lock (state)
+                {
+                    if (!ReferenceEquals(state.ActiveRequest, request) || state.Clock is not { } current) return;
+                    if (!ReferenceEquals(current, request.Clock))
+                        until += current.Elapsed.TotalSeconds - request.Clock.Elapsed.TotalSeconds;
+                    state.Trigger.SetActiveUntil(until);
+                }
+            }
+
+            if (!await ShrineManager.SpawnLesser(player, request.At, request.Seconds, request.Type, SetActiveUntil))
+                SetActiveUntil(AreaTime(player));
+        }
     }
 }
