@@ -117,6 +117,19 @@ public static partial class Game
 
     // Per connection: the holder of each buff row the grounds keep on the player (one per row, the strongest ground's).
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, Dictionary<ushort, object>> GroundHolders = new();
+    static readonly RuleTable<InstanceState, ConcurrentDictionary<uint, MonsterPlacedObjects.Ground>> EncounterGrounds = new();
+
+    internal static void PlaceEncounterGround(Player player, uint objectId, uint owner, GroundKind kind,
+        IReadOnlyDictionary<uint, int> stats, (int X, int Y) at, double radius, double until) =>
+        EncounterGrounds.GetOrCreateValue(player.Instance)[objectId] =
+            new(objectId, owner, kind.BuffRow, stats, at, radius, until, false);
+
+    internal static void ClearEncounterGrounds(Player player, uint owner)
+    {
+        if (!EncounterGrounds.TryGetValue(player.Instance, out var shared)) return;
+        foreach (var (id, ground) in shared)
+            if (ground.Owner == owner) shared.TryRemove(id, out _);
+    }
 
     /// <summary>Each AI step: the grounds whose time is up (or of another area) go, and the player standing in grounds
     /// holds each kind's buff with the strongest one's stats.</summary>
@@ -125,7 +138,8 @@ public static partial class Game
         var area = player.Area;
         HostileGrounds.TryGetValue(area, out var grounds);
         var holders = GroundHolders.GetValue(player, _ => []);
-        if ((grounds is null || grounds.IsEmpty) && holders.Count == 0 && !player.InCausticCloud
+        EncounterGrounds.TryGetValue(player.Instance, out var shared);
+        if ((grounds is null || grounds.IsEmpty) && shared is not { IsEmpty: false } && holders.Count == 0 && !player.InCausticCloud
             && !HasGroundContact(player, GroundContactSource.MonsterSkill)) return;
         Dictionary<ushort, MonsterPlacedObjects.Ground?> standing = [];
         await SendWorldBatch(player, [], admission =>
@@ -154,8 +168,13 @@ public static partial class Game
             var contact = GroundContact.None;
             bool inCaustic = false;
             foreach (ushort row in holders.Keys) standing[row] = null;
-            if (exposed && grounds is not null)
-            foreach (var ground in grounds.Values)
+            if (shared is not null)
+                foreach (var (id, ground) in shared)
+                    if (now >= ground.Until) shared.TryRemove(id, out _);
+            IEnumerable<MonsterPlacedObjects.Ground> liveGrounds = grounds?.Values ?? Enumerable.Empty<MonsterPlacedObjects.Ground>();
+            if (shared is not null) liveGrounds = liveGrounds.Concat(shared.Values);
+            if (exposed)
+            foreach (var ground in liveGrounds)
             {
                 if (now >= ground.Until || Dist(playerAt, ground.At) > ground.Radius) continue;
                 if (fireRow != 0 && ground.BuffRow == fireRow) contact |= GroundContact.Burning;
