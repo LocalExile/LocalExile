@@ -130,6 +130,8 @@ public static class AilmentPanelStats
             || tinctureWeapon && get(Stat.AllDamageWithTincturedWeaponsCanIgnite) != 0
             ? DamageTypes.ConversionOrder : get(Stat.UniqueColdDamageIgnites) != 0
                 ? [DamageType.Fire, DamageType.Cold] : [DamageType.Fire];
+        if (get(Stat.BasePhysicalDamageCanIgnite) != 0 && !ignite.Contains(DamageType.Physical))
+            ignite = [.. ignite, DamageType.Physical];
         if (get(Stat.UniqueFireDamageShocks) != 0) ignite = [.. ignite.Where(type => type != DamageType.Fire)];
         Add("ignite", DamageType.Fire, ignite, IgnitePercent);
         if (igniteOnly) return rows;

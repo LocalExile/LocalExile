@@ -39,7 +39,8 @@ public sealed class MonsterIgnites
         public bool CanIgnite(DamagePacket hit)
         {
             if (!AllDamage)
-                return (!FireCannotIgnite && hit[DamageType.Fire].Max > 0) || (ColdCanIgnite && hit[DamageType.Cold].Max > 0);
+                return (!FireCannotIgnite && hit[DamageType.Fire].Max > 0) || (ColdCanIgnite && hit[DamageType.Cold].Max > 0)
+                    || (PhysicalCanIgnite && hit[DamageType.Physical].Max > 0);
             foreach (var type in DamageTypes.ConversionOrder)
                 if ((type != DamageType.Fire || !FireCannotIgnite) && hit[type].Max > 0) return true;
             return false;
@@ -47,6 +48,7 @@ public sealed class MonsterIgnites
 
         public bool FireCannotIgnite { get; init; }
         public bool ColdCanIgnite { get; init; }
+        public bool PhysicalCanIgnite { get; init; }
         public bool PreventsWitherExpiry { get; init; }
         public bool CriticalNeedsIgniteChance { get; init; }
         public DamageRanges? ChilledTarget { get; init; }
@@ -98,6 +100,7 @@ public sealed class MonsterIgnites
             {
                 FireCannotIgnite = get(Stat.UniqueFireDamageShocks) != 0,
                 ColdCanIgnite = get(Stat.UniqueColdDamageIgnites) != 0,
+                PhysicalCanIgnite = get(Stat.BasePhysicalDamageCanIgnite) != 0,
                 CriticalNeedsIgniteChance = get(Stat.CriticalStrikesDoNotAlwaysIgnite) != 0,
             };
         }
