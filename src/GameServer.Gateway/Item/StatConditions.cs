@@ -141,6 +141,7 @@ public static class StatConditions
     };
 
     const string FullShieldSuppression = "spell_damage_%_suppressed_while_on_full_energy_shield";
+    const string StaffCastSpeed = "cast_speed_+%_while_holding_staff";
     public const string DuringAnyFlaskEffect = "_during_any_flask_effect";
 
     static readonly string[] StateSuffixes =
@@ -258,6 +259,7 @@ public static class StatConditions
 
     static string? ParsePlainName(string statId)
     {
+        if (statId == StaffCastSpeed) return "cast_speed_+%";
         if (PrideStat(statId) is { } pride) return pride;
         var property = EquipmentPropertyThresholdId.Match(statId);
         if (property.Success)
