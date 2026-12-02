@@ -20,6 +20,11 @@ public static partial class Game
     /// <summary>The switch for a monster turning to a shot it aims afresh (MonsterProjectileUse).</summary>
     public static bool TurnToShot = true;
 
+    internal static bool IsToruulSpectralThrow(int effect) => effect is 2915 or 2916;
+
+    // Match the native override's absolute percentage of the shared deceleration.
+    internal static double ToruulDeceleration(int value) => value > 0 ? value / 100d : 1;
+
     /// <summary>The use for a monster's ranged attack released now: native straight mortars retain their ordered aim;
     /// other shots target the player's current cell. A
     /// mortar lands there and damages the area; a straight shot flies on past it. Team 2, so only the player (and friendly
@@ -62,6 +67,7 @@ public static partial class Game
                 MathF.Atan2((float)(aim.X - from.X), (float)(from.Y - aim.Y)), locked: false), null);
         var effects = m.Effects;
         int? grantedEffect = a.Effect ?? a.ReleaseEffect;
+        bool toruulThrow = grantedEffect is int throwEffect && IsToruulSpectralThrow(throwEffect);
         var skill = grantedEffect is int sourceEffect ? NativeMonsterSkillStats(SkillsFor(player), sourceEffect, m.Level) : null;
         int SkillStat(uint key) => NativeMonsterStat(skill, key);
         int count = (int)Math.Clamp((long)projectile.Count + effects.AdditionalProjectiles - m.Mods.Effects.AdditionalProjectiles
