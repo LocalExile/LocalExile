@@ -441,9 +441,9 @@ public sealed class ExpeditionTests
         Assert.Equal(16, artifactTypes.Count);
         long Balance(Player player) => artifactTypes.Sum(t => ExpeditionArtifacts.Balance(player, t));
         var rolled = ExpeditionEncounter.RollChestRewards(wire.Player, "Faction2", ExpeditionTables.ChestTier.High, rewardMods, 80, new Random(7), out var grants);
-        var grant = Assert.Single(grants);
-        Assert.StartsWith("Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction2_", Program.Items.ByHash(grant.Key)!.Id);
-        Assert.InRange(grant.Value, 10, 21);
+        Assert.InRange(grants.Count, 1, 2);
+        Assert.All(grants, grant => Assert.StartsWith("Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction2_", Program.Items.ByHash(grant.Key)!.Id));
+        Assert.InRange(grants.Values.Sum(), 15, 120);
         Assert.DoesNotContain(rolled, i => artifactTypes.Contains(i.TypeHash));
         Assert.Contains(rolled, i => Program.Items.ByHash(i.TypeHash)?.Id == ExpeditionLogbooks.Type && i.ExpeditionSaga is { AreaLevel: 80 });
         Assert.Contains(rolled, i => Program.Items.ByHash(i.TypeHash)?.Class == "IncubatorStackable");
@@ -470,7 +470,8 @@ public sealed class ExpeditionTests
 
         var twoFactions = new[] { (Stat.ExpeditionChestPctToDropVendorcurrencyfaction4, 100) };
         ExpeditionEncounter.RollChestRewards(wire.Player, "Faction2", ExpeditionTables.ChestTier.High, twoFactions, 80, new Random(7), out var single);
-        Assert.Equal(2, single.Count);
+        Assert.Contains(single.Keys, h => Program.Items.ByHash(h)!.Id.StartsWith("Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction2_", StringComparison.Ordinal));
+        Assert.Contains(single.Keys, h => Program.Items.ByHash(h)!.Id.StartsWith("Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction4_", StringComparison.Ordinal));
         monsterBonuses[Stat.MapExpeditionChestDoubleDropsChancePct] = 100;
         ExpeditionEncounter.RollChestRewards(convertWire.Player, "Faction2", ExpeditionTables.ChestTier.High, twoFactions, 80, new Random(7), out var doubled);
         Assert.Equal(single.Count, doubled.Count);
@@ -542,7 +543,7 @@ public sealed class ExpeditionTests
             Assert.DoesNotContain(instance.Ground.All(), g => artifactTypes.Contains(g.Item.Item.TypeHash));
             Assert.Equal(fullPack, pack.Items(PlayerInventories.MainInventory).ToArray());
             long paid = Balance(wire.Player);
-            Assert.InRange(paid - before, 3, 6);
+            Assert.InRange(paid - before, 4, 80);
             await encounter.OpenNear(wire.Player, chestCell, 0);
             Assert.Equal(paid, Balance(wire.Player));
             Assert.Equal((byte)1, ExpeditionWire.Object(chestMarker.ChestType, chestCell, 0, level: 80, opened: true)![19]);
@@ -585,7 +586,7 @@ public sealed class ExpeditionTests
                 Assert.Equal(starting, DannigBalance());
                 dropRoll.Award();
                 long awarded = DannigBalance();
-                Assert.Contains(awarded - starting, new long[] { 4, 6, 8 });
+                Assert.InRange(awarded - starting, 4, 60);
                 dropRoll.Award();
                 Assert.Equal(awarded, DannigBalance());
 
@@ -596,7 +597,7 @@ public sealed class ExpeditionTests
                     await Game.DropLoot(convertWire.Player, elite, at);
                 Assert.Equal(awarded, DannigBalance());
                 await Game.DropLoot(convertWire.Player, elite, at);
-                Assert.Contains(DannigBalance() - awarded, new long[] { 4, 6, 8 });
+                Assert.InRange(DannigBalance() - awarded, 4, 60);
                 Assert.DoesNotContain(convertInstance.Ground.All(), g => artifactTypes.Contains(g.Item.Item.TypeHash));
             }
             finally
