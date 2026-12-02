@@ -552,17 +552,20 @@ public static partial class Game
         return false;
     }
 
-    static Task TickKeystoneMechanics(Player player, double dt)
+    internal static Task TickKeystoneMechanics(Player player, double dt)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || !NeedsKeystoneTick(player))
             return Task.CompletedTask;
-        return Send(player, [], null, atGate: () =>
+        return TickActiveKeystones(player);
+    }
+
+    static Task TickActiveKeystones(Player player) =>
+        Send(player, [], null, atGate: () =>
         {
             if (CurrentGameWork && !player.Closed && !player.LeavingArea)
                 StepKeystoneMechanicsLocked(player, AreaTime(player));
             return null;
         });
-    }
 
     /// <summary>Advances Disciple of Kitava corpse consumption, Nature's Patience Grasping Vines, Veteran's Awareness
     /// guard-expiry window, and Guardian Warcry speed transitions at <paramref name="now"/>.</summary>

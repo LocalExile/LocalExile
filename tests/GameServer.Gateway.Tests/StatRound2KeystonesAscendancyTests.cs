@@ -281,6 +281,13 @@ public sealed class StatRound2KeystonesAscendancyTests
             Assert.False(needsIdle);
             Assert.Equal(0, allocAfter - allocBefore);
             Console.WriteLine($"[party-tick-alloc] legacy PlayersExcept={legacyScanBytes} B/tick, NeedsKeystoneTick={allocAfter - allocBefore} B/tick");
+            Assert.True(Game.CurrentGameWork);
+            var tick = Assert.Single(GameEvents.AreaTick.For(partyA).Select(select => select(partyA)),
+                run => run == Game.TickKeystoneMechanics)!;
+            Assert.True(tick(partyA, 0.03).IsCompletedSuccessfully);
+            long beforeIdleTicks = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; i++) _ = tick(partyA, 0.03);
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - beforeIdleTicks);
 
             // Deidbellow is a current equipment source for the warcry stat. An idle wearer costs peers no allocations.
             using var waive = TestRequirements.Waive(partyB);
