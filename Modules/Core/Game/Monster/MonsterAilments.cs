@@ -350,6 +350,11 @@ public static partial class Game
             foreach (var target in BlockAilmentTargets(player, now, Slayer.NearbyRadius))
                 InflictedLocked(player, target, target.Ailments.WithoutDamage(Kind.Chill, 2, now, playerStats,
                     name => target.Effects[name], area));
+        if (playerStats(Stat.ScorchEnemiesInCloseRangeOnBlock) != 0)
+            foreach (var target in BlockAilmentTargets(player, now, TargetAccuracy.CloseRangeCells))
+                if (AlternateAilmentWithoutHit(target.RuleAilments, AlternateKind.Scorch, now, playerStats,
+                    name => target.Effects[name]) is not null)
+                    GainHeraldHivePressureLocked(player);
         AlternateAilmentsOnBlockLocked(player, m, playerStats, now);
         if (RandomRolls.Chance(playerStats(Stat.ChillAttackersFor4SecondsOnBlockPctChance), 100, random))
             InflictedLocked(player, m, m.Ailments.WithoutDamage(Kind.Chill, 4, now, playerStats, Target, area));
