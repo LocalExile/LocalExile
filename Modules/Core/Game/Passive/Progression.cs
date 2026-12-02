@@ -1603,7 +1603,8 @@ public static partial class Game
             && AugyreCriticalWindowActive(player);
         var sources = new Dictionary<uint, int>(snapshot.Stats);
         if (Stat.BaseMovementVelocityPlusPct is var cryMovement)
-            sources[cryMovement] = ActorScale.Saturate((long)sources.GetValueOrDefault(cryMovement) + IntimidatingCryMovement(player));
+            sources[cryMovement] = ActorScale.Saturate((long)sources.GetValueOrDefault(cryMovement)
+                + ScaleReceivedBuff(IntimidatingCryMovement(player), snapshot.Stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct)));
         AvianReconcileLocked(player, AreaTime(player), snapshot.Stats);
         CrabReconcileLocked(player, AreaTime(player), snapshot.Stats);
         foreach (var (key, value) in AvianRawStatsLocked(player, snapshot.Stats, includeReceived: true).Concat(CrabRawStatsLocked(player, snapshot.Stats)))

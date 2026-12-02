@@ -214,7 +214,8 @@ public static partial class Game
         });
         Step(PlayerStatStep.CryMovement, (player, stats, _) =>
         {
-            if (Stat.BaseMovementVelocityPlusPct is var cryMovement) AddTo(stats, cryMovement, IntimidatingCryMovement(player));
+            if (Stat.BaseMovementVelocityPlusPct is var cryMovement)
+                AddTo(stats, cryMovement, ScaleReceivedBuff(IntimidatingCryMovement(player), GetIn(stats, Stat.BuffEffectOnSelfPlusPct)));
         });
         Step(PlayerStatStep.Golems, (player, stats, _) => AddGolemStats(player, stats));
         Step(PlayerStatStep.Offerings, (player, stats, _) => AddSelfOfferingStats(player, stats));
