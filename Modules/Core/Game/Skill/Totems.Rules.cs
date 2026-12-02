@@ -1011,7 +1011,7 @@ public static partial class Game
             aim = nearest.Walk.Position(now);
         }
         else if (!targets.Any()) return;
-        if (TotemCastSeconds(player, totem.SkillId) is not double seconds) return;
+        if (TotemCastSeconds(player, totem, now) is not double seconds) return;
         var session = ProjectilesFor(player);
         ushort sequence = ++totem.Sequence;
         strike.NextCast = now + seconds;
@@ -1069,7 +1069,7 @@ public static partial class Game
             bytes.Presentation(totem.Id, InstanceProtocol.ActionStarted(totem.Id, totem.At.X, totem.At.Y, at.X, at.Y,
                 totem.GrantedId, ++totem.Sequence, 0x0408));
         if (!corpse.CreatedAsCorpse) bytes.Remove(corpseId);
-        devour.NextUse = now + (TotemCastSeconds(player, totem.SkillId) ?? 1);
+        devour.NextUse = now + (TotemCastSeconds(player, totem, now) ?? 1);
         Console.WriteLine($"[gateway] totem 0x{totem.Id:x} devours corpse 0x{corpseId:x} at ({at.X}, {at.Y}): "
             + $"leech {(life ? devour.Life : 0)} life, {(mana ? devour.Mana : 0)} mana");
     }

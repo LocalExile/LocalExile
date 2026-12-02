@@ -9,6 +9,9 @@ public sealed class SupportGemState
     public int ArcaneSurgeCastSpeedPct;
     public int ArcaneSurgeManaRegenPct;
 
+    /// <summary>Each timed Arcane Surge strength and its own expiration on the area clock.</summary>
+    public readonly Dictionary<(int CastSpeed, int ManaRegen), double> ArcaneSurgeInstances = [];
+
     /// <summary>The deadline the client's Arcane Surge buff was last shown with.</summary>
     public double ArcaneSurgeShownUntil;
 
@@ -40,7 +43,13 @@ public sealed class SupportGemState
     public int PresentedInspirationCharges;
     public bool ArcaneSurgeRefresh, PresentedArcaneSurgeFromFlask, InspirationRefresh, PendingStats;
 
-    public bool ArcaneSurgeActiveAt(double now) => ArcaneSurgeUntil > now;
+    public bool ArcaneSurgeActiveAt(double now)
+    {
+        if (ArcaneSurgeUntil > now) return true;
+        foreach (double until in ArcaneSurgeInstances.Values)
+            if (until > now) return true;
+        return false;
+    }
 
     /// <summary>The strongest running Cruelty instance and when it ends; (0, 0) when none is running.</summary>
     public (int Pct, double Until) CrueltyActiveAt(double now)

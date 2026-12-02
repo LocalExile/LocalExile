@@ -254,10 +254,11 @@ public static partial class Game
         }
         AddMapMinionActionStats(MapModsOf(player), values);
         if (LivingZombieCorpse(golem, playerStats)) values[Stat.IsUsableAsCorpseWhenAlive] = 1;
-        if (SpectreSurges.TryGetValue(golem, out var surge) && now < surge.Until)
+        var surge = AllyArcaneSurgeAt(player, golem.Monster, golem.Id, now);
+        if (now < surge.Until)
         {
-            values[Stat.CastSpeedPlusPct] = values.GetValueOrDefault(Stat.CastSpeedPlusPct) + ArcaneSurgeCastSpeedPct;
-            values[Stat.ManaRegenerationRatePlusPct] = values.GetValueOrDefault(Stat.ManaRegenerationRatePlusPct) + ArcaneSurgeManaRegenPct;
+            values[Stat.CastSpeedPlusPct] = values.GetValueOrDefault(Stat.CastSpeedPlusPct) + surge.CastSpeed;
+            values[Stat.ManaRegenerationRatePlusPct] = values.GetValueOrDefault(Stat.ManaRegenerationRatePlusPct) + surge.ManaRegen;
             values[Stat.HasArcaneSurge] = 1;
         }
         var flaskSources = MinionUtilityFlaskSources(player, golem, now);
@@ -913,7 +914,9 @@ public static partial class Game
         EndMinionUtilityFlasksLocked(player, golem, now);
         ReconcileLinkedMinionModifiersLocked(player, golem, now);
         foreach (var flaskSource in MinionUtilityFlaskSources(player, golem, now)) hash.Add(flaskSource);
-        hash.Add(SpectreArcaneSurgeActiveLocked(player, golem, now));
+        var surge = AllyArcaneSurgeAt(player, golem.Monster, golem.Id, now);
+        hash.Add(surge.CastSpeed);
+        hash.Add(surge.ManaRegen);
         hash.Add(MinionLinkOffenceAt(player, golem, playerStats, now));
         hash.Add(MapModsOf(player));
         hash.Add(SkeletonShieldChaos(player, golem, playerStats));

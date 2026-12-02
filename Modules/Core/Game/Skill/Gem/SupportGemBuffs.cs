@@ -20,26 +20,61 @@ public static partial class Game
     // otherwise send a remove and an add for each).
     const double ArcaneSurgeRepresentSeconds = .25;
 
-    /// <summary>Gain or refresh the one Arcane Surge buff (in the area's frame). Its values are captured at the gain,
-    /// at least those already running.</summary>
+    /// <summary>Gain a timed Arcane Surge. Each strength keeps the deadline of its own gain.</summary>
     public static void GainArcaneSurgeLocked(Player player, double now, int durationMs, int castSpeedPct, int manaRegenPct)
     {
+        if (durationMs <= 0) return;
         var state = player.SupportGems;
-        bool running = state.ArcaneSurgeActiveAt(now);
-        double until = now + durationMs / 1000.0;
-        bool stronger = !running || castSpeedPct > state.ArcaneSurgeCastSpeedPct || manaRegenPct > state.ArcaneSurgeManaRegenPct;
-        if (!stronger && until <= state.ArcaneSurgeUntil) return;
-        if (stronger) state.PendingStats = true;
-        state.ArcaneSurgeCastSpeedPct = running ? Math.Max(state.ArcaneSurgeCastSpeedPct, castSpeedPct) : castSpeedPct;
-        state.ArcaneSurgeManaRegenPct = running ? Math.Max(state.ArcaneSurgeManaRegenPct, manaRegenPct) : manaRegenPct;
-        state.ArcaneSurgeUntil = running ? Math.Max(state.ArcaneSurgeUntil, until) : until;
+        if (state.ArcaneSurgeInstances.Count == 0 && state.ArcaneSurgeUntil > now)
+            state.ArcaneSurgeInstances[(state.ArcaneSurgeCastSpeedPct, state.ArcaneSurgeManaRegenPct)] = state.ArcaneSurgeUntil;
+        RememberArcaneSurge(state.ArcaneSurgeInstances, now, now + durationMs / 1000.0, castSpeedPct, manaRegenPct);
+        double priorUntil = state.ArcaneSurgeUntil;
+        if (!ResolveArcaneSurge(player, now) && state.ArcaneSurgeUntil == priorUntil) return;
         GrantSpectreArcaneSurgeLocked(player, now);
         PresentStats(player);
-        if (stronger || state.ArcaneSurgeUntil - state.ArcaneSurgeShownUntil >= ArcaneSurgeRepresentSeconds)
+    }
+
+    static void RememberArcaneSurge(Dictionary<(int CastSpeed, int ManaRegen), double> instances, double now,
+        double until, int castSpeed, int manaRegen)
+    {
+        foreach (var (strength, ends) in instances)
+            if (ends <= now) instances.Remove(strength);
+        var key = (castSpeed, manaRegen);
+        instances[key] = Math.Max(until, instances.GetValueOrDefault(key, double.NegativeInfinity));
+    }
+
+    static (int CastSpeed, int ManaRegen, double Until) StrongestArcaneSurge(
+        Dictionary<(int CastSpeed, int ManaRegen), double> instances, double now)
+    {
+        (int CastSpeed, int ManaRegen, double Until) best = (0, 0, double.NegativeInfinity);
+        foreach (var ((cast, mana), until) in instances)
+            if (until > now && (best.Until <= now || cast > best.CastSpeed || cast == best.CastSpeed && mana > best.ManaRegen))
+                best = (cast, mana, until);
+        return best;
+    }
+
+    static bool ResolveArcaneSurge(Player player, double now)
+    {
+        var state = player.SupportGems;
+        if (state.ArcaneSurgeInstances.Count == 0) return false;
+        var (cast, mana, until) = StrongestArcaneSurge(state.ArcaneSurgeInstances, now);
+        if (until <= now)
+        {
+            state.ArcaneSurgeInstances.Clear();
+            until = 0;
+        }
+        bool changed = cast != state.ArcaneSurgeCastSpeedPct || mana != state.ArcaneSurgeManaRegenPct
+            || until > now && state.ArcaneSurgeUntil <= now;
+        state.ArcaneSurgeCastSpeedPct = cast;
+        state.ArcaneSurgeManaRegenPct = mana;
+        state.ArcaneSurgeUntil = until;
+        if (changed) state.PendingStats = true;
+        if (until > now && (changed || until - state.ArcaneSurgeShownUntil >= ArcaneSurgeRepresentSeconds))
         {
             state.ArcaneSurgeRefresh = true;
-            state.ArcaneSurgeShownUntil = state.ArcaneSurgeUntil;
+            state.ArcaneSurgeShownUntil = until;
         }
+        return changed;
     }
 
     /// <summary>Arcane Blessing, "Gain Arcane Surge when you or your Totems Hit an Enemy with a Spell": a spell hit that
@@ -149,6 +184,7 @@ public static partial class Game
         AddMomentumStats(player, stats);
         AddTraumaStats(player, stats);
         double now = AreaTime(player);
+        ResolveArcaneSurge(player, now);
         bool timed = player.SupportGems.ArcaneSurgeActiveAt(now);
         bool fromFlask = stats.GetValueOrDefault(Stat.ArcaneSurgeDuringManaFlaskEffect) != 0 && player.FlaskEffects.AnyMana;
         if (!timed && !fromFlask) return stats;
@@ -236,6 +272,7 @@ public static partial class Game
     {
         var state = player.SupportGems;
         double now = AreaTime(player);
+        ResolveArcaneSurge(player, now);
         var packets = new List<byte[]>();
         foreach (double ends in state.CrueltyInstances.Values.Append(state.ArcaneSurgeUntil)
             .Append(state.InspirationCharges > 0 ? state.InspirationUntil : 0))

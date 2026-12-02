@@ -1952,7 +1952,6 @@ public static partial class Game
                             SkitterTriggered = true,
                             DetonateAt = double.PositiveInfinity,
                             Landed = false,
-                            MineArmEffectApplied = false,
                         };
                         player.Placed.All[placed.Id] = rearming;
                         KeepEnemyMineAura(player, rearming);
