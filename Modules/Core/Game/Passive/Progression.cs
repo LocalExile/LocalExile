@@ -1741,6 +1741,14 @@ public static partial class Game
         var converted = ConvertEquipmentEnergyShield(player, EquipmentStat, gear.EnergyShield);
         int bodyEvasionStep = EquipmentInput(Stat.MaximumEnergyShieldPlusPerXBodyArmourEvasionRating);
         long bodyArmourEnergyShield = bodyEvasionStep > 0 ? (long)(body.Evasion / bodyEvasionStep) : 0;
+
+        if (bodyEvasionStep > 0 && EquipmentInput(Stat.WardInsteadOfPctBodyArmourAndEvasion) > 0)
+        {
+            decimal bodyItemEvasion = EquippedArmourDefences(player)
+                .FirstOrDefault(d => d.Row == PlayerInventories.BodyArmour).Defence.Evasion;
+            bodyArmourEnergyShield = (long)(bodyItemEvasion / bodyEvasionStep);
+        }
+
         bonus = bonus with
         {
             Armour = bonus.Armour + gear.Armour + extraShieldArmour,
