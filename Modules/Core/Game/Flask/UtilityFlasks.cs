@@ -74,6 +74,8 @@ public static partial class Game
             QueueMapFlaskMeteor(player, now);
             TriggerTauntingContraptionOnFlaskUseLocked(player, now);
             ApplyPaidLionFlaskLocked(player, local, character, now);
+            if (local.GetValueOrDefault(Stat.LocalFlaskInflictFireColdLightningExposureOnNearbyEnemiesOnUse) != 0)
+                ExposeNearbyFlaskEnemiesLocked(player, now, Get);
             TryRestoreBrokenWard(player, now, Get(Stat.WardPctChanceToRestoreOnFlaskUse), AreaRng(player));
             if (Get(Stat.CannotBeAffectedByFlasks) == 0) ProtectFlaskMovementDebuffsLocked(player, local, now);
             RemoveFlaskMovementDebuffsLocked(player, Get(Stat.RemoveMaimAndHinderOnFlaskUse));
@@ -169,6 +171,19 @@ public static partial class Game
                 KnockbackOnHitLocked(player, enemy, character, null, now, random, origin: from, guaranteed: true, nativeHit: false);
             if (!enemy.Asleep && !enemy.StageRunning && !enemy.Scripted)
                 TryFleeFromHitLocked(player, enemy, from, chance, now);
+        }
+    }
+
+    static void ExposeNearbyFlaskEnemiesLocked(Player player, double now, Func<uint, int> get)
+    {
+        var at = player.Walk.Position(now);
+        var magnitudes = ExposureTypes.Select(type => InflictedExposure(get, type, DefaultExposure)).ToArray();
+        foreach (var enemy in NearbyFlaskEnemies(player, at, Slayer.NearbyRadius, now))
+        {
+            if (enemy.Effects[Stat.ImmuneToExposure] != 0) continue;
+            for (int i = 0; i < magnitudes.Length; i++)
+                if (magnitudes[i] < 0)
+                    Expose(enemy, i, magnitudes[i], now);
         }
     }
 
