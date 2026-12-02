@@ -831,6 +831,7 @@ public static partial class Game
                 ownRolled = HitRollModifiers.RestrictCriticalDamage(ownRolled, critical, playerStats, ownPenetration);
                 if (exertedMore != 1) ownRolled = ownRolled.Scale(exertedMore);
                 long weaponMultiplier = (long)AttackCriticalMultiplier(player, playerStats)
+                    + (weapon.OffHand ? OffHandAbyssCriticalMultiplier(playerStats) : 0)
                     + ClawDaggerCriticalBonus(weapon, playerStats, ownPenetration) + criticalRoll.AmbushCritMultiplier;
                 double at = ProjectileWorldTime(player);
                 int sourceCriticalMultiplier = StunnedTargetCriticalMultiplier(m, CriticalMultiplierWithWeapon(
@@ -948,7 +949,7 @@ public static partial class Game
                     blind: BlindHitInput.Capture(playerStats, weaponLocal: weapon.LocalSources), attackGains: AttackAilmentGains.Capture(playerStats, attack: true),
                     projectileDamage: false, projectileFreezeChance: 0, meleeAttack: weapon.Melee,
                     weaponWitherChance: weapon.LocalSources?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
-                    meleeStrike: weapon.Melee);
+                    meleeStrike: weapon.Melee, maceOrSceptreContact: MaceOrSceptreContact(weapon.ItemClass, weapon.LocalSources));
                 if (critical) TryDeathmarkedLocked(player, m, at, playerStats);
                 nativeKnockback = TakeNativeKnockbackLocked(m);
                 if (life > 0 && prehit.Ignite.CanIgnite(ownRolled)
@@ -5088,7 +5089,7 @@ public static partial class Game
         int sweepMultiplier = 0;
         AttackAccuracyProfile accuracy = default;
         LeechSources? leech = null;
-        bool weaponAttack = false;
+        bool weaponAttack = false, maceOrSceptreContact = false;
         Item? weaponContactSource = null, secondWeaponContactSource = null;
         WeaponHitTrigger[]? weaponTriggers = null;
         BowKillTrigger? bowKillTrigger = null;
@@ -5279,6 +5280,9 @@ public static partial class Game
                             ? SupportedHitInputsFor(player, skillId, weapon: bothOff, charges: discharge?.Charges,
                                 capturedGem: admittedGem, area: hitArea, paidLifeCost: paidLifeCost)
                             : null;
+                        maceOrSceptreContact = attackContact && !capturedInputs.Secondary
+                            && (MaceOrSceptreContact(sourceWeapon.ItemClass, local)
+                                || offInputs is { Secondary: false } && MaceOrSceptreContact(bothOff?.ItemClass, bothOff?.LocalSources));
                         if (ownerContact && attackContact && !capturedInputs.Secondary
                             && (weaponAttack || sourceWeapon.Melee && SkillsFor(player).IsMelee(gem.Effect)))
                         {
@@ -5964,7 +5968,7 @@ public static partial class Game
                             projectileDamage: false, projectileFreezeChance: 0, glacialFreezeMore: glacialFreezeMore,
                             weaponWitherChance: weaponWitherChance, extraShockChance: extraShockChance, cascadeBurst: cascadeBurst,
                             decay: decayMore == 1 ? default : new(DecayActor.Player, More: decayMore),
-                            meleeStrike: !spell && SkillsFor(player).IsStrike(gem.Effect));
+                            meleeStrike: !spell && SkillsFor(player).IsStrike(gem.Effect), maceOrSceptreContact: maceOrSceptreContact);
                         if (ownerContact && critical && hitPlan.Kind == SkillHitKind.Attack)
                             TryDeathmarkedLocked(player, m, at, playerStats);
                         if (removeChillOnHit)

@@ -219,10 +219,10 @@ public static partial class Game
         int weaponBase = off is not null ? HandWeaponCritical(player, hand, playerStats) : weapon.Critical;
         int basis = ActorScale.Saturate((long)AttackBaseCriticalStrike.OfMainHand(!weapon.Unarmed, weaponBase, RawCritical) + extraBaseCrit);
         int meleeMore = SecondSightCriticalMore(player, playerStats, off?.Melee ?? (weapon.Unarmed || weapon.Melee));
-        long clawIncrease = weapon.Unarmed && off is null
-            ? AttackBaseCriticalStrike.UnarmedClawIncrease(name => RawCritical(name)) : 0;
+        long handIncrease = off is not null ? 0 : weapon.Unarmed
+            ? AttackBaseCriticalStrike.UnarmedClawIncrease(name => RawCritical(name)) : MainHandAbyssCriticalIncrease(RawCritical);
         return DisplayedCriticalChance(player, AttackBaseCriticalStrike.ChanceOfBase(basis,
-            player.Pools.CriticalStrikeChancePct + extraIncreasedCrit + clawIncrease, RawCritical, meleeMore: meleeMore), RawCritical);
+            player.Pools.CriticalStrikeChancePct + extraIncreasedCrit + handIncrease, RawCritical, meleeMore: meleeMore), RawCritical);
     }
 
     /// <summary>Increased attack speed exclusive to the off hand, before inherent dual-wield multipliers.</summary>

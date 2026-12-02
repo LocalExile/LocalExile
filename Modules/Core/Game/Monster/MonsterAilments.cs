@@ -557,7 +557,7 @@ public static partial class Game
         SkillPoisonStats poisonSkill = default,
         int weaponWitherChance = 0, int extraShockChance = 0, CascadeBurst cascadeBurst = CascadeBurst.None,
         bool meleeAttack = false, bool closeRangeBowKnockback = false, bool playerAilmentOwned = true, DecayContact decay = default,
-        bool meleeStrike = false)
+        bool meleeStrike = false, bool maceOrSceptreContact = false)
     {
         bool owned = ownHit ?? playerHit;
         if (critical && owned && m is { Hostile: true, Life: 0, Dead: true })
@@ -733,9 +733,12 @@ public static partial class Game
             ? (long)Player(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes)
                 + Skill(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes) : 0;
         var galvanic = playerHit ? player.ProjectileRuntime?.GalvanicShockBonus() ?? default : default;
+        bool allMaceDamageCanChill = !spell && maceOrSceptreContact
+            && (Player(Stat.AllDamageFromMaceAndSceptreAlsoChills) != 0 || Skill(Stat.AllDamageFromMaceAndSceptreAlsoChills) != 0);
         int Attacker(uint name)
         {
             int value = Player(name) + PanelStats.Of(name, Skill);
+            if (name == Stat.AllDamageCanChill && allMaceDamageCanChill) return 1;
             if (name == Stat.ChillMinimumSlowPct)
                 value = Math.Max(value, Player(Stat.ChillMinimumSlowPctFromMastery) + Skill(Stat.ChillMinimumSlowPctFromMastery));
             long effect = name switch
@@ -897,7 +900,8 @@ public static partial class Game
         if ((ownHit ?? playerHit) && m.Hostile && !m.Invulnerable
             && RandomRolls.Chance(ActorScale.Saturate(chanceToTaunt), 100, random))
             ApplyPlayerTauntLocked(player, m, now, TauntSeconds(Attacker));
-        HitDebuffsOnHitLocked(m, name => Player(name) + Skill(name), spell, critical, now, random);
+        HitDebuffsOnHitLocked(m, name => Player(name) + Skill(name), spell, critical, now, random,
+            targetWasFullLife: false, maceOrSceptreContact: maceOrSceptreContact);
         if (owned && m is { Hostile: true, Invulnerable: false, Dead: false, Life: > 0 }
             && ActorScale.Add(Stat.CoverInAshOnHitPctWhileYouAreBurning, Player(Stat.CoverInAshOnHitPctWhileYouAreBurning),
                 Skill(Stat.CoverInAshOnHitPctWhileYouAreBurning)) is > 0 and var ashChance

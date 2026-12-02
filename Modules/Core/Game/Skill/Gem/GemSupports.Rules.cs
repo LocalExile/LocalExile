@@ -1682,8 +1682,13 @@ public static partial class Game
                 basis = ActorScale.Saturate((long)basis + extraBaseCrit);
             long increased = player.Pools.CriticalStrikeChancePct + extraIncrease
                 + AttackBaseCriticalStrike.IncreasedSum(weapon, name => Own(name));
-            if (weapon.Unarmed && !projectileContact && skills.IsMelee(gem.Effect) && !skills.RequiresShield(gem.Effect))
-                increased += AttackBaseCriticalStrike.UnarmedClawIncrease(name => (long)Player(name) + Own(name));
+            if (!skills.RequiresShield(gem.Effect))
+            {
+                if (weapon.Unarmed && !projectileContact && skills.IsMelee(gem.Effect))
+                    increased += AttackBaseCriticalStrike.UnarmedClawIncrease(name => (long)Player(name) + Own(name));
+                if (!weapon.Unarmed && weaponCritical is null)
+                    increased += MainHandAbyssCriticalIncrease(Player);
+            }
             if (skills.IsProjectile(gem.Effect))
                 increased += (long)Player(Stat.ProjectileAttackSkillCriticalStrikeChancePlusPct)
                     + Own(Stat.ProjectileAttackSkillCriticalStrikeChancePlusPct);
@@ -1841,6 +1846,8 @@ public static partial class Game
             && Sum(Stat.OffHandCriticalStrikeMultiplierPlusPer10EsOnShield) is long per10Shield and not 0
             && ActiveShieldDefences(player) is { EnergyShield: > 0 } shield)
             extra += shield.EnergyShield / 10 * per10Shield;
+        if (attack && !skills.RequiresShield(gem.Effect) && hitWeapon is { OffHand: true })
+            extra += OffHandAbyssCriticalMultiplier(playerStats);
         if (attack && Sum(Stat.CriticalStrikeMultiplierPlusPctWithClawsDaggers) != 0)
             extra += ClawDaggerCriticalBonus(hitWeapon ?? WeaponFor(player), playerStats, gem.Stats);
         return CriticalHitMultiplier((long)(attack ? AttackCriticalMultiplier(player, playerStats, gem.Effect, gem.Stats)

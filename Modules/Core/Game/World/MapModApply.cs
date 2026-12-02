@@ -221,11 +221,15 @@ public static partial class Game
         var drops = DropsFor(player);
         var league = LeagueFor(player);
         var ctx = context ?? DropContext.MapCurrency(rarity, areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
-        if (rarity == MonsterRarity.Magic && mods.PacksDropCards > 0 && drops.Card(rng, monsterLevel, weights, ctx) is { } packCard)
+        var area = MapRunOf(player)?.Area;
+        ItemDrops.Drop? RollCard() => area?.SecondaryDivinationCardArea is { } second
+            ? drops.Card(rng, monsterLevel, area.DivinationCardArea ?? area.Id, area.Tier, weights, ctx, second)
+            : drops.Card(rng, monsterLevel, weights, ctx);
+        if (rarity == MonsterRarity.Magic && mods.PacksDropCards > 0 && RollCard() is { } packCard)
             yield return packCard;
         double card = MapDropFactor(mods, Stat.MapDivinationCardDropChancePlusPct, Stat.MapDivinationCardDropChancePlusPctFinalFromQuality,
             Stat.MapDivinationCardDropChancePlusPctFinalFromFaridunWish);
-        if (card > 1 && MapDropExtra("drop_card_chance_pct", card - 1, rng) && drops.Card(rng, monsterLevel, weights, ctx) is { } extraCard)
+        if (card > 1 && MapDropExtra("drop_card_chance_pct", card - 1, rng) && RollCard() is { } extraCard)
             yield return extraCard;
         double scarab = MapDropFactor(mods, Stat.MapScarabDropChancePlusPctFinalFromUberMod,
             Stat.MapUnscaledScarabDropChancePlusPctFinalFromUberMod, Stat.MapScarabDropChancePlusPctFinalFromFaridunWish);
