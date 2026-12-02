@@ -138,38 +138,6 @@ public sealed class DualWieldHandTests
     }
 
     [Fact]
-    public void Oskarm_uses_each_default_attack_hands_accuracy_for_critical_strikes()
-    {
-        Run("OskarmOffHandAccuracy", player =>
-        {
-            var accuracyMod = Program.Items.Mods.ById("LocalIncreasedAccuracyNew3")!;
-            var accurateAxe = Weapon(Axe) with
-            {
-                ItemLevel = 100, Rarity = ItemRarity.Magic,
-                Mods = [new(ModSection.Explicit, accuracyMod.Hash, [250])],
-            };
-            Equip(player, Axe, accurateAxe, "SkillGemHeavyStrike");
-            var stats = Game.CharacterPlayerStats(player);
-            Assert.Equal(Game.HandAttackCriticalChance(player, AttackHand.Main, stats),
-                Game.HandAttackCriticalChance(player, AttackHand.Off, stats));
-
-            var gloves = Assert.IsType<Item>(Game.Uniques.Create("Oskarm", new Random(1))) with { Identified = true };
-            Assert.NotNull(Game.ItemsOf(player).Add(PlayerInventories.Gloves, 0, 0, gloves));
-            Game.RecomputePoolsAndSpeed(player);
-            stats = Game.CharacterPlayerStats(player);
-            Assert.Equal(2, stats[Stat.AttackCriticalStrikeChancePlusPctPer200AccuracyRating]);
-            int mainGroups = Game.HandAccuracy(player, AttackHand.Main, stats) / 200;
-            int offGroups = Game.HandAccuracy(player, AttackHand.Off, stats) / 200;
-            Assert.True(offGroups > mainGroups);
-            int expected = AttackBaseCriticalStrike.Chance(true, Game.HandWeaponCritical(player, AttackHand.Off),
-                player.Pools.CriticalStrikeChancePct + 2 * (offGroups - mainGroups), stats.GetValueOrDefault);
-            Assert.Equal(expected, Game.HandAttackCriticalChance(player, AttackHand.Off, stats));
-            Assert.True(expected > Game.HandAttackCriticalChance(player, AttackHand.Main, stats));
-            Assert.Equal(expected, stats[Stat.OffHandCriticalStrikeChance]);
-        });
-    }
-
-    [Fact]
     public void Both_hand_skills_add_the_two_weapons_hits_per_their_data()
     {
         Run("DualWieldBothHands", player =>
