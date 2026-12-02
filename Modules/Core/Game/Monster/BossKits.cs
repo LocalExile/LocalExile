@@ -600,7 +600,7 @@ public static class BossKits
         var kind = ActionClasses.OfEffect(effect);
         string? effectId = catalog.EffectId(effect);
         var groundSpec = ActionGround(effectId, kind);
-        if (catalog.HasType(effect, "Trapped") && !setOff)
+        if ((nativeTrap || catalog.HasType(effect, "Trapped")) && !setOff)
         {
             // A trap is thrown at the aim; what it plays when set off is the skill as any other use of it plays.
             if (Shaped(player, variety, level, effect, attack, setOff: true, body) is not { } payload || !Acts(payload)) return null;
@@ -697,6 +697,10 @@ public static class BossKits
         bool fromUser = catalog.HasType(effect, "ProjectilesFromUser") && !melee;
         bool area = groundSpec?.At == ActionClasses.GroundAt.Landing
             || !melee && (catalog.HasType(effect, "Area") || catalog.HasType(effect, "AreaSpell") || catalog.HasType(effect, "Rain"));
+        // Exile Desecrate carries the trap flag on the granted effect, but its ground is still the landing effect
+        // of Desecrate. Here the landing point is the trap's position at detonation.
+        var groundAt = setOff && !(nativeTrap && groundSpec?.At == ActionClasses.GroundAt.Landing)
+            ? ActionClasses.GroundAt.Trap : ActionClasses.GroundAt.Landing;
         // An area of its own (a radius, or its class's ground where it lands) is the skill's hit; one without flies its
         // projectile when its art names one (Molten Shell's).
         double? radius = area ? AreaRadius(catalog, effect, level) : null;
@@ -717,7 +721,7 @@ public static class BossKits
         }
         if (area)
         {
-            var ground = SkillGround(kind, groundSpec, setOff ? ActionClasses.GroundAt.Trap : ActionClasses.GroundAt.Landing, Get, names, radius, spell);
+            var ground = SkillGround(kind, groundSpec, groundAt, Get, names, skillRadius, spell);
             // CastGroundEffect has no client ground visuals of its own (0x141298280 installs the base action vtable)
             // and relies on a server-spawned ground effect; without a ground spec it would fire invisible ranged hits.
             if (ground is null && SkillCatalog.ActionTypeId(effect) == "CastGroundEffect") return null;

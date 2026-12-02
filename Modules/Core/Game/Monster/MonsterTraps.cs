@@ -2,9 +2,10 @@ using System.Net.Sockets;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
+using GameServer.Core.World;
 
 /// <summary>
-/// A monster's traps, for any monster whose skill is a trap (ActiveSkillTypes Trapped): the same object, throw, landing,
+/// A monster's traps, admitted by the skill type or its native trap flag: the same object, throw, landing,
 /// arming and lifetime as the player's (PlacedSkills: PlacedObjectPath, PlacedFlightSeconds, PlacedDurationSeconds,
 /// TrapTriggerRadius), on the monsters' team. Set off by the player or a minion of theirs within
 /// its trigger radius, it plays its skill from where it lies (MonsterAttack.Trap), with its owner's stats, whatever its
@@ -16,6 +17,9 @@ public static partial class Game
 {
     /// <summary>Metadata/Monsters/Monster.ot: base_number_of_traps_allowed 3, every monster's.</summary>
     public const int MonsterTrapsAllowed = 3;
+    const int ExileDesecrateTrap = 3286;
+    const int FleshrendDesecrate = 3275;
+    static readonly RuleTable<SpawnedMonster, Queue<uint>> DesecratedMonsterCorpses = new();
 
     // The trap's skill: its own stats with the trap flags cleared, as the player's proxy is (PlaceSkill), so the object
     // plays the skill rather than another throw.
@@ -43,8 +47,10 @@ public static partial class Game
         int limit = Math.Max(1, MonsterTrapsAllowed + Get(Stat.NumberOfAdditionalTrapsAllowed));
         double flight = PlacedFlightSeconds(false, Get);
         string path = PlacedObjectPath(false, Get);
+        int powerChance = Get(Stat.GainPowerChargeWhenThrowingTrapPct);
         if (MonsterTrapSkill(player, id, a, effect, m.Level, stats) is not { } skill) return;
         var selected = circle > 0 && count > 1 ? new HashSet<(int X, int Y)>() : null;
+        bool awardedThrow = false;
         for (int i = 0; i < count; i++)
         {
             uint born = 0;
@@ -78,6 +84,12 @@ public static partial class Game
                 landsAt = now + flight;
                 player.MonsterPlaced.Traps[trap] = new(trap, id, m, payload, spot, landsAt, landsAt,
                     landsAt + PlacedDurationSeconds(false, Get), TrapTriggerRadius(Get)) { Landed = false };
+                if (!awardedThrow)
+                {
+                    awardedThrow = true;
+                    if (powerChance > 0 && RandomRolls.Chance(powerChance, 100, AreaRng(player)))
+                        GrantMonsterChargeLocked(player.Area, id, m, ChargeType.Power, now);
+                }
                 bytes.Create(trap, InstanceEntities.CreateObject(trap, InstanceEntities.ObjectTypeHash(path),
                     new TrapMineObject(from.X, from.Y, false, [skill], PlacedObjectStats(false, flight), Team: 1).Blob()));
                 bytes.Presentation(trap, InstanceProtocol.EnterWakeZone(trap));
@@ -198,5 +210,44 @@ public static partial class Game
                 return outcome?.HitPacket;
             });
         if (outcome is not null) await PresentMonsterHit(player, trap.Owner, outcome);
+    }
+
+    static async Task DesecrateMonsterCorpses(Player player, SpawnedMonster owner, int effect, (int X, int Y) centre,
+        Func<bool> ownerPresent)
+    {
+        var instance = player.Instance;
+        bool Current() => CurrentGameWork && !player.Closed && !player.LeavingArea
+            && ReferenceEquals(player.Instance, instance) && ownerPresent();
+        if (!Current()) return;
+        var stats = GolemData.Skill(SkillsFor(player), effect, owner.Level).Stats;
+        int count = stats.GetValueOrDefault(Stat.DesecrateNumberOfCorpsesToCreate);
+        int maximum = Math.Max(count, stats.GetValueOrDefault(Stat.DesecrateMaximumNumberOfCorpses));
+        int areaLevel = Packs.For(player.Layout.Id)?.AreaLevel ?? owner.Level;
+        byte level = (byte)Math.Clamp(Math.Min(stats.GetValueOrDefault(Stat.DesecrateCorpseLevel), areaLevel), 1, 100);
+        var pool = player.Area.Monsters.Values.Where(m => m.Hostile && m.Rarity != MonsterRarity.Unique
+                && m.Variety is { Supported: true } v && v.LifeData.IsUsableAsCorpse(0) && !ItemisedCorpses.Bodies.Contains(v.Row))
+            .Select(m => m.Variety!).DistinctBy(v => v.Row).ToArray();
+        if (pool.Length == 0 && Monsters.Find("Metadata/Monsters/Zombies/Zombie") is { Supported: true } fallback)
+            pool = [fallback];
+        if (pool.Length == 0) return;
+        var corpses = DesecratedMonsterCorpses.GetOrCreateValue(owner);
+        using (ProjectileMutation(player))
+        {
+            if (!Current()) return;
+            // Consumed bodies no longer count against this caster's cap.
+            for (int remaining = corpses.Count; remaining > 0; remaining--)
+            {
+                uint id = corpses.Dequeue();
+                if (player.Area.Monsters.GetValueOrDefault(id) is { CorpseConsumed: false })
+                    corpses.Enqueue(id);
+            }
+        }
+        for (int i = 0; i < count && Current(); i++)
+        {
+            double angle = Math.Tau * i / count;
+            var at = (centre.X + (int)(Math.Cos(angle) * 6), centre.Y + (int)(Math.Sin(angle) * 6));
+            if (!player.Layout.WalkableFor(at.Item1, at.Item2, 0)) at = centre;
+            await SpawnSkillCorpse(player, pool[AreaRng(player).Next(pool.Length)], level, at, corpses, maximum, Current);
+        }
     }
 }
