@@ -27,6 +27,9 @@ public static partial class Game
             ApplyItemCurseLocked(player, target, "Enfeeble", 1, now, hitStats);
         foreach (var (stat, effect) in ItemCurseOnHitStats)
             ApplyItemCurseLocked(player, target, effect, hitStats.GetValueOrDefault(stat), now, hitStats);
+        if (hitStats.GetValueOrDefault(Stat.CurseOnHitPctFlammability) is > 0 and var flammabilityChance
+            && RandomRolls.Chance(flammabilityChance, 100, random ?? AreaRng(player)))
+            ApplyItemCurseLocked(player, target, "Flammability", 1, now, hitStats);
         if (mayTriggerMark && !ItemEffectRules.Enabled)
             TryTriggeredAssassinsMarkLocked(player, target, hitStats.GetValueOrDefault(Stat.CurseOnHitLevelAssassinsMark),
                 now, hitStats, "AssassinsMarkTriggered");
