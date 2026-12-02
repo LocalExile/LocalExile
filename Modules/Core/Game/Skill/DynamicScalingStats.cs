@@ -1,3 +1,4 @@
+using System.Numerics;
 using GameServer.Core;
 using GameServer.Core.World;
 
@@ -169,94 +170,89 @@ public static class DynamicScalingStats
         2221, // support_momentum_buff
     ];
 
-    static volatile bool[]? PlayerBuffRowMask;
+    static volatile ulong[]? PlayerBuffRowMask;
 
-    static bool[] BuildPlayerBuffRowMask()
+    static ulong[] BuildPlayerBuffRowMask()
     {
         var table = ClientTables.Has("BuffDefinitions") ? ClientTables.Table("BuffDefinitions") : null;
         int maxRow = 2250;
         if (table is not null)
             for (int i = 0; i < table.Count; i++)
                 if (table[i].Index > maxRow) maxRow = table[i].Index;
-        var mask = new bool[maxRow + 1];
+        var mask = new ulong[(maxRow >> 6) + 1];
         if (table is not null)
         {
             for (int i = 0; i < table.Count; i++)
             {
                 var r = table[i];
                 int row = r.Index;
-                if ((uint)row >= (uint)mask.Length || row is 7 or 8) continue; // exclude god_mode / experience
+                if ((uint)row > (uint)maxRow || row is 7 or 8) continue; // exclude god_mode / experience
                 // BuffCategory: 1=Buff, 7=Shrine, 12=Aspect, 13=Herald, 15=StolenMods, 16=Link.
                 // Excludes 2=Debuff/Ailment, 3=Charge, 4=Flask, 5=Curse, 14=Mark, 18=Misc/Hidden.
                 int cat = r.Int("BuffCategory");
                 if (cat is 1 or 7 or 12 or 13 or 15 or 16 && !r.Bool("Invisible"))
-                    mask[row] = true;
+                    mask[row >> 6] |= 1UL << (row & 63);
             }
         }
         // Keep known server-published player buff rows covered even when BuffDefinitions is absent or uses legacy rows.
-        for (int i = 0; i < FallbackPlayerBuffRows.Length; i++)
-            if (FallbackPlayerBuffRows[i] < mask.Length)
-                mask[FallbackPlayerBuffRows[i]] = true;
+        foreach (ushort row in FallbackPlayerBuffRows)
+            mask[row >> 6] |= 1UL << (row & 63);
         return mask;
-    }
-
-    static bool IsCountedPlayerBuffRow(ushort row)
-    {
-        var mask = PlayerBuffRowMask ?? (PlayerBuffRowMask = BuildPlayerBuffRowMask());
-        return row < mask.Length && mask[row];
     }
 
     /// <summary>Zero-allocation count of active buffs on <paramref name="player"/> (auras, heralds, aspects, passive buffs,
     /// and active player buffs in <see cref="AreaBuffs"/>; excludes debuffs, charges, and flasks).</summary>
     public static int CountActiveBuffs(Player player, IReadOnlyDictionary<uint, int> stats, double now)
     {
-        Span<ushort> seenRows = stackalloc ushort[64];
-        int seenCount = 0;
-        static bool TrackRow(ushort row, Span<ushort> rows, ref int count)
+        var mask = PlayerBuffRowMask ?? (PlayerBuffRowMask = BuildPlayerBuffRowMask());
+        Span<ulong> seenRows = stackalloc ulong[mask.Length];
+        seenRows.Clear();
+        static bool TrackRow(ushort row, Span<ulong> rows)
         {
-            if (row == 0) return true;
-            for (int i = 0; i < count; i++)
-                if (rows[i] == row) return false;
-            if (count < rows.Length) rows[count++] = row;
+            int word = row >> 6;
+            if (row == 0 || word >= rows.Length) return true;
+            ulong bit = 1UL << (row & 63);
+            if ((rows[word] & bit) != 0) return false;
+            rows[word] |= bit;
             return true;
         }
 
         int count = 0;
         foreach (var aura in player.Auras.Values)
-            if (aura.AffectsSelf && TrackRow(aura.BuffRow, seenRows, ref seenCount)) count++;
+            if (aura.AffectsSelf && TrackRow(aura.BuffRow, seenRows)) count++;
         foreach (var aura in player.ReceivedAuras.Values)
-            if (aura.AffectsSelf && TrackRow(aura.BuffRow, seenRows, ref seenCount)) count++;
+            if (aura.AffectsSelf && TrackRow(aura.BuffRow, seenRows)) count++;
         foreach (var row in player.PassiveBuffs.Keys)
-            if (TrackRow(row, seenRows, ref seenCount)) count++;
+            if (TrackRow(row, seenRows)) count++;
 
-        if (Game.HasOnslaught(player) && TrackRow(215, seenRows, ref seenCount)) count++;
-        if (player.IsPhasing && TrackRow(336, seenRows, ref seenCount)) count++;
-        if (player.IsElusive && TrackRow(1374, seenRows, ref seenCount)) count++;
-        if (stats.GetValueOrDefault(Stat.CurrentFortification) > 0 && TrackRow(407, seenRows, ref seenCount)) count++;
+        if (Game.HasOnslaught(player) && TrackRow(215, seenRows)) count++;
+        if (player.IsPhasing && TrackRow(336, seenRows)) count++;
+        if (player.IsElusive && TrackRow(1374, seenRows)) count++;
+        if (stats.GetValueOrDefault(Stat.CurrentFortification) > 0 && TrackRow(407, seenRows)) count++;
         if ((stats.GetValueOrDefault(Stat.HasArcaneSurge) != 0 || player.SupportGems.ArcaneSurgeActiveAt(now))
-            && TrackRow(895, seenRows, ref seenCount)) count++;
-        if (stats.GetValueOrDefault(Stat.HasUnholyMight) != 0 && TrackRow(297, seenRows, ref seenCount)) count++;
-        if (player.AdrenalineBuff != 0 && TrackRow(1090, seenRows, ref seenCount)) count++;
-        if (player.StolenModsBuff != 0 && TrackRow(269, seenRows, ref seenCount)) count++;
-        if (player.InspiredLearningBuff != 0 && TrackRow(874, seenRows, ref seenCount)) count++;
-        if (player.PetrifiedBlood.Active && TrackRow(1819, seenRows, ref seenCount)) count++;
-        if (player.Lifetap.ActiveAt(now) && TrackRow(1846, seenRows, ref seenCount)) count++;
-        if (player.FlaskGrounds.Consecrated) count++;
-        if (player.Links.All.Count > 0) count++;
-        if (player.RighteousFire is not null && TrackRow(12, seenRows, ref seenCount)) count++;
-        if (player.Summons.FeedingFrenzyUntil > now && player.PlayerLife > 0 && TrackRow(1372, seenRows, ref seenCount)) count++;
-        if (Game.HasActiveTrauma(player, now) && TrackRow(1873, seenRows, ref seenCount)) count++;
+            && TrackRow(895, seenRows)) count++;
+        if (stats.GetValueOrDefault(Stat.HasUnholyMight) != 0 && TrackRow(297, seenRows)) count++;
+        if (player.AdrenalineBuff != 0 && TrackRow(1090, seenRows)) count++;
+        if (player.StolenModsBuff != 0 && TrackRow(269, seenRows)) count++;
+        if (player.InspiredLearningBuff != 0 && TrackRow(874, seenRows)) count++;
+        if (player.PetrifiedBlood.Active && TrackRow(1819, seenRows)) count++;
+        if (player.Lifetap.ActiveAt(now) && TrackRow(1846, seenRows)) count++;
+        if (player.RighteousFire is not null && TrackRow(12, seenRows)) count++;
+        if (player.Summons.FeedingFrenzyUntil > now && player.PlayerLife > 0 && TrackRow(1372, seenRows)) count++;
+        // Each Trauma stack has its own duration. The area publishes one icon for all stacks.
+        if (stats.GetValueOrDefault(Stat.CurrentTrauma) is > 0 and var trauma)
+        {
+            if (TrackRow(1873, seenRows)) count++;
+            count += trauma - 1;
+        }
 
         if (player.Area is { Buffs: { } areaBuffs })
         {
-            Span<ushort> activeRows = stackalloc ushort[64];
-            int activeCount = areaBuffs.CopyActiveRows(player.Id, activeRows);
-            for (int i = 0; i < activeCount; i++)
-            {
-                ushort row = activeRows[i];
-                if (IsCountedPlayerBuffRow(row) && TrackRow(row, seenRows, ref seenCount))
-                    count++;
-            }
+            Span<ulong> activeRows = stackalloc ulong[mask.Length];
+            activeRows.Clear();
+            areaBuffs.CopyActiveRowBits(player.Id, activeRows);
+            for (int i = 0; i < mask.Length; i++)
+                count += BitOperations.PopCount(activeRows[i] & mask[i] & ~seenRows[i]);
         }
 
         return count;
@@ -269,7 +265,9 @@ public static class DynamicScalingStats
         int atkMax = stats.GetValueOrDefault(Stat.MaximumAddedFireAttackDamagePerActiveBuff);
         int splMin = stats.GetValueOrDefault(Stat.MinimumAddedFireSpellDamagePerActiveBuff);
         int splMax = stats.GetValueOrDefault(Stat.MaximumAddedFireSpellDamagePerActiveBuff);
-        if ((atkMin | atkMax | splMin | splMax) == 0) return;
+        bool needed = (atkMin | atkMax | splMin | splMax) != 0;
+        Game.ObserveBuffRows(player, needed);
+        if (!needed) return;
 
         int buffs = CountActiveBuffs(player, stats, now);
         if (buffs <= 0) return;

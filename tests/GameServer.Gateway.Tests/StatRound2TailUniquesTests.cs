@@ -28,6 +28,39 @@ public sealed class StatRound2TailUniquesTests
     {
         ChargeEffects_UtilityFlasks_Curses_And_AlreadyWired_Uniques_Operate_EndToEnd();
         DynamicScaling_CurseHistory_And_ElementalGemHelpers_Evaluate_Accurately();
+        MantraTracksBuffChangesInTheStatFrame();
+    }
+
+    static void MantraTracksBuffChangesInTheStatFrame()
+    {
+        using var fixture = new TriggeredSummonTests.Fixture();
+        var player = fixture.Player;
+        player.Clock.Stop();
+        int slot = Enumerable.Range(0, 60).First(s => Program.Passives.JewelNodeForSlot(s).HasValue);
+        player.Character.Passives.Add(Program.Passives.JewelNodeForSlot(slot)!.Value);
+        var mantra = ItemCatalog.Create(Program.Items.Find("Crimson Jewel")!) with
+        {
+            Rarity = ItemRarity.Unique, Identified = true,
+            Mods = [new(ModSection.Explicit, Program.Items.Mods.ById("FireDamagePerBuffUniqueJewel17")!.Hash, [4, 10])],
+        };
+        Game.ItemsOf(player).Put(PlayerInventories.PassiveJewels, new(107, (byte)slot, 0, mantra));
+        var updates = new PlayerUpdatesState(fixture.Lifetime, Game.PlayerUpdatesSchedule);
+        player.PlayerUpdatesState = updates;
+        try
+        {
+            Assert.True(player.PlayerUpdatesWorker.TryStart(player, updates.Rules, null, updates, out updates.Generation));
+            Game.StepPlayerStats(player);
+            Game.StepPlayerStats(player);
+            Assert.True(Game.StatsPublishedByFrame(player));
+            int before = Game.PlayerStat(player, Stat.AttackMinimumAddedFireDamage);
+            player.Area.Buffs.Set(player.Id, new(1302, player.Id));
+            Game.StepPlayerStats(player);
+            Assert.Equal(before + 4, Game.PlayerStat(player, Stat.AttackMinimumAddedFireDamage));
+            player.Area.Buffs.Clear(player.Id, 1302, player.Id);
+            Game.StepPlayerStats(player);
+            Assert.Equal(before, Game.PlayerStat(player, Stat.AttackMinimumAddedFireDamage));
+        }
+        finally { player.RetirePlayerUpdates(); }
     }
 
     static void ChargeEffects_UtilityFlasks_Curses_And_AlreadyWired_Uniques_Operate_EndToEnd()
@@ -396,6 +429,26 @@ public sealed class StatRound2TailUniquesTests
             player.Area.Buffs.Clear(player.Id, 1302, player.Id);
             player.Area.Buffs.Clear(player.Id, 1372, player.Id);
             player.Area.Buffs.Clear(player.Id, 1873, player.Id);
+
+            // A single ground or source link has both runtime state and an area buff row.
+            player.FlaskGrounds.SetConsecrated(true, () => 1);
+            player.Area.Buffs.Set(player.Id, new(FlaskGrounds.ConsecratedBuffRow, player.Id));
+            Assert.Equal(1, DynamicScalingStats.CountActiveBuffs(player, soleMantraBase, clock.At));
+            player.FlaskGrounds.SetConsecrated(false, () => 1);
+            player.Area.Buffs.Clear(player.Id, FlaskGrounds.ConsecratedBuffRow, player.Id);
+            player.Links.Add(new(901, 1, "FlameLink") { SourceRow = 1948 });
+            player.Area.Buffs.Set(player.Id, new(1948, player.Id, Tag: 1));
+            Assert.Equal(1, DynamicScalingStats.CountActiveBuffs(player, soleMantraBase, clock.At));
+            player.Links.Remove(901);
+            player.Area.Buffs.Clear(player.Id, 1948, player.Id, tag: 1);
+
+            // Uncounted buff entries must not crowd a counted buff out of the scan.
+            for (ushort tag = 1; tag <= 64; tag++)
+                player.Area.Buffs.Set(player.Id, new(10, player.Id, Tag: tag));
+            player.Area.Buffs.Set(player.Id, new(11, player.Id));
+            Assert.Equal(1, DynamicScalingStats.CountActiveBuffs(player, soleMantraBase, clock.At));
+            player.Area.Buffs.ClearRow(player.Id, 10);
+            player.Area.Buffs.Clear(player.Id, 11, player.Id);
 
             // 3c. Desecrated Ground protection stays on the wearer and does not shield an unprotected golem in the same ground.
             var desecrateBootMod = Program.Items.Mods.ById("UniqueUnaffectedByDesecratedGround__1")!;

@@ -206,9 +206,6 @@ static partial class Game
         return TryGainTraumaLocked(player, session, source, traumaUse, now, label);
     }
 
-    internal static bool HasActiveTrauma(Player player, double now) =>
-        CurrentTrauma(player, now) is { Expiries.Count: > 0 };
-
     static TraumaState? CurrentTrauma(Player player, double now)
     {
         if (!TraumaStates.TryGetValue(player, out var state) || !ReferenceEquals(state.Area, player.Area)
