@@ -46,6 +46,7 @@ public sealed class MonsterCurses(Action? changed = null)
     double nextSoulAt = double.PositiveInfinity;
     List<Curse>? endedTriggers;
     List<uint>? soulRecipients;
+    List<(double From, double Until, int Percent)>? endedRegeneration;
 
     public bool HasActive(double now)
     {
@@ -118,6 +119,46 @@ public sealed class MonsterCurses(Action? changed = null)
         return pct;
     }
 
+    public double LifeRegenerationTime(double from, double until, int increased, Func<double, double, double> elapsed)
+    {
+        if (until <= from) return 0;
+        double Factor(int reduction) => Math.Max(0, 1 + ((long)increased + reduction) / 100d);
+        if (!hasRegenerationReduction && endedRegeneration is not { Count: > 0 }) return elapsed(from, until) * Factor(0);
+
+        var periods = new List<(double From, double Until, int Percent)>();
+        if (endedRegeneration is not null) periods.AddRange(endedRegeneration);
+        foreach (var curse in All.Values)
+            if (curse.LifeRegenerationPct < 0) periods.Add((curse.Applied, curse.Until, curse.LifeRegenerationPct));
+        double result = 0;
+        while (from < until)
+        {
+            double next = until;
+            int reduction = 0;
+            foreach (var period in periods)
+            {
+                if (period.Until <= from) continue;
+                if (period.From > from) next = Math.Min(next, period.From);
+                else
+                {
+                    next = Math.Min(next, period.Until);
+                    reduction = Math.Min(reduction, period.Percent);
+                }
+            }
+            result += elapsed(from, next) * Factor(reduction);
+            from = next;
+        }
+        return result;
+    }
+
+    public void ForgetRegenerationThrough(double now) => endedRegeneration?.RemoveAll(period => period.Until <= now);
+
+    void EndRegeneration(Curse curse, double now)
+    {
+        double until = Math.Min(curse.Until, now);
+        if (curse.LifeRegenerationPct < 0 && until > curse.Applied)
+            (endedRegeneration ??= []).Add((curse.Applied, until, curse.LifeRegenerationPct));
+    }
+
     public void Put(Curse curse, int limit)
     {
         if (limit < 1 && curse.ExpandedCapacity < 1 && !curse.IgnoresLimit) return;
@@ -125,12 +166,13 @@ public sealed class MonsterCurses(Action? changed = null)
         if (All.GetValueOrDefault(key) is { } previous)
         {
             if (!curse.IgnoresLimit && previous.IgnoresLimit && previous.Until > curse.Applied) return;
+            EndRegeneration(previous, curse.Applied);
             if (previous.TriggerOnEnd is not null && previous.Until <= curse.Applied)
                 (endedTriggers ??= []).Add(previous);
         }
         All[key] = curse;
         if (curse.Mark)
-            foreach (var old in All.Values.Where(c => c.Mark && c.Effect != curse.Effect).ToArray()) End((old.Caster, old.Effect));
+            foreach (var old in All.Values.Where(c => c.Mark && c.Effect != curse.Effect).ToArray()) End((old.Caster, old.Effect), now: curse.Applied);
         if (!curse.IgnoresLimit && All.Count > limit)
         {
             var ordinaryCurses = All.Values.Where(c => !c.IgnoresLimit && c.ExpandedCapacity == 0);
@@ -138,7 +180,7 @@ public sealed class MonsterCurses(Action? changed = null)
                 : ordinaryCurses.Select(c => c.Effect).ToHashSet();
             if (curse.ExpandedCapacity == 0)
                 foreach (var old in ordinaryCurses.Where(c => !ordinary.Contains(c.Effect)).ToArray())
-                    End((old.Caster, old.Effect), curse);
+                    End((old.Caster, old.Effect), curse, curse.Applied);
 
             // The extra slots belong to the emitter that granted them. Ordinary spells still use the caster's limit.
             if (hasExpandedCurse || curse.ExpandedCapacity > 0)
@@ -147,7 +189,7 @@ public sealed class MonsterCurses(Action? changed = null)
                     int specialSlots = Math.Max(0, emitter.Max(c => c.ExpandedCapacity) - ordinary.Count);
                     var keep = PreferredEffects(emitter.Where(c => !ordinary.Contains(c.Effect)), specialSlots);
                     foreach (var old in emitter)
-                        if (!ordinary.Contains(old.Effect) && !keep.Contains(old.Effect)) End((old.Caster, old.Effect), curse);
+                        if (!ordinary.Contains(old.Effect) && !keep.Contains(old.Effect)) End((old.Caster, old.Effect), curse, curse.Applied);
                 }
         }
         Rebuild();
@@ -161,11 +203,17 @@ public sealed class MonsterCurses(Action? changed = null)
     public void Remove(uint caster, string effect)
     { if (End((caster, effect))) Rebuild(); }
 
-    bool End((uint Caster, string Effect) key, Curse? uncommitted = null)
+    public void Remove(uint caster, string effect, double now)
+    { if (End((caster, effect), now: now)) Rebuild(); }
+
+    bool End((uint Caster, string Effect) key, Curse? uncommitted = null, double? now = null)
     {
         if (!All.Remove(key, out var curse)) return false;
-        if (curse.TriggerOnEnd is not null && !ReferenceEquals(curse, uncommitted))
-            (endedTriggers ??= []).Add(curse);
+        if (!ReferenceEquals(curse, uncommitted))
+        {
+            if (now is double at) EndRegeneration(curse, at);
+            if (curse.TriggerOnEnd is not null) (endedTriggers ??= []).Add(curse);
+        }
         return true;
     }
 
@@ -180,6 +228,7 @@ public sealed class MonsterCurses(Action? changed = null)
     {
         endedTriggers = null;
         soulRecipients = null;
+        endedRegeneration = null;
         HexTransferResolved = false;
         if (All.Count > 0) { All.Clear(); Rebuild(); }
     }
@@ -211,7 +260,7 @@ public sealed class MonsterCurses(Action? changed = null)
         foreach (var c in All.Values.Where(c => c.Until <= now || c.AmplifiesAt <= now).ToArray())
         {
             var key = (c.Caster, c.Effect);
-            if (c.Until <= now) changed |= End(key);
+            if (c.Until <= now) changed |= End(key, now: now);
             else if (c.AmplifiedStats is { } amplified)
             {
                 All[key] = c with { Stats = amplified, AmplifiesAt = double.PositiveInfinity, AmplifiedStats = null };

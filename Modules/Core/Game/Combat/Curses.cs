@@ -288,7 +288,7 @@ public static partial class Game
         {
             foreach (var m in player.Area.Monsters.Values.Where(m => !ReferenceEquals(m, monster) && m.HasCurses))
                 foreach (var mark in m.Curses.All.Values.Where(c => c.Caster == caster && c.Mark).ToArray())
-                { m.Curses.Remove(mark.Caster, mark.Effect); m.PresentationChanged?.Invoke(); }
+                { m.Curses.Remove(mark.Caster, mark.Effect, now); m.PresentationChanged?.Invoke(); }
             if (caster == player.Id) TrackMarkTarget(player, monster);
         }
         if (!aura && !fromPlacement && casterId is null)
@@ -461,7 +461,7 @@ public static partial class Game
                 var transferred = mark with { Applied = now, Buff = owner.NextBuff++ };
                 target.Monster.Curses.Put(transferred, limit);
                 if (!ReferenceEquals(target.Monster.Curses.All.GetValueOrDefault((mark.Caster, mark.Effect)), transferred)) continue;
-                dead.Curses.Remove(mark.Caster, mark.Effect);
+                dead.Curses.Remove(mark.Caster, mark.Effect, now);
                 TrackMarkTarget(owner, target.Monster);
                 dead.PresentationChanged?.Invoke();
                 target.Monster.PresentationChanged?.Invoke();
@@ -651,7 +651,7 @@ public static partial class Game
         if (monster.Curses.All.GetValueOrDefault((curse.Caster, curse.Effect))?.Buff != curse.Buff) return;
         if (monster is { Hostile: true, Dead: false, Life: > 0 }) monster.Curses.SettleSoulThresholds(now);
         GrantHexSoulsLocked(player, monster, now);
-        monster.Curses.Remove(curse.Caster, curse.Effect);
+        monster.Curses.Remove(curse.Caster, curse.Effect, now);
         if (monster.Curses.Presented.Remove((curse.Caster, curse.Effect), out var presented))
             player.Area.Buffs.Clear(id, presented.Row, presented.BuffCaster, tag: presented.Buff);
         if (curse.TriggerOnEnd is not null) monster.PresentationChanged?.Invoke();
@@ -781,10 +781,10 @@ public static partial class Game
             {
                 foreach (var curse in m.Curses.All.Values.Where(c => c.Mark
                     && (dead && !c.RemainsOnDeath || c.Caster == player.Id && player.PlayerLife == 0)).ToArray())
-                    m.Curses.Remove(curse.Caster, curse.Effect);
+                    m.Curses.Remove(curse.Caster, curse.Effect, now);
                 foreach (var curse in m.Curses.All.Values.Where(c => c.Caster == player.Id && c.Aura).ToArray())
                     if (player.PlayerLife == 0 || dead || !auras.Any(a => a.Aura.SkillId == curse.Skill && inAura(a.Aura.SkillId)))
-                        m.Curses.Remove(curse.Caster, curse.Effect);
+                        m.Curses.Remove(curse.Caster, curse.Effect, now);
             }
             if (auras.Length > 0 && player.PlayerLife > 0 && !InTown(player))
                 foreach (var aura in auras)

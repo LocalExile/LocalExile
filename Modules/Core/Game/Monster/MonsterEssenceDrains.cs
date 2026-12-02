@@ -100,6 +100,18 @@ static partial class Game
         return PanelStats.FlatLifeRegeneration(get, earned, factor);
     }
 
+    static double SiphonLifeRegenerationRate(Player player, double now, Func<uint, int> get, double factor)
+    {
+        if (!MonsterEssenceDrain.AnyApplied) return 0;
+        double rate = 0;
+        foreach (var (_, monster) in player.Area.SyncLivingMonsters())
+            if (!monster.Invulnerable && monster.EssenceDrain.ActiveAt(now) is { LeechPermyriad: > 0 } cast
+                && ReferenceEquals(cast.Caster, player))
+                rate += cast.DamagePerSecond * cast.LeechPermyriad / 10000
+                    * MonsterDotTaken(monster, DamageType.Chaos, now);
+        return PanelStats.FlatLifeRegeneration(get, rate, factor).Life;
+    }
+
     sealed class EssenceDrainLoss { public double Fraction; }
     static readonly RuleTable<Player, EssenceDrainLoss> EssenceDrainLosses = new();
 

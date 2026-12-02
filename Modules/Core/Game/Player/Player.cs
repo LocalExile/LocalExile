@@ -1711,13 +1711,35 @@ public static partial class Game
                     var fortification = FortificationOf(player);
                     double fortificationTime = AreaTime(player);
                     if (fortification.RegenPerStack != 0) EvaluateFortificationLocked(player, fortificationTime);
-                    double fortificationLife = fortification.TakeRecovery(fortificationTime);
+                    var prevented = PreventedDamageOf(player);
+                    double masteryRecovery = 0;
+                    if (masteryRecoveryStart is double pulseStart && !vaalPact && !zealotsOath
+                        && !PanelStats.LifeRegenerationBlocked(RecoveryStat))
+                    {
+                        double nextPulse = pulseStart + 4 * (Math.Floor(Math.Max(0, recoveryFrom - pulseStart) / 4) + 1);
+                        for (double pulseAt = nextPulse; pulseAt <= now; pulseAt += 4)
+                        {
+                            var moving = PanelStats.WhileMoving(RecoveryStat, player.Walk.Moving(pulseAt));
+                            double rate = lifeRate
+                                + ItemLifeRate(NearbyItemRegeneration(player, player.Walk.Position(pulseAt), pulseAt,
+                                    playerReceiver: true).LifePerMinutePct)
+                                + SiphonLifeRegenerationRate(player, pulseAt, moving, lifeRegenFactor)
+                                + (fortification.RecoveryRateAt(pulseAt) + player.WardBreak.RecoveryPerSecond(pulseAt) * mapRecovery
+                                    + player.Unhinged.HitRecovery.Rate(pulseAt) + player.HitRegenRecovery.Rate(pulseAt)
+                                    + prevented.Rate(pulseAt, PreventedDamageRecovery.PerSecond(moving))) * lifeRegenFactor;
+                            if (periodicRegenStart is double periodicStart && pulseAt - periodicStart >= 4
+                                && (pulseAt - periodicStart) % 4 < 1)
+                                rate += periodicLifePerSecond;
+                            masteryRecovery += Math.Floor(Math.Max(0, rate) * 60 / masteryRecoveryDivisor);
+                        }
+                    }
+                    double fortificationLife = fortification.TakeRecovery(fortificationTime, now);
                     if (convertLifeRegen) player.EnergyShield.Gain(fortificationLife, esCeiling);
                     double wardBreakLife = player.WardBreak.TakeRecovery(now) * (noRegeneration ? 0 : mapRecovery);
                     if (convertLifeRegen) player.EnergyShield.Gain(wardBreakLife, esCeiling);
                     double unhingedHitLife = player.Unhinged.HitRecovery.Take(now) + player.HitRegenRecovery.Take(now);
                     if (noRegeneration) unhingedHitLife = 0;
-                    double preventedLife = PreventedDamageOf(player).Take(recoveryFrom, now, preventedPerSecond);
+                    double preventedLife = prevented.Take(recoveryFrom, now, preventedPerSecond);
                     if (convertLifeRegen) player.EnergyShield.Gain(preventedLife, esCeiling);
                     if (convertLifeRegen) player.EnergyShield.Gain(unhingedHitLife, esCeiling);
                     if (piousEsActive)
@@ -1727,22 +1749,6 @@ public static partial class Game
                     AdvanceShieldRecoupLocked(player, now, RecoveryStat, mapRecovery, esCeiling);
                     // Flask recovery alone may pass Low Life under Petrified Blood. Every other source, leech included,
                     // stops at the boundary; leech instances stay alive, but their recovery above Low Life is ignored.
-                    double masteryRecovery = 0;
-                    if (masteryRecoveryStart is double pulseStart && !vaalPact && !zealotsOath
-                        && !PanelStats.LifeRegenerationBlocked(RecoveryStat))
-                    {
-                        double nextPulse = pulseStart + 4 * (Math.Floor(Math.Max(0, recoveryFrom - pulseStart) / 4) + 1);
-                        for (double pulseAt = nextPulse; pulseAt <= now; pulseAt += 4)
-                        {
-                            double rate = lifeRate
-                                + ItemLifeRate(NearbyItemRegeneration(player, player.Walk.Position(pulseAt), pulseAt,
-                                    playerReceiver: true).LifePerMinutePct);
-                            if (periodicRegenStart is double periodicStart && pulseAt - periodicStart >= 4
-                                && (pulseAt - periodicStart) % 4 < 1)
-                                rate += periodicLifePerSecond;
-                            masteryRecovery += Math.Floor(Math.Max(0, rate) * 60 / masteryRecoveryDivisor);
-                        }
-                    }
                     bool continuousLife = !zealotsOath && !suppressLifeRegeneration;
                     double nonFlaskLife = (continuousLife ? lifeRate * seconds + periodicLife + itemLifeRegen + siphon.Life
                         + (fortificationLife + wardBreakLife + preventedLife + unhingedHitLife) * lifeRegenFactor : 0)
@@ -1827,7 +1833,6 @@ public static partial class Game
                     if (survived) CheckTinctureResourceDeactivationLocked(player, now, recoveryStats, ref deactivatedTinctures);
                     // The once-per-transition Loyalty triggers: Energy Shield Recharge started, Low Life reached.
                     LoyaltyResourceStateLocked(player, recoveryStats, now);
-                    if (survived) GrantLowLifeElusiveLocked(player);
                     if (!survived)
                     {
                         DeactivateAllTincturesOnDeathLocked(player, now, recoveryStats, ref deactivatedTinctures);

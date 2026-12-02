@@ -157,7 +157,8 @@ public static partial class Game
         double now = AreaTime(player);
         var session = FortificationOf(player);
         if (session.RegenPerStack != 0) EvaluateFortificationLocked(player, now);
-        session.ConfigureRecovery(now, pool, false, multiplier);
+        session.ConfigureRecovery(now, pool, false, multiplier,
+            samplePulses: !oath && get(Stat.Recover1LifePerXLifeRegenerationPerMinuteEvery4Seconds) > 0);
     }
 
     public static void CarryFortification(Player player, uint ticket)
