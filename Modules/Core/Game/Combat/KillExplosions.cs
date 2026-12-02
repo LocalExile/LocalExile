@@ -64,6 +64,7 @@ public static partial class Game
     {
         public int BannerPhysicalChance { get; init; }
         public int FungalChaosChance { get; init; }
+        public bool BleedingAtDeath { get; init; }
         public bool Any => CursedCorpsePhysicalPct > 0 || PrideChance > 0 || CursedVictimChaosChance > 0
             || BannerPhysicalChance > 0 || FungalChaosChance > 0;
     }
@@ -86,7 +87,11 @@ public static partial class Game
         if (fungalChance > 0 && !OnFungalGround(player, at, now)) fungalChance = 0;
         return new(corpsePercent, prideChance,
             victim.CursedAtDeath ? stats.GetValueOrDefault(Stat.ExplodeCursedEnemiesFor25PctLifeAsChaosOnKillChancePct) : 0)
-            { BannerPhysicalChance = bannerChance, FungalChaosChance = fungalChance };
+        {
+            BannerPhysicalChance = bannerChance,
+            FungalChaosChance = fungalChance,
+            BleedingAtDeath = victim.Bleeds.DiedBurning || victim.Bleeds.IgnitedAt(now),
+        };
     }
 
     static void CaptureEquippedHitExplosionLocked(SpawnedMonster target, IReadOnlyDictionary<uint, int> playerStats)
@@ -262,11 +267,10 @@ public static partial class Game
         {
             int generic = Get(Stat.EnemiesExplodeForPctLifeAsPhysicalDamage);
             int bleedingPercent = Get(Stat.BleedingEnemiesExplodeForPctLifeAsPhysicalDamage);
-            // The killing bleed tick clears the list before the death runs (MonsterIgnites.Clear keeps DiedBurning for this).
-            bleeding = corpse.Bleeds.Burning || corpse.Bleeds.DiedBurning;
+            var captured = equipment ?? CaptureKillEquipment(player, corpse, at, now, playerStats);
+            bleeding = captured.BleedingAtDeath;
             // A bleeding kill has both explosion modifiers; their percentages add (the generic one and the bleeding one
             // are separate sources on the same kill).
-            var captured = equipment ?? CaptureKillEquipment(player, corpse, at, now, playerStats);
             percent = (long)generic + (bleeding ? bleedingPercent : 0) + captured.CursedCorpsePhysicalPct;
             long physicalChance = (long)Get(Stat.ExplodeEnemiesFor10PctLifeAsPhysicalOnKillChancePct)
                 + captured.PrideChance + captured.BannerPhysicalChance;

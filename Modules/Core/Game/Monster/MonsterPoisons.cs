@@ -11,7 +11,8 @@ public static partial class Game
     {
         var settings = MonsterPoisons.Settings.From(rows, hand, get, local, projectileAttack,
             UnappliedAilmentDurationPct(player, StatConditions.PoisonedEnemy, get));
-        double factor = Math.Max(0, 1 + get(Stat.UniqueVolkuursClutchPoisonDurationPlusPctFinal) / 100d);
+        double factor = Math.Max(0, 1 + get(Stat.UniqueVolkuursClutchPoisonDurationPlusPctFinal) / 100d)
+            * Math.Max(0, 1 + get(Stat.ActiveSkillPoisonDurationPlusPctFinal) / 100d);
         bool alwaysPoisons = applyTriggeredSpellPoison && get(Stat.TriggeredSpellsPoisonOnHit) != 0;
         return settings with
         {
@@ -89,7 +90,14 @@ public static partial class Game
     public static bool TryPoisonOnHitLocked(Player player, SpawnedMonster target, DamagePacket mitigated,
         bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
         MonsterPoisons.Settings settings, double now, Random random, SkillPoisonStats poisonSkill, out double perSecond, out double seconds,
-        bool playerOwned = true, bool? cursedBeforeHit = null, int lightningSkillChance = 0)
+        bool playerOwned = true, bool? cursedBeforeHit = null) =>
+        TryPoisonOnHitLocked(player, target, mitigated, spell, critical, playerStats, skill, settings, now, random,
+            poisonSkill, out perSecond, out seconds, playerOwned, cursedBeforeHit, lightningSkillChance: 0);
+
+    static bool TryPoisonOnHitLocked(Player player, SpawnedMonster target, DamagePacket mitigated,
+        bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
+        MonsterPoisons.Settings settings, double now, Random random, SkillPoisonStats poisonSkill,
+        out double perSecond, out double seconds, bool playerOwned, bool? cursedBeforeHit, int lightningSkillChance)
     {
         perSecond = seconds = 0;
         if (target.Dead || target.Life == 0 || settings.OnlyFromCrit && !critical) return false;
@@ -155,9 +163,18 @@ public static partial class Game
             PlagueBearerOnPoisonInflictedLocked(player, appliedDps * seconds);
             InflictedLocked(player, target, AilmentType.Poison, now + seconds / target.RecipientDebuffRate);
             if (target.Hostile) player.RecentEvents.RecordAmount(StatConditions.PoisonedEnemy, now, applied);
+            ApplyIcefangChillLocked(player, target, now, seconds, Get);
         }
         ReservationPoisonLocked(player, now);
         return true;
+    }
+
+    static void ApplyIcefangChillLocked(Player player, SpawnedMonster target, double now, double poisonSeconds, Func<uint, int> get)
+    {
+        const MonsterElementalAilments.Kind chill = MonsterElementalAilments.Kind.Chill;
+        if (get(Stat.NonChilledEnemiesYouPoisonAreChilled) == 0 || !target.Hostile || target.Invulnerable
+            || target.Ailments.Magnitude(chill, now) > 0 || MonsterElementalAilments.CannotInflict("chill", get)) return;
+        InflictedLocked(player, target, target.Ailments.WithoutDamage(chill, poisonSeconds, now, get, n => target.Effects[n]));
     }
 
     static int ApplyHitPoisonsLocked(MonsterPoisons target, double now, double perSecond, double seconds, int additional, out double appliedDps,
