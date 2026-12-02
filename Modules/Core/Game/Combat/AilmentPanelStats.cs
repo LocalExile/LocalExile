@@ -207,6 +207,7 @@ public static class AilmentPanelStats
         {
             more.Add(new(Stat.HeraldOfAgonyPoisonDamagePlusPctFinal));
             more.Add(new(Stat.CorrosiveShroudPoisonDamagePlusPctFinalWhileAccumulatingPoison));
+            more.Add(new(Stat.ActiveSkillPoisonDamagePlusPctFinal));
         }
         if (ailmentType == DamageType.Physical) more.Add(new(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal));
         if (get(Stat.OccultistColdDamagePlusPctFinal) != 0)

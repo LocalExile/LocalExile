@@ -156,21 +156,32 @@ public static partial class Game
     static (int Less, double Until) MonsterBlindValue(Player player, uint id, SpawnedMonster target, double at, int smokeLess,
         bool? auraBlinded = null)
     {
-        var owner = ResourceEffectsOf(player);
-        if (!ResourceEffectsCurrent(player, owner)) return (0, 0);
-        bool immune = target.Dead || target.Life == 0 || target.Mods.Effects[Stat.CannotBeBlinded] != 0;
-        if (immune)
-        {
-            if (owner.Targets.TryGetValue(id, out var existing) && ReferenceEquals(existing.Target, target))
-                existing.Blind.Read(at, true);
-            return (0, 0);
-        }
-        var value = owner.Targets.TryGetValue(id, out var entry) && ReferenceEquals(entry.Target, target)
-            ? entry.Blind.Read(at, false) : (0, 0);
+        if (target.Dead || target.Life == 0 || target.Mods.Effects[Stat.CannotBeBlinded] != 0) return (0, 0);
+        var value = BlindFrom(player, id, target, at, auraBlinded, smokeLess);
         if (target.RampageBlindUntil > at && value.Less < 20) value = (20, target.RampageBlindUntil);
-        bool external = auraBlinded ?? HasAreaBlind(player, id);
-        int areaLess = Math.Max(external ? smokeLess : 0, SandstormBlindLess(target));
-        return areaLess > value.Less ? (areaLess, 0) : value;
+        int sandstorm = SandstormBlindLess(target);
+        if (sandstorm > value.Less) value = (sandstorm, 0);
+        if (player.Frames.MemberCount > 1)
+            foreach (var peer in player.Frames.Players())
+            {
+                if (ReferenceEquals(peer, player) || !ReferenceEquals(peer.Area, player.Area)) continue;
+                var peerBlind = BlindFrom(peer, id, target, at);
+                if (peerBlind.Less > value.Less || peerBlind.Less == value.Less && value.Until > 0
+                        && (peerBlind.Until == 0 || peerBlind.Until > value.Until))
+                    value = peerBlind;
+            }
+        return value;
+    }
+
+    static (int Less, double Until) BlindFrom(Player owner, uint id, SpawnedMonster target, double at,
+        bool? auraBlinded = null, int? smokeLess = null)
+    {
+        if (owner.PlayerLife == 0 || owner.Closed || owner.LeavingArea) return (0, 0);
+        var timed = owner.ResourceEffectsState is ResourceEffectsState effects && ResourceEffectsCurrent(owner, effects)
+            && effects.Targets.TryGetValue(id, out var entry) && ReferenceEquals(entry.Target, target)
+            ? entry.Blind.Read(at) : (0, 0);
+        int area = (auraBlinded ?? HasAreaBlind(owner, id)) ? smokeLess ?? BlindEffectLess(StatSourceValues(owner)) : 0;
+        return area > timed.Item1 ? (area, 0) : timed;
     }
     public static int MonsterBlindRating(Player player, uint id, SpawnedMonster target, int rating, double at,
         IReadOnlyDictionary<uint, int>? playerStats = null)
@@ -323,11 +334,8 @@ public static partial class Game
 
     public static bool Blinded(Player player, uint monster, double at) =>
         player.Area.Monsters.TryGetValue(monster, out var target)
-        && !target.Dead && target.Life > 0 && target.Mods.Effects[Stat.CannotBeBlinded] == 0
-        && (SandstormBlindLess(target) > 0 || HasAreaBlind(player, monster)
-            || target.RampageBlindUntil > at
-            || player.ResourceEffectsState is ResourceEffectsState owner && owner.Targets.TryGetValue(monster, out var value)
-                && ReferenceEquals(value.Target, target) && value.Blind.Read(at).Less > 0);
+        && MonsterBlindValue(player, monster, target, at,
+            HasAreaBlind(player, monster) ? BlindEffectLess(StatSourceValues(player)) : 0).Less > 0;
 
     static int BlindedEnemyModifier(Player viewer, SpawnedMonster target, double now, uint stat, bool reduction)
     {
