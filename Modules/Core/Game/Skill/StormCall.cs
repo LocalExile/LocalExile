@@ -302,6 +302,9 @@ public static partial class Game
             if (mine is { } isMine)
                 increased += Get(isMine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
             double more = StormCallGroundMore.Aggregate(damageMore, (m, key) => m * Math.Max(0, 1 + Own(key) / 100d));
+            if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
+                more *= PlayerHitDamage.SpellDamageMore(Caster, DamageTypeHistory.Physical);
+            more *= LifetapDamageOverTimeMore(Player, ProjectileWorldTime(Player), Own);
             double multiplier = Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)) / 100d);
             double dps = Own(Stat.BasePhysicalDamageToDealPerMinute) / 60d
                 * Math.Max(0, 1 + increased / 100d) * more * multiplier
