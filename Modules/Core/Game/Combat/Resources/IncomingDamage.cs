@@ -180,9 +180,9 @@ public static partial class Game
 
     static int DamagePlayerHitFrom(Player player, int physical, int other, int chaos, double at,
         IReadOnlyDictionary<uint, int> playerStats, DamagePacket types, uint attacker, bool enemyHit, bool reportHit,
-        out (DamagePacket? Taken, int Damage) report)
+        out (DamagePacket? Taken, int Damage, double LifeLeech) report)
     {
-        report = (reportHit ? DamagePacket.Empty : null, 0);
+        report = (reportHit ? DamagePacket.Empty : null, 0, 0);
         uint lifeBefore = player.PlayerLife;
         if (player.Immune) return 0;
         // "You cannot be Damaged or Killed": base_cannot_be_damaged (BuffDefinitions 261 shrine_godmode, the Divine
@@ -308,6 +308,13 @@ public static partial class Game
         if (reportHit)
             report.Damage = ActorScale.Saturate(Math.Min((long)lifeBefore, lifeDamage)
                 + Math.Max(0L, (long)shieldBefore - player.EnergyShield.Current));
+        if (enemyHit && UtilityFlaskStat(player, Stat.LifeLeechOnDamageTakenPctPermyriad) is > 0 and var hitLeech)
+        {
+            long actual = Math.Min((long)lifeBefore, lifeDamage) + fromMana
+                + Math.Max(0L, (long)shieldBefore - player.EnergyShield.Current)
+                - (protectsMana ? fromMana - toMana : 0);
+            report.LifeLeech = actual * (hitLeech / 10_000d);
+        }
         RecordRechargeLifeDamage(player, lifeDamage, at, playerStats);
         return lifeDamage;
     }
