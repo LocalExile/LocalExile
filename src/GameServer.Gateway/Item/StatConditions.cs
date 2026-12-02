@@ -413,6 +413,7 @@ public static class StatConditions
             "always_frostburn" => "virtual_always_inflict_frostburn",
             "always_sap" => "virtual_always_inflict_sapped",
             "deal_no_damage" => "base_deal_no_damage",
+            "gain_perfect_agony" => "keystone_ailment_crit",
             "critical_strike_multiplier_+" or "global_critical_strike_multiplier_+" => "base_critical_strike_multiplier_+",
             "critical_strike_multiplier_+%" => "base_critical_strike_multiplier_+",
             "global_critical_strike_chance_+%" => "critical_strike_chance_+%",

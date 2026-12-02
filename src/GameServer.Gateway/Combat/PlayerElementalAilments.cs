@@ -368,7 +368,7 @@ public sealed class PlayerElementalAilments
             if (until <= from) return 0;
             var boundaries = effects.SelectMany(e => new[] { e.From, e.Until }).Where(t => from < t && t < until)
                 .Append(from).Append(until).Distinct().Order().ToArray();
-            double damage = carry;
+            double damage = 0;
             for (int i = 1; i < boundaries.Length; i++)
             {
                 double at = (boundaries[i - 1] + boundaries[i]) / 2;
@@ -379,7 +379,7 @@ public sealed class PlayerElementalAilments
                     * DamageTakenFactor(at, fromSource, suppressShock) * fireDamageTime.Seconds(boundaries[i - 1], boundaries[i]);
             }
             effects.RemoveAll(e => e.Until <= until);
-            damage *= dotTakenFactor;
+            damage = damage * dotTakenFactor + carry;
             int whole = (int)Math.Min(int.MaxValue, Math.Floor(damage));
             carry = damage - whole;
             return whole;

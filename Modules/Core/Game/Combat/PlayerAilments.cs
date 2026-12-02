@@ -194,11 +194,19 @@ public static partial class Game
         double dotStart = Math.Max(Math.Max(player.IncomingAilments.LatestStart, player.ElementalAilments.LatestIgniteStart), PlayerDecayStarted(player));
         var immunities = PlayerImmunities(player, stats);
         if (Blood.TryGetValue(player, out var blood)) dotStart = Math.Max(dotStart, blood.Started);
+        bool letheShade = Get(Stat.KeystoneLetheShade) != 0;
+        double letheEnd = Math.Max(dotStart, Math.Max(PlayerEssenceAuraStarted(player), PlayerRemnantAuraStarted(player))) + 1;
+        if (letheShade && from < letheEnd && letheEnd < until)
+        {
+            int first = AdvancePlayerAilmentsLocked(player, from, letheEnd, stats);
+            return player.PlayerLife == 0 ? first
+                : ActorScale.Saturate((long)first + AdvancePlayerAilmentsLocked(player, letheEnd, until, stats));
+        }
         int auraDamage = AdvanceEssenceAuraLocked(player, from, until, stats, immunities.Contains(DamageType.Chaos), dotStart);
         dotStart = Math.Max(dotStart, PlayerEssenceAuraStarted(player));
         auraDamage = (int)Math.Min(int.MaxValue, (long)auraDamage + AdvanceRemnantAuraLocked(player, from, until, stats, immunities.Contains(DamageType.Physical), dotStart));
         dotStart = Math.Max(dotStart, PlayerRemnantAuraStarted(player));
-        double letheFactor = Get(Stat.KeystoneLetheShade) != 0 && until - dotStart < 1 ? .5 : 1;
+        double letheFactor = letheShade && until <= dotStart + 1 ? .5 : 1;
         int damage = 0, lifeDamage = auraDamage;
         bool cannotBeDamaged = player.Immune || Get(Stat.BaseCannotBeDamaged) > 0;
         if (player.ElementalAilments.HasEffects)
