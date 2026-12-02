@@ -208,7 +208,9 @@ public static partial class Game
             if (crit) damage = DamageModel.CriticalDamage(damage,
                 CriticalMultiplierOn(m, SupportedCriticalMultiplier(player, skillId), now, caster, skill.Stats));
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, now, damage, takenRules);
-            if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: from) is not { } accepted) return;
+            if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: from, cull: cull) is not { } accepted) return;
+            if (ElementalOverloadCritLocked(player, skillId, effect, ownerStats, crit) is { } overload)
+                session.Packet(overload);
             if (totem)
             {
                 ArcaneSurgeOnSpellHitLocked(player, ownerStats, m);

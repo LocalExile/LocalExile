@@ -1092,6 +1092,7 @@ public static partial class Game
         var resistance = HitResistMods(caster, skill.Stats, weaponLocal);
         var blind = BlindHitInput.Capture(caster, skill.Stats, weaponLocal);
         var ailmentSkillStats = attack ? WithWeaponAilmentStats(skill.Stats, weaponLocal) : skill.Stats;
+        var cull = new Cull(0, 0, CannotKill: skill.Stats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0);
         var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: !attack,
             elementalSkill: IsElementalSkill(player, skill.Effect))
             .ForWeapon(weaponLocal);
@@ -1167,7 +1168,10 @@ public static partial class Game
                 damage = WithImpaleHitLocked(player, m, damage, rolled, crit,
                     sourceMultiplier + LifeCriticalMultiplier(m, caster, skill.Stats), settings).Damage;
             }
-            if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: totem.At) is not { } accepted) return;
+            if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: totem.At, cull: cull) is not { } accepted) return;
+            if (ElementalOverloadCritLocked(player, totem.SkillId, SkillsFor(player).EffectId(skill.Effect), ownerStats, crit)
+                is { } overload)
+                session.Packet(overload);
             if (bloodDebuff is not null) ApplyBloodSpellLocked(player.Area, id, m, bloodDebuff, now);
             onHit?.Invoke(id);
             if (!attack) ArcaneSurgeOnSpellHitLocked(player, ownerStats, m);
