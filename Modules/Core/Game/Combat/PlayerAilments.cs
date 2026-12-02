@@ -18,6 +18,7 @@ public static partial class Game
         get(Stat.ActiveSkillIgniteDamagePlusPctFinal))
     {
         NeverFreeze = get(Stat.NeverFreeze) != 0,
+        IgniteDamageIncreasedPct = get(Stat.BurnDamagePlusPct),
         PhysicalDamageCanChill = get(Stat.PhysicalDamageCanChill) != 0,
         AllDamageCanIgnite = get(Stat.AllDamageCanIgnite) != 0 || get(Stat.AllDamageCanIgniteFreezeShock) != 0,
         AllDamageCanFreeze = get(Stat.AllDamageCanFreeze) != 0 || get(Stat.AllDamageCanIgniteFreezeShock) != 0,
