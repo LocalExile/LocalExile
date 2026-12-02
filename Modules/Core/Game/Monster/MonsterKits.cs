@@ -504,6 +504,23 @@ public static class MonsterKits
         List<DeathSkillSpec>? list = null;
         foreach (int effect in effects)
         {
+            if (effect == IcebearerDeathTrigger)
+            {
+                // basiczombie.ao's death cloudspawn calls GeometryTrigger 285, then CGEExpeditionZombie.
+                var cloud = GolemData.Skill(catalog, IcebearerDeathCloud, level).Stats;
+                int variation = cloud.GetValueOrDefault(Stat.GroundMaelstromArtVariation);
+                int cold = cloud.GetValueOrDefault(Stat.BaseColdDamageToDealPerMinute);
+                double seconds = cloud.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+                if (cold > 0 && seconds > 0 && GroundKindOf("Maelstorm", variation) is { ArtCells: > 0 } kind)
+                {
+                    double cloudRadius = kind.ArtCells * Math.Sqrt(Math.Max(0, 1 + cloud.GetValueOrDefault(Stat.BaseSkillAreaOfEffectPlusPct) / 100d));
+                    var coldGround = new MonsterGroundSpec(kind.Type, variation,
+                        new Dictionary<uint, int> { [Stat.BaseColdDamageTakenPerMinute] = cold }, cloudRadius, seconds);
+                    var payload = new MonsterAttack(SkillCatalog.FirstSkillId, 0, 0, DamagePacket.Empty) { Ground = coldGround };
+                    (list ??= []).Add(new DeathSkillSpec(effect, payload, null, cloudRadius, coldGround, null, false));
+                }
+                continue;
+            }
             if (effect < 0) continue;
             string? id = catalog.EffectId(effect);
             bool castsOnDeath = catalog.CastsOnDeath(effect);
@@ -716,6 +733,13 @@ public static class MonsterKits
             if (spec.AreaRadius > 0 && (!attack.Damage.IsZero || spec.Ground is not null))
             {
                 double scaledRadius = spec.AreaRadius * m.Effects.AreaScaleFactor;
+                if (spec.Effect == IcebearerDeathTrigger && spec.Ground is { } cloud)
+                {
+                    foreach (var peer in player.Frames.Players())
+                        if (Still() && ReferenceEquals(peer.Instance, instance) && !peer.Closed && !peer.LeavingArea)
+                            await LeaveSkillGround(peer, id, attack with { Ground = cloud with { Radius = scaledRadius } }, at);
+                    continue;
+                }
                 await MonsterDetachedAreaHit(player, id, m, attack, at, scaledRadius, seq, Still);
             }
         }
