@@ -664,8 +664,46 @@ public static partial class Game
             var skillStats = admittedGem.Stats;
             var weapon = WeaponFor(player);
             var local = weapon.LocalSources;
-            var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
-            double factor = w.DamageFactor;
+            var criticalRoll = w.AttackCritical ?? CaptureSkillCriticalRoll(player, skillId);
+            // The warcry that summoned the warrior exerts this attack. It never consumes a player exertion.
+            double factor = w.DamageFactor * OverexertionDamageMore(skillStats, warcries: 1);
+            if (IsBoneshatter(gem.Effect))
+            {
+                using var mutation = ProjectileMutation(player, advance: false);
+                var attack = CaptureAreaAttack(player, skillId, admittedGem, w.Hand, weapon, null,
+                    factor, factor, "strike") with { ProxyActor = (w.Id, warriorPos), MirageProxy = true };
+                long due = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now));
+                session.Runtime.Schedule(due, () =>
+                {
+                    if (session.Active && player.PlayerLife > 0)
+                        ReleaseBoneshatter(player, session, skillId, gem, warriorPos, aim, targetId, criticalRoll,
+                            0xffff, repeat: 0, cryExerted: false, ruthless: RuthlessUse.None, traumaUse: null,
+                            ancestralTargets: 0, rallyingDamage: null, mirage: attack);
+                });
+                return;
+            }
+            var action = SkillsFor(player).ActionHash(gem.Effect);
+            if (action == SunderWave.Action)
+            {
+                using var mutation = ProjectileMutation(player, advance: false);
+                ScheduleMirageSunder(player, w, admittedGem, weapon, criticalRoll, warriorPos, aim, now, factor);
+                return;
+            }
+            if (action == IceCrashUse.Action
+                && IceCrashUse.Handles(SkillsFor(player).EffectId(gem.Effect)))
+            {
+                using var mutation = ProjectileMutation(player, advance: false);
+                ScheduleMirageIceCrash(player, w, admittedGem, weapon, criticalRoll, warriorPos, aim, now, factor);
+                return;
+            }
+            if (action == PerforateAction)
+            {
+                using var mutation = ProjectileMutation(player, advance: false);
+                SchedulePerforateLocked(player, gem, admittedGem, warriorPos, aim, 0xffff, repeat: 0, w.Hand,
+                    weapon, offCritical: null, criticalRoll, radiusMore: 1, damageMore: factor, ruthless: RuthlessUse.None,
+                    exerted: false, seismicExerted: false, now, mirage: w.Id);
+                return;
+            }
 
             // Projectile component for hybrid melee skills (Lightning Strike, Molten Strike, Frost Blades, Volcanic Fissure, etc.).
             bool hasProjectiles = UsesProjectileRuntime(gem.Effect) && ResolveProjectileDefinition(gem.Effect) is not null;
