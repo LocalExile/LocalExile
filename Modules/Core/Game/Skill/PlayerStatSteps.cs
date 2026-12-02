@@ -423,7 +423,9 @@ public static partial class Game
             if (OwnConsecratedGroundAccuracy(player, FlaskGet) is long accuracy and not 0)
                 AddTo(stats, Stat.AccuracyRatingPlusPct, accuracy);
             AddItemUtilityFlaskRawStats(stats, running, Stats);
-            if (TimedUnholyMightActive(player, AreaTime(player))) stats[Stat.HasUnholyMight] = 1;
+            if (TimedUnholyMightActive(player, AreaTime(player))
+                || player.EnergyShield.Current == 0 && GetIn(stats, Stat.UnholyMightWhileYouHaveNoEnergyShield) > 0)
+                stats[Stat.HasUnholyMight] = 1;
             if (GetIn(stats, Stat.HasUnholyMight) > 0)
             {
                 AddTo(stats, Stat.PhysicalDamagePctToConvertToChaos, 100);
