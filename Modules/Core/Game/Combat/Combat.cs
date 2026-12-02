@@ -6413,8 +6413,8 @@ public static partial class Game
         ApplyMonsterHitLocked(player, m, damage, rampageSource, playerStats, allyAt, cull, null);
 
     static MonsterHit? ApplyTypedMonsterHitLocked(Player player, SpawnedMonster m, int damage, int chaosDamage,
-        (int X, int Y)? allyAt = null, IReadOnlyDictionary<uint, int>? playerStats = null, Cull cull = default, bool critical = false) =>
-        ApplyMonsterHitCoreLocked(player, m, damage, null, playerStats, allyAt, cull, null, chaosDamage, critical: critical);
+        (int X, int Y)? allyAt = null, IReadOnlyDictionary<uint, int>? playerStats = null, Cull cull = default, bool critical = false, Action? onAccepted = null) =>
+        ApplyMonsterHitCoreLocked(player, m, damage, null, playerStats, allyAt, cull, null, chaosDamage, critical: critical, onAccepted: onAccepted);
 
     static MonsterHit? ApplyMonsterIndirectDamageLocked(Player player, SpawnedMonster monster, int damage,
         int chaosDamage = 0, (int X, int Y)? allyAt = null, IReadOnlyDictionary<uint, int>? playerStats = null) =>

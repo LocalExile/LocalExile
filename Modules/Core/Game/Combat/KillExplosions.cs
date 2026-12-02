@@ -176,8 +176,11 @@ public static partial class Game
             var contact = added.IsZero ? packet : resolveHit(basis.Add(DamageType.Physical, added)).Roll(rng);
             var resisted = MitigateMonsterHit(enemy, contact, now, PenetrationAgainst(player, id, now, penetration), cannotPenetrate);
             int damage = MonsterTakesMitigated(enemy, resisted, false, now);
+            void LeechFromHit() => LeechOnHitTargetLocked(player, enemy,
+                MonsterTakenComponents(enemy, resisted, spell: false, now, default), damage, leech!, id);
             if (ApplyTypedMonsterHitLocked(player, enemy, damage,
-                MonsterHitChaosDamage(enemy, resisted, spell: false, now, damage), allyAt: at) is not { } hit)
+                MonsterHitChaosDamage(enemy, resisted, spell: false, now, damage), allyAt: at, cull: cull,
+                onAccepted: leech is null ? null : LeechFromHit) is not { } hit)
                 continue;
             if (hit.StageStarts) CommitBossStage(player, id, enemy, now);
             if (hit.Life == 0) SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
