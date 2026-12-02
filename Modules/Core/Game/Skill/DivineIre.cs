@@ -185,7 +185,7 @@ public static partial class Game
         {
             var offset = ProjectileSession.Vector(at) - ProjectileSession.Vector(origin);
             double along = offset.Dot(direction);
-            return along > 0 && along <= DivineIreBeamLength
+            return along >= 0 && along <= DivineIreBeamLength
                 && Math.Abs(offset.X * direction.Y - offset.Y * direction.X) <= halfWidth;
         }
 
