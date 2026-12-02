@@ -494,6 +494,14 @@ public static partial class Game
             double statsAt = AreaTime(player);
             if (Get(Stat.ManaRegenerationRatePlusPctPer1PctSpellBlockChance) is int regenPerBlock and not 0)
                 AddTo(stats, Stat.ManaRegenerationRatePlusPct, (long)regenPerBlock * player.Pools.SpellBlockChance);
+            int lifeRegenWhileIgnited = Get(Stat.LifeRegenerationPerMinuteWhileIgnited);
+            if (lifeRegenWhileIgnited != 0)
+            {
+                if (player.ElementalAilments.Snapshot(statsAt).Ignite)
+                    AddTo(stats, Stat.BaseLifeRegenerationRatePerMinute, lifeRegenWhileIgnited);
+                if (player.ElementalAilments.NextChangeAt(statsAt) is double change)
+                    StatsChangeIn(change - statsAt);
+            }
             if (Get(Stat.LifeAndEnergyShieldRecoveryRatePlusPctIfStoppedTakingDamageOverTimeRecently) is int stoppedDotRec and not 0
                 && statsAt - player.LastStoppedTakingDotAt <= RecentEvents.WindowSeconds)
             {

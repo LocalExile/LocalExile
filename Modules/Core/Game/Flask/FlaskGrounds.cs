@@ -132,6 +132,18 @@ public static partial class Game
             damagePerMinute / 60d, session.Runtime.Now, desecrated: true);
     }
 
+    static void ChilledGroundWhenHitByAttackLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
+    {
+        int chance = stats.GetValueOrDefault(Stat.ChilledGroundWhenHitWithAttackPct);
+        if (player.PlayerLife == 0 || chance <= 0
+            || !GameServer.Core.World.RandomRolls.Chance(chance, 100, AreaRng(player))) return;
+        const FlaskGrounds.Kind kind = FlaskGrounds.Kind.ChilledGround;
+        const int radius = 16;
+        var at = player.Walk.Position(now);
+        player.FlaskGrounds.Add(new(kind, at.X, at.Y, radius, now + 4, QueueGroundArtLocked(player, kind, at, radius)));
+        PresentNearby(player);
+    }
+
     static void SmokeCloudWhenHitLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
     {
         int chance = stats.GetValueOrDefault(Stat.GroundSmokeWhenHitPct);
