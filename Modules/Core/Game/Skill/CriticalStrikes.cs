@@ -129,6 +129,8 @@ public static partial class Game
     public static bool RollCriticalStrike(Player player, int chance, IReadOnlyDictionary<uint, int>? own = null,
         bool attack = true, SkillCriticalRoll? skillRoll = null, IReadOnlyDictionary<uint, int>? playerStats = null)
     {
+        if (skillRoll?.Forced == true)
+            return !CriticalProhibitedBy(playerStats ?? CharacterPlayerStats(player), attack, own);
         if (chance <= 0 && !(playerStats is null
             ? BoundFateRotations.TryGetValue(player, out _)
             : playerStats.GetValueOrDefault(Stat.AlwaysCrit) != 0) && !HoldingFishingRod(player)) return false;
@@ -141,13 +143,13 @@ public static partial class Game
             : CriticalStrikePolicy.Roll(allowedChance, player.CriticalRandom, CriticalExtraRollsFor(player, playerStats, own));
     }
 
-    public static SkillCriticalRoll CaptureSkillCriticalRoll(Player player, ushort skillId)
+    public static SkillCriticalRoll CaptureSkillCriticalRoll(Player player, ushort skillId, bool forced = false)
     {
         int effect = SkillEffectId(player, skillId) is { } id ? SkillsFor(player).EffectRow(id) : -1;
         var own = skillId == SkillCatalog.FirstSkillId
             ? SkillsFor(player).EffectStats(effect, 1).ToDictionary(kv => kv.Item1, kv => kv.Item2)
             : SupportedSkill(player, skillId).Stats;
-        return new(CriticalExtraRollsFor(player, CharacterPlayerStats(player), own));
+        return new(CriticalExtraRollsFor(player, CharacterPlayerStats(player), own)) { Forced = forced };
     }
 
     // Baited Breath (always_crit_while_holding_fishing_rod): while holding a Fishing Rod every hit is a critical strike

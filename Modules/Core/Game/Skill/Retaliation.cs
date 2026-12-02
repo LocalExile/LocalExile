@@ -25,6 +25,10 @@ public static partial class Game
     sealed class RetaliationState
     {
         public int EnemyHits;
+        public int AcceptedUseModuloFour;
+        public int IntervalMilliseconds;
+        public double NextPeriodicReady;
+        public readonly Dictionary<int, double> Used = [];
     }
 
     static readonly RuleTable<Player, RetaliationState> RetaliationStates = new();
@@ -45,6 +49,88 @@ public static partial class Game
         OpenRetaliationWindows(player, blocked: true, now);
     }
 
+    static void TickPeriodicRetaliationLocked(Player player, double now, Func<uint, int> get)
+    {
+        int interval = get(Stat.KeystoneRetaliationHits) != 0 ? 0 : get(Stat.RetaliationSkillsBecomeUsableEveryXMs);
+        if (interval <= 0)
+        {
+            if (RetaliationStates.TryGetValue(player, out var previous)) previous.IntervalMilliseconds = 0;
+            return;
+        }
+        var state = RetaliationStates.GetOrCreateValue(player);
+        double seconds = interval / 1000d;
+        if (state.IntervalMilliseconds != interval)
+        {
+            state.IntervalMilliseconds = interval;
+            state.NextPeriodicReady = now + seconds;
+        }
+        if (now < state.NextPeriodicReady) return;
+        state.NextPeriodicReady += (1 + Math.Floor((now - state.NextPeriodicReady) / seconds)) * seconds;
+        OpenRetaliationWindows(player, blocked: true, now);
+    }
+
+    static bool RecordRetaliationUseLocked(Player player, int effect, double now)
+    {
+        player.RecentEvents.Record(StatConditions.UsedRetaliation, now);
+        var state = RetaliationStates.GetOrCreateValue(player);
+        state.Used[effect] = now;
+        state.AcceptedUseModuloFour = (state.AcceptedUseModuloFour + 1) % 4;
+        var stats = PlayerStatValues(player);
+        if (stats.GetValueOrDefault(Stat.ArmourPlusPctPerRetaliationUsedInPast10Seconds) != 0
+            || stats.GetValueOrDefault(Stat.TrackNumberOfRetaliationSkillsUsedInPast10Seconds) != 0)
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+        OpenOtherRetaliationLocked(player, effect, now, stats);
+        return state.AcceptedUseModuloFour == 0 && stats.GetValueOrDefault(Stat.EveryFourthRetaliationUsedIsACriticalStrike) != 0;
+    }
+
+    static void OpenOtherRetaliationLocked(Player player, int usedEffect, double now, IReadOnlyDictionary<uint, int> stats)
+    {
+        int chance = stats.GetValueOrDefault(Stat.GainRandomRetaliationRequirementOnRetaliationUsedChancePct);
+        if (chance <= 0) return;
+        var catalog = SkillsFor(player);
+        bool arsenal = stats.GetValueOrDefault(Stat.KeystoneRetaliationHits) != 0;
+        var candidates = GemSkillEffects(player).Where(gem => gem.Effect != usedEffect)
+            .Select(gem => (gem.Id, gem.Effect, Gate: RetaliationOpportunity(catalog.EffectId(gem.Effect))))
+            .Where(gem => gem.Gate is { } gate && (!arsenal || !gate.OnBlock)
+                && WeaponRestricted(player, gem.Effect) is null
+                && SupportedSkill(player, gem.Id) is { RequirementsMet: true } supported
+                && PlacedKind(supported) == default && !IsTotemSkill(player, gem.Id))
+            .GroupBy(gem => gem.Effect).ToArray();
+        var rng = AreaRng(player);
+        if (candidates.Length == 0 || !RandomRolls.Chance(chance, 100, rng)) return;
+        foreach (var gem in candidates[rng.Next(candidates.Length)])
+        {
+            if (catalog.ActionHash(gem.Effect) is not ushort action) continue;
+            double duration = RetaliationWindowSeconds(player, SupportedSkill(player, gem.Id).Stats);
+            if (duration <= 0) continue;
+            var gate = gem.Gate.GetValueOrDefault();
+            player.RecentEvents.Record(gate.Event, now);
+            ShowRetaliationWindow(player, gem.Id, action, gate.Buff, duration);
+        }
+    }
+
+    static void AddRecentRetaliationArmour(Player player, Dictionary<uint, int> stats)
+    {
+        int perSkill = stats.GetValueOrDefault(Stat.ArmourPlusPctPerRetaliationUsedInPast10Seconds);
+        if (perSkill == 0 && stats.GetValueOrDefault(Stat.TrackNumberOfRetaliationSkillsUsedInPast10Seconds) == 0) return;
+        if (player.PlayerLife == 0 || !RetaliationStates.TryGetValue(player, out var state)) return;
+        double now = AreaTime(player), next = double.PositiveInfinity;
+        int count = 0;
+        foreach (double used in state.Used.Values)
+        {
+            double expires = used + 10;
+            if (expires <= now) continue;
+            count++;
+            next = Math.Min(next, expires);
+        }
+        if (count == 0) return;
+        StatsChangeAt(next, () => AreaTime(player));
+        stats[Stat.NumUniqueRetaliationSkillsUsedInPast10Seconds] = count;
+        if (perSkill != 0)
+            stats[Stat.PhysicalDamageReductionRatingPlusPct] = ActorScale.Saturate(
+                (long)stats.GetValueOrDefault(Stat.PhysicalDamageReductionRatingPlusPct) + (long)count * perSkill);
+    }
+
     // The invisible BuffDefinitions rows unlock the native skill buttons for the same window the server validates.
     static void OpenRetaliationWindows(Player player, bool blocked, double now)
     {
@@ -59,13 +145,16 @@ public static partial class Game
             double duration = RetaliationWindowSeconds(player, SupportedSkill(player, gem.Id).Stats);
             if (duration <= 0) continue;
             if (gate.Event != originalGate) player.RecentEvents.Record(gate.Event, now);
-            player.Area.Buffs.Set(player.Id, BuffRows.Spec(gate.Buff, player.Id, null, duration, tag: gem.Id) with
-            {
-                SourceSkill = gem.Id,
-                ActiveSkill = (gem.Id, action),
-            });
+            ShowRetaliationWindow(player, gem.Id, action, gate.Buff, duration);
         }
     }
+
+    static void ShowRetaliationWindow(Player player, ushort skill, ushort action, ushort buff, double duration) =>
+        player.Area.Buffs.Set(player.Id, BuffRows.Spec(buff, player.Id, null, duration, tag: skill) with
+        {
+            SourceSkill = skill,
+            ActiveSkill = (skill, action),
+        });
 
     static void SpendRetaliationWindow(Player player, RetaliationGate gate)
     {
