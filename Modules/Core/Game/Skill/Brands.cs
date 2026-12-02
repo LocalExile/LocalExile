@@ -524,12 +524,18 @@ public static partial class Game
         int? castMs = CastMs(player, gem.Effect, skillId);
         if (castMs is null) return false;
         double delay = castMs.Value / 1000.0 * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
-        await Task.Delay(TimeSpan.FromSeconds(Math.Max(0.03, delay)));
-        await WhilePaused(player);
-        if (player.Closed || player.LeavingArea || !current() || player.ActionInterruptionGeneration != recoveryGeneration)
-            return false;
-
-        return await ResolveCastBrand(player, skillId, gem, to, recoveryGeneration, current);
+        int repeats = SpellRepeats(player, skillId, gem.Effect);
+        var source = SupportedSkill(player, skillId);
+        bool spawned = false;
+        for (int repeat = 0; repeat <= repeats; repeat++)
+        {
+            await AreaDelay(player, repeat == 0 ? Math.Max(TickSeconds, delay) : castMs.Value / 1000d);
+            await WhilePaused(player);
+            if (player.Closed || player.LeavingArea || !current() || player.ActionInterruptionGeneration != recoveryGeneration
+                || !SameTriggerSource(source, SupportedSkill(player, skillId))) break;
+            spawned |= await ResolveCastBrand(player, skillId, gem, to, recoveryGeneration, current);
+        }
+        return spawned;
     }
 
     internal static async Task<bool> ResolveCastBrand(Player player, ushort skillId,
