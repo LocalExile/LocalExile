@@ -1430,7 +1430,7 @@ public static partial class Game
         double? periodicRegenStart = null, periodicShieldRegenStart = null, periodicCleanseStart = null;
         double periodicLifePerSecond = 0, periodicEsPerSecond = 0, periodicShieldRegenPerEvasion = 0, piousScaledFactor = 0, piousWardBreakFactor = 0;
         Dictionary<uint, int> recoveryStats = [];
-        int RecoveryStat(uint key) => recoveryStats.GetValueOrDefault(key);
+        Func<uint, int> RecoveryStat = key => recoveryStats.GetValueOrDefault(key);
         var cachedRf = player.RighteousFire;
         var rates = RecoveryRates.GetOrCreateValue(updates);
         EveryFrameAsPlayer(player, () => PlayerUpdatesCurrent(player, updates), async player =>
