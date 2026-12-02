@@ -358,8 +358,12 @@ public static partial class Game
         {
             if (golem.Definition.Kind == "RagingSpirit" && Get(Stat.RagingSpiritDamagePlusPct) is int spiritDamage and not 0)
                 values[Stat.DamagePlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.DamagePlusPct) + spiritDamage);
-            if (golem.Definition.Kind == "Spectre" && Get(Stat.SpectresCriticalStrikeChancePlusPct) is int spectreCrit and not 0)
-                values[Stat.CriticalStrikeChancePlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.CriticalStrikeChancePlusPct) + spectreCrit);
+            if (golem.Definition.Kind == "Spectre")
+            {
+                GolemAdd(values, Stat.CriticalStrikeChancePlusPct, Get(Stat.SpectresCriticalStrikeChancePlusPct));
+                GolemAdd(values, Stat.AdditionalBaseCriticalStrikeChance, Get(Stat.SpectresAdditionalBaseCriticalStrikeChance));
+                GolemAdd(values, Stat.NumberOfAdditionalProjectiles, Get(Stat.SpectresNumberOfAdditionalProjectiles));
+            }
             values[Stat.GlobalMinimumAddedPhysicalDamage] = values.GetValueOrDefault(Stat.GlobalMinimumAddedPhysicalDamage)
                 + Get(Stat.NonGolemMinionGlobalMinimumAddedPhysicalDamage);
             values[Stat.GlobalMaximumAddedPhysicalDamage] = values.GetValueOrDefault(Stat.GlobalMaximumAddedPhysicalDamage)
@@ -920,6 +924,12 @@ public static partial class Game
             hash.Add(GolemStat(playerStats, Stat.HolyRelicCooldownRecoveryPlusPct));
         if (golem.Definition.Kind == "RagingSpirit")
             hash.Add(GolemStat(playerStats, Stat.RagingSpiritsAlwaysIgnite));
+        if (golem.Definition.Kind == "Spectre")
+        {
+            hash.Add(GolemStat(playerStats, Stat.SpectresCriticalStrikeChancePlusPct));
+            hash.Add(GolemStat(playerStats, Stat.SpectresAdditionalBaseCriticalStrikeChance));
+            hash.Add(GolemStat(playerStats, Stat.SpectresNumberOfAdditionalProjectiles));
+        }
         hash.Add(LivingZombieCorpse(golem, playerStats));
         if (golem.Definition.Kind == "RagingSpirit") hash.Add(GolemStat(playerStats, Stat.SummonRagingSpiritMeleeSplashFireDamageOnly));
         if (golem.Definition.Kind is "Skeleton" or "VaalSkeleton")
