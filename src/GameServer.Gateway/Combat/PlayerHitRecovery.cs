@@ -111,7 +111,7 @@ public sealed class PlayerHitRecovery
         int stunRecovery = get(Stat.StunRecoveryPlusPct);
         if (stunRecovery == 0) stunRecovery = get(Stat.BaseStunRecoveryPlusPct);
         double recovery = 1 + stunRecovery / 100.0;
-        double duration = 1 + get(Stat.StunDurationOnSelfPlusPct) / 100.0;
+        double duration = 1 + (get(Stat.StunDurationOnSelfPlusPct) + stunDurationIncrease) / 100.0;
         if (recovery <= 0 || duration <= 0 || !double.IsFinite(actionSpeed) || actionSpeed <= 0) return 0;
         // Action speed also scales the recovery animation; stun_recovery_+% is the separate, additive stun stat.
         // Monster.ot adds 20% more melee stun duration (object_inherent_melee_hit_stun_duration_+%_final = 20).
