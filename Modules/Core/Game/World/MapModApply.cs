@@ -248,7 +248,7 @@ public static partial class Game
             if (monster.Rarity == MonsterRarity.Unique)
                 scarabMonsterInc += Math.Max(0, mods.Get(Stat.MapUniqueMonsterScarabDropsPlusPct)) / 100.0;
             else if (monster.Rarity == MonsterRarity.Rare)
-                scarabMonsterInc += Math.Max(0, mods.Get(Stat.MapRareMonsterScarabDropsPlusPctPerModifier)) * monster.Mods.Mods.Count / 100.0;
+                scarabMonsterInc += Math.Max(0, mods.Get(Stat.MapRareMonsterScarabDropsPlusPctPerModifier)) * monster.Mods.AffixCount / 100.0;
             scarabMore = Math.Max(0, 100 + scarabUber) / 100.0
                 * Math.Max(0, 100 + mods.Get(Stat.MapScarabDropChancePlusPctFinalFromFaridunWish)) / 100.0
                 * scarabMonsterInc;

@@ -22,6 +22,19 @@ public sealed record MonsterModSet(IReadOnlyList<ItemMod> Mods, IReadOnlyList<ui
 
     /// <summary>The rolled affixes (the explicit list), without the rarity's own mods.</summary>
     public IEnumerable<ItemMod> Affixes => Mods.Where(m => m.Section == ModSection.Explicit);
+
+    /// <summary>How many affixes the monster rolled (<see cref="Affixes"/>), counted without allocating: the rarity's own
+    /// mods are in <see cref="Mods"/> too (12 for a rare monster), so <c>Mods.Count</c> is not the affix count.</summary>
+    public int AffixCount
+    {
+        get
+        {
+            int count = 0;
+            for (int i = 0; i < Mods.Count; i++)
+                if (Mods[i].Section == ModSection.Explicit) count++;
+            return count;
+        }
+    }
 }
 
 /// <summary>

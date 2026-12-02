@@ -262,7 +262,7 @@ public static partial class Game
             double innateIiq = rawMonsterIiq > baseIiq ? (100.0 + rawMonsterIiq) / (100.0 + baseIiq)
                 : rawMonsterIiq < 0 ? Math.Max(0.0, 100.0 + rawMonsterIiq) / 100.0 : 1.0;
             // Retail 3.20+ rare monster per-affix reward scaling beyond baseline 2 affixes (+15% IIQ / +30% IIR per extra mod).
-            int extraRareMods = monster.Rarity == MonsterRarity.Rare ? Math.Max(0, monster.Mods.Mods.Count - 2) : 0;
+            int extraRareMods = monster.Rarity == MonsterRarity.Rare ? Math.Max(0, monster.Mods.AffixCount - 2) : 0;
             double extraMonsterIiq = monster.Effects[Stat.BaseItemFoundQuantityPlusPct]
                 + monster.Effects[MapSulphite.EnragedQuantity] / 100.0
                 + extraRareMods * 15.0;
