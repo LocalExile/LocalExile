@@ -134,7 +134,8 @@ public static partial class Game
         player.SharedAuras = [.. player.Auras.Values.Where(a => !a.SelfOnly && SharedPlayerAura(a.EffectId)).Select(a => new SharedAura(a,
                 AuraRadius.Of(a, player.Pools.AuraAreaPct, SkillsFor(player), Stats),
                 player.Pools.AuraEffectPct + a.SupportEffectPct)).Concat(SharedAvianAuras(player)),
-            .. HasPerquilAllyLuck(player) ? [PerquilLuck] : Array.Empty<SharedAura>()];
+            .. HasPerquilAllyLuck(player) ? [PerquilLuck] : Array.Empty<SharedAura>(),
+            .. HasActiveGarbAura(player, GarbAllySpeedTemplate) ? [GarbAllySpeed] : Array.Empty<SharedAura>()];
         player.Fortification = OwnFortificationShareLocked(player, AreaTime(player));
         SyncSharedAuraZones(player, player.SharedAuras);
     }

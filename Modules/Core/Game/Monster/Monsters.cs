@@ -3367,7 +3367,7 @@ public static partial class Game
             enemyCritAgainstSelf += blindEnemyCrit;
         rolled = MonsterModHitAgainstTarget(m, rolled, player.PlayerLife, player.PlayerMaxLife, player.IncomingHitRandom, out bool monsterCritical,
             () => SelfCriticalReduction(player),
-            now: now, cannotCrit: MonsterAttackCannotCrit(player, m, a)
+            now: now, cannotCrit: MonsterAttackCannotCrit(player, m, a, now)
                 || (StatOf(Stat.EnemiesPoisonedByYouCannotDealCriticalStrikes) != 0 && m.Poisons.Stacks(now) > 0),
             additionalCritical: PlayerBrittleCriticalChance(player, now) + StatOf(Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf),
             // Overwhelm's aura lowers the multiplier of a monster in it: -30 base_critical_strike_multiplier_+.
@@ -3378,7 +3378,7 @@ public static partial class Game
         // The player's passive enemy auras with a conversion: the hit and its ailment base convert alike, so ignite
         // sees the converted damage. Converting does not remove stun, so the hit recovery below reads a.Damage.
         var baseHit = baseDamage.Scale(SpiderOutgoingFactor(m, now));
-        if (EnemyAuraConversionLocked(player, m, here, now, StatOf) is { } auraConversion)
+        if (EnemyAuraConversionLocked(player, m, here, now) is { } auraConversion)
             (rolled, baseHit) = (rolled.Convert(auraConversion), baseHit.Convert(auraConversion));
         // Glacial Wave, Sap and Frigid Wake: less/reduced damage dealt scales both the hit and its ailment base.
         double lessened = m.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(m, now)

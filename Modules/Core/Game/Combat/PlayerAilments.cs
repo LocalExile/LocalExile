@@ -564,7 +564,9 @@ public static partial class Game
             get(Stat.ActionSpeedMinusPctFromChill))
             * (unaffectedByTc ? 1 : TemporalChainsActionFactor(get(Stat.TemporalChainsActionSpeedPlusPctFinal)));
         if (FlaskPetrified(player, now)) factor = 0;
-        if (get(Stat.ActionSpeedCannotBeReducedBelowBase) != 0) factor = Math.Max(1, factor);
+        if (get(Stat.ActionSpeedCannotBeReducedBelowBase) != 0
+            || player.ReceivedAuras.Values.Any(a => a.EffectId == AuraCatalog.GarbAllySpeed))
+            factor = Math.Max(1, factor);
         else if (get(Stat.ActionSpeedIsAtLeast90Pct) != 0) factor = Math.Max(0.9, factor);
         // Rakiata's Leadership: action speed cannot be modified below 100% + this value (the level 1 spirit's 10 is
         // the wiki's "at least 110% of base value").

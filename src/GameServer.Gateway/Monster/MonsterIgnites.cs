@@ -124,7 +124,7 @@ public sealed class MonsterIgnites
     // spreading ignite puts on this one, set again every AI tick (<see cref="Proliferated"/>).
     readonly record struct Ignite(double From, double Until, double DamagePerSecond, bool Aggravated = false, int Spread = 0,
         bool Proliferated = false, int DamageTakenPct = 0, ulong? Source = null, int ConcurrentLimit = 1, long Id = 0,
-        KillLootSupport Loot = default, Player? SpreadOwner = null);
+        KillLootSupport Loot = default, Player? SpreadOwner = null, int PhysicalConversion = 0);
     public readonly record struct SpreadingIgnite(double DamagePerSecond, double Until, int Radius, KillLootSupport Loot,
         int DamageTakenPct, Player? Owner);
     readonly List<Ignite> active = [];
@@ -285,6 +285,15 @@ public sealed class MonsterIgnites
     public bool Burning => active.Count > 0;
     public bool BurningAt(double now) => active.Any(ignite => ignite.From <= now && now < ignite.Until);
 
+    public int ActivePhysicalConversion(double now)
+    {
+        int percent = 0;
+        foreach (var ignite in active)
+            if (ignite.From <= now && now < ignite.Until)
+                percent = Math.Max(percent, ignite.PhysicalConversion);
+        return percent;
+    }
+
     /// <summary>Nothing burns and no buff is shown.</summary>
     public bool Idle => active.Count == 0 && Buff is null && accrued == 0;
 
@@ -338,7 +347,7 @@ public sealed class MonsterIgnites
         TryApply(settings, critical, now, avoid, immune, random, damageTakenPct, out perSecond, null);
 
     public bool TryApply(Settings settings, bool critical, double now, int avoid, bool immune, Random random,
-        int damageTakenPct, out double perSecond, Player? spreadOwner)
+        int damageTakenPct, out double perSecond, Player? spreadOwner, int physicalConversion = 0)
     {
         perSecond = 0;
         if (settings.NeverFromCrit) critical = false;
@@ -349,7 +358,7 @@ public sealed class MonsterIgnites
         var (min, max) = critical ? (settings.CriticalMin, settings.CriticalMax) : (settings.Min, settings.Max);
         perSecond = min + (Math.Max(min, max) - min) * random.NextDouble();
         return Add(now, perSecond, settings.Seconds, settings.Aggravated, settings.Spread, damageTakenPct,
-            settings.Stacks, settings.Loot, spreadOwner);
+            settings.Stacks, settings.Loot, spreadOwner, physicalConversion);
     }
 
     /// <summary>An ignite already worked out (its chance rolled, its damage and duration final). True when added.</summary>
@@ -370,7 +379,7 @@ public sealed class MonsterIgnites
         Add(now, perSecond, seconds, false, 0, 0, 1, loot);
 
     bool Add(double now, double perSecond, double seconds, bool aggravated, int spread, int damageTakenPct, int concurrentLimit,
-        KillLootSupport loot = default, Player? spreadOwner = null)
+        KillLootSupport loot = default, Player? spreadOwner = null, int physicalConversion = 0)
     {
         if (!(perSecond > 0) || !(seconds > 0)) return false;
         if (active.Count == 0) { last = now; carry = 0; }
@@ -378,7 +387,7 @@ public sealed class MonsterIgnites
         if (radius > 0) Interlocked.Increment(ref spreadsAdded);
         active.Add(new(now, now + seconds / expiryRate, perSecond, aggravated, radius,
             DamageTakenPct: Math.Max(0, damageTakenPct), ConcurrentLimit: concurrentLimit, Id: ++nextId, Loot: loot,
-            SpreadOwner: radius > 0 ? spreadOwner : null));
+            SpreadOwner: radius > 0 ? spreadOwner : null, PhysicalConversion: physicalConversion));
         hasConcurrentIgnites |= concurrentLimit > 1;
         LastApplied = now;
         return true;

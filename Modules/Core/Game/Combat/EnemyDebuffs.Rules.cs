@@ -469,6 +469,23 @@ public static partial class Game
         if (stats.Count > 0) auras.Add(new(template, name, definition, radius, targets, stats));
     }
 
+    static bool GarbPreventsMonsterCritical(Player viewer, SpawnedMonster attacker, double now)
+    {
+        if (!attacker.Hostile || !double.IsFinite(now)) return false;
+        var at = attacker.Walk.Position(now);
+        if (Reaches(viewer)) return true;
+        if (viewer.Instance is { } instance)
+            foreach (var peer in instance.PlayersExcept(viewer.Id))
+                if (Reaches(peer)) return true;
+        return false;
+
+        bool Reaches(Player wearer) => ReferenceEquals(wearer.Area, viewer.Area)
+            && Dist(at, wearer.Walk.Position(now)) <= GarbCriticalRadius
+            && HasActiveGarbAura(wearer, GarbCriticalTemplate);
+    }
+
+    const int GarbCriticalRadius = 60;
+
     static EnemyDebuffScope PrepareEnemyDebuffs(Player player, double now, IReadOnlyList<PassiveBuffAuras.Aura> current,
         ushort[] currentNodes, bool hardMode, DebuffSteps steps)
     {
@@ -582,6 +599,8 @@ public static partial class Game
         {
             AddHelmetEnemyAura(player, auras, 296, "NearbyEnemiesIncreasedFireColdResistUnique__1_", 1459, 30, [3]);
             AddHelmetEnemyAura(player, auras, 528, "UniqueEnemyLifeReserved", 2168, 30, [3, 4]);
+            if (HasActiveGarbAura(player, GarbCriticalTemplate))
+                auras.Add(new(GarbCriticalTemplate, "NearbyEnemiesCannotCritUnique__1", GarbCriticalBuff, GarbCriticalRadius, [3], []));
         }
         int totemDamageTaken = cursing ? playerStats.GetValueOrDefault(Stat.TotemsNearbyEnemiesDamageTakenPlusPct) : 0;
         int perPair = cursing ? playerStats.GetValueOrDefault(Stat.NearbyEnemiesPhysicalDamageTakenPlusPctPer2fortificationOnYou) : 0;
@@ -855,7 +874,8 @@ public static partial class Game
             if (!m.PlayerAuras.ContainsKey((player.Id, aura.Definition)))
             {
                 m.PlayerAuras[(player.Id, aura.Definition)] = 1;
-                player.Area.Buffs.Set(id, new(aura.Definition, player.Id));
+                player.Area.Buffs.Set(id, new(aura.Definition, player.Id,
+                    Values: aura.Template == GarbCriticalTemplate ? [1u] : null));
                 counts[0]++;
             }
             if (scope.Impurities?.TryGetValue(aura.Definition, out double until) == true)

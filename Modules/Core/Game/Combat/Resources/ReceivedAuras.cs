@@ -9,6 +9,22 @@ public static partial class Game
     static readonly SharedAura PerquilLuck = new(new(ushort.MaxValue - 2, -1,
         AuraCatalog.PerquilAllyLuck, "Perquil's Toe", 0, 1175, 0, 0), 50, 0);
 
+    const int GarbCriticalTemplate = 285, GarbAllySpeedTemplate = 286;
+    const ushort GarbCriticalBuff = 1290;
+    static readonly SharedAura GarbAllySpeed = new(new(ushort.MaxValue - 3, -1,
+        AuraCatalog.GarbAllySpeed, "Garb of the Ephemeral", 0, 1291, 0, 0), 50, 0);
+
+    static bool HasActiveGarbAura(Player player, int template)
+    {
+        if (player is not { PlayerLife: > 0, Closed: false, LeavingArea: false } || InTown(player)
+            || ItemsOf(player).Items(PlayerInventories.BodyArmour) is not [var armour, ..]
+            || armour.Item.Rarity != ItemRarity.Unique || IsInactive(player, armour.Id)) return false;
+        var mods = ItemsFor(player).Mods;
+        foreach (var mod in ItemModStats.AllMods(armour.Item))
+            if (mods.ByHash(mod.Hash)?.BuffTemplate == template && mod.Values is [> 0, ..]) return true;
+        return false;
+    }
+
     static bool HasPerquilAllyLuck(Player player)
     {
         if (player.PlayerLife == 0 || InTown(player)
@@ -76,6 +92,7 @@ public static partial class Game
                          .Where(id => id is "AvianMightShared" or "AvianFlightShared" && !previousAvian.Contains(id)))
                 QueueTwisterGainLocked(player);
             player.AuraStatsDirty = true;
+            MarkPlayerStats(player, PlayerStatStep.Auras);
             MarkPlayerStats(player, PlayerStatStep.VaalAura);
             player.Pools = BuildPoolsFor(player, player.Pools.Level);
             player.ApplyMovementSpeed();
@@ -136,9 +153,11 @@ public static partial class Game
             foreach (var a in player.Auras.Values)
                 if (!a.SelfOnly && SharedPlayerAura(a.EffectId) && SharedAuraReaches(player, player.Id, a.SkillId, id))
                     icons.Add((a.BuffRow, player.Id));
-        if (player.PlayerLife > 0 && player.SharedAuras.Contains(PerquilLuck)
-            && SharedAuraReaches(player, player.Id, PerquilLuck.Aura.SkillId, id))
-            icons.Add((PerquilLuck.Aura.BuffRow, player.Id));
+        if (player.PlayerLife > 0)
+            foreach (var aura in player.SharedAuras)
+                if ((aura == PerquilLuck || aura == GarbAllySpeed)
+                    && SharedAuraReaches(player, player.Id, aura.Aura.SkillId, id))
+                    icons.Add((aura.Aura.BuffRow, player.Id));
         foreach (var p in player.Instance.PlayersExcept(player.Id).Where(p => p.PlayerLife > 0))
             foreach (var a in p.SharedAuras)
                 if (SharedAuraReaches(player, p.Id, a.Aura.SkillId, id)) icons.Add((a.Aura.BuffRow, p.Id));
@@ -163,10 +182,13 @@ public static partial class Game
                 .SelectMany(p => p.SharedAuras.Where(a => Reaches(p.Id, a.Aura.SkillId))
                     .Select(a => a.Aura with { AffectsSelf = true, ExternalEffectPct = a.Effect })))
             .ToList();
-        if (player.PlayerLife > 0 && player.SharedAuras.Contains(PerquilLuck) && Reaches(player.Id, PerquilLuck.Aura.SkillId))
-            auras.Add(PerquilLuck.Aura);
+        if (player.PlayerLife > 0)
+            foreach (var aura in player.SharedAuras)
+                if ((aura == PerquilLuck || aura == GarbAllySpeed) && Reaches(player.Id, aura.Aura.SkillId))
+                    auras.Add(aura.Aura);
         var shared = SelectMinionAuras(player, id, auras, 0);
         var values = AuraCatalog.RawStats(auras, 0, skills, Stats).ToDictionary(p => p.Key, p => p.Value);
+        if (body is not null) body.ReceivedActionFloor = values.GetValueOrDefault(Stat.ActionSpeedCannotBeReducedBelowBase) != 0;
         WithTemporaryAuraStats(auras, 0, values);
         foreach (string ailment in new[] { "ignite", "freeze", "chill", "shock", "scorch", "brittle", "sap" })
             if (values.GetValueOrDefault(Stat.Of($"base_immune_to_{ailment}")) != 0) values[Stat.Of($"immune_to_{ailment}")] = 1;
