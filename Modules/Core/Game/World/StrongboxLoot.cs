@@ -88,6 +88,8 @@ public static class StrongboxLoot
         var league = LeagueFor(player);
         var rules = league.Rules;
         var boxContext = DropContext.Strongbox(areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
+        // The over-level penalty compares the character with the area's level, not with the box's raised item level.
+        double dropPenalty = ItemDrops.DropPenaltyMultiplier(player.Pools.Level, level);
         level = Math.Clamp(level + Math.Max(0, boxStat("chest_dropped_item_level_+")), 1, 100);
         // Official PoE: Area/Map IIQ and IIR (including additive Eldritch Altars) scale Strongboxes; Player IIQ/IIR
         // NEVER apply to chests or strongboxes. Party quantity applies to eligible strongboxes except Cartographer's
@@ -101,7 +103,6 @@ public static class StrongboxLoot
             AreaIiqPct = stats.Quantity + (appraiser ? 0 : altarIiq),
             AreaIirPct = stats.Rarity + altarIir + (appraiser ? 3 * altarIiq : 0),
         };
-        double dropPenalty = ItemDrops.DropPenaltyMultiplier(player.Pools.Level, level);
         bool partyExempt = box.Kind is Contents.Map or Contents.Card || boxStat("chest_no_regular_drops") != 0;
         double partyScale = partyExempt ? 1.0 : PartyQuantityFactor(player);
         int boxIiqPct = Stat("map_strongbox_item_quantity_+%") + boxStat("chest_item_quantity_+%") + boxStat("chest_hidden_item_quantity_+%");
