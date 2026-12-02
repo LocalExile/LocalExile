@@ -2571,7 +2571,8 @@ public static partial class Game
     static void GainManaBeforeEnemyHitLocked(Player player, IReadOnlyDictionary<uint, int> stats)
     {
         int pct = stats.GetValueOrDefault(Stat.MissingUnreservedManaPctGainedAsManaBeforeHit);
-        if (pct <= 0 || player.PlayerLife == 0 || stats.GetValueOrDefault(Stat.NoManaRecovery) != 0) return;
+        if (pct <= 0 || player.PlayerLife == 0 || stats.GetValueOrDefault(Stat.NoManaRecovery) != 0
+            || ManaRecoveryBlocked(player, ProjectileWorldTime(player))) return;
         uint cap = (uint)UnreservedMana(player);
         if (player.PlayerMana >= cap) return;
         var leech = LeechOf(player);

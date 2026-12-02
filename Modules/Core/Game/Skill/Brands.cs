@@ -1171,7 +1171,8 @@ public static partial class Game
                 TriggerWintertideEndLocked(player, state, brand, at, playerStats, now, bytes);
 
             // Brand Mastery Brand1: "Recover 10% of Mana when a Brand expires while Attached"
-            if (!replaced && BrandStat(playerStats, "recover_%_mana_when_attached_brand_expires") is int manaPct and > 0)
+            if (!replaced && !ManaRecoveryBlocked(player, now)
+                && BrandStat(playerStats, "recover_%_mana_when_attached_brand_expires") is int manaPct and > 0)
             {
                 uint gain = (uint)Math.Max(1, player.Pools.Mana * (long)manaPct / 100);
                 uint cap = (uint)Math.Max(0, UnreservedMana(player));

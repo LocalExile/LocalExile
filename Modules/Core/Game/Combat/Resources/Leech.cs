@@ -201,8 +201,9 @@ public static partial class Game
         player.PlayerLife = PetrifiedBlood.RecoverLife(player, life,
             instant.Life + (session.RecoversLife && !session.LifeGainOnHitBlocked ? gain.Life + percentageLife : 0),
             ref session.LifeInstantCarry, minimum: 1);
-        player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), instant.Mana + gain.Mana,
-            ref session.ManaInstantCarry);
+        if (!ManaRecoveryBlocked(player, now))
+            player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), instant.Mana + gain.Mana,
+                ref session.ManaInstantCarry);
         player.EnergyShield.Gain(instant.EnergyShield + (session.RecoversEnergyShield ? gain.EnergyShield : 0));
         session.InstantLifeChanged |= life != player.PlayerLife;
         session.InstantManaChanged |= mana != player.PlayerMana;
