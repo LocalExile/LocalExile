@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Buffers.Binary;
+using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
 using GameServer.Core.Projectiles;
@@ -726,6 +727,75 @@ public class LockstepMonsterTests : IDisposable
             PlayerInventories.Forget("ShotSequenceTrue");
             TestEnvironment.ReleaseSaves(saves);
         }
+    }
+
+    [Theory]
+    [InlineData(2915)]
+    [InlineData(2916)]
+    public async Task Breaker_Toruul_spectral_throw_hits_a_player_who_steps_into_the_return_path(int effect)
+    {
+        var clock = new ToruulClock { At = 4 };
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        var player = fixture.Player;
+        var saved = Game.AreaUpdateContext.Value;
+        try
+        {
+            Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+            player.ProjectileRuntimeState = fixture.Session;
+            player.Walk.Teleport(113, 140, clock.At);
+            var variety = Assert.IsType<MonsterCatalog.Variety>(Game.Monsters.Find("4191"));
+            uint id = await Game.SpawnMonster(player, variety, 75, MonsterRarity.Unique, 100, 100,
+                mods: MonsterModSet.None, placement: Game.MonsterPlacement.Established);
+            var toruul = player.Area.Monsters[id];
+            var attack = Assert.Single(toruul.Kit, entry => entry.Effect == effect).Attack;
+            var projectile = Assert.IsType<SkillCatalog.MonsterProjectileInfo>(attack.Projectile);
+            uint life = player.PlayerLife;
+            Game.LaunchMonsterProjectile(player, id, toruul, attack, projectile, toruul.ActionGeneration,
+                orderedAim: (130, 100), sequence: 0x8001, releasedFrom: (100, 100));
+            var runtime = fixture.Session.Runtime;
+            Step();
+            var flight = Assert.Single(runtime.Projectiles);
+
+            for (int frame = 0; frame < 120 && flight.Phase == 0 && runtime.Projectiles.Contains(flight); frame++)
+                Step();
+
+            Assert.Equal(1, flight.Phase);
+            Assert.Contains(flight, runtime.Projectiles);
+            Assert.Equal(life, player.PlayerLife);
+            Assert.True(flight.Direction.X < 0);
+            Assert.True(flight.Position.X > 105);
+
+            var target = flight.Position + flight.Direction * ((flight.Position - new ProjectileVector(100, 100)).Length / 2);
+            player.Walk.Teleport((int)Math.Round(target.X), (int)Math.Round(target.Y), clock.At);
+            for (int frame = 0; frame < 120 && runtime.Projectiles.Contains(flight); frame++)
+                Step();
+
+            await DrainProjectileOutput(fixture.Session);
+            Assert.InRange(player.PlayerLife, 1u, life - 1);
+            Assert.DoesNotContain(flight, runtime.Projectiles);
+
+            void Step()
+            {
+                clock.At += .033;
+                fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+            }
+        }
+        finally { Game.AreaUpdateContext.Value = saved; }
+    }
+
+    static async Task DrainProjectileOutput(Game.ProjectileSession session)
+    {
+        var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Enqueue(() => { drained.SetResult(); return Task.CompletedTask; });
+        await drained.Task.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    sealed class ToruulClock : IPlayerUpdateSchedule
+    {
+        public double At;
+        public double Now(Player player) => At;
+        public Task Wait(int milliseconds, CancellationToken stopping) =>
+            Task.Delay(Timeout.Infinite, stopping);
     }
 
     sealed class MortarContactWorld(bool dodge) : IProjectileWorld
