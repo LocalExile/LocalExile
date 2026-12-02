@@ -126,7 +126,7 @@ public sealed class MonsterIgnites
     readonly record struct Ignite(double From, double Until, double DamagePerSecond, bool Aggravated = false, int Spread = 0,
         bool Proliferated = false, int DamageTakenPct = 0, ulong? Source = null, int ConcurrentLimit = 1, long Id = 0,
         KillLootSupport Loot = default, Player? SpreadOwner = null, int PhysicalConversion = 0,
-        Player? EquivalentIgniteOwner = null);
+        Player? EquivalentIgniteOwner = null, uint OwnerId = 0);
     public readonly record struct SpreadingIgnite(double DamagePerSecond, double Until, int Radius, KillLootSupport Loot,
         int DamageTakenPct, Player? Owner);
     readonly List<Ignite> active = [];
@@ -287,6 +287,9 @@ public sealed class MonsterIgnites
     public bool Burning => active.Count > 0;
     public bool BurningAt(double now) => active.Any(ignite => ignite.From <= now && now < ignite.Until);
 
+    public bool HasActiveIgniteFrom(uint owner, double now) =>
+        active.Any(ignite => ignite.OwnerId == owner && ignite.From <= now && now < ignite.Until);
+
     public int ActivePhysicalConversion(double now)
     {
         int percent = 0;
@@ -411,7 +414,7 @@ public sealed class MonsterIgnites
         active.Add(new(now, now + seconds / expiryRate, perSecond, aggravated, radius,
             DamageTakenPct: Math.Max(0, damageTakenPct), ConcurrentLimit: concurrentLimit, Id: ++nextId, Loot: loot,
             SpreadOwner: radius > 0 ? spreadOwner : null, PhysicalConversion: physicalConversion,
-            EquivalentIgniteOwner: equivalentIgniteOwner));
+            EquivalentIgniteOwner: equivalentIgniteOwner, OwnerId: (equivalentIgniteOwner ?? spreadOwner)?.Id ?? 0));
         hasConcurrentIgnites |= concurrentLimit > 1;
         LastApplied = now;
         return true;
@@ -548,7 +551,7 @@ public sealed class MonsterIgnites
         if (source is not { } s || !(s.DamagePerSecond > 0) || !(s.Until > now)) return false;
         if (active.Count == 0) { last = now; carry = 0; }
         active.Add(new(now, s.Until, s.DamagePerSecond, Proliferated: true, Id: ++nextId, Loot: s.Loot,
-            DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner));
+            DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner, OwnerId: s.Owner?.Id ?? 0));
         return true;
     }
 

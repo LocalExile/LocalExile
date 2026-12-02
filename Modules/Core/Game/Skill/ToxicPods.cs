@@ -75,7 +75,7 @@ public static partial class Game
         }
 
         internal void PlaceToxicPod(ProjectileUse use, ProjectileVector centre, int radius, double duration,
-            double dps, int slow, int cap, string? burst, double? withered, int witheredResistances)
+            double dps, int slow, int cap, string? burst, double? withered = null, int witheredResistances = 0)
         {
             long previous = Runtime.Now, end = previous + Math.Max(1, ProjectileRuntime.Time(duration));
             var offense = use.Payload as ProjectileOffense;

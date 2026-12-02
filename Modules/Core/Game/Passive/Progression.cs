@@ -355,6 +355,11 @@ public static partial class Game
                     sources.GetValueOrDefault(Stat.SkillAreaOfEffectPlusPct) + (long)lightRadius * areaShare / 100);
         }
         ApplyRecoveryKeystoneStats(player, sources);
+        const uint nearbyEnemyFireConversion = Stat.LocalNearbyEnemiesBasePhysicalDamagePctToConvertToFire;
+        foreach (var (slot, item) in equipment)
+            if (slot == PlayerInventories.Belt && !inactive.Contains(item.Id)
+                && ItemModStats.Local(item.Item, ItemsFor(player).Mods).GetValueOrDefault(nearbyEnemyFireConversion) is int fire && fire != 0)
+                sources[nearbyEnemyFireConversion] = fire;
         AddRecentRetaliationArmour(player, sources);
         ApplyDamageTakenKeystoneStats(sources);
         if (sources.GetValueOrDefault(Stat.KeystoneQuietMight) != 0)
