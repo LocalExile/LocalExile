@@ -141,13 +141,17 @@ public static partial class Game
     public static async Task DotKilled(Player player, uint id,
         SpawnedMonster m)
     {
-        if (m.LastHitBy is { } by && !ReferenceEquals(by, player) && !by.Closed && !by.LeavingArea && ReferenceEquals(by.Instance, player.Instance))
+        if (OtherDotKillOwner(player, m) is { } by)
         {
             by.KillShares.Enqueue(_ => MonsterKilled(by, id, m, byHit: false));
             return;
         }
         await MonsterKilled(player, id, m, byHit: false);
     }
+
+    static Player? OtherDotKillOwner(Player player, SpawnedMonster monster) =>
+        monster.LastHitBy is { Closed: false, LeavingArea: false } by
+            && !ReferenceEquals(by, player) && ReferenceEquals(by.Instance, player.Instance) ? by : null;
 
     // To every other client in the instance that has the object (and has it awake), through its own send gate. A
     // client without it cannot read a message about it: an object's component update (0x2bc) is read by the object's

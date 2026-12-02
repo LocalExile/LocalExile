@@ -347,6 +347,24 @@ public static partial class Game
         "Metadata/Monsters/IncaShadowBoss/BossIncaShadowStandalone",
         "Metadata/Monsters/IncaShadowBoss/BossIncaShadowGauntlet__",
     };
+    sealed record VaalDeathFortification(Player Owner, bool Fortified, Player? DotOwner, bool DotFortified)
+    {
+        public bool For(Player killer) => ReferenceEquals(killer, Owner) ? Fortified
+            : ReferenceEquals(killer, DotOwner) && DotFortified;
+    }
+    static readonly RuleTable<SpawnedMonster, VaalDeathFortification> VaalDeathFortifications = new();
+
+    static void RecordVaalDeathFortification(Player player, SpawnedMonster monster)
+    {
+        if (monster.Variety is not { } variety || !VaalOversoulVarieties.Contains(variety.Id)) return;
+        VaalDeathFortifications.GetValue(monster, _ =>
+        {
+            var dotOwner = OtherDotKillOwner(player, monster);
+            return new(player, Fortified(player), dotOwner, dotOwner is not null && Fortified(dotOwner));
+        });
+
+        static bool Fortified(Player owner) => FortificationOf(owner).Read(AreaTime(owner)).Current > 0;
+    }
 
     static readonly Dictionary<string, string> QuestFlagAchievementItems = new(StringComparer.Ordinal)
     {

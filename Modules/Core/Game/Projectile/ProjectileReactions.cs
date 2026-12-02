@@ -141,7 +141,9 @@ public static partial class Game
         double now = at / (double)ProjectileRuntime.QuantaPerSecond;
         var position = monster.Walk.Position(now);
         if (monster.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(monster, now);
-        if (!playerKill && GravebindCreditsKill(player, position, now)) playerKill = true;
+        bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, position, now);
+        if (playerKill) RecordVaalDeathFortification(player, monster);
+        playerKill |= creditedByGravebind;
         // The projectile's lethal hit froze this decision before the output queue can publish it.
         TinctureKillBonus? tinctureKill;
         bool destroyCorpse;
