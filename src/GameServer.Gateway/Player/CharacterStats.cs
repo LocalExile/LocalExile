@@ -172,6 +172,7 @@ public static class CharacterStats
         public int GlobalDefencesPct { get; init; }
         public int LifeToEnergyShieldPct { get; init; }
         public int EvasionPerTenMaximumLife { get; init; }
+        public int EvasionIncreasePer500MaximumMana { get; init; }
         public int ArmourStrengthDivisor { get; init; }
         public int ManaStrengthDivisor { get; init; }
         public int EnergyShieldStrengthDivisor { get; init; }
@@ -278,6 +279,17 @@ public static class CharacterStats
         uint mana = b.ManaPerFourStrength == 0
             ? (uint)Math.Clamp(decimal.Floor(flatMana * (100m + manaPct) / 100m), 0m, int.MaxValue)
             : StrengthMana.Maximum(flatMana, str, b.ManaPerFourStrength, manaPct);
+        int? convertedManaArmour = null;
+        if (b.MentalConditioning && !b.NoMana)
+        {
+            long rawFlatManaTwice = (long)Math.Clamp(2m * (c.BaseMaxMana + 6L * level + b.Mana
+                + LifeManaPoolSources.AdditionalMana(level, intel, b) + StrengthMana.Flat(str, b.ManaPerFourStrength))
+                + (b.NoManaFromIntelligence || b.NoIntelligenceBonuses ? 0 : intel), long.MinValue, long.MaxValue);
+            var (convertedMana, convertedArmour) = PowerOfPurpose.Pools(rawFlatManaTwice, b with { ManaPct = manaPct }, intel);
+            mana = convertedMana;
+            convertedManaArmour = convertedArmour;
+        }
+        if (b.NoMana) mana = 0;
         // PoB CalcOffence: accuracy = floor(base * (1 + increased / 100)) with no more multiplier modelled. The
         // Accuracy Mastery can replace the 2 per level and 2 per dexterity, and add Accuracy equal to Intelligence.
         long accuracyPerLevel = 2L + b.AccuracyPerLevel;
@@ -325,7 +337,8 @@ public static class CharacterStats
         // These item coefficients use complete groups of final production attributes. They join ordinary INC,
         // before slot increases/MORE; Iron Reflexes retains this item term while excluding inherent Dexterity.
         long ordinaryEvasionPct = (long)b.EvasionPct + b.ColdOvercapEvasionPct
-            + (long)b.EvasionPctPerTenIntelligence * (intel / 10);
+            + (long)b.EvasionPctPerTenIntelligence * (intel / 10)
+            + (long)b.EvasionIncreasePer500MaximumMana * (mana / 500);
         long totalEvasionPct = (b.NoDexterityBonuses || b.NoDexterityEvasion ? 0L : dex / 5L) + ordinaryEvasionPct;
         int evasionPct = (int)Math.Clamp(totalEvasionPct, int.MinValue, int.MaxValue);
         decimal evasionBase = BaseEvasion + b.Evasion + (long)b.EvasionPerTenMaximumLife * (life / 10);
@@ -354,15 +367,7 @@ public static class CharacterStats
             evasionPct = (int)Math.Clamp(ordinaryEvasionPct, int.MinValue, int.MaxValue);
             evasionValue = 0;
         }
-        int armour = Rating(armourValue), evasion = Rating(evasionValue);
-        if (b.MentalConditioning && !b.NoMana)
-        {
-            long rawFlatManaTwice = (long)Math.Clamp(2m * (c.BaseMaxMana + 6L * level + b.Mana
-                + LifeManaPoolSources.AdditionalMana(level, intel, b) + StrengthMana.Flat(str, b.ManaPerFourStrength))
-                + (b.NoManaFromIntelligence || b.NoIntelligenceBonuses ? 0 : intel), long.MinValue, long.MaxValue);
-            (mana, armour) = PowerOfPurpose.Pools(rawFlatManaTwice, b with { ManaPct = manaPct }, intel);
-        }
-        if (b.NoMana) mana = 0;
+        int armour = convertedManaArmour ?? Rating(armourValue), evasion = Rating(evasionValue);
         // Native ClientStrings IntelligenceDescription: 10 Intelligence grants 1% increased ES.
         // Pinned PoB CalcPerform applies complete groups after resolving final attributes.
         long totalEnergyShieldPct = (b.NoIntelligenceBonuses || b.NoEnergyShieldFromIntelligence ? 0L : intel / 10L) + b.EnergyShieldPct

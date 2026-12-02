@@ -571,9 +571,9 @@ public static class PanelStats
             result.Add((Stat.TotalLifeRecoveryPerMinuteFromRegeneration, RecoveryValue(life)));
             result.Add((Stat.LifeRecoveryPerMinute, RecoveryValue(life)));
         }
-        int mana = RecoveryValue(ManaPerMinute(get, maxMana));
-        result.Add((Stat.TotalManaRecoveryPerMinuteFromRegeneration, mana));
-        result.Add((Stat.ManaRecoveryPerMinute, mana));
+        double mana = ManaPerMinute(get, maxMana);
+        result.Add((Stat.TotalManaRecoveryPerMinuteFromRegeneration, RecoveryValue(mana)));
+        result.Add((Stat.ManaRecoveryPerMinute, RecoveryValue(mana - ManaLossPerMinute(get, maxMana))));
         return result;
     }
 
@@ -685,6 +685,9 @@ public static class PanelStats
     public static double ManaPerMinute(Func<uint, int> get, uint maxMana) =>
         get(Stat.MapPlayersNoRegenerationIncludingEs) != 0 || get(Stat.NoManaRegeneration) != 0
             || get(Stat.CannotLeechOrRegenerateMana) != 0 ? 0 : GrossManaRegenerationPerMinute(get, maxMana);
+
+    public static double ManaLossPerMinute(Func<uint, int> get, uint maxMana) =>
+        maxMana * (double)Math.Max(0, get(Stat.ManaDegenerationPerMinutePct)) / 100;
 
     public static double GrossManaRegenerationPerMinute(Func<uint, int> get, uint maxMana) =>
         (maxMana * (BaseManaRegenPctPerMinute + (double)get(Stat.ManaRegenerationRatePerMinutePct)) / 100.0

@@ -541,6 +541,8 @@ public static class StatConditions
             return exists("global_defences_+%") ? ["global_defences_+%"] : [];
         if (statId == "attack_and_movement_speed_+%_if_you_have_beast_minion")
             return [.. new[] { "attack_speed_+%", "base_movement_velocity_+%" }.Where(exists)];
+        if (statId == "life_gain_per_target_if_have_used_a_vaal_skill_recently")
+            return [.. new[] { "base_life_gain_per_target", "base_life_gained_on_spell_hit" }.Where(exists)];
         if (statId == "avoid_freeze_and_chill_%_if_you_have_used_a_fire_skill_recently")
             return [.. new[] { "base_avoid_freeze_%", "base_avoid_chill_%" }.Where(exists)];
         if (plainName == "avoid_elemental_damage_%")
