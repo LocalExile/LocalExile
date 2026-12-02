@@ -70,8 +70,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Staff Mastery can recover life from blocked attacks while wielding the staff.
   Not checked live: the socket, ring and amulet conditions, Claw2, Leech2 and Reservation2.
 - Hierophant (8/8 nodes; Brand damage and Sign of Purpose recall). Docs: [Hierophant](../docs/game/hierophant.md).
-- All 19 ordinary ascendancies (Assassin, Deadeye, Inquisitor, Berserker Defy Pain, Chieftain Ngamahu, Occultist Vile
-  Bastion/Spirit Infusion, Elementalist Liege, Gladiator, Guardian Marshal of Divinity, Saboteur; offline).
+- Ordinary ascendancy notables (checked offline, not live): Assassin Mistwalker and Toxic Delivery; Deadeye Focal Point,
+  Far Shot, Endless Munitions and Occupying Force; Inquisitor Instruments of Zeal; Berserker Defy Pain; Chieftain
+  Ngamahu, Flame's Advance; Occultist Vile Bastion and Unhallowed Rite; Elementalist Liege of the Primordial; Gladiator
+  More Than Skill; Guardian Marshal of Divinity; Saboteur Pyromaniac, Demolitions Specialist and Bomb Specialist.
 - Main-tree keystones The Agnostic, Solipsism, Runebinder (-1 maximum summoned totems), Ghost Dance and Divine Shield
   (not checked live). Docs: [15](../docs/protocol/15-progression.md) §2.
 - Blight oil anointing (not checked live): passive allocation from equipped Amulets, Blight Uniques, Stranglegrasp
