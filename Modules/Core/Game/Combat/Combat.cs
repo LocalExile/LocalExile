@@ -4341,6 +4341,7 @@ public static partial class Game
         // once here, so the log after the sweep can report them). Vaal Ground Slam has a radial wave of its own.
         bool wave = !immediate && !spell && areaAction == GroundSlamWave.Action;
         bool vaalSlam = SkillsFor(player).EffectId(gem.Effect) == "VaalGroundSlam";
+        bool vaalSweep = effectId == "VaalSweep";
         bool vaalWave = !immediate && !spell && vaalSlam;
         bool fissure = !immediate && IsVolcanicFissure(gem.Effect);
         double waveLength = wave ? GroundSlamWave.Length(radius, skillStats.GetValueOrDefault(global::Stat.ActiveSkillBaseRadiusPlus)) : 0;
@@ -4355,7 +4356,7 @@ public static partial class Game
         var centre = shieldWaves is { } shieldArea ? shieldArea.Origin
             : katabasisStrike || flickerStrike || contactTargets is not null || infernalBlast is not null
                 || swordstorm && retainedAttack is not null || IsSmite(gem.Effect) && singleStrikeTarget is null ? to
-            : wave || vaalSlam || bladestorm || effectId == "VaalSweep" ? from
+            : wave || vaalSlam || bladestorm || vaalSweep ? from
             : spell ? SpellCentre(player, gem.Effect, from, to)
             : MeleeAreaCentre.Of(SkillsFor(player).ActionHash(gem.Effect), from, to, radius + MeleeSkillReach(player, weapon, gem.Effect, skillStats));
         int action = actionToken ?? cooldownUse?.ActionToken ?? player.ActionCount;
@@ -4925,6 +4926,13 @@ public static partial class Game
                     now, epoch, criticalRoll, sequence, repeat, damageMore, cryExerted == true, seismicExerted, radiusMore, rallyingDamage);
             }
             targets = [.. found.Select(f => (f.Key, f.Value))];
+            if (vaalSweep && ownerContact && Stat(global::Stat.VaalSweepAdditionalBaseRadiusForPush) is > 0 and var extraPushRadius)
+            {
+                var pushStats = SkillAreaStats(player, areaStats, gem.Effect);
+                int pushBase = SkillArea.BaseRadius(effectId, pushStats.GetValueOrDefault) + extraPushRadius;
+                double pushRadius = SkillArea.Radius(pushBase, pushStats.GetValueOrDefault, spell: false) * radiusMore * chargeRadius;
+                PushVaalSweepOuterRingLocked(player, centre, radius, pushRadius, now, skillStats);
+            }
             if (!travellingSweep && targetId == 0 && contactTargets is null && targetFilter is null && ownerContact
                 && player.ProjectileRuntime is { Active: true } hydroRuntime)
                 hydroRuntime.HydrospheresInArea(skillId, gem.Effect, centre, radius, spell, criticalRoll);
@@ -5905,7 +5913,7 @@ public static partial class Game
                             AreaRng(player), sourceEffect: gem.Effect, reflected: ownerContact ? reflected : null,
                             poison: profile.Poison, sourceSkill: skillId,
                             blind: sweepBlind,
-                            hitOrigin: cascadePush == default ? retainedAttack?.ProxyActor?.At ?? (isLeapSlam ? centre : null)
+                            hitOrigin: cascadePush == default ? retainedAttack?.ProxyActor?.At ?? (vaalSweep || isLeapSlam ? centre : null)
                                 : CascadeKnockbackOrigin(m.Walk.Position(at), cascadePush),
                             attackGains: sweepAttackGains,
                             playerHit: ownerContact, attackerSize: ownerContact ? LivingCollision.PlayerSize : 1, ownHit: ownerContact,
