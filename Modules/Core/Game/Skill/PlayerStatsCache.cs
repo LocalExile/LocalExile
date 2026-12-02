@@ -185,7 +185,7 @@ public static partial class Game
         readers[(int)PlayerStatChange.Minions] = [PlayerStatStep.Sources, PlayerStatStep.Golems, PlayerStatStep.Offerings];
         readers[(int)PlayerStatChange.Leech] =
             [PlayerStatStep.Sources, PlayerStatStep.AttackSpeed, PlayerStatStep.Recovery, PlayerStatStep.LeechingDefences];
-        readers[(int)PlayerStatChange.ElementalAilments] = [PlayerStatStep.Sources, PlayerStatStep.TailCritical];
+        readers[(int)PlayerStatChange.ElementalAilments] = [PlayerStatStep.Sources, PlayerStatStep.Recovery, PlayerStatStep.TailCritical];
         readers[(int)PlayerStatChange.IncomingAilments] = [PlayerStatStep.Sources];
         readers[(int)PlayerStatChange.God] = [PlayerStatStep.Sources, PlayerStatStep.God];
         readers[(int)PlayerStatChange.Panel] = [];
