@@ -90,8 +90,12 @@ public static partial class Game
         foreach (var d in set.Active)
         {
             if (d.Until <= now) continue;
-            if (IsPlayerCurseRow(d.Row) && (!set.ActiveCurses.TryGetValue(d.Row, out var active) || !ReferenceEquals(d, active)))
-                continue;
+            if (IsPlayerCurseRow(d.Row))
+            {
+                set.ActiveCurses.TryGetValue(d.Row, out var active);
+                if (active is null || active.Until <= now) active = StrongestPlayerCurse(set, d.Row, now);
+                if (!ReferenceEquals(d, active)) continue;
+            }
             list.Add(d);
         }
         return list;
@@ -586,11 +590,7 @@ public static partial class Game
         if (rows is null) return;
         foreach (ushort row in rows)
         {
-            var winner = row == TemporalChainsPlayerBuffRow
-                ? set.Active.Where(d => d.Row == row && d.Until > now)
-                    .MinBy(d => (TemporalChainsSlow(d), d.Stats.GetValueOrDefault(Stat.BuffTimePassedPlusPctOtherThanTemporalChains), -d.Until))
-                : set.Active.Where(d => d.Row == row && d.Until > now)
-                    .MaxBy(d => (CurseStrength(d), d.Until));
+            var winner = StrongestPlayerCurse(set, row, now);
             set.ActiveCurses.TryGetValue(row, out var previous);
             if (ReferenceEquals(winner, previous)) continue;
             if (previous is not null)
@@ -604,6 +604,14 @@ public static partial class Game
             player.Area.Buffs.Set(player.Id, BuffRows.Spec(winner.Row, winner.Caster, winner.Stats,
                 double.IsFinite(winner.Until) ? winner.Until - now : null, winner.Instance));
         }
+    }
+
+    static PlayerDebuff? StrongestPlayerCurse(PlayerDebuffSet set, ushort row, double now)
+    {
+        var active = set.Active.Where(d => d.Row == row && d.Until > now);
+        return row == TemporalChainsPlayerBuffRow
+            ? active.MinBy(d => (TemporalChainsSlow(d), d.Stats.GetValueOrDefault(Stat.BuffTimePassedPlusPctOtherThanTemporalChains), -d.Until))
+            : active.MaxBy(d => (CurseStrength(d), d.Until));
     }
 
     // Held sources such as Doedre's pillar also use this buff row.
