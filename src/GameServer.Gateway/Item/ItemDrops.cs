@@ -118,13 +118,18 @@ public sealed class ItemDrops
     /// 1. High combined IIR smoothly tapers Unique probability above 15% (asymptote 50%) so extreme boss + Meticulous
     /// Appraiser + MF stacking drops abundant rares and elevated uniques rather than turning 100% of drops into uniques,
     /// while low and normal IIR stays strictly linear.</summary>
-    public static Chances WithIncreasedRarity(Chances chances, int increased, double multiplier = 1)
+    public static Chances WithIncreasedRarity(Chances chances, int increased, double multiplier = 1) =>
+        WithRarity(chances, increased, multiplier, uniqueMultiplier: 1.0);
+
+    // Every unique multiplier is applied before the taper, so the taper runs once.
+    static Chances WithRarity(Chances chances, int increased, double multiplier, double uniqueMultiplier)
     {
         double factor = Math.Max(0, 100 + increased) / 100.0 * (double.IsFinite(multiplier) ? Math.Max(0, multiplier) : 1);
-        double u = chances.Unique * factor;
-        if (u > 0.15) u = 0.15 + 0.35 * (u - 0.15) / (u + 0.20);
+        double u = TaperUnique(chances.Unique * factor * (double.IsFinite(uniqueMultiplier) ? Math.Max(0, uniqueMultiplier) : 1));
         return new(Math.Min(1, u), Math.Min(1, chances.Rare * factor), Math.Min(1, chances.Magic * factor));
     }
+
+    static double TaperUnique(double u) => u > 0.15 ? 0.15 + 0.35 * (u - 0.15) / (u + 0.20) : u;
 
     // (BaseItemTypes Id, weight), each only from its own DropLevel: Scrolls of Wisdom most, then the basic orbs, down to the
     // Exalted and Divine Orbs and the Mirror of Kalandra.
@@ -952,7 +957,7 @@ public sealed class ItemDrops
         var state = CurrentState();
         var ctx = NormalizeContext(context, DropSourceMask.Container);
         int clampedLevel = Math.Clamp(level, 1, 100);
-        var chances = WithUniqueMultiplier(WithIncreasedRarity(RarityChances(MonsterRarity.Rare), increasedRarity, rarityMultiplier));
+        var chances = KillChances(MonsterRarity.Rare, increasedRarity, rarityMultiplier);
         var result = new List<Drop>();
         for (int attempt = 0; result.Count < count && attempt < count * (accepts is null ? 8 : 256); attempt++)
             if (RollOne(state, clampedLevel, clampedLevel, chances, rng, in ctx, inMap: clampedLevel >= 68, acceptsUniqueBase: accepts) is { } drop
@@ -969,7 +974,7 @@ public sealed class ItemDrops
         var state = CurrentState();
         var ctx = NormalizeContext(context, context.Source);
         int clampedLevel = Math.Clamp(level, 1, 100);
-        var chances = WithUniqueMultiplier(WithIncreasedRarity(RarityChances(MonsterRarity.Rare), increasedRarity, rarityMultiplier));
+        var chances = KillChances(MonsterRarity.Rare, increasedRarity, rarityMultiplier);
         var result = new List<Drop>();
         AppendChanceOverlays(state, result, clampedLevel, clampedLevel, chances, rng, ctx, quantity: 1.0, accepts);
         return result;
@@ -1028,7 +1033,7 @@ public sealed class ItemDrops
             _ => rng.NextDouble() < normalChance ? 1 : 0,
         };
         double partyUnique = double.IsFinite(cat.PartyUniqueMultiplier) && cat.PartyUniqueMultiplier > 0 ? cat.PartyUniqueMultiplier : 1.0;
-        var chances = WithUniqueMultiplier(WithIncreasedRarity(RarityChances(rarity), increasedRarity, rarityMultiplier), partyUnique);
+        var chances = KillChances(rarity, increasedRarity, rarityMultiplier, partyUnique);
         double dropPenalty = characterLevel is int cl ? DropPenaltyMultiplier(cl, areaLevel ?? monsterLevel) : 1.0;
         int itemLevel = monsterLevel + ItemLevelBonus(rarity);
         double currencyMore = double.IsFinite(cat.CurrencyMore) ? Math.Max(0, cat.CurrencyMore) : 1.0;
@@ -1166,15 +1171,13 @@ public sealed class ItemDrops
         return floor + (rng.NextDouble() < jittered - floor ? 1 : 0);
     }
 
-    static Chances WithUniqueMultiplier(Chances chances, double extraUniqueMultiplier = 1.0)
+    // A kill's chances: item rarity, then the server's unique multipliers and the party's (extraUniqueMultiplier).
+    static Chances KillChances(MonsterRarity rarity, int increasedRarity, double rarityMultiplier, double extraUniqueMultiplier = 1.0)
     {
         double mult = SystemSettings.Default.DropUniqueChanceMultiplier
             * SystemSettings.Default.DropMultiplier("unique_rarity")
             * (double.IsFinite(extraUniqueMultiplier) && extraUniqueMultiplier > 0 ? extraUniqueMultiplier : 1.0);
-        if (Math.Abs(mult - 1.0) < 1e-9) return chances;
-        double u = chances.Unique * mult;
-        if (u > 0.15) u = 0.15 + 0.35 * (u - 0.15) / (u + 0.20);
-        return chances with { Unique = Math.Min(1.0, u) };
+        return WithRarity(RarityChances(rarity), increasedRarity, rarityMultiplier, mult);
     }
 
     /// <summary>First-kill bonus loot for campaign quest bosses (2 guaranteed rares + 1 currency) and act bosses
@@ -1187,7 +1190,7 @@ public sealed class ItemDrops
         var ctx = NormalizeContext(context, DropSourceMask.BossBonus, MonsterRarity.Unique, isBoss: true);
         int level = Math.Clamp(monsterLevel, 1, 100);
         int itemLevel = Math.Clamp(level + ItemLevelBonus(MonsterRarity.Unique), 1, 100);
-        var chances = WithUniqueMultiplier(WithIncreasedRarity(RarityChances(MonsterRarity.Unique), increasedRarity, rarityMultiplier));
+        var chances = KillChances(MonsterRarity.Unique, increasedRarity, rarityMultiplier);
         int rareCount = actBoss ? 3 : 2;
         int currencyCount = actBoss ? 2 : 1;
         var drops = new List<Drop>(rareCount + currencyCount);
@@ -2346,7 +2349,7 @@ public sealed class ItemDrops
         if (!type.Supported) return null;
         var state = CurrentState();
         var ctx = NormalizeContext(context, DropSourceMask.MonsterKill, rarity);
-        var chances = WithUniqueMultiplier(WithIncreasedRarity(RarityChances(rarity), increasedRarity, rarityMultiplier));
+        var chances = KillChances(rarity, increasedRarity, rarityMultiplier);
         return Rolled(state, type, monsterLevel, monsterLevel + ItemLevelBonus(rarity), chances, rng, in ctx);
     }
 
