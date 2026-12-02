@@ -847,8 +847,11 @@ public static partial class Game
                         && tree.Find(node) is { IsAscendancy: false, IsStart: false, IsJewelSocket: false,
                             IsMastery: false, IsProxy: false, IsExpansion: false })
                         meleeAttributes += RadiusJewelCatalogue.MeleeAttributes(stats);
-        if (meleeAttributes != 0 && Stat.MeleePhysicalDamagePlusPct is var meleeKey)
-            passives[meleeKey] = passives.GetValueOrDefault(meleeKey) + meleeAttributes / 5;
+        if (meleeAttributes != 0)
+        {
+            const uint key = Stat.MeleeDamageBonusAttributesFromJewels;
+            passives[key] = ActorScale.Saturate((long)passives.GetValueOrDefault(key) + meleeAttributes);
+        }
         // The allocated passives' self buffs (PassiveBuffAuras) add their stats like the passives themselves.
         PassiveBuffAuras.WithSelfBuffs(passives, nodes, LeagueFor(player).HardMode);
         // Only attributes need a wide source view. Keep each raw key until overrides have replaced its entire total.
@@ -1827,6 +1830,7 @@ public static partial class Game
             LifePerTwoIntelligence = bonus.LifePerTwoIntelligence,
             EnergyShieldPctPerTenStrength = bonus.EnergyShieldPctPerTenStrength,
             EvasionPctPerTenIntelligence = bonus.EvasionPctPerTenIntelligence,
+            MeleeDamageBonusAttributesFromJewels = EquipmentStat(Stat.MeleeDamageBonusAttributesFromJewels),
             NoLifeFromStrength = EquipmentStat(InherentAttributeBonuses.NoLifeFromStrength) != 0,
             NoManaFromIntelligence = EquipmentStat(InherentAttributeBonuses.NoManaFromIntelligence) != 0,
             NoStrengthBonuses = ignoreAttributeRequirements || EquipmentStat(InherentAttributeBonuses.NoStrengthBonuses) != 0,
