@@ -341,7 +341,8 @@ sealed partial class VendorRecipes
         RareSets(pool, Money, Use);
 
         // Reroll three identical unique variants; explicit identities, not just the shared base type, must match.
-        foreach (var group in pool.Where(i => i.Left > 0 && i.Item.Rarity == ItemRarity.Unique && !i.Item.Corrupted && !i.Item.Mirrored && Empty(i.Item))
+        foreach (var group in pool.Where(i => i.Left > 0 && i.Item.Rarity == ItemRarity.Unique
+                     && !i.Item.Corrupted && !i.Item.Mirrored && Empty(i.Item) && !IsFoulborn(i.Item))
                      .GroupBy(i => (i.Item.TypeHash, Mods: string.Join(',', i.Item.Mods.Where(m => m.Section == ModSection.Explicit).Select(m => m.Hash).Order()),
                          Name: string.Join(',', i.Item.NameWords))))
         {
@@ -647,6 +648,9 @@ sealed partial class VendorRecipes
         {
         }
     }
+
+    bool IsFoulborn(Item item) => item.Foulborn || item.Mods.Any(mod =>
+        _catalog.Mods.ByHash(mod.Hash)?.Id.StartsWith("MutatedUnique", StringComparison.Ordinal) == true);
 
     static bool Empty(Item i) => i.Sockets.All(s => s.Gem is null);
     static bool Weapon(ItemCatalog.BaseType t) => t.Components.Contains("Weapon") && t.Class != "FishingRod";

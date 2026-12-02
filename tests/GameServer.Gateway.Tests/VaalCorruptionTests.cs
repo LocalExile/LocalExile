@@ -205,12 +205,27 @@ public class VaalCorruptionTests
         // Outcome 0: no change.
         Assert.Equal(rareT10 with { Corrupted = true }, Apply(rareT10, new OutcomeRandom(0)));
 
-        // Outcome 1: unidentified preserving exact mods & rarity (Normal stays identified).
-        var unidMap = Apply(rareT10, new OutcomeRandom(1));
-        Assert.True(unidMap.Corrupted);
-        Assert.False(unidMap.Identified);
-        Assert.Equal(rareT10.Mods, unidMap.Mods);
-        Assert.True(Apply(ItemCatalog.Create(t10Type), new OutcomeRandom(1)).Identified);
+        // Outcome 1: add a map corruption implicit without changing identification, rarity, or existing mods.
+        foreach (var original in new[]
+        {
+            rareT10,
+            rareT10 with { Identified = false },
+            ItemCatalog.Create(t10Type) with { ItemLevel = rareT10.ItemLevel },
+        })
+        {
+            var withImplicit = Apply(original, new OutcomeRandom(1));
+            Assert.True(withImplicit.Corrupted);
+            Assert.Equal(original.TypeHash, withImplicit.TypeHash);
+            Assert.Equal(original.Rarity, withImplicit.Rarity);
+            Assert.Equal(original.Identified, withImplicit.Identified);
+            Assert.NotEmpty(withImplicit.Mods);
+            var added = withImplicit.Mods[0];
+            var definition = items.Mods.ByHash(added.Hash)!;
+            Assert.Equal(ModSection.Implicit, added.Section);
+            Assert.Equal(ItemRolls.CorruptedImplicit, definition.GenerationType);
+            Assert.Equal(5, definition.Domain);
+            Assert.Equal(original.Mods, withImplicit.Mods.Skip(1));
+        }
 
         // Outcome 2: 8-mod Corrupted Rare (4 prefixes + 4 suffixes).
         var eightMod = Apply(rareT10, new OutcomeRandom(2));

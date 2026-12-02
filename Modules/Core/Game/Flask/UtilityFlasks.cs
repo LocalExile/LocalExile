@@ -238,7 +238,7 @@ public static partial class Game
             double at = ProjectileWorldTime(player);
             bool shocked = monster.ShockedAtDeath ?? monster.Ailments.ShockedAtDeath(at);
             bool frozen = monster.Ailments.Shattered || (monster.FrozenAtDeath ?? monster.Ailments.FrozenAtDeath(at));
-            rawPlayerIir = ActorScale.Saturate((long)rawPlayerIir
+            rawPlayerIir = ActorScale.Saturate((long)rawPlayerIir + monster.KilledWithCriticalItemRarityPct
                 + (shocked ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenShocked) : 0)
                 + (frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozen) : 0)
                 + (shocked || frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozenOrShocked) : 0));
