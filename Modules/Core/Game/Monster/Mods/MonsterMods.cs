@@ -167,12 +167,12 @@ public static partial class Game
             ? (e.UncappedCriticalChanceWith(basePermyriad, increasedCriticalAgainstTarget) + additionalCritical)
                 * (100 + CoveredInFrostCriticalPct) / 100
             : (long)e.CriticalChanceWith(basePermyriad, increasedCriticalAgainstTarget) + additionalCritical;
-        critical = !cannotCrit && !(m.HasCurses && m.Curses.PreventsCritical(now))
+        critical = !cannotCrit && !MaimPreventsCritical(m, now) && !(m.HasCurses && m.Curses.PreventsCritical(now))
             && (forceCritical || chance > 0 && random.Next(10_000) < chance);
         if (damageSuppressed) return DamagePacket.Empty;
         double factor = critical
             ? MonsterCriticalDamageFactor(e, selfCriticalReduction?.Invoke() ?? 0, extraCriticalMultiplier?.Invoke() ?? 0) : 1;
-        factor *= MonsterFrenzyDamageFactor(m);
+        factor *= MonsterFrenzyDamageFactor(m) * IntimidateOutgoingFactor(m, now);
         if (now < m.DebilitatedUntil) factor *= 1 + DebilitateDamagePct / 100d;
         factor *= 1 - MistyReflectionDamageTaken(m, now) / 100d;
         factor *= Math.Max(0, 1 + e[m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
