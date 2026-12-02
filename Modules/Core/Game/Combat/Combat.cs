@@ -895,6 +895,8 @@ public static partial class Game
                 {
                     SoulEaterWeaponKill(player, m, weapon.LocalSources, contactAt);
                     if (weapon.Melee)
+                        UnholyMightOnMeleeKill(player, m, playerStats);
+                    if (weapon.Melee)
                         FearsomeWarriorOnMeleeKillLocked(player, m, contactAt,
                             playerStats.GetValueOrDefault(Stat.ChanceToIntimidateNearbyEnemiesOnMeleeKillPct),
                             playerStats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), AreaRng(player));
@@ -5877,6 +5879,7 @@ public static partial class Game
                         if (ownerContact && applied.Value.Life == 0)
                         {
                             if (bowKillTrigger is { } bow) ReleaseBowKillTrigger(player, ProjectilesFor(player), bow, m, at);
+                            if (!spell && SkillsFor(player).IsMelee(gem.Effect)) UnholyMightOnMeleeKill(player, m, playerStats);
                             RecordTinctureKill(m, tinctureKill);
                             if (weaponAttack)
                             {
