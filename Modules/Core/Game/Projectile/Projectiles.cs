@@ -1450,7 +1450,8 @@ public static partial class Game
                     closeRangeBowKnockback: !shot.Spell && ownHit && shot.WeaponClass == "Bow"
                         && (player.GetValueOrDefault(Stat.UniqueChinSolCloseRangeKnockback) != 0
                             || weaponLocal?.GetValueOrDefault(Stat.UniqueChinSolCloseRangeKnockback) > 0)
-                        && InCloseRange(Player, target, at));
+                        && InCloseRange(Player, target, at),
+                    maceOrSceptreContact: shot.WeaponAttack && MaceOrSceptreContact(shot.WeaponClass, weaponLocal));
                 if (ownHit && !shot.Spell && shot.CriticalRoll?.CorruptingCryExerts is not null)
                     ApplyCorruptingCryExertionLocked(Player, shot.CriticalRoll, contact.Target.Id, target, at);
                 if (critical && shot.DirectAttackContact && ownHit)

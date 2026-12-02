@@ -52,7 +52,7 @@ public static partial class Game
             pools.CriticalStrikeChancePct + (own is null ? 0 : AttackBaseCriticalStrike.IncreasedSum(profile, n => Own(n))),
             Player, own is null ? null : Own, meleeMore: offWeapon.Melee ? meleeCriticalMore : 0);
         int multiplier = CriticalHitMultiplier((long)attackCriticalMultiplier()
-            + Own(Stat.BaseCriticalStrikeMultiplierPlus) + extraCriticalMultiplier, player, own);
+            + Own(Stat.BaseCriticalStrikeMultiplierPlus) + extraCriticalMultiplier + OffHandAbyssCriticalMultiplier(player), player, own);
         return
         [
             (Stat.SkillUsesOffHand, 1),

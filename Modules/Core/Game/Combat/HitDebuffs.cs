@@ -211,6 +211,9 @@ public static partial class Game
     public static double BlindSeconds(Func<uint, int> get) =>
         HitDebuffSeconds * Math.Max(0, 1 + get(Stat.BlindDurationPlusPct) / 100.0);
 
+    static bool MaceOrSceptreContact(string? itemClass, IReadOnlyDictionary<uint, int>? local) =>
+        WeaponTypeDamage.FamilyOf(itemClass) == "mace" || WeaponIdentity.AllOneHandMelee(local);
+
     static IReadOnlyDictionary<uint, int>? WithWeaponAilmentStats(IReadOnlyDictionary<uint, int>? skill,
         IReadOnlyDictionary<uint, int>? weapon, bool offHand = false, IReadOnlyDictionary<uint, int>? otherWeapon = null)
     {
@@ -245,13 +248,13 @@ public static partial class Game
         Random random) => HitDebuffsOnHitLocked(m, get, spell, critical, now, random, targetWasFullLife: false);
 
     public static void HitDebuffsOnHitLocked(SpawnedMonster m, Func<uint, int> get, bool spell, bool critical, double now,
-        Random random, bool targetWasFullLife)
+        Random random, bool targetWasFullLife, bool maceOrSceptreContact = false)
     {
-        if (m.Hostile) ApplyContactDebuffsLocked(m, get, spell, critical, now, random, targetWasFullLife);
+        if (m.Hostile) ApplyContactDebuffsLocked(m, get, spell, critical, now, random, targetWasFullLife, maceOrSceptreContact);
     }
 
     static void ApplyContactDebuffsLocked(SpawnedMonster m, Func<uint, int> get, bool spell, bool critical, double now,
-        Random random, bool targetWasFullLife = false)
+        Random random, bool targetWasFullLife = false, bool maceOrSceptreContact = false)
     {
         if (m.Dead || m.Life == 0) return;
         bool fullLife = targetWasFullLife || ConsumeFullLifeHitMark(m, now);
@@ -272,7 +275,8 @@ public static partial class Game
         if (intimidate)
             ApplyIntimidateLocked(m, now, now + HitDebuffSeconds, get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
         if (unnerve) { m.UnnervedUntil = Math.Max(m.UnnervedUntil, now + HitDebuffSeconds); m.PresentationChanged?.Invoke(); }
-        if (RandomRolls.Chance(get(Stat.ChanceToCrushOnHitPct), 100, random))
+        bool rolledCrush = RandomRolls.Chance(get(Stat.ChanceToCrushOnHitPct), 100, random);
+        if (rolledCrush || !spell && maceOrSceptreContact && !m.Invulnerable && get(Stat.HitsFromMacesAndSceptresCrushEnemies) != 0)
             { m.CrushedUntil = Math.Max(m.CrushedUntil, now + CrushSeconds); m.PresentationChanged?.Invoke(); }
         int maim = !spell && (get(Stat.LocalMaimOnHit) != 0 || critical && get(Stat.CauseMaimOnCriticalStrikeAttack) != 0) ? 100
             : ActorScale.Saturate((long)get(Stat.MaimOnHitPct)

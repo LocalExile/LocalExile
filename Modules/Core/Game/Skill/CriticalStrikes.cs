@@ -162,6 +162,14 @@ public static partial class Game
     static int DisplayedCriticalChance(Player player, int chance, Func<uint, int> get) =>
         chance > 0 && AlwaysCritical(player, get) ? 10_000 : chance;
 
+    static long MainHandAbyssCriticalIncrease(Func<uint, int> get) =>
+        Math.Clamp((long)get(Stat.MainHandCriticalStrikeChancePlusPctPerMeleeAbyssJewelUpToPlus200Pct)
+            * Math.Max(0, get(Stat.NumberOfMeleeAbyssJewels)), 0, 200);
+
+    static long OffHandAbyssCriticalMultiplier(IReadOnlyDictionary<uint, int> stats) =>
+        Math.Clamp((long)stats.GetValueOrDefault(Stat.OffHandCriticalStrikeMultiplierPlusPerMeleeAbyssJewelUpToPlus100)
+            * Math.Max(0, stats.GetValueOrDefault(Stat.NumberOfMeleeAbyssJewels)), 0, 100);
+
     public static int AttackCriticalMultiplier(Player player, IReadOnlyDictionary<uint, int> playerStats,
         int effect = -1, IReadOnlyDictionary<uint, int>? own = null) =>
         AttackCriticalMultiplier(player.Pools, WeaponProfileFor(player, activeSet: true).Unarmed, MeleeAttack(player, effect),

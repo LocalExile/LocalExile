@@ -131,6 +131,7 @@ public sealed class MapDevice
         /// <summary>Whether a map device run for this area uses the owner's Atlas stats.</summary>
         public bool UsesAtlas { get; init; } = true;
         public string? DivinationCardArea { get; init; }
+        public string? SecondaryDivinationCardArea { get; init; }
 
         /// <summary>Whether the WorldAreas row has <c>IsMapArea</c> set.</summary>
         public bool IsMapArea { get; init; }

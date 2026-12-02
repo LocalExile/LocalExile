@@ -2019,7 +2019,8 @@ public static partial class Game
             AttackCriticalStrikeChance = DisplayedCriticalChance(player,
                 RawCritical(Stat.DisplayCriticalLinkOverridesMainHandCriticalStrikeChance) != 0 ? RawCritical(Stat.OverrideMainHandCriticalStrikeChancePctFromCriticalLink)
                     : AttackBaseCriticalStrike.Chance(!activeWeapon.Unarmed, activeWeapon.Critical,
-                        pools.CriticalStrikeChancePct + (activeWeapon.Unarmed ? AttackBaseCriticalStrike.UnarmedClawIncrease(RawCriticalSum) : 0),
+                        pools.CriticalStrikeChancePct + (activeWeapon.Unarmed ? AttackBaseCriticalStrike.UnarmedClawIncrease(RawCriticalSum)
+                            : MainHandAbyssCriticalIncrease(RawCritical)),
                         RawCritical, meleeMore: SecondSightCriticalMore(player, sources, activeWeapon.Unarmed || activeWeapon.Melee)),
                 RawCritical),
             SpellCriticalStrikeChance = DisplayedCriticalChance(player, SpellCriticalStrike.Chance(

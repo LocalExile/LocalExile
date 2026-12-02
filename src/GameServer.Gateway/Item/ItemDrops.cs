@@ -506,6 +506,10 @@ public sealed class ItemDrops
     /// <c>WorldAreas.Id</c> → <c>Name</c>, or without trailing " Map") with global non-boss cards so area-specific
     /// MLE weights are not renormalized to 100%.</summary>
     public Drop? Card(Random rng, int level, string? areaId, int mapTier, DropWeights? factors = null, DropContext? context = null)
+        => Card(rng, level, areaId, mapTier, factors, context, secondaryArea: null);
+
+    public Drop? Card(Random rng, int level, string? areaId, int mapTier, DropWeights? factors, DropContext? context,
+        string? secondaryArea)
     {
         var state = CurrentState();
         var ctx = NormalizeContext(context, DropSourceMask.MonsterKill, areaId: areaId);
@@ -528,19 +532,22 @@ public sealed class ItemDrops
             if (index.MapByAreaKey.Count > 0 || index.SourceExclusiveCards.Count > 0)
             {
                 HashSet<string>? areaAllowed = null;
-                if (ResolveMapCardRows(index, areaId) is { Count: > 0 } areaRows)
+                void Include(string source)
                 {
-                    areaAllowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    if (ResolveMapCardRows(index, source) is not { Count: > 0 } areaRows) return;
+                    areaAllowed ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach (var (cardId, minTier) in areaRows)
                         if (mapTier >= minTier) areaAllowed.Add(cardId);
                 }
+                Include(areaId);
+                if (!string.IsNullOrEmpty(secondaryArea)) Include(secondaryArea);
                 static bool InSet(HashSet<string> set, ItemCatalog.BaseType t) => set.Contains(t.Name) || set.Contains(t.Id);
                 var pool = state.Cards.Where(t => Allowed(t, level) && (
                     areaAllowed is not null && InSet(areaAllowed, t)
                     || !t.Tags.Contains("boss_drop_card") && !InSet(index.MapExclusiveCards, t)
                         && !InSet(index.SourceExclusiveCards, t))).ToList();
                 var overlayCards = MatchingOverlays(state.CardOverlays, level, ctx);
-                if (pool.Count > 0 || overlayCards.Count > 0)
+                if (pool.Count > 0 || overlayCards.Count > 0 || !string.IsNullOrEmpty(secondaryArea))
                     return PickCategory(state, pool, "card", level, rng, factors, overlayCards) is { } picked
                         ? new Drop(ItemCatalog.Create(picked.Type) with { StackSize = ClampStack(picked.Type, picked.StackSize) }, picked.Type)
                         : null;
@@ -858,7 +865,14 @@ public sealed class ItemDrops
     public IReadOnlyList<Drop> Roll(int monsterLevel, MonsterRarity rarity, Random rng, int increasedRarity,
         double quantityMultiplier, double rarityMultiplier, int mapTier, MapMods? mods, string? areaId,
         double scarabQuantity, int? characterLevel, int? areaLevel, DropWeights? weights, DropContext? context,
-        int equipmentLevelBonus)
+        int equipmentLevelBonus) =>
+        Roll(monsterLevel, rarity, rng, increasedRarity, quantityMultiplier, rarityMultiplier, mapTier, mods, areaId,
+            scarabQuantity, characterLevel, areaLevel, weights, context, equipmentLevelBonus, secondaryCardArea: null);
+
+    public IReadOnlyList<Drop> Roll(int monsterLevel, MonsterRarity rarity, Random rng, int increasedRarity,
+        double quantityMultiplier, double rarityMultiplier, int mapTier, MapMods? mods, string? areaId,
+        double scarabQuantity, int? characterLevel, int? areaLevel, DropWeights? weights, DropContext? context,
+        int equipmentLevelBonus, string? secondaryCardArea)
     {
         var state = CurrentState();
         var ctx = NormalizeContext(context, DropSourceMask.MonsterKill, rarity, isBoss: false, areaId: areaId);
@@ -893,7 +907,8 @@ public sealed class ItemDrops
             if (scarabChance > 0 && MapExtra("drop_scarab_chance_pct", quantity * scarabChance, rng)
                 && Scarab(rng, monsterLevel, mods, weights, ctx) is { } scarab)
                 drops.Add(scarab with { Item = scarab.Item with { ItemLevel = (byte)Math.Clamp(monsterLevel, 1, 100) } });
-            if (MapExtra("drop_card_chance_pct", quantity * dropPenalty * (weights?.Cards ?? 1), rng) && Card(rng, monsterLevel, areaId, mapTier, weights, ctx) is { } card)
+            if (MapExtra("drop_card_chance_pct", quantity * dropPenalty * (weights?.Cards ?? 1), rng)
+                && Card(rng, monsterLevel, areaId, mapTier, weights, ctx, secondaryCardArea) is { } card)
                 drops.Add(card);
         }
         else if (!string.IsNullOrEmpty(areaId) && HasCampaignCards(state, areaId, monsterLevel, in ctx))
