@@ -19,6 +19,15 @@ using static Program;
 /// </summary>
 public static partial class MonsterSkills
 {
+    const int HailrakeArcticArmour = 2337;
+    const int FleshrendRaiseZombie = 679, FleshrendMassRaiseWindup = 8067;
+    internal const int FleshrendRaisePayload = 9668;
+    const double FleshrendMassRaiseRadius = 22;
+    static readonly SkillCatalog.MonsterSummonInfo FleshrendZombie = new(2246, 1, 0, true, 0, 0);
+
+    // 8067 is the cast. Its ExecuteGEAL child (9668) triggers the same RaiseZombie on selected corpses.
+    internal static bool IsFleshrendRaise(int effect) => effect is FleshrendRaiseZombie or FleshrendMassRaiseWindup;
+
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
     public static void LoadMonsterSkillsData()
     {
@@ -100,6 +109,13 @@ public static partial class MonsterSkills
     {
         if (TargetDebuffOf(skills.EffectId(effect)) is { } targetDebuff) return targetDebuff;
         if (ShapeOf(skills, effect) is not { } shape) return null;
+        if (IsFleshrendRaise(effect))
+        {
+            var raise = GolemData.Skill(skills, FleshrendRaiseZombie, level).Stats;
+            int cap = raise.GetValueOrDefault(Stat.BaseNumberOfZombiesAllowed);
+            return new(shape, 0, 0, raise, OnCorpse: true, Radius: FleshrendMassRaiseRadius,
+                Corpses: effect == FleshrendMassRaiseWindup ? cap : 1);
+        }
         var (stats, seconds) = StatsOf(skills, effect, level);
         if (effect == 6193 && stats.Remove(Stat.RestoreSkillLifeRegenerationRatePerMinutePct, out int regen))
             stats[Stat.LifeRegenerationRatePerMinutePct] = regen;
@@ -229,17 +245,18 @@ public static partial class MonsterSkills
         var here = m.Walk.Position(now);
         var playerAt = player.Walk.Position(now);
         double near = Dist(here, playerAt);
+        bool raises = a.Effect is int effect && IsFleshrendRaise(effect);
         (uint, SpawnedMonster, (int, int))? best = null;
         double bestDistance = double.MaxValue;
         for (int i = 0; i < dead.Count; i++)
         {
             var (id, corpse) = dead[i];
-            if (!IsCorpse(corpse)) continue;
+            if (raises ? !FleshrendCorpse(corpse) : !IsCorpse(corpse)) continue;
             var at = corpse.Walk.Position(now);
             double fromMonster = Dist(here, at), fromPlayer = Dist(at, playerAt);
             bool fits = use.Shape == MonsterSkillShape.Travel
                 ? fromMonster <= a.Range && fromPlayer < near - use.MinRange / 2
-                : fromMonster <= a.Range && fromPlayer <= use.Reach;
+                : fromMonster <= a.Range && (raises || fromPlayer <= use.Reach);
             if (!fits || fromPlayer >= bestDistance) continue;
             (best, bestDistance) = ((id, corpse, at), fromPlayer);
         }
@@ -284,6 +301,52 @@ public static partial class MonsterSkills
             bestDistance = distance;
         }
         return best;
+    }
+
+    static bool FleshrendCorpse(SpawnedMonster corpse) =>
+        IsCorpse(corpse) && corpse.Hostile && corpse.OwnerId is null && !corpse.Ailments.Shattered;
+
+    static bool FleshrendCanRaise(Player player, uint id, MonsterSkillUse use, bool cachedAreaLists = false) =>
+        use.Stats.GetValueOrDefault(Stat.BaseNumberOfZombiesAllowed) > 0
+        && LivingSummonsLocked(player, id, FleshrendZombie, cachedAreaLists) < use.Stats.GetValueOrDefault(Stat.BaseNumberOfZombiesAllowed);
+
+    static async Task FleshrendRaise(Player player, uint id, SpawnedMonster caster, int action, uint corpseId, MonsterSkillUse use)
+    {
+        if (Monsters.Find(FleshrendZombie.Variety.ToString()) is not { Supported: true } zombie
+            || !player.Area.Monsters.TryGetValue(corpseId, out var first) || !FleshrendCorpse(first)) return;
+
+        double now = AreaTime(player);
+        var centre = first.Walk.Position(now);
+        var bodies = player.Area.Monsters.Where(entry => FleshrendCorpse(entry.Value))
+            .Select(entry => (entry.Key, Corpse: entry.Value, At: entry.Value.Walk.Position(now)))
+            .Where(body => body.Key == corpseId || Dist(body.At, centre) <= use.Radius)
+            .OrderBy(body => body.Key == corpseId ? 0 : 1)
+            .ThenBy(body => Dist(body.At, centre)).ThenBy(body => body.Key).Take(use.Corpses).ToArray();
+        var modifiers = MonsterModSet.None with
+        {
+            Effects = MonsterModEffects.None
+                .Plus(MonsterModCatalog.EncounterLifeStat, use.Stats.GetValueOrDefault(Stat.ActiveSkillMinionLifePlusPctFinal))
+                .Plus(Stat.MonsterRarityDamagePlusPctFinal, use.Stats.GetValueOrDefault(Stat.ActiveSkillMinionDamagePlusPctFinal)),
+        };
+        (uint, int)[] size = [(Stat.BaseActorScalePlusPct, use.Stats.GetValueOrDefault(Stat.BaseActorScalePlusPct))];
+        bool Current() => MonsterActionCurrent(player, id, caster, action);
+        foreach (var (bodyId, corpse, at) in bodies)
+        {
+            if (!Current() || !FleshrendCanRaise(player, id, use)) break;
+            uint spawned = await SpawnMonster(player, zombie, caster.Level, MonsterRarity.Normal, at.X, at.Y,
+                unrisen: false, extraStats: size, extraMods: modifiers, ownedCurrent: Current,
+                extraKit: BossKits.SummonKit(player, zombie, caster.Level),
+                ownedAdmission: () => Current() && FleshrendCanRaise(player, id, use)
+                    && player.Area.Monsters.TryGetValue(bodyId, out var held) && ReferenceEquals(held, corpse) && FleshrendCorpse(corpse),
+                owned: (_, raised) =>
+                {
+                    RegisterMonsterSummonLocked(raised, id, caster, FleshrendZombie);
+                    corpse.CorpseConsumed = true;
+                    player.Area.Monsters.Remove(bodyId);
+                });
+            if (spawned != 0)
+                await SendWorldRemoval(player, bodyId, $"0x02bd corpse 0x{bodyId:x} raised by 0x{id:x}");
+        }
     }
 
     static bool HasAnyMonsterCharge(SpawnedMonster m)
