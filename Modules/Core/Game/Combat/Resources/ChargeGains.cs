@@ -42,7 +42,10 @@ public abstract record ChargeEvent
     public sealed record Block(bool Spell) : ChargeEvent;
 
     /// <summary>Charges a skill grants outright (Enduring Cry) or the /charges command adds.</summary>
-    public sealed record Grant(ChargeType Type, int Count, string Why) : ChargeEvent;
+    public sealed record Grant(ChargeType Type, int Count, string Why) : ChargeEvent
+    {
+        internal bool Shared { get; init; }
+    }
 
     /// <summary>The /charges command sets a type's count; null type with 0 clears all.</summary>
     public sealed record Set(ChargeType? Type, int Count) : ChargeEvent;
@@ -197,6 +200,7 @@ public static class ChargeGains
     /// minimum), and the stat or rule that granted it (for the log). <paramref name="ToMaximum"/>: up to the maximum.</summary>
     public readonly record struct Gain(ChargeType Type, int Count, string Source, bool ToMaximum = false)
     {
+        internal bool Shared { get; init; }
         public const int All = -int.MaxValue;
     }
 
@@ -230,7 +234,7 @@ public static class ChargeGains
         switch (e)
         {
             case ChargeEvent.Grant g:
-                if (g.Count > 0) gains.Add(new(g.Type, g.Count, g.Why));
+                if (g.Count > 0) gains.Add(new(g.Type, g.Count, g.Why) { Shared = g.Shared });
                 return gains;
             case ChargeEvent.Set:
                 return gains;

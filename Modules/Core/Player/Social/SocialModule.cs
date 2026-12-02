@@ -244,8 +244,7 @@ public sealed class SocialModule : IModule
             PartyTravel.Travel(player, InstanceSocial.ReadPartyTravel(bytes)));
         // A "%…" line: only this module knows the party, so it carries the line to the members.
         GameEvents.PartyChat.Add(module.Manifest.Id, PartyChat.Deliver);
-        // Supply out-of-area party members for Act 2 Bandit party votes (WaitingToEnterArea).
-        module.Lifetime.Own(BanditChoices.RegisterPartyMembers(player =>
+        module.Lifetime.Own(global::Game.RegisterPartyMembers(player =>
         {
             uint party = PartyRoster.PartyOf(player);
             return party == 0 ? [] : PartyRoster.Players(party);
