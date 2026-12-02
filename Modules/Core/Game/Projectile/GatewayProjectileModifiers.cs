@@ -95,6 +95,7 @@ public static class GatewayProjectileModifiers
         bool splitAtEndOfRange = get(Stat.ProjectilesCanSplitAtEndOfRange) != 0;
         ProjectileProfile ContinuationControls(ProjectileProfile target) => target with
         {
+            GroundChains = barbedTips ? 0 : target.GroundChains,
             SplitRange = target.SplitRange ?? target.ChainRange,
             ChainRange = target.ChainRange * chainRangeFactor,
             ForkAngleRadians = Math.Min(Math.PI, target.ForkAngleRadians * forkAngleFactor),
