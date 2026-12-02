@@ -413,7 +413,7 @@ public static partial class Game
     static void ProliferateIgnitesLocked(Player player, double now)
     {
         if (!MonsterIgnites.AnySpreadAdded && !player.Area.HasProliferatedIgnites) return;
-        List<(uint Id, SpawnedMonster M, (int X, int Y) At, double Dps, double Until, int Radius, KillLootSupport Loot)>? sources = null;
+        List<(uint Id, (int X, int Y) At, MonsterIgnites.SpreadingIgnite Ignite)>? sources = null;
         foreach (var (id, m) in player.Area.Monsters)
         {
             if (!m.Ignites.MaySpread) continue;
@@ -423,34 +423,33 @@ public static partial class Game
                 m.Ignites.RetireCorpse();
                 continue;
             }
-            foreach (var (dps, until, radius, loot) in m.Ignites.LootSpreads(now))
-                (sources ??= []).Add((id, m, m.Walk.Position(now), dps, until, radius, loot));
+            foreach (var ignite in m.Ignites.SpreadingIgnites(now))
+                (sources ??= []).Add((id, m.Walk.Position(now), ignite));
         }
         if (sources is null && !player.Area.HasProliferatedIgnites) return;
         player.Area.HasProliferatedIgnites = sources is not null;
         foreach (var (id, m) in player.Area.Monsters)
         {
             if (sources is null && m.Ignites.Idle) continue;
-            (double Dps, double Until)? best = null;
-            KillLootSupport loot = default;
+            MonsterIgnites.SpreadingIgnite? best = null;
             uint from = 0;
-            SpawnedMonster? fromMonster = null;
             var e = m.Mods.Effects;
             if (sources is not null && !m.Dead && m.Life > 0 && m.Hostile && !m.Invulnerable
                 && e[Stat.ImmuneToIgnite] == 0 && e[Stat.CannotBeIgnited] == 0)
             {
                 var at = m.Walk.Position(now);
                 foreach (var s in sources)
-                    if (!ReferenceEquals(s.M, m) && Dist(s.At, at) <= s.Radius
-                        && (best is not { } b || (s.Dps, s.Until).CompareTo((b.Dps, b.Until)) > 0))
-                        (best, from, fromMonster, loot) = ((s.Dps, s.Until), s.Id, s.M, s.Loot);
+                    if (s.Id != id && Dist(s.At, at) <= s.Ignite.Radius && (best is not { } b
+                        || (s.Ignite.DamagePerSecond, s.Ignite.Until).CompareTo((b.DamagePerSecond, b.Until)) > 0))
+                        (best, from) = (s.Ignite, s.Id);
             }
             bool showing = m.Ignites.Buff is not null;
-            bool started = m.Ignites.Proliferated(best, now, loot);
-            if (fromMonster is not null && best is { } spread) ProliferatedMarksLocked(fromMonster, m, AilmentType.Ignite, spread.Until);
+            bool started = m.Ignites.ApplySpread(best, now);
+            if (best is { Owner: { } owner } spread)
+                m.MarkSource(owner.Id, InflictedKeys[(int)AilmentType.Ignite], spread.Until);
             if (!started || showing) continue;
             player.Area.ActiveIgniteMonsters.Add(id);
-            string log = $"monster 0x{id:x} ({m.Label}) ignited by proliferation from 0x{from:x}: {best!.Value.Dps:0.#}/s for {best.Value.Until - now:0.##} s";
+            string log = $"monster 0x{id:x} ({m.Label}) ignited by proliferation from 0x{from:x}: {best!.Value.DamagePerSecond:0.#}/s for {best.Value.Until - now:0.##} s";
             Console.WriteLine($"[gateway] {log}");
             // Not showing yet, so this is the add alone (no old instance to take off).
             ShowDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, now);

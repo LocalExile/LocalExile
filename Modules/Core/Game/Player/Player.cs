@@ -1358,6 +1358,21 @@ public static partial class Game
         if (!healsElemental) groundDamage += elementalGroundDamage;
         trapCarry += groundDamage * trapTakenFactor;
         int trapWhole = (int)Math.Truncate(trapCarry); trapCarry -= trapWhole;
+        if (groundDamage > 0 && trapTakenFactor > 0 && GameEvents.PlayerDamageOverTime.Any)
+        {
+            Span<double> amounts = stackalloc double[6]; // five types and the legacy unattributed share
+            player.Degens.GetTypedRates(amounts);
+            amounts[(int)DamageType.Physical] = 0; // paid separately below
+            double elementalSeconds = healsElemental ? 0 : elementalWindow.Seconds(recoveryFrom, now);
+            double known = 0;
+            for (int i = 0; i < 5; i++)
+            {
+                amounts[i] *= (i == (int)DamageType.Chaos ? seconds : elementalSeconds) * trapTakenFactor;
+                known += amounts[i];
+            }
+            amounts[5] = Math.Max(0, groundDamage * trapTakenFactor - known);
+            ReportDotShares(player, DotShares.Ground, amounts, trapWhole, now);
+        }
         int lifeTrap = IncomingResourceDefences.DamageOverTime(player.EnergyShield, trapWhole,
             incomingStat(IncomingResourceDefences.BypassStat), now, ref player.NonChaosDotBypassCarry);
         if (player.Degens.Physical > 0)
@@ -1378,6 +1393,7 @@ public static partial class Game
 
     static void StartResourceRecovery(Player player, PlayerUpdatesState updates)
     {
+        ResetDotRounding(player);
         double lifeCarry = 0, manaCarry = 0, burnCarry = 0, trapCarry = 0, physicalTrapCarry = 0, elementalHealingCarry = 0, flaskCarry = 0, last = updates.Schedule.Now(player);
         player.FlaskEffects.ResumeAt(last);
         double lifeRate = 0, esFromLifeRate = 0, manaRate = 0, burnPerSecond = 0, preventedPerSecond = 0, lifeRegenFactor = 1;
@@ -1540,6 +1556,7 @@ public static partial class Game
                     ClearPlayerDecay(player);
                     ClearCorruptedBlood(player);
                     ClearEssenceAuraExposure(player);
+                    ResetDotRounding(player);
                     lifeCarry = manaCarry = burnCarry = trapCarry = physicalTrapCarry = elementalHealingCarry = flaskCarry = 0;
                     player.NonChaosDotBypassCarry = player.NonChaosDotTakenCarry =
                         player.ChaosDotBypassCarry = 0;
@@ -1613,6 +1630,7 @@ public static partial class Game
                         * elementalWindow.Seconds(recoveryFrom, now) * takenFactor;
                     int burnWhole = (int)Math.Truncate(burnCarry); burnCarry -= burnWhole;
                     bool healsElemental = ConvertsElementalDamageToHealing(DamageType.Fire, RecoveryStat);
+                    if (!healsElemental && burnWhole > 0) GameEvents.RunPlayerDamageOverTime(player, DamageType.Fire, burnWhole, now);
                     int lifeBurn = healsElemental ? 0 : IncomingResourceDefences.DamageOverTime(player.EnergyShield, burnWhole,
                         RecoveryStat(IncomingResourceDefences.BypassStat), now, ref player.NonChaosDotBypassCarry);
                     int lifeTrap = ApplyGroundDegenOverTime(player, recoveryFrom, now, seconds, trapTakenFactor,
@@ -1738,6 +1756,7 @@ public static partial class Game
                     {
                         DeactivateAllTincturesOnDeathLocked(player, now, recoveryStats, ref deactivatedTinctures);
                         ailmentDeathEpoch = player.IncomingHitEpoch; dead = true;
+                        ResetDotRounding(player);
                         lifeCarry = manaCarry = burnCarry = trapCarry = physicalTrapCarry = elementalHealingCarry = flaskCarry = 0; manaAfter = manaBefore;
                     }
                     else

@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The Forbidden Sanctum (3.29): Divinia, 4 floors, 8 rooms per floor, Resolve/Inspiration/Aegis, Boons/Afflictions/Pacts, Fountains, Merchant, Deferred Rewards, Relics, Lycia & The Original Scripture. -->
+
+  <ItemGroup>
+    <!-- Musty Wine's random Shrine. -->
+    <ProjectReference Include="../../World/Shrines/Shrines.csproj" Private="false" />
+  </ItemGroup>
+</Project>
