@@ -82,7 +82,7 @@ static partial class Game
         return RecoveryMasteryPulseAt(start, pulse) > after ? pulse : pulse + 1;
     }
 
-    internal static void ScheduleSiphonPulse(Player player, double? start, long next = 0)
+    static void ScheduleSiphonPulse(Player player, double? start, long next = 0)
     {
         if (start is not double at)
         {
@@ -156,7 +156,7 @@ static partial class Game
         return PanelStats.FlatLifeRegeneration(get, earned, factor);
     }
 
-    internal static double SiphonLifeRegenerationRate(Player player, double start, long pulse, double at,
+    static double SiphonLifeRegenerationRate(Player player, double start, long pulse, double at,
         Func<uint, int> get, double factor)
     {
         if (!MonsterEssenceDrain.AnyApplied) return 0;
