@@ -799,6 +799,7 @@ public static partial class Game
                 if (MonsterBlocks(m, AreaRng(player), spell: false, now: contactAt, skill: ownPenetration, attacker: playerStats, playerId: player.Id))
                 {
                     Console.WriteLine($"[gateway] {player.Connection.Remote} attack on 0x{targetId:x} ({m.Label}) blocked");
+                    QueueMonsterTempestShieldLocked(player, m, AreaTime(player));
                     return true;
                 }
                 if (!isSplash) splashOrigins?.Add((targetId, m.Walk.Position(contactAt)));
@@ -3206,7 +3207,8 @@ public static partial class Game
         if (repeatTargets is not null) swingAt ??= AreaTime(player);
         // Fist of War: every ancestral_slam_interval_duration the next slam use is the big hit (more damage and area).
         double fistMore = 1;
-        double radiusMore = seismicArea is int extraArea ? SkillArea.RadiusMultiplier(extraArea) : 1;
+        double seismicRadiusMore = seismicArea is int extraArea ? SkillArea.RadiusMultiplier(extraArea) : 1;
+        double fistRadiusMore = 1;
         bool spell = SkillsFor(player).IsSpell(gem.Effect);
         if (!spell && !channelled)
         {
@@ -3222,13 +3224,13 @@ public static partial class Game
                 if (ready)
                 {
                     fistMore = 1 + Fist(Stat.SupportAncestralSlamBigHitDamageWithHitsAndAilmentsPlusPctFinal) / 100.0;
-                    radiusMore *= SkillArea.RadiusMultiplier(Fist(Stat.SupportAncestralSlamBigHitAreaPlusPct));
+                    fistRadiusMore = SkillArea.RadiusMultiplier(Fist(Stat.SupportAncestralSlamBigHitAreaPlusPct));
                 }
             }
         }
         if (leap is not null && IsLeapSlam(player, gem.Effect))
             return ScheduleLeapSlam(player, skillId, gem, leap, criticalRoll,
-                sequence, fistMore, radiusMore, cryExerted, seismicArea.HasValue, rallyingDamage);
+                sequence, fistMore, seismicRadiusMore * fistRadiusMore, cryExerted, seismicArea.HasValue, rallyingDamage);
         var sacrifice = new SacrificeUse(player, skillId, gem.Effect, gem.Gem);
         // Spell Cascade: the spell also lands in the areas beside the target, one per side along the aim and, with
         // support_spell_cascade_sideways, one per side across it. Each centre is one effective radius from the aim
@@ -3413,8 +3415,10 @@ public static partial class Game
             void Hit((int X, int Y) centre) => jobs.Add(AreaSkillHitForUse(repeatRuthless, player, skillId, gem, from,
                 centre, immediate: channelled, sequence: sequence, actionToken: actionToken, cooldownUse: cooldownUse,
                 criticalRoll: criticalRoll, channelGeneration: channelGeneration, targetId: targetId, repeat: repeat, swingAt: swingAt,
-                repeatDelay: repeat * repeatInterval + sealDelay, radiusMore: radiusMore, sacrifice: sacrifice,
-                damageMore: fistMore * (reoccurrence ? reoccurrenceMore : 1) * (meleeRepeats > 0 ? MeleeRepeatDamageMore(player, skillId, repeat) : 1),
+                repeatDelay: repeat * repeatInterval + sealDelay,
+                radiusMore: seismicRadiusMore * (repeat == 0 ? fistRadiusMore : 1), sacrifice: sacrifice,
+                damageMore: (repeat == 0 ? fistMore : 1) * (reoccurrence ? reoccurrenceMore : 1)
+                    * (meleeRepeats > 0 ? MeleeRepeatDamageMore(player, skillId, repeat) : 1),
                 discharge: discharge, cryExerted: cryExerted, hitAndAilmentMore: (beidat?.More ?? 1) * useDamageMore,
                 seismicExerted: seismicArea.HasValue, ancestralTargets: ancestralTargets, rallyingDamage: rallyingDamage,
                 traumaUse: traumaUse, repeatTargets: repeatTargets));
@@ -5299,7 +5303,7 @@ public static partial class Game
                             DamagePacket HandHit(SupportedHitInputs inputs) => SupportedHitFrom(
                                 burning is bool active ? inputs with
                                 { BurningWeaponMeleeBonus = active ? inputs.BurningWeaponMeleeModifier : 0 } : inputs,
-                                suppress: true, additionalIncreased: increased);
+                                suppress: !mirageProxy, additionalIncreased: increased);
                             var hit = shield is not null ? HandHit(capturedInputs)
                                 : SupportedSwingHit(player, skillId, hand, w => HandHit(w is not null && offInputs is not null
                                     ? offInputs : capturedInputs));
@@ -5621,6 +5625,7 @@ public static partial class Game
                             attacker: playerStats, playerId: player.Id))
                     {
                         Console.WriteLine($"[gateway] {player.Connection.Remote} {gem.Name} on 0x{id:x} ({m.Label}) blocked");
+                        if (ownerContact) QueueMonsterTempestShieldLocked(player, m, AreaTime(player));
                         continue;
                     }
                     var damageRoll = sweepDamageRoll.Against(m, hitAt);
@@ -5759,7 +5764,7 @@ public static partial class Game
                     if (ownerContact) LeechOnHitTargetLocked(player, m, taken, damage, leech!, id, critical);
                     int directDamage = damage;
                     var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
-                        ActorScale.Saturate((long)sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats)),
+                        BifurcatedCriticalMultiplier(ActorScale.Saturate((long)sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats)), twiceCritical),
                         critical ? criticalImpale : impale, more);
                     damage = impaleResult.Damage;
                     if (impaleResult.Applied && ownerContact) player.RecentEvents.Record("impaled", at);
@@ -6447,7 +6452,7 @@ public static partial class Game
         bool? rampageSource, IReadOnlyDictionary<uint, int>? playerStats, (int X, int Y)? allyAt,
         Cull cull, IReadOnlyDictionary<uint, int>? cullPlayer, int chaosDamage, ImpaleContact? impale = null,
         bool bypassesShell = false, bool ignoresProximityShield = false, bool? ownHit = null, bool hitContact = true,
-        Player? reapHitOwner = null, bool critical = false)
+        Player? reapHitOwner = null, bool critical = false, Action? onAccepted = null)
     {
         if (m.Dead || m.Life == 0) return null;
         // The Divine shrine's aura: a monster wearing base_cannot_be_damaged (MonsterAuraEffect puts it in the monster's
@@ -6679,7 +6684,7 @@ public static partial class Game
 
     static PlayerRecoveryIntent? CommitPlayerHitRecoveryLocked(Player player, int damage, double now, uint attacker,
         bool melee = true, bool attack = true, bool spell = false, bool physicalOnly = true,
-        bool? hadShield = null)
+        bool? hadShield = null, double stunDurationIncrease = 0)
     {
         if (damage <= 0 || RetaliationPreventsStun(player, now) || KiaraImmunityAt(player, now)) return null;
         var stats = CharacterPlayerStats(player);

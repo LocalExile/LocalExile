@@ -106,7 +106,7 @@ public sealed class PlayerHitRecovery
     public static float Duration(Func<uint, int> get, double actionSpeed = 1) =>
         Duration(get, actionSpeed, melee: true);
 
-    public static float Duration(Func<uint, int> get, double actionSpeed, bool melee)
+    public static float Duration(Func<uint, int> get, double actionSpeed, bool melee, double stunDurationIncrease = 0)
     {
         int stunRecovery = get(Stat.StunRecoveryPlusPct);
         if (stunRecovery == 0) stunRecovery = get(Stat.BaseStunRecoveryPlusPct);
