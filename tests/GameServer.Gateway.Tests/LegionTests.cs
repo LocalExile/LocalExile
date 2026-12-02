@@ -258,6 +258,13 @@ public sealed class LegionTests
         }
     }
 
+    sealed class MinimumRoll : Random
+    {
+        public override int Next(int maxValue) => 0;
+        public override int Next(int minValue, int maxValue) => minValue;
+        public override double NextDouble() => 0;
+    }
+
     static string Describe(LegionArmy.ArmyPlan plan) => string.Join("|", plan.Factions.Select(f => f.Id
         + ":" + string.Join(",", f.Squads.Select(q => $"{q.Tier}x{q.Count}[{string.Join(";", (q.Rewards ?? []).Select(r => string.Join("+", r)))}]"))
         + ":" + string.Join(",", f.Chests.Select(c => $"{c.WarHoard}[{string.Join("+", c.Rewards ?? [])}]"))));
@@ -344,31 +351,39 @@ public sealed class LegionTests
         Assert.Contains(abyss, t => t.Id.EndsWith("/BeltAbyss", StringComparison.Ordinal));
         Assert.DoesNotContain(abyss, t => t.Id.EndsWith("/JewelAbyssConglomerate", StringComparison.Ordinal));
         // Phase 4: Scarabs, Atlas passives, Timeless Conflict alert values & Emblematic splinter upgrades.
-        var basePlan = LegionArmy.Plan(data, 80, "MapWorldsReef", stats, new Random(42));
         var officersStats = new Dictionary<uint, int>
         {
-            [Stat.MapLegionAdditionalNumberOfSergeants] = 7,
+            [Stat.MapLegionAdditionalNumberOfSergeants] = 2,
             [Stat.MapLegionContainsMarakethFaction] = 1,
             [Stat.MapLegionLeagueForceGeneral] = 1,
             [Stat.MapLegionGeneralsSpawnBothGenerals] = 1,
+            [Stat.MapLegionLeagueForceWarChest] = 1,
             [Stat.MapLegionArmyAdditionalWarChest] = 1,
             [Stat.MapLegionChestsContainsAnAdditionalReward] = 1,
             [Stat.MapLegionSergeantsRewardAdditionalChancePct] = 100,
             [Stat.MapLegionMonstersWithRewardsHavePctChanceToGainTwoAdditionalRewards] = 100,
+            [Stat.MapLegionMonstersWithRewardsHavePctChanceToGainAdditionalReward] = 100,
         };
-        var juicedPlan = LegionArmy.Plan(data, 80, "MapWorldsReef", officersStats, new Random(42));
-        Assert.True(juicedPlan.Factions.Sum(f => f.Squads.Where(q => q.Tier == 2).Sum(q => q.Count))
-            > basePlan.Factions.Sum(f => f.Squads.Where(q => q.Tier == 2).Sum(q => q.Count)));
+        var baselineStats = new Dictionary<uint, int>(officersStats);
+        baselineStats.Remove(Stat.MapLegionAdditionalNumberOfSergeants);
+        // Extra sergeants consume more random draws. Fixed minimum rolls keep the plans comparable.
+        var basePlan = LegionArmy.Plan(data, 80, "MapWorldsReef", baselineStats, new MinimumRoll());
+        var juicedPlan = LegionArmy.Plan(data, 80, "MapWorldsReef", officersStats, new MinimumRoll());
+        Assert.Equal(2, juicedPlan.Factions.Length);
+        Assert.Equal(basePlan.Factions.Select(f => f.Faction), juicedPlan.Factions.Select(f => f.Faction));
+        var baselineSergeants = basePlan.Factions.ToDictionary(
+            f => f.Faction, f => f.Squads.Where(q => q.Tier == 2).Sum(q => q.Count));
         Assert.Contains(juicedPlan.Factions, f => f.Id == "Maraketh");
         // Sekhema scarab forces Maraketh even below its natural MinLevel (68).
         Assert.Contains(LegionArmy.Plan(data, 40, "MapWorldsReef", new Dictionary<uint, int> { [Stat.MapLegionContainsMarakethFaction] = 1 }, new Random(42)).Factions, f => f.Id == "Maraketh");
         Assert.All(juicedPlan.Factions, f =>
         {
-            Assert.True(f.Squads.Where(q => q.Tier == 2).Sum(q => q.Count) >= 7);
+            Assert.Equal(baselineSergeants[f.Faction] + 1, f.Squads.Where(q => q.Tier == 2).Sum(q => q.Count));
             Assert.Equal(1, f.Squads.Where(q => q.Tier == 3).Sum(q => q.Count)); // Face Off: both armies spawn a General
-            Assert.True(f.Chests.Count(c => c.WarHoard) >= 1);                   // War Supplies: +1 War Hoard
+            Assert.Single(f.Chests, c => c.WarHoard);
+            Assert.False(f.Chests[^1].WarHoard); // War Supplies appends one ordinary chest.
             Assert.All(f.Chests, c => Assert.True(c.Rewards!.Length >= (c.WarHoard ? 3 : 2))); // Pillaged Treasures
-            Assert.All(f.Squads.Where(q => q.Tier == 2), q => Assert.All(q.Rewards!, r => Assert.Equal(3, r.Length))); // Logistical Support +2
+            Assert.All(f.Squads.Where(q => q.Tier == 2), q => Assert.All(q.Rewards!, r => Assert.Equal(4, r.Length))); // Base reward plus both grants.
         });
         var faridunPlan = LegionArmy.Plan(data, 80, "MapWorldsReef", new Dictionary<uint, int>
         {
@@ -395,6 +410,11 @@ public sealed class LegionTests
         var upgraded = Assert.Single(splinterStacks);
         Assert.Equal("Metadata/Items/MapFragments/CurrencyLegionFragmentKarui", upgraded.Item);
         Assert.Equal(40, upgraded.Count);
+        splinterStacks.Clear();
+        LegionRewards.AddSplinters(splinterStacks, "Karui", 3,
+            new Dictionary<uint, int> { [Stat.MapLegionGeneralsSplinterDropAmountPlusPct] = 100 },
+            isChest: false, isGeneral: true, new Random(1), generalDropMultiplier: 0.5);
+        Assert.Equal(3, Assert.Single(splinterStacks).Count);
         // Phase 3: Endless army planning (MinLevel=101, *Endless Tier 1 varieties, 6s/16s/24s revival CDs) & Timeless Jewels.
         string[] fiveFactions = ["Karui", "EternalEmpire", "Vaal", "Templar", "Maraketh"];
         var endlessPlan = LegionArmy.PlanEndless(data, fiveFactions, 84, 0, new Random(123));
