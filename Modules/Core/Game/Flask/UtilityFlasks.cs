@@ -217,15 +217,6 @@ public static partial class Game
             : [];
     }
 
-    public static int IncreasedItemRarity(Player player, SpawnedMonster? monster = null) =>
-        LootModifiersOf(player, monster).MonsterIncreasedRarityPct;
-
-    // The player's increased quantity of items found (gear, passives) as a multiplier of the kill's item rolls
-    // (ItemDrops.Roll). Player IIQ uses PoE diminishing returns; innate monster/boss quantity above the
-    // baseline rarity tier (MonsterDroppedItemQuantityPlusPct) scales relative to the baseline without double-counting.
-    public static double ItemQuantityFactor(Player player, SpawnedMonster? monster = null) =>
-        LootModifiersOf(player, monster).MonsterQuantityFactor;
-
     /// <summary>Builds the separated 4-bucket <see cref="LootModifiers"/> snapshot (Player, Area, Party, Monster,
     /// Over-level Penalty) for <paramref name="player"/> and optional <paramref name="monster"/>.</summary>
     public static LootModifiers LootModifiersOf(Player player, SpawnedMonster? monster = null, int? areaLevel = null,

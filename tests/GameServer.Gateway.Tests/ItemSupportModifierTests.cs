@@ -64,11 +64,11 @@ public sealed class ItemSupportModifierTests
 
             // The kill's drop rolls read the skill's share once the monster carries it from the last hit, folded into
             // player IIR before PoE's diminishing returns curve (40% raw -> ~36% effective).
-            int playerValue = Game.IncreasedItemRarity(player);
+            int playerValue = Game.LootModifiersOf(player).MonsterIncreasedRarityPct;
             var hit = new SpawnedMonster("hit", new(100, 100, 0), 0, 0, 1000) { KilledWithItemRarityPct = share };
             var untouched = new SpawnedMonster("untouched", new(100, 100, 0), 0, 0, 1000);
-            Assert.Equal((int)Math.Round(ItemDrops.EffectivePlayerIir(playerValue + 40)), Game.IncreasedItemRarity(player, hit));
-            Assert.Equal(playerValue, Game.IncreasedItemRarity(player, untouched));
+            Assert.Equal((int)Math.Round(ItemDrops.EffectivePlayerIir(playerValue + 40)), Game.LootModifiersOf(player, hit).MonsterIncreasedRarityPct);
+            Assert.Equal(playerValue, Game.LootModifiersOf(player, untouched).MonsterIncreasedRarityPct);
             // Increased rarity raises every better rarity's chance rather than adding a flat chance.
             var plain = ItemDrops.WithIncreasedRarity(ItemDrops.RarityChances(MonsterRarity.Normal), playerValue);
             var raised = ItemDrops.WithIncreasedRarity(ItemDrops.RarityChances(MonsterRarity.Normal), playerValue + 40);
