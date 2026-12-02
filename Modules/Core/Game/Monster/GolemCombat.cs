@@ -949,6 +949,8 @@ public static partial class Game
             ? Math.Max(0, 1 + penalty / 100d) : DoedreSewers.MinionDamageFactor(player);
         double ailmentFactor = doedre * MinionTacticsDamage(player, g, id, target, now)
             * MapMinionDamageFactor(player) * deliveryMore;
+        bool chilled = target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0;
+        bool fullLife = g.Monster.Life >= g.Monster.MaxLife;
         bool controlledBlaze = supported.Stats.ContainsKey(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinal)
             && MinionMelee(player, a);
         int recentIgnites = controlledBlaze ? RecentMinionSkillIgnites(g, a.Effect, now) : 0;
@@ -961,11 +963,15 @@ public static partial class Game
             || supported.Stats.ContainsKey(Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal)
             || supported.Stats.ContainsKey(Stat.SupportExecutionerDamageVsEnemiesOnLowLifePlusPctFinal))
             factor *= ConditionalSupportMore(supported.Stats, attack: !a.Attack.Spell,
-                chilled: target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
+                chilled: chilled,
                 lowLife: FlaskRecovery.LowLife(target.Life, target.MaxLife),
-                fullLife: g.Monster.Life >= g.Monster.MaxLife, lifetap: false, poisonStacks: target.Poisons.Stacks(now),
+                fullLife: fullLife, lifetap: false, poisonStacks: target.Poisons.Stacks(now),
                 powerCharges: g.CombatCharges?.Held(ChargeType.Power) ?? 0,
                 enduranceCharges: g.CombatCharges?.Held(ChargeType.Endurance) ?? 0);
+        if (chilled)
+            ailmentFactor *= Math.Max(0, 1 + GolemStat(supported.Stats, Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal) / 100d);
+        if (!a.Attack.Spell && !a.Attack.Secondary && fullLife)
+            ailmentFactor *= Math.Max(0, 1 + GolemStat(supported.Stats, Stat.SupportDamageWhileOnFullLifePlusPctFinal) / 100d);
         if (!a.Attack.Spell && !a.Attack.Secondary && g.Definition.Kind == "Spectre" && g.Monster.Variety?.Id is
             ("Metadata/Monsters/LeagueAzmeri/SpecialCorpses/DualstrikeDemonMid" or
              "Metadata/Monsters/LeagueAzmeri/SpecialCorpses/DualstrikeDemonHigh"))
@@ -994,7 +1000,6 @@ public static partial class Game
                 + target.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf] + witherBonus
                 + (prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeMultiplierPlusVsFocusedTarget) : 0)) / 100.0;
         }
-        bool fullLife = g.Monster.Life >= g.Monster.MaxLife;
         int extraDoubleDamage = ActorScale.Saturate((long)MinionDoubleDamageChanceLocked(player, g, fullLife, now)
             + HighImpactDoubleDamage(target, now));
         MinionHitProfiles.TryGetValue(a, out var profile);
