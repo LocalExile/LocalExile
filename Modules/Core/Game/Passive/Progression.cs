@@ -1233,6 +1233,24 @@ public static partial class Game
             && !inactive.Contains(lootArmour.Id) && active.Contains(lootArmour.Item)
             && ItemModStats.LocalValue(lootArmour.Item, catalog.Mods, Stat.MagicItemsDropIdentified) != 0)
             sources[Stat.MagicItemsDropIdentified] = 1;
+        // Stats.dat exposes these slot-specific modifiers as global. Replace its unqualified sum with the valid slot.
+        if (sources.Remove(Stat.LocalLeftRingSlotSupportAnticipationRapidFireCount)
+            | sources.Remove(Stat.LocalRightRingSlotShockwaveSupportAddedCooldownCount))
+        {
+            foreach (var (row, equipped) in equipment)
+            {
+                (uint scoped, uint output) = row switch
+                {
+                    PlayerInventories.Ring1 => (Stat.LocalLeftRingSlotSupportAnticipationRapidFireCount, Stat.SupportAnticipationRapidFireCount),
+                    PlayerInventories.Ring2 => (Stat.LocalRightRingSlotShockwaveSupportAddedCooldownCount, Stat.LocalRightRingSlotShockwaveSupportAddedCooldownCount),
+                    _ => (0u, 0u),
+                };
+                if (scoped == 0 || inactive.Contains(equipped.Id) || !active.Contains(equipped.Item)) continue;
+                foreach (var (id, value) in ItemModStats.Values(equipped.Item, catalog.Mods, subject: conditionSubject, statExists: Stats.Has))
+                    if (id == scoped && value != 0)
+                        sources[output] = ActorScale.Saturate((long)sources.GetValueOrDefault(output) + value);
+            }
+        }
         foreach (uint key in ItemStatAliases.RingFinalStats)
         {
             decimal factor = 1;
