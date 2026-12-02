@@ -369,6 +369,11 @@ public sealed partial class ShrineTests
             new Dictionary<uint, int> { [Stat.BaseConvertPctPhysicalDamageToRandomElement] = 50 }, new Random(1));
         Assert.Equal(50, damage[DamageType.Physical].Min);
         Assert.Equal(100, damage.MinTotal);
+        inactive.SetTemporaryStats("damage", new Dictionary<uint, int> { [Stat.DamagePlusPct] = 20 });
+        inactive.SetTemporaryStats("fog", new Dictionary<uint, int> { [Stat.MonsterRarityDamagePlusPctFinal] = 30 });
+        Assert.Equal(156, Game.MonsterTemporaryHit(inactive, original, random).MinTotal);
+        inactive.RemoveTemporaryStats("fog");
+        Assert.Equal(120, Game.MonsterTemporaryHit(inactive, original, random).MinTotal);
         var monster = new SpawnedMonster("aura target", new(100, 100, 10, (_, _) => true, 1000, 1000), 20, 5, 1000);
         monster.SetTemporaryStats("shrine", new Dictionary<uint, int>
             { [Stat.ElementalDamageTakenPlusPct] = -50, [Stat.DegenEffectPlusPct] = -50,

@@ -62,6 +62,7 @@ public static partial class Game
         int randomGain = Get(Stat.PhysicalDamagePctToAddAsRandomElement);
         if (randomGain > 0 && hit[DamageType.Physical].Max > 0)
             conversion.AddGain(DamageType.Physical, RandomElement(), randomGain);
+        double more = Math.Max(0, 1 + Get(Stat.MonsterRarityDamagePlusPctFinal) / 100d);
         var result = DamagePacket.Empty;
         foreach (var path in conversion.Trace(hit))
         {
@@ -74,7 +75,7 @@ public static partial class Game
                         DamageType.Cold => Stat.ColdDamagePlusPct, DamageType.Lightning => Stat.LightningDamagePlusPct,
                         _ => Stat.ChaosDamagePlusPct,
                     });
-            result = result.Add(path.Type, path.Range.Scale(Math.Max(0, 1 + increased / 100d)));
+            result = result.Add(path.Type, path.Range.Scale(Math.Max(0, 1 + increased / 100d) * more));
         }
         return result.Round();
     }
