@@ -206,7 +206,11 @@ public static class SanctumTables
     public static ushort StartFoyerAreaHash { get; private set; }
     public static ushort BeyondAreaHash { get; private set; }
 
-    public static IReadOnlyList<FloorInfo> Floors { get; private set; } = [];
+    public static IReadOnlyList<FloorInfo> Floors => FloorArray;
+
+    /// <summary>The four floors as an array: the area checks below run every tick and hit in every area, so they loop
+    /// over it without LINQ (no closure or enumerator allocated).</summary>
+    static FloorInfo[] FloorArray = [];
     public static IReadOnlyList<RoomInfo> Rooms { get; private set; } = [];
     public static IReadOnlyDictionary<int, RoomTypeInfo> RoomTypes { get; private set; } = new Dictionary<int, RoomTypeInfo>();
     public static IReadOnlyList<PersistentEffectInfo> Effects { get; private set; } = [];
@@ -374,8 +378,7 @@ public static class SanctumTables
         LoadAirlockAreas();
     }
 
-    public static bool IsSanctumFloorArea(ushort areaHash) =>
-        Floors.Any(f => f.AreaHash == areaHash);
+    public static bool IsSanctumFloorArea(ushort areaHash) => FloorOfArea(areaHash) is not null;
 
     public static bool IsSanctumCombatArea(ushort areaHash) =>
         IsSanctumFloorArea(areaHash) || (BeyondAreaHash != 0 && areaHash == BeyondAreaHash);
@@ -383,8 +386,13 @@ public static class SanctumTables
     public static bool IsSanctumFoyerArea(ushort areaHash) =>
         areaHash == FoyerAreaHash || (StartFoyerAreaHash != 0 && areaHash == StartFoyerAreaHash);
 
-    public static FloorInfo? FloorOfArea(ushort areaHash) =>
-        Floors.FirstOrDefault(f => f.AreaHash == areaHash);
+    public static FloorInfo? FloorOfArea(ushort areaHash)
+    {
+        if (areaHash == 0) return null;
+        foreach (var f in FloorArray)
+            if (f.AreaHash == areaHash) return f;
+        return null;
+    }
 
     public static IReadOnlyList<RoomInfo> EncounterRoomsFor(int floor, int roomType) =>
         [.. Rooms.Where(r => r.Floor == floor && r.RoomType == roomType)];
@@ -414,7 +422,7 @@ public static class SanctumTables
             string desc = row.TextOrNull("Description") ?? "";
             list.Add(new FloorInfo(idx, id, areaId, hash, FloorNames[idx], desc));
         }
-        Floors = list;
+        FloorArray = [.. list];
     }
 
     static void LoadRoomTypes()
