@@ -43,7 +43,9 @@ static partial class Sirus
                 var e = Exposures.GetValue(p, _ => new());
                 var stats = CharacterPlayerStats(p);
                 int Get(uint key) => stats.GetValueOrDefault(key);
-                var raw = p.PlayerLife == 0 || p.Immune || Get(global::Stat.BaseCannotBeDamaged) > 0 || InGracePeriod(p) ? DamagePacket.Empty : Ground(p, p.Walk.Position(now), false, now);
+                var raw = p.PlayerLife == 0 || p.Immune || Get(global::Stat.BaseCannotBeDamaged) > 0 || InGracePeriod(p)
+                    ? DamagePacket.Empty
+                    : PlayerDamageTaken.ShiftOverTime(Ground(p, p.Walk.Position(now), false, now), Get);
                 var immune = PlayerImmunities(p);
                 double shieldBefore = p.EnergyShield.Current;
                 uint lifeBefore = p.PlayerLife;
@@ -53,8 +55,14 @@ static partial class Sirus
                 {
                     int slot = (int)type;
                     double resistance = type == DamageType.Physical ? PlayerDamageReduction(p, stats).Physical
-                        : Math.Min(Resistance(p, type), MaxResistance(p, type));
+                        : Math.Min(Resistance(p, type) + (type == DamageType.Chaos
+                            ? Get(global::Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0), MaxResistance(p, type));
+                    int conditional = type == DamageType.Physical && p.Walk.Moving(now)
+                        ? Get(global::Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving)
+                        : type == DamageType.Chaos && p.InCausticCloud
+                            ? Get(global::Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) : 0;
                     double factor = PlayerAilmentDamageTakenFactor(p, now, Get(global::Stat.BaseDamageTakenPlusPct)
+                        + Get(global::Stat.DegenEffectPlusPct) + conditional
                         + Get(global::Stat.Of(type.ToString().ToLowerInvariant() + "_damage_taken_+%")))
                         * PlayerFinalOverTimeTakenFactor(p, Get, p.FlaskEffects.AnyLife);
                     double earned = e.DotCarry[slot];
@@ -89,13 +97,19 @@ static partial class Sirus
                         total += taken;
                         if (DamageTypes.IsElemental(type)) elemental += taken;
                     }
-                    carry[(p, g.Id)] = carry.GetValueOrDefault((p, g.Id))
-                        .Apply(g.Monster, total * seconds, elemental * seconds, out int damage, out bool healed);
-                    int incoming = damage;
-                    damage = g.ShieldPool.Damage(damage, bypass: false, now);
-                    PublishEnergyShieldLocked(p, g);
-                    g.Monster.Life = (uint)Math.Max(0, (long)g.Monster.Life - damage);
-                    if (incoming > 0 || healed) p.Minions.OutputQueue.Add(new([], "Sirus ground changes minion life", g.Id, g.Monster, PlayerMinions.OutputKind.Life,
+                    var key = (p, g.Id);
+                    var previous = carry.GetValueOrDefault(key);
+                    var next = previous.Shielded.Apply(g.Monster, shielded, elemental, out int damage, out bool healed);
+                    double exactChaos = previous.BypassingChaos + bypassingChaos;
+                    int chaosDamage = (int)Math.Min(int.MaxValue, Math.Floor(exactChaos));
+                    carry[key] = (next, exactChaos - chaosDamage);
+                    uint previousShield = g.ShieldPool.Current;
+                    long loss = g.ShieldPool.Damage(damage, bypass: false, now)
+                        + (long)g.ShieldPool.Damage(chaosDamage, bypass: true, now);
+                    bool minionShieldChanged = previousShield != g.ShieldPool.Current;
+                    if (minionShieldChanged) PublishEnergyShieldLocked(p, g);
+                    g.Monster.Life = (uint)Math.Max(0, (long)g.Monster.Life - loss);
+                    if (loss > 0 || healed) p.Minions.OutputQueue.Add(new([], "Sirus ground changes minion life", g.Id, g.Monster, PlayerMinions.OutputKind.Life,
                         DeathKind: DotDeathKind(g.Monster, g.Monster.Life)));
                     if (g.Monster.Life == 0) GolemDieLocked(p, g, now);
                 }
