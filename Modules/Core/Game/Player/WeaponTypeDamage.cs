@@ -72,6 +72,8 @@ public static class WeaponTypeDamage
             Elemental = ActorScale.Saturate((long)weaponIncreases.Elemental + localElemental),
             MeleePhysicalMorePct = get(Stat.WarBannerPhysicalDamagePlusPctFinalWithMeleeSkills),
             AdditionalMeleePhysicalMorePct = get(Stat.UniqueLionsRoarMeleePhysicalDamagePlusPctFinal),
+            UnarmedMeleePhysicalMorePct = weapon.ItemClass is null && weapon.Melee
+                ? get(Stat.UniqueFacebreakerUnarmedMeleePhysicalDamagePlusPctFinal) : 0,
             MaximumMore = (DamageTypeHistory.Physical, get(Stat.MaximumPhysicalAttackDamagePlusPctFinal)),
             AttackMorePct = get(Game.NonInstantAttackMore),
         };
