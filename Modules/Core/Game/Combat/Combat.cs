@@ -6344,10 +6344,17 @@ public static partial class Game
 
     // A hit on a living monster: life is mutated once in the area's frame, then notifications await outside the lock. False when
     // the monster was dead already or the action was replaced (the hit did not land).
-    public static async Task<bool> HitMonster(Player player, uint id, SpawnedMonster m,
+    public static Task<bool> HitMonster(Player player, uint id, SpawnedMonster m,
         int damage, string by, bool log = true, bool melee = false, ushort sequence = 0, int? actionToken = null,
         CooldownUseTicket? cooldownUse = null, Action? accepted = null, Func<int>? damageAtContact = null,
-        List<(uint Id, SpawnedMonster M)>? deaths = null, bool playerSource = true)
+        List<(uint Id, SpawnedMonster M)>? deaths = null) =>
+        HitMonsterFromSource(player, id, m, damage, by, playerSource: true, log, melee, sequence, actionToken,
+            cooldownUse, accepted, damageAtContact, deaths);
+
+    internal static async Task<bool> HitMonsterFromSource(Player player, uint id, SpawnedMonster m,
+        int damage, string by, bool playerSource, bool log = true, bool melee = false, ushort sequence = 0, int? actionToken = null,
+        CooldownUseTicket? cooldownUse = null, Action? accepted = null, Func<int>? damageAtContact = null,
+        List<(uint Id, SpawnedMonster M)>? deaths = null)
     {
         MonsterHit? hit;
         using (ProjectileMutation(player))

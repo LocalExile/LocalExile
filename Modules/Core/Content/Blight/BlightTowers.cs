@@ -153,7 +153,8 @@ public static class BlightTowers
         bool lightning = monster.Effects[Stat.IsBlightLightningMonster] > 0;
         bool physical = monster.Effects[Stat.IsBlightPhysicalMonster] > 0;
         bool fire = monster.Effects[Stat.IsBlightFireMonster] > 0;
-        if (!cold && !lightning && !physical && !fire && monster.Effects[Stat.IsBlightChaosMonster] == 0)
+        bool minion = monster.Effects[Stat.IsBlightChaosMonster] > 0;
+        if (!cold && !lightning && !physical && !fire && !minion)
             return IsImmune(d, lane, family);
         return family switch
         {
@@ -161,6 +162,7 @@ public static class BlightTowers
             TowerFamily.Lightning => lightning,
             TowerFamily.Physical => physical,
             TowerFamily.Fire => fire,
+            TowerFamily.Minion => minion,
             _ => false,
         };
     }
@@ -829,7 +831,7 @@ public static class BlightTowers
         // Mitigate through the monster's matching resistance and increased damage taken (Scorch, Smothering, Shock, Malediction, Stone Gaze, Glacial Cage).
         var (mitigated, _, taken) = MonsterHitDamage(m, DamagePacket.Of(damageType, damage, damage), critical: false, attack: false, now, default);
         if (mitigated <= 0) return;
-        await HitMonster(player, id, m, mitigated, source, log: false, playerSource: false,
+        await HitMonsterFromSource(player, id, m, mitigated, source, playerSource: false, log: false,
             accepted: onContact is null ? null : () =>
             {
                 if (!m.Invulnerable && !m.EntranceGrace) onContact(taken);
@@ -1053,8 +1055,7 @@ public static class BlightTowers
         int dmgPct = EmpoweringDamagePct(empower, ringStats)
             + (isSentinel ? ringStats.GetValueOrDefault(Stat.BlightSentinelTowerMinionDamagePlusPct)
                 : isScout ? ringStats.GetValueOrDefault(Stat.BlightScoutTowerMinionDamagePlusPct)
-                : ringStats.GetValueOrDefault(Stat.BlightSummoningTowerMinionDamagePlusPct))
-            + (int)Math.Round((moreDamageFactor - 1.0) * 100.0);
+                : ringStats.GetValueOrDefault(Stat.BlightSummoningTowerMinionDamagePlusPct));
 
         uint baseLife = (uint)Math.Max(1, Monsters.BaseLife(variety, d.Level) ?? 100);
         uint scaledLife = (uint)Math.Clamp(Math.Round(baseLife * Math.Max(0.25, 1.0 + lifePct / 100.0)), 1, int.MaxValue);
@@ -1080,6 +1081,7 @@ public static class BlightTowers
                     m.AlliedFighter = true;
                     m.Aggro = true;
                     m.NoRewards = true;
+                    m.BlightTowerDamageMore = moreDamageFactor;
                     if (minionTempStats.Count > 0) m.SetTemporaryStats("blight_tower_minion", minionTempStats);
                 });
             if (id != 0) spawned.Add(id);
