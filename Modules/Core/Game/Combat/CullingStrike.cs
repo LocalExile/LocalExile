@@ -12,6 +12,7 @@ public static partial class Game
     {
         public bool AgainstBleedingWithWeapon { get; init; }
         internal bool ShatterFrozen { get; init; }
+        internal GolemState.Golem? MinionRecipient { get; init; }
 
         public Cull WithWeapon(IReadOnlyDictionary<uint, int>? local) => local is null ? this
             : this with { AgainstBleedingWithWeapon = local.GetValueOrDefault(Stat.LocalCullingStrikeVsBleedingEnemies) != 0 };
@@ -101,7 +102,9 @@ public static partial class Game
             player.RecentEvents.Record(StatConditions.Culled, AreaTime(player));
         bool cannotRecoverLife = cullStats is not null && LifeRecovery.NonLeechBlocked(
             key => cullStats.GetValueOrDefault(key));
-        if (!cannotRecoverLife && hit.Life == 0 && cull.RecoverLifePct > 0 && player.PlayerLife > 0)
+        if (hit.Life == 0 && cull.RecoverLifePct > 0 && cull.MinionRecipient is { } minion)
+            RecoverMinionLifeLocked(player, minion, (long)minion.Monster.MaxLife * cull.RecoverLifePct / 100);
+        else if (!cannotRecoverLife && hit.Life == 0 && cull.RecoverLifePct > 0 && player.PlayerLife > 0)
         {
             // Instant recovery, sent with the next vitals update like instant leech.
             var leech = LeechOf(player);

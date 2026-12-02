@@ -1039,7 +1039,7 @@ public static partial class Game
         cull = cull with
         {
             Threshold = Math.Max(cull.Threshold, MinionCullLocked(player, g, from, now).Threshold),
-            RecoverLifePct = 0,
+            MinionRecipient = g,
             CannotKill = cull.CannotKill || MinionIgniteKillRule(currentPlayer, target, now).CannotKill,
         };
         int chaosDamage = MonsterHitChaosDamage(target, mitigated, a.Attack.Spell, now, damage, projectileTaken, ignorePhysical);
