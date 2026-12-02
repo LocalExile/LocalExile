@@ -413,7 +413,7 @@ public static partial class Game
         WarcryReleased(player, at, radius, epoch, "");
 
     static async Task WarcryReleased(Player player,
-        (int X, int Y) at, int radius, int epoch, string effectId)
+        (int X, int Y) at, int radius, int epoch, string effectId, IReadOnlyDictionary<uint, int>? own = null)
     {
         List<Player>? onslaught = null;
         Dictionary<uint, int> stats;
@@ -467,6 +467,9 @@ public static partial class Game
             }
             if (stats.GetValueOrDefault(Stat.GuardianWarcryGrantAttackCastAndMovementSpeedToYouAndNearbyAlliesPlusPct) is > 0 and var speed)
                 GrantGuardianWarcrySpeedLocked(player, at, radius, now, speed);
+            if (stats.GetValueOrDefault(Stat.ArcaneSurgeToYouAndAlliesOnWarcryWithEffectPlusPctPer5PowerUpTo50Pct)
+                is > 0 and var surgePerPower)
+                GrantWarcryArcaneSurgeLocked(player, at, radius, now, effectId, stats, own, surgePerPower);
             if (stats.GetValueOrDefault(Stat.WarcriesKnockBackEnemies) != 0)
             {
                 var random = AreaRng(player);
@@ -516,6 +519,19 @@ public static partial class Game
         if (current && Get(OpenChestsStat) != 0) await OpenChestsInRadius(player, at, radius);
         if (current && Get(CorpseLootStat) is int lootChance and > 0)
             await DropCorpseLoot(player, at, radius, epoch, lootChance);
+    }
+
+    static void GrantWarcryArcaneSurgeLocked(Player player, (int X, int Y) at, int radius, double now, string effectId,
+        IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int>? own, int effectPerPower)
+    {
+        var allies = (player.Instance?.PlayersExcept(player.Id) ?? []).Where(ally => ally.Area == player.Area
+            && !ally.Closed && !ally.LeavingArea && ally.PlayerLife > 0 && Dist(ally.Walk.Position(now), at) <= radius).ToArray();
+        int totems = effectId == "RallyingCry" ? NearbyRallyingTotems(player, at, radius) : 0;
+        int power = WarcryPowerAt(player, at, radius, now, effectId, stats, allies.Length, totems, own);
+        int effect = 100 + (int)Math.Min(50L, (long)(power / 5) * effectPerPower);
+        foreach (var recipient in allies.Prepend(player))
+            GainArcaneSurgeLocked(recipient, now, ArcaneSurgeDurationMs,
+                ArcaneSurgeCastSpeed * effect / 100, ArcaneSurgeManaRegen * effect / 100);
     }
 
     static void GrantGuardianWarcrySpeedLocked(Player player, (int X, int Y) at, int radius, double now, int speed)

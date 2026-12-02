@@ -4457,7 +4457,8 @@ public static partial class Game
         // Per-victim index map allows overlapping splashes from distinct Ancestral Call spirit strikes without
         // misclassifying a struck monster's own direct hit as splash damage.
         var splashMore = new Dictionary<uint, double>();
-        Dictionary<int, double>? splashIndexMore = null;
+        Dictionary<int, (double More, bool ColdOnly)>? splashByIndex = null;
+        bool hasColdSplash = false;
         // Ice Nova's ring reaches each victim in turn (IceNovaRing) and Ground Slam's wave does the same by distance
         // (GroundSlamWave). Incinerate sweeps immediately while held and travels on release.
         bool ring = !immediate && SkillsFor(player).ActionHash(gem.Effect) == IceNovaRing.Action;
@@ -4948,8 +4949,12 @@ public static partial class Game
             {
                 var merged = SkillAreaStats(player, SupportedSkill(player, skillId).Stats, gem.Effect);
                 int SplashStat(uint key) => merged.GetValueOrDefault(key);
-                if (elementalHit) elementalHitSplash = MeleeSplash.Settings(SplashStat);
-                else if (MeleeSplash.Settings(SplashStat) is { } splash)
+                var ordinarySplash = MeleeSplash.Settings(SplashStat);
+                bool coldOnly = ordinarySplash is null && effectId == "GlacialHammer"
+                    && SplashStat(global::Stat.GlacialHammerMeleeSplashWithColdDamage) != 0;
+                var strikeSplash = coldOnly ? MeleeSplash.Settings(SplashStat, inherentDamagePct: 0) : ordinarySplash;
+                if (elementalHit) elementalHitSplash = ordinarySplash;
+                else if (strikeSplash is { } splash)
                     foreach (var (strikeId, m) in targets.ToArray())
                     {
                         var splashAt = m.Walk.Position(now);
@@ -4959,7 +4964,8 @@ public static partial class Game
                                 && MeleeSplash.InRange(splash.Radius, Dist(smAt, splashAt), LivingCollision.Size(sm))
                                 && MeleeArcSight(player, splashAt, smAt))
                             {
-                                (splashIndexMore ??= [])[targets.Count] = splash.More;
+                                (splashByIndex ??= [])[targets.Count] = (splash.More, coldOnly);
+                                hasColdSplash |= coldOnly;
                                 targets.Add((sid, sm));
                                 once?.Add(sid);
                             }
@@ -5041,6 +5047,7 @@ public static partial class Game
         int extraArcRolls = 0;
         AreaSkillDamageProfile sweepProfile = default!;
         AreaSkillDamageProfile? blindedProfile = null;
+        AreaSkillDamageProfile? coldSplashProfile = null, blindedColdSplashProfile = null;
         DamagePacket? alternateBurningHit = null, alternateBlindedBurningHit = null;
         bool initiallyBurning = false;
         int burningMain = 0, burningOff = 0;
@@ -5149,9 +5156,12 @@ public static partial class Game
                 }
                 if (hexblast && victim > 0 && !hexblastExpanded) break;
                 var (id, m) = targets[victim];
+                (double More, bool ColdOnly) strikeSplash = default;
                 double splashScale = 1;
-                bool isSplashVictim = (splashIndexMore?.TryGetValue(victim, out splashScale) == true)
-                    || splashMore.TryGetValue(id, out splashScale);
+                bool indexedSplash = splashByIndex?.TryGetValue(victim, out strikeSplash) == true;
+                bool isSplashVictim = indexedSplash || splashMore.TryGetValue(id, out splashScale);
+                if (indexedSplash) splashScale = strikeSplash.More;
+                bool coldSplash = indexedSplash && strikeSplash.ColdOnly;
                 bool sunderShockwave = sunder?.IsShockwave == true;
                 // A ring and a wave arrive over time: the victim nearest the caster (or the player) first, each one when its
                 // front reaches it. A retired wave (death, area change, a closed connection) stops the rest of the sweep.
@@ -5296,24 +5306,28 @@ public static partial class Game
                             if (additionalIncreased != 0)
                                 alternateBlindedBurningHit = Hit(exertedIncreased + additionalIncreased, !initiallyBurning);
                         }
-                        AreaSkillDamageProfile Profile(long increased)
+                        AreaSkillDamageProfile Profile(long increased, DamageType? ailmentSourceType = null)
                         {
                             var hit = Hit(increased);
+                            var ailmentInputs = ailmentSourceType is null ? capturedInputs
+                                : capturedInputs with { AilmentSourceType = ailmentSourceType };
                             var (handMain, handDual) = !spell && shield is null
                                 ? HandDamageMore(player, admittedGem.Stats) : (1d, 1d);
                             if (hand == AttackHand.Off) handMain = 1;
                             bool isMelee = SkillsFor(player).IsMelee(gem.Effect);
                             string primaryHand = spell ? "spell" : hand == AttackHand.Off ? "off_hand" : "main_hand";
-                            var mainIgnite = SupportedHandIgnite(player, skillId, spell, primaryHand, playerStats, capturedInputs, increased);
-                            var mainBleed = SupportedHandBleed(player, skillId, spell, primaryHand, playerStats, swingWeapon, isMelee, capturedInputs, increased);
-                            var mainPoison = SupportedHandPoison(player, skillId, spell, primaryHand, playerStats, swingWeapon, capturedInputs, increased);
+                            var mainIgnite = SupportedHandIgnite(player, skillId, spell, primaryHand, playerStats, ailmentInputs, increased);
+                            var mainBleed = SupportedHandBleed(player, skillId, spell, primaryHand, playerStats, swingWeapon, isMelee, ailmentInputs, increased);
+                            var mainPoison = SupportedHandPoison(player, skillId, spell, primaryHand, playerStats, swingWeapon, ailmentInputs, increased);
                             MonsterIgnites.Settings? offIgnite = null, offBleed = null;
                             MonsterPoisons.Settings? offPoison = null;
                             if (!spell && shield is null && offInputs is not null && bothOff is not null)
                             {
-                                offIgnite = SupportedHandIgnite(player, skillId, false, "off_hand", playerStats, offInputs, increased);
-                                offBleed = SupportedHandBleed(player, skillId, false, "off_hand", playerStats, bothOff, isMelee, offInputs, increased);
-                                offPoison = SupportedHandPoison(player, skillId, false, "off_hand", playerStats, bothOff, offInputs, increased);
+                                var offAilmentInputs = ailmentSourceType is null ? offInputs
+                                    : offInputs with { AilmentSourceType = ailmentSourceType };
+                                offIgnite = SupportedHandIgnite(player, skillId, false, "off_hand", playerStats, offAilmentInputs, increased);
+                                offBleed = SupportedHandBleed(player, skillId, false, "off_hand", playerStats, bothOff, isMelee, offAilmentInputs, increased);
+                                offPoison = SupportedHandPoison(player, skillId, false, "off_hand", playerStats, bothOff, offAilmentInputs, increased);
                             }
                             return new(hit,
                                 MergeSwingAilment(mainIgnite, offIgnite, handMain, handDual),
@@ -5338,6 +5352,12 @@ public static partial class Game
                                     extraIncreased: exertedIncreased);
                         }
                         if (additionalIncreased != 0) blindedProfile = Profile(exertedIncreased + additionalIncreased);
+                        if (hasColdSplash)
+                        {
+                            coldSplashProfile = Profile(exertedIncreased, DamageType.Cold);
+                            blindedColdSplashProfile = additionalIncreased == 0 ? null
+                                : Profile(exertedIncreased + additionalIncreased, DamageType.Cold);
+                        }
                         pen = Penetration.Of(playerStats, Stats, attack: !spell, skillStats, local);
                         if (!spell && effectId == "FrostBlades"
                             && playerStats.GetValueOrDefault(Penetration.ElementalProhibition) == 0
@@ -5437,7 +5457,9 @@ public static partial class Game
                     }
                     // The target's condition is chosen before accuracy, crit RNG, on-hit hooks and the hit's own Blind.
                     bool useBlindedProfile = blindedProfile is not null && Blinded(player, id);
-                    var profile = useBlindedProfile ? blindedProfile! : sweepProfile;
+                    var profile = coldSplash
+                        ? (useBlindedProfile ? blindedColdSplashProfile ?? coldSplashProfile : coldSplashProfile)!
+                        : useBlindedProfile ? blindedProfile! : sweepProfile;
                     double hitAt = ProjectileWorldTime(player);
                     // Both hit variants use the admitted hand. Contacts can straddle a change in burning state.
                     bool burningChanged = alternateBurningHit is not null && PlayerBurningAt(player, hitAt) != initiallyBurning;
@@ -5472,7 +5494,8 @@ public static partial class Game
                         var conditionalDamage = ContactDamage(player, m, hitAt, spider.Stats, spider.Local, viperStrike)
                             with { AddedPhysical = addedPhysical };
                         var woven = SpiderDamageProfile(effectiveSpider, webs, blindedAtContact, targetIgnited, bleeding,
-                            lowLife, maimed, close, conditionalDamage, evaluatedEffects: tsEffects, random: AreaRng(player));
+                            lowLife, maimed, close, conditionalDamage, evaluatedEffects: tsEffects, random: AreaRng(player),
+                            ailmentSourceType: coldSplash ? DamageType.Cold : null);
                         var conditionalHit = mainHandMore == 1 ? woven.Hit : woven.Hit.Scale(mainHandMore);
                         PlacedSkills.DamageProfile? offWoven = null;
                         if (sweepOffSpider is { } off)
@@ -5485,7 +5508,8 @@ public static partial class Game
                             var offEffects = TargetStateModifiers.Evaluate(in tsSnapshot, offContext, off.Stats, null, off.Local);
                             offWoven = SpiderDamageProfile(effectiveOff, webs, blindedAtContact, targetIgnited, bleeding,
                                 lowLife, maimed, close, ContactDamage(player, m, hitAt, off.Stats, off.Local, viperStrike)
-                                    with { AddedPhysical = addedPhysical }, evaluatedEffects: offEffects, random: AreaRng(player));
+                                    with { AddedPhysical = addedPhysical }, evaluatedEffects: offEffects, random: AreaRng(player),
+                                ailmentSourceType: coldSplash ? DamageType.Cold : null);
                             conditionalHit = conditionalHit.Add(offWoven.Hit);
                         }
                         double contactMore = ruthless.HitMore * dualWieldMore;
@@ -5708,6 +5732,7 @@ public static partial class Game
                     // resolver excludes triggered skills from these supports.
                     var resonance = WithResonanceHitLocked(player, skillStats, rolled, mods, pen.ResolveTarget(blindedAtContact), at);
                     rolled = HitRollModifiers.RestrictCriticalDamage(resonance.Packet, critical, playerStats, skillStats);
+                    if (coldSplash) rolled = DamagePacket.Empty.Add(DamageType.Cold, rolled[DamageType.Cold]);
                     int witheredElemental = WitheredElementalHitTaken(m, player.Id, at, playerStats);
                     int overwhelmPhys = TargetStateModifiers.OverwhelmPhysicalPct(playerStats, skillStats, weaponLocal, attack: !spell);
                     bool cannotSuppress = TargetStateModifiers.CannotBeBlockedOrSuppressed(m, at, player.Id, playerStats, skillStats);

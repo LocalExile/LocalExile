@@ -58,7 +58,8 @@ public static partial class Game
 
     internal static PlacedSkills.DamageProfile SpiderDamageProfile(SpiderDamageSource source, int webs, bool blinded,
         bool ignited, bool bleeding, bool lowLife, bool maimed, bool close = false, TargetContact contact = default,
-        bool hitOnly = false, TargetStateEffects? evaluatedEffects = null, Random? random = null)
+        bool hitOnly = false, TargetStateEffects? evaluatedEffects = null, Random? random = null,
+        DamageType? ailmentSourceType = null)
     {
         int RawStat(uint key) => source.Stats.GetValueOrDefault(key);
         bool attack = source.Attack && !source.Secondary;
@@ -125,6 +126,7 @@ public static partial class Game
         {
             WeaponStats = source.Local,
             PoisonOnlyIncrease = contact.PoisonOnlyIncrease,
+            AilmentSourceType = ailmentSourceType,
             TargetIncreases = targetEffects.AilmentIncreases,
             BleedIncreased = targetEffects.BleedIncreased,
             BleedMorePct = targetEffects.BleedMorePct,
