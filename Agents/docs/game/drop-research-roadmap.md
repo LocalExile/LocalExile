@@ -44,8 +44,9 @@ is not in the client tables needs a source and a confidence note.
 - [ ] Decide the baseline for a best-effort recalibration: 2014 shape corrected
   by the 3.26/3.28/3.29 notes, or a collected sample.
 - [x] Add a `CurrencySource(Id, SourceKind, SourceId, DropLevel, Weight)` model:
-  `core`, `boss`, `league`, `atlas`, `vendor`; 309 source rows seeded in
-  `drop_currency_sources` across all currency families.
+  `core`, `boss`, `league`, `atlas`, `vendor`; 437 source rows (425 enabled, incl.
+  5 active `core`/`GlobalRare` per-kill rare drops) seeded in `drop_currency_sources`
+  across all PoE 3.29 currency and fragment families.
 - [x] Add boss/league-only currency: Awakener's Orb (Sirus), Orb of Dominance
   (Maven/Uber Elder/Sirus), Veiled Orb (Betrayal), Eldritch currencies
   (Exarch/Eater), plus league-specific currencies in `drop_currency_sources`.
@@ -65,22 +66,24 @@ is not in the client tables needs a source and a confidence note.
 - [x] Record that exact per-boss unique chances are mostly unpublished; mark
   unknown rather than guess.
 - [x] Add the community scarab weights: 130 active 3.29 scarabs (109 from poedata.dev
-  3.28.0 MLE + 21 remaining active scarabs calibrated onto the same scale) seeded into
-  `drop_item_weights`, plus all 7 remaining league categories (`essence`, `fossil`,
-  `catalyst`, `delirium-orb`, `breachstone`, `legion-splinter`, `runegraft`) and 6
-  `drop_reward_pools` (`legion_reward_icons`, `ritual_unique_tier_price`, `blight_oils`,
-  `delve_resonators`, `ritual_omens`, `beyond_tainted_currency`).
+  3.28.0 MLE + 21 remaining active scarabs calibrated onto the same scale; 12
+  `DISABLED` Ruthless scarabs filtered in HardMode) seeded into `drop_item_weights`,
+  plus all 7 remaining league categories (`essence`, `fossil`, `catalyst`,
+  `delirium-orb`, `breachstone`, `legion-splinter`, `runegraft`) and 24 future-proof
+  `drop_reward_pools` (431 rows covering all PoE 3.29 reward families + Ruthless
+  currency scaling).
 - [ ] Parse every boss page's unique tab into world.db's `drop_boss_items` (major bosses done;
   430 map bosses and 140 unique-map bosses next).
 - [x] Add the **boss-only currency** rows to the currency source model; do not
   put them in the global core table.
-- [x] Add **boss-only cards** (`drop_card_sources`, 25 rows; excluded from generic
-  map and container card pools).
+- [x] Add **boss-only & area/league-scoped cards** (`drop_card_sources`, 71 rows;
+  excluded from generic map and container card pools, while `source_kind = 'area'`
+  routes into `CardAreaIndex` for areas like `MapAtziri2` / `The Alluring Abyss`).
 - [ ] Collect community samples for the important chances (Maven's Orb ~25% from
   the 400-run sample is the current lead; verify).
-- [x] Implement `drop_boss_pools` (121 rows across 26 endgame/pinnacle bosses,
-  normal vs uber separation) and generic `ItemDrops.BossDrops` hook in kill
-  rewards.
+- [x] Implement `drop_boss_pools` (427 rows across 96 endgame, pinnacle, league, and
+  future bosses, normal vs uber separation, weighted fragments with T17 Area IIQ
+  scaling) and generic `ItemDrops.BossDrops` hook in kill rewards.
 - [ ] Decide how campaign bosses (mostly no unique guarantee) and map bosses
   (global pool vs map-specific pool) are handled.
 

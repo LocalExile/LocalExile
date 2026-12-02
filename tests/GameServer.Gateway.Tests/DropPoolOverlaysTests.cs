@@ -173,9 +173,10 @@ public sealed class DropPoolOverlaysTests
                 .ToList();
             Assert.Contains(fromMapMods, d => d.Type.Id == CustomCurrencyId);
 
-            // 6. Custom unique rolls naturally under area-level & rarity gates.
+            // 6. Custom unique rolls naturally under area-level & rarity gates (level 20 must never roll the L30 overlay unique).
             var beltBase = Program.Items.ById(StockBeltBaseId)!;
-            Assert.Null(drops.TryUnique(beltBase, 20, 22, rng, DropContext.MonsterKill(MonsterRarity.Unique)));
+            for (int i = 0; i < 16; i++)
+                Assert.NotEqual(CustomUniqueName, drops.TryUnique(beltBase, 20, 22, rng, DropContext.MonsterKill(MonsterRarity.Unique))?.CustomName);
             var rolledUnique = drops.TryUnique(beltBase, 50, 52, rng, DropContext.MonsterKill(MonsterRarity.Unique));
             Assert.NotNull(rolledUnique);
             Assert.Equal(CustomUniqueName, rolledUnique.CustomName);

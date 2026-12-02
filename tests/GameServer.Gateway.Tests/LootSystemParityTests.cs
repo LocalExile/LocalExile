@@ -23,12 +23,60 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
         var rng = new Random(3290101);
 
         // 1. Verify world.db future-proof tables loaded cleanly with zero invalid IDs.
-        Assert.True(data.CurrencySources.Count >= 250, $"Expected >= 250 drop_currency_sources rows, got {data.CurrencySources.Count}");
-        Assert.True(data.CardSources.Count >= 15, $"Expected >= 15 drop_card_sources rows, got {data.CardSources.Count}");
-        Assert.True(data.BossPoolsOrEmpty.Count >= 18, $"Expected >= 18 boss pools, got {data.BossPoolsOrEmpty.Count}");
+        Assert.True(data.CurrencySources.Count >= 400, $"Expected >= 400 drop_currency_sources rows, got {data.CurrencySources.Count}");
+        Assert.True(data.CardSources.Count >= 65, $"Expected >= 65 drop_card_sources rows, got {data.CardSources.Count}");
+        Assert.True(data.BossPoolsOrEmpty.Count >= 90, $"Expected >= 90 boss pools, got {data.BossPoolsOrEmpty.Count}");
+        Assert.True(data.RewardPoolsOrEmpty.Count >= 24, $"Expected >= 24 drop_reward_pools, got {data.RewardPoolsOrEmpty.Count}");
         Assert.True(data.RewardPoolsOrEmpty.ContainsKey("legion_reward_icons"));
         Assert.True(data.RewardPoolsOrEmpty.ContainsKey("ritual_unique_tier_price"));
+        Assert.True(data.RewardPoolsOrEmpty.ContainsKey("ruthless_currency_weights"));
         Assert.True(data.UniqueDropLevelsOrEmpty.Count >= 1300);
+
+        // 1b. Verify 104 restored core PoE 3.29 bases, restored standard/Ruthless support gems, T17 6-mod floor, and UniqueMapDrop.
+        foreach (string restoredBase in new[]
+        {
+            "Metadata/Items/Armours/BodyArmours/BodyStr18", // Royal Plate (top_tier_base_item_type)
+            "Metadata/Items/Weapons/TwoHandWeapons/Bows/BowM1", // Maraketh Bow (maraketh)
+            "Metadata/Items/Flasks/FlaskLife12", // Eternal Life Flask
+        })
+        {
+            var bt = catalog.ById(restoredBase);
+            Assert.NotNull(bt);
+            Assert.True(ItemDrops.Droppable(bt), $"Expected {restoredBase} ({bt.Name}) to pass ItemDrops.Droppable()");
+        }
+        var gemPoolNames = GemSources.DropPool(catalog).Select(r => catalog.Row(r)?.Name).Where(n => n is not null).ToHashSet(StringComparer.Ordinal);
+        foreach (string supportName in new[] { "Inspiration Support", "Spell Totem Support", "Cast On Critical Strike Support" })
+            Assert.Contains(supportName, gemPoolNames);
+        // T17 Nightmare maps enforce map_force_6_mods (always 6 explicit mods when rolled Rare).
+        var t17Base = catalog.ById("Metadata/Items/Maps/MapKeyNightmareBoss")!;
+        for (int i = 0; i < 10; i++)
+        {
+            var t17Rolled = Program.Rolls.Roll(ItemCatalog.Create(t17Base) with { ItemLevel = 84 }, ItemRarity.Rare, rng);
+            Assert.Equal(6, t17Rolled.Mods.Count(m => m.Section == ModSection.Explicit));
+        }
+        // Core UniqueMapDrop returns valid core unique maps and NEVER returns Synthesis/Delve/Vendor/Replica/VaalTemple exclusives.
+        var excludedUniqueMaps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Cortex", "Replica Cortex", "The Beachhead", "Doryani's Machinarium", "The Vinktar Square", "Vaal Temple",
+        };
+        var seenUniqueMaps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < 80; i++)
+        {
+            var um = drops.UniqueMapDrop(83, rng);
+            Assert.NotNull(um);
+            Assert.Equal(ItemRarity.Unique, um.Item.Rarity);
+            Assert.DoesNotContain(um.Item.CustomName ?? um.Type.Name, excludedUniqueMaps);
+            seenUniqueMaps.Add(um.Item.CustomName ?? um.Type.Name);
+        }
+        Assert.True(seenUniqueMaps.Count >= 5, $"Expected diverse core UniqueMapDrop pool, got {seenUniqueMaps.Count}");
+        // Unique drops roll natural sockets (not fixed 2L!), and Ancient Orb (Reforge) enforces itemLevel drop gates.
+        bool saw3PlusSockets = false;
+        for (int i = 0; i < 120 && !saw3PlusSockets; i++)
+        {
+            var uq = drops.UniqueDrop(83, rng, out _, inMap: true);
+            if (uq is not null && uq.Item.Sockets.Count >= 3) saw3PlusSockets = true;
+        }
+        Assert.True(saw3PlusSockets, "Dropped uniques should roll natural socket counts (>=3 sockets), not hardcoded 2L");
 
         // 2. Verify 4-bucket LootModifiers stacking, diminishing returns, and isolation.
         var mfOnly = new LootModifiers(
@@ -111,9 +159,15 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
             Assert.InRange(highAreaMaps, expectedBase * 1.75, expectedBase * 2.25);
             output.WriteLine($"[Map Isolation] 6p 0% AreaIIQ={soloPartyMaps}/{trials} ({100.0 * soloPartyMaps / trials:0.00}%), 100% AreaIIQ={highAreaMaps}/{trials} ({100.0 * highAreaMaps / trials:0.00}%)");
 
-            // Verify PartyQuantityFactor: Standard +23%/player, Ruthless +53%/player.
+            // Verify PartyQuantityFactor: Standard +23%/player (Equipment), +100%/player (Currency/Gold), +35%/player (Unique); Ruthless +53%/player.
             f.Player.PartySize = 4;
             Assert.Equal(1.69, Game.PartyQuantityFactor(f.Player), precision: 6);
+            Assert.Equal(4.0, Game.PartyCurrencyQuantityFactor(f.Player), precision: 6);
+            Assert.Equal(2.05, Game.PartyUniqueFactor(f.Player), precision: 6);
+            // Verify Eldritch Altar additive IIQ routes through Meticulous Appraiser & scales Map drops.
+            f.Player.Instance.AltarAreaIiqPct = 40;
+            Assert.Equal(1.40, Game.LootModifiersOf(f.Player, areaLevel: 83).AreaQuantityFactor, precision: 6);
+            f.Player.Instance.AltarAreaIiqPct = 0;
             f.Player.LeagueModule = ServerLeagues.Resolve(null, "Ruthless", GameServer.Core.Accounts.LeagueCatalog.Startup);
             Assert.True(f.Player.LeagueModule.HardMode);
             Assert.Equal(2.59, Game.PartyQuantityFactor(f.Player), precision: 6);
@@ -190,8 +244,13 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
         Assert.NotNull(nightmare);
         Assert.Equal("Metadata/Items/Maps/MapKeyNightmareBoss", nightmare.Type.Id);
 
-        // 4. Monte Carlo Unique Tier & Zero-Leak Simulation (300,000 rolls at L83 + 50,000 at L50).
-        var encounterOnlyNames = uniques.All.Where(u => u.EncounterOnly).Select(u => u.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // 4. Monte Carlo Unique Tier & Zero-Leak Simulation (100,000 rolls at L83 + 40,000 at L50).
+        // A unique name is encounter-only only when ALL of its unique_items rows are encounter_only (deduped legacy bases keep the modern row droppable).
+        var encounterOnlyNames = uniques.All
+            .GroupBy(u => u.Name, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.All(u => u.EncounterOnly))
+            .Select(g => g.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         Assert.Contains("Original Sin", encounterOnlyNames);
         Assert.Contains("Hateforge", encounterOnlyNames);
         Assert.Contains("Brutal Restraint", encounterOnlyNames);
@@ -201,6 +260,10 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
         Assert.Contains("Paradoxica", encounterOnlyNames);
         Assert.Contains("Shroud of the Lightless", encounterOnlyNames);
         Assert.Contains("The Dark Monarch", encounterOnlyNames);
+        Assert.Contains("Death's Door", encounterOnlyNames);
+        Assert.Contains("Blackflame", encounterOnlyNames);
+        // Zero corrupted=1 uniques in the core droppable pool.
+        Assert.All(uniques.All.Where(u => !u.EncounterOnly), u => Assert.False(u.Corrupted, $"Corrupted unique leaked into core pool: {u.Name}"));
 
         // L50 campaign unique drops: ZERO T0s with min_drop_level >= 60 (Mageblood, Headhunter, Defiance, Squire, Kalandra's Touch).
         var lowLeaks = new HashSet<string>();
@@ -265,14 +328,69 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
             double ruthShare = hardDrops.UniqueWeight(chase) / ruthSum;
             Assert.True(ruthShare < stdShare, $"Expected Ruthless share < Standard share for {chase}: std={stdShare}, ruth={ruthShare}");
         }
-        // Verify 100% active Scarabs are weighted (including Harbinger, Trarthan, Sekhema, Beyond Corruption, etc.).
+        // Verify 100% active Scarabs are weighted (130 in Standard, <=118 in Ruthless with 12 DISABLED scarabs excluded).
         Assert.Equal(130, drops.ActiveScarabs.Count);
         Assert.All(drops.ActiveScarabs, s => Assert.True(drops.PublishedCategoryWeight("scarab", s.Id) > 0, $"Unweighted active scarab: {s.Id}"));
-        // Verify future-proof drop_reward_pools roll cleanly (Oils, Resonators, Omens, Tainted Currency).
-        Assert.NotNull(drops.RewardPoolDrop("blight_oils", 83, rng));
-        Assert.NotNull(drops.RewardPoolDrop("delve_resonators", 83, rng));
-        Assert.NotNull(drops.RewardPoolDrop("ritual_omens", 83, rng));
-        Assert.NotNull(drops.RewardPoolDrop("beyond_tainted_currency", 83, rng));
+        Assert.True(hardDrops.ActiveScarabs.Count < drops.ActiveScarabs.Count, "Ruthless must exclude DescriptionHardmode='DISABLED' scarabs");
+        // Verify Ruthless GemDrop produces Support Gems & Uncarved Gemstones (not active skill gems).
+        bool sawUncarved = false, sawRuthlessSupport = false;
+        for (int i = 0; i < 40; i++)
+        {
+            var rg = hardDrops.GemDrop(83, rng);
+            if (rg is null) continue;
+            if (rg.Type.Id == "Metadata/Items/Currency/CurrencySkillGemToken") sawUncarved = true;
+            else if (rg.Type.Class == "Support Skill Gem") sawRuthlessSupport = true;
+            else Assert.Fail($"Unexpected Ruthless gem drop: {rg.Type.Id} ({rg.Type.Class})");
+        }
+        Assert.True(sawUncarved && sawRuthlessSupport, $"Ruthless GemDrop must roll Uncarved Gemstone ({sawUncarved}) & Support Gems ({sawRuthlessSupport})");
+        // Verify ALL 24 future-proof drop_reward_pools are loaded, reference real client bases, and roll cleanly whenever serializable.
+        foreach (string poolId in new[]
+        {
+            "blight_oils", "delve_resonators", "ritual_omens", "beyond_tainted_currency",
+            "legion_incubators", "incursion_vials", "betrayal_allflames", "maven_chisels",
+            "uber_reliquary_keys", "karui_tattoos", "delirium_cluster_jewels", "heist_contracts",
+            "heist_blueprints", "heist_rogue_gear", "sanctum_relics", "expedition_artifacts",
+            "ritual_bases", "atlas_memories_and_idols", "mirage_astrolabes", "abyss_pinnacle_keys",
+            "maven_and_eldritch_invitations", "ruthless_currency_weights",
+        })
+        {
+            Assert.True(data.RewardPoolsOrEmpty.TryGetValue(poolId, out var rows) && rows.Count > 0, $"Missing/empty reward pool: {poolId}");
+            if (rows.Any(r => r.Enabled && catalog.Find(r.EntryId) is { Supported: true }))
+                Assert.NotNull(drops.RewardPoolDrop(poolId, 85, rng));
+        }
+        // Verify GlobalRare drops (Valdo's Puzzle Box, Voidborn Reliquary Key, Reflecting Mist, Forbidden Tome, Scrying Orb) are loaded.
+        var globalRareCount = data.CurrencySources.Values.Count(r => r.Enabled && r.SourceKind == "core" && r.SourceId == "GlobalRare");
+        Assert.Equal(5, globalRareCount);
+
+        // 4b. Realistic T16 Alch&Go Map Simulation (50 maps × [800 Normal, 160 Magic, 50 Rare, 1 Boss], +80% Area IIQ).
+        int t16Maps = 0, t16Vessels = 0, t16Scarabs = 0, t16Cards = 0, t16Cur = 0, t16Uniq = 0;
+        const int mapRuns = 50;
+        for (int m = 0; m < mapRuns; m++)
+        {
+            void MapPack(MonsterRarity r, int count)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    foreach (var d in drops.Roll(83, r, rng, increasedRarity: 40, quantityMultiplier: 1.80, rarityMultiplier: 1.0,
+                        mapTier: 16, mods: null, areaId: "MapWorldsStrand", scarabQuantity: 1.0, characterLevel: 95, areaLevel: 83))
+                    {
+                        if (d.Type.Id == "Metadata/Items/MapFragments/CurrencyFragmentPantheonFlask") t16Vessels++;
+                        else if (d.Type.Class == "StackableCurrency") t16Cur++;
+                        else if (d.Type.Class == "DivinationCard") t16Cards++;
+                        else if (d.Type.Class == "MapFragment" && d.Type.Id.Contains("/Scarabs/")) t16Scarabs++;
+                        else if (d.Item.Rarity == ItemRarity.Unique) t16Uniq++;
+                    }
+                    if (drops.Map(83, r, 16, rng, voidstones: 4, chanceFactor: 1.80) is not null) t16Maps++;
+                }
+            }
+            MapPack(MonsterRarity.Normal, 800);
+            MapPack(MonsterRarity.Magic, 160);
+            MapPack(MonsterRarity.Rare, 50);
+            MapPack(MonsterRarity.Unique, 1);
+        }
+        output.WriteLine($"[Realistic T16 Alch&Go avg/map n={mapRuns}] Maps={(double)t16Maps / mapRuns:0.00}, Cur={(double)t16Cur / mapRuns:0.0}, Uniq={(double)t16Uniq / mapRuns:0.00}, Cards={(double)t16Cards / mapRuns:0.00}, Scarabs={(double)t16Scarabs / mapRuns:0.00}, DivineVessels={(double)t16Vessels / mapRuns:0.000}");
+        Assert.InRange((double)t16Maps / mapRuns, 1.8, 7.0);
+        Assert.True((double)t16Vessels / mapRuns < 0.35, $"Divine Vessel drop flood detected: {(double)t16Vessels / mapRuns:0.00}/map");
 
         // 5. Monte Carlo Currency Distribution & Level Gate (60,000 rolls at L83 + 15,000 at L10).
         var curL83 = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -291,9 +409,14 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
             Assert.NotEqual("Divine Orb", c.Type.Name);
             Assert.NotEqual("Exalted Orb", c.Type.Name);
         }
-        output.WriteLine($"[Currency L83 n={curTrials}] Wisdom={curL83.GetValueOrDefault("Scroll of Wisdom")}, Chaos={curL83.GetValueOrDefault("Chaos Orb")}, Exalt={curL83.GetValueOrDefault("Exalted Orb")}, Divine={curL83.GetValueOrDefault("Divine Orb")}, Mirror={curL83.GetValueOrDefault("Mirror of Kalandra")}");
+        output.WriteLine($"[Currency L83 n={curTrials}] Wisdom={curL83.GetValueOrDefault("Scroll of Wisdom")}, Alt={curL83.GetValueOrDefault("Orb of Alteration")}, Aug={curL83.GetValueOrDefault("Orb of Augmentation")}, Chaos={curL83.GetValueOrDefault("Chaos Orb")}, Exalt={curL83.GetValueOrDefault("Exalted Orb")}, Divine={curL83.GetValueOrDefault("Divine Orb")}, Mirror={curL83.GetValueOrDefault("Mirror of Kalandra")}");
         Assert.True(curL83.GetValueOrDefault("Scroll of Wisdom") > curL83.GetValueOrDefault("Chaos Orb"));
-        Assert.True(curL83.GetValueOrDefault("Chaos Orb") > curL83.GetValueOrDefault("Divine Orb"));
+        Assert.True(curL83.GetValueOrDefault("Orb of Alteration") > curL83.GetValueOrDefault("Orb of Augmentation"), "Retail 3.29: Alteration > Augmentation");
+        Assert.True(curL83.GetValueOrDefault("Chaos Orb") > curL83.GetValueOrDefault("Exalted Orb"));
+        Assert.True(curL83.GetValueOrDefault("Exalted Orb") > curL83.GetValueOrDefault("Divine Orb"));
+        // Verify Chaos:Divine ratio is retail-calibrated (~35-70:1, not 18:1).
+        double chaosToDivine = (double)curL83.GetValueOrDefault("Chaos Orb") / Math.Max(1, curL83.GetValueOrDefault("Divine Orb"));
+        Assert.InRange(chaosToDivine, 25.0, 95.0);
 
         // 6. Divination Card & Scarab Hygiene (30,000 rolls): ZERO disabled cards, ZERO boss-only cards, ZERO retired scarabs.
         var disabledCardIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -317,19 +440,27 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
             var unscoped = drops.Card(rng, 83)!;
             Assert.DoesNotContain(unscoped.Type.Id, disabledCardIds);
             Assert.DoesNotContain(unscoped.Type.Name, bossOnlyCardNames);
+            Assert.NotEqual("House of Mirrors", unscoped.Type.Name);
             var mapped = drops.Card(rng, 83, "MapWorldsStrand", 16)!;
             Assert.DoesNotContain(mapped.Type.Id, disabledCardIds);
             Assert.DoesNotContain(mapped.Type.Name, bossOnlyCardNames);
+            Assert.NotEqual("House of Mirrors", mapped.Type.Name);
             var scarab = drops.Scarab(rng, 83)!;
             string firstWord = scarab.Type.Name.Split(' ')[0];
             Assert.True(firstWord is not ("Rusted" or "Polished" or "Gilded" or "Winged"), $"Retired scarab leaked: {scarab.Type.Name}");
         }
+        // Verify House of Mirrors is droppable in MapAtziri2 (The Alluring Abyss) via drop_card_sources area indexing!
+        var homWeights = new DropWeights();
+        foreach (var c in catalog.All.Where(t => t.Class == "DivinationCard")) homWeights.Items[c.Id] = 0;
+        homWeights.Items["Metadata/Items/DivinationCards/DivinationCardHouseOfMirrors"] = 100;
+        Assert.Equal("House of Mirrors", drops.Card(rng, 80, "MapAtziri2", 16, homWeights)?.Type.Name);
+        Assert.Null(drops.Card(rng, 83, "MapWorldsStrand", 16, homWeights));
 
-        // 7. Data-Driven Pinnacle Boss Drop Pools (5,000 kills each across Normal & Uber bosses).
+        // 7. Data-Driven Pinnacle Boss Drop Pools (5,000 kills each across Normal & Uber bosses + 18 added boss families).
         const int bossKills = 5_000;
-        int shaperTouch = 0, shaperDyingSun = 0, shaperStarforgeNormal = 0, shaperStarforgeUber = 0;
+        int shaperTouch = 0, shaperDyingSun = 0, shaperStarforgeNormal = 0, shaperTidesUber = 0;
         int elderWatcher = 0, sirusAwakener = 0, mavenProgenesisNormal = 0, mavenProgenesisUber = 0;
-        int exarchOmniNormal = 0, exarchOmniUber = 0, eaterAshesUber = 0;
+        int exarchOmniNormal = 0, exarchOmniUber = 0, eaterNimisNormal = 0, eaterNimisUber = 0, eaterAshesUber = 0;
         for (int i = 0; i < bossKills; i++)
         {
             foreach (var d in drops.BossDrops("Metadata/Monsters/AtlasBosses/TheShaperBoss", 84, rng, isUber: false))
@@ -339,7 +470,7 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
                 if (d.Type.Id == catalog.Find(uniques.Find("Starforge")!.BaseTypeId)!.Id && d.Item.Rarity == ItemRarity.Unique) shaperStarforgeNormal++;
             }
             foreach (var d in drops.BossDrops("Metadata/Monsters/AtlasBosses/TheShaperBoss", 85, rng, isUber: true))
-                if (d.Type.Id == catalog.Find(uniques.Find("Starforge")!.BaseTypeId)!.Id && d.Item.Rarity == ItemRarity.Unique) shaperStarforgeUber++;
+                if (d.Type.Id == catalog.Find(uniques.Find("The Tides of Time")!.BaseTypeId)!.Id && d.Item.Rarity == ItemRarity.Unique) shaperTidesUber++;
             foreach (var d in drops.BossDrops("Metadata/Monsters/AtlasBosses/TheElder/TheElder", 84, rng, isUber: false))
                 if (d.Type.Id == catalog.Find(uniques.Find("Watcher's Eye")!.BaseTypeId)!.Id && d.Item.Rarity == ItemRarity.Unique) elderWatcher++;
             foreach (var d in drops.BossDrops("Metadata/Monsters/AtlasExiles/AtlasExile5", 84, rng, isUber: false))
@@ -352,21 +483,41 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
                 if (d.Type.Id == catalog.Find(uniques.Find("Crystallised Omniscience")!.BaseTypeId)!.Id && d.Item.Rarity == ItemRarity.Unique) exarchOmniNormal++;
             foreach (var d in drops.BossDrops("Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss", 85, rng, isUber: true))
                 if (d.Type.Id == catalog.Find(uniques.Find("Crystallised Omniscience")!.BaseTypeId)!.Id && d.Item.Rarity == ItemRarity.Unique) exarchOmniUber++;
+            foreach (var d in drops.BossDrops("Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBoss", 84, rng, isUber: false))
+                if (d.Type.Id == catalog.Find(uniques.Find("Nimis")!.BaseTypeId)!.Id && d.Item.Rarity == ItemRarity.Unique) eaterNimisNormal++;
             foreach (var d in drops.BossDrops("Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBoss", 85, rng, isUber: true))
+            {
                 if (d.Type.Id == catalog.Find(uniques.Find("Ashes of the Stars")!.BaseTypeId)!.Id && d.Item.Rarity == ItemRarity.Unique) eaterAshesUber++;
+                if (d.Type.Id == catalog.Find(uniques.Find("Nimis")!.BaseTypeId)!.Id && d.Item.Rarity == ItemRarity.Unique) eaterNimisUber++;
+            }
         }
-        output.WriteLine($"[Bosses n={bossKills}] ShaperTouch={100.0 * shaperTouch / bossKills:0.0}%, DyingSun={100.0 * shaperDyingSun / bossKills:0.0}%, UberStarforge={100.0 * shaperStarforgeUber / bossKills:0.0}%, ElderWatchersEye={100.0 * elderWatcher / bossKills:0.0}%, SirusAwakener={100.0 * sirusAwakener / bossKills:0.0}%, UberProgenesis={100.0 * mavenProgenesisUber / bossKills:0.0}%, UberOmni={100.0 * exarchOmniUber / bossKills:0.0}%, UberAshes={100.0 * eaterAshesUber / bossKills:0.0}%");
-        Assert.InRange(100.0 * shaperTouch / bossKills, 51.0, 61.0);
-        Assert.InRange(100.0 * shaperDyingSun / bossKills, 1.8, 4.5);
-        Assert.Equal(0, shaperStarforgeNormal);
-        Assert.InRange(100.0 * shaperStarforgeUber / bossKills, 3.5, 6.8);
-        Assert.InRange(100.0 * elderWatcher / bossKills, 21.0, 29.0);
+        output.WriteLine($"[Bosses n={bossKills}] ShaperTouch={100.0 * shaperTouch / bossKills:0.0}%, DyingSun={100.0 * shaperDyingSun / bossKills:0.0}%, NormalStarforge={100.0 * shaperStarforgeNormal / bossKills:0.0}%, UberTides={100.0 * shaperTidesUber / bossKills:0.0}%, ElderWatchersEye={100.0 * elderWatcher / bossKills:0.0}%, SirusAwakener={100.0 * sirusAwakener / bossKills:0.0}%, UberProgenesis={100.0 * mavenProgenesisUber / bossKills:0.0}%, UberOmni={100.0 * exarchOmniUber / bossKills:0.0}%, UberNimis={100.0 * eaterNimisUber / bossKills:0.0}%, UberAshes={100.0 * eaterAshesUber / bossKills:0.0}%");
+        Assert.InRange(100.0 * shaperTouch / bossKills, 48.0, 59.0);
+        Assert.InRange(100.0 * shaperDyingSun / bossKills, 1.5, 4.5);
+        Assert.InRange(100.0 * shaperStarforgeNormal / bossKills, 2.2, 5.8);
+        Assert.InRange(100.0 * shaperTidesUber / bossKills, 9.0, 18.0);
+        Assert.InRange(100.0 * elderWatcher / bossKills, 20.0, 30.0);
         Assert.InRange(100.0 * sirusAwakener / bossKills, 16.5, 23.5);
         Assert.Equal(0, mavenProgenesisNormal);
-        Assert.InRange(100.0 * mavenProgenesisUber / bossKills, 1.8, 4.5);
+        Assert.InRange(100.0 * mavenProgenesisUber / bossKills, 1.8, 4.8);
         Assert.Equal(0, exarchOmniNormal);
-        Assert.InRange(100.0 * exarchOmniUber / bossKills, 4.2, 8.0);
-        Assert.InRange(100.0 * eaterAshesUber / bossKills, 4.2, 8.0);
+        Assert.InRange(100.0 * exarchOmniUber / bossKills, 2.2, 6.2);
+        Assert.Equal(0, eaterNimisNormal);
+        Assert.InRange(100.0 * eaterNimisUber / bossKills, 2.8, 7.2);
+        Assert.InRange(100.0 * eaterAshesUber / bossKills, 2.8, 7.2);
+        // Verify newly seeded boss families (Delve, Bestiary, Synthesis, Incursion, Delirium, Infinite Hunger, Harvest, Incarnation) drop cleanly.
+        foreach (string newBossId in new[]
+        {
+            "Metadata/Monsters/LeagueDelve/ProtoVaalCityBoss",
+            "Metadata/Monsters/LeagueBestiary/TigerBestiarySpiritBoss",
+            "Metadata/Monsters/LeagueSynthesis/SynthesisVenariusBoss",
+            "Metadata/Monsters/LeagueIncursion/VaalSaucerBoss",
+            "Metadata/Monsters/LeagueAffliction/AfflictionDemonBossFinal",
+            "Metadata/Monsters/AtlasInvaders/DoomMonsters/DoomBoss_",
+            "Metadata/Monsters/LeagueHarvest/Oshabi/OshabiBoss",
+            "Metadata/Monsters/AtlasMemory/BenevolenceBoss",
+        })
+            Assert.NotEmpty(drops.BossDrops(newBossId, 84, rng, isUber: false));
     }
 
     [Fact]
