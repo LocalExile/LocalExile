@@ -54,8 +54,9 @@ static partial class Sirus
                     int slot = (int)type;
                     double resistance = type == DamageType.Physical ? PlayerDamageReduction(p, stats).Physical
                         : Math.Min(Resistance(p, type), MaxResistance(p, type));
-                    double factor = PlayerAilmentDamageTakenFactor(p, now, Get(global::Stat.BaseDamageTakenPlusPct)
-                        + Get(global::Stat.Of(type.ToString().ToLowerInvariant() + "_damage_taken_+%")))
+                    int typedTaken = type == DamageType.Chaos ? IncomingResourceDefences.ChaosOverTimeIncreasedPct(Get, p.InCausticCloud)
+                        : Get(global::Stat.Of(type.ToString().ToLowerInvariant() + "_damage_taken_+%"));
+                    double factor = PlayerAilmentDamageTakenFactor(p, now, Get(global::Stat.BaseDamageTakenPlusPct) + typedTaken)
                         * PlayerFinalOverTimeTakenFactor(p, Get, p.FlaskEffects.AnyLife)
                         * PlayerDamageTaken.TypedFinalFactor(type, Get);
                     double earned = e.DotCarry[slot];

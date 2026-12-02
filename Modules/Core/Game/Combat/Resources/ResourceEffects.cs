@@ -287,7 +287,12 @@ public static partial class Game
             if (skills.IsSpell(effect) && !skills.IsAttack(effect)) player.RecentEvents.Record(StatConditions.CastSpell, now);
         }
         var raw = StatSourceValues(player);
-        if (activated && effect >= 0) BlindOnElementalSkillUseLocked(player, effect, now, raw);
+        if (activated && effect >= 0)
+        {
+            BlindOnElementalSkillUseLocked(player, effect, now, raw);
+            if (SkillsFor(player).HasType(effect, "Chaos"))
+                ApplyChaosSkillResourceLossLocked(player, raw.GetValueOrDefault(Stat.LosePctOfLifeAndEnergyShieldWhenYouUseAChaosSkill));
+        }
         ApplySiphoningSkillUseLocked(player, now, raw);
         long loss = activated ? Math.Max(0, raw.GetValueOrDefault(Stat.LoseXManaWhenYouUseSkill)) : 0;
         if (activated && raw.GetValueOrDefault(Stat.LosePctOfManaWhenYouUseAnAttackSkill) is > 0 and var percent
@@ -315,6 +320,20 @@ public static partial class Game
         uint cap = (uint)UnreservedMana(player);
         if (player.PlayerMana < cap && RandomRolls.Chance(chance, 100, AreaRng(player)))
             player.PlayerMana = (uint)Math.Min(cap, (ulong)player.PlayerMana + (ulong)player.Pools.Mana / 10);
+    }
+
+    static void ApplyChaosSkillResourceLossLocked(Player player, int percent)
+    {
+        if (percent <= 0 || player.PlayerLife == 0) return;
+        int scaled = Math.Min(percent, 100);
+        uint life = (uint)Math.Min(player.PlayerLife - 1, (long)player.PlayerLife * scaled / 100);
+        uint shield = (uint)((long)player.EnergyShield.Current * scaled / 100);
+        if (life == 0 && shield == 0) return;
+
+        player.PlayerLife -= life;
+        double carry = 0;
+        player.EnergyShield.Lose(shield, ref carry);
+        player.Frames.Area?.Life.Resend(player);
     }
 
     public static void DiscardResourceLoadingRecovery(Player player, double now)

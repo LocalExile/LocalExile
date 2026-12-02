@@ -836,11 +836,15 @@ public static partial class Game
     public static void HallowOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now,
         IReadOnlyDictionary<uint, int>? playerStats)
     {
-        if (skill is null || skill.GetValueOrDefault(Stat.SupportHallowInflictHallowingFlameOnMeleeHit) == 0) return;
-        double seconds = Math.Max(0, skill.GetValueOrDefault(Stat.HallowingFlameDurationMs)) / 1000.0;
-        if (seconds <= 0) return;
+        int supportedDuration = skill is not null && skill.GetValueOrDefault(Stat.SupportHallowInflictHallowingFlameOnMeleeHit) != 0
+            ? skill.GetValueOrDefault(Stat.HallowingFlameDurationMs) : 0;
+        if (supportedDuration <= 0 && m.HallowingFlameUntil > now) return;
         playerStats ??= CharacterPlayerStats(player);
-        long magnitude = (long)skill.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct)
+        if (supportedDuration <= 0
+            && !RandomRolls.Chance(playerStats.GetValueOrDefault(Stat.InflictHallowingFlameOnMeleeHitChancePct), 100, AreaRng(player)))
+            return;
+        double seconds = supportedDuration > 0 ? supportedDuration / 1000d : 6;
+        long magnitude = (long)(skill?.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct) ?? 0)
             + (!ReferenceEquals(skill, playerStats) ? playerStats.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct) : 0);
         SetHallowingFlameLocked(player, m, now, seconds, magnitude);
     }
