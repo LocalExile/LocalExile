@@ -75,7 +75,7 @@ public static partial class Game
         {
             if (Dist(at, position) <= nearbyRadius)
                 beltConversion = Math.Max(beltConversion, PlayerStat(owner, nearbyFire));
-            if (AilmentInflictedBy(m, owner.Id, AilmentType.Shock, now))
+            if (m.Ailments.HasShockFrom(owner.Id, now))
                 shockConversion = Math.Max(shockConversion,
                     PlayerStat(owner, Stat.EnemiesShockedByYouHavePhysicalDamagePctConvertedToLightning));
         }

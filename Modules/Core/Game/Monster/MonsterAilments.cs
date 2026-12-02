@@ -168,6 +168,7 @@ public static partial class Game
     internal static void InflictedLocked(Player player, SpawnedMonster m, MonsterElementalAilments.Effect? effect, bool countAsInflicted)
     {
         if (effect is null) return;
+        m.Ailments.AttributeShock(effect, player.Id);
         InflictedLocked(player, m, TypeOf(effect.Kind), effect.Until, countAsInflicted);
         if (effect.Kind == Kind.Chill)
         {
@@ -304,8 +305,8 @@ public static partial class Game
             foreach (var other in player.Area.Monsters.Values)
                 if (!ReferenceEquals(other, m) && !other.Dead && other.Hostile && Dist(other.Walk.Position(now), at) <= 20)
                 {
-                    other.Ailments.Equivalent(m.Ailments, shock, now, name => other.Effects[name]);
-                    InflictedLocked(player, other, AilmentType.Shock, shock.Until);
+                    InflictedLocked(player, other,
+                        other.Ailments.Equivalent(m.Ailments, shock, now, name => other.Effects[name], player.Id));
                 }
         }
         if (Get(Stat.EnemyShockOnKill) != 0)
@@ -831,7 +832,8 @@ public static partial class Game
         var added = m.Ailments.Inflict(taken, critical, AilmentThresholdOf(m), now, Attacker, name => m.Effects[name], random,
             AilmentArea(Player, Skill, spell), coldTakenFromChill: Player(Stat.KeystoneColdPurist) != 0
                 || Attacker(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0,
-            freezeDamageMultiplier: Math.Max(0, 1 + glacialFreezeMore / 100.0), rules: MonsterHitAilmentRules(Attacker));
+            freezeDamageMultiplier: Math.Max(0, 1 + glacialFreezeMore / 100.0),
+            rules: MonsterHitAilmentRules(Attacker) with { ShockInflicter = playerAilmentOwned ? player.Id : 0 });
         if (!spell && m.Hostile && !m.Dead && m.Life > 0 && !m.Invulnerable
             && Skill(Stat.LocalChillOnHitMsIfInOffHand) is > 0 and var chillMs
             && !MonsterElementalAilments.CannotInflict("chill", Attacker)
@@ -982,6 +984,8 @@ public static partial class Game
         if (effectivePoison.Seconds > 0 && (effectivePoison.Max > 0 || effectivePoison.CriticalMax > 0
             || effectivePoison.AllDamageAgainstVines is not null))
         {
+            if (owned)
+                effectivePoison = RepeatAilment(effectivePoison, Slayer.DamageMore(Player, m.Rarity == MonsterRarity.Unique));
             double poisonScale = 1;
             if (!effectivePoison.FreshTargetIncreaseApplied && poisonStacksBefore == 0
                 && (long)Player(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) + Skill(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) is long freshPct and not 0)

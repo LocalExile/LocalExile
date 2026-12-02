@@ -27,6 +27,7 @@ public sealed class MonsterElementalAilments
         // The player who caused it, by their PeerId (Program.ActingPlayer when it landed); 0 when no player did. A spread
         // copy keeps its source's.
         public uint Source { get; init; }
+        internal uint ShockInflicter { get; init; }
         internal ulong? AuraSource { get; init; }
         internal bool CountsAsInflicted { get; init; }
         internal bool FixedGroundExpiry { get; init; }
@@ -40,7 +41,10 @@ public sealed class MonsterElementalAilments
 
     public readonly record struct FreezeRules(int BuildupDurationIncrease, double BuildupSeconds, int ThawChillMagnitude);
 
-    public readonly record struct HitRules(ShockRules Shock, FreezeRules Freeze);
+    public readonly record struct HitRules(ShockRules Shock, FreezeRules Freeze)
+    {
+        public uint ShockInflicter { get; init; }
+    }
     readonly List<Effect> effects = [];
     List<(object Owner, Kind Kind, double From, Func<double, bool> Current)>? expiryHolds;
     double expiryRate = 1;
@@ -132,6 +136,16 @@ public sealed class MonsterElementalAilments
 
     IEnumerable<Effect> Active(Kind kind, double now) => (spread.Count == 0 ? effects : effects.Concat(spread.Values))
         .Where(e => e.Kind == kind && e.From <= now && !Expired(e, now));
+
+    public bool HasShockFrom(uint source, double now) =>
+        source != 0 && Active(Kind.Shock, now).Any(effect => effect.ShockInflicter == source);
+
+    public void AttributeShock(Effect effect, uint source)
+    {
+        if (effect.Kind != Kind.Shock || effect.ShockInflicter == source) return;
+        int index = effects.FindIndex(active => ReferenceEquals(active, effect));
+        if (index >= 0) effects[index] = effect with { ShockInflicter = source };
+    }
 
     public bool HasInflictedAura(Kind kind, uint source, double now)
     {
@@ -236,15 +250,18 @@ public sealed class MonsterElementalAilments
     /// <summary>Berek's Respite: a new shock equivalent to a killed monster's, its effect and remaining duration (wiki
     /// Berek's Respite), so no modifier changes it; only this monster's immunity counts. The remaining duration moves from
     /// <paramref name="source"/>'s expiry rate to this monster's. It does not spread.</summary>
-    public void Equivalent(MonsterElementalAilments source, Effect shock, double now, Func<uint, int> target)
+    public void Equivalent(MonsterElementalAilments source, Effect shock, double now, Func<uint, int> target) =>
+        Equivalent(source, shock, now, target, shock.ShockInflicter);
+
+    public Effect? Equivalent(MonsterElementalAilments source, Effect shock, double now, Func<uint, int> target, uint inflicter)
     {
-        if (!Immune(shock.Kind, target))
-        {
-            double duration = Math.Max(0, shock.Until - now) * source.expiryRate;
-            effects.Add(shock with { From = now, Until = now + duration / expiryRate, Duration = duration, Spread = 0, OnKill = false,
-                ShockStackLimit = 0 });
-            Interlocked.Increment(ref anyAdded);
-        }
+        if (Immune(shock.Kind, target)) return null;
+        double duration = Math.Max(0, shock.Until - now) * source.expiryRate;
+        var applied = shock with { From = now, Until = now + duration / expiryRate, Duration = duration, Spread = 0, OnKill = false,
+            ShockStackLimit = 0, ShockInflicter = inflicter };
+        effects.Add(applied);
+        Interlocked.Increment(ref anyAdded);
+        return applied;
     }
 
     /// <summary>Seconds until the last active effect of <paramref name="kind"/> ends (0 when none).</summary>
@@ -790,6 +807,7 @@ public sealed class MonsterElementalAilments
             {
                 Magnitude = rules.Shock.ClampMagnitude(effect.Magnitude),
                 ShockStackLimit = rules.Shock.StackLimit,
+                ShockInflicter = rules.ShockInflicter,
                 CastSpeedPct = attacker(Stat.EnemiesYouShockCastSpeedPlusPct),
                 MovementSpeedPct = attacker(Stat.EnemiesYouShockMovementSpeedPlusPct),
             };
@@ -806,6 +824,7 @@ public sealed class MonsterElementalAilments
             && e.CastSpeedPct == effect.CastSpeedPct && e.MovementSpeedPct == effect.MovementSpeedPct
             && e.ThawChillMagnitude == effect.ThawChillMagnitude && e.ThawChillSeconds == effect.ThawChillSeconds
             && (kind != Kind.Chill || e.Source == effect.Source)
+            && e.ShockInflicter == effect.ShockInflicter
             && e.AuraSource == effect.AuraSource);
         if (effect.ShockStackLimit > 0) ReplaceOldestStackingShockAtCap(effect.ShockStackLimit);
         effects.Add(effect);
