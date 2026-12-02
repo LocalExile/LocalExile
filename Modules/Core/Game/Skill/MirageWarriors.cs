@@ -863,7 +863,25 @@ public static partial class Game
                     Bleed = ScaleSnipeIgnite(shot.Bleed, factor),
                     Poison = ScaleSnipePoison(shot.Poison, factor),
                 };
-                session.ReleaseNow(use with { Payload = mirageShot });
+                var volley = use with { Payload = mirageShot };
+                if (frostContact is { } contact)
+                    volley = FrostBladesVolley(player, volley, skillStats, now, warriorPos, aim, contact, more: 1);
+                if (wildStrikeElement is { } followupElement && wildStrikeFollowup is { } followupSource
+                    && wildStrikeContact is { Excluded: { } primary } strike)
+                {
+                    ReleaseWildStrikeFollowup(player, session, use, mirageShot with { AreaVisual = null },
+                        followupSource, playerStats, warriorPos, primary, strike.At, followupElement);
+                }
+                else if (IsVolcanicFissure(gem.Effect))
+                {
+                    int radius = SkillRadius(player, skillStats, spell: false, gem.Effect);
+                    var end = VolcanicFissureSweep.End(player.Layout, warriorPos, aim, radius);
+                    using var mutation = ProjectileMutation(player, advance: false);
+                    ScheduleFissureEruption(player, session, skillId, gem, warriorPos, end, now, player.ProjectileEpoch,
+                        criticalRoll, sequence: 0xffff, repeat: 0, more: 1, cryExerted: false, seismicExerted: false,
+                        radiusMore: 1, rallyingDamage: null, prepared: volley, mirage: w.Id);
+                }
+                else session.ReleaseNow(volley);
             }
         }
 
