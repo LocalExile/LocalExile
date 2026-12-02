@@ -279,7 +279,7 @@ static class LegionArmy
     {
         int count = 1;
         if (addTwoPct > 0 && rng.Next(100) < addTwoPct) count += 2;
-        else if (addOnePct > 0 && rng.Next(100) < addOnePct) count += 1;
+        if (addOnePct > 0 && rng.Next(100) < addOnePct) count += 1;
         return RollRewards(pool, count, rng);
     }
 

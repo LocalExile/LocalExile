@@ -128,7 +128,8 @@ static partial class LegionMonolith
 
     /// <summary>The saved members are marked broken in O(1) via ArmyIndex (incrementing Breakouts for Eternal Conflict
     /// and advancing the Timeless Conflict Alert gauge when active); tracks dual Generals (Face Off) and returns whether Schism triggered.</summary>
-    static (bool GeneralBroken, uint NextGeneralId, bool AlertChanged, bool TriggerSchism, uint SchismPulse) MarkBroken(Player player, Encounter e, HashSet<uint> ids)
+    static (bool GeneralBroken, uint NextGeneralId, bool AlertChanged, bool TriggerSchism, uint SchismPulse) MarkBroken(
+        Player player, Encounter e, HashSet<uint> ids, int[]? spreadRewards)
     {
         lock (e)
         {
@@ -142,6 +143,8 @@ static partial class LegionMonolith
                 var m = army[idx];
                 if (m.Tier == 3 && !m.Chest && !m.Broken) general = true;
                 if (e.AlertMode) alertAdded += LegionArmy.RankAlertValue(LegionData.Current, e.Level, m.Tier, m.Chest, m.WarHoard);
+                if (spreadRewards is not null && !m.Chest && m.Tier <= 1 && !m.Broken)
+                    m = m with { Rewards = [.. (m.Rewards ?? []).Concat(spreadRewards).Distinct()], Spread = true };
                 army[idx] = m with { Broken = true, Breakouts = m.Breakouts + (multiple && !m.Chest ? 1 : 0) };
             }
             uint nextGen = 0;
@@ -179,11 +182,14 @@ static partial class LegionMonolith
     /// <summary>Breaks the monsters out: a 0x2c8 state 3 (the client plays the threshold shards, breaking_free, a general's shell break and the 3 s
     /// ramp itself, R10), crystal off (present=1, breakout=1) for everyone now and for players who enter later.
     /// Under Eternal Conflict, non-chest monsters receive buff 2459, re-freeze with scaled frozen stats and re-arm for further break-outs.</summary>
-    static async Task Free(IModuleContext module, Player player, Encounter e, List<(Hold Hold, SpawnedMonster Monster)> items)
+    static async Task Free(IModuleContext module, Player player, Encounter e, List<(Hold Hold, SpawnedMonster Monster)> items,
+        int[]? spreadRewards = null, Func<Task>? chestFlash = null)
     {
         items = [.. items.Where(i => !i.Monster.Dead && player.Area.Monsters.ContainsKey(i.Hold.Member.Id))];   // none that ReleaseArmy removed
         if (items.Count == 0) return;
-        var (general, nextGeneralId, alertChanged, triggerSchism, schismPulse) = MarkBroken(player, e, [.. items.Select(i => i.Hold.Member.Id)]);
+        var (general, nextGeneralId, alertChanged, triggerSchism, schismPulse) =
+            MarkBroken(player, e, [.. items.Select(i => i.Hold.Member.Id)], spreadRewards);
+        if (chestFlash is not null) await chestFlash();
         // A member the reveal has not reached yet (a chest broke within the reveal's 0.8 s) is shown first: state 3 follows 2.
         await RevealMembers(module, player, e, [.. items.Where(i => !i.Hold.Revealed).Select(i => i.Hold.Member)]);
         bool multipleBreakout;
@@ -194,6 +200,11 @@ static partial class LegionMonolith
             uint id = hold.Member.Id;
             lock (e)
                 if (e.Army is { } current && e.ArmyIndex.TryGetValue(id, out int idx)) hold.Member = current[idx];
+            if (spreadRewards is not null && !hold.Member.Chest && hold.Member.Spread)
+            {
+                LegionStasis.ScaleFrozen(player, id, monster, LegionScarabs.FrozenStats(e.FrozenDamageTakenPct, hold.Member));
+                LegionStasis.ShowRewards(player, id, hold.Member.Rewards!, true);
+            }
             monster.OnNonLethalZero = null;
             monster.EntranceGrace = true;
             monster.ScriptHeld = true;
@@ -320,46 +331,14 @@ static partial class LegionMonolith
             monster.EntranceGrace = true;
             near.Add((h, monster));
         }
-        // Legion Scarab of Treasures (map_legion_%_chance_chests_break_out_spread_rewards):
-        // spreads this chest's reward rows onto freed soldiers and boosts their difficulty.
-        int spreadCount = 0;
-        if (spreadChance > 0 && hold.Member.Rewards is { Length: > 0 } chestRewards && near.Count > 1)
-        {
-            var rng = global::Game.AreaRng(player);
-            var spreadTargets = new List<(Hold Hold, SpawnedMonster Monster)>();
-            for (int i = 1; i < near.Count; i++)
-            {
-                if (rng.Next(100) >= Math.Clamp(spreadChance, 0, 100)) continue;
-                var (h, monster) = near[i];
-                int[] merged = [.. (h.Member.Rewards ?? []).Concat(chestRewards).Distinct()];
-                h.Member = h.Member with { Rewards = merged, Spread = true };
-                spreadTargets.Add((h, monster));
-                spreadCount++;
-            }
-            if (spreadTargets.Count > 0)
-            {
-                lock (e)
-                {
-                    if (e.Army is { } current)
-                    {
-                        foreach (var (h, _) in spreadTargets)
-                            if (e.ArmyIndex.TryGetValue(h.Member.Id, out int idx))
-                                current[idx] = current[idx] with { Rewards = h.Member.Rewards, Spread = true };
-                        Keep(player, e, flush: false);
-                    }
-                }
-                foreach (var (h, target) in spreadTargets)
-                {
-                    LegionStasis.ScaleFrozen(player, h.Member.Id, target, LegionScarabs.FrozenStats(e.FrozenDamageTakenPct, h.Member));
-                    LegionStasis.ShowRewards(player, h.Member.Id, h.Member.Rewards, true);
-                }
-            }
-        }
+        // Legion Scarab of Treasures rolls once for the chest and shares its reward rows with the soldiers it frees.
+        int[]? spreadRewards = near.Count > 1 && spreadChance > 0 && hold.Member.Rewards is { Length: > 0 } chestRewards
+            && global::Game.AreaRng(player).Next(100) < Math.Clamp(spreadChance, 0, 100) ? chestRewards : null;
         // During the timer a broken-out War Chest explodes, frees nearby normal/elite soldiers and stays as a broken-out
         // silhouette (state 3, breakout=1, overhead reward symbols intact); it becomes clickable only at release (ReleaseArmy).
-        await Flash(player, ModelOf(ChestExplodeKey), x, y);
-        await Free(module, player, e, near);
-        module.Log($"chest broke out at ({x}, {y}), freed {near.Count - 1}" + (spreadCount > 0 ? $" (spread rewards to {spreadCount})" : ""));
+        await Free(module, player, e, near, spreadRewards, () => Flash(player, ModelOf(ChestExplodeKey), x, y));
+        module.Log($"chest broke out at ({x}, {y}), freed {near.Count - 1}"
+            + (spreadRewards is not null ? $" (spread rewards to {near.Count - 1})" : ""));
     }
 
     /// <summary>The early end: every member still frozen breaks out as a hit would break it (the 0x2c8 state 3, the crystal off), so ReleaseArmy then wakes it.
@@ -381,7 +360,7 @@ static partial class LegionMonolith
             // unbroken and remove it. The queued BreakOut then finds the member gone or sends its state 3 itself, so it is not freed twice.
             if (queued) inFlight.Add(m.Id); else left.Add((hold, monster));
         }
-        if (inFlight.Count > 0) MarkBroken(player, e, inFlight);
+        if (inFlight.Count > 0) MarkBroken(player, e, inFlight, spreadRewards: null);
         await Free(module, player, e, left);
     }
 
