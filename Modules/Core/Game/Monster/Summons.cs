@@ -801,7 +801,7 @@ public static partial class Game
         MonsterRarity rarity = MonsterRarity.Normal, IReadOnlyDictionary<uint, int>? retainedStats = null,
         AnimatedSource? preparedEquipment = null, GolemState.Golem? reformingSpectre = null,
         SpectreChildSummon? spectreChild = null, bool arrival = false, SpawnedMonster? plannedCorpse = null,
-        Func<bool>? payForAnimatedSource = null)
+        Func<bool>? payForAnimatedSource = null, bool newbornWithDuration = false)
     {
         int mageVariant = definition.Id == "SummonSkeletonsAltY" ? AreaRng(player).Next(1, 4) : 1;
         if (replacingOld is null)
@@ -916,9 +916,10 @@ public static partial class Game
             inheritedMods = MonsterModRolls.Create(MonsterModRolls.Species(variety.SpeciesModsOrEmpty, AreaRng(player)),
                 [], MonsterRarity.Normal, level);
         var native = new GolemCatalog.Definition(gem.Effect, definition.Id, definition.Family, path, 0, [], false, false, false);
-        double freshMeat = remaining is null && replacement is null && restoredVariety is null && resources is null && !legacyArrival
+        bool newborn = newbornWithDuration || remaining is null && restoredVariety is null;
+        double freshMeat = newborn && !arrival && replacingOld is null && resources is null && !legacyArrival
             && GolemStat(gem.Stats, FreshMeatDurationPercent) > 0
-            ? FreshMeatSeconds(gem.Stats, SummonDuration(player, definition, gem)) : 0;
+            ? FreshMeatSeconds(gem.Stats, remaining ?? SummonDuration(player, definition, gem)) : 0;
         var fighter = new GolemState.Golem(0, null!, native, source,
             definition.Family == "Spectre" ? gemSource : null)
         { GemLevel = gem.Level, Quality = gem.Quality, Own = new(gem.Stats), Player = new(playerStats), Limit = limit,
