@@ -123,6 +123,14 @@ public static partial class Game
                 + Get(Stat.ChillingAreaMovementVelocityPlusPct);
             double pace = 10 * Math.Max(0, 1 + increase / 100);
             int limit = Own(Stat.ArcticBreathMaximumNumberOfSkullsAllowed);
+            double now = ProjectileWorldTime(Player);
+            if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
+            {
+                dps *= PlayerHitDamage.SpellDamageMore(Source, DamageTypeHistory.Cold);
+                if (ArcaneSurgeActive(Player, now))
+                    dps *= Math.Max(0, 1 + Own(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge) / 100d);
+            }
+            dps *= LifetapDamageOverTimeMore(Player, now, Own);
             PlaceCreepingGround(value.Position, radius, duration, dps, stats, new(shot.Effect, pace, limit), KillLootSupport.Read(own));
         }
 

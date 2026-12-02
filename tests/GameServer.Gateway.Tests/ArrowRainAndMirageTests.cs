@@ -437,6 +437,56 @@ public class ArrowRainAndMirageTests
         }
     }
 
+    [Fact]
+    public void Projectile_grounds_scale_damage_when_lifetap_is_linked_and_active()
+    {
+        foreach (string skill in new[] { "Creeping Frost", "Caustic Arrow" })
+        {
+            uint unbuffed = GroundDamage(skill, linked: true, buffed: false);
+            uint unlinked = GroundDamage(skill, linked: false, buffed: true);
+            uint buffed = GroundDamage(skill, linked: true, buffed: true);
+            Assert.Equal(unbuffed, unlinked);
+            Assert.InRange((double)buffed, unbuffed * 1.1 - 1, unbuffed * 1.1 + 1);
+        }
+
+        static uint GroundDamage(string skill, bool linked, bool buffed)
+        {
+            using var b = linked
+                ? new Battle(skill, "Lifetap Support", "Tornado Shot", "Lifetap Support")
+                : new Battle(skill, "Tornado Shot", "Lifetap Support");
+            var player = b.Player;
+            var items = Game.ItemsOf(player);
+            var host = Assert.Single(items.Items(PlayerInventories.Weapon1));
+            items.Change(PlayerInventories.Weapon1, host.Id,
+                item => item with { ItemLevel = 80, Links = linked ? [2, 2] : [1, 2] });
+            b.StatOverrides[Stat.DamageOverTimePlusPct] = 9900;
+            player.Pools = Game.PoolsFor(player, 100);
+            var gems = Game.GemSkillEffects(player);
+            var gem = gems.Single(gem => gem.Name == skill);
+            var payer = gems.Single(gem => gem.Name == "Tornado Shot");
+
+            void Advance(double to) => b.Session.AdvanceTo(ProjectileRuntime.Time(to));
+            Advance(1);
+            if (buffed)
+            {
+                Assert.True(Game.PayMana(player, payer.Id, out uint paidMana, out uint paidLife));
+                Assert.Equal(0u, paidMana);
+                Assert.True(paidLife >= 23);
+            }
+            Assert.Equal(buffed, Lifetap.ActiveAt(player, Game.ProjectileWorldTime(player)));
+            Assert.Equal(linked ? 10 : 0, Game.SupportedSkill(player, gem.Id).Stats.GetValueOrDefault(Lifetap.DamageStat));
+
+            var use = Game.CaptureGemProjectile(player, b.Session, gem.Id, gem, (120, 100), new(0));
+            b.Session.Runtime.Release(use with { Profile = use.Profile with { Range = 20, Lifetime = ProjectileRuntime.Time(.25) } });
+            Advance(1.5); // The projectile and its initial hit have ended.
+            uint before = b.Enemy.Life;
+            Advance(2);
+            Assert.True(b.Enemy.Life < before);
+            Assert.Equal(b.Ally.MaxLife, b.Ally.Life);
+            return before - b.Enemy.Life;
+        }
+    }
+
     static readonly MethodInfo CurrentRighteousFireSkillMethod = typeof(Game).GetMethod(
         "CurrentRighteousFireSkillLocked", BindingFlags.NonPublic | BindingFlags.Static)!;
     static readonly MethodInfo RighteousFireEnemyDpsMethod = typeof(Game).GetMethod(
