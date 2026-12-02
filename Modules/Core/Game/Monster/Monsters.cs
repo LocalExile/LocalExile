@@ -3630,6 +3630,10 @@ public static partial class Game
             || player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Ignite, AreaTime(player)) > 0
             || player.RighteousFire is { } burn && RighteousFireOwnerCurrentLocked(player, burn)))
             baseDamage = baseDamage.Scale(Math.Max(0, 1 + a.DamageMoreVsBurning / 100d));
+        if (attackHit && !a.Ranged && !projectile
+            && MonsterSkills.ConsumePhaseRunMeleeLocked(player, id, m, now) is > 0 and var physicalMore)
+            baseDamage = baseDamage.Select((type, range) => type == DamageType.Physical
+                ? range.Scale(1 + physicalMore / 100d) : range);
         var hitDamage = baseDamage;
         if (KingInMists.IsBoss(m.Variety) && player.KingPortentStacks > 0 && now < player.KingPortentUntil)
             hitDamage = hitDamage.Scale(1 + 0.1 * player.KingPortentStacks);
