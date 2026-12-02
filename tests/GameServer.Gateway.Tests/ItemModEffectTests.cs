@@ -208,6 +208,16 @@ public sealed class ItemModEffectTests
         // The control: the same item without the implicit-magnitude mod has nothing to scale, with the rule on.
         Assert.Equal(20, ItemModStats.Local(plain, items.Mods)[Stat.LocalEnergyShield]);
         Assert.Equal(new[] { 10, 10, 25, 100 }, item.Mods.SelectMany(mod => mod.Values));
+
+        // "Implicit Modifier magnitudes are doubled / tripled" (The Grey Spire, String of Servitude: implicit-section
+        // unique mods): a more multiplier on the implicit section only, after the increased effect.
+        var doubled = With(items, plain, "LocalDoubleImplicitModsUnique__2", ModSection.Implicit, 1);
+        Assert.Equal(30, ItemModStats.Local(doubled, items.Mods)[Stat.LocalEnergyShield]); // 10 * 2 + 10.
+        var tripled = With(items, plain, "LocalTripleImplicitModsUnique__1__", ModSection.Implicit, 1);
+        Assert.Equal(40, ItemModStats.Local(tripled, items.Mods)[Stat.LocalEnergyShield]); // 10 * 3 + 10.
+        var both = With(items, item, "LocalDoubleImplicitModsUnique__2", ModSection.Implicit, 1);
+        Assert.Equal(50, ItemModStats.Local(both, items.Mods)[Stat.LocalEnergyShield]); // 10 * 200% * 2 + 10.
+        Assert.Equal(25, ItemModStats.Sum([both], items.Mods)[Stat.BaseFireDamageResistancePct]);
     }
 
     sealed class GameRules : IDisposable
