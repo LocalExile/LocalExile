@@ -20,6 +20,7 @@ public sealed class PlacedSkills
         public double EffectDurationSeconds { get; init; }
         public double DetonateAt = double.PositiveInfinity;
         public bool SkitterTriggered;
+        public bool MineArmEffectApplied;
         public int TrapRepeatChance { get; init; }
         // Nonzero from the first successful repeat roll until this trap is retired.
         public double TrapRearmAt;

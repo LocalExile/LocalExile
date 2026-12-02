@@ -695,6 +695,19 @@ public static partial class Game
         player.Minions.StatRevision++;
     }
 
+    static void HinderOnMineArmedLocked(Player player, PlacedSkills.Placed mine, double now)
+    {
+        int duration = PlayerStat(player, Stat.MinesHinderNearbyEnemiesForXMsOnArming);
+        if (duration <= 0) return;
+
+        const int radius = 30;
+        int regeneration = PlayerStat(player, Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct);
+        foreach (var (_, enemy) in player.Area.MonstersNear(mine.At, radius))
+            if (enemy is { Hostile: true, Dead: false, Life: > 0, WorldHidden: false, Invulnerable: false }
+                && !ArenaHazards.Untargetable(player, enemy) && Dist(mine.At, enemy.Walk.Position(now)) <= radius)
+                ApplyVariableHinderLocked(enemy, now, duration / 1000d, 30, regeneration);
+    }
+
     // A sustained trap keeps its first release until the effect ends before replaying its Arm action.
     static double TrapRepeatReadyAt(PlacedSkills.Placed trap, string? effect, double now)
     {
@@ -1802,6 +1815,11 @@ public static partial class Game
                     { RemovePlacedLocked(player, placed, bytes); continue; }
                     LandPlacedRecordsLocked(player, placed, now, bytes);
                     if (now < placed.Armed || now < placed.TrapRearmAt) continue;
+                    if (placed.Mine && placed.Landed && !placed.MineArmEffectApplied)
+                    {
+                        placed.MineArmEffectApplied = true;
+                        HinderOnMineArmedLocked(player, placed, now);
+                    }
                     string? effect = SkillsFor(player).EffectId(placed.Effect);
                     if (placed.Mine && IsPyroclastMine(effect)) KeepEnemyMineAura(player, placed, pyroclast: true);
                     if (placed.Mine && !MineCanDetonateFrom(placed, playerAt))
@@ -1921,6 +1939,7 @@ public static partial class Game
                             SkitterTriggered = true,
                             DetonateAt = double.PositiveInfinity,
                             Landed = false,
+                            MineArmEffectApplied = false,
                         };
                         player.Placed.All[placed.Id] = rearming;
                         KeepEnemyMineAura(player, rearming, pyroclast: false);
