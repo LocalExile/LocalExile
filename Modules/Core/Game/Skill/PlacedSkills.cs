@@ -1870,10 +1870,15 @@ public static partial class Game
                             }
                     }
                     var ownerStats = placed.Mine ? null : PlayerStatValues(player);
-                    if (nearby && !skitter && !chainTriggered && !expired && ownerStats is not null
-                        && ownerStats.GetValueOrDefault(Stat.ApplyHexOnEnemyThatTriggersTraps) > 0
-                        && (trigger.Value ?? PlacedSpellTarget(player, placed.At, placed.TriggerRadius, now).Value) is { } enemy)
-                        ApplyTrapTriggerHexesLocked(player, enemy, now, ownerStats);
+                    if (nearby && !skitter && !chainTriggered && !expired && ownerStats is not null)
+                    {
+                        if (ownerStats.GetValueOrDefault(Stat.ApplyHexOnEnemyThatTriggersTraps) > 0
+                            && (trigger.Value ?? PlacedSpellTarget(player, placed.At, placed.TriggerRadius, now).Value) is { } enemy)
+                            ApplyTrapTriggerHexesLocked(player, enemy, now, ownerStats);
+                        if (ownerStats.GetValueOrDefault(Stat.PctChanceToGainRandomChargeOnTrapTriggeredByAnEnemy) is > 0 and var chance
+                            && ChargeGains.Rolls(chance, AreaRng(player)))
+                            ChargesOf(player).Enqueue(new ChargeEvent.Grant((ChargeType)AreaRng(player).Next(3), 1, "Slavedriver's Hand"));
+                    }
                     if (placed.Mine && effect == SmokeMineEffect)
                         TriggerSmokeMine(player, PrepareInventionRelease(placed, now, bytes, out _, out _), now, bytes);
                     else if (conversion) TriggerConversionTrap(player, placed, trigger, now, bytes);

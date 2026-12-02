@@ -16,6 +16,8 @@ public static partial class Game
         return settings with
         {
             Seconds = settings.Seconds * factor,
+            UnclampedSeconds = settings.UnclampedSeconds * factor,
+            SecondsPerRecentPoison = settings.SecondsPerRecentPoison * factor,
             Chance = alwaysPoisons ? 100 : settings.Chance,
             TriggeredSpellPoisonsOnHit = alwaysPoisons,
             AllDamageWithTriggeredSpell = applyTriggeredSpellPoison && get(Stat.TriggeredSpellsAllDamageCanPoison) != 0,
@@ -82,7 +84,11 @@ public static partial class Game
         bool playerOwned = true, bool? cursedBeforeHit = null)
     {
         perSecond = seconds = 0;
-        if (target.Dead || target.Life == 0 || settings.Seconds <= 0) return false;
+        if (target.Dead || target.Life == 0) return false;
+        double duration = playerOwned && settings.SecondsPerRecentPoison != 0
+            ? settings.UnclampedSeconds + settings.SecondsPerRecentPoison * player.RecentEvents.Amount(StatConditions.PoisonedEnemy, now)
+            : settings.Seconds;
+        if (duration <= 0) return false;
         double phys = mitigated[DamageType.Physical].Min;
         double chaos = mitigated[DamageType.Chaos].Min;
 
@@ -116,7 +122,7 @@ public static partial class Game
 
         var (min, max) = critical ? (settings.CriticalMin, settings.CriticalMax) : (settings.Min, settings.Max);
         perSecond = min + (Math.Max(min, max) - min) * random.NextDouble();
-        seconds = settings.Seconds * MonsterPoisons.SelfDuration(name => target.Mods.Effects[name]);
+        seconds = duration * MonsterPoisons.SelfDuration(name => target.Mods.Effects[name]);
         // Master Toxicist: "Poisons you inflict during any Flask Effect have N% chance to deal 100% more Damage", rolled for
         // each poison applied.
         int doubleChance = Get(Stat.PathfinderPoisonDamagePlus100PctFinalChanceDuringFlaskEffect) is var finalChance and > 0 && AnyFlaskEffect(player)
@@ -126,19 +132,20 @@ public static partial class Game
         int extraWithWeapon = additionalAllowed && !spell && !settings.Secondary ? settings.AdditionalWithWeapon : 0;
         int extraFromChance = additionalAllowed
             && RandomRolls.Chance(Get(Stat.AdditionalPoisonChancePctWhenInflictingPoison), 100, random) ? 1 : 0;
-        if (!ApplyHitPoisonsLocked(target.Poisons, now, perSecond, seconds, extraOnFreshTarget, out double appliedDps, doubleChance, random,
-            ActorScale.Saturate((long)extraWithWeapon + extraFromChance), poisonSkill, KillLootSupport.Read(skill))) return false;
+        int applied = ApplyHitPoisonsLocked(target.Poisons, now, perSecond, seconds, extraOnFreshTarget, out double appliedDps,
+            doubleChance, random, ActorScale.Saturate((long)extraWithWeapon + extraFromChance), poisonSkill, KillLootSupport.Read(skill));
+        if (applied == 0) return false;
         if (playerOwned)
         {
             PlagueBearerOnPoisonInflictedLocked(player, appliedDps * seconds);
             InflictedLocked(player, target, AilmentType.Poison, now + seconds / target.RecipientDebuffRate);
-            if (target.Hostile) player.RecentEvents.Record(StatConditions.PoisonedEnemy, now);
+            if (target.Hostile) player.RecentEvents.RecordAmount(StatConditions.PoisonedEnemy, now, applied);
         }
         ReservationPoisonLocked(player, now);
         return true;
     }
 
-    static bool ApplyHitPoisonsLocked(MonsterPoisons target, double now, double perSecond, double seconds, int additional, out double appliedDps,
+    static int ApplyHitPoisonsLocked(MonsterPoisons target, double now, double perSecond, double seconds, int additional, out double appliedDps,
         int doubleChance = 0, Random? random = null, int additionalAlways = 0, SkillPoisonStats poisonSkill = default,
         KillLootSupport loot = default)
     {
@@ -147,16 +154,17 @@ public static partial class Game
         extra = ActorScale.Saturate((long)extra + Math.Max(0, additionalAlways));
         int totalDouble = Math.Clamp(doubleChance + poisonSkill.DoubleChance, 0, 100);
         double totalDps = 0;
-        bool AddPoison()
+        int applied = 0;
+        void AddPoison()
         {
             double dps = totalDouble > 0 && random is not null && RandomRolls.Chance(totalDouble, 100, random)
                 ? perSecond * 2 : perSecond;
-            if (!target.Add(now, dps, seconds, loot)) return false;
+            if (!target.Add(now, dps, seconds, loot)) return;
             totalDps += dps;
-            return true;
+            applied++;
         }
-        bool applied = AddPoison();
-        for (int i = 0; i < extra; i++) applied |= AddPoison();
+        AddPoison();
+        for (int i = 0; i < extra; i++) AddPoison();
         appliedDps = totalDps;
         return applied;
     }

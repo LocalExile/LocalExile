@@ -317,7 +317,7 @@ public static partial class Game
         var e = target.Mods.Effects;
         settings = settings with
         {
-            Seconds = settings.Seconds * MonsterIgnites.SelfDuration(name => e[name]),
+            Seconds = settings.Seconds * MonsterIgnites.SelfDuration(name => target.Effects[name]),
             Chance = ActorScale.Saturate((long)settings.Chance + target.Effects[Stat.ChanceToBeIgnitedPct]),
         };
         double freshRecovery = playerIgnite && ownIgnite ? LifeOnFreshIgnite(player, target, now) : 0;

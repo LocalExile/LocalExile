@@ -1147,7 +1147,7 @@ public static partial class Game
         var contact = ContactDamage(player, target, at, playerStats, weapon.LocalSources);
         conversion = conversion.WithAdditionalGain(DamageType.Cold, DamageType.Fire, contact.ColdAsFire);
         var modifiers = TargetModifiers(Get, lowLife, EnemyMaimed(target, at),
-            weapon.Melee && Get(Stat.MeleeDamagePlusPctAtCloseRange) != 0 && InCloseRange(player, target, at),
+            weapon.Melee && HasMeleeCloseRangeIncrease(Get) && InCloseRange(player, target, at),
             claw: lowLife && WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "Claw"), contact: contact);
         var tsSnapshot = TargetStateSnapshotLocked(player, targetId, target, at, blinded: blinded);
         var tsContext = new TargetStateContext(Spell: false, Melee: weapon.Melee, Bow: weapon.Bow, HasWeapon: weapon.LocalSources is not null);
@@ -5456,7 +5456,7 @@ public static partial class Game
                         int webs = m.SpiderWebs.Count(hitAt);
                         bool maimed = EnemyMaimed(m, hitAt), lowLife = EnemyOnLowLife(m);
                         bool targetIgnited = m.Ignites.IgnitedAt(hitAt), bleeding = m.Bleeds.IgnitedAt(hitAt);
-                        bool close = spider.Melee && spider.Stats.GetValueOrDefault(global::Stat.MeleeDamagePlusPctAtCloseRange) != 0
+                        bool close = spider.Melee && HasMeleeCloseRangeIncrease(spider.Stats.GetValueOrDefault)
                             && InCloseRange(player, m, hitAt);
                         bool nearbyTarget = spider.Projectile && Dist(from, m.Walk.Position(hitAt)) <= TargetStateModifiers.NearbyProjectileCells;
                         var tsSnapshot = TargetStateSnapshotLocked(player, id, m, hitAt, blinded: blindedAtContact, nearby: nearbyTarget);

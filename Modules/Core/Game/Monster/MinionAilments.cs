@@ -112,7 +112,7 @@ public static partial class Game
             double min = critical ? p.CriticalMin : p.Min, max = critical ? p.CriticalMax : p.Max;
             double dps = min + (Math.Max(min, max) - min) * AreaRng(player).NextDouble();
             if (ApplyHitPoisonsLocked(target.Poisons, now, dps, p.Seconds * MonsterPoisons.SelfDuration(n => target.Effects[n]),
-                profile.AdditionalPoisons, out _, loot: loot))
+                profile.AdditionalPoisons, out _, loot: loot) > 0)
                 player.Area.ActivePoisonMonsters.Add(id);
         }
         foreach (var packet in packets) player.Minions.OutputQueue.Add(new(packet, null));

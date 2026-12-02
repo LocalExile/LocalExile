@@ -32,6 +32,8 @@ public sealed class MonsterPoisons
         public bool AllDamageWithTriggeredSpell { get; init; }
         public bool TriggeredSpellPoisonsOnHit { get; init; }
         public int AdditionalWithWeapon { get; init; }
+        public double UnclampedSeconds { get; init; }
+        public double SecondsPerRecentPoison { get; init; }
 
         /// <summary><paramref name="local"/>: the attacking weapon's local stats (none for a spell).</summary>
         public static Settings From(IEnumerable<(uint Stat, int Value)> rows, string hand, Func<uint, int> get,
@@ -46,9 +48,11 @@ public sealed class MonsterPoisons
             long chance = (long)get(Stat.BaseChanceToPoisonOnHitPct) + get(Stat.ChaosDamageChanceToPoisonPct);
             int projectileChance = projectileAttack
                 ? Math.Clamp(get(Stat.ProjectileAttacksChanceToPoisonOnHitPctIfYouHaveBeastMinion), 0, 100) : 0;
-            double seconds = BaseSeconds(get, additionalDurationPct) / faster * MonsterIgnites.DurationMultiplier(get);
+            double durationMultiplier = MonsterIgnites.DurationMultiplier(get);
+            double unclampedSeconds = UnclampedBaseSeconds(get, additionalDurationPct) / faster * durationMultiplier;
+            int durationPerPoison = get(Stat.PoisonDurationPlusPctPerPoisonAppliedRecently);
             return new((int)Math.Clamp(chance, 0, 100), Row("minimum", "non_critical"), Row("maximum", "non_critical"),
-                Row("minimum", "critical"), Row("maximum", "critical"), seconds,
+                Row("minimum", "critical"), Row("maximum", "critical"), Math.Max(0, unclampedSeconds),
                 local?.GetValueOrDefault(Stat.LocalPoisonOnHitPct) ?? 0, projectileChance, Secondary: hand == "secondary",
                 NeverFromCrit: get(Stat.KeystoneElementalOverload) != 0,
                 OnlyFromCrit: get(Stat.KeystoneAilmentCrit) != 0)
@@ -56,6 +60,8 @@ public sealed class MonsterPoisons
                 AllDamageWithWeapon = local?.GetValueOrDefault(Stat.LocalAllDamageCanPoison) is not (null or 0),
                 WeaponCriticalChance = local?.GetValueOrDefault(Stat.LocalPoisonOnCriticalStrikeChancePct) ?? 0,
                 AdditionalWithWeapon = local?.GetValueOrDefault(Stat.LocalNumAdditionalPoisonsToInflictWhenInflictingPoison) ?? 0,
+                UnclampedSeconds = unclampedSeconds,
+                SecondsPerRecentPoison = Ailments.PoisonDurationSeconds * (durationPerPoison / 100d) / faster * durationMultiplier,
             };
         }
     }
@@ -67,8 +73,11 @@ public sealed class MonsterPoisons
     public static bool Prohibited(Func<uint, int> get) =>
         get(Stat.NeverDamagingAilments) != 0 || DamageStats.Prohibited(DamageType.Chaos, get);
 
-    public static double BaseSeconds(Func<uint, int> get, int additionalDurationPct = 0) => Ailments.PoisonDurationSeconds
-        * Math.Max(0, 1 + ((double)get(Stat.BasePoisonDurationPlusPct) + get(Stat.PoisonDurationPlusPct)
+    public static double BaseSeconds(Func<uint, int> get, int additionalDurationPct = 0) =>
+        Math.Max(0, UnclampedBaseSeconds(get, additionalDurationPct));
+
+    static double UnclampedBaseSeconds(Func<uint, int> get, int additionalDurationPct) => Ailments.PoisonDurationSeconds
+        * (1 + ((double)get(Stat.BasePoisonDurationPlusPct) + get(Stat.PoisonDurationPlusPct)
             + get(Stat.BaseAllAilmentDurationPlusPct) + additionalDurationPct) / 100);
 
     public static double Faster(Func<uint, int> get) =>
