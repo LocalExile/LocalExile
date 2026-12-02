@@ -641,10 +641,12 @@ public static partial class Game
             {
                 DetonateSearingBondsLocked(player, playerStats, limit, SharedOrdinaryLimit(), bytes);
                 TotemRecords(player, bytes);
+                threeTotems = created is not null && player.Totems.Living(AreaTime(player)).Take(3).Count() == 3;
             }
             return bytes.Build();
         });
         if (onslaughtChanged) await SendKillOnslaught(player);
+        if (threeTotems) await AwardAchievementItem(player, "HaveThreeTotems");
         if (created is not uint pendingId || finishPlacement is null) return created;
         bool active = false;
         try
@@ -670,12 +672,14 @@ public static partial class Game
                     Activate(pendingId, bytes);
                     DetonateSearingBondsLocked(player, playerStats, limit, SharedOrdinaryLimit(), bytes);
                     TotemRecords(player, bytes);
+                    threeTotems = player.Totems.Living(AreaTime(player)).Take(3).Count() == 3;
                     active = true;
                     return bytes.Build();
                 });
                 if (!paused) break;
             }
             if (onslaughtChanged) await SendKillOnslaught(player);
+            if (threeTotems) await AwardAchievementItem(player, "HaveThreeTotems");
             return active ? pendingId : null;
         }
         finally

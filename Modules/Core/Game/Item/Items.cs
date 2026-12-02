@@ -2440,6 +2440,7 @@ public static partial class Game
         {
             await SendPassiveJewelStats(player);
             if (spentClusterRemoval) await SendPassives(player);
+            await CheckRadiusJewelAchievement(player, done.Placed.Item);
         }
         await GameEvents.RunInventoryChanged(player, done.Row);
     }
@@ -2566,6 +2567,7 @@ public static partial class Game
         {
             await SendPassiveJewelStats(player);
             if (spentClusterRemoval) await SendPassives(player);
+            await CheckRadiusJewelAchievement(player, done.Placed.Item);
         }
         await GameEvents.RunInventoryChanged(player, done.Row);
     }

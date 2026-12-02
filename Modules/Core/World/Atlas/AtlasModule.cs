@@ -1560,6 +1560,7 @@ public static class AtlasFeature
         bool hadFlag = stone.Flag.Length > 0 && player.Character.HasQuestFlag(stone.Flag);
         InventoryItem? placedLocal = null;
         InventoryItem? placedShared = null;
+        int socketed = 0;
         uint removedSharedId = 0;
         uint removedLocalId = 0;
 
@@ -1577,6 +1578,7 @@ public static class AtlasFeature
                     removedLocalId = taken.Id;
                     placedShared = new InventoryItem(nextId(), (byte)stone.Slot, 0, taken.Item);
                     shared.Add(placedShared);
+                    socketed = shared.Count;
                     MapBossFights.UpdateCachedVoidstoneMask(stash, shared, catalog);
                     return (true, true);
                 });
@@ -1623,6 +1625,10 @@ public static class AtlasFeature
             await BroadcastVoidstoneChangeAsync(player, [], [placedShared!], stone.Slot, true,
                 $"0x00f6 Voidstone: item {placedShared!.Id} into shared row {PlayerInventories.AtlasUpgrades} slot {placedShared.X}",
                 newLeagueFlags);
+            if (socketed >= 1) await AwardAchievementItem(player, "AllWhiteMaps");
+            if (socketed >= 2) await AwardAchievementItem(player, "AllYellowMaps");
+            if (socketed >= 3) await AwardAchievementItem(player, "AllRedMaps");
+            if (socketed >= 4) await AwardAchievementItem(player, "UpgradeAllCountriesTier5");
         }
         else
         {

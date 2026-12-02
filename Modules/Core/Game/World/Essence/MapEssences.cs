@@ -479,12 +479,7 @@ public static partial class MapEssences
         if (roll.Monster.ObjectId == 0) return;
         // Crystal Resonance: a slain map boss drops the essences it inherited from imprisoned monsters.
         BossEssenceDrops(roll);
-        if (!roll.Player.Instance.ContentState.TryGetValue(SaveKey, out string? saved)) return;
-        // Per kill: parse the snapshot only when Keep wrote a new one.
-        var cache = Parsed.GetOrCreateValue(roll.Player.Instance);
-        if (cache.Last is not { } last || last.Text != saved)
-            cache.Last = last = new(saved, JsonSerializer.Deserialize<List<Monolith>>(saved) ?? []);
-        var monolith = last.List.FirstOrDefault(m => m.Monster == roll.Monster.ObjectId && m.Stage == 4);
+        var monolith = ReleasedMonolith(roll.Player.Instance, roll.Monster.ObjectId);
         if (monolith is null || !roll.Player.Instance.SetState($"Essence/rewards/{monolith.Index}")) return;
         foreach (int row in monolith.Essences)
             if (MapEssenceCatalog.Find(row) is { } essence) roll.Items.Add(essence.Item);
@@ -498,6 +493,23 @@ public static partial class MapEssences
             && Random.Shared.Next(100) < mods.Get(Stat.MapEssenceMonstersDropRareItemWithRandomEssenceModPctChance)
             && EssenceModdedRare(roll.Player, roll.Monster.Level, Random.Shared) is { } rare)
             roll.Made.Add(rare);
+    }
+
+    internal static void Kill(KillContext kill)
+    {
+        if (kill.Player.Instance is { } instance && kill.Monster.ObjectId != 0
+            && ReleasedMonolith(instance, kill.Monster.ObjectId) is { Essences.Count: >= 5 })
+            kill.Later(() => AwardAchievementItem(kill.Player, "KillFiveEssenceMonster"));
+    }
+
+    static Monolith? ReleasedMonolith(InstanceState instance, uint monster)
+    {
+        if (!instance.ContentState.TryGetValue(SaveKey, out string? saved)) return null;
+        // The kill and the loot roll share the most recent saved monolith snapshot.
+        var cache = Parsed.GetOrCreateValue(instance);
+        if (cache.Last is not { } last || last.Text != saved)
+            cache.Last = last = new(saved, JsonSerializer.Deserialize<List<Monolith>>(saved) ?? []);
+        return last.List.FirstOrDefault(m => m.Monster == monster && m.Stage == 4);
     }
 
     /// <summary>A rare item with a random essence's guaranteed mod, as the essence itself would craft it: a random

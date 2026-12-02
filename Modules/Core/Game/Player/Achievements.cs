@@ -227,6 +227,15 @@ public static partial class Game
             foreach (var (varietyId, rows) in killMap)
                 catalog.KillItemsByVariety[varietyId] = [.. rows];
 
+            if (catalog.ItemsById.TryGetValue("SlayAGod", out var deicide)
+                && ClientTables.TableOrNull("QuestAchievements") is { } questAchievements
+                && ClientTables.TableOrNull("QuestFlags") is { } questFlags)
+                foreach (var entry in questAchievements)
+                    if (entry.Ints("AchievementItems").Contains(deicide.Row))
+                        foreach (int flag in entry.Ints("QuestStates"))
+                            if (questFlags.Row(flag)?.TextOrNull("Id") is { Length: > 0 } id)
+                                catalog.DeicideKillFlags.Add(id);
+
             if (ClientTables.Has("WorldAreas"))
             {
                 var waTable = ClientTables.Table("WorldAreas");
@@ -656,7 +665,9 @@ public static partial class Game
     /// <summary>Called when character quest flags are published (<c>Quests.cs</c>).</summary>
     public static async Task CheckQuestFlagAchievements(Player player, IReadOnlyList<string> flags)
     {
-        if (!player.EarnsProgress || player.Closed || player.LeavingArea || !player.Connection.PlayerSent || flags.Count == 0 || !AchievementsCatalog().IsLoaded) return;
+        var catalog = AchievementsCatalog();
+        if (!player.EarnsProgress || player.Closed || player.LeavingArea || !player.Connection.PlayerSent || flags.Count == 0 || !catalog.IsLoaded) return;
+        if (flags.Any(catalog.DeicideKillFlags.Contains)) await AwardAchievementItem(player, "SlayAGod");
         foreach (string flag in flags)
         {
             if (QuestFlagAchievementItems.TryGetValue(flag, out var itemId))
@@ -773,6 +784,11 @@ public static partial class Game
         }
         if (allRareOrUnique) await AwardAchievementItem(player, "EquipRareEachSlot");
     }
+
+    static Task CheckRadiusJewelAchievement(Player player, Item jewel) =>
+        jewel.Rarity == ItemRarity.Unique
+        && ItemModStats.Local(jewel, ItemsFor(player).Mods).GetValueOrDefault(Stat.LocalJewelEffectBaseRadius) > 0
+            ? AwardAchievementItem(player, "EquipUniqueJewelRadius") : Task.CompletedTask;
 
     /// <summary>Called after passive nodes are allocated (<c>Progression.cs</c>).</summary>
     public static async Task CheckPassiveAchievements(Player player, IReadOnlyList<ushort> allocatedNodes)

@@ -2991,6 +2991,9 @@ public static partial class Game
         player.AuraStatsDirty = true;
         CharacterSaves.SetAuraActive(CharacterName(player), effectId, started is not null
             || effectId == SpellslingerEffect && player.Auras.Values.Any(a => a.EffectId == SpellslingerEffect));
+        var life = LifeReservationOf(player);
+        bool lifeReservationAchievement = started is not null && life.Maximum > 0
+            && life.Reserved * 100L >= life.Maximum * 95L;
 
         await SendOwnAuraChanges(player);
         await SendCharacterStats(player, PlayerStatChange.Auras);
@@ -3001,6 +3004,8 @@ public static partial class Game
         // Blessing left Q), and the full refresh above resends the skill list without the bar, so the saved bar goes out
         // again after it — forced, because the bar can read the same while a slot still has to be restored.
         await RestoreSkillBarAfterActorUpdate(player, force: true);
+        if (lifeReservationAchievement)
+            await AwardAchievementItem(player, "LifeReservedNinetyFivePercent");
         return true;
     }
 
