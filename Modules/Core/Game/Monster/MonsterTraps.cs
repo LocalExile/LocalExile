@@ -185,6 +185,8 @@ public static partial class Game
             else
                 await MonsterDetachedAreaHit(target, trap.Owner, trap.Monster, trap.Payload, trap.At,
                     trap.Payload.AreaRadius > 0 ? trap.Payload.AreaRadius : trap.TriggerRadius, sequence, Owner);
+            if (trap.Payload.Effect == ExileDesecrateTrap)
+                await DesecrateMonsterCorpses(player, trap.Monster, ExileDesecrateTrap, trap.At, Owner);
             if (trap.Payload.Ground is not { ClientDrawn: true })
                 await SendWorldRemoval(player, trap.Id, $"0x0013 trap 0x{trap.Id:x} set off");
         }
