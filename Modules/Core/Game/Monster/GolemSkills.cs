@@ -785,6 +785,9 @@ public static partial class Game
                     rawDamage.Scale(more), conversion, AilmentStat);
                 var ignite = WithIgniteSpread(IgniteSettingsFrom(rows, hand, AilmentStat),
                     mods.Stats, raw, spell, hand, includeActorBaseArea: true);
+                double elementalMore = Math.Max(0, 1 + Own(Stat.SupportMinionTotemResistanceElementalDamagePlusPctFinal) / 100d);
+                ignite = ignite with { Min = ignite.Min * elementalMore, Max = ignite.Max * elementalMore,
+                    CriticalMin = ignite.CriticalMin * elementalMore, CriticalMax = ignite.CriticalMax * elementalMore };
                 var bleed = spell ? MonsterIgnites.Settings.None
                     : BleedSettings(rows, hand, AilmentStat, weaponLocal, projectile is null, projectile is not null);
                 double bleedMore = Math.Max(0, 1 + Own(Stat.ActiveSkillMinionBleedingDamagePlusPctFinal) / 100d) * zombiePhysicalMore;
