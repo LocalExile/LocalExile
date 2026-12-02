@@ -149,7 +149,10 @@ public static partial class Game
         double multiplier = oath
             ? (PanelStats.LifeRegenerationBlocked(get) || !EnergyShield.ConversionAllowed(get) ? 0 : EnergyShield.RegenerationMultiplier(get))
             : PanelStats.LifeRegenerationMultiplier(get);
-        FortificationOf(player).ConfigureRecovery(AreaTime(player), pool, false, multiplier);
+        double now = AreaTime(player);
+        var session = FortificationOf(player);
+        if (session.RegenPerStack != 0) EvaluateFortificationLocked(player, now);
+        session.ConfigureRecovery(now, pool, false, multiplier);
     }
 
     public static void CarryFortification(Player player, uint ticket)

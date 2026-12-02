@@ -160,13 +160,12 @@ public static partial class Game
             maximum = Math.Clamp(player.Pools.BlockChanceMax, 0, DamageModel.BlockChanceCap);
             return player.Pools.AttackBlockAtMaximum ? maximum : Math.Clamp(player.Pools.BlockChance, 0, maximum);
         }
+        var bastion = BastionBlockAt(player, now, golem.Monster.Walk.Position(now),
+            GolemStat(golem.Player, Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently),
+            GolemStat(golem.Player, Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently));
         int chance = spell
-            ? GolemStat(golem.Player, Stat.MinionAdditionalSpellBlockPct) + effects[Stat.BaseSpellBlockPct]
-                + (player.RecentEvents.Happened(StatConditions.CastSpell, now)
-                    ? GolemStat(golem.Player, Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently) : 0)
-            : GolemStat(golem.Player, Stat.MinionBlockPct) + effects[Stat.MonsterBaseBlockPct]
-                + (player.RecentEvents.Happened(StatConditions.UsedAttack, now)
-                    ? GolemStat(golem.Player, Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently) : 0);
+            ? GolemStat(golem.Player, Stat.MinionAdditionalSpellBlockPct) + effects[Stat.BaseSpellBlockPct] + bastion.Spell
+            : GolemStat(golem.Player, Stat.MinionBlockPct) + effects[Stat.MonsterBaseBlockPct] + bastion.Attack;
         if (GolemBlocks.TryGetValue(golem, out var history)
             && now - (spell ? history.Attack : history.Spell) <= RecentEvents.WindowSeconds)
             chance += effects[spell ? Stat.SpellBlockPctIfBlockedAnAttackRecently : Stat.AttackBlockPctIfBlockedASpellRecently];
