@@ -1296,11 +1296,6 @@ public sealed class ItemDrops
         return drops;
     }
 
-    /// <summary>Our own base chance (percent per kill, scaled by item quantity) until the game's is known; the map
-    /// device's own card/scarab stats stay separate.</summary>
-    static bool MapExtra(string setting, double quantity, Random rng) =>
-        rng.NextDouble() < Math.Clamp(SystemSettings.Default.Get(setting), 0, 100) / 100.0 * quantity;
-
     /// <summary>A weighted currency drop using this instance's resolved, DropDataProvider-backed currency pool
     /// (respecting <c>drop_currency_weights.drop_level</c> and runtime currency overlays).</summary>
     public Drop? CurrencyDrop(int level, Random rng) => CurrencyDrop(level, rng, null);
@@ -1826,11 +1821,6 @@ public sealed class ItemDrops
             if (totalUpgrade < 1000)
             {
                 if (rng.NextDouble() < totalUpgrade / 1000d)
-                    tier = Math.Min(maxTier, tier + 1);
-            }
-            else if (totalUpgrade == 1000)
-            {
-                if (rng.NextDouble() < 1.0)
                     tier = Math.Min(maxTier, tier + 1);
             }
             else

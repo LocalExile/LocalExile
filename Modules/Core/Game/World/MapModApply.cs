@@ -465,16 +465,6 @@ public static partial class Game
         return new(ItemCatalog.Create(chosen.Type) with { StackSize = stack, ItemLevel = (byte)Math.Clamp(level, 1, 100) }, chosen.Type);
     }
 
-    static double MapDropFactor(MapMods mods, params ReadOnlySpan<uint> ids)
-    {
-        double factor = 1.0;
-        foreach (uint id in ids) factor *= Math.Max(0, 100 + mods.Get(id)) / 100.0;
-        return factor;
-    }
-
-    static bool MapDropExtra(string setting, double quantity, Random rng) =>
-        rng.NextDouble() < Math.Clamp(SystemSettings.Default.Get(setting), 0, 100) / 100.0 * quantity;
-
     static SingleUseCooldown? WithMapCooldown(Player player, SingleUseCooldown? plan)
     {
         if (plan is not { } cooldown) return plan;
