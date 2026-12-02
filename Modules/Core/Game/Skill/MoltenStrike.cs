@@ -365,13 +365,15 @@ public static partial class Game
             var offInputs = hand == AttackHand.Both ? SupportedHitInputsFor(player, skillId, weapon: OffhandWeaponFor(player)) : null;
             bool hasRandomElement = (mainInputs?.Conversion.HasRandomElementGain ?? false)
                 || (offInputs?.Conversion.HasRandomElementGain ?? false);
-            DamagePacket MeleeHit(DamageRange addedPhysical, SupportedHitInputs? resolvedMain = null, SupportedHitInputs? resolvedOff = null)
+            DamagePacket MeleeHit(DamageRange addedPhysical, SupportedHitInputs? resolvedMain = null, SupportedHitInputs? resolvedOff = null, DamageRange addedFire = default)
             {
                 var hit = SupportedSwingHit(player, skillId, hand, w =>
                 {
                     var inputs = w is not null && offInputs is not null
                         ? (resolvedOff ?? offInputs)
                         : (resolvedMain ?? mainInputs) ?? SupportedHitInputsFor(player, skillId, weapon: w);
+                    if (inputs is not null && !addedFire.IsZero)
+                        inputs = inputs with { Raw = inputs.Raw.Add(DamageType.Fire, addedFire.Scale(inputs.AddedDamageEffectiveness)) };
                     return inputs is not null
                         ? SupportedHitFrom(inputs, suppress: true, addedPhysical, additionalIncreased: exertedIncreased)
                         : SupportedHitFor(player, skillId, suppress: true, weapon: w);
@@ -420,8 +422,9 @@ public static partial class Game
                     ? ResolveRandomElementInputs(mainInputs, AreaRng(player)) : null;
                 var resolvedOff = hasRandomElement && offInputs is not null
                     ? ResolveRandomElementInputs(offInputs, AreaRng(player)) : null;
+                var addedFire = ImmolateAddedFire(player, skillStats, m, now);
                 var contactHit = WithMeleeProximityLocked(player, playerStats, skillStats, m,
-                    !hasRandomElement && addedPhysical.IsZero ? meleeHit : MeleeHit(addedPhysical, resolvedMain, resolvedOff), now);
+                    !hasRandomElement && addedPhysical.IsZero && addedFire.IsZero ? meleeHit : MeleeHit(addedPhysical, resolvedMain, resolvedOff, addedFire), now);
                 var hitRolls = HitRollsFor(playerStats);
                 var damageRoll = WithExertedAttackRollModifiers(
                     hitRolls.WithoutDamageScaling().ForSkill(Stat, spell: false, finalRepeat: repeat == totalRepeats,
@@ -431,7 +434,7 @@ public static partial class Game
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
                 var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
                     GameEvents.WithOutgoingDamage(player, playerStats, m,
-                        damageRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage)), now);
+                        damageRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage)), now, immolateResolved: true);
                 TryConsumeHallowingFlameLocked(player, m, ref rolled, now);
                 rolled = WithExertedAttackDamage(rolled, skillStats, cryExerted, otherWarcries, rallyingDamage,
                     playerStats, ambush: criticalRoll.AmbushExerted);
