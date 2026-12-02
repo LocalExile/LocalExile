@@ -791,7 +791,7 @@ public static partial class Game
     static void LeechFromMonsterHit(SpawnedMonster monster, double now, long damage, long physicalAttackDamage = 0,
         double physical = 0, double elemental = 0)
     {
-        if (damage <= 0 || Enervated(monster, now) || monster.Dead || monster.Life == 0 || monster.Life >= monster.MaxLife) return;
+        if (damage <= 0 || Enervated(monster, now) || monster.Dead || monster.Life == 0 || monster.Life >= monster.LifeCap) return;
         var effects = monster.Effects;
         double amount = damage * (Math.Max(0, effects[Stat.LifeLeechFromAnyDamagePermyriad]) / 10_000d)
             + Math.Max(0, physicalAttackDamage) * Math.Max(0, effects[Stat.LifeLeechFromPhysicalAttackDamagePermyriad]) / 10_000d
@@ -823,7 +823,7 @@ public static partial class Game
         // Not while EntranceGrace or a non-lethal encounter floor holds it out of the fight: it does not regain life.
         HinderRegeneration.TryGetValue(m, out var hinder);
         EnemyRegenWindows.TryGetValue(m, out var windows);
-        if (m.Dead || m.EntranceGrace || m.OnNonLethalZero is not null || m.Life == 0 || m.Life >= m.MaxLife)
+        if (m.Dead || m.EntranceGrace || m.OnNonLethalZero is not null || m.Life == 0 || m.Life >= m.LifeCap)
         {
             if (MonsterLifeLeeches.TryGetValue(m, out _)) MonsterLifeLeeches.Remove(m);
             m.Regen = 0;
@@ -907,7 +907,7 @@ public static partial class Game
         uint whole = (uint)Math.Truncate(total);
         m.Regen = total - whole;
         if (whole == 0) return;
-        m.Life = (uint)Math.Min(m.MaxLife, (long)m.Life + whole);
+        m.Life = (uint)Math.Min(m.LifeCap, (long)m.Life + whole);
         changed.Add((id, m.Life));
     }
 }

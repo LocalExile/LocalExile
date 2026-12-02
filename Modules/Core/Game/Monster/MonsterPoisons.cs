@@ -84,7 +84,7 @@ public static partial class Game
         bool playerOwned = true, bool? cursedBeforeHit = null)
     {
         perSecond = seconds = 0;
-        if (target.Dead || target.Life == 0) return false;
+        if (target.Dead || target.Life == 0 || settings.OnlyFromCrit && !critical) return false;
         double duration = playerOwned && settings.SecondsPerRecentPoison != 0
             ? settings.UnclampedSeconds + settings.SecondsPerRecentPoison * player.RecentEvents.Amount(StatConditions.PoisonedEnemy, now)
             : settings.Seconds;

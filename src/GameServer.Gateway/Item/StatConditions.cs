@@ -212,7 +212,8 @@ public static class StatConditions
             or "minion_chance_to_deal_double_damage_while_on_full_life_%"
             or "minion_no_extra_bleed_damage_while_moving"
             or "extra_damage_taken_from_crit_while_no_power_charges_+%"
-            or "no_extra_bleed_damage_while_moving";
+            or "no_extra_bleed_damage_while_moving"
+            or "inflict_hallowing_flame_on_hit_while_on_consecrated_ground";
 
     static string? StateSuffix(string statId) =>
         IsRecipientRule(statId) ? null : StateSuffixes.FirstOrDefault(s => EndsWithCondition(statId, s));

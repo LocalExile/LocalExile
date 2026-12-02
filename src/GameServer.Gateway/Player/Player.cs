@@ -826,8 +826,32 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int StopRange => stopRange;
     public uint MaxLife { get; set; } = maxLife;
     public uint? MaxLifeWithoutParty { get; init; }
+    int auraLifeReservation;
+
+    /// <summary>How much Life can be filled; encounter thresholds still use the full maximum.</summary>
+    public uint LifeCap => auraLifeReservation == 0 || MaxLife == 0 ? MaxLife
+        : (uint)Math.Max(1, MaxLife - ((long)MaxLife * auraLifeReservation + 99) / 100);
+
+    public void SetAuraLifeReservation(int percent)
+    {
+        int reserved = Math.Clamp(percent, 0, 100);
+        if (reserved == auraLifeReservation) return;
+        auraLifeReservation = reserved;
+        if (reserved > 0 && Life > LifeCap) Life = LifeCap;
+    }
+
     /// <summary>Its life; a change goes to every client at the frame's end (AreaLife).</summary>
-    public uint Life { get; set { if (field == value) return; field = value; LifeChanged?.Invoke(); } } = maxLife;
+    public uint Life
+    {
+        get;
+        set
+        {
+            if (auraLifeReservation > 0) value = Math.Min(value, LifeCap);
+            if (field == value) return;
+            field = value;
+            LifeChanged?.Invoke();
+        }
+    } = maxLife;
     internal Action? LifeChanged;
     public double? LastLifeEndedAt { get; internal set; }
     // Until when its last flinch plays (Clock seconds; HitReaction): no new action or flinch before.

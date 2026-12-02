@@ -396,6 +396,7 @@ public static partial class Game
         {
             PassiveAuraStatsOf.Remove(target);
             target.RemoveTemporaryStats(PassiveEnemyAuraTempKey);
+            target.SetAuraLifeReservation(0);
             return;
         }
         RecomputePassiveEnemyAuraStats(target, state);
@@ -415,6 +416,7 @@ public static partial class Game
         state.Applied = merged;
         if (merged.Count == 0) target.RemoveTemporaryStats(PassiveEnemyAuraTempKey);
         else target.SetTemporaryStats(PassiveEnemyAuraTempKey, merged);
+        target.SetAuraLifeReservation(merged.GetValueOrDefault(Stat.LifeReservedByStatPct));
     }
 
     static bool SameStatDict(Dictionary<uint, int> a, Dictionary<uint, int> b)
@@ -577,7 +579,10 @@ public static partial class Game
                 || StatOf(playerStats, Stat.GladiatorDamageVsRareUniqueEnemiesPlusPctFinalPer2SecondsInYourPresenceUpTo50Pct) > 0);
         bool cursing = alive && !InTown(player);
         if (cursing)
+        {
             AddHelmetEnemyAura(player, auras, 296, "NearbyEnemiesIncreasedFireColdResistUnique__1_", 1459, 30, [3]);
+            AddHelmetEnemyAura(player, auras, 528, "UniqueEnemyLifeReserved", 2168, 30, [3, 4]);
+        }
         int totemDamageTaken = cursing ? playerStats.GetValueOrDefault(Stat.TotemsNearbyEnemiesDamageTakenPlusPct) : 0;
         int perPair = cursing ? playerStats.GetValueOrDefault(Stat.NearbyEnemiesPhysicalDamageTakenPlusPctPer2fortificationOnYou) : 0;
         int fortifyDamageTaken = perPair == 0 ? 0 : ActorScale.Saturate((long)perPair
