@@ -416,7 +416,7 @@ public static partial class Game
     static void ProliferateIgnitesLocked(Player player, double now)
     {
         if (!MonsterIgnites.AnySpreadAdded && !player.Area.HasProliferatedIgnites) return;
-        List<(uint Id, (int X, int Y) At, MonsterIgnites.SpreadingIgnite Ignite)>? sources = null;
+        List<(uint Id, (int X, int Y) At, MonsterIgnites.SpreadingIgnite Ignite, int PhysicalConversion)>? sources = null;
         foreach (var (id, m) in player.Area.Monsters)
         {
             if (!m.Ignites.MaySpread) continue;
@@ -426,8 +426,8 @@ public static partial class Game
                 m.Ignites.RetireCorpse();
                 continue;
             }
-            foreach (var ignite in m.Ignites.SpreadingIgnites(now))
-                (sources ??= []).Add((id, m.Walk.Position(now), ignite));
+            foreach (var (ignite, conversion) in m.Ignites.SpreadingIgnitesWithPhysicalConversion(now))
+                (sources ??= []).Add((id, m.Walk.Position(now), ignite, conversion));
         }
         if (sources is null && !player.Area.HasProliferatedIgnites) return;
         player.Area.HasProliferatedIgnites = sources is not null;
@@ -436,6 +436,7 @@ public static partial class Game
             if (sources is null && m.Ignites.Idle) continue;
             MonsterIgnites.SpreadingIgnite? best = null;
             uint from = 0;
+            int conversion = 0;
             var e = m.Mods.Effects;
             if (sources is not null && !m.Dead && m.Life > 0 && m.Hostile && !m.Invulnerable
                 && e[Stat.ImmuneToIgnite] == 0 && e[Stat.CannotBeIgnited] == 0)
@@ -444,10 +445,10 @@ public static partial class Game
                 foreach (var s in sources)
                     if (s.Id != id && Dist(s.At, at) <= s.Ignite.Radius && (best is not { } b
                         || (s.Ignite.DamagePerSecond, s.Ignite.Until).CompareTo((b.DamagePerSecond, b.Until)) > 0))
-                        (best, from) = (s.Ignite, s.Id);
+                        (best, from, conversion) = (s.Ignite, s.Id, s.PhysicalConversion);
             }
             bool showing = m.Ignites.Buff is not null;
-            bool started = m.Ignites.ApplySpread(best, now);
+            bool started = m.Ignites.ApplySpreadWithPhysicalConversion(best, conversion, now);
             if (best is { Owner: { } owner } spread)
                 m.MarkSource(owner.Id, InflictedKeys[(int)AilmentType.Ignite], spread.Until);
             if (!started || showing) continue;

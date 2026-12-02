@@ -34,6 +34,35 @@ public class IgniteProliferationTests
         Assert.Equal(100, near.Ignites.Advance(1.25, 1));
     }
 
+    [Fact]
+    public void Physical_conversion_follows_the_selected_spreading_ignite()
+    {
+        var player = new Player(new(1, "conversion", 300, 300, 100, 100, null, []), 1, 1);
+        var (marked, target, stronger) = (At(100), At(110), At(120));
+        player.Area.Monsters[1] = marked;
+        player.Area.Monsters[2] = target;
+        player.Area.Monsters[3] = stronger;
+        Assert.True(marked.Ignites.Add(0, 100, 4, spread: 15));
+        marked.Ignites.SetLastPhysicalConversion(60);
+        Assert.True(stronger.Ignites.Add(0, 150, 1, spread: 15));
+
+        Game.MonsterAilmentChangesLocked(player, now: .25);
+        Assert.Equal(0, target.Ignites.ActivePhysicalConversion(.25));
+
+        Game.MonsterAilmentChangesLocked(player, now: 1.25);
+        Assert.Equal(60, target.Ignites.ActivePhysicalConversion(1.25));
+
+        marked.Dead = true;
+        marked.Life = 0;
+        marked.Ignites.Clear();
+        Game.MonsterAilmentChangesLocked(player, now: 2);
+        Assert.Equal(60, target.Ignites.ActivePhysicalConversion(2));
+
+        marked.Ailments.Shatter();
+        Game.MonsterAilmentChangesLocked(player, now: 2.25);
+        Assert.Equal(0, target.Ignites.ActivePhysicalConversion(2.25));
+    }
+
     // A corpse keeps spreading its ignite until that ends; the copy ends with it. A shattered corpse stops at once.
     [Fact]
     public void Corpse_spreads_its_ignite_until_it_ends()
