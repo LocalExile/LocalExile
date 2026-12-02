@@ -821,7 +821,7 @@ public static partial class Game
                 }, seconds));
     }
 
-    internal static bool TryConsumeHallowingFlameLocked(Player attacker, SpawnedMonster m,
+    internal static bool AddHallowingFlameDamageLocked(Player attacker, SpawnedMonster m,
         ref DamagePacket rolled, double now)
     {
         if (m.HallowingFlameUntil <= now || m.Invulnerable) return false;
@@ -830,10 +830,14 @@ public static partial class Game
         double flameFire = flamePhys * m.HallowingFlamePct / 100.0;
         if (flameFire <= 0) return false;
         rolled = rolled.Add(DamageType.Fire, new(flameFire, flameFire));
+        return true;
+    }
+
+    static void ConsumeHallowingFlameLocked(Player attacker, SpawnedMonster m)
+    {
         m.HallowingFlameUntil = 0;
         HallowingFlameOwners.Remove(m);
         if (m.ObjectId != 0) attacker.Area.Buffs.Clear(m.ObjectId, HallowingFlameBuffRow, 0);
-        return true;
     }
 
     // Excommunicate Support: melee hits excommunicate the enemy for its listed duration; an excommunicated monster's

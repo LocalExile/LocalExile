@@ -536,15 +536,15 @@ public class StatuesAspectsAndGloveEnchantsTests
             [Stat.HallowingFlameDurationMs] = 6000,
         }, hNow);
         var selfRoll = DamagePacket.Of(DamageType.Physical, 100, 100);
-        Assert.False(Game.TryConsumeHallowingFlameLocked(player, hallowMob, ref selfRoll, hNow + 0.1));
+        Assert.False(Game.AddHallowingFlameDamageLocked(player, hallowMob, ref selfRoll, hNow + 0.1));
         Assert.True(hallowMob.HallowingFlameUntil > hNow);
 
         using var fAlly = new TriggeredSummonTests.Fixture();
         var ally = fAlly.Player;
         var allyRoll = DamagePacket.Of(DamageType.Physical, 100, 100);
-        Assert.True(Game.TryConsumeHallowingFlameLocked(ally, hallowMob, ref allyRoll, hNow + 0.2));
+        Assert.True(Game.AddHallowingFlameDamageLocked(ally, hallowMob, ref allyRoll, hNow + 0.2));
         Assert.Equal(25, allyRoll[DamageType.Fire].Min, 6);
-        Assert.Equal(0, hallowMob.HallowingFlameUntil);
+        Assert.True(hallowMob.HallowingFlameUntil > hNow);
 
         // Wave 10 (S-053): Rage Vortex requires >=10 Rage, sacrifices 20%, and spawns a vortex storm.
         int rvEffect = skills.EffectRow("RageVortex");
