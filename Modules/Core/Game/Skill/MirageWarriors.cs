@@ -43,6 +43,9 @@ public static partial class Game
         public double DamageFactor;
         public double SpawnedAt;
         public double ExpiresAt;
+        public int ActiveLimit;
+        public double? ActivatedAt;
+        public bool Replaced;
         public MirageWarriorPhase Phase = MirageWarriorPhase.Seeking;
         public uint TargetId;
         public double MoveOrderAt = double.NegativeInfinity;
@@ -68,7 +71,6 @@ public static partial class Game
         public readonly object? Rules = rules;
         public readonly List<MirageWarrior> Warriors = [];
         public readonly List<SaviourReflectionRequest> PendingReflections = [];
-        public int Release;
     }
 
     static readonly RuleTable<Player, MirageWarriorState> MirageWarriors = new();
@@ -146,9 +148,8 @@ public static partial class Game
     }
 
     /// <summary>
-    /// Resolves General's Cry when its warcry finishes: replaces any prior Mirage Warriors, counts warcry power
-    /// from nearby enemies and corpses, selects up to the allowed number of nearby corpses, and spawns
-    /// non-blocking Mirage Warriors armed with the linked melee attack skill(s).
+    /// Resolves General's Cry when its warcry finishes: counts warcry power from nearby enemies and corpses,
+    /// selects up to the allowed number of nearby corpses, and spawns non-blocking Mirage Warriors.
     /// </summary>
     public static async Task<int> GeneralsCryReleased(Player player, ushort crySkillId, (int X, int Y) at, int radius, int epoch)
     {
@@ -157,9 +158,6 @@ public static partial class Game
         var cryGem = SupportedSkill(player, crySkillId);
         if (!IsGeneralsCry(player, cryGem.Effect)) return 0;
         var linked = GeneralsCryLinkedMeleeSkills(player, cryGem);
-        var releaseState = MirageWarriorStateOfLocked(player);
-        int release = ++releaseState.Release;
-        await DespawnMirageWarriors(player, finishAttacks: true);
         if (linked.Count == 0)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} General's Cry: no eligible linked melee attack skill");
@@ -217,6 +215,7 @@ public static partial class Game
         }
 
         var rules = CombatLifetime;
+        var releaseState = MirageWarriorStateOfLocked(player);
         var looks = Looks(player, ItemsOf(player));
         var extraStats = new (uint Key, int Value)[]
         {
@@ -227,7 +226,7 @@ public static partial class Game
         int spawned = 0;
 
         bool Current() => CurrentGameRules && ReferenceEquals(CombatLifetime, rules)
-            && Volatile.Read(ref releaseState.Release) == release
+            && MirageWarriors.TryGetValue(player, out var state) && ReferenceEquals(state, releaseState)
             && !player.Closed && !player.LeavingArea && player.ProjectileActive(epoch) && player.PlayerLife > 0;
         double spawnTime = AreaTime(player) + 0.3;
         for (int i = 0; i < spawnPoints.Count; i++)
@@ -262,10 +261,10 @@ public static partial class Game
                         DamageFactor = damageFactor,
                         SpawnedAt = now,
                         ExpiresAt = now + duration,
+                        ActiveLimit = maxWarriors,
                         Channelled = SkillsFor(player).IsChannelled(linkedGem.Effect),
                     };
-                    var state = MirageWarriorStateOfLocked(player);
-                    state.Warriors.Add(warrior);
+                    releaseState.Warriors.Add(warrior);
                 });
             if (id == 0 || warrior is null) continue;
             spawned++;
@@ -305,15 +304,15 @@ public static partial class Game
             player.MinionOrigins.TryRemove(w.Id, out _);
             player.RetiredCombatObjects.Add(w.Id);
         }
-        Interlocked.Increment(ref state.Release);
         state.Warriors.Clear();
         MirageWarriors.Remove(player);
     }
 
-    static async Task DespawnMirageWarriors(Player player, bool finishAttacks)
+    static async Task DespawnMirageWarriors(Player player)
     {
         List<uint> remove = [];
-        if (!MirageWarriors.TryGetValue(player, out var state) || state.Warriors.Count == 0) return;
+        if (!MirageWarriors.TryGetValue(player, out var state)) return;
+        MirageWarriors.Remove(player);
         for (int i = state.Warriors.Count - 1; i >= 0; i--)
         {
             var w = state.Warriors[i];
@@ -449,16 +448,18 @@ public static partial class Game
             else
             {
                 var weapon = WeaponFor(player);
-                for (int i = state.Warriors.Count - 1; i >= 0; i--)
+                bool replaced = false;
+                for (int i = 0; i < state.Warriors.Count; i++)
                 {
                     var w = state.Warriors[i];
+                    if (w.Replaced) continue;
                     if (w.Phase == MirageWarriorPhase.Done || now >= w.ExpiresAt
                         || !player.Area.Monsters.TryGetValue(w.Id, out var held) || !ReferenceEquals(held, w.Monster))
                     {
                         player.Area.Monsters.Remove(w.Id);
                         player.MinionOrigins.TryRemove(w.Id, out _);
                         toDespawn.Add(w.Id);
-                        state.Warriors.RemoveAt(i);
+                        state.Warriors.RemoveAt(i--);
                         continue;
                     }
 
@@ -468,6 +469,24 @@ public static partial class Game
                         var target = PickMirageWarriorTargetLocked(player, here, w.TargetId, now);
                         if (target is not { } picked) continue;
                         w.TargetId = picked.Id;
+                        if (w.ActivatedAt is null)
+                        {
+                            w.ActivatedAt = now;
+                            var older = state.Warriors.Where(other => other != w && !other.Replaced
+                                && other.Phase != MirageWarriorPhase.Done && other.ExpiresAt > now
+                                && other.ActivatedAt is not null)
+                                .OrderBy(other => other.ActivatedAt).ThenBy(other => other.SpawnedAt).ToList();
+                            int excess = older.Count + 1 - w.ActiveLimit;
+                            for (int j = 0; j < excess; j++)
+                            {
+                                var prior = older[j];
+                                prior.Replaced = true;
+                                replaced = true;
+                                player.Area.Monsters.Remove(prior.Id);
+                                player.MinionOrigins.TryRemove(prior.Id, out _);
+                                toDespawn.Add(prior.Id);
+                            }
+                        }
 
                         double reach = MirageWarriorReach(player, w, weapon, picked.Monster);
                         double dist = Dist(here, picked.At);
@@ -543,17 +562,19 @@ public static partial class Game
                         }
                     }
                 }
+                if (replaced) state.Warriors.RemoveAll(w => w.Replaced);
             }
         }
 
         if (retireAll)
         {
-            await DespawnMirageWarriors(player, finishAttacks: false);
+            await DespawnMirageWarriors(player);
             return;
         }
 
         foreach (var (id, packet, log) in actions)
-            await SendWorldRecord(player, id, packet, log);
+            if (!toDespawn.Contains(id))
+                await SendWorldRecord(player, id, packet, log);
 
         foreach (var (warrior, followUp) in toStrike)
             await ExecuteMirageWarriorHit(player, warrior, followUp);
