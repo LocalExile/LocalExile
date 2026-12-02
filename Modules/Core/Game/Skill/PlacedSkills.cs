@@ -640,6 +640,7 @@ public static partial class Game
                     committed = true;
                 }
                 if (!committed) return null;
+                ChargesOnSkillUse(player, gem.Effect, vaal: false, threwTrap: !admission.Mine);
                 player.RecentEvents.Record(StatConditions.PlacedTrapOrMine, now);
                 PhaseRunOnSkillUse(player, admission.Skill);
                 WitheringStepOnSkillUse(player, admission.Skill);

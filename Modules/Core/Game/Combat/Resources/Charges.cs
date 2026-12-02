@@ -183,12 +183,12 @@ public static partial class Game
 
     // A skill the player used, after its cost (CastGemSkill): the "when you use a Vaal Skill / Cast a Curse Spell /
     // Throw a Trap" gains.
-    public static void ChargesOnSkillUse(Player player, int effect, bool vaal)
+    public static void ChargesOnSkillUse(Player player, int effect, bool vaal, bool threwTrap = false)
     {
         if (effect < 0) return;
         var skills = SkillsFor(player);
         bool curse = CurseCatalog.All.ContainsKey(skills.EffectId(effect) ?? "");
-        ChargesOf(player).Enqueue(new ChargeEvent.SkillUse(vaal, curse, skills.HasType(effect, "Trapped"),
+        ChargesOf(player).Enqueue(new ChargeEvent.SkillUse(vaal, curse, threwTrap,
             Spell: skills.IsSpell(effect) && !skills.IsAttack(effect)));
     }
 

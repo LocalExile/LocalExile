@@ -458,6 +458,15 @@ public static partial class Game
         (int Fire, int Cold, int Lightning) NearbyExposures,
         int TotemDamageTaken, TotemState.Totem[] SurveillanceTotems, int FortifyDamageTaken, bool TrackPresence, int Hash);
 
+    static void AddHelmetEnemyAura(Player player, List<PassiveBuffAuras.Aura> auras,
+        int template, string name, ushort definition, int radius, int[] targets)
+    {
+        if (ItemsOf(player).Items(PlayerInventories.Helmet) is not [var helmet, ..]
+            || helmet.Item.Rarity != ItemRarity.Unique || IsInactive(player, helmet.Id)) return;
+        var stats = ItemModStats.AuraModifierValues(helmet.Item, ItemsFor(player).Mods, template);
+        if (stats.Count > 0) auras.Add(new(template, name, definition, radius, targets, stats));
+    }
+
     static EnemyDebuffScope PrepareEnemyDebuffs(Player player, double now, IReadOnlyList<PassiveBuffAuras.Aura> current,
         ushort[] currentNodes, bool hardMode, DebuffSteps steps)
     {
@@ -567,6 +576,8 @@ public static partial class Game
             && (StatOf(playerStats, Stat.GladiatorDamageVsRareUniqueEnemiesPlusPctFinalPerSecondInYourPresenceUpTo100Pct) > 0
                 || StatOf(playerStats, Stat.GladiatorDamageVsRareUniqueEnemiesPlusPctFinalPer2SecondsInYourPresenceUpTo50Pct) > 0);
         bool cursing = alive && !InTown(player);
+        if (cursing)
+            AddHelmetEnemyAura(player, auras, 296, "NearbyEnemiesIncreasedFireColdResistUnique__1_", 1459, 30, [3]);
         int totemDamageTaken = cursing ? playerStats.GetValueOrDefault(Stat.TotemsNearbyEnemiesDamageTakenPlusPct) : 0;
         int perPair = cursing ? playerStats.GetValueOrDefault(Stat.NearbyEnemiesPhysicalDamageTakenPlusPctPer2fortificationOnYou) : 0;
         int fortifyDamageTaken = perPair == 0 ? 0 : ActorScale.Saturate((long)perPair

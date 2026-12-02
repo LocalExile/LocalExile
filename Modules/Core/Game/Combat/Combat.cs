@@ -2232,7 +2232,7 @@ public static partial class Game
                     $"0x01b1 player cost {player.PlayerMana} mana, {player.PlayerLife} life (-{cost} mana, -{lifeCost} life for {gem.Name}) (t={AreaTime(player):0.000})");
             }
         }
-        if (gem.Name is not null) ChargesOnSkillUse(player, gem.Effect, vaalCast);
+        if (gem.Name is not null && placedAdmission is null) ChargesOnSkillUse(player, gem.Effect, vaalCast);
         if (vaalCast)
         {
             recoveryGeneration = vaalUse!.RecoveryGeneration;
@@ -6687,6 +6687,7 @@ public static partial class Game
             HasCurrentEnergyShield: hadShield ?? player.EnergyShield.Current > 0)
         {
             MaximumEnergyShield = player.EnergyShield.Maximum,
+            MaximumMana = player.Pools.Mana,
         };
         double chance = PlayerHitRecovery.Chance(damage, player.PlayerMaxLife, Get, hit);
         if (skillAvoidance > 0) chance *= (100 - skillAvoidance) / 100d;

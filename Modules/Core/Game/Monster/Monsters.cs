@@ -3555,6 +3555,8 @@ public static partial class Game
                     zero[(int)type] = Math.Max(zero[(int)type], now + 4);
                 }
         if (blocked) RecoverOnBlockLocked(player, stats, now, attackHit);
+        if (blocked && player.PlayerLife > 0 && !m.Dead)
+            TryFleeFromHitLocked(player, m, player.Walk.Position(now), StatOf(Stat.BlockCausesMonsterFleePct), now);
         // A blocked hit recoups the share it deals (ailmentTaken holds it).
         RecoupHitLocked(player, ailmentTaken.Select((_, r) =>
             new(FortificationDamageTakenLocked(player, (int)r.Min, now, stats), FortificationDamageTakenLocked(player, (int)r.Max, now, stats))), now, stats, suppressed);
@@ -3668,7 +3670,11 @@ public static partial class Game
                 OnlyPhysical: onlyPhysical,
                 Blocked: blocked,
                 HasCurrentEnergyShield: hadEnergyShield,
-                AlwaysStun: alwaysStun) { MaximumEnergyShield = player.EnergyShield.Maximum };
+                AlwaysStun: alwaysStun)
+            {
+                MaximumEnergyShield = player.EnergyShield.Maximum,
+                MaximumMana = player.Pools.Mana,
+            };
             recovery = CommitIncomingPlayerHitRecoveryLocked(player, stunDamage, now, id, hitContext, stats);
         }
         else if (WardBreakEffects.StunRecoverySource is var turtle && stats.GetValueOrDefault(turtle) > 0)
