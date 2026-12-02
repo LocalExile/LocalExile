@@ -99,6 +99,7 @@ public static partial class Game
             public ProjectileVector? SegmentEnd { get; init; }
             public GroundMovement? Movement { get; init; }
             public bool Desecrated { get; init; }
+            public TotemState.Totem? Totem { get; init; }
             public readonly Dictionary<SpawnedMonster, (long Start, long Through)>? Contacts = Loot.HasValue ? [] : null;
 
             public long End { get; set; } = End;
@@ -177,6 +178,7 @@ public static partial class Game
         }
 
         static bool ActiveDamageGround(DamageGround ground) => ground.Source.Active
+            && (ground.Totem is not { } totem || SpellTotemCurrent(ground.Source.Player, totem))
             && (ground.Placement is not { } placement || !placement.Cancelled && ground.Source.Player.PlayerLife > 0)
             && (ground.Siphoning is null || ground.Source.Player.PlayerLife > 0);
 
@@ -202,7 +204,7 @@ public static partial class Game
             long at = ProjectileRuntime.Time(now);
             var point = Vector(position);
             return state.Grounds.Any(ground => ground.ChillStats is not null && ground.Start <= at && at < ground.End
-                && ground.Source.Active && ReferenceEquals(ground.Source.Player, owner)
+                && ReferenceEquals(ground.Source.Player, owner) && ActiveDamageGround(ground)
                 && GroundCoversPoint(ground, point, GroundRadiusAt(ground, at)));
         }
 
@@ -321,7 +323,8 @@ public static partial class Game
             double dps, long start, Visual? visual = null, IReadOnlyDictionary<uint, int>? chillStats = null,
             GroundMovement? movement = null, bool desecrated = false, ProjectileVector? segmentEnd = null,
             long linger = 0, FlameWallBurn wallBurn = FlameWallBurn.None, PlacedSkills.Ground? placement = null,
-            SiphoningLinks? siphoning = null, KillLootSupport? loot = null, double startRadius = 0)
+            SiphoningLinks? siphoning = null, KillLootSupport? loot = null, double startRadius = 0,
+            TotemState.Totem? totem = null)
         {
             var area = Player.Area;
             var state = DamageGroundsByArea.GetOrCreateValue(area);
@@ -345,6 +348,7 @@ public static partial class Game
                 Movement = movement, Desecrated = desecrated, SegmentEnd = segmentEnd, Linger = linger, WallBurn = wallBurn,
                 Placement = placement,
                 Siphoning = siphoning,
+                Totem = totem,
             };
             RegisterDamageGround(area, state, ground, start, end);
             return ground;
@@ -529,8 +533,15 @@ public static partial class Game
                     if (ground.ChillStats is { } chill && chillLeft > 0)
                     {
                         uint owner = ground.Source.Player.Id;
+                        int ChillStat(uint key)
+                        {
+                            int value = PanelStats.Of(key, chill.GetValueOrDefault);
+                            return linked is null && key == Stat.VirtualChillEffectPlusPct
+                                ? ActorScale.Saturate((long)value + chill.GetValueOrDefault(Stat.ChilledGroundEffectPlusPct))
+                                : value;
+                        }
                         var applied = monster.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Chill, ground.ChillSource, chillLeft, at,
-                            key => PanelStats.Of(key, chill.GetValueOrDefault), key => monster.Effects[key],
+                            ChillStat, key => monster.Effects[key],
                             linked is null && chill.GetValueOrDefault(Stat.ChilledGroundBaseMagnitudeOverride) is > 0 and var magnitude
                                 ? magnitude : null,
                             coldTakenFromChill: linked is null && ChillingAreaIncreasesColdTaken(chill), owner: owner);

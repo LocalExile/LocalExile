@@ -803,7 +803,7 @@ public static partial class Game
     public static int ClusterNodeBudget(Player player) =>
         ItemsOf(player).Items(PlayerInventories.PassiveJewels)
             .Where(i => ClusterSize(i.Item) is not null
-                && (Passives.JewelNodeForSlot(i.X) is not null || ClusterSlotOpen(player, i.X)))
+                && ClusterJewelAllocated(player, i.X))
             .Sum(i => ClusterNodeBudget(i.Item));
 
     /// <summary>The jewel sockets a cluster jewel creates: its override, explicit enchantment or base size default.</summary>
@@ -856,7 +856,7 @@ public static partial class Game
     {
         var items = ItemsOf(player);
         return items.Items(PlayerInventories.PassiveJewels).Any(i => ClusterSize(i.Item) is not null
-            && (Passives.JewelNodeForSlot(i.X) is not null || ClusterSlotOpen(player, i.X)));
+            && ClusterJewelAllocated(player, i.X));
     }
 
     /// <summary>Recomputes and sends the stats after a jewel entered or left a passive tree socket. The pane's own 0xbf

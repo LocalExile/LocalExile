@@ -442,6 +442,7 @@ public static partial class Game
         if (bleedChance > 0 && physical > 0 && Player(Stat.CannotGainBleeding) == 0
             && Player(Stat.BaseCannotGainBleeding) == 0
             && Player(Stat.VirtualImmuneToBleeding) == 0 && Player(Stat.ImmuneToBleeding) == 0
+            && !(Player(Stat.CannotBeBledByBleedingEnemies) != 0 && m.Hostile && m.Bleeds.IgnitedAt(now))
             && MasteryMechanics.AllowsPlayerDamagingAilment(player, Player, now)
             && GameServer.Core.World.RandomRolls.Chance(bleedChance, 100, player.IncomingHitRandom)
             && !GameServer.Core.World.RandomRolls.Chance(Player(Stat.AvoidBleedPct) + critAvoid, 100, player.IncomingHitRandom))

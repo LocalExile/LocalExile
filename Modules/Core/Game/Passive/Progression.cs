@@ -97,13 +97,19 @@ public static partial class Game
         player.Character.PantheonMajor = save?.PantheonMajor;
         player.Character.PantheonMinor = save?.PantheonMinor;
         RestoreGod(player);
-        // The cluster jewel nodes are the client's own layout ids, so they come back only as far as the socketed
-        // jewels still have room for them; with no cluster jewel they are dropped rather than listed for nodes the
-        // client cannot resolve.
-        int clusterBudget = ClusterNodeBudget(player);
-        player.Character.ClusterPassives = clusterBudget > 0 ? [.. (save?.ClusterPassives ?? []).Take(clusterBudget)] : [];
         player.Character.Experience = save?.Experience ?? CharacterStats.ExperienceFor(level);
         TrimPassives(player, level);
+        // Restore the parent socket allocations before resolving the layouts and budget of nested jewels.
+        player.Character.ClusterPassives = [.. save?.ClusterPassives ?? []];
+        var clusterPassives = player.Character.ClusterPassives;
+        int previousCount;
+        do
+        {
+            previousCount = clusterPassives.Count;
+            clusterPassives.RemoveWhere(node => node > MaxClusterNodeId || !ClusterNodeExists(player, node));
+            foreach (ushort surplus in clusterPassives.Skip(ClusterNodeBudget(player)).ToArray())
+                clusterPassives.Remove(surplus);
+        } while (clusterPassives.Count < previousCount);
         player.Character.MasteryEffects = (save?.MasteryEffects ?? []).Where(kv => player.Character.Passives.Contains(kv.Key)
             && PassivesFor(player).FindEffect(kv.Value) is { } effect && PassivesFor(player).IsEffectFor(kv.Key, effect))
             .ToDictionary(kv => kv.Key, kv => kv.Value);
@@ -1818,9 +1824,8 @@ public static partial class Game
         var conditional = ConditionalItemPools.GetOrCreateValue(player);
         double conditionalNow = AreaTime(player);
         conditional.AppliedPoisonStacks = player.IncomingAilments.PoisonStacks(conditionalNow);
+        conditional.AppliedSigilCriticalIncrease = SigilCriticalIncrease(player, conditionalNow);
         conditional.AppliedTotemPlacementCritical = player.RecentEvents.Happened(TotemPlacementCriticalEvent, conditionalNow);
-        conditional.AppliedBastionAttackedRecently = player.RecentEvents.Happened(StatConditions.UsedAttack, conditionalNow);
-        conditional.AppliedBastionCastSpellRecently = player.RecentEvents.Happened(StatConditions.CastSpell, conditionalNow);
         // The stat sources first: they decide which worn items are inactive, which the weapon profile reads.
         var snapshot = CharacterStatSources(player, level: level);
         // Cat starts its Stealth phase in the same build that first sees its accepted root aura. Re-read sources because
@@ -2117,8 +2122,11 @@ public static partial class Game
         // Every such stat multiplies (a tether's tethered_movement_speed_+%_final, Bear Trap's
         // bear_trap_movement_speed_+%_final, Toxic Rain's vines'); no_movement_speed (Bear Trap's beartrap_debuff) stops it.
         foreach (uint finalKey in BuffRows.FinalMovementKeys)
-            if (sources.GetValueOrDefault(finalKey) is int slowFinal and not 0)
+            if (finalKey != Stat.GraspingVinesMovementSpeedPlusPctFinal && sources.GetValueOrDefault(finalKey) is int slowFinal and not 0)
                 bonus = bonus with { MovementVelocityPct = (int)Math.Round((100.0 + bonus.MovementVelocityPct) * Math.Max(0, 100 + slowFinal) / 100) - 100 };
+        int vineSlow = CombinedGraspingVinesMovementPct(player, sources.GetValueOrDefault(Stat.GraspingVinesMovementSpeedPlusPctFinal));
+        if (vineSlow != 0)
+            bonus = bonus with { MovementVelocityPct = (int)Math.Round((100.0 + bonus.MovementVelocityPct) * (100 + vineSlow) / 100) - 100 };
         int fixedMovement = EquipmentInput(Stat.MovementSpeedIsPctOfBase);
         if (fixedMovement > 0)
             bonus = bonus with { MovementVelocityPct = fixedMovement - 100 };
@@ -3106,7 +3114,7 @@ public static partial class Game
         foreach (var jewel in ItemsOf(player).Items(PlayerInventories.PassiveJewels))
         {
             if (ClusterSize(jewel.Item) is null) continue;
-            if (Passives.JewelNodeForSlot(jewel.X) is null && !ClusterSlotOpen(player, jewel.X)) continue;
+            if (!ClusterJewelAllocated(player, jewel.X)) continue;
             // An unmeasured layout still uses the existing point and jewel budget checks.
             if (ClusterJewelLayout.For(jewel.X, jewel.Item) is not { } layout
                 || layout.ByOffset.ContainsKey(node - layout.Base)) return true;

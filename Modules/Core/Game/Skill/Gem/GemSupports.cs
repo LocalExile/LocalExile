@@ -166,8 +166,9 @@ public sealed class GemSupports
         IReadOnlyList<int>? extraSkillTypes = null)
     {
         if (Of(active) is not { Support: false, CannotBeSupported: false } target) return [];
-        var types = target.Types.ToHashSet();
-        if (extraSkillTypes is { Count: > 0 }) types.UnionWith(extraSkillTypes);
+        var baseTypes = target.Types.ToHashSet();
+        if (extraSkillTypes is { Count: > 0 }) baseTypes.UnionWith(extraSkillTypes);
+        var types = new HashSet<int>(baseTypes);
         var minionTypes = target.MinionTypes.ToHashSet();
         var all = candidates.Where(c => Of(c.Effect) is { Support: true } support
                 && (sourceIsGem || !support.SupportsGemsOnly))

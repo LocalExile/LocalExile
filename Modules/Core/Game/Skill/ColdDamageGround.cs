@@ -174,7 +174,7 @@ public static partial class Game
                 chillStats: area, loot: KillLootSupport.Read(own));
         }
 
-        internal void PlaceVortexTotemGround(int effect, IReadOnlyDictionary<uint, int> own,
+        internal void PlaceVortexTotemGround(TotemState.Totem totem, int effect, IReadOnlyDictionary<uint, int> own,
             IReadOnlyDictionary<uint, int> caster, (int X, int Y) centre, double damageMore)
         {
             var area = SkillAreaStats(Player, own, effect, caster);
@@ -186,8 +186,8 @@ public static partial class Game
                 new(DamageType.Cold, ColdGroundDps(Get, Own, spell: true, mine: false, trap: false, totem: true), duration)).DamagePerSecond
                 * damageMore;
             int radius = SkillArea.Radius(Math.Max(1, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius)), Get, spell: true);
-            PlaceDamageGround(Vector(centre), radius, duration, DamageType.Cold, dps, Runtime.Now,
-                chillStats: area, loot: KillLootSupport.Read(own));
+            PlaceTotemDamageGround(Vector(centre), radius, duration, DamageType.Cold, dps, Runtime.Now,
+                totem, chillStats: area, loot: KillLootSupport.Read(own));
         }
 
         internal void ReleaseVortexProjection((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,

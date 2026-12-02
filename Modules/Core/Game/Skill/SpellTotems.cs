@@ -427,7 +427,7 @@ public static partial class Game
             var golem = GolemData.Find(effect);
             bool nova = SpellTotemNova(player, gem.Effect);
             bool nativeChannel = effect == WitherEffect || NativeProjectileTotem(player, gem.Effect);
-            if (effect == TrarthanBargain)
+            if (effect == TrarthanBargain || effect is "Vortex" or "VortexRoyale")
                 range = Math.Min(range, SkillRadius(player, SupportedSkill(player, totem.SkillId).Stats, spell: true, gem.Effect));
             else if (IsBloodTendrils(effect))
                 range = Math.Min(range, BloodTendrilReach);
@@ -859,11 +859,16 @@ public static partial class Game
                         var spell = SupportedSkill(player, totem.SkillId);
                         var caster = TotemCasterStats(CharacterPlayerStats(player));
                         double more = Math.Max(0, 1 + spell.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
-                        var centre = IsVortex(effect) ? SpellCentre(player, gem.Effect, totem.At, at) : at;
+                        var centre = effect switch
+                        {
+                            "VortexAltX" => SpellCentre(player, gem.Effect, totem.At, at),
+                            "Vortex" or "VortexRoyale" => totem.At,
+                            _ => at,
+                        };
                         int radius = SkillRadius(player, spell.Stats, spell: true, gem.Effect);
                         TotemNovaLocked(player, session, totem, centre, radius, sequence, damageMore: more);
                         if (IsVortex(effect))
-                            session.PlaceVortexTotemGround(gem.Effect, spell.Stats, caster, centre, more);
+                            session.PlaceVortexTotemGround(totem, gem.Effect, spell.Stats, caster, centre, more);
                         else
                             session.PlaceColdSnapTotemGround(gem, centre, spell, caster, more);
                     }

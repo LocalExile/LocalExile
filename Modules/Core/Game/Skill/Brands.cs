@@ -862,10 +862,11 @@ public static partial class Game
             for (int i = state.Meteors.Count - 1; i >= 0; i--)
             {
                 var meteor = state.Meteors[i];
-                if (now < meteor.ImpactAt) continue;
+                bool sourceCurrent = meteor.Totem is not { } totem || SpellTotemCurrent(player, totem);
+                if (sourceCurrent && now < meteor.ImpactAt) continue;
                 state.Meteors.RemoveAt(i);
                 if (meteor.VisualId != 0) bytes.Remove(meteor.VisualId);
-                ResolveArmageddonMeteorImpactLocked(player, state, meteor, playerStats, now, bytes);
+                if (sourceCurrent) ResolveArmageddonMeteorImpactLocked(player, state, meteor, playerStats, now, bytes);
             }
 
             // 3. Step Wintertide Brand Cold DoTs (primary attached + secondary Wintertide's End)
