@@ -191,6 +191,21 @@ public sealed class StatRound2MasteriesTriggersSupportsTests
 
     static void Combat_masteries_bleed_aggravate_ailment_caps_and_support_gems_work()
     {
+        using (var battle = new ArrowRainAndMirageTests.Battle("Ethereal Knives"))
+        {
+            battle.StatOverrides[Stat.AggravateBleedingOlderThanMsOnHit] = 4000;
+            var gem = Game.GemSkillEffects(battle.Player).Single();
+            var use = Game.CaptureGemProjectile(battle.Player, battle.Session, gem.Id, gem, (180, 100),
+                Game.CaptureSkillCriticalRoll(battle.Player, gem.Id));
+            Assert.True(battle.Enemy.Bleeds.Add(-5, 50, 15));
+            battle.Enemy.Bleeds.Advance(0, factor: 1, aggravatedExtra: 2);
+            uint life = battle.Enemy.Life;
+            battle.Session.Runtime.Release(use);
+            battle.Session.Runtime.AdvanceTo(GameServer.Core.Projectiles.ProjectileRuntime.Time(1));
+            Assert.True(battle.Enemy.Life < life);
+            Assert.Equal(50, battle.Enemy.Bleeds.Advance(1, factor: 1, aggravatedExtra: 2));
+        }
+
         using var fixture = new TriggeredSummonTests.Fixture();
         var player = fixture.Player;
         var clock = new TestClock();

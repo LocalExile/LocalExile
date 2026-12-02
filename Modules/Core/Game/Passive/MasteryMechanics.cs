@@ -259,9 +259,7 @@ public static partial class Game
             if (!target.Bleeds.Burning) return false;
             bool aggravated = false;
 
-            int olderThanMs = settings.AggravateOlderThanMs > 0
-                ? settings.AggravateOlderThanMs
-                : AggravateBleedOlderThanMs(playerStats, skillStats);
+            int olderThanMs = settings.AggravateOlderThanMs;
             if (olderThanMs > 0 && target.Bleeds.AggravateOlderThan(now, olderThanMs / 1000.0) > 0)
                 aggravated = true;
 
