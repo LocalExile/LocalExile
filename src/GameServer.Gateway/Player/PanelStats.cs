@@ -620,21 +620,34 @@ public static class PanelStats
 
     static int RecoveryValue(double rate) => (int)Math.Clamp(Math.Round(rate), int.MinValue, int.MaxValue);
 
-    public static double MapRecoveryMultiplier(Func<uint, int> get) =>
-        Math.Max(0, 1 + get(Stat.MapPlayerLifeAndEsRecoverySpeedPlusPctFinal) / 100.0);
+    public static Func<int, double, double>? MapRecoveryMultFormula;
+    public static Func<bool, int, int, double, double, double>? LifeRegenMultFormula;
+    public static Func<bool, double, uint, int, int, double, int, double, double, double>? GrossLifeRegenFormula;
+    public static Func<double, uint, int, int, double, double, double>? LifeToEsShareFormula;
+    public static Func<double, int, double, double, double>? PiousPathEsFormula;
 
-    /// <summary>Whether Life regeneration is disabled by <c>no_life_regeneration</c>, <c>cannot_recover_life</c>, or the
-    /// map's no-regeneration modifier. Vaal Pact blocks committing non-leech recovery to Life, not the stats themselves.</summary>
+    public static double ComputeMapRecoveryMultiplier(int mapPct)
+    {
+        double code = Math.Max(0, 1 + mapPct / 100.0);
+        return MapRecoveryMultFormula is { } f ? f(mapPct, code) : code;
+    }
+
+    public static double MapRecoveryMultiplier(Func<uint, int> get) =>
+        ComputeMapRecoveryMultiplier(get(Stat.MapPlayerLifeAndEsRecoverySpeedPlusPctFinal));
+
     public static bool LifeRegenerationBlocked(Func<uint, int> get) =>
         get(Stat.MapPlayersNoRegenerationIncludingEs) != 0 || get(Stat.NoLifeRegeneration) != 0
         || get(Stat.CannotRecoverLife) != 0;
 
-    /// <summary>Ordinary Life regeneration increases and recovery increases are distinct multiplicative buckets.
-    /// Shared with the expiry-aware Fortification recovery writer so its added source follows the same rules.</summary>
+    public static double ComputeLifeRegenerationMultiplier(bool blocked, int regenInc, int recoveryInc, double mapMult)
+    {
+        double code = blocked ? 0 : Math.Max(0, 1 + regenInc / 100.0) * Math.Max(0, 1 + recoveryInc / 100.0) * mapMult;
+        return LifeRegenMultFormula is { } f ? f(blocked, regenInc, recoveryInc, mapMult, code) : code;
+    }
+
     public static double LifeRegenerationMultiplier(Func<uint, int> get) =>
-        LifeRegenerationBlocked(get) ? 0 :
-        Math.Max(0, 1 + get(Stat.LifeRegenerationRatePlusPct) / 100.0)
-        * Math.Max(0, 1 + get(Stat.LifeRecoveryRatePlusPct) / 100.0) * MapRecoveryMultiplier(get);
+        ComputeLifeRegenerationMultiplier(LifeRegenerationBlocked(get), get(Stat.LifeRegenerationRatePlusPct),
+            get(Stat.LifeRecoveryRatePlusPct), MapRecoveryMultiplier(get));
 
     /// <summary>Flat plus percentage Life regeneration, scaled by regeneration and recovery increases.
     /// PoB 3.29.x CalcDefence's regeneration calculation; conditional/conversion operators remain separate.
@@ -665,18 +678,39 @@ public static class PanelStats
         LifeRegeneration(get, maxLife, 0, 1);
 
     /// <summary>Gross life regeneration per minute before <c>life_recovery_from_regeneration_is_not_applied</c> (used by Kaom's Spirit).</summary>
+    public static double ComputeGrossLifeRegenerationPerMinute(bool blocked, double flatLife, uint maxLife, int pctLife,
+        int regenInc, double factor, int recoveryInc, double mapMult)
+    {
+        double code = blocked ? 0 : (flatLife + maxLife * pctLife / 100.0)
+            * Math.Max(0, 1 + regenInc / 100.0) * factor * Math.Max(0, 1 + recoveryInc / 100.0) * mapMult;
+        return GrossLifeRegenFormula is { } f
+            ? f(blocked, flatLife, maxLife, pctLife, regenInc, factor, recoveryInc, mapMult, code) : code;
+    }
+
+    public static double ComputeLifeToEsShareRegen(double flatLife, uint maxEnergyShield, int pctLife, int sharePct, double esMult)
+    {
+        double code = sharePct <= 0 ? 0
+            : (flatLife * (Math.Min(sharePct, 100) / 100.0)
+                + maxEnergyShield * (pctLife * (Math.Min(sharePct, 100) / 100.0)) / 100.0) * esMult;
+        return LifeToEsShareFormula is { } f ? f(flatLife, maxEnergyShield, pctLife, sharePct, esMult, code) : code;
+    }
+
+    public static double ComputePiousPathEsRegen(double lifeBeforeRecovery, int esRecoveryInc, double mapMult)
+    {
+        double code = lifeBeforeRecovery * Math.Max(0, 1 + esRecoveryInc / 100.0) * mapMult;
+        return PiousPathEsFormula is { } f ? f(lifeBeforeRecovery, esRecoveryInc, mapMult, code) : code;
+    }
+
     public static double GrossLifeRegenerationPerMinute(Func<uint, int> get, uint maxLife, double lifeRegenerationFactor = 1)
     {
-        if (LifeRegenerationBlocked(get)) return 0;
+        bool blocked = LifeRegenerationBlocked(get);
+        if (blocked) return 0;
         double flatLife = get(Stat.BaseLifeRegenerationRatePerMinute)
             + (double)get(Stat.LifeRegenerationPerMinutePer1PctUncappedFireDamageResistance)
                 * Math.Max(0, get(Stat.UncappedFireDamageResistancePct));
-        int pctLife = get(Stat.LifeRegenerationRatePerMinutePct);
-        return (flatLife + maxLife * pctLife / 100.0)
-            * Math.Max(0, 1 + get(Stat.LifeRegenerationRatePlusPct) / 100.0)
-            * lifeRegenerationFactor
-            * Math.Max(0, 1 + get(Stat.LifeRecoveryRatePlusPct) / 100.0)
-            * MapRecoveryMultiplier(get);
+        return ComputeGrossLifeRegenerationPerMinute(false, flatLife, maxLife, get(Stat.LifeRegenerationRatePerMinutePct),
+            get(Stat.LifeRegenerationRatePlusPct), lifeRegenerationFactor, get(Stat.LifeRecoveryRatePlusPct),
+            MapRecoveryMultiplier(get));
     }
 
     public static (double Life, double EnergyShield) LifeRegeneration(Func<uint, int> get, uint maxLife,
@@ -706,12 +740,9 @@ public static class PanelStats
         {
             int sharePct = get(Stat.XPctLifeRegenerationAppliesToEnergyShield);
             if (sharePct > 0)
-            {
-                double share = Math.Min(sharePct, 100) / 100.0;
-                es += (flatLife * share + maxEnergyShield * (pctLife * share) / 100.0) * EnergyShield.RegenerationMultiplier(get);
-            }
+                es += ComputeLifeToEsShareRegen(flatLife, maxEnergyShield, pctLife, sharePct, EnergyShield.RegenerationMultiplier(get));
             if (PiousPathActive(get))
-                es += lifeBeforeRecovery * Math.Max(0, 1 + get(Stat.EnergyShieldRecoveryRatePlusPct) / 100.0) * MapRecoveryMultiplier(get);
+                es += ComputePiousPathEsRegen(lifeBeforeRecovery, get(Stat.EnergyShieldRecoveryRatePlusPct), MapRecoveryMultiplier(get));
         }
         return (life, es);
     }

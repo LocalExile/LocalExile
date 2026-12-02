@@ -133,6 +133,7 @@ public static class DamageStats
         + (melee ? get(Stat.MeleeDamagePlusPct) : 0)
         + (type == DamageType.Physical ? (double)get(Stat.PhysicalAttackDamagePlusPct)
             + (melee ? get(Stat.MeleePhysicalDamagePlusPct) : 0) : 0)
+        + (type == DamageType.Chaos ? get(Stat.ChaosDamageWithAttackSkillsPlusPct) : 0)
         + (area ? get(Stat.AreaDamagePlusPct) : 0) + (projectile ? get(Stat.ProjectileDamagePlusPct) : 0)
         + SpellAttackIncrease(get, wieldingWand, retaliation, includeIronWill: false)
         + AttackStrengthBonus(get, melee, projectile, type == DamageType.Physical, wieldingWand, retaliation);
@@ -166,16 +167,31 @@ public static class DamageStats
     public static double ManaAddedPhysical(Func<uint, int> get) =>
         ComputePoolAddedDamage(get(Stat.MaximumMana), get(Stat.AddedPhysicalDamageToAttacksEqualToPctMaximumMana));
 
+    public static Func<int, int, double, double>? LifeAddedFireFormula;
+    public static Func<int, int, double, double>? WardAddedChaosFormula;
+
+    public static double ComputeLifeAddedFire(int maxLife, int percent)
+    {
+        double code = maxLife > 0 ? maxLife * (percent / 100.0) : 0;
+        return LifeAddedFireFormula is { } f ? f(maxLife, percent, code) : code;
+    }
+
+    public static double ComputeWardAddedChaos(int ward, int percent)
+    {
+        double code = percent > 0 && ward > 0 ? ((long)ward * percent + 50) / 100 : 0;
+        return WardAddedChaosFormula is { } f ? f(ward, percent, code) : code;
+    }
+
     // Burning Arrow of Vigour (GEPL AdditionalStats, 21–32): attack fire added from maximum life, as the mana grants above.
     public static double LifeAddedFire(Func<uint, int> get) =>
-        get(Stat.MaximumLife) is > 0 and var life
-            ? life * (get(Stat.AddedFireDamageToAttacksEqualToPctMaximumLife) / 100.0) : 0;
+        get(Stat.AddedFireDamageToAttacksEqualToPctMaximumLife) is > 0 and var pct
+            ? ComputeLifeAddedFire(get(Stat.MaximumLife), pct) : 0;
 
     /// <summary>Nightgrip's global added chaos damage equal to % of maximum Ward, shared by attacks and spells.
     /// Native 3.29.3c FUN_14260d8d0 / FUN_14260eb30 rounds half away from zero to an integer before effectiveness.</summary>
     public static double WardAddedChaos(Func<uint, int> get) =>
-        get(Stat.GlobalAddedChaosDamagePctOfWard) is > 0 and var pct && get(Stat.Ward) is > 0 and var ward
-            ? ((long)ward * pct + 50) / 100 : 0;
+        get(Stat.GlobalAddedChaosDamagePctOfWard) is > 0 and var pct
+            ? ComputeWardAddedChaos(get(Stat.Ward), pct) : 0;
 
     /// <summary>Global "Adds X to Y Damage to Attacks per N Attribute": the minimum and maximum stats, the final
     /// attribute and the size of one group. The groups are read from the client's stat descriptions, not from the stat

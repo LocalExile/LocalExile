@@ -148,10 +148,19 @@ public static class IncomingResourceDefences
         return whole;
     }
 
+    public static Func<double, int, int, double, double>? DotBypassCarryFormula;
+    public static Func<uint, uint, uint, int, int, int, uint, uint>? MaximumEsFormula;
+
+    public static double ComputeDotBypassCarry(double carry, int damage, int bypassPercent)
+    {
+        double code = carry + Math.Max(0, damage) * Math.Clamp(bypassPercent, 0, 100) / 100.0;
+        return DotBypassCarryFormula is { } f ? f(carry, damage, bypassPercent, code) : code;
+    }
+
     public static int DamageOverTime(EnergyShield shield, int damage, int bypassPercent, double now,
         ref double carry)
     {
-        carry += Math.Max(0, damage) * Math.Clamp(bypassPercent, 0, 100) / 100.0;
+        carry = ComputeDotBypassCarry(carry, damage, bypassPercent);
         int bypass = (int)Math.Floor(carry + 1e-9);
         carry = Math.Max(0, carry - bypass);
         return bypass + shield.Damage(Math.Max(0, damage) - bypass, false, now);
@@ -160,7 +169,8 @@ public static class IncomingResourceDefences
     public static uint Maximum(uint ordinary, uint life, uint mana, int increased, int lifePercent, int manaPercent)
     {
         decimal extra = ((decimal)life * lifePercent + (decimal)mana * manaPercent) / 100;
-        return (uint)Math.Clamp(ordinary + decimal.Truncate(extra * Math.Max(0m, 100m + increased) / 100),
+        uint code = (uint)Math.Clamp(ordinary + decimal.Truncate(extra * Math.Max(0m, 100m + increased) / 100),
             0, int.MaxValue);
+        return MaximumEsFormula is { } f ? f(ordinary, life, mana, increased, lifePercent, manaPercent, code) : code;
     }
 }

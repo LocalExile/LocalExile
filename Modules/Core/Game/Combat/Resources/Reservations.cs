@@ -76,7 +76,8 @@ public static partial class Game
                     - 2 * Get(Stat.SpellslingerManaReservationEfficiencyMinus2PctPer1);
             if (curse) efficiency += Get(Stat.CurseAuraSkillsManaReservationEfficiencyPlusPct)
                 - 2 * Get(Stat.CurseAuraSkillsManaReservationEfficiencyMinus2PctPer1);
-            int mineEfficiency = Get(Stat.ManaReservationEfficiencyPlusPctForSkillsThatThrowMines);
+            int mineEfficiency = Get(Stat.ManaReservationEfficiencyPlusPctForSkillsThatThrowMines)
+                - Get(Stat.ManaReservationPlusPctWithSkillsThatThrowMines);
             if (mineEfficiency != 0 && PlacedKind(gem).Mine)
                 efficiency = ActorScale.Saturate((long)efficiency + mineEfficiency);
         }

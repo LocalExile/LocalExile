@@ -776,6 +776,18 @@ public static partial class Game
     /// <summary>One regeneration step over the living, damaged monsters (in the area's frame): the ones whose life
     /// changed, with their new life. The part of the step within 4 s of the player's last hit on a monster regenerates at
     /// (1 + <paramref name="onHitPct"/> / 100) of its rate, at least 0.</summary>
+    public static List<(uint Id, uint Life)> RegenerateMonstersLocked(GameArea area, IReadOnlyList<(uint Id, SpawnedMonster Monster)> monsters,
+        double seconds, double now = 0, int onHitPct = 0)
+    {
+        var changed = new List<(uint, uint)>();
+        for (int i = 0; i < monsters.Count; i++)
+        {
+            var (id, m) = monsters[i];
+            RegenerateOneMonsterLocked(id, m, seconds, now, onHitPct, changed, area);
+        }
+        return changed;
+    }
+
     public static List<(uint Id, uint Life)> RegenerateMonstersLocked(IReadOnlyList<(uint Id, SpawnedMonster Monster)> monsters,
         double seconds, double now = 0, int onHitPct = 0)
     {
@@ -783,7 +795,7 @@ public static partial class Game
         for (int i = 0; i < monsters.Count; i++)
         {
             var (id, m) = monsters[i];
-            RegenerateOneMonsterLocked(id, m, seconds, now, onHitPct, changed);
+            RegenerateOneMonsterLocked(id, m, seconds, now, onHitPct, changed, area: null);
         }
         return changed;
     }
@@ -793,7 +805,7 @@ public static partial class Game
     {
         var changed = new List<(uint, uint)>();
         foreach (var (id, m) in monsters)
-            RegenerateOneMonsterLocked(id, m, seconds, now, onHitPct, changed);
+            RegenerateOneMonsterLocked(id, m, seconds, now, onHitPct, changed, area: null);
         return changed;
     }
 
@@ -804,10 +816,11 @@ public static partial class Game
     {
         if (damage <= 0 || Enervated(monster, now) || monster.Dead || monster.Life == 0 || monster.Life >= monster.MaxLife) return;
         var effects = monster.Effects;
-        double amount = damage * (Math.Max(0, effects[Stat.LifeLeechFromAnyDamagePermyriad]) / 10_000d)
-            + Math.Max(0, physicalAttackDamage) * Math.Max(0, effects[Stat.LifeLeechFromPhysicalAttackDamagePermyriad]) / 10_000d
-            + Math.Max(0, physical) * Math.Max(0, effects[Stat.BaseLifeLeechFromPhysicalDamagePermyriad]) / 10_000d
-            + Math.Max(0, elemental) * Math.Max(0, effects[Stat.BaseLifeLeechFromElementalDamagePermyriad]) / 10_000d;
+        double amount = MonsterModEffects.ComputeMonsterLeechAmount(
+            damage, effects[Stat.LifeLeechFromAnyDamagePermyriad],
+            physicalAttackDamage, effects[Stat.LifeLeechFromPhysicalAttackDamagePermyriad],
+            physical, effects[Stat.BaseLifeLeechFromPhysicalDamagePermyriad],
+            elemental, effects[Stat.BaseLifeLeechFromElementalDamagePermyriad]);
         if (amount > 0) GrantMonsterLifeLeech(monster, now, amount);
     }
 
@@ -824,7 +837,7 @@ public static partial class Game
         leech.Grant(now, amount, monster.MaxLife, monster.MaxLife * LeechLimits.BaseInstancePercent / 100d);
     }
 
-    static void RegenerateOneMonsterLocked(uint id, SpawnedMonster m, double seconds, double now, int onHitPct, List<(uint Id, uint Life)> changed)
+    static void RegenerateOneMonsterLocked(uint id, SpawnedMonster m, double seconds, double now, int onHitPct, List<(uint Id, uint Life)> changed, GameArea? area = null)
     {
         double spreadRecovery = SpreadPoisonRecovery(m, now);
         if (Enervated(m, now)) spreadRecovery = 0;
@@ -863,6 +876,8 @@ public static partial class Game
             if (MonsterOnLowLife(m))
                 perSecond += m.MaxLife * (double)effects[Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife] / 6000d;
         }
+        if (perSecond > 0 && area is not null)
+            perSecond *= NearbyPlayerEnemyRegenFactorLocked(area, m, now);
         double recovery = 0, periodicRecovery = 0;
         if (seconds > 0 && (perSecond > 0 || periodic > 0))
         {

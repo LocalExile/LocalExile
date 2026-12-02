@@ -125,8 +125,8 @@ public static class AilmentPanelStats
                 var (min, max) = Range(paths, ailment, sources, ailmentType, context, get, critical, increased);
                 string kind = critical ? "critical" : "non_critical";
                 string name = $"{ailment}_damage_to_{(chaosOnly ? "always_" : "")}deal_per_minute_from_{kind}_{context.Hand}_damage";
-                rows.Add((Stat.Of($"minimum_{name}"), PerMinute(min * percent / 100.0 * more)));
-                rows.Add((Stat.Of($"maximum_{name}"), PerMinute(max * percent / 100.0 * more)));
+                rows.Add((Stat.Of($"minimum_{name}"), PerMinute(ComputeBaseDps(min, percent, more))));
+                rows.Add((Stat.Of($"maximum_{name}"), PerMinute(ComputeBaseDps(max, percent, more))));
             }
         }
         bool tinctureWeapon = context.Attack && !context.Spell && get(Stat.TinctureApplied) != 0;
@@ -161,8 +161,47 @@ public static class AilmentPanelStats
         return rows;
     }
 
-    static int PerMinute(double perSecond) =>
-        double.IsNaN(perSecond) || perSecond <= 0 ? 0 : (int)Math.Min(int.MaxValue, Math.Round(perSecond * 60));
+    static readonly string[] PerMinuteInputs = ["per_second"],
+        DotMultInputs = ["perfect_agony", "crit_multi_plus", "dot_multi_sum"],
+        BaseDpsInputs = ["raw_damage", "share_percent", "more_factor"];
+    static (int Version, Formula? PerMin, Formula? DotMult, Formula? BaseDps) _ailmentFormulas = (-1, null, null, null);
+
+    static (int Version, Formula? PerMin, Formula? DotMult, Formula? BaseDps) AilmentFormulas()
+    {
+        var cached = _ailmentFormulas;
+        int v = Quantities.Version;
+        if (cached.Version == v) return cached;
+        cached = (v,
+            Quantities.For("ailment_panel_per_minute", PerMinuteInputs, inDoubles: true),
+            Quantities.For("ailment_panel_dot_multiplier", DotMultInputs, inDoubles: true),
+            Quantities.For("ailment_panel_base_dps", BaseDpsInputs, inDoubles: true));
+        _ailmentFormulas = cached;
+        return cached;
+    }
+
+    public static double ComputeBaseDps(double rawDamage, int sharePercent, double moreFactor)
+    {
+        double code = rawDamage * sharePercent / 100.0 * moreFactor;
+        return AilmentFormulas().BaseDps is { } f
+            ? Quantities.RunDouble(f, code, [rawDamage, sharePercent, moreFactor]) : code;
+    }
+
+    public static double ComputeDotMultiplier(bool perfectAgony, int critMultiPlus, double dotMultiSum)
+    {
+        double code = perfectAgony
+            ? Math.Max(0, (150 + critMultiPlus) / 100.0)
+            : Math.Max(0, 1 + dotMultiSum / 100.0);
+        return AilmentFormulas().DotMult is { } f
+            ? Quantities.RunDouble(f, code, [perfectAgony ? 1 : 0, critMultiPlus, dotMultiSum]) : code;
+    }
+
+    public static int PerMinute(double perSecond)
+    {
+        if (double.IsNaN(perSecond) || perSecond <= 0) return 0;
+        int code = (int)Math.Min(int.MaxValue, Math.Round(perSecond * 60));
+        return AilmentFormulas().PerMin is { } f
+            ? (int)Math.Clamp(Quantities.RunDouble(f, code, [perSecond]), 0, int.MaxValue) : code;
+    }
 
     static (double Min, double Max) Range(List<DamageConversionPath> paths, string ailment, DamageType[] sources,
         DamageType ailmentType, Context context, Func<uint, int> get, bool critical, long additionalIncreased)
@@ -231,24 +270,24 @@ public static class AilmentPanelStats
             "poison" => local.GetValueOrDefault(Stat.LocalPoisonDotMultiplierPlus),
             _ => 0,
         } : 0;
-        int attackDotMultiplier = attack ? ailmentType switch
+        int attackDotMultiplier = attack ? get(Stat.DamageOverTimeMultiplierPlusWithAttacks) + ailmentType switch
         {
             DamageType.Physical => get(Stat.PhysicalDamageOverTimeMultiplierPlusWithAttacks),
             DamageType.Fire => get(Stat.FireDamageOverTimeMultiplierPlusWithAttacks),
             DamageType.Chaos => get(Stat.ChaosDamageOverTimeMultiplierPlusWithAttacks),
             _ => 0,
         } : 0;
-        double dotMultiplier = perfectAgony
-            ? Math.Max(0, (150 + get(Stat.BaseCriticalStrikeMultiplierPlus)
-                + (tinctureWeapon ? get(Stat.CriticalStrikeMultiplierPlusWithTincturedWeapons) : 0)) / 100.0)
-            : Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.Of(Slug(ailmentType) + "_dot_multiplier_+"))
-                + get(Stat.AilmentDotMultiplierPlus) + get(Stat.Of(ailment + "_dot_multiplier_+")) + localDotMultiplier
-                + (ailment == "bleeding" ? context.BleedDotMultiplierPlus : 0)
-                + attackDotMultiplier
-                + (context.Spell && ailment == "poison" ? get(Stat.PoisonDotMultiplierPlusWithSpells) : 0)
-                + (bowAttack ? get(Stat.DotMultiplierPlusWithBowSkills) : 0)
-                + (tinctureWeapon ? get(Stat.DamageOverTimeMultiplierPlusWithTincturedWeapons) : 0)
-                + (critical && !neverFromCrit ? get(Stat.CriticalAilmentDotMultiplierPlus) + get(Stat.Of("critical_" + ailment + "_dot_multiplier_+")) : 0)) / 100);
+        int critMultiPlus = get(Stat.BaseCriticalStrikeMultiplierPlus)
+            + (tinctureWeapon ? get(Stat.CriticalStrikeMultiplierPlusWithTincturedWeapons) : 0);
+        double dotMultiSum = (double)get(Stat.DotMultiplierPlus) + get(Stat.Of(Slug(ailmentType) + "_dot_multiplier_+"))
+            + get(Stat.AilmentDotMultiplierPlus) + get(Stat.Of(ailment + "_dot_multiplier_+")) + localDotMultiplier
+            + (ailment == "bleeding" ? context.BleedDotMultiplierPlus : 0)
+            + attackDotMultiplier
+            + (context.Spell && ailment == "poison" ? get(Stat.PoisonDotMultiplierPlusWithSpells) : 0)
+            + (bowAttack ? get(Stat.DotMultiplierPlusWithBowSkills) : 0)
+            + (tinctureWeapon ? get(Stat.DamageOverTimeMultiplierPlusWithTincturedWeapons) : 0)
+            + (critical && !neverFromCrit ? get(Stat.CriticalAilmentDotMultiplierPlus) + get(Stat.Of("critical_" + ailment + "_dot_multiplier_+")) : 0);
+        double dotMultiplier = ComputeDotMultiplier(perfectAgony, critMultiPlus, dotMultiSum);
         int localIgniteMore = attack && ailment == "ignite"
             ? context.WeaponStats?.GetValueOrDefault(Stat.LocalIgniteDamagePlusPctFinalWithThisWeapon) ?? 0 : 0;
         double multiplier = dotMultiplier * Math.Max(0, 1 + localIgniteMore / 100d) * DamageStats.EssenceLowLifeMore(get)

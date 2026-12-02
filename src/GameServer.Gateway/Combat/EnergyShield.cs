@@ -60,12 +60,23 @@ public sealed class EnergyShield
         RechargeStarted?.Invoke(now);
     }
 
+    public static Func<uint, int, bool, uint, uint>? AbsorbedFormula;
+    public static Func<int, int, uint, uint>? MaxFormula;
+    public static Func<bool, int, int, double, double, double>? RegenMultiplierFormula;
+    public static Func<double, double, bool, double, double>? PredictionFormula;
+    public static Func<double, double, double, double, double, double, double>? AdvanceChangeFormula;
+
+    public static uint ComputeAbsorbed(uint current, int amount, bool bypass)
+    {
+        uint code = bypass || amount <= 0 ? 0 : Math.Min(current, (uint)amount);
+        return AbsorbedFormula is { } f ? f(current, amount, bypass, code) : code;
+    }
+
     public int Damage(int amount, bool bypass, double now)
     {
         if (amount <= 0) return 0;
         Interrupt(now);
-        if (bypass) return amount;
-        uint absorbed = Math.Min(Current, (uint)amount);
+        uint absorbed = ComputeAbsorbed(Current, amount, bypass);
         Current -= absorbed;
         return amount - (int)absorbed;
     }
@@ -132,8 +143,11 @@ public sealed class EnergyShield
     /// <summary>"Energy Shield Recharge is not delayed by Damage" (Vaal Discipline): while it holds, damage taken does not
     /// hold back recharge, and a delay already running is dropped.</summary>
     public static bool NotDelayed(Func<uint, int> get) => get(Stat.EnergyShieldRechargeNotDelayedByDamage) != 0;
-    public static uint Max(int flat, int increased) =>
-        (uint)Math.Clamp(((long)Math.Max(0, flat) * Math.Max(0L, 100L + increased) + 50) / 100, 0, int.MaxValue);
+    public static uint Max(int flat, int increased)
+    {
+        uint code = (uint)Math.Clamp(((long)Math.Max(0, flat) * Math.Max(0L, 100L + increased) + 50) / 100, 0, int.MaxValue);
+        return MaxFormula is { } f ? f(flat, increased, code) : code;
+    }
     public static Func<int, double, double>? DelayFormula;
     public static Func<uint, int, double, bool, bool, double, double>? BaseRechargeFormula;
     public static Func<double, int, double, bool, double, double>? RechargeFormula;
@@ -179,10 +193,15 @@ public sealed class EnergyShield
         || get(Stat.NoEnergyShieldRecovery) != 0;
 
     /// <summary>Combined multiplier for Energy Shield regeneration (and Zealot's Oath converted life regeneration).</summary>
+    public static double ComputeRegenerationMultiplier(bool blocked, int regenInc, int recoveryInc, double mapMult)
+    {
+        double code = blocked ? 0 : Math.Max(0, 1 + regenInc / 100.0) * Math.Max(0, 1 + recoveryInc / 100.0) * mapMult;
+        return RegenMultiplierFormula is { } f ? f(blocked, regenInc, recoveryInc, mapMult, code) : code;
+    }
+
     public static double RegenerationMultiplier(Func<uint, int> get) =>
-        RegenerationBlocked(get) ? 0 :
-        Math.Max(0, 1 + get(Stat.EnergyShieldRegenerationRatePlusPct) / 100.0)
-        * Math.Max(0, 1 + get(Stat.EnergyShieldRecoveryRatePlusPct) / 100.0) * PanelStats.MapRecoveryMultiplier(get);
+        ComputeRegenerationMultiplier(RegenerationBlocked(get), get(Stat.EnergyShieldRegenerationRatePlusPct),
+            get(Stat.EnergyShieldRecoveryRatePlusPct), PanelStats.MapRecoveryMultiplier(get));
 
     public static double RegenPerMinute(uint max, Func<uint, int> get)
     {
@@ -198,8 +217,20 @@ public sealed class EnergyShield
     public static bool ConversionAllowed(Func<uint, int> get) => !RegenerationBlocked(get);
     // The ordinary 0x1b3 virtual recharge-active stat does not start the client's recharge predictor. Feed its
     // verified native recovery input during the recharge phase instead; keep the recharge-rate stat for the panel.
+    public static double ComputePredictionPerMinute(double regen, double recharge, bool recharging)
+    {
+        double code = regen + (recharging ? recharge : 0);
+        return PredictionFormula is { } f ? f(regen, recharge, recharging, code) : code;
+    }
+
+    public static double ComputeAdvanceChange(double carry, double regen, double elapsed, double recharge, double rechargeSeconds)
+    {
+        double code = carry + regen * elapsed / 60 + recharge * rechargeSeconds / 60;
+        return AdvanceChangeFormula is { } f ? f(carry, regen, elapsed, recharge, rechargeSeconds, code) : code;
+    }
+
     public static double PredictionPerMinute(uint max, Func<uint, int> get, bool recharging) =>
-        RegenPerMinute(max,get) + (recharging ? RechargePerMinute(max,get) : 0);
+        ComputePredictionPerMinute(RegenPerMinute(max, get), RechargePerMinute(max, get), recharging);
     public void Advance(double from, double to, Func<uint, int> get, bool alive)
     {
         if (!alive) { Empty(); return; }
@@ -219,7 +250,7 @@ public sealed class EnergyShield
         }
         else StopRecharge();
         double rechargeSeconds = Math.Max(0, to - Math.Max(from, start));
-        double change = fraction + RegenPerMinute(Maximum, get) * (to - from) / 60 + recharge * rechargeSeconds / 60;
+        double change = ComputeAdvanceChange(fraction, RegenPerMinute(Maximum, get), to - from, recharge, rechargeSeconds);
         uint whole = (uint)Math.Min(uint.MaxValue, Math.Floor(change));
         Current = (uint)Math.Min(ceiling, (long)Current + whole);
         fraction = Current >= ceiling ? 0 : change - whole;

@@ -768,6 +768,7 @@ public static partial class Game
         {
             long scopedCost = ((scope & SkillCostScope.Spectre) != 0 ? (long)read(Stat.RaiseSpectreManaCostPlusPct) : 0)
                 + ((scope & SkillCostScope.Minion) != 0 ? read(Stat.MinionSkillManaCostPlusPct) : 0)
+                + ((scope & SkillCostScope.Attack) != 0 ? read(Stat.AttackManaCostPlusPct) : 0)
                 + (own.GetValueOrDefault(Stat.IsTotem) != 0 && own.GetValueOrDefault(OwnAuraRestriction.Aura) != 0
                     ? read(Stat.ManaCostPlusPctOnTotemifiedAuraSkills) : 0);
             int ManaInput(uint name) => name == Stat.ManaCostPlusPct

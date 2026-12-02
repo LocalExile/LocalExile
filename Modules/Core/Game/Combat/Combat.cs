@@ -7224,7 +7224,7 @@ public static partial class Game
         }
         if (MonsterGrantsKillFlaskCharges(m))
             await GainKillCharges(player, m.Rarity, $"{m.Rarity} {m.Label} 0x{id:x} killed",
-                flaskChargesPct, MarkedKillFlaskGain(player, m));
+                flaskChargesPct, ActorScale.Saturate((long)MarkedKillFlaskGain(player, m) + AilmentKillFlaskGain(player, m)));
         await DropLoot(player, m, at, firstBossKill);
     }
 

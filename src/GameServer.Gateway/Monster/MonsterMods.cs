@@ -501,10 +501,31 @@ public sealed class MonsterModEffects
     /// <summary>"Takes no extra damage from critical strikes": a critical hit on it deals its normal damage.</summary>
     public bool NoExtraCriticalDamage => this[Stat.SelfTakeNoExtraDamageFromCriticalStrikes] > 0;
 
+    public static Func<int, uint, uint, int, int>? ExecutionerPctFormula;
+    public static Func<long, int, long, int, double, int, double, int, double, double>? MonsterLeechAmountFormula;
+
+    public static int ComputeExecutionerPct(int per10Pct, uint life, uint maxLife)
+    {
+        int code = maxLife == 0 ? 0
+            : per10Pct * (int)((maxLife - Math.Min(life, maxLife)) * 10 / maxLife);
+        return ExecutionerPctFormula is { } f ? f(per10Pct, life, maxLife, code) : code;
+    }
+
+    public static double ComputeMonsterLeechAmount(long damage, int anyPermyriad, long physicalAttackDamage,
+        int physAtkPermyriad, double physical, int physPermyriad, double elemental, int elePermyriad)
+    {
+        double code = damage * (Math.Max(0, anyPermyriad) / 10_000d)
+            + Math.Max(0L, physicalAttackDamage) * Math.Max(0, physAtkPermyriad) / 10_000d
+            + Math.Max(0d, physical) * Math.Max(0, physPermyriad) / 10_000d
+            + Math.Max(0d, elemental) * Math.Max(0, elePermyriad) / 10_000d;
+        return MonsterLeechAmountFormula is { } f
+            ? f(damage, anyPermyriad, physicalAttackDamage, physAtkPermyriad, physical, physPermyriad, elemental, elePermyriad, code) : code;
+    }
+
     /// <summary>The increased damage a hit gets for the target's missing life: hit_damage_+%_per_10%_missing_enemy_life
     /// per whole 10% of the target's life it misses.</summary>
-    public int ExecutionerPct(uint life, uint maxLife) => maxLife == 0 ? 0
-        : this[Stat.HitDamagePlusPctPer10PctMissingEnemyLife] * (int)((maxLife - Math.Min(life, maxLife)) * 10 / maxLife);
+    public int ExecutionerPct(uint life, uint maxLife) =>
+        ComputeExecutionerPct(this[Stat.HitDamagePlusPctPer10PctMissingEnemyLife], life, maxLife);
 
     /// <summary>base_actor_scale_+%: the model's size, sent as actor_scale_+%.</summary>
     public int ActorScalePct => this[Stat.BaseActorScalePlusPct];

@@ -280,7 +280,7 @@ public static partial class Game
                     return !skills.IsAura(a.Effect);
                 }).ToList();
             }
-            int heraldEffectPct = LoneMessengerHeraldEffectPct(stats, GetIn(stats, Stat.HeraldEffectOnSelfPlusPct));
+            int heraldEffectPct = GetIn(stats, Stat.HeraldEffectOnSelfPlusPct);
             int damagePerHerald = GetIn(stats, Stat.DamagePlusPctForEachHeraldAffectingYou);
             int auraPerHerald = GetIn(stats, Stat.AuraEffectOnSelfFromSkillsPlusPctPerHeraldEffectingYou);
             int heraldElementalDamage = GetIn(stats, Stat.ElementalDamagePlusPctWhileAffectedByAHerald);
