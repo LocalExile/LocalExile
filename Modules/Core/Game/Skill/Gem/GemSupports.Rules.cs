@@ -237,6 +237,8 @@ public static partial class Game
         if (gemSkills.IsMovement(selected.Effect)
             && local.GetValueOrDefault(Stat.LocalDisplaySocketedMovementSkillsHaveNoManaCost) != 0)
             own[Stat.NoManaCost] = 1;
+        if (local.GetValueOrDefault(Stat.LocalDisplaySpendEnergyShieldForCostsBeforeManaForSocketedSkills) != 0)
+            own[Stat.SpendEnergyShieldForCostsBeforeMana] = 1;
         ApplySocketedGolemEquipment(player, selected.Effect, host, local, own);
         AddIntensityBaseStats(player, selected.Effect, own);
         if (CrueltySupportedStat is var crueltyFlag && own.GetValueOrDefault(crueltyFlag) != 0

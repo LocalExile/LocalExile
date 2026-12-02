@@ -624,7 +624,7 @@ public static partial class Game
                     }
                     if (!player.Placed.All.ContainsKey(id)) continue;
                     // Register the zone during flight so the movement phase finds targets before the mine arms.
-                    if (admission.Mine) KeepEnemyMineAura(player, placement, pyroclast: false);
+                    if (admission.Mine) KeepEnemyMineAura(player, placement);
                     if (spectralTrap)
                     {
                         ushort roll = spectralHands is (true, true) ? (ushort)AreaRng(player).Next(2) : (ushort)0;
@@ -1821,7 +1821,6 @@ public static partial class Game
                         HinderOnMineArmedLocked(player, placed, now);
                     }
                     string? effect = SkillsFor(player).EffectId(placed.Effect);
-                    if (placed.Mine && IsPyroclastMine(effect)) KeepEnemyMineAura(player, placed, pyroclast: true);
                     if (placed.Mine && !MineCanDetonateFrom(placed, playerAt))
                     {
                         if (now >= placed.DetonateAt) placed.DetonateAt = double.PositiveInfinity;
@@ -1942,7 +1941,7 @@ public static partial class Game
                             MineArmEffectApplied = false,
                         };
                         player.Placed.All[placed.Id] = rearming;
-                        KeepEnemyMineAura(player, rearming, pyroclast: false);
+                        KeepEnemyMineAura(player, rearming);
                     }
                     else if (rearmTrap)
                     {

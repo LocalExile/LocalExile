@@ -172,12 +172,12 @@ public static partial class Game
         factor *= Math.Max(0, 1 + e[m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
             ? Stat.EnfeebleDamagePlusPctVsRareOrUniqueFinal : Stat.EnfeebleDamagePlusPctFinal] / 100.0);
         int executioner = e.ExecutionerPct(playerLife, playerMaxLife);
-        int spiderDamage = m.SpiderWebs.Damage(now) - MaledictionPct(m, now);
+        int outgoingReduction = EnemyDamageReduction(m, now);
         int lowLife = MonsterOnLowLife(m) ? e[Stat.DamagePlusPctWhenOnLowLife] : 0;
-        if (executioner > 0 || spiderDamage != 0 || lowLife != 0)
+        if (executioner > 0 || outgoingReduction != 0 || lowLife != 0)
         {
             int increased = e[Stat.DamagePlusPct] + e[Stat.PhysicalDamagePlusPct];
-            factor *= 100d + increased > 0 ? Math.Max(0, 100d + increased + executioner + spiderDamage + lowLife) / (100d + increased) : 0;
+            factor *= 100d + increased > 0 ? Math.Max(0, 100d + increased + executioner + outgoingReduction + lowLife) / (100d + increased) : 0;
         }
         return factor == 1 ? rolled : rolled.Scale(factor);
     }
@@ -421,7 +421,7 @@ public static partial class Game
     static (double Common, double Elemental, double Chaos, double Cold) HitTakenFactors(SpawnedMonster m, bool spell, double now,
         int additionalTakenPct, int additionalElementalTakenPct, bool hasChaos, bool hasCold)
     {
-        int mineAuraTaken = StormblastDamageTaken(m, now);
+        int mineAuraTaken = EnemyMineDamageTaken(m, now);
         double common = MonsterDamageTaken(m, spell, now, elemental: false, hit: true, chaos: false,
             increasedPct: additionalTakenPct, mineAuraTaken: mineAuraTaken);
         double elemental = m.TakenFromPlayer.Elemental == 0 && m.Effects[Stat.ElementalDamageTakenPlusPct] == 0
