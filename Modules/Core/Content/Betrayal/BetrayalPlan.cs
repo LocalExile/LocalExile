@@ -72,9 +72,9 @@ public static class BetrayalPlan
         if (normalChance <= 0) return false;
         long chance;
         if (forced is int test) chance = test;
+        else if (!isMap) chance = hardMode ? LeagueChances.Current.ChanceOf(areaId, LeagueRow, alternate: true).Chance : normalChance;
         else
         {
-            if (!isMap) return false;
             if (S(Stat.MapBetrayalLeague) > 0) return true;
             int baseChance = S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0
                 ? 0

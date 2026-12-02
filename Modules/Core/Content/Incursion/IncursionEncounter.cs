@@ -179,14 +179,19 @@ public sealed class IncursionEncounter
     /// not roll (+0xa0 set, so <see cref="LeagueChances.Count"/> gives none): its row names the stats instead
     /// [data: DisableStat map_disable_missions, ForcedSpawnStat map_incursion_league, LeagueChanceStat
     /// map_master_mission_alva_%_chance, BaseLeagueChanceStat map_master_mission_alva_chance_+%], which a map's Atlas
-    /// passives and mods give (<see cref="AreaLeagueStats"/>; none outside a map). The chance is increased as the client's
+    /// passives and mods give (<see cref="AreaLeagueStats"/>). Campaign areas use their WorldAreaLeagueChances entry.
+    /// The map chance is increased as the client's
     /// league roll increases one, chance × (100 + increased) / 100 [ESTIMATE for this row: no capture shows a roll]. It is
     /// off where the map disables missions or the Incursion league (MapDisableLeagues bit of the row), has no extra
     /// content, nukes everything or is underlevelled; the row has no base chance, so a map with
     /// MapExtraContentHasNoBaseChanceToSpawn loses nothing else. <c>Game_LEAGUE_CHANCES=Incursion=N</c> is a test's chance
     /// for every populated area. An Incursion area itself never has one.
     /// </summary>
-    public static bool Rolled(IReadOnlyDictionary<uint, int> stats, bool isMap, bool incursionArea, Random rng, int? forced = null)
+    public static bool Rolled(IReadOnlyDictionary<uint, int> stats, bool isMap, bool incursionArea, Random rng, int? forced = null) =>
+        Rolled(stats, isMap, incursionArea, rng, forced, campaignChance: 0);
+
+    static bool Rolled(IReadOnlyDictionary<uint, int> stats, bool isMap, bool incursionArea, Random rng, int? forced,
+        int campaignChance)
     {
         if (incursionArea) return false;
         int S(uint stat) => stats.GetValueOrDefault(stat);
@@ -194,9 +199,9 @@ public sealed class IncursionEncounter
             || S(Stat.AtlasKeystoneNoExtraContent) > 0 || S(Stat.MapNukeEverything) > 0 || S(Stat.MapAreaUnderlevelled) > 0) return false;
         int chance;
         if (forced is int test) chance = test;
+        else if (!isMap) chance = campaignChance;
         else
         {
-            if (!isMap) return false;
             if (S(Stat.MapIncursionLeague) > 0) return true;
             chance = S(Stat.MapMasterMissionAlvaPctChance) * (100 + S(Stat.MapMasterMissionAlvaChancePlusPct)) / 100;
         }
@@ -221,8 +226,12 @@ public sealed class IncursionEncounter
     {
         rng = new Random(populationSeed ^ 0x496e6375);
         var layout = player.Layout;
-        return Rolled(AreaLeagueStats(player) ?? new Dictionary<uint, int>(), MapDevices.IsMapArea(layout.Hash),
-            layout.Id.StartsWith("Incursion_", StringComparison.Ordinal), rng, ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")));
+        bool isMap = MapDevices.IsMapArea(layout.Hash);
+        int campaignChance = isMap ? 0 : LeagueChances.Current.ChanceOf(layout.Id, IncursionTables.LeagueRow,
+            alternate: LeagueFor(player).HardMode).Chance;
+        return Rolled(AreaLeagueStats(player) ?? new Dictionary<uint, int>(), isMap,
+            layout.Id.StartsWith("Incursion_", StringComparison.Ordinal), rng,
+            ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")), campaignChance);
     }
 
     // ---- the area ------------------------------------------------------------------------------------------------
