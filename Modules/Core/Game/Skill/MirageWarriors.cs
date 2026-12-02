@@ -29,6 +29,7 @@ public static partial class Game
     /// <summary>MirageWarriorBase.ot sets <c>base_movement_velocity_+% = 50</c>; server walk estimate matches it.</summary>
     const double MirageWarriorBaseSpeedFactor = 1.5;
     const double MirageWarriorAggroRange = 80;
+    const double MirageWarriorChannelLimit = 0.6;
 
     enum MirageWarriorPhase { Seeking, Attacking, Done }
 
@@ -47,7 +48,12 @@ public static partial class Game
         public double MoveOrderAt = double.NegativeInfinity;
         public double ContactAt;
         public double FinishAt;
-        public bool Struck;
+        public int ContactsRemaining;
+        public double ContactGap;
+        public bool ContactStarted;
+        public uint FirstStrikeTarget;
+        public SkillCriticalRoll? AttackCritical;
+        public AttackHand Hand;
         public bool Channelled;
         public double ChannelInterval;
         public bool Repeating;
@@ -311,7 +317,6 @@ public static partial class Game
         for (int i = state.Warriors.Count - 1; i >= 0; i--)
         {
             var w = state.Warriors[i];
-            if (finishAttacks && (w.Repeating || w.Phase == MirageWarriorPhase.Attacking)) continue;
             state.Warriors.RemoveAt(i);
             player.Area.Monsters.Remove(w.Id);
             player.MinionOrigins.TryRemove(w.Id, out _);
@@ -430,7 +435,7 @@ public static partial class Game
         await DrainSaviourReflections(player, now);
         List<uint> toDespawn = [];
         List<(uint Id, byte[] Packet, string? Log)> actions = [];
-        List<MirageWarrior> toStrike = [];
+        List<(MirageWarrior Warrior, bool FollowUp)> toStrike = [];
         bool retireAll = false;
 
         {
@@ -477,12 +482,19 @@ public static partial class Game
                                 double interval = Math.Max(0.1, SupportedChannelSeconds(player, w.LinkedSkillId) ?? attackSeconds);
                                 w.ChannelInterval = interval;
                                 w.ContactAt = now + Math.Min(0.1, interval * 0.5);
-                                w.FinishAt = Math.Min(w.ExpiresAt, now + 1.0);
+                                w.FinishAt = Math.Min(w.ExpiresAt, now + MirageWarriorChannelLimit);
                             }
                             else
                             {
+                                w.ContactsRemaining = SkillMultiStrike.StrikeCount(SkillsFor(player).EffectId(w.LinkedGem.Effect),
+                                    skill.Stats.GetValueOrDefault(Stat.BaseSkillNumberOfAdditionalHits),
+                                    immediate: false, channelled: false, spell: false, wave: false);
+                                if (w.ContactsRemaining > 1)
+                                    w.ContactGap = GemAttackStrikeGap(player, contactClip).Gap * attackSeconds;
+                                w.AttackCritical = CaptureSkillCriticalRoll(player, w.LinkedSkillId);
                                 w.ContactAt = now + contact;
-                                w.FinishAt = Math.Min(w.ExpiresAt, now + Math.Max(attackSeconds, contact + 0.05));
+                                double lastContact = contact + (w.ContactsRemaining - 1) * w.ContactGap;
+                                w.FinishAt = Math.Min(w.ExpiresAt, now + Math.Max(attackSeconds, lastContact + 0.05));
                             }
                             actions.Add((w.Id, InstanceProtocol.ActionStarted(w.Id, here.X, here.Y,
                                 picked.At.X, picked.At.Y, w.LinkedSkillId, 0xffff, player.MonsterOrderFlags,
@@ -504,26 +516,28 @@ public static partial class Game
                             if (now < w.FinishAt && now >= w.ContactAt)
                             {
                                 w.ContactAt = now + w.ChannelInterval;
-                                toStrike.Add(w);
+                                toStrike.Add((w, false));
                             }
                             if (now >= w.FinishAt)
                             {
                                 w.Phase = w.Repeating && now < w.ExpiresAt ? MirageWarriorPhase.Seeking : MirageWarriorPhase.Done;
-                                w.Struck = false;
+                                w.ContactStarted = false;
                                 actions.Add((w.Id, InstanceProtocol.ActionEnded(w.Id), null));
                             }
                         }
                         else
                         {
-                            if (!w.Struck && now >= w.ContactAt)
+                            if (w.ContactsRemaining > 0 && now >= w.ContactAt)
                             {
-                                w.Struck = true;
-                                toStrike.Add(w);
+                                toStrike.Add((w, w.ContactStarted));
+                                w.ContactStarted = true;
+                                w.ContactsRemaining--;
+                                w.ContactAt += w.ContactGap;
                             }
-                            if (w.Struck && now >= w.FinishAt)
+                            if (w.ContactsRemaining == 0 && now >= w.FinishAt)
                             {
                                 w.Phase = w.Repeating && now < w.ExpiresAt ? MirageWarriorPhase.Seeking : MirageWarriorPhase.Done;
-                                w.Struck = false;
+                                w.ContactStarted = false;
                                 actions.Add((w.Id, InstanceProtocol.ActionEnded(w.Id), null));
                             }
                         }
@@ -541,8 +555,8 @@ public static partial class Game
         foreach (var (id, packet, log) in actions)
             await SendWorldRecord(player, id, packet, log);
 
-        foreach (var w in toStrike)
-            await ExecuteMirageWarriorHit(player, w);
+        foreach (var (warrior, followUp) in toStrike)
+            await ExecuteMirageWarriorHit(player, warrior, followUp);
 
         foreach (uint id in toDespawn)
             await SendWorldRemoval(player, id, $"0x02bd mirage warrior 0x{id:x} vanishes");
@@ -593,7 +607,7 @@ public static partial class Game
     /// factor, handling melee strikes, area/slam/channelling melee skills, and melee-with-projectile attacks
     /// (e.g. Lightning Strike, Molten Strike, Frost Blades, Volcanic Fissure).
     /// </summary>
-    static async Task ExecuteMirageWarriorHit(Player player, MirageWarrior w)
+    static async Task ExecuteMirageWarriorHit(Player player, MirageWarrior w, bool followUp)
     {
         ushort skillId = w.LinkedSkillId;
         var gem = w.LinkedEffect;
@@ -608,7 +622,8 @@ public static partial class Game
             double now = ProjectileWorldTime(player);
             warriorPos = w.Monster.Walk.Position(now);
 
-            var targetMonster = w.TargetId != 0 && player.Area.Monsters.TryGetValue(w.TargetId, out var tm)
+            uint targetId = followUp ? w.FirstStrikeTarget : w.TargetId;
+            var targetMonster = targetId != 0 && player.Area.Monsters.TryGetValue(targetId, out var tm)
                 && tm.Hostile && !tm.Dead && tm.Life > 0 ? tm : null;
             var aim = targetMonster?.Walk.Position(now) ?? warriorPos;
 
@@ -671,8 +686,8 @@ public static partial class Game
                 {
                     victims = [];
                     if (targetMonster is not null && Dist(warriorPos, aim) <= radius + Math.Max(0, LivingCollision.Size(targetMonster)) + 2)
-                        victims.Add((w.TargetId, targetMonster, aim));
-                    else
+                        victims.Add((targetId, targetMonster, aim));
+                    else if (!followUp)
                     {
                         var fallback = player.Area.Monsters
                             .Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0 && e.Value.OwnerId is null && !e.Value.WorldHidden)
@@ -681,6 +696,7 @@ public static partial class Game
                             .OrderBy(e => Dist(warriorPos, e.At)).FirstOrDefault();
                         if (fallback.Value is not null) victims.Add(fallback);
                     }
+                    if (!followUp && victims.Count > 0) w.FirstStrikeTarget = victims[0].Id;
                 }
                 var hitRolls = HitRollsFor(playerStats);
                 int SkillStat(uint k) => skillStats.GetValueOrDefault(k);
@@ -692,6 +708,7 @@ public static partial class Game
                 bool pestilentStrike = IsPestilentStrike(effectId);
                 for (int i = 0; i < victims.Count; i++)
                 {
+                    var (id, m, targetAt) = victims[i];
                     if (m.Dead || m.Life == 0) continue;
                     var effectiveAccuracy = AccuracyAgainst(player, id, now, accuracy);
                     int hitChance = AttackHitChanceAt(player, id, m, now, effectiveAccuracy, playerStats, ownerAttack: false);
@@ -735,6 +752,7 @@ public static partial class Game
                         CommitBossStage(player, id, m, now);
                         applied = applied with { StageStarts = false };
                     }
+                    SpawnedMonster.NativeKnockback? knockback = null;
                     if (!m.Invulnerable)
                     {
                         AilmentsOnHitLocked(player, id, m, mitigated, spell: false, critical, multiplier, playerStats, ailmentStats, now,
@@ -742,7 +760,9 @@ public static partial class Game
                             sourceEffect: gem.Effect, poison: damageMore == 1 ? poison : RepeatAilment(poison, damageMore),
                             sourceSkill: skillId, blind: BlindHitInput.Capture(playerStats, skillStats, local),
                             ownHit: false, playerAilmentOwned: false,
+                            hitOrigin: warriorPos, attackerSize: LivingCollision.Size(w.Monster),
                             weaponWitherChance: local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0);
+                    knockback = TakeNativeKnockbackLocked(m);
                         var hitIgnite = ReferenceEquals(hitInputs, capturedInputs) ? ignite
                             : ScaleSnipeIgnite(SupportedIgnite(player, skillId, false, playerStats, null, 0, hitInputs), factor);
                         if (applied.Life > 0 && hitIgnite.CanIgnite(rolled)
@@ -791,7 +811,7 @@ public static partial class Game
             await Send(player, pkt, null);
 
         var deaths = new List<(uint Id, SpawnedMonster Monster)>();
-        foreach (var (id, m, hit, damage, hitCode, targetAt, critical, _) in hits)
+        foreach (var (id, m, hit, damage, hitCode, targetAt, critical, stun, knockback) in hits)
         {
             await SendWorldRecord(player, w.Id,
                 InstanceProtocol.ActionHit(w.Id, 0xffff, id,
@@ -799,7 +819,7 @@ public static partial class Game
                     kind: 0x03, code: hitCode, angle: HitAngle(targetAt.X - warriorPos.X, targetAt.Y - warriorPos.Y)),
                 null);
             await NotifyMonsterHit(player, id, m, hit, damage,
-                $"Mirage Warrior ({gem.Name})", deaths: deaths);
+                $"Mirage Warrior ({gem.Name})", deaths: deaths, stun: stun);
         }
         foreach (var (id, m) in deaths)
             await MonsterKilled(player, id, m);
