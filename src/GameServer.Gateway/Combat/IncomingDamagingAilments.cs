@@ -195,7 +195,18 @@ public sealed class IncomingDamagingAilments
         int poisonMaxResistance, bool immune, bool physicalImmune, bool chaosImmune,
         Func<double, double, double> movingSeconds, ref double nonChaosBypassCarry, ref double chaosBypassCarry,
         DamageTakenWindow physicalDamageTime, double dotTakenFactor,
-        Func<int, double, int>? damageChaos, bool inCausticCloud, Action<int, double>? observeBleed)
+        Func<int, double, int>? damageChaos, bool inCausticCloud, Action<int, double>? observeBleed) =>
+        Advance(from, until, pools, shield, get, bleedResistance, bleedMaxResistance, poisonResistance, poisonMaxResistance,
+            immune, physicalImmune, chaosImmune, movingSeconds, ref nonChaosBypassCarry, ref chaosBypassCarry,
+            physicalDamageTime, dotTakenFactor, damageChaos, inCausticCloud, observeBleed, null);
+
+    public int Advance(double from, double until, CharacterStats.Pools pools, EnergyShield shield,
+        Func<uint, int> get, int bleedResistance, int bleedMaxResistance, int poisonResistance,
+        int poisonMaxResistance, bool immune, bool physicalImmune, bool chaosImmune,
+        Func<double, double, double> movingSeconds, ref double nonChaosBypassCarry, ref double chaosBypassCarry,
+        DamageTakenWindow physicalDamageTime, double dotTakenFactor,
+        Func<int, double, int>? damageChaos, bool inCausticCloud, Action<int, double>? observeBleed,
+        Func<uint, double, double>? sourceFactor)
     {
         LastBleedTaken = 0;
         Reconcile(get);
@@ -231,8 +242,10 @@ public sealed class IncomingDamagingAilments
                 double start = cuts[i], end = cuts[i + 1];
                 if (!(end > start)) continue;
                 double seconds = end - start;
-                double strongest = bleeds.Where(x => Active(x.From, x.Until, start))
-                    .Select(x => x.DamagePerSecond).DefaultIfEmpty(0).Max();
+                double strongest = 0;
+                foreach (var bleed in bleeds)
+                    if (Active(bleed.From, bleed.Until, start))
+                        strongest = Math.Max(strongest, bleed.DamagePerSecond * SourceFactor(bleed.Source, start));
                 if (strongest > 0)
                 {
                     double moved = physicalDamageTime.MovingSeconds(start, end, movingSeconds);
@@ -240,7 +253,8 @@ public sealed class IncomingDamagingAilments
                     movingBleed += strongest * moved * (get(Stat.NoExtraBleedDamageWhileMoving) == 0 ? 3 : 1);
                 }
                 foreach (var p in poisons)
-                    if (Active(p.From, p.Until, start)) poisonFraction += p.DamagePerSecond * seconds;
+                    if (Active(p.From, p.Until, start))
+                        poisonFraction += p.DamagePerSecond * SourceFactor(p.Source, start) * seconds;
             }
         }
         else
@@ -325,6 +339,9 @@ public sealed class IncomingDamagingAilments
                     get(Stat.ChaosDamageDoesNotBypassEnergyShield) != 0 ? 0 : 100,
                     until, ref chaosBypassCarry);
         return (int)Math.Min(int.MaxValue, life);
+
+        double SourceFactor(uint? source, double at) =>
+            source is uint monster && sourceFactor is not null ? sourceFactor(monster, at) : 1;
     }
 
     void AdjustBleedExpiry(double from, double until, double speedOffset, Func<double, double, double> movingSeconds)

@@ -255,7 +255,9 @@ public static partial class Game
                 zone.Draining = drainedFor == delta && zone.DrainSeconds < 1 && energyShield.Current > 0;
             }
         }
-        bool Chills(SpawnedMonster monster) => monster is { Hostile: true, Dead: false, Life: > 0 }
+        bool canChill = !MonsterElementalAilments.CannotInflict("chill", zone.ColdStats.GetValueOrDefault)
+            && !MonsterElementalAilments.CannotInflict("chill", PlayerStatValues(zone.Owner).GetValueOrDefault);
+        bool Chills(SpawnedMonster monster) => canChill && monster is { Hostile: true, Dead: false, Life: > 0 }
             && zone.Contains(monster.Walk.Position(now));
         zone.Chilled.RemoveWhere(monster =>
         {
@@ -264,12 +266,14 @@ public static partial class Game
             EndGlacialCageAuraChill(monster, zone.Owner.Id, zone.ChillSource, now);
             return true;
         });
+        if (!canChill) return;
         foreach (var (_, monster) in zone.Area.MonstersNear((zone.Centre.X, zone.Centre.Y), zone.Radius))
         {
             if (!Chills(monster)) continue;
             var applied = monster.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Chill, zone.ChillSource,
                 Math.Min(.3, zone.Until - now), now, key => PanelStats.Of(key, zone.ColdStats.GetValueOrDefault),
-                key => monster.Effects[key], stated: null, coldTakenFromChill: ChillingAreaIncreasesColdTaken(zone.ColdStats), owner: 0);
+                key => monster.Effects[key], stated: null, coldTakenFromChill: ChillingAreaIncreasesColdTaken(zone.ColdStats),
+                owner: zone.Owner.Id, countsAsInflicted: true);
             if (applied is not null)
             {
                 zone.Chilled.Add(monster);

@@ -27,6 +27,7 @@ public sealed class MonsterElementalAilments
         // copy keeps its source's.
         public uint Source { get; init; }
         internal ulong? AuraSource { get; init; }
+        internal bool CountsAsInflicted { get; init; }
         internal bool FixedGroundExpiry { get; init; }
         internal int ShockStackLimit { get; init; }
         public double Duration { get; init; }
@@ -130,6 +131,14 @@ public sealed class MonsterElementalAilments
 
     IEnumerable<Effect> Active(Kind kind, double now) => (spread.Count == 0 ? effects : effects.Concat(spread.Values))
         .Where(e => e.Kind == kind && e.From <= now && !Expired(e, now));
+
+    public bool HasInflictedAura(Kind kind, uint source, double now)
+    {
+        foreach (var effect in effects)
+            if (effect.CountsAsInflicted && effect.Kind == kind && effect.Source == source
+                && effect.From <= now && !Expired(effect, now)) return true;
+        return false;
+    }
 
     // The AI asks every living monster each tick; keep zero-allocation even when ailments are active.
     public double Magnitude(Kind kind, double now)
@@ -581,14 +590,17 @@ public sealed class MonsterElementalAilments
         ApplyAuraEffect(kind, source, seconds, now, attacker, target, stated, coldTakenFromChill, 0, rules);
 
     public Effect? ApplyAuraEffect(Kind kind, ulong source, double seconds, double now, Func<uint, int> attacker,
-        Func<uint, int> target, int? stated, bool coldTakenFromChill, uint owner) =>
-        ApplyAuraEffect(kind, source, seconds, now, attacker, target, stated, coldTakenFromChill, owner, default);
+        Func<uint, int> target, int? stated, bool coldTakenFromChill, uint owner, bool countsAsInflicted = false) =>
+        ApplyAuraEffect(kind, source, seconds, now, attacker, target, stated, coldTakenFromChill, owner, default, countsAsInflicted);
 
     Effect? ApplyAuraEffect(Kind kind, ulong source, double seconds, double now, Func<uint, int> attacker,
-        Func<uint, int> target, int? stated, bool coldTakenFromChill, uint owner, ShockRules rules)
+        Func<uint, int> target, int? stated, bool coldTakenFromChill, uint owner, ShockRules rules, bool countsAsInflicted = false)
     {
         var effect = Apply(new(kind, now, now + seconds, BaseWithoutDamage(kind, attacker, target, stated, rules))
-            { AuraSource = source, Source = owner, ColdTaken = kind == Kind.Chill && coldTakenFromChill },
+            {
+                AuraSource = source, Source = owner, ColdTaken = kind == Kind.Chill && coldTakenFromChill,
+                CountsAsInflicted = countsAsInflicted && owner != 0,
+            },
             attacker, target, new(rules, default));
         if (effect is null) RemoveAura(kind, source);
         return effect;
@@ -746,7 +758,7 @@ public sealed class MonsterElementalAilments
         ExpireEffects(now);
         effects.RemoveAll(e => e.ShockStackLimit == 0 && effect.ShockStackLimit == 0
             && e.Kind == kind && e.Magnitude <= effect.Magnitude && e.Until <= effect.Until
-            && e.ColdTaken == effect.ColdTaken
+            && e.ColdTaken == effect.ColdTaken && e.CountsAsInflicted == effect.CountsAsInflicted
             && (e.MoreTaken, e.LessDealt, e.Spread) == (effect.MoreTaken, effect.LessDealt, effect.Spread)
             && e.CastSpeedPct == effect.CastSpeedPct && e.MovementSpeedPct == effect.MovementSpeedPct
             && e.ThawChillMagnitude == effect.ThawChillMagnitude && e.ThawChillSeconds == effect.ThawChillSeconds

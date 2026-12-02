@@ -242,6 +242,9 @@ public static partial class Game
         var chaosProfile = chaosShifted ? OverTimeShiftProfile(player, chaosUnitShift, Get, immunities) : default;
         if (player.PlayerLife > 0 && !player.IncomingAilments.Idle)
         {
+            int fromBlinded = Get(FromBlindedDamageTakenStat);
+            Func<uint, double, double>? sourceFactor = fromBlinded == 0 ? null
+                : (source, at) => Blinded(player, source, at) ? Math.Max(0, 1 + fromBlinded / 100d) : 1;
             var physical = DamageType.Physical;
             var chaos = DamageType.Chaos;
             int bleedRes = Resistance(player, physical), bleedMaxRes = MaxResistance(player, physical);
@@ -313,7 +316,8 @@ public static partial class Game
                 poisonRes, poisonMaxRes, cannotBeDamaged,
                 bleedImmune, poisonImmune, player.Walk.MovingSeconds,
                 ref player.NonChaosDotBypassCarry, ref player.ChaosDotBypassCarry, GuardDamageOverTime(player, physical),
-                letheFactor * PlayerLifeFlaskOverTimeTakenFactor(player, Get), routePoison, player.InCausticCloud, observeBleed));
+                letheFactor * PlayerLifeFlaskOverTimeTakenFactor(player, Get), routePoison, player.InCausticCloud,
+                observeBleed, sourceFactor));
         }
         bool decayImmune = immunities.Contains(DamageType.Chaos);
         double decayFactor = letheFactor;
