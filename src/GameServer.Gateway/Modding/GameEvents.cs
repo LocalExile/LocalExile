@@ -374,6 +374,21 @@ public static class GameEvents
                 Console.WriteLine($"[map-content] {message}");
     }
 
+    /// <summary>Identifies kills that complete a regular map's boss encounter.</summary>
+    public static readonly GameEvent<Func<Player, string, MonsterInfo, bool>> MapCompletionKill = new();
+
+    public static bool IsMapCompletionKill(Player player, string areaId, MonsterInfo monster)
+    {
+        if (!MapCompletionKill.Any) return false;
+        foreach (var (owner, run) in MapCompletionKill.Subscribers(player))
+        {
+            bool completes = false;
+            if (GameEventOwners.Guard(owner, nameof(MapCompletionKill), () => completes = run(player, areaId, monster))
+                && completes) return true;
+        }
+        return false;
+    }
+
     /// <summary>A hostile monster died by the player's hand, after its kill was committed (<see cref="Kill"/> runs inside the commit).</summary>
     public static readonly GameEvent<Func<MonsterKill, Task>> MonsterKilled = new();
 
@@ -635,13 +650,16 @@ public static class GameEvents
     }
 
     /// <summary>The subscribers' changes to a kill's drops; null when none of this league's changes drops.</summary>
-    public static DropRoll? RunDrops(Player player, MonsterInfo monster)
+    public static DropRoll? RunDrops(Player player, MonsterInfo monster) => RunDrops(player, monster, preview: false);
+
+    /// <summary>Collects drop changes with the caller's preview or award intent.</summary>
+    public static DropRoll? RunDrops(Player player, MonsterInfo monster, bool preview)
     {
         if (!Drops.Any) return null;
         DropRoll? roll = null;
         foreach (var (owner, run) in Drops.Subscribers(player))
         {
-            roll ??= new DropRoll(player, monster);
+            roll ??= new DropRoll(player, monster) { IsPreview = preview };
             GameEventOwners.Guard(owner, nameof(Drops), () => run(roll));
         }
         return roll;
