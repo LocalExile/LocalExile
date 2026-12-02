@@ -115,7 +115,8 @@ public static partial class Game
         var body = state.Body!;
         var area = player.Area;
         bool Alive() => sourceCurrent() && ReferenceEquals(area.Monsters.GetValueOrDefault(id), body);
-        var stats = MergeSkillStats(CharacterPlayerStats(player), own);
+        var playerStats = CharacterPlayerStats(player);
+        var stats = MergeSkillStats(playerStats, own);
         int Get(uint key) => GolemStat(stats, key);
         var catalog = SkillsFor(player);
         int castMs = Math.Max(100, catalog.CastMs(effect));
@@ -135,8 +136,7 @@ public static partial class Game
             var raw = SupportedAttackDamage.Raw(weapon, Get, default, coefficient, effectiveness, melee: true);
             var conversion = SupportedAttackDamage.WithWeaponGains(new(), weapon);
             long increased = SupportedAttackDamage.WeaponIncrease(weapon, Get);
-            DamagePacket Resolve(DamageRange added) => PlayerHitDamage.Resolve(
-                raw.Add(DamageType.Physical, added.Scale(effectiveness / 10000d)), Get, conversion, spell: false,
+            DamagePacket Resolve(DamagePacket basis) => PlayerHitDamage.Resolve(basis, Get, conversion, spell: false,
                 melee: true, area: true, additionalIncreased: increased,
                 additional: new()
                 {
@@ -145,16 +145,83 @@ public static partial class Game
                     MaximumMore = (DamageTypeHistory.Physical, Get(Stat.MaximumPhysicalAttackDamagePlusPctFinal)),
                     AttackMorePct = Get(NonInstantAttackMore),
                 });
-            var hit = Resolve(default);
+            var hit = Resolve(raw);
+            var ailmentStats = WithWeaponAilmentStats(own, weapon.LocalSources);
+            var blind = BlindHitInput.Capture(playerStats, own, weapon.LocalSources);
+            var rolls = HitRollsFor(playerStats).ForSkill(own.GetValueOrDefault, spell: false).ForWeapon(weapon.LocalSources);
+            var resistance = HitResistMods(playerStats, own);
+            var penetration = Penetration.Of(playerStats, Stats, attack: true, own);
+            var context = new AilmentPanelStats.Context("main_hand", Spell: false, Melee: true) { WeaponStats = weapon.LocalSources };
+            (MonsterIgnites.Settings Ignite, MonsterPoisons.Settings Poison) Ailments(DamagePacket basis)
+            {
+                var rows = AilmentPanelStats.Compute(context, basis, conversion, Get, increased);
+                return (WithIgniteSpread(IgniteSettingsFrom(rows, "main_hand", Get), playerStats, own, false, "main_hand"),
+                    PoisonSettingsFrom(rows, "main_hand", Get, weapon.LocalSources));
+            }
+            var defaultAilments = Ailments(raw);
             session.Runtime.Schedule(finish, () =>
             {
                 if (Alive())
                 {
                     session.World(id, InstanceProtocol.Teleport(id, aim.X, aim.Y));
-                    HitArea(hit, Resolve, aim, SkillArea.Radius(ShaperMemorySlamRadius, Get, spell: false));
+                    Slam(SkillArea.Radius(ShaperMemorySlamRadius, Get, spell: false));
                 }
                 Remove();
             });
+
+            void Slam(int radius)
+            {
+                double now = AreaTime(player);
+                var random = AreaRng(player);
+                foreach (var (enemyId, enemy) in area.MonstersNear(aim, radius).ToArray())
+                {
+                    if (enemy is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }) continue;
+                    var at = enemy.Walk.Position(now);
+                    if (Dist(at, aim) > radius) continue;
+                    byte angle = HitAngle(at.X - aim.X, at.Y - aim.Y);
+                    if (MonsterBlocks(enemy, random, spell: false, now, own, playerStats))
+                    {
+                        session.World(id, InstanceProtocol.ActionHit(id, 0xffff, enemyId,
+                            flags: MonsterHitFlags(blocked: true, critical: false), kind: 3, angle: angle));
+                        continue;
+                    }
+                    var added = PoachersAddedPhysical(enemy, now);
+                    var basis = added.IsZero ? raw : raw.Add(DamageType.Physical, added.Scale(effectiveness / 10000d));
+                    var rolled = (added.IsZero ? hit : Resolve(basis)).Roll(random, rolls.DamageExtraRolls);
+                    rolled = WithConditionalSupportDamageLocked(player, own, attack: true, enemy, rolled, now);
+                    rolled = rolls.Against(enemy, now).ApplyDamageMultiplier(rolled, random);
+                    bool invert = rolls.InvertsResistance(random, own.GetValueOrDefault(
+                        Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance));
+                    var (damage, _, mitigated, takenRules) = ResolveMonsterHit(enemy, rolled, critical: false, attack: true, now,
+                        resistance, PenetrationAgainst(player, enemyId, now, penetration), invert, random);
+                    uint lifeBefore = enemy.Life;
+                    var cull = Cull.Of(null, own, critical: false, spell: false) with { RecoverLifePct = 0 };
+                    int chaosDamage = MonsterHitChaosDamage(enemy, mitigated, spell: false, now, damage, takenRules);
+                    if (damage <= 0 || ApplyTypedMonsterHitLocked(player, enemy, damage, chaosDamage,
+                        allyAt: aim, cull: cull) is not { } accepted) continue;
+                    if (accepted.Life > 0)
+                    {
+                        var ailments = added.IsZero ? defaultAilments : Ailments(basis);
+                        AilmentsOnHitLocked(player, enemyId, enemy, mitigated, spell: false, critical: false, 100,
+                            playerStats, ailmentStats, now, random, sourceEffect: effect, poison: ailments.Poison,
+                            blind: blind, hitOrigin: aim, playerHit: false, attackerSize: LivingCollision.Size(body),
+                            attackerHasReversedStat: false, playerAilmentOwned: false, fleeFromHitOrigin: true);
+                        if (ailments.Ignite.Max > 0)
+                            IgniteOnHitLocked(session, enemyId, enemy, ailments.Ignite, critical: false, now,
+                                default(AttackAilmentGains), playerIgnite: false, ownIgnite: false);
+                    }
+                    byte code = HitCode(rolled, damage, enemy.MaxLife, accepted.Life == 0);
+                    ushort flags = (ushort)(0x4200 | HitTypeFlag(code));
+                    byte kind = 3;
+                    ConsumeNativeKnockbackLocked(enemy, ref flags, ref kind, ref angle, out ushort speed, out ushort distance);
+                    session.World(id, InstanceProtocol.ActionHit(id, 0xffff, enemyId,
+                        flags: flags, kind: kind, code: code, angle: angle, u3c: speed, u3e: distance));
+                    var stun = OwnerStun(player, effect, enemy, damage, mitigated, melee: true, spell: false,
+                        critical: false, playerStats, own, lifeBefore,
+                        weapon.LocalSources?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct), weapon.ItemClass) with { Owner = null };
+                    CommitDamage(enemyId, enemy, accepted, damage, dot: false, now, stun);
+                }
+            }
         }
         else if (effect == Ire)
         {
@@ -244,31 +311,22 @@ public static partial class Game
             session.Runtime.Schedule(session.Runtime.Now + ProjectileRuntime.Time(.1), Check);
         }
 
-        void HitArea(DamagePacket packet, Func<DamageRange, DamagePacket> resolve, (int X, int Y) at, int radius)
-        {
-            double now = AreaTime(player);
-            foreach (var (enemyId, enemy) in area.MonstersNear(at, radius).ToArray())
-            {
-                if (enemy.Hostile && !enemy.Dead && Dist(enemy.Walk.Position(now), at) <= radius)
-                {
-                    var added = PoachersAddedPhysical(enemy, now);
-                    var hit = added.IsZero ? packet : resolve(added);
-                    Damage(enemyId, enemy, MonsterTakes(enemy, hit, AreaRng(player), spell: false, now: now), false, now);
-                }
-            }
-        }
-
         bool Damage(uint enemyId, SpawnedMonster enemy, int amount, bool dot, double now)
         {
             if (amount <= 0 || ApplyTypedMonsterHitLocked(player, enemy, amount, 0, allyAt: from) is not { } hit) return false;
+            CommitDamage(enemyId, enemy, hit, amount, dot, now);
+            return true;
+        }
+
+        void CommitDamage(uint enemyId, SpawnedMonster enemy, MonsterHit hit, int amount, bool dot, double now, StunHit? stun = null)
+        {
             if (hit.StageStarts)
             {
                 CommitBossStage(player, enemyId, enemy, now);
                 hit = hit with { StageStarts = false };
             }
-            CommitMinionHitLocked(player, enemyId, enemy, hit, amount, now, "Shaper Memory", source: body, damageOverTime: dot);
+            CommitMinionHitLocked(player, enemyId, enemy, hit, amount, now, "Shaper Memory", stun: stun, source: body, damageOverTime: dot);
             session.Enqueue(() => PublishMinionOutcomes(player));
-            return true;
         }
 
         void Remove(bool retire = false)
