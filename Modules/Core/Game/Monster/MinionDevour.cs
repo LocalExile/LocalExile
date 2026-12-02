@@ -26,6 +26,7 @@ public static partial class Game
 
         corpse.DevourCorpse = true;
         if (!ConsumeDevouredCorpseLocked(player, id, corpse, now, playerConsumes: false)) return;
+        fighter.LastDevouredCorpseAt = now;
         player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(id), "minion devours corpse", WorldId: id, RemovesObject: true));
         RecoverMinionLifeLocked(player, fighter, life);
 
