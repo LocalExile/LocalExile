@@ -903,7 +903,8 @@ public static class GameEvents
     /// (after conversion, before avoidance and mitigation), what was taken after mitigation, and the final total.</summary>
     public static readonly GameEvent<Action<MonsterHitTaken>> MonsterHitTaken = new();
     /// <summary>Damage over time a player takes (ailments, degens, grounds), by type, after resistances and damage taken
-    /// modifiers and before energy shield and life: (player, type, amount, now). Under the combat lock.</summary>
+    /// modifiers and before energy shield and life: (player, type, amount, now). Under the combat lock. Legacy ground
+    /// sources that only supply an aggregate amount can report their physical share but cannot identify the other types.</summary>
     public static readonly GameEvent<Action<Player, GameServer.Core.World.DamageType, int, double>> PlayerDamageOverTime = new();
 
     public static void RunPlayerDamageOverTime(Player player, GameServer.Core.World.DamageType type, int amount, double now)

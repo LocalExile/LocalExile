@@ -650,7 +650,9 @@ public static partial class Game
     static void RefreshDebuffDegenerationLocked(Player player, PlayerDebuffSet set)
     {
         if (!ReferenceEquals(set.Area, player.Layout)) { player.Degens[set] = 0; return; }
-        double now = AreaTime(player), physical = 0, elemental = 0, chaos = 0;
+        double now = AreaTime(player);
+        Span<double> rates = stackalloc double[5];
+        rates.Clear();
         HashSet<DamageType>? immune = null;
         for (int s = 0; s < DebuffDegenStats.Length; s++)
         {
@@ -673,11 +675,10 @@ public static partial class Game
                 rate *= Math.Max(0, 1 + PlayerStat(player, Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) / 100.0);
             else if (type == DamageType.Physical && player.Walk.Moving(now))
                 rate *= Math.Max(0, 1 + PlayerStat(player, Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving) / 100.0);
-            if (type == DamageType.Physical) physical += rate;
-            else if (type == DamageType.Chaos) chaos += rate;
-            else elemental += rate;
+            rates[(int)type] += rate;
         }
-        player.Degens.Set(set, physical, elemental, chaos);
+        player.Degens.Set(set, rates[(int)DamageType.Physical], rates[(int)DamageType.Fire], rates[(int)DamageType.Cold],
+            rates[(int)DamageType.Lightning], rates[(int)DamageType.Chaos]);
     }
 
     /// <summary>GameEvents.PlayerStatSources: the debuffs on the player add their stats.</summary>

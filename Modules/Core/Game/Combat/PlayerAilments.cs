@@ -587,6 +587,58 @@ public static partial class Game
         return factor;
     }
 
+    enum DotShares { Ground }
+
+    sealed class DotRounding
+    {
+        public readonly double[]?[] Balances = new double[1][];
+        public long Revision;
+    }
+
+    static readonly Store<Player, DotRounding> DotRoundingByPlayer = new();
+
+    static void ResetDotRounding(Player player)
+    {
+        if (DotRoundingByPlayer.TryGetValue(player, out var rounding)) Array.Clear(rounding.Balances);
+    }
+
+    // The resource writer rounds mixed sources together. Keep their fractions across frames so a low-rate type
+    // still gets its share of whole points. Slot 5 is for a mod that used an untyped degeneration setter.
+    static void ReportDotShares(Player player, DotShares source, ReadOnlySpan<double> amounts, int whole, double now)
+    {
+        if (whole < 0) return;
+        if (!DotRoundingByPlayer.TryGetValue(player, out var rounding)) rounding = DotRoundingByPlayer.GetOrCreateValue(player);
+        long revision = GameEvents.PlayerDamageOverTime.Revision;
+        if (rounding.Revision != revision)
+        {
+            Array.Clear(rounding.Balances);
+            rounding.Revision = revision;
+        }
+        var balance = rounding.Balances[(int)source] ??= new double[amounts.Length];
+        Span<int> paid = stackalloc int[amounts.Length];
+        int left = whole;
+        for (int i = 0; i < balance.Length; i++)
+        {
+            balance[i] += amounts[i];
+            paid[i] = (int)Math.Clamp(Math.Floor(balance[i]), 0, left);
+            balance[i] -= paid[i];
+            left -= paid[i];
+        }
+        while (left > 0)
+        {
+            int best = 0;
+            for (int i = 1; i < balance.Length; i++)
+                if (balance[i] > balance[best]) best = i;
+            // Normally at most one point per slot remains. A newly attached observer may inherit resource carry.
+            int portion = Math.Max(1, left - balance.Length + 1);
+            paid[best] += portion;
+            balance[best] -= portion;
+            left -= portion;
+        }
+        for (int i = 0; i < 5; i++)
+            if (paid[i] > 0) GameEvents.RunPlayerDamageOverTime(player, (DamageType)i, paid[i], now);
+    }
+
     static (double Factor, double ChaosShare, double PhysicalShare, DamageType PrimaryNonChaos) OverTimeShiftProfile(
         Player player, DamagePacket unitShift, Func<uint, int> get, HashSet<DamageType> immunities)
     {
