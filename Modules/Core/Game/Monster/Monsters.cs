@@ -2697,7 +2697,15 @@ public static partial class Game
         if (a.NoContact) return true;
         if (IsEssenceExplosiveInsect(m.Variety?.Id))
         {
-            if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds))
+            int nativeDuration = Math.Max(1, SkillsFor(player).CastTimeMs(BossMoves.GreustSpearBarrageEffect));
+            foreach (int contactMs in BossMoves.GreustSpearThrowTimes)
+                LaunchMonsterProjectile(player, id, m, a, spear, action, beamAim,
+                    startedAt + seconds * Math.Clamp(contactMs / (double)nativeDuration, 0, 1), seq);
+            return false;
+        }
+        if (IsChasingSuicideMonster(m.Variety?.Id))
+        {
+            if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * (a.Release?.Fraction ?? 1)))
                 await ExplodeEssenceInsect(player, id, m, a, action);
             return false;
         }

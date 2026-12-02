@@ -68,6 +68,15 @@ public static partial class Game
         int RawSpeed(uint key) => scaleAnimation ? 0 : ActorScale.Saturate((long)EffectStat(key) + SkillStat(key));
         double speed = Math.Max(0.1, ProjectileSpeed.CellsPerSecond(projectile.Speed, IncreasedSpeed, RawSpeed,
             Environment.GetEnvironmentVariable("Game_PROJECTILE_SPEED")));
+        if (a.Effect == BossMoves.GreustSpearBarrageEffect)
+        {
+            var stats = NativeMonsterSkillStats(SkillsFor(player), BossMoves.GreustSpearBarrageEffect, m.Level);
+            var random = AreaRng(player);
+            double spread = NativeMonsterStat(stats, Stat.GroundSlamConeAngleOverride) * Math.PI / 180;
+            double variation = NativeMonsterStat(stats, Stat.ProjectileSpeedVariationPlusPct) / 100d;
+            aim = from + (aim - from).Rotate((random.NextDouble() - .5) * spread);
+            speed = Math.Max(.1, speed * (1 + (random.NextDouble() * 2 - 1) * variation));
+        }
         double distance = Math.Max(1, (aim - from).Length);
         var toward = (aim - from).Unit;
         // The release point: the clip's contact keyframe along the line to the aim (the Spitter's lies 4.2 cells behind a
