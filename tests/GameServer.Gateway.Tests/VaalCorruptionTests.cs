@@ -206,12 +206,9 @@ public class VaalCorruptionTests
         Assert.Equal(rareT10 with { Corrupted = true }, Apply(rareT10, new OutcomeRandom(0)));
 
         // Outcome 1: add a map corruption implicit without changing identification, rarity, or existing mods.
-        foreach (var original in new[]
-        {
-            rareT10,
-            rareT10 with { Identified = false },
-            ItemCatalog.Create(t10Type) with { ItemLevel = rareT10.ItemLevel },
-        })
+        var normalT10 = ItemCatalog.Create(t10Type) with { ItemLevel = rareT10.ItemLevel, Identified = true };
+        Assert.Null(Game.CurrencyResult(player, rareT10 with { Identified = false }, vaalHash, new OutcomeRandom(1)));
+        foreach (var original in new[] { rareT10, normalT10 })
         {
             var withImplicit = Apply(original, new OutcomeRandom(1));
             Assert.True(withImplicit.Corrupted);
