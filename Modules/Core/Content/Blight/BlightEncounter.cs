@@ -248,9 +248,7 @@ public sealed class BlightEncounter
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
     const double SaveEvery = 5;
 
-    /// <summary>Instances currently affected by Fungal Horizons' Blightreach buff (BuffDefinitions 2512).</summary>
-    static readonly Store<InstanceState, object> BlightreachInstances = new();
-    static readonly object BlightreachMarker = new();
+    const double BlightreachSeconds = 60;
 
     public readonly Store<InstanceState, Run> Runs = new();
 
@@ -1164,6 +1162,10 @@ public sealed class BlightEncounter
         if (d.Plan is not { } plan) return;
         var rng = AreaRng(player);
         var stats = AreaStats(player);
+        int playerDamageTaken = stats.GetValueOrDefault(Stat.MapBlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal);
+        if (playerDamageTaken == 0 && stats.GetValueOrDefault(Stat.AtlasKeystoneCassiasPride) > 0) playerDamageTaken = -75;
+        MonsterModSet? laneDamage = playerDamageTaken == 0 ? null : new([], [], new MonsterModEffects(
+            new Dictionary<uint, int> { [Stat.BlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal] = playerDamageTaken }));
         double spawnRateFactor = Math.Max(0.25, 1.0 + stats.GetValueOrDefault(Stat.MapBlightEncounterSpawnRatePlusPct) / 100.0);
         // If a Blighted/Blight-ravaged timer has elapsed (300s - Teal Oil), stop spawning new wave monsters.
         bool timedOut = d.EncounterDuration > 0 && now >= d.StartedAt + Frames(BuildFrames) + d.EncounterDuration;
@@ -1199,7 +1201,8 @@ public sealed class BlightEncounter
                 ? m => m with { StateMachine = m.StateMachine?.Set("blight_boss", 1) }
                 : null;
             uint id = await SpawnMonster(player, variety, d.Level, rarity, end.X, end.Y,
-                log: rarity == MonsterRarity.Unique, alone: false, instanceOwned: true, ownedMaximumLife: ownedLife, shape: bossShape);
+                log: rarity == MonsterRarity.Unique, alone: false, extraMods: laneDamage, instanceOwned: true,
+                ownedMaximumLife: ownedLife, shape: bossShape);
             if (id == 0) continue;
             lock (d)
             {
@@ -1293,19 +1296,10 @@ public sealed class BlightEncounter
         var members = Members(player);
         if (won)
         {
-            await BlightChests.SpawnVictoryChests(player, d, Shared, Members);
-            // Fungal Horizons: grant Blightreach buff (BuffDefinitions 2512) so remaining map drops convert to Blighted maps!
-            if (stats.GetValueOrDefault(Stat.MapBlightTouchedBuffOnBlightEncounterComplete) > 0 && player.Instance is { } inst)
-            {
-                BlightreachInstances.AddOrUpdate(inst, BlightreachMarker);
+            if (stats.GetValueOrDefault(Stat.MapBlightTouchedBuffOnBlightEncounterComplete) > 0)
                 foreach (var member in members)
-                {
-                    ushort buffInst = member.NextBuff++;
-                    if (buffInst == 0) buffInst = member.NextBuff++;
-                    await SendWorldRecord(member, member.Id, InstanceEntities.AddBuff(member.Id, buffInst, BlightTowers.BlightreachBuffRow),
-                        "0x01c1 Fungal Horizons Blightreach buff 2512");
-                }
-            }
+                    member.Area.Buffs.Set(member.Id, BuffRows.Spec(BlightTowers.BlightreachBuffRow, member.Id, null, BlightreachSeconds));
+            await BlightChests.SpawnVictoryChests(player, d, Shared, Members);
             var winFlags = new List<string>
             {
                 BlightTables.QuestFlagIds.Success,
@@ -1364,8 +1358,7 @@ public sealed class BlightEncounter
 
     // ---- Kills, Damage Scaling & Drops -------------------------------------------------------------------------------------------
 
-    /// <summary>GameEvents.OutgoingDamage: applies Cassia's Pride (-75% player damage vs Blight monsters) and
-    /// Sturdy Construction (+12% + small nodes increased damage taken by Blight monsters). O(1) no-op outside Blight.</summary>
+    /// <summary>GameEvents.OutgoingDamage: applies Sturdy Construction's increased damage taken to lane monsters.</summary>
     public DamagePacket OnOutgoingDamage(Player player, IReadOnlyDictionary<uint, int> playerStats, SpawnedMonster target, DamagePacket rolled)
     {
         if (Of(player) is not { } run) return rolled;
@@ -1377,14 +1370,8 @@ public sealed class BlightEncounter
         if (!isBlightMonster) return rolled;
 
         var stats = AreaStats(player);
-        double factor = 1.0;
-        int cassiasPride = stats.GetValueOrDefault(Stat.MapBlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal);
-        // Atlas Keystone Cassia's Pride (PassiveSkills 4794) grants atlas_keystone_cassias_pride = 1 -> -75% player damage.
-        if (cassiasPride == 0 && stats.GetValueOrDefault(Stat.AtlasKeystoneCassiasPride) > 0) cassiasPride = -75;
-        if (cassiasPride != 0) factor *= Math.Max(0.05, 1.0 + cassiasPride / 100.0);
         int sturdyTakePct = stats.GetValueOrDefault(Stat.MapBlightMonstersTakePlusPctDamage);
-        if (sturdyTakePct != 0) factor *= Math.Max(0.1, 1.0 + sturdyTakePct / 100.0);
-        return Math.Abs(factor - 1.0) < 1e-6 ? rolled : rolled.Scale(factor);
+        return sturdyTakePct == 0 ? rolled : rolled.Scale(Math.Max(0.1, 1.0 + sturdyTakePct / 100.0));
     }
 
     /// <summary>GameEvents.Drops: scales Blight monster drops (Atlas IIQ + Scarab of Invigoration), banks drops for
@@ -1395,18 +1382,20 @@ public sealed class BlightEncounter
         var inst = player.Instance;
         if (inst is null) return;
 
-        // 1. Fungal Horizons Blightreach buff: convert dropped regular maps into Blighted Maps for the rest of the area.
-        if (BlightreachInstances.TryGetValue(inst, out _))
+        // Fungal Horizons uses the same timed buff on the looting player that the client displays.
+        if (HasBlightreach(player))
         {
             var stats = AreaStats(player);
             int convPct = stats.GetValueOrDefault(Stat.MapDropChanceToConvertToBlightMapPct);
-            int chance = convPct > 0 ? convPct : 100;
+            int chance = convPct > 0 ? Math.Min(100, convPct) : 50;
             bool blooming = stats.GetValueOrDefault(Stat.MapBlightMapsDropAsUberBlightMaps) > 0;
             bool randomAnoints = stats.GetValueOrDefault(Stat.MapBlightedMapsDropWithRandomAnoints) > 0;
             var modCatalog = ItemsFor(player).Mods;
             roll.Changes.Add((drop, rng) =>
             {
-                if (!CurrencyEffects.IsMap(drop.Item, drop.Type) || rng.Next(100) >= chance) return [drop];
+                if (drop.Type.Class != MapDevice.MapClass || drop.Item.Rarity == ItemRarity.Unique
+                    || drop.Item.Mods.Any(mod => modCatalog.ByHash(mod.Hash)?.Stats.Any(stat => stat.Id == Stat.IsBlightedMap) == true)
+                    || rng.Next(100) >= chance) return [drop];
                 bool uber = blooming && drop.Item.ItemLevel >= 81;
                 return [drop with { Item = BlightChests.MakeBlightedMap(drop.Item, uber, randomAnoints, rng, modCatalog) }];
             });
@@ -1577,9 +1566,6 @@ public sealed class BlightEncounter
         }
     }
 
-    /// <summary>Clears static Blightreach instance state on module unload.</summary>
-    public static void ClearBlightreach() => BlightreachInstances.Clear();
-
-    /// <summary>Whether Fungal Horizons' Blightreach buff is currently active in <paramref name="instance"/>.</summary>
-    public static bool HasBlightreach(InstanceState? instance) => instance is not null && BlightreachInstances.TryGetValue(instance, out _);
+    public static bool HasBlightreach(Player player) =>
+        player.Area.Buffs.Has(player.Id, BlightTowers.BlightreachBuffRow, player.Id);
 }
