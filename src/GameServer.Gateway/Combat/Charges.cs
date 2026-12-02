@@ -86,11 +86,19 @@ public static class Charges
     /// <summary>What a type allows now: its maximum, its minimum (already capped by the maximum) and how long a gained
     /// charge lasts, in milliseconds.</summary>
     public static Func<int, int, double, double>? DurationMsFormula;
+    public static Func<int, int, int, int, int>? MinimumClampedFormula;
 
     public static double ComputeDurationMs(int increased, int more)
     {
         double code = BaseDurationMs * Math.Max(0, 100 + increased) / 100.0 * Math.Max(0, 100 + more) / 100.0;
         return DurationMsFormula is { } f ? f(increased, more, code) : code;
+    }
+
+    public static int ComputeMinimumClamped(int baseMin, int allMin, int maximum)
+    {
+        int cap = Math.Max(0, maximum);
+        int code = Math.Clamp(baseMin + allMin, 0, cap);
+        return MinimumClampedFormula is { } f ? f(baseMin, allMin, cap, code) : code;
     }
 
     public readonly record struct Limits(int Maximum, int Minimum, int DurationMs);
@@ -110,7 +118,7 @@ public static class Charges
     public static Limits LimitsOf(ChargeType type, Func<uint, int> get, int held = 0, int? maximum = null)
     {
         maximum ??= PanelMaximum(type, get);
-        int minimum = Math.Clamp(get(BaseMinimums[Index(type)]) + get(Stat.MinimumFrenzyPowerEnduranceCharges), 0, maximum.Value);
+        int minimum = ComputeMinimumClamped(get(BaseMinimums[Index(type)]), get(Stat.MinimumFrenzyPowerEnduranceCharges), maximum.Value);
         int increased = get(Stat.ChargeDurationPlusPct) + get(Stat.BaseChargeDurationPlusPct) + type switch
         {
             ChargeType.Endurance => get(Stat.EnduranceChargeDurationPlusPct),

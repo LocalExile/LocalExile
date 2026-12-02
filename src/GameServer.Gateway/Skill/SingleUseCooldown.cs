@@ -69,7 +69,8 @@ public readonly record struct SingleUseCooldown(int BaseMilliseconds, int Recove
         if (effectId is "Dash" or "DashHardMode" or "DashArborix" or "DashRoyale")
             uses += (long)Get(player, Stat.QuickDodgeAddedCooldownCount) + Get(own, Stat.QuickDodgeAddedCooldownCount);
         if (effectId is "SupportBluntWeaponShockwave" or "TriggeredSupportVoidShockwave" or "GoreShockwave")
-            uses += (long)Get(player, Stat.ShockwaveSupportAddedCooldownCount) + Get(own, Stat.ShockwaveSupportAddedCooldownCount);
+            uses += (long)Get(player, Stat.ShockwaveSupportAddedCooldownCount) + Get(own, Stat.ShockwaveSupportAddedCooldownCount)
+                + Get(player, Stat.LocalRightRingSlotShockwaveSupportAddedCooldownCount);
         // Second Wind adds a stored use only to a non-instant skill. Its recovery penalty still affects instant skills.
         if (!skills.IsInstant(effect)) uses += Math.Max(0, Get(own, Stat.SupportAddedCooldownCountIfNotInstant));
         if (Get(own, Stat.SupportDoubleNumberOfCooldownUses) != 0 || Get(player, Stat.SupportDoubleNumberOfCooldownUses) != 0)

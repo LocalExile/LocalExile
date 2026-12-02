@@ -45,9 +45,31 @@ public static class Flasks
         (f.LifePerUse > 0 && (life < maxLife || lifeStaysAtFull))
         || (f.ManaPerUse > 0 && (mana < unreservedMana || manaStaysAtFull));
 
+    public static Func<int, int, int, int, int>? GainedChargesFormula;
+    public static Func<double, double, double, double>? RecoveryRateFormula;
+    public static Func<int, double, double, double, double, double, double, double>? QueueRateFormula;
+
+    public static int ComputeGainedCharges(int current, int maxCharges, int gain)
+    {
+        int code = (int)Math.Min(maxCharges, (long)current + gain);
+        return GainedChargesFormula is { } f ? f(current, maxCharges, gain, code) : code;
+    }
+
+    public static double ComputeRecoveryRate(double amount, double seconds)
+    {
+        double code = amount / seconds;
+        return RecoveryRateFormula is { } f ? f(amount, seconds, code) : code;
+    }
+
+    public static double ComputeQueueRate(int queue, double lifePerSec, double manaPerSec, double manaAtEnd, double started, double ends)
+    {
+        double code = queue == 1 ? lifePerSec : manaPerSec + (ends > started ? manaAtEnd / (ends - started) : 0);
+        return QueueRateFormula is { } f ? f(queue, lifePerSec, manaPerSec, manaAtEnd, started, ends, code) : code;
+    }
+
     /// <summary>The flask with <paramref name="charges"/> more, up to its maximum.</summary>
     public static Item Gain(Item flask, Flask f, int charges) =>
-        flask with { Charges = (int)Math.Min(f.MaxCharges, (long)flask.Charges + charges) };
+        flask with { Charges = ComputeGainedCharges(flask.Charges, f.MaxCharges, charges) };
 
     /// <summary>A flask's buff on the player (S→C 0x1c1): its duration in flags bit1's field, which the client reads as an
     /// f32 in seconds (+0x68, reader 0x141fe6090; without it +infinity), and the flask-bar cell as the source skill (+0x60):
@@ -74,10 +96,10 @@ public static class Flasks
         bool hybrid = use.Life > 0 && use.Mana + use.ManaAtEnd > 0;
         double lifeSeconds = use.LifeSeconds ?? use.Seconds, manaSeconds = use.ManaSeconds ?? use.Seconds;
         if (use.Life > 0 && lifeSeconds > 0)
-            effects.Add(new(slot, nextBuff(), lifeBuffRow, use.Life / lifeSeconds, 0, now, now + lifeSeconds,
+            effects.Add(new(slot, nextBuff(), lifeBuffRow, ComputeRecoveryRate(use.Life, lifeSeconds), 0, now, now + lifeSeconds,
                 LifeStays: use.LifeStaysAtFull, NoQueue: hybrid ? use.LifeStaysAtFull : use.NoQueue) { ItemId = itemId });
         if (use.Mana + use.ManaAtEnd > 0 && manaSeconds > 0)
-            effects.Add(new(slot, nextBuff(), manaBuffRow, 0, use.Mana / manaSeconds, now, now + manaSeconds,
+            effects.Add(new(slot, nextBuff(), manaBuffRow, 0, ComputeRecoveryRate(use.Mana, manaSeconds), now, now + manaSeconds,
                 use.ManaAtEnd, ManaStays: use.ManaStaysAtFull, NoQueue: hybrid ? use.ManaStaysAtFull : use.NoQueue) { ItemId = itemId });
         return effects;
     }
@@ -107,7 +129,7 @@ public static class Flasks
         public int Queue => NoQueue || Buff == 0 ? 0 : LifePerSecond > 0 ? 1 : 2;
 
         /// <summary>Its regeneration rate in its queue.</summary>
-        public double Rate => Queue == 1 ? LifePerSecond : ManaPerSecond + (Ends > Started ? ManaAtEnd / (Ends - Started) : 0);
+        public double Rate => ComputeQueueRate(Queue, LifePerSecond, ManaPerSecond, ManaAtEnd, Started, Ends);
     }
 
     /// <summary>The flasks recovering on one connection. Life flask effects queue, the one with the highest rate recovering

@@ -363,8 +363,14 @@ public static partial class Game
         {
             if (golem.Definition.Kind == "RagingSpirit" && Get(Stat.RagingSpiritDamagePlusPct) is int spiritDamage and not 0)
                 values[Stat.DamagePlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.DamagePlusPct) + spiritDamage);
-            if (golem.Definition.Kind == "Spectre" && Get(Stat.SpectresCriticalStrikeChancePlusPct) is int spectreCrit and not 0)
-                values[Stat.CriticalStrikeChancePlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.CriticalStrikeChancePlusPct) + spectreCrit);
+            if (golem.Definition.Kind == "Spectre")
+            {
+                if (Get(Stat.SpectresCriticalStrikeChancePlusPct) is int spectreCrit and not 0)
+                    values[Stat.CriticalStrikeChancePlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.CriticalStrikeChancePlusPct) + spectreCrit);
+                AddStat(Stat.DamagePlusPct, Get(Stat.SpectreDamagePlusPct));
+            }
+            if (golem.Definition.Kind == "AnimatedGuardian")
+                AddStat(Stat.BaseResistAllElementsPct, Get(Stat.AnimateGuardianElementalResistancesPct));
             values[Stat.GlobalMinimumAddedPhysicalDamage] = values.GetValueOrDefault(Stat.GlobalMinimumAddedPhysicalDamage)
                 + Get(Stat.NonGolemMinionGlobalMinimumAddedPhysicalDamage);
             values[Stat.GlobalMaximumAddedPhysicalDamage] = values.GetValueOrDefault(Stat.GlobalMaximumAddedPhysicalDamage)
@@ -373,6 +379,7 @@ public static partial class Game
             values[Stat.BaseMovementVelocityPlusPct] = values.GetValueOrDefault(Stat.Of("movement_speed_+%")) + values.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct);
             if (golem.Definition.Kind is "Skeleton" or "VaalSkeleton")
             {
+                AddStat(Stat.DamagePlusPct, Get(Stat.SkeletonsDamagePlusPct));
                 values[Stat.AttackSpeedPlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.AttackSpeedPlusPct)
                     + Get(Stat.SkeletonAttackSpeedPlusPct));
                 values[Stat.CastSpeedPlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.CastSpeedPlusPct)

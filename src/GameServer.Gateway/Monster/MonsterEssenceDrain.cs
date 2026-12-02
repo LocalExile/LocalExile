@@ -82,6 +82,22 @@ public sealed class MonsterEssenceDrain
         Func<double, double, double>? factorBetween) =>
         Advance(now, factor, dealt, factorBetween, double.PositiveInfinity);
 
+    public static Func<double, int, double, double>? SegmentLeechFormula;
+    public static Func<double, double, double, double, double, double, double>? KillTimeFormula;
+
+    public static double ComputeSegmentLeech(double segment, int leechPermyriad)
+    {
+        double code = segment * leechPermyriad / 10000.0;
+        return SegmentLeechFormula is { } f ? f(segment, leechPermyriad, code) : code;
+    }
+
+    public static double ComputeKillTime(double t, double next, double damageToKill, double damage, double segment)
+    {
+        if (!double.IsFinite(damageToKill)) return t + (next - t);
+        double code = t + (next - t) * Math.Min(1, (damageToKill - damage) / segment);
+        return KillTimeFormula is { } f ? f(t, next, damageToKill, damage, segment, code) : code;
+    }
+
     public (int Damage, double Leech) Advance(double now, double factor, Action<Cast, double, double>? dealt,
         Func<double, double, double>? factorBetween, double damageToKill)
     {
@@ -104,9 +120,9 @@ public sealed class MonsterEssenceDrain
                 if (segment > 0 && damage < damageToKill)
                 {
                     DamageLoot = EarliestLootAt(t);
-                    DamageLootAt = t + (next - t) * Math.Min(1, (damageToKill - damage) / segment);
+                    DamageLootAt = ComputeKillTime(t, next, damageToKill, damage, segment);
                 }
-                double share = segment * strongest.Cast.LeechPermyriad / 10000.0;
+                double share = ComputeSegmentLeech(segment, strongest.Cast.LeechPermyriad);
                 damage += segment;
                 leech += share;
                 dealt?.Invoke(strongest.Cast, segment, share);

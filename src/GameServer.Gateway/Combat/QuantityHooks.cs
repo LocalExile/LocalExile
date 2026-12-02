@@ -195,7 +195,47 @@ public static class QuantityHooks
         MonLeechInputs = ["damage", "any_pm", "phys_atk", "phys_atk_pm", "phys", "phys_pm", "ele", "ele_pm"],
         LifeAddFireInputs = ["max_life", "percent"],
         WardAddChaosInputs = ["ward", "percent"],
-        WardAbsorbInputs = ["maximum", "amount", "bypass"];
+        WardAbsorbInputs = ["maximum", "amount", "bypass"],
+        // Wave 13 input arrays (39 Gateway hooks + 8 Wave11 + 4 LeechLimits + 5 LeechRecoveryState = 56 new formulas -> 364 total!).
+        TincEffInputs = ["raw_pct"],
+        TincDebuffInputs = ["base_sec", "inc_pct", "warden_more", "virt_more"],
+        TincCdInputs = ["base_sec", "local_cd", "char_cd"],
+        TincBurnInputs = ["stacks", "max_resource", "ignored_stacks"],
+        TincCdRemInputs = ["until", "now"],
+        UtilFlaskDurInputs = ["base_sec", "local_dur", "char_dur", "quality", "local_more"],
+        UtilFlaskOnslaughtInputs = ["effect", "onslaught_pct"],
+        UtilFlaskExpiryInputs = ["started", "ends", "expiry_rate"],
+        UtilFlaskBaseInputs = ["recovery_time"],
+        FlaskGainChInputs = ["current", "max_charges", "gain"],
+        FlaskRecRateInputs = ["amount", "seconds"],
+        FlaskQueueRateInputs = ["queue", "life_per_sec", "mana_per_sec", "mana_at_end", "started", "ends"],
+        ItemModScaleInputs = ["value", "percent"],
+        ItemShieldBlockInputs = ["no_block", "base_block", "added_block", "inc_pct"],
+        ItemAttrReqInputs = ["basis", "flat", "all_pct", "attr_pct"],
+        ItemModLvlInputs = ["mod_level"],
+        AilChillCapInputs = ["override_cap"],
+        AilShockCapInputs = ["voltaxic", "bonus"],
+        AilEffModInputs = ["attacker_virt", "ranger_more", "target_self"],
+        AilNoDmgMagInputs = ["cap", "base_val", "eff_mod"],
+        AilScaleDurInputs = ["base_sec", "att_inc", "self_minus", "buildup_inc", "buildup_stacks"],
+        AilThawChillInputs = ["att_inc", "self_minus"],
+        IgnDpsMinInputs = ["per_minute", "faster"],
+        IgnEffSecInputs = ["base_sec", "faster", "dur_mult"],
+        IgnChClampInputs = ["raw_chance"],
+        IgnStacksInputs = ["extra"],
+        ContUntilInputs = ["start", "seconds", "duration_rate"],
+        ContSegDmgInputs = ["dps", "elapsed", "factor"],
+        ContSampleInputs = ["previous", "last", "fraction"],
+        EdSegLeechInputs = ["segment", "leech_pm"],
+        EdKillTimeInputs = ["t", "next", "damage_to_kill", "damage", "segment"],
+        TotemRedirInputs = ["damage", "pct", "life"],
+        TotemLimitInputs = ["limit", "ordinary", "max_bonus"],
+        ChargeMinInputs = ["base_min", "all_min", "maximum"],
+        SpiderWebUntilInputs = ["now", "seconds", "expiry_rate"],
+        RecoupSegInputs = ["now", "until", "paid", "rate"],
+        HitMoreFacInputs = ["pct"],
+        HitMaxBoundInputs = ["min_val", "max_val", "max_more_pct"],
+        HitSpellScaleInputs = ["increased", "spell_more", "charges"];
     static int _installed;
 
     public static void Install()
@@ -884,5 +924,136 @@ public static class QuantityHooks
         var wdAb = Quantities.For("ward_absorbed_hit", WardAbsorbInputs);
         WardState.AbsorbedFormula = wdAb is null ? null
             : (mx, am, by, code) => Whole(Quantities.Run(wdAb, code, [mx, am, by]));
+
+        // Wave 13 formulas (39 Gateway hooks + 8 Wave11 + 4 LeechLimits + 5 LeechRecoveryState = 56 new table-driven formulas -> 364 total!).
+        var tcEff = Quantities.For("tincture_effect_multiplier", TincEffInputs, inDoubles: true);
+        Tinctures.EffectMultiplierFormula = tcEff is null ? null
+            : (rp, code) => Quantities.RunDouble(tcEff, code, [rp]);
+        var tcDb = Quantities.For("tincture_debuff_interval", TincDebuffInputs, inDoubles: true);
+        Tinctures.DebuffIntervalFormula = tcDb is null ? null
+            : (bs, ip, wm, vm, code) => Quantities.RunDouble(tcDb, code, [bs, ip, wm, vm]);
+        var tcCd = Quantities.For("tincture_cooldown_seconds", TincCdInputs, inDoubles: true);
+        Tinctures.CooldownSecondsFormula = tcCd is null ? null
+            : (bs, lc, cc, code) => Quantities.RunDouble(tcCd, code, [bs, lc, cc]);
+        var tcBn = Quantities.For("tincture_burn_per_second", TincBurnInputs, inDoubles: true);
+        Tinctures.BurnPerSecondFormula = tcBn is null ? null
+            : (st, mr, ig, code) => Quantities.RunDouble(tcBn, code, [st, mr, ig]);
+        var tcRm = Quantities.For("tincture_cooldown_remaining", TincCdRemInputs, inDoubles: true);
+        Tinctures.CooldownRemainingFormula = tcRm is null ? null
+            : (un, nw, code) => Quantities.RunDouble(tcRm, code, [un, nw]);
+
+        var ufDr = Quantities.For("utility_flask_duration_seconds", UtilFlaskDurInputs, inDoubles: true);
+        UtilityFlasks.DurationSecondsFormula = ufDr is null ? null
+            : (bs, ld, cd, ql, lm, code) => Quantities.RunDouble(ufDr, code, [bs, ld, cd, ql, lm]);
+        var ufOn = Quantities.For("utility_flask_onslaught_effect", UtilFlaskOnslaughtInputs, inDoubles: true);
+        UtilityFlasks.OnslaughtEffectFormula = ufOn is null ? null
+            : (ef, op, code) => Quantities.RunDouble(ufOn, code, [ef, op]);
+        var ufEx = Quantities.For("utility_flask_expiry_seconds", UtilFlaskExpiryInputs, inDoubles: true);
+        UtilityFlasks.ExpiryDeadlineFormula = ufEx is null ? null
+            : (st, en, er, code) => Quantities.RunDouble(ufEx, code, [st, en, er]);
+        var ufBs = Quantities.For("utility_flask_base_seconds", UtilFlaskBaseInputs, inDoubles: true);
+        UtilityFlasks.BaseSecondsFormula = ufBs is null ? null
+            : (rt, code) => Quantities.RunDouble(ufBs, code, [rt]);
+
+        var flGn = Quantities.For("flask_gained_charges", FlaskGainChInputs);
+        Flasks.GainedChargesFormula = flGn is null ? null
+            : (cu, mx, gn, code) => Whole(Quantities.Run(flGn, code, [cu, mx, gn]));
+        var flRr = Quantities.For("flask_recovery_rate_per_second", FlaskRecRateInputs, inDoubles: true);
+        Flasks.RecoveryRateFormula = flRr is null ? null
+            : (am, sc, code) => Quantities.RunDouble(flRr, code, [am, sc]);
+        var flQr = Quantities.For("flask_queue_rate", FlaskQueueRateInputs, inDoubles: true);
+        Flasks.QueueRateFormula = flQr is null ? null
+            : (qu, lp, mp, me, st, en, code) => Quantities.RunDouble(flQr, code, [qu, lp, mp, me, st, en]);
+
+        var imSc = Quantities.For("item_mod_scaled_value", ItemModScaleInputs);
+        ItemModStats.ScaledValueFormula = imSc is null ? null
+            : (vl, pc, code) => Whole(Quantities.Run(imSc, code, [vl, pc]));
+        var imSb = Quantities.For("item_shield_block_chance", ItemShieldBlockInputs);
+        ItemModStats.ShieldBlockFormula = imSb is null ? null
+            : (nb, bb, ab, ip, code) => Whole(Quantities.Run(imSb, code, [nb ? 1 : 0, bb, ab, ip]));
+        var imAr = Quantities.For("item_attribute_requirement_scaled", ItemAttrReqInputs, inDoubles: true);
+        ItemModStats.AttributeRequirementFormula = imAr is null ? null
+            : (bs, fl, ap, at, code) => Whole(Quantities.RunDouble(imAr, code, [bs, fl, ap, at]));
+        var imLv = Quantities.For("item_mod_level_requirement", ItemModLvlInputs);
+        ItemModStats.ModLevelRequirementFormula = imLv is null ? null
+            : (ml, code) => Whole(Quantities.Run(imLv, code, [ml]));
+
+        var alCc = Quantities.For("ailment_chill_cap", AilChillCapInputs);
+        MonsterElementalAilments.ChillCapFormula = alCc is null ? null
+            : (ov, code) => Whole(Quantities.Run(alCc, code, [ov]));
+        var alSc = Quantities.For("ailment_shock_cap", AilShockCapInputs);
+        MonsterElementalAilments.ShockCapFormula = alSc is null ? null
+            : (vx, bn, code) => Whole(Quantities.Run(alSc, code, [vx ? 1 : 0, bn]));
+        var alEm = Quantities.For("ailment_effect_modifier", AilEffModInputs, inDoubles: true);
+        MonsterElementalAilments.EffectModifierFormula = alEm is null ? null
+            : (av, rm, ts, code) => Quantities.RunDouble(alEm, code, [av, rm, ts]);
+        var alNd = Quantities.For("ailment_without_damage_magnitude", AilNoDmgMagInputs, inDoubles: true);
+        MonsterElementalAilments.WithoutDamageMagnitudeFormula = alNd is null ? null
+            : (cp, bv, em, code) => Quantities.RunDouble(alNd, code, [cp, bv, em]);
+        var alSd = Quantities.For("ailment_scaled_duration", AilScaleDurInputs, inDoubles: true);
+        MonsterElementalAilments.ScaledDurationFormula = alSd is null ? null
+            : (bs, ai, sm, bi, bk, code) => Quantities.RunDouble(alSd, code, [bs, ai, sm, bi, bk]);
+        var alTc = Quantities.For("ailment_thaw_chill_duration", AilThawChillInputs, inDoubles: true);
+        MonsterElementalAilments.ThawChillDurationFormula = alTc is null ? null
+            : (ai, sm, code) => Quantities.RunDouble(alTc, code, [ai, sm]);
+
+        var igDm = Quantities.For("ignite_dps_from_per_minute", IgnDpsMinInputs, inDoubles: true);
+        MonsterIgnites.DpsFromPerMinuteFormula = igDm is null ? null
+            : (pm, fs, code) => Quantities.RunDouble(igDm, code, [pm, fs]);
+        var igEs = Quantities.For("ignite_effective_seconds", IgnEffSecInputs, inDoubles: true);
+        MonsterIgnites.EffectiveSecondsFormula = igEs is null ? null
+            : (bs, fs, dm, code) => Quantities.RunDouble(igEs, code, [bs, fs, dm]);
+        var igCc = Quantities.For("ignite_chance_clamped", IgnChClampInputs);
+        MonsterIgnites.ChanceClampedFormula = igCc is null ? null
+            : (rc, code) => Whole(Quantities.Run(igCc, code, [rc]));
+        var igSt = Quantities.For("ignite_stacks_allowed", IgnStacksInputs);
+        MonsterIgnites.StacksAllowedFormula = igSt is null ? null
+            : (ex, code) => Whole(Quantities.Run(igSt, code, [ex]));
+
+        var cnUn = Quantities.For("contagion_effective_until", ContUntilInputs, inDoubles: true);
+        MonsterContagion.EffectiveUntilFormula = cnUn is null ? null
+            : (st, sc, dr, code) => Quantities.RunDouble(cnUn, code, [st, sc, dr]);
+        var cnSg = Quantities.For("contagion_segment_damage", ContSegDmgInputs, inDoubles: true);
+        MonsterContagion.SegmentDamageFormula = cnSg is null ? null
+            : (dp, el, fc, code) => Quantities.RunDouble(cnSg, code, [dp, el, fc]);
+        var cnSm = Quantities.For("contagion_sample_time", ContSampleInputs, inDoubles: true);
+        MonsterContagion.SampleTimeFormula = cnSm is null ? null
+            : (pr, ls, fr, code) => Quantities.RunDouble(cnSm, code, [pr, ls, fr]);
+
+        var edLc = Quantities.For("essence_drain_segment_leech", EdSegLeechInputs, inDoubles: true);
+        MonsterEssenceDrain.SegmentLeechFormula = edLc is null ? null
+            : (sg, pm, code) => Quantities.RunDouble(edLc, code, [sg, pm]);
+        var edKt = Quantities.For("essence_drain_kill_time", EdKillTimeInputs, inDoubles: true);
+        MonsterEssenceDrain.KillTimeFormula = edKt is null ? null
+            : (t, nx, dk, dm, sg, code) => Quantities.RunDouble(edKt, code, [t, nx, dk, dm, sg]);
+
+        var ttRd = Quantities.For("totem_redirect_share", TotemRedirInputs);
+        TotemState.RedirectShareFormula = ttRd is null ? null
+            : (dm, pc, lf, code) => Whole(Quantities.Run(ttRd, code, [dm, pc, lf]));
+        var ttSl = Quantities.For("totem_shared_limit", TotemLimitInputs);
+        TotemState.SharedLimitFormula = ttSl is null ? null
+            : (lm, od, mb, code) => Whole(Quantities.Run(ttSl, code, [lm, od, mb]));
+
+        var cgMn = Quantities.For("charge_minimum_clamped", ChargeMinInputs);
+        Charges.MinimumClampedFormula = cgMn is null ? null
+            : (bm, am, mx, code) => Whole(Quantities.Run(cgMn, code, [bm, am, mx]));
+
+        var swUn = Quantities.For("spider_web_until", SpiderWebUntilInputs, inDoubles: true);
+        SpiderWebState.UntilFormula = swUn is null ? null
+            : (nw, sc, er, code) => Quantities.RunDouble(swUn, code, [nw, sc, er]);
+
+        var rcSg = Quantities.For("recoup_segment_gain", RecoupSegInputs, inDoubles: true);
+        RecoupRecovery.SegmentGainFormula = rcSg is null ? null
+            : (nw, un, pd, rt, code) => Quantities.RunDouble(rcSg, code, [nw, un, pd, rt]);
+
+        var htMr = Quantities.For("hit_more_factor_from_pct", HitMoreFacInputs, inDoubles: true);
+        PlayerHitDamage.MoreFactorFormula = htMr is null ? null
+            : (pc, code) => Quantities.RunDouble(htMr, code, [pc]);
+        var htMx = Quantities.For("hit_max_bound_scaled", HitMaxBoundInputs, inDoubles: true);
+        PlayerHitDamage.MaxBoundScaledFormula = htMx is null ? null
+            : (mn, mx, mm, code) => Quantities.RunDouble(htMx, code, [mn, mx, mm]);
+        var htSp = Quantities.For("hit_spell_scale_factor", HitSpellScaleInputs, inDoubles: true);
+        PlayerHitDamage.SpellScaleFactorFormula = htSp is null ? null
+            : (ic, sm, cg, code) => Quantities.RunDouble(htSp, code, [ic, sm, cg]);
     }
 }

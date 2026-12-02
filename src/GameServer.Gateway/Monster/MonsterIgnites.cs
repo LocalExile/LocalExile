@@ -81,7 +81,7 @@ public sealed class MonsterIgnites
             double faster = Faster(get, attackHand);
             if (faster <= 0) return None;
             double Row(string bound, string kind) =>
-                r.GetValueOrDefault(Stat.Of($"{bound}_ignite_damage_to_deal_per_minute_from_{kind}_{hand}_damage")) / 60.0 * faster;
+                ComputeDpsFromPerMinute(r.GetValueOrDefault(Stat.Of($"{bound}_ignite_damage_to_deal_per_minute_from_{kind}_{hand}_damage")), faster);
             // Shaper of Flames: "Hits always Ignite" (always_ignite). Attack and weapon tincture ignite stats apply to weapon hands only.
             bool tinctureWeapon = attackHand && get(Stat.TinctureApplied) != 0;
             long chance = (long)get(Stat.BaseChanceToIgnitePct) + get(Stat.ChanceToFreezeShockIgnitePct)
@@ -91,11 +91,10 @@ public sealed class MonsterIgnites
             double baseDuration = Ailments.IgniteDurationSeconds;
             double incDuration = (double)get(Stat.IgniteDurationPlusPct) + get(Stat.BaseAllAilmentDurationPlusPct) + additionalDurationPct
                 + (tinctureWeapon ? get(Stat.ElementalAilmentDurationPlusPctWithTincturedWeapons) : 0);
-            double seconds = BaseSeconds(baseDuration, incDuration) / faster
-                * DurationMultiplier(get);
-            return new((int)Math.Clamp(chance, 0, 100), Row("minimum", "non_critical"), Row("maximum", "non_critical"),
+            double seconds = ComputeEffectiveSeconds(BaseSeconds(baseDuration, incDuration), faster, DurationMultiplier(get));
+            return new(ComputeChanceClamped(chance), Row("minimum", "non_critical"), Row("maximum", "non_critical"),
                 Row("minimum", "critical"), Row("maximum", "critical"), seconds,
-                Stacks: (int)Math.Clamp(1L + get(Stat.NumberOfAdditionalIgnitesAllowed), 1, int.MaxValue),
+                Stacks: ComputeStacksAllowed(get(Stat.NumberOfAdditionalIgnitesAllowed)),
                 FireExposure: get(Stat.IgnitesApplyFireResistancePlus),
                 AllDamage: get(Stat.AllDamageCanIgnite) != 0 || tinctureWeapon && get(Stat.AllDamageWithTincturedWeaponsCanIgnite) != 0,
                 NeverFromCrit: get(Stat.KeystoneElementalOverload) != 0,
@@ -115,6 +114,34 @@ public sealed class MonsterIgnites
     public static Func<double, double, double>? FasterFormula;
     public static Func<int, double, double>? SelfDurationFormula;
     public static Func<int, double, double>? DurationMultiplierFormula;
+    public static Func<int, double, double, double>? DpsFromPerMinuteFormula;
+    public static Func<double, double, double, double, double>? EffectiveSecondsFormula;
+    public static Func<long, int, int>? ChanceClampedFormula;
+    public static Func<int, int, int>? StacksAllowedFormula;
+
+    public static double ComputeDpsFromPerMinute(int perMinute, double faster)
+    {
+        double code = perMinute / 60.0 * faster;
+        return DpsFromPerMinuteFormula is { } f ? f(perMinute, faster, code) : code;
+    }
+
+    public static double ComputeEffectiveSeconds(double baseSec, double faster, double durMult)
+    {
+        double code = baseSec / faster * durMult;
+        return EffectiveSecondsFormula is { } f ? f(baseSec, faster, durMult, code) : code;
+    }
+
+    public static int ComputeChanceClamped(long rawChance)
+    {
+        int code = (int)Math.Clamp(rawChance, 0, 100);
+        return ChanceClampedFormula is { } f ? f(rawChance, code) : code;
+    }
+
+    public static int ComputeStacksAllowed(int extra)
+    {
+        int code = (int)Math.Clamp(1L + extra, 1, int.MaxValue);
+        return StacksAllowedFormula is { } f ? f(extra, code) : code;
+    }
 
     public static double BaseSeconds(double baseSeconds, double increasedPct)
     {

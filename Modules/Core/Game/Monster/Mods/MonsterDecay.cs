@@ -36,6 +36,9 @@ public static partial class Game
         DecayContact contact)
     {
         long basis = (long)caster.GetValueOrDefault(DecayOnHit) + (skill?.GetValueOrDefault(DecayOnHit) ?? 0);
+        if (caster.GetValueOrDefault(Stat.Deal1000ChaosDamagePerSecondFor10SecondsOnHit) != 0
+            || (skill?.GetValueOrDefault(Stat.Deal1000ChaosDamagePerSecondFor10SecondsOnHit) ?? 0) != 0)
+            basis += 1000;
         if (basis <= 0 || target is not { Hostile: true, Dead: false, Invulnerable: false, EntranceGrace: false }) return;
 
         int Get(uint key) => ActorScale.Saturate((long)caster.GetValueOrDefault(key) + (skill?.GetValueOrDefault(key) ?? 0));

@@ -68,9 +68,11 @@ public static class DamageStats
                 ? ElementalMore(get(Stat.EssenceSupportElementalDamagePlusPctFinal)) : 1,
             EssenceLowLifeMore(get));
 
-    /// <summary>Additive global increased damage, including weapon-slot global damage (<c>on_weapon_global_damage_+%</c>).</summary>
+    /// <summary>Additive global increased damage, including weapon-slot global damage (<c>on_weapon_global_damage_+%</c>)
+    /// and Vaal skill damage when <c>additive_vaal_skill_damage_modifiers_apply_to_all_skills</c> is active.</summary>
     public static double GlobalDamageIncrease(Func<uint, int> get) =>
-        (double)get(Stat.DamagePlusPct) + get(Stat.OnWeaponGlobalDamagePlusPct);
+        (double)get(Stat.DamagePlusPct) + get(Stat.OnWeaponGlobalDamagePlusPct)
+        + (get(Stat.AdditiveVaalSkillDamageModifiersApplyToAllSkills) != 0 ? get(Stat.VaalSkillDamagePlusPct) : 0);
 
     /// <summary>Additive increased spell damage, including Iron Will's Strength bonus when active.</summary>
     public static double SpellIncrease(Func<uint, int> get) =>
@@ -132,6 +134,7 @@ public static class DamageStats
             : 0)
         + (melee ? get(Stat.MeleeDamagePlusPct) : 0)
         + (type == DamageType.Physical ? (double)get(Stat.PhysicalAttackDamagePlusPct)
+            + get(Stat.PhysicalDamageWithAttackSkillsPlusPct)
             + (melee ? get(Stat.MeleePhysicalDamagePlusPct) : 0) : 0)
         + (type == DamageType.Chaos ? get(Stat.ChaosDamageWithAttackSkillsPlusPct) : 0)
         + (area ? get(Stat.AreaDamagePlusPct) : 0) + (projectile ? get(Stat.ProjectileDamagePlusPct) : 0)

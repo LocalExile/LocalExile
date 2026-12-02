@@ -197,8 +197,9 @@ public static class ManaRecoveryRules
     {
         long flat = player(Stat.SkillManaCostPlus);
         if (channelled is bool channel)
-            flat += player(channel ? Stat.SkillManaCostPlusWithChannellingSkills
-                : Stat.SkillManaCostPlusWithNonChannellingSkills);
+            flat += channel
+                ? player(Stat.SkillManaCostPlusWithChannellingSkills)
+                : (long)player(Stat.SkillManaCostPlusWithNonChannellingSkills) + player(Stat.BaseManaCostPlusWithNonChannellingSkills);
         return flat;
     }
 
