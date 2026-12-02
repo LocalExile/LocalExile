@@ -2,6 +2,22 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    sealed record CoruscatingRegeneration(GameArea Area, double Until, int PerMinute);
+    static readonly RuleTable<Player, CoruscatingRegeneration> CoruscatingRegenerations = new();
+
+    static void AddCoruscatingRegeneration(Player player, Dictionary<uint, int> stats, double now)
+    {
+        if (!CoruscatingRegenerations.TryGetValue(player, out var recovery)) return;
+        if (recovery.Area != player.Area || player.PlayerLife == 0 || recovery.Until <= now)
+        {
+            CoruscatingRegenerations.Remove(player);
+            return;
+        }
+        StatsChangeIn(recovery.Until - now);
+        const uint rate = Stat.BaseEnergyShieldRegenerationRatePerMinute;
+        stats[rate] = ActorScale.Add(rate, stats.GetValueOrDefault(rate), recovery.PerMinute);
+    }
+
     static bool ApplyUtilityResourceEffectsLocked(Player player, IReadOnlyDictionary<uint, int> local,
         int spent, double now, double effectPower, Func<uint, int> character)
     {
@@ -22,6 +38,17 @@ public static partial class Game
                 player.PlayerLife = life;
                 Automation(player).Packets.Add(new([], $"player life {life} (flask)", FlaskOutputPool.Life));
             }
+        }
+        if (local.GetValueOrDefault(Stat.LocalUniqueRemoveLifeAndRegenEsFromRemovedLife) != 0
+            && local.GetValueOrDefault(Stat.LocalUniqueRegenEsFromRemovedLifeDurationMs) is > 0 and var duration
+            && player.PlayerLife > 1)
+        {
+            uint removed = player.PlayerLife - 1;
+            player.PlayerLife = 1;
+            CoruscatingRegenerations.AddOrUpdate(player,
+                new(player.Area, now + duration / 1000d, ActorScale.Saturate(removed * 60_000L / duration)));
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+            Automation(player).Packets.Add(new([], "player life 1 (flask)", FlaskOutputPool.Life));
         }
         if (local.GetValueOrDefault(Stat.LocalFlaskGainChargesConsumedAsVaalSoulsOnUse) == 0
             || player.VaalSoulsRetired || player.VaalPreventionUntil > VaalResourceTime(player)
