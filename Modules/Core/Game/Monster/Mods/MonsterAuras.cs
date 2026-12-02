@@ -57,6 +57,11 @@ public static partial class Game
         public MonsterAuraFlags AppliedAlliedFlags;
         public bool HasTemporalShield;
         public bool HasEncounterShield;
+        public double NextRecoveryChargeAt;
+        public double? RecoveryPulseAt;
+        public (double Start, double End, int PerMinute)? Rejuvenation;
+        public double NextConsecrateAt;
+        public double? ConsecrateAt;
     }
 
     sealed class AreaTemporalCounter
@@ -287,8 +292,6 @@ public static partial class Game
                     if (d2 <= AlliedAuraRadius * AlliedAuraRadius)
                         received |= cf & (MonsterAuraFlags.Speed | MonsterAuraFlags.Damage | MonsterAuraFlags.AccuracyCrit
                             | MonsterAuraFlags.EnergyShield40 | MonsterAuraFlags.EnergyShield35);
-                    if (d2 <= RecoveryAuraRadius * RecoveryAuraRadius)
-                        received |= cf & MonsterAuraFlags.Recovery;
                     if (d2 <= ConsecratedAuraRadius * ConsecratedAuraRadius)
                         received |= cf & MonsterAuraFlags.Consecrated;
                     if (d2 <= 60 * 60)
@@ -309,7 +312,10 @@ public static partial class Game
         }
 
         // 3. Apply/release player-affecting auras (Hinder, Temporal Bubble, Mana Siphoner).
-        var players = frames.Players();
+        if (carriers is not null)
+            foreach (var carrier in carriers)
+                if ((carrier.Flags & MonsterAuraFlags.Recovery) != 0)
+                    StepRejuvenationPulseLocked(area, players, living, carrier.Id, carrier.Monster, carrier.At, now);
         for (int p = 0; p < players.Length; p++)
         {
             var player = players[p];
@@ -392,6 +398,160 @@ public static partial class Game
         }
     }
 
+    static void StepTemporalChainsTotem(Player player, PlayerAuraExposure exposure, uint caster,
+        IReadOnlyDictionary<uint, int>? stats, double now)
+    {
+        if (caster != 0 && (player.FlaskGrounds.CurseImmune || WitchbaneImmunityActive(player, now)
+            || PlayerCurseImmunityAt(player, now, PlayerStatValues(player).GetValueOrDefault)
+            || IsGluttonyOfElementsActive(player)))
+            caster = 0;
+        uint previous = exposure.TemporalChainsCaster;
+        if (previous == caster && (caster == 0 || DebuffsOf.TryGetValue(player, out var debuffs)
+            && debuffs.Active.Any(debuff => ReferenceEquals(debuff.Holder, exposure.TemporalChainsHolder)))) return;
+        bool replace = previous != 0 && previous != caster;
+        exposure.TemporalChainsCaster = caster;
+        _ = AreaFrames.Start(async () =>
+        {
+            if (replace) await ReleasePlayerDebuff(player, exposure.TemporalChainsHolder);
+            if (caster == 0 || stats is null || exposure.TemporalChainsCaster != caster) return;
+            await HoldPlayerDebuff(player, exposure.TemporalChainsHolder, TemporalChainsPlayerBuffRow, caster,
+                new Dictionary<uint, int>
+                {
+                    [Stat.TemporalChainsActionSpeedPlusPctFinal] = stats.GetValueOrDefault(Stat.TemporalChainsActionSpeedPlusPctFinal),
+                    [Stat.TemporalChainsActionSpeedPlusPctVsRareOrUniqueFinal] = stats.GetValueOrDefault(Stat.TemporalChainsActionSpeedPlusPctVsRareOrUniqueFinal),
+                    [Stat.BuffTimePassedPlusPctOtherThanTemporalChains] = stats.GetValueOrDefault(Stat.BuffTimePassedPlusPctOtherThanTemporalChains),
+                });
+        });
+    }
+
+    static bool InMonsterPrideRange(double distanceSquared) =>
+        distanceSquared <= AuraCatalog.BaseRadius * AuraCatalog.BaseRadius;
+
+    static double MonsterPrideTakenFactorLocked(Player player, double now) =>
+        MonsterPrideTakenFactorLocked(player, player.Walk.Position(now), now);
+
+    static double MonsterPrideTakenFactorLocked(Player player, (int X, int Y) at, double now)
+    {
+        if (!PlayerMonsterAuraExposures.TryGetValue(player, out var exposure)
+            || !ReferenceEquals(exposure.PrideArea, player.Area) || exposure.PrideSources is not { Count: > 0 } sources)
+            return 1;
+        double more = 0;
+        foreach (var (monster, contact) in sources)
+        {
+            var center = monster.Walk.Position(now);
+            double dx = at.X - center.X, dy = at.Y - center.Y;
+            if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.EntranceGrace
+                || !InMonsterPrideRange(dx * dx + dy * dy)
+                || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(contact.Id), monster))
+            {
+                sources.Remove(monster);
+                continue;
+            }
+            int min = monster.Effects[Stat.PhysicalDamageAuraNearbyEnemiesPhysicalDamageTakenPlusPct];
+            int max = monster.Effects[Stat.PhysicalDamageAuraNearbyEnemiesPhysicalDamageTakenPlusPctMax];
+            more = Math.Max(more, AuraCatalog.PridePhysicalMore(min, max, now - contact.Entered));
+        }
+        return 1 + more / 100;
+    }
+
+    // ArchnemesisConsecrate (4039): radius 10 from GroundEffectTypes Consecration, with 30% more radius.
+    const double ConsecratedGroundRadius = 13, ConsecratedGroundDuration = 6;
+    const double ConsecratedAuraRadius = 30;
+    const int ConsecratedGroundRegen = 120;
+    static readonly IReadOnlyDictionary<uint, int> MonsterConsecratedGroundStats =
+        new Dictionary<uint, int> { [Stat.LifeRegenerationRatePerMinutePct] = ConsecratedGroundRegen };
+    readonly record struct MonsterConsecration((int X, int Y) At, double Ends, uint Visual);
+    static readonly RuleTable<GameArea, List<MonsterConsecration>> MonsterConsecratedGrounds = new();
+
+    static bool MonsterConsecratesLocked(SpawnedMonster source, double now)
+    {
+        var state = MonsterAuraStates.GetValue(source, _ => new MonsterAuraState());
+        if (state.ConsecrateAt is not double due)
+        {
+            if (!source.Aggro || now < state.NextConsecrateAt) return false;
+            state.NextConsecrateAt = now + 6;
+            state.ConsecrateAt = now + 1;
+            return false;
+        }
+        if (now < due) return false;
+        state.ConsecrateAt = null;
+        return true;
+    }
+
+    static MonsterConsecration CreateMonsterConsecrationLocked(GameArea area, Player[] players, (int X, int Y) at, double now)
+    {
+        uint visual = 0;
+        if (area.Owned && players.FirstOrDefault(p => !p.Closed && !p.LeavingArea && p.Connection.PlayerSent) is { } viewer
+            && GroundKindOf("Consecration") is { } kind)
+        {
+            visual = viewer.TakeObjectId();
+            float scale = kind.ArtRadius > 0 ? (float)(ConsecratedGroundRadius * WorldPerCell / kind.ArtRadius) : 1f;
+            var ground = new GroundEffectObject(at.X, at.Y, kind.ArtRow, kind.Art, (float)ConsecratedGroundDuration)
+                { Team = 1, Scale = scale };
+            var create = InstanceEntities.CreateObject(visual, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), ground.Blob());
+            area.Delta.Add(visual, create, kind: AreaDelta.Kind.Create);
+            area.Delta.Add(visual, InstanceProtocol.EnterWakeZone(visual));
+        }
+        return new(at, now + ConsecratedGroundDuration, visual);
+    }
+
+    const ushort RejuvenationBuff = 2015, VerdantSporesBuff = 2016;
+    const double RejuvenationCharge = 2, RejuvenationCooldown = 8, RejuvenationRadius = 50, RejuvenationDuration = 2;
+    const int UniqueRejuvenation = 300, OrdinaryRejuvenation = 1500;
+    const string RejuvenationWaveArt = "Metadata/Effects/Spells/monsters_effects/League_Archnemesis/mechanics/rejuvenating_healing_wave.ao";
+    static readonly IReadOnlyDictionary<uint, int> UniqueRejuvenationStats =
+        new Dictionary<uint, int> { [Stat.LifeRegenerationRatePerMinutePct] = UniqueRejuvenation };
+    static readonly IReadOnlyDictionary<uint, int> OrdinaryRejuvenationStats =
+        new Dictionary<uint, int> { [Stat.LifeRegenerationRatePerMinutePct] = OrdinaryRejuvenation };
+    static readonly IReadOnlyDictionary<uint, int> VerdantSporesStats =
+        new Dictionary<uint, int> { [Stat.LifeAndEnergyShieldRecoveryRatePlusPct] = -60 };
+
+    // ExecuteGEAL 126 and 127 release together. Use the daemon's two-second charge window.
+    static void StepRejuvenationPulseLocked(GameArea area, Player[] players, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living,
+        uint owner, SpawnedMonster source, (int X, int Y) at, double now)
+    {
+        var state = MonsterAuraStates.GetValue(source, _ => new MonsterAuraState());
+        if (state.RecoveryPulseAt is not double due)
+        {
+            if (!source.Aggro || now < state.NextRecoveryChargeAt) return;
+            state.NextRecoveryChargeAt = now + RejuvenationCooldown;
+            state.RecoveryPulseAt = now + RejuvenationCharge;
+            return;
+        }
+        if (now < due) return;
+        state.RecoveryPulseAt = null;
+        if (players.FirstOrDefault(player => !player.Closed && !player.LeavingArea && player.Connection.PlayerSent) is { } viewer)
+            _ = AreaFrames.Start(() => ShowContagionSpread(viewer, at, (int)RejuvenationRadius, RejuvenationWaveArt, "Rejuvenation"));
+        Buff? uniqueBuff = null, ordinaryBuff = null;
+        for (int i = 0; i < living.Count; i++)
+        {
+            var (id, target) = living[i];
+            if (id == owner || !target.Hostile || target.Dead || target.Life == 0 || target.EntranceGrace
+                || target.OnNonLethalZero is not null || !InRange(target.Walk.Position(now))) continue;
+            bool unique = target.Rarity == MonsterRarity.Unique;
+            int perMinute = unique ? UniqueRejuvenation : OrdinaryRejuvenation;
+            var recipient = MonsterAuraStates.GetValue(target, _ => new MonsterAuraState());
+            recipient.Rejuvenation = (now, now + RejuvenationDuration, perMinute);
+            var buff = unique
+                ? (uniqueBuff ??= BuffRows.Spec(RejuvenationBuff, 0, UniqueRejuvenationStats, RejuvenationDuration))
+                : (ordinaryBuff ??= BuffRows.Spec(RejuvenationBuff, 0, OrdinaryRejuvenationStats, RejuvenationDuration));
+            area.Buffs.Set(id, buff);
+        }
+        foreach (var player in players)
+        {
+            if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player)
+                || !InRange(player.Walk.Position(now))) continue;
+            _ = AreaFrames.Start(() => AddPlayerDebuff(player, VerdantSporesBuff, owner, VerdantSporesStats,
+                RejuvenationDuration, endsOnDeath: true));
+        }
+
+        bool InRange((int X, int Y) point)
+        {
+            double dx = (double)point.X - at.X, dy = (double)point.Y - at.Y;
+            return dx * dx + dy * dy <= RejuvenationRadius * RejuvenationRadius;
+        }
+    }
+
     static void ApplyAlliedAuraStatsLocked(GameArea area, uint id, SpawnedMonster m, MonsterAuraFlags flags)
     {
         if (flags == MonsterAuraFlags.None)
@@ -431,8 +591,7 @@ public static partial class Game
             if (esPct > 0)
                 stats[Stat.MaximumLifePctToAddAsMaximumEnergyShield] = esPct;
             int regenPerMin = 0;
-            if ((flags & MonsterAuraFlags.Recovery) != 0) regenPerMin += 240;
-            if ((flags & MonsterAuraFlags.Consecrated) != 0) regenPerMin += 300;
+            if ((flags & MonsterAuraFlags.Consecrated) != 0) regenPerMin += ConsecratedGroundRegen;
             if ((flags & MonsterAuraFlags.TotemRegen) != 0) regenPerMin += 150;
             if (regenPerMin > 0)
                 stats[Stat.LifeRegenerationRatePerMinutePct] = regenPerMin;

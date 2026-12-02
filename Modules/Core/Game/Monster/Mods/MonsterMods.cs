@@ -845,6 +845,12 @@ public static partial class Game
             if (MonsterOnLowLife(m))
                 perSecond += m.MaxLife * (double)effects[Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife] / 6000d;
         }
+        var rejuvenation = MonsterAuraStates.TryGetValue(m, out var aura) ? aura.Rejuvenation : null;
+        if (rejuvenation is { } expired && expired.End <= now - seconds)
+        {
+            aura!.Rejuvenation = null;
+            rejuvenation = null;
+        }
         double recovery = 0, periodicRecovery = 0;
         if (seconds > 0 && (perSecond > 0 || periodic > 0))
         {
@@ -858,6 +864,9 @@ public static partial class Game
             double blightReduction = 1 - BlightRegenerationFactor(m, from, now);
             if (perSecond > 0)
                 recovery = perSecond * Integrate(static (first, last) => Math.Max(0, last - first));
+            if (rejuvenation is { } pulse)
+                recovery += (double)m.MaxLife * pulse.PerMinute / 6000 * Integrate((first, last) =>
+                    Math.Max(0, Math.Min(last, pulse.End) - Math.Max(first, pulse.Start)));
             if (m.PeriodicLifeRegenStarted is double start)
                 periodicRecovery = (double)m.MaxLife * periodic / 6000
                     * Math.Max(0, 1 + m.Effects[Stat.LifeRegenerationRatePlusPct] / 100.0)
