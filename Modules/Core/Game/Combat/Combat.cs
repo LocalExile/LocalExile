@@ -2536,7 +2536,10 @@ public static partial class Game
         {
             player.RecentEvents.Record("cast_spell", acceptedAt);
             if (activated && manualSkill is ushort spellSkill && !SkillsFor(player).IsAttack(effect))
+            {
                 QueueMaloneySpellCast(player, spellSkill, aim);
+                QueueSpellChestOpening(player, spellSkill, effect, acceptedAt);
+            }
         }
         if (SkillsFor(player).IsAttack(effect))
         {
@@ -2563,6 +2566,22 @@ public static partial class Game
         TryTriggerShadeFormOnChestSkillUse(player, skill, acceptedAt);
         TryTriggerBrineTorrent(player, skill, effect, aim, acceptedAt);
         return TryTriggerSocketedFlameDash(player, skill, effect, aim);
+    }
+
+    static void QueueSpellChestOpening(Player player, ushort skill, int effect, double acceptedAt)
+    {
+        int chance = PlayerStat(player, Stat.OpenNearbyChestsOnCastChancePct);
+        if (chance <= 0) return;
+        var catalog = SkillsFor(player);
+        if (catalog.HasType(effect, "Triggered") || catalog.HasType(effect, "InbuiltTrigger") || IsTotemSkill(player, skill)
+            || PlacedKind(SupportedSkill(player, skill)) is (true, _) or (_, true)
+            || !RandomRolls.Chance(chance, 100, AreaRng(player))) return;
+
+        const int radius = 30;
+        var at = player.Walk.Position(acceptedAt);
+        int epoch = player.ProjectileEpoch;
+        ProjectilesFor(player).EnqueueLater(() => player.ProjectileActive(epoch) && player.PlayerLife > 0
+            ? OpenChestsInRadius(player, at, radius) : Task.CompletedTask);
     }
 
     // Lockstep instant replies join the ordinary action sequence. At 0x14219c1f0, flag 0x100 reaches
