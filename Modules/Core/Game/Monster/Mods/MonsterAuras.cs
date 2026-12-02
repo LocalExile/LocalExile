@@ -478,7 +478,14 @@ public static partial class Game
             }
             else if (smotheredCaster == 0 && exp.Smothered)
             {
-                StepManaSiphonLocked(player, siphonSource, exp, seconds, now);
+                exp.Smothered = false;
+                _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.SmotheredHolder));
+            }
+            StepTemporalChainsTotem(player, exp, temporalChainsCaster, temporalChainsStats, now);
+            exp.SiphonSource = player.Immune ? null : siphonSource;
+            if (exp.SiphonSource is { } siphoner && seconds > 0)
+            {
+                StepManaSiphonLocked(player, siphoner, exp, seconds, now);
             }
             else if (exp.SiphonDps > 0 || exp.SiphonManaCarry > 0)
             {

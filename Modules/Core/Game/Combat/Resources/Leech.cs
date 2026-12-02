@@ -286,7 +286,7 @@ public static partial class Game
             player.PlayerLife = PetrifiedBlood.RecoverLife(player, before, instant.Life, ref session.LifeInstantCarry, minimum: 1);
             session.InstantLifeChanged |= player.PlayerLife != before;
         }
-        if (instant.Mana > 0)
+        if (instant.Mana > 0 && !ManaRecoveryBlocked(player, now))
         {
             uint before = player.PlayerMana;
             player.PlayerMana = RecoveryPool.Advance(before, manaCap, instant.Mana, ref session.ManaInstantCarry);

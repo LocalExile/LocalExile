@@ -361,7 +361,7 @@ public static partial class Game
         if (lifePct > 0)
             player.PlayerLife = PetrifiedBlood.RecoverLife(player, life,
                 (long)player.PlayerMaxLife * lifePct / 100, ref session.LifeInstantCarry, minimum: 1);
-        if (manaPct > 0)
+        if (manaPct > 0 && !ManaRecoveryBlocked(player, ProjectileWorldTime(player)))
             player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player),
                 (long)player.Pools.Mana * manaPct / 100, ref session.ManaInstantCarry);
         session.InstantLifeChanged |= life != player.PlayerLife;

@@ -128,7 +128,7 @@ public static partial class Game
                     ref leech.LifeInstantCarry, minimum: 1);
                 leech.InstantLifeChanged |= before != player.PlayerLife;
             }
-            if (manaGained > 0)
+            if (manaGained > 0 && !ManaRecoveryBlocked(player, ProjectileWorldTime(player)))
             {
                 // Carry and client update follow the same rule as recovery on kill, including a gain up to full Mana.
                 var leech = LeechOf(player);

@@ -115,7 +115,7 @@ public static partial class Game
             var playerStats = CharacterPlayerStats(player);
             int Get(string name) => TinctureStat(playerStats, name);
             bool lifeBurn = Get("keystone_tinctures_drain_life") != 0;
-            int recoverManaPct = Get("recover_%_maximum_mana_on_activating_tincture");
+            int recoverManaPct = ManaRecoveryBlocked(player, now) ? 0 : Get("recover_%_maximum_mana_on_activating_tincture");
             if (!lifeBurn && player.PlayerMana == 0 && recoverManaPct <= 0)
             {
                 Console.WriteLine($"[gateway] {remote} <= 0x0070 tincture {slot} ({type.Name}): refused, 0 mana");
