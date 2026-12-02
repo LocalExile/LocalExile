@@ -53,6 +53,26 @@ public sealed class PassiveConditionTests
             new StatConditions.Subject(Auras: StatConditions.AuraSet(["Haste"]))));
     }
 
+    [Theory]
+    [InlineData(750, 750, 100)]
+    [InlineData(750, 1000, 140)]
+    [InlineData(1000, 750, 100)]
+    [InlineData(1000, 900, 100)]
+    public void Precise_technique_uses_the_swinging_hands_accuracy(int mainHandAccuracy, int handAccuracy, double expected)
+    {
+        var stats = new Dictionary<uint, int>
+        {
+            [Stat.KeystonePreciseTechnique] = 1,
+            [Stat.AccuracyRating] = mainHandAccuracy,
+            [Stat.MaximumLife] = 900,
+        };
+        var weapon = new SkillCatalog.Unarmed(1000, 100, 100, 10) { ItemClass = "One Hand Axe" };
+
+        var hit = Game.AttackHit(weapon, stats, melee: true, accuracy: new(handAccuracy));
+
+        Assert.Equal(expected, hit[DamageType.Physical].Min, 6);
+    }
+
     [Fact]
     public void Keystones_never_crit_and_the_tree_s_weapon_rows_reach_the_hit()
     {

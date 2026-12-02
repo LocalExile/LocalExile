@@ -1561,10 +1561,12 @@ public static partial class Game
                             m.Walk.Order(stop.X, stop.Y, now);
                             if (walkUp) begins = Math.Max(now, m.Walk.ArrivesAt);
                         }
-                        m.BusyUntil = begins + ma.Seconds;
+                        int castSpeed = ma.Spell ? AllyArcaneSurgeAt(player, m, id, now).CastSpeed : 0;
+                        double seconds = castSpeed == 0 ? ma.Seconds : MonsterBuffedSkillSeconds(m, ma, ma.Seconds, castSpeed);
+                        m.BusyUntil = begins + seconds;
                         m.LastTarget = null;
                         var attack = new PlayerMinions.Attack(id, m, (mx, my), target.Id, target.Monster, target.At,
-                            begins + ma.Seconds * (ma.Release?.Fraction ?? .5))
+                            begins + seconds * (ma.Release?.Fraction ?? .5))
                             { TemporaryAllyUntil = m.TemporarilyAllied ? m.TemporaryAllyUntil : null };
                         player.Minions.Attacks[id] = attack;
                         plan.MinionSwings.Add(attack);

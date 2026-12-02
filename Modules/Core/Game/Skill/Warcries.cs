@@ -524,14 +524,26 @@ public static partial class Game
     static void GrantWarcryArcaneSurgeLocked(Player player, (int X, int Y) at, int radius, double now, string effectId,
         IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int>? own, int effectPerPower)
     {
-        var allies = (player.Instance?.PlayersExcept(player.Id) ?? []).Where(ally => ally.Area == player.Area
-            && !ally.Closed && !ally.LeavingArea && ally.PlayerLife > 0 && Dist(ally.Walk.Position(now), at) <= radius).ToArray();
+        var owners = AreaPlayers(player).Where(ally => ally.Area == player.Area
+            && !ally.Closed && !ally.LeavingArea && ally.PlayerLife > 0).ToArray();
+        int allies = owners.Count(ally => !ReferenceEquals(ally, player) && Dist(ally.Walk.Position(now), at) <= radius);
         int totems = effectId == "RallyingCry" ? NearbyRallyingTotems(player, at, radius) : 0;
-        int power = WarcryPowerAt(player, at, radius, now, effectId, stats, allies.Length, totems, own);
+        int power = WarcryPowerAt(player, at, radius, now, effectId, stats, allies, totems, own);
         int effect = 100 + (int)Math.Min(50L, (long)(power / 5) * effectPerPower);
-        foreach (var recipient in allies.Prepend(player))
-            GainArcaneSurgeLocked(recipient, now, ArcaneSurgeDurationMs,
-                ArcaneSurgeCastSpeed * effect / 100, ArcaneSurgeManaRegen * effect / 100);
+        int castSpeed = ArcaneSurgeCastSpeed * effect / 100;
+        int manaRegen = ArcaneSurgeManaRegen * effect / 100;
+        foreach (var owner in owners)
+        {
+            if (ReferenceEquals(owner, player) || Dist(owner.Walk.Position(now), at) <= radius)
+                GainArcaneSurgeLocked(owner, now, ArcaneSurgeDurationMs, castSpeed, manaRegen);
+            foreach (var totem in owner.Totems.All)
+                if (totem.Alive(now) && Dist(totem.At, at) <= radius)
+                    GrantAllyArcaneSurgeLocked(player, totem, totem.Id, now, castSpeed, manaRegen, owner);
+        }
+        foreach (var (id, ally) in player.Area.MonstersNear(at, radius))
+            if (!ally.Hostile && !ally.Dead && ally.Life > 0 && !ally.WorldHidden && !RallyingCryMirage(ally)
+                && Dist(ally.Walk.Position(now), at) <= radius)
+                GrantAllyArcaneSurgeLocked(player, ally, id, now, castSpeed, manaRegen);
     }
 
     static void GrantGuardianWarcrySpeedLocked(Player player, (int X, int Y) at, int radius, double now, int speed)

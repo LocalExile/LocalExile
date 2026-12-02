@@ -95,17 +95,22 @@ public static class SupportedAttackDamage
     // Fan of Blades' damage is "with" the attacking weapon, unlike its either-hand "while wielding" count.
     // Keep this in the existing projectile-hit increase bucket, so it cannot increase melee hits or ailments.
     // "Increased Projectile Attack Damage" is the same bucket for every attack.
-    public static Func<uint, int> HitModifiers(SkillCatalog.Unarmed weapon, Func<uint, int> get) => HitModifiers(weapon, get, 0);
-
-    public static Func<uint, int> HitModifiers(SkillCatalog.Unarmed weapon, Func<uint, int> get, int accuracy)
+    public static Func<uint, int> HitModifiers(SkillCatalog.Unarmed weapon, Func<uint, int> get, int? accuracy = null)
     {
+        int rating = accuracy.GetValueOrDefault();
         long increased = (long)get(Stat.ProjectileAttackDamagePlusPct)
-            + (long)get(Stat.ProjectileAttackDamagePlusPctPer200Accuracy) * (Math.Max(0, accuracy) / 200);
+            + (long)get(Stat.ProjectileAttackDamagePlusPctPer200Accuracy) * (Math.Max(0, rating) / 200);
         if (WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "Claw")
             || WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "Dagger") || weapon.ItemClass == "Rune Dagger")
             increased += get(Stat.ProjectileAttackDamagePlusPctWithClawOrDagger);
-        return increased == 0 ? get : name => name == Stat.ProjectileDamagePlusPct
-            ? ActorScale.Saturate(get(name) + increased) : get(name);
+        // Precise Technique compares the swinging hand's accuracy with maximum life.
+        bool useHandRating = accuracy.HasValue && get(Stat.KeystonePreciseTechnique) != 0;
+        return increased == 0 && !useHandRating ? get : name => name switch
+        {
+            Stat.AccuracyRating when useHandRating => rating,
+            Stat.ProjectileDamagePlusPct => ActorScale.Saturate(get(name) + increased),
+            _ => get(name),
+        };
     }
 
     /// <summary>The weapon's own damage (its local packet, or its base physical plus any local added components a
