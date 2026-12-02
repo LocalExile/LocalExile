@@ -156,7 +156,8 @@ public static partial class Game
 
     static void ReleaseSkillCorpseExplosion(ProjectileSession session, uint corpseId, SpawnedMonster corpse,
         (int X, int Y) at, double now, int radius, DamagePacket basis, Func<DamagePacket, DamagePacket> resolveHit,
-        Penetration.PerType penetration, int cannotPenetrate, string skill)
+        Penetration.PerType penetration, int cannotPenetrate, string skill, Cull cull = default, LeechSources? leech = null,
+        MonsterIgnites.Settings ignite = default, bool playerOwned = true)
     {
         var player = session.Player;
         if (!corpse.CorpseConsumed)
