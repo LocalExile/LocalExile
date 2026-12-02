@@ -1,3 +1,4 @@
+using GameServer.Core;
 using GameServer.Core.World;
 
 /// <summary>
@@ -106,6 +107,176 @@ public static class DynamicScalingStats
         if (stats.GetValueOrDefault(Stat.VirtualHasElementalConflux) == 0) return;
         stats[Stat.BaseChanceToIgnitePct] = Math.Max(100, stats.GetValueOrDefault(Stat.BaseChanceToIgnitePct));
         stats[Stat.ChanceToShockPct] = Math.Max(100, stats.GetValueOrDefault(Stat.ChanceToShockPct));
+    }
+
+    /// <summary>Shield-defence conversions ("per 5 Maximum Energy Shield on Equipped Shield" / "per 5 Armour on Equipped Shield").</summary>
+    public static (long Evasion, long EnergyShield) ShieldConversionBonuses(
+        decimal shieldArmour, int shieldEnergyShield, Func<uint, int> get)
+    {
+        long evasion = shieldEnergyShield >= 5
+            ? (long)(shieldEnergyShield / 5) * get(Stat.EvasionRatingPlusPer5MaximumEnergyShieldOnShield) : 0;
+        long energyShield = shieldArmour >= 5m
+            ? (long)(shieldArmour / 5m) * get(Stat.MaximumEnergyShieldPlusPer5ArmourOnShield) : 0;
+        return (evasion, energyShield);
+    }
+
+    /// <summary>Radius for Bound By Destiny's 2-Elder nearby Unnerve aura (matching Intimidate's 25 cells), or 0 when inactive.</summary>
+    public static int NearbyUnnerveRadius(IReadOnlyDictionary<uint, int> playerStats) =>
+        playerStats.GetValueOrDefault(Stat.NearbyEnemiesAreUnnerved) > 0
+        || playerStats.GetValueOrDefault(Stat.VirtualNearbyEnemiesAreUnnerved) > 0 ? 25 : 0;
+
+    /// <summary>Whether the player is unaffected by Desecrated Ground.</summary>
+    public static bool UnaffectedByDesecratedGround(Player player) =>
+        Game.PlayerStat(player, Stat.UnaffectedByDesecratedGround) != 0;
+
+    static readonly ushort[] FallbackPlayerBuffRows =
+    [
+        11,   // blood_rage
+        12,   // righteous_fire
+        65,   // phase_run
+        108,  // immortal_call (legacy)
+        109,  // vaal_immortal_call
+        110,  // immortal_call (TriggeredGuards)
+        114,  // molten_shell_damage_absorption
+        215,  // onslaught
+        269,  // stolen_mods_buff
+        279,  // soul_eater
+        297,  // unholy_might
+        336,  // phasing
+        407,  // fortify
+        874,  // stolen_mods_inspired_learning
+        895,  // arcane_surge
+        901,  // innervation
+        960,  // physical_aegis
+        979,  // her_embrace_unique
+        1012, // avatar_of_fire rotation
+        1035, // intimidating_cry
+        1090, // adrenaline
+        1279, // intensity
+        1302, // steelskin (TriggeredGuards)
+        1310, // berserk
+        1372, // puppet_master (Feeding Frenzy)
+        1374, // elusive
+        1484, // arcane_cloak (TriggeredGuards)
+        1579, // empowered_attacks
+        1699, // convergence
+        1702, // primal_aegis
+        1723, // unhinged
+        1815, // cruelty
+        1819, // petrified_blood
+        1846, // lifetap
+        1873, // trauma
+        2221, // support_momentum_buff
+    ];
+
+    static volatile bool[]? PlayerBuffRowMask;
+
+    static bool[] BuildPlayerBuffRowMask()
+    {
+        var table = ClientTables.Has("BuffDefinitions") ? ClientTables.Table("BuffDefinitions") : null;
+        int maxRow = 2250;
+        if (table is not null)
+            for (int i = 0; i < table.Count; i++)
+                if (table[i].Index > maxRow) maxRow = table[i].Index;
+        var mask = new bool[maxRow + 1];
+        if (table is not null)
+        {
+            for (int i = 0; i < table.Count; i++)
+            {
+                var r = table[i];
+                int row = r.Index;
+                if ((uint)row >= (uint)mask.Length || row is 7 or 8) continue; // exclude god_mode / experience
+                // BuffCategory: 1=Buff, 7=Shrine, 12=Aspect, 13=Herald, 15=StolenMods, 16=Link.
+                // Excludes 2=Debuff/Ailment, 3=Charge, 4=Flask, 5=Curse, 14=Mark, 18=Misc/Hidden.
+                int cat = r.Int("BuffCategory");
+                if (cat is 1 or 7 or 12 or 13 or 15 or 16 && !r.Bool("Invisible"))
+                    mask[row] = true;
+            }
+        }
+        // Keep known server-published player buff rows covered even when BuffDefinitions is absent or uses legacy rows.
+        for (int i = 0; i < FallbackPlayerBuffRows.Length; i++)
+            if (FallbackPlayerBuffRows[i] < mask.Length)
+                mask[FallbackPlayerBuffRows[i]] = true;
+        return mask;
+    }
+
+    static bool IsCountedPlayerBuffRow(ushort row)
+    {
+        var mask = PlayerBuffRowMask ?? (PlayerBuffRowMask = BuildPlayerBuffRowMask());
+        return row < mask.Length && mask[row];
+    }
+
+    /// <summary>Zero-allocation count of active buffs on <paramref name="player"/> (auras, heralds, aspects, passive buffs,
+    /// and active player buffs in <see cref="AreaBuffs"/>; excludes debuffs, charges, and flasks).</summary>
+    public static int CountActiveBuffs(Player player, IReadOnlyDictionary<uint, int> stats, double now)
+    {
+        Span<ushort> seenRows = stackalloc ushort[64];
+        int seenCount = 0;
+        static bool TrackRow(ushort row, Span<ushort> rows, ref int count)
+        {
+            if (row == 0) return true;
+            for (int i = 0; i < count; i++)
+                if (rows[i] == row) return false;
+            if (count < rows.Length) rows[count++] = row;
+            return true;
+        }
+
+        int count = 0;
+        foreach (var aura in player.Auras.Values)
+            if (aura.AffectsSelf && TrackRow(aura.BuffRow, seenRows, ref seenCount)) count++;
+        foreach (var aura in player.ReceivedAuras.Values)
+            if (aura.AffectsSelf && TrackRow(aura.BuffRow, seenRows, ref seenCount)) count++;
+        foreach (var row in player.PassiveBuffs.Keys)
+            if (TrackRow(row, seenRows, ref seenCount)) count++;
+
+        if (Game.HasOnslaught(player) && TrackRow(215, seenRows, ref seenCount)) count++;
+        if (player.IsPhasing && TrackRow(336, seenRows, ref seenCount)) count++;
+        if (player.IsElusive && TrackRow(1374, seenRows, ref seenCount)) count++;
+        if (stats.GetValueOrDefault(Stat.CurrentFortification) > 0 && TrackRow(407, seenRows, ref seenCount)) count++;
+        if ((stats.GetValueOrDefault(Stat.HasArcaneSurge) != 0 || player.SupportGems.ArcaneSurgeActiveAt(now))
+            && TrackRow(895, seenRows, ref seenCount)) count++;
+        if (stats.GetValueOrDefault(Stat.HasUnholyMight) != 0 && TrackRow(297, seenRows, ref seenCount)) count++;
+        if (player.AdrenalineBuff != 0 && TrackRow(1090, seenRows, ref seenCount)) count++;
+        if (player.StolenModsBuff != 0 && TrackRow(269, seenRows, ref seenCount)) count++;
+        if (player.InspiredLearningBuff != 0 && TrackRow(874, seenRows, ref seenCount)) count++;
+        if (player.PetrifiedBlood.Active && TrackRow(1819, seenRows, ref seenCount)) count++;
+        if (player.Lifetap.ActiveAt(now) && TrackRow(1846, seenRows, ref seenCount)) count++;
+        if (player.FlaskGrounds.Consecrated) count++;
+        if (player.Links.All.Count > 0) count++;
+        if (player.RighteousFire is not null && TrackRow(12, seenRows, ref seenCount)) count++;
+        if (player.Summons.FeedingFrenzyUntil > now && player.PlayerLife > 0 && TrackRow(1372, seenRows, ref seenCount)) count++;
+        if (Game.HasActiveTrauma(player, now) && TrackRow(1873, seenRows, ref seenCount)) count++;
+
+        if (player.Area is { Buffs: { } areaBuffs })
+        {
+            Span<ushort> activeRows = stackalloc ushort[64];
+            int activeCount = areaBuffs.CopyActiveRows(player.Id, activeRows);
+            for (int i = 0; i < activeCount; i++)
+            {
+                ushort row = activeRows[i];
+                if (IsCountedPlayerBuffRow(row) && TrackRow(row, seenRows, ref seenCount))
+                    count++;
+            }
+        }
+
+        return count;
+    }
+
+    /// <summary>Applies Mantra of Flames per-active-buff added fire attack and spell damage in <c>TailOffence</c>.</summary>
+    public static void ApplyActiveBuffStats(Player player, StatMap stats, double now)
+    {
+        int atkMin = stats.GetValueOrDefault(Stat.MinimumAddedFireAttackDamagePerActiveBuff);
+        int atkMax = stats.GetValueOrDefault(Stat.MaximumAddedFireAttackDamagePerActiveBuff);
+        int splMin = stats.GetValueOrDefault(Stat.MinimumAddedFireSpellDamagePerActiveBuff);
+        int splMax = stats.GetValueOrDefault(Stat.MaximumAddedFireSpellDamagePerActiveBuff);
+        if ((atkMin | atkMax | splMin | splMax) == 0) return;
+
+        int buffs = CountActiveBuffs(player, stats, now);
+        if (buffs <= 0) return;
+        AddTo(stats, Stat.AttackMinimumAddedFireDamage, (long)atkMin * buffs);
+        AddTo(stats, Stat.AttackMaximumAddedFireDamage, (long)atkMax * buffs);
+        AddTo(stats, Stat.SpellMinimumAddedFireDamage, (long)splMin * buffs);
+        AddTo(stats, Stat.SpellMaximumAddedFireDamage, (long)splMax * buffs);
     }
 
     static void AddTo(StatMap stats, uint key, long value)

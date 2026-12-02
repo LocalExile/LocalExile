@@ -107,8 +107,36 @@ public sealed class AreaBuffs(GameArea area)
     public bool HasRow(uint entity, ushort row)
     {
         lock (gate)
-            return pending.Any(p => p.Key.Entity == entity && p.Key.Row == row && p.Value is not null)
-                || written.Any(w => w.Key.Entity == entity && w.Key.Row == row && w.Value.Ends > area.Time && !pending.ContainsKey(w.Key));
+        {
+            foreach (var (key, value) in pending)
+                if (key.Entity == entity && key.Row == row && value is not null) return true;
+            double now = area.Time;
+            foreach (var (key, entry) in written)
+                if (key.Entity == entity && key.Row == row && entry.Ends > now && !pending.ContainsKey(key)) return true;
+            return false;
+        }
+    }
+
+    /// <summary>Copies active buff definition rows on <paramref name="entity"/> into <paramref name="destination"/>
+    /// in a single lock pass without allocating; returns the number of rows written.</summary>
+    public int CopyActiveRows(uint entity, Span<ushort> destination)
+    {
+        int count = 0;
+        lock (gate)
+        {
+            foreach (var (key, value) in pending)
+            {
+                if (key.Entity != entity || value is null) continue;
+                if (count < destination.Length) destination[count++] = key.Row;
+            }
+            double now = area.Time;
+            foreach (var (key, entry) in written)
+            {
+                if (key.Entity != entity || entry.Ends <= now || pending.ContainsKey(key)) continue;
+                if (count < destination.Length) destination[count++] = key.Row;
+            }
+        }
+        return count;
     }
 
     /// <summary>The live buff on <paramref name="entity"/> published under wire <paramref name="instance"/>, or null

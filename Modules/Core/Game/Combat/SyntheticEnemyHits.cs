@@ -89,6 +89,7 @@ public static partial class Game
                 now, stats, recouped, attacker: 0, enemyHit: true, reportHit: source is not null && GameEvents.MonsterHitTaken.Any,
                 out var report);
             player.PlayerLife = (uint)Math.Max(0, (long)lifeBefore - lifeDamage);
+            if (dealt > 0 && player.PlayerLife > 0) LeechOnHitTakenLocked(player, dealt, now, stats);
             TrimLeechLocked(player);
             RecordIncomingHitLocked(player, now, spell, blocked, suppressed, lifeDamage, dealt > 0, attack: !spell);
             RecentHitLifeLossOnHitLocked(player, now);

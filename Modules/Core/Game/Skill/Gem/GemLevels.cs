@@ -27,6 +27,8 @@ public static partial class Game
         {
             if (!skills.IsExceptional(type.Row, variant)) bonus += RawGemStat(player, SkillGemLevel.NonExceptionalSupports);
             if (skills.GemHasTag(type.Row, variant, "critical")) bonus += RawGemStat(player, Stat.CriticalSupportGemLevelPlus);
+            if (SkillGemLevel.ElementalTags.Any(t => skills.GemHasTag(type.Row, variant, t)))
+                bonus += RawGemStat(player, SkillGemLevel.ElementalSupportGems);
         }
         else
         {
@@ -38,6 +40,8 @@ public static partial class Game
             foreach (var (stat, tag, requiredTag) in SkillGemLevel.DualTaggedActiveLevelStats)
                 if (skills.GemHasTag(type.Row, variant, tag) && skills.GemHasTag(type.Row, variant, requiredTag))
                     bonus += RawGemStat(player, stat);
+            if (SkillGemLevel.ElementalTags.Any(t => skills.GemHasTag(type.Row, variant, t)))
+                bonus += RawGemStat(player, SkillGemLevel.ElementalSkillGems);
             if (RawGemStat(player, Stat.RandomSkillGemLevelPlusIndex) is int index and > 0
                 && skills.IndexableGemMatches(index, type.Row))
                 bonus += RawGemStat(player, Stat.RandomSkillGemLevelPlusLevel);

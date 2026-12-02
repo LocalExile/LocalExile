@@ -1880,16 +1880,14 @@ public static partial class Game
             addedPhysical: PoachersAddedPhysical(m, now));
         if (hitMore != 1.0) hit = hit.Scale(hitMore);
 
-        var rolled = WithConditionalSupportDamageLocked(player, gem.Stats, attack: false, m,
-            GameEvents.WithOutgoingDamage(player, playerStats, m, hit.Roll(AreaRng(player))), now);
-
         int Chance(long extra) => SupportedCriticalChanceFor(player, gem, release: false, extra, null, 0, caster);
         int blindedCrit = player.Pools.VsBlindedCriticalPct;
         int critChance = CriticalChanceOn(player, monsterId, Chance(0), blindedCrit != 0 ? Chance(blindedCrit) : null,
             SpellCriticalChanceVsGround(player, Chance, blindedCrit));
         bool critical = RollCriticalStrike(player, critChance, gem.Stats, attack: false, playerStats: playerStats);
-        var hitRolls = critical ? multipliers.Critical : multipliers.Ordinary;
-        rolled = hitRolls.Against(m, now).ApplyDamageMultiplier(rolled, AreaRng(player));
+        var hitRolls = (critical ? multipliers.Critical : multipliers.Ordinary).Against(m, now);
+        var rolled = WithConditionalSupportDamageLocked(player, gem.Stats, attack: false, m,
+            GameEvents.WithOutgoingDamage(player, playerStats, m, hitRolls.RollOutgoingHit(hit, AreaRng(player))), now);
         int critMult = CriticalMultiplierOn(m, SupportedCriticalMultiplier(player, gem, hitWeapon: null, playerStats),
             now, playerStats, gem.Stats);
 

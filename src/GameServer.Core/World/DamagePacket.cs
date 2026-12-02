@@ -248,8 +248,17 @@ public sealed class DamagePacket
     public DamagePacket Roll(Random random, int extraRolls, int physicalExtraRolls, int lightningExtraRolls) =>
         Roll(random, extraRolls, DamageType.Physical, physicalExtraRolls, DamageType.Lightning, lightningExtraRolls);
 
+    /// <summary>Rolls each damage type independently using <paramref name="elementalExtraRolls"/> for Fire/Cold/Lightning
+    /// and <paramref name="extraRolls"/> for Physical/Chaos, preserving converted physical-origin shares.</summary>
+    public DamagePacket RollElemental(Random random, int extraRolls, int elementalExtraRolls) =>
+        Roll(random, extraRolls, elementalExtraRolls, null, 0, null, 0);
+
     DamagePacket Roll(Random random, int extraRolls, DamageType? extraRollType, int typeExtraRolls,
-        DamageType? secondType, int secondTypeRolls)
+        DamageType? secondType, int secondTypeRolls) =>
+        Roll(random, extraRolls, extraRolls, extraRollType, typeExtraRolls, secondType, secondTypeRolls);
+
+    DamagePacket Roll(Random random, int extraRolls, int elementalExtraRolls,
+        DamageType? extraRollType, int typeExtraRolls, DamageType? secondType, int secondTypeRolls)
     {
         int changed = extraRollType is DamageType type ? (int)type : -1;
         int second = secondType is DamageType otherType ? (int)otherType : -1;
@@ -258,7 +267,9 @@ public sealed class DamagePacket
         for (int i = 0; i < ranges.Length; i++)
         {
             var range = _ranges[i];
-            int count = i == changed ? typeExtraRolls : i == second ? secondTypeRolls : extraRolls;
+            int count = i == changed ? typeExtraRolls
+                : i == second ? secondTypeRolls
+                : DamageTypes.IsElemental((DamageType)i) ? elementalExtraRolls : extraRolls;
             int roll = range.Roll(random, count);
             ranges[i] = new(roll, roll);
             if (physicalOrigin is null || _physicalOrigin![i].IsZero) continue;

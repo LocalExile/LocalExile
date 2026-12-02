@@ -416,17 +416,26 @@ public static partial class Game
             .Where(i => IsNormalJewel(i.Item)
                 && (PassivesFor(player).JewelNodeForSlot(i.X) is { } node && allocated.Contains(node) || ClusterSlotOpen(player, i.X)))
             .ToList();
+        // Socketed cluster jewels' own implicit modifiers (e.g. corrupted implicits, scaled by The Adorned when magic
+        // and corrupted) enter worn stats through an implicit-only view; their explicit modifiers stay unscaled in
+        // ClusterJewelStats below.
+        List<InventoryItem>? clusterImplicitJewels = null;
+        foreach (var pj in items.Items(PlayerInventories.PassiveJewels))
+            if (ClusterSize(pj.Item) is not null && HasImplicitMods(pj.Item)
+                && (PassivesFor(player).JewelNodeForSlot(pj.X) is { } cNode && allocated.Contains(cNode) || ClusterSlotOpen(player, pj.X)))
+                (clusterImplicitJewels ??= []).Add(pj);
         // A Wildwood charm in one of the Primalist's three charm sockets counts like a worn item: its one Domain 35
         // modifier reaches the stats while its Charm Socket descendancy node is allocated.
         var charms = items.Items(PlayerInventories.PassiveJewels)
             .Where(i => IsCharm(i.Item)
                 && PassivesFor(player).CharmNodeForSlot(i.X) is { } charmNode && allocated.Contains(charmNode))
             .ToList();
-        int adorned = AdornedPercent(treeJewels);
-        var worn = equipment.Select(e => e.Item)
-            .Concat(treeJewels.Select(i => i with { Item = AdornedJewel(i.Item, adorned) }))
-            .Concat(charms)
-            .ToArray();
+        int adorned = AdornedPercent(treeJewels, ItemsFor(player).Mods);
+        var wornSeq = equipment.Select(e => e.Item)
+            .Concat(treeJewels.Select(i => i with { Item = AdornedJewel(i.Item, adorned, ItemsFor(player)) }));
+        if (clusterImplicitJewels is not null)
+            wornSeq = wornSeq.Concat(clusterImplicitJewels.Select(i => i with { Item = AdornedClusterImplicitJewel(i.Item, adorned, ItemsFor(player)) }));
+        var worn = wornSeq.Concat(charms).ToArray();
         var before = InactiveItems.GetValueOrDefault(CharacterName(player));
         var exemptions = GameEvents.ExemptItems(player);
         if (exemptions.Count > 0)
@@ -497,8 +506,12 @@ public static partial class Game
         if (!ReferenceEquals(pathJewels, treeJewels))
         {
             treeJewels = pathJewels;
-            worn = equipment.Select(e => e.Item)
-                .Concat(treeJewels.Select(i => i with { Item = AdornedJewel(i.Item, adorned) })).Concat(charms).ToArray();
+            adorned = AdornedPercent(treeJewels, catalog.Mods);
+            var updatedWorn = equipment.Select(e => e.Item)
+                .Concat(treeJewels.Select(i => i with { Item = AdornedJewel(i.Item, adorned, catalog) }));
+            if (clusterImplicitJewels is not null)
+                updatedWorn = updatedWorn.Concat(clusterImplicitJewels.Select(i => i with { Item = AdornedClusterImplicitJewel(i.Item, adorned, catalog) }));
+            worn = updatedWorn.Concat(charms).ToArray();
         }
         var timeless = items.Items(PlayerInventories.PassiveJewels)
             .Where(i => TimelessJewelCatalog.IsTimeless(i.Item, catalog)
@@ -1705,11 +1718,14 @@ public static partial class Game
         var converted = ConvertEquipmentEnergyShield(player, EquipmentStat, gear.EnergyShield);
         int bodyEvasionStep = EquipmentInput(Stat.MaximumEnergyShieldPlusPerXBodyArmourEvasionRating);
         long bodyArmourEnergyShield = bodyEvasionStep > 0 ? (long)(body.Evasion / bodyEvasionStep) : 0;
+        var (shieldEvasionBonus, shieldEsBonus) = DynamicScalingStats.ShieldConversionBonuses(
+            shieldDefence.Armour, shieldDefence.EnergyShield, EquipmentInput);
         bonus = bonus with
         {
             Armour = bonus.Armour + gear.Armour + extraShieldArmour,
             Evasion = bonus.Evasion + gear.Evasion
-                + helmet.EnergyShield * EquipmentInput(Stat.EvasionRatingPlusPer1HelmetEnergyShield),
+                + helmet.EnergyShield * EquipmentInput(Stat.EvasionRatingPlusPer1HelmetEnergyShield)
+                + shieldEvasionBonus,
             Ward = bonus.Ward + wardFromOtherDefences,
             EquipmentWard = gear.Ward,
             ShieldWard = shieldDefence.Ward,
@@ -1719,7 +1735,7 @@ public static partial class Game
             EquipmentWardPct = EquipmentInput(Stat.WardFromArmourItemPlusPct),
             Life = (int)Math.Min(int.MaxValue, (long)bonus.Life + converted.Life),
             ShieldArmour = shieldDefence.Armour + extraShieldArmour, ShieldEvasion = shieldDefence.Evasion,
-            EnergyShield = ActorScale.Saturate((long)bonus.EnergyShield + converted.EnergyShield + bodyArmourEnergyShield),
+            EnergyShield = ActorScale.Saturate((long)bonus.EnergyShield + converted.EnergyShield + bodyArmourEnergyShield + shieldEsBonus),
             // ES-to-Life consumes the local item source before any shield/global increases can act on it.
             ShieldEnergyShield = converted.EnergyShield == 0 ? 0 : shieldDefence.EnergyShield,
             BodyArmour = body.Armour, BodyEvasion = body.Evasion,
@@ -2356,6 +2372,8 @@ public static partial class Game
         decimal lifeMorePct = Get(Stat.LifeMasteryCountMaximumLifePlusPctFinal);
         if (Get(Stat.KeystoneBloodMagic) != 0)
             lifeMorePct = (100m + lifeMorePct) * (100m + BloodMagic.LifeMorePct) / 100m - 100m;
+        lifeMorePct = DissolutionOfTheFlesh.CombineLifeMorePct(lifeMorePct,
+            Get(Stat.UniqueJewelReservedBloodMaximumLifePlusPctFinal));
         int abyssalJewels = Math.Max(0, Get(Stat.NumberOfAbyssJewels));
         int lifePct = ActorScale.Saturate((long)Get(Stat.MaximumLifePlusPct) + allPoolsPct
             + (long)Get(Stat.MaximumLifePlusPctPerAbyssalJewelAffectingYou) * abyssalJewels);

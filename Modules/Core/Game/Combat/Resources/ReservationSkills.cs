@@ -6,7 +6,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    static void EndReservationRuntimeLocked(Player player, AuraCatalog.Aura aura)
+    internal static void EndReservationRuntimeLocked(Player player, AuraCatalog.Aura aura)
     {
         EndCatAspectRuntimeLocked(player, aura);
         EndAvianAspectLocked(player, aura);

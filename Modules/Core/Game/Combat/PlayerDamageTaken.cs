@@ -267,4 +267,36 @@ public static class PlayerDamageTaken
         }
         return taken;
     }
+
+    /// <summary>Tainted Pact (<c>chaos_damage_over_time_heals_while_leeching_life</c>): whether incoming Chaos DoT
+    /// currently converts to Life healing because the player has an active Life Leech instance.</summary>
+    public static bool IsHealingChaosOverTime(Player player, double now, IReadOnlyDictionary<uint, int> playerStats) =>
+        IsHealingChaosOverTime(player, now, playerStats.GetValueOrDefault);
+
+    public static bool IsHealingChaosOverTime(Player player, double now, Func<uint, int> get) =>
+        get(Stat.ChaosDamageOverTimeHealsWhileLeechingLife) != 0 && Game.LeechOf(player).Active(now).Life;
+
+    /// <summary>Converts incoming whole-point Chaos DoT into Life recovery (clamped to unreserved MaxLife and any active
+    /// recovery ceiling) instead of damaging Energy Shield, Mana, or Life while actively Life Leeching.</summary>
+    public static bool TryHealChaosOverTime(Player player, int chaosDamage, double now, IReadOnlyDictionary<uint, int> playerStats)
+    {
+        if (!IsHealingChaosOverTime(player, now, playerStats)) return false;
+        if (chaosDamage <= 0 || player.PlayerLife == 0 || player.Immune
+            || playerStats.GetValueOrDefault(Stat.BaseCannotBeDamaged) != 0
+            || LifeRecovery.NonLeechBlocked(playerStats.GetValueOrDefault))
+            return true;
+        double carry = 0;
+        player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, chaosDamage, ref carry,
+            minimum: 1, ceilingPct: PetrifiedBlood.RecoveryCeilingPct(playerStats.GetValueOrDefault));
+        return true;
+    }
+
+    /// <summary>Redirects Life damage into Dissolution of the Flesh reservation when active.</summary>
+    public static int ApplyDissolutionLifeDamage(Player player, int lifeDamage, double now,
+        IReadOnlyDictionary<uint, int> stats, bool leaveOneLife = false) =>
+        DissolutionOfTheFlesh.ApplyLifeDamage(player, lifeDamage, now, stats, leaveOneLife);
+
+    public static int ApplyDissolutionLifeDamage(Player player, int lifeDamage, double now,
+        Func<uint, int> get, bool leaveOneLife = false) =>
+        DissolutionOfTheFlesh.ApplyLifeDamage(player, lifeDamage, now, get, leaveOneLife);
 }
