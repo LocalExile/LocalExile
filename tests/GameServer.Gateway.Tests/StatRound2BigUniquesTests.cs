@@ -270,7 +270,7 @@ public sealed class StatRound2BigUniquesTests
         Assert.Equal(57.5, withBloodlust[DamageType.Fire].Min, 6);
 
         // 3b. The Fulcrum lucky elemental rolls reach self-cast Storm Brand and Armageddon Brand through real brand activation.
-        long MeasureFulcrumBrand(string gemName, string effectId, bool shocked)
+        long MeasureFulcrumBrand(string gemName, string effectId, bool shocked, bool sapped = false)
         {
             var clock = new FixedClock();
             using var brandFixture = new TriggeredSummonTests.Fixture(clock);
@@ -281,6 +281,7 @@ public sealed class StatRound2BigUniquesTests
                 var bp = brandFixture.Player;
                 bp.God = true;
                 bp.Walk.Teleport(100, 100, 0);
+                if (sapped) bp.RuleAilments.Add((int)Game.AlternateKind.Sap, 0, 1000, 20);
                 uint fulcrumLuckStat = Stat.ElementalDamageAdditionalRollsLuckyShocked;
                 var staffBase = ItemCatalog.Create(catalog.Find("Ezomyte Staff")!);
                 var fulcrumStaffMod = mods.All.First(m => m.Stats.Any(s => s.Id == fulcrumLuckStat));
@@ -288,7 +289,8 @@ public sealed class StatRound2BigUniquesTests
                 {
                     Rarity = ItemRarity.Unique,
                     Identified = true,
-                    Mods = [new(ModSection.Explicit, fulcrumStaffMod.Hash, [1])],
+                    Mods = [new(ModSection.Explicit, fulcrumStaffMod.Hash, [1]),
+                        new(ModSection.Explicit, mods.ById("CannotCrit")!.Hash, [1])],
                 };
                 foreach (var existing in Game.ItemsOf(bp).Items(PlayerInventories.Weapon1).ToArray())
                     Game.ItemsOf(bp).Remove(PlayerInventories.Weapon1, existing.Id);
@@ -334,6 +336,9 @@ public sealed class StatRound2BigUniquesTests
         long stormShocked = MeasureFulcrumBrand("Storm Brand", "StormBrand", shocked: true);
         Assert.True(stormUnshocked > 0 && stormShocked > stormUnshocked,
             $"Expected shocked Fulcrum Storm Brand ({stormShocked}) > unshocked ({stormUnshocked})");
+        long stormSapped = MeasureFulcrumBrand("Storm Brand", "StormBrand", shocked: false, sapped: true);
+        // All fixtures use the same area seed. A 20% Sap reduces the damage once, with whole-number rounding per hit.
+        Assert.InRange(stormSapped / (double)stormUnshocked, 0.79, 0.81);
 
         long armaUnshocked = MeasureFulcrumBrand("Armageddon Brand", "ArmageddonBrand", shocked: false);
         long armaShocked = MeasureFulcrumBrand("Armageddon Brand", "ArmageddonBrand", shocked: true);

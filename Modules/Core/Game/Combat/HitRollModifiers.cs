@@ -142,7 +142,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     public DamagePacket RollOutgoingHit(DamagePacket hit, Random random) =>
         RollHitPacket(hit.Scale(DamageFactor * RollDamageMultiplier(random)), random);
 
-    DamagePacket RollHitPacket(DamagePacket packet, Random random)
+    internal DamagePacket RollHitPacket(DamagePacket packet, Random random)
     {
         if (ElementalExtraRolls == 0) return packet.Roll(random, DamageExtraRolls);
         int nonElemRolls = DamageExtraRolls;
