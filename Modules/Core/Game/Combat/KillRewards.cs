@@ -250,12 +250,7 @@ public static partial class Game
                 balance.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier * (modded?.Gold ?? 1) * goldStatMult,
                 increasedRarity: goldIir,
                 quantityFactor: goldQty) is { } gold)
-            {
-                int dupGoldPct = lootStats.GetValueOrDefault(Stat.PctChanceToDuplicateDroppedGold);
-                if (dupGoldPct > 0 && rng.Next(100) < dupGoldPct)
-                    gold = gold with { Item = gold.Item with { StackSize = (ushort)Math.Min(ushort.MaxValue, gold.Item.StackSize * 2) } };
                 drops.Add(gold);
-            }
             if (RandomRolls.Chance(lootStats.GetValueOrDefault(Stat.AdditionalScrollOfWisdomDropChancePct), 100, rng)
                 && ItemsFor(player).Find("Metadata/Items/Currency/CurrencyIdentification") is { Supported: true } wisdom)
                 drops.Add(new(ItemCatalog.Create(wisdom) with { StackSize = 1 }, wisdom));
