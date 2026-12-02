@@ -883,7 +883,8 @@ public static partial class Game
         m.SetSourceValue(player.Id, RamakoFireDotResistKey,
             living && scope.RamakoFireDotResist is int ramako && In(RamakoZone) ? ramako + RamakoResistOffset : 0);
         // Bottled Faith: consecrated ground created during its effect makes the enemies on it take more damage.
-        int consecrated = living ? ConsecratedEnemyDamageTaken(player, id) : 0;
+        int consecrated = m is { Hostile: true, Dead: false, Life: > 0 }
+            ? ConsecratedEnemyDamageTaken(player, id) : 0;
         m.TakenFromPlayer = (tauntedTaken + consecrated, elemental, m.TakenFromPlayer.Physical);
         m.StepPresence(player.Id, now, scope.TrackPresence && living
             && m.Rarity is (MonsterRarity.Rare or MonsterRarity.Unique) && In(PresenceZone));
