@@ -202,6 +202,7 @@ public static class WeaponTypeDamage
             foreach (var (history, stat) in TwoHandedMeleeTyped)
                 if (get(stat) is var value && value != 0) (typed ??= []).Add((history, value));
         }
+        else if (!Has(families, "wand")) physical += get(Stat.OneHandedMeleePhysicalDamagePlusPct);
         return new(physical, elemental, typed);
     }
 }
