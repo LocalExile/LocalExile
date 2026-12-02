@@ -76,9 +76,9 @@ public static partial class Game
                 void Hit((int X, int Y) centre, int radius, double more = 1,
                     Func<uint, (int X, int Y), bool>? targetFilter = null, bool centred = false,
                     int extraShockChance = 0, double burstMore = 1, CascadeBurst cascadeBurst = CascadeBurst.None,
-                    long baseChaos = 0, bool nearbyOnly = false) =>
+                    long baseChaos = 0, bool nearbyOnly = false, int? repeatIndex = null) =>
                     Enqueue(() => AreaSkillHitForUse(null, Player, gem.Id, gem, centred ? centre : from, centre, immediate: true, sequence: sequence,
-                        repeat: repeat, damageMore: damageMore * more, radiusOverride: radius, criticalRoll: critical,
+                        repeat: repeatIndex ?? repeat, damageMore: damageMore * more, radiusOverride: radius, criticalRoll: critical,
                         sacrifice: sacrifice, triggeredCurrent: CurrentSource, brandedTarget: brandedTarget, targetFilter: targetFilter,
                         hitAndAilmentMore: beidatMore * burstMore, extraShockChance: extraShockChance, cascadeBurst: cascadeBurst,
                         baseChaos: baseChaos, nearbyOnly: nearbyOnly));
@@ -141,11 +141,12 @@ public static partial class Game
                     Hit(centre, SkillRadius(Player, source.Stats, spell: true, gem.Effect), centred: true, baseChaos: chaos);
                 }
                 else if (ShockNovaEffect(effect))
-                    ScheduleShockNova(gem.Effect, gem.Level, gem.Quality, SpellCentre(Player, gem.Effect, from, aim), aim, source.Stats, caster, CurrentSource,
+                    ScheduleShockNova(gem.Effect, SpellCentre(Player, gem.Effect, from, aim), aim, source.Stats, caster, CurrentSource,
                         pulse =>
                         {
                             Hit(pulse.Centre, pulse.Radius, pulse.DamageMore,
-                                targetFilter: (_, at) => pulse.OutsideInnerRadius(at), centred: true, extraShockChance: pulse.ExtraShockChance);
+                                targetFilter: (_, at) => pulse.OutsideInnerRadius(at), centred: true, extraShockChance: pulse.ExtraShockChance,
+                                repeatIndex: IsShockNovaProcession(effect) ? pulse.Repeat : null);
                             // Triggered Shock Nova has no cast clip; draw circle + donut once on the full nova pulse (not the ring contact or hand-casts).
                             if (sacrifice.Triggered && pulse.InnerRadius == 0)
                                 Enqueue(() => CurrentSource() ? ShowTriggeredShockNova(Player, gem.Gem, pulse.Centre, pulse.Radius) : Task.CompletedTask);

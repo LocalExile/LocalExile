@@ -13,10 +13,11 @@ public static partial class Game
     static void ScheduleSnakingFissureLocked(Player player, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, RetainedAreaAttack source,
         (int X, int Y) from, (int X, int Y) aim, double now, ushort actionHash, ushort sequence, int repeat,
-        double radiusMore, SkillCriticalRoll criticalRoll, RuthlessUse ruthlessUse, bool cryExerted, bool seismicExerted, int? rallyingDamage)
+        double radiusMore, SkillCriticalRoll criticalRoll, RuthlessUse ruthlessUse, bool cryExerted, bool seismicExerted,
+        int? rallyingDamage, IReadOnlyDictionary<uint, int> areaStats)
     {
         var session = ProjectilesFor(player);
-        var stats = SkillAreaStats(player, source.Gem.Stats, gem.Effect);
+        var stats = SkillAreaStats(player, areaStats, gem.Effect);
         int Get(uint stat) => stats.GetValueOrDefault(stat);
         int body = (int)Math.Floor(SkillArea.Radius(10, Get, spell: false) * radiusMore);
         int blast = (int)Math.Floor(SkillArea.Radius(14, Get, spell: false) * radiusMore);
