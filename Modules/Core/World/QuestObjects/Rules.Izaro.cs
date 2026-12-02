@@ -489,5 +489,6 @@ static partial class QuestobjectsRules
                 await Send(peer, progress, $"0x01cb labyrinth progress: Izaro's trial {trial.Number} won");
             if (trial.Last) await SetQuestFlags(peer, IzaroFights.CompleteFlags(trial.Tier));
         }
+        if (trial.Last) await DropTreasureKeys(player);
     }
 }

@@ -195,6 +195,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   The font opens its window with S→C 0x7b kind 7 after Izaro (verified live 2026-12-04: window shown,
   +3% quality applied). Docs: [21](../docs/protocol/21-hideouts.md).
   Its result pick is 1-based and 0 declines, keeping the gem (verified live 2026-12-02).
+  Using the Font opens its window (0x7b kind 7); a result pick is 1-based, 0 declines and keeps the gem.
+  Izaro's Treasure chests open with a Treasure Key; Izaro drops keys, Argus spawns in his secret room and drops one.
+  Live client checks are pending; docs: [21](../docs/protocol/21-hideouts.md).
 - **Orb of Fusing** (verified live). Docs: [13](../docs/protocol/13-items.md), "Orb of Fusing".
 - Currency metamods: prefix/suffix locks and attack/caster restrictions.
   Docs: [13](../docs/protocol/13-items.md), "Currency metamod protection".
