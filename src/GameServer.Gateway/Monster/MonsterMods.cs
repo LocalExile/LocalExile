@@ -462,6 +462,7 @@ public sealed class MonsterModCatalog
         Stat.ChillEffectivenessOnSelfPlusPct, Stat.BaseSelfFreezeDurationMinusPct,
         Stat.ShockedEffectOnSelfPlusPct, Stat.ActionSpeedCannotBeReducedBelowBase, Stat.MovementSpeedCannotBeReducedBelowBase,
         Stat.ReflectNonDamagingAilmentsPctChance, Stat.MonsterChanceToNotFleePct, Stat.ImmuneToCullingStrike,
+        Stat.KillEnemyOnHitIfUnder20PctLife,
         Stat.GlobalChanceToBlindOnHitPct, Stat.BlindEffectPlusPct, Stat.CriticalStrikeChancePlusPct,
         Stat.MaximumLifePctToAddAsMaximumEnergyShield, Stat.EnergyShieldDelayMinusPct,
         Stat.MaximumEnergyShieldPlusPct, Stat.EnergyShieldRechargeRatePlusPct,
