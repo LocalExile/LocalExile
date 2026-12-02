@@ -109,12 +109,12 @@ public static class GatewayProjectileModifiers
             PierceAllOnReturn = target.PierceAllOnReturn || get(Stat.ReturningProjectilesAlwaysPierce) != 0,
             ReturnSpeedMultiplier = target.ReturnSpeedMultiplier * Math.Max(.01, 1 + get(Stat.ReturnedProjectileSpeedPlusPct) / 100d)
         };
-        p = ContinuationControls(ProjectileParameters.Resolve(p with { ZigZags = Math.Max(p.ZigZags, zigZags) }, modifiers));
-        p = p with
+        p = ContinuationControls(ProjectileParameters.Resolve(p with
         {
+            ZigZags = Math.Max(p.ZigZags, zigZags),
             SpeedVariationPercent = Math.Clamp(get(Stat.ProjectileSpeedVariationPlusPct)
                 + get(Stat.ActiveSkillProjectileSpeedPlusPctVariationFinal) / 2, 0, 99)
-        };
+        }, modifiers));
         // Children receive already resolved continuation grants, never another count expansion.
         if ((p.EndEmission is not null || p.TravelEmission is not null) && modifiers.ExtraProjectiles != 0)
             modifiers = modifiers with { ExtraProjectiles = 0 };
