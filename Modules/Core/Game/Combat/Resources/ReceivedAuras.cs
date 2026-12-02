@@ -46,7 +46,7 @@ public static partial class Game
                 && (ReferenceEquals(next.SkillStats, old.SkillStats)
                     || next.SkillStats is { } stats && old.SkillStats is { } oldStats && stats.SequenceEqual(oldStats)))
                 continue;
-            player.Area.Buffs.Clear(player.Id, old.BuffRow, key.Item1);
+            if (old.BuffRow != 0) player.Area.Buffs.Clear(player.Id, old.BuffRow, key.Item1);
             player.ReceivedAuras.Remove(key); changed = true;
         }
         foreach (var (key, candidate) in desired)
@@ -54,7 +54,7 @@ public static partial class Game
             if (player.ReceivedAuras.ContainsKey(key)) continue;
             player.ReceivedAuras[key] = candidate; changed = true;
             // A received buff has no cancellation association with an unrelated local skill id; its source is the caster.
-            player.Area.Buffs.Set(player.Id, new(candidate.BuffRow, key.Item1));
+            if (candidate.BuffRow != 0) player.Area.Buffs.Set(player.Id, new(candidate.BuffRow, key.Item1));
         }
         if (changed)
         {
@@ -63,6 +63,7 @@ public static partial class Game
                 QueueTwisterGainLocked(player);
             player.AuraStatsDirty = true;
             MarkPlayerStats(player, PlayerStatStep.VaalAura);
+            MarkPlayerStats(player, PlayerStatStep.Auras);
             player.Pools = BuildPoolsFor(player, player.Pools.Level);
             player.ApplyMovementSpeed();
             player.EnergyShield.SetMaximum(player.Pools.EnergyShield);
@@ -124,7 +125,7 @@ public static partial class Game
                     icons.Add((a.BuffRow, player.Id));
         foreach (var p in player.Instance.PlayersExcept(player.Id).Where(p => p.PlayerLife > 0))
             foreach (var a in p.SharedAuras)
-                if (SharedAuraReaches(player, p.Id, a.Aura.SkillId, id)) icons.Add((a.Aura.BuffRow, p.Id));
+                if (a.Aura.BuffRow != 0 && SharedAuraReaches(player, p.Id, a.Aura.SkillId, id)) icons.Add((a.Aura.BuffRow, p.Id));
         return AllyAuraValues(player, id, body, linkedOnly, linked: false, ownEffect: 0, out _, out _);
     }
 
