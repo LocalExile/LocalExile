@@ -342,20 +342,25 @@ public sealed class PlayerElementalAilments
     }
 
     /// <summary>Holds a non-damaging ailment until its external condition ends. Other sources retain their duration.</summary>
-    public void HoldChill(uint holder, double baseMagnitude, double until, double now, Func<uint, int> get)
+    public void HoldChill(uint holder, double baseMagnitude, double until, double now, Func<uint, int> get) =>
+        HoldChill(holder, baseMagnitude, until, now, get, allowNew: true);
+
+    public void HoldChill(uint holder, double baseMagnitude, double until, double now, Func<uint, int> get, bool allowNew)
     {
         lock (effects)
         {
             double magnitude = until <= now || Immune(Kind.Chill, get) || IsProtected(Kind.Chill, now) ? 0
                 : Math.Min(30, Math.Floor(baseMagnitude * Math.Max(0, 1 + EffectOnSelfPct(Kind.Chill, get) / 100d)));
             int index = effects.FindIndex(effect => effect.Kind == Kind.Chill && effect.Holder == holder);
+            bool renewing = index >= 0 && effects[index].Until > now;
+            if (magnitude >= 5 && !renewing && (!allowNew || AdmissionGate is { } gate && !gate(Kind.Chill))) return;
             if (index >= 0)
             {
                 var old = effects[index];
                 if (magnitude >= 5 && old.Magnitude == magnitude && old.Until == until) return;
                 effects.RemoveAt(index);
             }
-            else if (magnitude < 5 || (AdmissionGate is { } gate && !gate(Kind.Chill))) return;
+            else if (magnitude < 5) return;
             if (magnitude >= 5) effects.Add(new(Kind.Chill, now, until, magnitude) { Holder = holder });
         }
         Changed?.Invoke();

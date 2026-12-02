@@ -27,7 +27,7 @@ public sealed class StatRound2MasteriesTriggersSupportsTests
     public async Task Round2_combat_masteries_triggers_cruelty_and_supports_work()
     {
         Safe_hit_kill_block_triggers_and_debuff_masteries_work();
-        Combat_masteries_bleed_aggravate_ailment_caps_and_support_gems_work();
+        await Combat_masteries_bleed_aggravate_ailment_caps_and_support_gems_work();
         await Smite_melee_kill_grants_Fortification();
     }
 
@@ -190,7 +190,7 @@ public sealed class StatRound2MasteriesTriggersSupportsTests
         finally { Game.AreaUpdateContext.Value = previous; }
     }
 
-    static void Combat_masteries_bleed_aggravate_ailment_caps_and_support_gems_work()
+    static async Task Combat_masteries_bleed_aggravate_ailment_caps_and_support_gems_work()
     {
         using (var battle = new ArrowRainAndMirageTests.Battle("Ethereal Knives"))
         {
@@ -307,6 +307,46 @@ public sealed class StatRound2MasteriesTriggersSupportsTests
                 Assert.True(reflectVictim.Bleeds.IgnitedAt(clock.At));
                 Assert.True(player.IncomingAilments.PoisonStacks(clock.At) > 0);
                 Assert.False(player.IncomingAilments.Bleeding(clock.At));
+
+                // Icefang's held chill runs in recovery. Shock blocks it until the shock expires.
+                var icefang = new Dictionary<uint, int>(capStats) { [Stat.ChilledWhilePoisoned] = 1 };
+                player.IncomingAilments.Clear();
+                Assert.True(player.IncomingAilments.ApplyPoison(clock.At, 1, 10));
+                Game.AdvancePlayerAilmentsLocked(player, clock.At, clock.At + .1, icefang);
+                Assert.Equal(0, player.ElementalAilments.Snapshot(clock.At + .1).Chill);
+                Game.AdvancePlayerAilmentsLocked(player, clock.At + .1, clock.At + 5, icefang);
+                Assert.Equal(10, player.ElementalAilments.Snapshot(clock.At + 5).Chill);
+                player.ElementalAilments.Clear();
+                player.IncomingAilments.Clear();
+
+                // A single strike adds two poisons to the enemy, but only its first can reflect.
+                var reflectPoison = new Dictionary<uint, int>(capStats)
+                {
+                    [Stat.PoisonReflectedToSelf] = 1, [Stat.BaseChanceToPoisonOnHitPct] = 100,
+                    [Stat.AdditionalPoisonsPlusToApplyVsNonPoisonedEnemies] = 1,
+                };
+                Game.AilmentsOnHitLocked(player, 7101u, reflectVictim, DamagePacket.Of(DamageType.Physical, 100, 100),
+                    spell: false, critical: false, criticalMultiplier: 150, reflectPoison, null, clock.At, rng,
+                    poison: new(100, 10, 10, 10, 10, 2));
+                Assert.Equal(2, reflectVictim.Poisons.Stacks(clock.At));
+                Assert.Equal(1, player.IncomingAilments.PoisonStacks(clock.At));
+
+                // Held ground and hit ailments share the cap in both directions. Leaving releases it.
+                var holder = new object();
+                var groundStats = new Dictionary<uint, int> { [Stat.ActionSpeedMinusPctFromChill] = 10 };
+                void Shock() => Game.ApplyPlayerAilmentsLocked(player, clock.At, a =>
+                    a.Inflict(PlayerElementalAilments.Kind.Shock, 20, 4, clock.At, _ => 0, rng));
+                Shock();
+                await Game.HoldPlayerDebuff(player, holder, Game.ChilledGroundBuff, 7102u, groundStats);
+                Assert.False(Game.HasPlayerDebuff(player, Game.ChilledGroundBuff));
+                player.ElementalAilments.Clear();
+                await Game.HoldPlayerDebuff(player, holder, Game.ChilledGroundBuff, 7102u, groundStats);
+                Assert.True(Game.HasPlayerDebuff(player, Game.ChilledGroundBuff));
+                Shock();
+                Assert.Equal(0, player.ElementalAilments.Snapshot(clock.At).Shock);
+                await Game.ReleasePlayerDebuff(player, holder);
+                Shock();
+                Assert.Equal(20, player.ElementalAilments.Snapshot(clock.At).Shock);
             }
 
             // 4. Arrow crit by travel distance, Trap life on trigger, Armour movement penalty + ignore

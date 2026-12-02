@@ -154,7 +154,8 @@ public static partial class Game
             || player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, now) > 0
             || player.RuleAilments.Magnitude((int)AlternateKind.Scorch, now) > 0
             || player.RuleAilments.Magnitude((int)AlternateKind.Brittle, now) > 0
-            || player.RuleAilments.Magnitude((int)AlternateKind.Sap, now) > 0;
+            || player.RuleAilments.Magnitude((int)AlternateKind.Sap, now) > 0
+            || HasAilmentGround(player, now);
 
         /// <summary>Mastery: damaging ailments cannot be inflicted on the player if they already have one.</summary>
         public static bool AllowsPlayerDamagingAilment(Player player, Func<uint, int> get, double now) =>

@@ -379,8 +379,10 @@ public static partial class Game
         bool Enabled(uint stat) => player.PlayerLife > 0 && stats.GetValueOrDefault(stat) != 0;
         double bleed = Enabled(Stat.ChilledWhileBleeding) ? player.IncomingAilments.BleedingUntil(now) : double.NegativeInfinity;
         double poison = Enabled(Stat.ChilledWhilePoisoned) ? player.IncomingAilments.PoisonUntil(now) : double.NegativeInfinity;
-        player.ElementalAilments.HoldChill(Stat.ChilledWhileBleeding, 10, bleed, now, stats.GetValueOrDefault);
-        player.ElementalAilments.HoldChill(Stat.ChilledWhilePoisoned, 10, poison, now, stats.GetValueOrDefault);
+        bool AllowsNewChill(double until) => until <= now
+            || MasteryMechanics.AllowsPlayerNonDamagingAilment(player, stats.GetValueOrDefault, now);
+        player.ElementalAilments.HoldChill(Stat.ChilledWhileBleeding, 10, bleed, now, stats.GetValueOrDefault, AllowsNewChill(bleed));
+        player.ElementalAilments.HoldChill(Stat.ChilledWhilePoisoned, 10, poison, now, stats.GetValueOrDefault, AllowsNewChill(poison));
     }
 
     /// <summary>
