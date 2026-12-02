@@ -21,6 +21,8 @@ public sealed class EnergyShield
     public Action<double>? RechargeStarted;
     /// <summary>Current changed (the Life component writes it: AreaLife).</summary>
     public Action? Changed;
+    /// <summary>Positive recovery filled the pool.</summary>
+    public Action? RecoveryReachedFull;
     double interruptedAt = double.NegativeInfinity, fraction;
     double rechargeStartedAt = double.NegativeInfinity, rechargeProtection;
 
@@ -81,8 +83,10 @@ public sealed class EnergyShield
     /// <summary>Instant recovery (Kiloava's Leadership on block), up to the maximum.</summary>
     public void Recover(uint amount)
     {
+        bool wasFull = Full;
         Current = (uint)Math.Min(Maximum, (long)Current + amount);
         if (Current == Maximum) { fraction = 0; StopRecharge(); }
+        if (!wasFull && Full) RecoveryReachedFull?.Invoke();
     }
     // Leech/gain does not start recharge or reset its interruption timer.
     public void Gain(double amount) => Gain(amount, Maximum);
@@ -90,9 +94,11 @@ public sealed class EnergyShield
     public void Gain(double amount, uint ceiling)
     {
         if (!double.IsFinite(amount) || amount <= 0) return;
+        bool wasFull = Full;
         uint cap = Math.Min(Maximum, Math.Max(Current, ceiling));
         Current = RecoveryPool.Advance(Current, cap, amount, ref fraction);
         if (Current >= cap) StopRecharge();
+        if (!wasFull && Full) RecoveryReachedFull?.Invoke();
     }
     /// <summary>Loss of a pool, independent of incoming damage and its recharge interruption.</summary>
     public void Lose(double amount, ref double carry)
@@ -198,5 +204,6 @@ public sealed class EnergyShield
         Current = (uint)Math.Min(ceiling, (long)Current + whole);
         fraction = Current >= ceiling ? 0 : change - whole;
         if (Current >= ceiling) StopRecharge();
+        if (Full) RecoveryReachedFull?.Invoke();
     }
 }

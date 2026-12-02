@@ -863,7 +863,7 @@ public static partial class Game
                 var fortificationDamage = RawFortificationDamage(ownRolled, critical, criticalMultiplier);
                 var fortifySkill = WithStrikeFortifySkillStat(playerStats, ownPenetration, weapon.Melee);
                 bool fortifiedThisHit = !fortified && (fortified = FortificationOnHitLocked(player, m, fortificationDamage,
-                    weapon.Melee, playerStats, fortifySkill));
+                    weapon.Melee, playerStats, fortifySkill, weaponClass: weapon.ItemClass));
                 if (fortifiedThisHit) AfterFortificationGainLocked(player, playerStats);
                 stun = OwnerStun(player, m, damage, mitigated, weapon.Melee, spell: false, critical, playerStats, ownPenetration,
                     weaponClass: weapon.ItemClass ?? "")
@@ -6060,7 +6060,8 @@ public static partial class Game
                             VaalCleaveOnKillLocked(player, m, skillStats, playerStats);
                         bool fortifiedThisHit = !fortificationGranted && (fortificationGranted = FortificationOnHitLocked(player, m,
                             fortificationDamage, isMeleeSkill, playerStats, fortifySkill,
-                            movement: isMovementSkill, retaliation: isRetaliationSkill));
+                            movement: isMovementSkill, retaliation: isRetaliationSkill,
+                            weaponClass: sweepWeaponClass, secondWeaponClass: secondSweepWeaponClass));
                         if (fortifiedThisHit) AfterFortificationGainLocked(player, playerStats);
                         stun = stun with { FortificationDamage = fortificationDamage, Fortified = fortifiedThisHit };
                         if (retaliationRageOnHit > 0 && m.Hostile && !m.Invulnerable)

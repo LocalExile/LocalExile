@@ -1594,6 +1594,7 @@ public static partial class Game
                     ClearGhostDance(player);
                     player.EnergyShield.Empty();
                     KeystoneRecovery.Remove(player);
+                    EverlastingSacrifices.Remove(player);
                     RetaliationStates.Remove(player);
                     ClearWardBreakOnDeath(player);
                     ClearFlaskMovementImmunity(player);

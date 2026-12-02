@@ -375,6 +375,8 @@ public static partial class Game
             if (attributeCritical != 0)
                 AddTo(stats, Stat.CriticalStrikeChancePlusPct, attributeCritical);
             DynamicScalingStats.ApplyAttributeAndPoolStats(stats);
+            if (GetIn(stats, Stat.PhysicalDamageTakenPlusPerLevel) is int physicalTakenPerLevel and not 0)
+                AddTo(stats, Stat.PhysicalDamageTakenPlus, (long)physicalTakenPerLevel * player.Pools.Level);
         });
         // The overcapped lightning resistance's increased crit (PoolsFor derived it once into Pools): the spell consumers read
         // the raw increased stats here (SpellCriticalStrike), while the attack and panel chances already fold the same value

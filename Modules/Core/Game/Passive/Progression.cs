@@ -354,7 +354,7 @@ public static partial class Game
                 sources[Stat.SkillAreaOfEffectPlusPct] = ActorScale.Saturate(
                     sources.GetValueOrDefault(Stat.SkillAreaOfEffectPlusPct) + (long)lightRadius * areaShare / 100);
         }
-        ApplyRecoveryKeystoneStats(sources);
+        ApplyRecoveryKeystoneStats(player, sources);
         AddRecentRetaliationArmour(player, sources);
         ApplyDamageTakenKeystoneStats(sources);
         if (sources.GetValueOrDefault(Stat.KeystoneQuietMight) != 0)

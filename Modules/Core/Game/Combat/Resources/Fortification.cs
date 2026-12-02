@@ -60,9 +60,12 @@ public static partial class Game
     // Called only at an accepted melee damage commit, before any notification can yield to another action/area.
     public static bool FortificationOnHitLocked(Player player, SpawnedMonster target, decimal rawDamage,
         bool melee, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill = null, Random? random = null,
-        bool movement = false, bool retaliation = false)
+        bool movement = false, bool retaliation = false, string? weaponClass = null, string? secondWeaponClass = null)
     {
         if (!melee || !target.Hostile || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return false;
+        int overlordSeconds = playerStats.GetValueOrDefault(Stat.GainFortifyForXSecondsOnMeleeHitWithMaceSceptreStaff);
+        bool overlord = overlordSeconds > 0 && (WeaponTypeDamage.FamilyOf(weaponClass) is "mace" or "staff"
+            || WeaponTypeDamage.FamilyOf(secondWeaponClass) is "mace" or "staff");
         int Get(uint key)
         {
             long value = (long)playerStats.GetValueOrDefault(key) + (skill?.GetValueOrDefault(key) ?? 0);
@@ -70,6 +73,8 @@ public static partial class Game
                 && (playerStats.GetValueOrDefault(Stat.RetaliationSkillsFortifyOnMeleeHit) != 0
                     || skill?.GetValueOrDefault(Stat.RetaliationSkillsFortifyOnMeleeHit) is not (null or 0)))
                 return 1;
+            if (overlord && key == FortificationSession.DirectMeleeHitDurationMilliseconds)
+                value = Math.Max(value, 1000L * overlordSeconds);
             // "Melee Movement Skills have #% chance to Fortify on Hit".
             if (movement && key == FortificationSession.ChanceOnMeleeHit)
                 value += playerStats.GetValueOrDefault(Stat.MeleeMovementSkillChanceToFortifyOnHitPct);

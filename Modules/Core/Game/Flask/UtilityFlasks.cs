@@ -92,7 +92,7 @@ public static partial class Game
             // EndBuffs removes exactly those.
             var suffixRows = UtilityFlasks.SuffixBuffRowsFor(local, ItemsFor(player).SuffixBuffRows);
             bool petrifies = local.GetValueOrDefault(Stat.LocalFlaskIsPetrified) != 0;
-            if (petrifies) suffixRows = [.. suffixRows, BuffRow("petrified", 613)];
+            if (petrifies) suffixRows = [.. suffixRows, BuffRow("flask_petrification", 614)];
             var suffixBuffs = suffixRows.Select(row => (Buff: player.NextBuff++, Row: row)).ToArray();
             var effect = new UtilityFlasks.Active(flask.Id, (byte)slot, type.Name, utility, player.NextBuff++,
                 utility.Extra is null ? null : player.NextBuff++, stats, now, now + seconds)
