@@ -81,7 +81,7 @@ public readonly record struct TargetStateSnapshot(
         bool hindered = target.HinderedUntil > now || target.TotemHinderedUntil > now
             || target.Effects[Stat.IsHindered] != 0
             || (target.WitherHinders is { Count: > 0 } wh && HasActiveWitherHinder(wh, now));
-        bool intimidated = target.IntimidatedUntil > now || HasIntimidateAura(target);
+        bool intimidated = target.IntimidatedUntil > now || HasPlayerAura(target, Game.IntimidatedBuffRow);
         bool taunted = target.TauntedUntil > now || (target.DecoyTaunt is { } dt && dt.Until > now);
         bool coveredInAsh = target.CoveredInAshUntil > now || Game.HasNearbyAsh(target);
         bool withered = HasActiveWither(target, now);
@@ -110,7 +110,7 @@ public readonly record struct TargetStateSnapshot(
             Hindered: hindered,
             Maimed: target.MaimedUntil > now,
             Intimidated: intimidated,
-            Unnerved: target.UnnervedUntil > now || HasUnnerveAura(target),
+            Unnerved: target.UnnervedUntil > now || HasPlayerAura(target, Game.UnnervedBuffRow),
             Taunted: taunted,
             Impaled: target.Impale.Stacks > 0,
             CoveredInAsh: coveredInAsh,
@@ -156,17 +156,10 @@ public readonly record struct TargetStateSnapshot(
         return false;
     }
 
-    static bool HasIntimidateAura(SpawnedMonster target)
+    internal static bool HasPlayerAura(SpawnedMonster target, ushort definition)
     {
-        foreach (var key in target.PlayerAuras.Keys)
-            if (key.Definition == Game.IntimidatedBuffRow) return true;
-        return false;
-    }
-
-    static bool HasUnnerveAura(SpawnedMonster target)
-    {
-        foreach (var key in target.PlayerAuras.Keys)
-            if (key.Definition == Game.UnnervedBuffRow) return true;
+        foreach (var entry in target.PlayerAuras)
+            if (entry.Key.Definition == definition) return true;
         return false;
     }
 

@@ -15,6 +15,17 @@ public static partial class Game
         (!MonsterGivesNoRewards(monster) || monster.Variety?.Id == PenancePhantasmVariety)
             && monster.Effects[Stat.MonsterGrantsNoFlaskCharges] == 0;
 
+    // A kill with none of these effects costs the same single stat read as Adrenaline alone.
+    // Refresh after a grant so a later effect still sees any newly active conditional stats.
+    static bool GrantKillBuffsLocked(Player player, SpawnedMonster monster, bool meleeKill, double now, Random random)
+    {
+        if (player.PlayerLife == 0 || player.RageRetired) return false;
+        var stats = PlayerStatValues(player);
+        if (ArcaneSurgeOnKillLocked(player, now, random, stats)) stats = PlayerStatValues(player);
+        if (FortificationOnMeleeKillLocked(player, monster, meleeKill, now, stats)) stats = PlayerStatValues(player);
+        return AdrenalineOnKillLocked(player, now, stats);
+    }
+
     /// <summary>Death Rush (<c>gain_adrenaline_for_X_seconds_on_kill</c>): grants timed Adrenaline on kill when not
     /// already active, applies Champion on-gain-Adrenaline effects if present, and returns true when Adrenaline started
     /// so the caller can publish <see cref="SendWardBreak"/>.</summary>
@@ -53,7 +64,7 @@ public static partial class Game
         int count = resolved.GetValueOrDefault(Stat.GainXFortificationOnKillingRareOrUniqueMonster);
         if (count <= 0 || resolved.GetValueOrDefault(FortificationSession.CannotGain) != 0) return false;
         var session = FortificationOf(player);
-        session.Observe(now, k => resolved.GetValueOrDefault(k));
+        session.Observe(now, resolved.GetValueOrDefault);
         if (!session.State.GrantExplicitStacks(now, count, resolved.GetValueOrDefault(FortificationState.DurationStat)))
             return false;
         session.Read(now);

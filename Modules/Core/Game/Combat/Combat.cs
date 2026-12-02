@@ -7123,10 +7123,7 @@ public static partial class Game
             await GameEvents.RunMonsterKilled(new(player, monster));
             if (OnslaughtOnKill(player, AreaTime(player), m.TauntedAtDeath)) await SendKillOnslaught(player);
             GainChaoticMightOnKill(player, AreaTime(player));
-            double round2KillNow = AreaTime(player);
-            ArcaneSurgeOnKillLocked(player, round2KillNow, AreaRng(player));
-            FortificationOnMeleeKillLocked(player, m, meleeKill, round2KillNow);
-            if (AdrenalineOnKillLocked(player, AreaTime(player))) await SendWardBreak(player);
+            if (GrantKillBuffsLocked(player, m, meleeKill, AreaTime(player), AreaRng(player))) await SendWardBreak(player);
             ChargesOnKill(player, m, skillStats);
             if (RecoverOnKill(player, m, tinctureKill) is int deathEpoch)
                 await PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch);

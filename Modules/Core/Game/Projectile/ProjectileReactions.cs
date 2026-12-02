@@ -206,9 +206,7 @@ public static partial class Game
             if (OnslaughtOnKill(player, now, monster.TauntedAtDeath))
                 session.EnqueueLater(() => SendKillOnslaught(player));
             GainChaoticMightOnKill(player, now);
-            ArcaneSurgeOnKillLocked(player, now, random);
-            FortificationOnMeleeKillLocked(player, monster, meleeKill, now);
-            if (AdrenalineOnKillLocked(player, now))
+            if (GrantKillBuffsLocked(player, monster, meleeKill, now, random))
                 session.EnqueueLater(() => SendWardBreak(player));
             var killSkill = skillStats ?? TakeAcceptedKillSkill(player);
             ChargesOnKill(player, monster, killSkill);

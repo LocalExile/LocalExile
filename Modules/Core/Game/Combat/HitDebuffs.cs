@@ -209,9 +209,9 @@ public static partial class Game
             GrantTimedUnholyMightLocked(player, now, ms > 0 ? ms / 1000.0 : 3.0);
             changed = true;
         }
-        bool hasShield = holdingShield ?? WeaponProfileFor(player, activeSet: true).Shield;
-        if (hasShield && stats.GetValueOrDefault(Stat.IntimidateEnemiesFor4SecondsOnBlockWhileHoldingAShield) != 0
-            && attacker is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false })
+        if (stats.GetValueOrDefault(Stat.IntimidateEnemiesFor4SecondsOnBlockWhileHoldingAShield) != 0
+            && attacker is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
+            && (holdingShield ?? WeaponProfileFor(player, activeSet: true).Shield))
         {
             ApplyIntimidateLocked(attacker, now, now + HitDebuffSeconds,
                 stats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
@@ -739,6 +739,6 @@ public static partial class Game
     /// <summary>The increased damage a hit takes from them at <paramref name="now"/>: Intimidate's on an attack, Unnerve's
     /// on a spell.</summary>
     public static int HitDebuffTaken(SpawnedMonster m, bool spell, double now) =>
-        (spell ? m.UnnervedUntil > now || m.PlayerAuras.Keys.Any(key => key.Definition == UnnervedBuffRow)
-            : m.IntimidatedUntil > now || m.PlayerAuras.Keys.Any(key => key.Definition == IntimidatedBuffRow)) ? HitDebuffTakenPct : 0;
+        ((spell ? m.UnnervedUntil : m.IntimidatedUntil) > now
+            || TargetStateSnapshot.HasPlayerAura(m, spell ? UnnervedBuffRow : IntimidatedBuffRow)) ? HitDebuffTakenPct : 0;
 }
