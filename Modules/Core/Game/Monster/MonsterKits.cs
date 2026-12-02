@@ -333,7 +333,8 @@ public static class MonsterKits
 
             // 2. Direct offensive / summon / trap / totem skills
             if (MonsterSkills.IsCorpseSkill(effect)) continue;
-            if (!(catalog.IsAttack(effect) || catalog.IsSpell(effect) || catalog.IsProjectile(effect))) continue;
+            if (!(catalog.IsAttack(effect) || catalog.IsSpell(effect) || catalog.IsProjectile(effect))
+                && effect != BossSummons.SummonEyeEffect) continue;
 
             int lvl = catalog.MaxLevelAt(effect, level);
             double cd = catalog.CooldownMs(effect, lvl) / 1000d;
@@ -360,7 +361,9 @@ public static class MonsterKits
             }
             else if (rawAttack.Summon is not null)
             {
-                shaped = rawAttack;
+                shaped = effect == BossSummons.SummonEyeEffect
+                    ? rawAttack with { Range = Math.Max(rawAttack.Range, Math.Min(variety.AggroRange, 45)) }
+                    : rawAttack;
                 cd = Math.Max(cd, Math.Max(rawAttack.Summon.CooldownSeconds, 6.0));
             }
             else
