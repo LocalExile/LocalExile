@@ -1285,6 +1285,8 @@ public static partial class Game
                 GameEvents.WithOutgoingDamage(Player, player, target,
                     damageRoll.RollBeforeCritical(packet, random, criticalDoubleDamage)), at,
                 immolateResolved: immolateResolved);
+            if (ownHit && !shot.Spell && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect)))
+                TryConsumeHallowingFlameLocked(Player, target, ref rolled, at);
             if (exertedAttack)
                 rolled = WithExertedAttackDamage(rolled, shot.SkillStats, shot.IntimidatingCryExerted, shot.OtherWarcryExertions,
                     shot.RallyingDamage, player, ambush: shot.CriticalRoll?.AmbushExerted == true);
@@ -1317,8 +1319,6 @@ public static partial class Game
                 ? WithResonanceHitLocked(Player, shot.SkillStats, rolled, shot.ResistanceMods, shot.Penetration.ResolveTarget(targetBlinded), at)
                 : (Packet: rolled, Mods: shot.ResistanceMods, Penetration: shot.Penetration.ResolveTarget(targetBlinded));
             rolled = resonance.Packet;
-            if (!shot.Spell && !shot.FromTrapOrMine)
-                TryConsumeHallowingFlameLocked(Player, target, ref rolled, at);
             bool projectileAttack = !shot.Spell
                 && (shot.ProjectileAttack ?? (shot.Effect < 0 || SkillsFor(Player).IsProjectile(shot.Effect)));
             bool kineticism = projectileAttack && player.GetValueOrDefault(Stat.KeystoneBarbedTips) != 0;
