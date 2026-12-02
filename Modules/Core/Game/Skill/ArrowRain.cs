@@ -196,8 +196,8 @@ public static partial class Game
             VoidstormDriver = transform is null ? shot.VoidstormDriver : null,
             FromTrapOrMine = shot.FromTrapOrMine || from is not null,
             FromMine = shot.FromMine || placedKind.Mine,
-            Penetration = placedKind.Mine && !shot.FromMine
-                ? WithMinePenetration(shot.Penetration, shot.ActualCaster ?? playerStats, own) : shot.Penetration } };
+            Penetration = from is not null && !shot.FromTrapOrMine
+                ? WithPlacedPenetration(shot.Penetration, shot.ActualCaster ?? playerStats, own, placedKind.Mine) : shot.Penetration } };
         if (id == ConflagrationEffect)
         {
             ReleaseConflagration(session, use, skill, gem.Effect, own, playerStats,

@@ -12,18 +12,18 @@ public static partial class Game
     const string TriggeredTrapEvent = "triggered_trap";
     static readonly RuleTable<PlacedSkills.Placed, SpectralTrapHand> SpectralTrapHands = new();
 
-    static Penetration.PerType WithMinePenetration(Penetration.PerType hit, IReadOnlyDictionary<uint, int> caster,
-        IReadOnlyDictionary<uint, int> skill)
+    static Penetration.PerType WithPlacedPenetration(Penetration.PerType hit, IReadOnlyDictionary<uint, int> caster,
+        IReadOnlyDictionary<uint, int> skill, bool mine)
     {
         if (caster.GetValueOrDefault(Penetration.ElementalProhibition) != 0
             || skill.GetValueOrDefault(Penetration.ElementalProhibition) != 0) return hit;
-        long mine = (long)caster.GetValueOrDefault(Stat.MineDamagePenetratesPctElementalResistance)
-            + skill.GetValueOrDefault(Stat.MineDamagePenetratesPctElementalResistance);
-        return mine == 0 ? hit : hit with
+        uint stat = mine ? Stat.MineDamagePenetratesPctElementalResistance : Stat.TrapDamagePenetratesPctElementalResistance;
+        long extra = (long)caster.GetValueOrDefault(stat) + skill.GetValueOrDefault(stat);
+        return extra == 0 ? hit : hit with
         {
-            Fire = ActorScale.Saturate(hit.Fire + mine),
-            Cold = ActorScale.Saturate(hit.Cold + mine),
-            Lightning = ActorScale.Saturate(hit.Lightning + mine),
+            Fire = ActorScale.Saturate(hit.Fire + extra),
+            Cold = ActorScale.Saturate(hit.Cold + extra),
+            Lightning = ActorScale.Saturate(hit.Lightning + extra),
         };
     }
 
@@ -1436,8 +1436,8 @@ public static partial class Game
                 // The rig's flight clip is what shows art that has no default animation (Spark's sparks).
                 var offense = ((ProjectileOffense)use.Payload!).ScaleDamage(releaseMore);
                 return use with { Payload = offense with { ClientPredicted = false, FromTrapOrMine = true, FromMine = placed.Mine,
-                    Penetration = placed.Mine ? WithMinePenetration(offense.Penetration,
-                        offense.ActualCaster ?? CharacterPlayerStats(player), offense.SkillStats) : offense.Penetration,
+                    Penetration = WithPlacedPenetration(offense.Penetration,
+                        offense.ActualCaster ?? CharacterPlayerStats(player), offense.SkillStats, placed.Mine),
                     Presentation = WithProjectileClips(offense.Presentation, SkillsFor(player).Clips(use.Profile.Id),
                         use.Profile.Range / Math.Max(1, use.Profile.Speed)) } };
             });
@@ -1540,7 +1540,7 @@ public static partial class Game
         var penetration = targetedSpell ? Penetration.Of(playerStats, Stats, attack, placed.Own)
             : new Penetration.PerType { FireVsBlinded = ActorScale.Saturate((long)owner.GetValueOrDefault(Stat.ReduceEnemyFireResistancePctVsBlindedEnemies)
                 + placed.Own.GetValueOrDefault(Stat.ReduceEnemyFireResistancePctVsBlindedEnemies)) };
-        if (placed.Mine) penetration = WithMinePenetration(penetration, playerStats, placed.Own);
+        penetration = WithPlacedPenetration(penetration, playerStats, placed.Own, placed.Mine);
         int arcRolls = arcSplit is null ? 0 : ArcExtraRolls(player, ArcSurgingEffect, playerStats);
         int extraRolls = hitRolls.WithSkillLuck(arcRolls).DamageExtraRolls;
         bool hexblastSplash = false;
