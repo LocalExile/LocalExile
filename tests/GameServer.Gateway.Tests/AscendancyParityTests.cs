@@ -394,6 +394,54 @@ public sealed class AscendancyParityTests
             clock.At = mine.Armed + 0.01;
             await TickPlaced(player, clock.At);
             Assert.Equal(clock.At + 2.0, nearMineEnemy.HinderedUntil, 6);
+
+            // 11. Fatal Flourish (Uber Eldritch Duelist): non-travel attacks repeat once and the final repeat deals 60%
+            // more. A ranged attack repeats too: one paid Lightning Arrow use releases twice, a full attack time apart.
+            Game.AreaUpdateContext.Value = null;
+            using (var bow = new ArrowRainAndMirageTests.Battle("Lightning Arrow", "Double Strike"))
+            {
+                bow.StatOverrides[Stat.NonTravelAttackSkillRepeatCount] = 1;
+                bow.StatOverrides[Stat.DuelistHiddenAscendancyAttackSkillFinalRepeatDamagePlusPctFinal] = 60;
+                var archer = bow.Player;
+                var arrowGem = Game.GemSkillEffects(archer).Single(g => g.Name == "Lightning Arrow");
+                ushort strike = Game.GemSkillEffects(archer).Single(g => g.Name == "Double Strike").Id;
+                Assert.Equal((0, 1, 1), (Game.MeleeAttackRepeats(archer, arrowGem.Id), Game.RangedAttackRepeats(archer, arrowGem.Id),
+                    Game.AttackRepeats(archer, arrowGem.Id)));
+                // The client's bow action repeats from the published count, as the melee one does.
+                Assert.Equal(1, Assert.Single(Assert.Single(Game.PlayerSkills(archer), s => s.Id == arrowGem.Id).Stats!,
+                    s => s.Key == Stat.AttackRepeatCount).Value);
+                // Melee keeps its own repeat and final-repeat more.
+                Assert.Equal((1, 0), (Game.MeleeAttackRepeats(archer, strike), Game.RangedAttackRepeats(archer, strike)));
+                Assert.Equal(1.6, Game.MeleeRepeatDamageMore(archer, strike, 1), 6);
+
+                double start = Game.AreaTime(archer);
+                double seconds = Game.SupportedAttackSeconds(archer, arrowGem.Id);
+                double release = Game.AttackReleaseDelay(Game.AttackContactDelay(archer, seconds, false));
+                Assert.True(await Game.CastGemSkill(archer, arrowGem.Id, (100, 100), (100, 180)));
+                uint paidMana = archer.PlayerMana;
+                Assert.True(paidMana < 1000);
+                var releases = new Dictionary<long, ProjectileUse>();
+                void Observe()
+                {
+                    foreach (var arrow in bow.Session.Runtime.Projectiles)
+                        releases.TryAdd(arrow.UseId, arrow.Use);
+                }
+                bow.Session.AdvanceTo(ProjectileRuntime.Time(start + release + .01));
+                Observe();
+                var first = Assert.Single(releases.Values);
+                Assert.Equal(1u, first.RepeatsLeft);
+                bow.Session.AdvanceTo(ProjectileRuntime.Time(start + seconds + release + .01));
+                Observe();
+                Assert.Equal(2, releases.Count);
+                var final = releases.Values.Single(u => u.RepeatsLeft == 0);
+                double firstHit = Assert.IsType<ProjectileOffense>(first.Payload).Hit.MaxTotal;
+                Assert.True(firstHit > 0);
+                Assert.Equal(firstHit * 1.6, Assert.IsType<ProjectileOffense>(final.Payload).Hit.MaxTotal, 3);
+                bow.Session.AdvanceTo(ProjectileRuntime.Time(start + 3 * seconds + release));
+                Observe();
+                Assert.Equal(2, releases.Count);
+                Assert.Equal(paidMana, archer.PlayerMana);
+            }
         }
         finally
         {

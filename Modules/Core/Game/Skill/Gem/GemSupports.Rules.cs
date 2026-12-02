@@ -782,6 +782,39 @@ public static partial class Game
         return Math.Clamp(repeats, 0, 4);
     }
 
+    // Fatal Flourish ("Non-Travel Attack Skills Repeat an additional Time") repeats a ranged attack too: the bow base
+    // (0x141b6eb70) reads attack_repeat_count as the melee one does. Only the attacks ScheduleGemProjectile repeats
+    // count; Barrage's sequential shots and the rain, totem, trap and mine uses keep their own releases.
+    public static int RangedAttackRepeats(Player player, ushort skillId)
+    {
+        var playerStats = CharacterPlayerStats(player);
+        int repeats = playerStats.GetValueOrDefault(global::Stat.NonTravelAttackSkillRepeatCount);
+        if (repeats <= 0) return 0;
+        var gem = SupportedSkill(player, skillId);
+        var skills = SkillsFor(player);
+        int Stat(uint key) => gem.Stats.GetValueOrDefault(key) + playerStats.GetValueOrDefault(key);
+        if (!skills.IsAttack(gem.Effect) || skills.IsMelee(gem.Effect) || skills.IsTravel(gem.Effect)
+            || skills.IsChannelled(gem.Effect) || !UsesProjectileRuntime(gem.Effect)
+            || Stat(global::Stat.DisableAttackRepeats) != 0 || Stat(global::Stat.DisableSkillRepeats) != 0) return 0;
+        string? effect = skills.EffectId(gem.Effect);
+        if (IsBarrageGem(effect) || ArrowRain(effect) || effect == VaalVenomGyreEffect || IsTotemSkill(player, skillId)
+            || PlacedKind(gem) is not { Trap: false, Mine: false }) return 0;
+        // shortcut: a release spends a concoction's flask charges and a steel skill's shards (CaptureGemProjectile), so
+        // these keep one release until a repeat's spending is checked live.
+        if (IsConcoction(effect) || gem.Stats.GetValueOrDefault(global::Stat.SteelAmmoConsumedPerUse) > 0) return 0;
+        return Math.Clamp(repeats, 0, 4);
+    }
+
+    /// <summary>The repeats an attack use plays: a melee attack's (Multistrike, Fatal Flourish) or a ranged one's.</summary>
+    public static int AttackRepeats(Player player, ushort skillId) =>
+        MeleeAttackRepeats(player, skillId) + RangedAttackRepeats(player, skillId);
+
+    // A ranged repeat has no Multistrike stage bonus; only Fatal Flourish's final-repeat more.
+    public static double RangedRepeatDamageMore(Player player, int repeat, int repeats) =>
+        repeat > 0 && repeat == repeats
+            ? Math.Max(0, 1 + CharacterPlayerStats(player).GetValueOrDefault(Stat.DuelistHiddenAscendancyAttackSkillFinalRepeatDamagePlusPctFinal) / 100.0)
+            : 1;
+
     public static double MeleeRepeatDamageMore(Player player, ushort skillId, int repeat)
     {
         if (repeat <= 0) return 1;
