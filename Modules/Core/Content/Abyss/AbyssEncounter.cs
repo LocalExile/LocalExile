@@ -298,7 +298,7 @@ public sealed partial class AbyssEncounter
         for (int attempt = 0; attempt < wanted * 12 && AllOf(player).Count < wanted; attempt++)
         {
             if (AreaPopulation.EncounterSpot(area, taken, rng) is not { } spot) break;
-            if (MakePlan(layout, spot, rng, Reaches) is { } plan)
+            if (MakePlan(layout, spot, rng, Reaches, stats.GetValueOrDefault(Stat.MapAbyssChanceToBeAmanamuPlusPct)) is { } plan)
             {
                 var state = Begin(player, plan, area.Level, rng);
                 state.Final = false;
@@ -311,6 +311,11 @@ public sealed partial class AbyssEncounter
             final.Final = true;
             final.Consort = stats.GetValueOrDefault(Stat.MapFinalAbyssPitSpawnAbyssMiniboss) > 0;
             final.Spire = stats.GetValueOrDefault(Stat.MapAbyssLeadsToStygianSpire) > 0;
+            if (final.Plan.Chest is not null && AbyssTables.HasScarabChest
+                && stats.GetValueOrDefault(Stat.AbyssEnableBonusChests) > 0
+                && stats.GetValueOrDefault(Stat.MapContainsAbyssDepths) <= 0
+                && RandomRolls.Chance(AbyssTables.ScarabChestChancePct, 100, rng))
+                final.Plan = final.Plan with { Chest = AbyssTables.ScarabChest };
         }
         Save(player);
         return AllOf(player).Count == wanted ? null : $"{layout.Id}: placed {AllOf(player).Count}/{wanted} Abyss pits";
@@ -504,7 +509,7 @@ public sealed partial class AbyssEncounter
             return true;
         }
         var at = state.PitCell;
-        int size = ChestInfo() is { } info ? info.Size : AbyssTables.ChestSizeFallback;
+        int size = ChestInfo(state) is { } info ? info.Size : AbyssTables.ChestSizeFallback;
         if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, size, out var walk)) return true;
         var (action, now, here, stop, arrive) = walk;
         if (!use.Started)   // a lockstep client got its start from the frame pass
@@ -557,8 +562,10 @@ public sealed partial class AbyssEncounter
         }
     }
 
-    static QuestObjectTypes.Info? ChestInfo() =>
-        QuestObjectTypes.Find(AbyssTables.RewardChest) ?? QuestObjectTypes.Find(AbyssTables.ChestParentType);
+    static QuestObjectTypes.Info? ChestInfo(State state) =>
+        QuestObjectTypes.Find(state.Plan.Chest ?? AbyssTables.RewardChest)
+        ?? QuestObjectTypes.Find(state.Plan.Chest == AbyssTables.ScarabChest
+            ? AbyssTables.ScarabChestParentType : AbyssTables.ChestParentType);
 
     /// <summary>The index of a component in an object type's list (the update messages name it), or the fallback.</summary>
     static byte Component(QuestObjectTypes.Info? info, string name, byte fallback) =>
@@ -573,15 +580,34 @@ public sealed partial class AbyssEncounter
 
     // ---- the plan ---------------------------------------------------------------------------------------------------------
 
+    static int PickFamily(IReadOnlyList<(string Name, string[] Regular, string Elite)> families, Random rng, int amanamuIncrease)
+    {
+        if (amanamuIncrease == 0) return rng.Next(families.Count);
+        long Weight(string name) => name == "Lightless" ? Math.Max(0, 100L + amanamuIncrease) : 100;
+        long total = families.Sum(family => Weight(family.Name));
+        if (total == 0) return rng.Next(families.Count);
+        long pick = rng.NextInt64(total);
+        for (int i = 0; i < families.Count - 1; i++)
+        {
+            pick -= Weight(families[i].Name);
+            if (pick < 0) return i;
+        }
+        return families.Count - 1;
+    }
+
     /// <summary>The plan around <paramref name="spot"/>: of the lattice points within <see cref="AbyssTables.SiteRadius"/>
     /// steps of it, the one whose arms are the most and the longest (the nearest of equals), its pit shape, the family, the
     /// 25 arm monsters spread over the closing pieces, the wave and the chest. A point must pass <paramref name="reaches"/> (the arrival walks to it). Null when no
     /// point places an arm.</summary>
-    public static Plan? MakePlan(AreaLayout layout, (int X, int Y) spot, Random rng, Func<(int X, int Y), bool>? reaches = null)
+    public static Plan? MakePlan(AreaLayout layout, (int X, int Y) spot, Random rng, Func<(int X, int Y), bool>? reaches = null) =>
+        MakePlan(layout, spot, rng, reaches, amanamuIncrease: 0);
+
+    static Plan? MakePlan(AreaLayout layout, (int X, int Y) spot, Random rng, Func<(int X, int Y), bool>? reaches,
+        int amanamuIncrease)
     {
         var families = AbyssTables.Families;
         if (families.Count == 0) return null;
-        var family = families[rng.Next(families.Count)];
+        var family = families[PickFamily(families, rng, amanamuIncrease)];
         int seed = rng.Next();
         (int X, int Y)? bestPit = null;
         List<Arm>? bestArms = null;
@@ -960,7 +986,7 @@ public sealed partial class AbyssEncounter
 
     static async Task ChestReady(Player player, State state)
     {
-        var info = ChestInfo();
+        var info = ChestInfo(state);
         await SendWorldRecord(player, state.Chest, InstanceEntities.ComponentUpdate(state.Chest, Component(info, "InteractionAction", 6), [0x01]),
             "0x02bc Abyss chest interaction on");
         await SendWorldRecord(player, state.Chest, InstanceEntities.TransitionableUpdate(state.Chest, Component(info, "Transitionable", 8), AbyssTables.ChestReadyState),
@@ -969,7 +995,7 @@ public sealed partial class AbyssEncounter
 
     static async Task ChestOpened(Player player, State state)
     {
-        var info = ChestInfo();
+        var info = ChestInfo(state);
         await SendWorldRecord(player, state.Chest, InstanceEntities.ComponentUpdate(state.Chest, Component(info, "ObjectMagicProperties", 5), [0x08, 0x00, 0x00, 0x00]),
             "0x02bc Abyss chest magic properties");
         await SendWorldRecord(player, state.Chest, InstanceEntities.TransitionableUpdate(state.Chest, Component(info, "Transitionable", 8), AbyssTables.ChestOpenedState),
@@ -995,14 +1021,14 @@ public sealed partial class AbyssEncounter
         if (state.ChestOpened || state.Chest == 0 && state.PlinthUp) state.Stage = Stage.Over;
     }
 
-    /// <summary>The chest's drop: the quantity and the rarity its row's mods give (1 item, 300% more quantity: 4 [data,
-    /// capture: 4 dropped]; 25000% increased rarity) of jewellery [ESTIMATE: the capture's chest dropped Abyss jewels and the item class filter is the row's name's
-    /// "Jewellery"] at the area's level on the floor around the pit, as just dropped. Normal loot rules (AllowsLoot).</summary>
+    /// <summary>Place the selected chest's rewards on the floor around the pit at the area's item level.</summary>
     static async Task DropReward(Player player, State state)
     {
         if (!GameEvents.AllowsLoot(player)) return;
-        int want = Math.Max(1, (int)Math.Round((100 + AbyssTables.ChestQuantityPct) / 100.0));
-        var drops = DropsFor(player).Container(state.Level, want, AbyssTables.ChestRarityPct, state.Random, t => JewelleryClasses.Contains(t.Class));
+        bool scarabs = state.Plan.Chest == AbyssTables.ScarabChest;
+        int quantity = scarabs ? AbyssTables.ScarabChestQuantityPct : AbyssTables.ChestQuantityPct;
+        int want = Math.Max(1, (int)Math.Round((100 + quantity) / 100.0));
+        var drops = scarabs ? ScarabChestDrops(player, state, want) : TroveDrops(player, state, want);
         var layout = player.Layout;
         for (int i = 0; i < drops.Count; i++)
         {
@@ -1015,7 +1041,72 @@ public sealed partial class AbyssEncounter
         }
     }
 
+    static List<ItemDrops.Drop> ScarabChestDrops(Player player, State state, int count)
+    {
+        var mods = MapModsOf(player);
+        if (ScarabsDisabled(mods)) return [];
+        var drops = DropsFor(player);
+        var league = LeagueFor(player);
+        var context = DropContext.Container(areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
+        var result = new List<ItemDrops.Drop>(count);
+        for (int i = 0; i < count; i++)
+            if (MapScarab(drops, state.Random, state.Level, mods, weights: null, context) is { } scarab)
+                result.Add(scarab);
+        return result;
+    }
+
     static readonly HashSet<string> JewelleryClasses = ["Ring", "Amulet", "Belt", "Jewel", "AbyssJewel"];
+    static readonly string[] AbyssEyeBases =
+    [
+        "Metadata/Items/Jewels/JewelAbyssMelee",
+        "Metadata/Items/Jewels/JewelAbyssRanged",
+        "Metadata/Items/Jewels/JewelAbyssCaster",
+        "Metadata/Items/Jewels/JewelAbyssSummoner",
+    ];
+
+    static List<ItemDrops.Drop> TroveDrops(Player player, State state, int count)
+    {
+        var dropsFor = DropsFor(player);
+        var eyes = AbyssEyeBases.Select(ItemsFor(player).Find).OfType<ItemCatalog.BaseType>()
+            .Where(type => type.Supported && type.DropLevel <= state.Level).ToArray();
+        var drops = new List<ItemDrops.Drop>();
+        // The Trove capture includes Abyss Jewels. Its exact slot odds are unavailable.
+        if (eyes.Length > 0 && dropsFor.ContainerBase(eyes[state.Random.Next(eyes.Length)], state.Level,
+                AbyssTables.ChestRarityPct, state.Random) is { } eye)
+            drops.Add(eye);
+        drops.AddRange(dropsFor.Container(state.Level, count - drops.Count, AbyssTables.ChestRarityPct,
+            state.Random, type => JewelleryClasses.Contains(type.Class)));
+        var stats = AreaLeagueStats(player);
+        var rolls = RollsFor(player);
+        int corruptedChance = stats.GetValueOrDefault(Stat.MapAbyssJewelsPctChanceToDropCorruptedWithMoreMods);
+        for (int i = 0; i < drops.Count; i++)
+        {
+            var drop = drops[i];
+            if (drop.Type.Class != "AbyssJewel" || drop.Item.Corrupted || drop.Item.Rarity == ItemRarity.Unique
+                || !RandomRolls.Chance(corruptedChance, 100, state.Random)) continue;
+            var jewel = rolls.Roll(drop.Item, ItemRarity.Rare, state.Random, shape: (state.Random.Next(5, 7), 3));
+            if (jewel.Mods.Count(mod => mod.Section == ModSection.Explicit) >= 5)
+                drops[i] = new(jewel with { Corrupted = true, Identified = false }, drop.Type);
+        }
+        if (RandomRolls.Chance(stats.GetValueOrDefault(Stat.MapAbyssalTroveDropRareWithAbyssSocketChancePct), 100, state.Random)
+            && TroveSocketReward(ItemsFor(player), rolls, state.Level, state.Random) is { } socketed)
+            drops.Add(socketed);
+        return drops;
+    }
+
+    static ItemDrops.Drop? TroveSocketReward(ItemCatalog items, ItemRolls rolls, int level, Random random)
+    {
+        if (items.Mods.ById("DelveAbyssJewelSocket1") is not { } mod || level < mod.Level || level > mod.MaxLevel)
+            return null;
+        var pool = items.All.Where(type => ItemDrops.Droppable(type) && type.DropLevel <= level
+            && type.Components.Contains("Sockets") && mod.WeightFor(type.Tags) > 0).ToArray();
+        if (pool.Length == 0) return null;
+        var type = ItemDrops.PickLevelWeighted(pool, level, random);
+        var item = ItemCatalog.Create(type, random: random) with { ItemLevel = (byte)level };
+        var rare = rolls.Roll(item, ItemRarity.Rare, random, guaranteed: mod) with { Identified = false };
+        var socketed = AbyssJewels.EquipmentSockets(rare, type, items, ItemModStats.Local(rare, items.Mods), random);
+        return socketed.Sockets.Any(socket => socket.Colour == SocketColour.Abyss) ? new(socketed, type) : null;
+    }
 
     /// <summary>A reward item's cell: the layout's nearest walkable cell to <paramref name="aim"/>, else the nearest one to
     /// the pit, else the player's own cell; inside the map.</summary>
