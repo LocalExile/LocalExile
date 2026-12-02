@@ -1025,13 +1025,10 @@ public sealed class ItemDrops
         int whole = (int)Math.Min(Math.Floor(quantity), int.MaxValue);
         double part = quantity < 1 ? quantity : quantity - Math.Floor(quantity);
         double normalChance = SystemSettings.Default.DropNormalChancePct / 100.0;
-        int count = rarity switch
-        {
-            MonsterRarity.Magic => RollExpectedCount(normalChance * 7.0, rng),
-            MonsterRarity.Rare => RollExpectedCount(normalChance * 15.0, rng),
-            MonsterRarity.Unique => RollExpectedCount(normalChance * 29.5, rng),
-            _ => rng.NextDouble() < normalChance ? 1 : 0,
-        };
+        int count = rarity == MonsterRarity.Normal
+            ? (rng.NextDouble() < normalChance ? 1 : 0)
+            : RollExpectedCount(normalChance * InnateQuantity(rarity), rng);
+        double noRarityShare = NoRarityDropShare(rarity);
         double partyUnique = double.IsFinite(cat.PartyUniqueMultiplier) && cat.PartyUniqueMultiplier > 0 ? cat.PartyUniqueMultiplier : 1.0;
         var chances = KillChances(rarity, increasedRarity, rarityMultiplier, partyUnique);
         double dropPenalty = characterLevel is int cl ? DropPenaltyMultiplier(cl, areaLevel ?? monsterLevel) : 1.0;
@@ -1047,6 +1044,7 @@ public sealed class ItemDrops
             for (int r = 0; r < times; r++)
             {
                 if (RollOne(state, monsterLevel, itemLevel, chances, rng, in ctx, inMap: mapTier > 0, dropPenalty: dropPenalty,
+                    noRarityShare: noRarityShare,
                     weights: weights, equipmentLevelBonus: equipmentLevelBonus, mods: mods, quantityScale: quantity) is { } d)
                 {
                     if (d.Type.Class == "StackableCurrency" && totalCurrencyScale != 1.0)
@@ -1072,21 +1070,14 @@ public sealed class ItemDrops
                 }
             }
         }
-        // Monster rarity scaling for independent Scarab, Divination Card, and Global Rare drops (Normal 1.0x baseline,
-        // Magic 2.0x, Rare 4.5x, Unique 9.0x) so Magic/Rare/Boss kills strongly drive map farming while keeping
-        // Normal-monster base chances exact for DropWeights scaling.
-        double rareDropScale = rarity switch
-        {
-            MonsterRarity.Magic => 2.0,
-            MonsterRarity.Rare => 4.5,
-            MonsterRarity.Unique => 9.0,
-            _ => 1.0,
-        };
+        // Scarabs, cards and the global rare drops are items without rarity rolled on their own: the monster's own
+        // quantity times the share of such items it still drops (normal 1, magic 3.5, rare 3, unique 5.9).
+        double noRarityScale = InnateQuantity(rarity) * noRarityShare;
         if (mapTier > 0)
         {
             double scarabMore = double.IsFinite(cat.ScarabMore) ? Math.Max(0, cat.ScarabMore) : 1.0;
             double scarabBase = Math.Clamp(SystemSettings.Default.Get("drop_scarab_chance_pct"), 0, 100) / 100.0;
-            double scarabExpected = scarabBase * rareDropScale * quantity * Math.Max(0, scarabQuantity) * scarabMore * (weights?.Scarabs ?? 1);
+            double scarabExpected = scarabBase * noRarityScale * quantity * Math.Max(0, scarabQuantity) * scarabMore * (weights?.Scarabs ?? 1);
             int scarabCount = RollExactCount(scarabExpected, rng);
             for (int s = 0; s < scarabCount; s++)
                 if (Scarab(rng, monsterLevel, mods, weights, ctx, cat.ScarabRarityExponent) is { } scarab)
@@ -1095,7 +1086,7 @@ public sealed class ItemDrops
             double cardMore = double.IsFinite(cat.CardMore) ? Math.Max(0, cat.CardMore) : 1.0;
             double cardInc = double.IsFinite(cat.CardIncreased) ? Math.Max(0, cat.CardIncreased) : 1.0;
             double cardBase = Math.Clamp(SystemSettings.Default.Get("drop_card_chance_pct"), 0, 100) / 100.0;
-            double cardExpected = cardBase * rareDropScale * quantity * dropPenalty * cardInc * cardMore * (weights?.Cards ?? 1);
+            double cardExpected = cardBase * noRarityScale * quantity * dropPenalty * cardInc * cardMore * (weights?.Cards ?? 1);
             int cardCount = RollExactCount(cardExpected, rng);
             for (int c = 0; c < cardCount; c++)
                 if (Card(rng, monsterLevel, areaId, mapTier, weights, ctx) is { } card)
@@ -1103,7 +1094,7 @@ public sealed class ItemDrops
         }
         else if (!string.IsNullOrEmpty(areaId) && HasCampaignCards(state, areaId, monsterLevel, in ctx))
         {
-            double campaignChance = SystemSettings.Default.DropCampaignCardChancePct / 100.0 * rareDropScale * quantity * dropPenalty * (weights?.Cards ?? 1);
+            double campaignChance = SystemSettings.Default.DropCampaignCardChancePct / 100.0 * noRarityScale * quantity * dropPenalty * (weights?.Cards ?? 1);
             int cardCount = RollExactCount(campaignChance, rng);
             for (int c = 0; c < cardCount; c++)
                 if (Card(rng, monsterLevel, areaId, mapTier: 0, weights, ctx) is { } card)
@@ -1121,7 +1112,7 @@ public sealed class ItemDrops
             {
                 var gr = globalRares[i];
                 if (monsterLevel < gr.DropLevel || gr.Chance <= 0) continue;
-                double effChance = Math.Min(1.0, gr.Chance * rareDropScale * quantity);
+                double effChance = Math.Min(1.0, gr.Chance * noRarityScale * quantity);
                 if (effChance > 0 && rng.NextDouble() < effChance)
                     drops.Add(new Drop(ItemCatalog.Create(gr.Type) with { ItemLevel = (byte)Math.Clamp(monsterLevel, 1, 100) }, gr.Type));
             }
@@ -1129,6 +1120,27 @@ public sealed class ItemDrops
         AppendChanceOverlays(state, drops, monsterLevel, itemLevel, chances, rng, ctx, quantity);
         return drops;
     }
+
+    /// <summary>A monster's own item quantity by rarity as a multiplier: the rarity mods' +600% (magic), +1400% (rare)
+    /// and +2850% (unique) item quantity (Mods MonsterMagic/MonsterRare/MonsterUnique, 3.29.3 client).</summary>
+    public static double InnateQuantity(MonsterRarity rarity) => rarity switch
+    {
+        MonsterRarity.Magic => 7.0,
+        MonsterRarity.Rare => 15.0,
+        MonsterRarity.Unique => 29.5,
+        _ => 1.0,
+    };
+
+    /// <summary>The share of the items that cannot have rarity (currency, skill gems, and by the same rule cards and
+    /// scarabs) a monster still drops: before 3.30.0 magic monsters had 50% less chance to drop them and rare and unique
+    /// monsters 80% less, so a high-rarity kill did not drop mostly items its rarity cannot touch (3.30.0 patch notes,
+    /// Item Generation Changes). Such an item is not dropped; the other items are unchanged.</summary>
+    public static double NoRarityDropShare(MonsterRarity rarity) => rarity switch
+    {
+        MonsterRarity.Magic => 0.5,
+        MonsterRarity.Rare or MonsterRarity.Unique => 0.2,
+        _ => 1.0,
+    };
 
     static int RollExactCount(double expected, Random rng)
     {
@@ -1918,7 +1930,8 @@ public sealed class ItemDrops
     // One item: its kind, for equipment its slot and level-weighted base, then its rarity (stages 2 to 4).
     Drop? RollOne(PoolState state, int level, int itemLevel, Chances chances, Random rng, in DropContext context,
         bool inMap = false, double dropPenalty = 1.0, DropWeights? weights = null, int equipmentLevelBonus = 0,
-        MapMods? mods = null, Func<ItemCatalog.BaseType, bool>? acceptsUniqueBase = null, double quantityScale = 1.0)
+        MapMods? mods = null, Func<ItemCatalog.BaseType, bool>? acceptsUniqueBase = null, double quantityScale = 1.0,
+        double noRarityShare = 1.0)
     {
         var settings = SystemSettings.Default;
         double currencyWeight = settings.DropWeightCurrency * settings.DropMultiplier("currency") * (weights?.Currency ?? 1);
@@ -1945,11 +1958,13 @@ public sealed class ItemDrops
         ItemCatalog.BaseType? type = null;
         if (kind < currencyWeight)
         {
-            if (dropPenalty < 1.0 && rng.NextDouble() >= dropPenalty) return null;
+            double keep = dropPenalty * noRarityShare;
+            if (keep < 1.0 && rng.NextDouble() >= keep) return null;
             return RollCurrencyDrop(state, level, itemLevel, rng, weights, in context, mods, quantityScale);
         }
         else if (kind < currencyWeight + gemWeight)
         {
+            if (noRarityShare < 1.0 && rng.NextDouble() >= noRarityShare) return null;
             type = PickGem(state, level, rng, in context);
         }
         else if (kind < currencyWeight + gemWeight + flaskWeight)

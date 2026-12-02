@@ -125,7 +125,11 @@ provenance. A change to the rows is a world update file (`sql/updates/pending_wo
   a mercenary is not a party member, 3.29.0 patch notes; never maps,
   Cartographer's/Diviner's strongboxes or fixed league chests), Monster IIQ/IIR
   (a rare monster's extra affixes beyond two: `MonsterModSet.AffixCount`), and
-  the over-level drop penalty (currency and divination cards only). Map drops additionally apply
+  the over-level drop penalty (currency and divination cards only). A monster's
+  own quantity (×7 magic, ×15 rare, ×29.5 unique) sets how many items it rolls;
+  of those, items without rarity (currency, gems, cards, scarabs) drop at 50%
+  from magic and 20% from rare and unique monsters (pre-3.30 rule,
+  `ItemDrops.NoRarityDropShare`). Map drops additionally apply
   Atlas completion bonus tier upgrade and monster-rarity tier caps (+0/+1/+2).
 - A bad row fails the load with a line naming the table, key and value. Accept
   nothing silently: non-finite or negative weights, `chance` outside 0..1,

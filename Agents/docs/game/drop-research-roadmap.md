@@ -186,10 +186,12 @@ is not in the client tables needs a source and a confidence note.
   pool? The current code has no distinction.
 - The exact chance order with item quantity, party bonus and the drop penalty is
   unconfirmed; verify before implementing.
-- Before 3.30.0, magic monsters had 50% less chance to drop items without rarity
-  (currency, gems) and rare and unique monsters 80% less (described in the
-  3.30.0 notes, poewiki Rarity). Not implemented: it changes the calibrated
-  currency per kill, so it needs a recalibration with it.
+- The 3.30.0 notes name currency and skill gems as items without rarity that
+  magic monsters dropped 50% less and rare and unique monsters 80% less; cards,
+  scarabs and the global rare drops are included by the same definition
+  (`ItemDrops.NoRarityDropShare`). Unknown: whether it applied in Ruthless, and
+  the absolute currency per map it should leave (the currency weights were not
+  raised to make up for it).
 - Not sourced yet: the Ruthless party values (the client's `HardMode` constant
   is read as Ruthless), how divination cards and gems scale in a party after
   3.26, how much quantity the Delirium fog gives, and whether player rarity
