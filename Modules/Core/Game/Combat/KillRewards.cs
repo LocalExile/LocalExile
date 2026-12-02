@@ -211,8 +211,13 @@ public static partial class Game
                 areaLevel: areaLevel, weights: modded?.Weights, context: killContext,
                 equipmentLevelBonus: Math.Max(0, m.Mods.Effects[Stat.MonsterDropHigherLevelGear] - ItemDrops.ItemLevelBonus(m.Rarity))));
             drops.AddRange(PartyCurrency(player, drops, rng));
-            if (!noMaps && RollMapDropForKill(player, m.Level, m.Rarity, mapTier, rng, modded?.MapRelated ?? 1) is { } mapDrop)
-                drops.Add(mapDrop);
+            if (!noMaps)
+            {
+                if (RollMapDropForKill(player, m.Level, m.Rarity, mapTier, rng, modded?.MapRelated ?? 1) is { } mapDrop)
+                    drops.Add(mapDrop);
+                if (RollVividMemoriesMap(player, m, map, mapMods, rng) is { } memory)
+                    drops.Add(memory);
+            }
             // GoldAmountCore already applies the monster rarity multiplier (e.g. 15x Unique), so pass player+area IIR/IIQ
             // rather than monster/boss IIR/IIQ to avoid double-multiplying Act Boss gold stacks.
             if (DropsFor(player).Gold(
@@ -254,6 +259,43 @@ public static partial class Game
         var stacked = ItemDrops.Stacked(drops);
         if (award) modded?.Award();
         return stacked;
+    }
+
+    static readonly string[] VividMemoriesMaps =
+        ["Cortex", "Altered Distant Memory", "Augmented Distant Memory", "Twisted Distant Memory", "Rewritten Distant Memory"];
+
+    static ItemDrops.Drop? RollVividMemoriesMap(Player player, SpawnedMonster monster, MapDevice.Run? run, MapMods? mods,
+        Random rng)
+    {
+        if (run is not { Atlas: true, Area.IsMapArea: true, Area.IsUniqueMapArea: false }
+            || monster.Rarity != MonsterRarity.Unique || monster.Variety is not { } boss || mods is null
+            || mods.Get(Stat.MapMonsterNoMapDrops) > 0) return null;
+        int chance = mods.Get(Stat.MapBossSynthesisMapDropAdditionalChancePermyriad);
+        if (chance <= 0 || !CompletionBosses(run.Area.Id).Contains(boss.Row) || !RandomRolls.Chance(chance, 10_000, rng))
+            return null;
+
+        var drops = DropsFor(player);
+        var uniques = UniquesFor(player);
+        var items = ItemsFor(player);
+        List<(ItemDrops.Drop Drop, double Weight)> candidates = [];
+        double total = 0;
+        foreach (string name in VividMemoriesMaps)
+        {
+            if (uniques.NamedMap(name) is not { } item || items.ByHash(item.TypeHash) is not { Supported: true } type)
+                continue;
+            double weight = drops.UniqueWeight(name);
+            if (weight <= 0) continue;
+            candidates.Add((new(item, type), weight));
+            total += weight;
+        }
+        if (candidates.Count == 0) return null;
+        double roll = rng.NextDouble() * total;
+        foreach (var candidate in candidates)
+        {
+            roll -= candidate.Weight;
+            if (roll < 0) return candidate.Drop;
+        }
+        return candidates[^1].Drop;
     }
 
     /// <summary>Scatters a dropped item 3 to 6 cells around <paramref name="at"/>, falling back to <paramref name="at"/>

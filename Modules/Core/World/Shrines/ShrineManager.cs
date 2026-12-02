@@ -158,19 +158,26 @@ public static class ShrineManager
         await SendWorldRecord(player, shrine.ObjectId, InstanceProtocol.EnterWakeZone(shrine.ObjectId), null);
     }
 
-    public static async Task SpawnLesser(Player player, (int X, int Y) at, double seconds, string type)
+    public static Task SpawnLesser(Player player, (int X, int Y) at, double seconds, string type) =>
+        SpawnLesser(player, at, seconds, type, updateActiveUntil: null);
+
+    internal static async Task<bool> SpawnLesser(Player player, (int X, int Y) at, double seconds, string type,
+        Action<double>? updateActiveUntil)
     {
-        if (ShrineCatalog.Find(type) is not { Lesser: true } definition || player.Layout.Walkable is not { } walk) return;
+        if (ShrineCatalog.Find(type) is not { Lesser: true } definition || player.Layout.Walkable is not { } walk) return false;
         var state = Of(player);
         await state.Area.Gate.WaitAsync();
         try
         {
-            if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || seconds <= 0) return;
+            if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || seconds <= 0) return false;
             var cell = Clear(walk, at.X, at.Y, 4);
-            if (!walk(cell.X, cell.Y)) return;
+            if (!walk(cell.X, cell.Y)) return false;
             var shrine = NewInstance(definition, cell.X, cell.Y, 0, null);
             shrine.ExpiresAt = AreaTime(player) + seconds;
+            shrine.UpdateActiveUntil = updateActiveUntil;
+            updateActiveUntil?.Invoke(shrine.ExpiresAt);
             await Create(player, shrine);
+            return true;
         }
         finally { state.Area.Gate.Release(); }
     }
@@ -328,6 +335,8 @@ public static class ShrineManager
     static async Task Spent(Player player, ShrineInstance shrine, uint takerObjectId)
     {
         if (!Of(player).Area.Spent.Add(shrine.ObjectId)) return;
+        shrine.UpdateActiveUntil?.Invoke(Math.Min(shrine.ExpiresAt, AreaTime(player)));
+        shrine.UpdateActiveUntil = null;
         await SendWorldRecord(player, shrine.ObjectId,
             InstanceEntities.ShrineUpdate(shrine.ObjectId, (byte)shrine.Definition.Row, takerObjectId, claimed: true),
             $"0x02bc shrine 0x{shrine.ObjectId:x} {shrine.Definition.Id} claimed by 0x{takerObjectId:x}");
