@@ -159,6 +159,8 @@ public static partial class Game
             var ignite = RepeatAilment(IgniteSettingsFrom(ailmentRows, "secondary", Get, Player), multiplier);
             var poison = RepeatAilment(PoisonSettingsFrom(ailmentRows, "secondary", Get, player: Player), multiplier);
             var blind = BlindHitInput.Capture(caster, own);
+            var cull = playerHit ? Cull.Of(null, own, critical: false, spell: false) : default;
+            var leech = playerHit ? SecondaryHitLeechSources(caster, own) : null;
 
             foreach (var (id, monster) in Player.Area.MonstersNear(at, radius).ToArray())
             {
@@ -173,8 +175,11 @@ public static partial class Game
                     PenetrationAgainst(Player, id, now, penetration),
                     hitRolls.InvertsResistance(rng), rng, trapOrMine: device is not null, spell: false);
                 int chaos = MonsterHitChaosDamage(monster, resisted, spell: false, now, damage, takenRules);
+                void LeechFromHit() => LeechOnHitTargetLocked(Player, monster,
+                    MonsterTakenComponents(monster, resisted, spell: false, now, takenRules), damage, leech!, id);
                 if (ApplyTypedMonsterHitLocked(Player, monster, damage, chaos,
-                        playerStats: playerHit ? caster : null, allyAt: playerHit ? null : at) is not { } accepted) continue;
+                        playerStats: playerHit ? caster : null, allyAt: playerHit ? null : at, cull: cull,
+                        onAccepted: leech is null ? null : LeechFromHit) is not { } accepted) continue;
                 if (device?.Mine == true) LeechPlacedMineHitLocked(Player, monster, resisted, spell: false, damage, now, owner, id);
                 if (accepted.StageStarts)
                 {
