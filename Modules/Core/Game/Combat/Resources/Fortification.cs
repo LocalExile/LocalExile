@@ -57,8 +57,13 @@ public static partial class Game
             if (name is var key) stats[key] = amount;
     }
 
-    // Called only at an accepted melee damage commit, before any notification can yield to another action/area.
     public static bool FortificationOnHitLocked(Player player, SpawnedMonster target, decimal rawDamage,
+        bool melee, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill = null,
+        Random? random = null, bool movement = false) =>
+        FortificationOnDamageLocked(player, target, rawDamage, melee, playerStats, skill, random, movement);
+
+    // Called only at an accepted melee damage commit, before any notification can yield to another action/area.
+    static bool FortificationOnDamageLocked(Player player, SpawnedMonster target, decimal rawDamage,
         bool melee, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill = null, Random? random = null,
         bool movement = false, bool retaliation = false, string? weaponClass = null, string? secondWeaponClass = null)
     {

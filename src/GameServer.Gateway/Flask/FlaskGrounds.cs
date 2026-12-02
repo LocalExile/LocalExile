@@ -252,8 +252,13 @@ public static class FlaskGrounds
             OnConsecrated(alive, now, coverage, curseCoverage, default, 0, resolveLinger);
 
         public bool OnConsecrated(bool alive, double now, Coverage coverage, Coverage curseCoverage,
+            Coverage enhancedRegenCoverage, int enhancedRegen, Func<Coverage, Coverage, double, Coverage>? resolveLinger) =>
+            OnConsecrated(alive, now, coverage, curseCoverage, enhancedRegenCoverage, enhancedRegen, resolveLinger,
+                shieldRegenCoverage: default);
+
+        public bool OnConsecrated(bool alive, double now, Coverage coverage, Coverage curseCoverage,
             Coverage enhancedRegenCoverage, int enhancedRegen, Func<Coverage, Coverage, double, Coverage>? resolveLinger,
-            Coverage shieldRegenCoverage = default)
+            Coverage shieldRegenCoverage)
         {
             lock (_lock)
             {

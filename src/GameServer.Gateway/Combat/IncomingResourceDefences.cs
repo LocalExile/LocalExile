@@ -58,6 +58,15 @@ public static class IncomingResourceDefences
 
     static int Per(int attribute, int per) => per > 0 ? Math.Clamp(attribute / per, 0, 100) : 0;
 
+    static int PainshedTakenPercent(Func<uint, int> get)
+    {
+        int perFive = get(Stat.DamageTakenPlusPctFinalPer5RageFromPainshedCappedAt50PctLess);
+        if (perFive == 0) return 100;
+        long adjustment = (long)perFive * (Math.Max(0, get(Stat.CurrentRage)) / 5);
+        // The item description caps the reduction at 30%.
+        return (int)Math.Clamp(100 + adjustment, 70, int.MaxValue);
+    }
+
     /// <summary>The combined final damage-taken multiplier from <see cref="TakenStat"/>,
     /// <see cref="ConditionalTakenStat"/>, attribute implicits (<see cref="LessTakenPct"/>) and any handed-over
     /// final taken stats (<see cref="HandOverFinalTaken"/>).</summary>
@@ -70,7 +79,8 @@ public static class IncomingResourceDefences
         double factor = Math.Max(0, 1 + get(TakenStat) / 100.0)
             * Math.Max(0, 1 + get(ConditionalTakenStat) / 100.0)
             * Math.Max(0, 1 + get(Stat.DamageTakenPlusPctFinalIfYouHaveAnActiveTotemFromAbyssBloodline) / 100.0)
-            * Math.Max(0, 1 - Math.Clamp(lessPct, 0, 100) / 100.0);
+            * Math.Max(0, 1 - Math.Clamp(lessPct, 0, 100) / 100.0)
+            * (PainshedTakenPercent(get) / 100d);
         uint[] extra = _finalTaken;
         for (int i = 0; i < extra.Length; i++)
         {
@@ -86,7 +96,8 @@ public static class IncomingResourceDefences
             * Math.Max(0m, 1 + get(TakenStat) / 100m)
             * Math.Max(0m, 1 + get(ConditionalTakenStat) / 100m)
             * Math.Max(0m, 1 + get(Stat.DamageTakenPlusPctFinalIfYouHaveAnActiveTotemFromAbyssBloodline) / 100m)
-            * (1 - Math.Clamp(lessPct, 0, 100) / 100m);
+            * (1 - Math.Clamp(lessPct, 0, 100) / 100m)
+            * (PainshedTakenPercent(get) / 100m);
         uint[] extra = _finalTaken;
         for (int i = 0; i < extra.Length; i++)
         {
