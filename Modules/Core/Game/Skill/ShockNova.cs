@@ -41,12 +41,10 @@ public static partial class Game
             }
         }
 
-        internal void ReleaseTotemShockNova(TotemState.Totem totem, (int X, int Y) aim, ushort sequence, Func<bool> current,
-            bool targetedNova)
+        internal void ReleaseTotemShockNova(TotemState.Totem totem, (int X, int Y) aim, ushort sequence, Func<bool> current)
         {
             var skill = SupportedSkill(Player, totem.SkillId);
-            var centre = targetedNova || !SkillsFor(Player).IsSelfTargeted(skill.Effect) ? aim : totem.At;
-            ScheduleShockNova(skill.Effect, centre, aim, skill.Stats,
+            ScheduleShockNova(skill.Effect, SpellCentre(Player, skill.Effect, totem.At, aim), aim, skill.Stats,
                 TotemCasterStats(CharacterPlayerStats(Player)), current,
                 pulse => TotemNovaLocked(Player, this, totem, pulse.Centre, pulse.Radius, sequence,
                     covers: pulse.OutsideInnerRadius, damageMore: pulse.DamageMore, extraShockChance: pulse.ExtraShockChance));
