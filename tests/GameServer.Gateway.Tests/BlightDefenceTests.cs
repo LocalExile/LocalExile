@@ -297,7 +297,7 @@ public sealed class BlightDefenceTests
         // Fungal Horizons granted timed Blightreach to both members.
         foreach (var member in new[] { area.A, area.B })
         {
-            Assert.True(BlightEncounter.HasBlightreach(member));
+            Assert.True(BlightEncounter.PlayerHasBlightreach(member));
             Assert.Equal((uint?)Buff.Seconds(60), member.Area.Buffs.Get(member.Id, BlightTowers.BlightreachBuffRow, member.Id)?.U68);
         }
         var salvaged = Assert.Single(d.Chests.Values, c => c.IsSalvagedTower);
