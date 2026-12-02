@@ -522,7 +522,7 @@ public static partial class Game
                     attackGains: AttackAilmentGains.Capture(playerStats, attack: true),
                     projectileDamage: false, projectileFreezeChance: 0, meleeStrike: true,
                     weaponWitherChance: local?.GetValueOrDefault(global::Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
-                    maceOrSceptreContact: MaceOrSceptreContact(swingWeapon.ItemClass, local));
+                    maceOrSceptreContact: MaceOrSceptreContact(attackSource.ItemClass, local));
                 if (critical) TryDeathmarkedLocked(player, m, now, playerStats);
                 List<byte[]>? ignited = null, bled = null;
                 string igniteLog = "", bleedLog = "";

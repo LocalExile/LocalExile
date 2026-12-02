@@ -6167,11 +6167,9 @@ public static partial class Game
                             weaponClass: sweepWeaponClass, secondWeaponClass: secondSweepWeaponClass));
                         if (fortifiedThisHit) AfterFortificationGainLocked(player, playerStats);
                         stun = stun with { FortificationDamage = fortificationDamage, Fortified = fortifiedThisHit };
-                        if (retaliationRageOnHit > 0 && m.Hostile && !m.Invulnerable)
-                            GainRageLocked(player, retaliationRageOnHit, playerStats);
                         if (!rageGranted) rageGranted = RageOnHitWithWeaponLocked(player, attack: !spell,
-                            melee: isMeleeSkill, critical, sweepWeaponClass,
-                            skillStats, playerStats: playerStats, secondWeaponClass: secondSweepWeaponClass, target: m);
+                            melee: isMeleeSkill, critical, sweepWeaponClass, skillStats, playerStats: playerStats,
+                            secondWeaponClass: secondSweepWeaponClass, target: m, retaliationRage: retaliationRageOnHit);
                         if (isMeleeSkill)
                         {
                             if ((criticalRoll.CorruptingCryExerts is not null || warcryTriggers is not null) && !isSplashVictim)
