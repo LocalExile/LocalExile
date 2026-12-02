@@ -58,19 +58,27 @@ public static partial class Game
             if (!GolemCurrent(player, minion) || body.Dead || body.Life == 0 || GolemIgnoresDots(minion)) continue;
             double rate = damageRateAt(body.Walk.Position(now));
             if (rate <= 0) continue;
+            double from = now - seconds;
+            if (!minion.RestoredInArea && now >= minion.SummonedAt)
+            {
+                from = Math.Max(from, minion.SummonedAt);
+                if (MinionRecentlySummonedImmune(minion, minion.SummonedAt))
+                {
+                    double protectionEnds = minion.SummonedAt + RecentEvents.WindowSeconds;
+                    if (now <= protectionEnds) continue;
+                    from = Math.Max(from, protectionEnds);
+                    // Ground damage can run before this frame's minion update clears the expired immunity.
+                    if (body.Effects[Stat.BaseCannotBeDamaged] > 0)
+                        RefreshGolemLocked(player, minion, minion.Player, now);
+                    if (body.Dead || body.Life == 0) continue;
+                }
+            }
             double taken = MinionGroundDamageTaken(player, minion, type, now);
             if (taken <= 0) continue;
             if (chill && body.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill,
                     .5, now, _ => 0, key => body.Effects[key], stated: 30) is not null)
                 body.PresentationChanged?.Invoke();
 
-            double from = now - seconds;
-            if (!minion.RestoredInArea && now >= minion.SummonedAt)
-            {
-                from = Math.Max(from, minion.SummonedAt);
-                if (MinionRecentlySummonedImmune(minion, minion.SummonedAt))
-                    from = Math.Max(from, minion.SummonedAt + RecentEvents.WindowSeconds);
-            }
             if (now <= from) continue;
             double accrued = rate * (now - from) * taken + carry.GetValueOrDefault(minion.Id);
             double whole = Math.Floor(accrued);

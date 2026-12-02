@@ -1393,6 +1393,7 @@ public static partial class Game
 
     public static void GolemHazardsLocked(Player player, GolemState.Golem g, double now)
     {
+        bool onlyCold = GolemStat(player.Golems.OwnerStats, Stat.MinionDealNoNonColdDamage) != 0;
         foreach (var hazard in g.Hazards.ToArray())
         {
             double from = hazard.LastAt;
@@ -1447,7 +1448,7 @@ public static partial class Game
                         hazard.Carry[id] = now + .3;
                     }
                 }
-                if (m.Effects.ImmuneTo(hazard.Type))
+                if (onlyCold && hazard.Type != DamageType.Cold || m.Effects.ImmuneTo(hazard.Type))
                 {
                     hazard.DamageCarry.Remove(id);
                     continue;
