@@ -466,15 +466,17 @@ public static partial class Game
                 }
             }
             if (stats.GetValueOrDefault(Stat.GuardianWarcryGrantAttackCastAndMovementSpeedToYouAndNearbyAlliesPlusPct) is > 0 and var speed)
-                GrantGuardianWarcrySpeedLocked(player, at, radius, now, speed);
+                GrantGuardianWarcrySpeedLocked(player, radius, now, speed);
             if (stats.GetValueOrDefault(Stat.ArcaneSurgeToYouAndAlliesOnWarcryWithEffectPlusPctPer5PowerUpTo50Pct)
                 is > 0 and var surgePerPower)
                 GrantWarcryArcaneSurgeLocked(player, at, radius, now, effectId, stats, own, surgePerPower);
             if (stats.GetValueOrDefault(Stat.WarcriesKnockBackEnemies) != 0)
             {
+                // The item calls for a smaller area. Half the warcry radius is the current estimate.
+                int knockbackRadius = radius / 2;
                 var random = AreaRng(player);
-                foreach (var (_, enemy) in player.Area.MonstersNear(at, radius).ToArray())
-                    if (!enemy.Invulnerable && !enemy.WorldHidden && Dist(enemy.Walk.Position(now), at) <= radius)
+                foreach (var (_, enemy) in player.Area.MonstersNear(at, knockbackRadius).ToArray())
+                    if (!enemy.Invulnerable && !enemy.WorldHidden && Dist(enemy.Walk.Position(now), at) <= knockbackRadius)
                         KnockbackOnHitLocked(player, enemy, stats, null, now, random, origin: at, guaranteed: true, nativeHit: false);
             }
             bool givesAlliesOnslaught = stats.GetValueOrDefault(Stat.YouAndNearbyAllysGainOnslaughtFor4SecondsOnWarcry) != 0;
@@ -546,22 +548,90 @@ public static partial class Game
                 GrantAllyArcaneSurgeLocked(player, ally, id, now, castSpeed, manaRegen);
     }
 
-    static void GrantGuardianWarcrySpeedLocked(Player player, (int X, int Y) at, int radius, double now, int speed)
+    sealed class GuardianWarcryCoverage(Player caster, GameArea area)
+    {
+        public readonly int Epoch = caster.ProjectileEpoch;
+        public readonly GameArea Area = area;
+        public WarcryGrant? Grant;
+        public AreaTimer? Timer;
+        public int Radius;
+        public Dictionary<uint, object> Recipients = [];
+        public Dictionary<uint, object> Nearby = [];
+    }
+
+    static readonly RuleTable<Player, GuardianWarcryCoverage> GuardianWarcries = new();
+
+    static void GrantGuardianWarcrySpeedLocked(Player player, int radius, double now, int speed)
     {
         var area = player.Area;
-        var grant = new WarcryGrant(area, GuardianWarcrySpeedBuffRow, player.Id, now + 4,
-            [(Stat.BaseMovementVelocityPlusPct, speed), (Stat.AttackAndCastSpeedPlusPct, speed)]);
-        foreach (var recipient in (player.Instance?.PlayersExcept(player.Id) ?? []).Prepend(player))
+        if (!GuardianWarcries.TryGetValue(player, out var coverage) || coverage.Area != area
+            || coverage.Epoch != player.ProjectileEpoch)
         {
-            if (recipient.Area != area || recipient.Closed || recipient.LeavingArea || recipient.PlayerLife == 0) continue;
-            if (!ReferenceEquals(recipient, player) && Dist(recipient.Walk.Position(now), at) > radius) continue;
-            ReceiveWarcry(area, recipient.Id, WarcryGrants.GetOrCreateValue(recipient), grant, now);
-            UpdateWarcryStats(recipient);
+            coverage = new(player, area);
+            GuardianWarcries.AddOrUpdate(player, coverage);
         }
-        foreach (var (id, minion) in area.MonstersNear(at, radius))
-            if (!minion.Hostile && !minion.Dead && minion.Life > 0 && minion.OwnerId is not null
-                && Dist(minion.Walk.Position(now), at) <= radius)
-                ReceiveWarcry(area, id, MinionWarcryGrants.GetOrCreateValue(minion), grant, now);
+        coverage.Radius = radius;
+        coverage.Grant = new(area, GuardianWarcrySpeedBuffRow, player.Id, now + 4,
+            [(Stat.BaseMovementVelocityPlusPct, speed), (Stat.AttackAndCastSpeedPlusPct, speed)]);
+        RefreshGuardianWarcryCoverage(player, coverage, now);
+
+        // A recent warcry gives a moving aura. Only an active caster runs this range check.
+        var active = coverage;
+        active.Timer ??= area.Timers.Every(area.Frame, 1, timer =>
+        {
+            if (RefreshGuardianWarcryCoverage(player, active, area.Time)) return;
+            timer.Cancel();
+            if (GuardianWarcries.TryGetValue(player, out var current) && ReferenceEquals(current, active))
+                GuardianWarcries.Remove(player);
+        }, source: CombatLifetime);
+    }
+
+    static bool RefreshGuardianWarcryCoverage(Player caster, GuardianWarcryCoverage coverage, double now)
+    {
+        var area = coverage.Area;
+        var gift = coverage.Grant!;
+        var nearby = coverage.Nearby;
+        nearby.Clear();
+        bool active = caster.Area == area && caster.ProjectileActive(coverage.Epoch) && caster.PlayerLife > 0 && gift.Until > now;
+        if (active)
+        {
+            var centre = caster.Walk.Position(now);
+            foreach (var ally in AreaPlayers(caster))
+                if (ally.Area == area && !ally.Closed && !ally.LeavingArea && ally.PlayerLife > 0
+                    && Dist(ally.Walk.Position(now), centre) <= coverage.Radius)
+                    nearby[ally.Id] = ally;
+
+            foreach (var (id, ally) in area.MonstersNear(centre, coverage.Radius))
+                if (!ally.Hostile && !ally.Dead && ally.Life > 0 && !ally.WorldHidden && !RallyingCryMirage(ally)
+                    && Dist(ally.Walk.Position(now), centre) <= coverage.Radius)
+                    nearby[id] = ally;
+        }
+
+        foreach (var (id, ally) in coverage.Recipients)
+        {
+            if (nearby.TryGetValue(id, out var next) && ReferenceEquals(next, ally)) continue;
+            List<WarcryGrant>? list;
+            if (ally is Player peer) WarcryGrants.TryGetValue(peer, out list);
+            else MinionWarcryGrants.TryGetValue((SpawnedMonster)ally, out list);
+            if (list is null || list.RemoveAll(MatchesSource) == 0) continue;
+            area.Buffs.Clear(id, gift.Row, gift.Source);
+            if (ally is Player recipient && recipient.Area == area && !recipient.Closed && !recipient.LeavingArea)
+                UpdateWarcryStats(recipient);
+        }
+        foreach (var (id, ally) in nearby)
+        {
+            var list = ally is Player peer ? WarcryGrants.GetOrCreateValue(peer)
+                : MinionWarcryGrants.GetOrCreateValue((SpawnedMonster)ally);
+            if (list.Exists(grant => MatchesSource(grant) && grant.Until == gift.Until
+                && ReferenceEquals(grant.Values, gift.Values))) continue;
+            ReceiveWarcry(area, id, list, gift, now);
+            if (ally is Player recipient) UpdateWarcryStats(recipient);
+        }
+
+        (coverage.Recipients, coverage.Nearby) = (nearby, coverage.Recipients);
+        return active;
+
+        bool MatchesSource(WarcryGrant grant) => grant.Area == area && grant.Row == gift.Row && grant.Source == gift.Source;
     }
 
     // Howl of the Wolf: each corpse within the warcry's radius drops its loot again with that chance. The corpse stays

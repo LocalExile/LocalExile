@@ -112,19 +112,6 @@ public static partial class Game
             int value = (int)Math.Clamp(raw, int.MinValue, int.MaxValue);
             if (value != 0) values[name] = values.GetValueOrDefault(name) + value;
         }
-        if (minion.Monster is { } monster && MinionWarcryGrants.TryGetValue(monster, out var cries))
-        {
-            double now = AreaTime(player);
-            for (int i = cries.Count - 1; i >= 0; i--)
-            {
-                var cry = cries[i];
-                if (cry.Area == player.Area && cry.Until > now && !monster.Dead) continue;
-                if (cry.Area == player.Area) player.Area.Buffs.Clear(minion.Id, cry.Row, cry.Source);
-                cries.RemoveAt(i);
-            }
-            if (cries.Count == 0) MinionWarcryGrants.Remove(monster);
-            else AddWarcryStats(cries, player.Area, now, values);
-        }
         if (MinionIntimidatingCryMovement(player, minion.Monster) is > 0 and var cryMovement)
             values[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct)
                 + cryMovement);
@@ -137,6 +124,20 @@ public static partial class Game
         Add(Stat.BaseCriticalStrikeMultiplierPlus, fortAlly.KingmakerCritMulti);
         AddMinionSigilLightning(player, at, auraTime, values);
         return values;
+    }
+
+    static void AddMinionWarcryStats(GameArea area, SpawnedMonster monster, uint id, double now, Dictionary<uint, int> values)
+    {
+        if (!MinionWarcryGrants.TryGetValue(monster, out var cries)) return;
+        for (int i = cries.Count - 1; i >= 0; i--)
+        {
+            var cry = cries[i];
+            if (cry.Area == area && cry.Until > now && !monster.Dead) continue;
+            if (cry.Area == area) area.Buffs.Clear(id, cry.Row, cry.Source);
+            cries.RemoveAt(i);
+        }
+        if (cries.Count == 0) MinionWarcryGrants.Remove(monster);
+        else AddWarcryStats(cries, area, now, values);
     }
 
     /// <summary>The aura stats a Mercenary (an ally, not a minion) receives where it stands: every non-curse aura of its
@@ -188,7 +189,11 @@ public static partial class Game
                     auras.Add(aura.Aura);
         var shared = SelectMinionAuras(player, id, auras, 0);
         var values = AuraCatalog.RawStats(auras, 0, skills, Stats).ToDictionary(p => p.Key, p => p.Value);
-        if (body is not null) body.ReceivedActionFloor = values.GetValueOrDefault(Stat.ActionSpeedCannotBeReducedBelowBase) != 0;
+        if (body is not null)
+        {
+            body.ReceivedActionFloor = values.GetValueOrDefault(Stat.ActionSpeedCannotBeReducedBelowBase) != 0;
+            AddMinionWarcryStats(player.Area, body, id, AreaTime(player), values);
+        }
         WithTemporaryAuraStats(auras, 0, values);
         foreach (string ailment in new[] { "ignite", "freeze", "chill", "shock", "scorch", "brittle", "sap" })
             if (values.GetValueOrDefault(Stat.Of($"base_immune_to_{ailment}")) != 0) values[Stat.Of($"immune_to_{ailment}")] = 1;

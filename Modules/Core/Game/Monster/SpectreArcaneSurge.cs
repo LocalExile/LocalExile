@@ -35,8 +35,8 @@ public static partial class Game
         RefreshAllyArcaneSurge(ally, id, now, surge);
     }
 
-    static (int CastSpeed, int ManaRegen, double Until) AllyArcaneSurgeAt(Player player, object ally, uint id, double now) =>
-        AllyArcaneSurges.TryGetValue(ally, out var surge) && surge.Area == player.Area
+    static (int CastSpeed, int ManaRegen, double Until) AllyArcaneSurgeAt(Player player, object? ally, uint id, double now) =>
+        ally is not null && AllyArcaneSurges.TryGetValue(ally, out var surge) && surge.Area == player.Area
             ? RefreshAllyArcaneSurge(ally, id, now, surge) : (0, 0, double.NegativeInfinity);
 
     static (int CastSpeed, int ManaRegen, double Until) RefreshAllyArcaneSurge(object ally, uint id, double now, AllyArcaneSurge surge)
