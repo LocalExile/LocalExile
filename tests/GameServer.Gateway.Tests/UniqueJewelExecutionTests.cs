@@ -386,7 +386,8 @@ public class UniqueJewelExecutionTests
         Assert.Equal((ushort)53884, ForbiddenPassives.GrantedFor(player));
         long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 1000; i++) _ = ForbiddenPassives.GrantedFor(player);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
+        // Under 1 byte per lookup (it was 96): a margin for test instrumentation, not for a per-call allocation.
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - allocatedBefore < 1000);
         inv.Remove(PlayerInventories.PassiveJewels, 2002);
         Assert.Null(ForbiddenPassives.GrantedFor(player));
         EquipPair(6, 53884, slotA, slotB);

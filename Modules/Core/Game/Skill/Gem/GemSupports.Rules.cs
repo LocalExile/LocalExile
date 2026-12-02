@@ -785,6 +785,8 @@ public static partial class Game
     // Fatal Flourish ("Non-Travel Attack Skills Repeat an additional Time") repeats a ranged attack too: the bow base
     // (0x141b6eb70) reads attack_repeat_count as the melee one does. Only the attacks ScheduleGemProjectile repeats
     // count; Barrage's sequential shots and the rain, totem, trap and mine uses keep their own releases.
+    // shortcut: those uses are non-travel attacks too, so retail probably repeats them; they keep one use until their own
+    // release paths repeat (check Barrage and Rain of Arrows live with Fatal Flourish).
     public static int RangedAttackRepeats(Player player, ushort skillId)
     {
         var playerStats = CharacterPlayerStats(player);
