@@ -71,8 +71,14 @@ public static partial class Game
         int max = get(Stat.HollowPalmTechniqueMeleeSkillAttackMaximumAddedPhysicalDamage);
         if (min > 0 || max > 0) return new(Math.Max(0, min), Math.Max(0, max));
         if (get(Stat.KeystoneHollowPalmTechnique) == 0 || get(Stat.UnarmedCountsAsDualWielding) == 0) return default;
-        long groups = Math.Max(0, get(Stat.Dexterity)) / 10;
-        return new(groups * (double)HollowPalmMinPhysPer10Dex, groups * (double)HollowPalmMaxPhysPer10Dex);
+        var damage = HollowPalmDamageForDexterity(get(Stat.Dexterity));
+        return new(damage.Min, damage.Max);
+    }
+
+    static (int Min, int Max) HollowPalmDamageForDexterity(int dexterity)
+    {
+        long groups = Math.Max(0, dexterity) / 10;
+        return (ActorScale.Saturate(groups * HollowPalmMinPhysPer10Dex), ActorScale.Saturate(groups * HollowPalmMaxPhysPer10Dex));
     }
 
     sealed class KeystoneState
@@ -186,23 +192,19 @@ public static partial class Game
     /// <summary>True when <paramref name="player"/> has no active Weapon1, Offhand1, or Gloves equipped.</summary>
     public static bool IsUnencumberedSlots(Player player)
     {
-        var items = ItemsOf(player);
-        return !HasActiveEquipmentInRow(player, items, PlayerInventories.Weapon1)
-            && !HasActiveEquipmentInRow(player, items, PlayerInventories.Offhand1)
-            && !HasActiveEquipmentInRow(player, items, PlayerInventories.Gloves);
-    }
-
-    static bool HasActiveEquipmentInRow(Player player, PlayerInventories items, byte row)
-    {
-        var list = items.Items(row);
-        for (int i = 0; i < list.Count; i++)
-            if (!IsInactive(player, list[i].Id)) return true;
-        return false;
+        var equipment = ItemsOf(player).EquipmentSnapshot();
+        for (int i = 0; i < equipment.Count; i++)
+        {
+            var (row, item) = equipment[i];
+            if (row is PlayerInventories.Weapon1 or PlayerInventories.Offhand1 or PlayerInventories.Gloves
+                && !IsInactive(player, item.Id)) return false;
+        }
+        return true;
     }
 
     /// <summary>True when <paramref name="player"/> has Hollow Palm Technique active and is Unencumbered.</summary>
     public static bool IsHollowPalmUnencumbered(Player player) =>
-        IsUnencumberedSlots(player) && HasHollowPalmKeystoneFast(player);
+        HasHollowPalmKeystoneFast(player) && IsUnencumberedSlots(player);
 
     static bool HasHollowPalmKeystoneFast(Player player)
     {
@@ -506,12 +508,10 @@ public static partial class Game
     {
         if (stats.GetValueOrDefault(Stat.KeystoneHollowPalmTechnique) == 0 || !IsUnencumberedSlots(player))
             return;
-        long dexGroups = Math.Max(0, stats.GetValueOrDefault(Stat.Dexterity)) / 10;
-        if (dexGroups <= 0) return;
-        stats[Stat.HollowPalmTechniqueMeleeSkillAttackMinimumAddedPhysicalDamage] =
-            ActorScale.Saturate(dexGroups * HollowPalmMinPhysPer10Dex);
-        stats[Stat.HollowPalmTechniqueMeleeSkillAttackMaximumAddedPhysicalDamage] =
-            ActorScale.Saturate(dexGroups * HollowPalmMaxPhysPer10Dex);
+        var damage = HollowPalmDamageForDexterity(stats.GetValueOrDefault(Stat.Dexterity));
+        if (damage.Min == 0) return;
+        stats[Stat.HollowPalmTechniqueMeleeSkillAttackMinimumAddedPhysicalDamage] = damage.Min;
+        stats[Stat.HollowPalmTechniqueMeleeSkillAttackMaximumAddedPhysicalDamage] = damage.Max;
     }
 
     // ---- AreaTick ----
