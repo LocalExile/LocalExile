@@ -1044,13 +1044,12 @@ public sealed partial class AbyssEncounter
     static List<ItemDrops.Drop> ScarabChestDrops(Player player, State state, int count)
     {
         var mods = MapModsOf(player);
-        if (ScarabsDisabled(mods)) return [];
         var drops = DropsFor(player);
         var league = LeagueFor(player);
         var context = DropContext.Container(areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
         var result = new List<ItemDrops.Drop>(count);
         for (int i = 0; i < count; i++)
-            if (MapScarab(drops, state.Random, state.Level, mods, weights: null, context) is { } scarab)
+            if (MapScarab(drops, state.Random, state.Level, mods, weights: null, context: context) is { } scarab)
                 result.Add(scarab);
         return result;
     }
