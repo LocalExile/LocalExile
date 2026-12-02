@@ -278,6 +278,14 @@ public static partial class Game
         return true;
     }
 
+    static double FocalPointTakenFactor(Player player, SpawnedMonster attacker, double now, Func<uint, int> get)
+    {
+        int percent = get(Stat.DamageTakenPlusPctFinalFromEnemiesNearMarkedEnemy);
+        if (percent == 0 || ActiveMarkTarget(player, now) is not { } marked || marked == attacker) return 1;
+        return Dist(attacker.Walk.Position(now), marked.Walk.Position(now)) <= Slayer.NearbyRadius
+            ? DamageFactor(percent) : 1;
+    }
+
     static double DamageFactor(int percent) => percent == 0 ? 1 : Math.Max(0, 1 + percent / 100d);
 
     readonly record struct TargetDamageModifiers(long HitIncrease, long AilmentIncrease, double HitMore, double AilmentMore);

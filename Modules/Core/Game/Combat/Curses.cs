@@ -487,9 +487,12 @@ public static partial class Game
         if (target.Dead || target.Life == 0 || player.Reservations.Secondary) return;
         if (playerHit)
         {
+            bool wasUncursed = !target.HasCurses
+                || (hitStats.GetValueOrDefault(Stat.CurseWithEnfeebleOnHitPctAgainstUncursedEnemies) > 0
+                    && !target.Curses.HasActive(now));
             TemporalChainsOnSuccessfulHitLocked(player, target, now, hitStats,
                 hitStats.GetValueOrDefault(Stat.CurseOnHitPctTemporalChains), random);
-            ItemCursesOnHitLocked(player, target, hitStats, now, ownHit, random);
+            ItemCursesOnHitLocked(player, target, hitStats, now, ownHit, random, wasUncursed);
             if (meleeStrike)
                 ApplyItemCurseLocked(player, target, "Flammability",
                     hitStats.GetValueOrDefault(Stat.CurseOnMeleeStrikeHitLevelFlammabilityIgnoringCurseLimit),

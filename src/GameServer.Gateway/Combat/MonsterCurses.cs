@@ -1,7 +1,10 @@
 /// <summary>Recipient-owned curse slots. No module callbacks or catalogue mutations survive a reload.</summary>
 public sealed class MonsterCurses(Action? changed = null)
 {
-    public sealed record EndTrigger(ushort Skill, int Effect, GemSourceLifetimes.SourceLifetime Source, uint Owner);
+    public sealed record EndTrigger(ushort Skill, int Effect, GemSourceLifetimes.SourceLifetime Source)
+    {
+        public uint? Owner { get; init; }
+    }
     public sealed record DelayedBuff(ushort Row, double StartsAt, IReadOnlyDictionary<uint, int> Stats);
     public sealed record HexTransfer(string Effect, double Radius, IReadOnlyDictionary<uint, int> SkillStats,
         IReadOnlyDictionary<uint, int> CasterStats, int AddedEffect, double EffectMultiplier);

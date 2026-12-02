@@ -50,7 +50,7 @@ public static class PassiveBuffAuras
     // Enemy auras applied by name: their stats have consumers (Game.EnemyAuraActs).
     static readonly HashSet<string> EnemyAuraTemplates =
     [
-        "SlayerCritMultiplier", // Slayer Overwhelm: 1343 slayer_crit_multi_aura, -30 to their crits on the player
+        "SlayerCritMultiplier", // Slayer Overwhelm: 1343 slayer_crit_multi_aura, -30 to nearby enemies' critical multiplier
     ];
 
     // The templates of a module's own nodes (Apply), once per Apply: an owner's unload takes away only its own.
