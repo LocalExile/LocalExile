@@ -581,6 +581,7 @@ public static class PanelStats
     /// according to movement state. Only the recovery finals read them; the raw inputs the player stats carry stay unchanged.</summary>
     public static Func<uint, int> WhileMoving(Func<uint, int> get, bool moving) => name => get(name) + name switch
     {
+        Stat.BaseLifeRegenerationRatePerMinute => moving ? get(Stat.LifeRegenerationPerMinuteWhileMoving) : 0,
         Stat.LifeRegenerationRatePerMinutePct => moving
             ? get(Stat.LifeRegenerationRatePerMinutePctWhileMoving)
             : get(Stat.LifeRegenerationRatePerMinutePctWhileStationary),
