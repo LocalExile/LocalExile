@@ -155,6 +155,7 @@ public static partial class Game
         }
         // Called before the hit's damage is applied, so the target's Life is what the hit has to overkill.
         amounts.Life += sources.OverkillLife(directDamage, target.Life);
+        if (critical && sources.NoLifeLeechOnCritical) amounts.Life = 0;
         var session = LeechOf(player);
         if (target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0) amounts = default;
         else
