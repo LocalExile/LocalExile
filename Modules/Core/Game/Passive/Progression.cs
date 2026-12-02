@@ -410,12 +410,19 @@ public static partial class Game
         var c = SkillsFor(player).ClassFor(player.Character.ClassRow);
         var items = ItemsOf(player);
         var allocated = nodes.ToHashSet();
+        var tree = PassivesFor(player);
+        var selectedDefinition = selection is null ? null : Ascendancies.Find(selection);
+        var socketedJewels = items.Items(PlayerInventories.PassiveJewels);
+        bool suppressOrdinaryJewels = selectedDefinition is not null && player.Character.MainAscendancy.Allocated.Any(node =>
+            tree.Find(node) is { IsAscendancy: true } passive
+            && AscendancyPolicies.NodeStats(player, selectedDefinition, node, passive.Stats)
+                .Any(stat => stat.Key == Stat.SocketedNonClusterJewelsHaveNoEffect && stat.Value != 0));
+        IReadOnlyList<InventoryItem> ordinaryJewelInputs = suppressOrdinaryJewels ? [] : socketedJewels;
         // Jewels in the passive tree count like worn items (their global mods, requirements and inactive state): the
         // PassiveJewels1 pane holds one per allocated ordinary jewel socket and one per open cluster jewel socket. The
         // Adorned scales corrupted magic jewels in those sockets before their mods are summed.
-        var treeJewels = items.Items(PlayerInventories.PassiveJewels)
-            .Where(i => IsNormalJewel(i.Item)
-                && (PassivesFor(player).JewelNodeForSlot(i.X) is { } node && allocated.Contains(node) || ClusterSlotOpen(player, i.X)))
+        var treeJewels = ordinaryJewelInputs.Where(i => IsNormalJewel(i.Item)
+                && (tree.JewelNodeForSlot(i.X) is { } node && allocated.Contains(node) || ClusterSlotOpen(player, i.X)))
             .ToList();
         // A Wildwood charm in one of the Primalist's three charm sockets counts like a worn item: its one Domain 35
         // modifier reaches the stats while its Charm Socket descendancy node is allocated.
@@ -485,24 +492,21 @@ public static partial class Game
             return (new(cached.Sources), cached.Attributes, new(cached.Inactive), cached.Worn);
         }
         using var itemLeagueScope = new GameEvents.ItemLeagueScope(player);
-        var selectedDefinition = selection is null ? null : Ascendancies.Find(selection);
         string missed = probe == 0 ? "" : player.StatSourcesCache is not { } previous ? "first build"
             : previous.ItemExtraModsRevision != extraModsRev || previous.GrantedPassivesRevision != grantedPassivesRev ? "mod hooks"
             : previous.Key.Difference(sourcesKey);
         // A timeless jewel replaces (or augments) the stats of allocated ordinary nodes in its radius. The item is a
         // normal jewel in an ordinary tree socket; its local alternate-tree stats are read by TimelessJewelCatalog.
-        var tree = PassivesFor(player);
         var catalog = ItemsFor(player);
         var pathJewels = JewelPathEffects.Apply(player, tree, catalog, family, sourcesKey.Nodes,
-            sourcesKey.ClusterPassives, items.Items(PlayerInventories.PassiveJewels), treeJewels);
+            sourcesKey.ClusterPassives, socketedJewels, treeJewels);
         if (!ReferenceEquals(pathJewels, treeJewels))
         {
             treeJewels = pathJewels;
             worn = equipment.Select(e => e.Item)
                 .Concat(treeJewels.Select(i => i with { Item = AdornedJewel(i.Item, adorned) })).Concat(charms).ToArray();
         }
-        var timeless = items.Items(PlayerInventories.PassiveJewels)
-            .Where(i => TimelessJewelCatalog.IsTimeless(i.Item, catalog)
+        var timeless = ordinaryJewelInputs.Where(i => TimelessJewelCatalog.IsTimeless(i.Item, catalog)
                 && tree.JewelNodeForSlot(i.X) is { } socket && allocated.Contains(socket))
             .OrderBy(i => i.X)
             .Select(i => (Jewel: i, Socket: tree.JewelNodeForSlot(i.X)!.Value,
@@ -772,7 +776,7 @@ public static partial class Game
         // radius, allocated or not, and grants the skill stat only when the total reaches the requirement. The
         // client applies the same local mods; this keeps the server's stat view in step. Unknown target stats are
         // skipped by ThresholdJewels.Read.
-        foreach (var item in items.Items(PlayerInventories.PassiveJewels))
+        foreach (var item in ordinaryJewelInputs)
         {
             if (Passives.ClusterNodeForSlot(item.X) is not null) continue;
             if (tree.JewelNodeForSlot(item.X) is not ushort thresholdSocket || !allocated.Contains(thresholdSocket))

@@ -139,7 +139,9 @@ public static partial class Game
             input.LosePower, 100, rng)) charges.Spend(ChargeType.Power);
         int power = charges.Converted(ChargeType.Power) ? 0 : charges.Effective(ChargeType.Power);
         state.Started = now; state.CarriedAge = 0;
-        state.NightbladeMultiplier = nightblade?.GetValueOrDefault(Stat.NightbladeElusiveGrantsCriticalStrikeMultiplierPlusToSupportedSkills);
+        const uint criticalMultiplier = Stat.NightbladeElusiveGrantsCriticalStrikeMultiplierPlusToSupportedSkills;
+        state.NightbladeMultiplier = nightblade is null ? null : ActorScale.Saturate(
+            (long)nightblade.GetValueOrDefault(criticalMultiplier) + StatSourceValues(player).GetValueOrDefault(criticalMultiplier));
         state.FromWitheringStep = false;
         state.FromVaalUse = fromVaalUse;
         state.Initial = Math.Max(0, 100d + input.Effect + (double)power * input.PowerEffect

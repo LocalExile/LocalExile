@@ -2040,7 +2040,8 @@ public static partial class Game
             Wisdom => target.Identified || !target.Components.Contains("Mods") ? null : target with { Identified = true },
             CurrencyEffects.ChromaticOrb => ItemsFor(player).ByHash(target.TypeHash) is { } targetType
                 && !HasFixedWhiteSockets(target, ItemsFor(player).Mods)
-                ? CurrencyEffects.Chromatic(target, ItemsFor(player).Requirements(targetType), random) : null,
+                ? CurrencyEffects.Chromatic(target, ItemsFor(player).Requirements(targetType), random,
+                    noWhite: ItemModStats.Local(target, ItemsFor(player).Mods).GetValueOrDefault(Stat.LocalSocketsCannotBeWhite) > 0) : null,
             CurrencyEffects.JewellersOrb => ItemsFor(player).ByHash(target.TypeHash) is { } socketType
                 ? CurrencyEffects.Jewellers(target, socketType, random) : null,
             CurrencyEffects.OrbOfFusing => ItemsFor(player).ByHash(target.TypeHash) is { } linkType
