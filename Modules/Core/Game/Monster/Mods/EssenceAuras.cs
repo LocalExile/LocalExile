@@ -5,26 +5,34 @@ using GameServer.Core;
 public static partial class Game
 {
     public const string EssenceLifeDegen = "MonsterAuraEssenceEnemyLifeDegen1";
-    sealed record EssenceAura(double Radius, ushort Buff, ushort Mod, int ChaosLifePerMinute);
+    sealed record EssenceAura(double Radius, ushort Buff, ushort Mod, int ModRow, int ChaosLifePerMinute);
     sealed record EssenceAuraSource(uint Id, SpawnedMonster Monster, EssenceAura Aura);
     sealed class EssenceAuraExposure
     {
         public readonly List<EssenceAuraSource> Sources = [];
         public double Last = double.NaN, MinionLast = double.NaN, Started = double.NegativeInfinity, Carry, TakenCarry;
         public ushort? Buff;
+        public ushort BuffRow;
         public uint Source;
         public bool Taking;
         public readonly Dictionary<uint, double> MinionCarry = [];
     }
     static readonly RuleTable<Player, EssenceAuraExposure> EssenceAuraExposures = new();
     static EssenceAura? EssenceDegenDefinition;
+    static EssenceAura? SpeciesDegenDefinition;
     internal static void LoadEssenceAurasData()
     {
-        var mod = Items.Mods.ById(EssenceLifeDegen);
+        EssenceDegenDefinition = LifeDegenAura(EssenceLifeDegen);
+        SpeciesDegenDefinition = LifeDegenAura("MonsterAuraEnemyLifeDegen2_");
+    }
+
+    static EssenceAura? LifeDegenAura(string id)
+    {
+        var mod = Items.Mods.ById(id);
         if (mod?.BuffTemplate is not int row || ClientTables.Table("BuffTemplates").Row(row) is not { } template
-            || template.IntOrNull("BuffDefinitionsKey") is not int buff) { EssenceDegenDefinition = null; return; }
-        EssenceDegenDefinition = new(template.Int("AuraRadius"), checked((ushort)buff), mod.Hash,
-            mod.Stats.First(s => s.Id == Stat.BaseChaosDamagePctOfMaximumLifeTakenPerMinute).Min);
+            || template.IntOrNull("BuffDefinitionsKey") is not int buff) return null;
+        int value = mod.Stats.FirstOrDefault(s => s.Id == Stat.BaseChaosDamagePctOfMaximumLifeTakenPerMinute)?.Min ?? 0;
+        return value > 0 ? new(template.Int("AuraRadius"), checked((ushort)buff), mod.Hash, mod.Row, value) : null;
     }
 
     // Companion cadence gathers sources once; resource recovery examines only aura carriers, with its prepared stats.
@@ -33,15 +41,22 @@ public static partial class Game
     {
         var state = EssenceAuraExposures.GetOrCreateValue(player);
         state.Sources.Clear();
-        if (EssenceDegenDefinition is not { } aura) return;
+        if (EssenceDegenDefinition is null && SpeciesDegenDefinition is null) return;
         foreach (var (id, monster) in player.Area.Monsters)
-            if (monster.Hostile && !monster.Dead && monster.Life > 0
-                && monster.Mods.Effects[Stat.BaseChaosDamagePctOfMaximumLifeTakenPerMinute] > 0
-                && monster.Mods.Mods.Any(m => m.Hash == aura.Mod)) state.Sources.Add(new(id, monster, aura));
+        {
+            if (!monster.Hostile || monster.Dead || monster.Life == 0
+                || monster.Mods.Effects[Stat.BaseChaosDamagePctOfMaximumLifeTakenPerMinute] <= 0) continue;
+            if (EssenceDegenDefinition is { } essence && monster.Mods.Mods.Any(m => m.Hash == essence.Mod))
+                state.Sources.Add(new(id, monster, essence));
+            if (SpeciesDegenDefinition is { } innate && monster.Mods.SpeciesApplied
+                && monster.Variety?.ActiveSpeciesModsOrEmpty.Contains(innate.ModRow) == true)
+                state.Sources.Add(new(id, monster, innate));
+        }
     }
 
     static EssenceAuraSource? EssenceAuraAt(Player player, EssenceAuraExposure state, (int X, int Y) at, double now)
     {
+        EssenceAuraSource? strongest = null;
         foreach (var source in state.Sources)
         {
             var m = source.Monster;
@@ -49,18 +64,20 @@ public static partial class Game
                 || !player.Area.Monsters.TryGetValue(source.Id, out var held) || !ReferenceEquals(m, held)) continue;
             var from = m.Walk.Position(now);
             double dx = (double)from.X - at.X, dy = (double)from.Y - at.Y;
-            if (dx * dx + dy * dy <= source.Aura.Radius * source.Aura.Radius) return source;
+            if (dx * dx + dy * dy <= source.Aura.Radius * source.Aura.Radius
+                && (strongest is null || strongest.Aura.ChaosLifePerMinute < source.Aura.ChaosLifePerMinute)) strongest = source;
         }
-        return null;
+        return strongest;
     }
 
     static void EssenceAuraIcon(Player player, EssenceAuraExposure state, EssenceAuraSource? source)
     {
-        if (state.Source == (source?.Id ?? 0)) return;
+        if (state.Source == (source?.Id ?? 0) && state.BuffRow == (source?.Aura.Buff ?? 0)) return;
         if (state.Buff is ushort old)
             player.Minions.OutputQueue.Add(new(InstanceEntities.RemoveBuff(player.Id, old), "Essence degeneration aura ends", WorldId: player.Id));
         state.Buff = null;
         state.Source = source?.Id ?? 0;
+        state.BuffRow = source?.Aura.Buff ?? 0;
         if (source is null) return;
         ushort buff = player.NextBuff++;
         state.Buff = buff;
