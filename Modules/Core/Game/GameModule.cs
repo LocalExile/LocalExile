@@ -397,6 +397,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => Rules.TickCorpsewalker(player)));
         GameEvents.Kill.Add(module.Manifest.Id, global::Slayer.Kill);
         GameEvents.Kill.Add(module.Manifest.Id, Rules.SpreadPoisonOnKill);
+        GameEvents.Kill.Add(module.Manifest.Id, Rules.SpreadIgniteOnKill);
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, global::Slayer.PlayerStats);
         GameEvents.OutgoingDamage.Add(module.Manifest.Id, global::Slayer.OutgoingDamage);
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::Slayer.Leaving(player));

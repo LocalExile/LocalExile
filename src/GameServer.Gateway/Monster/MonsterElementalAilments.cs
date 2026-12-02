@@ -358,8 +358,17 @@ public sealed class MonsterElementalAilments
     static bool Immune(Kind kind, Func<uint, int> get)
     {
         string past = kind switch { Kind.Chill => "chilled", Kind.Freeze => "frozen", _ => "shocked" };
-        return get(Stat.Of($"immune_to_{Name(kind)}")) != 0 || get(Stat.Of($"cannot_be_{past}")) != 0 || get(Stat.Of($"base_cannot_be_{past}")) != 0;
+        return get(Stat.Of($"immune_to_{Name(kind)}")) != 0 || get(Stat.Of($"cannot_be_{past}")) != 0
+            || get(Stat.Of($"base_cannot_be_{past}")) != 0 || Avoidance(kind, get) >= 100;
     }
+
+    static int Avoidance(Kind kind, Func<uint, int> get) => get(kind switch
+    {
+        Kind.Chill => Stat.BaseAvoidChillPct,
+        Kind.Freeze => Stat.BaseAvoidFreezePct,
+        Kind.Shock => Stat.BaseAvoidShockPct,
+        _ => 0,
+    });
 
     /// <summary>
     /// One hit's ailments from the damage the monster took per type (<paramref name="damage"/>, critical multiplier
@@ -396,13 +405,7 @@ public sealed class MonsterElementalAilments
         if (attacker(Stat.KeystoneAilmentCrit) != 0 && !critical) return added;
         void Add(Effect effect)
         {
-            int avoidance = effect.Kind switch
-            {
-                Kind.Chill => target(Stat.BaseAvoidChillPct),
-                Kind.Freeze => target(Stat.BaseAvoidFreezePct),
-                _ => 0,
-            };
-            if (effect.Magnitude <= 0 || RandomRolls.Chance(avoidance, 100, random)) return;
+            if (effect.Magnitude <= 0 || RandomRolls.Chance(Avoidance(effect.Kind, target), 100, random)) return;
             if (Apply(effect, attacker, target, rules) is { } e) added.Add(e);
         }
         bool guaranteedByCritical = critical && attacker(Stat.CriticalStrikesDoNotAlwaysApplyNonDamagingAilments) == 0;

@@ -15,6 +15,8 @@ public sealed class PlayerElementalAilments
     {
         public bool NeverIgnite { get; init; }
         public bool NeverFreeze { get; init; }
+        public int IgniteDurationIncreasePct { get; init; }
+        public int ShockEffectIncreasePct { get; init; }
         public bool AllDamageCanIgnite { get; init; }
         public bool AllDamageCanFreeze { get; init; }
         public bool PhysicalDamageCanChill { get; init; }
@@ -259,13 +261,15 @@ public sealed class PlayerElementalAilments
             void Add(Kind kind, double magnitude, double seconds) => AddLocked(kind, magnitude,
                 seconds * durationFactor, now, get, random, source, critAvoid,
                 kind == Kind.Ignite ? damagingAilmentDurationPct : 0);
-            double SourceFactor(uint stat) => Math.Max(0, 1 + (settings.SourceStats?.Invoke(stat) ?? 0) / 100d);
+            double SourceFactor(uint stat, int additional = 0) =>
+                Math.Max(0, 1 + ((long)(settings.SourceStats?.Invoke(stat) ?? 0) + additional) / 100d);
             if (!settings.NeverIgnite && (critical || RandomRolls.Chance(settings.IgniteChance, 100, random)))
             {
                 double fire = settings.AllDamageCanIgnite ? baseHit.MinTotal : baseHit[DamageType.Fire].Min;
                 Add(Kind.Ignite, fire * .9 * (critical ? MonsterCriticalAilmentMultiplier : 1)
                     * Math.Max(0, 1 + settings.IgniteDamageFinalPct / 100.0) * SourceFactor(Stat.BurnDamagePlusPct),
-                    4 * SourceFactor(Stat.ActiveSkillIgniteDurationPlusPctFinal));
+                    4 * SourceFactor(Stat.ActiveSkillIgniteDurationPlusPctFinal)
+                        * SourceFactor(Stat.IgniteDurationPlusPct, settings.IgniteDurationIncreasePct));
             }
             if (maxLife == 0) return;
             double cold = taken[DamageType.Cold].Min / maxLife;
@@ -282,7 +286,8 @@ public sealed class PlayerElementalAilments
                 Add(Kind.Freeze, 100, Math.Min(3, 6 * freeze) * SourceFactor(Stat.ActiveSkillFreezeDurationPlusPctFinal));
             double shock = Math.Min(50, Math.Floor(50 * Math.Pow(lightning, .4)
                 * Math.Max(0, 1 + EffectOnSelfPct(Kind.Shock, get) / 100.0)
-                * SourceFactor(Stat.ActiveSkillShockEffectPlusPctFinal)));
+                * SourceFactor(Stat.ActiveSkillShockEffectPlusPctFinal)
+                * SourceFactor(Stat.ShockEffectPlusPct, settings.ShockEffectIncreasePct)));
             if (shock >= 5 && (critical || RandomRolls.Chance(settings.ShockChance, 100, random)))
                 Add(Kind.Shock, shock, 2 * Math.Max(0, 1 + settings.ShockDurationFinalPct / 100.0));
         }

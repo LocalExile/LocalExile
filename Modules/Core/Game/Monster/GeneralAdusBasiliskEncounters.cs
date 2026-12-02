@@ -63,7 +63,6 @@ public static class GeneralAdusBasiliskEncounters
 
     // Verified BuffDefinitions rows in client.db:
     const ushort SuperchargedBuff = 911;     // general_adus_supercharged
-    const ushort PetrifiedBuff = 613;        // petrified
     const ushort StoneGazeSlowBuff = 903;    // basilisk_slow ("Stone Gaze")
     const ushort CausticCloudBuff = 484;     // caustic_cloud
 
@@ -82,12 +81,6 @@ public static class GeneralAdusBasiliskEncounters
     {
         [Stat.AttackSpeedPlusPct] = 25,
         [Stat.BaseMovementVelocityPlusPct] = 20,
-    };
-
-    static readonly IReadOnlyDictionary<uint, int> PetrifiedFreezeStats = new Dictionary<uint, int>
-    {
-        [Stat.ActionSpeedMinusPct] = 90,
-        [Stat.BaseMovementVelocityPlusPct] = -100,
     };
 
     static readonly IReadOnlyDictionary<uint, int> StoneGazeSlowStats = new Dictionary<uint, int>
