@@ -1933,6 +1933,7 @@ public static partial class Game
         if (placement is null)
         {
             ApplyMonsterReflectToPlayerLocked(player, monsterId, m, brandTaken!, damage, critical, now, playerStats, gem.Stats);
+            player.RecentEvents.RecordCriticalOutcome(m.PlayerHitAt, critical, attack: false);
             ChargesOnHit(player, m, critical, spell: true, gem.Effect, gem.Level, gem.Quality, melee: false, primary: true, skillStats: gem.Stats);
             CrueltyOnHitLocked(player, skillId, damage, m.Life + (uint)damage, m.MaxLife, gem.Stats, now);
             ArcaneSurgeOnSpellHitLocked(player, playerStats, m);
@@ -1969,6 +1970,7 @@ public static partial class Game
             leech.InstantManaChanged |= previousMana != player.PlayerMana;
             // Lethal brand hits skip the ailment pass, but can still kill an already shocked enemy.
             GainInnervationLocked(player, m, gem.Stats, playerStats, now, gem.Effect);
+            m.KilledWithItemRarityPct = gem.Stats.GetValueOrDefault(Stat.BaseKilledMonsterDroppedItemRarityPlusPct);
             SetAcceptedKillSkill(player, gem.Stats);
         }
         try
