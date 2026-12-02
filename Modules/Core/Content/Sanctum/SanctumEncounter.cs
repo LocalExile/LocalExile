@@ -1706,6 +1706,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
 
     async Task CompleteFloorBoss(Player player, SanctumRun run, RoomSession session, (int X, int Y) at, Random rng)
     {
+        run.AdjustMaxResolve(run.Relics.MaxResolveOnBossKill);
         SanctumCombat.RestoreResolve(run, run.Relics.ResolveOnBossKill);
         int relicsToDrop = 1 + (rng.Next(100) < 35 + run.Relics.IncreasedRelicQuantityPct ? 1 : 0);
         for (int i = 0; i < relicsToDrop; i++)

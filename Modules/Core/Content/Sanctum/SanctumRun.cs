@@ -239,6 +239,9 @@ public sealed class SanctumRun
     [JsonIgnore] public RelicBonuses Relics => RelicEffect == 1 ? AltarBonuses : new RelicBonuses
     {
         MaxResolve = Scale(AltarBonuses.MaxResolve),
+        StartingMaxResolvePct = Scale(AltarBonuses.StartingMaxResolvePct),
+        MaxResolveOnBossKill = Scale(AltarBonuses.MaxResolveOnBossKill),
+        MaxResolveOnFountainUse = Scale(AltarBonuses.MaxResolveOnFountainUse),
         StartingInspiration = Scale(AltarBonuses.StartingInspiration),
         StartingAureus = Scale(AltarBonuses.StartingAureus),
         ResolveOnBossKill = Scale(AltarBonuses.ResolveOnBossKill),
@@ -258,7 +261,7 @@ public sealed class SanctumRun
     /// <summary>The Relics' Maximum Resolve follows <see cref="RelicEffect"/> when it changes.</summary>
     void AdjustRelicMaxResolve(double before)
     {
-        int delta = (int)Math.Floor(AltarBonuses.MaxResolve * RelicEffect) - (int)Math.Floor(AltarBonuses.MaxResolve * before);
+        int delta = AltarBonuses.StartingMaximum(RelicEffect) - AltarBonuses.StartingMaximum(before);
         if (delta != 0) AdjustMaxResolve(delta, raiseCurrent: false);
     }
 
@@ -331,7 +334,7 @@ public sealed class SanctumRun
 
         int maxResolve = originalScripture
             ? 1
-            : Math.Clamp(BaseMaxResolve + altarBonuses.MaxResolve, 1, HardCapResolve);
+            : Math.Clamp(altarBonuses.StartingMaximum(1), 1, HardCapResolve);
         int startingInspiration = originalScripture
             ? 0
             : Math.Clamp(altarBonuses.StartingInspiration, 0, HardCapInspiration);
@@ -601,6 +604,16 @@ public sealed class SanctumRun
     public sealed class RelicBonuses
     {
         public int MaxResolve { get; set; }
+        public int StartingMaxResolvePct { get; set; }
+        public int MaxResolveOnBossKill { get; set; }
+        public int MaxResolveOnFountainUse { get; set; }
+
+        public int StartingMaximum(double effect)
+        {
+            int flat = (int)Math.Floor(MaxResolve * effect);
+            int percent = (int)Math.Floor(StartingMaxResolvePct * effect);
+            return (BaseMaxResolve + flat) * (100 + percent) / 100;
+        }
         public int StartingInspiration { get; set; }
         public int StartingAureus { get; set; }
         public int ResolveOnBossKill { get; set; }

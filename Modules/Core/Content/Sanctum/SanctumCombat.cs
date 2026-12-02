@@ -309,6 +309,7 @@ public static class SanctumCombat
     /// <summary>Using any Fountain (Chipped Dice / Tarnished Vial-style fountain effects).</summary>
     public static void OnFountainUsed(SanctumRun run)
     {
+        run.AdjustMaxResolve(run.Relics.MaxResolveOnFountainUse);
         if (run.HasEffect("BoonGainExtraResolveOnFountainUse")) run.AdjustMaxResolve(40);
     }
 

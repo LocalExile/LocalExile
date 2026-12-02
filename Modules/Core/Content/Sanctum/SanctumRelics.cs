@@ -127,11 +127,17 @@ public static class SanctumRelics
             string id = def.Id;
             int v0 = mod.Values.Count > 0 ? mod.Values[0] : 0;
 
-            if (id.Contains("MaximumResolve", StringComparison.OrdinalIgnoreCase))
-                b.MaxResolve += Math.Max(0, v0);
-            else if (id.Contains("StartingInspiration", StringComparison.OrdinalIgnoreCase) || id.Contains("GainInspirationAtStart", StringComparison.OrdinalIgnoreCase))
-                b.StartingInspiration += Math.Max(0, v0);
-            else if (id.Contains("StartingGold", StringComparison.OrdinalIgnoreCase) || id.Contains("AureusAtStart", StringComparison.OrdinalIgnoreCase))
+            if (def.Stats.Count == 0) continue;
+            switch (def.Stats[0].Id)
+            {
+                case Stat.SanctumStartingMaxResolvePlus: b.MaxResolve += v0; continue;
+                case Stat.SanctumStartingMaxResolvePlusPct: b.StartingMaxResolvePct += v0; continue;
+                case Stat.SanctumStartingShield: b.StartingInspiration += v0; continue;
+                case Stat.SanctumGainMaxResolveOnBossKill: b.MaxResolveOnBossKill += v0; continue;
+                case Stat.SanctumGainMaxResolveOnFountainUse: b.MaxResolveOnFountainUse += v0; continue;
+            }
+
+            if (id.Contains("StartingGold", StringComparison.OrdinalIgnoreCase) || id.Contains("AureusAtStart", StringComparison.OrdinalIgnoreCase))
                 b.StartingAureus += Math.Max(0, v0);
             else if (id.Contains("ResolveOnBoss", StringComparison.OrdinalIgnoreCase) || id.Contains("BossKillResolve", StringComparison.OrdinalIgnoreCase))
                 b.ResolveOnBossKill += Math.Max(0, v0);
