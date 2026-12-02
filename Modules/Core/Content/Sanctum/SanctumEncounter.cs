@@ -1320,7 +1320,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     {
         if (!SanctumTables.IsSanctumCombatArea(player.Layout.Hash)) return Task.CompletedTask;
         // Before the run check: a failed run is no longer Active.
-        if (_defeated.TryGetValue(player, out double defeatedAt)) return LeaveAfterDefeat(player, defeatedAt);
+        if (_defeated.TryGetValue(player, out var defeat)) return ShowRunFailedPanel(player, defeat);
         var run = LoadRun(player);
         if (run is null || !run.Active) return Task.CompletedTask;
         double now = AreaTime(player);
@@ -1352,13 +1352,11 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         or SanctumTables.RoomMaze or SanctumTables.RoomVault;
 
     /// <summary>Applies Resolve/Inspiration/Aegis loss on enemy hits in Sanctum rooms, updates the native HUD bar live, and triggers 0-Resolve defeat.</summary>
-    /// <summary>What a monster's hit costs in Resolve: the <c>base_sanctum_damage</c> of the skill it is using (its
-    /// <see cref="SpawnedMonster.Attack"/>, through its own skill list to the GrantedEffect; e.g. 15 for the Sanctum melee
-    /// attacks, 30 for Rin's Snipe), not the hit's life damage. A skill that names none costs the ordinary Sanctum melee's.</summary>
-    static int HitSanctumDamage(Player player, uint attacker)
+    /// <summary>What a monster's hit costs in Resolve: the <c>base_sanctum_damage</c> of the skill that hit (the
+    /// <see cref="MonsterAttack"/> the hit carries, to its GrantedEffect directly or through the monster's skill list; e.g.
+    /// 15 for the Sanctum melee attacks, 30 for Rin's Snipe). A skill that names none costs the ordinary Sanctum melee's.</summary>
+    static int HitSanctumDamage(Player player, SpawnedMonster m, MonsterAttack attack)
     {
-        if (attacker == 0 || !player.Area.Monsters.TryGetValue(attacker, out var m) || m.Attack is not { } attack)
-            return DefaultHitSanctumDamage;
         int effect = attack.Effect ?? attack.ReleaseEffect ?? -1;
         if (effect < 0)
             foreach (var (e, id) in m.SkillIds)
@@ -1379,22 +1377,26 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     /// <summary>MeleeAtAnimationSpeedSanctum's base_sanctum_damage (the Sanctum monsters' ordinary attack).</summary>
     const int DefaultHitSanctumDamage = 15;
 
-    public void OnPlayerHit(Player player, int damage, double at, uint attacker)
+    /// <summary>A monster's hit in a Sanctum room (GameEvents.HitReceived): it costs Resolve, never life (the player cannot be
+    /// damaged there: <see cref="ProtectedFromLife"/>). A blocked hit costs nothing. Beyond runs on life, as on retail.</summary>
+    public void OnHitReceived(Player player, SpawnedMonster m, MonsterAttack attack, bool blocked)
     {
-        if (!SanctumTables.IsSanctumFloorArea(player.Layout.Hash)) return;
+        if (blocked || !SanctumTables.IsSanctumFloorArea(player.Layout.Hash)) return;
         var run = LoadRun(player);
-        if (run is null || !run.Active) return;
-        // A lethal hit: the death screen follows in this frame, so the panel's "In Room N of …" data goes first.
-        if (player.PlayerLife == 0) Observe(SanctumWire.SendRunEndedSummary(player, run), "SendRunEndedSummary");
-        if (run.IsInBeyond) return;
-
+        if (run is null || !run.Active || run.IsInBeyond) return;
+        double at = AreaTime(player);
         int aureusBefore = run.Aureus;
-        bool failed = SanctumCombat.ApplyEnemyHitResolveDamage(player, run, HitSanctumDamage(player, attacker), at, Random.Shared);
-        if (!failed && attacker != 0) Observe(InflictOnHit(player, run, attacker, at), "InflictOnHit");
+        bool failed = SanctumCombat.ApplyEnemyHitResolveDamage(player, run, HitSanctumDamage(player, m, attack), at, Random.Shared);
+        if (!failed && m.ObjectId != 0) Observe(InflictOnHit(player, run, m.ObjectId, at), "InflictOnHit");
         SaveRun(player, run);
-
         Observe(SyncAfterHit(player, run, failed, run.Aureus != aureusBefore), "SyncAfterHit");
     }
+
+    /// <summary>Resolve, not life, in a Sanctum room (retail): nobody in one can be damaged, so no monster, ailment or
+    /// ground kills a character there (Hardcore included). It is the area alone, never module state: a failed run, a
+    /// guest, a reconnect or a module reload (which drops every table here) leaves it in place. Beyond (not a floor area)
+    /// and the Foyer/airlocks are ordinary.</summary>
+    public static bool ProtectedFromLife(Player player) => SanctumTables.IsSanctumFloorArea(player.Layout.Hash);
 
     const string GargoyleVariety = "Metadata/Monsters/LeagueSanctum/Fodder/GargoyleMedium";
     const string VolatileVariety = "Metadata/Monsters/LeagueSanctum/Hazards/SanctumVolatile";
@@ -1553,28 +1555,66 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         // Mode 10 marks the client's Sanctum run failed (handler 0x14175a360: +0x2eb = 1, +0x2e0 = 12) ...
         await SanctumWire.SendDefeat(player);
 
-        // ... which ends the run, not the character: no death (a Hardcore character keeps its league). The player cannot be
-        // damaged from here (base_cannot_be_damaged through PlayerStatSources), and leaves for the Foyer by the overlay's
-        // Exit (ExitAfterDefeat) or, failing that, after DefeatExitSeconds.
-        if (!player.Closed && !player.LeavingArea && _defeated.TryAdd(player, AreaTime(player)))
+        // ... which ends the run, not the character: the HUD's "Sanctum Run Failed" panel (the death screen's Sanctum form,
+        // taken while its Sanctum field is set) opens with no life change and no death played. Its buttons (C->S 0x54) are
+        // taken here (LeaveDefeated), not by the Gateway's resurrect, so nothing records a death and a Hardcore character
+        // keeps its league. The player cannot be damaged meanwhile (base_cannot_be_damaged, ProtectedFromLife).
+        if (!player.Closed && !player.LeavingArea && _defeated.TryAdd(player, new Defeat(AreaTime(player))))
         {
             await SanctumWire.SendRunEndedSummary(player, run);
             await RefreshPlayerStats(player);
+            // Resolve, not life: no life change, no dying (no life 0, no dead alive-state: those play the death). Only the
+            // is_dead row, which the HUD's death panel needs, to this client only (the server's stats stay as they are, so
+            // nothing records a death). The panel goes out on a later tick (ShowRunFailedPanel), once that row is out.
+            await SendWorldRecord(player, player.Id, InstanceEntities.StatsUpdate(player.Id, [(Stat.IsDead, 1)]),
+                "client is_dead 1 (Sanctum Run Failed; life untouched)");
         }
     }
 
-    /// <summary>Players whose Resolve ran out in this area, by the area time it did: untouchable until they leave.</summary>
-    readonly System.Collections.Concurrent.ConcurrentDictionary<Player, double> _defeated = new();
-    const double DefeatExitSeconds = 6;
+    /// <summary>A player whose Resolve ran out in this area: when it did and whether the Run Failed panel is up.</summary>
+    sealed class Defeat(double at)
+    {
+        public double At { get; } = at;
+        public bool PanelShown;
+    }
+
+    readonly System.Collections.Concurrent.ConcurrentDictionary<Player, Defeat> _defeated = new();
+
+
+    /// <summary>The panel's buttons: "Resurrect in Town" (bit 3) and "Resurrect at Checkpoint" (bit 2), never the
+    /// Hardcore "Exit" (bit 0): this is not a death.</summary>
+    const byte RunFailedPanelFlags = 0x0C;
 
     /// <summary>A player whose Resolve ran out here: they cannot be damaged (no Hardcore death from it).</summary>
     public bool IsDefeated(Player player) => _defeated.ContainsKey(player);
 
-    Task LeaveAfterDefeat(Player player, double defeatedAt)
+    Task ShowRunFailedPanel(Player player, Defeat defeat)
     {
-        if (player.Closed || player.LeavingArea || AreaTime(player) - defeatedAt < DefeatExitSeconds) return Task.CompletedTask;
-        if (!_defeated.TryRemove(player, out _)) return Task.CompletedTask;
-        return ReturnToFoyer(player, "Sanctum Resolve depleted");
+        // The tick after the defeat: its is_dead row went out at that frame's end, so the panel comes after it.
+        if (defeat.PanelShown || player.Closed || player.LeavingArea || AreaTime(player) <= defeat.At) return Task.CompletedTask;
+        defeat.PanelShown = true;
+        return ShowPanel(player);
+    }
+
+    static async Task ShowPanel(Player player)
+    {
+        await Send(player, InstanceProtocol.DeathScreen(RunFailedPanelFlags, (ushort)Math.Clamp(player.PlayerDeaths, 0, ushort.MaxValue)),
+            "0x0055 Sanctum Run Failed panel (Resolve depleted)");
+    }
+
+    /// <summary>A Run Failed panel button (C->S 0x54): the panel goes, the client's life comes back, and the player leaves
+    /// for their last town ("in town") or the Foyer ("at checkpoint"). False when the player is not defeated here.</summary>
+    public async Task<bool> LeaveDefeated(Player player, bool inTown)
+    {
+        if (!_defeated.TryRemove(player, out _)) return false;
+        await Send(player, InstanceProtocol.DeathScreen(0x02), "0x0055 hide the Sanctum Run Failed panel");
+        await SendWorldRecord(player, player.Id, InstanceEntities.StatsUpdate(player.Id, [(Stat.IsDead, 0)]), "client is_dead 0 (Sanctum)");
+        ushort town = player.Character.LastTown;
+        if (inTown && town != 0 && town != player.Layout.Hash)
+            await ChangeArea(player, new PendingTransfer(town, 0, false, AtSpawn: true), "Sanctum Run Failed: to town");
+        else
+            await ReturnToFoyer(player, "Sanctum Run Failed: to the Foyer");
+        return true;
     }
 
     /// <summary>A stat source changed (defeat): the frame-built stats take it now, as AtlasBossFight does.</summary>

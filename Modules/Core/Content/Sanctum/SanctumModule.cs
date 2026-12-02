@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
 
 namespace GameServer.Modules.Sanctum;
@@ -79,7 +80,11 @@ public sealed class SanctumModule : IModule
             await _hub.OnTick(player);
             await _encounter.OnTick(player, seconds);
         }));
-        GameEvents.PlayerHit.Add(id, _encounter.OnPlayerHit);
+        GameEvents.HitReceived.Add(id, _encounter.OnHitReceived);
+        // The Sanctum Run Failed panel's buttons (C->S 0x54): ours while the player is defeated, the Gateway's otherwise.
+        GameEvents.Packet(InstanceProtocol.ResurrectId).Add(id, (player, bytes) =>
+            _encounter.IsDefeated(player) ? _encounter.LeaveDefeated(player, InstanceProtocol.ReadResurrectInTown(bytes))
+                : Task.FromResult(false));
         GameEvents.PlayerDeath.Add(id, _encounter.OnPlayerDeath);
         GameEvents.PlayerLeaving.Add(id, _encounter.OnPlayerLeaving);
         GameEvents.CharacterAtRest.Add(id, _encounter.OnCharacterAtRest);
@@ -97,8 +102,8 @@ public sealed class SanctumModule : IModule
         {
             // Hot path (every stat build): the run is read only inside the Sanctum.
             if (!SanctumTables.IsSanctumCombatArea(player.Layout.Hash)) return sources;
-            // Resolve ran out: the run is over, not the character (it leaves for the Foyer untouched).
-            if (_encounter.IsDefeated(player)) sources[Stat.BaseCannotBeDamaged] = 1;
+            // In a Sanctum room hits cost Resolve, not life (and a defeated player leaves untouched): no death there.
+            if (SanctumEncounter.ProtectedFromLife(player)) sources[Stat.BaseCannotBeDamaged] = 1;
             var run = _encounter.LoadRun(player);
             foreach (var (key, val) in SanctumCombat.PlayerStatContributions(player, run))
                 sources[key] = sources.GetValueOrDefault(key) + val;
