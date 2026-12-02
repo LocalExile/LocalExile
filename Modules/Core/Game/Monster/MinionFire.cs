@@ -80,7 +80,8 @@ public static partial class Game
             {
                 int basis = GolemStat(minion.Own, Stat.SupportMinionInstabilityMinionBaseFireAreaDamagePerMinute);
                 if (basis <= 0) continue;
-                double dps = MinionFireDamage(minion, basis / 60d, damageOverTime: true);
+                double dps = MinionFireDamage(minion, basis / 60d, damageOverTime: true)
+                    * DoedreSewers.MinionDamageFactor(player);
                 if (dps <= 0) continue;
                 var at = minion.Monster.Walk.Position(now);
                 double radius = MinionFireRadius(minion, 15 + GolemStat(minion.Own, Stat.InfernalLegionMinionsHaveBurningEffectRadiusPlus));
