@@ -565,6 +565,7 @@ public static partial class Game
                 ExcommunicateOnMeleeHit(player, m, skillStats, now);
                 if (isStrikeTarget)
                 {
+                    BeheadOnStrikeLocked(player, m, skillStats, hit.Life == 0, weapon.ItemClass is not null && weapon.Melee);
                     if (criticalRoll.CorruptingCryExerts is not null)
                         ApplyCorruptingCryExertionLocked(player, criticalRoll, id, m, now);
                     if (warcryTriggers is not null) ExertedMeleeHitLocked(player, warcryTriggers, m.Walk.Position(now), now);
