@@ -106,7 +106,9 @@ public static partial class Game
             PetrifiedBloodRecoveryCapped = player.PetrifiedBlood.Active && player.PlayerLife > 0
                 && (long)player.PlayerLife + recoveryMargin
                     >= (uint)((long)player.PlayerMaxLife * LowLifeThresholdPct(stats) / 100),
-            LifeRegenerationToEnergyShield = lifeRegenerationToEnergyShield, Moving = moving,
+            LifeRegenerationToEnergyShield = lifeRegenerationToEnergyShield
+                + CoruscatingShieldRate(player, AreaTime(player), stats.GetValueOrDefault),
+            Moving = moving,
             IsPhasing = player.IsPhasing, MapLightRadiusPct = MapModsOf(player)?.Get(Stat.MapPlayerLightRadiusPlusPct) ?? 0,
             BlindLess = PlayerBlindPenalty(player, stats),
             MeleeCriticalMore = SecondSightCriticalMore(player, stats, melee: true),

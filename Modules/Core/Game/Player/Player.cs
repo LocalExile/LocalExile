@@ -316,6 +316,7 @@ public static partial class Game
         RecordHardcoreDeath(player);
         player.InvalidateIncomingHits();
         ClearIncomingHitTriggers(player);
+        CoruscatingRegenerations.Remove(player);
         player.DeathNotificationEpoch = deathEpoch = player.IncomingHitEpoch;
         RecoverAlliesOnPlayerDeath(player);
         player.PlayerDeaths++;
@@ -546,7 +547,8 @@ public static partial class Game
                 PanelStats.WhileMoving(Get, player.Walk.Moving(now)),
                 player.Pools.Life, player.Pools.EnergyShield, LifeRegenerationKeystoneFactor(Get)).EnergyShield;
             int rate = zeroed ? 0 : (int)Math.Round(
-                EnergyShield.PredictionPerMinute(player.Pools.EnergyShield, Get, active) + lifeToEs);
+                EnergyShield.PredictionPerMinute(player.Pools.EnergyShield, Get, active) + lifeToEs
+                + CoruscatingShieldRate(player, now, Get));
             SetStats(player, player.Id, [(Stat.EnergyShieldRecoveryPerMinute, rate)]);
             return null;
         }, "0x01b3 player energy shield recovery rate", sync: "energy-shield");
@@ -1624,9 +1626,10 @@ public static partial class Game
                     bool noRegeneration = RecoveryStat(Stat.MapPlayersNoRegenerationIncludingEs) != 0;
                     life *= mapRecovery;
                     var itemAuras = NearbyItemRegeneration(player, player.Walk.Position(now), now, playerReceiver: true);
-                    double itemLifeRegen = itemAuras.LifePerMinutePct == 0 ? 0
-                        : player.PlayerMaxLife * (double)itemAuras.LifePerMinutePct / 6000
-                            * PanelStats.LifeRegenerationMultiplier(RecoveryStat) * lifeRegenFactor * seconds;
+                    double ItemLifeRate(int percent) => percent == 0 ? 0
+                        : player.PlayerMaxLife * (double)percent / 6000
+                            * PanelStats.LifeRegenerationMultiplier(RecoveryStat) * lifeRegenFactor;
+                    double itemLifeRegen = ItemLifeRate(itemAuras.LifePerMinutePct) * seconds;
                     double manaPerSecond = manaRate;
                     if (itemAuras.ManaRatePct != 0)
                     {
@@ -1678,7 +1681,7 @@ public static partial class Game
                     uint esCeiling = EnergyShieldCapForKeystones(player,
                         EnergyShieldRecoveryCeiling(player, recoveryCeilingPct), recoveryStats);
                     uint esBeforeAdvance = player.EnergyShield.Current;
-                    player.EnergyShield.Advance(recoveryFrom, now, RecoveryStat, true);
+                    AdvanceCoruscatingShield(player, recoveryFrom, now, RecoveryStat);
                     uint esAdvanceCap = Math.Max(esBeforeAdvance, esCeiling);
                     if (player.EnergyShield.Current > esAdvanceCap)
                         player.EnergyShield.Spend(player.EnergyShield.Current - esAdvanceCap);
@@ -1725,11 +1728,20 @@ public static partial class Game
                     // Flask recovery alone may pass Low Life under Petrified Blood. Every other source, leech included,
                     // stops at the boundary; leech instances stay alive, but their recovery above Low Life is ignored.
                     double masteryRecovery = 0;
-                    if (masteryRecoveryStart is double pulseStart && !vaalPact)
+                    if (masteryRecoveryStart is double pulseStart && !vaalPact && !zealotsOath
+                        && !PanelStats.LifeRegenerationBlocked(RecoveryStat))
                     {
-                        double pulses = Math.Floor(Math.Max(0, now - pulseStart) / 4)
-                            - Math.Floor(Math.Max(0, recoveryFrom - pulseStart) / 4);
-                        masteryRecovery = pulses * Math.Floor(Math.Max(0, lifeRate) * 60 / masteryRecoveryDivisor);
+                        double nextPulse = pulseStart + 4 * (Math.Floor(Math.Max(0, recoveryFrom - pulseStart) / 4) + 1);
+                        for (double pulseAt = nextPulse; pulseAt <= now; pulseAt += 4)
+                        {
+                            double rate = lifeRate
+                                + ItemLifeRate(NearbyItemRegeneration(player, player.Walk.Position(pulseAt), pulseAt,
+                                    playerReceiver: true).LifePerMinutePct);
+                            if (periodicRegenStart is double periodicStart && pulseAt - periodicStart >= 4
+                                && (pulseAt - periodicStart) % 4 < 1)
+                                rate += periodicLifePerSecond;
+                            masteryRecovery += Math.Floor(Math.Max(0, rate) * 60 / masteryRecoveryDivisor);
+                        }
                     }
                     bool continuousLife = !zealotsOath && !suppressLifeRegeneration;
                     double nonFlaskLife = (continuousLife ? lifeRate * seconds + periodicLife + itemLifeRegen + siphon.Life
