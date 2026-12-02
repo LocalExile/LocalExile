@@ -1434,10 +1434,10 @@ public static partial class Game
     /// must not discard the cached sum. The pools layer tracks the count separately
     /// (ConditionalItemPoolState.AppliedPoisonStacks): the pools are built from the post-cache layers that do
     /// read it, so a poison change still rebuilds the pools even though the sum itself is reused.
-    static readonly HashSet<uint> NgamahuNonFireDamageStats =
-        [Stat.PhysicalDamagePlusPct, Stat.ColdDamagePlusPct, Stat.LightningDamagePlusPct, Stat.ChaosDamagePlusPct];
+    static readonly HashSet<uint> NgamahuNonFireDamageStats = [.. RadiusJewelCatalogue.DamageIncreasesMovedToFire];
 
-    /// <summary>Chieftain Ngamahu, Flame's Advance: non-fire additive damage modifiers on a passive in a non-unique jewel's
+    /// <summary>Chieftain Ngamahu, Flame's Advance: non-fire additive damage modifiers (the radius jewels' own "apply to
+    /// Fire Damage instead" set, elemental included) on a passive in a non-unique jewel's
     /// Large radius apply to Fire Damage instead, and the passive grants additional Strength; <paramref name="stats"/> is
     /// returned unchanged when neither applies.</summary>
     static IReadOnlyList<(uint Key, int Value)> NgamahuTransformed(

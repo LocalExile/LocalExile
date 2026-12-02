@@ -21,6 +21,12 @@ public static class RadiusJewelCatalogue
     // Item mods kept pre-3.16 radii; PSG coordinates and effect circles were enlarged by 20%.
     public static int EffectRadius(int nativeRadius) => checked(nativeRadius * 6 / 5);
     public static readonly int LargeRadius = EffectRadius(1500);
+    /// <summary>The additive damage increases that "apply to Fire Damage instead" moves to FireDamagePlusPct.</summary>
+    public static readonly uint[] DamageIncreasesMovedToFire =
+    [
+        Stat.PhysicalDamagePlusPct, Stat.ColdDamagePlusPct, Stat.LightningDamagePlusPct, Stat.ChaosDamagePlusPct,
+        Stat.ElementalDamagePlusPct,
+    ];
     public sealed record Variant(string Name, string ModId, int? Value = null);
     public sealed record Entry(string Name, string Base, string[] GlobalMods, string ConversionMod,
         int Limit = 0, byte Level = 1, bool Corrupted = false, int Radius = 0, Variant[]? Variants = null,
@@ -343,11 +349,8 @@ public static class RadiusJewelCatalogue
                         coldToPhysical = true;
                         break;
                     case Stat.LocalUniqueJewelDamageIncreasesAppliesToFireDamage:
-                        AddMove(moves, Stat.PhysicalDamagePlusPct, Stat.FireDamagePlusPct);
-                        AddMove(moves, Stat.ColdDamagePlusPct, Stat.FireDamagePlusPct);
-                        AddMove(moves, Stat.LightningDamagePlusPct, Stat.FireDamagePlusPct);
-                        AddMove(moves, Stat.ChaosDamagePlusPct, Stat.FireDamagePlusPct);
-                        AddMove(moves, Stat.ElementalDamagePlusPct, Stat.FireDamagePlusPct);
+                        foreach (uint damage in DamageIncreasesMovedToFire)
+                            AddMove(moves, damage, Stat.FireDamagePlusPct);
                         break;
                     case Stat.LocalUniqueJewelLifeIncreasesAppliesToEnergyShield:
                         AddMove(moves, Stat.MaximumLifePlusPct, Stat.MaximumEnergyShieldPlusPct);
