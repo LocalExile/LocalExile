@@ -19,6 +19,34 @@ public static class BestiaryCaptures
 
     public static IReadOnlyList<Beast> Load(ISavedData account) => Read(account.Get(StorageKey)).Beasts;
 
+    /// <summary>The beast's id in the client's list (u16, 0xffff meaning none there): stable for as long as the beast is kept.</summary>
+    public static ushort WireId(ulong id) => (ushort)(1 + (id - 1) % 0xfffe);
+
+    /// <summary>Puts a beast back (from an Imprinted Bestiary Orb) under a new id; the oldest goes when the store is full.</summary>
+    public static IReadOnlyList<Beast> Restore(ISavedData account, Beast beast)
+    {
+        Beast? added = null;
+        account.Change(StorageKey, text =>
+        {
+            var store = Read(text);
+            ulong next = store.NextId;
+            added = beast with { Id = next++, Capture = $"{beast.Capture}/restored/{next}" };
+            store.Beasts.Add(added);
+            if (store.Beasts.Count > Capacity) store.Beasts.RemoveRange(0, store.Beasts.Count - Capacity);
+            return JsonSerializer.Serialize(new Store(next, store.Beasts));
+        });
+        return added is null ? [] : [added];
+    }
+
+    /// <summary>Removes these beasts together: false, removing none, when any of them is no longer stored.</summary>
+    public static bool Consume(ISavedData account, IReadOnlyCollection<ulong> ids) => account.Change(StorageKey, text =>
+    {
+        var store = Read(text);
+        if (!ids.All(id => store.Beasts.Any(b => b.Id == id))) return null;
+        store.Beasts.RemoveAll(b => ids.Contains(b.Id));
+        return JsonSerializer.Serialize(store);
+    });
+
     public static IReadOnlyList<Beast> Credit(ISavedData account, string capture, BestiaryTables.CaptureDefinition definition,
         SpawnedMonster monster, bool red, int copies)
     {

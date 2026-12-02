@@ -94,6 +94,20 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// <summary>Transformed component's original item; null when an imported snapshot omits it.</summary>
     public Item? OriginalItem { get; init; }
 
+    /// <summary>The Imprint component's stored item (a Bestiary Imprint): reader 0x1424aefb0 takes a u8 flag byte (bit 0: an
+    /// ordinary item payload follows, read by 0x1421f2d00 as the Transformed original is; bits 1-3 other optional fields,
+    /// never sent). Null sends no item. Not saved by the Gateway: the module that makes imprints keeps its own copy.</summary>
+    public Item? ImprintedItem { get; init; }
+
+    /// <summary>The CapturedMonster component of an Imprinted Bestiary Orb (reader 0x142506ca0): u16 MonsterVarieties HASH16
+    /// (little-endian), the itemised beast's variety. Kept in <see cref="ContentData"/> under <see cref="CapturedMonsterKey"/>
+    /// (decimal), which the saves keep.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ushort CapturedVariety => ContentData?.GetValueOrDefault(CapturedMonsterKey) is { } text && ushort.TryParse(text, out ushort v) ? v : (ushort)0;
+
+    /// <summary>The <see cref="ContentData"/> key of <see cref="CapturedVariety"/>.</summary>
+    public const string CapturedMonsterKey = "CapturedMonster";
+
     /// <summary>Link groups: the number of sockets in each, in socket order (null: every socket alone).</summary>
     public IReadOnlyList<byte>? Links { get; init => field = Owned.List(value); }
     public int GemExperience { get; init; }
@@ -233,7 +247,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     public static readonly HashSet<string> NoData = ["LocalStats", "AttributeRequirements", "Weapon", "Usable", "Flask", "Quest", "Shield", "RenderItem"];
 
     /// <summary>Components <see cref="Payload"/> can write.</summary>
-    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "UltimatumTrial", "ExpeditionSaga", "MercenaryContract", "BrequelFruit", "SanctumKey"];
+    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "Imprint", "CapturedMonster", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "UltimatumTrial", "ExpeditionSaga", "MercenaryContract", "BrequelFruit", "SanctumKey"];
 
     /// <summary>The character level the item requires, sent in the Mods component (+0x2bc). The client keeps the byte
     /// it receives (it only recomputes it, 0x1421e6d40, when an item's mods change on its side) and shows it in the
@@ -338,6 +352,11 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 case "Transformed":
                     if (OriginalItem is { } original) w.Bytes(original.Payload());
                     else w.U32(0);
+                    break;
+                case "CapturedMonster": w.U16(CapturedVariety); break;
+                case "Imprint":
+                    if (ImprintedItem is { } imprinted) w.U8(1).Bytes(imprinted.Payload());
+                    else w.U8(0);
                     break;
                 case "Charges": w.CompactI(Charges); break;           // 0x1424a3f80: signed compact (0x141e4c7e0)
                 // Tincture slot 5 (0x1424a38f0) consumes one boolean at +0x20 (1 active in belt, 0 inactive/stored).

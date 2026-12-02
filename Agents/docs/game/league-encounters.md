@@ -161,8 +161,12 @@ existing master encounter; they do not independently guarantee one. The base sca
 
 The account/league capture store retains the capturable row, variety, level, rarity, modifiers and separate copy IDs.
 Its source identity prevents repeated kills or reload from crediting the same capture twice. The mission snapshot
-keeps each red beast's separate wave and random progression. Native book, itemisation and Blood Altar protocols are
-not implemented by this store. The base mission's level/count mapping, equal red selection weights and map fallback
+keeps each red beast's separate wave and random progression. The Menagerie sends it to the client (S→C 0x21b, ids
+from `BestiaryCaptures.WireId`, no beast mods) with every recipe of the game mode unlocked (0x220); the Blood Altar
+(0x7b kind 0x17, craft C→S 0x21d) takes the four beasts the panel shows: the named ones, then the others' matches,
+then the lowest-level non-red fillers [ESTIMATE: filler order].
+Itemising is the book's Ctrl + click (C→S 0x221) with a Bestiary Orb; the client offers it only with QuestFlags
+`ThisIsMyHideout`. The base mission's level/count mapping, equal red selection weights and map fallback
 pool remain estimates. The full store retains 1,000 entries and replaces the oldest; the replacement order and the
 50% nearby-party capture roll are local approximations. The official
 [3.20 party change](https://www.pathofexile.com/forum/view-thread/3323944#bestiaryparty-play) establishes per-player
