@@ -28,6 +28,21 @@ public static partial class Game
         bool turn = false)
     {
         var player = session.Player;
+        if (a.Effect == 4548)
+        {
+            const int bloodEffect = 5717;
+            var stats = NativeMonsterSkillStats(SkillsFor(player), bloodEffect, m.Level);
+            int Get(uint key) => NativeMonsterStat(stats, key);
+            int variation = Get(Stat.GroundBloodArtVariation);
+            if (GroundKindOf("Blood", variation) is { ArtCells: > 0 } blood
+                && Get(Stat.BaseSkillEffectDuration) is > 0 and var duration
+                && Get(Stat.BasePhysicalDamageToDealPerMinute) is > 0 and var damage)
+            {
+                double radius = SkillArea.Radius((int)Math.Round(blood.ArtCells), Get, spell: true);
+                a = a with { Ground = new("Blood", variation,
+                    new Dictionary<uint, int> { [Stat.BasePhysicalDamageTakenPerMinute] = damage }, radius, duration / 1000d) };
+            }
+        }
         double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
         // A shot released from an object of the monster's (its trap) leaves that object, not the monster's hand.
         var from = ProjectileSession.Vector(releasedFrom ?? m.Walk.Position(now));
