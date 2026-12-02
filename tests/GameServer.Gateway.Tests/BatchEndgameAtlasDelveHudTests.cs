@@ -187,7 +187,7 @@ public sealed class BatchEndgameAtlasDelveHudTests
         var removedOriginal = items.Remove(PlayerInventories.CraftingBench, gem.Id)!;
         var decoy = items.Put(PlayerInventories.CraftingBench, new InventoryItem(items.NewItemId(), 0, 0, ItemCatalog.Create(fireballType)));
         outbox.Clear();
-        await QuestobjectsRules.PickDivineFontResult(labPlayer, 0);
+        await QuestobjectsRules.PickDivineFontResult(labPlayer, 1); // the client's 1-based pick of the first gem
         Assert.DoesNotContain(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceItems.InventoryChangeId);
         byte[] refusedClear = Assert.Single(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceLabyrinth.CraftResultOptionsListId);
         Assert.Equal(0UL, BinaryPrimitives.ReadUInt64LittleEndian(refusedClear.AsSpan(2, 8)));
@@ -211,7 +211,7 @@ public sealed class BatchEndgameAtlasDelveHudTests
         Assert.Equal(resultList, restoredList);
 
         outbox.Clear();
-        await QuestobjectsRules.PickDivineFontResult(labPlayer, 0);
+        await QuestobjectsRules.PickDivineFontResult(labPlayer, 1); // the client's 1-based pick of the first gem
         Assert.Contains(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceItems.InventoryChangeId);
         byte[] afterPick = Assert.Single(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceLabyrinth.CraftOptionsId);
         Assert.Equal((byte)1, afterPick[^1]);
