@@ -49,7 +49,11 @@ public static partial class Game
         ClearWarcryTaunted(target);
         target.TauntedUntil = now + seconds / target.RecipientDebuffRate;
         target.TauntingPlayerId = player.Id;
-        target.TakenFromPlayer = target.TakenFromPlayer with { All = player.EnemyDebuffs.TauntedDamageTakenPct };
+        target.TakenFromPlayer = target.TakenFromPlayer with
+        {
+            All = ActorScale.Saturate((long)player.EnemyDebuffs.TauntedDamageTakenPct
+                + ConsecratedEnemyDamageTaken(player, target.ObjectId))
+        };
         target.PresentationChanged?.Invoke();
         int chance = StatSourceValues(player).GetValueOrDefault(Stat.ChanceToGainEnduranceChargeWhenYouTauntEnemyPct);
         if (RandomRolls.Chance(chance, 100, AreaRng(player)))
