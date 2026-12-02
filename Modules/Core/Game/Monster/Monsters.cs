@@ -2993,6 +2993,67 @@ public static partial class Game
     /// <summary>Animation.dat <c>SpellAreaOfEffect</c>, which a summoner's actor plays as it summons (the Immolator's
     /// <c>.act</c>: <c>spawn</c>, its doors opening and shutting).</summary>
     public const byte SummonAnimation = 22;
+    const byte DwellerSummonAnimation = 62; // Animation.dat Taunt, assigned by EASDwellerSummon.
+
+    internal const int DwellerGroundSlamEffect = 12112;
+
+    static async Task DwellerGroundSlam(Player player, uint id, SpawnedMonster monster, MonsterAttack attack, int action,
+        ushort sequence, (int X, int Y) origin, (int X, int Y) aim)
+    {
+        var stats = NativeMonsterSkillStats(SkillsFor(player), DwellerGroundSlamEffect, monster.Level);
+        int Get(uint key) => NativeMonsterStat(stats, key);
+        int radius = (int)Math.Round(attack.AreaRadius * monster.Effects.AreaScaleFactor);
+        double length = GroundSlamWave.Length(radius, Get(Stat.ActiveSkillBaseRadiusPlus));
+        if (length <= 0) return;
+        double halfAngle = GroundSlamWave.HalfAngle(Get);
+        var dir = GroundSlamWave.Direction(origin, aim);
+        int closeBonus = Get(Stat.GroundslamDamageToCloseTargetsPlusPctFinal);
+        double releasedAt = AreaTime(player), reached = -1;
+        bool hitPlayer = false;
+        HashSet<uint> hitAllies = [];
+        while (reached < length && MonsterActionCurrent(player, id, monster, action))
+        {
+            MonsterHitOutcome? outcome = null;
+            await SendMonsterAction(player, id, monster, action, () =>
+            {
+                double now = AreaTime(player);
+                double front = Math.Clamp((now - releasedAt) * GroundSlamWave.CellsPerSecond, 0, length);
+                bool Contact((int X, int Y) at, out MonsterAttack hit)
+                {
+                    double distance = Dist(origin, at);
+                    hit = attack;
+                    if (distance <= reached || !GroundSlamWave.Covers(dir, origin, at, halfAngle, front)) return false;
+                    hit = attack with { Damage = attack.Damage.Scale(GroundSlamWave.CloseHitMultiplier(distance, length, closeBonus)) };
+                    return true;
+                }
+                if (!InGracePeriod(player))
+                {
+                    foreach (var golem in player.Golems.All.Values.Concat(player.Reservations.Fighters.Values).ToArray())
+                        if (!golem.Monster.Dead && !hitAllies.Contains(golem.Id) && Contact(golem.Monster.Walk.Position(now), out var hit))
+                        {
+                            hitAllies.Add(golem.Id);
+                            GolemTakeHitLocked(player, golem, id, monster, hit, now, area: true);
+                        }
+                    if (player.Companion is { } comp && CompanionAliveInArea(player, comp) && !hitAllies.Contains(comp.EntityId)
+                        && Contact(comp.Monster.Walk.Position(now), out var allyHit))
+                    {
+                        hitAllies.Add(comp.EntityId);
+                        CompanionTakeEnemyHitLocked(player, comp, id, monster, allyHit, now, area: true);
+                    }
+                    var here = player.Walk.Position(now);
+                    if (!hitPlayer && Contact(here, out var playerHit))
+                    {
+                        hitPlayer = true;
+                        outcome = CommitMonsterHitLocked(player, id, monster, playerHit, now, here, origin, checkRange: false, sequence: sequence);
+                    }
+                }
+                reached = front;
+                return outcome?.HitPacket;
+            });
+            if (outcome is not null) await PresentMonsterHit(player, id, outcome);
+            if (reached < length) await AreaWait(PlayerUpdateRole.MonsterAction, FrameMs);
+        }
+    }
 
     /// <summary>How many of its monsters a summoner keeps alive at once when its skill names no limit (our number: the
     /// SummonSpecificMonsters data has no cap; the original's Immolators keep bringing skeletons while the player is near).</summary>

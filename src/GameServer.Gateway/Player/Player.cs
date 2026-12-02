@@ -320,9 +320,12 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// with a combo parent.</summary>
     public IReadOnlyList<MonsterComboControl>? ComboControls { get; init; }
 
+    /// <summary>A melee skill whose action begins where the monster stands, such as a forward slam.</summary>
+    public bool StationaryAttack { get; init; }
+
     /// <summary>Plays where the actor stands. A plain melee attack instead walks the monster up (07 §5).</summary>
     public bool Stationary { get; init; }
-    public bool InPlace => Stationary || Ranged || Spell || Scripted || Use is not null || ComboSteps is { Count: > 0 };
+    public bool InPlace => Stationary || StationaryAttack || Ranged || Spell || Scripted || Use is not null || ComboSteps is { Count: > 0 };
 
     /// <summary>The skill's stats. A melee attack keeps the client's pathing step: the action walks the monster up to its
     /// target and waits there until S→C 0x1ac starts the swing (07 §5). Anything else plays where it stands.</summary>
