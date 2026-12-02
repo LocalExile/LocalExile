@@ -3122,7 +3122,12 @@ public static partial class Game
             await Task.WhenAll(peers.Select(ApplyPeerHit));
 
         if (outcome is not null) await PresentMonsterHit(player, id, outcome);
-        if (hit || peers.Length != 0) await LeaveSkillGround(player, id, a, aim);
+        if (a.Aftershock is { } aftershock)
+            await PlaceMonsterMarker(player, id, m,
+                a with { Damage = a.Damage.Scale(a.AftershockDamageFactor), AreaRadius = radius, Aftershock = null },
+                aftershock, aim);
+        if (hit || peers.Length != 0 || a.Ground is not null && a.Effect == BossMoves.ForemanGroundSlamEffect)
+            await LeaveSkillGround(player, id, a, aim);
 
         Task ApplyPeerHit(Player peer)
         {
