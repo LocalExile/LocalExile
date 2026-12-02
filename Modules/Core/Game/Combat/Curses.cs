@@ -147,7 +147,8 @@ public static partial class Game
             * Math.Max(0, 1 + recipientEffects[Stat.MapMonstersCurseEffectOnSelfPlusPctFinal] / 100.0)
             * effectMultiplier * (hexMaster ? .8 : 1);
         if (recipientEffects[Stat.UnaffectedByCurses] != 0) more = 0;
-        var baseStats = curseStats.Where(p => CurseRecipientStats.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value);
+        Dictionary<uint, int> RecipientStats(int extra) => curseStats.Where(p => CurseRecipientStats.Contains(p.Key))
+            .ToDictionary(p => p.Key, p => (int)Math.Truncate(p.Value * Math.Max(0, 1 + ((long)increased + extra) / 100d) * more));
         double seconds = definition.Mark ? double.PositiveInfinity : SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
             n => GolemStat(playerStats, n) + (n == SkillDurationModifiers.IncreasedDuration ? Get(Stat.CurseDurationPlusPct) + Get(Stat.CurseSkillEffectDurationPlusPct) : 0),
             n => Own(n) + (n == SkillDurationModifiers.IncreasedDuration ? Own(Stat.BaseCurseDurationPlusPct) : 0));
@@ -175,9 +176,12 @@ public static partial class Game
             if (monster.HasCurses && monster.Curses.All.GetValueOrDefault((caster, effect)) is { } current
                 && (current.Aura || current.Until >= until)) return false;
         }
+        IReadOnlyDictionary<uint, int> stats = RecipientStats(amplified ? amplify : 0);
+        var baseStats = stats.Keys.ToDictionary(key => key, key => curseStats[key]);
         var magnitude = new MonsterCurses.Magnitude(baseStats, increased, more, amplify);
-        monster.Curses.SetReceivedCurseEffect(DyingBreathCurseEffect(monster));
-        var stats = magnitude.Scale(monster.Curses.ReceivedCurseEffect, amplified);
+        int received = DyingBreathCurseEffect(monster);
+        monster.Curses.SetReceivedCurseEffect(received);
+        if (received != 0) stats = magnitude.Scale(received, amplified);
         bool preventsRegeneration = definition.Mark && Get(Stat.MarkedEnemiesCannotRegenerateLife) != 0;
         if (aura && monster.Curses.All.GetValueOrDefault((caster, effect)) is { Aura: true } existing
             && existing.Skill == skill && existing.ExpandedCapacity == expandedCapacity && existing.CursedDamageTaken == damageTaken
