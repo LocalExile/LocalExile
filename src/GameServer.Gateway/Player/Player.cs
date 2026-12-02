@@ -883,6 +883,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // A Devour-supported killing blow recovered its life/mana: the kill consumes the corpse and removes its object.
     // Set by the hit, read by the kill.
     public bool DevourCorpse;
+    public int DevourSoulChancePerPower;
     // Soul credit alone is idempotent; this does not alter existing XP, loot, quest or charge policy.
     public bool SoulKillProcessed;
     public double NextLifeThresholdSoulAt = double.NegativeInfinity;

@@ -858,7 +858,11 @@ public static partial class Game
             player.PlayerMana = (uint)Math.Min(UnreservedMana(player), (long)player.PlayerMana + mana);
         // A shattered or already consumed corpse has nothing left to consume; its life/mana still recovered above, as
         // before, but the kill sends no removal for an object that is already gone.
-        if ((life > 0 || mana > 0) && !corpse.Ailments.Shattered && IsCorpse(corpse)) corpse.DevourCorpse = true;
+        if ((life > 0 || mana > 0) && !corpse.Ailments.Shattered && IsCorpse(corpse))
+        {
+            corpse.DevourCorpse = true;
+            corpse.DevourSoulChancePerPower = Get(Stat.KillingBlowConsumesCorpseChanceToGainSoulPerPowerPermillage);
+        }
     }
 
     // FireBeam's duration slot (0x1419ea070) uses base cast time / cast speed, including fractional milliseconds.

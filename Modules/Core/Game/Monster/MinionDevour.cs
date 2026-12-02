@@ -39,8 +39,8 @@ public static partial class Game
         RecoverMinionLifeLocked(player, fighter, life);
 
         int chance = GolemStat(skill, Stat.KillingBlowConsumesCorpseChanceToGainSoulPerPowerPermillage);
-        if (chance <= 0 || !RandomRolls.Chance(ActorScale.Saturate((long)chance * WarcryPower(corpse.Rarity)), 1000, AreaRng(player))) return;
-        (fighter.DevouredSouls ??= new()).Soul(now);
+        if (!RollDevouredSoul(player, corpse, chance)) return;
+        (fighter.DevouredSouls ??= new(nonPlayer: true)).Soul(now);
         PresentMinionDevouredSoulsLocked(player, fighter, now);
     }
 

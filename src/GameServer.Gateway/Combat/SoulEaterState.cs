@@ -25,6 +25,23 @@ public sealed class SoulEaterState(bool nonPlayer)
     /// <summary>Soul Ascension's "Eat a Soul when you Hit a Rare or Unique Enemy": hits feed a soul.</summary>
     public bool HitFed { get; set; }
 
+    public double NearbyUntil { get; private set; }
+    public bool DevourFed { get; private set; }
+
+    public void GrantNearbyUntil(double until)
+    {
+        if (until <= NearbyUntil) return;
+        NearbyUntil = until;
+        Changed?.Invoke();
+    }
+
+    public void DevourSoul(double now)
+    {
+        Decay(now);
+        DevourFed = true;
+        Soul(now);
+    }
+
     /// <summary>The hit source's cooldown, from the item's stat (500 ms); 0 when the source is absent.</summary>
     public double HitCooldownSeconds { get; set; } = AscensionCooldownSeconds;
 
@@ -59,10 +76,12 @@ public sealed class SoulEaterState(bool nonPlayer)
     }
 
     /// <summary>Eats one soul, capped, and restarts the Recently window even at the cap.</summary>
-    public int Soul(double now)
+    public int Soul(double now) => GainSouls(now, 1);
+
+    public int GainSouls(double now, int count)
     {
         Decay(now);
-        if (stacks < Limit) stacks++;
+        stacks += Math.Clamp(count, 0, Limit - stacks);
         lastSoul = now;
         Changed?.Invoke();
         return stacks;
@@ -83,6 +102,7 @@ public sealed class SoulEaterState(bool nonPlayer)
     {
         bool had = stacks != 0;
         stacks = 0;
+        DevourFed = false;
         lastSoul = double.NegativeInfinity;
         Souls.Clear();
         if (had) Changed?.Invoke();
@@ -94,6 +114,7 @@ public sealed class SoulEaterState(bool nonPlayer)
         Enabled = false;
         FlaskFed = false;
         HitFed = false;
+        NearbyUntil = 0;
         LoseSouls();
     }
 

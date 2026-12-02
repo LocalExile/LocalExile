@@ -220,6 +220,9 @@ public static partial class Game
                 MarkPlayerStats(player, PlayerStatStep.Sources);
             }
         }
+        int soulEaterMs = CharacterPlayerStats(player).GetValueOrDefault(Stat.GainSoulEaterForXMsOnVaalSkillUse);
+        if (soulEaterMs > 0)
+            player.SoulEater.GrantNearbyUntil(AreaTime(player) + soulEaterMs / 1000.0);
         return paid;
     }
 
