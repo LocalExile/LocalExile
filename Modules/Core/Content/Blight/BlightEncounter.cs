@@ -60,7 +60,7 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     public readonly Dictionary<int, string> LaneRewards = [];
     public readonly HashSet<int> BossLanes = [];
     public readonly HashSet<int> BossOnlyLanes = [];
-    public int MonstersPerLane;
+    public int MonstersPerLane, FirstWaveMonstersPerLane;
     public readonly Dictionary<uint, (int Lane, MonsterRarity Rarity)> Monsters = [];
     public readonly Dictionary<uint, int> PathIndex = [];
     public readonly HashSet<uint> Resolved = [];
@@ -223,6 +223,9 @@ public sealed class BlightEncounter
 
     /// <summary>Base Blighted / Blight-ravaged encounter duration in seconds (300s = 5 minutes, reduced by Teal Oil).</summary>
     public const double BaseBlightedDurationSeconds = 300.0;
+
+    // Separate the additional Blightheart wave from the ordinary spawns.
+    const int AdditionalWaveDelayFrames = 60;
 
     /// <summary>The empty foundations go 44 frames after the defence ends.</summary>
     public const int FoundationsGoFrames = 44;
@@ -537,7 +540,8 @@ public sealed class BlightEncounter
             {
                 Phase = s.Phase, Durability = s.Durability, MaxDurability = s.MaxDurability, Resource = s.Resource, StartedAt = s.StartedAt,
                 EndedAt = s.EndedAt, EncounterDuration = s.EncounterDuration, PumpTransition = (byte)s.PumpTransition, PumpStep = s.PumpStep,
-                MonstersPerLane = s.MonstersPerLane, Shown = s.Shown, Blighted = s.Blighted,
+                MonstersPerLane = s.MonstersPerLane, FirstWaveMonstersPerLane = s.FirstWaveMonstersPerLane,
+                Shown = s.Shown, Blighted = s.Blighted,
                 UberBlighted = s.UberBlighted, PlanSeed = s.PlanSeed, CassiaId = s.CassiaId, CassiaCell = (s.CassiaX, s.CassiaY),
                 KilledCount = s.KilledCount, ExtraBossChests = s.ExtraBossChests,
             };
@@ -581,7 +585,8 @@ public sealed class BlightEncounter
                         CellX = d.Cell.X, CellY = d.Cell.Y, Rotation = d.Rotation, Level = d.Level, Blighted = d.Blighted,
                         UberBlighted = d.UberBlighted, Shown = d.Shown, Phase = d.Phase, Durability = d.Durability,
                         MaxDurability = d.MaxDurability, PumpTransition = d.PumpTransition, PumpStep = d.PumpStep,
-                        MonstersPerLane = d.MonstersPerLane, PlanSeed = d.PlanSeed, Resource = d.Resource, StartedAt = d.StartedAt,
+                        MonstersPerLane = d.MonstersPerLane, FirstWaveMonstersPerLane = d.FirstWaveMonstersPerLane,
+                        PlanSeed = d.PlanSeed, Resource = d.Resource, StartedAt = d.StartedAt,
                         EndedAt = d.EndedAt, EncounterDuration = d.EncounterDuration,
                         KilledCount = d.KilledCount, ExtraBossChests = d.ExtraBossChests, PumpStates = [.. d.PumpStates],
                         Spots = [.. d.Spots.Values.Select(s => new SavedSpot
@@ -988,6 +993,11 @@ public sealed class BlightEncounter
             int subWaves = Math.Max(0, stats.GetValueOrDefault(Stat.MapBlightHasXSubWaves));
             int baseCount = d.UberBlighted ? 75 : d.Blighted ? 60 : BaseMonstersPerLane;
             d.MonstersPerLane = Math.Max(1, baseCount * pack / 100 + subWaves * 10);
+            if (!d.Blighted && stats.GetValueOrDefault(Stat.MapGigaBlightEncounters) > 0)
+            {
+                d.FirstWaveMonstersPerLane = d.MonstersPerLane;
+                d.MonstersPerLane += d.FirstWaveMonstersPerLane;
+            }
             d.Resource = d.UberBlighted ? UberBlightedStartResource : d.Blighted ? BlightedStartResource : StartResource;
 
             var laneRng = new Random(d.PlanSeed ^ 0x517cc1b7);
@@ -1157,8 +1167,12 @@ public sealed class BlightEncounter
         await SendRemainingMonsters(player);
     }
 
-    int LaneTargetCount(Defence d, int lane) =>
-        d.BossOnlyLanes.Contains(lane) ? Math.Min(d.MonstersPerLane, BossOnlyLaneCount) : d.MonstersPerLane;
+    static int LaneWaveCount(Defence d, int lane, int monsters) =>
+        d.BossOnlyLanes.Contains(lane) ? Math.Min(monsters, BossOnlyLaneCount) : monsters;
+
+    static int LaneTargetCount(Defence d, int lane) =>
+        LaneWaveCount(d, lane, d.FirstWaveMonstersPerLane)
+        + LaneWaveCount(d, lane, d.MonstersPerLane - d.FirstWaveMonstersPerLane);
 
     async Task Spawn(Player player, Defence d, double now)
     {
@@ -1205,6 +1219,8 @@ public sealed class BlightEncounter
             lock (d)
             {
                 d.LaneSpawned[lane] = index;
+                if (index == LaneWaveCount(d, lane, d.FirstWaveMonstersPerLane))
+                    d.LaneNext[lane] = Math.Max(d.LaneNext[lane], now + Frames(AdditionalWaveDelayFrames));
                 d.Monsters[id] = (lane, rarity);
                 d.PathIndex[id] = plan.Lanes[lane].Path.Count - 1;
             }
