@@ -4,8 +4,4 @@ public readonly record struct WeaponProfile(bool Shield, bool DualWield, bool St
     bool Unarmed = false, bool OneHand = false, bool TwoHand = false, bool Melee = false,
     bool OneHandMelee = false, bool TwoHandMelee = false,
     bool Axe = false, bool Sword = false, bool Mace = false, bool Claw = false, bool Dagger = false, bool Wand = false,
-    int Critical = 0, int LocalAttackSpeedPct = 0, int LocalAccuracy = 0)
-{
-    /// <summary>Returns this profile with <see cref="DualWield"/> enabled when Hollow Palm Technique is active and unencumbered.</summary>
-    public WeaponProfile WithHollowPalm(bool unencumbered) => unencumbered ? this with { DualWield = true } : this;
-}
+    int Critical = 0, int LocalAttackSpeedPct = 0, int LocalAccuracy = 0);

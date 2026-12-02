@@ -189,6 +189,9 @@ public static partial class Game
 
     // ---- Hollow Palm Technique ----
 
+    public static WeaponProfile WithHollowPalm(this WeaponProfile profile, bool unencumbered) =>
+        unencumbered ? profile with { DualWield = true } : profile;
+
     /// <summary>True when <paramref name="player"/> has no active Weapon1, Offhand1, or Gloves equipped.</summary>
     public static bool IsUnencumberedSlots(Player player)
     {
