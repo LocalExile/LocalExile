@@ -87,11 +87,12 @@ public static class BossKits
     }
 
     /// <summary>A boss the ordinary AI plays as a kit: a monster the campaign places as a boss (IsCampaignBoss: any of
-    /// the ten acts' named monsters, big and small), one with a life bar, an Atlas Guardian/Conqueror, or an Essence
-    /// Karui spirit, with more than one effect the client can play.</summary>
+    /// the ten acts' named monsters, big and small), one with a life bar, an Atlas Guardian/Conqueror, an Essence
+    /// Karui spirit, or a Carrion Queen, with more than one effect the client can play.</summary>
     public static bool IsKitBoss(SkillCatalog catalog, MonsterCatalog.Variety? variety) =>
         variety is not null && (variety.BossHealthBar || IsCampaignBoss(variety) || IsAtlasGuardianOrConqueror(variety)
-            || variety.Id == Yugul.Image || SolarisLunaris.IsCelestial(variety) || variety.Id == EssenceKaruiSpirit)
+            || variety.Id == Yugul.Image || SolarisLunaris.IsCelestial(variety) || variety.Id == EssenceKaruiSpirit
+            || variety.GrantedEffects?.Contains(CarrionQueenSpawnEffect) == true)
             && Effects(catalog, variety).Count > 1;
 
     /// <summary>Whether the campaign places this monster as a boss: an area with a town to return to names it in
@@ -808,6 +809,7 @@ public static class BossKits
             Debuffs = nativeDebuffs.Count > 0 ? nativeDebuffs : SkillDebuffs(catalog, effect, kind, Get, names),
             AlwaysBleedsOnHit = attack.AlwaysBleedsOnHit || Get(Stat.GlobalBleedOnHit) != 0,
         };
+
         string? namedProjectile = effectId switch
         {
             "HydraForkArrow" => "Metadata/Projectiles/HydraSnipeArrow",
@@ -823,9 +825,9 @@ public static class BossKits
         }
         if (variety.Id == "Metadata/Monsters/BlacksmithGolem/BlacksmithGolemMap"
             && effectId is ("AnimatedThrownWeapon" or "MassAnimatedThrownWeapon")
-            && catalog.Projectile("Metadata/Projectiles/SpectralThrowUtula") is { } hammer)
+            && catalog.Projectile("Metadata/Projectiles/SpectralThrowUtula") is { } thrownHammer)
         {
-            var volley = new SkillCatalog.MonsterProjectileInfo(hammer.Id, hammer.Speed, false, 2)
+            var volley = new SkillCatalog.MonsterProjectileInfo(thrownHammer.Id, thrownHammer.Speed, false, 2)
             {
                 Count = 1 + Math.Max(0, Get(Stat.NumberOfAdditionalProjectiles)),
                 SpreadRadians = Get(Stat.ProjectilesNova) != 0 ? Math.Tau : Math.PI / 6,
@@ -901,7 +903,7 @@ public static class BossKits
         // projectile when its art names one (Molten Shell's).
         double? radius = area ? AreaRadius(catalog, effect, level) : null;
         bool ownArea = groundSpec?.At != ActionClasses.GroundAt.ProjectileEnd
-            && (radius > 0 || groundSpec?.At == (setOff ? ActionClasses.GroundAt.Trap : ActionClasses.GroundAt.Landing));
+            && (skillRadius > 0 || groundSpec?.At == groundAt);
         if (attack.Projectile is null && (groundSpec?.At == ActionClasses.GroundAt.ProjectileEnd || fromUser || attack.Ranged && !ownArea)
             && ArtShot(catalog, effect, level) is { } shot)
             attack = attack with { Projectile = shot, ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, shot) };
@@ -1277,6 +1279,10 @@ public static class BossKits
             projectile = new(orbMortar.Id, orbMortar.Speed, true, 2) { MinimumRange = Raw(Stat.ProjectileMinimumRange) };
         int hits = 1 + Math.Max(0, Raw(Stat.BaseSkillNumberOfAdditionalHits))
             + (Raw(Stat.SkillDoubleHitsWhenDualWielding) != 0 && DualWields(variety) ? 1 : 0);
+        bool stationarySummon = summon is not null
+            && effect is BossSummons.DwellerSummonEffect or CarrionQueenSpawnEffect or TriskeriakiTailEffect;
+        if (stationarySummon) damage = DamagePacket.Empty;
+        if (effect == CarrionQueenSpawnEffect && summon is not null) reach = Math.Max(reach, variety.AggroRange);
         return new(skillId, summon is { CastSeconds: > 0, KeepsAttack: false } ? summon.CastSeconds : Math.Max(.25, seconds), reach, damage)
         {
             Spell = spell,
@@ -1297,6 +1303,7 @@ public static class BossKits
             AlwaysStuns = Raw(Stat.AlwaysStun) != 0,
             CannotBeStunnedDuringAction = Raw(Stat.SkillCannotBeStunned) != 0 || Raw(Stat.BaseCannotBeStunned) != 0,
             CannotBeBlockedDodgedOrSuppressed = Raw(Stat.CannotBeBlockedOrDodgedOrSuppressed) != 0,
+            StationaryAttack = stationarySummon,
             IsDischarge = isDischarge,
             DualWielding = HasOffHandWeapon(variety),
             CorruptedBlood = CorruptedBloodFor(Raw),

@@ -2842,7 +2842,9 @@ public static partial class Game
         {
             // Other contacts retain their fraction of the attack time, or half without rig data. A known melee
             // clock does not select this unused fallback or load the legacy contact corpus at its first swing.
-            double contact = a.Release?.Fraction ?? stanceContact ?? (walkUp && m.Variety is { } variety
+            double? summonContact = a.Effect == CarrionQueenSpawnEffect && m.Variety is { } queen
+                ? SkillsFor(player).MonsterContact(queen.Id, "SpellAreaOfEffect", seq)?.ContactFraction : null;
+            double contact = a.Release?.Fraction ?? stanceContact ?? summonContact ?? (walkUp && m.Variety is { } variety
                 ? SkillsFor(player).MonsterContact(variety.Id, "Melee", seq)?.ContactFraction : null) ?? 0.5;
             if (a.Effect == BossMoves.HydraBarrageEffect && a.Projectile is { } hydraArrow)
             {
@@ -2875,7 +2877,13 @@ public static partial class Game
         }
         if (a.Summon is { KeepsAttack: false } summon)
         {
-            await MonsterSummon(player, id, m, summon, summonAim);
+            if (a.Effect == CarrionQueenSpawnEffect && LivingSummonsLocked(player, id, summon) >= summon.Limit)
+                return false;
+            if (a.Effect == 5572 && a.Projectile is { } orbMortar)
+                LaunchMonsterProjectile(player, id, m, a with { Damage = DamagePacket.Empty }, orbMortar,
+                    action, projectileAim, sequence: seq);
+            else
+                await MonsterSummon(player, id, m, summon, summonAim);
             return false;
         }
         if (a.Storm is { } storm)
