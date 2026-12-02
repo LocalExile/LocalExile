@@ -66,6 +66,10 @@ internal static class DeepwaterLoot
     static readonly string[] RareClasses = ["Boots", "Helmets", "Gloves", "BodyArmour", "MeleeWeapon", "RangedWeapon", "Shield", "Jewellery"];
     static readonly string[] UniqueChests = ["DeepwaterAnchorUniqueArmour", "DeepwaterAnchorUniqueWeapon", "DeepwaterAnchorUniqueJewellery"];
     static readonly string[] EndgameChests = ["DeepwaterChestMaps", "DeepwaterChestScarabs", "DeepwaterChestStackedDecks", "DeepwaterChestAllflameEmbers"];
+    // Local spawn chance per eligible room. The client rows don't supply Deepwater strongbox odds.
+    const int DefaultStrongboxChance = 5;
+    static readonly StrongboxCatalog.Contents[] DefaultStrongboxKinds =
+        [StrongboxCatalog.Contents.Card, StrongboxCatalog.Contents.Currency, StrongboxCatalog.Contents.Scarab];
 
     /// <summary>The chest an anchor spawn point holds: Low / Medium / High (Large) the Sunken Loot tiers
     /// (CurrencyTreasureChestLow / Medium / CurrencyTreasureChest), each rare-class anchor its DeepwaterChestRare row,
@@ -254,6 +258,7 @@ internal static class DeepwaterLoot
         var layout = player.Layout;
         int seed = AreaPopulation.PopulationSeed(layout.Hash, player.Seed);
         var random = new Random(seed ^ 0x44574c54);
+        var defaultBoxes = new Random(seed ^ 0x44574258);
         // The corpses' poses come from their own sequence, so the placement above stays the same. G: uniform over the
         // type's own set_animated brackets (PosesOf); GGG's distribution is unknown.
         var poses = new Random(seed ^ 0x504f5345);
@@ -379,6 +384,14 @@ internal static class DeepwaterLoot
                     taken.Add(at);
                     monoliths.Add(new MapEssences.MonolithRequest(at.X, at.Y, varietyId, run.Level, cellMapMods));
                 }
+            }
+            if (run.Level > 67 && defaultBoxes.Next(100) < DefaultStrongboxChance
+                && Spot(layout, cell, start, taken, ThingsApart, 2, defaultBoxes) is { } boxAt)
+            {
+                var kind = DefaultStrongboxKinds[defaultBoxes.Next(DefaultStrongboxKinds.Length)];
+                taken.Add(boxAt);
+                strongboxes.Add(new(boxAt.X, boxAt.Y, kind, run.Level,
+                    cellStats is null ? MapMods.None : new MapMods(cellStats), cell.BiomeArea));
             }
             notes.Add($"cell {cell.Index}: {placedNodes}/{nodeCount} nodes (found +{cellFound}%), {placedObjects} objects");
         }
