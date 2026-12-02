@@ -2044,9 +2044,8 @@ public static partial class Game
                 CriticalStrikeChancePct = pools.CriticalStrikeChancePct + attributeCritical,
                 SpellCriticalStrikeChancePct = pools.SpellCriticalStrikeChancePct + attributeCritical,
             };
-        if (true)
-            pools = pools with { SpellCriticalStrikeChancePct = pools.SpellCriticalStrikeChancePct
-                + MaximumPoolItemSources.Amount(EquipmentInput(MaximumPoolItemSources.SpellCriticalPerLife), pools.Life) };
+        pools = pools with { SpellCriticalStrikeChancePct = pools.SpellCriticalStrikeChancePct
+            + MaximumPoolItemSources.Amount(EquipmentInput(MaximumPoolItemSources.SpellCriticalPerLife), pools.Life) };
         int criticalPerAccuracy = EquipmentInput(Stat.AttackCriticalStrikeChancePlusPctPer200AccuracyRating);
         if (criticalPerAccuracy != 0)
             pools = pools with { CriticalStrikeChancePct = pools.CriticalStrikeChancePct
