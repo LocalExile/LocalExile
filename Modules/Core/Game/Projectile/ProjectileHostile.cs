@@ -81,12 +81,12 @@ public static partial class Game
         int RawSpeed(uint key) => scaleAnimation ? 0 : ActorScale.Saturate((long)EffectStat(key) + SkillStat(key));
         double speed = Math.Max(0.1, ProjectileSpeed.CellsPerSecond(projectile.Speed, IncreasedSpeed, RawSpeed,
             Environment.GetEnvironmentVariable("Game_PROJECTILE_SPEED")));
-        if (a.Effect == BossMoves.GreustSpearBarrageEffect)
+        bool greustBarrage = a.Effect == BossMoves.GreustSpearBarrageEffect;
+        if (greustBarrage)
         {
-            var stats = NativeMonsterSkillStats(SkillsFor(player), BossMoves.GreustSpearBarrageEffect, m.Level);
             var random = AreaRng(player);
-            double spread = NativeMonsterStat(stats, Stat.GroundSlamConeAngleOverride) * Math.PI / 180;
-            double variation = NativeMonsterStat(stats, Stat.ProjectileSpeedVariationPlusPct) / 100d;
+            double spread = SkillStat(Stat.GroundSlamConeAngleOverride) * Math.PI / 180;
+            double variation = SkillStat(Stat.ProjectileSpeedVariationPlusPct) / 100d;
             aim = from + (aim - from).Rotate((random.NextDouble() - .5) * spread);
             speed = Math.Max(.1, speed * (1 + (random.NextDouble() * 2 - 1) * variation));
         }
@@ -123,7 +123,8 @@ public static partial class Game
         var profile = MonsterProjectileProfile(projectile, speed, landing, Math.Max(distance, a.Range) * 1.5 + 5);
         profile = profile with
         {
-            SpeedVariationPercent = Math.Clamp(SkillStat(Stat.ProjectileSpeedVariationPlusPct), 0, 99),
+            // Each Greust spear already rolled its speed at the animation release.
+            SpeedVariationPercent = greustBarrage ? 0 : Math.Clamp(SkillStat(Stat.ProjectileSpeedVariationPlusPct), 0, 99),
         };
         if (a.Effect == 5572 && a.Summon is not null)
             profile = profile with { DirectDamage = false, EndArea = null };
