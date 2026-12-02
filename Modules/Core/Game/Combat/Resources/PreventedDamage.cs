@@ -37,6 +37,14 @@ public sealed class PreventedDamageRecovery
         return total * perSecond;
     }
 
+    public double Rate(double now, double perSecond)
+    {
+        double total = 0;
+        foreach (var (at, amount) in hits)
+            if (at <= now && now < at + WindowSeconds) total += amount;
+        return total * perSecond;
+    }
+
     public void Clear() => hits.Clear();
 }
 
