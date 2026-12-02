@@ -383,7 +383,20 @@ public static partial class Game
     {
         if (SupportedHitInputsFor(player, skill, weapon: weapon, capturedGem: gem) is not { } inputs) return null;
         inputs = inputs with { Caster = TotemCasterStats(inputs.Caster) };
-        if (IsPyroclastMine(SkillsFor(player).EffectId(gem.Effect)))
+        string? effect = SkillsFor(player).EffectId(gem.Effect);
+        if (effect == "FireTrap" && !PlacedKind(gem).Mine)
+        {
+            // The initial blast reads the owner's current Righteous Fire multiplier at release.
+            var capturedGet = inputs.Get;
+            var stats = new Dictionary<uint, int>(inputs.FrozenStats);
+            stats.Remove(Stat.RighteousFireSpellDamagePlusPctFinal);
+            inputs = inputs with
+            {
+                FrozenStats = stats,
+                Get = key => key == Stat.RighteousFireSpellDamagePlusPctFinal ? 0 : capturedGet(key),
+            };
+        }
+        if (IsPyroclastMine(effect))
             inputs = inputs with { Projectile = false };
         int recentArea = inputs.Area && PlacedKind(gem).Mine
             ? inputs.Get(Stat.MineAreaDamagePlusPctIfDetonatedMineRecently) : 0;
@@ -1491,6 +1504,8 @@ public static partial class Game
         double ailmentMore = skitterMore * (ailmentDamageMore ?? damageMore);
         bool spell = offenseSnapshot?.Spell ?? spellDamage;
         string? effect = SkillsFor(player).EffectId(placed.Effect);
+        if (placed.Offense is not null && spell && effect == "FireTrap" && !placed.Mine)
+            hitMore *= Math.Max(0, 1 + owner.GetValueOrDefault(Stat.RighteousFireSpellDamagePlusPctFinal) / 100d);
         var hitRolls = HitRollsFor(owner).ForSkill(placed.Own.GetValueOrDefault, spell,
             elementalSkill: IsElementalSkill(player, placed.Effect), effectId: effect).ForWeapon(offenseSnapshot?.WeaponLocal);
         bool attack = SkillsFor(player).IsAttack(placed.Effect);
@@ -1705,6 +1720,9 @@ public static partial class Game
                 .Aggregate(DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal)),
                     (factor, n) => factor * Math.Max(0, 1 + Get(Stat.Of(n)) / 100d));
             groundMore *= Math.Max(0, 1 + GolemStat(placed.Own, Stat.UniqueRingSupportEffectDamagePlusPctFinal) / 100d);
+            foreach (uint stat in FireGroundMore)
+                groundMore *= Math.Max(0, 1 + GolemStat(placed.Own, stat) / 100d);
+            groundMore *= Math.Max(0, 1 + Get(Stat.SupportTrapAndMineDamagePlusPctFinal) / 100d);
             double dps = Get(Stat.BaseFireDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d)
                 * Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100d) * groundMore * skitterMore * damageMore
                 * DamageStats.SkillDotMore(DamageType.Fire, Get);
