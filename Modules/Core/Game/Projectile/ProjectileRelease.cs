@@ -123,7 +123,7 @@ public static partial class Game
         ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) aim, int action, int recoveryGeneration, CooldownUseTicket? ticket, SkillCriticalRoll criticalRoll,
         ushort sequence = 0, double? swingAt = null, bool cryExerted = false, int seals = 0, double reoccurrenceMore = 1,
-        int? rallyingDamage = null)
+        int? rallyingDamage = null, int skillLifePaid = 0)
     {
         var session = ProjectilesFor(player);
         session.Advance();
@@ -148,7 +148,7 @@ public static partial class Game
             : attack ? AttackReleaseDelay(AttackContactDelay(player, attackSeconds, false))
             : cast.Value / 1000d * Animations.SpellRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
         int epoch = player.ProjectileEpoch;
-        var sacrifice = new SacrificeUse(player, skillId, gem.Effect, gem.Gem);
+        var sacrifice = new SacrificeUse(player, skillId, gem.Effect, gem.Gem, lifePaid: skillLifePaid);
         // Paid attacks survive Move unless their recipe opts into cancellable windup (e.g. release-time costs).
         // Spells and cooldown tickets retain action cancellation.
         // Epoch, death and hit recovery still cancel unreleased attacks.
@@ -554,11 +554,12 @@ public static partial class Game
         var handWeapon = shield ?? OffHandSwing(player, swingHand);
         int? handCritical = SwingWeaponCritical(player, swingHand, playerStats);
         int addedChaos = sacrifice?.AddedChaos() ?? 0;
+        int paidLifeCost = sacrifice?.LifePaid ?? 0;
         string hand = spell ? "spell" : "main_hand";
         var hitInputs = SupportedHitInputsFor(player, skillId, area: false, weapon: handWeapon, capturedGem: admittedGem,
-            projectile: true, addedChaos: addedChaos, totem: totem is not null, projectileTotemLife: totem?.MaxLife);
+            projectile: true, addedChaos: addedChaos, totem: totem is not null, projectileTotemLife: totem?.MaxLife, paidLifeCost: paidLifeCost);
         var areaHitInputs = SupportedHitInputsFor(player, skillId, area: true, weapon: handWeapon, capturedGem: admittedGem,
-            projectile: true, addedChaos: addedChaos, totem: totem is not null, projectileTotemLife: totem?.MaxLife);
+            projectile: true, addedChaos: addedChaos, totem: totem is not null, projectileTotemLife: totem?.MaxLife, paidLifeCost: paidLifeCost);
         string poisonHand = hitInputs?.Secondary == true ? "secondary" : hand;
         if (!spell) otherWarcryExertions += MeleeWarcryTriggersFor(criticalRoll)?.Count ?? 0;
         int totalExertWarcries = spell ? 0 : (cryExerted ? 1 : 0) + otherWarcryExertions + (rallyingDamage.HasValue ? 1 : 0);

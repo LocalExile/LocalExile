@@ -21,7 +21,7 @@ static partial class Game
     }
 
     // Owned by one original player cast, shared by its repeats/cascades; never created by a proxy executor.
-    public sealed class SacrificeUse(Player caster, ushort skill, int effect, uint gem, bool triggered = false)
+    public sealed class SacrificeUse(Player caster, ushort skill, int effect, uint gem, bool triggered = false, int lifePaid = 0)
     {
         readonly int epoch = caster.ProjectileEpoch;
         readonly GameServer.Modding.IModuleLifetime? owner = CombatLifetime;
@@ -41,6 +41,7 @@ static partial class Game
 
         bool OwnerCurrent => CurrentGameWork && ReferenceEquals(owner, CombatLifetime) && caster.ProjectileActive(epoch);
         internal bool Triggered => triggered;
+        internal int LifePaid { get; } = lifePaid;
         internal bool Current => OwnerCurrent
             && (original.SourceGem is null || sources.Length > 0 && sources.All(source =>
                 ItemsOf(caster).SocketedGemPlaces().Any(p => p.ItemId == source.Host && p.Socket == source.Socket
