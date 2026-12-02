@@ -15,17 +15,19 @@ public static class SanctumRelics
     public const byte CurrentRunInventoryId = 82;   // CurrentSanctumRun1 (Inventories.dat row 82)
 
     /// <summary>Rolls a Magic Sanctum Relic: a Relic base the area level can drop, made magic by the game's own item rolls
-    /// (<see cref="ItemRolls.Transmute"/>: 1-2 affixes from the base's mod domain by spawn weight, tags and families).</summary>
+    /// (1-2 affixes from the base's mod domain by spawn weight, tags and families).</summary>
     public static Item? RollRelic(Player player, int areaLevel, Random rng)
     {
         int ilvl = Math.Clamp(areaLevel, 68, 86);
+        var items = ItemsFor(player);
         var eligibleBases = SanctumTables.RelicBaseIds
-            .Select(id => Items.Find(id))
+            .Select(items.Find)
             .Where(bt => bt is { Supported: true } && bt.DropLevel <= ilvl)
             .ToArray();
         if (eligibleBases.Length == 0) return null;
         var normal = ItemCatalog.Create(eligibleBases[rng.Next(eligibleBases.Length)]!) with { ItemLevel = (byte)ilvl };
-        return RollsFor(player).Transmute(normal, rng);
+        // All seven relic bases are Unmodifiable. Roll the drop before the player receives it.
+        return RollsFor(player).Roll(normal, ItemRarity.Magic, rng) with { Identified = true };
     }
 
     /// <summary>Creates a named Unique item from <c>world.db</c> (<see cref="UniqueCatalog"/>), e.g. <c>The Original Scripture</c> or <c>Original Sin</c>.</summary>
