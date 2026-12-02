@@ -22,12 +22,16 @@ static partial class Game
     /// apply to its damage over time), essence_drain_damage_+%, the supports' more multipliers and the damage over time
     /// multipliers. Duration: base_skill_effect_duration with skill effect duration and siphon_duration_+%. Leech:
     /// siphon_life_leech_from_damage_permyriad. Of Desperation also loses Life and Energy Shield as its debuff deals damage.</summary>
-    internal static MonsterEssenceDrain.Cast? EssenceDrainCast(Player player, ushort skillId, int effect)
+    internal static MonsterEssenceDrain.Cast? EssenceDrainCast(Player player, ushort skillId, int effect,
+        SupportedGem? capturedSkill = null, IReadOnlyDictionary<uint, int>? actualCaster = null, bool? placedMine = null,
+        bool fromTotem = false)
     {
         string? id = SkillsFor(player).EffectId(effect);
         if (id is not ("EssenceDrain" or "EssenceDrainAltX" or "EssenceDrainAltY" or "EssenceDrainRoyale")) return null;
-        var own = SupportedSkill(player, skillId).Stats;
-        var playerStats = CharacterPlayerStats(player);
+        var playerStats = actualCaster ?? CharacterPlayerStats(player);
+        var damageContext = new SkillDamageContext(SkillHitKind.Spell, playerStats);
+        if (damageContext.Suppressed) return null;
+        var own = (capturedSkill ?? SupportedSkill(player, skillId)).Stats;
         var merged = MergeSkillStats(playerStats, own);
         int Get(uint k) => merged.GetValueOrDefault(k);
         int Own(uint k) => own.GetValueOrDefault(k);
