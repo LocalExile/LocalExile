@@ -2792,7 +2792,8 @@ public static partial class Game
                 return Task.CompletedTask;
             });
         }
-        if (a.Summon is null && BossKits.EffectOf(m, a) is int channelEffect && SkillsFor(player).IsChannelled(channelEffect))
+        if (a.Summon is null && (a.Effect == TempleScholarIncinerate && a.Projectile is not null
+            || BossKits.EffectOf(m, a) is int channelEffect && channelEffect >= 0 && SkillsFor(player).IsChannelled(channelEffect)))
         {
             double remaining = Math.Max(0, startedAt + seconds - AreaTime(player));
             SendAfter(player, remaining, () => MonsterActionCurrent(player, id, m, action)
