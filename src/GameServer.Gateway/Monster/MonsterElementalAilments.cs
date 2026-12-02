@@ -409,6 +409,7 @@ public sealed class MonsterElementalAilments
             if (Apply(effect, attacker, target, rules) is { } e) added.Add(e);
         }
         bool guaranteedByCritical = critical && attacker(Stat.CriticalStrikesDoNotAlwaysApplyNonDamagingAilments) == 0;
+        bool guaranteedByWeapon = attacker(Stat.LocalHitsAlwaysInflictElementalAilments) != 0;
         double freezing = Inflicting("freeze", DamageType.Cold, damage, attacker, critical);
         double shocking = Inflicting("shock", DamageType.Lightning, damage, attacker, critical);
         bool chillIncreasesColdTaken = coldTakenFromChill || attacker(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0;
@@ -421,7 +422,7 @@ public sealed class MonsterElementalAilments
         int freezeChance = (int)Math.Clamp((long)attacker(Stat.ChanceToFreezePct)
             + (wasChilled ? attacker(Stat.AdditionalChanceToFreezeChilledEnemiesPct) : 0)
             + target(Stat.ChanceToBeFrozenPct), int.MinValue, int.MaxValue);
-        if (freezing > 0 && (guaranteedByCritical && attacker(Stat.CriticalStrikesDoNotAlwaysFreeze) == 0
+        if (freezing > 0 && (guaranteedByWeapon || guaranteedByCritical && attacker(Stat.CriticalStrikesDoNotAlwaysFreeze) == 0
                 || RandomRolls.Chance(freezeChance, 100, random))
             && !CannotInflict("freeze", attacker))
         {
@@ -434,7 +435,7 @@ public sealed class MonsterElementalAilments
         int shockChance = (int)Math.Clamp((long)attacker(Stat.ChanceToShockPct) + target(Stat.ChanceToBeShockedPct)
             + (wasChilled ? attacker(Stat.ChanceToShockChilledEnemiesPct) : 0),
             int.MinValue, int.MaxValue);
-        if (shocking > 0 && (guaranteedByCritical || attacker(Stat.AlwaysShock) != 0
+        if (shocking > 0 && (guaranteedByWeapon || guaranteedByCritical || attacker(Stat.AlwaysShock) != 0
                 || RandomRolls.Chance(shockChance, 100, random))
             && !CannotInflict("shock", attacker))
             Add(new(Kind.Shock, now, now + 2, Effectiveness(shocking * AsThough(Kind.Shock, attacker), threshold,
