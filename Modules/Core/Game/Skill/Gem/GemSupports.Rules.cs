@@ -232,6 +232,15 @@ public static partial class Game
             + GemQualityBonus(player, selected.Place.Gem);
         var own = SkillsFor(player).EffectStats(selected.Effect, level, quality).ToDictionary(kv => kv.Item1, kv => kv.Item2);
         ApplySupportStats(player, own, supports);
+        // Stats.dat marks this enchant local to the helmet. The gem level/quality lookup above has already
+        // qualified this player's equipment, including for a skill captured immediately after a gear change.
+        const uint sparkProjectiles = Stat.SparkNumOfAdditionalProjectiles;
+        if (GatewayProjectileSkillProfiles.IsSpark(gemSkills.EffectId(selected.Effect))
+            && equipment.FirstOrDefault(e => e.Row == PlayerInventories.Helmet).Item is { } helmet
+            && ItemModStats.LocalValue(helmet.Item, ItemsFor(player).Mods, sparkProjectiles) is int bonus and not 0
+            && !(requirements?.Inactive ?? player.StatSourcesCache?.Inactive
+                ?? CurrentGemRequirements(player, equipment).Inactive).Contains(helmet.Id))
+            own[sparkProjectiles] = own.GetValueOrDefault(sparkProjectiles) + bonus;
         ApplySocketedGolemEquipment(player, selected.Effect, host, local, own);
         if (local.GetValueOrDefault(Stat.LocalDisplaySocketedSkillsDealDoubleDamage) != 0)
             own[Stat.AlwaysDealDoubleDamage] = 1;
