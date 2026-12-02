@@ -195,7 +195,8 @@ public static class BossKits
             // GA* GeometryAttack rows (e.g. GANavaliGoatmanLeapDamage, GAGoatmanLeapSlamDamage) and unbound
             // triggered/beam/explosion geometry payloads are secondary pieces paired with another action, not standalone swings.
             || IsLeapDamagePayload(id, effect)
-            || IsUnboundTriggeredPayload(catalog, id, effect))) return false;
+            || (IsUnboundTriggeredPayload(catalog, id, effect)
+                && !(variety.Row == 2405 && effect == LitaniusCurseNova)))) return false;
         // A summon row the tables give no attack, spell or projectile type (Piety's eye spawners: their
         // ActiveSkills rows carry no type at all) is still an action when the server can name what it raises;
         // anything else without a type is no action.
