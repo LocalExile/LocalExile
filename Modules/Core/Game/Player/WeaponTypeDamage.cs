@@ -54,7 +54,9 @@ public static class WeaponTypeDamage
     internal static bool AppliesClawDamage(SkillCatalog.Unarmed weapon, Func<uint, int> get, bool melee) =>
         melee && weapon.ItemClass is null && get(Stat.ModifiersToClawDamageAlsoAffectUnarmedMeleeDamage) != 0;
 
-    public static int Any(SkillCatalog.Unarmed weapon, Func<uint, int> get, bool melee = false) =>
+    public static int Any(SkillCatalog.Unarmed weapon, Func<uint, int> get) => Any(weapon, get, melee: false);
+
+    public static int Any(SkillCatalog.Unarmed weapon, Func<uint, int> get, bool melee) =>
         ActorScale.Saturate((long)Any(FamiliesOf(weapon), TwoHanded(weapon.ItemClass), get, ailment: false)
             + (AppliesClawDamage(weapon, get, melee) ? (long)get(Claw.Damage) + get(Claw.HitAndAilment) : 0)
             + (!weapon.OffHand && weapon.ItemClass is not null && get(Stat.IsDualWielding) != 0
@@ -65,7 +67,9 @@ public static class WeaponTypeDamage
 
     /// <summary>The physical, elemental and per-element rows of this hand's weapon type, in the shape
     /// <see cref="PlayerHitDamage.Resolve"/> applies after conversion.</summary>
-    public static HitIncreases Of(SkillCatalog.Unarmed weapon, Func<uint, int> get, bool melee = false)
+    public static HitIncreases Of(SkillCatalog.Unarmed weapon, Func<uint, int> get) => Of(weapon, get, melee: false);
+
+    public static HitIncreases Of(SkillCatalog.Unarmed weapon, Func<uint, int> get, bool melee)
     {
         var families = AppliesClawDamage(weapon, get, melee) ? Single["claw"] : FamiliesOf(weapon);
         var weaponIncreases = Extra(families, TwoHanded(weapon.ItemClass), get, ailment: false);

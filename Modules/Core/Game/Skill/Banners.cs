@@ -8,7 +8,7 @@ public static partial class Game
     const string BannerArtRoot = "Metadata/Effects/Spells/Banner/";
     const string BannerMaim = "banner_affected_enemies_maimed", BannerTaken = "banner_affected_enemies_damage_taken_+%";
 
-    sealed record PlacedBanner(ushort Skill, SupportedGem Gem, GemSourceLifetimes.SourceLifetime Source, uint Object,
+    sealed record PlacedBanner(Player Owner, ushort Skill, SupportedGem Gem, GemSourceLifetimes.SourceLifetime Source, uint Object,
         ushort Row, (int X, int Y) At, int Radius, double Until, IReadOnlyDictionary<uint, int> Stats, double AuraEffect,
         bool AffectsOwner, double ValourSpent, (double Interval, double Dps, double Duration, KillLootSupport Loot) CorruptedBlood)
     {
@@ -81,12 +81,17 @@ public static partial class Game
         !recipient.Closed && !recipient.LeavingArea && recipient.PlayerLife > 0 && now < banner.Until
         && Dist(recipient.Walk.Position(now), banner.At) <= banner.Radius;
 
+    static bool BannerReachesRecipient(Player recipient, PlacedBanner banner, double now) =>
+        BannerReaches(recipient, banner, now)
+        && (ReferenceEquals(banner.Owner, recipient) ? banner.AffectsOwner
+            : !banner.Owner.Pools.BuffAurasDoNotReachAllies && !recipient.Pools.ImmuneToAllyBuffAuras);
+
     static void AddBannerAuraStats(Player player, Dictionary<uint, int> stats)
     {
         if (player.Instance is not { } instance) return;
         double now = AreaTime(player);
         var auras = AreaBanners.TryGetValue(instance, out var placed)
-            ? placed.Values.Where(b => b.Recipients.Contains(player) && BannerReaches(player, b, now))
+            ? placed.Values.Where(b => b.Recipients.Contains(player) && BannerReachesRecipient(player, b, now))
                 .Select(b => (Banner: b, Until: b.Until))
             : Enumerable.Empty<(PlacedBanner Banner, double Until)>();
         if (player.PlayerLife > 0 && Banners.TryGetValue(player, out var state))
@@ -130,14 +135,14 @@ public static partial class Game
     {
         void For(Player recipient)
         {
-            if (!BannerReaches(recipient, banner, now) || ReferenceEquals(owner, recipient) && !banner.AffectsOwner) return;
+            if (!BannerReachesRecipient(recipient, banner, now)) return;
             if (!banner.Recipients.Add(recipient)) return;
             owner.Area.Buffs.Set(recipient.Id, BuffRows.Spec(banner.Row, banner.Object, banner.Stats));
             BannerRecipientChanged(recipient, banner);
         }
 
         foreach (var recipient in banner.Recipients.ToArray())
-            if (!ReferenceEquals(recipient.Instance, owner.Instance) || !BannerReaches(recipient, banner, now))
+            if (!ReferenceEquals(recipient.Instance, owner.Instance) || !BannerReachesRecipient(recipient, banner, now))
             {
                 owner.Area.Buffs.Clear(recipient.Id, banner.Row, banner.Object);
                 banner.Recipients.Remove(recipient);
@@ -383,7 +388,7 @@ public static partial class Game
                         DurationKinds(player, gem.Effect) | SkillDurationModifiers.Kinds.Buff);
                     blood = (interval, dps, debuffDuration, KillLootSupport.Read(gem.Stats));
                 }
-                var banner = new PlacedBanner(skill, gem, source, id, row, at, radius, now + duration, values, effect,
+                var banner = new PlacedBanner(player, skill, gem, source, id, row, at, radius, now + duration, values, effect,
                     Own(Stat.AuraCannotAffectSelf) == 0, valour, blood) { NextCorruptedBloodAt = now + interval };
                 state.Active = banner;
                 if (valour >= MaximumValour(stats))
