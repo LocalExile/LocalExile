@@ -302,8 +302,11 @@ public static partial class Game
     public static Task PlayerDied(Player player, string label, byte deathKind = InstanceProtocol.DeathKindNormal) =>
         PlayerDiedAtEpoch(player, label, deathKind: deathKind);
 
-    public static async Task PlayerDiedAtEpoch(Player player,
-        string label, int? expectedEpoch = null, byte deathKind = InstanceProtocol.DeathKindNormal)
+    public static Task PlayerDiedAtEpoch(Player player,
+        string label, int? expectedEpoch = null, byte deathKind = InstanceProtocol.DeathKindNormal) =>
+        PlayerDiedAtEpoch(player, label, expectedEpoch, deathKind, waiveExperiencePenalty: false);
+
+    static async Task PlayerDiedAtEpoch(Player player, string label, int? expectedEpoch, byte deathKind, bool waiveExperiencePenalty)
     {
         int deathEpoch;
         if (ProjectileOutputGuard.Value is { } guard && !guard()) return;
@@ -392,7 +395,8 @@ public static partial class Game
         await SendVaalSouls(player);
         await SendRage(player);
         await EndAurasOnDeath(player);
-        decimal xpPenalty = await GameEvents.ResolveDeathPenaltyPct(player, DeathExperiencePenaltyPercent(player));
+        decimal xpPenalty = waiveExperiencePenalty ? 0
+            : await GameEvents.ResolveDeathPenaltyPct(player, DeathExperiencePenaltyPercent(player));
         var (xpPenaltyPct, xpBefore, xpAfter) = ApplyDeathExperiencePenalty(player, xpPenalty);
         if (xpAfter != xpBefore)
             await SendOwnWorldRecord(player, InstanceEntities.PlayerExperienceUpdate(player.Id, xpAfter),
