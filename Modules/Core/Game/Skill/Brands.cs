@@ -1962,6 +1962,11 @@ public static partial class Game
         }
         if (placement is null && applied.Life == 0)
         {
+            uint previousLife = player.PlayerLife, previousMana = player.PlayerMana;
+            DevourOnKill(player, m, gem.Stats);
+            var leech = LeechOf(player);
+            leech.InstantLifeChanged |= previousLife != player.PlayerLife;
+            leech.InstantManaChanged |= previousMana != player.PlayerMana;
             // Lethal brand hits skip the ailment pass, but can still kill an already shocked enemy.
             GainInnervationLocked(player, m, gem.Stats, playerStats, now, gem.Effect);
             SetAcceptedKillSkill(player, gem.Stats);
@@ -1970,6 +1975,9 @@ public static partial class Game
         {
             CommitAcceptedHitLocked(player, monsterId, m, applied, damage, now, label, playerKill: placement is null, stun: stun,
                 skill: gem.Stats);
+            if (placement is null && applied.Life == 0 && ConsumeDevouredCorpseLocked(player, monsterId, m, now))
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(monsterId), "brand devours corpse",
+                    WorldId: monsterId, RemovesObject: true));
         }
         finally { if (placement is null && applied.Life == 0) ClearAcceptedKillSkill(player); }
     }
