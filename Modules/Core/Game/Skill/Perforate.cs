@@ -84,7 +84,7 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem admitted,
         (int X, int Y) from, (int X, int Y) to, ushort sequence, int repeat, AttackHand hand, SkillCatalog.Unarmed weapon,
         int? offCritical, SkillCriticalRoll critical, double radiusMore, double damageMore, RuthlessUse ruthless,
-        bool exerted, bool seismicExerted, double now, int? rallyingDamage = null)
+        bool exerted, bool seismicExerted, double now, int? rallyingDamage = null, uint? mirage = null)
     {
         var session = ProjectilesFor(player);
         var stats = SkillAreaStats(player, admitted.Stats, gem.Effect);
@@ -95,15 +95,17 @@ public static partial class Game
         int reach = Math.Max(0, weapon.Range + StatValue(Stat.AttackMaximumActionDistancePlus));
         int scale = (int)((100 + SkillArea.RadiusPercent(StatValue, spell: false,
             sand ? PerforateSandAreaMore(StatValue) : 1)) * radiusMore);
-        uint repeatsLeft = (uint)Math.Max(0, MeleeAttackRepeats(player, gem.Id) - repeat);
+        uint repeatsLeft = mirage is null ? (uint)Math.Max(0, MeleeAttackRepeats(player, gem.Id) - repeat) : 0;
         var steps = PerforateSteps(from, to, reach, count, sand, bloodshed, scale,
-            StatValue(Stat.BloodSpearsAoeModifiersApplyToBloodSpearPlacementRangeAtPctValue), sequence, player.Id,
+            StatValue(Stat.BloodSpearsAoeModifiersApplyToBloodSpearPlacementRangeAtPctValue), sequence, mirage ?? player.Id,
             repeatsLeft: repeatsLeft);
         if (steps.Length == 0) return;
 
         double more = damageMore * (sand ? 1 : PerforateBloodDamageMore(StatValue));
         var source = CaptureExertedAreaAttack(player, gem.Id, admitted, hand, weapon, offCritical, more, more, "spike",
             exerted, (seismicExerted ? 1 : 0) + (MeleeWarcryTriggersFor(critical)?.Count ?? 0), rallyingDamage, critical);
+        if (mirage is uint actor)
+            source = source with { ProxyActor = (actor, from), MirageProxy = true };
         HashSet<uint>? struck = sand ? [] : null;
         bool Active() => session.Active && player.PlayerLife > 0;
         long start = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now));
