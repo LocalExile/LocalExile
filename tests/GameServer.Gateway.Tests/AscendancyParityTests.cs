@@ -126,6 +126,11 @@ public sealed class AscendancyParityTests
                 (int)Game.ManaCost(Program.Stats, Game.SkillsFor(player), fireballGem.Effect, fireballGem.Level, 0),
                 k => fanaticFireballStats.GetValueOrDefault(k), channelled: false);
             Assert.True(fanaticFireballMana < baseFireballMana);
+            // 75% less Cost multiplies after increases: 100 base with 100% increased costs 200, under Fanaticism 50.
+            var costStats = new Dictionary<uint, int> { [Stat.ManaCostPlusPct] = 100, [Stat.CastingSpell] = 1 };
+            Assert.Equal(200, ManaRecoveryRules.Cost(100, k => costStats.GetValueOrDefault(k), channelled: false));
+            costStats[Stat.FanaticismHandCastManaCostPlusPct] = -Game.FanaticismBonusValue;
+            Assert.Equal(50, ManaRecoveryRules.Cost(100, k => costStats.GetValueOrDefault(k), channelled: false));
             clock.At += Game.FanaticismDurationSeconds + 0.1;
             Game.StepAscendancyBuffsLocked(player, clock.At);
             Assert.False(player.Area.Buffs.HasRow(player.Id, Game.FanaticismBuffRow));
@@ -150,11 +155,9 @@ public sealed class AscendancyParityTests
             Assert.Equal(0.75, Game.FocalPointNearMarkedFactor(player, nearMarkedAttacker, clock.At, k => deadeyeStats.GetValueOrDefault(k)), 6);
             Assert.Equal(1.0, Game.FocalPointNearMarkedFactor(player, farAttacker, clock.At, k => deadeyeStats.GetValueOrDefault(k)), 6);
 
+            // Endless Munitions: two additional projectiles (its only 3.29 stat).
             var arrowProfile = GatewayProjectileModifiers.Resolve(
-                new ProjectileProfile("arrow"),
-                k => k == Stat.ArrowNumberOfTargetsToPierce ? 2 : deadeyeStats.GetValueOrDefault(k),
-                attack: true, arrows: true);
-            Assert.True(arrowProfile.Pierce >= 2);
+                new ProjectileProfile("arrow"), k => deadeyeStats.GetValueOrDefault(k), attack: true, arrows: true);
             Assert.Equal(3, arrowProfile.Count);
             player.Area.Monsters.Clear();
             player.Area.Grid.Remove(new(810));
@@ -354,10 +357,26 @@ public sealed class AscendancyParityTests
             var hallowTarget = SpawnEnemy(player, 830, (108, 100), maxLife: 50_000);
             for (int i = 0; i < 3; i++)
                 Game.HallowOnMeleeHit(player, hallowTarget, guardianStats, clock.At);
-            Assert.Equal(0d, Game.ConsumeHallowingFlamePctLocked(hallowTarget, player, isMinion: false, clock.At), 6);
-            Assert.Equal(25d, Game.ConsumeHallowingFlamePctLocked(hallowTarget, player, isMinion: true, clock.At), 6);
-            Assert.Equal(25d, Game.ConsumeHallowingFlamePctLocked(hallowTarget, player, isMinion: true, clock.At), 6);
-            Assert.Equal(0d, Game.ConsumeHallowingFlamePctLocked(hallowTarget, player, isMinion: true, clock.At), 6);
+            // The Guardian's own hits never consume its flames (ReminderText 424): both stacks stay.
+            var selfRoll = DamagePacket.Of(DamageType.Physical, 100, 100);
+            Assert.False(Game.TryConsumeHallowingFlameLocked(player, hallowTarget, ref selfRoll, clock.At));
+            Assert.False(Game.TryConsumeHallowingFlameLocked(player, hallowTarget, ref selfRoll, clock.At));
+            Assert.True(hallowTarget.HallowingFlameUntil > clock.At);
+            long consumedBefore = player.RecentEvents.Amount(Game.HallowingFlameConsumedEvent, clock.At);
+            // Another player's attack consumes one stack for 25% of its physical as extra fire.
+            using (var allyFixture = new TriggeredSummonTests.Fixture())
+            {
+                var allyRoll = DamagePacket.Of(DamageType.Physical, 100, 100);
+                Assert.True(Game.TryConsumeHallowingFlameLocked(allyFixture.Player, hallowTarget, ref allyRoll, clock.At));
+                Assert.Equal(25, allyRoll[DamageType.Fire].Min, 6);
+            }
+            // The Guardian's minion consumes the other; the Guardian counts that consumption once.
+            var minionRoll = DamagePacket.Of(DamageType.Physical, 100, 100);
+            Assert.True(Game.TryConsumeHallowingFlameLocked(player, hallowTarget, ref minionRoll, clock.At, isMinion: true));
+            Assert.Equal(consumedBefore + 1, player.RecentEvents.Amount(Game.HallowingFlameConsumedEvent, clock.At));
+            var spentRoll = DamagePacket.Of(DamageType.Physical, 100, 100);
+            Assert.False(Game.TryConsumeHallowingFlameLocked(player, hallowTarget, ref spentRoll, clock.At, isMinion: true));
+            Assert.Equal(consumedBefore + 1, player.RecentEvents.Amount(Game.HallowingFlameConsumedEvent, clock.At));
             for (int i = 0; i < 8; i++)
                 player.RecentEvents.RecordAmount(Game.HallowingFlameConsumedEvent, clock.At);
             player.MarkStatsDirty(StatInput.RecentEvents);
