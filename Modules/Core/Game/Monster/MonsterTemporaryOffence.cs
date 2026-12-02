@@ -11,7 +11,7 @@ public static partial class Game
 
     /// <summary>Temporary offensive sources are added together, then converted once. The attack already includes
     /// its permanent monster modifiers; temporary type increases also apply to newly gained damage.</summary>
-    public static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, DamagePacket hit, Random random, bool attack = true)
+    public static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, DamagePacket hit, Random random, bool attack = false)
     {
         int buffExtraFire = monster.BuffStats?.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsFire) ?? 0;
         int randomGain = monster.Mods.Effects[Stat.PhysicalDamagePctToAddAsRandomElement];
@@ -40,15 +40,18 @@ public static partial class Game
     }
 
     public static DamagePacket TemporaryMonsterDamage(DamagePacket hit, IReadOnlyDictionary<uint, int> extra, Random random,
-        bool attack = true)
+        bool attack = false)
     {
         int Get(uint key) => extra.GetValueOrDefault(key);
         if (attack)
         {
-            int fire = Get(Stat.AttackMaximumAddedFireDamage);
-            int lightning = Get(Stat.AttackMaximumAddedLightningDamage);
-            if (fire > 0) hit = hit.Add(DamageType.Fire, new(Get(Stat.AttackMinimumAddedFireDamage), fire));
-            if (lightning > 0) hit = hit.Add(DamageType.Lightning, new(Get(Stat.AttackMinimumAddedLightningDamage), lightning));
+            void AddAttackDamage(DamageType type, uint minimum, uint maximum)
+            {
+                int min = Get(minimum), max = Get(maximum);
+                if (max != 0 || min != 0) hit = hit.Add(type, new(min, Math.Max(min, max)));
+            }
+            AddAttackDamage(DamageType.Fire, Stat.AttackMinimumAddedFireDamage, Stat.AttackMaximumAddedFireDamage);
+            AddAttackDamage(DamageType.Lightning, Stat.AttackMinimumAddedLightningDamage, Stat.AttackMaximumAddedLightningDamage);
         }
         var conversion = new DamageConversion()
             .AddGain(DamageType.Physical, DamageType.Fire, Get(Stat.PhysicalDamagePctToAddAsFire))
