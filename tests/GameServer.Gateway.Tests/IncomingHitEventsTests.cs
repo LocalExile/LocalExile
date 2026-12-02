@@ -182,6 +182,7 @@ public sealed class IncomingHitEventsTests
     {
         using var battle = new ArrowRainAndMirageTests.Battle("Fireball");
         var player = battle.Player;
+        player.Clock.Start();
         var hitEvents = new List<MonsterHitTaken>();
         using var subscription = GameEvents.MonsterHitTaken.Add("Game", hitEvents.Add);
         double now = Game.AreaTime(player);
