@@ -11,6 +11,89 @@ public sealed class AilmentsDebuffsAuditTests
     }
 
     [Fact]
+    public async Task Vinespike_Cordial_slows_enemies_on_hits_only_during_paid_life_flask_recovery()
+    {
+        var clock = new VineClock();
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        var player = fixture.Player;
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        try
+        {
+            var items = Game.ItemsOf(player);
+            var utility = items.Add(PlayerInventories.Flask, 0, 0,
+                ItemCatalog.Create(Program.Items.Find("Quicksilver Flask")!) with { Charges = 60, Identified = true });
+            var life = items.Add(PlayerInventories.Flask, 1, 0,
+                ItemCatalog.Create(Program.Items.Find("Small Life Flask")!) with { Charges = 21, Identified = true });
+            const double baseSpeed = 10;
+            var target = Enemy(101);
+            var expired = Enemy(102);
+            SpawnedMonster Enemy(uint id)
+            {
+                var enemy = new SpawnedMonster("vine target", new(105, 100, 0), 0, 0, 10000)
+                    { ObjectId = id, Hostile = true };
+                enemy.Walk.SetSpeed(baseSpeed, clock.At);
+                player.Area.Monsters[id] = enemy;
+                return enemy;
+            }
+
+            var stats = new Dictionary<uint, int> { [Stat.GraspingVinesOnHitWhileLifeFlaskActiveUpToX] = 8 };
+            var physical = DamagePacket.Of(DamageType.Physical, 10, 10);
+            void Hit(SpawnedMonster enemy, bool owned = true)
+            {
+                Game.AilmentsOnHitLocked(player, enemy.ObjectId, enemy, physical, spell: true, critical: false,
+                    criticalMultiplier: 100, stats, null, clock.At, new ZeroRandom(), playerHit: owned);
+                Game.MonsterAilmentChangesLocked(player, clock.At);
+            }
+
+            Hit(target);
+            Assert.Equal(baseSpeed, target.Walk.Speed, 6);
+            await Game.UseFlask(player, 0);
+            Assert.NotNull(player.UtilityFlaskEffects.Of(utility.Id));
+            Hit(target);
+            Assert.Equal(baseSpeed, target.Walk.Speed, 6);
+
+            Game.RecomputePoolsAndSpeed(player);
+            player.PlayerLife = player.PlayerMaxLife / 2;
+            await Game.UseFlask(player, 1);
+            Assert.True(player.FlaskEffects.AnyLife);
+            Assert.True(items.Items(PlayerInventories.Flask).Single(item => item.Id == life.Id).Item.Charges < life.Item.Charges);
+            Hit(target, owned: false);
+            Assert.Equal(baseSpeed, target.Walk.Speed, 6);
+            for (int n = 1; n <= 10; n++)
+            {
+                Hit(target);
+                Assert.Equal(baseSpeed * (1 - .05 * Math.Min(n, 8)), target.Walk.Speed, 6);
+            }
+            Game.AddMonsterGraspingVineLocked(target, clock.At); // A lower-cap source cannot remove existing vines.
+            Game.MonsterAilmentChangesLocked(player, clock.At);
+            Assert.Equal(6, target.Walk.Speed, 6);
+
+            double start = clock.At;
+            target.Walk.Order(130, 100, clock.At);
+            clock.At += .25;
+            Game.MonsterAilmentChangesLocked(player, clock.At);
+            Assert.Equal(6.5, target.Walk.Speed, 6);
+            clock.At = start + 30;
+            Game.AdvanceFlaskRecovery(player, start, clock.At);
+            Assert.False(player.FlaskEffects.AnyLife);
+            Hit(expired);
+            Assert.Equal(baseSpeed, expired.Walk.Speed, 6);
+        }
+        finally
+        {
+            Game.AreaUpdateContext.Value = previous;
+        }
+    }
+
+    sealed class VineClock : IPlayerUpdateSchedule
+    {
+        public double At = 1;
+        public double Now(Player player) => At;
+        public Task Wait(int milliseconds, CancellationToken stopping) => Task.CompletedTask;
+    }
+
+    [Fact]
     public void Aggravated_bleeding_single_strongest_rule_stun_mastery_and_zero_phys_aggravate()
     {
         // 1. Single-bleed rule in MonsterIgnites.Dealing: an aggravated bleed scales by (1 + extra) and competes as one

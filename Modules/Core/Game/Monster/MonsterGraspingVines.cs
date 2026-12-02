@@ -23,14 +23,16 @@ public static partial class Game
 
     static readonly RuleTable<SpawnedMonster, MonsterGraspingVines> MonsterVines = new();
 
-    public static void AddMonsterGraspingVineLocked(SpawnedMonster monster, double now)
+    public static void AddMonsterGraspingVineLocked(SpawnedMonster monster, double now) =>
+        AddMonsterGraspingVineLocked(monster, now, BuffRows.Of(MonsterGraspingVinesBuffRow) is { Limit: > 0 } row ? row.Limit : 5);
+
+    static void AddMonsterGraspingVineLocked(SpawnedMonster monster, double now, int limit)
     {
         if (monster.EntranceGrace) return;
         if (!MonsterVines.TryGetValue(monster, out var vines))
             MonsterVines.AddOrUpdate(monster, vines = new(now));
         vines.Advance(monster, now);
-        int limit = BuffRows.Of(MonsterGraspingVinesBuffRow) is { Limit: > 0 } row ? row.Limit : 5;
-        vines.Stacks = Math.Min(vines.Stacks + 1, limit);
+        if (vines.Stacks < limit) vines.Stacks++;
     }
 
     static double StepMonsterGraspingVinesLocked(GameArea area, uint id, SpawnedMonster monster, double now)
