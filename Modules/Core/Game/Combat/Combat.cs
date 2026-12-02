@@ -3601,7 +3601,7 @@ public static partial class Game
             else if (scourge)
                 StartScourgeChannel(player, gem, action, generation, channelSequence, initialAim, initialCostPaid);
             else if (initialCostPaid && divine is not null)
-                PulseDivineIre(player, divine, gem, lycia?.Pact.DamageMore ?? 1);
+                PulseDivineIre(player, divine, gem, lycia?.Pact.DamageMore ?? 1, initialLifePaid);
             else if (initialCostPaid && storm is not null)
                 PulseStormbind(player, storm, storm.InitialMana, lycia?.Pact.DamageMore ?? 1);
             // Overheat's per-3 value, read once for the channel rather than a skill build on every tick.
@@ -3752,7 +3752,7 @@ public static partial class Game
                 }
                 if (divineIre)
                 {
-                    if (divine is not null) PulseDivineIre(player, divine, gem, lycia?.Pact.DamageMore ?? 1);
+                    if (divine is not null) PulseDivineIre(player, divine, gem, lycia?.Pact.DamageMore ?? 1, stageLifePaid);
                     continue;
                 }
                 if (stormbind)

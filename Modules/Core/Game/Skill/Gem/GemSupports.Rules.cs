@@ -1160,7 +1160,13 @@ public static partial class Game
 
     public static SupportedHitInputs? SupportedHitInputsFor(Player player, ushort skillId, bool? area = null,
         SkillCatalog.Unarmed? weapon = null, IReadOnlyDictionary<ChargeType, int>? charges = null, SupportedGem? capturedGem = null,
-        bool projectile = false, int addedChaos = 0, bool totem = false, uint? projectileTotemLife = null, int paidLifeCost = 0)
+        bool projectile = false, int addedChaos = 0, bool totem = false, uint? projectileTotemLife = null) =>
+        SupportedHitInputsFor(player, skillId, paidLifeCost: 0, area, weapon, charges, capturedGem, projectile, addedChaos,
+            totem, projectileTotemLife);
+
+    static SupportedHitInputs? SupportedHitInputsFor(Player player, ushort skillId, int paidLifeCost, bool? area = null,
+        SkillCatalog.Unarmed? weapon = null, IReadOnlyDictionary<ChargeType, int>? charges = null, SupportedGem? capturedGem = null,
+        bool projectile = false, int addedChaos = 0, bool totem = false, uint? projectileTotemLife = null)
     {
         var gem = capturedGem ?? SupportedSkill(player, skillId);
         bool wildStrike = IsWildStrike(gem.Effect);
