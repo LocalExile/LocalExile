@@ -4054,9 +4054,10 @@ public static partial class Game
     // the aim when the caster has nova_spells_cast_at_target_location (Devout of Lunaris: "Nova Spells Cast at the
     // targeted location instead of around you"; the client's 0x2a6e).
     public static (int X, int Y) SpellCentre(Player player, int effect, (int X, int Y) from, (int X, int Y) to) =>
-        !SkillsFor(player).IsSelfTargeted(effect) || SkillsFor(player).IsNova(effect)
-            && Stat.NovaSpellsCastAtTargetLocation is var key && CharacterPlayerStats(player).GetValueOrDefault(key) != 0
-            ? to : from;
+        !SkillsFor(player).IsSelfTargeted(effect) || NovaTargetsLocation(player, effect) ? to : from;
+
+    static bool NovaTargetsLocation(Player player, int effect) => SkillsFor(player).IsNova(effect)
+        && CharacterPlayerStats(player).GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0;
 
     // A gem skill without a projectile (strikes, slams, area spells): a first, simple hit (2026-10-23). It lands once, after
     // the attack contact (attacks) or the area cast clip's contact (spells: AnimationContacts.SpellAreaRelease), on every
