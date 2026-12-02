@@ -1741,7 +1741,7 @@ public static partial class Game
         var slots = EquippedArmourDefences(player, EquipmentInput).ToArray();
         var shieldDefence = slots.FirstOrDefault(d => d.Row == PlayerInventories.Offhand1).Defence;
         decimal extraShieldArmour = EquipmentInput(Stat.ArmourFromShieldDoubled) == 0 ? 0 : shieldDefence.Armour;
-        var body = slots.FirstOrDefault(d => d.Row == PlayerInventories.BodyArmour).Defence;
+        var bodyDefence = slots.FirstOrDefault(d => d.Row == PlayerInventories.BodyArmour).Defence;
         var helmet = slots.FirstOrDefault(d => d.Row == PlayerInventories.Helmet).Defence;
         var gloves = slots.FirstOrDefault(d => d.Row == PlayerInventories.Gloves).Defence;
         var boots = slots.FirstOrDefault(d => d.Row == PlayerInventories.Boots).Defence;
@@ -1754,7 +1754,7 @@ public static partial class Game
             wardFromOtherDefences += (long)(boots.EnergyShield / 10)
                 * bootWard;
         if (EquipmentInput(Stat.AdditionalMaximumAllElementalResistancesPctIfAllEquipmentGrantsArmour) is int armourMastery and not 0
-            && helmet.Armour > 0 && body.Armour > 0
+            && helmet.Armour > 0 && bodyDefence.Armour > 0
             && slots.Any(d => d.Row == PlayerInventories.Gloves && d.Defence.Armour > 0)
             && slots.Any(d => d.Row == PlayerInventories.Boots && d.Defence.Armour > 0))
         {
@@ -1765,18 +1765,15 @@ public static partial class Game
                 LightningMaxResistance = ActorScale.Saturate((long)bonus.LightningMaxResistance + armourMastery),
             };
         }
+        // The mastery reads evasion on the item, before its defences contribute Ward to the character.
+        var body = bodyDefence;
+        if (EquipmentInput(Stat.MaximumEnergyShieldPlusPerXBodyArmourEvasionRating) > 0
+            && EquipmentInput(Stat.WardInsteadOfPctBodyArmourAndEvasion) > 0)
+            body = EquippedArmourDefences(player).FirstOrDefault(d => d.Row == PlayerInventories.BodyArmour).Defence;
         int EquipmentStat(uint key) => sources.GetValueOrDefault(key);
         var converted = ConvertEquipmentEnergyShield(player, EquipmentStat, gear.EnergyShield);
         int bodyEvasionStep = EquipmentInput(Stat.MaximumEnergyShieldPlusPerXBodyArmourEvasionRating);
         long bodyArmourEnergyShield = bodyEvasionStep > 0 ? (long)(body.Evasion / bodyEvasionStep) : 0;
-
-        if (bodyEvasionStep > 0 && EquipmentInput(Stat.WardInsteadOfPctBodyArmourAndEvasion) > 0)
-        {
-            decimal bodyItemEvasion = EquippedArmourDefences(player)
-                .FirstOrDefault(d => d.Row == PlayerInventories.BodyArmour).Defence.Evasion;
-            bodyArmourEnergyShield = (long)(bodyItemEvasion / bodyEvasionStep);
-        }
-
         bonus = bonus with
         {
             Armour = bonus.Armour + gear.Armour + extraShieldArmour,
@@ -1785,7 +1782,7 @@ public static partial class Game
             Ward = bonus.Ward + wardFromOtherDefences,
             EquipmentWard = gear.Ward,
             ShieldWard = shieldDefence.Ward,
-            BodyWard = body.Ward,
+            BodyWard = bodyDefence.Ward,
             HelmetWard = helmet.Ward,
             GlovesBootsWard = gloves.Ward + boots.Ward,
             EquipmentWardPct = EquipmentInput(Stat.WardFromArmourItemPlusPct),
@@ -1794,8 +1791,8 @@ public static partial class Game
             EnergyShield = ActorScale.Saturate((long)bonus.EnergyShield + converted.EnergyShield + bodyArmourEnergyShield),
             // ES-to-Life consumes the local item source before any shield/global increases can act on it.
             ShieldEnergyShield = converted.EnergyShield == 0 ? 0 : shieldDefence.EnergyShield,
-            BodyArmour = body.Armour, BodyEvasion = body.Evasion,
-            BodyEnergyShield = converted.EnergyShield == 0 ? 0 : body.EnergyShield,
+            BodyArmour = bodyDefence.Armour, BodyEvasion = bodyDefence.Evasion,
+            BodyEnergyShield = converted.EnergyShield == 0 ? 0 : bodyDefence.EnergyShield,
             HelmetEnergyShield = converted.EnergyShield == 0 ? 0 : helmet.EnergyShield,
             GlovesBootsArmour = gloves.Armour + boots.Armour, GlovesBootsEvasion = gloves.Evasion + boots.Evasion,
             HelmetGlovesArmour = helmet.Armour + gloves.Armour, GlovesArmour = gloves.Armour,
