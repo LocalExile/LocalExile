@@ -730,6 +730,7 @@ public sealed class SkillCatalog
     public bool IsExceptional(int gemRow, int variantIndex) => _families.IsExceptional(gemRow, variantIndex);
 
     public bool GemHasTag(int gemRow, int variantIndex, string tag) => _families.HasTag(gemRow, variantIndex, tag);
+    public bool EffectHasGemTag(int effectRow, string tag) => _families.EffectHasTag(effectRow, tag);
 
     public bool IndexableGemMatches(int index, int gemRow) => _families.IndexableMatches(index, gemRow);
 

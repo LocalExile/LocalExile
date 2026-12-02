@@ -753,8 +753,15 @@ public static partial class Game
         var galvanic = playerHit ? player.ProjectileRuntime?.GalvanicShockBonus() ?? default : default;
         bool allMaceDamageCanChill = !spell && maceOrSceptreContact
             && (Player(Stat.AllDamageFromMaceAndSceptreAlsoChills) != 0 || Skill(Stat.AllDamageFromMaceAndSceptreAlsoChills) != 0);
+        bool prismaticSap = false;
+        if (Player(Stat.PrismaticSkillsAlwaysInflictSapped) != 0)
+        {
+            int hitEffect = sourceEffect >= 0 ? sourceEffect : sourceSkill != 0 ? SupportedSkill(player, sourceSkill).Effect : -1;
+            prismaticSap = hitEffect >= 0 && SkillsFor(player).EffectHasGemTag(hitEffect, "random_element");
+        }
         int Attacker(uint name)
         {
+            if (name == Stat.VirtualAlwaysInflictSapped && prismaticSap) return 1;
             if (name == Stat.LocalHitsAlwaysInflictElementalAilments)
                 return spell ? 0 : Skill(name);
             int value = Player(name) + PanelStats.Of(name, Skill);
