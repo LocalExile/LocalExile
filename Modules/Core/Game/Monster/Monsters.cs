@@ -130,6 +130,13 @@ public static partial class Game
             return Art(WithBehaviourVariation(player, effect, (attack with { Seconds = attack.Seconds / TempleIncinerateStageCount }).SkillStats()));
         if (attack.Projectile is not null) return Art(MonsterProjectileSkillStats(player, effect, level, attack));
         var own = Art(WithBehaviourVariation(player, effect, attack.SkillStats()));
+        if (effect == BoarBanditReaveEffect && BoarReaveRepeats(catalog, level) is > 0 and var repeats)
+            return [.. own, (Stat.AttackRepeatCount, repeats)];
+        if (effect == ExilePerforate)
+        {
+            int spears = NativeMonsterStat(NativeMonsterSkillStats(catalog, effect, (byte)level), Stat.BloodSpearsBaseNumberOfSpears);
+            return [.. own, (Stat.VirtualBloodSpearsTotalNumberOfSpears, spears)];
+        }
         if (catalog.EffectId(effect) == "InsectSuicideExplosionHuge") return EssenceInsectSkillStats(player, attack, own, effects);
         if (!attack.Ranged) return own;
         var raw = catalog.EffectStats(effect, level);
@@ -2648,7 +2655,8 @@ public static partial class Game
                 seconds /= ProtectorAttackSpeedFactor(player, m, now);
         }
         m.MeleeClock = null;
-        m.BusyUntil = startedAt + seconds + player.LockstepActionTail;
+        int uses = a.Effect == BoarBanditReaveEffect ? 1 + BoarReaveRepeats(SkillsFor(player), m.Level) : 1;
+        m.BusyUntil = startedAt + uses * seconds + player.LockstepActionTail;
         if (a.Summon is { } summoning) m.SummonReadyAt = startedAt + summoning.CooldownSeconds;
         if (a.CooldownSeconds > 0 && m.Kit.Count == 0) m.CooldownReadyAt = startedAt + a.CooldownSeconds;
         m.SwingGeneration = action;
@@ -2660,7 +2668,7 @@ public static partial class Game
         // attack ordered in frame n was ended in n + 30 and its walk stood from n + 31 (tick trace 2026-11-10, two of
         // two; only that duration is traced).
         m.ClientActionWalkStop = player.Connection.LockstepClient && (!generic || a.InPlace) && m.Walk.Moving(startedAt)
-            && LockstepCountdownFrames((float)seconds) is { } frames ? startedAt + frames * (FrameMs / 1000d) : null;
+            && LockstepCountdownFrames((float)seconds) is { } frames ? startedAt + uses * frames * (FrameMs / 1000d) : null;
         // The accepted action owns the sequence that its later hit must name (0x14219aa10, 0x141e977f0).
         // Assign it after admission and carry it with the order, including through a projectile's flight.
         if (player.Connection.LockstepClient && a.Summon is not { KeepsAttack: false }) sequence = m.NextSequence();
@@ -2744,6 +2752,7 @@ public static partial class Game
             seq = sequence ?? player.NextActionSequence();
         }
         double startedAt = 0;
+        double contactDelay = 0;
         bool meleeClock = false;
         (int X, int Y)? projectileAim = null;
         (int X, int Y) stormAim = default;
@@ -2897,7 +2906,8 @@ public static partial class Game
                     LockstepShotAt(startedAt, MonsterLaunchDelay(a, contact, seconds)), seq);
                 return false;
             }
-            if (!await WaitMonsterActionTime(player, id, m, action, startedAt + MonsterLaunchDelay(a, contact, seconds))) return false;
+            contactDelay = MonsterLaunchDelay(a, contact, seconds);
+            if (!await WaitMonsterActionTime(player, id, m, action, startedAt + contactDelay)) return false;
         }
         if (a.Summon is { KeepsAttack: false } summon)
         {
@@ -3006,7 +3016,30 @@ public static partial class Game
         }
         if (a.AreaRadius > 0 && !area)
         {
-            await MonsterAreaHit(player, id, m, a, action, areaAim, a.AreaRadius * m.Effects.AreaScaleFactor, seq);
+            if (a.Effect == BoarBanditReaveEffect)
+            {
+                int repeats = BoarReaveRepeats(SkillsFor(player), m.Level);
+                double period = player.Connection.LockstepClient && LockstepCountdownFrames((float)seconds) is int frames
+                    ? frames * (FrameMs / 1000d) : seconds;
+                for (int hit = 0; hit <= repeats; hit++)
+                {
+                    if (hit > 0 && !await WaitMonsterActionTime(player, id, m, action,
+                            startedAt + contactDelay + hit * period)) return false;
+                    await MonsterAreaHit(player, id, m, a, action, areaAim, a.AreaRadius * m.Effects.AreaScaleFactor, seq,
+                        reaveFrom: beamOrigin);
+                }
+                return false;
+            }
+            if (a.Effect == DwellerGroundSlamEffect)
+            {
+                await DwellerGroundSlam(player, id, m, a, action, seq, beamOrigin, beamAim);
+                return false;
+            }
+            await MonsterAreaHit(player, id, m, a, action, areaAim, a.AreaRadius * m.Effects.AreaScaleFactor, seq,
+                reaveFrom: null);
+            if (a.Effect == FleshrendDesecrate)
+                await DesecrateMonsterCorpses(player, m, FleshrendDesecrate, areaAim,
+                    () => MonsterActionCurrent(player, id, m, action));
             return false;
         }
         if (area) { await MonsterAreaContact(player, id, m, a, action, areaRadius, seq); return false; }
