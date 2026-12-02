@@ -76,24 +76,25 @@ public static class AttackBaseCriticalStrike
     }
 
     public static int Chance(bool weaponInMainHand, int weaponBase, long increasedPct, Func<uint, int> raw,
-        Func<uint, int>? skill = null) =>
-        ChanceOfBase(OfMainHand(weaponInMainHand, weaponBase, raw), increasedPct, raw, skill);
+        Func<uint, int>? skill = null, int meleeMore = 0) =>
+        ChanceOfBase(OfMainHand(weaponInMainHand, weaponBase, raw), increasedPct, raw, skill, meleeMore);
 
     /// <summary>The selected attack's resolved intrinsic base, with actor and own BASE before global/own INC.</summary>
     public static int ChanceOfBase(int intrinsic, long increasedPct, Func<uint, int> raw,
-        Func<uint, int>? skill = null)
+        Func<uint, int>? skill = null, int meleeMore = 0)
     {
         int Own(uint name) => skill?.Invoke(name) ?? 0;
         if (raw(Stat.GlobalCannotCrit) != 0 || raw(Stat.VirtualGlobalCannotCrit) != 0
             || raw(Stat.CannotCriticalStrikeWithAttacks) != 0 || Own(Stat.GlobalCannotCrit) != 0
             || Own(Stat.VirtualGlobalCannotCrit) != 0 || Own(Stat.CannotCriticalStrikeWithAttacks) != 0) return 0;
-        return AddedBaseCriticalStrike.Chance(intrinsic, increasedPct, spell: false, raw, skill);
+        return AddedBaseCriticalStrike.Chance(intrinsic, increasedPct, spell: false, raw, skill, meleeMore);
     }
 
     public static bool IsInput(uint name) => name is WeaponOverrideStat or UnarmedBaseStat
         or Stat.AttackCriticalStrikeChancePlusPctPer200AccuracyRating
         or AddedBaseCriticalStrike.Generic or AddedBaseCriticalStrike.Attack or AddedBaseCriticalStrike.Spell
         or Stat.GlobalCannotCrit or Stat.VirtualGlobalCannotCrit or Stat.CannotCriticalStrikeWithAttacks
+        or Stat.KeystoneBlindMonk or Stat.KeystoneBlindMonkMeleeCriticalStrikeChancePlusPctFinal
         or Stat.SpellCriticalStrikeChancePlusPct // Also refresh the pooled spell reference used by /crit.
         || CriticalChanceFinal.IsInput(name) || Increases.Any(input => input.Stat == name);
 }
