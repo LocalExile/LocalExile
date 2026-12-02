@@ -67,6 +67,7 @@ public static class CharacterStats
         public bool EvasionBasedOnWard { get; init; }
         public bool ImpalesNearbyEnemies { get; init; }
         public bool HalveColdAndLightningResistance { get; init; }
+        public (int? Fire, int? Cold, int? Lightning) FixedElementalResistances { get; init; }
         public bool ZeroElementalResistance { get; init; }
         public bool ZeroChaosResistance { get; init; }
         public bool IgnoreLightningResistance { get; init; }
