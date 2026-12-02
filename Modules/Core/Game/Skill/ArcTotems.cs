@@ -54,8 +54,9 @@ public static partial class Game
         if (!player.Area.Monsters.TryGetValue(first, out var primary) || !ArcProxyTarget(player, first, primary)) return;
         var at = primary.Walk.Position(now);
         if (Dist(at, placed.At) > PlacedArcTargetRange) return;
-        int range = placed.Own.GetValueOrDefault(Stat.ArcChainDistance);
         var caster = placed.Offense?.Caster ?? CharacterPlayerStats(player);
+        int range = ArcChainRange(placed.Own.GetValueOrDefault(Stat.ArcChainDistance),
+            (long)placed.Own.GetValueOrDefault(Stat.ChainingRangePlusPct) + caster.GetValueOrDefault(Stat.ChainingRangePlusPct));
         var targets = ArcSplitTargets(player, first, at, now, range, ArcSplitCount(placed.Own, caster)).ToHashSet();
         targets.Add(first);
         PlacedAreaDamageLocked(player, placed, at, range, now, damageMore, currentSkill: true, spellDamage: true,
@@ -114,8 +115,8 @@ public static partial class Game
             if (first == 0) return;
             var stats = MergeSkillStats(caster, source.Stats);
             int Get(uint key) => stats.GetValueOrDefault(key);
-            int range = Get(Stat.ArcChainDistance);
-            int chains = Math.Max(0, Get(Stat.NumberOfChains)) + beamChains;
+            int range = ArcChainRange(Get(Stat.ArcChainDistance), Get(Stat.ChainingRangePlusPct));
+            int chains = FinalChainCount((long)Get(Stat.NumberOfChains) + beamChains, Get(Stat.SupportChainCountPlusPctFinal));
             if (effect == VaalArcEffect) VaalArcChainTargets(player, first, origin, now, range, chains, Land);
             else ArcChainTargets(player, first, origin, now, range, chains, effect == "ArcAltY", Land);
 
@@ -180,8 +181,9 @@ public static partial class Game
         var resistance = HitResistMods(caster, skill.Stats);
         var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: true,
             elementalSkill: IsElementalSkill(player, skill.Effect));
-        int range = Get(Stat.ArcChainDistance);
-        int chains = Math.Max(0, Get(Stat.NumberOfChains));
+        int range = ArcChainRange(Get(Stat.ArcChainDistance), Get(Stat.ChainingRangePlusPct));
+        int chains = FinalChainCount(Get(Stat.NumberOfChains), Get(Stat.SupportChainCountPlusPctFinal));
+        var cull = new Cull(0, 0, CannotKill: Get(Stat.HitsCannotKillEnemies) != 0);
         string? effect = SkillsFor(player).EffectId(skill.Effect);
         int extraRolls = hitRolls.WithSkillLuck(ArcExtraRolls(player, effect, caster)).DamageExtraRolls;
         void Land(uint id, int remaining, (int X, int Y) from)
@@ -251,10 +253,15 @@ public static partial class Game
             kind: kind, code: code, angle: angle, u3c: u3c, u3e: u3e));
     }
 
+    static int ArcChainRange(int distance, long increased) =>
+        (int)Math.Clamp(Math.Round(distance * (1 + increased / 100d)), 0, int.MaxValue);
+
     static int ArcSplitCount(IReadOnlyDictionary<uint, int> skill, IReadOnlyDictionary<uint, int> caster) =>
-        (int)Math.Clamp((long)skill.GetValueOrDefault(Stat.ProjectileNumberToSplit)
+        Math.Min(256, FinalChainCount((long)skill.GetValueOrDefault(Stat.ProjectileNumberToSplit)
             + caster.GetValueOrDefault(Stat.ProjectileNumberToSplit)
-            + skill.GetValueOrDefault(Stat.NumberOfChains) + caster.GetValueOrDefault(Stat.NumberOfChains), 0, 256);
+            + skill.GetValueOrDefault(Stat.NumberOfChains) + caster.GetValueOrDefault(Stat.NumberOfChains),
+            ActorScale.Saturate((long)skill.GetValueOrDefault(Stat.SupportChainCountPlusPctFinal)
+                + caster.GetValueOrDefault(Stat.SupportChainCountPlusPctFinal))));
 
     static IEnumerable<uint> ArcSplitTargets(Player player, uint primary, (int X, int Y) at, double now, int range, int splits) =>
         player.Area.MonstersNear(at, range).Where(p => p.Key != primary && ArcProxyTarget(player, p.Key, p.Value))

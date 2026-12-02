@@ -255,7 +255,8 @@ public static partial class Game
         {
             if (target == 0 || !player.Area.Monsters.TryGetValue(target, out var first) || !Available(target, first))
                 yield break;
-            int chains = Math.Max(0, GolemStat(skill.Stats, Stat.NumberOfChains));
+            int chains = FinalChainCount(GolemStat(skill.Stats, Stat.NumberOfChains),
+                GolemStat(skill.Stats, Stat.SupportChainCountPlusPctFinal));
             var centre = first.Walk.Position(now);
             yield return (target, first, player.Walk.Position(now));
             if (chains == 0) yield break;
