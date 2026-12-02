@@ -142,9 +142,7 @@ public static partial class Game
     static UtilityFlaskUse UtilityFlaskUseFor(Player player, byte slot, Item flask, UtilityFlasks.Utility utility,
         IReadOnlyDictionary<uint, int> local, Func<uint, int> get, int playerLevel)
     {
-        int adjacentEffect = AdjacentTinctureFlaskEffect(player, slot, get, AreaTime(player));
-        Func<uint, int> flaskCharacter = adjacentEffect == 0 ? get
-            : stat => stat == Stat.FlaskEffectPlusPct ? get(stat) + adjacentEffect : get(stat);
+        var flaskCharacter = WithFlaskSlotEffect(player, slot, flask, get);
         double finalMultiplier = MapFlaskEffectMultiplier(player);
         var (stats, seconds) = ItemUtilityFlaskFor(utility, flask, local, flaskCharacter, playerLevel, finalMultiplier);
         int heal = local.GetValueOrDefault(Stat.LocalUniqueFlaskInstantlyRecoversPctMaximumLife);
@@ -155,6 +153,19 @@ public static partial class Game
         int selfChaosRate = selfChaos > 0 ? UtilityFlasks.Scale(selfChaos, effectPower) : 0;
         int flatSelfChaosRate = flatSelfChaos > 0 ? UtilityFlasks.Scale(flatSelfChaos, effectPower) : 0;
         return new(stats, seconds, effectPower, selfChaosRate, flatSelfChaosRate);
+    }
+
+    static Func<uint, int> WithFlaskSlotEffect(Player player, byte slot, Item flask, Func<uint, int> get)
+    {
+        int adjacent = AdjacentTinctureFlaskEffect(player, slot, get, AreaTime(player));
+        int isolated = flask.Rarity == ItemRarity.Magic ? get(Stat.MagicFlaskEffectPlusPctIfNoFlasksAdjacent) : 0;
+        if (isolated != 0 && ItemsOf(player).Items(PlayerInventories.Flask)
+            .Any(entry => Math.Abs((int)entry.X - slot) == 1
+                && ItemsFor(player).ByHash(entry.Item.TypeHash)?.Class.EndsWith("Flask", StringComparison.Ordinal) == true))
+            isolated = 0;
+        int bonus = ActorScale.Saturate((long)adjacent + isolated);
+        return bonus == 0 ? get : stat => stat == Stat.FlaskEffectPlusPct
+            ? ActorScale.Saturate((long)get(stat) + bonus) : get(stat);
     }
 
     readonly record struct UtilityFlaskUse(IReadOnlyList<UtilityFlasks.Source> Stats, double Seconds, double EffectPower,
