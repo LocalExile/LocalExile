@@ -269,10 +269,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Dread run dedicated multi-phase controllers with `world.db` `drop_boss_items` tables.
   Code: `Modules/Core/Game/Monster/PinnacleBosses/`, `ItemDrops.cs`, `sql/updates/pending_world/`.
   Docs: [21](../docs/protocol/21-hideouts.md).
-- Incarnation of Fear (verified live in 3.29.3d): Valdo's study memory (props dissolving, young Zana's and Valdo's lines,
-  the boss hidden and untargetable until the transform) and its poewiki kit on the `PrisonerBoss.act` clips, each held
-  for its clip's length; Crush, Scorch, Ignite and fire conversion from its skill stats; Orb Fire stops life and energy
-  shield recovery (its fire and maximum-resistance values are not in the client tables).
+- Incarnation of Fear (verified live in 3.29.3d): Valdo's study memory (props dissolving, young Zana's and Valdo's
+  lines, the boss hidden and untargetable until the transform) and its poewiki kit on the `PrisonerBoss.act` clips, each
+  held for its clip's length; Crush, Scorch, Ignite and fire conversion from its skill stats; Orb Fire stops life and
+  energy shield recovery (its fire and maximum-resistance values are not in the client tables).
   Code: `MemoryBossFights.cs`, `MemoryBossFight.cs`, `MemoryArena.cs`.
 
 - Enemy Ancestral Protector attacks use the native parent range ([14](../docs/protocol/14-monster-packs.md)).
