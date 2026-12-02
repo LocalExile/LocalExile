@@ -12,6 +12,7 @@ public sealed partial class Player
     public ChannelPaymentReceipt? PaidChannel;
     public double NonChaosDotBypassCarry;
     public double NonChaosDotTakenCarry;
+    public double NonChaosDotManaCarry;
     public double ChaosDotBypassCarry;
     public double ChaosDotManaCarry;
 }

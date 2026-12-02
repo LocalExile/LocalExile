@@ -137,13 +137,18 @@ public static partial class Game
     static int DamagePlayerNonChaosOverTime(Player player, DamageType type, int damage, double now, Func<uint, int> stat,
         ref double bypassCarry, double[]? observationWeights = null, DotShares observation = DotShares.ShiftedPhysical)
     {
+        if (damage <= 0 || player.Immune) return 0;
         if (!ConvertsElementalDamageToHealing(type, stat))
         {
             if (observationWeights is null) GameEvents.RunPlayerDamageOverTime(player, type, damage, now);
             else ReportShiftedDot(player, observation, observationWeights, type, damage, now);
-            int bypass = ActorScale.Saturate((long)stat(IncomingResourceDefences.BypassStat)
+            bool divineFlesh = stat(Stat.KeystoneDivineFlesh) != 0;
+            bool protectsMana = !divineFlesh
+                && (stat(Stat.VirtualEnergyShieldProtectsMana) != 0 || stat(Stat.KeystoneEldritchBattery) != 0);
+            int bypass = protectsMana ? 100 : ActorScale.Saturate((long)stat(IncomingResourceDefences.BypassStat)
                 + (type == DamageType.Physical ? stat(Stat.PctPhysicalDamageBypassesEnergyShield) : 0));
-            return IncomingResourceDefences.DamageOverTime(player.EnergyShield, damage, bypass, now, ref bypassCarry);
+            int remaining = IncomingResourceDefences.DamageOverTime(player.EnergyShield, damage, bypass, now, ref bypassCarry);
+            return DamageManaBeforeLifeOverTime(player, type, remaining, now, stat, protectsMana, ref player.NonChaosDotManaCarry);
         }
         RecoverElementalDamageAsLife(player, damage, stat);
         return 0;
@@ -356,39 +361,44 @@ public static partial class Game
         int chaosBypass = Get(Stat.KeystoneDivineFlesh) != 0 ? 100 : ChaosEnergyShieldBypassPct(player, playerStats);
         int remaining = IncomingResourceDefences.DamageOverTime(player.EnergyShield, chaosDamage,
             protectsMana ? 100 : chaosBypass, at, ref player.ChaosDotBypassCarry);
+        return DamageManaBeforeLifeOverTime(player, DamageType.Chaos, remaining, at, Get,
+            protectsMana && chaosBypass == 0, ref player.ChaosDotManaCarry);
+    }
+
+    static int DamageManaBeforeLifeOverTime(Player player, DamageType type, int remaining, double at,
+        Func<uint, int> get, bool shieldProtectsMana, ref double carry)
+    {
         if (remaining <= 0) return 0;
-        int manaPct = PlayerDamageTaken.ManaBeforeLifePct(GameServer.Core.World.DamageType.Chaos, Get);
+        int manaPct = PlayerDamageTaken.ManaBeforeLifePct(type, get);
         if (manaPct <= 0)
         {
-            player.ChaosDotManaCarry = 0;
+            carry = 0;
             return remaining;
         }
-        bool esProtectsManaFromChaos = protectsMana && chaosBypass == 0;
-        int manaPool = esProtectsManaFromChaos
+        int manaPool = shieldProtectsMana
             ? (int)Math.Min(int.MaxValue, (long)player.PlayerMana + player.EnergyShield.Current)
             : (int)player.PlayerMana;
         int fromMana;
         if (manaPct >= 100)
         {
-            player.ChaosDotManaCarry = 0;
+            carry = 0;
             fromMana = Math.Min(manaPool, remaining);
         }
         else
         {
-            double share = remaining * (manaPct / 100.0) + player.ChaosDotManaCarry;
+            double share = remaining * (manaPct / 100.0) + carry;
             int desired = (int)Math.Floor(share + 1e-9);
-            player.ChaosDotManaCarry = share - desired;
+            carry = share - desired;
             fromMana = Math.Clamp(desired, 0, manaPool);
         }
         if (fromMana > 0)
         {
-            int toMana = esProtectsManaFromChaos ? player.EnergyShield.Damage(fromMana, false, at) : fromMana;
+            int toMana = shieldProtectsMana ? player.EnergyShield.Damage(fromMana, false, at) : fromMana;
             player.PlayerMana -= (uint)Math.Min(toMana, player.PlayerMana);
         }
         return remaining - fromMana;
     }
 
-    // Routing keeps a physical subtotal and a shared elemental subtotal. Preserve the elements' original proportions.
     static DamagePacket RemainingNonChaosDamageTypes(DamagePacket original, int physical, int elemental)
     {
         var result = GameServer.Core.World.DamagePacket.Empty;

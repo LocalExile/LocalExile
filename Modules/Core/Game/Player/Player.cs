@@ -1375,6 +1375,13 @@ public static partial class Game
         }
         int lifeTrap = IncomingResourceDefences.DamageOverTime(player.EnergyShield, trapWhole,
             incomingStat(IncomingResourceDefences.BypassStat), now, ref player.NonChaosDotBypassCarry);
+        if (player.Degens.RawChaos > 0 && !player.Immune && incomingStat(Stat.BaseCannotBeDamaged) == 0)
+        {
+            stats ??= CharacterPlayerStats(player);
+            int chaosLife = ApplyShiftedOverTimeDamageLocked(player, DamageType.Chaos, player.Degens.RawChaos * effectSeconds,
+                recoveryFrom, now, stats, PlayerImmunities(player, stats), out _);
+            lifeTrap = ActorScale.Saturate((long)lifeTrap + chaosLife);
+        }
         if (player.Degens.Physical > 0)
         {
             double bloodRage = BloodRageDegen(player);
@@ -1558,8 +1565,8 @@ public static partial class Game
                     ClearEssenceAuraExposure(player);
                     ResetDotRounding(player);
                     lifeCarry = manaCarry = burnCarry = trapCarry = physicalTrapCarry = elementalHealingCarry = flaskCarry = 0;
-                    player.NonChaosDotBypassCarry = player.NonChaosDotTakenCarry =
-                        player.ChaosDotBypassCarry = 0;
+                    player.NonChaosDotBypassCarry = player.NonChaosDotTakenCarry = player.NonChaosDotManaCarry =
+                        player.ChaosDotBypassCarry = player.ChaosDotManaCarry = 0;
                     FortificationOf(player).Clear();
                     leech.Clear(now);
                     player.LifeRecoup.Clear();
