@@ -160,7 +160,7 @@ public static partial class MonsterSkills
         if (effect == HailrakeArcticArmour) row = BuffRows.GetValueOrDefault("new_arctic_armour");
         return shape switch
         {
-            MonsterSkillShape.Travel => new(shape, 0, 0, stats, TravelMinRange),
+            MonsterSkillShape.Travel => new(shape, 0, seconds ?? 0, stats, TravelMinRange),
             MonsterSkillShape.Curse => new(shape, row, seconds ?? CurseSeconds, stats),
             _ => new(shape, row, Math.Max(seconds ?? SelfSeconds, 1), stats)
             {
