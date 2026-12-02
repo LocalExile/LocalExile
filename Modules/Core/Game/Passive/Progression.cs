@@ -1678,6 +1678,8 @@ public static partial class Game
                 LightningMaxResistance = bonus.LightningMaxResistance - 15,
             };
         int EquipmentInput(uint key) => sources.GetValueOrDefault(key);
+        int armourMovement = EquipmentInput(Stat.IgnoreArmourMovementPenalties) == 0
+            ? EquippedArmourMovementSpeed(player) : 0;
         var gear = EquippedBaseDefences(player, EquipmentInput);
         var slots = EquippedArmourDefences(player, EquipmentInput).ToArray();
         var shieldDefence = slots.FirstOrDefault(d => d.Row == PlayerInventories.Offhand1).Defence;
@@ -1869,6 +1871,7 @@ public static partial class Game
                 ? auras.Where(a => a.EffectId == "TempestShield").Select(a => ReservationStat(player, a, Stat.ShieldSpellBlockPct)).DefaultIfEmpty(0).Max() : 0),
             MovementVelocityPct = bonus.MovementVelocityPct + aura.MovementVelocityPct + ShieldChargeMovementPct(player)
                 + FlickerMovementPct(player) + ElusiveMovementPct(player) + BladestormBonuses(player).MoveIncreased
+                + armourMovement
         };
         // Running utility flasks and Mageblood's permanent ones combined before one strongest-per-effect pass: the same
         // effect never counts twice.

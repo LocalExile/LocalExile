@@ -747,7 +747,7 @@ public static partial class Game
             PresentStats(player);
         }
         ConsumeCombatRush(player, skillId, supported, AreaTime(player));
-        if (!triggered && cost > 0 && player.PlayerLife > 0
+        if (upfront && !triggered && cost > 0 && player.PlayerLife > 0
             && playerStats.GetValueOrDefault(Stat.SelfPhysicalDamageOnSkillUsePctManaCost) is int scoldPct and > 0)
         {
             int physical = (int)Math.Clamp((long)cost * scoldPct / 100, 0, int.MaxValue);
