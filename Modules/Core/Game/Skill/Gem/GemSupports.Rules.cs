@@ -235,10 +235,11 @@ public static partial class Game
         ApplySupportStats(player, own, supports);
         ApplySocketedGolemEquipment(player, selected.Effect, host, local, own);
         AddIntensityBaseStats(player, selected.Effect, own);
-        if (CrueltySupportedStat is var crueltyFlag && own.GetValueOrDefault(crueltyFlag) != 0
+        if (MasteryMechanics.GrantsCruelty(own)
             && CrueltyActivePct(player, skillId) is int crueltyPct and > 0
             && CrueltyDotStat is var crueltyKey)
             own[crueltyKey] = own.GetValueOrDefault(crueltyKey) + crueltyPct;
+        MasteryMechanics.ApplyChaosSkillDuration(player, selected.Effect, own);
         ApplyBloodAndSandMeleeStats(player, selected.Effect, own);
         ApplyStanceMeleeBleed(player, selected.Effect, own);
         if (SkillsFor(player).IsAura(selected.Effect, supports.Select(s => s.Effect.Row)))
@@ -359,6 +360,11 @@ public static partial class Game
         if (grant.EffectId == IcestormEffect) own[Stat.FirestormUseServerEffects] = 1;
         if (grant.EffectId == BreachHandTrapEffect) ApplyBreachHandSocketDamage(host, own);
         AddIntensityBaseStats(player, grant.Effect, own);
+        if (MasteryMechanics.GrantsCruelty(own)
+            && CrueltyActivePct(player, 0) is int crueltyPct and > 0
+            && CrueltyDotStat is var crueltyKey)
+            own[crueltyKey] = own.GetValueOrDefault(crueltyKey) + crueltyPct;
+        MasteryMechanics.ApplyChaosSkillDuration(player, grant.Effect, own);
         if (SkillsFor(player).IsAura(grant.Effect, supports.Select(s => s.Effect.Row)))
             own[OwnAuraRestriction.BaseAura] = 1;
         own[OwnAuraRestriction.Aura] = OwnAuraRestriction.IsAura(own) ? 1 : 0;
@@ -960,8 +966,8 @@ public static partial class Game
             // Vicious Projectiles: "10% less Attack Speed".
             * Math.Max(.01, 1 + Get(Stat.SupportProjectileAttackSpeedPlusPctFinal) / 100.0)
             * (proxy ? Math.Max(.01, 1 + Get(Stat.Of("support_ancestor_slam_totem_attack_speed_+%_final")) / 100.0) : 1.0);
-        if (unarmedMelee && Get(Stat.UniqueBodyArmourUnarmedMeleeAttackSpeedPlusPctFinal) is not 0 and var unarmedMeleeSpeed)
-            more *= UnarmedMeleeAttackSpeedMultiplier(unarmedMeleeSpeed);
+        if (unarmedMelee)
+            more *= UnarmedMeleeAttackSpeedMultiplier(Get);
         if (proxy)
             more *= Math.Max(.01, 1 + Get(Stat.SupportAttackTotemAttackSpeedPlusPctFinal) / 100d)
                 * Math.Max(.01, 1 + Get(Stat.SupportFocusedBallistaTotemAttackSpeedPlusPctFinal) / 100d);
@@ -1668,9 +1674,6 @@ public static partial class Game
             var blasphemy = gem.Supports.FirstOrDefault(s => IsBlasphemySupport(s.Effect.Id));
             if (blasphemy is null) return null;
             sourceReservation = skills.Reservation(blasphemy.Effect.Row, blasphemy.Gem.Level);
-            var curseSources = StatSourceValues(player);
-            if (CurseNoReservationStat(effectId) is uint free && curseSources.GetValueOrDefault(free) != 0)
-                return new(0, 0, 0, 0);
         }
         if (sourceReservation is not { } reservation) return null;
         if (effectId == ManaInfusedStaffEffect && gem.Stats.GetValueOrDefault(
@@ -1695,9 +1698,13 @@ public static partial class Game
         }
         if (Get(Stat.BaseSkillNoLifeReservation) != 0 || Get(Stat.SkillNoLifeReservation) != 0)
             lifeFlat = lifePercent = 0;
-        // Mana-only exemptions never erase a Life reservation.
-        if (AuraCatalog.Supported(effectId) && Get(AuraCatalog.NoManaReservationStat(effectId)) != 0)
-            manaFlat = manaPercent = 0;
+        if (AuraCatalog.Supported(effectId))
+        {
+            if (convertedMineReservation is null && skills.ReservationExemptionInput(gem.Effect) is uint input && Get(input) != 0)
+                return new(0, 0, 0, 0);
+            if (AuraCatalog.RegisteredManaExemption(effectId) is uint legacy && Get(legacy) != 0)
+                manaFlat = manaPercent = 0;
+        }
         if (CurseNoReservationStat(effectId) is uint noReservation && Get(noReservation) != 0)
             manaFlat = manaPercent = 0;
         decimal factor = gem.Supports.Aggregate(1m, (v, support) => v * support.CostMultiplier / 100m);
