@@ -194,6 +194,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Labyrinth Divine Font crafting (0x246/0x2a2/0x245/0x247/0x2a3) and bench craft award toasts (0x1d6) are wired.
   The font opens its window with S→C 0x7b kind 7 after Izaro (verified live 2026-12-04: window shown,
   +3% quality applied). Docs: [21](../docs/protocol/21-hideouts.md).
+  Its result pick is 1-based and 0 declines, keeping the gem (verified live 2026-12-02).
 - **Orb of Fusing** (verified live). Docs: [13](../docs/protocol/13-items.md), "Orb of Fusing".
 - Currency metamods: prefix/suffix locks and attack/caster restrictions.
   Docs: [13](../docs/protocol/13-items.md), "Currency metamod protection".
