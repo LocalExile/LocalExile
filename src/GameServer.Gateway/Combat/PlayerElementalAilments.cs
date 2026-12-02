@@ -62,6 +62,7 @@ public sealed class PlayerElementalAilments
             (int)Magnitude(Kind.Shock, now));
 
     public bool HasEffects { get { lock (effects) return effects.Count > 0; } }
+    public bool HasIgnites { get { lock (effects) return effects.Exists(effect => effect.Kind == Kind.Ignite); } }
 
     public int ActiveIgnites(double now)
     {
@@ -378,13 +379,20 @@ public sealed class PlayerElementalAilments
 
     public int Advance(double from, double until, Func<uint, int> get, int fireResistance, int maxFireResistance,
         bool fireImmune, DamageTakenWindow fireDamageTime, Func<uint, int>? takenFrom, double dotTakenFactor,
-        bool suppressShock, Func<uint, double, double>? sourceFactor)
+        bool suppressShock, Func<uint, double, double>? sourceFactor) =>
+        Advance(from, until, get, fireResistance, maxFireResistance, fireImmune, fireDamageTime, takenFrom, dotTakenFactor,
+            suppressShock, sourceFactor, null);
+
+    public int Advance(double from, double until, Func<uint, int> get, int fireResistance, int maxFireResistance,
+        bool fireImmune, DamageTakenWindow fireDamageTime, Func<uint, int>? takenFrom, double dotTakenFactor,
+        bool suppressShock, Func<uint, double, double>? sourceFactor, IEnumerable<double>? sourceBoundaries)
     {
         lock (effects)
         {
             Reconcile(get);
             if (until <= from) return 0;
-            var boundaries = effects.SelectMany(e => new[] { e.From, e.Until }).Where(t => from < t && t < until)
+            var boundaries = effects.SelectMany(e => new[] { e.From, e.Until }).Concat(sourceBoundaries ?? [])
+                .Where(t => from < t && t < until)
                 .Append(from).Append(until).Distinct().Order().ToArray();
             double damage = 0;
             for (int i = 1; i < boundaries.Length; i++)
@@ -414,13 +422,18 @@ public sealed class PlayerElementalAilments
         AdvanceRaw(from, until, get, takenFrom, dotTakenFactor, suppressShock, null);
 
     public double AdvanceRaw(double from, double until, Func<uint, int> get, Func<uint, int>? takenFrom,
-        double dotTakenFactor, bool suppressShock, Func<uint, double, double>? sourceFactor)
+        double dotTakenFactor, bool suppressShock, Func<uint, double, double>? sourceFactor) =>
+        AdvanceRaw(from, until, get, takenFrom, dotTakenFactor, suppressShock, sourceFactor, null);
+
+    public double AdvanceRaw(double from, double until, Func<uint, int> get, Func<uint, int>? takenFrom,
+        double dotTakenFactor, bool suppressShock, Func<uint, double, double>? sourceFactor, IEnumerable<double>? sourceBoundaries)
     {
         lock (effects)
         {
             Reconcile(get);
             if (until <= from) return 0;
-            var boundaries = effects.SelectMany(e => new[] { e.From, e.Until }).Where(t => from < t && t < until)
+            var boundaries = effects.SelectMany(e => new[] { e.From, e.Until }).Concat(sourceBoundaries ?? [])
+                .Where(t => from < t && t < until)
                 .Append(from).Append(until).Distinct().Order().ToArray();
             double damage = 0;
             for (int i = 1; i < boundaries.Length; i++)
