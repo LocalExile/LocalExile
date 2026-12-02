@@ -34,6 +34,7 @@ public sealed class PlayerElementalAilments
     // Lethe Shade: when an ignite was last applied, the onset of the player's damaging-ailment DoT (with the bleed and
     // poison starts in IncomingDamagingAilments). NegativeInfinity while none has landed.
     double latestIgniteStart = double.NegativeInfinity;
+    double latestShockStart = double.NegativeInfinity;
     public double LatestIgniteStart { get { lock (effects) return latestIgniteStart; } }
     public long AddedCount(Kind kind) { lock (effects) return addedCounts[(int)kind]; }
     public void SetExpiryRate(double now, double rate)
@@ -106,6 +107,7 @@ public sealed class PlayerElementalAilments
             Array.Fill(protectedUntil, double.NegativeInfinity);
             carry = 0;
             latestIgniteStart = double.NegativeInfinity;
+            latestShockStart = double.NegativeInfinity;
         }
         if (had) Changed?.Invoke();
     }
@@ -290,7 +292,9 @@ public sealed class PlayerElementalAilments
     void AddLocked(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
         uint? source = null, int extraAvoidPct = 0)
     {
-        if (now < protectedUntil[(int)kind]) return;
+        if (now < protectedUntil[(int)kind]
+            || kind == Kind.Shock && now < latestShockStart + RecentEvents.WindowSeconds
+                && get(Stat.CannotBeShockedIfYouHaveBeenShockedRecently) != 0) return;
         int reducedPct = get(KindStats[(int)kind].SelfDuration);
         // Solipsism: "2% reduced Duration of Elemental Ailments on you per 15 Intelligence".
         if (get(Stat.KeystoneSolipsism) != 0)
@@ -301,6 +305,7 @@ public sealed class PlayerElementalAilments
         effects.Add(new(kind, now, now + seconds / expiryRate, magnitude, source));
         addedCounts[(int)kind]++;
         if (kind == Kind.Ignite) latestIgniteStart = now;
+        else if (kind == Kind.Shock) latestShockStart = now;
         Changed?.Invoke();
     }
 
