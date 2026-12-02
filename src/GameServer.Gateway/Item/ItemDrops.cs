@@ -785,8 +785,7 @@ public sealed class ItemDrops
         var state = CurrentState();
         var ctx = NormalizeContext(context, DropSourceMask.Container);
         int clampedLevel = Math.Clamp(level, 1, 100);
-        var chances = WithUniqueMultiplier(WithIncreasedRarity(RarityChances(MonsterRarity.Rare), increasedRarity,
-            SystemSettings.Default.DropMultiplier("unique_rarity")));
+        var chances = ContainerRarity(increasedRarity);
         var result = new List<Drop>();
         for (int attempt = 0; result.Count < count && attempt < count * (accepts is null ? 8 : 256); attempt++)
             if (RollOne(state, clampedLevel, clampedLevel, chances, rng, in ctx) is { } drop
@@ -794,6 +793,19 @@ public sealed class ItemDrops
         AppendChanceOverlays(state, result, clampedLevel, clampedLevel, chances, rng, ctx, quantity: 1.0, accepts);
         return result;
     }
+
+    /// <summary>Rolls a specified reward container base with the ordinary container's item level and rarity.</summary>
+    public Drop? ContainerBase(ItemCatalog.BaseType type, int level, int increasedRarity, Random rng)
+    {
+        if (!type.Supported) return null;
+        var context = NormalizeContext(null, DropSourceMask.Container);
+        int itemLevel = Math.Clamp(level, 1, 100);
+        return Rolled(CurrentState(), type, itemLevel, itemLevel, ContainerRarity(increasedRarity), rng, in context);
+    }
+
+    static Chances ContainerRarity(int increasedRarity) =>
+        WithUniqueMultiplier(WithIncreasedRarity(RarityChances(MonsterRarity.Rare), increasedRarity,
+            SystemSettings.Default.DropMultiplier("unique_rarity")));
 
     /// <summary>Evaluates independent-chance (<see cref="DropPoolEntry.Chance"/>) overlays matching <paramref name="context"/>
     /// for callers that roll specialized container or strongbox tables directly.</summary>
