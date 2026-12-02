@@ -922,6 +922,9 @@ public static partial class Game
         {
             double factor = 1 + InherentAttackSpeedMore(profile, Get) / 100d;
             int skillSpeed = gem.Stats.GetValueOrDefault(raw) + TaggedAttackAndCastSpeedPct(skills, gem.Effect, Get);
+            if (offHand is not null && skills.RequiresShield(gem.Effect)
+                && (Get(Stat.TinctureAppliedToMainHand) != 0 || Get(Stat.TinctureAppliedToOffHand) != 0))
+                skillSpeed = ActorScale.Saturate((long)skillSpeed - Get(Stat.AttackSpeedPlusPctWithTincturedWeapons));
             if (offHand is not null)
                 skillSpeed = ActorScale.Saturate((long)skillSpeed + OffHandAttackSpeedBonus(profile, Get));
             if (Get(Stat.AttackSpeedPlusPctWithMovementSkills) is int movementSpeed and not 0
