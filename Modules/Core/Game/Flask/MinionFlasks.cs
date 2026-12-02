@@ -151,8 +151,16 @@ public static partial class Game
         ItemCatalog.BaseType type, UtilityFlasks.Utility utility, IReadOnlyDictionary<uint, int> local,
         Func<uint, int> character, double now)
     {
-        var (stats, seconds) = ItemUtilityFlaskFor(utility, flask.Item, local,
-            stat => MinionFlaskStat(minion, character, stat), finalMultiplier: MapFlaskEffectMultiplier(player));
+        int MinionStat(uint stat) => MinionFlaskStat(minion, character, stat);
+        double mapEffect = MapFlaskEffectMultiplier(player);
+        var (stats, seconds) = ItemUtilityFlaskFor(utility, flask.Item, local, MinionStat, finalMultiplier: mapEffect);
+        if (local.GetValueOrDefault(Stat.LocalUniqueFlaskInstantlyRecoversPctMaximumLife) is > 0 and var heal)
+        {
+            double power = FlaskEffectScaling.Multiplier(MinionStat,
+                localIncrease: local.GetValueOrDefault(Stat.LocalFlaskEffectPlusPct), finalMultiplier: mapEffect);
+            long amount = (long)Math.Min(long.MaxValue, Math.Floor(minion.Monster.MaxLife * (double)heal * power / 100));
+            RecoverMinionLifeLocked(player, minion, amount);
+        }
         var effects = minion.UtilityFlasks ??= new();
         if (effects.Of(flask.Id) is { } previous) ClearMinionUtilityFlaskBuffs(player, minion, previous);
         var effect = new UtilityFlasks.Active(flask.Id, flask.X, type.Name, utility, player.NextBuff++,
