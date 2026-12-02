@@ -1134,15 +1134,7 @@ public static partial class Game
             && vines == 1 && grasping == 1 && trap == 1 && snare == 1
             && m.Effects[Stat.ActionSpeedMinusPct] == 0 && m.Effects[Stat.ActionSpeedIsAtMost90Pct] == 0
             && a.WalkFactor == 1 && a.SentActionSpeed == 0 && !m.MaimedMovementShown && !lowLifeMove && !temporaryMove) return;
-        if (!elementalIdle)
-        {
-            foreach (var (kind, removed, added, magnitude, source) in a.PresentWithSource(now))
-            {
-                if (removed is not null && added is null) player.Area.Buffs.ClearRow(id, (ushort)(kind + 1));
-                if (added is not null) SetAilmentBuff(player, id, kind, magnitude, source, a.Remaining(kind, now),
-                    AilmentArtVisual(player, kind switch { Kind.Chill => "chill", Kind.Freeze => "freeze", _ => "shock" }));
-            }
-        }
+        if (!elementalIdle) PresentMonsterElementalAilmentsLocked(player, id, a, now);
         double action = MonsterActionFactor(m, now, freeze: false);
         int speed = (int)Math.Round(100 * (action - 1));
         if (speed != a.SentActionSpeed && Stat.VirtualActionSpeedPlusPct is var key)
@@ -1198,6 +1190,16 @@ public static partial class Game
         else if (!m.MaimedMovementShown)
         {
             m.MaimedMovementShownPct = 0;
+        }
+    }
+
+    static void PresentMonsterElementalAilmentsLocked(Player player, uint id, MonsterElementalAilments ailments, double now)
+    {
+        foreach (var (kind, removed, added, magnitude, source) in ailments.PresentWithSource(now))
+        {
+            if (removed is not null && added is null) player.Area.Buffs.ClearRow(id, (ushort)(kind + 1));
+            if (added is not null) SetAilmentBuff(player, id, kind, magnitude, source, ailments.Remaining(kind, now),
+                AilmentArtVisual(player, kind switch { Kind.Chill => "chill", Kind.Freeze => "freeze", _ => "shock" }));
         }
     }
 

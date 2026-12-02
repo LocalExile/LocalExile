@@ -115,6 +115,8 @@ public static partial class Game
             EndMinionRecoveryFlasksLocked(player, g, effect => effect.EndsWhenFull(lifeFull: true, manaFull: true));
         GolemDotsLocked(player, g, oldLastStep, now);
         if (m.Dead || m.Life == 0 || MinionInstabilityLocked(player, g, now)) return;
+        if (g.Definition.Kind == "AnimatedGuardian" && !m.Ailments.Idle)
+            PresentMonsterElementalAilmentsLocked(player, g.Id, m.Ailments, now);
         _ = MinionFortificationAt(player, g, now);
         g.ShieldPool.Advance(oldLastStep, now, name => m.Mods.Effects[name], alive: true);
         if (convertedRegen > 0) g.ShieldPool.Gain(convertedRegen);

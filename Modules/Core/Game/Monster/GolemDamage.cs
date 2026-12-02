@@ -210,6 +210,8 @@ public static partial class Game
                 else history.Attack = now;
             }
             if (!reflectedPhysical) GolemWhenHitLocked(player, g, source, now);
+            if (source.Hostile && !reflectedPhysical)
+                GuardianChargesWhenHitLocked(player, g, critical: false, now, random);
             int linkedRecovery = protective
                 ? ScaledLinkStat(link!, Stat.BulwarkLinkGrantsRecoverXLifeOnBlock, LinkBuffPercent(player, g, link!, currentPlayer, now)) : 0;
             if (m.Life < m.MaxLife && !LifeRecovery.NonLeechBlocked(name => effects[name]))
@@ -407,6 +409,7 @@ public static partial class Game
         GolemWhenHitLocked(player, g, source, now);
         if (m.Life > 0)
         {
+            if (source.Hostile) GuardianChargesWhenHitLocked(player, g, critical, now, random);
             if (mitigated.MinTotal > 0) SpectreDamagedLocked(player, g, now, random);
             double multiplier = critical ? MonsterCriticalDamageFactor(sourceEffects, effects.NoExtraCriticalDamage ? 100 : 0) : 1;
             GolemHostileAilmentsLocked(player, g, attacker, source, rolled, critical, !attack.Spell && !attack.Secondary, now,
@@ -449,6 +452,33 @@ public static partial class Game
         if (RandomRolls.Chance(Own(Stat.ChanceToFreezeEnemiesFor1SecondWhenHitPct), 100, AreaRng(player)))
             InflictedLocked(player, source, source.Ailments.Freeze(1, now, Own, name => source.Effects[name],
                 AilmentArea(Own, _ => 0, spell: false)));
+    }
+
+    static void GuardianChargesWhenHitLocked(Player player, GolemState.Golem guardian, bool critical, double now, Random random)
+    {
+        if (guardian.Definition.Kind != "AnimatedGuardian") return;
+        var effects = guardian.Monster.Effects;
+        int onslaughtPerCharge = effects[Stat.UniqueGainOnslaughtWhenHitDurationMsPerEnduranceCharge];
+        bool loseCharges = effects[Stat.UniqueLoseAllEnduranceChargesWhenHit] != 0;
+        if (onslaughtPerCharge > 0 || loseCharges)
+        {
+            ExpireMinionChargesLocked(player, guardian, now);
+            if (guardian.CombatCharges is { } charges)
+            {
+                const ChargeType type = ChargeType.Endurance;
+                int held = charges.Held(type);
+                if (held > 0 && onslaughtPerCharge > 0)
+                    GainMinionOnslaughtLocked(player, guardian, now, held * (onslaughtPerCharge / 1000d));
+                if (held > 0 && loseCharges && !guardian.ChargesFollowOwner)
+                {
+                    var limits = Charges.LimitsOf(type, key => effects[key], held);
+                    var (_, remaining) = charges.Lose(type, int.MaxValue, limits);
+                    PublishMinionChargeLocked(player, guardian, type, remaining, charges.ExpiresAt(type), now);
+                }
+            }
+        }
+        if (critical && RandomRolls.Chance(effects[Stat.GainMaximumEnduranceChargesWhenCritChancePct], 100, random))
+            GrantMinionChargeLocked(player, guardian, ChargeType.Endurance, 1, now, toMaximum: true);
     }
 
     static bool ShatteringIceGolemBurstLocked(Player player, GolemState.Golem g, double now)
