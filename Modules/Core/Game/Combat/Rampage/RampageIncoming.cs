@@ -90,7 +90,7 @@ public static partial class Game
             accuracy = MonsterBlindRating(player, id, attacker, accuracy, now, sources);
             if (!RampageAttackHits(player, targetId, weapon, accuracy, now, AreaRng(player), sources)) return null;
             var random = AreaRng(player);
-            var packet = MonsterModHit(attacker, attack.Damage.Roll(random, BoneFeederHitUnlucky(attacker, now) ? -1 : 0),
+            var packet = MonsterModHitWithBlind(attacker, attack.Damage.Roll(random, BoneFeederHitUnlucky(attacker, now) ? -1 : 0),
                 weapon.Life, weapon.MaxLife, random, out bool critical, now: now,
                 cannotCrit: MonsterAttackCannotCrit(player, attacker, attack, now), blindViewer: player)
                 .Scale(SappedDamageFactor(attacker, now));

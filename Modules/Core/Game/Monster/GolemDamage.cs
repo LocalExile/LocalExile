@@ -237,7 +237,7 @@ public static partial class Game
         int baseCrit = attack.Secondary ? 0 : !attack.Spell ? MonsterBaseCritChancePermyriad
             : attack.Effect is int effect ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0 : 0;
         var rolled = reflectedPhysical ? attack.Damage
-            : MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, random, !attack.Spell && !attack.Secondary)
+            : MonsterModHitWithBlind(source, MonsterTemporaryHit(source, attack.Damage, random, !attack.Spell && !attack.Secondary)
                 .Roll(random, BoneFeederHitUnlucky(source, now) ? -1 : 0),
             m.Life, m.MaxLife, random, out critical,
             selfCriticalReduction: effects.NoExtraCriticalDamage ? static () => 100 : null,

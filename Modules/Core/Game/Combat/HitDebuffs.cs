@@ -82,9 +82,14 @@ public static partial class Game
         int seconds = PolaricRingDebuffSeconds(player, PlayerInventories.Ring1,
             Stat.LocalLeftRingSlotCoverInAshForXSecondsWhenIgnitingEnemy);
         if (seconds <= 0) return false;
+        ApplyCoveredInAshLocked(m, now, seconds);
+        return true;
+    }
+
+    static void ApplyCoveredInAshLocked(SpawnedMonster m, double now, double seconds)
+    {
         m.CoveredInAshUntil = Math.Max(m.CoveredInAshUntil, now + seconds / m.RecipientDebuffRate);
         m.PresentationChanged?.Invoke();
-        return true;
     }
 
     public static bool ApplyPolaricFrostOnFreezeLocked(Player player, SpawnedMonster m, double now)
