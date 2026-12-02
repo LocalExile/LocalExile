@@ -753,7 +753,7 @@ public static partial class Game
             PresentStats(player);
         }
         ConsumeCombatRush(player, skillId, supported, AreaTime(player));
-        if (upfront && !triggered && cost > 0 && player.PlayerLife > 0
+        if (upfront && cost > 0 && player.PlayerLife > 0
             && playerStats.GetValueOrDefault(Stat.SelfPhysicalDamageOnSkillUsePctManaCost) is int scoldPct and > 0)
         {
             int physical = (int)Math.Clamp((long)cost * scoldPct / 100, 0, int.MaxValue);
@@ -762,7 +762,7 @@ public static partial class Game
                     GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, physical, physical),
                     AreaTime(player), "death from Scold's Bridle self-damage");
         }
-        if (upfront && !triggered)
+        if (upfront)
             TawhanukuOnPaidSpellLocked(player, supported.Effect, (long)cost + life + es + fromEs + rage, playerStats);
         if (upfront && (cost > 0 || life > 0)) QueueKitavaCostTrigger(player, supported, cost, life, playerStats);
         return true;
