@@ -662,9 +662,9 @@ public static partial class Game
 
         if (!effects.AnyActive) return;
 
-        // Nature's Concoction: flasks adjacent to active tinctures gain charges on weapon hit (0.5 s cooldown).
+        // Nature's Concoction: flasks adjacent to active tinctures gain charges on weapon hit (1 s cooldown).
         int adjCharges = Get("flasks_adjacent_to_active_tinctures_gain_X_charges_on_weapon_hit");
-        if (adjCharges > 0 && now - effects.LastAdjacentChargeGrantAt >= 0.5)
+        if (adjCharges > 0 && now - effects.LastAdjacentChargeGrantAt >= 1)
         {
             effects.LastAdjacentChargeGrantAt = now;
             foreach (var active in effects.ActiveSnapshot())
