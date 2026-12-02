@@ -875,6 +875,15 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Frozen Legion and Rallying spend stored uses per placed statue; each statue steps inward and attacks once with
   Frozen Sweep.
 - Whirling Blades selects targets along its resolved slide and hits them in travel order.
+- Suspend in Time records up to three manual non-channelled spell casts and replays them from sand mirages.
+- Flame Dash deals direct spell hits along its departure, travel segment, and landing.
+- Hexblast prioritizes hexed enemies when untargeted/triggered and removes a hex only from the primary target.
+- Spell Cascade applies flanking curse waves in staggered steps (0.10 s / 0.20 s) for overlap and Vixen's timing.
+- Leech per-minute display truncates integer rates and shares fractional carry between instant and periodic recovery.
+- Triumvirate Authority rolls three distinct modifiers from its 13-modifier Vaal support pool.
+- `CastSocketedSpellsOnShockedEnemyKillUnique__1` triggers socketed spells when killing shocked enemies.
+- Alchemist's Mark resets its per-player timers on area change; Blight replaces weakest stacks at cap; Galvanic Field
+  triggers from non-hit player shock sources as well as hit shocks.
 
 ## Not working yet
 
