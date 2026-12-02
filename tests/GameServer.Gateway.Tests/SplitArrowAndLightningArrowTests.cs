@@ -33,23 +33,31 @@ public sealed class SplitArrowAndLightningArrowTests
     [Fact]
     public void Skill_specific_helmet_enchant_adds_projectiles()
     {
-        static GameServer.Core.Projectiles.ProjectileProfile Resolve(string effect, int helmet)
+        static Dictionary<uint, int> Stats(string effect, int helmet, bool arrowNova)
         {
             bool split = effect is "SplitArrow" or "SplitArrowAltX" or "SplitArrowAltY" or "VaalSplitArrow";
             bool splitting = effect == "SplitArrowAltX";
             bool spark = effect is "Spark" or "SparkAltX" or "SparkAltY" or "VaalSpark";
-            var stats = new Dictionary<uint, int>
+            return new Dictionary<uint, int>
             {
                 [Stat.BaseNumberOfArrows] = split ? splitting ? 1 : 5 : 0,
                 [Stat.BaseNumberOfProjectiles] = spark ? 4 : 0,
                 [Stat.ProjectileNumberToSplit] = splitting ? 3 : 0,
                 [Stat.ModifiersToNumberOfProjectilesInsteadApplyToSplitting] = splitting ? 1 : 0,
+                [Stat.ProjectilesRain] = arrowNova ? 1 : 0,
+                [Stat.NumberOfAdditionalProjectiles] = arrowNova ? 4 : 0,
                 [Stat.SplitArrowNumOfAdditionalProjectiles] = split ? helmet : 0,
                 [Stat.SparkNumOfAdditionalProjectiles] = spark ? helmet : 0,
             };
+        }
+
+        static GameServer.Core.Projectiles.ProjectileProfile Resolve(string effect, int helmet, bool arrowNova = false)
+        {
+            var stats = Stats(effect, helmet, arrowNova);
+            bool arrows = stats[Stat.BaseNumberOfArrows] > 0;
             return GatewayProjectileSkillProfiles.Resolve(effect,
-                spark ? "Metadata/Projectiles/Spark" : "Metadata/Projectiles/SplitArrowDefault",
-                name => stats.GetValueOrDefault(name), 3260, attack: split, arrows: split);
+                arrows ? "Metadata/Projectiles/SplitArrowDefault" : "Metadata/Projectiles/Spark",
+                name => stats.GetValueOrDefault(name), 3260, attack: arrows, arrows: arrows);
         }
 
         foreach (string effect in new[] { "SplitArrow", "SplitArrowAltY", "VaalSplitArrow" })
@@ -63,6 +71,14 @@ public sealed class SplitArrowAndLightningArrowTests
         var splittingHelmet = Resolve("SplitArrowAltX", 3);
         Assert.Equal(1, splittingHelmet.Count);
         Assert.Equal(6, splittingHelmet.Split);
+        var nova = Resolve("SplitArrowAltX", 3, arrowNova: true);
+        Assert.True(nova.CannotSplit);
+        Assert.Equal(1, nova.EndEmission!.Child.Count);
+        Assert.Equal(10, nova.EndEmission.Child.Split);
+        var panel = Stats("SplitArrowAltX", 3, arrowNova: true);
+        Game.ApplyProjectilePanelStats(Program.Skills.EffectRow("SplitArrowAltX"), panel);
+        Assert.Equal(1, panel[Stat.TotalNumberOfArrowsToFire]);
+        Assert.Equal(10, panel[Stat.VirtualArrowNumberToSplit]);
 
         Assert.Equal(4, Resolve("Spark", 0).Count);
         Assert.Equal(6, Resolve("Spark", 2).Count);
