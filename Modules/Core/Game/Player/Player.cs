@@ -2177,7 +2177,7 @@ public static partial class Game
         DamageType.Fire => player.Pools.FireMaxResistance,
         DamageType.Cold => player.Pools.ColdMaxResistance,
         DamageType.Lightning => player.Pools.LightningMaxResistance,
-        DamageType.Chaos => player.Pools.ChaosMaxResistance,
+        DamageType.Chaos => (int)Math.Min(90L, (long)player.Pools.ChaosMaxResistance + ConsecratedMaximumChaosResistance(player)),
         _ => DamageModel.DefaultMaxResistance,
     };
 

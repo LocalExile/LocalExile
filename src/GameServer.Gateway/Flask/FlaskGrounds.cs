@@ -142,6 +142,7 @@ public static class FlaskGrounds
         public bool GrantsCurseImmunity { get; init; }
         public int LifeRegenerationPerMinutePct { get; init; } = DefaultConsecratedRegenPerMinutePct;
         public int AdditionalLingerMs { get; init; }
+        public int MaximumChaosResistance { get; init; }
         public bool GrantsShieldRegeneration { get; init; }
         public int ShieldRegenerationLingerMs { get; init; }
         public bool Covers((int X, int Y) at) => (at.X - X) * (at.X - X) + (at.Y - Y) * (at.Y - Y) <= Radius * Radius;

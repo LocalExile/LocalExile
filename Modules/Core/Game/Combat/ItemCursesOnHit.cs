@@ -32,6 +32,14 @@ public static partial class Game
                 now, hitStats, "AssassinsMarkTriggered");
     }
 
+    static void VulnerabilityOnBlockLocked(Player player, SpawnedMonster attacker, double now,
+        IReadOnlyDictionary<uint, int> stats)
+    {
+        int level = stats.GetValueOrDefault(Stat.CurseOnBlockLevel5Vulnerability);
+        if (level > 0 && player.PlayerLife > 0 && attacker is { Hostile: true, Dead: false, Life: > 0 })
+            ApplyItemCurseLocked(player, attacker, "Vulnerability", level, now, stats);
+    }
+
     readonly record struct SocketedHitHex(ushort Skill, SupportedGem Gem, int Chance);
 
     static SocketedHitHex[] CaptureSocketedHitHexes(Player player, ActiveSkillSet? active)

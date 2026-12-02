@@ -3678,6 +3678,12 @@ public static partial class Game
         foreach (var received in GameEvents.HitReceived.For(player)) received(player, m, a, blocked);
         RecordIncomingHitLocked(player, now, spellHit, blocked, suppressed, lifeDamage, damage > 0, monsterCritical,
             projectile: projectile, attack: attackHit, attacker: m, fireDamage: Math.Clamp(fireDamage, 0, Math.Max(0, damage)));
+        if (blocked)
+        {
+            ConsecrateOnBlockLocked(player, now, stats);
+            DesecrateOnBlockLocked(player, now, stats);
+            VulnerabilityOnBlockLocked(player, m, now, stats);
+        }
         BarkskinOnEnemyHitLocked(player, attackHit, spellHit, now, stats);
         GameEvents.RunMonsterHitPlayer(player, id, m, now);
         if (report.Taken is { } hitTaken)
