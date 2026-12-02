@@ -36,6 +36,8 @@ public static partial class Game
         (Stat.LocalFlaskCullingStrikeDuringFlaskEffect, Stat.KillEnemyOnHitIfUnder10PctLife, true),
         (Stat.LocalUniqueFlaskVaalSkillDamagePlusPctDuringFlaskEffect, Stat.VaalSkillDamagePlusPct, false),
         (Stat.LocalUniqueFlaskVaalSkillCriticalStrikeChancePlusPctDuringFlaskEffect, Stat.VaalSkillCriticalStrikeChancePlusPct, false),
+        (Stat.LocalUniqueFlaskVaalSkillSoulGainPreventationDurationPlusPctDuringFlaskEffect,
+            Stat.VaalSkillSoulGainPreventationDurationPlusPct, false),
         (WiseOakPenetration, WiseOakPenetration, false),
         (WiseOakDamageTaken, WiseOakDamageTaken, false),
         (TasteOfHateShift, Stat.FireDamageTakenPctAsCold, false),
