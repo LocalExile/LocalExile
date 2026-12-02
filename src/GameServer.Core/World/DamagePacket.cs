@@ -298,18 +298,21 @@ public sealed class DamageConversion
     private readonly int[,] _skill = new int[5, 5];
     private readonly int[,] _gain = new int[5, 5];
     private int _physicalRandomElementGain;
+    private int _physicalColdOrLightningGain;
 
     /// <summary>Unresolved "gain X% of Physical Damage as Extra Damage of a random Element" percentage.
     /// Real hits resolve this to one element via <see cref="ResolveRandomElement"/> or <see cref="WithRandomElement"/>;
     /// unresolved panel/tooltip projections split it evenly across Fire, Cold, and Lightning.</summary>
     public int PhysicalRandomElementGain => _physicalRandomElementGain;
-    public bool HasRandomElementGain => _physicalRandomElementGain > 0;
+    /// <summary>Unresolved "gain X% of Physical Damage as Extra Cold or Lightning Damage" (Moonbender's Wing).</summary>
+    public int PhysicalColdOrLightningGain => _physicalColdOrLightningGain;
+    public bool HasRandomElementGain => _physicalRandomElementGain > 0 || _physicalColdOrLightningGain > 0;
 
     public bool IsEmpty
     {
         get
         {
-            if (_physicalRandomElementGain != 0) return false;
+            if (_physicalRandomElementGain != 0 || _physicalColdOrLightningGain != 0) return false;
             for (int from = 0; from < 5; from++)
                 for (int to = 0; to < 5; to++)
                     if (_global[from, to] != 0 || _skill[from, to] != 0 || _gain[from, to] != 0) return false;
@@ -360,6 +363,14 @@ public sealed class DamageConversion
         return this;
     }
 
+    /// <summary>Add "gain <paramref name="percent"/>% of Physical Damage as Extra Cold or Lightning Damage" (Moonbender's Wing).</summary>
+    public DamageConversion AddPhysicalColdOrLightningGain(int percent)
+    {
+        if (percent <= 0) return this;
+        _physicalColdOrLightningGain = (int)Math.Clamp((long)_physicalColdOrLightningGain + percent, 0, int.MaxValue);
+        return this;
+    }
+
     /// <summary>Resolve any pending random-element gain onto one specific element (<see cref="DamageType.Fire"/>,
     /// <see cref="DamageType.Cold"/>, or <see cref="DamageType.Lightning"/>) for a single hit.</summary>
     public DamageConversion WithRandomElement(DamageType element)
@@ -371,17 +382,30 @@ public sealed class DamageConversion
         Array.Copy(_global, result._global, _global.Length);
         Array.Copy(_skill, result._skill, _skill.Length);
         Array.Copy(_gain, result._gain, _gain.Length);
+        result._physicalColdOrLightningGain = _physicalColdOrLightningGain;
         return result.AddGain(DamageType.Physical, element, _physicalRandomElementGain);
     }
 
-    /// <summary>Roll one random element (Fire, Cold, or Lightning) for any pending random-element gain.</summary>
-    public DamageConversion ResolveRandomElement(Random random) =>
-        _physicalRandomElementGain <= 0 ? this : WithRandomElement(random.Next(3) switch
-        {
-            0 => DamageType.Fire,
-            1 => DamageType.Cold,
-            _ => DamageType.Lightning,
-        });
+    /// <summary>Roll one random element (Fire, Cold, or Lightning) for any pending random-element gain, and
+    /// Cold or Lightning (50/50) for Moonbender's Wing.</summary>
+    public DamageConversion ResolveRandomElement(Random random)
+    {
+        if (!HasRandomElementGain) return this;
+        var result = new DamageConversion();
+        Array.Copy(_global, result._global, _global.Length);
+        Array.Copy(_skill, result._skill, _skill.Length);
+        Array.Copy(_gain, result._gain, _gain.Length);
+        if (_physicalRandomElementGain > 0)
+            result.AddGain(DamageType.Physical, random.Next(3) switch
+            {
+                0 => DamageType.Fire,
+                1 => DamageType.Cold,
+                _ => DamageType.Lightning,
+            }, _physicalRandomElementGain);
+        if (_physicalColdOrLightningGain > 0)
+            result.AddGain(DamageType.Physical, random.Next(2) == 0 ? DamageType.Cold : DamageType.Lightning, _physicalColdOrLightningGain);
+        return result;
+    }
 
     public DamageConversion WithAdditionalGain(DamageType from, DamageType to, int percent)
     {
@@ -403,6 +427,7 @@ public sealed class DamageConversion
         Array.Copy(_skill, copy._skill, _skill.Length);
         Array.Copy(_gain, copy._gain, _gain.Length);
         copy._physicalRandomElementGain = _physicalRandomElementGain;
+        copy._physicalColdOrLightningGain = _physicalColdOrLightningGain;
         return copy;
     }
 
@@ -465,6 +490,9 @@ public sealed class DamageConversion
                     double gainPct = _gain[from, to];
                     if (from == (int)DamageType.Physical && _physicalRandomElementGain > 0 && DamageTypes.IsElemental((DamageType)to))
                         gainPct += _physicalRandomElementGain / 3.0;
+                    if (from == (int)DamageType.Physical && _physicalColdOrLightningGain > 0
+                        && (DamageType)to is DamageType.Cold or DamageType.Lightning)
+                        gainPct += _physicalColdOrLightningGain / 2.0;
                     double gained = gainPct / 100.0;
                     if (gained != 0)
                         incoming[to, nextHistory] = incoming[to, nextHistory].Add(

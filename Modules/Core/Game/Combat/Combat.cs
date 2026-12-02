@@ -2825,11 +2825,13 @@ public static partial class Game
         int Player(uint name) => GolemStat(playerStats, name);
         var groundStats = SkillAreaStats(player, own, gem.Effect, playerStats);
         int groundRadius = SkillArea.Radius(16, groundStats.GetValueOrDefault, spell: true);
-        double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own);
+        double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own)
+            * Math.Max(0, 1 + (Player(Stat.IceDashDurationPlusPct) + Own(Stat.IceDashDurationPlusPct)) / 100.0);
         var crit = CaptureSkillCriticalRoll(player, gem.Id);
         var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem, triggered: triggeredCurrent is not null);
         if (use?.Current(player) != true) return;
-        if (ChillingAreaIncreasesColdTaken(groundStats))
+        if (ChillingAreaIncreasesColdTaken(groundStats)
+            || groundStats.GetValueOrDefault(Stat.ChillingAreasAlsoGrantLightningDamageTakenPlusPct) > 0)
         {
             using var mutation = ProjectileMutation(player);
             PlaceSkillChillingGroundLocked(player, from, groundRadius, duration, groundStats);
@@ -4953,7 +4955,9 @@ public static partial class Game
                 && SkillsFor(player).IsStrike(gem.Effect) && MeleeAttack(player, gem.Effect))
             {
                 var merged = SkillAreaStats(player, SupportedSkill(player, skillId).Stats, gem.Effect);
-                int SplashStat(uint key) => merged.GetValueOrDefault(key);
+                bool glacialHammerSplash = effectId is not null && effectId.StartsWith("GlacialHammer", StringComparison.Ordinal)
+                    && merged.GetValueOrDefault(global::Stat.GlacialHammerMeleeSplashWithColdDamage) != 0;
+                int SplashStat(uint key) => glacialHammerSplash && key == global::Stat.MeleeSplash ? 1 : merged.GetValueOrDefault(key);
                 if (elementalHit) elementalHitSplash = MeleeSplash.Settings(SplashStat);
                 else if (MeleeSplash.Settings(SplashStat) is { } splash)
                     foreach (var (strikeId, m) in targets.ToArray())
@@ -5321,8 +5325,13 @@ public static partial class Game
                                 offBleed = SupportedHandBleed(player, skillId, false, "off_hand", playerStats, bothOff, isMelee, offInputs, increased);
                                 offPoison = SupportedHandPoison(player, skillId, false, "off_hand", playerStats, bothOff, offInputs, increased);
                             }
+                            var mergedIgnite = MergeSwingAilment(mainIgnite, offIgnite, handMain, handDual);
+                            // Divine Inferno: "With at least 40 Strength in Radius, Attacks Exerted by Infernal Cry deal #% more Ignite Damage".
+                            if (!spell && warcryTriggers?.Infernal == true
+                                && playerStats.GetValueOrDefault(global::Stat.InfernalCryExertedAttacksIgniteDamagePlusPctFinalFromJewel) is int divInf and not 0)
+                                mergedIgnite = mergedIgnite.ScaleDamage(Math.Max(0, 1 + divInf / 100.0));
                             return new(hit,
-                                MergeSwingAilment(mainIgnite, offIgnite, handMain, handDual),
+                                mergedIgnite,
                                 MergeSwingAilment(mainBleed, offBleed, handMain, handDual),
                                 MergeSwingPoison(mainPoison, offPoison, handMain, handDual));
                         }
@@ -5364,6 +5373,10 @@ public static partial class Game
                         bool meleeStrike = !spell && SkillsFor(player).IsMelee(gem.Effect);
                         leech = HitLeechSources(playerStats, !spell, skillStats, local, meleeStrike,
                             secondary: hitPlan.Kind == SkillHitKind.Secondary);
+                        // Akoya's Gaze: "Life Leech from Exerted Attacks is Instant".
+                        if (!spell && totalExertWarcries > 0
+                            && playerStats.GetValueOrDefault(global::Stat.LifeLeechIsInstantForExertedAttacks) != 0)
+                            leech = leech with { WeaponLifeLeechInstant = true };
                         impale = WeaponImpaleRules(playerStats, Stats, !spell, skillStats, spell || shield is not null ? null : sourceWeapon, melee: meleeStrike);
                         criticalImpale = WeaponImpaleRules(playerStats, Stats, !spell, skillStats, spell || shield is not null ? null : sourceWeapon, critical: true, melee: meleeStrike);
                         if (removeStunAndKnockback)
@@ -5386,6 +5399,15 @@ public static partial class Game
                         }
                         else
                             ailmentSkillStats = skillStats;
+                        // Uul-Netol's Kiss: "Exerted Attacks have #% chance to Knock Enemies Back on Hit".
+                        if (!removeStunAndKnockback && !spell && totalExertWarcries > 0
+                            && playerStats.GetValueOrDefault(global::Stat.ExertedAttackKnockbackChancePct) is int exertedKb and > 0)
+                        {
+                            var adjusted = new Dictionary<uint, int>(ailmentSkillStats);
+                            adjusted[global::Stat.BaseGlobalChanceToKnockbackPct] = ActorScale.Saturate(
+                                (long)adjusted.GetValueOrDefault(global::Stat.BaseGlobalChanceToKnockbackPct) + exertedKb);
+                            ailmentSkillStats = adjusted;
+                        }
                         if (retaliation)
                         {
                             uint durationKey = global::Stat.RetaliationSkillsAllAilmentDurationPlusPct;
@@ -5881,6 +5903,9 @@ public static partial class Game
                         }
                         if (ownerContact && applied.Value.Life == 0)
                         {
+                            // Gifts from Above / Replica Gifts from Above: "#% increased Rarity of Items Dropped by Enemies killed with a Critical Strike".
+                            if (critical && playerStats.GetValueOrDefault(global::Stat.KilledMonsterDroppedItemRarityPlusPctOnCrit) is int critIir and > 0)
+                                m.KilledWithItemRarityPct = ActorScale.Saturate((long)m.KilledWithItemRarityPct + critIir);
                             if (bowKillTrigger is { } bow) ReleaseBowKillTrigger(player, ProjectilesFor(player), bow, m, at);
                             RecordTinctureKill(m, tinctureKill);
                             if (weaponAttack)
@@ -5917,6 +5942,11 @@ public static partial class Game
                             meleeStrike: !spell && SkillsFor(player).IsStrike(gem.Effect));
                         if (ownerContact && critical && hitPlan.Kind == SkillHitKind.Attack)
                             TryDeathmarkedLocked(player, m, at, playerStats);
+                        // Unlight Extant: "Hits with Chaos Skills inflict maximum Withered stacks for # seconds".
+                        if (ownerContact && m.Life > 0
+                            && (DurationKinds(player, gem.Effect) & SkillDurationModifiers.Kinds.Chaos) != 0
+                            && playerStats.GetValueOrDefault(global::Stat.ApplyMaximumWitherForXsOnChaosSkillHit) is int maxWitherSec and > 0)
+                            ApplyWitherStacksLocked(m, 15, WitherDurationSeconds(maxWitherSec, Stat), Stat, at);
                         if (removeChillOnHit)
                             if (m.Ailments.RemoveActive(MonsterElementalAilments.Kind.Chill, at)) EndGlacialCageChills(m, at);
                         if (shockConduit) m.Ailments.RemoveActive(ConduitShock, at);
@@ -5966,7 +5996,7 @@ public static partial class Game
                             VaalCleaveOnKillLocked(player, m, skillStats, playerStats);
                         bool fortifiedThisHit = !fortificationGranted && (fortificationGranted = FortificationOnHitLocked(player, m,
                             fortificationDamage, isMeleeSkill, playerStats, fortifySkill,
-                            movement: isMovementSkill));
+                            movement: isMovementSkill, cleave: cleaveAttack));
                         if (fortifiedThisHit) AfterFortificationGainLocked(player, playerStats);
                         stun = stun with { FortificationDamage = fortificationDamage, Fortified = fortifiedThisHit };
                         if (!rageGranted) rageGranted = RageOnHitWithWeaponLocked(player, attack: !spell,

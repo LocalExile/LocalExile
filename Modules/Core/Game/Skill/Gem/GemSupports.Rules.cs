@@ -853,7 +853,9 @@ public static partial class Game
     public static void ExcommunicateOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now)
     {
         int Get(uint name) => skill is not null && name is var key ? skill.GetValueOrDefault(key) : 0;
-        double milliseconds = Math.Max(0, Get(Stat.SupportExcommunicateOnMeleeAttackHitForXMs));
+        double milliseconds = Math.Max(0, Math.Max(Get(Stat.SupportExcommunicateOnMeleeAttackHitForXMs),
+            Math.Max(Get(Stat.ExcommunicateOnMeleeAttackHitForXMs),
+                CharacterPlayerStats(player).GetValueOrDefault(Stat.ExcommunicateOnMeleeAttackHitForXMs))));
         if (milliseconds > 0) m.ExcommunicatedUntil = Math.Max(m.ExcommunicatedUntil, now + milliseconds / 1000.0);
     }
 
@@ -1243,6 +1245,34 @@ public static partial class Game
             types.Add(2);
         if (IsStormRain(skills.EffectId(gem.Effect)) && Get(Stat.StormRainDamagePlusPct) is int stormRain and not 0)
             stats[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, Get(Stat.DamagePlusPct), stormRain);
+        string? activeId = skills.EffectId(gem.Effect);
+        // The Long Winter: Glacial Cascade physical-to-cold conversion threshold jewel.
+        if (activeId is not null && activeId.StartsWith("GlacialCascade", StringComparison.Ordinal)
+            && Get(Stat.GlacialCascadePhysicalDamagePctToConvertToCold) is int gcCold and > 0)
+            stats[Stat.SkillPhysicalDamagePctToConvertToCold] = ActorScale.Add(
+                Stat.SkillPhysicalDamagePctToConvertToCold, Get(Stat.SkillPhysicalDamagePctToConvertToCold), gcCold);
+        // Winter Burial: Glacial Hammer physical-to-cold conversion threshold jewel.
+        if (activeId is not null && activeId.StartsWith("GlacialHammer", StringComparison.Ordinal)
+            && Get(Stat.GlacialHammerPhysicalDamagePctToConvertToCold) is int ghCold and > 0)
+            stats[Stat.SkillPhysicalDamagePctToConvertToCold] = ActorScale.Add(
+                Stat.SkillPhysicalDamagePctToConvertToCold, Get(Stat.SkillPhysicalDamagePctToConvertToCold), ghCold);
+        // First Snow: Freezing Pulse increased damage if you have shattered an enemy recently.
+        if (activeId is not null && activeId.StartsWith("FreezingPulse", StringComparison.Ordinal)
+            && Get(Stat.FreezingPulseDamagePlusPctIfEnemyShatteredRecently) is int fpShatter and not 0
+            && (Get(Stat.HaveShatteredRecently) != 0 || player.RecentEvents.Happened(StatConditions.ShatteredEnemy, AreaTime(player))))
+            stats[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, Get(Stat.DamagePlusPct), fpShatter);
+        // Replica Volkuur's Guidance: Chaos skills have #% chance to Ignite.
+        if ((DurationKinds(player, gem.Effect) & SkillDurationModifiers.Kinds.Chaos) != 0
+            && Get(Stat.ChaosSkillChanceToIgnitePct) is int chaosIgnite and > 0)
+            stats[Stat.BaseChanceToIgnitePct] = ActorScale.Add(Stat.BaseChanceToIgnitePct, Get(Stat.BaseChanceToIgnitePct), chaosIgnite);
+        // The Unseen Hue: Prismatic skills always inflict Sapped.
+        if ((wildStrike || (activeId is not null && (activeId.StartsWith("ElementalHit", StringComparison.Ordinal)
+                || activeId == PrismaticBurstEffect)))
+            && Get(Stat.PrismaticSkillsAlwaysInflictSapped) != 0)
+        {
+            stats[Stat.VirtualAlwaysInflictSapped] = 1;
+            stats[Stat.ChanceToInflictSappedPct] = Math.Max(100, Get(Stat.ChanceToInflictSappedPct));
+        }
         // Support-converted traps and mines receive the same hit modifiers as native placed skills.
         if (placed.Trap) types.Add(32);
         if (placed.Mine) types.Add(35);

@@ -236,7 +236,8 @@ public static partial class Game
             rawPlayerIir = ActorScale.Saturate((long)rawPlayerIir
                 + (shocked ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenShocked) : 0)
                 + (frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozen) : 0)
-                + (shocked || frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozenOrShocked) : 0));
+                + (shocked || frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozenOrShocked) : 0)
+                + (monster.Ailments.Shattered ? Get(Stat.GlacialHammerItemRarityOnShatteringEnemyPlusPct) : 0));
         }
         double effectivePlayerIir = ItemDrops.EffectivePlayerIir(rawPlayerIir)
             + Math.Max(0, monster?.KilledWithItemRarityPct ?? 0);

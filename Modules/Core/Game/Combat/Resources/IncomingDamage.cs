@@ -242,7 +242,7 @@ public static partial class Game
 
     static int DamagePlayerHitFrom(Player player, int physical, int other, int chaos, double at,
         IReadOnlyDictionary<uint, int> playerStats, DamagePacket types, uint attacker, bool enemyHit, bool reportHit,
-        out (DamagePacket? Taken, int Damage) report)
+        out (DamagePacket? Taken, int Damage) report, bool suppressed = false)
     {
         report = (reportHit ? DamagePacket.Empty : null, 0);
         uint lifeBefore = player.PlayerLife;
@@ -281,6 +281,16 @@ public static partial class Game
             physical = (int)Math.Round(physical * 0.6);
             other = (int)Math.Round(other * 0.6);
             chaos = (int)Math.Round(chaos * 0.6);
+        }
+        // The Caged Mammoth (Painshed): "#% less Damage taken per 5 Rage, up to 50% less".
+        if (Get(Stat.DamageTakenPlusPctFinalPer5RageFromPainshedCappedAt50PctLess) is int ragePer5 and not 0
+            && Get(Stat.CurrentRage) is int curRage and >= 5)
+        {
+            int pct = Math.Clamp((curRage / 5) * ragePer5, -50, 1000);
+            double rageFactor = Math.Max(0, 1 + pct / 100d);
+            physical = (int)Math.Round(physical * rageFactor);
+            other = (int)Math.Round(other * rageFactor);
+            chaos = (int)Math.Round(chaos * rageFactor);
         }
         (physical, other) = ApplyLunarisAspectMitigation(player, physical, other, at);
         (physical, other, chaos) = MitigateTriggeredGuardHit(player, physical, other, chaos, at);
@@ -341,7 +351,10 @@ public static partial class Game
         bool emperorVigilance = Get(Stat.DamageFromHitsAlwaysAndOnlyBypassesEnergyShieldWhenNotBlocked) != 0;
         bool protectsMana = !divineFlesh
             && (Get(Stat.VirtualEnergyShieldProtectsMana) != 0 || Get(Stat.KeystoneEldritchBattery) != 0);
-        int bypass = divineFlesh || emperorVigilance ? 100 : Get(IncomingResourceDefences.BypassStat);
+        // Haunting Memories: "#% of Suppressed Spell Damage bypasses Energy Shield".
+        int suppressedBypass = suppressed ? Math.Max(0, Get(Stat.SuppressedSpellDamageBypassEnergyShieldPct)) : 0;
+        int bypass = divineFlesh || emperorVigilance ? 100
+            : ActorScale.Saturate((long)Get(IncomingResourceDefences.BypassStat) + suppressedBypass);
         int physicalBypass = divineFlesh || emperorVigilance ? 100
             : ActorScale.Saturate((long)bypass + Get(Stat.PctPhysicalDamageBypassesEnergyShield)
                 + (CorruptedEnergyActive(playerStats) ? 50 : 0));

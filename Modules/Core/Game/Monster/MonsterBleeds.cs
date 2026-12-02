@@ -230,6 +230,9 @@ public static partial class Game
             player.IncomingAilments.ApplyBleed(now, perSecond, settings.Seconds, reflected: true,
                 victim: name => name is var key ? victimStats.GetValueOrDefault(key) : 0);
         }
+        // The Tempest Rising: enemies in presence count as moving while affected by elemental ailments.
+        if (playerOwned && (playerStats?.GetValueOrDefault(Stat.EnemiesInPresenceAndYouCountAsMovingWhenAffectedByElementalAilments) ?? 0) != 0)
+            TempestRisingBleeds.GetOrCreateValue(target).Active = true;
         ShowDotBuffLocked(player, id, target.Bleeds, row, now);
         return PresentRupturesLocked(player, id, target, now);
     }
@@ -272,14 +275,25 @@ public static partial class Game
     /// stacks.</summary>
     public static double BleedTaken(SpawnedMonster m, double now) => BleedTaken(m, now, preventsMovingBonus: false);
 
+    sealed class TempestRisingMark { public bool Active; }
+    static readonly RuleTable<SpawnedMonster, TempestRisingMark> TempestRisingBleeds = new();
+
+    static bool CountsAsMovingForBleed(SpawnedMonster m, double now) =>
+        m.Walk.Moving(now) || IsEnsnared(m, now)
+        || (TempestRisingBleeds.TryGetValue(m, out var tr) && tr.Active
+            && (m.Ignites.IgnitedAt(now)
+                || m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0
+                || m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0
+                || m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0));
+
     static double BleedTaken(SpawnedMonster m, double now, bool preventsMovingBonus) =>
         MonsterDotTaken(m, DamageType.Physical, now) * m.Ruptures.More(now)
-        * (!preventsMovingBonus && m.Bleeds.Stacks == 1 && (m.Walk.Moving(now) || IsEnsnared(m, now)) ? BleedMovingMore : 1);
+        * (!preventsMovingBonus && m.Bleeds.Stacks == 1 && CountsAsMovingForBleed(m, now) ? BleedMovingMore : 1);
 
     /// <summary>Extra damage factor for an aggravated bleed on a standing, non-ensnared monster (total 3x base,
     /// competing as a single strongest bleed); moving or ensnared already deals 3x and does not stack (wiki Bleeding, Aggravate).</summary>
     public static double AggravatedExtra(SpawnedMonster m, double now) =>
-        m.Bleeds.Stacks == 1 && !m.Walk.Moving(now) && !IsEnsnared(m, now) ? BleedMovingMore - 1 : 0;
+        m.Bleeds.Stacks == 1 && !CountsAsMovingForBleed(m, now) ? BleedMovingMore - 1 : 0;
 
     // Rupture changes the target's running bleed clocks, including the bleed from the hit that applied it.
     // GGG's mechanics Q&A: https://www.pathofexile.com/forum/view-thread/3123794

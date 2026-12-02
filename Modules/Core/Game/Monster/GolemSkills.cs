@@ -666,6 +666,8 @@ public static partial class Game
             if (projectileSkill) types.Add(2);
             var supportStats = golem.Own.Select(p => (Id: p.Key, p.Value))
                 .Where(p => multistrike || p.Id != Stat.SupportMultipleAttackDamagePlusPctFinal).ToArray();
+            bool zombieSlam = golem.Definition.Kind == "Zombie" && IsMonsterSlamEffect(effect);
+            int zombieSlamDamage = zombieSlam ? Own(Stat.ZombieSlamDamagePlusPct) + GolemStat(playerStats, Stat.ZombieSlamDamagePlusPct) : 0;
             (DamagePacket Hit, DamagePacket Ignited) ResolveDamage(DamagePacket source, int againstIgnited)
             {
                 var modified = DamagePacket.Empty;
@@ -675,7 +677,7 @@ public static partial class Game
                     if (effect == ElementalHitCloneShot && path.Type != prismatic) continue;
                     if (DamageStats.Prohibited(path.Type, DamageStat, attack: !spell)
                         || GemSupportDamage.Prohibited(path.Type, supportStats)) continue;
-                    double increase = (double)mods[Stat.DamagePlusPct] + animatedWeaponDamage
+                    double increase = (double)mods[Stat.DamagePlusPct] + animatedWeaponDamage + zombieSlamDamage
                         + (spell ? mods[Stat.SpellDamagePlusPct] : mods[Stat.AttackDamagePlusPct])
                         + (Raw(Stat.IsAreaDamage) != 0 ? mods[Stat.AreaDamagePlusPct] : 0);
                     if (projectileSkill && IsBeastCompanionKind(golem.Definition.Kind))
@@ -719,9 +721,8 @@ public static partial class Game
             double radius = Raw(Stat.ActiveSkillBaseAreaOfEffectRadius);
             if (radius <= 0) radius = SpectreChargeRoar(golem, effect) is not null ? 60
                 : id.Contains("Slam", StringComparison.Ordinal) ? 15 : 10;
-            bool zombieSlam = golem.Definition.Kind == "Zombie" && IsMonsterSlamEffect(effect);
             int areaIncrease = mods[Stat.BaseSkillAreaOfEffectPlusPct] + Raw(Stat.BaseSkillAreaOfEffectPlusPct);
-            if (zombieSlam) areaIncrease += Own(Stat.ZombieSlamAreaOfEffectPlusPct);
+            if (zombieSlam) areaIncrease += Own(Stat.ZombieSlamAreaOfEffectPlusPct) + GolemStat(playerStats, Stat.ZombieSlamAreaOfEffectPlusPct);
             radius *= (1 + Raw(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100.0)
                 * Math.Sqrt(Math.Max(0, 1 + areaIncrease / 100.0));
             ushort skill = (ushort)(0x4000 + index);
@@ -738,7 +739,7 @@ public static partial class Game
             int cooldownRecovery = GolemStat(playerStats, Stat.MinionCooldownRecoveryPlusPct)
                 + Own(Stat.MinionCooldownRecoveryPlusPct);
             if (golem.Definition.IsGolem) cooldownRecovery += GolemStat(playerStats, Stat.GolemCooldownRecoveryPlusPct);
-            if (zombieSlam) cooldownRecovery += Own(Stat.ZombieSlamCooldownSpeedPlusPct);
+            if (zombieSlam) cooldownRecovery += Own(Stat.ZombieSlamCooldownSpeedPlusPct) + GolemStat(playerStats, Stat.ZombieSlamCooldownSpeedPlusPct);
             if (golem.Definition.Kind == "HolyRelic" && effect is 9927 or 9928)
                 cooldownRecovery += GolemStat(playerStats, Stat.HolyRelicCooldownRecoveryPlusPct)
                     + Own(Stat.HolyRelicCooldownRecoveryPlusPct);

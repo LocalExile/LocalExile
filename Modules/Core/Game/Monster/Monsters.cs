@@ -3603,8 +3603,18 @@ public static partial class Game
         bool hadEnergyShield = player.EnergyShield.Current > 0;
         long lifeBefore = player.PlayerLife;
         int lifeDamage = DamagePlayerHitFrom(player, physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage), chaosDamage,
-            now, stats, ailmentTaken, attacker: id, enemyHit: m.Hostile, reportHit: GameEvents.MonsterHitTaken.Any, out var report);
+            now, stats, ailmentTaken, attacker: id, enemyHit: m.Hostile, reportHit: GameEvents.MonsterHitTaken.Any, out var report,
+            suppressed: suppressed);
         player.PlayerLife = (uint)Math.Max(0, lifeBefore - lifeDamage);
+        // Araku Tiki: "Gain Elusive on reaching Low Life".
+        if (lifeDamage > 0 && player.PlayerLife > 0 && player.PlayerMaxLife > 0
+            && StatOf(Stat.GainElusiveOnReachingLowLife) != 0)
+        {
+            long threshold = LowLifeThresholdPct(stats);
+            if (lifeBefore * 100 > (long)player.PlayerMaxLife * threshold
+                && (long)player.PlayerLife * 100 <= (long)player.PlayerMaxLife * threshold)
+                GrantLowLifeElusiveLocked(player, now);
+        }
         if (lifeDamage > 0 && player.PlayerLife > 0)
             RecordDefyPainAfterHitLocked(player, now, stats);
         if (ailmentTaken[DamageType.Fire].Min > 0) player.RecentEvents.Record(TakenFireElementHit, now);

@@ -35,6 +35,9 @@ public sealed class QuantityFormulaParityTests(ITestOutputHelper output)
         "effective_suppression_chance", "effective_block_chance", "resistance_mitigated_damage",
         "leech_instance_permyriad", "leech_rate_permyriad_per_minute",
         "monster_base_evasion", "monster_base_armour", "monster_base_energy_shield",
+        "life_gained_on_kill", "life_%_recovered_on_kill",
+        "mana_gained_on_kill", "mana_%_recovered_on_kill",
+        "energy_shield_gained_on_kill", "energy_shield_%_recovered_on_kill",
     ];
 
     static void LoadWorldFormulas()
@@ -919,5 +922,64 @@ public sealed class QuantityFormulaParityTests(ITestOutputHelper output)
         }
         swTable.Stop();
         output.WriteLine($"Batch 6 combined ({cases:N0} cases x26): code={swCode.ElapsedMilliseconds}ms, table={swTable.ElapsedMilliseconds}ms");
+    }
+
+    [Fact]
+    public void Batch7_KillRecovery_formulas_match_code_on_200k_cases()
+    {
+        LoadWorldFormulas();
+        const int cases = 200_000;
+        var rng = new Random(707);
+
+        var baseAmt = new int[cases];
+        var perLvl = new int[cases];
+        var level = new int[cases];
+        var pctA = new int[cases];
+        var pctB = new int[cases];
+        var allow = new bool[cases];
+
+        for (int i = 0; i < cases; i++)
+        {
+            baseAmt[i] = i % 100 == 0 ? rng.Next(-2000, 2000) : rng.Next(-50, 500);
+            perLvl[i] = rng.Next(-10, 40);
+            level[i] = rng.Next(1, 101);
+            pctA[i] = rng.Next(-20, 100);
+            pctB[i] = rng.Next(-10, 50);
+            allow[i] = (i & 1) == 0;
+        }
+
+        var cLife = new int[cases];
+        var cLifePct = new int[cases];
+        var cMana = new int[cases];
+        var cManaPct = new int[cases];
+        var cEs = new int[cases];
+        var cEsPct = new int[cases];
+
+        Quantities.UseTable = false;
+        var swCode = Stopwatch.StartNew();
+        for (int i = 0; i < cases; i++)
+        {
+            cLife[i] = KillRecovery.ComputeLifeGained(baseAmt[i], perLvl[i], level[i], allow[i]);
+            cLifePct[i] = KillRecovery.ComputeLifePct(pctA[i], allow[i]);
+            cMana[i] = KillRecovery.ComputeManaGained(baseAmt[i], perLvl[i], level[i]);
+            cManaPct[i] = KillRecovery.ComputeManaPct(pctA[i], pctB[i]);
+            cEs[i] = KillRecovery.ComputeEnergyShieldGained(baseAmt[i], perLvl[i], level[i], allow[i]);
+            cEsPct[i] = KillRecovery.ComputeEnergyShieldPct(pctA[i], allow[i]);
+        }
+        swCode.Stop();
+
+        Quantities.UseTable = true;
+        var swTable = Stopwatch.StartNew();
+        for (int i = 0; i < cases; i++)
+        {
+            Assert.Equal(cLife[i], KillRecovery.ComputeLifeGained(baseAmt[i], perLvl[i], level[i], allow[i]));
+            Assert.Equal(cLifePct[i], KillRecovery.ComputeLifePct(pctA[i], allow[i]));
+            Assert.Equal(cMana[i], KillRecovery.ComputeManaGained(baseAmt[i], perLvl[i], level[i]));
+            Assert.Equal(cManaPct[i], KillRecovery.ComputeManaPct(pctA[i], pctB[i]));
+            Assert.Equal(cEs[i], KillRecovery.ComputeEnergyShieldGained(baseAmt[i], perLvl[i], level[i], allow[i]));
+            Assert.Equal(cEsPct[i], KillRecovery.ComputeEnergyShieldPct(pctA[i], allow[i]));
+        }
+        swTable.Stop();
+        output.WriteLine($"Batch 7 KillRecovery ({cases:N0} cases x6): code={swCode.ElapsedMilliseconds}ms, table={swTable.ElapsedMilliseconds}ms");
     }
 }

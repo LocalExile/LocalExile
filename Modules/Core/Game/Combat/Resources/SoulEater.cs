@@ -43,10 +43,28 @@ public static partial class Game
         return (int)Math.Clamp(SoulEaterState.MaximumStacks + (long)bonus, 0, ushort.MaxValue);
     }
 
+    sealed class TimedSoulEater { public double Until; }
+    static readonly RuleTable<Player, TimedSoulEater> TimedSoulEaters = new();
+
+    internal static void GrantTimedSoulEaterLocked(Player player, double now, double seconds)
+    {
+        if (seconds <= 0 || player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        var entry = TimedSoulEaters.GetOrCreateValue(player);
+        entry.Until = Math.Max(entry.Until, now + seconds);
+        var stats = CharacterPlayerStats(player);
+        player.SoulEater.Enabled = true;
+        player.SoulEater.FlaskFed = true;
+        player.SoulEater.SetMaximum(SoulEaterMaximum(stats));
+    }
+
+    static bool TimedSoulEaterActive(Player player) =>
+        TimedSoulEaters.TryGetValue(player, out var entry) && entry.Until > AreaTime(player);
+
     static bool NearbySoulsActive(Player player, IReadOnlyDictionary<uint, int> stats) =>
         stats.GetValueOrDefault(Stat.MapPlayerConsumeNearbySouls) > 0
         || MapModsOf(player)?.Get(Stat.MapPlayerConsumeNearbySouls) > 0
-        || SoulEaterStatPresent(stats) && AnyFlaskEffect(player);
+        || SoulEaterStatPresent(stats) && AnyFlaskEffect(player)
+        || TimedSoulEaterActive(player);
 
     public static bool SoulEaterActive(Player player, IReadOnlyDictionary<uint, int> stats) =>
         NearbySoulsActive(player, stats) || SoulEaterHitCooldownMs(stats) > 0

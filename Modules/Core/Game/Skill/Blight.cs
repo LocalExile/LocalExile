@@ -95,7 +95,9 @@ public static partial class Game
         int radius = SkillRadius(player, baseRadius, own, spell: true, effect, caster);
         int maximum = Own(Stat.DisplayMaxBlightStacks);
         double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own);
-        double hinder = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), Player, Own);
+        double hinder = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), Player, Own)
+            * Math.Max(0, 1 + Player(Stat.LocalUniqueJewelBlightHinderDurationPlusPctWith40IntInRadius) / 100d);
+        bool spreadingRotWither = Player(Stat.LocalUniqueJewelBlightAppliesWitherForTwoSecondsWith40IntInRadius) != 0;
         if (maximum <= 0 || seconds <= 0 || radius <= 0) return;
 
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.ChaosDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
@@ -144,6 +146,8 @@ public static partial class Game
                     }
                 }
                 state.Add(new(cast, now + seconds / rate));
+                if (spreadingRotWither)
+                    ApplyWitherStacksLocked(monster, 1, WitherDurationSeconds(2.0, Get), Get, now);
                 PresentBlight(player.Area, id, state);
                 if (ServerTrace.Skills)
                     Console.WriteLine($"[gateway] {effectId} pulse target 0x{id:x} layers={state.Layers.Count} " +

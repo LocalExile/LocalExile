@@ -2150,17 +2150,22 @@ public static partial class Game
                 playerIncrease: pools.SpellCriticalStrikeChancePct), RawCritical)
         };
         // Only the active usable shield contributes. The alternate set and unmet requirements cannot grant block.
+        var activeOffHand = ActiveOffHand(player);
         int shieldBlock = EquipmentInput(Stat.MinionsGetShieldStatsInsteadOfYou) == 0
-            && ActiveOffHand(player) is { Type.Class: "Shield" } shield
+            && activeOffHand is { Type.Class: "Shield" } shield
             ? EquipmentInput(Stat.BlockChanceFromEquippedShieldIsPct) is > 0 and var replacement
                 ? replacement : ItemModStats.ShieldBlock(ItemsFor(player), shield.Item, shield.Type) : 0;
+        // Scaeva: "+#% Chance to Block Attack Damage when in Off Hand".
+        int offHandBlock = activeOffHand is { Type.Class: not "Shield" } offWeapon
+            ? PlainItemSum(offWeapon.Item, ItemsFor(player).Mods).GetValueOrDefault(Stat.AdditionalBlockChancePctWhenInOffHand)
+            : 0;
         // The Shield Mastery's "+1% Chance to Block Attack Damage per 5% Chance to Block on Equipped Shield".
         int bastionAttackStat = EquipmentInput(Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently);
         int bastionSpellStat = EquipmentInput(Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently);
         conditional.HasBastionBlock = bastionAttackStat != 0 || bastionSpellStat != 0;
         int bastionAttackBlock = conditional.AppliedBastionAttackedRecently ? bastionAttackStat : 0;
         int bastionSpellBlock = conditional.AppliedBastionCastSpellRecently ? bastionSpellStat : 0;
-        int rawAttack = pools.BlockChanceUncapped + shieldBlock + bastionAttackBlock
+        int rawAttack = pools.BlockChanceUncapped + shieldBlock + offHandBlock + bastionAttackBlock
             + Math.Max(0, shieldBlock) / 5 * EquipmentStat(Stat.ChanceToBlockAttackDamagePer5PctChanceToBlockOnEquippedShieldPlusPct);
         double blockIncrease = bonus.BlockChanceInc + (double)(map?.Get(Stat.MapPlayersBlockChancePlusPct) ?? 0);
         double blockFactor = Math.Max(0, 1 + blockIncrease / 100) * (1 + bonus.BlockChanceMore / 100.0);

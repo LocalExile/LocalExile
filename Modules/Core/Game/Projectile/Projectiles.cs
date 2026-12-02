@@ -1271,6 +1271,10 @@ public static partial class Game
             if (!shot.Spell && contact.Projectile.Distance <= 15
                 && player.GetValueOrDefault(Stat.UniqueBowArborixCloseRangeBowDamagePlusPctFinalWhileHaveIronReflexes) is int arborixClose and not 0)
                 more *= Math.Max(0.0, 1.0 + arborixClose / 100.0);
+            // Chin Sol: "50% More Bow Damage at Close Range".
+            if (!shot.Spell && contact.Projectile.Distance <= 15
+                && player.GetValueOrDefault(Stat.UniqueChinSolCloseRangeBowDamagePlusPctFinal) is int chinSolClose and not 0)
+                more *= Math.Max(0.0, 1.0 + chinSolClose / 100.0);
             more *= ProjectileDistanceDamageFactor(contact.Projectile.Distance,
                 player.GetValueOrDefault(Stat.ProjectileDamagePlusPctMaxBeforeDistanceIncrease),
                 player.GetValueOrDefault(Stat.ProjectileDamagePlusPctMaxAsDistanceTravelledIncreases));

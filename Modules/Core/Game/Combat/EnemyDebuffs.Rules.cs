@@ -51,9 +51,13 @@ public static partial class Game
         target.TauntingPlayerId = player.Id;
         target.TakenFromPlayer = target.TakenFromPlayer with { All = player.EnemyDebuffs.TauntedDamageTakenPct };
         target.PresentationChanged?.Invoke();
-        int chance = StatSourceValues(player).GetValueOrDefault(Stat.ChanceToGainEnduranceChargeWhenYouTauntEnemyPct);
+        var sourceStats = StatSourceValues(player);
+        int chance = sourceStats.GetValueOrDefault(Stat.ChanceToGainEnduranceChargeWhenYouTauntEnemyPct);
         if (RandomRolls.Chance(chance, 100, AreaRng(player)))
             ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Endurance, 1, "taunt"));
+        // Replica Allure: "Gain # Life when you Taunt an Enemy".
+        if (sourceStats.GetValueOrDefault(Stat.LifeGainedOnTauntingEnemy) is int tauntLife and > 0)
+            RecoverByRuleLocked(player, "life", false, tauntLife, 0);
         return true;
     }
 

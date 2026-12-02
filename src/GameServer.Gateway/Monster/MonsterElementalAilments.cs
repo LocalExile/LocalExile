@@ -14,6 +14,7 @@ public sealed class MonsterElementalAilments
         // / ..._deal_damage_lessened_by_chill_effect, as the player had them when it landed.
         public bool MoreTaken { get; init; }
         public bool ColdTaken { get; init; }
+        public int LightningTakenPct { get; init; }
         public bool LessDealt { get; init; }
         public int CastSpeedPct { get; init; }
         public int MovementSpeedPct { get; init; }
@@ -256,6 +257,16 @@ public sealed class MonsterElementalAilments
                 strongest = Math.Max(strongest, effect.Magnitude);
         if (coldTakenSpread is { } copy && copy.From <= now && now < copy.Until)
             strongest = Math.Max(strongest, copy.Magnitude);
+        return strongest;
+    }
+
+    /// <summary>Algor Mortis: enemies in your chilling areas take #% increased Lightning Damage.</summary>
+    public int LightningDamageTakenFromChillPct(double now)
+    {
+        int strongest = 0;
+        foreach (var effect in effects)
+            if (effect.Kind == Kind.Chill && effect.LightningTakenPct > 0 && effect.From <= now && now < effect.Until)
+                strongest = Math.Max(strongest, effect.LightningTakenPct);
         return strongest;
     }
 
@@ -608,7 +619,11 @@ public sealed class MonsterElementalAilments
         Func<uint, int> target, int? stated, bool coldTakenFromChill, uint owner, ShockRules rules)
     {
         var effect = Apply(new(kind, now, now + seconds, BaseWithoutDamage(kind, attacker, target, stated, rules))
-            { AuraSource = source, Source = owner, ColdTaken = kind == Kind.Chill && coldTakenFromChill },
+            {
+                AuraSource = source, Source = owner,
+                ColdTaken = kind == Kind.Chill && coldTakenFromChill,
+                LightningTakenPct = kind == Kind.Chill ? Math.Max(0, attacker(Stat.ChillingAreasAlsoGrantLightningDamageTakenPlusPct)) : 0,
+            },
             attacker, target, new(rules, default));
         if (effect is null) RemoveAura(kind, source);
         return effect;
@@ -768,7 +783,7 @@ public sealed class MonsterElementalAilments
         ExpireEffects(now);
         effects.RemoveAll(e => e.ShockStackLimit == 0 && effect.ShockStackLimit == 0
             && e.Kind == kind && e.Magnitude <= effect.Magnitude && e.Until <= effect.Until
-            && e.ColdTaken == effect.ColdTaken
+            && e.ColdTaken == effect.ColdTaken && e.LightningTakenPct == effect.LightningTakenPct
             && (e.MoreTaken, e.LessDealt, e.Spread) == (effect.MoreTaken, effect.LessDealt, effect.Spread)
             && e.CastSpeedPct == effect.CastSpeedPct && e.MovementSpeedPct == effect.MovementSpeedPct
             && e.ThawChillMagnitude == effect.ThawChillMagnitude && e.ThawChillSeconds == effect.ThawChillSeconds

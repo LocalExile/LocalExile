@@ -1678,7 +1678,12 @@ public static partial class Game
                     uint esCeiling = EnergyShieldCapForKeystones(player,
                         EnergyShieldRecoveryCeiling(player, recoveryCeilingPct), recoveryStats);
                     uint esBeforeAdvance = player.EnergyShield.Current;
+                    bool esWasRecharging = player.EnergyShield.Recharging;
                     player.EnergyShield.Advance(recoveryFrom, now, RecoveryStat, true);
+                    // Ascent From Flesh: "You have Phasing if Energy Shield Recharge has started Recently" (4s Phasing on begin ES recharge).
+                    if (!esWasRecharging && player.EnergyShield.Recharging
+                        && RecoveryStat(Stat.GainPhasingFor4SecondsOnBeginEsRecharge) != 0)
+                        GainPhasing(player, 4);
                     uint esAdvanceCap = Math.Max(esBeforeAdvance, esCeiling);
                     if (player.EnergyShield.Current > esAdvanceCap)
                         player.EnergyShield.Spend(player.EnergyShield.Current - esAdvanceCap);
