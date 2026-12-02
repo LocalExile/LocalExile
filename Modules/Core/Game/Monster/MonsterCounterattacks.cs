@@ -6,9 +6,10 @@ public static partial class Game
     internal const ushort ColdThornsBuffRow = 379;
 
     static bool MonsterBlocksPlayerHit(Player player, SpawnedMonster monster, Random random, bool spell, double now,
-        IReadOnlyDictionary<uint, int>? skill, IReadOnlyDictionary<uint, int>? attacker, bool ownHit = true, bool projectile = false)
+        IReadOnlyDictionary<uint, int>? skill, IReadOnlyDictionary<uint, int>? attacker, bool ownHit = true, bool projectile = false,
+        SkillCatalog.Unarmed? weapon = null)
     {
-        if (!MonsterBlocks(monster, random, spell, now, skill, attacker, projectile, player.Id)) return false;
+        if (!MonsterBlocks(monster, random, spell, now, skill, attacker, projectile, player.Id, weapon)) return false;
         if (ownHit) QueueMonsterTempestShieldLocked(player, monster, AreaTime(player));
         return true;
     }
