@@ -872,7 +872,13 @@ public static partial class Game
                 bool firstShatter = !m.Ailments.Shattered;
                 m.Ailments.Shatter();
                 if (firstShatter && (ownHit ?? playerHit))
+                {
+                    if (m.Hostile && sourceEffect >= 0 && SkillsFor(player).EffectId(sourceEffect) == "GlacialHammer")
+                        m.KilledWithItemRarityPct = ActorScale.Saturate((long)m.KilledWithItemRarityPct
+                            + Player(Stat.GlacialHammerItemRarityOnShatteringEnemyPlusPct)
+                            + Skill(Stat.GlacialHammerItemRarityOnShatteringEnemyPlusPct));
                     CollectVaalSoulOnShatterLocked(player, targetId, m, now, playerStats, random);
+                }
                 m.RuleAilments.Clear();
                 player.RecentEvents.Record(StatConditions.ShatteredEnemy, now);
             }

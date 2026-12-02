@@ -159,7 +159,7 @@ public static partial class Game
         Send(player, [], null, atGate: () => WardBreakPresentation(player));
 
     public sealed record WardBreakTransfer(string Character, DateTime At, WardBreakState.Carried Buffs,
-        bool Broken, double WardSeconds, (double Remaining, int Regeneration) Cry)
+        bool Broken, double WardSeconds, (double Remaining, int Regeneration, double Elapsed) Cry)
     {
         public double RecentBreakRemaining { get; init; }
     }
