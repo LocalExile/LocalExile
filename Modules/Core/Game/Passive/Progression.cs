@@ -371,7 +371,6 @@ public static partial class Game
         if (sources.GetValueOrDefault(Stat.KeystoneLightningPurist) != 0)
             sources[Stat.DealNoNonLightningDamage] = 1;
         double now = AreaTime(player);
-        AddCoruscatingRegeneration(player, sources, now);
         ApplyZombieDamageBonus(player, sources, now);
         int mapBuffTime = MapModsOf(player)?.Get(Stat.MapPlayerBuffTimePassedPlusPctOnlyBuffCategory) ?? 0;
         int Get(uint k) => k == Stat.BuffTimePassedPlusPctOnlyBuffCategory
@@ -423,12 +422,13 @@ public static partial class Game
             tree.Find(node) is { IsAscendancy: true } passive
             && AscendancyPolicies.NodeStats(player, selectedDefinition, node, passive.Stats)
                 .Any(stat => stat.Key == Stat.SocketedNonClusterJewelsHaveNoEffect && stat.Value != 0));
-        IReadOnlyList<InventoryItem> ordinaryJewelInputs = suppressOrdinaryJewels ? [] : socketedJewels;
         // Jewels in the passive tree count like worn items (their global mods, requirements and inactive state): the
         // PassiveJewels1 pane holds one per allocated ordinary jewel socket and one per open cluster jewel socket. The
         // Adorned scales corrupted magic jewels in those sockets before their mods are summed.
-        var treeJewels = ordinaryJewelInputs.Where(i => IsNormalJewel(i.Item)
-                && (tree.JewelNodeForSlot(i.X) is { } node && allocated.Contains(node) || ClusterSlotOpen(player, i.X)))
+        var treeJewels = socketedJewels.Where(i => IsNormalJewel(i.Item)
+                && (tree.JewelNodeForSlot(i.X) is { } node && allocated.Contains(node) || ClusterSlotOpen(player, i.X))
+                && (!suppressOrdinaryJewels || ImpossibleEscapeCatalogue.Read(i.Item, items.Mods) is not null
+                    || RadiusJewelCatalogue.ReadConversion(i.Item, items.Mods) is { AllocateDisconnected: true }))
             .ToList();
         // A Wildwood charm in one of the Primalist's three charm sockets counts like a worn item: its one Domain 35
         // modifier reaches the stats while its Charm Socket descendancy node is allocated.
