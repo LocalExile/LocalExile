@@ -1723,8 +1723,7 @@ public static partial class Game
 
             var release = PrepareTriggeredPayload(player, session, spellSkillId, aim, Current, origin, brand.AttachedMonster);
             if (release is null) continue;
-            int extraMs = spellGem.Stats.GetValueOrDefault(Stat.SpellCastTimeAddedToCooldownIfTriggered) != 0
-                ? catalog.CastTimeMs(spellGem.Effect) : 0;
+            int extraMs = TriggeredSpellCastTimeCooldown(player, spellSkillId, spellGem);
             uint mana, life;
             if (cooldown is { } plan)
             {
