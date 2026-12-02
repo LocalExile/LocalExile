@@ -19,6 +19,7 @@ public static partial class Game
         LoadDivineSentinelAuraData();
         LoadGuardianItemAuraRadii();
         LoadSpectreChildrenData();
+        LoadVaalAnimatedWeaponPool();
     }
 
     const string SpectreBankSaveKey = "Game.SpectreBank";
