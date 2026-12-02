@@ -3320,12 +3320,15 @@ public static partial class Game
         var area = player.Area;
         Player[] peers = [];
         MonsterHitOutcome? outcome = null;
+        bool contacted = false;
         bool hit = await SendMonsterAction(player, id, m, action, () =>
         {
+            contacted = true;
             if (a.AreaHitsAllPlayers)
                 peers = AreaPlayers(player).Where(peer => !ReferenceEquals(peer, player)).ToArray();
-            return (outcome = AreaHitLocked(player, id, m, a, aim, radius, sequence))?.HitPacket;
+            return (outcome = AreaHitLocked(player, id, m, a, aim, radius, sequence, pathFrom, reaveFrom))?.HitPacket;
         }, $"0x01af monster 0x{id:x} area hit on the player");
+        if (!contacted) return;
         if (peers.Length != 0)
             await Task.WhenAll(peers.Select(ApplyPeerHit));
 
@@ -3343,7 +3346,7 @@ public static partial class Game
             if (!InSameArea() || !peer.Connection.PlayerSent || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
                 return Task.CompletedTask;
             return AsPlayer(peer, updates, () => MonsterDetachedAreaHit(peer, id, m, a with { Ground = null },
-                aim, radius, sequence, InSameArea));
+                aim, radius, sequence, InSameArea, pathFrom, reaveFrom));
         }
     }
 
@@ -3360,7 +3363,8 @@ public static partial class Game
     /// a strike that lands after the cast. It is gated on <paramref name="still"/> (its source still there) at the send
     /// gate instead of on the monster's current swing; the monster's stats and damage pipeline still make the hit.</summary>
     public static async Task MonsterDetachedAreaHit(Player player,
-        uint id, SpawnedMonster m, MonsterAttack a, (int X, int Y) aim, double radius, ushort sequence, Func<bool> still)
+        uint id, SpawnedMonster m, MonsterAttack a, (int X, int Y) aim, double radius, ushort sequence, Func<bool> still,
+        (int X, int Y)? pathFrom = null, (int X, int Y)? reaveFrom = null)
     {
         if (a.Damage.IsZero)
         {
@@ -3376,7 +3380,7 @@ public static partial class Game
                 using (ProjectileMutation(player, phase: "send"))
                 {
                     if (!still() || player.Paused || player.PlayerLife == 0) return null;
-                    var bytes = (outcome = AreaHitLocked(player, id, m, a, aim, radius, sequence))?.HitPacket;
+                    var bytes = (outcome = AreaHitLocked(player, id, m, a, aim, radius, sequence, pathFrom, reaveFrom))?.HitPacket;
                     return bytes;
                 }
             });
@@ -3397,7 +3401,8 @@ public static partial class Game
 
     // At the send gate: every golem and the player within radius of aim take the hit; the player's outcome, or null.
     static MonsterHitOutcome? AreaHitLocked(Player player, uint id, SpawnedMonster m, MonsterAttack a,
-        (int X, int Y) aim, double radius, ushort sequence)
+        (int X, int Y) aim, double radius, ushort sequence, (int X, int Y)? pathFrom = null,
+        (int X, int Y)? reaveFrom = null)
     {
         if (InGracePeriod(player)) return null;
         double now = AreaTime(player);
@@ -3405,13 +3410,15 @@ public static partial class Game
         MonsterAttack HitAt((int X, int Y) position) =>
             a.DamageMoreAtAreaCentre != 0 && Dist(position, aim) <= radius / 3
                 ? a with { Damage = a.Damage.Scale(DamageFactor(a.DamageMoreAtAreaCentre)) } : a;
-        foreach (var golem in player.Golems.All.Values.Concat(player.Reservations.Fighters.Values)
-            .Concat(player.Summons.Fighters.Values).ToArray())
+        ReaveArc? reave = null;
+        int reaveStages = 0, reaveCap = 0;
+        if (reaveFrom is { } from)
         {
-            if (golem.Monster.Dead) continue;
-            var golemAt = golem.Monster.Walk.Position(now);
-            if (Dist(golemAt, aim) <= radius)
-                GolemTakeHitLocked(player, golem, id, m, HitAt(golemAt), now, area: true);
+            var stats = GolemData.Skill(SkillsFor(player), BoarBanditReaveEffect, m.Level).Stats;
+            reaveStages = MonsterReaveStages(m, now);
+            reaveCap = ReaveCap(key => stats.GetValueOrDefault(key));
+            double moreArea = 1 + stats.GetValueOrDefault(Stat.ReaveAreaOfEffectPlusPctFinalPerStage) * reaveStages / 100d;
+            reave = ReaveArea(from, aim, (int)Math.Floor(radius * Math.Sqrt(Math.Max(0, moreArea))), 0, 0);
         }
         var start = pathFrom ?? aim;
         double dx = aim.X - start.X, dy = aim.Y - start.Y, lengthSquared = dx * dx + dy * dy;
