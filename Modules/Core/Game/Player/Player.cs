@@ -1220,6 +1220,10 @@ public static partial class Game
         }
         if (state is null) return;
         StartRighteousFireBurn(player, state);
+        EveryAsPlayer(player, PlayerTickMs, () => RighteousFireOwnerCurrentLocked(player, state),
+            p => CampaignChests.BreakWoodenBarrels(p,
+                () => !p.Paused && !InGracePeriod(p) && RighteousFireCurrentLocked(p, state), () => state.Radius),
+            () => !InGracePeriod(player));
         var current = state;
         string sourceLabel = current.SourceLifetime!.Key.ToString() ?? "exact";
         bool Current()
