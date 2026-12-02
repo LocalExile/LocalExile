@@ -331,6 +331,9 @@ public static partial class Game
         if (sources.GetValueOrDefault(Stat.MovementSpeedPlusPctPerNearbyEnemy) is int perEnemy and not 0)
             sources[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct)
                 + (long)Math.Min(8, sources.GetValueOrDefault(Stat.NumberOfNearbyEnemies)) * perEnemy);
+        if (sources.GetValueOrDefault(Stat.MovementSpeedPlusPctPerNearbyEnemyUpTo50Pct) is int cappedPerEnemy and not 0)
+            sources[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct)
+                + Math.Min(50L, (long)sources.GetValueOrDefault(Stat.NumberOfNearbyEnemies) * cappedPerEnemy));
         // The stat buffs on the player's entity in its area (AreaStatBuffs): sources like any other, so the pools have them.
         if (player.Frames.Area is { } statArea) statArea.AddStatBuffs(new EntityId(player.Id), sources);
         AddAugyreResoluteTechniqueDamage(sources);
