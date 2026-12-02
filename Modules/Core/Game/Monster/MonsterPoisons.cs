@@ -166,18 +166,18 @@ public static partial class Game
             PlagueBearerOnPoisonInflictedLocked(player, appliedDps * seconds);
             InflictedLocked(player, target, AilmentType.Poison, now + seconds / target.RecipientDebuffRate);
             if (target.Hostile) player.RecentEvents.RecordAmount(StatConditions.PoisonedEnemy, now, applied);
-            ApplyIcefangChillLocked(player, target, now, seconds, Get);
+            ApplyIcefangChillLocked(player, target, now, Get);
         }
         ReservationPoisonLocked(player, now);
         return true;
     }
 
-    static void ApplyIcefangChillLocked(Player player, SpawnedMonster target, double now, double poisonSeconds, Func<uint, int> get)
+    static void ApplyIcefangChillLocked(Player player, SpawnedMonster target, double now, Func<uint, int> get)
     {
         const MonsterElementalAilments.Kind chill = MonsterElementalAilments.Kind.Chill;
         if (get(Stat.NonChilledEnemiesYouPoisonAreChilled) == 0 || !target.Hostile || target.Invulnerable
             || target.Ailments.Magnitude(chill, now) > 0 || MonsterElementalAilments.CannotInflict("chill", get)) return;
-        InflictedLocked(player, target, target.Ailments.WithoutDamage(chill, poisonSeconds, now, get, n => target.Effects[n]));
+        InflictedLocked(player, target, target.Ailments.WithoutDamage(chill, 2, now, get, n => target.Effects[n], stated: 10));
     }
 
     static int ApplyHitPoisonsLocked(MonsterPoisons target, double now, double perSecond, double seconds, int additional, out double appliedDps,

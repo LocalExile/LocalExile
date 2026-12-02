@@ -43,6 +43,7 @@ public static partial class Game
             CaptureMadnessExplosionLocked(player, m);
             double now = ProjectileWorldTime(player);
             m.Poisons.RememberDeath(now, poisonDeath);
+            foreach (var blind in TimedBlindsFromArea(player, m)) blind.EndAt(now);
             m.TauntedAtDeath = m.TauntedUntil > now || DecoyTarget(m, now) is not null
                 || ActiveMinionTaunter(player, m.ObjectId, m, now) is not null;
             m.WitherStacksAtDeath = ReadWithered(m, now).Count;

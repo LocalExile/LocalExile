@@ -20,12 +20,21 @@ public sealed class TimedBlind
     public double? NextEnd => effects.Count == 0 ? null : effects.Min(e => e.Until);
     public (int Less, double Until) Read(double now, bool immune = false)
     {
-        if (immune) { Clear(); return default; }
-        if (history is not null) history.AddRange(effects.Where(e => e.Until <= now));
-        effects.RemoveAll(e => e.Until <= now);
-        var current = effects.Where(e => e.From <= now).ToArray();
-        int less = current.Select(e => e.Less).DefaultIfEmpty().Max();
-        return (less, current.Where(e => e.Less == less).Select(e => e.Until).DefaultIfEmpty().Max());
+        if (immune) { EndAt(now); return default; }
+        int less = 0;
+        double until = 0;
+        for (int i = effects.Count - 1; i >= 0; i--)
+        {
+            var effect = effects[i];
+            if (effect.Until <= now)
+            {
+                history?.Add(effect);
+                effects.RemoveAt(i);
+            }
+            else if (effect.From <= now && (effect.Less > less || effect.Less == less && effect.Until > until))
+                (less, until) = (effect.Less, effect.Until);
+        }
+        return (less, until);
     }
     public int Apply(int rating, double now, bool immune = false) => Apply(rating, Read(now, immune).Less);
     public static int Apply(int rating, int less) => (int)((long)Math.Max(0, rating) * (100 - less) / 100);
@@ -38,6 +47,17 @@ public sealed class TimedBlind
             if (from < effect.From && effect.From < until) yield return effect.From;
             if (from < effect.Until && effect.Until < until) yield return effect.Until;
         }
+    }
+
+    internal void EndAt(double now)
+    {
+        if (history is not null)
+            foreach (var effect in effects)
+            {
+                double until = Math.Min(effect.Until, now);
+                if (effect.From < until) history.Add((effect.From, until, effect.Less));
+            }
+        effects.Clear();
     }
 
     internal void ForgetHistory(double through) => history?.RemoveAll(e => e.Until <= through);
