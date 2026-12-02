@@ -3,9 +3,9 @@ using GameServer.Modules.Breach;
 namespace GameServer.Gateway.Tests;
 
 /// <summary>
-/// An Unstable Breach's 3.29 lifecycle: the ring reaching its full radius does not stabilise it, only the kills do; a
-/// stabilised Breach releases its final group at the hand and stays open until they are dead; then it pays out and
-/// closes over the measured 5 s close.
+/// An Unstable Breach's 3.27 lifecycle: the time bar filling does not stabilise it, only the kills do; a stabilised
+/// Breach that rolls its boss stays open until its final group is dead, one without closes at once; then it pays out and
+/// closes over the measured 5 s close, taking its monsters still standing with it.
 /// </summary>
 public sealed class BreachUnstableTests
 {
@@ -24,36 +24,37 @@ public sealed class BreachUnstableTests
             await encounter.Step(area.A);
             Assert.Equal(BreachTables.Expanding, breach.State);
 
-            // Past the ramp's end (172 steps of 0.2 s) with no kill: still unstable, the ring at its full radius.
-            breach.TouchedAt -= 40;
+            // The time bar full with no kill: still unstable, nothing on the kill bar.
+            breach.TouchedAt -= 25;
             await encounter.Step(area.A);
-            Assert.Equal(BreachRulesets.Steps, breach.Ramp);
+            Assert.Equal(1.0, breach.TimeBar, 3);
             Assert.Equal(BreachTables.Expanding, breach.State);
             Assert.Equal(0f, breach.LastProgress);
 
-            // The kills stabilise it: the final group is released and nothing is paid yet.
+            // The kills stabilise it; nothing is paid yet.
             breach.Kills = 30;
-            breach.KillScore = 965;
+            breach.KillScore = 1e5;
             await encounter.Step(area.A);
             Assert.Equal(BreachTables.Enraged, breach.State);
             Assert.True(breach.Stabilised);
-            Assert.NotEmpty(breach.FinalMonsters);
             Assert.False(breach.CompletionAwarded);
 
-            // It stays open (enraged) while its final group lives.
+            // With its boss rolled, it stays open (enraged) while its final group lives.
             breach.Since -= BreachTables.EnragedSeconds;
-            await encounter.Step(area.A);
-            Assert.Equal(BreachTables.Enraged, breach.State);
-            Assert.All(breach.FinalMonsters, id => Assert.True(area.A.Area.Monsters.ContainsKey(id)));
-            Assert.False(breach.CompletionAwarded);
-
-            // The final group dies: the Breach pays out and closes, its hand going after the 5 s close.
-            foreach (uint id in breach.FinalMonsters)
+            if (breach.FinalMonsters.Count > 0)
             {
-                var m = area.A.Area.Monsters[id];
-                m.Life = 0;
-                m.Dead = true;
+                await encounter.Step(area.A);
+                Assert.Equal(BreachTables.Enraged, breach.State);
+                Assert.False(breach.CompletionAwarded);
+                foreach (uint id in breach.FinalMonsters)
+                {
+                    var m = area.A.Area.Monsters[id];
+                    m.Life = 0;
+                    m.Dead = true;
+                }
             }
+
+            // It pays out and closes, its hand and its monsters going after the 5 s close.
             await encounter.Step(area.A);
             Assert.True(breach.CompletionAwarded);
             Assert.Equal(BreachTables.ClosingEnraged, breach.State);
@@ -62,6 +63,7 @@ public sealed class BreachUnstableTests
             await encounter.Step(area.A);
             Assert.True(breach.Gone);
             Assert.False(area.A.Area.Objects.Has(breach.Initiator));
+            Assert.Empty(breach.Monsters);
             // An Unstable Breach has no Hive stabiliser and no chests of its own.
             Assert.Empty(breach.Stabilisers);
             Assert.Empty(breach.Chests);
