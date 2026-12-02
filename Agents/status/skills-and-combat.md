@@ -279,8 +279,12 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Bane and Bane of Condemnation: independent chaos damage over time and linked Hex application. Damage and duration
   use the Hexes applied to each target. The Bane-specific buff presentation remains open.
 - Essence Drain: a surviving hit leaves a chaos damage over time that recovers life for its caster, and
-  Contagion's spread carries it. Desperation drains the caster's Life and Energy Shield while its debuff deals damage.
-  The debuff icon and Survivors support remain open.
+  Contagion's spread carries it (except Essence Drain of Wickedness). Desperation drains the caster's Life and
+  Energy Shield while its debuff deals damage. The debuff icon and Survivors support remain open.
+- Mines, traps, channels, and proliferated ignites: mine detonation enforces arming and chain radius, Multiple Traps
+  and Locus Mine use line/arc formations, Cold Snap ground expands over time, moving channels stop walking on silence
+  retirement, Spectral Wolf/Tiger inherit claw crit mods, Energy Blade reconciles
+  on weapon swap, and proliferated ignites preserve increased damage taken and source attribution.
 - Ice Shot damages enemies in a cone behind the impact. Ice Shot of Penetration applies two sideways cones.
 - Lightning Arrow of Electrocution applies its timed strikes to the enemy where the arrow stops.
   Docs: [11](../docs/protocol/11-skills.md) Â§10.
@@ -639,6 +643,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Herald of Ash's on-kill explosion drawn at the burning's radius) and
   permanent spell buffs, including Mana-Infused Staff's fixed reservation and block wave and Spellslinger's linked
   reservations and wand triggers (several Spellslingers at once, each with its own buff).
+  Stasis Prison frees Temporal Rift and the Malevolence roll of Aul's Uprising frees Malevolence, even with Blood Magic.
   Lost Unity grants Herald of the Hive, with its own reservation, per-Herald damage bonus and ailment-driven pulses.
   Docs: [11](../docs/protocol/11-skills.md) §13.
 - Animated equipment, including Self Reflection. Docs: [11](../docs/protocol/11-skills.md) Â§10h.
@@ -652,7 +657,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Invention scales trap and mine area and damage for each whole second before triggering, including placed Contagion.
   High-Impact Mine applies stacking double-damage chance against enemies in range of armed mines.
   Mine throws check reservation before paying or spending a cooldown. Multi-mine throws use the available room and replace the oldest mines only as needed.
-  Mine detonation orders eligible mines by distance to the targeted point.
+  A sequence starts at the armed mine nearest the targeted point. Each detonation selects the next armed mine in range.
   Blastchain scales damage by the number of mines already detonated in the same sequence.
   Blastchain, High-Impact and Locus Mine Supports derive reservation from the linked skill's base mana or life cost.
   Reservation efficiency applies to those mines separately from the cost of throwing them.

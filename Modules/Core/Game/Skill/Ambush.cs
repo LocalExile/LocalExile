@@ -78,6 +78,7 @@ public static partial class Game
                 RecordAcceptedGemUse(player, effect, to, manualSkill: skill);
                 RecordNonInstantSpellUseLocked(player, effect, now);
                 PhaseRunOnSkillUse(player, skill);
+                WitheringStepOnSkillUse(player, skill);
                 ChargesOnSkillUse(player, effect, vaal: false);
                 QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Travel);
                 LoyaltyTravelSkillTriggered(player);
