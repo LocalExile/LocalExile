@@ -529,6 +529,7 @@ public sealed partial class DelveModule : IModule
     async Task OpenChart(IModuleContext module, IPlayer player)
     {
         if (_states.TryGetValue(player, out var st)) st.GeneratorOpen = false;
+        if (player.AreaId == HubId) PrepareNikoTunnel(player);
         await PublishChart(module, player);
         await player.Send(InstanceWaypoints.OpenUi(InstanceNpcs.DelveMapUi, 1), "Open Delve chart at saved checkpoint");
     }
