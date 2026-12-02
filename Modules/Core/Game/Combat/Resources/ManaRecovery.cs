@@ -44,10 +44,12 @@ public static class ManaRecoveryRules
         decimal reduced = reduction > 0
             ? baseCost - decimal.Floor(baseCost * Math.Min(100, reduction) / 100m)
             : baseCost * (100m - reduction) / 100m;
-        int fanaticismCost = player(Stat.CastingSpell) != 0 && player(Stat.IsNotHandCast) == 0
-            ? player(Stat.FanaticismHandCastManaCostPlusPct) : 0;
         decimal scaled = decimal.Floor(reduced
-            * Math.Max(0m, 100m + player(Stat.ManaCostPlusPct) + player(Stat.BaseCostPlusPct) + fanaticismCost) / 100m);
+            * Math.Max(0m, 100m + player(Stat.ManaCostPlusPct) + player(Stat.BaseCostPlusPct)) / 100m);
+        // Fanaticism: "Spells you Cast yourself ... 75% less Cost" (ReminderText 229) multiplies the cost after its increases.
+        if (player(Stat.CastingSpell) != 0 && player(Stat.IsNotHandCast) == 0
+            && player(Stat.FanaticismHandCastManaCostPlusPct) is int fanaticismCost and not 0)
+            scaled = decimal.Round(scaled * Math.Max(0m, 1m + fanaticismCost / 100m), 0, MidpointRounding.AwayFromZero);
         scaled = Math.Clamp(scaled, 0m, int.MaxValue);
         if (more != 1)
             scaled = (decimal)Math.Clamp(Math.Round((double)scaled * more), 0, int.MaxValue);

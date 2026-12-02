@@ -33,7 +33,8 @@ public static partial class Game
     public const ushort FanaticismBuffRow = 1719;
     public const ushort DefianceBuffRow = 1859;
     public const ushort SpiritInfusionBuffRow = 2797;
-    public const double FanaticismDurationSeconds = 4.0;
+    // The stat is named gain_fanaticism_for_4_seconds_..., but its 3.29 description (stat_descriptions 6877) says 5 seconds.
+    public const double FanaticismDurationSeconds = 5.0;
     public const double FanaticChargeDurationSeconds = 4.0;
     public const double FanaticChargeIntervalSeconds = 1.0;
     public const int FanaticismBonusValue = 75;
@@ -918,7 +919,7 @@ public static partial class Game
             && cachedStats.GetValueOrDefault(Stat.GainAdrenalineForXSecondsOnLowLifeUnlessYouHaveAdrenaline) > 0)
             CheckLowLifeAdrenalineLocked(player, now, cachedStats);
 
-        // 7. Inquisitor Instruments of Zeal (Fanatic Charges -> 4s Fanaticism).
+        // 7. Inquisitor Instruments of Zeal (Fanatic Charges -> 5s Fanaticism).
         if (player.PlayerLife == 0)
         {
             state.FanaticCharges = 0;
