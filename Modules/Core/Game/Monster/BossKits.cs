@@ -1061,6 +1061,8 @@ public static class BossKits
         return SkillArea.Radius(radius, Get, catalog.IsSpell(effect));
     }
 
+    public const int MonsterSplitArrow = 400;
+
     /// <summary>A skill's projectile as the client resolves its art (SkillCatalog.SkillArtProjectile), else the row its
     /// action class creates for the player's skill on the same ActiveSkills row (SkillCatalog.SharedProjectile), with the count its
     /// stats give one release (number_of_projectiles_override, else base_number_of_projectiles plus
@@ -1070,7 +1072,8 @@ public static class BossKits
         var stats = GolemData.Skill(catalog, effect, level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
         int count = Get(Stat.NumberOfProjectilesOverride) is > 0 and var fixedCount ? fixedCount
-            : Math.Max(1, Get(Stat.BaseNumberOfProjectiles)) + Get(Stat.NumberOfAdditionalProjectiles);
+            : Math.Max(1, Get(Stat.BaseNumberOfProjectiles)) + Get(Stat.NumberOfAdditionalProjectiles)
+                + Get(Stat.NumberOfAdditionalArrows);
         // A nova (projectiles_nova: Lightning Trap's) fires its projectiles around the full turn.
         bool nova = Stat.ProjectilesNova is var novaKey && stats.GetValueOrDefault(novaKey) != 0;
         if (ClassProjectile(catalog, effect, Get) is { } cls)
@@ -1078,7 +1081,12 @@ public static class BossKits
         if (catalog.VariationProjectileInfo(effect) is { } variation)
             return variation with { Count = Math.Max(1, count), SpreadRadians = nova ? Math.Tau : (variation.SpreadRadians > 0 ? variation.SpreadRadians : Math.PI / 6) };
         if ((catalog.SkillArtProjectile(effect) ?? catalog.SharedProjectile(effect)) is not { } art)
-            return null;
+        {
+            if (effect != MonsterSplitArrow || catalog.Projectile("Metadata/Projectiles/SplitArrowDefault") is not { } arrow)
+                return null;
+            return new(arrow.Id, arrow.Speed, false, catalog.ProjectileContactCells(arrow.Id) ?? 2)
+                { Count = Math.Max(1, count), SpreadRadians = Math.PI / 6 };
+        }
         return new(art.Id, art.Speed, false, art.CollisionRadius) { Count = Math.Max(1, count), SpreadRadians = nova ? Math.Tau : Math.PI / 6 };
     }
 

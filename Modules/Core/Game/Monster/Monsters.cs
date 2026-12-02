@@ -143,7 +143,7 @@ public static partial class Game
         int Get(uint key) => raw.FirstOrDefault(s => s.Item1 == key).Item2;
         int count = Get(Stat.NumberOfProjectilesOverride) is > 0 and var fixedCount ? fixedCount
             : Math.Max(1, Get(Stat.BaseNumberOfProjectiles)) + Get(Stat.NumberOfAdditionalProjectiles)
-                + (effects?.AdditionalProjectiles ?? 0);
+                + Get(Stat.NumberOfAdditionalArrows) + (effects?.AdditionalProjectiles ?? 0);
         count = Math.Max(1, count);
         own = [.. own, (Stat.TotalNumberOfProjectilesToFire, count), (Stat.VirtualTotalNumberOfProjectiles, count),
             (Stat.TotalNumberOfArrowsToFire, count), (Stat.VirtualTotalNumberOfArrows, count)];
