@@ -46,7 +46,7 @@ public sealed class SkillScalingTests
             }
         }
         finally { Program.SetGameLogic(previous!); }
-        // Fist of War's 59% more area grows the radius by its square root (×1.26), not by 1.59.
+        // A standalone 59% more area modifier grows the radius by its square root (×1.26), not by 1.59.
         Assert.Equal(Math.Sqrt(1.59), SkillArea.RadiusMultiplier(59), 6);
         Assert.Equal(1, SkillArea.RadiusMultiplier(0));
         Assert.Equal(38, (int)Math.Round(30 * SkillArea.RadiusMultiplier(59)));

@@ -127,8 +127,11 @@ public static partial class Game
     // The original per-type damage draws still precede the original critical Next(10000). Conditional luck adds
     // at most one following draw. This RNG order is a local policy, not evidence of the official server's sequence.
     public static bool RollCriticalStrike(Player player, int chance, IReadOnlyDictionary<uint, int>? own = null,
-        bool attack = true, SkillCriticalRoll? skillRoll = null, IReadOnlyDictionary<uint, int>? playerStats = null,
-        bool finalRepeat = false)
+        bool attack = true, SkillCriticalRoll? skillRoll = null, IReadOnlyDictionary<uint, int>? playerStats = null) =>
+        RollCriticalStrike(player, chance, own, attack, skillRoll, playerStats, finalRepeat: false);
+
+    static bool RollCriticalStrike(Player player, int chance, IReadOnlyDictionary<uint, int>? own,
+        bool attack, SkillCriticalRoll? skillRoll, IReadOnlyDictionary<uint, int>? playerStats, bool finalRepeat)
     {
         if (!attack)
         {
