@@ -30,6 +30,9 @@ public static partial class Game
     static double GolemMeatShieldDamageFactor(GolemState.Golem golem) =>
         Math.Max(0, 1 + GolemStat(golem.Own, Stat.SupportMinionDefensiveStanceMinionDamageTakenPlusPctFinal) / 100d);
 
+    internal static double GolemSupportDamageTaken(Player player, GolemState.Golem golem, double now) =>
+        GolemMeatShieldDamageFactor(golem) * CompanionshipDamageTaken(player, golem, now);
+
     static double GolemElementalReductionFactor(MonsterModEffects effects) =>
         (100 - Math.Clamp(effects[Stat.AdditionalElementalDamageReductionPct], 0, DamageModel.DamageReductionCap)) / 100d;
 

@@ -83,18 +83,28 @@ static partial class Sirus
                 { p.InvalidateIncomingHits(); RecordHardcoreDeath(p); }
                 foreach (var g in p.Golems.All.Values.Concat(p.Reservations.Fighters.Values).Concat(p.Summons.Fighters.Values).ToArray())
                 {
-                    if (g.Monster.Dead || g.Monster.Invulnerable || g.Definition.Kind is "Agony" or "SkitterCold" or "SkitterLightning") continue;
+                    if (g.Monster.Dead || GolemIgnoresDots(g)
+                        || g.Monster.Effects[global::Stat.BaseCannotBeDamaged] != 0) continue;
                     var hit = Ground(p, g.Monster.Walk.Position(now), true, now);
-                    int MinionStat(uint key) => g.Player.GetValueOrDefault(key);
-                    bool elementalImmune = g.Definition.IsGolem && (MinionStat(global::Stat.GolemImmunityToElementalDamage) > 0
-                        || g.Definition.Kind is "Flame" or "Ice" or "Lightning" && MinionStat(global::Stat.ElementalGolemImmunityToElementalDamage) > 0);
-                    double total = 0, elemental = 0;
+                    bool elementalImmune = GolemElementalImmune(g);
+                    double damageSeconds = seconds * GolemSupportDamageTaken(p, g, now)
+                        * MinionLinkDamageTaken(p, g, Math.BitDecrement(now));
+                    double shielded = 0, elemental = 0, bypassingChaos = 0;
+                    bool chaosBypasses = g.Monster.Effects[global::Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
+                        && g.Monster.Effects[global::Stat.VirtualChaosDamageDoesNotBypassEnergyShield] == 0;
                     foreach (var type in DamageTypes.ConversionOrder)
                     {
                         if (elementalImmune && DamageTypes.IsElemental(type)) continue;
-                        var res = MonsterHitResistance(g.Monster, type, default);
-                        double taken = DamageModel.Mitigate(hit[type].Min, res.Value, res.Maximum);
-                        total += taken;
+                        double taken = hit[type].Min * damageSeconds;
+                        if (type == DamageType.Physical)
+                            taken *= (100 - g.Monster.Effects.PhysicalReduction) / 100d;
+                        else
+                        {
+                            var res = MonsterHitResistance(g.Monster, type, default, now);
+                            taken = DamageModel.Mitigate(taken, res.Value, res.Maximum);
+                        }
+                        if (type == DamageType.Chaos && chaosBypasses) bypassingChaos += taken;
+                        else shielded += taken;
                         if (DamageTypes.IsElemental(type)) elemental += taken;
                     }
                     var key = (p, g.Id);
