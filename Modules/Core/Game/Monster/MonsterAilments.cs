@@ -44,6 +44,7 @@ public static partial class Game
     static double MonsterDamageTaken(SpawnedMonster m, bool spell, double now, bool elemental, bool hit,
         bool chaos, double increasedPct, bool overTime = false, int? maimTaken = null, int? mineAuraTaken = null) =>
         m.Effects.DamageTaken(spell, increasedPct + m.Ailments.Magnitude(Kind.Shock, now) + m.Ailments.ChillDamageTakenPct(now)
+            + m.Ailments.FrozenDamageTakenPct(now)
             + m.TakenFromPlayer.All + (elemental ? m.TakenFromPlayer.Elemental + m.Effects[Stat.ElementalDamageTakenPlusPct] : 0)
             + (overTime ? m.Effects[Stat.DegenEffectPlusPct] : 0) + (hit ? HitDebuffTaken(m, spell, now) : 0)
             + GlacialCageTakenPct(m, now) + MistyReflectionDamageTaken(m, now) + (mineAuraTaken ?? StormblastDamageTaken(m, now))
@@ -904,7 +905,8 @@ public static partial class Game
             if (blind == default) blind = BlindHitInput.Capture(playerStats, skill);
             blind = blind with { GlobalChance = blind.GlobalChance + blindChilled };
         }
-        InflictMonsterBlind(player, targetId, m, now, blind, spell, critical, random);
+        InflictMonsterBlind(player, targetId, m, now, blind, spell, critical, random,
+            ownerStats: owned && playerAilmentOwned ? playerStats : null);
         int ExposureChance(uint name) => ActorScale.Saturate((long)Player(name) + Skill(name));
         var skillExposure = (Fire: ExposureChance(Stat.FireSkillChanceToInflictFireExposurePct),
             Cold: ExposureChance(Stat.ColdSkillChanceToInflictColdExposurePct),

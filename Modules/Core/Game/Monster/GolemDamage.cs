@@ -245,6 +245,7 @@ public static partial class Game
             additionalCritical: BrittleCriticalChance(m, now), baseCritPermyriad: baseCrit)
             .Scale(source.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(source, now)
                 * TauntedHitAgainstMinion(player, attacker, source, g, now) * SigilEnemyDamageFactor(player, source, now)
+                * BringTheBattleFactor(player, source, g.Id, now)
                 * PlaguebringerEnemyDamageFactorLocked(player, source, now));
         bool elementalImmune = GolemElementalImmune(g);
         bool chaosNoBypass = effects[Stat.ChaosDamageDoesNotBypassEnergyShield] != 0;
@@ -257,7 +258,8 @@ public static partial class Game
             + Player(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)
             + Player(Stat.PhysicalReflectDamageTakenAndMinionPhysicalReflectDamageTakenPlusPct)) : 0;
         double shock = effects[Stat.UnaffectedByShock] == 0 ? m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) : 0;
-        double increasedTaken = shock + reflectedTaken + m.Ailments.ChillDamageTakenPct(now) + HitDebuffTaken(m, spellHit, now);
+        double increasedTaken = shock + reflectedTaken + m.Ailments.ChillDamageTakenPct(now)
+            + m.Ailments.FrozenDamageTakenPct(now) + HitDebuffTaken(m, spellHit, now);
         double taken = MinionFortificationHitFactor(player, g, now)
             * CompanionshipDamageTaken(player, g, now) * HallowedMonarchDamageTaken(link, currentPlayer);
         double generalTaken = effects.DamageTaken(spellHit, increasedTaken);

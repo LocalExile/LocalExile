@@ -385,7 +385,7 @@ public static partial class Game
                     }
                     if (blindOnHit)
                         InflictMonsterBlind(player, id, monster, now,
-                            (100, Get(Stat.BlindEffectPlusPct), BlindSeconds(Get)), rng);
+                            (100, Get(Stat.BlindEffectPlusPct), BlindSeconds(Get)), rng, ownerStats: playerStats);
                     CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, effectId, playerKill: true, skill: gem.Stats);
                 }
             }

@@ -71,6 +71,15 @@ public static partial class Game
             && ReferenceEquals(taunter.Area, viewer.Area) ? taunter : null;
     }
 
+    static double BringTheBattleFactor(Player viewer, SpawnedMonster attacker, uint target, double now)
+    {
+        if (attacker.TauntedUntil <= now || attacker.TauntingPlayerId is not uint source || source == target
+            || TauntingPlayer(viewer, source) is not { } taunter)
+            return 1;
+        int lessDamage = PlayerStat(taunter, Stat.TauntedEnemiesDamagePlusPctFinalVsNonTauntTarget);
+        return Math.Clamp(1 + lessDamage / 100d, 0, 1);
+    }
+
     static void ClearPlayerTauntLocked(GameArea area, uint id, SpawnedMonster target, uint source)
     {
         if (target.TauntBuff != 0) area.Buffs.Clear(id, FlaskGrounds.TauntedBuffRow, source);

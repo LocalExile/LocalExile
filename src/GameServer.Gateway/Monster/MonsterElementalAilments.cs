@@ -14,6 +14,7 @@ public sealed class MonsterElementalAilments
         // / ..._deal_damage_lessened_by_chill_effect, as the player had them when it landed.
         public bool MoreTaken { get; init; }
         public bool ColdTaken { get; init; }
+        public int FreezeDamageTakenPct { get; init; }
         public bool LessDealt { get; init; }
         public int CastSpeedPct { get; init; }
         public int MovementSpeedPct { get; init; }
@@ -256,6 +257,18 @@ public sealed class MonsterElementalAilments
     /// <summary>Glacial Wave: while a chill from such a hit lasts, the monster takes increased damage by its strongest
     /// chill's effect (from any source, wiki Glacial Wave; PoB CalcPerform DamageTaken INC).</summary>
     public double ChillDamageTakenPct(double now) => Active(Kind.Chill, now).Any(e => e.MoreTaken) ? Magnitude(Kind.Chill, now) : 0;
+
+    public int FrozenDamageTakenPct(double now)
+    {
+        int strongest = 0;
+        foreach (var effect in effects)
+            if (effect.Kind == Kind.Freeze && effect.FreezeDamageTakenPct > strongest
+                && effect.From <= now && !Expired(effect, now))
+                strongest = effect.FreezeDamageTakenPct;
+        if (spread.TryGetValue(Kind.Freeze, out var copy) && copy.From <= now && !Expired(copy, now))
+            strongest = Math.Max(strongest, copy.FreezeDamageTakenPct);
+        return strongest;
+    }
 
     public double ColdDamageTakenFromChillPct(double now)
     {
@@ -733,6 +746,11 @@ public sealed class MonsterElementalAilments
             // The minimum applies to the successful freeze's final duration, after consuming every stack.
             (freezeBuildupStacks, freezeBuildupUntil) = (0, 0);
             seconds = Math.Max(seconds, attacker(Stat.FreezeMinimumDurationXMs) / 1000.0);
+            effect = effect with
+            {
+                FreezeDamageTakenPct = Math.Max(attacker(Stat.FrozenMonstersTakePctIncreasedDamage),
+                    attacker(Stat.FrozenMonstersTakeIncreasedDamage) != 0 ? 20 : 0),
+            };
             if (rules.Freeze.ThawChillMagnitude > 0 && !CannotInflict("chill", attacker) && !Immune(Kind.Chill, target))
                 effect = effect with
                 {
@@ -759,6 +777,7 @@ public sealed class MonsterElementalAilments
         effects.RemoveAll(e => e.ShockStackLimit == 0 && effect.ShockStackLimit == 0
             && e.Kind == kind && e.Magnitude <= effect.Magnitude && e.Until <= effect.Until
             && e.ColdTaken == effect.ColdTaken && e.CountsAsInflicted == effect.CountsAsInflicted
+            && e.FreezeDamageTakenPct == effect.FreezeDamageTakenPct
             && (e.MoreTaken, e.LessDealt, e.Spread) == (effect.MoreTaken, effect.LessDealt, effect.Spread)
             && e.CastSpeedPct == effect.CastSpeedPct && e.MovementSpeedPct == effect.MovementSpeedPct
             && e.ThawChillMagnitude == effect.ThawChillMagnitude && e.ThawChillSeconds == effect.ThawChillSeconds

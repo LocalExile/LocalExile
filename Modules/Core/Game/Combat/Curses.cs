@@ -57,13 +57,32 @@ public static partial class Game
         (ChargeType.Endurance, Stat.ChanceToGrantEnduranceChargeOnDeathPct, Stat.GrantAttackerEnduranceChargeWhenHitPctChance),
     ];
 
+    static void CaptureDeathCurseStats(SpawnedMonster target, double now)
+    {
+        if (target.CurseStatsAtDeath is not null || !target.HasCurses) return;
+        target.Curses.Expire(now);
+        // MonsterCurses replaces the composed stats when a curse transfers.
+        target.CurseStatsAtDeath = target.Curses.Stats;
+    }
+
     static void CurseCharges(Player player, SpawnedMonster target, bool death, double now, GolemState.Golem? fighter = null)
     {
-        if (target.Curses.All.Count == 0) return;
-        target.Curses.Expire(now);
+        IReadOnlyDictionary<uint, int>? stats;
+        if (death)
+        {
+            CaptureDeathCurseStats(target, now);
+            stats = target.CurseStatsAtDeath;
+        }
+        else
+        {
+            if (!target.HasCurses) return;
+            target.Curses.Expire(now);
+            stats = target.Curses.Stats;
+        }
+        if (stats is not { Count: > 0 }) return;
         var random = AreaRng(player);
         foreach (var (type, onDeath, onHit) in CurseChargeStats)
-            if (RandomRolls.Chance(target.Curses[death ? onDeath : onHit], 100, random))
+            if (RandomRolls.Chance(stats.GetValueOrDefault(death ? onDeath : onHit), 100, random))
             {
                 if (fighter is null) ChargesOf(player).Enqueue(new ChargeEvent.Grant(type, 1, "curse"));
                 else GrantMinionChargeLocked(player, fighter, type, 1, now);
@@ -267,7 +286,8 @@ public static partial class Game
         if (newlyCursed && !fromPlacement && !aura && casterId is null)
         {
             if (Get(Stat.NonCursedEnemiesYouCurseAreBlindedFor4Seconds) != 0)
-                InflictMonsterBlind(player, monster.ObjectId, monster, now, 100, Get(Stat.BlindEffectPlusPct), BlindSeconds(Get), null);
+                InflictMonsterBlind(player, monster.ObjectId, monster, now,
+                    (100, Get(Stat.BlindEffectPlusPct), BlindSeconds(Get)), ownerStats: playerStats);
             RecoverOnFreshCurseLocked(player, Get);
         }
         if (!aura || casterId is not null) monster.PresentationChanged?.Invoke();
@@ -364,6 +384,7 @@ public static partial class Game
     static void TransferCursesOnDeathLocked(Player player, SpawnedMonster dead, double now)
     {
         if (!dead.Hostile || !dead.HasCurses || dead.Life != 0) return;
+        CaptureDeathCurseStats(dead, now);
         TransferMarksOnDeathLocked(player, dead, now);
         if (dead.Curses.HexTransferResolved) return;
         dead.Curses.HexTransferResolved = true;
