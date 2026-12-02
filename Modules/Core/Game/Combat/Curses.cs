@@ -596,10 +596,24 @@ public static partial class Game
     static void TryConsumeHexblastHex(Player player, uint id, SpawnedMonster monster, MonsterCurses.Curse curse, int keep)
     {
         if (keep >= 100 || keep > 0 && GameServer.Core.World.RandomRolls.Chance(keep, 100, AreaRng(player))) return;
+        RemovePresentedCurse(player, id, monster, curse);
+        if (curse.TriggerOnEnd is not null) monster.PresentationChanged?.Invoke();
+    }
+
+    static void RemovePresentedCurse(Player player, uint id, SpawnedMonster monster, MonsterCurses.Curse curse)
+    {
         monster.Curses.Remove(curse.Caster, curse.Effect);
         if (monster.Curses.Presented.Remove((curse.Caster, curse.Effect), out var presented))
             player.Area.Buffs.Clear(id, presented.Row, presented.BuffCaster, tag: presented.Buff);
-        if (curse.TriggerOnEnd is not null) monster.PresentationChanged?.Invoke();
+    }
+
+    static int RemoveMonsterCursesForNova(Player player, SpawnedMonster monster, double now)
+    {
+        if (!monster.HasCurses) return 0;
+        var active = monster.Curses.All.Values.Where(c => c.Until > now).ToArray();
+        foreach (var curse in active) RemovePresentedCurse(player, monster.ObjectId, monster, curse);
+        if (active.Length > 0) monster.PresentationChanged?.Invoke();
+        return active.Select(c => c.Effect).Distinct(StringComparer.Ordinal).Count();
     }
 
     static bool WitchbaneImmunityActive(Player player, double now) =>
