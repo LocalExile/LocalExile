@@ -3811,7 +3811,7 @@ public static partial class Game
                     value = Math.Max(0, value + perBark * barkStacks);
             }
             if (type == DamageType.Physical)
-                value = WardBreakEffects.RangedPhysical(value, attackHit && (projectile || a.Projectile is not null), StatOf);
+                value = WardBreakEffects.RangedPhysical(value, attackHit && (a.Ranged || projectile || a.Projectile is not null), StatOf);
             int extraTakenPct = sourceTakenPct + (DamageTypes.IsElemental(type) ? pantheonElemTakenPct : 0);
             double prideFactor = type == DamageType.Physical && value > 0 ? MonsterPrideTakenFactorLocked(player, here, now) : 1;
             double unblockedRaw = value * prideFactor * PlayerAilmentDamageTakenFactor(player, now,
