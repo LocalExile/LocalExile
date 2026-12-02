@@ -235,6 +235,8 @@ public sealed class SocialModule : IModule
         });
         GameEvents.Packet(InstanceSocial.PartyKickId).Add(module.Manifest.Id, (player, bytes) =>
             PartyRoster.Kick(player, InstanceSocial.ReadPartyKick(bytes)));
+        GameEvents.Packet(InstanceSocial.PartyPromoteId).Add(module.Manifest.Id, (player, bytes) =>
+            PartyRoster.Promote(player, InstanceSocial.ReadPartyPromote(bytes)));
         GameEvents.Packet(InstanceSocial.PartyLeaveId).Add(module.Manifest.Id, async (player, bytes) =>
         {
             return await PartyRoster.LeaveHuman(player, InstanceSocial.ReadPartyAccept(bytes));
