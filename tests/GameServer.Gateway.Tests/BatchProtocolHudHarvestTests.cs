@@ -530,7 +530,7 @@ public sealed class BatchProtocolHudHarvestTests
             Assert.Null(harvest.ApplyHarvest(reforgeFire.Hash, rareFlask, rng));
             Assert.Null(harvest.ApplyHarvest(augmentFire.Hash, rareFlask, rng));
 
-            // Harvest ReforgeTag wipes unprotected metamods before restricting the new pool (consistent with 13-items.md).
+            // Harvest's guaranteed-tag reforge reads tag restrictions before removing old affixes (3.27.0).
             var reforgeAttack = harvest.All.First(r => r.Operation == HarvestCrafting.Operation.ReforgeTag && r.Tag == "attack");
             var cannotRollAttackMod = catalog.Mods.All.First(m => m.Stats.Any(s => s.Id == Stat.ItemGenerationCannotRollAttackAffixes));
             var swordBase = catalog.Find("Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/OneHandSword1")!;
@@ -541,7 +541,8 @@ public sealed class BatchProtocolHudHarvestTests
                 Identified = true,
                 Mods = [cannotRollAttackMod.Roll(ModSection.Explicit, rng)],
             };
-            var reforgedAttack = harvest.ApplyHarvest(reforgeAttack.Hash, rareSwordWithUnprotectedCannotRollAttack, rng);
+            Assert.Null(harvest.ApplyHarvest(reforgeAttack.Hash, rareSwordWithUnprotectedCannotRollAttack, rng));
+            var reforgedAttack = harvest.ApplyHarvest(reforgeAttack.Hash, rareSwordWithUnprotectedCannotRollAttack with { Mods = [] }, rng);
             Assert.NotNull(reforgedAttack?.Item);
             Assert.Contains(reforgedAttack!.Item!.Mods, m => m.Section == ModSection.Explicit
                 && catalog.Mods.ByHash(m.Hash) is { } mod && mod.Tags.Contains("attack"));

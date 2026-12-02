@@ -72,6 +72,7 @@ public sealed class HarvestCrafting
         "item_generation_cannot_change_prefixes", "item_generation_cannot_change_suffixes",
         "item_generation_cannot_roll_attack_affixes", "item_generation_cannot_roll_caster_affixes",
     ];
+    static readonly string[] AffixLocks = [Metamods[0], Metamods[1]];
 
     static readonly ItemInfluence[] ClassicInfluences =
     [
@@ -235,7 +236,7 @@ public sealed class HarvestCrafting
     {
         if (item.Corrupted || item.Mirrored || !item.Identified || item.Rarity == ItemRarity.Unique ||
             HasSocketedGems(item) || !_items.Modifiable(item)
-            || recipe.Operation != Operation.ReforgeTag && _items.HasExplicitStat(item, Metamods))
+            || _items.HasExplicitStat(item, recipe.Operation == Operation.ReforgeTag ? AffixLocks : Metamods))
             return null;
         if (_catalog.ByHash(item.TypeHash) is not { } type || !IsHarvestItemCraftBase(type))
             return null;
