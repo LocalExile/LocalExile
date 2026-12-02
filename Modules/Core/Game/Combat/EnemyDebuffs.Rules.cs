@@ -383,7 +383,8 @@ public static partial class Game
 
     // Non-stacking passive enemy aura stats applied into m.Effects (Void Beacon cold/chaos res & -100% life regen,
     // Like Clockwork -10% cooldown recovery, Frigid Wake -10% chilled hit dmg, Withering Presence -15% hindered DoT,
-    // Augury of Penitence -8% elemental dmg dealt, One Step Ahead 90% enemy action speed cap). ElementalDamageTakenPlusPct
+    // Augury of Penitence -8% elemental dmg dealt, Overwhelm -30 crit multiplier, One Step Ahead 90% enemy action speed cap).
+    // ElementalDamageTakenPlusPct
     // stays in m.TakenFromPlayer.Elemental so it is never double-counted.
     const string PassiveEnemyAuraTempKey = "passive-enemy-auras";
 
@@ -907,7 +908,7 @@ public static partial class Game
                     continue;
                 }
                 if (sKey == Stat.BasePhysicalDamagePctToConvertToFire || sKey == Stat.BaseFromEnemyPhysicalDamagePctToConvertToFire
-                    || sKey == Stat.BaseCriticalStrikeMultiplierPlus || sVal == 0)
+                    || sVal == 0)
                     continue;
                 passiveStats ??= new Dictionary<uint, int>();
                 if (!passiveStats.TryGetValue(sKey, out int cur)) passiveStats[sKey] = sVal;
