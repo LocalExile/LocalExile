@@ -604,7 +604,8 @@ public static partial class Game
         // The first pass matches Path of Building's "Other" radius jewels: conversions, notable replacements,
         // passive additions and resistance-scaled additions. Might of the Meek's effect and suppression are
         // collected here and applied after the pass, so a later replacement cannot survive suppression.
-        var effectPct = new Dictionary<ushort, int>(tattooEffect);
+        var effectPct = new Dictionary<ushort, int>();
+        var independentAdditions = new Dictionary<ushort, IReadOnlyList<(uint Key, int Value)>>();
         var suppressedNotables = new HashSet<ushort>();
         var suppressedSmalls = new HashSet<ushort>();
         foreach (var (socket, conversion) in radiusJewels)
@@ -624,28 +625,47 @@ public static partial class Game
                         effectPct[node] = effectPct.GetValueOrDefault(node) + conversion.EffectPct;
                 }
             foreach (ushort node in affected)
-                if (allocated.Contains(node) && !conquered.Contains(node)
-                    && nodeStats.TryGetValue(node, out var stats) && tree.Find(node) is { } passive
+                if (!conquered.Contains(node) && tree.Find(node) is { } passive
                     && !passive.IsAscendancy && !passive.IsStart && !passive.IsJewelSocket && !passive.IsMastery
                     && !passive.IsProxy && !passive.IsExpansion)
                 {
+                    var separate = independentAdditions.GetValueOrDefault(node) ?? [];
+                    if (!allocated.Contains(node) || !nodeStats.TryGetValue(node, out var stats))
+                    {
+                        if (!allocated.Contains(node) && !passive.IsNotable && !passive.IsKeystone
+                            && conversion.AdditionStats is { } unallocatedAdditions)
+                            independentAdditions[node] = [.. separate, .. unallocatedAdditions];
+                        continue;
+                    }
                     if (conversion.NotableStats is { } notable)
                     {
-                        if (passive.IsNotable) nodeStats[node] = notable;
+                        if (passive.IsNotable)
+                        {
+                            nodeStats[node] = notable;
+                            independentAdditions.Remove(node);
+                            tattooEffect.Remove(node);
+                        }
                         continue;
                     }
                     if (conversion.AdditionStats is { } additions)
                     {
-                        nodeStats[node] = [.. stats, .. additions];
+                        if (tattoos.ContainsKey(node)) independentAdditions[node] = [.. separate, .. additions];
+                        else nodeStats[node] = [.. stats, .. additions];
                         continue;
                     }
                     if (conversion.Resistance is { } resistance)
                     {
-                        int added = resistance.Added(stats);
-                        if (added != 0) nodeStats[node] = [.. stats, (resistance.Target, added)];
+                        int added = resistance.Added([.. stats, .. separate]);
+                        if (added != 0)
+                        {
+                            if (tattoos.ContainsKey(node)) independentAdditions[node] = [.. separate, (resistance.Target, added)];
+                            else nodeStats[node] = [.. stats, (resistance.Target, added)];
+                        }
                         continue;
                     }
                     nodeStats[node] = RadiusJewelCatalogue.Convert(stats, conversion);
+                    if (separate.Count != 0)
+                        independentAdditions[node] = RadiusJewelCatalogue.Convert(separate, conversion);
                 }
         }
         foreach (ushort node in suppressedNotables)
@@ -655,10 +675,17 @@ public static partial class Game
             if (allocated.Contains(node) && nodeStats.ContainsKey(node))
                 nodeStats[node] = [];
         // Path of Building applies PassiveSkillEffect after the first pass and before its per-node scaling pass.
-        foreach (var (node, pct) in effectPct)
+        foreach (ushort node in effectPct.Keys.Concat(tattooEffect.Keys).Concat(independentAdditions.Keys).Distinct())
             if (allocated.Contains(node) && nodeStats.TryGetValue(node, out var stats)
-                && tree.Find(node) is { IsKeystone: false })
-                nodeStats[node] = ScaleStats(stats, pct);
+                && tree.Find(node) is { IsKeystone: false }
+                && !suppressedNotables.Contains(node) && !suppressedSmalls.Contains(node))
+            {
+                int effect = effectPct.GetValueOrDefault(node);
+                int tattoo = effect + tattooEffect.GetValueOrDefault(node);
+                var separate = independentAdditions.GetValueOrDefault(node) ?? [];
+                nodeStats[node] = [.. (tattoo == 0 ? stats : ScaleStats(stats, tattoo)),
+                    .. (effect == 0 ? separate : ScaleStats(separate, effect))];
+            }
 
         // The second pass is the per-node scaling (Anatomical Knowledge, the Tempered/Transcendent jewels, ...) and
         // Unnatural Instinct's copy of the unallocated small passives in its radius.
@@ -674,6 +701,11 @@ public static partial class Game
                         || passive.IsJewelSocket || passive.IsMastery || passive.IsProxy || passive.IsExpansion)
                         continue;
                     AddCounts(copiedSmallStats, UnallocatedStats(node, passive));
+                    if (independentAdditions.TryGetValue(node, out var additions))
+                    {
+                        int pct = effectPct.GetValueOrDefault(node);
+                        AddCounts(copiedSmallStats, pct == 0 ? additions : ScaleStats(additions, pct));
+                    }
                 }
             if (conversion.Scaling is { } scaling)
             {
@@ -706,8 +738,8 @@ public static partial class Game
             // Unnatural Instinct grants a tattoo on an unallocated small passive, not the original passive.
             var stats = tattoos.TryGetValue(node, out string? tattooName) && TattooStats.For(tattooName) is { } tattoo
                 ? tattoo : passive.Stats;
-            return effectPct.TryGetValue(node, out int pct) && pct != 0 && !passive.IsKeystone
-                ? ScaleStats(stats, pct) : stats;
+            int pct = effectPct.GetValueOrDefault(node) + tattooEffect.GetValueOrDefault(node);
+            return pct != 0 && !passive.IsKeystone ? ScaleStats(stats, pct) : stats;
         }
         static IReadOnlyList<(uint Key, int Value)> ScaleStats(
             IReadOnlyList<(uint Key, int Value)> stats, int pct)
@@ -805,8 +837,7 @@ public static partial class Game
                     if (count > 0) passives[stealKey] = passives.GetValueOrDefault(stealKey) + count;
                 }
         // Might in All Forms: Dexterity and Intelligence from allocated passives in the jewel's radius count toward
-        // the Strength melee damage bonus, one percent per five points like Strength itself. The summed view is
-        // divided once so the truncation matches CharacterStats' str / 5.
+        // the Strength damage bonus. Keep the total separate from the character's actual Strength.
         int meleeAttributes = 0;
         foreach (var (socket, conversion) in radiusJewels)
             if (conversion.StrengthMeleeBonus)
