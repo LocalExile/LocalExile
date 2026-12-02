@@ -28,6 +28,17 @@ public static partial class Game
     public static int MonsterNoticeRange(SpawnedMonster m) =>
         m.Variety is { MinAgroRange: > 0 and var min } && min <= m.AggroRange ? min : m.AggroRange;
 
+    const string ClawHitRecently = "hit_with_claw";
+
+    static double PlayerNoticeRangeFactor(Player player, double now)
+    {
+        var stats = PlayerStatValues(player);
+        long stealth = stats.GetValueOrDefault(Stat.StealthPlusPct);
+        int clawStealth = stats.GetValueOrDefault(Stat.StealthPlusPctIfHaveHitWithClawRecently);
+        if (clawStealth != 0 && player.RecentEvents.Happened(ClawHitRecently, now)) stealth += clawStealth;
+        return 100d / (100 + Math.Max(0L, stealth));
+    }
+
     /// <summary>The player distance (cells) past which a chasing monster lets go: its AggroRange (MaxAgroRange) when
     /// its variety has a real notice distance, else twice its AggroRange. Official captures: no chase is re-issued past
     /// MaxAgroRange (106-108 cells).</summary>
@@ -1355,6 +1366,8 @@ public static partial class Game
             var (px, py) = player.Walk.Position(now);
             // Entry protection: hostile monsters neither chase nor swing while the player stands protected on the arrival cell.
             bool protectedEntry = InGracePeriod(player);
+            double? noticeFactor = null;
+            double NoticeFactor() => noticeFactor ??= PlayerNoticeRangeFactor(player, now);
             bool hasRampageWeapons = CurrentRampageWork && player.StandingRampageWorld is { Actors.Count: > 0 };
             List<(MonsterSurround.Asker Asker, SpawnedMonster M, double D)>? askers = null;
             var living = player.Area.SyncLivingMonsters();
@@ -1409,12 +1422,16 @@ public static partial class Game
                     Player? reaggroTarget = null;
                     if (homeDist <= reaggroAnchorCap)
                     {
-                        double bestDist = MonsterNoticeRange(m);
+                        double noticeRange = MonsterNoticeRange(m);
+                        double bestDist = noticeRange;
                         foreach (var peer in player.Frames.Players())
                         {
                             if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
                             double pd = Dist((mx, my), peer.Walk.Position(now));
-                            if (pd <= bestDist) { bestDist = pd; reaggroTarget = peer; }
+                            if (pd > bestDist) continue;
+                            double factor = !m.Hostile ? 1 : ReferenceEquals(peer, player)
+                                ? NoticeFactor() : PlayerNoticeRangeFactor(peer, now);
+                            if (pd <= noticeRange * factor) { bestDist = pd; reaggroTarget = peer; }
                         }
                     }
                     if (reaggroTarget is not null)
@@ -1453,13 +1470,14 @@ public static partial class Game
                     }
                 }
                 // One player at a time: the instance's monster acts for whoever it targets, on that one's connection.
-                if (m.Hostile && !MonsterTargetsLocked(player, id, m, (mx, my), d, now)) continue;
+                double playerNoticeFactor = m.Hostile && !m.Aggro && d <= MonsterNoticeRange(m) ? NoticeFactor() : 1;
+                if (m.Hostile && !MonsterTargetsLocked(player, id, m, (mx, my), d, now, playerNoticeFactor)) continue;
                 if (m.TemporarilyAllied && !TemporaryAllyDriverLocked(player, id, m, (mx, my), now)) continue;
                 if (!MonsterSummonMayAct(player, m, now)) continue;
                 var decoy = DecoyTarget(m, now);
                 if (m.Hostile && decoy is null && !(m.TauntedUntil > now && m.TauntingPlayerId == player.Id)
                     && GolemEnemyOrderLocked(player, id, m, now, d)) continue;
-                if (!m.Aggro && d <= MonsterNoticeRange(m))
+                if (!m.Aggro && d <= MonsterNoticeRange(m) * playerNoticeFactor)
                 {
                     m.Aggro = true;
                     m.ReturningHome = false;

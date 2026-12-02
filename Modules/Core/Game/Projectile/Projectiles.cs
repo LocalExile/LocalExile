@@ -1397,6 +1397,8 @@ public static partial class Game
             }
             if (shot.WeaponAttack && shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage && target.Hostile)
             {
+                if (ownHit && !immune && WeaponIdentity.CountsAs(shot.WeaponClass, shot.WeaponLocal, "Claw"))
+                    Player.RecentEvents.Record(ClawHitRecently, at);
                 RecordWeaponContactLocked(Player, at, shot.SkeletonWeaponContactSource);
                 if (ownHit && !immune && shot.WeaponHitTriggers is { } weaponTriggers)
                     ReleaseWeaponHitTriggers(Player, weaponTriggers, target, at, critical);

@@ -920,7 +920,12 @@ public static partial class Game
                 RecordOwnerEnemyHitLocked(player, m, m.PlayerHitAt);
                 // The "recently" stats (issue #504): hit an enemy, and crit with it when the roll was a critical one.
                 player.RecentEvents.RecordHit(m.PlayerHitAt, critical, attack: true);
-                if (m.Hostile) player.RecentEvents.Record(OwnedEnemyHitRecently, m.PlayerHitAt);
+                if (m.Hostile)
+                {
+                    player.RecentEvents.Record(OwnedEnemyHitRecently, m.PlayerHitAt);
+                    if (WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "Claw"))
+                        player.RecentEvents.Record(ClawHitRecently, m.PlayerHitAt);
+                }
                 if (critical) TriggerConsecrateOnCriticalHitLocked(player, m);
                 TriggerIntuitivePlayerLinkLocked(player, m, at);
                 GainConvergenceOnHitLocked(player, m, ProjectileWorldTime(player), playerStats);
@@ -5062,7 +5067,7 @@ public static partial class Game
         int sweepMultiplier = 0;
         AttackAccuracyProfile accuracy = default;
         LeechSources? leech = null;
-        bool weaponAttack = false;
+        bool weaponAttack = false, clawAttack = false;
         Item? weaponContactSource = null, secondWeaponContactSource = null;
         WeaponHitTrigger[]? weaponTriggers = null;
         BowKillTrigger? bowKillTrigger = null;
@@ -5236,6 +5241,7 @@ public static partial class Game
                         weaponAttack = attackContact && sourceWeapon.ItemClass is not null;
                         if (weaponAttack)
                         {
+                            clawAttack = WeaponIdentity.CountsAs(sourceWeapon.ItemClass, local, "Claw");
                             tinctureKill = TinctureKillBonusFor(player, playerStats, hand);
                             weaponContactSource = SkeletonWeaponContactSource(player, hand, local);
                             weaponWitherChance = local?.GetValueOrDefault(global::Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0;
@@ -5264,6 +5270,7 @@ public static partial class Game
                             offHandLocal = bothOff?.LocalSources;
                             secondWeaponContactSource = SkeletonWeaponContactSource(player, AttackHand.Off, offHandLocal);
                             secondSweepWeaponClass = bothOff?.ItemClass;
+                            clawAttack |= WeaponIdentity.CountsAs(secondSweepWeaponClass, bothOff?.LocalSources, "Claw");
                             weaponWitherChance = Math.Max(weaponWitherChance,
                                 offHandLocal?.GetValueOrDefault(global::Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0);
                         }
@@ -5866,6 +5873,7 @@ public static partial class Game
                         if (ownerContact) SoulEaterHit(player, m);
                         if (ownerContact)
                         {
+                            if (clawAttack) player.RecentEvents.Record(ClawHitRecently, at);
                             if (weaponAttack)
                             {
                                 RecordWeaponContactLocked(player, at, weaponContactSource, secondWeaponContactSource);
