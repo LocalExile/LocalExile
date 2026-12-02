@@ -632,7 +632,8 @@ public static partial class Game
     {
         ushort skillId = w.LinkedSkillId;
         var gem = w.LinkedEffect;
-        var hits = new List<(uint Id, SpawnedMonster Monster, MonsterHit Hit, int Damage, byte HitCode, (int X, int Y) TargetAt, bool Critical, StunHit Stun)>();
+        var hits = new List<(uint Id, SpawnedMonster Monster, MonsterHit Hit, int Damage, byte HitCode,
+            (int X, int Y) TargetAt, bool Critical, StunHit Stun, SpawnedMonster.NativeKnockback? Knockback)>();
         var dotPackets = new List<byte[]>();
         (int X, int Y) warriorPos = default;
 
@@ -837,10 +838,12 @@ public static partial class Game
         var deaths = new List<(uint Id, SpawnedMonster Monster)>();
         foreach (var (id, m, hit, damage, hitCode, targetAt, critical, stun, knockback) in hits)
         {
+            ushort flags = MonsterHitFlags(blocked: false, critical: critical);
+            byte kind = 0x03, angle = HitAngle(targetAt.X - warriorPos.X, targetAt.Y - warriorPos.Y);
+            ApplyNativeKnockback(knockback, ref flags, ref kind, ref angle, out ushort speed, out ushort distance);
             await SendWorldRecord(player, w.Id,
                 InstanceProtocol.ActionHit(w.Id, 0xffff, id,
-                    flags: MonsterHitFlags(blocked: false, critical: critical),
-                    kind: 0x03, code: hitCode, angle: HitAngle(targetAt.X - warriorPos.X, targetAt.Y - warriorPos.Y)),
+                    flags: flags, kind: kind, code: hitCode, angle: angle, u3c: speed, u3e: distance),
                 null);
             await NotifyMonsterHit(player, id, m, hit, damage,
                 $"Mirage Warrior ({gem.Name})", deaths: deaths, stun: stun);
