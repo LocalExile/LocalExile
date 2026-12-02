@@ -51,6 +51,8 @@ public static partial class Game
             increased += (double)get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + get(Stat.TrapOrMineDamagePlusPct);
         if (totem) increased += get(Stat.TotemDamagePlusPct);
         double more = ColdGroundMore.Aggregate(1d, (value, stat) => value * Math.Max(0, 1 + own(stat) / 100d));
+        if (mine || trap)
+            more *= Math.Max(0, 1 + get(Stat.SkitterbotsTrapMineDamagePlusPctFinal) / 100d);
         double multiplier = Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ColdDotMultiplierPlus)) / 100d);
         return Math.Max(0, own(Stat.BaseColdDamageToDealPerMinute) / 60d) * Math.Max(0, 1 + increased / 100) * more * multiplier
             * DamageStats.SkillDotMore(DamageType.Cold, get);
@@ -169,7 +171,7 @@ public static partial class Game
             double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
                 key => caster.GetValueOrDefault(key), Own);
             double dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(
-                new(DamageType.Cold, ColdGroundDps(Get, Own, spell: true, mine: false, trap: false), duration)).DamagePerSecond
+                new(DamageType.Cold, ColdGroundDps(Get, Own, spell: true, mine: false, trap: false, totem: true), duration)).DamagePerSecond
                 * damageMore;
             int radius = SkillArea.Radius(Math.Max(1, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius)), Get, spell: true);
             PlaceDamageGround(Vector(centre), radius, duration, DamageType.Cold, dps, Runtime.Now,
@@ -234,11 +236,11 @@ public static partial class Game
         internal void PlaceColdSnapTotemGround((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             (int X, int Y) at, SupportedGem source, IReadOnlyDictionary<uint, int> caster, double damageMore) =>
             PlaceColdSnapGroundCore(gem.Effect, gem.Gem, at, source.Stats, caster, damageMore,
-                mine: false, trap: false, durationOverride: null);
+                mine: false, trap: false, durationOverride: null, totem: true);
 
         void PlaceColdSnapGroundCore(int effectRow, uint gemHash, (int X, int Y) at,
             IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, double damageMore,
-            bool mine, bool trap, double? durationOverride)
+            bool mine, bool trap, double? durationOverride, bool totem = false)
         {
             if (!Active) return;
             var area = SkillAreaStats(Player, own, effectRow, caster);
@@ -247,7 +249,7 @@ public static partial class Game
             int Caster(uint key) => caster.GetValueOrDefault(key);
             double duration = durationOverride ?? SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Caster, Own);
             double dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(
-                new(DamageType.Cold, ColdGroundDps(Get, Own, spell: true, mine: mine, trap: trap), duration)).DamagePerSecond
+                new(DamageType.Cold, ColdGroundDps(Get, Own, spell: true, mine, trap, totem), duration)).DamagePerSecond
                 * damageMore;
             int start = SkillArea.Radius(Math.Max(1, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius)), Get, spell: true);
             int end = Math.Max(start, SkillArea.Radius(Math.Max(1, Own(Stat.ActiveSkillBaseTertiaryAreaOfEffectRadius)), Get, spell: true));
