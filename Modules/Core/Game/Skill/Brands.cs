@@ -1936,6 +1936,7 @@ public static partial class Game
             ChargesOnHit(player, m, critical, spell: true, gem.Effect, gem.Level, gem.Quality, melee: false, primary: true, skillStats: gem.Stats);
             CrueltyOnHitLocked(player, skillId, damage, m.Life + (uint)damage, m.MaxLife, gem.Stats, now);
             ArcaneSurgeOnSpellHitLocked(player, playerStats, m);
+            MasteryMechanics.OnHitChargeBuffsLocked(player, playerStats, gem.Stats, m, spell: true, attack: false, now, AreaRng(player));
             if (ElementalOverloadCritLocked(player, skillId, SkillsFor(player).EffectId(gem.Effect), playerStats, critical) is { } eoPacket)
                 player.Minions.OutputQueue.Add(new(eoPacket, "Elemental Overload from brand crit", WorldId: player.Id));
         }

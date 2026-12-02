@@ -54,6 +54,9 @@ public sealed class PlayerElementalAilments
     double actionFloor, actionCeiling = double.PositiveInfinity, freezeEffect = 1;
     bool chillReversed, unaffectedByChill, unaffectedByFreeze, unaffectedByShock, unaffectedByIgnite;
     public int GroundShockPct { get; set; }
+    /// <summary>Optional ambient admission gate (e.g. mastery 1-damaging / 1-non-damaging ailment caps) evaluated for
+    /// all elemental ailment entries when set during an application scope.</summary>
+    public Func<Kind, bool>? AdmissionGate { get; set; }
 
     public (bool Ignite, int Chill, bool Freeze, int Shock) Snapshot(double now) =>
         (Magnitude(Kind.Ignite, now) > 0, (int)Magnitude(Kind.Chill, now), Magnitude(Kind.Freeze, now) > 0,
@@ -245,7 +248,12 @@ public sealed class PlayerElementalAilments
         Apply(baseHit, taken, critical, maxLife, now, get, random, default, source, durationFactor);
 
     public void Apply(DamagePacket baseHit, DamagePacket taken, bool critical, uint maxLife, double now,
-        Func<uint, int> get, Random random, HitSettings settings, uint? source = null, double durationFactor = 1)
+        Func<uint, int> get, Random random, HitSettings settings, uint? source = null, double durationFactor = 1) =>
+        Apply(baseHit, taken, critical, maxLife, now, get, random, settings, source, durationFactor, canInflict: null);
+
+    public void Apply(DamagePacket baseHit, DamagePacket taken, bool critical, uint maxLife, double now,
+        Func<uint, int> get, Random random, HitSettings settings, uint? source, double durationFactor,
+        Func<Kind, bool>? canInflict)
     {
         lock (effects)
         {
@@ -253,7 +261,7 @@ public sealed class PlayerElementalAilments
             // The caller's duration factor scales the ailments a hit puts on you; a reflected one (Inflict) is excluded.
             int critAvoid = critical ? Math.Max(0, get(Stat.AvoidAilmentsPctFromCrit)) : 0;
             void Add(Kind kind, double magnitude, double seconds) => AddLocked(kind, magnitude,
-                seconds * durationFactor, now, get, random, source, critAvoid);
+                seconds * durationFactor, now, get, random, source, critAvoid, canInflict);
             double SourceFactor(uint stat) => Math.Max(0, 1 + (settings.SourceStats?.Invoke(stat) ?? 0) / 100d);
             if (critical || RandomRolls.Chance(settings.IgniteChance, 100, random))
             {
@@ -290,11 +298,13 @@ public sealed class PlayerElementalAilments
         + get(Stat.NonDamagingAilmentEffectPlusPctOnSelf);
 
     void AddLocked(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
-        uint? source = null, int extraAvoidPct = 0)
+        uint? source = null, int extraAvoidPct = 0, Func<Kind, bool>? canInflict = null)
     {
         if (now < protectedUntil[(int)kind]
             || kind == Kind.Shock && now < latestShockStart + RecentEvents.WindowSeconds
                 && get(Stat.CannotBeShockedIfYouHaveBeenShockedRecently) != 0) return;
+        if (canInflict is not null && !canInflict(kind)) return;
+        if (AdmissionGate is { } gate && !gate(kind)) return;
         int reducedPct = get(KindStats[(int)kind].SelfDuration);
         // Solipsism: "2% reduced Duration of Elemental Ailments on you per 15 Intelligence".
         if (get(Stat.KeystoneSolipsism) != 0)
@@ -319,7 +329,11 @@ public sealed class PlayerElementalAilments
 
     // A chill, freeze or shock reflected back onto the player (a Mirrored monster) with the effect and duration it
     // landed with: then the player's own effect and duration modifiers, caps, immunity and avoidance, as for a hit.
-    public void Inflict(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random)
+    public void Inflict(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random) =>
+        Inflict(kind, magnitude, seconds, now, get, random, canInflict: null);
+
+    public void Inflict(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
+        Func<Kind, bool>? canInflict)
     {
         lock (effects)
         {
@@ -327,18 +341,24 @@ public sealed class PlayerElementalAilments
             if (kind is Kind.Chill or Kind.Shock)
                 magnitude = Math.Min(kind == Kind.Chill ? 30 : 50,
                     Math.Floor(magnitude * Math.Max(0, 1 + EffectOnSelfPct(kind, get) / 100.0)));
-            if (kind is not (Kind.Chill or Kind.Shock) || magnitude >= 5) AddLocked(kind, magnitude, seconds, now, get, random);
+            if (kind is not (Kind.Chill or Kind.Shock) || magnitude >= 5)
+                AddLocked(kind, magnitude, seconds, now, get, random, canInflict: canInflict);
         }
     }
 
     /// <summary>Holds a non-damaging ailment until its external condition ends. Other sources retain their duration.</summary>
-    public void HoldChill(uint holder, double baseMagnitude, double until, double now, Func<uint, int> get)
+    public void HoldChill(uint holder, double baseMagnitude, double until, double now, Func<uint, int> get) =>
+        HoldChill(holder, baseMagnitude, until, now, get, allowNew: true);
+
+    public void HoldChill(uint holder, double baseMagnitude, double until, double now, Func<uint, int> get, bool allowNew)
     {
         lock (effects)
         {
             double magnitude = until <= now || Immune(Kind.Chill, get) || IsProtected(Kind.Chill, now) ? 0
                 : Math.Min(30, Math.Floor(baseMagnitude * Math.Max(0, 1 + EffectOnSelfPct(Kind.Chill, get) / 100d)));
             int index = effects.FindIndex(effect => effect.Kind == Kind.Chill && effect.Holder == holder);
+            bool renewing = index >= 0 && effects[index].Until > now;
+            if (magnitude >= 5 && !renewing && (!allowNew || AdmissionGate is { } gate && !gate(Kind.Chill))) return;
             if (index >= 0)
             {
                 var old = effects[index];
