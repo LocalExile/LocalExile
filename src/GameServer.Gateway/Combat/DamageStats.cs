@@ -54,15 +54,15 @@ public static class DamageStats
         bool retaliation = false) => ArcaneMight.Increase(stats, wieldingWand, retaliation);
 
     /// <summary>Strength's attack-damage contribution from Iron Grip and/or Iron Will (via Arcane Might),
-    /// excluding melee physical portions where Strength's inherent bonus already applies directly.</summary>
+    /// subtracting the inherent Strength already included in melee physical portions.</summary>
     public static double AttackStrengthBonus(Func<uint, int> get, bool melee, bool projectile, bool physicalHistory,
         bool wieldingWand = false, bool retaliation = false)
     {
-        if (melee && physicalHistory) return 0;
         double strength = StrengthDamageBonus(get);
         if (strength == 0) return 0;
         double ironWill = get(Stat.StrongCasting) != 0
             ? strength * (ArcaneMight.RatioPercent(get, wieldingWand, retaliation) / 100.0) : 0;
+        if (melee && physicalHistory) return Math.Max(0, ironWill - strength);
         double ironGrip = !melee && projectile && physicalHistory && get(Stat.KeystoneStrongBowman) != 0
             ? strength : 0;
         return Math.Max(ironWill, ironGrip);
@@ -271,6 +271,7 @@ public static class DamageStats
     }
     private static readonly DamageType[] Types =
         [DamageType.Physical, DamageType.Lightning, DamageType.Cold, DamageType.Fire, DamageType.Chaos];
+
 
     private static string Slug(DamageType type) => type switch
     {
