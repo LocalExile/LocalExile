@@ -772,8 +772,19 @@ public static partial class MonsterSkills
         {
             m.Walk.Teleport(corpseAt.X, corpseAt.Y, AreaTime(player));
             var travelHit = AttackForCorpse(corpses[0].MaxLife);
-            if (!travelHit.Damage.IsZero) await HitFrom(player, id, m, action, seq, travelHit, corpseAt, use.Reach);
-            return;
+            if (!travelHit.Damage.IsZero)
+            {
+                if (a.Effect == ExileCorpseWarp) await HitFrom(player, id, m, action, seq, travelHit, origin, use.Reach);
+                await HitFrom(player, id, m, action, seq, travelHit, corpseAt, use.Reach);
+            }
+            return true;
+        }
+        if (a.Damage.IsZero && !hasCorpseLife) return true;
+        if (a.Effect == KirmesCremation)
+        {
+            using (ProjectileMutation(player))
+                ProjectilesFor(player).ReleaseMonsterCremation(id, m, a, corpses[0].At, action, seq);
+            return true;
         }
         bool shots = use.Reach > use.Radius;
         for (int pulse = 0; pulse < use.Pulses; pulse++)
