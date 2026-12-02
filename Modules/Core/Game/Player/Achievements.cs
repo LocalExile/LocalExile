@@ -610,11 +610,16 @@ public static partial class Game
         if (!catalog.KillItemsByVariety.TryGetValue(kill.VarietyId, out var rows) || rows.Length == 0) return;
 
         bool isDominus = DominusVarieties.Contains(kill.VarietyId);
-        bool isVaal = VaalOversoulVarieties.Contains(kill.VarietyId);
-        kill.Later(() => AwardKillAchievements(player, rows, isDominus, isVaal));
+        bool fortifiedVaalKill = kill.PlayerKill && !kill.CreditedByGravebind
+            && VaalDeathFortifications.TryGetValue(kill.Monster, out var death)
+            && death.For(player);
+        ushort? fortifiedItem = catalog.ItemsById.TryGetValue("VaalOversoulKilledWithFortify", out var item)
+            ? item.Row : null;
+        kill.Later(() => AwardKillAchievements(player, rows, isDominus, fortifiedVaalKill, fortifiedItem));
     }
 
-    static async Task AwardKillAchievements(Player player, ushort[] rows, bool isDominus, bool isVaal)
+    static async Task AwardKillAchievements(Player player, ushort[] rows, bool isDominus, bool fortifiedVaalKill,
+        ushort? fortifiedItem)
     {
         Player[] recipients = [player, .. (player.Instance?.Presence.PlayersExcept(player.Id) ?? [])
             .Where(p => !ReferenceEquals(p, player))];
@@ -626,8 +631,8 @@ public static partial class Game
                 await AwardAchievementItem(recipient, itemRow);
             if (isDominus && DominusClassAchievement(recipient) is { } classItem)
                 await AwardAchievementItem(recipient, classItem);
-            if (isVaal && FortificationOf(recipient).Read(AreaTime(recipient)).Current > 0)
-                await AwardAchievementItem(recipient, "VaalOversoulKilledWithFortify");
+            if (fortifiedVaalKill && fortifiedItem is ushort fortifiedRow && ReferenceEquals(recipient, player))
+                await AwardAchievementItem(recipient, fortifiedRow);
         }
     }
 
