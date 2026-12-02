@@ -622,7 +622,12 @@ public sealed class MonsterElementalAilments
         ApplyAuraEffect(kind, source, seconds, now, attacker, target, stated, coldTakenFromChill, 0, rules);
 
     public Effect? ApplyAuraEffect(Kind kind, ulong source, double seconds, double now, Func<uint, int> attacker,
-        Func<uint, int> target, int? stated, bool coldTakenFromChill, uint owner, bool countsAsInflicted = false) =>
+        Func<uint, int> target, int? stated, bool coldTakenFromChill, uint owner) =>
+        ApplyAuraEffect(kind, source, seconds, now, attacker, target, stated, coldTakenFromChill, owner,
+            countsAsInflicted: false);
+
+    public Effect? ApplyAuraEffect(Kind kind, ulong source, double seconds, double now, Func<uint, int> attacker,
+        Func<uint, int> target, int? stated, bool coldTakenFromChill, uint owner, bool countsAsInflicted) =>
         ApplyAuraEffect(kind, source, seconds, now, attacker, target, stated, coldTakenFromChill, owner, default, countsAsInflicted);
 
     Effect? ApplyAuraEffect(Kind kind, ulong source, double seconds, double now, Func<uint, int> attacker,

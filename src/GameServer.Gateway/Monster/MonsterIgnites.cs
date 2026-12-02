@@ -125,7 +125,8 @@ public sealed class MonsterIgnites
     // spreading ignite puts on this one, set again every AI tick (<see cref="Proliferated"/>).
     readonly record struct Ignite(double From, double Until, double DamagePerSecond, bool Aggravated = false, int Spread = 0,
         bool Proliferated = false, int DamageTakenPct = 0, ulong? Source = null, int ConcurrentLimit = 1, long Id = 0,
-        KillLootSupport Loot = default, Player? SpreadOwner = null, int PhysicalConversion = 0);
+        KillLootSupport Loot = default, Player? SpreadOwner = null, int PhysicalConversion = 0,
+        Player? EquivalentIgniteOwner = null);
     public readonly record struct SpreadingIgnite(double DamagePerSecond, double Until, int Radius, KillLootSupport Loot,
         int DamageTakenPct, Player? Owner);
     readonly List<Ignite> active = [];
@@ -201,14 +202,14 @@ public sealed class MonsterIgnites
                 double dps = Effective(ignite);
                 if (dps <= strongest) continue;
                 strongest = dps;
-                spreadOwner = ignite.Proliferated ? ignite.SpreadOwner : null;
+                spreadOwner = ignite.EquivalentIgniteOwner ?? (ignite.Proliferated ? ignite.SpreadOwner : null);
             }
             return strongest;
         }
         double total = 0;
         foreach (var ignite in live.OrderByDescending(Effective).Take(limit))
         {
-            if (total == 0 && ignite.Proliferated) spreadOwner = ignite.SpreadOwner;
+            if (total == 0) spreadOwner = ignite.EquivalentIgniteOwner ?? (ignite.Proliferated ? ignite.SpreadOwner : null);
             total += Effective(ignite);
         }
         return total;
@@ -360,7 +361,12 @@ public sealed class MonsterIgnites
         TryApply(settings, critical, now, avoid, immune, random, damageTakenPct, out perSecond, null);
 
     public bool TryApply(Settings settings, bool critical, double now, int avoid, bool immune, Random random,
-        int damageTakenPct, out double perSecond, Player? spreadOwner, int physicalConversion = 0)
+        int damageTakenPct, out double perSecond, Player? spreadOwner) =>
+        TryApply(settings, critical, now, avoid, immune, random, damageTakenPct, out perSecond,
+            spreadOwner, physicalConversion: 0);
+
+    public bool TryApply(Settings settings, bool critical, double now, int avoid, bool immune, Random random,
+        int damageTakenPct, out double perSecond, Player? spreadOwner, int physicalConversion)
     {
         perSecond = 0;
         if (settings.NeverFromCrit) critical = false;
@@ -392,8 +398,11 @@ public sealed class MonsterIgnites
     public bool Add(double now, double perSecond, double seconds, KillLootSupport loot) =>
         Add(now, perSecond, seconds, false, 0, 0, 1, loot);
 
+    public bool AddEquivalentOnKill(double now, double perSecond, double seconds, Player owner) =>
+        Add(now, perSecond, seconds, false, 0, 0, 1, equivalentIgniteOwner: owner);
+
     bool Add(double now, double perSecond, double seconds, bool aggravated, int spread, int damageTakenPct, int concurrentLimit,
-        KillLootSupport loot = default, Player? spreadOwner = null, int physicalConversion = 0)
+        KillLootSupport loot = default, Player? spreadOwner = null, int physicalConversion = 0, Player? equivalentIgniteOwner = null)
     {
         if (!(perSecond > 0) || !(seconds > 0)) return false;
         if (active.Count == 0) { last = now; carry = 0; }
@@ -401,7 +410,8 @@ public sealed class MonsterIgnites
         if (radius > 0) Interlocked.Increment(ref spreadsAdded);
         active.Add(new(now, now + seconds / expiryRate, perSecond, aggravated, radius,
             DamageTakenPct: Math.Max(0, damageTakenPct), ConcurrentLimit: concurrentLimit, Id: ++nextId, Loot: loot,
-            SpreadOwner: radius > 0 ? spreadOwner : null, PhysicalConversion: physicalConversion));
+            SpreadOwner: radius > 0 ? spreadOwner : null, PhysicalConversion: physicalConversion,
+            EquivalentIgniteOwner: equivalentIgniteOwner));
         hasConcurrentIgnites |= concurrentLimit > 1;
         LastApplied = now;
         return true;

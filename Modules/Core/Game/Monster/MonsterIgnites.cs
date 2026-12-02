@@ -445,7 +445,7 @@ public static partial class Game
             int avoid = MonsterIgniteAvoidance(enemy.Effects);
             if (avoid > 0 && RandomRolls.Chance(avoid, 100, AreaRng(player))) continue;
             double seconds = Ailments.IgniteDurationSeconds * MonsterIgnites.SelfDuration(key => enemy.Effects[key]);
-            if (!enemy.Ignites.Add(now, damage, seconds)) continue;
+            if (!enemy.Ignites.AddEquivalentOnKill(now, damage, seconds, player)) continue;
             player.Area.ActiveIgniteMonsters.Add(id);
             player.Area.RecentlyIgnitedMonsters.Add(id);
             InflictedLocked(player, enemy, AilmentType.Ignite, now + seconds / enemy.RecipientDebuffRate);
