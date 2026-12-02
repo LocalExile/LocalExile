@@ -124,9 +124,9 @@ public sealed class MonsterIgnites
     // spreading ignite puts on this one, set again every AI tick (<see cref="Proliferated"/>).
     readonly record struct Ignite(double From, double Until, double DamagePerSecond, bool Aggravated = false, int Spread = 0,
         bool Proliferated = false, int DamageTakenPct = 0, ulong? Source = null, int ConcurrentLimit = 1, long Id = 0,
-        KillLootSupport Loot = default, Player? SpreadOwner = null);
+        KillLootSupport Loot = default, Player? SpreadOwner = null, int PhysicalConversion = 0);
     public readonly record struct SpreadingIgnite(double DamagePerSecond, double Until, int Radius, KillLootSupport Loot,
-        int DamageTakenPct, Player? Owner);
+        int DamageTakenPct, Player? Owner, int PhysicalConversion = 0);
     readonly List<Ignite> active = [];
     long nextId;
     // The spreading ignites it had when it died: a corpse goes on spreading them until they end (wiki Ignite
@@ -284,6 +284,21 @@ public sealed class MonsterIgnites
 
     public bool Burning => active.Count > 0;
     public bool BurningAt(double now) => active.Any(ignite => ignite.From <= now && now < ignite.Until);
+
+    public void SetLastPhysicalConversion(int percent)
+    {
+        if (percent > 0 && active.Count > 0)
+            active[^1] = active[^1] with { PhysicalConversion = percent };
+    }
+
+    public int ActivePhysicalConversion(double now)
+    {
+        int percent = 0;
+        foreach (var ignite in active)
+            if (ignite.PhysicalConversion > percent && ignite.From <= now && now < ignite.Until)
+                percent = ignite.PhysicalConversion;
+        return percent;
+    }
 
     /// <summary>Nothing burns and no buff is shown.</summary>
     public bool Idle => active.Count == 0 && Buff is null && accrued == 0;
@@ -486,7 +501,7 @@ public sealed class MonsterIgnites
     {
         foreach (var i in active.Count > 0 ? active : corpse)
             if (i.Spread > 0 && !i.Proliferated && i.From <= now && now < i.Until)
-                yield return new(i.DamagePerSecond, i.Until, i.Spread, i.Loot, i.DamageTakenPct, i.SpreadOwner);
+                yield return new(i.DamagePerSecond, i.Until, i.Spread, i.Loot, i.DamageTakenPct, i.SpreadOwner, i.PhysicalConversion);
     }
 
     /// <summary>Ignite proliferation (wiki Elemental proliferation): the strongest spreading ignite that reaches this
@@ -506,14 +521,14 @@ public sealed class MonsterIgnites
         {
             var current = active[at];
             if (source is { } same && same.DamagePerSecond == current.DamagePerSecond && same.Until == current.Until
-                && same.Loot == current.Loot && same.DamageTakenPct == current.DamageTakenPct && same.Owner == current.SpreadOwner)
+                && same.Loot == current.Loot && same.DamageTakenPct == current.DamageTakenPct && same.Owner == current.SpreadOwner && same.PhysicalConversion == current.PhysicalConversion)
                 return false;
             active[at] = current with { Until = now };
         }
         if (source is not { } s || !(s.DamagePerSecond > 0) || !(s.Until > now)) return false;
         if (active.Count == 0) { last = now; carry = 0; }
         active.Add(new(now, s.Until, s.DamagePerSecond, Proliferated: true, Id: ++nextId, Loot: s.Loot,
-            DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner));
+            DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner, PhysicalConversion: s.PhysicalConversion));
         return true;
     }
 
