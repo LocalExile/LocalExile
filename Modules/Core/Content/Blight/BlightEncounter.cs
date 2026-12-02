@@ -116,6 +116,7 @@ public sealed class SavedDefence
     public bool Blighted, UberBlighted, Shown;
     public Phase Phase;
     public int Durability, MaxDurability, PumpTransition, PumpStep, MonstersPerLane, PlanSeed, KilledCount, ExtraBossChests;
+    public int FirstWaveMonstersPerLane;
     public uint Resource;
     public double StartedAt, EndedAt = double.PositiveInfinity, EncounterDuration;
     public int[] PumpStates = [];
