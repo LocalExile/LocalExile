@@ -3308,8 +3308,14 @@ public static partial class Game
 
     /// <summary>An area skill's hit at its contact: every golem and the player within <paramref name="radius"/> of
     /// <paramref name="aim"/>.</summary>
-    public static async Task MonsterAreaHit(Player player,
-        uint id, SpawnedMonster m, MonsterAttack a, int action, (int X, int Y) aim, double radius, ushort sequence)
+    public static Task MonsterAreaHit(Player player,
+        uint id, SpawnedMonster m, MonsterAttack a, int action, (int X, int Y) aim, double radius, ushort sequence,
+        (int X, int Y)? pathFrom = null) =>
+        MonsterAreaHit(player, id, m, a, action, aim, radius, sequence, reaveFrom: null, pathFrom: pathFrom);
+
+    static async Task MonsterAreaHit(Player player,
+        uint id, SpawnedMonster m, MonsterAttack a, int action, (int X, int Y) aim, double radius, ushort sequence,
+        (int X, int Y)? reaveFrom, (int X, int Y)? pathFrom = null)
     {
         if (a.Damage.IsZero)
         {
