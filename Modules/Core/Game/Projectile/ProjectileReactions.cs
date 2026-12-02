@@ -189,7 +189,7 @@ public static partial class Game
         var killer = PlayerOf(player);
         var modMonster = ModMonster(monster, position);
         var partyShares = PartyExperienceShares(player, position);
-        ShareKill(player, id, monster, variety, position, partyShares);
+        ShareKill(player, id, monster, variety, position, partyShares, now);
         if (playerKill)
         {
             WitchbaneOnKill(player, monster, now);
@@ -227,7 +227,7 @@ public static partial class Game
         bool firstBossKill = HasUnsetKillQuestFlag(player, variety.Id);
         if (CommitQuestFlags(player, QuestFlagsOnKill(player, variety.Id)) is { } quest)
             session.EnqueueLater(() => PublishQuestFlags(player, quest));
-        var kill = new KillContext(player, monster, variety.Id, position) { PlayerKill = playerKill };
+        var kill = new KillContext(player, monster, variety.Id, position) { PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind };
         foreach (var run in GameEvents.Kill.For(player)) run(kill);
         foreach (var send in kill.Afterwards) session.EnqueueLater(send);
         uint xp = 0, gemXp = 0;

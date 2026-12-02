@@ -39,10 +39,31 @@ public static partial class Game
         shares.FirstOrDefault(s => ReferenceEquals(s.Player, player))?.Multiplier ?? 1;
 
     public static void ShareKill(Player host, uint id, SpawnedMonster m, MonsterCatalog.Variety variety,
-        (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares)
+        (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares, double now)
     {
         var instance = host.Instance;
         if (!instance.World.MonsterOrigins.ContainsKey(id)) return; // a player's minion or ally
+        if (host.Summons.Fighters.Count != 0)
+            using (ProjectileMutation(host, advance: false))
+                foreach (var fighter in GuardianGravebindRecipients(host, m, at, now))
+                    ApplyMinionOnKillLocked(host, fighter, m, at, now);
+        foreach (var other in instance.Presence.PlayersExcept(host.Id))
+        {
+            if (other is not { Closed: false, LeavingArea: false } || other.Summons.Fighters.Count == 0
+                || !ReferenceEquals(other.Area, host.Area)) continue;
+            var recipients = GuardianGravebindRecipients(other, m, at, now).ToArray();
+            if (recipients.Length == 0) continue;
+            int epoch = other.ProjectileEpoch;
+            other.KillShares.Enqueue(_ =>
+            {
+                using (ProjectileMutation(other, advance: false))
+                    if (other.ProjectileActive(epoch) && ReferenceEquals(other.Instance, instance))
+                        foreach (var fighter in recipients)
+                            if (!fighter.Monster.Dead && fighter.Monster.Life > 0 && GolemCurrent(other, fighter))
+                                ApplyMinionOnKillLocked(other, fighter, m, at, now);
+                return Task.CompletedTask;
+            });
+        }
         var monster = ModMonster(m, at);
         foreach (var share in shares)
         {

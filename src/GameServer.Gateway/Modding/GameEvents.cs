@@ -167,6 +167,7 @@ public sealed record KillContext(Player Player, SpawnedMonster Monster, string V
 {
     // Attributed owned kills still dispatch league content; only owner-specific triggers filter this flag.
     public bool PlayerKill { get; init; } = true;
+    public bool CreditedByGravebind { get; init; }
     // An atomic kill supplies a primitive packet sink: handlers commit their drops now, rather than
     // retaining a module's deferred mutation across a network await. Ordinary async kills keep Later.
     public List<(byte[] Packet, string? Log)>? CommittedOutput { get; init; }
