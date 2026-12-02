@@ -159,7 +159,7 @@ static partial class Game
     internal static bool KnockbackOnHitLocked(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int>? skill, double now, Random random, (int X, int Y)? origin = null,
         int attackerSize = LivingCollision.PlayerSize, bool attackerHasReversedStat = true, bool guaranteed = false,
-        bool area = false, bool spell = false, int extraChance = 0)
+        bool area = false, bool spell = false, int extraChance = 0, bool nativeHit = true)
     {
         if (!KnockbackAllowed(m)) return false;
         int Stat(uint name)
@@ -185,8 +185,9 @@ static partial class Game
                 (x, y) => player.Layout.WalkableFor(x, y, size) && !player.Barrier.Contains((x, y)),
                 reversed: reversed, minSeparation: minSeparation) is not { } to) return false;
         KnockbackCommitLocked(m, to, now);
-        m.NativeKnockbackPending = NativeKnockbackFor(at, to, size,
-            reversed: reversed && attackerHasReversedStat, attackerSize: effAttackerSize);
+        if (nativeHit)
+            m.NativeKnockbackPending = NativeKnockbackFor(at, to, size,
+                reversed: reversed && attackerHasReversedStat, attackerSize: effAttackerSize);
         return true;
     }
 }
