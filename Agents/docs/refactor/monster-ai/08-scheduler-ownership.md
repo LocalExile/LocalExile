@@ -214,6 +214,11 @@ Landed:
 - Scheduler body tracking: a registered brain keeps its `SpawnedMonster` and
   drops it before planning when the body is dead or at zero life. No explicit
   remove hook is required for the scheduler to stay correct.
+- Executor ownership is keyed by `SpawnedMonster`, not `uint`: two areas with
+  the same object id never share an action. `Forget` releases a body that left
+  without another lifecycle step.
+- `MonsterIntentQueue.Drain` is the executor seam: it drains each monster in
+  insertion order and never sends or mutates anything itself.
 - Tests: `AreaAiSchedulerTests`, `IntentExecutorTests`,
   `MonsterIntentQueueTests`.
 
@@ -221,7 +226,7 @@ This is model-only: the existing per-player `AreaMonsterAi` path and the
 `_ =` sends are unchanged. The next slice is the first wiring behind
 `Game_AI_NEXT`, one action type at a time.
 
-Verified: build 0 errors, 0 warnings; fast set 108/108 with `Game_AI_NEXT=0`
+Verified: build 0 errors, 0 warnings; fast set 111/111 with `Game_AI_NEXT=0`
 and `1`.
 
 Commits:
@@ -235,6 +240,10 @@ aceafebf9 refactor(monster-ai): add per-monster intent queue (stage 7)
 b23d81edd test(monster-ai): cover per-monster intent queue (stage 7)
 9802d039b refactor(monster-ai): track scheduler bodies and drop dead monsters (stage 7)
 1cf76c3a8 test(monster-ai): cover dead body scheduler removal (stage 7)
+923d30bcc refactor(monster-ai): key executor ownership by monster body (stage 7)
+0627a1238 test(monster-ai): cover body-keyed executor ownership (stage 7)
+7cb3785f5 refactor(monster-ai): add intent queue drain seam (stage 7)
+61b624b1c test(monster-ai): cover intent queue drain (stage 7)
 ```
 
 Next:

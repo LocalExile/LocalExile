@@ -1,6 +1,6 @@
 # Monster AI refactor — context snapshot
 
-Snapshot: 2026-12-03, branch `ai`, HEAD `1cf76c3a8`.
+Snapshot: 2026-12-03, branch `ai`, HEAD `61b624b1c`.
 Use this file first after a context compression, a hand-off, or a long pause.
 It links to the detailed stage files; it does not replace them.
 
@@ -189,7 +189,7 @@ Build once:
 dotnet build GameServer.slnx
 ```
 
-Fast loop after every slice (about 8 seconds, 108 tests):
+Fast loop after every slice (about 7 seconds, 111 tests):
 
 ```powershell
 dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
@@ -318,6 +318,10 @@ opt-in diagnostic path.
 ## 9. Recent commit spine
 
 ```
+61b624b1c test(monster-ai): cover intent queue drain (stage 7)
+7cb3785f5 refactor(monster-ai): add intent queue drain seam (stage 7)
+0627a1238 test(monster-ai): cover body-keyed executor ownership (stage 7)
+923d30bcc refactor(monster-ai): key executor ownership by monster body (stage 7)
 1cf76c3a8 test(monster-ai): cover dead body scheduler removal (stage 7)
 9802d039b refactor(monster-ai): track scheduler bodies and drop dead monsters (stage 7)
 b23d81edd test(monster-ai): cover per-monster intent queue (stage 7)
