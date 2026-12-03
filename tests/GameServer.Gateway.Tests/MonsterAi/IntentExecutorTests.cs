@@ -1,45 +1,69 @@
+using GameServer.Core.World;
+
 namespace GameServer.Gateway.Tests;
 
-/// <summary>Stage 7 executor ownership: one active action, contact once, cancel once, and no contact after cancel.</summary>
+/// <summary>Stage 7 executor ownership: one active action per body, contact once, cancel once, and no contact after
+/// cancel.</summary>
 public sealed class IntentExecutorTests
 {
-    static bool Begin(IntentExecutor executor, uint id, MonsterBrain brain, double now = 0) =>
-        executor.TryBegin(id, brain, 1234, 1, now, seconds: 1, contactFraction: 0.5, out _, out _);
+    static SpawnedMonster Monster() => new("executor", new PlayerWalk(0, 0, 8), 60, 2, 100);
+
+    static bool Begin(IntentExecutor executor, SpawnedMonster monster, MonsterBrain brain, double now = 0) =>
+        executor.TryBegin(monster, brain, 1234, 1, now, seconds: 1, contactFraction: 0.5, out _, out _);
 
     [Fact]
     public void Executor_allows_one_active_action_per_monster()
     {
         var executor = new IntentExecutor();
+        var monster = Monster();
         var brain = new MonsterBrain();
 
-        Assert.True(Begin(executor, 1, brain));
-        Assert.False(Begin(executor, 1, brain, now: 0.1));
+        Assert.True(Begin(executor, monster, brain));
+        Assert.False(Begin(executor, monster, brain, now: 0.1));
         Assert.Equal(1, executor.ActiveCount);
-        Assert.True(executor.IsActive(1));
+        Assert.True(executor.IsActive(monster));
+    }
+
+    [Fact]
+    public void Executor_keeps_equal_ids_in_different_bodies_independent()
+    {
+        var executor = new IntentExecutor();
+        var first = Monster();
+        var second = Monster();
+        var firstBrain = new MonsterBrain();
+        var secondBrain = new MonsterBrain();
+        Assert.True(Begin(executor, first, firstBrain));
+        Assert.True(Begin(executor, second, secondBrain));
+
+        Assert.Equal(2, executor.ActiveCount);
+        Assert.True(executor.TryCancel(first, firstBrain, 0.2));
+        Assert.True(executor.IsActive(second));
     }
 
     [Fact]
     public void Executor_accepts_contact_once()
     {
         var executor = new IntentExecutor();
+        var monster = Monster();
         var brain = new MonsterBrain();
-        Assert.True(Begin(executor, 1, brain));
+        Assert.True(Begin(executor, monster, brain));
 
-        Assert.True(executor.TryContact(1, brain, out var contact));
+        Assert.True(executor.TryContact(monster, brain, out var contact));
         Assert.Equal(MonsterActionPhase.Contact, contact!.Phase);
-        Assert.False(executor.TryContact(1, brain, out _));
+        Assert.False(executor.TryContact(monster, brain, out _));
     }
 
     [Fact]
     public void Executor_cancel_is_once_and_prevents_contact()
     {
         var executor = new IntentExecutor();
+        var monster = Monster();
         var brain = new MonsterBrain();
-        Assert.True(Begin(executor, 1, brain));
+        Assert.True(Begin(executor, monster, brain));
 
-        Assert.True(executor.TryCancel(1, brain, now: 0.2));
-        Assert.False(executor.TryCancel(1, brain, now: 0.2));
-        Assert.False(executor.TryContact(1, brain, out _));
+        Assert.True(executor.TryCancel(monster, brain, now: 0.2));
+        Assert.False(executor.TryCancel(monster, brain, now: 0.2));
+        Assert.False(executor.TryContact(monster, brain, out _));
         Assert.Equal(0, executor.ActiveCount);
     }
 
@@ -47,25 +71,37 @@ public sealed class IntentExecutorTests
     public void Executor_complete_releases_the_slot()
     {
         var executor = new IntentExecutor();
+        var monster = Monster();
         var brain = new MonsterBrain();
-        Assert.True(Begin(executor, 1, brain));
+        Assert.True(Begin(executor, monster, brain));
 
-        Assert.True(executor.TryComplete(1, brain, now: 1.0));
-        Assert.False(executor.IsActive(1));
-        Assert.True(Begin(executor, 1, brain, now: 1.0));
+        Assert.True(executor.TryComplete(monster, brain, now: 1.0));
+        Assert.False(executor.IsActive(monster));
+        Assert.True(Begin(executor, monster, brain, now: 1.0));
     }
 
     [Fact]
     public void Executor_rejects_a_stale_contact_after_a_new_action_reuses_the_monster()
     {
         var executor = new IntentExecutor();
+        var monster = Monster();
         var brain = new MonsterBrain();
-        Assert.True(Begin(executor, 1, brain));
-        Assert.True(executor.TryCancel(1, brain, 0.2));
-        Assert.True(Begin(executor, 1, brain, now: 0.3));
+        Assert.True(Begin(executor, monster, brain));
+        Assert.True(executor.TryCancel(monster, brain, 0.2));
+        Assert.True(Begin(executor, monster, brain, now: 0.3));
 
-        // The old action id is gone from the brain; the executor's current action is the only one that may contact.
-        Assert.True(executor.TryContact(1, brain, out var contact));
+        Assert.True(executor.TryContact(monster, brain, out var contact));
         Assert.Equal(2, contact!.Id);
+    }
+
+    [Fact]
+    public void Executor_forget_releases_a_body_that_left_the_area()
+    {
+        var executor = new IntentExecutor();
+        var monster = Monster();
+        Assert.True(Begin(executor, monster, new MonsterBrain()));
+        executor.Forget(monster);
+        Assert.False(executor.IsActive(monster));
+        Assert.Equal(0, executor.ActiveCount);
     }
 }
