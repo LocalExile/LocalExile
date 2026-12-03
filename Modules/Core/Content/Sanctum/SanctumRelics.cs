@@ -62,6 +62,22 @@ public static class SanctumRelics
             && Uniques.All.FirstOrDefault(u => u.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } def
             ? def.Mods : [];
 
+    /// <summary>Sums a stat value across the catalog mods of the named Sanctum Unique Relic (0 when absent).</summary>
+    public static int UniqueRelicStat(string? uniqueRelicName, uint stat)
+    {
+        if (string.IsNullOrWhiteSpace(uniqueRelicName)) return 0;
+        var def = Uniques.All.FirstOrDefault(u => u.Name.Equals(uniqueRelicName, StringComparison.OrdinalIgnoreCase));
+        if (def is null) return 0;
+        int total = 0;
+        foreach (string modId in def.Mods)
+        {
+            if (Items.Mods.ById(modId) is not { } mod) continue;
+            foreach (var s in mod.Stats)
+                if (s.Id == stat) total += s.Min;
+        }
+        return total;
+    }
+
     /// <summary>
     /// Scans the player's Relic Altar (its relic and special relic slots; never the backpack) for Sanctum Relics and Unique Relics,
     /// aggregating their rolled modifiers into <see cref="SanctumRun.RelicBonuses"/> and detecting any active Unique Relic.

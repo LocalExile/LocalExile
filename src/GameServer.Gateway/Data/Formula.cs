@@ -266,6 +266,8 @@ public static class Quantities
     static void Publish()
     {
         var effective = new Dictionary<string, string>(_rows, StringComparer.Ordinal);
+        foreach (var layer in _scopedSets)
+            foreach (var (id, text) in layer) effective[id] = text;
         foreach (var (id, text) in _set) effective[id] = text;
         _effective = effective;
         _compiled = new(StringComparer.Ordinal);
@@ -286,6 +288,28 @@ public static class Quantities
     public static void Set(string id, string? formula)
     {
         lock (Gate) { if (formula is null) _set.Remove(id); else _set[id] = formula; Publish(); }
+    }
+
+    static readonly List<IReadOnlyDictionary<string, string>> _scopedSets = [];
+
+    /// <summary>Applies a mod's batch of formula overrides on top of the table; disposing removes them and republishes.</summary>
+    public static IDisposable SetScoped(IReadOnlyDictionary<string, string> overrides)
+    {
+        if (overrides.Count == 0) return EmptyScoped.Instance;
+        lock (Gate) { _scopedSets.Add(overrides); Publish(); }
+        return new ScopedHandle(overrides);
+    }
+
+    sealed class EmptyScoped : IDisposable { public static readonly EmptyScoped Instance = new(); public void Dispose() { } }
+
+    sealed class ScopedHandle(IReadOnlyDictionary<string, string> overrides) : IDisposable
+    {
+        int _disposed;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            lock (Gate) { if (_scopedSets.Remove(overrides)) Publish(); }
+        }
     }
 
     /// <summary>Goes up each time the formulas in force change (and when <see cref="UseTable"/> is switched): a site that

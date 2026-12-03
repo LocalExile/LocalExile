@@ -1731,6 +1731,17 @@ public static class GameEvents
         return false;
     }
 
+    /// <summary>Fired right after a mod finishes loading (with its manifest id and full folder path) so modules can
+    /// auto-load data-only assets such as <c>fx_rules.json</c> scoped under <see cref="GameEventOwners.Own"/>.</summary>
+    public static readonly GameEvent<Action<string, string>> ModLoaded = new();
+
+    public static void RunModLoaded(string modId, string modFolder)
+    {
+        if (!ModLoaded.Any) return;
+        foreach (var sub in ModLoaded.Snapshot)
+            GameEventOwners.Guard(sub.Owner, nameof(ModLoaded), () => sub.Run(modId, modFolder));
+    }
+
     public static async Task<bool> RunNpcTalkScript(Player player, uint npcId, SpawnedNpc npc, NpcCatalog.Talk talk)
     {
         if (!NpcTalkScript.Any) return false;
