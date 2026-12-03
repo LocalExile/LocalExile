@@ -120,6 +120,7 @@ public static partial class Game
         public int FanaticShownCharges;
         public double FanaticShownUntil = double.NegativeInfinity;
         public bool FanaticismShown;
+        public double FanaticismShownUntil = double.NegativeInfinity;
         public bool LastFanaticismActive;
         public int DefianceStacks;
         public double DefianceUntil = double.NegativeInfinity;
@@ -331,10 +332,12 @@ public static partial class Game
     static void PresentFanaticismLocked(Player player, AscendancyBuffState state, double now)
     {
         bool active = player.PlayerLife > 0 && now < state.FanaticismUntil;
-        int charges = !active && player.PlayerLife > 0 && now < state.FanaticChargeUntil ? state.FanaticCharges : 0;
-        if (active != state.FanaticismShown)
+        int charges = player.PlayerLife > 0 && now < state.FanaticChargeUntil ? state.FanaticCharges : 0;
+        double fanaticismUntil = active ? state.FanaticismUntil : double.NegativeInfinity;
+        if (active != state.FanaticismShown || fanaticismUntil != state.FanaticismShownUntil)
         {
             state.FanaticismShown = active;
+            state.FanaticismShownUntil = fanaticismUntil;
             if (active)
                 player.Area.Buffs.Set(player.Id, new(FanaticismBuffRow, player.Id,
                     U68: Buff.Seconds(Math.Max(0.001, state.FanaticismUntil - now)),
@@ -930,29 +933,28 @@ public static partial class Game
         {
             int maxCharges = Math.Max(1, cachedStats!.GetValueOrDefault(Stat.MaximumFanaticismCharges));
             int gainPerSec = Math.Max(0, cachedStats.GetValueOrDefault(Stat.GainXFanaticChargesEverySecondIfHaveAttackedInPastSecond));
-            if (now >= state.FanaticismUntil)
+            // Charges keep coming while Fanaticism lasts (stat_descriptions 6962); reaching the maximum again restarts its
+            // five seconds (6877) after losing the charges (8285).
+            if (state.FanaticCharges > 0 && now >= state.FanaticChargeUntil)
             {
-                if (state.FanaticCharges > 0 && now >= state.FanaticChargeUntil)
+                state.FanaticCharges = 0;
+                state.FanaticChargeUntil = double.NegativeInfinity;
+            }
+            if (gainPerSec > 0 && now - state.FanaticLastAttackAt <= FanaticChargeIntervalSeconds
+                && now >= state.FanaticNextChargeAt)
+            {
+                state.FanaticNextChargeAt = now + FanaticChargeIntervalSeconds;
+                state.FanaticCharges = Math.Min(maxCharges, state.FanaticCharges + gainPerSec);
+                state.FanaticChargeUntil = now + FanaticChargeDurationSeconds;
+                if (state.FanaticCharges >= maxCharges)
                 {
-                    state.FanaticCharges = 0;
-                    state.FanaticChargeUntil = double.NegativeInfinity;
-                }
-                if (gainPerSec > 0 && now - state.FanaticLastAttackAt <= FanaticChargeIntervalSeconds
-                    && now >= state.FanaticNextChargeAt)
-                {
-                    state.FanaticNextChargeAt = now + FanaticChargeIntervalSeconds;
-                    state.FanaticCharges = Math.Min(maxCharges, state.FanaticCharges + gainPerSec);
-                    state.FanaticChargeUntil = now + FanaticChargeDurationSeconds;
-                    if (state.FanaticCharges >= maxCharges)
+                    if (cachedStats.GetValueOrDefault(Stat.LoseAllFanaticChargesOnReachingMaximumFanaticCharges) != 0)
                     {
-                        if (cachedStats.GetValueOrDefault(Stat.LoseAllFanaticChargesOnReachingMaximumFanaticCharges) != 0)
-                        {
-                            state.FanaticCharges = 0;
-                            state.FanaticChargeUntil = double.NegativeInfinity;
-                        }
-                        if (cachedStats.GetValueOrDefault(Stat.GainFanaticismFor4SecondsOnReachingMaximumFanaticCharges) != 0)
-                            state.FanaticismUntil = now + FanaticismDurationSeconds;
+                        state.FanaticCharges = 0;
+                        state.FanaticChargeUntil = double.NegativeInfinity;
                     }
+                    if (cachedStats.GetValueOrDefault(Stat.GainFanaticismFor4SecondsOnReachingMaximumFanaticCharges) != 0)
+                        state.FanaticismUntil = now + FanaticismDurationSeconds;
                 }
             }
         }

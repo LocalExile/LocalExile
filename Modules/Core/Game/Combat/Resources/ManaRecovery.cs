@@ -46,11 +46,7 @@ public static class ManaRecoveryRules
             : baseCost * (100m - reduction) / 100m;
         decimal scaled = decimal.Floor(reduced
             * Math.Max(0m, 100m + player(Stat.ManaCostPlusPct) + player(Stat.BaseCostPlusPct)) / 100m);
-        // Fanaticism: "Spells you Cast yourself ... 75% less Cost" (ReminderText 229) multiplies the cost after its increases.
-        if (player(Stat.CastingSpell) != 0 && player(Stat.IsNotHandCast) == 0
-            && player(Stat.FanaticismHandCastManaCostPlusPct) is int fanaticismCost and not 0)
-            scaled = decimal.Round(scaled * Math.Max(0m, 1m + fanaticismCost / 100m), 0, MidpointRounding.AwayFromZero);
-        scaled = Math.Clamp(scaled, 0m, int.MaxValue);
+        scaled = Math.Clamp(FanaticismCost(scaled, player), 0m, int.MaxValue);
         if (more != 1)
             scaled = (decimal)Math.Clamp(Math.Round((double)scaled * more), 0, int.MaxValue);
         int inspiration = player(Stat.SupportInspirationManaCostPlusPctFinal);
@@ -171,8 +167,17 @@ public static class ManaRecoveryRules
         (int)Math.Clamp(efficiency != 0 ? ApplyCostEfficiency(scaled, efficiency) : scaled, 0, int.MaxValue);
 
     public static int LifeCost(long nativeLife, Func<uint, int> stat) =>
-        ResourceCost(decimal.Floor(nativeLife * Math.Max(0m, 100m + stat(Stat.BaseCostPlusPct)
-            + stat(Stat.BaseLifeCostPlusPct) + stat(Stat.LifeCostPlusPct)) / 100m), (long)stat(Stat.BaseSkillCostEfficiencyPlusPct) + stat(Stat.BaseLifeCostEfficiencyPlusPct));
+        ResourceCost(FanaticismCost(decimal.Floor(nativeLife * Math.Max(0m, 100m + stat(Stat.BaseCostPlusPct)
+            + stat(Stat.BaseLifeCostPlusPct) + stat(Stat.LifeCostPlusPct)) / 100m), stat),
+            (long)stat(Stat.BaseSkillCostEfficiencyPlusPct) + stat(Stat.BaseLifeCostEfficiencyPlusPct));
+
+    // Fanaticism: "Spells you Cast yourself ... 75% less Cost" (ReminderText 229) multiplies a self-cast spell's cost, mana
+    // or a native life cost (Exsanguinate), after its increases.
+    static decimal FanaticismCost(decimal scaled, Func<uint, int> stat) =>
+        stat(Stat.CastingSpell) != 0 && stat(Stat.IsNotHandCast) == 0
+            && stat(Stat.FanaticismHandCastManaCostPlusPct) is int fanaticismCost and not 0
+            ? decimal.Round(scaled * Math.Max(0m, 1m + fanaticismCost / 100m), 0, MidpointRounding.AwayFromZero)
+            : scaled;
 }
 
 /// <summary>Owned mana-spend progress and exact hit recoup. ReminderTextRecoup pins four game seconds, which "Recoup

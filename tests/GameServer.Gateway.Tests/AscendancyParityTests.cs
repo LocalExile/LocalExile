@@ -117,6 +117,7 @@ public sealed class AscendancyParityTests
                 Game.StepAscendancyBuffsLocked(player, clock.At);
             }
             Assert.True(player.Area.Buffs.HasRow(player.Id, Game.FanaticismBuffRow));
+            double fanaticismStart = clock.At;
             var fanaticPlayerStats = Game.CharacterStatSources(player).Stats;
             Assert.Equal(Game.FanaticismBonusValue, fanaticPlayerStats[Stat.FanaticismHandCastSpeedPlusPctFinal]);
             Assert.Equal(Game.FanaticismBonusValue, fanaticPlayerStats[Stat.FanaticismHandCastAreaOfEffectPlusPct]);
@@ -131,6 +132,22 @@ public sealed class AscendancyParityTests
             Assert.Equal(200, ManaRecoveryRules.Cost(100, k => costStats.GetValueOrDefault(k), channelled: false));
             costStats[Stat.FanaticismHandCastManaCostPlusPct] = -Game.FanaticismBonusValue;
             Assert.Equal(50, ManaRecoveryRules.Cost(100, k => costStats.GetValueOrDefault(k), channelled: false));
+            // A native life cost (Exsanguinate's 16) takes the same 75% less.
+            var lifeCostStats = new Dictionary<uint, int> { [Stat.CastingSpell] = 1 };
+            Assert.Equal(16, ManaRecoveryRules.LifeCost(16, k => lifeCostStats.GetValueOrDefault(k)));
+            lifeCostStats[Stat.FanaticismHandCastManaCostPlusPct] = -Game.FanaticismBonusValue;
+            Assert.Equal(4, ManaRecoveryRules.LifeCost(16, k => lifeCostStats.GetValueOrDefault(k)));
+            // Charges keep coming during Fanaticism; reaching the maximum again restarts its five seconds.
+            for (int i = 0; i < 4; i++)
+            {
+                clock.At += 1.1;
+                Game.RecordFanaticismAttack(player, clock.At);
+                Game.StepAscendancyBuffsLocked(player, clock.At);
+                Assert.True(player.Area.Buffs.HasRow(player.Id, Game.FanaticismBuffRow));
+            }
+            clock.At = fanaticismStart + Game.FanaticismDurationSeconds + 0.5;
+            Game.StepAscendancyBuffsLocked(player, clock.At);
+            Assert.True(player.Area.Buffs.HasRow(player.Id, Game.FanaticismBuffRow));
             clock.At += Game.FanaticismDurationSeconds + 0.1;
             Game.StepAscendancyBuffsLocked(player, clock.At);
             Assert.False(player.Area.Buffs.HasRow(player.Id, Game.FanaticismBuffRow));
