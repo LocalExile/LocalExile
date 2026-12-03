@@ -120,6 +120,27 @@ public sealed class MonsterTargetingTests
     }
 
     [Fact]
+    public void Nearest_selector_changes_target_once_and_bumps_the_generation()
+    {
+        var layout = Layout();
+        var incumbent = PlayerAt(layout, 130, 100, "incumbent");
+        var candidate = PlayerAt(layout, 100, 100, "candidate");
+        var monster = new SpawnedMonster("nearest", new PlayerWalk(100, 100, 8), 60, 2, 100)
+        {
+            Aggro = true,
+            Target = incumbent,
+            ActionGeneration = 5,
+        };
+
+        var taken = Game.NearestTargetSelector.Instance.ShouldActFor(
+            new MonsterTargetContext(candidate, 1, monster, (100, 100), 10, 0));
+
+        Assert.True(taken);
+        Assert.Same(candidate, monster.Target);
+        Assert.Equal(6, monster.ActionGeneration);
+    }
+
+    [Fact]
     public void Nearest_selector_does_not_flip_within_the_target_margin()
     {
         var layout = Layout();
