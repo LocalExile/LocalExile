@@ -8,6 +8,9 @@ Last updated: 2026-12-03
 This is the high-level plan. It deliberately stays short. Each stage has a
 detailed file with evidence, design, tasks, acceptance criteria, and links.
 
+For the lossless current-state hand-off, read
+[`CONTEXT-SNAPSHOT.md`](CONTEXT-SNAPSHOT.md).
+
 ## Why
 
 Monster AI works, but it is split across several unrelated mechanisms:

@@ -18,16 +18,19 @@ selector) is next.
 
 ## Read in this order
 
-1. [`PLAN.md`](PLAN.md) — the high-level plan, stage order, dependencies, and
-   exit criteria. Start here after any break.
-2. [`00-context.md`](00-context.md) — current architecture, invariants, baseline
-   metrics, glossary, and research links.
-3. The current stage file (linked from `PLAN.md`).
+1. [`CONTEXT-SNAPSHOT.md`](CONTEXT-SNAPSHOT.md) — the lossless current-state
+   snapshot: done stages, code map, decisions, commands, links, and next work.
+2. [`PLAN.md`](PLAN.md) — the high-level plan, stage order, dependencies, and
+   exit criteria.
+3. [`00-context.md`](00-context.md) — the original architecture map, invariants,
+   baseline metrics, glossary, and research links.
+4. The current stage file (linked from `PLAN.md`).
 
 ## Status
 
 | Stage | File | Status |
 |---|---|---|
+| Snapshot | [`CONTEXT-SNAPSHOT.md`](CONTEXT-SNAPSHOT.md) | Current |
 | Plan | [`PLAN.md`](PLAN.md) | Active |
 | Context | [`00-context.md`](00-context.md) | Active |
 | 0. Safety net | [`01-safety-net.md`](01-safety-net.md) | Done |

@@ -6,6 +6,10 @@ Last updated: 2026-12-03
 This file preserves the context that is easy to lose when the plan is compressed.
 Read it before starting or resuming any stage.
 
+**Current state note:** the architecture map and baseline below describe the
+*pre-refactor* system. For the post-Stage-3 code map, flags, test commands, and
+open work, read [`CONTEXT-SNAPSHOT.md`](CONTEXT-SNAPSHOT.md) first.
+
 ## Glossary
 
 | Term | Meaning in this plan |

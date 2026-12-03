@@ -1,0 +1,267 @@
+# Monster AI refactor — context snapshot
+
+Snapshot: 2026-12-03, branch `ai`, HEAD `3b478ab69`.
+Use this file first after a context compression, a hand-off, or a long pause.
+It links to the detailed stage files; it does not replace them.
+
+## 1. Where we are
+
+| Stage | State | File |
+|---|---|---|
+| 0. Safety net | Done | [`01-safety-net.md`](01-safety-net.md) |
+| 1. Blackboard and state | Done (model + write mirror) | [`02-blackboard-state.md`](02-blackboard-state.md) |
+| 2. Perception and targeting | Done | [`03-perception-targeting.md`](03-perception-targeting.md) |
+| 3. Planner and intents | Done | [`04-planner-intents.md`](04-planner-intents.md) |
+| 4. Ability selector | Next | [`05-ability-selector.md`](05-ability-selector.md) |
+| 5. Controller registry | Planned | [`06-controller-registry.md`](06-controller-registry.md) |
+| 6. Phases and timeline | Planned | [`07-phases-timeline.md`](07-phases-timeline.md) |
+| 7. Scheduler and ownership | Planned | [`08-scheduler-ownership.md`](08-scheduler-ownership.md) |
+| 8. AI LOD and performance | Planned | [`09-ai-lod-performance.md`](09-ai-lod-performance.md) |
+| 9. Debug and tests | Planned | [`10-debug-tests.md`](10-debug-tests.md) |
+| 10. Cleanup and validation | Planned | [`11-cleanup-validation.md`](11-cleanup-validation.md) |
+
+Stage 3 is closed. `PlanMonsterAi` is a two-line facade, the pass is split into
+phases, and movement and action intents are wired. Stage 4 (ability selector)
+has not started.
+
+## 2. Code map (post Stage 3)
+
+New production files:
+
+- `Modules/Core/Game/Monster/MonsterAiFlags.cs`
+  - `Game_AI_NEXT`; default `0`.
+  - `MonsterAiNextForced` test seam.
+- `Modules/Core/Game/Monster/MonsterBrain.cs`
+  - `MonsterState`, `MonsterActionPhase`, `MonsterAction`, `MonsterBrain`,
+    `MonsterBrains` (`RuleTable<SpawnedMonster, MonsterBrain>`),
+    `MonsterBrainObservation`.
+- `Modules/Core/Game/Monster/MonsterTargeting.cs`
+  - `MonsterTargetContext`, `ITargetSelector`;
+  - `LegacyTargetSelector`, `NearestTargetSelector`, `DecoyTargetSelector`,
+    `TauntTargetSelector`, `CompositeTargetSelector`, `DefaultTargetSelector`;
+  - `MonsterTargetPriority`, `ChangeTarget`.
+- `Modules/Core/Game/Monster/MonsterPerception.cs`
+  - `CanSee`, `Visible`, `NearestLiving`.
+- `Modules/Core/Game/Monster/MonsterIntents.cs`
+  - `MonsterOrderIntent` / `MonsterActionIntent`;
+  - `MonsterIntents.FromPlan`, `ActionsFromPlan`, `PreludeFromPlan`.
+- `Modules/Core/Game/Monster/MonsterOrderPresenter.cs`
+  - lockstep placement, sequence selection, order packets.
+- `Modules/Core/Game/Monster/MonsterPlanPhases.cs`
+  - `MonsterPlanStep`, `MonsterTargetPhaseResult`,
+    `MonsterAbilityPhaseResult`;
+  - eligibility, target, kit, leash, state, minion, special, ranged/swing,
+    melee, surround phases.
+- `Modules/Core/Game/Monster/MonsterAiPass.cs`
+  - the pass setup and the ordered phase calls.
+
+Touched existing files:
+
+- `Modules/Core/Game/Monster/Monsters.cs`
+  - `PlanMonsterAi` is now:
+    ```csharp
+    public static MonsterAiPlan PlanMonsterAi(Player player, MonsterAiCadence cadence, double now) =>
+        MonsterAiPass.Run(player, cadence, now);
+    ```
+- `Modules/Core/Game/Monster/SharedMonsters.cs`
+  - `MonsterTargetsLocked` selects `DefaultTargetSelector` behind
+    `Game_AI_NEXT`, legacy otherwise.
+- `Modules/Core/Game/Monster/MonsterAiSystem.cs`
+  - `SendMonsterAiPlan` and `MonsterAiActions` consume intents.
+- `Modules/Core/Game/Monster/CampaignBossHelpers.cs`
+  - `NearestLivingTarget` delegates to `MonsterPerception.NearestLiving`.
+
+New tests:
+
+- `tests/GameServer.Gateway.Tests/MonsterAi/MonsterAiHarness.cs`
+- `tests/GameServer.Gateway.Tests/MonsterAi/MonsterAiCharacterizationTests.cs`
+- `tests/GameServer.Gateway.Tests/MonsterAi/MonsterBrainTests.cs`
+- `tests/GameServer.Gateway.Tests/MonsterAi/MonsterTargetingTests.cs`
+- `tests/GameServer.Gateway.Tests/MonsterAi/MonsterIntentsTests.cs`
+
+## 3. Current behavior
+
+- `Game_AI_NEXT=0`: legacy target selector, legacy brain mirror off by default.
+- `Game_AI_NEXT=1`: `DefaultTargetSelector` (decoy → taunt → priority-aware
+  nearest), brain observation/write mirror on.
+- `PlanMonsterAi` always runs through `MonsterAiPass`.
+- Boss `NearestLivingTarget` always runs through
+  `MonsterPerception.NearestLiving`; that change is behavior-preserving and is
+  not behind the flag.
+- No production packet bytes are intentionally changed in stages 0–3.
+
+## 4. Important nuances and lessons
+
+1. **`RuleTable`, not raw `ConditionalWeakTable`.**
+   `MonsterBrains` must stay in a `RuleTable` so module unload clears it.
+   `RuleTableUsageTests` caught the raw CWT and is a hard gate.
+2. **`ChangeTarget` reset semantics.**
+   - A forced decoy/taunt change resets even when `Target` was `null`.
+   - A normal nearest change resets only when it replaces an existing target.
+   - `LockstepMonsterTests` caught this difference; `forceReset` preserves it.
+3. **Target reach is not just AggroRange.**
+   `NearestTargetSelector` uses the legacy reach:
+   notice range when not aggroed, AggroRange for a live target, leash range when
+   the old target is gone.
+4. **`TargetMargin` is 15 cells** and is `internal` so selectors share it.
+5. **Boss nearest target has no line-of-sight test.**
+   `MonsterPerception.NearestLiving` deliberately does not call `CanSee`; adding
+   LOS would change boss behavior. `CanSee` is the stricter query.
+6. **Order of intents matters.**
+   Movement orders: Move, Chase, Leg, MoveLeg.
+   Actions: BossBar, Swing, ArrivedSwing, MinionSwing, WeaponSwing, DecoySwing.
+   Prelude: Ailment, EndAction, before orders.
+   The presenters preserve the old order; do not sort them.
+7. **`MonsterAiPass` owns the blocker frame.**
+   `using var blockers = player.BeginMonsterBlockerFrame(now)` stays in the pass;
+   do not return the frame or dispose it early.
+8. **`MonsterPlanStep` is the phase context.**
+   Phases mutate through it; do not add a second context type without a reason.
+9. **Known pre-existing flake.**
+   `ScarabEncounterTests.Scarab_encounters_use_generated_shrines` sometimes fails
+   with `AttackSpeedPlusPct 35 vs 20`. It fails even with the AI test classes
+   excluded and passes alone; it is not caused by this refactor. Stage gates
+   exclude only that test and record it.
+10. **Build state.**
+    `dotnet build GameServer.slnx` is green: 0 errors, 0 warnings.
+
+## 5. Test and build commands
+
+Build once:
+
+```powershell
+dotnet build GameServer.slnx
+```
+
+Fast loop after every slice (about 3 seconds, 36 tests):
+
+```powershell
+dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
+  --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterIntentsTests"
+```
+
+Flag-on fast loop:
+
+```powershell
+$env:Game_AI_NEXT='1'
+try {
+  dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
+    --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterIntentsTests"
+} finally { Remove-Item Env:Game_AI_NEXT }
+```
+
+Stage gate (about 5–9 minutes, only at stage boundaries):
+
+```powershell
+dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
+  --filter "FullyQualifiedName!~ScarabEncounterTests.Scarab_encounters_use_generated_shrines"
+```
+
+Performance baseline:
+
+```powershell
+dotnet run -c Release --project scripts/perf/PerfBench -- planner
+dotnet run -c Release --project scripts/perf/PerfBench -- busy
+```
+
+## 6. References
+
+### Boss design
+
+- GamesRadar, *How to build a better boss fight* — form follows function,
+  complexity ≠ challenge, familiarity, telegraphs, don't make the player
+  powerless:
+  https://www.gamesradar.com/boss-dissecting-mmo-boss-encounters/
+- Game Developer, *Designing for Difficulty: Readability in ARPGs* —
+  telegraphing, expectations, pattern chunking, phase changes, modifiers:
+  https://www.gamedeveloper.com/game-platforms/designing-for-difficulty-readability-in-arpgs
+- Game Design Path, *How to Design a Boss Fight* — boss as a test, three phases,
+  telegraph timing, fair challenge:
+  https://gamedesignpath.com/blog/how-to-design-a-boss-fight
+- SUPERJUMP, *How Boss Design Has Evolved* — fixed vs random attack pools,
+  balancing:
+  https://medium.com/super-jump/how-boss-design-has-evolved-50929f22af89
+
+### Encounter scripting
+
+- FFXIV forum, *Where is the AI?* — “monitoring program and gambit algorithms”:
+  player count, HP/enmity, boss HP, target, elapsed time:
+  https://forum.square-enix.com/ffxiv/showthread.php?p=1894024
+- SapphireServer PR #997 — encounter timelines, conditions, schedules,
+  timepoints, selectors, enrage:
+  https://github.com/SapphireServer/Sapphire/pull/997
+
+### Server AI
+
+- SourceGame.Net, *Game Server Tick Architecture* — fixed timestep, tick budget,
+  multi-rate updates, AI optimization, pathfinding queue, simulation LOD,
+  single-threaded entity ownership:
+  https://sourcegame.net/forum/article/37-game-server-tick-architecture-fixed-update-loops-lag-compensation-interest-management-and-perform
+- behaviortrees.com, *Behavior Trees vs GOAP vs Utility AI* — authored trees for
+  enemies/bosses, utility for competing motives, GOAP for emergence:
+  https://behaviortrees.com/learn/behavior-trees-vs-goap-vs-utility-ai
+- GameServerFramework README — BT → ECS, boss profile with a 50% phase, think
+  intervals, simulation time, BT debug viewer, equivalence tests:
+  https://github.com/devforgood/GameServerFramework
+
+### Architecture and refactoring
+
+- Martin Fowler, *Refactoring: This class is too large*:
+  https://martinfowler.com/articles/class-too-large.html
+- Refactoring Guru:
+  - Long Method: https://refactoring.guru/smells/long-method
+  - Large Class: https://refactoring.guru/smells/large-class
+  - Long Parameter List: https://refactoring.guru/smells/long-parameter-list
+  - Divergent Change: https://refactoring.guru/smells/divergent-change
+  - Shotgun Surgery: https://refactoring.guru/smells/shotgun-surgery
+  - Feature Envy: https://refactoring.guru/smells/feature-envy
+  - Comments: https://refactoring.guru/smells/comments
+- Alistair Cockburn, *Hexagonal Architecture (Ports & Adapters)*:
+  https://alistair.cockburn.us/hexagonal-architecture/
+- Gary Bernhardt, *Functional Core, Imperative Shell*:
+  https://www.destroyallsoftware.com/talks/boundaries
+  and https://seanh.cc/2014/07/27/functional-core-imperative-shell
+
+### Project docs
+
+- Modules and leagues: [`../../dev/modules.md`](../../dev/modules.md)
+- Performance and hot paths: [`../../dev/performance.md`](../../dev/performance.md)
+- Live testing: [`../../dev/live-testing.md`](../../dev/live-testing.md)
+- Review checklist: [`../../dev/review-checklist.md`](../../dev/review-checklist.md)
+- Databases: [`../../dev/databases.md`](../../dev/databases.md)
+
+## 7. Next work
+
+Stage 4, first slice:
+
+1. `AbilityDefinition`: effect, range, min range, cooldown, cooldown group,
+   phase mask, target type, LOS, trigger, weight.
+2. `Consideration` and `UtilityAbilitySelector`.
+3. `LegacyAbilitySelector` wrapping `BossKits.ChooseCore`.
+4. Parity corpus: normal/magic/rare/unique/boss kits.
+5. Switch consumers behind `Game_AI_NEXT`; keep legacy default until parity.
+
+Do not tune behavior in the first slice. Parity first, tuning later.
+
+## 8. If context is lost
+
+1. Read this file.
+2. Read [`PLAN.md`](PLAN.md) and the current stage file.
+3. Run `git log --oneline -- Agents/docs/refactor/monster-ai`.
+4. Run the fast AI set from section 5.
+5. Check `git status`; never commit `Client/`, `data/`, secrets, or unrelated
+   untracked files.
+6. Continue with the next slice in the current stage; do not start a later stage
+   while the current one has a red gate.
+
+## 9. Recent commit spine
+
+```
+3b478ab69 docs(refactor): close stage 3 with action intents
+963068940 refactor(monster-ai): add prelude action intents (stage 3)
+20001af2e refactor(monster-ai): add action intents and presenter (stage 3)
+041921fc5 docs(refactor): record planner pass extraction
+9682c0aa4 refactor(monster-ai): move planner pass into MonsterAiPass (stage 3)
+323d78c96 docs(refactor): record surround and eligibility phases
+5965f3df1 refactor(monster-ai): extract eligibility plan phase (stage 3)
+```
