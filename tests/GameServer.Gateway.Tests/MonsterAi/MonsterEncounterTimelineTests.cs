@@ -48,6 +48,27 @@ public sealed class MonsterEncounterTimelineTests
         Assert.True(phases.TryAdvance(At(elapsed: 10), out _));
     }
 
+    [Fact]
+    public void Phase_controller_can_peek_and_seek_a_saved_phase()
+    {
+        var phases = new PhaseController(
+        [
+            new PhaseDefinition(0, "one", new(TriggerKind.LifePercent, 100)),
+            new PhaseDefinition(1, "two", new(TriggerKind.LifePercent, 50)),
+            new PhaseDefinition(2, "three", new(TriggerKind.LifePercent, 25)),
+        ]);
+
+        Assert.False(phases.CanAdvance(At(life: 60)));
+        Assert.True(phases.CanAdvance(At(life: 50)));
+        Assert.Equal(0, phases.Index);
+
+        phases.Seek(1);
+        Assert.Equal(1, phases.Index);
+        Assert.True(phases.TryAdvance(At(life: 25), out var last));
+        Assert.Equal("three", last.Name);
+        Assert.Throws<ArgumentOutOfRangeException>(() => phases.Seek(3));
+    }
+
     [Theory]
     [InlineData(2, 3, 3, true)] // AddsDead
     [InlineData(2, 3, 2, false)]
