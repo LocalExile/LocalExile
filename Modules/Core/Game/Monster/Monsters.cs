@@ -1397,65 +1397,11 @@ public static partial class Game
                 // and any attack on a predictive client, where a walking player has already gone farther: no swing right
                 // at the edge of the reach. A lockstep client's walking melee monster swings only by its chase's goal test
                 // (above): standing in reach, it gets the chase, which starts the swing in the order's own frame.
-                // A summon is no shot: a summoner whose attack row also flies a projectile still summons, as before.
-                // Ranged MinimumAttackDistance backoff: ranged archers/casters kite back when the player steps inside
-                // Variety.MinimumAttackDistance (cooldown-gated and walkability-checked to prevent jitter or wall-clipping).
-                if (!still && m.Hostile && m.Aggro && !m.Fleeing && !m.ReturningHome
-                    && m.Variety is { MinimumAttackDistance: > 0 } mv
-                    && m.Attack is { Ranged: true, Summon: null, Use: null } rangedBackoff
-                    && rangedBackoff.Range >= mv.MinimumAttackDistance + 6
-                    && d < mv.MinimumAttackDistance && now >= m.NextBackoffAt)
-                {
-                    m.NextBackoffAt = now + 3.0;
-                    if (FindBackoffCell(player, m, (mx, my), (px, py), mv.MinimumAttackDistance, rangedBackoff.Range) is { } back)
-                    {
-                        m.LastTarget = back;
-                        m.SwingGeneration = null;
-                        var beforeBack = m.Walk.Save();
-                        var fromBack = PlaceMove(plan, m, back, now);
-                        plan.MoveLegs.Add((id, m, NextPlannedAction(m), fromBack, double.IsNaN(plan.FrameStart) ? CutToLeg(m, back, now, beforeBack) : back));
-                        continue;
-                    }
-                }
-                // Any non-lobbed ranged attack or spell (with or without a projectile object) requires line of sight.
-                bool blockedShot = m.Hostile && m.Attack is { Ranged: true, Summon: null } shot && shot.Projectile?.Lobbed != true && d <= shot.Range
-                    && player.Layout.Sight is { } sight && GameServer.Core.World.ClientPathfinder.LineBelow((mx, my), (px, py), sight, 1);
-                if (blockedShot && m.Kit.Count > 1 && MonsterAiCadence.Due(now, m.BusyUntil) && m.ClientSwingAt is null && !cadence.SwingPending(m))
-                {
-                    var unblocked = BossKits.Choose(player, id, m, now, d, cachedAreaLists: true, rangedBlocked: true);
-                    if (unblocked is not null && unblocked.SkillId != m.Attack?.SkillId)
-                    {
-                        m.ClientChase = null;
-                        m.Attack = unblocked;
-                        blockedShot = m.Attack is { Ranged: true, Summon: null } altShot && altShot.Projectile?.Lobbed != true && d <= altShot.Range
-                            && player.Layout.Sight is { } altSight && GameServer.Core.World.ClientPathfinder.LineBelow((mx, my), (px, py), altSight, 1);
-                    }
-                }
-                // Stand, then act: an action played where the monster stands (an in-place skill, a summon) is ordered only
-                // once its walk has ended. The client's in-place action leaves a Move's pathing running (07 §6, "A walk
-                // under an in-place action"), so a shot ordered mid-walk flew while the monster walked on, and the next
-                // order's from cell put it back. A lockstep client takes no Move near its own cell, so nothing can cut
-                // the walk short: a monster in reach of such an action gets no new walk and acts when this one ends.
-                bool inReach = !blockedShot && m.Hostile && m.Attack is { } r
-                    && d <= (r.InPlace || player.Connection.LockstepClient || !player.Walk.Moving(now) ? r.Range : r.Range - MovingReachMargin);
-                if (inReach && m.Attack is { } standing && StandsToAct(standing) && m.Walk.Moving(now)) continue;
-                if (inReach && m.Attack is { } a && (a.InPlace || a.Summon is not null || still || !player.Connection.LockstepClient)
-                    && BossKits.Ready(m, a, now)
-                    && SummonReadyLocked(player, id, m, a, now)
-                    && (m.Kit.Count > 0 || MonsterAiCadence.Due(now, m.CooldownReadyAt)))
-                {
-                    m.BusyUntil = now + MonsterSwingSeconds(player, m, now) / action + player.LockstepActionTail;
-                    // A melee swing starts at the end of its walk-up: the estimate's walk ends where the monster stands.
-                    // An in-place action comes only once the walk has ended (above).
-                    if (!a.InPlace && m.LastTarget is not null) m.Walk.Order(mx, my, now);
-                    m.LastTarget = null;
-                    m.SwingGeneration = ++m.ActionGeneration;
-                    cadence.BeginSwing(m, m.ActionGeneration);
-                    // The order names this attack's skill: what it used now goes on cooldown.
-                    BossKits.Consume(m, a, now);
-                    plan.Swings.Add((id, m, m.ActionGeneration));
-                    continue;
-                }
+                // Ranged backoff, LOS, stand-then-act, and the swing order.
+                var abilityPhase = PlanMonsterRangedAndSwing(new(player, id, m, plan, cadence, now, (mx, my)), d, action, still);
+                if (abilityPhase.Handled) continue;
+                bool inReach = abilityPhase.InReach;
+                bool blockedShot = abilityPhase.BlockedShot;
                 if (still) continue;
                 // A melee monster's chase: steady-walker reorder, far-off leg, or the attack aimed at the player.
                 if (PlanMonsterMeleeChase(new(player, id, m, plan, cadence, now, (mx, my)), d, inReach, crowdedPack, playerMoving)) continue;
