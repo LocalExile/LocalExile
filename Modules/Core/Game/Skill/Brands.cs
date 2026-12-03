@@ -227,6 +227,7 @@ public static partial class Game
     sealed class MonsterBrandVisuals
     {
         public readonly Dictionary<BrandFamily, (ushort Buff, int Stacks, double Until)> Attached = [];
+        public readonly Dictionary<BrandFamily, (int Count, double MaxRemaining, ushort SkillId, int Stages, int MaxStages)> Desired = [];
         public ushort WintertidePrimaryBuff;
         public (int Stages, int MaxStages) WintertideIntensity;
         public double WintertideCarry;
@@ -2061,16 +2062,17 @@ public static partial class Game
         state.TotalBrands = state.Brands.Count;
 
         // Per-monster desired attached brand buffs by family
-        var desiredAttached = new Dictionary<uint, Dictionary<BrandFamily, (int Count, double MaxRemaining, ushort SkillId,
-            int Stages, int MaxStages)>>();
+        foreach (var vis in state.MonsterVisuals.Values)
+            vis.Desired.Clear();
         foreach (var b in state.Brands)
         {
             int fi = (int)b.Family;
             if (b.Attached && player.Area.Monsters.ContainsKey(b.AttachedMonsterId))
             {
                 state.ActiveByFamily[fi]++;
-                if (!desiredAttached.TryGetValue(b.AttachedMonsterId, out var map))
-                    desiredAttached[b.AttachedMonsterId] = map = [];
+                if (!state.MonsterVisuals.TryGetValue(b.AttachedMonsterId, out var vis))
+                    state.MonsterVisuals[b.AttachedMonsterId] = vis = new();
+                var map = vis.Desired;
                 double rem = b.InfiniteAttachedDuration ? 0 : Math.Max(0.1, b.AttachedRemaining);
                 // Removing a maximum-stage modifier can leave this brand with previously earned stages.
                 int visualStages = Math.Min(b.Stages, b.WintertideMaxStages);
@@ -2090,31 +2092,22 @@ public static partial class Game
         }
 
         // 2. Reconcile attachment and Wintertide visuals. Penance energy is shared as an area buff.
-        var allMonsters = new HashSet<uint>(state.MonsterVisuals.Keys);
-        foreach (uint mid in desiredAttached.Keys) allMonsters.Add(mid);
-
-        foreach (uint mid in allMonsters)
+        foreach (var (mid, vis) in state.MonsterVisuals)
         {
             bool exists = player.Area.Monsters.TryGetValue(mid, out var monster) && monster is { Dead: false, Life: > 0 };
-            if (!state.MonsterVisuals.TryGetValue(mid, out var vis))
-            {
-                if (!exists) continue;
-                vis = state.MonsterVisuals[mid] = new();
-            }
-
-            desiredAttached.TryGetValue(mid, out var wantedFamilies);
+            var wantedFamilies = vis.Desired;
             // Remove ended attached family buffs
-            foreach (var fam in vis.Attached.Keys.ToArray())
+            foreach (var (fam, current) in vis.Attached)
             {
-                if (!exists || wantedFamilies is null || !wantedFamilies.ContainsKey(fam))
+                if (!exists || !wantedFamilies.ContainsKey(fam))
                 {
                     if (player.Area.Monsters.ContainsKey(mid))
-                        bytes.World(mid, InstanceEntities.RemoveBuff(mid, vis.Attached[fam].Buff));
+                        bytes.World(mid, InstanceEntities.RemoveBuff(mid, current.Buff));
                     vis.Attached.Remove(fam);
                 }
             }
             // Add or update active attached family buffs (with verified 2-entry list [MiscAnimatedRow, 0]!)
-            if (exists && wantedFamilies is not null)
+            if (exists)
             {
                 foreach (var (fam, info) in wantedFamilies)
                 {
@@ -2131,7 +2124,7 @@ public static partial class Game
             }
 
             // Wintertide Brand primary DoT visual (BuffDefinitions 1550 immolation_brand_burn)
-            bool hasWinterPrimary = exists && desiredAttached.TryGetValue(mid, out var winterFamilies) && winterFamilies.ContainsKey(BrandFamily.Immolation);
+            bool hasWinterPrimary = wantedFamilies.TryGetValue(BrandFamily.Immolation, out var winter) && exists;
             if (!hasWinterPrimary && vis.WintertidePrimaryBuff != 0)
             {
                 if (player.Area.Monsters.ContainsKey(mid)) bytes.World(mid, InstanceEntities.RemoveBuff(mid, vis.WintertidePrimaryBuff));
@@ -2142,7 +2135,6 @@ public static partial class Game
             }
             else if (hasWinterPrimary)
             {
-                var winter = wantedFamilies![BrandFamily.Immolation];
                 var intensity = (winter.Stages, winter.MaxStages);
                 if (vis.WintertidePrimaryBuff == 0 || vis.WintertideIntensity != intensity)
                 {
