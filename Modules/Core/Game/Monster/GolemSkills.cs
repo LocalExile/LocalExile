@@ -719,7 +719,9 @@ public static partial class Game
             int areaIncrease = mods[Stat.BaseSkillAreaOfEffectPlusPct] + Raw(Stat.BaseSkillAreaOfEffectPlusPct);
             if (zombieSlam) areaIncrease += Own(Stat.ZombieSlamAreaOfEffectPlusPct);
             radius *= (1 + Raw(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100.0)
-                * Math.Sqrt(Math.Max(0, 1 + areaIncrease / 100.0));
+                * Math.Sqrt(Math.Max(0, 1 + areaIncrease / 100.0))
+                // Concentrated Effect's "less Area of Effect" (an area multiplier, so the radius takes its square root).
+                * Math.Sqrt(Math.Max(0, 1 + Own(Stat.SupportConcentratedEffectSkillAreaOfEffectPlusPctFinal) / 100.0));
             ushort skill = (ushort)(0x4000 + index);
             var contact = projectile is null ? null : MonsterReleaseFor(player, variety, effect, level, projectile);
             var attack = new MonsterAttack(skill, seconds, range, damage)

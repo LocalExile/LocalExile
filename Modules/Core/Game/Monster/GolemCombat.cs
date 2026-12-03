@@ -974,11 +974,13 @@ public static partial class Game
             || supported.Stats.ContainsKey(Stat.SupportPowerChargeOnCritDamagePlusPctFinalPerPowerCharge)
             || supported.Stats.ContainsKey(Stat.EnduranceChargeOnMeleeStunDamagePlusPctFinalPerEnduranceCharge)
             || supported.Stats.ContainsKey(Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal)
-            || supported.Stats.ContainsKey(Stat.SupportExecutionerDamageVsEnemiesOnLowLifePlusPctFinal))
+            || supported.Stats.ContainsKey(Stat.SupportExecutionerDamageVsEnemiesOnLowLifePlusPctFinal)
+            || supported.Stats.ContainsKey(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies))
             factor *= ConditionalSupportMore(supported.Stats, attack: !a.Attack.Spell,
                 chilled: target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
                 lowLife: FlaskRecovery.LowLife(target.Life, target.MaxLife),
                 fullLife: g.Monster.Life >= g.Monster.MaxLife, lifetap: false, poisonStacks: target.Poisons.Stacks(now),
+                bleeding: MinionMelee(player, a) && target.Bleeds.Burning,
                 powerCharges: g.CombatCharges?.Held(ChargeType.Power) ?? 0,
                 enduranceCharges: g.CombatCharges?.Held(ChargeType.Endurance) ?? 0);
         if (!a.Attack.Spell && !a.Attack.Secondary && g.Definition.Kind == "Spectre" && g.Monster.Variety?.Id is
@@ -1014,6 +1016,10 @@ public static partial class Game
             + HighImpactDoubleDamage(target, now));
         MinionHitProfiles.TryGetValue(a, out var profile);
         var hitPacket = MinionHitAgainst(a, profile, target, now);
+        // Immolate: "Supported Skills have Added Fire Damage against Burning Enemies".
+        // shortcut: added as is, without the minion's own increases; scale it through GolemAbilities if it matters.
+        if (ImmolateAddedFire(player, supported.Stats, target, now) is { IsZero: false } immolate)
+            hitPacket = hitPacket.Add(DamageType.Fire, immolate);
         var rolled = GolemRollHit(hitPacket.Scale(factor), effects, a.Attack.Spell, AreaRng(player),
             fullLife, SkeletonWeaponTripleDamage(player, g, a, now), extraDoubleDamage);
         if (fireOnlySplash) rolled = DamagePacket.Empty.Add(DamageType.Fire, rolled[DamageType.Fire]);
@@ -1067,6 +1073,10 @@ public static partial class Game
             ? new(physicalAttack ? rolled[DamageType.Physical].Min : 0, now, settings, random) : null;
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: from, cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale) is not { } hit) return false;
+        // Knockback Support and the minion's other knockback chances: pushed away from the minion.
+        if (damage > 0 && !target.Dead)
+            KnockbackOnHitLocked(player, target, effects.Stats, a.Stats, now, random, origin: from,
+                attackerSize: Math.Max(0, LivingCollision.Size(g.Monster)), attackerHasReversedStat: false, spell: a.Attack.Spell);
         if (!a.Attack.Spell && !a.Attack.Secondary && damage > 0)
             MinionGainsLifeOnHitLocked(player, g, a);
         if (damage > 0 && profile is not null)
