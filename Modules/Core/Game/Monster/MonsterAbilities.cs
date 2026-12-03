@@ -213,10 +213,10 @@ sealed class UtilityAbilitySelector : IAbilitySelector
 
         // The stateful preludes are shared with the legacy selector: a form's teleport opener, a ranged default burst,
         // and a melee walk-up all spend or keep kit state, so both selectors must use the same code.
-        foreach (var prelude in Policies)
-            if (prelude.Select(context) is { } attack)
+        for (int i = 0; i < Policies.Count; i++)
+            if (Policies[i].Select(context) is { } attack)
             {
-                policy = prelude.Name;
+                policy = Policies[i].Name;
                 return attack;
             }
 
