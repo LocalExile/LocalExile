@@ -55,7 +55,8 @@ as in Path of Building. Gains are added to the destination without reducing the 
 A chance to gain 25/50/100% of non-chaos damage as extra chaos (Harness the Void) rolls each chance per hit and gains
 the sum of the rolled percents. It is still a gain: `PlayerHitDamage.Resolve` keeps the modified chaos of a 100% gain
 on the packet (none under a chaos prohibition such as Avatar of Fire) and the hit roll adds the rolled share before
-rolling. Paths that roll their packet directly (reservation skills, kill explosions, minions) gain nothing.
+rolling; Brands, reservation skill hits, placed area skills and spell totems apply the same chances before their own
+roll. Kill explosions and minions roll without them and gain nothing.
 
 A player hit on a monster rolls each type once and then takes the monster's own base resistance on each type
 (MonsterResistanceCatalog, §4), before the critical multiplier and the life update. A monster's attack on the player

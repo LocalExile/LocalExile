@@ -1607,7 +1607,7 @@ public static partial class Game
             double targetMore = burningMorePct != 0 && BurningTarget(player, m, now)
                 ? Math.Max(0, 1 + burningMorePct / 100d) : 1;
             var rolled = WithConditionalSupportDamageLocked(player, placed.Own, !spell, m,
-                profile.Hit.Scale(hitMore).Roll(AreaRng(player), extraRolls), now);
+                hitRolls.WithPerHitChances(profile.Hit.Scale(hitMore), AreaRng(player)).Roll(AreaRng(player), extraRolls), now);
             if (targetMore != 1) rolled = rolled.Scale(targetMore);
             if (morePerCurse != 0 && m.HasCurses)
             {

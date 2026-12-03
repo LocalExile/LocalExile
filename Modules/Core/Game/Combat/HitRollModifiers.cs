@@ -161,12 +161,17 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
 
     /// <summary>A hit whose double/triple damage multiplier is applied once its critical strike is known (Brands and their
     /// placed area hits, reservation skill hits): the per-hit chances that change the packet itself still apply here,
-    /// Bomb Specialist's 50% more area damage and Harness the Void's rolled chaos, before each type is rolled.</summary>
-    internal DamagePacket RollBeforeDamageMultiplier(DamagePacket hit, Random random)
+    /// before each type is rolled.</summary>
+    internal DamagePacket RollBeforeDamageMultiplier(DamagePacket hit, Random random) =>
+        RollHitPacket(WithPerHitChances(hit, random), random);
+
+    /// <summary>The per-hit chances that change the packet itself, Bomb Specialist's 50% more area damage and Harness the
+    /// Void's rolled chaos, for a path that rolls the packet with its own extra rolls (placed area skills, spell totems).</summary>
+    internal DamagePacket WithPerHitChances(DamagePacket hit, Random random)
     {
         double areaMore = RollAreaMoreFactor(random);
         hit = WithRolledChaosGain(hit, random);
-        return RollHitPacket(areaMore == 1 ? hit : hit.Scale(areaMore), random);
+        return areaMore == 1 ? hit : hit.Scale(areaMore);
     }
 
     double RollAreaMoreFactor(Random random) =>

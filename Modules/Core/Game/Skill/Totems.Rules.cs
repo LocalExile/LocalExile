@@ -1152,7 +1152,7 @@ public static partial class Game
                 if (damageMore != 1) contactHit = contactHit.Scale(damageMore);
             }
             var rolled = WithConditionalSupportDamageLocked(player, skill.Stats, attack, m,
-                GameEvents.WithOutgoingDamage(player, caster, m, contactHit.Roll(AreaRng(player))), now);
+                GameEvents.WithOutgoingDamage(player, caster, m, hitRolls.WithPerHitChances(contactHit, AreaRng(player)).Roll(AreaRng(player))), now);
             if (shockConduit) rolled = rolled.Scale(ConduitHitMore(conduitShock, conduitHitPct));
             var hex = hexblast ? HexblastHex(m, now) : null;
             if (hex is not null)

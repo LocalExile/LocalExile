@@ -513,20 +513,26 @@ public class UniqueJewelExecutionTests
         DamagePacket CertainGainHit() => CertainGainRolls().RollOutgoingHit(CertainGainPacket(), new Random(1));
         // Brands (and their placed area hits) and reservation skill hits roll before their damage multiplier.
         DamagePacket CertainGainBrandHit() => CertainGainRolls().RollBeforeDamageMultiplier(CertainGainPacket(), new Random(1));
-        foreach (var gainedHit in new[] { CertainGainHit(), CertainGainBrandHit() })
+        // Placed area skills (traps, mines) and spell totems roll with their own extra rolls after the same chances.
+        DamagePacket CertainGainPlacedHit()
+        {
+            var random = new Random(1);
+            return CertainGainRolls().WithPerHitChances(CertainGainPacket(), random).Roll(random);
+        }
+        foreach (var gainedHit in new[] { CertainGainHit(), CertainGainBrandHit(), CertainGainPlacedHit() })
         {
             Assert.Equal(120, gainedHit[DamageType.Fire].Min);
             Assert.Equal(170, gainedHit[DamageType.Chaos].Min);
         }
         // Bomb Specialist's 50% more area damage applies on both paths too.
         certainGain[Stat.PctChanceToDeal150PctAreaDamagePlusPctFinal] = 100;
-        foreach (var areaHit in new[] { CertainGainHit(), CertainGainBrandHit() })
+        foreach (var areaHit in new[] { CertainGainHit(), CertainGainBrandHit(), CertainGainPlacedHit() })
         {
             Assert.Equal(180, areaHit[DamageType.Fire].Min);
             Assert.Equal(255, areaHit[DamageType.Chaos].Min);
         }
         certainGain[Stat.DealNoNonFireDamage] = 1;
-        foreach (var avatarHit in new[] { CertainGainHit(), CertainGainBrandHit() })
+        foreach (var avatarHit in new[] { CertainGainHit(), CertainGainBrandHit(), CertainGainPlacedHit() })
         {
             Assert.Equal(180, avatarHit[DamageType.Fire].Min);
             Assert.True(avatarHit[DamageType.Chaos].IsZero);
