@@ -234,6 +234,25 @@ public sealed class MonsterAbilitySelectorTests
     }
 
     [Fact]
+    public void Select_does_not_allocate_per_tick()
+    {
+        MonsterKitSkill[] kit =
+        [
+            new(100, Melee(0x4000, 8), 0),
+            new(200, Ranged(0x4001, 40), 12),
+        ];
+        var monster = Monster(kit);
+        var context = new MonsterAbilityContext(null, 0, monster, 0, 5);
+        for (int i = 0; i < 16; i++) UtilityAbilitySelector.Default.Select(context);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++) UtilityAbilitySelector.Default.Select(context);
+        long after = GC.GetAllocatedBytesForCurrentThread();
+
+        Assert.Equal(before, after);
+    }
+
+    [Fact]
     public void The_choice_reports_the_standard_gate_scores()
     {
         MonsterKitSkill[] kit =
