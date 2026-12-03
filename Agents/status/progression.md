@@ -72,6 +72,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Hierophant (8/8 nodes; Brand damage and Sign of Purpose recall). Docs: [Hierophant](../docs/game/hierophant.md).
 - Main-tree keystones The Agnostic, Solipsism, Runebinder (-1 maximum summoned totems), Ghost Dance and Divine Shield
   (not checked live). Docs: [15](../docs/protocol/15-progression.md) §2.
+- Berserker's Defy Pain: Defiance for 10 seconds on losing Life to an enemy hit (at most once per 0.3 s),
+  each gaining 3% of missing Life before an enemy hit, all lost at 10.
 - Blight oil anointing (not checked live): passive allocation from equipped Amulets, Blight Uniques, Stranglegrasp
   (up to 4 distinct anoints), Cowl helmets (2), and `local_can_be_anointed` items (`mod_granted_passive_hash*`,
   deduplicated against allocated tree nodes and reflecting tattooed notables), plus oil crafting for Amulets/Blight
