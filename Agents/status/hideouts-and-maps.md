@@ -172,8 +172,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Hideout template export and import (`0x0213`) save and restore doodads and music per account; live check pending.
 - Crafting bench close (`0x02b1`) and Horticrafting quick-move (`0x00f8`) update bench balance and slot state.
 - Guild hideouts (`0x7b` `0x22` arg 1, `0x1f2`/`0x1f5` guild bit, `0x254` bit 15, `Hideout2`): offline verified.
-- Smuggler's Caches in maps: one per map area from the Heist roll, opens on click, back open on re-entry; no loot yet.
-- Rogue Harbour: NPCs and stashes at the room's cells; Heist screens open (0x34, 0x35, 0x36), no contract start yet.
+- Smuggler's Caches in maps: one per map area from the Heist roll, opens on click, back open on re-entry, drops Rogue's
+  Markers, contracts and blueprints.
+- Rogue Harbour: NPCs and stashes at the room's cells; Heist screens open (0x34, 0x35, 0x36); Adiyah sells contracts for
+  Rogue's Markers; signing checks the contract's job. No contract or Grand Heist can start until `HeistPlugin` is ported.
 - Tier 17 Marked for Death follows rare/unique kills; monster impales detonate on the fifth stack (checked offline).
 - Rogue Harbour: PlanningNPCs, 0x27c/0x164, 0x279/0x27d–0x27f planning ([21](../docs/protocol/21-hideouts.md)).
 - Map Delirium Mirror: native fog, reward bars, extra Atlas completion reward types, all five scarabs, Mania
