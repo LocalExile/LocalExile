@@ -252,9 +252,11 @@ sealed class UtilityAbilitySelector : IAbilitySelector
         var cdGroups = monster.KitCooldownGroupReadyAt;
         int firstEffect = kit[0].Effect;
 
-        Span<bool> eligible = stackalloc bool[count];
-        Span<double> ready = stackalloc double[count];
-        Span<int> tier = stackalloc int[count];
+        // Kits are small in practice; keep the common path on the stack and fall back to the heap for a modded kit
+        // large enough to risk a stack overflow.
+        Span<bool> eligible = count <= 128 ? stackalloc bool[count] : new bool[count];
+        Span<double> ready = count <= 128 ? stackalloc double[count] : new double[count];
+        Span<int> tier = count <= 128 ? stackalloc int[count] : new int[count];
         int eligibleCount = 0;
         for (int i = 0; i < count; i++)
         {
