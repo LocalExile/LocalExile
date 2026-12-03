@@ -1,6 +1,6 @@
 # Stage 3 — Planner and intents
 
-Status: Planned
+Status: In progress
 Depends on: Stages 1, 2
 Unblocks: Stages 4, 7
 Feature flag: `Game_AI_NEXT`
@@ -178,6 +178,28 @@ After each step, compare golden traces and packet bytes.
 | `Presenter_Packet_Bytes_Unchanged` | Wire parity |
 | `Planner_Perf_No_Worse_Than_Baseline` | No regression |
 
+## Progress (2026-12-03)
+
+Landed:
+
+- `Modules/Core/Game/Monster/MonsterIntents.cs`
+  - `MonsterOrderKind` and `MonsterOrderIntent`;
+  - `MonsterIntents.FromPlan` maps the four movement lists in their current
+    order.
+- `Modules/Core/Game/Monster/MonsterOrderPresenter.cs`
+  - owns lockstep placement, sequence selection, packet flags, and order logs;
+  - `MonsterAiOrders` is now a one-line adapter over it.
+- `MonsterIntentsTests` — plan lists map to intents in the same order.
+
+Verified:
+
+- AI-focused suite — 33/33.
+- Full Gateway suite, known Scarab flake excluded — 1 371 passed, 1 skipped,
+  with `Game_AI_NEXT=0` and with `Game_AI_NEXT=1`.
+
+This slice deliberately does not change `PlanMonsterAi` yet. The next slices
+extract planner phases and move swings/boss bars/minion actions into intents.
+
 ## Risks and rollback
 
 | Risk | Mitigation |
@@ -206,14 +228,24 @@ the end of the stage.
 
 ## Commit checkpoint
 
+Landed:
+
 ```
-refactor(monster-ai): add monster intent model (stage 3)
+882eb9073 refactor(monster-ai): add order intents and presenter (stage 3)
+0953e29e5 test(monster-ai): add order intent mapping test (stage 3)
+```
+
+Planned for the rest of the stage:
+
+```
 refactor(monster-ai): extract planner perception and target phases (stage 3)
 refactor(monster-ai): extract planner movement and ability phases (stage 3)
-refactor(monster-ai): move netcode to intent presenter (stage 3)
-test(monster-ai): add planner intent and packet parity tests (stage 3)
+refactor(monster-ai): move swings and actions into intents (stage 3)
+test(monster-ai): add planner and packet parity tests (stage 3)
 ```
 
 ## Result
 
-_To be filled when the stage is complete._
+In progress. The order seam is in place: `MonsterAiOrders` is an adapter over
+`MonsterIntents` and `MonsterOrderPresenter`, and both flag modes are green. The
+planner is still the old 553-line method; phase extraction is next.
