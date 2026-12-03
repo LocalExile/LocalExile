@@ -190,15 +190,23 @@ Landed:
   - owns lockstep placement, sequence selection, packet flags, and order logs;
   - `MonsterAiOrders` is now a one-line adapter over it.
 - `MonsterIntentsTests` — plan lists map to intents in the same order.
+- `Modules/Core/Game/Monster/MonsterPlanPhases.cs`
+  - `MonsterPlanStep` context;
+  - `PlanMonsterStateOnly`: frozen/pinned, Bear Trap, and fleeing, extracted
+    verbatim from `PlanMonsterAi` (about 60 lines).
+- `PlanMonsterAi` calls the phase and keeps the same `action` factor for the
+  later branches.
 
 Verified:
 
-- AI-focused suite — 33/33.
-- Full Gateway suite, known Scarab flake excluded — 1 371 passed, 1 skipped,
-  with `Game_AI_NEXT=0` and with `Game_AI_NEXT=1`.
+- AI-focused suite — 34/34 with the flag off and on.
+- Full Gateway suite, known Scarab flake excluded, flag off — 1 371 passed,
+  1 skipped. The flag-on full run was green before this pure extraction; the
+  AI-focused set is green after it.
 
-This slice deliberately does not change `PlanMonsterAi` yet. The next slices
-extract planner phases and move swings/boss bars/minion actions into intents.
+This slice deliberately does not change the planner's decisions. The next slices
+extract perception/target/ability/movement phases and move swings/boss bars/
+minion actions into intents.
 
 ## Risks and rollback
 
@@ -233,6 +241,7 @@ Landed:
 ```
 882eb9073 refactor(monster-ai): add order intents and presenter (stage 3)
 0953e29e5 test(monster-ai): add order intent mapping test (stage 3)
+589d04078 refactor(monster-ai): extract monster state-only plan phase (stage 3)
 ```
 
 Planned for the rest of the stage:
@@ -246,6 +255,6 @@ test(monster-ai): add planner and packet parity tests (stage 3)
 
 ## Result
 
-In progress. The order seam is in place: `MonsterAiOrders` is an adapter over
-`MonsterIntents` and `MonsterOrderPresenter`, and both flag modes are green. The
-planner is still the old 553-line method; phase extraction is next.
+In progress. The order seam is in place and the first planner phase
+(`PlanMonsterStateOnly`) is extracted. `PlanMonsterAi` is still the large method;
+perception/target/ability/movement extraction and action intents are next.
