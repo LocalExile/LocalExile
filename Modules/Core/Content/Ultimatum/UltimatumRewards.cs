@@ -20,7 +20,8 @@ public sealed partial class UltimatumModule
             _ => items.All.Where(t => category switch
             {
                 "divination_cards" => t.Class == "DivinationCard",
-                "gem" => items.Gem(t) is { Variants: [{ Creatable: true }, ..] }
+                "gem" => t.Id != "Metadata/Items/Gems/SkillGemVaalPortal"
+                    && items.Gem(t) is { Variants: [{ Creatable: true }, ..] }
                     && (gemRows!.Contains(t.Row) || t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)),
                 "jewellery" => t.Class is "Ring" or "Amulet" or "Belt" && ItemDrops.Droppable(t),
                 "maps" => t.Class == "Map" && ItemDrops.Droppable(t),

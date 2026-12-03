@@ -20,6 +20,7 @@ public sealed class UltimatumCompletionTests
         ItemCatalog.BaseType[] Pool(string category) => (ItemCatalog.BaseType[])rewardPool.Invoke(null, [p, (byte)83, category])!;
         var gems = Pool("gem");
         Assert.NotEmpty(gems);
+        Assert.DoesNotContain(gems, gem => gem.Id == "Metadata/Items/Gems/SkillGemVaalPortal");
         var nativeGemRows = GemSources.DropPool(Program.Items);
         Assert.All(gems, gem =>
         {
