@@ -654,11 +654,10 @@ public static partial class Game
         if (forbiddenStats is not null) CheckNgamahu(forbiddenStats);
         if (ngamahuFire || ngamahuStrength != 0)
         {
-            // A non-unique cluster jewel in an ordinary tree socket counts too: its socket's radius covers main-tree passives.
-            foreach (var jewel in treeClusterJewels is null ? treeJewels : treeJewels.Concat(treeClusterJewels))
+            void ApplyNgamahu(InventoryItem jewel)
             {
-                if (Passives.ClusterNodeForSlot(jewel.X) is not null || jewel.Item.Rarity == ItemRarity.Unique) continue;
-                if (tree.JewelNodeForSlot(jewel.X) is not ushort socket || !allocated.Contains(socket)) continue;
+                if (Passives.ClusterNodeForSlot(jewel.X) is not null || jewel.Item.Rarity == ItemRarity.Unique) return;
+                if (tree.JewelNodeForSlot(jewel.X) is not ushort socket || !allocated.Contains(socket)) return;
                 foreach (ushort node in tree.NodesInRadius(socket, RadiusJewelCatalogue.LargeRadius))
                 {
                     if (!allocated.Contains(node) || conquered.Contains(node) || !nodeStats.TryGetValue(node, out var stats)) continue;
@@ -667,6 +666,10 @@ public static partial class Game
                     nodeStats[node] = NgamahuTransformed(stats, ngamahuStrength, ngamahuFire);
                 }
             }
+            foreach (var jewel in treeJewels) ApplyNgamahu(jewel);
+            // A non-unique cluster jewel in an ordinary tree socket counts too: its socket's radius covers main-tree passives.
+            if (treeClusterJewels is not null)
+                foreach (var jewel in treeClusterJewels) ApplyNgamahu(jewel);
         }
         // Radius jewels run in Path of Building's order: the first pass applies conversions, notable replacements,
         // passive additions and resistance additions; Might of the Meek's effect/suppression are collected here and

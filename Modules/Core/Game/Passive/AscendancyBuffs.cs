@@ -308,7 +308,7 @@ public static partial class Game
     /// Ranger ailment multiplier). Idempotent and safe to call from both <c>GameModule.Load</c> and unit tests.</summary>
     public static IDisposable InstallAscendancyEventRules()
     {
-        if (Interlocked.Exchange(ref _ascendancyEventRulesInstalled, 1) != 0) return NoopAscendancyEventRules.Instance;
+        if (Interlocked.Exchange(ref _ascendancyEventRulesInstalled, 1) != 0) return NoopDisposable.Instance;
         const string owner = "Game";
         var spellHit = GameEvents.SpellHit.Add(owner, SpiritInfusionSpellHit);
         var derived = GameEvents.DerivedStats.Add(owner, NonDamagingAilmentDerivedStats);
@@ -326,12 +326,6 @@ public static partial class Game
             derived.Dispose();
             Interlocked.Exchange(ref _ascendancyEventRulesInstalled, 0);
         }
-    }
-
-    sealed class NoopAscendancyEventRules : IDisposable
-    {
-        public static readonly NoopAscendancyEventRules Instance = new();
-        public void Dispose() { }
     }
 
     /// <summary>Occultist Unhallowed Rite: Spirit Infusion's more damage for a channelling spell's hit (GameEvents.SpellHit).</summary>
