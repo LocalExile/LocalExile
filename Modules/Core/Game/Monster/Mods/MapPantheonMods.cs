@@ -27,7 +27,7 @@ public static partial class Game
         if (count <= 0) return null;
         var touches = PantheonTouchPool();
         if (touches.Length == 0) return null;
-        var rares = population.Where(spawn => spawn.Rarity == MonsterRarity.Rare
+        var rares = population.Where(spawn => spawn.Rarity == MonsterRarity.Rare && spawn.AdditionalSource is null
             && !MapScarabPacks.Packs.Any(pack => pack.Id == spawn.Pack)).ToArray();
         var random = new Random(unchecked((int)(player.Seed ^ 0x50414E54)));
         random.Shuffle(rares);
