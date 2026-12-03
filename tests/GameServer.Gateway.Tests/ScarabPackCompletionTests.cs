@@ -51,7 +51,7 @@ public sealed class ScarabPackCompletionTests
         var groups = population.Where(s => s.AdditionalSource is not null).GroupBy(s => s.PackId).ToArray();
         Assert.Equal(8, groups.Length);
         var inhabitants = request.Opening.Mods.WithFragmentStat(Stat.Of("map_packs_are_skeletons"), 1);
-        var ordinary = population[0] with { PackId = 999, AdditionalSource = null, MirroredRare = false };
+        var ordinary = groups[0].First(s => s.MirroredRare) with { PackId = 999, AdditionalSource = null, MirroredRare = false };
         var populated = MapStatMonsters.Apply([.. population, ordinary], inhabitants, 505, (50, 50), Floor);
         Assert.Equal(16, populated.Count(s => s.MirroredRare));
         Assert.Contains(populated, s => s.PackId == 999 && s.Pack != ordinary.Pack);
