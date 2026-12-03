@@ -1,6 +1,6 @@
 # Stage 7 — Scheduler and ownership
 
-Status: Planned
+Status: In progress
 Depends on: Stages 3, 4, 6
 Unblocks: Stages 8, 9
 Feature flag: `Game_AI_NEXT`
@@ -193,4 +193,49 @@ test(monster-ai): add scheduler ownership and soak tests (stage 7)
 
 ## Result
 
-_To be filled when the stage is complete._
+### First slices — scheduler, executor, queue (2026-12-03)
+
+Landed:
+
+- `Modules/Core/Game/Monster/AreaAiScheduler.cs`
+  - per-brain priority queue, version-guarded against stale entries;
+  - `Register`/`Unregister`/`Tick`;
+  - dead brains unregister without another plan;
+  - a plan that leaves `NextThinkAt` in the past is clamped to one step, so
+    the scheduler cannot spin.
+- `Modules/Core/Game/Monster/IntentExecutor.cs`
+  - one active action per monster;
+  - contact once, complete once, cancel once;
+  - a cancelled action cannot contact because contact names the brain's action
+    id.
+- `Modules/Core/Game/Monster/MonsterIntentQueue.cs`
+  - per-monster intent queue, order preserved;
+  - `Take`/`Clear` remove only the named monster.
+- Tests: `AreaAiSchedulerTests`, `IntentExecutorTests`,
+  `MonsterIntentQueueTests`.
+
+This is model-only: the existing per-player `AreaMonsterAi` path and the
+`_ =` sends are unchanged. The next slice is the first wiring behind
+`Game_AI_NEXT`, one action type at a time.
+
+Verified: build 0 errors, 0 warnings; fast set 106/106 with `Game_AI_NEXT=0`
+and `1`.
+
+Commits:
+
+```
+21ff9d40c refactor(monster-ai): add area AI scheduler (stage 7)
+c552dfabd test(monster-ai): cover scheduler cadence and unregister (stage 7)
+43ca8961f refactor(monster-ai): add intent executor ownership (stage 7)
+f05cf222a test(monster-ai): cover executor ownership and cancel (stage 7)
+aceafebf9 refactor(monster-ai): add per-monster intent queue (stage 7)
+b23d81edd test(monster-ai): cover per-monster intent queue (stage 7)
+```
+
+Next:
+
+1. Register/unregister ordinary monsters on spawn/death/area leave.
+2. Move the first `MonsterAiActions` dispatch through `IntentExecutor` behind
+   `Game_AI_NEXT`; keep the old path at `0`.
+3. Add lockstep/predictive parity and cancellation tests.
+4. Run a live fight and compare traces before removing per-player `AreaAis`.

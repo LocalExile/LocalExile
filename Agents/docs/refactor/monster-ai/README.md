@@ -22,7 +22,9 @@ and the old hard-coded list and `??` chain are gone. Per-player cleanup is
 handed to the area-owned Stage 7. Stage 6 (phases and timeline) is done: the
 shared trigger/phase/timeline model is in place and Gruthkul's enrage is the
 first proof migration. Atlas/Sirus/King stay in Stage 7, where the area owns
-lifecycle. Stage 7 is next.
+lifecycle. Stage 7 (scheduler and ownership) is in progress: the scheduler,
+executor ownership, and per-monster intent queue are landed; wiring the
+existing AI path behind `Game_AI_NEXT` is next.
 
 ## Read in this order
 
@@ -48,7 +50,7 @@ lifecycle. Stage 7 is next.
 | 4. Ability selector | [`05-ability-selector.md`](05-ability-selector.md) | Done |
 | 5. Controller registry | [`06-controller-registry.md`](06-controller-registry.md) | Done |
 | 6. Phases and timeline | [`07-phases-timeline.md`](07-phases-timeline.md) | Done |
-| 7. Scheduler and ownership | [`08-scheduler-ownership.md`](08-scheduler-ownership.md) | Planned |
+| 7. Scheduler and ownership | [`08-scheduler-ownership.md`](08-scheduler-ownership.md) | In progress |
 | 8. AI LOD and performance | [`09-ai-lod-performance.md`](09-ai-lod-performance.md) | Planned |
 | 9. Debug and tests | [`10-debug-tests.md`](10-debug-tests.md) | Planned |
 | 10. Cleanup and validation | [`11-cleanup-validation.md`](11-cleanup-validation.md) | Planned |
