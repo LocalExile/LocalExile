@@ -30,8 +30,8 @@ public sealed class MonsterPoisons
         public static readonly Settings None = new(0, 0, 0, 0, 0, 0);
 
         public bool AllDamageWithWeapon { get; init; }
-        internal bool FreshTargetIncreaseApplied { get; init; }
-        internal bool BleedingTargetMultiplierApplied { get; init; }
+        public bool FreshTargetIncreaseApplied { get; init; }
+        public bool BleedingTargetMultiplierApplied { get; init; }
         public int WeaponCriticalChance { get; init; }
         public bool AllDamageWithTriggeredSpell { get; init; }
         public bool TriggeredSpellPoisonsOnHit { get; init; }

@@ -887,7 +887,7 @@ public static partial class Game
             {
                 m.PlayerAuras[(player.Id, aura.Definition)] = 1;
                 player.Area.Buffs.Set(id, new(aura.Definition, player.Id,
-                    Values: aura.Template == GarbCriticalTemplate ? [1u] : null));
+                    Values: aura.Row == GarbCriticalTemplate ? [1u] : null));
                 counts[0]++;
             }
             if (scope.Impurities?.TryGetValue(aura.Definition, out double until) == true)
