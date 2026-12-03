@@ -1136,6 +1136,87 @@ public static class BossKits
     static bool IsBlockedRanged(MonsterAttack atk, bool rangedBlocked) =>
         rangedBlocked && atk.Ranged && atk.Summon is null && atk.Projectile?.Lobbed != true;
 
+    /// <summary>The legacy selection behind the selector seam. The selector and the existing callers both use
+    /// <see cref="ChooseCore"/>, so old and new paths cannot drift while the utility selector is in parity.</summary>
+    internal static MonsterAttack? SelectLegacy(in MonsterAbilityContext context) =>
+        ChooseCore(context.Monster, context.Now, context.Distance, context.Player, context.MonsterId,
+            context.Usable, context.CachedAreaLists, context.RangedBlocked);
+
+    internal static bool IsArakaaliPhase(SpawnedMonster monster) =>
+        Arakaali.IsBoss(monster.Variety) && monster.LifePhases is not null;
+
+    internal static bool SkillUsable(in MonsterAbilityContext context, MonsterAttack attack) =>
+        IsSkillUsable(context.Player, context.MonsterId, context.Monster, attack, context.Now,
+            context.Usable, context.CachedAreaLists);
+
+    internal static bool BlocksRanged(MonsterAttack attack, bool rangedBlocked) =>
+        IsBlockedRanged(attack, rangedBlocked);
+
+    /// <summary>The teleport opener of a form that has just taken shape, or null when there is none or it is not in
+    /// reach. Shared by the legacy selector and the utility selector so its kit state is spent exactly once.</summary>
+    internal static MonsterAttack? Opener(in MonsterAbilityContext context)
+    {
+        var monster = context.Monster;
+        var kit = monster.Kit;
+        int count = kit.Count;
+        if (count == 0) return null;
+        KitState? state = monster.HasKitState && States.TryGetValue(monster, out var existingState) ? existingState : null;
+        if (state is not { OpenWithTeleport: true }) return null;
+        bool isArakaali = IsArakaaliPhase(monster);
+
+        // A form that has just taken shape teleports first (OpenWithTeleport), when it has a teleport and the player is
+        // in its reach (respecting MinRange so it is not consumed while out of range or point-blank).
+        MonsterKitSkill? opener = null;
+        for (int i = 0; i < count; i++)
+            if (kit[i].IsTeleport) { opener = kit[i]; break; }
+        if (opener is null)
+        {
+            state.OpenWithTeleport = false;
+            return null;
+        }
+        if (opener.Attack.Range >= context.Distance
+            && context.Distance >= Math.Max(opener.MinRange, opener.Attack.Use?.MinRange ?? 0)
+            && (!isArakaali || Arakaali.Allowed(monster, opener.Effect))
+            && IsSkillUsable(context.Player, context.MonsterId, monster, opener.Attack, context.Now,
+                context.Usable, context.CachedAreaLists))
+        {
+            state.OpenWithTeleport = false;
+            return opener.Attack;
+        }
+        return null;
+    }
+
+    /// <summary>The next shot of a ranged default burst, or null when no burst is in progress or it cannot continue.</summary>
+    internal static MonsterAttack? Burst(in MonsterAbilityContext context)
+    {
+        var monster = context.Monster;
+        var kit = monster.Kit;
+        int count = kit.Count;
+        if (count == 0) return null;
+        KitState? state = monster.HasKitState && States.TryGetValue(monster, out var existingState) ? existingState : null;
+        if (state is not { StreakCount: > 0 } || state.StreakCount >= DefaultBurst) return null;
+        bool isArakaali = IsArakaaliPhase(monster);
+
+        // A ranged default attack comes in a burst (Merveil, the Siren's Ice Spears follow one another): once begun it
+        // is used again until the burst is full, then the list takes its turns.
+        if (kit[0] is { CooldownSeconds: 0, IsBarrage: false, Attack: { Ranged: true, Use: null, Summon: null } first }
+            && !IsBlockedRanged(first, context.RangedBlocked)
+            && first.Range >= context.Distance
+            && context.Distance >= kit[0].MinRange
+            && (!isArakaali || Arakaali.Allowed(monster, kit[0].Effect))
+            && IsSkillUsable(context.Player, context.MonsterId, monster, first, context.Now,
+                context.Usable, context.CachedAreaLists))
+            return first;
+        return null;
+    }
+
+    internal static MonsterAttack? WalkUp(SpawnedMonster monster, double now, double distance) =>
+        WalkUpFor(monster, now, distance);
+
+    internal static MonsterAttack? SelectFallback(in MonsterAbilityContext context) =>
+        FallbackCore(context.Monster, context.Now, context.Distance, context.Player, context.MonsterId,
+            context.Usable, context.CachedAreaLists, IsArakaaliPhase(context.Monster), context.RangedBlocked);
+
     static MonsterAttack? ChooseCore(SpawnedMonster monster, double now, double distance,
         Player? player, uint monsterId, Func<MonsterAttack, bool>? usable, bool cachedAreaLists, bool rangedBlocked = false)
     {
@@ -1143,36 +1224,11 @@ public static class BossKits
         int count = kit.Count;
         if (count == 0) return monster.Attack;
 
-        bool isArakaali = Arakaali.IsBoss(monster.Variety) && monster.LifePhases is not null;
-        KitState? state = monster.HasKitState && States.TryGetValue(monster, out var existingState) ? existingState : null;
-
-        // A form that has just taken shape teleports first (OpenWithTeleport), when it has a teleport and the player is
-        // in its reach (respecting MinRange so it is not consumed while out of range or point-blank).
-        if (state is { OpenWithTeleport: true })
-        {
-            MonsterKitSkill? opener = null;
-            for (int i = 0; i < count; i++)
-                if (kit[i].IsTeleport) { opener = kit[i]; break; }
-            if (opener is null) state.OpenWithTeleport = false;
-            else if (opener.Attack.Range >= distance
-                && distance >= Math.Max(opener.MinRange, opener.Attack.Use?.MinRange ?? 0)
-                && (!isArakaali || Arakaali.Allowed(monster, opener.Effect))
-                && IsSkillUsable(player, monsterId, monster, opener.Attack, now, usable, cachedAreaLists))
-            {
-                state.OpenWithTeleport = false;
-                return opener.Attack;
-            }
-        }
-        // A ranged default attack comes in a burst (Merveil, the Siren's Ice Spears follow one another): once begun it
-        // is used again until the burst is full, then the list takes its turns.
-        if (state is { StreakCount: > 0 } && state.StreakCount < DefaultBurst
-            && kit[0] is { CooldownSeconds: 0, IsBarrage: false, Attack: { Ranged: true, Use: null, Summon: null } first }
-            && !IsBlockedRanged(first, rangedBlocked)
-            && first.Range >= distance
-            && distance >= kit[0].MinRange
-            && (!isArakaali || Arakaali.Allowed(monster, kit[0].Effect))
-            && IsSkillUsable(player, monsterId, monster, first, now, usable, cachedAreaLists))
-            return first;
+        bool isArakaali = IsArakaaliPhase(monster);
+        var context = new MonsterAbilityContext(player, monsterId, monster, now, distance, usable, cachedAreaLists,
+            rangedBlocked);
+        if (Opener(context) is { } opener) return opener;
+        if (Burst(context) is { } burst) return burst;
         // A boss whose other skills all reach across the room (Merveil's Ice Spear: her whole aggro range) would never
         // walk again: its melee swing is only a candidate in reach, and the spell always is. When the swing has waited
         // its turn, the boss walks up for it (the ordinary chase does, with the swing as its attack).
