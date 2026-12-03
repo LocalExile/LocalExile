@@ -136,6 +136,8 @@ public static partial class Game
             ushort lightningRow = GroundTypes.GetValueOrDefault("Lightning").Buff;
             ushort iceBuff = unaffected.Chilled ? iceRow : (ushort)0;
             ushort lightningBuff = unaffected.Shocked ? lightningRow : (ushort)0;
+            ushort desecrationRow = GroundTypes.GetValueOrDefault("Desecration").Buff;
+            ushort desecrationBuff = exposed && DynamicScalingStats.UnaffectedByDesecratedGround(player) ? desecrationRow : (ushort)0;
             var contact = GroundContact.None;
             bool inCaustic = false;
             foreach (ushort row in holders.Keys) standing[row] = null;
@@ -149,7 +151,8 @@ public static partial class Game
                 if (causticRow != 0 && ground.BuffRow == causticRow) inCaustic = true;
                 if (fireBuff != 0 && ground.BuffRow == fireBuff
                     || iceBuff != 0 && ground.BuffRow == iceBuff
-                    || lightningBuff != 0 && ground.BuffRow == lightningBuff) continue;
+                    || lightningBuff != 0 && ground.BuffRow == lightningBuff
+                    || desecrationBuff != 0 && ground.BuffRow == desecrationBuff) continue;
                 if (standing.GetValueOrDefault(ground.BuffRow) is { } best)
                 {
                     long strength = Strength(ground), strongest = Strength(best);
@@ -162,9 +165,6 @@ public static partial class Game
             player.OnBurningGround = onBurning;
             SetGroundContact(player, GroundContactSource.MonsterSkill, contact);
             player.InCausticCloud = inCaustic;
-            player.ElementalAilments.GroundShockPct = standing.GetValueOrDefault(lightningRow) is { } shock
-                ? (int)Math.Truncate(shock.Stats.GetValueOrDefault(Stat.BaseDamageTakenPlusPctFromShock)
-                    * DamageFactor(PlayerStat(player, Stat.ShockedGroundEffectOnSelfPlusPct))) : 0;
             if (burningChanged && PlayerStat(player, Stat.MovementSpeedPlusPctWhileOnBurningGround) != 0)
             {
                 MarkPlayerStats(player, PlayerStatStep.Sources);
@@ -178,6 +178,10 @@ public static partial class Game
             var holder = holders.TryGetValue(row, out var h) ? h : holders[row] = new object();
             if (ground is null) { await ReleasePlayerDebuff(player, holder); holders.Remove(row); }
             else await HoldPlayerDebuff(player, holder, row, ground.Owner, ground.Stats);
+            if (row == ShockedGroundBuff)
+                player.ElementalAilments.GroundShockPct = ground is not null && HasPlayerDebuff(player, row)
+                    ? (int)Math.Truncate(ground.Stats.GetValueOrDefault(Stat.BaseDamageTakenPlusPctFromShock)
+                        * DamageFactor(PlayerStat(player, Stat.ShockedGroundEffectOnSelfPlusPct))) : 0;
         }
     }
 

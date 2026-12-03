@@ -1101,7 +1101,7 @@ public static partial class Game
                 && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect))
                 ? shot.ActualCaster ?? StatSourceValues(Player) : null;
             if (MonsterBlocks(target, random, shot.Spell, at, shot.SkillStats, attacker ?? shot.ActualCaster ?? StatSourceValues(Player),
-                    projectile: projectileContact, playerId: Player.Id))
+                    projectile: projectileContact, playerId: Player.Id, weaponClass: shot.WeaponClass, weaponLocal: shot.WeaponLocal))
                 return ProjectileHitResult.Blocked;
             // Select the profile only for an accepted contact, before this hit can apply Blind or other ailments.
             TargetContact conditional = default;
@@ -1284,7 +1284,9 @@ public static partial class Game
                 : CriticalChanceOn(Player, contact.Target.Id, shot.CriticalChance, shot.VsBlindedCriticalChance,
                     shot.VsGroundCriticalChance, applyTargetStateFactors: false);
             chance = TargetStateCriticalChance(Player, target, chance, player, shot.SkillStats, shot.Spell, includeFullLifeIncrease: true,
-                at: at, targetId: contact.Target.Id, melee: false);
+                at: at, targetId: contact.Target.Id, melee: false,
+                extraIncreased: MasteryMechanics.ArrowDistanceCriticalIncrease(
+                    contact.Projectile.Distance, player, shot.SkillStats, shot.Spell, !shot.Spell && shot.WeaponClass == "Bow"));
             // Base chance/multiplier belong to release; conditional owner state is read at this contact.
             var weaponLocal = shot.WeaponAttack ? shot.WeaponLocal : null;
             bool critical = RollCriticalStrike(Player, WeaponCriticalChanceOverride(chance, weaponLocal), shot.SkillStats,
@@ -1331,7 +1333,9 @@ public static partial class Game
             else if (!shot.FromTrapOrMine)
             {
                 taken = MonsterTakenComponents(target, mitigated, shot.Spell, at, takenRules);
-                LeechOnHitTargetLocked(Player, target, taken, damage, shot.Leech, contact.Target.Id, critical);
+                LeechOnHitTargetLocked(Player, target, taken, damage,
+                    MasteryMechanics.WithClawHandGain(shot.Leech, player, shot.WeaponClass, shot.WeaponLocal, shot.OffHandWeapon),
+                    contact.Target.Id, critical);
             }
             if (!immune)
             {
@@ -1430,9 +1434,11 @@ public static partial class Game
                     ? Player.Totems.All.FirstOrDefault(t => t.Id == contact.Projectile.Use.Emitter.Id)
                     : null;
                 froze = AilmentsOnHitLocked(Player, contact.Target.Id, target, mitigated, shot.Spell, critical, multiplier, player,
-                    WithWeaponAilmentStats(shot.SkillStats, weaponLocal, offHand: shot.OffHandWeapon),
+                    WithWeaponHandDebuffStats(shot.SkillStats, player, weaponLocal, offHand: shot.OffHandWeapon),
                     at, contact.Projectile.ReactionRandomSource, poison: shot.Poison,
-                    sourceSkill: shot.SourceSkill, poisonSkill: shot.PoisonSkill, blind: shot.Blind, playerHit: !shot.FromTotem,
+                    sourceSkill: shot.SourceSkill, poisonSkill: shot.PoisonSkill,
+                    blind: WithWeaponHandBlind(shot.Blind, player, shot.SkillStats, shot.OffHandWeapon),
+                    playerHit: !shot.FromTotem,
                     attackGains: AttackAilmentGains.Capture(player, shot.ActualCaster is null && !shot.Spell),
                     hitOrigin: emitterTotem?.At,
                     attackerSize: emitterTotem?.BodySize ?? LivingCollision.PlayerSize,
@@ -1445,7 +1451,11 @@ public static partial class Game
                         && (player.GetValueOrDefault(Stat.UniqueChinSolCloseRangeKnockback) != 0
                             || weaponLocal?.GetValueOrDefault(Stat.UniqueChinSolCloseRangeKnockback) > 0)
                         && InCloseRange(Player, target, at),
-                    maceOrSceptreContact: shot.WeaponAttack && MaceOrSceptreContact(shot.WeaponClass, weaponLocal));
+                    maceOrSceptreContact: shot.WeaponAttack && MaceOrSceptreContact(shot.WeaponClass, weaponLocal),
+                    weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(player, shot.SkillStats, shot.Spell, shot.WeaponClass, weaponLocal));
+                if (!shot.FromTotem)
+                    MasteryMechanics.OnHitChargeBuffsLocked(Player, player, shot.SkillStats, target, shot.Spell, !shot.Spell, at,
+                        contact.Projectile.ReactionRandomSource, personalBuffs: ownHit);
                 if (ownHit && !shot.Spell && shot.CriticalRoll?.CorruptingCryExerts is not null)
                     ApplyCorruptingCryExertionLocked(Player, shot.CriticalRoll, contact.Target.Id, target, at);
                 if (critical && shot.DirectAttackContact && ownHit)

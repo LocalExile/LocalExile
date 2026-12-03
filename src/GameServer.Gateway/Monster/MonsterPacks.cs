@@ -351,9 +351,15 @@ public static class AreaPopulation
         /// <summary>Per-area pack group id (&gt; 0 for grouped pack members, 0 for ungrouped/single spawns), for pack-wide aggro and emerge.</summary>
         public int PackId { get; init; }
         public bool DropsAreaCard { get; init; }
+        public string? AdditionalSource { get; init; }
+        public bool MirroredRare { get; init; }
     }
 
-    public sealed record AdditionalPacks(string Source, IReadOnlyList<PackCatalog.Pack> Packs, int Count, double Size = 1);
+    public sealed record AdditionalPacks(string Source, IReadOnlyList<PackCatalog.Pack> Packs, int Count, double Size = 1)
+    {
+        public bool MirrorRare { get; init; }
+        public IReadOnlyDictionary<int, int>? Weights { get; init; }
+    }
 
     /// <summary>Pack members around explicit encounter centres, using the ordinary member placement and count rules.</summary>
     public static List<Spawn> AtPacks(IReadOnlyList<(PackCatalog.Pack Pack, int X, int Y, MonsterRarity Rarity)> packs,
@@ -871,10 +877,28 @@ public static class AreaPopulation
                     if (placed >= request.Count) break;
                     if (InSafeZone(c, spawnClearance, transitionClearance)
                         || centres.AnyNear(c) || scatterable is not null && !scatterable(c.X, c.Y)) continue;
-                    var pack = choices[rng.Next(choices.Count)];
+                    var pack = request.Weights is null ? choices[rng.Next(choices.Count)]
+                        : PickPack(choices.Select(p => (p, request.Weights.GetValueOrDefault(p.Row))).Where(p => p.Item2 > 0).ToList(), rng);
                     int before = spawns.Count;
-                    AddPack(spawns, taken, ReachableMember, c, pack, RollRarity(rng.Next(100), mapArea), true, rng, spawnable, packSize: request.Size, packId: nextPackId++);
+                    int packId = nextPackId++;
+                    AddPack(spawns, taken, ReachableMember, c, pack,
+                        request.MirrorRare ? MonsterRarity.Rare : RollRarity(rng.Next(100), mapArea), true, rng, spawnable,
+                        packSize: request.Size, packId: packId);
                     if (spawns.Count == before) continue;
+                    if (request.MirrorRare)
+                    {
+                        var rare = spawns[before];
+                        if (rare.Rarity != MonsterRarity.Rare || !AddMember(spawns, taken, ReachableMember,
+                            (rare.X, rare.Y), rare.Variety, rare.Rarity, pack.Id, rng, 2, 0, 36, null, packId))
+                        {
+                            foreach (var rejected in spawns.Skip(before)) taken.Remove((rejected.X, rejected.Y));
+                            spawns.RemoveRange(before, spawns.Count - before);
+                            continue;
+                        }
+                    }
+                    for (int i = before; i < spawns.Count; i++)
+                        spawns[i] = spawns[i] with { AdditionalSource = request.Source,
+                            MirroredRare = request.MirrorRare && spawns[i].Rarity == MonsterRarity.Rare };
                     centres.Add(c);
                     placed++;
                 }

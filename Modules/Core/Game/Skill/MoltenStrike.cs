@@ -352,7 +352,10 @@ public static partial class Game
             var weaponTriggers = CaptureWeaponHitTriggers(player, skillId, hand, attackSource,
                 hand == AttackHand.Both ? OffhandWeaponFor(player) : null);
             var local = attackSource.LocalSources;
-            var ailmentStats = WithWeaponAilmentStats(skillStats, local, offHand: hand == AttackHand.Off);
+            bool offHand = hand == AttackHand.Off;
+            var ailmentStats = WithWeaponHandDebuffStats(skillStats, playerStats, local, offHand);
+            var blind = WithWeaponHandBlind(BlindHitInput.Capture(playerStats, skillStats, local), playerStats, skillStats, offHand);
+            bool allDamageChills = MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, spell: false, attackSource);
             var swingWeapon = OffHandSwing(player, hand);
             var pen = Penetration.Of(playerStats, Stats, attack: true, skillStats, local);
             var mods = HitResistMods(playerStats, skillStats, local);
@@ -381,7 +384,8 @@ public static partial class Game
             var meleeHit = hasRandomElement ? DamagePacket.Empty : MeleeHit(default);
             int criticalMultiplierBase = SupportedCriticalMultiplier(player, skillId, swingWeapon);
             var accuracy = SupportedAccuracy(player, skillId, hand, ExertedAttackAccuracyIncrease(totalExertWarcries, playerStats, skillStats));
-            var leech = HitLeechSources(playerStats, true, skillStats, local, melee: true);
+            var leech = MasteryMechanics.WithClawHandGain(HitLeechSources(playerStats, true, skillStats, local, melee: true),
+                playerStats, attackSource, offHand);
             var impale = WeaponImpaleRules(playerStats, Stats, true, skillStats, attackSource, melee: true);
             var criticalImpale = WeaponImpaleRules(playerStats, Stats, true, skillStats, attackSource, critical: true, melee: true);
             var ignite = SupportedIgnite(player, skillId, spell: false, playerStats, swingWeapon, exertedIncreased);
@@ -409,7 +413,8 @@ public static partial class Game
                     Console.WriteLine($"[gateway] {player.Connection.Remote} {gem.Name} on 0x{id:x} ({m.Label}) evaded ({hitChance}% chance to hit)");
                     continue;
                 }
-                if (MonsterBlocks(m, AreaRng(player), spell: false, now, skillStats, attacker: playerStats))
+                if (MonsterBlocks(m, AreaRng(player), spell: false, now, skillStats, attacker: playerStats,
+                    playerId: player.Id, weapon: attackSource))
                 {
                     Console.WriteLine($"[gateway] {player.Connection.Remote} {gem.Name} on 0x{id:x} ({m.Label}) blocked");
                     continue;
@@ -518,11 +523,12 @@ public static partial class Game
                 }
                 AilmentsOnHitLocked(player, id, m, mitigated, spell: false, critical, multiplier, playerStats, ailmentStats, now,
                     AreaRng(player), sourceEffect: gem.Effect, reflected: reflected, poison: poison, sourceSkill: skillId,
-                    blind: BlindHitInput.Capture(playerStats, skillStats, local),
+                    blind: blind,
                     attackGains: AttackAilmentGains.Capture(playerStats, attack: true),
                     projectileDamage: false, projectileFreezeChance: 0, meleeStrike: true,
                     weaponWitherChance: local?.GetValueOrDefault(global::Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
-                    maceOrSceptreContact: MaceOrSceptreContact(swingWeapon.ItemClass, local));
+                    maceOrSceptreContact: MaceOrSceptreContact(swingWeapon.ItemClass, local), weaponAllDamageChills: allDamageChills);
+                MasteryMechanics.OnHitChargeBuffsLocked(player, playerStats, skillStats, m, spell: false, attack: true, now, AreaRng(player));
                 if (critical) TryDeathmarkedLocked(player, m, now, playerStats);
                 List<byte[]>? ignited = null, bled = null;
                 string igniteLog = "", bleedLog = "";
@@ -532,7 +538,11 @@ public static partial class Game
                     : ignite;
                 if (m.Life > 0 && hitIgnite.CanIgnite(rolled) && IgniteOnHitLocked(player, id, m, hitIgnite, critical, now) is { } ignitePackets)
                     (ignited, igniteLog) = (ignitePackets, IgnitedLog(id, m, critical, now));
-                if (m.Life > 0 && rolled[DamageType.Physical].Max > 0 && BleedOnHitLocked(player, id, m, bleed, critical, now) is { } cut)
+                bool physicalHit = rolled[DamageType.Physical].Max > 0;
+                if (m.Life > 0 && (physicalHit || CanAggravateBleed(bleed)
+                        || totalExertWarcries > 0 && MasteryMechanics.ExertedAggravateChance(playerStats, skillStats) > 0)
+                    && BleedOnHitLocked(player, id, m, bleed, critical, now, BleedReflected(playerStats), playerOwned: true,
+                        playerStats: playerStats, skillStats: skillStats, physicalHit: physicalHit, exerted: totalExertWarcries > 0) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(id, m, critical, now));
                 if (hit.StageStarts)
                 {
@@ -602,7 +612,8 @@ public static partial class Game
         }
         if (reflected.Count > 0 && playerStats is not null)
             using (ProjectileMutation(player)) ReflectAilmentsLocked(player, reflected, ProjectileWorldTime(player), playerStats, AreaRng(player));
-        foreach (var (deadId, dead) in deaths) await MonsterKilled(player, deadId, dead);
+        foreach (var (deadId, dead) in deaths)
+            await MonsterKilled(player, deadId, dead, byMinion: false, byHit: true, skillStats: supportedStats, meleeKill: true);
         string contactNote = contactClip is null ? "the attack1 fallback" : contactClip;
         Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: melee hit {hitTargets}/{totalTargets} monster(s), "
             + $"launched {emitted} molten projectile(s), contact {contactFraction:0.###} of the attack ({contactNote}) (t={AreaTime(player):0.000})");

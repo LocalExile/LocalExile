@@ -207,9 +207,7 @@ public static partial class Game
             int gemRow = selectedType.Row;
             return key switch
             {
-                Stat.SupportedElementalSkillGemLevelPlus => gemSkills.GemHasTag(gemRow, selectedVariant, "fire")
-                    || gemSkills.GemHasTag(gemRow, selectedVariant, "cold")
-                    || gemSkills.GemHasTag(gemRow, selectedVariant, "lightning"),
+                Stat.SupportedElementalSkillGemLevelPlus => SkillGemLevel.HasElementalTag(gemSkills, gemRow, selectedVariant),
                 _ => Stats.Name(key) is { } stat
                     && stat.StartsWith("supported_", StringComparison.Ordinal)
                     && stat.EndsWith("_skill_gem_level_+", StringComparison.Ordinal)
@@ -239,12 +237,22 @@ public static partial class Game
             own[Stat.NoManaCost] = 1;
         if (local.GetValueOrDefault(Stat.LocalDisplaySpendEnergyShieldForCostsBeforeManaForSocketedSkills) != 0)
             own[Stat.SpendEnergyShieldForCostsBeforeMana] = 1;
+        // Stats.dat marks this enchant local to the helmet. The gem level/quality lookup above has already
+        // qualified this player's equipment, including for a skill captured immediately after a gear change.
+        const uint sparkProjectiles = Stat.SparkNumOfAdditionalProjectiles;
+        if (GatewayProjectileSkillProfiles.IsSpark(gemSkills.EffectId(selected.Effect))
+            && equipment.FirstOrDefault(e => e.Row == PlayerInventories.Helmet).Item is { } helmet
+            && ItemModStats.LocalValue(helmet.Item, ItemsFor(player).Mods, sparkProjectiles) is int bonus and not 0
+            && !(requirements?.Inactive ?? player.StatSourcesCache?.Inactive
+                ?? CurrentGemRequirements(player, equipment).Inactive).Contains(helmet.Id))
+            own[sparkProjectiles] = own.GetValueOrDefault(sparkProjectiles) + bonus;
         ApplySocketedGolemEquipment(player, selected.Effect, host, local, own);
         AddIntensityBaseStats(player, selected.Effect, own);
-        if (CrueltySupportedStat is var crueltyFlag && own.GetValueOrDefault(crueltyFlag) != 0
+        if (MasteryMechanics.GrantsCruelty(own)
             && CrueltyActivePct(player, skillId) is int crueltyPct and > 0
             && CrueltyDotStat is var crueltyKey)
             own[crueltyKey] = own.GetValueOrDefault(crueltyKey) + crueltyPct;
+        MasteryMechanics.ApplyChaosSkillDuration(player, selected.Effect, own);
         ApplyBloodAndSandMeleeStats(player, selected.Effect, own);
         ApplyStanceMeleeBleed(player, selected.Effect, own);
         if (SkillsFor(player).IsAura(selected.Effect, supports.Select(s => s.Effect.Row)))
@@ -364,6 +372,11 @@ public static partial class Game
         if (grant.EffectId == IcestormEffect) own[Stat.FirestormUseServerEffects] = 1;
         if (grant.EffectId == BreachHandTrapEffect) ApplyBreachHandSocketDamage(host, own);
         AddIntensityBaseStats(player, grant.Effect, own);
+        if (MasteryMechanics.GrantsCruelty(own)
+            && CrueltyActivePct(player, 0) is int crueltyPct and > 0
+            && CrueltyDotStat is var crueltyKey)
+            own[crueltyKey] = own.GetValueOrDefault(crueltyKey) + crueltyPct;
+        MasteryMechanics.ApplyChaosSkillDuration(player, grant.Effect, own);
         if (SkillsFor(player).IsAura(grant.Effect, supports.Select(s => s.Effect.Row)))
             own[OwnAuraRestriction.BaseAura] = 1;
         own[OwnAuraRestriction.Aura] = OwnAuraRestriction.IsAura(own) ? 1 : 0;
@@ -999,8 +1012,8 @@ public static partial class Game
             * Math.Max(.01, 1 + Get(Stat.SupportPulveriseAttackSpeedPlusPctFinal) / 100.0)
             // Vicious Projectiles: "10% less Attack Speed".
             * Math.Max(.01, 1 + Get(Stat.SupportProjectileAttackSpeedPlusPctFinal) / 100.0);
-        if (unarmedMelee && Get(Stat.UniqueBodyArmourUnarmedMeleeAttackSpeedPlusPctFinal) is not 0 and var unarmedMeleeSpeed)
-            more *= UnarmedMeleeAttackSpeedMultiplier(unarmedMeleeSpeed);
+        if (unarmedMelee)
+            more *= UnarmedMeleeAttackSpeedMultiplier(Get);
         if (proxy)
             more *= Math.Max(.01, 1 + Get(Stat.SupportAttackTotemAttackSpeedPlusPctFinal) / 100d)
                 * Math.Max(.01, 1 + Get(Stat.SupportFocusedBallistaTotemAttackSpeedPlusPctFinal) / 100d);

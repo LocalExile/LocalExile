@@ -44,7 +44,7 @@ static partial class Game
                 || ArenaHazards.Untargetable(player, monster)
                 || Dist(centre, monster.Walk.Position(now)) > radius) continue;
             ApplyWitherStacksLocked(monster, 1, witherSeconds, Get, now, player.Id);
-            ApplyVariableHinderLocked(monster, now, hinderSeconds, slow);
+            ApplyVariableHinderLocked(monster, now, hinderSeconds, slow, chaosTaken: Get(Stat.HinderEnemyChaosDamageTakenPlusPct));
         }
     }
 }

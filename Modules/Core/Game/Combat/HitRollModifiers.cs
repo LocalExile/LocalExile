@@ -15,6 +15,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     public bool IgnoreLightningResistance { get; init; }
     public int DoubleDamageVsBleedingChance { get; init; }
     int DoubleStrikeDoubleDamageVsBleedingChance { get; init; }
+    public int ElementalExtraRolls { get; init; }
 
     public static HitRollModifiers From(Func<uint, int> get) => new(
         get(Stat.BaseExtraDamageRolls), get(Stat.BaseEnemyExtraDamageRolls),
@@ -31,6 +32,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         IgnoreLightningResistance = get(Stat.LightningResistanceDoesNotApplyToLightingDamage) != 0,
         DoubleDamageVsBleedingChance = get(Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies),
         DoubleStrikeDoubleDamageVsBleedingChance = get(Stat.DoubleStrikeChanceToDealDoubleDamagePctVsBleedingEnemies),
+        ElementalExtraRolls = get(Stat.ElementalDamageAdditionalRollsLuckyShocked) != 0 && get(Stat.IsShocked) != 0 ? 1 : 0,
     };
 
     public int DebilitateDamagePct { get; init; }
@@ -123,7 +125,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     // until the hit has confirmed its critical strike.
     internal DamagePacket RollBeforeCritical(DamagePacket hit, Random random, long criticalDoubleDamage) =>
         criticalDoubleDamage == 0 ? RollOutgoingHit(hit, random)
-            : (DamageFactor == 1 ? hit : hit.Scale(DamageFactor)).Roll(random, DamageExtraRolls);
+            : RollHitPacket(DamageFactor == 1 ? hit : hit.Scale(DamageFactor), random);
 
     internal static DamagePacket RestrictCriticalDamage(DamagePacket rolled, bool critical,
         IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int>? skill)
@@ -150,7 +152,17 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     /// <summary>Apply the less damage and roll the triple-damage chance, then the double-damage one, then roll each damage
     /// type independently. Critical strike multiplication and target mitigation still belong to the caller.</summary>
     public DamagePacket RollOutgoingHit(DamagePacket hit, Random random) =>
-        hit.Scale(DamageFactor * RollDamageMultiplier(random)).Roll(random, DamageExtraRolls);
+        RollHitPacket(hit.Scale(DamageFactor * RollDamageMultiplier(random)), random);
+
+    internal DamagePacket RollHitPacket(DamagePacket packet, Random random)
+    {
+        if (ElementalExtraRolls == 0) return packet.Roll(random, DamageExtraRolls);
+        int nonElemRolls = DamageExtraRolls;
+        int elemRolls = nonElemRolls < 0
+            ? nonElemRolls + ElementalExtraRolls
+            : Math.Max(nonElemRolls, ElementalExtraRolls);
+        return packet.RollElemental(random, nonElemRolls, elemRolls);
+    }
 
     // Triple damage overrides double, so double only rolls when triple misses.
     int RollDamageMultiplier(Random random) => RandomRolls.Chance(TripleDamageChance, 100, random) ? 3
