@@ -4149,7 +4149,10 @@ public static partial class Game
             }
             else (retired ??= []).Add(mid);
             var current = a with { Seconds = seconds };
-            SetStats(player, mid, a.Spell ? current.InPlaceSkillStats() : current.Stats());
+            // Never write InPlaceSkillStats() to the monster's entity Stats component: Stat.SkillIsNonPathing (0x4f32)
+            // on the entity makes Move (0x2909) return true at 0x141e94ee4 -> 0x14193df80, routing Move into
+            // current_action (+0x1b0) instead of pathing (+0x1b8) so spell-attack monsters permanently stop walking.
+            SetStats(player, mid, a.Spell ? MonsterSpellEntityStats(seconds) : current.Stats());
         }
         if (attackerId is uint aid)
         {
@@ -4168,5 +4171,16 @@ public static partial class Game
         }
         if (retired is not null) foreach (uint mid in retired) tracked.Remove(mid);
         return Task.CompletedTask;
+    }
+
+    static IReadOnlyList<(uint, int)> MonsterSpellEntityStats(double seconds)
+    {
+        int ms = Math.Max(1, (int)Math.Round(seconds * 1000));
+        return
+        [
+            (Stat.BaseSpellCastTimeMs, ms),
+            (Stat.VirtualBaseSpellCastTimeMs, ms),
+            (Stat.HundredTimesCastsPerSecond, (int)Math.Round(100_000.0 / ms)),
+        ];
     }
 }
