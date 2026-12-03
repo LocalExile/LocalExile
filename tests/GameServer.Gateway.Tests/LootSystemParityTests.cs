@@ -83,17 +83,17 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
             RawPlayerIiqPct: 100, RawPlayerIirPct: 300, SkillKillIiqPct: 20, SkillKillIirPct: 40,
             AreaIiqPct: 0, AreaIirPct: 0, MapDroppedMapsRarityPct: 0,
             PartyQuantityFactor: 1.69, MonsterIiqFactor: 1.0, MonsterIirFactor: 1.0, OverlevelPenalty: 0.75);
-        // Player IIQ +100% + Skill +20% = +120% folded before DR -> 1 + 120 / (100 + 0.8 * 120) = 1.6122x; never affects maps or containers.
-        Assert.InRange(mfOnly.PlayerQuantityFactor, 1.60, 1.62);
-        Assert.InRange(1.0 + ItemDrops.EffectivePlayerIiq(50), 1.35, 1.37);
+        // Player IIQ +100% + Skill +20% = +120% folded before DR -> (1 + 4.5 * 1.2)^0.25 = 1.5905x; never affects maps or containers.
+        Assert.InRange(mfOnly.PlayerQuantityFactor, 1.58, 1.60);
+        Assert.InRange(1.0 + ItemDrops.EffectivePlayerIiq(50), 1.33, 1.35);
         Assert.InRange(1.0 + ItemDrops.EffectivePlayerIiq(200), 1.76, 1.78);
         Assert.Equal(1.0, mfOnly.MapDropQuantityFactor, precision: 6);
         Assert.Equal(0, mfOnly.MapDropIncreasedRarityPct);
         Assert.Equal(1.0, mfOnly.ContainerQuantityFactor(), precision: 6);
         Assert.Equal(0, mfOnly.ContainerIncreasedRarityPct());
         Assert.Equal(0.75, mfOnly.CurrencyAndCardPenalty, precision: 6);
-        // Player IIR +300% + Skill +40% = +340% folded before DR -> 340 / (1 + 0.0025 * 340) = 183.78%.
-        Assert.InRange(mfOnly.EffectivePlayerIirPct, 183.5, 184.2);
+        // Player IIR +300% + Skill +40% = +340% folded before DR -> ((1 + 3 * 3.4)^(1/3) - 1) * 100 = 123.70%.
+        Assert.InRange(mfOnly.EffectivePlayerIirPct, 123.4, 124.0);
 
         // Verify BaseItemTypes.IgnoreQuantBonus is parsed for Cartographer's Chisel & Orb of Horizons.
         Assert.True(catalog.ById("Metadata/Items/Currency/CurrencyMapQuality")!.IgnoreQuantBonus);

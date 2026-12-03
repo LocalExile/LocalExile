@@ -116,7 +116,9 @@ provenance. A change to the rows is a world update file (`sql/updates/pending_wo
   `drop_boss_items` (guaranteed-1-unique pool for `chance IS NULL` rows plus
   independent/mutually-exclusive fragment rolls) for all remaining bosses.
 - `LootModifiers` separates Player IIQ/IIR (including Item Quantity/Rarity
-  Support folded before diminishing returns, monster kills only), Area IIQ/IIR
+  Support folded before diminishing returns, monster kills only; the curves are
+  fits of a 2,500-kill study, forum thread 1210745: quantity (1 + 4.5q)^0.25,
+  rarity (1 + 3r)^(1/3)), Area IIQ/IIR
   (linear, monsters/maps/chests/strongboxes; respects `Stats.IsScalable = 0`
   and `BaseItemTypes.IgnoreQuantBonus`), Party (per extra living player in the
   same instance, within 220 cells of the kill: +23% items and cards, +53% in

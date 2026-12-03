@@ -92,14 +92,17 @@ public sealed class ItemDrops
         _ => new(0.0006, 0.02, 0.18),
     };
 
-    /// <summary>PoE-style diminishing returns for player increased item quantity (returns fractional bonus:
-    /// +50% → ~0.36, +100% → ~0.56, +200% → ~0.77, matching poewiki empirical player IIQ curve).</summary>
+    /// <summary>Diminishing returns for the player's increased item quantity, as a fractional bonus: items = base × (1 +
+    /// 4.5q)^0.25 for q = the raw bonus (+50% → 0.34, +100% → 0.53, +200% → 0.78). The fit of a measured study (2,500
+    /// Hillock kills, forum thread 1210745; poewiki Drop rate quotes +50% → 1.35x, +200% → 1.77x). Reductions are linear.</summary>
     public static double EffectivePlayerIiq(int rawIncreasedPct) =>
-        rawIncreasedPct <= 0 ? Math.Max(-100, rawIncreasedPct) / 100.0 : rawIncreasedPct / (100.0 + 0.80 * rawIncreasedPct);
+        rawIncreasedPct <= 0 ? Math.Max(-100, rawIncreasedPct) / 100.0 : Math.Pow(1.0 + 4.5 * rawIncreasedPct / 100.0, 0.25) - 1.0;
 
-    /// <summary>PoE-style diminishing returns for player increased item rarity (returns effective percentage, e.g. 80 for +100%).</summary>
+    /// <summary>Diminishing returns for the player's increased item rarity, as an effective percentage: (1 + 3r)^(1/3)
+    /// for r = the raw bonus (+100% → 59, +200% → 91, +400% → 135). The fit of the same study's rare-item share (×1.40,
+    /// 1.89, 2.12, 2.34 at +100% to +400%, forum thread 1210745). Reductions are linear.</summary>
     public static double EffectivePlayerIir(int rawIncreasedPct) =>
-        rawIncreasedPct <= 0 ? Math.Max(-100, rawIncreasedPct) : rawIncreasedPct / (1.0 + 0.0025 * rawIncreasedPct);
+        rawIncreasedPct <= 0 ? Math.Max(-100, rawIncreasedPct) : (Math.Cbrt(1.0 + 3.0 * rawIncreasedPct / 100.0) - 1.0) * 100.0;
 
     /// <summary>Retail PoE currency and divination card drop-rate penalty for over-levelled characters farming low areas.
     /// Character level is capped at <c>drop_penalty_character_level_cap</c> (68); levels up to <c>areaLevel + offset</c>
