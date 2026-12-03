@@ -3,10 +3,10 @@
 This folder is the working memory for the monster AI refactor. It exists so the
 work can survive context loss, hand-offs, and long pauses.
 
-Plan documents are complete as of 2026-12-03. Execution has started with stage 0
-(`01-safety-net.md`); the harness, five characterization tests, and the
-`Game_AI_NEXT` flag are landed. Stage 0 remains in progress until the remaining
-characterizations and the full suite/perf run are recorded.
+Plan documents are complete as of 2026-12-03. Stage 0 (`01-safety-net.md`) is
+done: deterministic harness, five characterization tests, `Game_AI_NEXT` flag,
+full Gateway suite green, and fresh `PerfBench` baselines recorded. Stage 1 is
+next.
 
 ## Read in this order
 
@@ -22,7 +22,7 @@ characterizations and the full suite/perf run are recorded.
 |---|---|---|
 | Plan | [`PLAN.md`](PLAN.md) | Active |
 | Context | [`00-context.md`](00-context.md) | Active |
-| 0. Safety net | [`01-safety-net.md`](01-safety-net.md) | In progress |
+| 0. Safety net | [`01-safety-net.md`](01-safety-net.md) | Done |
 | 1. Blackboard and state | [`02-blackboard-state.md`](02-blackboard-state.md) | Planned |
 | 2. Perception and targeting | [`03-perception-targeting.md`](03-perception-targeting.md) | Planned |
 | 3. Planner and intents | [`04-planner-intents.md`](04-planner-intents.md) | Planned |

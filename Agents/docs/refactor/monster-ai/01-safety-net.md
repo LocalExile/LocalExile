@@ -1,6 +1,6 @@
 # Stage 0 — Safety net
 
-Status: In progress
+Status: Done
 Depends on: —
 Unblocks: every later stage
 Feature flag: `Game_AI_NEXT` (new planner/scheduler path, default `0`)
@@ -176,16 +176,25 @@ Source metrics at the start of the refactor:
 | Files with their own `Tick/Run/Step` controller | ~44 |
 | `Game` partial class | 622 files, ~148 700 lines |
 
-Runtime baseline: use the 2026-10-30 Release numbers in
-[performance.md](../../dev/performance.md):
+Runtime baseline, measured on 2026-12-03 with Release `PerfBench`:
 
-- `PerfBench planner`: ~1.04 ms per step, 200 monsters, 60 chasing.
-- `PerfBench busy`: 78–160 ms CPU per game second.
-- `MonsterSurround.Assign`: ~0.48 ms.
+| Scenario | Result |
+|---|---|
+| `planner` PlanMonsterAi | 707.015 µs per step |
+| `planner` process CPU | 1 179.688 µs per step |
+| `planner` allocation | 80.078 KB per step |
+| `planner` blocker frame | 38.22 µs per step |
+| `busy` process CPU | 154.443 ms per game second |
+| `busy` allocation | 1.713 MB per game second |
+| `busy` gen0 GCs | 0.399 per game second |
+| `busy` GC pause | 0.285 ms per game second |
+| `busy` aggro monsters | 60 |
+| `busy` bytes sent | 891.689 B per game second |
 
-These were measured on the development machine, not in this test run. Re-run
-`PerfBench planner` and `busy` before the first stage that changes the hot path,
-and compare against these numbers.
+The 2026-10-30 reference in [performance.md](../../dev/performance.md) was
+~1.04 ms per planner step and 78–160 ms CPU per busy game second. The fresh run
+is inside that range. Re-run these before the first stage that changes the hot
+path, and compare against this table.
 
 ## Progress
 
@@ -208,6 +217,8 @@ Verified:
 
 - `dotnet test ... --filter "FullyQualifiedName~MonsterAiCharacterizationTests"` — 5/5 pass.
 - `dotnet test ... --filter "FullyQualifiedName~LockstepMonsterTests"` — 9/9 pass.
+- Full Gateway suite — 1 352 passed, 0 failed, 1 skipped, 5 m 40 s.
+- `PerfBench planner` and `busy` — recorded in "Baseline recorded".
 
 Coverage map (new tests plus existing suites):
 
@@ -223,12 +234,7 @@ Coverage map (new tests plus existing suites):
 | Lockstep vs predictive | `LockstepMonsterTests` |
 | Boss phase/controller | `AtlasBossDriveTests`, `AtlasBossSkillTests` |
 
-Remaining before this stage is done:
-
-- Run the full Gateway suite.
-- Re-run `PerfBench planner` and `busy` on the development machine and record
-  the numbers.
-- Mark this stage done in `README.md`.
+No remaining work. Stage 0 is done.
 
 ## Risks and rollback
 
@@ -290,14 +296,21 @@ dotnet run -c Release --project scripts/perf/PerfBench -- busy
 
 ## Result
 
-In progress.
+Done on 2026-12-03.
 
-Landed on 2026-12-03:
+Landed commits:
 
-- deterministic `MonsterAiHarness`;
+- `ad27a4be3` `test(monster-ai): add deterministic AI harness (stage 0)`
+- `89e435dcd` `test(monster-ai): add AI characterization tests (stage 0)`
+- `2fddd7e16` `chore(monster-ai): add Game_AI_NEXT flag (stage 0)`
+
+Outcome:
+
+- deterministic harness with no sockets or wall clock;
 - five characterization tests, all passing;
-- `Game_AI_NEXT` flag declaration;
-- baseline source metrics recorded.
+- existing decoy, taunt, lockstep, and boss-drive coverage mapped;
+- `Game_AI_NEXT` declared, default `0`;
+- source and runtime baselines recorded;
+- full Gateway suite green.
 
-The stage stays in progress until the remaining characterizations and the full
-suite/perf run in "Progress" are done.
+Stage 1 can start. It consumes `Game_AI_NEXT` when the new brain path exists.
