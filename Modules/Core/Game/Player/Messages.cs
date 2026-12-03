@@ -402,20 +402,9 @@ public static partial class Game
                 }
                 if (leapSkill)
                 {
-                    // Leap Slam can be cancelled once it lands (LeapSlam::CanCancel, 0x1412faf60, at hit_ground; the lockstep
-                    // hold already ends there), so the attack timer reserved for its whole attack time is released at the
-                    // landing for the next attack: it waited for the rest (live 2026-12-01: Ground Slam in reach started
-                    // 0.53 s after the landing). A held Leap Slam still repeats at its whole attack time, as the client
-                    // repeats it: one started at the landing was not played and the player snapped to it.
                     if (!TryBeginAttackUse(player, use.SkillId, gem.Effect, at,
-                        acceptedAt =>
-                        {
-                            at = acceptedAt; StartAction();
-                            if (leap is { } planned)
-                                ReleaseLeapSlamAttackAtLanding(player, acceptedAt, planned);
-                        }, out cooldownUse,
-                        acceptedAt => LeapSlamRepeatReady(player, acceptedAt)
-                            && (leap = PlanLeapSlam(player, use.SkillId, gem.Effect, (use.X, use.Y), acceptedAt)) is not null))
+                        acceptedAt => { at = acceptedAt; StartAction(); }, out cooldownUse,
+                        acceptedAt => (leap = PlanLeapSlam(player, use.SkillId, gem.Effect, (use.X, use.Y), acceptedAt)) is not null))
                         continue;
                 }
                 else if (resolvedTravel)
