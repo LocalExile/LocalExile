@@ -9,16 +9,22 @@ using GameServer.Core.Protocol.Instance;
 /// T0 3.75 … T5 2000; our unique weights scaled so a common unique weighs 2000). The unique keeps the item's level,
 /// quality, sockets and links and stays corrupted. The base's uniques are not limited by the item's level: their drop
 /// levels are not in our data.</para>
+/// <para><b>Tainted Divine Teardrop</b> (<c>upgrade_mod_tier_hellscape</c>, "Unpredictably raises or lowers the tier of
+/// each modifier on a corrupted rare item"): every explicit mod that is not crafted or fractured independently goes one
+/// tier up, one down or stays (a third each: the odds are not published), within the tiers the base rolls at its level;
+/// metamods are ignored. A tier is a mod of the same ModType and kind (prefix or suffix), ordered by level.</para>
 /// </summary>
 public static class TaintedCurrency
 {
     public const string MythicOrb = "Metadata/Items/Currency/CurrencyHellscapeUpgradeToUnique";
+    public const string DivineTeardrop = "Metadata/Items/Currency/CurrencyHellscapeUpgradeModTier";
 
     /// <summary>The result that tells the currency use to destroy its target.</summary>
     public static readonly Item Destroyed = new(0, [], 0);
 
     // poewiki: the weight a common (tier 5) unique draws with, and the least total the draw is padded to.
     const double CommonUniqueWeight = 2000;
+    const int CraftedDomain = 9;
 
     /// <summary>A Tainted Mythic Orb on <paramref name="item"/>: the unique it becomes, <see cref="Destroyed"/>, or null when
     /// it is refused (nothing is spent).</summary>
@@ -52,4 +58,31 @@ public static class TaintedCurrency
         }
         return Destroyed;
     }
+
+    /// <summary>A Tainted Divine Teardrop on <paramref name="item"/>; null when it is refused (nothing is spent).</summary>
+    public static Item? Teardrop(ItemCatalog catalog, ItemRolls rolls, Item item, Random random)
+    {
+        if (!item.Corrupted || item.Mirrored || item.Rarity != ItemRarity.Rare || catalog.ByHash(item.TypeHash) is not { } type)
+            return null;
+        var pool = rolls.Pool(type, item);
+        var fractured = item.FracturedIndexes();
+        var mods = item.Mods.ToList();
+        bool eligible = false;
+        for (int i = 0; i < mods.Count; i++)
+        {
+            if (mods[i].Section != ModSection.Explicit || fractured.Contains(i)
+                || catalog.Mods.ByHash(mods[i].Hash) is not { } mod || mod.Domain == CraftedDomain) continue;
+            eligible = true;
+            string group = TierGroup(mod);
+            var tiers = pool.Select(p => p.Mod).Append(mod)
+                .Where(m => m.GenerationType == mod.GenerationType && TierGroup(m) == group)
+                .DistinctBy(m => m.Row).OrderBy(m => m.Level).ThenBy(m => m.Row).ToList();
+            int next = Math.Clamp(tiers.FindIndex(m => m.Row == mod.Row) + random.Next(3) - 1, 0, tiers.Count - 1);
+            if (tiers[next].Row != mod.Row) mods[i] = tiers[next].Roll(ModSection.Explicit, random);
+        }
+        return eligible ? item with { Mods = mods } : null;
+    }
+
+    // The mods that are tiers of one another: one ModType, or the same families when a row has none.
+    static string TierGroup(ModCatalog.Mod mod) => mod.ModType.Length > 0 ? mod.ModType : string.Join(',', mod.Families);
 }

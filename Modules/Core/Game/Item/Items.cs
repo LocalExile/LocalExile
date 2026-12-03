@@ -2164,6 +2164,7 @@ public static partial class Game
             CurrencyEffects.OrbOfDominance => OrbOfDominance.Apply(ItemsFor(player), target, random),
             TaintedCurrency.MythicOrb => TaintedCurrency.Mythic(ItemsFor(player), UniquesFor(player), DropsFor(player).UniqueWeight,
                 target, random),
+            TaintedCurrency.DivineTeardrop => TaintedCurrency.Teardrop(ItemsFor(player), RollsFor(player), target, random),
             CurrencyEffects.OrbOfBinding => ItemsFor(player).ByHash(target.TypeHash) is { } bindingType
                 ? CurrencyEffects.Binding(target, bindingType, RollsFor(player), ItemsFor(player).Requirements(bindingType), random, ItemsFor(player).Mods)
                 : null,
@@ -2370,12 +2371,13 @@ public static partial class Game
     // does not handle keeps its "not handled" log instead of a reason. Vestigial items have no known string and stay silent.
     static bool RecognizedItemCurrency(Player player, ItemCatalog.BaseType type, bool essence) =>
         CurrencyEffects.Recognizes(ItemsFor(player), type, essence) || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id)
-        || type.Id is TaintedCurrency.MythicOrb
+        || type.Id is TaintedCurrency.MythicOrb or TaintedCurrency.DivineTeardrop
         || GameEvents.ResolveItemCurrencyEffect(player, type) is not null;
 
-    // Tainted currency works only on a corrupted item: the ordinary family (CurrencyEffects.Tainted) and the Tainted
-    // Mythic Orb (TaintedCurrency).
-    static bool IsTaintedCurrency(string id) => CurrencyEffects.TaintedIds.Contains(id) || id is TaintedCurrency.MythicOrb;
+    // Tainted currency works only on a corrupted item: the ordinary family (CurrencyEffects.Tainted) and the two that
+    // change what the item is (TaintedCurrency).
+    static bool IsTaintedCurrency(string id) =>
+        CurrencyEffects.TaintedIds.Contains(id) || id is TaintedCurrency.MythicOrb or TaintedCurrency.DivineTeardrop;
 
     public static ushort? RefusedByState(Player player, Item currency, Item target)
     {

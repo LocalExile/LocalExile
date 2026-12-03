@@ -108,6 +108,30 @@ public class CurrencyTaintedTests
         Assert.Equal(1, annulled!.Mods.Count(m => m.Section == ModSection.Implicit));
         Assert.Equal(explicits - 1, annulled.Mods.Count(m => m.Section == ModSection.Explicit));
 
+        // Tainted Divine Teardrop: each explicit independently goes a tier up, down or stays, always a tier of the same
+        // ModType and kind; only on a corrupted rare.
+        var mods = Program.Items.Mods;
+        var corruptedBody = Rare(BodyArmour, 84) with { Corrupted = true };
+        Assert.Null(TaintedCurrency.Teardrop(Program.Items, Rolls, corruptedBody with { Corrupted = false }, new Random(1)));
+        var teardrops = Enumerable.Range(0, 30)
+            .Select(seed => TaintedCurrency.Teardrop(Program.Items, Rolls, corruptedBody, new Random(seed))!).ToArray();
+        var before = corruptedBody.Mods.Where(m => m.Section == ModSection.Explicit).Select(m => mods.ByHash(m.Hash)!).ToArray();
+        Assert.All(teardrops, after =>
+        {
+            Assert.True(after.Corrupted);
+            var now = after.Mods.Where(m => m.Section == ModSection.Explicit).Select(m => mods.ByHash(m.Hash)!).ToArray();
+            Assert.Equal(before.Length, now.Length);
+            for (int i = 0; i < now.Length; i++)
+            {
+                Assert.Equal(before[i].GenerationType, now[i].GenerationType);
+                Assert.Equal(before[i].ModType, now[i].ModType);
+            }
+        });
+        Assert.Contains(teardrops, after => after.Mods.Where(m => m.Section == ModSection.Explicit)
+            .Zip(before, (m, b) => mods.ByHash(m.Hash)!.Level > b.Level).Any(up => up));
+        Assert.Contains(teardrops, after => after.Mods.Where(m => m.Section == ModSection.Explicit)
+            .Zip(before, (m, b) => mods.ByHash(m.Hash)!.Level < b.Level).Any(down => down));
+
         // Tainted Mythic Orb: a corrupted non-unique item becomes a unique of its base, or is destroyed; refused on an
         // uncorrupted item and on a unique.
         var uniques = new UniqueCatalog(Program.Items);
