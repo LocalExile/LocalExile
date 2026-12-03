@@ -59,11 +59,12 @@ public sealed class BrandPresentationTests
     [Fact]
     public async Task Storm_brand_beams_keep_their_source_alive_and_leave_primary_damage_intact()
     {
-        using var battle = new ArrowRainAndMirageTests.Battle("Storm Brand");
+        using var battle = new ArrowRainAndMirageTests.Battle("Storm Brand", "Brand Recall");
         var player = battle.Player;
         player.Clock.Start();
         using var capture = new Capture(player); capture.Start();
-        var gem = Game.GemSkillEffects(player).Single();
+        var gems = Game.GemSkillEffects(player).ToDictionary(g => g.Name);
+        var gem = gems["Storm Brand"];
         // First place a detached sigil, then allow it to acquire an enemy.
         battle.Enemy.Walk.Teleport(180, 100, 0);
         Assert.True(await Game.ResolveCastBrand(player, gem.Id, gem, (100, 100), player.ActionInterruptionGeneration, () => true));
@@ -89,6 +90,29 @@ public sealed class BrandPresentationTests
         capture.Clear();
         await Game.TickBrands(player, now + 0.26);
         AssertBeamRemovedBeforeSource(capture.Bytes, attach.Id, source);
+
+        // Only one brand can attach. Recall still activates the second brand from the ground.
+        player.Area.Monsters.Remove(202);
+        Assert.True(await Game.ResolveCastBrand(player, gem.Id, gem, (100, 100), player.ActionInterruptionGeneration, () => true));
+        capture.Clear();
+        var recall = gems["Brand Recall"];
+        Assert.True(await Game.CastBrandRecall(player, recall.Id, recall, () => true));
+        var recallBytes = capture.Bytes;
+        damage = Assert.Single(Creates(recallBytes, BeamEffectObject.TypePath), b => BeamRow(b.Blob) == 116);
+        Assert.Equal(200u, BinaryPrimitives.ReadUInt32LittleEndian(damage.Blob.AsSpan(48)));
+        uint recallSource = BinaryPrimitives.ReadUInt32LittleEndian(damage.Blob.AsSpan(32));
+        Assert.NotEqual(0u, recallSource);
+        var circle = Assert.Single(Creates(recallBytes, EffectObject.TypePath), e => e.Id == recallSource);
+        Assert.Equal(new EffectObject(100, 100, Game.PresentationOf(Game.BrandFamily.Conduit).RecallCircleAo)
+            { Flags0 = EffectObject.FixedRotation }.Blob(), circle.Blob);
+        Assert.True(recallBytes.AsSpan().IndexOf(circle.Blob) < recallBytes.AsSpan().IndexOf(damage.Blob));
+        capture.Clear();
+        now = Game.AreaTime(player);
+        await Game.TickBrands(player, now + 0.26);
+        Assert.True(capture.Bytes.AsSpan().IndexOf(InstanceProtocol.RemoveObject(damage.Id)) >= 0);
+        Assert.Equal(-1, capture.Bytes.AsSpan().IndexOf(InstanceProtocol.RemoveObject(recallSource)));
+        await Game.TickBrands(player, now + 0.61);
+        AssertBeamRemovedBeforeSource(capture.Bytes, damage.Id, recallSource);
         Game.ClearBrands(player);
 
         // Immediate attachment also needs a live source, although no detached object existed before the cast.

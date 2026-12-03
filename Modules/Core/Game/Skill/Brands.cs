@@ -626,7 +626,7 @@ public static partial class Game
 
             var bytes = new WorldRecordBuilder(player, admission);
             var session = ProjectilesFor(player);
-            var recalledFamilies = new HashSet<BrandFamily>();
+            var recallCircles = new uint[BrandPresentations.Length];
             Dictionary<ushort, int>? foulgrasp = null;
 
             foreach (var brand in state.Brands.ToArray())
@@ -650,7 +650,10 @@ public static partial class Game
                 if (extendDetached > 0)
                     brand.DetachedRemaining = Math.Min(brand.DetachedDurationTotal, brand.DetachedRemaining + extendDetached);
 
-                recalledFamilies.Add(brand.Family);
+                ref uint circle = ref recallCircles[(int)brand.Family];
+                if (circle == 0)
+                    circle = SpawnTempEffectLocked(player, state, here,
+                        PresentationOf(brand.Family).RecallCircleAo, now + 0.6, bytes);
                 recalled = true;
                 if (FoulgraspForRecallLocked(player, brand) is ushort foulgraspSkill)
                 {
@@ -673,7 +676,7 @@ public static partial class Game
                         paid |= mana > 0 || life > 0;
                         extraLifeSpent += life;
                     }
-                    ActivateBrandLocked(player, session, state, brand, playerStats, now, bytes, fromRecall: true);
+                    ActivateBrandLocked(player, session, state, brand, playerStats, now, bytes, recallCircle: circle);
                     double interval = BrandActivationSeconds(player, brand.Gem, playerStats, AttachedFraction(brand),
                         brand.Overcharged ? now - brand.OverchargedAt : 0, brand.OverchargeFasterActivationPctPerSec);
                     brand.NextActivationAt = now + interval;
@@ -689,10 +692,6 @@ public static partial class Game
                         paid |= mana > 0 || life > 0;
                         extraLifeSpent += life;
                     }
-
-            // Spawn recall circle art at player
-            foreach (var fam in recalledFamilies)
-                SpawnTempEffectLocked(player, state, here, PresentationOf(fam).RecallCircleAo, now + 0.6, bytes);
 
             ApplyWintertidePrimaryLocked(player, state, now);
             ReconcileBrandPresentationLocked(player, state, now, bytes);
@@ -957,7 +956,7 @@ public static partial class Game
                 brand.Overcharged ? at - brand.OverchargedAt : 0, brand.OverchargeFasterActivationPctPerSec, at);
             brand.NextActivationAt = at + interval;
 
-            ActivateBrandLocked(player, session, state, brand, playerStats, at, bytes, fromRecall: false);
+            ActivateBrandLocked(player, session, state, brand, playerStats, at, bytes);
             if (!state.Brands.Contains(brand)) return true;
             if (brand.RemovedAfterActivating)
             {
@@ -1129,7 +1128,7 @@ public static partial class Game
         if (triggerImmediately)
         {
             brand.NextActivationAt = now + interval;
-            ActivateBrandLocked(player, session, state, brand, playerStats, now, bytes, fromRecall: false);
+            ActivateBrandLocked(player, session, state, brand, playerStats, now, bytes);
             if (state.Brands.Contains(brand) && brand.RemovedAfterActivating)
                 ExpireBrandLocked(player, session, state, brand, now, bytes, replaced: false);
         }
@@ -1259,15 +1258,15 @@ public static partial class Game
 
     static void ActivateBrandLocked(Player player,
         ProjectileSession session, BrandState state, ActiveBrand brand, IReadOnlyDictionary<uint, int> playerStats,
-        double now, WorldRecordBuilder bytes, bool fromRecall)
+        double now, WorldRecordBuilder bytes, uint recallCircle = 0)
     {
         switch (brand.Family)
         {
             case BrandFamily.Conduit:
-                ActivateStormBrandLocked(player, state, brand, playerStats, now, bytes);
+                ActivateStormBrandLocked(player, state, brand, playerStats, now, bytes, recallCircle);
                 break;
             case BrandFamily.Cataclysm:
-                ActivateArmageddonBrandLocked(player, state, brand, playerStats, now, bytes, fromRecall);
+                ActivateArmageddonBrandLocked(player, state, brand, playerStats, now, bytes, fromRecall: recallCircle != 0);
                 break;
             case BrandFamily.Magma:
                 ActivatePenanceBrandLocked(player, state, brand, playerStats, now, bytes);
@@ -1285,7 +1284,7 @@ public static partial class Game
 
     static void ActivateStormBrandLocked(
         Player player, BrandState state, ActiveBrand brand, IReadOnlyDictionary<uint, int> playerStats,
-        double now, WorldRecordBuilder bytes)
+        double now, WorldRecordBuilder bytes, uint recallCircle)
     {
         var origin = brand.At;
         var areaStats = BrandAreaStats(player, brand, playerStats);
@@ -1318,11 +1317,13 @@ public static partial class Game
 
         // All impacts from one activation share a hit set. Later activations and other brands can hit again.
         var victims = new Dictionary<uint, SpawnedMonster>(targets.Count);
+        // Recall can activate a detached brand. Its stationary circle outlives every beam from this activation.
+        uint source = brand.Attached ? brand.AttachedMonsterId : recallCircle;
         foreach (var (id, monster, at) in targets)
         {
             victims.Add(id, monster);
             if (id != brand.AttachedMonsterId)
-                SpawnBeamLocked(player, state, origin, brand.AttachedMonsterId, at, id,
+                SpawnBeamLocked(player, state, origin, source, at, id,
                     StormBrandDamageBeamRow, now + 0.25, bytes);
             SpawnTempEffectLocked(player, state, at, StormBrandImpactAo, now + 0.25, bytes);
         }
@@ -2011,7 +2012,7 @@ public static partial class Game
         brand.GroundObjectId = 0;
     }
 
-    static void SpawnTempEffectLocked(Player player, BrandState state, (int X, int Y) at, string ao,
+    static uint SpawnTempEffectLocked(Player player, BrandState state, (int X, int Y) at, string ao,
         double removeAt, WorldRecordBuilder bytes, float scale = 1f)
     {
         uint id = player.TakeObjectId();
@@ -2019,6 +2020,7 @@ public static partial class Game
             new EffectObject(at.X, at.Y, ao) { Flags0 = EffectObject.FixedRotation, Scale = scale }.Blob()));
         bytes.Presentation(id, InstanceProtocol.EnterWakeZone(id));
         state.TempObjects.Add((id, removeAt));
+        return id;
     }
 
     static void SpawnBeamLocked(Player player, BrandState state, (int X, int Y) start, uint startObj,
