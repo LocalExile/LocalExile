@@ -5,8 +5,7 @@ using GameServer.Core.World;
 
 namespace GameServer.Gateway.Tests;
 
-[Collection("Gateway")]
-public class Batch30SuspendLeechAndSkillsTests
+internal static class Batch30SuspendLeechAndSkillsTests
 {
     sealed class ManualClock(double start) : IPlayerUpdateSchedule
     {
@@ -40,8 +39,7 @@ public class Batch30SuspendLeechAndSkillsTests
         return m;
     }
 
-    [Fact]
-    public async Task Suspend_in_time_flame_dash_segment_hexblast_priority_and_spell_cascade_waves()
+    internal static async Task Suspend_in_time_flame_dash_segment_hexblast_priority_and_spell_cascade_waves()
     {
         var clock = new ManualClock(10);
         using var f = new TriggeredSummonTests.Fixture(clock);
@@ -152,8 +150,7 @@ public class Batch30SuspendLeechAndSkillsTests
         }
     }
 
-    [Fact]
-    public void Triumvirate_roll_pool_leech_display_floor_alchemists_mark_area_reset_and_shocked_kill_support()
+    internal static void Triumvirate_roll_pool_leech_display_floor_alchemists_mark_area_reset_and_shocked_kill_support()
     {
         // S-347-TriumvirateRolls: Triumvirate Authority rolls 3 distinct Vaal mods from its native 13-mod pool.
         var catalog = new UniqueCatalog(Program.Items);

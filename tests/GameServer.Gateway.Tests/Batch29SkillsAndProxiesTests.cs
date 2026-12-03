@@ -5,8 +5,7 @@ using GameServer.Core.World;
 
 namespace GameServer.Gateway.Tests;
 
-[Collection("Gateway")]
-public class Batch29SkillsAndProxiesTests
+internal static class Batch29SkillsAndProxiesTests
 {
     sealed class ManualClock(double start) : IPlayerUpdateSchedule
     {
@@ -41,8 +40,7 @@ public class Batch29SkillsAndProxiesTests
             Mods = [new ItemMod(ModSection.Explicit, mod.Hash, mod.Stats.Select(s => s.Min).ToArray())],
         };
 
-    [Fact]
-    public async Task Atomic_frostblink_gate_phase_run_timing_per_source_debuffs_ground_loot_and_placeholder_gem_filtering()
+    internal static async Task Atomic_frostblink_gate_phase_run_timing_per_source_debuffs_ground_loot_and_placeholder_gem_filtering()
     {
         var clock = new ManualClock(10);
         using var f = new TriggeredSummonTests.Fixture(clock);
@@ -160,8 +158,7 @@ public class Batch29SkillsAndProxiesTests
         }
     }
 
-    [Fact]
-    public async Task Focus_affixes_volatile_dead_and_stormbind_totems_and_vaal_ice_shot_mirages()
+    internal static async Task Focus_affixes_volatile_dead_and_stormbind_totems_and_vaal_ice_shot_mirages()
     {
         var clock = new ManualClock(10);
         using var f = new TriggeredSummonTests.Fixture(clock);

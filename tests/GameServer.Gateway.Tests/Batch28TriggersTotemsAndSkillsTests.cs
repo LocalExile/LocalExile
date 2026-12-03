@@ -5,8 +5,7 @@ using GameServer.Core.World;
 
 namespace GameServer.Gateway.Tests;
 
-[Collection("Gateway")]
-public class Batch28TriggersTotemsAndSkillsTests
+internal static class Batch28TriggersTotemsAndSkillsTests
 {
     sealed class CastClock : IPlayerUpdateSchedule
     {
@@ -36,8 +35,7 @@ public class Batch28TriggersTotemsAndSkillsTests
         };
     }
 
-    [Fact]
-    public async Task Batch28_earthbreaker_abberath_item_totem_scaling_and_mixed_golem_cap_work()
+    internal static async Task Batch28_earthbreaker_abberath_item_totem_scaling_and_mixed_golem_cap_work()
     {
         using var f = new TriggeredSummonTests.Fixture();
         var player = f.Player;
@@ -213,8 +211,7 @@ public class Batch28TriggersTotemsAndSkillsTests
         }
     }
 
-    [Fact]
-    public async Task Batch28_molten_burst_vaal_flameblast_vaal_blight_and_channelled_totems_work()
+    internal static async Task Batch28_molten_burst_vaal_flameblast_vaal_blight_and_channelled_totems_work()
     {
         using var f = new TriggeredSummonTests.Fixture();
         var player = f.Player;

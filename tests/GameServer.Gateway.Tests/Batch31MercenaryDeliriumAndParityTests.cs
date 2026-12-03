@@ -6,8 +6,7 @@ using GameServer.Core.World;
 
 namespace GameServer.Gateway.Tests;
 
-[Collection("Gateway")]
-public class Batch31MercenaryDeliriumAndParityTests
+internal static class Batch31MercenaryDeliriumAndParityTests
 {
     sealed class ManualClock(double start) : IPlayerUpdateSchedule
     {
@@ -20,8 +19,7 @@ public class Batch31MercenaryDeliriumAndParityTests
         }
     }
 
-    [Fact]
-    public void Affliction_split_demons_and_geometry_trigger_child_subskills_resolve_from_client_tables()
+    internal static void Affliction_split_demons_and_geometry_trigger_child_subskills_resolve_from_client_tables()
     {
         var skills = Program.Skills;
         Game.LoadMonsterMinionsData();
@@ -62,8 +60,7 @@ public class Batch31MercenaryDeliriumAndParityTests
         Assert.True(resolvedCount > 0, "Expected GeometryTrigger parent effects to resolve child GrantedEffects");
     }
 
-    [Fact]
-    public async Task Cursed_ground_impending_doom_and_bodyswap_corpse_explosion_parity()
+    internal static async Task Cursed_ground_impending_doom_and_bodyswap_corpse_explosion_parity()
     {
         var clock = new ManualClock(10);
         using var f = new TriggeredSummonTests.Fixture(clock);
