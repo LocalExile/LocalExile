@@ -250,6 +250,44 @@ public sealed class StatEngineL2MetaUniquesTests
     }
 
     [Fact]
+    public void Incoming_dot_observations_preserve_ground_fractions_and_report_shifted_bleeding_before_shield_loss()
+    {
+        using var f = new MinionUtilityTests.Fixture();
+        var player = f.Player;
+        player.PlayerLife = 5000;
+        player.EnergyShield.SetMaximum(500, refill: true);
+        double now = Math.Ceiling(Game.AreaTime(player)) + 1;
+        var events = new List<(DamageType Type, int Amount, uint Shield)>();
+        using var observer = GameEvents.PlayerDamageOverTime.Add("Game", (target, type, amount, _) =>
+        {
+            if (ReferenceEquals(player, target)) events.Add((type, amount, target.EnergyShield.Current));
+        });
+
+        // The original resource writer pays these four simultaneous quarter-point sources together.
+        player.Degens.Set(new object(), DamageType.Cold, .25);
+        player.Degens.Set(new object(), DamageType.Lightning, .25);
+        player.Degens.Set(new object(), DamageType.Chaos, .25);
+        player.Degens[new object()] = .25; // legacy source with no damage type
+        double carry = 0, physicalCarry = 0;
+        for (int tick = 0; tick < 4; tick++)
+            Assert.Equal(0, Game.ApplyGroundDegenOverTime(player, now + tick, now + tick + 1, 1, 1, default,
+                false, _ => 0, ref carry, ref physicalCarry, out _));
+        Assert.Equal(496u, player.EnergyShield.Current);
+        Assert.Equal(3, events.Count);
+        foreach (var type in new[] { DamageType.Cold, DamageType.Lightning, DamageType.Chaos })
+            Assert.Equal(1, Assert.Single(events, e => e.Type == type).Amount);
+
+        events.Clear();
+        player.IncomingAilments.ApplyBleed(now + 4, 100, 5, source: 1);
+        Game.AdvancePlayerAilmentsLocked(player, now + 4, now + 5,
+            new Dictionary<uint, int> { [Stat.PhysicalDamageOverTimePctTakenAsCold] = 100 });
+        var bleed = Assert.Single(events);
+        Assert.Equal(DamageType.Cold, bleed.Type);
+        Assert.Equal(496u, bleed.Shield);
+        Assert.Equal(bleed.Shield - (uint)bleed.Amount, player.EnergyShield.Current);
+    }
+
+    [Fact]
     public async Task Defence_kill_debuff_and_flask_meta_uniques_enforce_real_player_paths()
     {
         using var f = new MinionUtilityTests.Fixture();

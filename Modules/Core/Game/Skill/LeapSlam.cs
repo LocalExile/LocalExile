@@ -10,7 +10,10 @@ public static class LeapSlam
 
     public readonly record struct Phases(string Animation, double Leave, double Land, double End);
     public sealed record Use((int X, int Y) From, (int X, int Y) Landing, double At, Phases Timing,
-        int ActionToken, int InterruptionGeneration);
+        int ActionToken, int InterruptionGeneration)
+    {
+        internal double NextLeapAt { get; init; }
+    }
 
     // 0x1412fafd0: behaviour 2 has the shorter range; 0x1419fe630 rounds each scaled component.
     public static (int X, int Y) Target((int X, int Y) from, (int X, int Y) aim, int behaviour)
@@ -53,6 +56,23 @@ public static partial class Game
 {
     public static bool IsLeapSlam(Player player, int effect) => SkillsFor(player).ActionHash(effect) == LeapSlam.Action;
 
+    sealed class LeapSlamRecovery
+    {
+        public double LandAt, NextLeapAt;
+    }
+
+    static readonly Store<Player, LeapSlamRecovery> LeapRecoveries = new();
+
+    // Predictive attack packets may arrive up to a quarter-swing early. That allowance applies to recovery
+    // between swings, but cannot move a different attack ahead of the previous leap's hit_ground.
+    static bool AttackReadyAt(Player player, double at, double deadline, double seconds) =>
+        at >= deadline || AttackTiming.Ready(at, deadline, seconds)
+            && (player.Connection.LockstepClient || !LeapRecoveries.TryGetValue(player, out var recovery) || at >= recovery.LandAt);
+
+    static double LockstepLeapRepeatAt(Player player, int? effect, double frameStart) =>
+        effect is int row && LeapRecoveries.TryGetValue(player, out var recovery) && recovery.NextLeapAt > frameStart
+            && IsLeapSlam(player, row) && !IsTotemSkill(player, player.LockstepSkill.Skill) ? recovery.NextLeapAt : 0;
+
     public static LeapSlam.Phases LeapSlamTiming(Player player, ushort skillId, int effect, double seconds)
     {
         string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
@@ -69,22 +89,35 @@ public static partial class Game
 
     public static LeapSlam.Use? PlanLeapSlam(Player player, ushort skillId, int effect, (int X, int Y) aim, double at)
     {
+        double seconds = SupportedAttackSeconds(player, skillId);
+        double previous = LeapRecoveries.TryGetValue(player, out var recovery) ? recovery.NextLeapAt : 0;
+        if (!AttackTiming.Ready(at, previous, seconds)) return null;
         double planAt = player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame ? frame.Start : at;
         if (player.Connection.LockstepClient) StepWalkers(player, planAt);
         var from = player.Walk.Position(planAt);
         var landing = LeapSlam.Landing(player.Layout, player.Barrier, from, aim, SkillsFor(player).BehaviourVariation(effect));
         LeapSlam.Phases timing;
-        try { timing = LeapSlamTiming(player, skillId, effect, SupportedAttackSeconds(player, skillId)); }
+        try { timing = LeapSlamTiming(player, skillId, effect, seconds); }
         catch (InvalidOperationException ex)
         {
             Console.WriteLine($"[gateway] Leap Slam unavailable: {ex.Message}");
             return null;
         }
-        return new(from, landing, planAt, timing, player.ActionCount + 1, player.ActionInterruptionGeneration);
+        return new(from, landing, planAt, timing, player.ActionCount + 1, player.ActionInterruptionGeneration)
+        {
+            NextLeapAt = AttackTiming.After(LockstepScheduledAt(player, at), previous, seconds)
+        };
     }
 
     public static void CommitLeapSlam(Player player, LeapSlam.Use use)
     {
+        // Both target types commit under the attack reservation. At hit_ground another attack can cancel
+        // the leap (LeapSlam::CanCancel); another leap still follows the full attack cadence.
+        if (!LeapRecoveries.TryGetValue(player, out var recovery))
+            recovery = LeapRecoveries.GetValue(player, static _ => new());
+        recovery.NextLeapAt = Math.Max(player.NextAttackAt, use.NextLeapAt);
+        recovery.LandAt = use.At + use.Timing.Land;
+        player.NextAttackAt = Math.Min(player.NextAttackAt, recovery.LandAt);
         player.Walk.Teleport(use.Landing.X, use.Landing.Y, use.At);
         player.LandingUntil = Math.Max(player.LandingUntil, use.At + use.Timing.End);
     }

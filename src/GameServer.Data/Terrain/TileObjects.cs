@@ -31,19 +31,25 @@ public sealed record TileObject(float X, float Y, float Z, uint Flags, float Ang
 
 /// <summary><c>.tmd</c> (tile metadata, version 5): u8 version, u32 count, count × 36-byte records (f32 x, f32 y, f32 z,
 /// u32 flags (0x80000000 in every record seen), f32 angle (radians; 0 for most, π/2 for Highgate's AscentTransition), u32 string offsets: name, mesh, object type, .ao or 0xffffffff), then u32 length
-/// in UTF-16 units and the UTF-16 string table (offsets count UTF-16 units from its start).</summary>
+/// in UTF-16 units and the UTF-16 string table (offsets count UTF-16 units from its start). Version 6 (four 3.29 files:
+/// the Sanctum's sanctumcrypt_lyciarewardtransition.tmd, two vanguard_vaultdoor, abyss_fill_01) has 45-byte records:
+/// the same x, y, z, flags and angle, two more f32 (0 and 1.0 in every record seen), the four string offsets and a
+/// trailing u8 (0).</summary>
 public static partial class TileObjectFile
 {
     public const int RecordSize = 36;
+    public const int RecordSizeV6 = 45;
 
     public static IReadOnlyList<TileObject> Parse(ReadOnlySpan<byte> data)
     {
         if (data.Length >= 2 && data[0] == 0xff && data[1] == 0xfe) return ParseText(TerrainText.Decode(data.ToArray()));
         if (data.Length < 5) throw new InvalidDataException(".tmd too short");
         byte version = data[0];
-        if (version != 5) throw new InvalidDataException($".tmd version {version} (only 5 is known)");
+        if (version is not (5 or 6)) throw new InvalidDataException($".tmd version {version} (only 5 and 6 are known)");
+        int size = version == 6 ? RecordSizeV6 : RecordSize;
+        int strings = version == 6 ? 28 : 20;
         int count = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(data[1..]));
-        int tableAt = 5 + count * RecordSize;
+        int tableAt = 5 + count * size;
         if (count < 0 || tableAt + 4 > data.Length) throw new InvalidDataException($".tmd count {count} does not fit");
         int length = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(data[tableAt..]));
         if (tableAt + 4 + 2 * length > data.Length) throw new InvalidDataException(".tmd string table does not fit");
@@ -60,10 +66,11 @@ public static partial class TileObjectFile
         var objects = new TileObject[count];
         for (int i = 0; i < count; i++)
         {
-            byte[] r = data.Slice(5 + i * RecordSize, RecordSize).ToArray();
+            byte[] r = data.Slice(5 + i * size, size).ToArray();
             float F(int o) => BinaryPrimitives.ReadSingleLittleEndian(r.AsSpan(o));
             uint U(int o) => BinaryPrimitives.ReadUInt32LittleEndian(r.AsSpan(o));
-            objects[i] = new TileObject(F(0), F(4), F(8), U(12), F(16), Str(U(20)) ?? "", Str(U(24)) ?? "", Str(U(28)) ?? "", Str(U(32)));
+            objects[i] = new TileObject(F(0), F(4), F(8), U(12), F(16), Str(U(strings)) ?? "", Str(U(strings + 4)) ?? "",
+                Str(U(strings + 8)) ?? "", Str(U(strings + 12)));
         }
         return objects;
     }
