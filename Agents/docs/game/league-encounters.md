@@ -333,8 +333,10 @@ stats. Scarab amounts feed a deterministic per-pack roll, also used for late mon
 evaluations persist with the monster's modifier state, so movement and reentry do not roll again. Existing empowered
 or dust-immune monsters retain their own state. The native visual buff overrides identify the colours to each viewer.
 
-Toughness is 0.04 per wisp and changes damage taken, not maximum life. Other coefficients are explicit replica balance:
-each 2000-wisp portion has an independent 25% chance to empower one random colour. Per 1000 wisps, Vivid adds 10%
+Each scarab rolls each colour independently and can grant 2000 of all three colours to one monster.
+Toughness is 0.04 per wisp and changes damage taken. [Community observations](https://www.poewiki.net/wiki/Scarab_of_Wisps#Mechanics)
+
+The replica uses a 25% chance per colour. Other coefficients also use replica balance. Per 1000 wisps, Vivid adds 10%
 attack/cast/movement speed and 25% league quantity; Wild adds 10% more area and 50% league rarity, plus one projectile
 per 2000; Primal adds 50% more critical chance, 25 critical multiplier and a 5% extra currency chance per non-gold drop.
 Common damage/experience stay at the exported zero values. The client's dynamic mod rows contain stat keys and zero

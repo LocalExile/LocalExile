@@ -6,6 +6,8 @@ namespace GameServer.Gateway.Tests;
 
 internal static class ScarabEmpowermentAssertions
 {
+    sealed class SuccessfulRolls : Random { public override int Next(int maxValue) => 0; }
+
     internal static async Task Verify()
     {
         using var fixture = new TriggeredSummonTests.Fixture();
@@ -24,6 +26,8 @@ internal static class ScarabEmpowermentAssertions
         Assert.Contains(opening.UnhandledContent, message => message.Contains("replica balance", StringComparison.Ordinal));
         var variety = Game.Monsters.Find("Metadata/Monsters/Zombies/Zombie")!;
         var original = Game.MonsterModRolls.Roll(variety, 83, MonsterRarity.Rare, new Random(505));
+        Assert.Equal(new[] { 2000, 2000, 2000 }, MapWisps.Amounts(2000, new SuccessfulRolls()));
+        Assert.Equal(new[] { 4000, 4000, 4000 }, MapWisps.Amounts(4000, new SuccessfulRolls()));
         var samples = Enumerable.Range(1, 200).Select(pack =>
             (Pack: pack, Mods: MapWisps.Apply(player, variety, original, pack, layout.SpawnX, layout.SpawnY))).ToArray();
         Assert.Contains(samples, s => s.Mods.Effects[Stat.NumberOfWispTypesOnMonster] == 0);
@@ -32,7 +36,7 @@ internal static class ScarabEmpowermentAssertions
         {
             Assert.Contains(MapWisps.Content, sample.Mods.AppliedSources);
             int amount = MapWisps.Kinds.Sum(k => sample.Mods.Effects[k.Amount]);
-            Assert.InRange(amount, 0, 4000);
+            Assert.All(MapWisps.Kinds, k => Assert.InRange(sample.Mods.Effects[k.Amount], 0, 4000));
             Assert.Equal(original.Effects[Stat.MonsterDifficultyTankinessPlusPct] + amount / 25,
                 sample.Mods.Effects[Stat.MonsterDifficultyTankinessPlusPct]);
             Assert.Equal(original.Effects.MaxLife(1000, 83), sample.Mods.Effects.MaxLife(1000, 83));

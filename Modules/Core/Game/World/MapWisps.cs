@@ -42,9 +42,10 @@ public static class MapWisps
     public static int[] Amounts(int wisps, Random random)
     {
         var amounts = new int[3];
-        for (int left = Math.Clamp(wisps, 0, 50000); left > 0; left -= Math.Min(RollSize, left))
-            if (random.Next(100) < ReplicaChancePct)
-                amounts[random.Next(3)] += Math.Min(RollSize, left);
+        for (int left = Math.Clamp(wisps, 0, 50000); left > 0; left -= RollSize)
+            for (int colour = 0; colour < amounts.Length; colour++)
+                if (random.Next(100) < ReplicaChancePct)
+                    amounts[colour] += Math.Min(RollSize, left);
         return amounts;
     }
 
