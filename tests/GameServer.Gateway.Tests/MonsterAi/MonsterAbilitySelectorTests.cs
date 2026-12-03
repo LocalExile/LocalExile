@@ -44,14 +44,26 @@ public sealed class MonsterAbilitySelectorTests
         if (source.KitReadyAtSlot is { } slots) clone.KitReadyAtSlot = (double[])slots.Clone();
         if (source.KitCooldownGroupReadyAt is { } groups) clone.KitCooldownGroupReadyAt = new(groups);
         foreach (var (effect, damage) in source.KitDamageTaken) clone.KitDamageTaken[effect] = damage;
+        if (source.LifePhases is { } phases)
+        {
+            var gate = new LifePhaseGate([50]);
+            for (int i = 0; i < phases.Completed; i++)
+            {
+                gate.Begin(0, 1);
+                gate.Finish();
+            }
+            clone.LifePhases = gate;
+        }
         return clone;
     }
 
     static void AssertSameChoice(SpawnedMonster template, double now, double distance, bool rangedBlocked = false,
-        Func<MonsterAttack, bool>? usable = null)
+        Func<MonsterAttack, bool>? usable = null, Action<SpawnedMonster>? prepare = null)
     {
         var legacyMonster = Clone(template);
+        prepare?.Invoke(legacyMonster);
         var utilityMonster = Clone(template);
+        prepare?.Invoke(utilityMonster);
         var legacyContext = new MonsterAbilityContext(null, 0, legacyMonster, now, distance, usable, false, rangedBlocked);
         var utilityContext = new MonsterAbilityContext(null, 0, utilityMonster, now, distance, usable, false, rangedBlocked);
 
@@ -149,6 +161,43 @@ public sealed class MonsterAbilitySelectorTests
         AssertSameChoice(monster, now: 0, distance: 5);
         monster.KitDamageTaken[200] = 100;
         AssertSameChoice(monster, now: 0, distance: 5);
+    }
+
+    [Fact]
+    public void A_teleport_opener_matches_legacy()
+    {
+        MonsterKitSkill[] kit =
+        [
+            new(100, Melee(0x4000, 8), 0),
+            new(200, Ranged(0x4001, 40), 0) { IsTeleport = true },
+        ];
+        var monster = Monster(kit);
+
+        AssertSameChoice(monster, now: 1, distance: 20, prepare: BossKits.OpenWithTeleport);
+
+        var clone = Clone(monster);
+        BossKits.OpenWithTeleport(clone);
+        var chosen = UtilityAbilitySelector.Default.Select(new(null, 0, clone, 1, 20));
+        Assert.Equal((ushort)0x4001, chosen?.SkillId);
+    }
+
+    [Fact]
+    public void A_ranged_default_burst_matches_legacy()
+    {
+        MonsterKitSkill[] kit =
+        [
+            new(100, Ranged(0x4000, 40), 0),
+            new(200, Melee(0x4001, 8), 0),
+        ];
+        var monster = Monster(kit);
+
+        AssertSameChoice(monster, now: 0.1, distance: 20,
+            prepare: m => BossKits.Consume(m, m.Kit[0].Attack, 0));
+
+        var clone = Clone(monster);
+        BossKits.Consume(clone, clone.Kit[0].Attack, 0);
+        var chosen = UtilityAbilitySelector.Default.Select(new(null, 0, clone, 0.1, 20));
+        Assert.Equal((ushort)0x4000, chosen?.SkillId);
     }
 
     [Fact]
@@ -252,10 +301,47 @@ public sealed class MonsterAbilitySelectorTests
                     Variety = variety,
                     Level = level,
                 };
-                foreach (double distance in new[] { 2d, 12d, 30d, 80d })
+                foreach (double now in new[] { 1d, 12d })
+                    foreach (double distance in new[] { 2d, 12d, 30d, 80d })
+                    {
+                        AssertSameChoice(template, now: now, distance: distance);
+                    }
+            }
+        });
+    }
+
+    [Fact]
+    public void Arakaali_phase_restriction_matches_legacy()
+    {
+        InGame(player =>
+        {
+            var catalog = Game.SkillsFor(player);
+            var variety = Assert.IsType<MonsterCatalog.Variety>(
+                Game.Monsters.Find("Metadata/Monsters/VaalSpiderGod/Arakaali"));
+            var kit = BossKits.Kit(player, variety, 55, Game.MavenNucleus.CombatEffect(catalog, variety));
+            Assert.NotEmpty(kit);
+            var template = new SpawnedMonster("Arakaali", new PlayerWalk(0, 0, 8), 60, 2, 1000)
+            {
+                Kit = kit,
+                Attack = kit[0].Attack,
+                Variety = variety,
+                Level = 55,
+            };
+
+            foreach (int completed in new[] { 0, 1 })
+            {
+                var phases = new LifePhaseGate([50]);
+                for (int i = 0; i < completed; i++)
                 {
-                    AssertSameChoice(template, now: 1, distance: distance);
+                    phases.Begin(0, 1);
+                    phases.Finish();
                 }
+                template.LifePhases = phases;
+                foreach (double distance in new[] { 2d, 20d, 60d })
+                    foreach (double now in new[] { 1d, 12d })
+                    {
+                        AssertSameChoice(template, now: now, distance: distance);
+                    }
             }
         });
     }
