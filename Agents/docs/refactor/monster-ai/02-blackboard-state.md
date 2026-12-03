@@ -226,6 +226,8 @@ Verified:
 - `MonsterBrainTests` — 8/8 pass.
 - `RuleTableUsageTests` — pass (the brain store uses `RuleTable`).
 - Full Gateway suite — 1 360 passed, 0 failed, 1 skipped.
+- AI-focused set with `Game_AI_NEXT=1` (characterization, brain, lockstep, Atlas
+  boss drive, Totem, target-state) — 38/38 passed.
 - `PerfBench planner` with `Game_AI_NEXT=1`: 771 µs/step vs 707 µs with the flag
   off. The mirror is transient and only pays when the new path is selected.
 
