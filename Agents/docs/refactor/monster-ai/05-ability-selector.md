@@ -1,6 +1,6 @@
 # Stage 4 — Ability selector
 
-Status: Planned
+Status: In progress
 Depends on: Stage 3
 Unblocks: Stage 7
 Feature flag: `Game_AI_NEXT`
@@ -223,4 +223,40 @@ refactor(monster-ai): switch kits to utility selector (stage 4)
 
 ## Result
 
-_To be filled when the stage is complete._
+### First slice — model, selectors, parity (2026-12-03)
+
+Landed:
+
+- `Modules/Core/Game/Monster/MonsterAbilities.cs`
+  - `AbilityTarget`, `AbilityDefinition`, `MonsterAbilityContext`,
+    `MonsterAbilitySlot`, `Consideration`, `AbilityChoice`.
+  - `LegacyAbilitySelector` wraps `BossKits.ChooseCore`.
+  - `UtilityAbilitySelector` mirrors the legacy gates and rank order while
+    returning the standard gate scores for traces.
+  - `MonsterAbilityConsiderations`: range, min range, line of sight, cooldown,
+    cooldown group, Arakaali phase, trigger, usability.
+- `BossKits` now exposes the shared preludes (`Opener`, `Burst`, `WalkUp`,
+  fallback, usability, ranged block) so both selectors spend kit state through
+  one implementation.
+- `tests/GameServer.Gateway.Tests/MonsterAi/MonsterAbilitySelectorTests.cs`
+  - parity corpus for rotation, min range, cooldown groups, line of sight,
+    triggers, fallback, and all four rarities;
+  - real Brute and Merveil kits through the game module;
+  - gate-score trace check.
+
+Parity is exact for the corpus. `Select` is allocation-free
+(`stackalloc` candidate state); `AbilityChoice` is the opt-in diagnostic path.
+No consumer is switched yet, so `Game_AI_NEXT` behavior is unchanged.
+
+Commits:
+
+```
+e93684829 refactor(monster-ai): add ability definition and selector seam (stage 4)
+1601a9c6b test(monster-ai): add ability selector parity corpus (stage 4)
+b5e928a9d refactor(monster-ai): keep ability selection allocation-free (stage 4)
+```
+
+Next slice: make the policy objects explicit (burst, walk-up, Arakaali,
+trigger), then switch `PlanMonsterKitChoice` and the blocked-shot call behind
+`Game_AI_NEXT` and compare traces. Tuning stays forbidden until the full parity
+gate is green.

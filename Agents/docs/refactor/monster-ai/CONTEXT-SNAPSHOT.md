@@ -1,6 +1,6 @@
 # Monster AI refactor — context snapshot
 
-Snapshot: 2026-12-03, branch `ai`, HEAD `3b478ab69`.
+Snapshot: 2026-12-03, branch `ai`, HEAD `b5e928a9d`.
 Use this file first after a context compression, a hand-off, or a long pause.
 It links to the detailed stage files; it does not replace them.
 
@@ -12,7 +12,7 @@ It links to the detailed stage files; it does not replace them.
 | 1. Blackboard and state | Done (model + write mirror) | [`02-blackboard-state.md`](02-blackboard-state.md) |
 | 2. Perception and targeting | Done | [`03-perception-targeting.md`](03-perception-targeting.md) |
 | 3. Planner and intents | Done | [`04-planner-intents.md`](04-planner-intents.md) |
-| 4. Ability selector | Next | [`05-ability-selector.md`](05-ability-selector.md) |
+| 4. Ability selector | In progress | [`05-ability-selector.md`](05-ability-selector.md) |
 | 5. Controller registry | Planned | [`06-controller-registry.md`](06-controller-registry.md) |
 | 6. Phases and timeline | Planned | [`07-phases-timeline.md`](07-phases-timeline.md) |
 | 7. Scheduler and ownership | Planned | [`08-scheduler-ownership.md`](08-scheduler-ownership.md) |
@@ -21,8 +21,9 @@ It links to the detailed stage files; it does not replace them.
 | 10. Cleanup and validation | Planned | [`11-cleanup-validation.md`](11-cleanup-validation.md) |
 
 Stage 3 is closed. `PlanMonsterAi` is a two-line facade, the pass is split into
-phases, and movement and action intents are wired. Stage 4 (ability selector)
-has not started.
+phases, and movement and action intents are wired. Stage 4 (ability selector) is
+in progress: the ability model, legacy/utility selector seam, and parity corpus
+are landed; no consumer is switched yet.
 
 ## 2. Code map (post Stage 3)
 
@@ -54,6 +55,13 @@ New production files:
     melee, surround phases.
 - `Modules/Core/Game/Monster/MonsterAiPass.cs`
   - the pass setup and the ordered phase calls.
+- `Modules/Core/Game/Monster/MonsterAbilities.cs`
+  - `AbilityDefinition`, `MonsterAbilityContext`, `MonsterAbilitySlot`,
+    `Consideration`, `AbilityChoice`;
+  - `LegacyAbilitySelector` and `UtilityAbilitySelector`;
+  - `MonsterAbilityConsiderations` gates.
+  - Both selectors share the `BossKits` preludes (`Opener`, `Burst`, `WalkUp`,
+    fallback) so kit state is spent once.
 
 Touched existing files:
 
@@ -78,6 +86,7 @@ New tests:
 - `tests/GameServer.Gateway.Tests/MonsterAi/MonsterBrainTests.cs`
 - `tests/GameServer.Gateway.Tests/MonsterAi/MonsterTargetingTests.cs`
 - `tests/GameServer.Gateway.Tests/MonsterAi/MonsterIntentsTests.cs`
+- `tests/GameServer.Gateway.Tests/MonsterAi/MonsterAbilitySelectorTests.cs`
 
 ## 3. Current behavior
 
@@ -133,11 +142,11 @@ Build once:
 dotnet build GameServer.slnx
 ```
 
-Fast loop after every slice (about 3 seconds, 36 tests):
+Fast loop after every slice (about 4 seconds, 60 tests):
 
 ```powershell
 dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
-  --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterIntentsTests"
+  --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests"
 ```
 
 Flag-on fast loop:
@@ -146,7 +155,7 @@ Flag-on fast loop:
 $env:Game_AI_NEXT='1'
 try {
   dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
-    --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterIntentsTests"
+    --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests"
 } finally { Remove-Item Env:Game_AI_NEXT }
 ```
 
@@ -232,16 +241,18 @@ dotnet run -c Release --project scripts/perf/PerfBench -- busy
 
 ## 7. Next work
 
-Stage 4, first slice:
+Stage 4 first slice is landed. Next:
 
-1. `AbilityDefinition`: effect, range, min range, cooldown, cooldown group,
-   phase mask, target type, LOS, trigger, weight.
-2. `Consideration` and `UtilityAbilitySelector`.
-3. `LegacyAbilitySelector` wrapping `BossKits.ChooseCore`.
-4. Parity corpus: normal/magic/rare/unique/boss kits.
-5. Switch consumers behind `Game_AI_NEXT`; keep legacy default until parity.
+1. Extract explicit policies: `DefaultBurstPolicy`, `MeleeWalkUpPolicy`,
+   `ArakaaliPolicy`, `TriggerPolicy`.
+2. Switch `PlanMonsterKitChoice` and the blocked-shot call to the selector seam
+   behind `Game_AI_NEXT`; keep `BossKits.ChooseCore` as the default.
+3. Compare traces on the parity corpus and real boss kits.
+4. Run the full Gateway suite and `PerfBench planner`.
+5. Close the stage only after the full parity gate is green.
 
-Do not tune behavior in the first slice. Parity first, tuning later.
+Do not tune behavior before parity. `UtilityAbilitySelector.Select` is
+allocation-free; `AbilityChoice` is the opt-in diagnostic path.
 
 ## 8. If context is lost
 
@@ -257,11 +268,11 @@ Do not tune behavior in the first slice. Parity first, tuning later.
 ## 9. Recent commit spine
 
 ```
+b5e928a9d refactor(monster-ai): keep ability selection allocation-free (stage 4)
+1601a9c6b test(monster-ai): add ability selector parity corpus (stage 4)
+e93684829 refactor(monster-ai): add ability definition and selector seam (stage 4)
+f46b9f501 docs(refactor): add lossless monster AI context snapshot
 3b478ab69 docs(refactor): close stage 3 with action intents
 963068940 refactor(monster-ai): add prelude action intents (stage 3)
 20001af2e refactor(monster-ai): add action intents and presenter (stage 3)
-041921fc5 docs(refactor): record planner pass extraction
-9682c0aa4 refactor(monster-ai): move planner pass into MonsterAiPass (stage 3)
-323d78c96 docs(refactor): record surround and eligibility phases
-5965f3df1 refactor(monster-ai): extract eligibility plan phase (stage 3)
 ```
