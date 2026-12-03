@@ -196,9 +196,11 @@ Landed:
     verbatim from `PlanMonsterAi` (about 60 lines);
   - `PlanMonsterTarget`: leash return, target ownership, temporary allies,
     summons, decoy/golem, aggro acquisition, and the brain mirror, extracted
-    verbatim (about 70 lines).
-- `PlanMonsterAi` calls both phases and keeps the same `action` and `decoy` for
-  the later branches.
+    verbatim (about 70 lines);
+  - `PlanMonsterKitChoice`: stale walk-up clear and `BossKits.Choose`;
+  - `PlanMonsterBossBarAndLeash`: boss bar and pursuit break.
+- `PlanMonsterAi` calls the phases and keeps the same `action` and `decoy` for
+  the later branches. It is down to about 372 lines from 553.
 
 Verified in the fast loop:
 
@@ -256,6 +258,7 @@ Landed:
 0953e29e5 test(monster-ai): add order intent mapping test (stage 3)
 589d04078 refactor(monster-ai): extract monster state-only plan phase (stage 3)
 181d6f268 refactor(monster-ai): extract monster target plan phase (stage 3)
+2f63980a1 refactor(monster-ai): extract kit and leash plan phases (stage 3)
 ```
 
 Planned for the rest of the stage:
@@ -269,7 +272,8 @@ test(monster-ai): add planner and packet parity tests (stage 3)
 
 ## Result
 
-In progress. The order seam is in place, and two planner phases are extracted:
-`PlanMonsterStateOnly` and `PlanMonsterTarget`. `PlanMonsterAi` is still the large
-method; perception/ability/movement extraction and action intents are next. The
-fast test loop is documented above; the full suite runs at the stage boundary.
+In progress. The order seam is in place, and four planner phases are extracted:
+`PlanMonsterStateOnly`, `PlanMonsterTarget`, `PlanMonsterKitChoice`, and
+`PlanMonsterBossBarAndLeash`. `PlanMonsterAi` is down from 553 to about 372
+lines; movement/ability extraction and action intents are next. The fast test
+loop is documented above; the full suite runs at the stage boundary.
