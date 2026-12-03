@@ -78,7 +78,7 @@ public static partial class Game
     public static bool MonsterTargetsLocked(Player player, uint id, SpawnedMonster m, (int X, int Y) at, double d, double now) =>
         LegacyTargetSelector.Instance.ShouldActFor(new(player, id, m, at, d, now));
 
-    const double TargetMargin = 15;
+    internal const double TargetMargin = 15;
 
     // Whether a monster's target still counts: a live player of this connection's instance, in the area.
     static bool TargetLive(Player? t, Player player) =>

@@ -1,4 +1,4 @@
-/// <summary>Everything a target selector needs for one acting player. It is a value so selectors stay cheap on the AI
+﻿/// <summary>Everything a target selector needs for one acting player. It is a value so selectors stay cheap on the AI
 /// hot path.</summary>
 readonly record struct MonsterTargetContext(
     Player Player,
@@ -19,7 +19,26 @@ public static partial class Game
 {
     /// <summary>The current target-ownership rule, extracted verbatim so the behavior can be frozen and compared while
     /// the new perception/target-selector path is built.</summary>
-    sealed class LegacyTargetSelector : ITargetSelector
+    /// <summary>A minimal nearest-player selector. It keeps the incumbent target unless the candidate is closer by
+    /// <see cref="TargetMargin"/>, so two players standing side by side do not make the monster flip.</summary>
+    internal sealed class NearestTargetSelector : ITargetSelector
+    {
+        public static readonly NearestTargetSelector Instance = new();
+
+        public bool ShouldActFor(in MonsterTargetContext context)
+        {
+            if (context.Player.Closed || context.Player.LeavingArea || context.Player.PlayerLife == 0) return false;
+            double reach = context.Monster.Aggro ? context.Monster.AggroRange : MonsterNoticeRange(context.Monster);
+            if (context.Distance > reach) return false;
+            if (context.Monster.Target is { } incumbent && !ReferenceEquals(incumbent, context.Player)
+                && context.Distance + TargetMargin >= Dist(context.At, incumbent.Walk.Position(context.Now)))
+                return false;
+            context.Monster.Target = context.Player;
+            return true;
+        }
+    }
+
+    internal sealed class LegacyTargetSelector : ITargetSelector
     {
         public static readonly LegacyTargetSelector Instance = new();
 
