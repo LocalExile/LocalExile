@@ -49,17 +49,21 @@ public static partial class Game
 
         public void Add(BlightLayer layer)
         {
-            int count = 0, earliest = -1;
+            int count = 0, replace = -1;
             for (int i = 0; i < Layers.Count; i++)
             {
                 var current = Layers[i];
                 if (ReferenceEquals(current.Cast, layer.Cast)) return;
                 if (current.Cast.Spreads != layer.Cast.Spreads) continue;
                 count++;
-                if (earliest < 0 || current.Until < Layers[earliest].Until) earliest = i;
+                if (replace < 0 || current.Cast.Dps < Layers[replace].Cast.Dps
+                    || current.Cast.Dps == Layers[replace].Cast.Dps && current.Until < Layers[replace].Until)
+                    replace = i;
             }
             if (count < layer.Cast.Limit) Layers.Add(layer);
-            else if (earliest >= 0 && layer.Until > Layers[earliest].Until) Layers[earliest] = layer;
+            else if (replace >= 0 && (layer.Cast.Dps > Layers[replace].Cast.Dps
+                || layer.Cast.Dps == Layers[replace].Cast.Dps && layer.Until > Layers[replace].Until))
+                Layers[replace] = layer;
         }
     }
 

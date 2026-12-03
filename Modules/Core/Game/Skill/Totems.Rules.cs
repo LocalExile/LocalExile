@@ -1219,9 +1219,9 @@ public static partial class Game
                         crit, now, playerIgnite: false) ?? [])
                         session.World(id, packet);
             }
-            if (hex is not null)
+            if (hex is not null && id == hexblastTarget)
             {
-                if (id == hexblastTarget) splash = true;
+                splash = true;
                 TryConsumeHexblastHex(player, id, m, hex, skill.Stats.GetValueOrDefault(Stat.HexblastPctChanceToNotConsumeHex));
             }
             if (shockConduit) m.Ailments.RemoveActive(ConduitShock, now);

@@ -305,11 +305,16 @@ public static partial class Game
                 {
                     other.Ailments.Equivalent(m.Ailments, shock, now, name => other.Effects[name]);
                     InflictedLocked(player, other, AilmentType.Shock, shock.Until);
+                    player.ProjectileRuntime?.GalvanicOnShock(other, now);
                 }
         }
-        if (Get(Stat.EnemyShockOnKill) != 0)
-            InflictedLocked(player, m, m.Ailments.ShockOnKill(now, Get, name => m.Effects[name],
-                AilmentArea(Get, _ => 0, spell: false), MonsterShockRules(Get)));
+        if (Get(Stat.EnemyShockOnKill) != 0
+            && m.Ailments.ShockOnKill(now, Get, name => m.Effects[name],
+                AilmentArea(Get, _ => 0, spell: false), MonsterShockRules(Get)) is { } killShock)
+        {
+            InflictedLocked(player, m, killShock);
+            player.ProjectileRuntime?.GalvanicOnShock(m, now);
+        }
     }
 
     /// <summary>The chills and shocks without damage (MonsterElementalAilments.WithoutDamage) a monster hit that lands on

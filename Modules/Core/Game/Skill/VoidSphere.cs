@@ -59,8 +59,9 @@ public static partial class Game
         internal bool HasVoidSphere(uint caster) => VoidSpheres.TryGetValue(Player.Area, out var spheres)
             && spheres.ContainsKey(caster);
 
-        internal void ReleaseVoidSphere(uint caster, int effect, IReadOnlyDictionary<uint, int> own,
-            (int X, int Y) centre, Func<bool> current, Action<(int X, int Y), int, double> hit)
+        readonly record struct VoidSpherePattern(double Duration, long Interval, int Radius, int Hinder);
+
+        VoidSpherePattern? CaptureVoidSphere(int effect, IReadOnlyDictionary<uint, int> own)
         {
             var stats = CharacterPlayerStats(Player);
             double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
@@ -69,12 +70,25 @@ public static partial class Game
             int baseRadius = own.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius);
             int radius = baseRadius > 0 ? SkillRadius(Player, own, spell: true, effect)
                 : SkillRadius(Player, 38, own, spell: true, effect);
-            if (duration <= 0 || milliseconds <= 0 || radius <= 0) return;
+            if (duration <= 0 || milliseconds <= 0 || radius <= 0) return null;
             double rate = 1 + ((double)stats.GetValueOrDefault(Stat.BlackholePulseFrequencyPlusPct)
                 + own.GetValueOrDefault(Stat.BlackholePulseFrequencyPlusPct)) / 100;
             long interval = ProjectileRuntime.Time(Math.Max(TickSeconds, milliseconds / (1000 * Math.Max(.01, rate))));
+            return new(duration, interval, radius, Math.Max(0, -own.GetValueOrDefault(Stat.BlackholeHinderPct)));
+        }
+
+        internal void ReleaseVoidSphere(uint caster, int effect, IReadOnlyDictionary<uint, int> own,
+            (int X, int Y) centre, Func<bool> current, Action<(int X, int Y), int, double> hit)
+        {
+            if (CaptureVoidSphere(effect, own) is { } pattern)
+                ReleaseVoidSphere(caster, pattern, centre, current, hit);
+        }
+
+        long ReleaseVoidSphere(uint caster, VoidSpherePattern pattern, (int X, int Y) centre, Func<bool> current,
+            Action<(int X, int Y), int, double> hit)
+        {
+            var (duration, interval, radius, hinder) = pattern;
             long end = Runtime.Now + ProjectileRuntime.Time(duration);
-            int hinder = Math.Max(0, -own.GetValueOrDefault(Stat.BlackholeHinderPct));
             uint id = Player.TakeObjectId();
             var area = Player.Area;
             if (!VoidSpheres.TryGetValue(area, out var spheres)) VoidSpheres.AddOrUpdate(area, spheres = []);
@@ -89,6 +103,7 @@ public static partial class Game
             Runtime.Schedule(end, () => RemoveVoidSphere(spheres, sphere, retire: false));
             int pulses = 0;
             Pulse();
+            return end;
 
             void Pulse()
             {
@@ -117,6 +132,25 @@ public static partial class Game
                 long next = Runtime.Now + interval;
                 if (next < end) Runtime.Schedule(next, Pulse);
             }
+        }
+
+        void SuspendVoidSphere((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+            SupportedGem spell, (int X, int Y) from, (int X, int Y) aim, VoidSpherePattern pattern,
+            double damageMore, double hitAndAilmentMore)
+        {
+            if (SuspendInTimeSourceFor(gem.Effect, spell) is not { } suspension
+                || CaptureSuspendedAreaSpell(gem.Id, spell, area: true, addedChaos: 0) is not { } snapshot) return;
+            QueueSuspendedMirage(suspension, gem.Effect, gem.Level, spell.Stats, from, aim, (id, body) =>
+            {
+                bool Current() => Active && Player.PlayerLife > 0
+                    && ReferenceEquals(Player.Area.Monsters.GetValueOrDefault(id), body);
+                var saved = snapshot with { Actor = id, Origin = from };
+                var critical = new SkillCriticalRoll(saved.CriticalExtraRolls);
+                long end = ReleaseVoidSphere(id, pattern, aim, Current, (at, radius, _) =>
+                    ReplayDelayedMirageHit(gem, saved, at, radius, critical, Current,
+                        damageMore, hitAndAilmentMore * suspension.More));
+                return Task.FromResult(end);
+            });
         }
 
         void RemoveVoidSphere(Dictionary<uint, VoidSphere> spheres, VoidSphere sphere, bool retire)

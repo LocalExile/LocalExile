@@ -266,7 +266,7 @@ public sealed class LeechSession
         {
             double bonus = fullShield ? 0 : RedirectedRate(now) * 60;
             if (bonus > 0)
-                shield = new((int)Math.Min(int.MaxValue, Math.Round(shield.PerMinute + bonus)), Math.Max(shield.Expiry, life.Expiry));
+                shield = new((int)Math.Min(int.MaxValue, Math.Floor(shield.PerMinute + bonus + 1e-9)), Math.Max(shield.Expiry, life.Expiry));
             life = new(0, now);
         }
         return (lifeRecoveryRedirected ? new(0, now) : life, Mana.Display(now), shield);

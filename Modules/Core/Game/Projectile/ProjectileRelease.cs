@@ -258,6 +258,7 @@ public static partial class Game
             firstCompleted += SchedulePoetsPen(player, session, skillId, sequence, action, acceptedAt + attackSeconds, aim);
         for (int release = 0; release <= repeats + seals; release++)
         {
+            bool firstRelease = release == 0;
             int ordinal = Math.Max(0, release - seals);
             int left = repeats - ordinal;
             double more = release > 0 && release <= seals ? reoccurrenceMore : 1;
@@ -269,12 +270,14 @@ public static partial class Game
                     using var scope = intensity is null ? null : new IntensityScope(intensity);
                     using var pact = ghorr is null ? null : new GhorrCastScope(ghorr);
                     using var beidatScope = beidat is null ? null : new BeidatCastScope(beidat);
-                    return ClientDrawnVolley(player, session, skillId, gem,
+                    var use = ClientDrawnVolley(player, session, skillId, gem,
                         CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null, sequence, (uint)left, delay,
                             cryExerted: cryExerted, sacrifice: sacrifice, repeat: ordinal, reoccurrenceMore: more,
                             hitAndAilmentMore: beidatMore, rallyingDamage: rallyingDamage, allowDisgorge: gluttony, playerAction: true),
                         sequence, (uint)left);
-                }, release == 0 ? firstCompleted : completed);
+                    if (firstRelease && !attack) session.SuspendProjectileSpell(use, aim);
+                    return use;
+                }, firstRelease ? firstCompleted : completed);
         }
         return Task.CompletedTask;
     }
