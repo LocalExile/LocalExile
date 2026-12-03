@@ -115,6 +115,7 @@ public sealed class SplitArrowAndLightningArrowTests
                 if (ReferenceEquals(owner, player))
                 {
                     stats[Stat.GlobalAlwaysHit] = 1; stats[Stat.GlobalCannotCrit] = 1;
+                    stats[Stat.BaseChanceToPoisonOnHitPct] = 100;
                     stats[Stat.DeadeyeProjectileDamagePlusPctFinalMaxAsDistanceTravelledIncreases] = allocated ? maximum : 0;
                 }
                 return stats;
