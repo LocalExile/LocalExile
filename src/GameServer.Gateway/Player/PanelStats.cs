@@ -565,8 +565,7 @@ public static class PanelStats
     {
         var result = new List<(uint, int)>();
         var (regeneration, _) = LifeRegeneration(get, maxLife, maxEnergyShield, lifeRegenerationFactor);
-        double life = get(Stat.KeystoneVaalPact) != 0 || get(Stat.LifeRecoveryFromRegenerationIsNotApplied) != 0
-            ? 0 : regeneration;
+        double life = get(Stat.KeystoneVaalPact) != 0 ? 0 : regeneration;
         if (life != 0)
         {
             result.Add((Stat.TotalLifeRecoveryPerMinuteFromRegeneration, RecoveryValue(life)));

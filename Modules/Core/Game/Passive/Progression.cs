@@ -2127,6 +2127,7 @@ public static partial class Game
         // The Shield Mastery's "+1% Chance to Block Attack Damage per 5% Chance to Block on Equipped Shield".
         int bastionAttackStat = EquipmentInput(Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently);
         int bastionSpellStat = EquipmentInput(Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently);
+        conditional.OwnBastionModifiers = (bastionAttackStat, bastionSpellStat);
         conditional.AppliedBastionBlock = BastionBlockAt(player, conditionalNow, player.Walk.Position(conditionalNow),
             bastionAttackStat, bastionSpellStat);
         var (bastionAttackBlock, bastionSpellBlock) = conditional.AppliedBastionBlock;

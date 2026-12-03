@@ -313,6 +313,7 @@ public static partial class Game
         public int AppliedOnslaughtEffect;
         public bool AppliedTotemPlacementCritical;
         public bool AppliedEverlastingSacrifice;
+        public (int Attack, int Spell) OwnBastionModifiers;
         public (int Attack, int Spell) AppliedBastionBlock;
         public bool AppliedAugyreCriticalWindow;
         // The poison count the pools were last built with (-1 before any build through PoolsFor).
@@ -346,9 +347,9 @@ public static partial class Game
             foreach (var ally in player.Frames.Players())
             {
                 if (ReferenceEquals(ally, player) || ally.Closed || ally.LeavingArea || ally.PlayerLife == 0
-                    || !ReferenceEquals(ally.Area, player.Area) || ally.StatSourcesCache is not { } stats) continue;
-                Read(ally, stats.Sources.GetValueOrDefault(Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently),
-                    stats.Sources.GetValueOrDefault(Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently));
+                    || !ReferenceEquals(ally.Area, player.Area)
+                    || !ConditionalItemPools.TryGetValue(ally, out var source)) continue;
+                Read(ally, source.OwnBastionModifiers.Attack, source.OwnBastionModifiers.Spell);
             }
         return (attack, spell);
 
@@ -448,9 +449,9 @@ public static partial class Game
         bool samePoison = state.AppliedPoisonStacks < 0 ? poisonStacks == 0 : poisonStacks == state.AppliedPoisonStacks;
         bool sameTotemCritical = state.AppliedTotemPlacementCritical
             == player.RecentEvents.Happened(TotemPlacementCriticalEvent, now);
+        var (ownBastionAttack, ownBastionSpell) = state.OwnBastionModifiers;
         bool sameBastion = state.AppliedBastionBlock == BastionBlockAt(player, now, player.Walk.Position(now),
-            cached?.Sources.GetValueOrDefault(Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently) ?? 0,
-            cached?.Sources.GetValueOrDefault(Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently) ?? 0);
+            ownBastionAttack, ownBastionSpell);
 
         // The equipment snapshot can remain unchanged while Augyre opens or closes its attack crit window.
         bool augyreActive = (cached?.Sources.GetValueOrDefault(Stat.ElementalOverloadRotationActive) ?? 0) != 0
