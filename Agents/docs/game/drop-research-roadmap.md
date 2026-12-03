@@ -192,10 +192,16 @@ is not in the client tables needs a source and a confidence note.
   (`ItemDrops.NoRarityDropShare`). Unknown: whether it applied in Ruthless, and
   the absolute currency per map it should leave (the currency weights were not
   raised to make up for it).
-- Not sourced yet: the Ruthless party values (the client's `HardMode` constant
-  is read as Ruthless), how divination cards and gems scale in a party after
-  3.26, how much quantity the Delirium fog gives, and whether player rarity
-  affects gold.
+- Not sourced yet (no client data, patch note or measurement found): the
+  Ruthless party values (the client's `HardMode` constant is read as Ruthless),
+  how much rarer maps, uniques and currency are in Ruthless (maps use 0.35),
+  how divination cards and gems scale in a party after 3.26, the Delirium fog's
+  quantity and rarity (the client has no per-depth stat), the bonus per extra
+  rare monster modifier (no monster affix carries one; GGG confirms it exists),
+  the Divine Vessel drop rate, absolute currency per map, whether player rarity
+  affects gold, and any cap on the unique chance.
+- The wiki estimates a normal monster drops an item about 8% of the time
+  (Kalandra/Sanctum testing); `drop_normal_chance_pct` is 16.
 
 ## Definition of done
 

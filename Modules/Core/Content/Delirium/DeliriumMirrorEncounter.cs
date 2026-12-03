@@ -925,8 +925,8 @@ public sealed class DeliriumMirrorEncounter
     public void OnDrop(DropRoll drop)
     {
         if (!IsEligibleMap(drop.Player) || Existing(drop.Player) is not { Stage: MirrorStage.Active } state) return;
-        // Official PoE: Delirium fog depth / Delirium Orb % (20/40/60/80/100%) scales monster IIQ and IIR across all
-        // monsters in the fog (up to +100% IIQ and +200% IIR at 100% Deliriousness).
+        // The fog's depth gives the monsters in it item quantity and rarity (3.25.0 added them; 3.30.0 removed the
+        // quantity). The amounts are an estimate: neither the client data nor a public source gives them.
         int depth = Math.Clamp(state.DepthPercent, 0, 100);
         if (depth > 0)
         {
