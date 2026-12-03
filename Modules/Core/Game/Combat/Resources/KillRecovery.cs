@@ -102,6 +102,7 @@ public static partial class Game
                 * ((k.LifePct + (decimal)medallionPct) * 100m + poisonStacks * (decimal)conditions.LifePermyriadPerPoison) / 10_000m);
         player.PlayerLife = lifeChange < 0 ? VaalImmortalCallLife(player, (uint)Math.Max(0, life + lifeChange), now)
             : PetrifiedBlood.RecoverLife(player, life, lifeChange, ref session.LifeInstantCarry, minimum: 1);
+        if (lifeChange > 0) ReportHealed(player, "Life on kill", (long)player.PlayerLife - life);
         if (k.LifeLossPct > 0)
             player.PlayerLife = VaalImmortalCallLife(player,
                 (uint)Math.Max(0, player.PlayerLife - player.PlayerMaxLife * (long)k.LifeLossPct / 100), now);

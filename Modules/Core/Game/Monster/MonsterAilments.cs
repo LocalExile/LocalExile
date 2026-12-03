@@ -612,6 +612,7 @@ public static partial class Game
         if (sourceSkill != 0 && !spell && owned && m is { Hostile: true, EntranceGrace: false, Invulnerable: false }
             && skill?.GetValueOrDefault(WindburstDistanceStat) is > 0 and var movementMetres)
             TriggerWindburstLocked(player, sourceSkill, sourceEffect, m.Walk.Position(now), now, movementMetres, playerStats);
+        ReportHitDealt(player, targetId, m, mitigated, sourceSkill, owned, now, critical);
         PhantasmsOnHitLocked(player, m, sourceSkill, now, random, skill: skill);
         CursesOnHitLocked(player, m, sourceSkill, spell, now, skill, playerStats, playerHit, owned, random, meleeStrike);
         if (ownHit ?? playerHit)

@@ -483,7 +483,7 @@ public static partial class Game
                 var owner = spreadOwner is null ? player : DotOwner(player, spreadOwner);
                 if (lifeDamage > 0)
                     (m.Life, stageStarts) = owner is null ? TakeAreaDamageLocked(player.Area, m, lifeDamage, now)
-                        : TakeOwnerDamageLocked(owner, m, lifeDamage);
+                        : TakeOwnerDamageLocked(owner, m, lifeDamage, source: died);
                 m.Aggro = m.Life > 0;
                 if (m.Life == 0)
                 {

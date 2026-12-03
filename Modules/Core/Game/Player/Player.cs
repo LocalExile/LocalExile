@@ -1759,6 +1759,15 @@ public static partial class Game
                         ? Math.Min(lifeCap, Math.Max(afterBurn, (uint)((long)player.PlayerMaxLife * recoveryCeilingPct / 100)))
                         : lifeCap;
                     player.PlayerLife = lifeAfter = RecoveryPool.Advance(afterBurn, flaskCap, life, ref flaskCarry);
+                    if (PlayerHealedEvent.Any)
+                    {
+                        double regenOffered = suppressLifeRegen || vaalPact ? 0 : lifeRate * seconds + periodicLife + itemLifeRegen
+                            + (fortificationLife + wardBreakLife + preventedLife + unhingedHitLife) * lifeRegenFactor;
+                        ReportHealedShares(player, (long)afterNonFlask - lifeBefore, ("Regeneration", regenOffered),
+                            ("Leech", leeched.Life), ("Recoup", vaalPact ? 0 : recoupLife),
+                            ("Other", vaalPact ? 0 : lifeRecharge + wholeHealing + wholeChaosHealing + agnosticLife));
+                        ReportHealed(player, "Life flask", (long)lifeAfter - afterBurn);
+                    }
                     if (player.BladefallTrarthus is { PaysLife: true, Ended: false, OutOfLife: false } blades)
                     {
                         uint payment = Lifetap.PayOngoingLife(lifeAfter, blades.CostPerMinute * seconds / 60,
