@@ -17,6 +17,10 @@ sealed class IntentExecutor
 
     public int ActiveCount => active.Count;
     public int PendingCount => pending.Count;
+    public long Started { get; private set; }
+    public long Completed { get; private set; }
+    public long Rejected { get; private set; }
+    public long Cancelled { get; private set; }
 
     public bool IsActive(SpawnedMonster monster) => active.ContainsKey(monster);
 
@@ -25,7 +29,12 @@ sealed class IntentExecutor
     /// not by a stale dictionary write.</summary>
     public bool Start(SpawnedMonster monster, int generation, Func<Task> work)
     {
-        if (!TryBeginGeneration(monster, generation, out _)) return false;
+        if (!TryBeginGeneration(monster, generation, out _))
+        {
+            Rejected++;
+            return false;
+        }
+        Started++;
         var entry = new Pending(monster, generation);
         pending[monster] = entry;
         entry.Task = Run(entry, work);
@@ -121,6 +130,7 @@ sealed class IntentExecutor
     {
         if (!active.TryGetValue(monster, out var owned) || owned.Generation != generation) return false;
         active.Remove(monster);
+        Completed++;
         return true;
     }
 
@@ -130,7 +140,9 @@ sealed class IntentExecutor
     public bool CancelOwned(SpawnedMonster monster)
     {
         pending.Remove(monster);
-        return active.Remove(monster);
+        bool had = active.Remove(monster);
+        if (had) Cancelled++;
+        return had;
     }
 
     /// <summary>Drops a body that left the area without another action lifecycle step.</summary>
