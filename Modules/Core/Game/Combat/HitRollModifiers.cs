@@ -20,6 +20,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     public int ExtraChaos25Chance { get; init; }
     public int ExtraChaos50Chance { get; init; }
     public int ExtraChaos100Chance { get; init; }
+    public int ElementalExtraRolls { get; init; }
 
     public static HitRollModifiers From(Func<uint, int> get) => new(
         get(Stat.BaseExtraDamageRolls), get(Stat.BaseEnemyExtraDamageRolls),
@@ -40,6 +41,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         ExtraChaos25Chance = get(Stat.PctChanceToGain25PctNonChaosDamageToAddAsChaosDamage),
         ExtraChaos50Chance = get(Stat.PctChanceToGain50PctNonChaosDamageToAddAsChaosDamage),
         ExtraChaos100Chance = get(Stat.PctChanceToGain100PctNonChaosDamageToAddAsChaosDamage),
+        ElementalExtraRolls = get(Stat.ElementalDamageAdditionalRollsLuckyShocked) != 0 && get(Stat.IsShocked) != 0 ? 1 : 0,
     };
 
     public int DebilitateDamagePct { get; init; }
@@ -136,7 +138,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         if (criticalDoubleDamage == 0) return RollOutgoingHit(hit, random);
         double factor = DamageFactor * RollAreaMoreFactor(random);
         hit = WithRolledChaosGain(hit, random);
-        return (factor == 1 ? hit : hit.Scale(factor)).Roll(random, DamageExtraRolls);
+        return RollHitPacket(factor == 1 ? hit : hit.Scale(factor), random);
     }
 
     internal DamagePacket CompleteCriticalMultiplier(DamagePacket rolled, Random random, bool critical, long criticalDoubleDamage) =>
@@ -154,7 +156,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     public DamagePacket RollOutgoingHit(DamagePacket hit, Random random)
     {
         double factor = DamageFactor * RollDamageMultiplier(random) * RollAreaMoreFactor(random);
-        return WithRolledChaosGain(hit, random).Scale(factor).Roll(random, DamageExtraRolls);
+        return RollHitPacket(WithRolledChaosGain(hit, random).Scale(factor), random);
     }
 
     double RollAreaMoreFactor(Random random) =>
@@ -171,6 +173,16 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         if (ExtraChaos50Chance > 0 && RandomRolls.Chance(ExtraChaos50Chance, 100, random)) extraPct += 50;
         if (ExtraChaos100Chance > 0 && RandomRolls.Chance(ExtraChaos100Chance, 100, random)) extraPct += 100;
         return hit.WithPendingChaosGained(extraPct);
+    }
+
+    internal DamagePacket RollHitPacket(DamagePacket packet, Random random)
+    {
+        if (ElementalExtraRolls == 0) return packet.Roll(random, DamageExtraRolls);
+        int nonElemRolls = DamageExtraRolls;
+        int elemRolls = nonElemRolls < 0
+            ? nonElemRolls + ElementalExtraRolls
+            : Math.Max(nonElemRolls, ElementalExtraRolls);
+        return packet.RollElemental(random, nonElemRolls, elemRolls);
     }
 
     // Triple damage overrides double, so double only rolls when triple misses.

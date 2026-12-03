@@ -142,10 +142,15 @@ public static partial class Game
         bool fireCanIgnite = attacker(Stat.UniqueFireDamageShocks) == 0 && attacker(Stat.FireDamageCannotIgnite) == 0
             && attacker(Stat.VirtualFireDamageCannotIgnite) == 0;
         bool coldCanIgnite = attacker(Stat.UniqueColdDamageIgnites) != 0;
+        bool physicalCanIgnite = attacker(Stat.BasePhysicalDamageCanIgnite) != 0;
+        bool chaosCanIgnite = attacker(Stat.ChaosDamageCanIgniteChillAndShock) != 0 || attacker(Stat.BaseChaosDamageCanIgnite) != 0;
         double amount = 0;
         foreach (var (type, range) in damage.Components)
         {
-            if (type == DamageType.Fire ? fireCanIgnite : all || type == DamageType.Cold && coldCanIgnite)
+            if (type == DamageType.Fire ? fireCanIgnite
+                : all || type == DamageType.Cold && coldCanIgnite
+                || type == DamageType.Physical && physicalCanIgnite
+                || type == DamageType.Chaos && chaosCanIgnite)
                 amount += range.Min;
         }
         if (amount <= 0) return 0;
@@ -316,6 +321,7 @@ public static partial class Game
         Random random, int critAvoid = 0)
     {
         if (!a.OnPlayer || magnitude <= 0 || AlternateImmune(a, get)
+            || !MasteryMechanics.AllowsPlayerNonDamagingAilment(player, get, now)
             || RandomRolls.Chance(get(a.Avoid) + get(a.BaseAvoid) + get(Stat.AvoidAllElementalStatusPct) + critAvoid, 100, random))
             return;
         int reduction = get(Stat.SelfElementalStatusDurationMinusPct) - get(Stat.BaseAllAilmentDurationOnSelfPlusPct);

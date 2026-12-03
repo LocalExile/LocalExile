@@ -480,6 +480,8 @@ public static partial class Game
             intimidateRadius = Math.Max(intimidateRadius, 60);
         if (intimidateRadius > 0)
             auras.Add(new(0, "NearbyEnemiesAreIntimidatedUnique__1", IntimidatedBuffRow, intimidateRadius, [3], []));
+        if (DynamicScalingStats.NearbyUnnerveRadius(playerStats) is int unnerveRadius and > 0)
+            auras.Add(new(0, "NearbyEnemiesAreUnnervedUnique__1", UnnervedBuffRow, unnerveRadius, [3], []));
         bool alive = player.PlayerLife > 0;
         int crushRage = playerStats.GetValueOrDefault(Stat.NearbyEnemiesAreCrushedWhileYouHaveXRage);
         if (alive && crushRage > 0 && playerStats.GetValueOrDefault(Stat.CurrentRage) >= crushRage)

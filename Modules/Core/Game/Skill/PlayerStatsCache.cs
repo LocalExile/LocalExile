@@ -102,6 +102,8 @@ public static partial class Game
         // The items the steps last saw, and their change count (StatInput.Items).
         public PlayerInventories? Items;
         public long ItemChanges;
+        public AreaBuffs.RowChanges? BuffRows;
+        public long BuffRowVersion;
         public int WorldRevision;
         public long StatsEventRevision = -1;
         public long PlayerStatSourcesEventRevision = -1;
@@ -125,6 +127,13 @@ public static partial class Game
         graph.MarkRule((int)PlayerStatStep.Sources);
         // The client's panel and skills follow them, once for the frame.
         if (frame.ByFrame) lock (frame) frame.Publish ??= PlayerStatChange.Sources;
+    }
+
+    internal static void ObserveBuffRows(Player player, bool needed)
+    {
+        if (runningFrame is not { } frame) return;
+        frame.BuffRows = needed ? player.Area.Buffs.ObserveRows(player.Id) : null;
+        frame.BuffRowVersion = frame.BuffRows?.Version ?? 0;
     }
 
     // The step being run and its frame, for StatsChangeIn.
@@ -346,6 +355,8 @@ public static partial class Game
             && watched.TryGetValueUnrecorded(NearbyRareOrUniqueFlag, out bool wasNearby)
             && wasNearby != (player.PlayerLife > 0 && RareOrUniqueForStatSnapshot(player, clock)))
             graph.MarkRule((int)PlayerStatStep.Sources);
+        if (frame.BuffRows is { } buffRows && buffRows.Version != frame.BuffRowVersion)
+            graph.MarkRule((int)PlayerStatStep.TailOffence);
         runningFrame = frame;
         bool built;
         long statProbe = ConnectionPerformance.ProbeStart();
@@ -484,6 +495,14 @@ public static partial class Game
     public static void MarkPlayerStats(Player player, PlayerStatStep step)
     {
         if (FrameStatsOf.TryGetValue(player, out var frame) && frame.Graph is { } graph) graph.MarkRule((int)step);
+    }
+
+    /// <summary>A source changed during combat. Further reads must see it before the next Stats phase.</summary>
+    public static void InvalidatePlayerStatSources(Player player)
+    {
+        if (!FrameStatsOf.TryGetValue(player, out var frame)) return;
+        frame.Graph?.MarkRule((int)PlayerStatStep.Sources);
+        frame.ByFrame = false;
     }
 
     static void ReservedLifeLimitsChanged(Player player)
