@@ -212,6 +212,9 @@ public sealed class UltimatumCompletionTests
             { Mods = new(new Dictionary<uint, int> { [Stat.Of("map_nuke_everything")] = 1 }) };
             GameEvents.ResolveMapOpening(opening);
             Assert.Contains(opening.UnhandledContent, text => text.Contains("map rules block the trial"));
+            var unrelated = new MapOpening(owner.Player, [], false, opening.Opening, "");
+            GameEvents.ResolveMapOpening(unrelated);
+            Assert.Empty(unrelated.UnhandledContent);
             await GameEvents.RunPlayerEntered(owner.Player); await GameEvents.RunPlayerEntered(peer.Player);
             var npc = owner.Player.Npcs.Values.Single().Npc;
             Assert.Equal(2, npc.StateMachine!.SharedStates[npc.StateMachine.Names!.ToList().IndexOf("in_area")]);
