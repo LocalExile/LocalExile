@@ -112,6 +112,46 @@ interface IAbilitySelector
     MonsterAttack? Select(in MonsterAbilityContext context);
 }
 
+/// <summary>One stateful prelude that may take the turn before the regular rotation. Policies are ordered and
+/// composable; the selector does not know which concrete policy fired.</summary>
+interface IAbilityPolicy
+{
+    string Name { get; }
+    MonsterAttack? Select(in MonsterAbilityContext context);
+}
+
+sealed class TeleportOpenerPolicy : IAbilityPolicy
+{
+    public static TeleportOpenerPolicy Instance { get; } = new();
+    public string Name => "opener";
+    public MonsterAttack? Select(in MonsterAbilityContext context) => BossKits.Opener(context);
+}
+
+sealed class DefaultBurstPolicy : IAbilityPolicy
+{
+    public static DefaultBurstPolicy Instance { get; } = new();
+    public string Name => "burst";
+    public MonsterAttack? Select(in MonsterAbilityContext context) => BossKits.Burst(context);
+}
+
+sealed class MeleeWalkUpPolicy : IAbilityPolicy
+{
+    public static MeleeWalkUpPolicy Instance { get; } = new();
+    public string Name => "walk-up";
+    public MonsterAttack? Select(in MonsterAbilityContext context) =>
+        BossKits.WalkUp(context.Monster, context.Now, context.Distance);
+}
+
+/// <summary>The selector seam used by the planner. `Game_AI_NEXT=0` keeps the legacy heuristic; `1` uses the utility
+/// selector. Both share the same preludes and parity corpus, so switching the flag does not change a choice.</summary>
+static class MonsterAbilitySelection
+{
+    public static MonsterAttack? Select(in MonsterAbilityContext context) =>
+        Game.MonsterAiNextEnabled
+            ? UtilityAbilitySelector.Default.Select(context)
+            : LegacyAbilitySelector.Default.Select(context);
+}
+
 /// <summary>The legacy BossKits heuristic behind the selector seam. It is the default until the utility selector passes
 /// its parity corpus.</summary>
 sealed class LegacyAbilitySelector : IAbilitySelector
@@ -129,14 +169,24 @@ sealed class UtilityAbilitySelector : IAbilitySelector
 {
     public static UtilityAbilitySelector Default { get; } = new();
 
-    public MonsterAttack? Select(in MonsterAbilityContext context) => SelectCore(context, out _, out _);
+    /// <summary>The ordered preludes. They are policies rather than branches so a boss or a later stage can add one
+    /// without editing the rotation.</summary>
+    public IReadOnlyList<IAbilityPolicy> Policies { get; init; } =
+    [
+        TeleportOpenerPolicy.Instance,
+        DefaultBurstPolicy.Instance,
+        MeleeWalkUpPolicy.Instance,
+    ];
+
+    public MonsterAttack? Select(in MonsterAbilityContext context) => SelectCore(context, out _, out _, out _);
 
     /// <summary>The diagnostic path. <see cref="Select"/> deliberately avoids this allocation; traces are opt-in.</summary>
     public AbilityChoice? Choose(in MonsterAbilityContext context)
     {
-        var attack = SelectCore(context, out int best, out double score);
+        var attack = SelectCore(context, out int best, out double score, out string? policy);
         if (attack is null) return null;
-        if (best < 0) return ChoiceFor(context, attack, score, [("policy", score)]);
+        if (policy is not null) return ChoiceFor(context, attack, 1, [("policy:" + policy, 1)]);
+        if (best < 0) return ChoiceFor(context, attack, 0, [("policy:fallback", 0)]);
         var entry = context.Monster.Kit[best];
         var slot = SlotOf(context, best);
         List<(string Name, double Score)> considerations = new(MonsterAbilityConsiderations.Gates.Count);
@@ -145,18 +195,22 @@ sealed class UtilityAbilitySelector : IAbilitySelector
         return new(AbilityDefinition.FromKit(entry), entry.Attack, score, considerations);
     }
 
-    static MonsterAttack? SelectCore(in MonsterAbilityContext context, out int best, out double score)
+    MonsterAttack? SelectCore(in MonsterAbilityContext context, out int best, out double score, out string? policy)
     {
         best = -1;
         score = 0;
+        policy = null;
         var monster = context.Monster;
         if (monster.Kit.Count == 0) return monster.Attack;
 
         // The stateful preludes are shared with the legacy selector: a form's teleport opener, a ranged default burst,
         // and a melee walk-up all spend or keep kit state, so both selectors must use the same code.
-        if (BossKits.Opener(context) is { } opener) return opener;
-        if (BossKits.Burst(context) is { } burst) return burst;
-        if (BossKits.WalkUp(monster, context.Now, context.Distance) is { } walk) return walk;
+        foreach (var prelude in Policies)
+            if (prelude.Select(context) is { } attack)
+            {
+                policy = prelude.Name;
+                return attack;
+            }
 
         best = BestRotation(context, out score);
         return best >= 0 ? monster.Kit[best].Attack : BossKits.SelectFallback(context);

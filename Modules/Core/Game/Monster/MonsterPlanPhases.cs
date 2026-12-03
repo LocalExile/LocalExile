@@ -112,7 +112,8 @@ public static partial class Game
         // so StepWalkUp never tests a melee chase against a newly chosen ranged reach.
         if (m.Aggro && m.Kit.Count > 0 && MonsterAiCadence.Due(now, m.BusyUntil) && m.ClientSwingAt is null && !cadence.SwingPending(m))
         {
-            var chosen = BossKits.Choose(player, id, m, now, distance, cachedAreaLists: true);
+            var chosen = MonsterAbilitySelection.Select(
+                new(player, id, m, now, distance, CachedAreaLists: true));
             if (chosen?.SkillId != m.Attack?.SkillId) m.ClientChase = null;
             m.Attack = chosen;
         }
@@ -212,7 +213,8 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
             && player.Layout.Sight is { } sight && GameServer.Core.World.ClientPathfinder.LineBelow((mx, my), (px, py), sight, 1);
         if (blockedShot && m.Kit.Count > 1 && MonsterAiCadence.Due(now, m.BusyUntil) && m.ClientSwingAt is null && !cadence.SwingPending(m))
         {
-            var unblocked = BossKits.Choose(player, id, m, now, distance, cachedAreaLists: true, rangedBlocked: true);
+            var unblocked = MonsterAbilitySelection.Select(
+                new(player, id, m, now, distance, CachedAreaLists: true, RangedBlocked: true));
             if (unblocked is not null && unblocked.SkillId != m.Attack?.SkillId)
             {
                 m.ClientChase = null;
