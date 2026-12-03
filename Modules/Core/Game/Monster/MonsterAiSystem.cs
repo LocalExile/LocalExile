@@ -25,6 +25,7 @@ public static partial class Game
     sealed class AreaAiRuntime
     {
         public readonly MonsterAiCadence Cadence = new();
+        public readonly AiTickBudget Budget = new();
         public Task Pass = Task.CompletedTask;
     }
     static readonly RuleTable<GameArea, AreaAiRuntime> AreaRuntimes = new();
@@ -48,10 +49,12 @@ public static partial class Game
         if (!ServerTrace.Ai) return;
         var scheduler = SchedulerFor(area);
         var executor = ExecutorFor(area);
+        var runtime = RuntimeFor(area);
         long expected = executor.Completed + executor.Cancelled + executor.ActiveCount;
         string invariant = executor.Started == expected ? "ok" : $"BROKEN expected={expected}";
         Console.WriteLine($"[gateway] ai ownership area {area.Frame}: scheduler={scheduler.Count} "
             + $"planned={scheduler.Planned} lod={(MonsterAiLodEnabled ? 1 : 0)} "
+            + $"budgetHits={runtime.Budget.Overruns} tickMs={runtime.Budget.LastMilliseconds:0.000} "
             + $"started={executor.Started} completed={executor.Completed} rejected={executor.Rejected} "
             + $"cancelled={executor.Cancelled} active={executor.ActiveCount} pending={executor.PendingCount} "
             + $"invariant={invariant}");
@@ -98,11 +101,16 @@ public static partial class Game
         // One pass at a time per area: its orders wait at their frame's gates, and the next pass waits for the last.
         if (!runtime.Pass.IsCompleted) return;
         List<(Player Player, PlayerUpdatesState Updates, MonsterAiPlan Plan)>? plans = null;
-        foreach (var peer in frames.Players())
+        runtime.Budget.Begin();
+        try
         {
-            if (!AreaAiPlayerCurrent(peer, out var updates)) continue;
-            (plans ??= []).Add((peer, updates, PlanMonsterAiNext(area, peer, updates, runtime)));
+            foreach (var peer in frames.Players())
+            {
+                if (!AreaAiPlayerCurrent(peer, out var updates)) continue;
+                (plans ??= []).Add((peer, updates, PlanMonsterAiNext(area, peer, updates, runtime)));
+            }
         }
+        finally { runtime.Budget.End(); }
         if (plans is not null) runtime.Pass = SendMonsterAiArea(runtime, plans);
     }
 
@@ -127,7 +135,7 @@ public static partial class Game
         {
             using (ProjectileMutation(peer, phase: "ai"))
                 return MonsterAiPass.Run(peer, runtime.Cadence, now, clocked: false,
-                    think: (_, m) => ThinkNow(scheduler, m, now));
+                    think: (_, m) => ThinkNow(scheduler, m, now) && runtime.Budget.Allow());
         }
         finally { (AreaUpdateContext.Value, Program.ProjectileOutputGuard.Value) = (context, guard); }
     }
