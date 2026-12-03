@@ -1204,7 +1204,7 @@ public static partial class Game
             double dx = at.X - origin.X, dy = at.Y - origin.Y;
             if (dx * dx + dy * dy > r2) continue;
             MonsterBrains.SetAggro(mate, true);
-            mate.ReturningHome = false;
+            MonsterBrains.SetReturningHome(mate, false, now);
             mate.LastTarget = null;
             if (mate.Target is null && player.PlayerLife > 0 && !InGracePeriod(player))
                 MonsterBrains.SetTarget(mate, player);
@@ -1325,7 +1325,7 @@ public static partial class Game
                 {
                     if (!runner || !CanLeashReturn(player, id, m) || m.Walk.MovementBlocked(now))
                     {
-                        if (runner) m.ReturningHome = false;
+                        if (runner) MonsterBrains.SetReturningHome(m, false, now);
                         continue;
                     }
                     double homeDist = Dist((mx, my), m.SpawnAnchor);
@@ -1343,7 +1343,7 @@ public static partial class Game
                     }
                     if (reaggroTarget is not null)
                     {
-                        m.ReturningHome = false;
+                        MonsterBrains.SetReturningHome(m, false, now);
                         MonsterBrains.SetTarget(m, reaggroTarget);
                         if (!ReferenceEquals(reaggroTarget, player))
                         {
@@ -1356,7 +1356,7 @@ public static partial class Game
                     }
                     else if (homeDist <= 6 || (m.Walk.Reached && !m.Walk.ReachedGoal && m.LastTarget == m.SpawnAnchor))
                     {
-                        m.ReturningHome = false;
+                        MonsterBrains.SetReturningHome(m, false, now);
                         m.LastTarget = null;
                         continue;
                     }
@@ -1386,7 +1386,7 @@ public static partial class Game
                 if (!m.Aggro && d <= MonsterNoticeRange(m))
                 {
                     MonsterBrains.SetAggro(m, true);
-                    m.ReturningHome = false;
+                    MonsterBrains.SetReturningHome(m, false, now);
                     m.LastTarget = null;
                     AlertPackLocked(player, m, (mx, my), now);
                 }
@@ -1428,7 +1428,7 @@ public static partial class Game
                     cadence.ClearPendingSwing(m);
                     if (CanLeashReturn(player, id, m) && Dist((mx, my), m.SpawnAnchor) > 6 && !m.Walk.MovementBlocked(now))
                     {
-                        m.ReturningHome = true;
+                        MonsterBrains.SetReturningHome(m, true, now);
                         var beforeLeash = m.Walk.Save();
                         var fromLeash = PlaceMove(plan, m, m.SpawnAnchor, now);
                         m.LastTarget = m.SpawnAnchor;
@@ -1512,7 +1512,7 @@ public static partial class Game
                         continue;
                     }
                     if (now < m.Walk.ArrivesAt) continue;
-                    m.Fleeing = false;
+                    MonsterBrains.SetFleeing(m, false, now);
                 }
                 // A swing that has only just been ordered: the client's monster has not begun it while the player is out of
                 // reach, it walks after the player until it can (07 §5), so the chase goes on and the swing is off.

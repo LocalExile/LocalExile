@@ -79,15 +79,20 @@ sealed class MonsterBrain
     /// stages replace this with the authoritative <see cref="TryEnter"/> path.</summary>
     public void Observe(MonsterState state, Player? target, bool aggro, (int X, int Y) lastKnownTarget, double now)
     {
-        if (State != state)
-        {
-            State = state;
-            PhaseEnteredAt = now;
-        }
+        ForceState(state, now);
         Target = target;
         Aggro = aggro;
         LastKnownTarget = lastKnownTarget;
         NextThinkAt = now;
+    }
+
+    /// <summary>Records a state the existing code already decided, without validating the transition. Used only by
+    /// the migration mirror; authoritative writes use <see cref="TryEnter"/>.</summary>
+    public void ForceState(MonsterState state, double now)
+    {
+        if (State == state) return;
+        State = state;
+        PhaseEnteredAt = now;
     }
 
     public bool TryEnter(MonsterState next, double now, out string? reason)
@@ -201,6 +206,26 @@ static class MonsterBrains
     {
         monster.Target = target;
         if (Game.MonsterAiNextEnabled) Of(monster).Target = target;
+    }
+
+    /// <summary>Writes the flee flag to the old field and, on the new path, mirrors it as <see cref="MonsterState.Flee"/>.
+    /// Clearing it returns the mirror to idle; the next planner pass derives alert/chase from aggro.</summary>
+    public static void SetFleeing(SpawnedMonster monster, bool fleeing, double now)
+    {
+        monster.Fleeing = fleeing;
+        if (!Game.MonsterAiNextEnabled) return;
+        var brain = Of(monster);
+        brain.ForceState(fleeing ? MonsterState.Flee : MonsterState.Idle, now);
+    }
+
+    /// <summary>Writes the leash-return flag to the old field and, on the new path, mirrors it as
+    /// <see cref="MonsterState.Return"/>.</summary>
+    public static void SetReturningHome(SpawnedMonster monster, bool returning, double now)
+    {
+        monster.ReturningHome = returning;
+        if (!Game.MonsterAiNextEnabled) return;
+        var brain = Of(monster);
+        brain.ForceState(returning ? MonsterState.Return : MonsterState.Idle, now);
     }
 }
 
