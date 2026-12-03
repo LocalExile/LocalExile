@@ -490,7 +490,13 @@ static class PerfBench
         _ = ConsoleLog.Value;
         var wire = new Wire();
         const string id = "1_1_2";
-        const int Crowd = 60, Idle = 140;
+        const int Crowd = 60;
+        // Game_PERF_IDLE / Game_PERF_IDLE_MIN / Game_PERF_IDLE_SPREAD: the LOD measurement's idle crowd (defaults keep
+        // the historical 140 idle, at least 150 cells away and up to 400). A smaller minimum with a tighter spread
+        // makes them awake but idle, which is what simulation LOD targets.
+        int Idle = int.TryParse(Environment.GetEnvironmentVariable("Game_PERF_IDLE"), out int idle) ? idle : 140;
+        int idleMin = int.TryParse(Environment.GetEnvironmentVariable("Game_PERF_IDLE_MIN"), out int min) ? min : 150;
+        int idleSpread = int.TryParse(Environment.GetEnvironmentVariable("Game_PERF_IDLE_SPREAD"), out int spreadMax) ? spreadMax : 400;
         ushort hash = AreaTransitionCatalog.HashOf(id)!.Value;
         var layout = AreaLayouts.For(hash, 1);
         var player = Player(layout, 1, wire);
@@ -506,9 +512,9 @@ static class PerfBench
         int placed = 0;
         for (int attempt = 0; placed < Crowd + Idle && attempt < (Crowd + Idle) * 50; attempt++)
         {
-            int spread = placed < Crowd ? 40 : 400;
+            int spread = placed < Crowd ? 40 : idleSpread;
             int x = px + random.Next(-spread, spread + 1), y = py + random.Next(-spread, spread + 1);
-            if (placed >= Crowd && Math.Max(Math.Abs(x - px), Math.Abs(y - py)) < 150) continue;
+            if (placed >= Crowd && Math.Max(Math.Abs(x - px), Math.Abs(y - py)) < idleMin) continue;
             if (!layout.WalkableFor(x, y, 2)) continue;
             await Game.SpawnMonster(player, kinds[placed % kinds.Count], 5,
                 MonsterRarity.Normal, x, y, log: false);
@@ -555,6 +561,7 @@ static class PerfBench
         long workBefore = ThreadPool.CompletedWorkItemCount;
         long sentBefore = Interlocked.Read(ref wire.Received);
         long linesBefore = LogLines();
+        long thinksBefore = Game.SchedulerFor(player.Area).Planned;
         var clock = Stopwatch.StartNew();
         await Task.Delay(TimeSpan.FromSeconds(Seconds));
         double elapsed = clock.Elapsed.TotalSeconds;
@@ -574,6 +581,7 @@ static class PerfBench
         Record("busy", "thread-pool work items per game second", (ThreadPool.CompletedWorkItemCount - workBefore) / elapsed, "/s");
         Record("busy", "bytes sent per game second", (Interlocked.Read(ref wire.Received) - sentBefore) / elapsed, "B/s");
         Record("busy", "aggro monsters", player.Area.Monsters.Values.Count(m => m.Aggro), "");
+        Record("busy", "AI thinks per game second", (Game.SchedulerFor(player.Area).Planned - thinksBefore) / elapsed, "/s");
         Record("busy", "log lines per game second", (LogLines() - linesBefore) / elapsed, "/s");
     }
 
