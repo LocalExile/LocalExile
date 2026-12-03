@@ -336,6 +336,19 @@ public static class HeistPlanning
             return true;
         }
 
+        if (contractEntry.Item.HeistContract is { } contract)
+        {
+            var progress = HeistProgress.Load(player);
+            foreach (var job in contract.Jobs)
+                if (!rogues.Any(r => r != InstanceHeist.EmptyRogueSlot && HeistProgress.EffectiveJobLevel(player, progress, r, job.Row) >= job.Level))
+                {
+                    var jobs = ClientTables.TableOrEmpty("HeistJobs");
+                    string jobName = (job.Row < jobs.Count ? jobs[job.Row].Text("Name") : null) ?? $"job {job.Row}";
+                    await PlayerOf(player).Tell($"This contract requires a rogue with {jobName} level {job.Level}.");
+                    return true;
+                }
+        }
+
         // Heist biome .dgr graphs (HeistBunker*, HeistMines*, etc.) have 0 nodes and are built dynamically by HeistPlugin.
         // Never fake a broken area transition or destroy the player's contract/Markers while HeistPlugin is unported.
         if (!LevelGenerator.PortsPlugin(HeistTables.HeistPluginId))

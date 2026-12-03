@@ -219,6 +219,14 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// (0x1424dc030). The bytes come from <see cref="ContentData"/>[<see cref="SanctumKeyContentKey"/>].</summary>
     public const int SanctumKeyEmptySize = 36;
 
+    /// <summary><see cref="ContentData"/> key holding the HeistContract component's bytes (hex,
+    /// <see cref="HeistContractState.ToHex"/>); absent or malformed: a contract of the item's level with no objective
+    /// or job.</summary>
+    public const string HeistContractContentKey = "HeistContract";
+
+    /// <summary>The contract this item carries (<see cref="HeistContractContentKey"/>), or null.</summary>
+    public HeistContractState? HeistContract => HeistContractState.FromHex(ContentData?.GetValueOrDefault(HeistContractContentKey));
+
     /// <summary>A vendor price: (item type hash, amount) entries, Base flag bit 7 (17-npcs.md §5). Empty for items not
     /// in a shop.</summary>
     public IReadOnlyList<(uint TypeHash, uint Amount)> Price { get; init => field = Owned.List(value); } = [];
@@ -233,7 +241,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     public static readonly HashSet<string> NoData = ["LocalStats", "AttributeRequirements", "Weapon", "Usable", "Flask", "Quest", "Shield", "RenderItem"];
 
     /// <summary>Components <see cref="Payload"/> can write.</summary>
-    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "UltimatumTrial", "ExpeditionSaga", "MercenaryContract", "BrequelFruit", "SanctumKey"];
+    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "HeistBlueprint", "HeistContract", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "UltimatumTrial", "ExpeditionSaga", "MercenaryContract", "BrequelFruit", "SanctumKey"];
 
     /// <summary>The character level the item requires, sent in the Mods component (+0x2bc). The client keeps the byte
     /// it receives (it only recomputes it, 0x1421e6d40, when an item's mods change on its side) and shows it in the
@@ -358,6 +366,9 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                     break;
                 case "HeistBlueprint":
                     (HeistBlueprint ?? new HeistBlueprintState(0, 1, 1, false, [])).Write(w);
+                    break;
+                case "HeistContract":
+                    (HeistContract ?? new HeistContractState(0, ItemLevel, byte.MaxValue, [], [])).Write(w);
                     break;
                 case "DeepwaterChart":
                     var chart = Chart ?? new ChartData(0, 0, 0);

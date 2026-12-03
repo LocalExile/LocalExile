@@ -683,8 +683,9 @@ Verified wire layouts in 3.29.3c/d `Client/Game.exe`:
   `HeistPlugin` terrain plugin, so `0x0279` / `0x027e` keep contracts and Markers rather than opening broken portals.
 - **HeistContract** item component (writer `0x1424ac540`, reader `0x1424ac770`): `u32 LE` seed,
   `u8` area level, `u8` `HeistObjectives` row, `u8` job count, `u8` NPC count, `jobCount × (u8 HeistJobs row, u8 level)`,
-  `npcCount × u8 HeistNPCs row`. Adiyah's `EndlessHeistContracts` option (`NPCTalkCategory` row 39, `NPCShop` row 37)
-  and contract drops/execution await `HeistContract` item save support and `HeistPlugin` terrain generation.
+  `npcCount × u8 HeistNPCs row`. Saved in the item's `ContentData` (`HeistContract`, hex). Adiyah's
+  `EndlessHeistContracts` option (`NPCTalkCategory` row 39, `NPCShop` row 37) opens a contract buy window; running a
+  contract still awaits `HeistPlugin` terrain generation.
 
 ### Horticrafting Station (recipe browser and execution)
 

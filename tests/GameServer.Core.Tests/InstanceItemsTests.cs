@@ -210,8 +210,21 @@ public class InstanceItemsTests
     [Fact]
     public void Unsupported_components_are_refused()
     {
-        Assert.False(Item.CanSerialize(["Base", "HeistContract"]));
-        Assert.Throws<ArgumentException>(() => new Item(1, ["HeistContract"], 0).Payload());
+        Assert.False(Item.CanSerialize(["Base", "UnknownComponent"]));
+        Assert.Throws<ArgumentException>(() => new Item(1, ["UnknownComponent"], 0).Payload());
+    }
+
+    [Fact]
+    public void Heist_contract_component_follows_the_native_reader()
+    {
+        var contract = new HeistContractState(0x01020304, 70, 5, [new HeistJob(2, 4)], [7]);
+        var item = new Item(1, ["HeistContract"], 0)
+        {
+            ContentData = new Dictionary<string, string> { [Item.HeistContractContentKey] = contract.ToHex() },
+        };
+        byte[] p = item.Payload();
+        Assert.Equal(new byte[] { 4, 3, 2, 1, 70, 5, 1, 1, 2, 4, 7 }, p[^11..]);
+        Assert.Equal(contract.ToHex(), HeistContractState.FromHex(contract.ToHex())!.ToHex());
     }
 
     [Fact]
