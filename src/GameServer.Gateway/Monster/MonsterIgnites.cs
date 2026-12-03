@@ -130,11 +130,12 @@ public sealed class MonsterIgnites
 
     // Spread: its proliferation radius in cells (0: it does not spread). Proliferated: the copy another monster's
     // spreading ignite puts on this one, set again every AI tick (<see cref="Proliferated"/>).
-    readonly partial record struct Ignite(double From, double Until, double DamagePerSecond, bool Aggravated = false, int Spread = 0,
+    readonly record struct Ignite(double From, double Until, double DamagePerSecond, bool Aggravated = false, int Spread = 0,
         bool Proliferated = false, int DamageTakenPct = 0, ulong? Source = null, int ConcurrentLimit = 1, long Id = 0,
         KillLootSupport Loot = default, Player? SpreadOwner = null)
     {
         public bool Malediction { get; init; }
+        public int PhysicalConversion { get; init; }
     }
     public readonly record struct SpreadingIgnite(double DamagePerSecond, double Until, int Radius, KillLootSupport Loot,
         int DamageTakenPct, Player? Owner)
@@ -332,11 +333,6 @@ public sealed class MonsterIgnites
 
     public bool Burning => active.Count > 0;
     public bool BurningAt(double now) => active.Any(ignite => ignite.From <= now && now < ignite.Until);
-
-    readonly partial record struct Ignite
-    {
-        public int PhysicalConversion { get; init; }
-    }
 
     int spreadPhysicalConversion;
 
