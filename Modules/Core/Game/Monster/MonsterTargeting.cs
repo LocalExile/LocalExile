@@ -19,6 +19,51 @@ public static partial class Game
 {
     /// <summary>The current target-ownership rule, extracted verbatim so the behavior can be frozen and compared while
     /// the new perception/target-selector path is built.</summary>
+    /// <summary>Forces the acting player when a decoy totem owns the monster. It mirrors the first branch of the legacy
+    /// rule; the legacy selector stays in charge until the composite is wired.</summary>
+    internal sealed class DecoyTargetSelector : ITargetSelector
+    {
+        public static readonly DecoyTargetSelector Instance = new();
+
+        public bool ShouldActFor(in MonsterTargetContext context)
+        {
+            if (DecoyTarget(context.Monster, context.Now) is not { } decoy
+                || !ReferenceEquals(decoy.Owner, context.Player)) return false;
+            context.Monster.Target = context.Player;
+            return true;
+        }
+    }
+
+    /// <summary>Forces the acting player when a taunt names them, even out of reach. It keeps the legacy liveness,
+    /// area, and grace checks.</summary>
+    internal sealed class TauntTargetSelector : ITargetSelector
+    {
+        public static readonly TauntTargetSelector Instance = new();
+
+        public bool ShouldActFor(in MonsterTargetContext context)
+        {
+            if (context.Monster.TauntedUntil <= context.Now || context.Monster.TauntingPlayerId is not uint source)
+                return false;
+            var taunter = source == context.Player.Id ? context.Player : context.Player.Instance.Player(source);
+            if (taunter is null || !ReferenceEquals(taunter, context.Player)) return false;
+            if (!TargetLive(taunter, context.Player) || !ReferenceEquals(taunter.Area, context.Player.Area)
+                || InGracePeriod(taunter)) return false;
+            context.Monster.Target = context.Player;
+            return true;
+        }
+    }
+
+    /// <summary>Runs selectors in priority order; the first that accepts owns the pass.</summary>
+    internal sealed class CompositeTargetSelector(params ITargetSelector[] selectors) : ITargetSelector
+    {
+        public bool ShouldActFor(in MonsterTargetContext context)
+        {
+            foreach (var selector in selectors)
+                if (selector.ShouldActFor(context)) return true;
+            return false;
+        }
+    }
+
     /// <summary>A minimal nearest-player selector. It keeps the incumbent target unless the candidate is closer by
     /// <see cref="TargetMargin"/>, so two players standing side by side do not make the monster flip.</summary>
     internal sealed class NearestTargetSelector : ITargetSelector
