@@ -1890,57 +1890,8 @@ public static partial class Game
 
     /// <summary>The orders of an AI pass (its moves, chases and legs), each as the record it writes when its turn comes:
     /// on a lockstep client the walk is placed then, at the start of the frame being sent (LockstepOrderFrom).</summary>
-    public static List<(uint Id, SpawnedMonster M, int Action, Func<byte[]?> Packet, string? Log)> MonsterAiOrders(Player player, MonsterAiPlan plan)
-    {
-        var orders = new List<(uint Id, SpawnedMonster M, int Action, Func<byte[]?> Packet, string? Log)>();
-        const ushort Move = 0x2909;
-        // A chase is re-ordered every few ticks: its lines only with Game_TRACE=ai (the packet history keeps them).
-        foreach (var (id, m, action, from, to, why) in plan.Moves)
-            orders.Add((id, m, action, () => PlanMoveAtGate(player, plan, id, m, action, from, to, why),
-                ServerTrace.Ai || why == "gives up" ? $"0x01ab monster 0x{id:x} {why}: move from {from} to {to}" : null));
-        foreach (var (id, m, action, from, to) in plan.Chases)
-            orders.Add((id, m, action, () => ChaseAtGate(player, plan, id, m, action, from, to),
-                ServerTrace.Ai ? $"0x01ab monster 0x{id:x} chases the player from {from} to {to}" : null));
-        foreach (var (id, m, action, from, to) in plan.Legs)
-            orders.Add((id, m, action, () =>
-                {
-                    var aim = to;
-                    bool noWay = false;
-                    if (LockstepOrderFrom(player, plan, id, m, action, from, at =>
-                    {
-                        var (here, leg, attack) = PlaceLockstepLeg(player, m, action, at);
-                        (aim, noWay) = (leg, attack);
-                        return here;
-                    }) is not { } start) return null;
-                    if (noWay)
-                    {
-                        if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) leg finds no way from {start}: attack order at the player {aim}");
-                        return InstanceProtocol.ActionStarted(id, start.X, start.Y, aim.X, aim.Y, m.Attack!.SkillId, m.NextSequence(), 0, targetObjectId: player.Id);
-                    }
-                    return InstanceProtocol.ActionStarted(id, start.X, start.Y, aim.X, aim.Y, Move, NextMonsterMoveSequence(player, m), player.MonsterOrderFlags);
-                },
-                ServerTrace.Ai ? $"0x01ab monster 0x{id:x} chases a leg from {from} to {to}" : null));
-        foreach (var (id, m, action, from, to) in plan.MoveLegs)
-            orders.Add((id, m, action, () =>
-                {
-                    var aim = to;
-                    bool taken = true;
-                    if (LockstepOrderFrom(player, plan, id, m, action, from, at =>
-                    {
-                        var (here, leg, take) = PlaceLockstepMoveLeg(m, to, at);
-                        (aim, taken) = (leg, take);
-                        return here;
-                    }) is not { } start) return null;
-                    if (!taken)
-                    {
-                        if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) Move to {aim} within 2 cells of {start}: not sent, its walk goes on");
-                        return null;
-                    }
-                    return InstanceProtocol.ActionStarted(id, start.X, start.Y, aim.X, aim.Y, Move, NextMonsterMoveSequence(player, m), player.MonsterOrderFlags);
-                },
-                ServerTrace.Ai ? $"0x01ab monster 0x{id:x} chases from {from} to {to}" : null));
-        return orders;
-    }
+    public static List<(uint Id, SpawnedMonster M, int Action, Func<byte[]?> Packet, string? Log)> MonsterAiOrders(Player player, MonsterAiPlan plan) =>
+        MonsterOrderPresenter.Orders(player, plan, MonsterIntents.FromPlan(plan));
 
     public static async Task RunPlannedMonsterSwing(Player player, MonsterAiCadence cadence, uint id, SpawnedMonster m, int action, double? begunAt = null)
     {
