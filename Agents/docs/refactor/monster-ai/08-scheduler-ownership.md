@@ -229,6 +229,9 @@ Landed:
   and releases the generation only when it ends; duplicate generations are
   rejected. `_ =` is gone from the new swing path (the legacy `0` path keeps
   it). The packet path itself is unchanged.
+- Target change cancels executor ownership exactly once (`CancelOwned`), on
+  top of the existing `ActionGeneration++` that already prevents stale contact.
+  The running task may finish, but it cannot release a newer generation.
 - Tests: `AreaAiSchedulerTests`, `IntentExecutorTests`,
   `MonsterIntentQueueTests`.
 
@@ -236,7 +239,7 @@ This is model-only: the existing per-player `AreaMonsterAi` path and the
 `_ =` sends are unchanged. The next slice is the first wiring behind
 `Game_AI_NEXT`, one action type at a time.
 
-Verified: build 0 errors, 0 warnings; fast set 114/114 with `Game_AI_NEXT=0`
+Verified: build 0 errors, 0 warnings; fast set 115/115 with `Game_AI_NEXT=0`
 and `1`; `PerfBench planner` with the flag on is ~0.71 ms/step (baseline
 ~1.04 ms), so the heartbeat and executor-owned task stay inside budget.
 
@@ -261,6 +264,8 @@ aee3bebc8 refactor(monster-ai): run area scheduler and register spawns (stage 7)
 84d6d13cd test(monster-ai): cover generation ownership guard (stage 7)
 9f3314863 refactor(monster-ai): let executor own swing tasks (stage 7)
 01a6a946c test(monster-ai): cover executor-owned tasks (stage 7)
+50314f1fb refactor(monster-ai): cancel executor ownership on target change (stage 7)
+861ff585a test(monster-ai): cover cancel-once ownership (stage 7)
 ```
 
 Next:

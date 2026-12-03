@@ -1,6 +1,6 @@
 # Monster AI refactor — context snapshot
 
-Snapshot: 2026-12-03, branch `ai`, HEAD `01a6a946c`.
+Snapshot: 2026-12-03, branch `ai`, HEAD `861ff585a`.
 Use this file first after a context compression, a hand-off, or a long pause.
 It links to the detailed stage files; it does not replace them.
 
@@ -34,7 +34,8 @@ An area-owned scheduler now runs before the per-player pass and registers
 hostile spawns, but it only heartbeats `NextThinkAt`; decisions and packets are
 still produced by the old path. At `Game_AI_NEXT=1`, the area executor starts
 and owns the swing task; it releases the generation when the task ends, and the
-new path has no `_ =`.
+new path has no `_ =`. A target change cancels executor ownership once, beside
+the existing `ActionGeneration++`.
 
 ## 2. Code map (post Stage 3)
 
@@ -193,7 +194,7 @@ Build once:
 dotnet build GameServer.slnx
 ```
 
-Fast loop after every slice (about 6 seconds, 114 tests):
+Fast loop after every slice (about 7 seconds, 115 tests):
 
 ```powershell
 dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
@@ -322,6 +323,8 @@ opt-in diagnostic path.
 ## 9. Recent commit spine
 
 ```
+861ff585a test(monster-ai): cover cancel-once ownership (stage 7)
+50314f1fb refactor(monster-ai): cancel executor ownership on target change (stage 7)
 01a6a946c test(monster-ai): cover executor-owned tasks (stage 7)
 9f3314863 refactor(monster-ai): let executor own swing tasks (stage 7)
 84d6d13cd test(monster-ai): cover generation ownership guard (stage 7)
