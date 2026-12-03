@@ -159,6 +159,7 @@ public static class MapTempests
             if (now < next || Present.FirstOrDefault(p => p.PlayerLife > 0) is not { } target) return;
             next = now + Interval;
             int sequence = instance.ContentState.TryGetValue(StateKey, out var saved) && int.TryParse(saved, out var count) ? count : 0;
+            instance.ContentState[StateKey] = checked(sequence + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
             var rng = new Random(unchecked((int)runner.Seed ^ sequence * 397 ^ 0x54454d50));
             var at = target.Walk.Position(now);
             for (int attempt = 0; attempt < 20; attempt++)
@@ -175,7 +176,6 @@ public static class MapTempests
                 { storms.Remove(storm); return; }
                 if (!Current) return;
                 foreach (var player in Present.ToArray()) Scenes(player).Add(id);
-                instance.ContentState[StateKey] = checked(sequence + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 break;
             }
         }

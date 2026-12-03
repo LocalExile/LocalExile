@@ -105,7 +105,13 @@ internal static class ScarabTempestAssertions
         await using var departing = await ScarabEncounterTests.Wire.Open(emptyInstance, layout, seed);
         await Tick(departing.Player);
         var emptyField = FieldFor(emptyInstance);
+        // This walkable cell on Strand seed 505 has no valid placement in batch 16, but batch 17 reaches ground.
+        Assert.True(layout.WalkableFor(1744, 2136, 2));
+        departing.Player.Walk.Teleport(1744, 2136, 0);
+        emptyInstance.ContentState[MapTempests.StateKey] = "16";
         await (Task)emptyField.GetType().GetMethod("Step")!.Invoke(emptyField, [departing.Player, 0d])!;
+        Assert.Empty(JsonSerializer.SerializeToElement(emptyField.GetType().GetField("storms", flags)!.GetValue(emptyField)).EnumerateArray());
+        await (Task)emptyField.GetType().GetMethod("Step")!.Invoke(emptyField, [departing.Player, MapTempests.Interval])!;
         var pending = JsonSerializer.SerializeToElement(emptyField.GetType().GetField("storms", flags)!.GetValue(emptyField));
         uint pendingId = Assert.Single(pending.EnumerateArray()).GetProperty("Id").GetUInt32();
         Assert.True(departing.Player.Area.Objects.Has(pendingId));
