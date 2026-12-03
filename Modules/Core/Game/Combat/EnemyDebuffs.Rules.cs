@@ -254,7 +254,7 @@ public static partial class Game
     const uint FleshZone = 0x10000, BlindZone = 0x10001, AegisBlindZone = 0x10002, DoryaniZone = 0x10003, CurseZone = 0x20000;
     const uint NearbyChillZone = 0x10004, NearbyFireExposureZone = 0x10005, NearbyColdExposureZone = 0x10006,
         NearbyLightningExposureZone = 0x10007, RamakoZone = 0x10008, SettlingAshZone = 0x10009, ChampionTauntZone = 0x1000A,
-        FortifyTakenZone = 0x1000B, OriginalSinZone = 0x1000C, PresenceZone = 0x1000D;
+        FortifyTakenZone = 0x1000B, OriginalSinZone = 0x1000C, PresenceZone = 0x1000D, EqualResZone = 0x1000E;
     static readonly uint[] NearbyExposureZones = [NearbyFireExposureZone, NearbyColdExposureZone, NearbyLightningExposureZone];
     const int OriginalSinAuraTemplate = 280, OriginalSinAuraRadius = 60;
     const string OriginalSinZeroChaosResistance = "original_sin_zero_chaos_resistance";
@@ -477,7 +477,8 @@ public static partial class Game
         int PerAilmentType, CurseAura[] Curses, IReadOnlyDictionary<uint, int>? CurseStats, uint[] CursedCorpses, bool MarkBlind,
         IReadOnlyDictionary<ushort, double>? Impurities, IReadOnlyDictionary<uint, int>? ChillStats, int ChillRadius,
         (int Fire, int Cold, int Lightning) NearbyExposures,
-        int TotemDamageTaken, TotemState.Totem[] SurveillanceTotems, int FortifyDamageTaken, bool TrackPresence, int Hash);
+        int TotemDamageTaken, TotemState.Totem[] SurveillanceTotems, int FortifyDamageTaken, bool TrackPresence,
+        (int? Fire, int? Cold, int? Lightning, int? Chaos) FxEqualResist, int Hash);
 
     static EnemyDebuffScope PrepareEnemyDebuffs(Player player, double now, IReadOnlyList<PassiveBuffAuras.Aura> current,
         ushort[] currentNodes, bool hardMode, DebuffSteps steps)
@@ -580,6 +581,16 @@ public static partial class Game
                 Resistance(player, GameServer.Core.World.DamageType.Lightning),
                 MaxResistance(player, GameServer.Core.World.DamageType.Lightning))
             : null;
+        int? EqualOf(uint stat, GameServer.Core.World.DamageType dt) => alive && StatOf(playerStats, stat) > 0
+            ? GameServer.Core.World.DamageModel.Capped(Resistance(player, dt), MaxResistance(player, dt))
+            : null;
+        var fxEqualResist = (
+            Fire: EqualOf(DamageStats.NearbyEnemiesEqualFireResist, GameServer.Core.World.DamageType.Fire),
+            Cold: EqualOf(DamageStats.NearbyEnemiesEqualColdResist, GameServer.Core.World.DamageType.Cold),
+            Lightning: EqualOf(DamageStats.NearbyEnemiesEqualLightningResist, GameServer.Core.World.DamageType.Lightning),
+            Chaos: EqualOf(DamageStats.NearbyEnemiesEqualChaosResist, GameServer.Core.World.DamageType.Chaos));
+        bool anyFxEqual = fxEqualResist.Fire is not null || fxEqualResist.Cold is not null
+            || fxEqualResist.Lightning is not null || fxEqualResist.Chaos is not null;
         var cursedCorpses = alive && StatOf(playerStats, CursedCorpseBlast) > 0 ? OwnCursedCorpses(player, now).ToArray() : [];
         if (cursedCorpses.Length > 0 || steps.HadCursedCorpses)
             SyncZones(player, player.Id, ZoneKind.CursedCorpses, cursedCorpses.Select(c => (c.Id, KillExplosionRadius, c.At)),
@@ -607,6 +618,7 @@ public static partial class Game
                 .. flesh is not null ? [(FleshZone, fleshRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. nearbyChill ? [(NearbyChillZone, chillRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. lightningEquals is not null ? [(DoryaniZone, DoryaniAuraRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
+                .. anyFxEqual ? [(EqualResZone, DoryaniAuraRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. zeroChaosResistance ? [(OriginalSinZone, OriginalSinAuraRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. ramakoFireDotResist is not null ? [(RamakoZone, RamakoRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. settlingAsh ? [(SettlingAshZone, SettlingAshRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
@@ -643,6 +655,7 @@ public static partial class Game
             hash.Add(playerStats.GetValueOrDefault(Stat.PermanentDamagePlusPctPerSecondOfChill));
         }
         hash.Add(pride?.Buff); hash.Add(prideValues); hash.Add(fleshRadius); hash.Add(fleshPhysical); hash.Add(lightningEquals); hash.Add(zeroChaosResistance);
+        hash.Add(fxEqualResist);
         if (impurities is not null)
             foreach (var (row, until) in impurities) { hash.Add(row); hash.Add(until); }
         // A curse aura's application reads the player's stats.
@@ -652,7 +665,7 @@ public static partial class Game
             ramakoFireDotResist, settlingAsh, championTauntRadius, perAilmentType, curses, curseStats,
             [.. cursedCorpses.Select(c => c.Id)], alive && StatOf(playerStats, Stat.EnemiesNearMarkedEnemyAreBlinded) > 0,
             impurities, nearbyChill ? playerStats : null, chillRadius, nearbyExposures,
-            totemDamageTaken, surveillance, fortifyDamageTaken, trackPresence, hash.ToHashCode());
+            totemDamageTaken, surveillance, fortifyDamageTaken, trackPresence, fxEqualResist, hash.ToHashCode());
     }
 
     public static async Task EnemyDebuffsTick(Player player, double now)
@@ -898,6 +911,11 @@ public static partial class Game
         // takes the chest off (a hash change re-steps everyone). Offset keeps 0% distinct from SetSourceValue's removal.
         m.SetSourceValue(player.Id, LightningResistEqualsYours,
             living && scope.LightningEquals is int ownResist && In(DoryaniZone) ? ownResist + DoryaniResistOffset : 0);
+        bool inEq = living && In(EqualResZone);
+        m.SetSourceValue(player.Id, "fx_equal_res:fire", inEq && scope.FxEqualResist.Fire is int eqF ? eqF + DoryaniResistOffset : 0);
+        m.SetSourceValue(player.Id, "fx_equal_res:cold", inEq && scope.FxEqualResist.Cold is int eqC ? eqC + DoryaniResistOffset : 0);
+        m.SetSourceValue(player.Id, "fx_equal_res:lightning", inEq && scope.FxEqualResist.Lightning is int eqL ? eqL + DoryaniResistOffset : 0);
+        m.SetSourceValue(player.Id, "fx_equal_res:chaos", inEq && scope.FxEqualResist.Chaos is int eqX ? eqX + DoryaniResistOffset : 0);
         m.SetSourceValue(player.Id, OriginalSinZeroChaosResistance, living && scope.ZeroChaosResistance && In(OriginalSinZone) ? 1 : 0);
         // Ramako, Sun's Light: while stationary, nearby enemies' Fire Resistance against DoT is -20% (0% Hardmode).
         m.SetSourceValue(player.Id, RamakoFireDotResistKey,

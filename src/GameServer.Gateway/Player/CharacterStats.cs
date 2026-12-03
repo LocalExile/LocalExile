@@ -68,6 +68,9 @@ public static class CharacterStats
         public bool ImpalesNearbyEnemies { get; init; }
         public bool HalveColdAndLightningResistance { get; init; }
         public bool ZeroElementalResistance { get; init; }
+        public bool ZeroFireResistance { get; init; }
+        public bool ZeroColdResistance { get; init; }
+        public bool ZeroLightningResistance { get; init; }
         public bool ZeroChaosResistance { get; init; }
         public bool IgnoreLightningResistance { get; init; }
         public int ChaosResistancePerLightningResistance { get; init; }

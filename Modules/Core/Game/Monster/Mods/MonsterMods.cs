@@ -228,8 +228,34 @@ public static partial class Game
             if (lowest is int ownResist)
                 return resistance with { Value = ownResist, Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type) };
         }
-        // Necromancer Fell Fen / zero_chaos_resistance: enemy Chaos Resistance is treated as 0.
-        if (type == DamageType.Chaos && m.Effects[Stat.ZeroChaosResistance] != 0)
+        // Generalized data-driven resistance-equals-source ("Nearby Enemies have Fire/Cold/Lightning/Chaos Resistance equal to yours").
+        if (type != DamageType.Physical && m.HasSourceValues)
+        {
+            string? eqKey = type switch
+            {
+                DamageType.Fire => "fx_equal_res:fire",
+                DamageType.Cold => "fx_equal_res:cold",
+                DamageType.Lightning => "fx_equal_res:lightning",
+                DamageType.Chaos => "fx_equal_res:chaos",
+                _ => null,
+            };
+            if (eqKey is not null)
+            {
+                int? lowestEq = null;
+                foreach (var (_, encoded) in m.SourceValues(eqKey))
+                {
+                    int v = encoded - DoryaniResistOffset;
+                    if (lowestEq is null || v < lowestEq.Value) lowestEq = v;
+                }
+                if (lowestEq is int mirrored)
+                    return resistance with { Value = mirrored, Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type) };
+            }
+        }
+        // Data-driven zero-resistance overrides (Original Sin, Fell Fen, and Twisted Replica resistance-is-0 rules).
+        if ((type == DamageType.Chaos && m.Effects[Stat.ZeroChaosResistance] != 0)
+            || (type == DamageType.Fire && (m.Effects[Stat.ZeroFireResistance] != 0 || m.Effects[Stat.ZeroElementalResistance] != 0))
+            || (type == DamageType.Cold && (m.Effects[Stat.ZeroColdResistance] != 0 || m.Effects[Stat.ZeroElementalResistance] != 0))
+            || (type == DamageType.Lightning && (m.Effects[Stat.ZeroLightningResistance] != 0 || m.Effects[Stat.ZeroElementalResistance] != 0)))
             return resistance with { Value = 0, Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type) };
         int totalResistance = resistance.Value + m.Effects.Resistance(type) + MonsterExposure(m, type, now)
             + ScorchedResistance(m, type, now)

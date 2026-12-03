@@ -10,6 +10,22 @@ using DamageType = GameServer.Core.World.DamageType;
 public static class DamageStats
 {
     public const uint SpellDamageIncreasesApplyToAttacks150 = ArcaneMight.Fixed150;
+    // Synthetic standing stat keys used by data-driven EffectRules actions ("convert_all" and "override_resistance").
+    public const uint ConvertAllElementalToFire = 0xF000_0001u;
+    public const uint ConvertAllElementalToCold = 0xF000_0002u;
+    public const uint ConvertAllElementalToLightning = 0xF000_0003u;
+    public const uint ConvertAllElementalToPhysical = 0xF000_0004u;
+    public const uint ConvertAllPhysicalToCold = 0xF000_0005u;
+    public const uint ConvertAllPhysicalToLightning = 0xF000_0006u;
+    public const uint ConvertAllPhysicalToChaos = 0xF000_0007u;
+    public const uint ConvertAllChaosToFire = 0xF000_0008u;
+    public const uint ConvertAllChaosToCold = 0xF000_0009u;
+    public const uint ConvertAllChaosToLightning = 0xF000_000Au;
+    public const uint ConvertAllChaosToPhysical = 0xF000_000Bu;
+    public const uint NearbyEnemiesEqualFireResist = 0xF000_0011u;
+    public const uint NearbyEnemiesEqualColdResist = 0xF000_0012u;
+    public const uint NearbyEnemiesEqualLightningResist = 0xF000_0013u;
+    public const uint NearbyEnemiesEqualChaosResist = 0xF000_0014u;
     public static Func<int, double, double>? ElementalMoreFormula;
     public static Func<int, int, double, double>? HeraldMoreFormula;
     public static Func<double, double, double, double>? AttackRangeScaleFormula;
@@ -418,6 +434,17 @@ public static class DamageStats
         if (Get(Stat.ConvertAllElementalDamageToChaos) != 0)
             foreach (var type in Types)
                 if (DamageTypes.IsElemental(type)) conversion.AddGlobal(type, DamageType.Chaos, 100);
+        if (Get(ConvertAllElementalToFire) != 0) conversion.SetFinalElementalTo(DamageType.Fire);
+        else if (Get(ConvertAllElementalToCold) != 0) conversion.SetFinalElementalTo(DamageType.Cold);
+        else if (Get(ConvertAllElementalToLightning) != 0) conversion.SetFinalElementalTo(DamageType.Lightning);
+        else if (Get(ConvertAllElementalToPhysical) != 0) conversion.SetFinalElementalTo(DamageType.Physical);
+        if (Get(ConvertAllPhysicalToCold) != 0) conversion.SetFinalPhysicalTo(DamageType.Cold);
+        else if (Get(ConvertAllPhysicalToLightning) != 0) conversion.SetFinalPhysicalTo(DamageType.Lightning);
+        else if (Get(ConvertAllPhysicalToChaos) != 0) conversion.SetFinalPhysicalTo(DamageType.Chaos);
+        if (Get(ConvertAllChaosToFire) != 0) conversion.SetFinalChaosTo(DamageType.Fire);
+        else if (Get(ConvertAllChaosToCold) != 0) conversion.SetFinalChaosTo(DamageType.Cold);
+        else if (Get(ConvertAllChaosToLightning) != 0) conversion.SetFinalChaosTo(DamageType.Lightning);
+        else if (Get(ConvertAllChaosToPhysical) != 0) conversion.SetFinalChaosTo(DamageType.Physical);
 
         // Non-chaos to chaos is a common wording (e.g. "gain 15% of non-chaos damage as extra chaos damage").
         int nonChaos = Get(Stat.NonChaosDamageToAddAsChaosDamagePct);
