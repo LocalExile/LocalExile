@@ -118,7 +118,9 @@ public static partial class Game
                 {
                     if (monster is not { Hostile: true, WorldHidden: false, Dead: false, Life: > 0, OwnerId: null,
                             Scripted: false, StageRunning: false, Asleep: false, Rarity: not MonsterRarity.Unique }
-                        || monster.Variety is { MovementSpeed: 0 } or { Immobile: true }) continue;
+                        || monster.Variety is { MovementSpeed: 0 } or { Immobile: true }
+                        || monster.Effects[Stat.CannotBeKnockedBack] != 0
+                        || ArenaHazards.Untargetable(Player, monster)) continue;
                     var at = monster.Walk.Position(now);
                     if (Dist(at, centre) > radius) continue;
                     int size = LivingCollision.Size(monster);
