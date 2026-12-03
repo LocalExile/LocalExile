@@ -1455,65 +1455,8 @@ public static partial class Game
                     plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, stay, now), stay, "gives up"));
                     continue;
                 }
-                // Frozen: it does nothing until the freeze ends. On a predictive client it stands where it is: a chase order
-                // stays open on the client even when the estimate has stopped (the action goes on after the player until
-                // something replaces it), so a Move onto its own cell stops it.
-                // Pinned by a trap's spikes (Pins.cs): held as a frozen monster is.
-                double action = Pinned(m, now) ? 0 : MonsterActionFactor(m, now);
-                if (action == 0)
-                {
-                    if (now < m.Walk.ArrivesAt || m.LastTarget is not null)
-                    {
-                        // A lockstep client takes no Move onto the walker's own cell (07 §6), so nothing stops it: no
-                        // stop is sent, any order still at the gate is dropped, and the estimate keeps its walk as the
-                        // client's monster does, a chase's walk-up with its goal test (no is_frozen stop for the player,
-                        // 07 §5; a monster's freeze is not traced).
-                        if (player.Connection.LockstepClient) NextPlannedAction(m);
-                        else plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, (mx, my), now), (mx, my), "is frozen"));
-                    }
-                    m.ClientSwingAt = null;
-                    m.LastTarget = null;
-                    continue;
-                }
-                // Held by a Bear Trap: its walk or chase stops, once; it may still attack where it stands. A predictive client
-                // stops on a Move onto its own cell, as a freeze's; a lockstep client takes none, so it gets a knockback's
-                // teleport onto that cell (live 2026-11-19: without one it walked its whole leg at the slowed speed).
-                if (BearTrapHoldStarts(m, now))
-                {
-                    bool walking = now < m.Walk.ArrivesAt || m.LastTarget is not null;
-                    Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) held by a Bear Trap at ({mx}, {my})"
-                        + (walking ? $", its walk to {m.Walk.Destination} stopped" : ""));
-                    if (walking)
-                    {
-                        if (!player.Connection.LockstepClient)
-                            plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, (mx, my), now), (mx, my), "is held by a Bear Trap"));
-                        else
-                        {
-                            NextPlannedAction(m);
-                            m.Walk.Teleport(mx, my, now);
-                            m.KnockbackPending = (mx, my);
-                        }
-                    }
-                    m.ClientSwingAt = null;
-                    m.LastTarget = null;
-                    continue;
-                }
-                // Fleeing (MonsterFlee): once a started swing ends, it walks to its flee point and does nothing
-                // else until that walk ends, there or short of it; then it chases again.
-                if (m.Fleeing)
-                {
-                    if (now < m.BusyUntil || cadence.SwingPending(m)) continue;
-                    if (m.FleeTo is { } flee)
-                    {
-                        m.FleeTo = m.LastTarget = null;
-                        m.SwingGeneration = null;
-                        m.ClientSwingAt = null;
-                        plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, flee, now), flee, "flees"));
-                        continue;
-                    }
-                    if (now < m.Walk.ArrivesAt) continue;
-                    MonsterBrains.SetFleeing(m, false, now);
-                }
+                // Frozen/pinned, held by a Bear Trap, or fleeing: its own state gate, extracted from this method.
+                if (PlanMonsterStateOnly(new(player, id, m, plan, cadence, now, (mx, my)), out double action)) continue;
                 // A swing that has only just been ordered: the client's monster has not begun it while the player is out of
                 // reach, it walks after the player until it can (07 §5), so the chase goes on and the swing is off.
                 // A lockstep client needs no 0x1ac to begin, so it can't be called off: it would stand through the swing.
