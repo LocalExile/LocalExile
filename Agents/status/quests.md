@@ -43,6 +43,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Hailrake's drop is a rule of the engine's table, the chest's flags and hand-in its `.it` Quest component's.
   Code: `MercyMission.cs`, `Act1.cs`, `QuestItems.cs`, `QuestRewardCatalog.cs`.
   Docs: [12](../docs/protocol/12-quests.md) §7.
+- The Dweller's death brings the boat in his arena; it leads to The Submerged Passage's end, by the way to The Ledge.
 ## Partly working
 
 - The quest engine and all of Act 1 on it, checked by the Act 1 oracle and not yet played with the client on the

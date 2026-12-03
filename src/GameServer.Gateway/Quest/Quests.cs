@@ -83,8 +83,9 @@ public static partial class Quests
     /// <summary>The initially disabled teleports in this area open when the flag is set.</summary>
     public sealed record DisabledTeleportRule(string Area, string Flag) : Rule;
     /// <summary>The exit from one area to the other needs the flag: the Gateway refuses it and creates it only once the
-    /// client has the flag.</summary>
-    public sealed record ExitRule(string From, string To, string Flag) : Rule;
+    /// client has the flag. With <see cref="Entrance"/> only that "entranceN" is gated, and the area's other exits to the
+    /// same destination stay open (The Flooded Depths' boat, entrance2disabled, beside its way back, entrance1).</summary>
+    public sealed record ExitRule(string From, string To, string Flag, int? Entrance = null) : Rule;
     /// <summary>The monster never dies: when a hit takes its life to <see cref="LifePct"/> % of its maximum or below (a
     /// lethal hit and /kill included) the flags are set and it leaves the fight (Kitava on the Cathedral Rooftop:
     /// a5q6-CompletedBoss; the real fight ends when he destroys the Sign of Purity at about half life).</summary>
@@ -244,7 +245,7 @@ public static partial class Quests
             new ObjectRule(area, objectType, openedBy) { GoneWhenTransitioned = true };
         public static Rule Spawns(string area, string objectType, string variety) => new SpawnRule(area, objectType, variety);
         public static Rule Cleared(string area, string? after, params string[] flags) => new ClearedRule(area, flags, after);
-        public static Rule Exit(string from, string to, string flag) => new ExitRule(from, to, flag);
+        public static Rule Exit(string from, string to, string flag, int? entrance = null) => new ExitRule(from, to, flag, entrance);
         public static Rule LevelUp(string area, string variety, int level) => new LevelRule(area, variety, level);
         public static Rule Threshold(string area, string variety, int lifePct, params string[] flags) => new ThresholdRule(area, variety, lifePct, flags);
         public static Rule Chest(string area, string chestType, string item, string? opensWith = null) => new ChestRule(area, chestType, item, opensWith);
@@ -500,8 +501,9 @@ public static partial class Quests
         /// <summary>The flag that opens the area's initially disabled teleports, or null.</summary>
         public string? DisabledTeleportFlag(string area) => In<DisabledTeleportRule>(area).FirstOrDefault()?.Flag;
 
-        /// <summary>The flag a character needs to take the exit from one area to the other, or null.</summary>
-        public string? FlagToEnter(string fromArea, string toArea) => ExitOf(fromArea, toArea)?.Flag;
+        /// <summary>The flag a character needs to take any exit from one area to the other, or null (also when the rule
+        /// gates only one of them: <see cref="ExitRule.Entrance"/>).</summary>
+        public string? FlagToEnter(string fromArea, string toArea) => ExitOf(fromArea, toArea) is { Entrance: null } rule ? rule.Flag : null;
 
         /// <summary>The rule that gates the exit from one area to the other, or null.</summary>
         public ExitRule? ExitOf(string fromArea, string toArea) =>

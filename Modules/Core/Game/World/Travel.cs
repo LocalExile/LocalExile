@@ -182,7 +182,8 @@ public static partial class Game
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 area transition 0x{use.TargetId:x} from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
         if (arrive > now) await AreaDelay(player, arrive - now);
         if (!PlayerActionCurrent(player, action)) return;
-        if (!PlayerWalk.InWalkUpRange(stop, (transition.GridX, transition.GridY), AreaTransitionObjectSize))
+        // An exit may stand where nobody walks: The Flooded Depths' boat floats 14 cells from the nearest floor.
+        if (!PlayerWalk.InReach(stop, (transition.GridX, transition.GridY), AreaTransitionObjectSize, player.Layout.Walkable))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} area transition 0x{use.TargetId:x} out of reach from ({stop.X}, {stop.Y})");
             return;

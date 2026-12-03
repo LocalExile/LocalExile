@@ -532,7 +532,7 @@ public static class AreaTransitionCatalog
     /// <summary>Whether a quest gates the exit from one area to the other (<see cref="Quests.FlagToEnter"/>): such an exit is
     /// created even where the layout disables it, and shown only once the character has the flag (an exit the game
     /// enables by script when a quest's boss dies).</summary>
-    static bool Gated(string fromArea, string toArea) => Quests.FlagToEnter(fromArea, toArea) is not null;
+    static bool Gated(string fromArea, string toArea) => Quests.ExitOf(fromArea, toArea) is not null;
 
     // The module whose quest gate created a disabled exit (it stands only where those tables run), or null for an enabled one.
     static string? GateSource(string id, AtlasTransition x) => x.Enabled == false && x.Destination is { } to ? GateSourceOf(id, to) : null;
