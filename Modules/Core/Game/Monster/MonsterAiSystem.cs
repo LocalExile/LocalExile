@@ -24,9 +24,13 @@ public static partial class Game
     // One scheduler per area. It is a shadow path until the first action wiring: it exercises cadence and body
     // ownership without changing a decision or a packet.
     static readonly RuleTable<GameArea, AreaAiScheduler> AreaSchedulers = new();
+    static readonly RuleTable<GameArea, IntentExecutor> AreaExecutors = new();
 
     internal static AreaAiScheduler SchedulerFor(GameArea area) =>
         AreaSchedulers.GetValue(area, static a => new AreaAiScheduler(a));
+
+    internal static IntentExecutor ExecutorFor(GameArea area) =>
+        AreaExecutors.GetOrCreateValue(area);
 
     internal static void RegisterForScheduler(GameArea area, uint id, SpawnedMonster monster, double now) =>
         SchedulerFor(area).Register(MonsterBrains.Of(monster), monster, id, now);
@@ -170,6 +174,7 @@ public static partial class Game
     // What the pass starts besides its orders: boss bars, swings (each waits for its contact on the player's frames).
     static async Task<bool> MonsterAiActions(Player player, MonsterAiCadence cadence, MonsterAiPlan plan)
     {
+        IntentExecutor? executor = MonsterAiNextEnabled ? ExecutorFor(player.Area) : null;
         bool checkedAfterBossBars = false;
         foreach (var intent in MonsterIntents.ActionsFromPlan(plan))
         {
@@ -187,10 +192,28 @@ public static partial class Game
                     await ShowBossLifeBar(bossId, boss, player);
                     break;
                 case MonsterActionIntentKind.Swing:
-                    _ = RunPlannedMonsterSwing(player, cadence, intent.Id, intent.Monster!, intent.Action);
+                    if (executor is not null)
+                    {
+                        if (!executor.TryBeginGeneration(intent.Monster!, intent.Action, out _)) break;
+                        _ = RunOwnedPlannedMonsterSwing(executor, player, cadence, intent.Id, intent.Monster!,
+                            intent.Action);
+                    }
+                    else
+                    {
+                        _ = RunPlannedMonsterSwing(player, cadence, intent.Id, intent.Monster!, intent.Action);
+                    }
                     break;
                 case MonsterActionIntentKind.ArrivedSwing:
-                    _ = RunPlannedMonsterSwing(player, cadence, intent.Id, intent.Monster!, intent.Action, intent.BegunAt);
+                    if (executor is not null)
+                    {
+                        if (!executor.TryBeginGeneration(intent.Monster!, intent.Action, out _)) break;
+                        _ = RunOwnedPlannedMonsterSwing(executor, player, cadence, intent.Id, intent.Monster!,
+                            intent.Action, intent.BegunAt);
+                    }
+                    else
+                    {
+                        _ = RunPlannedMonsterSwing(player, cadence, intent.Id, intent.Monster!, intent.Action, intent.BegunAt);
+                    }
                     break;
                 case MonsterActionIntentKind.MinionSwing:
                     StartMinionSwing(player, intent.Minion!);
@@ -205,6 +228,15 @@ public static partial class Game
             }
         }
         return true;
+    }
+
+    /// <summary>The executor-owned swing: the existing packet path underneath, with the generation slot released only
+    /// by the task that owns it. Fire-and-forget remains for this first wiring; the scheduler-owned task is next.</summary>
+    static async Task RunOwnedPlannedMonsterSwing(IntentExecutor executor, Player player, MonsterAiCadence cadence,
+        uint id, SpawnedMonster monster, int action, double? begunAt = null)
+    {
+        try { await RunPlannedMonsterSwing(player, cadence, id, monster, action, begunAt); }
+        finally { executor.TryCompleteGeneration(monster, action); }
     }
 
     // Work of the area's pass that sends, run as the player's: on their frame waits (AreaUpdateContext) and output guard.
