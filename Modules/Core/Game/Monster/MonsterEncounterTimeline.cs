@@ -200,6 +200,20 @@ sealed class EncounterTimeline
         return next;
     }
 
+    /// <summary>One-line descriptions of the next events, including their conditions, for a `/ai timeline` or trace.</summary>
+    public IReadOnlyList<string> DescribeNext(double elapsed, int count = 3)
+    {
+        var next = Next(elapsed, count);
+        string[] lines = new string[next.Count];
+        for (int i = 0; i < next.Count; i++)
+        {
+            var e = next[i];
+            string condition = e.Condition is { } c ? $" if {c.Kind} {c.Value:0.###}" : "";
+            lines[i] = $"{e.At:0.###}s {e.Action.Kind} ({e.Selector}){condition}";
+        }
+        return lines;
+    }
+
     /// <summary>Whether all events are one-shot and have fired. A repeating event keeps the timeline open.</summary>
     public bool Finished
     {
