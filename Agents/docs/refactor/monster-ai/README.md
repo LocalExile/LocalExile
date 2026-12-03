@@ -3,6 +3,9 @@
 This folder is the working memory for the monster AI refactor. It exists so the
 work can survive context loss, hand-offs, and long pauses.
 
+Plan documents are complete as of 2026-12-03. Implementation has not started.
+Start execution with stage 0 (`01-safety-net.md`).
+
 ## Read in this order
 
 1. [`PLAN.md`](PLAN.md) — the high-level plan, stage order, dependencies, and
