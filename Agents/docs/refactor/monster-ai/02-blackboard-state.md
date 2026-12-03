@@ -1,0 +1,243 @@
+# Stage 1 — Blackboard and explicit state
+
+Status: Planned
+Depends on: Stage 0
+Unblocks: Stages 2, 3, 5, 7
+Feature flag: `Game_AI_NEXT` (new brain path, default `0`)
+Last updated: 2026-12-03
+
+## Goal
+
+Give every monster one explicit AI object and one explicit action lifecycle.
+Stop encoding AI state as a pile of independent flags and timers.
+
+This stage migrates **decision state** only. Movement and combat timers move in
+later stages, so the blast radius stays small.
+
+## Why now
+
+`SpawnedMonster` currently mixes data, presentation, combat, and AI state. AI
+state includes at least:
+
+- `Aggro`
+- `Target`, `LastTarget`
+- `ReturningHome`, `Fleeing`
+- `BusyUntil`, `FlinchUntil`
+- `ActionGeneration`, `SwingGeneration`
+- `ClientSwingAt`, `ClientSwingAction`, `ClientChase`, `ClientChaseAttack`
+- `Leg`
+- `ScriptHeld`, `EntranceGrace`
+- `KitReadyAt`, `KitReadyAtSlot`, `KitCooldownGroupReadyAt`
+- `LastSpecialAt`, `LastPlainAt`
+- `KitDamageTaken`, `HasKitState`
+- `SummonReadyAt`, `CooldownReadyAt`
+- `KingPhaseLocked`, `KingGrace`, `FetishGrace`, `RitualGrace`
+- `LifePhases`
+
+Plus `BossKits.KitState` adds `WalkingSince`, `FightSince`, `StreakCount`,
+`OpenWithTeleport`.
+
+There is no single place where a reviewer can answer: "What is this monster
+doing, and what can it do next?" That is the root of stuck, duplicate, and lost
+actions.
+
+## Scope
+
+- Introduce `MonsterBrain` and `MonsterState`.
+- Introduce `MonsterAction` and `MonsterActionPhase`.
+- Introduce a per-monster store for the brain in the Game module.
+- Migrate decision state: state, target, target reason, think time, current
+  action, action generation.
+- Add transition validation and tests.
+- Keep the old fields working during the migration.
+
+## Non-goals
+
+- Do not move movement/combat timers yet.
+- Do not change ability selection.
+- Do not change packet timing.
+- Do not move `SpawnedMonster` out of the Gateway.
+- Do not add AI state to the Gateway framework.
+
+## Current state
+
+`src/GameServer.Gateway/Player/Player.cs` defines `SpawnedMonster` with the
+fields above. It is a public framework type used by modules and mods.
+
+`Modules/Core/Game/Monster/BossKits.cs` keeps `KitState` in a
+`ConditionalWeakTable<SpawnedMonster, KitState>`.
+
+`Modules/Core/Game/Monster/Monsters.cs` reads and writes these fields directly
+throughout `PlanMonsterAi`, `MonsterSwingCore`, `MonsterContact`, and the boss
+helpers.
+
+The state is implicit. For example, "chasing" is `Aggro && LastTarget is not
+null && !ReturningHome && !Fleeing && BusyUntil <= now`, repeated in several
+places with slight differences.
+
+## Target design
+
+### State
+
+```csharp
+enum MonsterState
+{
+    Idle,
+    Alert,      // target acquired, not committed
+    Chase,      // moving to a target
+    Windup,     // action started, before contact
+    Recover,    // action after contact
+    Flee,
+    Return,     // returning to spawn anchor
+    Dead,
+}
+```
+
+### Action
+
+```csharp
+enum MonsterActionPhase { Windup, Contact, Recover, Done, Cancelled }
+
+sealed record MonsterAction(
+    int Id,
+    int Effect,
+    MonsterActionPhase Phase,
+    double StartedAt,
+    double ContactAt,
+    double RecoveryUntil,
+    ushort Sequence);
+```
+
+Rules:
+
+- Only one `MonsterAction` is active per monster.
+- A new action increments `Id`. Stale contacts and packets with an older `Id`
+  are rejected.
+- `Contact` happens once per action. `Recover` ends at `RecoveryUntil`.
+- `Cancelled` is terminal; no contact after cancellation.
+
+### Brain
+
+```csharp
+sealed class MonsterBrain
+{
+    public MonsterState State = MonsterState.Idle;
+    public Player? Target;
+    public TargetReason TargetReason;
+    public Cell LastKnownTarget;
+    public double NextThinkAt;
+    public MonsterAction? Action;
+    public int Phase;
+    public double PhaseEnteredAt;
+    public readonly Dictionary<int, double> Cooldowns = [];
+}
+```
+
+### Store
+
+Keep the brain in the Game module, not in the Gateway:
+
+```csharp
+static class MonsterBrains
+{
+    static readonly ConditionalWeakTable<SpawnedMonster, MonsterBrain> Table = new();
+
+    public static MonsterBrain Of(SpawnedMonster m) =>
+        Table.GetValue(m, static _ => new MonsterBrain());
+}
+```
+
+If a brain must survive hot reload, store it in `Area`/`InstanceState` instead.
+For now, transient AI state may reset on reload, as `BossKits.KitState` already
+does. Document the choice in the stage result.
+
+### Migration strategy
+
+Do not move every field at once. Use this order:
+
+1. Add `MonsterBrain` and `MonsterState`.
+2. Add `MonsterAction` and route new actions through it.
+3. Migrate `Target`/`LastTarget`/`Aggro` reads into `Brain`.
+4. Migrate `ActionGeneration`/`SwingGeneration` into `Action.Id`.
+5. Migrate `ReturningHome`/`Fleeing` into `State`.
+6. Leave `BusyUntil`, `FlinchUntil`, `KitReadyAt`, and lockstep fields for
+   stages 3 and 7.
+
+During the migration, write both where needed and mark the old field
+`[Obsolete("Use MonsterBrains.Of(m)")]` once all readers are migrated. Do not
+leave dual writes longer than one stage.
+
+## Tasks
+
+1. Add `MonsterState`, `MonsterAction`, `MonsterActionPhase`, `MonsterBrain`,
+   `MonsterBrains`.
+2. Add transition helpers with validation:
+   `TryEnter(MonsterState next, string reason)`.
+3. Add `BeginAction`, `ContactAction`, `CompleteAction`, `CancelAction` with
+   generation checks.
+4. Migrate target/aggro decision state.
+5. Migrate action generation to `MonsterAction.Id`.
+6. Migrate flee/return to `MonsterState`.
+7. Add tests for illegal transitions and stale actions.
+8. Update the stage result and commit.
+
+## Acceptance criteria
+
+- A monster's AI state is readable from one object in one place.
+- New code does not add AI booleans to `SpawnedMonster`.
+- Illegal transitions are rejected and logged in tests.
+- A stale action cannot land a contact.
+- Characterization tests pass.
+- No packet bytes change.
+- The old path still works with `Game_AI_NEXT=0`.
+
+## Tests
+
+| Test | What it proves |
+|---|---|
+| `Brain_Starts_Idle` | Initial state |
+| `Brain_Alert_To_Chase_To_Windup` | Happy path |
+| `Brain_Windup_Cancelled_Does_Not_Contact` | No lost/double hit |
+| `Brain_Stale_Action_Is_Rejected` | Generation check |
+| `Brain_Return_Does_Not_Attack` | State separation |
+| `Brain_Flee_Ends_In_Chase` | Flee lifecycle |
+| `Brain_Reload_Recreates_State` | Hot-reload behavior is explicit |
+
+## Risks and rollback
+
+| Risk | Mitigation |
+|---|---|
+| Dual state drifts during migration | Move one field group per commit; delete old reads immediately |
+| Boss behavior changes | Characterization tests and golden traces |
+| Hot reload loses brain | Accept transient reset; document; move durable state to `Area` if needed |
+| Framework/module boundary violated | Brain stays in `Modules/Core/Game/Monster/`; `SpawnedMonster` unchanged except obsolete markers |
+| Too many call sites | Mechanical migration with compiler errors; no behavior edits in the same commit |
+
+Rollback: revert the stage commits. Because the old fields remain until the end
+of the stage, reverting is safe.
+
+## Context capsule
+
+- [Plan](PLAN.md)
+- [Context](00-context.md)
+- [Current architecture map](00-context.md#current-architecture-map)
+- `SpawnedMonster`: `src/GameServer.Gateway/Player/Player.cs`
+- `BossKits.KitState`: `Modules/Core/Game/Monster/BossKits.cs`
+- `PlanMonsterAi`: `Modules/Core/Game/Monster/Monsters.cs`
+- Research: behavior trees vs FSM vs utility
+  https://behaviortrees.com/learn/behavior-trees-vs-goap-vs-utility-ai
+- Research: server tick architecture and single ownership
+  https://sourcegame.net/forum/article/37-game-server-tick-architecture-fixed-update-loops-lag-compensation-interest-management-and-perform
+
+## Commit checkpoint
+
+```
+refactor(monster-ai): add monster brain and state machine (stage 1)
+refactor(monster-ai): route actions through MonsterAction (stage 1)
+refactor(monster-ai): migrate target and aggro state (stage 1)
+test(monster-ai): add brain transition tests (stage 1)
+```
+
+## Result
+
+_To be filled when the stage is complete._
