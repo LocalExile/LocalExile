@@ -976,7 +976,9 @@ public static partial class Game
         // A kept monster that was hit: its life as a hit sets it (0x1b1).
         if (owned is null && damagedLife < life)
             await SendWorldRecord(player, id, InstanceProtocol.LifeUpdate(id, damagedLife.Value), !log ? null : $"0x01b1 monster 0x{id:x} life {damagedLife}/{life}");
-        if (!friendly && KingInMists.IsBoss(variety)) KingInMists.Begin(player, id);
+        if (!friendly && MonsterControllers.For(variety) is { } controller
+            && player.Area.Monsters.TryGetValue(id, out var boundMonster))
+            await controller.Bind(player, id, boundMonster);
         // A monster the area did not have until now (a summon, a quest's, a kept instance's): the overlay's count changes.
         await SendRemainingMonsters(player);
         return id;

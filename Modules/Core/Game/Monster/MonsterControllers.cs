@@ -54,6 +54,26 @@ sealed class AtlasBossController : IMonsterController
         AtlasBosses.SkillsFor(context.Player, context.Variety, context.Level, context.Attack);
 }
 
+/// <summary>The King in the Mists and his fetishes. <see cref="Bind"/> is the first lifecycle hook moved off the spawn
+/// path: it starts the existing fight exactly where <c>Monsters.cs</c> used to call <see cref="KingInMists.Begin"/>.</summary>
+sealed class KingInMistsController : IMonsterController
+{
+    public string Name => "king-in-mists";
+    public bool Matches(MonsterCatalog.Variety variety) =>
+        KingInMists.IsBoss(variety) || KingInMists.IsFetish(variety) || KingInMists.IsGuidingLight(variety);
+
+    public IReadOnlyList<GrantedSkill>? SkillsFor(in MonsterControllerContext context) =>
+        KingInMists.IsFetish(context.Variety)
+            ? KingInMists.FetishSkillsFor(context.Player, context.Variety, context.Level, context.Attack)
+            : KingInMists.SkillsFor(context.Player, context.Variety, context.Level, context.Attack);
+
+    public Task Bind(Player player, uint id, SpawnedMonster monster)
+    {
+        if (KingInMists.IsBoss(monster.Variety)) KingInMists.Begin(player, id);
+        return Task.CompletedTask;
+    }
+}
+
 /// <summary>The one place that answers "does a scripted controller own this variety". The order is the old
 /// <c>IsBossControllerVariety</c> order; predicates must stay disjoint, which the registry test checks.</summary>
 static class MonsterControllers
@@ -68,9 +88,7 @@ static class MonsterControllers
         new PredicateMonsterController("doedre-sewers", static v => DoedreSewers.IsBoss(v)),
         new PredicateMonsterController("brine-king", static v => BrineKing.IsBoss(v)),
         new PredicateMonsterController("arakaali", static v => Arakaali.IsBoss(v)),
-        new PredicateMonsterController("king-in-mists", static v => KingInMists.IsBoss(v)),
-        new PredicateMonsterController("king-in-mists-fetish", static v => KingInMists.IsFetish(v)),
-        new PredicateMonsterController("king-in-mists-guiding-light", static v => KingInMists.IsGuidingLight(v)),
+        new KingInMistsController(),
         new AtlasBossController(),
         new PredicateMonsterController("act-6-to-8", static v => Act6To8Encounters.IsBossControllerVariety(v.Id)),
         new PredicateMonsterController("act-9-to-10", static v => Act9To10Encounters.IsBossControllerVariety(v.Id)),
@@ -91,12 +109,8 @@ static class MonsterControllers
         static c => IzaroSkills.SkillsFor(c.Player, c.Variety, c.Level, c.Attack, c.Skill),
         static c => IzaroIdols.SkillsFor(c.Player, c.Variety, c.Level, c.Attack, c.Skill),
         static c => GoddessOfJustice.SkillsFor(c.Player, c.Variety, c.Level, c.Attack, c.Skill),
-        static c => KingInMists.SkillsFor(c.Player, c.Variety, c.Level, c.Attack),
         // Sirus's throne has no Sirus skill list but is an Atlas actor: the old chain fell through to AtlasBosses.
         static c => AtlasBosses.SkillsFor(c.Player, c.Variety, c.Level, c.Attack),
-        static c => KingInMists.IsFetish(c.Variety)
-            ? KingInMists.FetishSkillsFor(c.Player, c.Variety, c.Level, c.Attack)
-            : null,
     ];
 
     // A Variety outlives this module; the match object must not pin it or this load across a hot reload.
