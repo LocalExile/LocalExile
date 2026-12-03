@@ -10,66 +10,69 @@ public static partial class Game
 
     sealed class DefianceState
     {
-        public readonly List<double> Expiry = [];
+        public readonly Queue<double> Expiry = new();
         public double NextGainAt = double.NegativeInfinity;
+        public GameArea? ShownIn;
+
+        public void Expire(double now)
+        {
+            while (Expiry.TryPeek(out double until) && until <= now) Expiry.Dequeue();
+        }
     }
 
     static readonly Store<Player, DefianceState> DefianceStates = new();
 
-    /// <summary>The player's current Defiance.</summary>
-    public static int DefianceCount(Player player) =>
-        DefianceStates.TryGetValue(player, out var state) ? state.Expiry.Count : 0;
-
-    // Compared with the area's buff, not a sent count, so a new area gets it again.
-    static void SyncDefianceBuff(Player player, DefianceState state)
+    static void ShowDefiance(Player player, DefianceState state)
     {
         int count = state.Expiry.Count;
         if (count > 0)
         {
-            var stacks = (ushort)Math.Min(count, ushort.MaxValue);
-            if (player.Area.Buffs.Get(player.Id, DefianceBuffRow, player.Id)?.Stacks != stacks)
-                player.Area.Buffs.Set(player.Id, new(DefianceBuffRow, player.Id, Stacks: stacks));
+            state.ShownIn = player.Area;
+            state.ShownIn.Buffs.Set(player.Id, new(DefianceBuffRow, player.Id, Stacks: (ushort)Math.Min(count, ushort.MaxValue)));
         }
-        else if (player.Area.Buffs.Has(player.Id, DefianceBuffRow, player.Id))
-            player.Area.Buffs.Clear(player.Id, DefianceBuffRow, player.Id);
+        else if (state.ShownIn is { } area)
+        {
+            if (area == player.Area) area.Buffs.Clear(player.Id, DefianceBuffRow, player.Id);
+            state.ShownIn = null;
+        }
     }
 
-    /// <summary>Drops the Defiance whose 10 seconds are over. Call in the area's frame.</summary>
-    public static void AdvanceDefianceLocked(Player player, double now)
+    // A hit may commit at a stack's deadline before the resource tick has removed it.
+    static int CurrentDefiance(Player player, double now)
     {
-        if (!DefianceStates.TryGetValue(player, out var state)) return;
-        state.Expiry.RemoveAll(until => until <= now);
-        SyncDefianceBuff(player, state);
+        if (!DefianceStates.TryGetValue(player, out var state) || state.Expiry.Count == 0) return 0;
+        int previous = state.Expiry.Count;
+        state.Expire(now);
+        if (previous != state.Expiry.Count || state.ShownIn != player.Area) ShowDefiance(player, state);
+        return state.Expiry.Count;
     }
+
+    public static void AdvanceDefianceLocked(Player player, double now) => CurrentDefiance(player, now);
 
     /// <summary>Gains a Defiance after an enemy hit took Life, at most once per the stat's interval; reaching the
     /// "lose all" count drops them all. Call in the area's frame.</summary>
-    static void GainDefianceOnLifeLossLocked(Player player, double now)
+    static void GainDefianceOnLifeLossLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
     {
-        var stats = CharacterPlayerStats(player);
         int intervalMs = stats.GetValueOrDefault(Stat.GainDefianceWhenLoseLifeToHitOncePerXMs);
         if (intervalMs <= 0 || stats.GetValueOrDefault(Stat.CannotGainDefianceFromHitLifeLoss) != 0
             || player.PlayerLife == 0) return;
-        var state = DefianceStates.GetValue(player, static _ => new());
+        if (!DefianceStates.TryGetValue(player, out var state)) state = DefianceStates.GetValue(player, static _ => new());
         if (now < state.NextGainAt) return;
         state.NextGainAt = now + intervalMs / 1000.0;
-        state.Expiry.RemoveAll(until => until <= now);
-        state.Expiry.Add(now + DefianceSeconds);
+        state.Expire(now);
+        state.Expiry.Enqueue(now + DefianceSeconds);
         int loseAll = stats.GetValueOrDefault(Stat.LoseAllDefianceOnReachingXDefiance);
         if (loseAll > 0 && state.Expiry.Count >= loseAll) state.Expiry.Clear();
-        Console.WriteLine($"[gateway] {player.Character.Name} Defiance {state.Expiry.Count}");
-        SyncDefianceBuff(player, state);
+        if (GameServer.Core.Diagnostics.ServerTrace.Combat)
+            Console.WriteLine($"[gateway] {player.Character.Name} Defiance {state.Expiry.Count}");
+        ShowDefiance(player, state);
     }
-
-    /// <summary>The missing unreserved Life percentage the current Defiance gains before an enemy hit.</summary>
-    static long DefianceLifeBeforeHitPct(Player player, IReadOnlyDictionary<uint, int> stats) =>
-        (long)stats.GetValueOrDefault(Stat.MissingUnreservedLifePctGainedAsLifeBeforeHitPerDefiance) * DefianceCount(player);
 
     public static void ClearDefiance(Player player)
     {
         if (!DefianceStates.TryGetValue(player, out var state)) return;
         state.Expiry.Clear();
-        state.NextGainAt = double.NegativeInfinity;
-        SyncDefianceBuff(player, state);
+        ShowDefiance(player, state);
+        DefianceStates.Remove(player);
     }
 }
