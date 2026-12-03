@@ -18,13 +18,15 @@ public static partial class Game
         return WithPlayerLinkSources(player, sources);
     }
 
-    // A link gem's cast (CastGemSkill): the link starts at the end of its cast time, as a spell's effect lands, unless the
+    // A link gem's cast (CastGemSkill): the link starts at its cast's release, as a spell's effect lands, unless the
     // cast was interrupted (another action, death).
     static async Task<bool> CastLink(Player player,
         ushort skillId, int effect, uint targetId, Func<bool> current)
     {
         if (CastMs(player, effect, skillId) is not int ms) return false;
-        await AreaDelay(player, ms / 1000.0);
+        // At the cast's release, as other spells land: at the clip's end a held key's next cast has already started
+        // and this one is no longer current, so a held link never landed.
+        await AreaDelay(player, ms / 1000.0 * Animations.SpellRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
         await WhilePaused(player);
         return current() && await StartLink(player, skillId, targetId);
     }
@@ -86,9 +88,16 @@ public static partial class Game
             LinkedManaWaiverEnds.Remove(player);
             player.Links.PaidAt = now; // the cost runs from the first link
         }
+        LinkBeam? keptBeam = null;
         foreach (var old in player.Links.All.Where(l => l.SkillId == skillId || l.Target == target).ToArray())
         {
             if (Player(Stat.NoManaCost) == 0) player.Links.ManaCarry += LinkManaDue(player, old, player.Links.PaidAt, now);
+            // A refresh of the same link keeps its beam: a held key relinks every cast, and a new beam each time flickers.
+            if (old.SkillId == skillId && old.Target == target && LinkBeams.TryGetValue(old, out var beam))
+            {
+                LinkBeams.Remove(old);
+                keptBeam = beam;
+            }
             EndLinkLocked(player, old, bytes);
         }
         if (recipient.Peer?.Links.Incoming is { } oldIncoming)
@@ -124,6 +133,21 @@ public static partial class Game
         else if (recipient.Minion is { } minion)
             LinkTargetTags.Add(link, new(isCompanion: false, isPermanent: false, minion.Monster, minion));
         player.Links.Add(link);
+        if (keptBeam is not null) LinkBeams.AddOrUpdate(link, keptBeam);
+        else if (LinkBeamRows.TryGetValue(effectId, out ushort beamRow))
+        {
+            // The link's beam (MiscBeams), target to caster. The client does not move its ends with the objects (a start
+            // on the player stayed where he cast), so the link tick sends both ends again as they move (BeamUpdate).
+            var caster = player.Walk.Position(now);
+            var at = recipient.Peer?.Walk.Position(now)
+                ?? (player.Area.Monsters.TryGetValue(target, out var linked) ? linked.Walk.Position(now) : caster);
+            uint beam = player.TakeObjectId();
+            bytes.AddRange(InstanceEntities.CreateObject(beam, InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath),
+                new BeamEffectObject(at.X, at.Y, target, caster.X * BeamEffectObject.WorldPerCell, caster.Y * BeamEffectObject.WorldPerCell,
+                    player.Id, beamRow).Blob()));
+            bytes.AddRange(InstanceProtocol.EnterWakeZone(beam));
+            LinkBeams.AddOrUpdate(link, new(beam) { From = at, To = caster });
+        }
         player.RecentEvents.Record(StatConditions.LinkedTarget, now);
         if (RandomRolls.Chance(Player(Stat.ChanceToStartEnergyShieldRechargePctOnLinkingTarget), 100, AreaRng(player)))
             player.EnergyShield.StartRecharge(now, Player);
@@ -343,7 +367,26 @@ public static partial class Game
         }
         player.Area.Buffs.Clear(player.Id, link.SourceRow, player.Id, tag: link.SourceBuff);
         player.Area.Buffs.Clear(link.Target, link.TargetRow, player.Id, tag: link.TargetBuff);
+        if (LinkBeams.TryGetValue(link, out var beam))
+        {
+            LinkBeams.Remove(link);
+            bytes.AddRange(InstanceProtocol.RemoveObject(beam.Id));
+        }
     }
+
+    sealed class LinkBeam(uint id)
+    {
+        public readonly uint Id = id;
+        public (int X, int Y) From, To;
+    }
+    static readonly RuleTable<LinkSkills.Link, LinkBeam> LinkBeams = new();
+
+    /// <summary>MiscBeams rows of the links' beams (SoulLinkBeam 484 to CriticalLinkBeam 489).</summary>
+    static readonly Dictionary<string, ushort> LinkBeamRows = new()
+    {
+        ["SoulLink"] = 484, ["FlameLink"] = 485, ["VampiricLink"] = 486, ["ProtectiveLink"] = 487,
+        ["IntuitiveLink"] = 488, ["DestructiveLink"] = 489,
+    };
 
     internal static Task EndOutgoingPlayerLinksOnLeave(Player player, string reason)
     {
@@ -377,6 +420,7 @@ public static partial class Game
         if (player.Links.Count == 0 && player.Links.Flasks.Count == 0) { player.Links.PaidAt = now; return; }
         var playerStats = CharacterPlayerStats(player);
         var bytes = new List<byte>();
+        var beamBytes = new List<byte>();
         var ended = new List<string>();
         bool died = false, paid = false;
         uint lifePaid = 0;
@@ -481,6 +525,12 @@ public static partial class Game
             {
                 if (link.PlayerTarget is { } peer) RefreshPlayerLinkStats(player, peer, link, playerStats);
                 if (position is { } endpoint) ApplyFrigidBondLocked(player, link, here, endpoint, playerStats, now);
+                if (position is { } from && LinkBeams.TryGetValue(link, out var beam) && (beam.From != from || beam.To != here))
+                {
+                    (beam.From, beam.To) = (from, here);
+                    beamBytes.AddRange(InstanceEntities.BeamUpdate(beam.Id, new BeamEffectObject(from.X, from.Y, link.Target,
+                        here.X * BeamEffectObject.WorldPerCell, here.Y * BeamEffectObject.WorldPerCell, player.Id, LinkBeamRows[link.EffectId])));
+                }
                 continue;
             }
             EndLinkLocked(player, link, bytes);
@@ -494,6 +544,7 @@ public static partial class Game
         }
         if (ended.Count > 0) LinksChangedLocked(player);
         if (bytes.Count > 0) await Send(player, [.. bytes], $"0x01c2 links end: {string.Join("; ", ended)}");
+        if (beamBytes.Count > 0) await Send(player, [.. beamBytes], null);
         if (died) await PlayerDied(player, $"0x0055 death screen ({player.Character.League ?? "?"} league, a linked target died)");
         else if (paid || lifePaid > 0) await SendSkillCost(player, lifePaid, null);
         if (ended.Count > 0) await SendCharacterStats(player, PlayerStatChange.Sources);
