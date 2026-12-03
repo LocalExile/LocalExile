@@ -26,6 +26,21 @@ public sealed class MonsterIntentsTests
     }
 
     [Fact]
+    public void Plan_prelude_maps_ailments_then_ended_actions()
+    {
+        var plan = new Game.MonsterAiPlan();
+        plan.Ailments.Add(([1, 2], "ailment"));
+        plan.EndedActions.Add(7);
+
+        var intents = MonsterIntents.PreludeFromPlan(plan);
+
+        Assert.Equal([MonsterActionIntentKind.Ailment, MonsterActionIntentKind.EndAction], intents.Select(i => i.Kind));
+        Assert.Equal([1, 2], intents[0].Packet);
+        Assert.Equal("ailment", intents[0].Log);
+        Assert.Equal(7u, intents[1].Id);
+    }
+
+    [Fact]
     public void Plan_actions_map_to_action_intents_in_execution_order()
     {
         var monster = new SpawnedMonster("action", new PlayerWalk(100, 100, 8), 60, 2, 100);

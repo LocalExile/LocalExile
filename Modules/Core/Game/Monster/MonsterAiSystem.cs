@@ -108,9 +108,14 @@ public static partial class Game
         bool swingsDispatched = false;
         try
         {
-            foreach (var (packet, log) in plan.Ailments) await Send(player, packet, log);
-            foreach (uint id in plan.EndedActions)
-                await SendWorldRecord(player, id, InstanceProtocol.ActionEnded(id), ServerTrace.Ai ? $"0x01ac monster 0x{id:x} action ended" : null);
+            foreach (var intent in MonsterIntents.PreludeFromPlan(plan))
+            {
+                if (intent.Kind == MonsterActionIntentKind.Ailment)
+                    await Send(player, intent.Packet!, intent.Log);
+                else
+                    await SendWorldRecord(player, intent.Id, InstanceProtocol.ActionEnded(intent.Id),
+                        ServerTrace.Ai ? $"0x01ac monster 0x{intent.Id:x} action ended" : null);
+            }
             await SendMonsterAiOrders(player, plan);
             swingsDispatched = await MonsterAiActions(player, cadence, plan);
         }

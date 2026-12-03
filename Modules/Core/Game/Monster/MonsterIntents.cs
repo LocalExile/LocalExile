@@ -22,6 +22,8 @@ sealed record MonsterOrderIntent(
 /// <summary>One action the AI pass starts besides its movement orders.</summary>
 enum MonsterActionIntentKind
 {
+    Ailment,
+    EndAction,
     BossBar,
     Swing,
     ArrivedSwing,
@@ -41,7 +43,9 @@ sealed record MonsterActionIntent(
     uint Target = 0,
     SpawnedMonster? Weapon = null,
     TotemState.Totem? Totem = null,
-    PlayerMinions.Attack? Minion = null);
+    PlayerMinions.Attack? Minion = null,
+    byte[]? Packet = null,
+    string? Log = null);
 
 /// <summary>Converts the current <see cref="Game.MonsterAiPlan"/> lists into the intent model. The plan stays the source
 /// of truth in this slice; later slices make the planner produce intents directly.</summary>
@@ -58,6 +62,17 @@ static class MonsterIntents
             intents.Add(new(id, monster, action, MonsterOrderKind.Leg, from, to));
         foreach (var (id, monster, action, from, to) in plan.MoveLegs)
             intents.Add(new(id, monster, action, MonsterOrderKind.MoveLeg, from, to));
+        return intents;
+    }
+
+    /// <summary>The records sent before the movement orders: ailment changes and ended actions.</summary>
+    public static List<MonsterActionIntent> PreludeFromPlan(Game.MonsterAiPlan plan)
+    {
+        List<MonsterActionIntent> intents = [];
+        foreach (var (packet, log) in plan.Ailments)
+            intents.Add(new(MonsterActionIntentKind.Ailment, Packet: packet, Log: log));
+        foreach (uint id in plan.EndedActions)
+            intents.Add(new(MonsterActionIntentKind.EndAction, id));
         return intents;
     }
 
