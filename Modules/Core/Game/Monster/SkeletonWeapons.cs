@@ -62,10 +62,12 @@ public static partial class Game
     static int WeaponCriticalShieldRegeneration(Player player, double now)
     {
         if (player.PlayerLife == 0 || !SkeletonWeaponHits.TryGetValue(player, out var history)) return 0;
-        int main = From(ActiveMainHand(player)?.Item);
-        return ActorScale.Saturate((long)main + From(ActiveOffHand(player)?.Item));
+        int main = From(ActiveMainHand(player)?.Item, player, history, now);
+        int off = From(ActiveOffHand(player)?.Item, player, history, now);
+        return ActorScale.Saturate((long)main + off);
 
-        int From(Item? weapon)
+        static int From(Item? weapon, Player player,
+            System.Runtime.CompilerServices.ConditionalWeakTable<Item, SkeletonWeaponHit> history, double now)
         {
             if (weapon is null || !history.TryGetValue(weapon, out var contact)
                 || contact.CriticalEpoch != player.IncomingHitEpoch || now < contact.CriticalAt) return 0;
