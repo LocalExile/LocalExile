@@ -7,13 +7,26 @@ sealed class AreaAiScheduler
 {
     readonly PriorityQueue<Entry, double> due = new();
     readonly Dictionary<MonsterBrain, long> versions = [];
+    readonly Dictionary<MonsterBrain, SpawnedMonster> bodies = [];
     long nextVersion;
 
     public int Count => versions.Count;
 
-    public void Register(MonsterBrain brain, double now) => Schedule(brain, now);
+    public void Register(MonsterBrain brain, double now) => Register(brain, null, now);
 
-    public void Unregister(MonsterBrain brain) => versions.Remove(brain);
+    /// <summary>Registers a brain with its body so a death or removal drops it before the next plan. The body may be
+    /// null for a synthetic scheduler test.</summary>
+    public void Register(MonsterBrain brain, SpawnedMonster? monster, double now)
+    {
+        if (monster is not null) bodies[brain] = monster;
+        Schedule(brain, now);
+    }
+
+    public void Unregister(MonsterBrain brain)
+    {
+        versions.Remove(brain);
+        bodies.Remove(brain);
+    }
 
     /// <summary>Plans every brain whose deadline has arrived, then schedules it again at the deadline the plan chose.
     /// A dead brain is removed without planning again.</summary>
@@ -23,7 +36,8 @@ sealed class AreaAiScheduler
         {
             due.Dequeue();
             if (!versions.TryGetValue(entry.Brain, out long version) || version != entry.Version) continue;
-            if (entry.Brain.State == MonsterState.Dead)
+            if (entry.Brain.State == MonsterState.Dead
+                || bodies.TryGetValue(entry.Brain, out var body) && (body.Dead || body.Life == 0))
             {
                 Unregister(entry.Brain);
                 continue;
@@ -31,7 +45,8 @@ sealed class AreaAiScheduler
 
             plan(entry.Brain, now);
 
-            if (entry.Brain.State == MonsterState.Dead)
+            if (entry.Brain.State == MonsterState.Dead
+                || bodies.TryGetValue(entry.Brain, out body) && (body.Dead || body.Life == 0))
             {
                 Unregister(entry.Brain);
                 continue;
