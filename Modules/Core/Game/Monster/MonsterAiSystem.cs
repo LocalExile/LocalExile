@@ -119,22 +119,23 @@ public static partial class Game
         AreaUpdateContext.Value = updates;
         Program.ProjectileOutputGuard.Value = () => PlayerUpdatesCurrent(peer, updates);
         double now = Math.Max(ProjectileWorldTime(peer), AreaTime(peer));
+        var scheduler = SchedulerFor(area);
         try
         {
             using (ProjectileMutation(peer, phase: "ai"))
                 return MonsterAiPass.Run(peer, runtime.Cadence, now, clocked: false,
-                    think: (_, m) => ThinkNow(area, m, now));
+                    think: (_, m) => ThinkNow(scheduler, m, now));
         }
         finally { (AreaUpdateContext.Value, Program.ProjectileOutputGuard.Value) = (context, guard); }
     }
 
     /// <summary>Whether the area scheduler has this monster's think this frame. Monsters without a brain entry (minions,
     /// scripted actors, anything spawned before registration) keep thinking, as they did before the scheduler.</summary>
-    static bool ThinkNow(GameArea area, SpawnedMonster monster, double now)
-    {
-        var brain = MonsterBrains.Find(monster);
-        return brain is null || SchedulerFor(area).IsDue(brain, now);
-    }
+    internal static bool ThinkNow(AreaAiScheduler scheduler, SpawnedMonster monster, double now) =>
+        MonsterBrains.Find(monster) is not { } brain || scheduler.IsDue(brain, now);
+
+    internal static bool ThinkNow(GameArea area, SpawnedMonster monster, double now) =>
+        ThinkNow(SchedulerFor(area), monster, now);
 
     static async Task SendMonsterAiArea(AreaAiRuntime runtime,
         List<(Player Player, PlayerUpdatesState Updates, MonsterAiPlan Plan)> plans)
