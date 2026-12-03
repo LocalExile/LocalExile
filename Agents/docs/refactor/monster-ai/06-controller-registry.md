@@ -1,6 +1,6 @@
 # Stage 5 — Controller registry
 
-Status: In progress
+Status: Done
 Depends on: Stages 1, 3
 Unblocks: Stage 6
 Feature flag: `Game_AI_NEXT`
@@ -209,6 +209,30 @@ test(monster-ai): add controller resolution tests (stage 5)
 
 ## Result
 
+### Done — registry, skill chain, Atlas tick, King bind (2026-12-03)
+
+Acceptance:
+
+- A new boss is a controller file plus one registry line; `Monsters.cs` no
+  longer carries the controller list or the `??` skill chain.
+- `IsBossControllerVariety` is gone; `PerfBench` asks `MonsterControllers.For`.
+- Every existing controller variety and every scripted skill provider resolves
+  through the registry, checked against the old predicate and chain over all
+  `MonsterCatalog` varieties.
+- State policy is explicit: the registry is stateless, Atlas fights live in
+  `Store<InstanceState, ...>`, the King keeps his own instance store, and the
+  match cache is a `RuleTable`.
+- Multi-player bind behavior is unchanged: `AtlasBosses.TickFight` keeps the
+  same per-instance dictionary and serialized gate.
+- Full Gateway suite, known Scarab flake excluded: 1 397 passed, 1 skipped in
+  both `Game_AI_NEXT=0` and `1`; fast set 77/77; `PerfBench planner` ~0.72 ms.
+
+Handoff to Stage 7: `OnPlayerLeft` and per-player cleanup stay default no-ops
+until the area owns bind/leave/cleanup. Removing a fight when one player leaves
+would break a multi-player instance, and stopping it when the last player
+leaves would make a returned player find an inert boss; both need the
+area-owned scheduler that Stage 7 introduces.
+
 ### First slices — registry, skill chain, Atlas, King (2026-12-03)
 
 Landed:
@@ -262,17 +286,14 @@ Commits:
 ```
 a316d34e3 refactor(monster-ai): route Atlas tick through controller (stage 5)
 401f9c55a refactor(monster-ai): use registry at internal controller checks (stage 5)
+4d8c5b9b5 refactor(monster-ai): remove controller compatibility wrapper (stage 5)
+0249af85a test(monster-ai): drop controller wrapper assertion (stage 5)
+bbaa680c3 refactor(monster-ai): document controller state policy (stage 5)
 ```
 
 Verified: build 0 errors, 0 warnings; the AI/controller/boss fast set is 77/77
-with `Game_AI_NEXT=0` and `1`; `PerfBench planner` is ~0.73 ms per step, in
-line with Stage 4.
+with `Game_AI_NEXT=0` and `1`; full Gateway suite is 1 397 passed, 1 skipped in
+both modes; `PerfBench planner` is ~0.72 ms per step.
 
-Next:
-
-1. Add `AtlasBossController.Cleanup` and route `OnPlayerLeft`/cleanup through
-   the interface without changing multi-player instance behavior.
-2. Add the `Tick`-once and cleanup lifecycle tests.
-3. Remove the `IsBossControllerVariety` compatibility wrapper when `PerfBench`
-   can call the registry directly.
-4. Full Gateway suite at the stage boundary.
+Next: Stage 6, [`07-phases-timeline.md`](07-phases-timeline.md). Do not add
+per-player cleanup to the registry; Stage 7 owns the area lifecycle.

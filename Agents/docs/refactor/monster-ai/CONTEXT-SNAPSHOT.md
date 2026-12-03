@@ -13,7 +13,7 @@ It links to the detailed stage files; it does not replace them.
 | 2. Perception and targeting | Done | [`03-perception-targeting.md`](03-perception-targeting.md) |
 | 3. Planner and intents | Done | [`04-planner-intents.md`](04-planner-intents.md) |
 | 4. Ability selector | Done | [`05-ability-selector.md`](05-ability-selector.md) |
-| 5. Controller registry | In progress | [`06-controller-registry.md`](06-controller-registry.md) |
+| 5. Controller registry | Done | [`06-controller-registry.md`](06-controller-registry.md) |
 | 6. Phases and timeline | Planned | [`07-phases-timeline.md`](07-phases-timeline.md) |
 | 7. Scheduler and ownership | Planned | [`08-scheduler-ownership.md`](08-scheduler-ownership.md) |
 | 8. AI LOD and performance | Planned | [`09-ai-lod-performance.md`](09-ai-lod-performance.md) |
@@ -25,10 +25,12 @@ phases, and movement and action intents are wired. Stage 4 (ability selector) is
 done: the ability model, ordered policies, legacy/utility seam, and parity
 corpus are landed. `PlanMonsterKitChoice` and the blocked-shot call use
 `MonsterAbilitySelection` behind `Game_AI_NEXT`; legacy remains the default.
-Full suite is green in both flag modes (1 390 passed, 1 skipped, known Scarab
-flake excluded); `PerfBench planner` is below baseline (~0.74 ms vs ~1.04 ms).
-Stage 5 (controller registry) is in progress: the registry, old `??` chain,
-Atlas tick, and King bind are moved; cleanup/player-leave hooks remain.
+Full suite is green in both flag modes (1 397 passed, 1 skipped, known Scarab
+flake excluded); `PerfBench planner` is below baseline (~0.72 ms vs ~1.04 ms).
+Stage 5 (controller registry) is done: the registry owns controller resolution
+and scripted skill lists, Atlas tick and King bind go through it, and the old
+hard-coded list and `??` chain are gone. Per-player cleanup is handed to the
+area-owned Stage 7. Stage 6 (phases and timeline) is next.
 
 ## 2. Code map (post Stage 3)
 
@@ -270,15 +272,13 @@ dotnet run -c Release --project scripts/perf/PerfBench -- busy
 
 ## 7. Next work
 
-Stage 5 is in progress. Next:
+Stage 5 is done. Next is Stage 6, phases and timeline:
 
-1. Add `AtlasBossController.Cleanup` and route `OnPlayerLeft`/cleanup through
-   the interface without changing multi-player instance behavior.
-2. Add the lifecycle tests (`Bind`/`Tick` once, cleanup on death/leave).
-3. Remove the `IsBossControllerVariety` compatibility wrapper when `PerfBench`
-   can call the registry directly.
-4. Run the full Gateway suite at the stage boundary.
-5. Then Stage 6 (phases and timeline).
+1. Read [`07-phases-timeline.md`](07-phases-timeline.md).
+2. Add the shared phase/timeline model without migrating every boss.
+3. Migrate one boss closest to the target design; keep the old controller
+   selectable until parity.
+4. Leave per-player cleanup to Stage 7, where the area owns bind/leave/cleanup.
 
 Do not tune ability weights yet; the Stage 4 parity corpus is the safety net.
 `UtilityAbilitySelector.Select` is allocation-free; `AbilityChoice` is the
@@ -298,6 +298,9 @@ opt-in diagnostic path.
 ## 9. Recent commit spine
 
 ```
+bbaa680c3 refactor(monster-ai): document controller state policy (stage 5)
+0249af85a test(monster-ai): drop controller wrapper assertion (stage 5)
+4d8c5b9b5 refactor(monster-ai): remove controller compatibility wrapper (stage 5)
 401f9c55a refactor(monster-ai): use registry at internal controller checks (stage 5)
 a316d34e3 refactor(monster-ai): route Atlas tick through controller (stage 5)
 6d42a191c test(monster-ai): cover King controller resolution (stage 5)
