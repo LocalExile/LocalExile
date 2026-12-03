@@ -17,14 +17,25 @@ public static partial class Game
     sealed record EverlastingSacrificeWindow(GameArea Area, double Until);
     static readonly RuleTable<Player, EverlastingSacrificeWindow> EverlastingSacrifices = new();
 
+    static EverlastingSacrificeWindow? ActiveEverlastingSacrifice(Player player) =>
+        EverlastingSacrifices.TryGetValue(player, out var sacrifice) && player.PlayerLife > 0
+        && ReferenceEquals(sacrifice.Area, player.Frames.Area) && ProjectileWorldTime(player) < sacrifice.Until
+            ? sacrifice : null;
+
+    static void EnsureEverlastingSacrificePools(Player player)
+    {
+        if (ConditionalItemPools.TryGetValue(player, out var pools)
+            && pools.AppliedEverlastingSacrifice != (ActiveEverlastingSacrifice(player) is not null))
+            player.Pools = PoolsFor(player, player.Pools.Level);
+    }
+
     static void ApplyRecoveryKeystoneStats(Player player, Dictionary<uint, int> stats)
     {
         if (stats.GetValueOrDefault(Stat.KeystoneEverlastingSacrifice) != 0)
             player.EnergyShield.RecoveryReachedFull ??= () => SacrificeFullShield(player);
         else
             player.EnergyShield.RecoveryReachedFull = null;
-        if (EverlastingSacrifices.TryGetValue(player, out var sacrifice) && player.PlayerLife > 0
-            && ReferenceEquals(sacrifice.Area, player.Frames.Area) && ProjectileWorldTime(player) < sacrifice.Until)
+        if (ActiveEverlastingSacrifice(player) is { } sacrifice)
         {
             StatsChangeAt(sacrifice.Until, () => ProjectileWorldTime(player));
             const uint key = Stat.AdditionalMaximumAllResistancesPct;

@@ -191,6 +191,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Skill payment samples current Shock and Low Life. Kiara's Determination's immunities and Lavianga's Spirit's free
   Mana costs follow the paid effects' clocks, including linked and continuous skill costs at recovery expiry.
 - Missing Energy Shield can grant 150% armour to eligible hits. Docs: [20](../docs/protocol/20-damage.md).
+- Everlasting Sacrifice raises the resistance caps used by incoming damage for four seconds after full Energy Shield is sacrificed.
 - Righteous Providence scales attack and spell critical chance. Docs: [11](../docs/protocol/11-skills.md).
 - Frost Shield and Sigil of Power run staged areas. Docs: [11](../docs/protocol/11-skills.md).
 - Supreme Ego changes the caster's aura reservation, effect and recipients. Docs: [11](../docs/protocol/11-skills.md).

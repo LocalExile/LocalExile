@@ -1471,6 +1471,7 @@ public static partial class Game
                     // A failed transfer can resume this connection. Do not catch up old cached rates through loading.
                     // These sessions accrue independently of 'last'; settle and discard their loading-time recovery.
                     DiscardLoadingRecovery(player, now);
+                    ScheduleSiphonPulse(player, null);
                     player.ElusiveLowLifeReached = false;
                     periodicRegenStart = periodicShieldRegenStart = periodicCleanseStart = masteryRecoveryStart = null;
                     last = now;
@@ -1596,6 +1597,7 @@ public static partial class Game
                     leech.Clear(now);
                     player.LifeRecoup.Clear();
                     SiphonRegenerationByPlayer.Remove(player);
+                    ScheduleSiphonPulse(player, null);
                     ShieldRecoup.Remove(player);
                     PreventedDamageOf(player).Clear();
                     ClearDivineShield(player);
@@ -1716,14 +1718,15 @@ public static partial class Game
                     if (masteryRecoveryStart is double pulseStart && !vaalPact && !zealotsOath
                         && !PanelStats.LifeRegenerationBlocked(RecoveryStat))
                     {
-                        double nextPulse = pulseStart + 4 * (Math.Floor(Math.Max(0, recoveryFrom - pulseStart) / 4) + 1);
-                        for (double pulseAt = nextPulse; pulseAt <= now; pulseAt += 4)
+                        long pulse = NextRecoveryMasteryPulse(pulseStart, recoveryFrom);
+                        for (double pulseAt = RecoveryMasteryPulseAt(pulseStart, pulse); pulseAt <= now;
+                            pulseAt = RecoveryMasteryPulseAt(pulseStart, ++pulse))
                         {
                             var moving = PanelStats.WhileMoving(RecoveryStat, player.Walk.Moving(pulseAt));
                             double rate = lifeRate
                                 + ItemLifeRate(NearbyItemRegeneration(player, player.Walk.Position(pulseAt), pulseAt,
                                     playerReceiver: true).LifePerMinutePct)
-                                + SiphonLifeRegenerationRate(player, pulseAt, moving, lifeRegenFactor)
+                                + SiphonLifeRegenerationRate(player, pulseStart, pulse, pulseAt, moving, lifeRegenFactor)
                                 + (fortification.RecoveryRateAt(pulseAt) + player.WardBreak.RecoveryPerSecond(pulseAt) * mapRecovery
                                     + player.Unhinged.HitRecovery.Rate(pulseAt) + player.HitRegenRecovery.Rate(pulseAt)
                                     + prevented.Rate(pulseAt, PreventedDamageRecovery.PerSecond(moving))) * lifeRegenFactor;
@@ -1732,7 +1735,9 @@ public static partial class Game
                                 rate += periodicLifePerSecond;
                             masteryRecovery += Math.Floor(Math.Max(0, rate) * 60 / masteryRecoveryDivisor);
                         }
+                        ScheduleSiphonPulse(player, pulseStart, pulse);
                     }
+                    else ScheduleSiphonPulse(player, null);
                     double fortificationLife = fortification.TakeRecovery(fortificationTime, now);
                     if (convertLifeRegen) player.EnergyShield.Gain(fortificationLife, esCeiling);
                     double wardBreakLife = player.WardBreak.TakeRecovery(now) * (noRegeneration ? 0 : mapRecovery);
