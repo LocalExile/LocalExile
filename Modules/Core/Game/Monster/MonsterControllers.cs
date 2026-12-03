@@ -52,6 +52,9 @@ sealed class AtlasBossController : IMonsterController
 
     public IReadOnlyList<GrantedSkill>? SkillsFor(in MonsterControllerContext context) =>
         AtlasBosses.SkillsFor(context.Player, context.Variety, context.Level, context.Attack);
+
+    public Task Tick(Player player, uint id, SpawnedMonster monster, double now) =>
+        AtlasBosses.TickFight(player, id, monster, now);
 }
 
 /// <summary>The King in the Mists and his fetishes. <see cref="Bind"/> is the first lifecycle hook moved off the spawn

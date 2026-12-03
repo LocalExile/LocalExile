@@ -653,41 +653,53 @@ static class AtlasBosses
             player.Area.Buffs.Clear(player.Id, row);
     }
 
-    /// <summary>Runs the fight of every pinnacle and memory boss in this connection's instance.</summary>
+    /// <summary>Runs the fight of every pinnacle and memory boss in this connection's instance. Atlas-owned varieties
+    /// go through <see cref="AtlasBossController.Tick"/>; the Sirus actors the old scan also covered keep the fallback
+    /// until Sirus has its own lifecycle adapter.</summary>
     internal static async Task Tick(Player player)
     {
         if (!player.Connection.PlayerSent || player.Closed || player.LeavingArea) return;
-        List<(uint Id, SpawnedMonster Monster)> found = [];
+        List<(uint Id, SpawnedMonster Monster, AtlasBossController? Controller)> found = [];
         foreach (var (id, monster) in player.Area.Monsters)
-            if (IsBoss(monster.Variety)
-                && !(player.Layout.Id == global::Sirus.Area && monster.Variety?.Id is global::Sirus.Body or global::Sirus.Throne))
-                found.Add((id, monster));
-        if (found.Count == 0 && !Fights.TryGetValue(player.Instance, out _)) return;
-        foreach (var (id, monster) in found)
         {
-            if (!Fights.TryGetValue(player.Instance, out var byMonster))
-                Fights.Add(player.Instance, byMonster = new Dictionary<uint, AtlasBossFight>());
-            if (!byMonster.TryGetValue(id, out var fight))
-            {
-                var variety = monster.Variety!;
-                fight = CreateFight(id, monster, player, variety);
-                byMonster[id] = fight;
-                Console.WriteLine($"[gateway] {player.Connection.Remote} 0x{id:x} {variety.Name ?? variety.Id} "
-                    + $"({variety.Id}, level {monster.Level}, life {monster.MaxLife}): fight started, "
-                    + $"{(IsMonsterRunner(player) ? "its steps run here" : "another connection runs its steps")}");
-            }
-            await fight.Gate.WaitAsync();
-            try
-            {
-                await fight.Bind(player);
-                if (IsMonsterRunner(player)) await fight.Step(player, AreaTime(player));
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[gateway] {player.Connection.Remote} {monster.Variety!.Id} 0x{id:x} step failed: {ServerLog.Describe(ex)}");
-            }
-            finally { fight.Gate.Release(); }
+            if (MonsterControllers.For(monster.Variety) is AtlasBossController controller)
+                found.Add((id, monster, controller));
+            else if (IsBoss(monster.Variety)
+                && !(player.Layout.Id == global::Sirus.Area && monster.Variety?.Id is global::Sirus.Body or global::Sirus.Throne))
+                found.Add((id, monster, null));
         }
+        if (found.Count == 0 && !Fights.TryGetValue(player.Instance, out _)) return;
+        foreach (var (id, monster, controller) in found)
+        {
+            if (controller is not null) await controller.Tick(player, id, monster, AreaTime(player));
+            else await TickFight(player, id, monster, AreaTime(player));
+        }
+    }
+
+    internal static async Task TickFight(Player player, uint id, SpawnedMonster monster, double now)
+    {
+        if (!Fights.TryGetValue(player.Instance, out var byMonster))
+            Fights.Add(player.Instance, byMonster = new Dictionary<uint, AtlasBossFight>());
+        if (!byMonster.TryGetValue(id, out var fight))
+        {
+            var variety = monster.Variety!;
+            fight = CreateFight(id, monster, player, variety);
+            byMonster[id] = fight;
+            Console.WriteLine($"[gateway] {player.Connection.Remote} 0x{id:x} {variety.Name ?? variety.Id} "
+                + $"({variety.Id}, level {monster.Level}, life {monster.MaxLife}): fight started, "
+                + $"{(IsMonsterRunner(player) ? "its steps run here" : "another connection runs its steps")}");
+        }
+        await fight.Gate.WaitAsync();
+        try
+        {
+            await fight.Bind(player);
+            if (IsMonsterRunner(player)) await fight.Step(player, now);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} {monster.Variety!.Id} 0x{id:x} step failed: {ServerLog.Describe(ex)}");
+        }
+        finally { fight.Gate.Release(); }
     }
 
     static AtlasBossFight CreateFight(uint id, SpawnedMonster monster, Player player, MonsterCatalog.Variety variety) =>
