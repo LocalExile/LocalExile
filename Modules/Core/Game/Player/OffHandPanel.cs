@@ -48,9 +48,11 @@ public static partial class Game
         if (own is not null && elusiveActive
             && Own(Stat.AdditionalCriticalStrikeChancePermyriadWhileAffectedByElusive) is int elusiveBase and not 0)
             basis = ActorScale.Saturate((long)basis + elusiveBase);
-        int chance = AttackBaseCriticalStrike.ChanceOfBase(basis,
-            pools.CriticalStrikeChancePct + (own is null ? 0 : AttackBaseCriticalStrike.IncreasedSum(profile, n => Own(n))),
-            Player, own is null ? null : Own, meleeMore: offWeapon.Melee ? meleeCriticalMore : 0);
+        long criticalIncrease = own is null
+            ? AttackCriticalIncreaseForAccuracy(pools, Player(Stat.AttackCriticalStrikeChancePlusPctPer200AccuracyRating), rating)
+            : pools.CriticalStrikeChancePct + AttackBaseCriticalStrike.IncreasedSum(profile, n => Own(n));
+        int chance = AttackBaseCriticalStrike.ChanceOfBase(basis, criticalIncrease, Player, own is null ? null : Own,
+            meleeMore: offWeapon.Melee ? meleeCriticalMore : 0);
         int multiplier = CriticalHitMultiplier((long)attackCriticalMultiplier()
             + Own(Stat.BaseCriticalStrikeMultiplierPlus) + extraCriticalMultiplier + OffHandAbyssCriticalMultiplier(player), player, own);
         return

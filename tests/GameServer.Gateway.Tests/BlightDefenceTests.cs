@@ -247,11 +247,16 @@ public sealed class BlightDefenceTests
         Assert.NotNull(bossStates);
         Assert.Equal(1, bossStates!.SharedStates[bossStates.IndexOf("blight_boss")]);
 
-        // Cassia's Pride reduces player outgoing damage against Blight monsters by 75% (0.25x).
-        uint probeId = d.Monsters.Keys.First();
+        // Cassia's Pride reduces player-source damage to lane monsters without reducing tower damage.
+        uint probeId = d.Monsters.First(kv => kv.Value.Rarity == MonsterRarity.Normal).Key;
         var probeMonster = area.A.Area.Monsters[probeId];
-        var reduced = encounter.OnOutgoingDamage(area.A, new Dictionary<uint, int>(), probeMonster, DamagePacket.Of(DamageType.Physical, 100, 100));
-        Assert.Equal(25.0, reduced[DamageType.Physical].Min, 1);
+        Assert.Equal(-75, probeMonster.Effects[Stat.BlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal]);
+        ulong RemainingPools() => (ulong)probeMonster.Life + Game.MonsterEnergyShieldOf(probeMonster).Current;
+        ulong beforeHit = RemainingPools();
+        Assert.True(await Game.HitMonster(area.A, probeId, probeMonster, 100, "player", log: false));
+        Assert.Equal(beforeHit - 25, RemainingPools());
+        Assert.True(await Game.HitMonsterFromSource(area.A, probeId, probeMonster, 100, "tower", playerSource: false, log: false));
+        Assert.Equal(beforeHit - 125, RemainingPools());
 
         // Module reload restores identical defence state (lanes, boss-only lanes, spots, monsters).
         encounter.Runs.Clear();

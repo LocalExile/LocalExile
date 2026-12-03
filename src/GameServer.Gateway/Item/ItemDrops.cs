@@ -1473,8 +1473,10 @@ public sealed class ItemDrops
         // An explicit area region controls conversion; callers without area context retain their original roll.
         if (tier < 16 && (elevatedRegion ?? (stones > 0 && (stones >= 4 || rng.NextDouble() < stones / 4.0))))
             return Gold(monsterLevel, monster, rng);
+        if (maps.KeyOfTier(tier) is not uint hash || catalog.ByHash(hash) is not { Supported: true } type
+            || (mapTier <= 0 && monsterLevel < type.DropLevel)) return null;
         // Tier 16 map drops with socketed Voidstones can become Nightmare (Tier 17) maps (0.4% per Voidstone = 40 permyriad each).
-        if (tier == 16 && stones > 0 && mapTier >= 16)
+        if (tier == 16 && stones > 0 && !maps.IsSpecialKey(hash))
         {
             double nightmareChance = Math.Clamp((stones * 40 + Math.Max(0, nightmareChancePermyriad)) / 10_000d, 0, 1);
             if (nightmareChance > 0 && rng.NextDouble() < nightmareChance
@@ -1486,8 +1488,6 @@ public sealed class ItemDrops
                 return new(nightmare, nightmareType);
             }
         }
-        if (maps.KeyOfTier(tier) is not uint hash || catalog.ByHash(hash) is not { Supported: true } type
-            || (mapTier <= 0 && monsterLevel < type.DropLevel)) return null;
         var item = ItemCatalog.Create(type) with { ItemLevel = (byte)Math.Clamp(monsterLevel + ItemLevelBonus(monster), 1, 100) };
         if (corruptEightMods)
         {

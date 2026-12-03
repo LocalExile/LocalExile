@@ -275,7 +275,7 @@ public static partial class Game
         // Hit outcomes (RecordHit/RecordCriticalOutcome), mine detonation; the curse casts come from the constructor.
         StatConditions.NonCrit, StatConditions.Crit8Seconds, StatConditions.DetonatedMine,
         StatConditions.OwnedMinionDied, StatConditions.UsedMinionSkill, StatConditions.SpentLife, StatConditions.CritWithHerald,
-        StatConditions.SummonedTotem, StatConditions.TakenDamage, StatConditions.TakenSpellDamage,
+        StatConditions.SummonedTotem, StatConditions.TakenDamage, StatConditions.TakenAnyDamage, StatConditions.TakenSpellDamage,
         StatConditions.CastSpell, StatConditions.Attacked, StatConditions.Impaled,
         StatConditions.InflictedExposure, StatConditions.StunnedEnemy, StatConditions.CastMarkSpell,
         StatConditions.HitWithClaw, StatConditions.HitWithMainHandWeapon, StatConditions.HitWithOffHandWeapon,
@@ -312,9 +312,8 @@ public static partial class Game
         public (int Movement, int Avoid) AppliedElusive;
         public int AppliedOnslaughtEffect;
         public bool AppliedTotemPlacementCritical;
-        public bool HasBastionBlock;
-        public bool AppliedBastionAttackedRecently;
-        public bool AppliedBastionCastSpellRecently;
+        public bool AppliedEverlastingSacrifice;
+        public (int Attack, int Spell) AppliedBastionBlock;
         public bool AppliedAugyreCriticalWindow;
         // The poison count the pools were last built with (-1 before any build through PoolsFor).
         // The sources sum never reads the count, so the cached key keeps the count from the last sum
@@ -336,6 +335,30 @@ public static partial class Game
     }
 
     static readonly Store<Player, ConditionalItemPoolState> ConditionalItemPools = new();
+
+    static (int Attack, int Spell) BastionBlockAt(Player player, double now, (int X, int Y) recipient,
+        int ownAttack, int ownSpell)
+    {
+        int attack = 0, spell = 0;
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return (attack, spell);
+        Read(player, ownAttack, ownSpell);
+        if (player.Frames.MemberCount > 1)
+            foreach (var ally in player.Frames.Players())
+            {
+                if (ReferenceEquals(ally, player) || ally.Closed || ally.LeavingArea || ally.PlayerLife == 0
+                    || !ReferenceEquals(ally.Area, player.Area) || ally.StatSourcesCache is not { } stats) continue;
+                Read(ally, stats.Sources.GetValueOrDefault(Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently),
+                    stats.Sources.GetValueOrDefault(Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently));
+            }
+        return (attack, spell);
+
+        void Read(Player source, int attackBonus, int spellBonus)
+        {
+            if ((attackBonus <= attack && spellBonus <= spell) || Dist(source.Walk.Position(now), recipient) > Slayer.NearbyRadius) return;
+            if (attackBonus > attack && source.RecentEvents.Happened(StatConditions.UsedAttack, now)) attack = attackBonus;
+            if (spellBonus > spell && source.RecentEvents.Happened(StatConditions.CastSpell, now)) spell = spellBonus;
+        }
+    }
 
     /// <summary>Whether any of the given items carries a mod with a nonzero
     /// <c>local_influence_mod_requires_celestial_boss_presence</c> (Stats 15802, IsLocal): the one
@@ -425,12 +448,9 @@ public static partial class Game
         bool samePoison = state.AppliedPoisonStacks < 0 ? poisonStacks == 0 : poisonStacks == state.AppliedPoisonStacks;
         bool sameTotemCritical = state.AppliedTotemPlacementCritical
             == player.RecentEvents.Happened(TotemPlacementCriticalEvent, now);
-        bool hasBastion = state.HasBastionBlock
-            || cached is not null && (cached.Sources.GetValueOrDefault(Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently) != 0
-                || cached.Sources.GetValueOrDefault(Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently) != 0);
-        bool sameBastion = !hasBastion
-            || state.AppliedBastionAttackedRecently == player.RecentEvents.Happened(StatConditions.UsedAttack, now)
-                && state.AppliedBastionCastSpellRecently == player.RecentEvents.Happened(StatConditions.CastSpell, now);
+        bool sameBastion = state.AppliedBastionBlock == BastionBlockAt(player, now, player.Walk.Position(now),
+            cached?.Sources.GetValueOrDefault(Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently) ?? 0,
+            cached?.Sources.GetValueOrDefault(Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently) ?? 0);
 
         // The equipment snapshot can remain unchanged while Augyre opens or closes its attack crit window.
         bool augyreActive = (cached?.Sources.GetValueOrDefault(Stat.ElementalOverloadRotationActive) ?? 0) != 0

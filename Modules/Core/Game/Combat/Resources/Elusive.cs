@@ -11,6 +11,7 @@ public sealed class ElusiveState
     public int? NightbladeMultiplier;
     public bool FromWitheringStep, FromVaalUse;
     public double Started, CarriedAge, Initial, Rate = 20, Minimum, RisingSeconds;
+    public double RemovalAge = double.PositiveInfinity;
     public ushort Buff;
     public ElusiveGrant Grant;
     public readonly HashSet<ushort> Retired = [];
@@ -18,24 +19,40 @@ public sealed class ElusiveState
     public double Effect(double now)
     {
         if ((Source.Length == 0 && NightbladeMultiplier is null && !FromWitheringStep && !FromVaalUse) || Initial <= 0) return 0;
-        double age = Age(now), rise = Math.Min(age, RisingSeconds);
+        double age = Age(now);
+        if (age >= RemovalAge) return 0;
+        double rise = Math.Min(age, RisingSeconds);
         double effect = Initial + Rate * rise - Rate * Math.Max(0, age - RisingSeconds);
         return effect > Minimum ? effect : 0;
     }
-    public double Remaining(double now) => Math.Max(0, RisingSeconds * 2 + (Initial - Minimum) / Rate - Age(now));
+    public double Remaining(double now) => Math.Max(0,
+        Math.Min(RemovalAge, RisingSeconds * 2 + (Initial - Minimum) / Rate) - Age(now));
+
+    internal void RollRemoval(int threshold, Random random)
+    {
+        double peak = Initial + RisingSeconds * Rate;
+        RemovalAge = threshold > Minimum && peak > threshold
+            && GameServer.Core.World.RandomRolls.Chance(50, 100, random)
+            ? RisingSeconds + (peak - threshold) / Rate : double.PositiveInfinity;
+    }
     public void Clear()
     {
         if (Buff != 0) Retired.Add(Buff);
         Buff = 0; Source = ""; NightbladeMultiplier = null; FromWitheringStep = FromVaalUse = false;
         Started = CarriedAge = Initial = Minimum = RisingSeconds = 0; Rate = 20;
+        RemovalAge = double.PositiveInfinity;
     }
 }
 
-public readonly record struct ElusiveGrant(int Critical, int Kill, int Effect, int PowerEffect, int LosePower, int LossRate, int Minimum, int RisingMs);
+public readonly record struct ElusiveGrant(int Critical, int Kill, int Effect, int PowerEffect, int LosePower, int LossRate, int Minimum, int RisingMs)
+{
+    public int RemovalThreshold { get; init; }
+}
 
 public static partial class Game
 {
     public const uint ElusiveOnCritical = Stat.GainElusiveOnCritPctChance, ElusiveOnKill = Stat.GainElusiveOnKillChancePct;
+    const uint ElusiveOnLowLife = Stat.GainElusiveOnReachingLowLife;
     public const ushort ElusiveBuffRow = 1374;
     static readonly Store<Player, ElusiveState> Elusives = new();
     public static ElusiveState ElusiveOf(Player player) => Elusives.GetOrCreateValue(player);
@@ -44,6 +61,7 @@ public static partial class Game
         public int? NightbladeMultiplier { get; init; }
         public bool FromWitheringStep { get; init; }
         public bool FromVaalUse { get; init; }
+        public double RemovalAge { get; init; } = double.PositiveInfinity;
     }
 
     static IReadOnlyDictionary<string, bool> RequalifyElusive(Player player, IReadOnlyDictionary<string, bool> flags,
@@ -53,18 +71,22 @@ public static partial class Game
         var state = ElusiveOf(player);
         bool alive = CurrentGameWork && !player.Closed && !player.RageRetired && player.PlayerLife > 0;
         int Get(uint n) => GolemStat(raw, n);
+        bool lowLifeSource = alive && Get(ElusiveOnLowLife) > 0;
+        player.ElusiveLowLifeThreshold = lowLifeSource ? LowLifeThresholdPct(raw) : null;
+        if (!lowLifeSource) player.ElusiveLowLifeReached = false;
         string identity = "";
-        if (alive && (Get(ElusiveOnCritical) > 0 || Get(ElusiveOnKill) > 0))
+        if (alive && (Get(ElusiveOnCritical) > 0 || Get(ElusiveOnKill) > 0 || lowLifeSource))
         {
             var active = activeItems?.ToArray();
             var sources = ItemsOf(player).EquipmentSnapshot()
                 .Where(e => active is null ? !IsInactive(player, e.Item.Id) : active.Any(i => ReferenceEquals(i, e.Item.Item)))
                 .Where(e => PlainItemSum(e.Item.Item, ItemsFor(player).Mods) is var item
-                    && (item.GetValueOrDefault(ElusiveOnCritical) > 0 || item.GetValueOrDefault(ElusiveOnKill) > 0))
+                    && (item.GetValueOrDefault(ElusiveOnCritical) > 0 || item.GetValueOrDefault(ElusiveOnKill) > 0
+                        || item.GetValueOrDefault(ElusiveOnLowLife) > 0))
                 .Select(e => e.Item.Id).Order().ToArray();
-            identity = string.Join(',', sources) + ":" + Get(ElusiveOnCritical) + ":" + Get(ElusiveOnKill)
+            identity = string.Join(',', sources) + ":" + Get(ElusiveOnCritical) + ":" + Get(ElusiveOnKill) + ":" + Get(ElusiveOnLowLife)
                 + ":" + string.Join(',', player.Character.Passives.Where(n => PassivesFor(player).Find(n)?.Stats.Any(s =>
-                    s.Key is ElusiveOnCritical or ElusiveOnKill) == true).Order());
+                    s.Key is ElusiveOnCritical or ElusiveOnKill or ElusiveOnLowLife) == true).Order());
             ResourceEffectsOf(player);
         }
         if (!ReferenceEquals(state.Rules, CombatLifetime) || state.Epoch != player.ProjectileEpoch || !alive
@@ -86,14 +108,17 @@ public static partial class Game
         return new(Input(ElusiveOnCritical), Input(ElusiveOnKill),
             Input(Stat.ElusiveEffectPlusPct) + Input(Stat.ElusiveEffectOnSelfPlusPct) + Input(Stat.BuffEffectOnSelfPlusPct),
             Input(Stat.ElusiveEffectOnSelfPlusPctPerPowerCharge), Input(Stat.LoseAPowerChargeWhenYouGainElusivePctChance),
-            Input(Stat.ElusiveLossRatePlusPct), Input(Stat.ElusiveMinimumEffectPct), Input(Stat.ElusiveTicksUpInsteadForXMs));
+            Input(Stat.ElusiveLossRatePlusPct), Input(Stat.ElusiveMinimumEffectPct), Input(Stat.ElusiveTicksUpInsteadForXMs))
+        {
+            RemovalThreshold = Input(Stat.ElusiveHas50PctChanceToBeRemovedAndReappliedAtPctElusiveEffect),
+        };
     }
 
     public static bool TryGainElusiveLocked(Player player, bool critical, bool kill, double now, Random? random = null) =>
         TryGainElusiveLocked(player, critical, kill, now, random, null);
 
     static bool TryGainElusiveLocked(Player player, bool critical, bool kill, double now, Random? random,
-        IReadOnlyDictionary<uint, int>? skillStats)
+        IReadOnlyDictionary<uint, int>? skillStats, bool reachingLowLife = false)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return false;
         var state = ElusiveOf(player);
@@ -106,9 +131,18 @@ public static partial class Game
             && GameServer.Core.World.RandomRolls.Chance(Skill(ElusiveOnCritical), 100, rng);
         bool fromCharacter = !nightblade && state.Source.Length != 0
             && ((critical && GameServer.Core.World.RandomRolls.Chance(input.Critical, 100, rng))
-                || (kill && GameServer.Core.World.RandomRolls.Chance(input.Kill, 100, rng)));
+                || (kill && GameServer.Core.World.RandomRolls.Chance(input.Kill, 100, rng))
+                || reachingLowLife && player.ElusiveLowLifeThreshold is not null);
         if (!nightblade && !fromCharacter) return false;
         return StartElusiveLocked(player, state, now, rng, nightblade ? skillStats : null, fromVaalUse: false);
+    }
+
+    static void GrantLowLifeElusiveLocked(Player player)
+    {
+        if (!player.ElusiveLowLifeReached) return;
+        player.ElusiveLowLifeReached = false;
+        TryGainElusiveLocked(player, critical: false, kill: false, ResourceEffectsTime(player),
+            random: null, skillStats: null, reachingLowLife: true);
     }
 
     static void GrantVaalElusiveLocked(Player player)
@@ -139,7 +173,9 @@ public static partial class Game
             input.LosePower, 100, rng)) charges.Spend(ChargeType.Power);
         int power = charges.Converted(ChargeType.Power) ? 0 : charges.Effective(ChargeType.Power);
         state.Started = now; state.CarriedAge = 0;
-        state.NightbladeMultiplier = nightblade?.GetValueOrDefault(Stat.NightbladeElusiveGrantsCriticalStrikeMultiplierPlusToSupportedSkills);
+        const uint criticalMultiplier = Stat.NightbladeElusiveGrantsCriticalStrikeMultiplierPlusToSupportedSkills;
+        state.NightbladeMultiplier = nightblade is null ? null : ActorScale.Saturate(
+            (long)nightblade.GetValueOrDefault(criticalMultiplier) + StatSourceValues(player).GetValueOrDefault(criticalMultiplier));
         state.FromWitheringStep = false;
         state.FromVaalUse = fromVaalUse;
         state.Initial = Math.Max(0, 100d + input.Effect + (double)power * input.PowerEffect
@@ -149,6 +185,7 @@ public static partial class Game
         state.Rate = 20 / Math.Max(.01, 1 + input.LossRate / 100d);
         state.Minimum = Math.Max(0, input.Minimum);
         state.RisingSeconds = Math.Max(0, input.RisingMs) / 1000d;
+        state.RollRemoval(input.RemovalThreshold, rng);
         player.ElusiveUntil = now + state.Remaining(now);
         MarkPlayerStats(player, PlayerStatStep.Sources);
         return state.Effect(now) > 0;
@@ -171,7 +208,7 @@ public static partial class Game
             double age = state.Age(now), seconds = age < state.RisingSeconds
                 ? Math.Min(state.RisingSeconds - age, ((movement + 1) * 100 / 30.0 - effect) / state.Rate)
                 : Math.Min((effect - movement * 100 / 30.0) / state.Rate, (effect - state.Minimum) / state.Rate);
-            StatsChangeAt(now + Math.Max(seconds, 0) + 1e-6, () => ResourceEffectsTime(player));
+            StatsChangeAt(now + Math.Max(0, Math.Min(seconds, state.Remaining(now))) + 1e-6, () => ResourceEffectsTime(player));
         }
         return ((int)Math.Clamp(Math.Floor(30 * effect / 100 + 1e-9), 0, int.MaxValue),
             (int)Math.Clamp(Math.Floor(15 * effect / 100 + 1e-9), 0, int.MaxValue));
@@ -219,6 +256,7 @@ public static partial class Game
         state.Rate = 20 / Math.Max(.01, 1 + lossRate / 100d);
         state.Minimum = Math.Max(0, minimum);
         state.RisingSeconds = Math.Max(0, risingMs) / 1000d;
+        state.RollRemoval(Input(Stat.ElusiveHas50PctChanceToBeRemovedAndReappliedAtPctElusiveEffect), AreaRng(player));
         player.ElusiveUntil = now + state.Remaining(now);
         MarkPlayerStats(player, PlayerStatStep.Sources);
         ElusivePresentation(player);
@@ -237,7 +275,7 @@ public static partial class Game
         Elusives.TryGetValue(player, out var state) && state.Effect(at) > 0
             ? new(state.Source, state.Age(at), state.Initial, state.Rate, state.Minimum, state.RisingSeconds)
             { NightbladeMultiplier = state.NightbladeMultiplier, FromWitheringStep = state.FromWitheringStep,
-                FromVaalUse = state.FromVaalUse } : null;
+                FromVaalUse = state.FromVaalUse, RemovalAge = state.RemovalAge } : null;
     public static void RestoreElusive(Player player, CarriedElusive value, double at)
     {
         var state = ElusiveOf(player); state.Clear(); state.Rules = CombatLifetime; state.Epoch = player.ProjectileEpoch;
@@ -246,6 +284,7 @@ public static partial class Game
         state.FromWitheringStep = value.FromWitheringStep;
         state.FromVaalUse = value.FromVaalUse;
         state.Initial = value.Initial; state.Rate = value.Rate; state.Minimum = value.Minimum; state.RisingSeconds = value.RisingSeconds;
+        state.RemovalAge = value.RemovalAge;
     }
     public static void RetireElusive(Player player)
     {

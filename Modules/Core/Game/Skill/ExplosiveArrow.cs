@@ -24,7 +24,7 @@ public static partial class Game
         raw = raw.Add(DamageType.Fire, new(context.Get(Stat.ExplosiveArrowExplosionMinimumAddedFireDamage),
             context.Get(Stat.ExplosiveArrowExplosionMaximumAddedFireDamage)));
         var explosion = inputs with { Raw = raw };
-        var rows = SupportedAilmentRowsFrom(explosion, hand);
+        var rows = SupportedAilmentRowsFrom(explosion, hand, capturePoisonAgainstVines: true);
         var player = context.Player;
         var skill = context.SkillId;
         var stats = SkillAreaStats(player, own, context.Gem.Effect, playerStats);

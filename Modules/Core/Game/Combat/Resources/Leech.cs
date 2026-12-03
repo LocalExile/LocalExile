@@ -155,6 +155,7 @@ public static partial class Game
         }
         // Called before the hit's damage is applied, so the target's Life is what the hit has to overkill.
         amounts.Life += sources.OverkillLife(directDamage, target.Life);
+        if (critical && sources.NoLifeLeechOnCritical) amounts.Life = 0;
         var session = LeechOf(player);
         if (target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0) amounts = default;
         else
@@ -177,7 +178,7 @@ public static partial class Game
         var gain = sources.GainOnHit;
         var cursedGain = sources.GainOnCursedAttackHit;
         if (sources.Attack && (cursedGain.Life > 0 || cursedGain.Mana > 0) && target.HasCurses
-            && target.Curses.All.Values.Any(curse => curse.Until > now))
+            && target.Curses.HasActive(now))
         {
             gain.Life = ActorScale.Saturate((long)gain.Life + cursedGain.Life);
             gain.Mana = ActorScale.Saturate((long)gain.Mana + cursedGain.Mana);

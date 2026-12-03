@@ -178,8 +178,8 @@ public static partial class Game
         int damage = state.Damage.Advance(now, factor);
         if (!state.Damage.Burning) DecayIcon(player, state, now);
         damage = PlayerTakenOverTime(player, damage, Get, ref state.TakenCarry,
-            IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.ChaosDamageTakenPlusPct)
-                + (player.InCausticCloud ? Get(Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) : 0),
+            IncomingResourceDefences.LessTakenPct(player.Pools, Get),
+            typedIncreasedPct: IncomingResourceDefences.ChaosOverTimeIncreasedPct(Get, player.InCausticCloud),
             finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
         return DamagePlayerChaosOverTime(player, damage, now, playerStats, observationWeights);
     }

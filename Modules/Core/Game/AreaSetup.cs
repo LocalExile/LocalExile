@@ -37,6 +37,7 @@ public static class AreaSetup
         // The area's walkers, once a frame for everyone (AreaMovement); whoever needs them current between frames steps
         // them to its time first, and this pass then has nothing left to do. The zones' membership follows.
         var frames = player.Frames;
+        Game.RegisterMonsterChargeArea(area, frames);
         area.Systems.Add("movement", AreaPhase.Movement, a =>
         {
             var players = frames.Players();

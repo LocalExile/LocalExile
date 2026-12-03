@@ -26,6 +26,9 @@ public sealed class FortificationSession
     void Bump() { Revision++; Changed?.Invoke(); }
     public ushort Buff;
     double accountedStackSeconds, regenerationPerStack, recovery;
+    // Recovery can advance before the resource tick. Keep the exact rates until that tick settles its pulses.
+    List<(double From, double Until, double Rate)>? recoveryIntervals;
+    double recoveryTimelineTime = double.NegativeInfinity;
     double? snapshotTime;
     public void SetExpiryRate(double now, double rate)
     {
@@ -75,16 +78,51 @@ public sealed class FortificationSession
     }
 
     public void ConfigureRecovery(double now, uint maximumLife, bool finalRegenerationOverride,
-        double regenerationMultiplier = 1)
+        double regenerationMultiplier = 1) =>
+        ConfigureRecovery(now, maximumLife, finalRegenerationOverride, regenerationMultiplier, samplePulses: false);
+
+    internal void ConfigureRecovery(double now, uint maximumLife, bool finalRegenerationOverride,
+        double regenerationMultiplier, bool samplePulses)
     {
         Read(now);
         regenerationPerStack = finalRegenerationOverride ? 0
             : maximumLife * (double)RegenPerStack / 6000 * regenerationMultiplier;
+        if (samplePulses)
+            State.RecoveryInterval ??= RecordRecoveryInterval;
+        else
+        {
+            State.RecoveryInterval = null;
+            recoveryIntervals?.Clear();
+        }
     }
 
-    public double TakeRecovery(double now)
+    void RecordRecoveryInterval(double from, double until, long stacks)
+    {
+        recoveryTimelineTime = until;
+        double rate = stacks * regenerationPerStack;
+        if (rate == 0) return;
+        var intervals = recoveryIntervals ??= [];
+        if (intervals.Count > 0 && intervals[^1] is var previous && previous.Until == from && previous.Rate == rate)
+            intervals[^1] = (previous.From, until, rate);
+        else
+            intervals.Add((from, until, rate));
+    }
+
+    internal double RecoveryRateAt(double at)
+    {
+        if (at >= recoveryTimelineTime && at >= State.Time) return State.RecoveryStacksAt(at) * regenerationPerStack;
+        if (recoveryIntervals is not null)
+            foreach (var interval in recoveryIntervals)
+                if (interval.From <= at && at < interval.Until) return interval.Rate;
+        return 0;
+    }
+
+    public double TakeRecovery(double now) => TakeRecovery(now, now);
+
+    internal double TakeRecovery(double now, double settledThrough)
     {
         Read(now);
+        recoveryIntervals?.RemoveAll(interval => interval.Until <= settledThrough);
         double result = recovery;
         recovery = 0;
         return result;
@@ -141,6 +179,8 @@ public sealed class FortificationSession
         State.Clear();
         Value = new(0, 0, FortificationState.Maximum(AddedMaximum), null);
         accountedStackSeconds = regenerationPerStack = recovery = 0;
+        recoveryIntervals?.Clear();
+        recoveryTimelineTime = double.NegativeInfinity;
         if (changed) Bump();
     }
 

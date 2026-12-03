@@ -1436,8 +1436,8 @@ public static partial class Game
                         {
                             for (int wi = 0; wi < m.Withered.Count; wi++)
                             {
-                                var (until, pct, owner) = m.Withered[wi];
-                                if (until > from) m.Withered[wi] = (until + pauseSeconds, pct, owner);
+                                var stack = m.Withered[wi];
+                                if (stack.Until > from) m.Withered[wi] = stack with { Until = stack.Until + pauseSeconds };
                             }
                         }
                     }

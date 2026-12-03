@@ -43,13 +43,15 @@ public static partial class Game
             CaptureMadnessExplosionLocked(player, m);
             double now = ProjectileWorldTime(player);
             m.Poisons.RememberDeath(now, poisonDeath);
+            foreach (var blind in TimedBlindsFromArea(player, m)) blind.EndAt(now);
             m.TauntedAtDeath = m.TauntedUntil > now || DecoyTarget(m, now) is not null
                 || ActiveMinionTaunter(player, m.ObjectId, m, now) is not null;
             m.WitherStacksAtDeath = ReadWithered(m, now).Count;
             CaptureLootAilmentsAtDeath(m, now);
+            CaptureDeathCurseStats(m, now);
             m.CursedAtDeath = false;
             m.NonAuraHexUntilAtDeath = 0;
-            foreach (var curse in m.Curses.All.Values)
+            foreach (var curse in m.Curses.Applications)
             {
                 if (curse.Until <= now) continue;
                 m.CursedAtDeath = true;

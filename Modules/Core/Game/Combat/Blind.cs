@@ -156,21 +156,32 @@ public static partial class Game
     static (int Less, double Until) MonsterBlindValue(Player player, uint id, SpawnedMonster target, double at, int smokeLess,
         bool? auraBlinded = null)
     {
-        var owner = ResourceEffectsOf(player);
-        if (!ResourceEffectsCurrent(player, owner)) return (0, 0);
-        bool immune = target.Dead || target.Life == 0 || target.Mods.Effects[Stat.CannotBeBlinded] != 0;
-        if (immune)
-        {
-            if (owner.Targets.TryGetValue(id, out var existing) && ReferenceEquals(existing.Target, target))
-                existing.Blind.Read(at, true);
-            return (0, 0);
-        }
-        var value = owner.Targets.TryGetValue(id, out var entry) && ReferenceEquals(entry.Target, target)
-            ? entry.Blind.Read(at, false) : (0, 0);
+        if (target.Dead || target.Life == 0 || target.Mods.Effects[Stat.CannotBeBlinded] != 0) return (0, 0);
+        var value = BlindFrom(player, id, target, at, auraBlinded, smokeLess);
         if (target.RampageBlindUntil > at && value.Less < 20) value = (20, target.RampageBlindUntil);
-        bool external = auraBlinded ?? HasAreaBlind(player, id);
-        int areaLess = Math.Max(external ? smokeLess : 0, SandstormBlindLess(target));
-        return areaLess > value.Less ? (areaLess, 0) : value;
+        int sandstorm = SandstormBlindLess(target);
+        if (sandstorm > value.Less) value = (sandstorm, 0);
+        if (player.Frames.MemberCount > 1)
+            foreach (var peer in player.Frames.Players())
+            {
+                if (ReferenceEquals(peer, player) || !ReferenceEquals(peer.Area, player.Area)) continue;
+                var peerBlind = BlindFrom(peer, id, target, at);
+                if (peerBlind.Less > value.Less || peerBlind.Less == value.Less && value.Until > 0
+                        && (peerBlind.Until == 0 || peerBlind.Until > value.Until))
+                    value = peerBlind;
+            }
+        return value;
+    }
+
+    static (int Less, double Until) BlindFrom(Player owner, uint id, SpawnedMonster target, double at,
+        bool? auraBlinded = null, int? smokeLess = null)
+    {
+        if (owner.PlayerLife == 0 || owner.Closed || owner.LeavingArea) return (0, 0);
+        var timed = owner.ResourceEffectsState is ResourceEffectsState effects && ResourceEffectsCurrent(owner, effects)
+            && effects.Targets.TryGetValue(id, out var entry) && ReferenceEquals(entry.Target, target)
+            ? entry.Blind.Read(at) : (0, 0);
+        int area = (auraBlinded ?? HasAreaBlind(owner, id)) ? smokeLess ?? BlindEffectLess(StatSourceValues(owner)) : 0;
+        return area > timed.Item1 ? (area, 0) : timed;
     }
     public static int MonsterBlindRating(Player player, uint id, SpawnedMonster target, int rating, double at,
         IReadOnlyDictionary<uint, int>? playerStats = null)
@@ -201,15 +212,22 @@ public static partial class Game
         var input = (100, sources.GetValueOrDefault(Stat.BlindEffectPlusPct), BlindSeconds(sources.GetValueOrDefault));
         foreach (var (id, enemy) in player.Area.MonstersNear(at, radius))
             if (Dist(enemy.Walk.Position(now), at) <= radius)
-                InflictMonsterBlind(player, id, enemy, now, input, ownerStats: sources);
+                InflictMonsterBlind(player, id, enemy, now, input, random: null, ownerStats: sources);
     }
     public static bool InflictMonsterBlind(Player player, uint id, SpawnedMonster target, double at,
-        (int Chance, int Effect, double Seconds) input, Random? random = null,
-        IReadOnlyDictionary<uint, int>? ownerStats = null)
+        (int Chance, int Effect, double Seconds) input, Random? random = null) =>
+        InflictMonsterBlind(player, id, target, at, input, random, ownerStats: null);
+
+    static bool InflictMonsterBlind(Player player, uint id, SpawnedMonster target, double at,
+        (int Chance, int Effect, double Seconds) input, Random? random, IReadOnlyDictionary<uint, int>? ownerStats)
         => InflictMonsterBlind(player, id, target, at, input.Chance, input.Effect, input.Seconds, random, ownerStats);
+
     public static bool InflictMonsterBlind(Player player, uint id, SpawnedMonster target, double at,
-        BlindHitInput input, bool spell, bool critical, Random? random = null,
-        IReadOnlyDictionary<uint, int>? ownerStats = null)
+        BlindHitInput input, bool spell, bool critical, Random? random = null) =>
+        InflictMonsterBlind(player, id, target, at, input, spell, critical, random, ownerStats: null);
+
+    static bool InflictMonsterBlind(Player player, uint id, SpawnedMonster target, double at,
+        BlindHitInput input, bool spell, bool critical, Random? random, IReadOnlyDictionary<uint, int>? ownerStats)
         => InflictMonsterBlind(player, id, target, at, input.Chance(spell, critical,
                 (input.GlobalVsBleedingChance > 0 || !spell && input.AttackVsBleedingChance > 0) && target.Bleeds.IgnitedAt(at)),
             input.Effect, input.Seconds, random, ownerStats);
@@ -253,7 +271,15 @@ public static partial class Game
         bool hasRampageBlind = player.StandingRampageWorld is { Blinds.Count: > 0 };
         // Each Blind's end shows again (a nearby presentation, PresentIn).
         double next = state.PlayerBlind.NextEnd ?? double.PositiveInfinity;
-        foreach (var (_, target) in state.Targets) next = Math.Min(next, target.Blind.NextEnd ?? double.PositiveInfinity);
+        double incomingThrough = now;
+        if (state.Targets.Count > 0)
+            foreach (var recipient in AreaPlayers(player))
+                incomingThrough = Math.Min(incomingThrough, recipient.IncomingAilments.OldestUnsettledTime);
+        foreach (var (_, target) in state.Targets)
+        {
+            target.Blind.ForgetHistory(incomingThrough);
+            next = Math.Min(next, target.Blind.NextEnd ?? double.PositiveInfinity);
+        }
         if (hasRampageBlind)
             foreach (var (until, _) in player.StandingRampageWorld!.Blinds.Values)
                 if (until > now) next = Math.Min(next, until);
@@ -323,11 +349,38 @@ public static partial class Game
 
     public static bool Blinded(Player player, uint monster, double at) =>
         player.Area.Monsters.TryGetValue(monster, out var target)
-        && !target.Dead && target.Life > 0 && target.Mods.Effects[Stat.CannotBeBlinded] == 0
-        && (SandstormBlindLess(target) > 0 || HasAreaBlind(player, monster)
-            || target.RampageBlindUntil > at
-            || player.ResourceEffectsState is ResourceEffectsState owner && owner.Targets.TryGetValue(monster, out var value)
-                && ReferenceEquals(value.Target, target) && value.Blind.Read(at).Less > 0);
+        && MonsterBlindValue(player, monster, target, at,
+            HasAreaBlind(player, monster) ? BlindEffectLess(StatSourceValues(player)) : 0).Less > 0;
+
+    static IEnumerable<TimedBlind> TimedBlindsFromArea(Player viewer, SpawnedMonster source)
+    {
+        foreach (var owner in AreaPlayers(viewer))
+            if (ReferenceEquals(owner.Area, viewer.Area) && owner.ResourceEffectsState is ResourceEffectsState state
+                && ResourceEffectsCurrent(owner, state) && state.Targets.TryGetValue(source.ObjectId, out var entry)
+                && ReferenceEquals(entry.Target, source)) yield return entry.Blind;
+    }
+
+    static bool BlindedAtDamageTime(Player viewer, SpawnedMonster source, double at) =>
+        source.Mods.Effects[Stat.CannotBeBlinded] == 0
+        && (BlindSourceDeathTime(source) is not double death || at < death)
+        && (source.RampageBlindFrom <= at && at < source.RampageBlindUntil
+            || TimedBlindsFromArea(viewer, source).Any(blind => blind.ActiveAt(at))
+            || !source.Dead && (SandstormBlindLess(source) > 0 || AreaPlayers(viewer).Any(owner =>
+                ReferenceEquals(owner.Area, viewer.Area) && !owner.Closed && !owner.LeavingArea && owner.PlayerLife > 0
+                && HasAreaBlind(owner, source.ObjectId) && BlindEffectLess(StatSourceValues(owner)) > 0)));
+
+    static double? BlindSourceDeathTime(SpawnedMonster source) =>
+        source.Dead || source.Life == 0 ? source.LastLifeEndedAt : null;
+
+    static IEnumerable<double> BlindDamageBoundaries(Player viewer, uint sourceId, double from, double until)
+    {
+        if (!viewer.Area.Monsters.TryGetValue(sourceId, out var source)) yield break;
+        if (BlindSourceDeathTime(source) is double death && from < death && death < until) yield return death;
+        if (from < source.RampageBlindFrom && source.RampageBlindFrom < until) yield return source.RampageBlindFrom;
+        if (from < source.RampageBlindUntil && source.RampageBlindUntil < until) yield return source.RampageBlindUntil;
+        foreach (var blind in TimedBlindsFromArea(viewer, source))
+            foreach (double boundary in blind.Boundaries(from, until)) yield return boundary;
+    }
 
     static int BlindedEnemyModifier(Player viewer, SpawnedMonster target, double now, uint stat, bool reduction)
     {
@@ -484,11 +537,16 @@ public static partial class Game
         AttackCriticalChanceVsGround(player, playerStats, release, hand, extraBaseCrit: 0);
 
     internal static GroundCritical AttackCriticalChanceVsGround(Player player, IReadOnlyDictionary<uint, int> playerStats, bool release,
-        AttackHand hand, int extraBaseCrit, long extraIncreasedCrit = 0) =>
-        GroundCriticalWith(player, extra => AttackCriticalChanceWith(player, playerStats, extra + extraIncreasedCrit, release, hand, extraBaseCrit), StatOf(playerStats, VsBlindedCriticalStat), StatOf(playerStats, Stat.CriticalStrikeChancePlusPctVsPoisonedEnemies), playerStats);
+        AttackHand hand, int extraBaseCrit, long extraIncreasedCrit = 0)
+    {
+        long increased = HandAttackCriticalIncrease(player, hand, playerStats) + extraIncreasedCrit;
+        return GroundCriticalWith(player,
+            extra => AttackCriticalChanceWith(player, playerStats, extra, release, hand, extraBaseCrit, increased),
+            StatOf(playerStats, VsBlindedCriticalStat), StatOf(playerStats, Stat.CriticalStrikeChancePlusPctVsPoisonedEnemies), playerStats);
+    }
 
     static int? AttackCriticalChanceWith(Player player, IReadOnlyDictionary<uint, int> playerStats, long extra, bool release,
-        AttackHand hand, int extraBaseCrit = 0)
+        AttackHand hand, int extraBaseCrit = 0, long? handIncreased = null)
     {
         var weapon = WeaponProfileFor(player, activeSet: true);
         int Get(uint name) => release && IsCriticalProhibition(name) ? 0 : StatOf(playerStats, name);
@@ -498,8 +556,9 @@ public static partial class Game
         bool melee = hand == AttackHand.Off && OffhandWeaponFor(player) is { } off
             ? off.Melee : weapon.Unarmed || weapon.Melee;
         int meleeMore = SecondSightCriticalMore(player, playerStats, melee);
+        long increased = (handIncreased ?? HandAttackCriticalIncrease(player, hand, playerStats)) + extra;
         int basis = ActorScale.Saturate((long)AttackBaseCriticalStrike.OfMainHand(!weapon.Unarmed, weaponBase, Get) + extraBaseCrit);
-        return AttackBaseCriticalStrike.ChanceOfBase(basis, player.Pools.CriticalStrikeChancePct + extra, Get, meleeMore: meleeMore);
+        return AttackBaseCriticalStrike.ChanceOfBase(basis, increased, Get, meleeMore: meleeMore);
     }
 
     // A supported gem's chance against a Blinded target (its attack or spell base, the pooled and own increases).

@@ -155,6 +155,12 @@ public static partial class Game
             if (GetIn(stats, Stat.EssenceDisplayElementalDamageTakenWhileNotMovingPlusPct) is int stationaryElemental and not 0
                 && !player.Walk.Moving(now))
                 AddTo(stats, Stat.ElementalDamageTakenPlusPct, stationaryElemental);
+            int kalisaArea = GetIn(stats, Stat.GainAreaOfEffectPlusPctFor2SecondsWhenYouSpend800Mana);
+            if (ReplicaKalisaRemaining(player, kalisaArea) is > 0 and var remainingKalisa)
+            {
+                AddTo(stats, SkillArea.BaseIncreased, kalisaArea);
+                StatsChangeAt(ResourceEffectsTime(player) + remainingKalisa, () => ResourceEffectsTime(player));
+            }
             if (GetIn(stats, Stat.AreaOfEffectPlusPctForYouAndMinionsIfConsumedCorpseRecently) is int corpseArea and not 0
                 && player.RecentEvents.Happened(StatConditions.ConsumedCorpse, now))
                 AddTo(stats, SkillArea.BaseIncreased, corpseArea);
@@ -371,6 +377,8 @@ public static partial class Game
             if (attributeCritical != 0)
                 AddTo(stats, Stat.CriticalStrikeChancePlusPct, attributeCritical);
             DynamicScalingStats.ApplyAttributeAndPoolStats(stats);
+            if (GetIn(stats, Stat.PhysicalDamageTakenPlusPerLevel) is int physicalTakenPerLevel and not 0)
+                AddTo(stats, Stat.PhysicalDamageTakenPlus, (long)physicalTakenPerLevel * player.Pools.Level);
         });
         // The overcapped lightning resistance's increased crit (PoolsFor derived it once into Pools): the spell consumers read
         // the raw increased stats here (SpellCriticalStrike), while the attack and panel chances already fold the same value
@@ -441,14 +449,15 @@ public static partial class Game
                 AddTo(stats, Stat.WitheredOnHitFor2SecondsPctChance, 25);
             }
             ApplyWiseOak(stats, running);
-            if (player.FlaskGrounds.Consecrated
-                && GetIn(stats, Stat.ConsecratedGroundAlliesRecoverEsAsWellAsLifeFromLifeRegeneration) != 0)
+            if (player.FlaskGrounds.ShieldRegeneration)
                 stats[Stat.RecoverEsAsWellAsLifeFromLifeRegeneration] = 1;
         });
         Step(PlayerStatStep.SelfVulnerability, (player, stats, _) =>
         {
             var selfVulnerability = AddSelfVulnerabilityStats(player, stats);
             AddMapHexStats(player, MapModsOf(player), stats, existingVulnerability: selfVulnerability);
+            if (GetIn(stats, Stat.DamagePlusPctPerActiveCurseOnSelf) is var damagePerCurse and not 0)
+                AddTo(stats, Stat.DamagePlusPct, (long)damagePerCurse * CountActivePlayerCurses(player, stats));
             const uint conditional = Stat.DamageTakenPlusPctIfNotHitRecentlyFinal;
             if (stats.GetValueOrDefault(conditional) == 0 ||
                 player.RecentEvents.LastWindow(StatConditions.BeenHit) is not { } hit || hit.Until <= AreaTime(player)) return;
@@ -462,7 +471,16 @@ public static partial class Game
         Step(PlayerStatStep.VaalPrevention, (player, stats, _) => WithVaalPrevention(player, stats));
         Step(PlayerStatStep.VaalAura, (player, stats, _) => WithTemporaryAuraStats(player, stats));
         Step(PlayerStatStep.SpiritLeadership, (player, stats, _) => AddSpiritLeadershipStats(player, stats));
-        Step(PlayerStatStep.TotemAura, (player, stats, _) => AddTotemAuraStats(player, stats));
+        Step(PlayerStatStep.TotemAura, (player, stats, _) =>
+        {
+            AddTotemAuraStats(player, stats);
+            const uint conjoinedSpire = Stat.DamageTakenPlusPctFinalIfYouHaveAnActiveTotemFromAbyssBloodline;
+            if (stats.GetValueOrDefault(conjoinedSpire) == 0) return;
+            double now = AreaTime(player);
+            double until = player.Totems.Living(now).Select(totem => totem.Until).DefaultIfEmpty(now).Max();
+            if (until > now) StatsChangeAt(until, () => AreaTime(player));
+            else stats[conjoinedSpire] = 0;
+        });
         Step(PlayerStatStep.Rage, (player, stats, _) => WithRage(player, stats));
         Step(PlayerStatStep.Blind, (player, stats, _) => WithBlind(player, stats));
         Step(PlayerStatStep.UsingFlask, (player, stats, _) => WithUsingFlask(player, stats));
@@ -478,6 +496,14 @@ public static partial class Game
             double statsAt = AreaTime(player);
             if (Get(Stat.ManaRegenerationRatePlusPctPer1PctSpellBlockChance) is int regenPerBlock and not 0)
                 AddTo(stats, Stat.ManaRegenerationRatePlusPct, (long)regenPerBlock * player.Pools.SpellBlockChance);
+            int lifeRegenWhileIgnited = Get(Stat.LifeRegenerationPerMinuteWhileIgnited);
+            if (lifeRegenWhileIgnited != 0)
+            {
+                if (player.ElementalAilments.Snapshot(statsAt).Ignite)
+                    AddTo(stats, Stat.BaseLifeRegenerationRatePerMinute, lifeRegenWhileIgnited);
+                if (player.ElementalAilments.NextChangeAt(statsAt) is double change)
+                    StatsChangeIn(change - statsAt);
+            }
             if (Get(Stat.LifeAndEnergyShieldRecoveryRatePlusPctIfStoppedTakingDamageOverTimeRecently) is int stoppedDotRec and not 0
                 && statsAt - player.LastStoppedTakingDotAt <= RecentEvents.WindowSeconds)
             {
@@ -558,7 +584,14 @@ public static partial class Game
                 SuppressionChance = spellDefences.Suppression,
             }, StatSnapshotStage.Critical);
         });
-        Step(PlayerStatStep.LeechingDefences, (player, stats, _) => WithLeechingDefences(stats));
+        Step(PlayerStatStep.LeechingDefences, (player, stats, _) =>
+        {
+            WithLeechingDefences(stats);
+            int leech = GetIn(stats, Stat.LifeLeechFromSpellDamagePermyriadIfShieldHas30PctBlockChance);
+            if (leech > 0 && ActiveOffHand(player) is { Type.Class: "Shield" } shield
+                && ItemModStats.ShieldBlock(ItemsFor(player), shield.Item, shield.Type) >= 30)
+                AddTo(stats, Stat.BaseLifeLeechFromSpellDamagePermyriad, leech);
+        });
         Step(PlayerStatStep.AuraRestriction, (player, stats, _) => stats[OwnAuraRestriction.Disabled] = OwnAuraRestrictionValue(player));
         Step(PlayerStatStep.AlwaysHit, (_, stats, _) =>
         {

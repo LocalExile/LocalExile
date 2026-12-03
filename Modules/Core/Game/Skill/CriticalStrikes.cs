@@ -127,8 +127,11 @@ public static partial class Game
     // The original per-type damage draws still precede the original critical Next(10000). Conditional luck adds
     // at most one following draw. This RNG order is a local policy, not evidence of the official server's sequence.
     public static bool RollCriticalStrike(Player player, int chance, IReadOnlyDictionary<uint, int>? own = null,
-        bool attack = true, SkillCriticalRoll? skillRoll = null, IReadOnlyDictionary<uint, int>? playerStats = null,
-        bool finalRepeat = false)
+        bool attack = true, SkillCriticalRoll? skillRoll = null, IReadOnlyDictionary<uint, int>? playerStats = null) =>
+        RollCriticalStrike(player, chance, own, attack, skillRoll, playerStats, finalRepeat: false);
+
+    static bool RollCriticalStrike(Player player, int chance, IReadOnlyDictionary<uint, int>? own,
+        bool attack, SkillCriticalRoll? skillRoll, IReadOnlyDictionary<uint, int>? playerStats, bool finalRepeat)
     {
         if (!attack)
         {
@@ -152,7 +155,10 @@ public static partial class Game
             : CriticalStrikePolicy.Roll(allowedChance, player.CriticalRandom, CriticalExtraRollsFor(player, playerStats, own));
     }
 
-    public static SkillCriticalRoll CaptureSkillCriticalRoll(Player player, ushort skillId, bool forced = false)
+    public static SkillCriticalRoll CaptureSkillCriticalRoll(Player player, ushort skillId) =>
+        CaptureSkillCriticalRoll(player, skillId, forced: false);
+
+    internal static SkillCriticalRoll CaptureSkillCriticalRoll(Player player, ushort skillId, bool forced)
     {
         int effect = SkillEffectId(player, skillId) is { } id ? SkillsFor(player).EffectRow(id) : -1;
         var own = skillId == SkillCatalog.FirstSkillId

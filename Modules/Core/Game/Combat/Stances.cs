@@ -131,6 +131,12 @@ public static partial class Game
         if (plan.Changed)
         {
             player.RecentEvents.Record(StatConditions.ChangedStance, plan.AcceptedAt);
+            if (CharacterPlayerStats(player).GetValueOrDefault(Stat.RemoveDamagingAilmentsOnSwappingStance) > 0)
+            {
+                player.ElementalAilments.RemoveOrProtectIgnite(plan.AcceptedAt, 0);
+                player.IncomingAilments.RemoveOrProtectBleeding(plan.AcceptedAt, 0);
+                player.IncomingAilments.RemoveOrProtectPoison(plan.AcceptedAt, 0);
+            }
             SchedulePerforateCountExpiryLocked(player);
         }
         player.Pools = PoolsFor(player, player.Pools.Level);

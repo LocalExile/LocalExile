@@ -13,7 +13,8 @@ public static partial class Game
         int DoNotConsumeHitChance = 0,
         int AdditionalImpaleChance = 0,
         int IgnorePhysReductionChance = 0,
-        int OverwhelmPhysReductionPct = 0)
+        int OverwhelmPhysReductionPct = 0,
+        int MatureEffectPercent = 0)
     {
         public static implicit operator ImpaleRules(ImpaleStats.Settings baseSettings) => new(baseSettings);
     }
@@ -105,7 +106,7 @@ public static partial class Game
             applications++;
         return recipient.Impale.TryInflict(physical, at, effect, rules.Base.Hits, rules.Base.Duration,
             applications, rules.Base.ReapplicationDelay, random, recipient.Effects[Stat.AvoidImpalePct],
-            rules.IgnorePhysReductionChance, rules.OverwhelmPhysReductionPct);
+            rules.IgnorePhysReductionChance, rules.OverwhelmPhysReductionPct, rules.MatureEffectPercent);
     }
 
     static (int Damage, double Reflected, bool Applied) ApplyImpaleContact(SpawnedMonster target, int directDamage,
@@ -154,7 +155,8 @@ public static partial class Game
             DoNotConsumeHitChance: (int)Math.Clamp(doNotConsume, 0, 100),
             AdditionalImpaleChance: (int)Math.Clamp(Get(Stat.ChanceToInflictAdditionalImpalePct), 0, 100),
             IgnorePhysReductionChance: (int)Math.Clamp(Get(Stat.ImpaleHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance), 0, 100),
-            OverwhelmPhysReductionPct: (int)Math.Clamp(Get(Stat.ImpalePhysReductionPctPenalty), 0, 100));
+            OverwhelmPhysReductionPct: (int)Math.Clamp(Get(Stat.ImpalePhysReductionPctPenalty), 0, 100),
+            MatureEffectPercent: ActorScale.Saturate(Get(Stat.ImpaleEffectPlusPctForImpalesPast1000Millisecond)));
     }
 
     static ImpaleStats.Settings WithRingImpaleDuration(ImpaleStats.Settings settings, IReadOnlyDictionary<uint, int> stats) =>
@@ -184,7 +186,7 @@ public static partial class Game
     {
         if (chance <= 0 || killed.Impale.Stacks == 0) return;
         killed.Impale.Expire(now);
-        double stored = killed.Impale.Bonus;
+        double stored = killed.Impale.BonusAt(now);
         if (stored <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) return;
 
         // The killing contact has settled. This is the reflected damage of the active impales, including one
@@ -244,10 +246,10 @@ public static partial class Game
         if (state.Stacks.Stacks == 0) IncomingImpales.Remove(player);
 
         if (reflected > 0)
-            ApplySelfHitLocked(player, DamagePacket.Of(DamageType.Physical, reflected, reflected), at, reflectedPhysical: true);
+            DamagePlayer(player, DamagePacket.Of(DamageType.Physical, reflected, reflected));
         if (burst <= 0) return;
         var damage = DamagePacket.Of(DamageType.Physical, burst, burst);
-        if (player.PlayerLife > 0) ApplySelfHitLocked(player, damage, at, reflectedPhysical: true);
+        if (player.PlayerLife > 0) DamagePlayer(player, damage);
 
         var blast = new MonsterAttack(0, 0, MapImpaleBlastRadius, damage) { Secondary = true };
         DamageAlliedMinions(player);
@@ -268,7 +270,7 @@ public static partial class Game
                     if (!CurrentGameWork || ally.Closed || ally.LeavingArea || ally.PlayerLife == 0
                         || !ReferenceEquals(ally.Area, area) || ally.IncomingHitEpoch != epoch) return;
                     mana = ally.PlayerMana;
-                    if (nearby) ApplySelfHitLocked(ally, damage, at, reflectedPhysical: true);
+                    if (nearby) DamagePlayer(ally, damage);
                     DamageAlliedMinions(ally);
                 }
                 if (!nearby) return;
@@ -283,13 +285,29 @@ public static partial class Game
             });
         }
 
+        static DamagePacket RingMitigated(Player owner, DamagePacket packet)
+        {
+            long reduction = RingSlotReflectReductionPct(owner, RightRing, LeftRing,
+                Stat.LocalRightRingSlotMinusPctOfYourPhysicalDamageCannotBeReflected);
+            return reduction <= 0 ? packet : packet.Scale(1 - Math.Min(100, reduction) / 100d);
+        }
+
+        void DamagePlayer(Player owner, DamagePacket packet)
+        {
+            var mitigated = RingMitigated(owner, packet);
+            if (mitigated.MinTotal > 0) ApplySelfHitLocked(owner, mitigated, at, reflectedPhysical: true);
+        }
+
         void DamageAlliedMinions(Player owner)
         {
+            var mitigated = RingMitigated(owner, blast.Damage);
+            if (mitigated.MinTotal <= 0) return;
+            var protectedBlast = ReferenceEquals(mitigated, blast.Damage) ? blast : blast with { Damage = mitigated };
             var targets = owner.Golems.All.Values.Concat(owner.Reservations.Fighters.Values)
                 .Concat(owner.Summons.Fighters.Values).Where(g => g.Monster.Life > 0 && !g.Monster.Dead
                     && Dist(center, g.Monster.Walk.Position(at)) <= MapImpaleBlastRadius).ToArray();
             foreach (var target in targets)
-                GolemTakeHitLocked(owner, target, attacker, monster, blast, at, area: true, reflectedPhysical: true);
+                GolemTakeHitLocked(owner, target, attacker, monster, protectedBlast, at, area: true, reflectedPhysical: true);
         }
     }
 

@@ -407,7 +407,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool ReceivedActionFloor;
     public double RecipientDebuffRate = 1;
     /// <summary>Final tower multiplier for a minion spawned by a Blight tower.</summary>
-    internal double? BlightTowerDamageMore;
+    public double? BlightTowerDamageMore { get; set; }
     /// <summary>Sent out of the wake zone (S→C 0x1aa): the client no longer ticks it.</summary>
     public bool Asleep;
     /// <summary>Kept in the instance but absent from client views during a scripted disappearance.</summary>
@@ -473,6 +473,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>When a non-kit monster's cooldown-gated attack (e.g. BatScreech, MotherOfFlamesMagmaOrb) is ready again.</summary>
     public double CooldownReadyAt;
     public double RampageBlindUntil;
+    public double RampageBlindFrom = double.NegativeInfinity;
     public int StunSerial;
     /// <summary>Server-side stun immunity independent of the rolled mods (pinnacle bosses such as The King in the Mists).</summary>
     public bool CannotBeStunned { get; init; }
@@ -723,8 +724,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public readonly double[] ExposureUntil = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
     public readonly double[] ExposureShownUntil = new double[3];
     public readonly ushort[] ExposureBuff = new ushort[3];
-    // His Withered stacks on it (Game.WitherOnHitLocked): each one's end and chaos damage taken; the buff shown for them.
-    public readonly List<(double Until, double Pct, uint? Source)> Withered = [];
+    public readonly record struct WitherStack(double Until, double Pct, uint? Source, int Resistances);
+    public readonly List<WitherStack> Withered = [];
     public int WitherShownStacks;
     public double WitherShownUntil;
     public uint WitherShownTotal;
@@ -887,6 +888,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int HitFireExplosionPercent;
     public bool CursedAtDeath;
     public bool? ShockedAtDeath, FrozenAtDeath;
+    public bool? BleedingAtDeath;
     public IReadOnlyList<uint>? BleedSourcesAtDeath;
     public IReadOnlySet<uint>? MarkCastersAtDeath;
     public IReadOnlyDictionary<uint, int>? CurseStatsAtDeath;
@@ -1728,6 +1730,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public bool LifeAheadOfWire;
     uint playerLife;
     public double? LastLifeEndedAt { get; private set; }
+    public int? ElusiveLowLifeThreshold;
+    public bool ElusiveLowLifeReached;
     public uint PlayerLife
     {
         get => playerLife;
@@ -1737,6 +1741,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             if (playerLife > 0 && value == 0)
             {
                 LastLifeEndedAt = Frames.Now(this);
+                ElusiveLowLifeThreshold = null;
+                ElusiveLowLifeReached = false;
                 TemporarySkillLifeReserved = 0;
                 DissolutionLifeReserved = 0;
                 // Vaal souls are kept on death (poewiki "Vaal skill"); only the use in flight and prevention end.
@@ -1744,6 +1750,9 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 MoltenStrikeAttackCounts.Clear(); MoltenStrikeFifthBuffs.Clear();
                 Rage.Clear(); Rampage.Clear(); RetireOwnedCombat(); RetireResourceEffects();
             }
+            if (value > 0 && value < playerLife && ElusiveLowLifeThreshold is int threshold && !LeavingArea && !Paused
+                && LowLife.Is(value, PlayerMaxLife, threshold) && !LowLife.Is(playerLife, PlayerMaxLife, threshold))
+                ElusiveLowLifeReached = true;
             bool changed = playerLife != value;
             playerLife = value;
             if (changed) { MarkStatsDirty(StatInput.Life); Frames.Area?.Life.ChangedLife(this); }

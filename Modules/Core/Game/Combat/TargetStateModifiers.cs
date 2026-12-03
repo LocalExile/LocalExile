@@ -53,6 +53,7 @@ public readonly record struct TargetStateSnapshot(
     int PresenceSeconds,
     int CurseCount = 0)
 {
+    public int MaimCriticalChanceMorePct { get; init; }
     public int ImpaleStacks { get; init; }
     public bool Poisoned => PoisonStacks > 0;
     public bool RareOrUnique => Rare || Unique;
@@ -81,7 +82,7 @@ public readonly record struct TargetStateSnapshot(
         bool hindered = target.HinderedUntil > now || target.TotemHinderedUntil > now
             || target.Effects[Stat.IsHindered] != 0
             || Game.VariableHinder(target, now) > 0;
-        bool intimidated = target.IntimidatedUntil > now || HasPlayerAura(target, Game.IntimidatedBuffRow);
+        bool intimidated = target.IntimidatedUntil > now || Game.HasPlayerAura(target, Game.IntimidatedBuffRow);
         bool taunted = target.TauntedUntil > now || (target.DecoyTaunt is { } dt && dt.Until > now);
         bool coveredInAsh = target.CoveredInAshUntil > now || Game.HasNearbyAsh(target);
         bool withered = HasActiveWither(target, now);
@@ -129,18 +130,13 @@ public readonly record struct TargetStateSnapshot(
             PresenceSeconds: presence,
             CurseCount: curseCount)
         {
+            MaimCriticalChanceMorePct = Game.MaimCriticalChanceMore(target, now),
             ImpaleStacks = target.Impale.Stacks,
         };
     }
 
-    internal static int CountActiveCurses(SpawnedMonster target, double now)
-    {
-        if (!target.HasCurses) return 0;
-        int count = 0;
-        foreach (var curse in target.Curses.All.Values)
-            if (curse.Until > now) count++;
-        return count;
-    }
+    internal static int CountActiveCurses(SpawnedMonster target, double now) =>
+        target.HasCurses ? target.Curses.CountActive(now) : 0;
 
     static bool HasAnyMark(MonsterCurses curses, double now)
     {
@@ -148,7 +144,6 @@ public readonly record struct TargetStateSnapshot(
             if (curse.Mark && curse.Until > now) return true;
         return false;
     }
-
 
     internal static bool HasPlayerAura(SpawnedMonster target, ushort definition)
     {
@@ -159,8 +154,8 @@ public readonly record struct TargetStateSnapshot(
 
     static bool HasActiveWither(SpawnedMonster target, double now)
     {
-        foreach (var (until, _, _) in target.Withered)
-            if (until > now) return true;
+        foreach (var stack in target.Withered)
+            if (stack.Until > now) return true;
         return false;
     }
 }
@@ -323,7 +318,7 @@ public static class TargetStateModifiers
             || (includeFullLifeIncrease && Has(Stat.CriticalStrikeChanceAgainstEnemiesOnFullLifePlusPct))
             || (!spell && melee && Has(Stat.MeleeAttackCriticalStrikeChanceAgainstEnemiesThatAreExcommunicatedPct))
             || Has(Stat.AmbushPassiveCriticalStrikeChanceVsEnemiesOnFullLifePlusPctFinal)
-            || Has(Stat.AbyssalGazeMaimYouApplyCausesEnemyCriticalStrikeChancePlusPctFinalAgainstSelfIfEnoughRangedAbyssJewels)
+
             || Has(Stat.AssassinatePassiveCriticalStrikeChanceVsEnemiesOnLowLifePlusPctFinal)
             || Has(Stat.AssassinCriticalStrikeChancePlusPctFinalVsEnemiesNotOnLowLife);
     }
@@ -455,9 +450,7 @@ public static class TargetStateModifiers
         static double ScaleMore(double factor, int pct) => pct == 0 ? factor : factor * Math.Max(0, 1 + pct / 100.0);
         if (state.FullLife)
             critMoreFactor = ScaleMore(critMoreFactor, Sum(Stat.AmbushPassiveCriticalStrikeChanceVsEnemiesOnFullLifePlusPctFinal));
-        if (state.Maimed && Sum(Stat.AbyssalGazeRangedAbyssJewelsNeeded) is > 0 and var needed
-            && Sum(Stat.NumberOfRangedAbyssJewels) >= needed)
-            critMoreFactor = ScaleMore(critMoreFactor, Sum(Stat.AbyssalGazeMaimYouApplyCausesEnemyCriticalStrikeChancePlusPctFinalAgainstSelfIfEnoughRangedAbyssJewels));
+        critMoreFactor = ScaleMore(critMoreFactor, state.MaimCriticalChanceMorePct);
         critMoreFactor = ScaleMore(critMoreFactor, state.LowLife
             ? Sum(Stat.AssassinatePassiveCriticalStrikeChanceVsEnemiesOnLowLifePlusPctFinal)
             : Sum(Stat.AssassinCriticalStrikeChancePlusPctFinalVsEnemiesNotOnLowLife));

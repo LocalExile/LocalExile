@@ -131,6 +131,12 @@ public static partial class Game
         if (!state.Rewarded.Add(monster) || HardcoreProgressBlocked(player) || monster.Variety is not { } variety || !monster.Hostile) return;
         var at = monster.Walk.Position(now);
         if (!playerKill && GravebindCreditsKill(player, at, now)) playerKill = true;
+        if (playerKill && ExorcisesOnKill(player, monster) && DestroyHitKillCorpseLocked(player, victimId, monster))
+            ProjectilesFor(player).Enqueue(async () =>
+            {
+                await SendDestroyedCorpseArt(player, at);
+                await SendWorldRemoval(player, victimId, $"0x02bd corpse 0x{victimId:x} ({monster.Label}) exorcised on kill");
+            });
         var partyShares = PartyExperienceShares(player, at);
         ShareKill(player, victimId, monster, variety, at, partyShares);
         SoulEaterSoul(player, victimId, at);
