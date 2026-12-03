@@ -509,10 +509,11 @@ public static class RalakeshEncounter
             foreach (var p in ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)))
             {
                 var exp = DesecrateExposures.GetValue(p, _ => new());
-                await ArenaHazards.Ground(p, exp, now, (at, _) =>
-                    desecrates.Any(z => Distance(at, z.At) <= z.Radius)
-                        ? DamagePacket.Of(DamageType.Chaos, dps, dps)
-                        : DamagePacket.Empty,
+                await ArenaHazards.Ground(p, exp, now, (at, isMinion) =>
+                    (!isMinion && DynamicScalingStats.UnaffectedByDesecratedGround(p))
+                    || !desecrates.Any(z => Distance(at, z.At) <= z.Radius)
+                        ? DamagePacket.Empty
+                        : DamagePacket.Of(DamageType.Chaos, dps, dps),
                     () => !stopped && Alive(boss));
             }
         }
