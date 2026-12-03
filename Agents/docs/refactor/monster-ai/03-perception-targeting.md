@@ -200,20 +200,26 @@ Landed:
 - `MonsterTargetsLocked` now delegates to `LegacyTargetSelector`. Behavior is
   unchanged; the full suite proves the extraction.
 - `TargetMargin` is `internal` so the new selector can use the same constant.
+- `DecoyTargetSelector`, `TauntTargetSelector`, and `CompositeTargetSelector`
+  exist but are not wired into the live path.
+- `MonsterTargetingTests` — 7/7: perception in/out of reach, closed sight line,
+  nearest in reach, nearest out of reach, no flip inside the margin, taunt out of
+  reach, decoy absent.
 
-Tests:
+Known test issue:
 
-- `MonsterTargetingTests` — 5/5: perception in/out of reach, closed sight line,
-  nearest in reach, nearest out of reach, no flip inside the margin.
-- Brain and characterization suites — 20/20 together.
-- Full Gateway suite — 1 367 passed, 0 failed, 1 skipped.
+- The full Gateway suite passed at 1 367/0/1 after the perception slice.
+- Later full runs hit the pre-existing `ScarabEncounterTests` flake
+  (`AttackSpeedPlusPct` 35 vs 20). It also fails with the new AI test classes
+  excluded and passes when run alone, so it is not caused by stage 2. Do not
+  mask it; record it when finalizing the stage.
 
 Remaining:
 
-- `TauntSelector`, `DecoySelector`, `CompanionSelector`/`GolemSelector`.
-- `CompositeTargetSelector` with the current priority order.
-- Wire the composite behind `Game_AI_NEXT`; keep `LegacyTargetSelector` as the
-  default until parity tests pass.
+- `CompanionSelector`/`GolemSelector` and the companion/minion priorities that
+  the legacy rule still owns.
+- Wire the full composite behind `Game_AI_NEXT`; keep `LegacyTargetSelector` as
+  the default until parity tests pass.
 - Migrate boss `NearestLivingTarget` calls to the selector.
 - Add multi-player parity tests and the target-change reset test.
 - Remove `LegacyTargetSelector` in stage 10.
@@ -251,6 +257,8 @@ Landed:
 d801b3ea4 refactor(monster-ai): extract legacy target selector (stage 2)
 41ec49ae7 refactor(monster-ai): add perception and nearest target selector (stage 2)
 7a22cc26e test(monster-ai): add perception and nearest selector tests (stage 2)
+1683c4ef4 refactor(monster-ai): add taunt and decoy target selectors (stage 2)
+a6489d3eb test(monster-ai): add taunt and decoy selector tests (stage 2)
 ```
 
 Planned for the rest of the stage:
@@ -265,6 +273,8 @@ test(monster-ai): add multi-player target parity tests (stage 2)
 
 ## Result
 
-In progress. The legacy rule is extracted, perception and the nearest selector
-exist, and the old behavior is frozen by the full suite. Taunt/decoy/companion
-composition and the flag-gated switch are next.
+In progress. The legacy rule is extracted, perception and nearest/taunt/decoy
+selectors exist, and the live behavior is still the legacy selector. Companion
+and golem priorities, the flag-gated composite switch, boss migration, and
+multi-player parity tests are next. The pre-existing Scarab test flake is
+recorded above and is not caused by this stage.
