@@ -246,7 +246,8 @@ a86851877 test(monster-ai): characterize controller registry (stage 5)
 ```
 
 Verified: build 0 errors, 0 warnings; the AI/controller/boss fast set is 75/75
-with `Game_AI_NEXT=0` and `1`.
+with `Game_AI_NEXT=0` and `1`; `PerfBench planner` is ~0.73 ms per step, in
+line with Stage 4.
 
 Next:
 
