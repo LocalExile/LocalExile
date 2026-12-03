@@ -1,6 +1,6 @@
 # Stage 1 — Blackboard and explicit state
 
-Status: Planned
+Status: In progress
 Depends on: Stage 0
 Unblocks: Stages 2, 3, 5, 7
 Feature flag: `Game_AI_NEXT` (new brain path, default `0`)
@@ -203,6 +203,43 @@ leave dual writes longer than one stage.
 | `Brain_Flee_Ends_In_Chase` | Flee lifecycle |
 | `Brain_Reload_Recreates_State` | Hot-reload behavior is explicit |
 
+## Progress (2026-12-03)
+
+Landed:
+
+- `Modules/Core/Game/Monster/MonsterBrain.cs`
+  - `MonsterState`, `MonsterActionPhase`, `MonsterAction`;
+  - `MonsterBrain` with `TryEnter`, `TryBeginAction`, `TryContact`,
+    `TryComplete`, `TryCancel`;
+  - `MonsterBrains`, a `RuleTable<SpawnedMonster, MonsterBrain>` so hot reload
+    clears it;
+  - `MonsterBrainObservation`, a read-only mirror from the existing fields.
+- `Game_AI_NEXT` now has a test-only `MonsterAiNextForced` seam.
+- `PlanMonsterAi` observes a monster into its brain behind the flag, after the
+  aggro block and before kit selection. No order, target, or packet is changed.
+- Eight `MonsterBrainTests` cover the lifecycle, illegal transitions, stale
+  actions, cancellation, monotonic ids, the one-brain-per-monster store, and the
+  planner mirror.
+
+Verified:
+
+- `MonsterBrainTests` — 8/8 pass.
+- `RuleTableUsageTests` — pass (the brain store uses `RuleTable`).
+- Full Gateway suite — 1 360 passed, 0 failed, 1 skipped.
+- `PerfBench planner` with `Game_AI_NEXT=1`: 771 µs/step vs 707 µs with the flag
+  off. The mirror is transient and only pays when the new path is selected.
+
+Remaining before this stage is done:
+
+- Migrate `Target`/`Aggro` reads and writes to the brain, one group per commit.
+- Migrate `ActionGeneration`/`SwingGeneration` to `MonsterAction.Id`.
+- Migrate `Fleeing`/`ReturningHome` to `MonsterState`.
+- Remove the observation mirror once the authoritative path is in place.
+- Add tests for the migrated fields and re-run the full suite/perf.
+
+Until then, the old fields stay authoritative and `Game_AI_NEXT=0` is the
+default.
+
 ## Risks and rollback
 
 | Risk | Mitigation |
@@ -231,13 +268,27 @@ of the stage, reverting is safe.
 
 ## Commit checkpoint
 
+Landed:
+
 ```
-refactor(monster-ai): add monster brain and state machine (stage 1)
-refactor(monster-ai): route actions through MonsterAction (stage 1)
-refactor(monster-ai): migrate target and aggro state (stage 1)
-test(monster-ai): add brain transition tests (stage 1)
+450810536 refactor(monster-ai): add monster brain and state machine (stage 1)
+5988e6c95 test(monster-ai): add brain transition tests (stage 1)
+4b5847aa3 refactor(monster-ai): mirror planner state into the brain behind flag (stage 1)
+c1ce27643 test(monster-ai): add brain observation test (stage 1)
+8418bb98d refactor(monster-ai): keep brains in a RuleTable (stage 1)
+```
+
+Planned for the rest of the stage:
+
+```
+refactor(monster-ai): make the brain own target and aggro (stage 1)
+refactor(monster-ai): move action generation into MonsterAction (stage 1)
+refactor(monster-ai): move flee and return into MonsterState (stage 1)
 ```
 
 ## Result
 
-_To be filled when the stage is complete._
+In progress. The model, store, validation, tests, and the flag-gated observation
+are landed. The authoritative field migration is next. Do not start stage 2
+until `Target`/`Aggro` and `ActionGeneration` are owned by the brain, or record
+an explicit decision to move that work into stage 2.
