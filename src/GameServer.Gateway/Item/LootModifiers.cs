@@ -105,10 +105,11 @@ public readonly record struct DropCategoryMultipliers(
     double CardIncreased = 1.0,
     double ScarabRarityExponent = 1.0,
     double PartyCurrencyRatio = 1.0,
-    double PartyUniqueMultiplier = 1.0)
+    double PartyUniqueMultiplier = 1.0,
+    double ScarabQuantityRatio = 1.0)
 {
-    public DropCategoryMultipliers() : this(1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0) { }
-    public static DropCategoryMultipliers Neutral { get; } = new(1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0);
+    public DropCategoryMultipliers() : this(1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0) { }
+    public static DropCategoryMultipliers Neutral { get; } = new(1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0);
 }
 
 /// <summary>Retail Path of Exile Map Drop Equity accumulator: each tier is worth 3^(tier - 1) equity. When a dropped

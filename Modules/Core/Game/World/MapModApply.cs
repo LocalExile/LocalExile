@@ -268,6 +268,9 @@ public static partial class Game
                 scarabExp = Math.Clamp(1.0 / (1.0 + lessCommon / 100.0), 0.50, 1.0);
         }
         double partyCurRatio = loot.SafePartyFactor > 0 ? loot.SafePartyCurrencyFactor / loot.SafePartyFactor : 1.0;
+        // Scarabs follow the map drop rules: no player item quantity and no party bonus (3.25.0 patch notes).
+        double playerAndParty = loot.PlayerQuantityFactor * loot.SafePartyFactor;
+        double scarabQuantityRatio = playerAndParty > 0 ? 1.0 / playerAndParty : 1.0;
         return new DropCategoryMultipliers(
             CurrencyMore: currencyMore,
             ScarabMore: scarabMore,
@@ -275,7 +278,8 @@ public static partial class Game
             CardIncreased: cardInc,
             ScarabRarityExponent: scarabExp,
             PartyCurrencyRatio: partyCurRatio,
-            PartyUniqueMultiplier: loot.SafePartyUniqueFactor);
+            PartyUniqueMultiplier: loot.SafePartyUniqueFactor,
+            ScarabQuantityRatio: scarabQuantityRatio);
     }
 
     public static int SocketedVoidstoneMask(Player player) =>

@@ -1080,7 +1080,8 @@ public sealed class ItemDrops
         {
             double scarabMore = double.IsFinite(cat.ScarabMore) ? Math.Max(0, cat.ScarabMore) : 1.0;
             double scarabBase = Math.Clamp(SystemSettings.Default.Get("drop_scarab_chance_pct"), 0, 100) / 100.0;
-            double scarabExpected = scarabBase * noRarityScale * quantity * Math.Max(0, scarabQuantity) * scarabMore * (weights?.Scarabs ?? 1);
+            double scarabQuantityRatio = double.IsFinite(cat.ScarabQuantityRatio) && cat.ScarabQuantityRatio > 0 ? cat.ScarabQuantityRatio : 1.0;
+            double scarabExpected = scarabBase * noRarityScale * quantity * scarabQuantityRatio * Math.Max(0, scarabQuantity) * scarabMore * (weights?.Scarabs ?? 1);
             int scarabCount = RollExactCount(scarabExpected, rng);
             for (int s = 0; s < scarabCount; s++)
                 if (Scarab(rng, monsterLevel, mods, weights, ctx, cat.ScarabRarityExponent) is { } scarab)
