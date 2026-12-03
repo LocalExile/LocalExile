@@ -737,6 +737,18 @@ public sealed class ItemRolls
     public Item? AddTaggedAffix(Item item, (int Prefix, int Suffix) max, Random rng, string tag, bool respectMetamods = true) =>
         AddAffixCore(item, max, rng, respectMetamods, tag);
 
+    /// <summary>One more explicit affix among those whose spawn weights give <paramref name="spawnTag"/> a positive weight
+    /// (an influence's item tag, for example), as <see cref="AddAffix(Item, (int Prefix, int Suffix), Random, bool)"/>
+    /// otherwise; null when none fits.</summary>
+    public Item? AddAffixSpawnedBy(Item item, (int Prefix, int Suffix) max, Random rng, string spawnTag,
+        bool respectMetamods = true) =>
+        AddAffixCore(item, max, rng, respectMetamods, requiredTag: null, spawnTag: spawnTag);
+
+    /// <summary>Whether an explicit mod on the item can spawn with <paramref name="spawnTag"/> (a positive weight for it).</summary>
+    public bool HasAffixSpawnedBy(Item item, string spawnTag) =>
+        item.Mods.Any(m => m.Section == ModSection.Explicit && catalog.Mods.ByHash(m.Hash) is { } mod
+            && mod.SpawnWeights.Any(w => w.Tag == spawnTag && w.Weight > 0));
+
     /// <summary>The affixes <see cref="AddAffix"/> may add: the base's pool at the item's level, without families
     /// already on the item, without a side that already has <paramref name="maxEach"/> of that kind, and filtered by
     /// the item's metamods and an optional Tags.dat tag.</summary>
@@ -761,9 +773,11 @@ public sealed class ItemRolls
         [.. pool.Select(p => (p.Mod, Math.Max(1, p.Weight * (1 + p.Mod.Level / 20))))];
 
     Item? AddAffixCore(Item item, (int Prefix, int Suffix) max, Random rng, bool respectMetamods, string? requiredTag,
-        bool favorHigherTiers = false)
+        bool favorHigherTiers = false, string? spawnTag = null)
     {
         var allowed = AffixesToAdd(item, max, respectMetamods, requiredTag);
+        if (spawnTag is not null)
+            allowed = [.. allowed.Where(p => p.Mod.SpawnWeights.Any(w => w.Tag == spawnTag && w.Weight > 0))];
         if (allowed.Count == 0) return null;
         if (favorHigherTiers) allowed = FavorHigherTiers(allowed);
         var added = Pick(allowed, rng);

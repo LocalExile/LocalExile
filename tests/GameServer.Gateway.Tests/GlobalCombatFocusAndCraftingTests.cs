@@ -384,5 +384,25 @@ public sealed class GlobalCombatFocusAndCraftingTests
             Identified = true,
             Mods = [new(ModSection.Implicit, corruptAllowMod.Hash, [1])],
         }));
+
+        // Influenced Exalted Orbs: a rare with no influence gets the orb's influence and one mod of that influence's pool.
+        var armourBase = items.Find("Metadata/Items/Armours/BodyArmours/BodyStr1")!;
+        string hunterTag = Assert.Single(rolls.TagsWith(armourBase, ItemInfluence.Hunter).Except(armourBase.Tags));
+        var rolled = rolls.Roll(ItemCatalog.Create(armourBase) with { ItemLevel = 82, Identified = true }, ItemRarity.Rare, new Random(3));
+        var plainRare = rolled with { Mods = [.. rolled.Mods.Where(m => m.Section == ModSection.Explicit).Take(2)] };
+        Assert.False(rolls.HasAffixSpawnedBy(plainRare, hunterTag));
+        var exalted = InfluencedItems.Exalt(items, rolls, plainRare, ItemInfluence.Hunter, new Random(4));
+        Assert.NotNull(exalted);
+        Assert.Equal(ItemInfluence.Hunter, exalted!.Influences);
+        Assert.Equal(3, exalted.Mods.Count(m => m.Section == ModSection.Explicit));
+        Assert.True(rolls.HasAffixSpawnedBy(exalted, hunterTag));
+        // Refused: any influence already (the same one too), not rare, fractured, synthesised, corrupted, below the pool.
+        foreach (var refused in new[]
+        {
+            plainRare with { Influences = ItemInfluence.Shaper }, plainRare with { Influences = ItemInfluence.Hunter },
+            plainRare with { Rarity = ItemRarity.Magic }, plainRare with { FracturedCount = 1 },
+            plainRare with { Synthesised = true }, plainRare with { Corrupted = true }, plainRare with { ItemLevel = 1 },
+        })
+            Assert.Null(InfluencedItems.Exalt(items, rolls, refused, ItemInfluence.Hunter, new Random(4)));
     }
 }

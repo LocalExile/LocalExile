@@ -661,9 +661,15 @@ Live 2026-10-30, on a rare Iron Ring with `/item_state`, read from the client's 
 
 Tooltips only show while the client has focus, and Alt pins one; a check by screenshot has to keep both in mind.
 
-Nothing in play creates these states yet: Conqueror's Orbs, Awakener's Orb, Beastcrafting and synthesis are follow-ups, and
-so are the mechanics that read influence (Spirit Charges, Elder/Shaper conditions, `PanelStats`), influenced vendor sets,
-foil, Foulborn and vestigial items.
+The influenced Exalted Orbs (`add_influence_mod_to_rare`: Shaper's, Elder's, Crusader's, Redeemer's, Hunter's,
+Warlord's) are used by right-click and in Vesper's Allflame crafting (`InfluencedItems.Exalt` in the Core Game module).
+The target is a rare item with no influence (the same influence is refused too), not synthesised or fractured,
+without an Eldritch implicit and with a free affix slot.
+The added mod is drawn by weight from the base's mods whose spawn weights name the influence's `InfluenceTags` tag,
+at the item's level and within its metamods, so an item below the pool's lowest level is refused (the client's
+"high-level"; Craft of Exile's `conqueror` handler adds the influence and then exalts the same way).
+Awakener's Orb, Beastcrafting and synthesis are follow-ups, and so are the mechanics that read influence (Spirit
+Charges, Elder/Shaper conditions, `PanelStats`), influenced vendor sets, foil, Foulborn and vestigial items.
 
 ## 3. Inventories with items (S→C 0xc0) and changes (S→C 0xbf)
 

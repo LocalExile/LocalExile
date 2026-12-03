@@ -28,17 +28,6 @@ public static class DeepwaterCrafting
 
     const uint TreatUniqueAsRareStat = Stat.CanBeGhostflameCraftedAsThoughRare;
 
-    // 6 Influenced Exalted Orbs (BaseItemTypes Id → ItemInfluence).
-    static readonly Dictionary<string, ItemInfluence> InfluencedExalts = new(StringComparer.Ordinal)
-    {
-        ["Metadata/Items/AtlasExiles/AddModToRareCrusader"] = ItemInfluence.Crusader,
-        ["Metadata/Items/AtlasExiles/AddModToRareRedeemer"] = ItemInfluence.Redeemer,
-        ["Metadata/Items/AtlasExiles/AddModToRareHunter"] = ItemInfluence.Hunter,
-        ["Metadata/Items/AtlasExiles/AddModToRareWarlord"] = ItemInfluence.Warlord,
-        ["Metadata/Items/Currency/CurrencyAddModToRareShaper"] = ItemInfluence.Shaper,
-        ["Metadata/Items/Currency/CurrencyAddModToRareElder"] = ItemInfluence.Elder,
-    };
-
     /// <summary>One row of <c>DeepwaterCraftingCurrencies</c> joined via <c>CurrencyItems.BaseItemTypesKey</c>.</summary>
     public sealed record CurrencyRow(uint CurrencyHash, int Tier, int MinCopies, int MaxCopies, int Cost,
         int RequiredLeagueFlag, int IntangMin, int IntangMax, int HardModeCost, bool DisabledInRuthless, int? NpcAudio = null);
@@ -634,9 +623,9 @@ public static class DeepwaterCrafting
         {
             result = essences.Apply(currencyType.Hash, effective, random);
         }
-        else if (InfluencedExalts.TryGetValue(currencyType.Id, out var influence))
+        else if (InfluencedItems.ExaltedOrbs.TryGetValue(currencyType.Id, out var influence))
         {
-            result = ApplyInfluencedExalt(catalog, rolls, effective, targetType, influence, random);
+            result = InfluencedItems.Exalt(catalog, rolls, effective, influence, random);
         }
         else
         {
@@ -668,27 +657,6 @@ public static class DeepwaterCrafting
         if (result is null) return null;
         if (treatUniqueAsRare) result = result with { Rarity = ItemRarity.Unique, NameWords = target.NameWords };
         return result;
-    }
-
-    static Item? ApplyInfluencedExalt(ItemCatalog catalog, ItemRolls rolls, Item target, ItemCatalog.BaseType targetType,
-        ItemInfluence influence, Random random)
-    {
-        if (target.Rarity != ItemRarity.Rare || target.Influences != ItemInfluence.None || target.Synthesised
-            || target.FracturedCount > 0 || rolls.HasEldritchImplicit(target)
-            || target.Components.Contains("Flask") || !rolls.Modifiable(target))
-            return null;
-        var withInfluence = rolls.TagsWith(targetType, influence);
-        string? inflTag = withInfluence.FirstOrDefault(t => !targetType.Tags.Contains(t));
-        if (inflTag is null) return null;
-
-        var influenced = target with { Influences = influence };
-        var eligible = rolls.AffixesToAdd(influenced, rolls.RareMaxAffixes(influenced))
-            .Where(p => p.Mod.SpawnWeights.Any(w => w.Tag == inflTag && w.Weight > 0))
-            .ToList();
-        if (eligible.Count == 0) return null;
-
-        var chosen = DeepwaterDucats.WeightedPick(eligible, random);
-        return DeepwaterDucats.InsertExplicitMod(influenced, catalog.Mods, chosen, random);
     }
 
     // ---- 4 GhostflameCraftingOutput display cases & relog reconstruction ----
