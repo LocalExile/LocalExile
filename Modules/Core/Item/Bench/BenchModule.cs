@@ -117,7 +117,8 @@ static class BenchFeature
                 : null;
         }
 
-        var (townComponents, states) = HideoutCatalog.TypeOf(bench.Type);
+        if (HideoutCatalog.TypeOf(bench.Type) is not { } definition) return null;
+        var (townComponents, states) = definition;
         return HideoutObject.CanSerialize(townComponents)
             ? new HideoutObject(bench.X, bench.Y, bench.Rotation, townComponents, States: [.. states.Select(_ => 0)], Model: bench.Model).Blob()
             : null;
