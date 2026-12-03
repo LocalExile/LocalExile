@@ -58,6 +58,26 @@ public sealed class MonsterIntentQueueTests
     }
 
     [Fact]
+    public async Task Queue_drain_executes_in_order_and_empties()
+    {
+        var queue = new MonsterIntentQueue();
+        queue.Enqueue(1, [new(Order: Order(1)), new(Action: Action(1))]);
+        queue.Enqueue(2, [new(Order: Order(2))]);
+        var player = new Player(new(1, "queue", 100, 100, 10, 10, null, []), 1, 1);
+        List<string> seen = [];
+
+        await queue.Drain(player, 1.5, (_, intent, now) =>
+        {
+            Assert.Equal(1.5, now);
+            seen.Add($"{intent.Id}:{intent.Action?.Kind.ToString() ?? intent.Order?.Kind.ToString()}");
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal(["1:Move", "1:BossBar", "2:Move"], seen);
+        Assert.Equal(0, queue.Count);
+    }
+
+    [Fact]
     public void Queue_clear_drops_only_the_named_monster()
     {
         var queue = new MonsterIntentQueue();
