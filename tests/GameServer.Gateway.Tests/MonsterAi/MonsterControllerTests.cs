@@ -55,6 +55,21 @@ public sealed class MonsterControllerTests
     }
 
     [Fact]
+    public void Atlas_bosses_resolve_through_their_adapter()
+    {
+        InGame(player =>
+        {
+            var shaper = Game.Monsters.Find("Metadata/Monsters/AtlasBosses/TheShaperBoss");
+            Assert.NotNull(shaper);
+            var controller = Assert.IsType<AtlasBossController>(MonsterControllers.For(shaper));
+            var attack = new MonsterAttack(0x0102, 1, 8, DamagePacket.Empty);
+            var skills = MonsterControllers.SkillsFor(new(player, shaper, 84, attack, Skill: null));
+            Assert.NotNull(skills);
+            Assert.NotEmpty(skills);
+        });
+    }
+
+    [Fact]
     public void Registry_rejects_null_and_ordinary_varieties()
     {
         InGame(_ =>
