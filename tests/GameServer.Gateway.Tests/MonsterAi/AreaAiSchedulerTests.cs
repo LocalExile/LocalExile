@@ -83,6 +83,34 @@ public sealed class AreaAiSchedulerTests
     }
 
     [Fact]
+    public void Scheduler_synthetic_soak_keeps_cadence_and_one_entry_per_brain()
+    {
+        var scheduler = new AreaAiScheduler();
+        var brains = new MonsterBrain[100];
+        for (int i = 0; i < brains.Length; i++)
+        {
+            brains[i] = new MonsterBrain();
+            scheduler.Register(brains[i], 0);
+        }
+
+        long planned = 0;
+        double now = 0;
+        double step = MonsterAiCadence.StepSeconds;
+        for (int tick = 0; tick < 3600; tick++)
+        {
+            scheduler.Tick(now, (brain, at) =>
+            {
+                planned++;
+                brain.NextThinkAt = at + step;
+            });
+            now += step;
+        }
+
+        Assert.Equal(100L * 3600, planned);
+        Assert.Equal(100, scheduler.Count);
+    }
+
+    [Fact]
     public void Scheduler_drops_a_body_removed_from_the_area()
     {
         var area = new GameArea(1);
