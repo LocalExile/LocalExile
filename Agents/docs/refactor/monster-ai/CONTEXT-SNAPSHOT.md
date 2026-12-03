@@ -1,6 +1,6 @@
 # Monster AI refactor — context snapshot
 
-Snapshot: 2026-12-03, branch `ai`, HEAD `b5e928a9d`.
+Snapshot: 2026-12-03, branch `ai`, HEAD `faff75981`.
 Use this file first after a context compression, a hand-off, or a long pause.
 It links to the detailed stage files; it does not replace them.
 
@@ -22,8 +22,9 @@ It links to the detailed stage files; it does not replace them.
 
 Stage 3 is closed. `PlanMonsterAi` is a two-line facade, the pass is split into
 phases, and movement and action intents are wired. Stage 4 (ability selector) is
-in progress: the ability model, legacy/utility selector seam, and parity corpus
-are landed; no consumer is switched yet.
+in progress: the ability model, legacy/utility selector seam, ordered policies,
+and parity corpus are landed. `PlanMonsterKitChoice` and the blocked-shot call
+use `MonsterAbilitySelection` behind `Game_AI_NEXT`; legacy remains the default.
 
 ## 2. Code map (post Stage 3)
 
@@ -59,7 +60,10 @@ New production files:
   - `AbilityDefinition`, `MonsterAbilityContext`, `MonsterAbilitySlot`,
     `Consideration`, `AbilityChoice`;
   - `LegacyAbilitySelector` and `UtilityAbilitySelector`;
+  - `IAbilityPolicy`: teleport opener, default burst, melee walk-up.
   - `MonsterAbilityConsiderations` gates.
+  - `MonsterAbilitySelection.Select` is the planner seam; legacy is the default,
+    utility is behind `Game_AI_NEXT`.
   - Both selectors share the `BossKits` preludes (`Opener`, `Burst`, `WalkUp`,
     fallback) so kit state is spent once.
 
@@ -241,15 +245,14 @@ dotnet run -c Release --project scripts/perf/PerfBench -- busy
 
 ## 7. Next work
 
-Stage 4 first slice is landed. Next:
+Stage 4 policies and planner seam are landed. Next:
 
-1. Extract explicit policies: `DefaultBurstPolicy`, `MeleeWalkUpPolicy`,
-   `ArakaaliPolicy`, `TriggerPolicy`.
-2. Switch `PlanMonsterKitChoice` and the blocked-shot call to the selector seam
-   behind `Game_AI_NEXT`; keep `BossKits.ChooseCore` as the default.
-3. Compare traces on the parity corpus and real boss kits.
-4. Run the full Gateway suite and `PerfBench planner`.
-5. Close the stage only after the full parity gate is green.
+1. Expand the parity corpus: more real boss kits, Arakaali phase state, teleport
+   opener, burst continuation, and walk-up timeout.
+2. Verify the blocked-shot call (`RangedBlocked`) under both flags.
+3. Run the full Gateway suite in both flag modes and `PerfBench planner`.
+4. Close the stage only after the full parity gate is green.
+5. Then Stage 5 (controller registry) can start.
 
 Do not tune behavior before parity. `UtilityAbilitySelector.Select` is
 allocation-free; `AbilityChoice` is the opt-in diagnostic path.
@@ -268,11 +271,11 @@ allocation-free; `AbilityChoice` is the opt-in diagnostic path.
 ## 9. Recent commit spine
 
 ```
+faff75981 test(monster-ai): cover planner ability selector seam (stage 4)
+94251df28 refactor(monster-ai): add ability policies and switch planner seam (stage 4)
 b5e928a9d refactor(monster-ai): keep ability selection allocation-free (stage 4)
 1601a9c6b test(monster-ai): add ability selector parity corpus (stage 4)
 e93684829 refactor(monster-ai): add ability definition and selector seam (stage 4)
 f46b9f501 docs(refactor): add lossless monster AI context snapshot
 3b478ab69 docs(refactor): close stage 3 with action intents
-963068940 refactor(monster-ai): add prelude action intents (stage 3)
-20001af2e refactor(monster-ai): add action intents and presenter (stage 3)
 ```

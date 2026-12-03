@@ -246,7 +246,18 @@ Landed:
 
 Parity is exact for the corpus. `Select` is allocation-free
 (`stackalloc` candidate state); `AbilityChoice` is the opt-in diagnostic path.
-No consumer is switched yet, so `Game_AI_NEXT` behavior is unchanged.
+
+### Second slice — policies and planner seam (2026-12-03)
+
+- `IAbilityPolicy` with ordered `TeleportOpenerPolicy`, `DefaultBurstPolicy`,
+  and `MeleeWalkUpPolicy`; the selector loops the policies instead of carrying
+  prelude branches.
+- `MonsterAbilitySelection.Select` is the planner seam:
+  `Game_AI_NEXT=0` uses `LegacyAbilitySelector`, `1` uses
+  `UtilityAbilitySelector`.
+- `PlanMonsterKitChoice` and the blocked-shot call now use the seam. The
+  legacy path remains the default, and the flag-on fast suite is green.
+- A planner-level test locks the seam under `Game_AI_NEXT=1`.
 
 Commits:
 
@@ -254,9 +265,10 @@ Commits:
 e93684829 refactor(monster-ai): add ability definition and selector seam (stage 4)
 1601a9c6b test(monster-ai): add ability selector parity corpus (stage 4)
 b5e928a9d refactor(monster-ai): keep ability selection allocation-free (stage 4)
+94251df28 refactor(monster-ai): add ability policies and switch planner seam (stage 4)
+faff75981 test(monster-ai): cover planner ability selector seam (stage 4)
 ```
 
-Next slice: make the policy objects explicit (burst, walk-up, Arakaali,
-trigger), then switch `PlanMonsterKitChoice` and the blocked-shot call behind
-`Game_AI_NEXT` and compare traces. Tuning stays forbidden until the full parity
-gate is green.
+Next slice: expand the parity corpus with more real boss kits, verify the
+blocked-shot trace, run the full Gateway suite in both flag modes, and measure
+`PerfBench planner`. Tuning stays forbidden until that gate is green.
