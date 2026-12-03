@@ -44,6 +44,22 @@ public sealed class MonsterTargetingTests
     }
 
     [Fact]
+    public void Perception_nearest_living_ignores_dead_and_out_of_range_players()
+    {
+        var layout = Layout();
+        var runner = PlayerAt(layout, 100, 100, "runner");
+        var near = PlayerAt(layout, 110, 100, "near");
+        var far = PlayerAt(layout, 130, 100, "far");
+        var dead = PlayerAt(layout, 105, 100, "dead");
+        dead.PlayerLife = 0;
+
+        var chosen = MonsterPerception.NearestLiving(runner, [dead, near, far], (100, 100), 0, maxRange: 15);
+
+        Assert.Same(near, chosen);
+        Assert.Null(MonsterPerception.NearestLiving(runner, [far], (100, 100), 0, maxRange: 5));
+    }
+
+    [Fact]
     public void Nearest_selector_takes_a_player_in_reach()
     {
         var layout = Layout();
