@@ -141,8 +141,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   the top tier to its Elevated mod, by the client's InfluenceModUpgrades table (`OrbOfDominance` in the Core Game
   module); refusing corrupted and mirrored items is the general currency rule.
 - **Influenced Exalted Orbs** (right-click and Allflame crafting; not checked live): a rare item with no influence gets
-  the orb's influence and one mod of its pool; Ichors and Embers refuse influenced items.
-  Docs: [13](../docs/protocol/13-items.md) §2f.
+  the orb's influence and one mod of its pool; Ichors and Embers refuse influenced items, and influenced drops get an
+  influenced affix. Docs: [13](../docs/protocol/13-items.md) §2f.
 - **Enkindling Orb.** Docs: [13](../docs/protocol/13-items.md), "Enkindling Orb and Instilling Orb",
   [evidence](../docs/re/enkindling-coe.md).
 - **Instilling Orb.** Docs: [13](../docs/protocol/13-items.md), "Enkindling Orb and Instilling Orb",

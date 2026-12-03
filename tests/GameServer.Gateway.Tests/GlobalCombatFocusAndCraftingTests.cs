@@ -408,5 +408,9 @@ public sealed class GlobalCombatFocusAndCraftingTests
         Assert.NotNull(rolls.EldritchIchor(plainRare, armourBase, 1, new Random(5)));
         Assert.Null(rolls.EldritchIchor(exalted, armourBase, 1, new Random(5)));
         Assert.Null(rolls.EldritchEmber(exalted, armourBase, 1, new Random(5)));
+        // A dropped influenced rare without an influenced affix gets one; one that has it is unchanged.
+        var droppedHunter = plainRare with { Influences = ItemInfluence.Hunter };
+        Assert.True(rolls.HasAffixSpawnedBy(InfluencedItems.WithInfluencedAffix(rolls, armourBase, droppedHunter, new Random(6)), hunterTag));
+        Assert.Same(exalted, InfluencedItems.WithInfluencedAffix(rolls, armourBase, exalted, new Random(6)));
     }
 }

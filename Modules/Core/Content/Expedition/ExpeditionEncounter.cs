@@ -1556,7 +1556,7 @@ public sealed class ExpeditionEncounter : IDisposable
             var type = eligible[rng.Next(eligible.Length)];
             var (sockets, links) = catalog.DropSockets(type, level, rng);
             var item = ItemCatalog.Create(type, sockets, links, random: rng) with { ItemLevel = (byte)level, Influences = influence };
-            item = rolls.Roll(item, ItemRarity.Rare, rng) with { Identified = false };
+            item = InfluencedItems.WithInfluencedAffix(rolls, type, rolls.Roll(item, ItemRarity.Rare, rng), rng) with { Identified = false };
             rolled.Add(new(item, type));
         });
         ForChance(Stat.ExpeditionChestPctToDropFracturedItem, () =>

@@ -669,6 +669,8 @@ The added mod is drawn by weight from the base's mods whose spawn weights name t
 at the item's level and within its metamods, so an item below the pool's lowest level is refused (the client's
 "high-level"; Craft of Exile's `conqueror` handler adds the influence and then exalts the same way).
 Eldritch Ichors and Embers refuse influenced items.
+A dropped influenced magic or rare item gets an affix of each of its influences when its roll has none (Shaper and
+Elder map drops, apparition shrines, Expedition chests); later crafting keeps no such guarantee.
 Awakener's Orb, Beastcrafting and synthesis are follow-ups, and so are the mechanics that read influence (Spirit
 Charges, Elder/Shaper conditions, `PanelStats`), influenced vendor sets, foil, Foulborn and vestigial items.
 
