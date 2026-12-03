@@ -1353,47 +1353,8 @@ public static partial class Game
                 // move them, so they get no chase. Neither does a type the client never walks (Pathfinding immobile),
                 // whatever its speed column says: the client would only hop it to each order's from cell.
                 bool still = MonsterImmobile(m) || m.Walk.MovementBlocked(now);
-                // The player's fighting minions attack his enemies near them; with none they follow him.
-                if ((player.Minions.Fights(id) || m.FightsForPlayers) && m.Attack is { } ma
-                    && MinionTargetLocked(player, id, m, (mx, my), (px, py), now) is { } target)
-                {
-                    // A lockstep client takes no Move within 2 cells (07 §6), so a minion that near its approach cell gets
-                    // its attack aimed at the target instead. A melee (pathing) attack walks up on the client
-                    // (0x141e9afc0), as a melee leg that short does (PlaceLockstepLeg), and swings in the frame it gets
-                    // there (07 §6): the estimate walks the same walk-up and times the swing from its end. An in-place
-                    // one (skill_is_non_pathing) plays where the minion stands, once its walk has ended.
-                    bool walkUp = !still && !target.InReach && !double.IsNaN(plan.FrameStart) && !LockstepTakesMove((mx, my), target.Approach);
-                    // Stand, then act, as a hostile monster does (below): an in-place action waits for the walk's end.
-                    if ((target.InReach || walkUp) && StandsToAct(ma) && m.Walk.Moving(now)) continue;
-                    if (target.InReach || walkUp)
-                    {
-                        double begins = now;
-                        if (!ma.InPlace)
-                        {
-                            (int X, int Y) stop = walkUp ? target.Approach : (mx, my);
-                            m.Walk.Order(stop.X, stop.Y, now);
-                            if (walkUp) begins = Math.Max(now, m.Walk.ArrivesAt);
-                        }
-                        m.BusyUntil = begins + ma.Seconds;
-                        m.LastTarget = null;
-                        var attack = new PlayerMinions.Attack(id, m, (mx, my), target.Id, target.Monster, target.At,
-                            begins + ma.Seconds * (ma.Release?.Fraction ?? .5))
-                            { TemporaryAllyUntil = m.TemporarilyAllied ? m.TemporaryAllyUntil : null };
-                        player.Minions.Attacks[id] = attack;
-                        plan.MinionSwings.Add(attack);
-                    }
-                    // A new path when the target moved, else again after arriving short, at most twice a second.
-                    else if (!still && (m.LastTarget is not { } last || Math.Abs(last.X - target.Approach.X) + Math.Abs(last.Y - target.Approach.Y) >= 3
-                        || now >= m.Walk.ArrivesAt && now >= m.NextChaseRetryAt))
-                    {
-                        m.NextChaseRetryAt = now + 0.5;
-                        m.LastTarget = target.Approach;
-                        m.SwingGeneration = null;
-                        plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, target.Approach, now),
-                            target.Approach, $"minion chases monster 0x{target.Id:x}"));
-                    }
-                    continue;
-                }
+                // A player's fighting minion attacks its nearest enemy, or moves toward it.
+                if (PlanMonsterMinionTarget(new(player, id, m, plan, cadence, now, (mx, my)), still)) continue;
                 if (m.TemporarilyAllied) continue;
                 if (m.Hostile && decoy is { } targetDecoy)
                 {
