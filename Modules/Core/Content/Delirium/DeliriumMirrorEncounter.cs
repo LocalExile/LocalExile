@@ -925,13 +925,17 @@ public sealed class DeliriumMirrorEncounter
     public void OnDrop(DropRoll drop)
     {
         if (!IsEligibleMap(drop.Player) || Existing(drop.Player) is not { Stage: MirrorStage.Active } state) return;
-        // The fog's depth gives the monsters in it item quantity and rarity (3.25.0 added them; 3.30.0 removed the
-        // quantity). The amounts are an estimate: neither the client data nor a public source gives them.
+        // The fog gives the monsters in it up to 50% item quantity and up to double their inbuilt item rarity, at its
+        // full depth (3.14 manifesto, forum thread 3079632; even across monster rarities, so a normal monster, with no
+        // inbuilt rarity, gets the quantity only). Growing linearly with the depth is an assumption; 3.25.0 may have
+        // retuned it without numbers, and 3.30.0 removed the quantity.
         int depth = Math.Clamp(state.DepthPercent, 0, 100);
         if (depth > 0)
         {
-            drop.Quantity *= 1.0 + depth / 100.0;
-            drop.Rarity *= 1.0 + depth * 2.0 / 100.0;
+            double d = depth / 100.0;
+            int inbuilt = global::Game.BaselineMonsterIir(drop.Monster.Rarity);
+            drop.Quantity *= 1.0 + 0.5 * d;
+            drop.Rarity *= (100.0 + inbuilt * (1.0 + d)) / (100.0 + inbuilt);
         }
         string variety = drop.Monster.VarietyId;
         bool boss = variety is SimulacrumRules.Omniphobia or SimulacrumRules.Kosis;

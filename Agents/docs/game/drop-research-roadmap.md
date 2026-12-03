@@ -195,8 +195,9 @@ is not in the client tables needs a source and a confidence note.
 - Not sourced yet (no client data, patch note or measurement found): the
   Ruthless party values (the client's `HardMode` constant is read as Ruthless),
   how much rarer maps, uniques and currency are in Ruthless (maps use 0.35),
-  how divination cards and gems scale in a party after 3.26, the Delirium fog's
-  quantity and rarity (the client has no per-depth stat), the bonus per extra
+  how much of the 3.14 Delirium fog bonus (up to 50% quantity and double the
+  inbuilt rarity at full depth, 3.14 manifesto) 3.25.0 changed, and how it grows
+  with depth (linear is assumed), the bonus per extra
   rare monster modifier (no monster affix carries one; GGG confirms it exists),
   the Divine Vessel drop rate, absolute currency per map, whether player rarity
   affects gold, and any cap on the unique chance.

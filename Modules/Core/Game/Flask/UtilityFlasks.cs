@@ -194,7 +194,9 @@ public static partial class Game
         _ => 0,
     };
 
-    static int BaselineMonsterIir(MonsterRarity rarity) => rarity switch
+    /// <summary>A monster's own increased item rarity by rarity: the rarity mods' +200% (magic) and +1000% (rare, unique)
+    /// (Mods MonsterMagic4, MonsterRare4, MonsterUnique4, 3.29.3 client).</summary>
+    public static int BaselineMonsterIir(MonsterRarity rarity) => rarity switch
     {
         MonsterRarity.Magic => 200,
         MonsterRarity.Rare => 1000,
