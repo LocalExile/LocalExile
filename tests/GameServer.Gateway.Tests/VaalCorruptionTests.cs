@@ -151,6 +151,29 @@ public class VaalCorruptionTests
         Assert.Equal(1, brickedFractured.FracturedCount);
         Assert.Same(gem, brickedFractured.Sockets[0].Gem);
 
+        // The rare outcome respects metamods: "Prefixes Cannot Be Changed" keeps every prefix.
+        var rolledRare = rolls.Roll(body, ItemRarity.Rare, new Random(5));
+        var prefixes = rolledRare.Mods.Where(m => m.Section == ModSection.Explicit
+            && items.Mods.ByHash(m.Hash)!.GenerationType == ItemRolls.Prefix).ToArray();
+        Assert.NotEmpty(prefixes);
+        var lockedPrefixes = rolledRare with
+        {
+            Mods = [.. rolledRare.Mods.Where(m => m.Section != ModSection.Explicit), .. prefixes,
+                items.Mods.Row(9403)!.Roll(ModSection.Explicit, new Random(1))], // StrMasterItemGenerationCannotChangePrefixes
+        };
+        var brickedLocked = Apply(lockedPrefixes, new OutcomeRandom(3));
+        Assert.Equal(ItemRarity.Rare, brickedLocked.Rarity);
+        Assert.All(prefixes, p => Assert.Contains(p, brickedLocked.Mods));
+
+        // An item with several implicits (synthesised, Eldritch) has one of them replaced, not all.
+        var firstImplicit = rolls.RollCorruptedImplicit(bodyType, 84, new Random(2))!;
+        var secondImplicit = rolls.RollCorruptedImplicit(bodyType, 84, new Random(3))!;
+        var twoImplicits = body with { Mods = [firstImplicit, secondImplicit] };
+        var oneReplaced = Apply(twoImplicits, new OutcomeRandom(2));
+        Assert.Equal(2, oneReplaced.Mods.Count(m => m.Section == ModSection.Implicit));
+        Assert.True(oneReplaced.Mods.Contains(firstImplicit) || oneReplaced.Mods.Contains(secondImplicit));
+
+
         // 2. Flasks (Life/Utility/Unique): corrupt and shift quality -10..+10 (can exceed 20% up to 30%).
         var flask = ItemCatalog.Create(items.Find("Metadata/Items/Flasks/FlaskUtility6")!) with { Quality = 20 };
         Assert.Equal(30, Apply(flask, new OutcomeRandom(0, nextRange: 10)).Quality);
@@ -286,6 +309,9 @@ public class VaalCorruptionTests
             Assert.DoesNotContain("Split Personality", eligibleNames);
             Assert.DoesNotContain("The Adorned", eligibleNames);
             Assert.DoesNotContain(eligibleNames, n => n.StartsWith("Replica ", StringComparison.Ordinal));
+            // The always-corrupted 2.0.0 jewels that 3.20.0 left out of the corruption pool.
+            foreach (string dropDisabled in new[] { "Ancient Waystones", "Combustibles", "Brittle Barrier", "Hungry Abyss", "Weight of Sin" })
+                Assert.DoesNotContain(dropDisabled, eligibleNames);
         }
 
         // Abyss Jewel: Domain 13 implicit, rare brick, and outcome 3 falls back to no-change.
