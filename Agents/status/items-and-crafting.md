@@ -174,6 +174,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [pantheon](../docs/game/campaign/pantheon.md).
 - Foulborn jewels (all 29), section-scoped unique roll groups (Ralakesh's Impatience and 3.29
   Eyes of the Greatwolf), and `Can be modified while Corrupted` crafting work offline (live check pending).
+- Foulborn uniques (not checked live): each Foulborn mod replaces its own original (363 pairs), Ancient Orbs give an
+  ordinary unique, recipes skip them, and Grasping Coffers and the Hive Colony twins (a Breach unique) drop them.
+  Docs: [13](../docs/protocol/13-items.md) §2e.
 
 ## Not working yet
 

@@ -565,6 +565,22 @@ Dialla's Malefaction. Fixed "Has X Sockets" counts (Loreweave, Voidfletcher, The
 all-white Unset Ring socket are generated from the unique rows too; their link groups use the Jeweller's approximation.
 The five tinctures are the only definitions the server cannot create, as it cannot write the Tincture component.
 
+### Foulborn uniques
+
+A Foulborn unique has one or more of its explicit mods replaced by their own Foulborn (`MutatedUnique*`)
+counterparts: world.db's `unique_item_foulborn_mods` holds the 363 pairs of poewiki's "Foulborn unique item" table
+(its 3.29 revision) on 248 uniques, and an original with two counterparts (The Red Dream, Inspired Learning, Might of
+the Meek …) takes one of them (`MutatedUniqueCatalog.Mutate`). An original goes to the explicit with its exact Id,
+else to one with the same stats (a definition can name another row of the same mod). Five pairs whose original is
+not on our definition (Alpha's Howl, Asenath's Gentle Touch, Midnight Bargain, Rive, The Squire) never apply, and the 14
+client `MutatedUnique*` rows that the table does not list are never rolled.
+Sources: Ancient Wombgifts (about 20%, scaled by the Genesis Tree's mutation chance), Grasping Coffers (the same base
+chance, our rule, as theirs is not published) and the Hive Colony twins, who drop a guaranteed Foulborn Breach unique
+(It That Was Esh's; none of the Breachlord uniques has a Foulborn version, so it is one of the Breach uniques by drop
+weight).
+An Ancient Orb turns a Foulborn unique into an ordinary unique. The three-identical-uniques recipe skips Foulborn ones,
+and no named recipe takes one for its regular version.
+
 ## 2f. Item states
 
 What an item is besides its mods, and where each state travels.
@@ -672,7 +688,7 @@ Eldritch Ichors and Embers refuse influenced items.
 A dropped influenced magic or rare item gets an affix of each of its influences when its roll has none (Shaper and
 Elder map drops, apparition shrines, Expedition chests); later crafting keeps no such guarantee.
 Awakener's Orb, Beastcrafting and synthesis are follow-ups, and so are the mechanics that read influence (Spirit
-Charges, Elder/Shaper conditions, `PanelStats`), influenced vendor sets, foil, Foulborn and vestigial items.
+Charges, Elder/Shaper conditions, `PanelStats`), influenced vendor sets, foil and vestigial items.
 
 ## 3. Inventories with items (S→C 0xc0) and changes (S→C 0xbf)
 
