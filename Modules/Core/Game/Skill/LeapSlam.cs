@@ -63,6 +63,12 @@ public static partial class Game
 
     static readonly Store<Player, LeapSlamRecovery> LeapRecoveries = new();
 
+    // Predictive attack packets may arrive up to a quarter-swing early. That allowance applies to recovery
+    // between swings, but cannot move a different attack ahead of the previous leap's hit_ground.
+    static bool AttackReadyAt(Player player, double at, double deadline, double seconds) =>
+        at >= deadline || AttackTiming.Ready(at, deadline, seconds)
+            && (player.Connection.LockstepClient || !LeapRecoveries.TryGetValue(player, out var recovery) || at >= recovery.LandAt);
+
     static double LockstepLeapRepeatAt(Player player, int? effect, double frameStart) =>
         effect is int row && LeapRecoveries.TryGetValue(player, out var recovery) && recovery.NextLeapAt > frameStart
             && IsLeapSlam(player, row) && !IsTotemSkill(player, player.LockstepSkill.Skill) ? recovery.NextLeapAt : 0;
