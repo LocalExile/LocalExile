@@ -651,7 +651,7 @@ public static partial class Game
     enum SkillCostScope
     {
         None = 0, Spell = 1, Curse = 2, Spectre = 4, Minion = 8, Trap = 16, Mark = 32, Lightning = 64,
-        Mine = 128, Attack = 256, TotemAura = 512,
+        Mine = 128, Attack = 256, TotemAura = 512, Retaliation = 1024,
     }
 
     static SkillCostScope SkillCostScopeFor(SkillCatalog skills, SupportedGem skill)
@@ -659,6 +659,7 @@ public static partial class Game
         var placed = PlacedKind(skill);
         return (skills.IsSpell(skill.Effect) ? SkillCostScope.Spell : SkillCostScope.None)
             | (skills.IsAttack(skill.Effect) ? SkillCostScope.Attack : SkillCostScope.None)
+            | (skills.IsRetaliation(skill.Effect) ? SkillCostScope.Retaliation : SkillCostScope.None)
             | (skills.HasType(skill.Effect, "AppliesCurse") ? SkillCostScope.Curse : SkillCostScope.None)
             | (skills.HasType(skill.Effect, "Mark") ? SkillCostScope.Mark : SkillCostScope.None)
             | (skills.EffectId(skill.Effect) is "RaiseSpectre" or "RaiseSpectreAltX" ? SkillCostScope.Spectre : SkillCostScope.None)
