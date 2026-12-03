@@ -55,6 +55,7 @@ public static partial class Game
         Console.WriteLine($"[gateway] ai ownership area {area.Frame}: scheduler={scheduler.Count} "
             + $"planned={scheduler.Planned} lod={(MonsterAiLodEnabled ? 1 : 0)} "
             + $"budgetHits={runtime.Budget.Overruns} tickMs={runtime.Budget.LastMilliseconds:0.000} "
+            + $"paths={runtime.Cadence.Paths.LastServed} pathDeferred={runtime.Cadence.Paths.Deferred} "
             + $"started={executor.Started} completed={executor.Completed} rejected={executor.Rejected} "
             + $"cancelled={executor.Cancelled} active={executor.ActiveCount} pending={executor.PendingCount} "
             + $"invariant={invariant}");
@@ -102,6 +103,7 @@ public static partial class Game
         if (!runtime.Pass.IsCompleted) return;
         List<(Player Player, PlayerUpdatesState Updates, MonsterAiPlan Plan)>? plans = null;
         runtime.Budget.Begin();
+        runtime.Cadence.Paths.Begin();
         try
         {
             foreach (var peer in frames.Players())
@@ -110,7 +112,11 @@ public static partial class Game
                 (plans ??= []).Add((peer, updates, PlanMonsterAiNext(area, peer, updates, runtime)));
             }
         }
-        finally { runtime.Budget.End(); }
+        finally
+        {
+            runtime.Cadence.Paths.End();
+            runtime.Budget.End();
+        }
         if (plans is not null) runtime.Pass = SendMonsterAiArea(runtime, plans);
     }
 
