@@ -151,6 +151,23 @@ public sealed class AreaAiSchedulerTests
     }
 
     [Fact]
+    public void Area_pass_thinks_for_an_unregistered_or_due_brain_and_waits_for_a_future_one()
+    {
+        var area = new GameArea(1);
+        var monster = new SpawnedMonster("think", new PlayerWalk(0, 0, 8), 60, 2, 100);
+        area.Monsters[1] = monster;
+
+        Assert.True(Game.ThinkNow(area, monster, 0));
+
+        var brain = MonsterBrains.Of(monster);
+        Game.SchedulerFor(area).Register(brain, monster, 1, 0);
+        brain.NextThinkAt = 10;
+
+        Assert.False(Game.ThinkNow(area, monster, 0));
+        Assert.True(Game.ThinkNow(area, monster, 10));
+    }
+
+    [Fact]
     public void Scheduler_drops_a_dead_body_before_planning()
     {
         var scheduler = new AreaAiScheduler();
