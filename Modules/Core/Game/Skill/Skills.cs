@@ -536,7 +536,7 @@ public static partial class Game
                 if (MeleeSplash.Settings(stats.GetValueOrDefault) is not null) stats[Stat.VirtualMeleeSplash] = 1;
                 // Ancestral Fury / Ancestral Echo: the client strikes and draws the previous location from this calculated
                 // count (0x14289ced0), which the record did not carry: the server hit the old centre and nothing was drawn.
-                if (stats.GetValueOrDefault(Stat.MeleeStrikeSkillStrikePreviousLocation) != 0)
+                if (StrikesPreviousLocation(stats))
                     stats[Stat.MeleeStrikeSkillNumberOfPreviousLocationsToStrike] = 1;
             }
             bool perforate = skills.ActionHash(effect) == PerforateAction;
