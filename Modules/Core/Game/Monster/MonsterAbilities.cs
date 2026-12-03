@@ -129,41 +129,37 @@ sealed class UtilityAbilitySelector : IAbilitySelector
 {
     public static UtilityAbilitySelector Default { get; } = new();
 
-    public MonsterAttack? Select(in MonsterAbilityContext context) => Choose(context)?.Attack;
+    public MonsterAttack? Select(in MonsterAbilityContext context) => SelectCore(context, out _, out _);
 
+    /// <summary>The diagnostic path. <see cref="Select"/> deliberately avoids this allocation; traces are opt-in.</summary>
     public AbilityChoice? Choose(in MonsterAbilityContext context)
     {
-        var monster = context.Monster;
-        int count = monster.Kit.Count;
-        if (count == 0)
-        {
-            return monster.Attack is { } only
-                ? new(AbilityDefinition.FromAttack(only), only, 1, [])
-                : null;
-        }
-
-        // The stateful preludes are shared with the legacy selector: a form's teleport opener, a ranged default burst,
-        // and a melee walk-up all spend or keep kit state, so both selectors must use the same code.
-        if (BossKits.Opener(context) is { } opener)
-            return ChoiceFor(context, opener, 1, [("policy:opener", 1)]);
-        if (BossKits.Burst(context) is { } burst)
-            return ChoiceFor(context, burst, 1, [("policy:burst", 1)]);
-        if (BossKits.WalkUp(context.Monster, context.Now, context.Distance) is { } walk)
-            return ChoiceFor(context, walk, 1, [("policy:walk-up", 1)]);
-
-        int best = BestRotation(context, out double score);
-        if (best < 0)
-        {
-            var fallback = BossKits.SelectFallback(context);
-            return fallback is null ? null : ChoiceFor(context, fallback, 0, [("policy:fallback", 0)]);
-        }
-
-        var entry = monster.Kit[best];
+        var attack = SelectCore(context, out int best, out double score);
+        if (attack is null) return null;
+        if (best < 0) return ChoiceFor(context, attack, score, [("policy", score)]);
+        var entry = context.Monster.Kit[best];
         var slot = SlotOf(context, best);
         List<(string Name, double Score)> considerations = new(MonsterAbilityConsiderations.Gates.Count);
         foreach (var gate in MonsterAbilityConsiderations.Gates)
             considerations.Add((gate.Name, gate.Evaluate(context, slot)));
         return new(AbilityDefinition.FromKit(entry), entry.Attack, score, considerations);
+    }
+
+    static MonsterAttack? SelectCore(in MonsterAbilityContext context, out int best, out double score)
+    {
+        best = -1;
+        score = 0;
+        var monster = context.Monster;
+        if (monster.Kit.Count == 0) return monster.Attack;
+
+        // The stateful preludes are shared with the legacy selector: a form's teleport opener, a ranged default burst,
+        // and a melee walk-up all spend or keep kit state, so both selectors must use the same code.
+        if (BossKits.Opener(context) is { } opener) return opener;
+        if (BossKits.Burst(context) is { } burst) return burst;
+        if (BossKits.WalkUp(monster, context.Now, context.Distance) is { } walk) return walk;
+
+        best = BestRotation(context, out score);
+        return best >= 0 ? monster.Kit[best].Attack : BossKits.SelectFallback(context);
     }
 
     /// <summary>The kit slot the legacy comparison would keep, or -1 when none is eligible. It mirrors
@@ -195,9 +191,9 @@ sealed class UtilityAbilitySelector : IAbilitySelector
         var cdGroups = monster.KitCooldownGroupReadyAt;
         int firstEffect = kit[0].Effect;
 
-        bool[] eligible = new bool[count];
-        double[] ready = new double[count];
-        int[] tier = new int[count];
+        Span<bool> eligible = stackalloc bool[count];
+        Span<double> ready = stackalloc double[count];
+        Span<int> tier = stackalloc int[count];
         int eligibleCount = 0;
         for (int i = 0; i < count; i++)
         {
