@@ -456,9 +456,9 @@ public static partial class Game
     internal static Task<uint> ReviveMonster(Player player, MonsterCatalog.Variety variety, byte level,
         MonsterRarity rarity, (int X, int Y) at, MonsterModSet original, MonsterModSet extraMods)
     {
-        var affixes = MonsterModRolls.Create(original.Mods, original.NameWords, rarity, level);
+        var affixes = MonsterModRolls.Create(MapWisps.AffixesForRevival(original), original.NameWords, rarity, level);
         return SpawnPackMonster(0, player, variety, level, rarity, at.X, at.Y, log: false, alone: false,
-            mods: affixes, extraMods: extraMods, owned: (_, monster) => monster.Aggro = true, rebuildAffixes: true);
+            mods: affixes, extraMods: extraMods, owned: (_, monster) => monster.Aggro = true, revivedFrom: original);
     }
 
     /// <summary>Spawns a hostile monster with its native pools and registers it in the encounter at admission.</summary>
@@ -491,7 +491,7 @@ public static partial class Game
         // No body on the server (no living collision: SpawnedMonster.NonBlocking) until the caller sets NonBlocking false;
         // unlike nonBlocking the client keeps the type's blocking, for a monster whose client action holds its collision.
         bool noBodyUntilReleased = false,
-        IReadOnlyList<MonsterKitSkill>? ownedKit = null, bool rebuildAffixes = false, Action<uint>? register = null)
+        IReadOnlyList<MonsterKitSkill>? ownedKit = null, MonsterModSet? revivedFrom = null, Action<uint>? register = null)
     {
         // Flag 0x02 wakes the object in its create, which only the owned branch sends that way; the other one wakes it separately.
         if (ownedBaseData is not null && owned is null) throw new ArgumentException("base data needs an owned spawn", nameof(ownedBaseData));
@@ -523,8 +523,8 @@ public static partial class Game
         var emerge = Emerges.Kind(variety, rarity);
         bool waits = emerge != EmergeKind.None && (unrisen ?? true);
         // Its mods (MonsterMods.cs): the kept ones, else rolled for its rarity. They set its life, hit, speed and defences.
-        bool freshMods = mods is null || rebuildAffixes;
-        if (mods is null || (!rebuildAffixes && (!friendly || ownedSkills is null)))
+        bool freshMods = mods is null || revivedFrom is not null;
+        if (mods is null || (revivedFrom is null && (!friendly || ownedSkills is null)))
             mods = MonsterModsFor(player, variety, level, rarity, mods, alone);
         // Passive species mods (ModsKeys + Special_ModsKeys + area-tier Part1/Part2/Endgame_ModsKeys) compose into
         // Effects once per monster (tracked by SpeciesApplied so SavedMonster re-entry never stacks them again).
@@ -542,6 +542,7 @@ public static partial class Game
             }
             mods = mods with { Effects = nextEffects, SpeciesApplied = true };
         }
+        if (!friendly) mods = MapWisps.Apply(player, variety, mods, packId, x, y, revivedFrom);
         if (!friendly) mods = MapInfluence.MonsterMods(variety, mods, MapModsOf(player));
         // A hostile unique keeps its auras up (a Rogue Exile's Hatred, Haste): their stats are its own from the spawn, and
         // a kept one keeps them in its mods.
@@ -928,6 +929,9 @@ public static partial class Game
                 if (!CurrentGameWork || player.Closed || player.LeavingArea) return 0;
                 AddMonsterLocked();
             }
+        if (mods.Effects[Stat.NumberOfWispTypesOnMonster] > 0)
+            using (ProjectileMutation(player))
+                if (player.Area.Monsters.TryGetValue(id, out var empowered)) MapWisps.Show(player, id, empowered);
         void AddMonsterLocked()
         {
             MonsterEmerge.AddLocked(player, id, new SpawnedMonster($"{variety.Name}@{level}", player.NewMonsterWalk(id, x, y, walkSpeed, bodySize, rarity == MonsterRarity.Unique, movement.ThroughBodies),
@@ -1059,6 +1063,8 @@ public static partial class Game
         foreach (var spawn in spawns)
             if (!await MapEssences.Imprison(player, spawn)) admitted.Add(spawn);
         var pantheon = MapPantheonMods(player, admitted, level);
+        var mirrored = MapScarabPacks.MirroredMods(player, admitted, level);
+        MonsterModSet? ModsOf(AreaPopulation.Spawn s) => mirrored?.GetValueOrDefault(s) ?? pantheon?.GetValueOrDefault(s);
         var now = new List<AreaPopulation.Spawn>();
         foreach (var s in admitted)
         {
@@ -1066,7 +1072,7 @@ public static partial class Game
             {
                 player.Instance.World.HeldBackMonsters.Add(new(s.Variety, level, s.Rarity, Hostile: true, s.X, s.Y,
                     Life: uint.MaxValue, Unrisen: true)
-                    { Planned = true, PackId = s.PackId, Mods = pantheon?.GetValueOrDefault(s) ?? MonsterModSet.None });
+                    { Planned = true, PackId = s.PackId, Mods = ModsOf(s) ?? MonsterModSet.None });
                 continue;
             }
             now.Add(s);
@@ -1076,7 +1082,7 @@ public static partial class Game
         // starts in order, so the ids and rolls are taken in order before its first wait.
         Task<uint> Spawn(AreaPopulation.Spawn s) => SpawnPackMonster(s.PackId, player, Monsters.Find(s.Variety.ToString())!, level,
             s.Rarity, s.X, s.Y, log: s.Rarity is MonsterRarity.Unique or MonsterRarity.Rare,
-            mods: pantheon?.GetValueOrDefault(s), alone: false, bulk: true);
+            mods: ModsOf(s), alone: false, bulk: true);
         if (player.Connection.LockstepClient) await Task.WhenAll(now.Select(Spawn).ToList());
         else foreach (var s in now) await Spawn(s);
         if (ServerTrace.Latency)
@@ -3627,6 +3633,7 @@ public static partial class Game
         if (fireDamage > 0) RecordWave6FireHitTakenLocked(player, fireDamage, now);
         if (ailmentTaken[DamageType.Cold].Min > 0) player.RecentEvents.Record(TakenColdElementHit, now);
         if (ailmentTaken[DamageType.Lightning].Min > 0) player.RecentEvents.Record(TakenLightningElementHit, now);
+        if (damage > 0 && player.PlayerLife > 0) LeechOnHitTakenLocked(player, damage, now, stats);
         // Culling Strike from the monster: map_kill_enemy_on_hit_if_under_20%_life ("Monsters Kill things with 20% or
         // lower Life on Hit", MapModApply) kills a player the hit leaves at 20% of maximum Life or lower.
         if (!blocked && player.PlayerLife > 0 && m.Effects[Stat.KillEnemyOnHitIfUnder20PctLife] > 0

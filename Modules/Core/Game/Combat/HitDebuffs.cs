@@ -825,6 +825,13 @@ public static partial class Game
         return (count, taken, latest, own);
     }
 
+    internal static bool HasPlayerAura(SpawnedMonster m, ushort buffRow)
+    {
+        foreach (var key in m.PlayerAuras.Keys)
+            if (key.Definition == buffRow) return true;
+        return false;
+    }
+
     /// <summary>The increased damage a hit takes from them at <paramref name="now"/>: Intimidate's on an attack, Unnerve's
     /// on a spell.</summary>
     public static int HitDebuffTaken(SpawnedMonster m, bool spell, double now) =>

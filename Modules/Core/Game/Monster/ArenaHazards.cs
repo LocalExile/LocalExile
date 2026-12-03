@@ -87,7 +87,7 @@ public static class ArenaHazards
             int Get(uint key) => stats.GetValueOrDefault(key);
             var raw = p.PlayerLife == 0 || p.Immune || Get(global::Stat.BaseCannotBeDamaged) != 0 ? DamagePacket.Empty
                 : PlayerDamageTaken.ShiftOverTime(rawAt(p.Walk.Position(now), false), Get);
-            var immune = PlayerImmunities(p); uint before = p.PlayerLife; double shield = p.EnergyShield.Current;
+            var immune = PlayerImmunities(p); uint before = p.PlayerLife; uint reservedBefore = p.PlayerReservedLife; double shield = p.EnergyShield.Current;
             uint manaBefore = p.PlayerMana;
             int loss = 0;
             foreach (var type in DamageTypes.ConversionOrder)
@@ -108,6 +108,7 @@ public static class ArenaHazards
                     ? DamagePlayerChaosOverTime(p, damage, now, stats)
                     : DamagePlayerNonChaosOverTime(p, type, damage, now, Get);
             }
+            loss = PlayerDamageTaken.ApplyDissolutionLifeDamage(p, loss, now, stats);
             uint lifeAfter = VaalImmortalCallLife(p, (uint)Math.Max(0, (long)p.PlayerLife - loss), now);
             RecordRechargeLifeDamage(p, (long)p.PlayerLife - lifeAfter, now, stats);
             p.PlayerLife = lifeAfter;
@@ -137,8 +138,10 @@ public static class ArenaHazards
                     DeathKind: DotDeathKind(g.Monster, g.Monster.Life)));
                 if (g.Monster.Life == 0) GolemDieLocked(p, g, now);
             }
-            return before == p.PlayerLife ? null : InstanceProtocol.LifeUpdate(p.Id, p.PlayerLife, p.PlayerReservedLife,
-                u2c: p.PlayerLife == 0 ? InstanceProtocol.DeathKindDegen : InstanceProtocol.DeathKindNormal);
+            return before == p.PlayerLife && reservedBefore == p.PlayerReservedLife
+                ? null
+                : InstanceProtocol.LifeUpdate(p.Id, p.PlayerLife, p.PlayerReservedLife,
+                    u2c: p.PlayerLife == 0 ? InstanceProtocol.DeathKindDegen : InstanceProtocol.DeathKindNormal);
         });
         if (shieldChanged) await SendPlayerEnergyShield(p);
         if (manaChanged) await SendPlayerMana(p, "arena ground mana");
