@@ -219,6 +219,11 @@ Landed:
   without another lifecycle step.
 - `MonsterIntentQueue.Drain` is the executor seam: it drains each monster in
   insertion order and never sends or mutates anything itself.
+- Area-owned scheduler: one `AreaAiScheduler` per `GameArea`, registered as a
+  system before the per-player AI pass. Hostile spawns register their brain and
+  object id; the scheduler drops dead, zero-life, or removed bodies.
+- The scheduler currently runs a heartbeat plan only (`NextThinkAt = now +
+  step`). It does not decide or send anything, so behavior is unchanged.
 - Tests: `AreaAiSchedulerTests`, `IntentExecutorTests`,
   `MonsterIntentQueueTests`.
 
@@ -226,8 +231,9 @@ This is model-only: the existing per-player `AreaMonsterAi` path and the
 `_ =` sends are unchanged. The next slice is the first wiring behind
 `Game_AI_NEXT`, one action type at a time.
 
-Verified: build 0 errors, 0 warnings; fast set 111/111 with `Game_AI_NEXT=0`
-and `1`.
+Verified: build 0 errors, 0 warnings; fast set 112/112 with `Game_AI_NEXT=0`
+and `1`; `PerfBench planner` with the flag on is ~0.86 ms/step (baseline
+~1.04 ms), so the heartbeat stays inside budget.
 
 Commits:
 
@@ -244,6 +250,8 @@ b23d81edd test(monster-ai): cover per-monster intent queue (stage 7)
 0627a1238 test(monster-ai): cover body-keyed executor ownership (stage 7)
 7cb3785f5 refactor(monster-ai): add intent queue drain seam (stage 7)
 61b624b1c test(monster-ai): cover intent queue drain (stage 7)
+aee3bebc8 refactor(monster-ai): run area scheduler and register spawns (stage 7)
+0675845ac test(monster-ai): cover scheduler area presence (stage 7)
 ```
 
 Next:

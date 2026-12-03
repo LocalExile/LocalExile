@@ -1,6 +1,6 @@
 # Monster AI refactor — context snapshot
 
-Snapshot: 2026-12-03, branch `ai`, HEAD `61b624b1c`.
+Snapshot: 2026-12-03, branch `ai`, HEAD `0675845ac`.
 Use this file first after a context compression, a hand-off, or a long pause.
 It links to the detailed stage files; it does not replace them.
 
@@ -29,8 +29,10 @@ Full suite is green in both flag modes (1 412 passed, 1 skipped, known Scarab
 flake excluded); `PerfBench planner` is below baseline (~0.72 ms vs ~1.04 ms).
 Stage 5 (controller registry) is done. Stage 6 (phases and timeline) is done.
 Stage 7 (scheduler and ownership) is in progress: `AreaAiScheduler`,
-`IntentExecutor`, and `MonsterIntentQueue` are landed with ownership tests;
-the existing per-player AI path is not wired to them yet.
+`IntentExecutor`, and `MonsterIntentQueue` are landed with ownership tests.
+An area-owned scheduler now runs before the per-player pass and registers
+hostile spawns, but it only heartbeats `NextThinkAt`; decisions and packets are
+still produced by the old path.
 
 ## 2. Code map (post Stage 3)
 
@@ -189,7 +191,7 @@ Build once:
 dotnet build GameServer.slnx
 ```
 
-Fast loop after every slice (about 7 seconds, 111 tests):
+Fast loop after every slice (about 7 seconds, 112 tests):
 
 ```powershell
 dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
@@ -318,6 +320,8 @@ opt-in diagnostic path.
 ## 9. Recent commit spine
 
 ```
+0675845ac test(monster-ai): cover scheduler area presence (stage 7)
+aee3bebc8 refactor(monster-ai): run area scheduler and register spawns (stage 7)
 61b624b1c test(monster-ai): cover intent queue drain (stage 7)
 7cb3785f5 refactor(monster-ai): add intent queue drain seam (stage 7)
 0627a1238 test(monster-ai): cover body-keyed executor ownership (stage 7)
