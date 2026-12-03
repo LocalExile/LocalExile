@@ -510,8 +510,23 @@ public sealed class ItemRolls
     {
         if (item.Rarity != ItemRarity.Rare || item.FracturedCount > 0 || item.Influences != ItemInfluence.None || item.Synthesised ||
             !TryModifiable(item, out var type) || !type.CanBeFractured) return null;
+        return item.Mods.Count(m => m.Section == ModSection.Explicit) < 4 ? null : FractureRandomExplicit(item, random);
+    }
+
+    /// <summary>A drop that comes fractured (monster and area mods, content rewards): a magic or rare item of a class the
+    /// game can fracture, with an explicit mod, not influenced, synthesised, corrupted, mirrored, vestigial, unmodifiable
+    /// or already fractured, has one random explicit mod fractured, moved to the front as a Fracturing Orb's is (a dropped
+    /// fractured item has one fractured mod, poewiki "Fractured item"); null when it cannot.</summary>
+    public static Item? FractureDropped(Item item, ItemCatalog.BaseType type, Random random) =>
+        item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare) || item.FracturedCount > 0 || item.Influences != ItemInfluence.None
+            || item.Synthesised || item.Corrupted || item.Mirrored || item.Vestigial || type.Unmodifiable || !type.CanBeFractured
+            ? null : FractureRandomExplicit(item, random);
+
+    // One random explicit mod fractured: it moves to the front of the explicits, where FracturedCount counts from.
+    static Item? FractureRandomExplicit(Item item, Random random)
+    {
         var explicits = item.Mods.Select((m, i) => (m, i)).Where(p => p.m.Section == ModSection.Explicit).ToList();
-        if (explicits.Count < 4) return null;
+        if (explicits.Count == 0) return null;
         var (mod, index) = explicits[random.Next(explicits.Count)];
         var mods = item.Mods.Where((_, i) => i != index).ToList();
         mods.Insert(explicits[0].i, mod);
