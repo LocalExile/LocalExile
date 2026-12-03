@@ -249,6 +249,77 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
         return new(false, inReach, blockedShot);
     }
 
+    /// <summary>The per-monster surround tail: a negative footprint approaches directly, a body that steps with
+    /// others becomes an asker, and everything else does nothing. Returns the asker to add, or null.</summary>
+    static MonsterSurround.Asker? PlanMonsterSurroundCandidate(in MonsterPlanStep step, double distance, bool blockedShot)
+    {
+        var (player, id, m, plan, cadence, now, at) = step;
+        var (mx, my) = at;
+        var (px, py) = player.Walk.Position(now);
+        // Bodies take distinct surround slots. A negative footprint does not collide with living actors, but still
+        // chases: retain its direct approach without reserving space in the surround.
+        if (LivingCollision.Size(m) < 0)
+        {
+            if (distance <= m.StopRange && !blockedShot) return null;
+            double f = blockedShot ? 0 : (m.StopRange - 1) / distance;
+            (int X, int Y) to = ((int)Math.Round(px + (mx - px) * f), (int)Math.Round(py + (my - py) * f));
+            if (!player.Layout.WalkableFor(to.X, to.Y, 0) || player.Barrier.Contains(to)) to = (px, py);
+            if (!LockstepReorderDue(player, plan, m, cadence, now) || !cadence.TryChase(m, to, now, walking: now < m.Walk.ArrivesAt || m.Leg is not null)) return null;
+            m.LastTarget = to;
+            m.SwingGeneration = null;
+            var before = m.Walk.Save();
+            var from = PlaceMove(plan, m, to, now);
+            plan.MoveLegs.Add((id, m, NextPlannedAction(m), from, double.IsNaN(plan.FrameStart) ? CutToLeg(m, to, now, before) : to));
+            return null;
+        }
+        if (!LivingCollision.StepsWithBodies(m)) return null;
+        return new(id, mx, my, LivingCollision.Size(m), m.LastTarget,
+            m.Attack?.Range ?? double.PositiveInfinity, !blockedShot && m.Attack?.Ranged == true);
+    }
+
+    /// <summary>After the monster loop: decoy chases, surround slots, and the MoveLeg orders for the askers.</summary>
+    static void PlanMonsterSurround(Player player, MonsterAiPlan plan, MonsterAiCadence cadence, double now,
+        (int X, int Y) playerAt, Player.MonsterBlockerFrame blockers,
+        List<(MonsterSurround.Asker Asker, SpawnedMonster M, double D)>? askers,
+        List<(MonsterSurround.Asker Asker, SpawnedMonster M, TotemState.Totem Totem)>? decoyChasers)
+    {
+        if (askers is not { Count: > 0 } && decoyChasers is not { Count: > 0 }) return;
+        var (px, py) = playerAt;
+        var fixedBlockers = blockers.FixedBlockers;
+        bool Standable(int x, int y, int size) => player.Layout.WalkableFor(x, y, size) && !player.Barrier.Contains((x, y))
+            && !GameServer.Core.World.ClientPathfinder.ObjectBlocks(fixedBlockers, x, y, size + 1, size + 4);
+        if (decoyChasers is { Count: > 0 })
+            PlanDecoyChasesLocked(player, cadence, plan, now, decoyChasers, blockers.Bodies, (px, py), Standable);
+        if (askers is not { Count: > 0 }) return;
+        // Every other living body near the player keeps its place: the chasers' cells go around it.
+        var asking = askers.Select(a => a.Asker.Id).ToHashSet();
+        var occupied = blockers.Bodies.Where(b => !asking.Contains(b.Id)
+            && Math.Max(Math.Abs(b.X - px), Math.Abs(b.Y - py)) < 64).Select(b => (b.X, b.Y, b.Size));
+        long surroundAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        long allocationAt = GC.GetAllocatedBytesForCurrentThread();
+        var slots = MonsterSurround.Assign(askers.Select(a => a.Asker), (px, py), occupied, Standable);
+        player.Connection.Performance.Elapsed(LatencyPhase.Surround, surroundAt);
+        player.Connection.Performance.SurroundAllocation(GC.GetAllocatedBytesForCurrentThread() - allocationAt);
+        foreach (var (asker, m, d) in askers)
+        {
+            // A full surround (every ring taken): aim at the player and queue behind the others, as before.
+            (int X, int Y) to = slots.TryGetValue(asker.Id, out var slot) ? slot : (px, py);
+            // Standing in its cell already: it waits there for the swing (no order, no new path).
+            if ((asker.X, asker.Y) == to) { m.LastTarget = to; continue; }
+            // The repath budget and the three-cell change rule apply; the native budget can end a path short of its cell,
+            // so the same cell is retried after arrival on the bounded retry cadence, and a walk still under way is
+            // ordered again on the chase cadence (MonsterAiCadence.TryChase). A walk at its leg's end is still on its
+            // way: ordered on, not retried as an arrival.
+            bool onLeg = m.Leg is not null;
+            if (!LockstepReorderDue(player, plan, m, cadence, now) || !cadence.TryChase(m, to, now, retryAfterArrival: now >= m.Walk.ArrivesAt && !onLeg, walking: now < m.Walk.ArrivesAt || onLeg)) continue;
+            m.LastTarget = to;
+            m.SwingGeneration = null;
+            var before = m.Walk.Save();
+            var from = PlaceMove(plan, m, to, now);
+            plan.MoveLegs.Add((asker.Id, m, NextPlannedAction(m), from, double.IsNaN(plan.FrameStart) ? CutToLeg(m, to, now, before) : to));
+        }
+    }
+
     /// <summary>A player's fighting minion attacks the nearest enemy, or moves toward it. Returns true when it handled the
     /// monster's pass; false when the monster is not a fighting minion or has no target.</summary>
     static bool PlanMonsterMinionTarget(in MonsterPlanStep step, bool still)

@@ -1405,59 +1405,11 @@ public static partial class Game
                 if (still) continue;
                 // A melee monster's chase: steady-walker reorder, far-off leg, or the attack aimed at the player.
                 if (PlanMonsterMeleeChase(new(player, id, m, plan, cadence, now, (mx, my)), d, inReach, crowdedPack, playerMoving)) continue;
-                // Bodies take distinct surround slots. A negative footprint does not collide with living actors,
-                // but still chases: retain its direct approach without reserving space in the surround.
-                if (LivingCollision.Size(m) < 0)
-                {
-                    if (d <= m.StopRange && !blockedShot) continue;
-                    double f = blockedShot ? 0 : (m.StopRange - 1) / d;
-                    (int X, int Y) to = ((int)Math.Round(px + (mx - px) * f), (int)Math.Round(py + (my - py) * f));
-                    if (!player.Layout.WalkableFor(to.X, to.Y, 0) || player.Barrier.Contains(to)) to = (px, py);
-                    if (!LockstepReorderDue(player, plan, m, cadence, now) || !cadence.TryChase(m, to, now, walking: now < m.Walk.ArrivesAt || m.Leg is not null)) continue;
-                    m.LastTarget = to;
-                    m.SwingGeneration = null;
-                    var before = m.Walk.Save();
-                    var from = PlaceMove(plan, m, to, now);
-                    plan.MoveLegs.Add((id, m, NextPlannedAction(m), from, double.IsNaN(plan.FrameStart) ? CutToLeg(m, to, now, before) : to));
-                }
-                else if (LivingCollision.StepsWithBodies(m))
-                    (askers ??= []).Add((new(id, mx, my, LivingCollision.Size(m), m.LastTarget,
-                        m.Attack?.Range ?? double.PositiveInfinity, !blockedShot && m.Attack?.Ranged == true), m, d));
+                // Negative footprint, or an asker for a distinct surround slot.
+                if (PlanMonsterSurroundCandidate(new(player, id, m, plan, cadence, now, (mx, my)), d, blockedShot) is { } asker)
+                    (askers ??= []).Add((asker, m, d));
             }
-            if (askers is not { Count: > 0 } && decoyChasers is not { Count: > 0 }) return plan;
-            var fixedBlockers = blockers.FixedBlockers;
-            bool Standable(int x, int y, int size) => player.Layout.WalkableFor(x, y, size) && !player.Barrier.Contains((x, y))
-                && !GameServer.Core.World.ClientPathfinder.ObjectBlocks(fixedBlockers, x, y, size + 1, size + 4);
-            if (decoyChasers is { Count: > 0 })
-                PlanDecoyChasesLocked(player, cadence, plan, now, decoyChasers, blockers.Bodies, (px, py), Standable);
-            if (askers is not { Count: > 0 }) return plan;
-            // Every other living body near the player keeps its place: the chasers' cells go around it.
-            var asking = askers.Select(a => a.Asker.Id).ToHashSet();
-            var occupied = blockers.Bodies.Where(b => !asking.Contains(b.Id)
-                && Math.Max(Math.Abs(b.X - px), Math.Abs(b.Y - py)) < 64).Select(b => (b.X, b.Y, b.Size));
-            long surroundAt = System.Diagnostics.Stopwatch.GetTimestamp();
-            long allocationAt = GC.GetAllocatedBytesForCurrentThread();
-            var slots = MonsterSurround.Assign(askers.Select(a => a.Asker), (px, py), occupied, Standable);
-            player.Connection.Performance.Elapsed(LatencyPhase.Surround, surroundAt);
-            player.Connection.Performance.SurroundAllocation(GC.GetAllocatedBytesForCurrentThread() - allocationAt);
-            foreach (var (asker, m, d) in askers)
-            {
-                // A full surround (every ring taken): aim at the player and queue behind the others, as before.
-                (int X, int Y) to = slots.TryGetValue(asker.Id, out var slot) ? slot : (px, py);
-                // Standing in its cell already: it waits there for the swing (no order, no new path).
-                if ((asker.X, asker.Y) == to) { m.LastTarget = to; continue; }
-                // The repath budget and the three-cell change rule apply; the native budget can end a path short of its
-                // cell, so the same cell is retried after arrival on the bounded retry cadence, and a walk still under
-                // way is ordered again on the chase cadence (MonsterAiCadence.TryChase).
-                // A walk at its leg's end is still on its way: ordered on, not retried as an arrival.
-                bool onLeg = m.Leg is not null;
-                if (!LockstepReorderDue(player, plan, m, cadence, now) || !cadence.TryChase(m, to, now, retryAfterArrival: now >= m.Walk.ArrivesAt && !onLeg, walking: now < m.Walk.ArrivesAt || onLeg)) continue;
-                m.LastTarget = to;
-                m.SwingGeneration = null;
-                var before = m.Walk.Save();
-                var from = PlaceMove(plan, m, to, now);
-                plan.MoveLegs.Add((asker.Id, m, NextPlannedAction(m), from, double.IsNaN(plan.FrameStart) ? CutToLeg(m, to, now, before) : to));
-            }
+            PlanMonsterSurround(player, plan, cadence, now, (px, py), blockers, askers, decoyChasers);
         }
         return plan;
     }
