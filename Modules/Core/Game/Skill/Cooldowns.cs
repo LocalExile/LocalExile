@@ -127,6 +127,7 @@ public static partial class Game
         if (Bonus(Stat.PactCooldownSpeedPlusPct) is long pact and not 0 && skills.HasType(effect, "Pact"))
             scoped += pact;
         scoped += WardCooldownRecoveryPct(player, playerStats, own);
+        scoped += SpellslingerCooldownSpeedBonus(supported, playerStats);
         uint scopedRecovery = skills.IsGuard(effect) ? Stat.GuardSkillCooldownRecoveryPlusPct
             : retaliation ? Stat.CounterattacksCooldownRecoveryPlusPct : 0;
         if (scopedRecovery != 0 || scoped != 0)
@@ -369,7 +370,7 @@ public static partial class Game
                     || IsTotemSkill(player, attacking) || vaal is not null) return false;
                 double at = requestedAt ?? ProjectileWorldTime(player);
                 double seconds = SupportedAttackSeconds(player, attacking);
-                if (!AttackTiming.Ready(at, MeleeRepeatAttackDeadline(player, at), seconds)) return false;
+                if (!AttackReadyAt(player, at, MeleeRepeatAttackDeadline(player, at), seconds)) return false;
                 attack = (attacking, at, seconds);
             }
             if (skillId is ushort banner && BannerAuraRow(SkillsFor(player).EffectId(effect)) != 0

@@ -100,6 +100,9 @@ public sealed class BoneshatterTests
             var baseStun = Game.OwnerStun(player, target, 100, GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, 100, 100),
                 melee: true, spell: false, critical: false, Game.CharacterPlayerStats(player), supported.Stats);
 
+            int MantraBuffs() => DynamicScalingStats.CountActiveBuffs(player, Game.CharacterPlayerStats(player), clock.At);
+            int initialBuffs = MantraBuffs();
+
             // Swing 1: 0 stacks before hit -> gains stack 1, takes 13 physical self-damage (level 1 SupportTrauma).
             uint life = player.PlayerLife;
             await Swing(fixture, clock, heavy, 941);
@@ -123,6 +126,7 @@ public sealed class BoneshatterTests
             Assert.Equal(life - 39, player.PlayerLife);
             Assert.Equal((ushort)2, player.Area.Buffs.Get(player.Id, 1873, player.Id)?.Stacks);
             Assert.Equal(2, Game.CharacterPlayerStats(player).GetValueOrDefault(Stat.CurrentTrauma));
+            Assert.Equal(initialBuffs + 2, MantraBuffs());
             var twoStackHit = Game.SupportedHitFor(player, heavy, suppress: true);
             Assert.True(twoStackHit[GameServer.Core.World.DamageType.Physical].Min > oneStackHit[GameServer.Core.World.DamageType.Physical].Min);
             var twoStackStun = Game.OwnerStun(player, target, 100, GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, 100, 100),
@@ -134,6 +138,7 @@ public sealed class BoneshatterTests
             Advance(fixture, clock, 7.0);
             Assert.Equal((ushort)1, player.Area.Buffs.Get(player.Id, 1873, player.Id)?.Stacks);
             Assert.Equal(1, Game.CharacterPlayerStats(player).GetValueOrDefault(Stat.CurrentTrauma));
+            Assert.Equal(initialBuffs + 1, MantraBuffs());
             Advance(fixture, clock, 8.5);
             Assert.False(player.Area.Buffs.HasRow(player.Id, 1873));
             Assert.Equal(0, Game.CharacterPlayerStats(player).GetValueOrDefault(Stat.CurrentTrauma));

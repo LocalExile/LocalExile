@@ -144,7 +144,7 @@ public static class MapStatMonsters
         {
             var members = group.ToArray();
             // Bosses and encounters' own packs stay; only the area's ordinary packs change.
-            if (members.Any(s => s.Rarity == MonsterRarity.Unique || s.Pack.Contains('/'))) continue;
+            if (members.Any(s => s.Rarity == MonsterRarity.Unique || s.AdditionalSource is not null || s.Pack.Contains('/'))) continue;
             var at = members[0];
             var made = AreaPopulation.AtPacks([(pool[rng.Next(pool.Length)], at.X, at.Y, members.Max(s => s.Rarity))], floor,
                 Supported, rng.Next(), mods.PackSizeFactor);

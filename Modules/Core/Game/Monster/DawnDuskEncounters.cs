@@ -44,7 +44,6 @@ public static class DawnDuskEncounters
     static readonly RuleTable<InstanceState, DawnFight> DawnFights = new();
     static readonly RuleTable<InstanceState, DuskFight> DuskFights = new();
     static readonly RuleTable<Player, object> ColdGroundHolders = new();
-    const ushort ChilledGroundBuff = 168;
 
     public static async Task Tick(Player player)
     {

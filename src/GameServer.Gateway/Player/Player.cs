@@ -1695,6 +1695,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     /// <summary>The last qualified item percentage. The qualification stage supplies this neutral value.</summary>
     public int QualifiedItemLifeReservationPercent { get; set; }
     public int TemporarySkillLifeReserved { get; set; }
+    public int DissolutionLifeReserved { get; set; }
     public uint PlayerReservedLife
     {
         get
@@ -1716,7 +1717,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             int itemPercent = QualifiedItemLifeReservationPercent;
             int additionalSkillReserved = (int)Math.Clamp(
                 (long)global::PetrifiedBlood.RequiredLife(Pools, PetrifiedBlood)
-                + PlacedSkills.Reserved(Pools, Placed.All.Values, true) + TemporarySkillLifeReserved,
+                + PlacedSkills.Reserved(Pools, Placed.All.Values, true) + TemporarySkillLifeReserved + DissolutionLifeReserved,
                 0, int.MaxValue);
             return LifeReservation.Of(Pools, itemPercent, Auras.Values, additionalSkillReserved);
         }
@@ -1737,6 +1738,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             {
                 LastLifeEndedAt = Frames.Now(this);
                 TemporarySkillLifeReserved = 0;
+                DissolutionLifeReserved = 0;
                 // Vaal souls are kept on death (poewiki "Vaal skill"); only the use in flight and prevention end.
                 VaalPreventionUntil = 0; VaalUseState = null;
                 MoltenStrikeAttackCounts.Clear(); MoltenStrikeFifthBuffs.Clear();

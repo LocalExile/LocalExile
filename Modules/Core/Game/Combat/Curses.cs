@@ -191,7 +191,7 @@ public static partial class Game
             && Get(Stat.EatSoulAfterHex90PctCurseExpire) > 0 ? now + (until - now) * .9 : double.PositiveInfinity;
         int amplify = !unaffectedByOwnedHex && double.IsFinite(until) ? Get(Stat.WhileCurseIs50PctExpiredCurseEffectPlusPct) : 0;
         double amplifiesAt = amplify == 0 ? double.PositiveInfinity : now + (until - now) / 2;
-        double maledictionAt = !definition.Mark && double.IsFinite(until) && Get(Stat.WhileCurseIs33PctExpiredMalediction) != 0
+        double maledictionAt = !hexUnaffected && !definition.Mark && double.IsFinite(until) && Get(Stat.WhileCurseIs33PctExpiredMalediction) != 0
             ? now + (until - now) / 3 : double.PositiveInfinity;
         bool amplified = false;
         if (transferred is not null)
@@ -817,9 +817,9 @@ public static partial class Game
             }
         }
         const ushort maledictionRow = 1091;
-        if (m.HasCurses)
+        if (m.HasCurses || player.Area.Buffs.Has(id, maledictionRow, id) || m.Ignites.HasMalediction(now))
         {
-            if (!m.Dead && m.Life > 0 && m.Curses.Malediction(now))
+            if (!m.Dead && m.Life > 0 && ((m.HasCurses && m.Curses.Malediction(now)) || m.Ignites.HasMalediction(now)))
                 player.Area.Buffs.Keep(id, new(maledictionRow, id));
             else if (player.Area.Buffs.Has(id, maledictionRow, id))
                 player.Area.Buffs.Clear(id, maledictionRow, id);
