@@ -14,7 +14,6 @@ public sealed class AscendancyParityTests
     const ushort DeadeyeFarShotNode = 45313;
     const ushort DeadeyeEndlessMunitionsNode = 26067;
     const ushort DeadeyeOccupyingForceNode = 2872;
-    const ushort BerserkerDefyPainNode = 9271;
     const ushort ChieftainNgamahuNode = 50692;
     const ushort OccultistVileBastionNode = 37492;
     const ushort OccultistUnhallowedRiteNode = 5502;
@@ -181,33 +180,6 @@ public sealed class AscendancyParityTests
             player.Area.Grid.Remove(new(810));
             player.Area.Grid.Remove(new(811));
             player.Area.Grid.Remove(new(812));
-
-            // 4. Berserker: Defy Pain (gain Defiance on enemy hit life loss with cooldown, reset at 10 stacks, pre-hit heal).
-            clock.At = 70;
-            SetAscendancy(player, 0, "Berserker", BerserkerDefyPainNode);
-            player.Pools = Game.PoolsFor(player, 80);
-            player.PlayerLife = 200;
-            var berserkerStats = Game.CharacterStatSources(player).Stats;
-            Assert.True(berserkerStats[Stat.MissingUnreservedLifePctGainedAsLifeBeforeHitPerDefiance] > 0);
-            Game.RecordDefianceLifeLossLocked(player, clock.At, berserkerStats);
-            clock.At += 0.2;
-            Game.RecordDefianceLifeLossLocked(player, clock.At, berserkerStats);
-            Assert.Equal(1, Game.DefianceStacksLocked(player, clock.At));
-            for (int i = 2; i <= 9; i++)
-            {
-                clock.At += 0.6;
-                Game.RecordDefianceLifeLossLocked(player, clock.At, berserkerStats);
-            }
-            Assert.Equal(9, Game.DefianceStacksLocked(player, clock.At));
-            uint beforePreHit = player.PlayerLife;
-            Game.GainLifeBeforeEnemyHitLocked(player, Game.CharacterStatSources(player).Stats);
-            Assert.True(player.PlayerLife > beforePreHit);
-            clock.At += 0.6;
-            Game.RecordDefianceLifeLossLocked(player, clock.At, Game.CharacterStatSources(player).Stats);
-            Assert.Equal(0, Game.DefianceStacksLocked(player, clock.At));
-            player.Pools = new(100, 10000, 10000, 2, 0, Strength: 1000, Dexterity: 1000, Intelligence: 1000);
-            player.PlayerLife = 10000;
-            player.PlayerMana = 10000;
 
             // 5. Chieftain: Ngamahu, Flame's Advance converts non-unique Large-radius jewel damage stats to Fire + BaseStrength.
             clock.At = 90;

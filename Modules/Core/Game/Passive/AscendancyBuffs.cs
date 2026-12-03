@@ -31,14 +31,12 @@ public static partial class Game
     public const ushort ReplenishingPresenceBuffRow = 1565;
     public const ushort FanaticChargeBuffRow = 1700;
     public const ushort FanaticismBuffRow = 1719;
-    public const ushort DefianceBuffRow = 1859;
     public const ushort SpiritInfusionBuffRow = 2797;
     // The stat is named gain_fanaticism_for_4_seconds_..., but its 3.29 description (stat_descriptions 6877) says 5 seconds.
     public const double FanaticismDurationSeconds = 5.0;
     public const double FanaticChargeDurationSeconds = 4.0;
     public const double FanaticChargeIntervalSeconds = 1.0;
     public const int FanaticismBonusValue = 75;
-    public const double DefianceDurationSeconds = 10.0;
     public const int SpiritInfusionMaxStacks = 10;
     public const double SpiritInfusionDecayDelaySeconds = 4.0;
     public const double SpiritInfusionDecayIntervalSeconds = 0.5;
@@ -122,12 +120,6 @@ public static partial class Game
         public bool FanaticismShown;
         public double FanaticismShownUntil = double.NegativeInfinity;
         public bool LastFanaticismActive;
-        public int DefianceStacks;
-        public double DefianceUntil = double.NegativeInfinity;
-        public double DefianceNextGainAt = double.NegativeInfinity;
-        public int DefianceShownStacks;
-        public double DefianceShownUntil = double.NegativeInfinity;
-        public int LastDefianceStatStacks;
         public int SpiritInfusionStacks;
         public double SpiritInfusionNextGainAt = double.NegativeInfinity;
         public double SpiritInfusionLastGainAt = double.NegativeInfinity;
@@ -405,56 +397,6 @@ public static partial class Game
         }
     }
 
-    /// <summary>Current Berserker Defy Pain Defiance stacks at <paramref name="now"/>.</summary>
-    public static int DefianceStacksLocked(Player player, double now)
-    {
-        if (player.PlayerLife == 0 || !AscendancyBuffStates.TryGetValue(player, out var state)) return 0;
-        return now < state.DefianceUntil ? state.DefianceStacks : 0;
-    }
-
-    /// <summary>Records enemy hit life loss for Berserker Defy Pain (<c>gain_defiance_when_lose_life_to_hit_once_per_x_ms</c>,
-    /// resetting to 0 upon reaching <c>lose_all_defiance_on_reaching_x_defiance</c>).</summary>
-    public static void RecordDefianceLifeLossLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
-    {
-        if (player.PlayerLife == 0 || player.Closed || player.LeavingArea
-            || stats.GetValueOrDefault(Stat.CannotGainDefianceFromHitLifeLoss) != 0)
-            return;
-        int cdMs = stats.GetValueOrDefault(Stat.GainDefianceWhenLoseLifeToHitOncePerXMs);
-        if (cdMs <= 0) return;
-
-        var state = AscendancyBuffStates.GetOrCreateValue(player);
-        if (now < state.DefianceNextGainAt) return;
-        if (now >= state.DefianceUntil) state.DefianceStacks = 0;
-
-        state.DefianceNextGainAt = now + cdMs / 1000.0;
-        state.DefianceStacks++;
-        state.DefianceUntil = now + DefianceDurationSeconds;
-
-        int maxCap = stats.GetValueOrDefault(Stat.LoseAllDefianceOnReachingXDefiance);
-        if (maxCap > 0 && state.DefianceStacks >= maxCap)
-        {
-            state.DefianceStacks = 0;
-            state.DefianceUntil = double.NegativeInfinity;
-        }
-        state.LastDefianceStatStacks = state.DefianceStacks;
-        PresentDefianceLocked(player, state, now);
-        MarkPlayerStats(player, PlayerStatStep.Sources);
-    }
-
-    static void PresentDefianceLocked(Player player, AscendancyBuffState state, double now)
-    {
-        int stacks = player.PlayerLife > 0 && now < state.DefianceUntil ? state.DefianceStacks : 0;
-        double until = stacks > 0 ? state.DefianceUntil : double.NegativeInfinity;
-        if (stacks == state.DefianceShownStacks && until == state.DefianceShownUntil) return;
-        state.DefianceShownStacks = stacks;
-        state.DefianceShownUntil = until;
-        if (stacks > 0)
-            player.Area.Buffs.Set(player.Id, new(DefianceBuffRow, player.Id,
-                U68: Buff.Seconds(Math.Max(0.001, until - now)), Stacks: (ushort)stacks));
-        else
-            player.Area.Buffs.Clear(player.Id, DefianceBuffRow, player.Id);
-    }
-
     static void PresentSpiritInfusionLocked(Player player, AscendancyBuffState state)
     {
         int stacks = player.PlayerLife > 0 ? state.SpiritInfusionStacks : 0;
@@ -679,14 +621,13 @@ public static partial class Game
         var allyAuras = CollectAllyPassiveAuras(player, now, sources);
         int galeStacks = hasState ? state!.PruneGaleForce(now) : 0;
         bool fanaticismActive = hasState && now < state!.FanaticismUntil;
-        int defianceStacks = hasState && now < state!.DefianceUntil ? state.DefianceStacks : 0;
         int spiritStacks = hasState ? state!.SpiritInfusionStacks : 0;
         long hallowingConsumed = hallowingPerStack > 0 ? player.RecentEvents.Amount(HallowingFlameConsumedEvent, now) : 0;
 
         if (vaalTailwindUntil > 0) StatsChangeAt(vaalTailwindUntil, () => ResourceEffectsTime(player));
         bool needsTailwind = (allyAuras.HasTailwind || vaalTailwindUntil > 0) && sources.GetValueOrDefault(Stat.HasTailwind) == 0;
         bool needsChange = heartstopper.HasValue || needsTailwind || galeStacks > 0 || fanaticismActive
-            || defianceStacks > 0 || spiritStacks > 0 || hallowingConsumed > 0
+            || spiritStacks > 0 || hallowingConsumed > 0
             || allyAuras.ImpaleMaxPhys > 0 || allyAuras.ReplenishingLifeRegenPerMin > 0 || allyAuras.ImpaledArmour > 0;
         if (!needsChange) return sources;
 
@@ -699,14 +640,6 @@ public static partial class Game
                 (long)merged.GetValueOrDefault(Stat.FanaticismHandCastAreaOfEffectPlusPct) + FanaticismBonusValue);
             merged[Stat.FanaticismHandCastManaCostPlusPct] = ActorScale.Saturate(
                 (long)merged.GetValueOrDefault(Stat.FanaticismHandCastManaCostPlusPct) - FanaticismBonusValue);
-        }
-        if (defianceStacks > 0)
-        {
-            merged[Stat.Defiance] = defianceStacks;
-            int armourPerDefiance = merged.GetValueOrDefault(Stat.ArmourPlusPctPerDefiance);
-            if (armourPerDefiance != 0)
-                merged[Stat.PhysicalDamageReductionRatingPlusPct] = ActorScale.Saturate(
-                    (long)merged.GetValueOrDefault(Stat.PhysicalDamageReductionRatingPlusPct) + (long)defianceStacks * armourPerDefiance);
         }
         if (spiritStacks > 0)
         {
@@ -1013,20 +946,6 @@ public static partial class Game
             statsDirty = true;
         }
 
-        // 8. Berserker Defy Pain (Defiance 10s expiry & buff presentation).
-        if (player.PlayerLife == 0 || now >= state.DefianceUntil)
-        {
-            state.DefianceStacks = 0;
-            state.DefianceUntil = double.NegativeInfinity;
-        }
-        int defianceNow = player.PlayerLife > 0 && now < state.DefianceUntil ? state.DefianceStacks : 0;
-        PresentDefianceLocked(player, state, now);
-        if (defianceNow != state.LastDefianceStatStacks)
-        {
-            state.LastDefianceStatStacks = defianceNow;
-            statsDirty = true;
-        }
-
         // 9. Occultist Unhallowed Rite (Spirit Infusion gain while channelling a spell, 4s delay then 0.5s decay).
         if (player.PlayerLife == 0)
         {
@@ -1121,7 +1040,6 @@ public static partial class Game
         if (state.ShownReplenishingPresence) player.Area.Buffs.Clear(player.Id, ReplenishingPresenceBuffRow, player.Id);
         if (state.FanaticShownCharges > 0) player.Area.Buffs.Clear(player.Id, FanaticChargeBuffRow, player.Id);
         if (state.FanaticismShown) player.Area.Buffs.Clear(player.Id, FanaticismBuffRow, player.Id);
-        if (state.DefianceShownStacks > 0) player.Area.Buffs.Clear(player.Id, DefianceBuffRow, player.Id);
         if (state.SpiritInfusionShownStacks > 0) player.Area.Buffs.Clear(player.Id, SpiritInfusionBuffRow, player.Id);
         AscendancyBuffStates.Remove(player);
     }
