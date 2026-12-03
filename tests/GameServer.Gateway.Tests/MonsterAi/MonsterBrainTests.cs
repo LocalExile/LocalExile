@@ -91,6 +91,29 @@ public sealed class MonsterBrainTests
     }
 
     [Fact]
+    public void The_planner_mirrors_a_notice_into_the_brain_when_the_new_path_is_on()
+    {
+        try
+        {
+            Game.MonsterAiNextForced = true;
+            using var h = new MonsterAiHarness();
+            var monster = h.AddMonster(0x3000, new PlayerWalk(159, 100, 8), MonsterAiHarness.Melee(),
+                aggroRange: 60, aggroed: false);
+
+            h.Plan(0);
+
+            var brain = MonsterBrains.Of(monster);
+            Assert.Equal(MonsterState.Alert, brain.State);
+            Assert.Same(h.Player, brain.Target);
+            Assert.Equal((159, 100), brain.LastKnownTarget);
+        }
+        finally
+        {
+            Game.MonsterAiNextForced = false;
+        }
+    }
+
+    [Fact]
     public void MonsterBrains_returns_one_brain_per_monster()
     {
         var monster = new SpawnedMonster("brain", new PlayerWalk(100, 100, 8), 60, 2, 100);
