@@ -12,8 +12,9 @@ flee, and return. Target/aggro reads and action generation move to stages 2 and
 3 by the documented handoff. Stage 2 is done: perception, the legacy rule
 extracted, decoy/taunt/priority-aware-nearest selectors, the composite behind
 `Game_AI_NEXT`, and all boss `NearestLivingTarget` calls centralized. Stage 3
-(planner and intents) is in progress: the order intent model and presenter are
-landed; extracting the planner phases is next.
+(planner and intents) is done: `PlanMonsterAi` is a two-line facade, the pass is
+split into phases, and movement/action intents are wired. Stage 4 (ability
+selector) is next.
 
 ## Read in this order
 
@@ -32,7 +33,7 @@ landed; extracting the planner phases is next.
 | 0. Safety net | [`01-safety-net.md`](01-safety-net.md) | Done |
 | 1. Blackboard and state | [`02-blackboard-state.md`](02-blackboard-state.md) | Done (model + write mirror) |
 | 2. Perception and targeting | [`03-perception-targeting.md`](03-perception-targeting.md) | Done |
-| 3. Planner and intents | [`04-planner-intents.md`](04-planner-intents.md) | In progress |
+| 3. Planner and intents | [`04-planner-intents.md`](04-planner-intents.md) | Done |
 | 4. Ability selector | [`05-ability-selector.md`](05-ability-selector.md) | Planned |
 | 5. Controller registry | [`06-controller-registry.md`](06-controller-registry.md) | Planned |
 | 6. Phases and timeline | [`07-phases-timeline.md`](07-phases-timeline.md) | Planned |

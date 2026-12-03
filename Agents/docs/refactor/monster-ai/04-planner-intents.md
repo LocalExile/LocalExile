@@ -1,6 +1,6 @@
 # Stage 3 — Planner and intents
 
-Status: In progress
+Status: Done
 Depends on: Stages 1, 2
 Unblocks: Stages 4, 7
 Feature flag: `Game_AI_NEXT`
@@ -214,17 +214,19 @@ Landed:
 - `MonsterAiPass.Run` owns the pass setup and the ordered phase calls.
 - `PlanMonsterAi` is now a two-line facade over `MonsterAiPass.Run` (from 553
   lines).
+- `MonsterActionIntent` covers boss bars, swings, arrived swings, minion swings,
+  weapon swings, decoy swings, ailments, and ended actions.
+- `MonsterAiActions` and `SendMonsterAiPlan` consume action intents instead of
+  walking the plan lists directly.
 
-Verified in the fast loop:
+Stage gate:
 
-- AI-focused suite — 34/34 with the flag off and on, about 3 seconds.
-- Full Gateway suite, known Scarab flake excluded, flag off — 1 371 passed,
-  1 skipped before the target extraction. The target extraction is a verbatim
-  move; the next full-suite run is the stage boundary.
+- AI-focused suite — 36/36 with the flag off and on, about 3 seconds.
+- Full Gateway suite, known Scarab flake excluded — 1 373 passed, 1 skipped with
+  `Game_AI_NEXT=0` and again with `Game_AI_NEXT=1`.
 
-This slice deliberately does not change the planner's decisions. The next slices
-extract perception/ability/movement phases and move swings/boss bars/minion
-actions into intents.
+The planner's decisions and packets are unchanged; the full suite is the packet
+and integration gate.
 
 ### Test cadence
 
@@ -279,6 +281,8 @@ cb6440601 refactor(monster-ai): extract ranged and swing plan phase (stage 3)
 70e1a1a9a refactor(monster-ai): extract special action plan phase (stage 3)
 5965f3df1 refactor(monster-ai): extract eligibility plan phase (stage 3)
 9682c0aa4 refactor(monster-ai): move planner pass into MonsterAiPass (stage 3)
+20001af2e refactor(monster-ai): add action intents and presenter (stage 3)
+963068940 refactor(monster-ai): add prelude action intents (stage 3)
 ```
 
 Planned for the rest of the stage:
@@ -292,9 +296,13 @@ test(monster-ai): add planner and packet parity tests (stage 3)
 
 ## Result
 
-In progress. The order seam is in place, the planner is split into the state,
-target, kit, leash, melee, minion, ranged/swing, special-action, surround, and
-eligibility phases, and `PlanMonsterAi` is a two-line facade over
-`MonsterAiPass.Run`. Action intents (swings, boss bars, minion swings, ailments)
-are the remaining Stage 3 work. The fast test loop is documented above; the full
-suite runs at the stage boundary.
+Done on 2026-12-03.
+
+- `PlanMonsterAi` is a two-line facade over `MonsterAiPass.Run`; the pass is
+  split into the state/target/kit/leash/melee/minion/ranged/special/surround/
+  eligibility phases.
+- Movement orders and all non-movement actions are intents; the presenters own
+  lockstep placement, packets, and dispatch order.
+- Full suite green in both flag modes, with only the known Scarab flake excluded.
+
+Stage 4 (ability selector) can start.
