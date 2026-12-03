@@ -407,7 +407,7 @@ public sealed class BlightEncounter
 
     static bool Framed(Player player) => player.Area.Owned && player.Connection.WorldOutput.Started;
 
-    static async Task Shared(Player player, Func<Player, Task> send)
+    internal static async Task Shared(Player player, Func<Player, Task> send)
     {
         if (Framed(player)) { await send(player); return; }
         foreach (var member in Members(player)) await send(member);
