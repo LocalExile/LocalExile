@@ -150,22 +150,40 @@ public static partial class Game
     // What the pass starts besides its orders: boss bars, swings (each waits for its contact on the player's frames).
     static async Task<bool> MonsterAiActions(Player player, MonsterAiCadence cadence, MonsterAiPlan plan)
     {
-        foreach (var (id, m) in plan.BossBars)
+        bool checkedAfterBossBars = false;
+        foreach (var intent in MonsterIntents.ActionsFromPlan(plan))
         {
-            if (!MonsterPresent(player, id, m)) continue; BossBars(player).Add(id);
-            await ShowBossLifeBar(id, m, player);
+            if (intent.Kind != MonsterActionIntentKind.BossBar && !checkedAfterBossBars)
+            {
+                if (!CurrentGameWork) return false;
+                checkedAfterBossBars = true;
+            }
+            switch (intent.Kind)
+            {
+                case MonsterActionIntentKind.BossBar:
+                    var (bossId, boss) = (intent.Id, intent.Monster!);
+                    if (!MonsterPresent(player, bossId, boss)) continue;
+                    BossBars(player).Add(bossId);
+                    await ShowBossLifeBar(bossId, boss, player);
+                    break;
+                case MonsterActionIntentKind.Swing:
+                    _ = RunPlannedMonsterSwing(player, cadence, intent.Id, intent.Monster!, intent.Action);
+                    break;
+                case MonsterActionIntentKind.ArrivedSwing:
+                    _ = RunPlannedMonsterSwing(player, cadence, intent.Id, intent.Monster!, intent.Action, intent.BegunAt);
+                    break;
+                case MonsterActionIntentKind.MinionSwing:
+                    StartMinionSwing(player, intent.Minion!);
+                    break;
+                case MonsterActionIntentKind.WeaponSwing:
+                    _ = RunPlannedRampageWeaponSwing(player, cadence, intent.Id, intent.Monster!, intent.Action,
+                        intent.Target, intent.Weapon!);
+                    break;
+                case MonsterActionIntentKind.DecoySwing:
+                    _ = RunDecoySwing(player, cadence, intent.Id, intent.Monster!, intent.Action, intent.Totem!);
+                    break;
+            }
         }
-        if (!CurrentGameWork) return false;
-        foreach (var (id, m, action) in plan.Swings)
-            _ = RunPlannedMonsterSwing(player, cadence, id, m, action);
-        foreach (var (id, m, action, begun) in plan.ArrivedSwings)
-            _ = RunPlannedMonsterSwing(player, cadence, id, m, action, begun);
-        foreach (var attack in plan.MinionSwings)
-            StartMinionSwing(player, attack);
-        foreach (var (id, m, action, target, weapon) in plan.WeaponSwings)
-            _ = RunPlannedRampageWeaponSwing(player, cadence, id, m, action, target, weapon);
-        foreach (var (id, m, action, totem) in plan.DecoySwings)
-            _ = RunDecoySwing(player, cadence, id, m, action, totem);
         return true;
     }
 

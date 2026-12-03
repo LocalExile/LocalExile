@@ -24,4 +24,32 @@ public sealed class MonsterIntentsTests
         Assert.Equal((6, 6), intents[3].From);
         Assert.Equal((7, 7), intents[3].To);
     }
+
+    [Fact]
+    public void Plan_actions_map_to_action_intents_in_execution_order()
+    {
+        var monster = new SpawnedMonster("action", new PlayerWalk(100, 100, 8), 60, 2, 100);
+        var minion = new PlayerMinions.Attack(1, monster, (0, 0), 2, monster, (1, 1), 0.5);
+        var plan = new Game.MonsterAiPlan();
+        plan.BossBars.Add((1, monster));
+        plan.Swings.Add((2, monster, 3));
+        plan.ArrivedSwings.Add((4, monster, 5, 1.5));
+        plan.MinionSwings.Add(minion);
+        plan.WeaponSwings.Add((6, monster, 7, 8, monster));
+        plan.DecoySwings.Add((9, monster, 10, null!));
+
+        var intents = MonsterIntents.ActionsFromPlan(plan);
+
+        Assert.Equal(
+            [
+                MonsterActionIntentKind.BossBar, MonsterActionIntentKind.Swing, MonsterActionIntentKind.ArrivedSwing,
+                MonsterActionIntentKind.MinionSwing, MonsterActionIntentKind.WeaponSwing, MonsterActionIntentKind.DecoySwing,
+            ],
+            intents.Select(i => i.Kind));
+        Assert.Equal([1u, 2u, 4u, 0u, 6u, 9u], intents.Select(i => i.Id));
+        Assert.Equal(1.5, intents[2].BegunAt);
+        Assert.Same(minion, intents[3].Minion);
+        Assert.Equal(8u, intents[4].Target);
+        Assert.Same(monster, intents[4].Weapon);
+    }
 }
