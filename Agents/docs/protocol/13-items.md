@@ -668,6 +668,7 @@ without an Eldritch implicit and with a free affix slot.
 The added mod is drawn by weight from the base's mods whose spawn weights name the influence's `InfluenceTags` tag,
 at the item's level and within its metamods, so an item below the pool's lowest level is refused (the client's
 "high-level"; Craft of Exile's `conqueror` handler adds the influence and then exalts the same way).
+Eldritch Ichors and Embers refuse influenced items.
 Awakener's Orb, Beastcrafting and synthesis are follow-ups, and so are the mechanics that read influence (Spirit
 Charges, Elder/Shaper conditions, `PanelStats`), influenced vendor sets, foil, Foulborn and vestigial items.
 
@@ -1231,7 +1232,8 @@ See [the admission check and CoE notes](../re/vaal-coe.md).
 gloves or helmet gains one Eater of Worlds implicit of the ichor's tier (1-4), replacing every other implicit modifier
 except Searing Exarch ones; explicit affixes, quality, sockets, links, rarity and name stay.
 The tier selects the `...EldritchImplicitN` row, including the Unique/Pinnacle Presence variants where the base allows.
-Uniques, corrupted/mirrored items, non-armour classes and unsupported/unmodifiable bases are refused before spending.
+Uniques, corrupted/mirrored items, influenced items, non-armour classes and unsupported/unmodifiable bases are refused
+before spending.
 The item stores the implicit in its normal implicit list; a separate Eldritch dominance/influence state and the
 Orb of Conflict are not modelled.
 The four `CurrencyEldritchEmber1..4` are the Searing Exarch mirror: `CurrencyEffects.EldritchEmber` adds the tier's

@@ -404,5 +404,9 @@ public sealed class GlobalCombatFocusAndCraftingTests
             plainRare with { Synthesised = true }, plainRare with { Corrupted = true }, plainRare with { ItemLevel = 1 },
         })
             Assert.Null(InfluencedItems.Exalt(items, rolls, refused, ItemInfluence.Hunter, new Random(4)));
+        // Eldritch Ichors and Embers refuse influenced armour.
+        Assert.NotNull(rolls.EldritchIchor(plainRare, armourBase, 1, new Random(5)));
+        Assert.Null(rolls.EldritchIchor(exalted, armourBase, 1, new Random(5)));
+        Assert.Null(rolls.EldritchEmber(exalted, armourBase, 1, new Random(5)));
     }
 }

@@ -475,7 +475,9 @@ public sealed class ItemRolls
 
     Item? EldritchImplicit(Item item, ItemCatalog.BaseType type, int tier, int influence, int keptInfluence, Random random)
     {
+        // An item cannot carry both Eldritch implicits and an influence: influenced items are refused.
         if (tier is < 1 or > 4 || item.Rarity is not (ItemRarity.Normal or ItemRarity.Magic or ItemRarity.Rare) ||
+            item.Influences != ItemInfluence.None ||
             type.Class is not ("Helmet" or "Body Armour" or "Gloves" or "Boots") ||
             !TryModifiable(item, out _)) return null;
         var pool = EldritchPool(type, influence, tier);
