@@ -194,9 +194,9 @@ public static partial class Game
                 case MonsterActionIntentKind.Swing:
                     if (executor is not null)
                     {
-                        if (!executor.TryBeginGeneration(intent.Monster!, intent.Action, out _)) break;
-                        _ = RunOwnedPlannedMonsterSwing(executor, player, cadence, intent.Id, intent.Monster!,
-                            intent.Action);
+                        var (swingId, swingMonster, swingAction) = (intent.Id, intent.Monster!, intent.Action);
+                        executor.Start(swingMonster, swingAction,
+                            () => RunPlannedMonsterSwing(player, cadence, swingId, swingMonster, swingAction));
                     }
                     else
                     {
@@ -206,9 +206,10 @@ public static partial class Game
                 case MonsterActionIntentKind.ArrivedSwing:
                     if (executor is not null)
                     {
-                        if (!executor.TryBeginGeneration(intent.Monster!, intent.Action, out _)) break;
-                        _ = RunOwnedPlannedMonsterSwing(executor, player, cadence, intent.Id, intent.Monster!,
-                            intent.Action, intent.BegunAt);
+                        var (arrivedId, arrivedMonster, arrivedAction, begunAt) =
+                            (intent.Id, intent.Monster!, intent.Action, intent.BegunAt);
+                        executor.Start(arrivedMonster, arrivedAction,
+                            () => RunPlannedMonsterSwing(player, cadence, arrivedId, arrivedMonster, arrivedAction, begunAt));
                     }
                     else
                     {
@@ -228,15 +229,6 @@ public static partial class Game
             }
         }
         return true;
-    }
-
-    /// <summary>The executor-owned swing: the existing packet path underneath, with the generation slot released only
-    /// by the task that owns it. Fire-and-forget remains for this first wiring; the scheduler-owned task is next.</summary>
-    static async Task RunOwnedPlannedMonsterSwing(IntentExecutor executor, Player player, MonsterAiCadence cadence,
-        uint id, SpawnedMonster monster, int action, double? begunAt = null)
-    {
-        try { await RunPlannedMonsterSwing(player, cadence, id, monster, action, begunAt); }
-        finally { executor.TryCompleteGeneration(monster, action); }
     }
 
     // Work of the area's pass that sends, run as the player's: on their frame waits (AreaUpdateContext) and output guard.

@@ -5,12 +5,53 @@
 sealed class IntentExecutor
 {
     readonly Dictionary<SpawnedMonster, Owned> active = [];
+    readonly Dictionary<SpawnedMonster, Pending> pending = [];
 
     readonly record struct Owned(MonsterAction? BrainAction, int? Generation);
+    sealed class Pending(SpawnedMonster monster, int generation)
+    {
+        public SpawnedMonster Monster { get; } = monster;
+        public int Generation { get; } = generation;
+        public Task Task { get; set; } = Task.CompletedTask;
+    }
 
     public int ActiveCount => active.Count;
+    public int PendingCount => pending.Count;
 
     public bool IsActive(SpawnedMonster monster) => active.ContainsKey(monster);
+
+    /// <summary>Starts an executor-owned task. The AI code never fire-and-forgets it: the executor keeps the task and
+    /// releases the generation only when it ends. A task that completes synchronously is handled by the entry identity,
+    /// not by a stale dictionary write.</summary>
+    public bool Start(SpawnedMonster monster, int generation, Func<Task> work)
+    {
+        if (!TryBeginGeneration(monster, generation, out _)) return false;
+        var entry = new Pending(monster, generation);
+        pending[monster] = entry;
+        entry.Task = Run(entry, work);
+        return true;
+    }
+
+    /// <summary>Waits for the currently tracked tasks; used by tests and a future scheduler-owned drain.</summary>
+    public Task PendingTasks()
+    {
+        if (pending.Count == 0) return Task.CompletedTask;
+        Task[] tasks = new Task[pending.Count];
+        int i = 0;
+        foreach (var entry in pending.Values) tasks[i++] = entry.Task;
+        return Task.WhenAll(tasks);
+    }
+
+    async Task Run(Pending entry, Func<Task> work)
+    {
+        try { await work(); }
+        finally
+        {
+            if (pending.TryGetValue(entry.Monster, out var current) && ReferenceEquals(current, entry))
+                pending.Remove(entry.Monster);
+            TryCompleteGeneration(entry.Monster, entry.Generation);
+        }
+    }
 
     public bool TryBegin(SpawnedMonster monster, MonsterBrain brain, int effect, ushort sequence, double now,
         double seconds, double contactFraction, out MonsterAction? action, out string? reason)
@@ -84,5 +125,9 @@ sealed class IntentExecutor
     }
 
     /// <summary>Drops a body that left the area without another action lifecycle step.</summary>
-    public void Forget(SpawnedMonster monster) => active.Remove(monster);
+    public void Forget(SpawnedMonster monster)
+    {
+        active.Remove(monster);
+        pending.Remove(monster);
+    }
 }
