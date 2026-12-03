@@ -341,7 +341,9 @@ sealed partial class VendorRecipes
         RareSets(pool, Money, Use);
 
         // Reroll three identical unique variants; explicit identities, not just the shared base type, must match.
-        foreach (var group in pool.Where(i => i.Left > 0 && i.Item.Rarity == ItemRarity.Unique && !i.Item.Corrupted && !i.Item.Mirrored && Empty(i.Item))
+        // Foulborn uniques are not rerolled (3.27.0c disabled the 3-to-1 recipe for them).
+        foreach (var group in pool.Where(i => i.Left > 0 && i.Item.Rarity == ItemRarity.Unique && !i.Item.Corrupted && !i.Item.Mirrored
+                     && !i.Item.Foulborn && Empty(i.Item))
                      .GroupBy(i => (i.Item.TypeHash, Mods: string.Join(',', i.Item.Mods.Where(m => m.Section == ModSection.Explicit).Select(m => m.Hash).Order()),
                          Name: string.Join(',', i.Item.NameWords))))
         {
@@ -617,7 +619,8 @@ sealed partial class VendorRecipes
             if (uniques.Find(name) is not { } definition || definition.Name != name
                 || uniques.NameWord(definition) is not uint word || Exact(definition.BaseTypeId) is not { } type)
                 return null;
-            return offered.FirstOrDefault(i => i.Left > 0 && i.Type.Hash == type.Hash && i.Item.NameWords.Contains(word));
+            // A Foulborn unique never stands in for its regular version in a recipe (poewiki "Foulborn unique item").
+            return offered.FirstOrDefault(i => i.Left > 0 && !i.Item.Foulborn && i.Type.Hash == type.Hash && i.Item.NameWords.Contains(word));
         }
 
         bool Award(string name, Ingredient[] materials)
