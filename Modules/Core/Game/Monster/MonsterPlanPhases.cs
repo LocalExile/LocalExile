@@ -249,6 +249,35 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
         return new(false, inReach, blockedShot);
     }
 
+    /// <summary>Whether this monster takes part in the pass at all: bandit entrance, dead/owned/staged/hidden/scripted,
+    /// asleep for this client, a boss controller, or entry protection. Returns false when the caller must skip it.</summary>
+    static bool MonsterPlanEligible(in MonsterPlanStep step, BanditChoices.Bandit? bandit, bool banditHeld,
+        bool protectedEntry)
+    {
+        var (player, id, m, plan, _, now, _) = step;
+        if (bandit is not null && m.Variety?.Id == bandit.Variety && m.Hostile)
+        {
+            m.EntranceGrace = banditHeld && !m.Aggro
+                && player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin) && origin.Object.HasDialogue;
+            if (m.EntranceGrace) return false;
+        }
+        // Out of the wake zone the client's copy stands frozen (07 §3); the server's stands too (KeepWakeZone ended its
+        // walk) and gets no order until it is back. A lockstep client's monster takes no order before the frame after the
+        // one its hit recovery ends in (TakeHitPacket).
+        if (m.Dead || m.Life == 0 || (m.OwnerId is uint ownerId && (ownerId != player.Id || !player.Minions.Owns(id, m)))
+            || m.StageRunning || m.LifePhases?.Active == true || m.WorldHidden || SolarisLunaris.Held(player, m) || m.Scripted || m.Asleep || OwnedFighter(player, id) is not null
+            || !MonsterAiCadence.Due(double.IsNaN(plan.FrameStart) ? now : plan.FrameStart, m.FlinchUntil)) return false;
+        // Asleep for this client (its own wake zone, KeepWakeZone): no order and no boss bar about an object the client
+        // has put to sleep; the boss life bar for one crashed the client (live 2026-11-05).
+        if (MonsterAsleep(player, id)) return false;
+        // The King in the Mists has its own phase controller (KingInMists.cs): one action at a time, all its damage
+        // through MonsterSwing/MonsterAreaContact. Its Mystic Fetishes are stationary shrines the controller activates;
+        // the ordinary chase would slowly drag them toward the player.
+        if (IsBossControllerVariety(m.Variety)) return false;
+        if (m.Hostile && protectedEntry) return false;
+        return true;
+    }
+
     /// <summary>Special targets and the lockstep walk-up swing. Returns true when it handled the monster's pass.</summary>
     static bool PlanMonsterSpecialActions(in MonsterPlanStep step, double distance, double action,
         (Player Owner, TotemState.Totem Source, double Until)? decoy, bool hasRampageWeapons,

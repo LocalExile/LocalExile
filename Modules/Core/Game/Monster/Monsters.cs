@@ -1295,29 +1295,7 @@ public static partial class Game
             // Euclid radius, so it must reach the square's corner (WakeZoneCorner), not just its half-side.
             foreach (var (id, m) in player.Area.MonstersNear((px, py), WakeZoneCorner + 16))
             {
-                if (bandit is not null && m.Variety?.Id == bandit.Variety && m.Hostile)
-                {
-                    m.EntranceGrace = banditHeld && !m.Aggro
-                        && player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin) && origin.Object.HasDialogue;
-                    if (m.EntranceGrace) continue;
-                }
-                // Out of the wake zone the client's copy stands frozen (07 §3); the server's stands too (KeepWakeZone
-                // ended its walk) and gets no order until it is back, or the return's 0x128 would put the copy wherever
-                // the estimate walked meanwhile (live 2026-11-03: 162 cells, in one jump).
-                // A lockstep client's monster takes no order before the frame after the one its hit recovery ends in
-                // (TakeHitPacket): one sent earlier waits and starts after the player's steps of that frame, or a frame
-                // or more after the estimate's walk.
-                if (m.Dead || m.Life == 0 || (m.OwnerId is uint ownerId && (ownerId != player.Id || !player.Minions.Owns(id, m)))
-                    || m.StageRunning || m.LifePhases?.Active == true || m.WorldHidden || SolarisLunaris.Held(player, m) || m.Scripted || m.Asleep || OwnedFighter(player, id) is not null
-                    || !MonsterAiCadence.Due(double.IsNaN(plan.FrameStart) ? now : plan.FrameStart, m.FlinchUntil)) continue;
-                // Asleep for this client (its own wake zone, KeepWakeZone): no order and no boss bar about an object the
-                // client has put to sleep; the boss life bar for one crashed the client (live 2026-11-05).
-                if (MonsterAsleep(player, id)) continue;
-                // The King in the Mists has its own phase controller (KingInMists.cs): one action at a time, all its
-                // damage through MonsterSwing/MonsterAreaContact. Its Mystic Fetishes are stationary shrines the
-                // controller activates; the ordinary chase would slowly drag them toward the player.
-                if (IsBossControllerVariety(m.Variety)) continue;
-                if (m.Hostile && protectedEntry) continue;
+                if (!MonsterPlanEligible(new(player, id, m, plan, cadence, now, (0, 0)), bandit, banditHeld, protectedEntry)) continue;
                 var (mx, my) = m.Walk.Position(now);
                 double d = Math.Sqrt((double)(mx - px) * (mx - px) + (double)(my - py) * (my - py));
                 // Leash, target ownership, aggro, and the brain mirror: their own phase.
