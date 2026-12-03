@@ -527,7 +527,8 @@ public static partial class Game
                     attackGains: AttackAilmentGains.Capture(playerStats, attack: true),
                     projectileDamage: false, projectileFreezeChance: 0, meleeStrike: true,
                     weaponWitherChance: local?.GetValueOrDefault(global::Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
-                    maceOrSceptreContact: MaceOrSceptreContact(swingWeapon.ItemClass, local), weaponAllDamageChills: allDamageChills);
+                    maceOrSceptreContact: MaceOrSceptreContact(attackSource.ItemClass, local),
+                    weaponAllDamageChills: allDamageChills);
                 MasteryMechanics.OnHitChargeBuffsLocked(player, playerStats, skillStats, m, spell: false, attack: true, now, AreaRng(player));
                 if (critical) TryDeathmarkedLocked(player, m, now, playerStats);
                 List<byte[]>? ignited = null, bled = null;
