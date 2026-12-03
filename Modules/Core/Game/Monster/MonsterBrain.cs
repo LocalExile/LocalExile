@@ -226,6 +226,15 @@ static class MonsterBrains
         var brain = Of(monster);
         brain.ForceState(returning ? MonsterState.Return : MonsterState.Idle, now);
     }
+
+    /// <summary>An event (damage, entering a player's wake zone) makes an idle brain think now instead of at its LOD
+    /// deadline. A brain that the scheduler owns is pulled forward; no new brain is created for anyone else.</summary>
+    public static void Wake(SpawnedMonster monster, double now)
+    {
+        if (!Game.MonsterAiLodEnabled) return;
+        if (Find(monster) is not { } brain) return;
+        if (brain.NextThinkAt > now) brain.NextThinkAt = now;
+    }
 }
 
 /// <summary>Read-only bridge from the current fields to <see cref="MonsterBrain"/> while stage 1 migrates them. It

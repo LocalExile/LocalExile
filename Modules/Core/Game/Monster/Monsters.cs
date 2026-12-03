@@ -1198,6 +1198,7 @@ public static partial class Game
             if (dx * dx + dy * dy > r2) continue;
             MonsterBrains.SetAggro(mate, true);
             MonsterBrains.SetReturningHome(mate, false, now);
+            MonsterBrains.Wake(mate, now);
             mate.LastTarget = null;
             if (mate.Target is null && player.PlayerLife > 0 && !InGracePeriod(player))
                 MonsterBrains.SetTarget(mate, player);

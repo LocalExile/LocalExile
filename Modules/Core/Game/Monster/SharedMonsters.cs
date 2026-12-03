@@ -182,6 +182,7 @@ public static partial class Game
         else if (m.Asleep && nearest <= WakeZoneHalfSide)
         {
             m.Asleep = false;
+            MonsterBrains.Wake(m, now);
             area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 monster 0x{id:x} enters the area's wake zone");
             if (!corpse)
             {

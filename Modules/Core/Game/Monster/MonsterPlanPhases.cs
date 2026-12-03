@@ -51,6 +51,7 @@ public static partial class Game
                 if (!ReferenceEquals(reaggroTarget, player))
                 {
                     MonsterBrains.SetAggro(m, true);
+                    MonsterBrains.Wake(m, now);
                     m.LastTarget = null;
                     AlertPackLocked(reaggroTarget, m, (mx, my), now);
                     return new(true, null);

@@ -104,6 +104,8 @@ public static partial class Game
                 // Leash, target ownership, aggro, and the brain mirror.
                 var targetPhase = PlanMonsterTarget(new(player, id, m, plan, cadence, now, (mx, my)), runner, d);
                 if (targetPhase.Skip) return;
+                // Engaged: a slow idle LOD deadline must not delay the next decision. The scheduler reschedules it.
+                if (m.Aggro) MonsterBrains.Wake(m, now);
                 var decoy = targetPhase.Decoy;
                 PlanMonsterKitChoice(new(player, id, m, plan, cadence, now, (mx, my)), d);
                 if (PlanMonsterBossBarAndLeash(new(player, id, m, plan, cadence, now, (mx, my)), d, decoy)) return;

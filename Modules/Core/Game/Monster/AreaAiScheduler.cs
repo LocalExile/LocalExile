@@ -13,6 +13,21 @@ sealed class AreaAiScheduler(GameArea? area = null)
 
     public int Count => versions.Count;
 
+    /// <summary>How many brains the scheduler has planned since it was created (the live LOD count).</summary>
+    public long Planned { get; private set; }
+
+    /// <summary>The body a registered brain plans for, for the interval policy's distance. False for a synthetic brain.</summary>
+    public bool TryBody(MonsterBrain brain, out SpawnedMonster body)
+    {
+        if (bodies.TryGetValue(brain, out var entry))
+        {
+            body = entry.Body;
+            return true;
+        }
+        body = null!;
+        return false;
+    }
+
     /// <summary>Whether this brain thinks in the frame the last <see cref="Tick"/> opened. A brain registered after the
     /// tick (a spawn this frame) is still due at its own deadline, so it does not wait a whole step.</summary>
     public bool IsDue(MonsterBrain brain, double now) => dueNow.Contains(brain) || brain.NextThinkAt <= now;
@@ -55,6 +70,7 @@ sealed class AreaAiScheduler(GameArea? area = null)
             }
 
             dueNow.Add(entry.Brain);
+            Planned++;
             plan(entry.Brain, now);
 
             if (Gone(entry.Brain))

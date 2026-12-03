@@ -51,6 +51,7 @@ public static partial class Game
         long expected = executor.Completed + executor.Cancelled + executor.ActiveCount;
         string invariant = executor.Started == expected ? "ok" : $"BROKEN expected={expected}";
         Console.WriteLine($"[gateway] ai ownership area {area.Frame}: scheduler={scheduler.Count} "
+            + $"planned={scheduler.Planned} lod={(MonsterAiLodEnabled ? 1 : 0)} "
             + $"started={executor.Started} completed={executor.Completed} rejected={executor.Rejected} "
             + $"cancelled={executor.Cancelled} active={executor.ActiveCount} pending={executor.PendingCount} "
             + $"invariant={invariant}");
@@ -74,8 +75,10 @@ public static partial class Game
         area.Systems.Add("monster scheduler", AreaPhase.Ai, a =>
         {
             if (!MonsterAiNextEnabled) return;
-            SchedulerFor(a).Tick(a.Time, static (brain, now) =>
-                brain.NextThinkAt = now + MonsterAiCadence.StepSeconds);
+            var scheduler = SchedulerFor(a);
+            var players = frames.Players();
+            scheduler.Tick(a.Time, (brain, now) =>
+                brain.NextThinkAt = now + MonsterAiThink.Interval(brain, NearestPlayerCells(scheduler, brain, players, now)));
             if (a.Frame % 600 == 0) TraceOwnership(a);
         }, order: -1, source: source);
         area.Systems.Add("monster ai", AreaPhase.Ai, a =>
@@ -136,6 +139,27 @@ public static partial class Game
 
     internal static bool ThinkNow(GameArea area, SpawnedMonster monster, double now) =>
         ThinkNow(SchedulerFor(area), monster, now);
+
+    /// <summary>The Chebyshev distance from a brain's body to the nearest player, or infinity when the body is gone.
+    /// Chebyshev matches the wake zone's square.</summary>
+    static double NearestPlayerCells(AreaAiScheduler scheduler, MonsterBrain brain, Player[] players, double now)
+    {
+        if (!scheduler.TryBody(brain, out var body)) return double.PositiveInfinity;
+        var at = body.Walk.Position(now);
+        double best = double.PositiveInfinity;
+        for (int i = 0; i < players.Length; i++)
+        {
+            if (players[i].PlayerLife == 0) continue;
+            var pos = players[i].Walk.Position(now);
+            double d = Math.Max(Math.Abs((long)at.X - pos.X), Math.Abs((long)at.Y - pos.Y));
+            if (d < best) best = d;
+        }
+        return best;
+    }
+
+    /// <summary>A player hit lands on a monster: an idle LOD brain thinks now, as a damage event wakes a sleeping body.</summary>
+    internal static void MonsterHitWakes(Player player, uint id, SpawnedMonster monster, double now) =>
+        MonsterBrains.Wake(monster, now);
 
     static async Task SendMonsterAiArea(AreaAiRuntime runtime,
         List<(Player Player, PlayerUpdatesState Updates, MonsterAiPlan Plan)> plans)
