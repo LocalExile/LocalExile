@@ -340,6 +340,37 @@ public sealed class AscendancyParityTests
                 }
             }
 
+            // 7b. The owner's own detonation (Death Wish) is not a kill for Liege, yet a raised Dark Marionette still
+            // reforms after its native delay.
+            {
+                var marionetteClock = new TestClock { At = 140 };
+                using var marionetteFixture = new TriggeredSummonTests.Fixture(marionetteClock);
+                var owner = marionetteFixture.Player;
+                var outerAreaContext = Game.AreaUpdateContext.Value;
+                Game.AreaUpdateContext.Value = new(marionetteFixture.Lifetime, marionetteClock);
+                try
+                {
+                    ushort spectreSource = Assert.Single(marionetteFixture.Equip(("Raise Spectre", 20)));
+                    var marionette = Game.Monsters.Find("Metadata/Monsters/LeagueAzmeri/SpecialCorpses/Mannequin/MannequinMid")!;
+                    owner.Area.Monsters[960] = new("corpse", new(100, 100, 0), 100, 3, 1000)
+                        { Hostile = true, Dead = true, Life = 0, Variety = marionette };
+                    uint spectreId = await Game.SummonFighter(owner, spectreSource, Game.SummonData.Find("RaiseSpectre")!, (100, 100), 960);
+                    Assert.NotEqual(0u, spectreId);
+                    var spectre = owner.Summons.Fighters[spectreId];
+                    int reformMs = spectre.Monster.Mods.Effects[Stat.ReviveSpectreIfKilledByEnemiesMs];
+                    Assert.True(reformMs > 0);
+                    Game.GolemDieLocked(owner, spectre, marionetteClock.At, ownerConsumed: true);   // Death Wish's detonation
+                    Assert.Equal(marionetteClock.At + reformMs / 1000d, spectre.ReviveAt, 6);
+                    marionetteClock.At += reformMs / 1000d + 0.1;
+                    await Game.SummonsTick(owner, marionetteClock.At);
+                    Assert.Contains(owner.Summons.Fighters.Values, f => !f.Monster.Dead && f.Monster.Life > 0);
+                }
+                finally
+                {
+                    Game.AreaUpdateContext.Value = outerAreaContext;
+                }
+            }
+
             // 8. Gladiator: More Than Skill (lucky block after recent block).
             clock.At = 150;
             SetAscendancy(player, 4, "Gladiator", GladiatorMoreThanSkillNode);
