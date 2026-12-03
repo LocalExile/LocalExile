@@ -72,6 +72,38 @@ public sealed class MonsterTargetingTests
     }
 
     [Fact]
+    public void Taunt_selector_takes_the_taunter_even_out_of_reach()
+    {
+        var layout = Layout();
+        var player = PlayerAt(layout, 100, 100, "player");
+        var monster = new SpawnedMonster("taunted", new PlayerWalk(100, 100, 8), 60, 2, 100)
+        {
+            Aggro = true,
+            TauntedUntil = 10,
+            TauntingPlayerId = player.Id,
+        };
+
+        var taken = Game.TauntTargetSelector.Instance.ShouldActFor(
+            new MonsterTargetContext(player, 1, monster, (100, 100), 100, 0));
+
+        Assert.True(taken);
+        Assert.Same(player, monster.Target);
+    }
+
+    [Fact]
+    public void Decoy_selector_rejects_a_monster_without_a_decoy()
+    {
+        var layout = Layout();
+        var player = PlayerAt(layout, 100, 100, "player");
+        var monster = new SpawnedMonster("plain", new PlayerWalk(100, 100, 8), 60, 2, 100) { Aggro = true };
+
+        var taken = Game.DecoyTargetSelector.Instance.ShouldActFor(
+            new MonsterTargetContext(player, 1, monster, (100, 100), 10, 0));
+
+        Assert.False(taken);
+    }
+
+    [Fact]
     public void Nearest_selector_does_not_flip_within_the_target_margin()
     {
         var layout = Layout();
