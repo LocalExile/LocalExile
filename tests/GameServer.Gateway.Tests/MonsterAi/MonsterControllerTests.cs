@@ -70,6 +70,20 @@ public sealed class MonsterControllerTests
     }
 
     [Fact]
+    public void King_in_the_mists_and_fetishes_resolve_to_their_controller()
+    {
+        InGame(_ =>
+        {
+            var boss = Game.Monsters.Find(KingInMists.Boss2);
+            var fetish = Game.Monsters.Find(KingInMists.MysticFetish);
+            Assert.NotNull(boss);
+            Assert.NotNull(fetish);
+            Assert.IsType<KingInMistsController>(MonsterControllers.For(boss));
+            Assert.IsType<KingInMistsController>(MonsterControllers.For(fetish));
+        });
+    }
+
+    [Fact]
     public void Registry_rejects_null_and_ordinary_varieties()
     {
         InGame(_ =>
