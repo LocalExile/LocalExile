@@ -2013,10 +2013,13 @@ public static partial class Game
                 || SkillsFor(player).IsInstant(gem.Effect) || SkillsFor(player).IsChannelled(gem.Effect)
                 || IsTotemSkill(player, skillId)) return;
             double now = AreaTime(player);
-            var supportedStats = SupportedSkill(player, skillId).Stats;
+            var windupSkill = SupportedSkill(player, skillId);
+            var supportedStats = windupSkill.Stats;
             if (spellCastMs is > 0)
             {
-                double duration = spellCastMs.Value / 1000d * (1d + SpellRepeats(player, skillId, gem.Effect));
+                int castRepeats = FrostboltsForNova(player, windupSkill, to).Length > 0
+                    ? 0 : SpellRepeats(player, skillId, gem.Effect);
+                double duration = spellCastMs.Value / 1000d * (1d + castRepeats);
                 if (CharacterPlayerStats(player).GetValueOrDefault(Stat.AvoidInterruptionWhileCastingPct) > 0)
                     SpellWindups.AddOrUpdate(player, new(action, player.ActionInterruptionGeneration, player.ProjectileEpoch,
                         now + duration));
@@ -3230,6 +3233,9 @@ public static partial class Game
             return ScheduleLeapSlam(player, skillId, gem, leap, criticalRoll,
                 sequence, fistMore, radiusMore, cryExerted, seismicArea.HasValue, rallyingDamage);
         var sacrifice = new SacrificeUse(player, skillId, gem.Effect, gem.Gem);
+        if (seals == 0 && spellRepeats > 0 && supported.Stats.GetValueOrDefault(Stat.IceNovaNumberOfFrostBoltsToCastOn) > 0)
+            return FrostboltNovaEcho(player, skillId, gem, supported, from, to, spellRepeats, criticalRoll,
+                sequence, actionToken, cooldownUse, swingAt, sacrifice, useDamageMore);
         // Spell Cascade: the spell also lands in the areas beside the target, one per side along the aim and, with
         // support_spell_cascade_sideways, one per side across it. Each centre is one effective radius from the aim
         // (live 2026-11-04: Reap at the character's area of effect had radius 28.5 and repeats 28-29 cells apart; the
@@ -4076,7 +4082,7 @@ public static partial class Game
         int? rallyingDamage = null, RetainedAreaAttack? retainedAttack = null, IReadOnlyList<uint>? contactTargets = null,
         double hitMore = 1, double spellMore = 1, double ailmentMore = 1, bool forceCritical = false, IncinerateWave? incinerateWave = null,
         TraumaUse? traumaUse = null, SupportedGem? triggeredSpellSource = null, MeleeRepeatTargets? repeatTargets = null,
-        double decayMore = 1) =>
+        double decayMore = 1, bool releasedNova = false) =>
         AreaSkillHitStrike(player, skillId, gem, from, to, immediate, sequence, actionToken, cooldownUse,
             melee, damageMore, excludeMonster, criticalRoll, channelGeneration, targetId, repeat, radiusOverride, once,
             repeatDelay, radiusMore, sacrifice, swingAt, triggeredCurrent, discharge, 0, null, ruthlessUse, null, scaledBlastChaos,
@@ -4089,7 +4095,7 @@ public static partial class Game
             flurryRelease: flurryRelease, nearbyOnly: nearbyOnly, seismicExerted: seismicExerted, ancestralTargets: ancestralTargets,
             rallyingDamage: rallyingDamage, contactTargets: contactTargets, hitMore: hitMore, spellMore: spellMore, ailmentMore: ailmentMore,
             forceCritical: forceCritical, incinerateWave: incinerateWave, traumaUse: traumaUse,
-            triggeredSpellSource: triggeredSpellSource, repeatTargets: repeatTargets, decayMore: decayMore);
+            triggeredSpellSource: triggeredSpellSource, repeatTargets: repeatTargets, decayMore: decayMore, releasedNova: releasedNova);
 
     private static async Task AreaSkillHitStrike(Player player,
         ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) from, (int X, int Y) to,
@@ -4111,7 +4117,7 @@ public static partial class Game
         LacerateUse? lacerate = null, SupportedGem? triggeredSpellSource = null, bool seismicExerted = false,
         int ancestralTargets = 0, int? rallyingDamage = null, TraumaUse? traumaUse = null, int extraOtherWarcries = 0,
         double hitMore = 1, double spellMore = 1, double ailmentMore = 1, bool forceCritical = false, IncinerateWave? incinerateWave = null,
-        MeleeRepeatTargets? repeatTargets = null, double decayMore = 1)
+        MeleeRepeatTargets? repeatTargets = null, double decayMore = 1, bool releasedNova = false)
     {
         var paidVaal = SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null ? null : player.VaalUse;
         var hitPlan = SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality);
@@ -4470,7 +4476,7 @@ public static partial class Game
         Dictionary<int, double>? splashIndexMore = null;
         // Ice Nova's ring reaches each victim in turn (IceNovaRing) and Ground Slam's wave does the same by distance
         // (GroundSlamWave). Incinerate sweeps immediately while held and travels on release.
-        bool ring = !immediate && SkillsFor(player).ActionHash(gem.Effect) == IceNovaRing.Action;
+        bool ring = (!immediate || releasedNova) && SkillsFor(player).ActionHash(gem.Effect) == IceNovaRing.Action;
         bool travellingSweep = ring || wave || vaalWave || fissure || incinerateWave is not null;
         TectonicFissureUse? tectonic = null;
         int frostboltCap = ring ? Stat(global::Stat.IceNovaNumberOfFrostBoltsToCastOn) : 0;
@@ -4716,16 +4722,11 @@ public static partial class Game
             // Ice Nova of Frostbolts expands from up to N active player Frostbolt projectiles near the aimed point,
             // with its native damage multiplier, instead of only expanding once around the caster.
             List<(int X, int Y)>? centres = null;
+            if (frostboltCap > 0) centre = player.Walk.Position(now);
             if (frostboltCap > 0 && player.ProjectileRuntime is { Active: true } session)
             {
-                var frostbolts = session.Runtime.Projectiles
-                    .Where(p => p.Use.Owner.Id == player.Id
-                        && p.Use.Payload is ProjectileOffense { FromTotem: false, FromTrapOrMine: false } shot
-                        && SkillsFor(player).EffectId(shot.Effect) is "FrostBolt" or "FrostBoltAltX" or "FrostBoltAltY" or "FrostBoltRoyale")
+                var frostbolts = FrostboltsForNova(player, admittedGem, to, radius)
                     .Select(p => (X: (int)Math.Round(p.Position.X), Y: (int)Math.Round(p.Position.Y)))
-                    .Where(p => Dist(to, p) <= Math.Max(60, radius + 30))
-                    .OrderBy(p => Dist(to, p))
-                    .Take(frostboltCap)
                     .ToList();
                 if (frostbolts.Count > 0)
                 {

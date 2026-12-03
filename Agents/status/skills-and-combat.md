@@ -3,6 +3,8 @@
 Part of [Status](../Status.md); what to build next in this area is in
 [roadmap/skills-and-combat.md](../roadmap/skills-and-combat.md).
 
+- Offline: Ice Nova Echo, caster fallback, retained Frostbolt expansions and cancellation have regression coverage.
+
 ## Works (verified with the real client)
 
 - Mods can observe monster hits and typed damage over time on players. [Combat hooks](../docs/dev/modding.md#hooks)

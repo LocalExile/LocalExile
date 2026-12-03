@@ -94,6 +94,9 @@ public sealed class RecentManaMechanicsTests
             var clarity = Game.GemSkillEffects(player).Single(g => g.Name == "Clarity");
             var gem = Game.SupportedSkill(player, nova.Id);
             Assert.Contains(gem.Supports, s => s.Effect.Id == "SupportArchmage");
+            Assert.Equal(1, Game.SpellRepeats(player, nova.Id, nova.Effect));
+            Assert.Equal(1, Game.PlayerSkills(player).Single(s => s.Id == nova.Id).Stats!
+                .Single(s => s.Key == Stat.SpellRepeatCount).Value);
             int percent = gem.Stats[Stat.ArchmageGainLightningDamagePctOfMaxUnreservedMana];
             Assert.Equal(level == 1 ? 8 : 14, percent); // Native 3.29 gem-level rows.
             void Damage()
@@ -130,6 +133,85 @@ public sealed class RecentManaMechanicsTests
             Assert.Equal(0, Game.SupportedHitInputsFor(player, Game.GemSkillEffects(player).Single().Id)!
                 .Get(Stat.SpellMaximumAddedLightningDamage));
             clock.At += 2;
+        }
+        await VerifyNovaContacts();
+    }
+
+    static async Task VerifyNovaContacts()
+    {
+        foreach (string spell in new[] { "Ice Nova", "Ice Nova of Frostbolts" })
+        foreach (bool echo in new[] { false, true })
+        foreach (bool onBolts in spell == "Ice Nova of Frostbolts" ? new[] { false, true } : new[] { false })
+        foreach (bool cancel in spell == "Ice Nova of Frostbolts" && echo ? new[] { false, true } : new[] { false })
+        foreach (bool retire in onBolts && echo && !cancel ? new[] { false, true } : new[] { false })
+        {
+            var clock = new CastClock();
+            using var f = new TriggeredSummonTests.Fixture(clock);
+            var player = f.Player;
+            var previous = Game.AreaUpdateContext.Value;
+            Game.AreaUpdateContext.Value = new(f.Lifetime, clock);
+            using var stats = GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
+            {
+                if (ReferenceEquals(owner, player)) values[Stat.GlobalCannotCrit] = 1;
+                return values;
+            });
+            try
+            {
+                player.Connection.LockstepClient = false;
+                player.Walk.Teleport(100, 100, clock.At);
+                player.ProjectileRuntimeState = f.Session;
+                var gems = new List<(string Name, int Level)> { (spell, 20) };
+                if (echo) gems.Add(("Spell Echo Support", 20));
+                if (onBolts) gems.Add(("Frostbolt", 20));
+                f.Equip(gems.ToArray());
+                Game.ItemsOf(player).Change(PlayerInventories.Weapon1, 1,
+                    item => item with { Links = onBolts ? [(byte)(echo ? 2 : 1), 1] : [(byte)(echo ? 2 : 1)] });
+                var gem = Game.GemSkillEffects(player).Single(g => g.Name == spell);
+                ushort skill = gem.Id;
+                var target = new SpawnedMonster("nova target", new(100, 100, clock.At), 0, 0, 1000000)
+                    { ObjectId = 200, Hostile = true, NoRewards = true };
+                player.Area.Monsters[200] = target; player.Area.Grid.Set(new(200), (100, 100));
+                if (onBolts)
+                {
+                    f.Session.AdvanceTo(GameServer.Core.Projectiles.ProjectileRuntime.Time(clock.At));
+                    var bolt = Game.GemSkillEffects(player).Single(g => g.Name == "Frostbolt");
+                    var use = Game.CaptureGemProjectile(player, f.Session, bolt.Id, bolt, (150, 100), new(0));
+                    // Slow, real owned projectiles keep the expansion count independent of cast-clock advancement.
+                    f.Session.Runtime.Release(use with { Profile = use.Profile with
+                        { Speed = 1, Count = 2, Range = retire ? .4 : 120, DirectDamage = false } });
+                }
+                var hit = Game.SupportedHit(player, skill);
+                double min = hit[GameServer.Core.World.DamageType.Cold].Min;
+                double max = hit[GameServer.Core.World.DamageType.Cold].Max;
+                Assert.True(min > 0);
+                Assert.True(Game.TryBeginSkillCooldownUse(player, skill, gem.Effect,
+                    Game.CooldownForSkill(player, skill), false, () => player.ActionCount++, out var ticket));
+                bool interrupted = false;
+                if (cancel) clock.Advanced = () =>
+                {
+                    if (!interrupted && clock.At >= 1.4) { player.ActionCount++; interrupted = true; }
+                };
+                Assert.True(await Game.CastGemSkill(player, skill, (100, 100), (150, 100),
+                    actionToken: player.ActionCount, cooldownUse: ticket));
+                if (cancel) Assert.True(interrupted);
+                int contacts = (echo && !(cancel && !onBolts) && !retire ? 2 : 1) * (onBolts ? 2 : 1);
+                double more = onBolts ? 1.5 : 1;
+                double loss = target.MaxLife - target.Life;
+                Assert.True(loss >= Math.Floor(min * more) * contacts && loss <= Math.Ceiling(max * more) * contacts,
+                    $"{spell}, echo={echo}, bolts={onBolts}, cancel={cancel}, retire={retire}: {loss}, expected {contacts} contact(s)");
+            }
+            finally { Game.AreaUpdateContext.Value = previous; }
+        }
+    }
+
+    sealed class CastClock : IPlayerUpdateSchedule
+    {
+        public double At = 1;
+        public Action? Advanced;
+        public double Now(Player player) => At;
+        public async Task Wait(int milliseconds, CancellationToken stopping)
+        {
+            await Task.Yield(); stopping.ThrowIfCancellationRequested(); At += milliseconds / 1000d; Advanced?.Invoke();
         }
     }
 
