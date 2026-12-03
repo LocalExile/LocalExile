@@ -275,7 +275,7 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
         // The King in the Mists has its own phase controller (KingInMists.cs): one action at a time, all its damage
         // through MonsterSwing/MonsterAreaContact. Its Mystic Fetishes are stationary shrines the controller activates;
         // the ordinary chase would slowly drag them toward the player.
-        if (IsBossControllerVariety(m.Variety)) return false;
+        if (MonsterControllers.For(m.Variety) is not null) return false;
         if (m.Hostile && protectedEntry) return false;
         return true;
     }

@@ -298,7 +298,7 @@ public static class BossKits
     public static IReadOnlyList<int> UniqueOrder(SkillCatalog catalog, MonsterCatalog.Variety variety, IReadOnlyList<int> candidates,
         bool includeCompanionExtras = false)
     {
-        bool allowCombos = !IsBossControllerVariety(variety);
+        bool allowCombos = MonsterControllers.For(variety) is null;
         List<int> effects = [];
         foreach (int effect in candidates)
         {

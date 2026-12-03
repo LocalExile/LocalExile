@@ -822,7 +822,7 @@ public static partial class Game
             ?? (player.Layout.Id == "2_6_15" ? BrineKing.StartStates(variety) : brine ? variety.StateMachine?.Set("rock_mode", 1) : null)
             ?? MavenNucleus.StartStates(variety) ?? MapBeyond.StartStates(variety) ?? BossKits.StartStates(variety);
         var states = bespokeStates
-            ?? (!scripted && shape is null && !IsBossControllerVariety(variety)
+            ?? (!scripted && shape is null && MonsterControllers.For(variety) is null
                 ? MonsterStates.DefaultVisibleStates(variety, variety.StateMachine)
                 : variety.StateMachine);
         if (MonsterKitHooks.HasStateProviders)
@@ -1174,7 +1174,8 @@ public static partial class Game
             });
     }
 
-    // Kept separate from socket dispatch so all decisions in a pass use the same game time and player pose.
+    /// <summary>Compatibility wrapper for the PerfBench script. Module code asks
+    /// <see cref="MonsterControllers.For"/> directly.</summary>
     internal static bool IsBossControllerVariety(MonsterCatalog.Variety? variety) =>
         MonsterControllers.For(variety) is not null;
 
