@@ -124,10 +124,15 @@ sealed class IntentExecutor
         return true;
     }
 
-    /// <summary>Drops a body that left the area without another action lifecycle step.</summary>
-    public void Forget(SpawnedMonster monster)
+    /// <summary>Drops the owned generation. Returns true only for the call that actually owned it, which is the
+    /// cancel-once result a target change records. The running task may finish, but its completion can no longer release
+    /// a newer generation.</summary>
+    public bool CancelOwned(SpawnedMonster monster)
     {
-        active.Remove(monster);
         pending.Remove(monster);
+        return active.Remove(monster);
     }
+
+    /// <summary>Drops a body that left the area without another action lifecycle step.</summary>
+    public void Forget(SpawnedMonster monster) => CancelOwned(monster);
 }
