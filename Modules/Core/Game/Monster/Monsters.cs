@@ -4173,7 +4173,7 @@ public static partial class Game
         return Task.CompletedTask;
     }
 
-    static IReadOnlyList<(uint, int)> MonsterSpellEntityStats(double seconds)
+    internal static IReadOnlyList<(uint, int)> MonsterSpellEntityStats(double seconds)
     {
         int ms = Math.Max(1, (int)Math.Round(seconds * 1000));
         return

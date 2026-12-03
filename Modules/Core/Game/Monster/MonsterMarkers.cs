@@ -112,7 +112,7 @@ public static partial class Game
 
     const ushort ScaleOverTimeTaskId = 0xe6d1;
 
-    static byte[] ScaleOverTimeData(float startScale, float endScale, float elapsedSeconds, float durationSeconds)
+    internal static byte[] ScaleOverTimeData(float startScale, float endScale, float elapsedSeconds, float durationSeconds)
     {
         var data = new byte[16];
         System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(0, 4), startScale);
