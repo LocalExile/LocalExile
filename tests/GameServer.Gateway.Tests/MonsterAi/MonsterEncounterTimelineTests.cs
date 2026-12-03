@@ -146,6 +146,22 @@ public sealed class MonsterEncounterTimelineTests
     }
 
     [Fact]
+    public void Timeline_trace_describes_the_next_events_and_conditions()
+    {
+        var timeline = new EncounterTimeline(
+        [
+            new TimelineEvent(2, new Trigger(TriggerKind.LifePercent, 50), TargetSelectorKind.AllPlayers,
+                EncounterAction.Cast(100)),
+            new TimelineEvent(6, null, TargetSelectorKind.Self, EncounterAction.Wait(1)),
+        ]);
+
+        var lines = timeline.DescribeNext(0, 2);
+
+        Assert.Equal("2s Cast (AllPlayers) if LifePercent 50", lines[0]);
+        Assert.Equal("6s Wait (Self)", lines[1]);
+    }
+
+    [Fact]
     public void Encounter_action_factories_keep_their_payloads()
     {
         var cast = EncounterAction.Cast(1234, TargetSelectorKind.AllPlayers);
