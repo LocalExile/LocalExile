@@ -296,9 +296,12 @@ public static partial class Game
                     && frameStart + 1e-9 >= player.LockstepActionBackswingUntil;
                 bool earlySkillCancel = free && player.LockstepCastWindow is { } cw
                     && frameStart < cw.Start + cw.Duration;
-                bool attackReadyForSkill = earlySkillCancel
-                    || (player.NextAttackAt <= queueHorizon && player.LockstepActionBackswingUntil <= queueHorizon);
-                bool canStartSkill = LockstepSkillCanStart(player, player.LockstepSkill.Skill);
+                int? effect = null;
+                bool canStartSkill = player.LockstepSkill.Active && LockstepSkillCanStart(player, player.LockstepSkill.Skill, out effect);
+                // Due consumes a released tap. Leave it queued until the frame containing the next leap.
+                double leapRepeatAt = LockstepLeapRepeatAt(player, effect, frameStart);
+                bool attackReadyForSkill = leapRepeatAt <= queueHorizon && (earlySkillCancel
+                    || player.NextAttackAt <= queueHorizon && player.LockstepActionBackswingUntil <= queueHorizon);
                 if (skillFree && !canStartSkill && player.LockstepSkill.Pending) player.LockstepSkill.ClearPending();
                 // Pinned (a spike trap's risen spikes: Pins.cs): no walk starts, and a use waits, as it walks up.
                 bool pinned = Pinned(player, at);
@@ -717,6 +720,7 @@ public static partial class Game
         player.LockstepCastWindow = null;
         double prevEnd = earlyCancel ? frameStart
             : Math.Max(player.LockstepActionBackswingUntil, Math.Max(player.NextAttackAt, player.LockstepBusyUntil));
+        prevEnd = Math.Max(prevEnd, LockstepLeapRepeatAt(player, gem.Name is null ? null : gem.Effect, frameStart));
         double actualStart = prevEnd > frameStart && prevEnd <= frameEnd ? prevEnd : frameStart;
         player.LockstepActionStartedAt = actualStart;
         player.LockstepActionScheduledAt = actualStart;
@@ -734,7 +738,7 @@ public static partial class Game
             player.LockstepTotemHoldUntil = 0;
             return;
         }
-        double hold = LockstepActionHold(player, requested, sequence);
+        double hold = LockstepActionHold(player, requested, sequence, startingInFrame: player.Connection.LockstepFrame.HasValue);
         if (spell)
         {
             player.LockstepTotemHoldUntil = 0;
@@ -765,11 +769,15 @@ public static partial class Game
 
     // Whether the requested skill can actually start right now (enabled and payable). Checked before HoldLockstepSkill
     // so an unpayable cast (e.g. insufficient mana) does not advance LockstepBusyUntil and block subsequent Moves.
-    static bool LockstepSkillCanStart(Player player, ushort skillId)
+    static bool LockstepSkillCanStart(Player player, ushort skillId) => LockstepSkillCanStart(player, skillId, out _);
+
+    static bool LockstepSkillCanStart(Player player, ushort skillId, out int? effect)
     {
+        effect = null;
         if (skillId == 0) return false;
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);
         if (gem.Name is null) return true;
+        effect = gem.Effect;
         if (GemSkillInstanceDisabled(player, gem.Effect, skillId) is not null) return false;
         if (SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is not null) return true;
         if (PaysOnUse(player, skillId, gem.Effect) && !CanPaySkillCost(player, skillId)) return false;
@@ -779,7 +787,10 @@ public static partial class Game
     // How long a use started at the ground or on the player holds it: an attack until the client lets a Move cut in
     // (LockstepAttackCutIn), a spell repeat for its adjusted cast time, a channel not at all (it
     // runs until the release).
-    public static double LockstepActionHold(Player player, ushort skill, ushort sequence)
+    public static double LockstepActionHold(Player player, ushort skill, ushort sequence) =>
+        LockstepActionHold(player, skill, sequence, startingInFrame: false);
+
+    static double LockstepActionHold(Player player, ushort skill, ushort sequence, bool startingInFrame)
     {
         if (GemSkillEffects(player).FirstOrDefault(g => g.Id == skill) is { Name: not null } gem)
         {
@@ -800,7 +811,14 @@ public static partial class Game
             if (SkillsFor(player).IsSpell(gem.Effect) && !SkillsFor(player).IsAttack(gem.Effect))
                 return (SpellTimingFor(player, gem.Effect, skill)?.DurationSeconds ?? 0)
                     * (1d + SpellRepeats(player, skill, gem.Effect)) / PlayerActionFactor(player);
-            if (!SkillsFor(player).IsAttack(gem.Effect)) return SkillsFor(player).CastTimeMs(gem.Effect) / 1000d / PlayerActionFactor(player);
+            if (!SkillsFor(player).IsAttack(gem.Effect))
+            {
+                if (SkillsFor(player).IsWarcry(gem.Effect))
+                    // UseWarcry sets the release frame after payment, which can change action speed.
+                    return startingInFrame ? TickSeconds
+                        : WarcryCastSeconds(player, gem.Effect, CharacterPlayerStats(player), supported.Stats);
+                return SkillsFor(player).CastTimeMs(gem.Effect) / 1000d / PlayerActionFactor(player);
+            }
             // LeapSlam::CanCancel (0x1412faf60) clears +0x368 at hit_ground and allows cancellation at contact = hit_ground
             // (0x141942cf0). With startup skip (0x1419fda80, seek to leave_ground - 10 ms), the client lands at timing.Land
             // (~36% of attack time), not the unskipped clip fraction (~67-74%) which locked the player after landing.

@@ -196,8 +196,9 @@ public static partial class Game
     public static WeaponProfile WeaponProfileFor(Player player, bool activeSet = true)
     {
         var items = ItemsOf(player);
-        return WeaponProfileFrom(row => EnergyBladeRow(player, row, items.Items(row)),
+        var weapons = WeaponProfileFrom(row => EnergyBladeRow(player, row, items.Items(row)),
             id => IsInactive(player, id), ItemsFor(player), activeSet, () => HasShield(player));
+        return weapons.Unarmed && IsHollowPalmUnencumbered(player) ? weapons.WithHollowPalm(true) : weapons;
     }
 
     // Animation suffixes and contact geometry use the physical weapon, not its additional gameplay identities.

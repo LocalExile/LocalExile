@@ -147,6 +147,7 @@ public static partial class Game
         damage = PlayerTakenOverTime(conn, damage, Get, ref state.TakenCarry,
             IncomingResourceDefences.LessTakenPct(conn.Pools, Get), typedIncreasedPct: Get(Stat.PhysicalDamageTakenPlusPct),
             finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
+        GameEvents.RunPlayerDamageOverTime(conn, DamageType.Physical, damage, until);
         return IncomingResourceDefences.DamageOverTime(conn.EnergyShield, damage,
             Get(IncomingResourceDefences.BypassStat), until, ref conn.NonChaosDotBypassCarry);
     }
