@@ -211,6 +211,9 @@ Landed:
 - `Modules/Core/Game/Monster/MonsterIntentQueue.cs`
   - per-monster intent queue, order preserved;
   - `Take`/`Clear` remove only the named monster.
+- Scheduler body tracking: a registered brain keeps its `SpawnedMonster` and
+  drops it before planning when the body is dead or at zero life. No explicit
+  remove hook is required for the scheduler to stay correct.
 - Tests: `AreaAiSchedulerTests`, `IntentExecutorTests`,
   `MonsterIntentQueueTests`.
 
@@ -218,7 +221,7 @@ This is model-only: the existing per-player `AreaMonsterAi` path and the
 `_ =` sends are unchanged. The next slice is the first wiring behind
 `Game_AI_NEXT`, one action type at a time.
 
-Verified: build 0 errors, 0 warnings; fast set 106/106 with `Game_AI_NEXT=0`
+Verified: build 0 errors, 0 warnings; fast set 108/108 with `Game_AI_NEXT=0`
 and `1`.
 
 Commits:
@@ -230,6 +233,8 @@ c552dfabd test(monster-ai): cover scheduler cadence and unregister (stage 7)
 f05cf222a test(monster-ai): cover executor ownership and cancel (stage 7)
 aceafebf9 refactor(monster-ai): add per-monster intent queue (stage 7)
 b23d81edd test(monster-ai): cover per-monster intent queue (stage 7)
+9802d039b refactor(monster-ai): track scheduler bodies and drop dead monsters (stage 7)
+1cf76c3a8 test(monster-ai): cover dead body scheduler removal (stage 7)
 ```
 
 Next:
