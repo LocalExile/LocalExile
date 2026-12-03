@@ -269,6 +269,43 @@ public sealed class AscendancyParityTests
             player.Character.Passives.Remove(socketNode);
             player.Character.Passives.Remove(radiusTarget);
 
+            // Divine Judgement (13164) in socket 18's Large radius: its 50% increased elemental damage becomes fire.
+            ushort socket18 = tree.JewelNodeForSlot(18)!.Value;
+            Assert.Contains((ushort)13164, tree.NodesInRadius(socket18, RadiusJewelCatalogue.LargeRadius));
+            player.Character.Passives.Add(socket18);
+            player.Character.Passives.Add(13164);
+            items.Put(PlayerInventories.PassiveJewels, new(1002, 18, 0, magicJewel));
+            SetAscendancy(player, 0, "Chieftain");
+            var beforeJudgement = Game.CharacterStatSources(player).Stats;
+            SetAscendancy(player, 0, "Chieftain", ChieftainNgamahuNode);
+            var withJudgement = Game.CharacterStatSources(player).Stats;
+            Assert.True(withJudgement.GetValueOrDefault(Stat.ElementalDamagePlusPct)
+                <= beforeJudgement.GetValueOrDefault(Stat.ElementalDamagePlusPct) - 50);
+            Assert.True(withJudgement.GetValueOrDefault(Stat.FireDamagePlusPct)
+                >= beforeJudgement.GetValueOrDefault(Stat.FireDamagePlusPct) + 50);
+            items.Remove(PlayerInventories.PassiveJewels, 1002);
+            player.Character.Passives.Remove(socket18);
+            player.Character.Passives.Remove(13164);
+
+            // A magic Large Cluster Jewel in ordinary socket 20 is a non-unique jewel too: main-tree passive 28887 in its
+            // Large radius gains Strength.
+            ushort socket20 = tree.JewelNodeForSlot(20)!.Value;
+            Assert.Contains((ushort)28887, tree.NodesInRadius(socket20, RadiusJewelCatalogue.LargeRadius));
+            player.Character.Passives.Add(socket20);
+            player.Character.Passives.Add(28887);
+            var largeClusterType = Program.Items.Find("Large Cluster Jewel")!;
+            var largeClusterTheme = ClusterJewels.FindTheme(largeClusterType.Cluster!, "affliction_dagger_and_claw_damage")!;
+            var largeCluster = ClusterJewels.Create(largeClusterType, largeClusterTheme, 8, 2,
+                [Program.Items.Mods.ById("AfflictionNotableFanofBlades_")!])! with { Rarity = ItemRarity.Magic };
+            items.Put(PlayerInventories.PassiveJewels, new(1003, 20, 0, largeCluster));
+            SetAscendancy(player, 0, "Chieftain");
+            long strengthBeforeCluster = Game.CharacterStatSources(player).Attributes.Strength;
+            SetAscendancy(player, 0, "Chieftain", ChieftainNgamahuNode);
+            Assert.True(Game.CharacterStatSources(player).Attributes.Strength >= strengthBeforeCluster + 4);
+            items.Remove(PlayerInventories.PassiveJewels, 1003);
+            player.Character.Passives.Remove(socket20);
+            player.Character.Passives.Remove(28887);
+
             // 6. Occultist: Vile Bastion (stun immune with ES > 0) + Unhallowed Rite (Spirit Infusion channelling stacks).
             clock.At = 110;
             SetAscendancy(player, 1, "Occultist", OccultistVileBastionNode, OccultistUnhallowedRiteNode);

@@ -417,6 +417,7 @@ public static partial class Game
         var socketed = items.Items(PlayerInventories.PassiveJewels);
         List<InventoryItem> treeJewels = [];
         List<InventoryItem>? clusterImplicits = null;
+        List<InventoryItem>? treeClusterJewels = null;
         List<InventoryItem>? charms = null;
         foreach (var jewel in socketed)
         {
@@ -427,11 +428,16 @@ public static partial class Game
                 continue;
             }
             bool normal = IsNormalJewel(jewel.Item);
-            if (!normal && (ClusterSize(jewel.Item) is null || !HasImplicitMods(jewel.Item))) continue;
+            if (!normal && ClusterSize(jewel.Item) is null) continue;
             bool inTree = tree.JewelNodeForSlot(jewel.X) is { } node && allocated.Contains(node);
             if (!inTree && !ClusterSlotOpen(player, jewel.X)) continue;
             if (normal) treeJewels.Add(jewel);
-            else (clusterImplicits ??= []).Add(jewel);
+            else
+            {
+                // Ngamahu reads every non-unique jewel in an ordinary tree socket, cluster jewels included.
+                if (inTree) (treeClusterJewels ??= []).Add(jewel);
+                if (HasImplicitMods(jewel.Item)) (clusterImplicits ??= []).Add(jewel);
+            }
         }
 
         InventoryItem[] WornWithJewels()
@@ -648,7 +654,8 @@ public static partial class Game
         if (forbiddenStats is not null) CheckNgamahu(forbiddenStats);
         if (ngamahuFire || ngamahuStrength != 0)
         {
-            foreach (var jewel in treeJewels)
+            // A non-unique cluster jewel in an ordinary tree socket counts too: its socket's radius covers main-tree passives.
+            foreach (var jewel in treeClusterJewels is null ? treeJewels : treeJewels.Concat(treeClusterJewels))
             {
                 if (Passives.ClusterNodeForSlot(jewel.X) is not null || jewel.Item.Rarity == ItemRarity.Unique) continue;
                 if (tree.JewelNodeForSlot(jewel.X) is not ushort socket || !allocated.Contains(socket)) continue;
