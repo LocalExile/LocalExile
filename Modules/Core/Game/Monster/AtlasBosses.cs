@@ -365,6 +365,7 @@ static class AtlasBosses
     internal static bool IsMavenBrain(MonsterCatalog.Variety? variety) => variety?.Id is MavenBrain or MavenBrainGauntlet;
     internal static bool IsNeglect(MonsterCatalog.Variety? variety) => variety?.Id is NeglectBoss or NeglectBossUber or NeglectBossGauntlet or NeglectBossUberGauntlet;
     internal static bool IsFear(MonsterCatalog.Variety? variety) => variety?.Id is FearBoss or FearBossUber or FearBossGauntlet or FearBossUberGauntlet;
+    internal static bool IsUberFear(MonsterCatalog.Variety? variety) => variety?.Id is FearBossUber or FearBossUberGauntlet;
     internal static bool IsDread(MonsterCatalog.Variety? variety) => variety?.Id is DreadBoss or DreadBossUber or DreadBossGauntlet or DreadBossUberGauntlet;
     internal static bool IsFragmentOfNeglect(MonsterCatalog.Variety? variety) => variety?.Id is FragmentOfNeglect or FragmentOfNeglectStandalone;
     internal static bool IsFragmentOfFear(MonsterCatalog.Variety? variety) => variety?.Id is FragmentOfFear or FragmentOfFearStandalone;
@@ -729,6 +730,66 @@ static class AtlasBosses
         return sources;
     }
 
+    /// <summary>The Incarnation of Fear's uniques (world.db <c>drop_boss_items</c>): the rows noted "guaranteed unique"
+    /// are the shares of the one unique a kill drops (poewiki: Servant of Decay 50%, The Unseen Hue 37%, ...); any other
+    /// unique row with a chance rolls by itself (Bound By Destiny 10%). ItemDrops.BossDrops leaves rows with a chance
+    /// to such handlers and rolls the boss's currency, gem and Astrolabe rows.</summary>
+    sealed record FearDropTable(DropDataProvider.Snapshot Source, string BossId, (string Item, double Weight)[] Guaranteed,
+        (string Item, double Chance)[] Extra);
+    static FearDropTable? _fearDrops, _uberFearDrops;
+
+    static FearDropTable FearDrops(DropDataProvider.Snapshot snapshot, string bossId, ref FearDropTable? cache)
+    {
+        if (Volatile.Read(ref cache) is { } cached && ReferenceEquals(cached.Source, snapshot) && cached.BossId == bossId) return cached;
+        List<(string, double)> guaranteed = [], extra = [];
+        if (!snapshot.Bosses.TryGetValue(bossId, out var boss) || boss.Enabled)
+            foreach (var row in snapshot.BossItems.Values)
+            {
+                if (row.BossId != bossId || row.ItemKind != "unique" || (row.OverrideChance ?? row.Chance) is not (> 0 and var chance))
+                    continue;
+                if (row.Notes?.StartsWith("guaranteed unique", StringComparison.Ordinal) == true) guaranteed.Add((row.ItemId, chance));
+                else extra.Add((row.ItemId, Math.Min(1, chance)));
+            }
+        var table = new FearDropTable(snapshot, bossId, [.. guaranteed], [.. extra]);
+        Volatile.Write(ref cache, table);
+        return table;
+    }
+
+    static void AddFearUnique(DropRoll drop, UniqueCatalog? uniques, string name, Random random)
+    {
+        if (uniques?.Find(name) is not { } def || def.Name != name) return;
+        int bonus = def.EncounterItemLevelBonus ?? ItemDrops.ItemLevelBonus(MonsterRarity.Unique);
+        byte itemLevel = (byte)Math.Clamp(drop.Monster.Level + (long)bonus, 1, 100);
+        if (uniques.Create(def with { ItemLevel = itemLevel }, random) is { } item)
+            drop.Made.Add(item with { Identified = false });
+    }
+
+    /// <summary>GameEvents.Drops: the Incarnation of Fear's uniques on its kill.</summary>
+    internal static void Drops(DropRoll drop)
+    {
+        bool uber = drop.Monster.VarietyId is FearBossUber or FearBossUberGauntlet;
+        if (!uber && drop.Monster.VarietyId is not (FearBoss or FearBossGauntlet)) return;
+        string bossId = uber ? FearBossUber : FearBoss;
+        var table = uber ? FearDrops(DropDataProvider.Default.Current, bossId, ref _uberFearDrops)
+            : FearDrops(DropDataProvider.Default.Current, bossId, ref _fearDrops);
+        var uniques = UniquesFor(drop.Player);
+        var random = AreaRng(drop.Player);
+        double total = table.Guaranteed.Sum(u => u.Weight);
+        if (total > 0)
+        {
+            double pick = random.NextDouble() * total;
+            string chosen = table.Guaranteed[^1].Item;
+            foreach (var (item, weight) in table.Guaranteed)
+            {
+                if (pick < weight) { chosen = item; break; }
+                pick -= weight;
+            }
+            AddFearUnique(drop, uniques, chosen, random);
+        }
+        foreach (var (item, chance) in table.Extra)
+            if (random.NextDouble() < chance) AddFearUnique(drop, uniques, item, random);
+    }
+
     internal static Task Leaving(Player player)
     {
         ClearPlayerEffects(player);
@@ -862,6 +923,7 @@ static class AtlasBosses
     {
         public void Dispose()
         {
+            _fearDrops = _uberFearDrops = null;
             foreach (var pair in Fights)
                 foreach (var fight in pair.Value.Values) fight.Stop();
             foreach (var pair in PlayerEffects)

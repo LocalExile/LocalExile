@@ -12,7 +12,7 @@ public sealed class DropDataTests
         var counts = store.DropCounts();
         Assert.Equal(36, counts.CurrencyWeights);
         Assert.Equal(635, counts.Bosses);
-        Assert.Equal(268, counts.BossItems);
+        Assert.Equal(292, counts.BossItems);
         Assert.Equal(788, counts.CardAreas);
         Assert.Equal(531, counts.ItemWeights);
 
@@ -32,6 +32,8 @@ public sealed class DropDataTests
         Assert.Equal(0.12, drops.BossItems[("Metadata/Monsters/LeagueHarvest/Red/HarvestBearBoss", "Metadata/Items/MapFragments/CurrencyHarvestBossKey")].Chance);
         // Oshabi's guaranteed unique: Forbidden Shako's share of the one pick.
         Assert.Equal(0.50, drops.BossItems[("Metadata/Monsters/LeagueHarvest/Oshabi/OshabiBoss", "Forbidden Shako")].Chance);
+        // The Incarnation of Fear's guaranteed unique: Servant of Decay's share (AtlasBosses.Drops).
+        Assert.Equal(0.50, drops.BossItems[("Metadata/Monsters/AtlasMemory/AngerBoss", "Servant of Decay")].Chance);
         Assert.Equal("3.27.0", drops.ItemWeights[("card", "Metadata/Items/DivinationCards/DivinationCardRainOfChaos")].Patch);
 
         CheckDisabledCardOverlays();
@@ -142,6 +144,14 @@ public sealed class DropDataTests
 
         var nucleus = drops.BossDrops("Metadata/Monsters/MavenBoss/MavenBrainBoss", 84, rng, provider.Current);
         Assert.Contains(nucleus, d => d.Item.Rarity == ItemRarity.Unique && !d.Item.Identified);
+
+        // Incarnation of Fear guarantees 1 Astrolabe in BossDrops while leaving explicit-chance uniques to AtlasBosses.Drops.
+        for (int i = 0; i < 20; i++)
+        {
+            var fear = drops.BossDrops("Metadata/Monsters/AtlasMemory/AngerBoss", 84, rng, provider.Current);
+            Assert.Single(fear, d => d.Type.Id.StartsWith("Metadata/Items/Currency/Astrolabe", StringComparison.Ordinal));
+            Assert.DoesNotContain(fear, d => d.Item.Rarity == ItemRarity.Unique);
+        }
 
         // Mutually-exclusive fragment sets (Shaper, Elder, T17 Nightmare) guarantee exactly 1 fragment on every kill.
         var t17Seen = new HashSet<string>(StringComparer.Ordinal);
