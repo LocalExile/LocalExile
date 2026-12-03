@@ -238,7 +238,7 @@ Acceptance:
   fallback are covered.
 - `PerfBench planner`: ~0.84 ms per step, 200 monsters (baseline ~1.04 ms),
   80 KB allocated per step.
-- Full Gateway suite, known Scarab flake excluded: 1 389 passed, 1 skipped in
+- Full Gateway suite, known Scarab flake excluded: 1 390 passed, 1 skipped in
   both `Game_AI_NEXT=0` and `Game_AI_NEXT=1`.
 
 ### First slice — model, selectors, parity (2026-12-03)
@@ -283,6 +283,8 @@ Parity is exact for the corpus. `Select` is allocation-free
   generic selector has no boss id check.
 - Parity corpus expanded with teleport opener, burst continuation, walk-up by
   time, and Arakaali's first/second phase.
+- `Select_does_not_allocate_per_tick` pins the hot-path allocation budget;
+  the policy loop is indexed so it does not allocate an interface enumerator.
 
 Commits:
 
@@ -294,6 +296,8 @@ b5e928a9d refactor(monster-ai): keep ability selection allocation-free (stage 4)
 faff75981 test(monster-ai): cover planner ability selector seam (stage 4)
 896ed9931 refactor(monster-ai): move phase restriction into ability policy (stage 4)
 1c20fd0cc test(monster-ai): expand ability parity stateful cases (stage 4)
+824b576d9 refactor(monster-ai): avoid policy enumerator allocation (stage 4)
+d063f2740 test(monster-ai): assert ability selection is allocation-free (stage 4)
 ```
 
 Stage 5 (controller registry) is next. Do not tune ability weights before

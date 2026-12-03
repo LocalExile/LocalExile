@@ -1,6 +1,6 @@
 # Monster AI refactor — context snapshot
 
-Snapshot: 2026-12-03, branch `ai`, HEAD `1c20fd0cc`.
+Snapshot: 2026-12-03, branch `ai`, HEAD `d063f2740`.
 Use this file first after a context compression, a hand-off, or a long pause.
 It links to the detailed stage files; it does not replace them.
 
@@ -25,7 +25,8 @@ phases, and movement and action intents are wired. Stage 4 (ability selector) is
 done: the ability model, ordered policies, legacy/utility seam, and parity
 corpus are landed. `PlanMonsterKitChoice` and the blocked-shot call use
 `MonsterAbilitySelection` behind `Game_AI_NEXT`; legacy remains the default.
-Full suite is green in both flag modes; `PerfBench planner` is below baseline.
+Full suite is green in both flag modes (1 390 passed, 1 skipped, known Scarab
+flake excluded); `PerfBench planner` is below baseline (~0.84 ms vs ~1.04 ms).
 Stage 5 (controller registry) is next.
 
 ## 2. Code map (post Stage 3)
@@ -157,7 +158,7 @@ Build once:
 dotnet build GameServer.slnx
 ```
 
-Fast loop after every slice (about 4 seconds, 60 tests):
+Fast loop after every slice (about 4 seconds, 65 tests):
 
 ```powershell
 dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
@@ -281,6 +282,8 @@ opt-in diagnostic path.
 ## 9. Recent commit spine
 
 ```
+d063f2740 test(monster-ai): assert ability selection is allocation-free (stage 4)
+824b576d9 refactor(monster-ai): avoid policy enumerator allocation (stage 4)
 1c20fd0cc test(monster-ai): expand ability parity stateful cases (stage 4)
 896ed9931 refactor(monster-ai): move phase restriction into ability policy (stage 4)
 faff75981 test(monster-ai): cover planner ability selector seam (stage 4)
@@ -288,5 +291,4 @@ faff75981 test(monster-ai): cover planner ability selector seam (stage 4)
 b5e928a9d refactor(monster-ai): keep ability selection allocation-free (stage 4)
 1601a9c6b test(monster-ai): add ability selector parity corpus (stage 4)
 e93684829 refactor(monster-ai): add ability definition and selector seam (stage 4)
-f46b9f501 docs(refactor): add lossless monster AI context snapshot
 ```
