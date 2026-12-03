@@ -784,7 +784,7 @@ static class PerfBench
         var kinds = new List<MonsterCatalog.Variety>();
         foreach (var v in Game.Monsters.All)
         {
-            if (!v.Supported || v.BossHealthBar || BossKits.IsCampaignBoss(v) || Game.IsBossControllerVariety(v)) continue;
+            if (!v.Supported || v.BossHealthBar || BossKits.IsCampaignBoss(v) || MonsterControllers.For(v) is not null) continue;
             if (v.GrantedEffects is not { Count: > 5 }) continue;
             if (Game.Emerges.Kind(v, MonsterRarity.Normal) != EmergeKind.None) continue;
             var tpl = MonsterKits.TemplateFor(player, v, 70);

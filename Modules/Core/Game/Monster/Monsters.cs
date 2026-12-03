@@ -1174,11 +1174,6 @@ public static partial class Game
             });
     }
 
-    /// <summary>Compatibility wrapper for the PerfBench script. Module code asks
-    /// <see cref="MonsterControllers.For"/> directly.</summary>
-    internal static bool IsBossControllerVariety(MonsterCatalog.Variety? variety) =>
-        MonsterControllers.For(variety) is not null;
-
     /// <summary>Pack-wide aggro propagation: when one pack member aggros or takes a hit, nearby living hostile
     /// packmates sharing <see cref="SpawnedMonster.PackId"/> alert immediately and unrisen buried/lurking packmates
     /// schedule a staggered emerge wave. In the area's frame.</summary>
