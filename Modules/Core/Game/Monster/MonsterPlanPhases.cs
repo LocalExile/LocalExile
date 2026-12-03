@@ -249,6 +249,51 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
         return new(false, inReach, blockedShot);
     }
 
+    /// <summary>Special targets and the lockstep walk-up swing. Returns true when it handled the monster's pass.</summary>
+    static bool PlanMonsterSpecialActions(in MonsterPlanStep step, double distance, double action,
+        (Player Owner, TotemState.Totem Source, double Until)? decoy, bool hasRampageWeapons,
+        ref List<(MonsterSurround.Asker Asker, SpawnedMonster M, TotemState.Totem Totem)>? decoyChasers)
+    {
+        var (player, id, m, plan, cadence, now, at) = step;
+        var (mx, my) = at;
+        if (m.TemporarilyAllied) return true;
+        if (m.Hostile && decoy is { } targetDecoy)
+        {
+            PlanDecoyTarget(player, cadence, plan, id, m, targetDecoy.Source, now, (mx, my), decoyChasers ??= []);
+            return true;
+        }
+        if (hasRampageWeapons && PlanRampageWeaponTarget(player, cadence, plan, id, m, now, (mx, my), distance)) return true;
+        // A lockstep client's chase walk-up swings by itself, waiting for no 0x1ac (0x141e9afc0), in the frame its goal
+        // test finds the player in reach: where the monster stands when the order applies (PlaceLockstepChase), or on the
+        // way, every frame and at each waypoint, against the player's cell then (StepFrames). The server takes that swing
+        // as its own, from that frame's start, with no order: a second one would only wait behind the swing
+        // (0x141e937b0), and GGG's next 0x1ab after its 0x1ac comes 0.96 s later at the median. The hit still asks the
+        // reach at the contact.
+        if (player.Connection.LockstepClient && m.ClientSwingAt is { } begun)
+        {
+            m.ClientSwingAt = null;
+            if (m.ClientSwingAction == m.ActionGeneration && m.SwingGeneration is null)
+            {
+                var (px, py) = player.Walk.Position(now);
+                if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) swings from its walk-up at {m.Walk.Position(begun)}: "
+                    + $"player ({px}, {py}) {distance:0.0} away now, begun {now - begun:0.000} s ago (t={now:0.000})");
+                // The swing is the chase order's skill, whatever the kit chose while the monster walked: it hits as that
+                // attack, and that is what the kit records as used.
+                if (m.ClientChaseAttack is { } chased) m.Attack = chased;
+                if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) walk-up swing is skill 0x{m.Attack?.SkillId ?? 0:x4}");
+                m.BusyUntil = begun + MonsterSwingSeconds(player, m, begun) / action + player.LockstepActionTail;
+                m.LastTarget = null;
+                m.SwingGeneration = m.ActionGeneration;
+                m.SwingOrderedAt = begun;
+                cadence.BeginSwing(m, m.ActionGeneration);
+                if (m.Attack is { } arrived) BossKits.Consume(m, arrived, begun);
+                plan.ArrivedSwings.Add((id, m, m.ActionGeneration, begun));
+                return true;
+            }
+        }
+        return false;
+    }
+
     /// <summary>The per-monster surround tail: a negative footprint approaches directly, a body that steps with
     /// others becomes an asker, and everything else does nothing. Returns the asker to add, or null.</summary>
     static MonsterSurround.Asker? PlanMonsterSurroundCandidate(in MonsterPlanStep step, double distance, bool blockedShot)

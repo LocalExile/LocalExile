@@ -1355,43 +1355,9 @@ public static partial class Game
                 bool still = MonsterImmobile(m) || m.Walk.MovementBlocked(now);
                 // A player's fighting minion attacks its nearest enemy, or moves toward it.
                 if (PlanMonsterMinionTarget(new(player, id, m, plan, cadence, now, (mx, my)), still)) continue;
-                if (m.TemporarilyAllied) continue;
-                if (m.Hostile && decoy is { } targetDecoy)
-                {
-                    PlanDecoyTarget(player, cadence, plan, id, m, targetDecoy.Source, now, (mx, my), decoyChasers ??= []);
-                    continue;
-                }
-                if (hasRampageWeapons && PlanRampageWeaponTarget(player, cadence, plan, id, m, now, (mx, my), d)) continue;
-                // Attack cadence remains the attack's own duration; faster AI only reduces the delay after expiry.
-                // A pending echo/contact keeps its original generation instead of reserving repeated swings at the gate.
-                // A chill slows the swing by its action speed, as the native clip does.
-                // A lockstep client's chase walk-up swings by itself, waiting for no 0x1ac (0x141e9afc0), in the frame its
-                // goal test finds the player in reach: where the monster stands when the order applies
-                // (PlaceLockstepChase), or on the way, every frame and at each waypoint, against the player's cell then
-                // (StepFrames). The server takes that swing as its own, from that frame's start, with no order: a second
-                // one would only wait behind the swing (0x141e937b0), and GGG's next 0x1ab after its 0x1ac comes 0.96 s
-                // later at the median. The hit still asks the reach at the contact.
-                if (player.Connection.LockstepClient && m.ClientSwingAt is { } begun)
-                {
-                    m.ClientSwingAt = null;
-                    if (m.ClientSwingAction == m.ActionGeneration && m.SwingGeneration is null)
-                    {
-                        if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) swings from its walk-up at {m.Walk.Position(begun)}: "
-                            + $"player ({px}, {py}) {d:0.0} away now, begun {now - begun:0.000} s ago (t={now:0.000})");
-                        // The swing is the chase order's skill, whatever the kit chose while the monster walked: it hits as
-                        // that attack, and that is what the kit records as used.
-                        if (m.ClientChaseAttack is { } chased) m.Attack = chased;
-                        if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) walk-up swing is skill 0x{m.Attack?.SkillId ?? 0:x4}");
-                        m.BusyUntil = begun + MonsterSwingSeconds(player, m, begun) / action + player.LockstepActionTail;
-                        m.LastTarget = null;
-                        m.SwingGeneration = m.ActionGeneration;
-                        m.SwingOrderedAt = begun;
-                        cadence.BeginSwing(m, m.ActionGeneration);
-                        if (m.Attack is { } arrived) BossKits.Consume(m, arrived, begun);
-                        plan.ArrivedSwings.Add((id, m, m.ActionGeneration, begun));
-                        continue;
-                    }
-                }
+                // Temporary ally, decoy, Rampage weapon, or lockstep walk-up swing.
+                if (PlanMonsterSpecialActions(new(player, id, m, plan, cadence, now, (mx, my)), d, action, decoy,
+                    hasRampageWeapons, ref decoyChasers)) continue;
                 // A swing order: a monster's in-place skill, a summoner's (its actor's clip, not a walk-up), a melee attack
                 // of a monster that never walks (the chase's own 0x1ab, whose goal test passes as it applies: 0x141e81c20),
                 // and any attack on a predictive client, where a walking player has already gone farther: no swing right
