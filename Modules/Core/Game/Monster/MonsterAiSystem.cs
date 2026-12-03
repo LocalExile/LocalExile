@@ -21,6 +21,15 @@ public static partial class Game
         public Task Pass = Task.CompletedTask;
     }
     static readonly ConditionalWeakTable<Player, AreaAi> AreaAis = new();
+    // One scheduler per area. It is a shadow path until the first action wiring: it exercises cadence and body
+    // ownership without changing a decision or a packet.
+    static readonly RuleTable<GameArea, AreaAiScheduler> AreaSchedulers = new();
+
+    internal static AreaAiScheduler SchedulerFor(GameArea area) =>
+        AreaSchedulers.GetValue(area, static a => new AreaAiScheduler(a));
+
+    internal static void RegisterForScheduler(GameArea area, uint id, SpawnedMonster monster, double now) =>
+        SchedulerFor(area).Register(MonsterBrains.Of(monster), monster, id, now);
 
     sealed class MonsterAreaStatBuffSync
     {
@@ -34,6 +43,12 @@ public static partial class Game
         var frames = player.Frames;
         var monsters = player.Area.Monsters;
         area.Events.On<StatBuffsChanged>(e => SyncMonsterAreaStatBuffs(area, monsters, frames, e.Entity), source);
+        area.Systems.Add("monster scheduler", AreaPhase.Ai, a =>
+        {
+            if (!MonsterAiNextEnabled) return;
+            SchedulerFor(a).Tick(a.Time, static (brain, now) =>
+                brain.NextThinkAt = now + MonsterAiCadence.StepSeconds);
+        }, order: -1, source: source);
         area.Systems.Add("monster ai", AreaPhase.Ai, a =>
         {
             foreach (var peer in frames.Players()) AreaMonsterAi(a, peer);

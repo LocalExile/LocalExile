@@ -963,6 +963,8 @@ public static partial class Game
                     if (maximumEnergyShieldValue > 0) InitMonsterEnergyShield(player.Area, added, maximumEnergyShieldValue);
                     RegisterMonsterAuraCarrier(player.Area, added);
                 }
+                if (MonsterAiNextEnabled && added.Hostile)
+                    RegisterForScheduler(player.Area, id, added, AreaTime(player));
                 if (owned is not null) owned(id, added);
                 register?.Invoke(id);
             }
