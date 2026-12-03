@@ -145,12 +145,18 @@ public sealed class BrandPresentationTests
         Assert.Equal((uint)brand.Stages, U32(packet, 27));
         Assert.Equal(20u, U32(packet, 31));
         ushort instance = U16(packet, 12);
-        capture.Clear();
-        double now = Game.AreaTime(player);
-        brand.SteppedAt = now - 0.002;
-        brand.NextActivationAt = now - 0.001;
-        await Game.TickBrands(player, now);
-        packet = Assert.Single(WinterBuffs(capture.Bytes));
+
+        async Task<byte[]> ActivateWintertide()
+        {
+            capture.Clear();
+            double now = Game.AreaTime(player);
+            brand.SteppedAt = now - 0.002;
+            brand.NextActivationAt = now - 0.001;
+            await Game.TickBrands(player, now);
+            return Assert.Single(WinterBuffs(capture.Bytes));
+        }
+
+        packet = await ActivateWintertide();
         Assert.Equal(instance, U16(packet, 12));
         Assert.Equal(2u, U32(packet, 27));
         capture.Clear();
@@ -161,15 +167,20 @@ public sealed class BrandPresentationTests
         capture.Clear();
         await Game.TickBrands(player, Game.AreaTime(player)); // same stages publish nothing again
         Assert.Empty(WinterBuffs(capture.Bytes));
-        battle.StatOverrides[Stat.Of("winter_brand_max_number_of_stages_+")] = 10;
+        var extraStages = Stat.Of("winter_brand_max_number_of_stages_+");
+        battle.StatOverrides[extraStages] = 4;
         player.MarkStatsDirty(StatInput.Passives);
-        now = Game.AreaTime(player);
-        brand.SteppedAt = now - 0.002;
-        brand.NextActivationAt = now - 0.001;
-        await Game.TickBrands(player, now);
-        packet = Assert.Single(WinterBuffs(capture.Bytes));
+        packet = await ActivateWintertide();
         Assert.Equal(4u, U32(packet, 27));
-        Assert.Equal(30u, U32(packet, 31));
+        Assert.Equal(24u, U32(packet, 31));
+        for (int stage = 5; stage <= 24; stage++)
+            Assert.Equal((uint)stage, U32(await ActivateWintertide(), 27));
+        battle.StatOverrides.Remove(extraStages);
+        player.MarkStatsDirty(StatInput.Passives);
+        packet = await ActivateWintertide();
+        Assert.Equal(instance, U16(packet, 12));
+        Assert.Equal(20u, U32(packet, 27));
+        Assert.Equal(20u, U32(packet, 31));
         brand.AttachedRemaining = 0;
         await Game.TickBrands(player, brand.SteppedAt + 0.01);
         Assert.True(capture.Bytes.AsSpan().IndexOf(InstanceEntities.RemoveBuff(200, instance)) >= 0);

@@ -2072,14 +2072,16 @@ public static partial class Game
                 if (!desiredAttached.TryGetValue(b.AttachedMonsterId, out var map))
                     desiredAttached[b.AttachedMonsterId] = map = [];
                 double rem = b.InfiniteAttachedDuration ? 0 : Math.Max(0.1, b.AttachedRemaining);
+                // Removing a maximum-stage modifier can leave this brand with previously earned stages.
+                int visualStages = Math.Min(b.Stages, b.WintertideMaxStages);
                 if (map.TryGetValue(b.Family, out var prev))
                 {
-                    bool brighter = (long)b.Stages * prev.MaxStages > (long)prev.Stages * b.WintertideMaxStages;
+                    bool brighter = (long)visualStages * prev.MaxStages > (long)prev.Stages * b.WintertideMaxStages;
                     map[b.Family] = (prev.Count + 1, Math.Max(prev.MaxRemaining, rem), b.SkillId,
-                        brighter ? b.Stages : prev.Stages, brighter ? b.WintertideMaxStages : prev.MaxStages);
+                        brighter ? visualStages : prev.Stages, brighter ? b.WintertideMaxStages : prev.MaxStages);
                 }
                 else
-                    map[b.Family] = (1, rem, b.SkillId, b.Stages, b.WintertideMaxStages);
+                    map[b.Family] = (1, rem, b.SkillId, visualStages, b.WintertideMaxStages);
             }
             else
             {
