@@ -131,8 +131,10 @@ provenance. A change to the rows is a world update file (`sql/updates/pending_wo
   own quantity (×7 magic, ×15 rare, ×29.5 unique) sets how many items it rolls;
   of those, items without rarity (currency, gems, cards, scarabs) drop at 50%
   from magic and 20% from rare and unique monsters (pre-3.30 rule,
-  `ItemDrops.NoRarityDropShare`). Map drops additionally apply
-  Atlas completion bonus tier upgrade and monster-rarity tier caps (+0/+1/+2).
+  `ItemDrops.NoRarityDropShare`). Map drops additionally apply monster-rarity
+  tier caps (+0/+1/+2) and, in Ruthless, twice the map modifiers' quantity as
+  increased map chance (Announcing Ruthless); completed Atlas bonus objectives
+  give +1% map item quantity per 4 (`AtlasProgress.ApplyCompletionQuantity`).
 - A bad row fails the load with a line naming the table, key and value. Accept
   nothing silently: non-finite or negative weights, `chance` outside 0..1,
   duplicate keys and a confidence outside the three values are errors.

@@ -216,8 +216,8 @@ public static partial class Game
                 chanceFactor *= Math.Max(0, 100 + 2 * mods.Get(Stat.MapItemDropQuantityPlusPct)) / 100.0;
         }
         int voidstones = tier > 0 ? System.Numerics.BitOperations.PopCount((uint)SocketedVoidstoneMask(player)) : 0;
-        // Official PoE: Each completed Atlas bonus objective grants +1% (+10 permillage) chance for dropped maps to be +1 tier higher (0 in Ruthless).
-        int upgrade = (mods?.Get(Stat.MapTierBonusPermillage) ?? 0) + (tier > 0 ? AtlasBonusCompletedCount(player) * 10 : 0);
+        // Completed bonus objectives give map item quantity instead (AtlasProgress.ApplyCompletionQuantity), not tiers.
+        int upgrade = mods?.Get(Stat.MapTierBonusPermillage) ?? 0;
         // Official PoE: Map drop rarity is governed by Atlas map_dropped_maps_rarity_+% (NOT Player IIR).
         int mapRarity = mods?.Get(Stat.MapDroppedMapsRarityPlusPct) ?? 0;
         int uniqueMapPermillage = mods?.Get(Stat.MapDroppedMapAsRandomUniqueMapPermilliage) ?? 0;

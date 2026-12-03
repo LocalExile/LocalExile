@@ -393,7 +393,7 @@ public static class StrongboxLoot
         {
             int tier = MapRunOf(player)?.Area.Tier is int open and > 0 ? open : Math.Clamp(level - 67, 1, 16);
             int voidstones = tier > 0 ? System.Numerics.BitOperations.PopCount((uint)SocketedVoidstoneMask(player)) : 0;
-            int upgrade = stats.Get(global::Stat.MapTierBonusPermillage) + (tier > 0 ? AtlasBonusCompletedCount(player) * 10 : 0);
+            int upgrade = stats.Get(global::Stat.MapTierBonusPermillage);
             int mapRarity = stats.Get(global::Stat.MapDroppedMapsRarityPlusPct);
             int uniqueMapPermillage = stats.Get(global::Stat.MapDroppedMapAsRandomUniqueMapPermilliage);
             bool corruptEight = Stat("map_dropped_maps_are_corrupted_with_8_mods") != 0;
