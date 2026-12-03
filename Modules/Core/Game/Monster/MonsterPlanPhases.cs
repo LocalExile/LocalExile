@@ -9,8 +9,94 @@ readonly record struct MonsterPlanStep(
     double Now,
     (int X, int Y) At);
 
+readonly record struct MonsterTargetPhaseResult(
+    bool Skip,
+    (Player Owner, TotemState.Totem Source, double Until)? Decoy);
+
 public static partial class Game
 {
+    /// <summary>Leash, target ownership, aggro acquisition, and the brain mirror. Returns <c>Skip</c> when the caller must
+    /// continue to the next monster; otherwise <c>Decoy</c> is the decoy the later branches use.</summary>
+    static MonsterTargetPhaseResult PlanMonsterTarget(in MonsterPlanStep step, bool runner, double distance)
+    {
+        var (player, id, m, plan, cadence, now, at) = step;
+        var (mx, my) = at;
+        // Leash return walk back to SpawnAnchor: stepped on the runner even after dropping its player target.
+        if (m.ReturningHome && !m.Aggro)
+        {
+            if (!runner || !CanLeashReturn(player, id, m) || m.Walk.MovementBlocked(now))
+            {
+                if (runner) MonsterBrains.SetReturningHome(m, false, now);
+                return new(true, null);
+            }
+            double homeDist = Dist((mx, my), m.SpawnAnchor);
+            double reaggroAnchorCap = 1.5 * Math.Max(40, m.AggroRange);
+            Player? reaggroTarget = null;
+            if (homeDist <= reaggroAnchorCap)
+            {
+                double bestDist = MonsterNoticeRange(m);
+                foreach (var peer in player.Frames.Players())
+                {
+                    if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
+                    double pd = Dist((mx, my), peer.Walk.Position(now));
+                    if (pd <= bestDist) { bestDist = pd; reaggroTarget = peer; }
+                }
+            }
+            if (reaggroTarget is not null)
+            {
+                MonsterBrains.SetReturningHome(m, false, now);
+                MonsterBrains.SetTarget(m, reaggroTarget);
+                if (!ReferenceEquals(reaggroTarget, player))
+                {
+                    MonsterBrains.SetAggro(m, true);
+                    m.LastTarget = null;
+                    AlertPackLocked(reaggroTarget, m, (mx, my), now);
+                    return new(true, null);
+                }
+                // Fall through to normal aggro/combat on this player.
+            }
+            else if (homeDist <= 6 || (m.Walk.Reached && !m.Walk.ReachedGoal && m.LastTarget == m.SpawnAnchor))
+            {
+                MonsterBrains.SetReturningHome(m, false, now);
+                m.LastTarget = null;
+                return new(true, null);
+            }
+            else
+            {
+                if (now < m.BusyUntil || cadence.SwingPending(m)) return new(true, null);
+                bool onLeg = m.Leg is not null;
+                if (LockstepReorderDue(player, plan, m, cadence, now)
+                    && cadence.TryChase(m, m.SpawnAnchor, now, retryAfterArrival: now >= m.Walk.ArrivesAt && !onLeg, walking: now < m.Walk.ArrivesAt || onLeg))
+                {
+                    m.LastTarget = m.SpawnAnchor;
+                    m.SwingGeneration = null;
+                    var beforeHome = m.Walk.Save();
+                    var fromHome = PlaceMove(plan, m, m.SpawnAnchor, now);
+                    plan.MoveLegs.Add((id, m, NextPlannedAction(m), fromHome, double.IsNaN(plan.FrameStart) ? CutToLeg(m, m.SpawnAnchor, now, beforeHome) : m.SpawnAnchor));
+                }
+                return new(true, null);
+            }
+        }
+        // One player at a time: the instance's monster acts for whoever it targets, on that one's connection.
+        if (m.Hostile && !MonsterTargetsLocked(player, id, m, (mx, my), distance, now)) return new(true, null);
+        if (m.TemporarilyAllied && !TemporaryAllyDriverLocked(player, id, m, (mx, my), now)) return new(true, null);
+        if (!MonsterSummonMayAct(player, m, now)) return new(true, null);
+        var decoy = DecoyTarget(m, now);
+        if (m.Hostile && decoy is null && !(m.TauntedUntil > now && m.TauntingPlayerId == player.Id)
+            && GolemEnemyOrderLocked(player, id, m, now, distance)) return new(true, null);
+        if (!m.Aggro && distance <= MonsterNoticeRange(m))
+        {
+            MonsterBrains.SetAggro(m, true);
+            MonsterBrains.SetReturningHome(m, false, now);
+            m.LastTarget = null;
+            AlertPackLocked(player, m, (mx, my), now);
+        }
+        // Stage 1 mirror: the new brain records what the existing planner just decided. It never writes to the monster
+        // or changes an order; later stages replace it with the authoritative transitions.
+        if (MonsterAiNextEnabled) MonsterBrainObservation.Observe(m, now);
+        return new(false, decoy);
+    }
+
     /// <summary>The state-only gate of a planning pass: frozen/pinned, held by a Bear Trap, or fleeing. Returns true when
     /// the caller must skip the rest of this monster's pass. <paramref name="action"/> is the action factor the later
     /// phases also read.</summary>
