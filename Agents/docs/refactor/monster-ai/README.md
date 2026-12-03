@@ -14,8 +14,9 @@ extracted, decoy/taunt/priority-aware-nearest selectors, the composite behind
 `Game_AI_NEXT`, and all boss `NearestLivingTarget` calls centralized. Stage 3
 (planner and intents) is done: `PlanMonsterAi` is a two-line facade, the pass is
 split into phases, and movement/action intents are wired. Stage 4 (ability
-selector) is in progress: the ability model, legacy/utility selector seam, and
-parity corpus are landed; consumers are not switched yet.
+selector) is done: ability definitions, ordered policies, the legacy/utility
+seam behind `Game_AI_NEXT`, and a parity corpus over synthetic and real boss
+kits. Stage 5 (controller registry) is next.
 
 ## Read in this order
 
@@ -38,7 +39,7 @@ parity corpus are landed; consumers are not switched yet.
 | 1. Blackboard and state | [`02-blackboard-state.md`](02-blackboard-state.md) | Done (model + write mirror) |
 | 2. Perception and targeting | [`03-perception-targeting.md`](03-perception-targeting.md) | Done |
 | 3. Planner and intents | [`04-planner-intents.md`](04-planner-intents.md) | Done |
-| 4. Ability selector | [`05-ability-selector.md`](05-ability-selector.md) | In progress |
+| 4. Ability selector | [`05-ability-selector.md`](05-ability-selector.md) | Done |
 | 5. Controller registry | [`06-controller-registry.md`](06-controller-registry.md) | Planned |
 | 6. Phases and timeline | [`07-phases-timeline.md`](07-phases-timeline.md) | Planned |
 | 7. Scheduler and ownership | [`08-scheduler-ownership.md`](08-scheduler-ownership.md) | Planned |

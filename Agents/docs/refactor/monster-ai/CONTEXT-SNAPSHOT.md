@@ -1,6 +1,6 @@
 # Monster AI refactor — context snapshot
 
-Snapshot: 2026-12-03, branch `ai`, HEAD `faff75981`.
+Snapshot: 2026-12-03, branch `ai`, HEAD `1c20fd0cc`.
 Use this file first after a context compression, a hand-off, or a long pause.
 It links to the detailed stage files; it does not replace them.
 
@@ -12,7 +12,7 @@ It links to the detailed stage files; it does not replace them.
 | 1. Blackboard and state | Done (model + write mirror) | [`02-blackboard-state.md`](02-blackboard-state.md) |
 | 2. Perception and targeting | Done | [`03-perception-targeting.md`](03-perception-targeting.md) |
 | 3. Planner and intents | Done | [`04-planner-intents.md`](04-planner-intents.md) |
-| 4. Ability selector | In progress | [`05-ability-selector.md`](05-ability-selector.md) |
+| 4. Ability selector | Done | [`05-ability-selector.md`](05-ability-selector.md) |
 | 5. Controller registry | Planned | [`06-controller-registry.md`](06-controller-registry.md) |
 | 6. Phases and timeline | Planned | [`07-phases-timeline.md`](07-phases-timeline.md) |
 | 7. Scheduler and ownership | Planned | [`08-scheduler-ownership.md`](08-scheduler-ownership.md) |
@@ -22,9 +22,11 @@ It links to the detailed stage files; it does not replace them.
 
 Stage 3 is closed. `PlanMonsterAi` is a two-line facade, the pass is split into
 phases, and movement and action intents are wired. Stage 4 (ability selector) is
-in progress: the ability model, legacy/utility selector seam, ordered policies,
-and parity corpus are landed. `PlanMonsterKitChoice` and the blocked-shot call
-use `MonsterAbilitySelection` behind `Game_AI_NEXT`; legacy remains the default.
+done: the ability model, ordered policies, legacy/utility seam, and parity
+corpus are landed. `PlanMonsterKitChoice` and the blocked-shot call use
+`MonsterAbilitySelection` behind `Game_AI_NEXT`; legacy remains the default.
+Full suite is green in both flag modes; `PerfBench planner` is below baseline.
+Stage 5 (controller registry) is next.
 
 ## 2. Code map (post Stage 3)
 
@@ -94,9 +96,13 @@ New tests:
 
 ## 3. Current behavior
 
-- `Game_AI_NEXT=0`: legacy target selector, legacy brain mirror off by default.
+- `Game_AI_NEXT=0`: legacy target selector, legacy ability selector, legacy
+  brain mirror off by default.
 - `Game_AI_NEXT=1`: `DefaultTargetSelector` (decoy → taunt → priority-aware
-  nearest), brain observation/write mirror on.
+  nearest), `UtilityAbilitySelector` for kit choice, brain observation/write
+  mirror on.
+- `MonsterAbilitySelection.Select` is the ability seam in
+  `PlanMonsterKitChoice` and the blocked-shot branch.
 - `PlanMonsterAi` always runs through `MonsterAiPass`.
 - Boss `NearestLivingTarget` always runs through
   `MonsterPerception.NearestLiving`; that change is behavior-preserving and is
@@ -135,7 +141,12 @@ New tests:
    with `AttackSpeedPlusPct 35 vs 20`. It fails even with the AI test classes
    excluded and passes alone; it is not caused by this refactor. Stage gates
    exclude only that test and record it.
-10. **Build state.**
+10. **Ability selection is parity-first.**
+    `UtilityAbilitySelector` mirrors the legacy tier → used-time → first-effect
+    rank exactly; `MonsterAbilityPolicies.Allows` owns the Arakaali phase
+    restriction. Do not tune weights before the controller boundary is stable.
+    `Select` is allocation-free; `AbilityChoice` is the opt-in trace path.
+11. **Build state.**
     `dotnet build GameServer.slnx` is green: 0 errors, 0 warnings.
 
 ## 5. Test and build commands
@@ -245,17 +256,16 @@ dotnet run -c Release --project scripts/perf/PerfBench -- busy
 
 ## 7. Next work
 
-Stage 4 policies and planner seam are landed. Next:
+Stage 4 is done. Next is Stage 5, controller registry:
 
-1. Expand the parity corpus: more real boss kits, Arakaali phase state, teleport
-   opener, burst continuation, and walk-up timeout.
-2. Verify the blocked-shot call (`RangedBlocked`) under both flags.
-3. Run the full Gateway suite in both flag modes and `PerfBench planner`.
-4. Close the stage only after the full parity gate is green.
-5. Then Stage 5 (controller registry) can start.
+1. Read [`06-controller-registry.md`](06-controller-registry.md).
+2. Define the one controller interface and registry without migrating a boss.
+3. Migrate one boss closest to the target design; keep the old controller
+   selectable behind the same `Game_AI_NEXT` family until parity.
+4. Do not tune ability weights yet; Stage 4 parity is the safety net.
 
-Do not tune behavior before parity. `UtilityAbilitySelector.Select` is
-allocation-free; `AbilityChoice` is the opt-in diagnostic path.
+`UtilityAbilitySelector.Select` is allocation-free; `AbilityChoice` is the
+opt-in diagnostic path.
 
 ## 8. If context is lost
 
@@ -271,11 +281,12 @@ allocation-free; `AbilityChoice` is the opt-in diagnostic path.
 ## 9. Recent commit spine
 
 ```
+1c20fd0cc test(monster-ai): expand ability parity stateful cases (stage 4)
+896ed9931 refactor(monster-ai): move phase restriction into ability policy (stage 4)
 faff75981 test(monster-ai): cover planner ability selector seam (stage 4)
 94251df28 refactor(monster-ai): add ability policies and switch planner seam (stage 4)
 b5e928a9d refactor(monster-ai): keep ability selection allocation-free (stage 4)
 1601a9c6b test(monster-ai): add ability selector parity corpus (stage 4)
 e93684829 refactor(monster-ai): add ability definition and selector seam (stage 4)
 f46b9f501 docs(refactor): add lossless monster AI context snapshot
-3b478ab69 docs(refactor): close stage 3 with action intents
 ```
