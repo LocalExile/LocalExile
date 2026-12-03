@@ -1,6 +1,6 @@
 # Monster AI refactor — context snapshot
 
-Snapshot: 2026-12-03, branch `ai`, HEAD `ec728ec72`.
+Snapshot: 2026-12-03, branch `ai`, HEAD `5afd2eee3`.
 Use this file first after a context compression, a hand-off, or a long pause.
 It links to the detailed stage files; it does not replace them.
 
@@ -122,6 +122,7 @@ New tests:
 - `tests/GameServer.Gateway.Tests/MonsterAi/MonsterAbilitySelectorTests.cs`
 - `tests/GameServer.Gateway.Tests/MonsterAi/MonsterControllerTests.cs`
 - `tests/GameServer.Gateway.Tests/MonsterAi/MonsterEncounterTimelineTests.cs`
+- `tests/GameServer.Gateway.Tests/MonsterAi/MonsterAiParityTests.cs`
 - `tests/GameServer.Gateway.Tests/MonsterAi/AreaAiSchedulerTests.cs`
 - `tests/GameServer.Gateway.Tests/MonsterAi/IntentExecutorTests.cs`
 - `tests/GameServer.Gateway.Tests/MonsterAi/MonsterIntentQueueTests.cs`
@@ -194,11 +195,11 @@ Build once:
 dotnet build GameServer.slnx
 ```
 
-Fast loop after every slice (about 7 seconds, 115 tests):
+Fast loop after every slice (about 7 seconds, 117 tests):
 
 ```powershell
 dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
-  --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~MonsterEncounterTimelineTests|FullyQualifiedName~AreaAiSchedulerTests|FullyQualifiedName~IntentExecutorTests|FullyQualifiedName~MonsterIntentQueueTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests|FullyQualifiedName~AtlasBossDriveTests"
+  --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterAiParityTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~MonsterEncounterTimelineTests|FullyQualifiedName~AreaAiSchedulerTests|FullyQualifiedName~IntentExecutorTests|FullyQualifiedName~MonsterIntentQueueTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests|FullyQualifiedName~AtlasBossDriveTests"
 ```
 
 Flag-on fast loop:
@@ -207,7 +208,7 @@ Flag-on fast loop:
 $env:Game_AI_NEXT='1'
 try {
   dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
-    --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~MonsterEncounterTimelineTests|FullyQualifiedName~AreaAiSchedulerTests|FullyQualifiedName~IntentExecutorTests|FullyQualifiedName~MonsterIntentQueueTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests|FullyQualifiedName~AtlasBossDriveTests"
+    --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterAiParityTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~MonsterEncounterTimelineTests|FullyQualifiedName~AreaAiSchedulerTests|FullyQualifiedName~IntentExecutorTests|FullyQualifiedName~MonsterIntentQueueTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests|FullyQualifiedName~AtlasBossDriveTests"
 } finally { Remove-Item Env:Game_AI_NEXT }
 ```
 
@@ -323,6 +324,7 @@ opt-in diagnostic path.
 ## 9. Recent commit spine
 
 ```
+5afd2eee3 test(monster-ai): add planner parity for next path (stage 7)
 861ff585a test(monster-ai): cover cancel-once ownership (stage 7)
 50314f1fb refactor(monster-ai): cancel executor ownership on target change (stage 7)
 01a6a946c test(monster-ai): cover executor-owned tasks (stage 7)

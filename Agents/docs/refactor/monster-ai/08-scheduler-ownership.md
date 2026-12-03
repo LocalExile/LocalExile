@@ -234,14 +234,16 @@ Landed:
   The running task may finish, but it cannot release a newer generation.
 - Executor counters (`Started`, `Completed`, `Rejected`, `Cancelled`) are the
   live-trace evidence for the one-hour check.
+- Planner parity: the same deterministic harness scene produces the same
+  swings, moves, chases, and boss bars with the next path off and on.
 - Tests: `AreaAiSchedulerTests`, `IntentExecutorTests`,
-  `MonsterIntentQueueTests`.
+  `MonsterIntentQueueTests`, `MonsterAiParityTests`.
 
 This is model-only: the existing per-player `AreaMonsterAi` path and the
 `_ =` sends are unchanged. The next slice is the first wiring behind
 `Game_AI_NEXT`, one action type at a time.
 
-Verified: build 0 errors, 0 warnings; fast set 115/115 with `Game_AI_NEXT=0`
+Verified: build 0 errors, 0 warnings; fast set 117/117 with `Game_AI_NEXT=0`
 and `1`; `PerfBench planner` with the flag on is ~0.71 ms/step (baseline
 ~1.04 ms), so the heartbeat and executor-owned task stay inside budget.
 
@@ -270,6 +272,7 @@ aee3bebc8 refactor(monster-ai): run area scheduler and register spawns (stage 7)
 861ff585a test(monster-ai): cover cancel-once ownership (stage 7)
 908c166b8 refactor(monster-ai): add executor ownership counters (stage 7)
 ec728ec72 test(monster-ai): cover executor counters (stage 7)
+5afd2eee3 test(monster-ai): add planner parity for next path (stage 7)
 ```
 
 Next:
