@@ -1,0 +1,219 @@
+# Stage 3 — Planner and intents
+
+Status: Planned
+Depends on: Stages 1, 2
+Unblocks: Stages 4, 7
+Feature flag: `Game_AI_NEXT`
+Last updated: 2026-12-03
+
+## Goal
+
+Split `PlanMonsterAi` into a planner that returns declarative intents and a
+separate executor that turns intents into packets, movement, and contacts.
+
+The planner must not know about lockstep frames, sequence numbers, or
+`InstanceProtocol`.
+
+## Why now
+
+`PlanMonsterAi` is ~553 lines and mixes:
+
+- perception and target choice;
+- aggro, leash, and return-home;
+- ability selection;
+- chase, surround, and legs;
+- decoy, taunt, and minion targets;
+- lockstep frame placement and predictive differences;
+- packet construction through `MonsterAiOrders`;
+- logging and performance counters.
+
+This is why bugs like "order overtaken by frame" and "lost swing" are fixed
+inside the AI method. The decision and the wire are the same code.
+
+## Scope
+
+- Introduce `MonsterIntent` and its variants.
+- Split `PlanMonsterAi` into named planner phases.
+- Keep `MonsterAiPlan` as an intent list plus diagnostics.
+- Move packet construction and lockstep placement into an executor/presenter.
+- Preserve packet bytes and timing exactly.
+
+## Non-goals
+
+- Do not change ability selection; that is stage 4.
+- Do not change the scheduler or ownership; that is stage 7.
+- Do not rewrite boss controllers; they migrate in stages 5–6.
+- Do not change combat contact timing.
+- Do not remove `MonsterAiPlan` in one step; keep it as a compatibility wrapper
+  until the executor is stable.
+
+## Current state
+
+`Modules/Core/Game/Monster/Monsters.cs`:
+
+- `PlanMonsterAi` starts at ~1263 and is ~553 lines.
+- It builds `MonsterAiPlan` with `Moves`, `Chases`, `Legs`, `MoveLegs`,
+  `Swings`, `ArrivedSwings`, `WeaponSwings`, `DecoySwings`, `BossBars`,
+  `MinionSwings`, `Ailments`, `EndedActions`.
+- It calls `PlaceMove`, `CutToLeg`, `NextPlannedAction`, `LockstepReorderDue`,
+  `LockstepOrderFrom`, `PlaceLockstepChase`, `PlaceLockstepMoveLeg`.
+- `MonsterAiOrders` builds `InstanceProtocol.ActionStarted` packets.
+- `SendMonsterAiPlan` awaits sends and dispatches swings with fire-and-forget
+  `_ = RunPlannedMonsterSwing(...)`.
+
+`Modules/Core/Game/Monster/MonsterAiSystem.cs` runs the pass per player.
+
+## Target design
+
+### Intent
+
+```csharp
+abstract record MonsterIntent;
+
+record MoveTo(Cell To, MoveKind Kind) : MonsterIntent;
+record ChaseTo(Cell To) : MonsterIntent;
+record UseAbility(int Effect, TargetRef Target, AbilityUse Use) : MonsterIntent;
+record Wait(double Seconds) : MonsterIntent;
+record Face(Cell At) : MonsterIntent;
+record FleeTo(Cell To) : MonsterIntent;
+record ReturnHome(Cell To) : MonsterIntent;
+record SetState(string Name, int Value) : MonsterIntent;
+record EndAction(int ActionId) : MonsterIntent;
+```
+
+`TargetRef` is a small value: player id, monster id, cell, or self. It is not a
+`Player` reference in the intent.
+
+### Planner
+
+```csharp
+sealed class MonsterAiPlanner
+{
+    public MonsterAiPlan Plan(MonsterContext ctx, double now)
+    {
+        var perception = _perception.Update(ctx, now);
+        var target = _targetSelector.Select(ctx);
+        var state = _stateMachine.Update(ctx, target, now);
+        var action = _abilitySelector.Select(ctx, target, now);
+        var movement = _movementPlanner.Plan(ctx, target, action, now);
+        return new MonsterAiPlan(state, target, action, movement, diagnostics);
+    }
+}
+```
+
+Planner phases:
+
+1. `UpdatePerception`
+2. `SelectTarget`
+3. `UpdateState` (aggro, leash, return, flee)
+4. `SelectAbility`
+5. `PlanMovement` (chase, legs, surround)
+6. `BuildDiagnostics`
+
+Each phase returns data. No packets, no `await`, no `_ =`.
+
+### Executor / presenter
+
+```csharp
+interface IMonsterIntentExecutor
+{
+    Task Execute(Player player, uint monsterId, MonsterIntent intent);
+}
+```
+
+`NetcodePresenter` owns:
+
+- lockstep vs predictive order placement;
+- `ActionStarted`, `ActionStartedNow`, `ActionEnded`;
+- sequence numbers and `MonsterOrderFlags`;
+- frame-start placement;
+- packet logs.
+
+The presenter may need the old `MonsterAiPlan` lists during migration. Keep a
+thin adapter until all intents are migrated.
+
+## Migration strategy
+
+Do not rewrite the whole method in one commit. Extract one phase at a time:
+
+1. `UpdatePerception` + `SelectTarget` (uses stage 2).
+2. `UpdateState` (aggro, leash, return, flee).
+3. `PlanMovement` (chase, legs, surround).
+4. `SelectAbility` (still calls `BossKits.Choose`).
+5. `BuildIntents` (replaces `MonsterAiPlan` lists).
+6. `IntentExecutor` + `NetcodePresenter`.
+
+After each step, compare golden traces and packet bytes.
+
+## Tasks
+
+1. Add intent records and `MonsterAiPlan` wrapper.
+2. Extract `UpdatePerception`, `SelectTarget`, `UpdateState` into methods/classes.
+3. Extract `PlanMovement` from the chase/leg/surround blocks.
+4. Extract `SelectAbility` (temporary wrapper around `BossKits.Choose`).
+5. Add `IntentExecutor` and `NetcodePresenter`.
+6. Move lockstep placement out of the planner.
+7. Delete dead `MonsterAiPlan` fields.
+8. Update tests and stage result.
+
+## Acceptance criteria
+
+- `PlanMonsterAi` is below 100 lines.
+- No planner method constructs a packet or reads `InstanceProtocol`.
+- No planner method checks `LockstepClient` or `FrameStart`.
+- Packet bytes are identical on the characterization scenarios.
+- Lockstep and predictive produce the same authoritative outcome.
+- `Game_AI_NEXT=0` still uses the old path until stage 7.
+- `PerfBench planner` is no worse than baseline.
+
+## Tests
+
+| Test | What it proves |
+|---|---|
+| `Planner_Returns_MoveTo_Instead_Of_Packet` | Decision/presentation split |
+| `Planner_Chase_And_Leash_Intents` | State behavior parity |
+| `Planner_Melee_And_Ranged_Intents` | Ability/movement parity |
+| `Planner_Lockstep_Does_Not_Know_Frames` | No frame logic in planner |
+| `Presenter_Lockstep_And_Predictive_Same_Outcome` | Netcode parity |
+| `Presenter_Packet_Bytes_Unchanged` | Wire parity |
+| `Planner_Perf_No_Worse_Than_Baseline` | No regression |
+
+## Risks and rollback
+
+| Risk | Mitigation |
+|---|---|
+| Intent ordering changes timing | Golden traces; migrate one intent type at a time |
+| Lockstep frame behavior drifts | Presenter parity tests; keep old path behind flag |
+| Planner still reads legacy fields | Encapsulate in `MonsterContext`; compiler helps |
+| `MonsterAiPlan` compatibility | Keep a thin adapter until stage 7 |
+| Performance regression | `PerfBench planner` before/after each extraction |
+
+Rollback: revert the stage commits. The old `MonsterAiPlan` path remains until
+the end of the stage.
+
+## Context capsule
+
+- [Plan](PLAN.md)
+- [Context](00-context.md)
+- `PlanMonsterAi`, `MonsterAiPlan`, `MonsterAiOrders`:
+  `Modules/Core/Game/Monster/Monsters.cs`
+- `AreaMonsterAi`, `SendMonsterAiPlan`:
+  `Modules/Core/Game/Monster/MonsterAiSystem.cs`
+- Research: functional core / imperative shell
+  https://seanh.cc/2014/07/27/functional-core-imperative-shell
+- Research: server tick architecture and input queues
+  https://sourcegame.net/forum/article/37-game-server-tick-architecture-fixed-update-loops-lag-compensation-interest-management-and-perform
+
+## Commit checkpoint
+
+```
+refactor(monster-ai): add monster intent model (stage 3)
+refactor(monster-ai): extract planner perception and target phases (stage 3)
+refactor(monster-ai): extract planner movement and ability phases (stage 3)
+refactor(monster-ai): move netcode to intent presenter (stage 3)
+test(monster-ai): add planner intent and packet parity tests (stage 3)
+```
+
+## Result
+
+_To be filled when the stage is complete._
