@@ -1,3 +1,5 @@
+using GameServer.Core.World;
+
 namespace GameServer.Gateway.Tests;
 
 /// <summary>Stage 7 scheduler core: one plan per due brain, cadence, death unregister, and stale entries after a
@@ -78,6 +80,40 @@ public sealed class AreaAiSchedulerTests
         });
 
         Assert.Equal(1, planned);
+    }
+
+    [Fact]
+    public void Scheduler_drops_a_dead_body_before_planning()
+    {
+        var scheduler = new AreaAiScheduler();
+        var brain = new MonsterBrain();
+        var dead = new SpawnedMonster("dead", new PlayerWalk(0, 0, 8), 60, 2, 100) { Dead = true };
+        scheduler.Register(brain, dead, 0);
+
+        int planned = 0;
+        scheduler.Tick(0, (_, _) => planned++);
+
+        Assert.Equal(0, planned);
+        Assert.Equal(0, scheduler.Count);
+    }
+
+    [Fact]
+    public void Scheduler_plans_a_living_body()
+    {
+        var scheduler = new AreaAiScheduler();
+        var brain = new MonsterBrain();
+        var living = new SpawnedMonster("living", new PlayerWalk(0, 0, 8), 60, 2, 100);
+        scheduler.Register(brain, living, 0);
+
+        int planned = 0;
+        scheduler.Tick(0, (b, now) =>
+        {
+            planned++;
+            b.NextThinkAt = now + 1;
+        });
+
+        Assert.Equal(1, planned);
+        Assert.Equal(1, scheduler.Count);
     }
 
     [Fact]
