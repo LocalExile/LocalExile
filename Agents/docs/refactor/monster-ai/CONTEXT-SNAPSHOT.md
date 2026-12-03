@@ -1,6 +1,6 @@
 # Monster AI refactor — context snapshot
 
-Snapshot: 2026-12-03, branch `ai`, HEAD `1475e0bc6` (plus the Stage 7 documentation commit).
+Snapshot: 2026-12-03, branch `ai`, HEAD `d6349e7b3` (plus the Stage 8 documentation commit).
 Use this file first after a context compression, a hand-off, or a long pause.
 It links to the detailed stage files; it does not replace them.
 
@@ -16,7 +16,7 @@ It links to the detailed stage files; it does not replace them.
 | 5. Controller registry | Done | [`06-controller-registry.md`](06-controller-registry.md) |
 | 6. Phases and timeline | Done | [`07-phases-timeline.md`](07-phases-timeline.md) |
 | 7. Scheduler and ownership | Done (accelerated soak; formal 60-minute soak in Stage 10) | [`08-scheduler-ownership.md`](08-scheduler-ownership.md) |
-| 8. AI LOD and performance | Planned | [`09-ai-lod-performance.md`](09-ai-lod-performance.md) |
+| 8. AI LOD and performance | Done (async path workers deferred) | [`09-ai-lod-performance.md`](09-ai-lod-performance.md) |
 | 9. Debug and tests | Planned | [`10-debug-tests.md`](10-debug-tests.md) |
 | 10. Cleanup and validation | Planned | [`11-cleanup-validation.md`](11-cleanup-validation.md) |
 
@@ -42,6 +42,15 @@ Area-pass soak 2026-12-03 22:11–22:39 under `Game_AI_NEXT=1` (regular client
 `scheduler=28 started=14685 completed=14685 rejected=0 cancelled=0 active=0
 pending=0 invariant=ok`. Full Gateway suite after the slice is 1 441 passed,
 1 skipped in both flag modes.
+
+Stage 8 (AI LOD and performance) is done: `Game_AI_LOD=1` (requires
+`Game_AI_NEXT=1`) slows only idle brains (`MonsterAiThink`), wakes them on
+damage/wake-zone/pack-alert/engagement, budgets the area pass (`AiTickBudget`,
+4 ms) and gates synchronous path requests (`PathRequestQueue`, 32/frame).
+Engaged monsters keep the one-step cadence. Fast set is 128/128; the full suite
+is 1 448 passed, 1 skipped in both modes. Live smoke: `lod=1 budgetHits=0
+invariant=ok` with continuous melee and ranged attacks. Async path workers are
+deferred; paths stay synchronous for lockstep.
 
 ## 2. Code map (post Stage 3)
 
@@ -84,6 +93,13 @@ New production files:
   - one active action per monster; contact/cancel once.
 - `Modules/Core/Game/Monster/MonsterIntentQueue.cs`
   - per-monster ordered intent queue.
+- `Modules/Core/Game/Monster/MonsterAiThink.cs`
+  - Stage 8 think-interval policy (engaged step; idle 60/120-cell tiers).
+- `Modules/Core/Game/Monster/AiTickBudget.cs`
+  - per-area-frame planning budget; first monster always allowed.
+- `Modules/Core/Game/Monster/PathRequestQueue.cs`
+  - per-frame synchronous path admission (32/frame); deferred requests are
+    retried on the next think.
 - `Modules/Core/Game/Monster/MonsterEncounterTimeline.cs`
   - `TriggerKind`, `Trigger`, `TriggerContext`;
   - `PhaseDefinition`, `PhaseController`, `TimelineEvent`, `EncounterTimeline`;
@@ -265,6 +281,27 @@ New tests:
     A short smoke only shows that the path starts and swings. The formal hour is
     still the validation gate, even when a 28-minute churn run is recorded as
     accelerated evidence.
+21. **LOD only slows idle brains.**
+    `MonsterAiThink.Interval` returns the step cadence for `Aggro` or any
+    non-`Idle` state. Do not lower an engaged monster's cadence before golden
+    traces/protocol comparison: the current stage keeps active combat at one
+    step per area frame.
+22. **`Game_AI_LOD` requires `Game_AI_NEXT=1`.**
+    The interval is applied by the area scheduler. With the legacy per-player
+    path the flag has no effect and must not be reported as active.
+23. **Wake is an event, not a poll.**
+    Player hits, wake-zone entry, pack alerts, reaggro, and post-target
+    engagement pull `NextThinkAt` forward. A new slow path that sets aggro or a
+    target without calling `MonsterBrains.Wake` will delay that monster by up to
+    its LOD interval.
+24. **Paths stay synchronous.**
+    `PathRequestQueue` is an admission budget, not a worker queue: lockstep
+    placement and walk snapshots need the path result in the same pass.
+    Requests over 32/frame are retried on the next think, not dropped.
+25. **`PerfBench busy` LOD knobs.**
+    `Game_PERF_IDLE`, `Game_PERF_IDLE_MIN`, `Game_PERF_IDLE_SPREAD` size the
+    idle crowd; `AI thinks per game second` is the deterministic LOD metric,
+    CPU is noisy on a shared machine and dominated by the engaged crowd.
 
 ## 5. Test and build commands
 
@@ -274,7 +311,7 @@ Build once:
 dotnet build GameServer.slnx
 ```
 
-Fast loop after every slice (about 8–10 seconds, 121 tests):
+Fast loop after every slice (about 8–10 seconds, 128 tests):
 
 ```powershell
 dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
@@ -431,17 +468,19 @@ idle crowd.
 
 ## 7. Next work
 
-Stage 7 is closed with accelerated live evidence. Next is Stage 8
-(`09-ai-lod-performance.md`):
+Stage 8 is done. Next are Stage 9 (`10-debug-tests.md`: inspect/trace/replay,
+deterministic tests) and Stage 10 (`11-cleanup-validation.md`):
 
-1. Use the scheduler's due set for real `ThinkInterval` values by state and
-   distance; the scheduler, not per-player cadence, already owns
-   `NextThinkAt`.
-2. Add a tick budget and metrics; defer, do not drop, engaged monsters.
-3. Add the path-request queue and wake-on-damage immediate think.
-4. Keep the player-major candidate order until think intervals actually differ;
-   then a monster-major order can be considered with parity tests.
-5. At Stage 10, run the deferred formal one-hour soak on the final build.
+1. Add the AI inspect/trace surface and the deterministic replay tests Stage 9
+   asks for; `Game_TRACE=ai` already prints ownership, LOD, budget, and path
+   counters.
+2. Keep the player-major candidate order until think intervals actually differ
+   in a way golden traces can compare; a monster-major order remains a later,
+   tested change.
+3. Asynchronous path workers stay out of scope: lockstep placement needs the
+   path in the same pass. `PathRequestQueue` is the admission budget.
+4. At Stage 10, run the deferred formal one-hour soak on the final build and
+   validate `PerfBench busy`/`planner` against the baseline.
 
 Do not tune ability weights yet; the Stage 4 parity corpus is the safety net.
 `UtilityAbilitySelector.Select` is allocation-free; `AbilityChoice` is the
@@ -461,6 +500,13 @@ opt-in diagnostic path.
 ## 9. Recent commit spine
 
 ```
+d6349e7b3 test(monster-ai): cover the path request budget (stage 8)
+44698a24e feat(monster-ai): budget AI path requests (stage 8)
+6d5a9324c test(monster-ai): cover the AI tick budget (stage 8)
+db98473b7 feat(monster-ai): budget the area AI tick (stage 8)
+e8620ab79 test(monster-ai): cover LOD think intervals and wake (stage 8)
+3c57ed42b feat(monster-ai): add simulation LOD think intervals (stage 8)
+7687cecd7 perf(monster-ai): extend busy for LOD measurement (stage 8)
 8bbbcca37 test(monster-ai): cover the area think gate (stage 7)
 49b14717d refactor(monster-ai): cache the area think gate lookup (stage 7)
 1475e0bc6 refactor(monster-ai): run area AI on an area-owned pass (stage 7)

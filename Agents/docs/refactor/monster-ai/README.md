@@ -26,7 +26,10 @@ lifecycle. Stage 7 (scheduler and ownership) is done: one area-owned pass and
 one area cadence replace per-player `AreaAis` on the new path, and the scheduler
 is the think clock. `AreaAis` remains only for `Game_AI_NEXT=0`. The final build
 ran a 28-minute churn soak (14 685 actions, clean invariant); the formal
-one-hour build soak moves to Stage 10 validation.
+one-hour build soak moves to Stage 10 validation. Stage 8 (AI LOD and
+performance) is done: idle brains think slower behind `Game_AI_LOD`, wake on
+damage/approach/alerts, and the area pass and synchronous path requests are
+budgeted. Engaged combat keeps the old cadence; async path workers are deferred.
 
 ## Read in this order
 
@@ -53,7 +56,7 @@ one-hour build soak moves to Stage 10 validation.
 | 5. Controller registry | [`06-controller-registry.md`](06-controller-registry.md) | Done |
 | 6. Phases and timeline | [`07-phases-timeline.md`](07-phases-timeline.md) | Done |
 | 7. Scheduler and ownership | [`08-scheduler-ownership.md`](08-scheduler-ownership.md) | Done (accelerated soak; formal 60-min in Stage 10) |
-| 8. AI LOD and performance | [`09-ai-lod-performance.md`](09-ai-lod-performance.md) | Planned |
+| 8. AI LOD and performance | [`09-ai-lod-performance.md`](09-ai-lod-performance.md) | Done (async path workers deferred) |
 | 9. Debug and tests | [`10-debug-tests.md`](10-debug-tests.md) | Planned |
 | 10. Cleanup and validation | [`11-cleanup-validation.md`](11-cleanup-validation.md) | Planned |
 
