@@ -488,9 +488,12 @@ public sealed partial class UniqueCatalog
 
     /// <summary>The rolls of the unique an item is, for currency that rerolls its values; null for any other item.</summary>
     public StatRoll? RollsOf(Item item) =>
-        item.Rarity == ItemRarity.Unique && All.FirstOrDefault(d => items.Find(d.BaseTypeId) is { } baseType && baseType.Hash == item.TypeHash
-            && Identity(d, baseType) is { } id && item.NameWords.Contains(id.Word)) is { } definition
-            ? (mod, section, stat) => RollOf(definition, mod, section, stat) : null;
+        DefinitionOf(item) is { } definition ? (mod, section, stat) => RollOf(definition, mod, section, stat) : null;
+
+    /// <summary>The definition a unique item was made from (its base type and name word), or null.</summary>
+    public Definition? DefinitionOf(Item item) =>
+        item.Rarity == ItemRarity.Unique ? All.FirstOrDefault(d => items.Find(d.BaseTypeId) is { } baseType
+            && baseType.Hash == item.TypeHash && Identity(d, baseType) is { } id && item.NameWords.Contains(id.Word)) : null;
 
     /// <summary>Ancient Orb ("Reforges a unique equipment as another of the same item class"): another unique of the class,
     /// by <paramref name="weight"/> (ItemDrops.UniqueWeight: a Mageblood stays rare), keeping the item's level, quality,
