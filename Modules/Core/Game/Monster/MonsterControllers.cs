@@ -65,10 +65,42 @@ static class MonsterControllers
         new PredicateMonsterController("act-9-to-10", static v => Act9To10Encounters.IsBossControllerVariety(v.Id)),
     ];
 
+    // The old Monsters.cs `??` chain, in the same order. These providers return null when the variety is not theirs, so
+    // the order is the only priority. A dedicated controller later replaces its entry.
+    static readonly Func<MonsterControllerContext, IReadOnlyList<GrantedSkill>?>[] SkillProviders =
+    [
+        static c => Sirus.SkillsFor(c.Player, c.Variety, c.Level),
+        static c => KitavaActFive.SkillsFor(c.Player, c.Variety, c.Level),
+        static c => KitavaActTen.SkillsFor(c.Player, c.Variety, c.Level),
+        static c => DepravedTrinity.SkillsFor(c.Player, c.Variety, c.Level),
+        static c => VaalOversoul.SkillsFor(c.Player, c.Variety, c.Level),
+        static c => DoedreSewers.SkillsFor(c.Player, c.Variety, c.Level),
+        static c => BrineKing.SkillsFor(c.Player, c.Variety, c.Level, c.Attack),
+        static c => Arakaali.SkillsFor(c.Player, c.Variety, c.Level),
+        static c => IzaroSkills.SkillsFor(c.Player, c.Variety, c.Level, c.Attack, c.Skill),
+        static c => IzaroIdols.SkillsFor(c.Player, c.Variety, c.Level, c.Attack, c.Skill),
+        static c => GoddessOfJustice.SkillsFor(c.Player, c.Variety, c.Level, c.Attack, c.Skill),
+        static c => KingInMists.SkillsFor(c.Player, c.Variety, c.Level, c.Attack),
+        static c => AtlasBosses.SkillsFor(c.Player, c.Variety, c.Level, c.Attack),
+        static c => KingInMists.IsFetish(c.Variety)
+            ? KingInMists.FetishSkillsFor(c.Player, c.Variety, c.Level, c.Attack)
+            : null,
+    ];
+
     // A Variety outlives this module; the match object must not pin it or this load across a hot reload.
     static readonly RuleTable<MonsterCatalog.Variety, Match> Matches = new();
 
     internal static IReadOnlyList<IMonsterController> All => Controllers;
+
+    /// <summary>The actor's scripted skill list, or null for an ordinary monster. This is the old
+    /// <c>Sirus.SkillsFor ?? Kitava... ?? AtlasBosses...</c> chain moved behind one call.</summary>
+    public static IReadOnlyList<GrantedSkill>? SkillsFor(in MonsterControllerContext context)
+    {
+        for (int i = 0; i < SkillProviders.Length; i++)
+            if (SkillProviders[i](context) is { } skills)
+                return skills;
+        return null;
+    }
 
     public static IMonsterController? For(MonsterCatalog.Variety? variety) =>
         variety is null ? null : Matches.GetValue(variety, static v => new(Find(v))).Controller;
