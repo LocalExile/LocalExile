@@ -49,6 +49,7 @@ sealed class MonsterBrain
 
     public MonsterState State { get; private set; } = MonsterState.Idle;
     public Player? Target;
+    public bool Aggro;
     public (int X, int Y) LastKnownTarget;
     public double NextThinkAt;
     public MonsterAction? Action { get; private set; }
@@ -76,7 +77,7 @@ sealed class MonsterBrain
     /// <summary>Updates the mirror used while the old fields are still authoritative. It bypasses the transition
     /// matrix on purpose: it records what the existing code already decided, so it cannot reject a real state. Later
     /// stages replace this with the authoritative <see cref="TryEnter"/> path.</summary>
-    public void Observe(MonsterState state, Player? target, (int X, int Y) lastKnownTarget, double now)
+    public void Observe(MonsterState state, Player? target, bool aggro, (int X, int Y) lastKnownTarget, double now)
     {
         if (State != state)
         {
@@ -84,6 +85,7 @@ sealed class MonsterBrain
             PhaseEnteredAt = now;
         }
         Target = target;
+        Aggro = aggro;
         LastKnownTarget = lastKnownTarget;
         NextThinkAt = now;
     }
@@ -185,6 +187,21 @@ static class MonsterBrains
 
     public static MonsterBrain? Find(SpawnedMonster monster) =>
         Table.TryGetValue(monster, out var brain) ? brain : null;
+
+    /// <summary>Writes aggro to the old field and, on the new path, to the brain. One setter keeps the two in step
+    /// while reads still come from the field.</summary>
+    public static void SetAggro(SpawnedMonster monster, bool aggro)
+    {
+        monster.Aggro = aggro;
+        if (Game.MonsterAiNextEnabled) Of(monster).Aggro = aggro;
+    }
+
+    /// <summary>Writes the acting player to the old field and, on the new path, to the brain.</summary>
+    public static void SetTarget(SpawnedMonster monster, Player? target)
+    {
+        monster.Target = target;
+        if (Game.MonsterAiNextEnabled) Of(monster).Target = target;
+    }
 }
 
 /// <summary>Read-only bridge from the current fields to <see cref="MonsterBrain"/> while stage 1 migrates them. It
@@ -194,7 +211,7 @@ static class MonsterBrainObservation
     public static void Observe(SpawnedMonster monster, double now)
     {
         var brain = MonsterBrains.Of(monster);
-        brain.Observe(Derive(monster, now), monster.Target,
+        brain.Observe(Derive(monster, now), monster.Target, monster.Aggro,
             monster.LastTarget ?? monster.Walk.Position(now), now);
     }
 

@@ -458,7 +458,7 @@ public static partial class Game
     {
         var affixes = MonsterModRolls.Create(original.Mods, original.NameWords, rarity, level);
         return SpawnPackMonster(0, player, variety, level, rarity, at.X, at.Y, log: false, alone: false,
-            mods: affixes, extraMods: extraMods, owned: (_, monster) => monster.Aggro = true, rebuildAffixes: true);
+            mods: affixes, extraMods: extraMods, owned: (_, monster) => MonsterBrains.SetAggro(monster, true), rebuildAffixes: true);
     }
 
     /// <summary>Spawns a hostile monster with its native pools and registers it in the encounter at admission.</summary>
@@ -1203,11 +1203,11 @@ public static partial class Game
             var at = mate.Walk.Position(now);
             double dx = at.X - origin.X, dy = at.Y - origin.Y;
             if (dx * dx + dy * dy > r2) continue;
-            mate.Aggro = true;
+            MonsterBrains.SetAggro(mate, true);
             mate.ReturningHome = false;
             mate.LastTarget = null;
             if (mate.Target is null && player.PlayerLife > 0 && !InGracePeriod(player))
-                mate.Target = player;
+                MonsterBrains.SetTarget(mate, player);
         }
         if (MonsterEmerge.SchedulePackEmergeLocked(player, packId, origin, now, excludeId: source.ObjectId))
             WatchBuried(player);
@@ -1344,10 +1344,10 @@ public static partial class Game
                     if (reaggroTarget is not null)
                     {
                         m.ReturningHome = false;
-                        m.Target = reaggroTarget;
+                        MonsterBrains.SetTarget(m, reaggroTarget);
                         if (!ReferenceEquals(reaggroTarget, player))
                         {
-                            m.Aggro = true;
+                            MonsterBrains.SetAggro(m, true);
                             m.LastTarget = null;
                             AlertPackLocked(reaggroTarget, m, (mx, my), now);
                             continue;
@@ -1385,7 +1385,7 @@ public static partial class Game
                     && GolemEnemyOrderLocked(player, id, m, now, d)) continue;
                 if (!m.Aggro && d <= MonsterNoticeRange(m))
                 {
-                    m.Aggro = true;
+                    MonsterBrains.SetAggro(m, true);
                     m.ReturningHome = false;
                     m.LastTarget = null;
                     AlertPackLocked(player, m, (mx, my), now);
@@ -1418,8 +1418,8 @@ public static partial class Game
                 else if (decoy is null && m.Aggro && !m.Fleeing && !player.Minions.Owns(id) && !m.TemporarilyAllied
                     && (d > MonsterLeashRange(m) || (CanLeashReturn(player, id, m) && Dist((mx, my), m.SpawnAnchor) > 2.0 * Math.Max(40, m.AggroRange))))
                 {
-                    m.Aggro = false;
-                    m.Target = null;
+                    MonsterBrains.SetAggro(m, false);
+                    MonsterBrains.SetTarget(m, null);
                     m.SwingGeneration = null;
                     m.LastTarget = null;
                     m.ClientChase = null;
