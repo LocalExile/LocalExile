@@ -30,6 +30,11 @@ one-hour build soak moves to Stage 10 validation. Stage 8 (AI LOD and
 performance) is done: idle brains think slower behind `Game_AI_LOD`, wake on
 damage/approach/alerts, and the area pass and synchronous path requests are
 budgeted. Engaged combat keeps the old cadence; async path workers are deferred.
+Stage 9 (debug and tests) is done for the Core API: `Game.Snapshot`, an opt-in
+bounded trace with ability scores, a timeline view, and a deterministic
+stale-swing replay; the full-suite gate also exposed and fixed an executor
+bookkeeping race. The `/ai` command in `gm-commands` is a LocalExile-Mods
+follow-up because the name is taken and that checkout has unrelated work.
 
 ## Read in this order
 
@@ -57,7 +62,7 @@ budgeted. Engaged combat keeps the old cadence; async path workers are deferred.
 | 6. Phases and timeline | [`07-phases-timeline.md`](07-phases-timeline.md) | Done |
 | 7. Scheduler and ownership | [`08-scheduler-ownership.md`](08-scheduler-ownership.md) | Done (accelerated soak; formal 60-min in Stage 10) |
 | 8. AI LOD and performance | [`09-ai-lod-performance.md`](09-ai-lod-performance.md) | Done (async path workers deferred) |
-| 9. Debug and tests | [`10-debug-tests.md`](10-debug-tests.md) | Planned |
+| 9. Debug and tests | [`10-debug-tests.md`](10-debug-tests.md) | Done (Core API; `/ai` in gm-commands deferred) |
 | 10. Cleanup and validation | [`11-cleanup-validation.md`](11-cleanup-validation.md) | Planned |
 
 Update this table when a stage starts, pauses, or finishes.

@@ -1,6 +1,6 @@
 # Monster AI refactor — context snapshot
 
-Snapshot: 2026-12-03, branch `ai`, HEAD `d6349e7b3` (plus the Stage 8 documentation commit).
+Snapshot: 2026-12-04, branch `ai`, HEAD `9113e77af` (plus the Stage 9 documentation commit).
 Use this file first after a context compression, a hand-off, or a long pause.
 It links to the detailed stage files; it does not replace them.
 
@@ -17,7 +17,7 @@ It links to the detailed stage files; it does not replace them.
 | 6. Phases and timeline | Done | [`07-phases-timeline.md`](07-phases-timeline.md) |
 | 7. Scheduler and ownership | Done (accelerated soak; formal 60-minute soak in Stage 10) | [`08-scheduler-ownership.md`](08-scheduler-ownership.md) |
 | 8. AI LOD and performance | Done (async path workers deferred) | [`09-ai-lod-performance.md`](09-ai-lod-performance.md) |
-| 9. Debug and tests | Planned | [`10-debug-tests.md`](10-debug-tests.md) |
+| 9. Debug and tests | Done (Core API + replay; `/ai` in gm-commands deferred) | [`10-debug-tests.md`](10-debug-tests.md) |
 | 10. Cleanup and validation | Planned | [`11-cleanup-validation.md`](11-cleanup-validation.md) |
 
 Stage 3 is closed. `PlanMonsterAi` is a two-line facade, the pass is split into
@@ -47,10 +47,20 @@ Stage 8 (AI LOD and performance) is done: `Game_AI_LOD=1` (requires
 `Game_AI_NEXT=1`) slows only idle brains (`MonsterAiThink`), wakes them on
 damage/wake-zone/pack-alert/engagement, budgets the area pass (`AiTickBudget`,
 4 ms) and gates synchronous path requests (`PathRequestQueue`, 32/frame).
-Engaged monsters keep the one-step cadence. Fast set is 128/128; the full suite
-is 1 448 passed, 1 skipped in both modes. Live smoke: `lod=1 budgetHits=0
+Engaged monsters keep the one-step cadence. Fast set is 134/134; the full suite
+is 1 454 passed, 1 skipped in both modes. Live smoke: `lod=1 budgetHits=0
 invariant=ok` with continuous melee and ranged attacks. Async path workers are
 deferred; paths stay synchronous for lockstep.
+
+Stage 9 (debug and tests) is done for the Core API: `Game.Snapshot` reports
+state/target/phase/action/next think/cooldowns/timeline events;
+`MonsterAiTrace` is an opt-in bounded ring (zero allocation when off) recording
+target, state, and ability scores; a deterministic replay reproduces the
+stale-swing cancellation. The full-suite run exposed a real executor race
+(`PendingTasks` vs a completing task) and it is fixed with one lock. The `/ai`
+command in `gm-commands` is deferred: `/ai` is already taken there, and the
+LocalExile-Mods checkout has unrelated uncommitted work on `feat/maven-beams`.
+A local `/aidebug` script mod proved the API live.
 
 ## 2. Code map (post Stage 3)
 
@@ -95,6 +105,9 @@ New production files:
   - per-monster ordered intent queue.
 - `Modules/Core/Game/Monster/MonsterAiThink.cs`
   - Stage 8 think-interval policy (engaged step; idle 60/120-cell tiers).
+- `Modules/Core/Game/Monster/MonsterAiDebug.cs`
+  - `MonsterAiSnapshot` and `Game.Snapshot`;
+  - `MonsterAiTrace` opt-in bounded ring and `MonsterAiTimelines`.
 - `Modules/Core/Game/Monster/AiTickBudget.cs`
   - per-area-frame planning budget; first monster always allowed.
 - `Modules/Core/Game/Monster/PathRequestQueue.cs`
@@ -302,6 +315,21 @@ New tests:
     `Game_PERF_IDLE`, `Game_PERF_IDLE_MIN`, `Game_PERF_IDLE_SPREAD` size the
     idle crowd; `AI thinks per game second` is the deterministic LOD metric,
     CPU is noisy on a shared machine and dominated by the engaged crowd.
+26. **Trace off is one static read.**
+    `MonsterAiTrace.Enabled` is the only check `ChangeTarget`/the observation
+    mirror perform when off; do not build a detail string before it. The
+    zero-allocation test guards this.
+27. **A dead player stops the area pass.**
+    `MonsterAiPass.Run` returns an empty plan when `PlayerLife == 0`, so a dead
+    character also records no trace. A "no trace" reply on a dead character is
+    expected, not a broken ring.
+28. **`/ai` is already a gm-commands name.**
+    The Stage 9 verbs must extend that command or use a distinct name. The
+    local smoke used `/aidebug`; the official command is a LocalExile-Mods PR.
+29. **Executor bookkeeping is locked.**
+    Send tasks complete on their own threads; `PendingTasks`, `Start`,
+    cancellation, and completions share one lock. A new mutation of
+    `active`/`pending` outside it reopens the full-suite flake.
 
 ## 5. Test and build commands
 
@@ -311,11 +339,11 @@ Build once:
 dotnet build GameServer.slnx
 ```
 
-Fast loop after every slice (about 8–10 seconds, 128 tests):
+Fast loop after every slice (about 8–10 seconds, 134 tests):
 
 ```powershell
 dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
-  --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterAiParityTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~MonsterEncounterTimelineTests|FullyQualifiedName~AreaAiSchedulerTests|FullyQualifiedName~IntentExecutorTests|FullyQualifiedName~MonsterIntentQueueTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests|FullyQualifiedName~AtlasBossDriveTests"
+  --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterAiParityTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~MonsterEncounterTimelineTests|FullyQualifiedName~AreaAiSchedulerTests|FullyQualifiedName~IntentExecutorTests|FullyQualifiedName~MonsterIntentQueueTests|FullyQualifiedName~MonsterAiDebugTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests|FullyQualifiedName~AtlasBossDriveTests"
 ```
 
 Flag-on fast loop:
@@ -324,7 +352,7 @@ Flag-on fast loop:
 $env:Game_AI_NEXT='1'
 try {
   dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
-    --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterAiParityTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~MonsterEncounterTimelineTests|FullyQualifiedName~AreaAiSchedulerTests|FullyQualifiedName~IntentExecutorTests|FullyQualifiedName~MonsterIntentQueueTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests|FullyQualifiedName~AtlasBossDriveTests"
+    --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterAiParityTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~MonsterEncounterTimelineTests|FullyQualifiedName~AreaAiSchedulerTests|FullyQualifiedName~IntentExecutorTests|FullyQualifiedName~MonsterIntentQueueTests|FullyQualifiedName~MonsterAiDebugTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests|FullyQualifiedName~AtlasBossDriveTests"
 } finally { Remove-Item Env:Game_AI_NEXT }
 ```
 
@@ -468,19 +496,23 @@ idle crowd.
 
 ## 7. Next work
 
-Stage 8 is done. Next are Stage 9 (`10-debug-tests.md`: inspect/trace/replay,
-deterministic tests) and Stage 10 (`11-cleanup-validation.md`):
+Stage 9 is done for the Core API. Stage 10 (`11-cleanup-validation.md`) is the
+only stage where deleting the legacy path is allowed:
 
-1. Add the AI inspect/trace surface and the deterministic replay tests Stage 9
-   asks for; `Game_TRACE=ai` already prints ownership, LOD, budget, and path
-   counters.
-2. Keep the player-major candidate order until think intervals actually differ
-   in a way golden traces can compare; a monster-major order remains a later,
-   tested change.
-3. Asynchronous path workers stay out of scope: lockstep placement needs the
-   path in the same pass. `PathRequestQueue` is the admission budget.
-4. At Stage 10, run the deferred formal one-hour soak on the final build and
-   validate `PerfBench busy`/`planner` against the baseline.
+1. Remove `Game_AI_NEXT`/`Game_AI_LOD` branches and the old per-player
+   `AreaAis`/legacy planner path; keep obsolete public wrappers one release if
+   a mod can use them.
+2. Keep the permanent regressions (`MonsterAi_Melee_Contact_And_Recovery`,
+   lockstep/predictive parity) and the Stage 9 debug/replay tests; delete only
+   temporary characterization tests that the permanent ones replace.
+3. Run Data, Core, and Gateway suites, `PerfBench planner`/`busy`, and a live
+   client pass; verify hot reload and an old compiled mod.
+4. Run the deferred formal one-hour soak on the final build.
+5. Open the `gm-commands` `/ai` (or `/ai_debug`) PR in LocalExile-Mods after
+   `feat/maven-beams` settles; it extends the existing `/ai` name rather than
+   competing with it.
+6. Update `Agents/status/`, `Agents/roadmap/`, and prepare the PR with the
+   required checklist.
 
 Do not tune ability weights yet; the Stage 4 parity corpus is the safety net.
 `UtilityAbilitySelector.Select` is allocation-free; `AbilityChoice` is the
@@ -500,6 +532,9 @@ opt-in diagnostic path.
 ## 9. Recent commit spine
 
 ```
+9113e77af fix(monster-ai): guard executor task bookkeeping (stage 9)
+a62d4051d test(monster-ai): cover snapshot trace and stale-swing replay (stage 9)
+45f11cb72 feat(monster-ai): add AI snapshot and trace API (stage 9)
 d6349e7b3 test(monster-ai): cover the path request budget (stage 8)
 44698a24e feat(monster-ai): budget AI path requests (stage 8)
 6d5a9324c test(monster-ai): cover the AI tick budget (stage 8)

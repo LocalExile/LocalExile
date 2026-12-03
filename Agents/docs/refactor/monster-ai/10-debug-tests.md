@@ -1,6 +1,6 @@
 # Stage 9 — Debug tooling and deterministic tests
 
-Status: Planned
+Status: Done (Core API + tests; the `/ai` command in `gm-commands` is deferred to a LocalExile-Mods PR)
 Depends on: Stage 7
 Unblocks: Stage 10
 Feature flag: `Game_AI_TRACE` / `Game_AI_INSPECT` (off by default)
@@ -197,4 +197,96 @@ test(monster-ai): add replay regression for a historical bug (stage 9)
 
 ## Result
 
-_To be filled when the stage is complete._
+### Snapshot, trace, timeline, replay (2026-12-03/04)
+
+Landed in the Game module:
+
+- `MonsterAiSnapshot` and `Game.Snapshot(Player, monsterId)` (plus an internal
+  `now` overload for deterministic tests). It answers id, variety, derived
+  state, target and target reason (decoy/taunt/nearest), phase, current effect
+  (`0x…` skill id), brain action phase, next think, a copy of the cooldowns, and
+  the next three encounter events.
+- State is derived from the live fields when the brain mirror is older than the
+  frame's swing: `Dead`, `Flee`, `Return`, `Windup`/`Recover`, `Alert`/`Chase`,
+  then the brain's `Idle`. This matters because the planner observes the brain
+  at the target phase, before it orders a swing.
+- `MonsterAiTimelines` keeps a controller's `EncounterTimeline` and
+  `PhaseController` per body. `BossEncounter.Bind` registers them; a monster
+  without a timeline reports no next events. `Snapshot` reads
+  `EncounterTimeline.DescribeNext`.
+- `MonsterAiTrace`: per-player, per-monster bounded ring (256 by default),
+  `Trace(player, id)` / `Of(player, id)` / `Record`, `Enabled` as one static
+  read. Off, `Record` returns before any lookup or string formatting; the fast
+  test measures zero allocation over 1,000 calls. On, it records `target`
+  (`ChangeTarget`), `state` (the observation mirror), and `ability`
+  (`UtilityAbilitySelector.Choose`, with its per-consideration scores), without
+  running the selector twice: the diagnostic `Choose` is the only evaluation
+  while tracing.
+- `Trace` is bounded and newest-first snapshotting preserves insertion order.
+  Disposing removes the ring and, when it was the last, the player's registry;
+  the active count drives `Enabled`.
+- `MonsterAiDebugTests`: snapshot fields, timeline next events, trace off
+  allocation, trace content (target/state/ability), ring bound, and a
+  deterministic replay of the historical stale-swing cancellation (a swing
+  ordered while the player leaves reach inside `SwingOrderSeconds` is cancelled
+  and the next plan chases). The replay asserts decisions, not log text.
+
+#### Executor race found by the stage gate
+
+The first full-suite run after the debug API failed once in
+`IntentExecutorTests`, and passed alone. The cause was real: `PendingTasks`
+enumerated the `pending` dictionary while a completing task removed its entry
+on another thread. `IntentExecutor` now guards `active`/`pending` with one lock;
+the synchronous-completion path is still handled by entry identity (the lock is
+reentrant). The full suite is green twice after the fix.
+
+#### Live check and the deferred `/ai` command
+
+A local script mod (`Mods/Binaries/ai-debug/`, gitignored, not committed)
+loaded against the live client and exercised the public API:
+
+```text
+/aidebug inspect 0x8000002
+0x8000002 Metadata/Monsters/Zombies/ZombieBite: Windup target=0x20000002
+(nearest) phase=0 effect=0x3188 action=- nextThink=313.731s cooldowns=0
+
+/aidebug trace 0x8000002 on
+tracing 0x8000002; trace active=True
+/aidebug events 0x8000002
+318.285s state: Recover target=0x20000002
+318.318s state: Recover target=0x20000002
+...
+```
+
+The official `/ai` command belongs in `gm-commands` (LocalExile-Mods). Two
+facts block it here:
+
+- `/ai` is already a `gm-commands` command ("Monster AI is on."), so the new
+  verbs must extend that command or use a distinct name such as `/ai_debug`.
+- The LocalExile-Mods checkout is on `feat/maven-beams` with unrelated
+  uncommitted changes (`GmCommands.cs`, `GmCommandsMod.cs`, `README.md`,
+  `mod.json`, `MavenBeams.cs`). Touching it would mix another author's work, so
+  the mod-side command is a separate PR after that branch settles. The Core API
+  and the local `/aidebug` smoke are the proof.
+
+The character died during the first live attempt (the area pass correctly stops
+for a dead player, `PlayerLife == 0`, so the trace was empty). A later logout
+crashed the client inside `chatcomplete`'s `NativeSuggest.dll` (`0xc0000005`);
+the Gateway had already seen a clean `0x0026` and logged no AI failure.
+
+Tests and suites:
+
+- fast set **134/134** with `Game_AI_NEXT=0` and with
+  `Game_AI_NEXT=1 Game_AI_LOD=1`;
+- full Gateway suite **1 454 passed, 1 skipped** in both modes (known Scarab
+  flake excluded);
+- build 0 errors, 0 warnings.
+
+Commits:
+
+```
+45f11cb72 feat(monster-ai): add AI snapshot and trace API (stage 9)
+a62d4051d test(monster-ai): cover snapshot trace and stale-swing replay (stage 9)
+9113e77af fix(monster-ai): guard executor task bookkeeping (stage 9)
+```
+
