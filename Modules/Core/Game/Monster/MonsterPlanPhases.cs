@@ -97,6 +97,84 @@ public static partial class Game
         return new(false, decoy);
     }
 
+    /// <summary>Clears a stale client walk-up swing and lets a boss/kit monster choose its next ability.</summary>
+    static void PlanMonsterKitChoice(in MonsterPlanStep step, double distance)
+    {
+        var (player, id, m, _, cadence, now, _) = step;
+        if (m.ClientSwingAt is not null
+            && (!player.Connection.LockstepClient || m.ClientSwingAction != m.ActionGeneration || m.SwingGeneration is not null || !m.Aggro))
+            m.ClientSwingAt = null;
+        // A boss's or multi-skill monster's kit (BossKits): only evaluated once aggroed (idle monsters skip skill
+        // selection completely), and never while a swing or arrived lockstep walk-up swing still runs: the attack an
+        // order names must stay the one its hit is applied with, and switching skills must close any open melee walk-up
+        // so StepWalkUp never tests a melee chase against a newly chosen ranged reach.
+        if (m.Aggro && m.Kit.Count > 0 && MonsterAiCadence.Due(now, m.BusyUntil) && m.ClientSwingAt is null && !cadence.SwingPending(m))
+        {
+            var chosen = BossKits.Choose(player, id, m, now, distance, cachedAreaLists: true);
+            if (chosen?.SkillId != m.Attack?.SkillId) m.ClientChase = null;
+            m.Attack = chosen;
+        }
+    }
+
+    /// <summary>Shows the boss bar or breaks pursuit. Returns true when the give-up branch asked the caller to skip the
+    /// rest of the monster's pass.</summary>
+    static bool PlanMonsterBossBarAndLeash(in MonsterPlanStep step, double distance,
+        (Player Owner, TotemState.Totem Source, double Until)? decoy)
+    {
+        var (player, id, m, plan, cadence, now, at) = step;
+        var (mx, my) = at;
+        // No boss bar during an encounter's entrance: its script shows the bar as the fight starts.
+        if (m.Aggro && !m.BossBarShown && !m.EntranceGrace && m.Variety is { BossHealthBar: true } && m.States?.IndexOf("boss_life_bar") >= 0)
+        {
+            m.BossBarShown = true;
+            plan.BossBars.Add((id, m));
+            return false;
+        }
+        // A flee walk is not cut short. A minion or temporary ally keeps its own target policy.
+        // Retail leash: break pursuit when the player pulls beyond MonsterLeashRange OR when an ordinary monster
+        // is dragged beyond 2 × AggroRange from its SpawnAnchor, then walk back to SpawnAnchor.
+        if (!(decoy is null && m.Aggro && !m.Fleeing && !player.Minions.Owns(id) && !m.TemporarilyAllied
+            && (distance > MonsterLeashRange(m)
+                || (CanLeashReturn(player, id, m) && Dist((mx, my), m.SpawnAnchor) > 2.0 * Math.Max(40, m.AggroRange)))))
+            return false;
+        MonsterBrains.SetAggro(m, false);
+        MonsterBrains.SetTarget(m, null);
+        m.SwingGeneration = null;
+        m.LastTarget = null;
+        m.ClientChase = null;
+        m.ClientChaseAttack = null;
+        m.ClientSwingAt = null;
+        cadence.ClearPendingSwing(m);
+        if (CanLeashReturn(player, id, m) && Dist((mx, my), m.SpawnAnchor) > 6 && !m.Walk.MovementBlocked(now))
+        {
+            MonsterBrains.SetReturningHome(m, true, now);
+            var beforeLeash = m.Walk.Save();
+            var fromLeash = PlaceMove(plan, m, m.SpawnAnchor, now);
+            m.LastTarget = m.SpawnAnchor;
+            plan.MoveLegs.Add((id, m, NextPlannedAction(m), fromLeash, double.IsNaN(plan.FrameStart) ? CutToLeg(m, m.SpawnAnchor, now, beforeLeash) : m.SpawnAnchor));
+            return true;
+        }
+        // On a lockstep client it gets no order, as GGG's gets none when a pursuit ends: any order still at the
+        // gate is dropped and the estimate goes on with its last order, as the client's monster does (a
+        // chase's walk-up after the player, NextPlannedAction), so the wake zone's return (LockstepPlace)
+        // finds the client's monster where the estimate is (M0 bench: 69 of 74 still walking 0.5 s after a
+        // dropped one-cell give-up Move). GGG's idle orders after it are a difference
+        // (Lockstep.Differences.cs).
+        if (player.Connection.LockstepClient)
+        {
+            NextPlannedAction(m);
+            Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) gives up at ({mx}, {my}): not sent, its walk goes on to {m.Walk.Destination}");
+            return true;
+        }
+        // GGG ends a predictive chase with S→C 0x1ac before the give-up Move (925 of 1166 live give-ups).
+        plan.EndedActions.Add(id);
+        // A Move to its own cell does not replace the attack a predictive client is still chasing with, so it
+        // goes to the next cell.
+        var stay = NextCell(player, m, mx, my);
+        plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, stay, now), stay, "gives up"));
+        return true;
+    }
+
     /// <summary>The state-only gate of a planning pass: frozen/pinned, held by a Bear Trap, or fleeing. Returns true when
     /// the caller must skip the rest of this monster's pass. <paramref name="action"/> is the action factor the later
     /// phases also read.</summary>
