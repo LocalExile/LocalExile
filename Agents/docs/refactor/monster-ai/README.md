@@ -9,7 +9,9 @@ full Gateway suite green, and fresh `PerfBench` baselines recorded. Stage 1
 (`02-blackboard-state.md`) is done as the model + write-mirror slice: the brain,
 `RuleTable` store, transitions, and mirrored planner writes for aggro, target,
 flee, and return. Target/aggro reads and action generation move to stages 2 and
-3 by the documented handoff.
+3 by the documented handoff. Stage 2 is in progress: the legacy target rule is
+extracted, perception and the nearest selector exist, and the full suite is
+green; taunt/decoy composition and the flag-gated switch are next.
 
 ## Read in this order
 
@@ -27,7 +29,7 @@ flee, and return. Target/aggro reads and action generation move to stages 2 and
 | Context | [`00-context.md`](00-context.md) | Active |
 | 0. Safety net | [`01-safety-net.md`](01-safety-net.md) | Done |
 | 1. Blackboard and state | [`02-blackboard-state.md`](02-blackboard-state.md) | Done (model + write mirror) |
-| 2. Perception and targeting | [`03-perception-targeting.md`](03-perception-targeting.md) | Planned |
+| 2. Perception and targeting | [`03-perception-targeting.md`](03-perception-targeting.md) | In progress |
 | 3. Planner and intents | [`04-planner-intents.md`](04-planner-intents.md) | Planned |
 | 4. Ability selector | [`05-ability-selector.md`](05-ability-selector.md) | Planned |
 | 5. Controller registry | [`06-controller-registry.md`](06-controller-registry.md) | Planned |

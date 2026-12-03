@@ -1,6 +1,6 @@
 # Stage 2 — Perception and target selection
 
-Status: Planned
+Status: In progress
 Depends on: Stage 1
 Unblocks: Stage 3
 Feature flag: `Game_AI_NEXT`
@@ -185,6 +185,39 @@ instead of nearest. Do not enable it globally.
 | `Selector_Scripted_Overrides_All` | Boss control |
 | `Threat_Highest_Stable` | Optional group boss |
 
+## Progress (2026-12-03)
+
+Landed:
+
+- `Modules/Core/Game/Monster/MonsterTargeting.cs`
+  - `MonsterTargetContext` and `ITargetSelector`;
+  - `LegacyTargetSelector`, a verbatim extraction of the old
+    `MonsterTargetsLocked` body;
+  - `NearestTargetSelector` with the existing `TargetMargin` incumbent rule.
+- `Modules/Core/Game/Monster/MonsterPerception.cs`
+  - liveness, instance, reach, and layout sight-line queries;
+  - `CanSee` and `Visible`.
+- `MonsterTargetsLocked` now delegates to `LegacyTargetSelector`. Behavior is
+  unchanged; the full suite proves the extraction.
+- `TargetMargin` is `internal` so the new selector can use the same constant.
+
+Tests:
+
+- `MonsterTargetingTests` — 5/5: perception in/out of reach, closed sight line,
+  nearest in reach, nearest out of reach, no flip inside the margin.
+- Brain and characterization suites — 20/20 together.
+- Full Gateway suite — 1 367 passed, 0 failed, 1 skipped.
+
+Remaining:
+
+- `TauntSelector`, `DecoySelector`, `CompanionSelector`/`GolemSelector`.
+- `CompositeTargetSelector` with the current priority order.
+- Wire the composite behind `Game_AI_NEXT`; keep `LegacyTargetSelector` as the
+  default until parity tests pass.
+- Migrate boss `NearestLivingTarget` calls to the selector.
+- Add multi-player parity tests and the target-change reset test.
+- Remove `LegacyTargetSelector` in stage 10.
+
 ## Risks and rollback
 
 | Risk | Mitigation |
@@ -212,14 +245,26 @@ path available until the end of the stage.
 
 ## Commit checkpoint
 
+Landed:
+
 ```
-refactor(monster-ai): add perception and target selector interfaces (stage 2)
-refactor(monster-ai): wrap legacy target priority in a selector (stage 2)
-refactor(monster-ai): migrate ordinary monsters to target selector (stage 2)
+d801b3ea4 refactor(monster-ai): extract legacy target selector (stage 2)
+41ec49ae7 refactor(monster-ai): add perception and nearest target selector (stage 2)
+7a22cc26e test(monster-ai): add perception and nearest selector tests (stage 2)
+```
+
+Planned for the rest of the stage:
+
+```
+refactor(monster-ai): add taunt and decoy selectors (stage 2)
+refactor(monster-ai): add composite target selector (stage 2)
+refactor(monster-ai): wire default target selector behind flag (stage 2)
 refactor(monster-ai): migrate boss target selection (stage 2)
-test(monster-ai): add target selection parity tests (stage 2)
+test(monster-ai): add multi-player target parity tests (stage 2)
 ```
 
 ## Result
 
-_To be filled when the stage is complete._
+In progress. The legacy rule is extracted, perception and the nearest selector
+exist, and the old behavior is frozen by the full suite. Taunt/decoy/companion
+composition and the flag-gated switch are next.
