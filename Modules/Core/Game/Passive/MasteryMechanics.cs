@@ -53,7 +53,7 @@ public static partial class Game
                 && IsAtMaximumCharges(player, ChargeType.Endurance, playerStats)
                 && RandomRolls.Chance(intimidateChance, 100, random))
                 ApplyIntimidateLocked(target, now, now + HitDebuffSeconds,
-                    Sum(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
+                    Sum(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), Sum);
         }
 
         /// <summary>Adds Main-Hand Claw Life Gain on Hit and Off-Hand Claw Mana Gain on Hit.</summary>
