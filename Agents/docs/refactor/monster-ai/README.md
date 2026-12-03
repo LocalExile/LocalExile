@@ -1,0 +1,74 @@
+# Monster AI refactor
+
+This folder is the working memory for the monster AI refactor. It exists so the
+work can survive context loss, hand-offs, and long pauses.
+
+## Read in this order
+
+1. [`PLAN.md`](PLAN.md) — the high-level plan, stage order, dependencies, and
+   exit criteria. Start here after any break.
+2. [`00-context.md`](00-context.md) — current architecture, invariants, baseline
+   metrics, glossary, and research links.
+3. The current stage file (linked from `PLAN.md`).
+
+## Status
+
+| Stage | File | Status |
+|---|---|---|
+| Plan | [`PLAN.md`](PLAN.md) | Active |
+| Context | [`00-context.md`](00-context.md) | Active |
+| 0. Safety net | [`01-safety-net.md`](01-safety-net.md) | Planned |
+| 1. Blackboard and state | [`02-blackboard-state.md`](02-blackboard-state.md) | Planned |
+| 2. Perception and targeting | [`03-perception-targeting.md`](03-perception-targeting.md) | Planned |
+| 3. Planner and intents | [`04-planner-intents.md`](04-planner-intents.md) | Planned |
+| 4. Ability selector | [`05-ability-selector.md`](05-ability-selector.md) | Planned |
+| 5. Controller registry | [`06-controller-registry.md`](06-controller-registry.md) | Planned |
+| 6. Phases and timeline | [`07-phases-timeline.md`](07-phases-timeline.md) | Planned |
+| 7. Scheduler and ownership | [`08-scheduler-ownership.md`](08-scheduler-ownership.md) | Planned |
+| 8. AI LOD and performance | [`09-ai-lod-performance.md`](09-ai-lod-performance.md) | Planned |
+| 9. Debug and tests | [`10-debug-tests.md`](10-debug-tests.md) | Planned |
+| 10. Cleanup and validation | [`11-cleanup-validation.md`](11-cleanup-validation.md) | Planned |
+
+Update this table when a stage starts, pauses, or finishes.
+
+## Commit protocol
+
+- One stage document per commit while the plan is being written.
+- One coherent code change per commit while the plan is being executed.
+- Conventional Commits, English messages. Examples:
+  - `docs(refactor): add monster AI safety-net stage`
+  - `refactor(monster-ai): extract monster blackboard`
+  - `test(monster-ai): add planner characterization traces`
+- Every commit message names the stage, e.g. `(stage 2)`.
+- Do not mix stages in one commit. If a change crosses stages, stop and split it.
+- Keep the working tree clean apart from unrelated user changes. Never commit
+  `Client/`, `data/`, secrets, or unrelated untracked files.
+
+### Rollback
+
+- Revert a single commit: `git revert <sha>`.
+- Roll back a whole stage: revert its commits in reverse order.
+- Roll back the plan documents: revert the `docs(refactor)` commits.
+- Runtime rollback: the refactor should keep the old path behind a feature flag
+  until the new path passes the stage acceptance criteria. The flag is named in
+  the stage document.
+
+## If context is lost
+
+1. Read `PLAN.md` and `00-context.md`.
+2. Run `git log --oneline -- Agents/docs/refactor/monster-ai` to see the path.
+3. Read the current stage file and its "Context capsule" section.
+4. Check the stage's acceptance criteria before writing code.
+5. If the stage is half-done, prefer finishing it over starting the next one.
+
+## Rules that do not change
+
+- The `Game` module owns game rules; the Gateway framework owns plumbing.
+- No new module or assembly for AI. Keep the work inside
+  `Modules/Core/Game/Monster/`.
+- Hot reload must keep working. State that must survive reload lives in
+  `Player`, `Area`, or `InstanceState`; caches use `RuleTable`.
+- Mod binary compatibility is a hard constraint. `Game` keeps its public facade;
+  new implementation types are `internal` unless a mod needs them.
+- The real client is the source of truth for protocol behavior. Verify gameplay
+  changes in-game and in `logs/`.
