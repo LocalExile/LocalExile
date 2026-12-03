@@ -502,16 +502,31 @@ public class UniqueJewelExecutionTests
             [Stat.FireDamagePlusPct] = 20,
             [Stat.ChaosDamagePlusPct] = 50,
         };
-        DamagePacket CertainGainHit() => HitRollModifiers.From(certainGain.GetValueOrDefault).RollOutgoingHit(
-            PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Fire, 100, 100), certainGain.GetValueOrDefault,
-                DamageStats.Conversion(certainGain, Program.Stats, attack: false), spell: true), new Random(1));
-        var gainedHit = CertainGainHit();
-        Assert.Equal(120, gainedHit[DamageType.Fire].Min);
-        Assert.Equal(170, gainedHit[DamageType.Chaos].Min);
+        DamagePacket CertainGainPacket() => PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Fire, 100, 100),
+            certainGain.GetValueOrDefault, DamageStats.Conversion(certainGain, Program.Stats, attack: false), spell: true);
+        HitRollModifiers CertainGainRolls() =>
+            HitRollModifiers.From(certainGain.GetValueOrDefault).ForSkill(_ => 0, spell: true, area: true);
+        DamagePacket CertainGainHit() => CertainGainRolls().RollOutgoingHit(CertainGainPacket(), new Random(1));
+        // Brands (and their placed area hits) and reservation skill hits roll before their damage multiplier.
+        DamagePacket CertainGainBrandHit() => CertainGainRolls().RollBeforeDamageMultiplier(CertainGainPacket(), new Random(1));
+        foreach (var gainedHit in new[] { CertainGainHit(), CertainGainBrandHit() })
+        {
+            Assert.Equal(120, gainedHit[DamageType.Fire].Min);
+            Assert.Equal(170, gainedHit[DamageType.Chaos].Min);
+        }
+        // Bomb Specialist's 50% more area damage applies on both paths too.
+        certainGain[Stat.PctChanceToDeal150PctAreaDamagePlusPctFinal] = 100;
+        foreach (var areaHit in new[] { CertainGainHit(), CertainGainBrandHit() })
+        {
+            Assert.Equal(180, areaHit[DamageType.Fire].Min);
+            Assert.Equal(255, areaHit[DamageType.Chaos].Min);
+        }
         certainGain[Stat.DealNoNonFireDamage] = 1;
-        var avatarHit = CertainGainHit();
-        Assert.Equal(120, avatarHit[DamageType.Fire].Min);
-        Assert.True(avatarHit[DamageType.Chaos].IsZero);
+        foreach (var avatarHit in new[] { CertainGainHit(), CertainGainBrandHit() })
+        {
+            Assert.Equal(180, avatarHit[DamageType.Fire].Min);
+            Assert.True(avatarHit[DamageType.Chaos].IsZero);
+        }
         }
         finally
         {

@@ -1881,7 +1881,7 @@ public static partial class Game
         if (hitMore != 1.0) hit = hit.Scale(hitMore);
 
         var rolled = WithConditionalSupportDamageLocked(player, gem.Stats, attack: false, m,
-            GameEvents.WithOutgoingDamage(player, playerStats, m, multipliers.Ordinary.RollHitPacket(hit, AreaRng(player))), now);
+            GameEvents.WithOutgoingDamage(player, playerStats, m, multipliers.Ordinary.RollBeforeDamageMultiplier(hit, AreaRng(player))), now);
 
         int Chance(long extra) => SupportedCriticalChanceFor(player, gem, release: false, extra, null, 0, caster);
         int blindedCrit = player.Pools.VsBlindedCriticalPct;
