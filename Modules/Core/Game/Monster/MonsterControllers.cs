@@ -42,6 +42,18 @@ sealed class PredicateMonsterController(string name, Func<MonsterCatalog.Variety
     public bool Matches(MonsterCatalog.Variety variety) => matches(variety);
 }
 
+/// <summary>The Atlas pinnacle/memory bosses behind their own controller adapter. Sirus keeps his dedicated entry above;
+/// <see cref="AtlasBosses.IsBoss"/> also includes his body, so the predicate excludes it.</summary>
+sealed class AtlasBossController : IMonsterController
+{
+    public string Name => "atlas-bosses";
+    public bool Matches(MonsterCatalog.Variety variety) =>
+        AtlasBosses.IsBoss(variety) && !Sirus.IsActor(variety);
+
+    public IReadOnlyList<GrantedSkill>? SkillsFor(in MonsterControllerContext context) =>
+        AtlasBosses.SkillsFor(context.Player, context.Variety, context.Level, context.Attack);
+}
+
 /// <summary>The one place that answers "does a scripted controller own this variety". The order is the old
 /// <c>IsBossControllerVariety</c> order; predicates must stay disjoint, which the registry test checks.</summary>
 static class MonsterControllers
@@ -59,8 +71,7 @@ static class MonsterControllers
         new PredicateMonsterController("king-in-mists", static v => KingInMists.IsBoss(v)),
         new PredicateMonsterController("king-in-mists-fetish", static v => KingInMists.IsFetish(v)),
         new PredicateMonsterController("king-in-mists-guiding-light", static v => KingInMists.IsGuidingLight(v)),
-        // Sirus has its own controller above; AtlasBosses.IsBoss also includes his body, so keep the owners disjoint.
-        new PredicateMonsterController("atlas-bosses", static v => AtlasBosses.IsBoss(v) && !Sirus.IsActor(v)),
+        new AtlasBossController(),
         new PredicateMonsterController("act-6-to-8", static v => Act6To8Encounters.IsBossControllerVariety(v.Id)),
         new PredicateMonsterController("act-9-to-10", static v => Act9To10Encounters.IsBossControllerVariety(v.Id)),
     ];
@@ -81,6 +92,7 @@ static class MonsterControllers
         static c => IzaroIdols.SkillsFor(c.Player, c.Variety, c.Level, c.Attack, c.Skill),
         static c => GoddessOfJustice.SkillsFor(c.Player, c.Variety, c.Level, c.Attack, c.Skill),
         static c => KingInMists.SkillsFor(c.Player, c.Variety, c.Level, c.Attack),
+        // Sirus's throne has no Sirus skill list but is an Atlas actor: the old chain fell through to AtlasBosses.
         static c => AtlasBosses.SkillsFor(c.Player, c.Variety, c.Level, c.Attack),
         static c => KingInMists.IsFetish(c.Variety)
             ? KingInMists.FetishSkillsFor(c.Player, c.Variety, c.Level, c.Attack)
@@ -96,9 +108,13 @@ static class MonsterControllers
     /// <c>Sirus.SkillsFor ?? Kitava... ?? AtlasBosses...</c> chain moved behind one call.</summary>
     public static IReadOnlyList<GrantedSkill>? SkillsFor(in MonsterControllerContext context)
     {
-        for (int i = 0; i < SkillProviders.Length; i++)
-            if (SkillProviders[i](context) is { } skills)
+        // A controller that owns the actor's skill list answers first; otherwise the legacy provider order runs.
+        for (int i = 0; i < Controllers.Length; i++)
+            if (Controllers[i].Matches(context.Variety) && Controllers[i].SkillsFor(context) is { } skills)
                 return skills;
+        for (int i = 0; i < SkillProviders.Length; i++)
+            if (SkillProviders[i](context) is { } legacySkills)
+                return legacySkills;
         return null;
     }
 
