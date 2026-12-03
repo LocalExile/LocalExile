@@ -1,6 +1,6 @@
 # Monster AI refactor — context snapshot
 
-Snapshot: 2026-12-03, branch `ai`, HEAD `0675845ac`.
+Snapshot: 2026-12-03, branch `ai`, HEAD `84d6d13cd`.
 Use this file first after a context compression, a hand-off, or a long pause.
 It links to the detailed stage files; it does not replace them.
 
@@ -32,7 +32,9 @@ Stage 7 (scheduler and ownership) is in progress: `AreaAiScheduler`,
 `IntentExecutor`, and `MonsterIntentQueue` are landed with ownership tests.
 An area-owned scheduler now runs before the per-player pass and registers
 hostile spawns, but it only heartbeats `NextThinkAt`; decisions and packets are
-still produced by the old path.
+still produced by the old path. At `Game_AI_NEXT=1`, swing dispatch registers
+its generation with the area executor and releases it when the existing swing
+task ends.
 
 ## 2. Code map (post Stage 3)
 
@@ -191,7 +193,7 @@ Build once:
 dotnet build GameServer.slnx
 ```
 
-Fast loop after every slice (about 7 seconds, 112 tests):
+Fast loop after every slice (about 6 seconds, 113 tests):
 
 ```powershell
 dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
@@ -320,6 +322,8 @@ opt-in diagnostic path.
 ## 9. Recent commit spine
 
 ```
+84d6d13cd test(monster-ai): cover generation ownership guard (stage 7)
+08fbe6b26 refactor(monster-ai): guard swing dispatch with executor (stage 7)
 0675845ac test(monster-ai): cover scheduler area presence (stage 7)
 aee3bebc8 refactor(monster-ai): run area scheduler and register spawns (stage 7)
 61b624b1c test(monster-ai): cover intent queue drain (stage 7)

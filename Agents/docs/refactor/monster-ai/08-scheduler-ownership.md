@@ -224,6 +224,10 @@ Landed:
   object id; the scheduler drops dead, zero-life, or removed bodies.
 - The scheduler currently runs a heartbeat plan only (`NextThinkAt = now +
   step`). It does not decide or send anything, so behavior is unchanged.
+- First executor wiring: at `Game_AI_NEXT=1`, `MonsterAiActions` registers a
+  swing generation with the area's `IntentExecutor` before dispatch and
+  releases it when the existing swing task ends. A duplicate generation is
+  rejected; the packet path itself is unchanged.
 - Tests: `AreaAiSchedulerTests`, `IntentExecutorTests`,
   `MonsterIntentQueueTests`.
 
@@ -231,9 +235,9 @@ This is model-only: the existing per-player `AreaMonsterAi` path and the
 `_ =` sends are unchanged. The next slice is the first wiring behind
 `Game_AI_NEXT`, one action type at a time.
 
-Verified: build 0 errors, 0 warnings; fast set 112/112 with `Game_AI_NEXT=0`
-and `1`; `PerfBench planner` with the flag on is ~0.86 ms/step (baseline
-~1.04 ms), so the heartbeat stays inside budget.
+Verified: build 0 errors, 0 warnings; fast set 113/113 with `Game_AI_NEXT=0`
+and `1`; `PerfBench planner` with the flag on is ~0.78 ms/step (baseline
+~1.04 ms), so the heartbeat and executor guard stay inside budget.
 
 Commits:
 
@@ -252,6 +256,8 @@ b23d81edd test(monster-ai): cover per-monster intent queue (stage 7)
 61b624b1c test(monster-ai): cover intent queue drain (stage 7)
 aee3bebc8 refactor(monster-ai): run area scheduler and register spawns (stage 7)
 0675845ac test(monster-ai): cover scheduler area presence (stage 7)
+08fbe6b26 refactor(monster-ai): guard swing dispatch with executor (stage 7)
+84d6d13cd test(monster-ai): cover generation ownership guard (stage 7)
 ```
 
 Next:
