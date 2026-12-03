@@ -249,7 +249,31 @@ Verified: build 0 errors, 0 warnings; fast set 118/118 with `Game_AI_NEXT=0`
 and `1`; `PerfBench planner` with the flag on is ~0.71 ms/step (baseline
 ~1.04 ms), so the heartbeat and executor-owned task stay inside budget.
 
-Live smoke (2026-12-03, `Game_AI_NEXT=1`, session client `agent`, character
+#### Live smoke and first soak window
+
+Opt-in `Game_TRACE=ai` now logs every 600 area frames:
+
+```text
+[gateway] ai ownership area 10800: scheduler=4 started=390 completed=390
+rejected=0 cancelled=0 active=0 pending=0 invariant=ok
+```
+
+The `invariant=ok` is `Started == Completed + Cancelled + ActiveCount`.
+
+Five-minute combat window against Hillock (2026-12-03, `Game_AI_NEXT=1`,
+regular client, `AgentTest`, `1_1_1`):
+
+- scheduler stayed at 4 registered bodies;
+- `started` and `completed` rose together to 390/390;
+- `rejected=0`, `cancelled=0`, `active=0`, `pending=0`;
+- Hillock produced a continuous `0x01ab ... attacks the player with Melee`
+  stream;
+- no AI/executor failure in the log.
+
+The remaining soak window is running in the background; this section will be
+updated with the one-hour result.
+
+Earlier live smoke (2026-12-03, `Game_AI_NEXT=1`, session client `agent`, character
 `AgentTest`, area `1_1_1`):
 
 - `monster scheduler` ran in the area frame;
@@ -290,6 +314,7 @@ aee3bebc8 refactor(monster-ai): run area scheduler and register spawns (stage 7)
 ec728ec72 test(monster-ai): cover executor counters (stage 7)
 5afd2eee3 test(monster-ai): add planner parity for next path (stage 7)
 cc1662135 test(monster-ai): add synthetic scheduler soak (stage 7)
+9533a864b refactor(monster-ai): trace executor ownership (stage 7)
 ```
 
 Next:

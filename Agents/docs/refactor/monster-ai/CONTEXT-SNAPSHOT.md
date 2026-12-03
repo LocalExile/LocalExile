@@ -1,6 +1,6 @@
 # Monster AI refactor — context snapshot
 
-Snapshot: 2026-12-03, branch `ai`, HEAD `cc1662135`.
+Snapshot: 2026-12-03, branch `ai`, HEAD `9533a864b`.
 Use this file first after a context compression, a hand-off, or a long pause.
 It links to the detailed stage files; it does not replace them.
 
@@ -37,11 +37,13 @@ and owns the swing task; it releases the generation when the task ends, and the
 new path has no `_ =`. A target change cancels executor ownership once, beside
 the existing `ActionGeneration++`.
 
-Live smoke 2026-12-03 under `Game_AI_NEXT=1` (session client `agent`,
-`AgentTest`, `1_1_1`): scheduler ran in-frame, Hillock hit once, six Sand
-Spitters landed 257 projectiles, no AI/executor exception. The nullifier
-client is incompatible with this build; a regular session client was used.
-One-hour soak is still pending.
+Live smoke 2026-12-03 under `Game_AI_NEXT=1` (regular client `AgentTest`,
+`1_1_1`): scheduler ran in-frame; five-minute Hillock combat kept
+`scheduler=4 started=390 completed=390 rejected=0 cancelled=0 active=0
+pending=0 invariant=ok`, with a continuous Melee attack stream. `Game_TRACE=ai`
+now logs the ownership line every 600 frames. The nullifier client is
+incompatible with this build; a regular client was used. The remaining
+one-hour soak window is running.
 
 ## 2. Code map (post Stage 3)
 
@@ -330,6 +332,7 @@ opt-in diagnostic path.
 ## 9. Recent commit spine
 
 ```
+9533a864b refactor(monster-ai): trace executor ownership (stage 7)
 cc1662135 test(monster-ai): add synthetic scheduler soak (stage 7)
 5afd2eee3 test(monster-ai): add planner parity for next path (stage 7)
 861ff585a test(monster-ai): cover cancel-once ownership (stage 7)
