@@ -79,9 +79,13 @@ public static partial class Game
                 + (g.Definition.IsGolem ? Player(Stat.GolemLifeRegenerationPerMinutePct) : 0)) / 6000.0;
         int RecoveryStat(uint stat) => m.Effects[stat];
         if (g.Definition.Kind == "AnimatedGuardian")
+        {
+            TickGuardianDivinityLocked(player, g, now);
             regen += (GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePct)
-                + (FlaskRecovery.LowLife(m.Life, m.MaxLife) ? GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife) : 0))
+                + (FlaskRecovery.LowLife(m.Life, m.MaxLife) ? GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife) : 0)
+                + (g.MaximumShield / 500) * GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePctPer500MaximumEnergyShield))
                 / 6000d;
+        }
         double flatRegen = elapsed * (Player(Stat.MinionLifeRegenerationRatePerSecond)
             + RecoveryStat(Stat.BaseLifeRegenerationRatePerMinute) / 60.0
             + (m.Life < m.MaxLife ? RejuvenationMinionRegeneration(player, m, now) : 0));
@@ -249,9 +253,12 @@ public static partial class Game
                 && (!spectre || SpectreActionAllowed(g, a, defensive, pairedCannibal, distance) && SpectreCanSpendLife(g, a))
                 && distance <= a.Attack.Range + LivingCollision.Size(target.M)
                 && CanHitFromHere(a, clearShot))
-            .OrderByDescending(a => a.Effect == NavalCannonFire).ThenByDescending(a => a.Cooldown > 0)
+            .OrderByDescending(a => a.Effect == NavalCannonFire)
+            .ThenByDescending(a => spectre && SpectreNeedsTempAura(g, a.Effect, now))
+            .ThenByDescending(a => a.Cooldown > 0)
             .ThenByDescending(a => a.Effect == 10800).FirstOrDefault();
         if (g.Definition.Kind == "Spectre"
+            && !(ability is not null && SpectreNeedsTempAura(g, ability.Effect, now))
             && g.Abilities.FirstOrDefault(a => CanUseSpectreSummon(player, g, a, distance, now)) is { } summonAbility)
         {
             GolemReserveLocked(player, g, summonAbility, target.Key, target.M, target.At, now);
@@ -350,6 +357,7 @@ public static partial class Game
                 .Single(a => a.Effect == ElementalHitCloneShot);
             g.LastPrismaticElement = element;
         }
+        ResyncGuardianLocked(player, g, now);
         int generation = ++m.ActionGeneration;
         g.Pending = new(ability, target, victim, aim, now + ability.Attack.Seconds * ability.Contact, generation);
         m.BusyUntil = double.PositiveInfinity;
@@ -416,6 +424,10 @@ public static partial class Game
         if (m.ActionGeneration != timing.Generation || now >= m.BusyUntil)
         {
             GolemActionClocks.Remove(g);
+            // The client never finishes some minion actions (e.g. Smite, spectre casts/attacks) itself: its walk orders
+            // then run in place. End the action when its duration finishes.
+            if (g.Definition.Kind is "AnimatedGuardian" or "Spectre" && m.ActionGeneration == timing.Generation && player.Connection.LockstepClient)
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), "minion action ended", g.Id, m, WorldId: g.Id));
             return;
         }
         if (timing.LastIcePatch is { } last)
@@ -596,6 +608,14 @@ public static partial class Game
         }
     }
 
+    // shortcut: a safety net that puts the client's copy of the guardian/spectre where the server has it before each order
+    // (no visible change when in step).
+    static void ResyncGuardianLocked(Player player, GolemState.Golem g, double now)
+    {
+        if (g.Definition.Kind is not ("AnimatedGuardian" or "Spectre") || !player.Connection.LockstepClient) return;
+        var at = g.Monster.Walk.Position(now);
+        player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(g.Id, at.X, at.Y), null, g.Id, g.Monster, WorldId: g.Id));
+    }
     static void GolemMoveLocked(Player player, GolemState.Golem g, (int X, int Y) to, double now, (int X, int Y)? fallbackToOwner = null)
     {
         if (now < g.NextMove || g.Monster.LastTarget is { } old && Dist(old, to) < 5 && now < g.Monster.Walk.ArrivesAt) return;
@@ -613,6 +633,7 @@ public static partial class Game
         if (player.Connection.LockstepClient)
         {
             if (!LockstepTakesMove(from, to)) return;
+            ResyncGuardianLocked(player, g, now);
             if (InAreaFrame(player))
             {
                 g.NextMove = now + .5;
@@ -998,6 +1019,11 @@ public static partial class Game
         var hitPacket = MinionHitAgainst(a, profile, target, now);
         var rolled = GolemRollHit(hitPacket.Scale(factor), effects, a.Attack.Spell, AreaRng(player),
             fullLife, SkeletonWeaponTripleDamage(player, g, a, now), extraDoubleDamage);
+        if (effects[Stat.DivinityElementalDamagePlusPctFinal] is int divinityMore and not 0)
+        {
+            double divinityFactor = Math.Max(0, 1 + divinityMore / 100d);
+            rolled = rolled.Select((type, range) => DamageTypes.IsElemental(type) ? range.Scale(divinityFactor) : range);
+        }
         if (fireOnlySplash) rolled = DamagePacket.Empty.Add(DamageType.Fire, rolled[DamageType.Fire]);
         bool ignoreElemental = g.Shield > 0
             && g.Monster.Mods.Effects[Stat.HitsIgnoreEnemyElementalResistancesWhileHasEnergyShield] != 0;
@@ -1040,7 +1066,9 @@ public static partial class Game
         {
             Threshold = Math.Max(cull.Threshold, MinionCullLocked(player, g, from, now).Threshold),
             RecoverLifePct = 0,
-            CannotKill = cull.CannotKill || MinionIgniteKillRule(currentPlayer, target, now).CannotKill,
+            CannotKill = cull.CannotKill
+                || (effects[Stat.HitsCanOnlyKillFrozenEnemies] != 0 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) <= 0)
+                || MinionIgniteKillRule(currentPlayer, target, now).CannotKill,
         };
         int chaosDamage = MonsterHitChaosDamage(target, mitigated, a.Attack.Spell, now, damage, projectileTaken, ignorePhysical);
         bool physicalAttack = !a.Attack.Spell && !a.Attack.Secondary && rolled[DamageType.Physical].Min > 0;
@@ -1049,6 +1077,7 @@ public static partial class Game
             ? new(physicalAttack ? rolled[DamageType.Physical].Min : 0, now, settings, random) : null;
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: from, cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale) is not { } hit) return false;
+        GuardianDivineChargeOnHitLocked(player, g, now);
         if (!a.Attack.Spell && !a.Attack.Secondary && damage > 0)
             MinionGainsLifeOnHitLocked(player, g, a);
         if (damage > 0 && profile is not null)

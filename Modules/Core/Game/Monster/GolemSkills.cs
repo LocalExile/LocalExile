@@ -213,8 +213,12 @@ public static partial class Game
             foreach (var (key, value) in statBuffs.Combined)
                 values[key] = ActorScale.Saturate((long)values.GetValueOrDefault(key) + value);
         foreach (var (name, value) in golem.Gear) values[name] = values.GetValueOrDefault(name) + value;
-        if (golem.Definition.Kind == "AnimatedGuardian" && golem.Monster is { } guardian && MonsterOnLowLife(guardian))
-            AddStat(Stat.DamagePlusPct, GolemStat(golem.Gear, Stat.DamagePlusPctWhenOnLowLife));
+        if (golem.Definition.Kind == "AnimatedGuardian")
+        {
+            if (golem.Monster is { } guardian && MonsterOnLowLife(guardian))
+                AddStat(Stat.DamagePlusPct, GolemStat(golem.Gear, Stat.DamagePlusPctWhenOnLowLife));
+            AddGuardianDivinityStats(golem, now, values);
+        }
         if (HearsWhispers(golem, now))
         {
             AddStat(Stat.IsCrazy, 1);
@@ -885,8 +889,10 @@ public static partial class Game
         CopySkeletonWeapon(player, golem, golem.Monster.Variety!);
         SyncInheritedMinionChargesLocked(player, golem, playerStats, now);
         golem.Auras = MinionAuraStats(player, golem);
+        golem.Monster.ReceivedActionFloor = GolemStat(golem.Auras, Stat.ActionSpeedCannotBeReducedBelowBase) != 0;
         var hash = new HashCode();
         hash.Add(CombatLifetime);
+        hash.Add(GuardianDivinityActive(golem, now));
         if (MinionStatBuffSets.TryGetValue(golem, out var statBuffs)) hash.Add(statBuffs.Revision);
         if (HasAllyBrine(golem.Monster)) hash.Add(BrineAllyBuff);
         hash.Add(GolemSummonedInPastEightSeconds(golem, now));

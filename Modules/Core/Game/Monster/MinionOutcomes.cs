@@ -130,6 +130,7 @@ public static partial class Game
         if (!state.Rewarded.Add(monster) || HardcoreProgressBlocked(player) || monster.Variety is not { } variety || !monster.Hostile) return;
         var at = monster.Walk.Position(now);
         if (!playerKill && GravebindCreditsKill(player, at, now)) playerKill = true;
+        CreditGuardianGravebindKillLocked(player, at, now);
         var partyShares = PartyExperienceShares(player, at);
         ShareKill(player, victimId, monster, variety, at, partyShares);
         SoulEaterSoul(player, victimId, at);

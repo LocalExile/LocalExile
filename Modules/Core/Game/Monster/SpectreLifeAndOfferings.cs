@@ -3,7 +3,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    const int SpectreFireOffering = 5543, SpectreChaosOffering = 5545, JudgementSkeletonAura = 6860;
+    const int SpectreFireOffering = 5543, SpectreChaosOffering = 5545, JudgementSkeletonAura = 6860, SpiderLeaderAura = 6862;
     const int SpectreAidRadius = 60;
     // ItemisedCorpse specifies the 20% exhaustion threshold and the share healed. Spell cost and recovery rate are
     // modelled estimates until the native AI values can be measured.
@@ -79,7 +79,7 @@ public static partial class Game
             aura.Auras = low && ability is not null ? [NativeMinionAura(ability.Id, SanguimancerSpellBuff, SpectreAidRadius,
                 [(Stat.SpellDamagePlusPct, GolemStat(ability.Stats, Stat.SpellDamagePlusPct))])] : [];
             if (player.Minions.All.FirstOrDefault(m => m.Id == spectre.Id) is { } source)
-                SyncSharedMinionAuras(player, source, aura.Auras, now, double.PositiveInfinity, registered: false);
+                SyncSharedMinionAuras(player, source, CombineNativeMinionAuras(aura, now), now, double.PositiveInfinity, registered: false);
         }
         return exhausted ? body.MaxLife * elapsed * SanguimancerRecoveryPctPerSecond / 100d : 0;
     }
@@ -135,6 +135,37 @@ public static partial class Game
                     || !GolemCurrent(owner, spirit) || Dist(spirit.Monster.Walk.Position(now), at) > SpectreAidRadius
                     || spirit.Abilities.FirstOrDefault(a => a.Effect == JudgementSkeletonAura) is not { } aura) continue;
                 int strength = JudgementAttackDamage.Sum(key => GolemStat(aura.Stats, key));
+                if (strength > largest) (strongest, largest) = (aura, strength);
+            }
+        }
+    }
+
+    static readonly uint[] SpiderAttackDamage =
+    [
+        Stat.AttackMinimumAddedChaosDamage, Stat.AttackMaximumAddedChaosDamage,
+    ];
+
+    static void AddSpectreSpiderDamage(Player player, GolemState.Golem recipient, Dictionary<uint, int> stats, double now)
+    {
+        if (recipient.Definition.Kind != "Spider") return;
+        var at = recipient.Monster.Walk.Position(now);
+        GolemState.Ability? strongest = null;
+        int largest = 0;
+        Include(player);
+        foreach (var peer in player.Instance.PlayersExcept(player.Id))
+            if (ReferenceEquals(peer.Area, player.Area)) Include(peer);
+        if (strongest is null) return;
+        foreach (var key in SpiderAttackDamage)
+            stats[key] = ActorScale.Saturate((long)stats.GetValueOrDefault(key) + GolemStat(strongest.Stats, key));
+
+        void Include(Player owner)
+        {
+            foreach (var matriarch in owner.Summons.Fighters.Values)
+            {
+                if (matriarch.Monster?.Variety?.Row is not (10259 or 10260) || matriarch.Monster.Dead || matriarch.Monster.Life == 0 || owner.PlayerLife == 0
+                    || !GolemCurrent(owner, matriarch) || Dist(matriarch.Monster.Walk.Position(now), at) > SpectreAidRadius
+                    || matriarch.Abilities.FirstOrDefault(a => a.Effect == SpiderLeaderAura) is not { } aura) continue;
+                int strength = SpiderAttackDamage.Sum(key => GolemStat(aura.Stats, key));
                 if (strength > largest) (strongest, largest) = (aura, strength);
             }
         }

@@ -16,6 +16,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     public int DoubleDamageVsBleedingChance { get; init; }
     int DoubleStrikeDoubleDamageVsBleedingChance { get; init; }
     public int ElementalExtraRolls { get; init; }
+    public int LightningExtraRolls { get; init; }
 
     public static HitRollModifiers From(Func<uint, int> get) => new(
         get(Stat.BaseExtraDamageRolls), get(Stat.BaseEnemyExtraDamageRolls),
@@ -33,6 +34,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         DoubleDamageVsBleedingChance = get(Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies),
         DoubleStrikeDoubleDamageVsBleedingChance = get(Stat.DoubleStrikeChanceToDealDoubleDamagePctVsBleedingEnemies),
         ElementalExtraRolls = get(Stat.ElementalDamageAdditionalRollsLuckyShocked) != 0 && get(Stat.IsShocked) != 0 ? 1 : 0,
+        LightningExtraRolls = get(Stat.ExtraDamageRollsWithLightningDamage),
     };
 
     public int DebilitateDamagePct { get; init; }
@@ -144,12 +146,19 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
 
     internal DamagePacket RollHitPacket(DamagePacket packet, Random random)
     {
-        if (ElementalExtraRolls == 0) return packet.Roll(random, DamageExtraRolls);
+        if (ElementalExtraRolls == 0 && LightningExtraRolls == 0) return packet.Roll(random, DamageExtraRolls);
         int nonElemRolls = DamageExtraRolls;
-        int elemRolls = nonElemRolls < 0
-            ? nonElemRolls + ElementalExtraRolls
+        int elemRolls = ElementalExtraRolls == 0 ? nonElemRolls
+            : nonElemRolls < 0 ? nonElemRolls + ElementalExtraRolls
             : Math.Max(nonElemRolls, ElementalExtraRolls);
-        return packet.RollElemental(random, nonElemRolls, elemRolls);
+        var rolled = ElementalExtraRolls == 0 ? packet.Roll(random, nonElemRolls) : packet.RollElemental(random, nonElemRolls, elemRolls);
+        if (LightningExtraRolls != 0 && !packet[DamageType.Lightning].IsZero)
+        {
+            int lightningRolls = elemRolls < 0 ? elemRolls + LightningExtraRolls : Math.Max(elemRolls, LightningExtraRolls);
+            var luckyLightning = packet[DamageType.Lightning].Roll(random, lightningRolls);
+            rolled = rolled.Select((type, range) => type == DamageType.Lightning ? new(luckyLightning, luckyLightning) : range);
+        }
+        return rolled;
     }
 
     // Triple damage overrides double, so double only rolls when triple misses.
