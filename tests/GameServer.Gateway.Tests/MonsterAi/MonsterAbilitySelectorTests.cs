@@ -203,6 +203,33 @@ public sealed class MonsterAbilitySelectorTests
     }
 
     [Fact]
+    public void The_planner_uses_the_selector_seam_behind_the_flag()
+    {
+        using var harness = new MonsterAiHarness();
+        var melee = Melee(0x4000, 8);
+        var special = Ranged(0x4001, 40);
+        var monster = new SpawnedMonster("kit", new PlayerWalk(100, 100, 8), 60, 2, 1000)
+        {
+            Attack = melee,
+            Kit = [new MonsterKitSkill(100, melee, 0), new MonsterKitSkill(200, special, 5)],
+            Aggro = true,
+            SpawnAnchor = (100, 100),
+        };
+        harness.Player.Area.Monsters[0x5001] = monster;
+        bool previous = Game.MonsterAiNextForced;
+        try
+        {
+            Game.MonsterAiNextForced = true;
+            harness.Plan(0);
+            Assert.Equal(special.SkillId, monster.Attack?.SkillId);
+        }
+        finally
+        {
+            Game.MonsterAiNextForced = previous;
+        }
+    }
+
+    [Fact]
     public void Real_boss_kits_match_the_legacy_selector()
     {
         InGame(player =>
