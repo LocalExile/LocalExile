@@ -23,6 +23,14 @@ public sealed class BrandPresentationTests
     static ushort U16(byte[] bytes, int at) => BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(at));
     static ushort BeamRow(byte[] blob) => BinaryPrimitives.ReadUInt16LittleEndian(blob.AsSpan(19));
 
+    static void AssertBeamRemovedBeforeSource(byte[] bytes, uint beam, uint source)
+    {
+        int beamRemoval = bytes.AsSpan().IndexOf(InstanceProtocol.RemoveObject(beam));
+        int sourceRemoval = bytes.AsSpan().IndexOf(InstanceProtocol.RemoveObject(source));
+        Assert.True(beamRemoval >= 0 && sourceRemoval > beamRemoval,
+            $"Expected beam removal before source removal, found offsets {beamRemoval} and {sourceRemoval}.");
+    }
+
     static IEnumerable<(uint Id, byte[] Blob)> Creates(byte[] bytes, string type)
     {
         uint hash = InstanceEntities.ObjectTypeHash(type);
@@ -80,8 +88,7 @@ public sealed class BrandPresentationTests
         Assert.True(battle.Enemy.Life < before);
         capture.Clear();
         await Game.TickBrands(player, now + 0.26);
-        Assert.True(capture.Bytes.AsSpan().IndexOf(InstanceProtocol.RemoveObject(source)) >= 0);
-        Assert.True(capture.Bytes.AsSpan().IndexOf(InstanceProtocol.RemoveObject(attach.Id)) >= 0);
+        AssertBeamRemovedBeforeSource(capture.Bytes, attach.Id, source);
         Game.ClearBrands(player);
 
         // Immediate attachment also needs a live source, although no detached object existed before the cast.
@@ -94,8 +101,7 @@ public sealed class BrandPresentationTests
         capture.Clear();
         player.PlayerLife = 0;
         await Game.TickBrands(player, Game.AreaTime(player));
-        Assert.True(capture.Bytes.AsSpan().IndexOf(InstanceProtocol.RemoveObject(source)) >= 0);
-        Assert.True(capture.Bytes.AsSpan().IndexOf(InstanceProtocol.RemoveObject(attach.Id)) >= 0);
+        AssertBeamRemovedBeforeSource(capture.Bytes, attach.Id, source);
         Assert.Empty(Game.ActiveBrandsFor(player));
     }
 

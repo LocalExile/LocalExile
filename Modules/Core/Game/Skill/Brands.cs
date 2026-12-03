@@ -801,7 +801,8 @@ public static partial class Game
                 state.Meteors.Clear();
                 foreach (var hand in state.FoulgraspHands) bytes.Remove(hand.Object);
                 state.FoulgraspHands.Clear();
-                foreach (var t in state.TempObjects) bytes.Remove(t.ObjectId);
+                // Beams are created after their endpoints and must be removed first.
+                for (int i = state.TempObjects.Count - 1; i >= 0; i--) bytes.Remove(state.TempObjects[i].ObjectId);
                 state.TempObjects.Clear();
                 ClearAllBrandVisualsLocked(state, bytes);
                 ReconcileBrandPresentationLocked(player, state, now, bytes);
