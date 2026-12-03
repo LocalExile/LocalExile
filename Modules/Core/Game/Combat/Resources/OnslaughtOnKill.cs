@@ -188,8 +188,9 @@ public static partial class Game
     // Onslaught from kills and hits lasts until its deadline (on the connection clock); the reading step runs again then.
     static bool KillOnslaughtActiveLocked(Player player)
     {
-        double now = AreaTime(player), until = KillOnslaughtOf(player).Until;
-        if (player.PlayerLife == 0 || now >= until) return false;
+        if (player.PlayerLife == 0 || !KillOnslaughts.TryGetValue(player, out var onslaught)) return false;
+        double now = AreaTime(player), until = onslaught.Until;
+        if (now >= until) return false;
         StatsChangeIn(until - now);
         return true;
     }
