@@ -34,6 +34,13 @@ public static class VaalCorruption
         "Hungry Abyss", "Sacrificial Harvest", "Weight of Sin",
     };
 
+    // Uniques a Vaal Orb can turn into another unique (poedb Vaal Orb, maxroll corruption guide). The chance is not
+    // published: our rule makes it a fifth outcome as likely as the other four (poewiki's own "equal weighting" example).
+    static readonly Dictionary<string, string> UniqueTransforms = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Tear of Purity"] = "Blood of Corruption",
+        ["Voll's Vision"] = "Malachai's Vision",
+    };
 
     /// <summary>
     /// Applies a Vaal Orb to <paramref name="item"/> using <paramref name="random"/> (deterministic under Hinekora's Lock
@@ -65,7 +72,7 @@ public static class VaalCorruption
             return type.CanBeCorrupted ? CorruptJewel(rolls, uniques, uniqueWeight, type, item, random) : null;
 
         if ((type.CanBeMirrored || type.Class == "FishingRod") && type.CanBeCorrupted)
-            return CorruptEquipment(catalog, rolls, type, item, random);
+            return CorruptEquipment(catalog, rolls, uniques, type, item, random);
 
         return null;
     }
@@ -127,9 +134,13 @@ public static class VaalCorruption
     //   3: brick to 6-affix corrupted rare (preserving fractured mods, metamod-locked affixes, enchantments, quality,
     //      memory strands and the base defence roll, restoring base art & stripping unique hidden mods, and rerolling
     //      sockets/links with 1/36 max-socket full-link chance when no gems are socketed)
-    static Item CorruptEquipment(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random random)
+    //   4: (Tear of Purity, Voll's Vision only) transform into its corrupted counterpart unique (UniqueTransforms)
+    static Item CorruptEquipment(ItemCatalog catalog, ItemRolls rolls, UniqueCatalog uniques, ItemCatalog.BaseType type,
+        Item item, Random random)
     {
-        switch (random.Next(4))
+        string? transform = item.Rarity == ItemRarity.Unique && uniques.DefinitionOf(item) is { } definition
+            && UniqueTransforms.TryGetValue(definition.Name, out var target) ? target : null;
+        switch (random.Next(transform is null ? 4 : 5))
         {
             case 0:
                 return item with { Corrupted = true };
@@ -140,9 +151,21 @@ public static class VaalCorruption
             case 2:
                 return CorruptEquipmentImplicit(catalog, rolls, type, item, random);
 
-            default:
+            case 3:
                 return BrickEquipmentToRare(catalog, rolls, type, item, random);
+
+            default:
+                return TransformUnique(uniques, item, transform!, random);
         }
+    }
+
+    // The counterpart unique, corrupted, at the item's level and quality; on the same base it keeps its sockets, links
+    // and socketed gems.
+    static Item TransformUnique(UniqueCatalog uniques, Item item, string target, Random random)
+    {
+        if (uniques.Create(target, random) is not { } created) return item with { Corrupted = true };
+        created = created with { ItemLevel = item.ItemLevel, Quality = item.Quality, Corrupted = true, Identified = true };
+        return created.TypeHash == item.TypeHash ? created with { Sockets = item.Sockets, Links = item.Links } : created;
     }
 
     static Item CorruptEquipmentSocketColour(ItemCatalog catalog, ItemCatalog.BaseType type, Item item, Random random)

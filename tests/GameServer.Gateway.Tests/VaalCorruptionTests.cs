@@ -11,7 +11,7 @@ public class VaalCorruptionTests
 
         public override int Next(int maxValue)
         {
-            if (!_usedOutcome && maxValue == 4) { _usedOutcome = true; return outcome; }
+            if (!_usedOutcome && maxValue is 4 or 5) { _usedOutcome = true; return outcome; }
             if (forceMaxLink && maxValue == 36) return 0;
             return _fallback.Next(maxValue);
         }
@@ -173,6 +173,17 @@ public class VaalCorruptionTests
         Assert.Equal(2, oneReplaced.Mods.Count(m => m.Section == ModSection.Implicit));
         Assert.True(oneReplaced.Mods.Contains(firstImplicit) || oneReplaced.Mods.Contains(secondImplicit));
 
+        // Tear of Purity and Voll's Vision can turn into their corrupted counterparts (a fifth outcome).
+        var uniques = Game.UniquesFor(player);
+        var tear = uniques.Create("Tear of Purity", new Random(1))! with { ItemLevel = 80, Identified = true };
+        var transformed = Apply(tear, new OutcomeRandom(4));
+        Assert.True(transformed.Corrupted);
+        Assert.Equal("Blood of Corruption", uniques.DefinitionOf(transformed)?.Name);
+        Assert.Equal(80, transformed.ItemLevel);
+        var vollsVision = uniques.Create("Voll's Vision", new Random(1))! with { ItemLevel = 82, Identified = true };
+        var malachais = Apply(vollsVision, new OutcomeRandom(4));
+        Assert.Equal("Malachai's Vision", uniques.DefinitionOf(malachais)?.Name);
+        Assert.Equal(vollsVision.Sockets, malachais.Sockets);
 
         // 2. Flasks (Life/Utility/Unique): corrupt and shift quality -10..+10 (can exceed 20% up to 30%).
         var flask = ItemCatalog.Create(items.Find("Metadata/Items/Flasks/FlaskUtility6")!) with { Quality = 20 };
