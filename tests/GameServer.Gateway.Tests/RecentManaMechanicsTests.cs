@@ -7,7 +7,7 @@ namespace GameServer.Gateway.Tests;
 public sealed class RecentManaMechanicsTests
 {
     [Fact]
-    public void Paid_mana_drives_Indigon_cost_and_capped_damage_with_independent_exact_recent_expiry()
+    public async Task Paid_mana_drives_Indigon_cost_and_capped_damage_with_independent_exact_recent_expiry()
     {
         using var f = new MinionUtilityTests.Fixture();
         using var clock = new ManaClock(f.Lifetime);
@@ -71,6 +71,66 @@ public sealed class RecentManaMechanicsTests
         Assert.Equal(0, player.RecentEvents.Amount(StatConditions.SpentMana, clock.At));
         player.RecentEvents.Clear();
         Assert.Equal(initialSpell, Value(Stat.SpellDamagePlusPct));
+        await VerifyArchmageBuild();
+    }
+
+    static async Task VerifyArchmageBuild()
+    {
+        using var f = new MinionUtilityTests.Fixture();
+        using var clock = new ManaClock(f.Lifetime);
+        var player = f.Player;
+        using var source = GameEvents.PlayerStatSources.Add("Game", (owner, stats) =>
+        {
+            if (ReferenceEquals(owner, player)) stats[Stat.BaseMaximumMana] = 10000;
+            return stats;
+        });
+        foreach (string spell in new[] { "Ice Nova", "Ice Nova of Frostbolts" })
+        foreach (int level in new[] { 1, 20 })
+        {
+            f.Equip((spell, 20), ("Archmage Support", level), ("Spell Echo Support", 20), ("Clarity", 1));
+            Game.ItemsOf(player).Change(PlayerInventories.Weapon1, 1, item => item with { Links = [3, 1] });
+            Game.RecomputePoolsAndSpeed(player);
+            var nova = Game.GemSkillEffects(player).Single(g => g.Name == spell);
+            var clarity = Game.GemSkillEffects(player).Single(g => g.Name == "Clarity");
+            var gem = Game.SupportedSkill(player, nova.Id);
+            Assert.Contains(gem.Supports, s => s.Effect.Id == "SupportArchmage");
+            int percent = gem.Stats[Stat.ArchmageGainLightningDamagePctOfMaxUnreservedMana];
+            Assert.Equal(level == 1 ? 8 : 14, percent); // Native 3.29 gem-level rows.
+            void Damage()
+            {
+                var hit = Game.SupportedHitInputsFor(player, nova.Id)!;
+                int expected = Game.UnreservedMana(player) * percent / 100;
+                Assert.Equal(expected, hit.Get(Stat.SpellMinimumAddedLightningDamage));
+                Assert.Equal(expected, hit.Get(Stat.SpellMaximumAddedLightningDamage));
+                Assert.True(Game.SupportedHit(player, nova.Id)[GameServer.Core.World.DamageType.Lightning].Min > 0);
+            }
+            async Task ToggleClarity()
+            {
+                clock.At += 2;
+                Assert.True(Game.TryBeginSkillCooldownUse(player, clarity.Id, clarity.Effect,
+                    Game.CooldownForSkill(player, clarity.Id), false, () => player.ActionCount++, out var ticket));
+                Assert.True(await Game.CastGemSkill(player, clarity.Id, (100, 100), (100, 100), cooldownUse: ticket));
+            }
+            Damage();
+            player.PlayerMana = player.Pools.Mana / 2;
+            Damage(); // Unspent capacity, rather than the current balance, controls added damage.
+            await ToggleClarity();
+            Assert.True(Game.ReservedMana(player) > 0);
+            Damage();
+            await ToggleClarity();
+            Assert.Equal(0, Game.ReservedMana(player));
+            Damage();
+            player.PlayerMana = player.Pools.Mana;
+            Assert.True(Game.PayMana(player, nova.Id, out uint paid, out uint life));
+            Assert.True(paid > 0);
+            Assert.Equal(0u, life);
+            Assert.Equal(player.Pools.Mana - paid, player.PlayerMana);
+            f.Equip((spell, 20), ("Spell Echo Support", 20));
+            Game.ItemsOf(player).Change(PlayerInventories.Weapon1, 1, item => item with { Links = [2] });
+            Assert.Equal(0, Game.SupportedHitInputsFor(player, Game.GemSkillEffects(player).Single().Id)!
+                .Get(Stat.SpellMaximumAddedLightningDamage));
+            clock.At += 2;
+        }
     }
 
     sealed class ManaClock : IPlayerUpdateSchedule, IDisposable
