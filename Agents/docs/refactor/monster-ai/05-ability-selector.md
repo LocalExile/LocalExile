@@ -298,6 +298,7 @@ faff75981 test(monster-ai): cover planner ability selector seam (stage 4)
 1c20fd0cc test(monster-ai): expand ability parity stateful cases (stage 4)
 824b576d9 refactor(monster-ai): avoid policy enumerator allocation (stage 4)
 d063f2740 test(monster-ai): assert ability selection is allocation-free (stage 4)
+eee7f0454 refactor(monster-ai): bound ability selection stack usage (stage 4)
 ```
 
 Stage 5 (controller registry) is next. Do not tune ability weights before

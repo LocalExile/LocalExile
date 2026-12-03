@@ -1,6 +1,6 @@
 # Monster AI refactor — context snapshot
 
-Snapshot: 2026-12-03, branch `ai`, HEAD `d063f2740`.
+Snapshot: 2026-12-03, branch `ai`, HEAD `eee7f0454`.
 Use this file first after a context compression, a hand-off, or a long pause.
 It links to the detailed stage files; it does not replace them.
 
@@ -282,6 +282,7 @@ opt-in diagnostic path.
 ## 9. Recent commit spine
 
 ```
+eee7f0454 refactor(monster-ai): bound ability selection stack usage (stage 4)
 d063f2740 test(monster-ai): assert ability selection is allocation-free (stage 4)
 824b576d9 refactor(monster-ai): avoid policy enumerator allocation (stage 4)
 1c20fd0cc test(monster-ai): expand ability parity stateful cases (stage 4)
