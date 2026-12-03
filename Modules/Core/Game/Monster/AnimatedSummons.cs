@@ -22,6 +22,34 @@ public static partial class Game
         HideoutCatalog.ByArea(player.Layout.Hash) is null
         && player.Instance?.ContentState.ContainsKey(AnimatedGuardianDeathKey(player)) == true;
 
+    /// <summary>Inventories.dat row <c>AnimatedArmour1</c>: the client's Animated Guardian panel reads this 17×4 row.</summary>
+    const byte AnimatedGuardianRow = 24;
+
+    /// <summary>AnimatedGuardianInventories.dat: equipment row → cell in <see cref="AnimatedGuardianRow"/>.</summary>
+    static readonly Dictionary<byte, (byte X, byte Y)> AnimatedGuardianCells = new()
+    {
+        [PlayerInventories.Weapon1] = (0, 0), [PlayerInventories.Offhand1] = (2, 0), [PlayerInventories.BodyArmour] = (4, 0),
+        [PlayerInventories.Gloves] = (6, 0), [PlayerInventories.Boots] = (6, 2), [PlayerInventories.Helmet] = (8, 0),
+    };
+
+    static readonly RuleTable<Player, Dictionary<byte, Item>> GuardianPanelSent = new();
+
+    /// <summary>Mirrors <c>Summons.GuardianEquipment</c> into the panel row as locked (view-only) items. Every gear change
+    /// assigns a new dictionary, so a reference check is enough to see changes.</summary>
+    static async Task SyncAnimatedGuardianPanel(Player player)
+    {
+        var gear = player.Summons.GuardianEquipment;
+        if (GuardianPanelSent.TryGetValue(player, out var sent) && ReferenceEquals(sent, gear)) return;
+        GuardianPanelSent.AddOrUpdate(player, gear);
+        var inv = ItemsOf(player);
+        var (oldIds, placed) = inv.ReplaceRow(AnimatedGuardianRow, gear
+            .Where(p => AnimatedGuardianCells.ContainsKey(p.Key))
+            .Select(p => (AnimatedGuardianCells[p.Key].X, AnimatedGuardianCells[p.Key].Y, p.Value with { MercenaryLocked = true })));
+        if (oldIds.Count == 0 && placed.Count == 0) return;
+        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(AnimatedGuardianRow),
+            inv.NextRevision(AnimatedGuardianRow), oldIds, placed), $"0x0041 Animated Guardian panel ({placed.Count} items)");
+    }
+
     static AnimatedGuardianGear? CaptureAnimatedGuardianGearLocked(Player player, SummonCatalog.Definition definition) =>
         definition.Family == "AnimatedGuardian"
             ? new(player.Summons.GuardianEquipment, new(player.Summons.GuardianEquipment))
