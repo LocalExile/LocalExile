@@ -231,7 +231,6 @@ static class MonsterBrains
     /// deadline. A brain that the scheduler owns is pulled forward; no new brain is created for anyone else.</summary>
     public static void Wake(SpawnedMonster monster, double now)
     {
-        if (!Game.MonsterAiLodEnabled) return;
         if (Find(monster) is not { } brain) return;
         if (brain.NextThinkAt > now) brain.NextThinkAt = now;
     }

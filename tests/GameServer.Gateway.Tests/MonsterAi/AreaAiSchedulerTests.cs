@@ -170,68 +170,37 @@ public sealed class AreaAiSchedulerTests
     [Fact]
     public void Lod_engaged_keeps_the_step_cadence()
     {
-        bool? previous = Game.MonsterAiLodForced;
-        try
-        {
-            Game.MonsterAiLodForced = true;
-            var brain = new MonsterBrain { Aggro = true };
-            Assert.Equal(MonsterAiCadence.StepSeconds, MonsterAiThink.Interval(brain, 500));
+        var brain = new MonsterBrain { Aggro = true };
+        Assert.Equal(MonsterAiCadence.StepSeconds, MonsterAiThink.Interval(brain, 500));
 
-            brain.Aggro = false;
-            brain.ForceState(MonsterState.Chase, 0);
-            Assert.Equal(MonsterAiCadence.StepSeconds, MonsterAiThink.Interval(brain, 500));
-        }
-        finally { Game.MonsterAiLodForced = previous; }
+        brain.Aggro = false;
+        brain.ForceState(MonsterState.Chase, 0);
+        Assert.Equal(MonsterAiCadence.StepSeconds, MonsterAiThink.Interval(brain, 500));
     }
 
     [Fact]
     public void Lod_idle_thinks_slower_with_distance()
     {
-        bool? previous = Game.MonsterAiLodForced;
-        try
-        {
-            Game.MonsterAiLodForced = true;
-            var brain = new MonsterBrain();
-            Assert.Equal(MonsterAiCadence.StepSeconds, MonsterAiThink.Interval(brain, 10));
-            Assert.Equal(MonsterAiThink.MidSeconds, MonsterAiThink.Interval(brain, MonsterAiThink.NearCells));
-            Assert.Equal(MonsterAiThink.MidSeconds, MonsterAiThink.Interval(brain, MonsterAiThink.MidCells));
-            Assert.Equal(MonsterAiThink.FarSeconds, MonsterAiThink.Interval(brain, MonsterAiThink.MidCells + 1));
-            Assert.Equal(MonsterAiThink.FarSeconds, MonsterAiThink.Interval(brain, double.PositiveInfinity));
-        }
-        finally { Game.MonsterAiLodForced = previous; }
-    }
-
-    [Fact]
-    public void Lod_off_keeps_the_step_cadence()
-    {
-        bool? previous = Game.MonsterAiLodForced;
-        try
-        {
-            Game.MonsterAiLodForced = false;
-            var brain = new MonsterBrain();
-            Assert.Equal(MonsterAiCadence.StepSeconds, MonsterAiThink.Interval(brain, double.PositiveInfinity));
-        }
-        finally { Game.MonsterAiLodForced = previous; }
+        var brain = new MonsterBrain();
+        Assert.Equal(MonsterAiCadence.StepSeconds, MonsterAiThink.Interval(brain, 10));
+        Assert.Equal(MonsterAiThink.MidSeconds, MonsterAiThink.Interval(brain, MonsterAiThink.NearCells));
+        Assert.Equal(MonsterAiThink.MidSeconds, MonsterAiThink.Interval(brain, MonsterAiThink.MidCells));
+        Assert.Equal(MonsterAiThink.FarSeconds, MonsterAiThink.Interval(brain, MonsterAiThink.MidCells + 1));
+        Assert.Equal(MonsterAiThink.FarSeconds, MonsterAiThink.Interval(brain, double.PositiveInfinity));
     }
 
     [Fact]
     public void Lod_wake_pulls_a_deadline_forward_but_never_back()
     {
-        bool? previous = Game.MonsterAiLodForced;
-        try
-        {
-            Game.MonsterAiLodForced = true;
-            var monster = new SpawnedMonster("wake", new PlayerWalk(0, 0, 8), 60, 2, 100);
-            var brain = MonsterBrains.Of(monster);
+        var monster = new SpawnedMonster("wake", new PlayerWalk(0, 0, 8), 60, 2, 100);
+        var brain = MonsterBrains.Of(monster);
 
-            brain.NextThinkAt = 10;
-            MonsterBrains.Wake(monster, 2);
-            Assert.Equal(2, brain.NextThinkAt);
+        brain.NextThinkAt = 10;
+        MonsterBrains.Wake(monster, 2);
+        Assert.Equal(2, brain.NextThinkAt);
 
-            MonsterBrains.Wake(monster, 20);
-            Assert.Equal(2, brain.NextThinkAt);
-        }
-        finally { Game.MonsterAiLodForced = previous; }
+        MonsterBrains.Wake(monster, 20);
+        Assert.Equal(2, brain.NextThinkAt);
     }
 
     [Fact]
@@ -255,39 +224,17 @@ public sealed class AreaAiSchedulerTests
     [Fact]
     public void Path_budget_defers_over_the_cap_and_resumes_next_frame()
     {
-        bool? previous = Game.MonsterAiLodForced;
-        try
-        {
-            Game.MonsterAiLodForced = true;
-            var paths = new PathRequestQueue { PerFrame = 1 };
-            paths.Begin();
-            Assert.True(paths.TryTake());
-            Assert.False(paths.TryTake());
-            paths.End();
-            Assert.Equal(1, paths.Deferred);
+        var paths = new PathRequestQueue { PerFrame = 1 };
+        paths.Begin();
+        Assert.True(paths.TryTake());
+        Assert.False(paths.TryTake());
+        paths.End();
+        Assert.Equal(1, paths.Deferred);
 
-            paths.Begin();
-            Assert.True(paths.TryTake());
-            paths.End();
-            Assert.Equal(1, paths.LastServed);
-        }
-        finally { Game.MonsterAiLodForced = previous; }
-    }
-
-    [Fact]
-    public void Path_budget_is_open_without_lod()
-    {
-        bool? previous = Game.MonsterAiLodForced;
-        try
-        {
-            Game.MonsterAiLodForced = false;
-            var paths = new PathRequestQueue { PerFrame = 0 };
-            paths.Begin();
-            Assert.True(paths.TryTake());
-            Assert.True(paths.TryTake());
-            paths.End();
-        }
-        finally { Game.MonsterAiLodForced = previous; }
+        paths.Begin();
+        Assert.True(paths.TryTake());
+        paths.End();
+        Assert.Equal(1, paths.LastServed);
     }
 
     [Fact]

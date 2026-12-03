@@ -12,7 +12,6 @@ static class MonsterAiThink
 
     public static double Interval(MonsterBrain brain, double nearestPlayerCells)
     {
-        if (!Game.MonsterAiLodEnabled) return MonsterAiCadence.StepSeconds;
         if (brain.Aggro || brain.State is not MonsterState.Idle) return MonsterAiCadence.StepSeconds;
         if (double.IsPositiveInfinity(nearestPlayerCells) || nearestPlayerCells > MidCells) return FarSeconds;
         if (nearestPlayerCells >= NearCells) return MidSeconds;

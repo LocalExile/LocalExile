@@ -53,7 +53,7 @@ public static partial class Game
         long expected = executor.Completed + executor.Cancelled + executor.ActiveCount;
         string invariant = executor.Started == expected ? "ok" : $"BROKEN expected={expected}";
         Console.WriteLine($"[gateway] ai ownership area {area.Frame}: scheduler={scheduler.Count} "
-            + $"planned={scheduler.Planned} lod={(MonsterAiLodEnabled ? 1 : 0)} "
+            + $"planned={scheduler.Planned} "
             + $"budgetHits={runtime.Budget.Overruns} tickMs={runtime.Budget.LastMilliseconds:0.000} "
             + $"paths={runtime.Cadence.Paths.LastServed} pathDeferred={runtime.Cadence.Paths.Deferred} "
             + $"started={executor.Started} completed={executor.Completed} rejected={executor.Rejected} "

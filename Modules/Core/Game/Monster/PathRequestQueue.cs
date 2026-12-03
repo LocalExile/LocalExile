@@ -1,7 +1,7 @@
 /// <summary>Stage 8 path admission. AI paths are computed synchronously on the area's thread because lockstep placement
 /// and walk snapshots need the result in the same pass; a worker queue would delay the order a frame or more. This queue
 /// therefore budgets the synchronous searches: a request over the frame's cap is deferred, not dropped, and the monster
-/// asks again on its next think. It is active only while simulation LOD is on.</summary>
+/// asks again on its next think.</summary>
 public sealed class PathRequestQueue
 {
     int served;
@@ -19,7 +19,7 @@ public sealed class PathRequestQueue
     public void Begin()
     {
         served = 0;
-        started = Game.MonsterAiLodEnabled;
+        started = true;
     }
 
     public bool TryTake()
