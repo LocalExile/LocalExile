@@ -177,6 +177,7 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(Rules.CleanupMonsterSummons());
         module.Lifetime.Own(Rules.CleanupExtractorBuffs());
         module.Lifetime.Own(Rules.CleanupRemnantAuras());
+        module.Lifetime.Own(Rules.InstallKeystoneMechanics());
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea(global::Sirus.Area, global::Sirus.Tick));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.CloseInteractionsIfMovingAway(player, null, Rules.AreaTime(player))));
         // A map device's portal labels read "<area> (Completed)" once that run's boss is dead (World/Portals.cs).
@@ -554,6 +555,7 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
         player.IncomingAilments.Clear();
         Rules.ClearPlayerDecay(player);
         Rules.ClearCorruptedBlood(player);
+        DissolutionOfTheFlesh.Reset(player);
         Rules.ClearInstantBuffSkills(player);
         Rules.ClearEssenceAuraExposure(player);
         Rules.ClearReaveStages(player);
@@ -586,6 +588,7 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
         Rules.ForgetVitalsAdmission(player);
         Rules.ClearEnemyMineAuras(player);
         Rules.EndAreaPlacedSkills(player);
+        DissolutionOfTheFlesh.Reset(player);
         Rules.ForgetSourceValues(player);
         Rules.EndAreaSporeguard(player);
         Rules.EndAreaVoltaxicBurst(player);

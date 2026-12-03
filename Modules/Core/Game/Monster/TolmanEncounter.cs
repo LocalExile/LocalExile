@@ -333,14 +333,17 @@ public static class TolmanEncounter
             foreach (var p in ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)))
             {
                 var exp = GroundExposures.GetValue(p, _ => new());
-                await ArenaHazards.Ground(p, exp, now, (at, _) =>
+                await ArenaHazards.Ground(p, exp, now, (at, isMinion) =>
                 {
                     var pkt = DamagePacket.Empty;
                     bool hasChaos = false, hasFire = false;
                     foreach (var z in zones)
                     {
                         if (Distance(at, z.At) > z.Radius) continue;
-                        if (z.Element == DamageType.Chaos) hasChaos = true;
+                        if (z.Element == DamageType.Chaos)
+                        {
+                            if (isMinion || !DynamicScalingStats.UnaffectedByDesecratedGround(p)) hasChaos = true;
+                        }
                         else hasFire = true;
                     }
                     if (hasChaos) pkt = pkt.Add(DamageType.Chaos, new(dps, dps));

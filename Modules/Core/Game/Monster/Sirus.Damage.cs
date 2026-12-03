@@ -47,6 +47,7 @@ static partial class Sirus
                 var immune = PlayerImmunities(p);
                 double shieldBefore = p.EnergyShield.Current;
                 uint lifeBefore = p.PlayerLife;
+                uint reservedBefore = p.PlayerReservedLife;
                 uint manaBefore = p.PlayerMana;
                 int lifeDamage = 0;
                 foreach (var type in DamageTypes.ConversionOrder)
@@ -66,6 +67,7 @@ static partial class Sirus
                         ? DamagePlayerChaosOverTime(p, damage, now, stats)
                         : DamagePlayerNonChaosOverTime(p, type, damage, now, Get);
                 }
+                lifeDamage = PlayerDamageTaken.ApplyDissolutionLifeDamage(p, lifeDamage, now, stats);
                 uint lifeAfter = VaalImmortalCallLife(p, (uint)Math.Max(0, (long)p.PlayerLife - lifeDamage), now);
                 RecordRechargeLifeDamage(p, (long)p.PlayerLife - lifeAfter, now, stats);
                 p.PlayerLife = lifeAfter;
@@ -99,8 +101,10 @@ static partial class Sirus
                         DeathKind: DotDeathKind(g.Monster, g.Monster.Life)));
                     if (g.Monster.Life == 0) GolemDieLocked(p, g, now);
                 }
-                return lifeBefore == p.PlayerLife ? null : InstanceProtocol.LifeUpdate(p.Id, p.PlayerLife, p.PlayerReservedLife,
-                    u2c: p.PlayerLife == 0 ? InstanceProtocol.DeathKindDegen : InstanceProtocol.DeathKindNormal);
+                return lifeBefore == p.PlayerLife && reservedBefore == p.PlayerReservedLife
+                    ? null
+                    : InstanceProtocol.LifeUpdate(p.Id, p.PlayerLife, p.PlayerReservedLife,
+                        u2c: p.PlayerLife == 0 ? InstanceProtocol.DeathKindDegen : InstanceProtocol.DeathKindNormal);
             });
             if (shieldChanged) await SendPlayerEnergyShield(p);
             if (manaChanged) await SendPlayerMana(p, "[Sirus] ground mana");

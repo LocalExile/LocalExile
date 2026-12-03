@@ -159,7 +159,7 @@ public sealed class ChargedDashTests
         finally { Game.AreaUpdateContext.Value = saved; }
     }
 
-    sealed class HeldClock : IPlayerUpdateSchedule
+    internal sealed class HeldClock : IPlayerUpdateSchedule
     {
         readonly List<(double When, TaskCompletionSource Tcs)> waits = [];
         internal double At = 3;
