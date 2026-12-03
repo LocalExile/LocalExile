@@ -1,0 +1,611 @@
+using System.Collections.Concurrent;
+using System.Collections.Frozen;
+using GameServer.Core;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Modding;
+using static Game;
+using static Program;
+
+/// <summary>
+/// Active 3.29 Atlas Passive Tree Keystone and high-impact non-collision scaling mechanics:
+/// <list type="bullet">
+/// <item><c>Unwavering Vision</c>: blocks augmenting maps with fragments/scarabs at the Map Device.</item>
+/// <item><c>Twist of Fate</c>: replaces corrupted rare maps with another random map, rerolled mods + 1-3 extra mods, and random quality.</item>
+/// <item><c>The Paths Not Taken</c>: divination cards in the map drop from two different other Atlas areas.</item>
+/// <item><c>Thorough Exploration</c>: empowers map bosses with Azmeri dust when fewer than X monsters remain in the area.</item>
+/// <item><c>Destructive Play</c> &amp; <c>The Most Toys</c>: helper data/spawning for Maven witnessing extra bosses and bonus witness rolls.</item>
+/// <item>Boss map/scarab drops (<c>Shaping the World</c>, <c>Remnants of the Past</c>, <c>Conquered Conquerors</c>,
+/// <c>Vivid Memories</c>, <c>Chittering Champions</c>, <c>Significant Troves</c>, <c>Amplified Artefacts</c>, <c>Remarkable Relics</c>).</item>
+/// <item>Delve (<c>Sulphite Infusion</c>, <c>Packed with Energy</c>) &amp; Influence (<c>Conqueror Pack Size</c>, Eldritch item chance).</item>
+/// </list>
+/// </summary>
+public static class AtlasKeystoneMechanics
+{
+    static readonly string[] ElderBossModIds = ["MapElderContainsBoss1", "MapElderContainsBoss2", "MapElderContainsBoss3", "MapElderContainsBoss4_"];
+    static readonly string[] ConquerorBossModIds = ["MapConquerorContainsBoss1_", "MapConquerorContainsBoss2", "MapConquerorContainsBoss3_", "MapConquerorContainsBoss4"];
+    static readonly string[] SynthesisUniqueNames = ["Altered Distant Memory", "Augmented Distant Memory", "Twisted Distant Memory", "Rewritten Distant Memory", "Cortex"];
+    const string ShaperGuardianMapId = "Metadata/Items/Maps/MapKeyShaperGuardian";
+
+    static IReadOnlyDictionary<ushort, ushort[]> AdjacentNodes = FrozenDictionary<ushort, ushort[]>.Empty;
+    static IReadOnlyDictionary<string, HashSet<string>> AreaBossVarieties = FrozenDictionary<string, HashSet<string>>.Empty;
+    static IReadOnlyList<(string AreaId, ushort Hash16, string Name, int Tier)> NormalAtlasAreas = [];
+
+    sealed record ScarabBoostCache(object Snapshot, FrozenDictionary<string, double> Boosts);
+    static volatile ScarabBoostCache? _scarabBoostCache;
+
+    sealed class PackedWithEnergyState
+    {
+        public int VeinsMined;
+    }
+    sealed class PathsNotTakenPair(string first, string second)
+    {
+        public readonly string First = first;
+        public readonly string Second = second;
+    }
+    static readonly RuleTable<InstanceState, Dictionary<string, PackedWithEnergyState>> PackedEnergyByInstance = new();
+    static readonly RuleTable<InstanceState, PathsNotTakenPair> PathsNotTakenByInstance = new();
+    static readonly RuleTable<InstanceState, HashSet<uint>> DustedBossesByInstance = new();
+
+    /// <summary>Loads AtlasNode adjacency, normal map areas, and map boss variety lookup tables from client.db.</summary>
+    public static void LoadGameData()
+    {
+        var areasTable = ClientTables.TableOrEmpty("WorldAreas");
+        var varieties = ClientTables.TableOrEmpty("MonsterVarieties");
+        var bossMap = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var wa in areasTable)
+        {
+            if (wa.Text("Id") is not { Length: > 0 } areaId) continue;
+            var set = new HashSet<string>(StringComparer.Ordinal);
+            foreach (int vRow in wa.Ints("Bosses_MonsterVarietiesKeys"))
+                if (vRow >= 0 && vRow < varieties.Count && varieties[vRow].Text("Id") is { Length: > 0 } vid)
+                    set.Add(vid);
+            if (set.Count > 0) bossMap[areaId] = set;
+        }
+        AreaBossVarieties = bossMap.ToFrozenDictionary(StringComparer.Ordinal);
+
+        var atlasRows = ClientTables.TableOrEmpty("AtlasNode").ToArray();
+        var rowToHash = new Dictionary<int, ushort>();
+        var normalList = new List<(string AreaId, ushort Hash16, string Name, int Tier)>();
+        for (int i = 0; i < atlasRows.Length; i++)
+        {
+            var r = atlasRows[i];
+            if (r.Bool("NotOnAtlas") || r.IntOrNull("Area1") is not int aIdx || aIdx < 0 || aIdx >= areasTable.Count) continue;
+            var wa = areasTable[aIdx];
+            if (wa.IntOrNull("HASH16") is not int h || h <= 0) continue;
+            ushort hash = (ushort)h;
+            rowToHash[i] = hash;
+            if (r.Bool("IsNormalMap") && !r.Bool("RequiresSpecificItem") && wa.Text("Id") is { Length: > 0 } aid)
+                normalList.Add((aid, hash, wa.Text("Name") ?? aid, r.Int("Tier")));
+        }
+
+        var adj = new Dictionary<ushort, ushort[]>();
+        for (int i = 0; i < atlasRows.Length; i++)
+        {
+            if (!rowToHash.TryGetValue(i, out ushort srcHash)) continue;
+            var linked = new List<ushort>();
+            foreach (int conn in atlasRows[i].Ints("Connections"))
+                if (rowToHash.TryGetValue(conn, out ushort dstHash) && dstHash != srcHash)
+                    linked.Add(dstHash);
+            if (linked.Count > 0) adj[srcHash] = [.. linked.Distinct()];
+        }
+        AdjacentNodes = adj.ToFrozenDictionary();
+        NormalAtlasAreas = normalList;
+        _scarabBoostCache = null;
+    }
+
+    /// <summary>Applies <c>Unwavering Vision</c> and <c>Twist of Fate</c> during Map Device activation.</summary>
+    public static void OnMapOpening(MapOpening request)
+    {
+        if (request.Campaign || request.Opening is not { Area.UsesAtlas: true } opening) return;
+        var atlas = Game.AtlasStats(request.Player);
+        if (atlas.Count == 0) return;
+
+        // Unwavering Vision: Your Map Device cannot be modified by Fragments or Scarabs (Divine Vessels remain allowed).
+        if (atlas.GetValueOrDefault(Stat.MapDeviceCannotAugmentMapsWithFragments) > 0
+            && request.Slots.Any(s => s.IsMap)
+            && request.Slots.Any(s => !s.IsMap && !PantheonCatalog.IsDivineVessel(s.BaseId)))
+        {
+            request.Opening = null;
+            request.Reason = "Unwavering Vision prevents augmenting maps with fragments or scarabs.";
+            return;
+        }
+
+        // Twist of Fate: Corrupted Rare Maps are replaced with another random map, rerolled modifiers (+1-3 extra mods), and random quality.
+        if (atlas.GetValueOrDefault(Stat.AtlasKeystoneCorruptionRoulette) > 0
+            && opening.Mods.Corrupted && opening.Mods.MapRarity == ItemRarity.Rare)
+        {
+            ApplyTwistOfFate(request, opening, atlas);
+        }
+    }
+
+    static void ApplyTwistOfFate(MapOpening request, MapDevice.Opening opening, IReadOnlyDictionary<uint, int> atlas)
+    {
+        if (opening.Area.IsUniqueMapArea || MapDevices?.IsUniqueMapArea(opening.Area.Hash16) == true) return;
+        if (MapDevices?.Atlas?.ByHash16(opening.Area.Hash16) is { RequiresSpecificItem: true }) return;
+
+        var rng = AreaRng(request.Player);
+        var nextArea = PickTwistOfFateArea(opening.Area, rng);
+        var mapSlotIndex = -1;
+        for (int i = 0; i < request.Slots.Count; i++)
+            if (request.Slots[i].IsMap) { mapSlotIndex = i; break; }
+        if (mapSlotIndex < 0) return;
+
+        var mapSlot = request.Slots[mapSlotIndex];
+        var baseType = ItemsFor(request.Player).ByHash(mapSlot.TypeHash);
+        if (baseType is null) return;
+
+        int extraMods = atlas.GetValueOrDefault(Stat.CorruptionRouletteHasAdditionalMods) > 0 ? rng.Next(1, 4) : 0;
+        var seedItem = ItemCatalog.Create(baseType) with
+        {
+            ItemLevel = (byte)Math.Clamp(Math.Max(68, nextArea.Level), 1, 100),
+            Corrupted = true,
+        };
+        int targetMods = rng.Next(4, 7) + extraMods;
+        int maxPerSide = Math.Max(3, (targetMods + 1) / 2);
+        var rolledItem = RollsFor(request.Player).Roll(seedItem, ItemRarity.Rare, rng, shape: (targetMods, maxPerSide), respectMetamods: false)
+            with { Corrupted = true, Identified = true, Quality = (byte)rng.Next(0, 21) };
+
+        var rewrittenSlots = request.Slots.ToArray();
+        rewrittenSlots[mapSlotIndex] = mapSlot with
+        {
+            Mods = rolledItem.Mods,
+            Quality = rolledItem.Quality,
+            Rarity = ItemRarity.Rare,
+            Corrupted = true,
+            SourceItem = rolledItem,
+        };
+        // Recompute map item contribution via MapDevices.ModsOf if available, keeping existing fragment/family/content flags.
+        var newMods = (MapDevices?.ModsOf(rewrittenSlots, ItemsFor(request.Player).Mods)
+            ?? MapRunCatalog.Load("data").Of(rewrittenSlots, ItemsFor(request.Player).Mods))
+            .WithContentFlags(opening.Mods.ContentFlags);
+        if (opening.Mods.Fragments.Count > 0)
+            newMods = newMods.WithFragmentStats(opening.Mods.Fragments);
+        if (opening.Mods.AtlasFamilies.Count > 0)
+        {
+            var mergedFamilies = newMods.AtlasFamilies.Count == 0
+                ? opening.Mods.AtlasFamilies
+                : newMods.AtlasFamilies.Union(opening.Mods.AtlasFamilies, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
+            newMods = new MapMods(newMods.Stats, newMods.Quality)
+            {
+                ExplicitMods = newMods.ExplicitMods,
+                Implicit = newMods.Implicit,
+                Fragments = newMods.Fragments,
+                FragmentCount = newMods.FragmentCount,
+                ScarabCount = newMods.ScarabCount,
+                ScarabKinds = newMods.ScarabKinds,
+                MapRarity = newMods.MapRarity,
+                Corrupted = newMods.Corrupted,
+                AtlasFamilies = mergedFamilies,
+                ContentFlags = newMods.ContentFlags,
+            };
+        }
+        bool hasDivineVessel = opening.PantheonSoul is not null
+            || request.Slots.Any(s => !s.IsMap && PantheonCatalog.IsDivineVessel(s.BaseId));
+        PantheonCatalog.Soul? nextSoul = hasDivineVessel
+            ? PantheonCatalog.Default?.SoulForArea(nextArea.Id)
+            : null;
+        request.Opening = opening with { Area = nextArea, Mods = newMods, PantheonSoul = nextSoul };
+    }
+
+    static MapDevice.MapArea PickTwistOfFateArea(MapDevice.MapArea current, Random rng)
+    {
+        var layouts = MapDevices?.Atlas?.Layouts
+            .Where(l => !l.RequiresSpecificItem && l.Hash16 != current.Hash16)
+            .ToArray() ?? [];
+        var sameTier = layouts.Where(l => l.Tier == current.Tier).ToArray();
+        var pool = sameTier.Length > 0 ? sameTier : layouts;
+        if (pool.Length > 0)
+        {
+            var chosen = pool[rng.Next(pool.Length)];
+            int tier = current.Tier > 0 ? current.Tier : chosen.Tier;
+            return new MapDevice.MapArea(chosen.Hash16, chosen.Id, chosen.Name, tier)
+            {
+                Level = tier > 0 ? MapDevice.MapLevel(tier) : current.Level,
+                UsesAtlas = true,
+                IsMapArea = true,
+            };
+        }
+        var fallback = NormalAtlasAreas.Where(a => a.Hash16 != current.Hash16 && (current.Tier <= 0 || a.Tier == current.Tier)).ToArray();
+        if (fallback.Length == 0) fallback = [.. NormalAtlasAreas.Where(a => a.Hash16 != current.Hash16)];
+        if (fallback.Length == 0) return current;
+        var picked = fallback[rng.Next(fallback.Length)];
+        int nextTier = current.Tier > 0 ? current.Tier : picked.Tier;
+        return new MapDevice.MapArea(picked.Hash16, picked.AreaId, picked.Name, nextTier)
+        {
+            Level = nextTier > 0 ? MapDevice.MapLevel(nextTier) : current.Level,
+            UsesAtlas = true,
+            IsMapArea = true,
+        };
+    }
+
+    /// <summary>
+    /// Resolves the Divination Card drop area for <c>KillRewards</c>, applying <c>The Paths Not Taken</c>
+    /// (<c>map_divination_cards_in_area_are_from_two_different_areas</c>) when active.
+    /// </summary>
+    public static string ResolveDivinationCardArea(Player player, MapDevice.Run? map, MapMods? mapMods, Random rng)
+    {
+        string defaultArea = map?.Area.DivinationCardArea ?? player.Layout.Id;
+        if ((mapMods?.Get(Stat.MapDivinationCardsInAreaAreFromTwoDifferentAreas) ?? 0) <= 0 || NormalAtlasAreas.Count < 2)
+            return defaultArea;
+
+        PathsNotTakenPair? pair = null;
+        if (player.Instance is { } instance)
+        {
+            if (!PathsNotTakenByInstance.TryGetValue(instance, out pair))
+            {
+                pair = PickPathsNotTakenPair(player, defaultArea);
+                if (pair is not null) PathsNotTakenByInstance.AddOrUpdate(instance, pair);
+            }
+        }
+        else
+        {
+            pair = PickPathsNotTakenPair(player, defaultArea);
+        }
+        if (pair is null) return defaultArea;
+        return rng.Next(2) == 0 ? pair.First : pair.Second;
+    }
+
+    static PathsNotTakenPair? PickPathsNotTakenPair(Player player, string defaultArea)
+    {
+        var candidates = NormalAtlasAreas
+            .Where(a => !string.Equals(a.AreaId, player.Layout.Id, StringComparison.OrdinalIgnoreCase)
+                     && !string.Equals(a.AreaId, defaultArea, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        if (candidates.Length < 2) candidates = [.. NormalAtlasAreas];
+        if (candidates.Length < 2) return null;
+
+        var seeded = new Random(unchecked((int)(player.Seed ^ 0x50415448u)));
+        int i = seeded.Next(candidates.Length);
+        int j = seeded.Next(candidates.Length - 1);
+        if (j >= i) j++;
+        return new(candidates[i].AreaId, candidates[j].AreaId);
+    }
+
+    /// <summary>True when <paramref name="monster"/> is the final map boss of the current area (reusing
+    /// <see cref="CompletionBosses"/> and checking no other living/dormant final boss remains) or a
+    /// <c>Destructive Play</c> summoned boss.</summary>
+    public static bool IsMapBoss(Player player, MonsterInfo monster)
+    {
+        if (monster.Rarity != MonsterRarity.Unique || MapRunOf(player) is null) return false;
+        if (monster.ObjectId != 0 && player.Instance?.HasState($"destructivePlay.boss.{monster.ObjectId}") == true)
+            return true;
+        var finalRows = CompletionBosses(player.Layout.Id);
+        if (finalRows.Length == 0)
+            return AreaBossVarieties.TryGetValue(player.Layout.Id, out var areaBosses) && areaBosses.Contains(monster.VarietyId);
+        if (Monsters.Find(monster.VarietyId) is not { } variety || Array.IndexOf(finalRows, variety.Row) < 0)
+            return false;
+        if (player.Area is { } area)
+        {
+            foreach (var remaining in area.Monsters.Values)
+            {
+                if (!MonsterLiving(remaining)) continue;
+                if (monster.ObjectId != 0 && remaining.ObjectId == monster.ObjectId) continue;
+                if (remaining.Variety is { } rv && Array.IndexOf(finalRows, rv.Row) >= 0)
+                    return false;
+            }
+            foreach (var remaining in area.DormantMonsters.Values)
+            {
+                if (!MonsterLiving(remaining)) continue;
+                if (monster.ObjectId != 0 && remaining.ObjectId == monster.ObjectId) continue;
+                if (remaining.Variety is { } rv && Array.IndexOf(finalRows, rv.Row) >= 0)
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>True when <paramref name="monster"/> is one of the current map's authored bosses or a <c>Destructive Play</c> summoned boss.</summary>
+    public static bool IsMapBoss(Player player, SpawnedMonster monster)
+    {
+        if (monster.Rarity != MonsterRarity.Unique || MapRunOf(player) is null) return false;
+        if (monster.Variety is { } variety && AreaBossVarieties.TryGetValue(player.Layout.Id, out var areaBosses) && areaBosses.Contains(variety.Id))
+            return true;
+        return monster.ObjectId != 0 && player.Instance?.HasState($"destructivePlay.boss.{monster.ObjectId}") == true;
+    }
+
+    /// <summary>Marks a <c>Destructive Play</c> summoned boss on the instance so it shares map-boss drop/scaling hooks.</summary>
+    public static void MarkDestructivePlayBoss(InstanceState instance, uint objectId)
+    {
+        if (objectId != 0) instance.SetState($"destructivePlay.boss.{objectId}");
+    }
+
+    static bool IsDustedBoss(InstanceState instance, uint bossId)
+    {
+        if (bossId == 0 || !DustedBossesByInstance.TryGetValue(instance, out var set)) return false;
+        lock (set) return set.Contains(bossId);
+    }
+
+    static bool MarkDustedBoss(InstanceState instance, uint bossId)
+    {
+        if (bossId == 0) return false;
+        var set = DustedBossesByInstance.GetOrCreateValue(instance);
+        lock (set) return set.Add(bossId);
+    }
+
+    const string ThoroughExplorationWispSource = "ThoroughExploration";
+
+    /// <summary>Checks <c>Thorough Exploration</c> and empowers map bosses via <see cref="MapWisps"/> when remaining monsters &lt; threshold.</summary>
+    public static bool TryEmpowerBossWithAzmeriDust(Player player, SpawnedMonster boss) =>
+        TryEmpowerBossWithAzmeriDust(player, boss, CountRemainingMonsters(player));
+
+    static bool TryEmpowerBossWithAzmeriDust(Player player, SpawnedMonster boss, int remaining)
+    {
+        if (player.Instance is null || boss.Dead || boss.Life <= 0 || boss.Rarity != MonsterRarity.Unique) return false;
+        int threshold = MapModsOf(player)?.Get(Stat.MapBossesHaveAzmeriDustIfFewerThanXMonstersRemain) ?? 0;
+        if (threshold <= 0) return false;
+        if (IsDustedBoss(player.Instance, boss.ObjectId)) return true;
+
+        if (!IsMapBoss(player, boss)) return false;
+        if (remaining >= threshold) return false;
+
+        if (MapWisps.Kinds.Count != 3 || boss.Effects[Stat.CannotHaveAzmeriDust] > 0) return false;
+
+        // If a scarab already evaluated this boss and rolled zero wisps (AppliedSources contains WildwoodWisps
+        // but NumberOfWispTypesOnMonster == 0), empower it via ThoroughExploration before marking it done.
+        if (boss.Effects[Stat.NumberOfWispTypesOnMonster] <= 0)
+        {
+            var rng = new Random(unchecked((int)player.Seed ^ (int)boss.ObjectId ^ 0x54484F52));
+            var amounts = MapWisps.Amounts(MapWisps.RollSize * 3, rng);
+            if (amounts[0] <= 0 && amounts[1] <= 0 && amounts[2] <= 0)
+                amounts[rng.Next(3)] = MapWisps.RollSize;
+            boss.Mods = MapWisps.ApplyAmounts(boss.Mods, amounts, ThoroughExplorationWispSource);
+            if (boss.Effects[Stat.NumberOfWispTypesOnMonster] <= 0) return false;
+        }
+        if (!MarkDustedBoss(player.Instance, boss.ObjectId)) return true;
+        player.Instance.SetState($"thoroughExploration.dusted.{boss.ObjectId}");
+        MapWisps.Show(player, boss.ObjectId, boss);
+        return true;
+    }
+
+    public static int CountRemainingMonsters(Player player) =>
+        player.Area is null ? int.MaxValue : LivingMonstersLocked(player);
+
+    /// <summary>Called from <see cref="SendRemainingMonsters"/> whenever the area's remaining-monster count updates
+    /// (zero per-frame AreaTick scan).</summary>
+    public static void OnRemainingMonstersUpdated(Player player, int remaining)
+    {
+        if (player.Area is null || player.Instance is null || MapRunOf(player) is null) return;
+        int threshold = MapModsOf(player)?.Get(Stat.MapBossesHaveAzmeriDustIfFewerThanXMonstersRemain) ?? 0;
+        if (threshold <= 0 || remaining >= threshold) return;
+
+        foreach (var m in player.Area.Monsters.Values)
+            if (m.Hostile && !m.Dead && m.Life > 0 && IsMapBoss(player, m) && !IsDustedBoss(player.Instance, m.ObjectId))
+                TryEmpowerBossWithAzmeriDust(player, m, remaining);
+    }
+
+    /// <summary>Records one mined Sulphite vein for <c>Packed with Energy</c> (up to 3 stacks in the current map)
+    /// and immediately refreshes the active character's pools and incoming-hit resistance caps.</summary>
+    public static void RecordSulphiteVeinMined(Player player)
+    {
+        if (player.Instance is null || MapRunOf(player) is null) return;
+        var map = PackedEnergyByInstance.GetOrCreateValue(player.Instance);
+        string charName = CharacterName(player);
+        bool incremented = false;
+        lock (map)
+        {
+            if (!map.TryGetValue(charName, out var state)) map[charName] = state = new();
+            if (state.VeinsMined < 3) { state.VeinsMined++; incremented = true; }
+        }
+        if (incremented)
+        {
+            player.PlayerSkillsCache = null;
+            player.Pools = BuildPoolsFor(player, player.Pools.Level);
+            player.ApplyMovementSpeed();
+            player.InvalidateIncomingHits();
+        }
+    }
+
+    /// <summary>Applies <c>Packed with Energy</c> per-vein buffs to the player in the map.</summary>
+    public static Dictionary<uint, int> ApplyPackedWithEnergyPlayerStats(Player player, Dictionary<uint, int> sources)
+    {
+        if (player.Instance is null || MapRunOf(player) is not { } run || MapModsOf(player) is not { } mods) return sources;
+        if (!PackedEnergyByInstance.TryGetValue(player.Instance, out var map)) return sources;
+        int stacks;
+        string charName = CharacterName(player);
+        lock (map) stacks = map.TryGetValue(charName, out var st) ? st.VeinsMined : 0;
+        if (stacks <= 0) return sources;
+
+        int maxRes = mods.Get(Stat.MapAdditionalMaximumAllElementalResistancesPctPerSulphiteVeinMined) * stacks;
+        int dmg = mods.Get(Stat.MapDamagePlusPctPerSulphiteVeinMined) * stacks;
+        int spd = mods.Get(Stat.MapMovementVelocityPlusPctPerSulphiteVeinMined) * stacks;
+        if (maxRes != 0)
+        {
+            sources[Stat.BaseMaximumFireDamageResistancePct] = sources.GetValueOrDefault(Stat.BaseMaximumFireDamageResistancePct) + maxRes;
+            sources[Stat.BaseMaximumColdDamageResistancePct] = sources.GetValueOrDefault(Stat.BaseMaximumColdDamageResistancePct) + maxRes;
+            sources[Stat.BaseMaximumLightningDamageResistancePct] = sources.GetValueOrDefault(Stat.BaseMaximumLightningDamageResistancePct) + maxRes;
+        }
+        if (dmg != 0) sources[Stat.DamagePlusPct] = sources.GetValueOrDefault(Stat.DamagePlusPct) + dmg;
+        if (spd != 0) sources[Stat.BaseMovementVelocityPlusPct] = sources.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct) + spd;
+        return sources;
+    }
+
+    /// <summary>Computes <c>Sulphite Infusion</c> bonus Sulphite granted on defeating a map boss by tier.</summary>
+    public static int SulphiteInfusionYield(int mapTier, IReadOnlyDictionary<uint, int> stats) => mapTier switch
+    {
+        >= 1 and <= 5 => Math.Max(0, stats.GetValueOrDefault(Stat.MapSulphitePlusOnDefeatingMapBossWhite)),
+        >= 6 and <= 10 => Math.Max(0, stats.GetValueOrDefault(Stat.MapSulphitePlusOnDefeatingMapBossYellow)),
+        >= 11 => Math.Max(0, stats.GetValueOrDefault(Stat.MapSulphitePlusOnDefeatingMapBossRed)),
+        _ => 0,
+    };
+
+    /// <summary>Applies Atlas Scarab weights/multipliers and Map Boss extra drops (<c>GameEvents.Drops</c>).</summary>
+    public static void OnDrops(DropRoll drop) => ApplyDrops(drop, Random.Shared);
+
+    public static void ApplyDrops(DropRoll drop, Random rng)
+    {
+        var player = drop.Player;
+        if (MapRunOf(player) is not { } run || MapModsOf(player) is not { } mods) return;
+        var drops = DropsFor(player);
+        var items = ItemsFor(player);
+        int level = Math.Clamp(drop.Monster.Level, 1, 100);
+        int tier = Math.Clamp(run.Area.Tier, 1, 16);
+
+        // 1. Scarab drop quantity scaling for Unique and Rare monsters.
+        if (drop.Monster.Rarity == MonsterRarity.Unique && mods.Get(Stat.MapUniqueMonsterScarabDropsPlusPct) is int uniqScarab and not 0)
+            drop.Weights.Scarabs *= Math.Max(0, 100 + uniqScarab) / 100.0;
+        else if (drop.Monster.Rarity == MonsterRarity.Rare && mods.Get(Stat.MapRareMonsterScarabDropsPlusPctPerModifier) is int perMod and not 0)
+        {
+            int modCount = 0;
+            if (drop.Monster.ObjectId != 0 && player.Area?.Monsters.TryGetValue(drop.Monster.ObjectId, out var spawned) == true)
+                foreach (var _ in spawned.Mods.Affixes) modCount++;
+            drop.Weights.Scarabs *= Math.Max(0, 100L + (long)perMod * Math.Max(1, modCount)) / 100.0;
+        }
+
+        // 2. Remarkable Relics: scarabs_more_likely_less_common_types.
+        if (mods.Get(Stat.ScarabsMoreLikelyLessCommonTypes) is int lessCommon and > 0)
+        {
+            foreach (var (id, boost) in GetScarabRarityBoosts())
+                drop.Weights.Items[id] = drop.Weights.Item(id) * (1.0 + lessCommon / 100.0 * boost);
+        }
+
+        // 3. Map Boss drops (Chittering Champions, Shaping the World, Remnants of the Past, Conquered Conquerors, Vivid Memories).
+        if (!IsMapBoss(player, drop.Monster)) return;
+
+        bool isT14Plus = run.Area.Tier >= 14;
+        DropContext? lazyCtx = null;
+        DropContext BossContext() => lazyCtx ??= DropContext.MonsterKill(drop.Monster.Rarity, true, drop.Monster.VarietyId,
+            areaId: player.Layout.Id, leagueId: LeagueFor(player).Id, hardMode: LeagueFor(player).HardMode);
+
+        // Chittering Champions: map_boss_chance_to_drop_additional_scarab_permillage.
+        if (mods.Get(Stat.MapBossChanceToDropAdditionalScarabPermillage) is int bossScarab and > 0
+            && RollFraction(bossScarab / 1000.0, rng) is int scarabRolls && scarabRolls > 0)
+        {
+            var ctx = BossContext();
+            for (int i = 0; i < scarabRolls; i++)
+                if (MapScarab(drops, rng, level, mods, drop.Weights, ctx) is { } s)
+                    drop.Made.Add(s.Item with { ItemLevel = (byte)level });
+        }
+
+        // Shaping the World: map_boss_additional_chance_to_drop_adjacent_map_permyriad.
+        if (mods.Get(Stat.MapBossAdditionalChanceToDropAdjacentMapPermyriad) is int adjPermyriad and > 0
+            && RollFraction(adjPermyriad / 10_000.0, rng) is int adjCount && adjCount > 0)
+        {
+            for (int i = 0; i < adjCount; i++)
+                if (RollAdjacentMapItem(player.Layout.Hash, tier, level, items, rolls: RollsFor(player), rng) is { } adjMap)
+                    drop.Made.Add(adjMap);
+        }
+
+        // Guardian, Conqueror, and Synthesis boss map drops require a T14+ source map.
+        if (!isT14Plus) return;
+
+        // Remnants of the Past: Shaper / Elder Guardian maps.
+        if (mods.Get(Stat.MapBossChanceToDropAdditionalShaperGuardianMapPermyriad) is int shaperPermyriad and > 0
+            && RollFraction(shaperPermyriad / 10_000.0, rng) is int shaperCount && shaperCount > 0)
+        {
+            for (int i = 0; i < shaperCount; i++)
+                if (RollShaperGuardianMap(level, items, RollsFor(player), rng) is { } shaperMap)
+                    drop.Made.Add(shaperMap);
+        }
+        if (mods.Get(Stat.MapBossChanceToDropAdditionalElderGuardianMapPermyriad) is int elderPermyriad and > 0
+            && RollFraction(elderPermyriad / 10_000.0, rng) is int elderCount && elderCount > 0)
+        {
+            for (int i = 0; i < elderCount; i++)
+                if (RollImplicitBossMap(ElderBossModIds, tier, level, items, RollsFor(player), rng) is { } elderMap)
+                    drop.Made.Add(elderMap);
+        }
+
+        // Conquered Conquerors: map_boss_atlas_exile_map_drop_chance_+% (T14+ bosses have base 2.5% chance scaled by (100 + pct)%).
+        if (mods.Get(Stat.MapBossAtlasExileMapDropChancePlusPct) is int conqPct and > 0)
+        {
+            double conqChance = 0.025 * Math.Max(0, 100 + conqPct) / 100.0;
+            if (RollFraction(conqChance, rng) is int conqCount && conqCount > 0)
+                for (int i = 0; i < conqCount; i++)
+                    if (RollImplicitBossMap(ConquerorBossModIds, tier, level, items, RollsFor(player), rng) is { } conqMap)
+                        drop.Made.Add(conqMap);
+        }
+
+        // Vivid Memories: map_boss_synthesis_map_drop_additional_chance_permyriad.
+        if (mods.Get(Stat.MapBossSynthesisMapDropAdditionalChancePermyriad) is int synthPermyriad and > 0
+            && RollFraction(synthPermyriad / 10_000.0, rng) is int synthCount && synthCount > 0)
+        {
+            for (int i = 0; i < synthCount; i++)
+                if (RollSynthesisUniqueMap(level, UniquesFor(player), rng) is { } synthMap)
+                    drop.Made.Add(synthMap);
+        }
+    }
+
+    static int RollFraction(double expected, Random rng)
+    {
+        if (expected <= 0) return 0;
+        int whole = (int)Math.Floor(expected);
+        double rem = expected - whole;
+        return whole + (rem > 0 && rng.NextDouble() < rem ? 1 : 0);
+    }
+
+    static FrozenDictionary<string, double> GetScarabRarityBoosts()
+    {
+        var snapshot = DropDataProvider.Default.Current;
+        var cached = _scarabBoostCache;
+        if (cached is not null && ReferenceEquals(cached.Snapshot, snapshot))
+            return cached.Boosts;
+        var weights = snapshot.ItemWeights
+            .Where(kv => kv.Key.Category == "scarab" && kv.Value is { Enabled: true, Weight: > 0 })
+            .ToDictionary(kv => kv.Key.ItemId, kv => kv.Value.Weight, StringComparer.Ordinal);
+        FrozenDictionary<string, double> frozen;
+        if (weights.Count == 0)
+        {
+            frozen = FrozenDictionary<string, double>.Empty;
+        }
+        else
+        {
+            var ordered = weights.Values.OrderBy(w => w).ToArray();
+            double median = ordered[ordered.Length / 2];
+            var boosts = new Dictionary<string, double>(weights.Count, StringComparer.Ordinal);
+            foreach (var (id, w) in weights)
+            {
+                if (w > 0 && w < median)
+                    boosts[id] = Math.Clamp(median / w, 1.0, 4.0);
+            }
+            frozen = boosts.ToFrozenDictionary(StringComparer.Ordinal);
+        }
+        _scarabBoostCache = new(snapshot, frozen);
+        return frozen;
+    }
+
+    static Item? RollAdjacentMapItem(ushort areaHash, int currentTier, int level, ItemCatalog items, ItemRolls rolls, Random rng)
+    {
+        int targetTier = currentTier > 0 ? Math.Clamp(currentTier + 1, 1, 16) : 1;
+        if (currentTier <= 0 && AdjacentNodes.TryGetValue(areaHash, out var adj) && adj.Length > 0 && MapDevices?.Atlas is { } atlas)
+        {
+            var pickedHash = adj[rng.Next(adj.Length)];
+            if (atlas.ByHash16(pickedHash) is { Tier: > 0 } layout)
+                targetTier = Math.Clamp(layout.Tier, 1, 16);
+        }
+        uint? keyHash = MapDevices?.Atlas?.KeyOfTier(targetTier);
+        var type = keyHash is uint h ? items.ByHash(h) : items.Find($"Metadata/Items/Maps/MapKeyTier{targetTier}");
+        if (type is not { Supported: true }) return null;
+        var item = ItemCatalog.Create(type) with { ItemLevel = (byte)Math.Clamp(level, 1, 100) };
+        return rolls.Roll(item, rng.NextDouble() < 0.2 ? ItemRarity.Magic : ItemRarity.Normal, rng);
+    }
+
+    static Item? RollShaperGuardianMap(int level, ItemCatalog items, ItemRolls rolls, Random rng)
+    {
+        if (items.Find(ShaperGuardianMapId) is not { Supported: true } type) return null;
+        var item = ItemCatalog.Create(type) with { ItemLevel = (byte)Math.Clamp(Math.Max(83, level), 1, 100) };
+        return rolls.Roll(item, ItemRarity.Rare, rng) with { Identified = false };
+    }
+
+    static Item? RollImplicitBossMap(string[] modIds, int currentTier, int level, ItemCatalog items, ItemRolls rolls, Random rng)
+    {
+        int targetTier = Math.Clamp(Math.Max(14, currentTier), 14, 16);
+        var type = items.Find($"Metadata/Items/Maps/MapKeyTier{targetTier}")
+            ?? (MapDevices?.Atlas?.KeyOfTier(targetTier) is uint h ? items.ByHash(h) : null);
+        if (type is not { Supported: true }) return null;
+        string modId = modIds[rng.Next(modIds.Length)];
+        if (items.Mods.ById(modId) is not { } mod) return null;
+        var item = ItemCatalog.Create(type) with
+        {
+            ItemLevel = (byte)Math.Clamp(Math.Max(81, level), 1, 100),
+            Mods = [mod.Roll(ModSection.Implicit, rng)],
+        };
+        return rolls.Roll(item, ItemRarity.Rare, rng) with { Identified = false };
+    }
+
+    static Item? RollSynthesisUniqueMap(int level, UniqueCatalog uniques, Random rng)
+    {
+        string name = SynthesisUniqueNames[rng.Next(SynthesisUniqueNames.Length)];
+        return (uniques.NamedMap(name) ?? uniques.Create(name, rng)) is { } u
+            ? u with { ItemLevel = (byte)Math.Clamp(Math.Max(80, level), 1, 100), Identified = false }
+            : null;
+    }
+}

@@ -42,13 +42,15 @@ public static partial class Game
         var delivery = RemainingOf(player);
         // Concurrent deaths and arrivals share this gate, so an older snapshot cannot overwrite a newer count.
         List<Player>? cleared = null;
+        int totalLiving = -1;
         await delivery.Gate.WaitAsync();
         try
         {
             int living;
             Player[] recipients;
             if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent || delivery.Holds > 0) return;
-            living = Math.Min(byte.MaxValue, LivingMonstersLocked(player));
+            totalLiving = LivingMonstersLocked(player);
+            living = Math.Min(byte.MaxValue, totalLiving);
             recipients = [player, .. (player.Instance?.Presence.PlayersExcept(player.Id) ?? [])
                 .Where(p => !ReferenceEquals(p, player))];
             foreach (var recipient in recipients)
@@ -73,6 +75,8 @@ public static partial class Game
             }
         }
         finally { delivery.Gate.Release(); }
+        if (totalLiving >= 0)
+            AtlasKeystoneMechanics.OnRemainingMonstersUpdated(player, totalLiving);
         if (cleared is not null)
             foreach (var recipient in cleared)
                 await CheckFullClearAchievements(recipient);

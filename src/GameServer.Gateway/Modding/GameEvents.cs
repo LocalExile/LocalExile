@@ -892,6 +892,8 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, uint, SpawnedNpc, NpcCatalog.Talk, string, Task<bool>>> RulesetEvent = new();
     /// <summary>The player interacted with a Map Device (hideout or Karui Shores) right before the Map Device window opens.</summary>
     public static readonly GameEvent<Func<Player, Task>> MapDeviceOpened = new();
+    /// <summary>Fired per peer when an Atlas map objective completes (boss kill or bossless map completion).</summary>
+    public static readonly GameEvent<Func<Player, Task>> MapCompleted = new();
 
     /// <summary>An NPCTalk row's end script ran (e.g. a custom script verb or screen action); return true when handled.</summary>
     public static readonly GameEvent<Func<Player, uint, SpawnedNpc, NpcCatalog.Talk, Task<bool>>> NpcTalkScript = new();
@@ -1033,6 +1035,12 @@ public static class GameEvents
     {
         foreach (var (owner, run) in MapDeviceOpened.Subscribers(player))
             await GameEventOwners.Guard(owner, nameof(MapDeviceOpened), () => run(player));
+    }
+
+    public static async Task RunMapCompleted(Player player)
+    {
+        foreach (var (owner, run) in MapCompleted.Subscribers(player))
+            await GameEventOwners.Guard(owner, nameof(MapCompleted), () => run(player));
     }
 
     public static bool UsesNpcLeagueFlags(Player player, NpcCatalog.Npc npc)

@@ -85,6 +85,7 @@ public static class MavenWitnessing
         public uint SpectatorId;
         public bool BossBuffed;
         public bool BossHealed;
+        public bool ExtraBossesSpawned;
         public bool Completed;
     }
 
@@ -434,7 +435,7 @@ public static class MavenWitnessing
         await CheckEnterWitnessedMap(player);
     }
 
-    static async Task CheckEnterWitnessedMap(Player player)
+    public static async Task CheckEnterWitnessedMap(Player player)
     {
         var run = global::Game.MapRunOf(player);
         if (run is null) return;
@@ -487,8 +488,12 @@ public static class MavenWitnessing
         state.SpectatorSpawned = true;
     }
 
+    /// <summary>Scales Destructive Play's 1–3 summoned bosses inversely with remaining monsters in the map.</summary>
+    public static int DestructivePlayBossCount(int remainingMonsters) =>
+        remainingMonsters < 50 ? 3 : remainingMonsters < 120 ? 2 : 1;
+
     /// <summary>AreaTick binding: releases staggered Maven Crucible waves and applies Maven's Grace buff/heal during witnessing.</summary>
-    internal static Func<Player, double, Task>? TickBinding(Player player)
+    public static Func<Player, double, Task>? TickBinding(Player player)
     {
         if (player.Layout.Id == MavenHubAreaId)
         {
@@ -525,6 +530,32 @@ public static class MavenWitnessing
             var boss = target.Value;
             if (boss.MaxLife == 0) return;
 
+            if (!state.ExtraBossesSpawned && boss.Life < boss.MaxLife)
+            {
+                state.ExtraBossesSpawned = true;
+                int extraChance = global::Game.MapModsOf(p)?.Get(Stat.AtlasKeystoneMavenSpawnsExtraMapBossesWhileWitnessingChancePct) ?? 0;
+                if (extraChance > 0 && (extraChance >= 100 || global::Game.AreaRng(p).Next(100) < extraChance))
+                {
+                    var rng = global::Game.AreaRng(p);
+                    var pool = MapScarabBosses.Bosses.Where(v => v.Supported).ToArray();
+                    if (pool.Length > 0)
+                    {
+                        int count = DestructivePlayBossCount(global::Game.LivingMonstersLocked(p));
+                        var origin = boss.Walk.Position(AreaTime(p));
+                        byte lvl = (byte)Math.Clamp(global::Game.MapRunOf(p)?.Area.Level ?? 75, 1, 100);
+                        for (int i = 0; i < count; i++)
+                        {
+                            var chosen = pool[rng.Next(pool.Length)];
+                            double angle = 2.0 * Math.PI * i / count;
+                            var pos = p.Layout.Near((origin.X + (int)Math.Round(Math.Cos(angle) * 16), origin.Y + (int)Math.Round(Math.Sin(angle) * 16)));
+                            uint extraId = await global::Game.SpawnMonster(p, chosen, lvl, MonsterRarity.Unique, pos.X, pos.Y, log: true, alone: false, bulk: true);
+                            if (extraId != 0) AtlasKeystoneMechanics.MarkDestructivePlayBoss(p.Instance, extraId);
+                        }
+                        await PlayMavenDialog(p, "MavenReleaseBossIntoArena", state.SpectatorId);
+                    }
+                }
+            }
+
             if (!state.BossBuffed && boss.Life < boss.MaxLife * 85L / 100L)
             {
                 state.BossBuffed = true;
@@ -555,7 +586,7 @@ public static class MavenWitnessing
 
     /// <summary>Processes Maven witnessing when a map's final boss dies. Returns true when <paramref name="peer"/>
     /// newly witnessed this map (so the caller can include flag <c>0x04</c> in <c>0x01a4</c>).</summary>
-    internal static async Task<bool> OnMapBossKilled(Player killer, Player peer, MonsterInfo monster, AtlasProgress.Node? node)
+    public static async Task<bool> OnMapBossKilled(Player killer, Player peer, MonsterInfo monster, AtlasProgress.Node? node)
     {
         if (!MapStates.TryGetValue(killer.Instance, out var state) || !state.Active)
             return false;
@@ -579,6 +610,35 @@ public static class MavenWitnessing
         bool added = AddWitnessedArea(data, areaHash);
         state.Completed = true;
         if (!added) return false;
+
+        int extraWitnessChance = global::Game.MapModsOf(peer)?.Get(Stat.MapMavenCollectsAdditionalRandomMapChancePct) ?? 0;
+        if (extraWitnessChance > 0)
+        {
+            var rng = global::Game.AreaRng(peer);
+            int rolls = extraWitnessChance / 100 + (extraWitnessChance % 100 > 0 && rng.Next(100) < extraWitnessChance % 100 ? 1 : 0);
+            if (rolls > 0)
+            {
+                var witnessed = WitnessedAreas(data);
+                var candidates = AtlasProgress.Maps
+                    .Where(n => n.IsWitnessable && n.AreaHashes.FirstOrDefault() is ushort ah && ah != 0 && !witnessed.Contains(ah))
+                    .ToList();
+                for (int i = 0; i < rolls && candidates.Count > 0; i++)
+                {
+                    int idx = rng.Next(candidates.Count);
+                    var bonusNode = candidates[idx];
+                    candidates.RemoveAt(idx);
+                    ushort bonusHash = bonusNode.AreaHashes.FirstOrDefault();
+                    if (bonusHash != 0 && AddWitnessedArea(data, bonusHash))
+                    {
+                        var (tangle, cleansing) = AtlasFeature.PrimordialTrackerCounts(data);
+                        await Send(peer, AtlasProgress.NodeMessage(bonusNode,
+                            bonus: AtlasProgress.BonusCompleted(data).Contains(bonusNode.Id), witnessed: true,
+                            tangleCount: tangle, cleansingCount: cleansing),
+                            $"0x01a4 The Most Toys extra Maven witness: {bonusNode.Name} ({bonusNode.Id})");
+                    }
+                }
+            }
+        }
 
         var newlyReady = await EvaluateWitnessThresholds(peer, data);
         if (newlyReady.Count > 0)
