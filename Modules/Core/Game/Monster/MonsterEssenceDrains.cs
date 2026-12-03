@@ -65,6 +65,62 @@ static partial class Game
 
     sealed class SiphonRegeneration { public double Earned; }
     static readonly RuleTable<Player, SiphonRegeneration> SiphonRegenerationByPlayer = new();
+    sealed class SiphonPulses(double start, long next)
+    {
+        public readonly double Start = start;
+        public long Next = next;
+        public readonly List<(long Pulse, double Rate)> Samples = [];
+    }
+    static readonly RuleTable<GameArea, Dictionary<Player, SiphonPulses>> SiphonPulsesByArea = new();
+
+    static double RecoveryMasteryPulseAt(double start, long pulse) => start + 4d * pulse;
+
+    static long NextRecoveryMasteryPulse(double start, double after)
+    {
+        long pulse = 1 + (long)Math.Floor(Math.Max(0, after - start) / 4);
+        if (pulse > 1 && RecoveryMasteryPulseAt(start, pulse - 1) > after) return pulse - 1;
+        return RecoveryMasteryPulseAt(start, pulse) > after ? pulse : pulse + 1;
+    }
+
+    internal static void ScheduleSiphonPulse(Player player, double? start, long next = 0)
+    {
+        if (start is not double at)
+        {
+            if (SiphonPulsesByArea.TryGetValue(player.Area, out var active)) active.Remove(player);
+            return;
+        }
+
+        var watchers = SiphonPulsesByArea.GetOrCreateValue(player.Area);
+        if (!watchers.TryGetValue(player, out var pulses) || pulses.Start != at) watchers[player] = new(at, next);
+        else
+        {
+            if (pulses.Samples.Count > 0 && pulses.Samples[0].Pulse < next)
+                pulses.Samples.RemoveAll(sample => sample.Pulse < next);
+            pulses.Next = Math.Max(pulses.Next, next);
+        }
+    }
+
+    // Monster ailments can discard debuffs before the resource step settles an earlier mastery pulse.
+    static void CaptureSiphonPulsesBefore(GameArea area, double until)
+    {
+        if (!SiphonPulsesByArea.TryGetValue(area, out var watchers)) return;
+        foreach (var (caster, pulses) in watchers)
+        {
+            if (!ReferenceEquals(caster.Area, area) || caster.Closed || caster.LeavingArea
+                || caster.PlayerLife == 0)
+            {
+                watchers.Remove(caster);
+                continue;
+            }
+            if (caster.Paused) continue;
+            double at = RecoveryMasteryPulseAt(pulses.Start, pulses.Next);
+            while (at < until)
+            {
+                pulses.Samples.Add((pulses.Next, SiphonRegenerationRate(caster, at)));
+                at = RecoveryMasteryPulseAt(pulses.Start, ++pulses.Next);
+            }
+        }
+    }
 
     static void CreditSiphonRegenerationLocked(Player runner, Player? caster, double amount)
     {
@@ -100,16 +156,28 @@ static partial class Game
         return PanelStats.FlatLifeRegeneration(get, earned, factor);
     }
 
-    static double SiphonLifeRegenerationRate(Player player, double now, Func<uint, int> get, double factor)
+    internal static double SiphonLifeRegenerationRate(Player player, double start, long pulse, double at,
+        Func<uint, int> get, double factor)
     {
         if (!MonsterEssenceDrain.AnyApplied) return 0;
+        if (SiphonPulsesByArea.TryGetValue(player.Area, out var watchers)
+            && watchers.TryGetValue(player, out var pulses) && pulses.Start == start)
+            foreach (var sample in pulses.Samples)
+                if (sample.Pulse == pulse) return PanelStats.FlatLifeRegeneration(get, sample.Rate, factor).Life;
+        return PanelStats.FlatLifeRegeneration(get, SiphonRegenerationRate(player, at), factor).Life;
+    }
+
+    static double SiphonRegenerationRate(Player player, double at)
+    {
         double rate = 0;
-        foreach (var (_, monster) in player.Area.SyncLivingMonsters())
-            if (!monster.Invulnerable && monster.EssenceDrain.ActiveAt(now) is { LeechPermyriad: > 0 } cast
+        foreach (var monster in player.Area.Monsters.Values)
+            if (!monster.Invulnerable
+                && ((!monster.Dead && monster.Life > 0) || monster.LastLifeEndedAt > at)
+                && monster.EssenceDrain.ActiveAt(at) is { LeechPermyriad: > 0 } cast
                 && ReferenceEquals(cast.Caster, player))
                 rate += cast.DamagePerSecond * cast.LeechPermyriad / 10000
-                    * MonsterDotTaken(monster, DamageType.Chaos, now);
-        return PanelStats.FlatLifeRegeneration(get, rate, factor).Life;
+                    * MonsterDotTaken(monster, DamageType.Chaos, at);
+        return rate;
     }
 
     sealed class EssenceDrainLoss { public double Fraction; }
@@ -170,6 +238,7 @@ static partial class Game
         {
             if (player.Closed || player.LeavingArea) return;
             double now = ProjectileWorldTime(player);
+            CaptureSiphonPulsesBefore(player.Area, now);
             foreach (var (id, m) in player.Area.Monsters)
             {
                 if (m.EssenceDrain.Idle) continue;

@@ -55,6 +55,41 @@ public sealed class MonsterEssenceDrainTests
         Assert.Null(drain.TakeSpread(10.5));
     }
 
+    [Fact]
+    public async Task Recovery_mastery_samples_the_strongest_drain_at_the_pulse_before_expiry_cleanup()
+    {
+        var clock = new AutomationTests.ManualClock(1);
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        var player = fixture.Player;
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        try
+        {
+            var monster = new SpawnedMonster("drain-target", new(104, 100, 0), 0, 0, 100_000)
+                { Hostile = true, Life = 100_000 };
+            player.Area.Monsters[920] = monster;
+            monster.EssenceDrain.Apply(1, new(100, 10, 200, Caster: player));
+            monster.EssenceDrain.Apply(1, new(400, 4.125, 200, Caster: player));
+            Game.ScheduleSiphonPulse(player, 1, next: 1);
+
+            clock.At = 5.25;
+            await Game.TickEssenceDrains(player);
+            Assert.Equal(100, monster.EssenceDrain.ActiveAt(5)!.DamagePerSecond);
+            // A resource step still before the pulse must leave its already recorded value available.
+            Game.ScheduleSiphonPulse(player, 1, next: 1);
+            Assert.Equal(8, Game.SiphonLifeRegenerationRate(player, 1, 1, 5, _ => 0, 1), 6);
+
+            Game.ScheduleSiphonPulse(player, 1, next: 2);
+            Assert.Equal(2, Game.SiphonLifeRegenerationRate(player, 1, 2, 9, _ => 0, 1), 6);
+            Assert.Equal(0, Game.SiphonLifeRegenerationRate(player, 1, 3, 13, _ => 0, 1), 6);
+        }
+        finally
+        {
+            Game.ScheduleSiphonPulse(player, null);
+            Game.AreaUpdateContext.Value = previous;
+        }
+    }
+
     static async Task CheckCarnagePillarContact()
     {
         using var fixture = new MinionUtilityTests.Fixture();

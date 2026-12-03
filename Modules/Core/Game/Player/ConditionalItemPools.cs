@@ -312,6 +312,7 @@ public static partial class Game
         public (int Movement, int Avoid) AppliedElusive;
         public int AppliedOnslaughtEffect;
         public bool AppliedTotemPlacementCritical;
+        public bool AppliedEverlastingSacrifice;
         public (int Attack, int Spell) AppliedBastionBlock;
         public bool AppliedAugyreCriticalWindow;
         // The poison count the pools were last built with (-1 before any build through PoolsFor).
