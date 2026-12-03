@@ -65,7 +65,7 @@ public sealed class MonsterTargetingTests
         var monster = new SpawnedMonster("nearest", new PlayerWalk(100, 100, 8), 60, 2, 100) { Aggro = true };
 
         var taken = Game.NearestTargetSelector.Instance.ShouldActFor(
-            new MonsterTargetContext(player, 1, monster, (100, 100), 100, 0));
+            new MonsterTargetContext(player, 1, monster, (100, 100), 200, 0));
 
         Assert.False(taken);
         Assert.Null(monster.Target);
