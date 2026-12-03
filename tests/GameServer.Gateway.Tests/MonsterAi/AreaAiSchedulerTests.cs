@@ -83,6 +83,31 @@ public sealed class AreaAiSchedulerTests
     }
 
     [Fact]
+    public void Scheduler_drops_a_body_removed_from_the_area()
+    {
+        var area = new GameArea(1);
+        var scheduler = new AreaAiScheduler(area);
+        var brain = new MonsterBrain();
+        var monster = new SpawnedMonster("removed", new PlayerWalk(0, 0, 8), 60, 2, 100);
+        area.Monsters[7] = monster;
+        scheduler.Register(brain, monster, 7, 0);
+
+        int planned = 0;
+        void Plan(MonsterBrain b, double now)
+        {
+            planned++;
+            b.NextThinkAt = now + 1;
+        }
+
+        scheduler.Tick(0, Plan);
+        area.Monsters.Remove(7);
+        scheduler.Tick(1, Plan);
+
+        Assert.Equal(1, planned);
+        Assert.Equal(0, scheduler.Count);
+    }
+
+    [Fact]
     public void Scheduler_drops_a_dead_body_before_planning()
     {
         var scheduler = new AreaAiScheduler();
