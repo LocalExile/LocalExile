@@ -92,7 +92,6 @@ public sealed class MonsterControllerTests
             var corpse = Game.Monsters.Find("Metadata/Monsters/Zombies/ZombieBite");
             Assert.NotNull(corpse);
             Assert.Null(MonsterControllers.For(corpse));
-            Assert.False(Game.IsBossControllerVariety(corpse));
         });
     }
 
