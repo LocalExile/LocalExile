@@ -929,7 +929,7 @@ public static partial class BreachGenesisTree
                 item = ApplyLuckyDivineRolls(item, catalog.Mods, rolls, divineRolls, rng);
 
             // Solid Cysts: chance to fracture one explicit mod.
-            if (fracturedPct > 0 && rng.Next(100) < fracturedPct && rolls.Fracture(item, rng) is { } fractured)
+            if (fracturedPct > 0 && rng.Next(100) < fracturedPct && ItemRolls.FractureDropped(item, baseType, rng) is { } fractured)
                 item = fractured;
 
             results.Add(item);
