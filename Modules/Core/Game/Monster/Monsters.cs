@@ -1390,6 +1390,9 @@ public static partial class Game
                     m.LastTarget = null;
                     AlertPackLocked(player, m, (mx, my), now);
                 }
+                // Stage 1 mirror: the new brain records what the existing planner just decided. It never writes to
+                // the monster or changes an order; later stages replace it with the authoritative transitions.
+                if (MonsterAiNextEnabled) MonsterBrainObservation.Observe(m, now);
                 if (m.ClientSwingAt is not null
                     && (!player.Connection.LockstepClient || m.ClientSwingAction != m.ActionGeneration || m.SwingGeneration is not null || !m.Aggro))
                     m.ClientSwingAt = null;

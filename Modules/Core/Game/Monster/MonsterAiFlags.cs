@@ -5,5 +5,9 @@ public static partial class Game
     /// the new brain, planner, and scheduler pass their stage acceptance criteria. Read once per process.
     /// </summary>
     internal static bool MonsterAiNextEnabled =>
-        Environment.GetEnvironmentVariable("Game_AI_NEXT") == "1";
+        MonsterAiNextForced || Environment.GetEnvironmentVariable("Game_AI_NEXT") == "1";
+
+    /// <summary>Test-only override. Production uses the environment variable; tests set this in a try/finally so the
+    /// new path can be exercised without changing the process environment.</summary>
+    internal static bool MonsterAiNextForced { get; set; }
 }

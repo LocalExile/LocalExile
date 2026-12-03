@@ -75,6 +75,21 @@ sealed class MonsterBrain
         _ => false,
     };
 
+    /// <summary>Updates the mirror used while the old fields are still authoritative. It bypasses the transition
+    /// matrix on purpose: it records what the existing code already decided, so it cannot reject a real state. Later
+    /// stages replace this with the authoritative <see cref="TryEnter"/> path.</summary>
+    public void Observe(MonsterState state, Player? target, (int X, int Y) lastKnownTarget, double now)
+    {
+        if (State != state)
+        {
+            State = state;
+            PhaseEnteredAt = now;
+        }
+        Target = target;
+        LastKnownTarget = lastKnownTarget;
+        NextThinkAt = now;
+    }
+
     public bool TryEnter(MonsterState next, double now, out string? reason)
     {
         if (!CanEnter(State, next))
@@ -172,4 +187,26 @@ static class MonsterBrains
 
     public static MonsterBrain? Find(SpawnedMonster monster) =>
         Table.TryGetValue(monster, out var brain) ? brain : null;
+}
+
+/// <summary>Read-only bridge from the current fields to <see cref="MonsterBrain"/> while stage 1 migrates them. It
+/// derives the coarse state from what the planner already decided; it never changes the monster.</summary>
+static class MonsterBrainObservation
+{
+    public static void Observe(SpawnedMonster monster, double now)
+    {
+        var brain = MonsterBrains.Of(monster);
+        brain.Observe(Derive(monster, now), monster.Target,
+            monster.LastTarget ?? monster.Walk.Position(now), now);
+    }
+
+    static MonsterState Derive(SpawnedMonster monster, double now)
+    {
+        if (monster.Dead || monster.Life == 0) return MonsterState.Dead;
+        if (monster.Fleeing) return MonsterState.Flee;
+        if (monster.ReturningHome) return MonsterState.Return;
+        if (monster.BusyUntil > now) return MonsterState.Recover;
+        if (monster.Aggro) return monster.LastTarget is not null ? MonsterState.Chase : MonsterState.Alert;
+        return MonsterState.Idle;
+    }
 }
