@@ -417,7 +417,7 @@ public static class BlightTowers
         await StepBurningGrounds(player, d, living, now);
 
         var members = membersOf(player);
-        await StepShockGrounds(player, d, living, members, now);
+        await StepShockGrounds(player, d, living, now);
         var ringStats = CollectRingAnointStats(members);
         var areaStats = BlightEncounter.AreaStats(player);
 
@@ -556,7 +556,7 @@ public static class BlightTowers
             }
 
             await FireDamageTower(player, d, spot, tower, inRange, living, scaledDmg, empower, bypasses, ringStats, now,
-                effectiveRadius, members);
+                effectiveRadius);
         }
     }
 
@@ -593,7 +593,7 @@ public static class BlightTowers
         List<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos, double Dist, bool Immune)> inRange,
         List<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos)> allLiving,
         int damage, int empower, bool bypasses, IReadOnlyDictionary<uint, int> ringStats, double now,
-        double effectiveRadius, IReadOnlyList<Player> members)
+        double effectiveRadius)
     {
         var rng = AreaRng(player);
         int EffectiveHit(int raw, bool immune) => immune ? Math.Max(1, raw / 100) : raw; // Exact -99% less vs matching lane.
@@ -668,7 +668,7 @@ public static class BlightTowers
                 int shockEffect = (tier * 10) + empower * 10 + ringStats.GetValueOrDefault(Stat.BlightShocknovaTowerShockEffectPlusPct);
                 int shockPct = Math.Clamp((int)Math.Round(baseShock * (1.0 + shockEffect / 100.0)), 1, 50);
                 int repeats = 1 + ringStats.GetValueOrDefault(Stat.BlightShocknovaTowerShockAdditionalRepeats);
-                await PlaceShockGrounds(player, d, spot, effectiveRadius, now, bypasses, members);
+                await PlaceShockGrounds(player, d, spot, effectiveRadius, now, bypasses);
                 for (int r = 0; r < repeats; r++)
                 {
                     foreach (var t in inRange)
@@ -838,8 +838,7 @@ public static class BlightTowers
             });
     }
 
-    static async Task PlaceShockGrounds(Player player, Defence d, Spot tower, double range, double now, bool bypasses,
-        IReadOnlyList<Player> members)
+    static async Task PlaceShockGrounds(Player player, Defence d, Spot tower, double range, double now, bool bypasses)
     {
         if (player.Instance is not { } instance) return;
         const int patchCount = 5;
@@ -856,16 +855,14 @@ public static class BlightTowers
                 Team = 0,
                 Scale = 2,
             };
-            foreach (var member in members)
-                await SendWorldCreate(member, id,
-                    () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), visual.Blob()),
-                    "Blight Shock Nova creates shocked ground", wake: true, awaitBirth: false);
+            await BlightEncounter.Shared(player, member => SendWorldCreate(member, id,
+                () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), visual.Blob()),
+                "Blight Shock Nova creates shocked ground", wake: true, awaitBirth: false));
         }
     }
 
     static async Task StepShockGrounds(Player player, Defence d,
-        IReadOnlyList<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos)> living,
-        IReadOnlyList<Player> members, double now)
+        IReadOnlyList<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos)> living, double now)
     {
         lock (d)
             if (d.ShockGrounds.Count == 0) return;
@@ -904,8 +901,7 @@ public static class BlightTowers
             }
         }
         foreach (uint id in expired)
-            foreach (var member in members)
-                await SendWorldRemoval(member, id, "Blight Shock Nova ground expired");
+            await BlightEncounter.Shared(player, member => SendWorldRemoval(member, id, "Blight Shock Nova ground expired"));
     }
 
     static async Task StepBurningGrounds(Player player, Defence d,
@@ -1131,7 +1127,7 @@ public static class BlightTowers
             d.InvigoratedBuffInstances.Clear();
         }
         var members = membersOf(player);
-        await StepShockGrounds(player, d, [], members, double.PositiveInfinity);
+        await StepShockGrounds(player, d, [], double.PositiveInfinity);
         foreach (var spot in spots) await DismissSpotMinions(player, d, spot);
         foreach (var member in members) await ClearPlayerImbuement(member);
         foreach (uint id in monsterIds)
