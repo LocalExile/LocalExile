@@ -236,7 +236,7 @@ Acceptance:
   `MonsterAbilityPolicies`.
 - Cooldowns, groups, triggers, min range, LOS, burst, teleport, walk-up, and
   fallback are covered.
-- `PerfBench planner`: ~0.84 ms per step, 200 monsters (baseline ~1.04 ms),
+- `PerfBench planner`: ~0.74 ms per step, 200 monsters (baseline ~1.04 ms),
   80 KB allocated per step.
 - Full Gateway suite, known Scarab flake excluded: 1 390 passed, 1 skipped in
   both `Game_AI_NEXT=0` and `Game_AI_NEXT=1`.

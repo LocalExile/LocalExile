@@ -26,7 +26,7 @@ done: the ability model, ordered policies, legacy/utility seam, and parity
 corpus are landed. `PlanMonsterKitChoice` and the blocked-shot call use
 `MonsterAbilitySelection` behind `Game_AI_NEXT`; legacy remains the default.
 Full suite is green in both flag modes (1 390 passed, 1 skipped, known Scarab
-flake excluded); `PerfBench planner` is below baseline (~0.84 ms vs ~1.04 ms).
+flake excluded); `PerfBench planner` is below baseline (~0.74 ms vs ~1.04 ms).
 Stage 5 (controller registry) is next.
 
 ## 2. Code map (post Stage 3)
