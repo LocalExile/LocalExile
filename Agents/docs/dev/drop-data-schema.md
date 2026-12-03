@@ -121,8 +121,11 @@ provenance. A change to the rows is a world update file (`sql/updates/pending_wo
   rarity (1 + 3r)^(1/3)), Area IIQ/IIR
   (linear, monsters/maps/chests/strongboxes; respects `Stats.IsScalable = 0`
   and `BaseItemTypes.IgnoreQuantBonus`), Party (per extra living player in the
-  same instance, within 220 cells of the kill: +23% items and cards, +53% in
-  Ruthless, from `GameConstants`; +100% currency and gold, 3.26.0 patch notes;
+  same instance, within 220 cells of the kill: +23% for armour, jewellery and
+  gems, +53% in Ruthless, from `GameConstants`, only for the items the client's
+  party tooltip lists (`PartyModifierInfoHoverLootNoArgs`: armour, jewellery,
+  currency, gold, gems, uniques; weapons, flasks, jewels, cards, scarabs and the
+  rest drop at the solo rate); +100% currency and gold, 3.26.0 patch notes;
   +50% uniques, from the poewiki Partying table's quantity × rarity equivalents;
   a mercenary is not a party member, 3.29.0 patch notes; never maps,
   Cartographer's/Diviner's strongboxes or fixed league chests), Monster IIQ/IIR

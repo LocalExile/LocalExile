@@ -1039,6 +1039,9 @@ public sealed class ItemDrops
         double currencyMore = double.IsFinite(cat.CurrencyMore) ? Math.Max(0, cat.CurrencyMore) : 1.0;
         double partyCurrencyRatio = double.IsFinite(cat.PartyCurrencyRatio) && cat.PartyCurrencyRatio > 0 ? cat.PartyCurrencyRatio : 1.0;
         double totalCurrencyScale = currencyMore * partyCurrencyRatio;
+        // The party's quantity bonus is in `quantity`; the items it does not cover drop at the solo rate again.
+        double partyQuantity = double.IsFinite(cat.PartyQuantityFactor) && cat.PartyQuantityFactor > 1.0 ? cat.PartyQuantityFactor : 1.0;
+        double partyExcludedKeep = 1.0 / partyQuantity;
         var drops = new List<Drop>();
         for (int i = 0; i < count; i++)
         {
@@ -1066,7 +1069,7 @@ public sealed class ItemDrops
                                     drops.Add(extraCur);
                         }
                     }
-                    else
+                    else if (partyExcludedKeep >= 1.0 || IsPartyScaled(d) || rng.NextDouble() < partyExcludedKeep)
                     {
                         drops.Add(d);
                     }
@@ -1090,7 +1093,7 @@ public sealed class ItemDrops
             double cardMore = double.IsFinite(cat.CardMore) ? Math.Max(0, cat.CardMore) : 1.0;
             double cardInc = double.IsFinite(cat.CardIncreased) ? Math.Max(0, cat.CardIncreased) : 1.0;
             double cardBase = Math.Clamp(SystemSettings.Default.Get("drop_card_chance_pct"), 0, 100) / 100.0;
-            double cardExpected = cardBase * noRarityScale * quantity * dropPenalty * cardInc * cardMore * (weights?.Cards ?? 1);
+            double cardExpected = cardBase * noRarityScale * quantity * partyExcludedKeep * dropPenalty * cardInc * cardMore * (weights?.Cards ?? 1);
             int cardCount = RollExactCount(cardExpected, rng);
             for (int c = 0; c < cardCount; c++)
                 if (Card(rng, monsterLevel, areaId, mapTier, weights, ctx) is { } card)
@@ -1098,14 +1101,14 @@ public sealed class ItemDrops
         }
         else if (!string.IsNullOrEmpty(areaId) && HasCampaignCards(state, areaId, monsterLevel, in ctx))
         {
-            double campaignChance = SystemSettings.Default.DropCampaignCardChancePct / 100.0 * noRarityScale * quantity * dropPenalty * (weights?.Cards ?? 1);
+            double campaignChance = SystemSettings.Default.DropCampaignCardChancePct / 100.0 * noRarityScale * quantity * partyExcludedKeep * dropPenalty * (weights?.Cards ?? 1);
             int cardCount = RollExactCount(campaignChance, rng);
             for (int c = 0; c < cardCount; c++)
                 if (Card(rng, monsterLevel, areaId, mapTier: 0, weights, ctx) is { } card)
                     drops.Add(card);
         }
         if ((monsterLevel >= DivineVesselDropLevel || mapTier >= 1) && (weights is null || weights.Equipment > 0 || weights.Scarabs > 0)
-            && DivineVessel(monsterLevel, rarity, quantity, rng) is { } vessel)
+            && DivineVessel(monsterLevel, rarity, quantity * partyExcludedKeep, rng) is { } vessel)
             drops.Add(vessel);
         // Data-driven global rare drops from world.db drop_currency_sources (source_kind='core', source_id='GlobalRare'):
         // Valdo's Puzzle Box (dl 83), Voidborn Reliquary Key (dl 35), Reflecting Mist (dl 68), Forbidden Tome (dl 68).
@@ -1116,7 +1119,7 @@ public sealed class ItemDrops
             {
                 var gr = globalRares[i];
                 if (monsterLevel < gr.DropLevel || gr.Chance <= 0) continue;
-                double effChance = Math.Min(1.0, gr.Chance * noRarityScale * quantity);
+                double effChance = Math.Min(1.0, gr.Chance * noRarityScale * quantity * partyExcludedKeep);
                 if (effChance > 0 && rng.NextDouble() < effChance)
                     drops.Add(new Drop(ItemCatalog.Create(gr.Type) with { ItemLevel = (byte)Math.Clamp(monsterLevel, 1, 100) }, gr.Type));
             }
@@ -1124,6 +1127,14 @@ public sealed class ItemDrops
         AppendChanceOverlays(state, drops, monsterLevel, itemLevel, chances, rng, ctx, quantity);
         return drops;
     }
+
+    // The items a party drops more of: armour, jewellery, gems and unique items (ClientStrings
+    // PartyModifierInfoHoverLootNoArgs, 3.29.3 client: "Armour, Jewellery, Currency, Gold, Gems and Unique Items";
+    // currency and gold have their own factor). Weapons, flasks, jewels, cards and the rest drop at the solo rate.
+    static bool IsPartyScaled(Drop drop) =>
+        drop.Item.Rarity == ItemRarity.Unique
+        || drop.Type.Class is "StackableCurrency" or "Body Armour" or "Helmet" or "Gloves" or "Boots" or "Shield" or "Quiver"
+            or "Ring" or "Amulet" or "Belt" or "Active Skill Gem" or "Support Skill Gem";
 
     /// <summary>A monster's own item quantity by rarity as a multiplier: the rarity mods' +600% (magic), +1400% (rare)
     /// and +2850% (unique) item quantity (Mods MonsterMagic/MonsterRare/MonsterUnique, 3.29.3 client).</summary>

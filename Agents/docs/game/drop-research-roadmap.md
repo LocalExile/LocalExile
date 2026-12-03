@@ -201,6 +201,13 @@ is not in the client tables needs a source and a confidence note.
   rare monster modifier (no monster affix carries one; GGG confirms it exists),
   the Divine Vessel drop rate, absolute currency per map, whether player rarity
   affects gold, and any cap on the unique chance.
+- Sourced in the 3.29 client: the party loot label is computed by the client
+  from `GameConstants` (+23% per extra player, +0% rarity; 0x14023bbc0) and its
+  tooltip names the items it covers; the server never sets the Ruthless flag
+  of 0x1d (byte +0x22, mask 0x40), so the client shows the normal constants in
+  Ruthless. Scarabs, chisels and Orbs of Horizon ignore player quantity and the
+  party (3.25.0). One Ruthless sample (3.20, 100 red maps, 2 Voidstones) gave
+  1.56 maps per map.
 - `drop_normal_chance_pct` is 8, the wiki's estimate that a normal monster
   drops an item about 8% of the time (Kalandra/Sanctum testing); it was 16.
 
