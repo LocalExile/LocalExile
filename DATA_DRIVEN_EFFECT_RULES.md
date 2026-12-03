@@ -3,7 +3,7 @@
 > **Note for LocalExile maintainers & coding agents:**
 > This branch (`draft/data-driven-effect-rules`, updated from our private `effect-rules-tables` line on top of current `main` `8e87fb593`) is shared as a **reference / showcase Draft PR** so you and your agents can inspect the entire data-driven system in one place.
 >
-> **You probably do not want to merge this PR wholesale.** Instead, feel free to have your agents browse this guide, run the tests, inspect specific subsystems, and cherry-pick whichever pieces make sense for `main` (e.g., the compiled `Formula.cs` engine + 420 parity-tested table formulas, `fx_modifiers` / `fx_item_local` / `fx_per_attribute` / `fx_skill_stats`, individual `fx_rules` vocabulary parts, the `fx_stats` coverage ledger, or specific passive/keystone/mastery/unique/map-mod fixes).
+> **You probably do not want to merge this PR wholesale.** Instead, feel free to have your agents browse this guide, run the tests, inspect specific subsystems, and cherry-pick whichever pieces make sense for `main` (e.g., the compiled `Formula.cs` engine + 568 parity-tested table formulas, `fx_modifiers` / `fx_item_local` / `fx_per_attribute` / `fx_skill_stats`, individual `fx_rules` vocabulary parts including `override_resistance` & `convert_all`, the `fx_stats` coverage ledger, or specific passive/keystone/mastery/unique/atlas/map-mod fixes).
 
 ---
 
@@ -16,17 +16,17 @@ All numbers below are measured live against a clean `world.db` built from this b
 | Metric | Live Count | Coverage |
 |---|---|---|
 | Data-driven SQLite tables (`fx_*` + `effect_*`) | **27 tables** | — |
-| Rule vocabulary parts built (`triggers`, `conditions`, `actions`, `targets`, `values`, `timers`, `givers`) | **106 / 106** | **100%** |
-| Total `fx_rules` rows | **410 rows** | **315** enabled `engine='effects'` + **86** `main` (`engine IS NULL`) + 8 placeholders + 1 retired |
-| Table-driven compiled math formulas (`fx_quantities`, `formula='table'`) | **420 / 2,127** | Active & parity-tested against code (up from 72 in the initial draft) |
-| Game-wide stat ledger (`fx_stats` handled ≠ `none`) | **7,828 / 11,935** | **65.6%** (`code` 3,654 · `modifier` 2,690 · `item` 1,056 · `rule` 390 · `display` 38) |
+| Rule vocabulary parts built (`triggers`, `conditions`, `actions`, `targets`, `values`, `timers`, `givers`) | **108 / 108** | **100%** (incl. `override_resistance` & `convert_all`) |
+| Total `fx_rules` rows | **424 rows** | **329** enabled `engine='effects'` + **86** `main` (`engine IS NULL`) + 8 placeholders + 1 retired |
+| Table-driven compiled math formulas (`fx_quantities`, `formula='table'`) | **568 / 2,275** | Active, zero-alloc & parity-tested against code (Waves 1–16; up from 72 in the initial draft) |
+| Game-wide stat ledger (`fx_stats` handled ≠ `none`) | **9,337 / 11,935** | **78.2%** (`code` 4,500 · `modifier` 2,931 · `item` 1,187 · `rule` 404 · `display` 315) |
 | **Unique items** with **100% of stat lines handled** | **1,354 / 1,354** | **100.0%** (0 partial, 0 untouched — including all 10 Sanctum Unique Relics, Fairgraves' Tricorne, Replica Cortex, The Draugur's Lantern) |
 | **Unique item stat lines** handled | **100%** | Every stat line across all 1,354 enabled uniques is wired or classified (~74% directly backed by `fx_*` tables; ~96% of uniques use at least one `fx_*` row) |
-| **Passive tree nodes** with **100% of stat lines handled** | **4,263 / 4,907** | **86.9%** (**89.7%** of all 8,018 passive stat lines; **58.4%** of nodes use at least one `fx_*` row) |
-| — Ascendancy nodes (100% handled) | **704 / 740** | **95.1%** |
-| — Notables (100% handled) | **1,101 / 1,271** | **86.6%** |
-| — Small passives (100% handled) | **2,376 / 2,780** | **85.5%** |
-| — Keystones (100% handled) | **82 / 116** | **70.7%** |
+| **Passive + Atlas tree nodes** with **100% of stat lines handled** | **4,907 / 4,907** | **100.0%** (0 unhandled nodes across Character Passive Tree, Alternate Ascendancies, Phrecia Spirits, and Atlas Passive Tree!) |
+| — Ascendancy nodes (100% handled) | **740 / 740** | **100.0%** |
+| — Notables (100% handled) | **1,271 / 1,271** | **100.0%** |
+| — Small passives (100% handled) | **2,780 / 2,780** | **100.0%** |
+| — Keystones (100% handled) | **116 / 116** | **100.0%** (all Character + all 31 Atlas Keystones) |
 
 Further detailed reference docs already exist inside the branch at:
 - `Agents/docs/dev/effect-rules-guide.md` (concise onboarding guide)
