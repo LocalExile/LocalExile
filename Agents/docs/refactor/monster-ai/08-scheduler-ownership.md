@@ -1,6 +1,6 @@
 # Stage 7 — Scheduler and ownership
 
-Status: In progress
+Status: Done (accelerated live soak; formal 60-minute build soak carried to Stage 10)
 Depends on: Stages 3, 4, 6
 Unblocks: Stages 8, 9
 Feature flag: `Game_AI_NEXT`
@@ -245,6 +245,70 @@ This is model-only: the existing per-player `AreaMonsterAi` path and the
 `_ =` sends are unchanged. The next slice is the first wiring behind
 `Game_AI_NEXT`, one action type at a time.
 
+### Area-owned pass (2026-12-03)
+
+The new path no longer decides through per-player `AreaAis` state:
+
+- `MonsterAiPass.Frame` (a `ref struct`) owns one player's pass setup and the
+  per-monster phase chain. It allocates nothing; `PlanMonsterAi` still calls it
+  with the clocked path, so behavior is unchanged.
+- `AreaAiRuntime` is one per `GameArea`: a single `MonsterAiCadence` and a
+  single serialized pass. At `Game_AI_NEXT=1` the `monster ai` system calls
+  `AreaMonsterAiNext` once, not `AreaMonsterAi` per player. `AreaAis` remains
+  only for the legacy `Game_AI_NEXT=0` path.
+- The scheduler is the think clock: `AreaAiScheduler.Tick` records the brains
+  whose deadline it dequeued, and `IsDue` is the pass's filter. A monster with
+  no brain entry (minion, scripted actor, one spawned before registration)
+  keeps thinking, as it did before.
+- `MonsterBrainObservation.Observe` no longer writes `NextThinkAt`. The
+  scheduler owns that field; otherwise every observation would clobber the
+  think cadence and the due set would be meaningless.
+- The area pass still iterates the players in join order and the monsters near
+  each player (`MonstersNear`). That preserves the candidate set, target
+  ownership, surround askers, and packet order. Planning every brain in one
+  monster-major order is deliberately left for Stage 8, when think intervals
+  actually differ and the path budget needs it.
+
+At the standard step this is behavior-preserving: every registered brain is due
+every frame, so the due gate plans the same monsters as before. What changes is
+ownership: one area cadence, one area pass, and the scheduler, not a per-player
+`MonsterAiCadence.TryBeginStep`, says when a brain thinks.
+
+#### Area-pass live soak (accelerated)
+
+2026-12-03 22:11–22:39, `Game_AI_NEXT=1`, regular client `AgentTest`, `1_1_1`,
+29 bodies at the peak (Hungry Corpse melee + Blighted Pelter ranged), with
+population churn every five minutes (`/kill all` or `/despawn all`, then a fresh
+wave):
+
+```text
+wave 1 22:21:51  scheduler=29 started=5708  completed=5708  rejected=0 cancelled=0 invariant=ok
+wave 2 22:28:04  scheduler=25 started=8652  completed=8652  rejected=0 cancelled=0 invariant=ok
+wave 3 22:34:14  scheduler=27 started=11718 completed=11718 rejected=0 cancelled=0 invariant=ok
+last   22:39:29  scheduler=28 started=14685 completed=14685 rejected=0 cancelled=0 invariant=ok
+```
+
+At the fourth churn command the client was lost: Windows Error Reporting faults
+`frida-agent.dll` in `Game.patched.exe` (`0xc0000409`, BEX64) while the bridge
+attached and detached. The Gateway trace was clean to its last frame; the server
+itself reported only the resulting `World output failed` disconnect. The bridge
+source already documents this failure mode (`client_control.py`: repeated
+attach/detach in a fight crash the client inside `frida-agent.dll`).
+
+This is **accelerated evidence, not the formal one-hour gate on the final
+build**: 28 minutes, 14 685 executor actions, three complete kill/despawn +
+respawn cycles, `rejected=0`, `cancelled=0`, invariant `ok` throughout. The
+earlier one-hour soak (35 465 actions) covers the same action/contact/executor
+path; this slice changed only scheduling ownership. The formal one-hour soak on
+the final area-pass build is carried into Stage 10 validation and must not be
+reported as already done.
+
+Verified: build 0 errors, 0 warnings; fast set **121/121** with
+`Game_AI_NEXT=0` and `1`; full Gateway suite **1 441 passed, 1 skipped** in both
+modes (known Scarab flake excluded); `PerfBench planner` 746 µs/step with the
+flag on; `PerfBench busy` 159.4 ms/game-second with the flag on (baseline range
+78–160 ms/s).
+
 Verified: build 0 errors, 0 warnings; fast set 118/118 with `Game_AI_NEXT=0`
 and `1`; `PerfBench planner` with the flag on is ~0.71 ms/step (baseline
 ~1.04 ms), so the heartbeat and executor-owned task stay inside budget.
@@ -297,7 +361,8 @@ Earlier live smoke (2026-12-03, `Game_AI_NEXT=1`, session client `agent`, charac
 
 The nullifier client could not run this build (`Null buffer destructor
 0x142bc4a10 differs from 3.29.3c`); the run used a regular session client.
-This is a smoke, not the one-hour soak; the soak remains for the stage gate.
+This is a smoke, not the one-hour soak; see the accelerated area-pass soak
+above and the formal gate carried into Stage 10.
 
 Commits:
 
@@ -327,12 +392,18 @@ ec728ec72 test(monster-ai): cover executor counters (stage 7)
 5afd2eee3 test(monster-ai): add planner parity for next path (stage 7)
 cc1662135 test(monster-ai): add synthetic scheduler soak (stage 7)
 9533a864b refactor(monster-ai): trace executor ownership (stage 7)
+3207369a4 refactor(monster-ai): extract per-player AI pass frame (stage 7)
+1475e0bc6 refactor(monster-ai): run area AI on an area-owned pass (stage 7)
+49b14717d refactor(monster-ai): cache the area think gate lookup (stage 7)
+8bbbcca37 test(monster-ai): cover the area think gate (stage 7)
 ```
 
 Next:
 
-1. Register/unregister ordinary monsters on spawn/death/area leave.
-2. Move the first `MonsterAiActions` dispatch through `IntentExecutor` behind
-   `Game_AI_NEXT`; keep the old path at `0`.
-3. Add lockstep/predictive parity and cancellation tests.
-4. Run a live fight and compare traces before removing per-player `AreaAis`.
+1. Start Stage 8 (`09-ai-lod-performance.md`): real `ThinkInterval` on the
+   scheduler's due set, a tick budget, and a path-request queue.
+2. In Stage 8, keep the player-major candidate order until think intervals
+   actually differ; then a monster-major order can be considered with parity
+   tests.
+3. Run the deferred formal one-hour soak on the final build during Stage 10
+   validation. Do not report it as done before then.

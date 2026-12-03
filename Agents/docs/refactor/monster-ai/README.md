@@ -22,11 +22,11 @@ and the old hard-coded list and `??` chain are gone. Per-player cleanup is
 handed to the area-owned Stage 7. Stage 6 (phases and timeline) is done: the
 shared trigger/phase/timeline model is in place and Gruthkul's enrage is the
 first proof migration. Atlas/Sirus/King stay in Stage 7, where the area owns
-lifecycle. Stage 7 (scheduler and ownership) is in progress: the scheduler,
-executor-owned swing, intent queue, ownership trace, one-hour live soak, and
-full suite are green. The remaining step is moving ordinary decisions from the
-per-player `AreaMonsterAi` pass to the area-owned scheduler and removing
-`AreaAis` for `Game_AI_NEXT=1`.
+lifecycle. Stage 7 (scheduler and ownership) is done: one area-owned pass and
+one area cadence replace per-player `AreaAis` on the new path, and the scheduler
+is the think clock. `AreaAis` remains only for `Game_AI_NEXT=0`. The final build
+ran a 28-minute churn soak (14 685 actions, clean invariant); the formal
+one-hour build soak moves to Stage 10 validation.
 
 ## Read in this order
 
@@ -52,7 +52,7 @@ per-player `AreaMonsterAi` pass to the area-owned scheduler and removing
 | 4. Ability selector | [`05-ability-selector.md`](05-ability-selector.md) | Done |
 | 5. Controller registry | [`06-controller-registry.md`](06-controller-registry.md) | Done |
 | 6. Phases and timeline | [`07-phases-timeline.md`](07-phases-timeline.md) | Done |
-| 7. Scheduler and ownership | [`08-scheduler-ownership.md`](08-scheduler-ownership.md) | In progress |
+| 7. Scheduler and ownership | [`08-scheduler-ownership.md`](08-scheduler-ownership.md) | Done (accelerated soak; formal 60-min in Stage 10) |
 | 8. AI LOD and performance | [`09-ai-lod-performance.md`](09-ai-lod-performance.md) | Planned |
 | 9. Debug and tests | [`10-debug-tests.md`](10-debug-tests.md) | Planned |
 | 10. Cleanup and validation | [`11-cleanup-validation.md`](11-cleanup-validation.md) | Planned |

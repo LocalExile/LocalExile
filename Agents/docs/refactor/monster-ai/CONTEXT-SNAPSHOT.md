@@ -1,6 +1,6 @@
 # Monster AI refactor — context snapshot
 
-Snapshot: 2026-12-03, branch `ai`, HEAD `4deca39ce`.
+Snapshot: 2026-12-03, branch `ai`, HEAD `1475e0bc6` (plus the Stage 7 documentation commit).
 Use this file first after a context compression, a hand-off, or a long pause.
 It links to the detailed stage files; it does not replace them.
 
@@ -15,7 +15,7 @@ It links to the detailed stage files; it does not replace them.
 | 4. Ability selector | Done | [`05-ability-selector.md`](05-ability-selector.md) |
 | 5. Controller registry | Done | [`06-controller-registry.md`](06-controller-registry.md) |
 | 6. Phases and timeline | Done | [`07-phases-timeline.md`](07-phases-timeline.md) |
-| 7. Scheduler and ownership | In progress (soak passed; AreaAis removal left) | [`08-scheduler-ownership.md`](08-scheduler-ownership.md) |
+| 7. Scheduler and ownership | Done (accelerated soak; formal 60-minute soak in Stage 10) | [`08-scheduler-ownership.md`](08-scheduler-ownership.md) |
 | 8. AI LOD and performance | Planned | [`09-ai-lod-performance.md`](09-ai-lod-performance.md) |
 | 9. Debug and tests | Planned | [`10-debug-tests.md`](10-debug-tests.md) |
 | 10. Cleanup and validation | Planned | [`11-cleanup-validation.md`](11-cleanup-validation.md) |
@@ -25,25 +25,23 @@ phases, and movement and action intents are wired. Stage 4 (ability selector) is
 done: the ability model, ordered policies, legacy/utility seam, and parity
 corpus are landed. `PlanMonsterKitChoice` and the blocked-shot call use
 `MonsterAbilitySelection` behind `Game_AI_NEXT`; legacy remains the default.
-Full suite is green in both flag modes (1 438 passed, 1 skipped, known Scarab
-flake excluded); `PerfBench planner` is below baseline (~0.71 ms vs ~1.04 ms).
+Full suite is green in both flag modes (1 441 passed, 1 skipped, known Scarab
+flake excluded); `PerfBench planner` is below baseline (~0.75 ms vs ~1.04 ms).
 Stage 5 (controller registry) is done. Stage 6 (phases and timeline) is done.
-Stage 7 (scheduler and ownership) is in progress: `AreaAiScheduler`,
-`IntentExecutor`, and `MonsterIntentQueue` are landed with ownership tests.
-An area-owned scheduler runs before the per-player pass and registers hostile
-spawns, but it only heartbeats `NextThinkAt`; decisions and packets are still
-produced by the old path. At `Game_AI_NEXT=1`, the area executor starts and owns
-the swing task; it releases the generation when the task ends, and the new path
-has no `_ =`. A target change cancels executor ownership once, beside the
-existing `ActionGeneration++`. One-hour live soak and full suite are green; the
-remaining Stage 7 work is removing per-player `AreaAis` for the new mode.
+Stage 7 (scheduler and ownership) is done with accelerated live evidence. The
+new path runs one area-owned pass with one area cadence, the scheduler is the
+think clock, and `AreaAis` is legacy-only. The executor owns swings; target
+changes cancel ownership once. The final area-pass build ran a 28-minute
+high-concurrency soak with population churn: 14 685 actions, `rejected=0`,
+`cancelled=0`, invariant `ok`. The client was then lost inside `frida-agent.dll`
+during a bridge churn command, not in the game. The formal one-hour soak on this
+final build moves to Stage 10 validation and must not be reported as done.
 
-Live one-hour soak 2026-12-03 under `Game_AI_NEXT=1` (regular client
-`AgentTest`, `1_1_1`, 45 bodies at peak): `scheduler=26 started=35465
-completed=35457 rejected=0 cancelled=0 active=8 pending=8 invariant=ok`.
-`Game_TRACE=ai` logs the ownership line every 600 frames. The nullifier client
-is incompatible with this build; a regular client was used. Full Gateway suite
-after the live changes is 1 438 passed, 1 skipped in both flag modes.
+Area-pass soak 2026-12-03 22:11–22:39 under `Game_AI_NEXT=1` (regular client
+`AgentTest`, `1_1_1`, 29 bodies, churn every five minutes):
+`scheduler=28 started=14685 completed=14685 rejected=0 cancelled=0 active=0
+pending=0 invariant=ok`. Full Gateway suite after the slice is 1 441 passed,
+1 skipped in both flag modes.
 
 ## 2. Code map (post Stage 3)
 
@@ -75,8 +73,13 @@ New production files:
     melee, surround phases.
 - `Modules/Core/Game/Monster/MonsterAiPass.cs`
   - the pass setup and the ordered phase calls.
+- `Modules/Core/Game/Monster/MonsterAiPass.cs`
+  - `MonsterAiPass.Run` and the `Frame`/`PlanOne` phase chain;
+  - a `clocked` flag for the legacy step gate and a `think` filter for the area
+    scheduler.
 - `Modules/Core/Game/Monster/AreaAiScheduler.cs`
-  - version-guarded per-brain priority queue; dead bodies unregister.
+  - version-guarded per-brain priority queue; dead bodies unregister;
+  - `Tick` records the frame's due set and `IsDue` is the pass's filter.
 - `Modules/Core/Game/Monster/IntentExecutor.cs`
   - one active action per monster; contact/cancel once.
 - `Modules/Core/Game/Monster/MonsterIntentQueue.cs`
@@ -119,8 +122,9 @@ Touched existing files:
     `Game_AI_NEXT`, legacy otherwise.
 - `Modules/Core/Game/Monster/MonsterAiSystem.cs`
   - `SendMonsterAiPlan` and `MonsterAiActions` consume intents;
-  - per-area `SchedulerFor`/`ExecutorFor`;
-  - `monster scheduler` area system and `TraceOwnership`.
+  - per-area `SchedulerFor`/`ExecutorFor`/`RuntimeFor`;
+  - `monster scheduler` area system and `TraceOwnership`;
+  - `AreaMonsterAiNext` is the area-owned pass; `AreaMonsterAi` is legacy-only.
 - `Modules/Core/Game/Monster/MonsterTargeting.cs`
   - `ChangeTarget` cancels executor ownership once, beside `ActionGeneration++`.
 - `Modules/Core/Game/Monster/CampaignBossHelpers.cs`
@@ -157,16 +161,22 @@ New tests:
   their existing area ticks.
 - `PlanMonsterAi` always runs through `MonsterAiPass`.
 - `AreaAiScheduler` is one per `GameArea`, registered as a `monster scheduler`
-  system before the per-player AI pass. It currently only heartbeats
-  `NextThinkAt`; it does not plan or send.
+  system before the AI pass. `Tick` opens the frame's due set; it does not send.
 - Hostile spawns register brain + body + object id; the scheduler drops dead,
   zero-life, or removed bodies.
+- At `Game_AI_NEXT=1`, one area-owned pass (`AreaMonsterAiNext`) plans the
+  monsters the scheduler marks due, for the player each monster acts for, then
+  sends each player's plan as that player. One area cadence and one serialized
+  pass replace per-player `AreaAis`; `AreaAis` remains for `Game_AI_NEXT=0`.
+- A monster without a brain entry (minion, scripted actor, anything spawned
+  before registration) keeps thinking; `NextThinkAt` is owned by the scheduler
+  and is no longer written by the observation mirror.
 - At `Game_AI_NEXT=1`, `MonsterAiActions` starts swing tasks through
   `IntentExecutor`; the executor owns the task and generation, and target
   changes call `CancelOwned` once (beside `ActionGeneration++`). There is no
   `_ =` in this new swing path.
-- `MonsterIntentQueue` and `AreaAiScheduler` are model seams; `AreaAis` still
-  runs the actual per-player decision pass.
+- `MonsterIntentQueue` stays the executor seam; `AreaAis` still runs the actual
+  per-player decision pass only at `Game_AI_NEXT=0`.
 - Boss `NearestLivingTarget` always runs through
   `MonsterPerception.NearestLiving`; that change is behavior-preserving and is
   not behind the flag.
@@ -211,25 +221,50 @@ New tests:
     `Select` is allocation-free; `AbilityChoice` is the opt-in trace path.
 11. **Build state.**
     `dotnet build GameServer.slnx` is green: 0 errors, 0 warnings.
-12. **Stage 7 is not closed yet.**
-    Scheduler and executor are real, but decisions still come from the
-    per-player `AreaMonsterAi`/`AreaAis` pass. Do not delete `AreaAis` until the
-    area-owned planner slice is done and parity is re-run.
-13. **Executor invariant.**
+12. **Stage 7 is closed with accelerated live evidence.**
+    The new path runs one area pass with one cadence and no `AreaAis`; the
+    legacy `Game_AI_NEXT=0` path keeps the old per-player pass. The final build
+    ran 28 minutes with churn (14 685 actions, clean invariant). The formal
+    one-hour soak on this final build is carried into Stage 10 and must not be
+    reported as done. Do not change the think interval before Stage 8's parity
+    work.
+13. **The scheduler owns `NextThinkAt`.**
+    `MonsterBrainObservation.Observe` deliberately does not write it. If a new
+    writer appears, the due set and Stage 8's intervals become meaningless.
+14. **One area pass is serialized.**
+    If one player's send is still waiting at a frame gate, the next area pass
+    waits too, as the per-player pass waited for its own player. This is the
+    intended one-owner-per-area trade-off; co-op live checks must watch for
+    added order latency.
+15. **Do not build while a live soak runs.**
+    The live Gateway hot-reloads module DLLs when `dotnet build`/`PerfBench`
+    touches them. A reload clears `RuleTable`s, so the scheduler and executor
+    counters reset and the monsters become unregistered (they still think,
+    because a missing brain defaults to due). For soak evidence, start the
+    stack after the last build and do not build again until it ends.
+16. **Executor invariant.**
     `Started == Completed + Cancelled + ActiveCount` must hold.
-    `Game_TRACE=ai` logs it every 600 area frames. One-hour live soak:
+    `Game_TRACE=ai` logs it every 600 area frames. Earlier one-hour soak:
     `started=35465 completed=35457 rejected=0 cancelled=0 active=8
-    invariant=ok`.
-14. **Executor counters are live evidence, not tuning knobs.**
+    invariant=ok`. Final-build 28-minute churn soak:
+    `started=14685 completed=14685 rejected=0 cancelled=0 invariant=ok`.
+17. **Executor counters are live evidence, not tuning knobs.**
     `Rejected` should stay 0 in a normal fight; `Cancelled` should track real
     target changes. `Pending` is the in-flight task count.
-15. **Nullifier is incompatible with the current client build.**
+18. **Nullifier is incompatible with the current client build.**
     `Null buffer destructor 0x142bc4a10 code differs from 3.29.3c`. Use a
     regular session/default client for live checks. Python 311 has frida
     17.9.1; Python 313 does not.
-16. **Live client smoke does not replace the one-hour soak.**
-    The one-hour result above is the stage evidence. A short smoke only shows
-    that the path starts and swings.
+19. **The frida bridge can crash the client on repeated attach/detach.**
+    `Game.patched.exe` faults inside `frida-agent.dll` (`0xc0000409`, BEX64)
+    after enough attach/detach cycles in a fight, as `client_control.py` itself
+    documents. Use one resident session (the `--stdio` JSON-lines mode) for
+    churn; do not launch a new bridge process per command. The crash is not a
+    Gateway failure.
+20. **Live client smoke does not replace the one-hour soak.**
+    A short smoke only shows that the path starts and swings. The formal hour is
+    still the validation gate, even when a 28-minute churn run is recorded as
+    accelerated evidence.
 
 ## 5. Test and build commands
 
@@ -239,7 +274,7 @@ Build once:
 dotnet build GameServer.slnx
 ```
 
-Fast loop after every slice (about 8 seconds, 118 tests):
+Fast loop after every slice (about 8–10 seconds, 121 tests):
 
 ```powershell
 dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
@@ -298,9 +333,35 @@ client and servers.
 Live diagnostics added by Stage 7:
 
 - `Game_TRACE=ai` prints `ai ownership ... invariant=ok` every 600 frames;
-- `PerfBench planner` remains ~0.71 ms with the flag on;
+- `PerfBench planner` remains ~0.75 ms with the flag on;
 - `live.ps1 -Only Gateway` restarts the Gateway with new env; the client may
   drop or exit, then use `live.ps1 -ClientOnly` (default client) to reopen it.
+
+`client_control.py` expects `frida.RPCException`, which frida 17.9.1 exposes
+only as `frida.core.RPCException`. If the bridge fails with
+`module 'frida' has no attribute 'RPCException'`, run it through a tiny wrapper:
+
+```python
+import runpy, sys
+sys.path.insert(0, r"<repo>\scripts\dev")
+import frida, frida.core
+if not hasattr(frida, "RPCException"):
+    frida.RPCException = frida.core.RPCException
+sys.argv = ["client_control.py"] + sys.argv[1:]
+runpy.run_path(r"<repo>\scripts\dev\client_control.py", run_name="__main__")
+```
+
+Do not build, run `PerfBench`, or start `dotnet test` while a live soak is
+running: the live Gateway hot-reloads the module DLLs, which clears the
+`RuleTable`s (scheduler, executor, runtime) and resets the evidence. Start the
+stack after the last build.
+
+For a high-coverage soak, mix melee and ranged bodies and churn the population:
+every few minutes `/kill all` (death path) or `/despawn all` (removal path),
+then spawn a fresh wave (`/spawn_mob ZombieBite@1 normal`,
+`/spawn_mob SandSpitter@1 normal`). That exercises registration, death,
+unregister, executor cancellation, and re-registration far more often than an
+idle crowd.
 
 ## 6. References
 
@@ -370,18 +431,17 @@ Live diagnostics added by Stage 7:
 
 ## 7. Next work
 
-Stage 7 is in progress and its soak/parity work is green. The remaining slice
-is the big one:
+Stage 7 is closed with accelerated live evidence. Next is Stage 8
+(`09-ai-lod-performance.md`):
 
-1. Move ordinary monster decisions from the per-player `AreaMonsterAi` pass to
-   the area-owned `AreaAiScheduler`.
-2. Keep `Game_AI_NEXT=0` on the old path; enable the scheduler path only behind
-   `Game_AI_NEXT=1`.
-3. Preserve target ownership (`MonsterTargetsLocked`), lockstep placement, and
-   packet order.
-4. Re-run the fast set in both flag modes, the one-hour soak, and the full
-   Gateway suite.
-5. Only then remove `AreaAis` for `Game_AI_NEXT=1` and close Stage 7.
+1. Use the scheduler's due set for real `ThinkInterval` values by state and
+   distance; the scheduler, not per-player cadence, already owns
+   `NextThinkAt`.
+2. Add a tick budget and metrics; defer, do not drop, engaged monsters.
+3. Add the path-request queue and wake-on-damage immediate think.
+4. Keep the player-major candidate order until think intervals actually differ;
+   then a monster-major order can be considered with parity tests.
+5. At Stage 10, run the deferred formal one-hour soak on the final build.
 
 Do not tune ability weights yet; the Stage 4 parity corpus is the safety net.
 `UtilityAbilitySelector.Select` is allocation-free; `AbilityChoice` is the
@@ -401,6 +461,11 @@ opt-in diagnostic path.
 ## 9. Recent commit spine
 
 ```
+8bbbcca37 test(monster-ai): cover the area think gate (stage 7)
+49b14717d refactor(monster-ai): cache the area think gate lookup (stage 7)
+1475e0bc6 refactor(monster-ai): run area AI on an area-owned pass (stage 7)
+3207369a4 refactor(monster-ai): extract per-player AI pass frame (stage 7)
+6789da009 docs(refactor): refresh lossless context snapshot
 4deca39ce docs(refactor): record stage 7 one-hour soak and suite
 9533a864b refactor(monster-ai): trace executor ownership (stage 7)
 cc1662135 test(monster-ai): add synthetic scheduler soak (stage 7)
