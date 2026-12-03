@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -6,7 +5,7 @@ public static partial class Game
 {
     sealed record FaminebindSource(GameArea Area, object? Owner, Item Item, int PerMinute);
 
-    static readonly ConditionalWeakTable<Player, FaminebindSource> FaminebindSources = new();
+    static readonly RuleTable<Player, FaminebindSource> FaminebindSources = new();
 
     static void ReconcileFaminebind(Player player)
     {

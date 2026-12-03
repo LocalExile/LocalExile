@@ -91,7 +91,7 @@ internal sealed class ConditionsAndMasteriesPass3Tests
         Assert.Equal(StatConditions.State.Holds, StatConditions.Of("movement_speed_+%_if_have_not_taken_damage_recently",
             new StatConditions.Subject(Recent: new HashSet<string>())));
         Assert.Equal(StatConditions.State.Fails, StatConditions.Of("movement_speed_+%_if_have_not_taken_damage_recently",
-            new StatConditions.Subject(Recent: new HashSet<string> { StatConditions.TakenDamage })));
+            new StatConditions.Subject(Recent: new HashSet<string> { StatConditions.TakenAnyDamage })));
         Assert.Equal(StatConditions.State.Holds, StatConditions.Of("mana_regeneration_rate_per_minute_%_if_inflicted_exposure_recently",
             new StatConditions.Subject(Recent: new HashSet<string> { StatConditions.InflictedExposure })));
         Assert.Equal(StatConditions.State.Holds, StatConditions.Of("life_regeneration_%_per_minute_if_stunned_an_enemy_recently",

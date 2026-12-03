@@ -128,7 +128,8 @@ public class UniqueFlaskTests
             [FlaskGrounds.ConsecratedAreaStat] = 200,
         };
         Assert.Equal((FlaskGrounds.Kind.ConsecratedGround, 54), FlaskGrounds.OnUse(local).Single());
-        var player = new Player(new(1, "faith", 100, 100, 100, 100, null, []), 0, 1);
+        using var fixture = new TriggeredSummonTests.Fixture();
+        var player = fixture.Player;
         player.FlaskGrounds.Add(new(FlaskGrounds.Kind.ConsecratedGround, 10, 10, 54, 100, null, EnemyDamageTakenPct: 8));
         player.FlaskGrounds.Add(new(FlaskGrounds.Kind.ConsecratedGround, 12, 12, 18, 100, null, EnemyDamageTakenPct: 5));
         Assert.Equal(8, player.FlaskGrounds.ConsecratedEnemyDamageTaken((20, 20)));
@@ -142,9 +143,9 @@ public class UniqueFlaskTests
         Assert.False(Freezes(critical: false));
 
         // Increased critical chance against Blinded enemies adds to Bottled Faith and Profane Ground.
-        var target = new SpawnedMonster("blinded", new(10, 10, 0), 0, 0, 100) { Hostile = true };
+        var target = new SpawnedMonster("blinded", new(10, 10, 0), 0, 0, 100) { ObjectId = 7, Hostile = true };
         player.Area.Monsters[7] = target;
-        player.FlaskGrounds.SetBlinded(7, true, () => 99);
+        Assert.True(Game.InflictMonsterBlind(player, 7, target, Game.AreaTime(player), (100, 0, 4)));
         // The grounds are zones of the area (AreaZones), which a player outside a socket does not have: it gets one, the
         // grounds go in, and the area's movement places the target inside them.
         var area = player.Area;
