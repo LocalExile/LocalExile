@@ -142,6 +142,14 @@ sealed class MeleeWalkUpPolicy : IAbilityPolicy
         BossKits.WalkUp(context.Monster, context.Now, context.Distance);
 }
 
+/// <summary>Boss-specific restrictions kept out of the generic selector. The selector asks whether a policy allows an
+/// effect; the policy owns the Arakaali phase knowledge.</summary>
+static class MonsterAbilityPolicies
+{
+    public static bool Allows(SpawnedMonster monster, int effect) =>
+        !BossKits.IsArakaaliPhase(monster) || Arakaali.Allowed(monster, effect);
+}
+
 /// <summary>The selector seam used by the planner. `Game_AI_NEXT=0` keeps the legacy heuristic; `1` uses the utility
 /// selector. Both share the same preludes and parity corpus, so switching the flag does not change a choice.</summary>
 static class MonsterAbilitySelection
@@ -224,7 +232,6 @@ sealed class UtilityAbilitySelector : IAbilitySelector
         var monster = context.Monster;
         var kit = monster.Kit;
         int count = kit.Count;
-        bool isArakaali = BossKits.IsArakaaliPhase(monster);
 
         double lastSpecial = monster.LastSpecialAt, lastPlain = monster.LastPlainAt;
         if (lastSpecial == 0 && lastPlain == 0 && monster.KitReadyAt.Count > 0)
@@ -267,7 +274,7 @@ sealed class UtilityAbilitySelector : IAbilitySelector
             int tierOf = entry.TriggerThreshold > 0 ? 2 : special ? 1 : 0;
             if (tierOf == 2 && monster.KitDamageTaken.GetValueOrDefault(entry.Effect) < entry.TriggerThreshold)
                 continue;
-            if (isArakaali && !Arakaali.Allowed(monster, entry.Effect)) continue;
+            if (!MonsterAbilityPolicies.Allows(monster, entry.Effect)) continue;
             if (!BossKits.SkillUsable(context, attack)) continue;
             eligible[i] = true;
             ready[i] = used;
@@ -351,10 +358,7 @@ static class MonsterAbilityConsiderations
             : 0);
 
     public static readonly Consideration PhaseAllowed = new("phase_allowed",
-        (context, slot) => !BossKits.IsArakaaliPhase(context.Monster)
-            || Arakaali.Allowed(context.Monster, slot.Definition.Effect)
-                ? 1
-                : 0);
+        (context, slot) => MonsterAbilityPolicies.Allows(context.Monster, slot.Definition.Effect) ? 1 : 0);
 
     public static readonly Consideration TriggerReady = new("trigger_ready",
         (context, slot) => slot.Definition.TriggerThreshold <= 0
