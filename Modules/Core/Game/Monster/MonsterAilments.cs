@@ -52,8 +52,9 @@ public static partial class Game
             + (chaos ? WitheredTaken(m, now) + HinderChaosDamageTakenPct(m, now) : 0)
             + m.Ignites.DamageTaken(now)
             + PerAilmentTypeTakenPct(m, now)
-            + MaledictionPct(m, now) + (m.HasCurses ? m.Curses.DamageTaken(now)
+            + (m.HasCurses ? m.Curses.DamageTaken(now)
                 + m.Curses.DelayedStat(Stat.EnemiesPacifiedByYouTakePlusPctDamage, now) : 0)
+            + MaledictionPct(m, now)
             + BrandMonsterTakenPctLocked(m)
             + SurveillanceTakenPct(m) + BannerDamageTaken(m)
             + (m.Life * 2L <= m.MaxLife ? m.Curses[Stat.DamageTakenPlusPctOnLowLife] : 0))
@@ -70,7 +71,7 @@ public static partial class Game
     }
 
     static int MaledictionPct(SpawnedMonster monster, double now) =>
-        monster.Ignites.Maledicted(now) || monster.HasCurses && monster.Curses.Malediction(now) ? 10 : 0;
+        (monster.HasCurses && monster.Curses.Malediction(now)) || monster.Ignites.HasMalediction(now) ? 10 : 0;
 
     static double SurveillanceTakenPct(SpawnedMonster monster)
     {
@@ -1020,7 +1021,8 @@ public static partial class Game
                 $"0x{sourceSkill:x4}: {fleeChance}% chance, {m.Effects[Stat.MonsterChanceToNotFleePct]}% not to, to {m.FleeTo}");
         }
         if (added.Count + alternate.Count == 0 || player.PlayerLife == 0) return froze;
-        if ((ownHit ?? playerHit) && Player(Stat.NonDamagingAilmentsReflectedToSelf) != 0
+        if ((ownHit ?? playerHit) && (Player(Stat.NonDamagingAilmentsReflectedToSelf) != 0
+                || Player(Stat.ElementalAilmentsReflectedToSelf) != 0)
             || RandomRolls.Chance(m.Effects[Stat.ReflectNonDamagingAilmentsPctChance], 100, random))
         {
             // Scorch and Brittle stop no action, so they act on the player at once, even inside a sweep.
@@ -1028,8 +1030,7 @@ public static partial class Game
         }
         else
         {
-            if (!(ownHit ?? playerHit) || Player(Stat.ShocksReflectedToSelf) == 0) return froze;
-            added.RemoveAll(static effect => effect.Kind != Kind.Shock);
+            if (!FilterReflectedElementalAilments(added, playerStats, ownHit ?? playerHit)) return froze;
         }
         if (added.Count == 0) return froze;
         if (reflected is not null) reflected.AddRange(added);

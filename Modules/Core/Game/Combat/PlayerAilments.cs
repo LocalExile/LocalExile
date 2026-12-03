@@ -204,6 +204,7 @@ public static partial class Game
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0)
         {
+            DissolutionOfTheFlesh.Reset(player);
             player.ElementalAilments.Clear();
             player.IncomingAilments.Clear();
             ClearFlaskMovementImmunity(player);
@@ -241,7 +242,7 @@ public static partial class Game
                     letheFactor, PaidChannelSuppressesShock(player));
                 if (cannotBeDamaged) rawIgnite = 0;
                 int shiftedLife = ApplyShiftedOverTimeDamageLocked(player, DamageType.Fire, rawIgnite, from, until,
-                    stats, immunities, out damage);
+                    stats, immunities, out damage, out _);
                 lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + shiftedLife);
             }
             else
@@ -362,11 +363,13 @@ public static partial class Game
             lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + AdvanceCorruptedBlood(player, blood, until, stats,
                 cbImmune, cbFactor, physProfile.Weights));
         }
+        lifeDamage = PlayerDamageTaken.ApplyDissolutionLifeDamage(player, lifeDamage, until, stats);
         uint lifeAfter = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - lifeDamage), until);
         RecordRechargeLifeDamage(player, (long)player.PlayerLife - lifeAfter, until, stats);
         player.PlayerLife = lifeAfter;
         if (player.PlayerLife == 0)
         {
+            DissolutionOfTheFlesh.Reset(player);
             player.InvalidateIncomingHits();
             ClearPlayerDecay(player);
             ClearCorruptedBlood(player);
@@ -729,9 +732,10 @@ public static partial class Game
     }
 
     static int ApplyShiftedOverTimeDamageLocked(Player player, DamageType source, double rawDamage,
-        double from, double until, IReadOnlyDictionary<uint, int> stats, HashSet<DamageType> immunities, out int mitigatedTotal)
+        double from, double until, IReadOnlyDictionary<uint, int> stats, HashSet<DamageType> immunities,
+        out int mitigatedTotal, out int chaosHealing, bool deferChaosHealing = false)
     {
-        mitigatedTotal = 0;
+        mitigatedTotal = chaosHealing = 0;
         if (rawDamage <= 0) return 0;
         int Get(uint key) => stats.GetValueOrDefault(key);
         var shifted = PlayerDamageTaken.ShiftOverTime(DamagePacket.Of(source, rawDamage, rawDamage), Get);
@@ -755,6 +759,11 @@ public static partial class Game
                 finalTakenPct: type is DamageType.Physical or DamageType.Chaos ? Get(IncomingResourceDefences.UnhingedSaneDamageFinal) : 0);
             if (whole <= 0) continue;
             totalMitigated += whole;
+            if (type == DamageType.Chaos && deferChaosHealing)
+            {
+                chaosHealing = whole;
+                continue;
+            }
             lifeDamage += type == DamageType.Chaos
                 ? DamagePlayerChaosOverTime(player, whole, until, stats)
                 : DamagePlayerNonChaosOverTime(player, type, whole, until, Get);
