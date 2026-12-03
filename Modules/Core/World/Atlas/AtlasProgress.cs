@@ -38,12 +38,13 @@ public static class AtlasProgress
     /// RandomContent nodes).</summary>
     const int MaskRows = 170, MaskBytes = 22;
 
-    static (IReadOnlyList<Node> Maps, IReadOnlySet<int> OnAtlas, IReadOnlyDictionary<string, Node> ByArea) Loaded = default!;
+    static (IReadOnlyList<Node> Maps, IReadOnlySet<int> OnAtlas, IReadOnlyDictionary<string, Node> ByArea,
+        IReadOnlyList<(int Row, int[] Connections)> VoidstoneCorners) Loaded = default!;
 
     public static IReadOnlyList<Node> Maps => Loaded.Maps;
 
     /// <summary>Every AtlasNode row the client draws (NotOnAtlas false, row &lt; 170), including voidstone
-    /// sockets and pinnacle bosses. The first 0x1a3 mask uses this so the bottom citadels stay on screen.</summary>
+    /// sockets and pinnacle bosses.</summary>
     public static IReadOnlySet<int> OnAtlasRows => Loaded.OnAtlas;
 
     public static Node? Find(string idOrName) => Maps.FirstOrDefault(n =>
@@ -293,9 +294,9 @@ public static class AtlasProgress
     /// <summary>S→C 0x1a3: u8 → +0xc408 (Tangle/Eater 28-map count), u8 → +0xc409 (Cleansing Fire/Exarch 28-map count),
     /// u8 → +0xd0f8 (Voidstone T16 quadrant mask), u8 sections (bit 0: first mask, bit 1: second mask, bit 2: Maven
     /// witnessed WorldAreas.HASH16 u16 LE, bit 3: Memory Lines, bit 4: Astrolabe Shaped Regions), then always 0x141faaa80
-    /// (u8 count of scrying map pairs) and the selected sections in bit order. The first mask carries saved completed maps
-    /// (+0xd030: clears fog and opens connected maps), the second carries bonus-completed maps (+0xd070: draws the bonus
-    /// completion frame and drives the bonus counter), section 0x04 carries Maven witnessed areas (+0xcff0), section 0x08
+    /// (u8 count of scrying map pairs) and the selected sections in bit order. The first mask carries completed maps and
+    /// revealed corners (+0xd030: clears fog and opens connected maps), the second carries bonus-completed maps
+    /// (+0xd070: draws the bonus completion frame and drives the bonus counter), section 0x04 carries Maven witnessed areas (+0xcff0), section 0x08
     /// carries Memory Lines, and section 0x10 carries Astrolabe Shaped Regions.</summary>
     public static byte[] FullMessage(IReadOnlySet<string> completed, byte voidstones = 0, byte tangleCount = 0, byte cleansingCount = 0) =>
         FullMessage(completed, completed, voidstones, tangleCount, cleansingCount);
@@ -314,6 +315,11 @@ public static class AtlasProgress
             if (completed.Contains(node.Id)) SetBit(revealed, node.Row);
             if (bonusCompleted.Contains(node.Id)) SetBit(done, node.Row);
         }
+        // The client draws each quadrant extension only when its Voidstone socket is in the first mask.
+        foreach (var corner in Loaded.VoidstoneCorners)
+            if (corner.Connections.Any(row => (revealed[row >> 3] & (1 << (row & 7))) != 0))
+                SetBit(revealed, corner.Row);
+
         byte sections = 0x03;
         if (witnessedAreas is not null) sections |= 0x04;
         if (memoryLines is not null) sections |= 0x08;
@@ -427,10 +433,11 @@ public static class AtlasProgress
         [0x01, 0xa4, (byte)(node.Hash16 >> 8), (byte)node.Hash16, tangleCount, cleansingCount,
             (byte)((bonus ? 0x02 : 0) | (witnessed ? 0x04 : 0))];
 
-    static (IReadOnlyList<Node> Maps, IReadOnlySet<int> OnAtlas, IReadOnlyDictionary<string, Node> ByArea) Load(string folder)
+    static (IReadOnlyList<Node> Maps, IReadOnlySet<int> OnAtlas, IReadOnlyDictionary<string, Node> ByArea,
+        IReadOnlyList<(int Row, int[] Connections)> VoidstoneCorners) Load(string folder)
     {
         if (!ClientTables.Has("AtlasNode") || !ClientTables.Has("WorldAreas"))
-            return ([], new HashSet<int>(), new Dictionary<string, Node>(StringComparer.Ordinal));
+            return ([], new HashSet<int>(), new Dictionary<string, Node>(StringComparer.Ordinal), []);
         var areaRows = new List<(string Id, string Name, ushort Hash16, int[] Bosses, int AreaLevel)>();
         var a = ClientTables.Table("WorldAreas");
         foreach (var row in a)
@@ -448,6 +455,7 @@ public static class AtlasProgress
                 if (i >= 0 && i < areaRows.Count) cur.Areas.Add(i);
         }
         var onAtlas = new HashSet<int>();
+        var voidstoneCorners = new List<(int Row, int[] Connections)>();
         var nTable = ClientTables.Table("AtlasNode");
         {
             int index = 0;
@@ -456,8 +464,10 @@ public static class AtlasProgress
             {
                 int r = index++;
                 if (r >= MaskRows) continue;
-                if (!row.Bool("NotOnAtlas")) onAtlas.Add(r);
                 if (row.Bool("NotOnAtlas")) continue;
+                onAtlas.Add(r);
+                if (row.IntOrNull("VoidstoneSlot") is >= 0 and < 4)
+                    voidstoneCorners.Add((r, [.. row.Ints("Connections").Where(connection => (uint)connection < MaskRows)]));
                 bool map = row.Bool("IsNormalMap") || row.Bool("IsUniqueMap");
                 int[] rowAreas = [.. new[] { "Area1", "Area2" }
                     .Select(c => row.IntOrNull(c) ?? -1)
@@ -542,6 +552,6 @@ public static class AtlasProgress
         foreach (var node in maps)
             foreach (string areaId in node.Areas)
                 byArea.TryAdd(areaId, node);
-        return (maps, onAtlas, byArea);
+        return (maps, onAtlas, byArea, voidstoneCorners);
     }
 }
