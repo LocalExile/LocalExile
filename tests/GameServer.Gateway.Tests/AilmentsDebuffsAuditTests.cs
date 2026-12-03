@@ -21,6 +21,8 @@ public sealed class AilmentsDebuffsAuditTests
         try
         {
             var items = Game.ItemsOf(player);
+            foreach (var starter in items.Items(PlayerInventories.Flask).ToArray())
+                items.Remove(PlayerInventories.Flask, starter.Id);
             var utility = items.Add(PlayerInventories.Flask, 0, 0,
                 ItemCatalog.Create(Program.Items.Find("Quicksilver Flask")!) with { Charges = 60, Identified = true });
             var life = items.Add(PlayerInventories.Flask, 1, 0,
