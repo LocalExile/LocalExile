@@ -118,6 +118,10 @@ public static partial class Game
         if (attack.Projectile is not null) return Art(MonsterProjectileSkillStats(player, effect, level, attack));
         var own = Art(WithBehaviourVariation(player, effect, attack.SkillStats()));
         if (catalog.EffectId(effect) == "InsectSuicideExplosionHuge") return EssenceInsectSkillStats(player, attack, own, effects);
+        // Monster ChargedBlast (0x20af) has empty client visual hooks (+0x4f0/+0x4f8 at 0x14344dab0) and would
+        // multiply attack.Seconds by (1 + skill_repeat_count) if raw repeats were forwarded, locking client walk.
+        if (SkillCatalog.ActionTypeId(effect) == "ChargedBlast")
+            return [.. own, (Stat.SkillRepeatCount, 0)];
         if (!attack.Ranged && attack.Trap is null) return own;
         var raw = catalog.EffectStats(effect, level);
         if (attack.Trap is null)
@@ -2733,6 +2737,11 @@ public static partial class Game
             return false;
         }
         string? actionType = a.Effect is int activeEff ? SkillCatalog.ActionTypeId(activeEff) : null;
+        if (actionType == "ChargedBlast" && a.Effect is int chargedEffect)
+        {
+            await RunMonsterChargedBlast(player, id, m, a, chargedEffect, action, areaAim, startedAt, seconds, seq);
+            return false;
+        }
         // The contact: the clip's keyframe (the Spitter's attack1 spits at 37.5 % of the attack; GGG's melee hits land by
         // their clip too), half the attack time without rig data. A weapon-stanced monster's skill lands on its stance
         // clip's contact, ahead of the native melee clock.
@@ -3143,6 +3152,61 @@ public static partial class Game
         if (a.Ground is not { } ground || GroundKindOf(ground.Type, ground.ArtVariation) is not { } kind) return;
         await PlaceHostileGround(player, owner, ground.ClientDrawn ? kind with { Art = "" } : kind, ground.Stats, at,
             ground.Radius, ground.Seconds);
+    }
+
+    const string MonsterFlameblastTargetArt = "Metadata/Effects/Spells/monsters_effects/flameblast/flameblast_target.ao";
+    const string MonsterFlameblastExplodeSmallArt = "Metadata/Effects/Spells/monsters_effects/flameblast/flameblast_explode_small.ao";
+    const string MonsterFlameblastExplodeMediumArt = "Metadata/Effects/Spells/monsters_effects/flameblast/flameblast_explode_medium.ao";
+    const string MonsterFlameblastExplodeLargeArt = "Metadata/Effects/Spells/monsters_effects/flameblast/flameblast_explode_large.ao";
+    const string CelestialFlameblastTargetArt = "Metadata/Effects/Microtransactions/Spells/FlameBlast_celestial/celestial_flameblast_target.ao";
+    const string CelestialFlameblastExplodeSmallArt = "Metadata/Effects/Microtransactions/Spells/FlameBlast_celestial/celestial_flameblast_explode_small.ao";
+    const string CelestialFlameblastExplodeMediumArt = "Metadata/Effects/Microtransactions/Spells/FlameBlast_celestial/celestial_flameblast_explode_medium.ao";
+    const string CelestialFlameblastExplodeLargeArt = "Metadata/Effects/Microtransactions/Spells/FlameBlast_celestial/celestial_flameblast_explode_large.ao";
+    const double ChargedBlastImpactArtSeconds = 1.5;
+
+    /// <summary>Monster ChargedBlast (Flameblast, ActionType 0x20af): spawns one server-owned ground telegraph ring
+    /// (<c>flameblast_target.ao</c>) immediately as the cast starts with the native <c>ScaleOverTime</c> (0xe6d1) task
+    /// smoothly expanding it from stage 1 to the final radius over the charge duration (preserving the loop animation,
+    /// particles, and sound), cancelling cleanly if stunned, killed, or interrupted, then swaps the ring for the scaled
+    /// explosion art and resolves the multi-player area hit.</summary>
+    static async Task RunMonsterChargedBlast(Player player, uint id, SpawnedMonster m, MonsterAttack a, int effect,
+        int action, (int X, int Y) centre, double startedAt, double seconds, ushort sequence)
+    {
+        var area = player.Area;
+        var catalog = SkillsFor(player);
+        var stats = GolemData.Skill(catalog, effect, m.Level).Stats;
+        int repeats = Math.Max(0, stats.GetValueOrDefault(Stat.SkillRepeatCount));
+        int stages = repeats > 0 ? Math.Clamp(1 + repeats, 1, 10)
+            : Math.Clamp((int)Math.Round(seconds / 0.3), 1, 10);
+        bool celestial = catalog.EffectId(effect)?.Contains("Celestial", StringComparison.Ordinal) ?? false;
+        string markerArt = celestial ? CelestialFlameblastTargetArt : MonsterFlameblastTargetArt;
+        string impactArt = celestial
+            ? (stages < 5 ? CelestialFlameblastExplodeSmallArt : stages < 8 ? CelestialFlameblastExplodeMediumArt : CelestialFlameblastExplodeLargeArt)
+            : (stages < 5 ? MonsterFlameblastExplodeSmallArt : stages < 8 ? MonsterFlameblastExplodeMediumArt : MonsterFlameblastExplodeLargeArt);
+        double areaScale = m.Effects.AreaScaleFactor;
+        double finalRadius = Math.Max(1, a.AreaRadius * areaScale);
+        int baseRadius = stats.GetValueOrDefault(Stat.FlameblastBaseRadiusOverride) is > 0 and var ov ? ov : 2;
+        double startRadius = repeats > 0
+            ? Math.Max(1, Math.Min(finalRadius, SkillArea.Radius(baseRadius, stats.GetValueOrDefault, spell: true) * areaScale))
+            : Math.Max(1, finalRadius * 0.25);
+        uint markerId = await SpawnMonsterAreaEffect(player, area, id, m, centre, markerArt, startRadius, seconds + 0.5,
+            endRadius: finalRadius, scaleSeconds: seconds);
+        bool finished = false;
+        try
+        {
+            if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds))
+                return;
+            if (!MonsterActionCurrent(player, id, m, action))
+                return;
+            finished = true;
+            await FinishMonsterAreaEffect(player, area, markerId, centre, impactArt, finalRadius, ChargedBlastImpactArtSeconds, endActionActorId: id);
+            await MonsterAreaHit(player, id, m, a, action, centre, finalRadius, sequence);
+        }
+        finally
+        {
+            if (!finished && markerId != 0)
+                await FinishMonsterAreaEffect(player, area, markerId, null, null, 0, 0);
+        }
     }
 
     /// <summary>Monster Ice Crash (0x53d9): expands across three concentric stages spaced 0.4 s apart, matching the

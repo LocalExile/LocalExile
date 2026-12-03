@@ -109,4 +109,93 @@ public static partial class Game
     static bool MarkerOwnerPresent(GameArea area, MonsterPlacedObjects.Marker marker) =>
         ReferenceEquals(area.Monsters.GetValueOrDefault(marker.Owner), marker.Monster)
         && !marker.Monster.Dead && marker.Monster.Life > 0;
+
+    const ushort ScaleOverTimeTaskId = 0xe6d1;
+
+    static byte[] ScaleOverTimeData(float startScale, float endScale, float elapsedSeconds, float durationSeconds)
+    {
+        var data = new byte[16];
+        System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(0, 4), startScale);
+        System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(4, 4), endScale);
+        System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(8, 4), elapsedSeconds);
+        System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(12, 4), MathF.Max(0.05f, durationSeconds));
+        return data;
+    }
+
+    /// <summary>Spawns a scaled server-owned area effect (e.g. a ChargedBlast telegraph ring) tracked in
+    /// <see cref="MonsterMarkers"/> so area teardown, hot-reload, or fallback expiry always removes it. When
+    /// <paramref name="endRadius"/> differs from <paramref name="startRadius"/> and <paramref name="scaleSeconds"/>
+    /// is positive, attaches the native <c>ScaleOverTime</c> (0xe6d1, 3.29.3c <c>0x141fdff50</c>) task so the client
+    /// smoothly interpolates Positioned scale in place without restarting the effect's animation or sound loop.</summary>
+    internal static async Task<uint> SpawnMonsterAreaEffect(Player player, GameArea area, uint ownerId, SpawnedMonster owner,
+        (int X, int Y) at, string art, double startRadius, double fallbackSeconds,
+        double endRadius = 0, double scaleSeconds = 0)
+    {
+        uint spawned = 0;
+        await SendWorldBatch(player, [], admission =>
+        {
+            if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area)
+                || !MonsterPresent(player, ownerId, owner)) return null;
+            double now = AreaTime(player);
+            uint effectId = player.TakeObjectId();
+            MonsterMarkers.GetOrCreateValue(area).Impacts[effectId] = now + Math.Max(0.5, fallbackSeconds);
+            spawned = effectId;
+            float startScale = AreaArtScale(startRadius, art);
+            var bytes = new WorldRecordBuilder(player, admission);
+            bytes.Create(effectId, InstanceEntities.CreateObject(effectId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                new EffectObject(at.X, at.Y, art)
+                { Flags0 = EffectObject.FixedRotation, Scale = startScale }.Blob()));
+            bytes.Presentation(effectId, InstanceProtocol.EnterWakeZone(effectId));
+            if (endRadius > 0 && scaleSeconds > 0)
+            {
+                float endScale = AreaArtScale(endRadius, art);
+                if (MathF.Abs(endScale - startScale) > 1e-4f)
+                    bytes.Presentation(effectId, InstanceEntities.AddTask(effectId, ScaleOverTimeTaskId,
+                        ScaleOverTimeData(startScale, endScale, 0f, (float)scaleSeconds)));
+            }
+            return bytes.Build();
+        });
+        return spawned;
+    }
+
+    /// <summary>Atomically removes a previously spawned monster area effect and optionally creates a scaled
+    /// replacement/impact effect in the same world batch, returning the new effect's object ID (or 0 if none was
+    /// created).</summary>
+    internal static async Task<uint> FinishMonsterAreaEffect(Player player, GameArea area, uint removeId,
+        (int X, int Y)? impactAt, string? impactArt, double impactRadius, double impactSeconds,
+        uint endActionActorId = 0)
+    {
+        if (removeId == 0 && impactArt is null && endActionActorId == 0) return 0;
+        bool sent = false;
+        uint createdId = 0;
+        await SendWorldBatch(player, [], admission =>
+        {
+            if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area))
+                return null;
+            var placed = MonsterMarkers.GetOrCreateValue(area);
+            var bytes = new WorldRecordBuilder(player, admission);
+            if (removeId != 0 && placed.Impacts.Remove(removeId))
+                bytes.Remove(removeId);
+            if (impactAt is { } at && impactArt is not null && impactSeconds > 0)
+            {
+                uint impactId = player.TakeObjectId();
+                placed.Impacts[impactId] = AreaTime(player) + impactSeconds;
+                createdId = impactId;
+                bytes.Create(impactId, InstanceEntities.CreateObject(impactId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                    new EffectObject(at.X, at.Y, impactArt)
+                    { Flags0 = EffectObject.FixedRotation, Scale = AreaArtScale(impactRadius, impactArt) }.Blob()));
+                bytes.Presentation(impactId, InstanceProtocol.EnterWakeZone(impactId));
+            }
+            if (endActionActorId != 0 && !player.Connection.LockstepClient)
+                bytes.Presentation(endActionActorId, InstanceProtocol.ActionEnded(endActionActorId));
+            sent = true;
+            return bytes.Count > 0 ? bytes.Build() : null;
+        });
+        // If the initiating player already left the area while peers remain, expire the telegraph immediately so
+        // MonsterMarkersTick strips it on the next frame.
+        if (!sent && removeId != 0 && MonsterMarkers.TryGetValue(area, out var leftover)
+            && leftover.Impacts.ContainsKey(removeId))
+            leftover.Impacts[removeId] = double.NegativeInfinity;
+        return createdId;
+    }
 }

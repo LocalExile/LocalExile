@@ -26,6 +26,8 @@ public static class BossKits
         LeapSlamMinimumDistanceStat = Stat.Of("leap_slam_minimum_distance");
     }
 
+    const int ChargedBlastSharedCooldownGroup = 100001;
+
     /// <summary>Extracts data-driven minimum distance (<c>projectile_minimum_range</c>, <c>leap_slam_minimum_distance</c>)
     /// and shared <c>GrantedEffectsPerLevel.CooldownGroup</c> (normalizing the independent sentinel 36 to 0) for a kit skill.</summary>
     internal static (double MinRange, int CooldownGroup) KitSkillConstraints(
@@ -34,6 +36,8 @@ public static class BossKits
         int effectLevel = catalog.MaxLevelAt(effect, level);
         int rawGroup = catalog.CooldownGroup(effect, effectLevel);
         int group = rawGroup is > 0 and not 36 ? rawGroup : 0;
+        if (group == 0 && SkillCatalog.ActionTypeId(effect) == "ChargedBlast")
+            group = ChargedBlastSharedCooldownGroup;
         var stats = GolemData.Skill(catalog, effect, level).Stats;
         uint projKey = ProjectileMinimumRangeStat != 0 ? ProjectileMinimumRangeStat : Stat.Of("projectile_minimum_range");
         uint leapKey = LeapSlamMinimumDistanceStat != 0 ? LeapSlamMinimumDistanceStat : Stat.Of("leap_slam_minimum_distance");
@@ -169,8 +173,6 @@ public static class BossKits
         if (SolarisLunaris.IsBody(variety) && effect is 6739 or 6740) return false;
         if (effect < 0 || effect == GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || IsDamageTakenTrigger(catalog, effect)
             || IsUnsafeGenericTarget(effect) || IsMissingContactAnimationPool(catalog, variety, effect)
-            // Repeating monster ChargedBlast (Flameblast) has no client ground-ring sync yet and locks client walk.
-            || SkillCatalog.ActionTypeId(effect) == "ChargedBlast"
             // A summon's movement attack is how it reaches the player (Doubt's spider MonsterFlickerStrike); a boss
             // keeps only its non-movement skills.
             || (catalog.IsMovement(effect) && !(forSummon && catalog.IsAttack(effect)))
@@ -491,6 +493,8 @@ public static class BossKits
             var (minRange, cdGroup) = KitSkillConstraints(catalog, effect, level, scaled.Range);
             if (scaled.Summon is not null && cooldown <= 0)
                 cooldown = 3.0;
+            else if (SkillCatalog.ActionTypeId(effect) == "ChargedBlast" && cooldown <= 0)
+                cooldown = 3.0;
             kit.Add(new(effect, scaled, Math.Max(0, cooldown))
             {
                 TriggerThreshold = trigger, IsTeleport = isTeleport, IsBarrage = isBarrage,
@@ -721,6 +725,47 @@ public static class BossKits
         else if (Get(Stat.IsTotem) != 0 || Get(Stat.BaseSkillIsTotemified) != 0
             || (catalog.HasType(effect, "SummonsTotem") && Get(Stat.BaseTotemDuration) > 0)
             || catalog.HasType(effect, "Minion")) return null;
+        if (actionType == "ChargedBlast")
+        {
+            // Repeating monster Flameblasts (GladiatorBossFlameblast 1..4, ExileFlameblast 1..4, WbFlameblast 1..5,
+            // FlameblastBossSideArea, etc.) specify a per-stage cast time (~160-200 ms) plus skill_repeat_count (2..9),
+            // whereas single-cast boss variants (2000-4500 ms) carry no repeats. Placed after totem handling so
+            // totem-summoned variants (DarkExileFlameblast) summon their totem first and shape on the totem body.
+            int repeats = Math.Max(0, Get(Stat.SkillRepeatCount));
+            int castMs = catalog.CastTimeMs(effect);
+            double stageSeconds = (castMs > 0 ? castMs / 1000d : 0.2)
+                / Math.Max(.01, 1 + (Get(Stat.CastSpeedPlusPct) + Get(Stat.BaseCastSpeedPlusPct)) / 100d)
+                / Math.Max(.01, 1 + Get(Stat.ActiveSkillCastSpeedPlusPctFinal) / 100d);
+            int stages = repeats > 0 ? Math.Clamp(1 + repeats, 1, 10)
+                : Math.Clamp((int)Math.Round(stageSeconds / 0.3), 1, 10);
+            double chargeSeconds = Math.Clamp(repeats > 0 ? stageSeconds * stages : stageSeconds, 0.4, 6.0);
+            double blastRadius;
+            if (repeats > 0)
+            {
+                int baseRadius = Get(Stat.FlameblastBaseRadiusOverride) is > 0 and var ov ? ov : 2;
+                int perStage = Get(Stat.VaalFlameblastRadiusPlusPerStage) is > 0 and var ps ? ps : 3;
+                blastRadius = SkillArea.Radius(baseRadius + (stages - 1) * perStage, Get, spell: true);
+            }
+            else
+            {
+                blastRadius = AreaRadius(catalog, effect, level) ?? SkillArea.Radius(20, Get, spell: true);
+            }
+            int perStack = Math.Max(0, Get(Stat.ChargedBlastSpellDamagePlusPctFinalPerStack));
+            double hitMore = Math.Max(1.0, 1.0 + stages * perStack / 100d);
+            bool selfBlast = setOff || (effectId?.Contains("Self", StringComparison.Ordinal) ?? false);
+            return attack with
+            {
+                Seconds = chargeSeconds,
+                Damage = attack.Damage.Scale(hitMore),
+                AreaRadius = Math.Max(1, blastRadius),
+                AreaAtSelf = selfBlast,
+                AreaHitsAllPlayers = true,
+                Range = selfBlast && !setOff ? Math.Max(1, blastRadius) : attack.Range,
+                Projectile = null,
+                Release = null,
+                ReleaseEffect = null,
+            };
+        }
         bool spell = catalog.IsSpell(effect);
         // A skill that is melee too (Frenzy, Puncture, Elemental Hit) swings when its user's attack does.
         bool melee = catalog.IsMelee(effect) && !attack.Ranged;
