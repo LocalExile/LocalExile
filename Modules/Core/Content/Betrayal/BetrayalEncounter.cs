@@ -28,6 +28,11 @@ public sealed class BetrayalEncounter
     public const string StartedFlag = "BetrayalEncounterStarted";
     public const string ChoicesReadyFlag = "BetrayalChoicesReady";
     public const string CompleteFlag = "BetrayalEncounterComplete";
+    /// <summary>LeagueQuestFlags 592: Jun's tutorial done. Town Jun's "Invite to Hideout" (NPCTalk 1891) and her later talk
+    /// rows require it. Retail sets it through MasterNinjaCop's Investigation (NPCTalk 1916/1918,
+    /// <c>DispatchRulesetEvent( jun_tutorial_complete)</c>), which needs the Syndicate board; until that exists, the first
+    /// completed mission sets it.</summary>
+    public const int JunTutorialCompleteLeagueFlag = 592;
 
     /// <summary>The member's states at the kneel [capture 4/4]: defeated 1 (the client stops targeting it), post_emerge 3,
     /// walk_emerge_ended 1, stasis −1; a non-Transportation member is also put in shackles 1.</summary>
@@ -603,6 +608,8 @@ public sealed class BetrayalEncounter
                     await SetQuestFlags(member, [ChoicesReadyFlag], on: false);
                 if (!ClientHasQuestFlag(member, CompleteFlag))
                     await SetQuestFlags(member, [CompleteFlag]);
+                if (!member.Character.LeagueQuestFlags.Contains(JunTutorialCompleteLeagueFlag))
+                    await SetLeagueQuestFlags(member, [JunTutorialCompleteLeagueFlag]);
             }
         run.After(BetrayalRun.InterrogateFrames, BetrayalRun.Due.Interrogate);
         run.After(BetrayalRun.LeaveFrames, BetrayalRun.Due.Leave);
