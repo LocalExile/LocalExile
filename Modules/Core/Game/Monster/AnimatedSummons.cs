@@ -156,9 +156,14 @@ public static partial class Game
         var centres = enemies.Where(e => Dist(origin, e.At) <= range + LivingCollision.Size(e.Monster))
             .OrderByDescending(e => e.Id == action.Target).ThenBy(e => Dist(e.At, action.Aim)).ThenBy(e => e.Id)
             .Take(count).Select(e => e.At).ToArray();
+        // The client does not predict a minion's Smite: draw each strike, as the player's Smite does (ReleaseSmite).
+        foreach (var centre in centres.Length > 0 ? centres : [action.Aim])
+            PresentAreaImpact(player, "Metadata/Effects/Spells/smite/impact/impact.ao", origin, centre, ability.Radius);
         foreach (var enemy in enemies)
-            if (centres.Any(centre => Dist(centre, enemy.At) <= ability.Radius + LivingCollision.Size(enemy.Monster)))
-                GolemHitLocked(player, guardian, ability, enemy.Id, enemy.Monster, now);
+            if (centres.Any(centre => Dist(centre, enemy.At) <= ability.Radius + LivingCollision.Size(enemy.Monster))
+                && GolemHitLocked(player, guardian, ability, enemy.Id, enemy.Monster, now) && enemy.Id == action.Target)
+                // Smite's strike on its target is a melee single-target hit: Melee Splash spreads it, as for any minion swing.
+                MinionMeleeSplashLocked(player, guardian, ability, enemy.Id, enemy.Monster, now);
     }
 
     static async Task<bool> AnimateGroundItem(Player player,

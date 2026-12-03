@@ -570,6 +570,13 @@ public static partial class Game
                 int lightningFromShield = golem.Weapon?.LocalSources?.GetValueOrDefault(Stat.EphemeralEdgeMaximumLightningDamageFromEsPct) ?? 0;
                 if (golem.Definition.Kind == "AnimatedGuardian" && lightningFromShield > 0)
                     damage = damage.Add(DamageType.Lightning, new(0, golem.MaximumShield * lightningFromShield / 100d));
+                // "Adds Fire Damage equal to X% of your Maximum Life": the wielder's (here the guardian's) life, as the player's weapon does.
+                int fireFromLife = golem.Weapon?.LocalSources?.GetValueOrDefault(Stat.LocalFireDamageFromLifePct) ?? 0;
+                if (golem.Definition.Kind == "AnimatedGuardian" && fireFromLife > 0)
+                {
+                    double fire = (long)(golem.Monster?.MaxLife ?? 0) * fireFromLife / 100d;
+                    damage = damage.Add(DamageType.Fire, new(fire, fire));
+                }
                 damage = damage.Scale(multiplier);
             }
             if (effect == 5268 && damage.MaxTotal <= 0)
@@ -614,6 +621,10 @@ public static partial class Game
             if (avatarOfFire)
                 foreach (var type in AvatarOfFireConversionSources)
                     conversion.AddGlobal(type, DamageType.Fire, 50);
+            // Spell damage per 100 maximum life (Rathpith Globe) counts the guardian's own life; Arcane Might grants (Hubris
+            // Circlet) carry the resolved spell increase to attacks, as for the player.
+            int SpellIncrease(uint name) => mods[name] + (name == Stat.SpellDamagePlusPct
+                ? mods[Stat.SpellDamagePlusPctPer100MaxLife] * (int)((golem.Monster?.MaxLife ?? 0) / 100) : 0);
             int DamageStat(uint name) => avatarOfFire && name == Stat.DealNoNonFireDamage ? 1 : mods[name] + Raw(name);
             if (effect == ElementalHitCloneShot) conversion.AddSkill(DamageType.Physical, prismatic, 100);
             if (golem.Definition.Kind == LivingLightningFamily && effect == LivingLightningZapEffect)
@@ -662,7 +673,7 @@ public static partial class Game
                     if (DamageStats.Prohibited(path.Type, DamageStat, attack: !spell)
                         || GemSupportDamage.Prohibited(path.Type, supportStats)) continue;
                     double increase = (double)mods[Stat.DamagePlusPct] + animatedWeaponDamage
-                        + (spell ? mods[Stat.SpellDamagePlusPct] : mods[Stat.AttackDamagePlusPct])
+                        + (spell ? SpellIncrease(Stat.SpellDamagePlusPct) : mods[Stat.AttackDamagePlusPct] + ArcaneMight.Increase(SpellIncrease))
                         + (Raw(Stat.IsAreaDamage) != 0 ? mods[Stat.AreaDamagePlusPct] : 0);
                     if (projectileSkill && IsBeastCompanionKind(golem.Definition.Kind))
                         increase += mods[Stat.ProjectileDamagePlusPct] + Raw(Stat.ProjectileDamagePlusPct);
@@ -700,7 +711,6 @@ public static partial class Game
                 if (!variety.RangedWeapon && Raw(Stat.MeleeWeaponRangePlus) is > 0 and var extraRange) range += extraRange;
             }
             if (golem.Definition.Kind == "HolyArmament") range += Own(Stat.MinionMeleeRangePlus);
-            if (effect == 9638) range = Math.Max(range, Raw(Stat.SmiteLightningTargetRange));
             if (id.Contains("Whirling", StringComparison.Ordinal) || id.Contains("Cyclone", StringComparison.Ordinal) || id.Contains("Leap", StringComparison.Ordinal)) range = 45;
             double radius = Raw(Stat.ActiveSkillBaseAreaOfEffectRadius);
             if (radius <= 0) radius = SpectreChargeRoar(golem, effect) is not null ? 60
