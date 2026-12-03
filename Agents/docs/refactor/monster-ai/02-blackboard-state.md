@@ -217,23 +217,28 @@ Landed:
 - `Game_AI_NEXT` now has a test-only `MonsterAiNextForced` seam.
 - `PlanMonsterAi` observes a monster into its brain behind the flag, after the
   aggro block and before kit selection. No order, target, or packet is changed.
-- Eight `MonsterBrainTests` cover the lifecycle, illegal transitions, stale
-  actions, cancellation, monotonic ids, the one-brain-per-monster store, and the
-  planner mirror.
+- All `Aggro`/`Target` writes in `PlanMonsterAi` go through
+  `MonsterBrains.SetAggro`/`SetTarget`, which write both the old field and the
+  brain when the flag is on. Reads still use the old fields, so behavior is
+  unchanged.
+- Nine `MonsterBrainTests` cover the lifecycle, illegal transitions, stale
+  actions, cancellation, monotonic ids, the one-brain-per-monster store, the
+  planner mirror, and the aggro/target write mirror.
 
 Verified:
 
-- `MonsterBrainTests` — 8/8 pass.
+- `MonsterBrainTests` + `MonsterAiCharacterizationTests` — 14/14 pass.
 - `RuleTableUsageTests` — pass (the brain store uses `RuleTable`).
-- Full Gateway suite — 1 360 passed, 0 failed, 1 skipped.
+- Full Gateway suite — 1 361 passed, 0 failed, 1 skipped.
 - AI-focused set with `Game_AI_NEXT=1` (characterization, brain, lockstep, Atlas
-  boss drive, Totem, target-state) — 38/38 passed.
+  boss drive, Totem, target-state) — 38/38 passed before the write-mirror step.
 - `PerfBench planner` with `Game_AI_NEXT=1`: 771 µs/step vs 707 µs with the flag
   off. The mirror is transient and only pays when the new path is selected.
 
 Remaining before this stage is done:
 
-- Migrate `Target`/`Aggro` reads and writes to the brain, one group per commit.
+- Migrate `Target`/`Aggro` reads to the brain, and the writes outside
+  `PlanMonsterAi` (combat, encounters, minions) through the same setters.
 - Migrate `ActionGeneration`/`SwingGeneration` to `MonsterAction.Id`.
 - Migrate `Fleeing`/`ReturningHome` to `MonsterState`.
 - Remove the observation mirror once the authoritative path is in place.
@@ -278,6 +283,8 @@ Landed:
 4b5847aa3 refactor(monster-ai): mirror planner state into the brain behind flag (stage 1)
 c1ce27643 test(monster-ai): add brain observation test (stage 1)
 8418bb98d refactor(monster-ai): keep brains in a RuleTable (stage 1)
+3efe014d8 refactor(monster-ai): sync planner aggro and target writes into the brain (stage 1)
+dc54fd0a0 test(monster-ai): assert planner aggro and target mirror (stage 1)
 ```
 
 Planned for the rest of the stage:
