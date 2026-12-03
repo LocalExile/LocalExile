@@ -211,9 +211,9 @@ Landed:
     footprint, askers, surround slots;
   - `PlanMonsterEligible`: bandit entrance, dead/owned/staged/hidden/scripted,
     asleep, boss controller, and entry protection.
-- `PlanMonsterAi` calls the phases and keeps the same `action`, `decoy`,
-  `inReach`, and `blockedShot` for the later branches. It is down to about 106
-  lines from 553.
+- `MonsterAiPass.Run` owns the pass setup and the ordered phase calls.
+- `PlanMonsterAi` is now a two-line facade over `MonsterAiPass.Run` (from 553
+  lines).
 
 Verified in the fast loop:
 
@@ -278,6 +278,7 @@ cb6440601 refactor(monster-ai): extract ranged and swing plan phase (stage 3)
 3c0c30654 refactor(monster-ai): extract surround plan phase (stage 3)
 70e1a1a9a refactor(monster-ai): extract special action plan phase (stage 3)
 5965f3df1 refactor(monster-ai): extract eligibility plan phase (stage 3)
+9682c0aa4 refactor(monster-ai): move planner pass into MonsterAiPass (stage 3)
 ```
 
 Planned for the rest of the stage:
@@ -291,8 +292,9 @@ test(monster-ai): add planner and packet parity tests (stage 3)
 
 ## Result
 
-In progress. The order seam is in place, and the planner is split into the
-state, target, kit, leash, melee, minion, ranged/swing, special-action, surround,
-and eligibility phases. `PlanMonsterAi` is down from 553 to about 106 lines; the
-remaining pass setup/loop and action intents are next. The fast test loop is
-documented above; the full suite runs at the stage boundary.
+In progress. The order seam is in place, the planner is split into the state,
+target, kit, leash, melee, minion, ranged/swing, special-action, surround, and
+eligibility phases, and `PlanMonsterAi` is a two-line facade over
+`MonsterAiPass.Run`. Action intents (swings, boss bars, minion swings, ailments)
+are the remaining Stage 3 work. The fast test loop is documented above; the full
+suite runs at the stage boundary.
