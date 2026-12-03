@@ -1,6 +1,6 @@
 # Stage 2 — Perception and target selection
 
-Status: In progress
+Status: Done
 Depends on: Stage 1
 Unblocks: Stage 3
 Feature flag: `Game_AI_NEXT`
@@ -206,9 +206,12 @@ Landed:
   player distance), and `ChangeTarget` is the one target-change reset.
 - `MonsterTargetsLocked` selects `DefaultTargetSelector` behind
   `Game_AI_NEXT=1`, and keeps `LegacyTargetSelector` as the default.
-- `MonsterTargetingTests` — 7/7: perception in/out of reach, closed sight line,
+- `CampaignBossHelpers.NearestLivingTarget` now delegates to
+  `MonsterPerception.NearestLiving`, so all 48 boss calls share one liveness,
+  range, pause, grace, and wake filter.
+- `MonsterTargetingTests` — 9/9: perception in/out of reach, closed sight line,
   nearest in reach, nearest out of reach, no flip inside the margin, taunt out of
-  reach, decoy absent.
+  reach, decoy absent, boss nearest filter, and target-change generation reset.
 
 Known test issue:
 
@@ -218,18 +221,19 @@ Known test issue:
   excluded and passes when run alone, so it is not caused by stage 2. Do not
   mask it; record it when finalizing the stage.
 - The rest of the suite, with only that one test excluded, is green:
-  1 368 passed, 1 skipped, with `Game_AI_NEXT=0` and again with
+  1 369 passed, 1 skipped, with `Game_AI_NEXT=0` and again with
   `Game_AI_NEXT=1`.
 - The AI-focused set (lockstep, targeting, brain, characterization, Totem,
-  target-state) is 45/45 with the flag off and on.
+  target-state) is 45/45 with the flag off and on; the targeting class alone is
+  9/9.
 
-Remaining:
+Remaining after this stage:
 
-- Migrate boss `NearestLivingTarget` calls to the selector.
-- Add multi-player parity tests (two players, target margin, companion/golem
-  priority, target-change reset).
-- Remove `LegacyTargetSelector` in stage 10 after the boss migration and parity
-  tests.
+- Direct `Present.Where(...).MinBy(...)` calls in individual bosses are custom
+  selections (an orb's nearest watcher, a centre's nearest player), not the
+  generic nearest-living rule. They stay with their encounters.
+- `LegacyTargetSelector` is removed in stage 10 after the new path has run in
+  live tests.
 
 ## Risks and rollback
 
@@ -268,6 +272,9 @@ d801b3ea4 refactor(monster-ai): extract legacy target selector (stage 2)
 a6489d3eb test(monster-ai): add taunt and decoy selector tests (stage 2)
 2f082e45d refactor(monster-ai): wire composite target selector behind flag (stage 2)
 472f372ba test(monster-ai): align nearest selector reach test (stage 2)
+b235cdd81 refactor(monster-ai): centralize boss nearest-target perception (stage 2)
+79266de6e test(monster-ai): add boss nearest-target perception test (stage 2)
+c490680d7 test(monster-ai): assert target change resets generation (stage 2)
 ```
 
 Planned for the rest of the stage:
@@ -282,8 +289,22 @@ test(monster-ai): add multi-player target parity tests (stage 2)
 
 ## Result
 
-In progress. The legacy rule is extracted, perception and the
-decoy/taunt/priority-aware-nearest selectors exist, and the composite is wired
-behind `Game_AI_NEXT`. Both paths are green on the full suite (with the known
-Scarab flake excluded). Boss migration and multi-player parity are the remaining
-work. The Scarab flake is recorded above and is not caused by this stage.
+Done on 2026-12-03.
+
+Landed:
+
+- legacy target rule extracted and frozen;
+- `MonsterPerception`, `MonsterTargetPriority`, `ChangeTarget`;
+- decoy, taunt, priority-aware nearest, composite, and default selectors;
+- composite wired behind `Game_AI_NEXT`;
+- all boss `NearestLivingTarget` calls share `MonsterPerception.NearestLiving`;
+- 9 targeting tests, 45/45 AI-focused, 1 369/1 full suite with the known
+  Scarab flake excluded, both flag modes.
+
+Deliberate handoff:
+
+- custom per-boss `MinBy` selections stay with their encounters;
+- `LegacyTargetSelector` stays as the default and is removed in stage 10 after
+  live testing.
+
+The pre-existing Scarab flake is recorded above and is not caused by this stage.

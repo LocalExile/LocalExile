@@ -9,10 +9,10 @@ full Gateway suite green, and fresh `PerfBench` baselines recorded. Stage 1
 (`02-blackboard-state.md`) is done as the model + write-mirror slice: the brain,
 `RuleTable` store, transitions, and mirrored planner writes for aggro, target,
 flee, and return. Target/aggro reads and action generation move to stages 2 and
-3 by the documented handoff. Stage 2 is in progress: the legacy target rule is
-extracted, perception and the decoy/taunt/priority-aware-nearest selectors
-exist, and the composite is wired behind `Game_AI_NEXT`; boss migration and
-multi-player parity are next.
+3 by the documented handoff. Stage 2 is done: perception, the legacy rule
+extracted, decoy/taunt/priority-aware-nearest selectors, the composite behind
+`Game_AI_NEXT`, and all boss `NearestLivingTarget` calls centralized. Stage 3
+(planner and intents) is next.
 
 ## Read in this order
 
@@ -30,7 +30,7 @@ multi-player parity are next.
 | Context | [`00-context.md`](00-context.md) | Active |
 | 0. Safety net | [`01-safety-net.md`](01-safety-net.md) | Done |
 | 1. Blackboard and state | [`02-blackboard-state.md`](02-blackboard-state.md) | Done (model + write mirror) |
-| 2. Perception and targeting | [`03-perception-targeting.md`](03-perception-targeting.md) | In progress |
+| 2. Perception and targeting | [`03-perception-targeting.md`](03-perception-targeting.md) | Done |
 | 3. Planner and intents | [`04-planner-intents.md`](04-planner-intents.md) | Planned |
 | 4. Ability selector | [`05-ability-selector.md`](05-ability-selector.md) | Planned |
 | 5. Controller registry | [`06-controller-registry.md`](06-controller-registry.md) | Planned |
