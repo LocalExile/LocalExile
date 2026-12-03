@@ -1,0 +1,225 @@
+# Stage 2 — Perception and target selection
+
+Status: Planned
+Depends on: Stage 1
+Unblocks: Stage 3
+Feature flag: `Game_AI_NEXT`
+Last updated: 2026-12-03
+
+## Goal
+
+Put all "what does the monster know, and who is it trying to hit?" logic in one
+place. Replace inline nearest-target code and the large `MonsterTargetsLocked`
+method with explicit perception and selector policies.
+
+## Why now
+
+Target choice is currently spread across:
+
+- `SharedMonsters.MonsterTargetsLocked` — a 100+ line method that handles
+  target priority, taunt, decoy, companion, and golem minions.
+- Boss controllers — each calls `CampaignBossHelpers.NearestLivingTarget` or
+  `Present.Where(...).MinBy(...)` directly.
+- `PlanMonsterAi` — computes distance and calls `MonsterTargetsLocked`.
+- `DecoyTarget`, `TemporaryAllyDriverLocked`, and `GolemEnemyOrderLocked` add
+  more target rules.
+
+There is no `Perception`, no `ITargetSelector`, and almost no threat model
+(`threat` appears 6 times in `Monster/*.cs`; `aggro` appears 162 times). This is
+fine for PoE-like nearest-target behavior, but it is not fine that every boss
+reimplements it.
+
+## Scope
+
+- `MonsterPerception`: visible players, line of sight, aggro radius, last known
+  position, "can see" and "can hear" hooks.
+- `ITargetSelector` and policies: nearest, taunt, decoy, lowest life, highest
+  threat, scripted.
+- `TargetSelection` result with target, distance, reason.
+- Move `MonsterTargetsLocked` priorities into selectors, preserving behavior.
+- Migrate boss `NearestLivingTarget` calls to selectors.
+- Optional `ThreatTable` for group encounters. Not required for PoE parity.
+
+## Non-goals
+
+- Do not change aggro/leash ranges or PoE accuracy.
+- Do not add stealth, hearing, or threat to every monster by default.
+- Do not change group loot, experience, or ownership.
+- Do not rewrite `SharedMonsters` in this stage; it can keep the player-ownership
+  wrapper and delegate the policy.
+
+## Current state
+
+`Modules/Core/Game/Monster/SharedMonsters.cs`:
+
+- `MonsterTargetsLocked` chooses which player's connection acts for a monster.
+- It checks taunt, decoy, companion, golem minions, `TargetMargin`, grace,
+  town, dead targets, and leash range.
+- It resets `LastTarget`, `SwingGeneration`, and `ActionGeneration` when the
+  target changes.
+
+Boss files call `CampaignBossHelpers.NearestLivingTarget` or
+`Present.Where(p => p.PlayerLife > 0).MinBy(...)` inline.
+
+`Modules/Core/Game/Monster/Monsters.cs` computes `d` and calls
+`MonsterTargetsLocked` in `PlanMonsterAi`.
+
+## Target design
+
+### Perception
+
+```csharp
+sealed class MonsterPerception
+{
+    public IReadOnlyList<Player> Visible { get; }
+    public Player? CurrentTarget { get; }
+    public Cell LastKnownTarget { get; }
+    public double LastSeenAt { get; }
+
+    public bool CanSee(Player player);
+    public bool CanHear(Player player);
+    public void Update(MonsterBrain brain, AreaView view, double now);
+}
+```
+
+Start with radius + line of sight. Add hearing only for bosses that need it.
+
+### Selector
+
+```csharp
+enum TargetReason { Nearest, Taunt, Decoy, LowestLife, HighestThreat, Scripted }
+
+readonly record struct TargetSelection(
+    Player? Target,
+    double Distance,
+    TargetReason Reason);
+
+interface ITargetSelector
+{
+    TargetSelection Select(MonsterContext ctx);
+}
+```
+
+Policies:
+
+- `NearestSelector` — default.
+- `TauntSelector` — taunt/decoy overrides.
+- `CompanionSelector` — companion/minion targeting.
+- `LowestLifeSelector` — boss-specific.
+- `HighestThreatSelector` — optional, group bosses.
+- `ScriptedSelector` — controller chooses explicitly.
+
+Composition:
+
+```csharp
+sealed class CompositeSelector(params ITargetSelector[] selectors) : ITargetSelector
+{
+    public TargetSelection Select(MonsterContext ctx)
+    {
+        foreach (var selector in selectors)
+        {
+            var result = selector.Select(ctx);
+            if (result.Target is not null) return result;
+        }
+        return new(null, double.PositiveInfinity, TargetReason.Nearest);
+    }
+}
+```
+
+Default composition for ordinary monsters:
+
+```
+Scripted? -> Taunt/Decoy -> Companion/Minion -> Nearest
+```
+
+### Threat
+
+Keep it optional:
+
+```csharp
+sealed class ThreatTable
+{
+    public void Add(Player player, double amount);
+    public Player? Highest(double now);
+    public void Decay(double now);
+}
+```
+
+PoE does not need WoW-style threat, but group bosses may want a stable target
+instead of nearest. Do not enable it globally.
+
+## Tasks
+
+1. Add `MonsterPerception`, `MonsterContext`, `TargetSelection`,
+   `ITargetSelector`.
+2. Implement `NearestSelector` and wrap the current `MonsterTargetsLocked`
+   behavior behind a `LegacyTargetSelector` first.
+3. Add `TauntSelector`, `DecoySelector`, `CompanionSelector`.
+4. Add `CompositeSelector` with the default order.
+5. Migrate `PlanMonsterAi` to call the selector.
+6. Migrate `AtlasBossFight` subclasses to `ScriptedSelector`/`NearestSelector`.
+7. Migrate the remaining boss `NearestLivingTarget` calls.
+8. Add tests for multi-player, taunt, decoy, companion, and target flip.
+9. Update the stage result and commit.
+
+## Acceptance criteria
+
+- One place chooses the target for ordinary monsters.
+- Bosses no longer call `NearestLivingTarget` directly.
+- Multi-player target ownership matches current behavior within
+  `TargetMargin`.
+- A target change still resets the action generation exactly once.
+- No aggro/leash range changes.
+- Characterization tests pass.
+
+## Tests
+
+| Test | What it proves |
+|---|---|
+| `Selector_Nearest_Ignores_Dead_And_Grace` | Default safety |
+| `Selector_Taunt_Beats_Nearest` | Taunt priority |
+| `Selector_Decoy_Beats_Taunt` | Decoy priority |
+| `Selector_Companion_Beats_Player_When_Closer` | Minion priority |
+| `Selector_Does_Not_Flip_Within_TargetMargin` | Stable target |
+| `Selector_TargetChange_Resets_Action_Once` | No double reset |
+| `Selector_Scripted_Overrides_All` | Boss control |
+| `Threat_Highest_Stable` | Optional group boss |
+
+## Risks and rollback
+
+| Risk | Mitigation |
+|---|---|
+| Multi-player ownership changes | Keep `MonsterTargetsLocked` as a wrapper until parity tests pass |
+| Target flapping | Preserve `TargetMargin` and incumbent priority |
+| Boss scripts expect nearest | Give each boss an explicit selector; migrate one at a time |
+| Action reset happens twice | Single `SetTarget` path with one generation bump |
+| Threat changes PoE behavior | Default off; opt-in per encounter |
+
+Rollback: revert the stage commits. The `LegacyTargetSelector` keeps the old
+path available until the end of the stage.
+
+## Context capsule
+
+- [Plan](PLAN.md)
+- [Context](00-context.md)
+- `MonsterTargetsLocked`: `Modules/Core/Game/Monster/SharedMonsters.cs`
+- `NearestLivingTarget`: `Modules/Core/Game/Monster/CampaignBossHelpers.cs`
+- `PlanMonsterAi`: `Modules/Core/Game/Monster/Monsters.cs`
+- Research: AI perception and tactical analysis in *The Division*
+  https://aiandgames.com/the-division2
+- Research: server AI and interest management
+  https://sourcegame.net/forum/article/37-game-server-tick-architecture-fixed-update-loops-lag-compensation-interest-management-and-perform
+
+## Commit checkpoint
+
+```
+refactor(monster-ai): add perception and target selector interfaces (stage 2)
+refactor(monster-ai): wrap legacy target priority in a selector (stage 2)
+refactor(monster-ai): migrate ordinary monsters to target selector (stage 2)
+refactor(monster-ai): migrate boss target selection (stage 2)
+test(monster-ai): add target selection parity tests (stage 2)
+```
+
+## Result
+
+_To be filled when the stage is complete._
