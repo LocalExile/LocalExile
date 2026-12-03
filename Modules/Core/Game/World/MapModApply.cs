@@ -186,6 +186,7 @@ public static partial class Game
     {
         var mods = MapModsOf(player);
         var league = LeagueFor(player);
+        // Ruthless maps drop far less often; how much is unpublished, so 0.35 is an estimate.
         if (league.HardMode) chanceFactor *= 0.35;
         int areaIiq = mods?.Quantity ?? 0;
         int areaIir = mods?.Rarity ?? 0;
@@ -209,6 +210,10 @@ public static partial class Game
             if (uberMoreMaps != 0) chanceFactor *= Math.Max(0, 100 + uberMoreMaps) / 100.0;
             // Official PoE: Area/Map IIQ (incl. Eldritch Altars) scales map drops; Player IIQ and Party IIQ NEVER affect map drops.
             chanceFactor *= effectiveAreaIiqFactor;
+            // Ruthless: map modifiers also give twice their item quantity as increased chance to drop maps, multiplying
+            // with the quantity (Announcing Ruthless, forum thread 3320651: 6% quantity also gives 12% more maps).
+            if (league.HardMode)
+                chanceFactor *= Math.Max(0, 100 + 2 * mods.Get(Stat.MapItemDropQuantityPlusPct)) / 100.0;
         }
         int voidstones = tier > 0 ? System.Numerics.BitOperations.PopCount((uint)SocketedVoidstoneMask(player)) : 0;
         // Official PoE: Each completed Atlas bonus objective grants +1% (+10 permillage) chance for dropped maps to be +1 tier higher (0 in Ruthless).
