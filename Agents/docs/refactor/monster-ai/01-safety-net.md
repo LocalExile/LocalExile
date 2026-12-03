@@ -1,6 +1,6 @@
 # Stage 0 — Safety net
 
-Status: Planned
+Status: In progress
 Depends on: —
 Unblocks: every later stage
 Feature flag: `Game_AI_NEXT` (new planner/scheduler path, default `0`)
@@ -159,6 +159,68 @@ roll back a stage, not to keep two live implementations forever.
 Keep at most two of these as permanent regression tests after stage 10. The
 rest are characterization tests for the refactor.
 
+## Baseline recorded (2026-12-03)
+
+Source metrics at the start of the refactor:
+
+| Metric | Baseline |
+|---|---:|
+| `Modules/Core/Game/Monster/` files | 164 |
+| `Modules/Core/Game/Monster/` lines | ~53 800 |
+| `Monsters.cs` lines | ~3 890 |
+| `PlanMonsterAi` | ~553 lines |
+| `SpawnPackMonster` | ~519 lines, 42 parameters |
+| `BossKits.cs` | ~1 363 lines |
+| `BossKits.ChooseCore` | ~95 lines |
+| `KingInMists.cs` | ~1 852 lines |
+| Files with their own `Tick/Run/Step` controller | ~44 |
+| `Game` partial class | 622 files, ~148 700 lines |
+
+Runtime baseline: use the 2026-10-30 Release numbers in
+[performance.md](../../dev/performance.md):
+
+- `PerfBench planner`: ~1.04 ms per step, 200 monsters, 60 chasing.
+- `PerfBench busy`: 78–160 ms CPU per game second.
+- `MonsterSurround.Assign`: ~0.48 ms.
+
+These were measured on the development machine, not in this test run. Re-run
+`PerfBench planner` and `busy` before the first stage that changes the hot path,
+and compare against these numbers.
+
+## Progress
+
+Landed:
+
+- `tests/GameServer.Gateway.Tests/MonsterAi/MonsterAiHarness.cs`
+  - deterministic player/area builder;
+  - no socket, no wall clock;
+  - explicit `Plan(now)` and common melee/ranged attacks.
+- `tests/GameServer.Gateway.Tests/MonsterAi/MonsterAiCharacterizationTests.cs`
+  - notice range;
+  - melee swing in reach;
+  - ranged line of sight;
+  - flinch hold;
+  - boss kit cooldown.
+- `Modules/Core/Game/Monster/MonsterAiFlags.cs`
+  - `Game_AI_NEXT` declared, default `0`.
+
+Verified:
+
+- `dotnet test ... --filter "FullyQualifiedName~MonsterAiCharacterizationTests"` — 5/5 pass.
+- `dotnet test ... --filter "FullyQualifiedName~LockstepMonsterTests"` — 9/9 pass.
+
+Remaining before this stage is done:
+
+- Add decoy/taunt characterization (or point to the existing coverage).
+- Add lockstep/predictive parity characterization where it is not already covered
+  by `LockstepMonsterTests`.
+- Add one boss-phase characterization where it is not already covered by
+  `AtlasBossDriveTests`/`AtlasBossSkillTests`.
+- Run the full Gateway suite.
+- Re-run `PerfBench planner` and `busy` on the development machine and record
+  the numbers.
+- Mark this stage done in `README.md`.
+
 ## Risks and rollback
 
 | Risk | Mitigation |
@@ -196,13 +258,21 @@ chore(monster-ai): add Game_AI_NEXT flag (stage 0)
 
 ## How to run
 
-Fill in after the harness exists. Expected shape:
+The AI characterization tests:
 
 ```
-dotnet test tests/GameServer.Gateway.Tests --filter "FullyQualifiedName~MonsterAi"
+dotnet test tests/GameServer.Gateway.Tests/GameServer.Gateway.Tests.csproj \
+  --filter "FullyQualifiedName~MonsterAiCharacterizationTests"
 ```
 
-For performance:
+The existing lockstep AI suite:
+
+```
+dotnet test tests/GameServer.Gateway.Tests/GameServer.Gateway.Tests.csproj \
+  --filter "FullyQualifiedName~LockstepMonsterTests"
+```
+
+For performance, on the development machine:
 
 ```
 dotnet run -c Release --project scripts/perf/PerfBench -- planner
@@ -211,4 +281,14 @@ dotnet run -c Release --project scripts/perf/PerfBench -- busy
 
 ## Result
 
-_To be filled when the stage is complete._
+In progress.
+
+Landed on 2026-12-03:
+
+- deterministic `MonsterAiHarness`;
+- five characterization tests, all passing;
+- `Game_AI_NEXT` flag declaration;
+- baseline source metrics recorded.
+
+The stage stays in progress until the remaining characterizations and the full
+suite/perf run in "Progress" are done.
