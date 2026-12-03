@@ -64,7 +64,7 @@ sealed record DelveMine(int Version, uint Seed, DelveMine.Point Current, IReadOn
     public static DepthScale Scaling(int depth) => Depths[Math.Clamp(depth - 1, 0, Depths.Length - 1)];
     public static int FirstDepthCost => Depths.Length > 0 ? Math.Max(1, Depths[0].SulphiteCost) : 1;
     public static byte MonsterLevel(int depth) => Scaling(depth).Level;
-    public static double PackMultiplier(int depth) => 1 + Math.Max(0L, (long)depth - 1) / 100.0;
+    public static double PackMultiplier(int depth) => Wave18LiveContentFormulas.ComputeDelvePackMultiplierLive(depth);
 
     public Plan? Select(IReadOnlyList<InstanceDelve.RoutePoint> selected, Func<int, int> price, out string why)
     {

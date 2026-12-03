@@ -12,6 +12,8 @@ public static partial class Game
     {
         public bool AgainstBleedingWithWeapon { get; init; }
         public bool IfCritRecentlyWithWeapon { get; init; }
+        public bool CritsWithWeapon { get; init; }
+        public bool WasCritical { get; init; }
         public bool BowAttack { get; init; }
         internal bool ShatterFrozen { get; init; }
 
@@ -20,6 +22,7 @@ public static partial class Game
             {
                 AgainstBleedingWithWeapon = local.GetValueOrDefault(Stat.LocalCullingStrikeVsBleedingEnemies) != 0,
                 IfCritRecentlyWithWeapon = local.GetValueOrDefault(Stat.LocalCullingStrikeIfCritRecently) != 0,
+                CritsWithWeapon = local.GetValueOrDefault(Stat.LocalCritsHaveCullingStrike) != 0,
             };
 
         // The character's stats and the skill's own (support gems included); pass them apart, not merged.
@@ -35,8 +38,8 @@ public static partial class Game
             // "Kill Normal or Magic Enemies that have X% Life or lower when Hit by Supported Skills" (Cull the Weak).
             int normalMagic = Math.Clamp(Get(Stat.KillNormalOrMagicEnemyOnHitIfUnderXPctLife), 0, 100);
             bool cannotKill = Get(Stat.HitsCannotKillEnemies) != 0;
-            return threshold == 0 && normalMagic == 0 && !cannotKill ? default
-                : new(threshold, Get(Stat.RecoverPctMaximumLifeOnCull), normalMagic, cannotKill);
+            return threshold == 0 && normalMagic == 0 && !cannotKill && !critical ? default
+                : new(threshold, Get(Stat.RecoverPctMaximumLifeOnCull), normalMagic, cannotKill) { WasCritical = critical };
         }
     }
 
@@ -62,6 +65,8 @@ public static partial class Game
         if (cull.AgainstBleedingWithWeapon && m.Bleeds.IgnitedAt(ProjectileWorldTime(player)))
             threshold = Math.Max(10, threshold);
         if (cull.IfCritRecentlyWithWeapon && player.RecentEvents.Happened(StatConditions.Crit, AreaTime(player)))
+            threshold = Math.Max(10, threshold);
+        if (cull.CritsWithWeapon && cull.WasCritical)
             threshold = Math.Max(10, threshold);
         bool cannotKill = cull.CannotKill
             || (cullStats is not null && cullStats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) != 0

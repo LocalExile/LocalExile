@@ -411,12 +411,12 @@ public static class BlightTowers
 
         // 4. Tower-wide damage multipliers: Sepia Oil, Cassia's Pride (+300% more from AtlasKeystoneCassiasPride or explicit stat),
         // Sturdy Construction (+% damage taken by Blight monsters), and Distinct Archetype Ring Anoint (Archetype >= 0 includes Fireball = 0!).
-        double mapTowerMore = Math.Max(0.1, (100.0 + areaStats.GetValueOrDefault(Stat.BlightedMapTowerDamagePlusPctFinal)) / 100.0);
+        double mapTowerMore = Wave18LiveContentFormulas.ComputeBlightTowerMoreMult(areaStats.GetValueOrDefault(Stat.BlightedMapTowerDamagePlusPctFinal));
         int atlasMorePct = areaStats.GetValueOrDefault(Stat.MapBlightTowerDamagePlusPctFinalFromAtlasPassive)
             + areaStats.GetValueOrDefault(Stat.BlightTowerDamagePlusPctFinalFromAtlasPassive);
         if (atlasMorePct == 0 && areaStats.GetValueOrDefault(Stat.AtlasKeystoneCassiasPride) > 0) atlasMorePct = 300;
-        double atlasTowerMore = Math.Max(0.1, (100.0 + atlasMorePct) / 100.0);
-        double sturdyTakeMore = Math.Max(0.1, (100.0 + areaStats.GetValueOrDefault(Stat.MapBlightMonstersTakePlusPctDamage)) / 100.0);
+        double atlasTowerMore = Wave18LiveContentFormulas.ComputeBlightTowerMoreMult(atlasMorePct);
+        double sturdyTakeMore = Wave18LiveContentFormulas.ComputeBlightTowerMoreMult(areaStats.GetValueOrDefault(Stat.MapBlightMonstersTakePlusPctDamage));
         int distinctArchetypes = finished.Select(x => x.Tower.Archetype).Where(a => a >= 0).Distinct().Count();
         int perTypeIncPct = distinctArchetypes * ringStats.GetValueOrDefault(Stat.BlightTowerDamagePerTowerTypePlusPct);
 

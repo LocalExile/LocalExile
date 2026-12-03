@@ -29,7 +29,7 @@ sealed class DelveJourney
     {
         if (!Finished || !double.IsFinite(seconds) || seconds < 0) return 0;
         FinaleElapsed = Math.Min(FinaleDuration, FinaleElapsed + seconds);
-        int due = Math.Min(FinaleWaveCount, 1 + (int)Math.Floor(FinaleElapsed * (FinaleWaveCount - 1) / FinaleDuration));
+        int due = Wave18LiveContentFormulas.ComputeDelveFinaleWavesDue(FinaleElapsed, FinaleDuration, FinaleWaveCount);
         int added = due - WavesScheduled;
         WavesScheduled = due;
         return added;
