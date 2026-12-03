@@ -127,6 +127,18 @@ public sealed class IntentExecutorTests
     }
 
     [Fact]
+    public void Executor_cancel_owned_is_once()
+    {
+        var executor = new IntentExecutor();
+        var monster = Monster();
+        Assert.True(executor.TryBeginGeneration(monster, 5, out _));
+
+        Assert.True(executor.CancelOwned(monster));
+        Assert.False(executor.CancelOwned(monster));
+        Assert.False(executor.IsActive(monster));
+    }
+
+    [Fact]
     public void Executor_forget_releases_a_body_that_left_the_area()
     {
         var executor = new IntentExecutor();
