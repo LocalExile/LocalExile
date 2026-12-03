@@ -208,6 +208,20 @@ monster, no AI exception. A reload therefore resets LOD bookkeeping for bodies
 already in the area until they respawn; that is a known state-reset trade-off,
 not a regression in the pass.
 
+#### Integration base
+
+After the soak, `upstream/main` had moved 54 commits. The branch was merged
+(`4891197d6` → merge commit `e0b20dd42`). The only conflict was `ReviveMonster`
+in `Monsters.cs`: the merge keeps the upstream `revivedFrom: original` and the
+branch's `MonsterBrains.SetAggro` mirror.
+
+Post-merge verification: build 0/0; Data 47/47; Core 568/568; Gateway **1 462
+passed, 1 skipped**; a 2.5-minute live smoke in `1_1_1` with 20 bodies reached
+`started=887 completed=887 rejected=0 cancelled=0 invariant=ok` and continuous
+melee/ranged attacks. The one-hour soak above ran on the pre-merge head
+`42d530b8a`; the merge adds upstream combat changes and one revive call, not AI
+scheduling logic, so the suites and the merge smoke are the integration gate.
+
 #### Published-mod compatibility
 
 `dotnet build GameServer.slnx -c Release` then

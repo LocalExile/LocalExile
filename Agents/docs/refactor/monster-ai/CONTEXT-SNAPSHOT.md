@@ -1,6 +1,6 @@
 # Monster AI refactor — context snapshot
 
-Snapshot: 2026-12-04, branch `ai`, HEAD `a4839096c` (plus the Stage 10 documentation commit).
+Snapshot: 2026-12-04, branch `ai`, HEAD `e0b20dd42` (plus the integration documentation commit).
 Use this file first after a context compression, a hand-off, or a long pause.
 It links to the detailed stage files; it does not replace them.
 
@@ -71,7 +71,10 @@ test suite is kept under `extra-tests` (132 net new tests). Data 47/47, Core
 formal one-hour flagless soak: `started=39207 completed=39206 rejected=0
 cancelled=0 invariant=ok`. Hot reload unloads/reloads the Game module and the
 monsters keep acting; 9 published mods pass `mod-compat` with 0 missing
-references. The `/ai` command remains a LocalExile-Mods follow-up.
+references. The PR base was refreshed by merging `upstream/main` (`4891197d6` →
+`e0b20dd42`); post-merge suites are Data 47, Core 568, Gateway 1 462/1 and a
+2.5-minute live smoke is clean. The `/ai` command remains a LocalExile-Mods
+follow-up.
 
 ## 2. Code map (post Stage 10)
 
@@ -522,6 +525,8 @@ opt-in diagnostic path.
 ## 9. Recent commit spine
 
 ```
+e0b20dd42 Merge remote-tracking branch 'upstream/main' into ai
+42d530b8a docs(monster-ai): record final validation and status (stage 10)
 a4839096c refactor(monster-ai): remove the legacy AI path and flags (stage 10)
 5d10f4637 refactor(monster-ai): make simulation LOD unconditional (stage 10)
 9113e77af fix(monster-ai): guard executor task bookkeeping (stage 9)
