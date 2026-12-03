@@ -525,30 +525,106 @@ public static partial class Game
     public static ushort? AdornedModHash => Items.Mods.ById("CorruptedMagicJewelModEffectUnique__1")?.Hash;
 
     /// <summary>The total increased effect The Adorned gives to corrupted magic jewels in passive tree sockets.</summary>
-    public static int AdornedPercent(IEnumerable<InventoryItem> treeJewels)
+    public static int AdornedPercent(IEnumerable<InventoryItem> treeJewels) =>
+        AdornedPercent(treeJewels, Items.Mods);
+
+    /// <summary>The total increased effect The Adorned gives to corrupted magic jewels in passive tree sockets.</summary>
+    public static int AdornedPercent(IEnumerable<InventoryItem> treeJewels, ModCatalog mods)
     {
-        ushort? adorned = AdornedModHash;
-        int total = 0;
+        const uint modEffectStat = Stat.LocalUniqueJewelPassiveJewelSocketModEffectPlusPctWithCorruptedMagicJewelSocketed;
+        ushort? adorned = mods.ById("CorruptedMagicJewelModEffectUnique__1")?.Hash;
+        long total = 0;
         foreach (var jewel in treeJewels)
         {
             if (jewel.Item.Rarity != ItemRarity.Unique) continue;
-            foreach (var mod in jewel.Item.Mods)
-                if (adorned is ushort hash && mod.Hash == hash && mod.Values.Count > 0) total += mod.Values[0];
+            foreach (var mod in ItemModStats.AllMods(jewel.Item))
+            {
+                if (mods.ByHash(mod.Hash) is { } row)
+                {
+                    int count = Math.Min(row.Stats.Count, mod.Values.Count);
+                    for (int s = 0; s < count; s++)
+                        if (row.Stats[s].Id == modEffectStat)
+                            total += mod.Values[s];
+                }
+                else if (adorned is ushort hash && mod.Hash == hash && mod.Values.Count > 0)
+                {
+                    total += mod.Values[0];
+                }
+            }
         }
-        return total;
+        return (int)Math.Clamp(total, int.MinValue, int.MaxValue);
     }
 
+    static bool IsClusterJewelType(ItemCatalog.BaseType type) =>
+        type.Id.StartsWith("Metadata/Items/Jewels/JewelPassiveTreeExpansion", StringComparison.Ordinal);
+
     /// <summary>A corrupted magic jewel's mods scaled by The Adorned's increased effect. Non-magic, uncorrupted and
-    /// other jewels are unchanged; the scaling is the game's increased-effect multiplication on each integer value.</summary>
-    public static Item AdornedJewel(Item item, int percent)
+    /// non-jewel items are unchanged; ordinary and Abyss jewels scale implicit and explicit modifiers, while cluster
+    /// jewels scale implicit modifiers only. Each integer value is multiplied and truncated toward zero.</summary>
+    public static Item AdornedJewel(Item item, int percent) =>
+        AdornedJewel(item, percent, Items);
+
+    /// <summary>A corrupted magic jewel's mods scaled by The Adorned's increased effect using <paramref name="catalog"/>.</summary>
+    public static Item AdornedJewel(Item item, int percent, ItemCatalog? catalog)
     {
-        if (percent == 0 || item.Rarity != ItemRarity.Magic || !item.Corrupted) return item;
+        if (percent == 0 || item.Rarity != ItemRarity.Magic || !item.Corrupted || item.Mods.Count == 0) return item;
+        bool scaleExplicit;
+        if (catalog is not null && catalog.ByHash(item.TypeHash) is { } type)
+        {
+            if (type.Class is not ("Jewel" or "AbyssJewel")) return item;
+            scaleExplicit = !IsClusterJewelType(type);
+        }
+        else
+        {
+            scaleExplicit = true;
+        }
         // One scaled copy per jewel and percentage: the stat sources' cache compares worn items by reference (and then
         // their mod lists), so a new copy at every build missed it each time.
         if (AdornedJewels.TryGetValue(item, out var kept) && kept.Percent == percent) return kept.Item;
-        var scaled = ScaledModifiers(item, percent);
+        bool Scales(ModSection section) => section == ModSection.Implicit || (scaleExplicit && section == ModSection.Explicit);
+        bool anyScalable = false;
+        for (int i = 0; i < item.Mods.Count; i++)
+            if (Scales(item.Mods[i].Section) && item.Mods[i].Values.Count > 0) { anyScalable = true; break; }
+        if (!anyScalable) return item;
+        var mods = new ItemMod[item.Mods.Count];
+        for (int i = 0; i < item.Mods.Count; i++)
+        {
+            var mod = item.Mods[i];
+            if (!Scales(mod.Section) || mod.Values.Count == 0) { mods[i] = mod; continue; }
+            var values = new int[mod.Values.Count];
+            for (int v = 0; v < mod.Values.Count; v++)
+                values[v] = (int)Math.Clamp((long)mod.Values[v] * Math.Max(0, 100 + percent) / 100, int.MinValue, int.MaxValue);
+            mods[i] = mod with { Values = values };
+        }
+        var scaled = item with { Mods = mods };
         AdornedJewels.AddOrUpdate(item, new(percent, scaled));
         return scaled;
+    }
+
+    static readonly RuleTable<Item, Item> ClusterImplicitViews = new();
+
+    /// <summary>Whether <paramref name="item"/> carries any <see cref="ModSection.Implicit"/> modifier.</summary>
+    public static bool HasImplicitMods(Item item)
+    {
+        for (int i = 0; i < item.Mods.Count; i++)
+            if (item.Mods[i].Section == ModSection.Implicit) return true;
+        return false;
+    }
+
+    /// <summary>Implicit-only item view of a socketed cluster jewel (with corrupted-magic implicits scaled by The Adorned),
+    /// keeping cluster explicit modifiers out of <see cref="ItemModStats.Global"/> so they stay unscaled in
+    /// <see cref="ClusterJewelStats"/>. Reference-cached for <c>StatSourcesKey</c> reuse.</summary>
+    public static Item AdornedClusterImplicitJewel(Item item, int percent, ItemCatalog? catalog)
+    {
+        var source = AdornedJewel(item, percent, catalog);
+        if (ClusterImplicitViews.TryGetValue(source, out var cached)) return cached;
+        var implicits = new List<ItemMod>(source.Mods.Count);
+        for (int i = 0; i < source.Mods.Count; i++)
+            if (source.Mods[i].Section == ModSection.Implicit)
+                implicits.Add(source.Mods[i]);
+        var view = source with { Mods = [.. implicits], OriginalItem = item };
+        ClusterImplicitViews.AddOrUpdate(source, view);
+        return view;
     }
 
     /// <summary>Every modifier of one item raised by an increased-modifier-effect percentage, in every list (implicit,

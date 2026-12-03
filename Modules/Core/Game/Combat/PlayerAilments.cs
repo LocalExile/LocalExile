@@ -93,7 +93,7 @@ public static partial class Game
         long shockBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock) : 0;
         ApplyPlayerAilmentsLocked(player, now, ailments =>
             ailments.Apply(ailmentBase, taken, critical, player.PlayerMaxLife, now, defences, player.IncomingHitRandom, settings, source,
-                durationFactor));
+                durationFactor), stats);
         if (reflectChance > 0 && source is uint reflectSourceId
             && player.Area.Monsters.TryGetValue(reflectSourceId, out var reflectTarget)
             && reflectTarget is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false })
@@ -124,7 +124,11 @@ public static partial class Game
 
     /// <summary>Apply one source's ailments under the combat lock. Hit, ground and reflected sources retain their
     /// own admission, magnitude and duration rules; accepted changes share flask events, recent freeze and movement.</summary>
-    public static void ApplyPlayerAilmentsLocked(Player player, double now, Action<PlayerElementalAilments> apply)
+    public static void ApplyPlayerAilmentsLocked(Player player, double now, Action<PlayerElementalAilments> apply) =>
+        ApplyPlayerAilmentsLocked(player, now, apply, null);
+
+    static void ApplyPlayerAilmentsLocked(Player player, double now, Action<PlayerElementalAilments> apply,
+        IReadOnlyDictionary<uint, int>? sources)
     {
         if (player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0) return;
         var previousAilments = player.ElementalAilments.Snapshot(now);
@@ -132,7 +136,13 @@ public static partial class Game
         double previousAction = player.ElementalAilments.ActionFactor(now);
         long previousIgnite = player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Ignite);
         long previousShock = player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock);
-        apply(player.ElementalAilments);
+        sources ??= PlayerStatValues(player);
+        bool capDamaging = sources.GetValueOrDefault(Stat.CannotHaveMoreThan1DamagingAilment) != 0;
+        bool capNonDamaging = sources.GetValueOrDefault(Stat.CannotHaveMoreThan1NonDamagingAilment) != 0;
+        if (capDamaging || capNonDamaging)
+            ApplyCappedPlayerAilments(player, now, capDamaging, capNonDamaging, apply);
+        else
+            apply(player.ElementalAilments);
         if (player.ElementalAilments.FreezeStatusUntil(now) > previousFreeze)
             player.RecentEvents.Record(StatConditions.BeenFrozen, now);
         if (player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Ignite) > previousIgnite)
@@ -141,6 +151,19 @@ public static partial class Game
             player.RecentEvents.Record(StatConditions.BeenShocked, now);
         QueueFlaskAilmentChanges(player, previousAilments, player.ElementalAilments.Snapshot(now));
         PlayerAilmentsChangedLocked(player, previousAction, now);
+    }
+
+    static void ApplyCappedPlayerAilments(Player player, double now, bool capDamaging, bool capNonDamaging,
+        Action<PlayerElementalAilments> apply)
+    {
+        var ailments = player.ElementalAilments;
+        var previousGate = ailments.AdmissionGate;
+        ailments.AdmissionGate = kind => (previousGate is null || previousGate(kind))
+            && (kind == PlayerElementalAilments.Kind.Ignite
+                ? !capDamaging || !MasteryMechanics.HasActiveDamagingAilment(player, now)
+                : !capNonDamaging || !MasteryMechanics.HasActiveNonDamagingAilment(player, now));
+        try { apply(ailments); }
+        finally { ailments.AdmissionGate = previousGate; }
     }
 
     // A new freeze, or one that outlasts the last, cancels the player's action and channel and holds its walk (ShowFreeze
@@ -174,6 +197,7 @@ public static partial class Game
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0)
         {
+            DissolutionOfTheFlesh.Reset(player);
             player.ElementalAilments.Clear();
             player.IncomingAilments.Clear();
             ClearFlaskMovementImmunity(player);
@@ -332,11 +356,13 @@ public static partial class Game
             lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + AdvanceCorruptedBlood(player, blood, until, stats,
                 cbImmune, cbFactor, physProfile.Weights));
         }
+        lifeDamage = PlayerDamageTaken.ApplyDissolutionLifeDamage(player, lifeDamage, until, stats);
         uint lifeAfter = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - lifeDamage), until);
         RecordRechargeLifeDamage(player, (long)player.PlayerLife - lifeAfter, until, stats);
         player.PlayerLife = lifeAfter;
         if (player.PlayerLife == 0)
         {
+            DissolutionOfTheFlesh.Reset(player);
             player.InvalidateIncomingHits();
             ClearPlayerDecay(player);
             ClearCorruptedBlood(player);
@@ -356,8 +382,10 @@ public static partial class Game
         bool Enabled(uint stat) => player.PlayerLife > 0 && stats.GetValueOrDefault(stat) != 0;
         double bleed = Enabled(Stat.ChilledWhileBleeding) ? player.IncomingAilments.BleedingUntil(now) : double.NegativeInfinity;
         double poison = Enabled(Stat.ChilledWhilePoisoned) ? player.IncomingAilments.PoisonUntil(now) : double.NegativeInfinity;
-        player.ElementalAilments.HoldChill(Stat.ChilledWhileBleeding, 10, bleed, now, stats.GetValueOrDefault);
-        player.ElementalAilments.HoldChill(Stat.ChilledWhilePoisoned, 10, poison, now, stats.GetValueOrDefault);
+        bool AllowsNewChill(double until) => until <= now
+            || MasteryMechanics.AllowsPlayerNonDamagingAilment(player, stats.GetValueOrDefault, now);
+        player.ElementalAilments.HoldChill(Stat.ChilledWhileBleeding, 10, bleed, now, stats.GetValueOrDefault, AllowsNewChill(bleed));
+        player.ElementalAilments.HoldChill(Stat.ChilledWhilePoisoned, 10, poison, now, stats.GetValueOrDefault, AllowsNewChill(poison));
     }
 
     /// <summary>
@@ -400,6 +428,7 @@ public static partial class Game
         if (bleedChance > 0 && physical > 0 && Player(Stat.CannotGainBleeding) == 0
             && Player(Stat.BaseCannotGainBleeding) == 0
             && Player(Stat.VirtualImmuneToBleeding) == 0 && Player(Stat.ImmuneToBleeding) == 0
+            && MasteryMechanics.AllowsPlayerDamagingAilment(player, Player, now)
             && GameServer.Core.World.RandomRolls.Chance(bleedChance, 100, player.IncomingHitRandom)
             && !GameServer.Core.World.RandomRolls.Chance(Player(Stat.AvoidBleedPct) + critAvoid, 100, player.IncomingHitRandom))
         {
@@ -412,6 +441,7 @@ public static partial class Game
         }
         if (poisonChance > 0 && poisonable && Player(Stat.CannotBePoisoned) == 0
             && Player(Stat.ImmuneToPoison) == 0
+            && MasteryMechanics.AllowsPlayerDamagingAilment(player, Player, now)
             && GameServer.Core.World.RandomRolls.Chance(poisonChance, 100, player.IncomingHitRandom)
             && !GameServer.Core.World.RandomRolls.Chance(Player(Stat.AvoidPoisonPct) + critAvoid, 100, player.IncomingHitRandom))
         {

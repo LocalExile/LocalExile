@@ -49,6 +49,8 @@ public static partial class Game
             (int)taken[DamageType.Chaos].Min, now, stats, taken);
         player.PlayerLife = (uint)Math.Max(0, lifeBefore - toLife);
         TrimLeechLocked(player);
+        if (taken.MaxTotal > 0 && player.PlayerLife > 0)
+            LeechOnHitTakenLocked(player, (int)Math.Min(int.MaxValue, Math.Round(taken.MaxTotal)), now, stats);
         RecordIncomingHitLocked(player, now, spell: false, blocked: false, suppressed: false,
             lifeDamage: toLife, damaged: taken.MaxTotal > 0, enemy: false);
         RecentHitLifeLossOnHitLocked(player, now);
@@ -302,9 +304,11 @@ public static partial class Game
         }
         // Petrified Blood sees the life loss after Ward, Energy Shield and Mana: it protects Life, not the other pools.
         // Vaal Immortal Call's "you cannot die" holds that Life at 1 (wiki); the hit and its effects still land.
-        int lifeDamage = VaalImmortalCallHitLife(player,
-            PetrifiedBlood.PreventHitLifeLoss(player, (int)Math.Min(int.MaxValue, (long)nonChaosLife + chaosLife - fromMana), at,
-                Get(Stat.LifeLossPctToPreventToLoseOverTime)), at);
+        int lifeDamage = PetrifiedBlood.PreventHitLifeLoss(player,
+            (int)Math.Min(int.MaxValue, (long)nonChaosLife + chaosLife - fromMana), at,
+            Get(Stat.LifeLossPctToPreventToLoseOverTime));
+        lifeDamage = PlayerDamageTaken.ApplyDissolutionLifeDamage(player, lifeDamage, at, playerStats);
+        lifeDamage = VaalImmortalCallHitLife(player, lifeDamage, at);
         if (reportHit)
             report.Damage = ActorScale.Saturate(Math.Min((long)lifeBefore, lifeDamage)
                 + Math.Max(0L, (long)shieldBefore - player.EnergyShield.Current));
@@ -342,6 +346,7 @@ public static partial class Game
         double[]? observationWeights)
     {
         if (chaosDamage <= 0) return 0;
+        if (PlayerDamageTaken.TryHealChaosOverTime(player, chaosDamage, at, playerStats)) return 0;
         if (observationWeights is null) GameEvents.RunPlayerDamageOverTime(player, DamageType.Chaos, chaosDamage, at);
         else ReportShiftedDot(player, DotShares.ShiftedChaos, observationWeights, DamageType.Chaos, chaosDamage, at);
         int Get(uint key) => playerStats.GetValueOrDefault(key);

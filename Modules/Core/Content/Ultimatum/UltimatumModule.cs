@@ -143,8 +143,17 @@ public sealed partial class UltimatumModule : IModule
         GameEvents.StateBuilding.Add(id, Describe);
         GameEvents.MapOpening.Add(id, request =>
         {
-            if (request.Opening is not { } opening || request.Campaign) return;
-            if (opening.Mods.Get(Stat.Of("map_area_contains_ultimatum")) > 0)
+            if (request.Opening is not { } opening || request.Campaign || !MapDevices.IsMapArea(opening.Area.Hash16)
+                || Npcs.Find(UltimatumTables.Trialmaster) is not { Supported: true }
+                || UltimatumTables.Monsters.Count == 0 || UltimatumTables.MonsterChoices.Count < 3) return;
+            bool containsTrial = opening.Mods.Get(Stat.Of("map_area_contains_ultimatum")) > 0;
+            if (!containsTrial && !request.ContentWarnings.Any(w => w.Content == "Ultimatum")) return;
+            request.HandledContent.Add("Ultimatum");
+            if (opening.Mods.Get(Stat.Of("map_nuke_everything")) != 0
+                || opening.Mods.Get(Stat.Of("atlas_keystone_no_extra_content")) != 0
+                || (opening.Mods.Get(Stat.Of("map_disable_leagues")) & (1 << 24)) != 0)
+                request.ContentWarnings.Add(("Ultimatum.Disabled", $"area={opening.Area.Id} content=Ultimatum: map rules block the trial"));
+            else if (containsTrial)
                 module.Log("Ultimatum: four objectives, party decisions, player modifiers, daemon hazards, Trialmaster and Inscription rewards enabled; encounter timing and reward weights use local calibration");
         });
     }
