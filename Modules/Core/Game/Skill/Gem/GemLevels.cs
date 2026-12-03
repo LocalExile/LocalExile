@@ -22,27 +22,32 @@ public static partial class Game
             return SkillGemLevel.Resolve(intrinsic, supportedBonus, []);
         var skills = SkillsFor(player);
         int variant = info.Variant(gem.GemVariant).Index;
+        Dictionary<uint, int>? raw = null;
+        int Get(uint stat) => (raw ??= RawGemStats(player)).GetValueOrDefault(stat);
+
         long bonus = (long)intrinsic + supportedBonus;
         if (info.IsSupport)
         {
-            if (!skills.IsExceptional(type.Row, variant)) bonus += RawGemStat(player, SkillGemLevel.NonExceptionalSupports);
-            if (skills.GemHasTag(type.Row, variant, "critical")) bonus += RawGemStat(player, Stat.CriticalSupportGemLevelPlus);
+            if (!skills.IsExceptional(type.Row, variant)) bonus += Get(SkillGemLevel.NonExceptionalSupports);
+            if (skills.GemHasTag(type.Row, variant, "critical")) bonus += Get(Stat.CriticalSupportGemLevelPlus);
         }
         else
         {
-            bonus += RawGemStat(player, SkillGemLevel.AllSkillGems);
+            bonus += Get(SkillGemLevel.AllSkillGems);
             foreach (uint stat in SkillGemLevel.FamilyStats)
-                if (skills.FamilyStatRaises(stat, type.Row, variant)) bonus += RawGemStat(player, stat);
+                if (skills.FamilyStatRaises(stat, type.Row, variant)) bonus += Get(stat);
             foreach (var (stat, tag) in SkillGemLevel.TaggedActiveLevelStats)
-                if (skills.GemHasTag(type.Row, variant, tag)) bonus += RawGemStat(player, stat);
+                if (skills.GemHasTag(type.Row, variant, tag)) bonus += Get(stat);
             foreach (var (stat, tag, requiredTag) in SkillGemLevel.DualTaggedActiveLevelStats)
                 if (skills.GemHasTag(type.Row, variant, tag) && skills.GemHasTag(type.Row, variant, requiredTag))
-                    bonus += RawGemStat(player, stat);
-            if (RawGemStat(player, Stat.RandomSkillGemLevelPlusIndex) is int index and > 0
+                    bonus += Get(stat);
+            if (Get(Stat.RandomSkillGemLevelPlusIndex) is int index and > 0
                 && skills.IndexableGemMatches(index, type.Row))
-                bonus += RawGemStat(player, Stat.RandomSkillGemLevelPlusLevel);
-            if (AttributeStat(info.Colour) is { } attribute) bonus += RawGemStat(player, attribute);
+                bonus += Get(Stat.RandomSkillGemLevelPlusLevel);
+            if (AttributeStat(info.Colour) is { } attribute) bonus += Get(attribute);
         }
+        if (SkillGemLevel.HasElementalTag(skills, type.Row, variant))
+            bonus += Get(info.IsSupport ? SkillGemLevel.ElementalSupportGems : SkillGemLevel.ElementalSkillGems);
         return (int)Math.Clamp(bonus, 1, int.MaxValue);
     }
 
@@ -60,12 +65,12 @@ public static partial class Game
             : ActorScale.Saturate((long)quality + RawGemStat(player, Stat.MinionSkillGemQualityPlus));
     }
 
-    public static int RawGemStat(Player player, uint stat)
+    public static int RawGemStat(Player player, uint stat) => RawGemStats(player).GetValueOrDefault(stat);
+
+    static Dictionary<uint, int> RawGemStats(Player player)
     {
-        if (!(stat is var key)) return 0;
         var scope = GemSources.Value;
-        var sources = scope is not null && ReferenceEquals(scope.Player, player)
+        return scope is not null && ReferenceEquals(scope.Player, player)
             ? scope.Sources ??= CharacterStatSources(player).Stats : CharacterStatSources(player).Stats;
-        return sources.GetValueOrDefault(key);
     }
 }
