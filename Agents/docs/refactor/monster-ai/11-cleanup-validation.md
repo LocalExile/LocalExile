@@ -1,6 +1,6 @@
 # Stage 10 — Cleanup and final validation
 
-Status: Planned
+Status: Done (formal one-hour flagless soak, hot reload, and mod compatibility green; `/ai` in gm-commands is a LocalExile-Mods follow-up)
 Depends on: all previous stages
 Unblocks: merge
 Feature flag: remove `Game_AI_NEXT`, `Game_AI_LOD`, `Game_AI_TRACE` switches
@@ -143,15 +143,85 @@ docs(monster-ai): record final results and status (stage 10)
 
 ## Result
 
-_To be filled when the stage is complete._
+### Legacy removal (2026-12-04)
 
-Record:
+- `Game_AI_NEXT` and `Game_AI_LOD` are gone. `MonsterAiFlags.cs` is deleted.
+- The legacy per-player path is deleted: `AreaAi`, `AreaAis`, and
+  `AreaMonsterAi`. One area pass (`AreaMonsterAiNext`) runs unconditionally.
+- The legacy selectors are deleted: `LegacyTargetSelector` and
+  `LegacyAbilitySelector`. `MonsterTargetsLocked` always uses
+  `DefaultTargetSelector`; `MonsterAbilitySelection.Select` always uses
+  `UtilityAbilitySelector`. `BossKits.SelectLegacy` remains only as the parity
+  corpus's test oracle; no runtime path calls it.
+- Brain mirrors (`SetAggro`, `SetTarget`, `SetFleeing`, `SetReturningHome`,
+  `Observe`) always write; spawn always registers a hostile body; target
+  changes always cancel executor ownership; `MonsterAiActions` always starts
+  swings through the executor (no `_ =` on the new swing path).
+- LOD is unconditional (`MonsterAiThink`, `MonsterBrains.Wake`,
+  `PathRequestQueue`). Engaged monsters keep the per-frame cadence.
+- `RuleTableUsageTests` no longer exempts the deleted `Game.AreaAis`.
 
-- PR link
-- tested base commit
-- tested head commit
-- suite results
-- live test date and area
-- `PerfBench planner` before/after
-- `PerfBench busy` before/after
-- known follow-ups
+The new AI tests are kept as the regression suite for this refactor; the pull
+request needs the maintainer's `extra-tests` label (132 net new AI tests). The
+temporary-test deletion in the Stage 10 plan was waived by the author for this
+refactor; the suite is the safety net for the legacy removal.
+
+Final verification (2026-12-04):
+
+- Data suite 47/47, Core suite 568/568;
+- fast AI set 132/132;
+- Gateway suite 1 452 passed, 1 skipped (known Scarab flake excluded);
+- `PerfBench planner` 728 µs/step; `busy` 125.0 ms/game-second (flagless,
+  within the 78–160 baseline).
+
+#### Formal one-hour live soak (flagless build)
+
+2026-12-04 01:00–02:00, `1_1_1`, regular client `AgentTest`, 38 bodies spawned
+(Hungry Corpse melee + Blighted Pelter/Fated Siren ranged), `/god immune`:
+
+```text
+ai ownership area 113400: scheduler=21 planned=2540704 budgetHits=1 tickMs=0.249
+paths=0 pathDeferred=0 started=39207 completed=39206 rejected=0 cancelled=0
+active=1 pending=1 invariant=ok
+```
+
+- 39 207 executor-owned actions started and 39 206 completed;
+- `rejected=0`, `cancelled=0`, invariant `ok` for the whole hour;
+- one budget hit in the whole run (`tickMs` 0.15–0.25 ms normally);
+- continuous melee swings and ranged casts, no AI/executor failure.
+
+#### Hot reload
+
+`dotnet build Modules/Core/Game/Game.csproj -t:Rebuild -p:BuildProjectReferences=false`
+while the client was in game:
+
+```text
+[modules] unloaded Game
+[modules] loaded Game 1.0.0 (feature, 282 hook(s))
+ai ownership: scheduler=0 planned=0 ... started=79 ... invariant=ok
+```
+
+The reload clears the area `RuleTable`s, so the scheduler/executor counters
+start over and existing bodies are unregistered (they still think because a
+missing brain defaults to due, and `started` keeps growing). No crash, no stuck
+monster, no AI exception. A reload therefore resets LOD bookkeeping for bodies
+already in the area until they respawn; that is a known state-reset trade-off,
+not a regression in the pass.
+
+#### Published-mod compatibility
+
+`dotnet build GameServer.slnx -c Release` then
+`dotnet run --project scripts/dev/mod-compat -c Release`: 9 published mods,
+**0 missing server references** (fastcampaign, globalchat, gm-commands,
+itemquantity, itemrarity, liveeconomy, pob, waypoint-tools, zoom).
+
+`Agents/status/monsters.md` records the area-owned scheduler/executor/LOD line.
+`Agents/roadmap/monsters.md` has no AI-refactor item to remove; its decision-loop
+text remains valid.
+
+The `/ai` command in `gm-commands` remains a LocalExile-Mods follow-up: `/ai` is
+already taken there, and that checkout had unrelated uncommitted work on
+`feat/maven-beams`. The Core debug API and the local `/aidebug` smoke cover this
+stage.
+
+

@@ -1,6 +1,6 @@
 # Monster AI refactor — context snapshot
 
-Snapshot: 2026-12-04, branch `ai`, HEAD `9113e77af` (plus the Stage 9 documentation commit).
+Snapshot: 2026-12-04, branch `ai`, HEAD `a4839096c` (plus the Stage 10 documentation commit).
 Use this file first after a context compression, a hand-off, or a long pause.
 It links to the detailed stage files; it does not replace them.
 
@@ -18,7 +18,7 @@ It links to the detailed stage files; it does not replace them.
 | 7. Scheduler and ownership | Done (accelerated soak; formal 60-minute soak in Stage 10) | [`08-scheduler-ownership.md`](08-scheduler-ownership.md) |
 | 8. AI LOD and performance | Done (async path workers deferred) | [`09-ai-lod-performance.md`](09-ai-lod-performance.md) |
 | 9. Debug and tests | Done (Core API + replay; `/ai` in gm-commands deferred) | [`10-debug-tests.md`](10-debug-tests.md) |
-| 10. Cleanup and validation | Planned | [`11-cleanup-validation.md`](11-cleanup-validation.md) |
+| 10. Cleanup and validation | Done (formal one-hour flagless soak, hot reload, mod compat) | [`11-cleanup-validation.md`](11-cleanup-validation.md) |
 
 Stage 3 is closed. `PlanMonsterAi` is a two-line facade, the pass is split into
 phases, and movement and action intents are wired. Stage 4 (ability selector) is
@@ -62,13 +62,21 @@ command in `gm-commands` is deferred: `/ai` is already taken there, and the
 LocalExile-Mods checkout has unrelated uncommitted work on `feat/maven-beams`.
 A local `/aidebug` script mod proved the API live.
 
-## 2. Code map (post Stage 3)
+Stage 10 (cleanup) has removed the legacy runtime path: `Game_AI_NEXT` and
+`Game_AI_LOD` are gone, `AreaAis`/the per-player pass and the legacy target and
+ability selectors are deleted, and LOD is unconditional. `MonsterAiFlags.cs` is
+gone. `BossKits.SelectLegacy` remains only as the tests' parity oracle. The AI
+test suite is kept under `extra-tests` (132 net new tests). Data 47/47, Core
+568/568, Gateway 1 452 passed/1 skipped, planner 728 µs, busy 125.0 ms/s. The
+formal one-hour flagless soak: `started=39207 completed=39206 rejected=0
+cancelled=0 invariant=ok`. Hot reload unloads/reloads the Game module and the
+monsters keep acting; 9 published mods pass `mod-compat` with 0 missing
+references. The `/ai` command remains a LocalExile-Mods follow-up.
+
+## 2. Code map (post Stage 10)
 
 New production files:
 
-- `Modules/Core/Game/Monster/MonsterAiFlags.cs`
-  - `Game_AI_NEXT`; default `0`.
-  - `MonsterAiNextForced` test seam.
 - `Modules/Core/Game/Monster/MonsterBrain.cs`
   - `MonsterState`, `MonsterActionPhase`, `MonsterAction`, `MonsterBrain`,
     `MonsterBrains` (`RuleTable<SpawnedMonster, MonsterBrain>`),
@@ -128,13 +136,12 @@ New production files:
 - `Modules/Core/Game/Monster/MonsterAbilities.cs`
   - `AbilityDefinition`, `MonsterAbilityContext`, `MonsterAbilitySlot`,
     `Consideration`, `AbilityChoice`;
-  - `LegacyAbilitySelector` and `UtilityAbilitySelector`;
+  - `UtilityAbilitySelector`;
   - `IAbilityPolicy`: teleport opener, default burst, melee walk-up.
   - `MonsterAbilityConsiderations` gates.
-  - `MonsterAbilitySelection.Select` is the planner seam; legacy is the default,
-    utility is behind `Game_AI_NEXT`.
-  - Both selectors share the `BossKits` preludes (`Opener`, `Burst`, `WalkUp`,
-    fallback) so kit state is spent once.
+  - `MonsterAbilitySelection.Select` is the planner seam and always uses the
+    utility selector; `BossKits.SelectLegacy` is only the tests' parity oracle.
+  - The preludes (`Opener`, `Burst`, `WalkUp`, fallback) spend kit state once.
 
 Touched existing files:
 
@@ -147,13 +154,12 @@ Touched existing files:
   - hostile spawn registers with the area scheduler; executor-owned swing has
     no `_ =` on the new path.
 - `Modules/Core/Game/Monster/SharedMonsters.cs`
-  - `MonsterTargetsLocked` selects `DefaultTargetSelector` behind
-    `Game_AI_NEXT`, legacy otherwise.
+  - `MonsterTargetsLocked` uses `DefaultTargetSelector`.
 - `Modules/Core/Game/Monster/MonsterAiSystem.cs`
   - `SendMonsterAiPlan` and `MonsterAiActions` consume intents;
   - per-area `SchedulerFor`/`ExecutorFor`/`RuntimeFor`;
   - `monster scheduler` area system and `TraceOwnership`;
-  - `AreaMonsterAiNext` is the area-owned pass; `AreaMonsterAi` is legacy-only.
+  - `AreaMonsterAiNext` is the one area pass; the legacy per-player pass is gone.
 - `Modules/Core/Game/Monster/MonsterTargeting.cs`
   - `ChangeTarget` cancels executor ownership once, beside `ActionGeneration++`.
 - `Modules/Core/Game/Monster/CampaignBossHelpers.cs`
@@ -176,11 +182,9 @@ New tests:
 
 ## 3. Current behavior
 
-- `Game_AI_NEXT=0`: legacy target selector, legacy ability selector, legacy
-  brain mirror off by default.
-- `Game_AI_NEXT=1`: `DefaultTargetSelector` (decoy → taunt → priority-aware
-  nearest), `UtilityAbilitySelector` for kit choice, brain observation/write
-  mirror on.
+- There is one path: `DefaultTargetSelector` (decoy → taunt → priority-aware
+  nearest), `UtilityAbilitySelector` for kit choice, and the brain
+  observation/write mirror always on. `Game_AI_NEXT`/`Game_AI_LOD` are gone.
 - `MonsterAbilitySelection.Select` is the ability seam in
   `PlanMonsterKitChoice` and the blocked-shot branch.
 - `MonsterControllers.For` is the scripted-controller seam;
@@ -193,23 +197,20 @@ New tests:
   system before the AI pass. `Tick` opens the frame's due set; it does not send.
 - Hostile spawns register brain + body + object id; the scheduler drops dead,
   zero-life, or removed bodies.
-- At `Game_AI_NEXT=1`, one area-owned pass (`AreaMonsterAiNext`) plans the
-  monsters the scheduler marks due, for the player each monster acts for, then
-  sends each player's plan as that player. One area cadence and one serialized
-  pass replace per-player `AreaAis`; `AreaAis` remains for `Game_AI_NEXT=0`.
+- One area pass (`AreaMonsterAiNext`) plans the monsters the scheduler marks
+  due, for the player each monster acts for, then sends each player's plan as
+  that player. One area cadence and one serialized pass.
 - A monster without a brain entry (minion, scripted actor, anything spawned
   before registration) keeps thinking; `NextThinkAt` is owned by the scheduler
   and is no longer written by the observation mirror.
-- At `Game_AI_NEXT=1`, `MonsterAiActions` starts swing tasks through
-  `IntentExecutor`; the executor owns the task and generation, and target
-  changes call `CancelOwned` once (beside `ActionGeneration++`). There is no
-  `_ =` in this new swing path.
-- `MonsterIntentQueue` stays the executor seam; `AreaAis` still runs the actual
-  per-player decision pass only at `Game_AI_NEXT=0`.
+- `MonsterAiActions` starts swing tasks through `IntentExecutor`; the executor
+  owns the task and generation, and target changes call `CancelOwned` once
+  (beside `ActionGeneration++`). There is no `_ =` in this swing path.
+- `MonsterIntentQueue` stays the executor seam; the area pass is the only
+  decision pass.
 - Boss `NearestLivingTarget` always runs through
-  `MonsterPerception.NearestLiving`; that change is behavior-preserving and is
-  not behind the flag.
-- No production packet bytes are intentionally changed by stages 0–7 refactors.
+  `MonsterPerception.NearestLiving`.
+- No production packet bytes are intentionally changed by this refactor.
 
 ## 4. Important nuances and lessons
 
@@ -250,13 +251,11 @@ New tests:
     `Select` is allocation-free; `AbilityChoice` is the opt-in trace path.
 11. **Build state.**
     `dotnet build GameServer.slnx` is green: 0 errors, 0 warnings.
-12. **Stage 7 is closed with accelerated live evidence.**
-    The new path runs one area pass with one cadence and no `AreaAis`; the
-    legacy `Game_AI_NEXT=0` path keeps the old per-player pass. The final build
-    ran 28 minutes with churn (14 685 actions, clean invariant). The formal
-    one-hour soak on this final build is carried into Stage 10 and must not be
-    reported as done. Do not change the think interval before Stage 8's parity
-    work.
+12. **The legacy path is gone; Stage 10 owns the final evidence.**
+    The area pass is the only pass, `AreaAis` and both flags are removed, and
+    the earlier 28-minute churn run is accelerated evidence. The formal one-hour
+    soak on this flagless build is the Stage 10 validation and must not be
+    reported as done before it finishes.
 13. **The scheduler owns `NextThinkAt`.**
     `MonsterBrainObservation.Observe` deliberately does not write it. If a new
     writer appears, the due set and Stage 8's intervals become meaningless.
@@ -299,9 +298,10 @@ New tests:
     non-`Idle` state. Do not lower an engaged monster's cadence before golden
     traces/protocol comparison: the current stage keeps active combat at one
     step per area frame.
-22. **`Game_AI_LOD` requires `Game_AI_NEXT=1`.**
-    The interval is applied by the area scheduler. With the legacy per-player
-    path the flag has no effect and must not be reported as active.
+22. **LOD is unconditional.**
+    `MonsterAiThink.Interval` always runs from the area scheduler. There is no
+    `Game_AI_LOD` switch; a future switch, if any, must be a new explicit knob,
+    not a resurrected flag.
 23. **Wake is an event, not a poll.**
     Player hits, wake-zone entry, pack alerts, reaggro, and post-target
     engagement pull `NextThinkAt` forward. A new slow path that sets aggro or a
@@ -339,21 +339,11 @@ Build once:
 dotnet build GameServer.slnx
 ```
 
-Fast loop after every slice (about 8–10 seconds, 134 tests):
+Fast loop after every slice (about 8–10 seconds, 132 tests):
 
 ```powershell
 dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
   --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterAiParityTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~MonsterEncounterTimelineTests|FullyQualifiedName~AreaAiSchedulerTests|FullyQualifiedName~IntentExecutorTests|FullyQualifiedName~MonsterIntentQueueTests|FullyQualifiedName~MonsterAiDebugTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests|FullyQualifiedName~AtlasBossDriveTests"
-```
-
-Flag-on fast loop:
-
-```powershell
-$env:Game_AI_NEXT='1'
-try {
-  dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
-    --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterAiParityTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~MonsterEncounterTimelineTests|FullyQualifiedName~AreaAiSchedulerTests|FullyQualifiedName~IntentExecutorTests|FullyQualifiedName~MonsterIntentQueueTests|FullyQualifiedName~MonsterAiDebugTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests|FullyQualifiedName~AtlasBossDriveTests"
-} finally { Remove-Item Env:Game_AI_NEXT }
 ```
 
 Stage gate (about 5–9 minutes, only at stage boundaries):
@@ -375,7 +365,6 @@ dotnet run -c Release --project scripts/perf/PerfBench -- busy
 Start the stack and regular client (never a second client outside `live.ps1`):
 
 ```powershell
-$env:Game_AI_NEXT='1'
 $env:Game_TRACE='ai'
 .\scripts\dev\live.ps1
 ```
@@ -398,7 +387,7 @@ client and servers.
 Live diagnostics added by Stage 7:
 
 - `Game_TRACE=ai` prints `ai ownership ... invariant=ok` every 600 frames;
-- `PerfBench planner` remains ~0.75 ms with the flag on;
+- `PerfBench planner` remains ~0.73 ms on the flagless build;
 - `live.ps1 -Only Gateway` restarts the Gateway with new env; the client may
   drop or exit, then use `live.ps1 -ClientOnly` (default client) to reopen it.
 
@@ -496,23 +485,24 @@ idle crowd.
 
 ## 7. Next work
 
-Stage 9 is done for the Core API. Stage 10 (`11-cleanup-validation.md`) is the
-only stage where deleting the legacy path is allowed:
+The monster AI refactor is complete. For the planned growth in bosses and
+abilities, the next work is migration, not another rewrite:
 
-1. Remove `Game_AI_NEXT`/`Game_AI_LOD` branches and the old per-player
-   `AreaAis`/legacy planner path; keep obsolete public wrappers one release if
-   a mod can use them.
-2. Keep the permanent regressions (`MonsterAi_Melee_Contact_And_Recovery`,
-   lockstep/predictive parity) and the Stage 9 debug/replay tests; delete only
-   temporary characterization tests that the permanent ones replace.
-3. Run Data, Core, and Gateway suites, `PerfBench planner`/`busy`, and a live
-   client pass; verify hot reload and an old compiled mod.
-4. Run the deferred formal one-hour soak on the final build.
+1. Migrate one representative boss fully to `BossEncounter` +
+   `PhaseController` + `EncounterTimeline`, with a deterministic parity test
+   against its current controller.
+2. Batch the remaining bosses through the same seam, 3–5 at a time, each with
+   a golden trace; keep the bespoke controller until its parity passes.
+3. Move ability/phase definitions from code into the data pipeline
+   (`world.db`/JSON) once the controller boundary is stable; do not tune weights
+   before the parity corpus covers the boss.
+4. Add boss-scale `PerfBench` (a boss, phases, 100+ adds) and verify the LOD,
+   tick budget, and path admission on that load.
 5. Open the `gm-commands` `/ai` (or `/ai_debug`) PR in LocalExile-Mods after
    `feat/maven-beams` settles; it extends the existing `/ai` name rather than
    competing with it.
-6. Update `Agents/status/`, `Agents/roadmap/`, and prepare the PR with the
-   required checklist.
+6. Keep the AI test suite under the maintainer's `extra-tests` label until the
+   controller migration has its own permanent regressions.
 
 Do not tune ability weights yet; the Stage 4 parity corpus is the safety net.
 `UtilityAbilitySelector.Select` is allocation-free; `AbilityChoice` is the
@@ -532,6 +522,8 @@ opt-in diagnostic path.
 ## 9. Recent commit spine
 
 ```
+a4839096c refactor(monster-ai): remove the legacy AI path and flags (stage 10)
+5d10f4637 refactor(monster-ai): make simulation LOD unconditional (stage 10)
 9113e77af fix(monster-ai): guard executor task bookkeeping (stage 9)
 a62d4051d test(monster-ai): cover snapshot trace and stale-swing replay (stage 9)
 45f11cb72 feat(monster-ai): add AI snapshot and trace API (stage 9)

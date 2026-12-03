@@ -27,14 +27,20 @@ one area cadence replace per-player `AreaAis` on the new path, and the scheduler
 is the think clock. `AreaAis` remains only for `Game_AI_NEXT=0`. The final build
 ran a 28-minute churn soak (14 685 actions, clean invariant); the formal
 one-hour build soak moves to Stage 10 validation. Stage 8 (AI LOD and
-performance) is done: idle brains think slower behind `Game_AI_LOD`, wake on
-damage/approach/alerts, and the area pass and synchronous path requests are
+performance) is done: idle brains think slower (LOD is now unconditional), wake
+on damage/approach/alerts, and the area pass and synchronous path requests are
 budgeted. Engaged combat keeps the old cadence; async path workers are deferred.
 Stage 9 (debug and tests) is done for the Core API: `Game.Snapshot`, an opt-in
 bounded trace with ability scores, a timeline view, and a deterministic
 stale-swing replay; the full-suite gate also exposed and fixed an executor
 bookkeeping race. The `/ai` command in `gm-commands` is a LocalExile-Mods
 follow-up because the name is taken and that checkout has unrelated work.
+Stage 10 (cleanup) removed `Game_AI_NEXT`/`Game_AI_LOD`, `AreaAis`, the
+per-player pass, and the legacy selectors; the AI suite stays under
+`extra-tests`. Data/Core/Gateway are green; the formal one-hour flagless soak
+(39 207 actions, clean invariant), hot reload, and 9-mod compatibility all pass.
+The refactor is complete; the next work is boss/ability migration onto the
+existing `BossEncounter`/timeline seam.
 
 ## Read in this order
 
@@ -63,7 +69,7 @@ follow-up because the name is taken and that checkout has unrelated work.
 | 7. Scheduler and ownership | [`08-scheduler-ownership.md`](08-scheduler-ownership.md) | Done (accelerated soak; formal 60-min in Stage 10) |
 | 8. AI LOD and performance | [`09-ai-lod-performance.md`](09-ai-lod-performance.md) | Done (async path workers deferred) |
 | 9. Debug and tests | [`10-debug-tests.md`](10-debug-tests.md) | Done (Core API; `/ai` in gm-commands deferred) |
-| 10. Cleanup and validation | [`11-cleanup-validation.md`](11-cleanup-validation.md) | Planned |
+| 10. Cleanup and validation | [`11-cleanup-validation.md`](11-cleanup-validation.md) | Done |
 
 Update this table when a stage starts, pauses, or finishes.
 
