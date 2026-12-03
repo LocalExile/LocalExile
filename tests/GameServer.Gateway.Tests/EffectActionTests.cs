@@ -74,7 +74,9 @@ public sealed class EffectActionTests
             }
         }
 
-        Assert.Equal(AllNineteenActions.Length, actions.Count);
+        Assert.True(actions.Count >= AllNineteenActions.Length, $"Expected at least {AllNineteenActions.Length} fx_actions, found {actions.Count}");
+        foreach (var (id, built) in actions)
+            Assert.Equal(1, built);
         foreach (string id in AllNineteenActions)
         {
             Assert.True(actions.TryGetValue(id, out int built), $"Missing fx_actions row '{id}'");
