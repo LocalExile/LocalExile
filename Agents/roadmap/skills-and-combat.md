@@ -26,7 +26,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   clock, with pauses and default attacks between throws; then read every class and stance's Melee views from the ACT
   and .ao in `scripts/re/anim_contacts.py` instead of `SpectralThrowRelease`'s table.
   Done when: each hit lands as the drawn weapon reaches the monster, out and back, for every class and weapon.
-- Ice Nova Echo has count, contact, fallback and retirement regressions; native expansion controls remain.
+- Ice Nova Echo and Deadeye bow builds have native checks; other skill and ascendancy combinations remain unaudited.
 - **Cyclone's area:** check the `/set_aoe` radius live.
 
 ### The player's real stats

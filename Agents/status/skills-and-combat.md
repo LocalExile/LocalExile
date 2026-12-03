@@ -3,10 +3,10 @@
 Part of [Status](../Status.md); what to build next in this area is in
 [roadmap/skills-and-combat.md](../roadmap/skills-and-combat.md).
 
-- Offline: Ice Nova Echo, caster fallback, retained Frostbolt expansions and cancellation have regression coverage.
-
 ## Works (verified with the real client)
 
+- Ice Nova Echo expands from retained Frostbolts; caster fallback, cancellation and expired bolts have regressions.
+- Deadeye bow links, quiver removal and Tailwind are verified; current Far Shot scales projectile hits and ailments.
 - Mods can observe monster hits and typed damage over time on players. [Combat hooks](../docs/dev/modding.md#hooks)
 - Equipment-granted Fire, Cold, Lightning and Elemental Aegis shields absorb matching elemental hits and recharge
   after ten seconds; Balefire's Scorching Ray, Ruthless Arborix's Dash, Eber's Unification's Void Gaze,
