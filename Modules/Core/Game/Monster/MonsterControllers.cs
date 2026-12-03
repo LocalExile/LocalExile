@@ -1,0 +1,88 @@
+using GameServer.Core.Protocol.Instance;
+
+/// <summary>Inputs an existing controller needs to build a scripted actor's skill list. It is a value so the registry and
+/// spawn path can pass it without a per-call allocation; the controller context owns no game state.</summary>
+readonly record struct MonsterControllerContext(
+    Player Player,
+    MonsterCatalog.Variety Variety,
+    byte Level,
+    MonsterAttack Attack,
+    GrantedSkill? Skill);
+
+/// <summary>One scripted monster/encounter controller. This stage only requires <see cref="Matches"/>; the lifecycle
+/// members are the seam later stages move existing controllers onto. Defaults are no-ops so a descriptor can be added
+/// before its controller is migrated.</summary>
+interface IMonsterController
+{
+    string Name { get; }
+
+    bool Matches(MonsterCatalog.Variety variety);
+
+    /// <summary>The actor's scripted skill list, or null when this controller does not own the actor's skills.</summary>
+    IReadOnlyList<GrantedSkill>? SkillsFor(in MonsterControllerContext context) => null;
+
+    Task Bind(Player player, uint id, SpawnedMonster monster) => Task.CompletedTask;
+
+    Task Tick(Player player, uint id, SpawnedMonster monster, double now) => Task.CompletedTask;
+
+    void OnDamaged(Player player, uint id, SpawnedMonster monster, int damage, double now) { }
+
+    void OnAddDied(Player player, uint id, SpawnedMonster monster, SpawnedMonster add, double now) { }
+
+    void OnPlayerLeft(Player player, uint id, SpawnedMonster monster) { }
+
+    Task Cleanup(Player player, uint id, SpawnedMonster monster) => Task.CompletedTask;
+}
+
+/// <summary>A registry entry for an existing controller whose variety predicate is still its public entry point. A
+/// controller with behavior of its own replaces the entry with a dedicated implementation.</summary>
+sealed class PredicateMonsterController(string name, Func<MonsterCatalog.Variety, bool> matches) : IMonsterController
+{
+    public string Name => name;
+    public bool Matches(MonsterCatalog.Variety variety) => matches(variety);
+}
+
+/// <summary>The one place that answers "does a scripted controller own this variety". The order is the old
+/// <c>IsBossControllerVariety</c> order; predicates must stay disjoint, which the registry test checks.</summary>
+static class MonsterControllers
+{
+    static readonly IMonsterController[] Controllers =
+    [
+        new PredicateMonsterController("sirus", static v => Sirus.IsActor(v)),
+        new PredicateMonsterController("kitava-act-five", static v => KitavaActFive.IsActor(v)),
+        new PredicateMonsterController("kitava-act-ten", static v => KitavaActTen.IsActor(v)),
+        new PredicateMonsterController("depraved-trinity", static v => DepravedTrinity.IsBoss(v)),
+        new PredicateMonsterController("vaal-oversoul", static v => VaalOversoul.IsBoss(v)),
+        new PredicateMonsterController("doedre-sewers", static v => DoedreSewers.IsBoss(v)),
+        new PredicateMonsterController("brine-king", static v => BrineKing.IsBoss(v)),
+        new PredicateMonsterController("arakaali", static v => Arakaali.IsBoss(v)),
+        new PredicateMonsterController("king-in-mists", static v => KingInMists.IsBoss(v)),
+        new PredicateMonsterController("king-in-mists-fetish", static v => KingInMists.IsFetish(v)),
+        new PredicateMonsterController("king-in-mists-guiding-light", static v => KingInMists.IsGuidingLight(v)),
+        // Sirus has its own controller above; AtlasBosses.IsBoss also includes his body, so keep the owners disjoint.
+        new PredicateMonsterController("atlas-bosses", static v => AtlasBosses.IsBoss(v) && !Sirus.IsActor(v)),
+        new PredicateMonsterController("act-6-to-8", static v => Act6To8Encounters.IsBossControllerVariety(v.Id)),
+        new PredicateMonsterController("act-9-to-10", static v => Act9To10Encounters.IsBossControllerVariety(v.Id)),
+    ];
+
+    // A Variety outlives this module; the match object must not pin it or this load across a hot reload.
+    static readonly RuleTable<MonsterCatalog.Variety, Match> Matches = new();
+
+    internal static IReadOnlyList<IMonsterController> All => Controllers;
+
+    public static IMonsterController? For(MonsterCatalog.Variety? variety) =>
+        variety is null ? null : Matches.GetValue(variety, static v => new(Find(v))).Controller;
+
+    static IMonsterController? Find(MonsterCatalog.Variety variety)
+    {
+        for (int i = 0; i < Controllers.Length; i++)
+            if (Controllers[i].Matches(variety))
+                return Controllers[i];
+        return null;
+    }
+
+    sealed class Match(IMonsterController? controller)
+    {
+        public IMonsterController? Controller => controller;
+    }
+}
