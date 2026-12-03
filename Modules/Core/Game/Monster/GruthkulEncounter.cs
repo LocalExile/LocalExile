@@ -117,6 +117,13 @@ public static class GruthkulEncounter
         readonly List<DarkFissure> fissures = [];
         readonly List<ShadowOrb> orbs = [];
         readonly List<PendingOrb> pendingOrbs = [];
+        // The shared model declares the same transition the instance's LifePhaseGate enforces. The gate stays
+        // authoritative in this migration; the model is advanced with it once the gate opens.
+        readonly PhaseController phaseModel = new(
+        [
+            new PhaseDefinition(0, "gruthkul", new(TriggerKind.LifePercent, 100)),
+            new PhaseDefinition(1, "enraged", new(TriggerKind.LifePercent, PhaseThresholds[0])),
+        ]);
 
         uint bossId;
         bool initialized, enraged, cleaned, stopped;
@@ -188,7 +195,11 @@ public static class GruthkulEncounter
                 MarkStarted(runner.Instance, PhaseKey);
                 await BindEffects(runner, bossId, boss, BossEffects);
                 await EnsureBossBar(runner, bossId, boss);
-                if (boss.LifePhases!.Completed > 0) ApplyEnrage(runner, boss);
+                if (boss.LifePhases!.Completed > 0)
+                {
+                    phaseModel.Seek(1);
+                    ApplyEnrage(runner, boss);
+                }
                 nextWaveAt = now + 4.5;
                 nextUpheavalAt = now + 3.5;
                 nextQuakeAt = now + 7.5;
@@ -202,8 +213,12 @@ public static class GruthkulEncounter
 
             // Sub-50% HP enrage
             var phases = boss.LifePhases!;
-            if (!enraged && phases.Completed < 1 && phases.Begin(boss.Life, boss.MaxLife))
+            var phaseContext = new TriggerContext(now,
+                boss.MaxLife == 0 ? 0 : boss.Life * 100.0 / boss.MaxLife);
+            if (!enraged && phases.Completed < 1 && phaseModel.CanAdvance(phaseContext)
+                && phases.Begin(boss.Life, boss.MaxLife))
             {
+                phaseModel.TryAdvance(phaseContext, out _);
                 ApplyEnrage(runner, boss);
                 MarkPhaseCompleted(runner.Instance, PhaseKey, 0);
                 phases.Finish();
