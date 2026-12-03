@@ -213,6 +213,8 @@ Known test issue:
   (`AttackSpeedPlusPct` 35 vs 20). It also fails with the new AI test classes
   excluded and passes when run alone, so it is not caused by stage 2. Do not
   mask it; record it when finalizing the stage.
+- The rest of the suite, with only that one test excluded, is green:
+  1 368 passed, 1 skipped.
 
 Remaining:
 
