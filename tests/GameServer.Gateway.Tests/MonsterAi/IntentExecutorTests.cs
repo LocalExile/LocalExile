@@ -95,6 +95,19 @@ public sealed class IntentExecutorTests
     }
 
     [Fact]
+    public void Executor_generation_guard_rejects_duplicates_and_stale_completion()
+    {
+        var executor = new IntentExecutor();
+        var monster = Monster();
+
+        Assert.True(executor.TryBeginGeneration(monster, 3, out _));
+        Assert.False(executor.TryBeginGeneration(monster, 4, out _));
+        Assert.False(executor.TryCompleteGeneration(monster, 4));
+        Assert.True(executor.TryCompleteGeneration(monster, 3));
+        Assert.False(executor.IsActive(monster));
+    }
+
+    [Fact]
     public void Executor_forget_releases_a_body_that_left_the_area()
     {
         var executor = new IntentExecutor();
