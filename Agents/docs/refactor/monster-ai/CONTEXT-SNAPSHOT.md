@@ -1,6 +1,6 @@
 # Monster AI refactor — context snapshot
 
-Snapshot: 2026-12-03, branch `ai`, HEAD `9533a864b`.
+Snapshot: 2026-12-03, branch `ai`, HEAD `4deca39ce`.
 Use this file first after a context compression, a hand-off, or a long pause.
 It links to the detailed stage files; it does not replace them.
 
@@ -15,7 +15,7 @@ It links to the detailed stage files; it does not replace them.
 | 4. Ability selector | Done | [`05-ability-selector.md`](05-ability-selector.md) |
 | 5. Controller registry | Done | [`06-controller-registry.md`](06-controller-registry.md) |
 | 6. Phases and timeline | Done | [`07-phases-timeline.md`](07-phases-timeline.md) |
-| 7. Scheduler and ownership | In progress | [`08-scheduler-ownership.md`](08-scheduler-ownership.md) |
+| 7. Scheduler and ownership | In progress (soak passed; AreaAis removal left) | [`08-scheduler-ownership.md`](08-scheduler-ownership.md) |
 | 8. AI LOD and performance | Planned | [`09-ai-lod-performance.md`](09-ai-lod-performance.md) |
 | 9. Debug and tests | Planned | [`10-debug-tests.md`](10-debug-tests.md) |
 | 10. Cleanup and validation | Planned | [`11-cleanup-validation.md`](11-cleanup-validation.md) |
@@ -25,8 +25,8 @@ phases, and movement and action intents are wired. Stage 4 (ability selector) is
 done: the ability model, ordered policies, legacy/utility seam, and parity
 corpus are landed. `PlanMonsterKitChoice` and the blocked-shot call use
 `MonsterAbilitySelection` behind `Game_AI_NEXT`; legacy remains the default.
-Full suite is green in both flag modes (1 412 passed, 1 skipped, known Scarab
-flake excluded); `PerfBench planner` is below baseline (~0.72 ms vs ~1.04 ms).
+Full suite is green in both flag modes (1 438 passed, 1 skipped, known Scarab
+flake excluded); `PerfBench planner` is below baseline (~0.71 ms vs ~1.04 ms).
 Stage 5 (controller registry) is done. Stage 6 (phases and timeline) is done.
 Stage 7 (scheduler and ownership) is in progress: `AreaAiScheduler`,
 `IntentExecutor`, and `MonsterIntentQueue` are landed with ownership tests.
@@ -112,11 +112,17 @@ Touched existing files:
     public static MonsterAiPlan PlanMonsterAi(Player player, MonsterAiCadence cadence, double now) =>
         MonsterAiPass.Run(player, cadence, now);
     ```
+  - hostile spawn registers with the area scheduler; executor-owned swing has
+    no `_ =` on the new path.
 - `Modules/Core/Game/Monster/SharedMonsters.cs`
   - `MonsterTargetsLocked` selects `DefaultTargetSelector` behind
     `Game_AI_NEXT`, legacy otherwise.
 - `Modules/Core/Game/Monster/MonsterAiSystem.cs`
-  - `SendMonsterAiPlan` and `MonsterAiActions` consume intents.
+  - `SendMonsterAiPlan` and `MonsterAiActions` consume intents;
+  - per-area `SchedulerFor`/`ExecutorFor`;
+  - `monster scheduler` area system and `TraceOwnership`.
+- `Modules/Core/Game/Monster/MonsterTargeting.cs`
+  - `ChangeTarget` cancels executor ownership once, beside `ActionGeneration++`.
 - `Modules/Core/Game/Monster/CampaignBossHelpers.cs`
   - `NearestLivingTarget` delegates to `MonsterPerception.NearestLiving`.
 
@@ -150,10 +156,21 @@ New tests:
   now goes through `AtlasBossController.Tick`; the other controllers still run
   their existing area ticks.
 - `PlanMonsterAi` always runs through `MonsterAiPass`.
+- `AreaAiScheduler` is one per `GameArea`, registered as a `monster scheduler`
+  system before the per-player AI pass. It currently only heartbeats
+  `NextThinkAt`; it does not plan or send.
+- Hostile spawns register brain + body + object id; the scheduler drops dead,
+  zero-life, or removed bodies.
+- At `Game_AI_NEXT=1`, `MonsterAiActions` starts swing tasks through
+  `IntentExecutor`; the executor owns the task and generation, and target
+  changes call `CancelOwned` once (beside `ActionGeneration++`). There is no
+  `_ =` in this new swing path.
+- `MonsterIntentQueue` and `AreaAiScheduler` are model seams; `AreaAis` still
+  runs the actual per-player decision pass.
 - Boss `NearestLivingTarget` always runs through
   `MonsterPerception.NearestLiving`; that change is behavior-preserving and is
   not behind the flag.
-- No production packet bytes are intentionally changed in stages 0–3.
+- No production packet bytes are intentionally changed by stages 0–7 refactors.
 
 ## 4. Important nuances and lessons
 
@@ -194,6 +211,25 @@ New tests:
     `Select` is allocation-free; `AbilityChoice` is the opt-in trace path.
 11. **Build state.**
     `dotnet build GameServer.slnx` is green: 0 errors, 0 warnings.
+12. **Stage 7 is not closed yet.**
+    Scheduler and executor are real, but decisions still come from the
+    per-player `AreaMonsterAi`/`AreaAis` pass. Do not delete `AreaAis` until the
+    area-owned planner slice is done and parity is re-run.
+13. **Executor invariant.**
+    `Started == Completed + Cancelled + ActiveCount` must hold.
+    `Game_TRACE=ai` logs it every 600 area frames. One-hour live soak:
+    `started=35465 completed=35457 rejected=0 cancelled=0 active=8
+    invariant=ok`.
+14. **Executor counters are live evidence, not tuning knobs.**
+    `Rejected` should stay 0 in a normal fight; `Cancelled` should track real
+    target changes. `Pending` is the in-flight task count.
+15. **Nullifier is incompatible with the current client build.**
+    `Null buffer destructor 0x142bc4a10 code differs from 3.29.3c`. Use a
+    regular session/default client for live checks. Python 311 has frida
+    17.9.1; Python 313 does not.
+16. **Live client smoke does not replace the one-hour soak.**
+    The one-hour result above is the stage evidence. A short smoke only shows
+    that the path starts and swings.
 
 ## 5. Test and build commands
 
@@ -233,6 +269,38 @@ Performance baseline:
 dotnet run -c Release --project scripts/perf/PerfBench -- planner
 dotnet run -c Release --project scripts/perf/PerfBench -- busy
 ```
+
+## 5b. Live runbook
+
+Start the stack and regular client (never a second client outside `live.ps1`):
+
+```powershell
+$env:Game_AI_NEXT='1'
+$env:Game_TRACE='ai'
+.\scripts\dev\live.ps1
+```
+
+`live.ps1` requires Python for the bridge; Python 311 has frida:
+`C:\Users\hk222\AppData\Local\Programs\Python\Python311`. Add it to `PATH`
+before `control.ps1`/`live.ps1` session work.
+
+Login and play through the bridge (default client, no `-Session`):
+
+```powershell
+"agent1234" | python scripts\dev\client_control.py login:agent --password-stdin
+python scripts\dev\client_control.py character:play:AgentTest
+```
+
+The local test account `agent` / `agent1234` and character `AgentTest` live only
+in `data/` and must not be committed. `live.ps1 -Stop` stops this checkout's
+client and servers.
+
+Live diagnostics added by Stage 7:
+
+- `Game_TRACE=ai` prints `ai ownership ... invariant=ok` every 600 frames;
+- `PerfBench planner` remains ~0.71 ms with the flag on;
+- `live.ps1 -Only Gateway` restarts the Gateway with new env; the client may
+  drop or exit, then use `live.ps1 -ClientOnly` (default client) to reopen it.
 
 ## 6. References
 
@@ -302,17 +370,18 @@ dotnet run -c Release --project scripts/perf/PerfBench -- busy
 
 ## 7. Next work
 
-Stage 6 is done. Next is Stage 7, scheduler and ownership:
+Stage 7 is in progress and its soak/parity work is green. The remaining slice
+is the big one:
 
-Stage 7 is in progress. Next:
-
-1. Register/unregister ordinary monsters on spawn/death/area leave.
-2. Move the first `MonsterAiActions` dispatch through `IntentExecutor` behind
-   `Game_AI_NEXT`; keep the old path at `0`.
-3. Give the area one owner for bind/leave/cleanup and route controller
-   lifecycle through it.
-4. Add lockstep/predictive parity and cancellation tests.
-5. Run a live fight and compare traces before removing per-player `AreaAis`.
+1. Move ordinary monster decisions from the per-player `AreaMonsterAi` pass to
+   the area-owned `AreaAiScheduler`.
+2. Keep `Game_AI_NEXT=0` on the old path; enable the scheduler path only behind
+   `Game_AI_NEXT=1`.
+3. Preserve target ownership (`MonsterTargetsLocked`), lockstep placement, and
+   packet order.
+4. Re-run the fast set in both flag modes, the one-hour soak, and the full
+   Gateway suite.
+5. Only then remove `AreaAis` for `Game_AI_NEXT=1` and close Stage 7.
 
 Do not tune ability weights yet; the Stage 4 parity corpus is the safety net.
 `UtilityAbilitySelector.Select` is allocation-free; `AbilityChoice` is the
@@ -332,6 +401,7 @@ opt-in diagnostic path.
 ## 9. Recent commit spine
 
 ```
+4deca39ce docs(refactor): record stage 7 one-hour soak and suite
 9533a864b refactor(monster-ai): trace executor ownership (stage 7)
 cc1662135 test(monster-ai): add synthetic scheduler soak (stage 7)
 5afd2eee3 test(monster-ai): add planner parity for next path (stage 7)

@@ -23,8 +23,10 @@ handed to the area-owned Stage 7. Stage 6 (phases and timeline) is done: the
 shared trigger/phase/timeline model is in place and Gruthkul's enrage is the
 first proof migration. Atlas/Sirus/King stay in Stage 7, where the area owns
 lifecycle. Stage 7 (scheduler and ownership) is in progress: the scheduler,
-executor ownership, and per-monster intent queue are landed; wiring the
-existing AI path behind `Game_AI_NEXT` is next.
+executor-owned swing, intent queue, ownership trace, one-hour live soak, and
+full suite are green. The remaining step is moving ordinary decisions from the
+per-player `AreaMonsterAi` pass to the area-owned scheduler and removing
+`AreaAis` for `Game_AI_NEXT=1`.
 
 ## Read in this order
 
