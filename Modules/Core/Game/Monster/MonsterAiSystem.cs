@@ -32,6 +32,21 @@ public static partial class Game
     internal static IntentExecutor ExecutorFor(GameArea area) =>
         AreaExecutors.GetOrCreateValue(area);
 
+    /// <summary>A periodic live proof that the executor's ownership counts add up. It is opt-in through
+    /// `Game_TRACE=ai` and runs once per ten seconds at the standard frame rate.</summary>
+    static void TraceOwnership(GameArea area)
+    {
+        if (!ServerTrace.Ai) return;
+        var scheduler = SchedulerFor(area);
+        var executor = ExecutorFor(area);
+        long expected = executor.Completed + executor.Cancelled + executor.ActiveCount;
+        string invariant = executor.Started == expected ? "ok" : $"BROKEN expected={expected}";
+        Console.WriteLine($"[gateway] ai ownership area {area.Frame}: scheduler={scheduler.Count} "
+            + $"started={executor.Started} completed={executor.Completed} rejected={executor.Rejected} "
+            + $"cancelled={executor.Cancelled} active={executor.ActiveCount} pending={executor.PendingCount} "
+            + $"invariant={invariant}");
+    }
+
     internal static void RegisterForScheduler(GameArea area, uint id, SpawnedMonster monster, double now) =>
         SchedulerFor(area).Register(MonsterBrains.Of(monster), monster, id, now);
 
@@ -52,6 +67,7 @@ public static partial class Game
             if (!MonsterAiNextEnabled) return;
             SchedulerFor(a).Tick(a.Time, static (brain, now) =>
                 brain.NextThinkAt = now + MonsterAiCadence.StepSeconds);
+            if (a.Frame % 600 == 0) TraceOwnership(a);
         }, order: -1, source: source);
         area.Systems.Add("monster ai", AreaPhase.Ai, a =>
         {
