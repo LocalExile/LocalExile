@@ -200,9 +200,11 @@ Landed:
   - `PlanMonsterKitChoice`: stale walk-up clear and `BossKits.Choose`;
   - `PlanMonsterBossBarAndLeash`: boss bar and pursuit break;
   - `PlanMonsterMeleeChase`: steady-walker reorder, far-off leg, and the attack
-    aimed at the player (about 70 lines).
+    aimed at the player (about 70 lines);
+  - `PlanMonsterMinionTarget`: the player's fighting minion attacks its nearest
+    enemy or moves toward it (about 40 lines).
 - `PlanMonsterAi` calls the phases and keeps the same `action` and `decoy` for
-  the later branches. It is down to about 303 lines from 553.
+  the later branches. It is down to about 264 lines from 553.
 
 Verified in the fast loop:
 
@@ -262,6 +264,7 @@ Landed:
 181d6f268 refactor(monster-ai): extract monster target plan phase (stage 3)
 2f63980a1 refactor(monster-ai): extract kit and leash plan phases (stage 3)
 9f401aa6a refactor(monster-ai): extract melee chase plan phase (stage 3)
+296d57e9e refactor(monster-ai): extract minion target plan phase (stage 3)
 ```
 
 Planned for the rest of the stage:
@@ -275,9 +278,9 @@ test(monster-ai): add planner and packet parity tests (stage 3)
 
 ## Result
 
-In progress. The order seam is in place, and five planner phases are extracted:
+In progress. The order seam is in place, and six planner phases are extracted:
 `PlanMonsterStateOnly`, `PlanMonsterTarget`, `PlanMonsterKitChoice`,
-`PlanMonsterBossBarAndLeash`, and `PlanMonsterMeleeChase`. `PlanMonsterAi` is
-down from 553 to about 303 lines; ability/backoff/LOS and surround extraction,
-plus action intents, are next. The fast test loop is documented above; the full
-suite runs at the stage boundary.
+`PlanMonsterBossBarAndLeash`, `PlanMonsterMeleeChase`, and
+`PlanMonsterMinionTarget`. `PlanMonsterAi` is down from 553 to about 264 lines;
+ability/backoff/LOS and surround extraction, plus action intents, are next. The
+fast test loop is documented above; the full suite runs at the stage boundary.
