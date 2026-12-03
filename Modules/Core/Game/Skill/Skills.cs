@@ -534,6 +534,10 @@ public static partial class Game
                 int spirit = StrikeTargets.SpiritStrikes(stats.GetValueOrDefault, strike: true, skills.IsVaal(effect), melee: true);
                 if (spirit > 0) stats[Stat.VirtualNumberOfSpiritStrikes] = spirit;
                 if (MeleeSplash.Settings(stats.GetValueOrDefault) is not null) stats[Stat.VirtualMeleeSplash] = 1;
+                // Ancestral Fury / Ancestral Echo: the client strikes and draws the previous location from this calculated
+                // count (0x14289ced0), which the record did not carry: the server hit the old centre and nothing was drawn.
+                if (StrikesPreviousLocation(stats))
+                    stats[Stat.MeleeStrikeSkillNumberOfPreviousLocationsToStrike] = 1;
             }
             bool perforate = skills.ActionHash(effect) == PerforateAction;
             if (perforate) PublishPerforateStats(player, skills, effect, stats);

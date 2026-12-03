@@ -3,7 +3,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    const ushort FortificationBuffRow = 1943;
+    internal const ushort FortificationBuffRow = 1943;
     static readonly RuleTable<GolemState.Golem, FortificationSession> MinionFortification = new();
     static readonly RuleTable<SpawnedMonster, FortificationSession> EnemyFortification = new();
 

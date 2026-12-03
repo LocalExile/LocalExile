@@ -121,7 +121,7 @@ public static partial class Game
         deadline = null;
         if (!SkillsFor(player).IsAttack(plan.Effect)) return true;
         double now = AreaTime(player), duration = SupportedAttackSeconds(player, plan.Skill);
-        if (!AttackTiming.Ready(now, player.NextAttackAt, duration)) return false;
+        if (!AttackReadyAt(player, now, player.NextAttackAt, duration)) return false;
         deadline = AttackTiming.After(now, player.NextAttackAt, duration);
         return true;
     }

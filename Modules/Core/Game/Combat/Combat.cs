@@ -110,7 +110,7 @@ public static partial class Game
             if (player.Closed || player.LeavingArea || player.RageRetired || player.Paused || player.PlayerLife == 0
                 || walkAction.HasValue && player.ActionCount != walkAction.Value
                 || PlayerActionBlocked(player, requestedAt, now)
-                || !AttackTiming.Ready(now, player.NextAttackAt, duration)) return false;
+                || !AttackReadyAt(player, now, player.NextAttackAt, duration)) return false;
             requestedAt = Math.Max(requestedAt, player.ProjectileRuntime?.Runtime.Now / 120000d ?? requestedAt);
             player.NextAttackAt = AttackTiming.After(now, player.NextAttackAt, duration);
             int action = Interlocked.Increment(ref player.ActionCount);
@@ -141,7 +141,7 @@ public static partial class Game
                 : StartingAttackSeconds(player, skillId, sequence))
             : SkillAttackSeconds(player, effect, level);
         double now = LockstepScheduledAt(player, AreaTime(player));
-        return AttackTiming.Ready(now, player.NextAttackAt, seconds);
+        return AttackReadyAt(player, now, player.NextAttackAt, seconds);
     }
 
     // The 0x1af hit angle (0..255 = a full turn), the direction the hit comes from (attacker → target) in the client's
@@ -554,7 +554,7 @@ public static partial class Game
             DefaultAttackSeconds(player, hand, CharacterPlayerStats(player)) / PlayerActionFactor(player));
         // The client sends one 0x24 per swing while the button is held; jitter makes the next one arrive a little before a
         // full attack time, so accept it up to a quarter of an attack early.
-        if ((ranged && player.Paused) || !AttackTiming.Ready(now, player.NextAttackAt, duration))
+        if ((ranged && player.Paused) || !AttackReadyAt(player, now, player.NextAttackAt, duration))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 skill 0x{use.SkillId:x4} seq 0x{use.Sequence:x4} ignored: {player.NextAttackAt - now:0.000} s before the next attack");
             return;
@@ -1994,7 +1994,7 @@ public static partial class Game
             double now = swingAt ?? AreaTime(player), next;
             bool ready;
             next = player.NextAttackAt;
-            ready = AttackTiming.Ready(now, next, duration);
+            ready = AttackReadyAt(player, now, next, duration);
             if (ready)
             {
                 reservedNextAttackAt = next;
