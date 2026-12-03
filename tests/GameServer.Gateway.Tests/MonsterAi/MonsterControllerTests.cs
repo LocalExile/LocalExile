@@ -1,4 +1,5 @@
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 using GameServer.Modding;
 
 namespace GameServer.Gateway.Tests;
@@ -38,6 +39,22 @@ public sealed class MonsterControllerTests
     }
 
     [Fact]
+    public void Skill_provider_registry_matches_the_legacy_chain()
+    {
+        InGame(player =>
+        {
+            var attack = new MonsterAttack(0x0102, 1, 8, DamagePacket.Empty);
+            foreach (var variety in Game.Monsters.All)
+            {
+                var legacy = LegacySkillsFor(player, variety, 1, attack);
+                var registry = MonsterControllers.SkillsFor(
+                    new(player, variety, 1, attack, Skill: null));
+                Assert.Equal(legacy?.Select(s => s.Id), registry?.Select(s => s.Id));
+            }
+        });
+    }
+
+    [Fact]
     public void Registry_rejects_null_and_ordinary_varieties()
     {
         InGame(_ =>
@@ -63,6 +80,20 @@ public sealed class MonsterControllerTests
             Assert.Same(controller, MonsterControllers.For(sirus));
         });
     }
+
+    // The old chain, copied once so the registry cannot quietly change skill-list resolution.
+    static IReadOnlyList<GrantedSkill>? LegacySkillsFor(Player player, MonsterCatalog.Variety variety, byte level,
+        MonsterAttack attack) =>
+        Sirus.SkillsFor(player, variety, level) ?? KitavaActFive.SkillsFor(player, variety, level)
+        ?? KitavaActTen.SkillsFor(player, variety, level) ?? DepravedTrinity.SkillsFor(player, variety, level)
+        ?? VaalOversoul.SkillsFor(player, variety, level) ?? DoedreSewers.SkillsFor(player, variety, level)
+        ?? BrineKing.SkillsFor(player, variety, level, attack) ?? Arakaali.SkillsFor(player, variety, level)
+        ?? IzaroSkills.SkillsFor(player, variety, level, attack, null)
+        ?? IzaroIdols.SkillsFor(player, variety, level, attack, null)
+        ?? GoddessOfJustice.SkillsFor(player, variety, level, attack, null)
+        ?? KingInMists.SkillsFor(player, variety, level, attack)
+        ?? AtlasBosses.SkillsFor(player, variety, level, attack)
+        ?? (KingInMists.IsFetish(variety) ? KingInMists.FetishSkillsFor(player, variety, level, attack) : null);
 
     // The old list, copied once so the registry cannot quietly change which varieties are controllers.
     static bool LegacyIsBossControllerVariety(MonsterCatalog.Variety v) =>
