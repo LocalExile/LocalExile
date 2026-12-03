@@ -81,7 +81,10 @@ public sealed class BreachMetaProgressionTests
         Assert.Equal(before.Length - 2, before.Intersect(after).Count());
         // A unique with no Foulborn version is not mutated.
         Assert.Null(MutatedUniqueCatalog.Mutate(baseUnique, "Kalandra's Touch", 1, items.Mods, new Random(7)));
-        Assert.Null(uniques.Reforge(foulborn, _ => 1.0, new Random(1)));
+        // An Ancient Orb reforges a Foulborn unique into an ordinary one.
+        var reforged = uniques.Reforge(foulborn, _ => 1.0, new Random(1));
+        Assert.NotNull(reforged);
+        Assert.False(reforged!.Foulborn);
 
         // Verify Foulborn currency orbs recognize and roll valid Magic/Rare items.
         var ringType = items.Find("Coral Ring")!;
