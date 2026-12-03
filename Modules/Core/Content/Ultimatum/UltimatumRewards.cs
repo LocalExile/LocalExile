@@ -1,5 +1,6 @@
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using System.Runtime.CompilerServices;
 
 namespace GameServer.Modules.Ultimatum;
 
@@ -8,10 +9,35 @@ public sealed partial class UltimatumModule
     static readonly string[] RewardCategories = ["currency_items", "divination_cards", "unique_items", "gem", "jewellery", "maps",
         "abyss", "breach", "essence", "fragments", "fossils", "legion", "blight", "delirium", "heist", "corrupted_rares", "catalyst", "inscribed_ultimatums"];
 
+    static readonly ConditionalWeakTable<ItemCatalog, GemRewards> GemPools = new();
+
+    sealed class GemRewards
+    {
+        (long Items, long Sources) revision = (-1, -1);
+        ItemCatalog.BaseType[] gems = [];
+
+        public ItemCatalog.BaseType[] AtLevel(ItemCatalog items, byte level)
+        {
+            lock (this)
+            {
+                var current = (items.Revision, GemSources.Revision);
+                if (revision != current)
+                {
+                    var rows = GemSources.DropPool(items);
+                    gems = [.. items.All.Where(t => t.Supported && t.Id != "Metadata/Items/Gems/SkillGemVaalPortal"
+                        && (rows.Contains(t.Row) || t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal))
+                        && items.Gem(t) is { Variants: [{ Creatable: true }, ..] })];
+                    revision = current;
+                }
+                return [.. gems.Where(t => t.DropLevel <= level)];
+            }
+        }
+    }
+
     static ItemCatalog.BaseType[] RewardPool(Player p, byte level, string category)
     {
         var items = ItemsFor(p);
-        var gemRows = category == "gem" ? GemSources.DropPool(items) : null;
+        if (category == "gem") return GemPools.GetOrCreateValue(items).AtLevel(items, level);
         IEnumerable<ItemCatalog.BaseType> candidates = category switch
         {
             "currency_items" => ItemDrops.Currency.Select(c => items.Find(c.Id)).OfType<ItemCatalog.BaseType>(),
@@ -20,9 +46,6 @@ public sealed partial class UltimatumModule
             _ => items.All.Where(t => category switch
             {
                 "divination_cards" => t.Class == "DivinationCard",
-                "gem" => t.Id != "Metadata/Items/Gems/SkillGemVaalPortal"
-                    && items.Gem(t) is { Variants: [{ Creatable: true }, ..] }
-                    && (gemRows!.Contains(t.Row) || t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)),
                 "jewellery" => t.Class is "Ring" or "Amulet" or "Belt" && ItemDrops.Droppable(t),
                 "maps" => t.Class == "Map" && ItemDrops.Droppable(t),
                 "abyss" => t.Class == "AbyssJewel" && !t.Id.EndsWith("/JewelAbyssConglomerate", StringComparison.Ordinal),

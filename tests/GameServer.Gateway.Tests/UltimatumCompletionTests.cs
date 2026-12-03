@@ -27,6 +27,12 @@ public sealed class UltimatumCompletionTests
             Assert.True(Program.Items.Gem(gem) is { Variants: [{ Creatable: true }, ..] });
             Assert.True(nativeGemRows.Contains(gem.Row) || gem.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal));
         });
+        var overlay = Program.Items.All.First(t => t.Supported && t.DropLevel <= 83
+            && !t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)
+            && !nativeGemRows.Contains(t.Row) && Program.Items.Gem(t) is { Variants: [{ Creatable: true }, ..] });
+        using (GemSources.RegisterOverlay("ultimatum-reward-test", overlay.Id))
+            Assert.Contains(overlay, Pool("gem"));
+        Assert.DoesNotContain(overlay, Pool("gem"));
         Assert.DoesNotContain(Pool("abyss"), t => t.Id.EndsWith("/JewelAbyssConglomerate", StringComparison.Ordinal));
         var overrides = new Dictionary<uint, int>();
         using var source = GameEvents.PlayerStatSources.Add("Game", (peer, stats) =>
