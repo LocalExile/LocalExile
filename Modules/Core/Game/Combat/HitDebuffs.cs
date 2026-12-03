@@ -384,7 +384,8 @@ public static partial class Game
         monster.PresentationChanged?.Invoke();
     }
 
-    static void ApplyVariableHinderLocked(SpawnedMonster monster, double now, double seconds, int slow, int regeneration = 0)
+    static void ApplyVariableHinderLocked(SpawnedMonster monster, double now, double seconds, int slow,
+        int regeneration = 0, int chaosTaken = 0)
     {
         if (seconds <= 0 || slow <= 0) return;
         int pct = HinderMagnitude(monster, slow);
@@ -397,6 +398,7 @@ public static partial class Game
         else hinders[same] = (Math.Max(until, hinders[same].Until), pct);
         if (regeneration < 0)
             HinderRegeneration.GetOrCreateValue(monster).Add(now, until, 0 - Math.Max(-100, regeneration));
+        RecordHinderChaosTakenLocked(monster, now, seconds, chaosTaken);
         monster.PresentationChanged?.Invoke();
     }
 
