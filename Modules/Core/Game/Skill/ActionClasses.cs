@@ -138,6 +138,9 @@ public static class ActionClasses
             },
         },
         new("BoneLance") { ActionDistance = _ => 90 },
+        // Flame Surge strikes the enemies in front of its caster: a monster uses it from its own attack distance
+        // (MonsterVarieties MaximumAttackDistance), not a spell's 120 cells (Fire Fury whipped from 60 cells away).
+        new("FlameWhip") { ActionDistance = _ => 0 },
         new("ShadowProjectiles") { ActionDistance = get => 45 * (100 + get(Stat.ProjectileSpeedPlusPct)) / 100 },
         new("SkeletalChains") { ActionDistance = get => SpellDistance(80, get) },
     }.Concat(ProjectileSpellClasses.Select(id => new ActionClass(id) { ActionDistance = get => SpellDistance(128, get) }))

@@ -492,6 +492,9 @@ public static class BossKits
             if (keepUnshaped && attack.Ranged && attack.Range < 45)
                 attack = attack with { Range = 45 };
             if (!Acts(attack) && !kept) continue;
+            // A storm (Fire Fury's Firestorm) is not cast again while its last one still falls: its falls already run
+            // the skill's whole duration, and back-to-back casts stacked three storms on the player at once.
+            if (attack.Storm is { DurationMs: > 0 } storm) cooldown = Math.Max(cooldown, storm.DurationMs / 1000d);
             var scaled = Scaled(attack);
             var (minRange, cdGroup) = KitSkillConstraints(catalog, effect, level, scaled.Range);
             if (scaled.Summon is not null && cooldown <= 0)

@@ -20,6 +20,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Monster packs in areas: on entry the area fills with its MonsterPacks at the area level (The Coast: crab and Drowned
   packs, some magic, at least 2 with a rare; cannibal packs at the bonfires) and the unique boss at the camp's
   `mapboss` point with its boss pack (Fire Fury beside the campfire, verified live 2026-10-18);
+  Fire Fury closes in for Flame Surge (13 cells) and her Firestorm draws its 30 falls, one storm at a time.
   Seeded pack plans repeat across server restarts.
   room points are found by fitting rooms to the doodads `-Walkmaps` captures.
   The Tidal Island's boat rooms are too sparse to fit and use their captured placement: Hailrake stands on the wreck.
