@@ -114,6 +114,30 @@ public sealed class MonsterBrainTests
     }
 
     [Fact]
+    public void The_planner_writes_notice_aggro_and_target_into_the_brain()
+    {
+        try
+        {
+            Game.MonsterAiNextForced = true;
+            using var h = new MonsterAiHarness();
+            var monster = h.AddMonster(0x3000, new PlayerWalk(159, 100, 8), MonsterAiHarness.Melee(),
+                aggroRange: 60, aggroed: false);
+
+            h.Plan(0);
+
+            var brain = MonsterBrains.Of(monster);
+            Assert.True(monster.Aggro);
+            Assert.Same(h.Player, monster.Target);
+            Assert.True(brain.Aggro);
+            Assert.Same(h.Player, brain.Target);
+        }
+        finally
+        {
+            Game.MonsterAiNextForced = false;
+        }
+    }
+
+    [Fact]
     public void MonsterBrains_returns_one_brain_per_monster()
     {
         var monster = new SpawnedMonster("brain", new PlayerWalk(100, 100, 8), 60, 2, 100);
