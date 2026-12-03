@@ -1619,9 +1619,7 @@ public static partial class Game
             if (targetMore != 1) rolled = rolled.Scale(targetMore);
             if (morePerCurse != 0 && m.HasCurses)
             {
-                int curses = 0;
-                foreach (var activeCurse in m.Curses.All.Values)
-                    if (now < activeCurse.Until) curses++;
+                int curses = TargetStateSnapshot.CountActiveCurses(m, now);
                 if (curses > 0) rolled = rolled.Scale(Math.Max(0, 1 + morePerCurse * (long)curses / 100d));
             }
             if (shockConduit) rolled = rolled.Scale(ConduitHitMore(conduitShock, conduitHitPct));
@@ -1703,7 +1701,7 @@ public static partial class Game
             if (hex is not null)
             {
                 if (id == hexblastTarget!.Value.Key) hexblastSplash = true;
-                TryConsumeHexblastHex(player, id, m, hex, GolemStat(placed.Own, Stat.HexblastPctChanceToNotConsumeHex));
+                TryConsumeHexblastHex(player, id, m, hex, GolemStat(placed.Own, Stat.HexblastPctChanceToNotConsumeHex), now);
             }
             if (arcSplit is not null)
                 WriteSpellProxyHit(arcSplit.Session, placed.Id, 0xffff, id, m,

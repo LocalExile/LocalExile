@@ -112,7 +112,8 @@ public static partial class Game
         int damage = (int)Math.Min(int.MaxValue, Math.Floor(amount));
         state.Carry = amount - damage;
         damage = PlayerTakenOverTime(player, damage, Get, ref state.TakenCarry,
-            IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.ChaosDamageTakenPlusPct),
+            IncomingResourceDefences.LessTakenPct(player.Pools, Get),
+            typedIncreasedPct: IncomingResourceDefences.ChaosOverTimeIncreasedPct(Get, player.InCausticCloud),
             finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
         return DamagePlayerChaosOverTime(player, damage, until, playerStats);
     }

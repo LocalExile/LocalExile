@@ -23,7 +23,9 @@ public static partial class Game
         EnsureWardBreakPools(player);
         EnsureOwnAuraPools(player);
         ReconcileDeathAura(player);
+        ReconcileFaminebind(player);
         EnsureFortificationPools(player);
+        EnsureEverlastingSacrificePools(player);
         ConfigureFortificationRecovery(player, player.Pools.Life, Get);
         ConfigureLeech(player, Get, CriticalOnLowLife(player, stats));
         ConfigureKillOnslaught(player, Get);

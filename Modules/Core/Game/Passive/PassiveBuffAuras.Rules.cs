@@ -34,7 +34,8 @@ public static partial class Game
     // (DamageStats.Conversion); null when none applies. Shaper of Flames' "Enemies Ignited by you have 40% of Physical
     // Damage converted to Fire Damage" joins it while the monster still carries an ignite from that source.
     // Call in the area's frame.
-    public static DamageConversion? EnemyAuraConversionLocked(Player player, SpawnedMonster m, (int X, int Y) playerAt, double now)
+    public static DamageConversion? EnemyAuraConversionLocked(Player player, SpawnedMonster m, (int X, int Y) playerAt, double now,
+        Func<uint, int>? stat = null)
     {
         if (!m.Hostile || player.PlayerLife == 0) return null;
         var at = m.Walk.Position(now);
@@ -50,24 +51,42 @@ public static partial class Game
                     if (target == Stat.BasePhysicalDamagePctToConvertToFire)
                         passivePhysToFire = ActorScale.Saturate((long)passivePhysToFire + value);
                 }
+        const int nearbyRadius = 30;
+        const uint nearbyFire = Stat.LocalNearbyEnemiesBasePhysicalDamagePctToConvertToFire;
+        int beltConversion = 0, shockConversion = 0;
+        AddItemConversions(player, playerAt);
+        foreach (var peer in player.Instance?.PlayersExcept(player.Id) ?? [])
+            if (peer.PlayerLife > 0 && !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Area, player.Area))
+                AddItemConversions(peer, peer.Walk.Position(now));
+
         int ignited = m.Ignites.ActivePhysicalConversion(now);
-        if (ignited > 0)
-            stats[Stat.BasePhysicalDamagePctToConvertToFire] = stats.GetValueOrDefault(Stat.BasePhysicalDamagePctToConvertToFire) + ignited;
+        if (stat is not null && m.Ignites.HasActiveIgniteFrom(player.Id, now))
+            ignited = Math.Max(ignited, stat(Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire));
+        if (ignited > 0 || beltConversion > 0)
+        {
+            const uint fire = Stat.BasePhysicalDamagePctToConvertToFire;
+            stats[fire] = ActorScale.Saturate((long)stats.GetValueOrDefault(fire) + ignited + beltConversion);
+        }
+        if (shockConversion > 0)
+        {
+            const uint lightning = Stat.BasePhysicalDamagePctToConvertToLightning;
+            stats[lightning] = ActorScale.Saturate((long)stats.GetValueOrDefault(lightning) + shockConversion);
+        }
         var conversion = DamageStats.Conversion(stats, Stats, attack: true);
         return conversion.IsEmpty ? null : conversion;
-    }
 
-    // The sum of one stat of the player's passive enemy auras on this monster at contact, by the radius at that moment
-    // (Overwhelm's base_critical_strike_multiplier_+ for its critical strikes on the player). Call in the area's frame.
-    public static int EnemyAuraStatLocked(Player player, SpawnedMonster m, (int X, int Y) playerAt, double now, uint stat)
-    {
-        if (!m.Hostile || player.PlayerLife == 0 || !(stat is var key)) return 0;
-        var at = m.Walk.Position(now);
-        long sum = 0;
-        foreach (var aura in PassiveBuffAuras.EnemyAurasFor([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player)], LeagueFor(player).HardMode, EnemyAuraActs))
-            if (Dist(at, playerAt) <= aura.Radius)
-                foreach (var (s, value) in aura.Stats) if (s == key) sum += value;
-        return (int)Math.Clamp(sum, int.MinValue, int.MaxValue);
+        void AddItemConversions(Player owner, (int X, int Y) position)
+        {
+            if (Dist(at, position) <= nearbyRadius)
+            {
+                int nearby = ReferenceEquals(owner, player) && stat is not null ? stat(nearbyFire) : PlayerStat(owner, nearbyFire);
+                if (ReferenceEquals(owner, player)) nearby -= Math.Max(0, passivePhysToFire);
+                beltConversion = Math.Max(beltConversion, nearby);
+            }
+            if (m.Ailments.HasShockFrom(owner.Id, now))
+                shockConversion = Math.Max(shockConversion,
+                    PlayerStat(owner, Stat.EnemiesShockedByYouHavePhysicalDamagePctConvertedToLightning));
+        }
     }
 
     // Strongest (most negative) non-stacking reduction for one stat across this monster's applied passive enemy auras

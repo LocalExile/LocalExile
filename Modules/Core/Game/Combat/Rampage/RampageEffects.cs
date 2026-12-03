@@ -264,6 +264,7 @@ public static partial class Game
         }
         if (own.Get(Stat.GlobalChanceToBlindOnHitPct) > 0 && target.Mods.Effects[Stat.CannotBeBlinded] == 0)
         {
+            if (target.RampageBlindUntil <= now) target.RampageBlindFrom = now;
             target.RampageBlindUntil = now + 4 * (1 + own.Get(Stat.BlindDurationPlusPct) / 100.0);
             ushort buff = player.RampageWorld.Blinds.TryGetValue(id, out var old) ? old.Buff : player.NextBuff++;
             player.RampageWorld.Blinds[id] = (target.RampageBlindUntil, buff);

@@ -3435,25 +3435,24 @@ public static partial class Game
             now: now, cannotCrit: MonsterAttackCannotCrit(player, m, a, now)
                 || (StatOf(Stat.EnemiesPoisonedByYouCannotDealCriticalStrikes) != 0 && m.Poisons.Stacks(now) > 0),
             additionalCritical: PlayerBrittleCriticalChance(player, now) + StatOf(Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf),
-            // Overwhelm's aura lowers the multiplier of a monster in it: -30 base_critical_strike_multiplier_+.
-            extraCriticalMultiplier: () => EnemyAuraStatLocked(player, m, here, now, Stat.BaseCriticalStrikeMultiplierPlus),
-            baseCritPermyriad: baseCritPermyriad,
+            extraCriticalMultiplier: null, baseCritPermyriad: baseCritPermyriad,
             increasedCriticalAgainstTarget: ActorScale.Saturate(enemyCritAgainstSelf + a.ProjectileFormCriticalIncreasePct),
             forceCritical: !a.Secondary && StatOf(Stat.AlwaysTakeCriticalStrikes) != 0, damageSuppressed: damageSuppressed,
             blindViewer: player);
         // The player's passive enemy auras with a conversion: the hit and its ailment base convert alike, so ignite
         // sees the converted damage. Converting does not remove stun, so the hit recovery below reads a.Damage.
-        var baseHit = baseDamage.Scale(SpiderOutgoingFactor(m, now));
+        var baseHit = baseDamage.Scale(SpiderOutgoingFactor(m, now) * IntimidateOutgoingFactor(m, now));
         if (EnemyAuraConversionLocked(player, m, here, now) is { } auraConversion)
             (rolled, baseHit) = (rolled.Convert(auraConversion), baseHit.Convert(auraConversion));
-        // Glacial Wave, Sap and Frigid Wake: less/reduced damage dealt scales both the hit and its ailment base.
+        // Damage modifiers shared by the hit and the ailment base.
         double lessened = m.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(m, now)
             * SigilEnemyDamageFactor(player, m, now)
             * PlaguebringerEnemyDamageFactorLocked(player, m, now)
             * CompanionTauntedHitAgainstOtherFactor(player, m, now)
-            * BringTheBattleFactor(player, m, player.Id, now)
-            * EnemyAuraHitDamageFactorLocked(player, m, here, now);
-        if (lessened < 1) (rolled, baseHit) = (rolled.Scale(lessened), baseHit.Scale(lessened));
+            * BringTheBattleFactor(player, m, player.Id, now);
+        if (lessened < 1) baseHit = baseHit.Scale(lessened);
+        double hitFactor = lessened * EnemyAuraHitDamageFactorLocked(player, m, here, now);
+        if (hitFactor < 1) rolled = rolled.Scale(hitFactor);
         double eleAuraFactor = EnemyAuraElementalDamageFactorLocked(player, m, here, now);
         if (eleAuraFactor < 1)
         {
@@ -3517,7 +3516,8 @@ public static partial class Game
         bool isAreaHit = a.AreaRadius > 0 || a.Projectile is { AreaRadius: > 0 } || a.Projectile is { Lobbed: true };
         bool halfAreaDamage = isAreaHit && StatOf(Stat.TakeHalfAreaDamageFromHitPctChance) is int halfAreaChance and > 0
             && GameServer.Core.World.RandomRolls.Chance(halfAreaChance, 100, player.IncomingHitRandom);
-        double reservationFactor = ReservationHitTakenFactor(player, m, now, StatOf) * RavenousTakenFactor(player, m);
+        double reservationFactor = ReservationHitTakenFactor(player, m, now, StatOf) * RavenousTakenFactor(player, m)
+            * FocalPointTakenFactor(player, m, now, StatOf);
         double windDancer = WindDancerHitFactor(player, attackHit, now, stats) * InfusedChannellingHitFactor(player, now);
         double spellTakenFinal = spellHit && StatOf(Stat.RareMonsterModSpellDamageTakenPlusPctFinal) is int spellFinal and not 0
             ? Math.Max(0, 1.0 + spellFinal / 100.0) : 1.0;
@@ -3544,7 +3544,7 @@ public static partial class Game
             double unblockedRaw = value * PlayerAilmentDamageTakenFactor(player, now,
                     extraTakenPct + PlayerDamageTaken.IncreasedPct(type, melee: !a.Ranged && attackHit, StatOf, spell: spellHit, projectile: projectile))
                 * reservationFactor * ReservationTypedHitTakenFactor(player, type, now, StatOf) * windDancer * opportunisticFactor
-                * spellTakenFinal * (halfAreaDamage ? 0.5 : 1.0);
+                * spellTakenFinal * PlayerDamageTaken.TypedFinalFactor(type, StatOf) * (halfAreaDamage ? 0.5 : 1.0);
             value = (int)Math.Round(unblockedRaw * (blocked ? PlayerDamageTaken.BlockedPct(type, StatOf) / 100.0 : 1));
             int unblockedValue = blocked ? (int)Math.Round(unblockedRaw) : value;
             // Suppression prevents calculated damage. Armour must see the unsuppressed hit, and flat taken damage
@@ -3686,6 +3686,16 @@ public static partial class Game
         foreach (var received in GameEvents.HitReceived.For(player)) received(player, m, a, blocked);
         RecordIncomingHitLocked(player, now, spellHit, blocked, suppressed, lifeDamage, damage > 0, monsterCritical,
             projectile: projectile, attack: attackHit, attacker: m, fireDamage: Math.Clamp(fireDamage, 0, Math.Max(0, damage)));
+        if (blocked)
+        {
+            ConsecrateOnBlockLocked(player, now, stats);
+            DesecrateOnBlockLocked(player, now, stats);
+            ItemCursesOnBlockLocked(player, m, now, stats, spellHit, projectile, attackHit && !projectile && !a.Ranged);
+            CreateTarOnBlockLocked(player, now, stats);
+        }
+        if (attackHit) ChilledGroundWhenHitByAttackLocked(player, now, stats);
+        SmokeCloudWhenHitLocked(player, now, stats);
+        RandomHexWhenHitLocked(player, m, now, stats);
         BarkskinOnEnemyHitLocked(player, attackHit, spellHit, now, stats);
         GameEvents.RunMonsterHitPlayer(player, id, m, now);
         if (report.Taken is { } hitTaken)
@@ -3719,8 +3729,10 @@ public static partial class Game
         RecordHardcoreDeath(player);
         // Retail PoE melee thorns (*_damage_to_return_to_melee_attacker): reflected flat damage to melee attackers on hit,
         // including blocked hits; mitigated by monster PDR/resistances; cannot crit/leech/inflict ailments/re-reflect.
-        if (attackHit && !a.Ranged && !projectile)
-            ApplyMeleeThornsToMonsterLocked(player, id, m, stats, now);
+        bool meleeAttacker = attackHit && !a.Ranged && !projectile;
+        int fireOnBlock = blocked ? StatOf(Stat.FireDamageToReturnOnBlock) : 0;
+        if (meleeAttacker || fireOnBlock > 0)
+            ReturnIncomingDamageLocked(player, id, m, stats, now, meleeAttacker, fireOnBlock);
         bool spirit = m.Rarity == MonsterRarity.Unique
             && SpiritChieftainsWhenHitLocked(player, stats, blocked, monsterCritical, Math.Max(0, lifeBefore - player.PlayerLife));
         PlayerRecoveryIntent? recovery = null;

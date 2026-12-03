@@ -527,7 +527,8 @@ public static partial class Game
                     attackGains: AttackAilmentGains.Capture(playerStats, attack: true),
                     projectileDamage: false, projectileFreezeChance: 0, meleeStrike: true,
                     weaponWitherChance: local?.GetValueOrDefault(global::Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
-                    maceOrSceptreContact: MaceOrSceptreContact(swingWeapon.ItemClass, local), weaponAllDamageChills: allDamageChills);
+                    maceOrSceptreContact: MaceOrSceptreContact(attackSource.ItemClass, local),
+                    weaponAllDamageChills: allDamageChills);
                 MasteryMechanics.OnHitChargeBuffsLocked(player, playerStats, skillStats, m, spell: false, attack: true, now, AreaRng(player));
                 if (critical) TryDeathmarkedLocked(player, m, now, playerStats);
                 List<byte[]>? ignited = null, bled = null;
@@ -553,8 +554,8 @@ public static partial class Game
                 // chance to Fortify" rolls for this skill too.
                 var fortificationDamage = RawFortificationDamage(rolled, critical, multiplier);
                 var fortifySkill = WithStrikeFortifySkillStat(playerStats, skillStats, strike: true);
-                bool fortifiedThisHit = !fortificationGranted && (fortificationGranted = FortificationOnHitLocked(player, m,
-                    fortificationDamage, melee: true, playerStats, fortifySkill));
+                bool fortifiedThisHit = !fortificationGranted && (fortificationGranted = FortificationOnDamageLocked(player, m,
+                    fortificationDamage, melee: true, playerStats, fortifySkill, weaponClass: weapon.ItemClass));
                 if (fortifiedThisHit) AfterFortificationGainLocked(player, playerStats);
                 if (hit.Life == 0) FortificationOnMeleeKillLocked(player, m, playerStats, skillStats);
                 stun = stun with { FortificationDamage = fortificationDamage, Fortified = fortifiedThisHit };

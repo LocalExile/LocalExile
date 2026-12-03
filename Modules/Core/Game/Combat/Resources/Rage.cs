@@ -62,7 +62,7 @@ public static partial class Game
 
     static bool RageOnHitWithWeaponLocked(Player player, bool attack, bool melee, bool critical, string? weaponClass,
         IReadOnlyDictionary<uint, int>? own = null, Random? random = null, IReadOnlyDictionary<uint, int>? playerStats = null,
-        string? secondWeaponClass = null, SpawnedMonster? target = null)
+        string? secondWeaponClass = null, SpawnedMonster? target = null, int retaliationRage = 0)
     {
         if (player.Character.Name is null || player.Closed || player.LeavingArea || player.RageRetired
             || player.Paused || player.PlayerLife == 0) return false;
@@ -82,16 +82,18 @@ public static partial class Game
                 inputs = inputs with { GainOnAttackHit = ActorScale.Saturate(inputs.GainOnAttackHit + weaponRage) };
             }
         }
+        if (retaliationRage > 0 && target is { Hostile: true, Invulnerable: false })
+            inputs = inputs with { GainOnHit = ActorScale.Saturate((long)inputs.GainOnHit + retaliationRage) };
         if (attack && target is not null && TrarthusAttachmentRage(player, target) is > 0 and var trarthusRage)
             inputs = inputs with { GainOnAttackHit = ActorScale.Saturate((long)inputs.GainOnAttackHit + trarthusRage) };
         return player.Rage.Hit(ProjectileWorldTime(player), inputs, attack, melee, critical, (random ?? AreaRng(player)).Next(100),
             soulGainPrevention: Get(Stat.HasSoulGainPrevention) != 0);
     }
 
-    internal static void RageOnMarkedStunLocked(Player player, int rage, double now)
+    internal static void GainRageLocked(Player player, int rage, IReadOnlyDictionary<uint, int>? stats = null)
     {
         if (player.RageRetired || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return;
-        var stats = CharacterPlayerStats(player);
+        stats ??= CharacterPlayerStats(player);
         int Get(uint name) => RageStat(stats, name);
         player.Rage.Gain(rage, ProjectileWorldTime(player), RageStats.Inputs(player, Get), Get(Stat.HasSoulGainPrevention) != 0);
     }

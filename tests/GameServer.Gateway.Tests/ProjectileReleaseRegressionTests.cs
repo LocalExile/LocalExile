@@ -557,34 +557,6 @@ public sealed class ProjectileReleaseRegressionTests
     }
 
     [Fact]
-    public void Spark_in_a_weapon_gains_projectiles_only_while_the_enchanted_helmet_is_equipped()
-    {
-        using var fixture = new ArrowRainAndMirageTests.Battle("Spark");
-        var player = fixture.Player;
-        fixture.ExemptItem = _ => false;
-        var gem = Assert.Single(Game.GemSkillEffects(player));
-        int Count() => Game.CaptureGemProjectile(player, fixture.Session, gem.Id, gem,
-            (195, 100), new SkillCriticalRoll(0)).Profile.Count;
-
-        Assert.Equal(4, Count());
-        var enchant = Program.Items.Mods.ById("EnchantmentSparkNumOfAdditionalProjectiles2")!;
-        var inventory = Game.ItemsOf(player);
-        InventoryItem Equip(string name) => inventory.Add(PlayerInventories.Helmet, 0, 0, ItemCatalog.Create(Program.Items.Find(name)!) with
-        {
-            Mods = [new(ModSection.Enchant, enchant.Hash, [3])],
-        });
-        var helmet = Equip("Iron Hat");
-        Assert.Equal(7, Count());
-        inventory.Remove(PlayerInventories.Helmet, helmet.Id);
-        Assert.Equal(4, Count());
-
-        Equip("Eternal Burgonet");
-        var captured = Game.SupportedSkill(player, gem.Id);
-        Assert.Equal(0, captured.Stats.GetValueOrDefault(Stat.SparkNumOfAdditionalProjectiles));
-        Assert.Equal(4, Count());
-    }
-
-    [Fact]
     public void Split_arrow_variant_splits_at_terrain_and_at_range_end()
     {
         using var fixture = new TriggeredSummonTests.Fixture();

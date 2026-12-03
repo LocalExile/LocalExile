@@ -155,7 +155,7 @@ public static partial class Game
                 elementalSkill: IsElementalSkill(Player, supported.Effect));
             var mods = HitResistMods(caster, own);
             var penetration = Penetration.Of(caster, Stats, false, own);
-            var ailmentRows = AilmentPanelStats.Compute(new("secondary", false), packet, conversion, Get);
+            var ailmentRows = AilmentPanelStats.Compute(new("secondary", false) { CapturePoisonAgainstVines = true }, packet, conversion, Get);
             var ignite = RepeatAilment(IgniteSettingsFrom(ailmentRows, "secondary", Get, Player), multiplier);
             var poison = RepeatAilment(PoisonSettingsFrom(ailmentRows, "secondary", Get, player: Player), multiplier);
             var blind = BlindHitInput.Capture(caster, own);

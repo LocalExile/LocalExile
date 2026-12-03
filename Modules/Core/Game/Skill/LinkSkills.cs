@@ -492,9 +492,13 @@ public static partial class Game
             player.PlayerLife = 0;
             player.EnergyShield.Empty();
         }
+        int deathEpoch = player.IncomingHitEpoch;
         if (ended.Count > 0) LinksChangedLocked(player);
         if (bytes.Count > 0) await Send(player, [.. bytes], $"0x01c2 links end: {string.Join("; ", ended)}");
-        if (died) await PlayerDied(player, $"0x0055 death screen ({player.Character.League ?? "?"} league, a linked target died)");
+        if (died)
+            await PlayerDiedAtEpoch(player, $"0x0055 death screen ({player.Character.League ?? "?"} league, a linked target died)",
+                deathEpoch, InstanceProtocol.DeathKindNormal,
+                waiveExperiencePenalty: playerStats.GetValueOrDefault(Stat.LinkSkillLoseNoExperienceOnLinkTargetDeath) != 0);
         else if (paid || lifePaid > 0) await SendSkillCost(player, lifePaid, null);
         if (ended.Count > 0) await SendCharacterStats(player, PlayerStatChange.Sources);
     }

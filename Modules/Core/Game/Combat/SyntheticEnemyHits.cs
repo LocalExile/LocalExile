@@ -39,6 +39,12 @@ public static partial class Game
                 new DamageModel.ResistanceValue(Resistance(player, t), MaxResistance(player, t)), player.IncomingHitRandom, out bool ninety);
             var immune = PlayerImmunities(player, stats);
             int blockChance = spell ? player.Pools.SpellBlockChance : player.Pools.BlockChance;
+            var map = MapModsOf(player);
+            if (stats.GetValueOrDefault(Stat.NeverBlock) != 0
+                || stats.GetValueOrDefault(spell ? Stat.CannotBlockSpells : Stat.CannotBlockAttacks) != 0
+                || map is not null && (map.Get(Stat.MapPlayerCannotBlock) != 0
+                    || map.Get(spell ? Stat.MapPlayerCannotBlockSpells : Stat.MapPlayerCannotBlockAttacks) != 0))
+                blockChance = 0;
             bool luckyBlock = spell ? player.Pools.SpellBlockLucky : player.Pools.AttackBlockLucky;
             bool unluckyBlock = spell ? player.Pools.SpellBlockUnlucky : player.Pools.AttackBlockUnlucky;
             bool blocked = block && DamageModel.Blocks(blockChance, player.IncomingHitRandom.NextDouble() * 100, luckyBlock, unluckyBlock);

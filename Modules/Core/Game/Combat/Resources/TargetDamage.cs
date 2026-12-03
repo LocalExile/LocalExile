@@ -237,7 +237,7 @@ public static partial class Game
                 DamageType.Fire when AilmentOn(target, AilmentType.Ignite, now) => 1,
                 DamageType.Cold when AilmentOn(target, AilmentType.Chill, now) || AilmentOn(target, AilmentType.Freeze, now) => 1,
                 DamageType.Lightning when AilmentOn(target, AilmentType.Shock, now) => 1,
-                DamageType.Chaos when target.HasCurses => target.Curses.All.Values.Where(curse => curse.Until > now)
+                DamageType.Chaos when target.HasCurses => target.Curses.Applications.Where(curse => curse.Until > now)
                     .Select(curse => curse.Effect).Distinct(StringComparer.Ordinal).Count(),
                 _ => 0,
             };
@@ -276,6 +276,14 @@ public static partial class Game
             if (m.Rarity is (MonsterRarity.Rare or MonsterRarity.Unique) && m.Hostile && !m.Dead && m.Life > 0 && !m.WorldHidden
                 && Dist(here, m.Walk.Position(at)) <= radius && ++count == 2) return false;
         return true;
+    }
+
+    static double FocalPointTakenFactor(Player player, SpawnedMonster attacker, double now, Func<uint, int> get)
+    {
+        int percent = get(Stat.DamageTakenPlusPctFinalFromEnemiesNearMarkedEnemy);
+        if (percent == 0 || ActiveMarkTarget(player, now) is not { } marked || marked == attacker) return 1;
+        return Dist(attacker.Walk.Position(now), marked.Walk.Position(now)) <= Slayer.NearbyRadius
+            ? DamageFactor(percent) : 1;
     }
 
     static double DamageFactor(int percent) => percent == 0 ? 1 : Math.Max(0, 1 + percent / 100d);

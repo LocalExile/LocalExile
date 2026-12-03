@@ -26,8 +26,10 @@ public sealed class FortificationState
         ExpiryRate = rate;
     }
     double lastTime = double.NegativeInfinity, nextHitGain = double.NegativeInfinity;
-    int activeMaximum = BaseMaximum;
+    int activeMaximum = BaseMaximum, recoveryAdditiveFloor, recoveryMinimum;
     public double StackSeconds { get; private set; }
+    internal double Time => lastTime;
+    internal Action<double, double, long>? RecoveryInterval;
     readonly record struct Grant(int Count, double ExpiresAt);
     public readonly record struct Carried(int Count, double Remaining);
     public sealed record Transfer(IReadOnlyList<Carried> Grants, double HitDelay);
@@ -63,6 +65,13 @@ public sealed class FortificationState
         {
             LatestExpiry = latestExpiry,
         };
+    }
+
+    public void SetRecoveryFloors(double now, int additiveFloor, int minimumOverride)
+    {
+        Advance(now);
+        recoveryAdditiveFloor = Math.Max(0, additiveFloor);
+        recoveryMinimum = Math.Max(0, minimumOverride);
     }
 
     /// <summary>Each separately timed grant counts as one buff, regardless of its number of stacks.</summary>
@@ -113,6 +122,7 @@ public sealed class FortificationState
         lastTime = nextHitGain = double.NegativeInfinity;
         StackSeconds = 0;
         activeMaximum = BaseMaximum;
+        recoveryAdditiveFloor = recoveryMinimum = 0;
     }
 
     public Transfer Carry(double now)
@@ -131,6 +141,12 @@ public sealed class FortificationState
         nextHitGain = now + Math.Max(0, carried.HitDelay);
     }
 
+    internal long RecoveryStacksAt(double at)
+    {
+        long count = grants.Where(grant => grant.ExpiresAt > at).Sum(grant => (long)grant.Count);
+        return Math.Max(Math.Min(count + recoveryAdditiveFloor, activeMaximum), recoveryMinimum);
+    }
+
     void Advance(double now)
     {
         if (!double.IsFinite(now) || now < 0) throw new ArgumentOutOfRangeException(nameof(now));
@@ -142,8 +158,9 @@ public sealed class FortificationState
             foreach (double boundary in grants.Select(g => g.ExpiresAt).Where(t => t > from && t < now)
                 .Distinct().Order().Append(now))
             {
-                long count = grants.Where(g => g.ExpiresAt > from).Sum(g => (long)g.Count);
-                StackSeconds += Math.Min(count, activeMaximum) * (boundary - from);
+                long effective = RecoveryStacksAt(from);
+                StackSeconds += effective * (boundary - from);
+                if (boundary > from) RecoveryInterval?.Invoke(from, boundary, effective);
                 from = boundary;
             }
         }

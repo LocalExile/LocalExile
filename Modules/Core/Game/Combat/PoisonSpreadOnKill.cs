@@ -133,6 +133,7 @@ public static partial class Game
             {
                 player.Area.ActivePoisonMonsters.Add(mid);
                 InflictedLocked(player, m, AilmentType.Poison, now + lasts / m.RecipientDebuffRate);
+                ApplyIcefangChillLocked(player, m, now, sources.GetValueOrDefault);
                 ShowPoisonBuff(player, mid, m, PoisonBuffToShow(player, m, now));
                 spread++;
             }

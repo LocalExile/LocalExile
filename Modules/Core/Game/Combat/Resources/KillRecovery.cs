@@ -91,8 +91,11 @@ public static partial class Game
             k = k with { LifePct = ActorScale.Saturate((long)k.LifePct + conditions.PoisonedLifePct) };
         if (conditions.LifePctPerWither != 0 && m.WitherStacksAtDeath > 0)
             k = k with { LifePct = ActorScale.Saturate((long)k.LifePct + (long)m.WitherStacksAtDeath * conditions.LifePctPerWither) };
-        k = k with { Life = k.Life + (session.RecoversLife ? m.Curses[Stat.LifeGrantedWhenKilled] + (tincture?.Life ?? 0) : 0),
-            Mana = k.Mana + m.Curses[Stat.ManaGrantedWhenKilled] + (tincture?.Mana ?? 0) };
+        CaptureDeathCurseStats(m, now);
+        int markLife = m.CurseStatsAtDeath?.GetValueOrDefault(Stat.LifeGrantedWhenKilled) ?? 0;
+        int markMana = m.CurseStatsAtDeath?.GetValueOrDefault(Stat.ManaGrantedWhenKilled) ?? 0;
+        k = k with { Life = k.Life + (session.RecoversLife ? markLife + (tincture?.Life ?? 0) : 0),
+            Mana = k.Mana + markMana + (tincture?.Mana ?? 0) };
         static double Amount(int flat, int pct, uint maximum) => Math.Floor(flat + maximum * (double)pct / 100);
         uint life = player.PlayerLife, mana = player.PlayerMana;
         int medallionPct = session.RecoversLife && !session.LifeGainOnHitBlocked ? BloodsoakedRecoveryPct(player, attackHit: false) : 0;

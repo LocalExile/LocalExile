@@ -119,7 +119,14 @@ public static class PlayerDamageTaken
         .Concat(DamageTypes.ConversionOrder.Select(TypedAvoid))
         .Concat(DamageTypes.ConversionOrder.Select(TypedFlat))
         .Concat([Increased, ElementalIncreased, MeleeIncreased, SpellIncreased, FlatPhysicalFromAttacks, Blocked, ElementalBlocked,
-            ManaShield, ManaBeforeLife, GlancingBlows, AvoidEach, ItemChargeDefences.ElementalHitTaken]);
+            ManaShield, ManaBeforeLife, GlancingBlows, AvoidEach, ItemChargeDefences.ElementalHitTaken,
+            Stat.ElementalDamageTakenPlusPctFinal]);
+
+    internal static double ElementalFinalFactor(Func<uint, int> get) =>
+        Math.Max(0, 1 + get(Stat.ElementalDamageTakenPlusPctFinal) / 100d);
+
+    internal static double TypedFinalFactor(DamageType type, Func<uint, int> get) =>
+        DamageTypes.IsElemental(type) ? ElementalFinalFactor(get) : 1;
 
     /// <summary>"X% chance to Avoid Fire Damage from Hits" and the other types', plus "... Damage of each Type": this
     /// type's chance that a hit deals none of it, at most 75% (wiki Avoidance).</summary>

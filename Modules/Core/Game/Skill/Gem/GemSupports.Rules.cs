@@ -237,6 +237,7 @@ public static partial class Game
             own[Stat.NoManaCost] = 1;
         if (local.GetValueOrDefault(Stat.LocalDisplaySpendEnergyShieldForCostsBeforeManaForSocketedSkills) != 0)
             own[Stat.SpendEnergyShieldForCostsBeforeMana] = 1;
+        ApplySocketedDamageModifiers(local, own);
         // Stats.dat marks this enchant local to the helmet. The gem level/quality lookup above has already
         // qualified this player's equipment, including for a skill captured immediately after a gear change.
         const uint sparkProjectiles = Stat.SparkNumOfAdditionalProjectiles;
@@ -420,6 +421,20 @@ public static partial class Game
             }
         }
         return Supports.Resolve(effect, candidates, SkillsFor(player), weaponClass, level, sourceIsGem, allOneHandMelee);
+    }
+
+    static void ApplySocketedDamageModifiers(IReadOnlyDictionary<uint, int> local, Dictionary<uint, int> own)
+    {
+        // Item mods can also grant a native support that delivers the same effect.
+        CopyFallback(Stat.LocalDisplaySocketedGemsElementalDamagePlusPctFinal, Stat.EssenceSupportElementalDamagePlusPctFinal);
+        CopyFallback(Stat.LocalDisplaySocketedGemsDamageOverTimePlusPctFinal, Stat.EssenceSupportDamageOverTimePlusPctFinal);
+        CopyFallback(Stat.LocalDisplaySocketedGemsDamagePlusPctFinalWhileOnLowLife, Stat.EssenceHysteriaBootsDamagePlusPctFinalWhileOnLowLife);
+
+        void CopyFallback(uint localKey, uint supportKey)
+        {
+            if (own.GetValueOrDefault(supportKey) == 0 && local.GetValueOrDefault(localKey) is var percent and not 0)
+                own[localKey] = percent;
+        }
     }
 
     static void ApplySupportStats(Player player, Dictionary<uint, int> own, IReadOnlyList<GemSupports.Applied> supports)
@@ -651,7 +666,7 @@ public static partial class Game
     enum SkillCostScope
     {
         None = 0, Spell = 1, Curse = 2, Spectre = 4, Minion = 8, Trap = 16, Mark = 32, Lightning = 64,
-        Mine = 128, Attack = 256, TotemAura = 512,
+        Mine = 128, Attack = 256, TotemAura = 512, Retaliation = 1024,
     }
 
     static SkillCostScope SkillCostScopeFor(SkillCatalog skills, SupportedGem skill)
@@ -659,6 +674,7 @@ public static partial class Game
         var placed = PlacedKind(skill);
         return (skills.IsSpell(skill.Effect) ? SkillCostScope.Spell : SkillCostScope.None)
             | (skills.IsAttack(skill.Effect) ? SkillCostScope.Attack : SkillCostScope.None)
+            | (skills.IsRetaliation(skill.Effect) ? SkillCostScope.Retaliation : SkillCostScope.None)
             | (skills.HasType(skill.Effect, "AppliesCurse") ? SkillCostScope.Curse : SkillCostScope.None)
             | (skills.HasType(skill.Effect, "Mark") ? SkillCostScope.Mark : SkillCostScope.None)
             | (skills.EffectId(skill.Effect) is "RaiseSpectre" or "RaiseSpectreAltX" ? SkillCostScope.Spectre : SkillCostScope.None)
@@ -834,11 +850,15 @@ public static partial class Game
     public static void HallowOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now,
         IReadOnlyDictionary<uint, int>? playerStats)
     {
-        if (skill is null || skill.GetValueOrDefault(Stat.SupportHallowInflictHallowingFlameOnMeleeHit) == 0) return;
-        double seconds = Math.Max(0, skill.GetValueOrDefault(Stat.HallowingFlameDurationMs)) / 1000.0;
-        if (seconds <= 0) return;
+        int supportedDuration = skill is not null && skill.GetValueOrDefault(Stat.SupportHallowInflictHallowingFlameOnMeleeHit) != 0
+            ? skill.GetValueOrDefault(Stat.HallowingFlameDurationMs) : 0;
+        if (supportedDuration <= 0 && m.HallowingFlameUntil > now) return;
         playerStats ??= CharacterPlayerStats(player);
-        long magnitude = (long)skill.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct)
+        if (supportedDuration <= 0
+            && !RandomRolls.Chance(playerStats.GetValueOrDefault(Stat.InflictHallowingFlameOnMeleeHitChancePct), 100, AreaRng(player)))
+            return;
+        double seconds = supportedDuration > 0 ? supportedDuration / 1000d : 6;
+        long magnitude = (long)(skill?.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct) ?? 0)
             + (!ReferenceEquals(skill, playerStats) ? playerStats.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct) : 0);
         SetHallowingFlameLocked(player, m, now, seconds, magnitude);
     }
@@ -1503,7 +1523,7 @@ public static partial class Game
             ? BurningWeaponMeleeModifier(attackWeapon) : 0;
         bool unarmedMeleeScaling = types.Contains(19) && !projectile && !skills.RequiresShield(gem.Effect);
         return new(raw, hitStats, conversion, attack,
-            Melee: attack && types.Contains(19), Area: attack ? (iceShot && area is bool iceArea ? iceArea : types.Contains(7))
+            Melee: attack && !projectile && types.Contains(19), Area: attack ? (iceShot && area is bool iceArea ? iceArea : types.Contains(7))
                 : Get(Stat.IsAreaDamage) != 0,
             Projectile: attack ? types.Contains(2) : Get(Stat.BaseIsProjectile) != 0, modifiers, types, plan, caster,
             WieldingWand: attackWeapon?.WieldingWand == true, WieldingBow: attackWeapon?.Bow == true, Secondary: secondary, ActiveSkill: SkillPoisonStats.ActiveSkillId(gem.Effect))
