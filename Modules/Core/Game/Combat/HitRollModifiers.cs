@@ -15,6 +15,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     public bool IgnoreLightningResistance { get; init; }
     public int DoubleDamageVsBleedingChance { get; init; }
     int DoubleStrikeDoubleDamageVsBleedingChance { get; init; }
+    public int ElementalExtraRolls { get; init; }
 
     public static HitRollModifiers From(Func<uint, int> get) => new(
         get(Stat.BaseExtraDamageRolls), get(Stat.BaseEnemyExtraDamageRolls),
@@ -34,6 +35,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         FireExtraRolls = get(Stat.ExtraDamageRollsWithFireDamageIfHaveBlockedAttackRecently),
         ColdExtraRolls = get(Stat.ExtraDamageRollsWithColdDamageIfHaveSuppressedSpellDamageRecently),
         LightningExtraRolls = get(Stat.ExtraDamageRollsWithLightningDamageIfHaveBlockedSpellRecently),
+        ElementalExtraRolls = get(Stat.ElementalDamageAdditionalRollsLuckyShocked) != 0 && get(Stat.IsShocked) != 0 ? 1 : 0,
     };
 
     public int FireExtraRolls { get; init; }
@@ -125,14 +127,24 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         DoubleDamageChance = ActorScale.Saturate(DoubleDamageChance + chance),
     };
 
-    DamagePacket RollHitPacket(DamagePacket packet, Random random) =>
-        FireExtraRolls == 0 && ColdExtraRolls == 0 && LightningExtraRolls == 0
-            ? packet.Roll(random, DamageExtraRolls)
-            : packet.RollPerType(random, DamageExtraRolls,
-                ActorScale.Saturate((long)DamageExtraRolls + LightningExtraRolls),
-                ActorScale.Saturate((long)DamageExtraRolls + ColdExtraRolls),
-                ActorScale.Saturate((long)DamageExtraRolls + FireExtraRolls),
-                DamageExtraRolls);
+    /// <summary>Lucky or unlucky rolls per damage type. Elemental luck while shocked does not stack with global luck
+    /// (the larger count wins, or it cancels one unlucky roll); the per-element luck after a recent block or suppress
+    /// adds on top of the elemental count, and each count is absolute (0 is neither lucky nor unlucky).</summary>
+    internal DamagePacket RollHitPacket(DamagePacket packet, Random random)
+    {
+        int nonElemental = DamageExtraRolls;
+        int elemental = ElementalExtraRolls == 0 ? nonElemental
+            : nonElemental < 0 ? nonElemental + ElementalExtraRolls
+            : Math.Max(nonElemental, ElementalExtraRolls);
+        if (FireExtraRolls == 0 && ColdExtraRolls == 0 && LightningExtraRolls == 0)
+            return elemental == nonElemental ? packet.Roll(random, nonElemental)
+                : packet.RollElemental(random, nonElemental, elemental);
+        return packet.RollPerType(random, nonElemental,
+            ActorScale.Saturate((long)elemental + LightningExtraRolls),
+            ActorScale.Saturate((long)elemental + ColdExtraRolls),
+            ActorScale.Saturate((long)elemental + FireExtraRolls),
+            nonElemental);
+    }
 
     // Ordinary hits keep their existing draw order. A critical-only chance defers the one multiplier roll
     // until the hit has confirmed its critical strike.

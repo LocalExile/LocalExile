@@ -274,6 +274,17 @@ public static partial class Game
             && Get(Stat.AttacksChanceToPoisonPctOnMaxFrenzyCharges) is int attackPoison && attackPoison != 0)
             finalAdded[Stat.ChanceToPoisonOnHitWithAttacksPct] = ActorScale.Saturate(
                 (long)finalAdded.GetValueOrDefault(Stat.ChanceToPoisonOnHitWithAttacksPct) + attackPoison);
+        bool AtMaximum(ChargeType t) =>
+            StandardChargesAtMaximum(held[t], limits[t].Maximum, converted[t], CountsAsMax(t));
+        if (AtMaximum(ChargeType.Endurance))
+        {
+            if (Get(Stat.CannotBeStunnedWhileAtMaxEnduranceCharges) != 0)
+                finalAdded[Stat.BaseCannotBeStunned] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(Stat.BaseCannotBeStunned) + 1);
+            if (Get(Stat.GainVaalPactWhileAtMaximumEnduranceCharges) != 0)
+                finalAdded[Stat.KeystoneVaalPact] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(Stat.KeystoneVaalPact) + 1);
+        }
+        if (AtMaximum(ChargeType.Power) && Get(Stat.GainMindOverMatterWhileAtMaximumPowerCharges) != 0)
+            finalAdded[Stat.KeystoneManaShield] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(Stat.KeystoneManaShield) + 1);
         foreach (var (stat, value) in ItemChargeDefences.Expand(Coefficient, StandardCount, _ => false))
             finalAdded[stat] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(stat) + value);
         foreach (var (stat, value) in ItemChargeDamage.Expand(Coefficient, StandardCount, _ => false))

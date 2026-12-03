@@ -33,6 +33,11 @@ public static class MapScarabContent
     static string? Encounter(string family, MapMods mods)
     {
         if (family.EndsWith("New", StringComparison.Ordinal)) family = family[..^3];
+        if (family == "Misc")
+            return mods.Get(MapScarabPacks.AdversariesCountStat) > 0 ? MapScarabPacks.Adversaries
+                : mods.Get(Stat.MapContainsXAdditionalPacksOnTheirOwnTeam) > 0 ? "HuntedTraitors"
+                : mods.Get(Stat.MapMonstersCanBeEmpoweredByXWildwoodWisps) > 0 ? "WildwoodWisps"
+                : mods.Get(Stat.MapTempestUberRadiatingWeight) > 0 ? "RadiantTempests" : null;
         if (family == "Domination")
             return mods.Get(Stat.MapNumExtraApparitionShrines) > 0 ? "Shrines.Apparitions"
                 : mods.Get(Stat.MapNumExtraEvolvingShrines) > 0 ? "Shrines.Evolving"

@@ -24,4 +24,13 @@ public static partial class Game
             || CurseCastToken(effect) is not { } token) return;
         player.RecentEvents.Record(StatConditions.CastEventKey(token, CurseCastHistorySeconds), at, CurseCastHistorySeconds);
     }
+
+    /// <summary>Applies Balance of Terror conditional curse-cast damage bonuses (e.g. Elemental Weakness in past 10s).</summary>
+    public static void ApplyCurseCastDamageBonuses(Player player, StatMap stats, double now)
+    {
+        int randomElement = stats.GetValueOrDefault(Stat.GainPlusPctPhysicalDamageAsRandomElementIfCastElementalWeaknessInPast10Seconds);
+        if (randomElement != 0
+            && player.RecentEvents.Happened(StatConditions.CastEventKey("elemental_weakness", CurseCastHistorySeconds), now))
+            AddTo(stats, Stat.PhysicalDamagePctToAddAsRandomElement, randomElement);
+    }
 }

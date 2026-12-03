@@ -65,17 +65,20 @@ public static class GatewayProjectileModifiers
             CannotSplit = get(Stat.ProjectilesCannotSplit) != 0,
             CannotReturn = get(Stat.SkillProjectilesCannotReturn) != 0
         };
-        // A declared non-primary consumer keeps quantity when the competing split is prohibited.
-        bool intrinsicCountOwnsQuantity = p.CountConsumer != ProjectileCountConsumer.Primary
-            && (p.CannotSplit || modifiers.CannotSplit);
         // An intrinsic split budget owns this conversion even when the generic stat also enables it.
-        if (!intrinsicSplitCount && !intrinsicCountOwnsQuantity
-            && get(Stat.ModifiersToNumberOfProjectilesInsteadApplyToSplitting) != 0)
+        if (!intrinsicSplitCount && get(Stat.ModifiersToNumberOfProjectilesInsteadApplyToSplitting) != 0)
         {
-            if (p.CountConsumer != ProjectileCountConsumer.Primary)
+            if (p.CountConsumer == ProjectileCountConsumer.Primary)
+            {
+                p = p with { Count = 1, Split = p.Split + Math.Max(0, extra) };
+                modifiers = modifiers with { ExtraProjectiles = 0 };
+            }
+            // Arrow Nova's payload cannot split, but its landing volley uses the supported skill's split budget.
+            else if (p.CountConsumer == ProjectileCountConsumer.Children && p.CannotSplit
+                && p.EndEmission is { Child.CannotSplit: false } && !modifiers.CannotSplit)
+                modifiers = modifiers with { ExtraProjectiles = 0, Split = modifiers.Split + Math.Max(0, extra) };
+            else if (!p.CannotSplit && !modifiers.CannotSplit)
                 throw new InvalidOperationException("Unresolved competing projectile count conversions: " + p.Id);
-            p = p with { Count = 1, Split = p.Split + Math.Max(0, extra) };
-            modifiers = modifiers with { ExtraProjectiles = 0 };
         }
         if (intrinsicSplitCount) { p = p with { Split = p.Split + extra }; modifiers = modifiers with { ExtraProjectiles = 0, Split = 0 }; }
         if (get(Stat.ProjectileDistanceOverride) is > 0 and var distance)
@@ -106,19 +109,21 @@ public static class GatewayProjectileModifiers
             PierceAllOnReturn = target.PierceAllOnReturn || get(Stat.ReturningProjectilesAlwaysPierce) != 0,
             ReturnSpeedMultiplier = target.ReturnSpeedMultiplier * Math.Max(.01, 1 + get(Stat.ReturnedProjectileSpeedPlusPct) / 100d)
         };
-        p = ContinuationControls(ProjectileParameters.Resolve(p with { ZigZags = Math.Max(p.ZigZags, zigZags) }, modifiers));
-        p = p with
+        p = ContinuationControls(ProjectileParameters.Resolve(p with
         {
+            ZigZags = Math.Max(p.ZigZags, zigZags),
             SpeedVariationPercent = Math.Clamp(get(Stat.ProjectileSpeedVariationPlusPct)
                 + get(Stat.ActiveSkillProjectileSpeedPlusPctVariationFinal) / 2, 0, 99)
-        };
+        }, modifiers));
         // Children receive already resolved continuation grants, never another count expansion.
+        if ((p.EndEmission is not null || p.TravelEmission is not null) && modifiers.ExtraProjectiles != 0)
+            modifiers = modifiers with { ExtraProjectiles = 0 };
         if (p.EndEmission is { } endEmission)
-            p = p with { EndEmission = endEmission with { Child = ContinuationControls(ProjectileParameters.Resolve(endEmission.Child,
-                modifiers with { ExtraProjectiles = 0 })) } };
+            p = p with { EndEmission = endEmission with
+                { Child = ContinuationControls(ProjectileParameters.Resolve(endEmission.Child, modifiers)) } };
         if (p.TravelEmission is { } travelEmission)
-            p = p with { TravelEmission = travelEmission with { Child = ContinuationControls(ProjectileParameters.Resolve(travelEmission.Child,
-                modifiers with { ExtraProjectiles = 0 })) } };
+            p = p with { TravelEmission = travelEmission with
+                { Child = ContinuationControls(ProjectileParameters.Resolve(travelEmission.Child, modifiers)) } };
         int locusCount = get(Stat.ModifiersToProjectileCountDoNotApply) == 0
             ? get(Stat.NumberOfProjectilesPlusPctFinalFromLocusMineSupport) : 0;
         if (locusCount != 0)

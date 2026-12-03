@@ -1869,7 +1869,8 @@ public static partial class Game
                             }
                     }
                     var ownerStats = placed.Mine ? null : PlayerStatValues(player);
-                    if (nearby && !skitter && !chainTriggered && !expired && ownerStats is not null
+                    bool triggeredByEnemy = nearby && !skitter && !chainTriggered && !expired;
+                    if (triggeredByEnemy && ownerStats is not null
                         && ownerStats.GetValueOrDefault(Stat.ApplyHexOnEnemyThatTriggersTraps) > 0
                         && (trigger.Value ?? PlacedSpellTarget(player, placed.At, placed.TriggerRadius, now).Value) is { } enemy)
                         ApplyTrapTriggerHexesLocked(player, enemy, now, ownerStats);
@@ -1897,6 +1898,7 @@ public static partial class Game
                             player.EnergyShield.Recover((uint)shield);
                             TrimLeechLocked(player);
                         }
+                        if (triggeredByEnemy) MasteryMechanics.RecoverOnTrapTriggeredLocked(player, ownerStats);
                         TrapFogOfWarLocked(player, placed.At, now, ownerStats);
                     }
                     bool rearmMine = skitter && placed.Mine && GolemStat(placed.Own, Stat.MineCannotRearm) == 0;

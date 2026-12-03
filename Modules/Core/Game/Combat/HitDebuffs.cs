@@ -178,6 +178,70 @@ public static partial class Game
     static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> IntimidateStunDurations = new();
     static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> MaimDotTaken = new();
     static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> HinderRegeneration = new();
+    static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> HinderChaosTaken = new();
+
+    public static int HinderChaosDamageTakenPct(SpawnedMonster monster, double now) =>
+        HinderChaosTaken.TryGetValue(monster, out var modifiers) ? modifiers.Strongest(now) : 0;
+
+    /// <summary>Advances and reads the Grasping Vines movement factor on a monster.</summary>
+    public static double GraspingVinesWalkFactor(GameArea area, uint id, SpawnedMonster monster, double now) =>
+        StepMonsterGraspingVinesLocked(area, id, monster, now);
+
+    public static void RecordHinderChaosTakenLocked(SpawnedMonster monster, double now, double seconds, int chaosTakenPct)
+    {
+        if (chaosTakenPct <= 0 || seconds <= 0
+            || monster.Effects[Stat.YouCannotBeHindered] != 0 || monster.Effects[Stat.ImmuneToHinder] != 0) return;
+        var modifiers = HinderChaosTaken.GetOrCreateValue(monster);
+        modifiers.ForgetEnded(now);
+        modifiers.Add(now, now + seconds, chaosTakenPct);
+    }
+
+    /// <summary>Applies block-triggered Unholy Might and shield-block Intimidate.</summary>
+    public static bool ApplyOnBlockEffectsLocked(Player player, IReadOnlyDictionary<uint, int> stats,
+        SpawnedMonster? attacker, double now, bool? holdingShield = null, Random? random = null)
+    {
+        if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return false;
+        bool changed = false;
+        int unholyPct = stats.GetValueOrDefault(Stat.ChanceToGainUnholyMightOnBlockPct);
+        if (unholyPct > 0 && RandomRolls.Chance(unholyPct, 100, random ?? AreaRng(player)))
+        {
+            int ms = stats.GetValueOrDefault(Stat.ChanceToGainUnholyMightOnBlockMs);
+            GrantTimedUnholyMightLocked(player, now, ms > 0 ? ms / 1000.0 : 3.0);
+            changed = true;
+        }
+        if (stats.GetValueOrDefault(Stat.IntimidateEnemiesFor4SecondsOnBlockWhileHoldingAShield) != 0
+            && attacker is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
+            && (holdingShield ?? WeaponProfileFor(player, activeSet: true).Shield))
+        {
+            ApplyIntimidateLocked(attacker, now, now + HitDebuffSeconds,
+                stats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
+            changed = true;
+        }
+        return changed;
+    }
+
+    public static BlindHitInput WithWeaponHandBlind(BlindHitInput blind, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int>? skillStats, bool offHandUsed)
+    {
+        if (!offHandUsed) return blind;
+        long extra = (long)playerStats.GetValueOrDefault(Stat.BaseOffHandChanceToBlindOnHitPct)
+            + (skillStats?.GetValueOrDefault(Stat.BaseOffHandChanceToBlindOnHitPct) ?? 0);
+        return extra == 0 ? blind : blind with { AttackChance = blind.AttackChance + extra };
+    }
+
+    public static IReadOnlyDictionary<uint, int>? WithWeaponHandDebuffStats(IReadOnlyDictionary<uint, int>? skill,
+        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? weapon,
+        bool offHand = false, IReadOnlyDictionary<uint, int>? otherWeapon = null)
+    {
+        var merged = WithWeaponAilmentStats(skill, weapon, offHand, otherWeapon);
+        bool usesMainHand = !offHand || otherWeapon is not null;
+        if (!usesMainHand) return merged;
+        int mainMaim = playerStats.GetValueOrDefault(Stat.BaseMainHandMaimOnHitPct);
+        if (mainMaim == 0) return merged;
+        var hit = merged is null ? new Dictionary<uint, int>() : new Dictionary<uint, int>(merged);
+        hit[Stat.LocalMaimOnHitPct] = ActorScale.Saturate((long)hit.GetValueOrDefault(Stat.LocalMaimOnHitPct) + mainMaim);
+        return hit;
+    }
 
     internal static int IntimidateStunDuration(SpawnedMonster monster, double now) =>
         IntimidateStunDurations.TryGetValue(monster, out var modifiers) ? modifiers.Strongest(now) : 0;
@@ -276,7 +340,11 @@ public static partial class Game
         TryApplyMaimLocked(m, maim, Math.Max(0, get(Stat.SupportMaimedEnemiesPhysicalDamageTakenPlusPct)),
             now, random, get(Stat.EnemiesYouMaimHaveDamageTakenOverTimePlusPct));
         if (spell && RandomRolls.Chance(get(Stat.SpellsChanceToHinderOnHitPct), 100, random))
-            ApplyHinderLocked(m, now, regeneration: get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct));
+            ApplyHinderLocked(m, now, regeneration: get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct),
+                chaosTaken: get(Stat.HinderEnemyChaosDamageTakenPlusPct));
+        int graspingVines = get(Stat.AddXGraspingVinesOnHit);
+        for (int i = 0; i < graspingVines; i++)
+            AddMonsterGraspingVineLocked(m, now);
     }
 
     static void ApplyIntimidateLocked(SpawnedMonster monster, double now, double until, int stunDurationPct)
@@ -291,13 +359,16 @@ public static partial class Game
         monster.PresentationChanged?.Invoke();
     }
 
-    static void ApplyHinderLocked(SpawnedMonster monster, double now, bool fromTotem = false, int regeneration = 0)
+    static void ApplyHinderLocked(SpawnedMonster monster, double now, bool fromTotem = false, int regeneration = 0,
+        int chaosTaken = 0)
     {
         if (monster.Effects[Stat.YouCannotBeHindered] != 0 || monster.Effects[Stat.ImmuneToHinder] != 0) return;
         if (fromTotem) monster.TotemHinderedUntil = Math.Max(monster.TotemHinderedUntil, now + HinderSeconds);
         else monster.HinderedUntil = Math.Max(monster.HinderedUntil, now + HinderSeconds);
         if (regeneration < 0)
             HinderRegeneration.GetOrCreateValue(monster).Add(now, now + HinderSeconds, 0 - Math.Max(-100, regeneration));
+        if (chaosTaken > 0)
+            RecordHinderChaosTakenLocked(monster, now, HinderSeconds, chaosTaken);
         monster.PresentationChanged?.Invoke();
     }
 
@@ -665,9 +736,16 @@ public static partial class Game
         return (count, taken, latest, own);
     }
 
+    internal static bool HasPlayerAura(SpawnedMonster m, ushort buffRow)
+    {
+        foreach (var key in m.PlayerAuras.Keys)
+            if (key.Definition == buffRow) return true;
+        return false;
+    }
+
     /// <summary>The increased damage a hit takes from them at <paramref name="now"/>: Intimidate's on an attack, Unnerve's
     /// on a spell.</summary>
     public static int HitDebuffTaken(SpawnedMonster m, bool spell, double now) =>
-        (spell ? m.UnnervedUntil > now : m.IntimidatedUntil > now
-            || m.PlayerAuras.Keys.Any(key => key.Definition == IntimidatedBuffRow)) ? HitDebuffTakenPct : 0;
+        ((spell ? m.UnnervedUntil : m.IntimidatedUntil) > now
+            || TargetStateSnapshot.HasPlayerAura(m, spell ? UnnervedBuffRow : IntimidatedBuffRow)) ? HitDebuffTakenPct : 0;
 }

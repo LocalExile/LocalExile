@@ -33,7 +33,7 @@ public static partial class Game
         uint maximumLife, IReadOnlyDictionary<uint, int> skill, double now)
     {
         int Get(uint key) => skill.GetValueOrDefault(key);
-        if (Get(CrueltySupportedStat) == 0) return;
+        if (!MasteryMechanics.GrantsCruelty(skill)) return;
         int pct = CrueltyPctFor(Math.Min(damage, lifeBefore), maximumLife, Get(Stat.CrueltyEffectPlusPct));
         if (pct <= 0) return;
         var state = player.SupportGems;

@@ -253,6 +253,11 @@ public sealed class DamagePacket
         int fireExtraRolls, int chaosExtraRolls) =>
         RollCore(random, physicalExtraRolls, lightningExtraRolls, coldExtraRolls, fireExtraRolls, chaosExtraRolls);
 
+    /// <summary>Rolls each damage type independently using <paramref name="elementalExtraRolls"/> for Fire/Cold/Lightning
+    /// and <paramref name="extraRolls"/> for Physical/Chaos, preserving converted physical-origin shares.</summary>
+    public DamagePacket RollElemental(Random random, int extraRolls, int elementalExtraRolls) =>
+        RollCore(random, extraRolls, elementalExtraRolls, elementalExtraRolls, elementalExtraRolls, extraRolls);
+
     DamagePacket Roll(Random random, int extraRolls, DamageType? extraRollType, int typeExtraRolls,
         DamageType? secondType, int secondTypeRolls)
     {

@@ -76,6 +76,7 @@ public static partial class Game
         ClearShadeForm(player);
         ClearElementalWarding(player);
         ClearThirstForBlood(player);
+        DissolutionOfTheFlesh.Reset(player);
         ClearCraftedAspects(player);
         ClearPetrificationStatue(player);
         ClearItemWalkTriggers(player);
@@ -110,6 +111,7 @@ public static partial class Game
             foreach (var (player, _) in ShadeFormStates) ClearShadeForm(player);
             ClearAllElementalWarding();
             ClearAllThirstForBlood();
+            DissolutionOfTheFlesh.ResetAll();
             ClearAllGlimpseOfEternity();
             ClearAllCraftedAspects();
             ClearAllPetrificationStatues();
