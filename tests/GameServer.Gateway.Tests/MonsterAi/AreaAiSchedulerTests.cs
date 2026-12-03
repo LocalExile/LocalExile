@@ -253,6 +253,44 @@ public sealed class AreaAiSchedulerTests
     }
 
     [Fact]
+    public void Path_budget_defers_over_the_cap_and_resumes_next_frame()
+    {
+        bool? previous = Game.MonsterAiLodForced;
+        try
+        {
+            Game.MonsterAiLodForced = true;
+            var paths = new PathRequestQueue { PerFrame = 1 };
+            paths.Begin();
+            Assert.True(paths.TryTake());
+            Assert.False(paths.TryTake());
+            paths.End();
+            Assert.Equal(1, paths.Deferred);
+
+            paths.Begin();
+            Assert.True(paths.TryTake());
+            paths.End();
+            Assert.Equal(1, paths.LastServed);
+        }
+        finally { Game.MonsterAiLodForced = previous; }
+    }
+
+    [Fact]
+    public void Path_budget_is_open_without_lod()
+    {
+        bool? previous = Game.MonsterAiLodForced;
+        try
+        {
+            Game.MonsterAiLodForced = false;
+            var paths = new PathRequestQueue { PerFrame = 0 };
+            paths.Begin();
+            Assert.True(paths.TryTake());
+            Assert.True(paths.TryTake());
+            paths.End();
+        }
+        finally { Game.MonsterAiLodForced = previous; }
+    }
+
+    [Fact]
     public void Scheduler_drops_a_dead_body_before_planning()
     {
         var scheduler = new AreaAiScheduler();
