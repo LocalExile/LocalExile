@@ -88,10 +88,19 @@ public static partial class Game
             IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.ChaosDamageTakenPlusPct),
             finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
         int life = DamagePlayerChaosOverTime(player, damage, now, stats);
+        life = PlayerDamageTaken.ApplyDissolutionLifeDamage(player, life, now, stats);
         player.PlayerLife = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - life), now);
         if (player.PlayerLife > 0) return;
         ClearUtilityFlaskDamage(player, now);
         player.InvalidateIncomingHits();
         RecordHardcoreDeath(player);
+    }
+
+    /// <summary>Grants life leech from incoming hit damage when <c>life_leech_on_damage_taken_%_permyriad</c> is active (e.g. Cinderswallow Urn).</summary>
+    public static void LeechOnHitTakenLocked(Player player, int damageTaken, double now, IReadOnlyDictionary<uint, int> stats)
+    {
+        int permyriad = stats.GetValueOrDefault(Stat.LifeLeechOnDamageTakenPctPermyriad);
+        if (permyriad <= 0 || damageTaken <= 0 || player.PlayerLife == 0 || player.Closed || player.LeavingArea) return;
+        ApplyOwnedLeechLocked(player, LeechOf(player), damageTaken * (permyriad / 10000d), 0, now);
     }
 }

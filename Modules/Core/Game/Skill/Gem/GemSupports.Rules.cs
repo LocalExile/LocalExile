@@ -208,9 +208,7 @@ public static partial class Game
             int gemRow = selectedType.Row;
             return key switch
             {
-                Stat.SupportedElementalSkillGemLevelPlus => gemSkills.GemHasTag(gemRow, selectedVariant, "fire")
-                    || gemSkills.GemHasTag(gemRow, selectedVariant, "cold")
-                    || gemSkills.GemHasTag(gemRow, selectedVariant, "lightning"),
+                Stat.SupportedElementalSkillGemLevelPlus => SkillGemLevel.HasElementalTag(gemSkills, gemRow, selectedVariant),
                 _ => Stats.Name(key) is { } stat
                     && stat.StartsWith("supported_", StringComparison.Ordinal)
                     && stat.EndsWith("_skill_gem_level_+", StringComparison.Ordinal)

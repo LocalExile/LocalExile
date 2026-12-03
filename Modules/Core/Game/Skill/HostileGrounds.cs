@@ -165,6 +165,8 @@ public static partial class Game
             ushort lightningRow = GroundTypes.GetValueOrDefault("Lightning").Buff;
             ushort iceBuff = unaffected.Chilled ? iceRow : (ushort)0;
             ushort lightningBuff = unaffected.Shocked ? lightningRow : (ushort)0;
+            ushort desecrationRow = GroundTypes.GetValueOrDefault("Desecration").Buff;
+            ushort desecrationBuff = exposed && DynamicScalingStats.UnaffectedByDesecratedGround(player) ? desecrationRow : (ushort)0;
             var contact = GroundContact.None;
             bool inCaustic = false;
             foreach (ushort row in holders.Keys) standing[row] = null;
@@ -183,7 +185,8 @@ public static partial class Game
                 if (causticRow != 0 && ground.BuffRow == causticRow) inCaustic = true;
                 if (fireBuff != 0 && ground.BuffRow == fireBuff
                     || iceBuff != 0 && ground.BuffRow == iceBuff
-                    || lightningBuff != 0 && ground.BuffRow == lightningBuff) continue;
+                    || lightningBuff != 0 && ground.BuffRow == lightningBuff
+                    || desecrationBuff != 0 && ground.BuffRow == desecrationBuff) continue;
                 if (standing.GetValueOrDefault(ground.BuffRow) is { } best)
                 {
                     long strength = Strength(ground), strongest = Strength(best);

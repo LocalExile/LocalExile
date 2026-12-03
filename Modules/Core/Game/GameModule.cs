@@ -549,6 +549,7 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
         player.IncomingAilments.Clear();
         Rules.ClearPlayerDecay(player);
         Rules.ClearCorruptedBlood(player);
+        DissolutionOfTheFlesh.Reset(player);
         Rules.ClearInstantBuffSkills(player);
         Rules.ClearEssenceAuraExposure(player);
         Rules.ClearReaveStages(player);
@@ -581,6 +582,7 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
         Rules.ForgetVitalsAdmission(player);
         Rules.ClearEnemyMineAuras(player);
         Rules.EndAreaPlacedSkills(player);
+        DissolutionOfTheFlesh.Reset(player);
         Rules.ForgetSourceValues(player);
         Rules.EndAreaSporeguard(player);
         Rules.EndAreaVoltaxicBurst(player);
