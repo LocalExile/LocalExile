@@ -407,7 +407,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool ReceivedActionFloor;
     public double RecipientDebuffRate = 1;
     /// <summary>Final tower multiplier for a minion spawned by a Blight tower.</summary>
-    internal double? BlightTowerDamageMore;
+    public double? BlightTowerDamageMore { get; set; }
     /// <summary>Sent out of the wake zone (S→C 0x1aa): the client no longer ticks it.</summary>
     public bool Asleep;
     /// <summary>Kept in the instance but absent from client views during a scripted disappearance.</summary>
