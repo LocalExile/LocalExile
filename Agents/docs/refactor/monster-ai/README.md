@@ -10,8 +10,9 @@ full Gateway suite green, and fresh `PerfBench` baselines recorded. Stage 1
 `RuleTable` store, transitions, and mirrored planner writes for aggro, target,
 flee, and return. Target/aggro reads and action generation move to stages 2 and
 3 by the documented handoff. Stage 2 is in progress: the legacy target rule is
-extracted, perception and the nearest selector exist, and the full suite is
-green; taunt/decoy composition and the flag-gated switch are next.
+extracted, perception and the decoy/taunt/priority-aware-nearest selectors
+exist, and the composite is wired behind `Game_AI_NEXT`; boss migration and
+multi-player parity are next.
 
 ## Read in this order
 
