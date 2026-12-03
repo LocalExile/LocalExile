@@ -929,7 +929,9 @@ public static partial class Game
                 if (!CurrentGameWork || player.Closed || player.LeavingArea) return 0;
                 AddMonsterLocked();
             }
-        if (player.Area.Monsters.TryGetValue(id, out var empowered)) MapWisps.Show(player, id, empowered);
+        if (mods.Effects[Stat.NumberOfWispTypesOnMonster] > 0)
+            using (ProjectileMutation(player))
+                if (player.Area.Monsters.TryGetValue(id, out var empowered)) MapWisps.Show(player, id, empowered);
         void AddMonsterLocked()
         {
             MonsterEmerge.AddLocked(player, id, new SpawnedMonster($"{variety.Name}@{level}", player.NewMonsterWalk(id, x, y, walkSpeed, bodySize, rarity == MonsterRarity.Unique, movement.ThroughBodies),

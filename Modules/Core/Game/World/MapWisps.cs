@@ -116,7 +116,7 @@ public static class MapWisps
     {
         if (monster.NoRewards) return;
         for (int i = 0; i < Kinds.Count; i++)
-            if (monster.Effects[Kinds[i].Amount] > 0)
+            if (monster.Mods.Effects[Kinds[i].Amount] > 0)
                 player.Area.Buffs.Set(id, new(Kinds[i].Row, id, Visual: Kinds[i].Visual, Tag: (ushort)(618 + i)));
     }
 

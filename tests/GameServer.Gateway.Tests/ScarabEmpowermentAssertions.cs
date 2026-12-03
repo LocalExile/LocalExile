@@ -98,6 +98,19 @@ internal static class ScarabEmpowermentAssertions
         uint risen = await Game.ReviveMonster(player, variety, 83, MonsterRarity.Rare,
             (layout.SpawnX, layout.SpawnY), unempowered, MonsterModSet.None);
         Assert.Equal(0, player.Area.Monsters[risen].Effects[Stat.NumberOfWispTypesOnMonster]);
+
+        var buried = Game.Monsters.Find("Metadata/Monsters/SandSpitterEmerge/SandSpitterEmergeStandard")!;
+        Assert.Equal(EmergeKind.Buried, Game.Emerges.Kind(buried));
+        var vivid = MapWisps.Kinds[0];
+        var vividRoll = samples.First(s => s.Mods.Effects[vivid.Amount] > 0).Mods;
+        var now = Game.AreaTime(player);
+        uint buriedId = await Game.SpawnMonster(player, buried, 83, MonsterRarity.Rare,
+            layout.SpawnX + 40, layout.SpawnY, mods: vividRoll, unrisen: true);
+        var dormant = player.Area.DormantMonsters[buriedId];
+        Game.Emerges.RiseLocked(player, dormant.Walk.Position(now), now, out _);
+        Assert.Same(dormant, player.Area.Monsters[buriedId]);
+        Assert.Equal(vivid.Visual, player.Area.Buffs.Get(buriedId, vivid.Row, buriedId, tag: 618)?.Visual);
+
         var immune = original with { Effects = original.Effects.Combine(new Dictionary<uint, int> { [Stat.CannotHaveAzmeriDust] = 1 }) };
         Assert.Same(immune, MapWisps.Apply(player, variety, immune, 505, 100, 100));
     }
