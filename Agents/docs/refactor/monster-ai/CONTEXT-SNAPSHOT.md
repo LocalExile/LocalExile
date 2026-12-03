@@ -27,8 +27,8 @@ corpus are landed. `PlanMonsterKitChoice` and the blocked-shot call use
 `MonsterAbilitySelection` behind `Game_AI_NEXT`; legacy remains the default.
 Full suite is green in both flag modes (1 390 passed, 1 skipped, known Scarab
 flake excluded); `PerfBench planner` is below baseline (~0.74 ms vs ~1.04 ms).
-Stage 5 (controller registry) is in progress: the registry and the old `??`
-chain are moved; Atlas lifecycle and cleanup hooks remain.
+Stage 5 (controller registry) is in progress: the registry, old `??` chain,
+Atlas tick, and King bind are moved; cleanup/player-leave hooks remain.
 
 ## 2. Code map (post Stage 3)
 
@@ -114,8 +114,9 @@ New tests:
   `PlanMonsterKitChoice` and the blocked-shot branch.
 - `MonsterControllers.For` is the scripted-controller seam;
   `MonsterControllers.SkillsFor` is the old scripted skill chain.
-- Spawn calls `controller.Bind` once; Atlas and King have adapters, the other
-  controllers still run their existing area ticks.
+- Spawn calls `controller.Bind` once; Atlas and King have adapters. Atlas tick
+  now goes through `AtlasBossController.Tick`; the other controllers still run
+  their existing area ticks.
 - `PlanMonsterAi` always runs through `MonsterAiPass`.
 - Boss `NearestLivingTarget` always runs through
   `MonsterPerception.NearestLiving`; that change is behavior-preserving and is
@@ -170,11 +171,11 @@ Build once:
 dotnet build GameServer.slnx
 ```
 
-Fast loop after every slice (about 6 seconds, 75 tests):
+Fast loop after every slice (about 7 seconds, 77 tests):
 
 ```powershell
 dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
-  --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests"
+  --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests|FullyQualifiedName~AtlasBossDriveTests"
 ```
 
 Flag-on fast loop:
@@ -183,7 +184,7 @@ Flag-on fast loop:
 $env:Game_AI_NEXT='1'
 try {
   dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
-    --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests"
+    --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests|FullyQualifiedName~AtlasBossDriveTests"
 } finally { Remove-Item Env:Game_AI_NEXT }
 ```
 
@@ -271,12 +272,11 @@ dotnet run -c Release --project scripts/perf/PerfBench -- busy
 
 Stage 5 is in progress. Next:
 
-1. Move Atlas boss `Bind`/`Tick`/`Cleanup` behind `AtlasBossController` without
-   changing the area-tick order.
-2. Route `OnPlayerLeft` and cleanup through the registry; add the lifecycle
-   tests (`Bind`/`Tick` once, cleanup on death/leave).
-3. Remove the `IsBossControllerVariety` compatibility wrapper when no external
-   caller needs it.
+1. Add `AtlasBossController.Cleanup` and route `OnPlayerLeft`/cleanup through
+   the interface without changing multi-player instance behavior.
+2. Add the lifecycle tests (`Bind`/`Tick` once, cleanup on death/leave).
+3. Remove the `IsBossControllerVariety` compatibility wrapper when `PerfBench`
+   can call the registry directly.
 4. Run the full Gateway suite at the stage boundary.
 5. Then Stage 6 (phases and timeline).
 
@@ -298,6 +298,8 @@ opt-in diagnostic path.
 ## 9. Recent commit spine
 
 ```
+401f9c55a refactor(monster-ai): use registry at internal controller checks (stage 5)
+a316d34e3 refactor(monster-ai): route Atlas tick through controller (stage 5)
 6d42a191c test(monster-ai): cover King controller resolution (stage 5)
 26e9ef339 refactor(monster-ai): add King in the Mists controller bind (stage 5)
 89d44aac9 test(monster-ai): cover Atlas controller adapter (stage 5)

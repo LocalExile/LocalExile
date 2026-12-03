@@ -245,16 +245,34 @@ a86851877 test(monster-ai): characterize controller registry (stage 5)
 6d42a191c test(monster-ai): cover King controller resolution (stage 5)
 ```
 
-Verified: build 0 errors, 0 warnings; the AI/controller/boss fast set is 75/75
+### Atlas tick and internal checks (2026-12-03)
+
+- `AtlasBosses.Tick` scans through `MonsterControllers.For` and calls
+  `AtlasBossController.Tick`. A fallback keeps the old Sirus actor behavior
+  until Sirus has its own lifecycle adapter.
+- `AtlasBossController.Tick` delegates to `AtlasBosses.TickFight`, so the
+  per-instance fight store and serialized gate stay unchanged.
+- Internal `IsBossControllerVariety` call sites in `BossKits`, `MonsterCombos`,
+  `MonsterPlanPhases`, and `Monsters` now ask the registry directly. The old
+  method remains only as a compatibility wrapper for `PerfBench`.
+- No spawn order, action generation, or packet timing changed.
+
+Commits:
+
+```
+a316d34e3 refactor(monster-ai): route Atlas tick through controller (stage 5)
+401f9c55a refactor(monster-ai): use registry at internal controller checks (stage 5)
+```
+
+Verified: build 0 errors, 0 warnings; the AI/controller/boss fast set is 77/77
 with `Game_AI_NEXT=0` and `1`; `PerfBench planner` is ~0.73 ms per step, in
 line with Stage 4.
 
 Next:
 
-1. Move Atlas boss `Bind`/`Tick`/`Cleanup` behind the adapter without changing
-   the area-tick order.
-2. Route `OnPlayerLeft` and `Cleanup` through the registry.
-3. Add the `Tick`-once and cleanup lifecycle tests.
-4. Remove the `IsBossControllerVariety` compatibility wrapper when no caller
-   outside the module needs it.
-5. Full Gateway suite at the stage boundary.
+1. Add `AtlasBossController.Cleanup` and route `OnPlayerLeft`/cleanup through
+   the interface without changing multi-player instance behavior.
+2. Add the `Tick`-once and cleanup lifecycle tests.
+3. Remove the `IsBossControllerVariety` compatibility wrapper when `PerfBench`
+   can call the registry directly.
+4. Full Gateway suite at the stage boundary.
