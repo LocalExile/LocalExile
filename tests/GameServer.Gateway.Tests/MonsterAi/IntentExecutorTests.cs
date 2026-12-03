@@ -95,6 +95,25 @@ public sealed class IntentExecutorTests
     }
 
     [Fact]
+    public async Task Executor_start_owns_the_task_and_releases_the_generation()
+    {
+        var executor = new IntentExecutor();
+        var monster = Monster();
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        Assert.True(executor.Start(monster, 9, () => gate.Task));
+        Assert.Equal(1, executor.PendingCount);
+        Assert.True(executor.IsActive(monster));
+        Assert.False(executor.Start(monster, 10, () => Task.CompletedTask));
+
+        gate.SetResult(true);
+        await executor.PendingTasks();
+
+        Assert.Equal(0, executor.PendingCount);
+        Assert.False(executor.IsActive(monster));
+    }
+
+    [Fact]
     public void Executor_generation_guard_rejects_duplicates_and_stale_completion()
     {
         var executor = new IntentExecutor();
