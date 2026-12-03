@@ -1523,7 +1523,7 @@ public sealed class ExpeditionEncounter : IDisposable
         ForChance(Stat.ExpeditionChestPctToDropMetamorphcatalysts, () =>
             PickFrom(pools.Catalysts, t => AddStackable(t, Math.Max(1, ScaledCount(1, currencyScale, rng)))));
         ForChance(Stat.ExpeditionChestPctToDropHeistcontracts, () =>
-            PickFrom(pools.HeistContracts, t => rolled.Add(new(ItemCatalog.Create(t) with { ItemLevel = (byte)level }, t))));
+            PickFrom(pools.HeistContracts, t => rolled.Add(new(HeistContracts.Create(t, level, rng), t))));
         ForChance(Stat.ExpeditionChestPctToDropUniques, () =>
         {
             var uniqueCatalog = UniquesFor(player);

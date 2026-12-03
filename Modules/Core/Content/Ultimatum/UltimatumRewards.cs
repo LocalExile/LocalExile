@@ -71,6 +71,7 @@ public sealed partial class UltimatumModule
         if (chosen.Category is "jewellery" or "abyss" or "corrupted_rares" || type.Class == "Map")
             item = RollsFor(p).Alchemy(item, rng) ?? item;
         if (chosen.Category is "corrupted_rares" or "gem" || type.Class == "Map") item = item with { Corrupted = true };
+        item = HeistContracts.Fill(item, type, rng);
         if (chosen.Category == "gem")
             item = item with { GemExperience = ItemsFor(p).Gem(type)?.ExperienceFor(Math.Clamp(1 + tier, 1, 20)) ?? 0,
                 Quality = (byte)Math.Min(20, tier) };

@@ -294,7 +294,7 @@ public sealed class HeistCacheEncounter
             for (int i = 0; i < contractCount; i++)
             {
                 var cType = contracts[rng.Next(contracts.Length)];
-                var item = ItemCatalog.Create(cType) with { ItemLevel = (byte)level };
+                var item = HeistContracts.Create(cType, level, rng);
                 item = RollHeistItemRarity(item, rolls, rng);
                 drops.Add(new(item, cType));
             }
