@@ -168,6 +168,73 @@ public sealed class AreaAiSchedulerTests
     }
 
     [Fact]
+    public void Lod_engaged_keeps_the_step_cadence()
+    {
+        bool? previous = Game.MonsterAiLodForced;
+        try
+        {
+            Game.MonsterAiLodForced = true;
+            var brain = new MonsterBrain { Aggro = true };
+            Assert.Equal(MonsterAiCadence.StepSeconds, MonsterAiThink.Interval(brain, 500));
+
+            brain.Aggro = false;
+            brain.ForceState(MonsterState.Chase, 0);
+            Assert.Equal(MonsterAiCadence.StepSeconds, MonsterAiThink.Interval(brain, 500));
+        }
+        finally { Game.MonsterAiLodForced = previous; }
+    }
+
+    [Fact]
+    public void Lod_idle_thinks_slower_with_distance()
+    {
+        bool? previous = Game.MonsterAiLodForced;
+        try
+        {
+            Game.MonsterAiLodForced = true;
+            var brain = new MonsterBrain();
+            Assert.Equal(MonsterAiCadence.StepSeconds, MonsterAiThink.Interval(brain, 10));
+            Assert.Equal(MonsterAiThink.MidSeconds, MonsterAiThink.Interval(brain, MonsterAiThink.NearCells));
+            Assert.Equal(MonsterAiThink.MidSeconds, MonsterAiThink.Interval(brain, MonsterAiThink.MidCells));
+            Assert.Equal(MonsterAiThink.FarSeconds, MonsterAiThink.Interval(brain, MonsterAiThink.MidCells + 1));
+            Assert.Equal(MonsterAiThink.FarSeconds, MonsterAiThink.Interval(brain, double.PositiveInfinity));
+        }
+        finally { Game.MonsterAiLodForced = previous; }
+    }
+
+    [Fact]
+    public void Lod_off_keeps_the_step_cadence()
+    {
+        bool? previous = Game.MonsterAiLodForced;
+        try
+        {
+            Game.MonsterAiLodForced = false;
+            var brain = new MonsterBrain();
+            Assert.Equal(MonsterAiCadence.StepSeconds, MonsterAiThink.Interval(brain, double.PositiveInfinity));
+        }
+        finally { Game.MonsterAiLodForced = previous; }
+    }
+
+    [Fact]
+    public void Lod_wake_pulls_a_deadline_forward_but_never_back()
+    {
+        bool? previous = Game.MonsterAiLodForced;
+        try
+        {
+            Game.MonsterAiLodForced = true;
+            var monster = new SpawnedMonster("wake", new PlayerWalk(0, 0, 8), 60, 2, 100);
+            var brain = MonsterBrains.Of(monster);
+
+            brain.NextThinkAt = 10;
+            MonsterBrains.Wake(monster, 2);
+            Assert.Equal(2, brain.NextThinkAt);
+
+            MonsterBrains.Wake(monster, 20);
+            Assert.Equal(2, brain.NextThinkAt);
+        }
+        finally { Game.MonsterAiLodForced = previous; }
+    }
+
+    [Fact]
     public void Scheduler_drops_a_dead_body_before_planning()
     {
         var scheduler = new AreaAiScheduler();
