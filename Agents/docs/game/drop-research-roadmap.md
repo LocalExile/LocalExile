@@ -200,8 +200,8 @@ is not in the client tables needs a source and a confidence note.
   rare monster modifier (no monster affix carries one; GGG confirms it exists),
   the Divine Vessel drop rate, absolute currency per map, whether player rarity
   affects gold, and any cap on the unique chance.
-- The wiki estimates a normal monster drops an item about 8% of the time
-  (Kalandra/Sanctum testing); `drop_normal_chance_pct` is 16.
+- `drop_normal_chance_pct` is 8, the wiki's estimate that a normal monster
+  drops an item about 8% of the time (Kalandra/Sanctum testing); it was 16.
 
 ## Definition of done
 

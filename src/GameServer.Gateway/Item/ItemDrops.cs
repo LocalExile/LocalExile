@@ -5,8 +5,8 @@ using GameServer.Storage;
 /// <summary>
 /// What a dying monster drops, rolled in stages matching retail 3.29 (Agents/docs/protocol/15-progression.md §3) and
 /// retunable through <c>system_settings</c>:
-/// 1. How many items: normal monsters 1 at <c>drop_normal_chance_pct</c> (16% default), magic ~1.12 (7×), rare ~2.40
-///    (15×), unique ~4.72 (29.5×), times item quantity (league, mod, area, diminished player IIQ, excess monster IIQ).
+/// 1. How many items: normal monsters 1 at <c>drop_normal_chance_pct</c> (8% default, the poewiki estimate), magic ~0.56
+///    (7×), rare ~1.20 (15×), unique ~2.36 (29.5×), times item quantity (league, mod, area, diminished player IIQ, excess monster IIQ).
 /// 2. For each, what kind: currency (40% default, subject to over-levelled <see cref="DropPenaltyMultiplier"/>), gem
 ///    (4%, with Empower/Enhance/Enlighten in a separate 0.15% sub-roll at L38+), flask (8%, balanced 55% Recovery /
 ///    35% Utility / 10% native Tincture) or equipment/jewels (48%).
