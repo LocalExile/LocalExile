@@ -76,8 +76,7 @@ public static partial class Game
     // TargetMargin and in its reach, so it does not flip between two standing side by side. A dead, gone or other-area
     // target leaves it to whoever is near.
     public static bool MonsterTargetsLocked(Player player, uint id, SpawnedMonster m, (int X, int Y) at, double d, double now) =>
-        (MonsterAiNextEnabled ? DefaultTargetSelector : LegacyTargetSelector.Instance)
-            .ShouldActFor(new(player, id, m, at, d, now));
+        DefaultTargetSelector.ShouldActFor(new(player, id, m, at, d, now));
 
     internal const double TargetMargin = 15;
 

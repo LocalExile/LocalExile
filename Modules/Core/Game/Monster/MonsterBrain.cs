@@ -192,37 +192,35 @@ static class MonsterBrains
     public static MonsterBrain? Find(SpawnedMonster monster) =>
         Table.TryGetValue(monster, out var brain) ? brain : null;
 
-    /// <summary>Writes aggro to the old field and, on the new path, to the brain. One setter keeps the two in step
-    /// while reads still come from the field.</summary>
+    /// <summary>Writes aggro to the old field and to the brain. One setter keeps the two in step while reads still come
+    /// from the field.</summary>
     public static void SetAggro(SpawnedMonster monster, bool aggro)
     {
         monster.Aggro = aggro;
-        if (Game.MonsterAiNextEnabled) Of(monster).Aggro = aggro;
+        Of(monster).Aggro = aggro;
     }
 
-    /// <summary>Writes the acting player to the old field and, on the new path, to the brain.</summary>
+    /// <summary>Writes the acting player to the old field and to the brain.</summary>
     public static void SetTarget(SpawnedMonster monster, Player? target)
     {
         monster.Target = target;
-        if (Game.MonsterAiNextEnabled) Of(monster).Target = target;
+        Of(monster).Target = target;
     }
 
-    /// <summary>Writes the flee flag to the old field and, on the new path, mirrors it as <see cref="MonsterState.Flee"/>.
-    /// Clearing it returns the mirror to idle; the next planner pass derives alert/chase from aggro.</summary>
+    /// <summary>Writes the flee flag to the old field and mirrors it as <see cref="MonsterState.Flee"/>. Clearing it
+    /// returns the mirror to idle; the next planner pass derives alert/chase from aggro.</summary>
     public static void SetFleeing(SpawnedMonster monster, bool fleeing, double now)
     {
         monster.Fleeing = fleeing;
-        if (!Game.MonsterAiNextEnabled) return;
         var brain = Of(monster);
         brain.ForceState(fleeing ? MonsterState.Flee : MonsterState.Idle, now);
     }
 
-    /// <summary>Writes the leash-return flag to the old field and, on the new path, mirrors it as
+    /// <summary>Writes the leash-return flag to the old field and mirrors it as
     /// <see cref="MonsterState.Return"/>.</summary>
     public static void SetReturningHome(SpawnedMonster monster, bool returning, double now)
     {
         monster.ReturningHome = returning;
-        if (!Game.MonsterAiNextEnabled) return;
         var brain = Of(monster);
         brain.ForceState(returning ? MonsterState.Return : MonsterState.Idle, now);
     }

@@ -150,13 +150,12 @@ static class MonsterAbilityPolicies
         !BossKits.IsArakaaliPhase(monster) || Arakaali.Allowed(monster, effect);
 }
 
-/// <summary>The selector seam used by the planner. `Game_AI_NEXT=0` keeps the legacy heuristic; `1` uses the utility
-/// selector. Both share the same preludes and parity corpus, so switching the flag does not change a choice.</summary>
+/// <summary>The selector seam used by the planner: the utility selector, with the diagnostic breakdown when a monster is
+/// traced. The legacy heuristic is gone; the parity corpus that proved the utility choice stays in the tests.</summary>
 static class MonsterAbilitySelection
 {
     public static MonsterAttack? Select(in MonsterAbilityContext context)
     {
-        if (!Game.MonsterAiNextEnabled) return LegacyAbilitySelector.Default.Select(context);
         if (context.Player is { } player && MonsterAiTrace.Tracing(player, context.MonsterId))
         {
             var choice = UtilityAbilitySelector.Default.Choose(context);
@@ -169,18 +168,9 @@ static class MonsterAbilitySelection
     }
 }
 
-/// <summary>The legacy BossKits heuristic behind the selector seam. It is the default until the utility selector passes
-/// its parity corpus.</summary>
-sealed class LegacyAbilitySelector : IAbilitySelector
-{
-    public static LegacyAbilitySelector Default { get; } = new();
-
-    public MonsterAttack? Select(in MonsterAbilityContext context) => BossKits.SelectLegacy(context);
-}
-
 /// <summary>Data-driven ability selection. Gates are a product: any zero removes the ability. Among the survivors the
-/// utility is a lexicographic rank encoded as a number, because the legacy selector orders by tier, then by when the
-/// skill was last used, then by the kit's first effect. Parity first; later stages can replace the rank with tuned
+/// utility is a lexicographic rank encoded as a number, mirroring the old heuristic's tier, last-used time, and kit
+/// first-effect order so the selector replacement is behavior-preserving. Later work can replace the rank with tuned
 /// weights without changing the seam.</summary>
 sealed class UtilityAbilitySelector : IAbilitySelector
 {

@@ -67,7 +67,7 @@ public sealed class MonsterAbilitySelectorTests
         var legacyContext = new MonsterAbilityContext(null, 0, legacyMonster, now, distance, usable, false, rangedBlocked);
         var utilityContext = new MonsterAbilityContext(null, 0, utilityMonster, now, distance, usable, false, rangedBlocked);
 
-        var legacy = LegacyAbilitySelector.Default.Select(legacyContext);
+        var legacy = BossKits.SelectLegacy(legacyContext);
         var utility = UtilityAbilitySelector.Default.Select(utilityContext);
 
         Assert.Equal(legacy?.SkillId, utility?.SkillId);
@@ -284,17 +284,8 @@ public sealed class MonsterAbilitySelectorTests
             SpawnAnchor = (100, 100),
         };
         harness.Player.Area.Monsters[0x5001] = monster;
-        bool previous = Game.MonsterAiNextForced;
-        try
-        {
-            Game.MonsterAiNextForced = true;
-            harness.Plan(0);
-            Assert.Equal(special.SkillId, monster.Attack?.SkillId);
-        }
-        finally
-        {
-            Game.MonsterAiNextForced = previous;
-        }
+        harness.Plan(0);
+        Assert.Equal(special.SkillId, monster.Attack?.SkillId);
     }
 
     [Fact]

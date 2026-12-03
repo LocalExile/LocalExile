@@ -12,7 +12,6 @@ public sealed class RuleTableUsageTests
         "AttackHands.Logs",
         "BossKits.States",
         "ClientEntityGrid.AreaGrids",
-        "Game.AreaAis",
         "Game.AreaContacts",
         "Game.AreaCursedCorpses",
         "Game.AreaStatBuffSyncs",

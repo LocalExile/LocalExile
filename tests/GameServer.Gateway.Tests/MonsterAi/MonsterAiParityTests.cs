@@ -2,32 +2,32 @@ using GameServer.Core.World;
 
 namespace GameServer.Gateway.Tests;
 
-/// <summary>Stage 7 parity: the new planner/target/executor path must not change the plan the old path produces for
-/// the same deterministic scene. The test runs with `MonsterAiNextForced` so it does not depend on the process
-/// environment.</summary>
+/// <summary>The single planner path is deterministic for the same scene: two runs produce the same swings, moves,
+/// chases, and boss bars. The ability parity corpus separately compares the utility choice with the old heuristic's
+/// oracle in <see cref="BossKits.SelectLegacy"/>.</summary>
 public sealed class MonsterAiParityTests
 {
     [Fact]
-    public void Planner_plan_is_identical_with_the_next_path_off_and_on()
+    public void Planner_plan_is_stable_for_the_deterministic_scene()
     {
-        var off = Plan(next: false);
-        var on = Plan(next: true);
+        var first = Plan();
+        var second = Plan();
 
-        Assert.Equal(off.Swings, on.Swings);
-        Assert.Equal(off.Moves, on.Moves);
-        Assert.Equal(off.Chases, on.Chases);
-        Assert.Equal(off.BossBars, on.BossBars);
+        Assert.Equal(first.Swings, second.Swings);
+        Assert.Equal(first.Moves, second.Moves);
+        Assert.Equal(first.Chases, second.Chases);
+        Assert.Equal(first.BossBars, second.BossBars);
     }
 
     [Fact]
-    public void Planner_rotation_is_identical_with_a_kit_monster()
+    public void Planner_rotation_is_stable_with_a_kit_monster()
     {
-        var off = PlanKit(next: false);
-        var on = PlanKit(next: true);
+        var first = PlanKit();
+        var second = PlanKit();
 
-        Assert.Equal(off.Swings, on.Swings);
-        Assert.Equal(off.Moves, on.Moves);
-        Assert.Equal(off.Chases, on.Chases);
+        Assert.Equal(first.Swings, second.Swings);
+        Assert.Equal(first.Moves, second.Moves);
+        Assert.Equal(first.Chases, second.Chases);
     }
 
     [Fact]
@@ -46,21 +46,14 @@ public sealed class MonsterAiParityTests
         Assert.Single(thought.Swings);
     }
 
-    static ((uint, int)[] Swings, uint[] Moves, uint[] Chases, uint[] BossBars) Plan(bool next)
+    static ((uint, int)[] Swings, uint[] Moves, uint[] Chases, uint[] BossBars) Plan()
     {
         using var harness = new MonsterAiHarness();
         harness.AddMonster(0x3000, new PlayerWalk(100, 100, 8), MonsterAiHarness.Melee());
-        bool previous = Game.MonsterAiNextForced;
-        try
-        {
-            Game.MonsterAiNextForced = next;
-            var plan = harness.Plan(0);
-            return Snapshot(plan);
-        }
-        finally { Game.MonsterAiNextForced = previous; }
+        return Snapshot(harness.Plan(0));
     }
 
-    static ((uint, int)[] Swings, uint[] Moves, uint[] Chases, uint[] BossBars) PlanKit(bool next)
+    static ((uint, int)[] Swings, uint[] Moves, uint[] Chases, uint[] BossBars) PlanKit()
     {
         using var harness = new MonsterAiHarness();
         var melee = MonsterAiHarness.Melee(0x4000, 8);
@@ -73,14 +66,7 @@ public sealed class MonsterAiParityTests
             SpawnAnchor = (100, 100),
         };
         harness.Player.Area.Monsters[0x5001] = monster;
-        bool previous = Game.MonsterAiNextForced;
-        try
-        {
-            Game.MonsterAiNextForced = next;
-            var plan = harness.Plan(1);
-            return Snapshot(plan);
-        }
-        finally { Game.MonsterAiNextForced = previous; }
+        return Snapshot(harness.Plan(1));
     }
 
     static ((uint, int)[] Swings, uint[] Moves, uint[] Chases, uint[] BossBars) Snapshot(Game.MonsterAiPlan plan) =>

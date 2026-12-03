@@ -91,80 +91,56 @@ public sealed class MonsterBrainTests
     }
 
     [Fact]
-    public void The_planner_mirrors_a_notice_into_the_brain_when_the_new_path_is_on()
+    public void The_planner_mirrors_a_notice_into_the_brain()
     {
-        try
-        {
-            Game.MonsterAiNextForced = true;
-            using var h = new MonsterAiHarness();
-            var monster = h.AddMonster(0x3000, new PlayerWalk(159, 100, 8), MonsterAiHarness.Melee(),
-                aggroRange: 60, aggroed: false);
+        using var h = new MonsterAiHarness();
+        var monster = h.AddMonster(0x3000, new PlayerWalk(159, 100, 8), MonsterAiHarness.Melee(),
+            aggroRange: 60, aggroed: false);
 
-            h.Plan(0);
+        h.Plan(0);
 
-            var brain = MonsterBrains.Of(monster);
-            Assert.Equal(MonsterState.Alert, brain.State);
-            Assert.Same(h.Player, brain.Target);
-            Assert.Equal((159, 100), brain.LastKnownTarget);
-        }
-        finally
-        {
-            Game.MonsterAiNextForced = false;
-        }
+        var brain = MonsterBrains.Of(monster);
+        Assert.Equal(MonsterState.Alert, brain.State);
+        Assert.Same(h.Player, brain.Target);
+        Assert.Equal((159, 100), brain.LastKnownTarget);
     }
 
     [Fact]
     public void The_planner_writes_notice_aggro_and_target_into_the_brain()
     {
-        try
-        {
-            Game.MonsterAiNextForced = true;
-            using var h = new MonsterAiHarness();
-            var monster = h.AddMonster(0x3000, new PlayerWalk(159, 100, 8), MonsterAiHarness.Melee(),
-                aggroRange: 60, aggroed: false);
+        using var h = new MonsterAiHarness();
+        var monster = h.AddMonster(0x3000, new PlayerWalk(159, 100, 8), MonsterAiHarness.Melee(),
+            aggroRange: 60, aggroed: false);
 
-            h.Plan(0);
+        h.Plan(0);
 
-            var brain = MonsterBrains.Of(monster);
-            Assert.True(monster.Aggro);
-            Assert.Same(h.Player, monster.Target);
-            Assert.True(brain.Aggro);
-            Assert.Same(h.Player, brain.Target);
-        }
-        finally
-        {
-            Game.MonsterAiNextForced = false;
-        }
+        var brain = MonsterBrains.Of(monster);
+        Assert.True(monster.Aggro);
+        Assert.Same(h.Player, monster.Target);
+        Assert.True(brain.Aggro);
+        Assert.Same(h.Player, brain.Target);
     }
 
     [Fact]
     public void Flee_and_return_setters_mirror_the_state()
     {
-        try
-        {
-            Game.MonsterAiNextForced = true;
-            var monster = new SpawnedMonster("brain", new PlayerWalk(100, 100, 8), 60, 2, 100);
+        var monster = new SpawnedMonster("brain", new PlayerWalk(100, 100, 8), 60, 2, 100);
 
-            MonsterBrains.SetFleeing(monster, true, 1);
-            Assert.True(monster.Fleeing);
-            Assert.Equal(MonsterState.Flee, MonsterBrains.Of(monster).State);
+        MonsterBrains.SetFleeing(monster, true, 1);
+        Assert.True(monster.Fleeing);
+        Assert.Equal(MonsterState.Flee, MonsterBrains.Of(monster).State);
 
-            MonsterBrains.SetFleeing(monster, false, 2);
-            Assert.False(monster.Fleeing);
-            Assert.Equal(MonsterState.Idle, MonsterBrains.Of(monster).State);
+        MonsterBrains.SetFleeing(monster, false, 2);
+        Assert.False(monster.Fleeing);
+        Assert.Equal(MonsterState.Idle, MonsterBrains.Of(monster).State);
 
-            MonsterBrains.SetReturningHome(monster, true, 3);
-            Assert.True(monster.ReturningHome);
-            Assert.Equal(MonsterState.Return, MonsterBrains.Of(monster).State);
+        MonsterBrains.SetReturningHome(monster, true, 3);
+        Assert.True(monster.ReturningHome);
+        Assert.Equal(MonsterState.Return, MonsterBrains.Of(monster).State);
 
-            MonsterBrains.SetReturningHome(monster, false, 4);
-            Assert.False(monster.ReturningHome);
-            Assert.Equal(MonsterState.Idle, MonsterBrains.Of(monster).State);
-        }
-        finally
-        {
-            Game.MonsterAiNextForced = false;
-        }
+        MonsterBrains.SetReturningHome(monster, false, 4);
+        Assert.False(monster.ReturningHome);
+        Assert.Equal(MonsterState.Idle, MonsterBrains.Of(monster).State);
     }
 
     [Fact]

@@ -8,8 +8,8 @@ readonly record struct MonsterTargetContext(
     double Distance,
     double Now);
 
-/// <summary>Whether the acting player owns this monster for the current AI pass. The legacy implementation reproduces
-/// <c>MonsterTargetsLocked</c> exactly; later selectors replace parts of it behind <c>Game_AI_NEXT</c>.</summary>
+/// <summary>Whether the acting player owns this monster for the current AI pass. The selectors are ordered by priority:
+/// decoy, taunt, then the priority-aware nearest rule.</summary>
 interface ITargetSelector
 {
     bool ShouldActFor(in MonsterTargetContext context);
@@ -53,7 +53,7 @@ public static partial class Game
         {
             (m.LastTarget, m.SwingGeneration) = (null, null);
             m.ActionGeneration++;
-            if (MonsterAiNextEnabled) ExecutorFor(player.Area).CancelOwned(m);
+            ExecutorFor(player.Area).CancelOwned(m);
             if (double.IsPositiveInfinity(m.BusyUntil) && !(m.ScriptHeld && m.EntranceGrace))
                 (m.BusyUntil, m.ScriptHeld) = (now, false);
         }
@@ -141,51 +141,6 @@ public static partial class Game
                     return false;
             }
             ChangeTarget(context.Monster, context.Player, context.Now, id: context.MonsterId);
-            return true;
-        }
-    }
-
-    internal sealed class LegacyTargetSelector : ITargetSelector
-    {
-        public static readonly LegacyTargetSelector Instance = new();
-
-        public bool ShouldActFor(in MonsterTargetContext context)
-        {
-            var (player, id, m, at, d, now) = context;
-
-            var forcedOwner = DecoyTarget(m, now)?.Owner;
-            if (forcedOwner is null && m.TauntedUntil > now && m.TauntingPlayerId is uint source)
-            {
-                var taunter = source == player.Id ? player : player.Instance.Player(source);
-                if (taunter is not null && TargetLive(taunter, player) && ReferenceEquals(taunter.Area, player.Area)
-                    && !InGracePeriod(taunter)) forcedOwner = taunter;
-            }
-            if (forcedOwner is not null)
-            {
-                if (!ReferenceEquals(player, forcedOwner)) return false;
-                ChangeTarget(m, player, now, forceReset: true, id);
-                return true;
-            }
-            var candidate = MonsterTargetPriority.Of(context);
-            var t = m.Target;
-            bool live = TargetLive(t, player);
-            if (live && ReferenceEquals(t, player))
-            {
-                if (!m.Aggro && candidate.Distance > MonsterNoticeRange(m)) m.Target = null; // gave up: free for whoever comes
-                return true;
-            }
-            // In its reach, or still chasing (the AI gives up beyond its leash range).
-            double reach = Math.Max(1, !m.Aggro ? MonsterNoticeRange(m) : live ? m.AggroRange : MonsterLeashRange(m));
-            if (player.PlayerLife == 0 || candidate.Distance > reach) return false;
-            if (live)
-            {
-                var there = t!.Walk.Position(now);
-                double dt = Math.Sqrt((double)(at.X - there.X) * (at.X - there.X) + (double)(at.Y - there.Y) * (at.Y - there.Y));
-                var incumbent = MonsterTargetPriority.Of(context with { Player = t!, Distance = dt });
-                if (incumbent.Taunted || (!candidate.Taunted && candidate.Distance + TargetMargin >= incumbent.Distance)) return false;
-            }
-            // From another player: what it did for that one ends (its next pass orders after this one).
-            ChangeTarget(m, player, now, id: id);
             return true;
         }
     }

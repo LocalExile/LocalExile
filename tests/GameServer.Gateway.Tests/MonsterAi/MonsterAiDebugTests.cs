@@ -23,13 +23,7 @@ public sealed class MonsterAiDebugTests
         Assert.Equal(0.75, before.NextThinkAt);
         Assert.Null(before.ActionPhase);
 
-        bool previous = Game.MonsterAiNextForced;
-        try
-        {
-            Game.MonsterAiNextForced = true;
-            h.Plan(0);
-        }
-        finally { Game.MonsterAiNextForced = previous; }
+        h.Plan(0);
 
         var after = Game.Snapshot(h.Player, 0x3000, 0);
         Assert.NotNull(after);
@@ -88,24 +82,18 @@ public sealed class MonsterAiDebugTests
         };
         h.Player.Area.Monsters[0x5001] = monster;
 
-        bool previous = Game.MonsterAiNextForced;
-        try
+        using (MonsterAiTrace.Trace(h.Player, 0x5001))
         {
-            Game.MonsterAiNextForced = true;
-            using (MonsterAiTrace.Trace(h.Player, 0x5001))
-            {
-                h.Plan(0);
+            h.Plan(0);
 
-                var events = MonsterAiTrace.Of(h.Player, 0x5001);
-                Assert.Contains(events, e => e.Kind == "target" && e.Detail.Contains("1000"));
-                Assert.Contains(events, e => e.Kind == "state");
-                Assert.Contains(events, e => e.Kind == "ability" && e.Detail.StartsWith("0x"));
-            }
-
-            Assert.Empty(MonsterAiTrace.Of(h.Player, 0x5001));
-            Assert.False(MonsterAiTrace.Enabled);
+            var events = MonsterAiTrace.Of(h.Player, 0x5001);
+            Assert.Contains(events, e => e.Kind == "target" && e.Detail.Contains("1000"));
+            Assert.Contains(events, e => e.Kind == "state");
+            Assert.Contains(events, e => e.Kind == "ability" && e.Detail.StartsWith("0x"));
         }
-        finally { Game.MonsterAiNextForced = previous; }
+
+        Assert.Empty(MonsterAiTrace.Of(h.Player, 0x5001));
+        Assert.False(MonsterAiTrace.Enabled);
     }
 
     [Fact]
