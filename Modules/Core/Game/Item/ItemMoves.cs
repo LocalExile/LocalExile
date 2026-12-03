@@ -740,6 +740,24 @@ public static class ItemMoves
             return (left, changed, held is null ? null : items.Add(Cursor, 0, 0, held));
         });
 
+    /// <summary>A currency item that destroys its target (a Tainted Mythic Orb's destruction): one leaves the currency's
+    /// stack and the target is gone, together. Returns the currency's stack as it is now (null when it is gone) and the
+    /// destroyed item, or null (nothing changes) when either item is gone or the target is offered in a trade.</summary>
+    public static (InventoryItem? Left, InventoryItem Destroyed)? UseAndDestroy(PlayerInventories items, AccountStash stash,
+        Spot used, Spot target) =>
+        Saves.Atomically<(InventoryItem?, InventoryItem)?>(() =>
+        {
+            if (used == target || !Present(items, stash, used) || !Present(items, stash, target)) return null;
+            if (target.Tab is null && items.IsOffered(target.Id)) return null;
+            if (!TakeOne(items, stash, used, out var left)) return null;
+            var gone = target.Tab is int tab ? stash.Take(tab, target.Id) : items.Remove(target.Row, target.Id);
+            return gone is null ? null : (left, gone);
+        });
+
+    static bool Present(PlayerInventories items, AccountStash stash, Spot spot) =>
+        spot.Tab is int t ? t >= 0 && t < stash.Count && stash.Inventory(t).Items.Any(i => i.Id == spot.Id)
+            : items.Items(spot.Row).Any(i => i.Id == spot.Id);
+
     // One currency item leaves its stack, in a stash tab or a character inventory row (the last one removes the stack).
     // False when the stack is gone or offered in a trade; nothing changes then.
     static bool TakeOne(PlayerInventories items, AccountStash stash, Spot used, out InventoryItem? left)

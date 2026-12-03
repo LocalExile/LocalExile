@@ -107,5 +107,23 @@ public class CurrencyTaintedTests
         Assert.NotNull(annulled);
         Assert.Equal(1, annulled!.Mods.Count(m => m.Section == ModSection.Implicit));
         Assert.Equal(explicits - 1, annulled.Mods.Count(m => m.Section == ModSection.Explicit));
+
+        // Tainted Mythic Orb: a corrupted non-unique item becomes a unique of its base, or is destroyed; refused on an
+        // uncorrupted item and on a unique.
+        var uniques = new UniqueCatalog(Program.Items);
+        var definition = uniques.All.First(d => !d.EncounterOnly && !d.Corrupted && !d.Name.StartsWith("Replica ")
+            && Program.Items.Find(d.BaseTypeId) is { } b && ItemDrops.EquipmentClasses.Contains(b.Class) && b.Class != "Flask");
+        var mythicBase = Program.Items.Find(definition.BaseTypeId)!;
+        var corruptedNormal = ItemCatalog.Create(mythicBase) with { ItemLevel = 80, Identified = true, Corrupted = true };
+        Assert.Null(TaintedCurrency.Mythic(Program.Items, uniques, _ => 1.0, corruptedNormal with { Corrupted = false }, new Random(1)));
+        var mythic = Enumerable.Range(0, 30)
+            .Select(seed => TaintedCurrency.Mythic(Program.Items, uniques, _ => 1.0, corruptedNormal, new Random(seed))!).ToArray();
+        Assert.Contains(mythic, r => ReferenceEquals(r, TaintedCurrency.Destroyed));
+        var upgraded = Assert.IsType<Item>(mythic.First(r => !ReferenceEquals(r, TaintedCurrency.Destroyed)));
+        Assert.Equal(ItemRarity.Unique, upgraded.Rarity);
+        Assert.Equal(mythicBase.Hash, upgraded.TypeHash);
+        Assert.True(upgraded.Corrupted);
+        Assert.Equal(80, upgraded.ItemLevel);
+        Assert.Null(TaintedCurrency.Mythic(Program.Items, uniques, _ => 1.0, upgraded, new Random(1)));
     }
 }

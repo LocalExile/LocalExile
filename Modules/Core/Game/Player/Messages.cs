@@ -1277,6 +1277,8 @@ public static partial class Game
         else
             raw = RefusedByState(player, currency.Item, target.Item) is not null ? null
                 : CurrencyResult(player, target.Item, currency.Item.TypeHash, random);
+        // A destruction (Tainted Mythic Orb) has no item to preview.
+        if (ReferenceEquals(raw, TaintedCurrency.Destroyed)) return null;
         if (raw is not null && currencyId != CurrencyEffects.HinekorasLock)
             raw = GameEvents.ResolveCurrencyCrafted(player, target.Item, raw, currency.Item.TypeHash, random, currency.Item, preview: true);
         return raw is null ? null : ItemRolls.ClearForesee(raw);
