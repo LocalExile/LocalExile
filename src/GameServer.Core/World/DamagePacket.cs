@@ -93,30 +93,50 @@ public readonly record struct DamageConversionPath(DamageType Type, DamageTypeHi
 public sealed class DamagePacket
 {
     private readonly DamageRange[] _ranges;
+    // The physical-origin share per type (five entries), or null. A packet carrying a pending chaos gain holds a sixth
+    // entry here, so an ordinary packet pays nothing for it.
     private readonly DamageRange[]? _physicalOrigin;
-    private readonly DamageRange _pendingChaosGain;
+    const int PendingChaosSlot = 5;
 
     public static DamagePacket Empty { get; } = new(new DamageRange[5]);
 
-    internal DamagePacket(DamageRange[] ranges, DamageRange[]? physicalOrigin = null, DamageRange pendingChaosGain = default) =>
-        (_ranges, _physicalOrigin, _pendingChaosGain) = (ranges, physicalOrigin, pendingChaosGain);
+    internal DamagePacket(DamageRange[] ranges, DamageRange[]? physicalOrigin = null) =>
+        (_ranges, _physicalOrigin) = (ranges, physicalOrigin);
+
+    // A packet with these physical-origin shares (five entries or null; a sixth is ignored) and this pending chaos gain.
+    static DamagePacket With(DamageRange[] ranges, DamageRange[]? physicalOrigin, DamageRange pendingChaosGain)
+    {
+        if (pendingChaosGain.IsZero)
+        {
+            if (physicalOrigin is not { Length: > PendingChaosSlot }) return new DamagePacket(ranges, physicalOrigin);
+            var trimmed = new DamageRange[PendingChaosSlot];
+            Array.Copy(physicalOrigin, trimmed, PendingChaosSlot);
+            return new DamagePacket(ranges, trimmed);
+        }
+        var extra = new DamageRange[PendingChaosSlot + 1];
+        if (physicalOrigin is not null) Array.Copy(physicalOrigin, extra, PendingChaosSlot);
+        extra[PendingChaosSlot] = pendingChaosGain;
+        return new DamagePacket(ranges, extra);
+    }
 
     /// <summary>Chaos damage that a chance-based gain of non-chaos damage as extra chaos would add at 100%, already
     /// modified like the packet's other gained chaos. It is not part of the ranges or totals: a hit roller adds the share
     /// it rolls before rolling (<see cref="WithPendingChaosGained"/>), and rolling or converting the packet drops it.
     /// Scaling, adding packets and per-type changes (as chaos) carry it along.</summary>
-    public DamageRange PendingChaosGain => _pendingChaosGain;
+    public DamageRange PendingChaosGain =>
+        _physicalOrigin is { Length: > PendingChaosSlot } extra ? extra[PendingChaosSlot] : default;
 
     public DamagePacket WithPendingChaosGain(DamageRange chaos) =>
-        new(_ranges, _physicalOrigin, chaos.Normalized.NonNegative);
+        With(_ranges, _physicalOrigin, chaos.Normalized.NonNegative);
 
     /// <summary>Add <paramref name="percent"/>% of <see cref="PendingChaosGain"/> to the chaos range, and clear it.</summary>
     public DamagePacket WithPendingChaosGained(int percent)
     {
-        if (_pendingChaosGain.IsZero) return this;
+        var pending = PendingChaosGain;
+        if (pending.IsZero) return this;
         var ranges = (DamageRange[])_ranges.Clone();
-        if (percent > 0) ranges[Index(DamageType.Chaos)] = ranges[Index(DamageType.Chaos)].Add(_pendingChaosGain.Scale(percent / 100.0));
-        return new DamagePacket(ranges, _physicalOrigin);
+        if (percent > 0) ranges[Index(DamageType.Chaos)] = ranges[Index(DamageType.Chaos)].Add(pending.Scale(percent / 100.0));
+        return With(ranges, _physicalOrigin, default);
     }
 
     private static int Index(DamageType type) => (int)type;
@@ -191,13 +211,15 @@ public sealed class DamagePacket
         var ranges = new DamageRange[5];
         for (int i = 0; i < ranges.Length; i++)
             ranges[i] = _ranges[i].Add(other._ranges[i]);
-        var pending = _pendingChaosGain.Add(other._pendingChaosGain);
+        var pending = PendingChaosGain.Add(other.PendingChaosGain);
         if (_physicalOrigin is not { } left || other._physicalOrigin is not { } right)
-            return new DamagePacket(ranges, _physicalOrigin ?? other._physicalOrigin, pending);
+            return pending.IsZero && (_physicalOrigin ?? other._physicalOrigin) is not { Length: > PendingChaosSlot }
+                ? new DamagePacket(ranges, _physicalOrigin ?? other._physicalOrigin)
+                : With(ranges, _physicalOrigin ?? other._physicalOrigin, pending);
         var physicalOrigin = new DamageRange[5];
         for (int i = 0; i < physicalOrigin.Length; i++)
             physicalOrigin[i] = left[i].Add(right[i]);
-        return new DamagePacket(ranges, physicalOrigin, pending);
+        return With(ranges, physicalOrigin, pending);
     }
 
     public DamagePacket Add(DamageType type, DamageRange range) => Add(type, range, physicalOrigin: false);
@@ -209,10 +231,10 @@ public sealed class DamagePacket
         var ranges = (DamageRange[])_ranges.Clone();
         int i = Index(type);
         ranges[i] = ranges[i].Add(range);
-        if (!physicalOrigin || range.IsZero) return new DamagePacket(ranges, _physicalOrigin, _pendingChaosGain);
+        if (!physicalOrigin || range.IsZero) return new DamagePacket(ranges, _physicalOrigin);
         var physical = _physicalOrigin is null ? new DamageRange[5] : (DamageRange[])_physicalOrigin.Clone();
         physical[i] = physical[i].Add(range);
-        return new DamagePacket(ranges, physical, _pendingChaosGain);
+        return new DamagePacket(ranges, physical);
     }
 
     public DamagePacket Scale(double factor)
@@ -220,11 +242,10 @@ public sealed class DamagePacket
         if (factor <= 0) return Empty;
         var ranges = new DamageRange[5];
         for (int i = 0; i < ranges.Length; i++) ranges[i] = _ranges[i].Scale(factor);
-        var pending = _pendingChaosGain.Scale(factor);
-        if (_physicalOrigin is not { } physical) return new DamagePacket(ranges, null, pending);
-        var scaled = new DamageRange[5];
+        if (_physicalOrigin is not { } physical) return new DamagePacket(ranges);
+        var scaled = new DamageRange[physical.Length];
         for (int i = 0; i < scaled.Length; i++) scaled[i] = physical[i].Scale(factor);
-        return new DamagePacket(ranges, scaled, pending);
+        return new DamagePacket(ranges, scaled);
     }
 
     public DamagePacket ScalePhysicalOrigin(double factor)
@@ -235,7 +256,7 @@ public sealed class DamagePacket
         for (int i = 0; i < ranges.Length; i++)
             ranges[i] = new DamageRange(_ranges[i].Min + physical[i].Min * change,
                 _ranges[i].Max + physical[i].Max * change).Normalized.NonNegative;
-        return new DamagePacket(ranges, null, _pendingChaosGain);
+        return With(ranges, null, PendingChaosGain);
     }
 
     /// <summary>Apply an increased/more multiplier to every type: <c>(1 + increased / 100) × more</c>.</summary>
@@ -247,13 +268,14 @@ public sealed class DamagePacket
         var ranges = new DamageRange[5];
         for (int i = 0; i < ranges.Length; i++)
             ranges[i] = change((DamageType)i, _ranges[i]).Normalized.NonNegative;
-        var pending = _pendingChaosGain.IsZero ? default : change(DamageType.Chaos, _pendingChaosGain).Normalized.NonNegative;
-        if (_physicalOrigin is not { } physical) return new DamagePacket(ranges, null, pending);
-        var scaled = new DamageRange[5];
+        if (_physicalOrigin is not { } physical) return new DamagePacket(ranges);
+        var scaled = new DamageRange[physical.Length];
         static double Share(double portion, double total, double changed) => total > 0 ? portion / total * changed : 0;
-        for (int i = 0; i < scaled.Length; i++)
+        for (int i = 0; i < ranges.Length; i++)
             scaled[i] = new(Share(physical[i].Min, _ranges[i].Min, ranges[i].Min), Share(physical[i].Max, _ranges[i].Max, ranges[i].Max));
-        return new DamagePacket(ranges, scaled, pending);
+        if (scaled.Length > PendingChaosSlot && !physical[PendingChaosSlot].IsZero)
+            scaled[PendingChaosSlot] = change(DamageType.Chaos, physical[PendingChaosSlot]).Normalized.NonNegative;
+        return new DamagePacket(ranges, scaled);
     }
 
     public DamagePacket Round() =>
