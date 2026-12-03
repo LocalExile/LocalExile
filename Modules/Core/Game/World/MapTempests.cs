@@ -136,8 +136,11 @@ public static class MapTempests
             {
                 if (player.PlayerLife == 0 || player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)
                     || now - boost.Starts >= BuffSeconds)
-                { playerBoosts.Remove(player); await ReleasePlayerDebuff(player, boost.Holder); continue; }
-                await HoldPlayerDebuff(player, boost.Holder, PlayerBuff!.Row, player.Id, Values(PlayerBuff, now - boost.Starts, true));
+                {
+                    playerBoosts.Remove(player);
+                    await ReleasePlayerDebuff(player, boost.Holder);
+                }
+                else await HoldPlayerDebuff(player, boost.Holder, PlayerBuff!.Row, player.Id, Values(PlayerBuff, now - boost.Starts, true));
                 if (!Current) return;
             }
             foreach (var (monster, boost) in monsterBoosts.ToArray())
@@ -194,16 +197,19 @@ public static class MapTempests
         }
         public void Stop()
         {
+            if (stopped) return;
             stopped = true;
+            if (area.Driven && !area.Owned) area.Defer(Retire);
+            else Retire(area);
+        }
+
+        void Retire(GameArea world)
+        {
             foreach (var (player, boost) in playerBoosts.ToArray()) _ = ReleasePlayerDebuff(player, boost.Holder);
             foreach (var boost in monsterBoosts.Values.ToArray()) ClearMonster(boost);
             foreach (var storm in storms.ToArray())
-            {
-                void Remove(GameArea world) => world.Delta.RemoveSharedObject(storm.Id,
+                world.Delta.RemoveSharedObject(storm.Id,
                     InstanceProtocol.RemoveObject(storm.Id), "Tempest module unloaded");
-                if (area.Driven && !area.Owned) area.Defer(Remove);
-                else Remove(area);
-            }
             foreach (var player in players) foreach (var storm in storms) Scenes(player).Remove(storm.Id);
             storms.Clear(); playerBoosts.Clear(); monsterBoosts.Clear(); players.Clear();
         }

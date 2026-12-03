@@ -94,7 +94,17 @@ internal static class ScarabTempestAssertions
         StopNewStorms(); await Step(26.1);
         Assert.True(Game.HasPlayerDebuff(owner.Player, playerBuff.Row));
         Assert.Contains(MapTempests.Content, monster.TemporaryStats.Keys);
-        cleanup.Dispose();
+        var activeArea = owner.Player.Area;
+        activeArea.Driven = true;
+        try
+        {
+            cleanup.Dispose();
+            // A reload on the host thread must leave active combat state to the owning frame.
+            Assert.Contains(MapTempests.Content, monster.TemporaryStats.Keys);
+            Assert.True(Game.HasPlayerDebuff(owner.Player, playerBuff.Row));
+            activeArea.Step(1, 26.2);
+        }
+        finally { activeArea.Driven = false; }
         Assert.False(Game.HasPlayerDebuff(owner.Player, playerBuff.Row));
         Assert.False(Game.HasPlayerDebuff(peer.Player, playerBuff.Row));
         Assert.DoesNotContain(MapTempests.Content, monster.TemporaryStats.Keys);
