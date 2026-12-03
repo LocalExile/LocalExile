@@ -231,7 +231,8 @@ public static partial class Game
             ushort fireBuff = unaffected.Burning ? fireRow : (ushort)0;
             ushort iceBuff = unaffected.Chilled ? iceRow : (ushort)0;
             ushort lightningBuff = unaffected.Shocked ? lightningRow : (ushort)0;
-            ushort desecrationBuff = unaffected.Desecrated ? desecrationRow : (ushort)0;
+            ushort desecrationBuff = (unaffected.Desecrated || (exposed && DynamicScalingStats.UnaffectedByDesecratedGround(player)))
+                ? desecrationRow : (ushort)0;
             var contact = GroundContact.None;
             bool inCaustic = false;
             List<MonsterPlacedObjects.Ground>? consecrated = null;

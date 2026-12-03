@@ -39,6 +39,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => { Rules.RadiantFaithTick(player, Rules.AreaTime(player)); return Task.CompletedTask; }));
         GameEvents.PlayerLeaving.Add(id, (player, _) => { Rules.RadiantFaithLeaving(player); return Task.CompletedTask; });
         GameEvents.CosmeticChanged.Add(id, change => change.IsSkillCosmetic ? Rules.RefreshSummonCosmetics(change.Player, change.GemHash) : Task.CompletedTask);
+        ModFxData.Install(id);
     }
 
     /// <summary>The end of an unload: the host disposes a module's entry after it stopped the module's lifetime, so the
@@ -133,6 +134,8 @@ public sealed class GameModule : IModule, IDisposable
         global::MapScarabBosses.LoadGameData();
         global::MapScarabContent.LoadGameData();
         global::MapScarabPacks.LoadGameData();
+        global::MapTempests.LoadGameData();
+        global::MapWisps.LoadGameData();
         global::MapAllflame.LoadGameData();
         global::MapStatMonsters.LoadGameData();
         global::MapInfluence.LoadGameData();
@@ -204,6 +207,12 @@ public sealed class GameModule : IModule, IDisposable
         InstanceEvents.AreaDisplayStats.Add(module.Manifest.Id, Rules.MapAreaDisplayStats);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapScarabContent.Describe);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapScarabPacks.Opening);
+        GameEvents.MapOpening.Add(module.Manifest.Id, MapTempests.Opening);
+        GameEvents.MapOpening.Add(module.Manifest.Id, MapWisps.Opening);
+        GameEvents.Drops.Add(module.Manifest.Id, MapWisps.Drops);
+        GameEvents.AreaTick.Add(module.Manifest.Id, MapTempests.ForArea);
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => MapTempests.Leaving(player));
+        module.Lifetime.Own(MapTempests.CleanupOnUnload());
         GameEvents.MapOpening.Add(module.Manifest.Id, MapAllflame.Opening);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapInfluence.Opening);
         GameEvents.Drops.Add(module.Manifest.Id, MapInfluence.Drops);
@@ -550,6 +559,7 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
         player.IncomingAilments.Clear();
         Rules.ClearPlayerDecay(player);
         Rules.ClearCorruptedBlood(player);
+        DissolutionOfTheFlesh.Reset(player);
         Rules.ClearInstantBuffSkills(player);
         Rules.ClearEssenceAuraExposure(player);
         Rules.ClearReaveStages(player);
@@ -582,6 +592,7 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
         Rules.ForgetVitalsAdmission(player);
         Rules.ClearEnemyMineAuras(player);
         Rules.EndAreaPlacedSkills(player);
+        DissolutionOfTheFlesh.Reset(player);
         Rules.ForgetSourceValues(player);
         Rules.ForgetGrants(player);
         Rules.EndAreaSporeguard(player);

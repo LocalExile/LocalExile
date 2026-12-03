@@ -211,9 +211,7 @@ public static partial class Game
             int gemRow = selectedType.Row;
             return key switch
             {
-                Stat.SupportedElementalSkillGemLevelPlus => gemSkills.GemHasTag(gemRow, selectedVariant, "fire")
-                    || gemSkills.GemHasTag(gemRow, selectedVariant, "cold")
-                    || gemSkills.GemHasTag(gemRow, selectedVariant, "lightning"),
+                Stat.SupportedElementalSkillGemLevelPlus => SkillGemLevel.HasElementalTag(gemSkills, gemRow, selectedVariant),
                 _ => Stats.Name(key) is { } stat
                     && stat.StartsWith("supported_", StringComparison.Ordinal)
                     && stat.EndsWith("_skill_gem_level_+", StringComparison.Ordinal)
@@ -235,6 +233,15 @@ public static partial class Game
             + GemQualityBonus(player, selected.Place.Gem);
         var own = SkillsFor(player).EffectStats(selected.Effect, level, quality).ToDictionary(kv => kv.Item1, kv => kv.Item2);
         ApplySupportStats(player, own, supports);
+        // Stats.dat marks this enchant local to the helmet. The gem level/quality lookup above has already
+        // qualified this player's equipment, including for a skill captured immediately after a gear change.
+        const uint sparkProjectiles = Stat.SparkNumOfAdditionalProjectiles;
+        if (GatewayProjectileSkillProfiles.IsSpark(gemSkills.EffectId(selected.Effect))
+            && equipment.FirstOrDefault(e => e.Row == PlayerInventories.Helmet).Item is { } helmet
+            && ItemModStats.LocalValue(helmet.Item, ItemsFor(player).Mods, sparkProjectiles) is int bonus and not 0
+            && !(requirements?.Inactive ?? player.StatSourcesCache?.Inactive
+                ?? CurrentGemRequirements(player, equipment).Inactive).Contains(helmet.Id))
+            own[sparkProjectiles] = own.GetValueOrDefault(sparkProjectiles) + bonus;
         ApplySkillSpecificStats(selected.Effect, own, stat => RawGemStat(player, stat));
         ApplySocketedGolemEquipment(player, selected.Effect, host, local, own);
         AddIntensityBaseStats(player, selected.Effect, own);

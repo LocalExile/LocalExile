@@ -165,9 +165,6 @@ public static class PlayerHitDamage
         // per hit, so the skill's damage stats (its tooltip) carry it too; a totem's hits read its owner's stats.
         if (get(Stat.HierophantPassiveDamagePlusPctFinalPerTotem) is var perTotem and not 0)
             result = result.Scale(ComputePerCountMore(perTotem, get(Stat.NumberOfActiveTotems)));
-        // Quill Rain: "#% more Damage" (a less), on everything the character deals with hits.
-        if (get(Stat.UniqueQuillRainDamagePlusPctFinal) is var quillRain and not 0)
-            result = result.Scale(Math.Max(0, 1 + quillRain / 100.0));
         // Aspect of Carnage (Berserker 40% / Ascendant 15%): "X% more Damage".
         if (DamageStats.HeraldOfTheHiveMore(get) is var hiveMore and not 1) result = result.Scale(hiveMore);
         if (get(Stat.BerserkerDamagePlusPctFinal) is var berserkerMore and not 0)

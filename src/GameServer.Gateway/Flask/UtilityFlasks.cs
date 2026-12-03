@@ -123,11 +123,16 @@ public static class UtilityFlasks
             FlaskGrounds.VsConsecratedCriticalStat, 1, false),
         (Stat.LocalFlaskDuringEffectEnemyDamageTakenPlusPctOnConsecratedGround, FlaskGrounds.EnemyDamageTakenStat, 1, false),
         // Cinderswallow Urn: recovery on kill (KillRecovery.From reads the merged player stats), and the increased damage
-        // taken retained by each ignite applied during the effect (MonsterIgnites).
+        // taken retained by each ignite applied during the effect (MonsterIgnites), plus Betrayal veiled flask mods.
         (Stat.LocalFlaskRecoverPctMaximumLifeOnKillDuringFlaskEffect, Stat.RecoverPctMaximumLifeOnKill, 1, false),
         (Stat.LocalFlaskRecoverPctMaximumManaOnKillDuringFlaskEffect, Stat.RecoverPctMaximumManaOnKill, 1, false),
         (Stat.LocalFlaskRecoverPctMaximumEnergyShieldOnKillDuringFlaskEffect, Stat.RecoverEnergyShieldPctOnKill, 1, false),
         (Stat.LocalFlaskEnemiesIgnitedDuringFlaskEffectDamageTakenPlusPct, IgnitedDuringEffectTakenStat, 1, false),
+        (Stat.LocalFlaskLifeRegenerationPerMinutePctDuringFlaskEffect, Stat.LifeRegenerationRatePerMinutePct, 1, false),
+        (Stat.LocalFlaskNumberOfAdditionalCursesAllowedDuringEffect, Stat.NumberOfAdditionalCursesAllowed, 1, false),
+        (Stat.LocalFlaskPhysicalDamageCanIgniteDuringEffect, Stat.BasePhysicalDamageCanIgnite, 1, true),
+        (Stat.LocalFlaskIgnitedEnemiesDuringEffectHaveMalediction, IgnitedDuringEffectMaledictionStat, 1, true),
+        (Stat.LocalFlaskLifeLeechOnDamageTakenPctPermyriadDuringFlaskEffect, Stat.LifeLeechOnDamageTakenPctPermyriad, 1, false),
         // Rumi's Concoction and its Replica: additional chance to block attack and spell damage (the buff's own stats,
         // BuffDefinitions unique_flask_rumis_concoction), added to the pools' block before its increases (Apply).
         (Stat.LocalUniqueFlaskBlockPctWhileHealing, Stat.MonsterBaseBlockPct, 1, false),
@@ -205,6 +210,9 @@ public static class UtilityFlasks
         FlaskGrounds.VsConsecratedCriticalStat, FlaskGrounds.EnemyDamageTakenStat,   // Bottled Faith
         Stat.RecoverPctMaximumLifeOnKill, Stat.RecoverPctMaximumManaOnKill, Stat.RecoverEnergyShieldPctOnKill,
         IgnitedDuringEffectTakenStat,   // Cinderswallow Urn
+        Stat.LifeRegenerationRatePerMinutePct, Stat.NumberOfAdditionalCursesAllowed,
+        Stat.BasePhysicalDamageCanIgnite, IgnitedDuringEffectMaledictionStat,
+        Stat.LifeLeechOnDamageTakenPctPermyriad,   // Betrayal veiled flask crafts
         Stat.MonsterBaseBlockPct, Stat.BaseSpellBlockPct,   // Rumi's Concoction (Apply)
         Stat.AllDamageFromCriticalStrikesCanShock, Stat.AllDamageFromCriticalStrikesCanChill,
         Stat.AllDamageFromCriticalStrikesCanFreeze,   // Stormblood
@@ -332,6 +340,9 @@ public static class UtilityFlasks
     /// <summary>Cinderswallow Urn's "Enemies Ignited by you during Effect take X% increased Damage", as a running
     /// effect's stat (no client stat carries it; the server reads it from the running flasks).</summary>
     public const uint IgnitedDuringEffectTakenStat = Stat.LocalFlaskEnemiesIgnitedDuringFlaskEffectDamageTakenPlusPct;
+
+    /// <summary>Cinderswallow Urn's "Enemies Ignited by you during Effect have Malediction".</summary>
+    public const uint IgnitedDuringEffectMaledictionStat = Stat.IgnitedEnemiesHaveMalediction;
 
     /// <summary>A flask's "during effect" mods at <paramref name="effect"/> (its increased effect): utility flasks through
     /// <see cref="For"/>, life, mana and hybrid flasks through <see cref="RecoveryDuringEffects"/>.</summary>
@@ -669,7 +680,15 @@ public static class UtilityFlasks
         /// <summary>Whether a running effect shows its own Onslaught buff (a Silver Flask's).</summary>
         public bool ShowsOnslaught
         {
-            get { lock (_lock) return _active.Any(a => a.ExtraBuff is not null); }
+            get
+            {
+                lock (_lock)
+                {
+                    for (int i = 0; i < _active.Count; i++)
+                        if (_active[i].ExtraBuff is not null) return true;
+                    return false;
+                }
+            }
         }
 
         /// <summary>Whether any effect runs.</summary>
@@ -767,6 +786,9 @@ public static class UtilityFlasks
                 Stat.BaseItemFoundQuantityPlusPct => stat,   // ItemQuantityFactor reads the merged player stats
                 // Cinderswallow Urn: KillRecovery.From reads these from the merged player stats.
                 Stat.RecoverPctMaximumLifeOnKill or Stat.RecoverPctMaximumManaOnKill or Stat.RecoverEnergyShieldPctOnKill => stat,
+                // Betrayal veiled flask crafts: additional curses, physical ignite, ignite malediction, leech on hit taken.
+                Stat.NumberOfAdditionalCursesAllowed or Stat.BasePhysicalDamageCanIgnite
+                    or Stat.IgnitedEnemiesHaveMalediction or Stat.LifeLeechOnDamageTakenPctPermyriad => stat,
                 // Stormblood: the hit's ailments read these from the merged player stats.
                 Stat.AllDamageFromCriticalStrikesCanShock or Stat.AllDamageFromCriticalStrikesCanChill
                     or Stat.AllDamageFromCriticalStrikesCanFreeze => stat,

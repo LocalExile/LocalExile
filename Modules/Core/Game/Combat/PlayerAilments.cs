@@ -210,6 +210,7 @@ public static partial class Game
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0)
         {
+            DissolutionOfTheFlesh.Reset(player);
             player.ElementalAilments.Clear();
             player.IncomingAilments.Clear();
             ClearFlaskMovementImmunity(player);
@@ -368,11 +369,13 @@ public static partial class Game
             lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + AdvanceCorruptedBlood(player, blood, until, stats,
                 cbImmune, cbFactor, physProfile.Weights));
         }
+        lifeDamage = PlayerDamageTaken.ApplyDissolutionLifeDamage(player, lifeDamage, until, stats);
         uint lifeAfter = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - lifeDamage), until);
         RecordRechargeLifeDamage(player, (long)player.PlayerLife - lifeAfter, until, stats);
         player.PlayerLife = lifeAfter;
         if (player.PlayerLife == 0)
         {
+            DissolutionOfTheFlesh.Reset(player);
             player.InvalidateIncomingHits();
             ClearPlayerDecay(player);
             ClearCorruptedBlood(player);

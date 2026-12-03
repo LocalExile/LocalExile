@@ -20,7 +20,8 @@ public static partial class Game
         // Arrow Nova's record describes the volley that leaves the landing cell, not its single payload arrow: the
         // client builds that volley from total_number_of_projectiles_to_fire, and 1 left it with one arrow
         // (live 2026-11-04: one SplitArrowDefault child instead of the nine the stats resolve to).
-        int total = Get(Stat.ProjectilesRain) != 0 && profile.EndEmission is { } rain ? rain.Child.Count : profile.Count;
+        var volley = Get(Stat.ProjectilesRain) != 0 && profile.EndEmission is { } rain ? rain.Child : profile;
+        int total = volley.Count;
         Put(Stat.TotalNumberOfProjectilesToFire, total);
         Put(Stat.VirtualTotalNumberOfProjectiles, total);
         if (arrows)
@@ -47,8 +48,10 @@ public static partial class Game
             if (Get(Stat.KineticBoltForksApplyToZigZags) != 0)
                 Put(Stat.TheoreticalNumberOfForks, Math.Max(Get(Stat.TheoreticalNumberOfForks), profile.Fork));
         }
-        Put(Stat.VirtualProjectileNumberToSplit, profile.CannotSplit ? 0 : profile.Split);
-        Put(Stat.ProjectilesCannotSplit, profile.CannotSplit ? 1 : 0);
+        int split = volley.CannotSplit ? 0 : volley.Split;
+        Put(Stat.VirtualProjectileNumberToSplit, split);
+        if (arrows) Put(Stat.VirtualArrowNumberToSplit, split);
+        Put(Stat.ProjectilesCannotSplit, volley.CannotSplit ? 1 : 0);
         Put(Stat.ProjectilesReturn, !profile.CannotReturn && profile.Returns ? 1 : 0);
         Put(Stat.ProjectileReturnPctChance, profile.CannotReturn ? 0 : profile.ReturnChancePercent);
         Put(Stat.SkillProjectilesCannotReturn, profile.CannotReturn ? 1 : 0);

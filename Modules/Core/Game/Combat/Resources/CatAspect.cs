@@ -368,8 +368,8 @@ public static partial class Game
     }
 
     public static bool CatOnslaughtActiveLocked(Player player) =>
-        player.PlayerLife > 0 && CatAspectRootActiveLocked(player)
-        && player.Reservations.Cat == ReservationState.CatPhase.Agility && player.Reservations.CatOnslaughtQualified;
+        player.PlayerLife > 0 && player.Reservations.Cat == ReservationState.CatPhase.Agility
+        && player.Reservations.CatOnslaughtQualified && CatAspectRootActiveLocked(player);
 
     public static IEnumerable<UtilityFlasks.Source> CatOnslaughtSources(Player player, Func<uint, int> character) =>
         CatOnslaughtActiveLocked(player) && ItemsFor(player).Onslaught is { } onslaught

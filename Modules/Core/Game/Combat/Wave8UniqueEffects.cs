@@ -739,19 +739,7 @@ public static partial class Game
         if (domCast != 0 && player.Pools.Intelligence >= 100) AddTo(stats, Stat.BaseCastSpeedPlusPct, (player.Pools.Intelligence / 100L) * domCast);
         if (domCrit != 0 && player.Pools.Dexterity >= 100) AddTo(stats, Stat.BaseCriticalStrikeMultiplierPlus, (player.Pools.Dexterity / 100L) * domCrit);
 
-        // Mantra of Flames: added Fire Attack & Spell damage per active buff on the player.
-        int mfAtkMin = Get(stats, Stat.MinimumAddedFireAttackDamagePerActiveBuff);
-        int mfAtkMax = Get(stats, Stat.MaximumAddedFireAttackDamagePerActiveBuff);
-        int mfSplMin = Get(stats, Stat.MinimumAddedFireSpellDamagePerActiveBuff);
-        int mfSplMax = Get(stats, Stat.MaximumAddedFireSpellDamagePerActiveBuff);
-        if (mfAtkMin != 0 || mfAtkMax != 0 || mfSplMin != 0 || mfSplMax != 0)
-        {
-            int buffs = Math.Max(1, player.Auras.Count + (player.FortificationOfCount(now) > 0 ? 1 : 0));
-            if (mfAtkMin != 0) AddTo(stats, Stat.AttackMinimumAddedFireDamage, (long)buffs * mfAtkMin);
-            if (mfAtkMax != 0) AddTo(stats, Stat.AttackMaximumAddedFireDamage, (long)buffs * mfAtkMax);
-            if (mfSplMin != 0) AddTo(stats, Stat.SpellMinimumAddedFireDamage, (long)buffs * mfSplMin);
-            if (mfSplMax != 0) AddTo(stats, Stat.SpellMaximumAddedFireDamage, (long)buffs * mfSplMax);
-        }
+        // Mantra of Flames is now handled natively by upstream's DynamicScalingStats.ApplyActiveBuffStats.
 
         // Dyadus: main-hand ignite chance & off-hand added cold damage.
         var (dyadusIgnite, dyadusMinCold, dyadusMaxCold) = DyadusHandBonuses(player);

@@ -781,10 +781,57 @@ public static class StatConditions
     /// onto (counts_as, in row order) and its condition when every part of it is one this class answers by itself
     /// (a state flag, a weapon set-up, auras, one recent event). A condition with another part (a count, an amount)
     /// stays the id's own.</summary>
+    static IReadOnlyList<GameServer.Storage.GameDataStore.FxModifierRow> _baseRows = [];
+    static readonly List<IReadOnlyList<GameServer.Storage.GameDataStore.FxModifierRow>> _overlays = [];
+
+    /// <summary>Loads the modifier rows from <c>fx_modifiers</c> (world.db) and publishes them with any active mod overlays.</summary>
     public static void LoadTable(IReadOnlyList<GameServer.Storage.GameDataStore.FxModifierRow> rows)
     {
+        lock (TableGate)
+        {
+            _baseRows = rows;
+            RebuildTableLocked();
+        }
+    }
+
+    /// <summary>Adds mod-provided <c>fx_modifiers</c> rows on top of the loaded world table; disposing removes them cleanly.</summary>
+    public static IDisposable AddOverlay(IReadOnlyList<GameServer.Storage.GameDataStore.FxModifierRow> rows)
+    {
+        if (rows.Count == 0) return EmptyDisposable.Instance;
+        lock (TableGate)
+        {
+            _overlays.Add(rows);
+            RebuildTableLocked();
+        }
+        return new OverlayHandle(rows);
+    }
+
+    sealed class EmptyDisposable : IDisposable
+    {
+        public static readonly EmptyDisposable Instance = new();
+        public void Dispose() { }
+    }
+
+    sealed class OverlayHandle(IReadOnlyList<GameServer.Storage.GameDataStore.FxModifierRow> rows) : IDisposable
+    {
+        int _disposed;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            lock (TableGate)
+            {
+                if (_overlays.Remove(rows)) RebuildTableLocked();
+            }
+        }
+    }
+
+    static void RebuildTableLocked()
+    {
+        IEnumerable<GameServer.Storage.GameDataStore.FxModifierRow> all = _overlays.Count == 0
+            ? _baseRows
+            : _baseRows.Concat(_overlays.SelectMany(o => o));
         var table = new Dictionary<string, TableEntry>(StringComparer.Ordinal);
-        foreach (var group in rows.GroupBy(r => r.Stat, StringComparer.Ordinal))
+        foreach (var group in all.GroupBy(r => r.Stat, StringComparer.Ordinal))
         {
             var first = group.First();
             Func<Subject, State>? condition = null;
@@ -793,7 +840,8 @@ public static class StatConditions
             { Console.WriteLine($"[rules] fx_modifiers {first.Stat}: {e.Message}; its condition is read from its id"); }
             table[group.Key] = new(condition, [.. group.Where(r => r.CountsAs is not null).Select(r => r.CountsAs!)], first.Scale);
         }
-        lock (TableGate) { _table = table; Volatile.Write(ref _conditions, new(_useTable ? table : null)); }
+        _table = table;
+        Volatile.Write(ref _conditions, new(_useTable ? table : null));
     }
 
     // A row's conditions as one predicate, or null when a part is not one of the four kinds answered here.

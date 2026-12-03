@@ -141,10 +141,14 @@ public static class GameData
         Volatile.Write(ref _fxRules, fxRules);
         Volatile.Write(ref _fxAreaMonsterStats, fxAreaMonsterStats);
         Volatile.Write(ref _fxReadsAs, store.LoadFxReadsAs());
-        Volatile.Write(ref _fxSkillStats, store.LoadFxSkillStats());
-        Volatile.Write(ref _fxAliases, store.LoadFxAliases());
-        Volatile.Write(ref _fxPerAttribute, store.LoadFxPerAttribute());
-        Volatile.Write(ref _fxItemLocal, store.LoadFxItemLocal());
+        lock (OverlayGate)
+        {
+            _baseFxSkillStats = store.LoadFxSkillStats();
+            _baseFxAliases = store.LoadFxAliases();
+            _baseFxPerAttribute = store.LoadFxPerAttribute();
+            _baseFxItemLocal = store.LoadFxItemLocal();
+            PublishFxOverlaysLocked();
+        }
         Volatile.Write(ref _fxAreaPlayerStats, store.LoadFxAreaPlayerRows());
         QuantityHooks.Install();
         Quantities.Load(store.LoadFxQuantityFormulas());
@@ -162,6 +166,64 @@ public static class GameData
             $"{uniqueWeights} unique weight(s), {uniqueWeightOverrides} unique weight override(s); " +
             $"{drop.CurrencyWeights} currency weight(s), {drop.Bosses} boss(es), {drop.BossItems} boss item(s), " +
             $"{drop.CardAreas} card area(s), {drop.ItemWeights} item weight(s); {effectRules.Count} effect rule(s), {effectSkills.Count} effect skill(s), {effectBuffs.Count} effect buff(s); {GameDataCatalog.Summary}");
+    }
+
+    static readonly object OverlayGate = new();
+    static IReadOnlyList<GameDataStore.FxSkillStatRow> _baseFxSkillStats = [];
+    static IReadOnlyList<GameDataStore.FxAliasRow> _baseFxAliases = [];
+    static IReadOnlyList<GameDataStore.FxPerAttributeRow> _baseFxPerAttribute = [];
+    static IReadOnlyList<GameDataStore.FxItemLocalRow> _baseFxItemLocal = [];
+    static readonly List<IReadOnlyList<GameDataStore.FxSkillStatRow>> _modFxSkillStats = [];
+    static readonly List<IReadOnlyList<GameDataStore.FxAliasRow>> _modFxAliases = [];
+    static readonly List<IReadOnlyList<GameDataStore.FxPerAttributeRow>> _modFxPerAttribute = [];
+    static readonly List<IReadOnlyList<GameDataStore.FxItemLocalRow>> _modFxItemLocal = [];
+
+    static void PublishFxOverlaysLocked()
+    {
+        Volatile.Write(ref _fxSkillStats, _modFxSkillStats.Count == 0 ? _baseFxSkillStats : [.. _baseFxSkillStats, .. _modFxSkillStats.SelectMany(x => x)]);
+        Volatile.Write(ref _fxAliases, _modFxAliases.Count == 0 ? _baseFxAliases : [.. _baseFxAliases, .. _modFxAliases.SelectMany(x => x)]);
+        Volatile.Write(ref _fxPerAttribute, _modFxPerAttribute.Count == 0 ? _baseFxPerAttribute : [.. _baseFxPerAttribute, .. _modFxPerAttribute.SelectMany(x => x)]);
+        Volatile.Write(ref _fxItemLocal, _modFxItemLocal.Count == 0 ? _baseFxItemLocal : [.. _baseFxItemLocal, .. _modFxItemLocal.SelectMany(x => x)]);
+    }
+
+    /// <summary>Adds mod-provided fx table rows (skill stats, aliases, per-attribute, item-local) on top of world.db;
+    /// disposing removes them atomically and invalidates downstream caches.</summary>
+    public static IDisposable AddFxTableOverlay(
+        IReadOnlyList<GameDataStore.FxSkillStatRow>? skillStats = null,
+        IReadOnlyList<GameDataStore.FxAliasRow>? aliases = null,
+        IReadOnlyList<GameDataStore.FxPerAttributeRow>? perAttribute = null,
+        IReadOnlyList<GameDataStore.FxItemLocalRow>? itemLocal = null)
+    {
+        lock (OverlayGate)
+        {
+            if (skillStats is { Count: > 0 }) _modFxSkillStats.Add(skillStats);
+            if (aliases is { Count: > 0 }) _modFxAliases.Add(aliases);
+            if (perAttribute is { Count: > 0 }) _modFxPerAttribute.Add(perAttribute);
+            if (itemLocal is { Count: > 0 }) _modFxItemLocal.Add(itemLocal);
+            PublishFxOverlaysLocked();
+        }
+        return new FxOverlayHandle(skillStats, aliases, perAttribute, itemLocal);
+    }
+
+    sealed class FxOverlayHandle(
+        IReadOnlyList<GameDataStore.FxSkillStatRow>? skillStats,
+        IReadOnlyList<GameDataStore.FxAliasRow>? aliases,
+        IReadOnlyList<GameDataStore.FxPerAttributeRow>? perAttribute,
+        IReadOnlyList<GameDataStore.FxItemLocalRow>? itemLocal) : IDisposable
+    {
+        int _disposed;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            lock (OverlayGate)
+            {
+                if (skillStats is { Count: > 0 }) _modFxSkillStats.Remove(skillStats);
+                if (aliases is { Count: > 0 }) _modFxAliases.Remove(aliases);
+                if (perAttribute is { Count: > 0 }) _modFxPerAttribute.Remove(perAttribute);
+                if (itemLocal is { Count: > 0 }) _modFxItemLocal.Remove(itemLocal);
+                PublishFxOverlaysLocked();
+            }
+        }
     }
 
     public static int Limit(string key, int baseValue) =>
