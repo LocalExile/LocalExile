@@ -270,8 +270,20 @@ regular client, `AgentTest`, `1_1_1`):
   stream;
 - no AI/executor failure in the log.
 
-The remaining soak window is running in the background; this section will be
-updated with the one-hour result.
+One-hour soak result (same session, 2026-12-03 20:26–21:27):
+
+```text
+ai ownership area 111600: scheduler=26 started=35465 completed=35457
+rejected=0 cancelled=0 active=8 pending=8 invariant=ok
+```
+
+- 45 bodies at peak; 26 remained after some spawned monsters died/despawned;
+- **35 465** executor-owned actions started and **35 457** completed;
+- `rejected=0`, `cancelled=0`, `active+pending` matched the 8 in flight;
+- invariant stayed `ok` for the whole run.
+
+Full Gateway suite after the live changes, known Scarab flake excluded:
+**1 438 passed, 1 skipped** with `Game_AI_NEXT=0` and again with `1`.
 
 Earlier live smoke (2026-12-03, `Game_AI_NEXT=1`, session client `agent`, character
 `AgentTest`, area `1_1_1`):

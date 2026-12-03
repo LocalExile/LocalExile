@@ -30,20 +30,20 @@ flake excluded); `PerfBench planner` is below baseline (~0.72 ms vs ~1.04 ms).
 Stage 5 (controller registry) is done. Stage 6 (phases and timeline) is done.
 Stage 7 (scheduler and ownership) is in progress: `AreaAiScheduler`,
 `IntentExecutor`, and `MonsterIntentQueue` are landed with ownership tests.
-An area-owned scheduler now runs before the per-player pass and registers
-hostile spawns, but it only heartbeats `NextThinkAt`; decisions and packets are
-still produced by the old path. At `Game_AI_NEXT=1`, the area executor starts
-and owns the swing task; it releases the generation when the task ends, and the
-new path has no `_ =`. A target change cancels executor ownership once, beside
-the existing `ActionGeneration++`.
+An area-owned scheduler runs before the per-player pass and registers hostile
+spawns, but it only heartbeats `NextThinkAt`; decisions and packets are still
+produced by the old path. At `Game_AI_NEXT=1`, the area executor starts and owns
+the swing task; it releases the generation when the task ends, and the new path
+has no `_ =`. A target change cancels executor ownership once, beside the
+existing `ActionGeneration++`. One-hour live soak and full suite are green; the
+remaining Stage 7 work is removing per-player `AreaAis` for the new mode.
 
-Live smoke 2026-12-03 under `Game_AI_NEXT=1` (regular client `AgentTest`,
-`1_1_1`): scheduler ran in-frame; five-minute Hillock combat kept
-`scheduler=4 started=390 completed=390 rejected=0 cancelled=0 active=0
-pending=0 invariant=ok`, with a continuous Melee attack stream. `Game_TRACE=ai`
-now logs the ownership line every 600 frames. The nullifier client is
-incompatible with this build; a regular client was used. The remaining
-one-hour soak window is running.
+Live one-hour soak 2026-12-03 under `Game_AI_NEXT=1` (regular client
+`AgentTest`, `1_1_1`, 45 bodies at peak): `scheduler=26 started=35465
+completed=35457 rejected=0 cancelled=0 active=8 pending=8 invariant=ok`.
+`Game_TRACE=ai` logs the ownership line every 600 frames. The nullifier client
+is incompatible with this build; a regular client was used. Full Gateway suite
+after the live changes is 1 438 passed, 1 skipped in both flag modes.
 
 ## 2. Code map (post Stage 3)
 
