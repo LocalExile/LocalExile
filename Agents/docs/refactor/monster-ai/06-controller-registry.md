@@ -1,6 +1,6 @@
 # Stage 5 — Controller registry
 
-Status: Planned
+Status: In progress
 Depends on: Stages 1, 3
 Unblocks: Stage 6
 Feature flag: `Game_AI_NEXT`
@@ -209,4 +209,51 @@ test(monster-ai): add controller resolution tests (stage 5)
 
 ## Result
 
-_To be filled when the stage is complete._
+### First slices — registry, skill chain, Atlas, King (2026-12-03)
+
+Landed:
+
+- `Modules/Core/Game/Monster/MonsterControllers.cs`
+  - `IMonsterController` with `Matches`, `SkillsFor`, and default `Bind`/`Tick`/
+    `OnDamaged`/`OnAddDied`/`OnPlayerLeft`/`Cleanup` lifecycle members.
+  - `MonsterControllerContext`, `PredicateMonsterController`.
+  - `MonsterControllers.For` with a `RuleTable` cache and an ordered registry.
+  - `MonsterControllers.SkillsFor` holds the old `??` chain; the chain is gone
+    from `Monsters.cs`.
+  - `AtlasBossController` owns the Atlas skill list; `KingInMistsController`
+    owns the King/fetish skill list and the existing `KingInMists.Begin` call
+    moved to `Bind`.
+- `Monsters.cs` now uses `MonsterControllers.For` for
+  `IsBossControllerVariety` and `MonsterControllers.SkillsFor` for the
+  scripted actor list.
+- Spawn calls `controller.Bind` once after admission; other controllers use the
+  no-op default, so their existing area ticks are unchanged.
+- `MonsterControllerTests` characterizes the old controller predicate and the
+  old skill chain over every `MonsterCatalog` variety, checks disjoint owners,
+  and covers Atlas/King resolution.
+
+Commits:
+
+```
+4f9d9a6eb refactor(monster-ai): add monster controller registry (stage 5)
+a86851877 test(monster-ai): characterize controller registry (stage 5)
+85aac3a3c refactor(monster-ai): move scripted skill chain into registry (stage 5)
+62c68cdfd test(monster-ai): characterize scripted skill chain (stage 5)
+5d9af0b96 refactor(monster-ai): add Atlas boss controller adapter (stage 5)
+89d44aac9 test(monster-ai): cover Atlas controller adapter (stage 5)
+26e9ef339 refactor(monster-ai): add King in the Mists controller bind (stage 5)
+6d42a191c test(monster-ai): cover King controller resolution (stage 5)
+```
+
+Verified: build 0 errors, 0 warnings; the AI/controller/boss fast set is 75/75
+with `Game_AI_NEXT=0` and `1`.
+
+Next:
+
+1. Move Atlas boss `Bind`/`Tick`/`Cleanup` behind the adapter without changing
+   the area-tick order.
+2. Route `OnPlayerLeft` and `Cleanup` through the registry.
+3. Add the `Tick`-once and cleanup lifecycle tests.
+4. Remove the `IsBossControllerVariety` compatibility wrapper when no caller
+   outside the module needs it.
+5. Full Gateway suite at the stage boundary.

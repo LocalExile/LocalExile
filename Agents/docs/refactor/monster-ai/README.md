@@ -16,7 +16,9 @@ extracted, decoy/taunt/priority-aware-nearest selectors, the composite behind
 split into phases, and movement/action intents are wired. Stage 4 (ability
 selector) is done: ability definitions, ordered policies, the legacy/utility
 seam behind `Game_AI_NEXT`, and a parity corpus over synthetic and real boss
-kits. Stage 5 (controller registry) is next.
+kits. Stage 5 (controller registry) is in progress: the registry, scripted skill
+chain, Atlas skill adapter, and King bind are landed; Atlas lifecycle migration
+and cleanup hooks remain.
 
 ## Read in this order
 
@@ -40,7 +42,7 @@ kits. Stage 5 (controller registry) is next.
 | 2. Perception and targeting | [`03-perception-targeting.md`](03-perception-targeting.md) | Done |
 | 3. Planner and intents | [`04-planner-intents.md`](04-planner-intents.md) | Done |
 | 4. Ability selector | [`05-ability-selector.md`](05-ability-selector.md) | Done |
-| 5. Controller registry | [`06-controller-registry.md`](06-controller-registry.md) | Planned |
+| 5. Controller registry | [`06-controller-registry.md`](06-controller-registry.md) | In progress |
 | 6. Phases and timeline | [`07-phases-timeline.md`](07-phases-timeline.md) | Planned |
 | 7. Scheduler and ownership | [`08-scheduler-ownership.md`](08-scheduler-ownership.md) | Planned |
 | 8. AI LOD and performance | [`09-ai-lod-performance.md`](09-ai-lod-performance.md) | Planned |

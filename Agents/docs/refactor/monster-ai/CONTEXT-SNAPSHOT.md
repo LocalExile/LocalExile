@@ -1,6 +1,6 @@
 # Monster AI refactor — context snapshot
 
-Snapshot: 2026-12-03, branch `ai`, HEAD `eee7f0454`.
+Snapshot: 2026-12-03, branch `ai`, HEAD `6d42a191c`.
 Use this file first after a context compression, a hand-off, or a long pause.
 It links to the detailed stage files; it does not replace them.
 
@@ -13,7 +13,7 @@ It links to the detailed stage files; it does not replace them.
 | 2. Perception and targeting | Done | [`03-perception-targeting.md`](03-perception-targeting.md) |
 | 3. Planner and intents | Done | [`04-planner-intents.md`](04-planner-intents.md) |
 | 4. Ability selector | Done | [`05-ability-selector.md`](05-ability-selector.md) |
-| 5. Controller registry | Planned | [`06-controller-registry.md`](06-controller-registry.md) |
+| 5. Controller registry | In progress | [`06-controller-registry.md`](06-controller-registry.md) |
 | 6. Phases and timeline | Planned | [`07-phases-timeline.md`](07-phases-timeline.md) |
 | 7. Scheduler and ownership | Planned | [`08-scheduler-ownership.md`](08-scheduler-ownership.md) |
 | 8. AI LOD and performance | Planned | [`09-ai-lod-performance.md`](09-ai-lod-performance.md) |
@@ -27,7 +27,8 @@ corpus are landed. `PlanMonsterKitChoice` and the blocked-shot call use
 `MonsterAbilitySelection` behind `Game_AI_NEXT`; legacy remains the default.
 Full suite is green in both flag modes (1 390 passed, 1 skipped, known Scarab
 flake excluded); `PerfBench planner` is below baseline (~0.74 ms vs ~1.04 ms).
-Stage 5 (controller registry) is next.
+Stage 5 (controller registry) is in progress: the registry and the old `??`
+chain are moved; Atlas lifecycle and cleanup hooks remain.
 
 ## 2. Code map (post Stage 3)
 
@@ -59,6 +60,12 @@ New production files:
     melee, surround phases.
 - `Modules/Core/Game/Monster/MonsterAiPass.cs`
   - the pass setup and the ordered phase calls.
+- `Modules/Core/Game/Monster/MonsterControllers.cs`
+  - `IMonsterController`, `MonsterControllerContext`,
+    `PredicateMonsterController`, `AtlasBossController`,
+    `KingInMistsController`.
+  - `MonsterControllers.For` (cached, disjoint owner) and
+    `MonsterControllers.SkillsFor` (old `??` chain in registry order).
 - `Modules/Core/Game/Monster/MonsterAbilities.cs`
   - `AbilityDefinition`, `MonsterAbilityContext`, `MonsterAbilitySlot`,
     `Consideration`, `AbilityChoice`;
@@ -94,6 +101,7 @@ New tests:
 - `tests/GameServer.Gateway.Tests/MonsterAi/MonsterTargetingTests.cs`
 - `tests/GameServer.Gateway.Tests/MonsterAi/MonsterIntentsTests.cs`
 - `tests/GameServer.Gateway.Tests/MonsterAi/MonsterAbilitySelectorTests.cs`
+- `tests/GameServer.Gateway.Tests/MonsterAi/MonsterControllerTests.cs`
 
 ## 3. Current behavior
 
@@ -104,6 +112,10 @@ New tests:
   mirror on.
 - `MonsterAbilitySelection.Select` is the ability seam in
   `PlanMonsterKitChoice` and the blocked-shot branch.
+- `MonsterControllers.For` is the scripted-controller seam;
+  `MonsterControllers.SkillsFor` is the old scripted skill chain.
+- Spawn calls `controller.Bind` once; Atlas and King have adapters, the other
+  controllers still run their existing area ticks.
 - `PlanMonsterAi` always runs through `MonsterAiPass`.
 - Boss `NearestLivingTarget` always runs through
   `MonsterPerception.NearestLiving`; that change is behavior-preserving and is
@@ -158,11 +170,11 @@ Build once:
 dotnet build GameServer.slnx
 ```
 
-Fast loop after every slice (about 4 seconds, 65 tests):
+Fast loop after every slice (about 6 seconds, 75 tests):
 
 ```powershell
 dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
-  --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests"
+  --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests"
 ```
 
 Flag-on fast loop:
@@ -171,7 +183,7 @@ Flag-on fast loop:
 $env:Game_AI_NEXT='1'
 try {
   dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
-    --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests"
+    --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests"
 } finally { Remove-Item Env:Game_AI_NEXT }
 ```
 
@@ -257,14 +269,18 @@ dotnet run -c Release --project scripts/perf/PerfBench -- busy
 
 ## 7. Next work
 
-Stage 4 is done. Next is Stage 5, controller registry:
+Stage 5 is in progress. Next:
 
-1. Read [`06-controller-registry.md`](06-controller-registry.md).
-2. Define the one controller interface and registry without migrating a boss.
-3. Migrate one boss closest to the target design; keep the old controller
-   selectable behind the same `Game_AI_NEXT` family until parity.
-4. Do not tune ability weights yet; Stage 4 parity is the safety net.
+1. Move Atlas boss `Bind`/`Tick`/`Cleanup` behind `AtlasBossController` without
+   changing the area-tick order.
+2. Route `OnPlayerLeft` and cleanup through the registry; add the lifecycle
+   tests (`Bind`/`Tick` once, cleanup on death/leave).
+3. Remove the `IsBossControllerVariety` compatibility wrapper when no external
+   caller needs it.
+4. Run the full Gateway suite at the stage boundary.
+5. Then Stage 6 (phases and timeline).
 
+Do not tune ability weights yet; the Stage 4 parity corpus is the safety net.
 `UtilityAbilitySelector.Select` is allocation-free; `AbilityChoice` is the
 opt-in diagnostic path.
 
@@ -282,14 +298,13 @@ opt-in diagnostic path.
 ## 9. Recent commit spine
 
 ```
-eee7f0454 refactor(monster-ai): bound ability selection stack usage (stage 4)
-d063f2740 test(monster-ai): assert ability selection is allocation-free (stage 4)
-824b576d9 refactor(monster-ai): avoid policy enumerator allocation (stage 4)
-1c20fd0cc test(monster-ai): expand ability parity stateful cases (stage 4)
-896ed9931 refactor(monster-ai): move phase restriction into ability policy (stage 4)
-faff75981 test(monster-ai): cover planner ability selector seam (stage 4)
-94251df28 refactor(monster-ai): add ability policies and switch planner seam (stage 4)
-b5e928a9d refactor(monster-ai): keep ability selection allocation-free (stage 4)
-1601a9c6b test(monster-ai): add ability selector parity corpus (stage 4)
-e93684829 refactor(monster-ai): add ability definition and selector seam (stage 4)
+6d42a191c test(monster-ai): cover King controller resolution (stage 5)
+26e9ef339 refactor(monster-ai): add King in the Mists controller bind (stage 5)
+89d44aac9 test(monster-ai): cover Atlas controller adapter (stage 5)
+5d9af0b96 refactor(monster-ai): add Atlas boss controller adapter (stage 5)
+62c68cdfd test(monster-ai): characterize scripted skill chain (stage 5)
+85aac3a3c refactor(monster-ai): move scripted skill chain into registry (stage 5)
+a86851877 test(monster-ai): characterize controller registry (stage 5)
+4f9d9a6eb refactor(monster-ai): add monster controller registry (stage 5)
+67f4a8332 docs(refactor): record final planner measurement
 ```
