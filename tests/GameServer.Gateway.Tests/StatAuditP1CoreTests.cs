@@ -140,6 +140,7 @@ public sealed class StatAuditP1CoreTests
                 Rarity = MonsterRarity.Normal,
                 Mods = new MonsterModSet([], [], new MonsterModEffects(critStats)),
             };
+            attacker.ObjectId = 902;
             player.Area.Monsters[902] = attacker;
             var mobAttack = new MonsterAttack(1, 1.0, 10, DamagePacket.Of(DamageType.Physical, 10, 10));
             blindEnemyCritPct = -2000;
@@ -157,6 +158,7 @@ public sealed class StatAuditP1CoreTests
 
             attacker = new SpawnedMonster("normal mob", new(101, 100, 0), 0, 0, 100_000)
             { Hostile = true, Rarity = MonsterRarity.Normal };
+            attacker.ObjectId = 903;
             player.Area.Monsters[903] = attacker;
             blindEnemyCritPct = -100;
             Game.MarkPlayerStats(player, PlayerStatStep.Subscribers);

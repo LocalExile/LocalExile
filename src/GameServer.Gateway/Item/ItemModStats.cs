@@ -194,7 +194,12 @@ public static class ItemModStats
             + (effect.Unveiled != 0 && IsVeiledMod(row) ? effect.Unveiled : 0);
 
     /// <summary>Reads values supplied by the item modifier granting this aura, separate from wearer stats.</summary>
-    public static IReadOnlyList<(uint Key, int Value)> AuraModifierValues(Item item, ModCatalog mods, int template)
+    public static IReadOnlyList<(uint Key, int Value)> AuraModifierValues(Item item, ModCatalog mods, int template) =>
+        AuraModifierValues(item, mods, template, localParameter: null);
+
+    /// <summary>Reads the aura's explicitly requested local parameter when supplied.</summary>
+    public static IReadOnlyList<(uint Key, int Value)> AuraModifierValues(Item item, ModCatalog mods, int template,
+        uint? localParameter)
     {
         List<(uint Key, int Value)>? values = null;
         foreach (var mod in AllMods(item))
@@ -203,7 +208,7 @@ public static class ItemModStats
             long percent = EffectPercent(mod, row, Effect(item, mods));
             var rule = Program.GameLogicOrNull?.ItemModifierValues(item, mods);
             for (int i = 0; i < row.Stats.Count && i < mod.Values.Count; i++)
-                if (!row.Stats[i].Local)
+                if (localParameter is { } parameter ? row.Stats[i].Local && row.Stats[i].Id == parameter : !row.Stats[i].Local)
                     (values ??= []).Add((row.Stats[i].Id, rule?.Invoke(mod, row, i, percent) ?? Scale(mod.Values[i], percent)));
         }
         return values ?? [];

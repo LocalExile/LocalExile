@@ -33,10 +33,12 @@ public static partial class Game
     }
 
     static readonly RuleTable<Player, InextricableFatePulse> InextricableFatePulses = new();
-    static readonly Lazy<int> InextricableFateRadius = new(() =>
+    static int InextricableFateRadius = 60;
+
+    internal static void LoadInextricableFateData() => InextricableFateRadius =
         ClientTables.Has("BuffTemplates")
             ? ClientTables.Table("BuffTemplates").Row(InextricableFateBuffTemplate)?.Int("AuraRadius") ?? 60
-            : 60);
+            : 60;
 
     internal static Task TickInextricableFate(Player player, double elapsed)
     {
@@ -44,7 +46,8 @@ public static partial class Game
         if (player.PlayerLife > 0 && !player.Closed && !player.LeavingArea && !InTown(player)
             && PlayerStat(player, Stat.UniqueBootsAllDamageInflictsPoisonAgainstEnemiesWithAtLeastXGraspingVines) > 0
             && ItemsOf(player).Items(PlayerInventories.Boots).FirstOrDefault() is { } boots && !IsInactive(player, boots.Id))
-            intervalMs = ItemModStats.LocalValue(boots.Item, ItemsFor(player).Mods, Stat.LocalDisplayNearbyStationaryEnemiesGainAGraspingVineEveryXMs);
+            intervalMs = ItemModStats.AuraModifierValues(boots.Item, ItemsFor(player).Mods, InextricableFateBuffTemplate,
+                localParameter: Stat.LocalDisplayNearbyStationaryEnemiesGainAGraspingVineEveryXMs).Sum(stat => stat.Value);
         if (intervalMs <= 0)
         {
             InextricableFatePulses.Remove(player);
@@ -63,7 +66,7 @@ public static partial class Game
         if (now < pulse.Next) return Task.CompletedTask;
         pulse.Next = now + interval;
         var at = player.Walk.Position(now);
-        int radius = InextricableFateRadius.Value;
+        int radius = InextricableFateRadius;
         lock (area.Monsters)
             foreach (var (id, target) in area.MonstersNear(at, radius))
             {

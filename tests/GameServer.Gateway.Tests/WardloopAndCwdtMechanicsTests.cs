@@ -321,11 +321,15 @@ public sealed class WardloopAndCwdtMechanicsTests
             Assert.Equal(life - paidMana * 4, player.PlayerLife);
             overrides.Remove(Stat.SelfPhysicalDamageOnSkillUsePctManaCost);
 
-            // 4. Hiltless: 600 reflected Physical damage on attack hit (triggers CWDT), 0 when immune to reflected physical.
+            // 4. Scale the Hiltless weapon mod to 600 reflected physical damage to cross the CWDT threshold in one hit.
             clock.At += 1;
             f.Session.AdvanceTo(GameServer.Core.Projectiles.ProjectileRuntime.Time(clock.At));
             overrides[Stat.GlobalAlwaysHit] = 1;
-            overrides[Stat.MinimumPhysicalDamageToReflectToSelfOnAttack] = 600;
+            var inventory = Game.ItemsOf(player);
+            var originalWeapon = inventory.Items(PlayerInventories.Weapon1).Single();
+            var reflectionMod = Program.Items.Mods.ById("ReflectPhysicalDamageToSelfOnHitUnique__1")!;
+            Assert.NotNull(inventory.Change(PlayerInventories.Weapon1, originalWeapon.Id,
+                weapon => weapon with { Mods = [.. weapon.Mods, new(ModSection.Explicit, reflectionMod.Hash, [600])] }));
             life = player.PlayerLife;
             uint mana = player.PlayerMana;
             uint targetLifeBefore = igniteVictim.Life;
@@ -356,7 +360,7 @@ public sealed class WardloopAndCwdtMechanicsTests
                 await Drain(f.Session);
             }
             Assert.Equal(life, player.PlayerLife);
-            overrides.Remove(Stat.MinimumPhysicalDamageToReflectToSelfOnAttack);
+            Assert.NotNull(inventory.Change(PlayerInventories.Weapon1, originalWeapon.Id, _ => originalWeapon.Item));
             overrides.Remove(Stat.CannotTakeReflectedPhysicalDamage);
 
             // 5. Echoes of Creation: 15% of MaxLife per warcry exerting an attack (2 cries = 30% -> 3000 dmg -> CWDT).
