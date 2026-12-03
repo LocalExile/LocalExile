@@ -78,7 +78,11 @@ sealed class KingInMistsController : IMonsterController
 }
 
 /// <summary>The one place that answers "does a scripted controller own this variety". The order is the old
-/// <c>IsBossControllerVariety</c> order; predicates must stay disjoint, which the registry test checks.</summary>
+/// <c>IsBossControllerVariety</c> order; predicates must stay disjoint, which the registry test checks.
+/// <para>State policy: the registry itself is stateless. Atlas fights live in a <c>Store&lt;InstanceState, ...&gt;</c>,
+/// the King keeps his own instance store, and the variety match cache is a <c>RuleTable</c>. They survive within an
+/// instance and reset on instance or module unload. Per-player cleanup is a default no-op until Stage 7 gives the area
+/// one owner for bind/leave/cleanup.</para></summary>
 static class MonsterControllers
 {
     static readonly IMonsterController[] Controllers =
