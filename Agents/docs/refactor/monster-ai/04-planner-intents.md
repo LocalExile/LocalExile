@@ -191,22 +191,35 @@ Landed:
   - `MonsterAiOrders` is now a one-line adapter over it.
 - `MonsterIntentsTests` — plan lists map to intents in the same order.
 - `Modules/Core/Game/Monster/MonsterPlanPhases.cs`
-  - `MonsterPlanStep` context;
+  - `MonsterPlanStep` and `MonsterTargetPhaseResult` contexts;
   - `PlanMonsterStateOnly`: frozen/pinned, Bear Trap, and fleeing, extracted
-    verbatim from `PlanMonsterAi` (about 60 lines).
-- `PlanMonsterAi` calls the phase and keeps the same `action` factor for the
-  later branches.
+    verbatim from `PlanMonsterAi` (about 60 lines);
+  - `PlanMonsterTarget`: leash return, target ownership, temporary allies,
+    summons, decoy/golem, aggro acquisition, and the brain mirror, extracted
+    verbatim (about 70 lines).
+- `PlanMonsterAi` calls both phases and keeps the same `action` and `decoy` for
+  the later branches.
 
-Verified:
+Verified in the fast loop:
 
-- AI-focused suite — 34/34 with the flag off and on.
+- AI-focused suite — 34/34 with the flag off and on, about 3 seconds.
 - Full Gateway suite, known Scarab flake excluded, flag off — 1 371 passed,
-  1 skipped. The flag-on full run was green before this pure extraction; the
-  AI-focused set is green after it.
+  1 skipped before the target extraction. The target extraction is a verbatim
+  move; the next full-suite run is the stage boundary.
 
 This slice deliberately does not change the planner's decisions. The next slices
-extract perception/target/ability/movement phases and move swings/boss bars/
-minion actions into intents.
+extract perception/ability/movement phases and move swings/boss bars/minion
+actions into intents.
+
+### Test cadence
+
+- Every slice: build once, then run the targeted AI set with `--no-build`.
+  It covers lockstep, targeting, brain, characterization, and intent mapping.
+- Stage boundary: run the full Gateway suite once, with only the known Scarab
+  flake excluded, and record the result here.
+- Do not run the full suite after every extraction: it costs 5–9 minutes and
+  the targeted set exercises the same AI decisions. The full suite remains the
+  quality gate for the stage, not the inner loop.
 
 ## Risks and rollback
 
@@ -242,6 +255,7 @@ Landed:
 882eb9073 refactor(monster-ai): add order intents and presenter (stage 3)
 0953e29e5 test(monster-ai): add order intent mapping test (stage 3)
 589d04078 refactor(monster-ai): extract monster state-only plan phase (stage 3)
+181d6f268 refactor(monster-ai): extract monster target plan phase (stage 3)
 ```
 
 Planned for the rest of the stage:
@@ -255,6 +269,7 @@ test(monster-ai): add planner and packet parity tests (stage 3)
 
 ## Result
 
-In progress. The order seam is in place and the first planner phase
-(`PlanMonsterStateOnly`) is extracted. `PlanMonsterAi` is still the large method;
-perception/target/ability/movement extraction and action intents are next.
+In progress. The order seam is in place, and two planner phases are extracted:
+`PlanMonsterStateOnly` and `PlanMonsterTarget`. `PlanMonsterAi` is still the large
+method; perception/ability/movement extraction and action intents are next. The
+fast test loop is documented above; the full suite runs at the stage boundary.
