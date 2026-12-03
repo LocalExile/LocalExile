@@ -1,6 +1,6 @@
 # Monster AI refactor — context snapshot
 
-Snapshot: 2026-12-03, branch `ai`, HEAD `5afd2eee3`.
+Snapshot: 2026-12-03, branch `ai`, HEAD `cc1662135`.
 Use this file first after a context compression, a hand-off, or a long pause.
 It links to the detailed stage files; it does not replace them.
 
@@ -195,7 +195,7 @@ Build once:
 dotnet build GameServer.slnx
 ```
 
-Fast loop after every slice (about 7 seconds, 117 tests):
+Fast loop after every slice (about 8 seconds, 118 tests):
 
 ```powershell
 dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
@@ -324,6 +324,7 @@ opt-in diagnostic path.
 ## 9. Recent commit spine
 
 ```
+cc1662135 test(monster-ai): add synthetic scheduler soak (stage 7)
 5afd2eee3 test(monster-ai): add planner parity for next path (stage 7)
 861ff585a test(monster-ai): cover cancel-once ownership (stage 7)
 50314f1fb refactor(monster-ai): cancel executor ownership on target change (stage 7)
