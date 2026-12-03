@@ -205,6 +205,7 @@ static partial class LegionMonolith
             // Seen in the live test: the life bar must not stay near 0 after the break-out. Full life/ES makes the client hide it; EntranceGrace blocks further damage.
             monster.Life = monster.MaxLife;
             global::Game.RefillMonsterEnergyShieldLocked(player.Area, id, monster);
+            LegionStasis.ShowBrokenOut(player, id, true);
             var states = (monster.States ?? monster.Variety?.StateMachine)?.Set("present", 1).Set("breakout", 1);
             if (states is not null)
             {
@@ -245,6 +246,7 @@ static partial class LegionMonolith
                         if (component >= 0) await LegionOutput.ToArea(runner, p => global::Game.SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id, (byte)component, reset), null));
                     }
                     LegionStasis.SetOriginState(runner, id, LegionStasis.Revealed);
+                    LegionStasis.ShowBrokenOut(runner, id, false);
                     await LegionOutput.ToArea(runner, p => LegionStasis.SendState(p, id, rearmHold.Member.Sequence, LegionStasis.Revealed, 100, null));
                     LegionStasis.ScaleFrozen(runner, id, rearmMonster, LegionScarabs.FrozenStats(e.FrozenDamageTakenPct, rearmHold.Member));
                     ArmFloor(module, runner, rearmHold, rearmMonster);
