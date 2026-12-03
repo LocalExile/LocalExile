@@ -287,6 +287,7 @@ public class UniqueJewelExecutionTests
     [Fact]
     public async Task Forbidden_flame_and_flesh_grant_skills_attributes_auras_cluster_and_uber_eldritch_notables()
     {
+        using var ascendancyEventRules = Game.InstallAscendancyEventRules();
         var items = Program.Items;
         var tree = Program.Passives;
         var uniques = new UniqueCatalog(items);
@@ -469,9 +470,12 @@ public class UniqueJewelExecutionTests
         EquipPair(3, 18054, slotA, slotB);
         var furyStats = Game.CharacterStatSources(player).Stats;
         Assert.Equal(100, furyStats[Stat.RangerHiddenAscendancyNonDamagingElementalAilmentEffectPlusPctFinal]);
+        // The module turns it into the generic final multiplier the shared ailment calculations read.
+        var furyPlayerStats = Game.CharacterPlayerStats(player);
+        Assert.Equal(100, furyPlayerStats.GetValueOrDefault(Stat.VirtualNonDamagingAilmentEffectPlusPctFinal));
         var shockedTarget = new SpawnedMonster("fury target", new(120, 100, 0), 60, 4, 1000);
         shockedTarget.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock, 10, 5.0,
-            k => furyStats.GetValueOrDefault(k), _ => 0);
+            k => furyPlayerStats.GetValueOrDefault(k), _ => 0);
         Assert.Equal(30.0, shockedTarget.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, 5.0), 6);
 
         // Fatal Flourish (42469, Duelist): +1 melee repeat & +60% more final repeat damage.

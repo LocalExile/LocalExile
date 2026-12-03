@@ -66,6 +66,7 @@ public sealed class AscendancyParityTests
     [Fact]
     public async Task All_newly_completed_ordinary_ascendancy_notables_execute_in_combat()
     {
+        using var ascendancyEventRules = Game.InstallAscendancyEventRules();
         var clock = new TestClock();
         using var fixture = new TriggeredSummonTests.Fixture(clock);
         using var ascendancyBuffsHook = Game.InstallAscendancyBuffs();

@@ -310,6 +310,53 @@ public static partial class Game
 
     // ---- Deadeye Gale Force & Wind Ward + Champion Low-Life Adrenaline hooks ----
 
+    static int _ascendancyEventRulesInstalled;
+
+    /// <summary>Registers the ascendancy rules that ride on shared calculations (Spirit Infusion's spell hit more, the
+    /// Ranger ailment multiplier). Idempotent and safe to call from both <c>GameModule.Load</c> and unit tests.</summary>
+    public static IDisposable InstallAscendancyEventRules()
+    {
+        if (Interlocked.Exchange(ref _ascendancyEventRulesInstalled, 1) != 0) return NoopAscendancyEventRules.Instance;
+        const string owner = "Game";
+        var spellHit = GameEvents.SpellHit.Add(owner, SpiritInfusionSpellHit);
+        var derived = GameEvents.DerivedStats.Add(owner, NonDamagingAilmentDerivedStats);
+        return new AscendancyEventRules(spellHit, derived);
+    }
+
+    sealed class AscendancyEventRules(IDisposable spellHit, IDisposable derived) : IDisposable
+    {
+        int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            spellHit.Dispose();
+            derived.Dispose();
+            Interlocked.Exchange(ref _ascendancyEventRulesInstalled, 0);
+        }
+    }
+
+    sealed class NoopAscendancyEventRules : IDisposable
+    {
+        public static readonly NoopAscendancyEventRules Instance = new();
+        public void Dispose() { }
+    }
+
+    /// <summary>Occultist Unhallowed Rite: Spirit Infusion's more damage for a channelling spell's hit (GameEvents.SpellHit).</summary>
+    internal static DamagePacket SpiritInfusionSpellHit(DamagePacket hit, Func<uint, int> get, IReadOnlySet<int> skillTypes) =>
+        get(Stat.ChannellingSpellDamagePlusPctFinalFromSpiritInfusion) is int more and not 0 && skillTypes.Contains(47)
+            ? hit.Scale(Math.Max(0, 1 + more / 100.0)) : hit;
+
+    /// <summary>GameEvents.DerivedStats: Fury of Nature's hidden Ranger stat ("more effect of Non-Damaging Elemental
+    /// Ailments"; every non-damaging ailment is elemental) feeds the generic final multiplier the ailment calculations read.</summary>
+    internal static void NonDamagingAilmentDerivedStats(Player player, StatMap stats)
+    {
+        if (stats.GetValueOrDefault(Stat.RangerHiddenAscendancyNonDamagingElementalAilmentEffectPlusPctFinal) is not (not 0 and int ranger))
+            return;
+        stats[Stat.VirtualNonDamagingAilmentEffectPlusPctFinal] = ActorScale.Saturate(
+            (long)stats.GetValueOrDefault(Stat.VirtualNonDamagingAilmentEffectPlusPctFinal) + ranger);
+    }
+
     /// <summary>Records an attack for Inquisitor Instruments of Zeal (Fanaticism).</summary>
     public static void RecordFanaticismAttack(Player player, double now)
     {

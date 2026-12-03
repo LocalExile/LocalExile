@@ -87,7 +87,7 @@ public static partial class Game
     // Ailments") and the target's on itself.
     static double AlternateEffectModifier(AlternateAilment a, Func<uint, int> attacker, Func<uint, int> target) =>
         Math.Max(0, 1 + attacker(a.VirtualEffect) / 100.0)
-        * Math.Max(0, 1 + attacker(Stat.RangerHiddenAscendancyNonDamagingElementalAilmentEffectPlusPctFinal) / 100.0)
+        * Math.Max(0, 1 + attacker(Stat.VirtualNonDamagingAilmentEffectPlusPctFinal) / 100.0)
         * AlternateEffectOnSelf(a, target);
 
     static double AlternateEffectOnSelf(AlternateAilment a, Func<uint, int> target) =>
