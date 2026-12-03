@@ -4,7 +4,14 @@ public static partial class Game
 {
     static class MonsterAiPass
     {
-        public static MonsterAiPlan Run(Player player, MonsterAiCadence cadence, double now)
+        public static MonsterAiPlan Run(Player player, MonsterAiCadence cadence, double now) =>
+            Run(player, cadence, now, clocked: true, think: null);
+
+        /// <summary>The pass's clock and filter. The legacy path clocks itself with <see cref="MonsterAiCadence"/>;
+        /// the area-owned path lets the scheduler name the brains that think this frame and reads the player's active
+        /// state directly.</summary>
+        internal static MonsterAiPlan Run(Player player, MonsterAiCadence cadence, double now, bool clocked,
+            Func<uint, SpawnedMonster, bool>? think)
         {
             var plan = new MonsterAiPlan();
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PendingTransfer is not null) return plan;
@@ -17,7 +24,12 @@ public static partial class Game
                 var ailments = AreaAilmentChangesReadOnlyLocked(player, now);
                 if (ailments.Count > 0) plan.Ailments.AddRange(ailments);
             }
-            if (!cadence.TryBeginStep(now, player.AiEnabled && !player.Paused && player.PlayerLife > 0)) return plan;
+            bool active = player.AiEnabled && !player.Paused && player.PlayerLife > 0;
+            if (clocked)
+            {
+                if (!cadence.TryBeginStep(now, active)) return plan;
+            }
+            else if (!active) return plan;
             // Before any order replaces a walk: its steps since the last pass would go unchecked.
             if (runner) StepWalkers(player, now);
             using var blockers = player.BeginMonsterBlockerFrame(now);
@@ -26,28 +38,76 @@ public static partial class Game
             // Entry protection: hostile monsters neither chase nor swing while the player stands protected on the arrival cell.
             bool protectedEntry = InGracePeriod(player);
             bool hasRampageWeapons = CurrentRampageWork && player.StandingRampageWorld is { Actors.Count: > 0 };
-            List<(MonsterSurround.Asker Asker, SpawnedMonster M, double D)>? askers = null;
             var living = player.Area.SyncLivingMonsters();
             bool crowdedPack = player.Area.Driven && living.Count > 16;
             bool playerMoving = player.Walk.Moving(now);
-            List<(MonsterSurround.Asker Asker, SpawnedMonster M, TotemState.Totem Totem)>? decoyChasers = null;
             var bandit = BanditChoices.In(player);
             bool banditHeld = bandit is not null && BanditChoices.Held(player, bandit);
+            var frame = new Frame(player, plan, cadence, now, runner, protectedEntry, hasRampageWeapons, crowdedPack,
+                playerMoving, bandit, banditHeld, (px, py));
             // Only the monsters in the grid cells around the player: one beyond the wake zone sleeps on this client and
             // gets no order, and one that targets another player acts on that player's pass. The query is a Euclid
             // radius, so it must reach the square's corner (WakeZoneCorner), not just its half-side.
             foreach (var (id, m) in player.Area.MonstersNear((px, py), WakeZoneCorner + 16))
             {
-                if (!MonsterPlanEligible(new(player, id, m, plan, cadence, now, (0, 0)), bandit, banditHeld, protectedEntry)) continue;
+                if (think is not null && !think(id, m)) continue;
+                frame.PlanOne(id, m);
+            }
+            PlanMonsterSurround(player, plan, cadence, now, (px, py), blockers, frame.Askers, frame.DecoyChasers);
+            return plan;
+        }
+
+        /// <summary>One player's pass state and the per-monster phase chain. It is a ref struct so a frame allocates
+        /// nothing; the phases read and write the world only through it and <see cref="MonsterPlanStep"/>.</summary>
+        ref struct Frame
+        {
+            readonly Player player;
+            readonly MonsterAiPlan plan;
+            readonly MonsterAiCadence cadence;
+            readonly double now;
+            readonly bool runner;
+            readonly bool protectedEntry;
+            readonly bool hasRampageWeapons;
+            readonly bool crowdedPack;
+            readonly bool playerMoving;
+            readonly BanditChoices.Bandit? bandit;
+            readonly bool banditHeld;
+            readonly (int X, int Y) playerAt;
+            public List<(MonsterSurround.Asker Asker, SpawnedMonster M, double D)>? Askers;
+            public List<(MonsterSurround.Asker Asker, SpawnedMonster M, TotemState.Totem Totem)>? DecoyChasers;
+
+            public Frame(Player player, MonsterAiPlan plan, MonsterAiCadence cadence, double now, bool runner,
+                bool protectedEntry, bool hasRampageWeapons, bool crowdedPack, bool playerMoving,
+                BanditChoices.Bandit? bandit, bool banditHeld, (int X, int Y) playerAt)
+            {
+                this.player = player;
+                this.plan = plan;
+                this.cadence = cadence;
+                this.now = now;
+                this.runner = runner;
+                this.protectedEntry = protectedEntry;
+                this.hasRampageWeapons = hasRampageWeapons;
+                this.crowdedPack = crowdedPack;
+                this.playerMoving = playerMoving;
+                this.bandit = bandit;
+                this.banditHeld = banditHeld;
+                this.playerAt = playerAt;
+                Askers = null;
+                DecoyChasers = null;
+            }
+
+            public void PlanOne(uint id, SpawnedMonster m)
+            {
+                if (!MonsterPlanEligible(new(player, id, m, plan, cadence, now, (0, 0)), bandit, banditHeld, protectedEntry)) return;
                 var (mx, my) = m.Walk.Position(now);
-                double d = Math.Sqrt((double)(mx - px) * (mx - px) + (double)(my - py) * (my - py));
+                double d = Math.Sqrt((double)(mx - playerAt.X) * (mx - playerAt.X) + (double)(my - playerAt.Y) * (my - playerAt.Y));
                 // Leash, target ownership, aggro, and the brain mirror.
                 var targetPhase = PlanMonsterTarget(new(player, id, m, plan, cadence, now, (mx, my)), runner, d);
-                if (targetPhase.Skip) continue;
+                if (targetPhase.Skip) return;
                 var decoy = targetPhase.Decoy;
                 PlanMonsterKitChoice(new(player, id, m, plan, cadence, now, (mx, my)), d);
-                if (PlanMonsterBossBarAndLeash(new(player, id, m, plan, cadence, now, (mx, my)), d, decoy)) continue;
-                if (PlanMonsterStateOnly(new(player, id, m, plan, cadence, now, (mx, my)), out double action)) continue;
+                if (PlanMonsterBossBarAndLeash(new(player, id, m, plan, cadence, now, (mx, my)), d, decoy)) return;
+                if (PlanMonsterStateOnly(new(player, id, m, plan, cadence, now, (mx, my)), out double action)) return;
                 // A swing that has only just been ordered: the client's monster has not begun it while the player is out of
                 // reach, it walks after the player until it can (07 §5), so the chase goes on and the swing is off.
                 // A lockstep client needs no 0x1ac to begin, so it can't be called off: it would stand through the swing.
@@ -63,29 +123,33 @@ public static partial class Game
                 {
                     if (ReferenceEquals(pendingMinion.Monster, m) && (player.Minions.Fights(id) || m.FightsForPlayers)
                         && TemporaryAllyAttackCurrent(pendingMinion, now))
-                    { plan.MinionSwings.Add(pendingMinion); continue; }
+                    { plan.MinionSwings.Add(pendingMinion); return; }
                     player.Minions.Attacks.Remove(id);
                 }
-                if (!m.Aggro || !MonsterAiCadence.Due(now, m.BusyUntil) || cadence.SwingPending(m)) continue;
+                if (!m.Aggro || !MonsterAiCadence.Due(now, m.BusyUntil) || cadence.SwingPending(m)) return;
                 // Totems, statues, vines and the like (MovementSpeed 0) never walk: the estimate's minimum speed must not
                 // move them, so they get no chase. Neither does a type the client never walks (Pathfinding immobile),
                 // whatever its speed column says: the client would only hop it to each order's from cell.
                 bool still = MonsterImmobile(m) || m.Walk.MovementBlocked(now);
-                if (PlanMonsterMinionTarget(new(player, id, m, plan, cadence, now, (mx, my)), still)) continue;
+                if (PlanMonsterMinionTarget(new(player, id, m, plan, cadence, now, (mx, my)), still)) return;
+                var decoyChasers = DecoyChasers;
                 if (PlanMonsterSpecialActions(new(player, id, m, plan, cadence, now, (mx, my)), d, action, decoy,
-                    hasRampageWeapons, ref decoyChasers)) continue;
+                    hasRampageWeapons, ref decoyChasers))
+                {
+                    DecoyChasers = decoyChasers;
+                    return;
+                }
+                DecoyChasers = decoyChasers;
                 // Ranged backoff, LOS, stand-then-act, and the swing order.
                 var abilityPhase = PlanMonsterRangedAndSwing(new(player, id, m, plan, cadence, now, (mx, my)), d, action, still);
-                if (abilityPhase.Handled) continue;
+                if (abilityPhase.Handled) return;
                 bool inReach = abilityPhase.InReach;
                 bool blockedShot = abilityPhase.BlockedShot;
-                if (still) continue;
-                if (PlanMonsterMeleeChase(new(player, id, m, plan, cadence, now, (mx, my)), d, inReach, crowdedPack, playerMoving)) continue;
+                if (still) return;
+                if (PlanMonsterMeleeChase(new(player, id, m, plan, cadence, now, (mx, my)), d, inReach, crowdedPack, playerMoving)) return;
                 if (PlanMonsterSurroundCandidate(new(player, id, m, plan, cadence, now, (mx, my)), d, blockedShot) is { } asker)
-                    (askers ??= []).Add((asker, m, d));
+                    (Askers ??= []).Add((asker, m, d));
             }
-            PlanMonsterSurround(player, plan, cadence, now, (px, py), blockers, askers, decoyChasers);
-            return plan;
         }
     }
 }
