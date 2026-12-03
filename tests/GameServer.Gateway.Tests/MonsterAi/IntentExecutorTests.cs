@@ -111,6 +111,9 @@ public sealed class IntentExecutorTests
 
         Assert.Equal(0, executor.PendingCount);
         Assert.False(executor.IsActive(monster));
+        Assert.Equal(1, executor.Started);
+        Assert.Equal(1, executor.Completed);
+        Assert.Equal(1, executor.Rejected);
     }
 
     [Fact]
@@ -136,6 +139,7 @@ public sealed class IntentExecutorTests
         Assert.True(executor.CancelOwned(monster));
         Assert.False(executor.CancelOwned(monster));
         Assert.False(executor.IsActive(monster));
+        Assert.Equal(1, executor.Cancelled);
     }
 
     [Fact]
