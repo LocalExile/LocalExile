@@ -235,6 +235,24 @@ public sealed class AreaAiSchedulerTests
     }
 
     [Fact]
+    public void Budget_allows_the_first_monster_and_defers_the_rest()
+    {
+        var budget = new AiTickBudget { Milliseconds = 0 };
+        budget.Begin();
+        Assert.True(budget.Allow());
+        Assert.False(budget.Allow());
+
+        budget.End();
+        Assert.Equal(1, budget.Overruns);
+
+        budget.Begin();
+        Assert.True(budget.Allow());
+        Assert.False(budget.Allow());
+        budget.End();
+        Assert.Equal(2, budget.Overruns);
+    }
+
+    [Fact]
     public void Scheduler_drops_a_dead_body_before_planning()
     {
         var scheduler = new AreaAiScheduler();
