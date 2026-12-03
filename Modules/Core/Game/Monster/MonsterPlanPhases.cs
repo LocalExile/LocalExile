@@ -1,3 +1,5 @@
+using GameServer.Core.Diagnostics;
+
 /// <summary>One monster's slot in an AI pass. The planner phases read and write only through this context, so they can
 /// be extracted from <c>PlanMonsterAi</c> without passing a dozen locals.</summary>
 readonly record struct MonsterPlanStep(
@@ -173,6 +175,86 @@ public static partial class Game
         var stay = NextCell(player, m, mx, my);
         plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, stay, now), stay, "gives up"));
         return true;
+    }
+
+    /// <summary>A melee monster's chase: steady-walker reorder, far-off leg, or the attack aimed at the player. Returns
+    /// true when it handled the monster; false when the monster is not a melee chaser and the caller should try the
+    /// negative-footprint/surround path.</summary>
+    static bool PlanMonsterMeleeChase(in MonsterPlanStep step, double distance, bool inReach, bool crowdedPack,
+        bool playerMoving)
+    {
+        var (player, id, m, plan, cadence, now, at) = step;
+        var (mx, my) = at;
+        var (px, py) = player.Walk.Position(now);
+        if (m.Hostile && m.Attack is { InPlace: false } melee)
+        {
+            // Standing in reach of a melee skill that is still on cooldown must wait (or let BossKits switch) rather
+            // than queueing a lockstep walk-up chase that would swing on arrival regardless of cooldown.
+            if (inReach && (!BossKits.Ready(m, melee, now) || !SummonReadyLocked(player, id, m, melee, now)
+                || (m.Kit.Count == 0 && !MonsterAiCadence.Due(now, m.CooldownReadyAt))))
+                return true;
+            // A steady walker (MonsterMovement.ReorderSeconds): while it is on its way it is ordered again at most this
+            // often, as an order restarts its walk clip (live, Izaro: every 200 ms he walked in steps).
+            bool steady = m.Movement.ReorderSeconds is not null;
+            if (m.Movement.ReorderSeconds is double every && now < m.Walk.ArrivesAt && !cadence.ChaseOverdue(m, now, every - MonsterAiCadence.AttackChaseSeconds))
+            {
+                // Between orders the client's walk-up follows the player by itself: so does the estimate, or an order's
+                // from cell would put it back (live; a lockstep client's estimate has StepWalkUp).
+                if (!player.Connection.LockstepClient && m.LastTarget is { } aimed && Math.Abs(aimed.X - px) + Math.Abs(aimed.Y - py) >= MonsterAiCadence.TargetChangeCells)
+                {
+                    var followed = m.Walk.Approach(px, py, melee.Range - 1, now, LivingCollision.PlayerSize);
+                    m.LastTarget = (px, py);
+                    if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) follows from {followed.Here} to {followed.Stop}, arrives in {followed.At - now:0.000} s, speed {m.Walk.Speed:0.#}, player ({px}, {py}) (t={now:0.000})");
+                }
+                return true;
+            }
+            if (crowdedPack && !playerMoving && m.LastTarget is null && m.Walk.Reached && !m.Walk.ReachedGoal
+                && !MonsterAiCadence.Due(now, m.NextChaseRetryAt)) return true;
+            double chaseStagger = crowdedPack ? (id % 6) * MonsterAiCadence.StepSeconds : 0;
+            if (!LockstepReorderDue(player, plan, m, cadence, now) || !cadence.TryAttackChase(m, now, chaseStagger)) return true;
+            // Far off, a Move to the cell LegCells along the walk-up instead of the attack aimed at the player, ordered
+            // again on the same cadence; the attack's own walk-up from within a leg of the reach. An estimate that finds
+            // no way at all keeps the attack order: the client's own search may.
+            if (!steady && distance > melee.Range - 1 + LegCells)
+            {
+                (int X, int Y) leg = (px, py), start = m.Walk.Position(now);
+                bool placed = !double.IsNaN(plan.FrameStart);
+                if (!placed)
+                {
+                    m.Walk.Approach(px, py, melee.Range - 1, now, LivingCollision.PlayerSize);
+                    leg = m.Walk.Ahead(now, LegCells / m.Walk.Speed);
+                    placed = leg != start;
+                    if (placed) start = m.Walk.Order(leg.X, leg.Y, now);
+                }
+                if (placed)
+                {
+                    if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) chase leg from {start} to {leg}: player ({px}, {py}) {distance:0.0} away (t={now:0.000})");
+                    m.LastTarget = null;
+                    m.SwingGeneration = null;
+                    plan.Legs.Add((id, m, NextPlannedAction(m), start, leg));
+                    return true;
+                }
+            }
+            (int X, int Y) here;
+            if (double.IsNaN(plan.FrameStart))
+            {
+                var walk = m.Walk.Approach(px, py, melee.Range - 1, now, LivingCollision.PlayerSize);
+                here = walk.Here;
+                if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) chase walk from {walk.Here} to {walk.Stop}, arrives in {walk.At - now:0.000} s, speed {m.Walk.Speed:0.#}, "
+                    + $"reached goal {m.Walk.ReachedGoal}, player ({px}, {py}) {distance:0.0} away (t={now:0.000})");
+            }
+            else
+            {
+                // A lockstep client's walk is placed when the order goes out (LockstepOrderFrom).
+                here = m.Walk.Position(now);
+                if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) chase from {here}, placed at the gate: player ({px}, {py}) {distance:0.0} away (t={now:0.000})");
+            }
+            m.LastTarget = (px, py);
+            m.SwingGeneration = null;
+            plan.Chases.Add((id, m, NextPlannedAction(m), here, (px, py)));
+            return true;
+        }
+        return false;
     }
 
     /// <summary>The state-only gate of a planning pass: frozen/pinned, held by a Bear Trap, or fleeing. Returns true when

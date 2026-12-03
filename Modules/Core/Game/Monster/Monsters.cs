@@ -1496,77 +1496,8 @@ public static partial class Game
                     continue;
                 }
                 if (still) continue;
-                // A melee monster chases as GGG's do: its attack aimed at the player, repeated, so the client walks it to
-                // where it really has the player. The estimate walks the same walk-up: until the distance is within the
-                // attack's reach (max range reach - 1, the player's size as the tolerance: 0x141e95400, 0x141e81950).
-                if (m.Hostile && m.Attack is { InPlace: false } melee)
-                {
-                    // Standing in reach of a melee skill that is still on cooldown must wait (or let BossKits switch)
-                    // rather than queueing a lockstep walk-up chase that would swing on arrival regardless of cooldown.
-                    if (inReach && (!BossKits.Ready(m, melee, now) || !SummonReadyLocked(player, id, m, melee, now)
-                        || (m.Kit.Count == 0 && !MonsterAiCadence.Due(now, m.CooldownReadyAt))))
-                        continue;
-                    // A steady walker (MonsterMovement.ReorderSeconds): while it is on its way it is ordered again at most this
-                    // often, as an order restarts its walk clip (live, Izaro: every 200 ms he walked in steps).
-                    bool steady = m.Movement.ReorderSeconds is not null;
-                    if (m.Movement.ReorderSeconds is double every && now < m.Walk.ArrivesAt && !cadence.ChaseOverdue(m, now, every - MonsterAiCadence.AttackChaseSeconds))
-                    {
-                        // Between orders the client's walk-up follows the player by itself: so does the estimate, or an
-                        // order's from cell would put it back (live; a lockstep client's estimate has StepWalkUp).
-                        if (!player.Connection.LockstepClient && m.LastTarget is { } aimed && Math.Abs(aimed.X - px) + Math.Abs(aimed.Y - py) >= MonsterAiCadence.TargetChangeCells)
-                        {
-                            var followed = m.Walk.Approach(px, py, melee.Range - 1, now, LivingCollision.PlayerSize);
-                            m.LastTarget = (px, py);
-                            if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) follows from {followed.Here} to {followed.Stop}, arrives in {followed.At - now:0.000} s, speed {m.Walk.Speed:0.#}, player ({px}, {py}) (t={now:0.000})");
-                        }
-                        continue;
-                    }
-                    if (crowdedPack && !playerMoving && m.LastTarget is null && m.Walk.Reached && !m.Walk.ReachedGoal
-                        && !MonsterAiCadence.Due(now, m.NextChaseRetryAt)) continue;
-                    double chaseStagger = crowdedPack ? (id % 6) * MonsterAiCadence.StepSeconds : 0;
-                    if (!LockstepReorderDue(player, plan, m, cadence, now) || !cadence.TryAttackChase(m, now, chaseStagger)) continue;
-                    // Far off, a Move to the cell LegCells along the walk-up instead of the attack aimed at the player,
-                    // ordered again on the same cadence; the attack's own walk-up from within a leg of the reach. An
-                    // estimate that finds no way at all keeps the attack order: the client's own search may.
-                    if (!steady && d > melee.Range - 1 + LegCells)
-                    {
-                        (int X, int Y) leg = (px, py), start = m.Walk.Position(now);
-                        bool placed = !double.IsNaN(plan.FrameStart);
-                        if (!placed)
-                        {
-                            m.Walk.Approach(px, py, melee.Range - 1, now, LivingCollision.PlayerSize);
-                            leg = m.Walk.Ahead(now, LegCells / m.Walk.Speed);
-                            placed = leg != start;
-                            if (placed) start = m.Walk.Order(leg.X, leg.Y, now);
-                        }
-                        if (placed)
-                        {
-                            if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) chase leg from {start} to {leg}: player ({px}, {py}) {d:0.0} away (t={now:0.000})");
-                            m.LastTarget = null;
-                            m.SwingGeneration = null;
-                            plan.Legs.Add((id, m, NextPlannedAction(m), start, leg));
-                            continue;
-                        }
-                    }
-                    (int X, int Y) here;
-                    if (double.IsNaN(plan.FrameStart))
-                    {
-                        var walk = m.Walk.Approach(px, py, melee.Range - 1, now, LivingCollision.PlayerSize);
-                        here = walk.Here;
-                        if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) chase walk from {walk.Here} to {walk.Stop}, arrives in {walk.At - now:0.000} s, speed {m.Walk.Speed:0.#}, "
-                            + $"reached goal {m.Walk.ReachedGoal}, player ({px}, {py}) {d:0.0} away (t={now:0.000})");
-                    }
-                    else
-                    {
-                        // A lockstep client's walk is placed when the order goes out (LockstepOrderFrom).
-                        here = m.Walk.Position(now);
-                        if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) chase from {here}, placed at the gate: player ({px}, {py}) {d:0.0} away (t={now:0.000})");
-                    }
-                    m.LastTarget = (px, py);
-                    m.SwingGeneration = null;
-                    plan.Chases.Add((id, m, NextPlannedAction(m), here, (px, py)));
-                    continue;
-                }
+                // A melee monster's chase: steady-walker reorder, far-off leg, or the attack aimed at the player.
+                if (PlanMonsterMeleeChase(new(player, id, m, plan, cadence, now, (mx, my)), d, inReach, crowdedPack, playerMoving)) continue;
                 // Bodies take distinct surround slots. A negative footprint does not collide with living actors,
                 // but still chases: retain its direct approach without reserving space in the surround.
                 if (LivingCollision.Size(m) < 0)
