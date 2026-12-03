@@ -44,7 +44,7 @@ public static partial class Game
 
     /// <summary>Changes the acting player exactly as the legacy rule did: clears the old walk-up, bumps the action
     /// generation once, and drops an infinite script hold unless entrance grace owns it.</summary>
-    static void ChangeTarget(SpawnedMonster m, Player player, double now, bool forceReset = false)
+    static void ChangeTarget(SpawnedMonster m, Player player, double now, bool forceReset = false, uint id = 0)
     {
         if (ReferenceEquals(m.Target, player)) return;
         // The legacy rule reset the generation only when it was replacing a target, except in the forced
@@ -58,6 +58,8 @@ public static partial class Game
                 (m.BusyUntil, m.ScriptHeld) = (now, false);
         }
         m.Target = player;
+        MonsterAiTrace.Record(player, id, now, "target",
+            forceReset ? $"0x{player.Id:x} forced" : $"0x{player.Id:x}");
     }
 
     /// <summary>Forces the acting player when a decoy totem owns the monster. It mirrors the first branch of the legacy
@@ -70,7 +72,7 @@ public static partial class Game
         {
             if (DecoyTarget(context.Monster, context.Now) is not { } decoy
                 || !ReferenceEquals(decoy.Owner, context.Player)) return false;
-            ChangeTarget(context.Monster, context.Player, context.Now, forceReset: true);
+            ChangeTarget(context.Monster, context.Player, context.Now, forceReset: true, context.MonsterId);
             return true;
         }
     }
@@ -89,7 +91,7 @@ public static partial class Game
             if (taunter is null || !ReferenceEquals(taunter, context.Player)) return false;
             if (!TargetLive(taunter, context.Player) || !ReferenceEquals(taunter.Area, context.Player.Area)
                 || InGracePeriod(taunter)) return false;
-            ChangeTarget(context.Monster, context.Player, context.Now, forceReset: true);
+            ChangeTarget(context.Monster, context.Player, context.Now, forceReset: true, context.MonsterId);
             return true;
         }
     }
@@ -138,7 +140,7 @@ public static partial class Game
                 if (prior.Taunted || (!candidate.Taunted && candidate.Distance + TargetMargin >= prior.Distance))
                     return false;
             }
-            ChangeTarget(context.Monster, context.Player, context.Now);
+            ChangeTarget(context.Monster, context.Player, context.Now, id: context.MonsterId);
             return true;
         }
     }
@@ -161,7 +163,7 @@ public static partial class Game
             if (forcedOwner is not null)
             {
                 if (!ReferenceEquals(player, forcedOwner)) return false;
-                ChangeTarget(m, player, now, forceReset: true);
+                ChangeTarget(m, player, now, forceReset: true, id);
                 return true;
             }
             var candidate = MonsterTargetPriority.Of(context);
@@ -183,7 +185,7 @@ public static partial class Game
                 if (incumbent.Taunted || (!candidate.Taunted && candidate.Distance + TargetMargin >= incumbent.Distance)) return false;
             }
             // From another player: what it did for that one ends (its next pass orders after this one).
-            ChangeTarget(m, player, now);
+            ChangeTarget(m, player, now, id: id);
             return true;
         }
     }

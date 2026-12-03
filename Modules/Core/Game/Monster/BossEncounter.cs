@@ -14,5 +14,11 @@ abstract class BossEncounter(PhaseController phases, EncounterTimeline timeline)
 
     public virtual IReadOnlyList<GrantedSkill>? SkillsFor(in MonsterControllerContext context) => null;
 
+    public virtual Task Bind(Player player, uint id, SpawnedMonster monster)
+    {
+        MonsterAiTimelines.Register(monster, Timeline, Game.AreaTime(player), Phases);
+        return Task.CompletedTask;
+    }
+
     public abstract Task Tick(Player player, uint id, SpawnedMonster monster, double now);
 }

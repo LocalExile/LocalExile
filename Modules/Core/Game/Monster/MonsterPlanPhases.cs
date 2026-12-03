@@ -96,7 +96,13 @@ public static partial class Game
         }
         // Stage 1 mirror: the new brain records what the existing planner just decided. It never writes to the monster
         // or changes an order; later stages replace it with the authoritative transitions.
-        if (MonsterAiNextEnabled) MonsterBrainObservation.Observe(m, now);
+        if (MonsterAiNextEnabled)
+        {
+            MonsterBrainObservation.Observe(m, now);
+            if (MonsterAiTrace.Tracing(player, id))
+                MonsterAiTrace.Record(player, id, now, "state",
+                    $"{MonsterBrains.Of(m).State}{(m.Target is { } target ? $" target=0x{target.Id:x}" : "")}");
+        }
         return new(false, decoy);
     }
 

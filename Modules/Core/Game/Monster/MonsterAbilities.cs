@@ -154,10 +154,19 @@ static class MonsterAbilityPolicies
 /// selector. Both share the same preludes and parity corpus, so switching the flag does not change a choice.</summary>
 static class MonsterAbilitySelection
 {
-    public static MonsterAttack? Select(in MonsterAbilityContext context) =>
-        Game.MonsterAiNextEnabled
-            ? UtilityAbilitySelector.Default.Select(context)
-            : LegacyAbilitySelector.Default.Select(context);
+    public static MonsterAttack? Select(in MonsterAbilityContext context)
+    {
+        if (!Game.MonsterAiNextEnabled) return LegacyAbilitySelector.Default.Select(context);
+        if (context.Player is { } player && MonsterAiTrace.Tracing(player, context.MonsterId))
+        {
+            var choice = UtilityAbilitySelector.Default.Choose(context);
+            MonsterAiTrace.Record(player, context.MonsterId, context.Now, "ability", choice is null ? "none"
+                : $"0x{choice.Attack.SkillId:x4} score={choice.Score:0.###} ("
+                    + string.Join(", ", choice.Considerations.Select(c => $"{c.Name}={c.Score:0.##}")) + ")");
+            return choice?.Attack;
+        }
+        return UtilityAbilitySelector.Default.Select(context);
+    }
 }
 
 /// <summary>The legacy BossKits heuristic behind the selector seam. It is the default until the utility selector passes
