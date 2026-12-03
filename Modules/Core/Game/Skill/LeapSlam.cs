@@ -63,6 +63,10 @@ public static partial class Game
 
     static readonly Store<Player, LeapSlamRecovery> LeapRecoveries = new();
 
+    static double LockstepLeapRepeatAt(Player player, int? effect, double frameStart) =>
+        effect is int row && LeapRecoveries.TryGetValue(player, out var recovery) && recovery.NextLeapAt > frameStart
+            && IsLeapSlam(player, row) && !IsTotemSkill(player, player.LockstepSkill.Skill) ? recovery.NextLeapAt : 0;
+
     public static LeapSlam.Phases LeapSlamTiming(Player player, ushort skillId, int effect, double seconds)
     {
         string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
