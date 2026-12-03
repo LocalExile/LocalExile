@@ -209,13 +209,22 @@ Verified:
 - `dotnet test ... --filter "FullyQualifiedName~MonsterAiCharacterizationTests"` — 5/5 pass.
 - `dotnet test ... --filter "FullyQualifiedName~LockstepMonsterTests"` — 9/9 pass.
 
+Coverage map (new tests plus existing suites):
+
+| Scenario | Covered by |
+|---|---|
+| Notice range | new `A_monster_notices_...` |
+| Melee swing in reach | new `A_melee_monster_in_reach_orders_one_swing` |
+| Ranged line of sight | new `A_ranged_monster_does_not_shoot_...` |
+| Flinch holds action | new `A_flinch_holds_the_next_action_...` |
+| Boss kit cooldown | new `Boss_kit_selection_skips_a_special_on_cooldown` |
+| Decoy target | `TotemTests` |
+| Taunt target | `StatEngineL1TargetStateTests` |
+| Lockstep vs predictive | `LockstepMonsterTests` |
+| Boss phase/controller | `AtlasBossDriveTests`, `AtlasBossSkillTests` |
+
 Remaining before this stage is done:
 
-- Add decoy/taunt characterization (or point to the existing coverage).
-- Add lockstep/predictive parity characterization where it is not already covered
-  by `LockstepMonsterTests`.
-- Add one boss-phase characterization where it is not already covered by
-  `AtlasBossDriveTests`/`AtlasBossSkillTests`.
 - Run the full Gateway suite.
 - Re-run `PerfBench planner` and `busy` on the development machine and record
   the numbers.
