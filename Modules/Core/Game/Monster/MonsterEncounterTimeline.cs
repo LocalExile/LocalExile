@@ -136,16 +136,27 @@ sealed class PhaseController
     public PhaseDefinition Current => phases[index];
     public int Index => index;
 
+    /// <summary>Whether the next phase's enter trigger matches right now, without changing the active phase.</summary>
+    public bool CanAdvance(in TriggerContext context) =>
+        index + 1 < phases.Length && phases[index + 1].Enter.Matches(context);
+
     /// <summary>Advances once when the next phase's enter trigger matches. Returns false at the last phase or while
     /// the trigger is still false; the current phase stays active.</summary>
     public bool TryAdvance(in TriggerContext context, out PhaseDefinition phase)
     {
         phase = Current;
-        int next = index + 1;
-        if (next >= phases.Length || !phases[next].Enter.Matches(context)) return false;
-        index = next;
+        if (!CanAdvance(context)) return false;
+        index++;
         phase = phases[index];
         return true;
+    }
+
+    /// <summary>Moves directly to a saved phase index (an instance restored after a reload).</summary>
+    public void Seek(int phaseIndex)
+    {
+        if ((uint)phaseIndex >= (uint)phases.Length)
+            throw new ArgumentOutOfRangeException(nameof(phaseIndex));
+        index = phaseIndex;
     }
 }
 
