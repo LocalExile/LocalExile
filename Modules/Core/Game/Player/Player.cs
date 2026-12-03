@@ -2190,6 +2190,9 @@ public static partial class Game
             _ => 0,
         };
         if (type == DamageType.Physical) return modifier;
+        if (type == DamageType.Fire && player.Pools.ZeroFireResistance) return 0;
+        if (type == DamageType.Cold && player.Pools.ZeroColdResistance) return 0;
+        if (type == DamageType.Lightning && player.Pools.ZeroLightningResistance) return 0;
         if (type == DamageType.Chaos && player.Pools.ZeroChaosResistance) return 0;
         int total = modifier + ResistancePenalty(player) + PlayerScorchedResistance(player, type);
         if (player.Pools.HalveColdAndLightningResistance && type is DamageType.Cold or DamageType.Lightning)

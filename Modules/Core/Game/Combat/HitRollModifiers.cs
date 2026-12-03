@@ -23,6 +23,9 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     public int TargetShockExtraColdPct { get; init; }
     bool AlwaysDoubleDamage { get; init; }
     public bool DoubleDamageToChilled { get; init; }
+    public bool ZeroFireResistance { get; init; }
+    public bool ZeroColdResistance { get; init; }
+    public bool ZeroLightningResistance { get; init; }
     public bool ZeroChaosResistance { get; init; }
     public bool IgnoreLightningResistance { get; init; }
     public int DoubleDamageVsBleedingChance { get; init; }
@@ -50,6 +53,9 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         LightningAsColdPer2Shock = get(Stat.LightningDamagePctToAddAsColdPer2PctShockEffectOnEnemy),
         DebilitateDamagePct = get(Stat.DebilitateDamagePlusPctFinal),
         SappedDamagePct = get(Stat.SappedDamagePlusPctFinal),
+        ZeroFireResistance = get(Stat.ZeroFireResistance) != 0,
+        ZeroColdResistance = get(Stat.ZeroColdResistance) != 0,
+        ZeroLightningResistance = get(Stat.ZeroLightningResistance) != 0,
         ZeroChaosResistance = get(Stat.ZeroChaosResistance) != 0,
         IgnoreLightningResistance = get(Stat.LightningResistanceDoesNotApplyToLightingDamage) != 0,
         DoubleDamageVsBleedingChance = get(Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies),
@@ -279,14 +285,18 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     {
         bool chosen = RandomRolls.Chance(EnemyHitsNinetyResistanceChance, 100, random);
         bool ignoreLightning = IgnoreLightningResistance;
-        bool zeroChaos = ZeroChaosResistance;
+        bool zeroFire = ZeroFireResistance, zeroCold = ZeroColdResistance, zeroLightning = ZeroLightningResistance, zeroChaos = ZeroChaosResistance;
         ninety = chosen;
         return hit.Select((type, range) =>
         {
             if (type == DamageType.Physical) return range; // physical armour/reduction is a separate caller stage
             if (type == DamageType.Lightning && ignoreLightning) return range;
             var r = chosen && DamageTypes.IsElemental(type) ? new DamageModel.ResistanceValue(90, 90) : resistance(type);
-            if (type == DamageType.Chaos && zeroChaos) r = new DamageModel.ResistanceValue(0, r.Maximum);
+            if ((type == DamageType.Fire && zeroFire)
+                || (type == DamageType.Cold && zeroCold)
+                || (type == DamageType.Lightning && zeroLightning)
+                || (type == DamageType.Chaos && zeroChaos))
+                r = new DamageModel.ResistanceValue(0, r.Maximum);
             return new(DamageModel.Mitigate(range.Min, r.Value, r.Maximum), DamageModel.Mitigate(range.Max, r.Value, r.Maximum));
         });
     }

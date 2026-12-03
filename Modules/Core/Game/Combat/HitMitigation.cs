@@ -44,6 +44,7 @@ public static class HitMitigation
     public static double PhysicalReduction(MonsterCatalog monsters, SpawnedMonster m, double rawPhysicalDamage,
         int flatReductionPct, bool armourEnabled)
     {
+        if (m.Effects[Stat.HitsIgnoreEnemyMonsterPhysicalDamageReduction] != 0) return 0;
         double armourPdr = 0;
         if (armourEnabled && rawPhysicalDamage > 0)
         {

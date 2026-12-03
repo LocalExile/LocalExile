@@ -956,6 +956,18 @@ public static class FxRules
                     if (with.ContainsKey("does")) effect["does"] = with["does"]!.DeepClone();
                     effect["count"] = Value(JsonNode.Parse(value)) ?? 1;
                     break;
+                case "override_resistance":
+                    effect["kind"] = "override_resistance";
+                    effect["to"] = target is "self" or "enemies_near" or "enemies_area" ? target : "enemies_near";
+                    effect["damage_type"] = with["damage_type"]?.DeepClone() ?? "chaos";
+                    effect["mode"] = with["mode"]?.DeepClone() ?? "zero";
+                    if (targs["radius"] is { } resRad) effect["radius"] = Value(resRad) ?? 60;
+                    break;
+                case "convert_all":
+                    effect["kind"] = "convert_all";
+                    effect["from"] = with["from"]?.DeepClone() ?? "elemental";
+                    effect["to"] = with["to"]?.DeepClone() ?? "chaos";
+                    break;
                 default: throw new FormatException($"the action \"{action}\" has no code yet");
             }
             if (timerList is not null)
