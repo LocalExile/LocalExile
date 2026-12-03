@@ -50,7 +50,7 @@ public static class MapScarabPacks
             request.HandledContent.Add(Cloister);
             RollFragmentCount(request, CountStat, random);
         }
-        if (Game.Packs.For(opening.Area.Id) is { } area
+        if (opening.Mods.Get(AdversariesCountStat) > 0 && Game.Packs.For(opening.Area.Id) is { } area
             && area.Scattered.Concat(area.Pool).Any(p => p.Weight > 0 && ReadyPacks([p.Pack]) && p.Pack.BossVarieties.Count == 0))
             request.HandledContent.Add(Adversaries);
         if (ReadyPacks(IncursionPacks))
