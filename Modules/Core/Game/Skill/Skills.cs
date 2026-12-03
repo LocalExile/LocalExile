@@ -1331,7 +1331,7 @@ public static partial class Game
     {
         if (held is null || !(ItemModStats.EquipmentRows.Contains(row) || row is 14 or 15)) return null;
         if (ItemsFor(player).ByHash(held.TypeHash) is not { } t) return null;
-        int needs = ItemModStats.LevelRequirement(held, t.DropLevel, ItemsFor(player).Mods);
+        int needs = SentLevelRequirement(held, t.DropLevel, ItemsFor(player).Mods);
         return player.Pools.Level < needs ? $"{t.Name} requires level {needs} (character is {player.Pools.Level})" : null;
     }
 
@@ -1418,11 +1418,9 @@ public static partial class Game
     }
 
     // The value the client's requirement checks compare (virtual_*_for_requirements, 13-items.md §2d): what /set_stat set,
-    // else the character's attribute.
-    public static int RequirementAttribute(Player player, uint attribute, int value)
-    {
-        return value;
-    }
+    // else the character's attribute, overridable via GameEvents.RequirementAttribute.
+    public static int RequirementAttribute(Player player, uint attribute, int value) =>
+        GameEvents.ResolveRequirementAttribute(player, attribute, value);
 
     // Actor restrictions use the actual caster's current sources, never a skill overlay (which may replace a key).
     // CharacterPlayerStats does not build PlayerSkills or call GemDisabled, so this cannot recurse through admission.

@@ -910,6 +910,7 @@ public static class AtlasFeature
         await SyncTreeFlags(player);
         await Send(player, AtlasSlots(player, preset),
             $"0x003d Atlas tree tab: preset {preset} active, {player.Character.AtlasPassives[preset].Count}/{player.Character.AtlasPassivePoints} points");
+        GameEvents.RunAtlasPresetChanged(player, preset);
     }
 
     const int MaxTreeNameLength = 64;
@@ -1372,6 +1373,7 @@ public static class AtlasFeature
             await SendAtlasSlots(player, "Atlas refused");
             return;
         }
+        int extraSpent = GameEvents.ResolveAtlasExtraPointsSpent(player, preset);
         uint goldCost = 0;
         uint goldLeft = 0;
         if (allocate)
@@ -1381,7 +1383,7 @@ public static class AtlasFeature
                 await SendAtlasSlots(player, "Atlas already allocated");
                 return;
             }
-            if (nodes.Count >= AtlasPassiveNodes.Budget(player.Character.AtlasPassivePoints, nodes, hardMode))
+            if (nodes.Count + extraSpent >= AtlasPassiveNodes.Budget(player.Character.AtlasPassivePoints, nodes, hardMode))
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas allocate {passive.Name} ({node}) refused: no points left");
                 await SendAtlasSlots(player, "Atlas no points");
@@ -1411,7 +1413,7 @@ public static class AtlasFeature
             var rest = nodes.Where(n => n != node).ToList();
             bool stale = links.Count > 0 && (passive.IsJustIcon || !links.ContainsKey((ushort)node)
                 || !AtlasPassives.IsReached(nodes, (ushort)node, links, AtlasPassives.StartGraphId));
-            if ((!gold && respec == 0 && !stale) || rest.Count > AtlasPassiveNodes.Budget(player.Character.AtlasPassivePoints, rest, hardMode))
+            if ((!gold && respec == 0 && !stale) || rest.Count + extraSpent > AtlasPassiveNodes.Budget(player.Character.AtlasPassivePoints, rest, hardMode))
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas refund {passive.Name} ({node}) refused: " +
                     (!gold && respec == 0 && !stale ? "no respec points" : "the remaining nodes need its points"));
@@ -1456,6 +1458,7 @@ public static class AtlasFeature
         if (goldCost > 0)
             await Send(player, InstanceEntities.Gold(goldLeft), $"0x02aa gold: {goldLeft} (Atlas respec, {goldCost} paid)");
         await SendAtlasSlots(player, "Atlas changed");
+        GameEvents.RunAtlasPresetChanged(player, preset);
     }
 
     static string VoidstoneScopeKey(Player player) =>

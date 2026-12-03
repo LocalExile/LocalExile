@@ -994,7 +994,7 @@ public static partial class Game
             bool ignoreGemAttributes = ignoreAttributes || SocketedGemAttributeRequirementsIgnored(catalog, item.Item);
             foreach (var socket in item.Item.Sockets)
                 if (socket is { Colour: SocketColour.Abyss, Gem: { } jewel } && catalog.ByHash(jewel.TypeHash) is { Class: "AbyssJewel" } eye)
-                    item = item with { Level = Math.Max(item.Level, ItemModStats.LevelRequirement(jewel, eye.DropLevel, catalog.Mods)) };
+                    item = item with { Level = Math.Max(item.Level, SentLevelRequirement(jewel, eye.DropLevel, catalog.Mods)) };
                 else if (socket.Gem is { } gem && SocketedGemRequirements(player, gem, requirementsPct, ignoreGemAttributes) is var g)
                     item = item with { Level = Math.Max(item.Level, g.Level), Strength = Math.Max(item.Strength, g.Str),
                         Dexterity = Math.Max(item.Dexterity, g.Dex), Intelligence = Math.Max(item.Intelligence, g.Int) };
@@ -1009,7 +1009,7 @@ public static partial class Game
                     return new ItemModStats.Worn(i.Id, i.Item, 0, 0, 0, 0);
                 var (str, dex, intel) = ItemModStats.AttributeRequirements(catalog, basis, type);
                 var requirements = new ItemModStats.Worn(i.Id, basis, Req(str), Req(dex), Req(intel),
-                    ItemModStats.LevelRequirement(basis, type.DropLevel, catalog.Mods));
+                    SentLevelRequirement(basis, type.DropLevel, catalog.Mods));
                 return WithGems(ItemModStats.ApplyBaseRequirementOverrides(requirements, catalog.Mods))
                     with { Item = i.Item };
             }).ToList();

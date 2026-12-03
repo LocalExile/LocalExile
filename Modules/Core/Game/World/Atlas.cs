@@ -290,10 +290,16 @@ public static partial class Game
 
     // One Atlas preset, sorted (the client diffs and binary-searches the list): u28 the respec points, u2a the points
     // before what allocated nodes grant. Bit 0 is set only when the character has an unused free full reset.
-    public static byte[] AtlasSlots(Player player, int preset) =>
-        InstanceEntities.PassiveSlots(AtlasRespecPoints(player), player.Character.AtlasPassivePoints,
+    // Mod-provided Atlas trees (e.g. Atlas Tree Expansion) deduct their spent points from u2a so vanilla & expansion share one pool.
+    public static byte[] AtlasSlots(Player player, int preset)
+    {
+        int extraSpent = GameEvents.ResolveAtlasExtraPointsSpent(player, preset);
+        ushort effectiveTotal = (ushort)Math.Max(player.Character.AtlasPassives[preset].Count,
+            (int)player.Character.AtlasPassivePoints - extraSpent);
+        return InstanceEntities.PassiveSlots(AtlasRespecPoints(player), effectiveTotal,
             (byte)((1 << (2 + preset)) | (HasAtlasFreeReset(player) ? InstanceEntities.PassiveFreeResetFlag : 0)),
             [.. player.Character.AtlasPassives[preset].Order()]);
+    }
 
     /// <summary>The three presets, the active one last: a single-preset 0x3d also makes that preset the client's active
     /// one, which the client never changes by itself.</summary>

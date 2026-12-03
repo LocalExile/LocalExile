@@ -374,6 +374,19 @@ public static class GameEvents
                 Console.WriteLine($"[map-content] {message}");
     }
 
+    /// <summary>A monster's name as it is created: the player it is created for, its variety's Id, rarity, level, whether it
+    /// is friendly, and the name it would show (a name its spawner gave it, else null: its own, or its rare name words).
+    /// Return a name to show instead, or null to keep that one.</summary>
+    public static readonly GameEvent<Func<Player, string, MonsterRarity, int, bool, string?, string?>> MonsterName = new();
+
+    public static string? NameMonster(Player player, string variety, MonsterRarity rarity, int level, bool friendly, string? name)
+    {
+        if (!MonsterName.Any) return name;
+        foreach (var (owner, run) in MonsterName.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(MonsterName), () => { if (run(player, variety, rarity, level, friendly, name) is { Length: > 0 } given) name = given; });
+        return name;
+    }
+
     /// <summary>A hostile monster died by the player's hand, after its kill was committed (<see cref="Kill"/> runs inside the commit).</summary>
     public static readonly GameEvent<Func<MonsterKill, Task>> MonsterKilled = new();
 
@@ -391,6 +404,18 @@ public static class GameEvents
 
     /// <summary>Whether a subscriber of the connection's league fills the row's sub-area (<see cref="FeatureFilled"/>).</summary>
     public static bool FillsFeature(Player player, string row) => FeatureFilled.For(player).Any(run => run(player, row));
+
+    /// <summary>What a chest or strongbox drops, after the server rolled it and before it lies on the ground: a
+    /// subscriber may add, change or remove drops. The kind is "chest", "strongbox" or "corrupted strongbox", the id the
+    /// chest's or the box type's own.</summary>
+    public static readonly GameEvent<Action<Player, string, string, List<ItemDrops.Drop>>> ChestDrops = new();
+
+    public static void RunChestDrops(Player player, string kind, string id, List<ItemDrops.Drop> drops)
+    {
+        if (!ChestDrops.Any) return;
+        foreach (var (owner, run) in ChestDrops.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(ChestDrops), () => run(player, kind, id, drops));
+    }
 
     /// <summary>A killed monster's drops, before they are rolled: scale them, add items, or cancel them.</summary>
     public static readonly GameEvent<Action<DropRoll>> Drops = new();
@@ -410,6 +435,70 @@ public static class GameEvents
 
     /// <summary>The experience of a kill, after the level penalty, before the character and its gems gain it.</summary>
     public static readonly GameEvent<Action<ExperienceGain>> Experience = new();
+
+    /// <summary>A gem skill's own stats at a level, as the game data has them (GrantedEffects Id, gem level, stats by
+    /// <c>Stats.dat</c> row + 1): change, add or remove them. Every league's, as the game data is the same for all.</summary>
+    public static readonly GameEvent<Action<string, int, Dictionary<uint, int>>> GemLevelStats = new();
+
+    public static void RunGemLevelStats(string effect, int level, Dictionary<uint, int> stats)
+    {
+        if (!GemLevelStats.Any) return;
+        foreach (var subscriber in GemLevelStats.Snapshot)
+            GameEventOwners.Guard(subscriber.Owner, nameof(GemLevelStats), () => subscriber.Run(effect, level, stats));
+    }
+
+    /// <summary>How many times a player's spell cast repeats (Spell Echo and the like) for the gem skill on that slot id
+    /// (GrantedEffects Id, the game's count): return another count, or null to leave it.</summary>
+    public static readonly GameEvent<Func<Player, ushort, string, int, int?>> SpellRepeatCount = new();
+
+    public static int RunSpellRepeatCount(Player player, ushort skill, string effect, int repeats)
+    {
+        if (!SpellRepeatCount.Any) return repeats;
+        int count = repeats;
+        foreach (var (owner, run) in SpellRepeatCount.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(SpellRepeatCount), () => { if (run(player, skill, effect, count) is int n) count = n; });
+        return count;
+    }
+
+    /// <summary>Whether a kill by the player's minion, totem, trap or mine counts as the player's own as well: true runs
+    /// the player's on-kill effects, charges and kill events for it.</summary>
+    public static readonly GameEvent<Func<Player, SpawnedMonster, bool>> OwnedKillCountsAsYours = new();
+
+    public static bool RunOwnedKillCountsAsYours(Player player, SpawnedMonster monster)
+    {
+        if (!OwnedKillCountsAsYours.Any) return false;
+        bool yours = false;
+        foreach (var (owner, run) in OwnedKillCountsAsYours.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(OwnedKillCountsAsYours), () => { if (run(player, monster)) yours = true; });
+        return yours;
+    }
+
+    /// <summary>Whether a corpse may be raised by a minion skill (the skill's SummonCatalog family: "Spectre", "Zombie",
+    /// ...): true or false decides, null leaves it to the game (no unique monsters, the corpse's own rules).</summary>
+    public static readonly GameEvent<Func<Player, SpawnedMonster, string, bool?>> CorpseRaisable = new();
+
+    public static bool? RunCorpseRaisable(Player player, SpawnedMonster corpse, string family)
+    {
+        if (!CorpseRaisable.Any) return null;
+        bool? said = null;
+        foreach (var (owner, run) in CorpseRaisable.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(CorpseRaisable), () => { if (run(player, corpse, family) is bool b) said = b; });
+        return said;
+    }
+
+    /// <summary>Overrides the attribute value checked against gem attribute requirements (<see cref="Stat.Strength"/>,
+    /// <see cref="Stat.Dexterity"/>, <see cref="Stat.Intelligence"/>): return a replacement value or null to keep the
+    /// character's attribute, so mods using <c>virtual_*_for_requirements</c> keep server gem checks in step.</summary>
+    public static readonly GameEvent<Func<Player, uint, int, int?>> RequirementAttribute = new();
+
+    public static int ResolveRequirementAttribute(Player player, uint attribute, int value)
+    {
+        if (!RequirementAttribute.Any) return value;
+        int resolved = value;
+        foreach (var (owner, run) in RequirementAttribute.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(RequirementAttribute), () => { if (run(player, attribute, resolved) is int next) resolved = next; });
+        return resolved;
+    }
 
     /// <summary>Stats added to the character's own, by <c>Stats.dat</c> id, whenever the server rebuilds its stats.</summary>
     public static readonly GameEvent<Action<StatSheet>> Stats = new();
@@ -709,6 +798,45 @@ public static class GameEvents
 
     public static bool AllowsLoot(Player player) => LootAllowed.For(player).All(run => run(player));
 
+    /// <summary>Which cosmetics a player owns: the Microtransactions panel's records, the store's owned marks, what the
+    /// Cosmetics tab and the hideout decorations can pick and what stays worn. Each subscriber gets the list so far and returns
+    /// the records the player owns; it may add copies of a record (its hash under another id, from
+    /// <see cref="ModCosmeticIds"/> up) so one cosmetic can be worn in two places. No subscriber: every cosmetic.</summary>
+    public static readonly GameEvent<Func<Player, IReadOnlyList<InstanceMicrotransactions.Record>, IReadOnlyList<InstanceMicrotransactions.Record>>> OwnedCosmetics = new();
+
+    /// <summary>Which personal hideouts (Hideouts rows) a player can pick at Helena and in the hideout list: each subscriber
+    /// gets the rows so far and returns the ones the player owns. No subscriber: all of them.</summary>
+    public static readonly GameEvent<Func<Player, IReadOnlyList<byte>, IReadOnlyList<byte>>> OwnedHideouts = new();
+
+    /// <summary>The first record id a mod's cosmetic copies use (the shop's local grants start at 0x100000).</summary>
+    public const uint ModCosmeticIds = 0x40000000;
+
+    /// <summary>The cosmetics this player owns out of <paramref name="all"/> (<see cref="OwnedCosmetics"/>).</summary>
+    public static IReadOnlyList<InstanceMicrotransactions.Record> CosmeticsOwnedBy(Player player, IReadOnlyList<InstanceMicrotransactions.Record> all)
+    {
+        if (!OwnedCosmetics.Any) return all;
+        var owned = all;
+        foreach (var (owner, run) in OwnedCosmetics.Subscribers(player))
+        {
+            var before = owned;
+            if (!GameEventOwners.Guard(owner, nameof(OwnedCosmetics), () => { owned = run(player, before); })) owned = before;
+        }
+        return owned;
+    }
+
+    /// <summary>The hideout rows this player owns out of <paramref name="all"/> (<see cref="OwnedHideouts"/>).</summary>
+    public static byte[] HideoutsOwnedBy(Player player, byte[] all)
+    {
+        if (!OwnedHideouts.Any) return all;
+        IReadOnlyList<byte> owned = all;
+        foreach (var (owner, run) in OwnedHideouts.Subscribers(player))
+        {
+            var before = owned;
+            if (!GameEventOwners.Guard(owner, nameof(OwnedHideouts), () => { owned = run(player, before); })) owned = before;
+        }
+        return owned as byte[] ?? [.. owned];
+    }
+
     /// <summary>True from any subscriber: the cell belongs to a league encounter's own space (a sub-area built inside the
     /// area), where other league content (altars, encounters a kill rolls) is not placed.</summary>
     public static readonly GameEvent<Func<Player, (int X, int Y), bool>> LeagueContentBlockedAt = new();
@@ -784,6 +912,11 @@ public static class GameEvents
     /// <summary>C→S 0x00e1 with tab 0xffff: stores an inventory item directly into the league locker matching the affinity
     /// byte (22..28). The first subscriber returning a non-null result owns that affinity.</summary>
     public static readonly GameEvent<Func<Player, byte, uint, Task<LockerAffinityResult?>>> LockerAffinityStore = new();
+    /// <summary>Additional Atlas Passive Points spent in mod-provided Atlas trees (such as Atlas Tree Expansion) for
+    /// <c>(player, preset)</c>. Deducted from the player's shared Atlas Passive Point pool.</summary>
+    public static readonly GameEvent<Func<Player, int, int>> AtlasExtraPointsSpent = new();
+    /// <summary>Fired whenever the player's Atlas passive tree preset, points, or allocations change.</summary>
+    public static readonly GameEvent<Action<Player, int>> AtlasPresetChanged = new();
     /// <summary>A held item clicked onto an item in an inventory (C→S 0x4a); true when handled.</summary>
     public static readonly GameEvent<Func<Player, InstanceItems.ItemAction, Task<bool>>> InventoryItemAction = new();
     /// <summary>Fired after an inventory row's items changed (pickup, place, swap, or quick-move).</summary>
@@ -1073,6 +1206,26 @@ public static class GameEvents
             if (result is not null) return result;
         }
         return null;
+    }
+
+    public static int ResolveAtlasExtraPointsSpent(Player player, int preset)
+    {
+        if (!AtlasExtraPointsSpent.Any) return 0;
+        int total = 0;
+        foreach (var (owner, run) in AtlasExtraPointsSpent.Subscribers(player))
+        {
+            int spent = 0;
+            if (GameEventOwners.Guard(owner, nameof(AtlasExtraPointsSpent), () => spent = run(player, preset)) && spent > 0)
+                total += spent;
+        }
+        return total;
+    }
+
+    public static void RunAtlasPresetChanged(Player player, int preset)
+    {
+        if (!AtlasPresetChanged.Any) return;
+        foreach (var (owner, run) in AtlasPresetChanged.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(AtlasPresetChanged), () => run(player, preset));
     }
 
     public static async Task<bool> AnyInventoryItemAction(Player player, InstanceItems.ItemAction action)
