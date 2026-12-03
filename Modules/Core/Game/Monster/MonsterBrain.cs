@@ -1,5 +1,3 @@
-using System.Runtime.CompilerServices;
-
 /// <summary>The explicit lifecycle of a monster's AI. The coarse state answers "what is it doing"; the action below
 /// answers "which skill is it playing". The two are separate on purpose: a chase can be interrupted by a flinch, a
 /// wind-up can be cancelled by a freeze, and a recovery can roll into a new chase.</summary>
@@ -180,10 +178,10 @@ sealed class MonsterBrain
 /// state stays in <c>Area</c>/<c>InstanceState</c> and is migrated in a later stage.</summary>
 static class MonsterBrains
 {
-    static readonly ConditionalWeakTable<SpawnedMonster, MonsterBrain> Table = new();
+    static readonly RuleTable<SpawnedMonster, MonsterBrain> Table = new();
 
     public static MonsterBrain Of(SpawnedMonster monster) =>
-        Table.GetValue(monster, static _ => new MonsterBrain());
+        Table.GetOrCreateValue(monster);
 
     public static MonsterBrain? Find(SpawnedMonster monster) =>
         Table.TryGetValue(monster, out var brain) ? brain : null;
