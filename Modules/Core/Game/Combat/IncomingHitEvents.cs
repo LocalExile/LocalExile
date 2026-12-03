@@ -162,6 +162,7 @@ public static partial class Game
             QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Block);
             if (enemy) TryQueueManaStaffWave(player, now);
             if (ItemEffectRules.Enabled) CastSocketedSpellOnBlock(player, now, attacker);
+            ApplyOnBlockEffectsLocked(player, PlayerStatValues(player), attacker, now);
         }
         if (suppressed) player.RecentEvents.Record(StatConditions.SuppressedSpell, now);
         if (lifeDamage > 0 && lifeDamage * 100 >= (long)player.PlayerMaxLife * 15)
