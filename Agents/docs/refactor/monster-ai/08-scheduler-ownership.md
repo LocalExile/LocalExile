@@ -1,0 +1,196 @@
+# Stage 7 — Scheduler and ownership
+
+Status: Planned
+Depends on: Stages 3, 4, 6
+Unblocks: Stages 8, 9
+Feature flag: `Game_AI_NEXT`
+Last updated: 2026-12-03
+
+## Goal
+
+Give the area one AI scheduler and one owner per monster action. Remove
+fire-and-forget AI work and per-player decision scheduling.
+
+The result: a monster thinks on its own schedule, produces intents, and the
+executor owns the action until it ends or is cancelled.
+
+## Why now
+
+Current scheduling is player-centric:
+
+- `MonsterAiSystem.AreaMonsterAi(area, peer)` runs a pass per player.
+- `AreaAis` stores one `MonsterAiCadence` per player.
+- `MonsterAiActions` does `_ = RunPlannedMonsterSwing(...)`.
+- `AtlasBossFight.SwingWith` does `_ = Run(...)`.
+- `KingInMists.Fight.Run` is an independent async loop.
+- `AtlasBossFight` uses a `SemaphoreSlim Gate`.
+
+Multiple tasks mutate `SpawnedMonster` and its action state. This is the source
+of lost hits, duplicate actions, and order/frame races.
+
+Industry practice: one logical owner per entity/zone; decisions and execution in
+a tick; cross-entity work through messages. This is also what the tick
+architecture article recommends.
+
+## Scope
+
+- `AreaAiScheduler` with a priority queue by `NextThinkAt`.
+- `MonsterIntentQueue` and `IntentExecutor`.
+- One tick loop per area (or per area partition).
+- Move ordinary monsters from per-player passes to scheduler entries.
+- Make controller `Tick` participate in the scheduler.
+- Remove `_ =` fire-and-forget from AI decisions.
+- Keep lockstep/predictive behavior in the presenter.
+
+## Non-goals
+
+- Do not add AI LOD yet; that is stage 8.
+- Do not change boss behavior or timelines.
+- Do not change packet order; preserve current ordering.
+- Do not move networking to another thread.
+- Do not introduce a full actor framework.
+
+## Current state
+
+- `MonsterAiSystem.cs` — per-player pass, `AreaAis`, `AsPlayer`.
+- `MonsterAiCadence.cs` — per-player cadence.
+- `Monsters.cs` — `MonsterAiActions` dispatches swings with `_ =`.
+- `AtlasBossFight.cs` — `SwingWith` uses `_ = Run(...)`, `Gate` semaphore.
+- `KingInMists.cs` — nested `Fight.Run` async loop.
+
+## Target design
+
+### Scheduler
+
+```csharp
+sealed class AreaAiScheduler
+{
+    readonly PriorityQueue<MonsterBrain, double> due = new();
+
+    public void Register(MonsterBrain brain, double now);
+    public void Unregister(MonsterBrain brain);
+    public void Tick(double now);
+}
+```
+
+`Tick`:
+
+```
+while due.TryPeek(out brain, out at) && at <= now:
+    dequeue
+    if brain.IsDead: continue
+    intents = brain.Plan(now)          // pure, no await
+    queue.Enqueue(intents)
+    brain.NextThinkAt = now + brain.ThinkInterval
+    enqueue(brain, brain.NextThinkAt)
+```
+
+### Execution
+
+```csharp
+sealed class MonsterIntentQueue
+{
+    public void Enqueue(uint monsterId, IReadOnlyList<MonsterIntent> intents);
+    public Task Drain(Player player, double now);
+}
+```
+
+The executor is the only place that:
+
+- starts actions;
+- waits for contacts;
+- sends packets;
+- mutates `SpawnedMonster` action state.
+
+It runs on the area's frame. A controller's `Tick` is called by the scheduler,
+not by a player loop.
+
+### Ownership rules
+
+- A monster has exactly one active action.
+- The scheduler owns `NextThinkAt`; the executor owns `MonsterAction`.
+- A controller may request actions, but the executor starts them.
+- A target change cancels the current action exactly once.
+- No AI code calls `_ =` on a task that mutates a monster.
+
+### Compatibility
+
+Keep the old per-player path behind `Game_AI_NEXT=0` until:
+
+- ordinary monsters run on the scheduler;
+- one boss controller runs on the scheduler;
+- lockstep/predictive parity tests pass;
+- a one-hour live test shows no lost/double actions.
+
+## Tasks
+
+1. Add `AreaAiScheduler`, `MonsterIntentQueue`, `IntentExecutor`.
+2. Register/unregister monsters on spawn/death/area leave.
+3. Move ordinary `PlanMonsterAi` calls into scheduler ticks.
+4. Move `MonsterAiActions` dispatch into the executor; remove `_ =`.
+5. Wrap controller `Tick` in a scheduler-owned task; remove controller loops.
+6. Remove the per-player `AreaAis` path for the new mode.
+7. Add ownership and cancellation tests.
+8. Run a one-hour live fight and compare traces.
+9. Update the stage result and commit.
+
+## Acceptance criteria
+
+- One scheduler tick per area; no per-player AI pass for the new mode.
+- No `_ =` fire-and-forget from AI decisions.
+- One active action per monster; stale actions cannot contact.
+- Target change cancels once.
+- Lockstep and predictive produce the same authoritative outcome.
+- One-hour live test: no lost hit, no double action, no stuck monster.
+- `PerfBench busy` no worse than baseline.
+
+## Tests
+
+| Test | What it proves |
+|---|---|
+| `Scheduler_One_Tick_Per_Monster` | No duplicate planning |
+| `Scheduler_Respects_NextThinkAt` | Cadence |
+| `Scheduler_Unregisters_On_Death` | No ghost ticks |
+| `Executor_One_Active_Action` | Ownership |
+| `Executor_Cancels_On_Target_Change` | Exactly once |
+| `Executor_No_Contact_After_Cancel` | Lost/double hit |
+| `Scheduler_Lockstep_And_Predictive_Parity` | Netcode independence |
+| `Scheduler_One_Hour_Soak` | Stability |
+
+## Risks and rollback
+
+| Risk | Mitigation |
+|---|---|
+| Ordering changes break timing | Golden traces; migrate one action type at a time |
+| Scheduler tick overruns | Budget metrics; LOD in stage 8 |
+| Controller tasks outlive area | `Cleanup` on unregister; cancellation token |
+| Lockstep frame semantics | Presenter owns placement; parity tests |
+| Hard to debug | Stage 9 inspect/trace before declaring done |
+
+Rollback: revert the stage commits. `Game_AI_NEXT=0` keeps the per-player path
+available until validation.
+
+## Context capsule
+
+- [Plan](PLAN.md)
+- [Context](00-context.md)
+- `MonsterAiSystem`: `Modules/Core/Game/Monster/MonsterAiSystem.cs`
+- `MonsterAiCadence`: `Modules/Core/Game/Monster/MonsterAiCadence.cs`
+- `AtlasBossFight`: `Modules/Core/Game/Monster/AtlasBossFight.cs`
+- Research: server tick architecture, one owner per entity
+  https://sourcegame.net/forum/article/37-game-server-tick-architecture-fixed-update-loops-lag-compensation-interest-management-and-perform
+- Research: single-threaded world and message passing
+  https://github.com/devforgood/GameServerFramework
+
+## Commit checkpoint
+
+```
+refactor(monster-ai): add area AI scheduler (stage 7)
+refactor(monster-ai): add intent executor and ownership (stage 7)
+refactor(monster-ai): remove fire-and-forget AI swings (stage 7)
+test(monster-ai): add scheduler ownership and soak tests (stage 7)
+```
+
+## Result
+
+_To be filled when the stage is complete._
