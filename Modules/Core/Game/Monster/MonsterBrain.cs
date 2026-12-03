@@ -51,7 +51,7 @@ sealed class MonsterBrain
     public Player? Target;
     public bool Aggro;
     public (int X, int Y) LastKnownTarget;
-    public double NextThinkAt;
+    public double NextThinkAt; // owned by the area scheduler; the planner never writes it
     public MonsterAction? Action { get; private set; }
     public int Phase;
     public double PhaseEnteredAt;
@@ -83,7 +83,6 @@ sealed class MonsterBrain
         Target = target;
         Aggro = aggro;
         LastKnownTarget = lastKnownTarget;
-        NextThinkAt = now;
     }
 
     /// <summary>Records a state the existing code already decided, without validating the transition. Used only by

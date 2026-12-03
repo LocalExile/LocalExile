@@ -21,6 +21,13 @@ public static partial class Game
         public Task Pass = Task.CompletedTask;
     }
     static readonly ConditionalWeakTable<Player, AreaAi> AreaAis = new();
+    // The new path's area-owned pass: one AI cadence and one serialized send per area, not per player.
+    sealed class AreaAiRuntime
+    {
+        public readonly MonsterAiCadence Cadence = new();
+        public Task Pass = Task.CompletedTask;
+    }
+    static readonly RuleTable<GameArea, AreaAiRuntime> AreaRuntimes = new();
     // One scheduler per area. It is a shadow path until the first action wiring: it exercises cadence and body
     // ownership without changing a decision or a packet.
     static readonly RuleTable<GameArea, AreaAiScheduler> AreaSchedulers = new();
@@ -31,6 +38,8 @@ public static partial class Game
 
     internal static IntentExecutor ExecutorFor(GameArea area) =>
         AreaExecutors.GetOrCreateValue(area);
+
+    static AreaAiRuntime RuntimeFor(GameArea area) => AreaRuntimes.GetOrCreateValue(area);
 
     /// <summary>A periodic live proof that the executor's ownership counts add up. It is opt-in through
     /// `Game_TRACE=ai` and runs once per ten seconds at the standard frame rate.</summary>
@@ -71,8 +80,72 @@ public static partial class Game
         }, order: -1, source: source);
         area.Systems.Add("monster ai", AreaPhase.Ai, a =>
         {
-            foreach (var peer in frames.Players()) AreaMonsterAi(a, peer);
+            if (MonsterAiNextEnabled) AreaMonsterAiNext(a, frames);
+            else foreach (var peer in frames.Players()) AreaMonsterAi(a, peer);
         }, source: source);
+    }
+
+    /// <summary>The area's one AI pass on the new path. The scheduler has already opened the frame's due set; this pass
+    /// plans exactly those brains, for the player each monster acts for, and sends each player's plan as that player.
+    /// A player the area's rules no longer step is left out, as the per-player pass left it out.</summary>
+    static void AreaMonsterAiNext(GameArea area, AreaFrames frames)
+    {
+        if (!CurrentGameWork) return;
+        var runtime = RuntimeFor(area);
+        // One pass at a time per area: its orders wait at their frame's gates, and the next pass waits for the last.
+        if (!runtime.Pass.IsCompleted) return;
+        List<(Player Player, PlayerUpdatesState Updates, MonsterAiPlan Plan)>? plans = null;
+        foreach (var peer in frames.Players())
+        {
+            if (!AreaAiPlayerCurrent(peer, out var updates)) continue;
+            (plans ??= []).Add((peer, updates, PlanMonsterAiNext(area, peer, updates, runtime)));
+        }
+        if (plans is not null) runtime.Pass = SendMonsterAiArea(runtime, plans);
+    }
+
+    static bool AreaAiPlayerCurrent(Player peer, out PlayerUpdatesState updates)
+    {
+        updates = null!;
+        if (peer.Instance is null || peer.Closed || peer.LeavingArea || peer.PendingTransfer is not null || !peer.Connection.PlayerSent
+            || peer.PlayerUpdatesState is not PlayerUpdatesState state || !PlayerUpdatesCurrent(peer, state)) return false;
+        updates = state;
+        return true;
+    }
+
+    // Planned as the player's loop planned: on their frame time (AreaTime) and output guard.
+    static MonsterAiPlan PlanMonsterAiNext(GameArea area, Player peer, PlayerUpdatesState updates, AreaAiRuntime runtime)
+    {
+        var (context, guard) = (AreaUpdateContext.Value, Program.ProjectileOutputGuard.Value);
+        AreaUpdateContext.Value = updates;
+        Program.ProjectileOutputGuard.Value = () => PlayerUpdatesCurrent(peer, updates);
+        double now = Math.Max(ProjectileWorldTime(peer), AreaTime(peer));
+        try
+        {
+            using (ProjectileMutation(peer, phase: "ai"))
+                return MonsterAiPass.Run(peer, runtime.Cadence, now, clocked: false,
+                    think: (_, m) => ThinkNow(area, m, now));
+        }
+        finally { (AreaUpdateContext.Value, Program.ProjectileOutputGuard.Value) = (context, guard); }
+    }
+
+    /// <summary>Whether the area scheduler has this monster's think this frame. Monsters without a brain entry (minions,
+    /// scripted actors, anything spawned before registration) keep thinking, as they did before the scheduler.</summary>
+    static bool ThinkNow(GameArea area, SpawnedMonster monster, double now)
+    {
+        var brain = MonsterBrains.Find(monster);
+        return brain is null || SchedulerFor(area).IsDue(brain, now);
+    }
+
+    static async Task SendMonsterAiArea(AreaAiRuntime runtime,
+        List<(Player Player, PlayerUpdatesState Updates, MonsterAiPlan Plan)> plans)
+    {
+        foreach (var (peer, updates, plan) in plans)
+            await AsPlayer(peer, updates, async () =>
+            {
+                await SendMonsterAiPlan(peer, runtime.Cadence, plan);
+                // The next pass's upkeep, before its plan as in the AI loop.
+                await MonsterAiUpkeep(peer);
+            });
     }
 
     /// <summary>Projects <see cref="AreaStatBuffs"/> changes onto a monster's temporary stat layer.

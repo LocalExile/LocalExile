@@ -8,9 +8,14 @@ sealed class AreaAiScheduler(GameArea? area = null)
     readonly PriorityQueue<Entry, double> due = new();
     readonly Dictionary<MonsterBrain, long> versions = [];
     readonly Dictionary<MonsterBrain, (SpawnedMonster Body, uint Id)> bodies = [];
+    readonly HashSet<MonsterBrain> dueNow = [];
     long nextVersion;
 
     public int Count => versions.Count;
+
+    /// <summary>Whether this brain thinks in the frame the last <see cref="Tick"/> opened. A brain registered after the
+    /// tick (a spawn this frame) is still due at its own deadline, so it does not wait a whole step.</summary>
+    public bool IsDue(MonsterBrain brain, double now) => dueNow.Contains(brain) || brain.NextThinkAt <= now;
 
     public void Register(MonsterBrain brain, double now) => Register(brain, null, 0, now);
 
@@ -34,9 +39,11 @@ sealed class AreaAiScheduler(GameArea? area = null)
     }
 
     /// <summary>Plans every brain whose deadline has arrived, then schedules it again at the deadline the plan chose.
-    /// A dead brain is removed without planning again.</summary>
+    /// A dead brain is removed without planning again. The brains it planned are the frame's due set
+    /// (<see cref="IsDue"/>), so the pass thinks about exactly those.</summary>
     public void Tick(double now, Action<MonsterBrain, double> plan)
     {
+        dueNow.Clear();
         while (due.TryPeek(out var entry, out double at) && MonsterAiCadence.Due(now, at))
         {
             due.Dequeue();
@@ -47,6 +54,7 @@ sealed class AreaAiScheduler(GameArea? area = null)
                 continue;
             }
 
+            dueNow.Add(entry.Brain);
             plan(entry.Brain, now);
 
             if (Gone(entry.Brain))

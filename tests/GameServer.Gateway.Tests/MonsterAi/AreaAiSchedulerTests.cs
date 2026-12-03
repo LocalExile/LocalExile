@@ -136,6 +136,21 @@ public sealed class AreaAiSchedulerTests
     }
 
     [Fact]
+    public void Scheduler_marks_the_frame_due_set_for_the_pass()
+    {
+        var scheduler = new AreaAiScheduler();
+        var scheduled = new MonsterBrain();
+        var future = new MonsterBrain { NextThinkAt = 10 };
+        scheduler.Register(scheduled, 0);
+
+        scheduler.Tick(0, (brain, now) => brain.NextThinkAt = now + 1);
+
+        Assert.True(scheduler.IsDue(scheduled, 0));
+        Assert.False(scheduler.IsDue(future, 0));
+        Assert.True(scheduler.IsDue(future, 10));
+    }
+
+    [Fact]
     public void Scheduler_drops_a_dead_body_before_planning()
     {
         var scheduler = new AreaAiScheduler();

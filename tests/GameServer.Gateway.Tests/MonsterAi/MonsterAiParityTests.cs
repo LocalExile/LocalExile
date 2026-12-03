@@ -30,6 +30,22 @@ public sealed class MonsterAiParityTests
         Assert.Equal(off.Chases, on.Chases);
     }
 
+    [Fact]
+    public void Area_pass_plans_only_the_monsters_the_think_filter_names()
+    {
+        using var harness = new MonsterAiHarness();
+        harness.AddMonster(0x3000, new PlayerWalk(104, 100, 8), MonsterAiHarness.Melee());
+        var cadence = new MonsterAiCadence();
+
+        var skipped = Game.MonsterAiPass.Run(harness.Player, cadence, 0, clocked: false, think: static (_, _) => false);
+        Assert.Empty(skipped.Swings);
+        Assert.Empty(skipped.Chases);
+        Assert.Empty(skipped.Moves);
+
+        var thought = Game.MonsterAiPass.Run(harness.Player, cadence, 0, clocked: false, think: static (_, _) => true);
+        Assert.Single(thought.Swings);
+    }
+
     static ((uint, int)[] Swings, uint[] Moves, uint[] Chases, uint[] BossBars) Plan(bool next)
     {
         using var harness = new MonsterAiHarness();

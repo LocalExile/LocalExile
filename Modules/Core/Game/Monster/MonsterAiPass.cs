@@ -2,7 +2,7 @@
 /// <c>PlanMonsterAi</c> is a thin facade over it.</summary>
 public static partial class Game
 {
-    static class MonsterAiPass
+    internal static class MonsterAiPass
     {
         public static MonsterAiPlan Run(Player player, MonsterAiCadence cadence, double now) =>
             Run(player, cadence, now, clocked: true, think: null);
