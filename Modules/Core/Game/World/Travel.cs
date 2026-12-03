@@ -182,7 +182,10 @@ public static partial class Game
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 area transition 0x{use.TargetId:x} from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
         if (arrive > now) await AreaDelay(player, arrive - now);
         if (!PlayerActionCurrent(player, action)) return;
-        if (!PlayerWalk.InWalkUpRange(stop, (transition.GridX, transition.GridY), AreaTransitionObjectSize))
+        // A transition placed inside unwalkable terrain (Craiceann's Cove's crab_entrance at (1756, 373), 20 cells into the
+        // rock) is reached from its nearest walkable cell, which is also where its pair puts an arriving player.
+        if (!PlayerWalk.InWalkUpRange(stop, (transition.GridX, transition.GridY), AreaTransitionObjectSize)
+            && !PlayerWalk.InWalkUpRange(stop, player.Layout.Near((transition.GridX, transition.GridY)), AreaTransitionObjectSize))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} area transition 0x{use.TargetId:x} out of reach from ({stop.X}, {stop.Y})");
             return;
@@ -922,11 +925,12 @@ public static partial class Game
                 || string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)))
             own.Add("IsMapOwner");
         // What a module grants for this area alone (GameEvents.AreaQuestFlags): the client has it while it is here.
-        if (GameEvents.RunAreaQuestFlags(player) is { } granted) own.UnionWith(granted);
+        var granted = GameEvents.RunAreaQuestFlags(player);
+        if (granted is not null) own.UnionWith(granted);
         lock (player.Character.Waypoints)
             return [.. WaypointCatalog.Areas.Entries.Where(e => player.Character.Waypoints.Contains(e.Id)).SelectMany(e => e.AccessFlags ?? [])
                 .Concat(player.Character.Visited.Concat(player.Character.Waypoints).SelectMany(id => WaypointCatalog.Visits.For(id)))
-                .Concat(Quests.Rows(own.Where(f => inOwnHideout || player.Layout.Hash == StashCatalog.DelveHub || f != Quests.ThisIsMyHideout)))
+                .Concat(Quests.Rows(own.Where(f => inOwnHideout || player.Layout.Hash == StashCatalog.DelveHub || f != Quests.ThisIsMyHideout || granted?.Contains(f) == true)))
                 .Distinct().Order()];
     }
 
