@@ -7,8 +7,9 @@ using GameServer.Core.Protocol.Instance;
 /// has a drop-anywhere unique. Half the uses destroy it; otherwise a unique of the base is drawn by weight, where the
 /// weights are padded to a total of at least 2000 with destruction (poewiki's community model from 3.22: tier weights
 /// T0 3.75 … T5 2000; our unique weights scaled so a common unique weighs 2000). The unique keeps the item's level,
-/// quality, sockets and links and stays corrupted. The base's uniques are not limited by the item's level: their drop
-/// levels are not in our data.</para>
+/// quality, sockets and links (then its own fixed socket rules, such as Tabula Rasa's or abyssal sockets) and stays
+/// corrupted. Refused when the unique cannot be made on this base or its fixed sockets would drop a socketed gem. The
+/// base's uniques are not limited by the item's level: their drop levels are not in our data.</para>
 /// <para><b>Tainted Divine Teardrop</b> (<c>upgrade_mod_tier_hellscape</c>, "Unpredictably raises or lowers the tier of
 /// each modifier on a corrupted rare item"): every explicit mod that is not crafted or fractured independently goes one
 /// tier up, one down or stays (a third each: the odds are not published), within the tiers the base rolls at its level;
@@ -47,13 +48,17 @@ public static class TaintedCurrency
         foreach (var (definition, weight) in pool)
         {
             if (pick < weight)
-                return uniques.Create(definition, random) is { } created
-                    ? created with
-                    {
-                        ItemLevel = item.ItemLevel, Quality = item.Quality, Sockets = item.Sockets, Links = item.Links,
-                        Identified = item.Identified, Corrupted = true,
-                    }
-                    : Destroyed;
+            {
+                // A unique our data cannot make on this base refuses the use: a data gap never destroys the item.
+                if (uniques.Create(definition, random) is not { } created || created.TypeHash != item.TypeHash) return null;
+                var unique = UniqueCatalog.WithUniqueSockets(created with
+                {
+                    ItemLevel = item.ItemLevel, Quality = item.Quality, Sockets = item.Sockets, Links = item.Links,
+                    Identified = item.Identified, Corrupted = true, SkinTransferSource = item.SkinTransferSource,
+                }, type, catalog, random, fixedOnly: true);
+                int gems = item.Sockets.Count(s => s.Gem is not null);
+                return unique.Sockets.Count(s => s.Gem is not null) < gems ? null : unique;
+            }
             pick -= weight;
         }
         return Destroyed;

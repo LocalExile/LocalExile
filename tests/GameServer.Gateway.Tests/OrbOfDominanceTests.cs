@@ -94,7 +94,7 @@ public class OrbOfDominanceTests
             ItemCatalog.Create(Program.Items.Find(TaintedCurrency.MythicOrb)!) with { StackSize = 40 });
         int Mythics() => items.Items(PlayerInventories.MainInventory).Single(i => i.Id == mythics.Id).Item.StackSize;
         var bodyUnique = Game.UniquesFor(player).All.First(d => !d.EncounterOnly && !d.Corrupted
-            && !d.Name.StartsWith("Replica ", StringComparison.Ordinal) && Game.DropsFor(player).UniqueWeight(d.Name) > 0
+            && !d.Name.StartsWith("Replica ", StringComparison.Ordinal) && Game.DropsFor(player).UniqueWeight(d.Name) >= 1
             && Program.Items.Find(d.BaseTypeId) is { Class: "Body Armour" });
         var corruptedVest = ItemCatalog.Create(Program.Items.Find(bodyUnique.BaseTypeId)!) with
         {

@@ -2358,8 +2358,12 @@ public static partial class Game
     // jewellery quality, Tainted ones included) and the flask enchant orbs (Enkindling, Instilling) work on worn items in
     // the official game (live 2026-11-23); every other currency checked there (transmutation to scouring, Divine,
     // Blessed, Eldritch) is refused. Decided by the client's CurrencyItems action.
+    // A currency that can destroy its target (Tainted Mythic Orb) is refused in the other weapon set too: destroying a main
+    // hand there would leave its off hand where it is.
     public static bool RefusedOnWorn(Player player, Item currency, ItemMoves.Spot target) =>
-        Worn(target) && !TakesWorn(ItemsFor(player).ByHash(currency.TypeHash) is { } t ? ItemsFor(player).CurrencyAction(t) : null);
+        Worn(target) && !TakesWorn(ItemsFor(player).ByHash(currency.TypeHash) is { } t ? ItemsFor(player).CurrencyAction(t) : null)
+        || target.Tab is null && target.Row is PlayerInventories.Weapon2 or PlayerInventories.Offhand2
+            && ItemsFor(player).ByHash(currency.TypeHash)?.Id == TaintedCurrency.MythicOrb;
 
     static bool TakesWorn(string? action) => action is not null
         && (action.StartsWith("add_", StringComparison.Ordinal) && action.Contains("_quality", StringComparison.Ordinal)
@@ -2409,37 +2413,6 @@ public static partial class Game
     // place changed, one for both when the currency and the target share it, removing and adding the same ids as the client
     // needs; then the cursor when a new item is held. A tab the panel shows again after a tab switch unloaded it is loaded
     // again first (SendTabChange, #710). Null when nothing changed.
-    // A currency that destroys its target: one leaves its stack and the target is gone, saved together; the client gets
-    // both places' changes and the currency's use. False when either item is gone (nothing changes).
-    static async Task<bool> CommitDestroy(Player player, PlayerInventories items, AccountStash stash,
-        ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name)
-    {
-        if (ItemMoves.UseAndDestroy(items, stash, used, target) is not var (left, _))
-        {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {name} on item {target.Id}: refused (the currency or the target is gone)");
-            return false;
-        }
-        async Task SendPlace(ItemMoves.Spot spot, List<uint> gone, List<InventoryItem> now, string what)
-        {
-            if (spot.Tab is int t) await SendTabChange(player, stash, t, gone, now, $"0x00bf stash tab {t}: {what}");
-            else await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(spot.Row), items.NextRevision(spot.Row), gone, now),
-                $"0x00bf inventory {PlayerInventories.InventoryId(spot.Row)}: {what}");
-        }
-        List<InventoryItem> usedNow = left is { } l ? [l] : [];
-        string spent = $"{name} used" + (left is null ? ", stack gone" : $", {left.Item.StackSize} left");
-        if (used.Tab == target.Tab && (used.Tab is not null || used.Row == target.Row))
-            await SendPlace(target, [used.Id, target.Id], usedNow, $"item {target.Id} destroyed, {spent}");
-        else
-        {
-            await SendPlace(used, [used.Id], usedNow, spent);
-            await SendPlace(target, [target.Id], [], $"item {target.Id} destroyed");
-            if (target.Tab is null && PlayerInventories.ShowsOnModel(target.Row)) await SendEquipment(player, items);
-        }
-        uint srcInvId = used.Tab is int st ? stash.InventoryOf(st) : PlayerInventories.InventoryId(used.Row);
-        await Send(player, InstanceItems.ItemUsed(currencyTypeHash, srcInvId, used.Id), $"0x0263 {name} used");
-        return true;
-    }
-
     static async Task<(InventoryItem? Changed, InventoryItem? Held)?> CommitUse(Player player, PlayerInventories items, AccountStash stash,
         ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, Item? change, Item? held)
     {
@@ -2483,6 +2456,37 @@ public static partial class Game
                 $"0x0174 item {changed.Id} slot flash");
         }
         return (changed, heldItem);
+    }
+
+    // A currency that destroys its target: one leaves its stack and the target is gone, saved together; the client gets
+    // both places' changes and the currency's use. False when either item is gone (nothing changes).
+    static async Task<bool> CommitDestroy(Player player, PlayerInventories items, AccountStash stash,
+        ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name)
+    {
+        if (ItemMoves.UseAndDestroy(items, stash, used, target) is not var (left, _))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {name} on item {target.Id}: refused (the currency or the target is gone)");
+            return false;
+        }
+        async Task SendPlace(ItemMoves.Spot spot, List<uint> gone, List<InventoryItem> now, string what)
+        {
+            if (spot.Tab is int t) await SendTabChange(player, stash, t, gone, now, $"0x00bf stash tab {t}: {what}");
+            else await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(spot.Row), items.NextRevision(spot.Row), gone, now),
+                $"0x00bf inventory {PlayerInventories.InventoryId(spot.Row)}: {what}");
+        }
+        List<InventoryItem> usedNow = left is { } l ? [l] : [];
+        string spent = $"{name} used" + (left is null ? ", stack gone" : $", {left.Item.StackSize} left");
+        if (used.Tab == target.Tab && (used.Tab is not null || used.Row == target.Row))
+            await SendPlace(target, [used.Id, target.Id], usedNow, $"item {target.Id} destroyed, {spent}");
+        else
+        {
+            await SendPlace(used, [used.Id], usedNow, spent);
+            await SendPlace(target, [target.Id], [], $"item {target.Id} destroyed");
+            if (target.Tab is null && PlayerInventories.ShowsOnModel(target.Row)) await SendEquipment(player, items);
+        }
+        uint srcInvId = used.Tab is int st ? stash.InventoryOf(st) : PlayerInventories.InventoryId(used.Row);
+        await Send(player, InstanceItems.ItemUsed(currencyTypeHash, srcInvId, used.Id), $"0x0263 {name} used");
+        return true;
     }
 
     // C→S 0x4a: the held item clicked on an item. A stack of the same type with room takes what fits (PlayerInventories.MergeOnto,

@@ -1343,15 +1343,18 @@ item overrides remain open. No extracted-data changes are required.
 - **Tainted Mythic Orb** (`TaintedCurrency.Mythic`): on a corrupted non-unique equipment item (not a map, vestigial or
   synthesised) whose base has a drop-anywhere unique, half the uses destroy the item; otherwise a unique of the base is
   drawn by weight against a total padded to at least 2000 with destruction (poewiki's 3.22 community model; our unique
-  weights scaled so a common unique weighs 2000). The unique keeps the item's level, quality, sockets and links and
-  stays corrupted. A destruction spends the orb and removes the item in one save (`ItemMoves.UseAndDestroy`); under
-  Hinekora's Lock it has no preview and the use is refused. The base's uniques are not limited by the item's level
-  (their drop levels are not in our data).
+  weights scaled so a common unique weighs 2000). The unique keeps the item's level, quality, sockets and links (then
+  its own fixed socket rules, such as Tabula Rasa's or abyssal sockets) and stays corrupted; the use is refused when
+  the unique cannot be made on this base or would drop a socketed gem. A destruction spends the orb and removes the
+  item in one save (`ItemMoves.UseAndDestroy`); under Hinekora's Lock it has no preview and the use is refused. Worn
+  items and the other weapon set are refused. The base's uniques are not limited by the item's level (their drop
+  levels are not in our data).
 - **Tainted Divine Teardrop** (`TaintedCurrency.Teardrop`): on a corrupted rare, each explicit that is not crafted or
   fractured goes one tier up, down or stays (a third each, our rule), within the tiers of its ModType and kind the base
   rolls at its level; metamods are ignored.
-- Tainted Catalyst and Tainted Oil are implemented elsewhere (catalysts, Blight anointing). Tainted Blessing was removed
-  in 3.23.
+- Tainted Catalyst and Tainted Oil are implemented elsewhere (catalysts, Blight anointing). Tainted Blessing left the
+  game in 3.23.0 (patch notes: "can no longer be obtained, and existing items will be deleted"); the client keeps its
+  `CurrencyLabyrinthEnchantCorrupt` row with an empty action, so nothing uses it.
 
 ## 6. Equipment on the character: visuals, attributes, gem skills
 
