@@ -108,6 +108,119 @@ public sealed class AnimatedAdmissionTests
         Assert.Same(sword, f.Player.Summons.Fighters[returned].Equipment[2]);
     }
 
+    [Fact]
+    public async Task Guardian_unique_auras_and_divinity_work()
+    {
+        await Guardian_with_Garb_of_the_Ephemeral_gains_Divine_Charges_and_Divinity_with_size_and_buffs();
+        await Guardian_unique_ally_and_enemy_auras_reach_player_guardian_and_nearby_enemies();
+    }
+
+    static async Task Guardian_with_Garb_of_the_Ephemeral_gains_Divine_Charges_and_Divinity_with_size_and_buffs()
+    {
+        using var f = new Fixture();
+        var garb = Game.Uniques.Create("Garb of the Ephemeral", new Random(1))! with { Identified = true };
+        uint drop = f.Player.Instance.Ground.Add(new WorldItemObject(100, 100, garb));
+        uint id = await f.Summon("AnimateGuardian", drop);
+        Assert.NotEqual(0u, id);
+        var guardian = f.Player.Summons.Fighters[id];
+        Assert.Equal(100, guardian.Gear.GetValueOrDefault(Stat.GainDivineChargeOnHitPct));
+        Assert.Equal(10, guardian.Gear.GetValueOrDefault(Stat.MaximumDivineCharges));
+
+        // Spawn a target monster and have the AG hit it 10 times (1s apart).
+        var target = new SpawnedMonster("divinity-target", new(100, 100, 0), 0, 0, 100_000) { Hostile = true };
+        f.Player.Area.Monsters[999u] = target;
+        var ability = guardian.Abilities[0];
+        for (int i = 1; i <= 9; i++)
+        {
+            Assert.True(Game.GolemHitLocked(f.Player, guardian, ability, 999u, target, i * 1.1));
+            f.Player.Area.Stats.Publish();
+            Assert.Equal(i, f.Player.Area.Stats.WrittenValue(id, Stat.CurrentDivineCharges));
+            Assert.True(f.Player.Area.Buffs.Has(id, 34, id));
+            Assert.False(f.Player.Area.Buffs.Has(id, 1292, id));
+        }
+
+        // 10th hit consumes all 10 Divine Charges and grants Divinity (+20% actor scale, 75% more ele dmg, 25% less ele taken, curse immune).
+        Assert.True(Game.GolemHitLocked(f.Player, guardian, ability, 999u, target, 11.0));
+        f.Player.Area.Stats.Publish();
+        Assert.Equal(0, f.Player.Area.Stats.WrittenValue(id, Stat.CurrentDivineCharges));
+        Assert.False(f.Player.Area.Buffs.Has(id, 34, id));
+        Assert.True(f.Player.Area.Buffs.Has(id, 1292, id));
+        Assert.Equal(20, guardian.Monster.Effects.ActorScalePct);
+        Assert.Equal(20, f.Player.Area.Stats.WrittenValue(id, Stat.ActorScalePlusPct));
+        Assert.Equal(75, guardian.Monster.Effects[Stat.DivinityElementalDamagePlusPctFinal]);
+        Assert.Equal(-25, guardian.Monster.Effects[Stat.DivinityElementalDamageTakenPlusPctFinal]);
+        Assert.Equal(1, guardian.Monster.Effects[Stat.ImmuneToCurses]);
+
+        // After 10s Divinity expires and scale returns to 0.
+        await Game.SummonsTick(f.Player, 22.0);
+        f.Player.Area.Stats.Publish();
+        Assert.False(f.Player.Area.Buffs.Has(id, 1292, id));
+        Assert.Equal(0, guardian.Monster.Effects.ActorScalePct);
+        Assert.Equal(0, f.Player.Area.Stats.WrittenValue(id, Stat.ActorScalePlusPct));
+    }
+
+    static async Task Guardian_unique_ally_and_enemy_auras_reach_player_guardian_and_nearby_enemies()
+    {
+        using var f = new Fixture(playerId: 0x20000001u);
+        using var reading = new CancellationTokenSource();
+        var inbox = new ClientInbox();
+        f.Player.Frames.Attach(f.Player, inbox, reading);
+        try
+        {
+            await f.Player.Frames.Run(async () =>
+            {
+                var garb = Game.Uniques.Create("Garb of the Ephemeral", new Random(1))! with { Identified = true };
+                var crown = Game.Uniques.Create("Crown of the Tyrant", new Random(1))! with
+                {
+                    Identified = true,
+                    Sockets = [new(SocketColour.Red)],
+                };
+                var legacy = Game.Uniques.Create("Legacy of Fury", new Random(1))! with { Identified = true };
+
+                uint id = await f.Summon("AnimateGuardian", f.Player.Instance.Ground.Add(new WorldItemObject(100, 100, garb)));
+                id = await f.Summon("AnimateGuardian", f.Player.Instance.Ground.Add(new WorldItemObject(100, 100, crown)));
+                id = await f.Summon("AnimateGuardian", f.Player.Instance.Ground.Add(new WorldItemObject(100, 100, legacy)));
+                Assert.NotEqual(0u, id);
+                var guardian = f.Player.Summons.Fighters[id];
+
+                // Place a hostile enemy within 20 cells of the AG and sync auras.
+                var at = guardian.Monster.Walk.Position(1.0);
+                var enemy = new SpawnedMonster("ag-aura-target", new(at.X + 10, at.Y, 0), 0, 0, 10_000) { Hostile = true };
+                f.Player.Area.Monsters[888u] = enemy;
+                await Game.PlayerMinionsTick(f.Player, 1.0);
+                Game.PlaceWalkers([f.Player], 1.0, f.Player.Area.Grid);
+                f.Player.Area.Zones.Update(true);
+                await Game.SummonsTick(f.Player, 2.0);
+
+                // Player receives Garb's action-speed floor and Crown of the Tyrant's Red-socket flat Fire damage.
+                var playerStats = Game.CharacterPlayerStats(f.Player);
+                Assert.Equal(1, playerStats.GetValueOrDefault(Stat.ActionSpeedCannotBeReducedBelowBase));
+                Assert.Equal(64, playerStats.GetValueOrDefault(Stat.GlobalMinimumAddedFireDamage));
+                Assert.Equal(96, playerStats.GetValueOrDefault(Stat.GlobalMaximumAddedFireDamage));
+
+                // AG itself receives Crown of the Tyrant's flat Fire damage (AffectsSource = true), but NOT Garb's "Nearby Allies" no-slow.
+                var agAuras = Game.MinionAuraStats(f.Player, guardian);
+                Assert.Equal(64, agAuras.GetValueOrDefault(Stat.GlobalMinimumAddedFireDamage));
+                Assert.Equal(96, agAuras.GetValueOrDefault(Stat.GlobalMaximumAddedFireDamage));
+                Assert.Equal(0, agAuras.GetValueOrDefault(Stat.ActionSpeedCannotBeReducedBelowBase));
+
+                // Nearby enemy receives Garb cannot-crit, Crown -10% all resist, and Legacy of Fury Scorch.
+                Assert.True(f.Player.Area.Buffs.Has(888u, 1290, id)); // high_templar_unique_aura_cannot_crit
+                Assert.True(f.Player.Area.Buffs.Has(888u, 1202, id)); // unique_reduced_enemy_all_resistance
+                Assert.True(f.Player.Area.Buffs.Has(888u, 2090, id)); // unique_legacy_of_fury_scorched
+                var fireRes = Game.MonsterHitResistance(enemy, GameServer.Core.World.DamageType.Fire, default, 1.0);
+                Assert.True(fireRes.Value <= -29, $"Expected Crown (-10) + Legacy of Fury Scorch (-19..-22), got {fireRes.Value}");
+                var chaosRes = Game.MonsterHitResistance(enemy, GameServer.Core.World.DamageType.Chaos, default, 1.0);
+                Assert.Equal(-10, chaosRes.Value);
+            });
+        }
+        finally
+        {
+            inbox.Complete();
+            f.Player.Frames.Detach(f.Player);
+        }
+    }
+
     internal sealed class Fixture : IDisposable
     {
         readonly string save = Path.Combine(Path.GetTempPath(), $"animated-admission-{Guid.NewGuid():N}.db");
@@ -120,9 +233,9 @@ public sealed class AnimatedAdmissionTests
         internal readonly ConnectionCiphers Ciphers = new(new byte[64], false);
         internal NetworkStream Stream => writer.GetStream();
         internal readonly Player Player;
-        internal Fixture(AreaLayout? layout = null)
+        internal Fixture(AreaLayout? layout = null, uint playerId = 1)
         {
-            Player = new(layout ?? new(1, "animate", 1000, 1000, 100, 100, null, []), 1, 1)
+            Player = new(layout ?? new(1, "animate", 1000, 1000, 100, 100, null, []), playerId, 1)
             {
                 Character = { Name = "Animate" + Guid.NewGuid().ToString("N"), Experience = CharacterStats.ExperienceFor(100) },
                 Instance = new(),

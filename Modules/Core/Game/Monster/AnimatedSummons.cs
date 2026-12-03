@@ -111,8 +111,12 @@ public static partial class Game
         fighter.Definition.Id == "AnimateWeapon" && fighter.Weapon is { Melee: false };
 
     static IReadOnlyList<VisibleItem> SummonLooks(GolemState.Golem fighter) => fighter.Equipment
-        .Where(p => SummonVisibleSlots.ContainsKey(p.Key)).Select(p => (Slot: SummonVisibleSlots[p.Key], Look: LookOf(p.Value)))
-        .Where(p => p.Look is not null).Select(p => p.Look! with { Slot = p.Slot }).ToArray();
+        .Where(p => SummonVisibleSlots.ContainsKey(p.Key)).Select(p => (Slot: SummonVisibleSlots[p.Key], Item: p.Value, Look: LookOf(p.Value)))
+        .Where(p => p.Look is not null).Select(p => p.Look! with
+        {
+            Slot = p.Slot,
+            SkinVisual = p.Item.SkinTransferSource is { } source && LookOf(source) is { } donor ? donor.VisualIdentity : p.Look!.SkinVisual,
+        }).ToArray();
     static readonly IReadOnlyDictionary<byte, byte> SummonVisibleSlots = new Dictionary<byte, byte>
         { [1] = 2, [2] = 0, [3] = 1, [4] = 4, [5] = 11, [6] = 8, [7] = 9, [8] = 5, [9] = 6, [10] = 10 };
 

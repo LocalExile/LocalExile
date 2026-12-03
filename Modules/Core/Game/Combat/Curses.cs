@@ -138,7 +138,7 @@ public static partial class Game
         int chillingAreaEffect = Get(Stat.ChillingAreasAlsoGrantCurseEffectPlusPct);
         if (chillingAreaEffect != 0 && !InOwnedChillingArea(player, monster, now)) chillingAreaEffect = 0;
         int casterIncreased = CasterCurseEffect(effect, definition.Mark, playerStats, curseStats) + addedEffect + chillingAreaEffect;
-        int increased = casterIncreased + recipientEffects[Stat.CurseEffectOnSelfPlusPct];
+        int increased = casterIncreased + recipientEffects[Stat.CurseEffectOnSelfPlusPct] + GuardianEnemyCurseEffectPct(monster);
         // Doedre's Skin supplies this modifier globally or through its legacy socketed Hex support.
         double casterMore = CurseSupportEffect(curseStats)
             * Math.Max(0, 1 + Get(Stat.CursePillarCurseEffectPlusPctFinal) / 100d);

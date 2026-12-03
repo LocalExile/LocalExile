@@ -14,10 +14,12 @@ public static partial class Game
         {
             10207 => (Stat.MaimEffectPlusPct, 10),
             10210 => (Stat.PhysicalDamagePctToAddAsFire, 5),
+            10213 => (Stat.ImpaleDebuffEffectPlusPct, 10),
             10248 => (Stat.CombinedAttackPhysicalDamagePlusPctFinal, 5),
             10260 => (Stat.WitheredEffectPlusPct, 10),
             10265 => (Stat.BaseAdditionalPhysicalDamageReductionPct, 3),
             10266 => (Stat.BaseAdditionalPhysicalDamageReductionPct, 5),
+            10279 => (Stat.LifeFlaskChargesRecoveredPer3Seconds, 1),
             _ => (0u, 0),
         };
         if (key != 0) stats[key] = ActorScale.Saturate((long)stats.GetValueOrDefault(key) + value);
@@ -31,9 +33,9 @@ public static partial class Game
     static bool TryReserveTurtleBoonLocked(Player player, GolemState.Golem spectre, (int X, int Y) here,
         (int X, int Y) owner, double now)
     {
-        if (player.PlayerLife >= player.PlayerUnreservedLife || player.PlayerLife == 0
+        if (player.PlayerLife == 0 || InTown(player)
             || spectre.Abilities.FirstOrDefault(a => a.Effect == TurtleBoon) is not { } boon
-            || Dist(here, owner) > boon.Attack.Range || !GolemReady(spectre, boon, now)) return false;
+            || Dist(here, owner) > Math.Max(boon.Attack.Range, 40) || !GolemReady(spectre, boon, now)) return false;
         GolemReserveLocked(player, spectre, boon, player.Id, null, owner, now);
         return true;
     }
@@ -42,7 +44,7 @@ public static partial class Game
     {
         int ms = GolemStat(boon.Stats, Stat.BaseSkillEffectDuration);
         if (player.PlayerLife == 0 || ms <= 0 || !GolemCurrent(player, spectre)
-            || Dist(spectre.Monster.Walk.Position(now), player.Walk.Position(now)) > boon.Attack.Range) return;
+            || Dist(spectre.Monster.Walk.Position(now), player.Walk.Position(now)) > Math.Max(boon.Attack.Range, 40)) return;
         double seconds = ms / 1000d;
         var grant = new SpectreBoon(now + seconds);
         SpectreBoons.AddOrUpdate(spectre, grant);

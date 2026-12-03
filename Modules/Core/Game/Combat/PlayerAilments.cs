@@ -73,6 +73,8 @@ public static partial class Game
             || !baseHit.Components.Concat(taken.Components).Any(c => DamageTypes.IsElemental(c.Type))
                 && !settings.AllDamageCanIgnite && !settings.AllDamageCanFreeze && !settings.AllDamageCanShock
                 && !settings.PhysicalDamageCanChill && Get(Stat.AllDamageTakenCanChill) == 0) return;
+        if (Get(Stat.RedirectElementalAilmentsToAuraOwner) != 0
+            && TryRedirectPlayerElementalAilmentToGuardianLocked(player, taken, critical, now)) return;
         // Ailment damage is a separate ordinary roll from the pre-hit range. Hit luck and the hit's critical
         // multiplier cannot alter its distribution; non-damaging ailments still use the actual mitigated hit.
         var ailmentBase = DamagePacket.Empty;

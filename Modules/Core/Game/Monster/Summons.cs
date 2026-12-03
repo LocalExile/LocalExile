@@ -670,7 +670,11 @@ public static partial class Game
                 ? player.Area.Monsters.TryGetValue(preferred.ObjectId, out var live) && ReferenceEquals(live, preferred)
                 : player.Area.Monsters.Values.Any(m => ReferenceEquals(m, preferred))))
             return preferred;
-        if (target != 0 && player.Area.Monsters.GetValueOrDefault(target) is { } selected && Allowed(selected)) return selected;
+        if (target != 0 && player.Area.Monsters.GetValueOrDefault(target) is { } selected)
+        {
+            if (Allowed(selected)) return selected;
+            if (selected.Dead && !selected.CorpseConsumed) return null;
+        }
         return player.Area.Monsters.Values.Where(Allowed).Where(m => Dist(m.Walk.Position(AreaTime(player)), aim) <= radius)
             .MinBy(m => Dist(m.Walk.Position(AreaTime(player)), aim));
     }
@@ -974,7 +978,9 @@ public static partial class Game
             ? Math.Min(saved.Life, pools.MaximumLife)
             : (uint)Math.Clamp(pools.MaximumLife *
                 (double.IsFinite(life) ? Math.Clamp(life, 0, 1) : 0), 0, pools.MaximumLife);
-        uint energyShield = replacement is { } liveShield
+        uint energyShield = GolemStat(fighter.Gear, Stat.StartAtZeroEnergyShield) != 0
+            || GolemStat(fighter.Gear, Stat.NoEnergyShieldRecovery) != 0 ? 0
+            : replacement is { } liveShield
             ? Math.Min(liveShield.Resources.EnergyShield, maximumEnergyShield)
             : resources is { } savedShield
             ? Math.Min(savedShield.EnergyShield.Current, maximumEnergyShield)

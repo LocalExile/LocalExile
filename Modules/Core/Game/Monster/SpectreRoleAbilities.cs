@@ -17,16 +17,23 @@ public static partial class Game
         EyrieArcherSpawnCrystal = 9855, EyrieArcherCrystalImpact = 7063;
     const int DemonHarpyScreechCast = 8243, DemonHarpyScreechImpact = 7329,
         RhexScreechCast = 8157, RhexScreechImpact = 7102;
+    const int BlasphemerSmite = 9639, ArenaMasterEnrage = 9688, ArenaMasterEnrageSpectre = 9689,
+        HellionRallyingCry = 4832, TulSnowCloak = 6350, TulSnowCloakSpectre = 6352;
     const int CannibalPartnerRadius = 60;
 
     static readonly RuleTable<SkillCatalog, ConcurrentDictionary<(int VarietyRow, int Effect), bool>> SpectrePlayableCache = new();
 
     static bool SpectreShoulderMortar(int effect) => effect is 9992 or 9994;
 
+    internal static bool SpectreNeedsTempAura(GolemState.Golem fighter, int effect, double now) =>
+        effect == BlasphemerSmite && !HasSpectreTempAura(fighter, now + 1.0);
+
     static bool SpectreUtilityAction(int effect) => effect is NavalCannonFire or SpectreFireOffering or SpectreChaosOffering
         or AstralMineCast or PustuleCast or AstralProjectileCast or DruidicFlaskCast
         or DemonHarpyScreechCast or RhexScreechCast
-        or SecretPoliceDaggersCast or EyrieArcherTrickshot;
+        or SecretPoliceDaggersCast or EyrieArcherTrickshot
+        or BlasphemerSmite or ArenaMasterEnrage or ArenaMasterEnrageSpectre
+        or HellionRallyingCry or TulSnowCloak or TulSnowCloakSpectre;
 
     static bool SpectreVarietyStartsWith(GolemState.Golem fighter, string family) =>
         fighter.Monster.Variety?.Id.StartsWith(family, StringComparison.Ordinal) == true;
@@ -134,6 +141,41 @@ public static partial class Game
         }
         if (action.Ability.Effect is CannibalMoltenStrike or CannibalCremation && SpectreVarietyStartsWith(fighter, FieryCannibal))
             return !CannibalEmpowered(player, fighter, now);
+        if (action.Ability.Effect == BlasphemerSmite)
+        {
+            AnimatedGuardianSmiteLocked(player, fighter, action, now);
+            int min = GolemStat(action.Ability.Stats, Stat.MinimumAddedLightningDamageFromSkill);
+            int max = GolemStat(action.Ability.Stats, Stat.MaximumAddedLightningDamageFromSkill);
+            double seconds = Math.Max(4.0, GolemStat(action.Ability.Stats, Stat.BaseSkillEffectDuration) / 1000d);
+            int radius = Math.Max(60, GolemStat(action.Ability.Stats, Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius));
+            if (min > 0 || max > 0)
+                GrantSpectreTempAuraLocked(player, fighter, NativeMinionAura("Smite", 1171, radius,
+                    [(Stat.GlobalMinimumAddedLightningDamage, min),
+                     (Stat.GlobalMaximumAddedLightningDamage, max),
+                     (Stat.BaseChanceToShockPct, 10)]), seconds, now);
+            return true;
+        }
+        if (action.Ability.Effect is ArenaMasterEnrage or ArenaMasterEnrageSpectre)
+        {
+            GrantSpectreTempAuraLocked(player, fighter, NativeMinionAura("ArenaMasterEnrage", 1645, 60,
+                [(Stat.DamagePlusPct, 40), (Stat.AttackAndCastSpeedPlusPct, 20), (Stat.BaseMovementVelocityPlusPct, 20)]), 4.0, now);
+            return true;
+        }
+        if (action.Ability.Effect == HellionRallyingCry)
+        {
+            int dmg = Math.Max(8, GolemStat(action.Ability.Stats, Stat.DamagePlusPct));
+            double seconds = Math.Max(8.0, GolemStat(action.Ability.Stats, Stat.BaseSkillEffectDuration) / 1000d);
+            GrantSpectreTempAuraLocked(player, fighter, NativeMinionAura("HellionRallyingCry", 221, 60,
+                [(Stat.DamagePlusPct, dmg)]), seconds, now);
+            return true;
+        }
+        if (action.Ability.Effect is TulSnowCloak or TulSnowCloakSpectre)
+        {
+            double seconds = Math.Max(10.0, GolemStat(action.Ability.Stats, Stat.BaseSkillEffectDuration) / 1000d);
+            GrantSpectreTempAuraLocked(player, fighter, NativeMinionAura("TulSnowCloak", 2493, 60,
+                [(Stat.BaseDamageTakenPlusPct, -15)]), seconds, now);
+            return true;
+        }
         if (action.Ability.Effect == TurtleBoon)
         {
             GrantTurtleBoonLocked(player, fighter, action.Ability, now);

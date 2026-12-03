@@ -101,6 +101,7 @@ public static partial class Game
         {
             AddMinionNecromancerCorpseAuras(player, minion, values, auraTime);
             AddSpectreSkeletonDamage(player, minion, values, auraTime);
+            AddSpectreSpiderDamage(player, minion, values, auraTime);
         }
         var fortAlly = MinionAllyFortificationLocked(player, minion, at, auraTime);
         Add(Stat.BaseCriticalStrikeMultiplierPlus, fortAlly.KingmakerCritMulti);

@@ -307,7 +307,8 @@ public static partial class Game
                     value = (int)Math.Clamp((long)value + effects[Stat.PhysicalAttackDamageTakenPlus], 0, int.MaxValue);
             }
             else if (DamageTypes.IsElemental(type))
-                value = (int)Math.Round(value * GolemElementalReductionFactor(effects));
+                value = (int)Math.Round(value * GolemElementalReductionFactor(effects)
+                    * Math.Max(0, 1 + effects[Stat.DivinityElementalDamageTakenPlusPctFinal] / 100d));
             value = (int)Math.Round(value * (type == DamageType.Physical ? physicalTaken : generalTaken) * taken
                 * GolemMeatShieldDamageFactor(g)
                 * GolemSaneDamageFactor(effects, type)
@@ -487,6 +488,7 @@ public static partial class Game
         MarkPlayerStats(player, PlayerStatStep.Golems);   // the active-minion counts
         OwnedMinionDeathEffectsLocked(player, g, now);
         ClearSharedMinionAuras(player, g.Id);
+        ClearGuardianDivinityLocked(player, g);
         ClearMinionFlasksLocked(player, g, now);
         ReconcileLinkedMinionModifiersLocked(player, g, now, dead: true);
         MinionLifeLeeches.Remove(g);

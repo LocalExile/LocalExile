@@ -323,7 +323,7 @@ public static partial class Game
 
     // The record's type is the item's ItemClasses row + 1: the client checks skills' weapon restrictions against it.
     public static VisibleItem? LookOf(Item i) => Items.ByHash(i.TypeHash) is { } t
-        ? new VisibleItem(0, t.VisualIdentity, t.Stance,
+        ? new VisibleItem(0, i.VisualIdentity != 0 ? i.VisualIdentity : t.VisualIdentity, t.Stance,
             t.ClassRow is >= 0 and < 255 ? (byte)(t.ClassRow + 1) : (byte)1) : null;
 
     // What the model wears: the equipped items, dressed in the worn cosmetics (CosmeticEffects). A skin replaces the item's
@@ -350,15 +350,22 @@ public static partial class Game
         var classes = looks.Where(l => l.VisualIdentity != 0).GroupBy(l => l.Slot).ToDictionary(g => g.Key, g => g.First().Type - 1);
         if (weapon is { Class: "Bow" } bow)
         {
+            int mainHand = looks.FindIndex(l => l.Slot == 0 && l.VisualIdentity != 0);
+            ushort bowArt = mainHand >= 0 ? looks[mainHand].VisualIdentity : bow.VisualIdentity;
+            ushort bowSkin = mainHand >= 0 ? looks[mainHand].SkinVisual : (ushort)0;
             int quiver = looks.FindIndex(l => l.Slot == 1 && l.VisualIdentity != 0);
             ushort quiverArt = quiver >= 0 ? looks[quiver].VisualIdentity : ItemsFor(player).Visual("DefaultQuiver") ?? 0x328b;
+            ushort quiverSkin = quiver >= 0 ? looks[quiver].SkinVisual : (ushort)0;
             // The bow moves to the left hand's entry and the worn quiver to the back; the default quiver is no item.
             classes.Remove(0);
             classes.Remove(7);
             if (quiver >= 0) classes[7] = looks[quiver].Type - 1;
             classes[1] = bow.ClassRow;
             looks.RemoveAll(l => l.Slot is 0 or 1 or 7);
-            looks.AddRange(BowSetup.Entries(bow, ItemsFor(player).Visual("DefaultArrow") ?? 0xb2f6, quiverArt));
+            var bowEntries = BowSetup.Entries(bow, ItemsFor(player).Visual("DefaultArrow") ?? 0xb2f6, quiverArt);
+            bowEntries[1] = bowEntries[1] with { VisualIdentity = bowArt, SkinVisual = bowSkin };
+            bowEntries[2] = bowEntries[2] with { SkinVisual = quiverSkin };
+            looks.AddRange(bowEntries);
         }
         var cosmeticSlots = CosmeticEffects.CosmeticOnlySlots.ToDictionary(s => s, VisibleItem.Empty);
         foreach (var worn in WornCosmetics(player))

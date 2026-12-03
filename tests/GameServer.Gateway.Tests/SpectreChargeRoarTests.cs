@@ -223,6 +223,125 @@ public sealed class SpectreChargeRoarTests
         }
     }
 
+    [Fact]
+    public async Task Spectre_corpse_targeting_smite_aura_and_turtle_boon_work()
+    {
+        await Raise_spectre_targets_highlighted_corpse_in_lockstep_and_refuses_invalid_highlighted_corpse();
+        await Perfect_blasphemer_prioritizes_smite_and_grants_scaled_smite_aura_to_player();
+    }
+
+    static async Task Raise_spectre_targets_highlighted_corpse_in_lockstep_and_refuses_invalid_highlighted_corpse()
+    {
+        using var f = new MinionUtilityTests.Fixture();
+        f.Equip(("Raise Spectre", 20));
+        var player = f.Player;
+        player.Walk.Teleport(100, 100, 0);
+        ushort skill = Game.GemSkillEffects(player).Single().Id;
+        var definition = Game.SummonData.Find("RaiseSpectre")!;
+
+        var geofri = Game.Monsters.Find("Metadata/Monsters/LeagueAzmeri/SpecialCorpses/GeofriHigh")!;
+        var turtle = Game.Monsters.Find("Metadata/Monsters/LeagueAzmeri/SpecialCorpses/TurtleHigh")!;
+        SpawnedMonster Corpse(uint id, MonsterCatalog.Variety variety, MonsterRarity rarity = MonsterRarity.Normal)
+        {
+            var m = new SpawnedMonster(variety.Name, new(102, 100, 0), 100, 3, 0)
+            {
+                Variety = variety with { LifeData = variety.LifeData with { CorpseUsable = true } },
+                ObjectId = id,
+                Hostile = true,
+                Dead = true,
+                CreatedAsCorpse = true,
+                Rarity = rarity,
+            };
+            player.Area.Monsters[id] = m;
+            return m;
+        }
+
+        var first = Corpse(0x8000001u, geofri);
+        var highlighted = Corpse(0x8000002u, turtle);
+        var uniqueCorpse = Corpse(0x8000003u, geofri, MonsterRarity.Unique);
+
+        // Lockstep 0x018f on a highlighted corpse must keep its object target instead of dropping it to ground aim.
+        byte[] packet = new GameServer.Core.Protocol.Login.LoginWriter()
+            .U16(InstanceProtocol.LockstepUseOnObjectId)
+            .U32(highlighted.ObjectId).U16(skill).U16(0x0409).U8(0).ToArray();
+        Game.OnLockstepRequest(player, InstanceProtocol.LockstepUseOnObjectId, packet);
+        Assert.Equal(highlighted.ObjectId, player.LockstepSkill.Target);
+        Assert.True(player.LockstepSkill.KeepObjectTarget);
+
+        // Raising with explicit target selects the highlighted corpse even when another corpse shares the exact cell.
+        uint summoned = await Game.SummonFighter(player, skill, definition, (102, 100), target: highlighted.ObjectId);
+        Assert.NotEqual(0u, summoned);
+        Assert.Equal(turtle.Row, player.Summons.Fighters[summoned].Monster.Variety?.Row);
+        Assert.True(highlighted.CorpseConsumed);
+        Assert.False(first.CorpseConsumed);
+
+        // Explicitly targeting an un-raisable (Unique) corpse refuses instead of silently raising a neighboring corpse.
+        uint refused = await Game.SummonFighter(player, skill, definition, (102, 100), target: uniqueCorpse.ObjectId);
+        Assert.Equal(0u, refused);
+        Assert.False(first.CorpseConsumed);
+    }
+
+    static async Task Perfect_blasphemer_prioritizes_smite_and_grants_scaled_smite_aura_to_player()
+    {
+        using var f = new MinionUtilityTests.Fixture();
+        f.Equip(("Raise Spectre", 20));
+        var player = f.Player;
+        player.Walk.Teleport(100, 100, 0);
+        ushort skill = Game.GemSkillEffects(player).Single().Id;
+        var definition = Game.SummonData.Find("RaiseSpectre")!;
+
+        uint sid = await Game.SummonFighter(player, skill, definition, (100, 100),
+            restoredVariety: "Metadata/Monsters/LeagueAzmeri/SpecialCorpses/GeofriHigh");
+        var blasphemer = player.Summons.Fighters[sid];
+        player.Area.Monsters[950] = new("enemy", new(103, 100, 0), 100, 3, 50000) { Hostile = true };
+
+        // Step past its 3 wandering hexproof curse summons (4159, 4162, 4165); then it must prioritize AzmeriGeofriSmite (9639).
+        GolemState.Action? smiteCast = null;
+        double t = 1;
+        for (int i = 0; i < 6; i++)
+        {
+            Game.GolemStepLocked(player, blasphemer, t);
+            var next = Assert.IsType<GolemState.Action>(blasphemer.Pending);
+            blasphemer.Pending = null;
+            if (next.Ability.Effect == 9639)
+            {
+                smiteCast = next;
+                break;
+            }
+            Game.GolemAbilityContactLocked(player, blasphemer, next, t + 0.2);
+            blasphemer.Monster.BusyUntil = 0;
+            t += 3;
+        }
+        Assert.NotNull(smiteCast);
+
+        Game.GolemAbilityContactLocked(player, blasphemer, smiteCast!, t + 0.5);
+        Game.PlaceWalkers([player], t + 0.5, player.Area.Grid);
+        player.Area.Zones.Update(true);
+
+        var stats = Game.CharacterPlayerStats(player);
+        Assert.True(stats.GetValueOrDefault(Stat.GlobalMaximumAddedLightningDamage) > 100,
+            $"Expected scaled Blasphemer Smite lightning damage, got {stats.GetValueOrDefault(Stat.GlobalMaximumAddedLightningDamage)}");
+        Assert.True(player.Area.Buffs.HasRow(player.Id, 1171));
+
+        // Guardian Turtle grants Rongokurai's Boon (2376) even when the player is at full life.
+        uint tid = await Game.SummonFighter(player, skill, definition, (100, 100),
+            restoredVariety: "Metadata/Monsters/LeagueAzmeri/SpecialCorpses/TurtleHigh");
+        var turtle = player.Summons.Fighters[tid];
+        // First casts Determination (2001), next casts Rongokurai's Boon (6861).
+        Game.GolemStepLocked(player, turtle, t + 1);
+        var detCast = Assert.IsType<GolemState.Action>(turtle.Pending);
+        Assert.Equal(2001, detCast.Ability.Effect);
+        Game.GolemAbilityContactLocked(player, turtle, detCast, t + 1.5);
+        turtle.Pending = null;
+        turtle.Monster.BusyUntil = 0;
+
+        Game.GolemStepLocked(player, turtle, t + 5);
+        var boonCast = Assert.IsType<GolemState.Action>(turtle.Pending);
+        Assert.Equal(6861, boonCast.Ability.Effect);
+        Game.GolemAbilityContactLocked(player, turtle, boonCast, t + 5.5);
+        Assert.True(player.Area.Buffs.HasRow(player.Id, 2376));
+    }
+
     sealed class TestClock : IPlayerUpdateSchedule
     {
         public double At = 1;

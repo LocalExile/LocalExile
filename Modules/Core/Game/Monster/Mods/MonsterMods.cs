@@ -183,6 +183,7 @@ public static partial class Game
     static bool MonsterAttackCannotCrit(Player player, SpawnedMonster source, MonsterAttack attack) =>
         VaalOversoul.CannotCrit(source, attack)
         || source.Effects[Stat.GlobalCannotCrit] != 0
+        || GuardianEnemyCannotCrit(source)
         || attack.Effect is int effect
             && NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), effect, source.Level), Stat.GlobalCannotCrit) != 0;
 
@@ -228,11 +229,15 @@ public static partial class Game
             if (lowest is int ownResist)
                 return resistance with { Value = ownResist, Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type) };
         }
-        return resistance with { Value = resistance.Value + m.Effects.Resistance(type) + MonsterExposure(m, type, now)
+        int totalRes = resistance.Value + m.Effects.Resistance(type) + MonsterExposure(m, type, now)
                 + ScorchedResistance(m, type, now)
+                + (type == DamageType.Physical ? 0 : GuardianEnemyAllResistPct(m) + GuardianEnemyScorchResistPct(m, type))
                 + (type == DamageType.Fire ? SolarisAspectFireExposurePct(m, now) : 0)
                 + (type == DamageType.Chaos ? PoisonedChaosResistancePct(m, now) + VoidGazeChaosResistancePct(m, now) : 0)
-                + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now)),
+                + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now));
+        if (GuardianEnemyEyeOfMalicePct(m, type) is int malice and not 0)
+            totalRes = (int)Math.Truncate(totalRes * (100L + malice) / 100d);
+        return resistance with { Value = totalRes,
             Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type) + (type == DamageType.Cold
                 && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0 ? pen.ColdVsChilled : 0) };
     }
@@ -867,7 +872,8 @@ public static partial class Game
             }
             double blightReduction = 1 - BlightRegenerationFactor(m, from, now);
             if (perSecond > 0)
-                recovery = perSecond * Integrate(static (first, last) => Math.Max(0, last - first));
+                recovery = perSecond * Integrate(static (first, last) => Math.Max(0, last - first))
+                    * Math.Max(0, 1 + GuardianEnemyLifeRegenPct(m) / 100d);
             if (m.PeriodicLifeRegenStarted is double start)
                 periodicRecovery = (double)m.MaxLife * periodic / 6000
                     * Math.Max(0, 1 + m.Effects[Stat.LifeRegenerationRatePlusPct] / 100.0)

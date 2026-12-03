@@ -3855,9 +3855,12 @@ public static partial class Game
 
             (int X, int Y) aim;
             bool isMonster = false;
+            bool canTargetCorpse = player.LockstepSkill.Held
+                && GemSkillEffects(player).FirstOrDefault(g => g.Id == player.LockstepSkill.Skill) is { Name: not null } heldGem
+                && KeepsCorpseObjectTarget(player, heldGem.Id, heldGem.Effect);
             if (player.Area.Monsters.TryGetValue(targetId, out var monster))
             {
-                if (monster.Dead || monster.Life == 0) return;
+                if ((monster.Dead || monster.Life == 0) && !(canTargetCorpse && monster.Dead && !monster.CorpseConsumed)) return;
                 aim = monster.Walk.Position(at);
                 isMonster = true;
             }

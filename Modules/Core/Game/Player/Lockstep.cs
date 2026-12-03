@@ -97,8 +97,7 @@ public static partial class Game
                 var aim = m?.Walk.Position(AreaTime(player)) ?? here;
                 bool keepCorpse = target != player.Id && m is (null or { Dead: true })
                     && GemSkillEffects(player).FirstOrDefault(g => g.Id == skill) is { Name: not null } gem
-                    && (SkillsFor(player).EffectId(gem.Effect) is RavenousEffect
-                        || DetonateDeadEffect(SkillsFor(player).EffectId(gem.Effect)));
+                    && KeepsCorpseObjectTarget(player, skill, gem.Effect);
                 player.LockstepSkill.Press(aim, target, skill, flags,
                     (target != player.Id || SelfCastRepeats(player, skill)) && LockstepRepeats(player, skill),
                     keepObjectTarget: keepCorpse);
@@ -110,6 +109,14 @@ public static partial class Game
                     player.LockstepInteractionTarget = target;
             }
         }
+    }
+
+    static bool KeepsCorpseObjectTarget(Player player, ushort skill, int effect)
+    {
+        string? id = SkillsFor(player).EffectId(effect);
+        if (id is RavenousEffect or CorpseBodyswapEffect || DetonateDeadEffect(id) || VolatileDeadEffect(id))
+            return true;
+        return SummonData.Find(id) is { Corpse: true } && !IsTotemSkill(player, skill);
     }
 
     static bool IsLockstepInteractable(Player player, uint target)
@@ -287,7 +294,7 @@ public static partial class Game
                 {
                     // A skill aimed at an explicit corpse keeps that target until the corpse is gone.
                     if (!request.KeepObjectTarget) request.LoseTarget();
-                    else if (m is null) request.Clear(finishChannel: true);
+                    else if (m is null || m.CorpseConsumed) request.Clear(finishChannel: true);
                 }
                 // Actor's gate (0x141e941a0 -> 0x141e9479e / 0x141e947aa) lets only Move (0x2909 / 0xc266) cut in after
                 // an attack's contact or while its cancelled backswing lockout (+0x2a0) runs; non-Move uses (object

@@ -155,11 +155,13 @@ public static partial class Game
     }
 
     static bool ReachesFromMinionAura(MinionAuraEmitter emitter, PlayerMinions.Aura aura, uint recipient) =>
-        (aura.AffectsSource || recipient != emitter.Source.Id)
-        && InZone(emitter.Owner, emitter.Source.Id, MinionAuraZones, aura.BuffRow, recipient);
+        recipient == emitter.Source.Id
+            ? aura.AffectsSource
+            : InZone(emitter.Owner, emitter.Source.Id, MinionAuraZones, aura.BuffRow, recipient);
 
     static void ClearSharedMinionAuras(Player owner, uint source)
     {
+        ClearGuardianEnemyAuras(owner, source);
         if (owner.Frames.Area is not { } area || !SharedMinionAuraEmitters.TryGetValue(area, out var emitters)
             || !emitters.Remove(source, out var emitter)) return;
         emitter.Source.OwnerBuff = 0;
