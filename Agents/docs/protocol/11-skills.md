@@ -2945,8 +2945,8 @@ intent (`GolemState`), rather than persisting their area objects. Minion command
 A golem that dies is gone until its skill is used again, as in the game; only living golems follow the character to the
 next area. Liege of the Primordial (`revive_golems_if_killed_by_enemies_ms`) resummons a golem killed in combat from the
 same source after the delay, in the same area while its owner lives (the owner's death, an area change, logout or a new
-cast of that golem cancels it); the owner's own skills (Death Wish, Bodyswap, a Reaper's meal) and a golem dying of its
-own pools do not count as kills, for golems and Marionette Spectres alike.
+cast of that golem cancels it). The owner's own skills (Death Wish, Bodyswap, a Reaper's meal) are not kills for Liege,
+while a Marionette Spectre still reforms after its native delay; a minion dying of its own pools reforms in neither case.
 Animated equipment admission respects melee/ranged variants, identification, item level and the six-socket weapon
 exclusion. Skitterbots apply scaled chill and shock and trigger placed traps and mines, rearming a mine once.
 Gem skill-id assignments live in the host too: a module-local allocator reset renumbered unchanged gems after reload,
