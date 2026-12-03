@@ -1,3 +1,4 @@
+using GameServer.Modules.Betrayal;
 using GameServer.Modules.M_questobjects;
 
 namespace GameServer.Gateway.Tests;
@@ -8,7 +9,7 @@ public class BetrayalVaultTests
     static readonly (string Town, (int X, int Y) At)[] TownJun = [("2_9_town", (197, 480)), ("2_11_endgame_town", (832, 750))];
 
     [Fact]
-    public void Jun_stands_in_The_Oasis_Highgate_and_Karui_Shores()
+    public void Jun_stands_in_The_Oasis_Highgate_and_Karui_Shores_and_can_be_invited()
     {
         using var registration = Quests.Register("betrayal-vault-test", QuestObjectsModule.Acts());
         var rules = Quests.For(new HashSet<string> { "betrayal-vault-test" });
@@ -23,6 +24,8 @@ public class BetrayalVaultTests
         Assert.True(Game.Npcs.Find(JunTown)!.Supported);
         var invite = Assert.Single(Game.Npcs.TalksOf(Game.Npcs.Find(JunTown)!), t => t.Row == 1891);
         Assert.Equal("Invite to Hideout", invite.Option);
+        // The client shows the invite only with this league flag, which a completed mission sets.
+        Assert.Contains(BetrayalEncounter.JunTutorialCompleteLeagueFlag, invite.LeagueFlagsRequired);
         Assert.Equal("Metadata/NPC/League/Betrayal/BetrayalNinjaCopHideout", NpcCatalog.HideoutInviteTarget(JunTown)?.HideoutNpcId);
     }
 
