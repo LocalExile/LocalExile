@@ -13,6 +13,8 @@ internal static class ScarabTempestAssertions
         using var fixture = new TriggeredSummonTests.Fixture();
         using var sources = GameEvents.PlayerStatSources.Add("Game", Game.PlayerDebuffStats);
         MapTempests.LoadGameData();
+        Assert.Null(MapTempests.ForArea(fixture.Player));
+        static Task Tick(Player player) => Assert.IsType<Func<Player, double, Task>>(MapTempests.ForArea(player))(player, 0);
         var playerBuff = Assert.IsType<MapTempests.Definition>(MapTempests.PlayerBuff);
         var monsterBuff = Assert.IsType<MapTempests.Definition>(MapTempests.MonsterBuff);
         Assert.Equal(100, playerBuff.Stats[Stat.BaseItemFoundRarityPlusPct]);
@@ -38,8 +40,8 @@ internal static class ScarabTempestAssertions
         MapTempests.Opening(opening); Assert.Contains(MapTempests.Content, opening.HandledContent);
         Assert.Contains(opening.UnhandledContent, message => message.Contains("replica calibration", StringComparison.Ordinal));
         using var cleanup = MapTempests.CleanupOnUnload();
-        await MapTempests.Tick(owner.Player);
-        await MapTempests.Tick(peer.Player);
+        await Tick(owner.Player);
+        await Tick(peer.Player);
         object FieldFor(InstanceState target) => ((IEnumerable)typeof(MapTempests)
             .GetField("Fields", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!).Cast<object>()
             .Where(pair => ReferenceEquals(pair.GetType().GetProperty("Key")!.GetValue(pair), target))
@@ -82,7 +84,7 @@ internal static class ScarabTempestAssertions
         Assert.False(owner.Player.Area.Buffs.HasRow(700, monsterBuff.Row));
         Assert.Equal("1", instance.ContentState[MapTempests.StateKey]);
         owner.Player.PlayerLife = peer.Player.PlayerLife = 1000;
-        await MapTempests.Tick(owner.Player);
+        await Tick(owner.Player);
         field.GetType().GetField("next", flags)!.SetValue(field, 0d);
         await Step(24);
         var second = Assert.Single(Storms().EnumerateArray());
@@ -101,7 +103,7 @@ internal static class ScarabTempestAssertions
         var emptyInstance = new InstanceState();
         emptyInstance.OpenedWith(new("EmptyTempest", new(hash, layout.Id, "Strand", 16), mods));
         await using var departing = await ScarabEncounterTests.Wire.Open(emptyInstance, layout, seed);
-        await MapTempests.Tick(departing.Player);
+        await Tick(departing.Player);
         var emptyField = FieldFor(emptyInstance);
         await (Task)emptyField.GetType().GetMethod("Step")!.Invoke(emptyField, [departing.Player, 0d])!;
         var pending = JsonSerializer.SerializeToElement(emptyField.GetType().GetField("storms", flags)!.GetValue(emptyField));
@@ -114,7 +116,7 @@ internal static class ScarabTempestAssertions
         var blockedInstance = new InstanceState();
         blockedInstance.OpenedWith(new("BlockedTempest", new(hash, layout.Id, "Strand", 16), mods));
         await using var blocked = await ScarabEncounterTests.Wire.Open(blockedInstance, layout, seed);
-        await MapTempests.Tick(blocked.Player);
+        await Tick(blocked.Player);
         var blockedField = FieldFor(blockedInstance);
         var sendGate = Program.SendGates.GetValue(blocked.Player.Connection.Session.Ciphers, _ => new(1, 1));
         Task pendingBirth = Task.CompletedTask;

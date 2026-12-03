@@ -57,18 +57,11 @@ public static class MapTempests
         return stats;
     }
 
-    public static async Task Tick(Player player)
+    public static Func<Player, double, Task>? ForArea(Player player)
     {
-        if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent
-            || !Enabled(MapModsOf(player)) || !Ready) return;
+        if (!Enabled(MapModsOf(player)) || !Ready) return null;
         var field = Fields.GetValue(player.Instance, _ => new(player));
-        await field.Gate.WaitAsync();
-        try
-        {
-            field.Bind(player);
-            if (IsMonsterRunner(player) && !player.Paused) await field.Step(player, AreaTime(player));
-        }
-        finally { field.Gate.Release(); }
+        return field.Tick;
     }
 
     public static async Task Leaving(Player player)
@@ -100,11 +93,20 @@ public static class MapTempests
         bool Current => !stopped && CurrentGameWork && ReferenceEquals(CombatLifetime, lifetime);
         IEnumerable<Player> Present => players.Where(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance));
 
-        public void Bind(Player player)
+        public async Task Tick(Player player, double seconds)
         {
-            if (players.Contains(player)) return;
-            players.Add(player);
-            foreach (var storm in storms) Scenes(player).Add(storm.Id);
+            await Gate.WaitAsync();
+            try
+            {
+                if (!Current || player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+                if (!players.Contains(player))
+                {
+                    players.Add(player);
+                    foreach (var storm in storms) Scenes(player).Add(storm.Id);
+                }
+                if (IsMonsterRunner(player) && !player.Paused) await Step(player, AreaTime(player));
+            }
+            finally { Gate.Release(); }
         }
 
         public async Task Step(Player runner, double now)
