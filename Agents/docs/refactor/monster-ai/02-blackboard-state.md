@@ -1,6 +1,6 @@
 # Stage 1 — Blackboard and explicit state
 
-Status: In progress
+Status: Done (model and migration mirror)
 Depends on: Stage 0
 Unblocks: Stages 2, 3, 5, 7
 Feature flag: `Game_AI_NEXT` (new brain path, default `0`)
@@ -221,31 +221,40 @@ Landed:
   `MonsterBrains.SetAggro`/`SetTarget`, which write both the old field and the
   brain when the flag is on. Reads still use the old fields, so behavior is
   unchanged.
-- Nine `MonsterBrainTests` cover the lifecycle, illegal transitions, stale
+- All `Fleeing`/`ReturningHome` writes in `PlanMonsterAi` and the pack alert go
+  through `MonsterBrains.SetFleeing`/`SetReturningHome`, mirroring
+  `MonsterState.Flee`/`Return`.
+- Ten `MonsterBrainTests` cover the lifecycle, illegal transitions, stale
   actions, cancellation, monotonic ids, the one-brain-per-monster store, the
-  planner mirror, and the aggro/target write mirror.
+  planner mirror, the aggro/target write mirror, and the flee/return mirror.
 
 Verified:
 
-- `MonsterBrainTests` + `MonsterAiCharacterizationTests` — 14/14 pass.
+- `MonsterBrainTests` + `MonsterAiCharacterizationTests` — 15/15 pass.
 - `RuleTableUsageTests` — pass (the brain store uses `RuleTable`).
-- Full Gateway suite — 1 361 passed, 0 failed, 1 skipped.
+- Full Gateway suite — 1 362 passed, 0 failed, 1 skipped.
 - AI-focused set with `Game_AI_NEXT=1` (characterization, brain, lockstep, Atlas
   boss drive, Totem, target-state) — 38/38 passed before the write-mirror step.
 - `PerfBench planner` with `Game_AI_NEXT=1`: 771 µs/step vs 707 µs with the flag
   off. The mirror is transient and only pays when the new path is selected.
 
-Remaining before this stage is done:
+Deliberate handoff:
 
-- Migrate `Target`/`Aggro` reads to the brain, and the writes outside
-  `PlanMonsterAi` (combat, encounters, minions) through the same setters.
-- Migrate `ActionGeneration`/`SwingGeneration` to `MonsterAction.Id`.
-- Migrate `Fleeing`/`ReturningHome` to `MonsterState`.
-- Remove the observation mirror once the authoritative path is in place.
-- Add tests for the migrated fields and re-run the full suite/perf.
+- **Target/aggro reads and writes outside `PlanMonsterAi`** move to stage 2
+  (`03-perception-targeting.md`). That is the stage that introduces
+  `MonsterPerception` and `ITargetSelector`; migrating reads before the selector
+  exists would only move field access around.
+- **`ActionGeneration`/`SwingGeneration`** move to stage 3
+  (`04-planner-intents.md`), together with `MonsterAction`.
+- **The observation mirror** is removed when those two handoffs are complete,
+  no later than stage 7.
+- Other module writes to `Aggro`/`Target` (`Combat`, encounters, minions,
+  summons) are migrated through the same setters as their owning stages touch
+  them.
 
 Until then, the old fields stay authoritative and `Game_AI_NEXT=0` is the
-default.
+default. Stage 1 is closed as the model + write-mirror slice; it is not a claim
+that every read has moved.
 
 ## Risks and rollback
 
@@ -285,6 +294,8 @@ c1ce27643 test(monster-ai): add brain observation test (stage 1)
 8418bb98d refactor(monster-ai): keep brains in a RuleTable (stage 1)
 3efe014d8 refactor(monster-ai): sync planner aggro and target writes into the brain (stage 1)
 dc54fd0a0 test(monster-ai): assert planner aggro and target mirror (stage 1)
+f44e8012a refactor(monster-ai): mirror flee and return writes into the brain (stage 1)
+306473eed test(monster-ai): assert flee and return mirror (stage 1)
 ```
 
 Planned for the rest of the stage:
@@ -297,7 +308,23 @@ refactor(monster-ai): move flee and return into MonsterState (stage 1)
 
 ## Result
 
-In progress. The model, store, validation, tests, and the flag-gated observation
-are landed. The authoritative field migration is next. Do not start stage 2
-until `Target`/`Aggro` and `ActionGeneration` are owned by the brain, or record
-an explicit decision to move that work into stage 2.
+Done on 2026-12-03 as the model + write-mirror slice.
+
+Landed:
+
+- `MonsterState`, `MonsterActionPhase`, `MonsterAction`, `MonsterBrain`,
+  `MonsterBrains`, `MonsterBrainObservation`;
+- `RuleTable` store for hot reload;
+- flag-gated planner observation and write mirror for `Aggro`, `Target`,
+  `Fleeing`, `ReturningHome`;
+- ten brain tests and the existing characterization suite green;
+- full Gateway suite green.
+
+Deliberate handoff:
+
+- target/aggro reads and non-planner writes → stage 2;
+- action generation and the observation mirror → stage 3;
+- other writers migrate with their owning stages.
+
+This is the explicit decision the stage contract asks for. Stage 2 can start
+without reopening stage 1.

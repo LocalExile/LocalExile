@@ -5,9 +5,11 @@ work can survive context loss, hand-offs, and long pauses.
 
 Plan documents are complete as of 2026-12-03. Stage 0 (`01-safety-net.md`) is
 done: deterministic harness, five characterization tests, `Game_AI_NEXT` flag,
-full Gateway suite green, and fresh `PerfBench` baselines recorded. Stage 1 is
-in progress: the brain model, `RuleTable` store, transition tests, and the
-flag-gated planner mirror are landed; authoritative field migration is next.
+full Gateway suite green, and fresh `PerfBench` baselines recorded. Stage 1
+(`02-blackboard-state.md`) is done as the model + write-mirror slice: the brain,
+`RuleTable` store, transitions, and mirrored planner writes for aggro, target,
+flee, and return. Target/aggro reads and action generation move to stages 2 and
+3 by the documented handoff.
 
 ## Read in this order
 
@@ -24,7 +26,7 @@ flag-gated planner mirror are landed; authoritative field migration is next.
 | Plan | [`PLAN.md`](PLAN.md) | Active |
 | Context | [`00-context.md`](00-context.md) | Active |
 | 0. Safety net | [`01-safety-net.md`](01-safety-net.md) | Done |
-| 1. Blackboard and state | [`02-blackboard-state.md`](02-blackboard-state.md) | In progress |
+| 1. Blackboard and state | [`02-blackboard-state.md`](02-blackboard-state.md) | Done (model + write mirror) |
 | 2. Perception and targeting | [`03-perception-targeting.md`](03-perception-targeting.md) | Planned |
 | 3. Planner and intents | [`04-planner-intents.md`](04-planner-intents.md) | Planned |
 | 4. Ability selector | [`05-ability-selector.md`](05-ability-selector.md) | Planned |
