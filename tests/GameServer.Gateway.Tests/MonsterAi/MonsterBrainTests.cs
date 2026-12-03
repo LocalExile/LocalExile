@@ -138,6 +138,36 @@ public sealed class MonsterBrainTests
     }
 
     [Fact]
+    public void Flee_and_return_setters_mirror_the_state()
+    {
+        try
+        {
+            Game.MonsterAiNextForced = true;
+            var monster = new SpawnedMonster("brain", new PlayerWalk(100, 100, 8), 60, 2, 100);
+
+            MonsterBrains.SetFleeing(monster, true, 1);
+            Assert.True(monster.Fleeing);
+            Assert.Equal(MonsterState.Flee, MonsterBrains.Of(monster).State);
+
+            MonsterBrains.SetFleeing(monster, false, 2);
+            Assert.False(monster.Fleeing);
+            Assert.Equal(MonsterState.Idle, MonsterBrains.Of(monster).State);
+
+            MonsterBrains.SetReturningHome(monster, true, 3);
+            Assert.True(monster.ReturningHome);
+            Assert.Equal(MonsterState.Return, MonsterBrains.Of(monster).State);
+
+            MonsterBrains.SetReturningHome(monster, false, 4);
+            Assert.False(monster.ReturningHome);
+            Assert.Equal(MonsterState.Idle, MonsterBrains.Of(monster).State);
+        }
+        finally
+        {
+            Game.MonsterAiNextForced = false;
+        }
+    }
+
+    [Fact]
     public void MonsterBrains_returns_one_brain_per_monster()
     {
         var monster = new SpawnedMonster("brain", new PlayerWalk(100, 100, 8), 60, 2, 100);
