@@ -228,6 +228,20 @@ public static partial class Game
                 });
             return Task.CompletedTask;
         }
+        if (effect == "VaalIceShot")
+        {
+            if (player.VaalUse is not { Executed: true } paid || paid.Skill != skillId || paid.Effect != gem.Effect)
+                return Task.CompletedTask;
+            session.ScheduleContact(ProjectileRuntime.Time(acceptedAt + delay),
+                () => Valid() && VaalAdmissionCurrent(player, paid), () =>
+                {
+                    var use = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, sequence,
+                        sacrifice: sacrifice, reoccurrenceMore: paid.PactDamageMore);
+                    session.Runtime.Release(ClientDrawnVolley(player, session, skillId, gem, use, sequence, 0));
+                    session.SpawnVaalIceShotMirage(skillId, gem, paid, aim);
+                });
+            return Task.CompletedTask;
+        }
         int repeats = attack ? 0 : SpellRepeats(player, skillId, gem.Effect);
         var intensity = CastingIntensity(player, skillId);
         var ghorr = CastingGhorrSpell(player, skillId);

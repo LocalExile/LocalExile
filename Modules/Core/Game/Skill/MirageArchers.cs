@@ -117,6 +117,93 @@ public static partial class Game
             return target;
         }
 
+        sealed class VaalIceShotMirage(ushort skill, SupportedGem source, (int X, int Y) at, double damageMore)
+        {
+            public readonly ushort Skill = skill;
+            public readonly SupportedGem Source = source;
+            public readonly (int X, int Y) At = at;
+            public readonly double DamageMore = damageMore;
+            public long Expires, NextAttack;
+        }
+        readonly List<VaalIceShotMirage> vaalIceShotMirages = [];
+
+        static readonly uint MaxVaalIceShotMiragesStat = Stat.Of("maximum_number_of_vaal_ice_shot_mirages");
+
+        internal void SpawnVaalIceShotMirage(ushort skillId,
+            (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+            VaalUseReservation paid, (int X, int Y) aim)
+        {
+            var source = SupportedSkill(Player, skillId);
+            if (!WeaponProfileFor(Player, activeSet: true).Bow) return;
+            var playerStats = CharacterPlayerStats(Player);
+            int Own(uint key) => source.Stats.GetValueOrDefault(key);
+            int PlayerStat(uint key) => playerStats.GetValueOrDefault(key);
+            double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), PlayerStat, Own,
+                SkillDurationModifiers.Kinds.Vaal);
+            if (seconds <= 0) return;
+            int maxMirages = Math.Max(1, Own(MaxVaalIceShotMiragesStat));
+            while (vaalIceShotMirages.Count >= maxMirages)
+                EndVaalIceShotMirage(vaalIceShotMirages[0]);
+            double now = ProjectileWorldTime(Player);
+            var at = Player.Walk.Position(now);
+            var mirage = new VaalIceShotMirage(skillId, source, at, paid.PactDamageMore)
+            {
+                Expires = Runtime.Now + ProjectileRuntime.Time(seconds),
+            };
+            vaalIceShotMirages.Add(mirage);
+            long Interval() => Math.Max(ProjectileRuntime.TickQuanta, ProjectileRuntime.Time(SupportedAttackSeconds(Player, skillId)));
+            mirage.NextAttack = Runtime.Now + ProjectileRuntime.Time(0.25);
+
+            void Fire()
+            {
+                if (!vaalIceShotMirages.Contains(mirage)) return;
+                if (!Active || Runtime.Now >= mirage.Expires || Player.PlayerLife == 0 || !WeaponProfileFor(Player, activeSet: true).Bow)
+                {
+                    EndVaalIceShotMirage(mirage);
+                    return;
+                }
+                if (Runtime.Now >= mirage.NextAttack)
+                {
+                    double fireNow = Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
+                    var target = MirageTarget(Player.Area, mirage.At, fireNow) ?? aim;
+                    var currentGem = GemSkillEffects(Player).FirstOrDefault(g => g.Id == mirage.Skill);
+                    if (currentGem.Name is not null && ResolveProjectileDefinition(currentGem.Effect) is not null)
+                    {
+                        var crit = CaptureSkillCriticalRoll(Player, mirage.Skill);
+                        var use = CaptureGemProjectile(Player, this, mirage.Skill, currentGem, target, crit,
+                            fromMirage: true, reoccurrenceMore: mirage.DamageMore);
+                        // vaal_ice_shot_modifiers_to_projectile_count_do_not_apply_to_mirages: each mirage fires a single arrow.
+                        var single = use with
+                        {
+                            Seed = ++seed,
+                            Origin = Vector(mirage.At),
+                            Profile = use.Profile with { Count = 1, NativeVolley = null },
+                            Payload = MirageOffense(Player, (ProjectileOffense)use.Payload!) with
+                            {
+                                Hit = ((ProjectileOffense)use.Payload!).Hit,
+                                AreaHit = ((ProjectileOffense)use.Payload!).AreaHit,
+                                Ignite = ((ProjectileOffense)use.Payload!).Ignite,
+                                Poison = ((ProjectileOffense)use.Payload!).Poison,
+                                Bleed = ((ProjectileOffense)use.Payload!).Bleed,
+                            },
+                        };
+                        Runtime.Release(single);
+                    }
+                    mirage.NextAttack = Runtime.Now + Interval();
+                }
+                Runtime.Schedule(Math.Min(mirage.Expires, mirage.NextAttack), Fire);
+            }
+            Runtime.Schedule(Math.Min(mirage.Expires, mirage.NextAttack), Fire);
+        }
+
+        void EndVaalIceShotMirage(VaalIceShotMirage mirage) =>
+            vaalIceShotMirages.Remove(mirage);
+
+        void EndVaalIceShotMirages()
+        {
+            vaalIceShotMirages.Clear();
+        }
+
         void MirageOnArrowHit(ProjectileOffense shot)
         {
             if (shot.MirageSource is not { } source || !WeaponProfileFor(this.Player, activeSet: true).Bow

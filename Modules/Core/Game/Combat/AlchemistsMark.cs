@@ -97,6 +97,6 @@ public static partial class Game
         var at = target.Walk.Position(now);
         ProjectilesFor(player).PlaceDamageGround(new(at.X, at.Y), ground.Radius, ground.Seconds, type,
             strongest * mark.Stats.GetValueOrDefault(stat) / 100d, ProjectileRuntime.Time(now),
-            fire ? ground.FireArt : ground.CausticArt);
+            fire ? ground.FireArt : ground.CausticArt, loot: KillLootSupport.Read(mark.Stats));
     }
 }

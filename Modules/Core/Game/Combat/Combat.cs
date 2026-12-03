@@ -2721,20 +2721,19 @@ public static partial class Game
                 out from, out to, out _, out monsterTarget)) return;
         }
         else if (!InstantLocationSkill.TryResolve(player, epoch, aim, InTown(player), CurrentStats(), out from, out to)) return;
-        if (!TryBeginSkillCooldownUse(player, skillId, gem.Effect,
-            CooldownForSkill(player, skillId),
-            true, () => { }, out var cooldownUse)) return;
-        if (!await CastGemSkill(player, skillId, from, to, cooldownUse: cooldownUse, locationInstant: true)) return;
+        CooldownUseTicket? cooldownUse = null;
+        (uint Mana, uint Life)? directPaid = null;
         bool accepted = false;
         // Keep the raw aim: IceDash resolves it from the client's position when 0x1ce runs. Sending an already rounded
-        // endpoint can normalize a short diagonal twice and move another cell. Resolve the server copy at this gate too.
+        // endpoint can normalize a short diagonal twice and move another cell. Resolve the server copy at this gate too,
+        // and only reserve cooldown/pay cost after the final endpoint is validated so a failed gate never spends resources.
         await SendWorldRecord(player, player.Id, [],
             $"0x01ce player skill 0x{skillId:x4}: instant {(targetObjectId is uint id ? $"on 0x{id:x}" : $"location ({aim.X}, {aim.Y})")}", atGate: () =>
             {
                 using (ProjectileMutation(player))
                 {
                     var current = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);
-                    if (current != gem || cooldownUse?.Current(player) == false
+                    if (current != gem || InTown(player) || player.PlayerLife == 0
                         || GemSkillInstanceDisabled(player, gem.Effect, skillId) is not null) return null;
                     (int X, int Y) rawAim;
                     bool lockstepFrame = player.Connection.LockstepClient && player.Connection.LockstepFrame is not null;
@@ -2749,27 +2748,26 @@ public static partial class Game
                     from = player.Walk.Position(acceptedAt);
                     if (targetObjectId is uint target)
                     {
-                        if (lockstepFrame)
-                        {
-                            if (!InstantLocationSkill.TryResolveObjectAt(player, epoch, target, InTown(player), CurrentStats(),
-                                acceptedAt, out from, out to, out rawAim, out monsterTarget)) return null;
-                            player.Walk.Teleport(to.X, to.Y, acceptedAt);
-                        }
-                        else if (!InstantLocationSkill.TryCommitObject(player, epoch, target, InTown(player), CurrentStats(),
-                            out rawAim, out to, out monsterTarget)) return null;
+                        if (!InstantLocationSkill.TryResolveObjectAt(player, epoch, target, InTown(player), CurrentStats(),
+                            acceptedAt, out from, out to, out rawAim, out monsterTarget)) return null;
                     }
                     else
                     {
-                        if (lockstepFrame)
-                        {
-                            if (!InstantLocationSkill.TryResolveAt(player, epoch, aim, InTown(player), CurrentStats(),
-                                acceptedAt, out from, out to)) return null;
-                            player.Walk.Teleport(to.X, to.Y, acceptedAt);
-                        }
-                        else if (!InstantLocationSkill.TryCommit(player, epoch, aim, InTown(player), CurrentStats(), out to)) return null;
+                        if (!InstantLocationSkill.TryResolveAt(player, epoch, aim, InTown(player), CurrentStats(),
+                            acceptedAt, out from, out to)) return null;
                         rawAim = ((int)aim.X, (int)aim.Y);
                     }
+                    var cooldownPlan = CooldownForSkill(player, skillId);
+                    if (!TryBeginCooldownUseCore(player, gem.Effect, cooldownPlan, instant: true, () => { },
+                        out cooldownUse, actionToken: null, reserve: true, requestedAt: null, skillId: skillId,
+                        admit: null, reserveAttack: false, triggered: false, advanceProjectiles: false)) return null;
+                    if (cooldownUse is null && PaysOnUse(player, skillId, gem.Effect))
+                    {
+                        if (!PayMana(player, skillId, out uint mana, out uint life)) return null;
+                        directPaid = (mana, life);
+                    }
                     if (cooldownUse?.CommitNativeUse(player, skillId) == false) return null;
+                    player.Walk.Teleport(to.X, to.Y, acceptedAt);
                     if (cooldownUse is { CooldownReset: false, State: { } cooldown })
                     {
                         double now = AreaTime(player);
@@ -2790,6 +2788,8 @@ public static partial class Game
                             if (player.ProjectileActive(epoch)) _ = SendNativeCooldownRefresh(player);
                         });
                     }
+                    ChargesOnSkillUse(player, gem.Effect, false);
+                    WitheringStepOnSkillUse(player, skillId);
                     PhaseRunOnSkillUse(player, skillId);
                     WitheringStepOnSkillUse(player, skillId);
                     accepted = true;
@@ -2799,6 +2799,10 @@ public static partial class Game
             });
         if (accepted)
         {
+            var paid = cooldownUse?.Paid ?? directPaid;
+            if (paid is { } spent && (spent.Mana > 0 || spent.Life > 0))
+                await SendSkillCost(player, spent.Life,
+                    $"0x01b1 player cost {player.PlayerMana} mana, {player.PlayerLife} life (-{spent.Mana} mana, -{spent.Life} life for {gem.Name}) (t={AreaTime(player):0.000})");
             if (player.PlayerLife == 0) return;
             if (SkillsFor(player).IsTravel(gem.Effect)) { QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Travel); LoyaltyTravelSkillTriggered(player); }
             var distiller = await ConsumeMasterDistillerAsync(player, channelled: SkillsFor(player).IsChannelled(gem.Effect));

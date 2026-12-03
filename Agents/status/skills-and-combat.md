@@ -62,6 +62,12 @@ Part of [Status](../Status.md); what to build next in this area is in
 - BearTrapAltX and BearTrapRoyale route through Bear Trap snare and proximity checks; Mark on Hit scales its trigger
   cooldown by support cooldown and recovery speed; Overloaded Intensity activates its 10s spell crit buff after six
   lost Intensity stacks.
+- Frostblink validates landing before committing cooldown and cost at the send gate; Phase Run secondary melee damage
+  keeps its native buff duration while scoping slow melee swing extension to the triggering action; shared-instance
+  elemental and consecrated ground enemy damage-taken debuffs track per-source attribution; remaining damage grounds
+  carry Item Quantity and Item Rarity support bonuses; restored saves filter `[DNT]` and out-of-range placeholder gem
+  variants; equipment Focus affixes apply conditional stats and instant on-focus triggers; Volatile Dead and Stormbind
+  support Spell Totem proxies; Vaal Ice Shot admits temporary Mirage Archer clones.
 - Gorgon's Gaze grants Summon Petrification Statue, applying a cone gaze slow and petrification after sustained ticks;
   crafted Brine King, Lunaris, Solaris, and Arakaali Aspects toggle with reservation and buffs; legacy glove enchants
   and Unyielding Flame trigger on matching hit, kill, when-hit, or critical conditions; item-granted Fire Burst,
