@@ -1090,7 +1090,7 @@ public static partial class Game
         Func<uint, (int X, int Y), bool>? targetFilter = null, Action<uint>? onHit = null, SkillCriticalRoll? sharedCritical = null,
         SupportedGem? capturedGem = null,
         uint hexblastTarget = 0, double? ailmentDamageMore = null,
-        IReadOnlyList<KeyValuePair<uint, SpawnedMonster>>? selected = null)
+        IReadOnlyList<KeyValuePair<uint, SpawnedMonster>>? selected = null, IncinerateWave? incinerateWave = null)
     {
         using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
         var skill = capturedGem ?? SupportedSkill(player, totem.SkillId);
@@ -1129,8 +1129,8 @@ public static partial class Game
         int conduitHitPct = shockConduit ? skill.Stats.GetValueOrDefault(Stat.EnergyReleaseDamagePlusPctFinalPer5PctIncreasedDamageTakenFromShockOnTarget) : 0;
         bool splash = false;
         bool specificAilments = hexblast || ailmentDamageMore.HasValue;
-        var ignite = specificAilments ? SupportedIgnite(player, totem.SkillId, spell: true, caster, capturedInputs: inputs) : default;
-        var poison = specificAilments ? SupportedPoison(player, totem.SkillId, spell: true, caster, capturedInputs: inputs) : default;
+        var ignite = specificAilments ? SupportedIgnite(player, totem.SkillId, spell: !attack, caster, capturedInputs: inputs) : default;
+        var poison = specificAilments ? SupportedPoison(player, totem.SkillId, spell: !attack, caster, capturedInputs: inputs) : default;
         void Contact(uint id, SpawnedMonster m)
         {
             double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
@@ -1212,8 +1212,10 @@ public static partial class Game
                 var hitIgnite = specificAilments && !ReferenceEquals(hitInputs, inputs)
                     ? SupportedIgnite(player, totem.SkillId, spell: !attack, caster, capturedInputs: hitInputs)
                     : ignite;
+                if (incinerateWave is { AlwaysIgnites: true }) hitIgnite = hitIgnite with { Chance = 100 };
                 if (specificAilments && (crit ? hitIgnite.CriticalMax : hitIgnite.Max) > 0)
-                    foreach (var packet in IgniteOnHitLocked(player, id, m, RepeatAilment(hitIgnite, ailmentMore),
+                    foreach (var packet in IgniteOnHitLocked(player, id, m, RepeatAilment(hitIgnite,
+                        ailmentMore * (incinerateWave?.IgniteMore ?? 1)),
                         crit, now, playerIgnite: false) ?? [])
                         session.World(id, packet);
             }

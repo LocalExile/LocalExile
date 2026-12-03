@@ -2451,7 +2451,7 @@ public static partial class Game
         }
         if (vaalUse is not null && spellCastMs is int vaalBlightCast && SkillsFor(player).EffectId(gem.Effect) == VaalBlightEffect)
         {
-            ScheduleVaalBlight(player, gem, vaalBlightCast, swingAt ?? AreaTime(player), vaalUse, Current);
+            ScheduleVaalBlight(player, gem, to, vaalBlightCast, swingAt ?? AreaTime(player), vaalUse, Current);
             return CompleteSupportedUse(true);
         }
         if (gem.Name is not null && vaalUse is not null && VaalImmortalCallSpell(player, gem.Effect))
@@ -5259,7 +5259,8 @@ public static partial class Game
                             && (weaponAttack || sourceWeapon.Melee && SkillsFor(player).IsMelee(gem.Effect)))
                         {
                             weaponTriggers = retainedAttack is null
-                                ? CaptureWeaponHitTriggers(player, skillId, hand, sourceWeapon, offInputs is null ? null : bothOff)
+                                ? CaptureWeaponHitTriggers(player, skillId, hand, sourceWeapon, offInputs is null ? null : bothOff,
+                                    meleeHit: SkillsFor(player).IsMelee(gem.Effect))
                                 : retainedAttack.WeaponHitTriggers;
                             TriggerGhostCannonsOnAttackLocked(player, hand, sourceWeapon, offInputs is null ? null : bothOff,
                                 m.Walk.Position(AreaTime(player)), AreaTime(player));

@@ -21,6 +21,7 @@ public static partial class Game
         public SocketedHitHex[]? HitHexes;
         // Where the skills come from (PlayerSkillSourcesLocked): made on the first use, kept while the gems are.
         public IReadOnlyList<PlayerSkillSource>? Sources;
+        public (bool Resolved, PlayerSkillSource? Source) PassiveMoltenBurst;
         // The final stats (FinalPlayerStats) and those a skill's area and hits start from (AreaPlayerStats), made on the
         // first use when the build did not leave them.
         public IReadOnlyList<(uint, int)>? Final = final;
@@ -55,6 +56,7 @@ public static partial class Game
             var later = new ActiveSkillSet(next, Items, ItemChanges, Gems, Supported, null)
             {
                 Sources = Sources,
+                PassiveMoltenBurst = PassiveMoltenBurst,
                 HitHexes = HitHexes,
             };
             foreach (var (gem, variation) in ArtVariations) later.ArtVariations[gem] = variation;

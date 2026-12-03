@@ -482,7 +482,13 @@ public static partial class Game
     {
         double before = run, until = Math.Min(now, player.Walk.ArrivesAt);
         if (until > from) run += (until - from) * player.Walk.Speed / WalkSpeed;
-        int steps = PassiveGrantedSkills.Footsteps(before, run);
+        if (run <= before)
+        {
+            if (now >= player.Walk.ArrivesAt) run = 0;
+            return 0;
+        }
+        var rig = SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+        int steps = PassiveGrantedSkills.Footsteps(before, run, Animations.RunClip(rig, AnimationWeaponProfileFor(player)));
         if (now >= player.Walk.ArrivesAt) run = 0;
         return steps;
     }
@@ -531,7 +537,8 @@ public static partial class Game
         bool CurrentSource() => CurrentGameWork && ReferenceEquals(CombatLifetime, rules) && source?.IsActive != false
             && ReferenceEquals(AscendancyPolicies.SourceOwner(player), source);
         if (!CurrentSource() || player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
-        Dictionary<uint, int> own;
+        IReadOnlyDictionary<uint, int> own;
+        (uint, int)[]? supportModifiers = null;
         if (skill.Node != 0)
         {
             if (!player.Character.Passives.Contains(skill.Node) && !player.Character.MainAscendancy.Allocated.Contains(skill.Node)) return;
@@ -542,7 +549,11 @@ public static partial class Game
             var wornSource = PlayerSkillSourcesLocked(player).FirstOrDefault(s => s.Active
                 && s.WornGrant is { } w && w.Effect == skill.Effect && w.Level == skill.Level && !IsInactive(player, w.Host));
             if (wornSource is not null)
-                own = new Dictionary<uint, int>(SupportedSkill(player, wornSource.Id).Stats);
+            {
+                var supported = SupportedSkill(player, wornSource.Id);
+                own = supported.Stats;
+                supportModifiers = [.. supported.Supports.SelectMany(support => support.Stats).Select(stat => (stat.Key, stat.Value))];
+            }
             else if (WornGrantedSkillsOf(player).Any(g => g.Effect == skill.Effect && g.Level == skill.Level && !IsInactive(player, g.Host)))
                 own = SkillsFor(player).EffectStats(skill.Effect, skill.Level).ToDictionary(v => v.Item1, v => v.Item2);
             else return;
@@ -603,7 +614,8 @@ public static partial class Game
                 var woven = SpiderRawDamage(raw, Merged, webs, effectiveness);
                 var hit = context.Hit(PlayerHitDamage.Resolve(woven.Add(DamageType.Physical, addedPhysical.Scale(effectiveness)),
                     Merged, conversion, spell: true,
-                    area: Merged(Stat.IsAreaDamage) != 0, skillTypes: types, additionalIncreased: increased + staffSpell));
+                    area: Merged(Stat.IsAreaDamage) != 0, supportModifiers: supportModifiers, skillTypes: types,
+                    additionalIncreased: increased + staffSpell));
                 var rows = AilmentPanelStats.Compute(new("spell", Spell: true), woven, conversion, Merged, increased);
                 var ignite = IgniteSettingsFrom(rows, "spell", Merged, player);
                 var poison = PoisonSettingsFrom(rows, "spell", Merged, player: player);

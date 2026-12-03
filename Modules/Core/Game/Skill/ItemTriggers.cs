@@ -194,23 +194,19 @@ public static partial class Game
         string? DirectEffect = null, AttackHand Hand = AttackHand.Main, bool IsIntimidatingCry = false);
 
     static WeaponHitTrigger[]? CaptureWeaponHitTriggers(Player player, ushort skill, AttackHand hand,
-        SkillCatalog.Unarmed weapon, SkillCatalog.Unarmed? secondWeapon = null, bool allowUnarmedCritical = true)
+        SkillCatalog.Unarmed weapon, SkillCatalog.Unarmed? secondWeapon = null, bool allowUnarmedCritical = true,
+        bool meleeHit = true)
     {
         WeaponHitTrigger? first = null;
         List<WeaponHitTrigger>? multiple = null;
         Capture(hand == AttackHand.Off ? PlayerInventories.Offhand1 : PlayerInventories.Weapon1, weapon);
         if (secondWeapon is not null) Capture(PlayerInventories.Offhand1, secondWeapon);
-        if (weapon.Melee || secondWeapon?.Melee == true)
+        if (meleeHit && PassiveMoltenBurstSource(player) is { PassiveGrant: { } pgrant } source)
         {
-            foreach (var source in PlayerSkillSourcesLocked(player))
-                if (source.Active && source.PassiveGrant is { EffectId: TriggeredMoltenStrikeEffect } pgrant)
-                {
-                    var gem = SupportedSkill(player, source.Id);
-                    int chance = gem.Stats.GetValueOrDefault(MoltenBurstTriggerChanceStat);
-                    if (chance <= 0) chance = 100;
-                    Add(new(Source([new(source.Id, gem)]), chance, pgrant.Host, "Molten Burst",
-                        0, CaptureGemSourceLifetimeLocked(player, source), DirectEffect: TriggeredMoltenStrikeEffect, Hand: hand));
-                }
+            var gem = SupportedSkill(player, source.Id);
+            int chance = gem.Stats.GetValueOrDefault(MoltenBurstTriggerChanceStat, 100);
+            Add(new(Source([new(source.Id, gem)]), chance, pgrant.Host, "Molten Burst",
+                0, CaptureGemSourceLifetimeLocked(player, source), DirectEffect: TriggeredMoltenStrikeEffect, Hand: hand));
         }
         return first is null ? null : multiple?.ToArray() ?? [first];
 
@@ -258,7 +254,7 @@ public static partial class Game
             int saviour = local?.GetValueOrDefault(Stat.SummonMirageWarriorOnCrit) ?? 0;
             int warding = swinging.Melee ? local?.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXCurseNovaOnHitWhileCursed) ?? 0 : 0;
             int fieryImpact = swinging.Melee ? local?.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXFieryImpactOnMeleeHitWithThisWeapon) ?? 0 : 0;
-            int moltenBurst = swinging.Melee ? local?.GetValueOrDefault(MoltenBurstDisplayChanceStat) ?? 0 : 0;
+            int moltenBurst = meleeHit ? local?.GetValueOrDefault(MoltenBurstDisplayChanceStat) ?? 0 : 0;
             int hitCry = local?.GetValueOrDefault(Stat.LocalUseSkillOnHitPct) ?? 0;
             if (mjolner <= 0 && moonbender <= 0 && runesmith <= 0 && lightningBolt <= 0 && saviour <= 0
                 && warding <= 0 && fieryImpact <= 0 && moltenBurst <= 0 && hitCry <= 0

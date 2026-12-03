@@ -3,11 +3,12 @@ public static partial class Game
     public const string VaalFlameblastEffect = "VaalFlameblast";
     const int VaalFlameblastMaxStages = 15;
     const int VaalFlameblastBurstStep = 3;
-    const int VaalFlameblastBaseRadius = 35;
+    const int VaalFlameblastBaseRadius = 45;
 
     static void ScheduleVaalFlameblast(Player player, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) aim, ushort sequence, int castMs, double startedAt, VaalUseReservation vaalUse, Func<bool> current)
     {
+        using var mutation = ProjectileMutation(player, advance: false);
         var session = ProjectilesFor(player);
         if (!session.Active) return;
         var source = SupportedSkill(player, gem.Id);
@@ -19,17 +20,23 @@ public static partial class Game
         int radiusPerStage = source.Stats.GetValueOrDefault(Stat.VaalFlameblastRadiusPlusPerStage);
         int damagePerStage = source.Stats.GetValueOrDefault(Stat.ChargedBlastSpellDamagePlusPctFinalPerStack);
         int ailmentPerStage = source.Stats.GetValueOrDefault(Stat.FlameblastAilmentDamagePlusPctFinalPerStack);
+        bool validCast = false;
+        bool Valid() => CurrentGameWork && ReferenceEquals(lifetime, CombatLifetime)
+            && !player.Closed && !player.LeavingArea && player.ProjectileEpoch == epoch;
+
+        // The paid cast starts the stages at its contact point. Later player actions cannot cancel the placed blast.
+        session.ScheduleContact(Math.Max(session.Runtime.Now + 1, GameServer.Core.Projectiles.ProjectileRuntime.Time(startedAt + contactOffset)),
+            Valid, () => validCast = current() && player.ActionInterruptionGeneration == vaalUse.RecoveryGeneration
+                && SameTriggerSource(source, SupportedSkill(player, gem.Id)));
 
         for (int stage = VaalFlameblastBurstStep; stage <= VaalFlameblastMaxStages; stage += VaalFlameblastBurstStep)
         {
             int burstStage = stage;
             double burstAt = startedAt + contactOffset + (burstStage - 1) * stageSeconds;
             long due = Math.Max(session.Runtime.Now + 1, GameServer.Core.Projectiles.ProjectileRuntime.Time(burstAt));
-            session.Runtime.Schedule(due, () =>
+            session.ScheduleContact(due, Valid, () =>
             {
-                if (!CurrentGameWork || !session.Active || !ReferenceEquals(lifetime, CombatLifetime)
-                    || player.Closed || player.LeavingArea || player.ProjectileEpoch != epoch)
-                    return;
+                if (!validCast) return;
                 int baseRadius = Math.Max(6, VaalFlameblastBaseRadius + (burstStage - 1) * radiusPerStage);
                 var area = SkillAreaStats(player, source.Stats, gem.Effect);
                 int radius = SkillArea.Radius(baseRadius, area.GetValueOrDefault, spell: true);
@@ -37,10 +44,10 @@ public static partial class Game
                 double ailmentMore = Math.Max(0, 1 + burstStage * ailmentPerStage / 100d);
                 session.Enqueue(async () =>
                 {
-                    if (!CurrentGameWork || player.Closed || player.LeavingArea || player.ProjectileEpoch != epoch) return;
+                    if (!Valid()) return;
                     var from = player.Walk.Position(AreaTime(player));
                     await AreaSkillHitForUse(null, player, gem.Id, gem, from, aim, immediate: true, sequence: sequence,
-                        actionToken: null, triggeredCurrent: () => player.ProjectileEpoch == epoch, radiusOverride: radius,
+                        actionToken: null, triggeredCurrent: Valid, radiusOverride: radius,
                         hitAndAilmentMore: pact, spellMore: hitMore, ailmentMore: ailmentMore);
                 });
             });

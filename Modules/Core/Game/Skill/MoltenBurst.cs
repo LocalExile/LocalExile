@@ -7,6 +7,23 @@ public static partial class Game
     static readonly uint MoltenBurstDisplayChanceStat = Stat.Of("local_display_molten_burst_on_melee_hit_%");
     static readonly uint MoltenBurstTriggerChanceStat = Stat.Of("attack_trigger_on_melee_hit_%");
 
+    static PlayerSkillSource? PassiveMoltenBurstSource(Player player)
+    {
+        if (player.Character.MainAscendancy.Selection?.Id != "Reliquarian") return null;
+        if (CurrentActiveSkills(player) is not { } current) return Find();
+        if (!current.PassiveMoltenBurst.Resolved) current.PassiveMoltenBurst = (true, Find());
+        return current.PassiveMoltenBurst.Source;
+
+        PlayerSkillSource? Find()
+        {
+            var sources = PlayerSkillSourcesLocked(player);
+            for (int i = 0; i < sources.Count; i++)
+                if (sources[i] is { Active: true, PassiveGrant.EffectId: TriggeredMoltenStrikeEffect } source)
+                    return source;
+            return null;
+        }
+    }
+
     // S-315 (TriggeredMoltenStrike / Molten Burst): Ngamahu's Flame (20% chance on melee hit, level 16)
     // and Reliquarian AscendancyReliquarian24 (100% chance on melee hit, level 20), 150 ms cooldown,
     // firing lobbed fire-converted magma balls around the struck enemy.
@@ -35,45 +52,14 @@ public static partial class Game
             session.Enqueue(() => SendNativeCooldownRefresh(player));
         }
 
-        var playerStats = CharacterPlayerStats(player);
-        int extraProj = Math.Max(0,
-            gem.Stats.GetValueOrDefault(Stat.NumberOfAdditionalProjectiles)
-            + playerStats.GetValueOrDefault(Stat.NumberOfAdditionalProjectiles));
-        int count = Math.Clamp(1 + extraProj, 1, 24);
-        var areaStats = SkillAreaStats(player, gem.Stats, gem.Effect, playerStats);
-        int radiusPct = SkillArea.RadiusPercent(areaStats.GetValueOrDefault, spell: false);
-        int projSpeedPct = playerStats.GetValueOrDefault(Stat.BaseProjectileSpeedPlusPct)
-            + gem.Stats.GetValueOrDefault(Stat.BaseProjectileSpeedPlusPct);
-        var (minDist, maxDist) = MoltenStrikeGeometry.DistanceBounds(radiusPct, projSpeedPct, 0);
-        int animSpeedPct = MoltenStrikeGeometry.EffectiveAnimationSpeedPct(0, count);
-        var origin = new ProjectileVector(hitAt.X, hitAt.Y);
-        var playerAt = player.Walk.Position(now);
-        var aimDir = new ProjectileVector(hitAt.X - playerAt.X, hitAt.Y - playerAt.Y);
-        var rng = AreaRng(player);
-        var lifetime = CombatLifetime;
-        int epoch = player.ProjectileEpoch;
+        ushort sequence = player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff;
+        var payload = (skillId, gem.Effect, "Molten Burst", gem.Level, gem.Quality, 0u);
+        if (EmitMoltenStrikeBallsLocked(player, session, skillId, payload, player.Walk.Position(now), hitAt,
+                CaptureSkillCriticalRoll(player, skillId), sequence, 0, 0, 1, [ProjectileSession.Vector(hitAt)],
+                AreaRng(player), false, false, 0, null, ancestralExerted: false, weaponHand: hand) == 0)
+            return false;
 
-        for (int i = 0; i < count; i++)
-        {
-            var (targetVec, speed) = MoltenStrikeGeometry.SampleBall(origin, aimDir, minDist, maxDist,
-                MoltenStrikeGeometry.DefaultClipSeconds, animSpeedPct, rng);
-            double dist = (targetVec - origin).Length;
-            double flight = speed > 0 ? dist / speed : MoltenStrikeGeometry.DefaultClipSeconds;
-            var landing = ((int)Math.Round(targetVec.X), (int)Math.Round(targetVec.Y));
-            long due = Math.Max(session.Runtime.Now + 1, ProjectileRuntime.Time(now + flight));
-            session.Runtime.Schedule(due, () =>
-            {
-                if (!CurrentGameWork || !session.Active || !ReferenceEquals(lifetime, CombatLifetime)
-                    || player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.ProjectileEpoch != epoch)
-                    return;
-                double impactAt = ProjectileWorldTime(player);
-                ApplyWeaponAreaTriggerHitLocked(player, session, skillId, gem, landing,
-                    baseRadius: MoltenStrikeGeometry.BaseExplosionRadius, impactAt, hand, "Molten Burst");
-            });
-        }
-
-        var action = InstanceProtocol.InstantAction(player.Id, skillId, hitAt.X, hitAt.Y,
-            sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
+        var action = InstanceProtocol.InstantAction(player.Id, skillId, hitAt.X, hitAt.Y, sequence: sequence,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
         session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce Molten Burst triggered on melee hit"));
         return true;

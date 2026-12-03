@@ -737,7 +737,7 @@ public static partial class Game
                         var own = SupportedSkill(player, totem.SkillId).Stats;
                         session.ReleaseStormOrb(totem.Id, gem.Effect, totem.SkillId, own,
                             at, Current, (centre, reach, ids, struck) => TotemNovaLocked(player, session, totem, centre, reach,
-                                sequence, targetFilter: (id, _) => ids.Contains(id), onHit: struck));
+                                sequence, targetFilter: (id, _) => ids.Contains(id), onHit: struck, ailmentDamageMore: 1));
                     }
                     else if (VoidSphereEffect(effect))
                     {

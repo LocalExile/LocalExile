@@ -97,6 +97,9 @@ public static partial class Game
         return range <= 0 || Dist(totem.At, player.Walk.Position(now)) <= range;
     }
 
+    sealed class EarthbreakerFissure { public bool Pending; }
+    static readonly RuleTable<TotemState.Totem, EarthbreakerFissure> EarthbreakerFissures = new();
+
     static void ReleaseEarthbreakerSlam(Player player, ProjectileSession session, TotemState.Totem totem,
         (int X, int Y) aim, ushort sequence)
     {
@@ -104,8 +107,46 @@ public static partial class Game
         if (!EarthbreakerInRange(player, totem, now)) return;
         var skill = SupportedSkill(player, totem.SkillId);
         int radius = Math.Max(14, SkillRadius(player, skill.Stats, spell: false, totem.Effect));
+        var origin = totem.At;
+        var lifetime = CombatLifetime;
+        bool Current() => ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
+        if (SkillsFor(player).ActionHash(totem.Effect) == GroundSlamWave.Action)
+        {
+            var direction = GroundSlamWave.Direction(origin, aim);
+            double reach = GroundSlamWave.Length(radius, skill.Stats.GetValueOrDefault(Stat.ActiveSkillBaseRadiusPlus));
+            double angle = GroundSlamWave.HalfAngle(skill.Stats.GetValueOrDefault);
+            var critical = CaptureSkillCriticalRoll(player, totem.SkillId);
+            foreach (var target in player.Area.MonstersNear(origin, reach))
+            {
+                var at = target.Value.Walk.Position(now);
+                if (!TotemTargetable(target.Value) || !GroundSlamWave.Covers(direction, origin, at, angle, reach)) continue;
+                double distance = Dist(origin, at);
+                double scale = GroundSlamWave.CloseHitMultiplier(distance, reach,
+                    skill.Stats.GetValueOrDefault(Stat.GroundslamDamageToCloseTargetsPlusPctFinal));
+                session.ScheduleContact(ProjectileRuntime.Time(now + GroundSlamWave.AdvanceSeconds(distance)), Current,
+                    () => TotemNovaLocked(player, session, totem, origin, reach, sequence, damageMore: scale,
+                        covers: cell => GroundSlamWave.Covers(direction, origin, cell, angle, reach),
+                        targetFilter: (id, _) => player.Area.Monsters.TryGetValue(id, out var live) && ReferenceEquals(live, target.Value),
+                        sharedCritical: critical, ailmentDamageMore: 1, selected: [target]));
+            }
+            return;
+        }
         double targetRange = TotemTargetRange(player, totem.SkillId);
-        var centre = Dist(totem.At, aim) <= targetRange ? aim : totem.At;
-        TotemNovaLocked(player, session, totem, centre, radius, sequence);
+        bool earthquake = skill.Stats.GetValueOrDefault(Stat.IsPlayerEarthquake) != 0;
+        var centre = earthquake || Dist(origin, aim) > targetRange ? origin : aim;
+        var roll = CaptureSkillCriticalRoll(player, totem.SkillId);
+        TotemNovaLocked(player, session, totem, centre, radius, sequence, sharedCritical: roll, ailmentDamageMore: 1);
+        if (!earthquake) return;
+        var fissure = EarthbreakerFissures.GetOrCreateValue(totem);
+        if (fissure.Pending) return;
+        fissure.Pending = true;
+        var aftershock = EarthquakeAftershock(player, skill);
+        session.ScheduleContact(ProjectileRuntime.Time(now + aftershock.Seconds), () => true, () =>
+        {
+            fissure.Pending = false;
+            if (Current())
+                TotemNovaLocked(player, session, totem, centre, aftershock.Radius, sequence, damageMore: aftershock.HitMore,
+                    sharedCritical: roll, ailmentDamageMore: aftershock.AilmentMore);
+        });
     }
 }

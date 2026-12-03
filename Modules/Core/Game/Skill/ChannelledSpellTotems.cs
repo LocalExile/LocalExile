@@ -8,6 +8,7 @@ public static partial class Game
         public int Stages;
         public int Pulse;
         public (int X, int Y) LastAim;
+        public StormBurstChannel? StormBurst;
     }
 
     static readonly RuleTable<TotemState.Totem, TotemChannelProgress> TotemChannelStates = new();
@@ -79,15 +80,61 @@ public static partial class Game
             double stageMore = Math.Max(0, 1 + stage * own.GetValueOrDefault(Stat.FlamethrowerDamagePlusPctPerStageFinal) / 100d);
             TotemNovaLocked(player, session, totem, totem.At, length, sequence, damageMore: stageMore, ailmentDamageMore: stageMore,
                 targetFilter: (id, at) => IncinerateContact(player, totem.At, dir, id, at, halfAngle, length));
-            if (stage >= max) progress.Stages = 0;
+            if (stage >= max)
+            {
+                progress.Stages = 0;
+                if (IncinerateReleaseProfile(effectId, own) is { } release)
+                {
+                    var origin = totem.At;
+                    int waveLength = IncinerateLength(player, skill, stage, release.LengthScale);
+                    var roll = CaptureSkillCriticalRoll(player, totem.SkillId);
+                    foreach (var target in player.Area.MonstersNear(origin, waveLength))
+                    {
+                        var at = target.Value.Walk.Position(now);
+                        if (!TotemTargetable(target.Value) || !IncinerateContact(player, origin, dir, target.Key, at, 90, waveLength))
+                            continue;
+                        double time = now + Dist(origin, at) / release.Wave.Speed;
+                        session.ScheduleContact(ProjectileRuntime.Time(time), () => SpellTotemCurrent(player, totem),
+                            () => TotemNovaLocked(player, session, totem, origin, waveLength, sequence,
+                                damageMore: stageMore * release.HitMore, ailmentDamageMore: stageMore, sharedCritical: roll,
+                                targetFilter: (id, cell) => player.Area.Monsters.TryGetValue(id, out var live)
+                                    && ReferenceEquals(live, target.Value) && IncinerateContact(player, origin, dir, id, cell, 90, waveLength),
+                                selected: [target], incinerateWave: release.Wave));
+                    }
+                }
+            }
             return;
         }
         if (IsStormBurst(effectId))
         {
-            var area = SkillAreaStats(player, own, effect, caster);
-            int radius = SkillArea.Radius(StormBurstExplosionRadius, area.GetValueOrDefault, spell: true);
-            TotemNovaLocked(player, session, totem, aim, radius, sequence);
+            if (progress.StormBurst is not { } burst)
+            {
+                if (BeginStormBurst(player, totem.SkillId, sequence, skill, player.ActionCount) is not { } started) return;
+                progress.StormBurst = burst = started;
+                // Release after the orbs have jumped, while the oldest still has a jump remaining.
+                session.ScheduleContact(session.Runtime.Now + Math.Max(burst.Interval, burst.Duration - burst.Interval),
+                    () => true, () =>
+                    {
+                        progress.StormBurst = null;
+                        started.ReleasedAt = session.Runtime.Now;
+                        ProjectileSession.DetonateStormBurst(started, Current(), Hit);
+                    });
+            }
+            session.AddStormBurstOrbs(burst, totem.At, () => progress.LastAim, Current,
+                () => CaptureSkillCriticalRoll(player, totem.SkillId), Hit, more: 1);
             return;
+
+            bool Current() => SpellTotemCurrent(player, totem)
+                && GemSourceLifetimeCurrentLocked(player, totem.SkillId, effect, burst.Source);
+            void Hit(StormBurstOrb orb, int radius, double scale, string phase)
+            {
+                var at = orb.Position;
+                if (GameServer.Core.Diagnostics.ServerTrace.Projectiles)
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} Storm Burst totem orb {orb.Number} {phase} at {at}");
+                TotemNovaLocked(player, session, totem, at, radius, sequence, damageMore: orb.More * scale,
+                    ailmentDamageMore: orb.More * scale, sharedCritical: orb.Critical,
+                    targetFilter: (_, cell) => player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(at, cell, sight, 1));
+            }
         }
         if (IsDivineIre(player, effect))
         {
@@ -106,16 +153,12 @@ public static partial class Game
             progress.Stages = 0;
             var toward = ProjectileSession.Vector(aim) - ProjectileSession.Vector(totem.At);
             var dir = toward.Length > 0 ? toward.Unit : new ProjectileVector(1, 0);
-            double beamWidth = Math.Max(4, SkillArea.Radius((int)DivineIreBaseBeamWidth, area.GetValueOrDefault, spell: true));
-            double hitMore = Math.Max(0, 1 + stages * own.GetValueOrDefault(Stat.DivineTempestHitDamagePlusPctFinalPerStage) / 100d);
-            double ailmentMore = Math.Max(0, 1 + stages * own.GetValueOrDefault(Stat.DivineTempestAilmentDamagePlusPctFinalPerStage) / 100d);
-            TotemNovaLocked(player, session, totem, totem.At, DivineIreBeamLength, sequence, damageMore: hitMore,
-                ailmentDamageMore: ailmentMore, covers: at =>
-                {
-                    double rx = at.X - totem.At.X, ry = at.Y - totem.At.Y;
-                    double along = rx * dir.X + ry * dir.Y;
-                    return along >= 0 && along <= DivineIreBeamLength && Math.Abs(rx * dir.Y - ry * dir.X) <= beamWidth;
-                });
+            var critical = CaptureSkillCriticalRoll(player, totem.SkillId);
+            DivineIreReleaseShape(player, effect, own, caster, totem.At, dir, stages, effectId == "DivineIreAltY",
+                (radius, hit, ailment, shape) => TotemNovaLocked(player, session, totem, totem.At, radius, sequence,
+                    damageMore: hit, ailmentDamageMore: ailment, sharedCritical: critical,
+                    targetFilter: (id, at) => shape(at) && DivineIreVisible(player, totem.At, at)
+                        && player.Area.Monsters.TryGetValue(id, out var monster) && !monster.WorldHidden));
         }
     }
 
