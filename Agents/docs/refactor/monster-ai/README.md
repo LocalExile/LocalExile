@@ -19,7 +19,10 @@ seam behind `Game_AI_NEXT`, and a parity corpus over synthetic and real boss
 kits. Stage 5 (controller registry) is done: one registry owns controller
 resolution and scripted skill lists, Atlas tick and King bind run through it,
 and the old hard-coded list and `??` chain are gone. Per-player cleanup is
-handed to the area-owned Stage 7. Stage 6 (phases and timeline) is next.
+handed to the area-owned Stage 7. Stage 6 (phases and timeline) is done: the
+shared trigger/phase/timeline model is in place and Gruthkul's enrage is the
+first proof migration. Atlas/Sirus/King stay in Stage 7, where the area owns
+lifecycle. Stage 7 is next.
 
 ## Read in this order
 
@@ -44,7 +47,7 @@ handed to the area-owned Stage 7. Stage 6 (phases and timeline) is next.
 | 3. Planner and intents | [`04-planner-intents.md`](04-planner-intents.md) | Done |
 | 4. Ability selector | [`05-ability-selector.md`](05-ability-selector.md) | Done |
 | 5. Controller registry | [`06-controller-registry.md`](06-controller-registry.md) | Done |
-| 6. Phases and timeline | [`07-phases-timeline.md`](07-phases-timeline.md) | Planned |
+| 6. Phases and timeline | [`07-phases-timeline.md`](07-phases-timeline.md) | Done |
 | 7. Scheduler and ownership | [`08-scheduler-ownership.md`](08-scheduler-ownership.md) | Planned |
 | 8. AI LOD and performance | [`09-ai-lod-performance.md`](09-ai-lod-performance.md) | Planned |
 | 9. Debug and tests | [`10-debug-tests.md`](10-debug-tests.md) | Planned |

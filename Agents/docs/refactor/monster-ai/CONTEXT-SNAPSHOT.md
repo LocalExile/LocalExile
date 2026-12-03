@@ -1,6 +1,6 @@
 # Monster AI refactor — context snapshot
 
-Snapshot: 2026-12-03, branch `ai`, HEAD `bbaa70b72`.
+Snapshot: 2026-12-03, branch `ai`, HEAD `1e598e179`.
 Use this file first after a context compression, a hand-off, or a long pause.
 It links to the detailed stage files; it does not replace them.
 
@@ -14,7 +14,7 @@ It links to the detailed stage files; it does not replace them.
 | 3. Planner and intents | Done | [`04-planner-intents.md`](04-planner-intents.md) |
 | 4. Ability selector | Done | [`05-ability-selector.md`](05-ability-selector.md) |
 | 5. Controller registry | Done | [`06-controller-registry.md`](06-controller-registry.md) |
-| 6. Phases and timeline | Planned | [`07-phases-timeline.md`](07-phases-timeline.md) |
+| 6. Phases and timeline | Done | [`07-phases-timeline.md`](07-phases-timeline.md) |
 | 7. Scheduler and ownership | Planned | [`08-scheduler-ownership.md`](08-scheduler-ownership.md) |
 | 8. AI LOD and performance | Planned | [`09-ai-lod-performance.md`](09-ai-lod-performance.md) |
 | 9. Debug and tests | Planned | [`10-debug-tests.md`](10-debug-tests.md) |
@@ -25,12 +25,12 @@ phases, and movement and action intents are wired. Stage 4 (ability selector) is
 done: the ability model, ordered policies, legacy/utility seam, and parity
 corpus are landed. `PlanMonsterKitChoice` and the blocked-shot call use
 `MonsterAbilitySelection` behind `Game_AI_NEXT`; legacy remains the default.
-Full suite is green in both flag modes (1 397 passed, 1 skipped, known Scarab
+Full suite is green in both flag modes (1 412 passed, 1 skipped, known Scarab
 flake excluded); `PerfBench planner` is below baseline (~0.72 ms vs ~1.04 ms).
-Stage 5 (controller registry) is done: the registry owns controller resolution
-and scripted skill lists, Atlas tick and King bind go through it, and the old
-hard-coded list and `??` chain are gone. Per-player cleanup is handed to the
-area-owned Stage 7. Stage 6 (phases and timeline) is next.
+Stage 5 (controller registry) is done. Stage 6 (phases and timeline) is done:
+the shared trigger/phase/timeline model is in place and Gruthkul's enrage is
+the first proof migration. Atlas/Sirus/King lifecycle and per-player cleanup
+are handed to Stage 7.
 
 ## 2. Code map (post Stage 3)
 
@@ -62,6 +62,12 @@ New production files:
     melee, surround phases.
 - `Modules/Core/Game/Monster/MonsterAiPass.cs`
   - the pass setup and the ordered phase calls.
+- `Modules/Core/Game/Monster/MonsterEncounterTimeline.cs`
+  - `TriggerKind`, `Trigger`, `TriggerContext`;
+  - `PhaseDefinition`, `PhaseController`, `TimelineEvent`, `EncounterTimeline`;
+  - `EncounterAction`, `AddWave`, `ArenaEffect`, `TargetSelectorKind`.
+- `Modules/Core/Game/Monster/BossEncounter.cs`
+  - shared base over `PhaseController` and `EncounterTimeline`.
 - `Modules/Core/Game/Monster/MonsterControllers.cs`
   - `IMonsterController`, `MonsterControllerContext`,
     `PredicateMonsterController`, `AtlasBossController`,
@@ -104,6 +110,7 @@ New tests:
 - `tests/GameServer.Gateway.Tests/MonsterAi/MonsterIntentsTests.cs`
 - `tests/GameServer.Gateway.Tests/MonsterAi/MonsterAbilitySelectorTests.cs`
 - `tests/GameServer.Gateway.Tests/MonsterAi/MonsterControllerTests.cs`
+- `tests/GameServer.Gateway.Tests/MonsterAi/MonsterEncounterTimelineTests.cs`
 
 ## 3. Current behavior
 
@@ -173,11 +180,11 @@ Build once:
 dotnet build GameServer.slnx
 ```
 
-Fast loop after every slice (about 7 seconds, 77 tests):
+Fast loop after every slice (about 7 seconds, 92 tests):
 
 ```powershell
 dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
-  --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests|FullyQualifiedName~AtlasBossDriveTests"
+  --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~MonsterEncounterTimelineTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests|FullyQualifiedName~AtlasBossDriveTests"
 ```
 
 Flag-on fast loop:
@@ -186,7 +193,7 @@ Flag-on fast loop:
 $env:Game_AI_NEXT='1'
 try {
   dotnet test tests\GameServer.Gateway.Tests\GameServer.Gateway.Tests.csproj --no-build `
-    --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests|FullyQualifiedName~AtlasBossDriveTests"
+    --filter "FullyQualifiedName~LockstepMonsterTests|FullyQualifiedName~MonsterTargetingTests|FullyQualifiedName~MonsterBrainTests|FullyQualifiedName~MonsterAiCharacterizationTests|FullyQualifiedName~MonsterIntentsTests|FullyQualifiedName~MonsterAbilitySelectorTests|FullyQualifiedName~MonsterControllerTests|FullyQualifiedName~MonsterEncounterTimelineTests|FullyQualifiedName~BossKitsTests|FullyQualifiedName~MonsterKitsTests|FullyQualifiedName~CampaignActs6To10ParityTests|FullyQualifiedName~AtlasBossDriveTests"
 } finally { Remove-Item Env:Game_AI_NEXT }
 ```
 
@@ -272,13 +279,13 @@ dotnet run -c Release --project scripts/perf/PerfBench -- busy
 
 ## 7. Next work
 
-Stage 5 is done. Next is Stage 6, phases and timeline:
+Stage 6 is done. Next is Stage 7, scheduler and ownership:
 
-1. Read [`07-phases-timeline.md`](07-phases-timeline.md).
-2. Add the shared phase/timeline model without migrating every boss.
-3. Migrate one boss closest to the target design; keep the old controller
-   selectable until parity.
-4. Leave per-player cleanup to Stage 7, where the area owns bind/leave/cleanup.
+1. Read [`08-scheduler-ownership.md`](08-scheduler-ownership.md).
+2. Give the area one owner for bind/leave/cleanup and route controller
+   lifecycle through it.
+3. Migrate Atlas/Sirus and King lifecycle; keep packet timing unchanged.
+4. Add the Tick-once and cleanup tests that Stage 5 handed over.
 
 Do not tune ability weights yet; the Stage 4 parity corpus is the safety net.
 `UtilityAbilitySelector.Select` is allocation-free; `AbilityChoice` is the
@@ -298,6 +305,13 @@ opt-in diagnostic path.
 ## 9. Recent commit spine
 
 ```
+1e598e179 test(monster-ai): cover timeline trace text (stage 6)
+ae64df66b refactor(monster-ai): add timeline trace descriptions (stage 6)
+e1f9a6480 refactor(monster-ai): migrate Gruthkul phase gate to shared model (stage 6)
+192e467c3 test(monster-ai): cover phase seek and advance peek (stage 6)
+3bcfadc27 refactor(monster-ai): add boss encounter base (stage 6)
+5470a3cd8 test(monster-ai): cover phase and timeline triggers (stage 6)
+4f5753036 refactor(monster-ai): add phase and timeline model (stage 6)
 bbaa680c3 refactor(monster-ai): document controller state policy (stage 5)
 0249af85a test(monster-ai): drop controller wrapper assertion (stage 5)
 4d8c5b9b5 refactor(monster-ai): remove controller compatibility wrapper (stage 5)

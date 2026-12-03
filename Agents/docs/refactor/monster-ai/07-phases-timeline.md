@@ -1,6 +1,6 @@
 # Stage 6 — Phases and timeline
 
-Status: Planned
+Status: Done
 Depends on: Stage 5
 Unblocks: Stage 7
 Feature flag: `Game_AI_NEXT`
@@ -246,4 +246,56 @@ refactor(monster-ai): migrate King in the Mists phases (stage 6)
 
 ## Result
 
-_To be filled when the stage is complete._
+### Done — shared phase/timeline model and one proof migration (2026-12-03)
+
+Landed:
+
+- `Modules/Core/Game/Monster/MonsterEncounterTimeline.cs`
+  - `TriggerKind`, `Trigger`, `TriggerContext`.
+  - `PhaseDefinition`, `PhaseController` (`CanAdvance`, `TryAdvance`, `Seek`).
+  - `TimelineEvent`, `EncounterTimeline` (`Due`, `Next`, `DescribeNext`,
+    `Finished`).
+  - `EncounterAction` factories for cast, move, teleport, add, effect, say,
+    state, wait, and the custom escape hatch.
+  - `AddWave`, `ArenaEffect`, `TargetSelectorKind`.
+- `Modules/Core/Game/Monster/BossEncounter.cs`
+  - base controller composing a phase list and a timeline; no behavior is
+    forced on existing controllers.
+- `GruthkulEncounter`
+  - the sub-50% enrage is declared as a two-phase `PhaseController` with a
+    `LifePercent` trigger;
+  - `LifePhaseGate` stays authoritative for the actual transition, and the
+    model advances with it, so packets and timings are unchanged;
+  - a restored `Completed` phase seeks the model to the same index.
+
+Deviation from the suggested first target: Atlas/Sirus were not migrated in
+this stage. Their intermission is entangled with `LifePhaseGate.Active`,
+`EndIntermission`, and per-subclass state, so a one-threshold controller was
+the safe proof. Atlas/Sirus and King migration belongs to Stage 7, where the
+area owns lifecycle, or to a follow-up stage; the model is already in place.
+
+Tests:
+
+- `MonsterEncounterTimelineTests` — 15 tests: life/elapsed/add/player/
+  interrupted/custom triggers, phase advance/peek/seek, timeline order and
+  once semantics, deferred conditions, trace text, action payloads.
+- Fast set 92/92 with `Game_AI_NEXT=0` and `1`.
+- Full Gateway suite, known Scarab flake excluded: 1 412 passed, 1 skipped in
+  both flag modes.
+- Build 0 errors, 0 warnings; PerfBench unchanged.
+
+Commits:
+
+```
+4f5753036 refactor(monster-ai): add phase and timeline model (stage 6)
+5470a3cd8 test(monster-ai): cover phase and timeline triggers (stage 6)
+3bcfadc27 refactor(monster-ai): add boss encounter base (stage 6)
+192e467c3 test(monster-ai): cover phase seek and advance peek (stage 6)
+e1f9a6480 refactor(monster-ai): migrate Gruthkul phase gate to shared model (stage 6)
+ae64df66b refactor(monster-ai): add timeline trace descriptions (stage 6)
+1e598e179 test(monster-ai): cover timeline trace text (stage 6)
+```
+
+Next: Stage 7, [`08-scheduler-ownership.md`](08-scheduler-ownership.md). It
+owns the per-area tick, bind/leave/cleanup, and the Atlas/Sirus lifecycle
+migration.
