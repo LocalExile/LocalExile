@@ -320,7 +320,7 @@ public static partial class Game
             if (extraChance != 0)
                 settings = settings with { Chance = ActorScale.Saturate((long)settings.Chance + extraChance) };
         }
-        var e = target.Mods.Effects;
+        var e = target.Effects;
         bool immune = e[Stat.ImmuneToIgnite] != 0 || e[Stat.CannotBeIgnited] != 0;
         double targetDuration = MonsterIgnites.SelfDuration(name => target.Effects[name]);
         settings = settings with
