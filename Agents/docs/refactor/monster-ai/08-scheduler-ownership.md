@@ -249,6 +249,20 @@ Verified: build 0 errors, 0 warnings; fast set 118/118 with `Game_AI_NEXT=0`
 and `1`; `PerfBench planner` with the flag on is ~0.71 ms/step (baseline
 ~1.04 ms), so the heartbeat and executor-owned task stay inside budget.
 
+Live smoke (2026-12-03, `Game_AI_NEXT=1`, session client `agent`, character
+`AgentTest`, area `1_1_1`):
+
+- `monster scheduler` ran in the area frame;
+- Hillock chased and hit the player once (`0x01b1 player hit by monster`);
+- six Sand Spitters kept casting and landing projectiles: 257
+  `projectile hit on the player` lines;
+- no AI/executor exception; the only log errors were the expected client
+  disconnect when the client was restarted.
+
+The nullifier client could not run this build (`Null buffer destructor
+0x142bc4a10 differs from 3.29.3c`); the run used a regular session client.
+This is a smoke, not the one-hour soak; the soak remains for the stage gate.
+
 Commits:
 
 ```

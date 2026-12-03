@@ -37,6 +37,12 @@ and owns the swing task; it releases the generation when the task ends, and the
 new path has no `_ =`. A target change cancels executor ownership once, beside
 the existing `ActionGeneration++`.
 
+Live smoke 2026-12-03 under `Game_AI_NEXT=1` (session client `agent`,
+`AgentTest`, `1_1_1`): scheduler ran in-frame, Hillock hit once, six Sand
+Spitters landed 257 projectiles, no AI/executor exception. The nullifier
+client is incompatible with this build; a regular session client was used.
+One-hour soak is still pending.
+
 ## 2. Code map (post Stage 3)
 
 New production files:
