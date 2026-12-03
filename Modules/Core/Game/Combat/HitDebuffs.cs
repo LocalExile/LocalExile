@@ -228,7 +228,7 @@ public static partial class Game
             && (holdingShield ?? WeaponProfileFor(player, activeSet: true).Shield))
         {
             ApplyIntimidateLocked(attacker, now, now + HitDebuffSeconds,
-                stats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
+                stats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), stats.GetValueOrDefault);
             changed = true;
         }
         return changed;
