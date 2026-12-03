@@ -456,9 +456,9 @@ public static partial class Game
     internal static Task<uint> ReviveMonster(Player player, MonsterCatalog.Variety variety, byte level,
         MonsterRarity rarity, (int X, int Y) at, MonsterModSet original, MonsterModSet extraMods)
     {
-        var affixes = MonsterModRolls.Create(original.Mods, original.NameWords, rarity, level);
+        var affixes = MonsterModRolls.Create(MapWisps.AffixesForRevival(original), original.NameWords, rarity, level);
         return SpawnPackMonster(0, player, variety, level, rarity, at.X, at.Y, log: false, alone: false,
-            mods: affixes, extraMods: extraMods, owned: (_, monster) => monster.Aggro = true, rebuildAffixes: true);
+            mods: affixes, extraMods: extraMods, owned: (_, monster) => monster.Aggro = true, revivedFrom: original);
     }
 
     /// <summary>Spawns a hostile monster with its native pools and registers it in the encounter at admission.</summary>
@@ -491,7 +491,7 @@ public static partial class Game
         // No body on the server (no living collision: SpawnedMonster.NonBlocking) until the caller sets NonBlocking false;
         // unlike nonBlocking the client keeps the type's blocking, for a monster whose client action holds its collision.
         bool noBodyUntilReleased = false,
-        IReadOnlyList<MonsterKitSkill>? ownedKit = null, bool rebuildAffixes = false, Action<uint>? register = null)
+        IReadOnlyList<MonsterKitSkill>? ownedKit = null, MonsterModSet? revivedFrom = null, Action<uint>? register = null)
     {
         // Flag 0x02 wakes the object in its create, which only the owned branch sends that way; the other one wakes it separately.
         if (ownedBaseData is not null && owned is null) throw new ArgumentException("base data needs an owned spawn", nameof(ownedBaseData));
@@ -523,8 +523,8 @@ public static partial class Game
         var emerge = Emerges.Kind(variety, rarity);
         bool waits = emerge != EmergeKind.None && (unrisen ?? true);
         // Its mods (MonsterMods.cs): the kept ones, else rolled for its rarity. They set its life, hit, speed and defences.
-        bool freshMods = mods is null || rebuildAffixes;
-        if (mods is null || (!rebuildAffixes && (!friendly || ownedSkills is null)))
+        bool freshMods = mods is null || revivedFrom is not null;
+        if (mods is null || (revivedFrom is null && (!friendly || ownedSkills is null)))
             mods = MonsterModsFor(player, variety, level, rarity, mods, alone);
         // Passive species mods (ModsKeys + Special_ModsKeys + area-tier Part1/Part2/Endgame_ModsKeys) compose into
         // Effects once per monster (tracked by SpeciesApplied so SavedMonster re-entry never stacks them again).
@@ -542,7 +542,7 @@ public static partial class Game
             }
             mods = mods with { Effects = nextEffects, SpeciesApplied = true };
         }
-        if (!friendly) mods = MapWisps.Apply(player, variety, mods, packId, x, y);
+        if (!friendly) mods = MapWisps.Apply(player, variety, mods, packId, x, y, revivedFrom);
         if (!friendly) mods = MapInfluence.MonsterMods(variety, mods, MapModsOf(player));
         // A hostile unique keeps its auras up (a Rogue Exile's Hatred, Haste): their stats are its own from the spawn, and
         // a kept one keeps them in its mods.

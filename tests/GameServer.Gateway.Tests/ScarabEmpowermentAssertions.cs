@@ -83,7 +83,17 @@ internal static class ScarabEmpowermentAssertions
             var restoredBody = player.Area.Monsters[restoredId];
             Assert.Equal(selected.Mods.Effects[kind.Amount], restoredBody.Effects[kind.Amount]);
             Assert.Equal(at, restoredBody.Walk.Position(Game.AreaTime(player)));
+            uint revived = await Game.ReviveMonster(player, variety, 83, MonsterRarity.Rare, at, body.Mods, MonsterModSet.None);
+            var revivedMods = player.Area.Monsters[revived].Mods;
+            Assert.Equal(body.Mods.Mods.Select(m => m.Hash), revivedMods.Mods.Select(m => m.Hash));
+            foreach (uint key in new[] { kind.Amount, Stat.NumberOfWispTypesOnMonster, Stat.MonsterDifficultyTankinessPlusPct,
+                Stat.BaseMovementVelocityPlusPct, Stat.AttackAndCastSpeedPlusPct, Stat.BaseSkillAreaOfEffectPlusPct, Stat.CriticalStrikeChancePlusPct })
+                Assert.Equal(body.Mods.Effects[key], revivedMods.Effects[key]);
         }
+        var unempowered = samples.First(s => s.Mods.Effects[Stat.NumberOfWispTypesOnMonster] == 0).Mods;
+        uint risen = await Game.ReviveMonster(player, variety, 83, MonsterRarity.Rare,
+            (layout.SpawnX, layout.SpawnY), unempowered, MonsterModSet.None);
+        Assert.Equal(0, player.Area.Monsters[risen].Effects[Stat.NumberOfWispTypesOnMonster]);
         var immune = original with { Effects = original.Effects.Combine(new Dictionary<uint, int> { [Stat.CannotHaveAzmeriDust] = 1 }) };
         Assert.Same(immune, MapWisps.Apply(player, variety, immune, 505, 100, 100));
     }

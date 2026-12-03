@@ -48,14 +48,22 @@ public static class MapWisps
         return amounts;
     }
 
-    public static MonsterModSet Apply(Player player, MonsterCatalog.Variety variety, MonsterModSet mods, int pack, int x, int y)
+    // Revival rebuilds rarity and species effects first. Reapply the saved colours once at the usual spawn stage.
+    internal static IReadOnlyList<ItemMod> AffixesForRevival(MonsterModSet original) =>
+        original.AppliedSources.Contains(Content, StringComparer.Ordinal)
+            ? original.Mods.Where(mod => !Kinds.Any(kind => kind.Hash == mod.Hash)).ToArray() : original.Mods;
+
+    public static MonsterModSet Apply(Player player, MonsterCatalog.Variety variety, MonsterModSet mods, int pack, int x, int y,
+        MonsterModSet? revivedFrom = null)
     {
         int wisps = MapModsOf(player)?.Get(CountStat) ?? 0;
         if (wisps <= 0 || Kinds.Count != 3 || mods.AppliedSources.Contains(Content, StringComparer.Ordinal)
             || mods.Effects[Stat.CannotHaveAzmeriDust] > 0 || mods.Effects[Stat.NumberOfWispTypesOnMonster] > 0
             || variety.Id.StartsWith("Metadata/Monsters/Daemon/", StringComparison.Ordinal)) return mods;
         int identity = pack > 0 ? pack * 397 : unchecked(x * 397 ^ y * 31 ^ variety.Row);
-        var amounts = Amounts(wisps, new Random(unchecked((int)player.Seed ^ identity ^ 0x57495350)));
+        var amounts = revivedFrom is not null && revivedFrom.AppliedSources.Contains(Content, StringComparer.Ordinal)
+            ? Kinds.Select(kind => revivedFrom.Effects[kind.Amount]).ToArray()
+            : Amounts(wisps, new Random(unchecked((int)player.Seed ^ identity ^ 0x57495350)));
         var stats = new Dictionary<uint, int>();
         var all = mods.Mods.ToList();
         int types = 0;
