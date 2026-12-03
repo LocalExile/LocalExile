@@ -29,6 +29,7 @@ public sealed class SplitArrowAndLightningArrowTests
             _ => 0, 3260, attack: true, arrows: true);
         Assert.Null(altProfile.ContactTargets);
         VerifyDeadeyeBowBuild();
+        VerifyDeadeyeDistanceContacts();
     }
 
     static void VerifyDeadeyeBowBuild()
@@ -93,6 +94,52 @@ public sealed class SplitArrowAndLightningArrowTests
             player.Area.Monsters[id] = target;
             player.Area.Grid.Set(new(id), (x, y));
             return target;
+        }
+    }
+
+    static void VerifyDeadeyeDistanceContacts()
+    {
+        var farShot = new AscendancyCatalog().Definitions.Single(d => d.Name == "Deadeye")
+            .Nodes.Values.Single(n => n.Name == "Far Shot");
+        int maximum = farShot.Stats.Single(s => s.Key == Stat.DeadeyeProjectileDamagePlusPctFinalMaxAsDistanceTravelledIncreases).Value;
+        Assert.Equal(30, maximum);
+        foreach (int distance in new[] { 20, 100 })
+        foreach (bool allocated in new[] { false, true })
+        {
+            using var f = new TriggeredSummonTests.Fixture();
+            var player = f.Player;
+            player.Use(new(1, "far-shot-build", 350, 350, 100, 100, (_, _) => true, []) { Sight = (_, _) => 2 });
+            player.Walk.Teleport(100, 100, 0); player.ProjectileRuntimeState = f.Session;
+            using var source = GameEvents.PlayerStatSources.Add("Game", (owner, stats) =>
+            {
+                if (ReferenceEquals(owner, player))
+                {
+                    stats[Stat.GlobalAlwaysHit] = 1; stats[Stat.GlobalCannotCrit] = 1;
+                    stats[Stat.DeadeyeProjectileDamagePlusPctFinalMaxAsDistanceTravelledIncreases] = allocated ? maximum : 0;
+                }
+                return stats;
+            });
+            Game.ItemsOf(player).Change(PlayerInventories.Weapon1, 1,
+                _ => new UniqueCatalog(Program.Items).Create("Windripper", new Random(392))!);
+            f.Equip(("Lightning Arrow", 20));
+            var gem = Game.GemSkillEffects(player).Single();
+            var use = Game.CaptureGemProjectile(player, f.Session, gem.Id, gem, (250, 100), new(0));
+            var shot = Assert.IsType<ProjectileOffense>(use.Payload);
+            var target = new SpawnedMonster("distance target", new(100 + distance, 100, 0), 0, 0, 1000000)
+                { ObjectId = 200, Hostile = true, NoRewards = true };
+            player.Area.Monsters[200] = target; player.Area.Grid.Set(new(200), (100 + distance, 100));
+            f.Session.Runtime.Release(use with
+            {
+                Profile = use.Profile with { Count = 1, Chain = 0, Pierce = 0, ContactTargets = null },
+                Payload = shot with
+                {
+                    Hit = GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, 1000, 1000),
+                    Poison = new(100, 100, 100, 100, 100, 20)
+                }
+            });
+            f.Session.AdvanceTo(GameServer.Core.Projectiles.ProjectileRuntime.Time(2));
+            Assert.Equal(allocated && distance == 100 ? 1300u : 1000u, target.MaxLife - target.Life);
+            Assert.Equal(allocated && distance == 100 ? 130d : 100d, target.Poisons.Strongest(2)!.Value.DamagePerSecond);
         }
     }
 
