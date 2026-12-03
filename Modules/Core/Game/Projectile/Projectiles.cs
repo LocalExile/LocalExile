@@ -514,8 +514,16 @@ public static partial class Game
         // anything else closes the open group, so no record goes out before an intent queued ahead of it.
         void Write(Func<Task> intent, bool keepsWorldGroup)
         {
-            if (!keepsWorldGroup) openWorld = null;
-            if (!Active || output.Writer.TryWrite(intent)) return;
+            lock (worldGroupGate)
+            {
+                if (!keepsWorldGroup) openWorld = null;
+                if (!Active || output.Writer.TryWrite(intent)) return;
+            }
+            CloseForOutputBacklog();
+        }
+
+        void CloseForOutputBacklog()
+        {
             // Never stall gameplay or silently lose ordered lifecycle/inventory packets on a slow socket.
             Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile output backlog exceeded 8192 intents; closing connection");
             Player.Closed = true; Invalidate(); Player.Connection.Disconnect();
@@ -591,6 +599,7 @@ public static partial class Game
             public readonly List<(uint Id, Func<byte[][]?> Snapshot, string? Log)> Items = [];
             public readonly HashSet<uint> Barred = [];
         }
+        readonly Lock worldGroupGate = new();
         WorldGroup? openWorld;
 
 
@@ -645,21 +654,29 @@ public static partial class Game
                 Enqueue(() => SendWorldRecordsNow(id, snapshot, log, create, remove, wake));
                 return;
             }
-            if (create || remove)
+            lock (worldGroupGate)
             {
-                openWorld?.Barred.Add(id);
-                Write(() => SendWorldRecordsNow(id, snapshot, log, create, remove, wake), keepsWorldGroup: true);
-                return;
+                if (!Active) return;
+                if (create || remove)
+                {
+                    openWorld?.Barred.Add(id);
+                    if (output.Writer.TryWrite(() => SendWorldRecordsNow(id, snapshot, log, create, remove, wake))) return;
+                }
+                else if (openWorld is { } open && !open.Barred.Contains(id))
+                {
+                    open.Items.Add((id, snapshot, log));
+                    return;
+                }
+                else
+                {
+                    var group = new WorldGroup();
+                    group.Items.Add((id, snapshot, log));
+                    openWorld = group;
+                    if (output.Writer.TryWrite(() => SendWorldGroup(group))) return;
+                    openWorld = null;
+                }
             }
-            if (openWorld is { } open && !open.Barred.Contains(id))
-            {
-                open.Items.Add((id, snapshot, log));
-                return;
-            }
-            var group = new WorldGroup();
-            group.Items.Add((id, snapshot, log));
-            Write(() => SendWorldGroup(group.Items), keepsWorldGroup: false);
-            openWorld = group;
+            CloseForOutputBacklog();
         }
 
         /// <summary>The life a queued 0x1b1 would give a monster the server has already killed, and so must not be written:
@@ -676,9 +693,14 @@ public static partial class Game
             return life > 0 && monsters.TryGetValue(id, out var m) && m.Dead ? life : null;
         }
 
-        async Task SendWorldGroup(List<(uint Id, Func<byte[][]?> Snapshot, string? Log)> group)
+        async Task SendWorldGroup(WorldGroup pending)
         {
-            if (ReferenceEquals(openWorld?.Items, group)) openWorld = null;
+            // Once the output reader claims this group, gameplay must start a new group for later records.
+            lock (worldGroupGate)
+            {
+                if (ReferenceEquals(openWorld, pending)) openWorld = null;
+            }
+            var group = pending.Items;
             if (group.Count == 1)
             {
                 await SendWorldRecordsNow(group[0].Id, group[0].Snapshot, group[0].Log, false, false, false);
