@@ -130,7 +130,7 @@ public static class VaalCorruption
     // 4 equal outcomes:
     //   0: no change
     //   1: 3.29 socket colour corruption (turn one random white socket non-white; fizzles to no-change when none)
-    //   2: GenerationType=5 corrupted implicit (replaces one implicit when Eldritch implicits are present, else replaces implicits)
+    //   2: GenerationType=5 corrupted implicit (replaces one random implicit when the item has several, else its implicit)
     //   3: brick to 6-affix corrupted rare (preserving fractured mods, metamod-locked affixes, enchantments, quality,
     //      memory strands and the base defence roll, restoring base art & stripping unique hidden mods, and rerolling
     //      sockets/links with 1/36 max-socket full-link chance when no gems are socketed)
@@ -164,7 +164,11 @@ public static class VaalCorruption
     static Item TransformUnique(UniqueCatalog uniques, Item item, string target, Random random)
     {
         if (uniques.Create(target, random) is not { } created) return item with { Corrupted = true };
-        created = created with { ItemLevel = item.ItemLevel, Quality = item.Quality, Corrupted = true, Identified = true };
+        created = created with
+        {
+            ItemLevel = item.ItemLevel, Quality = item.Quality, Corrupted = true, Identified = true,
+            SkinTransferSource = item.SkinTransferSource,
+        };
         return created.TypeHash == item.TypeHash ? created with { Sockets = item.Sockets, Links = item.Links } : created;
     }
 
@@ -201,11 +205,14 @@ public static class VaalCorruption
                 mods[implicitIndices[random.Next(implicitIndices.Count)]] = chosen;
             else
                 mods.Insert(0, chosen);
-            return item with { Mods = mods, Corrupted = true };
+            return WithoutLostImplicitSockets(catalog, type, item with { Mods = mods, Corrupted = true });
         }
+        return WithoutLostImplicitSockets(catalog, type, ReplaceImplicits(item, chosen) with { Corrupted = true });
+    }
 
-        var replaced = ReplaceImplicits(item, chosen) with { Corrupted = true };
-        // Replacing a socket-granting base implicit (Stygian Vise / Unset Ring) removes empty implicit sockets.
+    // Replacing a socket-granting base implicit (Stygian Vise / Unset Ring) removes empty implicit sockets.
+    static Item WithoutLostImplicitSockets(ItemCatalog catalog, ItemCatalog.BaseType type, Item replaced)
+    {
         if (replaced.Sockets.Count > 0 && !replaced.Sockets.Any(s => s.Gem is not null)
             && (type.Id == AbyssJewels.StygianVise || type.HasOneSocket))
         {
