@@ -48,12 +48,16 @@ public sealed class Formula
     // Helpers the compiled formulas call.
     static decimal Pow(decimal x, decimal n) => (decimal)Math.Pow((double)x, (double)n);
     static decimal Sqrt(decimal x) => (decimal)Math.Sqrt((double)x);
+    static decimal Log10(decimal x) => x <= 0m ? 0m : (decimal)Math.Log10((double)x);
+    static decimal Ln(decimal x) => x <= 0m ? 0m : (decimal)Math.Log((double)x);
     static decimal Divide(decimal a, decimal b) => b == 0 ? 0 : a / b;
     static decimal Remainder(decimal a, decimal b) => b == 0 ? 0 : a % b;
     static decimal Clamp(decimal x, decimal low, decimal high) => Math.Clamp(x, low, Math.Max(low, high));
     static decimal RoundAway(decimal x) => decimal.Round(x, MidpointRounding.AwayFromZero);
     static double Pow(double x, double n) => Math.Pow(x, n);
     static double Sqrt(double x) => Math.Sqrt(x);
+    static double Log10(double x) => x <= 0d ? 0d : Math.Log10(x);
+    static double Ln(double x) => x <= 0d ? 0d : Math.Log(x);
     static double Divide(double a, double b) => b == 0 ? 0 : a / b;
     static double Remainder(double a, double b) => b == 0 ? 0 : a % b;
     static double Clamp(double x, double low, double high) => Math.Clamp(x, low, Math.Max(low, high));
@@ -227,6 +231,8 @@ public sealed class Formula
                 "clamp" => Need(3, () => Call(nameof(Clamp), a[0], a[1], a[2])),
                 "pow" => Need(2, () => Call(nameof(Pow), a[0], a[1])),
                 "sqrt" => Need(1, () => Call(nameof(Sqrt), a[0])),
+                "log10" => Need(1, () => Call(nameof(Log10), a[0])),
+                "ln" => Need(1, () => Call(nameof(Ln), a[0])),
                 _ => throw Wrong($"unknown function \"{function}\""),
             };
         }

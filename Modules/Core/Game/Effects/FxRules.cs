@@ -24,11 +24,44 @@ public static class FxRules
         ["area_enter"] = "area_enter", ["area_made"] = "area_made", ["critical"] = "hit", ["custom"] = "custom", ["death"] = "death",
     };
 
+    static bool IsGrantAction(string action) =>
+        action is "grant" or "grant_unique_bundle" or "grant_mod_bundle";
+
+    static JsonObject ExtractBundleNode(string action, JsonObject with)
+    {
+        if (action == "grant")
+        {
+            return with["bundle"]?.DeepClone() as JsonObject
+                ?? throw new FormatException("the action \"grant\" needs \"bundle\"");
+        }
+        var bundle = with["bundle"]?.DeepClone() as JsonObject ?? new JsonObject();
+        if (action == "grant_unique_bundle")
+        {
+            if (with["unique"] is { } u) bundle["unique"] = u.DeepClone();
+            if (with["variant"] is { } v) bundle["variant"] = v.DeepClone();
+            if (bundle["unique"] is null)
+                throw new FormatException("the action \"grant_unique_bundle\" needs \"unique\"");
+        }
+        else if (action == "grant_mod_bundle")
+        {
+            if (with["mod"] is { } m) bundle["mod"] = m.DeepClone();
+            if (with["mods"] is { } ms) bundle["mods"] = ms.DeepClone();
+            if (with["stats"] is { } st) bundle["stats"] = st.DeepClone();
+            if (bundle["mod"] is null && bundle["mods"] is null && bundle["stats"] is null)
+                throw new FormatException("the action \"grant_mod_bundle\" needs \"mod\", \"mods\", or \"stats\"");
+        }
+        if (with["exclude_stats"] is { } ex) bundle["exclude_stats"] = ex.DeepClone();
+        if (with["include_rules"] is { } ir) bundle["include_rules"] = ir.DeepClone();
+        if (with["shows"] is { } sh) bundle["shows"] = sh.DeepClone();
+        if (with["name"] is { } nm) bundle["name"] = nm.DeepClone();
+        return bundle;
+    }
+
     static bool IsAreaGrantRow(GameDataStore.FxRuleRow row) =>
         row.Sources.Count > 0 && row.Sources.All(s => s.Kind == "area")
         && row.When.Count == 1 && row.When[0].Trigger == "active"
         && row.If.Count == 0
-        && row.Do.Count == 1 && row.Do[0].Action == "grant"
+        && row.Do.Count == 1 && IsGrantAction(row.Do[0].Action)
         && row.Do[0].Target is "enemies_area" or "players_area" or "area";
 
     static bool IsMonsterRuleRow(GameDataStore.FxRuleRow row)
@@ -249,12 +282,13 @@ public static class FxRules
                 if (row.Sources.Any(s => s.Kind != "area")) throw new FormatException("an area's rule has only \"area\" sources");
                 if (row.When.Count != 1 || row.When[0].Trigger != "active") throw new FormatException("an area's rule is \"active\": it holds while the area has the stat");
                 if (row.If.Count > 0) throw new FormatException("an area's rule has no conditions yet");
-                if (row.Do.Count != 1 || row.Do[0].Action != "grant") throw new FormatException("an area's rule does one \"grant\" so far");
-                var (_, text, target, _, _, _) = row.Do[0];
+                if (row.Do.Count != 1 || !IsGrantAction(row.Do[0].Action)) throw new FormatException("an area's rule does one \"grant\" so far");
+                var (doAction, text, target, _, _, _) = row.Do[0];
                 if (target is not ("enemies_area" or "players_area" or "area"))
                     throw new FormatException($"an area gives to \"enemies_area\", \"players_area\" or \"area\", not to \"{target}\"");
                 var with = Object(text);
-                var bundle = Game.BundleOf(JsonDocument.Parse((with["bundle"] ?? throw new FormatException("the action \"grant\" needs \"bundle\"")).ToJsonString()).RootElement);
+                var bundleNode = ExtractBundleNode(doAction, with);
+                var bundle = Game.BundleOf(JsonDocument.Parse(bundleNode.ToJsonString()).RootElement);
                 if (bundle.OfLine) throw new FormatException("an area has no line: name the template");
                 // A number: fixed, or the area's own value for the stat ({"from":"roll"}) times a scale.
                 (double Fixed, double PerPoint) Number(string name, double byDefault)
@@ -407,10 +441,10 @@ public static class FxRules
                                 with["does"]?.GetValue<string>() ?? "gain", excludeSelf,
                                 with["of"]?.GetValue<string>() == "maximum", null));
                             break;
-                        case "grant":
+                        case "grant" or "grant_unique_bundle" or "grant_mod_bundle":
                             if (target is not ("self" or "allies_near" or "enemy" or "enemies_near" or "enemies_area" or "players_area" or "area"))
-                                throw new FormatException($"monster action \"grant\" cannot target \"{target}\"");
-                            var bundleNode = with["bundle"] ?? throw new FormatException("grant needs \"bundle\"");
+                                throw new FormatException($"monster action \"{action}\" cannot target \"{target}\"");
+                            var bundleNode = ExtractBundleNode(action, with);
                             var bundle = Game.BundleOf(JsonDocument.Parse(bundleNode.ToJsonString()).RootElement);
                             actions.Add(new("grant", target, MonsterNumber.Zero, seconds,
                                 radius.Fixed == 0 && !radius.OwnRoll && radius.StatKey == 0 && bundle.Radius > 0
@@ -904,16 +938,20 @@ public static class FxRules
                     // The value, when there is one, is a percent of the listed numbers (the line's roll can be it).
                     if (Value(JsonNode.Parse(value)) is { } percent) effect["percent"] = percent;
                     break;
-                case "grant":
+                case "grant" or "grant_unique_bundle" or "grant_mod_bundle":
                     effect["kind"] = "grant";
-                    effect["bundle"] = with["bundle"]?.DeepClone() ?? throw new FormatException("the action \"grant\" needs \"bundle\"");
+                    var resolvedBundle = ExtractBundleNode(action, with);
+                    effect["bundle"] = resolvedBundle;
                     foreach (string number in (string[])["roll", "effect"])
-                        if (with.ContainsKey(number)) effect[number] = Value(with[number]) ?? throw new FormatException($"the action \"grant\" has an empty \"{number}\"");
-                    foreach (var (name, _) in with)
-                        if (name is not ("bundle" or "roll" or "effect")) throw new FormatException($"the action \"grant\" has no \"{name}\"");
+                        if (with.ContainsKey(number)) effect[number] = Value(with[number]) ?? throw new FormatException($"the action \"{action}\" has an empty \"{number}\"");
+                    if (action == "grant")
+                    {
+                        foreach (var (name, _) in with)
+                            if (name is not ("bundle" or "roll" or "effect")) throw new FormatException($"the action \"grant\" has no \"{name}\"");
+                    }
                     // The line's own rolled value, for a bundle stat that takes it.
                     effect["own"] = new JsonObject { ["from"] = "stat" };
-                    bool hasTemplate = with["bundle"]?["template"] is not null;
+                    bool hasTemplate = resolvedBundle["template"] is not null;
                     switch (target)
                     {
                         case "enemy" or "enemies_near" or "enemies_area":

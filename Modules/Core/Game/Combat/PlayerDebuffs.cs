@@ -716,7 +716,7 @@ public static partial class Game
 
     /// <summary>Maximum simultaneous self-inflicted curses on the player (default 1 + Self-Flagellation's <c>number_of_additional_curses_allowed_on_self</c>).</summary>
     public static int PlayerSelfCurseLimit(Func<uint, int> get) =>
-        1 + Math.Max(0, get(Stat.NumberOfAdditionalCursesAllowedOnSelf));
+        Wave15QuantityFormulas.ComputeCurseLimit(Math.Max(0, get(Stat.NumberOfAdditionalCursesAllowedOnSelf)));
 
     /// <summary>GameEvents.PlayerStatSources: the debuffs on the player add their stats.</summary>
     public static Dictionary<uint, int> PlayerDebuffStats(Player player, Dictionary<uint, int> sources)
