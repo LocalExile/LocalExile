@@ -49,4 +49,15 @@ sealed class MonsterIntentQueue
     }
 
     public void Clear(uint monsterId) => pending.Remove(monsterId);
+
+    /// <summary>Drains every queued monster in insertion order. The callback is the executor seam: this queue never
+    /// sends a packet or mutates a monster itself.</summary>
+    public async Task Drain(Player player, double now, Func<Player, MonsterIntent, double, Task> execute)
+    {
+        if (pending.Count == 0) return;
+        uint[] monsters = [.. pending.Keys];
+        foreach (uint monsterId in monsters)
+            foreach (var intent in Take(monsterId))
+                await execute(player, intent, now);
+    }
 }
