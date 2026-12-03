@@ -919,7 +919,8 @@ public static partial class Game
                         RemoveRallyingCryOnWeaponSwapLocked(player);
                         using (new PlayerStatScope(player, fresh: true))
                         {
-                            RecomputePoolsAndSpeed(player);
+                            if (ReconcileEnergyBlade(player)) EnergyBladeChanged(player);
+                            else RecomputePoolsAndSpeed(player);
                             ReconcileBeastCompanionsLocked(player);
                             ReconcileEquipmentSourceLifetimesLocked(player, sourcesBefore);
                         }

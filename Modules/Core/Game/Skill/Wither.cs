@@ -53,6 +53,7 @@ static partial class Game
             int same = hinders.FindIndex(h => h.Pct == pct);
             if (same < 0) hinders.Add((until, pct));
             else hinders[same] = (Math.Max(until, hinders[same].Until), pct);
+            RecordHinderChaosTakenLocked(monster, now, hinderSeconds, Get(Stat.HinderEnemyChaosDamageTakenPlusPct));
             monster.PresentationChanged?.Invoke();
         }
     }

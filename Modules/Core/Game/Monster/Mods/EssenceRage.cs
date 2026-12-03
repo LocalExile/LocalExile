@@ -20,7 +20,8 @@ public static partial class MapEssences
 
     /// <summary>A placed fire rune: its cell, the radius that sets it off, when it arms and expires, its fire damage, its
     /// burst radius and the trap object's id.</summary>
-    sealed record Rune((int X, int Y) At, double TriggerRadius, double Armed, double Until, DamagePacket Damage, uint Art, int Burst);
+    sealed record Rune((int X, int Y) At, double TriggerRadius, double Armed, double Until, DamagePacket Damage, uint Art, int Burst,
+        SpawnedMonster Source);
 
     static Task CastRunes(Player conn, SpawnedMonster monster, Player target, SpecialSpell spell)
     {
@@ -56,7 +57,7 @@ public static partial class MapEssences
             if (!free) continue;
             placed.Add(spot);
             uint art = SpawnRune(conn, catalog, spell, monster.Level, spot, stats);
-            lock (area.Runes) area.Runes.Add(new(spot, trigger, now + .5, now + duration, damage, art, burst));
+            lock (area.Runes) area.Runes.Add(new(spot, trigger, now + .5, now + duration, damage, art, burst, monster));
         }
         Console.WriteLine($"[map-content] essence rage: {count} fire runes by 0x{monster.ObjectId:x} at ({at.X}, {at.Y}), circle {circle}, burst {burst}");
         return Task.CompletedTask;
@@ -124,7 +125,8 @@ public static partial class MapEssences
         {
             if (player.Immune || InGracePeriod(player)) continue;
             int amount = (int)Math.Clamp(rune.Damage.Roll(Random.Shared).MinTotal, 0, int.MaxValue);
-            if (amount <= 0 || !TrySyntheticEnemyHit(player, DamageType.Fire, amount, block: true, spell: true, suppress: true, out _)) continue;
+            if (amount <= 0 || !TrySyntheticEnemyHit(player, DamageType.Fire, amount, block: true, spell: true, suppress: true,
+                out _, rune.Source)) continue;
             await SendWorldRecord(player, player.Id,
                 InstanceProtocol.LifeUpdate(player.Id, player.PlayerLife, player.PlayerReservedLife), "essence fire rune");
             await SendPlayerEnergyShield(player);

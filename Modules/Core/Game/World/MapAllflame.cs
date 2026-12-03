@@ -36,7 +36,8 @@ public static class MapAllflame
     {
         if (mods is null || entries.All(e => mods.Get(e.Stat) <= 0)) return source.ToList();
         var groups = source.Where(s => s.PackId > 0).GroupBy(s => s.PackId)
-            .Where(g => g.All(s => s.Rarity != MonsterRarity.Unique && !s.Pack.StartsWith(Label, StringComparison.Ordinal)))
+            .Where(g => g.All(s => s.Rarity != MonsterRarity.Unique && s.AdditionalSource is null
+                && !s.Pack.StartsWith(Label, StringComparison.Ordinal)))
             .OrderBy(g => g.Key).ToArray();
         var rng = new Random(unchecked((int)seed ^ 0x414c4c46));
         rng.Shuffle(groups);
