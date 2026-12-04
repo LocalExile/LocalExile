@@ -781,18 +781,8 @@ public static partial class Game
     public static int MeleeAttackRepeats(Player player, ushort skillId)
     {
         var gem = SupportedSkill(player, skillId);
-        var playerStats = CharacterPlayerStats(player);
-        int Stat(uint key) => gem.Stats.GetValueOrDefault(key) + playerStats.GetValueOrDefault(key);
-        if (!SkillsFor(player).IsAttack(gem.Effect) || !SkillsFor(player).IsMelee(gem.Effect)
-            || SkillsFor(player).IsChannelled(gem.Effect)
-            || Stat(global::Stat.DisableAttackRepeats) != 0 || Stat(global::Stat.DisableSkillRepeats) != 0) return 0;
-        if (SkillsFor(player).EffectId(gem.Effect) is "VaalSweep" or VaalReaveEffect)
-            return Math.Clamp(gem.Stats.GetValueOrDefault(global::Stat.BaseAttackRepeatCount), 0, 64);
-        int repeats = global::Stat.BaseMeleeAttackRepeatCount is var key
-            ? gem.Stats.GetValueOrDefault(key) : 0;
-        if (!SkillsFor(player).IsTravel(gem.Effect))
-            repeats += Math.Max(0, playerStats.GetValueOrDefault(global::Stat.NonTravelAttackSkillRepeatCount));
-        return Math.Clamp(repeats, 0, 4);
+        var skills = SkillsFor(player);
+        return skills.IsMelee(gem.Effect) ? AttackRepeatCount(skills, gem, CharacterPlayerStats(player)) : 0;
     }
 
     // Fatal Flourish ("Non-Travel Attack Skills Repeat an additional Time") repeats a ranged attack too: the bow base
@@ -803,26 +793,40 @@ public static partial class Game
     public static int RangedAttackRepeats(Player player, ushort skillId)
     {
         var playerStats = CharacterPlayerStats(player);
-        int repeats = playerStats.GetValueOrDefault(global::Stat.NonTravelAttackSkillRepeatCount);
-        if (repeats <= 0) return 0;
+        if (playerStats.GetValueOrDefault(Stat.NonTravelAttackSkillRepeatCount) <= 0) return 0;
         var gem = SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
-        int Stat(uint key) => gem.Stats.GetValueOrDefault(key) + playerStats.GetValueOrDefault(key);
-        if (!skills.IsAttack(gem.Effect) || skills.IsMelee(gem.Effect) || skills.IsTravel(gem.Effect)
-            || skills.IsChannelled(gem.Effect) || !UsesProjectileRuntime(gem.Effect)
-            || Stat(global::Stat.DisableAttackRepeats) != 0 || Stat(global::Stat.DisableSkillRepeats) != 0) return 0;
+        return skills.IsMelee(gem.Effect) ? 0 : AttackRepeatCount(skills, gem, playerStats);
+    }
+
+    /// <summary>The repeat count shared by the paid attack and its published skill record.</summary>
+    public static int AttackRepeats(Player player, ushort skillId) =>
+        AttackRepeatCount(SkillsFor(player), SupportedSkill(player, skillId), CharacterPlayerStats(player));
+
+    static int AttackRepeatCount(SkillCatalog skills, SupportedGem gem, IReadOnlyDictionary<uint, int> playerStats)
+    {
+        int Combined(uint key) => gem.Stats.GetValueOrDefault(key) + playerStats.GetValueOrDefault(key);
+        int repeats = Math.Max(0, playerStats.GetValueOrDefault(Stat.NonTravelAttackSkillRepeatCount));
+        bool melee = skills.IsMelee(gem.Effect);
+        if (!melee && repeats == 0) return 0;
+        if (!skills.IsAttack(gem.Effect) || skills.IsChannelled(gem.Effect)
+            || Combined(Stat.DisableAttackRepeats) != 0 || Combined(Stat.DisableSkillRepeats) != 0) return 0;
+        if (skills.IsTravel(gem.Effect)) repeats = 0;
         string? effect = skills.EffectId(gem.Effect);
-        if (IsBarrageGem(effect) || ArrowRain(effect) || effect == VaalVenomGyreEffect || IsTotemSkill(player, skillId)
+        if (melee)
+        {
+            if (effect is "VaalSweep" or VaalReaveEffect)
+                return Math.Clamp(gem.Stats.GetValueOrDefault(Stat.BaseAttackRepeatCount), 0, 64);
+            return Math.Clamp(gem.Stats.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount) + repeats, 0, 4);
+        }
+        if (repeats == 0 || !UsesProjectileRuntime(gem.Effect)
+            || IsBarrageGem(effect) || ArrowRain(effect) || effect == VaalVenomGyreEffect || gem.Stats.GetValueOrDefault(Stat.IsTotem) != 0
             || PlacedKind(gem) is not { Trap: false, Mine: false }) return 0;
         // shortcut: a release spends a concoction's flask charges and a steel skill's shards (CaptureGemProjectile), so
         // these keep one release until a repeat's spending is checked live.
         if (IsConcoction(effect) || gem.Stats.GetValueOrDefault(global::Stat.SteelAmmoConsumedPerUse) > 0) return 0;
         return Math.Clamp(repeats, 0, 4);
     }
-
-    /// <summary>The repeats an attack use plays: a melee attack's (Multistrike, Fatal Flourish) or a ranged one's.</summary>
-    public static int AttackRepeats(Player player, ushort skillId) =>
-        MeleeAttackRepeats(player, skillId) + RangedAttackRepeats(player, skillId);
 
     // A ranged repeat has no Multistrike stage bonus; only Fatal Flourish's final-repeat more.
     public static double RangedRepeatDamageMore(Player player, int repeat, int repeats) =>
@@ -843,8 +847,10 @@ public static partial class Game
             _ => null,
         };
         double more = stat is uint key ? Math.Max(0, 1 + gem.Stats.GetValueOrDefault(key) / 100.0) : 1;
-        int finalRepeatBonus = CharacterPlayerStats(player).GetValueOrDefault(Stat.DuelistHiddenAscendancyAttackSkillFinalRepeatDamagePlusPctFinal);
-        if (finalRepeatBonus != 0 && repeat == MeleeAttackRepeats(player, skillId))
+        var playerStats = CharacterPlayerStats(player);
+        int finalRepeatBonus = playerStats.GetValueOrDefault(Stat.DuelistHiddenAscendancyAttackSkillFinalRepeatDamagePlusPctFinal);
+        var skills = SkillsFor(player);
+        if (finalRepeatBonus != 0 && skills.IsMelee(gem.Effect) && repeat == AttackRepeatCount(skills, gem, playerStats))
             more *= Math.Max(0, 1 + finalRepeatBonus / 100.0);
         return more;
     }

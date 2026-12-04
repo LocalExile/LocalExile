@@ -636,7 +636,7 @@ public static partial class Game
             // Network stats run no calculators. The native melee action (0x141b71600) and the bow base (0x141b6eb70)
             // read this final count.
             if (SkillsFor(player).IsAttack(effect) && Stat.AttackRepeatCount is var attackRepeatKey)
-                stats[attackRepeatKey] = AttackRepeats(player, id);
+                stats[attackRepeatKey] = AttackRepeatCount(skills, supported, characterInputs);
             if (IsBladeFlurry(player, effect))
                 stats[Stat.VirtualMaxChargedAttackStages] = BladeFlurryMaxStages(own, characterInputs);
             // Cyclone's client effect reads the final radius, not the increased-area input. Match AreaSkillHit.
