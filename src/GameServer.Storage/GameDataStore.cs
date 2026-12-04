@@ -12,7 +12,7 @@ public sealed class GameDataStore : IDisposable
     public sealed record ModStatOverride(string ModId, int StatIndex, int Minimum, int Maximum);
     public sealed record LimitOverride(string Key, int Value);
     public sealed record SettingRow(string Key, double Value);
-    public sealed record UniqueWeightRow(string Name, double Weight, double RuthlessWeight);
+    public sealed record UniqueWeightRow(string Name, double Weight, double RuthlessWeight, string Confidence = "unknown");
     public sealed record CurrencyWeightRow(string CurrencyId, double Weight, int DropLevel, bool Enabled,
         string Source, string Confidence, string? Notes);
     public sealed record CurrencySourceRow(string CurrencyId, string SourceKind, string SourceId, double Weight,
@@ -20,7 +20,8 @@ public sealed class GameDataStore : IDisposable
     public sealed record BossRow(string BossId, string BossName, string? AreaId, string Category, bool Enabled);
     public sealed record BossItemRow(string BossId, string ItemId, string ItemKind, double? Chance,
         string Confidence, string Source, string? Notes, double? OverrideChance = null);
-    public sealed record CardAreaRow(string AreaId, string AreaName, string CardId, int MinMapTier, string Source);
+    public sealed record CardAreaRow(string AreaId, string AreaName, string CardId, int MinMapTier, string Source,
+        string Confidence = "unknown");
     public sealed record CardSourceRow(string CardId, string SourceKind, string SourceId, int? MinMapTier,
         int DropLevel, string Confidence, string Source, string? Notes);
     public sealed record ItemWeightRow(string Category, string ItemId, double Weight, bool Enabled, string Source,
@@ -29,8 +30,9 @@ public sealed class GameDataStore : IDisposable
         double WeightOrChance, int MinCount, int MaxCount, bool UberOnly, bool Enabled, string Confidence,
         string Source, string? Notes);
     public sealed record RewardPoolRow(string PoolId, string EntryId, double Weight, int MinLevel,
-        int MinStack, int MaxStack, bool Enabled, string Source, string? Notes);
-    public sealed record UniqueDropLevelRow(string Name, string Tier, int MinDropLevel, string Source);
+        int MinStack, int MaxStack, bool Enabled, string Source, string? Notes, string Confidence = "unknown");
+    public sealed record UniqueDropLevelRow(string Name, string Tier, int MinDropLevel, string Source,
+        string Confidence = "unknown");
     public sealed record ServerLevelAreaRow(string AreaId, bool Generated, uint? SeedInPlaceOfOne);
 
     private readonly SqliteConnection _db;
@@ -155,10 +157,10 @@ public sealed class GameDataStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = Command("SELECT name, weight, ruthless_weight FROM unique_weights ORDER BY name");
+            using var command = Command("SELECT name, weight, ruthless_weight, confidence FROM unique_weights ORDER BY name");
             using var reader = command.ExecuteReader();
             var result = new List<UniqueWeightRow>();
-            while (reader.Read()) result.Add(new(reader.GetString(0), reader.GetDouble(1), reader.GetDouble(2)));
+            while (reader.Read()) result.Add(new(reader.GetString(0), reader.GetDouble(1), reader.GetDouble(2), reader.GetString(3)));
             return result;
         }
     }
@@ -167,10 +169,10 @@ public sealed class GameDataStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = Command("SELECT name, weight, ruthless_weight FROM unique_weight_overrides ORDER BY name");
+            using var command = Command("SELECT name, weight, ruthless_weight, confidence FROM unique_weight_overrides ORDER BY name");
             using var reader = command.ExecuteReader();
             var result = new List<UniqueWeightRow>();
-            while (reader.Read()) result.Add(new(reader.GetString(0), reader.GetDouble(1), reader.GetDouble(2)));
+            while (reader.Read()) result.Add(new(reader.GetString(0), reader.GetDouble(1), reader.GetDouble(2), reader.GetString(3)));
             return result;
         }
     }
@@ -295,6 +297,7 @@ public sealed class GameDataStore : IDisposable
                 SELECT d.boss_id, d.item_id, d.item_kind, d.chance, d.confidence, d.source, d.notes, o.chance
                 FROM drop_boss_items AS d LEFT JOIN encounter_jewel_drop_overrides AS o
                   ON d.boss_id = o.boss_id AND d.item_id = o.item_id
+                WHERE d.enabled = 1
                 UNION ALL
                 SELECT o.boss_id, o.item_id, 'unique', NULL, 'unknown', 'operator override', NULL, o.chance
                 FROM encounter_jewel_drop_overrides AS o
@@ -316,14 +319,14 @@ public sealed class GameDataStore : IDisposable
         lock (_gate)
         {
             using var command = Command("""
-                SELECT area_id, area_name, card_id, min_map_tier, source
-                FROM drop_card_areas ORDER BY area_id, card_id
+                SELECT area_id, area_name, card_id, min_map_tier, source, confidence
+                FROM drop_card_areas WHERE enabled = 1 ORDER BY area_id, card_id
                 """);
             using var reader = command.ExecuteReader();
             var rows = new List<CardAreaRow>();
             while (reader.Read())
                 rows.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt32(3),
-                    reader.GetString(4)));
+                    reader.GetString(4), reader.GetString(5)));
             return rows;
         }
     }
@@ -334,7 +337,7 @@ public sealed class GameDataStore : IDisposable
         {
             using var command = Command("""
                 SELECT card_id, source_kind, source_id, min_map_tier, drop_level, confidence, source, notes
-                FROM drop_card_sources ORDER BY card_id, source_kind, source_id
+                FROM drop_card_sources WHERE enabled = 1 ORDER BY card_id, source_kind, source_id
                 """);
             using var reader = command.ExecuteReader();
             var rows = new List<CardSourceRow>();
@@ -391,7 +394,7 @@ public sealed class GameDataStore : IDisposable
         {
             if (!TableExists("drop_reward_pools")) return [];
             using var command = Command("""
-                SELECT pool_id, entry_id, weight, min_level, min_stack, max_stack, enabled, source, notes
+                SELECT pool_id, entry_id, weight, min_level, min_stack, max_stack, enabled, source, notes, confidence
                 FROM drop_reward_pools ORDER BY pool_id, entry_id
                 """);
             using var reader = command.ExecuteReader();
@@ -399,7 +402,7 @@ public sealed class GameDataStore : IDisposable
             while (reader.Read())
                 rows.Add(new(reader.GetString(0), reader.GetString(1), reader.GetDouble(2), reader.GetInt32(3),
                     reader.GetInt32(4), reader.GetInt32(5), reader.GetInt32(6) != 0, reader.GetString(7),
-                    reader.IsDBNull(8) ? null : reader.GetString(8)));
+                    reader.IsDBNull(8) ? null : reader.GetString(8), reader.GetString(9)));
             return rows;
         }
     }
@@ -409,11 +412,11 @@ public sealed class GameDataStore : IDisposable
         lock (_gate)
         {
             if (!TableExists("unique_drop_levels")) return [];
-            using var command = Command("SELECT name, tier, min_drop_level, source FROM unique_drop_levels ORDER BY name");
+            using var command = Command("SELECT name, tier, min_drop_level, source, confidence FROM unique_drop_levels ORDER BY name");
             using var reader = command.ExecuteReader();
             var rows = new List<UniqueDropLevelRow>();
             while (reader.Read())
-                rows.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2), reader.GetString(3)));
+                rows.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2), reader.GetString(3), reader.GetString(4)));
             return rows;
         }
     }

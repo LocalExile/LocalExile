@@ -21,6 +21,15 @@ The base schema is `sql/base/world/` (`drop_currency_weights`, `drop_currency_so
 `sql/updates/pending_world/` (`drop_boss_pools`, `drop_reward_pools`, `unique_drop_levels`); each row keeps its
 `source`, `confidence` (`verified`, `estimated`, `unknown`) and notes beside the value.
 
+Every loot data row has `source` and `confidence` (`unique_weights`, `unique_weight_overrides`, `valdo_box_outcomes` and
+`drop_bosses` got both, `drop_card_areas`, `drop_reward_pools` and `unique_drop_levels` got `confidence`, in
+`pending_world/7_loot_row_metadata.sql`). `verified` needs a source anyone can check; weights derived from the client's
+disenchant values or calibrated by tier are `estimated`; a row with no recorded origin is `unknown`.
+
+Retired content stays as `enabled = 0` (`drop_boss_items`, `drop_card_areas`, `drop_card_sources`, `drop_boss_pools`,
+`drop_reward_pools`, the currency and item-weight tables; the loaders skip those rows) and is not deleted, so the row and
+its source remain. DELETE is only for duplicates and broken rows.
+
 The penalty constants are ordinary `system_settings` rows, not a table:
 
 ```

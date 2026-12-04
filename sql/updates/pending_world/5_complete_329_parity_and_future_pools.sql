@@ -287,10 +287,10 @@ INSERT OR REPLACE INTO drop_currency_sources (currency_id, source_kind, source_i
   ('Metadata/Items/MapFragments/WildwoodAllflamePack', 'league', 'Betrayal', 15.0, 68, 1, 'estimated', 'poewiki-3.29', 'Allflame Ember of the Wildwood');
 
 -- 6. Fix Normal/Uber splits, Reliquary Keys & cards on existing bosses, and seed ALL 18 missing PoE 3.29 boss families.
-DELETE FROM drop_boss_pools WHERE boss_id = 'Metadata/Monsters/AtlasExiles/AtlasExile5' AND pool_group = 'guaranteed_unique' AND item_id = 'The Saviour';
-DELETE FROM drop_boss_pools WHERE boss_id = 'Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss' AND pool_group = 'guaranteed_unique' AND item_id = 'The Annihilating Light';
-DELETE FROM drop_boss_pools WHERE boss_id = 'Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBoss' AND pool_group = 'guaranteed_unique' AND item_id IN ('Nimis', 'The Devourer of Minds');
-DELETE FROM drop_boss_pools WHERE boss_id = 'Metadata/Monsters/Atziri/Atziri' AND pool_group = 'independent' AND item_id LIKE 'Metadata/Items/MapFragments/CurrencyVaalFragment2_%';
+UPDATE drop_boss_pools SET enabled = 0 WHERE boss_id = 'Metadata/Monsters/AtlasExiles/AtlasExile5' AND pool_group = 'guaranteed_unique' AND item_id = 'The Saviour';
+UPDATE drop_boss_pools SET enabled = 0 WHERE boss_id = 'Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss' AND pool_group = 'guaranteed_unique' AND item_id = 'The Annihilating Light';
+UPDATE drop_boss_pools SET enabled = 0 WHERE boss_id = 'Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBoss' AND pool_group = 'guaranteed_unique' AND item_id IN ('Nimis', 'The Devourer of Minds');
+UPDATE drop_boss_pools SET enabled = 0 WHERE boss_id = 'Metadata/Monsters/Atziri/Atziri' AND pool_group = 'independent' AND item_id LIKE 'Metadata/Items/MapFragments/CurrencyVaalFragment2_%';
 INSERT OR REPLACE INTO drop_boss_pools (boss_id, pool_group, item_id, item_kind, weight_or_chance, min_count, max_count, uber_only, enabled, confidence, source, notes) VALUES
   ('Metadata/Monsters/AtlasBosses/TheShaperBoss', 'guaranteed_unique', 'Starforge', 'unique', 4.0, 1, 1, 0, 1, 'estimated', 'poewiki-3.29', 'Normal Shaper ~4%'),
   ('Metadata/Monsters/AtlasBosses/TheShaperBoss', 'uber_unique', 'The Tides of Time', 'unique', 18.0, 1, 1, 1, 1, 'estimated', 'poewiki-3.29', 'Uber Shaper belt'),

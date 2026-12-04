@@ -59,7 +59,7 @@ public sealed class DropDataTests
                     "DELETE FROM drop_item_weights WHERE item_id = 'BadCard'", "drop_item_weights", "-1"),
                 ("INSERT INTO drop_item_weights VALUES ('card', 'BadCard', 1, 1, 't', 'sure', 'p', 's', NULL)",
                     "DELETE FROM drop_item_weights WHERE item_id = 'BadCard'", "drop_item_weights", "sure"),
-                ("INSERT INTO drop_boss_items VALUES ('BadBoss', 'BadItem', 'other', 1.5, 'estimated', 't', NULL)",
+                ("INSERT INTO drop_boss_items (boss_id, item_id, item_kind, chance, confidence, source, notes) VALUES ('BadBoss', 'BadItem', 'other', 1.5, 'estimated', 't', NULL)",
                     "DELETE FROM drop_boss_items WHERE boss_id = 'BadBoss'", "drop_boss_items", "1.5"),
                 ("INSERT INTO drop_currency_weights VALUES ('BadCurrency', 1, 101, 1, 't', 'estimated', NULL)",
                     "DELETE FROM drop_currency_weights WHERE currency_id = 'BadCurrency'", "drop_currency_weights", "101"),
@@ -73,7 +73,7 @@ public sealed class DropDataTests
                 Assert.Same(before, provider.Current);
                 Execute(path, delete);
             }
-            Execute(path, "PRAGMA ignore_check_constraints = ON; INSERT INTO unique_weights VALUES ('Bad Unique', 1.5, 1)");
+            Execute(path, "PRAGMA ignore_check_constraints = ON; INSERT INTO unique_weights (name, weight, ruthless_weight) VALUES ('Bad Unique', 1.5, 1)");
             Assert.Contains("unique_weights", Assert.Throws<InvalidOperationException>(() => GameDataWeights.Reload(store, new UniqueWeightProvider())).Message);
             Execute(path, "DELETE FROM unique_weights WHERE name = 'Bad Unique'");
             GameDataDrops.Reload(store, provider); // the clean rows load again

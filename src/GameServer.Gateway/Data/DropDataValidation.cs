@@ -21,6 +21,7 @@ public static class DropDataValidation
         {
             Chance(table, $"name={r.Name}", "weight", r.Weight, nullable: false);
             Chance(table, $"name={r.Name}", "ruthless_weight", r.RuthlessWeight, nullable: false);
+            Confidence(table, $"name={r.Name}", r.Confidence);
         }
     }
 
@@ -48,7 +49,11 @@ public static class DropDataValidation
             Confidence("drop_boss_items", key, r.Confidence);
         }
         foreach (var r in store.LoadCardAreas())
-            Level("drop_card_areas", $"area_id={r.AreaId}, card_id={r.CardId}", "min_map_tier", r.MinMapTier, 0, 16);
+        {
+            string key = $"area_id={r.AreaId}, card_id={r.CardId}";
+            Level("drop_card_areas", key, "min_map_tier", r.MinMapTier, 0, 16);
+            Confidence("drop_card_areas", key, r.Confidence);
+        }
         foreach (var r in store.LoadCardSources())
         {
             string key = $"card_id={r.CardId}, source={r.SourceKind}/{r.SourceId}";
@@ -73,9 +78,13 @@ public static class DropDataValidation
             string key = $"pool_id={r.PoolId}, entry_id={r.EntryId}";
             Weight("drop_reward_pools", key, "weight", r.Weight);
             Level("drop_reward_pools", key, "min_level", r.MinLevel, 1);
+            Confidence("drop_reward_pools", key, r.Confidence);
         }
         foreach (var r in store.LoadUniqueDropLevels())
+        {
             Level("unique_drop_levels", $"name={r.Name}", "min_drop_level", r.MinDropLevel, 1);
+            Confidence("unique_drop_levels", $"name={r.Name}", r.Confidence);
+        }
     }
 
     static void Weight(string table, string key, string column, double value)
