@@ -165,6 +165,9 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     internal DamagePacket RollBeforeDamageMultiplier(DamagePacket hit, Random random) =>
         RollHitPacket(WithPerHitChances(hit, random), random);
 
+    internal DamagePacket RollWithExtraRolls(DamagePacket hit, Random random, int extraRolls) =>
+        WithPerHitChances(hit, random).Roll(random, extraRolls);
+
     /// <summary>The per-hit chances that change the packet itself, Bomb Specialist's 50% more area damage and Harness the
     /// Void's rolled chaos, for a path that rolls the packet with its own extra rolls (placed area skills, spell totems).</summary>
     internal DamagePacket WithPerHitChances(DamagePacket hit, Random random)
