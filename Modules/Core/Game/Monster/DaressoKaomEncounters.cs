@@ -24,12 +24,23 @@ public static class DaressoKaomEncounters
     public const string GladiatorSword = "Metadata/Monsters/Gladiator/GladiatorSword";
     public const string GladiatorShield = "Metadata/Monsters/Gladiator/GladiatorSwordShield";
     public const string GladiatorLion = "Metadata/Monsters/Lion/LionColosseum";
+    const string Cassius = "Metadata/Monsters/GladiatorBosses/GladiatorBossElite";
+    const int CassiusSharedEnduranceMod = 10494; // GladiatorBossEliteSharingEnduranceCharges
+
     public static readonly string[] GladiatorTrio =
     [
         "Metadata/Monsters/GladiatorBosses/GladiatorBossSupport",
         "Metadata/Monsters/GladiatorBosses/GladiatorBossLeader",
-        "Metadata/Monsters/GladiatorBosses/GladiatorBossElite",
+        Cassius,
     ];
+
+    internal static IReadOnlyList<int> SelectGladiatorMods(string areaId, MonsterCatalog.Variety variety, IReadOnlyList<int> active)
+    {
+        if (areaId == GrandArena && variety.Id == Cassius && variety.AlternateSpeciesMods.Contains(CassiusSharedEnduranceMod)
+            && !active.Contains(CassiusSharedEnduranceMod))
+            return [.. active, CassiusSharedEnduranceMod];
+        return active;
+    }
 
     const ushort DaressoEnrageBuff = 376; // daresso_enrage
     const string EnrageStatsKey = "daresso_enrage_cycle";

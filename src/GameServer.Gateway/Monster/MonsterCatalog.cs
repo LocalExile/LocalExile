@@ -74,8 +74,10 @@ public sealed class MonsterCatalog
         public int AilmentThreshold { get; init; }
         /// <summary>The row's MinimumAttackDistance (cells).</summary>
         public int MinimumAttackDistance { get; init; }
-        /// <summary>Passive species Mods.dat rows, including encounter-specific modifiers explicitly marked active.</summary>
+        /// <summary>Passive species Mods.dat rows from ModsKeys and Special_ModsKeys.</summary>
         public IReadOnlyList<int>? ActiveSpeciesMods { get; init; }
+        /// <summary>Alternate species Mods.dat rows from ModsKeys2.</summary>
+        public IReadOnlyList<int> AlternateSpeciesMods { get; init; } = [];
         /// <summary>Area-tier Mods.dat rows applied in Part 1 (Acts 1–5), Part 2 (Acts 6–10) and Endgame (maps).</summary>
         public IReadOnlyList<int>? Part1Mods { get; init; }
         public IReadOnlyList<int>? Part2Mods { get; init; }
@@ -854,13 +856,6 @@ public sealed class MonsterCatalog
                 int[] activeSpeciesMods = new[] { "ModsKeys", "Special_ModsKeys" }
                     .SelectMany(r.Ints)
                     .Distinct().ToArray();
-                const int sharingEnduranceCharges = 10494; // Mods: GladiatorBossEliteSharingEnduranceCharges
-                // Grand Arena Cassius uses the sharing variant of his on-hit Endurance Charge modifier.
-                // The remaining ModsKeys2 entries belong to alternative stances.
-                if (id == "Metadata/Monsters/GladiatorBosses/GladiatorBossElite"
-                    && r.Ints("ModsKeys2").Contains(sharingEnduranceCharges)
-                    && !activeSpeciesMods.Contains(sharingEnduranceCharges))
-                    activeSpeciesMods = [.. activeSpeciesMods, sharingEnduranceCharges];
                 int[] part1Mods = r.Ints("Part1_ModsKeys");
                 int[] part2Mods = r.Ints("Part2_ModsKeys");
                 int[] endgameMods = r.Ints("Endgame_ModsKeys");
@@ -890,6 +885,7 @@ public sealed class MonsterCatalog
                         AilmentThreshold = ailmentThreshold,
                         MinimumAttackDistance = r.IntOrNull("MinimumAttackDistance") ?? 0,
                         ActiveSpeciesMods = activeSpeciesMods,
+                        AlternateSpeciesMods = r.Ints("ModsKeys2"),
                         Part1Mods = part1Mods,
                         Part2Mods = part2Mods,
                         EndgameMods = endgameMods,

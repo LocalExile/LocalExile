@@ -614,7 +614,8 @@ public static partial class Game
         {
             bool isMap = MapDevices.IsMapArea(player.Layout.Hash);
             int tier = Monsters.AreaTier(player.Layout.Id, player.Layout.Hash, isMap);
-            var speciesRows = MonsterCatalog.SpeciesModsForArea(variety, tier);
+            var speciesRows = DaressoKaomEncounters.SelectGladiatorMods(player.Layout.Id, variety,
+                MonsterCatalog.SpeciesModsForArea(variety, tier));
             var nextEffects = mods.Effects;
             if (speciesRows.Count > 0)
             {

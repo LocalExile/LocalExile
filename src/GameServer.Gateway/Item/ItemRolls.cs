@@ -600,7 +600,7 @@ public sealed class ItemRolls
     /// <summary>A Harvest reforge that must include one modifier with this Tags.dat tag (fire, life, attack �?�). Null when
     /// the base has no room for one at this item level.</summary>
     public Item? RollRequiredTag(Item item, ItemRarity rarity, Random rng, string tag) =>
-        rarity == ItemRarity.Rare ? RollCore(item, rarity, rng, null, null, null, false, tag, null) : null;
+        rarity == ItemRarity.Rare ? RollCore(item, rarity, rng, null, null, null, true, tag, null) : null;
 
     /// <summary>A Harvest "more/less likely to receive the same modifier types" reforge. <paramref name="percent"/> is the
     /// client parameter (900 = ten times the chance of a tag the item already has, -90 = a tenth); a local, documented

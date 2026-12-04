@@ -850,6 +850,7 @@ public static partial class Game
                     overwhelmPhysicalReduction: overwhelmPhys, cannotSuppress: cannotSuppress);
                 if ((damage > 0 || m.Impale.Stacks > 0) && AvoidsMonsterHit(m)) return true;
                 if (hallowingFlame is not null) ConsumeHallowingFlameLocked(player, m, hallowingFlame, contactAt);
+                if (m.Hostile && !m.Invulnerable) QueueMonsterColdThornsLocked(player, m, contactAt);
                 hitCode = HitCode(mitigated);
                 if (critical) damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
                 if (splashDamageMore != 1) damage = (int)Math.Floor(damage * Math.Max(0, splashDamageMore));
@@ -5859,7 +5860,7 @@ public static partial class Game
                         ignoresProximityShield: ignoresProximityShield,
                         ownHit: ownerContact,
                         reapHitOwner: reap ? player : null, critical: critical,
-                        onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(player, m, hallowingFlame, now));
+                        onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(player, m, hallowingFlame, at));
                     if (applied is not null)
                     {
                         if (bloodDebuff is not null) ApplyBloodSpellLocked(player.Area, id, m, bloodDebuff, at);

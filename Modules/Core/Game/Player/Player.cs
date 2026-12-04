@@ -364,7 +364,6 @@ public static partial class Game
         ClearGluttonyOnDeath(player);
         ClearSteelBuffsOnDeath(player);
         ClearSmokeMineSpeed(player);
-        ClearUnholyMight(player);
         ClearResonance(player);
         bool bladeEnded = false;
         if (CurrentEnergyBlade(player) is not null)

@@ -498,16 +498,22 @@ public static class PanelStats
     /// against a 0-damage, 0-accuracy attacker.
     /// </summary>
     /// <summary>Armour rating after projectile-only increased/reduced modifiers, which join ordinary armour increases.</summary>
-    public static int ProjectileArmour(CharacterStats.Pools pools, int projectilePct)
+    public static int ProjectileArmour(CharacterStats.Pools pools, int projectilePct) =>
+        ProjectileArmour(pools.Armour, pools.ArmourPct, projectilePct);
+
+    static int ProjectileArmour(int armour, int armourPct, int projectilePct)
     {
-        if (projectilePct == 0 || pools.Armour <= 0) return pools.Armour;
-        long baseline = 100L + pools.ArmourPct;
-        return baseline <= 0 ? pools.Armour
-            : (int)Math.Clamp((long)pools.Armour * Math.Max(0, baseline + projectilePct) / baseline, 0, int.MaxValue);
+        if (projectilePct == 0 || armour <= 0) return armour;
+        long baseline = 100L + armourPct;
+        return baseline <= 0 ? armour
+            : (int)Math.Clamp((long)armour * Math.Max(0, baseline + projectilePct) / baseline, 0, int.MaxValue);
     }
 
     public static List<(uint Stat, int Value)> Defence(Func<uint, int> get, CharacterStats.Pools pools,
-        int? referenceDamage, int? referenceAccuracy)
+        int? referenceDamage, int? referenceAccuracy) => Defence(get, pools, pools.Armour, referenceDamage, referenceAccuracy);
+
+    public static List<(uint Stat, int Value)> Defence(Func<uint, int> get, CharacterStats.Pools pools,
+        int armour, int? referenceDamage, int? referenceAccuracy)
     {
         var result = new List<(uint, int)>();
         int additional = ChargeEffects.Reduction(get).Physical;
@@ -516,19 +522,19 @@ public static class PanelStats
             noPhysicalReduction ? 0 : Math.Clamp(DamageModel.ArmourReduction(armour, damage) + Math.Max(0, extra), 0, DamageModel.DamageReductionCap);
         if (referenceDamage is int damage)
         {
-            result.Add((Stat.DisplayEstimatedPhysicalDamageReducitonPct, Estimate(pools.Armour, damage, additional)));
+            result.Add((Stat.DisplayEstimatedPhysicalDamageReducitonPct, Estimate(armour, damage, additional)));
             if (get(Stat.PhysicalDamageReductionRatingPlusPctAgainstProjectiles) is int projectilePct and not 0)
             {
-                int armour = ProjectileArmour(pools, projectilePct);
-                result.Add((Stat.PhysicalDamageReductionRatingAgainstProjectiles, armour));
+                int projectileArmour = ProjectileArmour(armour, pools.ArmourPct, projectilePct);
+                result.Add((Stat.PhysicalDamageReductionRatingAgainstProjectiles, projectileArmour));
                 result.Add((Stat.ArmourDiffersAgainstProjectiles, 1));
-                result.Add((Stat.DisplayEstimatedPhysicalDamageReducitonAgainstProjectilesPct, Estimate(armour, damage, additional)));
+                result.Add((Stat.DisplayEstimatedPhysicalDamageReducitonAgainstProjectilesPct, Estimate(projectileArmour, damage, additional)));
             }
             if (get(Stat.AdditionalPhysicalDamageReductionPctAgainstHits) is int againstHits and not 0)
             {
                 result.Add((Stat.ArmourDiffersAgainstHits, 1));
                 result.Add((Stat.DisplayEstimatedPhysicalDamageReductionAgainstHitsPct,
-                    Estimate(pools.Armour, damage, additional + againstHits)));
+                    Estimate(armour, damage, additional + againstHits)));
             }
         }
         if (referenceAccuracy is int accuracy)

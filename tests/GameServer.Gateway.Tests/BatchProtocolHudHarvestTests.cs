@@ -548,6 +548,26 @@ public sealed class BatchProtocolHudHarvestTests
                 && catalog.Mods.ByHash(m.Hash) is { } mod && mod.Tags.Contains("attack"));
             Assert.DoesNotContain(reforgedAttack.Item.Mods, m => m.Hash == cannotRollAttackMod.Hash);
 
+            // Tagged reforges preserve the explicitly locked affixes and still roll the recipe's required tag.
+            var rareRing = ItemCatalog.Create(catalog.Find("Coral Ring")!) with
+                { ItemLevel = 70, Rarity = ItemRarity.Rare, Identified = true };
+            var fireSuffix = new ItemMod(ModSection.Explicit, catalog.Mods.ById("FireResist1")!.Hash, [8]);
+            var lifePrefix = new ItemMod(ModSection.Explicit, catalog.Mods.ById("IncreasedLife1")!.Hash, [17]);
+            var reforgeLife = harvest.All.First(r => r.Operation == HarvestCrafting.Operation.ReforgeTag && r.Tag == "life");
+            CheckLockedReforge(reforgeLife, Stat.ItemGenerationCannotChangeSuffixes, fireSuffix, "life");
+            CheckLockedReforge(reforgeFire, Stat.ItemGenerationCannotChangePrefixes, lifePrefix, "fire");
+
+            void CheckLockedReforge(HarvestCrafting.Recipe recipe, uint lockStat, ItemMod protectedMod, string tag)
+            {
+                var modLock = catalog.Mods.All.First(m => m.Stats.Any(s => s.Id == lockStat));
+                var locked = rareRing with { Mods = [protectedMod, modLock.Roll(ModSection.Explicit, rng)] };
+                var reforged = harvest.ApplyHarvest(recipe.Hash, locked, rng);
+                Assert.NotNull(reforged?.Item);
+                Assert.Contains(reforged.Item.Mods, m => m.Hash == protectedMod.Hash && m.Values.SequenceEqual(protectedMod.Values));
+                Assert.Contains(reforged.Item.Mods, m => m.Section == ModSection.Explicit && catalog.Mods.ByHash(m.Hash) is { } mod
+                    && mod.Tags.Contains(tag));
+            }
+
             // Divination card reroll & gamble (1/1 refused, destructive 0-card outcome distinguished from refusal).
             var humility = ItemCatalog.Create(catalog.Find("Humility")!) with { StackSize = 1 };
             var rerolledCard = harvest.ApplyHarvest(RecipeById(harvest, "RerollDivinationCards").Hash, humility, rng);
