@@ -170,7 +170,7 @@ public static partial class MapEssences
     {
         if (spawn.Rarity != MonsterRarity.Rare || MapModsOf(player) is not { } mods
             || mods.Get(Stat.MapRareMonstersTrappedInEssences) <= 0
-            || MapScarabPacks.Packs.Any(p => p.Id == spawn.Pack)
+            || spawn.AdditionalSource is not null || MapScarabPacks.Packs.Any(p => p.Id == spawn.Pack)
             || Monsters.Find(spawn.Variety.ToString()) is not { Supported: true } variety) return false;
         await Enter(player);
         var area = Areas.GetValue(player.Instance, _ => new());

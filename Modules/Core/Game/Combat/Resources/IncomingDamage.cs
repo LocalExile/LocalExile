@@ -63,7 +63,7 @@ public static partial class Game
         TrimLeechLocked(player);
         if (taken.MaxTotal > 0 && player.PlayerLife > 0)
             LeechOnHitTakenLocked(player, (int)Math.Min(int.MaxValue, Math.Round(taken.MaxTotal)), now, stats);
-        RecordIncomingHitLocked(player, now, spell: false, blocked: false, suppressed: false,
+        RecordIncomingHitLocked(player, stats, now, spell: false, blocked: false, suppressed: false,
             lifeDamage: toLife, damaged: taken.MaxTotal > 0, enemy: false);
         RecentHitLifeLossOnHitLocked(player, now);
         UnhingedHitRecoveryLocked(player, now, stats);

@@ -148,6 +148,8 @@ public static partial class Game
             offense = offense.Scale(ailmentFactor * conditional * Math.Max(0, crit));
         }
         var rolled = default(HitRollModifiers).Against(t, now).ApplyDamageMultiplier(offense.Roll(random), random);
+        if (!a.Spell && !a.Secondary)
+            TryConsumeHallowingFlameLocked(player, t, ref rolled, now, isMinion: true);
         var mitigated = MitigateMonsterHit(t, rolled, now, profile?.Penetration ?? default,
             cannotPenetrateOrIgnore: m.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances], random: random);
         bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, m.Effects, t, random, supported?.Stats);

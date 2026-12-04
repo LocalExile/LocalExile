@@ -512,7 +512,10 @@ public static partial class Game
             * Math.Max(0, 1 + effects[Stat.ArmourPlusPctFinalFromSeismicCryBuff] / 100.0);
     }
 
-    internal static void GolemDieLocked(Player player, GolemState.Golem g, double now, bool emitLife = true, bool canReform = true)
+    // ownerConsumed: the owner's own skill ended it (Death Wish, Bodyswap, a Reaper's meal): not a kill for Liege of the
+    // Primordial, while a Dark Marionette still reforms after its delay.
+    internal static void GolemDieLocked(Player player, GolemState.Golem g, double now, bool emitLife = true, bool canReform = true,
+        bool ownerConsumed = false)
     {
         if (g.Monster.Dead && double.IsFinite(g.ReviveAt)) return;
         g.Monster.Dead = true; g.Monster.Life = 0; g.Monster.ActionGeneration++; g.Pending = null;
@@ -553,8 +556,16 @@ public static partial class Game
         g.Monster.Bleeds.Clear();
         g.Monster.Poisons.Clear();
         g.Hazards.Clear(); g.Pulses.Clear();
-        // Local gameplay rule: a successfully activated golem returns after two game seconds while its source remains valid.
-        g.ReviveAt = g.Definition.IsGolem ? now + 2 : double.PositiveInfinity;
+        g.ReviveAt = double.PositiveInfinity;
+        // Liege of the Primordial: "Summoned Golems are Resummoned # seconds after being Killed". Only a kill (canReform and
+        // not ownerConsumed),
+        // only a golem of the roster, only while its owner lives; GolemsTick resummons it from the same source, in this
+        // area (a dead golem is not saved, so an area change or logout cancels it), and unsummoning, recasting or the
+        // golem limit remove it without coming here.
+        if (canReform && !ownerConsumed && g.Definition.IsGolem && player.PlayerLife > 0
+            && player.Golems.All.TryGetValue(g.Id, out var rostered) && ReferenceEquals(rostered, g)
+            && GolemStat(g.Player, Stat.ReviveGolemsIfKilledByEnemiesMs) is int golemDelay and > 0)
+            g.ReviveAt = now + golemDelay / 1000d;
         // Marionette reformation also follows a lethal Infernal Legion tick or a Minion Instability explosion.
         if (canReform && g.Definition.Kind == "Spectre"
             && g.Monster.Mods.Effects[Stat.ReviveSpectreIfKilledByEnemiesMs] is int delay and > 0)

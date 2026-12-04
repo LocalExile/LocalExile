@@ -9,7 +9,7 @@ using GameServer.Core;
 public static partial class Game
 {
     sealed record SpectralTrapHand(AttackHand Hand);
-    const string TriggeredTrapEvent = "triggered_trap";
+    const string TriggeredTrapEvent = StatConditions.TriggeredTrap;
     static readonly RuleTable<PlacedSkills.Placed, SpectralTrapHand> SpectralTrapHands = new();
 
     static Penetration.PerType WithMinePenetration(Penetration.PerType hit, IReadOnlyDictionary<uint, int> caster,
@@ -892,6 +892,23 @@ public static partial class Game
         }
         placed.Landed = true;
         PlacedLandRecords(placed.Id, placed.At, bytes);
+        if (placed.Mine) HinderNearbyOnMineLandLocked(player, placed, now);
+    }
+
+    const int MineLandHinderRadius = 35;
+
+    static void HinderNearbyOnMineLandLocked(Player player, PlacedSkills.Placed placed, double now)
+    {
+        int hinderMs = (placed.Offense?.Caster ?? CharacterPlayerStats(player))
+            .GetValueOrDefault(Stat.MinesHinderNearbyEnemiesForXMsOnArming);
+        if (hinderMs <= 0) return;
+        double seconds = hinderMs / 1000.0;
+        foreach (var (_, monster) in player.Area.MonstersNear(placed.At, MineLandHinderRadius))
+        {
+            if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.Invulnerable) continue;
+            if (Dist(placed.At, monster.Walk.Position(now)) <= MineLandHinderRadius)
+                ApplyHinderLocked(monster, now, seconds: seconds);
+        }
     }
 
     // Where a trap or mine at a cell fires its projectile skill: at the nearest enemy within 60 cells that does not
@@ -1507,7 +1524,8 @@ public static partial class Game
         if (placed.Offense is not null && spell && effect == "FireTrap" && !placed.Mine)
             hitMore *= Math.Max(0, 1 + owner.GetValueOrDefault(Stat.RighteousFireSpellDamagePlusPctFinal) / 100d);
         var hitRolls = HitRollsFor(owner).ForSkill(placed.Own.GetValueOrDefault, spell,
-            elementalSkill: IsElementalSkill(player, placed.Effect), effectId: effect).ForWeapon(offenseSnapshot?.WeaponLocal);
+            elementalSkill: IsElementalSkill(player, placed.Effect), effectId: effect,
+            area: SkillsFor(player).IsArea(placed.Effect)).ForWeapon(offenseSnapshot?.WeaponLocal);
         bool attack = SkillsFor(player).IsAttack(placed.Effect);
         int burningMorePct = GolemStat(placed.Own, Stat.FlamethrowerTrapDamagePlusPctFinalVsBurningEnemies);
         int morePerCurse = GolemStat(placed.Own, Stat.ActiveSkillHitDamagePlusPctFinalPerCurseOnTarget);
@@ -1605,7 +1623,7 @@ public static partial class Game
             double targetMore = burningMorePct != 0 && BurningTarget(player, m, now)
                 ? Math.Max(0, 1 + burningMorePct / 100d) : 1;
             var rolled = WithConditionalSupportDamageLocked(player, placed.Own, !spell, m,
-                profile.Hit.Scale(hitMore).Roll(AreaRng(player), extraRolls), now);
+                hitRolls.RollWithExtraRolls(profile.Hit.Scale(hitMore), AreaRng(player), extraRolls), now);
             if (targetMore != 1) rolled = rolled.Scale(targetMore);
             if (morePerCurse != 0 && m.HasCurses)
             {
@@ -1886,7 +1904,7 @@ public static partial class Game
                     else if (placed.Mine) placed.Chain = 0;
                     else
                     {
-                        player.RecentEvents.Record(TriggeredTrapEvent, now);
+                        player.RecentEvents.RecordAmount(TriggeredTrapEvent, now);
                         int chainRadius = PlayerStat(player, Stat.NearbyTrapsWithinXUnitsAlsoTriggerOnTriggeringTrap);
                         if (chainRadius > 0)
                             foreach (var other in player.Placed.All.Values)

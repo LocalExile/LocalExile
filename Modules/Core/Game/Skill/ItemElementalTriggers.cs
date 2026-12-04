@@ -354,7 +354,7 @@ public static partial class Game
             {
                 var rng = AreaRng(player);
                 var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: true,
-                    elementalSkill: IsElementalSkill(player, gem.Effect));
+                    elementalSkill: IsElementalSkill(player, gem.Effect), area: true);
                 var mods = HitResistMods(playerStats, gem.Stats);
                 var penetration = Penetration.Of(playerStats, Stats, true, gem.Stats);
                 var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
@@ -370,7 +370,7 @@ public static partial class Game
                     bool critical = critChance > 0
                         && RollCriticalStrike(player, critChance, gem.Stats, attack: false, criticalRoll, playerStats);
                     var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
-                        packet.Roll(rng, hitRolls.DamageExtraRolls), critical: critical, attack: false, now, mods,
+                        hitRolls.RollWithExtraRolls(packet, rng, hitRolls.DamageExtraRolls), critical: critical, attack: false, now, mods,
                         PenetrationAgainst(player, id, now, penetration),
                         hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: true);
                     if (critical)
@@ -479,7 +479,7 @@ public static partial class Game
                     hitSet.Add(bestId);
                     bool critical = RollCriticalStrike(player, critChance, gem.Stats, attack: true, criticalRoll, playerStats);
                     var (damage, _, resisted, takenRules) = ResolveMonsterHit(bestMonster,
-                        packet.Roll(rng, hitRolls.DamageExtraRolls), critical: critical, attack: true, now, mods,
+                        hitRolls.RollWithExtraRolls(packet, rng, hitRolls.DamageExtraRolls), critical: critical, attack: true, now, mods,
                         PenetrationAgainst(player, bestId, now, penetration),
                         hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: false);
                     if (critical)

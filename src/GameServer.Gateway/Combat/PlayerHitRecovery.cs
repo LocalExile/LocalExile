@@ -43,6 +43,7 @@ public sealed class PlayerHitRecovery
             || hit.Suppressed && get(Stat.CannotBeStunnedBySuppressedSpellDamage) != 0
             || hit.OnlyPhysical && get(Stat.CannotBeStunnedByHitsOfOnlyPhysicalDamage) != 0
             || hit.Blocked && get(Stat.CannotBeStunnedByBlockedHits) != 0
+            || hit.HasCurrentEnergyShield && get(Stat.OccultistImmuneToStunWhileHasEnergyShield) != 0
             // Unwavering Stance: "Cannot be Stunned".
             || get(Stat.KeystoneUnwaveringStance) != 0
             || get(Stat.MaximumLifeIsOne) != 0

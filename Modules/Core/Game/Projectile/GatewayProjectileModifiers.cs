@@ -104,6 +104,7 @@ public static class GatewayProjectileModifiers
             ForkAngleRadians = Math.Min(Math.PI, target.ForkAngleRadians * forkAngleFactor),
             StopOnEnemy = target.StopOnEnemy || stopOnEnemy,
             PierceAllAfterFork = target.PierceAllAfterFork || arrows && get(Stat.ArrowsAlwaysPierceAfterForking) != 0,
+            PierceAllNearbyDistance = Math.Max(target.PierceAllNearbyDistance, get(Stat.ProjectilesPierceAllNearbyTargets) != 0 ? 35 : 0),
             SplitOnTerrain = target.SplitOnTerrain || splitOnTerrain,
             SplitAtEndOfRange = target.SplitAtEndOfRange || splitAtEndOfRange,
             ReturnChancePercent = Math.Max(target.ReturnChancePercent, Math.Clamp(get(Stat.ProjectileReturnPctChance), 0, 100)),

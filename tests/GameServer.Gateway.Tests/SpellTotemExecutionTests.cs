@@ -53,6 +53,7 @@ public sealed class SpellTotemExecutionTests
         try
         {
             await VerifySummonTotems();
+            CheckArcTotemChaosGain();
             ushort skill = Equip(player, "SkillGemFireball", "SupportGemSpellTotem");
             var gem = Game.SupportedSkill(player, skill);
             Assert.NotNull(Game.TotemVariety(player, gem.Effect));
@@ -208,6 +209,31 @@ public sealed class SpellTotemExecutionTests
             finally { session.Invalidate(); player.Closed = true; PlayerInventories.Forget(player.Character.Name!); }
         }
     }
+    static void CheckArcTotemChaosGain()
+    {
+        using var battle = new ArrowRainAndMirageTests.Battle("Arc", "Spell Totem Support");
+        var player = battle.Player;
+        player.Clock.Start();
+        battle.StatOverrides[Stat.PctChanceToGain100PctNonChaosDamageToAddAsChaosDamage] = 100;
+        var gem = Assert.Single(Game.GemSkillEffects(player));
+        var source = Game.SupportedSkill(player, gem.Id);
+        var totem = new TotemState.Totem(777, gem.Id, (100, 100), 100, 100, null)
+        { Effect = gem.Effect, SourceGem = gem.Gem, SourceHost = source.Host, SourceItem = source.SourceGem };
+        player.Totems.Place(totem, 1, 0);
+        DamagePacket? dealt = null;
+        using var observe = GameEvents.OutgoingDamage.Add("Game", (owner, _, target, packet) =>
+        {
+            if (ReferenceEquals(owner, player) && ReferenceEquals(target, battle.Enemy)) dealt = packet;
+            return packet;
+        });
+        Game.TickSpellTotemsLocked(player, new List<byte>());
+        Assert.True(totem.Sequence > 0);
+        battle.Session.AdvanceTo(ProjectileRuntime.Time(totem.NextCast) + 1);
+        Assert.NotNull(dealt);
+        Assert.True(dealt[DamageType.Lightning].Min > 0);
+        Assert.True(dealt[DamageType.Chaos].Min > 0, "Arc totem must roll the owner's guaranteed extra chaos on contact");
+    }
+
     // Artillery Ballista in a robe with a bow, with or without Focused Ballista (the only difference).
     static Player BallistaPlayer(string name, bool focused)
     {

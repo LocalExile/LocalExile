@@ -175,7 +175,7 @@ public static partial class Game
 
     static void ReleaseSkillCorpseExplosion(ProjectileSession session, uint corpseId, SpawnedMonster corpse,
         (int X, int Y) at, double now, int radius, DamagePacket basis, Func<DamagePacket, DamagePacket> resolveHit,
-        Penetration.PerType penetration, int cannotPenetrate, string skill, SkillCorpseExplosionContact? source = null,
+        IReadOnlyDictionary<uint, int> playerStats, Penetration.PerType penetration, int cannotPenetrate, string skill, SkillCorpseExplosionContact? source = null,
         Cull cull = default, LeechSources? leech = null,
         MonsterIgnites.Settings ignite = default, bool playerOwned = true)
     {
@@ -188,6 +188,7 @@ public static partial class Game
                 $"{skill} consumes corpse", remove: true);
         }
         var packet = resolveHit(basis);
+        var hitRolls = HitRollsFor(playerStats) with { AreaHit = true };
         var rng = AreaRng(player);
         var rolls = source is null ? default : HitRollsFor(source.Caster).ForSkill(source.Skill.GetValueOrDefault, spell: false);
         var blind = source is null ? default : BlindHitInput.Capture(source.Caster, source.Skill);
@@ -196,7 +197,8 @@ public static partial class Game
             if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || Dist(at, enemy.Walk.Position(now)) > radius)
                 continue;
             var added = PoachersAddedPhysical(enemy, now);
-            var contact = added.IsZero ? packet : resolveHit(basis.Add(DamageType.Physical, added)).Roll(rng);
+            var contact = added.IsZero ? hitRolls.WithPerHitChances(packet, rng)
+                : hitRolls.RollWithExtraRolls(resolveHit(basis.Add(DamageType.Physical, added)), rng, 0);
             bool invert = false;
             if (source is not null)
             {
@@ -407,6 +409,7 @@ public static partial class Game
             totalPacket = totalPacket.Add(SecondaryKillExplosionPacket(corpse.MaxLife, annElement, 10, playerStats, conversion));
         if (totalFirePercent > 0)
             totalPacket = totalPacket.Add(SecondaryKillExplosionPacket(corpse.MaxLife, DamageType.Fire, totalFirePercent, playerStats, conversion));
+        var hitRolls = HitRollsFor(playerStats) with { AreaHit = true };
         var penetration = Penetration.Of(playerStats, Stats, attack: false);
         int cannotPenetrate = Get(Stat.CannotPenetrateOrIgnoreElementalResistances);
         bool lowestResist = Get(Stat.ElementalDamageResistedByLowestElementalResistance) != 0;
@@ -431,12 +434,15 @@ public static partial class Game
             if (!m.Hostile || m.Dead || m.Life == 0 || ReferenceEquals(m, corpse)) continue;
             if (Dist(m.Walk.Position(now), at) > radius) continue;
             var added = PoachersAddedPhysical(m, now);
-            var contact = totalPacket;
-            if (!added.IsZero)
+            DamagePacket contact;
+            if (added.IsZero) contact = hitRolls.WithPerHitChances(totalPacket, rng);
+            else
             {
                 var addedPacket = PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Physical, added), Get,
                     conversion, spell: false, area: true, secondary: true);
-                contact = contact.Add(addedPacket.Roll(rng));
+                contact = totalPacket.PendingChaosGain.IsZero && addedPacket.PendingChaosGain.IsZero && hitRolls.MoreAreaDamageChance <= 0
+                    ? totalPacket.Add(addedPacket.Roll(rng))
+                    : hitRolls.RollWithExtraRolls(totalPacket.Add(addedPacket), rng, 0);
             }
             var mitigated = MitigateMonsterHit(m, contact, now, PenetrationAgainst(player, id, now, penetration),
                 cannotPenetrate, lowestResist);

@@ -760,6 +760,10 @@ public static class GameEvents
     /// built from: a module returns it changed. A hit is built without a connection, so this runs for every player's attacks:
     /// a subscriber acts only on a stat of its own.</summary>
     public static readonly GameEvent<Func<DamagePacket, Func<uint, int>, DamagePacket>> AttackHit = new();
+    /// <summary>A spell's hit by damage type, after conversion and the increases and before the roll, with the stats and the
+    /// skill types it was built from: a module returns it changed. Like <see cref="AttackHit"/>, it runs for every player's
+    /// spells, so a subscriber acts only on a stat of its own.</summary>
+    public static readonly GameEvent<Func<DamagePacket, Func<uint, int>, IReadOnlySet<int>, DamagePacket>> SpellHit = new();
     /// <summary>More cast speed for this cast in percent, from the stats the cast reads; 0 for none. Each answer multiplies.</summary>
     public static readonly GameEvent<Func<Player, Func<uint, int>, int>> CastSpeedMore = new();
     /// <summary>A module's own final percent on the radius within which Beyond portals merge, from the stats the area
@@ -992,6 +996,12 @@ public static class GameEvents
     public static DamagePacket WithAttackHit(DamagePacket hit, Func<uint, int> get)
     {
         foreach (var subscriber in AttackHit.Snapshot) hit = subscriber.Run(hit, get);
+        return hit;
+    }
+
+    public static DamagePacket WithSpellHit(DamagePacket hit, Func<uint, int> get, IReadOnlySet<int> skillTypes)
+    {
+        foreach (var subscriber in SpellHit.Snapshot) hit = subscriber.Run(hit, get, skillTypes);
         return hit;
     }
 

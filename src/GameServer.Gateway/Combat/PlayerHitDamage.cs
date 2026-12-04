@@ -12,17 +12,40 @@ public static class PlayerHitDamage
     // Each damage type's increased stat ({type}_damage_+%), by DamageType.
     static readonly uint[] TypedIncreased = [.. Enum.GetValues<DamageType>().Select(t => Stat.Of($"{t.ToString().ToLowerInvariant()}_damage_+%"))];
 
+    /// <summary>The modified hit. With a chance to gain non-chaos damage as extra chaos, the packet also carries the chaos
+    /// a 100% gain adds through this same pipeline (<see cref="DamagePacket.PendingChaosGain"/>), so the gained chaos
+    /// takes chaos modifiers and those of its source types and obeys damage-type prohibitions; the hit roll adds the
+    /// share it rolls.</summary>
     public static DamagePacket Resolve(DamagePacket raw, Func<uint, int> get, DamageConversion conversion,
         bool spell, bool melee = false, bool area = false, bool projectile = false,
         IEnumerable<(uint Id, int Value)>? supportModifiers = null, IReadOnlySet<int>? skillTypes = null,
         bool secondary = false, bool wieldingWand = false, bool retaliation = false, long additionalIncreased = 0, bool wieldingBow = false,
         HitIncreases additional = default, bool trackPhysicalOrigin = false, Func<DamageTypeHistory, double>? typedMore = null)
     {
+        var modifiers = supportModifiers?.ToArray() ?? [];
+        var hit = ResolveOnce(raw, get, conversion, spell, melee, area, projectile, modifiers, skillTypes, secondary,
+            wieldingWand, retaliation, additionalIncreased, wieldingBow, additional, trackPhysicalOrigin);
+        if (get(Stat.PctChanceToGain25PctNonChaosDamageToAddAsChaosDamage) <= 0
+            && get(Stat.PctChanceToGain50PctNonChaosDamageToAddAsChaosDamage) <= 0
+            && get(Stat.PctChanceToGain100PctNonChaosDamageToAddAsChaosDamage) <= 0) return hit;
+        // Gains are linear in their percentage, so the 100% difference scales to any rolled sum of the three.
+        var fullGain = conversion.Clone();
+        foreach (var type in DamageTypes.ConversionOrder)
+            if (type != DamageType.Chaos) fullGain.AddGain(type, DamageType.Chaos, 100);
+        var gained = ResolveOnce(raw, get, fullGain, spell, melee, area, projectile, modifiers, skillTypes, secondary,
+            wieldingWand, retaliation, additionalIncreased, wieldingBow, additional, trackPhysicalOrigin);
+        return hit.WithPendingChaosGainFrom(gained);
+    }
+
+    static DamagePacket ResolveOnce(DamagePacket raw, Func<uint, int> get, DamageConversion conversion,
+        bool spell, bool melee, bool area, bool projectile, (uint Id, int Value)[] modifiers, IReadOnlySet<int>? skillTypes,
+        bool secondary, bool wieldingWand, bool retaliation, long additionalIncreased, bool wieldingBow,
+        HitIncreases additional, bool trackPhysicalOrigin)
+    {
         // Secondary damage (Bear Trap, Herald of Ice's shatter) is neither an attack nor a spell: only the generic,
         // area and projectile buckets apply, and no attack/spell support classification.
         spell = spell && !secondary;
         melee = !spell && !secondary && melee;
-        var modifiers = supportModifiers?.ToArray() ?? [];
         // Preserve native area/projectile support classification, but do not let contradictory supplied flags turn
         // an attack into a spell or admit melee-only modifiers on a spell. The explicit hit context owns that family.
         var supportTypes = new HashSet<int>(skillTypes ?? ContextTypes(spell, melee, area, projectile));
@@ -166,6 +189,7 @@ public static class PlayerHitDamage
         if (spell && supportTypes.Contains(36) && get(Stat.TriggeredSkillsTriggerFromTriggerbots) != 0
             && get(Stat.TriggerbotsDamagePlusPctFinalWithTriggeredSpells) is var triggerbotMore and not 0)
             result = result.Scale(Math.Max(0, 1 + triggerbotMore / 100.0));
+        if (spell) result = GameEvents.WithSpellHit(result, get, supportTypes);
         double essenceLowLife = DamageStats.EssenceLowLifeMore(get);
         if (essenceLowLife != 1) result = result.Scale(essenceLowLife);
         if (attack && additional.AttackMorePct is int attackMore and not 0)

@@ -165,7 +165,7 @@ public static partial class Game
         if (use.MirageAttack is { } mirage)
             ignite = RepeatAilment(ignite, mirage.AilmentMore);
         bool ownerContact = use.OwnerContact && use.MirageAttack is null;
-        ReleaseSkillCorpseExplosion(session, corpseId, corpse, at, now, radius, basis, Resolve,
+        ReleaseSkillCorpseExplosion(session, corpseId, corpse, at, now, radius, basis, Resolve, stats,
             Penetration.Of(stats, Stats, attack: false, own), Get(Stat.CannotPenetrateOrIgnoreElementalResistances), "Infernal Blow",
             source: new(use.Gem.Effect, stats, own, ownerContact), cull: Cull.Of(null, own, critical: false, spell: false),
             leech: ownerContact ? SecondaryHitLeechSources(stats, own) : null, ignite: ignite, playerOwned: ownerContact);
