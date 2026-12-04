@@ -106,3 +106,22 @@ manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for 
 | Fossils | via Delve/Blight/Expedition/Harvest/Legion | — | — | `drop_item_weights` (fossil) | — | out-of-scope as a standalone source | — | — |
 | Harvest card gamble | `HarvestCrafting` | — | — | — | — | out-of-scope: crafting | — | — |
 | gm-commands | `Mods/Source/gm-commands` | — | — | — | — | out-of-scope: a mod | — | — |
+
+## Encounter-only uniques without an encounter source (E4.3, 2026-12-04)
+
+`unique_items.encounter_only = 1` keeps a unique out of the global pool, so it drops only where an encounter names it.
+Counted on world.db plus the pending updates: 665 names; 267 have a poewiki/poedb-sourced encounter row
+(`drop_boss_pools`, `drop_boss_items` with confidence `estimated`, `valdo_box_outcomes`).
+
+| Group | Data location | Count | Status |
+|---|---|---|---|
+| Boss rows with confidence `unknown` only (Elder 10, Shaper 11, Lycia 4, Olroth 2, Uber Fear 2, Exarch, Eater, Uber Dread, Atziri, Maven 1 each) | `drop_boss_items` (NULL chance) | 34 names | unknown-source; not rolled while the boss has a sourced unique pool |
+| Settlers Admiral, Bandit Lord, Black Knight boss uniques | `drop_reward_pools` (pending 9_r) | 4 names | unknown-source (server estimate) |
+| Blight chest uniques, Stranglegasp | `BlightChests` name list; chances `blight.unique.*` (pending 9_1) | 7 names | unknown-source |
+| Velka uniques | `DeepwaterVelka.UniqueDropWeights` | 5 names | unknown-source |
+| Breach Genesis special uniques without a row | `BreachGenesisTree` list | 8 of 39 | unknown-source |
+| Simulacrum uniques without a row (The Front Line, Natural Affinity) | `SimulacrumRewards` list | 2 of 9 | unknown-source |
+| No encounter row anywhere (Replicas, timeless jewels, Labyrinth, former Fated and league-vendor uniques...) | only `unique_drop_levels` (a level floor) | 391 names | missing: no encounter attribution; a module may still create them (Heist, Legion, Labyrinth) |
+
+A name list comes from `unique_items` (`encounter_only = 1`) minus the names in the tables above; nothing in this
+section was matched to a retail source.
