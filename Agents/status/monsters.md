@@ -147,6 +147,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `Modules/Core/Game/Monster/AreaEncounterHost.cs`, `GruthkulEncounter.cs`.
   Docs: [actor-runtime stage 1](../docs/refactor/actor-runtime/01-area-controller-host.md),
   [stage 2](../docs/refactor/actor-runtime/02-shared-encounter-model.md).
+- Atlas pinnacle and memory bosses are stepped by the same area encounter host: one fight step per
+  area frame, every viewer bound, no per-fight gate; scripted swings run on the area intent executor.
+  All 15 `AtlasBossFight` subclasses and `LifePhaseGate` are unchanged. Sirus keeps its static fight
+  in `AtlasExilesBoss5`; `SirusFight` covers the Gauntlet/Standalone/Mirage varieties.
+  Code: `Modules/Core/Game/Monster/AtlasBosses.cs`, `AtlasBossFight.cs`, `AreaEncounterHost.cs`.
+  Docs: [actor-runtime stage 3](../docs/refactor/actor-runtime/03-atlas-boss-host.md).
 - Monsters fight back: their first granted effect as a non-pathing skill with MonsterVarieties attack time, reach and
   level damage. Leap goats use their melee swing when their first attack is the leap damage payload.
   Monsters swing when in reach and the player's life goes down after evasion, armour and block;

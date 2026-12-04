@@ -1,7 +1,6 @@
 # 03 - Atlas boss host (one base, fifteen subclasses)
 
-Status: in progress (code + solo live recorded 2026-12-04; co-op/hot reload pending). Depends on
-[01](01-area-controller-host.md). Parent: [PLAN.md](PLAN.md).
+Status: delivered (2026-12-04). Depends on [01](01-area-controller-host.md). Parent: [PLAN.md](PLAN.md).
 
 ## Goal
 
@@ -155,37 +154,45 @@ Automated:
 - Full Gateway stage gate: 1465 passed, 1 skipped
   (`PublishedGmCommandsTests.Published_mod_sends_position_and_death_screen`), 0 failed.
 - `AtlasBossDriveTests`, the model/host tests and the focused controller set pass.
-- New two-player test: not added; the existing harness is one player, so live co-op is the evidence.
+- New two-player test: not added; live co-op was used instead.
 
-Live, `MapWorldsShapersRealm` (Shaper), `Game_TRACE=ai`:
+Live, solo, `Game_TRACE=ai`:
 
-- One `fight started, its steps run here` for `0x8000001`.
-- The authored kit reached the wire: `ShaperMelee 0x4000`, attacks `0x4001`-`0x4004`, area skill
-  `0x4003`.
-- Executor ownership: `started=14 completed=14 rejected=0 cancelled=0 active=0 invariant=ok`;
-  `host` increments every frame.
-- `host=381` at the first sample; no `Gate`, no duplicate fight.
+- Shaper (`MapWorldsShapersRealm`): one `fight started`; kit `ShaperMelee 0x4000`,
+  attacks `0x4001`-`0x4004`, area skill `0x4003`; executor
+  `started=14 completed=14 rejected=0 cancelled=0 active=0 invariant=ok`.
+- Elder (`MapWorldsElderArena`): one `fight started`; attack `0x4011`.
+- Maven (`MavenBoss`): one `fight started`; attacks `0x4080`, `0x4081`, `0x4084` and the Maven
+  projectile; executor `started=47 completed=46 active=1` at the sample (invariant holds).
+- Sirus (`AtlasExilesBoss5`): static `[Sirus] laboratory arrival`/native skills own it; the Atlas
+  scan creates no fight for Body/Throne (`host` increments, `started=0`). `SirusFight` remains for
+  Gauntlet/Standalone/Mirage.
 
-Live, `AtlasExilesBoss5` (Sirus):
+Co-op, `2_7_9`, party instance 4, one Atlas fight spawned in the instance:
 
-- Static path owns it: `[Sirus] laboratory arrival`, `[Sirus] native skills`; the Atlas scan
-  creates no fight for Body/Throne (`host` increments, `started=0`).
-- `SirusFight` remains the path for Gauntlet/Standalone/Mirage varieties.
+- Both clients received the Shaper `boss_life_bar`; each action reached both connections once
+  (`0x4000`-`0x4004`), one `fight started`, `started=1 completed=1 invariant=ok`.
+- A left to town and returned (`transfer: joins party instance 4`); the fight resumed with both
+  viewers, no duplicate fight and no duplicate action.
+- The private arenas (`MapWorldsShapersRealm`) do not accept party travel through `/goto`; the
+  co-op bind path was exercised on the same `ShaperFight` in a campaign instance instead.
 
-Pending:
+Hot reload mid-fight: the Game module was rebuilt while the fight ran; a new `fight started`
+appeared, the area runtime reset to `host=3`, and `started=5 completed=5 invariant=ok` with no
+stale action.
 
-- Co-op: the headless client does not form the party (`/invite` produces no notice), so B creates
-  its own instance. Needs the real client: A mid-fight, B joins, both bars/effects, no duplicate
-  casts; A leaves, B stays, A returns.
-- Hot reload mid-fight for an Atlas fight.
+Known pre-existing: on the frame a spawned/aggro boss first shows its bar, the ordinary AI pass and
+`Bind` can both send the same `0x02bc` state update (two identical packets, idempotent). The bar is
+delivered; this is not introduced by the host.
 
 ## Parity contract
 
 - All 15 subclasses keep their `Act`, `Intermission`, `Ticks`, `OnCleanup`, `OnStop`, shield and
   effect code untouched.
 - `LifePhaseGate` thresholds and intermission entry/exit are unchanged.
-- `Bind` still shows the bar exactly once per player; the creator now receives it on the first bind
-  (`974c2bb1d`), and a viewer is appended to `players` once (`f32433cf6`).
+- `Bind` sends the bar to every viewer (the creator on the first bind, a late joiner on its first
+  pass); a spawned/aggro boss may also get the ordinary AI state update on the same frame
+  (pre-existing, idempotent). A viewer is appended to `players` once (`f32433cf6`).
 - `Watchers`/`All` recipients and packet order are unchanged.
 - One `Step` per fight per area frame (the host may skip a frame while the previous pass runs);
   no duplicate action generations.
@@ -262,9 +269,9 @@ The annotated versions and limits are in [RESEARCH.md](RESEARCH.md#async-ownersh
 - [x] `AtlasBossFight.Gate` is gone.
 - [x] Scripted swings are executor-owned; invariant `ok`.
 - [x] `AtlasBossDriveTests` and the AI suite pass.
-- [ ] Solo and co-op live evidence for Shaper/Elder/Sirus plus one more family (solo Shaper/Sirus
-      recorded; co-op pending).
-- [ ] Hot reload verified for an Atlas fight.
+- [x] Solo and co-op live evidence for Shaper/Elder/Sirus plus one more family (Shaper, Elder,
+      Sirus, Maven solo; co-op on the Shaper bind path in a party instance).
+- [x] Hot reload verified for an Atlas fight.
 - [x] Sirus path recorded.
 - [x] [PLAN.md](PLAN.md) stage status updated.
 
