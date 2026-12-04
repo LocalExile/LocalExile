@@ -9,9 +9,9 @@ readonly record struct MonsterControllerContext(
     MonsterAttack Attack,
     GrantedSkill? Skill);
 
-/// <summary>One scripted monster/encounter controller. This stage only requires <see cref="Matches"/>; the lifecycle
-/// members are the seam later stages move existing controllers onto. Defaults are no-ops so a descriptor can be added
-/// before its controller is migrated.</summary>
+/// <summary>One scripted monster/encounter controller. This stage only requires <see cref="Matches"/>; <see cref="Bind"/>
+/// starts a fight and <see cref="Tick"/> is the <see cref="BossEncounter"/> seam later stages replace. Defaults are no-ops so
+/// a descriptor can be added before its controller is migrated.</summary>
 interface IMonsterController
 {
     string Name { get; }
@@ -24,14 +24,6 @@ interface IMonsterController
     Task Bind(Player player, uint id, SpawnedMonster monster) => Task.CompletedTask;
 
     Task Tick(Player player, uint id, SpawnedMonster monster, double now) => Task.CompletedTask;
-
-    void OnDamaged(Player player, uint id, SpawnedMonster monster, int damage, double now) { }
-
-    void OnAddDied(Player player, uint id, SpawnedMonster monster, SpawnedMonster add, double now) { }
-
-    void OnPlayerLeft(Player player, uint id, SpawnedMonster monster) { }
-
-    Task Cleanup(Player player, uint id, SpawnedMonster monster) => Task.CompletedTask;
 }
 
 /// <summary>A registry entry for an existing controller whose variety predicate is still its public entry point. A
@@ -78,8 +70,8 @@ sealed class KingInMistsController : IMonsterController
 /// <c>IsBossControllerVariety</c> order; predicates must stay disjoint, which the registry test checks.
 /// <para>State policy: the registry itself is stateless. Atlas fights live in a <c>Store&lt;InstanceState, ...&gt;</c>,
 /// the King keeps his own instance store, and the variety match cache is a <c>RuleTable</c>. They survive within an
-/// instance and reset on instance or module unload. Per-player cleanup is a default no-op until Stage 7 gives the area
-/// one owner for bind/leave/cleanup.</para></summary>
+/// instance and reset on instance or module unload. The per-player cleanup hooks are gone: the area host owns the bind
+/// and the step, and each fight owns its own task and cleanup.</para></summary>
 static class MonsterControllers
 {
     static readonly IMonsterController[] Controllers =
