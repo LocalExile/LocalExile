@@ -18,6 +18,8 @@
     .venv/Scripts/python.exe scripts/dev/client_control.py character:delete CampaignWitch
     .venv/Scripts/python.exe scripts/dev/client_control.py waypoint:travel 1_1_town
     .venv/Scripts/python.exe scripts/dev/client_control.py area:wait 1_1_2
+    .venv/Scripts/python.exe scripts/dev/client_control.py pause
+    echo '{"command":"pause","pause":false}' | .venv/Scripts/python.exe scripts/dev/client_control.py --stdio
     .venv/Scripts/python.exe scripts/dev/client_control.py item:pickup 1027
     echo '{"command":"character:create","name":"CampaignWitch","class":"Witch"}' | .venv/Scripts/python.exe scripts/dev/client_control.py --stdio
     echo '{"command":"inventory:pickup","inventoryId":1,"id":1027}' | .venv/Scripts/python.exe scripts/dev/client_control.py --stdio
@@ -783,6 +785,11 @@ class ClientControl:
                 ports = connection_ports(self.pid, stack_port("gateway"))
                 result["replies"] = collect_replies(start, request.get("wait", 1.5), ports=ports)
             return result
+        if command == "pause":
+            # C->S 0x1d4: 01 pauses, 00 resumes; the Gateway answers S->C 0x1d3. Only an area
+            # outside a town or hideout accepts it.
+            paused = bool(request.get("pause", True))
+            return {**self.rpc("interaction", bytes=[0x01, 0xd4, 1 if paused else 0]), "paused": paused}
         if command == "object:interact":
             target = int(request["id"])
             if not 0 < target <= 0xffffffff:
