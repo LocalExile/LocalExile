@@ -523,9 +523,10 @@ public sealed class SpellTotemExecutionTests
             listener.Start(); var accepting = listener.AcceptTcpClientAsync();
             writer.Connect(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
             reader = accepting.GetAwaiter().GetResult();
+            var peerStream = reader.GetStream();
             drain = Task.Run(async () =>
             {
-                try { var buffer = new byte[65536]; while (await reader.GetStream().ReadAsync(buffer) > 0) { } }
+                try { var buffer = new byte[65536]; while (await peerStream.ReadAsync(buffer) > 0) { } }
                 catch (Exception e) when (e is IOException or ObjectDisposedException) { }
             });
         }

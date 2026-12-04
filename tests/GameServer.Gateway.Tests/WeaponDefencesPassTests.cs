@@ -72,7 +72,7 @@ internal sealed class WeaponDefencesPassTests
         Game.AdvancePlayerAilmentsLocked(player, 0, 1, cloakStats);
         Assert.Equal(930u, player.PlayerLife);
 
-        // Ignite with Divine Flesh (50% Fire DoT taken as Chaos): 75% Fire Res -> 125 to ES, 0% Chaos Res -> 500 to Life.
+        // Ignite with Divine Flesh (50% Fire DoT taken as Chaos): 75% Fire Res -> 125 to Life, 0% Chaos Res -> 500 to Life.
         player.IncomingAilments.Clear();
         player.ElementalAilments.Clear();
         player.PlayerLife = 1000;
@@ -85,8 +85,8 @@ internal sealed class WeaponDefencesPassTests
         player.ElementalAilments.Inflict(PlayerElementalAilments.Kind.Ignite, magnitude: 1000, seconds: 4, now: 0,
             divineFleshStats.GetValueOrDefault, new Random(1));
         Game.AdvancePlayerAilmentsLocked(player, 0, 1, divineFleshStats);
-        Assert.Equal(375u, player.EnergyShield.Current); // 500 - 125 Fire DoT
-        Assert.Equal(500u, player.PlayerLife);           // 1000 - 500 Chaos DoT bypassing ES
+        Assert.Equal(500u, player.EnergyShield.Current); // Divine Flesh bypasses the shield for both types.
+        Assert.Equal(375u, player.PlayerLife);           // 1000 - 125 Fire DoT - 500 Chaos DoT
 
         // 5. Runebinder (-1 max totems) & Totem passive helpers + totem life regen.
         var totemStats = new Dictionary<uint, int>

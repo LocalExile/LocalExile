@@ -6,7 +6,8 @@ readonly record struct MonsterTargetContext(
     SpawnedMonster Monster,
     (int X, int Y) At,
     double Distance,
-    double Now);
+    double Now,
+    double NoticeFactor = 1);
 
 /// <summary>Whether the acting player owns this monster for the current AI pass. The selectors are ordered by priority:
 /// decoy, taunt, then the priority-aware nearest rule.</summary>
@@ -23,7 +24,10 @@ public static partial class Game
     {
         public static (double Distance, bool Taunted) Of(in MonsterTargetContext context)
         {
-            var (owner, id, m, at, distance, now) = context;
+            var (owner, id, m, at, distance, now, noticeFactor) = context;
+            double noticeRange = Math.Max(1, MonsterNoticeRange(m));
+            if (!m.Aggro && noticeFactor != 1 && distance > noticeRange * noticeFactor)
+                return (double.PositiveInfinity, false);
             if (m.Attack is null || InTown(owner) || InGracePeriod(owner)) return (distance, false);
             var minion = GolemTargetLocked(owner, id, m, at, now, distance);
             double best = minion.G is null ? distance : Math.Min(distance, minion.Distance);
@@ -123,20 +127,28 @@ public static partial class Game
             var candidate = MonsterTargetPriority.Of(context);
             var incumbentTarget = context.Monster.Target;
             bool live = TargetLive(incumbentTarget, context.Player);
-            double reach = Math.Max(1, !context.Monster.Aggro
-                ? MonsterNoticeRange(context.Monster)
-                : live ? context.Monster.AggroRange : MonsterLeashRange(context.Monster));
+            double noticeRange = Math.Max(1, MonsterNoticeRange(context.Monster));
+            double reach = !context.Monster.Aggro
+                ? noticeRange
+                : Math.Max(1, live ? context.Monster.AggroRange : MonsterLeashRange(context.Monster));
             if (candidate.Distance > reach) return false;
             if (live && ReferenceEquals(incumbentTarget, context.Player))
             {
-                if (!context.Monster.Aggro && candidate.Distance > MonsterNoticeRange(context.Monster))
+                if (!context.Monster.Aggro && candidate.Distance > noticeRange)
                     context.Monster.Target = null; // gave up: free for whoever comes
                 return true;
             }
             if (live && incumbentTarget is { } incumbent)
             {
                 double dt = Dist(context.At, incumbent.Walk.Position(context.Now));
-                var prior = MonsterTargetPriority.Of(context with { Player = incumbent, Distance = dt });
+                double incumbentFactor = context.Monster.Aggro || dt > noticeRange
+                    ? 1 : PlayerNoticeRangeFactor(incumbent, context.Now);
+                var prior = MonsterTargetPriority.Of(context with
+                {
+                    Player = incumbent,
+                    Distance = dt,
+                    NoticeFactor = incumbentFactor,
+                });
                 if (prior.Taunted || (!candidate.Taunted && candidate.Distance + TargetMargin >= prior.Distance))
                     return false;
             }

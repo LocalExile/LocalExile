@@ -229,6 +229,7 @@ public static partial class Game
                         ServerTrace.Ai ? $"0x01ac monster 0x{intent.Id:x} action ended" : null);
             }
             await SendMonsterAiOrders(player, plan);
+            await SendMonsterTrails(player, plan);
             swingsDispatched = await MonsterAiActions(player, cadence, plan);
         }
         finally
@@ -249,6 +250,13 @@ public static partial class Game
     {
         cadence.CompleteSwing(m, action);
         if (m.SwingGeneration == action) m.SwingGeneration = null;
+    }
+
+    static async Task SendMonsterTrails(Player player, MonsterAiPlan plan)
+    {
+        if (plan.ArcticTrails is not { } trails) return;
+        foreach (var (owner, at, seconds) in trails)
+            await MonsterSkills.PlaceArcticTrail(player, owner, at, seconds);
     }
 
     // The pass's upkeep, before its plan as in the AI loop: summons running out, traps, markers, grounds, debuffs.

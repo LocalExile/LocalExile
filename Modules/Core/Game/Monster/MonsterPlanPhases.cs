@@ -19,7 +19,7 @@ public static partial class Game
 {
     /// <summary>Leash, target ownership, aggro acquisition, and the brain mirror. Returns <c>Skip</c> when the caller must
     /// continue to the next monster; otherwise <c>Decoy</c> is the decoy the later branches use.</summary>
-    static MonsterTargetPhaseResult PlanMonsterTarget(in MonsterPlanStep step, bool runner, double distance)
+    static MonsterTargetPhaseResult PlanMonsterTarget(in MonsterPlanStep step, bool runner, double distance, double playerNoticeFactor)
     {
         var (player, id, m, plan, cadence, now, at) = step;
         var (mx, my) = at;
@@ -36,12 +36,16 @@ public static partial class Game
             Player? reaggroTarget = null;
             if (homeDist <= reaggroAnchorCap)
             {
-                double bestDist = MonsterNoticeRange(m);
+                double noticeRange = MonsterNoticeRange(m);
+                double bestDist = noticeRange;
                 foreach (var peer in player.Frames.Players())
                 {
                     if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
                     double pd = Dist((mx, my), peer.Walk.Position(now));
-                    if (pd <= bestDist) { bestDist = pd; reaggroTarget = peer; }
+                    if (pd > bestDist) continue;
+                    double factor = !m.Hostile ? 1 : ReferenceEquals(peer, player)
+                        ? playerNoticeFactor : PlayerNoticeRangeFactor(peer, now);
+                    if (pd <= noticeRange * factor) { bestDist = pd; reaggroTarget = peer; }
                 }
             }
             if (reaggroTarget is not null)
@@ -81,13 +85,13 @@ public static partial class Game
             }
         }
         // One player at a time: the instance's monster acts for whoever it targets, on that one's connection.
-        if (m.Hostile && !MonsterTargetsLocked(player, id, m, (mx, my), distance, now)) return new(true, null);
+        if (m.Hostile && !MonsterTargetsLocked(player, id, m, (mx, my), distance, now, playerNoticeFactor)) return new(true, null);
         if (m.TemporarilyAllied && !TemporaryAllyDriverLocked(player, id, m, (mx, my), now)) return new(true, null);
         if (!MonsterSummonMayAct(player, m, now)) return new(true, null);
         var decoy = DecoyTarget(m, now);
         if (m.Hostile && decoy is null && !(m.TauntedUntil > now && m.TauntingPlayerId == player.Id)
             && GolemEnemyOrderLocked(player, id, m, now, distance)) return new(true, null);
-        if (!m.Aggro && distance <= MonsterNoticeRange(m))
+        if (!m.Aggro && distance <= MonsterNoticeRange(m) * playerNoticeFactor)
         {
             MonsterBrains.SetAggro(m, true);
             MonsterBrains.SetReturningHome(m, false, now);
@@ -428,11 +432,13 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
                 m.Walk.Order(stop.X, stop.Y, now);
                 if (walkUp) begins = Math.Max(now, m.Walk.ArrivesAt);
             }
-            m.BusyUntil = begins + ma.Seconds;
+            var repeats = BeastMeleeSequence(player, id, m, ma, begins);
+            double seconds = repeats?.Seconds ?? ma.Seconds;
+            m.BusyUntil = begins + seconds;
             m.LastTarget = null;
             var attack = new PlayerMinions.Attack(id, m, (mx, my), target.Id, target.Monster, target.At,
-                begins + ma.Seconds * (ma.Release?.Fraction ?? .5))
-                { TemporaryAllyUntil = m.TemporarilyAllied ? m.TemporaryAllyUntil : null };
+                begins + seconds * (ma.Release?.Fraction ?? .5))
+                { TemporaryAllyUntil = m.TemporarilyAllied ? m.TemporaryAllyUntil : null, Repeats = repeats };
             player.Minions.Attacks[id] = attack;
             plan.MinionSwings.Add(attack);
         }

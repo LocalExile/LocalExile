@@ -40,7 +40,8 @@ public static partial class Game
     {
         var recovery = FlaskRecovery.For(type, flask, local, stat => MinionFlaskStat(minion, character, stat),
             minion.Monster.Life, minion.Monster.MaxLife, finalMultiplier: MapFlaskEffectMultiplier(player));
-        StartMinionRecoveryFlaskLocked(player, minion, slot, recovery, now);
+        StartMinionRecoveryFlaskLocked(player, minion, slot, recovery, now,
+            recoveryAtEndPct: local.GetValueOrDefault(Stat.LocalUniqueFlaskRecoverPctMaximumLifeWhenEffectReachesDuration));
     }
 
     static int MinionFlaskStat(GolemState.Golem minion, Func<uint, int> character, uint stat) =>
@@ -96,7 +97,7 @@ public static partial class Game
     }
 
     static void StartMinionRecoveryFlaskLocked(Player player, GolemState.Golem minion, byte slot,
-        FlaskRecovery.Use recovery, double now, double share = 1)
+        FlaskRecovery.Use recovery, double now, double share = 1, int recoveryAtEndPct = 0)
     {
         RecoverMinionLifeLocked(player, minion, (long)Math.Min(long.MaxValue, Math.Floor(recovery.InstantLife * share)));
         if (minion.Monster.Life == minion.Monster.MaxLife && !recovery.LifeStaysAtFull) return;
@@ -106,7 +107,10 @@ public static partial class Game
             Mana = 0,
             ManaAtEnd = 0,
         };
-        foreach (var effect in Flasks.RecoveryEffects(life, slot, now, () => player.NextBuff++, FlaskEffectLifeBuffRow, FlaskEffectManaBuffRow))
+        var effects = Flasks.RecoveryEffects(life, slot, now, () => player.NextBuff++, FlaskEffectLifeBuffRow, FlaskEffectManaBuffRow);
+        if (recoveryAtEndPct > 0 && effects.FindIndex(static effect => effect.LifePerSecond > 0) is >= 0 and var lifeEffect)
+            effects[lifeEffect] = effects[lifeEffect] with { RecoverLifeAtEndPct = recoveryAtEndPct };
+        foreach (var effect in effects)
         {
             (minion.RecoveryFlasks ??= new()).Start(effect);
             if (FlaskBuffs)
@@ -124,6 +128,9 @@ public static partial class Game
         var result = recovery.Advance(from, to);
         ClearMinionRecoveryFlaskBuffs(player, minion, result.Ended);
         if (!recovery.Any) minion.RecoveryFlasks = null;
+        foreach (var effect in result.Ended)
+            if (effect.RecoverLifeAtEndPct > 0)
+                RecoverMinionLifeLocked(player, minion, (long)minion.Monster.MaxLife * effect.RecoverLifeAtEndPct / 100);
         return LifeRecovery.NonLeechBlocked(key => minion.Monster.Effects[key]) ? 0 : result.Life;
     }
 
@@ -144,8 +151,16 @@ public static partial class Game
         ItemCatalog.BaseType type, UtilityFlasks.Utility utility, IReadOnlyDictionary<uint, int> local,
         Func<uint, int> character, double now)
     {
-        var (stats, seconds) = ItemUtilityFlaskFor(utility, flask.Item, local,
-            stat => MinionFlaskStat(minion, character, stat), finalMultiplier: MapFlaskEffectMultiplier(player));
+        int MinionStat(uint stat) => MinionFlaskStat(minion, character, stat);
+        double mapEffect = MapFlaskEffectMultiplier(player);
+        var (stats, seconds) = ItemUtilityFlaskFor(utility, flask.Item, local, MinionStat, finalMultiplier: mapEffect);
+        if (local.GetValueOrDefault(Stat.LocalUniqueFlaskInstantlyRecoversPctMaximumLife) is > 0 and var heal)
+        {
+            double power = FlaskEffectScaling.Multiplier(MinionStat,
+                localIncrease: local.GetValueOrDefault(Stat.LocalFlaskEffectPlusPct), finalMultiplier: mapEffect);
+            long amount = (long)Math.Min(long.MaxValue, Math.Floor(minion.Monster.MaxLife * (double)heal * power / 100));
+            RecoverMinionLifeLocked(player, minion, amount);
+        }
         var effects = minion.UtilityFlasks ??= new();
         if (effects.Of(flask.Id) is { } previous) ClearMinionUtilityFlaskBuffs(player, minion, previous);
         var effect = new UtilityFlasks.Active(flask.Id, flask.X, type.Name, utility, player.NextBuff++,

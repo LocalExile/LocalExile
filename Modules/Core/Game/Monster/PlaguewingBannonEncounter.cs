@@ -2,6 +2,7 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Act9To10Encounters;
 using static CampaignBossHelpers;
+using static Game;
 using static Program;
 
 /// <summary>
@@ -391,6 +392,10 @@ internal sealed class PlaguewingBannonEncounter : IEncounter
                 if (a.IsDash)
                 {
                     await TeleportBoss(runner, a.SourceId, a.Source, a.To, now);
+                    var destination = a.Source.Walk.Position(now);
+                    var trailStats = GolemData.Skill(SkillsFor(runner), WhirlingBladesEffect, a.Source.Level).Stats;
+                    await MonsterSkills.PlaceWhirlingTrail(runner, a.SourceId, a.From, destination,
+                        trailStats, trailStats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d);
                     await HitSegment(runner, a.SourceId, a.Source, a.Attack, a.From, a.To, a.Radius, () => !stopped && Alive(a.Source));
                 }
                 else

@@ -73,8 +73,13 @@ public static partial class Game
             readonly BanditChoices.Bandit? bandit;
             readonly bool banditHeld;
             readonly (int X, int Y) playerAt;
+            double noticeFactor;
             public List<(MonsterSurround.Asker Asker, SpawnedMonster M, double D)>? Askers;
             public List<(MonsterSurround.Asker Asker, SpawnedMonster M, TotemState.Totem Totem)>? DecoyChasers;
+
+            // The acting player's stealth-reduced notice range, one stat lookup for the whole pass (as before).
+            public double NoticeFactor() =>
+                double.IsNaN(noticeFactor) ? noticeFactor = PlayerNoticeRangeFactor(player, now) : noticeFactor;
 
             public Frame(Player player, MonsterAiPlan plan, MonsterAiCadence cadence, double now, bool runner,
                 bool protectedEntry, bool hasRampageWeapons, bool crowdedPack, bool playerMoving,
@@ -92,6 +97,7 @@ public static partial class Game
                 this.bandit = bandit;
                 this.banditHeld = banditHeld;
                 this.playerAt = playerAt;
+                noticeFactor = double.NaN;
                 Askers = null;
                 DecoyChasers = null;
             }
@@ -100,9 +106,12 @@ public static partial class Game
             {
                 if (!MonsterPlanEligible(new(player, id, m, plan, cadence, now, (0, 0)), bandit, banditHeld, protectedEntry)) return;
                 var (mx, my) = m.Walk.Position(now);
+                if ((m.Target is null ? runner : ReferenceEquals(m.Target, player))
+                    && MonsterSkills.SampleArcticTrail(m, (mx, my), now) is > 0 and var trailSeconds)
+                    (plan.ArcticTrails ??= []).Add((id, (mx, my), trailSeconds));
                 double d = Math.Sqrt((double)(mx - playerAt.X) * (mx - playerAt.X) + (double)(my - playerAt.Y) * (my - playerAt.Y));
                 // Leash, target ownership, aggro, and the brain mirror.
-                var targetPhase = PlanMonsterTarget(new(player, id, m, plan, cadence, now, (mx, my)), runner, d);
+                var targetPhase = PlanMonsterTarget(new(player, id, m, plan, cadence, now, (mx, my)), runner, d, NoticeFactor());
                 if (targetPhase.Skip) return;
                 // Engaged: a slow idle LOD deadline must not delay the next decision. The scheduler reschedules it.
                 if (m.Aggro) MonsterBrains.Wake(m, now);
