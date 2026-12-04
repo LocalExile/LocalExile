@@ -769,8 +769,11 @@ public static partial class Game
             if (gain > 0 && Stat.ManaCost is var manaKey && own.TryGetValue(manaKey, out int baseMana))
                 baseEs += (long)Math.Floor(Math.Max(0, baseMana) * gain / 100.0);
             if (baseEs > 0)
-                write(esKey, ManaRecoveryRules.ResourceCost(decimal.Floor(baseEs * Math.Max(0m, 100m + read(Stat.BaseCostPlusPct)) / 100m),
+            {
+                decimal scaledEs = decimal.Floor(baseEs * Math.Max(0m, 100m + read(Stat.BaseCostPlusPct)) / 100m);
+                write(esKey, ManaRecoveryRules.ResourceCost(ManaRecoveryRules.FanaticismCost(scaledEs, read),
                     read(Stat.BaseSkillCostEfficiencyPlusPct)));
+            }
         }
     }
 

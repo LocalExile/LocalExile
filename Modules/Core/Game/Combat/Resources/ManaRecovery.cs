@@ -171,9 +171,8 @@ public static class ManaRecoveryRules
             + stat(Stat.BaseLifeCostPlusPct) + stat(Stat.LifeCostPlusPct)) / 100m), stat),
             (long)stat(Stat.BaseSkillCostEfficiencyPlusPct) + stat(Stat.BaseLifeCostEfficiencyPlusPct));
 
-    // Fanaticism: "Spells you Cast yourself ... 75% less Cost" (ReminderText 229) multiplies a self-cast spell's cost, mana
-    // or a native life cost (Exsanguinate), after its increases.
-    static decimal FanaticismCost(decimal scaled, Func<uint, int> stat) =>
+    // Fanaticism multiplies each resource cost of a self-cast spell after its increases (ReminderText 229).
+    internal static decimal FanaticismCost(decimal scaled, Func<uint, int> stat) =>
         stat(Stat.CastingSpell) != 0 && stat(Stat.IsNotHandCast) == 0
             && stat(Stat.FanaticismHandCastManaCostPlusPct) is int fanaticismCost and not 0
             ? decimal.Round(scaled * Math.Max(0m, 1m + fanaticismCost / 100m), 0, MidpointRounding.AwayFromZero)
