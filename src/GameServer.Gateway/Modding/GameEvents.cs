@@ -381,9 +381,19 @@ public static class GameEvents
 
     public static string? NameMonster(Player player, string variety, MonsterRarity rarity, int level, bool friendly, string? name)
     {
-        if (!MonsterName.Any) return name;
-        foreach (var (owner, run) in MonsterName.Subscribers(player))
-            GameEventOwners.Guard(owner, nameof(MonsterName), () => { if (run(player, variety, rarity, level, friendly, name) is { Length: > 0 } given) name = given; });
+        var subscribers = MonsterName.Snapshot;
+        if (subscribers.IsEmpty) return name;
+        var league = Program.LeagueFor(player);
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league)) continue;
+            try
+            {
+                if (subscriber.Run(player, variety, rarity, level, friendly, name) is { Length: > 0 } given) name = given;
+            }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterName), ex); }
+        }
         return name;
     }
 
@@ -412,9 +422,16 @@ public static class GameEvents
 
     public static void RunChestDrops(Player player, string kind, string id, List<ItemDrops.Drop> drops)
     {
-        if (!ChestDrops.Any) return;
-        foreach (var (owner, run) in ChestDrops.Subscribers(player))
-            GameEventOwners.Guard(owner, nameof(ChestDrops), () => run(player, kind, id, drops));
+        var subscribers = ChestDrops.Snapshot;
+        if (subscribers.IsEmpty) return;
+        var league = Program.LeagueFor(player);
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league)) continue;
+            try { subscriber.Run(player, kind, id, drops); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(ChestDrops), ex); }
+        }
     }
 
     /// <summary>A killed monster's drops, before they are rolled: scale them, add items, or cancel them.</summary>
@@ -437,14 +454,25 @@ public static class GameEvents
     public static readonly GameEvent<Action<ExperienceGain>> Experience = new();
 
     /// <summary>A gem skill's own stats at a level, as the game data has them (GrantedEffects Id, gem level, stats by
-    /// <c>Stats.dat</c> row + 1): change, add or remove them. Every league's, as the game data is the same for all.</summary>
+    /// <c>Stats.dat</c> row + 1): change, add or remove them. Filtered by the active league (<see cref="GameArea.Current"/>
+    /// / <see cref="Program.ViewOf"/> / <see cref="Program.ActingPlayer"/>; league-only subscribers are skipped when no
+    /// league context is active).</summary>
     public static readonly GameEvent<Action<string, int, Dictionary<uint, int>>> GemLevelStats = new();
 
     public static void RunGemLevelStats(string effect, int level, Dictionary<uint, int> stats)
     {
-        if (!GemLevelStats.Any) return;
-        foreach (var subscriber in GemLevelStats.Snapshot)
-            GameEventOwners.Guard(subscriber.Owner, nameof(GemLevelStats), () => subscriber.Run(effect, level, stats));
+        var subscribers = GemLevelStats.Snapshot;
+        if (subscribers.IsEmpty) return;
+        var league = CurrentLeague();
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (league is not null ? !subscriber.AppliesTo(league)
+                : subscriber.Rank is GameEventOwners.LeagueRank or GameEventOwners.LeagueModRank)
+                continue;
+            try { subscriber.Run(effect, level, stats); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(GemLevelStats), ex); }
+        }
     }
 
     /// <summary>How many times a player's spell cast repeats (Spell Echo and the like) for the gem skill on that slot id
@@ -453,10 +481,17 @@ public static class GameEvents
 
     public static int RunSpellRepeatCount(Player player, ushort skill, string effect, int repeats)
     {
-        if (!SpellRepeatCount.Any) return repeats;
+        var subscribers = SpellRepeatCount.Snapshot;
+        if (subscribers.IsEmpty) return repeats;
+        var league = Program.LeagueFor(player);
         int count = repeats;
-        foreach (var (owner, run) in SpellRepeatCount.Subscribers(player))
-            GameEventOwners.Guard(owner, nameof(SpellRepeatCount), () => { if (run(player, skill, effect, count) is int n) count = n; });
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league)) continue;
+            try { if (subscriber.Run(player, skill, effect, count) is int n) count = n; }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(SpellRepeatCount), ex); }
+        }
         return count;
     }
 
@@ -466,10 +501,17 @@ public static class GameEvents
 
     public static bool RunOwnedKillCountsAsYours(Player player, SpawnedMonster monster)
     {
-        if (!OwnedKillCountsAsYours.Any) return false;
+        var subscribers = OwnedKillCountsAsYours.Snapshot;
+        if (subscribers.IsEmpty) return false;
+        var league = Program.LeagueFor(player);
         bool yours = false;
-        foreach (var (owner, run) in OwnedKillCountsAsYours.Subscribers(player))
-            GameEventOwners.Guard(owner, nameof(OwnedKillCountsAsYours), () => { if (run(player, monster)) yours = true; });
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league)) continue;
+            try { if (subscriber.Run(player, monster)) yours = true; }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(OwnedKillCountsAsYours), ex); }
+        }
         return yours;
     }
 
@@ -479,10 +521,17 @@ public static class GameEvents
 
     public static bool? RunCorpseRaisable(Player player, SpawnedMonster corpse, string family)
     {
-        if (!CorpseRaisable.Any) return null;
+        var subscribers = CorpseRaisable.Snapshot;
+        if (subscribers.IsEmpty) return null;
+        var league = Program.LeagueFor(player);
         bool? said = null;
-        foreach (var (owner, run) in CorpseRaisable.Subscribers(player))
-            GameEventOwners.Guard(owner, nameof(CorpseRaisable), () => { if (run(player, corpse, family) is bool b) said = b; });
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league)) continue;
+            try { if (subscriber.Run(player, corpse, family) is bool b) said = b; }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(CorpseRaisable), ex); }
+        }
         return said;
     }
 
@@ -493,10 +542,17 @@ public static class GameEvents
 
     public static int ResolveRequirementAttribute(Player player, uint attribute, int value)
     {
-        if (!RequirementAttribute.Any) return value;
+        var subscribers = RequirementAttribute.Snapshot;
+        if (subscribers.IsEmpty) return value;
+        var league = Program.LeagueFor(player);
         int resolved = value;
-        foreach (var (owner, run) in RequirementAttribute.Subscribers(player))
-            GameEventOwners.Guard(owner, nameof(RequirementAttribute), () => { if (run(player, attribute, resolved) is int next) resolved = next; });
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league)) continue;
+            try { if (subscriber.Run(player, attribute, resolved) is int next) resolved = next; }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(RequirementAttribute), ex); }
+        }
         return resolved;
     }
 
@@ -814,12 +870,17 @@ public static class GameEvents
     /// <summary>The cosmetics this player owns out of <paramref name="all"/> (<see cref="OwnedCosmetics"/>).</summary>
     public static IReadOnlyList<InstanceMicrotransactions.Record> CosmeticsOwnedBy(Player player, IReadOnlyList<InstanceMicrotransactions.Record> all)
     {
-        if (!OwnedCosmetics.Any) return all;
+        var subscribers = OwnedCosmetics.Snapshot;
+        if (subscribers.IsEmpty) return all;
+        var league = Program.LeagueFor(player);
         var owned = all;
-        foreach (var (owner, run) in OwnedCosmetics.Subscribers(player))
+        for (int i = 0; i < subscribers.Length; i++)
         {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league)) continue;
             var before = owned;
-            if (!GameEventOwners.Guard(owner, nameof(OwnedCosmetics), () => { owned = run(player, before); })) owned = before;
+            try { owned = subscriber.Run(player, before); }
+            catch (Exception ex) { owned = before; GameEventOwners.Failed(subscriber.Owner, nameof(OwnedCosmetics), ex); }
         }
         return owned;
     }
@@ -827,12 +888,17 @@ public static class GameEvents
     /// <summary>The hideout rows this player owns out of <paramref name="all"/> (<see cref="OwnedHideouts"/>).</summary>
     public static byte[] HideoutsOwnedBy(Player player, byte[] all)
     {
-        if (!OwnedHideouts.Any) return all;
+        var subscribers = OwnedHideouts.Snapshot;
+        if (subscribers.IsEmpty) return all;
+        var league = Program.LeagueFor(player);
         IReadOnlyList<byte> owned = all;
-        foreach (var (owner, run) in OwnedHideouts.Subscribers(player))
+        for (int i = 0; i < subscribers.Length; i++)
         {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league)) continue;
             var before = owned;
-            if (!GameEventOwners.Guard(owner, nameof(OwnedHideouts), () => { owned = run(player, before); })) owned = before;
+            try { owned = subscriber.Run(player, before); }
+            catch (Exception ex) { owned = before; GameEventOwners.Failed(subscriber.Owner, nameof(OwnedHideouts), ex); }
         }
         return owned as byte[] ?? [.. owned];
     }
@@ -1210,22 +1276,36 @@ public static class GameEvents
 
     public static int ResolveAtlasExtraPointsSpent(Player player, int preset)
     {
-        if (!AtlasExtraPointsSpent.Any) return 0;
+        var subscribers = AtlasExtraPointsSpent.Snapshot;
+        if (subscribers.IsEmpty) return 0;
+        var league = Program.LeagueFor(player);
         int total = 0;
-        foreach (var (owner, run) in AtlasExtraPointsSpent.Subscribers(player))
+        for (int i = 0; i < subscribers.Length; i++)
         {
-            int spent = 0;
-            if (GameEventOwners.Guard(owner, nameof(AtlasExtraPointsSpent), () => spent = run(player, preset)) && spent > 0)
-                total += spent;
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league)) continue;
+            try
+            {
+                int spent = subscriber.Run(player, preset);
+                if (spent > 0) total += spent;
+            }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(AtlasExtraPointsSpent), ex); }
         }
         return total;
     }
 
     public static void RunAtlasPresetChanged(Player player, int preset)
     {
-        if (!AtlasPresetChanged.Any) return;
-        foreach (var (owner, run) in AtlasPresetChanged.Subscribers(player))
-            GameEventOwners.Guard(owner, nameof(AtlasPresetChanged), () => run(player, preset));
+        var subscribers = AtlasPresetChanged.Snapshot;
+        if (subscribers.IsEmpty) return;
+        var league = Program.LeagueFor(player);
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league)) continue;
+            try { subscriber.Run(player, preset); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(AtlasPresetChanged), ex); }
+        }
     }
 
     public static async Task<bool> AnyInventoryItemAction(Player player, InstanceItems.ItemAction action)
@@ -1411,15 +1491,15 @@ public static class GameEvents
         return context.Result;
     }
 
-    /// <summary>The active league for ambient item hooks (<see cref="ItemModsWire"/>, <see cref="ItemExtraMods"/>):
-    /// checks the explicit viewer/acting player first, then the current thread's <see cref="GameArea"/>.</summary>
+    /// <summary>The active league for ambient item/skill hooks (<see cref="ItemModsWire"/>, <see cref="ItemExtraMods"/>,
+    /// <see cref="GemLevelStats"/>): checks the explicit viewer/acting player first, then the current thread's <see cref="GameArea"/>.</summary>
     internal static LeagueRuntime? CurrentLeague() =>
         (Program.ViewOf.Value ?? Program.ActingPlayer.Value) is { } player ? Program.LeagueFor(player)
         : GameArea.Current?.League;
 
-    /// <summary>Temporarily binds <see cref="Program.ActingPlayer"/> on a synchronous path when ambient item hooks are
-    /// subscribed and no league context is active (for example, direct off-frame calls). Zero-allocation fast path when
-    /// no ambient item hook has subscribers.</summary>
+    /// <summary>Temporarily binds <see cref="Program.ActingPlayer"/> on a synchronous path when ambient item/skill hooks are
+    /// subscribed and the active league context is missing or belongs to another league (for example, direct off-frame calls).
+    /// Zero-allocation fast path when no ambient hook has subscribers.</summary>
     public readonly ref struct ItemLeagueScope
     {
         readonly Player? _previous;
@@ -1427,11 +1507,15 @@ public static class GameEvents
 
         public ItemLeagueScope(Player player)
         {
-            if ((ItemExtraMods.Any || ItemModsWire.Any) && CurrentLeague() is null)
+            if (ItemExtraMods.Any || ItemModsWire.Any || GemLevelStats.Any)
             {
-                _previous = Program.ActingPlayer.Value;
-                Program.ActingPlayer.Value = player;
-                _active = true;
+                var current = CurrentLeague();
+                if (current is null || !ReferenceEquals(current, Program.LeagueFor(player)))
+                {
+                    _previous = Program.ActingPlayer.Value;
+                    Program.ActingPlayer.Value = player;
+                    _active = true;
+                }
             }
         }
 

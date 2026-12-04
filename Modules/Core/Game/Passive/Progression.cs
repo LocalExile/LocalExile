@@ -498,12 +498,14 @@ public static partial class Game
         // it many times a second (every monster hit): reuse the last result while none of them changed.
         long extraModsRev = GameEvents.ItemExtraMods.Revision;
         long grantedPassivesRev = GameEvents.GrantedPassives.Revision;
+        long reqAttrRev = GameEvents.RequirementAttribute.Revision;
         var sourcesKey = new StatSourcesKey([.. nodes], masteries, worn, player.Character.ClassRow, player.God, level ?? player.Pools.Level,
             before, [.. player.Character.ClusterPassives.Order()], player.Character.TattooRevision, [.. exemptions.Order()],
             auraEffects, recentEvents, recentExpiry, strength, dexterity, intelligence, life, mana, energyShield,
             conditionFlags, recentAmounts, poisonStacks, ItemsFor(player));
         if (player.StatSourcesCache is { } cached && cached.ItemExtraModsRevision == extraModsRev
-            && cached.GrantedPassivesRevision == grantedPassivesRev && cached.Key.Matches(sourcesKey))
+            && cached.GrantedPassivesRevision == grantedPassivesRev && cached.RequirementAttributeRevision == reqAttrRev
+            && cached.Key.Matches(sourcesKey))
         {
             PublishQualifiedItemLifeReservationPercent(player, cached.Key.QualifiedItemLifeReservationPercent);
             player.Connection.Performance.LookupHit(probe);
@@ -512,7 +514,8 @@ public static partial class Game
         using var itemLeagueScope = new GameEvents.ItemLeagueScope(player);
         var selectedDefinition = selection is null ? null : Ascendancies.Find(selection);
         string missed = probe == 0 ? "" : player.StatSourcesCache is not { } previous ? "first build"
-            : previous.ItemExtraModsRevision != extraModsRev || previous.GrantedPassivesRevision != grantedPassivesRev ? "mod hooks"
+            : previous.ItemExtraModsRevision != extraModsRev || previous.GrantedPassivesRevision != grantedPassivesRev
+                || previous.RequirementAttributeRevision != reqAttrRev ? "mod hooks"
             : previous.Key.Difference(sourcesKey);
         // A timeless jewel replaces (or augments) the stats of allocated ordinary nodes in its radius. The item is a
         // normal jewel in an ordinary tree socket; its local alternate-tree stats are read by TimelessJewelCatalog.
@@ -1314,7 +1317,7 @@ public static partial class Game
                     + Math.Min(40L, (long)count * perMineMultiplier));
         }
         player.StatSourcesCache = new(sourcesKey with { Before = inactive }, new(sources), attributes, inactive, wornItems,
-            extraModsRev, grantedPassivesRev)
+            extraModsRev, grantedPassivesRev, reqAttrRev)
         {
             HasConditionalPassives = hasConditionalPassives,
         };
@@ -1579,7 +1582,8 @@ public static partial class Game
     }
 
     public sealed record StatSourcesResult(StatSourcesKey Key, Dictionary<uint, int> Sources, AttributeModifiers Attributes,
-        HashSet<uint> Inactive, List<ItemModStats.Worn> Worn, long ItemExtraModsRevision = 0, long GrantedPassivesRevision = 0)
+        HashSet<uint> Inactive, List<ItemModStats.Worn> Worn, long ItemExtraModsRevision = 0, long GrantedPassivesRevision = 0,
+        long RequirementAttributeRevision = 0)
     {
         public bool HasConditionalPassives { get; init; }
     }

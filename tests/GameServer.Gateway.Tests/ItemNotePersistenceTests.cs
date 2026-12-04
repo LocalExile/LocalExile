@@ -98,7 +98,7 @@ public sealed class ItemNotePersistenceTests : IDisposable
             items = PlayerInventories.For(account, catalog);
             Assert.Equal(legacyNote, items.Items(PlayerInventories.MainInventory).Single(i => i.Id == pickedUp.Id).Item.Note);
 
-            // 6. Private tab strips only trade price lines (~price / ~b/o) and keeps non-trade lines intact.
+            // 6. Private tab strips only trade price directives (~price / ~b/o / ~exact / ~skip) and keeps other ~ notes intact.
             var baseType = catalog.All.First(t => t.Class == "Ring" && t.Components.Contains("Base"));
             int privateNormalTab = Enumerable.Range(0, stash.Count).First(i => stash.IsShownTab(i) && stash.TabType(i) == 0 && !stash.IsPublic(i));
             var mixed = ItemCatalog.Create(baseType) with { Note = "Symbiotic pair #AABBCC-A\n~price 5 divine" };
@@ -106,10 +106,78 @@ public sealed class ItemNotePersistenceTests : IDisposable
             Assert.True(placedMixed is not null, why1);
             Assert.Equal("Symbiotic pair #AABBCC-A", placedMixed!.Value.Placed.Item.Note);
 
+            var tildeCustom = ItemCatalog.Create(baseType) with { Note = "~20 maps left" };
+            var placedTilde = stash.Place(privateNormalTab, 6, 0, new InventoryItem(903, 0, 0, tildeCustom), ShapeOf, out string whyTilde);
+            Assert.True(placedTilde is not null, whyTilde);
+            Assert.Equal("~20 maps left", placedTilde!.Value.Placed.Item.Note);
+
+            var tildeAndPrice = ItemCatalog.Create(baseType) with { Note = "~20 maps left\n~exact 1 mirror\n~skip" };
+            var placedTildeAndPrice = stash.Place(privateNormalTab, 7, 0, new InventoryItem(904, 0, 0, tildeAndPrice), ShapeOf, out string whyTilde2);
+            Assert.True(placedTildeAndPrice is not null, whyTilde2);
+            Assert.Equal("~20 maps left", placedTildeAndPrice!.Value.Placed.Item.Note);
+
             var purePrice = ItemCatalog.Create(baseType) with { Note = "~b/o 10 chaos" };
             var placedPrice = stash.Place(privateNormalTab, 5, 0, new InventoryItem(902, 0, 0, purePrice), ShapeOf, out string why2);
             Assert.True(placedPrice is not null, why2);
             Assert.Null(placedPrice!.Value.Placed.Item.Note);
+
+            // 7. Merging a noted Chaos Orb into an unmarked stack preserves the note in inventory and stash (grid + slotted).
+            var chaosType = catalog.Find("Chaos Orb")!;
+            var unmarkedChaos = ItemCatalog.Create(chaosType) with { StackSize = 2 };
+            var notedChaos = ItemCatalog.Create(chaosType) with { StackSize = 1, Note = "~20 maps left" };
+
+            // 7a. Inventory Place merge (cursor noted onto unmarked stack).
+            var invTarget = items.Add(PlayerInventories.MainInventory, 5, 0, unmarkedChaos);
+            var invNoted = items.Add(PlayerInventories.MainInventory, 6, 0, notedChaos);
+            Assert.NotNull(items.PickUp(PlayerInventories.MainInventory, invNoted.Id));
+            var placedMerge = items.Place(PlayerInventories.MainInventory, 5, 0, ShapeOf, out string whyInvMerge);
+            Assert.True(placedMerge is not null, whyInvMerge);
+            Assert.True(placedMerge!.Merged);
+            Assert.Equal((ushort)3, placedMerge.Placed.Item.StackSize);
+            Assert.Equal("~20 maps left", placedMerge.Placed.Item.Note);
+
+            // 7b. Inventory AddStacked merge (noted onto unmarked stack).
+            var invTarget2 = items.Add(PlayerInventories.MainInventory, 7, 0, unmarkedChaos);
+            items.Remove(PlayerInventories.MainInventory, invTarget.Id);
+            var invStacked = items.AddStacked(PlayerInventories.MainInventory, notedChaos, ShapeOf);
+            Assert.Single(invStacked.Changed);
+            Assert.Equal((ushort)3, invStacked.Changed[0].Item.StackSize);
+            Assert.Equal("~20 maps left", invStacked.Changed[0].Item.Note);
+            items.Remove(PlayerInventories.MainInventory, invTarget2.Id);
+
+            // 7c. Stash Merge (private Normal tab) preserves note across reload.
+            var stashUnmarked = stash.Place(privateNormalTab, 0, 4, new InventoryItem(910, 0, 0, unmarkedChaos), ShapeOf, out string whyS1);
+            Assert.True(stashUnmarked is not null, whyS1);
+            var stashMerged = stash.Merge(privateNormalTab, 0, 4, new InventoryItem(911, 0, 0, notedChaos), ShapeOf);
+            Assert.NotNull(stashMerged);
+            Assert.Equal((ushort)3, stashMerged!.Value.Stack.Item.StackSize);
+            Assert.Equal("~20 maps left", stashMerged.Value.Stack.Item.Note);
+
+            // 7d. Stash AddStacked (private Normal tab) preserves note on unmarked stack.
+            var stashUnmarked2 = stash.Place(privateNormalTab, 1, 4, new InventoryItem(912, 0, 0, unmarkedChaos), ShapeOf, out string whyS2);
+            Assert.True(stashUnmarked2 is not null, whyS2);
+            var notedOther = ItemCatalog.Create(chaosType) with { StackSize = 1, Note = "keep for crafting" };
+            var stashStacked = stash.AddStacked(privateNormalTab, notedOther, ShapeOf, out string whyS3);
+            Assert.True(stashStacked is not null, whyS3);
+            Assert.Single(stashStacked!.Changed);
+            Assert.Equal(stashUnmarked2!.Value.Placed.Id, stashStacked.Changed[0].Id);
+            Assert.Equal((ushort)3, stashStacked.Changed[0].Item.StackSize);
+            Assert.Equal("keep for crafting", stashStacked.Changed[0].Item.Note);
+
+            // 7e. Slotted Currency tab AddStacked preserves note on unmarked stack and survives restart.
+            int currencyTab = Enumerable.Range(0, stash.Count).First(i => stash.IsShownTab(i) && stash.TabType(i) == StashRules.Currency);
+            Assert.NotNull(stash.AddStacked(currencyTab, unmarkedChaos, ShapeOf, out string whyC1));
+            var currencyMerged = stash.AddStacked(currencyTab, notedChaos, ShapeOf, out string whyC2);
+            Assert.True(currencyMerged is not null, whyC2);
+            Assert.Single(currencyMerged!.Changed);
+            Assert.Equal((ushort)3, currencyMerged.Changed[0].Item.StackSize);
+            Assert.Equal("~20 maps left", currencyMerged.Changed[0].Item.Note);
+
+            AccountStash.Forget(stashKey);
+            stash = AccountStash.For(stashKey, catalog);
+            Assert.Equal("~20 maps left", stash.Inventory(privateNormalTab).Items.Single(i => i.Id == stashMerged.Value.Stack.Id).Item.Note);
+            Assert.Equal("keep for crafting", stash.Inventory(privateNormalTab).Items.Single(i => i.Id == stashUnmarked2.Value.Placed.Id).Item.Note);
+            Assert.Equal("~20 maps left", stash.Inventory(currencyTab).Items.Single(i => i.Item.TypeHash == chaosType.Hash).Item.Note);
         }
         finally
         {

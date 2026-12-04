@@ -294,14 +294,21 @@ public static class LocalShopFeature
             ? LocalRecordsOf(player).FirstOrDefault(r => r.Id == recordId)
             : Mtx.Find(recordId);
 
-    /// <summary>Resolves a saved cosmetic pick against local grants first, then the base catalog.</summary>
+    /// <summary>Resolves a saved cosmetic pick against owned/local grants first, then the base catalog.</summary>
     public static InstanceMicrotransactions.Record? ResolveSaved(Player player, CharacterSaves.SavedCosmetic saved)
     {
-        if (saved.Record >= FirstLocalGrantId
-            && FindRecord(player, saved.Record) is { } local
-            && (saved.Hash is null || local.MtxTypeHash == saved.Hash))
-            return local;
-        return Mtx.Resolve(saved);
+        if ((saved.Record >= FirstLocalGrantId || (GameEvents.OwnedCosmetics.Any && saved.Record != 0))
+            && FindRecord(player, saved.Record) is { } owned
+            && (saved.Hash is null || owned.MtxTypeHash == saved.Hash))
+            return owned;
+        var resolved = Mtx.Resolve(saved);
+        if (resolved is not null && GameEvents.OwnedCosmetics.Any)
+        {
+            var allOwned = CombinedOwned(player);
+            return allOwned.FirstOrDefault(r => r.Id == resolved.Id)
+                ?? allOwned.FirstOrDefault(r => r.MtxTypeHash == resolved.MtxTypeHash);
+        }
+        return resolved;
     }
 
     static uint? ResolvePackageHash(string packageId)

@@ -107,12 +107,48 @@ public static partial class Game
     public static List<SavedExtraCosmetic> SavedExtraCosmetics(Player player) =>
         ParseExtraCosmetics(CharacterSaves.ModuleData(CharacterName(player), ExtraCosmeticsKey));
 
+    sealed class OwnedCosmeticLookup
+    {
+        readonly Dictionary<uint, InstanceMicrotransactions.Record> _byId;
+        readonly Dictionary<uint, InstanceMicrotransactions.Record> _byHash;
+
+        public OwnedCosmeticLookup(IReadOnlyList<InstanceMicrotransactions.Record> owned)
+        {
+            _byId = new Dictionary<uint, InstanceMicrotransactions.Record>(owned.Count);
+            _byHash = new Dictionary<uint, InstanceMicrotransactions.Record>(owned.Count);
+            for (int i = 0; i < owned.Count; i++)
+            {
+                var record = owned[i];
+                _byId.TryAdd(record.Id, record);
+                _byHash.TryAdd(record.MtxTypeHash, record);
+            }
+        }
+
+        public InstanceMicrotransactions.Record? Resolve(CharacterSaves.SavedCosmetic saved)
+        {
+            if (saved.Record != 0 && _byId.TryGetValue(saved.Record, out var byId)
+                && (saved.Hash is null || byId.MtxTypeHash == saved.Hash))
+                return byId;
+            if (Mtx.Resolve(saved) is { } resolved)
+                return _byId.TryGetValue(resolved.Id, out var exact) ? exact
+                    : _byHash.GetValueOrDefault(resolved.MtxTypeHash);
+            return saved.Hash is uint hash ? _byHash.GetValueOrDefault(hash) : null;
+        }
+    }
+
     public static List<InstanceMicrotransactions.ExtraSlot> ExtraCosmetics(Player player)
     {
         var list = new List<InstanceMicrotransactions.ExtraSlot>();
+        OwnedCosmeticLookup? owned = null;
         foreach (var saved in SavedExtraCosmetics(player))
-            if (Mtx.Resolve(new CharacterSaves.SavedCosmetic(saved.Record, saved.Option, saved.Hash)) is { } record)
+        {
+            var pick = new CharacterSaves.SavedCosmetic(saved.Record, saved.Option, saved.Hash);
+            var record = GameEvents.OwnedCosmetics.Any
+                ? (owned ??= new(GameEvents.CosmeticsOwnedBy(player, Mtx.Owned))).Resolve(pick)
+                : Mtx.Resolve(pick);
+            if (record is not null)
                 list.Add(new InstanceMicrotransactions.ExtraSlot(saved.Key, record.Id, record.MtxTypeHash, record.Qword, saved.Option));
+        }
         return list;
     }
 
@@ -139,13 +175,25 @@ public static partial class Game
             && Cosmetics.Portals.FirstOrDefault(p => p.Index == player.Character.CosmeticPortalVariation) is { Hash: not 0 } portal
             && Mtx.ByHash(portal.Hash) is { } record)
             worn[InstanceMicrotransactions.PortalSlot] = new CharacterSaves.SavedCosmetic(record.Id, Hash: record.MtxTypeHash);
-        var equipped = Mtx.Equipped(worn);
-        // Only what the player owns stays worn (GameEvents.OwnedCosmetics); the Portal slot's random choice has no record.
+        List<InstanceMicrotransactions.Equipped> equipped;
         if (GameEvents.OwnedCosmetics.Any)
         {
-            var hashes = OwnedCosmeticHashes(player);
-            equipped = [.. equipped.Where(e => e.Id == 0 || hashes.Contains(e.MtxTypeHash))];
+            // Resolve saved record ids against the owned list first so mod-provided copies keep their distinct ids;
+            // the Portal slot's random choice has no record.
+            var owned = new OwnedCosmeticLookup(GameEvents.CosmeticsOwnedBy(player, Mtx.Owned));
+            equipped =
+            [
+                .. worn.Where(w => w.Key < InstanceMicrotransactions.SlotCount)
+                    .Select(w => (w.Key, w.Value, Record: owned.Resolve(w.Value)))
+                    .Where(w => w.Record is not null || (w.Key == InstanceMicrotransactions.PortalSlot && w.Value is { Record: 0, Option: 1 or 2 }))
+                    .OrderBy(w => w.Key)
+                    .Select(w => w.Record is null
+                        ? new InstanceMicrotransactions.Equipped(w.Key, 0, 0, 0, w.Value.Option)
+                        : new InstanceMicrotransactions.Equipped(w.Key, w.Record.Id, w.Record.MtxTypeHash, w.Record.Qword, w.Value.Option)),
+            ];
         }
+        else
+            equipped = Mtx.Equipped(worn);
         return player.Character.WornCosmetics = equipped;
     }
 
@@ -190,15 +238,21 @@ public static partial class Game
         var places = SkillCosmeticPlaces(player);
         var worn = CharacterSaves.SkillCosmetics(character);
         var slots = new List<InstanceMicrotransactions.SkillSlot>();
-        HashSet<uint>? owned = null;
+        OwnedCosmeticLookup? owned = null;
         var previous = player.Character.SkillSlots.Values.ToDictionary(s => (s.Inventory, s.Socket, s.GemHash, s.SlotType), s => s.Key);
         foreach (var place in places)
         {
             uint key = previous.TryGetValue(place, out uint existing) ? existing : checked(player.Character.NextSkillCosmeticKey++);
             var slot = new InstanceMicrotransactions.SkillSlot(key, place.Gem, place.Row, place.Socket, place.SlotType);
-            slots.Add(worn.TryGetValue(CharacterSaves.SkillCosmeticKey(place.Gem, place.SlotType), out var w) && Mtx.Resolve(w) is { } record
-                && (owned ??= GameEvents.OwnedCosmetics.Any ? OwnedCosmeticHashes(player) : null) is var o && (o is null || o.Contains(record.MtxTypeHash))
-                ? slot with { RecordId = record.Id, MtxTypeHash = record.MtxTypeHash } : slot);
+            if (worn.TryGetValue(CharacterSaves.SkillCosmeticKey(place.Gem, place.SlotType), out var w))
+            {
+                var record = GameEvents.OwnedCosmetics.Any
+                    ? (owned ??= new(GameEvents.CosmeticsOwnedBy(player, Mtx.Owned))).Resolve(w)
+                    : Mtx.Resolve(w);
+                if (record is not null)
+                    slot = slot with { RecordId = record.Id, MtxTypeHash = record.MtxTypeHash };
+            }
+            slots.Add(slot);
         }
         player.Character.SkillSlots = slots.ToDictionary(s => s.Key);
         return slots;

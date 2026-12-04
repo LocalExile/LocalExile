@@ -138,6 +138,7 @@ public static partial class Game
 
     public static SupportedGem SupportedSkillAt(Player player, ushort skillId, GemRequirementSnapshot? requirements)
     {
+        using var leagueScope = new GameEvents.ItemLeagueScope(player);
         using var rawSources = new GemSourceScope(player);
         rawSources.Enter();
         string name = CharacterName(player);

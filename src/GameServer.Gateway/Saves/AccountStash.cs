@@ -962,12 +962,25 @@ public sealed partial class AccountStash
         }
     }
 
+    static bool IsTradePriceLine(string line)
+    {
+        var trimmed = line.AsSpan().TrimStart();
+        return HasTradeDirective(trimmed, "~price")
+            || HasTradeDirective(trimmed, "~b/o")
+            || HasTradeDirective(trimmed, "~exact")
+            || HasTradeDirective(trimmed, "~skip");
+
+        static bool HasTradeDirective(ReadOnlySpan<char> span, string directive) =>
+            span.StartsWith(directive, StringComparison.OrdinalIgnoreCase)
+            && (span.Length == directive.Length || char.IsWhiteSpace(span[directive.Length]));
+    }
+
     /// <summary>Keeps non-trade item notes (e.g. legacy unique patch notes, mod notes, custom notes) when an item lands in a
-    /// private stash tab, stripping only trade-listing price lines (<c>~price</c>, <c>~b/o</c>).</summary>
+    /// private stash tab, stripping only trade-listing price directives (<c>~price</c>, <c>~b/o</c>, <c>~exact</c>, <c>~skip</c>).</summary>
     static string? PrivateTabNote(string? note)
     {
         if (string.IsNullOrEmpty(note)) return null;
-        string kept = string.Join('\n', note.Split('\n').Where(line => !line.TrimStart().StartsWith('~')));
+        string kept = string.Join('\n', note.Split('\n').Where(line => !IsTradePriceLine(line)));
         return kept.Length > 0 ? kept : null;
     }
 
@@ -1151,10 +1164,24 @@ public sealed partial class AccountStash
             if (CellIn(t, held.Item, x, y, out _) is not var (cx, cy)) return null;
             int max = MaxStack(t, held.Item, shape, cx, cy);
             if (max <= 1 || held.Item.MercenaryContract is not null || held.Item.ContentData is { Count: > 0 }) return null;
-            if (InTheWay(t, cx, cy, shape, shapeOf) is not [var under] || under.Item.TypeHash != held.Item.TypeHash || under.Item.MercenaryContract is not null || under.Item.ContentData is { Count: > 0 } || under.Item.StackSize >= max) return null;
+            bool slotted = _rules.Slotted(t.Saved.Type);
+            string? incomingNote = !t.Saved.Public && held.Item.Note is not null ? PrivateTabNote(held.Item.Note) : held.Item.Note;
+            if (InTheWay(t, cx, cy, shape, shapeOf) is not [var under] || under.Item.TypeHash != held.Item.TypeHash
+                || under.Item.MercenaryContract is not null || under.Item.ContentData is { Count: > 0 }
+                || under.Item.StackSize >= max
+                || (!slotted && !PlayerInventories.CanMergeNotes(under.Item.Note, incomingNote)))
+                return null;
             int moved = Math.Min(Math.Min(held.Item.StackSize, most), max - under.Item.StackSize);
-            var bigger = under with { Item = under.Item with { StackSize = (ushort)(under.Item.StackSize + moved) } };
-            var grown = _rules.Slotted(t.Saved.Type) ? bigger : PlayerInventories.Completed(bigger, shape);
+            var bigger = under with
+            {
+                Item = under.Item with
+                {
+                    StackSize = (ushort)(under.Item.StackSize + moved),
+                    Note = PlayerInventories.MergeNotes(under.Item.Note, incomingNote),
+                },
+            };
+            var grown = slotted ? bigger : PlayerInventories.Completed(bigger, shape);
+            if (!string.Equals(under.Item.Note, grown.Item.Note, StringComparison.Ordinal)) _itemNotesDirty = true;
             t.Items[t.Items.IndexOf(under)] = grown;
             result = (grown, moved);
         }
@@ -1202,13 +1229,21 @@ public sealed partial class AccountStash
             foreach (var s in t.Items.Where(i => item.MercenaryContract is null && i.Item.MercenaryContract is null
                          && item.ContentData is not { Count: > 0 } && i.Item.ContentData is not { Count: > 0 }
                          && i.Item.TypeHash == item.TypeHash && SlotMax(i.X, i.Y) is int max && max > 1 && i.Item.StackSize < max
-                         && (slotted ? spots.Contains((i.X, i.Y)) : string.Equals(i.Item.Note, item.Note, StringComparison.Ordinal)))
-                         .OrderBy(i => slotted ? spots.IndexOf((i.X, i.Y)) : 0).ThenByDescending(i => i.Item.StackSize).ToList())
+                         && (slotted ? spots.Contains((i.X, i.Y)) : PlayerInventories.CanMergeNotes(i.Item.Note, item.Note)))
+                         .OrderBy(i => slotted ? spots.IndexOf((i.X, i.Y)) : string.Equals(i.Item.Note, item.Note, StringComparison.Ordinal) ? 0 : 1)
+                         .ThenByDescending(i => i.Item.StackSize).ToList())
             {
                 if (left == 0) break;
                 int take = Math.Min(left, SlotMax(s.X, s.Y) - s.Item.StackSize);
                 left -= take;
-                var bigger = s with { Item = s.Item with { StackSize = (ushort)(s.Item.StackSize + take) } };
+                var bigger = s with
+                {
+                    Item = s.Item with
+                    {
+                        StackSize = (ushort)(s.Item.StackSize + take),
+                        Note = PlayerInventories.MergeNotes(s.Item.Note, item.Note),
+                    },
+                };
                 var grown = slotted ? bigger : PlayerInventories.Completed(bigger, shape);
                 if (!string.Equals(s.Item.Note, grown.Item.Note, StringComparison.Ordinal)) _itemNotesDirty = true;
                 t.Items[t.Items.IndexOf(s)] = grown;

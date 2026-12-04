@@ -216,4 +216,205 @@ public sealed class ModHooksAndImprintTests : IDisposable
             AccountStash.Forget(personalKey);
         }
     }
+
+    [Fact]
+    public void Atlas_slots_preserves_earned_budget_with_unwavering_vision_and_no_mods()
+    {
+        TestEnvironment.OpenOwnSaves("modhooks_atlas_uv");
+        string account = "AtlasUV" + Guid.NewGuid().ToString("N")[..10];
+        string personalKey = AccountStash.Key(account, "Standard");
+        var standard = LeagueCatalog.FromFolder("Leagues").Find("Standard")!;
+        try
+        {
+            var player = new Player(new(ushort.MaxValue, "AtlasUVTest", 128, 128, 32, 32, null, []), 0, 1)
+            {
+                Character = { Account = account, Name = account, League = "Standard", AtlasPassivePoints = 19 },
+                LeagueModule = new LeagueRuntime(standard, ServerLeagues.ModulesOf(standard)),
+            };
+            // 20 allocated nodes (e.g., Unwavering Vision granting +20 client-side bonus) with 19 earned points.
+            for (ushort node = 1; node <= 20; node++)
+                player.Character.AtlasPassives[0].Add(node);
+
+            static ushort PointsIn(byte[] slotsMsg) =>
+                BinaryPrimitives.ReadUInt16BigEndian(slotsMsg.AsSpan(4, 2));
+
+            player.Connection.LockstepClient = false;
+            Assert.Equal((ushort)19, PointsIn(Game.AtlasSlots(player, 0)));
+            player.Connection.LockstepClient = true;
+            Assert.Equal((ushort)19, PointsIn(Game.AtlasSlots(player, 0)));
+
+            // Extra points spent by a mod deduct from the earned base budget without clamping up to allocated count.
+            using (GameEvents.AtlasExtraPointsSpent.Add("Game", (_, preset) => preset == 0 ? 3 : 0))
+                Assert.Equal((ushort)16, PointsIn(Game.AtlasSlots(player, 0)));
+
+            // Deduction beyond earned points clamps to 0 instead of underflowing.
+            using (GameEvents.AtlasExtraPointsSpent.Add("Game", (_, preset) => preset == 0 ? 25 : 0))
+                Assert.Equal((ushort)0, PointsIn(Game.AtlasSlots(player, 0)));
+        }
+        finally
+        {
+            PlayerInventories.Forget(account);
+            AccountStash.Forget(personalKey);
+        }
+    }
+
+    [Fact]
+    public void Gem_level_stats_are_isolated_to_their_league()
+    {
+        using var battle = new ArrowRainAndMirageTests.Battle("Fireball");
+        var player = battle.Player;
+        var skill = Game.GemSkillEffects(player).Single(g => g.Name == "Fireball");
+        var standardLeague = Program.LeagueFor(player);
+        var customDef = new League("CustomFireLeague", "CustomFireLeague", false, false)
+        {
+            Modules = [.. standardLeague.Modules, "CustomFireOnly"],
+        };
+        var customLeague = new LeagueRuntime(customDef, new HashSet<string>(customDef.Modules, StringComparer.OrdinalIgnoreCase));
+
+        int baselineSupported = Game.SupportedSkill(player, skill.Id).Stats.GetValueOrDefault(Stat.FireDamagePlusPct);
+        int baselineRecord = (Game.PlayerSkills(player).Single(s => s.Id == skill.Id).Stats ?? [])
+            .FirstOrDefault(kv => kv.Key == Stat.FireDamagePlusPct).Value;
+
+        using var leagueHook = GameEvents.GemLevelStats.Add("CustomFireOnly", (effectId, _, map) =>
+        {
+            if (effectId == "Fireball")
+                map[Stat.FireDamagePlusPct] = map.GetValueOrDefault(Stat.FireDamagePlusPct) + 41;
+        });
+
+        // Standard character must NOT see the custom league's Fireball bonus.
+        Assert.Equal(baselineSupported, Game.SupportedSkill(player, skill.Id).Stats.GetValueOrDefault(Stat.FireDamagePlusPct));
+        Assert.Equal(baselineRecord, (Game.PlayerSkills(player).Single(s => s.Id == skill.Id).Stats ?? [])
+            .FirstOrDefault(kv => kv.Key == Stat.FireDamagePlusPct).Value);
+
+        // Character in the custom league DOES see it.
+        var previousLeague = player.LeagueModule;
+        try
+        {
+            player.LeagueModule = customLeague;
+            player.PlayerSkillsCache = null;
+            Assert.Equal(baselineSupported + 41, Game.SupportedSkill(player, skill.Id).Stats.GetValueOrDefault(Stat.FireDamagePlusPct));
+            Assert.Equal(baselineRecord + 41, (Game.PlayerSkills(player).Single(s => s.Id == skill.Id).Stats ?? [])
+                .FirstOrDefault(kv => kv.Key == Stat.FireDamagePlusPct).Value);
+        }
+        finally
+        {
+            player.LeagueModule = previousLeague;
+            player.PlayerSkillsCache = null;
+        }
+    }
+
+    [Fact]
+    public void Skill_records_reflect_spell_repeat_hook_and_drop_unloaded_skill_hooks()
+    {
+        using var battle = new ArrowRainAndMirageTests.Battle("Fireball");
+        var player = battle.Player;
+        var skill = Game.GemSkillEffects(player).Single(g => g.Name == "Fireball");
+
+        static int StatOf(IReadOnlyList<GrantedSkill> list, ushort skillId, uint stat) =>
+            (list.Single(s => s.Id == skillId).Stats ?? []).FirstOrDefault(kv => kv.Key == stat).Value;
+
+        // 1. SpellRepeatCount hook updates the client skill record (0x01b4) and reverts immediately on unload.
+        Assert.Equal(0, StatOf(Game.PlayerSkills(player), skill.Id, Stat.SpellRepeatCount));
+        using (GameEvents.SpellRepeatCount.Add("Game", (_, id, effectId, _) => id == skill.Id && effectId == "Fireball" ? 3 : null))
+            Assert.Equal(3, StatOf(Game.PlayerSkills(player), skill.Id, Stat.SpellRepeatCount));
+        Assert.Equal(0, StatOf(Game.PlayerSkills(player), skill.Id, Stat.SpellRepeatCount));
+
+        // 2. Unloading a +25% fire damage GameHooks.SkillStats hook removes the bonus immediately without manual cache clears.
+        int baseRecordFire = StatOf(Game.PlayerSkills(player), skill.Id, Stat.FireDamagePlusPct);
+        int baseSupportedFire = Game.SupportedSkill(player, skill.Id).Stats.GetValueOrDefault(Stat.FireDamagePlusPct);
+        using (GameHooks.SkillStats.Add("Game", (_, id, _, _, _, _, _, own) =>
+        {
+            if (id == skill.Id)
+                own[Stat.FireDamagePlusPct] = own.GetValueOrDefault(Stat.FireDamagePlusPct) + 25;
+        }))
+        {
+            Assert.Equal(baseRecordFire + 25, StatOf(Game.PlayerSkills(player), skill.Id, Stat.FireDamagePlusPct));
+            Assert.Equal(baseSupportedFire + 25, Game.SupportedSkill(player, skill.Id).Stats.GetValueOrDefault(Stat.FireDamagePlusPct));
+        }
+        Assert.Equal(baseRecordFire, StatOf(Game.PlayerSkills(player), skill.Id, Stat.FireDamagePlusPct));
+        Assert.Equal(baseSupportedFire, Game.SupportedSkill(player, skill.Id).Stats.GetValueOrDefault(Stat.FireDamagePlusPct));
+
+        // 3. Unloading a +25% fire damage GameEvents.GemLevelStats hook also removes the bonus immediately.
+        using (GameEvents.GemLevelStats.Add("Game", (effectId, _, map) =>
+        {
+            if (effectId == "Fireball")
+                map[Stat.FireDamagePlusPct] = map.GetValueOrDefault(Stat.FireDamagePlusPct) + 25;
+        }))
+        {
+            Assert.Equal(baseRecordFire + 25, StatOf(Game.PlayerSkills(player), skill.Id, Stat.FireDamagePlusPct));
+        }
+        Assert.Equal(baseRecordFire, StatOf(Game.PlayerSkills(player), skill.Id, Stat.FireDamagePlusPct));
+    }
+
+    [Fact]
+    public void Cosmetic_copies_keep_distinct_record_ids_on_refresh()
+    {
+        using var battle = new ArrowRainAndMirageTests.Battle("Fireball");
+        var player = battle.Player;
+        var items = Game.ItemsFor(player);
+        var discipline = items.Find("Discipline")!;
+        var grace = items.Find("Grace")!;
+        var robe = ItemCatalog.Create(items.Find("Simple Robe")!) with
+        {
+            Sockets =
+            [
+                new ItemSocket(SocketColour.Blue, ItemCatalog.Create(discipline) with { GemExperience = 0 }),
+                new ItemSocket(SocketColour.Green, ItemCatalog.Create(grace) with { GemExperience = 0 }),
+            ],
+            Links = [2],
+        };
+        var inv = Game.ItemsOf(player);
+        foreach (var existing in inv.Items(PlayerInventories.BodyArmour).ToList())
+            inv.Remove(PlayerInventories.BodyArmour, existing.Id);
+        inv.Add(PlayerInventories.BodyArmour, 0, 0, robe);
+
+        // Find a valid skill MTX record (preferring Invisible Buff Effect if present, else any owned record).
+        var baseRecord = Game.Mtx.Owned.FirstOrDefault(r => Game.MtxEffects.FitsSkill(r.MtxTypeHash, discipline, 0)
+            && Game.MtxEffects.FitsSkill(r.MtxTypeHash, grace, 0))
+            ?? Game.Mtx.Owned.First();
+        var copyRecord = baseRecord with { Id = GameEvents.ModCosmeticIds + 1 };
+
+        string character = Program.CharacterName(player);
+        using var ownedHook = GameEvents.OwnedCosmetics.Add("Game", (_, list) => [.. list, copyRecord]);
+
+        CharacterSaves.SetSkillCosmetic(character, discipline.Hash, 0,
+            new CharacterSaves.SavedCosmetic(baseRecord.Id, 0, baseRecord.MtxTypeHash));
+        CharacterSaves.SetSkillCosmetic(character, grace.Hash, 0,
+            new CharacterSaves.SavedCosmetic(copyRecord.Id, 0, copyRecord.MtxTypeHash));
+
+        var slots = Game.SkillSlots(player);
+        var disciplineSlot = slots.Single(s => s.GemHash == discipline.Hash && s.SlotType == 0);
+        var graceSlot = slots.Single(s => s.GemHash == grace.Hash && s.SlotType == 0);
+        Assert.Equal(baseRecord.Id, disciplineSlot.RecordId);
+        Assert.Equal(copyRecord.Id, graceSlot.RecordId);
+
+        // Worn character cosmetic slots (e.g. two pet slots using base + copy) also keep distinct ids.
+        CharacterSaves.SetCosmetic(character, 18, new CharacterSaves.SavedCosmetic(baseRecord.Id, 0, baseRecord.MtxTypeHash));
+        CharacterSaves.SetCosmetic(character, 19, new CharacterSaves.SavedCosmetic(copyRecord.Id, 0, copyRecord.MtxTypeHash));
+        player.Character.WornCosmetics = null;
+        var worn = Game.WornCosmetics(player);
+        Assert.Equal(baseRecord.Id, worn.Single(w => w.Slot == 18).Id);
+        Assert.Equal(copyRecord.Id, worn.Single(w => w.Slot == 19).Id);
+    }
+
+    [Fact]
+    public void Requirement_attribute_check_allocates_zero_bytes_with_no_subscribers()
+    {
+        using var battle = new ArrowRainAndMirageTests.Battle("Fireball");
+        var player = battle.Player;
+        Assert.False(GameEvents.RequirementAttribute.Any);
+
+        // Warm up JIT.
+        int warm = Game.RequirementAttribute(player, Stat.Strength, 100);
+        Assert.Equal(100, warm);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        int sum = 0;
+        for (int i = 0; i < 1000; i++)
+            sum += Game.RequirementAttribute(player, Stat.Strength, 100);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(100_000, sum);
+        Assert.Equal(0L, allocated);
+    }
 }

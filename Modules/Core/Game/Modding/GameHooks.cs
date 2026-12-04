@@ -23,9 +23,16 @@ public static class GameHooks
     /// map run, the opener's allocated Atlas nodes, and the mutable composed Atlas stats dictionary.</summary>
     public static readonly GameEvent<Action<string?, MapDevice.Run, IReadOnlyList<AtlasPassives.Node>, Dictionary<uint, int>>> MapAtlas = new();
 
-    internal static IReadOnlyList<int>? ResolveSkillTypes(Player player, Item gem)
+    internal static long SkillHooksRevision =>
+        SkillTypes.Revision + Supports.Revision + SkillStats.Revision
+        + GameEvents.GemLevelStats.Revision + GameEvents.SpellRepeatCount.Revision
+        + GameEvents.RequirementAttribute.Revision + GameEvents.ItemExtraMods.Revision;
+
+    internal static IReadOnlyList<int>? ResolveSkillTypes(Player player, Item gem) =>
+        SkillTypes.Any ? ResolveSkillTypesCore(player, gem) : null;
+
+    static IReadOnlyList<int>? ResolveSkillTypesCore(Player player, Item gem)
     {
-        if (!SkillTypes.Any) return null;
         List<int>? all = null;
         foreach (var (owner, run) in SkillTypes.Subscribers(player))
             GameEventOwners.Guard(owner, nameof(SkillTypes), () =>
@@ -37,9 +44,12 @@ public static class GameHooks
     }
 
     internal static IReadOnlyList<GemSupports.Applied> ResolveSupports(Player player, Item host,
+        IReadOnlyList<GemSupports.Applied> supports) =>
+        Supports.Any ? ResolveSupportsCore(player, host, supports) : supports;
+
+    static IReadOnlyList<GemSupports.Applied> ResolveSupportsCore(Player player, Item host,
         IReadOnlyList<GemSupports.Applied> supports)
     {
-        if (!Supports.Any) return supports;
         foreach (var (owner, run) in Supports.Subscribers(player))
             GameEventOwners.Guard(owner, nameof(Supports), () => supports = run(player, host, supports));
         return supports;
@@ -48,7 +58,12 @@ public static class GameHooks
     internal static void RunSkillStats(Player player, ushort skill, int effect, int level, int quality,
         Item gem, Item host, Dictionary<uint, int> own)
     {
-        if (!SkillStats.Any) return;
+        if (SkillStats.Any) RunSkillStatsCore(player, skill, effect, level, quality, gem, host, own);
+    }
+
+    static void RunSkillStatsCore(Player player, ushort skill, int effect, int level, int quality,
+        Item gem, Item host, Dictionary<uint, int> own)
+    {
         foreach (var (owner, run) in SkillStats.Subscribers(player))
             GameEventOwners.Guard(owner, nameof(SkillStats), () => run(player, skill, effect, level, quality, gem, host, own));
     }
@@ -56,7 +71,12 @@ public static class GameHooks
     internal static void RunMapAtlas(string? league, MapDevice.Run map, IReadOnlyList<AtlasPassives.Node> nodes,
         Dictionary<uint, int> atlas)
     {
-        if (!MapAtlas.Any) return;
+        if (MapAtlas.Any) RunMapAtlasCore(league, map, nodes, atlas);
+    }
+
+    static void RunMapAtlasCore(string? league, MapDevice.Run map, IReadOnlyList<AtlasPassives.Node> nodes,
+        Dictionary<uint, int> atlas)
+    {
         var runtime = ServerLeagues.Resolve(null, league, GameServer.Core.Accounts.LeagueCatalog.Startup);
         foreach (var (owner, run) in MapAtlas.Subscribers(runtime))
             GameEventOwners.Guard(owner, nameof(MapAtlas), () => run(league, map, nodes, atlas));

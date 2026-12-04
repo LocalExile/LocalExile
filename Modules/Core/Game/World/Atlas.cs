@@ -294,8 +294,9 @@ public static partial class Game
     public static byte[] AtlasSlots(Player player, int preset)
     {
         int extraSpent = GameEvents.ResolveAtlasExtraPointsSpent(player, preset);
-        ushort effectiveTotal = (ushort)Math.Max(player.Character.AtlasPassives[preset].Count,
-            (int)player.Character.AtlasPassivePoints - extraSpent);
+        ushort effectiveTotal = extraSpent <= 0
+            ? player.Character.AtlasPassivePoints
+            : (ushort)Math.Max(0, (int)player.Character.AtlasPassivePoints - extraSpent);
         return InstanceEntities.PassiveSlots(AtlasRespecPoints(player), effectiveTotal,
             (byte)((1 << (2 + preset)) | (HasAtlasFreeReset(player) ? InstanceEntities.PassiveFreeResetFlag : 0)),
             [.. player.Character.AtlasPassives[preset].Order()]);

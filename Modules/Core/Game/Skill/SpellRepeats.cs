@@ -17,12 +17,17 @@ public static partial class Game
     public static double GreaterEchoHitMore(int repeat, Func<uint, int> own) => repeat <= 0 ? 1 :
         Math.Max(0, 1 + repeat * (own(Stat.SupportGreaterSpellEchoSpellDamagePlusPctFinalPerRepeat) / 100d));
 
+    public static int SpellRepeats(Player player, ushort skillId, int effect, Func<uint, int> get)
+    {
+        int repeats = SpellRepeats(player, effect, get);
+        return GameEvents.SpellRepeatCount.Any && SkillsFor(player).EffectId(effect) is { } effectId
+            ? Math.Max(0, GameEvents.RunSpellRepeatCount(player, skillId, effectId, repeats)) : repeats;
+    }
+
     public static int SpellRepeats(Player player, ushort skillId, int effect)
     {
         Dictionary<uint, int>? stats = null; // Only a repeatable spell reads them.
-        int repeats = SpellRepeats(player, effect, name => name is var k
+        return SpellRepeats(player, skillId, effect, name => name is var k
             ? (stats ??= MergeSkillStats(CharacterPlayerStats(player), SupportedSkill(player, skillId).Stats)).GetValueOrDefault(k) : 0);
-        return GameEvents.SpellRepeatCount.Any && SkillsFor(player).EffectId(effect) is { } effectId
-            ? Math.Max(0, GameEvents.RunSpellRepeatCount(player, skillId, effectId, repeats)) : repeats;
     }
 }

@@ -17,6 +17,7 @@ public static partial class Game
     // refused (GemDisabled).
     public static IReadOnlyList<GrantedSkill> PlayerSkills(Player player)
     {
+        using var leagueScope = new GameEvents.ItemLeagueScope(player);
         ReconcileBeastCompanionsLocked(player);
         // Headhunter, Rage, Fortification and charge changes call this many times a second. A short cache keeps the
         // client's skill records at most a frame or two stale while preventing a full build inside the send gate per
@@ -629,8 +630,11 @@ public static partial class Game
             // came with the player's stats.
             int Get(uint k) => stats.GetValueOrDefault(k);
             // The client's spell action repeats the cast this many times (SpellRepeats); the server repeats its hits as many.
-            if (SpellRepeats(player, effect, Get) is > 0 and int repeats && Stat.SpellRepeatCount is var repeatKey)
-                stats[repeatKey] = repeats;
+            int repeats = SpellRepeats(player, id, effect, Get);
+            if (repeats > 0)
+                stats[Stat.SpellRepeatCount] = repeats;
+            else if (stats.ContainsKey(Stat.SpellRepeatCount))
+                stats[Stat.SpellRepeatCount] = 0;
             // Network stats run no calculators. The native melee action reads this final count (0x141b71600).
             if (SkillsFor(player).IsAttack(effect) && Stat.AttackRepeatCount is var attackRepeatKey)
                 stats[attackRepeatKey] = MeleeAttackRepeats(player, id);
