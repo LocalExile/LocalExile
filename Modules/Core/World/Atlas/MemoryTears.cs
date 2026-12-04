@@ -427,9 +427,12 @@ public static class MemoryTears
         if (opening.Area.UsesAtlas && opening.Mods.MapRarity != ItemRarity.Unique)
         {
             int stage = EligibleTearStage(player, opening.Area.Tier);
+            int tearBonusPct = opening.Mods.Get(Stat.MapAtlasMemoryTearChancePlusPct)
+                + global::Game.AtlasStats(player).GetValueOrDefault(Stat.MapAtlasMemoryTearChancePlusPct);
+            double tearChance = 25.0 * Math.Max(0, 100 + tearBonusPct) / 100.0;
             bool spawnTear = stage is 1 or 2 or 3
                 || (stage == 4 && (opening.Mods.Get(Stat.MapSpawnMemoryLineInitiator) > 0
-                    || LoadLines(data).Count == 0 && Random.Shared.Next(100) < 25));
+                    || LoadLines(data).Count == 0 && Random.Shared.NextDouble() * 100.0 < tearChance));
             if (spawnTear)
             {
                 var content = opening.ContentData is null
@@ -762,7 +765,7 @@ public static class MemoryTears
             1 => "MemoryLineZana1Quest",
             2 => "MemoryLineZana2Quest",
             3 => "MemoryLineZana3Quest",
-            _ => new[] { "MemoryLineZana1", "MemoryLineZana2", "MemoryLineZana3" }[Random.Shared.Next(3)],
+            _ => PickWeightedMemoryLine(player.Instance?.AreaStats(() => global::Game.AreaLeagueStats(player)) ?? global::Game.AtlasStats(player)),
         };
         var line = CreateLine(data, typeId, currentNode);
         var lqfsToSet = new List<int> { LqfMemoryTearUsed };
@@ -774,6 +777,26 @@ public static class MemoryTears
         await SendMemoryLines(player);
         await PlayerOf(player).Tell($"Memory Tear stabilized: Originator's Memory {typeId} added to Eagon's Map Device.");
         return line;
+    }
+
+    /// <summary>Selects a repeatable Originator Memory Line weighted by Atlas <c>Anger</c>/<c>Benevolence</c>/<c>Ignorance</c> chance passives.</summary>
+    public static string PickWeightedMemoryLine(IReadOnlyDictionary<uint, int> atlasStats, Random? rng = null)
+    {
+        (string Id, int Weight)[] lines =
+        [
+            ("MemoryLineZana1", Math.Max(0, 100 + atlasStats.GetValueOrDefault(Stat.MapAtlasMemoryIgnoranceBossChancePlusPct))),
+            ("MemoryLineZana2", Math.Max(0, 100 + atlasStats.GetValueOrDefault(Stat.MapAtlasMemoryAngerBossChancePlusPct))),
+            ("MemoryLineZana3", Math.Max(0, 100 + atlasStats.GetValueOrDefault(Stat.MapAtlasMemoryBenevolenceBossChancePlusPct))),
+        ];
+        int total = lines[0].Weight + lines[1].Weight + lines[2].Weight;
+        if (total <= 0) return lines[(rng ?? Random.Shared).Next(lines.Length)].Id;
+        int roll = (rng ?? Random.Shared).Next(total);
+        foreach (var (id, w) in lines)
+        {
+            if (roll < w) return id;
+            roll -= w;
+        }
+        return lines[0].Id;
     }
 
     // ---- Eagon NPCTalk Progression -------------------------------------------------------------------------------------

@@ -1104,7 +1104,7 @@ public static partial class Game
         var blind = BlindHitInput.Capture(caster, skill.Stats, weaponLocal);
         var ailmentSkillStats = attack ? WithWeaponAilmentStats(skill.Stats, weaponLocal) : skill.Stats;
         var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: !attack,
-            elementalSkill: IsElementalSkill(player, skill.Effect))
+            elementalSkill: IsElementalSkill(player, skill.Effect), area: SkillsFor(player).IsArea(skill.Effect))
             .ForWeapon(weaponLocal);
         bool hexblast = hexblastTarget != 0;
         string? effect = SkillsFor(player).EffectId(skill.Effect);
@@ -1152,7 +1152,7 @@ public static partial class Game
                 if (damageMore != 1) contactHit = contactHit.Scale(damageMore);
             }
             var rolled = WithConditionalSupportDamageLocked(player, skill.Stats, attack, m,
-                GameEvents.WithOutgoingDamage(player, caster, m, contactHit.Roll(AreaRng(player))), now);
+                GameEvents.WithOutgoingDamage(player, caster, m, hitRolls.RollWithExtraRolls(contactHit, AreaRng(player), 0)), now);
             if (shockConduit) rolled = rolled.Scale(ConduitHitMore(conduitShock, conduitHitPct));
             var hex = hexblast ? HexblastHex(m, now) : null;
             if (hex is not null)

@@ -1436,7 +1436,9 @@ Live 2026-10-18 with the Witch's Fireball. Code: `SkillCatalog.EffectStats`, `Ge
   With bit 1: a u16 if `flags & 0x400` (`flags >> 10 & 1` in the reader), u8 code, u8 hit angle (0..255 a full turn,
   `atan2(dx, −dy)` from attacker to target), then a u16 for kind bit 2 and one for bit 3. The handler calls the
   attacker's `ProcessDamagePackageInternal` (vtable +0x230), which plays the effects; 0x1b1 stays authoritative on
-  life. The server sends it before 0x1b1 on the default attack and on attack-gem hits (flags 0x4201, kind 3) and on a
+  life. The attacker must have an Actor: the dispatcher (`0x14218e8c8`) passes the message on without checking the
+  component lookup, and an attacker without one (an effect object, such as the flask meteor's warning) crashes the
+  client reading +0x1b0 at `0x141e97829`. The server sends it before 0x1b1 on the default attack and on attack-gem hits (flags 0x4201, kind 3) and on a
   monster's hit on the player (kind 3, sequence 0xffff, flags 0x4201 plus 0x0040 when blocked and 0x0020 when critical,
   code = the largest damage component: 0 Physical, 1 Cold, 2 Fire, 3 Lightning, 4 Chaos; `HitCode`) and on an
   ordinary arrow's or wand bolt's contact (kind 3 with the shot's own action sequence, flags 0x4201 plus 0x0020 on a
@@ -2942,7 +2944,11 @@ The Spirit chieftains are the first (section 10f).
 
 The timed chieftain controller still uses only its first skill. Golems have a separate controller and saved source
 intent (`GolemState`), rather than persisting their area objects. Minion commands and party buff sharing remain partial.
-Local rule: an activated golem returns two game seconds after its death while its source is usable.
+A golem that dies is gone until its skill is used again, as in the game; only living golems follow the character to the
+next area. Liege of the Primordial (`revive_golems_if_killed_by_enemies_ms`) resummons a golem killed in combat from the
+same source after the delay, in the same area while its owner lives (the owner's death, an area change, logout or a new
+cast of that golem cancels it). The owner's own skills (Death Wish, Bodyswap, a Reaper's meal) are not kills for Liege,
+while a Marionette Spectre still reforms after its native delay; a minion dying of its own pools reforms in neither case.
 Animated equipment admission respects melee/ranged variants, identification, item level and the six-socket weapon
 exclusion. Skitterbots apply scaled chill and shock and trigger placed traps and mines, rearming a mine once.
 Gem skill-id assignments live in the host too: a module-local allocator reset renumbered unchanged gems after reload,
@@ -3795,8 +3801,9 @@ evidence and limits: [Paladin](../game/paladin.md#link-skills).
     duration) are not. Skill-specific reservation efficiency/effect stats are not modelled.
   - **Systems:** party/minion auras and reservation-declining or special supports.
 - **Life reservation.** GEPL `LifeReservationFlat` / `LifeReservationPercent` share the active aura's source identity
-  with Mana reservation. `base_skill_reserve_life_instead_of_mana` moves the whole skill cost to Life; Mana-only aura
-  exemptions leave Life untouched. Worn `life_reserved_by_stat_%` is permanent while its item qualifies (Midnight
+  with Mana reservation. A character stat paired with `base_skill_no_reservation` on the skill's `ActiveSkills` row
+  waives both pools. Otherwise `base_skill_reserve_life_instead_of_mana` moves the Mana reservation to Life.
+  Worn `life_reserved_by_stat_%` is permanent while its item qualifies (Midnight
   Bargain rolls 30), while Life reservation efficiency reprices skills per skill before summation. Full maximum Life
   remains `Pools.Life`; the owner exposes a separate unreserved cap used by payment, leech, flask/recovery, level,
   resurrection and wire publication. Proposed aura sets use a pure budget check; invalid or over-capacity sets are
@@ -4356,7 +4363,7 @@ buffs), `Modules/Core/Game/Combat/Resources/Charges.cs` (the Gateway glue) and `
 - **Not modelled.** Held state and gain/expiry for the charge types without a reachable player source here: Spirit
   and Siphoning (their maxima come only from abyss-jewel and Elder/Shaper item counts the server does not model),
   Blitz and Challenger (no 3.29 player source: their stats appear only in monster/mercenary skill stat sets), Brine,
-  Divine, Crab, Fanatic and Celestial, beyond the three bounded maxima, the converted charges and the Blood Charges
+  Divine, Crab and Celestial, beyond the three bounded maxima, the converted charges and the Blood Charges
   above; stealing charges (monsters hold none); expiry triggers that use a skill (The Eternal Apple's warcry);
   gains that need an attack's own freeze or ignite, a taunt, a knockback, close range, totems, mines, Vaal souls,
   allies or the Charged Traps/Mines supports; Malachai's Loop's self-shock; conditional maxima and minima (while

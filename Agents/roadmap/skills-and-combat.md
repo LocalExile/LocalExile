@@ -55,11 +55,11 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   effects, their native art and the wave delay ([11](../docs/protocol/11-skills.md) §10i).
 - **Character panel (#75)** ([11](../docs/protocol/11-skills.md) §14):
   - Regeneration: other conversions than Zealot's Oath, named conditional/more modifiers and other recovery systems.
-  - Charges: Brand attachment/cap enforcement, the Affliction non-damaging effect and Absorption recoup consumers.
+  - Charges: the Affliction non-damaging effect and Absorption recoup consumers.
     Executing the secondary hits
     beyond Bear Trap's hit (Herald of Ice, Bear Trap's immobilise and decaying debuff).
     The charge gains, triggers, per-charge targets and charge types [11](../docs/protocol/11-skills.md) §15 lists as
-    not modelled (Divine, Brine, Crab, Fanatic and Celestial Charges, and stealing).
+    not modelled (Divine, Brine, Crab and Celestial Charges, and stealing).
   - Deferred (owner's decision, 2026-10-29): Spirit and Siphoning Charges. Their only 3.29 player sources are unique
     mods (`maximum_spirit_charges_per_abyss_jewel_equipped`,
     `maximum_siphoning_charges_per_elder_or_shaper_item_equipped`), so they need unique definitions beyond
@@ -94,7 +94,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
 
 ### Auras: reservation and effects
 
-- **Known:** [11](../docs/protocol/11-skills.md) §13 has reservation, the implemented auras and the own-aura lifecycle.
+- **Known:** [11](../docs/protocol/11-skills.md) §13 covers reservation exemptions, aura effects and the own-aura lifecycle.
   Passive enemy auras other than the implemented ones (the Occultist's) need consumers for their stats first (§10e).
 - **Start:** the auras' 3D effects (BuffVisuals EPKs of the `IsSkillBuff` rows do not render, unlike Righteous Fire's);
   enemy aura executors, the other Vaal auras and unsupported conditional effects.

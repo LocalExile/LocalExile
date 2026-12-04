@@ -65,6 +65,15 @@ public sealed class FortificationState
         };
     }
 
+    /// <summary>Each separately timed grant counts as one buff, regardless of its number of stacks.</summary>
+    public int ActiveGrantCount(double now)
+    {
+        int count = 0;
+        foreach (var grant in grants)
+            if (grant.ExpiresAt > now) count++;
+        return count;
+    }
+
     /// <summary>No hit damage formula is hidden here. The caller has explicitly supplied the number of stacks.</summary>
     public bool GrantExplicitStacks(double now, int count, int durationIncreasePercent = 0) =>
         GrantExplicitStacks(now, count, durationIncreasePercent, BaseDurationSeconds);

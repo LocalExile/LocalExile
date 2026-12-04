@@ -100,7 +100,7 @@ public static partial class Game
             }
 
             // Activation checks: level requirement, cooldown, resource floor, and active tincture cap.
-            int reqLevel = ItemModStats.LevelRequirement(current.Item, type.DropLevel, catalog.Mods);
+            int reqLevel = SentLevelRequirement(current.Item, type.DropLevel, catalog.Mods);
             if (player.Pools.Level < reqLevel)
             {
                 Console.WriteLine($"[gateway] {remote} <= 0x0070 tincture {slot} ({type.Name}): refused, requires level {reqLevel} (character is {player.Pools.Level})");

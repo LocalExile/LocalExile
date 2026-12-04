@@ -238,8 +238,13 @@ public static partial class Game
     {
         var counts = OrdinaryRangedCountStats(player, character);
         var overrides = counts.ToDictionary(s => s.Item1, s => s.Item2);
+        if (StrikesPreviousLocation(character)
+            && SkillEffectId(player, SkillCatalog.FirstSkillId) is { } attack
+            && SkillsFor(player).IsStrike(SkillsFor(player).EffectRow(attack)))
+            overrides[Stat.MeleeStrikeSkillNumberOfPreviousLocationsToStrike] = 1;
         if (character.GetValueOrDefault(Stat.ModifiersToClawAttackSpeedAlsoAffectUnarmedMeleeAttackSpeed) != 0
-            || character.GetValueOrDefault(Stat.UniqueBodyArmourUnarmedMeleeAttackSpeedPlusPctFinal) != 0)
+            || character.GetValueOrDefault(Stat.UniqueBodyArmourUnarmedMeleeAttackSpeedPlusPctFinal) != 0
+            || character.GetValueOrDefault(Stat.HollowPalmTechniqueMeleeSkillAttackSpeedPlusPctFinalFromKeystone) != 0)
         {
             var weapon = WeaponFor(player);
             int speed = weapon.IncreasedAttackSpeed(character);

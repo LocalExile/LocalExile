@@ -58,7 +58,7 @@ internal sealed class VaalTemptationState
 
 public static partial class Game
 {
-    static void StartVaalTemptation(Player player, ushort skill, double now, double seconds, int perMinute)
+    internal static void StartVaalTemptation(Player player, ushort skill, double now, double seconds, int perMinute)
     {
         var effects = ResourceEffectsOf(player);
         if (ResourceEffectsCurrent(player, effects))
@@ -79,6 +79,7 @@ public static partial class Game
                     IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.PhysicalDamageTakenPlusPct),
                     reductionPct: ChargeEffects.Reduction(Get).Physical, finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
                 int life = DamagePlayerNonChaosOverTime(player, DamageType.Physical, damage, now, Get);
+                life = PlayerDamageTaken.ApplyDissolutionLifeDamage(player, life, now, stats);
                 RecordRechargeLifeDamage(player, life, now, stats);
                 player.PlayerLife = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - life), now);
                 if (player.PlayerLife == 0)

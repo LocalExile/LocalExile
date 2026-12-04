@@ -570,7 +570,7 @@ public static class DoedreSewers
                 if (inside && now >= e.NextStack) { e.NextStack = now + 1; await Stack(p, 1); }
                 double raw = cloudDps;
                 double dps = inside && !PlayerImmunities(p).Contains(DamageType.Chaos) ? raw * (1 - Math.Min(MaxResistance(p, DamageType.Chaos), Resistance(p, DamageType.Chaos)) / 100d) : 0;
-                p.Degens[e] = dps; e.Dps = dps;
+                p.Degens.Set(e, DamageType.Chaos, dps); e.Dps = dps;
                 if (!p.Paused && !InGracePeriod(p))
                     DoedreCloudMinionsLocked(p, now, raw, at => phase == 1 && InCloud(at), minionDotCarry);
                 if (inside == (e.Buffs[3] != 0)) continue;
