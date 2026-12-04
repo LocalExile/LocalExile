@@ -643,7 +643,7 @@ class ClientControl:
                 value=self.status()
                 if value.get("screen") in ("login","characters","game"):
                     return value
-            except (frida.RPCException,frida.InvalidOperationError,frida.ProcessNotFoundError,frida.TransportError):
+            except ((getattr(frida, "RPCException", None) or frida.core.RPCException),frida.InvalidOperationError,frida.ProcessNotFoundError,frida.TransportError):
                 self.close()
             if time.monotonic()>=deadline:
                 raise TimeoutError("Client did not reach a native menu within 60 seconds")
@@ -674,6 +674,25 @@ class ClientControl:
             return self.open()
         if command == "game:status":
             return self.status()
+        if command == "party:accept":
+            return self.rpc("party:accept", party=request.get("party", 0))
+        if command == "party:invite":
+            name = request.get("name") or request.get("text")
+            if not isinstance(name, str) or not name or len(name) > 128:
+                raise ValueError("name must contain 1..128 characters")
+            # C->S 0x93 (PartyInviteId): opcode + the server's compact WStr (u16 code points, one byte for ASCII,
+            # 0x80 + UTF-16LE for BMP, 0xC0 + u32 LE above it), as LoginWriter.WStr writes it.
+            points = [ord(ch) for ch in name]
+            payload = bytearray(len(points).to_bytes(2, "big"))
+            for cp in points:
+                if cp < 0x80:
+                    payload.append(cp)
+                elif cp < 0x10000:
+                    payload += bytes((0x80, cp & 0xff, cp >> 8))
+                else:
+                    payload.append(0xC0)
+                    payload += cp.to_bytes(4, "little")
+            return {**self.rpc("chat", bytes=[0x00, 0x93, *payload]), "name": name}
         if command == "game:resources":
             result = self.rpc("resources")
             deadline = time.monotonic()+5
