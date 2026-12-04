@@ -92,6 +92,7 @@ public static class DeepwaterChartStats
     // Cached droppable uniques per jewellery class for chart_{ring,amulet,belt}_to_unique_*_%_chance.
     sealed record JewelleryUniques(
         IReadOnlyList<UniqueCatalog.Definition> Source,
+        ItemCatalog Catalog,
         (UniqueCatalog.Definition Def, int DropLevel)[] Rings,
         (UniqueCatalog.Definition Def, int DropLevel)[] Amulets,
         (UniqueCatalog.Definition Def, int DropLevel)[] Belts);
@@ -357,7 +358,7 @@ public static class DeepwaterChartStats
     {
         var all = uniques.All;
         var index = _jewelleryUniques;
-        if (index is null || !ReferenceEquals(index.Source, all))
+        if (index is null || !ReferenceEquals(index.Source, all) || !ReferenceEquals(index.Catalog, catalog))
         {
             var rings = new List<(UniqueCatalog.Definition Def, int DropLevel)>();
             var amulets = new List<(UniqueCatalog.Definition Def, int DropLevel)>();
@@ -370,7 +371,7 @@ public static class DeepwaterChartStats
                 else if (baseType.Class == "Amulet") amulets.Add((def, baseType.DropLevel));
                 else if (baseType.Class == "Belt") belts.Add((def, baseType.DropLevel));
             }
-            _jewelleryUniques = index = new(all, [.. rings], [.. amulets], [.. belts]);
+            _jewelleryUniques = index = new(all, catalog, [.. rings], [.. amulets], [.. belts]);
         }
         var pool = itemClass switch
         {
