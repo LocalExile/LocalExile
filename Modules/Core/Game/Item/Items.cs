@@ -817,9 +817,9 @@ public static partial class Game
         if (size == 1 && ClusterJewelStats.Entries(item).Any(e => e.Stat == Stat.LocalAfflictionJewelDisplaySmallNodesGrantNothing && e.Value != 0))
             return 0; // Megalomaniac: one empty small and three notables.
         // A jewel made before the server wrote the socket enchantment has none and keeps its size's count.
+        int sizeSockets = size switch { 2 => 2, 1 => 1, _ => 0 };
         int enchanted = local.GetValueOrDefault(Stat.LocalJewelExpansionJewelsCount);
-        if (enchanted > 0) return Math.Min(enchanted, size);
-        return size switch { 2 => 2, 1 => 1, _ => 0 };
+        return enchanted > 0 ? Math.Min(enchanted, sizeSockets) : sizeSockets;
     }
 
     /// <summary>Whether the pane cell's cluster jewel socket exists: it is an expansion cell whose parent cell holds a

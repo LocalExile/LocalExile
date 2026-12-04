@@ -124,10 +124,14 @@ public static class ClusterJewelLayout
             : nodes == 4 ? index switch { 8 => 9, 4 => 3, _ => index }
             : nodes == 5 && index == 4 ? 3 : index;
         var used = new HashSet<int>();
+        // A legacy one-socket large jewel has its socket in the middle (index 6, the middle pane cell), as Path of
+        // Building's PassiveSpec:BuildSubgraph places it ("Large clusters always have the single jewel at index 6").
+        bool middleOnly = size == 2 && sockets == 1 && template.Socket.Length > 2;
         for (int i = 0; i < sockets; i++)
         {
-            used.Add(template.Socket[i]);
-            Put(template.Socket[i], Kind.Socket);
+            int socket = middleOnly ? template.Socket[2] : template.Socket[i];
+            used.Add(socket);
+            Put(socket, Kind.Socket);
         }
         var notablePositions = template.Notable.Select(NotablePosition).Where(i => !used.Contains(i))
             .Take(notables).Order().ToArray();
@@ -147,7 +151,11 @@ public static class ClusterJewelLayout
             // Large jewels open the two outer sockets before the middle one. Pane indexes run left/middle/right,
             // while PassiveTreeExpansionJewels.SocketIndices is ordered left/right/middle (4,8,6).
             int order = size == 2 ? index switch { 1 => 2, 2 => 1, _ => index } : index;
-            if (order >= 0 && order < sockets && order < template.Socket.Length)
+            if (middleOnly)
+            {
+                if (index == 1) children[child] = Offset(template.Socket[2]);
+            }
+            else if (order >= 0 && order < sockets && order < template.Socket.Length)
                 children[child] = Offset(template.Socket[order]);
         }
         return new Layout(block, compressed ? total / 2 : total, kinds, orders)

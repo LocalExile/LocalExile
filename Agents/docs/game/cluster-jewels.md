@@ -69,6 +69,8 @@ Voices, the unique large cluster jewel, is the exception the server uses as its 
 - The client numbers the socket cells of a large jewel 51, 52 and 53 whatever its socket count (it offers 53 even for a
   two-socket large). Its two **real** sockets are attached to its first and third child slots (cells 51 and 53), not
   51 and 52; the server accepts any of a parent's expansion cells and lets the client's layout decide which one it opens.
+  A legacy one-socket large has its socket in the middle (template index 6, cell 52), as Path of Building's
+  `PassiveSpec:BuildSubgraph` places it; not measured live (`scripts/re/frida/trace-cluster-ids.js`).
 
 ## Other rules
 
@@ -109,7 +111,7 @@ Rules, as a checklist:
 | Rule | Status |
 |---|---|
 | A cluster jewel goes into a large tree socket (pane cells 11, 12, 13, 15, 17, 20) | **works** |
-| A cluster jewel opens only the cluster sockets it has (Voices 3, else its socket enchantment: large 2, legacy large 1, medium 1, small 0; the small template's socket is a stat-less node) | **works** |
+| A cluster jewel opens only the cluster sockets it has (Voices 3, else its socket enchantment: large 2, legacy large 1, medium 1, small 0; the small template's socket is a stat-less node) | **works**; the legacy large's middle socket follows Path of Building, not a live trace |
 | Nesting by size: a cluster jewel fits only a socket of its own size (large tree socket → large, large jewel's sockets → medium, medium one's socket → small) | **works** |
 | A normal jewel (ordinary/magic/rare/unique) in any open cluster socket counts like a tree jewel | **works** |
 | Removing a cluster jewel needs its own sockets empty, its passives refunded, and costs one refund point | **works**: a jewel with allocated passives cannot leave, because the tree would keep listing nodes of a jewel the client no longer has (`PassiveAllocation::IsAllocatedLeaf`) |

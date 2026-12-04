@@ -41,6 +41,12 @@ public class ClusterJewelTests
         var legacy = ClusterJewels.Create(large, fire, 8, 1)!;
         Assert.Equal((8, 1), (Game.ClusterNodeBudget(legacy), Game.ClusterSocketCount(legacy)));
         Assert.Equal(2, Game.ClusterSocketCount(jewel with { Mods = [jewel.Mods[0]] }));
+        // Its one socket is the middle one: the middle child cell, at template index 6 (offset 6 + start in cell 20).
+        var legacyLayout = ClusterJewelLayout.For(20, legacy)!;
+        var middle = Assert.Single(legacyLayout.ChildSockets);
+        Assert.Equal(1, Program.Passives.ClusterIndex(middle.Key));
+        Assert.Equal(ClusterJewelLayout.Kind.Socket, legacyLayout.ByOffset[middle.Value]);
+        Assert.Single(legacyLayout.ByOffset.Values, k => k == ClusterJewelLayout.Kind.Socket);
 
         // Its notables are behind the theme's tag: they roll on this jewel, and not on one without a theme.
         var pool = rolls.Pool(large, jewel).Select(p => p.Mod.Id).ToList();
