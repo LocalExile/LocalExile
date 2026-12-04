@@ -3303,6 +3303,7 @@ public static partial class Game
             double baseEnd = start + (1 + meleeRepeats) * repeatInterval;
             double lastSwingEnd = start + repeatInterval;
             double extendedEnd = 0;
+            double finalRepeatAt = start;
             const double tickSlack = 0.035; // 1 server frame (33 ms) of normal AreaDelay quantization
             for (int repeat = 1; repeat <= meleeRepeats; repeat++)
             {
@@ -3350,6 +3351,7 @@ public static partial class Game
                     }
                     else
                     {
+                        finalRepeatAt = now;
                         double finalEnd = now <= repeatStart + tickSlack ? baseEnd : Math.Max(baseEnd, now + repeatInterval);
                         if (finalEnd > player.NextAttackAt
                             || extendedEnd > 0 && player.NextAttackAt == extendedEnd && finalEnd < player.NextAttackAt)
@@ -3378,6 +3380,26 @@ public static partial class Game
                 currentTo = nextTarget.At;
                 currentTarget = nextTarget.Id;
                 await Swing(repeat, repeatStart);
+                if (repeat == meleeRepeats && !player.Connection.LockstepClient)
+                {
+                    // All Multistrike hits have landed. Release the final swing's post-contact backswing on the
+                    // predictive path (matching native 0x1419e6460's cancel gate and current Frenzy/Rage speed)
+                    // so a held next cast arriving ~1 tick before baseEnd is not dropped into a dead air-swing.
+                    using var releaseMutation = ProjectileMutation(player, advance: false);
+                    if (CurrentGameWork && ReferenceEquals(CombatLifetime, rules) && player.ProjectileActive(epoch)
+                        && PlayerActionCurrent(player, action))
+                    {
+                        double currentSeconds = Math.Min(repeatInterval, SupportedAttackSeconds(player, skillId, sequence));
+                        double cancelEnd = Math.Max(start + (meleeRepeats + 0.5) * currentSeconds,
+                            finalRepeatAt <= repeatStart + tickSlack ? 0 : finalRepeatAt + 0.5 * currentSeconds);
+                        if (cancelEnd < player.NextAttackAt)
+                        {
+                            double hold = MeleeRepeatUses.TryGetValue(player, out var prevUse) ? prevUse.Hold : 0;
+                            player.NextAttackAt = cancelEnd;
+                            MeleeRepeatUses.AddOrUpdate(player, new(finalRepeatAt, currentSeconds, 0, cancelEnd, hold));
+                        }
+                    }
+                }
             }
         }
 
