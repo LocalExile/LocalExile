@@ -11,7 +11,7 @@ Phrecia class's and are not covered here. Every stat is applied through its sum,
 | Heirophant1, 13 | `mana_regeneration_rate_+%` 20, `arcane_surge_effect_+%` 20 | `PanelStats.ManaPerMinute`, `WithSupportGemBuffs` |
 | Heirophant2, 3 | `mana_regeneration_rate_+%` 20, `summon_totem_cast_speed_+%` 20 | `ManaPerMinute`, `PlaceTotem` |
 | Heirophant4, 5, 6 | `mana_regeneration_rate_+%` 20, `maximum_mana_+%` 8 | `ManaPerMinute`, pools |
-| Heirophant15 | `mana_regeneration_rate_+%` 20, `sigil_damage_+%` 14 | regeneration only: no Brand executes (below) |
+| Heirophant15 | `mana_regeneration_rate_+%` 20, `sigil_damage_+%` 14 | `ManaPerMinute`, `PlayerHitDamage` (Brand damage) |
 | Divine Guidance (922) | `maximum_mana_+%` 30, `base_damage_removed_from_mana_before_life_%` 10 | pools, `PlayerDamageTaken` |
 | Divine Guidance | `additive_mana_modifiers_apply_to_damage_at_30%_value` | `Hierophant.PlayerStats` (`damage_+%`) |
 | Sanctuary of Thought (29026) | `mana_%_to_add_as_energy_shield` 20, `mana_regeneration_rate_per_minute_%` 60 | `IncomingResourceDefences.Maximum`, `ManaPerMinute` |
