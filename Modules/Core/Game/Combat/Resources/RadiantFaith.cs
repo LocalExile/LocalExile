@@ -13,6 +13,8 @@ public static partial class Game
         public bool HasAura;
         public bool InCombatArea;
         public bool AppliedInCurrentBuild;
+        public (int Armour, int EnergyShield) BuildPeerBonus;
+        public RadiantFaithInputs BuildInputs;
     }
 
     sealed class MinionRadiantFaithState
@@ -47,8 +49,10 @@ public static partial class Game
         else Interlocked.Decrement(ref ActiveRadiantFaithCount);
     }
 
-    static (int Armour, int EnergyShield) ComputeOwnRadiantFaith(Player player, IReadOnlyDictionary<uint, int> sources,
-        CharacterStats.Pools reservationPools)
+    readonly record struct RadiantFaithInputs(int ManaEsPct, int ManaArmourPct, int LifeArmourPct,
+        uint Mana, int ManaEfficiency, uint Life, int LifeEfficiency, int ItemLifePercent);
+
+    static RadiantFaithInputs RadiantFaithInputsFor(IReadOnlyDictionary<uint, int> sources, CharacterStats.Pools pools)
     {
         int manaEsPct = Math.Max(0, sources.GetValueOrDefault(
             Stat.GuardianReservedManaPctGivenToYouAndNearbyAlliesAsBaseMaximumEnergyShield));
@@ -58,13 +62,26 @@ public static partial class Game
             Stat.GuardianReservedLifeGrantedToYouAndAlliesAsArmourPct));
         if (manaEsPct == 0 && manaArmourPct == 0 && lifeArmourPct == 0) return default;
 
-        int reservedMana = manaEsPct > 0 || manaArmourPct > 0 ? ReservedManaFor(player, reservationPools) : 0;
-        int reservedLife = lifeArmourPct > 0
-            ? LifeReservation.FromInputs((int)reservationPools.Life, sources.GetValueOrDefault(LifeReservation.ItemPercentStat),
-                reservationPools.LifeReservationEfficiencyPct, player.Auras.Values, AdditionalLifeReservation(player)).Required
+        bool usesMana = manaEsPct > 0 || manaArmourPct > 0;
+        return new(manaEsPct, manaArmourPct, lifeArmourPct,
+            usesMana ? pools.Mana : 0, usesMana ? pools.ManaReservationEfficiencyPct : 0,
+            lifeArmourPct > 0 ? pools.Life : 0, lifeArmourPct > 0 ? pools.LifeReservationEfficiencyPct : 0,
+            lifeArmourPct > 0 ? sources.GetValueOrDefault(LifeReservation.ItemPercentStat) : 0);
+    }
+
+    static (int Armour, int EnergyShield) ComputeOwnRadiantFaith(Player player, IReadOnlyDictionary<uint, int> sources,
+        CharacterStats.Pools pools) => ComputeOwnRadiantFaith(player, RadiantFaithInputsFor(sources, pools), pools);
+
+    static (int Armour, int EnergyShield) ComputeOwnRadiantFaith(Player player, RadiantFaithInputs inputs,
+        CharacterStats.Pools pools)
+    {
+        int reservedMana = inputs.ManaEsPct > 0 || inputs.ManaArmourPct > 0 ? ReservedManaFor(player, pools) : 0;
+        int reservedLife = inputs.LifeArmourPct > 0
+            ? LifeReservation.FromInputs((int)inputs.Life, inputs.ItemLifePercent,
+                inputs.LifeEfficiency, player.Auras.Values, AdditionalLifeReservation(player)).Required
             : 0;
-        int armour = ActorScale.Saturate((long)reservedMana * manaArmourPct / 100 + (long)reservedLife * lifeArmourPct / 100);
-        int es = ActorScale.Saturate((long)reservedMana * manaEsPct / 100);
+        int armour = ActorScale.Saturate((long)reservedMana * inputs.ManaArmourPct / 100 + (long)reservedLife * inputs.LifeArmourPct / 100);
+        int es = ActorScale.Saturate((long)reservedMana * inputs.ManaEsPct / 100);
         return (Math.Max(0, armour), Math.Max(0, es));
     }
 
@@ -135,9 +152,9 @@ public static partial class Game
             return;
 
         var state = RadiantFaithStates.GetOrCreateValue(player);
-        (int selfArmour, int selfEs) = hasOwn
-            ? ComputeOwnRadiantFaith(player, sources, RadiantFaithReservationPools(player, sources, attributes))
-            : default;
+        var reservationPools = hasOwn ? RadiantFaithReservationPools(player, sources, attributes) : player.Pools;
+        state.BuildInputs = hasOwn ? RadiantFaithInputsFor(sources, reservationPools) : default;
+        (int selfArmour, int selfEs) = hasOwn ? ComputeOwnRadiantFaith(player, state.BuildInputs, reservationPools) : default;
 
         state.SelfArmour = selfArmour;
         state.SelfEnergyShield = selfEs;
@@ -145,8 +162,10 @@ public static partial class Game
         SetRadiantFaithAuraActive(state, (selfArmour > 0 || selfEs > 0) && state.InCombatArea);
 
         double now = AreaTime(player);
-        var (totalArmour, totalEs) = NearbyPeerRadiantFaith(player, player.Walk.Position(now), now,
-            selfCandidate: true, selfArmour, selfEs);
+        state.BuildPeerBonus = NearbyPeerRadiantFaith(player, player.Walk.Position(now), now,
+            selfCandidate: false, 0, 0);
+        int totalArmour = Math.Max(selfArmour, state.BuildPeerBonus.Armour);
+        int totalEs = Math.Max(selfEs, state.BuildPeerBonus.EnergyShield);
 
         state.AppliedArmour = totalArmour;
         state.AppliedEnergyShield = totalEs;
@@ -169,15 +188,15 @@ public static partial class Game
         if (!RadiantFaithStates.TryGetValue(player, out var state) || !state.AppliedInCurrentBuild)
             return default;
         state.AppliedInCurrentBuild = false;
-        bool hasOwn = HasRadiantFaithSource(sources);
-        (int selfArmour, int selfEs) = hasOwn ? ComputeOwnRadiantFaith(player, sources, pools) : default;
+        var inputs = RadiantFaithInputsFor(sources, pools);
+        if (inputs == state.BuildInputs) return default;
+        var (selfArmour, selfEs) = ComputeOwnRadiantFaith(player, inputs, pools);
         state.SelfArmour = selfArmour;
         state.SelfEnergyShield = selfEs;
-        state.InCombatArea = player.PlayerLife > 0 && !InTown(player) && !player.Closed && !player.LeavingArea;
         SetRadiantFaithAuraActive(state, (selfArmour > 0 || selfEs > 0) && state.InCombatArea);
-        double now = AreaTime(player);
-        var (totalArmour, totalEs) = NearbyPeerRadiantFaith(player, player.Walk.Position(now), now,
-            selfCandidate: true, selfArmour, selfEs);
+        // The peer grants sampled by the hook still compete with our corrected self grant in this build.
+        int totalArmour = Math.Max(selfArmour, state.BuildPeerBonus.Armour);
+        int totalEs = Math.Max(selfEs, state.BuildPeerBonus.EnergyShield);
         int armourDelta = totalArmour - state.AppliedArmour;
         int esDelta = totalEs - state.AppliedEnergyShield;
         state.AppliedArmour = totalArmour;
