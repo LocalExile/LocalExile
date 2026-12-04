@@ -199,6 +199,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.MonsterKilled.Add(module.Manifest.Id, global::Game.DeathsOathKilled);
         GameEvents.Kill.Add(module.Manifest.Id, global::KingInMists.CommitKill);
         GameEvents.ObjectUse.Add(module.Manifest.Id, global::KingInMists.UseAltar);
+        module.Lifetime.Own(global::KingInMists.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => Rules.ClearPlayerMonsterAurasAsync(player));
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => global::Sirus.Leaving(player));
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, global::Sirus.PlayerStats);

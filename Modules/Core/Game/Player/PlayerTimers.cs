@@ -67,9 +67,16 @@ public static partial class Game
                 ? state.Schedule.Wait((int)Math.Clamp(Math.Ceiling(Math.Max(0, seconds) * 1000), 0, int.MaxValue), stopping)
                 : Task.Delay(TimeSpan.FromSeconds(Math.Max(0, seconds)), stopping);
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // A long-lived fight token would keep one registration (and its completion source) per wait until the source is
+        // cancelled; dispose it when the frame delay ends instead.
+        CancellationTokenRegistration registration = default;
+        if (stopping.CanBeCanceled) registration = stopping.Register(() => done.TrySetCanceled(stopping));
         long frames = AreaDelayFrames(seconds);
-        InArea(player, a => a.Timers.After(a.Frame, frames, _ => done.TrySetResult(), source: CombatLifetime));
-        if (stopping.CanBeCanceled) stopping.Register(() => done.TrySetCanceled(stopping));
+        InArea(player, a => a.Timers.After(a.Frame, frames, _ =>
+        {
+            done.TrySetResult();
+            registration.Dispose();
+        }, source: CombatLifetime));
         return done.Task;
     }
 
