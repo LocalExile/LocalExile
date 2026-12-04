@@ -73,14 +73,16 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
 
 - Focused host tests: pass guard, bind-before-step, register/replace in place, one live object across
   passes, stop/clear.
-- Full suites on the merged head: Release build; Data 47/47; Core 568/568; Gateway **1486 passed,
-  1 skipped, 0 failed** (1487); `mod-compat` 9 published mods, 0 missing.
+- Full suites on the merged head (`c23dcebab`): Release build; Data 47/47; Core 568/568; Gateway
+  **1484 passed, 1 skipped, 0 failed** (1485); `mod-compat` 9 published mods, 0 missing.
 - `PerfBench boss` (The Shaper, `MapWorldsShapersRealm`, seed 1, fixed adds; 75% intermission warmed,
-  50% measured): host pass **0.028 ms average / 1.269 ms peak** against the 4 ms per-area-frame
-  budget; executor invariant `ok`; phases 2. Planner 818.562 µs/step against the 728 reference
-  (within the shared-machine ±20% band). The same `upstream/main` checkout alone measured planner
-  846.733 µs/step and busy 196.778 ms/game second; the merged head's busy 187.301/226.368 is therefore
-  the upstream code, not this refactor (the pre-merge refactor head was 156.017 on the older base).
+  50% measured): host pass **0.029 ms average / 0.816 ms peak**, area frame 0.559/2.503 ms against
+  the 4 ms per-area-frame budget; executor invariant `ok`; phases 2. `PerfBench busy` **185.933
+  ms/game second** (the same machine's upstream alone: 196.778). `PerfBench planner` **735.987 µs/step
+  and 80.086 KB/step** against upstream `c23dcebab` alone at 881.195 µs/step and 80.109 KB/step, in
+  the shared machine's ±20% band. An earlier merge port built the stealth notice range for every
+  monster, aggroed or not (262.5 KB/step); it is now built only when a hostile monster has not noticed
+  the player yet and is inside the raw notice range.
 - Live co-op: Gruthkul before/after the 50% enrage and a Shaper 75% intermission in a shared campaign
   instance sent the same cast packet hex to both connections, with one controller/fight start.
 - Pause: with Gruthkul mid-rotation, the paused interval sent no `[Gruthkul]` cast; the next cast

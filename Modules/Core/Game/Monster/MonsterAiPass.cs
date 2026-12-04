@@ -110,8 +110,12 @@ public static partial class Game
                     && MonsterSkills.SampleArcticTrail(m, (mx, my), now) is > 0 and var trailSeconds)
                     (plan.ArcticTrails ??= []).Add((id, (mx, my), trailSeconds));
                 double d = Math.Sqrt((double)(mx - playerAt.X) * (mx - playerAt.X) + (double)(my - playerAt.Y) * (my - playerAt.Y));
+                // The stealth-reduced notice range is needed only for a hostile monster that has not noticed the
+                // player yet and is inside the raw notice range. An aggroed crowd must not pay for a stat build every
+                // pass (PerfBench planner: 262 KB/step against upstream's 80 KB when it did).
+                double playerNoticeFactor = m.Hostile && !m.Aggro && d <= MonsterNoticeRange(m) ? NoticeFactor() : 1;
                 // Leash, target ownership, aggro, and the brain mirror.
-                var targetPhase = PlanMonsterTarget(new(player, id, m, plan, cadence, now, (mx, my)), runner, d, NoticeFactor());
+                var targetPhase = PlanMonsterTarget(new(player, id, m, plan, cadence, now, (mx, my)), runner, d, playerNoticeFactor);
                 if (targetPhase.Skip) return;
                 // Engaged: a slow idle LOD deadline must not delay the next decision. The scheduler reschedules it.
                 if (m.Aggro) MonsterBrains.Wake(m, now);
