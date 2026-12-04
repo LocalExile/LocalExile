@@ -3035,7 +3035,17 @@ public static partial class Game
         byte baseClass = (byte)Skills.ClassFor(player.Character.ClassRow).IntegerId;
         var chosen = Ascendancies.Choices(baseClass).FirstOrDefault(d => d.Identity.Family == AscendancyFamily.Normal && d.TableRow == row);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0039 ascendancy row {row} chosen: {chosen?.Name ?? "not one of this class's"}");
-        if (chosen is null || !LabyrinthDay.IsChamber(player.Layout.Id) || player.Character.MainAscendancy.Selection is not null) return;
+        if (chosen is null || !LabyrinthDay.IsChamber(player.Layout.Id)) return;
+        // An ascended character changes class at any Labyrinth's Altar once every ascendancy point is unallocated
+        // (AscendancyRules.Select refuses while main nodes are allocated; descendancy nodes spend the same points).
+        // Choosing the same class again changes nothing.
+        if (player.Character.MainAscendancy.Selection is { } current
+            && (AscendancyCatalog.SameChoice(current, chosen.Identity) || player.Character.DescendancyNodes.Count > 0))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} {chosen.Name} refused: " +
+                (player.Character.DescendancyNodes.Count > 0 ? "refund the descendancy passives first" : "already the class"));
+            return;
+        }
         try { SelectMainAscendancy(player, chosen); }
         catch (Exception ex) when (ex is AscendancyRuleException or PassiveProgressConflictException)
         {

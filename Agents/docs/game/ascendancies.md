@@ -74,7 +74,9 @@ times an ordinary passive's gold at the character's level (one per refund point 
 and `/reset_passives` affect ordinary nodes only.
 The server refuses any refund that would disconnect a branch or remove ordinary points that are still spent.
 Refund the dependent ordinary nodes first.
-Once all ascendancy nodes are refunded, `/ascendancy normal <name>` can choose another ordinary class.
+Once all ascendancy nodes (descendancy ones included) are refunded, `/ascendancy normal <name>`, or the Altar's
+selector in any Labyrinth's Ascendancy Chamber (C→S 0x39), can choose another ordinary class. Whether the client offers
+the selector to an ascended character with no points spent is not traced live.
 
 ## Saves and validation
 
