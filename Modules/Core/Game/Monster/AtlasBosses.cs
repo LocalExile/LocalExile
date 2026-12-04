@@ -688,7 +688,6 @@ static class AtlasBosses
                 + $"({variety.Id}, level {monster.Level}, life {monster.MaxLife}): fight started, "
                 + $"{(IsMonsterRunner(player) ? "its steps run here" : "another connection runs its steps")}");
         }
-        await fight.Gate.WaitAsync();
         try
         {
             foreach (var viewer in viewers ?? CampaignBossHelpers.ActivePlayers(player))
@@ -699,7 +698,6 @@ static class AtlasBosses
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} {monster.Variety!.Id} 0x{id:x} step failed: {ServerLog.Describe(ex)}");
         }
-        finally { fight.Gate.Release(); }
     }
 
     static AtlasBossFight CreateFight(uint id, SpawnedMonster monster, Player player, MonsterCatalog.Variety variety) =>

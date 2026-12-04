@@ -16,8 +16,7 @@ using static Game;
 /// </summary>
 abstract class AtlasBossFight
 {
-    // One step at a time: Tick runs per connection, and the arena's runner and a joining player both reach the fight.
-    internal readonly SemaphoreSlim Gate = new(1, 1);
+    // The area host is the only caller of Step, so one step at a time is the pass guard's job, not a per-fight gate.
     protected readonly uint id;
     protected readonly SpawnedMonster boss;
     protected readonly List<Player> players = [];
