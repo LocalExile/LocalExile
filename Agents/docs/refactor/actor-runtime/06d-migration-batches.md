@@ -2,8 +2,8 @@
 
 Concrete plan for [06-encounter-contract.md](06-encounter-contract.md). Status: delivered.
 
-> **Read first:** [PLAN.md](PLAN.md), [SESSION.md](SESSION.md), [06-encounter-contract.md](06-encounter-contract.md),
-> [06a](06a-contract-and-registry.md), [06b](06b-game-facade-split.md), [06c](06c-mob-authoring.md),
+> **Read first:** [PLAN.md](PLAN.md), [06-encounter-contract.md](06-encounter-contract.md),
+> [06a](06a-contract-and-registry.md), [06c](06c-mob-authoring.md),
 > and [RESEARCH.md](RESEARCH.md#mmo-server-and-mob-ai). Do not migrate a family without the adapter
 > and the host tests from 06a.
 
@@ -52,9 +52,8 @@ trailing `AtlasBosses.Tick` call in the same commit, or the fight steps twice.
      routes it.
    - `CleanupOnUnload` becomes `Stop`; keep the old hook until the host calls `Stop`.
 5. **Context services.**
-   - Replace `using static Game` with `ctx.Output`/`ctx.Combat`/`ctx.Math` per
-     [06b](06b-game-facade-split.md). If a helper is not in the context yet, add the wrapper first;
-     do not change behavior.
+   - Replace `using static Game` with `ctx.Output`/`ctx.Combat`/`ctx.Math`. If a helper is not in
+     the context yet, add the wrapper first; do not change behavior.
 6. **Live evidence.**
    - Solo: one controller/step, existing cast cadence, kill/cleanup.
    - Co-op: second viewer `Bind`, one cast packet on both connections.

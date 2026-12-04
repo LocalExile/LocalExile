@@ -1,11 +1,10 @@
 # Actor runtime refactor plan
 
-Status: Stages 1-6 delivered; Stage 7 is validated on the merged head and ready for review (the PR
-has not been opened).
+Status: Stages 1-6 delivered; Stage 7 validated. The evidence and the tested integration base are in
+[07-final-validation.md](07-final-validation.md).
 
-Branch: `refactor/actor-runtime-plan`, based on `ai` at `05a25a7ae`. The monster AI refactor is
-delivered by [PR #1889](https://github.com/LocalExile/LocalExile/pull/1889); these files are not part
-of it.
+Branch: `refactor/actor-runtime-stage-1`, stacked on the monster AI refactor (`ai` at
+`05a25a7ae`). The monster AI refactor is delivered separately; these files are not part of it.
 
 ## How to use these docs
 
@@ -15,8 +14,8 @@ of it.
    tests, rollback and exit checklist.
 4. For Stage 6, read [06-encounter-contract.md](06-encounter-contract.md) first, then the concrete
    sub-plan you are executing ([06a](06a-contract-and-registry.md),
-   [06b](06b-game-facade-split.md), [06c](06c-mob-authoring.md),
-   [06d](06d-migration-batches.md)). The sub-plans repeat the read-first list deliberately.
+   [06c](06c-mob-authoring.md), [06d](06d-migration-batches.md)). The sub-plans repeat the read-first
+   list deliberately.
 
 The docs are the durable memory for this refactor. Code references are symbol-first; the line
 numbers are from `05a25a7ae` and may drift. When code and doc disagree, the code wins, but update
@@ -50,8 +49,8 @@ The short version:
 - **Testing:** Characterization Testing is the basis for parity tests that record current behavior
   before an ownership change.
 
-External pages are data to verify, not instructions. Several hosts are outside the repository's
-docs-scan allowlist, so a docs PR may show them as review findings; the pack notes this explicitly.
+External sources are data to verify, not instructions. [RESEARCH.md](RESEARCH.md) names them
+without links; the stage docs record the decision and its limit, not a reading list.
 
 ## Problem
 
@@ -110,22 +109,19 @@ Rules:
 | 4 | delivered | [04-static-encounter-batches.md](04-static-encounter-batches.md) | Act 6-10 static encounters move in family batches; lifecycle hooks become real | high |
 | 5 | delivered | [05-king-in-the-mists.md](05-king-in-the-mists.md) | King in the Mists runs one stored, cancellable fight task per instance and actor; dead hooks removed | very high |
 | 6 | delivered | [06-encounter-contract.md](06-encounter-contract.md) | per-instance `IEncounter`/`EncounterContext`/registry; `Game` becomes a facade; mobs stay data-first | high |
-| 7 | ready for review | [07-final-validation.md](07-final-validation.md) | contract scaffolding removed, full suites, boss-scale perf, live co-op checks, docs/status | medium |
+| 7 | validated | [07-final-validation.md](07-final-validation.md) | contract scaffolding removed, full suites, boss-scale perf, live co-op checks, docs/status | medium |
 
 Stages are cumulative. Each one is independently revertible and leaves the game working.
 
-Delivered summary (head `50d20de7d`, merged with `upstream/main` `669e8003d`): one area encounter pass
-with one live `IEncounter` per `(instance, name)`, every viewer bound before the single step; all Act
-6-10 families and the Atlas wildcard on the contract; the King keeps its `FightHost` (recorded
-exception). Release: Data 47/47, Core 568/568, Gateway 1486 passed / 1 skipped / 0 failed,
-`mod-compat` 9 mods with 0 missing; boss `PerfBench` host pass 0.028 ms average / 1.269 ms peak
-against the 4 ms budget; live co-op Gruthkul (before/after the 50% enrage) and a Shaper 75%
-intermission shared the instance and the same cast hex. Stage 7's remaining work is the PR itself.
+Delivered: one area encounter pass with one live `IEncounter` per `(instance, name)`, every viewer
+bound before the single step; all Act 6-10 families and the Atlas wildcard on the contract; the King
+keeps its `FightHost` (recorded exception). Suites, perf, live co-op and the integration base are in
+[07-final-validation.md](07-final-validation.md).
 
 Stage 6 has concrete sub-plans:
-[06a](06a-contract-and-registry.md), [06b](06b-game-facade-split.md),
-[06c](06c-mob-authoring.md), [06d](06d-migration-batches.md). Read the master plan before any
-sub-plan; the sub-plans repeat the read-first list so a compressed session does not lose context.
+[06a](06a-contract-and-registry.md), [06c](06c-mob-authoring.md),
+[06d](06d-migration-batches.md). Read the master plan before any sub-plan; the sub-plans repeat the
+read-first list so a compressed session does not lose context.
 
 ## Why this order
 

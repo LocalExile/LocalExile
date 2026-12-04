@@ -250,14 +250,14 @@ Live, `2_7_9`, level-1 dev character, `/god immune` and `/set_stat physical_dama
 
 ## Research notes
 
-- [State](https://gameprogrammingpatterns.com/state.html) - authored FSMs/HFSMs fit small phase
+- State - authored FSMs/HFSMs fit small phase
   sets; the article also explains where an FSM stops being enough.
-- [Structural Architecture: Tricks of the Trade](https://gameaipro.com/papers/structural-architecture-tricks-of-the-trade.html)
+- Structural Architecture: Tricks of the Trade
   - keep hierarchy/modularity, do not force one AI architecture; phase-only state belongs to the
   phase.
-- [A Programming Model for Boss Encounters in 2D Action Games](https://doi.org/10.1609/aiide.v12i2.12891)
+- A Programming Model for Boss Encounters in 2D Action Games
   - authored boss behavior + separate world state/encounter direction.
-- [Characterization Testing](https://michaelfeathers.silvrback.com/characterization-testing) - record
+- Characterization Testing - record
   the old phase transition before the model becomes authoritative.
 
 The annotated versions and limits are in [RESEARCH.md](RESEARCH.md#authored-boss-behavior-and-encounter-direction).

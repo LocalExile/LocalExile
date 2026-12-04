@@ -2,8 +2,8 @@
 
 Concrete plan for [06-encounter-contract.md](06-encounter-contract.md). Status: delivered.
 
-> **Read first:** [PLAN.md](PLAN.md), [SESSION.md](SESSION.md), [06-encounter-contract.md](06-encounter-contract.md),
-> [06b](06b-game-facade-split.md), [06d](06d-migration-batches.md), and
+> **Read first:** [PLAN.md](PLAN.md), [06-encounter-contract.md](06-encounter-contract.md),
+> [06d](06d-migration-batches.md), and
 > [RESEARCH.md](RESEARCH.md#mmo-server-and-mob-ai). Do not open this file alone: the master plan
 > explains why the contract exists.
 
@@ -63,10 +63,9 @@ internal sealed record EncounterRegistration(string Area, string Name,
     Func<EncounterContext, IEncounter> Factory);
 ```
 
-`EncounterOutput`, `BossCombat` and `EncounterMath` are thin service groups (see
-[06b](06b-game-facade-split.md)); in this commit they may simply delegate to today's `Game`
-helpers, so no behavior moves yet. The context is created once per running instance and carries no
-per-pass runner/time; `Step(runner, now)` receives those.
+`EncounterOutput`, `BossCombat` and `EncounterMath` are thin service groups; in this commit they may
+simply delegate to today's `Game` helpers, so no behavior moves yet. The context is created once per
+running instance and carries no per-pass runner/time; `Step(runner, now)` receives those.
 
 ### 2. Store
 
@@ -249,7 +248,7 @@ Commit `2c8913104`. The contract lives in `Modules/Core/Game/Monster/EncounterCo
 
 - `IEncounter` is `Bind`/`Step`/`Leaving`/`Stop`; `EncounterRegistration` is the factory row and `StaticEncounterAdapter`
   forwards the old delegates. `EncounterContext` carries `Area`, `Instance` and `Rng`; its `Output`/`Combat`/`Math`
-  services land with [06b](06b-game-facade-split.md) so this commit adds no empty service shells.
+  services land in the next Stage 6 commit so this commit adds no empty service shells.
 - The host API is on `Game` in `AreaEncounterHost.cs`: `RegisterEncounter`, `RegistrationsFor`,
   `RunEncounterRows`, `LiveEncounter`, `EncounterLeaving`, `StopEncounters`, `CleanupEncounters`. The live objects
   are `AreaEncounterRuntime.Live`, one per `(area instance, registration name)`. `BindEncounter(EncounterBinding)` is
@@ -269,5 +268,5 @@ Evidence: solution build Debug 0 warnings/0 errors; focused set 26/26; full Gate
 
 ## Read next
 
-- [06b-game-facade-split.md](06b-game-facade-split.md) — where the context services come from.
+- [06-encounter-contract.md](06-encounter-contract.md) — the context services and the facade.
 - [06d-migration-batches.md](06d-migration-batches.md) — the order families move.

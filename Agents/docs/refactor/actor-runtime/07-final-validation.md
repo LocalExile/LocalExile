@@ -1,8 +1,8 @@
 # 07 - Final validation and delivery
 
-Status: ready for review (audit, suites, perf, boss scene, live co-op and the `upstream/main`
-integration are done; the PR itself is not opened). Depends on
-[01](01-area-controller-host.md) through [06](06-encounter-contract.md). Parent: [PLAN.md](PLAN.md).
+Status: validated (audit, suites, perf, boss scene, live co-op and the `upstream/main` integration
+are done). Depends on [01](01-area-controller-host.md) through [06](06-encounter-contract.md).
+Parent: [PLAN.md](PLAN.md).
 
 ## Goal
 
@@ -188,68 +188,40 @@ fight is long enough. Record logs and the observed behavior.
 - The docs and status line match the delivered code.
 - The PR is ready, with the tested base/head and the evidence links.
 
-## Progress record (2026-12-04)
+## Evidence (2026-12-04)
 
-Stage 7 started on the Stage 6 head. Done:
+- **Scaffolding audit:** no `_ =` fight start in King/Atlas; no `Gate` left in a migrated family
+  (the remaining gates are the out-of-scope hybrids); the `AreaTick` rows are hybrids/framework/league
+  only; the last dead `IMonsterController.Tick` is deleted; the static adapter is gone; the only
+  `partial class Game` in the area is the host file.
+- **Tests (merged head):** Release build; Data 47/47; Core 568/568; Gateway **1486 passed, 1 skipped,
+  0 failed** (1487); `mod-compat` 9 published mods, 0 missing. Pre-merge Stage 6/7 heads were
+  1470 passed / 1 skipped and 1471 passed / 1 skipped.
+- **Performance (Release, merged head):** planner **818.562 µs/step** against the 728 reference
+  (within the ±20% shared-machine band; the pre-merge refactor head was 701.477). Boss scene
+  (`PerfBench boss`: The Shaper in `MapWorldsShapersRealm`, seed 1, +12 fixed adds; 75% intermission
+  warmed, 50% intermission measured): **92.127 ms CPU/game second**, host pass **0.028 ms average /
+  1.269 ms peak** against the 4 ms per-area-frame budget, area frame step 0.537 ms average / 1.825 ms
+  peak, executor 62/62 started/completed and invariant `ok`, phases 2. The host pass keeps
+  `LastMs`/`PeakMs`/`TotalMs` (`EncounterPass`, also in `Game_TRACE=ai`). The Black Star variant
+  peaked at 7.8 ms because its intermission spawns two unique clones; the scene therefore uses The
+  Shaper's spawn-free intermission. Busy on the merged head was 187.301/226.368 ms/game second
+  against 156.017 pre-merge; the delta is `upstream/main`'s 83 commits, not this refactor.
+- **Live co-op (3.29.3c hotfix, party 257):** Gruthkul (`2_7_9`) joined before the 50% enrage and
+  again after it; both connections received the same `Despair Wave`/`Earthquake`/`Upheaval` packet
+  hex, exactly one controller. Atlas: a level-1 Shaper in the shared campaign instance (`2_7_9`; the
+  private-arena `/goto` limitation is unchanged) opened the 75% intermission; life clamped at
+  6738/8985, both connections received the same `0x01af` bullet-hell hits and the same `0x4003` cast
+  after leave/re-enter, exactly one `fight started`.
+- **Act 6-10 / King / hot reload:** the Stage 4 co-op rows (Abberath, Ralakesh, Dawn, Garukhan,
+  Vilenta; one controller, identical cast hex) and the Stage 5/6 hot-reload evidence (King, Ryslatha)
+  stand; not re-run in this pass. King keeps its private-arena `/goto` and captured-owner limitations.
+- **Integration:** `upstream/main` `669e8003d` merged at `50d20de7d`; the only conflict was
+  `GameModule.Load`, where both `MonsterHitWakes` and `InstallAscendancyEventRules` are kept.
 
-- Scaffolding audit: no `_ =` fight start in King/Atlas; no `Gate` left in a migrated family (the
-  remaining gates are the out-of-scope hybrids); the `AreaTick` rows are hybrids/framework/league
-  only; `IMonsterController.Tick` (the last dead member) is deleted (`c53f0d90a`); the static adapter
-  is gone; the only `partial class Game` in the area is the host file.
-- Tests: Data 47/47, Core 568/568, Gateway **1470 passed, 1 skipped, 0 failed** (1471) on
-  `c53f0d90a`; `mod-compat` 9/0 on the Stage 6 tree.
-- Performance (Release, `05a25a7ae` reference 728 µs/step): planner **701.477 µs/step**, 1156 µs
-  process CPU, 80.079 KB/step; busy **156.017 ms/game second**, 2.157 MB/s, gen0 0.499/s, gen2 0,
-  GC pause 0.546 ms/s, 2086 AI thinks/s. The busy number is inside `performance.md`'s 78-160 ms band.
-- Boss scene (`PerfBench boss`, Release, 2026-12-04, two runs 84.249/85.825 ms CPU per game second):
-  The Shaper in `MapWorldsShapersRealm` (seed 1) + 12 fixed adds; the first threshold (75%) warms the
-  intermission, the 10 s window opens the second (50%) and ends at `phases=2`, life 45%. Host pass
-  **average 0.023/0.022 ms, peak 0.662/0.611 ms** (304/303 passes, 0 skipped) against the 4 ms
-  per-area-frame budget; area frame step average 0.434/0.446 ms, peak 1.789/1.993 ms. Allocations
-  1.75/1.90 MB/s, gen0 0.399/s, gen2 0, GC pause 0.210/0.266 ms/s. Executor: 34/33 started in the
-  window, 62/62 started and completed over the run, invariant `ok`. Slowest systems: monster ailments
-  ~1.2 ms, stats ~0.65 ms, encounter host ~0.61 ms, monster AI ~0.28-0.35 ms, contacts ~0.5-0.8 ms.
-  The host pass now keeps `LastMs`/`PeakMs`/`TotalMs` (`EncounterPass`, also in the `Game_TRACE=ai`
-  ownership line); the earlier Black Star variant (intermission spawning two unique clones) peaked at
-  7.8 ms in the transition pass, which is why the scene uses The Shaper's warm, spawn-free intermission.
-
-- Live co-op (2026-12-04, 3.29.3c build 328126, party 257; real clients through `live.ps1`):
-  - **Gruthkul** (`2_7_9`): a two-player party shared the instance; join before the phase received the
-    same `[Gruthkul] Despair Wave 1`/`Earthquake` packet hex on both connections; the 50% enrage ran
-    (`Gruthkul 0x8000002: sub-50% HP enraged!`); the second player left to town and re-entered after
-    the phase and the same `Despair Wave 3`/`Earthquake`/`Upheaval` hex reached both; exactly one
-    `Gruthkul controller active` for the instance, so no duplicate fight on re-entry.
-  - **Atlas**: The Shaper spawned at level 1 in the shared campaign instance (`2_7_9`, the private
-    arena `/goto` limitation is unchanged). The 75% `LifePhaseGate` clamped life at 6738/8985 and the
-    bullet-hell intermission hits reached both connections with the same `0x01af` hex; the second
-    player left and re-entered after the phase, receiving the boss create and the same `0x4003` cast
-    hex. Exactly one `fight started`; the encounter host stayed the only owner.
-  - **Act 6-10**: the Stage 4 co-op rows (Abberath, Ralakesh, Dawn, Garukhan, Vilenta; one controller
-    and identical cast hex) stand; not re-run in this pass.
-  - **King**: the private-arena `/goto` gives the second player its own instance, and the captured
-    player is still the owner (the fight stops when that player leaves); both limitations stand.
-  - Hot reload: the Stage 5/6 evidence (King and Ryslatha) stands; not repeated in this pass.
-  - Tooling note: after `/com kill`/`/com set_stat` the Frida bridge began reporting `Unsupported
-    client: frame code differs from 3.29.3c`; the game kept running and a fresh client worked again.
-    The phase was forced with `/set_stat physical_damage_+%` plus `object:interact` (skill 0x0102);
-    `/kill` does not bypass a phased boss (`Nothing killed`).
-
-- Final integration (2026-12-04): fetched `upstream/main` at **`669e8003d`** and merged it into the
-  branch (**`50d20de7d`**). The only conflict was `GameModule.Load`, where both the
-  `PlayerHitMonster` `MonsterHitWakes` row and the new `InstallAscendancyEventRules` row are kept.
-  Release build ok; Data **47/47**, Core **568/568**, Gateway **1486 passed, 1 skipped, 0 failed**
-  (1487); `mod-compat` 9 published mods, 0 missing. Perf on the merged head: planner
-  **818.562 µs/step** (728 reference; within the ±20% shared-machine band), busy
-  **187.301/226.368 ms/game second** (the pre-merge refactor head was 156.017; the delta is
-  `upstream/main`'s 83 commits, not this refactor; a 15 s-warm-up run is not a baseline because the
-  crowd kills the scene's player), boss **92.127 ms/game second**, host pass **0.028 ms average /
-  1.269 ms peak**, phases 2, executor invariant ok. Live co-op re-run on the merged head: Gruthkul
-  before/after the 50% enrage and the Shaper 75% intermission again sent the same cast hex to both
-  connections with one controller/fight start. Docs scan on `upstream/main..HEAD`: 67 advisory
-  "new link" reviews (the research pack's external hosts, which are outside the allowlist), no
-  blocking finding.
-
-Open: the PR itself (no push or PR opened; the user has not asked for one).
+Known limitations: the King's captured-player owner; private arenas do not share a `/goto` party
+instance; the Vastiri mummy `Use` wave was not repeated; the Stage 5 one-hit King run skipped the
+92/73/55 rituals; Act 6-10 co-op rows are the Stage 4 evidence.
 
 ## Rollback of the whole refactor
 
@@ -259,14 +231,10 @@ intermediate revert. Do not squash the ownership commits if a staged rollback is
 
 ## Research notes
 
-- [Feature Flag](https://martinfowler.com/bliki/FeatureFlag.html) - temporary migration switches are
-  retired; this stage is the contract phase.
-- [Characterization Testing](https://michaelfeathers.silvrback.com/characterization-testing) -
-  parity evidence must describe current behavior, not an intended redesign.
-- [Assembly unloadability](https://learn.microsoft.com/en-us/dotnet/standard/assembly/unloadability)
-  - the final hot-reload proof is part of the same ownership claim.
-- [Single Writer Principle](https://mechanical-sympathy.blogspot.com/2011/09/single-writer-principle.html)
-  - the final audit checks one owner per body/encounter, not only passing tests.
+- Feature Flag: temporary migration switches are retired; this stage is the contract phase.
+- Characterization Testing: parity evidence describes current behavior, not an intended redesign.
+- Assembly unloadability: the final hot-reload proof is part of the ownership claim.
+- Single Writer Principle: the audit checks one owner per body/encounter, not only passing tests.
 
 The annotated versions and limits are in [RESEARCH.md](RESEARCH.md#testing-and-behavior-capture).
 

@@ -231,15 +231,15 @@ Live, real client:
 
 ## Research notes
 
-- [Parallel Change](https://martinfowler.com/bliki/ParallelChange.html) - expand/migrate/contract
+- Parallel Change - expand/migrate/contract
   the host and the old `AreaTick`; do not leave both owners live.
-- [Update Method](https://gameprogrammingpatterns.com/update-method.html) - bind every viewer, then
+- Update Method - bind every viewer, then
   one step per fight; update order is observable.
-- [Keep async methods alive](https://learn.microsoft.com/en-us/dotnet/standard/asynchronous-programming-patterns/keep-async-methods-alive)
+- Keep async methods alive
   - `_ = Run(...)` is the exact lifetime bug this stage removes.
-- [Task exception handling](https://learn.microsoft.com/en-us/dotnet/standard/asynchronous-programming-patterns/task-exception-handling)
+- Task exception handling
   - scripted swings must be observed and logged, not finalized as unobserved tasks.
-- [Single Writer Principle](https://mechanical-sympathy.blogspot.com/2011/09/single-writer-principle.html)
+- Single Writer Principle
   - the host/executor owns the fight; `Gate` is not an ownership model.
 
 The annotated versions and limits are in [RESEARCH.md](RESEARCH.md#async-ownership-cancellation-and-shutdown).

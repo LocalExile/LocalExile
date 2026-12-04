@@ -3,11 +3,11 @@
 Status: delivered (all in-scope families; Stage 7 is the final gate). Depends on [05-king-in-the-mists.md](05-king-in-the-mists.md). Parent:
 [PLAN.md](PLAN.md).
 
-> **Read first, before changing code:** [PLAN.md](PLAN.md), [SESSION.md](SESSION.md),
-> [00-context.md](00-context.md), [05-king-in-the-mists.md](05-king-in-the-mists.md), and
+> **Read first, before changing code:** [PLAN.md](PLAN.md), [00-context.md](00-context.md),
+> [05-king-in-the-mists.md](05-king-in-the-mists.md), and
 > [RESEARCH.md](RESEARCH.md#mmo-server-and-mob-ai). Then open only the concrete plan you are
-> executing: [06a](06a-contract-and-registry.md), [06b](06b-game-facade-split.md),
-> [06c](06c-mob-authoring.md), [06d](06d-migration-batches.md).
+> executing: [06a](06a-contract-and-registry.md), [06c](06c-mob-authoring.md),
+> [06d](06d-migration-batches.md).
 >
 > Do not start this stage while [05](05-king-in-the-mists.md) has no recorded evidence. King is the
 > first real consumer of host-owned lifecycle and cancellation; the contract may be shaped around
@@ -280,11 +280,10 @@ the transition.
 
 ## References
 
-- [PLAN.md](PLAN.md), [SESSION.md](SESSION.md), [00-context.md](00-context.md)
+- [PLAN.md](PLAN.md), [00-context.md](00-context.md)
 - [05-king-in-the-mists.md](05-king-in-the-mists.md)
 - [07-final-validation.md](07-final-validation.md)
 - [06a-contract-and-registry.md](06a-contract-and-registry.md)
-- [06b-game-facade-split.md](06b-game-facade-split.md)
 - [06c-mob-authoring.md](06c-mob-authoring.md)
 - [06d-migration-batches.md](06d-migration-batches.md)
 - `Modules/Core/Game/Monster/AreaEncounterHost.cs`

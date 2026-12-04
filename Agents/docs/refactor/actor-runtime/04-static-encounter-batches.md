@@ -343,7 +343,7 @@ Live solo, real client, level 90, god mode:
   `Maligaro 0x8000001: Vanished -> Black Death 0x8000002 enters`; Black Death then cast
   `Caustic Mortar Barrage` and `Caustic Nova` from the same single step.
 - The Black Death intermission was not completed in this run: the second `/kill` left her at
-  `2534/101122`, a non-lethal floor this class does not set (open note in [SESSION.md](SESSION.md)).
+  `2534/101122`, a non-lethal floor this class does not set (recorded in [07](07-final-validation.md)).
 - Ralakesh (`2_7_7`, instance 3, seed 930397927): one
   `Ralakesh controller active for Greust, Lord of the Forest (0x8000001, blessed=False)`;
   `[Greust] Spear Barrage` on cadence. `/kill Greust` was clamped at 50% (`121894/243789`),
@@ -468,14 +468,14 @@ Co-op, Vilenta (`2_10_7`), party formed through the bridge (party 257):
 
 ## Research notes
 
-- [Branch by Abstraction](https://martinfowler.com/bliki/BranchByAbstraction.html) and
-  [Legacy Seam](https://martinfowler.com/bliki/LegacySeam.html) - move each family behind the same
+- Branch by Abstraction and
+  Legacy Seam - move each family behind the same
   host seam, then delete its old `AreaTick` row.
-- [Characterization Testing](https://michaelfeathers.silvrback.com/characterization-testing) - capture
+- Characterization Testing - capture
   the current `Fight.Step` behavior before splitting `Bind` and `Step`.
-- [State](https://gameprogrammingpatterns.com/state.html) - per-player markers are not phase state;
+- State - per-player markers are not phase state;
   keep first-initialization sends in `Bind`, keep simulation in `Step`.
-- [Update Method](https://gameprogrammingpatterns.com/update-method.html) - one `Step` per fight per
+- Update Method - one `Step` per fight per
   area frame; the update order remains part of the packet contract.
 
 The annotated versions and limits are in [RESEARCH.md](RESEARCH.md#migration-mechanics).

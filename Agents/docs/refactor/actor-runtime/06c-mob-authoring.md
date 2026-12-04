@@ -1,9 +1,10 @@
 # 06c - Mob authoring
 
-Concrete plan for [06-encounter-contract.md](06-encounter-contract.md). Status: planned.
+Decision guide for [06-encounter-contract.md](06-encounter-contract.md). Status: delivered (the guide
+stays current for new mobs).
 
-> **Read first:** [PLAN.md](PLAN.md), [SESSION.md](SESSION.md), [06-encounter-contract.md](06-encounter-contract.md),
-> [06a](06a-contract-and-registry.md), [06b](06b-game-facade-split.md), and
+> **Read first:** [PLAN.md](PLAN.md), [06-encounter-contract.md](06-encounter-contract.md),
+> [06a](06a-contract-and-registry.md), and
 > [RESEARCH.md](RESEARCH.md#mmo-server-and-mob-ai). This file is the decision guide; do not add a
 > new mob framework before checking the layers below.
 
@@ -145,5 +146,5 @@ Garukhan, Maligaro, Ralakesh, the Act 10 bosses.
 
 ## Read next
 
-- [06b-game-facade-split.md](06b-game-facade-split.md) — why encounters, not mobs, get the context.
+- [06-encounter-contract.md](06-encounter-contract.md) — why encounters, not mobs, get the context.
 - [06d-migration-batches.md](06d-migration-batches.md) — how families move to `IEncounter`.

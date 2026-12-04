@@ -139,74 +139,16 @@ Part of [Status](../Status.md); what to build next in this area is in
   Evidence: `artifacts/wand-ai-validation/ai-native-response-*.json`, `ai-native-turns.json`,
   `ai-native-attack-pacing.json` and `ai-native-menu-{paused,resumed}.json`.
   Docs: [11](../docs/protocol/11-skills.md) §6.
-- Monster AI: area-owned scheduler, one executor action per body, idle LOD ([refactor](../docs/refactor/monster-ai.md)).
-- Gruthkul (Act 7) is stepped once per area frame by the area encounter host instead of once per player
-  by `GameEvents.AreaTick`; the same host is the seam for later bosses. Authored casts, enrage and bars
-  are unchanged. Each fight owns its own phase controller and timeline through `BossEncounter`;
-  `LifePhaseGate` remains the transition authority.
-  Code: `Modules/Core/Game/Monster/AreaEncounterHost.cs`, `GruthkulEncounter.cs`.
-  Docs: [actor-runtime stage 1](../docs/refactor/actor-runtime/01-area-controller-host.md),
-  [stage 2](../docs/refactor/actor-runtime/02-shared-encounter-model.md).
-- Atlas pinnacle and memory bosses are stepped by the same area encounter host: one fight step per
-  area frame, every viewer bound, no per-fight gate; scripted swings run on the area intent executor.
-  All 15 `AtlasBossFight` subclasses and `LifePhaseGate` are unchanged. Sirus keeps its static fight
-  in `AtlasExilesBoss5`; `SirusFight` covers the Gauntlet/Standalone/Mirage varieties.
-  Code: `Modules/Core/Game/Monster/AtlasBosses.cs`, `AtlasBossFight.cs`, `AreaEncounterHost.cs`.
-  Docs: [actor-runtime stage 3](../docs/refactor/actor-runtime/03-atlas-boss-host.md).
-- Static Act 6-10 encounters (Ryslatha through Vilenta) are stepped by the same area encounter host:
-  one step per area frame, every per-viewer gate bound, no per-fight gate; kill hooks report to the
-  host and are applied in its next step. Authored `Fight.Step` behavior is unchanged.
-  Code: `Modules/Core/Game/Monster/AreaEncounterHost.cs`, `Act6To8Encounters.cs`,
-  `Act9To10Encounters.cs`.
-  Docs: [actor-runtime stage 4](../docs/refactor/actor-runtime/04-static-encounter-batches.md).
-- The King in the Mists runs one stored, cancellable fight task per instance and actor; a duplicate
-  bind starts no second loop and a module unload cancels the fight and resets its script flags.
-  Code: `KingInMists.FightHost`, `CleanupOnUnload`, `Game.AreaDelay`.
-  Docs: [actor-runtime stage 5](../docs/refactor/actor-runtime/05-king-in-the-mists.md).
-- Act 6 encounters (Ryslatha, Abberath, Tukohama, Shavronne/Brutus) are per-instance `IEncounter`
-  objects from registered factories: no static fight store, no `using static Game`, `Bind` before the
-  single step, and `Leaving`/`Stop` through the host. Live: all four cast their authored skills.
-  Code: `EncounterContract.cs`, `Act6To8Encounters.cs`, the four Act 6 encounter files.
-  Docs: [actor-runtime stage 6](../docs/refactor/actor-runtime/06-encounter-contract.md).
-- Act 7 (Maligaro, Ralakesh, Gruthkul) is on the same contract: instance objects, no static fight
-  store, no `using static Game`; Gruthkul keeps the `BossEncounter` model and its static `Tick` is gone.
-  Live: Gruthkul, Maligaro and Greust cast their authored skills.
-  Code: `MaligaroSanctumEncounter.cs`, `RalakeshEncounter.cs`, `GruthkulEncounter.cs`.
-  Docs: [actor-runtime stage 6](../docs/refactor/actor-runtime/06-encounter-contract.md).
-- Act 8 (Tolman, Gemling, Dawn/Dusk, side bosses) is on the same contract: instance objects, no static
-  fight store, no `using static Game`; kill hooks report to the live encounter through the host.
-  Live: Gemling tiers, Dawn/Dusk casts, Tolman waves and the Toxic Conduits giant.
-  Code: `TolmanEncounter.cs`, `GemlingLegionEncounter.cs`, `DawnDuskEncounters.cs`,
-  `Act6To8SideBossPolish.cs`.
-  Docs: [actor-runtime stage 6](../docs/refactor/actor-runtime/06-encounter-contract.md).
-- Act 9 (Shakari, Garukhan/Kira, Rotting Core, General Adus/Basilisk/Mummy) is on the same contract:
-  instance objects, no static fight store, no `using static Game`; gates stay per-viewer via `Bind`,
-  and the mummy `Use` and kill hooks reach the live encounter through the host.
-  Live: Shakari, Garukhan, DoedreSoul and General Adus cast; the mummy chest is created.
-  Code: `ShakariEncounter.cs`, `GarukhanKiraEncounter.cs`, `RottingCoreSoulsEncounter.cs`,
-  `GeneralAdusBasiliskEncounters.cs`.
-  Docs: [actor-runtime stage 6](../docs/refactor/actor-runtime/06-encounter-contract.md).
-- Act 10 (Plaguewing/Bannon, Avarius, Vilenta) is on the same contract: instance objects, no static
-  fight store, no `using static Game`; Vilenta keeps the per-viewer door `Bind`. Live: Vilenta,
-  Avarius and the Bannon defense/Plaguewing kill run.
-  Code: `PlaguewingBannonEncounter.cs`, `AvariusReassembledEncounter.cs`, `VilentaEncounter.cs`.
-  Docs: [actor-runtime stage 6](../docs/refactor/actor-runtime/06-encounter-contract.md).
-- Atlas pinnacle/memory fights are the area encounter's own dictionary (`AtlasEncounters`), registered
-  as the `AllAreas` wildcard after each area's exact rows; the trailing `AtlasBosses.Tick` and the
-  per-instance fight `Store` are gone, and all 15 subclasses are unchanged. Live: Shaper fight start
-  and `uses area skill`.
-  Code: `AtlasBosses.cs`, `AreaEncounterHost.cs`.
-  Docs: [actor-runtime stage 6](../docs/refactor/actor-runtime/06-encounter-contract.md).
-- All scripted encounters (Gruthkul, Atlas, Act 6-10, King) have one area owner through the area
-  encounter host; the ordinary AI planner is unchanged (PerfBench 701 µs/step vs the 728 reference).
-  The boss scene (Shaper + 12 adds, a 50% intermission) keeps the host pass at 0.022 ms average /
-  0.66 ms peak against the 4 ms per-area-frame budget, executor invariant ok.
-  Live co-op: Gruthkul before/after its 50% enrage and a Shaper 75% intermission in a shared campaign
-  instance sent the same cast hex to both connections, with one controller/fight start; the Act 6-10
-  co-op rows are the Stage 4 evidence. Validated on `upstream/main` `669e8003d` merged at `50d20de7d`:
-  Data 47/47, Core 568/568, Gateway 1486 passed / 1 skipped / 0 failed, `mod-compat` 9/0.
+- Monster AI: area-owned scheduler, one executor action per body, idle LOD
+  ([refactor](../docs/refactor/monster-ai.md)).
+- Scripted encounters (Gruthkul, Atlas, Act 6-10) are per-instance `IEncounter` objects on one area
+  encounter host: one step per area frame, every viewer bound, no per-player `AreaTick`, no per-fight
+  `Gate`, no static fight store. King keeps its stored `FightHost`; Sirus keeps its static home fight
+  and `SirusFight` for the Atlas variants. Authored casts, phases and bars are unchanged; the boss
+  scene's host pass is 0.028 ms average / 1.269 ms peak.
   Code: `Modules/Core/Game/Monster/AreaEncounterHost.cs`, `EncounterContract.cs`.
-  Docs: [actor-runtime stage 7](../docs/refactor/actor-runtime/07-final-validation.md),
+  Docs: [actor-runtime PLAN](../docs/refactor/actor-runtime/PLAN.md),
+  [07](../docs/refactor/actor-runtime/07-final-validation.md),
   [performance](../docs/dev/performance.md).
 - Monsters fight back: their first granted effect as a non-pathing skill with MonsterVarieties attack time, reach and
   level damage. Leap goats use their melee swing when their first attack is the leap damage payload.

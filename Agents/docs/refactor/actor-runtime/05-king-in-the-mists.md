@@ -193,13 +193,13 @@ Live, real client:
 
 ## Research notes
 
-- [Keep async methods alive](https://learn.microsoft.com/en-us/dotnet/standard/asynchronous-programming-patterns/keep-async-methods-alive)
+- Keep async methods alive
   - the King loop is a long-lived task; store it, observe it, drain/cancel it.
-- [Task cancellation](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/task-cancellation)
+- Task cancellation
   - cooperative token through every `AreaDelay`; cancel on unload, not on a single viewer's leave.
-- [Assembly unloadability](https://learn.microsoft.com/en-us/dotnet/standard/assembly/unloadability)
+- Assembly unloadability
   - a task or static reference from the module can prevent hot reload; the host must release both.
-- [State](https://gameprogrammingpatterns.com/state.html) - keeping the authored script is valid;
+- State - keeping the authored script is valid;
   the plan unifies ownership, not the King's state model.
 
 The annotated versions and limits are in [RESEARCH.md](RESEARCH.md#async-ownership-cancellation-and-shutdown).
