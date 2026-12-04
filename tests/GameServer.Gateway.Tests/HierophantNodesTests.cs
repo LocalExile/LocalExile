@@ -64,10 +64,11 @@ public sealed class HierophantNodesTests
             Assert.Equal(10, surged.Magnitude(kind, 0));
         }
 
-        // The cast speed total counts the buff's; a totem's copy of the owner's stats loses its more Spell Damage.
+        // Totem skills use the owner's current cast speed and more Spell Damage while the owner has Arcane Surge.
         Assert.Contains("arcane_surge_cast_speed_+%",
             PanelStats.Sums.Single(s => s.Display == Stat.CastSpeedPlusPct).Sources.Select(s => Program.Stats.Name(s.Name)));
-        Assert.DoesNotContain(Stat.SpellDamagePlusPctFinalFromArcaneSurge,
-            Game.TotemCasterStats(stats).Keys);
+        var totem = Game.TotemCasterStats(stats);
+        Assert.Equal(28, totem[Stat.ArcaneSurgeCastSpeedPlusPct]);
+        Assert.Equal(28, totem[Stat.SpellDamagePlusPctFinalFromArcaneSurge]);
     }
 }

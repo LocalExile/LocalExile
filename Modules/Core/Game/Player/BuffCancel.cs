@@ -193,10 +193,7 @@ public static partial class Game
                 && (player.SupportGems.ArcaneSurgeActiveAt(now) || player.SupportGems.PresentedArcaneSurge != 0))
             {
                 var sg = player.SupportGems;
-                sg.ArcaneSurgeUntil = 0;
-                sg.ArcaneSurgeShownUntil = 0;
-                sg.ArcaneSurgeCastSpeedPct = 0;
-                sg.ArcaneSurgeManaRegenPct = 0;
+                sg.ClearArcaneSurge();
                 sg.ArcaneSurgeBuff = 0;
                 sg.PresentedArcaneSurge = 0;
                 sg.ArcaneSurgeRefresh = false;

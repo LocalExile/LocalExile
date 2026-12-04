@@ -76,12 +76,19 @@ public static partial class Game
     // TargetMargin and in its reach, so it does not flip between two standing side by side. A dead, gone or other-area
     // target leaves it to whoever is near.
     public static bool MonsterTargetsLocked(Player player, uint id, SpawnedMonster m, (int X, int Y) at, double d, double now)
+        => MonsterTargetsLocked(player, id, m, at, d, now, m.Aggro ? 1 : PlayerNoticeRangeFactor(player, now));
+
+    static bool MonsterTargetsLocked(Player player, uint id, SpawnedMonster m, (int X, int Y) at, double d,
+        double now, double playerNoticeFactor)
     {
-        (double Distance, bool Taunted) TargetPriority(Player owner, double distance)
+        double noticeRange = Math.Max(1, MonsterNoticeRange(m));
+        (double Distance, bool Taunted) TargetPriority(Player owner, double distance, double noticeFactor)
         {
-            if (m.Attack is null || InTown(owner) || InGracePeriod(owner)) return (distance, false);
+            double best = m.Aggro || noticeFactor == 1 || distance <= noticeRange * noticeFactor
+                ? distance : double.PositiveInfinity;
+            if (m.Attack is null || InTown(owner) || InGracePeriod(owner)) return (best, false);
             var minion = GolemTargetLocked(owner, id, m, at, now, distance);
-            double best = minion.G is null ? distance : Math.Min(distance, minion.Distance);
+            if (minion.G is not null) best = Math.Min(best, minion.Distance);
             bool taunted = minion.G is not null && minion.G.Taunts.GetValueOrDefault(id) > now;
             if (owner.Companion is { } comp && CompanionAliveInArea(owner, comp)
                 && !comp.Monster.Invulnerable && comp.Monster.Effects[Stat.BaseCannotBeDamaged] == 0)
@@ -114,7 +121,7 @@ public static partial class Game
             }
             return true;
         }
-        var candidate = TargetPriority(player, d);
+        var candidate = TargetPriority(player, d, playerNoticeFactor);
         var t = m.Target;
         bool live = TargetLive(t, player);
         if (live && ReferenceEquals(t, player))
@@ -123,13 +130,13 @@ public static partial class Game
             return true;
         }
         // In its reach, or still chasing (the AI gives up beyond its leash range).
-        double reach = Math.Max(1, !m.Aggro ? MonsterNoticeRange(m) : live ? m.AggroRange : MonsterLeashRange(m));
+        double reach = !m.Aggro ? noticeRange : Math.Max(1, live ? m.AggroRange : MonsterLeashRange(m));
         if (player.PlayerLife == 0 || candidate.Distance > reach) return false;
         if (live)
         {
             var there = t!.Walk.Position(now);
             double dt = Math.Sqrt((double)(at.X - there.X) * (at.X - there.X) + (double)(at.Y - there.Y) * (at.Y - there.Y));
-            var incumbent = TargetPriority(t, dt);
+            var incumbent = TargetPriority(t, dt, m.Aggro || dt > noticeRange ? 1 : PlayerNoticeRangeFactor(t, now));
             if (incumbent.Taunted || (!candidate.Taunted && candidate.Distance + TargetMargin >= incumbent.Distance)) return false;
         }
         // From another player: what it did for that one ends (its next pass orders after this one).

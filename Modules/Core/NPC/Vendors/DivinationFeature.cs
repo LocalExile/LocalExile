@@ -53,6 +53,7 @@ static class DivinationFeature
                     $"0x015c divination card turn-in effect 0x{cardTypeHash:x8}");
                 await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(Row),
                     ItemsOf(player).NextRevision(Row), [changed.Id], [changed]), "divination card set exchanged");
+                await AwardAchievementItem(player, "HandInFullSetDivinationCards");
             }
             return true;
         });
