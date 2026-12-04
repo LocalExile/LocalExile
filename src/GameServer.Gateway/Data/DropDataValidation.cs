@@ -86,6 +86,39 @@ public static class DropDataValidation
             Confidence("unique_drop_levels", $"name={r.Name}", r.Confidence);
         }
         Constants(store);
+        BossPolicies(store);
+    }
+
+    /// <summary>Every pool/item row names a boss in <c>drop_bosses</c>, and a <c>per_boss</c> or <c>pinnacle</c> boss has
+    /// enabled rows (otherwise it would silently roll the global pool); <c>global</c>, <c>campaign</c> and <c>unique_map</c>
+    /// bosses may have rows.</summary>
+    static void BossPolicies(GameDataStore store)
+    {
+        var bosses = store.LoadBosses();
+        var known = new Dictionary<string, GameDataStore.BossRow>(bosses.Count, StringComparer.Ordinal);
+        foreach (var b in bosses)
+        {
+            known[b.BossId] = b;
+            if (b.PoolPolicy is not ("per_boss" or "global" or "campaign" or "unique_map" or "pinnacle"))
+                Fail("drop_bosses", $"boss_id={b.BossId}", "pool_policy", b.PoolPolicy, "must be per_boss, global, campaign, unique_map or pinnacle");
+        }
+        var withRows = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var r in store.LoadBossPools())
+        {
+            if (!known.ContainsKey(r.BossId))
+                Fail("drop_boss_pools", $"boss_id={r.BossId}, group={r.PoolGroup}, item_id={r.ItemId}", "boss_id", r.BossId, "is not in drop_bosses");
+            if (r.Enabled) withRows.Add(r.BossId);
+        }
+        foreach (var r in store.LoadBossItems())
+        {
+            if (r.Source == "operator override") { withRows.Add(r.BossId); continue; } // override-only pair, owned by the operator
+            if (!known.ContainsKey(r.BossId))
+                Fail("drop_boss_items", $"boss_id={r.BossId}, item_id={r.ItemId}", "boss_id", r.BossId, "is not in drop_bosses");
+            withRows.Add(r.BossId);
+        }
+        foreach (var b in bosses)
+            if (b.Enabled && b.PoolPolicy is "per_boss" or "pinnacle" && !withRows.Contains(b.BossId))
+                Fail("drop_bosses", $"boss_id={b.BossId}", "pool_policy", b.PoolPolicy, "needs enabled drop_boss_pools or drop_boss_items rows");
     }
 
     static void Constants(GameDataStore store)

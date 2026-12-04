@@ -17,7 +17,8 @@ public sealed class GameDataStore : IDisposable
         string Source, string Confidence, string? Notes);
     public sealed record CurrencySourceRow(string CurrencyId, string SourceKind, string SourceId, double Weight,
         int DropLevel, bool Enabled, string Confidence, string Source, string? Notes);
-    public sealed record BossRow(string BossId, string BossName, string? AreaId, string Category, bool Enabled);
+    public sealed record BossRow(string BossId, string BossName, string? AreaId, string Category, bool Enabled,
+        string PoolPolicy = "global");
     public sealed record BossItemRow(string BossId, string ItemId, string ItemKind, double? Chance,
         string Confidence, string Source, string? Notes, double? OverrideChance = null);
     public sealed record CardAreaRow(string AreaId, string AreaName, string CardId, int MinMapTier, string Source,
@@ -280,12 +281,12 @@ public sealed class GameDataStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = Command("SELECT boss_id, boss_name, area_id, category, enabled FROM drop_bosses ORDER BY boss_id");
+            using var command = Command("SELECT boss_id, boss_name, area_id, category, enabled, pool_policy FROM drop_bosses ORDER BY boss_id");
             using var reader = command.ExecuteReader();
             var rows = new List<BossRow>();
             while (reader.Read())
                 rows.Add(new(reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2),
-                    reader.GetString(3), reader.GetInt32(4) != 0));
+                    reader.GetString(3), reader.GetInt32(4) != 0, reader.GetString(5)));
             return rows;
         }
     }

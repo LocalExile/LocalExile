@@ -11,7 +11,7 @@ public sealed class DropDataTests
         var store = GameData.Store!;
         var counts = store.DropCounts();
         Assert.Equal(36, counts.CurrencyWeights);
-        Assert.Equal(635, counts.Bosses);
+        Assert.Equal(659, counts.Bosses);
         Assert.Equal(268, counts.BossItems);
         Assert.Equal(788, counts.CardAreas);
         Assert.Equal(844, counts.ItemWeights);

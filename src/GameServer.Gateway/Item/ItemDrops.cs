@@ -1601,7 +1601,30 @@ public sealed class ItemDrops
             list.Add(row);
         }
         _bossDropIndex = current = new(snapshot, byBoss);
+        LogBossPolicies(snapshot);
         return current;
+    }
+
+    /// <summary>Once per data revision (the index is rebuilt per snapshot): how many bosses fall back to the global pool
+    /// and under which policy, so the fallback is a visible decision and not silent.</summary>
+    static void LogBossPolicies(DropDataProvider.Snapshot snapshot)
+    {
+        int global = 0, campaign = 0, uniqueMap = 0, perBoss = 0, pinnacle = 0;
+        foreach (var boss in snapshot.Bosses.Values)
+        {
+            if (!boss.Enabled) continue;
+            switch (boss.PoolPolicy)
+            {
+                case "global": global++; break;
+                case "campaign": campaign++; break;
+                case "unique_map": uniqueMap++; break;
+                case "pinnacle": pinnacle++; break;
+                default: perBoss++; break;
+            }
+        }
+        if (global + campaign + uniqueMap + perBoss + pinnacle == 0) return;
+        Console.WriteLine($"[drops] drop_bosses pool_policy: {perBoss} per_boss and {pinnacle} pinnacle bosses roll their own rows; "
+            + $"{global} global, {campaign} campaign and {uniqueMap} unique_map bosses have no pool and roll the global pool");
     }
 
     /// <summary>Data-driven boss drops from world.db <c>drop_boss_pools</c> (normal/uber guaranteed unique + independent
