@@ -922,10 +922,19 @@ public sealed class DeliriumMirrorEncounter
     }
 
     static readonly ConditionalWeakTable<ItemCatalog, string[]> ClusterJewelBases = [];
+    static readonly ConditionalWeakTable<ItemCatalog, string[]> DeliriumOrbBases = [];
     static readonly ConditionalWeakTable<UniqueCatalog, UniqueCatalog.Definition[]> UniqueClusterJewels = [];
 
     static string[] ClusterBases(Player player) => ClusterJewelBases.GetValue(ItemsFor(player),
         catalog => [.. catalog.All.Where(t => t.Supported && t.Cluster is not null).Select(t => t.Id)]);
+
+    static string[] OrbBases(Player player) => DeliriumOrbBases.GetValue(ItemsFor(player),
+        catalog => [.. catalog.All
+            .Where(t => t.Supported && t.Id.Contains("/CurrencyAfflictionOrb", StringComparison.Ordinal)
+                && !t.Id.Contains("Harbinger", StringComparison.Ordinal)
+                && !t.Id.Contains("Prophecies", StringComparison.Ordinal)
+                && !t.Id.Contains("HardMode", StringComparison.Ordinal))
+            .Select(t => t.Id)]);
 
     static UniqueCatalog.Definition[] UniqueClusters(Player player)
     {
@@ -943,7 +952,7 @@ public sealed class DeliriumMirrorEncounter
         bool boss = variety is SimulacrumRules.Omniphobia or SimulacrumRules.Kosis;
         if (!boss && !variety.Contains("LeagueAffliction/", StringComparison.Ordinal)) return;
         var clusters = ClusterBases(drop.Player);
-        var stats = drop.Player.Instance.AreaStats(() => AreaLeagueStats(drop.Player));
+        var stats = drop.Player.Instance?.AreaStats(() => AreaLeagueStats(drop.Player)) ?? AreaLeagueStats(drop.Player);
         bool unendingNightmare = stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0
             || stats.GetValueOrDefault(Stat.MapDeliriumNoSplinters) > 0;
         if (boss)
@@ -970,12 +979,7 @@ public sealed class DeliriumMirrorEncounter
             if (!unendingNightmare && stats.GetValueOrDefault(Stat.MapAfflictionUniqueMonstersHavePctChanceToDropDeliriumOrbs) is int bossOrbPct and > 0
                 && rng.Next(100) < bossOrbPct)
             {
-                var orbs = ItemsFor(drop.Player).All
-                    .Where(t => t.Supported && t.Id.Contains("/CurrencyAfflictionOrb", StringComparison.Ordinal)
-                        && !t.Id.Contains("Harbinger", StringComparison.Ordinal)
-                        && !t.Id.Contains("Prophecies", StringComparison.Ordinal)
-                        && !t.Id.Contains("HardMode", StringComparison.Ordinal))
-                    .Select(t => t.Id).ToArray();
+                var orbs = OrbBases(drop.Player);
                 if (orbs.Length > 0) drop.RolledItems.Add(orbs[rng.Next(orbs.Length)]);
             }
             return;
@@ -990,23 +994,19 @@ public sealed class DeliriumMirrorEncounter
                 _ => 0.004,
             }) + Math.Max(0, state.DepthPercent) * 0.0004;
             double multiplier = 1.0
-                + Math.Max(0, stats.GetValueOrDefault(Stat.MapDeliriumMonsterClusterJewelDropChancePermyriad)) / 10_000.0
-                + (drop.Monster.Rarity == MonsterRarity.Unique
-                    ? Math.Max(0, stats.GetValueOrDefault(Stat.MapAfflictionUniqueMonstersHavePctChanceToDropClusters)) / 100.0
-                    : 0.0);
+                + Math.Max(0, stats.GetValueOrDefault(Stat.MapDeliriumMonsterClusterJewelDropChancePermyriad)) / 10_000.0;
             if (rng.NextDouble() < baseChance * multiplier)
+                drop.RolledItems.Add(clusters[rng.Next(clusters.Length)]);
+            if (drop.Monster.Rarity == MonsterRarity.Unique
+                && stats.GetValueOrDefault(Stat.MapAfflictionUniqueMonstersHavePctChanceToDropClusters) is int uniqClusterPct and > 0
+                && rng.NextDouble() < uniqClusterPct / 100.0)
                 drop.RolledItems.Add(clusters[rng.Next(clusters.Length)]);
         }
         if (!unendingNightmare && drop.Monster.Rarity == MonsterRarity.Unique
             && stats.GetValueOrDefault(Stat.MapAfflictionUniqueMonstersHavePctChanceToDropDeliriumOrbs) is int uniqOrbPct and > 0
             && rng.Next(100) < uniqOrbPct)
         {
-            var orbs = ItemsFor(drop.Player).All
-                .Where(t => t.Supported && t.Id.Contains("/CurrencyAfflictionOrb", StringComparison.Ordinal)
-                    && !t.Id.Contains("Harbinger", StringComparison.Ordinal)
-                    && !t.Id.Contains("Prophecies", StringComparison.Ordinal)
-                    && !t.Id.Contains("HardMode", StringComparison.Ordinal))
-                .Select(t => t.Id).ToArray();
+            var orbs = OrbBases(drop.Player);
             if (orbs.Length > 0) drop.RolledItems.Add(orbs[rng.Next(orbs.Length)]);
         }
     }

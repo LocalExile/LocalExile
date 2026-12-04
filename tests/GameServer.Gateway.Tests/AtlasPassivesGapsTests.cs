@@ -545,6 +545,22 @@ public sealed class AtlasPassivesGapsTests
             var bossUniqueHit = new DropRoll(clusterPlayer, new MonsterInfo(SimulacrumRules.Omniphobia, "Omniphobia", 83, MonsterRarity.Unique, 0, 0));
             encounter.OnDrop(bossUniqueHit, new FixedRollRandom(unit: 0.15));
             Assert.Contains(bossUniqueHit.Made, item => item.Rarity == ItemRarity.Unique && Program.Items.ByHash(item.TypeHash)?.Cluster is not null);
+
+            // Paranoid Fixation grants non-boss Unique Delirium monsters an additional cluster jewel and orb roll.
+            var paranoidStats = new Dictionary<uint, int>
+            {
+                [Stat.MapAfflictionUniqueMonstersHavePctChanceToDropClusters] = 100,
+                [Stat.MapAfflictionUniqueMonstersHavePctChanceToDropDeliriumOrbs] = 100,
+            };
+            var paranoidPlayer = MakeMapPlayer(clusterLayout, paranoidStats, charName: "delirium-paranoid");
+            paranoidPlayer.Instance.TerrainPluginStates(() => [(plugin, [0])]);
+            var paranoidState = encounter.For(paranoidPlayer);
+            paranoidState.Stage = DeliriumMirrorEncounter.MirrorStage.Active;
+            paranoidState.DepthPercent = 0;
+            var uniqRoll = new DropRoll(paranoidPlayer, new MonsterInfo("Metadata/Monsters/LeagueAffliction/AfflictionMinion1", "UniqueMob", 83, MonsterRarity.Unique, 0, 0));
+            encounter.OnDrop(uniqRoll, new FixedRollRandom(unit: 0.5, intRoll: 0));
+            Assert.Contains(uniqRoll.RolledItems, id => Program.Items.Find(id)?.Cluster is not null);
+            Assert.Contains(uniqRoll.RolledItems, id => id.Contains("/CurrencyAfflictionOrb", StringComparison.Ordinal));
         }
     }
 
