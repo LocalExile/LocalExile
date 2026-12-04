@@ -203,7 +203,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   0.66 ms peak against the 4 ms per-area-frame budget, executor invariant ok.
   Live co-op: Gruthkul before/after its 50% enrage and a Shaper 75% intermission in a shared campaign
   instance sent the same cast hex to both connections, with one controller/fight start; the Act 6-10
-  co-op rows are the Stage 4 evidence.
+  co-op rows are the Stage 4 evidence. Validated on `upstream/main` `669e8003d` merged at `50d20de7d`:
+  Data 47/47, Core 568/568, Gateway 1486 passed / 1 skipped / 0 failed, `mod-compat` 9/0.
   Code: `Modules/Core/Game/Monster/AreaEncounterHost.cs`, `EncounterContract.cs`.
   Docs: [actor-runtime stage 7](../docs/refactor/actor-runtime/07-final-validation.md),
   [performance](../docs/dev/performance.md).

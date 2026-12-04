@@ -1,8 +1,9 @@
 # Session state — actor-runtime refactor
 
-Updated: 2026-12-04 (Stage 6 delivered; Stage 7 in progress: audit/suites/perf/boss scene/live co-op checks done, final integration open)
+Updated: 2026-12-04 (Stages 1-6 delivered; Stage 7 validated on the merged head, ready for review)
 Branch: `refactor/actor-runtime-stage-1`; run `git log -1` for the current head.
-Local base: `18ec3c584` (planning docs head); no PR, no push.
+Local base: `18ec3c584` (planning docs head); integrated `upstream/main` `669e8003d` at head `50d20de7d`;
+no PR, no push.
 Docs: `Agents/docs/refactor/actor-runtime/` (`PLAN.md`, `00`-`07`, `RESEARCH.md`, this file).
 
 ## Resume here after context compression
@@ -22,7 +23,7 @@ Before coding, verify:
 
 ```powershell
 git status --short          # expect only ?? src/GameServer.Patch/Properties/
-git log --oneline -5        # code head c53f0d90a; docs head after it (1097cb1bc)
+git log --oneline -5        # code head 50d20de7d; docs head after it
 git branch --show-current   # refactor/actor-runtime-stage-1
 ```
 
@@ -35,8 +36,9 @@ delivered (all in-scope families are `IEncounter` objects; the adapter is gone).
 
 ## Stage 7 remaining (exact)
 
-The audit, dead-`Tick` removal, final suites, the perf baseline, the boss perf scene and the live
-co-op checks are done (numbers below). Only the final integration remains:
+The audit, dead-`Tick` removal, final suites, the perf baseline, the boss perf scene, the live
+co-op checks and the `upstream/main` integration are done (numbers below). Only the PR remains, and
+the user has not asked for one:
 
 1. **Boss perf scene — done.** `PerfBench boss` is The Shaper in `MapWorldsShapersRealm` (seed 1)
    with 12 fixed adds; the 10 s window opens the 50% intermission after warming the 75% one. Host
@@ -52,10 +54,14 @@ co-op checks are done (numbers below). Only the final integration remains:
    Vilenta) stand; King's private-arena and captured-owner limitations stand. Hot reload is the
    Stage 5/6 evidence. `/kill` does not bypass a phased boss; force the phase with `/set_stat` +
    `object:interact`.
-3. **Final integration.** `git fetch origin` (and `upstream/main` if that remote exists), rerun
-   `dotnet build GameServer.slnx -c Release`, Data/Core/Gateway, `mod-compat`, docs scan on the final
-   head; update [07](07-final-validation.md), this file and `Agents/status/monsters.md` with the
-   tested base/head. No PR/push unless the user asks.
+3. **Final integration — done.** Fetched `upstream/main` = `669e8003d`, merged it at `50d20de7d`
+   (only `GameModule.Load` conflicted: keep both `MonsterHitWakes` and `InstallAscendancyEventRules`).
+   Release build ok; Data 47/47, Core 568/568, Gateway **1486 passed, 1 skipped, 0 failed**;
+   `mod-compat` 9/0. Perf: planner 818.562 µs/step (728 reference, within ±20%), busy
+   187.301/226.368 ms/s (pre-merge refactor head 156.017; delta is upstream/main; the 15 s warm-up
+   run is invalid because the crowd kills the player), boss 92.127 ms/s, host avg 0.028 ms / peak
+   1.269 ms, executor invariant ok. Live co-op re-run on the merged head: Gruthkul and Shaper 75%
+   again shared the same cast hex with one controller/fight start. No PR/push (not asked).
 
 Known limitations to repeat in the final record: the King's captured-player owner (a co-op fight
 stops when that player leaves); private-arena `/goto` co-op; the Vastiri mummy `Use` wave run was not
@@ -63,9 +69,11 @@ repeated (kept instance had `open=2`); Stage 5's one-hit King run skipped the 92
 Act 6-10 co-op rows are the Stage 4 evidence, not re-run in this pass; the Frida bridge failed after
 `/com` commands on the hotfix client (a fresh client works again).
 
-Live command recipe: `scripts/dev/live.ps1 -NoClient -NoBuild`, then `-ClientOnly -Session king`,
-`login:offline` / `localdev1`, `character:play:GruthkulTest`, `/goto <area>`, `/god immune`,
-`/mobs`, then `/tp <id>`; `/god immune` is per area. Stop with `live.ps1 -Stop`.
+Live command recipe (use `-Release` for the final build; the default Debug host beside a Release
+module fails with a `MissingFieldException`): `scripts/dev/live.ps1 -Release -NoClient -NoBuild`,
+then `-Release -ClientOnly -Session <name>`, `login:offline` / `localdev1`,
+`character:play:GruthkulTest`, `/goto <area>`, `/god immune`, `/mobs`, `/tp x y`; `/god immune` is per
+area. Stop with `live.ps1 -Stop`.
 
 ## Mission and hard constraints
 
@@ -89,7 +97,7 @@ diff review (`Code Reviewer`) -> suites + live -> docs/status. Verify every suba
 | 4 static batches | delivered | all Act 6-10 static encounters on the host; gates gone |
 | 5 King | delivered | one stored, cancellable fight task per instance and actor; dead hooks gone |
 | 6 encounter contract | delivered | `IEncounter`/context/registry; all Act 6-10 + Atlas instance objects; adapter removed |
-| 7 final validation | planned | remove scaffolding, full matrix |
+| 7 final validation | ready for review | scaffolding removed; suites/perf/live done; PR not opened |
 
 ## Read first for Stage 6
 
@@ -111,6 +119,9 @@ decision ([06c](06c-mob-authoring.md#public-hook-decision)).
 
 ## Current exact state
 
+- Stage 7 code: `c53f0d90a` removed the dead `Tick`; `cb7134d05` `PerfBench boss` + host pass
+  timings; `60ab26196` live co-op record; `50d20de7d` merged `upstream/main` `669e8003d`; the docs
+  head follows it. Suite/perf/live numbers are in [07](07-final-validation.md).
 - Batch A code: `1d7fbc64d` table + Gruthkul, `7773ebc65` Ryslatha, `7fcb91834` Abberath,
   `38f993814` Tukohama + Shavronne, `722e6b7e6` removed their `Gate`/old `Tick`.
 - Batch B code: `48f82a455` Maligaro + Ralakesh, `7a06be2fd` removed their `Gate`/old `Tick`.
@@ -139,10 +150,9 @@ decision ([06c](06c-mob-authoring.md#public-hook-decision)).
 - Final Gateway suite on the Stage 6 tree: **1470 passed, 1 skipped, 0 failed** (1471 total);
   Data 47/47, Core 568/568; `mod-compat` 9 published mods, 0 missing server references.
 - Stage 5 and Stage 6 are delivered (see [05](05-king-in-the-mists.md#evidence) and
-  [06d](06d-migration-batches.md#evidence-table)). Stage 7 is in progress: scaffolding audit, dead
-  `IMonsterController.Tick` removal (`c53f0d90a`), final suites, the perf baseline and the boss perf
-  scene are done; the live co-op matrix and the final integration base are open. King stays on its
-  `FightHost` (exception).
+  [06d](06d-migration-batches.md#evidence-table)). Stage 7 is validated on the merged head
+  (`50d20de7d`, `upstream/main` `669e8003d`) and ready for review; the PR is not opened. King stays
+  on its `FightHost` (exception).
 
 ## Stage 7 progress (2026-12-04)
 
@@ -158,13 +168,19 @@ decision ([06c](06c-mob-authoring.md#public-hook-decision)).
   same cast hex to both, one controller, leave/re-enter; level-1 Shaper in `2_7_9`, 75% gate clamped
   at 6738/8985, bullet-hell `0x01af` hits and the `0x4003` cast to both, one `fight started`; Act 6-10
   rows from Stage 4 stand; King's limitations stand. Details in [07](07-final-validation.md).
-- Open: final `upstream/main` fetch + tested base/head.
+- Final integration: merged `upstream/main` `669e8003d` at `50d20de7d` (only `GameModule.Load`
+  conflicted). Data 47/47, Core 568/568, Gateway **1486 passed, 1 skipped, 0 failed** (1487),
+  `mod-compat` 9/0. Perf: planner 818.562 µs/step (728 reference, within ±20%), busy
+  187.301/226.368 ms/s (pre-merge refactor 156.017; delta is upstream/main; 15 s warm-up invalid),
+  boss 92.127 ms/s, host avg 0.028 ms / peak 1.269 ms, executor invariant ok. Live co-op re-run on
+  the merged head: Gruthkul and Shaper 75% again same hex, one controller/fight start.
+- Open: the PR itself (no push/PR; not asked).
 
 ## Next exact actions
 
-1. Fetch `origin`/`upstream/main`, rerun the build, Data/Core/Gateway and `mod-compat` on the final
-   head, and update [07](07-final-validation.md)/status with the tested base/head.
-2. Keep `SESSION.md` current after each commit.
+1. Keep `SESSION.md` current after each commit.
+2. Open the PR only when the user asks; it must state the tested base `669e8003d` and head
+   `50d20de7d`+docs, the suite counts, perf numbers and the known limitations above.
 
 ## Research links (read in full; details/limits in RESEARCH.md)
 

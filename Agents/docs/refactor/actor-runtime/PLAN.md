@@ -1,6 +1,7 @@
 # Actor runtime refactor plan
 
-Status: planning only. No production code is changed by this folder.
+Status: Stages 1-6 delivered; Stage 7 is validated on the merged head and ready for review (the PR
+has not been opened).
 
 Branch: `refactor/actor-runtime-plan`, based on `ai` at `05a25a7ae`. The monster AI refactor is
 delivered by [PR #1889](https://github.com/LocalExile/LocalExile/pull/1889); these files are not part
@@ -109,9 +110,17 @@ Rules:
 | 4 | delivered | [04-static-encounter-batches.md](04-static-encounter-batches.md) | Act 6-10 static encounters move in family batches; lifecycle hooks become real | high |
 | 5 | delivered | [05-king-in-the-mists.md](05-king-in-the-mists.md) | King in the Mists runs one stored, cancellable fight task per instance and actor; dead hooks removed | very high |
 | 6 | delivered | [06-encounter-contract.md](06-encounter-contract.md) | per-instance `IEncounter`/`EncounterContext`/registry; `Game` becomes a facade; mobs stay data-first | high |
-| 7 | in progress | [07-final-validation.md](07-final-validation.md) | contract scaffolding removed, full suites, boss-scale perf, live co-op matrix, docs/status | medium |
+| 7 | ready for review | [07-final-validation.md](07-final-validation.md) | contract scaffolding removed, full suites, boss-scale perf, live co-op checks, docs/status | medium |
 
 Stages are cumulative. Each one is independently revertible and leaves the game working.
+
+Delivered summary (head `50d20de7d`, merged with `upstream/main` `669e8003d`): one area encounter pass
+with one live `IEncounter` per `(instance, name)`, every viewer bound before the single step; all Act
+6-10 families and the Atlas wildcard on the contract; the King keeps its `FightHost` (recorded
+exception). Release: Data 47/47, Core 568/568, Gateway 1486 passed / 1 skipped / 0 failed,
+`mod-compat` 9 mods with 0 missing; boss `PerfBench` host pass 0.028 ms average / 1.269 ms peak
+against the 4 ms budget; live co-op Gruthkul (before/after the 50% enrage) and a Shaper 75%
+intermission shared the instance and the same cast hex. Stage 7's remaining work is the PR itself.
 
 Stage 6 has concrete sub-plans:
 [06a](06a-contract-and-registry.md), [06b](06b-game-facade-split.md),

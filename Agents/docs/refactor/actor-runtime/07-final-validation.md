@@ -1,7 +1,7 @@
 # 07 - Final validation and delivery
 
-Status: in progress (scaffolding audit, suites, the perf baseline, the boss perf scene and the live
-co-op checks are done; the final integration base is open). Depends on
+Status: ready for review (audit, suites, perf, boss scene, live co-op and the `upstream/main`
+integration are done; the PR itself is not opened). Depends on
 [01](01-area-controller-host.md) through [06](06-encounter-contract.md). Parent: [PLAN.md](PLAN.md).
 
 ## Goal
@@ -234,7 +234,20 @@ Stage 7 started on the Stage 6 head. Done:
     The phase was forced with `/set_stat physical_damage_+%` plus `object:interact` (skill 0x0102);
     `/kill` does not bypass a phased boss (`Nothing killed`).
 
-Open: the final integration base/`upstream/main` fetch + PR.
+- Final integration (2026-12-04): fetched `upstream/main` at **`669e8003d`** and merged it into the
+  branch (**`50d20de7d`**). The only conflict was `GameModule.Load`, where both the
+  `PlayerHitMonster` `MonsterHitWakes` row and the new `InstallAscendancyEventRules` row are kept.
+  Release build ok; Data **47/47**, Core **568/568**, Gateway **1486 passed, 1 skipped, 0 failed**
+  (1487); `mod-compat` 9 published mods, 0 missing. Perf on the merged head: planner
+  **818.562 µs/step** (728 reference; within the ±20% shared-machine band), busy
+  **187.301/226.368 ms/game second** (the pre-merge refactor head was 156.017; the delta is
+  `upstream/main`'s 83 commits, not this refactor; a 15 s-warm-up run is not a baseline because the
+  crowd kills the scene's player), boss **92.127 ms/game second**, host pass **0.028 ms average /
+  1.269 ms peak**, phases 2, executor invariant ok. Live co-op re-run on the merged head: Gruthkul
+  before/after the 50% enrage and the Shaper 75% intermission again sent the same cast hex to both
+  connections with one controller/fight start.
+
+Open: the PR itself (no push or PR opened; the user has not asked for one).
 
 ## Rollback of the whole refactor
 
