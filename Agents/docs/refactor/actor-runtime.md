@@ -109,7 +109,7 @@ Keep the ownership commits separate while a staged rollback is still possible.
 - `Modules/Core/Game/Monster/AtlasBosses.cs` - `AtlasEncounters` and the Atlas wildcard.
 - `Modules/Core/Game/Monster/KingInMists.cs` - `FightHost` and the long-lived fight.
 - `Modules/Core/Game/Monster/Sirus.cs` - the static home fight.
-- [Agents/status/monsters.md](../../../status/monsters.md) - the project status lines.
+- [Agents/status/monsters.md](../../status/monsters.md) - the project status lines.
 - [dev/performance.md](../dev/performance.md) - the `boss` PerfBench scene and hot-path rules.
 - [dev/live-testing.md](../dev/live-testing.md) - the real-client recipe.
 - [dev/review-checklist.md](../dev/review-checklist.md) - the co-op/lifecycle gate.
