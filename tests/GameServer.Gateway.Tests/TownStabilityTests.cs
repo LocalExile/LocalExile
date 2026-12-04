@@ -11,7 +11,7 @@ public sealed class TownStabilityTests
     { WorkerId = job, AssignedJobRow = job, WagePerHour = wage, Skills = [new(type, 1)] };
 
     [Fact]
-    public void Input_boundaries_finish_the_last_item_and_keep_the_whole_funded_interval_across_saves()
+    public async Task Input_boundaries_finish_the_last_item_and_keep_the_whole_funded_interval_across_saves()
     {
         VillageData.LoadGameData();
         VillageTownService.Reset();
@@ -98,6 +98,140 @@ public sealed class TownStabilityTests
             finally { VillageTownService.OnSimulateTick -= FinishVoyage; }
         }
         finally { VillageTownService.Reset(); }
+        await VerifyMutationOrderAcrossReload();
+    }
+
+    static async Task VerifyMutationOrderAcrossReload()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"town-order-{Guid.NewGuid():N}.db");
+        var previousClock = VillageTownService.ClockUtcSeconds;
+        using var wire = new SpellTotemExecutionTests.Wire();
+        var player = new Player(new(1, "town", 1000, 1000, 100, 100, null, []), 1, 1)
+        {
+            Character = { Account = "TownOrder", League = "Standard", Name = "TownOrder" },
+            Connection = { LockstepClient = false, Session = new("town-order", wire.Stream, wire.Ciphers) }
+        };
+        Saves.Open(path);
+        try
+        {
+            async Task<VillageTownState> Run(bool drainFirst, byte[] command, bool concurrent = false, bool disconnect = false)
+            {
+                VillageTownService.Reset();
+                VillageTownService.ClockUtcSeconds = () => 1_003_600;
+                var state = VillageTownService.GetState(player);
+                state.Workers.Clear(); Array.Clear(state.Resources); Array.Clear(state.ProductionProgress);
+                state.TreasuryGold = 100000; state.GoldBurnRemainder = 0;
+                state.LastSimulatedUtc = 1_000_000; state.PendingSimulationSeconds = 0;
+                byte[] jobs = [1, 6, 2, 7]; byte[] ranks = [4, 4, 3, 3];
+                for (int i = 0; i < jobs.Length; i++)
+                {
+                    var worker = Worker(jobs[i], VillageData.Jobs[jobs[i]].JobType, 360);
+                    worker.Skills = [new(VillageData.Jobs[jobs[i]].JobType, ranks[i])];
+                    state.Workers.Add(worker);
+                }
+                state.Resources[0] = 12710; state.Resources[1] = 5040;
+                state.Resources[5] = state.Resources[6] = 1;
+                state.ProductionProgress[4] = 5986; state.ProductionProgress[3] = 5557;
+                state.ProductionProgress[9] = 6683; state.ProductionProgress[8] = 5905;
+                VillageTownService.SimulateLocked(state, 1_003_600, SettlersSettings.Default);
+                Assert.True(state.PendingSimulationSeconds > 0);
+                void Drain()
+                {
+                    int batches = 0;
+                    while (state.PendingSimulationSeconds > 0 && batches++ < 10000)
+                        VillageTownService.SimulateLocked(state, 1_003_600, SettlersSettings.Default);
+                    Assert.Equal(0, state.PendingSimulationSeconds);
+                }
+                if (drainFirst) Drain();
+                var context = new CommandContext();
+                var original = SynchronizationContext.Current;
+                Task<bool[]> request;
+                try
+                {
+                    SynchronizationContext.SetSynchronizationContext(context);
+                    request = Task.WhenAll(concurrent
+                        ? new[] { VillageWorkersAndEconomy.HandleCommandAsync(player, command),
+                            VillageWorkersAndEconomy.HandleCommandAsync(player, new byte[] { 3, 3, 0 }) }
+                        : new[] { VillageWorkersAndEconomy.HandleCommandAsync(player, command) });
+                }
+                finally { SynchronizationContext.SetSynchronizationContext(original); }
+                if (!drainFirst)
+                {
+                    Assert.False(request.IsCompleted); // one bounded batch yielded before changing any worker
+                    Assert.True(state.PendingSimulationSeconds > 0);
+                    Assert.Equal(jobs, state.Workers.Select(w => w.AssignedJobRow));
+                }
+                if (disconnect) player.Closed = true;
+                await context.Complete(request);
+                Assert.All(await request, Assert.True);
+                if (disconnect) Assert.Equal(6, state.Workers[1].AssignedJobRow);
+                player.Closed = false;
+                Drain();
+                VillageTownService.Save(state);
+                VillageTownService.Reset();
+                var reloaded = VillageTownService.GetState(player);
+                Assert.Equal(state.Resources, reloaded.Resources);
+                Assert.Equal(state.TreasuryGold, reloaded.TreasuryGold);
+                return reloaded;
+            }
+            foreach (byte[] command in new byte[][]
+            {
+                [3, 1, 0], // idle the iron smelter through the real command parser
+                [2, 1], // firing the same worker also waits for older production
+                [4, 0, VillageData.ResWheat],
+                [0x19, 100, 0, 0, 0], // treasury withdrawal cannot rewrite the funded past
+            })
+            {
+                var reference = await Run(drainFirst: true, command);
+                var queued = await Run(drainFirst: false, command);
+                Assert.Equal(1470u, reference.Resources[VillageData.ResRefinedIron]);
+                Assert.Equal(reference.Resources, queued.Resources);
+                Assert.Equal(reference.ProductionProgress, queued.ProductionProgress);
+                Assert.Equal(reference.TreasuryGold, queued.TreasuryGold);
+                Assert.Equal(reference.GoldBurnRemainder, queued.GoldBurnRemainder);
+            }
+            var serial = await Run(true, [3, 1, 0], concurrent: true);
+            var simultaneous = await Run(false, [3, 1, 0], concurrent: true);
+            Assert.Equal(serial.Resources, simultaneous.Resources);
+            Assert.Equal(serial.TreasuryGold, simultaneous.TreasuryGold);
+            Assert.Equal(serial.Workers.Select(w => w.AssignedJobRow), simultaneous.Workers.Select(w => w.AssignedJobRow));
+            await Run(false, [3, 1, 0], disconnect: true);
+        }
+        finally
+        {
+            player.Closed = true; VillageTownService.Reset(); VillageTownService.ClockUtcSeconds = previousClock;
+            TestEnvironment.ReleaseSaves(path);
+        }
+    }
+
+    sealed class CommandContext : SynchronizationContext
+    {
+        readonly System.Collections.Concurrent.ConcurrentQueue<(SendOrPostCallback Callback, object? State)> work = new();
+        readonly SemaphoreSlim ready = new(0);
+        public override void Post(SendOrPostCallback callback, object? state)
+        { work.Enqueue((callback, state)); ready.Release(); }
+        public async Task Complete(Task command)
+        {
+            using var stop = new CancellationTokenSource();
+            try
+            {
+                int steps = 0;
+                while (!command.IsCompleted)
+                {
+                    var next = ready.WaitAsync(stop.Token);
+                    if (await Task.WhenAny(command, next) == command) break;
+                    await next;
+                    Assert.True(++steps < 10000);
+                    Assert.True(work.TryDequeue(out var item));
+                    var previous = Current;
+                    SetSynchronizationContext(this);
+                    try { item.Callback(item.State); }
+                    finally { SetSynchronizationContext(previous); }
+                }
+                await command;
+            }
+            finally { stop.Cancel(); }
+        }
     }
 
     [Fact]

@@ -64,7 +64,7 @@ bench.
   Its decoration (`data/hideouts.json`) lists every doodad with its type and model.
   Moving/rotating installed furniture and NPCs now saves per character/template through C→S 0x5b.
   The map device, Nessa and stash were checked live, including restored positions after reconnect.
-  Kingsmarch production boundaries and unchanged-state publication have regression coverage (#1754).
+  Kingsmarch boundaries, queued configuration changes and unchanged-state publication have regression coverage (#1754).
   Other installed objects use the same handler; their individual editor interactions need manual verification.
   Device edits rebuild native walkability through 0x161 and replace the server footprint at the saved position.
   Small-device underfoot escape and walking across its former position are verified in the real client.

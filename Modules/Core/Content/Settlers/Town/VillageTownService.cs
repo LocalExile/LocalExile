@@ -27,6 +27,8 @@ public static class VillageTownService
         public byte[]? Content;
     }
     static readonly RuleTable<Player, StatePublication> Publications = new();
+    sealed class MutationQueue { public readonly SemaphoreSlim Gate = new(1, 1); }
+    static readonly RuleTable<VillageTownState, MutationQueue> Mutations = new();
 
     /// <summary>Optional external simulation callback invoked inside the state lock with <c>(state, productiveSeconds, nowUtc)</c>.
     /// Return <c>true</c> only when the handler actually mutated state so idle ticks avoid redundant SQLite writes and <c>0x04</c> syncs.</summary>
@@ -44,6 +46,7 @@ public static class VillageTownService
         States.Clear();
         OnlinePlayers.Clear();
         Publications.Clear();
+        Mutations.Clear();
         OnSimulateTick = null;
         OnStateSynced = null;
     }
@@ -533,7 +536,36 @@ public static class VillageTownService
         return true;
     }
 
-    /// <summary>Runs a state mutation under lock, persists if it returned true, and syncs to the player.</summary>
+    internal static bool SettleMutationLocked(VillageTownState state, long now)
+    {
+        state.Dirty |= SimulateLocked(state, now);
+        return state.PendingSimulationSeconds <= 0;
+    }
+
+    // A command cannot change the configuration used by older productive time. Each batch keeps the simulation's
+    // 64-step limit; yielding outside Gate allows ticks and other towns to run. Commands share one account/league queue.
+    internal static async Task<bool> MutateAfterCatchupAsync(Player player, VillageTownState state, Func<long, bool> mutate)
+    {
+        var queue = Mutations.GetOrCreateValue(state);
+        await queue.Gate.WaitAsync();
+        try
+        {
+            while (!player.Closed && !player.LeavingArea
+                && States.TryGetValue(state.Scope, out var current) && ReferenceEquals(current, state))
+            {
+                lock (state.Gate)
+                {
+                    long now = ClockUtcSeconds();
+                    if (SettleMutationLocked(state, now)) return mutate(now);
+                }
+                await Task.Yield();
+            }
+            return false;
+        }
+        finally { queue.Gate.Release(); }
+    }
+
+    /// <summary>Settles older work in bounded batches, then mutates, persists and syncs the town.</summary>
     public static async Task<bool> SaveAndSyncAsync(
         Player player,
         Func<VillageTownState, bool> mutate,
@@ -543,14 +575,12 @@ public static class VillageTownService
         bool syncQuotas = false)
     {
         var state = GetState(player);
-        long now = ClockUtcSeconds();
-        bool changed;
-        lock (state.Gate)
+        bool changed = await MutateAfterCatchupAsync(player, state, _ =>
         {
-            SimulateLocked(state, now);
-            changed = mutate(state);
+            bool changed = mutate(state);
             if (changed) SaveLocked(state);
-        }
+            return changed;
+        });
         if (!changed) return false;
 
         if (syncWorkers) await SyncWorkersAsync(player, state);
