@@ -181,7 +181,7 @@ public static class StrongboxLoot
         }
         var vaal = catalog.All.Where(t => t.Supported && t.DropLevel <= level
             && t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)
-            && catalog.Gem(t) is { } g && g.Variant(0).Creatable).ToArray();
+            && catalog.Gem(t) is { Variants: [{ Creatable: true }, ..] }).ToArray();
         for (int i = 0; i < boxStat("chest_drops_extra_vaal_gems") && vaal.Length > 0; i++)
         {
             var type = vaal[rng.Next(vaal.Length)];

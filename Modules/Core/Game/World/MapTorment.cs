@@ -768,7 +768,7 @@ public static partial class MapTorment
     {
         var catalog = ItemsFor(player);
         var gems = catalog.All.Where(t => t.Supported && t.Id.Contains("/SkillGemVaal", StringComparison.Ordinal)
-            && t.DropLevel <= level && catalog.Gem(t) is { } g && g.Variant(0).Creatable).ToArray();
+            && t.DropLevel <= level && catalog.Gem(t) is { Variants: [{ Creatable: true }, ..] }).ToArray();
         return gems.Length == 0 ? null : ModDrop(player, gems[random.Next(gems.Length)].Id, level);
     }
 
