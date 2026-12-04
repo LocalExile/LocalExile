@@ -110,7 +110,7 @@ public static partial class Game
             if (player.Closed || player.LeavingArea || player.RageRetired || player.Paused || player.PlayerLife == 0
                 || walkAction.HasValue && player.ActionCount != walkAction.Value
                 || PlayerActionBlocked(player, requestedAt, now)
-                || !AttackTiming.Ready(now, player.NextAttackAt, duration)) return false;
+                || !AttackReadyAt(player, now, player.NextAttackAt, duration)) return false;
             requestedAt = Math.Max(requestedAt, player.ProjectileRuntime?.Runtime.Now / 120000d ?? requestedAt);
             player.NextAttackAt = AttackTiming.After(now, player.NextAttackAt, duration);
             int action = Interlocked.Increment(ref player.ActionCount);
@@ -141,7 +141,7 @@ public static partial class Game
                 : StartingAttackSeconds(player, skillId, sequence))
             : SkillAttackSeconds(player, effect, level);
         double now = LockstepScheduledAt(player, AreaTime(player));
-        return AttackTiming.Ready(now, player.NextAttackAt, seconds);
+        return AttackReadyAt(player, now, player.NextAttackAt, seconds);
     }
 
     // The 0x1af hit angle (0..255 = a full turn), the direction the hit comes from (attacker → target) in the client's
@@ -554,7 +554,7 @@ public static partial class Game
             DefaultAttackSeconds(player, hand, CharacterPlayerStats(player)) / PlayerActionFactor(player));
         // The client sends one 0x24 per swing while the button is held; jitter makes the next one arrive a little before a
         // full attack time, so accept it up to a quarter of an attack early.
-        if ((ranged && player.Paused) || !AttackTiming.Ready(now, player.NextAttackAt, duration))
+        if ((ranged && player.Paused) || !AttackReadyAt(player, now, player.NextAttackAt, duration))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 skill 0x{use.SkillId:x4} seq 0x{use.Sequence:x4} ignored: {player.NextAttackAt - now:0.000} s before the next attack");
             return;
@@ -633,6 +633,7 @@ public static partial class Game
             still: () => PlayerActionCurrent(player, action));
         RecordUsedSkillLocked(player, begun);
         player.RecentEvents.Record("attacked", begun);
+        RecordFanaticismAttack(player, begun);
         bool eligibleWarcry = weapon.Melee && !ranged && !ConsumeAmbush(player, weapon, criticalRoll);
         var warcries = eligibleWarcry ? CryOf(player) : null;
         bool consumeWarcry = eligibleWarcry && !ExertedAttackKeepsCountLocked(player);
@@ -920,6 +921,7 @@ public static partial class Game
                     GainValourFromMeleeLocked(player, m, life == 0, at, playerStats);
                     if (GoreShockwaveForHit(player, playerStats) is { } gore)
                         TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(at), at);
+                    HallowOnMeleeHit(player, m, ownPenetration, contactAt, playerStats);
                 }
                 m.PlayerHitAt = AreaTime(player);
                 RecordOwnerEnemyHitLocked(player, m, m.PlayerHitAt);
@@ -1996,7 +1998,7 @@ public static partial class Game
             double now = swingAt ?? AreaTime(player), next;
             bool ready;
             next = player.NextAttackAt;
-            ready = AttackTiming.Ready(now, next, duration);
+            ready = AttackReadyAt(player, now, next, duration);
             if (ready)
             {
                 reservedNextAttackAt = next;
@@ -2551,6 +2553,7 @@ public static partial class Game
         if (SkillsFor(player).IsAttack(effect))
         {
             player.RecentEvents.Record("attacked", acceptedAt);
+            RecordFanaticismAttack(player, acceptedAt);
             if (activated && manualSkill is ushort attack && !IsTotemSkill(player, attack))
             {
                 TriggerStormCascade(player, aim);
@@ -5438,7 +5441,7 @@ public static partial class Game
                         sweepDamageRoll = WithExertedAttackRollModifiers(hitRolls.WithoutDamageScaling()
                             .ForSkill(Stat, spell, finalRepeat: finalSpellRepeat,
                                 intelligence: player.Pools.Intelligence, elementalSkill: IsElementalSkill(player, gem.Effect),
-                                effectId: effectId),
+                                effectId: effectId, area: skillCatalog.IsArea(gem.Effect)),
                             cryExerted == true, hitExertWarcries, playerStats, skillStats)
                             .ForWeapon(weaponLocal).WithSkillLuck(extraArcRolls);
                         criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
@@ -5643,8 +5646,8 @@ public static partial class Game
                     double targetHitMore = hex is null ? 1
                         : Math.Max(0, 1 + Stat(global::Stat.HexblastHitDamagePlusPctFinalIfHexed) / 100d);
                     if (targetHitMore != 1) rolled = rolled.Scale(targetHitMore);
-                    // Hallow: an attack by another attacker against an enemy affected by Hallowing Flame gains its share
-                    // of physical damage as extra fire, and removes the flame.
+                    // Hallow / Marshal of Divinity: an attack by another attacker against an enemy affected by Hallowing
+                    // Flame gains its share of physical damage as extra fire and consumes an eligible flame.
                     if (!spell)
                         TryConsumeHallowingFlameLocked(player, m, ref rolled, ProjectileWorldTime(player));
                     if (attack)

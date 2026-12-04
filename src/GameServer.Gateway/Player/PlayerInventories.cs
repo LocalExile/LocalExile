@@ -1614,7 +1614,12 @@ public sealed partial class PlayerInventories
 
     /// <summary>The character's items: as saved, or the class's start kit (saved at once) when it has no save. A saved item
     /// the game data doesn't know stops the load (<see cref="UnknownSavedItemException"/>) and the save stays as it is.</summary>
+    // The lookup of a loaded character allocates nothing: the creating lambda captures its arguments, so it lives in its own
+    // method and is reached only when the character is not loaded yet.
     public static PlayerInventories For(string character, ItemCatalog catalog, string folder = "data") =>
+        ByCharacter.TryGetValue(character, out var loaded) ? loaded : Load(character, catalog, folder);
+
+    static PlayerInventories Load(string character, ItemCatalog catalog, string folder) =>
         ByCharacter.GetOrAdd(character, name =>
         {
             var saved = FromSave(name, catalog);

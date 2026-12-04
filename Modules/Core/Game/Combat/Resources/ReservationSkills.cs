@@ -294,7 +294,7 @@ public static partial class Game
         var penetration = thunder || tempest ? Penetration.Of(playerStats, Stats, attack: false, skill.Stats) : default;
         var leech = tempest ? HitLeechSources(playerStats, attack: false, skill.Stats) : default;
         var hitRolls = HitRollsFor(playerStats).ForSkill(Own, spell,
-            elementalSkill: IsElementalSkill(player, aura.Effect));
+            elementalSkill: IsElementalSkill(player, aura.Effect), area: SkillsFor(player).IsArea(aura.Effect));
         LeechSources? thunderLeech = null;
         if (thunder && Own(Stat.LifeLeechFromAnyDamagePermyriad) is > 0 and var lifeLeech)
         {
@@ -347,7 +347,7 @@ public static partial class Game
                     : CriticalHitMultiplier(150L + Player(Stat.BaseCriticalStrikeMultiplierPlus)
                         + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, skill.Stats);
                 multiplier = BifurcatedCriticalMultiplier(multiplier, twiceCritical);
-                var rolled = hitRolls.RollHitPacket(targetPacket, AreaRng(player)).Scale(critical ? multiplier / 100.0 : 1);
+                var rolled = hitRolls.RollBeforeDamageMultiplier(targetPacket, AreaRng(player)).Scale(critical ? multiplier / 100.0 : 1);
                 rolled = hitRolls.Against(m, now).ForCriticalStrike(critical, playerStats, skill.Stats)
                     .ApplyDamageMultiplier(rolled, AreaRng(player));
                 bool invertElemental = thunder && hitRolls.InvertsResistance(AreaRng(player),

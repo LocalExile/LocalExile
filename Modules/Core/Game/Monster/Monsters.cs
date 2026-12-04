@@ -456,9 +456,9 @@ public static partial class Game
     internal static Task<uint> ReviveMonster(Player player, MonsterCatalog.Variety variety, byte level,
         MonsterRarity rarity, (int X, int Y) at, MonsterModSet original, MonsterModSet extraMods)
     {
-        var affixes = MonsterModRolls.Create(original.Mods, original.NameWords, rarity, level);
+        var affixes = MonsterModRolls.Create(MapWisps.AffixesForRevival(original), original.NameWords, rarity, level);
         return SpawnPackMonster(0, player, variety, level, rarity, at.X, at.Y, log: false, alone: false,
-            mods: affixes, extraMods: extraMods, owned: (_, monster) => monster.Aggro = true, rebuildAffixes: true);
+            mods: affixes, extraMods: extraMods, owned: (_, monster) => monster.Aggro = true, revivedFrom: original);
     }
 
     /// <summary>Spawns a hostile monster with its native pools and registers it in the encounter at admission.</summary>
@@ -491,7 +491,7 @@ public static partial class Game
         // No body on the server (no living collision: SpawnedMonster.NonBlocking) until the caller sets NonBlocking false;
         // unlike nonBlocking the client keeps the type's blocking, for a monster whose client action holds its collision.
         bool noBodyUntilReleased = false,
-        IReadOnlyList<MonsterKitSkill>? ownedKit = null, bool rebuildAffixes = false, Action<uint>? register = null)
+        IReadOnlyList<MonsterKitSkill>? ownedKit = null, MonsterModSet? revivedFrom = null, Action<uint>? register = null)
     {
         // Flag 0x02 wakes the object in its create, which only the owned branch sends that way; the other one wakes it separately.
         if (ownedBaseData is not null && owned is null) throw new ArgumentException("base data needs an owned spawn", nameof(ownedBaseData));
@@ -523,8 +523,8 @@ public static partial class Game
         var emerge = Emerges.Kind(variety, rarity);
         bool waits = emerge != EmergeKind.None && (unrisen ?? true);
         // Its mods (MonsterMods.cs): the kept ones, else rolled for its rarity. They set its life, hit, speed and defences.
-        bool freshMods = mods is null || rebuildAffixes;
-        if (mods is null || (!rebuildAffixes && (!friendly || ownedSkills is null)))
+        bool freshMods = mods is null || revivedFrom is not null;
+        if (mods is null || (revivedFrom is null && (!friendly || ownedSkills is null)))
             mods = MonsterModsFor(player, variety, level, rarity, mods, alone);
         // Passive species mods (ModsKeys + Special_ModsKeys + area-tier Part1/Part2/Endgame_ModsKeys) compose into
         // Effects once per monster (tracked by SpeciesApplied so SavedMonster re-entry never stacks them again).
@@ -542,6 +542,7 @@ public static partial class Game
             }
             mods = mods with { Effects = nextEffects, SpeciesApplied = true };
         }
+        if (!friendly) mods = MapWisps.Apply(player, variety, mods, packId, x, y, revivedFrom);
         if (!friendly) mods = MapInfluence.MonsterMods(variety, mods, MapModsOf(player));
         // A hostile unique keeps its auras up (a Rogue Exile's Hatred, Haste): their stats are its own from the spawn, and
         // a kept one keeps them in its mods.
@@ -928,6 +929,9 @@ public static partial class Game
                 if (!CurrentGameWork || player.Closed || player.LeavingArea) return 0;
                 AddMonsterLocked();
             }
+        if (mods.Effects[Stat.NumberOfWispTypesOnMonster] > 0)
+            using (ProjectileMutation(player))
+                if (player.Area.Monsters.TryGetValue(id, out var empowered)) MapWisps.Show(player, id, empowered);
         void AddMonsterLocked()
         {
             MonsterEmerge.AddLocked(player, id, new SpawnedMonster($"{variety.Name}@{level}", player.NewMonsterWalk(id, x, y, walkSpeed, bodySize, rarity == MonsterRarity.Unique, movement.ThroughBodies),
@@ -1059,6 +1063,8 @@ public static partial class Game
         foreach (var spawn in spawns)
             if (!await MapEssences.Imprison(player, spawn)) admitted.Add(spawn);
         var pantheon = MapPantheonMods(player, admitted, level);
+        var mirrored = MapScarabPacks.MirroredMods(player, admitted, level);
+        MonsterModSet? ModsOf(AreaPopulation.Spawn s) => mirrored?.GetValueOrDefault(s) ?? pantheon?.GetValueOrDefault(s);
         var now = new List<AreaPopulation.Spawn>();
         foreach (var s in admitted)
         {
@@ -1066,7 +1072,7 @@ public static partial class Game
             {
                 player.Instance.World.HeldBackMonsters.Add(new(s.Variety, level, s.Rarity, Hostile: true, s.X, s.Y,
                     Life: uint.MaxValue, Unrisen: true)
-                    { Planned = true, PackId = s.PackId, Mods = pantheon?.GetValueOrDefault(s) ?? MonsterModSet.None });
+                    { Planned = true, PackId = s.PackId, Mods = ModsOf(s) ?? MonsterModSet.None });
                 continue;
             }
             now.Add(s);
@@ -1076,7 +1082,7 @@ public static partial class Game
         // starts in order, so the ids and rolls are taken in order before its first wait.
         Task<uint> Spawn(AreaPopulation.Spawn s) => SpawnPackMonster(s.PackId, player, Monsters.Find(s.Variety.ToString())!, level,
             s.Rarity, s.X, s.Y, log: s.Rarity is MonsterRarity.Unique or MonsterRarity.Rare,
-            mods: pantheon?.GetValueOrDefault(s), alone: false, bulk: true);
+            mods: ModsOf(s), alone: false, bulk: true);
         if (player.Connection.LockstepClient) await Task.WhenAll(now.Select(Spawn).ToList());
         else foreach (var s in now) await Spawn(s);
         if (ServerTrace.Latency)
@@ -2489,16 +2495,25 @@ public static partial class Game
     // "Gain X% of Missing Unreserved Life before being Hit by an Enemy" (PoB CalcDefence: only while alive, capped at the
     // recoverable unreserved Life). A blocked hit still counts:
     // blocking does not prevent the defender's when-hit effects (wiki Blocking). Call in the area's frame.
-    public static void GainLifeBeforeEnemyHitLocked(Player player, IReadOnlyDictionary<uint, int> stats)
+    public static void GainLifeBeforeEnemyHitLocked(Player player, IReadOnlyDictionary<uint, int> stats) =>
+        GainLifeBeforeEnemyHitLocked(player, stats, AreaTime(player));
+
+    static void GainLifeBeforeEnemyHitLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now)
     {
         uint lifeCap = LifeCap(player);
-        if (player.PlayerLife == 0 || player.PlayerLife >= lifeCap
-            || !(Stat.MissingUnreservedLifePctGainedAsLifeBeforeHit is var key)
-            || stats.GetValueOrDefault(key) is not (> 0 and var pct)) return;
+        if (player.PlayerLife == 0 || player.PlayerLife >= lifeCap) return;
+        int defiance = CurrentDefiance(player, now);
+        long pct = stats.GetValueOrDefault(Stat.MissingUnreservedLifePctGainedAsLifeBeforeHit);
+        if (defiance > 0) pct += (long)stats.GetValueOrDefault(Stat.MissingUnreservedLifePctGainedAsLifeBeforeHitPerDefiance) * defiance;
+        if (pct <= 0) return;
         if (LifeRecovery.NonLeechBlocked(name => stats.GetValueOrDefault(name))) return;
         var leech = LeechOf(player);
+        uint before = player.PlayerLife;
         player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife,
             (lifeCap - player.PlayerLife) * (double)pct / 100.0, ref leech.LifeInstantCarry, minimum: 1);
+        if (ServerTrace.Combat && defiance > 0)
+            Console.WriteLine($"[gateway] {player.Character.Name} gains {pct}% of missing Life before an enemy hit "
+                + $"({defiance} Defiance): life {before} -> {player.PlayerLife}/{lifeCap}");
     }
 
     static void GainManaBeforeEnemyHitLocked(Player player, IReadOnlyDictionary<uint, int> stats)
@@ -3323,7 +3338,7 @@ public static partial class Game
                     $"vs evasion {evasion}, {hitChance}% chance to hit, entropy {player.EvasionEntropy:0}");
             return null;
         }
-        GainLifeBeforeEnemyHitLocked(player, stats);
+        GainLifeBeforeEnemyHitLocked(player, stats, now);
         uint manaBefore = player.PlayerMana;
         GainManaBeforeEnemyHitLocked(player, stats);
         // Roll the whole monster-mod packet (the Gambler's incoming luck included), then mitigate each component
@@ -3443,6 +3458,7 @@ public static partial class Game
         int opportunistic = StatOf(Stat.DamageTakenPlusPctIfThereAreAtLeast2RareOrUniqueEnemiesNearby);
         double opportunisticFactor = opportunistic != 0 && !AtMostOneRareEnemy(player, now)
             ? DamageFactor(opportunistic) : 1;
+        double focalPointFactor = FocalPointNearMarkedFactor(player, m, now, StatOf);
         bool hitRecently = player.RecentEvents.Happened(StatConditions.BeenHit, now);
         int pantheonElemTakenPct = hitRecently
             ? StatOf(Stat.ElementalDamageTakenPlusPctIfBeenHitRecently)
@@ -3480,7 +3496,7 @@ public static partial class Game
             double unblockedRaw = value * PlayerAilmentDamageTakenFactor(player, now,
                     extraTakenPct + PlayerDamageTaken.IncreasedPct(type, melee: !a.Ranged && attackHit, StatOf, spell: spellHit, projectile: projectile))
                 * reservationFactor * ReservationTypedHitTakenFactor(player, type, now, StatOf) * windDancer * opportunisticFactor
-                * spellTakenFinal * (halfAreaDamage ? 0.5 : 1.0);
+                * spellTakenFinal * focalPointFactor * (halfAreaDamage ? 0.5 : 1.0);
             value = (int)Math.Round(unblockedRaw * (blocked ? PlayerDamageTaken.BlockedPct(type, StatOf) / 100.0 : 1));
             int unblockedValue = blocked ? (int)Math.Round(unblockedRaw) : value;
             // Suppression prevents calculated damage. Armour must see the unsuppressed hit, and flat taken damage
@@ -3616,7 +3632,7 @@ public static partial class Game
         if (!blocked) LeechFromMonsterHit(m, now, damage, attackHit ? physicalDamage : 0,
             physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage));
         foreach (var received in GameEvents.HitReceived.For(player)) received(player, m, a, blocked);
-        RecordIncomingHitLocked(player, now, spellHit, blocked, suppressed, lifeDamage, damage > 0, monsterCritical,
+        RecordIncomingHitLocked(player, stats, now, spellHit, blocked, suppressed, lifeDamage, damage > 0, monsterCritical,
             projectile: projectile, attack: attackHit, attacker: m, fireDamage: Math.Clamp(fireDamage, 0, Math.Max(0, damage)));
         BarkskinOnEnemyHitLocked(player, attackHit, spellHit, now, stats);
         GameEvents.RunMonsterHitPlayer(player, id, m, now);

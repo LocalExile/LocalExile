@@ -1618,6 +1618,7 @@ public static partial class Game
                     PreventedDamageOf(player).Clear();
                     ClearDivineShield(player);
                     ClearGhostDance(player);
+                    ClearDefiance(player);
                     player.EnergyShield.Empty();
                     KeystoneRecovery.Remove(player);
                     ClearWardBreakOnDeath(player);
@@ -1722,6 +1723,7 @@ public static partial class Game
                     if (player.EnergyShield.Current > esAdvanceCap)
                         player.EnergyShield.Spend(player.EnergyShield.Current - esAdvanceCap);
                     AdvanceGhostDanceLocked(player, now, RecoveryStat);
+                    AdvanceDefianceLocked(player, now);
                     double divineShieldEs = TakeDivineShieldPreventedLocked(player, recoveryFrom, now, RecoveryStat);
                     double periodicWindow = periodicRegenStart is double start
                         ? PeriodicRegenSeconds(now - start) - PeriodicRegenSeconds(recoveryFrom - start) : 0;

@@ -510,6 +510,9 @@ public static partial class Game
                 && rechargeAge >= 0 && rechargeAge < RecentEvents.WindowSeconds
             || Get(Stat.SelfTakeNoExtraDamageFromCriticalStrikesIfHaveBeenCritRecently) != 0
                 && now - player.LastCritTakenAt <= RecentEvents.WindowSeconds) return 100;
+        if (Get(Stat.SelfTakeNoExtraDamageFromCriticalStrikesWhileAffectedByElusive) != 0
+            && ElusiveFactor(player) > 0)
+            return 100;
         int reduction = SelfCriticalReduction(Get);
         return attacker is not null && Get(Stat.ExtraDamageTakenFromCritPlusPctFromPoisonedEnemy) is int modifier and not 0
             && attacker.Poisons.Stacks(now) > 0 ? ActorScale.Saturate((long)reduction - modifier) : reduction;

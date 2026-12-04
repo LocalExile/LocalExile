@@ -154,7 +154,7 @@ public static partial class Game
         var supports = use.Source.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value));
         DamagePacket Resolve(DamagePacket basis) => PlayerHitDamage.Resolve(basis, ExplosionStat, conversion,
             spell: false, area: true, secondary: true, supportModifiers: supports);
-        ReleaseSkillCorpseExplosion(session, corpseId, corpse, at, now, radius, DamagePacket.Of(DamageType.Fire, raw, raw), Resolve,
+        ReleaseSkillCorpseExplosion(session, corpseId, corpse, at, now, radius, DamagePacket.Of(DamageType.Fire, raw, raw), Resolve, stats,
             Penetration.Of(stats, Stats, attack: false), Get(Stat.CannotPenetrateOrIgnoreElementalResistances), "Infernal Blow");
     }
 

@@ -146,6 +146,8 @@ public static partial class Game
         }
         foreach (ushort node in AnointPassives.GrantedFor(player))
             if (seen.Add(node) && tree.Find(node) is { IsNotable: true }) count++;
+        if (ForbiddenPassives.GrantedFor(player) is ushort fg && seen.Add(fg) && tree.Find(fg) is { IsNotable: true })
+            count++;
         return count;
     }
 
@@ -155,6 +157,7 @@ public static partial class Game
         foreach (ushort node in player.Character.DescendancyNodes) hash = unchecked(hash * 31 + node);
         if (player.Character.ClusterPassives.Count > 0)
             foreach (ushort node in player.Character.ClusterPassives) hash = unchecked(hash * 31 + node);
+        if (ForbiddenPassives.GrantedFor(player) is ushort fg) hash = unchecked(hash * 31 + fg);
         return hash;
     }
 
@@ -193,7 +196,7 @@ public static partial class Game
             state.HardMode = hardMode;
             state.EquipmentSnapshot = equipment ?? ItemsOf(player).EquipmentSnapshot();
 
-            ushort[] nodes = [.. passives, .. ascendancy];
+            ushort[] nodes = [.. passives, .. ascendancy, .. ForbiddenPassives.GrantedArrayFor(player)];
             var grant = (hardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes)
                 .FirstOrDefault(g => g.EffectId == PrimalAegisEffect);
             if (grant.Node == 0 || !LeagueFor(player).Rules.AllowsGemEffect(grant.EffectId))
