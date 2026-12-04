@@ -53,12 +53,12 @@ public static class Act9To10Encounters
     static void Register(string id, IModuleLifetime? lifetime)
     {
         // Act 9 — Shakari (2_9_4 The Oasis)
-        GameEvents.AreaTick.Add(id, GameEvents.InArea(ShakariEncounter.Area, ShakariEncounter.Tick));
+        BindEncounter(new(ShakariEncounter.Area, nameof(ShakariEncounter), null, ShakariEncounter.HostStep));
         GameEvents.PlayerLeaving.Add(id, (player, _) => ShakariEncounter.Leaving(player));
         lifetime?.Own(ShakariEncounter.CleanupOnUnload());
 
         // Act 9 — Kira & Garukhan (2_9_8 The Quarry)
-        GameEvents.AreaTick.Add(id, GameEvents.InArea(GarukhanKiraEncounter.Area, GarukhanKiraEncounter.Tick));
+        BindEncounter(new(GarukhanKiraEncounter.Area, nameof(GarukhanKiraEncounter), GarukhanKiraEncounter.Bind, GarukhanKiraEncounter.HostStep));
         GameEvents.MonsterKilled.Add(id, GarukhanKiraEncounter.OnMonsterKilled);
         GameEvents.Kill.Add(id, kill =>
         {
