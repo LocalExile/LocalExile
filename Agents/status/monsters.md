@@ -179,6 +179,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `TolmanEncounter.cs`, `GemlingLegionEncounter.cs`, `DawnDuskEncounters.cs`,
   `Act6To8SideBossPolish.cs`.
   Docs: [actor-runtime stage 6](../docs/refactor/actor-runtime/06-encounter-contract.md).
+- Act 9 (Shakari, Garukhan/Kira, Rotting Core, General Adus/Basilisk/Mummy) is on the same contract:
+  instance objects, no static fight store, no `using static Game`; gates stay per-viewer via `Bind`,
+  and the mummy `Use` and kill hooks reach the live encounter through the host.
+  Live: Shakari, Garukhan, DoedreSoul and General Adus cast; the mummy chest is created.
+  Code: `ShakariEncounter.cs`, `GarukhanKiraEncounter.cs`, `RottingCoreSoulsEncounter.cs`,
+  `GeneralAdusBasiliskEncounters.cs`.
+  Docs: [actor-runtime stage 6](../docs/refactor/actor-runtime/06-encounter-contract.md).
 - Monsters fight back: their first granted effect as a non-pathing skill with MonsterVarieties attack time, reach and
   level damage. Leap goats use their melee swing when their first attack is the leap damage payload.
   Monsters swing when in reach and the player's life goes down after evasion, armour and block;
