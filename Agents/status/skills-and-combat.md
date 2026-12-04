@@ -257,6 +257,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Trap and mine damage, Battlemage, Perseverance, physical reduction bypass and elemental ailment swaps apply offline.
 - Acrobatics, The Agnostic, Solipsism, Runebinder, Ghost Dance, Divine Shield, Imbalanced Guard, Wicked Ward,
   Corrupted Soul and Transcendence resolve their defences and drawbacks (not checked live).
+- Ghost Dance and Divine Shield stop Energy Shield recharge, regeneration, leech and instant gains at Evasion or Armour
+  (moving Armour while walking), and send the client a 0 recovery rate there so its globe does not predict past the
+  ceiling; shrine, daemon, essence and Breach hits feed Divine Shield and use a Ghost Shroud. "Cannot Recover Energy
+  Shield", "Cannot gain Energy Shield" and the no-recharge map mod stop recharge; Feast of Flesh recovers through the
+  shared Life and mana rules (Petrified Blood, Vaal Pact, no mana recovery).
   Two-handed melee and mace stun modifiers, and doubled stun duration, apply on qualifying hits.
 
 - Summoned followers stop pathless walk orders and retry when a route becomes available.

@@ -22,7 +22,8 @@ public static partial class Game
         (uint)((long)player.EnergyShield.Maximum * percent / 100);
 
     static bool CanRecoverFlaskEnergyShield(Player player, Func<uint, int> get) =>
-        RecoveryFlasksRestoreEnergyShield(get) && player.EnergyShield.Current < EnergyShieldRecoveryCeiling(player, get);
+        RecoveryFlasksRestoreEnergyShield(get)
+        && player.EnergyShield.Current < Math.Min(EnergyShieldRecoveryCeiling(player, get), EnergyShieldGainCeiling(player));
 
     // Called only inside SpendFlask's accepted charge transaction, in the area's frame and FlaskBarGate.
     // No continuation after the inventory send is allowed to install or acknowledge this paid use again.
@@ -85,7 +86,8 @@ public static partial class Game
             RecordHardcoreDeath(player);
         }
         else if (recovery.InstantLife > 0 && RecoveryFlasksRestoreEnergyShield(character))
-            player.EnergyShield.Gain(recovery.InstantLife, EnergyShieldRecoveryCeiling(player, character));
+            player.EnergyShield.Gain(recovery.InstantLife, Math.Min(EnergyShieldRecoveryCeiling(player, character),
+                EnergyShieldGainCeiling(player)));
         // Paid recovery flask modifiers can remove a pool, deal a separate hit, or grant charges.
         if (local.GetValueOrDefault(Stat.LocalFlaskRemovesPctMaximumEnergyShieldOnUse) is > 0 and var shieldPct)
         {

@@ -159,7 +159,7 @@ public static partial class Game
                 .Concat(FlaskCharges.GainStats(Get))
                 .Concat(new[] { (Stat.EnergyShieldRecoveryPerMinute, (int)Math.Round(EnergyShield.PredictionPerMinute(pools.EnergyShield, Get, inputs.EnergyShieldRecharging) + inputs.LifeRegenerationToEnergyShield)),
                     (Stat.TotalEnergyShieldRecoveryPerMinuteFromRegeneration, (int)Math.Round(EnergyShield.RegenPerMinute(pools.EnergyShield, Get) + inputs.LifeRegenerationToEnergyShield)),
-                    (Stat.EnergyShieldRechargeRatePerMinute, (int)Math.Round(EnergyShield.RechargePerMinute(pools.EnergyShield, Get))),
+                    (Stat.EnergyShieldRechargeRatePerMinute, (int)Math.Round(EnergyShield.ShieldRechargePerMinute(pools.EnergyShield, Get))),
                     (Stat.EnergyShieldRechargeActive, 0) })
                 .Concat(ChargeMaxima.Compute(Get)))
                 if (stat is var key) stats[key] = value;
