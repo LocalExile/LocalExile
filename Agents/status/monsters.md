@@ -201,6 +201,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   encounter host; the ordinary AI planner is unchanged (PerfBench 701 µs/step vs the 728 reference).
   The boss scene (Shaper + 12 adds, a 50% intermission) keeps the host pass at 0.022 ms average /
   0.66 ms peak against the 4 ms per-area-frame budget, executor invariant ok.
+  Live co-op: Gruthkul before/after its 50% enrage and a Shaper 75% intermission in a shared campaign
+  instance sent the same cast hex to both connections, with one controller/fight start; the Act 6-10
+  co-op rows are the Stage 4 evidence.
   Code: `Modules/Core/Game/Monster/AreaEncounterHost.cs`, `EncounterContract.cs`.
   Docs: [actor-runtime stage 7](../docs/refactor/actor-runtime/07-final-validation.md),
   [performance](../docs/dev/performance.md).

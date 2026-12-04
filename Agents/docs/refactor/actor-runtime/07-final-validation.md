@@ -1,7 +1,7 @@
 # 07 - Final validation and delivery
 
-Status: in progress (scaffolding audit, suites, the perf baseline and the boss perf scene are done;
-the live co-op matrix and the final integration base are open). Depends on
+Status: in progress (scaffolding audit, suites, the perf baseline, the boss perf scene and the live
+co-op checks are done; the final integration base is open). Depends on
 [01](01-area-controller-host.md) through [06](06-encounter-contract.md). Parent: [PLAN.md](PLAN.md).
 
 ## Goal
@@ -213,8 +213,28 @@ Stage 7 started on the Stage 6 head. Done:
   ownership line); the earlier Black Star variant (intermission spawning two unique clones) peaked at
   7.8 ms in the transition pass, which is why the scene uses The Shaper's warm, spawn-free intermission.
 
-Open: the full live co-op matrix (join before/after a phase for each family; private-arena `/goto`
-still needs the map-device path), and the final integration base/`upstream/main` fetch + PR.
+- Live co-op (2026-12-04, 3.29.3c build 328126, party 257; real clients through `live.ps1`):
+  - **Gruthkul** (`2_7_9`): a two-player party shared the instance; join before the phase received the
+    same `[Gruthkul] Despair Wave 1`/`Earthquake` packet hex on both connections; the 50% enrage ran
+    (`Gruthkul 0x8000002: sub-50% HP enraged!`); the second player left to town and re-entered after
+    the phase and the same `Despair Wave 3`/`Earthquake`/`Upheaval` hex reached both; exactly one
+    `Gruthkul controller active` for the instance, so no duplicate fight on re-entry.
+  - **Atlas**: The Shaper spawned at level 1 in the shared campaign instance (`2_7_9`, the private
+    arena `/goto` limitation is unchanged). The 75% `LifePhaseGate` clamped life at 6738/8985 and the
+    bullet-hell intermission hits reached both connections with the same `0x01af` hex; the second
+    player left and re-entered after the phase, receiving the boss create and the same `0x4003` cast
+    hex. Exactly one `fight started`; the encounter host stayed the only owner.
+  - **Act 6-10**: the Stage 4 co-op rows (Abberath, Ralakesh, Dawn, Garukhan, Vilenta; one controller
+    and identical cast hex) stand; not re-run in this pass.
+  - **King**: the private-arena `/goto` gives the second player its own instance, and the captured
+    player is still the owner (the fight stops when that player leaves); both limitations stand.
+  - Hot reload: the Stage 5/6 evidence (King and Ryslatha) stands; not repeated in this pass.
+  - Tooling note: after `/com kill`/`/com set_stat` the Frida bridge began reporting `Unsupported
+    client: frame code differs from 3.29.3c`; the game kept running and a fresh client worked again.
+    The phase was forced with `/set_stat physical_damage_+%` plus `object:interact` (skill 0x0102);
+    `/kill` does not bypass a phased boss (`Nothing killed`).
+
+Open: the final integration base/`upstream/main` fetch + PR.
 
 ## Rollback of the whole refactor
 

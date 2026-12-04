@@ -1,6 +1,6 @@
 # Session state — actor-runtime refactor
 
-Updated: 2026-12-04 (Stage 6 delivered; Stage 7 in progress: audit/suites/perf/boss scene done, live co-op matrix + final integration open)
+Updated: 2026-12-04 (Stage 6 delivered; Stage 7 in progress: audit/suites/perf/boss scene/live co-op checks done, final integration open)
 Branch: `refactor/actor-runtime-stage-1`; run `git log -1` for the current head.
 Local base: `18ec3c584` (planning docs head); no PR, no push.
 Docs: `Agents/docs/refactor/actor-runtime/` (`PLAN.md`, `00`-`07`, `RESEARCH.md`, this file).
@@ -35,19 +35,23 @@ delivered (all in-scope families are `IEncounter` objects; the adapter is gone).
 
 ## Stage 7 remaining (exact)
 
-The audit, dead-`Tick` removal, final suites, the perf baseline and the boss perf scene are done
-(numbers below). Only these remain:
+The audit, dead-`Tick` removal, final suites, the perf baseline, the boss perf scene and the live
+co-op checks are done (numbers below). Only the final integration remains:
 
 1. **Boss perf scene — done.** `PerfBench boss` is The Shaper in `MapWorldsShapersRealm` (seed 1)
    with 12 fixed adds; the 10 s window opens the 50% intermission after warming the 75% one. Host
    pass average 0.022-0.023 ms, peak 0.61-0.66 ms (4 ms budget); executor invariant ok. The host
    pass keeps `LastMs`/`PeakMs`/`TotalMs` (`EncounterPass`). The Black Star variant peaked at 7.8 ms
    because its intermission spawns two unique clones; that is why the scene uses The Shaper.
-2. **Live co-op matrix.** One row per family (07 section 4): Gruthkul, Atlas (Shaper/Elder/Sirus/
-   Maven/Eater/Exarch), Act 6-10, King. Join before and after the first phase; bar/effects and one
-   shared cast packet hex; leave/re-enter; hot reload. Private arenas do **not** accept party travel
-   via `/goto` (it gives the second player its own instance): enter through the map device/portal
-   path, or record the limitation again.
+2. **Live co-op — done for the named families.** Gruthkul (`2_7_9`): join before the 50% enrage,
+   `sub-50% HP enraged!`, second player left and re-entered after it; the same `[Gruthkul] Despair
+   Wave`/`Earthquake`/`Upheaval` packet hex reached both; one controller. Atlas: level-1 Shaper in
+   the shared campaign instance (`2_7_9`; the private arena `/goto` still gives the second player its
+   own instance); the 75% gate clamped life and the bullet-hell hits and the `0x4003` cast reached
+   both; one `fight started`. Act 6-10 Stage 4 co-op rows (Abberath, Ralakesh, Dawn, Garukhan,
+   Vilenta) stand; King's private-arena and captured-owner limitations stand. Hot reload is the
+   Stage 5/6 evidence. `/kill` does not bypass a phased boss; force the phase with `/set_stat` +
+   `object:interact`.
 3. **Final integration.** `git fetch origin` (and `upstream/main` if that remote exists), rerun
    `dotnet build GameServer.slnx -c Release`, Data/Core/Gateway, `mod-compat`, docs scan on the final
    head; update [07](07-final-validation.md), this file and `Agents/status/monsters.md` with the
@@ -55,7 +59,9 @@ The audit, dead-`Tick` removal, final suites, the perf baseline and the boss per
 
 Known limitations to repeat in the final record: the King's captured-player owner (a co-op fight
 stops when that player leaves); private-arena `/goto` co-op; the Vastiri mummy `Use` wave run was not
-repeated (kept instance had `open=2`); Stage 5's one-hit King run skipped the 92/73/55 rituals.
+repeated (kept instance had `open=2`); Stage 5's one-hit King run skipped the 92/73/55 rituals; the
+Act 6-10 co-op rows are the Stage 4 evidence, not re-run in this pass; the Frida bridge failed after
+`/com` commands on the hotfix client (a fresh client works again).
 
 Live command recipe: `scripts/dev/live.ps1 -NoClient -NoBuild`, then `-ClientOnly -Session king`,
 `login:offline` / `localdev1`, `character:play:GruthkulTest`, `/goto <area>`, `/god immune`,
@@ -148,15 +154,17 @@ decision ([06c](06c-mob-authoring.md#public-hook-decision)).
   (303/304 passes, 0 skipped); area frame step avg 0.434/0.446 ms, peak 1.789/1.993 ms; executor
   62/62 started/completed, invariant ok; phases completed 2. Slowest: ailments ~1.2 ms, stats
   ~0.65 ms, encounter host ~0.61 ms, monster AI ~0.28-0.35 ms.
-- Open: live co-op join-before/after-phase matrix, final `upstream/main` fetch + tested base/head.
+- Live co-op (2026-12-04, 3.29.3c build 328126, party 257): Gruthkul before/after the 50% enrage,
+  same cast hex to both, one controller, leave/re-enter; level-1 Shaper in `2_7_9`, 75% gate clamped
+  at 6738/8985, bullet-hell `0x01af` hits and the `0x4003` cast to both, one `fight started`; Act 6-10
+  rows from Stage 4 stand; King's limitations stand. Details in [07](07-final-validation.md).
+- Open: final `upstream/main` fetch + tested base/head.
 
 ## Next exact actions
 
-1. Run the live co-op matrix (join before/after a phase per family); use the map device/portal path
-   for private arenas, because `/goto` gives the second player its own instance.
-2. Fetch `upstream/main`, rerun the full matrix on the final head, and update
-   [07](07-final-validation.md)/status with the tested base/head.
-3. Keep `SESSION.md` current after each commit.
+1. Fetch `origin`/`upstream/main`, rerun the build, Data/Core/Gateway and `mod-compat` on the final
+   head, and update [07](07-final-validation.md)/status with the tested base/head.
+2. Keep `SESSION.md` current after each commit.
 
 ## Research links (read in full; details/limits in RESEARCH.md)
 
@@ -347,6 +355,12 @@ Live tooling:
   result 6).
 - Useful commands: `/god immune`, `/set_level 90`, `/set_stat physical_damage_+% <n>`, `/kill <id>`,
   `/spawn_mob <row@level>`, `/goto <area>`, `/tp x y`.
+- On the 3.29.3c hotfix client (build 328126) the Frida bridge worked for login/play/chat/party/
+  `/goto`/`/god`/`/set_stat`/`object:interact`, then began throwing `Unsupported client: frame code
+  differs from 3.29.3c` after `/com kill`/`/com set_stat`; a freshly started client worked again.
+  `/kill` reports `Nothing killed` on a phased boss: force the phase with `/set_stat` plus
+  `object:interact` (default attack 0x0102) instead. `party:accept` needs the id (first party 257):
+  `{"command":"party:accept","party":257}` through `client_control.py --stdio`.
 
 Open:
 - "Boss runs in place" reported during co-op; movement code untouched. `CastAction` orders a
