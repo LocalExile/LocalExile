@@ -232,6 +232,24 @@ public static partial class Game
         return (atlas, families, preset, nodes);
     }
 
+    /// <summary>poewiki "Map" (Unidentified Maps): a non-unique unidentified map gives +30% item quantity.</summary>
+    const int UnidentifiedMapQuantity = 30;
+
+    /// <summary>Marks a non-unique unidentified map key as unidentified and adds its quantity once, when the map opens
+    /// (the per-kill reads then see it in <see cref="MapMods.Quantity"/>). Not applied to unique maps.</summary>
+    public static MapDevice.Opening ApplyUnidentifiedMap(MapDevice.Opening opening, IReadOnlyList<MapDevice.Slot> slots)
+    {
+        if (!slots.Any(s => s.IsMap && !s.Identified && s.Rarity != ItemRarity.Unique)
+            || opening.Mods.Get(Stat.MapIsUnidentified) != 0) return opening;
+        var mods = opening.Mods.WithFragmentStats(new Dictionary<uint, int>
+        {
+            [Stat.MapIsUnidentified] = 1,
+            [Stat.MapUnscaledItemDropQuantityPlusPct] =
+                opening.Mods.Fragments.GetValueOrDefault(Stat.MapUnscaledItemDropQuantityPlusPct) + UnidentifiedMapQuantity,
+        });
+        return opening with { Mods = mods };
+    }
+
     static void AddMapModStats(MapMods mods, int effect, Action<uint, int> add)
     {
         foreach (var mod in mods.ExplicitMods)
@@ -295,6 +313,9 @@ public static partial class Game
         FoldEffectiveMapStats(stats, mods, atlas);
         foreach (uint key in EffectiveDisplayStats)
             if (stats.TryGetValue(key, out int value) && value == 0) stats.Remove(key);
+        // An unidentified map shows only its totals (quantity, rarity, pack size), not its modifiers.
+        if (mods.Get(Stat.MapIsUnidentified) != 0)
+            foreach (uint key in stats.Keys.Where(k => Array.IndexOf(EffectiveDisplayStats, k) < 0).ToArray()) stats.Remove(key);
         return stats;
     }
 
@@ -330,6 +351,9 @@ public static partial class Game
                 && mods.MapRarity == rarity && value != 0)
                 Add(Stat.Of($"map_contains_x_additional_{kind}_packs"), value);
         FoldEffectiveMapStats(stats, mods);
+        // The Atlas passives' bonus on unidentified maps (map_unidentified_maps_item_quantity_+%, the "UnIDedMapsGrantQuantity" mods).
+        if (mods.Get(Stat.MapIsUnidentified) != 0 && atlas.GetValueOrDefault(Stat.MapUnidentifiedMapsItemQuantityPlusPct) is int bonus and not 0)
+            Add(Stat.MapItemDropQuantityPlusPct, bonus);
         // The derived counts.
         Set(Stat.MapRarity, (int)mods.MapRarity);
         Set(Stat.MapNumberOfExplicitMods, mods.ExplicitMods.Count);

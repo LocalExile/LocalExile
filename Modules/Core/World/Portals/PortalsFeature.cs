@@ -225,7 +225,7 @@ static class PortalsFeature
             ? new MapDevice.Slot(i.Item.TypeHash, t.Class, t.Name, t.Row, i.Item.Mods, i.Item.Quality)
             {
                 AlternateQualityType = i.Item.AlternateQualityType, Components = t.Components,
-                Rarity = i.Item.Rarity, Corrupted = i.Item.Corrupted, BaseId = t.Id, NameWords = i.Item.NameWords,
+                Rarity = i.Item.Rarity, Corrupted = i.Item.Corrupted, Identified = i.Item.Identified, BaseId = t.Id, NameWords = i.Item.NameWords,
                 SourceItem = i.Item,
             }
             : new MapDevice.Slot(i.Item.TypeHash, "", $"Item 0x{i.Item.TypeHash:x8}", -1, [], 0) { SourceItem = i.Item })];
@@ -235,7 +235,7 @@ static class PortalsFeature
             opening = opening with { BossOption = global::Game.EligibleBossOption(player, opening, bossOption) };
         var request = new MapOpening(player, checkedSlots, campaign, opening, why) { Target = target };
         GameEvents.ResolveMapOpening(request);
-        opening = request.Opening;
+        opening = request.Opening is { } resolved ? global::Game.ApplyUnidentifiedMap(resolved, checkedSlots) : null;
         why = request.Reason;
         int[] consumedIndices = request.ConsumeSlots?.ToArray() ?? Enumerable.Range(0, slots.Count).ToArray();
         bool explicitZeroConsume = request.ConsumeSlots is { Count: 0 };
