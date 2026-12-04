@@ -35,7 +35,7 @@ public static class AuraCatalog
         uint[]? behaviourData = aura.EffectId switch
         {
             "TempestShield" => [(uint)Math.Max(0, aura.ArtVariation), aura.HideVisual ? 1u : 0u],
-            "TemporalRift" => [42u, 100u],
+            "TemporalRift" => [42u, 100u, aura.HideVisual ? 1u : (uint)Math.Max(0, aura.ArtVariation)],
             _ => null,
         };
         if (aura.SourceBuff is not null)
