@@ -2166,26 +2166,19 @@ public static partial class Game
             };
             pools = CharacterStats.For(classInfo, level, bonus, ResolveAccuracy);
         }
+        int attributeCritical = LowestStrengthOrIntelligenceCriticalIncrease(pools,
+            EquipmentInput(Stat.IncreaseCritChanceByLowestOfStrOrInt));
+        long spellCriticalPerLife = MaximumPoolItemSources.Amount(EquipmentInput(MaximumPoolItemSources.SpellCriticalPerLife), pools.Life);
+        int criticalPerAccuracy = EquipmentInput(Stat.AttackCriticalStrikeChancePlusPctPer200AccuracyRating);
         pools = pools with
         {
             MapTemporalChainsActionSpeedPct = mapTemporalChains,
             ArmourPctPer50ReservedMana = armourPer50ManaReserved,
-            ArmourPctFromReservedMana = armourIncrease
+            ArmourPctFromReservedMana = armourIncrease,
+            CriticalStrikeChancePct = pools.CriticalStrikeChancePct + attributeCritical
+                + (long)criticalPerAccuracy * (Math.Max(0, pools.Accuracy) / 200),
+            SpellCriticalStrikeChancePct = pools.SpellCriticalStrikeChancePct + attributeCritical + spellCriticalPerLife,
         };
-        int attributeCritical = LowestStrengthOrIntelligenceCriticalIncrease(pools,
-            EquipmentInput(Stat.IncreaseCritChanceByLowestOfStrOrInt));
-        if (attributeCritical != 0)
-            pools = pools with
-            {
-                CriticalStrikeChancePct = pools.CriticalStrikeChancePct + attributeCritical,
-                SpellCriticalStrikeChancePct = pools.SpellCriticalStrikeChancePct + attributeCritical,
-            };
-        pools = pools with { SpellCriticalStrikeChancePct = pools.SpellCriticalStrikeChancePct
-            + MaximumPoolItemSources.Amount(EquipmentInput(MaximumPoolItemSources.SpellCriticalPerLife), pools.Life) };
-        int criticalPerAccuracy = EquipmentInput(Stat.AttackCriticalStrikeChancePlusPctPer200AccuracyRating);
-        if (criticalPerAccuracy != 0)
-            pools = pools with { CriticalStrikeChancePct = pools.CriticalStrikeChancePct
-                + (long)criticalPerAccuracy * (Math.Max(0, pools.Accuracy) / 200) };
         player.PlayerLifeCap = reservedLife.Unreserved;
         // The pure base critical stats (/set_stat too) sit outside the passive increases: the weapon override replaces
         // the armed main hand's base and the unarmed base replaces the empty one, before the global increases.
