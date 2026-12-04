@@ -48,6 +48,17 @@ public static class GruthkulEncounter
     const string RoomPulseArt = "Metadata/Effects/Spells/monsters_effects/act7/gruthkul/room_pulse/roompulse.ao";
     const string RoarArt = "Metadata/Effects/Spells/monsters_effects/act7/gruthkul/roar/roar.ao";
 
+    /// <summary>The fight's phase order as a fresh, per-fight controller: every fight starts in phase 0 and the
+    /// life gate opens phase 1 at the threshold.</summary>
+    internal static class GruthkulPhases
+    {
+        public static PhaseController New() => new(
+        [
+            new PhaseDefinition(0, "gruthkul", new(TriggerKind.LifePercent, 100)),
+            new PhaseDefinition(1, "enraged", new(TriggerKind.LifePercent, PhaseThresholds[0])),
+        ]);
+    }
+
     static readonly RuleTable<InstanceState, Fight> Fights = new();
     static readonly RuleTable<Player, ArenaHazards.Exposure> FissureExposures = new();
     static readonly RuleTable<Player, object> FissureSlows = new();
@@ -121,11 +132,7 @@ public static class GruthkulEncounter
         readonly List<PendingOrb> pendingOrbs = [];
         // The shared model declares the same transition the instance's LifePhaseGate enforces. The gate stays
         // authoritative in this migration; the model is advanced with it once the gate opens.
-        readonly PhaseController phaseModel = new(
-        [
-            new PhaseDefinition(0, "gruthkul", new(TriggerKind.LifePercent, 100)),
-            new PhaseDefinition(1, "enraged", new(TriggerKind.LifePercent, PhaseThresholds[0])),
-        ]);
+        readonly PhaseController phaseModel = GruthkulPhases.New();
 
         uint bossId;
         bool initialized, enraged, cleaned, stopped;
