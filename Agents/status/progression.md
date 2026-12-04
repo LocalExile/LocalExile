@@ -77,7 +77,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Marshal of Divinity; Saboteur Pyromaniac, Demolitions Specialist and Bomb Specialist.
 - Scion's Reliquarian options (checked offline, not live): Polaric Devastation's Ash and Frost, Ahn's Might's accuracy,
   Al Dhih's 4-second warcry cooldown, Elevore's Life on suppressing spell damage, Vaal Caress's Onslaught on using a
-  Vaal skill.
+  Vaal skill, Gloomfang's chaos after a chain (a share of the resolved hit).
 - Main-tree keystones The Agnostic, Solipsism, Runebinder (-1 maximum summoned totems), Ghost Dance and Divine Shield
   (not checked live). Docs: [15](../docs/protocol/15-progression.md) §2.
 - Berserker's Defy Pain: Defiance for 10 seconds on losing Life to an enemy hit (at most once per 0.3 s),
