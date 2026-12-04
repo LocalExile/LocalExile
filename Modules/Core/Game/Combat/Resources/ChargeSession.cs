@@ -55,7 +55,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     /// <summary>An event was queued: the ticker steps again if it had stopped.</summary>
     public Action? Woken;
     internal Action<double, double>? OnslaughtFromFrenzy;
-    internal Action<ChargeType, double>? ShareCharge;
+    internal Action<ChargeType, int, double>? ShareCharges;
 
     /// <summary>Events wait: the ticker works the character's stats out (outside the lock) before the next step.</summary>
     public bool Pending => !events.IsEmpty;
@@ -380,7 +380,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
             gained?.Invoke(gain.Type, now);
             if (!gain.Shared && now2 > l.Minimum && (Observed(Stat.KeystoneConduit) != 0
                 || gain.Type == ChargeType.Endurance && Observed(Stat.EnduranceOnlyConduit) != 0))
-                ShareCharge?.Invoke(gain.Type, now);
+                ShareCharges?.Invoke(gain.Type, Math.Max(1, now2 - before), now);
         }
         log.Add($"{gain.Source}: {Charges.Label(gain.Type, Converted(gain.Type))} charges {before} -> {now2}/{l.Maximum}" +
             (toMaximum ? " (to maximum)" : "") + $", {l.DurationMs / 1000.0:0.###} s");
