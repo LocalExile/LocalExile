@@ -79,8 +79,10 @@ public static partial class Game
     public static bool ApplyPolaricAshOnIgniteLocked(Player player, SpawnedMonster m, double now)
     {
         if (m.Dead || m.Life == 0 || !m.Hostile) return false;
-        int seconds = PolaricRingDebuffSeconds(player, PlayerInventories.Ring1,
-            Stat.LocalLeftRingSlotCoverInAshForXSecondsWhenIgnitingEnemy);
+        // The ring's slot-bound line, or the non-local stat (the Reliquarian's Polaric Devastation): the longer one.
+        int seconds = Math.Max(PolaricRingDebuffSeconds(player, PlayerInventories.Ring1,
+            Stat.LocalLeftRingSlotCoverInAshForXSecondsWhenIgnitingEnemy),
+            CharacterPlayerStats(player).GetValueOrDefault(Stat.CoverInAshForXSecondsWhenIgnitingEnemy));
         if (seconds <= 0) return false;
         m.CoveredInAshUntil = Math.Max(m.CoveredInAshUntil, now + seconds / m.RecipientDebuffRate);
         m.PresentationChanged?.Invoke();
@@ -90,8 +92,9 @@ public static partial class Game
     public static bool ApplyPolaricFrostOnFreezeLocked(Player player, SpawnedMonster m, double now)
     {
         if (m.Dead || m.Life == 0 || !m.Hostile) return false;
-        int seconds = PolaricRingDebuffSeconds(player, PlayerInventories.Ring2,
-            Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy);
+        int seconds = Math.Max(PolaricRingDebuffSeconds(player, PlayerInventories.Ring2,
+            Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy),
+            CharacterPlayerStats(player).GetValueOrDefault(Stat.CoverInFrostForXSecondsWhenFreezingEnemy));
         if (seconds <= 0) return false;
         m.CoveredInFrostUntil = Math.Max(m.CoveredInFrostUntil, now + seconds / m.RecipientDebuffRate);
         m.PresentationChanged?.Invoke();

@@ -75,6 +75,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Far Shot, Endless Munitions and Occupying Force; Inquisitor Instruments of Zeal; Chieftain Ngamahu, Flame's Advance;
   Occultist Vile Bastion and Unhallowed Rite; Elementalist Liege of the Primordial; Gladiator More Than Skill; Guardian
   Marshal of Divinity; Saboteur Pyromaniac, Demolitions Specialist and Bomb Specialist.
+- Scion's Reliquarian options (checked offline, not live): Polaric Devastation's Ash and Frost.
 - Main-tree keystones The Agnostic, Solipsism, Runebinder (-1 maximum summoned totems), Ghost Dance and Divine Shield
   (not checked live). Docs: [15](../docs/protocol/15-progression.md) §2.
 - Berserker's Defy Pain: Defiance for 10 seconds on losing Life to an enemy hit (at most once per 0.3 s),
