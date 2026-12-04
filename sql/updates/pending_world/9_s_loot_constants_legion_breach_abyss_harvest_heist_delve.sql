@@ -143,3 +143,9 @@ INSERT INTO loot_constants (key, value, source, confidence, notes) VALUES
     ('heist.cache.blueprint_chance_pct.no_contracts', 35, 'server estimate (no retail source)', 'unknown', 'Percent chance of a Blueprint (area level 50+) when no contracts are available, HeistCacheEncounter.DropLoot'),
     ('heist.cache.item_rare_chance_pct', 10, 'server estimate (no retail source)', 'unknown', 'Percent chance a cache contract/blueprint is Rare, HeistCacheEncounter.DropLoot'),
     ('heist.cache.item_magic_chance_pct', 25, 'server estimate (no retail source)', 'unknown', 'Percent chance a cache contract/blueprint is Magic (after the Rare band; the old threshold was 35 cumulative), HeistCacheEncounter.DropLoot');
+
+-- Delve: Delve Azurite numbers (Delve/DelveTrips.cs CompleteTrip). The depth reward clamps in DelveRewards stay code guards.
+INSERT INTO loot_constants (key, value, source, confidence, notes) VALUES
+    ('delve.azurite.base', 30, 'server estimate (no retail source)', 'unknown', 'Azurite granted by a rewarded completed node, DelveTrips.CompleteTrip'),
+    ('delve.azurite.per_depth', 10, 'server estimate (no retail source)', 'unknown', 'Extra Azurite per depth below the first, DelveTrips.CompleteTrip'),
+    ('delve.azurite.niko_threshold', 30, 'server estimate (no retail source)', 'unknown', 'Azurite balance that sets the NikoHaveEnoughAzurite quest flag, DelveTrips.CompleteTrip');

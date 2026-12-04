@@ -6,6 +6,10 @@ namespace GameServer.Modules.Delve;
 
 public sealed partial class DelveModule
 {
+    // Azurite numbers live in world.db loot_constants (delve.azurite.*); the literals are the logged fallbacks.
+    static readonly LootConstant AzuriteBase = new("delve.azurite.base", 30), AzuritePerDepth = new("delve.azurite.per_depth", 10),
+        AzuriteNiko = new("delve.azurite.niko_threshold", 30);
+
     // Two events settle the paused interpolation's previous/target values while leaving its current value for the
     // next UI tick. A third event overwrites current too, suppressing the fill-change event that repositions the label.
     static async Task RefreshGauge(IPlayer player, IPlayerWorld world)
@@ -348,7 +352,7 @@ public sealed partial class DelveModule
         uint? azuriteBalance = null;
         if (attempt.Plan.Reward)
         {
-            uint azurite = (uint)(30 + Math.Max(0, trip.Depth - 1) * 10);
+            uint azurite = (uint)(AzuriteBase.Value + Math.Max(0, trip.Depth - 1) * AzuritePerDepth.Value);
             ChangeEquipment(attempt.Account, p => p with { Azurite = p.Azurite + azurite });
             azuriteBalance = Equipment(attempt.Account).Azurite;
         }
@@ -368,7 +372,7 @@ public sealed partial class DelveModule
         await EnsureDestinationLight(modPlayer, state, state.CrawlerCell);
         await CreateCrawlerBody(modPlayer, state, state.CrawlerCell.X, state.CrawlerCell.Y, trip.Heading(trip.Length), roaming: false);
         await PlayCompletionEffect(modPlayer, state, state.CrawlerCell);
-        if (attempt.Plan.Reward && Equipment(attempt.Account).Azurite >= 30 && !player.Character.HasQuestFlag("NikoHaveEnoughAzurite"))
+        if (attempt.Plan.Reward && Equipment(attempt.Account).Azurite >= AzuriteNiko.Value && !player.Character.HasQuestFlag("NikoHaveEnoughAzurite"))
             await SetQuestFlags(player, ["NikoHaveEnoughAzurite"]);
         if (!player.Character.LeagueQuestFlags.Contains(Quests.League.DelveEncounterComplete))
             await SetLeagueQuestFlags(player, [Quests.League.DelveEncounterComplete]);
