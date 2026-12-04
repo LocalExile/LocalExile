@@ -1738,7 +1738,7 @@ public static partial class Game
                 AscendancyPolicies.RequireCurrentSelection(player.Character.MainAscendancy.Selection, save.MainAscendancy?.Selection);
                 ValidateSavedProgress(player, save);
                 var ascendancy = save.MainAscendancy ?? new();
-                var nodes = new List<ushort>(save.Passives ?? []);
+                var nodes = new List<ushort>(SavedOrdinaryPassives(player, save.Passives ?? [], ascendancy, log: false));
                 ushort extra = save.ExtraPassivePoints ?? 0, refunds = save.RefundPoints ?? 0;
                 int points = Progression.PassivePoints(level) + extra + QuestStaticRewards.Default.PassivePoints(save.QuestFlags ?? []) + Game.AscendancyRules.OrdinaryPointsGranted(
                     (byte)SkillsFor(player).ClassFor(player.Character.ClassRow).IntegerId, ascendancy);

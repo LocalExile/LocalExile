@@ -51,7 +51,7 @@ public static partial class Game
                 || !allocated.Contains(socket)) continue;
             IEnumerable<ushort> reach = ImpossibleEscapeCatalogue.Read(item.Item, mods) is { } escape
                 ? ImpossibleEscapeCatalogue.ForStoredValue(escape.Value) is { GraphId: var keystone } ? tree.NodesInRadius(keystone, escape.Radius) : []
-                : RadiusJewelCatalogue.ReadConversion(item.Item, mods) is { AllocateDisconnected: true, Ring: 0 } leap
+                : RadiusJewelCatalogue.ReadConversion(item.Item, mods) is { AllocateDisconnected: true, Ring: 0, KeystonesOnly: false } leap
                     ? tree.NodesInRadius(socket, leap.Radius) : [];
             foreach (ushort node in reach)
                 if (allocated.Contains(node) && tree.Find(node) is { IsJewelSocket: true }) held.Add(node);
@@ -138,6 +138,11 @@ public static partial class Game
         player.Character.ClusterPassives = clusterBudget > 0 ? [.. (save?.ClusterPassives ?? []).Take(clusterBudget)] : [];
         player.Character.Experience = save?.Experience ?? CharacterStats.ExperienceFor(level);
         TrimPassives(player, level);
+        // A socket given up above (level trim, an old Passage socket) returned its jewel: a cluster jewel that left has
+        // no room for its passives any more.
+        int keptBudget = ClusterNodeBudget(player);
+        if (player.Character.ClusterPassives.Count > keptBudget)
+            player.Character.ClusterPassives = [.. player.Character.ClusterPassives.Take(keptBudget)];
         player.Character.MasteryEffects = (save?.MasteryEffects ?? []).Where(kv => player.Character.Passives.Contains(kv.Key)
             && PassivesFor(player).FindEffect(kv.Value) is { } effect && PassivesFor(player).IsEffectFor(kv.Key, effect))
             .ToDictionary(kv => kv.Key, kv => kv.Value);

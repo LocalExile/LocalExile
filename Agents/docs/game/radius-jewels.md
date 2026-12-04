@@ -328,15 +328,14 @@ and the display base radius 800; the effect uses Path of Building 3_16's Small r
 Items made before the graph-id fix store the row and are migrated when the save loads.
 
 Rule: the jewel socket must be allocated and connected, and the chosen keystone must be allocated. Every ordinary
-passive within **960** of that keystone (jewel sockets excluded) is a bypass node with the jewel socket as provider;
-the keystone itself is excluded. The server refuses taking the jewel out or swapping it while one of those nodes
-remains. Live: Versatile
-Combatant (row 2444, graph 50679) showed the client's ring; node 29547 (Life Leech, 293 units from the keystone) was
-accepted without a path, and the pickup was refused until 29547 was refunded. Supreme Ego (row 2312, graph 49639)
-showed no ring while the keystone was unallocated; after allocating it the ring appeared and Dire Torment (9015) next
-to it was accepted. Replenishing Remedies (50690, 953.7 units from Supreme Ego) is inside the client's ring and is now
-accepted by the server too. The command warns when the chosen keystone is not allocated. The items and nodes were then
-removed.
+passive within **960** of that keystone (jewel sockets excluded) is a bypass node with the jewel socket as provider; the
+keystone itself is excluded. The server refuses taking the jewel out or swapping it while one of those nodes remains.
+Live: Versatile Combatant (row 2444, graph 50679) showed the client's ring; node 29547 (Life Leech, 293 units from the
+keystone) was accepted without a path, and the pickup was refused until 29547 was refunded. Supreme Ego (row 2312, graph
+49639) showed no ring while the keystone was unallocated; after allocating it the ring appeared and Dire Torment (9015)
+next to it was accepted. Replenishing Remedies (50690, 953.7 units from Supreme Ego) is inside the client's ring and is
+now accepted by the server too. The command warns when the chosen keystone is not allocated. The items and nodes were
+then removed.
 
 ## Mechanism groups
 
