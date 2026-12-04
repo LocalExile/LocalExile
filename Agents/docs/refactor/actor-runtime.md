@@ -47,6 +47,8 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
 - `LifePhaseGate` remains the transition authority; a phase model mirrors it, never advances it.
 - Authored behavior stays in its class; the runtime changes ownership, not rotation or packets.
 - `SpawnedMonster` stays the actor. No ECS and no universal `Entity`.
+- New mobs stay data-first (`MonsterKit`/`MonsterKitHooks`); a code-only mob uses a small controller
+  hook, not the encounter lifecycle. `IEncounter` is for multi-actor authored fights.
 - Public `Game` methods and mod-visible types are unchanged; new runtime types are internal.
 - Exact-area rows run before `AllAreas` rows, so packet order is unchanged.
 - Kill hooks only report to the live encounter; the host's next `Step` applies the change.
