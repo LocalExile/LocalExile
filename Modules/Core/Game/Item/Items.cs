@@ -2205,9 +2205,6 @@ public static partial class Game
             CurrencyEffects.EldritchAnnulmentOrb => CurrencyEffects.EldritchAnnulment(target, RollsFor(player), random),
             CurrencyEffects.OrbOfConflict => CurrencyEffects.Conflict(target, RollsFor(player), random),
             CurrencyEffects.OrbOfDominance => OrbOfDominance.Apply(ItemsFor(player), target, random),
-            TaintedCurrency.MythicOrb => TaintedCurrency.Mythic(ItemsFor(player), UniquesFor(player), DropsFor(player).UniqueWeight,
-                target, random),
-            TaintedCurrency.DivineTeardrop => TaintedCurrency.Teardrop(ItemsFor(player), RollsFor(player), target, random),
             CurrencyEffects.OrbOfBinding => ItemsFor(player).ByHash(target.TypeHash) is { } bindingType
                 ? CurrencyEffects.Binding(target, bindingType, RollsFor(player), ItemsFor(player).Requirements(bindingType), random, ItemsFor(player).Mods)
                 : null,
@@ -2321,7 +2318,7 @@ public static partial class Game
                 ? RollsFor(player).ApplyLock(target.Item, random)
                 : target.Item.Vestigial || (target.Item.Mirrored && type?.Id != Wisdom) ? null
                 : ItemModStats.IsLockedByCorruption(target.Item, ItemsFor(player).Mods) && type?.Id != Wisdom
-                    && !IsTaintedCurrency(type?.Id ?? "") ? null
+                    && !CurrencyEffects.TaintedIds.Contains(type?.Id ?? "") ? null
                 : type?.Id == CurrencyEffects.FacetorsLens
                     ? (ItemsFor(player).ByHash(target.Item.TypeHash) is { } lensGemType
                         ? CurrencyEffects.ApplyFacetorsLens(target.Item, ItemsFor(player).Gem(lensGemType), used.Item.GemExperience)
@@ -2329,19 +2326,6 @@ public static partial class Game
                 : (!foreseeing && await GameEvents.ResolveCurrencyCrafting(player, target.Item, used.Item.TypeHash, random) is { } crafted
                     ? crafted
                     : CurrencyResult(player, target.Item, used.Item.TypeHash, random));
-        }
-        // A Tainted Mythic Orb can destroy its target: the currency and the item leave together. Under Hinekora's Lock
-        // there is no preview of a destruction, so the foreseen use is refused (nothing is spent).
-        if (ReferenceEquals(result, TaintedCurrency.Destroyed))
-        {
-            if (foreseeing)
-            {
-                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {type!.Name} on item {target.Id}: refused, a foreseen destruction{where}");
-                return;
-            }
-            if (await CommitDestroy(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name))
-                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {type.Name} ({used.Id}) on item {target.Id}: the item was destroyed{where}");
-            return;
         }
         bool hasCachedForesight = foreseeing && type?.Id != CurrencyEffects.HinekorasLock
             && player.ForesightRequest is { } foresightReq && foresightReq.TargetId == target.Id
@@ -2401,12 +2385,8 @@ public static partial class Game
     // jewellery quality, Tainted ones included) and the flask enchant orbs (Enkindling, Instilling) work on worn items in
     // the official game (live 2026-11-23); every other currency checked there (transmutation to scouring, Divine,
     // Blessed, Eldritch) is refused. Decided by the client's CurrencyItems action.
-    // A currency that can destroy its target (Tainted Mythic Orb) is refused in the other weapon set too: destroying a main
-    // hand there would leave its off hand where it is.
     public static bool RefusedOnWorn(Player player, Item currency, ItemMoves.Spot target) =>
-        Worn(target) && !TakesWorn(ItemsFor(player).ByHash(currency.TypeHash) is { } t ? ItemsFor(player).CurrencyAction(t) : null)
-        || target.Tab is null && target.Row is PlayerInventories.Weapon2 or PlayerInventories.Offhand2
-            && ItemsFor(player).ByHash(currency.TypeHash)?.Id == TaintedCurrency.MythicOrb;
+        Worn(target) && !TakesWorn(ItemsFor(player).ByHash(currency.TypeHash) is { } t ? ItemsFor(player).CurrencyAction(t) : null);
 
     static bool TakesWorn(string? action) => action is not null
         && (action.StartsWith("add_", StringComparison.Ordinal) && action.Contains("_quality", StringComparison.Ordinal)
@@ -2418,13 +2398,7 @@ public static partial class Game
     // does not handle keeps its "not handled" log instead of a reason. Vestigial items have no known string and stay silent.
     static bool RecognizedItemCurrency(Player player, ItemCatalog.BaseType type, bool essence) =>
         CurrencyEffects.Recognizes(ItemsFor(player), type, essence) || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id)
-        || type.Id is TaintedCurrency.MythicOrb or TaintedCurrency.DivineTeardrop
         || GameEvents.ResolveItemCurrencyEffect(player, type) is not null;
-
-    // Tainted currency works only on a corrupted item: the ordinary family (CurrencyEffects.Tainted) and the two that
-    // change what the item is (TaintedCurrency).
-    static bool IsTaintedCurrency(string id) =>
-        CurrencyEffects.TaintedIds.Contains(id) || id is TaintedCurrency.MythicOrb or TaintedCurrency.DivineTeardrop;
 
     public static ushort? RefusedByState(Player player, Item currency, Item target)
     {
@@ -2437,7 +2411,7 @@ public static partial class Game
         if (!ItemModStats.IsLockedByCorruption(target, ItemsFor(player).Mods)
             && type.Id is not (CurrencyEffects.VaalOrb or CurrencyEffects.MirrorOfKalandra))
             return null;
-        return type.Id == "Metadata/Items/Currency/CurrencyIdentification" || IsTaintedCurrency(type.Id)
+        return type.Id == "Metadata/Items/Currency/CurrencyIdentification" || CurrencyEffects.TaintedIds.Contains(type.Id)
             ? null : InstanceItems.ItemErrorTargetCorrupted;
     }
 
@@ -2499,37 +2473,6 @@ public static partial class Game
                 $"0x0174 item {changed.Id} slot flash");
         }
         return (changed, heldItem);
-    }
-
-    // A currency that destroys its target: one leaves its stack and the target is gone, saved together; the client gets
-    // both places' changes and the currency's use. False when either item is gone (nothing changes).
-    static async Task<bool> CommitDestroy(Player player, PlayerInventories items, AccountStash stash,
-        ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name)
-    {
-        if (ItemMoves.UseAndDestroy(items, stash, used, target) is not var (left, _))
-        {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {name} on item {target.Id}: refused (the currency or the target is gone)");
-            return false;
-        }
-        async Task SendPlace(ItemMoves.Spot spot, List<uint> gone, List<InventoryItem> now, string what)
-        {
-            if (spot.Tab is int t) await SendTabChange(player, stash, t, gone, now, $"0x00bf stash tab {t}: {what}");
-            else await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(spot.Row), items.NextRevision(spot.Row), gone, now),
-                $"0x00bf inventory {PlayerInventories.InventoryId(spot.Row)}: {what}");
-        }
-        List<InventoryItem> usedNow = left is { } l ? [l] : [];
-        string spent = $"{name} used" + (left is null ? ", stack gone" : $", {left.Item.StackSize} left");
-        if (used.Tab == target.Tab && (used.Tab is not null || used.Row == target.Row))
-            await SendPlace(target, [used.Id, target.Id], usedNow, $"item {target.Id} destroyed, {spent}");
-        else
-        {
-            await SendPlace(used, [used.Id], usedNow, spent);
-            await SendPlace(target, [target.Id], [], $"item {target.Id} destroyed");
-            if (target.Tab is null && PlayerInventories.ShowsOnModel(target.Row)) await SendEquipment(player, items);
-        }
-        uint srcInvId = used.Tab is int st ? stash.InventoryOf(st) : PlayerInventories.InventoryId(used.Row);
-        await Send(player, InstanceItems.ItemUsed(currencyTypeHash, srcInvId, used.Id), $"0x0263 {name} used");
-        return true;
     }
 
     // C→S 0x4a: the held item clicked on an item. A stack of the same type with room takes what fits (PlayerInventories.MergeOnto,
