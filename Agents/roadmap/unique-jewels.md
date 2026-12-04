@@ -155,8 +155,8 @@ The catalogue also has 1 Special row, 8 cluster rows and 9 abyss rows, for 185 e
   Stygian Vise rolls its Abyss socket so far, and the Gaze and Historic effects need their own consumers.
 - **Cluster jewels (8):** the separate cluster-jewel change (in progress, see
   [status/progression.md](../status/progression.md)): the item, nesting by size, allocation of the client's own node ids,
-  the theme/notable stats, the vendor recipe and the radius rules are in; the id-to-node mapping (partly allocated
-  clusters) and the keystones are not. Reference and measurements: [cluster-jewels](../docs/game/cluster-jewels.md).
+  the theme/notable stats, the keystones, the vendor recipe and the radius rules are in; the id-to-node mapping (partly
+  allocated clusters) is not. Reference and measurements: [cluster-jewels](../docs/game/cluster-jewels.md).
 
 ## Suggested order and acceptance
 

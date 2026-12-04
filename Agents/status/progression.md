@@ -31,9 +31,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   including nested clusters (tree art check pending).
   Docs: [15](../docs/protocol/15-progression.md) §2a, [unique jewels](../docs/game/unique-jewels.md).
 - Cluster jewels: a new one has its theme, passive count and sockets, its small passives grant the theme and its
-  notables roll for it; the single-keystone smalls' keystone stats, nesting (including smaller clusters in larger
+  notables roll for it; the seven single-keystone smalls' keystones, nesting (including smaller clusters in larger
   sockets), unidentified/empty-jewel refusal, block bases, refund-point sync, the client's layout, the five-jewel
-  vendor recipe and the radius rules (radius jewels allowed but inert in cluster sockets); keystones are missing.
+  vendor recipe and the radius rules (radius jewels allowed but inert in cluster sockets).
   Small-passive stats and notable IDs with punctuation are recognized.
   Docs: [cluster jewels](../docs/game/cluster-jewels.md).
 - Timeless jewels: the alternate tree in radius, Militant Faith's Devotion mods, and 15 of 18 conqueror keystones
