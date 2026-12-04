@@ -445,7 +445,12 @@ public sealed class ItemDrops
         Report("drop_boss_pools", data.BossPoolsOrEmpty.Values.SelectMany(rows => rows)
             .Where(r => r.Enabled && (r.ItemKind == "unique" ? !KnownUnique(r.ItemId) : !Known(r.ItemId))).Select(r => r.BossId + "/" + r.ItemId));
         Report("drop_reward_pools", data.RewardPoolsOrEmpty.Values.SelectMany(rows => rows)
-            .Where(r => r.Enabled && !Known(r.EntryId)).Select(r => r.PoolId + "/" + r.EntryId));
+            .Where(r => r.Enabled && RewardPoolEntryKinds.Of(r.PoolId) switch
+            {
+                RewardEntryKind.Opaque => false,
+                RewardEntryKind.UniqueName => !KnownUnique(r.EntryId),
+                _ => !Known(r.EntryId),
+            }).Select(r => r.PoolId + "/" + r.EntryId));
         Report("unique_drop_levels", data.UniqueDropLevelsOrEmpty.Values.Where(r => !KnownUnique(r.Name)).Select(r => r.Name));
         if (_uniqueWeightProvider.HasTable)
             Report("unique_weights", _uniqueWeightProvider.Names.Where(n => !KnownUnique(n)));
