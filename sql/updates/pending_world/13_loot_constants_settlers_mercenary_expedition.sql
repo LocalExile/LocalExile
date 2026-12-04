@@ -23,3 +23,21 @@ INSERT INTO drop_reward_pools (pool_id, entry_id, weight, min_level, min_stack, 
     ('settlers_bandit_lord_uniques',  'The Living Blade',           65, 1, 1, 1, 1, 'server estimate (no retail source)', 'unknown', 'Bandit Lord unique (BanditLordController.UniqueDropPool)'),
     ('settlers_bandit_lord_uniques',  'The Bandit Lord''s Band',    35, 1, 1, 1, 1, 'server estimate (no retail source)', 'unknown', 'Bandit Lord unique (BanditLordController.UniqueDropPool)'),
     ('settlers_black_knight_uniques', 'Svalinn',                   100, 1, 1, 1, 1, 'server estimate (no retail source)', 'unknown', 'Black Knight unique (BlackKnightController.UniqueDropPool)');
+
+-- Expedition (Modules/Core/Content/Expedition/ExpeditionTables.cs, ExpeditionEncounter.cs, ExpeditionVendor.cs).
+INSERT INTO loot_constants (key, value, source, confidence, notes) VALUES
+    ('expedition.chest.mid_chance',    0.22,  'client capture, ExpeditionTables comment (27 chests, 6 Mid, none High)', 'estimated', 'Chance a dug chest is Mid tier (ExpeditionTables.ChestMidChance)'),
+    ('expedition.chest.high_chance',   0.08,  'client capture, ExpeditionTables comment (High kept rare so LeagueFaction<N>High can appear)', 'estimated', 'Chance a dug chest is High tier (ExpeditionTables.ChestHighChance)'),
+    ('expedition.monster.magic_chance', 0.076, 'client capture, ExpeditionTables comment (15 magic of 197 dug-up monsters)', 'estimated', 'Chance a dug-up monster is magic before map-mod scaling (ExpeditionTables.MagicChance)'),
+    ('expedition.monster.rare_chance', 0.01,  'client capture, ExpeditionTables comment (2 rare of 197 dug-up monsters)', 'estimated', 'Chance a dug-up monster is rare before map-mod scaling (ExpeditionTables.RareChance)'),
+    ('expedition.dirt.large_chance',   0.05,  'server estimate (no retail source)', 'unknown', 'Chance a dirt mound is large (ExpeditionTables.DirtLargeChance)'),
+    ('expedition.dirt.medium_chance',  0.15,  'server estimate (no retail source)', 'unknown', 'Chance a dirt mound is medium (ExpeditionTables.DirtMediumChance)'),
+    ('expedition.chest.low_min',       3,     'server estimate (no retail source)', 'unknown', 'Low chest base container drop count, minimum (ExpeditionTables.ChestItems)'),
+    ('expedition.chest.low_max',       5,     'server estimate (no retail source)', 'unknown', 'Low chest base container drop count, maximum'),
+    ('expedition.chest.mid_min',       5,     'server estimate (no retail source)', 'unknown', 'Mid chest base container drop count, minimum'),
+    ('expedition.chest.mid_max',       8,     'server estimate (no retail source)', 'unknown', 'Mid chest base container drop count, maximum'),
+    ('expedition.chest.high_min',      8,     'server estimate (no retail source)', 'unknown', 'High chest base container drop count, minimum'),
+    ('expedition.chest.high_max',      12,    'server estimate (no retail source)', 'unknown', 'High chest base container drop count, maximum'),
+    ('expedition.chest.quantity_floor', 0.1,  'server estimate (no retail source)', 'unknown', 'Lowest item-quantity multiplier of a chest (ExpeditionEncounter chest roll)'),
+    ('expedition.chest.drop_multiplier_floor', 0.2, 'server estimate (no retail source)', 'unknown', 'Lowest league item-drop multiplier applied to a chest (ExpeditionEncounter chest roll)'),
+    ('expedition.gamble.unique_chance_pct', 8, 'server estimate (no retail source)', 'unknown', 'Percent chance a Gwennen gamble yields a drop-eligible unique of the base (ExpeditionVendor.RollGambleOutcome)');

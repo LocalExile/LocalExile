@@ -1382,7 +1382,7 @@ public sealed class ExpeditionEncounter : IDisposable
         var (min, max) = ExpeditionTables.ChestItems(tier);
         int want = rng.Next(min, max + 1);
         int quantity = StatOf(mods, Stat.ChestItemQuantityPlusPct), rarity = StatOf(mods, Stat.ChestItemRarityPlusPctFinalFromMod);
-        double scaledWant = want * Math.Max(0.1, (100.0 + quantity) / 100.0) * Math.Max(0.2, league.Rules.ItemDropMultiplier);
+        double scaledWant = want * Math.Max(LootConstants.Get("expedition.chest.quantity_floor", 0.1), (100.0 + quantity) / 100.0) * Math.Max(LootConstants.Get("expedition.chest.drop_multiplier_floor", 0.2), league.Rules.ItemDropMultiplier);
         want = Math.Max(1, (int)Math.Round(scaledWant));
         var rolled = new List<ItemDrops.Drop>();
         for (int attempt = 0; attempt < want * 4 && rolled.Count < want; attempt++)
