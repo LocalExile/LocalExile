@@ -43,15 +43,24 @@ public sealed class CullingStrikeReviewTests
         {
             var player = Player();
             var monster = Target("rf burn");
+            monster.ObjectId = 42;
             player.Area.Monsters[42] = monster;
-            var rf = new RighteousFireState(1, 2, 3, 0, 0) { Radius = 10 };
-            rf.Auras[42] = 4;
-            player.RighteousFire = rf;
+            bool burning = true;
+            var aura = new DamageAura
+            {
+                Name = "Righteous Fire", Radius = () => 10, BuffRow = 1, Skill = 3, Marks = [],
+                AppliesBurning = true, Running = () => burning, SourceCurrent = () => burning, Damage = _ => default,
+            };
+            aura.Applications[42] = 0;
+            Game.AreaDamageAuras.GetOrCreateValue(player.Area).Add(aura);
             var stats = With(("culling_strike_on_burning_enemies", 1));
             Assert.Equal(0u, Game.TakeOwnerHitLocked(player, monster, 900, Plain, cullPlayer: stats).Life);
             // The DoT tick itself never goes through this hit path; only a hit against the burning enemy culls.
-            player.Area.Monsters.Clear(); player.RighteousFire = null;
-            Assert.Equal(100u, Game.TakeOwnerHitLocked(player, Target("no longer burning"), 900, Plain, cullPlayer: stats).Life);
+            burning = false;
+            var unburned = Target("no longer burning");
+            unburned.ObjectId = 42;
+            player.Area.Monsters[42] = unburned;
+            Assert.Equal(100u, Game.TakeOwnerHitLocked(player, unburned, 900, Plain, cullPlayer: stats).Life);
         }
     }
 

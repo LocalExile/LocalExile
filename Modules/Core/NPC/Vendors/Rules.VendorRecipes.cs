@@ -268,7 +268,7 @@ sealed partial class VendorRecipes
         foreach (var gem in pool.Where(i => i.Type.Components.Contains("SkillGem")))
         {
             if (gem.Left == 0 || gem.Item.Corrupted || gem.Item.Mirrored || _catalog.Gem(gem.Type) is not { } info) continue;
-            if (info.Variant(gem.Item.GemVariant).Effect2 >= 0) continue;
+            if (info.IsVaal) continue;
             int level = info.Level(gem.Item.GemExperience);
             int target = level;
             bool quality = false;
@@ -324,7 +324,7 @@ sealed partial class VendorRecipes
         // Seven Vaal gems and one Sacrifice fragment (never Mortal fragments).
         while (true)
         {
-            var gems = pool.Where(i => i.Left > 0 && _catalog.Gem(i.Type) is { } g && g.Variant(i.Item.GemVariant).Effect2 >= 0).Take(7).ToArray();
+            var gems = pool.Where(i => i.Left > 0 && _catalog.Gem(i.Type) is { IsVaal: true }).Take(7).ToArray();
             var fragment = Find(i => i.Type.Id.Contains("VaalFragment") && !i.Type.Id.Contains("VaalFragment2"));
             if (gems.Length != 7 || fragment is null) break;
             Use("Vaal Orb", [.. gems, fragment]); Money("Vaal Orb");

@@ -16,6 +16,8 @@ public static class VaalCorruption
     const string MapWorldsPrefix = "Metadata/Items/Maps/MapWorlds";
     const string MapWorldsVaalTemple = "Metadata/Items/Maps/MapWorldsVaalTemple";
 
+    internal static bool IsVaalTemple(string? id) => id is MapKeyVaalTemple or MapWorldsVaalTemple;
+
     const int JewelDomain = 10;
     const int AbyssJewelDomain = 13;
     const int MaximumCorruptedFlaskQuality = 40;
