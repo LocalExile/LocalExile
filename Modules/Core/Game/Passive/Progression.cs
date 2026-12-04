@@ -370,14 +370,14 @@ public static partial class Game
         double now = AreaTime(player);
         ApplyZombieDamageBonus(player, sources, now);
         int mapBuffTime = MapModsOf(player)?.Get(Stat.MapPlayerBuffTimePassedPlusPctOnlyBuffCategory) ?? 0;
-        int Get(uint k) => k == Stat.BuffTimePassedPlusPctOnlyBuffCategory
+        Func<uint, int> expiryStat = k => k == Stat.BuffTimePassedPlusPctOnlyBuffCategory
             ? ActorScale.Saturate((long)sources.GetValueOrDefault(k) + mapBuffTime)
             : sources.GetValueOrDefault(k);
-        FortificationOf(player).SetExpiryRate(now, RecipientEffectTime.Rate(1, Get));
-        if (player.SupportGems.SetArcaneSurgeExpiryRate(now, RecipientEffectTime.Rate(13, Get))) PresentStats(player);
-        player.UtilityFlaskEffects.SetExpiryRate(now, RecipientEffectTime.Rate(16, Get));
-        player.ElementalAilments.SetExpiryRate(now, RecipientEffectTime.Rate(2, Get));
-        MadnessExpiryRateLocked(player, AreaTime(player), RecipientEffectTime.Rate(2, Get));
+        FortificationOf(player).SetExpiryRate(now, RecipientEffectTime.Rate(1, expiryStat));
+        if (player.SupportGems.SetArcaneSurgeExpiryRate(now, RecipientEffectTime.Rate(13, expiryStat))) PresentStats(player);
+        player.UtilityFlaskEffects.SetExpiryRate(now, RecipientEffectTime.Rate(16, expiryStat));
+        player.ElementalAilments.SetExpiryRate(now, RecipientEffectTime.Rate(2, expiryStat));
+        MadnessExpiryRateLocked(player, AreaTime(player), RecipientEffectTime.Rate(2, expiryStat));
         return (sources, attributes);
     }
 
