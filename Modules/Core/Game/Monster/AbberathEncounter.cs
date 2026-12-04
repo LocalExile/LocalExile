@@ -48,16 +48,26 @@ public static class AbberathEncounter
     static readonly RuleTable<InstanceState, Fight> Fights = new();
     static readonly RuleTable<Player, ArenaHazards.Exposure> BurnExposures = new();
 
+    /// <summary>Per-viewer state only: the arena gates are genuinely per-player blockers. The bar and scene markers
+    /// are area broadcasts and stay in <see cref="Fight.Step"/>.</summary>
+    internal static Task Bind(Player viewer)
+    {
+        if (viewer.Paused) return Task.CompletedTask;
+        if (Fights.TryGetValue(viewer.Instance, out var fight))
+            SyncGatesForPlayer(viewer, fight.AllGates);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>One step from the area host; the host already owns the single pass and the runner.</summary>
+    internal static async Task HostStep(Player player)
+    {
+        if (!Current(player) || !FightFor(player, out var fight)) return;
+        await fight.Step(player, AreaTime(player));
+    }
+
     public static async Task Tick(Player player)
     {
-        if (player.Layout.Id != Area || !CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
-            return;
-        if (!Fights.TryGetValue(player.Instance, out var fight))
-        {
-            if (!player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id is Phase1 or Phase2))
-                return;
-            fight = Fights.GetValue(player.Instance, _ => new Fight(player));
-        }
+        if (!Current(player) || !FightFor(player, out var fight)) return;
         await fight.Gate.WaitAsync();
         try
         {
@@ -68,6 +78,26 @@ public static class AbberathEncounter
                 await fight.Step(player, AreaTime(player));
         }
         finally { fight.Gate.Release(); }
+    }
+
+    static bool Current(Player player) =>
+        player.Layout.Id == Area && CurrentGameWork && player.Connection.PlayerSent
+        && !player.Closed && !player.LeavingArea && !player.Paused;
+
+    static bool FightFor(Player player, out Fight fight)
+    {
+        if (Fights.TryGetValue(player.Instance, out var found))
+        {
+            fight = found;
+            return true;
+        }
+        if (!player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id is Phase1 or Phase2))
+        {
+            fight = null!;
+            return false;
+        }
+        fight = Fights.GetValue(player.Instance, _ => new Fight(player));
+        return true;
     }
 
     public static Task Leaving(Player player)
@@ -164,6 +194,9 @@ public static class AbberathEncounter
                     if (await CreateGate(runner, DoorPhase2Type, gp, startLocked: false, lockedState: 2, unlockedState: 1) is { } g)
                         p2Gates.Add(g);
             }
+            // The area broadcast, once per area frame; the old per-player Tick called it for every player.
+            if (jumpOutMarkers.Count > 0)
+                await BindSceneMarkers(runner, jumpOutMarkers, "[Abberath] jump-out marker");
 
             var p1Entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == Phase1);
             var p2Entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == Phase2);

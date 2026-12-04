@@ -88,7 +88,7 @@ public static class Act6To8Encounters
         GameEvents.PlayerLeaving.Add(owner, (p, _) => ShavronneBrutusEncounter.Leaving(p));
         lifetime?.Own(ShavronneBrutusEncounter.CleanupOnUnload());
 
-        GameEvents.AreaTick.Add(owner, GameEvents.InArea(AbberathEncounter.Area, AbberathEncounter.Tick));
+        BindEncounter(new(AbberathEncounter.Area, nameof(AbberathEncounter), AbberathEncounter.Bind, AbberathEncounter.HostStep));
         GameEvents.PlayerLeaving.Add(owner, (p, _) => AbberathEncounter.Leaving(p));
         lifetime?.Own(AbberathEncounter.CleanupOnUnload());
 
