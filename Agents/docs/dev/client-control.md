@@ -220,8 +220,9 @@ character:play:Name      /league_flag 350      /item Map (Tier 5)       (chat; f
 map:open <device id>   map:put <map item id>   map:activate --target <T>   map:portal <portal id from 0x8f>
 ```
 
-Open unknowns (R6): the `target` of the first map button (the Gateway only logs it; capture one real click, or try 0);
-whether the device window must be open before 0xe4 (the Gateway does not check); the 0x8f portal list comes about 1 s
+The `target` is the Atlas node the device window has selected (C→S 0xe7 before it), the map area's hash: a real click
+sent `target 0xcf7c` for a Dunes map (live 2026-12-04, `logs/live-gateway.log`), and `0x06af` for a Valdo Map.
+Open unknowns (R6): whether the device window must be open before 0xe4 (the Gateway does not check); the 0x8f portal list comes about 1 s
 after the 0xd8 (see the log before `map:portal`); scarab slots 5 and 6 need the league flags (LQF 983 for the sixth).
 
 Live interaction checks included Tarkleigh's reward claim, starter weapon pickup/equip, the biting zombie's death and
