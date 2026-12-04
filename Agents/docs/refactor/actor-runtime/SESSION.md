@@ -91,24 +91,24 @@ decision ([06c](06c-mob-authoring.md#public-hook-decision)).
   tests, `10af62e5c` removed the four dead `IMonsterController` hooks.
 - Stage 6 code: `2c8913104` `IEncounter`/`EncounterContext`/factory registry + `StaticEncounterAdapter`
   + host store/leaving/stop + tests; `3e9a834c5` Act 6 (Ryslatha/Abberath/Tukohama/Shavronne) as
-  instance objects with no static fight store.
+  instance objects with no static fight store; `ff759f02b` Act 6 uses the context services and has no
+  `using static Game`.
 - Plan/docs: `8c3938b92` plan, `14c1f7c4b` review tightening, `ee08717e6` evidence/test additions,
   `a637a667f` Stage 5 handoff; the working tree is clean except the untracked
   `src/GameServer.Patch/Properties/`.
-- Full Gateway suite on the Stage 6 Act 6 tree: **1471 passed, 1 skipped, 0 failed** (1472 total);
+- Full Gateway suite on the Stage 6 context tree: **1471 passed, 1 skipped, 0 failed** (1472 total);
   Data 47/47, Core 568/568; `mod-compat` 9 published mods, 0 missing server references.
-- Stage 5 is delivered (see [05](05-king-in-the-mists.md#evidence)). Stage 6 is in progress: the
-  contract and Act 6 are in; the `Game` context split (06b) and Acts 7-10/Atlas are next. King stays
-  on its `FightHost` (recorded exception).
+- Stage 5 is delivered (see [05](05-king-in-the-mists.md#evidence)). Stage 6 is in progress: contract,
+  Act 6 and the context pilot (06b) are in; Acts 7-10/Atlas are next. King stays on its `FightHost`
+  (recorded exception).
 
 ## Next exact actions
 
-1. 06b: add `EncounterOutput`/`BossCombat`/`EncounterMath` delegating to today's `Game` helpers, then
-   move Act 6 to `ctx.*` and remove its `using static Game` (one family, no behavior move).
-2. Migrate Act 7 (Maligaro/Ralakesh/Gruthkul), then Act 8-10 and Atlas in
-   [06d](06d-migration-batches.md) order; fill the evidence table per family.
-3. Stage 7: final validation matrix, remove scaffolding, full suites/live co-op, docs/status.
-4. Keep `SESSION.md` current after each commit.
+1. Migrate Act 7 (Maligaro/Ralakesh/Gruthkul) to `IEncounter` instances, then Act 8-10 and Atlas in
+   [06d](06d-migration-batches.md) order; fill the evidence table per family. Reuse
+   `EncounterOutput`/`EncounterMath`/`Rng`; add a service only when the family consumes it.
+2. Stage 7: final validation matrix, remove scaffolding, full suites/live co-op, docs/status.
+3. Keep `SESSION.md` current after each commit.
 
 ## Research links (read in full; details/limits in RESEARCH.md)
 
@@ -209,7 +209,13 @@ Contract/host (Stage 6):
   `LiveEncounter`, `EncounterLeaving`, `StopEncounters`, `CleanupEncounters`).
 - One live object per `(area instance, registration name)`; `Register` replaces the factory in place
   and never the live object. `Bind` runs for every active viewer before the single `Step`; a busy pass
-  skips. The context is created with the object and carries `Area`/`Instance`/`Rng`.
+  skips. The context is created with the object and carries `Area`/`Instance`/`Rng`/`Output`/`Formulas`.
+- `EncounterOutput` (`SendWorldRecord`, `AreaDelay`) and `EncounterMath` (`InGracePeriod`,
+  `ActionFactor`) delegate to today's `Game` helpers. The context property is `Formulas`, not `Math`:
+  a fight property named `Math` would shadow `System.Math` and break every `Math.Round`.
+- Act 6 has no `using static Game`; remaining framework statics are qualified (`Game.CurrentGameWork`,
+  `Game.Monsters`, `Game.SpawnMonster`, `Game.Scenes`). `Act6To8Driver`/`CampaignBossHelpers`/`Program`
+  static usings stay (stateless helpers).
 - `StaticEncounterAdapter.Leaving` is a no-op, so a family's old per-class `PlayerLeaving` row must be
   removed in the same commit as its `IEncounter` migration. The single host route is registered in
   `GameModule.Load`; its position is earlier than the old per-class rows (watch handlers that read
@@ -287,6 +293,9 @@ Open:
 
 - Stage 6 contract (06a): focused 26/26; full Gateway **1471 passed, 1 skipped, 0 failed** (1472) on
   `2c8913104`; Data 47/47, Core 568/568.
+- Stage 6 context (06b): focused 19/19; full Gateway **1471 passed, 1 skipped, 0 failed** (1472) on
+  `ff759f02b`; Data 47/47, Core 568/568. Live Ryslatha after the split: one controller, `Parasite
+  Spit`, `Spawn Eggs`.
 - Stage 6 Act 6: full Gateway **1471 passed, 1 skipped, 0 failed** on `3e9a834c5`; live solo (real
   client) Ryslatha `controller active` + `Parasite Spit`, Abberath jump-out markers + `Meteor
   Upheaval`, Tukohama `Sunder`, Shavronne `Lightning Pulse`/`Summon Tome`/`Barrage`; hot reload
@@ -358,7 +367,8 @@ Open:
 
 ## Commits / rollback
 
-- Stage 6: `2c8913104` contract + registry + adapter + tests; `3e9a834c5` Act 6 instance objects.
+- Stage 6: `2c8913104` contract + registry + adapter + tests; `3e9a834c5` Act 6 instance objects;
+  `ff759f02b` Act 6 context services (no `using static Game`).
 - Stage 5: `1130db912` King host + cancellation + `AreaDelay` registration fix + tests;
   `10af62e5c` removed the four dead controller hooks.
 - Stage 4: `1d7fbc64d`, `7773ebc65`, `7fcb91834`, `38f993814`, `722e6b7e6` (Batch A);
@@ -382,8 +392,10 @@ Open:
   unload; there is no per-area close hook, and no migrated family owns a long task. `PlayerLeaving` is
   one `Game.EncounterLeaving` row; the adapter's `Leaving` is a no-op, so a family's old row goes in
   its own migration commit.
-- Stage 6 next: which `Game` helpers do the Act 6 files actually use, so 06b adds only those service
-  wrappers and removes the family's `using static Game` without behavior change?
+- Stage 6 next: Act 7 (Maligaro/Ralakesh/Gruthkul) reuses `Output`/`Formulas`/`Rng`; add a service only
+  when it consumes a name not covered. Act 6 needed nine `Game` names: `SendWorldRecord`, `AreaDelay`,
+  `InGracePeriod`, `MonsterActionFactor`, `AreaRng`, `CurrentGameWork`, `Monsters`, `SpawnMonster`,
+  `Scenes`; the first four are services, `AreaRng` is `Rng`, the rest are qualified `Game.` calls.
 - Stage 6: which public `Game` methods are actually mod-visible, so the facade wrappers are kept?
 - Stage 6: Act 6 co-op is still unrecorded; `/goto` gives the second player its own private instance,
   so the shared viewer/`Bind` sample needs the map-device/portal travel path.

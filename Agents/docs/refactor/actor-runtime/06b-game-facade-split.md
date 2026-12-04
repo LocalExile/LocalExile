@@ -1,6 +1,7 @@
 # 06b - Game facade split
 
-Concrete plan for [06-encounter-contract.md](06-encounter-contract.md). Status: planned.
+Concrete plan for [06-encounter-contract.md](06-encounter-contract.md). Status: delivered (Act 6 is the
+pilot; later families reuse the services).
 
 > **Read first:** [PLAN.md](PLAN.md), [SESSION.md](SESSION.md), [06-encounter-contract.md](06-encounter-contract.md),
 > [06a](06a-contract-and-registry.md), [06c](06c-mob-authoring.md), and
@@ -155,6 +156,26 @@ Do not combine a helper move with a family behavior change.
 - `Game` diff for a new boss is zero.
 - Focused tests and `mod-compat` green.
 - One family live solo/co-op with identical packet hex.
+
+## Implementation record (delivered, Act 6 pilot)
+
+Commit `ff759f02b`.
+
+- `EncounterContext` now carries `Output` (`EncounterOutput`: `SendWorldRecord`, `AreaDelay`) and
+  `Formulas` (`EncounterMath`: `InGracePeriod`, `ActionFactor`), plus the existing `Rng`. The name
+  `Formulas` (not `Math`) is deliberate: a fight property called `Math` would shadow `System.Math`.
+  The services delegate to today's `Game` helpers; only what the pilot consumes is wrapped.
+- Act 6 (Ryslatha/Abberath/Tukohama/Shavronne) has no `using static Game`. Its fight code uses the
+  context services or the context `Rng`; the remaining framework statics are qualified
+  (`Game.CurrentGameWork`, `Game.Monsters`, `Game.SpawnMonster`, `Game.Scenes`). The stateless helper
+  usings (`Act6To8Driver`, `CampaignBossHelpers`, `Program`) stay, as this plan allows.
+- The per-fight `Fight` gets the encounter (Ryslatha/Abberath already held it; Tukohama/Shavronne now
+  take it in the constructor) and exposes `Output`/`Formulas`/`Rng` to keep the call sites readable.
+
+Evidence: solution build Debug 0 warnings/0 errors; focused 19/19; full Gateway **1471 passed, 1
+skipped, 0 failed** (1472); Data 47/47, Core 568/568. Live Ryslatha after the split: one
+`Ryslatha controller active for 0x8000020`, then `[Ryslatha] Parasite Spit` and `[Ryslatha] Spawn
+Eggs` on cadence.
 
 ## Read next
 

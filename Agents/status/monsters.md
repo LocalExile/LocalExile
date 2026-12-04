@@ -164,8 +164,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `KingInMists.FightHost`, `CleanupOnUnload`, `Game.AreaDelay`.
   Docs: [actor-runtime stage 5](../docs/refactor/actor-runtime/05-king-in-the-mists.md).
 - Act 6 encounters (Ryslatha, Abberath, Tukohama, Shavronne/Brutus) are per-instance `IEncounter`
-  objects from registered factories: no static fight store, `Bind` before the single step, and
-  `Leaving`/`Stop` through the host. Live: all four cast their authored skills.
+  objects from registered factories: no static fight store, no `using static Game`, `Bind` before the
+  single step, and `Leaving`/`Stop` through the host. Live: all four cast their authored skills.
   Code: `EncounterContract.cs`, `Act6To8Encounters.cs`, the four Act 6 encounter files.
   Docs: [actor-runtime stage 6](../docs/refactor/actor-runtime/06-encounter-contract.md).
 - Monsters fight back: their first granted effect as a non-pathing skill with MonsterVarieties attack time, reach and
