@@ -175,7 +175,13 @@ public static partial class Game
             atlas = loaded.Atlas;
         }
         else atlas = new Dictionary<uint, int>();
-        return ComposeMapDisplayStats(map.Mods, atlas);
+        var shown = ComposeMapDisplayStats(map.Mods, atlas);
+        if (map.Mods.Get(Stat.MapIsUnidentified) == 0) return shown;
+        // An unidentified map hides its explicit modifiers' lines but keeps the totals (quantity, rarity, pack size).
+        var hidden = ComposeMapDisplayStats(map.Mods, atlas, hideExplicit: true);
+        foreach (uint key in EffectiveDisplayStats)
+            if (shown.TryGetValue(key, out int total)) hidden[key] = total; else hidden.Remove(key);
+        return hidden;
     }
 
     static (Dictionary<uint, int> Atlas, HashSet<string> Families, int Preset, IReadOnlyList<AtlasPassives.Node> Nodes) LoadMapAtlas(string? league, string owner,
@@ -232,26 +238,9 @@ public static partial class Game
         return (atlas, families, preset, nodes);
     }
 
-    /// <summary>poewiki "Map" (Unidentified Maps): a non-unique unidentified map gives +30% item quantity.</summary>
-    const int UnidentifiedMapQuantity = 30;
-
-    /// <summary>Marks a non-unique unidentified map key as unidentified and adds its quantity once, when the map opens
-    /// (the per-kill reads then see it in <see cref="MapMods.Quantity"/>). Not applied to unique maps.</summary>
-    public static MapDevice.Opening ApplyUnidentifiedMap(MapDevice.Opening opening, IReadOnlyList<MapDevice.Slot> slots)
+    static void AddMapModStats(MapMods mods, int effect, Action<uint, int> add, bool skipExplicit = false)
     {
-        if (!slots.Any(s => s.IsMap && !s.Identified && s.Rarity != ItemRarity.Unique)
-            || opening.Mods.Get(Stat.MapIsUnidentified) != 0) return opening;
-        var mods = opening.Mods.WithFragmentStats(new Dictionary<uint, int>
-        {
-            [Stat.MapIsUnidentified] = 1,
-            [Stat.MapUnscaledItemDropQuantityPlusPct] =
-                opening.Mods.Fragments.GetValueOrDefault(Stat.MapUnscaledItemDropQuantityPlusPct) + UnidentifiedMapQuantity,
-        });
-        return opening with { Mods = mods };
-    }
-
-    static void AddMapModStats(MapMods mods, int effect, Action<uint, int> add)
-    {
+        if (!skipExplicit)
         foreach (var mod in mods.ExplicitMods)
             foreach (var (id, value) in mod) if (value != 0) add(id, (int)Math.Clamp((long)value * (100L + effect) / 100, int.MinValue, int.MaxValue));
         foreach (var (id, value) in mods.Implicit) if (value != 0) add(id, value);
@@ -297,13 +286,14 @@ public static partial class Game
             Add(Stat.MapItemDropRarityPlusPct, 3 * quantity);
     }
 
-    public static Dictionary<uint, int> ComposeMapDisplayStats(MapMods? mods, IReadOnlyDictionary<uint, int> atlas)
+    public static Dictionary<uint, int> ComposeMapDisplayStats(MapMods? mods, IReadOnlyDictionary<uint, int> atlas,
+        bool hideExplicit = false)
     {
         var stats = new Dictionary<uint, int>();
         if (mods is null) return stats;
         void Add(uint key, int value) => stats[key] = stats.GetValueOrDefault(key) + value;
         int effect = global::AtlasStats.ModEffect(atlas, mods.MapRarity == ItemRarity.Unique, mods.ExplicitMods.Count, mods.FragmentCount);
-        AddMapModStats(mods, effect, Add);
+        AddMapModStats(mods, effect, Add, hideExplicit);
         // Include Atlas passive IIQ/IIR/PackSize (plus implicit/unscaled contributions) so world + 0x140 always
         // reflects effective area IIQ/IIR/PackSize on White/Normal/Unique maps without leaking raw Atlas-only stats.
         foreach (uint key in EffectiveDisplayStats)
@@ -313,9 +303,6 @@ public static partial class Game
         FoldEffectiveMapStats(stats, mods, atlas);
         foreach (uint key in EffectiveDisplayStats)
             if (stats.TryGetValue(key, out int value) && value == 0) stats.Remove(key);
-        // An unidentified map shows only its totals (quantity, rarity, pack size), not its modifiers.
-        if (mods.Get(Stat.MapIsUnidentified) != 0)
-            foreach (uint key in stats.Keys.Where(k => Array.IndexOf(EffectiveDisplayStats, k) < 0).ToArray()) stats.Remove(key);
         return stats;
     }
 
@@ -351,9 +338,6 @@ public static partial class Game
                 && mods.MapRarity == rarity && value != 0)
                 Add(Stat.Of($"map_contains_x_additional_{kind}_packs"), value);
         FoldEffectiveMapStats(stats, mods);
-        // The Atlas passives' bonus on unidentified maps (map_unidentified_maps_item_quantity_+%, the "UnIDedMapsGrantQuantity" mods).
-        if (mods.Get(Stat.MapIsUnidentified) != 0 && atlas.GetValueOrDefault(Stat.MapUnidentifiedMapsItemQuantityPlusPct) is int bonus and not 0)
-            Add(Stat.MapItemDropQuantityPlusPct, bonus);
         // The derived counts.
         Set(Stat.MapRarity, (int)mods.MapRarity);
         Set(Stat.MapNumberOfExplicitMods, mods.ExplicitMods.Count);
@@ -391,5 +375,23 @@ public static partial class Game
         foreach (uint always in new[] { Stat.MapItemDropQuantityPlusPct, Stat.MapItemDropRarityPlusPct, Stat.MapPackSizePlusPct })
             stats.TryAdd(always, 0);
         return stats;
+    }
+
+    /// <summary>poewiki "Map" (Unidentified Maps): a non-unique unidentified map gives +30% item quantity.</summary>
+    const int UnidentifiedMapQuantity = 30;
+
+    /// <summary>Marks a non-unique unidentified map key as unidentified and adds its quantity once, when the map opens
+    /// (the per-kill reads then see it in <see cref="MapMods.Quantity"/>). Not applied to unique maps.</summary>
+    internal static MapDevice.Opening ApplyUnidentifiedMap(MapDevice.Opening opening, IReadOnlyList<MapDevice.Slot> slots)
+    {
+        if (!slots.Any(s => s.IsMap && !s.Identified && s.Rarity != ItemRarity.Unique)
+            || opening.Mods.Get(Stat.MapIsUnidentified) != 0) return opening;
+        var mods = opening.Mods.WithFragmentStats(new Dictionary<uint, int>
+        {
+            [Stat.MapIsUnidentified] = 1,
+            [Stat.MapUnscaledItemDropQuantityPlusPct] =
+                opening.Mods.Fragments.GetValueOrDefault(Stat.MapUnscaledItemDropQuantityPlusPct) + UnidentifiedMapQuantity,
+        });
+        return opening with { Mods = mods };
     }
 }

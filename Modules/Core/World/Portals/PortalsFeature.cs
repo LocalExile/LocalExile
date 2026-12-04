@@ -235,7 +235,7 @@ static class PortalsFeature
             opening = opening with { BossOption = global::Game.EligibleBossOption(player, opening, bossOption) };
         var request = new MapOpening(player, checkedSlots, campaign, opening, why) { Target = target };
         GameEvents.ResolveMapOpening(request);
-        opening = request.Opening is { } resolved ? global::Game.ApplyUnidentifiedMap(resolved, checkedSlots) : null;
+        opening = request.Opening;
         why = request.Reason;
         int[] consumedIndices = request.ConsumeSlots?.ToArray() ?? Enumerable.Range(0, slots.Count).ToArray();
         bool explicitZeroConsume = request.ConsumeSlots is { Count: 0 };
@@ -244,6 +244,9 @@ static class PortalsFeature
             || consumedIndices.Distinct().Count() != consumedIndices.Length
             || consumedIndices.Any(i => i < 0 || i >= slots.Count)))
         { opening = null; why = "The selected recipe has no valid inputs."; }
+        // Only a map the opening consumes counts: a map left in the device does not make the opened area unidentified.
+        if (opening is not null)
+            opening = global::Game.ApplyUnidentifiedMap(opening, [.. consumedIndices.Select(i => checkedSlots[i])]);
         if (opening is null)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} map device not activated: {why}");
