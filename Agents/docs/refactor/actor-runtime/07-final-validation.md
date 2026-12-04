@@ -245,7 +245,9 @@ Stage 7 started on the Stage 6 head. Done:
   crowd kills the scene's player), boss **92.127 ms/game second**, host pass **0.028 ms average /
   1.269 ms peak**, phases 2, executor invariant ok. Live co-op re-run on the merged head: Gruthkul
   before/after the 50% enrage and the Shaper 75% intermission again sent the same cast hex to both
-  connections with one controller/fight start.
+  connections with one controller/fight start. Docs scan on `upstream/main..HEAD`: 67 advisory
+  "new link" reviews (the research pack's external hosts, which are outside the allowlist), no
+  blocking finding.
 
 Open: the PR itself (no push or PR opened; the user has not asked for one).
 

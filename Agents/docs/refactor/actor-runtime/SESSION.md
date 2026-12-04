@@ -173,7 +173,8 @@ decision ([06c](06c-mob-authoring.md#public-hook-decision)).
   `mod-compat` 9/0. Perf: planner 818.562 µs/step (728 reference, within ±20%), busy
   187.301/226.368 ms/s (pre-merge refactor 156.017; delta is upstream/main; 15 s warm-up invalid),
   boss 92.127 ms/s, host avg 0.028 ms / peak 1.269 ms, executor invariant ok. Live co-op re-run on
-  the merged head: Gruthkul and Shaper 75% again same hex, one controller/fight start.
+  the merged head: Gruthkul and Shaper 75% again same hex, one controller/fight start. Docs scan
+  (`upstream/main..HEAD`): 67 advisory new-link reviews (the research pack's hosts), no blocker.
 - Open: the PR itself (no push/PR; not asked).
 
 ## Next exact actions
