@@ -123,8 +123,11 @@ public static class ArenaHazards
                 if (g.Monster.Dead || GolemIgnoresDots(g)) continue;
                 var packet = rawAt(g.Monster.Walk.Position(now), true);
                 if (!e.TypedMinionCarry.TryGetValue(g.Id, out var carry)) e.TypedMinionCarry[g.Id] = carry = new double[5];
-                int lifeDamage = 0; bool healed = false;
-                double shieldBefore = g.ShieldPool.Current;
+                long lifeDamage = 0;
+                bool healed = false;
+                uint shieldBefore = g.ShieldPool.Current;
+                bool chaosBypasses = g.Monster.Effects[global::Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
+                    && g.Monster.Effects[global::Stat.VirtualChaosDamageDoesNotBypassEnergyShield] == 0;
                 foreach (var type in DamageTypes.ConversionOrder)
                 {
                     int slot = (int)type;
@@ -132,11 +135,12 @@ public static class ArenaHazards
                     int damage = (int)Math.Min(int.MaxValue, Math.Floor(amount)); carry[slot] = amount - damage;
                     if (DamageTypes.IsElemental(type) && g.Monster.Effects[global::Stat.BaseElementalDamageHeals] != 0)
                     { healed |= RecoverMinionElementalDamageAsLife(g.Monster, damage); continue; }
-                    lifeDamage += g.ShieldPool.Damage(damage, type == DamageType.Chaos
-                        && g.Monster.Effects[global::Stat.ChaosDamageDoesNotBypassEnergyShield] == 0, now);
+                    lifeDamage += g.ShieldPool.Damage(damage, type == DamageType.Chaos && chaosBypasses, now);
                 }
+                bool minionShieldChanged = shieldBefore != g.ShieldPool.Current;
+                if (minionShieldChanged) PublishEnergyShieldLocked(p, g);
                 g.Monster.Life = (uint)Math.Max(0, (long)g.Monster.Life - lifeDamage);
-                if (shieldBefore != g.ShieldPool.Current || lifeDamage > 0 || healed) p.Minions.OutputQueue.Add(new([], "arena ground changes minion life", g.Id, g.Monster, PlayerMinions.OutputKind.Life,
+                if (minionShieldChanged || lifeDamage > 0 || healed) p.Minions.OutputQueue.Add(new([], "arena ground changes minion life", g.Id, g.Monster, PlayerMinions.OutputKind.Life,
                     DeathKind: DotDeathKind(g.Monster, g.Monster.Life)));
                 if (g.Monster.Life == 0) GolemDieLocked(p, g, now);
             }

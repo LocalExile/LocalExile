@@ -6,7 +6,8 @@ public static partial class Game
         int spent, double now, double effectPower, Func<uint, int> character)
     {
         double lifeRecovery = 0;
-        if (local.GetValueOrDefault(Stat.LocalUniqueFlaskInstantlyRecoversPctMaximumLife) is > 0 and var heal)
+        if (local.GetValueOrDefault(Stat.LocalUniqueFlaskInstantlyRecoversPctMaximumLife) is > 0 and var heal
+            && !LifeRecovery.NonLeechBlocked(character))
             lifeRecovery = Math.Floor(player.PlayerMaxLife * (double)heal * effectPower / 100);
         if (local.GetValueOrDefault(Stat.LocalFlaskLoseAllEnduranceChargesAndRecoverPctLifeForEachOnUse) is > 0 and var healPerCharge)
         {

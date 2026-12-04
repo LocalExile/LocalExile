@@ -110,10 +110,6 @@ public static partial class Game
             equipmentOutputs.Add((InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
                 items.NextRevision(PlayerInventories.Cursor), [], [held]), $"0x00bf cursor: add item {held.Id}"));
         }
-        // The tree without the refunded subtree goes first: once the 0xbf takes the jewel, the client drops its cluster
-        // graph and can no longer clear those ids (its 0x33 diff skips ids of a slot without a graph), which leaves them
-        // allocated for a jewel it does not have.
-        if (refundedSubtree) await SendPassives(player);
         foreach (var (packet, label) in equipmentOutputs) await Send(player, packet, label);
         if (PlayerInventories.ShowsOnModel(row)) await SendEquipment(player, items);
         if (row == PlayerInventories.Flask)
@@ -121,7 +117,11 @@ public static partial class Game
             await ReconcileTincturesAfterFlaskBarChange(player);
             await RefreshMagebloodFlasks(player);
         }
-        if (row == PlayerInventories.PassiveJewels) await SendPassiveJewelStats(player);
+        if (row == PlayerInventories.PassiveJewels)
+        {
+            await SendPassiveJewelStats(player);
+            if (refundedSubtree) await SendPassives(player);
+        }
         await GameEvents.RunInventoryChanged(player, row);
         if (promoted is not null) await GameEvents.RunInventoryChanged(player, (byte)(row + 1));
     }
@@ -473,7 +473,8 @@ public static partial class Game
         foreach (int cell in ClusterCells(leaving.X))
             if (items.Items(PlayerInventories.PassiveJewels).Any(i => i.X == cell))
                 return "take the jewels out of the cluster first";
-        if (ClusterOwnPassives(player, leaving) == 0) return null;
+        if (ClusterOwnPassives(player, leaving) == 0)
+            return player.Character.RefundPoints > 0 ? null : "removing a cluster jewel costs 1 refund point (none left)";
         // The tree must not keep listing nodes of a jewel the client no longer has (PassiveAllocation::IsAllocatedLeaf).
         if (!refundSubtree || ClusterSubtree(player, leaving) is not { } subtree)
             return "refund the cluster jewel's passives first";
@@ -510,6 +511,16 @@ public static partial class Game
         player.Character.SavedPassiveProgress = new(player.Character.MainAscendancy,
             player.Character.Passives, player.Character.MasteryEffects, refunds);
         Console.WriteLine($"[gateway] {CharacterName(player)}: cluster subtree refunded ({ids.Length} node(s), {cost} refund point(s))");
+    }
+
+    /// <summary>Spends the refund point a cluster jewel's removal costs.</summary>
+    public static void SpendClusterRemoval(Player player)
+    {
+        if (player.Character.RefundPoints == 0) return;
+        player.Character.RefundPoints--;
+        CharacterSaves.SetRefundPoints(CharacterName(player), player.Character.RefundPoints);
+        player.Character.SavedPassiveProgress = new(player.Character.MainAscendancy,
+            player.Character.Passives, player.Character.MasteryEffects, player.Character.RefundPoints);
     }
 
     /// <summary>Every expansion cell a cluster jewel in this pane cell creates, its own sockets' included.</summary>
@@ -794,8 +805,8 @@ public static partial class Game
                 placed.X != x && RadiusJewelCatalogue.ReadConversion(placed.Item, jewelMods) is { TattooEffectPct: > 0 }) >= limit)
                 return $"only {limit} Warrior's Tale can be socketed";
         }
-        // A radius jewel may sit in a socket a cluster jewel adds, where its radius (and a Passage bypass) does nothing:
-        // the client only warns (PassiveNodeExpansionJewelRadiusWarning), and the radius passes skip expansion cells.
+        if (expansion && radius is not null)
+            return "radius unique jewels go in an ordinary passive tree socket";
         if (RadiusJewelCatalogue.EntryOf(item, ItemsFor(player).Mods) is { } limited)
         {
             int baseLimit = limited.Limit > 0 ? limited.Limit : SystemSettings.Default.RadiusJewelDefaultLimit;
@@ -1027,9 +1038,7 @@ public static partial class Game
         bool canRecover, copyLife;
         FlaskRecovery.Use r;
         ResourceEffectsState recoveryOwner;
-        int adjacentEffect = AdjacentTinctureFlaskEffect(player, (byte)slot, Get, AreaTime(player));
-        Func<uint, int> flaskCharacter = adjacentEffect == 0 ? Get
-            : stat => stat == Stat.FlaskEffectPlusPct ? Get(stat) + adjacentEffect : Get(stat);
+        var flaskCharacter = WithFlaskSlotEffect(player, (byte)slot, flask.Item, Get);
         double finalMultiplier = MapFlaskEffectMultiplier(player);
         recoveryOwner = ResourceEffectsOf(player);
         r = FlaskRecovery.For(use, flask.Item, local,
@@ -1373,6 +1382,8 @@ public static partial class Game
 
     static bool AutoEquipRequirementsMetLocked(Player player, ItemCatalog catalog, Item item, ItemCatalog.BaseType type)
     {
+        if (IncompatibleWithChaosInoculation(item, catalog.Mods) && PlayerStat(player, Stat.KeystoneChaosInoculation) != 0)
+            return false;
         int reqLevel = SentLevelRequirement(item, type.DropLevel, catalog.Mods);
         var (rawStr, rawDex, rawInt) = ItemModStats.AttributeRequirements(catalog, item, type);
         int reqPct = AttributeRequirementsPct(player);
@@ -2356,6 +2367,8 @@ public static partial class Game
         if (targetTab is null && targetRow == PlayerInventories.Flask)
             await ReconcileTincturesAfterFlaskBarChange(player);
         await CheckCraftingAchievements(player, type!.Id, target.Item, identified.Item);
+        if (type.Id == CurrencyEffects.ChromaticOrb)
+            await AdvanceAchievementCounter(player, "DeepwaterCraftingChromatic1_1");
         if (type.Id == CurrencyEffects.FacetorsLens)
             await CheckGemLevelAchievements(player, identified.Item, ItemsFor(player).GemLevel(identified.Item));
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {type!.Name} ({used.Id}) on item {target.Id}: " + (type.Id == CurrencyEffects.SacredOrb ? $"defence base roll {target.Item.DefenceBaseRoll} -> {identified.Item.DefenceBaseRoll}"
@@ -2496,6 +2509,7 @@ public static partial class Game
         Item? held = items.Items(PlayerInventories.Cursor).FirstOrDefault()?.Item;
         string why = "unknown inventory";
         PlayerInventories.Placement? done = null;
+        bool spentClusterRemoval = false;
         if (PlayerInventories.Row(a.InventoryId) is not byte row) why = "unknown inventory";
         else if (row == PlayerInventories.PassiveJewels)
         {
@@ -2515,6 +2529,11 @@ public static partial class Game
                     done = items.MergeOnto(row, a.ItemId, ShapeOf, out why, OneOf(a));
                     if (done is not null)
                     {
+                        if (done.Displaced is { } displaced && ClusterSize(displaced.Item) is not null)
+                        {
+                            SpendClusterRemoval(player);
+                            spentClusterRemoval = true;
+                        }
                         CompletePassiveJewelMutationLocked(player, sourcesBefore);
                     }
                 }
@@ -2557,7 +2576,12 @@ public static partial class Game
             await ReconcileTincturesAfterFlaskBarChange(player);
             await RefreshMagebloodFlasks(player);
         }
-        if (done.Row == PlayerInventories.PassiveJewels) await SendPassiveJewelStats(player);
+        if (done.Row == PlayerInventories.PassiveJewels)
+        {
+            await SendPassiveJewelStats(player);
+            if (spentClusterRemoval) await SendPassives(player);
+            await CheckRadiusJewelAchievement(player, done.Placed.Item);
+        }
         await GameEvents.RunInventoryChanged(player, done.Row);
     }
 
@@ -2587,6 +2611,7 @@ public static partial class Game
         PlayerInventories.Placement? done = null;
         string why = "unknown inventory";
         Item? placement;
+        bool spentClusterRemoval = false;
         if (PlayerInventories.Row(place.InventoryId) is not byte row) why = "unknown inventory";
         else if (PlayerInventories.ShowsOnModel(row))
         {
@@ -2632,6 +2657,11 @@ public static partial class Game
                     done = items.Place(row, (int)place.X, (int)place.Y, ShapeOf, out why, one: place.A != 0);
                     if (done is not null)
                     {
+                        if (done.Displaced is { } displaced && ClusterSize(displaced.Item) is not null)
+                        {
+                            SpendClusterRemoval(player);
+                            spentClusterRemoval = true;
+                        }
                         CompletePassiveJewelMutationLocked(player, sourcesBefore);
                     }
                 }
@@ -2673,7 +2703,12 @@ public static partial class Game
             await ReconcileTincturesAfterFlaskBarChange(player);
             await RefreshMagebloodFlasks(player);
         }
-        if (done.Row == PlayerInventories.PassiveJewels) await SendPassiveJewelStats(player);
+        if (done.Row == PlayerInventories.PassiveJewels)
+        {
+            await SendPassiveJewelStats(player);
+            if (spentClusterRemoval) await SendPassives(player);
+            await CheckRadiusJewelAchievement(player, done.Placed.Item);
+        }
         await GameEvents.RunInventoryChanged(player, done.Row);
     }
 

@@ -661,6 +661,9 @@ public sealed class ItemCatalog
         /// <summary>A Vaal gem's own row (IsVaalVariant), or an Awakened or exceptional upgrade (RegularVariant set, with
         /// an experience type other than an ordinary GemProgressionN).</summary>
         public bool IsVaalOrAwakened { get; init; }
+
+        /// <summary>Whether the SkillGems row represents a Vaal gem.</summary>
+        public bool IsVaal { get; init; }
         /// <summary>The base item row SkillGems links to for its Vaal version, if it has one.</summary>
         public int? VaalBaseRow { get; init; }
 
@@ -998,7 +1001,7 @@ public sealed class ItemCatalog
             result.TryAdd(baseRow, new GemType(baseRow, r.Bool("IsSupport"), variants,
                 thresholds.GetValueOrDefault(expType) ?? [])
             {
-                Colour = Row(r, "GemColour"), IsVaalOrAwakened = vaal || (upgrade && !ordinaryUpgrade),
+                Colour = Row(r, "GemColour"), IsVaal = vaal, IsVaalOrAwakened = vaal || (upgrade && !ordinaryUpgrade),
                 VaalBaseRow = r.IntOrNull("VaalVariant_BaseItemTypesKey"),
                 IsAwakened = baseName.StartsWith("Awakened ", StringComparison.Ordinal),
                 IsExceptional = exceptionalTags.Count > 0 ? exceptional : exceptionalFallback,

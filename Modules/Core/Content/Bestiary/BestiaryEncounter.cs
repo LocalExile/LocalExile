@@ -14,7 +14,7 @@ namespace GameServer.Modules.Bestiary;
 public sealed partial class BestiaryEncounter
 {
     /// <summary>Einhar's monster type.</summary>
-    public const string EinharType = "Metadata/Monsters/Masters/Einhar";
+    public const string EinharType = global::Game.EinharMonsterType;
 
     /// <summary>The mission's quest flags (QuestFlags Ids): Seen and Received when Einhar arrives, Complete at the last
     /// capture, Failed if a mission beast is lost uncaptured. All four are session flags (SessionQuestFlags), so each
