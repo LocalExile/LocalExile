@@ -159,6 +159,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `Modules/Core/Game/Monster/AreaEncounterHost.cs`, `Act6To8Encounters.cs`,
   `Act9To10Encounters.cs`.
   Docs: [actor-runtime stage 4](../docs/refactor/actor-runtime/04-static-encounter-batches.md).
+- The King in the Mists runs one stored, cancellable fight task per instance and actor; a duplicate
+  bind starts no second loop and a module unload cancels the fight and resets its script flags.
+  Code: `KingInMists.FightHost`, `CleanupOnUnload`, `Game.AreaDelay`.
+  Docs: [actor-runtime stage 5](../docs/refactor/actor-runtime/05-king-in-the-mists.md).
 - Monsters fight back: their first granted effect as a non-pathing skill with MonsterVarieties attack time, reach and
   level damage. Leap goats use their melee swing when their first attack is the leap damage payload.
   Monsters swing when in reach and the player's life goes down after evasion, armour and block;

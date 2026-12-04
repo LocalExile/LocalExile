@@ -1,6 +1,6 @@
 # Session state — actor-runtime refactor
 
-Updated: 2026-12-04 (Stage 4 delivered; Stage 5 next; plan docs frozen for handoff)
+Updated: 2026-12-04 (Stage 5 delivered; Stage 6 next; plan docs frozen for handoff)
 Branch: `refactor/actor-runtime-stage-1`; run `git log -1` for the current head.
 Local base: `18ec3c584` (planning docs head); no PR, no push.
 Docs: `Agents/docs/refactor/actor-runtime/` (`PLAN.md`, `00`-`07`, `RESEARCH.md`, this file).
@@ -11,8 +11,8 @@ Open a new chat and read only these, in order:
 
 1. this file (`SESSION.md`);
 2. [PLAN.md](PLAN.md) — stage order and status;
-3. the one stage being worked on: [05](05-king-in-the-mists.md) now, then
-   [06](06-encounter-contract.md) and its sub-plan;
+3. the one stage being worked on: [06](06-encounter-contract.md) and its sub-plans now (Stage 5 is
+   delivered and its [05](05-king-in-the-mists.md) record is reference);
 4. only the code symbols the stage names.
 
 Do **not** paste the old conversation or bulk-read every doc. The durable memory is this file plus
@@ -22,15 +22,16 @@ Before coding, verify:
 
 ```powershell
 git status --short          # expect only ?? src/GameServer.Patch/Properties/
-git log --oneline -5        # code head 1b715f886; plan docs after it
+git log --oneline -5        # code head 10af62e5c; plan docs after it
 git branch --show-current   # refactor/actor-runtime-stage-1
 ```
 
 If a live stack is running, stop it before a build/hot reload. If a suite is running, wait for its
 result; do not start a second build.
 
-The first action is **Stage 5**, not Stage 6: read [05](05-king-in-the-mists.md), then
-`KingInMists.cs`. Stage 6 only starts after Stage 5 has recorded evidence.
+The first action is **Stage 6**, not Stage 5: read [06](06-encounter-contract.md) and its sub-plans,
+then migrate families in [06d](06d-migration-batches.md) order. King stays on its `FightHost`
+(recorded exception).
 
 ## Mission and hard constraints
 
@@ -52,7 +53,7 @@ diff review (`Code Reviewer`) -> suites + live -> docs/status. Verify every suba
 | 2 Gruthkul model | delivered | per-fight `BossEncounter`/`PhaseController`; gate authoritative |
 | 3 Atlas host | delivered | one `TickFight` per area; all viewers bound; executor swings |
 | 4 static batches | delivered | all Act 6-10 static encounters on the host; gates gone |
-| 5 King | planned | store/cancel the long task |
+| 5 King | delivered | one stored, cancellable fight task per instance and actor; dead hooks gone |
 | 6 encounter contract | planned | `IEncounter`/context/registry; `Game` facade; data-first mobs |
 | 7 final validation | planned | remove scaffolding, full matrix |
 
@@ -86,24 +87,23 @@ decision ([06c](06c-mob-authoring.md#public-hook-decision)).
 - Batch E code: `c746128e6` Plaguewing + Bannon, `10a3288e9` Avarius + Vilenta, `1b715f886`
   removed their `Gate`/old `Tick`.
 - Dev tooling: `ecae712ca` party invite/accept in the client bridge.
-- Plan/docs: `8c3938b92` plan, `14c1f7c4b` review tightening, `ee08717e6` evidence/test additions;
-  the working tree is clean except the untracked `src/GameServer.Patch/Properties/`.
-- Full Gateway suite on the Stage 4 code head `1b715f886`: **1466 passed, 1 skipped, 0 failed**
-  (1467 total); focused Batch E set 24/24.
-- Stage 4 is delivered; next is Stage 5 (King in the Mists). Stage 6 is the contract; Stage 7 is
-  the final validation gate. Plan docs are frozen in the three commits above.
+- Stage 5 code: `1130db912` King `FightHost` + cancellation + `AreaDelay` registration fix + host
+  tests, `10af62e5c` removed the four dead `IMonsterController` hooks.
+- Plan/docs: `8c3938b92` plan, `14c1f7c4b` review tightening, `ee08717e6` evidence/test additions,
+  `a637a667f` Stage 5 handoff; the working tree is clean except the untracked
+  `src/GameServer.Patch/Properties/`.
+- Full Gateway suite on the Stage 5 tree: **1469 passed, 1 skipped, 0 failed** (1470 total);
+  Data 47/47, Core 568/568; `mod-compat` 9 published mods, 0 missing server references.
+- Stage 5 is delivered (see [05](05-king-in-the-mists.md#evidence)); next is Stage 6 (the contract),
+  then Stage 7 (final validation). Plan docs are frozen in the commits above.
 
 ## Next exact actions
 
-1. Stage 5: read [05-king-in-the-mists.md](05-king-in-the-mists.md) and `KingInMists.cs`; the King's
-   long `Fight.Run()` is started with `_ =`, so the stage is about storing/cancelling that task and
-   the dead `IMonsterController` hooks, not behavior. Record whether King uses the minimal
-   `IEncounter` pilot or stays on `FightHost`.
-2. Stage 6: read the master + sub-plans above; add `IEncounter`/context/registry behind the adapter,
+1. Stage 6: read the master + sub-plans above; add `IEncounter`/context/registry behind the adapter,
    then migrate families in [06d](06d-migration-batches.md) order. Fill the
-   [evidence table](06d-migration-batches.md#evidence-table) per family.
-3. Stage 7: final validation matrix, remove scaffolding, full suites/live co-op, docs/status.
-4. Keep `SESSION.md` current after each commit.
+   [evidence table](06d-migration-batches.md#evidence-table) per family. King stays on `FightHost`.
+2. Stage 7: final validation matrix, remove scaffolding, full suites/live co-op, docs/status.
+3. Keep `SESSION.md` current after each commit.
 
 ## Research links (read in full; details/limits in RESEARCH.md)
 
@@ -182,6 +182,22 @@ Host/pass:
 - `AsPlayer` sets `AreaUpdateContext`/`ProjectileOutputGuard`/`ActingPlayer`; an async builder
   restores the caller context (verified with a probe), so no host-local restore is needed.
 
+King:
+- `KingInMists.Hosts` (`RuleTable<InstanceState, FightHost>`) stores one task per actor id; a live
+  duplicate `Bind` is a no-op, a completed entry is replaced. A form swap is a new id and starts its
+  own fight while the old one exits through `Present()`. `FightHost.Run` observes the task and
+  `finally` removes its entry.
+- `CleanupOnUnload` (owned by the Game lifetime) calls `FightHost.Stop()`: cancel + clear, before
+  `RuleTables.Empty`. A cancelled `Fight.Run` goes through `ResetOnStop`, which clears
+  `KingGrace`/`RitualGrace`/`ScriptHeld`/`BusyUntil`, portent stacks, and the intro/ritual buffs; an
+  unload mid-maze would otherwise leave the actor held forever for the next load.
+- `Game.AreaDelay` disposes its cancellation registration when the frame wait ends; a fight-long
+  token would otherwise keep one registration per wait.
+- Do not cancel the host when one player leaves: `Present()` ends that fight and the instance may
+  still be watched. The captured player is still the owner (known co-op limitation).
+- `/goto AzmeriLeagueBoss` gave the second party member its **own** instance (like
+  `MapWorldsShapersRealm`), so the shared-instance co-op owner-leave check is not reachable that way.
+
 Atlas:
 - `AtlasBossFight.Bind` is per player; the ctor no longer pre-adds `bound` (creator bar fix);
   `players.Contains` prevents double append. `Stop` locks `players`, clears `players`/`bound`, and
@@ -248,6 +264,17 @@ Open:
 
 ## Evidence / suites
 
+- Stage 5: full Gateway 1469 passed / 1 skipped / 0 failed (1470) on the Stage 5 tree; Data 47/47,
+  Core 568/568; `KingFightHostTests` 2/2; `mod-compat` 9 mods, 0 missing.
+- Stage 5 solo (real client, `Game_KING_BASIC=0`): one controller line for the phase-1 humanoid and
+  one for the treant; intro barks, phase-1 casts/movement, maze at 49% (one-hit dev stat; rituals
+  skipped by the one-hit path), husk 25%, treant casts, kill and Unlight Altar creation.
+- Stage 5 leave/reload: leaving mid-fight stopped the owner's fight; hot reload unloaded Game at
+  18:45:05 and loaded it at 18:45:08, the old actor made no action after 18:45:02, no failed line,
+  and a post-reload spawn started one fresh phase-1 controller. No new controller on kept re-entry.
+- Stage 5 co-op attempt: party 257 formed; the second player's `/goto AzmeriLeagueBoss` created its
+  own instance, so each instance ran exactly one controller and the shared owner-leave check was not
+  reachable; the captured-owner limitation stands.
 - Stage 4 Batch A: focused 25/25; full Gateway 1466 passed / 1 skipped / 0 failed on the final
   `722e6b7e6` (1467 total).
 - Solo: Ryslatha `Parasite Spit`; Abberath `Meteor Upheaval` + markers; Tukohama `Sunder`;
@@ -303,6 +330,8 @@ Open:
 
 ## Commits / rollback
 
+- Stage 5: `1130db912` King host + cancellation + `AreaDelay` registration fix + tests;
+  `10af62e5c` removed the four dead controller hooks.
 - Stage 4: `1d7fbc64d`, `7773ebc65`, `7fcb91834`, `38f993814`, `722e6b7e6` (Batch A);
   `48f82a455`, `7a06be2fd` (Batch B); `502ade1a6`, `27b472138`, `dae8a4476` (Batch C);
   `b9528bd88`, `ef1fa2cc4`, `334ce854c` (Batch D); `c746128e6`, `10a3288e9`, `1b715f886` (Batch E);
@@ -316,9 +345,9 @@ Open:
 
 ## Open questions for the next session
 
-- Stage 5: where is `KingInMists.Fight.Run()` started with `_ =`, and what owns/cancels it across
-  area exit and hot reload? Does King land on the minimal `IEncounter` pilot or the old contract?
-- Stage 5: which `IMonsterController` hooks are truly dead, and which module consumes them today?
+- Stage 5 answered: `Fight.Run` was started with `_ =` in `KingInMists.Begin`; `FightHost` now stores
+  and cancels it. `OnDamaged`/`OnAddDied`/`OnPlayerLeft`/`Cleanup` had no callers and are deleted;
+  `Tick` remains only as `BossEncounter`'s seam (no caller) and goes with the Stage 6 contract.
 - Stage 6: is the live encounter store keyed by `InstanceState` or by `GameArea`, and where is it
   cleared on area close?
 - Stage 6: how is `PlayerLeaving` routed to every live encounter without keeping the old per-class

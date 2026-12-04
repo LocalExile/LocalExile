@@ -1,6 +1,6 @@
 # 05 - King in the Mists and the ownership cleanup
 
-Status: planned. Depends on [04](04-static-encounter-batches.md). Parent: [PLAN.md](PLAN.md).
+Status: delivered. Depends on [04](04-static-encounter-batches.md). Parent: [PLAN.md](PLAN.md).
 
 ## Goal
 
@@ -142,6 +142,33 @@ After the King and all batches are delivered:
 - Lockstep sequences and packets unchanged.
 - Hot reload cancels the old task before the new module starts a fight.
 
+## Implementation record (Stage 5)
+
+- **Contract decision:** the King stays on the `FightHost` from this doc; it is **not** the minimal
+  `IEncounter` pilot. Per the hand-off below, Stage 6 keeps this lifecycle and does not force the King
+  into the area table; it is recorded as the exception. The captured `player` remains the owner.
+- **Host:** `KingInMists.Hosts` is a `RuleTable<InstanceState, FightHost>`. `Begin` gets or creates the
+  host and calls `FightHost.TryStart(id, ...)`; one stored task per actor id, a live duplicate is
+  rejected, a completed entry is replaced. A form swap (new `Boss3` id) starts its own fight while the
+  old one exits through `Present()`. `FightHost.Run` observes the task: cancellation is quiet, any
+  other fault is logged, and `finally` removes the entry.
+- **Lifetime:** `KingInMists.CleanupOnUnload` is owned by the Game module lifetime next to the King's
+  events. It calls `FightHost.Stop()` for every instance (cancel + clear) before `RuleTables.Empty`.
+  The plan's separate host and cancellation commits landed as one lifecycle commit (`1130db912`):
+  the stored task and the token that ends it are one ownership change.
+- **Cancellation:** `Fight.Run(CancellationToken)` threads the token through a `Wait` helper. Every
+  fight `AreaDelay` uses it (the altar `UseAltar` wait is a player action, not the fight). The loop
+  checks the token at its top and before the maze hand-off. Cancellation is caught separately from the
+  connection/area exceptions; `ResetOnStop` clears `KingGrace`, `RitualGrace`, `ScriptHeld`,
+  `BusyUntil`, portent stacks and the intro/ritual buffs, so an unload mid-fight cannot leave the next
+  load with a held or immune actor.
+- **Wait registration:** `Game.AreaDelay` disposes its cancellation registration when the frame delay
+  ends; a fight-long token would otherwise keep one registration per wait until the token is cancelled.
+- **Cleanup:** the four unused `IMonsterController` members (`OnDamaged`, `OnAddDied`,
+  `OnPlayerLeft`, `Cleanup`) are deleted. `Tick` remains only as the `BossEncounter` seam and is retired
+  with the Stage 6 contract. No per-fight `Gate` remains in the migrated static encounters; the
+  remaining `AreaTick` rows belong to the out-of-scope hybrid bosses and framework/league rules.
+
 ## Tests and evidence
 
 Automated:
@@ -207,15 +234,57 @@ The annotated versions and limits are in [RESEARCH.md](RESEARCH.md#async-ownersh
 
 ## Cleanup exit criteria
 
-- [ ] No `_ =` start for a migrated fight; the King task is stored and cancelled.
-- [ ] Every `AreaDelay` in `KingInMists` takes the stop token.
-- [ ] One fight per `(instance, id)`; duplicate `Begin` is a no-op.
-- [ ] Unused `IMonsterController` hooks are deleted or have a real caller and test.
-- [ ] No leftover per-fight `Gate` in migrated static encounters.
-- [ ] `AreaTick` rows are only the out-of-scope hybrid bosses.
-- [ ] `mod-compat` 9 published mods, 0 missing server references.
-- [ ] Full live King run recorded.
-- [ ] [PLAN.md](PLAN.md) stage status updated.
+- [x] No `_ =` start for a migrated fight; the King task is stored and cancelled.
+- [x] Every fight `AreaDelay` in `KingInMists` takes the stop token (`UseAltar` is a player action).
+- [x] One fight per `(instance, id)`; duplicate `Begin` is a no-op.
+- [x] Unused `IMonsterController` hooks are deleted or have a real caller and test.
+- [x] No leftover per-fight `Gate` in migrated static encounters.
+- [x] `AreaTick` rows are only the out-of-scope hybrid bosses.
+- [x] `mod-compat` 9 published mods, 0 missing server references.
+- [x] Full live King run recorded.
+- [x] [PLAN.md](PLAN.md) stage status updated.
+
+## Evidence
+
+Stage 5, 2026-12-04, branch `refactor/actor-runtime-stage-1`. Commits: `1130db912`
+(host + cancellation + the `AreaDelay` registration fix + the host tests), `10af62e5c` (hook removal).
+
+Automated:
+
+- Solution build, Debug and Release: 0 warnings, 0 errors.
+- Full Gateway on the Stage 5 tree: **1469 passed, 1 skipped, 0 failed** (1470 total); Data 47/47,
+  Core 568/568.
+- `KingFightHostTests` (2 facts): a live entry rejects a second start for the same actor and a finished
+  one is replaced; `Stop` cancels the stored task, observes it, and clears the host.
+- `mod-compat`: 9 published mods, 0 missing server references.
+
+Live solo, real client (session `king`, GruthkulTest, level 90, god mode, `Game_KING_BASIC=0`):
+
+- One `controller: phase 1, BasicOnly=False, AI=True` line for the humanoid; intro barks
+  (`Mharu an koriak!`, `Protect the ritual!`), then phase-1 spell projectiles, Vine Cascade,
+  effigy and the dash/strafe movement.
+- A dev-stat hit crossed the life gates in one blow, so the maze branch won before `PhaseOne` ran a
+  ritual: `phase 1 ends at 49% life: maze`, maze (672,764) -> (902,374), husk set to 25%
+  (`11403683/45614733`), `becomes a treant`, one `controller: phase 3` for the new actor, then
+  Treant Slam, Bug Bomb, Bugrend, Punishment, effigy and default attacks.
+- The treant died to one hit (`hit for 92768946, life 0/26608512 (dies)`), the humanoid removal packet
+  preceded it, and `Reveal the Unlight Altar after the King in the Mists dies` created the altar.
+  The 92/73/55 rituals were not re-run by this one-hit path (they were live-verified on 2026-11-07);
+  the ritual code is unchanged.
+- Re-entry after the win: no new controller line, no stale task.
+- Leave mid-fight (`/goto 1_1_town`): the owner's fight stopped at its last action
+  (`0x8000012`, 18:47:39) and the kept instance had no controller line or actions after re-entry.
+  A fresh `/spawn_mob` then started `0x800001a` cleanly (intro, then phase 1).
+- Hot reload mid-fight (module build while the fight ran): `[modules] unloaded Game` at 18:45:05 and
+  `loaded Game` at 18:45:08; the cancelled act (`0x800000e`) made no action after 18:45:02, no
+  `failed`/unobserved-task line appeared, and a post-reload spawn started `0x8000012` with one
+  controller line.
+
+Co-op attempt: the party formed (`Party bonus (2 players)`, party 257), but the second player's
+`/goto AzmeriLeagueBoss` created its own instance rather than joining the first player's, so the
+shared-instance owner-leave check was not reachable through `/goto` (the same private-arena
+limitation as `MapWorldsShapersRealm`). Each instance ran exactly one controller, which is the
+isolation the host must keep; the captured-owner limitation below still stands.
 
 ## References
 
