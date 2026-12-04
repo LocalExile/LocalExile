@@ -1,7 +1,7 @@
 # 04 - Static encounter batches (Act 6-10)
 
-Status: in progress (Batch A code + solo live; co-op and batch-end gate removal pending). Depends
-on [01](01-area-controller-host.md). Parent: [PLAN.md](PLAN.md).
+Status: in progress (Batch A closed; Batch B next). Depends on
+[01](01-area-controller-host.md). Parent: [PLAN.md](PLAN.md).
 
 ## Goal
 
@@ -184,7 +184,8 @@ Gruthkul (`2_7_9`) is the table's first row from stage 1.
    - `Bind` = `SyncGatesForPlayer`; markers stay in `Step`; atomic registration.
 4. **`refactor(act6): own Tukohama and Shavronne from the host`** (`38f993814`)
    - The two zero-`Bind` cases, one commit each in the original plan; they are mechanically identical.
-5. **`refactor(act6): drop the migrated per-fight gates and ticks`** (after Batch A live).
+5. **`refactor(act6): drop the migrated per-fight gates and ticks`** (`722e6b7e6`)
+   - Deletes the four `Gate`s and old `Tick`s after Batch A's solo/co-op check.
 6. Batch B-E: one family per batch, one class/pair per commit.
 7. **`chore(actor-runtime): audit the static encounter lifecycle`**
    - List every remaining `AreaTick`; decide each unused hook.
@@ -238,7 +239,8 @@ Automated:
 
 - Focused set (host table, controllers, campaign parity, boss kits): 25/25.
 - Full Gateway stage gate: 1466 passed, 1 skipped
-  (`PublishedGmCommandsTests.Published_mod_sends_position_and_death_screen`), 0 failed.
+  (`PublishedGmCommandsTests.Published_mod_sends_position_and_death_screen`), 0 failed on the
+  final Batch A head `722e6b7e6` (1467 total).
 - `AreaEncounterHostTests` proves replace-in-place by `(Area, Name)` and per-area filtering.
 
 Live solo, real client, level 90, god mode:
@@ -251,9 +253,18 @@ Live solo, real client, level 90, god mode:
 - Shavronne/Brutus (`2_6_7_2`): one `Shavronne & Brutus controller active (phase2=False)`;
   `[Shavronne] Lightning Pulse`, `Summon Tome`.
 
-Co-op pending: the two clients did not form a party in this run (`/invite` produced no notice), so
-the second client created its own instance. Batch A is not closed and its `Gate`/old `Tick` stay in
-place until Abberath's per-viewer gates are checked with a real party.
+Co-op, Abberath (`2_6_8`), party formed through the client bridge (`party:invite` -> server invite
+party 257 -> `party:accept 257`):
+
+- The server logged `Party bonus (2 players)` and both connections received the party modifiers.
+- B entered with `transfer: joins party instance 2`; A's instance received B, and the join hand-over
+  sent every `[Abberath] jump-out marker` to B's connection. One fight exists in the instance (no
+  second `fight started`); B's first host pass runs `Bind` (gate sync) before the shared `Step`.
+- The players were left at the arena entrance in this run, so the boss was not re-engaged for a
+  second action sample; the marker/bind path is the co-op proof.
+
+Batch A then removed its rollback lines: `722e6b7e6` deletes the four `Fight.Gate`s and the old
+public `Tick`s; the host is the only path.
 
 ## Research notes
 
