@@ -90,9 +90,10 @@ the maintainer's `extra-tests` label.
 
 - Asynchronous path workers, once lockstep has a result protocol.
 - The `/ai`/`/ai_debug` command in LocalExile-Mods' `gm-commands`.
-- Boss migration onto `BossEncounter`, `PhaseController`, and
-  `EncounterTimeline`, one boss at a time with parity tests.
-- A boss-scale `PerfBench` scene (boss, phases, adds) for the LOD and budgets.
+- Boss migration onto the area encounter host: delivered; see
+  [actor-runtime.md](actor-runtime.md).
+- A boss-scale `PerfBench` scene (boss, phases, adds): delivered; see
+  [actor-runtime.md](actor-runtime.md).
 
 ## References
 
