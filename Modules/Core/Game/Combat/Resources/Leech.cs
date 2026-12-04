@@ -224,7 +224,8 @@ public static partial class Game
         if (!ManaRecoveryBlocked(player, now))
             player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), instant.Mana + gain.Mana,
                 ref session.ManaInstantCarry);
-        player.EnergyShield.Gain(instant.EnergyShield + (session.RecoversEnergyShield ? gain.EnergyShield : 0));
+        double shieldGain = instant.EnergyShield + (session.RecoversEnergyShield ? gain.EnergyShield : 0);
+        if (shieldGain > 0) player.EnergyShield.Gain(shieldGain, EnergyShieldGainCeiling(player));
         session.InstantLifeChanged |= life != player.PlayerLife;
         session.InstantManaChanged |= mana != player.PlayerMana;
         TrimLeechLocked(player);
@@ -300,7 +301,7 @@ public static partial class Game
             player.PlayerMana = RecoveryPool.Advance(before, manaCap, instant.Mana, ref session.ManaInstantCarry);
             session.InstantManaChanged |= player.PlayerMana != before;
         }
-        player.EnergyShield.Gain(instant.EnergyShield);
+        if (instant.EnergyShield > 0) player.EnergyShield.Gain(instant.EnergyShield, EnergyShieldGainCeiling(player));
         TrimLeechLocked(player);
     }
 

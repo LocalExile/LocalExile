@@ -18,6 +18,11 @@ public static partial class Game
             for (int i = 0; i < stats.Count; i++)
                 if (stats[i].Key == Stat.LifeRecoveryPerMinute || stats[i].Key == Stat.EnergyShieldRecoveryPerMinute)
                     stats[i] = (stats[i].Key, 0);
+        // A recovery ceiling below the maximum (Ghost Dance, Divine Shield): a stat republish sends the same 0 as
+        // SendPlayerEnergyShield, or the client would predict past the ceiling until the next recovery tick.
+        for (int i = 0; i < stats.Count; i++)
+            if (stats[i].Key == Stat.EnergyShieldRecoveryPerMinute && stats[i].Value > 0)
+                stats[i] = (stats[i].Key, EnergyShieldRecoveryRateToSend(player, CharacterPlayerStats(player), stats[i].Value));
         int? count = null, chance = null;
         foreach (var (key, value) in stats)
         {

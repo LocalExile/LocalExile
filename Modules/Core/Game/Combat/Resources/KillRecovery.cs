@@ -122,7 +122,8 @@ public static partial class Game
         if (!ManaRecoveryBlocked(player, ProjectileWorldTime(player)))
             player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), Math.Max(0, Amount(k.Mana, k.ManaPct, player.Pools.Mana)),
                 ref session.ManaInstantCarry);
-        player.EnergyShield.Gain(Math.Max(0, Amount(k.EnergyShield, k.EnergyShieldPct, player.EnergyShield.Maximum)));
+        double shieldGain = Amount(k.EnergyShield, k.EnergyShieldPct, player.EnergyShield.Maximum);
+        if (shieldGain > 0) player.EnergyShield.Gain(shieldGain, EnergyShieldGainCeiling(player));
         session.InstantManaChanged |= mana != player.PlayerMana;
         return null;
     }

@@ -545,6 +545,9 @@ public static partial class Game
                 player.Pools.Life, player.Pools.EnergyShield, LifeRegenerationKeystoneFactor(Get)).EnergyShield;
             int rate = zeroed ? 0 : (int)Math.Round(
                 EnergyShield.PredictionPerMinute(player.Pools.EnergyShield, Get, active) + lifeToEs);
+            // The client's step only stops at the maximum: at a lower recovery ceiling (Ghost Dance, Divine Shield) it gets 0, and the
+            // pool goes out again once, for a globe the old rate had already carried past the ceiling.
+            rate = EnergyShieldRecoveryRateToSend(player, stats, rate);
             SetStats(player, player.Id, [(Stat.EnergyShieldRecoveryPerMinute, rate)]);
             return null;
         }, "0x01b3 player energy shield recovery rate", sync: "energy-shield");
@@ -1690,11 +1693,7 @@ public static partial class Game
                     int recoveryCeilingPct = PetrifiedBlood.RecoveryCeilingPct(RecoveryStat);
                     uint esCeiling = EnergyShieldCapForKeystones(player,
                         EnergyShieldRecoveryCeiling(player, recoveryCeilingPct), recoveryStats);
-                    uint esBeforeAdvance = player.EnergyShield.Current;
-                    player.EnergyShield.Advance(recoveryFrom, now, RecoveryStat, true);
-                    uint esAdvanceCap = Math.Max(esBeforeAdvance, esCeiling);
-                    if (player.EnergyShield.Current > esAdvanceCap)
-                        player.EnergyShield.Spend(player.EnergyShield.Current - esAdvanceCap);
+                    player.EnergyShield.Advance(recoveryFrom, now, RecoveryStat, true, esCeiling);
                     AdvanceGhostDanceLocked(player, now, RecoveryStat);
                     AdvanceDefianceLocked(player, now);
                     double divineShieldEs = TakeDivineShieldPreventedLocked(player, recoveryFrom, now, RecoveryStat);

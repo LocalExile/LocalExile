@@ -100,7 +100,7 @@ static partial class Game
             player.PlayerMana >= UnreservedMana(player), player.EnergyShield.Current >= player.EnergyShield.Maximum);
         uint before = player.PlayerLife;
         player.PlayerLife = PetrifiedBlood.RecoverLife(player, before, instant.Life, ref session.LifeInstantCarry, minimum: 1);
-        player.EnergyShield.Gain(instant.EnergyShield);
+        if (instant.EnergyShield > 0) player.EnergyShield.Gain(instant.EnergyShield, EnergyShieldGainCeiling(player));
         session.InstantLifeChanged |= before != player.PlayerLife;
         TrimLeechLocked(player);
     }
