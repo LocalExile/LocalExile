@@ -1040,7 +1040,8 @@ public static partial class MapStrongboxes
             AreaLevel(player), AreaMods(player), AreaRng(player), box.Corrupted);
         // The party bonus, as on a kill (Game.PartyCurrency, the client's own constants); poewiki (Strongbox): Diviner's
         // and Cartographer's Strongboxes "do not drop extra items for additional party members".
-        if (type.Kind is not (StrongboxCatalog.Contents.Card or StrongboxCatalog.Contents.Map) && box.Unique != StrongboxCatalog.AtziriVessel)
+        if (type.Kind is not (StrongboxCatalog.Contents.Card or StrongboxCatalog.Contents.Map)
+            && !StrongboxCatalog.IsFixedUniqueMapChest(box.Unique))
             contents.AddRange(PartyCurrency(player, contents, AreaRng(player)));
         var items = ItemDrops.Stacked(contents);
         foreach (var drop in items)
