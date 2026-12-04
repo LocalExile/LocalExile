@@ -1,8 +1,8 @@
 # 07 - Final validation and delivery
 
-Status: in progress (scaffolding audit, suites and the perf baseline are done; the live co-op matrix
-and the boss perf scene are open). Depends on [01](01-area-controller-host.md) through
-[06](06-encounter-contract.md). Parent: [PLAN.md](PLAN.md).
+Status: in progress (scaffolding audit, suites, the perf baseline and the boss perf scene are done;
+the live co-op matrix and the final integration base are open). Depends on
+[01](01-area-controller-host.md) through [06](06-encounter-contract.md). Parent: [PLAN.md](PLAN.md).
 
 ## Goal
 
@@ -201,10 +201,20 @@ Stage 7 started on the Stage 6 head. Done:
 - Performance (Release, `05a25a7ae` reference 728 µs/step): planner **701.477 µs/step**, 1156 µs
   process CPU, 80.079 KB/step; busy **156.017 ms/game second**, 2.157 MB/s, gen0 0.499/s, gen2 0,
   GC pause 0.546 ms/s, 2086 AI thinks/s. The busy number is inside `performance.md`'s 78-160 ms band.
+- Boss scene (`PerfBench boss`, Release, 2026-12-04, two runs 84.249/85.825 ms CPU per game second):
+  The Shaper in `MapWorldsShapersRealm` (seed 1) + 12 fixed adds; the first threshold (75%) warms the
+  intermission, the 10 s window opens the second (50%) and ends at `phases=2`, life 45%. Host pass
+  **average 0.023/0.022 ms, peak 0.662/0.611 ms** (304/303 passes, 0 skipped) against the 4 ms
+  per-area-frame budget; area frame step average 0.434/0.446 ms, peak 1.789/1.993 ms. Allocations
+  1.75/1.90 MB/s, gen0 0.399/s, gen2 0, GC pause 0.210/0.266 ms/s. Executor: 34/33 started in the
+  window, 62/62 started and completed over the run, invariant `ok`. Slowest systems: monster ailments
+  ~1.2 ms, stats ~0.65 ms, encounter host ~0.61 ms, monster AI ~0.28-0.35 ms, contacts ~0.5-0.8 ms.
+  The host pass now keeps `LastMs`/`PeakMs`/`TotalMs` (`EncounterPass`, also in the `Game_TRACE=ai`
+  ownership line); the earlier Black Star variant (intermission spawning two unique clones) peaked at
+  7.8 ms in the transition pass, which is why the scene uses The Shaper's warm, spawn-free intermission.
 
-Open: the deterministic boss-scale `PerfBench boss` scene (it does not exist yet), the full live
-co-op matrix (join before/after a phase for each family; private-arena `/goto` still needs the
-map-device path), and the final integration base/`upstream/main` fetch + PR.
+Open: the full live co-op matrix (join before/after a phase for each family; private-arena `/goto`
+still needs the map-device path), and the final integration base/`upstream/main` fetch + PR.
 
 ## Rollback of the whole refactor
 

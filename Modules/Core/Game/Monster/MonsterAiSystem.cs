@@ -50,6 +50,7 @@ public static partial class Game
             + $"budgetHits={runtime.Budget.Overruns} tickMs={runtime.Budget.LastMilliseconds:0.000} "
             + $"paths={runtime.Cadence.Paths.LastServed} pathDeferred={runtime.Cadence.Paths.Deferred} "
             + $"host={host.Pass.Passes} hostSkipped={host.Pass.Skipped} "
+            + $"hostMs={host.Pass.LastMs:0.000} hostPeakMs={host.Pass.PeakMs:0.000} "
             + $"started={executor.Started} completed={executor.Completed} rejected={executor.Rejected} "
             + $"cancelled={executor.Cancelled} active={executor.ActiveCount} pending={executor.PendingCount} "
             + $"invariant={invariant}");

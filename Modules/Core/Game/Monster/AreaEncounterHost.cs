@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 
@@ -23,31 +24,58 @@ public static partial class Game
     internal sealed class EncounterPass
     {
         Task current = Task.CompletedTask;
+        readonly object timing = new();
+        double lastMs, peakMs, totalMs;
 
         public bool Busy => !current.IsCompleted;
         /// <summary>The stored pass, or a completed task when idle.</summary>
         public Task Current => current;
         public long Passes { get; private set; }
         public long Skipped { get; private set; }
+        /// <summary>How long the last pass ran, from its start until its task completed (including any frame it awaited).</summary>
+        public double LastMs { get { lock (timing) return lastMs; } }
+        /// <summary>The longest pass since the last <see cref="ResetTimings"/>.</summary>
+        public double PeakMs { get { lock (timing) return peakMs; } }
+        /// <summary>The passes' total time since the last <see cref="ResetTimings"/>; divide by the passes' count for the average.</summary>
+        public double TotalMs { get { lock (timing) return totalMs; } }
+
+        /// <summary>Clears the pass timings (not the pass/skip counters), so a benchmark or a test can measure one window.</summary>
+        public void ResetTimings()
+        {
+            lock (timing) lastMs = peakMs = totalMs = 0;
+        }
 
         public bool TryStart(Func<Task> run)
         {
             if (Busy) { Skipped++; return false; }
             Passes++;
-            current = Observed(run);
+            current = Observed(run, Stopwatch.GetTimestamp());
             return true;
         }
 
-        static async Task Observed(Func<Task> run)
+        async Task Observed(Func<Task> run, long started)
         {
             try { await run(); }
             catch (Exception ex) { Console.WriteLine($"[gateway] encounter pass failed: {ServerLog.Describe(ex)}"); }
+            finally
+            {
+                double ms = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                lock (timing)
+                {
+                    lastMs = ms;
+                    totalMs += ms;
+                    if (ms > peakMs) peakMs = ms;
+                }
+            }
         }
     }
 
     static readonly RuleTable<GameArea, AreaEncounterRuntime> AreaEncounterRuntimes = new();
 
     static AreaEncounterRuntime HostFor(GameArea area) => AreaEncounterRuntimes.GetOrCreateValue(area);
+
+    /// <summary>The area's host pass counters and timings, for the ownership trace and a benchmark.</summary>
+    internal static EncounterPass EncounterPassFor(GameArea area) => HostFor(area).Pass;
 
     /// <summary>The area's encounter pass, registered after the ordinary AI pass. The view is captured once; the next
     /// frame uses the new one, and a busy pass makes this frame skip. Every area pays one scan; the old per-player

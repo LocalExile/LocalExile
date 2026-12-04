@@ -1,6 +1,6 @@
 # Session state — actor-runtime refactor
 
-Updated: 2026-12-04 (Stage 6 delivered; Stage 7 in progress: audit/suites/perf done, boss scene + live co-op open)
+Updated: 2026-12-04 (Stage 6 delivered; Stage 7 in progress: audit/suites/perf/boss scene done, live co-op matrix + final integration open)
 Branch: `refactor/actor-runtime-stage-1`; run `git log -1` for the current head.
 Local base: `18ec3c584` (planning docs head); no PR, no push.
 Docs: `Agents/docs/refactor/actor-runtime/` (`PLAN.md`, `00`-`07`, `RESEARCH.md`, this file).
@@ -35,15 +35,14 @@ delivered (all in-scope families are `IEncounter` objects; the adapter is gone).
 
 ## Stage 7 remaining (exact)
 
-The audit, dead-`Tick` removal, final suites and the perf baseline are done (numbers below). Only
-these remain:
+The audit, dead-`Tick` removal, final suites, the perf baseline and the boss perf scene are done
+(numbers below). Only these remain:
 
-1. **Boss perf scene.** `scripts/perf/PerfBench/Program.cs` handles `planner` and `busy` (switch at
-   the top) but has no `boss` mode. Add the deterministic scene from 07 section 3: one pinnacle boss
-   with its adds and one phase transition, with the area host pass, boss controller step and executor
-   active; fixed seed/spawn, no wall clock. Record CPU ms per game second, allocations, gen0/gen2, GC
-   pause, the slowest area systems, and the host pass average/peak against the 4 ms per-area-frame
-   budget.
+1. **Boss perf scene — done.** `PerfBench boss` is The Shaper in `MapWorldsShapersRealm` (seed 1)
+   with 12 fixed adds; the 10 s window opens the 50% intermission after warming the 75% one. Host
+   pass average 0.022-0.023 ms, peak 0.61-0.66 ms (4 ms budget); executor invariant ok. The host
+   pass keeps `LastMs`/`PeakMs`/`TotalMs` (`EncounterPass`). The Black Star variant peaked at 7.8 ms
+   because its intermission spawns two unique clones; that is why the scene uses The Shaper.
 2. **Live co-op matrix.** One row per family (07 section 4): Gruthkul, Atlas (Shaper/Elder/Sirus/
    Maven/Eater/Exarch), Act 6-10, King. Join before and after the first phase; bar/effects and one
    shared cast packet hex; leave/re-enter; hot reload. Private arenas do **not** accept party travel
@@ -135,25 +134,29 @@ decision ([06c](06c-mob-authoring.md#public-hook-decision)).
   Data 47/47, Core 568/568; `mod-compat` 9 published mods, 0 missing server references.
 - Stage 5 and Stage 6 are delivered (see [05](05-king-in-the-mists.md#evidence) and
   [06d](06d-migration-batches.md#evidence-table)). Stage 7 is in progress: scaffolding audit, dead
-  `IMonsterController.Tick` removal (`c53f0d90a`), final suites and the perf baseline are done; the
-  boss perf scene and the live co-op matrix are open. King stays on its `FightHost` (exception).
+  `IMonsterController.Tick` removal (`c53f0d90a`), final suites, the perf baseline and the boss perf
+  scene are done; the live co-op matrix and the final integration base are open. King stays on its
+  `FightHost` (exception).
 
 ## Stage 7 progress (2026-12-04)
 
 - Data 47/47, Core 568/568, Gateway **1470 passed, 1 skipped, 0 failed** (1471) on `c53f0d90a`.
 - PerfBench (Release): planner 701.477 µs/step (ref 728), busy 156.017 ms/game second (78-160 band),
   2.157 MB/s, gen0 0.499/s, gen2 0, pause 0.546 ms/s.
-- Open: `PerfBench boss` scene (does not exist), live co-op join-before/after-phase matrix, final
-  `upstream/main` fetch + tested base/head.
+- `PerfBench boss` (Release, two runs): 84.249/85.825 ms CPU per game second, 1.75/1.90 MB/s,
+  gen0 0.399/s, gen2 0, pause 0.210/0.266 ms/s; host pass avg 0.023/0.022 ms, peak 0.662/0.611 ms
+  (303/304 passes, 0 skipped); area frame step avg 0.434/0.446 ms, peak 1.789/1.993 ms; executor
+  62/62 started/completed, invariant ok; phases completed 2. Slowest: ailments ~1.2 ms, stats
+  ~0.65 ms, encounter host ~0.61 ms, monster AI ~0.28-0.35 ms.
+- Open: live co-op join-before/after-phase matrix, final `upstream/main` fetch + tested base/head.
 
 ## Next exact actions
 
-1. Add the deterministic boss-scale `PerfBench boss` scene and record its host-pass average/peak.
-2. Run the live co-op matrix (join before/after a phase per family); use the map device/portal path
+1. Run the live co-op matrix (join before/after a phase per family); use the map device/portal path
    for private arenas, because `/goto` gives the second player its own instance.
-3. Fetch `upstream/main`, rerun the full matrix on the final head, and update
+2. Fetch `upstream/main`, rerun the full matrix on the final head, and update
    [07](07-final-validation.md)/status with the tested base/head.
-4. Keep `SESSION.md` current after each commit.
+3. Keep `SESSION.md` current after each commit.
 
 ## Research links (read in full; details/limits in RESEARCH.md)
 

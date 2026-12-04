@@ -199,8 +199,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [actor-runtime stage 6](../docs/refactor/actor-runtime/06-encounter-contract.md).
 - All scripted encounters (Gruthkul, Atlas, Act 6-10, King) have one area owner through the area
   encounter host; the ordinary AI planner is unchanged (PerfBench 701 µs/step vs the 728 reference).
+  The boss scene (Shaper + 12 adds, a 50% intermission) keeps the host pass at 0.022 ms average /
+  0.66 ms peak against the 4 ms per-area-frame budget, executor invariant ok.
   Code: `Modules/Core/Game/Monster/AreaEncounterHost.cs`, `EncounterContract.cs`.
-  Docs: [actor-runtime stage 7](../docs/refactor/actor-runtime/07-final-validation.md).
+  Docs: [actor-runtime stage 7](../docs/refactor/actor-runtime/07-final-validation.md),
+  [performance](../docs/dev/performance.md).
 - Monsters fight back: their first granted effect as a non-pathing skill with MonsterVarieties attack time, reach and
   level damage. Leap goats use their melee swing when their first attack is the leap damage payload.
   Monsters swing when in reach and the player's life goes down after evasion, armour and block;
