@@ -130,8 +130,12 @@ public static class StrongboxLoot
         // "Contains no regular drops" (the unique boxes that hold only their own contents).
         int scaledCount = int.MaxValue;
         if (boxStat("chest_no_regular_drops") != 0) { }
-        else if (box.Kind == Contents.General) result.AddRange(drops.Container(level, count, increasedRarity, rng, accepts: null, context: boxContext, rarityMultiplier: rules.EquipmentRarityMultiplier,
-            uniqueMultiplier: scale.UniqueChanceRatio));
+        else if (box.Kind == Contents.General)
+        {
+            result.AddRange(drops.Container(level, count, increasedRarity, rng, null, boxContext, out int regular,
+                rules.EquipmentRarityMultiplier, scale.UniqueChanceRatio));
+            scaledCount = regular;
+        }
         else
         {
             for (int i = 0; i < count; i++)
@@ -141,7 +145,6 @@ public static class StrongboxLoot
         }
         // The party bonus covers only the listed item classes; the rest stay at the solo rate.
         // The source extras and chance overlays were never party-scaled, so they are skipped.
-        if (box.Kind == Contents.General) scaledCount = Math.Min(count, result.Count);
         scale.KeepSoloRate(result, rng, drops, level, boxContext,
             accepts: box.Kind == Contents.QualityCurrency ? t => QualityCurrency.Contains(t.Id) : null, scaledCount: scaledCount);
 

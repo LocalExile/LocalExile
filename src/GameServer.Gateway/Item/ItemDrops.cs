@@ -955,6 +955,13 @@ public sealed class ItemDrops
 
     public IReadOnlyList<Drop> Container(int level, int count, int increasedRarity, Random rng,
         Func<ItemCatalog.BaseType, bool>? accepts, DropContext? context, double rarityMultiplier = 1.0,
+        double uniqueMultiplier = 1.0) =>
+        Container(level, count, increasedRarity, rng, accepts, context, out _, rarityMultiplier, uniqueMultiplier);
+
+    /// <summary>As above; <paramref name="regular"/> is how many regular drops came first, before the chance overlays
+    /// (fewer than <paramref name="count"/> if the attempts ran out).</summary>
+    public IReadOnlyList<Drop> Container(int level, int count, int increasedRarity, Random rng,
+        Func<ItemCatalog.BaseType, bool>? accepts, DropContext? context, out int regular, double rarityMultiplier = 1.0,
         double uniqueMultiplier = 1.0)
     {
         if (count < 0 || count > 2000) throw new ArgumentOutOfRangeException(nameof(count));
@@ -966,6 +973,7 @@ public sealed class ItemDrops
         for (int attempt = 0; result.Count < count && attempt < count * (accepts is null ? 8 : 256); attempt++)
             if (RollOne(state, clampedLevel, clampedLevel, chances, rng, in ctx, inMap: clampedLevel >= 68, acceptsUniqueBase: accepts) is { } drop
                 && (accepts is null || accepts(drop.Type))) result.Add(drop);
+        regular = result.Count;
         AppendChanceOverlays(state, result, clampedLevel, clampedLevel, chances, rng, ctx, quantity: 1.0, accepts);
         return result;
     }

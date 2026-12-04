@@ -61,13 +61,17 @@ public readonly record struct ContainerLoot(LootModifiers Area, PartyFactors Par
     {
         if (Party.Quantity <= 1.0 && Party.Currency <= 1.0) return;
         double keep = 1.0 / Party.Quantity;
-        for (int i = Math.Min(scaledCount, drops.Count) - 1; i >= 0; i--)
+        int scaled = Math.Min(scaledCount, drops.Count);
+        for (int i = scaled - 1; i >= 0; i--)
             if ((drops[i].Type.IgnoreQuantBonus || !IsPartyScaled(drops[i])) && keep < 1.0 && rng.NextDouble() >= keep)
+            {
                 drops.RemoveAt(i);
+                scaled--;
+            }
         double extra = Party.Currency / Party.Quantity - 1.0;
         if (extra <= 0) return;
-        int count = Math.Min(scaledCount, drops.Count), end = drops.Count;
-        for (int i = 0; i < count; i++)
+        int end = scaled;
+        for (int i = 0; i < scaled; i++)
         {
             if (drops[i].Type.Class != "StackableCurrency" || drops[i].Type.IgnoreQuantBonus) continue;
             int rolls = (int)Math.Floor(extra) + (rng.NextDouble() < extra - Math.Floor(extra) ? 1 : 0);
