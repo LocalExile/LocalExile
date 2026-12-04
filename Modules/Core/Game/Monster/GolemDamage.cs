@@ -137,8 +137,9 @@ public static partial class Game
         }
     }
 
-    public static bool GolemTakeHitLocked(Player player, GolemState.Golem g, uint attacker, SpawnedMonster source, MonsterAttack attack, double now, bool area = false) =>
-        GolemTakeHitLocked(player, g, attacker, source, attack, now, area, reflectedPhysical: false);
+    public static bool GolemTakeHitLocked(Player player, GolemState.Golem g, uint attacker, SpawnedMonster source, MonsterAttack attack, double now, bool area = false,
+        bool actorSource = true) =>
+        GolemTakeHitLocked(player, g, attacker, source, attack, now, area, reflectedPhysical: false, actorSource);
 
     sealed class GolemBlockHistory
     {
@@ -174,7 +175,7 @@ public static partial class Game
     }
 
     static bool GolemTakeHitLocked(Player player, GolemState.Golem g, uint attacker, SpawnedMonster source,
-        MonsterAttack attack, double now, bool area, bool reflectedPhysical)
+        MonsterAttack attack, double now, bool area, bool reflectedPhysical, bool actorSource = true)
     {
         if (!GolemCurrent(player, g) || g.Monster.Dead || g.Monster.Life == 0) return false;
         if (GolemIgnoresDots(g) || MinionRecentlySummonedImmune(g, now)) return false;
@@ -418,9 +419,11 @@ public static partial class Game
         var from = source.Walk.Position(now);
         var to = m.Walk.Position(now);
         // Immediate kind 3 reaches the attacker's native result consumer; 0xffff never supplies a consuming action.
-        player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionHit(attacker, 0xffff, g.Id,
-            flags: MonsterHitFlags(blocked: false, critical), kind: 0x03, code: HitCode(mitigated),
-            angle: HitAngle(to.X - from.X, to.Y - from.Y)), null, g.Id, m, WorldId: attacker));
+        // An attacker without an Actor (actorSource false, ArenaHazards.Hit) gets no 0x1af: the client would fault on it.
+        if (actorSource)
+            player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionHit(attacker, 0xffff, g.Id,
+                flags: MonsterHitFlags(blocked: false, critical), kind: 0x03, code: HitCode(mitigated),
+                angle: HitAngle(to.X - from.X, to.Y - from.Y)), null, g.Id, m, WorldId: attacker));
         player.Minions.OutputQueue.Add(new([], "golem takes damage", g.Id, m, PlayerMinions.OutputKind.Life));
         if (m.Life == 0)
         {

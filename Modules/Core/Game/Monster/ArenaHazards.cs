@@ -56,8 +56,11 @@ public static class ArenaHazards
         if (d <= distance) return to;
         return ((int)Math.Round(from.X + (to.X - from.X) * distance / d), (int)Math.Round(from.Y + (to.Y - from.Y) * distance / d));
     }
+    /// <param name="actorSource">False when <paramref name="id"/> is an object without an Actor on the client (an effect):
+    /// the client hands S→C 0x1af to the object's Actor without checking that it has one and faults (0x141e977f0), so
+    /// such a hit skips 0x1af and keeps only the life and recovery updates.</param>
     public static async Task Hit(Player p, uint id, SpawnedMonster source, MonsterAttack attack,
-        Func<(int X, int Y), bool> inside, Func<bool> current, double minionFactor = 1)
+        Func<(int X, int Y), bool> inside, Func<bool> current, double minionFactor = 1, bool actorSource = true)
     {
         MonsterHitOutcome? outcome = null;
         await SendWorldRecord(p, id, [], null, atGate: () =>
@@ -66,11 +69,11 @@ public static class ArenaHazards
             double now = Math.Max(AreaTime(p), ProjectileWorldTime(p));
             var minion = attack with { Damage = attack.Damage.Scale(minionFactor) };
             foreach (var g in p.Golems.All.Values.Concat(p.Reservations.Fighters.Values).Concat(p.Summons.Fighters.Values).ToArray())
-                if (!g.Monster.Dead && inside(g.Monster.Walk.Position(now))) GolemTakeHitLocked(p, g, id, source, minion, now, area: true);
+                if (!g.Monster.Dead && inside(g.Monster.Walk.Position(now))) GolemTakeHitLocked(p, g, id, source, minion, now, area: true, actorSource);
             if (p.PlayerLife == 0 || !inside(p.Walk.Position(now))) return null;
             outcome = CommitMonsterHitLocked(p, id, source, attack, now, p.Walk.Position(now),
                 source.Walk.Position(now), false, p.NextActionSequence());
-            return outcome?.HitPacket;
+            return outcome is null ? null : actorSource ? outcome.HitPacket : [];
         });
         if (outcome is not null) await PresentMonsterHit(p, id, outcome);
     }
