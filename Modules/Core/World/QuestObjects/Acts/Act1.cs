@@ -106,6 +106,10 @@ sealed class Act1 : Act
                 On.Seen(UpperPrison, Act1Monsters.Brutus, "a1q2-SeenBrutus"),
                 On.Killed(UpperPrison, Act1Monsters.Brutus, "a1q2-KilledBrutus"),
                 On.Exit(UpperPrison, PrisonersGate, "a1q2-KilledBrutus"),
+                // The Warden's Chambers door beside Brutus (the BossArenaEntranceTransition at his cell) leads
+                // back to The Warden's Quarters and must not exist while he is alive: the arena holds the player
+                // until he dies.
+                new DisabledTeleportRule(UpperPrison, "a1q2-KilledBrutus"),
             },
             // a1q6 "The Marooned Mariner" (§10): Fairgraves stands on his ship in The Ship Graveyard (intact_ship.arm) and wants
             // the Allflame, which the wounded slave girl (a quest chest in The Ship Graveyard Cave's treasure room) gives.

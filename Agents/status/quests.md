@@ -74,6 +74,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - a1q2 "The Caged Brute": Brutus spawns in the Warden's
   section (`mapboss2`) with intro and chain-hook dialogue; Piety spawns in her room (`PietyPrison`) and plays her
   monologue on `SeenPietyPrison`; his death creates the exit to Prisoner's Gate, entered; Tarkleigh's reward is claimed.
+  The Warden's Chambers door beside him stays sealed until he dies (verified live).
   Docs: [12](../docs/protocol/12-quests.md) §9.
 - a1q6 "The Marooned Mariner": Fairgraves stands on his
   ship; "Marooned" gives the quest; the slave girl's chest in The Ship Graveyard Cave drops the Allflame; "Thank You"
