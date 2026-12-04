@@ -206,6 +206,18 @@ public sealed class SkillAdmissionCostTests
         Assert.Equal(0u, paidMana);
         Assert.Equal((uint)fireballBase, paidLife);
 
+        // Replica Covenant's added Energy Shield cost takes Fanaticism's less cost on a self-cast spell.
+        f.SetStats((Stat.BaseSkillGainEsCostPctOfManaCost, 200));
+        int baseEs = 2 * fireballBase;
+        Assert.Equal(baseEs, f.WireStat(fireball, Stat.EsCost));
+        f.SetStats((Stat.BaseSkillGainEsCostPctOfManaCost, 200), (Stat.FanaticismHandCastManaCostPlusPct, -75));
+        int fanaticCost = (int)decimal.Round(baseEs / 4m, MidpointRounding.AwayFromZero);
+        Assert.Equal(fanaticCost, f.WireStat(fireball, Stat.EsCost));
+        Assert.Equal(2 * heavyBase, f.WireStat(heavyStrike, Stat.EsCost));
+        player.EnergyShield.SetMaximum(100, refill: true);
+        Assert.True(Game.PayMana(player, fireball, out _, out _));
+        Assert.Equal(100u - (uint)fanaticCost, player.EnergyShield.Current);
+
         // 5. Rathpith Globe: sacrifices 10% current Life once per Spell use, skipped for attacks and useSpell: false (channel tick / Brand Recall).
         f.SetStats((Stat.SacrificePctLifeOnSpellSkill, 10));
         player.PlayerMana = 1000;
