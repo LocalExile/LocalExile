@@ -147,8 +147,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   and `SirusFight` for the Atlas variants. Authored casts, phases and bars are unchanged; the boss
   scene's host pass is 0.028 ms average / 1.269 ms peak.
   Code: `Modules/Core/Game/Monster/AreaEncounterHost.cs`, `EncounterContract.cs`.
-  Docs: [actor-runtime PLAN](../docs/refactor/actor-runtime/PLAN.md),
-  [07](../docs/refactor/actor-runtime/07-final-validation.md),
+  Docs: [actor-runtime](../docs/refactor/actor-runtime.md),
   [performance](../docs/dev/performance.md).
 - Monsters fight back: their first granted effect as a non-pathing skill with MonsterVarieties attack time, reach and
   level damage. Leap goats use their melee swing when their first attack is the leap damage payload.

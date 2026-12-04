@@ -1,0 +1,115 @@
+# Actor runtime refactor
+
+Status: done (2026-12-04). Scripted encounters no longer add per-player `AreaTick` rows, per-fight
+`Gate`s or static fight stores. The area runs one encounter pass per frame, binds every viewer, then
+steps each live encounter once. Authored boss behavior is unchanged.
+
+## Shape
+
+```text
+AreaFrames (one driver per area)
+  +-- AreaPhase.Ai
+        +-- AreaAiScheduler        one think clock per area
+        +-- AreaMonsterAiNext      one ordinary AI pass per area
+        +-- AreaEncounterHost      one encounter pass per area
+              +-- registry[(Area, Name)] -> factory
+              +-- live[(instance, Name)] -> IEncounter
+              +-- Bind(viewer) for every active viewer
+              +-- Step(runner, now) once
+
+IntentExecutor (one per area) -> one active action per body
+EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
+```
+
+- `AreaEncounterHost` is registered as an `AreaPhase.Ai` system after the ordinary AI pass. It runs
+  through `AsPlayer`, so sends and waits see the runner's frame values.
+- `EncounterPass` stores the running task. A pass that is still running makes the next frame skip;
+  a fault is observed and logged by the pass, never left unobserved.
+- `EncounterRegistration(Area, Name, Factory)` is the registry row. A repeat registration replaces
+  the factory in place and keeps its position. `EncounterRegistration.AllAreas` (`"*"`) runs after an
+  area's exact rows; the Atlas family uses it.
+- `IEncounter` is `Bind(viewer)`, `Step(runner, now)`, `Leaving(player)`, `Stop()`.
+- `EncounterContext` is created with the live object and carries stable services only. It never
+  captures a pass's runner or time.
+- `BossEncounter` is a thin optional base for authored fights that share phase/timeline plumbing; it
+  is not a second runtime.
+- Act 6-10 families register exact-area rows. The Atlas wildcard covers map and pinnacle arenas.
+  `GameModule.Load` owns `CleanupEncounters` and the single `EncounterLeaving` player-leaving route.
+
+## Invariants
+
+- One area pass, one scheduler and one executor per area.
+- Every active viewer is `Bind`-ed before the single `Step`.
+- One live encounter per `(area instance, registration name)`; a reload starts a new object.
+- No per-player `AreaTick`, no per-fight `Gate` and no static fight store for a migrated family.
+- No fire-and-forget fight start: the host/executor stores and observes the task.
+- One action per body: `Started == Completed + Cancelled + Active`.
+- `LifePhaseGate` remains the transition authority; a phase model mirrors it, never advances it.
+- Authored behavior stays in its class; the runtime changes ownership, not rotation or packets.
+- `SpawnedMonster` stays the actor. No ECS and no universal `Entity`.
+- Public `Game` methods and mod-visible types are unchanged; new runtime types are internal.
+- Exact-area rows run before `AllAreas` rows, so packet order is unchanged.
+- Kill hooks only report to the live encounter; the host's next `Step` applies the change.
+- On unload, `StopEncounters`/`CleanupEncounters` stop every live encounter before `RuleTables.Empty`.
+
+## Exceptions
+
+- **King in the Mists** keeps its `FightHost`: the authored fight is a long-lived task with
+  `AreaDelay`, maze, ritual and form changes, not a per-frame `Step`. `FightHost` stores one task per
+  actor id, rejects a duplicate live start, observes it, and cancels/clears it on unload. The
+  captured player remains the owner, so the fight still ends when that player leaves.
+- **Sirus in his home arena** keeps the static `Sirus.Fight` with its own `AreaTick`, `Gate` and
+  instance store: its intro, storm, phase and packet sequence are a large state machine.
+  `SirusFight` covers the Gauntlet/Standalone/Mirage varieties; `AtlasBossController.Matches` excludes
+  all Sirus actors.
+- **Hybrid campaign bosses** stay on their existing paths: Dominus, Malachai, Izaro, Piety,
+  Innocence, Daresso/Kaom, Solaris/Lunaris, Yugul, Kitava Act 5/10, EarlyAct and the Settlers bosses.
+  They need an ownership audit before a generic host can claim them. The remaining `AreaTick` rows
+  are these hybrids, framework or league work.
+
+## Tests and evidence
+
+- Focused host tests: pass guard, bind-before-step, register/replace in place, one live object across
+  passes, stop/clear.
+- Full suites on the merged head: Release build; Data 47/47; Core 568/568; Gateway **1486 passed,
+  1 skipped, 0 failed** (1487); `mod-compat` 9 published mods, 0 missing.
+- `PerfBench boss` (The Shaper, `MapWorldsShapersRealm`, seed 1, fixed adds; 75% intermission warmed,
+  50% measured): host pass **0.028 ms average / 1.269 ms peak** against the 4 ms per-area-frame
+  budget; executor invariant `ok`; phases 2. Planner 818.562 µs/step against the 728 reference
+  (within the shared-machine ±20% band).
+- Live co-op: Gruthkul before/after the 50% enrage and a Shaper 75% intermission in a shared campaign
+  instance sent the same cast packet hex to both connections, with one controller/fight start.
+- Known limitations: the King's captured-player owner; private arenas do not share a `/goto` party
+  instance; the Vastiri mummy `Use` wave was not repeated; the Stage 5 one-hit King run skipped the
+  92/73/55 rituals.
+
+## Rollback
+
+Revert stages in reverse order: 6 (contract), 5 (King), 4 (Act 6-10 batches), 3 (Atlas), 2
+(Gruthkul model), 1 (host). Each stage is independently revertible and leaves the game playable.
+Keep the ownership commits separate while a staged rollback is still possible.
+
+## Follow-ups
+
+- Give the King a long-running encounter contract, or split its loop into `Step` without changing
+  the authored script.
+- Move Sirus's home fight onto `IEncounter` and prove intro, phases, storm and death live.
+- Audit and migrate the hybrid bosses one family at a time.
+- Re-run the Act 6-10 co-op rows with joins before and after their first phase; use the map
+  device/portal path for private arenas.
+- Optional: split `Modules/Core/Game/Monster/` into subject folders after this refactor lands.
+
+## References
+
+- `Modules/Core/Game/Monster/AreaEncounterHost.cs` - host, pass, registry and live store.
+- `Modules/Core/Game/Monster/EncounterContract.cs` - `IEncounter`, context and registration.
+- `Modules/Core/Game/Monster/MonsterAiSystem.cs` - scheduler, ordinary AI pass and executor binding.
+- `Modules/Core/Game/Monster/IntentExecutor.cs` - one active action per body.
+- `Modules/Core/Game/Monster/MonsterControllers.cs` - scripted-variety registry and hooks.
+- `Modules/Core/Game/Monster/AtlasBosses.cs` - `AtlasEncounters` and the Atlas wildcard.
+- `Modules/Core/Game/Monster/KingInMists.cs` - `FightHost` and the long-lived fight.
+- `Modules/Core/Game/Monster/Sirus.cs` - the static home fight.
+- [Agents/status/monsters.md](../../../status/monsters.md) - the project status lines.
+- [dev/performance.md](../dev/performance.md) - the `boss` PerfBench scene and hot-path rules.
+- [dev/live-testing.md](../dev/live-testing.md) - the real-client recipe.
+- [dev/review-checklist.md](../dev/review-checklist.md) - the co-op/lifecycle gate.
