@@ -64,16 +64,17 @@ public static class RalakeshEncounter
     static readonly RuleTable<InstanceState, Fight> Fights = new();
     static readonly RuleTable<Player, ArenaHazards.Exposure> DesecrateExposures = new();
 
+    /// <summary>One step from the area host: the host already owns the single pass and the runner.</summary>
+    internal static async Task HostStep(Player player)
+    {
+        if (!Current(player) || !FightFor(player, out var fight)) return;
+        await fight.Step(player, AreaTime(player));
+    }
+
+    /// <summary>The rollback path until Batch B's co-op check: the old per-player tick with its gate.</summary>
     public static async Task Tick(Player player)
     {
-        if (player.Layout.Id != Area || !CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
-            return;
-        if (!Fights.TryGetValue(player.Instance, out var fight))
-        {
-            if (!player.Area.Monsters.Values.Any(m => m.Hostile && IsAvatar(m.Variety?.Id)))
-                return;
-            fight = Fights.GetValue(player.Instance, _ => new Fight(player));
-        }
+        if (!Current(player) || !FightFor(player, out var fight)) return;
         await fight.Gate.WaitAsync();
         try
         {
@@ -81,6 +82,22 @@ public static class RalakeshEncounter
                 await fight.Step(player, AreaTime(player));
         }
         finally { fight.Gate.Release(); }
+    }
+
+    static bool Current(Player player) =>
+        player.Layout.Id == Area && CurrentGameWork && player.Connection.PlayerSent
+        && !player.Closed && !player.LeavingArea && !player.Paused;
+
+    static bool FightFor(Player player, out Fight fight)
+    {
+        if (Fights.TryGetValue(player.Instance, out fight!)) return true;
+        if (!player.Area.Monsters.Values.Any(m => m.Hostile && IsAvatar(m.Variety?.Id)))
+        {
+            fight = null!;
+            return false;
+        }
+        fight = Fights.GetValue(player.Instance, _ => new Fight(player));
+        return true;
     }
 
     static bool IsAvatar(string? id) => id is Greust or Oak or Alira or Kraityn;

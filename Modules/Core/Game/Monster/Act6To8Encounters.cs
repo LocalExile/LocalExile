@@ -97,11 +97,11 @@ public static class Act6To8Encounters
         lifetime?.Own(RyslathaEncounter.CleanupOnUnload());
 
         // Act 7
-        GameEvents.AreaTick.Add(owner, GameEvents.InArea(MaligaroSanctumEncounter.Area, MaligaroSanctumEncounter.Tick));
+        BindEncounter(new(MaligaroSanctumEncounter.Area, nameof(MaligaroSanctumEncounter), null, MaligaroSanctumEncounter.HostStep));
         GameEvents.PlayerLeaving.Add(owner, (p, _) => MaligaroSanctumEncounter.Leaving(p));
         lifetime?.Own(MaligaroSanctumEncounter.CleanupOnUnload());
 
-        GameEvents.AreaTick.Add(owner, GameEvents.InArea(RalakeshEncounter.Area, RalakeshEncounter.Tick));
+        BindEncounter(new(RalakeshEncounter.Area, nameof(RalakeshEncounter), null, RalakeshEncounter.HostStep));
         GameEvents.PlayerLeaving.Add(owner, (p, _) => RalakeshEncounter.Leaving(p));
         lifetime?.Own(RalakeshEncounter.CleanupOnUnload());
 
