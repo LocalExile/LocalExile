@@ -35,6 +35,24 @@ public static class LootConstants
         return fallback;
     }
 
+    /// <summary>The enabled rows of <c>drop_reward_pools</c> pool <paramref name="poolId"/>, or null (logged once per data
+    /// revision as <c>[drops] reward pool missing</c>) so the caller can use its code fallback.</summary>
+    public static IReadOnlyList<GameDataStore.RewardPoolRow>? RewardPool(string poolId, DropDataProvider? provider = null)
+    {
+        provider ??= DropDataProvider.Default;
+        if (provider.Current.RewardPoolsOrEmpty.TryGetValue(poolId, out var rows))
+        {
+            var enabled = rows.Where(r => r.Enabled && r.Weight > 0).ToList();
+            if (enabled.Count > 0) return enabled;
+        }
+        lock (Gate)
+        {
+            if (!Logged.Add((provider, provider.Revision, "pool:" + poolId))) return null;
+        }
+        Console.WriteLine($"[drops] drop_reward_pools: missing pool {poolId}, using code fallback");
+        return null;
+    }
+
     internal static void LogMissing(DropDataProvider provider, long revision, string key, double fallback)
     {
         lock (Gate)

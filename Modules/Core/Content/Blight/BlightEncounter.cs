@@ -1433,8 +1433,8 @@ public sealed class BlightEncounter
         if (enhanced)
         {
             // Scarab of Invigoration: enhanced monsters grant substantially more item quantity & rarity.
-            roll.Quantity *= 1.5;
-            roll.Rarity *= 1.5;
+            roll.Quantity *= LootConstants.Get("blight.enhanced_monster.quantity_multiplier", 1.5);
+            roll.Rarity *= LootConstants.Get("blight.enhanced_monster.rarity_multiplier", 1.5);
         }
         // Blight bosses drop X anointed items (map_blight_bosses_drop_X_anointed_items).
         if (roll.Monster.Rarity == MonsterRarity.Unique)
