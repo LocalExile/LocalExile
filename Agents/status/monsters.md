@@ -197,6 +197,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   and `uses area skill`.
   Code: `AtlasBosses.cs`, `AreaEncounterHost.cs`.
   Docs: [actor-runtime stage 6](../docs/refactor/actor-runtime/06-encounter-contract.md).
+- All scripted encounters (Gruthkul, Atlas, Act 6-10, King) have one area owner through the area
+  encounter host; the ordinary AI planner is unchanged (PerfBench 701 µs/step vs the 728 reference).
+  Code: `Modules/Core/Game/Monster/AreaEncounterHost.cs`, `EncounterContract.cs`.
+  Docs: [actor-runtime stage 7](../docs/refactor/actor-runtime/07-final-validation.md).
 - Monsters fight back: their first granted effect as a non-pathing skill with MonsterVarieties attack time, reach and
   level damage. Leap goats use their melee swing when their first attack is the leap damage payload.
   Monsters swing when in reach and the player's life goes down after evasion, armour and block;

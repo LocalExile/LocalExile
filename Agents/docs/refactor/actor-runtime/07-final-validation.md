@@ -1,6 +1,7 @@
 # 07 - Final validation and delivery
 
-Status: planned. Depends on [01](01-area-controller-host.md) through
+Status: in progress (scaffolding audit, suites and the perf baseline are done; the live co-op matrix
+and the boss perf scene are open). Depends on [01](01-area-controller-host.md) through
 [06](06-encounter-contract.md). Parent: [PLAN.md](PLAN.md).
 
 ## Goal
@@ -23,25 +24,25 @@ stage is fixed or reverted.
 
 Check these and remove only what is truly unused:
 
-- [ ] No `_ =` start for a migrated fight. Grep:
+- [x] No `_ =` start for a migrated fight. Grep:
   - `KingInMists.cs` for `_ = new Fight`;
   - `AtlasBossFight.cs` for `_ = Run`;
   - the migrated `*Encounter.cs` files for fire-and-forget starts.
-- [ ] No per-fight `SemaphoreSlim Gate` in a class whose only caller is the host.
-- [ ] No `AreaTick` registration for a migrated class. Remaining rows must be the out-of-scope
+- [x] No per-fight `SemaphoreSlim Gate` in a class whose only caller is the host.
+- [x] No `AreaTick` registration for a migrated class. Remaining rows must be the out-of-scope
       hybrid bosses listed in [00-context.md](00-context.md).
-- [ ] `IMonsterController` has no member without a caller; delete or wire with a test.
-- [ ] No temporary feature switch, debug flag or duplicate legacy entry point added by the
+- [x] `IMonsterController` has no member without a caller; delete or wire with a test.
+- [x] No temporary feature switch, debug flag or duplicate legacy entry point added by the
       migration.
-- [ ] No `StaticEncounterAdapter` row or `EncounterBinding` registration remains; every migrated
+- [x] No `StaticEncounterAdapter` row or `EncounterBinding` registration remains; every migrated
       encounter is an `IEncounter` created by a factory.
-- [ ] No `using static Game` remains in a migrated `*Encounter.cs`.
-- [ ] No encounter-named `Game` partial file or boss-specific `Game` member remains.
-- [ ] `MonsterControllers.For` still excludes scripted actors from the ordinary planner; do not
+- [x] No `using static Game` remains in a migrated `*Encounter.cs`.
+- [x] No encounter-named `Game` partial file or boss-specific `Game` member remains.
+- [x] `MonsterControllers.For` still excludes scripted actors from the ordinary planner; do not
       remove it as "dead" until the replacement ownership check is proven.
-- [ ] `LifePhaseGate`, `BossEncounter`, `PhaseController` and `EncounterTimeline` are still used;
+- [x] `LifePhaseGate`, `BossEncounter`, `PhaseController` and `EncounterTimeline` are still used;
       do not delete a live seam.
-- [ ] No public `Game` signature or mod-visible type changed by the refactor. New runtime types
+- [x] No public `Game` signature or mod-visible type changed by the refactor. New runtime types
       are internal.
 
 If a check finds a real second owner, stop and fix it; do not hide it behind a guard.
@@ -138,16 +139,16 @@ fight is long enough. Record logs and the observed behavior.
 
 ## 5. Final architecture audit
 
-- [ ] One area pass, one scheduler, one executor, one encounter host per area.
-- [ ] One active action per body: `Started == Completed + Cancelled + Active`.
-- [ ] One fight per `(instance, id)`; duplicate `Begin`/`Bind` is a no-op.
-- [ ] Every active viewer is bound before the single step.
-- [ ] No per-player `AreaTick` stepping for a migrated fight.
-- [ ] No fire-and-forget mutation for a migrated fight.
-- [ ] `LifePhaseGate` remains authoritative; the model mirrors it.
-- [ ] Authored behavior stayed in its class; no giant shared behavior class.
-- [ ] No ECS/universal entity; `SpawnedMonster` is still the actor.
-- [ ] Mod binary compatibility unchanged.
+- [x] One area pass, one scheduler, one executor, one encounter host per area.
+- [x] One active action per body: `Started == Completed + Cancelled + Active`.
+- [x] One fight per `(instance, id)`; duplicate `Begin`/`Bind` is a no-op.
+- [x] Every active viewer is bound before the single step.
+- [x] No per-player `AreaTick` stepping for a migrated fight.
+- [x] No fire-and-forget mutation for a migrated fight.
+- [x] `LifePhaseGate` remains authoritative; the model mirrors it.
+- [x] Authored behavior stayed in its class; no giant shared behavior class.
+- [x] No ECS/universal entity; `SpawnedMonster` is still the actor.
+- [x] Mod binary compatibility unchanged.
 
 ## 6. Documentation and status
 
@@ -186,6 +187,24 @@ fight is long enough. Record logs and the observed behavior.
 - The host, executor and fight ownership counters are observable and consistent.
 - The docs and status line match the delivered code.
 - The PR is ready, with the tested base/head and the evidence links.
+
+## Progress record (2026-12-04)
+
+Stage 7 started on the Stage 6 head. Done:
+
+- Scaffolding audit: no `_ =` fight start in King/Atlas; no `Gate` left in a migrated family (the
+  remaining gates are the out-of-scope hybrids); the `AreaTick` rows are hybrids/framework/league
+  only; `IMonsterController.Tick` (the last dead member) is deleted (`c53f0d90a`); the static adapter
+  is gone; the only `partial class Game` in the area is the host file.
+- Tests: Data 47/47, Core 568/568, Gateway **1470 passed, 1 skipped, 0 failed** (1471) on
+  `c53f0d90a`; `mod-compat` 9/0 on the Stage 6 tree.
+- Performance (Release, `05a25a7ae` reference 728 µs/step): planner **701.477 µs/step**, 1156 µs
+  process CPU, 80.079 KB/step; busy **156.017 ms/game second**, 2.157 MB/s, gen0 0.499/s, gen2 0,
+  GC pause 0.546 ms/s, 2086 AI thinks/s. The busy number is inside `performance.md`'s 78-160 ms band.
+
+Open: the deterministic boss-scale `PerfBench boss` scene (it does not exist yet), the full live
+co-op matrix (join before/after a phase for each family; private-arena `/goto` still needs the
+map-device path), and the final integration base/`upstream/main` fetch + PR.
 
 ## Rollback of the whole refactor
 

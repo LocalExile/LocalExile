@@ -1,6 +1,6 @@
 # Session state — actor-runtime refactor
 
-Updated: 2026-12-04 (Stage 6 delivered; Stage 7 final validation next)
+Updated: 2026-12-04 (Stage 6 delivered; Stage 7 started: scaffolding/suites/perf done, live co-op open)
 Branch: `refactor/actor-runtime-stage-1`; run `git log -1` for the current head.
 Local base: `18ec3c584` (planning docs head); no PR, no push.
 Docs: `Agents/docs/refactor/actor-runtime/` (`PLAN.md`, `00`-`07`, `RESEARCH.md`, this file).
@@ -105,15 +105,26 @@ decision ([06c](06c-mob-authoring.md#public-hook-decision)).
 - Final Gateway suite on the Stage 6 tree: **1470 passed, 1 skipped, 0 failed** (1471 total);
   Data 47/47, Core 568/568; `mod-compat` 9 published mods, 0 missing server references.
 - Stage 5 and Stage 6 are delivered (see [05](05-king-in-the-mists.md#evidence) and
-  [06d](06d-migration-batches.md#evidence-table)); next is Stage 7 (final validation). King stays on
-  its `FightHost` (recorded exception).
+  [06d](06d-migration-batches.md#evidence-table)). Stage 7 is in progress: scaffolding audit, dead
+  `IMonsterController.Tick` removal (`c53f0d90a`), final suites and the perf baseline are done; the
+  boss perf scene and the live co-op matrix are open. King stays on its `FightHost` (exception).
+
+## Stage 7 progress (2026-12-04)
+
+- Data 47/47, Core 568/568, Gateway **1470 passed, 1 skipped, 0 failed** (1471) on `c53f0d90a`.
+- PerfBench (Release): planner 701.477 µs/step (ref 728), busy 156.017 ms/game second (78-160 band),
+  2.157 MB/s, gen0 0.499/s, gen2 0, pause 0.546 ms/s.
+- Open: `PerfBench boss` scene (does not exist), live co-op join-before/after-phase matrix, final
+  `upstream/main` fetch + tested base/head.
 
 ## Next exact actions
 
-1. Stage 7: read [07-final-validation.md](07-final-validation.md); run the final matrix (Data/Core/
-   Gateway/AI), remove any remaining scaffolding, run the live co-op matrix and boss-scale perf, and
-   update docs/status.
-2. Keep `SESSION.md` current after each commit.
+1. Add the deterministic boss-scale `PerfBench boss` scene and record its host-pass average/peak.
+2. Run the live co-op matrix (join before/after a phase per family); use the map device/portal path
+   for private arenas, because `/goto` gives the second player its own instance.
+3. Fetch `upstream/main`, rerun the full matrix on the final head, and update
+   [07](07-final-validation.md)/status with the tested base/head.
+4. Keep `SESSION.md` current after each commit.
 
 ## Research links (read in full; details/limits in RESEARCH.md)
 
