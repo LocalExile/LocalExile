@@ -54,6 +54,10 @@ public static partial class Game
     public static void CorruptDrops(List<ItemDrops.Drop> drops) =>
         CorruptDrops(Program.Items, Rolls, Uniques, MapDevices, Drops.UniqueWeight, drops, 100, Random.Shared);
 
+    // The same with the caller's rng: a drop transform rolls its corruption from the kill's roll, not a process-wide one.
+    public static void CorruptDrops(List<ItemDrops.Drop> drops, Random rng) =>
+        CorruptDrops(Program.Items, Rolls, Uniques, MapDevices, Drops.UniqueWeight, drops, 100, rng);
+
     public static void CorruptDrops(Player player, List<ItemDrops.Drop> drops, int chance, Random rng) =>
         CorruptDrops(ItemsFor(player), RollsFor(player), UniquesFor(player), MapDevices, DropsFor(player).UniqueWeight, drops, chance, rng);
 

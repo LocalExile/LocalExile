@@ -351,7 +351,7 @@ public static class DeepwaterChartStats
 
         // 7. Items drop corrupted (uses Core/Game's shared CorruptDrops rule).
         if (rules.DropCorrupted)
-            global::Game.CorruptDrops(drops);
+            global::Game.CorruptDrops(drops, rng);
     }
 
     static ItemDrops.Drop? RollUniqueJewellery(ItemCatalog catalog, UniqueCatalog uniques, string itemClass, int itemLevel, Random rng, Func<string, double>? uniqueWeight)
