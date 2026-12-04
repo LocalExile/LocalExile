@@ -46,6 +46,13 @@ public sealed class BuffWireShapeTests
         Assert.Equal([0u], BuffRows.Spec(bark, 0x1000, null).List);
         Assert.Equal(InstanceEntities.AddBuff(0x1000, 5, bark, 0x1000, stacks: 2, list: [3u]),
             new Buff(bark, 0x1000, Stacks: 2, List: [3u]).Add(0x1000, 5));
+
+        // WinterBrandIntensity reads stages/maxStages even though the BuffDefinitions behaviour name is empty.
+        ushort winter = BuffRows.Find("immolation_brand_burn");
+        Assert.Equal([0u, 1u], BuffRows.Spec(winter, 0x1000, null).List);
+        Assert.Equal([7u, 1u], BuffRows.WireList(BuffRows.Of(winter), [7u]));
+        Assert.Equal(InstanceEntities.AddBuff(701, 6, winter, 0x1000, list: [7u, 20u]),
+            new Buff(winter, 0x1000, List: [7u, 20u]).Add(701, 6));
     }
 
     [Fact]
