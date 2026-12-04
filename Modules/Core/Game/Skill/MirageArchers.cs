@@ -29,19 +29,26 @@ public static partial class Game
 
     public sealed partial class ProjectileSession
     {
-        sealed class Archer(ushort skill, SupportedGem source)
+        sealed class Archer(ushort skill, SupportedGem source, bool attached, (int X, int Y) origin)
         {
             public readonly ushort Skill = skill;
             public readonly SupportedGem Source = source;
+            public readonly bool Attached = attached;
+            public readonly (int X, int Y) Origin = origin;
             public long Expires, NextAttack;
             public uint Actor;
             public ushort Buff;
             public bool BuffShown;
         }
-        Archer? archer;
+        readonly List<Archer> archers = [];
 
         // The archer's look (MirageArcherDisplayBuff reads list 0..2).
         static readonly Buff MirageDisplay = new(1748, Visual: 802, List: [0, 0, 0]);
+
+        void EndAllMirages(bool retire = false)
+        {
+            foreach (var a in archers.ToArray()) EndMirage(a, retire);
+        }
 
         void StartMirage(Archer current)
         {
@@ -51,9 +58,9 @@ public static partial class Game
             current.Buff = Player.NextBuff++;
             Enqueue(async () =>
             {
-                bool Current() => Active && ReferenceEquals(archer, current);
+                bool Current() => Active && archers.Contains(current);
                 if (!Current()) return;
-                var at = Player.Walk.Position(Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
+                var at = current.Attached ? Player.Walk.Position(Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond) : current.Origin;
                 var stats = new Dictionary<uint, int>(current.Source.Stats);
                 if (Stat.SkillUsedByMirageArcher is var mirage) stats[mirage] = 1;
                 var skill = SkillsFor(Player).FindByRow(current.Skill, current.Source.Effect, current.Source.Level,
@@ -61,7 +68,7 @@ public static partial class Game
                 await SpawnMonster(Player, variety, (byte)Math.Clamp(Player.Pools.Level, 1, 100),
                     MonsterRarity.Normal, at.X, at.Y, friendly: true, log: false,
                     ownedLooks: Looks(Player, ItemsOf(Player)), ownedSkills: skill is null ? [] : [skill],
-                    attachTo: (Player.Id, "Head_Attachment", 0, 3), ownedCurrent: Current,
+                    attachTo: current.Attached ? (Player.Id, "Head_Attachment", 0, 3) : null, ownedCurrent: Current,
                     owned: (id, actor) =>
                     {
                         current.Actor = id;
@@ -70,15 +77,18 @@ public static partial class Game
                 if (current.Actor == 0) return;
                 if (!Current()) return;
                 Player.Area.Buffs.Set(current.Actor, MirageDisplay);
-                current.BuffShown = true;
-                // Native MirageArcherVisualBuff reads list[0] in its constructor and destructor.
-                Player.Area.Buffs.Set(Player.Id, new(1017, Player.Id, List: [0]));
+                if (current.Attached)
+                {
+                    current.BuffShown = true;
+                    // Native MirageArcherVisualBuff reads list[0] in its constructor and destructor.
+                    Player.Area.Buffs.Set(Player.Id, new(1017, Player.Id, List: [0]));
+                }
             });
         }
 
         void EndMirage(Archer current, bool retire = false)
         {
-            if (ReferenceEquals(archer, current)) archer = null;
+            archers.Remove(current);
             if (current.Actor != 0)
             {
                 Player.Area.Monsters.Remove(current.Actor);
@@ -87,12 +97,12 @@ public static partial class Game
             if (retire)
             {
                 if (current.Actor != 0) Player.RetiredCombatObjects.Add(current.Actor);
-                if (current.BuffShown) Player.Area.Buffs.Clear(Player.Id, 1017, Player.Id);
+                if (current.BuffShown && !archers.Any(a => a.BuffShown)) Player.Area.Buffs.Clear(Player.Id, 1017, Player.Id);
                 return;
             }
             Enqueue(async () =>
             {
-                if (current.BuffShown) Player.Area.Buffs.Clear(Player.Id, 1017, Player.Id);
+                if (current.BuffShown && !archers.Any(a => a.BuffShown)) Player.Area.Buffs.Clear(Player.Id, 1017, Player.Id);
                 if (current.Actor != 0)
                     await SendWorldRemoval(Player, current.Actor);
             });
@@ -215,20 +225,39 @@ public static partial class Game
                 * Math.Max(0, 1 + (PlayerStat(Stat.MirageArcherDurationPlusPct) + Own(Stat.MirageArcherDurationPlusPct)) / 100d);
             if (seconds <= 0) return;
             long end = Runtime.Now + ProjectileRuntime.Time(seconds);
-            if (archer is { } old && old.Skill == shot.SourceSkill && SameTriggerSource(old.Source, source))
+            bool detached = PlayerStat(Stat.MirageArchersDoNotAttach) != 0;
+            double nowAtSummon = Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
+            var summonPos = this.Player.Walk.Position(nowAtSummon);
+            if (detached)
             {
-                old.Expires = end;
-                return;
+                int maxArchers = Math.Max(1, 1 + Math.Max(0, PlayerStat(Stat.AdditionalMaxMirageArchers)));
+                int minRadius = Math.Max(0, PlayerStat(Stat.CannotSummonMirageArcherIfNearMirageArcherRadius));
+                foreach (var existing in archers)
+                {
+                    if (!existing.Attached && minRadius > 0 && Dist(summonPos, existing.Origin) < minRadius)
+                        return;
+                }
+                while (archers.Count >= maxArchers)
+                    EndMirage(archers[0]);
             }
-            if (archer is { } previous) EndMirage(previous);
-            var current = archer = new Archer(shot.SourceSkill, source) { Expires = end };
+            else
+            {
+                if (archers.Count == 1 && archers[0].Attached && archers[0].Skill == shot.SourceSkill && SameTriggerSource(archers[0].Source, source))
+                {
+                    archers[0].Expires = end;
+                    return;
+                }
+                EndAllMirages();
+            }
+            var current = new Archer(shot.SourceSkill, source, attached: !detached, origin: summonPos) { Expires = end };
+            archers.Add(current);
             StartMirage(current);
             double factor = Math.Max(.01, 1 + Own(Stat.SupportMirageArcherAttackSpeedPlusPctFinal) / 100d);
             long Interval() => Math.Max(ProjectileRuntime.TickQuanta, ProjectileRuntime.Time(SupportedAttackSeconds(this.Player, current.Skill) / factor));
             current.NextAttack = Runtime.Now + Interval();
             void Fire()
             {
-                if (!ReferenceEquals(archer, current)) return;
+                if (!archers.Contains(current)) return;
                 if (Runtime.Now >= current.Expires || this.Player.PlayerLife == 0 || !WeaponProfileFor(this.Player, activeSet: true).Bow
                     || !SameTriggerSource(current.Source, SupportedSkill(this.Player, current.Skill)))
                 {
@@ -238,7 +267,7 @@ public static partial class Game
                 if (Runtime.Now >= current.NextAttack)
                 {
                     double now = Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
-                    var from = this.Player.Walk.Position(now);
+                    var from = current.Attached ? this.Player.Walk.Position(now) : current.Origin;
                     var target = MirageTarget(Player.Area, from, now);
                     if (target is { } aim)
                     {
@@ -247,18 +276,21 @@ public static partial class Game
                         {
                             if (current.Actor != 0)
                             {
-                                if (this.Player.Area.Monsters.TryGetValue(current.Actor, out var actor)) actor.Walk.Teleport(from.X, from.Y, now);
-                                WorldRecords(current.Actor, () => ReferenceEquals(archer, current)
+                                if (current.Attached && this.Player.Area.Monsters.TryGetValue(current.Actor, out var actor)) actor.Walk.Teleport(from.X, from.Y, now);
+                                WorldRecords(current.Actor, () => archers.Contains(current)
                                     ? [InstanceProtocol.ActionStarted(current.Actor, from.X, from.Y, aim.X, aim.Y,
                                         current.Skill, 0xffff, 0x0408), InstanceProtocol.ActionEnded(current.Actor)] : null);
                             }
                             var crit = CaptureSkillCriticalRoll(this.Player, current.Skill);
+                            // Occupying Force: a detached archer shoots from where it stands, so the volley's travel (Arrow
+                            // Nova's payload) and a rain's line (Artillery) start there, not at the player.
+                            (int X, int Y)? detachedFrom = current.Attached ? null : (from.X, from.Y);
                             if (ArrowRain(SkillsFor(this.Player).EffectId(gem.Effect)))
-                                ReleaseArrowRain(this, current.Skill, gem, ((int X, int Y))aim, crit, 0, mirage: true);
+                                ReleaseArrowRain(this, current.Skill, gem, ((int X, int Y))aim, crit, 0, mirage: true, from: detachedFrom);
                             else if (ResolveProjectileDefinition(gem.Effect) is not null)
                             {
                                 var use = CaptureGemProjectile(this.Player, this, current.Skill, gem, ((int X, int Y))aim, crit,
-                                    fromMirage: true);
+                                    from: detachedFrom, fromMirage: true);
                                 Runtime.Release(use with { Seed = ++seed, Payload = MirageOffense(this.Player, (ProjectileOffense)use.Payload!) });
                             }
                         }

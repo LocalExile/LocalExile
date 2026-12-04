@@ -303,7 +303,7 @@ public static partial class Game
             DamagePacket Resolve(DamagePacket basis) => PlayerHitDamage.Resolve(basis, StatValue, conversion,
                 spell: false, area: true, secondary: true, supportModifiers: supports);
             ReleaseSkillCorpseExplosion(this, death.Entity, corpse, death.At, now, mark.Radius,
-                DamagePacket.Of(DamageType.Lightning, raw, raw), Resolve,
+                DamagePacket.Of(DamageType.Lightning, raw, raw), Resolve, stats,
                 Penetration.Of(stats, Stats, attack: false, skill: mark.Stats),
                 StatValue(Stat.CannotPenetrateOrIgnoreElementalResistances), "Voltaxic Burst");
         }

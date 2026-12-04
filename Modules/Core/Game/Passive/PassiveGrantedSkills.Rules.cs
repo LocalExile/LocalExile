@@ -146,14 +146,15 @@ public static partial class Game
     {
         var passives = player.Character.Passives;
         var ascendancy = player.Character.MainAscendancy.Allocated;
-        if (passives.Count == 0 && ascendancy.Count == 0) return false;
+        ushort forbidden = ForbiddenPassives.GrantedFor(player) ?? 0;
+        if (passives.Count == 0 && ascendancy.Count == 0 && forbidden == 0) return false;
         bool hardMode = LeagueFor(player).HardMode;
-        int hash = PassiveNodesHash(passives, ascendancy);
+        int hash = unchecked(PassiveNodesHash(passives, ascendancy) * 31 + forbidden);
         var cache = PassiveSpiderGrantCaches.GetOrCreateValue(player);
         if (cache.PassivesCount == passives.Count && cache.AscendancyCount == ascendancy.Count
             && cache.NodeHash == hash && cache.HardMode == hardMode)
             return cache.HasGrant;
-        ushort[] nodes = [.. passives, .. ascendancy];
+        ushort[] nodes = forbidden == 0 ? [.. passives, .. ascendancy] : [.. passives, .. ascendancy, forbidden];
         cache.PassivesCount = passives.Count;
         cache.AscendancyCount = ascendancy.Count;
         cache.NodeHash = hash;
@@ -245,7 +246,7 @@ public static partial class Game
     {
         var passives = PassivesFor(player);
         var passiveGrants = (LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills)
-            .For([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player)])
+            .For([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)])
             .Where(g => passives.Find(g.Node)?.Stats.Any(s => s.Key == key && s.Value != 0) == true);
         return passiveGrants.Concat(TattooTriggeredGrantsLocked(player, key));
     }
@@ -292,7 +293,7 @@ public static partial class Game
     // Only skills with an executor join the skill list (the client would otherwise offer a skill that does nothing).
     static IReadOnlyList<PassiveGrantedSkills.Grant> GrantedSkillsOf(Player player)
     {
-        ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player)];
+        ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)];
         var catalog = LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills;
         return [.. catalog.For(nodes)
             .Where(g => AuraCatalog.Supported(g.EffectId) || IsRelicSkill(g.EffectId) || IsPassiveSpectralCompanion(g.EffectId)
@@ -332,16 +333,18 @@ public static partial class Game
     {
         var passives = player.Character.Passives;
         var ascendancy = player.Character.MainAscendancy.Allocated;
-        if (passives.Count == 0 && ascendancy.Count == 0) return null;
+        ushort forbidden = ForbiddenPassives.GrantedFor(player) ?? 0;
+        if (passives.Count == 0 && ascendancy.Count == 0 && forbidden == 0) return null;
         bool hardMode = LeagueFor(player).HardMode;
         int hash = 17;
         foreach (ushort n in passives) hash = unchecked(hash * 31 + n);
         foreach (ushort n in ascendancy) hash = unchecked(hash * 31 + n);
+        hash = unchecked(hash * 31 + forbidden);
         var cache = RelicTriggerCaches.GetOrCreateValue(player);
         if (cache.PassivesCount == passives.Count && cache.AscendancyCount == ascendancy.Count
             && cache.NodeHash == hash && cache.HardMode == hardMode)
             return cache.Result;
-        ushort[] nodes = [.. passives, .. ascendancy];
+        ushort[] nodes = forbidden == 0 ? [.. passives, .. ascendancy] : [.. passives, .. ascendancy, forbidden];
         uint? enables = Stat.CanTriggerSummonElementalRelicOnNearbyAllyKillOrOnHitRareOrUnique;
         (PassiveGrantedSkills.Grant Grant, int AllyRadius)? result = null;
         if (PassiveBuffAuras.AllyAurasFor(nodes, hardMode).FirstOrDefault(a => a.Stats.Any(s => s.Key == enables && s.Value != 0))
@@ -426,7 +429,7 @@ public static partial class Game
 
     static IEnumerable<PassiveGrantedSkills.Grant> FootstepGrantsOf(Player player)
     {
-        List<ushort> nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated];
+        List<ushort> nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. ForbiddenPassives.GrantedArrayFor(player)];
         foreach (var g in (LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes))
             if (PassiveGrantedSkills.IsFootstepSkill(g.EffectId)) yield return g;
         var seenItemEffects = new HashSet<(int Effect, int Level)>();
@@ -541,7 +544,8 @@ public static partial class Game
         (uint, int)[]? supportModifiers = null;
         if (skill.Node != 0)
         {
-            if (!player.Character.Passives.Contains(skill.Node) && !player.Character.MainAscendancy.Allocated.Contains(skill.Node)) return;
+            if (!player.Character.Passives.Contains(skill.Node) && !player.Character.MainAscendancy.Allocated.Contains(skill.Node)
+                && ForbiddenPassives.GrantedFor(player) != skill.Node) return;
             own = SkillsFor(player).EffectStats(skill.Effect, skill.Level).ToDictionary(v => v.Item1, v => v.Item2);
         }
         else
@@ -643,7 +647,7 @@ public static partial class Game
                 + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, own);
             var hitRolls = HitRollsFor(playerStats);
             var damageRoll = hitRolls.WithoutDamageScaling().ForSkill(Own, spell: true,
-                elementalSkill: IsElementalSkill(player, skill.Effect));
+                elementalSkill: IsElementalSkill(player, skill.Effect), area: true);
             long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, own);
             bool rageGranted = false;
             var deaths = new List<(uint Id, SpawnedMonster M)>();
