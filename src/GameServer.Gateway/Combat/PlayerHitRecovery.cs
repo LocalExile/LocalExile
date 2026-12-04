@@ -43,6 +43,7 @@ public sealed class PlayerHitRecovery
             || hit.Suppressed && get(Stat.CannotBeStunnedBySuppressedSpellDamage) != 0
             || hit.OnlyPhysical && get(Stat.CannotBeStunnedByHitsOfOnlyPhysicalDamage) != 0
             || hit.Blocked && get(Stat.CannotBeStunnedByBlockedHits) != 0
+            || hit.HasCurrentEnergyShield && get(Stat.OccultistImmuneToStunWhileHasEnergyShield) != 0
             // Unwavering Stance: "Cannot be Stunned".
             || get(Stat.KeystoneUnwaveringStance) != 0
             || get(Stat.MaximumLifeIsOne) != 0
@@ -90,7 +91,8 @@ public sealed class PlayerHitRecovery
                 or Stat.CannotBeStunnedBySpells or Stat.CannotBeStunnedBySuppressedSpellDamage or Stat.CannotBeStunnedByBlockedHits
                 or Stat.CannotBeStunnedWhileLeeching or Stat.CannotBeStunnedWith25Rage
                 or Stat.CannotBeStunnedWhileNoGemsInHelmet
-                or Stat.CannotBeStunnedIfHaveBeenStunnedOrBlockedStunningHitInPast2Seconds)
+                or Stat.CannotBeStunnedIfHaveBeenStunnedOrBlockedStunningHitInPast2Seconds
+                or Stat.CannotBeStunnedWhileAtMaxEnduranceCharges)
         || name.StartsWith("base_cannot_be_stunned_", StringComparison.Ordinal)
         || name.Contains("avoid_stun", StringComparison.Ordinal)
             && id is not (Stat.AvoidStunPct or Stat.BaseAvoidStunPct or Stat.AvoidStun35PctPerActiveHerald)

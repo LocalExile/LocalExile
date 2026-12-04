@@ -238,7 +238,7 @@ public static partial class Game
             guardSpawnable: row => Spawnable(row) && Monsters.Find(row.ToString()) is { } guardVariety && Emerges.Kind(guardVariety) == EmergeKind.None,
             scatterable: scatterable,
             localTransitions: localTransitions,
-            additionalPacks: [.. MapScarabPacks.Requests(mapMods), .. MapInfluence.Requests(mapMods), .. MapStatMonsters.Requests(mapMods)],
+            additionalPacks: [.. MapScarabPacks.Requests(mapMods, area), .. MapInfluence.Requests(mapMods), .. MapStatMonsters.Requests(mapMods)],
             ordinaryPacks: mapMods?.Get(Stat.MapMonstrousTreasureNoMonsters) is not > 0,
             grounds: layout.Level?.Grounds);
         if (isMapArea) spawns = MapAllflame.ReplacePacks(spawns, mapMods, player.Seed,

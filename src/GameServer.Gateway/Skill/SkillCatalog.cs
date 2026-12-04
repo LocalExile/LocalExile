@@ -19,6 +19,7 @@ public sealed class SkillCatalog
     {
         this.folder = folder;
         this.hardMode = hardMode;
+        LoadActiveSkillRows();
         _tables = Tables.Load(folder);
         _skillTypes = new(folder);
         _modeEffects = LoadModeEffects();
@@ -237,6 +238,8 @@ public sealed class SkillCatalog
         }
         if (quality > 0 && t.Quality.TryGetValue(effectRow, out var perQuality))
             foreach (var (s, permille) in perQuality) stats[(uint)s + 1] = stats.GetValueOrDefault((uint)s + 1) + permille * quality / 1000;
+        if (GameEvents.GemLevelStats.Any && EffectId(effectRow) is { } effectId)
+            GameEvents.RunGemLevelStats(effectId, level, stats);
         return [.. stats.Select(kv => (kv.Key, kv.Value))];
 
         void Put(uint name, int value) { if (name is var k) stats[k] = value; }
@@ -604,6 +607,11 @@ public sealed class SkillCatalog
         return r.ManaFlat == 0 && r.ManaPercent == 0 && r.LifeFlat == 0 && r.LifePercent == 0
             ? null : new(r.ManaFlat, r.ManaPercent, r.LifeFlat, r.LifePercent);
     }
+
+    /// <summary>The input paired with base_skill_no_reservation on this effect's ActiveSkills row.</summary>
+    public uint? ReservationExemptionInput(int effectRow) =>
+        _activeSkillOfEffect.TryGetValue(effectRow, out int active) && _reservationInputs.TryGetValue(active, out uint input)
+            ? input : null;
 
     // Unmodified mana and life costs from GrantedEffectsPerLevel. Percentage costs use whole percentage points.
     public (int ManaFlat, int ManaPercent, int LifeFlat, int LifePercent) BaseResourceCosts(int effectRow, int level)
@@ -1052,19 +1060,21 @@ public sealed class SkillCatalog
     }
 
     /// <summary>An ActiveSkills row by its Id, or nothing when the tables are missing.</summary>
-    private readonly Dictionary<string, int> _activeSkillRows = LoadActiveSkillRows();
+    private readonly Dictionary<string, int> _activeSkillRows = new(StringComparer.Ordinal);
+    private readonly Dictionary<int, uint> _reservationInputs = [];
 
-    static Dictionary<string, int> LoadActiveSkillRows()
+    void LoadActiveSkillRows()
     {
-        var result = new Dictionary<string, int>(StringComparer.Ordinal);
-        if (ClientTables.TableOrNull("ActiveSkills") is not { } active) return result;
-        int row = 0;
-        foreach (var r in active)
+        if (ClientTables.TableOrNull("ActiveSkills") is not { } active) return;
+        _activeSkillRows.EnsureCapacity(active.Count);
+        foreach (var skill in active)
         {
-            if (r.Text("Id") is { } id) result.TryAdd(id, row);
-            row++;
+            if (skill.Text("Id") is { } id) _activeSkillRows.TryAdd(id, skill.Index);
+            int slot = Array.IndexOf(skill.Ints("Output_StatKeys"), (int)Stat.BaseSkillNoReservation - 1);
+            if (slot < 0) continue;
+            int[] inputs = skill.Ints("Input_StatKeys");
+            if (slot < inputs.Length && inputs[slot] >= 0) _reservationInputs.Add(skill.Index, (uint)inputs[slot] + 1);
         }
-        return result;
     }
 
     /// <summary>Each GrantedEffects row's base ActiveSkills row: its own ActiveSkills row, or the row its

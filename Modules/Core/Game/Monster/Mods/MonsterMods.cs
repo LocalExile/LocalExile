@@ -407,7 +407,7 @@ public static partial class Game
             && additionalElementalTakenPct == 0 ? common
             : MonsterDamageTaken(m, spell, now, elemental: true, hit: true, chaos: false,
                 increasedPct: (double)additionalTakenPct + additionalElementalTakenPct, mineAuraTaken: mineAuraTaken);
-        double withered = hasChaos ? WitheredTaken(m, now) : 0;
+        double withered = hasChaos ? WitheredTaken(m, now) + HinderChaosDamageTakenPct(m, now) : 0;
         double chaos = withered == 0 ? common : MonsterDamageTaken(m, spell, now, elemental: false, hit: true, chaos: false,
             increasedPct: additionalTakenPct + withered, mineAuraTaken: mineAuraTaken);
         double chill = hasCold ? m.Ailments.ColdDamageTakenFromChillPct(now) : 0;
@@ -501,6 +501,9 @@ public static partial class Game
         if (stats.GetValueOrDefault(Stat.SelfTakeNoExtraDamageFromCriticalStrikesIfHaveBeenCritRecently) != 0
             && AreaTime(player) - player.LastCritTakenAt <= RecentEvents.WindowSeconds)
             return 100;
+        if (stats.GetValueOrDefault(Stat.SelfTakeNoExtraDamageFromCriticalStrikesWhileAffectedByElusive) != 0
+            && ElusiveFactor(player) > 0)
+            return 100;
         return SelfCriticalReduction(name => name is var key ? stats.GetValueOrDefault(key) : 0);
     }
 
@@ -527,8 +530,15 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? skill = null, IReadOnlyDictionary<uint, int>? attacker = null, uint playerId = 0) =>
         MonsterBlocks(m, random, spell, now, skill, attacker, projectile: false, playerId: playerId);
 
+    public static bool MonsterBlocks(SpawnedMonster m, Random random, bool spell, double now,
+        IReadOnlyDictionary<uint, int>? skill, IReadOnlyDictionary<uint, int>? attacker, uint playerId,
+        SkillCatalog.Unarmed? weapon = null, string? weaponClass = null, IReadOnlyDictionary<uint, int>? weaponLocal = null) =>
+        MonsterBlocks(m, random, spell, now, skill, attacker, projectile: false, playerId: playerId, weapon: weapon,
+            weaponClass: weaponClass, weaponLocal: weaponLocal);
+
     static bool MonsterBlocks(SpawnedMonster m, Random random, bool spell, double now,
-        IReadOnlyDictionary<uint, int>? skill, IReadOnlyDictionary<uint, int>? attacker, bool projectile, uint playerId = 0)
+        IReadOnlyDictionary<uint, int>? skill, IReadOnlyDictionary<uint, int>? attacker, bool projectile, uint playerId = 0,
+        SkillCatalog.Unarmed? weapon = null, string? weaponClass = null, IReadOnlyDictionary<uint, int>? weaponLocal = null)
     {
         if (TargetStateModifiers.CannotBeBlockedOrSuppressed(m, now, playerId, attacker, skill)) return false;
         var effects = m.Effects;
@@ -539,8 +549,11 @@ public static partial class Game
         static int Skill(IReadOnlyDictionary<uint, int>? skill, uint name) => skill?.GetValueOrDefault(name) ?? 0;
         if (!spell && ((attacker?.GetValueOrDefault(Stat.YourAttacksCannotBeBlocked) ?? 0) != 0
             || Skill(skill, Stat.YourAttacksCannotBeBlocked) != 0)) return false;
+        long swordReduce = MasteryMechanics.SwordReduceEnemyBlockPct(
+            skill, attacker, weaponClass ?? weapon?.ItemClass, weaponLocal ?? weapon?.LocalSources, spell);
         long globalReduce = spell ? 0 : Math.Max(0L, (long)Skill(skill, Stat.GlobalReduceEnemyBlockPct)
-            + (!ReferenceEquals(skill, attacker) ? (attacker?.GetValueOrDefault(Stat.GlobalReduceEnemyBlockPct) ?? 0) : 0));
+            + (!ReferenceEquals(skill, attacker) ? (attacker?.GetValueOrDefault(Stat.GlobalReduceEnemyBlockPct) ?? 0) : 0)
+            + swordReduce);
         long chance = baseChance - Math.Max(0L, Skill(skill, Stat.SupportReduceEnemyBlockAndSpellBlockPct)) - globalReduce;
         if (m.OverpoweredUntil > now) chance -= m.OverpoweredPercent;
         if (chance <= 0 || random.Next(100) >= chance) return false;

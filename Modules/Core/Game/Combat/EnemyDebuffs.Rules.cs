@@ -480,6 +480,8 @@ public static partial class Game
             intimidateRadius = Math.Max(intimidateRadius, 60);
         if (intimidateRadius > 0)
             auras.Add(new(0, "NearbyEnemiesAreIntimidatedUnique__1", IntimidatedBuffRow, intimidateRadius, [3], []));
+        if (DynamicScalingStats.NearbyUnnerveRadius(playerStats) is int unnerveRadius and > 0)
+            auras.Add(new(0, "NearbyEnemiesAreUnnervedUnique__1", UnnervedBuffRow, unnerveRadius, [3], []));
         bool alive = player.PlayerLife > 0;
         int crushRage = playerStats.GetValueOrDefault(Stat.NearbyEnemiesAreCrushedWhileYouHaveXRage);
         if (alive && crushRage > 0 && playerStats.GetValueOrDefault(Stat.CurrentRage) >= crushRage)
@@ -636,7 +638,7 @@ public static partial class Game
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
         ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated,
             .. player.Character.DescendancyNodes, .. AllocatedClusterNotableGraphIds(player),
-            .. AnointPassives.GrantedFor(player)];
+            .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)];
         bool hardMode = LeagueFor(player).HardMode;
         // Outside the lock: the first call loads the aura table from PassiveSkills.
         var all = PassiveBuffAuras.EnemyAurasFor(nodes, hardMode, EnemyAuraActs);
@@ -646,7 +648,7 @@ public static partial class Game
             now = AreaTime(player);
             ushort[] currentNodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated,
                 .. player.Character.DescendancyNodes, .. AllocatedClusterNotableGraphIds(player),
-                .. AnointPassives.GrantedFor(player)];
+                .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)];
             bool currentHardMode = LeagueFor(player).HardMode;
             var current = nodes.SequenceEqual(currentNodes) && hardMode == currentHardMode ? all
                 : PassiveBuffAuras.EnemyAurasFor(currentNodes, currentHardMode, EnemyAuraActs);

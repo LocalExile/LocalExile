@@ -116,6 +116,7 @@ public static partial class Game
 
     public static void CommitAcceptedKillLocked(Player player, uint victimId, SpawnedMonster monster, double now, bool playerKill, List<PlayerMinions.AcceptedCharges>? chargeBatch = null)
     {
+        playerKill = CountsAsPlayerKill(player, monster, playerKill);
         if (monster.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(monster, now);
         SpreadPestilentStrike(player, victimId, monster, now);
         RememberCursedCorpse(player, victimId, monster);
@@ -152,7 +153,7 @@ public static partial class Game
             if (OnslaughtOnKill(player, now, monster.TauntedAtDeath))
                 ProjectilesFor(player).EnqueueLater(() => SendKillOnslaught(player));
             GainChaoticMightOnKill(player, now);
-            if (AdrenalineOnKillLocked(player, now))
+            if (GrantKillBuffsLocked(player, monster, meleeKill: false, now, AreaRng(player)))
                 ProjectilesFor(player).EnqueueLater(() => SendWardBreak(player));
             if (RecoverOnKill(player, monster, tincture: null) is int deathEpoch)
                 ProjectilesFor(player).EnqueueLater(() => PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch));
