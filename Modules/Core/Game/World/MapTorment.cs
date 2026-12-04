@@ -766,7 +766,7 @@ public static partial class MapTorment
     }
 
     // A Vaal Cultist's "Vaal items": a Vaal skill gem of the area's level.
-    static ItemDrops.Drop? VaalItem(Player player, int level, Random random)
+    internal static ItemDrops.Drop? VaalItem(Player player, int level, Random random)
     {
         var catalog = ItemsFor(player);
         var gems = catalog.All.Where(t => t.Supported && t.Id.Contains("/SkillGemVaal", StringComparison.Ordinal)
