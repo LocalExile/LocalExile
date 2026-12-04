@@ -22,27 +22,37 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     public int ExtraChaos100Chance { get; init; }
     public int ElementalExtraRolls { get; init; }
 
-    public static HitRollModifiers From(Func<uint, int> get) => new(
-        get(Stat.BaseExtraDamageRolls), get(Stat.BaseEnemyExtraDamageRolls),
-        get(Stat.BaseChanceToDealTripleDamagePct), get(Stat.MarauderHiddenAscendancyDamagePlusPctFinal),
-        get(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance),
-        get(Stat.EnemyHitsPctChanceToTreatElementalResistancesAs90Pct),
-        get(Stat.ChanceToDealDoubleDamagePct), get(Stat.SpellChanceToDealDoubleDamagePct),
-        get(Stat.ElementalSkillsDealTripleDamage) != 0)
+    public static HitRollModifiers From(Func<uint, int> get) => From(null, get);
+
+    // The player's ordinary snapshot is a dictionary. Read it directly for per-hit rolls, keeping the same stat
+    // list for skill and minion callers that supply a lookup function.
+    internal static HitRollModifiers From(Dictionary<uint, int> stats) => From(stats, null);
+
+    static HitRollModifiers From(Dictionary<uint, int>? stats, Func<uint, int>? get)
     {
-        EnemyPhysicalExtraRolls = get(Stat.EnemiesExtraDamageRollsWithPhysicalDamage),
-        DebilitateDamagePct = get(Stat.DebilitateDamagePlusPctFinal),
-        SappedDamagePct = get(Stat.SappedDamagePlusPctFinal),
-        ZeroChaosResistance = get(Stat.ZeroChaosResistance) != 0,
-        IgnoreLightningResistance = get(Stat.LightningResistanceDoesNotApplyToLightingDamage) != 0,
-        DoubleDamageVsBleedingChance = get(Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies),
-        DoubleStrikeDoubleDamageVsBleedingChance = get(Stat.DoubleStrikeChanceToDealDoubleDamagePctVsBleedingEnemies),
-        MoreAreaDamageChance = get(Stat.PctChanceToDeal150PctAreaDamagePlusPctFinal),
-        ExtraChaos25Chance = get(Stat.PctChanceToGain25PctNonChaosDamageToAddAsChaosDamage),
-        ExtraChaos50Chance = get(Stat.PctChanceToGain50PctNonChaosDamageToAddAsChaosDamage),
-        ExtraChaos100Chance = get(Stat.PctChanceToGain100PctNonChaosDamageToAddAsChaosDamage),
-        ElementalExtraRolls = get(Stat.ElementalDamageAdditionalRollsLuckyShocked) != 0 && get(Stat.IsShocked) != 0 ? 1 : 0,
-    };
+        int Read(uint key) => stats is null ? get!(key) : stats.TryGetValue(key, out int value) ? value : 0;
+        return new(
+            Read(Stat.BaseExtraDamageRolls), Read(Stat.BaseEnemyExtraDamageRolls),
+            Read(Stat.BaseChanceToDealTripleDamagePct), Read(Stat.MarauderHiddenAscendancyDamagePlusPctFinal),
+            Read(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance),
+            Read(Stat.EnemyHitsPctChanceToTreatElementalResistancesAs90Pct),
+            Read(Stat.ChanceToDealDoubleDamagePct), Read(Stat.SpellChanceToDealDoubleDamagePct),
+            Read(Stat.ElementalSkillsDealTripleDamage) != 0)
+        {
+            EnemyPhysicalExtraRolls = Read(Stat.EnemiesExtraDamageRollsWithPhysicalDamage),
+            DebilitateDamagePct = Read(Stat.DebilitateDamagePlusPctFinal),
+            SappedDamagePct = Read(Stat.SappedDamagePlusPctFinal),
+            ZeroChaosResistance = Read(Stat.ZeroChaosResistance) != 0,
+            IgnoreLightningResistance = Read(Stat.LightningResistanceDoesNotApplyToLightingDamage) != 0,
+            DoubleDamageVsBleedingChance = Read(Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies),
+            DoubleStrikeDoubleDamageVsBleedingChance = Read(Stat.DoubleStrikeChanceToDealDoubleDamagePctVsBleedingEnemies),
+            MoreAreaDamageChance = Read(Stat.PctChanceToDeal150PctAreaDamagePlusPctFinal),
+            ExtraChaos25Chance = Read(Stat.PctChanceToGain25PctNonChaosDamageToAddAsChaosDamage),
+            ExtraChaos50Chance = Read(Stat.PctChanceToGain50PctNonChaosDamageToAddAsChaosDamage),
+            ExtraChaos100Chance = Read(Stat.PctChanceToGain100PctNonChaosDamageToAddAsChaosDamage),
+            ElementalExtraRolls = Read(Stat.ElementalDamageAdditionalRollsLuckyShocked) != 0 && Read(Stat.IsShocked) != 0 ? 1 : 0,
+        };
+    }
 
     public int DebilitateDamagePct { get; init; }
     public int SappedDamagePct { get; init; }
@@ -156,7 +166,8 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     public DamagePacket RollOutgoingHit(DamagePacket hit, Random random)
     {
         double factor = DamageFactor * RollDamageMultiplier(random) * RollAreaMoreFactor(random);
-        return RollHitPacket(WithRolledChaosGain(hit, random).Scale(factor), random);
+        hit = WithRolledChaosGain(hit, random);
+        return RollHitPacket(factor == 1 ? hit : hit.Scale(factor), random);
     }
 
     /// <summary>A hit whose double/triple damage multiplier is applied once its critical strike is known (Brands and their
