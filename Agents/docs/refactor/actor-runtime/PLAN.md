@@ -6,6 +6,21 @@ Branch: `refactor/actor-runtime-plan`, based on `ai` at `05a25a7ae`. The monster
 delivered by [PR #1889](https://github.com/LocalExile/LocalExile/pull/1889); these files are not part
 of it.
 
+## How to use these docs
+
+1. Read this file for the shape and the order.
+2. Read [00-context.md](00-context.md) for the snapshot, inventory and decisions.
+3. Open only the stage being worked on; each stage doc has the files, parity contract, commits,
+   tests, rollback and exit checklist.
+
+The docs are the durable memory for this refactor. Code references are symbol-first; the line
+numbers are from `05a25a7ae` and may drift. When code and doc disagree, the code wins, but update
+the doc in the same commit that changes the behavior.
+
+Stage status: **planned** until its first code commit lands; then **in progress**; after live
+evidence and review, **delivered**. The final summary lives in
+[06-final-validation.md](06-final-validation.md).
+
 ## Problem
 
 The ordinary monster AI now has one area-owned runtime: one scheduler, one planning pass, one
@@ -48,15 +63,15 @@ Rules:
 
 ## Stages
 
-| Stage | Doc | Outcome | Risk |
-|---|---|---|---|
-| 0 | [00-context.md](00-context.md) | inventory, safety gates, decision log, snapshot | low |
-| 1 | [01-area-controller-host.md](01-area-controller-host.md) | area-owned encounter host; Gruthkul is the first controller; no per-player tick for it | medium |
-| 2 | [02-shared-encounter-model.md](02-shared-encounter-model.md) | Gruthkul's phases and timeline run on `BossEncounter` / `PhaseController` / `EncounterTimeline` | medium |
-| 3 | [03-atlas-boss-host.md](03-atlas-boss-host.md) | one `AtlasBossFight` step per area; all 15 subclasses unchanged; every viewer bound | high |
-| 4 | [04-static-encounter-batches.md](04-static-encounter-batches.md) | Act 6-10 static encounters move in family batches; lifecycle hooks become real | high |
-| 5 | [05-king-in-the-mists.md](05-king-in-the-mists.md) | King in the Mists gets a host-owned lifecycle; dead hooks and fallbacks removed | very high |
-| 6 | [06-final-validation.md](06-final-validation.md) | fallbacks removed, full suites, boss-scale perf, live co-op matrix, docs/status | medium |
+| Stage | Status | Doc | Outcome | Risk |
+|---|---|---|---|---|
+| 0 | planned | [00-context.md](00-context.md) | inventory, safety gates, decision log, snapshot | low |
+| 1 | planned | [01-area-controller-host.md](01-area-controller-host.md) | area-owned encounter host; Gruthkul is the first controller; no per-player tick for it | medium |
+| 2 | planned | [02-shared-encounter-model.md](02-shared-encounter-model.md) | Gruthkul's phases and timeline run on `BossEncounter` / `PhaseController` / `EncounterTimeline` | medium |
+| 3 | planned | [03-atlas-boss-host.md](03-atlas-boss-host.md) | one `AtlasBossFight` step per area; all 15 subclasses unchanged; every viewer bound | high |
+| 4 | planned | [04-static-encounter-batches.md](04-static-encounter-batches.md) | Act 6-10 static encounters move in family batches; lifecycle hooks become real | high |
+| 5 | planned | [05-king-in-the-mists.md](05-king-in-the-mists.md) | King in the Mists gets a host-owned lifecycle; dead hooks and fallbacks removed | very high |
+| 6 | planned | [06-final-validation.md](06-final-validation.md) | fallbacks removed, full suites, boss-scale perf, live co-op matrix, docs/status | medium |
 
 Stages are cumulative. Each one is independently revertible and leaves the game working.
 
