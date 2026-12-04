@@ -1574,8 +1574,7 @@ public static partial class Game
         if (!origin.Shared && !ReferenceEquals(origin.By, player)) return;
         var held = player.Instance.Ground.AllocationOf(id); // a re-drop keeps the owner and the time left
         if (player.Instance.Ground.Take(id, ground) is null) return;
-        uint redroppedId = player.Instance.Ground.Add(ground, origin.By, shared: origin.Shared, justDropped: true);
-        player.Instance.Ground.Allocate(redroppedId, held);
+        uint redroppedId = player.Instance.Ground.Redrop(ground, origin.By, origin.Shared, held);
         await SendWorldRemoval(player, id, $"0x02bd remove world item 0x{id:x} (inventory full re-drop)");
         await SendGroundItem(player, redroppedId, ground,
             $"0x02bb re-drop world item 0x{redroppedId:x} at ({ground.GridX}, {ground.GridY}) (inventory full)", justDropped: true);

@@ -541,7 +541,7 @@ public sealed class InstanceGround
             _cells.Set(new(id), (item.GridX, item.GridY));
             if (by is not null) _by[id] = by;
             if (!shared) _private.Add(id);
-            if (allocation is not null) _allocations[id] = allocation;
+            if (allocation is not null) SetAllocation(id, allocation);
             births.Remove(id);
         }
     }
@@ -571,26 +571,41 @@ public sealed class InstanceGround
     {
         lock (_items)
         {
-            if (allocation is null) _allocations.Remove(id);
-            else if (_items.ContainsKey(id)) _allocations[id] = allocation;
+            if (allocation is null) ClearAllocation(id);
+            else if (_items.ContainsKey(id)) SetAllocation(id, allocation);
         }
+    }
+
+    // Under the _items lock: _liveHolds counts the records not yet released, so the per-frame check can return at once.
+    int _liveHolds;
+
+    void SetAllocation(uint id, GroundAllocation allocation)
+    {
+        if (_allocations.TryGetValue(id, out var old) && !old.Released) _liveHolds--;
+        _allocations[id] = allocation;
+        if (!allocation.Released) _liveHolds++;
+    }
+
+    void ClearAllocation(uint id)
+    {
+        if (_allocations.Remove(id, out var old) && !old.Released) _liveHolds--;
     }
 
     /// <summary>Frees the items whose allocation is over (time up, or <paramref name="shouldRelease"/> says the module's rule
     /// no longer holds) and returns them; each is returned once.</summary>
-    public List<uint>? ReleaseEnded(long now, Func<GroundAllocation, bool> shouldRelease)
+    public List<uint>? ReleaseEnded(long now, Func<InstanceGround, GroundAllocation, bool> shouldRelease)
     {
-        if (_allocations.Count == 0) return null; // every frame of every player gets here: no lock for the common case
+        if (Volatile.Read(ref _liveHolds) == 0) return null; // every frame of every player gets here: no lock for the common case
         lock (_items)
         {
-            if (_allocations.Count == 0) return null;
+            if (_liveHolds == 0) return null;
             List<uint>? ended = null;
             foreach (var (id, held) in _allocations)
             {
-                if (held.Released || (held.ExpiresAt > now && !shouldRelease(held))) continue;
+                if (held.Released || (held.ExpiresAt > now && !shouldRelease(this, held))) continue;
                 (ended ??= []).Add(id);
             }
-            if (ended is not null) foreach (uint id in ended) _allocations[id] = _allocations[id] with { ExpiresAt = 0 };
+            if (ended is not null) foreach (uint id in ended) SetAllocation(id, _allocations[id] with { ExpiresAt = 0 });
             return ended;
         }
     }
@@ -613,7 +628,23 @@ public sealed class InstanceGround
             if (justDropped) births[id] = ++birthVersion;
             if (by is not null) _by[id] = by;
             if (!shared) _private.Add(id);
-            if (allocation is not null) _allocations[id] = allocation;
+            if (allocation is not null) SetAllocation(id, allocation);
+            return id;
+        }
+    }
+
+    /// <summary>Puts an item that was just taken off this ground down again with the allocation it had (null: free): no new roll.</summary>
+    public uint Redrop(WorldItemObject item, object? by, bool shared, GroundAllocation? allocation)
+    {
+        lock (_items)
+        {
+            uint id = _nextId++;
+            _items[id] = item;
+            _cells.Set(new(id), (item.GridX, item.GridY));
+            births[id] = ++birthVersion;
+            if (by is not null) _by[id] = by;
+            if (!shared) _private.Add(id);
+            if (allocation is not null) SetAllocation(id, allocation);
             return id;
         }
     }
@@ -658,7 +689,7 @@ public sealed class InstanceGround
             _cells.Remove(new(id));
             _by.Remove(id);
             _private.Remove(id);
-            _allocations.Remove(id);
+            ClearAllocation(id);
             births.Remove(id);
             return item;
         }

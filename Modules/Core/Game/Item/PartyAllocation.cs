@@ -84,6 +84,7 @@ public static partial class Game
     public static (uint Owner, uint RemainingMs) AllocationWire(Player player, uint id)
     {
         if (player.Instance.Ground.AllocationOf(id) is not { } held) return (0, 0);
+        if (OwnerLostHold(player.Instance.Ground, held)) return (0, 0); // no player ticked since: the release has not run yet
         long left = held.Remaining(Environment.TickCount64);
         return left <= 0 ? (0, 0) : (held.Owner.Id, (uint)Math.Min(left, 0x7fffffff));
     }
@@ -111,6 +112,8 @@ public static partial class Game
     // The release rule (the time itself is the ground's): the owner left the area or the game, or is no longer in the party the
     // item was allocated for. Retail behaviour for a kicked or departed owner is not known from the client; the conservative
     // choice is to free the item. A switch of the party to free-for-all leaves existing holds to run out (also unknown).
+    static readonly Func<InstanceGround, GroundAllocation, bool> OwnerLostHoldRule = OwnerLostHold;
+
     static bool OwnerLostHold(InstanceGround ground, GroundAllocation held)
     {
         var owner = held.Owner;
@@ -122,7 +125,7 @@ public static partial class Game
     internal static async Task ReleaseEndedAllocations(Player player)
     {
         if (player.Instance is not { } instance) return;
-        if (instance.Ground.ReleaseEnded(Environment.TickCount64, held => OwnerLostHold(instance.Ground, held)) is not { } ended) return;
+        if (instance.Ground.ReleaseEnded(Environment.TickCount64, OwnerLostHoldRule) is not { } ended) return;
         foreach (uint id in ended)
         {
             if (player.Instance.Ground.Get(id) is null) continue;
