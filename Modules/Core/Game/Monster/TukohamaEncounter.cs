@@ -2,7 +2,6 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Act6To8Driver;
 using static CampaignBossHelpers;
-using static Game;
 using static Program;
 
 /// <summary>
@@ -42,16 +41,21 @@ internal sealed class TukohamaEncounter : IEncounter
     const string CircleSlamArt = "Metadata/Effects/Spells/monsters_effects/tukohama_e/circleslam_surge.ao";
 
     // Per-instance fight: the host owns one encounter object for the area instance.
+    readonly EncounterContext context;
     Fight? fight;
 
-    public TukohamaEncounter(EncounterContext context) { }
+    public TukohamaEncounter(EncounterContext context) => this.context = context;
+
+    EncounterOutput Output => context.Output;
+    EncounterMath Formulas => context.Formulas;
+    EncounterRng Rng => context.Rng;
 
     public Task Bind(Player viewer) => Task.CompletedTask;
 
     public async Task Step(Player runner, double now)
     {
         if (!Current(runner)) return;
-        fight ??= HasBoss(runner) ? new Fight(runner) : null;
+        fight ??= HasBoss(runner) ? new Fight(this, runner) : null;
         if (fight is null) return;
         await fight.Step(runner, now);
     }
@@ -65,7 +69,7 @@ internal sealed class TukohamaEncounter : IEncounter
     }
 
     static bool Current(Player player) =>
-        player.Layout.Id == Area && CurrentGameWork && player.Connection.PlayerSent
+        player.Layout.Id == Area && Game.CurrentGameWork && player.Connection.PlayerSent
         && !player.Closed && !player.LeavingArea && !player.Paused;
 
     static bool HasBoss(Player player) =>
@@ -73,7 +77,11 @@ internal sealed class TukohamaEncounter : IEncounter
 
     sealed class Fight
     {
+        readonly TukohamaEncounter encounter;
         readonly GameArea area;
+        EncounterOutput Output => encounter.Output;
+        EncounterMath Formulas => encounter.Formulas;
+        EncounterRng Rng => encounter.Rng;
         readonly List<(int X, int Y)> beamSpots;
         readonly List<(int X, int Y)> shieldSpots;
         readonly (int X, int Y)? cachedMiddle;
@@ -90,8 +98,9 @@ internal sealed class TukohamaEncounter : IEncounter
         double nextChaseAt, nextSunderAt, nextSlamAt, nextTotemAt, nextPerimeterPulseAt, nextCombatTotemPulseAt;
         int perimeterSweepStep;
 
-        public Fight(Player owner)
+        public Fight(TukohamaEncounter encounter, Player owner)
         {
+            this.encounter = encounter;
             area = owner.Area;
             var placed = AreaPlacements(owner);
             cachedMiddle = placed.Of("Metadata/MiscellaneousObjects/ArenaMiddle").FirstOrDefault() is { } m ? (m.X, m.Y) : null;
@@ -108,7 +117,7 @@ internal sealed class TukohamaEncounter : IEncounter
 
         public async Task Step(Player runner, double now)
         {
-            if (stopped || !CurrentGameWork || runner.Paused) return;
+            if (stopped || !Game.CurrentGameWork || runner.Paused) return;
             await ExpireEffects(runner, effects, now);
             await ResolveHits(runner, hits, effects, now, () => !stopped);
 
@@ -182,7 +191,7 @@ internal sealed class TukohamaEncounter : IEncounter
                 shieldPhaseActive = true;
                 SetInvulnerable(runner, bossId, boss, true, ShieldBuffRow);
                 boss.Walk.Teleport(center.X, center.Y, now);
-                await SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, center.X, center.Y), null);
+                await Output.SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, center.X, center.Y), null);
                 await SpawnTimedEffect(runner, effects, center, ShieldArt, now + 3.0, scale: 1.3f);
                 await SpawnShieldTotems(runner, boss, now);
                 Console.WriteLine($"[gateway] Tukohama 0x{bossId:x}: 50% HP invulnerability phase -> {shieldTotems.Count} Protection totem(s)");
@@ -201,7 +210,7 @@ internal sealed class TukohamaEncounter : IEncounter
                 int living = combatTotems.Count(id => runner.Area.Monsters.TryGetValue(id, out var t) && Alive(t));
                 if (living < 3)
                 {
-                    var rng = AreaRng(runner);
+                    var rng = Rng;
                     var spot = RingSpot(runner, aim, rng.NextDouble() * Math.Tau, 14);
                     string variety = (living & 1) == 0 ? SunderTotem : SlamTotem;
                     uint tid = await SpawnAdd(runner, variety, boss.Level, spot, bossId, combatTotems,
@@ -304,7 +313,7 @@ internal sealed class TukohamaEncounter : IEncounter
                 else
                 {
                     // Fire mortar volley targeting player vicinity
-                    var rng = AreaRng(runner);
+                    var rng = Rng;
                     var drop = RingSpot(runner, aim, rng.NextDouble() * Math.Tau, 4 + rng.NextDouble() * 10);
                     await SpawnTimedEffect(runner, effects, drop, SlamMarkerArt, now + 1.25, scale: 0.95f);
                     hits.Add(new(now + 1.2, tid, tm, drop, 9,

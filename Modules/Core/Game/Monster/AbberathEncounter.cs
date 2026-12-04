@@ -2,7 +2,6 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Act6To8Driver;
 using static CampaignBossHelpers;
-using static Game;
 using static Program;
 
 /// <summary>
@@ -46,10 +45,15 @@ internal sealed class AbberathEncounter : IEncounter
     const string FireballSmallArt = "Metadata/Effects/Spells/monsters_effects/act6/abberath/combofireballsmall.ao";
 
     // Per-instance fight and per-player hazard state: the host owns one encounter object for the area instance.
+    readonly EncounterContext context;
     readonly Dictionary<Player, ArenaHazards.Exposure> burnExposures = [];
     Fight? fight;
 
-    public AbberathEncounter(EncounterContext context) { }
+    public AbberathEncounter(EncounterContext context) => this.context = context;
+
+    EncounterOutput Output => context.Output;
+    EncounterMath Formulas => context.Formulas;
+    EncounterRng Rng => context.Rng;
 
     /// <summary>Per-viewer state only: the arena gates are genuinely per-player blockers. The bar and scene markers
     /// are area broadcasts and stay in <see cref="Fight.Step"/>.</summary>
@@ -86,7 +90,7 @@ internal sealed class AbberathEncounter : IEncounter
     }
 
     static bool Current(Player player) =>
-        player.Layout.Id == Area && CurrentGameWork && player.Connection.PlayerSent
+        player.Layout.Id == Area && Game.CurrentGameWork && player.Connection.PlayerSent
         && !player.Closed && !player.LeavingArea && !player.Paused;
 
     static bool HasBoss(Player player) =>
@@ -109,6 +113,9 @@ internal sealed class AbberathEncounter : IEncounter
     {
         readonly AbberathEncounter encounter;
         readonly GameArea area;
+        EncounterOutput Output => encounter.Output;
+        EncounterMath Formulas => encounter.Formulas;
+        EncounterRng Rng => encounter.Rng;
         readonly List<GlyphQuest.Placement> phase1Doors;
         readonly List<GlyphQuest.Placement> phase2Doors;
         readonly List<(int X, int Y)> goatSpawners;
@@ -162,7 +169,7 @@ internal sealed class AbberathEncounter : IEncounter
 
         public async Task Step(Player runner, double now)
         {
-            if (stopped || !CurrentGameWork || runner.Paused) return;
+            if (stopped || !Game.CurrentGameWork || runner.Paused) return;
             await ExpireEffects(runner, effects, now);
             await ResolveHits(runner, hits, effects, now, () => !stopped);
             hoofBurns.RemoveAll(b => now >= b.Ends);
@@ -269,9 +276,9 @@ internal sealed class AbberathEncounter : IEncounter
             if (!runner.Area.Monsters.Values.Any(m => m.Variety?.Id == Phase2))
             {
                 var p2Spot = PickPhase2Spot(runner, pos);
-                if (Monsters.Find(Phase2) is { Supported: true, Id: Phase2 } v2)
+                if (Game.Monsters.Find(Phase2) is { Supported: true, Id: Phase2 } v2)
                 {
-                    await SpawnMonster(runner, v2, boss.Level, MonsterRarity.Unique, p2Spot.X, p2Spot.Y,
+                    await Game.SpawnMonster(runner, v2, boss.Level, MonsterRarity.Unique, p2Spot.X, p2Spot.Y,
                         lifePercent: 100);
                 }
             }
@@ -285,8 +292,8 @@ internal sealed class AbberathEncounter : IEncounter
                 {
                     try
                     {
-                        await AreaDelay(runner, 0.8);
-                        if (!stopped && CurrentGameWork && !runner.Closed && !runner.LeavingArea
+                        await Output.AreaDelay(runner, 0.8);
+                        if (!stopped && Game.CurrentGameWork && !runner.Closed && !runner.LeavingArea
                             && ReferenceEquals(runner.Area, targetArea))
                             await RetireMonsters(runner, [retiring]);
                     }
@@ -304,7 +311,7 @@ internal sealed class AbberathEncounter : IEncounter
             await BindSceneMarkers(runner, jumpOutMarkers, "[Abberath] jump-out marker");
             // Do not emit 0x01ab (WorldOrder.First) targeting a marker created in the same lockstep frame (0x02bb WorldOrder.Last).
             var marker = jumpOutMarkers
-                .Where(m => Scenes(runner).Contains(m.Id) && !runner.Area.Delta.HasCreateFor(m.Id, runner))
+                .Where(m => Game.Scenes(runner).Contains(m.Id) && !runner.Area.Delta.HasCreateFor(m.Id, runner))
                 .MinBy(m => Distance(pos, (m.X, m.Y)));
             if (marker is null) return;
             await CastAction(runner, p1Id, boss, 6753, (marker.X, marker.Y), 1.0, now,
@@ -396,7 +403,7 @@ internal sealed class AbberathEncounter : IEncounter
                 if (await CastAction(runner, id, boss, 808, landing, 1.25, now, "[Abberath] Leap Slam") is { } gen)
                 {
                     boss.Walk.Teleport(landing.X, landing.Y, now);
-                    await SendWorldRecord(runner, id, InstanceProtocol.Teleport(id, landing.X, landing.Y), null);
+                    await Output.SendWorldRecord(runner, id, InstanceProtocol.Teleport(id, landing.X, landing.Y), null);
                     await SpawnTimedEffect(runner, effects, landing, JumpOutArt, now + 1.1, scale: 1.15f);
                     hits.Add(new(now + 0.7, id, boss, landing, 15,
                         HybridAttack(boss, DamageType.Fire, 0.9, 0.75, 15), gen, FireballBigArt, 1.25f));
@@ -437,7 +444,7 @@ internal sealed class AbberathEncounter : IEncounter
             hoofBurns.Add(new(pos, now + 4.5, 7.5));
             // Abberath's Fury fiery step explosion
             var atk = ElementalSpellAttack(boss, DamageType.Fire, 0.55, 8);
-            foreach (var p in ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)))
+            foreach (var p in ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p)))
                 await ArenaHazards.Hit(p, id, boss, atk, at => Distance(at, pos) <= 8, () => !stopped && Alive(boss));
         }
 
@@ -449,9 +456,9 @@ internal sealed class AbberathEncounter : IEncounter
                     if (encounter.TryExposure(p, out var e)) e.Last = double.NaN;
                 return;
             }
-            var (min, max) = Monsters.BaseDamage(source.Variety!, source.Level) ?? (25, 35);
+            var (min, max) = Game.Monsters.BaseDamage(source.Variety!, source.Level) ?? (25, 35);
             double burnDps = (min + max) * 0.45;
-            foreach (var p in ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)))
+            foreach (var p in ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p)))
             {
                 var exp = encounter.ExposureFor(p);
                 await ArenaHazards.Ground(p, exp, now, (at, _) =>
@@ -474,7 +481,7 @@ internal sealed class AbberathEncounter : IEncounter
 
         async Task SpawnGoatAmbush(Player runner, byte level, (int X, int Y) fallback, List<(int X, int Y)> spawners, int count)
         {
-            var rng = AreaRng(runner);
+            var rng = Rng;
             for (int i = 0; i < count; i++)
             {
                 var spot = spawners.Count > 0

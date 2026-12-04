@@ -2,7 +2,6 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Act6To8Driver;
 using static CampaignBossHelpers;
-using static Game;
 using static Program;
 
 /// <summary>
@@ -39,16 +38,21 @@ internal sealed class ShavronneBrutusEncounter : IEncounter
     const string BrutusSmallSlamArt = "Metadata/Effects/Spells/monsters_effects/act4/shavronne/bruteslam_smol.ao";
 
     // Per-instance fight: the host owns one encounter object for the area instance.
+    readonly EncounterContext context;
     Fight? fight;
 
-    public ShavronneBrutusEncounter(EncounterContext context) { }
+    public ShavronneBrutusEncounter(EncounterContext context) => this.context = context;
+
+    EncounterOutput Output => context.Output;
+    EncounterMath Formulas => context.Formulas;
+    EncounterRng Rng => context.Rng;
 
     public Task Bind(Player viewer) => Task.CompletedTask;
 
     public async Task Step(Player runner, double now)
     {
         if (!Current(runner)) return;
-        fight ??= HasBoss(runner) ? new Fight(runner) : null;
+        fight ??= HasBoss(runner) ? new Fight(this, runner) : null;
         if (fight is null) return;
         await fight.Step(runner, now);
     }
@@ -62,7 +66,7 @@ internal sealed class ShavronneBrutusEncounter : IEncounter
     }
 
     static bool Current(Player player) =>
-        player.Layout.Id == Area && CurrentGameWork && player.Connection.PlayerSent
+        player.Layout.Id == Area && Game.CurrentGameWork && player.Connection.PlayerSent
         && !player.Closed && !player.LeavingArea && !player.Paused;
 
     static bool HasBoss(Player player) =>
@@ -73,7 +77,11 @@ internal sealed class ShavronneBrutusEncounter : IEncounter
 
     sealed class Fight
     {
+        readonly ShavronneBrutusEncounter encounter;
         readonly GameArea area;
+        EncounterOutput Output => encounter.Output;
+        EncounterMath Formulas => encounter.Formulas;
+        EncounterRng Rng => encounter.Rng;
         readonly (int X, int Y)? cachedMiddle;
         readonly (int X, int Y)? cachedCradle;
 
@@ -88,8 +96,9 @@ internal sealed class ShavronneBrutusEncounter : IEncounter
         double nextShavChaseAt, nextTeleportAt, nextPulseAt, nextBarrageAt, nextBookAt, nextBookPulseAt, nextEmpowerAt;
         double nextBrutusChaseAt, nextMultiSlamAt, nextHookAt, nextLevSlamAt;
 
-        public Fight(Player owner)
+        public Fight(ShavronneBrutusEncounter encounter, Player owner)
         {
+            this.encounter = encounter;
             area = owner.Area;
             var placed = AreaPlacements(owner);
             cachedMiddle = placed.Of("Metadata/Monsters/Shavronne/ShavronneArenaMiddle").FirstOrDefault() is { } m ? (m.X, m.Y) : null;
@@ -107,7 +116,7 @@ internal sealed class ShavronneBrutusEncounter : IEncounter
 
         public async Task Step(Player runner, double now)
         {
-            if (stopped || !CurrentGameWork || runner.Paused) return;
+            if (stopped || !Game.CurrentGameWork || runner.Paused) return;
             await ExpireEffects(runner, effects, now);
             await ResolveHits(runner, hits, effects, now, () => !stopped);
 
@@ -244,7 +253,7 @@ internal sealed class ShavronneBrutusEncounter : IEncounter
                 int living = books.Count(id => runner.Area.Monsters.TryGetValue(id, out var b) && Alive(b));
                 if (living < 3)
                 {
-                    var rng = AreaRng(runner);
+                    var rng = Rng;
                     var spot = RingSpot(runner, aim, rng.NextDouble() * Math.Tau, 15);
                     if (await CastAction(runner, shavId, shav, 6674, spot, 1.0, now, "[Shavronne] Summon Tome") is not null)
                     {
@@ -259,12 +268,12 @@ internal sealed class ShavronneBrutusEncounter : IEncounter
             if (now >= nextTeleportAt)
             {
                 nextTeleportAt = now + 10.5;
-                var dest = RingSpot(runner, arenaCenter, AreaRng(runner).NextDouble() * Math.Tau, 24);
+                var dest = RingSpot(runner, arenaCenter, Rng.NextDouble() * Math.Tau, 24);
                 if (await CastAction(runner, shavId, shav, 5066, dest, 0.9, now, "[Shavronne] Teleport") is not null)
                 {
                     await SpawnTimedEffect(runner, effects, pos, LightningGlowArt, now + 1.0, scale: 1.0f);
                     shav.Walk.Teleport(dest.X, dest.Y, now);
-                    await SendWorldRecord(runner, shavId, InstanceProtocol.Teleport(shavId, dest.X, dest.Y), null);
+                    await Output.SendWorldRecord(runner, shavId, InstanceProtocol.Teleport(shavId, dest.X, dest.Y), null);
                     await SpawnTimedEffect(runner, effects, dest, LightningBoltsArt, now + 1.1, scale: 1.0f);
                     return;
                 }
@@ -323,7 +332,7 @@ internal sealed class ShavronneBrutusEncounter : IEncounter
                 {
                     await SpawnTimedEffect(runner, effects, landing, LightningGlowArt, now + 1.35, scale: 1.4f);
                     brutus.Walk.Teleport(landing.X, landing.Y, now);
-                    await SendWorldRecord(runner, brutusId, InstanceProtocol.Teleport(brutusId, landing.X, landing.Y), null);
+                    await Output.SendWorldRecord(runner, brutusId, InstanceProtocol.Teleport(brutusId, landing.X, landing.Y), null);
                     hits.Add(new(now + 1.25, brutusId, brutus, landing, 18,
                         HybridAttack(brutus, DamageType.Lightning, 1.0, 0.95, 18), gen, BrutusBigSlamArt, 1.35f));
                     return;
@@ -397,10 +406,10 @@ internal sealed class ShavronneBrutusEncounter : IEncounter
                 var h = pendingHooks[i];
                 if (now < h.At) continue;
                 pendingHooks.RemoveAt(i);
-                if (!Alive(brutus) || brutus.ActionGeneration != h.Generation || MonsterActionFactor(brutus, now) == 0)
+                if (!Alive(brutus) || brutus.ActionGeneration != h.Generation || Formulas.ActionFactor(brutus, now) == 0)
                     continue;
                 var target = ActivePlayers(runner).FirstOrDefault(p => p.Id == h.TargetId
-                    && p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p));
+                    && p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p));
                 if (target is null) continue;
                 // Only connect if the player did not dodge out of the chain hook line/impact zone.
                 var curAt = target.Walk.Position(now);
@@ -415,7 +424,7 @@ internal sealed class ShavronneBrutusEncounter : IEncounter
                 var bPos = brutus.Walk.Position(now);
                 var pullSpot = RingSpot(runner, bPos, Math.Atan2(curAt.Y - bPos.Y, curAt.X - bPos.X), 7);
                 target.Walk.Teleport(pullSpot.X, pullSpot.Y, now);
-                await SendWorldRecord(target, target.Id, InstanceProtocol.Teleport(target.Id, pullSpot.X, pullSpot.Y),
+                await Output.SendWorldRecord(target, target.Id, InstanceProtocol.Teleport(target.Id, pullSpot.X, pullSpot.Y),
                     "[Brutus] chain hook pull");
                 var atk = h.Empowered
                     ? HybridAttack(brutus, DamageType.Lightning, 0.7, 0.65, 12)

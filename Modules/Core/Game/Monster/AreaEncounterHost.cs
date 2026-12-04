@@ -116,6 +116,8 @@ public static partial class Game
                 Area = area,
                 Instance = runner.Instance,
                 Rng = new(runner.Frames.Rng),
+                Output = new(),
+                Formulas = new(),
             });
         }
         await AtlasBosses.Tick(runner);

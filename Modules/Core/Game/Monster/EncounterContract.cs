@@ -26,6 +26,26 @@ internal sealed class EncounterContext
     public required GameArea Area { get; init; }
     public required InstanceState Instance { get; init; }
     public required EncounterRng Rng { get; init; }
+    public required EncounterOutput Output { get; init; }
+    public required EncounterMath Formulas { get; init; }
+}
+
+/// <summary>Presentation and per-viewer sends. It delegates to the framework's helpers in this stage; only helpers a
+/// migrated family consumes are added, so it never becomes a second <c>Game</c>.</summary>
+internal sealed class EncounterOutput
+{
+    public Task SendWorldRecord(Player player, uint id, byte[] bytes, string? log) =>
+        Game.SendWorldRecord(player, id, bytes, log);
+
+    public Task AreaDelay(Player player, double seconds) => Game.AreaDelay(player, seconds);
+}
+
+/// <summary>Shared combat/math helpers an encounter uses. Pure or read-only; no per-fight state.</summary>
+internal sealed class EncounterMath
+{
+    public bool InGracePeriod(Player player) => Game.InGracePeriod(player);
+
+    public double ActionFactor(SpawnedMonster monster, double now) => Game.MonsterActionFactor(monster, now);
 }
 
 /// <summary>The area's seeded randomness, wrapped so an encounter cannot reach <see cref="Random.Shared"/> by accident:
