@@ -734,7 +734,7 @@ public class LockstepMonsterTests : IDisposable
     [InlineData(2916)]
     public async Task Breaker_Toruul_spectral_throw_hits_a_player_who_steps_into_the_return_path(int effect)
     {
-        var clock = new ToruulClock { At = 4 };
+        var clock = new AutomationTests.ManualClock(4);
         using var fixture = new TriggeredSummonTests.Fixture(clock);
         var player = fixture.Player;
         var saved = Game.AreaUpdateContext.Value;
@@ -788,14 +788,6 @@ public class LockstepMonsterTests : IDisposable
         var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         session.Enqueue(() => { drained.SetResult(); return Task.CompletedTask; });
         await drained.Task.WaitAsync(TimeSpan.FromSeconds(10));
-    }
-
-    sealed class ToruulClock : IPlayerUpdateSchedule
-    {
-        public double At;
-        public double Now(Player player) => At;
-        public Task Wait(int milliseconds, CancellationToken stopping) =>
-            Task.Delay(Timeout.Infinite, stopping);
     }
 
     sealed class MortarContactWorld(bool dodge) : IProjectileWorld
