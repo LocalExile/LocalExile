@@ -186,8 +186,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
-- League encounters: each area rolls every CoreLeagues mechanic at its WorldAreaLeagueChances chance as the client does,
-  and modules place theirs after the packs. Anarchy: wild Rogue Exiles (5% in campaign and map areas), unique, with their
+- League encounters: each area rolls every CoreLeagues mechanic at its WorldAreaLeagueChances chance as the client does
+  (the HardMode rows in Ruthless, flagged in 0x1d), and modules place theirs after the packs.
+  Anarchy: wild Rogue Exiles (5% in campaign and map areas), unique, with their
   level's more life, weapons and archetype kits (hits, travel skills, war cries and buffs, Molten Shell's shield, auras
   standing from the spawn, curses on the player, triggers on damage taken at their level's threshold, and for any monster: the player's minions, totems, traps, Storm Call markers, shared projectiles, multi-strikes, skills
   shaped by type and client action class (rains, class radii and projectiles, grounds that burn and debuffs on the

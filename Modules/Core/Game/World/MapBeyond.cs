@@ -168,7 +168,8 @@ public static partial class MapBeyond
         if (info is not null)
         {
             var stats = player.Instance.KeptAreaStats?.ToDictionary(s => (int)s.Key, s => s.Value) ?? [];
-            return ExtraTerrainFeatures.LeagueCount(info with { Stats = stats }, new LevelRandom(player.Seed ^ Salt, false), LeagueRow) > 0;
+            return ExtraTerrainFeatures.LeagueCount(info with { Stats = stats, HardMode = LeagueFor(player).HardMode },
+                new LevelRandom(player.Seed ^ Salt, false), LeagueRow) > 0;
         }
         int chance = Math.Clamp(AreaStat(player, Stat.MapBeyondRulesChancePct) + AreaStat(player, Stat.MapLeagueContentAdditionalChancePct), 0, 100);
         return chance > 0 && (chance >= 100 || new Random(unchecked((int)(player.Seed ^ Salt))).Next(100) < chance);

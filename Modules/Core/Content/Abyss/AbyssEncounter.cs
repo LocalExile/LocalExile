@@ -251,16 +251,17 @@ public sealed partial class AbyssEncounter
     /// DisableStat <c>map_disable_breach_abyss</c>, its bit of <c>map_disable_leagues</c>, <c>map_disable_abyss_from_chance</c>
     /// for the roll) or has no extra content; <c>map_spawn_abysses</c> forces one, <c>map_extra_content_has_no_base_chance_
     /// to_spawn</c> takes the base chance away. The row allows ten per area; one is made [ESTIMATE: no capture has two].
-    /// <c>Game_LEAGUE_CHANCES=Abyss=N</c> is a test's base chance for every populated area.
+    /// <c>Game_LEAGUE_CHANCES=Abyss=N</c> is a test's base chance for every populated area. A HardMode (Ruthless) league
+    /// reads the area's HardMode WorldAreaLeagueChances row, as the client does with world +0xd7.
     /// </summary>
-    public static bool Rolled(IReadOnlyDictionary<uint, int> stats, string areaId, Random rng, int? forced = null)
+    public static bool Rolled(IReadOnlyDictionary<uint, int> stats, string areaId, Random rng, int? forced = null, bool hardMode = false)
     {
         int S(uint stat) => stats.GetValueOrDefault(stat);
         if (S(Stat.MapDisableBreachAbyss) > 0 || (S(Stat.MapDisableLeagues) & (1 << AbyssTables.LeagueRow)) != 0
             || S(Stat.AtlasKeystoneNoExtraContent) > 0) return false;
         if (S(Stat.MapSpawnAbysses) > 0) return true;
         if (S(Stat.MapDisableAbyssFromChance) > 0) return false;
-        long baseChance = S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 ? 0 : forced ?? LeagueChances.Current.ChanceOf(areaId, LeagueChances.Abyss).Chance;
+        long baseChance = S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 ? 0 : forced ?? LeagueChances.Current.ChanceOf(areaId, LeagueChances.Abyss, hardMode).Chance;
         long increased = S(Stat.MapLeagueBaseChancePlusPctFinal) + S(Stat.MapAbyssEncounterChancePlusPct);
         long chance = Math.Clamp(baseChance * Math.Max(0, 100 + increased) / 100 + S(Stat.MapLeagueContentAdditionalChancePct) + S(Stat.MapAbyssChancePct), 0, 100);
         return chance >= 1 && (chance >= 100 || rng.Next(100) < chance);
@@ -288,7 +289,8 @@ public sealed partial class AbyssEncounter
         var rng = new Random(area.Seed ^ 0x41627973);
         if (AllOf(player).Count > 0) return null;
         var stats = AreaLeagueStats(player);
-        int wanted = PitCount(stats, Rolled(stats, layout.Id, rng, ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES"))));
+        int wanted = PitCount(stats, Rolled(stats, layout.Id, rng, ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")),
+            LeagueFor(player).HardMode));
         if (wanted == 0) return null;
         // Only lattice points the arrival walks to: an arm behind a wall would never be reached.
         var arrival = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY));

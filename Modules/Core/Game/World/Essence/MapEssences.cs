@@ -118,7 +118,7 @@ public static partial class MapEssences
         var stats = player.Instance.KeptAreaStats ?? new Dictionary<uint, int>();
         // Loading the WorldAreas row costs ~3 ms on every new instance; the row does not change.
         var area = AreaInfos.GetOrAdd((areaId, level), k => AreaInfo.Load(GamePack.Default.TryRead, k.Area, k.Level)) with
-        { Stats = stats.ToDictionary(s => (int)s.Key, s => s.Value) };
+        { Stats = stats.ToDictionary(s => (int)s.Key, s => s.Value), HardMode = LeagueFor(player).HardMode };
         int count = ExtraTerrainFeatures.LeagueCount(area, new LevelRandom(player.Seed ^ 0x45535345, false), 6);
         if (map is null && TrappedBossAreas.Contains(areaId)) count = Math.Max(count, 1);
         return count;

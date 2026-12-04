@@ -120,7 +120,11 @@ public static partial class MapStrongboxes
         try
         {
             area = AreaInfo.Load(p => GamePack.Default.TryRead(p), player.Layout.Id, level)
-                with { Stats = (player.Instance?.KeptAreaStats ?? new Dictionary<uint, int>()).ToDictionary(s => (int)s.Key, s => s.Value) };
+                with
+                {
+                    Stats = (player.Instance?.KeptAreaStats ?? new Dictionary<uint, int>()).ToDictionary(s => (int)s.Key, s => s.Value),
+                    HardMode = LeagueFor(player).HardMode,
+                };
         }
         catch (Exception ex)
         {

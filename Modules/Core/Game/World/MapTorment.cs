@@ -147,7 +147,8 @@ public static partial class MapTorment
         });
         if (info is null) return 0;
         var stats = player.Instance.KeptAreaStats?.ToDictionary(s => (int)s.Key, s => s.Value) ?? [];
-        return ExtraTerrainFeatures.LeagueCount(info with { Stats = stats }, new LevelRandom(player.Seed ^ Salt, false), LeagueRow);
+        return ExtraTerrainFeatures.LeagueCount(info with { Stats = stats, HardMode = LeagueFor(player).HardMode },
+            new LevelRandom(player.Seed ^ Salt, false), LeagueRow);
     }
 
     static Area? Of(Player player)

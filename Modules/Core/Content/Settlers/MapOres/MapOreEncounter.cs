@@ -175,7 +175,7 @@ public sealed class MapOreEncounter
         {
             var info = AreaInfo.Load(GamePack.Default.TryRead, area.Player.Layout.Id, area.Level);
             var byId = rawStats.ToDictionary(s => (int)s.Key, s => s.Value);
-            nativeCount = ExtraTerrainFeatures.LeagueCount(info with { Stats = byId },
+            nativeCount = ExtraTerrainFeatures.LeagueCount(info with { Stats = byId, HardMode = LeagueFor(area.Player).HardMode },
                 new LevelRandom(unchecked((uint)area.Seed ^ RollSalt), false), LeagueChances.Settlers);
         }
         catch (Exception e) when (e is ArgumentException or IOException or KeyNotFoundException)
