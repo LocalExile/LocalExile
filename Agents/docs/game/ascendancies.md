@@ -69,7 +69,9 @@ Use the native Refund Passives operation, or `/reset_ascendancy` to refund the w
 An ordinary passive costs one refund point; an ascendancy node or selected choice effect costs five.
 A multiple-choice parent costs one ascendancy allocation point but zero refund points; its selected effect costs
 zero extra allocation points but five refund points to remove.
-Gold respec and `/reset_passives` affect ordinary nodes only.
+A single-node gold respec (C→S 0x36 with the gold flag) also refunds an ascendancy node or choice effect, for five
+times an ordinary passive's gold at the character's level (one per refund point it would cost); Refund All (0x37)
+and `/reset_passives` affect ordinary nodes only.
 The server refuses any refund that would disconnect a branch or remove ordinary points that are still spent.
 Refund the dependent ordinary nodes first.
 Once all ascendancy nodes are refunded, `/ascendancy normal <name>` can choose another ordinary class.

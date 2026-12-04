@@ -3246,6 +3246,8 @@ public static partial class Game
         uint gold = 0;
         ushort refundsNow = 0;
         int refundsSpent = 0;
+        // An ascendancy point refunded with gold costs what its refund points would, each at a normal passive's gold.
+        int ascendancyGoldUnits = 0;
         AscendancyProgress ascendancyNow;
         CharacterSaves.PassiveProgressSnapshot? expectedProgress;
         AscendancyIdentity? selectionBefore = null;
@@ -3266,7 +3268,7 @@ public static partial class Game
                 if (PassivesFor(player).Find(n) is not { } node) { error = $"unknown passive {n}"; break; }
                 if (node.IsAscendancy)
                 {
-                    if (goldRespec || !allocate && !refundPoints) { error = "Ascendancy passives require refund points, not gold or a free reset"; break; }
+                    if (!allocate && !refundPoints && !goldRespec) { error = "Ascendancy passives require refund points or gold, not a free reset"; break; }
                     if (masteryEffect is not null) { error = "An ascendancy passive is not an ordinary mastery"; break; }
                     if (node.DescendancyKey > 0) { descendancyChanges.Add(n); continue; }
                     ascendancyNodes.Add(n);
@@ -3302,6 +3304,7 @@ public static partial class Game
                         var result = Game.AscendancyRules.Refund(baseClass, ascendancy, ascendancyNodes, next.Count, ordinaryBudget);
                         ascendancy = result.Progress;
                         if (refundPoints) refundsSpent += result.Cost;
+                        else if (goldRespec) ascendancyGoldUnits += result.Cost;
                     }
                 }
                 catch (AscendancyRuleException e) { error = e.Message; }
@@ -3329,6 +3332,8 @@ public static partial class Game
                             DescendancyCatalog.BonusPoints(player.Character.DescendancyRow));
                         if (refundPoints && !allocate)
                             refundsSpent += descendancyChanges.Count * AscendancyRules.RefundPointsPerAscendancyPoint;
+                        else if (goldRespec && !allocate)
+                            ascendancyGoldUnits += descendancyChanges.Count * AscendancyRules.RefundPointsPerAscendancyPoint;
                     }
                     catch (AscendancyRuleException e) { error = e.Message; }
                 }
@@ -3342,7 +3347,9 @@ public static partial class Game
                 error = $"not enough passive skill points ({Progression.PassivePoints(player.Pools.Level) + player.Character.ExtraPassivePoints + QuestPassivePoints(player)} at level {player.Pools.Level}, {next.Count} wanted)";
             if (error is null && refundPoints && refundsSpent > player.Character.RefundPoints)
                 error = $"not enough refund points ({refundsSpent} needed, {player.Character.RefundPoints} held)";
-            if (goldRespec) cost = PassivesFor(player).GoldRespecCost(nodes, player.Pools.Level);
+            if (goldRespec)
+                cost = PassivesFor(player).GoldRespecCost(nodes, player.Pools.Level)
+                    + ascendancyGoldUnits * PassivesFor(player).GoldRespecCostPerPassive(player.Pools.Level);
             now = next;
             ascendancyNow = ascendancy;
             effectsNow = effects;

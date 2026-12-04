@@ -215,9 +215,12 @@ public sealed class PassiveTree
     /// </summary>
     public long GoldRespecCost(IEnumerable<ushort> nodes, int level)
     {
-        long perNode = _respecCosts.GetValueOrDefault(level);
+        long perNode = GoldRespecCostPerPassive(level);
         return nodes.Sum(n => Find(n) is { IsAscendancy: false } node ? perNode * node.RespecMultiplier : 0);
     }
+
+    /// <summary>The gold one ordinary passive's respec costs at this level (VillageBalancePerLevelShared.dat).</summary>
+    public long GoldRespecCostPerPassive(int level) => _respecCosts.GetValueOrDefault(level);
 
     /// <summary>The allocated nodes' stats, with their selected mastery effects, summed by key.</summary>
     public Dictionary<uint, int> Stats(IEnumerable<ushort> nodes, IReadOnlyDictionary<ushort, ushort>? masteries = null)
