@@ -90,6 +90,9 @@ public static class ItemMoves
             if (items.RowOf(itemId) is not byte from || items.Items(from).FirstOrDefault(i => i.Id == itemId) is not { } item)
             { reason = "the item is not in the inventories"; return null; }
             if (from == PlayerInventories.MercenaryTemporary) { reason = "temporary mercenary gear is locked"; return null; }
+            // A socketed passive jewel leaves only through the pick-up or a swap, which check the tree it holds up
+            // (cluster passives and their Refund Subtree, Passage bypasses) and refresh the tree.
+            if (from == PlayerInventories.PassiveJewels) { reason = "take the jewel out of its socket first"; return null; }
             if (item.Item.MercenaryLocked) { reason = "locked mercenary gear cannot be removed"; return null; }
             if (shapeOf(item.Item) is not { } shape) { reason = "unknown item type"; return null; }
             tab = stash.UniqueDestination(tab, item.Item);
