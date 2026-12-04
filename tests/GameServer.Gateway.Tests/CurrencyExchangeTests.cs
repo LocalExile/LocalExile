@@ -89,4 +89,79 @@ public sealed class CurrencyExchangeTests
         Assert.Equal(.01, ExchangeMarket.SpreadFor(100_000));
         Assert.Equal(.10, ExchangeMarket.SpreadFor(999));
     }
+
+    [Fact]
+    public void Partial_fill_crossing_last_have_item_stays_listed_and_completes_later()
+    {
+        const uint Chaos = 1, Divine = 2;
+        const long Hour1 = 1000 * 3600, Hour2 = 1001 * 3600;
+        static ExchangeMarket MarketAt(long hour) => new(
+            new(hour, "Baseline", [], Hours: 1),
+            new() { [ExchangeRates.Chaos] = new(1, 5_000), ["divine"] = new(150, 7_500) },
+            hash => hash == Chaos ? ExchangeRates.Chaos : hash == Divine ? "divine" : null,
+            spreadScale: 1, volumeShare: .1);
+
+        // 1) Multi-item order crossing HaveCount - 1 (2 Divines for 280 Chaos at 140:1): Hour 1 step 0 gives 150 Chaos
+        // at 142.5:1 (Paid = 1.053 -> Remaining = 0), step 1 is 139.5:1 (too low). Must stay Listed and finish in Hour 2.
+        var twoDiv = new ExchangeOrder
+        {
+            Id = 1, Want = Chaos, Have = Divine, WantCount = 280, HaveCount = 2, Remaining = 2,
+            RatioWant = 140, RatioHave = 1, State = InstanceCurrencyExchange.OrderState.Listed, LastHour = Hour1 - 3600, PlacedAt = Hour1,
+        };
+        var book1 = new ExchangeBook { Orders = [twoDiv] };
+        Assert.Equal([twoDiv], book1.Settle(MarketAt(Hour1), Hour1));
+        Assert.Equal(InstanceCurrencyExchange.OrderState.Listed, twoDiv.State);
+        Assert.Equal(150u, twoDiv.ClaimWant);
+        Assert.Equal(0u, twoDiv.ClaimHave);
+        Assert.Equal(0u, twoDiv.Remaining);
+        Assert.True(book1.SettleDue(MarketAt(Hour2), Hour2));
+        Assert.Equal([twoDiv], book1.Settle(MarketAt(Hour2), Hour2));
+        Assert.Equal(InstanceCurrencyExchange.OrderState.Completed, twoDiv.State);
+        Assert.Equal(280u, twoDiv.ClaimWant);
+        Assert.Equal(0u, twoDiv.ClaimHave);
+
+        // 2) Single-item order (HaveCount = 1) with partial stock left in Hour 1: must stay Listed until WantCount is bought.
+        var oneDiv = new ExchangeOrder
+        {
+            Id = 2, Want = Chaos, Have = Divine, WantCount = 140, HaveCount = 1, Remaining = 1,
+            RatioWant = 140, RatioHave = 1, State = InstanceCurrencyExchange.OrderState.Listed, LastHour = Hour1 - 3600, PlacedAt = Hour1,
+        };
+        var book2 = new ExchangeBook { Orders = [oneDiv], UsedHour = Hour1, Used = new() { [Divine] = 100 } };
+        Assert.Equal([oneDiv], book2.Settle(MarketAt(Hour1), Hour1));
+        Assert.Equal(InstanceCurrencyExchange.OrderState.Listed, oneDiv.State);
+        Assert.Equal(50u, oneDiv.ClaimWant);
+        Assert.Equal(0u, oneDiv.ClaimHave);
+        Assert.Equal([oneDiv], book2.Settle(MarketAt(Hour2), Hour2));
+        Assert.Equal(InstanceCurrencyExchange.OrderState.Completed, oneDiv.State);
+        Assert.Equal(140u, oneDiv.ClaimWant);
+        Assert.Equal(0u, oneDiv.ClaimHave);
+
+        // 3) Patient single-item order (1 Divine for 150 Chaos) partially filled when remaining hourly room < 150.
+        var market1 = MarketAt(Hour1);
+        double totalRoom = market1.Levels(Chaos, Divine).Aggregate(0UL, (sum, level) => sum + level.Stock);
+        var patientOne = new ExchangeOrder
+        {
+            Id = 3, Want = Chaos, Have = Divine, WantCount = 150, HaveCount = 1, Remaining = 1,
+            RatioWant = 150, RatioHave = 1, State = InstanceCurrencyExchange.OrderState.Listed, LastHour = Hour1, PlacedAt = Hour1,
+        };
+        var book3 = new ExchangeBook { Orders = [patientOne], UsedHour = Hour1, Used = new() { [Divine] = totalRoom - 60 } };
+        Assert.Equal([patientOne], book3.Settle(market1, Hour1 + 12 * 3600));
+        Assert.Equal(InstanceCurrencyExchange.OrderState.Listed, patientOne.State);
+        Assert.InRange(patientOne.ClaimWant, 1u, 149u);
+        Assert.Equal([patientOne], book3.Settle(MarketAt(Hour2), Hour2 + 12 * 3600));
+        Assert.Equal(InstanceCurrencyExchange.OrderState.Completed, patientOne.State);
+        Assert.Equal(150u, patientOne.ClaimWant);
+        Assert.Equal(0u, patientOne.ClaimHave);
+
+        // 4) Legitimate completion with price improvement still refunds untouched Have items into ClaimHave.
+        var overpay = new ExchangeOrder
+        {
+            Id = 4, Want = Chaos, Have = Divine, WantCount = 140, HaveCount = 5, Remaining = 5,
+            RatioWant = 28, RatioHave = 1, State = InstanceCurrencyExchange.OrderState.Listed, LastHour = Hour1 - 3600, PlacedAt = Hour1,
+        };
+        var book4 = new ExchangeBook { Orders = [overpay] };
+        Assert.Equal([overpay], book4.Settle(MarketAt(Hour1), Hour1));
+        Assert.Equal(InstanceCurrencyExchange.OrderState.Completed, overpay.State);
+        Assert.Equal((140u, 4u, 0u), (overpay.ClaimWant, overpay.ClaimHave, overpay.Remaining));
+    }
 }
