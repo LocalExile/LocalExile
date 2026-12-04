@@ -140,6 +140,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   `ai-native-attack-pacing.json` and `ai-native-menu-{paused,resumed}.json`.
   Docs: [11](../docs/protocol/11-skills.md) §6.
 - Monster AI: area-owned scheduler, one executor action per body, idle LOD ([refactor](../docs/refactor/monster-ai.md)).
+- Gruthkul (Act 7) is stepped once per area frame by the area encounter host instead of once per player
+  by `GameEvents.AreaTick`; the same host is the seam for later bosses. Authored casts, enrage and bars
+  are unchanged.
+  Code: `Modules/Core/Game/Monster/AreaEncounterHost.cs`, `GruthkulEncounter.cs`.
+  Docs: [actor-runtime stage 1](../docs/refactor/actor-runtime/01-area-controller-host.md).
 - Monsters fight back: their first granted effect as a non-pathing skill with MonsterVarieties attack time, reach and
   level damage. Leap goats use their melee swing when their first attack is the leap damage payload.
   Monsters swing when in reach and the player's life goes down after evasion, armour and block;

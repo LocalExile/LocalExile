@@ -95,10 +95,10 @@ experiment cannot contaminate its evidence.
 - `GameModule.cs:314-389` adds the direct campaign scripts (Sirus, Doedre, Brine King, Vaal
   Oversoul, Depraved Trinity, Arakaali, Yugul, Solaris/Lunaris, Kitava, Malachai, Dominus, Piety,
   Innocence, Daresso/Kaom, EarlyAct) and then calls the two encounter registries.
-- `GameEvents.AreaTick` is per player (`GameEvents.cs:207`); `AreaTickWork` (`:464`) builds the
-  per-player list and `RunAreaTick` (`:471`) awaits each callback in subscription order.
-  `AreaTickRunner` (`:480`) caches the bindings. A two-player instance therefore calls the same
-  static `Tick` twice; the fight's `Gate` and `IsMonsterRunner` only reduce duplicate stepping.
+- `GameEvents.AreaTick` is per player (`GameEvents.cs:207`); `AreaTickRunner` (`:480`) caches the
+  per-player bindings and rebuilds them in `Refresh` (`:496-514`); `RunAreaTick` (`:471`) awaits
+  each callback in subscription order. A two-player instance therefore calls the same static `Tick`
+  twice; the fight's `Gate` and `IsMonsterRunner` only reduce duplicate stepping.
 - `GruthkulEncounter` is representative: `Tick` `GruthkulEncounter.cs:56`, fight gate `:111`,
   `phaseModel` `:122`, `Step` `:153`. `GameModule`/`Act6To8Encounters` registers it at
   `Act6To8Encounters.cs:108`, plus `Leaving` and `CleanupOnUnload`.

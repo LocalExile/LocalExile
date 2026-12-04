@@ -93,7 +93,7 @@ Rules:
 | Stage | Status | Doc | Outcome | Risk |
 |---|---|---|---|---|
 | 0 | planned | [00-context.md](00-context.md) | inventory, safety gates, decision log, snapshot | low |
-| 1 | planned | [01-area-controller-host.md](01-area-controller-host.md) | area-owned encounter host; Gruthkul is the first controller; no per-player tick for it | medium |
+| 1 | delivered | [01-area-controller-host.md](01-area-controller-host.md) | area-owned encounter host; Gruthkul is the first controller; no per-player tick for it | medium |
 | 2 | planned | [02-shared-encounter-model.md](02-shared-encounter-model.md) | Gruthkul's phases and timeline run on `BossEncounter` / `PhaseController` / `EncounterTimeline` | medium |
 | 3 | planned | [03-atlas-boss-host.md](03-atlas-boss-host.md) | one `AtlasBossFight` step per area; all 15 subclasses unchanged; every viewer bound | high |
 | 4 | planned | [04-static-encounter-batches.md](04-static-encounter-batches.md) | Act 6-10 static encounters move in family batches; lifecycle hooks become real | high |
