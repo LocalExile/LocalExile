@@ -1737,10 +1737,21 @@ public sealed partial class MercenaryModule
         comp.PendingAttack = new PendingCompanionAttack(skill, attack, targetId, target, here, aim, contactAt, gen, useOffHand,
             travelLanding, sequence);
 
-        player.Minions.OutputQueue.Add(new(
-            InstanceProtocol.ActionStarted(comp.EntityId, here.X, here.Y, aim.X, aim.Y,
-                attack.SkillId, sequence, player.MonsterOrderFlags, targetObjectId: actionTargetId),
-            null, comp.EntityId, m, WorldId: comp.EntityId));
+        // A strike the client plays by walking to its target is a server-driven action that starts the moment it is
+        // ordered: 0x1ab followed by the same tick's 0x1ac, as MinionAttacks.MinionSwing and Monsters.PlanMonsterAi
+        // send it. Without the 0x1ac the client keeps the action in its walk-to-target state (the aim is the target's
+        // cell, not the actor's) and never plays the swing, while the server's contact still lands on its own clock:
+        // the Mercenary walked into packs and they died with no attack animation.
+        // A melee strike counts even when the tables flag it RangedAttack (Frost Blades: MonsterAttack.InPlace is true,
+        // yet the client's IceStrike action still walks to the target), so the test is IsMelee, not !InPlace.
+        bool walksToTarget = attack.Use is null && actionTargetId is not null
+            && (SkillsFor(player).IsMelee(skill.Effect) || !attack.InPlace);
+        var action = walksToTarget
+            ? InstanceProtocol.ActionStartedNow(comp.EntityId, here.X, here.Y, aim.X, aim.Y,
+                attack.SkillId, sequence, player.MonsterOrderFlags, actionTargetId!.Value)
+            : InstanceProtocol.ActionStarted(comp.EntityId, here.X, here.Y, aim.X, aim.Y,
+                attack.SkillId, sequence, player.MonsterOrderFlags, targetObjectId: actionTargetId);
+        player.Minions.OutputQueue.Add(new(action, null, comp.EntityId, m, WorldId: comp.EntityId));
     }
 
     bool CommitCompanionSkillLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now,
