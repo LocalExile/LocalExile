@@ -490,6 +490,16 @@ public sealed partial class InstanceState
     }
 }
 
+/// <summary>A ground item held for one player for a while (party loot allocation): nobody else can pick it up until
+/// <see cref="ExpiresAt"/> (<see cref="Environment.TickCount64"/> milliseconds) or until the owner leaves the instance.</summary>
+public sealed record GroundAllocation(Player Owner, long ExpiresAt)
+{
+    public static GroundAllocation For(Player owner, long durationMs) => new(owner, Environment.TickCount64 + Math.Max(0, durationMs));
+
+    /// <summary>Milliseconds left at <paramref name="now"/> (0 when over).</summary>
+    public long Remaining(long now) => Math.Max(0, ExpiresAt - now);
+}
+
 /// <summary>An instance's items on the ground. Their object ids come from their own range, so they stay the same for every
 /// connection and never meet the ids a connection gives its monsters and effects (0x3000 up).</summary>
 public sealed class InstanceGround
@@ -534,13 +544,62 @@ public sealed class InstanceGround
     // weapon): every other client in the instance is shown the rest (SharedGround.cs).
     readonly Dictionary<uint, object> _by = [];
     readonly HashSet<uint> _private = [];
+    // Items held for one player (GroundAllocation); empty for nearly every area, so the checks below cost nothing there.
+    readonly Dictionary<uint, GroundAllocation> _allocations = [];
+
+    /// <summary>The allocation of an item, expired or not (null: free for all).</summary>
+    public GroundAllocation? AllocationOf(uint id)
+    {
+        lock (_items) return _allocations.Count == 0 ? null : _allocations.GetValueOrDefault(id);
+    }
+
+    /// <summary>Whether the item is held for another player right now: the pickup is refused, silently.</summary>
+    public bool AllocatedToOther(uint id, Player player)
+    {
+        lock (_items)
+            return _allocations.Count != 0 && _allocations.TryGetValue(id, out var held)
+                && !ReferenceEquals(held.Owner, player) && held.ExpiresAt > Environment.TickCount64;
+    }
+
+    public void Allocate(uint id, GroundAllocation? allocation)
+    {
+        lock (_items)
+        {
+            if (allocation is null) _allocations.Remove(id);
+            else if (_items.ContainsKey(id)) _allocations[id] = allocation;
+        }
+    }
+
+    /// <summary>Frees the items whose allocation is over (time up, or the owner left the instance, or is gone) and returns
+    /// them; each is returned once.</summary>
+    public List<uint>? ReleaseEnded(long now)
+    {
+        if (_allocations.Count == 0) return null; // every frame of every player gets here: no lock for the common case
+        lock (_items)
+        {
+            if (_allocations.Count == 0) return null;
+            List<uint>? ended = null;
+            foreach (var (id, held) in _allocations)
+            {
+                var owner = held.Owner;
+                if (held.ExpiresAt > now && !owner.Closed && !owner.LeavingArea && ReferenceEquals(owner.Instance.Ground, this)) continue;
+                (ended ??= []).Add(id);
+            }
+            if (ended is not null) foreach (uint id in ended) _allocations.Remove(id);
+            return ended;
+        }
+    }
 
     public uint Add(WorldItemObject item, object? by = null, bool shared = true) => Add(item, by, shared, justDropped: true);
 
     public uint Add(WorldItemObject item, object? by, bool shared, bool justDropped)
     {
+        GroundAllocation? allocation = null;
         if (justDropped && !item.PlayerDropped && by is Player player)
+        {
             item.Prepare(contents => preparedItems.GetValue(contents, original => GameEvents.PrepareGroundItem(player, original)));
+            allocation = GameEvents.AllocateGroundItem(player, item);
+        }
         lock (_items)
         {
             uint id = _nextId++;
@@ -549,6 +608,7 @@ public sealed class InstanceGround
             if (justDropped) births[id] = ++birthVersion;
             if (by is not null) _by[id] = by;
             if (!shared) _private.Add(id);
+            if (allocation is not null) _allocations[id] = allocation;
             return id;
         }
     }
@@ -593,6 +653,7 @@ public sealed class InstanceGround
             _cells.Remove(new(id));
             _by.Remove(id);
             _private.Remove(id);
+            _allocations.Remove(id);
             births.Remove(id);
             return item;
         }

@@ -1142,6 +1142,8 @@ public static partial class Game
                 await Game.SendWorldRemoval(player, id, $"0x02bd remove quest item 0x{id:x}: {questFlags.Remove} is set");
             return;
         }
+        // Held for another party member (party loot allocation): refused without a word; the held button asks again.
+        if (player.Instance.Ground.AllocatedToOther(id, player)) return;
         int tolerance = PickupToleranceOf(player, ground.Item);
         if (!TryBeginObjectWalk(player, requestedAt, ground.GridX, ground.GridY, PickupReach, out var objectWalk, centreRange: true, tolerance: tolerance)) return;
         var (action, now, here, stop, arrive) = objectWalk;
@@ -1447,6 +1449,7 @@ public static partial class Game
                     if (!IsGold(gold) || DistanceToPath((gold.GridX, gold.GridY), pathFrom, here) > radius) continue;
                     var origin = player.Instance.Ground.Origin(id);
                     if (!origin.Shared && !ReferenceEquals(origin.By, player)) continue;
+                    if (player.Instance.Ground.AllocatedToOther(id, player)) continue;
                     if (player.Instance.Ground.Take(id, gold) is null) continue;
                     (taken ??= new(ready.Count)).Add((id, gold, target, origin));
                     added += gold.Item.StackSize;
@@ -1542,6 +1545,7 @@ public static partial class Game
             }
             var (by, shared) = player.Instance.Ground.Origin(id);
             if (!shared && !ReferenceEquals(by, player)) return null;
+            if (player.Instance.Ground.AllocatedToOther(id, player)) return null;
             if (TakeGroundStack(player, id, ground) is not { } pickup) return null;
             return [.. pickup.Update, .. InstanceEntities.WorldPopupIcon(ground.GridX, ground.GridY, player.Id, WorldPopupGoldCoin, ground.Item.StackSize)];
         }
@@ -1581,7 +1585,7 @@ public static partial class Game
     {
         if (pickup.Rest is { } rest)
             await SendWorldCreate(player, pickup.RestId,
-                InstanceEntities.CreateObject(pickup.RestId, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), rest.Blob()),
+                InstanceEntities.CreateObject(pickup.RestId, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), GroundBlob(player, pickup.RestId, rest, justDropped: false)),
                 $"0x02bb create remainder 0x{pickup.RestId:x} from 0x{id:x}");
         await SendWorldRemoval(player, id, $"0x02bd remove world item 0x{id:x} (pickup)");
         await Send(player, pickup.Update, pickup.Log);
@@ -1596,6 +1600,7 @@ public static partial class Game
         inventoryFull = false;
         var origin = player.Instance.Ground.Origin(id);
         if ((!origin.Shared && !ReferenceEquals(origin.By, player)) || HardcoreProgressBlocked(player)) return null;
+        if (player.Instance.Ground.AllocatedToOther(id, player)) return null;
         if (!IsGold(ground) && ShapeOf(ground.Item) is not { MaxStack: > 1 }) return null;
         if (IsGold(ground))
         {
@@ -1612,6 +1617,7 @@ public static partial class Game
             inventoryFull = ReferenceEquals(player.Instance.Ground.Get(id), ground);
             return null;
         }
+        var held = player.Instance.Ground.AllocationOf(id);
         if (player.Instance.Ground.Take(id, ground) is null) return null;
         var stacked = KeepOnGroundIfNotSaved(player, ground,
             () => items.StackAcross(rows, ground.Item, ShapeOf), id, origin);
@@ -1622,6 +1628,7 @@ public static partial class Game
         {
             rest = ground with { Item = ground.Item with { StackSize = (ushort)left } };
             restId = player.Instance.Ground.Add(rest, origin.By, shared: origin.Shared, justDropped: false);
+            player.Instance.Ground.Allocate(restId, held); // the remainder stays the owner's until the time is up
         }
         return new([.. stacked.Where(p => p.Value.Any).SelectMany(p =>
             InstanceItems.InventoryChange(PlayerInventories.InventoryId(p.Key),

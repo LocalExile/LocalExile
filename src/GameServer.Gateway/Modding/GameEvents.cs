@@ -446,6 +446,38 @@ public static class GameEvents
         return item;
     }
 
+    /// <summary>A newly dropped ground item (a monster's or container's, not one a player dropped): the player it is allocated
+    /// to for a while, and for how long, or null to leave it free for all. The first subscriber that answers decides.
+    /// Runs once per drop, so keep it cheap.</summary>
+    public static readonly GameEvent<Func<Player, WorldItemObject, GroundAllocation?>> GroundItemAllocating = new();
+
+    public static GroundAllocation? AllocateGroundItem(Player player, WorldItemObject item)
+    {
+        if (!GroundItemAllocating.Any) return null;
+        foreach (var (owner, run) in GroundItemAllocating.Subscribers(player))
+        {
+            GroundAllocation? answer = null;
+            if (GameEventOwners.Guard(owner, nameof(GroundItemAllocating), () => answer = run(player, item)) && answer is not null)
+                return answer;
+        }
+        return null;
+    }
+
+    /// <summary>An allocated ground item's create as the area recorded it is about to be written to a joining client: return
+    /// the create as it stands now (the recorded one carries the allocation time as it was when the item dropped).</summary>
+    public static readonly GameEvent<Func<Player, uint, byte[], byte[]?>> AllocatedGroundItemReplay = new();
+
+    public static byte[] ReplayAllocatedGroundItem(Player joiner, uint id, byte[] recorded)
+    {
+        foreach (var (owner, run) in AllocatedGroundItemReplay.Subscribers(joiner))
+        {
+            byte[]? replaced = null;
+            if (GameEventOwners.Guard(owner, nameof(AllocatedGroundItemReplay), () => replaced = run(joiner, id, recorded)) && replaced is not null)
+                return replaced;
+        }
+        return recorded;
+    }
+
     /// <summary>A gamble window as it opens (an NPC whose shop is the black market, window kind 10): add, remove or reprice
     /// its offers.</summary>
     public static readonly GameEvent<Action<GambleWindow>> Gambles = new();

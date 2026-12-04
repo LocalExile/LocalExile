@@ -125,7 +125,14 @@ public sealed class AreaObjectRecords(GameArea area)
                 if (IsPlayer(id) || IsSharedMonster(id) || area.Monsters.ContainsKey(id) || area.DormantMonsters.ContainsKey(id)) continue;
                 if (directRecipients.TryGetValue(id, out var sent) && sent.Contains(player)) continue;
                 if (area.Delta.HasCreateFor(id, player)) continue;
-                foreach (var record in records) area.Delta.Add(record with { Only = player, Except = null });
+                // An allocated ground item: its recorded create has the allocation time as it was at the drop, so it is rebuilt.
+                bool held = id >= InstanceGround.FirstItemId && player.Instance.Ground.AllocationOf(id) is not null;
+                foreach (var record in records)
+                {
+                    var replay = record;
+                    if (held && record.Kind == AreaDelta.Kind.Create) replay = record with { Bytes = GameEvents.ReplayAllocatedGroundItem(player, id, record.Bytes) };
+                    area.Delta.Add(replay with { Only = player, Except = null });
+                }
             }
         }
     }
