@@ -41,23 +41,11 @@ public static class RyslathaEncounter
     }
 
     /// <summary>One step from the area host: the host already owns the single pass and the runner, so it does not
-    /// take the per-fight gate. <see cref="Tick"/> stays as the rollback line until the batch's gates are removed.</summary>
+    /// take a per-fight gate.</summary>
     internal static async Task HostStep(Player player)
     {
         if (!Current(player) || !FightFor(player, out var fight)) return;
         await fight.Step(player, AreaTime(player));
-    }
-
-    public static async Task Tick(Player player)
-    {
-        if (!Current(player) || !FightFor(player, out var fight)) return;
-        await fight.Gate.WaitAsync();
-        try
-        {
-            if (IsMonsterRunner(player))
-                await fight.Step(player, AreaTime(player));
-        }
-        finally { fight.Gate.Release(); }
     }
 
     static bool Current(Player player) =>
@@ -97,7 +85,6 @@ public static class RyslathaEncounter
 
     sealed class Fight
     {
-        public readonly SemaphoreSlim Gate = new(1, 1);
         readonly List<TimedEffect> effects = [];
         readonly List<ScheduledHit> hits = [];
         readonly List<ChaosPool> pools = [];

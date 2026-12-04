@@ -65,21 +65,6 @@ public static class AbberathEncounter
         await fight.Step(player, AreaTime(player));
     }
 
-    public static async Task Tick(Player player)
-    {
-        if (!Current(player) || !FightFor(player, out var fight)) return;
-        await fight.Gate.WaitAsync();
-        try
-        {
-            SyncGatesForPlayer(player, fight.AllGates);
-            if (fight.JumpOutMarkers.Count > 0)
-                await BindSceneMarkers(player, fight.JumpOutMarkers, "[Abberath] jump-out marker");
-            if (IsMonsterRunner(player))
-                await fight.Step(player, AreaTime(player));
-        }
-        finally { fight.Gate.Release(); }
-    }
-
     static bool Current(Player player) =>
         player.Layout.Id == Area && CurrentGameWork && player.Connection.PlayerSent
         && !player.Closed && !player.LeavingArea && !player.Paused;
@@ -123,7 +108,6 @@ public static class AbberathEncounter
 
     sealed class Fight
     {
-        public readonly SemaphoreSlim Gate = new(1, 1);
         readonly GameArea area;
         readonly List<GlyphQuest.Placement> phase1Doors;
         readonly List<GlyphQuest.Placement> phase2Doors;
