@@ -21,7 +21,7 @@ manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for 
 | Global rare drops | `ItemDrops.Roll` | Valdo box, Reliquary key, Reflecting Mist, Forbidden Tome | per-row chance | `drop_currency_sources` (GlobalRare) | unknown-source chances | partial | `LootSystemParityTests` | none |
 | Gold | `KillRewards`, `ItemDrops.Gold` | kills | caps 3.0/4.0, quality +2%/q | `GameConstants GoldPlusPercentPerQuality` | player rarity on gold: unknown-source | partial | none | 2026-12-02: gold per kill |
 | Campaign first-kill bonus | `ItemDrops.RollBossFirstKillBonus` | act/quest bosses | 3 rare + 2 currency / 2 + 1 | `loot_constants` | unknown-source | partial | `CampaignRetailParityTests` | none |
-| Hillock starter | `ItemDrops.RollHillockStarterDrop` | Twilight Strand | 2 flasks, 2 wisdom, class weapon | code | unknown-source | hardcoded | `CampaignRetailParityTests` | 2026-12-02: Hillock drops |
+| Hillock starter | `ItemDrops.RollHillockStarterDrop` | Twilight Strand | 2 flasks, 2 wisdom, class weapon | `loot_constants` (`hillock.*`) | unknown-source | data | `CampaignRetailParityTests` | 2026-12-02: Hillock drops |
 
 ## Bosses
 
@@ -32,7 +32,7 @@ manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for 
 | Unique-map bosses (59 of 92) | same | policy `unique_map`: global roll | same | `drop_bosses.pool_policy` | policy documented; rewards tracked in the unique-map work | partial | `DropDataTests` | none |
 | Campaign bosses (267 of 290) | same | policy `campaign`: first-kill bonus + global | — | `drop_bosses.pool_policy` | policy documented; no guaranteed unique known | partial | `DropDataTests` | none |
 | Encounter jewels | `ItemDrops.EncounterJewels` | encounter-only uniques | per-row chance | `drop_boss_items` | poewiki | partial | `DropDataTests` | none |
-| King in the Mists | `KingInMists` | 4 uniques, supports, card, 50% corpse | code | none | unknown-source | hardcoded | none | none |
+| King in the Mists | `KingInMists` | 4 uniques, supports, card, 50% corpse | code | `loot_constants` (`king_in_mists.*`) | unknown-source | data | none | none |
 | Sirus | `Sirus.ClaimRewards` gate, `ItemDrops.BossDrops` | normal and uber pool (`AtlasExile5`) | poewiki percents as weights | `drop_boss_pools` | poewiki `Sirus,_Awakener_of_Worlds`, poedb `Sirus%2C_Awakener_of_Worlds` | partial until live | `LootSystemParityTests` | none |
 | Pinnacle bosses (Shaper, Elder, Uber Elder, Maven, Exarch, Eater, Black Star, Infinite Hunger, Incarnations, Conquerors, guardians, Catarina, Atziri/Uber) | `ItemDrops.BossDrops` | normal vs uber unique pools plus chance drops | poewiki percents as weights; unpublished rates marked `rate unknown-source` | `drop_boss_pools`, `drop_boss_items`, `drop_card_sources` | poewiki boss pages and poedb "Dropped by" (poedb wins a conflict, see boss-drops.md) | partial until live | `DropDataTests`, `LootSystemParityTests` | none |
 | Breach lords | `BreachBosses` | `drop_boss_items` | data | `drop_boss_items` | poewiki | partial | none | none |
@@ -51,13 +51,13 @@ manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for 
 | Ruthless maps | `RollMapDropForKill` | Ruthless | x0.35 + 2× map-mod qty | code | 2× qty: Announcing Ruthless; 0.35: unknown-source (3.20 sample 1.56/map consistent) | partial | none | none |
 | Bonus objectives | `AtlasProgress.ApplyCompletionQuantity` | +1% qty per 4 | stat | client string 2406 | client | partial | `AtlasStatsTests` | none |
 | Eldritch altars | `EldritchAltars` | upsides, duplication | 24% base, clamp 5–95 | client mods | client (3.29 values) | partial | `EldritchAltarsTests` | none |
-| Maven splinters | `MavenWitnessing.DropCrescentSplinters` | splinters | 8/5/3/2 | code | unknown-source | hardcoded | `Act11EnvoyMavenTests` | none |
-| Harbinger | `MapHarbinger`, `HarbingerCatalog` | shards | estimated weights | code | unknown-source | hardcoded | `HarbingerTests` | none |
+| Maven splinters | `MavenWitnessing.DropCrescentSplinters` | splinters | 8/5/3/2 | `loot_constants` (`maven.crescent_splinters.*`) | unknown-source | data | `Act11EnvoyMavenTests` | none |
+| Harbinger | `MapHarbinger`, `HarbingerCatalog` | shards | estimated weights | `loot_constants` (`harbinger.shard.*`) | unknown-source | data | `HarbingerTests` | none |
 | Map influence | `MapInfluence.Drops` | influenced items | stats; -80% influenced qty | client mods | client | partial | none | none |
 | Scarab pack deck | `MapScarabPacks.DropsDeck` | Stacked Deck | stat | client stat | client | partial | `ScarabPackCompletionTests` | none |
 | Valdo box | `ValdoMaps.Roll` | unique, Valdo map | fallback 25 | `valdo_box_outcomes` | unknown-source weights | partial | none | none |
-| Guardian/boss extra maps | `MapModApply` (boss maps) | extra maps | chanceFactor 100, min tier 14 | code | unknown-source | hardcoded | none | none |
-| Torment | `MapTorment.Drops` | possessed rewards | chanceFactor 100 | `TormentCatalog`, client stats | 3.25.0 (+25% per spirit) | partial | `TormentTests` | none |
+| Guardian/boss extra maps | `MapModApply` (boss maps) | extra maps | chanceFactor 100, min tier 14 | `loot_constants` (`map_boss.*`) | unknown-source | data | none | none |
+| Torment | `MapTorment.Drops` | possessed rewards | chanceFactor 100 | `TormentCatalog`, client stats, `loot_constants` (`torment.map_chance_factor`) | 3.25.0 (+25% per spirit) | partial | `TormentTests` | none |
 | Map-device mechanics that change volume | `PortalsFeature` (Unwavering Vision, Scarab of Risk), `MonsterPacks` (magic pack size) | pack and mod count | stats | client stats | client | partial | none | none |
 | Apparitions | `ApparitionRewards` | influence chance | stats | client | client | out-of-scope (shrine buff, not a drop table) | `SpecialShrineTests` | none |
 | Beyond | `MapBeyond` | portals | 15/8 | code | unknown-source | out-of-scope (spawns, not item weights) | `BeyondTests` | none |
@@ -67,12 +67,12 @@ manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for 
 | Area | File/function | Loot source | Current weights/chances | Data table | Retail source | Status | Test | Live evidence |
 |---|---|---|---|---|---|---|---|---|
 | Strongboxes | `StrongboxLoot.Roll` | boxes | box items × area × party (`ContainerLoot`); listed classes only; HardMode weights | client `Strongboxes` | poewiki Drop rate; client map_disable_chest_drop_scaling; `map_disable_chest_drop_scaling` read as "no party bonus for chests" (inferred from client mod id `DisablePartyScalingForChests`; live check open) | partial | `StrongboxTests` | none |
-| Campaign chests | `CampaignChests.DropLoot` | chests | tier literals; area × party, no player IIQ; no Ruthless chest rows exist | client `Chests` | poewiki Drop rate; client map_disable_chest_drop_scaling; `map_disable_chest_drop_scaling` read as "no party bonus for chests" (inferred from client mod id `DisablePartyScalingForChests`; live check open) | partial | none | none |
-| Trick chest | `Rules.TrickChests.DropTrickChestLoot` | Merveil chest | 3 items, rarity 50 (unknown source); area × party | code | poewiki Drop rate; client map_disable_chest_drop_scaling | partial | none | none |
+| Campaign chests | `CampaignChests.DropLoot` | chests | tier literals; area × party, no player IIQ; no Ruthless chest rows exist | client `Chests`, `loot_constants` (`campaign_chest.*`) | poewiki Drop rate; client map_disable_chest_drop_scaling; `map_disable_chest_drop_scaling` read as "no party bonus for chests" (inferred from client mod id `DisablePartyScalingForChests`; live check open) | partial | none | none |
+| Trick chest | `Rules.TrickChests.DropTrickChestLoot` | Merveil chest | 3 items, rarity 50 (unknown source); area × party | `loot_constants` (`trick_chest.*`) | poewiki Drop rate; client map_disable_chest_drop_scaling | partial | none | none |
 | Vault piles | `MapVaultMechanism.DropTreasurePileLoot` | piles | area × party × league | client | poewiki Drop rate; client map_disable_chest_drop_scaling | partial | `MapMechanicsBatchTests` | none |
 | Breach chests | `BreachTables.DropBreachChestRewards` | chests | no area IIQ/IIR | code | poewiki (area applies) | missing | `BreachRulesetTests` | none |
 | Expedition chests | `ExpeditionEncounter.RollChestRewards` | chests | 0.22/0.08, 3–5/5–8/8–12 | code | unknown-source | hardcoded | `ExpeditionTests` | none |
-| Deepwater chests | `DeepwaterLoot` | chests | 2–4 items, rarity 100 | client `Chests` | unknown-source | hardcoded | none | none |
+| Deepwater chests | `DeepwaterLoot` | chests | 2–4 items, rarity 100 | client `Chests`, `loot_constants` (`deepwater.rare_chest.*`) | unknown-source | data | none | none |
 | Smuggler's Cache | `HeistCacheEncounter.DropLoot` | markers, contracts, blueprints | literal formulas, 50%, 15/35% | code | unknown-source | hardcoded | `HeistCacheTests` | none |
 | Settlers shipment | `MapOreEncounter.DropLostShipmentLoot` | runegrafts, currency | 2–5, gold ×2 | code | unknown-source | hardcoded | `SettlersTests` | none |
 | Chests in Ruthless | `Chests.IsHardmode`/`StatsHardmode` | — | unused | client | client | missing | none | none |

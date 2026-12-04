@@ -27,6 +27,10 @@ public static partial class Game
     static readonly IReadOnlyDictionary<uint, int> MarkedForDeathStats =
         new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPct] = 50 };
 
+    // loot_constants (map_boss.*): chance factor of the boss's extra-map rolls, and the map tier from which the guardian/synthesis drops apply.
+    static readonly LootConstant BossExtraMapChanceFactor = new("map_boss.extra_map_chance_factor", 100),
+        GuardianMinTier = new("map_boss.guardian_min_tier", 14);
+
     static int MapDeathMarkDuration(Player player, SpawnedMonster monster) =>
         monster.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
             ? MapModsOf(player)?.Get(Stat.MapPlayerDeathMarkOnRareUniqueKillMs) ?? 0 : 0;
@@ -353,7 +357,7 @@ public static partial class Game
         int extraMapPermyriad = mods.Get(Stat.MapBossChanceToDropAdditionalMapPermillage) * 10
             + mods.Get(Stat.MapBossAdditionalChanceToDropAdjacentMapPermyriad);
         if (extraMapPermyriad > 0 && rng.Next(10000) < extraMapPermyriad
-            && RollMapDropForKill(player, monsterLevel, MonsterRarity.Unique, mapTier, rng, chanceFactor: 100) is { } bossMap)
+            && RollMapDropForKill(player, monsterLevel, MonsterRarity.Unique, mapTier, rng, chanceFactor: BossExtraMapChanceFactor.Value) is { } bossMap)
             yield return bossMap;
 
         // Cartography Scarab of Singularity: map boss drops X additional Unique Maps.
@@ -364,17 +368,17 @@ public static partial class Game
 
         // Remnants of the Past: Shaper Guardian Map (MapKeyShaperGuardian) & Elder Guardian / Vivid Memories Synthesis Map.
         int shaperGuardianPermyriad = mods.Get(Stat.MapBossChanceToDropAdditionalShaperGuardianMapPermyriad);
-        if (mapTier >= 14 && shaperGuardianPermyriad > 0 && rng.Next(10000) < shaperGuardianPermyriad
+        if (mapTier >= GuardianMinTier.Value && shaperGuardianPermyriad > 0 && rng.Next(10000) < shaperGuardianPermyriad
             && catalog.Find("Metadata/Items/Maps/MapKeyShaperGuardian") is { Supported: true } shaperMap)
             yield return new(ItemCatalog.Create(shaperMap) with { ItemLevel = (byte)Math.Clamp(monsterLevel + 2, 1, 100) }, shaperMap);
 
         int elderGuardianPermyriad = mods.Get(Stat.MapBossChanceToDropAdditionalElderGuardianMapPermyriad);
-        if (mapTier >= 14 && elderGuardianPermyriad > 0 && rng.Next(10000) < elderGuardianPermyriad
-            && RollMapDropForKill(player, monsterLevel, MonsterRarity.Unique, Math.Max(14, mapTier), rng, chanceFactor: 100) is { } elderMap)
+        if (mapTier >= GuardianMinTier.Value && elderGuardianPermyriad > 0 && rng.Next(10000) < elderGuardianPermyriad
+            && RollMapDropForKill(player, monsterLevel, MonsterRarity.Unique, Math.Max((int)GuardianMinTier.Value, mapTier), rng, chanceFactor: BossExtraMapChanceFactor.Value) is { } elderMap)
             yield return elderMap;
 
         int synthPermyriad = mods.Get(Stat.MapBossSynthesisMapDropAdditionalChancePermyriad);
-        if (mapTier >= 14 && synthPermyriad > 0 && rng.Next(10000) < synthPermyriad)
+        if (mapTier >= GuardianMinTier.Value && synthPermyriad > 0 && rng.Next(10000) < synthPermyriad)
         {
             var synthPool = catalog.MapStock.Where(m => m.Item.Rarity == ItemRarity.Unique
                 && (m.Name == "Cortex" || m.Name.EndsWith("Distant Memory", StringComparison.Ordinal))).ToArray();

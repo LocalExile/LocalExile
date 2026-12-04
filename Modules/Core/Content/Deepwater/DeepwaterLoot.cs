@@ -867,6 +867,13 @@ internal static class DeepwaterLoot
         }
     }
 
+    // loot_constants (deepwater.rare_chest.*): rolls (inclusive range) and increased rarity of the class and jewellery chests.
+    static readonly LootConstant RareChestItemsMinC = new("deepwater.rare_chest.items_min", 2),
+        RareChestItemsMaxC = new("deepwater.rare_chest.items_max", 3),
+        RareChestRarityPct = new("deepwater.rare_chest.rarity_pct", 100);
+    static int RareChestItemsMin => (int)RareChestItemsMinC.Value;
+    static int RareChestItemsMax => Math.Max((int)RareChestItemsMaxC.Value, RareChestItemsMin);
+
     static List<ItemDrops.Drop> RollTreasureAnchorLoot(Player player, ItemCatalog catalog, string chestType, int level)
     {
         var rng = AreaRng(player);
@@ -875,7 +882,7 @@ internal static class DeepwaterLoot
         // jewellery chest below, and the currency.
         if (RareChestClasses(chestType) is { } classes)
         {
-            drops.AddRange(DropsFor(player).Container(level, rng.Next(2, 4), 100, rng, t => classes.Contains(t.Class)));
+            drops.AddRange(DropsFor(player).Container(level, rng.Next(RareChestItemsMin, RareChestItemsMax + 1), (int)RareChestRarityPct.Value, rng, t => classes.Contains(t.Class)));
             drops.AddRange(RollSunkenCurrency(player, level, rng));
             return drops;
         }
@@ -928,7 +935,7 @@ internal static class DeepwaterLoot
         }
         if (chestType.EndsWith("RareJewellery", StringComparison.Ordinal))
         {
-            drops.AddRange(DropsFor(player).Container(level, rng.Next(2, 4), 100, rng, t => t.Class is "Ring" or "Amulet" or "Belt"));
+            drops.AddRange(DropsFor(player).Container(level, rng.Next(RareChestItemsMin, RareChestItemsMax + 1), (int)RareChestRarityPct.Value, rng, t => t.Class is "Ring" or "Amulet" or "Belt"));
             drops.AddRange(RollSunkenCurrency(player, level, rng));
             return drops;
         }

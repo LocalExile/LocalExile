@@ -674,6 +674,8 @@ public static partial class MapTorment
     }
 
     // Under the gate, on a tick: the kills claimed since the last one.
+    static readonly LootConstant MapChanceFactor = new("torment.map_chance_factor", 100);
+
     static async Task PayOut(Player player, Area area)
     {
         while (area.Payouts.TryDequeue(out var payout))
@@ -697,7 +699,7 @@ public static partial class MapTorment
                 if (TormentCatalog.ByRow(payout.SpiritRow) is { Unusual: true } unusual
                     && (unusual.Variety.EndsWith("Betrayer", StringComparison.Ordinal) ? Game.MapScarab(drops, random, level, Game.MapModsOf(player))
                         : unusual.Variety.EndsWith("Felon", StringComparison.Ordinal) ? Unique(killer, level, payout.Rarity, random)
-                        : (tier > 0 || level >= 58 ? Game.RollMapDropForKill(killer, level, MonsterRarity.Unique, tier, random, chanceFactor: 100) : null)) is { } own) items.Add(own);
+                        : (tier > 0 || level >= 58 ? Game.RollMapDropForKill(killer, level, MonsterRarity.Unique, tier, random, chanceFactor: MapChanceFactor.Value) : null)) is { } own) items.Add(own);
             }
             if (payout.Mark is { } mark)
             {
@@ -710,7 +712,7 @@ public static partial class MapTorment
                 for (int i = Chance(Stat.MonsterDropAdditionalUniqueItems) + Count(Stat.PossessedMonsterDropItemTemplateForUniqueItem); i > 0; i--)
                     if (Unique(killer, level, payout.Rarity, random) is { } unique) items.Add(unique);
                 for (int i = Chance(Stat.MonsterDropAdditionalMapItems) + Count(Stat.PossessedMonsterDropTemplateAnyMap); i > 0; i--)
-                    if ((tier > 0 || level >= 58) && Game.RollMapDropForKill(killer, level, MonsterRarity.Unique, tier, random, chanceFactor: 100) is { } map) items.Add(map);
+                    if ((tier > 0 || level >= 58) && Game.RollMapDropForKill(killer, level, MonsterRarity.Unique, tier, random, chanceFactor: MapChanceFactor.Value) is { } map) items.Add(map);
                 for (int i = Count(Stat.PossessedMonsterDropTemplateAnyScarab); i > 0; i--)
                     if (Game.MapScarab(drops, random, level, Game.MapModsOf(player)) is { } scarab) items.Add(scarab);
                 foreach (var (stat, name) in new[] { (Stat.MonsterDropAdditionalWisdomScrolls, "Scroll of Wisdom"), (Stat.MonsterDropAdditionalPortalScrolls, "Portal Scroll") })
@@ -727,7 +729,7 @@ public static partial class MapTorment
                     foreach (var (stat, kind) in PossessedDropChances)
                         if (AreaStat(killer, stat) is int chance and > 0 && random.Next(100) < chance)
                             if ((kind == "unique" ? Unique(killer, level, payout.Rarity, random)
-                                : kind == "map" ? (tier > 0 || level >= 58 ? Game.RollMapDropForKill(killer, level, MonsterRarity.Unique, tier, random, chanceFactor: 100) : null)
+                                : kind == "map" ? (tier > 0 || level >= 58 ? Game.RollMapDropForKill(killer, level, MonsterRarity.Unique, tier, random, chanceFactor: MapChanceFactor.Value) : null)
                                 : Game.MapScarab(drops, random, level, Game.MapModsOf(player))) is { } extra) items.Add(extra);
                     int dustChance = AreaStat(killer, Stat.MapPossessedMonsterEquipmentDropsConvertedToDustPctChance);
                     if (dustChance > 0)

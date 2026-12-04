@@ -1333,9 +1333,9 @@ public sealed class ItemDrops
             if (catalog.Find(id) is { Supported: true } t)
                 drops.Add(new Drop(ItemCatalog.Create(t, random: rng) with { StackSize = stack, ItemLevel = 2 }, t));
         }
-        AddPlain("Metadata/Items/Flasks/FlaskLife1");
-        AddPlain("Metadata/Items/Flasks/FlaskMana1");
-        AddPlain("Metadata/Items/Currency/CurrencyIdentification", stack: 2);
+        AddPlain("Metadata/Items/Flasks/FlaskLife1", stack: (ushort)LootConstants.Get("hillock.life_flask_stack", 1));
+        AddPlain("Metadata/Items/Flasks/FlaskMana1", stack: (ushort)LootConstants.Get("hillock.mana_flask_stack", 1));
+        AddPlain("Metadata/Items/Currency/CurrencyIdentification", stack: (ushort)LootConstants.Get("hillock.wisdom_stack", 2));
 
         // Characters.dat rows: 0 Marauder, 1 Witch, 2 Scion, 3 Ranger, 4 Duelist, 5 Shadow, 6 Templar.
         string[] weaponClasses = classRow switch
@@ -1373,7 +1373,7 @@ public sealed class ItemDrops
             var (sockets, links) = catalog.DefaultSockets(armourType, itemLevel: 2, random: rng);
             var armour = ItemCatalog.Create(armourType, sockets, links, random: rng) with { ItemLevel = 2 };
             if (rolls is not null)
-                armour = rolls.Roll(armour, rng.NextDouble() < 0.25 ? ItemRarity.Rare : ItemRarity.Magic, rng) with { Identified = false };
+                armour = rolls.Roll(armour, rng.NextDouble() < LootConstants.Get("hillock.armour_rare_chance", 0.25) ? ItemRarity.Rare : ItemRarity.Magic, rng) with { Identified = false };
             drops.Add(new Drop(armour, armourType));
         }
         return drops;
@@ -1585,6 +1585,21 @@ public sealed class ItemDrops
         ("Metadata/Items/Gems/SupportGemHextoad", 0.06),
         ("Metadata/Items/Gems/SupportGemHexpass", 0.10),
         ("Metadata/Items/DivinationCards/DivinationCardTheEndlessDarkness", 0.15),
+    ];
+
+    // loot_constants handles, index-parallel to KingInMistsUniques / KingInMistsExtras (the literals are the fallback).
+    static readonly LootConstant[] KingUniqueWeights =
+    [
+        new("king_in_mists.unique_weight.the_untouched_soul", KingInMistsUniques[0].Weight),
+        new("king_in_mists.unique_weight.pragmatism", KingInMistsUniques[1].Weight),
+        new("king_in_mists.unique_weight.the_light_of_meaning", KingInMistsUniques[2].Weight),
+        new("king_in_mists.unique_weight.the_burden_of_shadows", KingInMistsUniques[3].Weight),
+    ];
+    static readonly LootConstant[] KingExtraChances =
+    [
+        new("king_in_mists.extra_chance.hextoad", KingInMistsExtras[0].Chance),
+        new("king_in_mists.extra_chance.hexpass", KingInMistsExtras[1].Chance),
+        new("king_in_mists.extra_chance.endless_darkness", KingInMistsExtras[2].Chance),
     ];
 
     sealed record BossDropIndex(object From, Dictionary<string, List<GameServer.Storage.GameDataStore.BossItemRow>> ByBoss);
@@ -1833,13 +1848,14 @@ public sealed class ItemDrops
     public IReadOnlyList<Drop> KingInMists(int level, Random rng)
     {
         var drops = new List<Drop>();
-        if (uniques is not null && KingInMistsUniques.Sum(u => u.Weight) is > 0 and var total)
+        if (uniques is not null && KingUniqueWeights.Sum(u => u.Value) is > 0 and var total)
         {
             double pick = rng.NextDouble() * total;
             var chosen = KingInMistsUniques[^1].Name;
-            foreach (var (name, weight) in KingInMistsUniques)
+            for (int u = 0; u < KingInMistsUniques.Count; u++)
             {
-                if (pick < weight) { chosen = name; break; }
+                double weight = KingUniqueWeights[u].Value;
+                if (pick < weight) { chosen = KingInMistsUniques[u].Name; break; }
                 pick -= weight;
             }
             bool light = false;
@@ -1854,8 +1870,8 @@ public sealed class ItemDrops
                 && uniques.Create("That Which Was Taken", rng) is { } taken && catalog.ByHash(taken.TypeHash) is { } takenType)
                 drops.Add(new(taken with { ItemLevel = (byte)Math.Clamp(level, 1, 100), Identified = false }, takenType));
         }
-        foreach (var (id, chance) in KingInMistsExtras)
-            if (rng.NextDouble() < chance && catalog.Find(id) is { Supported: true } type)
+        for (int e = 0; e < KingInMistsExtras.Count; e++)
+            if (rng.NextDouble() < KingExtraChances[e].Value && catalog.Find(KingInMistsExtras[e].Id) is { Supported: true } type)
                 drops.Add(new(ItemCatalog.Create(type) with { ItemLevel = (byte)Math.Clamp(level, 1, 100) }, type));
         return drops;
     }

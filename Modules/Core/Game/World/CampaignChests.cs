@@ -565,6 +565,14 @@ public static class CampaignChests
             await ChestAnimations.PlayOpen(player, openedId, 0);
     }
 
+    // loot_constants (campaign_chest.*): per chest tier gold multiplier and chance, and the area level from which maps can drop.
+    static readonly LootConstant MapMinLevel = new("campaign_chest.map_min_level", 58),
+        RichGoldMultiplier = new("campaign_chest.rich.gold_multiplier", 0.8),
+        StandardGoldMultiplier = new("campaign_chest.standard.gold_multiplier", 0.6),
+        StandardGoldChancePct = new("campaign_chest.standard.gold_chance_pct", 60),
+        BreakableGoldMultiplier = new("campaign_chest.breakable.gold_multiplier", 0.4),
+        BreakableGoldChancePct = new("campaign_chest.breakable.gold_chance_pct", 25);
+
     static async Task DropLoot(Player player, PlacedChest chest, ChestDef def)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return;
@@ -594,25 +602,25 @@ public static class CampaignChests
                     rolled.AddRange(drops.Roll(level, MonsterRarity.Magic, rng, increasedRarity: areaIir, quantityMultiplier: chestQty,
                         rarityMultiplier: chestRar, mapTier: 0, mods: null, areaId: areaId, scarabQuantity: 1, characterLevel: charLevel, areaLevel: level, weights: null,
                     context: chestContext, equipmentLevelBonus: 0, categoryMultipliers: scale.Categories));
-                if (level >= 58 && drops.Map(level, MonsterRarity.Rare, mapTier: 0, rng, chanceFactor: areaIiq) is { } richMap)
+                if (level >= MapMinLevel.Value && drops.Map(level, MonsterRarity.Rare, mapTier: 0, rng, chanceFactor: areaIiq) is { } richMap)
                     rolled.Add(richMap);
-                if (drops.Gold(level, MonsterRarity.Rare, rng, multiplier: 0.8 * rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier, increasedRarity: areaIir, quantityFactor: goldIiq) is { } richGold) rolled.Add(richGold);
+                if (drops.Gold(level, MonsterRarity.Rare, rng, multiplier: RichGoldMultiplier.Value * rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier, increasedRarity: areaIir, quantityFactor: goldIiq) is { } richGold) rolled.Add(richGold);
                 break;
             case ChestTier.Standard:
                 // 1–2 Magic-rarity rolls + moderate gold (Copper/Tribal/Sarcophagus/Boulder), plus Tier 1 map chance at L58+.
                 rolled.AddRange(drops.Roll(level, MonsterRarity.Magic, rng, increasedRarity: areaIir, quantityMultiplier: chestQty,
                     rarityMultiplier: chestRar, mapTier: 0, mods: null, areaId: areaId, scarabQuantity: 1, characterLevel: charLevel, areaLevel: level, weights: null,
                     context: chestContext, equipmentLevelBonus: 0, categoryMultipliers: scale.Categories));
-                if (level >= 58 && drops.Map(level, MonsterRarity.Magic, mapTier: 0, rng, chanceFactor: areaIiq) is { } stdMap)
+                if (level >= MapMinLevel.Value && drops.Map(level, MonsterRarity.Magic, mapTier: 0, rng, chanceFactor: areaIiq) is { } stdMap)
                     rolled.Add(stdMap);
-                if (rng.Next(100) < 60 && drops.Gold(level, MonsterRarity.Magic, rng, multiplier: 0.6 * rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier, increasedRarity: areaIir, quantityFactor: goldIiq) is { } stdGold) rolled.Add(stdGold);
+                if (rng.Next(100) < StandardGoldChancePct.Value && drops.Gold(level, MonsterRarity.Magic, rng, multiplier: StandardGoldMultiplier.Value * rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier, increasedRarity: areaIir, quantityFactor: goldIiq) is { } stdGold) rolled.Add(stdGold);
                 break;
             default:
                 // Breakables (Barrels/Pots/Urns/Baskets/Crates/Cairns/Vases): Normal-rarity roll (~35% for 1 item) + small gold.
                 rolled.AddRange(drops.Roll(level, MonsterRarity.Normal, rng, increasedRarity: areaIir, quantityMultiplier: chestQty,
                     rarityMultiplier: chestRar, mapTier: 0, mods: null, areaId: areaId, scarabQuantity: 1, characterLevel: charLevel, areaLevel: level, weights: null,
                     context: chestContext, equipmentLevelBonus: 0, categoryMultipliers: scale.Categories));
-                if (rng.Next(100) < 25 && drops.Gold(level, MonsterRarity.Normal, rng, multiplier: 0.4 * rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier, increasedRarity: areaIir, quantityFactor: goldIiq) is { } smallGold) rolled.Add(smallGold);
+                if (rng.Next(100) < BreakableGoldChancePct.Value && drops.Gold(level, MonsterRarity.Normal, rng, multiplier: BreakableGoldMultiplier.Value * rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier, increasedRarity: areaIir, quantityFactor: goldIiq) is { } smallGold) rolled.Add(smallGold);
                 break;
         }
         GameEvents.RunChestDrops(player, "chest", def.Id, rolled);
