@@ -373,11 +373,16 @@ public static class AtlasKeystoneMechanics
                 TryEmpowerBossWithAzmeriDust(player, m, remaining);
     }
 
+    static bool HasPackedWithEnergy(MapMods? mods) => mods is not null
+        && (mods.Get(Stat.MapAdditionalMaximumAllElementalResistancesPctPerSulphiteVeinMined) != 0
+            || mods.Get(Stat.MapDamagePlusPctPerSulphiteVeinMined) != 0
+            || mods.Get(Stat.MapMovementVelocityPlusPctPerSulphiteVeinMined) != 0);
+
     /// <summary>Records one mined Sulphite vein for <c>Packed with Energy</c> (up to 3 stacks in the current map)
-    /// and immediately refreshes the active character's pools and incoming-hit resistance caps.</summary>
+    /// and immediately refreshes the active character's pools and resistance caps without disturbing combat state.</summary>
     public static void RecordSulphiteVeinMined(Player player)
     {
-        if (player.Instance is null || MapRunOf(player) is null) return;
+        if (player.Instance is null || MapRunOf(player) is null || !HasPackedWithEnergy(MapModsOf(player))) return;
         var map = PackedEnergyByInstance.GetOrCreateValue(player.Instance);
         string charName = CharacterName(player);
         bool incremented = false;
@@ -389,9 +394,9 @@ public static class AtlasKeystoneMechanics
         if (incremented)
         {
             player.PlayerSkillsCache = null;
-            player.Pools = BuildPoolsFor(player, player.Pools.Level);
+            player.Pools = PoolsFor(player, player.Pools.Level);
             player.ApplyMovementSpeed();
-            player.InvalidateIncomingHits();
+            MarkPlayerStats(player, PlayerStatStep.Sources);
         }
     }
 

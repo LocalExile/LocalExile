@@ -791,27 +791,56 @@ public sealed class AtlasPassivesGapsTests
         Assert.NotNull(Program.Rolls.EldritchIchor(eldritchArmour.Item, eldritchArmour.Type, 1, new Random(1234)));
 
         // 4. Delve Packed with Energy updates active character's resistance caps 75% -> 76% -> 77% -> 78% -> 78%
-        // without forcing a manual rebuild in the test.
+        // without forcing a manual rebuild or wiping active combat state (recent hits/events, ailments, monster swings).
         Assert.Equal(450, AtlasKeystoneMechanics.SulphiteInfusionYield(16, stats));
         using var packedHook = GameEvents.PlayerStatSources.Add("Game", AtlasKeystoneMechanics.ApplyPackedWithEnergyPlayerStats);
-        player.Pools = Game.BuildPoolsFor(player, 90);
-        Assert.Equal(75, player.Pools.FireMaxResistance);
-        Assert.Equal(75, player.Pools.ColdMaxResistance);
-        Assert.Equal(75, player.Pools.LightningMaxResistance);
+        player.Pools = Game.PoolsFor(player, 90);
+        Assert.Equal(75, Game.MaxResistance(player, DamageType.Fire));
+        Assert.Equal(75, Game.MaxResistance(player, DamageType.Cold));
+        Assert.Equal(75, Game.MaxResistance(player, DamageType.Lightning));
+
+        double combatNow = Game.AreaTime(player);
+        player.RecentEnemyHits.Record(combatNow);
+        player.RecentEvents.Record(StatConditions.UsedAttack, combatNow);
+        var activeMob = new SpawnedMonster("Mob", new(60, 60, 1), 40, 60, 500)
+        {
+            ObjectId = 301,
+            Rarity = MonsterRarity.Normal,
+            Variety = Game.Monsters.Find(bossId)!,
+            ActionGeneration = 5,
+            SwingGeneration = 5,
+        };
+        player.Area.Monsters[301] = activeMob;
 
         for (int expectedCap = 76; expectedCap <= 78; expectedCap++)
         {
             AtlasKeystoneMechanics.RecordSulphiteVeinMined(player);
-            Assert.Equal(expectedCap, player.Pools.FireMaxResistance);
-            Assert.Equal(expectedCap, player.Pools.ColdMaxResistance);
-            Assert.Equal(expectedCap, player.Pools.LightningMaxResistance);
+            Assert.Equal(expectedCap, Game.MaxResistance(player, DamageType.Fire));
+            Assert.Equal(expectedCap, Game.MaxResistance(player, DamageType.Cold));
+            Assert.Equal(expectedCap, Game.MaxResistance(player, DamageType.Lightning));
+            Assert.Equal(1000 - expectedCap * 10, DamageModel.Mitigate(1000, 100, Game.MaxResistance(player, DamageType.Fire)));
+            Assert.Equal(1, player.RecentEnemyHits.Count(combatNow));
+            Assert.True(player.RecentEvents.Happened(StatConditions.UsedAttack, combatNow));
+            Assert.Equal(5, activeMob.ActionGeneration);
+            Assert.Equal(5, activeMob.SwingGeneration);
         }
         // 4th vein stays capped at 78%.
         AtlasKeystoneMechanics.RecordSulphiteVeinMined(player);
-        Assert.Equal(78, player.Pools.FireMaxResistance);
+        Assert.Equal(78, Game.MaxResistance(player, DamageType.Fire));
         var playerSources = AtlasKeystoneMechanics.ApplyPackedWithEnergyPlayerStats(player, []);
         Assert.Equal(3, playerSources[Stat.BaseMaximumFireDamageResistancePct]);
         Assert.Equal(105, playerSources[Stat.DamagePlusPct]);
         Assert.Equal(45, playerSources[Stat.BaseMovementVelocityPlusPct]);
+
+        // Without Packed with Energy, mining a Sulphite vein must not rebuild pools or clear combat state.
+        var plainMapPlayer = MakeMapPlayer(layout, new Dictionary<uint, int>(), charName: f.Player.Character.Name!, tier: 16);
+        plainMapPlayer.Pools = Game.PoolsFor(plainMapPlayer, 90);
+        double plainNow = Game.AreaTime(plainMapPlayer);
+        plainMapPlayer.RecentEnemyHits.Record(plainNow);
+        plainMapPlayer.RecentEvents.Record(StatConditions.UsedAttack, plainNow);
+        AtlasKeystoneMechanics.RecordSulphiteVeinMined(plainMapPlayer);
+        Assert.Equal(75, Game.MaxResistance(plainMapPlayer, DamageType.Fire));
+        Assert.Equal(1, plainMapPlayer.RecentEnemyHits.Count(plainNow));
+        Assert.True(plainMapPlayer.RecentEvents.Happened(StatConditions.UsedAttack, plainNow));
     }
 }
