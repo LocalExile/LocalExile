@@ -153,6 +153,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   in `AtlasExilesBoss5`; `SirusFight` covers the Gauntlet/Standalone/Mirage varieties.
   Code: `Modules/Core/Game/Monster/AtlasBosses.cs`, `AtlasBossFight.cs`, `AreaEncounterHost.cs`.
   Docs: [actor-runtime stage 3](../docs/refactor/actor-runtime/03-atlas-boss-host.md).
+- Static Act 6-10 encounters (Ryslatha through Vilenta) are stepped by the same area encounter host:
+  one step per area frame, every per-viewer gate bound, no per-fight gate; kill hooks report to the
+  host and are applied in its next step. Authored `Fight.Step` behavior is unchanged.
+  Code: `Modules/Core/Game/Monster/AreaEncounterHost.cs`, `Act6To8Encounters.cs`,
+  `Act9To10Encounters.cs`.
+  Docs: [actor-runtime stage 4](../docs/refactor/actor-runtime/04-static-encounter-batches.md).
 - Monsters fight back: their first granted effect as a non-pathing skill with MonsterVarieties attack time, reach and
   level damage. Leap goats use their melee swing when their first attack is the leap damage payload.
   Monsters swing when in reach and the player's life goes down after evasion, armour and block;

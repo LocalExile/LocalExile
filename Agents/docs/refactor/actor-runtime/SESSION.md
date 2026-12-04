@@ -1,7 +1,7 @@
 # Session state — actor-runtime refactor
 
-Updated: 2026-12-04 (Stage 4 Batches A-D closed; Batch E next; full Gateway suite green)
-Branch: `refactor/actor-runtime-stage-1`; HEAD `334ce854c`
+Updated: 2026-12-04 (Stage 4 delivered; Stage 5 next; full Gateway suite green)
+Branch: `refactor/actor-runtime-stage-1`; HEAD `1b715f886`
 Local base: `18ec3c584` (planning docs head); no PR, no push.
 Docs: `Agents/docs/refactor/actor-runtime/` (`PLAN.md`, `00`-`06`, `RESEARCH.md`, this file).
 
@@ -24,7 +24,7 @@ diff review (`Code Reviewer`) -> suites + live -> docs/status. Verify every suba
 | 1 host + Gruthkul | delivered | one area pass; `AreaTick` removed; `Fight.Gate` gone |
 | 2 Gruthkul model | delivered | per-fight `BossEncounter`/`PhaseController`; gate authoritative |
 | 3 Atlas host | delivered | one `TickFight` per area; all viewers bound; executor swings |
-| 4 static batches | in progress | Batches A-D closed (Act 6-9); Batch E next |
+| 4 static batches | delivered | all Act 6-10 static encounters on the host; gates gone |
 | 5 King | planned | store/cancel the long task |
 | 6 final validation | planned | remove scaffolding, full matrix |
 
@@ -37,21 +37,23 @@ diff review (`Code Reviewer`) -> suites + live -> docs/status. Verify every suba
   `dae8a4476` removed their `Gate`/old `Tick`.
 - Batch D code: `b9528bd88` Shakari + Garukhan, `ef1fa2cc4` General Adus/Basilisk + Rotting Core,
   `334ce854c` removed their `Gate`/old `Tick`.
+- Batch E code: `c746128e6` Plaguewing + Bannon, `10a3288e9` Avarius + Vilenta, `1b715f886`
+  removed their `Gate`/old `Tick`.
 - Dev tooling: `ecae712ca` party invite/accept in the client bridge.
-- Docs: `04` + `SESSION.md` modified, uncommitted; last docs commit `d7508cdda`.
-- Full Gateway suite on `334ce854c`: **1466 passed, 1 skipped, 0 failed** (1467 total); focused
-  Batch D set 24/24.
-- Next: Batch E (`PlaguewingBannonEncounter`, `AvariusReassembledEncounter`, `VilentaEncounter`).
+- Docs: `04` + `SESSION.md` + `PLAN.md` + `Agents/status/monsters.md` modified, uncommitted; last
+  docs commit `311e5d693`.
+- Full Gateway suite on `1b715f886`: **1466 passed, 1 skipped, 0 failed** (1467 total); focused
+  Batch E set 24/24.
+- Stage 4 is delivered; next is Stage 5 (King in the Mists).
 
 ## Next exact actions
 
-1. Wait for the suite; commit `docs(actor-runtime): record the Batch D host evidence` (stage doc,
-   SESSION, PLAN if needed).
-2. Batch E: read each class; split genuinely per-player setup into `Bind`; register atomically with
-   removing the `AreaTick` row; keep `Tick`/`Gate` as rollback; solo + co-op; then batch-end delete
-   `Gate`/`Tick`. `PlaguewingBannonEncounter` has a defense event and a kill hook; check whether
-   the hook mutates the fight (queue) or only flags.
-3. Stage 4 close: lifecycle audit, docs, status line.
+1. Wait for the suite; commit `docs(actor-runtime): record the Batch E and Stage 4 evidence`.
+2. Stage 5: read [05-king-in-the-mists.md](05-king-in-the-mists.md) and `KingInMists.cs`; the King's
+   long `Fight.Run()` is started with `_ =`, so the stage is about storing/cancelling that task and
+   the dead `IMonsterController` hooks, not behavior.
+3. Stage 6: final validation matrix, remove scaffolding, full suites/live co-op, docs/status.
+4. Keep `SESSION.md` current after each commit.
 
 ## Research links (read in full; details/limits in RESEARCH.md)
 
@@ -139,6 +141,11 @@ Static encounters:
   starts the event on the next `Step`; the `PlayerEntered` hook was removed because the host's
   `EnsureMummyChest` creates the chest on its first pass. The Kira kill hook only grants quest
   flags, so it needs no queue.
+- Batch E: Plaguewing (`Fight` always exists because the Bannon defense starts by proximity) and
+  Avarius are `Bind = null`; Vilenta binds the per-player arena doors. The Plaguewing kill hook only
+  grants `a10q1-RescuedBannon`.
+- Stage 4 audit: no `AreaTick` remains in `Act6To8Encounters`/`Act9To10Encounters`; the remaining
+  `*Encounter` ticks/gates are the out-of-scope hybrid bosses and Gruthkul's test fallback.
 - Tolman waves advance immediately on spawn because the buried wave adds live in
   `Area.DormantMonsters`, not `Area.Monsters`, so the existing `Alive` check sees none; the same
   check is in the pre-host `Fight.Step`. Reproduce on base before calling it a regression.
@@ -210,6 +217,15 @@ Open:
 - Solo Rotting Core: `DoedreSoul` wand strikes, stone pillar vulnerability, zombies, `DoedreScreech`.
 - Co-op Garukhan: party 257, B joins party instance 3, same cast hex for `Melee`/`ChargedDash` on
   both connections.
+- Stage 4 Batch E: focused 24/24; full Gateway 1466 passed / 1 skipped / 0 failed on `1b715f886`
+  (1467 total).
+- Solo Plaguewing: Bannon defense Wave 1, `/kill all` cleared waves/Herald, Plaguewing
+  `chase`/`Melee`/`MonsterLeapSlamCausticCloudPlaguewing`, kill -> Bannon rescued flag.
+- Solo Avarius: controller synced, 7 native skills, RapidProjectile/Cleave/Melee; `/kill` clamped at
+  66% and animated 2 Corrupted Guardians.
+- Solo Vilenta: controller synced, 12 native skills, Dash/Melee/GeometryAttackRight.
+- Co-op Vilenta: party 257, B joins party instance 4, same packet hex for XMortar/Melee/Sunder on
+  both connections.
 - Stage 3: full Gateway 1465/1466; Shaper `started=14 completed=14 invariant=ok`; Maven
   `started=47 completed=46 active=1`; co-op bind path; hot reload resets the fight.
 - Stage 2: enrage once at 50% (`337554 -> 168777`); hot reload restores `enraged=True` with no
@@ -220,7 +236,8 @@ Open:
 
 - Stage 4: `1d7fbc64d`, `7773ebc65`, `7fcb91834`, `38f993814`, `722e6b7e6` (Batch A);
   `48f82a455`, `7a06be2fd` (Batch B); `502ade1a6`, `27b472138`, `dae8a4476` (Batch C);
-  `b9528bd88`, `ef1fa2cc4`, `334ce854c` (Batch D); tooling `ecae712ca`.
+  `b9528bd88`, `ef1fa2cc4`, `334ce854c` (Batch D); `c746128e6`, `10a3288e9`, `1b715f886` (Batch E);
+  tooling `ecae712ca`.
 - Stage 3: `a10bf5e26`, `d5c3c3aa7`, `baa5eddb9`, `974c2bb1d`, `f32433cf6`; docs `6f8a2f5e0`,
   `7b4fb00ce`.
 - Stage 2: `e3fc6e498`, `1cc4e193f`, `8d1f47d76`; docs `81f28b9d5`.
@@ -230,8 +247,9 @@ Open:
 
 ## Open questions for the next session
 
-- Does Batch E have any genuinely per-player setup (blockers/private entities), or is `Bind` null?
-- `PlaguewingBannonEncounter` has a defense event and a kill hook: does the hook mutate the fight
-  (needing a host queue like Batch C) or only set flags?
-- `AvariusReassembledEncounter` has guardians; check whether the phase/add state is per-instance.
+- Stage 5: where is `KingInMists.Fight.Run()` started with `_ =`, and what owns/cancels it across
+  area exit and hot reload?
+- Stage 5: which `IMonsterController` hooks are truly dead, and which module consumes them today?
+- Stage 6: does any temporary scaffolding remain after Stage 4 (the Gruthkul `Tick` fallback, the
+  binding table's reload path)?
 - Is a real-client co-op action sample still needed for Abberath, or is the marker/bind proof enough?

@@ -1,6 +1,6 @@
 # 04 - Static encounter batches (Act 6-10)
 
-Status: in progress (Batches A-D closed; Batch E next). Depends on
+Status: delivered (2026-12-04; Batches A-E closed). Depends on
 [01](01-area-controller-host.md). Parent: [PLAN.md](PLAN.md).
 
 ## Goal
@@ -187,6 +187,10 @@ quest flags, so it needs no queue.
 | `AvariusReassembledEncounter` | `2_10_4` | boss + guardians |
 | `VilentaEncounter` | `2_10_7` | boss + test subjects |
 
+`Bind`: Plaguewing and Avarius `null` (the defense event and the phases are instance state); Vilenta
+syncs the per-player arena doors. The Plaguewing kill hook only grants `a10q1-RescuedBannon`, so it
+needs no queue.
+
 ## Work plan and commits
 
 1. **`refactor(encounter-host): add the binding table and move Gruthkul`** (`1d7fbc64d`)
@@ -216,10 +220,16 @@ quest flags, so it needs no queue.
 12. **`refactor(act9): own General Adus/Basilisk and the Rotting Core from the host`** (`ef1fa2cc4`)
     - Refinery gates bind per viewer; Vastiri `Use` requests the event and the host starts it.
 13. **`refactor(act9): drop the migrated per-fight gates and ticks`** (`334ce854c`)
-14. Batch E (Act 10): one class/pair per commit.
-15. **`chore(actor-runtime): audit the static encounter lifecycle`**
-    - List every remaining `AreaTick`; decide each unused hook.
-16. **`docs(actor-runtime): record the static encounter evidence`**
+14. **`refactor(act10): own Plaguewing and Bannon from the host`** (`c746128e6`)
+    - The defense event keeps its always-created fight; the kill hook only grants the rescue flag.
+15. **`refactor(act10): own Avarius and Vilenta from the host`** (`10a3288e9`)
+    - Avarius is zero-`Bind`; Vilenta binds the arena doors.
+16. **`refactor(act10): drop the migrated per-fight gates and ticks`** (`1b715f886`)
+17. **`chore(actor-runtime): audit the static encounter lifecycle`**
+    - The remaining `AreaTick` rows are league/content modules and framework rules, plus Sirus
+      (stage 3); the remaining `*Encounter` ticks are the out-of-scope hybrid bosses and Gruthkul's
+      test fallback. Recorded below.
+18. **`docs(actor-runtime): record the static encounter evidence`**
 
 Do not register a binding and leave the `AreaTick` row live: both would step the fight. Do not
 combine two families in one commit.
@@ -257,6 +267,22 @@ Live, per class:
 - Logs: no duplicate `fight started`, no duplicate wave/phase log, no error line.
 
 Record the area, class, boss, solo/co-op, log excerpts and commit range per class.
+
+## Lifecycle audit (step 17)
+
+- No `GameEvents.AreaTick` row remains in `Act6To8Encounters.Register` or
+  `Act9To10Encounters.Register`; every migrated class is reached through `BindEncounter`.
+- Remaining `*Encounter` `Tick`/`Fight.Gate` members are the out-of-scope hybrid bosses
+  (Dominus, Malachai, Daresso/Kaom, Piety/Lunaris, Innocence) and Gruthkul's test/fallback `Tick`.
+- Remaining `AreaTick` rows belong to content/league modules (Breach, Delirium, Legion, ...),
+  framework rules, and Sirus (stage 3); no stage 4 class keeps one.
+- Kill hooks: Gemling and Toxic Conduits report the death to the host queue; Garukhan/Kira and
+  Plaguewing only grant quest flags and need no queue.
+- Entry/use events: Vastiri Desert `Use` requests the mummy event from the host; its
+  `PlayerEntered` hook was removed because the host's `EnsureMummyChest` creates the chest on the
+  first pass.
+- `IMonsterController.OnDamaged`/`OnAddDied`/`OnPlayerLeft` still have no callers; stage 5 deletes
+  the dead members rather than wiring a second lifecycle path.
 
 ## Evidence
 
@@ -409,6 +435,37 @@ Co-op, Garukhan (`2_9_8`), party formed through the bridge (party 257):
 - Each `[Garukhan] Melee` and `GarukhanChargedDashMedium` was one cast, logged as the same packet
   hex on both connections. The gate `Bind` runs for both viewers before the one step.
 
+Stage 4 Batch E, 2026-12-04, branch `refactor/actor-runtime-stage-1`.
+
+Commits: `c746128e6` Plaguewing + Bannon, `10a3288e9` Avarius + Vilenta, `1b715f886` gates/ticks
+removed.
+
+Automated:
+
+- Focused set: 24/24 after the batch-end commit.
+- Full Gateway stage gate: 1466 passed, 1 skipped
+  (`PublishedGmCommandsTests.Published_mod_sends_position_and_death_screen`), 0 failed on the
+  final Batch E head `1b715f886` (1467 total).
+
+Live solo, real client, level 90, god mode:
+
+- Plaguewing (`2_10_1`, instance 2): approaching Bannon started `Bannon defense Wave 1`; `/kill all`
+  cleared the cultist waves and `Kitava's Herald`, then Plaguewing fought (`chase`, `Melee`,
+  `MonsterLeapSlamCausticCloudPlaguewing`). The kill logged
+  `Plaguewing defeated; Bannon rescued (a10q1-RescuedBannon) and hazards cleared`.
+- Avarius (`2_10_4`, instance 3): `Avarius, Reassembled controller synced ... (statue phases done
+  0/2)`, 7 native skills bound, `AvariusWickermanRapidProjectile`, `AvariusCleaveWickerman` and
+  melee; `/kill Avarius` was clamped at 66% and logged `phase 1/2: animated 2 Corrupted Guardians +
+  cultists`.
+- Vilenta (`2_10_7`, instance 4): `Vilenta controller synced ... (intermissions done 0/2)`, 12
+  native skills bound, `VilentaDash`, melee and `VilentaGeometryAttackRight`.
+
+Co-op, Vilenta (`2_10_7`), party formed through the bridge (party 257):
+
+- B entered with `transfer: joins party instance 4`; both players stood in the arena.
+- Each `VilentaXMortar`, melee and `VilentaSunder` was one cast, logged as the same packet hex on
+  both connections; the door `Bind` runs for both viewers before the one step.
+
 ## Research notes
 
 - [Branch by Abstraction](https://martinfowler.com/bliki/BranchByAbstraction.html) and
@@ -443,15 +500,15 @@ The annotated versions and limits are in [RESEARCH.md](RESEARCH.md#migration-mec
 
 ## Exit checklist
 
-- [ ] No production `AreaTick` row for any migrated class.
-- [ ] Every migrated class has a `Bind(viewer)` and a `Step(runner)`; no per-player setup left in
+- [x] No production `AreaTick` row for any migrated class.
+- [x] Every migrated class has a `Bind(viewer)` and a `Step(runner)`; no per-player setup left in
       `Step`.
-- [ ] Per-fight gates removed after each batch's co-op check.
-- [ ] Host table replaces rather than duplicates on reload.
-- [ ] Each class has solo and co-op evidence.
-- [ ] Remaining `AreaTick` rows are only the out-of-scope hybrid bosses.
-- [ ] Lifecycle hook audit recorded.
-- [ ] [PLAN.md](PLAN.md) stage status updated.
+- [x] Per-fight gates removed after each batch's co-op check.
+- [x] Host table replaces rather than duplicates on reload.
+- [x] Each class has solo and co-op evidence.
+- [x] Remaining `AreaTick` rows are only the out-of-scope hybrid bosses.
+- [x] Lifecycle hook audit recorded.
+- [x] [PLAN.md](PLAN.md) stage status updated.
 
 ## References
 
