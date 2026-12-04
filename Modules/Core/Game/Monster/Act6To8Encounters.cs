@@ -80,11 +80,11 @@ public static class Act6To8Encounters
     static void Register(string owner, IModuleLifetime? lifetime)
     {
         // Act 6
-        GameEvents.AreaTick.Add(owner, GameEvents.InArea(TukohamaEncounter.Area, TukohamaEncounter.Tick));
+        BindEncounter(new(TukohamaEncounter.Area, nameof(TukohamaEncounter), null, TukohamaEncounter.HostStep));
         GameEvents.PlayerLeaving.Add(owner, (p, _) => TukohamaEncounter.Leaving(p));
         lifetime?.Own(TukohamaEncounter.CleanupOnUnload());
 
-        GameEvents.AreaTick.Add(owner, GameEvents.InArea(ShavronneBrutusEncounter.Area, ShavronneBrutusEncounter.Tick));
+        BindEncounter(new(ShavronneBrutusEncounter.Area, nameof(ShavronneBrutusEncounter), null, ShavronneBrutusEncounter.HostStep));
         GameEvents.PlayerLeaving.Add(owner, (p, _) => ShavronneBrutusEncounter.Leaving(p));
         lifetime?.Own(ShavronneBrutusEncounter.CleanupOnUnload());
 
