@@ -178,7 +178,15 @@ public static partial class Game
         var shown = ComposeMapDisplayStats(map.Mods, atlas);
         if (map.Mods.Get(Stat.MapIsUnidentified) == 0) return shown;
         // An unidentified map hides its explicit modifiers' lines but keeps the totals (quantity, rarity, pack size).
-        var hidden = ComposeMapDisplayStats(map.Mods, atlas, hideExplicit: true);
+        var m = map.Mods;
+        // The fragments always include map_is_unidentified here, so the flat Stats fallback is never used.
+        var hidden = ComposeMapDisplayStats(new MapMods(m.Stats, m.Quality)
+        {
+            Implicit = m.Implicit, Fragments = m.Fragments, FragmentCount = m.FragmentCount, ScarabCount = m.ScarabCount,
+            ScarabKinds = m.ScarabKinds, MapRarity = m.MapRarity, Corrupted = m.Corrupted, AtlasFamilies = m.AtlasFamilies,
+            ContentFlags = m.ContentFlags,
+        }, atlas);
+        hidden.Remove(Stat.MapIsUnidentified);
         foreach (uint key in EffectiveDisplayStats)
             if (shown.TryGetValue(key, out int total)) hidden[key] = total; else hidden.Remove(key);
         return hidden;
@@ -238,9 +246,8 @@ public static partial class Game
         return (atlas, families, preset, nodes);
     }
 
-    static void AddMapModStats(MapMods mods, int effect, Action<uint, int> add, bool skipExplicit = false)
+    static void AddMapModStats(MapMods mods, int effect, Action<uint, int> add)
     {
-        if (!skipExplicit)
         foreach (var mod in mods.ExplicitMods)
             foreach (var (id, value) in mod) if (value != 0) add(id, (int)Math.Clamp((long)value * (100L + effect) / 100, int.MinValue, int.MaxValue));
         foreach (var (id, value) in mods.Implicit) if (value != 0) add(id, value);
@@ -286,14 +293,13 @@ public static partial class Game
             Add(Stat.MapItemDropRarityPlusPct, 3 * quantity);
     }
 
-    public static Dictionary<uint, int> ComposeMapDisplayStats(MapMods? mods, IReadOnlyDictionary<uint, int> atlas,
-        bool hideExplicit = false)
+    public static Dictionary<uint, int> ComposeMapDisplayStats(MapMods? mods, IReadOnlyDictionary<uint, int> atlas)
     {
         var stats = new Dictionary<uint, int>();
         if (mods is null) return stats;
         void Add(uint key, int value) => stats[key] = stats.GetValueOrDefault(key) + value;
         int effect = global::AtlasStats.ModEffect(atlas, mods.MapRarity == ItemRarity.Unique, mods.ExplicitMods.Count, mods.FragmentCount);
-        AddMapModStats(mods, effect, Add, hideExplicit);
+        AddMapModStats(mods, effect, Add);
         // Include Atlas passive IIQ/IIR/PackSize (plus implicit/unscaled contributions) so world + 0x140 always
         // reflects effective area IIQ/IIR/PackSize on White/Normal/Unique maps without leaking raw Atlas-only stats.
         foreach (uint key in EffectiveDisplayStats)
