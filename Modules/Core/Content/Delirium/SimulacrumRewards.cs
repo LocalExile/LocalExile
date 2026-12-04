@@ -125,10 +125,13 @@ public sealed partial class DeliriumModule
             if (i < counts.Count && counts[i] > 0) { hasTileRewards = true; break; }
         }
         var result = new List<Item>();
+        var leagueStats = player.Instance?.AreaStats(() => AreaLeagueStats(player)) ?? AreaLeagueStats(player);
+        bool unendingNightmare = leagueStats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0
+            || leagueStats.GetValueOrDefault(Stat.MapDeliriumNoSplinters) > 0;
         if (hasTileRewards)
         {
             var rolls = new RewardRolls(player, level);
-            int orbChance = AreaLeagueStats(player).GetValueOrDefault(Stat.MapAfflictionRewardsPlusPctChanceToDropDeliriumOrbs);
+            int orbChance = unendingNightmare ? -100 : leagueStats.GetValueOrDefault(Stat.MapAfflictionRewardsPlusPctChanceToDropDeliriumOrbs);
             for (int i = 0; i < rewards.Count; i++)
             {
                 int count = i < counts.Count ? counts[i] : 0;
@@ -136,7 +139,7 @@ public sealed partial class DeliriumModule
                     if (rolls.Kind(rewards[i], orbChance) is { } earned) result.Add(earned);
             }
         }
-        if (splinters > 0 && ItemsFor(player).Find("Metadata/Items/Currency/CurrencyAfflictionShard") is { Supported: true } shard)
+        if (splinters > 0 && !unendingNightmare && ItemsFor(player).Find("Metadata/Items/Currency/CurrencyAfflictionShard") is { Supported: true } shard)
         {
             int remaining = splinters;
             while (remaining > 0)

@@ -913,6 +913,7 @@ public static class EldritchAltars
     {
         var ctx = EldritchInfluence.ContextOf(roll.Player);
         if (ctx is null) return;
+        TryAddEldritchInfluencedItemDrop(roll, ctx);
         int altarsUsed = Volatile.Read(ref ctx.AltarsActivated);
         if (altarsUsed == 0) return;
 
@@ -990,6 +991,30 @@ public static class EldritchAltars
                 AddAltarDropReward(roll, statId, count, dupEldritchCurrency, catalog, drops, league, rng);
             }
         }
+    }
+
+    static void TryAddEldritchInfluencedItemDrop(DropRoll roll, EldritchInfluence.InstanceContext ctx)
+    {
+        var mapMods = global::Game.MapModsOf(roll.Player);
+        int infPermyriad = ctx.Boss == PrimordialBoss.Tangle
+            ? mapMods?.Get(Stat.MapTangleInfluenceMonsterAdditionalInfluenceItemChancePermyriad) ?? 0
+            : mapMods?.Get(Stat.MapCleansingFireInfluenceMonsterAdditionalInfluenceItemChancePermyriad) ?? 0;
+        if (infPermyriad <= 0) return;
+        if (!EldritchInfluence.IsEldritchMonster(ctx, roll.Monster.ObjectId, roll.Monster.VarietyId)) return;
+        var rng = Random.Shared;
+        if (rng.Next(10_000) >= infPermyriad) return;
+
+        int level = Math.Clamp(roll.Monster.Level, 1, 100);
+        var dropCtx = DropContext.MonsterKill(roll.Monster.Rarity, false, roll.Monster.VarietyId,
+            areaId: roll.Player.Layout.Id, leagueId: LeagueFor(roll.Player).Id, hardMode: LeagueFor(roll.Player).HardMode);
+        if (DropsFor(roll.Player).RollRareArmour(level, roll.Monster.Rarity, rng, inMap: true, dropCtx) is not { } baseDrop)
+            return;
+        var rolls = RollsFor(roll.Player);
+        var influenced = ctx.Boss == PrimordialBoss.Tangle
+            ? rolls.EldritchIchor(baseDrop.Item, baseDrop.Type, 1, rng)
+            : rolls.EldritchEmber(baseDrop.Item, baseDrop.Type, 1, rng);
+        if (influenced is not null)
+            roll.Made.Add(influenced);
     }
 
     static void AddAltarDropReward(DropRoll roll, uint statId, int count, int dupEldritchCurrency,

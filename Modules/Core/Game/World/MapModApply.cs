@@ -289,7 +289,7 @@ public static partial class Game
     /// <summary>Divination Scarab of Plenty extra magic-pack card drops, scaled cleanly by Area/Player/Party IIQ,
     /// Card Increased/More multipliers, and over-level penalty (T17/Chisel More Currency/Scarabs/Cards now apply
     /// multiplicatively inside <see cref="ItemDrops.Roll"/> via <see cref="CategoryMultipliersFor"/>).</summary>
-    static IEnumerable<ItemDrops.Drop> ExtraDropsFromMap(Player player, int monsterLevel, MonsterRarity rarity, Random rng,
+    internal static IEnumerable<ItemDrops.Drop> ExtraDropsFromMap(Player player, int monsterLevel, MonsterRarity rarity, Random rng,
         DropWeights? weights = null, string? areaId = null, int mapTier = 0, double dropPenalty = 1.0,
         DropContext? context = null, LootModifiers? loot = null, DropCategoryMultipliers? categoryMults = null)
     {
@@ -299,7 +299,7 @@ public static partial class Game
         var map = MapRunOf(player);
         var league = LeagueFor(player);
         var ctx = context ?? DropContext.MapCurrency(rarity, areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
-        string cardArea = areaId ?? map?.Area.DivinationCardArea ?? player.Layout.Id;
+        string cardArea = areaId ?? AtlasKeystoneMechanics.ResolveDivinationCardArea(player, map, mods, rng);
         int tier = mapTier > 0 ? mapTier : map?.Area.Tier ?? 0;
         double penalty = double.IsFinite(dropPenalty) ? Math.Clamp(dropPenalty, 0.0, 1.0) : 1.0;
         // Divination cards are not among the items a party drops more of (ClientStrings PartyModifierInfoHoverLootNoArgs).

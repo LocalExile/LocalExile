@@ -633,6 +633,7 @@ public static partial class Game
             still: () => PlayerActionCurrent(player, action));
         RecordUsedSkillLocked(player, begun);
         player.RecentEvents.Record("attacked", begun);
+        RecordFanaticismAttack(player, begun);
         bool eligibleWarcry = weapon.Melee && !ranged && !ConsumeAmbush(player, weapon, criticalRoll);
         var warcries = eligibleWarcry ? CryOf(player) : null;
         bool consumeWarcry = eligibleWarcry && !ExertedAttackKeepsCountLocked(player);
@@ -920,6 +921,7 @@ public static partial class Game
                     GainValourFromMeleeLocked(player, m, life == 0, at, playerStats);
                     if (GoreShockwaveForHit(player, playerStats) is { } gore)
                         TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(at), at);
+                    HallowOnMeleeHit(player, m, ownPenetration, contactAt, playerStats);
                 }
                 m.PlayerHitAt = AreaTime(player);
                 RecordOwnerEnemyHitLocked(player, m, m.PlayerHitAt);
@@ -2549,6 +2551,7 @@ public static partial class Game
         if (SkillsFor(player).IsAttack(effect))
         {
             player.RecentEvents.Record("attacked", acceptedAt);
+            RecordFanaticismAttack(player, acceptedAt);
             if (activated && manualSkill is ushort attack && !IsTotemSkill(player, attack))
             {
                 TriggerStormCascade(player, aim);
@@ -5423,7 +5426,7 @@ public static partial class Game
                         sweepDamageRoll = WithExertedAttackRollModifiers(hitRolls.WithoutDamageScaling()
                             .ForSkill(Stat, spell, finalRepeat: finalSpellRepeat,
                                 intelligence: player.Pools.Intelligence, elementalSkill: IsElementalSkill(player, gem.Effect),
-                                effectId: effectId),
+                                effectId: effectId, area: skillCatalog.IsArea(gem.Effect)),
                             cryExerted == true, hitExertWarcries, playerStats, skillStats)
                             .ForWeapon(weaponLocal).WithSkillLuck(extraArcRolls);
                         criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
@@ -5628,8 +5631,8 @@ public static partial class Game
                     double targetHitMore = hex is null ? 1
                         : Math.Max(0, 1 + Stat(global::Stat.HexblastHitDamagePlusPctFinalIfHexed) / 100d);
                     if (targetHitMore != 1) rolled = rolled.Scale(targetHitMore);
-                    // Hallow: an attack by another attacker against an enemy affected by Hallowing Flame gains its share
-                    // of physical damage as extra fire, and removes the flame.
+                    // Hallow / Marshal of Divinity: an attack by another attacker against an enemy affected by Hallowing
+                    // Flame gains its share of physical damage as extra fire and consumes an eligible flame.
                     if (!spell)
                         TryConsumeHallowingFlameLocked(player, m, ref rolled, ProjectileWorldTime(player));
                     if (attack)
@@ -7061,6 +7064,7 @@ public static partial class Game
         if (m.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(m, ProjectileWorldTime(player));
         double deathNow = AreaTime(player);
         if (!playerKill && GravebindCreditsKill(player, m.Walk.Position(deathNow), deathNow)) playerKill = true;
+        playerKill = CountsAsPlayerKill(player, m, playerKill);
         // Guarantee the mini life bar is hidden for every kill path (AreaStats deduplicates when already set at the hit/DoT site).
         SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
         if (m.HasCurses || playerKill && m.Impale.Stacks > 0 || playerKill && m.Hostile && (HitMarkedMonsters.TryGetValue(m, out _)

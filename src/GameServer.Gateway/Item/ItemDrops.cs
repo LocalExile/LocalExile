@@ -2360,6 +2360,44 @@ public sealed class ItemDrops
         return bases[^1];
     }
 
+    static readonly string[] EldritchArmourClasses = ["Body Armour", "Helmet", "Gloves", "Boots"];
+
+    /// <summary>Rolls a rare armour piece (Helmet/Body Armour/Gloves/Boots) using normal equipment drop-pool eligibility,
+    /// level-weighted base selection, natural quality, and normal drop sockets and links.</summary>
+    public Drop? RollRareArmour(int monsterLevel, MonsterRarity rarity, Random rng, bool inMap = true, DropContext? context = null)
+    {
+        var state = CurrentState();
+        int level = Math.Clamp(monsterLevel, 1, 100);
+        int itemLevel = Math.Clamp(level + ItemLevelBonus(rarity), 1, 100);
+        var pools = state.Pools.Equipment;
+        var eligibleSlots = new List<string>(EldritchArmourClasses.Length);
+        for (int i = 0; i < EldritchArmourClasses.Length; i++)
+        {
+            string cls = EldritchArmourClasses[i];
+            if (pools.TryGetValue(cls, out var list)
+                && list.Any(t => t.Type.Supported && t.Type.CanBeMirrored && t.Type.DropLevel <= level && (inMap || !t.Atlas)))
+                eligibleSlots.Add(cls);
+        }
+        if (eligibleSlots.Count == 0) return null;
+        string chosenClass = eligibleSlots[rng.Next(eligibleSlots.Count)];
+        var bases = pools[chosenClass]
+            .Where(t => t.Type.Supported && t.Type.CanBeMirrored && t.Type.DropLevel <= level && (inMap || !t.Atlas))
+            .Select(t => t.Type)
+            .ToList();
+        if (bases.Count == 0) return null;
+        var type = PickLevelWeighted(bases, level, rng);
+        var (sockets, links) = catalog.DropSockets(type, itemLevel, rng);
+        byte quality = RollNaturalQuality(type, rng);
+        var item = ItemCatalog.Create(type, sockets, links, random: rng) with
+        {
+            ItemLevel = (byte)itemLevel,
+            Quality = quality,
+        };
+        if (rolls is not null)
+            item = rolls.Roll(item, ItemRarity.Rare, rng) with { Identified = false };
+        return new Drop(item, type);
+    }
+
     /// <summary>A base type as a monster of this level and rarity drops it: its sockets, and for equipment, jewels and
     /// flasks a rarity by the kill's chances (as <see cref="Roll"/>: unique, rare, magic, else normal). Null when it is
     /// none the server can create.</summary>

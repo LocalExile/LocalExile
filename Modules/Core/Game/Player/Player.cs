@@ -1596,6 +1596,7 @@ public static partial class Game
                     PreventedDamageOf(player).Clear();
                     ClearDivineShield(player);
                     ClearGhostDance(player);
+                    ClearDefiance(player);
                     player.EnergyShield.Empty();
                     KeystoneRecovery.Remove(player);
                     ClearWardBreakOnDeath(player);
@@ -1678,6 +1679,7 @@ public static partial class Game
                     if (player.EnergyShield.Current > esAdvanceCap)
                         player.EnergyShield.Spend(player.EnergyShield.Current - esAdvanceCap);
                     AdvanceGhostDanceLocked(player, now, RecoveryStat);
+                    AdvanceDefianceLocked(player, now);
                     double divineShieldEs = TakeDivineShieldPreventedLocked(player, recoveryFrom, now, RecoveryStat);
                     double periodicWindow = periodicRegenStart is double start
                         ? PeriodicRegenSeconds(now - start) - PeriodicRegenSeconds(recoveryFrom - start) : 0;
@@ -2431,7 +2433,11 @@ public static partial class Game
         }
         var messages = new List<(string Name, byte[] Bytes)>
         {
-            ("0x01f6 campaign hideout unlocks", InstanceMicrotransactions.HideoutUnlocks(AccountCampaignHideoutRows(player))),
+            ("0x01f6 campaign hideout unlocks", InstanceMicrotransactions.HideoutUnlocks(
+                GameEvents.OwnedHideouts.Any
+                    ? GameEvents.HideoutsOwnedBy(player, [.. AccountCampaignHideoutRows(player).Select(row => (byte)row)])
+                        .Where(row => row < 128).Select(row => (int)row)
+                    : AccountCampaignHideoutRows(player))),
             ("0x0022 local player 0x1000", InstanceEntities.SetLocalPlayer(player.Id)),
             (creationLabel, []),
         };
