@@ -813,11 +813,11 @@ public static class MapVaultMechanism
         var rolled = new List<ItemDrops.Drop>();
         double pileQty = scale.Quantity() * Math.Max(0, rules.ItemDropMultiplier);
         rolled.AddRange(drops.Roll(level, MonsterRarity.Rare, rng, increasedRarity: areaIir, quantityMultiplier: pileQty,
-            rarityMultiplier: rules.EquipmentRarityMultiplier, mapTier: mapTier, mods: mapMods, areaId: cardArea, scarabQuantity: 1,
+            rarityMultiplier: rules.EquipmentRarityMultiplier, mapTier: mapTier, mods: mapMods, areaId: cardArea, scarabQuantity: MapScarabQuantity(mapMods),
             characterLevel: charLevel, areaLevel: level, weights: null, context: context, equipmentLevelBonus: 0,
             categoryMultipliers: scale.Categories));
         rolled.AddRange(drops.Roll(level, MonsterRarity.Magic, rng, increasedRarity: areaIir, quantityMultiplier: pileQty,
-            rarityMultiplier: rules.EquipmentRarityMultiplier, mapTier: mapTier, mods: mapMods, areaId: cardArea, scarabQuantity: 1,
+            rarityMultiplier: rules.EquipmentRarityMultiplier, mapTier: mapTier, mods: mapMods, areaId: cardArea, scarabQuantity: MapScarabQuantity(mapMods),
             characterLevel: charLevel, areaLevel: level, weights: null, context: context, equipmentLevelBonus: 0,
             categoryMultipliers: scale.Categories));
         if (level >= 58 && RollMapDropForKill(player, level, MonsterRarity.Rare, mapTier, rng, chanceFactor: 1.0) is { } mapDrop)

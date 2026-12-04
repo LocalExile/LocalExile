@@ -954,13 +954,14 @@ public sealed class ItemDrops
         Container(level, count, increasedRarity, rng, accepts, null);
 
     public IReadOnlyList<Drop> Container(int level, int count, int increasedRarity, Random rng,
-        Func<ItemCatalog.BaseType, bool>? accepts, DropContext? context, double rarityMultiplier = 1.0)
+        Func<ItemCatalog.BaseType, bool>? accepts, DropContext? context, double rarityMultiplier = 1.0,
+        double uniqueMultiplier = 1.0)
     {
         if (count < 0 || count > 2000) throw new ArgumentOutOfRangeException(nameof(count));
         var state = CurrentState();
         var ctx = NormalizeContext(context, DropSourceMask.Container);
         int clampedLevel = Math.Clamp(level, 1, 100);
-        var chances = KillChances(MonsterRarity.Rare, increasedRarity, rarityMultiplier);
+        var chances = KillChances(MonsterRarity.Rare, increasedRarity, rarityMultiplier, uniqueMultiplier);
         var result = new List<Drop>();
         for (int attempt = 0; result.Count < count && attempt < count * (accepts is null ? 8 : 256); attempt++)
             if (RollOne(state, clampedLevel, clampedLevel, chances, rng, in ctx, inMap: clampedLevel >= 68, acceptsUniqueBase: accepts) is { } drop
@@ -1062,10 +1063,17 @@ public sealed class ItemDrops
                         else
                         {
                             drops.Add(d);
-                            double extra = totalCurrencyScale - 1.0;
-                            int extraRolls = (int)Math.Floor(extra) + (rng.NextDouble() < extra - Math.Floor(extra) ? 1 : 0);
-                            for (int ex = 0; ex < extraRolls; ex++)
-                                if (RollCurrencyDrop(state, monsterLevel, itemLevel, rng, weights, in ctx, mods, quantity * totalCurrencyScale) is { } extraCur)
+                            // "More currency" extras are thinned for IgnoreQuantBonus types by the quantity alone; the
+                            // party's extras never yield such a type (Cartographer's Chisel, Orb of Horizons).
+                            double moreExtra = Math.Max(0.0, currencyMore - 1.0);
+                            double partyExtra = Math.Max(0.0, totalCurrencyScale - 1.0 - moreExtra);
+                            int moreRolls = (int)Math.Floor(moreExtra) + (rng.NextDouble() < moreExtra - Math.Floor(moreExtra) ? 1 : 0);
+                            for (int ex = 0; ex < moreRolls; ex++)
+                                if (RollCurrencyDrop(state, monsterLevel, itemLevel, rng, weights, in ctx, mods, quantity) is { } extraCur)
+                                    drops.Add(extraCur);
+                            int partyRolls = (int)Math.Floor(partyExtra) + (rng.NextDouble() < partyExtra - Math.Floor(partyExtra) ? 1 : 0);
+                            for (int ex = 0; ex < partyRolls; ex++)
+                                if (RollCurrencyDrop(state, monsterLevel, itemLevel, rng, weights, in ctx, mods, quantity, skipIgnoreQuantBonus: true) is { } extraCur)
                                     drops.Add(extraCur);
                         }
                     }
@@ -1208,7 +1216,8 @@ public sealed class ItemDrops
     }
 
     /// <summary>First-kill bonus loot for campaign quest bosses (2 guaranteed rares + 1 currency) and act bosses
-    /// (3 guaranteed rares + 2 currency), gated by <c>drop_first_kill_boss_bonus</c>.</summary>
+    /// (3 guaranteed rares + 2 currency), gated by <c>drop_first_kill_boss_bonus</c>. A server rule (no known retail
+    /// source); it rolls with the boss kill's own rarity.</summary>
     public IReadOnlyList<Drop> RollBossFirstKillBonus(int monsterLevel, Random rng, bool actBoss = true,
         int increasedRarity = 0, double rarityMultiplier = 1, DropContext? context = null)
     {
@@ -1813,7 +1822,7 @@ public sealed class ItemDrops
         double chanceFactor, int tierUpgradePermillage, int increasedRarity, bool corruptEightMods,
         int nightmareChancePermyriad, bool? elevatedRegion, int uniqueMapPermillage = 0,
         int nightmareDroppedInArea = 0, double goldQuantityFactor = 1.0, int goldIncreasedRarity = 0,
-        bool useTierDistribution = false, MapDropEquity? equity = null)
+        bool useTierDistribution = false, MapDropEquity? equity = null, double goldMultiplier = 1.0)
     {
         if (maps is null || (mapTier <= 0 && monsterLevel < MinCampaignMapDropLevel())) return null;
         double chance = monster switch { MonsterRarity.Normal => 0.004, MonsterRarity.Magic => 0.012, MonsterRarity.Rare => 0.05, _ => 0.20 };
@@ -1867,7 +1876,7 @@ public sealed class ItemDrops
             if (equity is not null && equity.TryDepositAndPromote(tier, 16))
                 tier = 16;
             else
-                return Gold(monsterLevel, monster, rng, 1.0, goldIncreasedRarity, goldQuantityFactor);
+                return Gold(monsterLevel, monster, rng, goldMultiplier, goldIncreasedRarity, goldQuantityFactor);
         }
         // Tier 16 map drops with socketed Voidstones can become Nightmare (Tier 17) maps (0.4% per Voidstone = 40 permyriad
         // each, with retail 3.29 diminishing returns for subsequent Nightmare drops in the same area).
@@ -1922,9 +1931,10 @@ public sealed class ItemDrops
     const string UncarvedGemstoneId = "Metadata/Items/Currency/CurrencySkillGemToken";
 
     Drop? RollCurrencyDrop(PoolState state, int level, int itemLevel, Random rng, DropWeights? weights,
-        in DropContext context, MapMods? mods, double quantityScale)
+        in DropContext context, MapMods? mods, double quantityScale, bool skipIgnoreQuantBonus = false)
     {
         if (PickCurrency(state, level, rng, weights, in context) is not { } picked) return null;
+        if (skipIgnoreQuantBonus && picked.Type.IgnoreQuantBonus) return null;
         // BaseItemTypes.IgnoreQuantBonus (Cartographer's Chisel, Orb of Horizons, Atlas Idols): ignore positive IIQ scaling.
         if (picked.Type.IgnoreQuantBonus && quantityScale > 1.0 && rng.NextDouble() >= 1.0 / quantityScale)
             return null;

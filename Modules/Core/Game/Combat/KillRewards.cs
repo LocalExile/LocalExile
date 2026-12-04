@@ -253,7 +253,7 @@ public static partial class Game
             var killContext = DropContext.MonsterKill(m.Rarity, isBoss, m.Variety?.Id,
                 areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
             var catMults = CategoryMultipliersFor(m, mapMods, loot);
-            // Party bonus multiplies regular monster drops (Currency/Cards +100%/player, Equipment +23%/player, Uniques +35%/player) — NEVER Map drops.
+            // Party bonus multiplies regular monster drops (Currency +100%/player, armour/jewellery/gems +23%/player, Uniques +50%/player in total; cards stay solo) — NEVER Map drops.
             drops.AddRange(DropsFor(player).Roll(
                 m.Level, m.Rarity, rng, iir,
                 balance.ItemDropMultiplier * (modded?.Quantity ?? 1) * loot.MonsterQuantityWithPartyFactor,
@@ -268,7 +268,7 @@ public static partial class Game
                 if (mapDrop.Type.Id == "Metadata/Items/Maps/MapKeyNightmareBoss" && player.Instance is not null)
                     Interlocked.Increment(ref LootStateOf(player.Instance).NightmareMapsDropped);
                 drops.Add(mapDrop);
-                if (mapMods is not null && mapMods.Get(Stat.MapDroppedMapsAreDuplicatedChancePermillage) is int dupPerm and > 0
+                if (mapDrop.Type.Class != ItemDrops.GoldClass && mapMods is not null && mapMods.Get(Stat.MapDroppedMapsAreDuplicatedChancePermillage) is int dupPerm and > 0
                     && rng.Next(1000) < dupPerm)
                     drops.Add(mapDrop with { Item = mapDrop.Item });
             }

@@ -249,6 +249,9 @@ public sealed partial class Player
     /// <summary>The party this player is in, counting the player (1: none): Social's parties, and what else sets it (SetPartySize).
     /// Each member beyond the first gives Game.PartyBonus.</summary>
     public int PartySize = 1;
+    /// <summary>The id of the party counted in <see cref="PartySize"/> (0: none, or a size set without a party roster), so
+    /// the party bonus can tell which peers in an area are party members.</summary>
+    public volatile uint PartyId;
     public readonly Dictionary<(uint Peer, ushort Skill), AuraCatalog.Aura> ReceivedAuras = [];
     /// <summary>The open player trade (Program.Social), and the player this one asked to trade with (its PeerId).</summary>
     public PlayerTrade? Trade;

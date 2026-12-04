@@ -8,8 +8,8 @@ public static partial class Game
     //   the party panel 0x14023bbc0).
     // - Item quantity per additional player: +23% (PartyQuantityBonusPerAdditionalPlayer), +53% in HardMode
     //   (PartyQuantityBonusPerAdditionalPlayerHardMode); no item rarity (PartyRarityBonusPerAdditionalPlayer 0).
-    // - Currency and gold: +100% more per additional player (3.26.0 patch notes). Divination cards are not named there,
-    //   so they get the ordinary quantity bonus.
+    // - Currency and gold: +100% more per additional player (3.26.0 patch notes). Divination cards are not named there; they
+    //   drop at the solo rate (not an item class of the party panel).
     // - Uniques: the poewiki Partying table (27%/17% quantity/rarity equivalent for 2 players up to 112%/65% for 6)
     //   multiplies out to about +50% uniques per additional player.
     // - A mercenary is not a party member (3.29.0 patch notes): it adds no monster life, quantity or rarity.
@@ -47,49 +47,37 @@ public static partial class Game
         return (normal, magic, rare, unique, qtyNormal, qtyHard);
     }
 
-    /// <summary>The party's item multipliers for one kill: <see cref="Quantity"/> for ordinary items and cards,
+    /// <summary>The party's item multipliers for one kill: <see cref="Quantity"/> for armour, jewellery and gems,
     /// <see cref="Currency"/> for currency and gold, <see cref="Unique"/> for the unique chance.</summary>
     public readonly record struct PartyFactors(double Quantity, double Currency, double Unique)
     {
         public static PartyFactors Solo { get; } = new(1.0, 1.0, 1.0);
     }
 
-    /// <summary>The additional players that count for party scaling: living party members in the same instance (within
-    /// 220 cells of <paramref name="killAt"/> when given). Without party members in this instance, members elsewhere
-    /// (AFK in a hideout) count for nothing; a party size set without any peer connection (headless checks) counts as set.</summary>
+    /// <summary>The additional players that count for party scaling: living members of the player's party in the same
+    /// instance (within 220 cells of <paramref name="killAt"/> when given). Party members elsewhere (AFK in a hideout, or
+    /// gone through a portal) count for nothing. Only a party size set without a party id (headless checks) counts as set.</summary>
     public static int EffectiveExtraPartyPlayers(Player player, (int X, int Y)? killAt = null)
     {
         int declaredExtra = player.PartySize - 1;
         if (declaredExtra <= 0) return 0;
+        uint party = player.PartyId;
         var inst = player.Instance;
-        int totalPeersInInstance = 0;
+        if (party == 0 || inst is null) return declaredExtra;
+        double now = killAt is not null ? AreaTime(player) : 0;
         int nearbyLiving = 0;
-        if (inst is not null)
+        foreach (var peer in inst.PlayersExcept(player.Id))
         {
-            double now = killAt is not null ? AreaTime(player) : 0;
-            foreach (var peer in inst.PlayersExcept(player.Id))
+            if (peer.PartyId != party || peer.Closed || peer.LeavingArea || peer.PlayerLife == 0) continue;
+            if (killAt is { } at)
             {
-                if (peer.Closed || peer.LeavingArea) continue;
-                totalPeersInInstance++;
-                if (peer.PlayerLife == 0) continue;
-                if (killAt is { } at)
-                {
-                    var pos = peer.Walk.Position(now);
-                    double dx = pos.X - at.X, dy = pos.Y - at.Y;
-                    if (dx * dx + dy * dy <= PartyLootProximitySq) nearbyLiving++;
-                }
-                else
-                {
-                    nearbyLiving++;
-                }
+                var pos = peer.Walk.Position(now);
+                double dx = pos.X - at.X, dy = pos.Y - at.Y;
+                if (dx * dx + dy * dy > PartyLootProximitySq) continue;
             }
+            nearbyLiving++;
         }
-        // Dead or distant party members in the same instance add nothing (never fall back to the declared size).
-        if (totalPeersInInstance > 0) return Math.Min(declaredExtra, nearbyLiving);
-        foreach (var other in Program.InGame.Keys)
-            if (!ReferenceEquals(other, player) && !other.Closed && other.PartySize > 1 && !ReferenceEquals(other.Instance, inst))
-                return 0;
-        return declaredExtra;
+        return Math.Min(declaredExtra, nearbyLiving);
     }
 
     public static int PartyMonsterLife(Player player, MonsterRarity rarity)

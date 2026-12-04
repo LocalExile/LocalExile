@@ -125,8 +125,9 @@ provenance. A change to the rows is a world update file (`sql/updates/pending_wo
   gems, +53% in Ruthless, from `GameConstants`, only for the items the client's
   party tooltip lists (`PartyModifierInfoHoverLootNoArgs`: armour, jewellery,
   currency, gold, gems, uniques; weapons, flasks, jewels, cards, scarabs and the
-  rest drop at the solo rate); +100% currency and gold, 3.26.0 patch notes;
-  +50% uniques, from the poewiki Partying table's quantity × rarity equivalents;
+  rest drop at the solo rate); +100% currency and gold, 3.26.0 patch notes, never
+  for `IgnoreQuantBonus` items (Cartographer's Chisel, Orb of Horizons);
+  +50% uniques per extra player in total, from the poewiki Partying table's quantity × rarity equivalents;
   a mercenary is not a party member, 3.29.0 patch notes; never maps,
   Cartographer's/Diviner's strongboxes or fixed league chests), Monster IIQ/IIR
   (a rare monster's extra affixes beyond two: `MonsterModSet.AffixCount`), and

@@ -213,8 +213,9 @@ static partial class QuestobjectsRules
         double quantity = 3 * scale.Quantity() * Math.Max(0, rules.ItemDropMultiplier);
         var rng = AreaRng(player);
         int count = Math.Max(1, (int)Math.Floor(quantity) + (rng.NextDouble() < quantity - Math.Floor(quantity) ? 1 : 0));
-        var drops = new List<ItemDrops.Drop>(DropsFor(player).Container(level, count, scale.IncreasedRarity(50), rng));
-        scale.KeepSoloRate(drops, rng);
+        var drops = new List<ItemDrops.Drop>(DropsFor(player).Container(level, count, scale.IncreasedRarity(50), rng,
+            accepts: null, context: null, uniqueMultiplier: scale.UniqueChanceRatio));
+        scale.KeepSoloRate(drops, rng, DropsFor(player), level, null);
         if (DropsFor(player).Gold(level, MonsterRarity.Magic, rng,
             rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier, scale.IncreasedRarity(), scale.GoldQuantity) is { } gold)
             drops.Add(gold);

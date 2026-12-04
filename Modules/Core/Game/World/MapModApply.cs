@@ -188,14 +188,9 @@ public static partial class Game
         var league = LeagueFor(player);
         // Ruthless maps drop far less often; how much is unpublished, so 0.35 is an estimate.
         if (league.HardMode) chanceFactor *= 0.35;
-        int areaIiq = mods?.Quantity ?? 0;
-        int areaIir = mods?.Rarity ?? 0;
         var instanceLoot = LootStateIfAny(player.Instance);
-        int altarIiq = instanceLoot?.AltarIiqPct ?? 0;
-        int altarIir = instanceLoot?.AltarIirPct ?? 0;
-        bool appraiser = (mods?.Get(Stat.MapItemDropQuantityInsteadAppliesToMapItemDropRarityAt3TimesValue) ?? 0) != 0;
-        double effectiveAreaIiqFactor = Math.Max(0, 100 + areaIiq + (appraiser ? 0 : altarIiq)) / 100.0;
-        int effectiveAreaIir = areaIir + altarIir + (appraiser ? 3 * altarIiq : 0);
+        var (areaIiq, effectiveAreaIir) = AreaQuantityRarityPct(mods, player.Instance);
+        double effectiveAreaIiqFactor = Math.Max(0, 100 + areaIiq) / 100.0;
         if (mods is not null)
         {
             if (mods.Get(Stat.MapMonsterNoMapDrops) > 0) return null;
@@ -231,13 +226,14 @@ public static partial class Game
             goldQuantityFactor: effectiveAreaIiqFactor,
             goldIncreasedRarity: effectiveAreaIir,
             useTierDistribution: tier >= 2,
-            equity: player.Instance is { } equityInstance ? LootStateOf(equityInstance).Equity : null);
+            equity: player.Instance is { } equityInstance ? LootStateOf(equityInstance).Equity : null,
+            goldMultiplier: league.Rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier);
     }
 
     /// <summary>Builds true multiplicative <see cref="DropCategoryMultipliers"/> for <see cref="ItemDrops.Roll"/>:
     /// sums T17 scaled + unscaled More Currency/Scarabs into one MORE bucket, folds Maven Chisel &amp; Faridun Wish
     /// final multipliers, wires Atlas Scarab notables (Significant Troves, Amplified Artefacts, Remarkable Relics),
-    /// and carries retail 3.26–3.29 Party Currency (+100%/player) and Unique (+35%/player) scaling.</summary>
+    /// and carries retail 3.26–3.29 Party Currency (+100%/player) and Unique (+50%/player) scaling.</summary>
     static DropCategoryMultipliers CategoryMultipliersFor(SpawnedMonster monster, MapMods? mods, in LootModifiers loot)
     {
         double currencyMore = 1.0, scarabMore = 1.0, cardMore = 1.0, cardInc = 1.0, scarabExp = 1.0;
@@ -278,7 +274,7 @@ public static partial class Game
             CardIncreased: cardInc,
             ScarabRarityExponent: scarabExp,
             PartyCurrencyRatio: partyCurRatio,
-            PartyUniqueMultiplier: loot.SafePartyUniqueFactor,
+            PartyUniqueMultiplier: loot.SafePartyFactor > 0 ? loot.SafePartyUniqueFactor / loot.SafePartyFactor : 1.0,
             ScarabQuantityRatio: scarabQuantityRatio,
             PartyQuantityFactor: loot.SafePartyFactor);
     }

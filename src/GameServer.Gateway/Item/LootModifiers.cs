@@ -6,8 +6,9 @@
 /// - Area IIQ / IIR (linear, from map explicits scaled by Atlas modifier effect, map quality, fragments, Atlas nodes,
 ///   scarabs, Eldritch Altars, Delirium fog): applies to monster kills, map drops, gold, cards, scarabs, strongboxes,
 ///   and ordinary chests; never to fixed-reward league chests.
-/// - Party Quantity (per additional nearby living player; a mercenary is not a party member): ordinary items and
-///   cards, currency and gold (+100%/player), and uniques each get their own factor; never applied to map drops,
+/// - Party Quantity (per additional nearby living player; a mercenary is not a party member): armour, jewellery and
+///   gems, currency and gold (+100%/player), and uniques each get their own factor (cards, weapons and the rest stay
+///   at the solo rate); never applied to map drops or scarabs,
 ///   Cartographer's/Diviner's strongboxes, or fixed league chests.
 /// - Monster IIQ / IIR (species, rarity, monster mods, league empowerment): applies to that monster's kills only.
 /// - Over-level drop penalty: applies exclusively to currency and divination cards.

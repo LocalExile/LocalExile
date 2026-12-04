@@ -94,15 +94,8 @@ public static class StrongboxLoot
         // Official PoE: Area/Map IIQ and IIR (including additive Eldritch Altars) scale Strongboxes; Player IIQ/IIR
         // NEVER apply to chests or strongboxes. Party quantity applies to eligible strongboxes except Cartographer's
         // (Map), Diviner's (Card), and fixed-content unique boxes (e.g. Vaults of Atziri).
-        var instanceLoot = LootStateIfAny(player.Instance);
-        int altarIiq = instanceLoot?.AltarIiqPct ?? 0;
-        int altarIir = instanceLoot?.AltarIirPct ?? 0;
-        bool appraiser = stats.Get(global::Stat.MapItemDropQuantityInsteadAppliesToMapItemDropRarityAt3TimesValue) != 0;
-        var boxLoot = LootModifiers.Neutral with
-        {
-            AreaIiqPct = stats.Quantity + (appraiser ? 0 : altarIiq),
-            AreaIirPct = stats.Rarity + altarIir + (appraiser ? 3 * altarIiq : 0),
-        };
+        var (areaIiq, areaIir) = AreaQuantityRarityPct(stats, player.Instance);
+        var boxLoot = LootModifiers.Neutral with { AreaIiqPct = areaIiq, AreaIirPct = areaIir };
         bool partyExempt = box.Kind is Contents.Map or Contents.Card || boxStat("chest_no_regular_drops") != 0
             || boxStat("map_disable_chest_drop_scaling") != 0;
         var scale = ContainerLoot.Of(player, boxLoot, partyExempt);
@@ -134,7 +127,8 @@ public static class StrongboxLoot
         ItemCatalog.BaseType? sameScarab = null;
         // "Contains no regular drops" (the unique boxes that hold only their own contents).
         if (boxStat("chest_no_regular_drops") != 0) { }
-        else if (box.Kind == Contents.General) result.AddRange(drops.Container(level, count, increasedRarity, rng, accepts: null, context: boxContext, rarityMultiplier: rules.EquipmentRarityMultiplier));
+        else if (box.Kind == Contents.General) result.AddRange(drops.Container(level, count, increasedRarity, rng, accepts: null, context: boxContext, rarityMultiplier: rules.EquipmentRarityMultiplier,
+            uniqueMultiplier: scale.UniqueChanceRatio));
         else
         {
             for (int i = 0; i < count; i++)
@@ -142,7 +136,7 @@ public static class StrongboxLoot
             result.AddRange(drops.RollSourceExtras(level, rng, boxContext, increasedRarity, rules.EquipmentRarityMultiplier));
         }
         // The party bonus covers only the listed item classes; the rest stay at the solo rate.
-        scale.KeepSoloRate(result, rng);
+        scale.KeepSoloRate(result, rng, drops, level, boxContext);
 
         // The contents the box's mods and the area add.
         int normal = boxStat("chest_drop_additional_normal_items_up_to"), magic = boxStat("chest_drop_additional_magic_items_up_to");
@@ -269,15 +263,23 @@ public static class StrongboxLoot
                 case Contents.Map: return Map();
                 case Contents.Currency:
                     if (dropPenalty < 1.0 && rng.NextDouble() >= dropPenalty) return null;
-                    return drops.CurrencyDrop(level, rng, weights: null, context: boxContext);
+                    return ThinQuantityIgnoring(drops.CurrencyDrop(level, rng, weights: null, context: boxContext));
                 case Contents.QualityCurrency:
                     if (dropPenalty < 1.0 && rng.NextDouble() >= dropPenalty) return null;
-                    return drops.CurrencyDrop(level, rng, weights: null, context: boxContext,
-                        accepts: t => QualityCurrency.Contains(t.Id));
+                    return ThinQuantityIgnoring(drops.CurrencyDrop(level, rng, weights: null, context: boxContext,
+                        accepts: t => QualityCurrency.Contains(t.Id)));
                 case Contents.Gem:
                     return drops.GemDrop(level, rng, supportsOnly, boxContext);
                 default: return Equipment(bases, null);
             }
+        }
+
+        // Items that ignore quantity bonuses (Cartographer's Chisel, Orb of Horizons) are thinned by the area and box
+        // quantity; the party's part is thinned by KeepSoloRate.
+        ItemDrops.Drop? ThinQuantityIgnoring(ItemDrops.Drop? drop)
+        {
+            double nonParty = quantity / scale.Party.Quantity;
+            return drop is { Type.IgnoreQuantBonus: true } && nonParty > 1.0 && rng.NextDouble() >= 1.0 / nonParty ? null : drop;
         }
 
         // A piece of equipment of these bases: of the given rarity, or by the box's rarity chances (unique, rare, else magic).
@@ -293,7 +295,7 @@ public static class StrongboxLoot
             var item = ItemCatalog.Create(type, socketList, links, random: rng) with { ItemLevel = (byte)level, Quality = naturalQuality };
             if (rarity is null)
             {
-                bool rolledUnique = rng.NextDouble() < chances.Unique * uniqueDropScale;
+                bool rolledUnique = rng.NextDouble() < chances.Unique * uniqueDropScale * scale.UniqueChanceRatio;
                 if (rolledUnique && drops.UniqueDrop(level, rng, acceptsBase: KindClass, itemLevel: level, inMap: level >= 68, context: boxContext) is { } uniqueDrop)
                     return uniqueDrop;
                 if (type.Class.EndsWith("Flask", StringComparison.Ordinal))

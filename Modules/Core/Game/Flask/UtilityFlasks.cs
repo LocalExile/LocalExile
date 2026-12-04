@@ -219,6 +219,23 @@ public static partial class Game
             : [];
     }
 
+    /// <summary>The one area quantity and rarity (percent) rule: map mods, Eldritch altars, Meticulous Appraiser (altar
+    /// quantity becomes 3 times as much rarity for maps) and the Zana final quantity multiplier. Loot modifiers, map drops
+    /// and strongboxes all use this.</summary>
+    internal static (int Iiq, int Iir) AreaQuantityRarityPct(MapMods? mods, InstanceState? instance)
+    {
+        var instanceLoot = LootStateIfAny(instance);
+        int altarIiq = instanceLoot?.AltarIiqPct ?? 0;
+        int altarIir = instanceLoot?.AltarIirPct ?? 0;
+        bool appraiser = (mods?.Get(Stat.MapItemDropQuantityInsteadAppliesToMapItemDropRarityAt3TimesValue) ?? 0) != 0;
+        int areaIiq = (mods?.Quantity ?? 0) + (appraiser ? 0 : altarIiq);
+        int areaIir = (mods?.Rarity ?? 0) + altarIir + (appraiser ? 3 * altarIiq : 0);
+        int zanaFinalIiq = mods?.Get(Stat.MapItemDropQuantityPlusPctFinalFromZanaInfluence) ?? 0;
+        if (zanaFinalIiq != 0)
+            areaIiq = (int)Math.Round(((100.0 + areaIiq) * Math.Max(0, 100 + zanaFinalIiq) / 100.0) - 100.0);
+        return (areaIiq, areaIir);
+    }
+
     /// <summary>Builds the separated 4-bucket <see cref="LootModifiers"/> snapshot (Player, Area, Party, Monster,
     /// Over-level Penalty) for <paramref name="player"/> and optional <paramref name="monster"/>.</summary>
     public static LootModifiers LootModifiersOf(Player player, SpawnedMonster? monster = null, int? areaLevel = null,
@@ -245,15 +262,7 @@ public static partial class Game
         int skillIir = Math.Max(0, monster?.KilledWithItemRarityPct ?? 0);
 
         var mapMods = MapModsOf(player);
-        var instanceLoot = LootStateIfAny(player.Instance);
-        int altarIiq = instanceLoot?.AltarIiqPct ?? 0;
-        int altarIir = instanceLoot?.AltarIirPct ?? 0;
-        bool appraiser = (mapMods?.Get(Stat.MapItemDropQuantityInsteadAppliesToMapItemDropRarityAt3TimesValue) ?? 0) != 0;
-        int areaIiq = (mapMods?.Quantity ?? 0) + (appraiser ? 0 : altarIiq);
-        int areaIir = (mapMods?.Rarity ?? 0) + altarIir + (appraiser ? 3 * altarIiq : 0);
-        int zanaFinalIiq = mapMods?.Get(Stat.MapItemDropQuantityPlusPctFinalFromZanaInfluence) ?? 0;
-        if (zanaFinalIiq != 0)
-            areaIiq = (int)Math.Round(((100.0 + areaIiq) * Math.Max(0, 100 + zanaFinalIiq) / 100.0) - 100.0);
+        var (areaIiq, areaIir) = AreaQuantityRarityPct(mapMods, player.Instance);
         int mapDroppedMapsRarity = mapMods?.Get(Stat.MapDroppedMapsRarityPlusPct) ?? 0;
 
         double monsterIiq = 1.0;
