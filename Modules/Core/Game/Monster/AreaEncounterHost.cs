@@ -5,13 +5,16 @@ using GameServer.Core.Protocol.Instance;
 /// The area's one encounter pass. Scripted fights (a boss's authored <c>Step</c>/<c>Run</c>) are started here, once per
 /// area frame, by the area instead of once per player by <c>GameEvents.AreaTick</c>. The pass runs as the area's runner,
 /// keeps its task, and skips a frame while it is still running; it is never fired and forgotten.
+/// <para>Each family registers a factory; the host creates one <see cref="IEncounter"/> per
+/// <c>(area instance, registration name)</c>, binds every active viewer, then runs the one step.</para>
 /// </summary>
 public static partial class Game
 {
-    /// <summary>One area's encounter host: the pass guard the trace reads.</summary>
+    /// <summary>One area's encounter host: the pass guard, the live encounter objects and their context.</summary>
     internal sealed class AreaEncounterRuntime
     {
         public readonly EncounterPass Pass = new();
+        public readonly Dictionary<string, IEncounter> Live = new(StringComparer.Ordinal);
     }
 
     /// <summary>Owns the one running encounter pass per area. A pass that is still running makes the next frame skip
@@ -55,56 +58,128 @@ public static partial class Game
         if (frames.View is not { } runner) return;
         if (!AreaAiPlayerCurrent(runner, out var updates) || !IsMonsterRunner(runner)) return;
         var runtime = HostFor(area);
-        runtime.Pass.TryStart(() => RunEncounters(runner, updates));
+        runtime.Pass.TryStart(() => RunEncounters(area, runner, updates));
     }
 
-    /// <summary>One authored encounter behind the host table: an optional per-viewer <see cref="Bind"/> and the one
-    /// per-area <see cref="Step"/>. The area id and name make the row idempotent across module registrations.</summary>
+    /// <summary>One authored encounter behind the host table: an optional per-viewer <see cref="EncounterBinding.Bind"/> and
+    /// the one per-area <see cref="EncounterBinding.Step"/>. The area id and name make the row idempotent across module
+    /// registrations. This is the input shape of the old delegate rows; a family migrates to an
+    /// <see cref="EncounterRegistration"/> factory.</summary>
     internal readonly record struct EncounterBinding(string Area, string Name,
         Func<Player, Task>? Bind, Func<Player, Task> Step);
 
     // Module-static on purpose: the keys are interned area-id strings and the delegates point into this assembly, so
     // nothing outside the module is retained (unlike the RuleTable keys, which exist for GameArea/Player identity).
     // The assembly unloads with the module and Register rebuilds the rows.
-    static readonly Dictionary<string, List<EncounterBinding>> Bindings = new(StringComparer.Ordinal);
-    static readonly EncounterBinding[] NoBindings = [];
+    static readonly Dictionary<string, List<EncounterRegistration>> Registrations = new(StringComparer.Ordinal);
+    static readonly EncounterRegistration[] NoRegistrations = [];
 
-    /// <summary>Adds or replaces the row for its <c>(Area, Name)</c>. A repeated registration keeps the row's position
-    /// so the pass order, which is part of the packet contract, does not change.</summary>
-    internal static void BindEncounter(EncounterBinding binding)
+    /// <summary>Adds or replaces the factory for its <c>(Area, Name)</c>. A repeated registration keeps the row's position
+    /// so the pass order, which is part of the packet contract, does not change. The live object is not replaced here: a
+    /// reload or <see cref="StopEncounters"/> drops it.</summary>
+    internal static void RegisterEncounter(EncounterRegistration registration)
     {
-        if (!Bindings.TryGetValue(binding.Area, out var rows))
-            Bindings[binding.Area] = rows = [];
-        int index = rows.FindIndex(row => string.Equals(row.Name, binding.Name, StringComparison.Ordinal));
-        if (index >= 0) rows[index] = binding;
-        else rows.Add(binding);
+        if (!Registrations.TryGetValue(registration.Area, out var rows))
+            Registrations[registration.Area] = rows = [];
+        int index = rows.FindIndex(row => string.Equals(row.Name, registration.Name, StringComparison.Ordinal));
+        if (index >= 0) rows[index] = registration;
+        else rows.Add(registration);
     }
 
-    internal static IReadOnlyList<EncounterBinding> BindingsFor(string area) =>
-        Bindings.TryGetValue(area, out var rows) ? rows : NoBindings;
+    /// <summary>Registers today's delegate row behind the adapter; the family migration commit replaces it with a
+    /// factory and removes this call.</summary>
+    internal static void BindEncounter(EncounterBinding binding) =>
+        RegisterEncounter(new(binding.Area, binding.Name,
+            _ => new StaticEncounterAdapter(binding.Bind, binding.Step)));
+
+    internal static IReadOnlyList<EncounterRegistration> RegistrationsFor(string area) =>
+        Registrations.TryGetValue(area, out var rows) ? rows : NoRegistrations;
 
     /// <summary>Runs the area's encounters as the runner, as the old per-player tick did: <c>AsPlayer</c> sets the frame
     /// values the sends and the area waits read.</summary>
-    static Task RunEncounters(Player runner, PlayerUpdatesState updates) =>
-        AsPlayer(runner, updates, () => StepEncounters(runner));
+    static Task RunEncounters(GameArea area, Player runner, PlayerUpdatesState updates) =>
+        AsPlayer(runner, updates, () => StepEncounters(area, runner));
 
     // Bind first: only genuinely per-player state (blockers, exposures, private entities) belongs there; a record about
     // a shared monster or scene is area-routed by AreaDelta, so it stays in Step. Atlas runs last so it sees any
     // monster change made by an earlier row in this pass.
-    static async Task StepEncounters(Player runner)
+    static async Task StepEncounters(GameArea area, Player runner)
     {
-        var rows = BindingsFor(runner.Layout.Id);
+        var rows = RegistrationsFor(runner.Layout.Id);
         if (rows.Count > 0)
         {
+            var runtime = HostFor(area);
             var viewers = CampaignBossHelpers.ActivePlayers(runner);
-            foreach (var binding in rows)
+            double now = AreaTime(runner);
+            await RunEncounterRows(runtime, rows, viewers, runner, now, () => new EncounterContext
             {
-                if (binding.Bind is { } bind)
-                    foreach (var viewer in viewers)
-                        await bind(viewer);
-                await binding.Step(runner);
-            }
+                Area = area,
+                Instance = runner.Instance,
+                Rng = new(runner.Frames.Rng),
+            });
         }
         await AtlasBosses.Tick(runner);
+    }
+
+    /// <summary>The pass body: every viewer is bound to each running encounter before that encounter's one step. A row's
+    /// encounter is created on its first pass and reused for the instance's lifetime. Factored out so the fake-encounter
+    /// tests prove the order without a live area.</summary>
+    internal static async Task RunEncounterRows(
+        AreaEncounterRuntime runtime,
+        IReadOnlyList<EncounterRegistration> rows,
+        IReadOnlyList<Player> viewers,
+        Player runner,
+        double now,
+        Func<EncounterContext> context)
+    {
+        foreach (var row in rows)
+        {
+            var encounter = LiveEncounter(runtime, row, context);
+            foreach (var viewer in viewers)
+                await encounter.Bind(viewer);
+            await encounter.Step(runner, now);
+        }
+    }
+
+    /// <summary>The one live object for <paramref name="row"/> in this runtime; a repeated registration does not replace it.
+    /// The context is created when the object is, so it never captures a pass's runner or time.</summary>
+    internal static IEncounter LiveEncounter(AreaEncounterRuntime runtime, EncounterRegistration row,
+        Func<EncounterContext> context)
+    {
+        if (runtime.Live.TryGetValue(row.Name, out var encounter)) return encounter;
+        encounter = row.Factory(context());
+        runtime.Live[row.Name] = encounter;
+        return encounter;
+    }
+
+    /// <summary>The single player-leaving route into every live encounter of the player's area. During the adapter phase
+    /// the adapter's <see cref="IEncounter.Leaving"/> is a no-op, so a family's old per-class row still owns its cleanup
+    /// until that family migrates and removes the row in the same commit.</summary>
+    internal static async Task EncounterLeaving(Player player)
+    {
+        if (!AreaEncounterRuntimes.TryGetValue(player.Area, out var runtime)) return;
+        foreach (var encounter in runtime.Live.Values.ToArray())
+            await encounter.Leaving(player);
+    }
+
+    /// <summary>Stops and forgets every live encounter of one area. Module cleanup calls this before the rule tables are
+    /// emptied, so an encounter's own task or state cannot outlive the assembly.</summary>
+    internal static void StopEncounters(AreaEncounterRuntime runtime)
+    {
+        foreach (var encounter in runtime.Live.Values) encounter.Stop();
+        runtime.Live.Clear();
+    }
+
+    /// <summary>The module-lifetime cleanup: every live encounter of every area is stopped once, then the per-area
+    /// runtimes are released.</summary>
+    internal static IDisposable CleanupEncounters() => new EncounterCleanup();
+
+    sealed class EncounterCleanup : IDisposable
+    {
+        public void Dispose()
+        {
+            foreach (var pair in AreaEncounterRuntimes) StopEncounters(pair.Value);
+            AreaEncounterRuntimes.Clear();
+        }
     }
 }

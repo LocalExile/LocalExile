@@ -1,6 +1,7 @@
 namespace GameServer.Gateway.Tests;
 
-/// <summary>Stage 1 host ownership: one encounter pass at a time per area, with no queued overlap.</summary>
+/// <summary>Stage 1 host ownership and the Stage 6 encounter contract: one pass at a time per area, one live encounter
+/// per <c>(area, name)</c>, every viewer bound before the single step, and a stop on cleanup.</summary>
 public sealed class AreaEncounterHostTests
 {
     [Fact]
@@ -27,37 +28,87 @@ public sealed class AreaEncounterHostTests
     }
 
     [Fact]
-    public async Task Bindings_replace_the_same_area_and_name_in_place()
+    public async Task Bind_runs_for_each_viewer_before_one_step()
     {
-        string area = $"test-bind-{Guid.NewGuid():N}";
-        int first = 0, replacement = 0;
+        var runtime = new Game.AreaEncounterRuntime();
+        var first = NewPlayer(1);
+        var second = NewPlayer(2);
+        var fake = new FakeEncounter();
+        var rows = new[] { new EncounterRegistration("test", "fake", _ => fake) };
 
-        Game.BindEncounter(new(area, "row", null, _ => { first++; return Task.CompletedTask; }));
-        Game.BindEncounter(new(area, "other", null, _ => Task.CompletedTask));
-        Game.BindEncounter(new(area, "row", null, _ => { replacement++; return Task.CompletedTask; }));
+        await Game.RunEncounterRows(runtime, rows, [first, second], first, now: 0, context: () => null!);
 
-        var rows = Game.BindingsFor(area);
+        Assert.Equal(["bind:1", "bind:2", "step"], fake.Calls);
+    }
+
+    [Fact]
+    public async Task Register_replaces_the_factory_in_place_and_reuses_one_instance()
+    {
+        string area = $"test-encounter-{Guid.NewGuid():N}";
+        var player = NewPlayer(3);
+        var firstFactory = new FakeEncounter();
+        var replacement = new FakeEncounter();
+        var other = new FakeEncounter();
+
+        Game.RegisterEncounter(new(area, "row", _ => firstFactory));
+        Game.RegisterEncounter(new(area, "other", _ => other));
+        Game.RegisterEncounter(new(area, "row", _ => replacement));
+
+        var rows = Game.RegistrationsFor(area);
         Assert.Equal(2, rows.Count);
         Assert.Equal("row", rows[0].Name);
         Assert.Equal("other", rows[1].Name);
 
-        await rows[0].Step(null!);
-        Assert.Equal(0, first);
-        Assert.Equal(1, replacement);
+        var runtime = new Game.AreaEncounterRuntime();
+        await Game.RunEncounterRows(runtime, rows, [player], player, now: 0, context: () => null!);
+        await Game.RunEncounterRows(runtime, rows, [player], player, now: 0, context: () => null!);
+
+        Assert.Empty(firstFactory.Calls);
+        Assert.Equal(["bind:3", "step", "bind:3", "step"], replacement.Calls);
+        Assert.Equal(2, runtime.Live.Count);
     }
 
     [Fact]
-    public void BindingsFor_returns_only_that_areas_rows()
+    public async Task Cleanup_stops_each_live_encounter_once_and_clears_the_store()
     {
-        string first = $"test-bind-a-{Guid.NewGuid():N}";
-        string second = $"test-bind-b-{Guid.NewGuid():N}";
+        var runtime = new Game.AreaEncounterRuntime();
+        var player = NewPlayer(4);
+        var fake = new FakeEncounter();
+        var rows = new[] { new EncounterRegistration("test", "fake", _ => fake) };
 
-        Game.BindEncounter(new(first, "one", null, _ => Task.CompletedTask));
-        Game.BindEncounter(new(second, "two", null, _ => Task.CompletedTask));
+        await Game.RunEncounterRows(runtime, rows, [player], player, now: 0, context: () => null!);
+        Game.StopEncounters(runtime);
 
-        var rows = Game.BindingsFor(first);
-        Assert.Single(rows);
-        Assert.Equal("one", rows[0].Name);
-        Assert.Empty(Game.BindingsFor($"test-bind-none-{Guid.NewGuid():N}"));
+        Assert.Equal(["bind:4", "step", "stop"], fake.Calls);
+        Assert.Empty(runtime.Live);
+    }
+
+    [Fact]
+    public async Task Static_adapter_forwards_the_old_delegates_in_order()
+    {
+        var calls = new List<string>();
+        var adapter = new StaticEncounterAdapter(
+            player => { calls.Add($"bind:{player.Id}"); return Task.CompletedTask; },
+            _ => { calls.Add("step"); return Task.CompletedTask; });
+        var player = NewPlayer(5);
+
+        await adapter.Bind(player);
+        await adapter.Step(player, now: 0);
+        await adapter.Leaving(player);
+
+        Assert.Equal(["bind:5", "step"], calls);
+    }
+
+    static Player NewPlayer(uint id) =>
+        new(new(1, "encounter-host", 100, 100, 10, 10, null, []), 1, 1) { Id = id };
+
+    sealed class FakeEncounter : IEncounter
+    {
+        public readonly List<string> Calls = [];
+
+        public Task Bind(Player viewer) { Calls.Add($"bind:{viewer.Id}"); return Task.CompletedTask; }
+        public Task Step(Player runner, double now) { Calls.Add("step"); return Task.CompletedTask; }
+        public Task Leaving(Player player) { Calls.Add($"leaving:{player.Id}"); return Task.CompletedTask; }
+        public void Stop() => Calls.Add("stop");
     }
 }
