@@ -1,9 +1,36 @@
 # Session state — actor-runtime refactor
 
-Updated: 2026-12-04 (Stage 4 delivered; Stage 5 next; Stage 6 contract planned)
+Updated: 2026-12-04 (Stage 4 delivered; Stage 5 next; plan docs frozen for handoff)
 Branch: `refactor/actor-runtime-stage-1`; run `git log -1` for the current head.
 Local base: `18ec3c584` (planning docs head); no PR, no push.
 Docs: `Agents/docs/refactor/actor-runtime/` (`PLAN.md`, `00`-`07`, `RESEARCH.md`, this file).
+
+## Resume here after context compression
+
+Open a new chat and read only these, in order:
+
+1. this file (`SESSION.md`);
+2. [PLAN.md](PLAN.md) — stage order and status;
+3. the one stage being worked on: [05](05-king-in-the-mists.md) now, then
+   [06](06-encounter-contract.md) and its sub-plan;
+4. only the code symbols the stage names.
+
+Do **not** paste the old conversation or bulk-read every doc. The durable memory is this file plus
+the stage doc; the rest is reference.
+
+Before coding, verify:
+
+```powershell
+git status --short          # expect only ?? src/GameServer.Patch/Properties/
+git log --oneline -5        # code head 1b715f886; plan docs after it
+git branch --show-current   # refactor/actor-runtime-stage-1
+```
+
+If a live stack is running, stop it before a build/hot reload. If a suite is running, wait for its
+result; do not start a second build.
+
+The first action is **Stage 5**, not Stage 6: read [05](05-king-in-the-mists.md), then
+`KingInMists.cs`. Stage 6 only starts after Stage 5 has recorded evidence.
 
 ## Mission and hard constraints
 
@@ -59,24 +86,24 @@ decision ([06c](06c-mob-authoring.md#public-hook-decision)).
 - Batch E code: `c746128e6` Plaguewing + Bannon, `10a3288e9` Avarius + Vilenta, `1b715f886`
   removed their `Gate`/old `Tick`.
 - Dev tooling: `ecae712ca` party invite/accept in the client bridge.
-- Docs: `06`/`06a`-`06d`/`07`, `PLAN.md`, `SESSION.md`, `RESEARCH.md` are committed on the local
-  branch; the working tree is clean except the untracked `src/GameServer.Patch/Properties/`.
-- Full Gateway suite on `1b715f886`: **1466 passed, 1 skipped, 0 failed** (1467 total); focused
-  Batch E set 24/24.
+- Plan/docs: `8c3938b92` plan, `14c1f7c4b` review tightening, `ee08717e6` evidence/test additions;
+  the working tree is clean except the untracked `src/GameServer.Patch/Properties/`.
+- Full Gateway suite on the Stage 4 code head `1b715f886`: **1466 passed, 1 skipped, 0 failed**
+  (1467 total); focused Batch E set 24/24.
 - Stage 4 is delivered; next is Stage 5 (King in the Mists). Stage 6 is the contract; Stage 7 is
-  the final validation gate.
+  the final validation gate. Plan docs are frozen in the three commits above.
 
 ## Next exact actions
 
-1. Commit this plan (`docs(actor-runtime): plan the encounter contract`).
-2. Stage 5: read [05-king-in-the-mists.md](05-king-in-the-mists.md) and `KingInMists.cs`; the King's
+1. Stage 5: read [05-king-in-the-mists.md](05-king-in-the-mists.md) and `KingInMists.cs`; the King's
    long `Fight.Run()` is started with `_ =`, so the stage is about storing/cancelling that task and
    the dead `IMonsterController` hooks, not behavior. Record whether King uses the minimal
-   `IEncounter` pilot or stays on the old contract.
-3. Stage 6: read the master + sub-plans above; add `IEncounter`/context/registry behind the adapter,
-   then migrate families in [06d](06d-migration-batches.md) order.
-4. Stage 7: final validation matrix, remove scaffolding, full suites/live co-op, docs/status.
-5. Keep `SESSION.md` current after each commit.
+   `IEncounter` pilot or stays on `FightHost`.
+2. Stage 6: read the master + sub-plans above; add `IEncounter`/context/registry behind the adapter,
+   then migrate families in [06d](06d-migration-batches.md) order. Fill the
+   [evidence table](06d-migration-batches.md#evidence-table) per family.
+3. Stage 7: final validation matrix, remove scaffolding, full suites/live co-op, docs/status.
+4. Keep `SESSION.md` current after each commit.
 
 ## Research links (read in full; details/limits in RESEARCH.md)
 
