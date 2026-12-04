@@ -16,6 +16,8 @@ public static partial class Game
     public const ushort DeathWalkBuffRow = 1007;
     public const ushort ArcaneWakeBuffRow = 921;
     public const ushort ShatteredShieldBuffRow = 1646;
+    // MiscAnimated 4888 (ShieldShatterExplosion).
+    const string ShieldShatterExplosionAo = "Metadata/Effects/Microtransactions/Misc/uniques/EverglassBarrier/explode.ao";
 
     public static bool IsItemWalkOrUtilityTriggerEffect(string? effectId) =>
         effectId is ViolentPaceEffect or DeathWalkEffect or ArcaneWakeEffect
@@ -242,12 +244,11 @@ public static partial class Game
         int chance = gem.Stats.GetValueOrDefault(Stat.TriggerOnBlockPctChance, 100);
         if (chance <= 0 || !RandomRolls.Chance(chance, 100, player.IncomingHitRandom)) return false;
 
-        var offhand = ItemsOf(player).Items(PlayerInventories.Offhand1).FirstOrDefault();
-        int quality = Math.Max(1, (int)(offhand?.Item.Quality ?? 0));
-        int minPerQ = Math.Max(1, gem.Stats.GetValueOrDefault(Stat.SpellMinimumBasePhysicalDamagePerShieldQuality, 20));
-        int maxPerQ = Math.Max(minPerQ, gem.Stats.GetValueOrDefault(Stat.SpellMaximumBasePhysicalDamagePerShieldQuality, 30));
-        int physMin = (int)Math.Clamp((long)minPerQ * quality, 1L, int.MaxValue);
-        int physMax = (int)Math.Clamp((long)maxPerQ * quality, physMin, int.MaxValue);
+        int quality = ActiveOffHand(player) is { Type.Class: "Shield" } shield ? shield.Item.Quality : 0;
+        int minPerQ = Math.Max(0, gem.Stats.GetValueOrDefault(Stat.SpellMinimumBasePhysicalDamagePerShieldQuality, 326));
+        int maxPerQ = Math.Max(minPerQ, gem.Stats.GetValueOrDefault(Stat.SpellMaximumBasePhysicalDamagePerShieldQuality, 489));
+        int physMin = quality > 0 ? (int)Math.Clamp((long)minPerQ * quality, 0L, int.MaxValue) : 0;
+        int physMax = quality > 0 ? (int)Math.Clamp((long)maxPerQ * quality, physMin, int.MaxValue) : 0;
 
         var playerStats = CharacterPlayerStats(player);
         double duration = SkillDurationModifiers.Seconds(
@@ -260,15 +261,21 @@ public static partial class Game
                 extraFireFlat: 0, baseRadius: 24, extraPhysicalMin: physMin, extraPhysicalMax: physMax))
             return false;
 
+        QueueExplosionEffect(player, origin, ShieldShatterExplosionAo, "Shield Shatter explosion");
+
         var state = ShieldShatterStates.GetOrCreateValue(player);
         state.ShatteredUntil = now + duration;
-        state.AddedSpellMinPhysical = (int)Math.Clamp(
+        state.AddedSpellMinPhysical = quality > 0 ? (int)Math.Clamp(
             (long)gem.Stats.GetValueOrDefault(Stat.BuffAddedSpellMinimumBasePhysicalDamagePerShieldQuality, 15) * quality,
-            0L, int.MaxValue);
-        state.AddedSpellMaxPhysical = (int)Math.Clamp(
+            0L, int.MaxValue) : 0;
+        state.AddedSpellMaxPhysical = quality > 0 ? (int)Math.Clamp(
             (long)gem.Stats.GetValueOrDefault(Stat.BuffAddedSpellMaximumBasePhysicalDamagePerShieldQuality, 23) * quality,
-            state.AddedSpellMinPhysical, int.MaxValue);
-        player.Area.Buffs.Set(player.Id, new(ShatteredShieldBuffRow, player.Id, skillId, U68: Buff.Seconds(duration)));
+            state.AddedSpellMinPhysical, int.MaxValue) : 0;
+        player.Area.Buffs.Set(player.Id, new(ShatteredShieldBuffRow, player.Id, skillId,
+            Values: [(uint)state.AddedSpellMinPhysical, (uint)state.AddedSpellMaxPhysical],
+            U68: Buff.Seconds(duration)));
+        RebuildPools(player);
+        PlayerStatInputChanged(player, StatInput.Pools);
         MarkPlayerStats(player, PlayerStatStep.Auras);
         return true;
     }
@@ -276,12 +283,17 @@ public static partial class Game
     static void ApplyShieldShatterStats(Player player, StatMap stats)
     {
         if (!ShieldShatterStates.TryGetValue(player, out var state)) return;
-        if (AreaTime(player) >= state.ShatteredUntil)
+        double now = AreaTime(player);
+        if (now >= state.ShatteredUntil)
         {
             ShieldShatterStates.Remove(player);
             player.Area?.Buffs.Clear(player.Id, ShatteredShieldBuffRow, player.Id);
+            RebuildPools(player);
+            PlayerStatInputChanged(player, StatInput.Pools);
+            MarkLaterStep(player, PlayerStatStep.ClassAttributes);
             return;
         }
+        StatsChangeIn(state.ShatteredUntil - now);
         stats[Stat.CannotBlockAttacks] = 1;
         stats[Stat.CannotBlockSpells] = 1;
         stats[Stat.GainNoDefencesFromEquippedShield] = 1;
@@ -297,6 +309,7 @@ public static partial class Game
     internal static void ClearItemWalkTriggers(Player player)
     {
         bool dirty = false;
+        bool shatteredCleared = false;
         if (ItemWalkStates.TryGetValue(player, out _))
         {
             ItemWalkStates.Remove(player);
@@ -307,12 +320,18 @@ public static partial class Game
             ShieldShatterStates.Remove(player);
             player.Area?.Buffs.Clear(player.Id, ShatteredShieldBuffRow, player.Id);
             dirty = true;
+            shatteredCleared = true;
         }
         if (ArcaneWakeStates.TryGetValue(player, out _))
         {
             ArcaneWakeStates.Remove(player);
             player.Area?.Buffs.Clear(player.Id, ArcaneWakeBuffRow, player.Id);
             dirty = true;
+        }
+        if (shatteredCleared)
+        {
+            RebuildPools(player);
+            PlayerStatInputChanged(player, StatInput.Pools);
         }
         if (dirty) MarkPlayerStats(player, PlayerStatStep.Auras);
     }

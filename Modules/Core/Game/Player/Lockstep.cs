@@ -757,6 +757,10 @@ public static partial class Game
             player.LockstepTotemHoldUntil = 0;
             double duration = LockstepAttackSeconds(player, requested, sequence);
             player.LockstepBusyUntil = Math.Min(actualStart + duration, actualStart + hold);
+            // Reserve Shield Charge synchronously before StartLockstepSkill runs asynchronously so the next 33 ms
+            // frame cannot start a duplicate charge while the button is still down for a single click.
+            if (gem.Name is not null && ShieldChargeBonusPct(player, requested, gem.Effect) != 0)
+                ReserveShieldChargeStart(player, actualStart, sequence);
         }
         else
         {
