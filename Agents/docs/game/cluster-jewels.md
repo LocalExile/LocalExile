@@ -76,9 +76,21 @@ Voices, the unique large cluster jewel, is the exception the server uses as its 
 
 ## Other rules
 
-- **Points**: every cluster passive costs a point like a tree passive. Unsocketing the jewel refunds all the points
-  spent in its cluster; if a jewel socket or a keystone of that cluster was allocated, unsocketing costs one refund
-  point instead.
+- **Points**: every cluster passive costs a point like a tree passive.
+- **Refund Subtree** (client 3.29.3c/d, static RE 2026-12-04): right-clicking a socketed cluster jewel calls slot +0x4a8
+  of the socket's one-cell grid, `0x140305a80`. With none of the jewel's own nodes allocated, or a jewel in one of its
+  own sockets, it sends the ordinary C→S 0x28 pick-up at once (the server refuses the second case). Otherwise it counts
+  the cost with `0x141f034e0`: the sum of each allocated own node's PassiveSkills cost (+0xb2): **1 for a jewel socket
+  or a keystone, 0 for a small or a notable** (nested jewels' nodes are another graph and do not count), so 0 to 3
+  refund points (the wiki's "one point if a socket or keystone was allocated" undercounts two sockets). It shows Free,
+  "1 refund point" or "{0} refund points"; with too few points "Not enough refund points!" and nothing is sent. On Yes
+  it sends the same 0x28. The server then removes every own node of the jewel (each returns its passive point), spends
+  the points, and sends the tree (0x33) **before** the 0xbf pair: once the jewel leaves, the client drops its graph and
+  its 0x33 diff skips ids of a slot without one, so later it could not clear them
+  (`PassiveAllocation::IsAllocatedLeaf`). A swap (0x4a, 0x2a) has no dialog: refused while own nodes are allocated, free
+  otherwise. Not handled: the controller UI's 0x2c (slot +0x4d0, same dialog) and Ctrl+left-click; refunding one cluster
+  socket or keystone through 0x36 costs 1 refund point in the client (`0x141f01860`, gold variant `0x141f018f0`), which
+  the server does not charge yet.
 - **Notables**: one jewel never has the same notable twice; the same notable in two jewels stacks.
 - **Radius**: cluster passives are never in the radius of a jewel, and a radius jewel socketed into a cluster jewel
   socket has no radius effect, a Passage jewel's bypass included (poewiki "Cluster jewel"); it may still be socketed
@@ -89,7 +101,7 @@ Voices, the unique large cluster jewel, is the exception the server uses as its 
   PassiveJewels pane.
 - **Refunds**: a socket that still holds a jewel cannot be refunded until the jewel is taken out (the client has no
   automatic return).
-- **Taking a nested jewel out**: only the leaving jewel's own passives block its removal. A nested cluster jewel (in an
+- **Taking a nested jewel out**: only the leaving jewel's own nodes are refunded with it. A nested cluster jewel (in an
   expansion cell of another cluster) leaves even while the outer jewel keeps all of its passives allocated; the outer
   jewel can only leave once its cells are empty.
 
@@ -119,7 +131,7 @@ Rules, as a checklist:
 | A cluster jewel opens only the cluster sockets it has (Voices 3, else its socket enchantment: large 2, legacy large 1, medium 1, small 0; the small template's socket is a stat-less node) | **works**; the legacy large's middle socket follows Path of Building, not a live trace |
 | Nesting by size: a cluster jewel fits only a socket of its own size (large tree socket → large, large jewel's sockets → medium, medium one's socket → small) | **works** |
 | A normal jewel (ordinary/magic/rare/unique) in any open cluster socket counts like a tree jewel | **works** |
-| Removing a cluster jewel needs its own sockets empty, its passives refunded, and costs one refund point | **works**: a jewel with allocated passives cannot leave, because the tree would keep listing nodes of a jewel the client no longer has (`PassiveAllocation::IsAllocatedLeaf`) |
+| Removing a cluster jewel needs its own sockets empty; with own nodes allocated it refunds them (Refund Subtree: 1 refund point per allocated socket or keystone) | **works** for the right-click pick-up (0x33 before the 0xbf pair); a swap is refused while own nodes are allocated; not traced live |
 | The cluster's passive points are refunded when a passive is refunded (C→S 0x36, expansion flag) | **works**: the client drops the node itself and the point returns |
 | `/cluster_jewel` and `/voices` make a real item the client draws (enchantments, notables) | **works** (dev source only) |
 | Allocating the cluster's passives costs points | **works**: a point each, counted in the tree message's unspent; the ids ride in its third list and are saved with the character (see below) |
@@ -154,9 +166,9 @@ The client sends the allocated cluster nodes as small ids (196, 198, 202, 206 fo
 a relog restores it: the block base is fixed per pane cell and the layout is deterministic for the same jewel, so the ids
 the client builds again are the same. On load the server only keeps as many as the socketed cluster jewels still have
 room for (`ClusterNodeBudget`: the `Adds N Passive Skills` count per jewel, or Voices' empty passives plus its sockets)
-and drops them all when no cluster jewel is socketed. A cluster jewel may not leave its socket while its passives are
-allocated: a tree that lists nodes of a jewel the client no longer has crashes it in
-`PassiveAllocation::IsAllocatedLeaf`, so the player refunds them first.
+and drops them all when no cluster jewel is socketed. A cluster jewel leaves with allocated passives only through
+Refund Subtree (above), whose tree goes out before the jewel leaves: a tree that lists nodes of a jewel the client no
+longer has crashes it in `PassiveAllocation::IsAllocatedLeaf`.
 
 The ids come from the client's own node-id function (`FUN_141f15060`; the generator is `FUN_141f16a00` and the
 constructor `FUN_141f17de0`, all decompiled after the full analysis and traced live with

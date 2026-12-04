@@ -140,8 +140,27 @@ public class ClusterJewelTests
         player.Character.RefundPoints = 5;
         player.Character.SavedPassiveProgress = new(default, player.Character.Passives, player.Character.MasteryEffects, 5);
 
-        Game.SpendClusterRemoval(player);
+        // A large cluster jewel in tree cell 20 with one small and one of its sockets allocated. A swap has no dialog and is
+        // refused; right-clicking it out (the client's Refund Subtree, then 0x28) refunds both nodes for one refund point,
+        // the socket's (a small or a notable costs none).
+        var large = Program.Items.Find("Large Cluster Jewel")!;
+        var jewel = ClusterJewels.Create(large, ClusterJewels.FindTheme(large.Cluster!, "Fire Damage"), 8, 2)!;
+        var inventory = Game.ItemsOf(player);
+        var placed = new InventoryItem(7001, 20, 0, jewel);
+        inventory.Put(PlayerInventories.PassiveJewels, placed);
+        var layout = ClusterJewelLayout.For(20, jewel)!;
+        ushort small = (ushort)(layout.Base + layout.ByOffset.First(p => p.Value == ClusterJewelLayout.Kind.Small).Key);
+        ushort socket = (ushort)(layout.Base + layout.ByOffset.First(p => p.Value == ClusterJewelLayout.Kind.Socket).Key);
+        player.Character.ClusterPassives.UnionWith([small, socket]);
+        var subtree = Game.ClusterSubtree(player, placed)!.Value;
+        Assert.Equal(new[] { small, socket }.Order(), subtree.Ids);
+        Assert.Equal(1, subtree.RefundCost);
+        Assert.NotNull(Game.ClusterRemovalRefusal(player, placed));
+        await Game.PickUpItem(player, new(PlayerInventories.InventoryId(PlayerInventories.PassiveJewels), placed.Id, 3, 0, 0));
+        Assert.Contains(inventory.Items(PlayerInventories.Cursor), i => i.Id == placed.Id);
+        Assert.Empty(player.Character.ClusterPassives);
         Assert.Equal((ushort)4, player.Character.RefundPoints);
+        Assert.Empty(CharacterSaves.Load(name)!.ClusterPassives ?? []);
 
         byte baseClass = (byte)Program.Skills.ClassFor(player.Character.ClassRow).IntegerId;
         ushort node = Game.OrdinaryPassives.Frontier(baseClass, AscendancyFamily.Normal, [])[0];

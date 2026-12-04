@@ -23,7 +23,7 @@ public static partial class Game
         bool visible = PlayerInventories.ShowsOnModel(row);
         bool promotesOffhand = row is PlayerInventories.Weapon1 or PlayerInventories.Weapon2;
         string? passiveRefusal = null;
-        bool spentClusterRemoval = false;
+        bool refundedSubtree = false;
         if (visible || promotesOffhand)
         {
             // The pickup, offhand promotion and (for a visible row) source reconciliation are complete before either
@@ -71,14 +71,22 @@ public static partial class Game
                 var leaving = items.Items(row).FirstOrDefault(i => i.Id == pick.ItemId);
                 if (items.Items(PlayerInventories.Cursor).Count > 0) passiveRefusal = "something is held";
                 else if (leaving is null) passiveRefusal = "no such item";
-                else passiveRefusal = ClusterRemovalRefusal(player, leaving) ?? AllocationBypassRemovalRefusal(player, leaving);
+                else passiveRefusal = ClusterRemovalRefusal(player, leaving, refundSubtree: true)
+                    ?? AllocationBypassRemovalRefusal(player, leaving);
                 if (passiveRefusal is null)
                 {
+                    // Taken before the jewel leaves its cell: the layout that names its own nodes needs the cell.
+                    var subtree = ClusterSubtree(player, leaving!) ?? ([], 0);
                     var sourcesBefore = CaptureGemSourceRowsLocked(player);
-                    picked = items.PickUp(row, pick.ItemId);
+                    picked = Saves.Atomically(() =>
+                    {
+                        var up = items.PickUp(row, pick.ItemId);
+                        if (up is not null && subtree.Ids.Length > 0) RefundClusterSubtree(player, subtree.Ids, subtree.RefundCost);
+                        return up;
+                    });
                     if (picked is not null)
                     {
-                        if (ClusterSize(picked.Item) is not null) { SpendClusterRemoval(player); spentClusterRemoval = true; }
+                        refundedSubtree = subtree.Ids.Length > 0;
                         CompletePassiveJewelMutationLocked(player, sourcesBefore);
                     }
                 }
@@ -102,6 +110,10 @@ public static partial class Game
             equipmentOutputs.Add((InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
                 items.NextRevision(PlayerInventories.Cursor), [], [held]), $"0x00bf cursor: add item {held.Id}"));
         }
+        // The tree without the refunded subtree goes first: once the 0xbf takes the jewel, the client drops its cluster
+        // graph and can no longer clear those ids (its 0x33 diff skips ids of a slot without a graph), which leaves them
+        // allocated for a jewel it does not have.
+        if (refundedSubtree) await SendPassives(player);
         foreach (var (packet, label) in equipmentOutputs) await Send(player, packet, label);
         if (PlayerInventories.ShowsOnModel(row)) await SendEquipment(player, items);
         if (row == PlayerInventories.Flask)
@@ -109,11 +121,7 @@ public static partial class Game
             await ReconcileTincturesAfterFlaskBarChange(player);
             await RefreshMagebloodFlasks(player);
         }
-        if (row == PlayerInventories.PassiveJewels)
-        {
-            await SendPassiveJewelStats(player);
-            if (spentClusterRemoval) await SendPassives(player);
-        }
+        if (row == PlayerInventories.PassiveJewels) await SendPassiveJewelStats(player);
         await GameEvents.RunInventoryChanged(player, row);
         if (promoted is not null) await GameEvents.RunInventoryChanged(player, (byte)(row + 1));
     }
@@ -455,19 +463,52 @@ public static partial class Game
     }
 
     /// <summary>Why this cluster jewel cannot leave its socket, or null: jewels socketed inside it (in its own sockets,
-    /// at any depth) must come out first, and removing it costs one refund point.</summary>
-    public static string? ClusterRemovalRefusal(Player player, InventoryItem leaving)
+    /// at any depth) must come out first. With its own passives allocated it leaves only by the client's Refund Subtree
+    /// (<paramref name="refundSubtree"/>: a right-click pick-up the player confirmed), which needs the refund points
+    /// <see cref="ClusterSubtree"/> names; a swap has no such dialog and is refused. Another jewel's passives never block it.</summary>
+    public static string? ClusterRemovalRefusal(Player player, InventoryItem leaving, bool refundSubtree = false)
     {
         if (ClusterSize(leaving.Item) is null) return null;
         var items = ItemsOf(player);
         foreach (int cell in ClusterCells(leaving.X))
             if (items.Items(PlayerInventories.PassiveJewels).Any(i => i.X == cell))
                 return "take the jewels out of the cluster first";
-        // The client checks every cluster node the tree lists, so a jewel may not leave while its own passives are
-        // still allocated: they would be listed for a jewel the client no longer has and it fails
-        // PassiveAllocation. Another cluster jewel's passives do not block it.
-        if (ClusterOwnPassives(player, leaving) > 0) return "refund the cluster jewel's passives first";
-        return player.Character.RefundPoints > 0 ? null : "removing a cluster jewel costs 1 refund point (none left)";
+        if (ClusterOwnPassives(player, leaving) == 0) return null;
+        // The tree must not keep listing nodes of a jewel the client no longer has (PassiveAllocation::IsAllocatedLeaf).
+        if (!refundSubtree || ClusterSubtree(player, leaving) is not { } subtree)
+            return "refund the cluster jewel's passives first";
+        return subtree.RefundCost <= player.Character.RefundPoints ? null
+            : $"refunding the subtree costs {subtree.RefundCost} refund point(s), {player.Character.RefundPoints} held";
+    }
+
+    /// <summary>The allocated nodes of that one cluster jewel and what refunding them all costs, as the client's Refund
+    /// Subtree dialog counts it (0x141f034e0 sums each node's PassiveSkills cost, +0xb2): one refund point for each
+    /// allocated jewel socket or keystone, none for a small or a notable. Null when the jewel's layout is not known, so its
+    /// own ids cannot be told from another jewel's.</summary>
+    public static (ushort[] Ids, int RefundCost)? ClusterSubtree(Player player, InventoryItem item)
+    {
+        if (ClusterSize(item.Item) is null) return ([], 0);
+        if (ClusterJewelLayout.For(item.X, item.Item) is not { } layout)
+            return ClusterOwnPassives(player, item) == 0 ? ([], 0) : null;
+        ushort[] ids = [.. player.Character.ClusterPassives.Where(id => id >= layout.Base && id < layout.Base + layout.Total
+            && layout.ByOffset.GetValueOrDefault(id - layout.Base) != ClusterJewelLayout.Kind.None).Order()];
+        int cost = ids.Count(id => layout.ByOffset[id - layout.Base] is ClusterJewelLayout.Kind.Socket or ClusterJewelLayout.Kind.Keystone);
+        return (ids, cost);
+    }
+
+    /// <summary>Refunds a leaving cluster jewel's subtree: its allocated nodes go (each returns its passive point) and
+    /// the refund points the dialog named are spent. Saved before it applies; the caller holds the transaction.</summary>
+    static void RefundClusterSubtree(Player player, ushort[] ids, int cost)
+    {
+        HashSet<ushort> kept = [.. player.Character.ClusterPassives.Where(id => Array.IndexOf(ids, id) < 0)];
+        ushort refunds = (ushort)Math.Max(0, player.Character.RefundPoints - cost);
+        CharacterSaves.SetClusterPassives(CharacterName(player), kept);
+        if (cost > 0) CharacterSaves.SetRefundPoints(CharacterName(player), refunds);
+        player.Character.ClusterPassives = kept;
+        player.Character.RefundPoints = refunds;
+        player.Character.SavedPassiveProgress = new(player.Character.MainAscendancy,
+            player.Character.Passives, player.Character.MasteryEffects, refunds);
+        Console.WriteLine($"[gateway] {CharacterName(player)}: cluster subtree refunded ({ids.Length} node(s), {cost} refund point(s))");
     }
 
     /// <summary>Every expansion cell a cluster jewel in this pane cell creates, its own sockets' included.</summary>
@@ -509,16 +550,6 @@ public static partial class Game
             left -= share;
         }
         return 0;
-    }
-
-    /// <summary>Spends the refund point a cluster jewel's removal costs.</summary>
-    public static void SpendClusterRemoval(Player player)
-    {
-        if (player.Character.RefundPoints == 0) return;
-        player.Character.RefundPoints--;
-        CharacterSaves.SetRefundPoints(CharacterName(player), player.Character.RefundPoints);
-        player.Character.SavedPassiveProgress = new(player.Character.MainAscendancy,
-            player.Character.Passives, player.Character.MasteryEffects, player.Character.RefundPoints);
     }
 
     /// <summary>The Adorned's modifier: increased effect of jewel socket passives containing corrupted magic jewels.</summary>
@@ -2521,7 +2552,6 @@ public static partial class Game
         Item? held = items.Items(PlayerInventories.Cursor).FirstOrDefault()?.Item;
         string why = "unknown inventory";
         PlayerInventories.Placement? done = null;
-        bool spentClusterRemoval = false;
         if (PlayerInventories.Row(a.InventoryId) is not byte row) why = "unknown inventory";
         else if (row == PlayerInventories.PassiveJewels)
         {
@@ -2541,11 +2571,6 @@ public static partial class Game
                     done = items.MergeOnto(row, a.ItemId, ShapeOf, out why, OneOf(a));
                     if (done is not null)
                     {
-                        if (done.Displaced is { } displaced && ClusterSize(displaced.Item) is not null)
-                        {
-                            SpendClusterRemoval(player);
-                            spentClusterRemoval = true;
-                        }
                         CompletePassiveJewelMutationLocked(player, sourcesBefore);
                     }
                 }
@@ -2588,11 +2613,7 @@ public static partial class Game
             await ReconcileTincturesAfterFlaskBarChange(player);
             await RefreshMagebloodFlasks(player);
         }
-        if (done.Row == PlayerInventories.PassiveJewels)
-        {
-            await SendPassiveJewelStats(player);
-            if (spentClusterRemoval) await SendPassives(player);
-        }
+        if (done.Row == PlayerInventories.PassiveJewels) await SendPassiveJewelStats(player);
         await GameEvents.RunInventoryChanged(player, done.Row);
     }
 
@@ -2622,7 +2643,6 @@ public static partial class Game
         PlayerInventories.Placement? done = null;
         string why = "unknown inventory";
         Item? placement;
-        bool spentClusterRemoval = false;
         if (PlayerInventories.Row(place.InventoryId) is not byte row) why = "unknown inventory";
         else if (PlayerInventories.ShowsOnModel(row))
         {
@@ -2668,11 +2688,6 @@ public static partial class Game
                     done = items.Place(row, (int)place.X, (int)place.Y, ShapeOf, out why, one: place.A != 0);
                     if (done is not null)
                     {
-                        if (done.Displaced is { } displaced && ClusterSize(displaced.Item) is not null)
-                        {
-                            SpendClusterRemoval(player);
-                            spentClusterRemoval = true;
-                        }
                         CompletePassiveJewelMutationLocked(player, sourcesBefore);
                     }
                 }
@@ -2714,11 +2729,7 @@ public static partial class Game
             await ReconcileTincturesAfterFlaskBarChange(player);
             await RefreshMagebloodFlasks(player);
         }
-        if (done.Row == PlayerInventories.PassiveJewels)
-        {
-            await SendPassiveJewelStats(player);
-            if (spentClusterRemoval) await SendPassives(player);
-        }
+        if (done.Row == PlayerInventories.PassiveJewels) await SendPassiveJewelStats(player);
         await GameEvents.RunInventoryChanged(player, done.Row);
     }
 
