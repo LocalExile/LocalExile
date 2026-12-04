@@ -1077,7 +1077,7 @@ public sealed class ItemDrops
                                     drops.Add(extraCur);
                         }
                     }
-                    else if (partyExcludedKeep >= 1.0 || IsPartyScaled(d) || rng.NextDouble() < partyExcludedKeep)
+                    else if (partyExcludedKeep >= 1.0 || cat.PartyScaled is not { } scaled || scaled(d) || rng.NextDouble() < partyExcludedKeep)
                     {
                         drops.Add(d);
                     }
@@ -1135,14 +1135,6 @@ public sealed class ItemDrops
         AppendChanceOverlays(state, drops, monsterLevel, itemLevel, chances, rng, ctx, quantity);
         return drops;
     }
-
-    // The items a party drops more of: armour, jewellery, gems and unique items (ClientStrings
-    // PartyModifierInfoHoverLootNoArgs, 3.29.3 client: "Armour, Jewellery, Currency, Gold, Gems and Unique Items";
-    // currency and gold have their own factor). Weapons, flasks, jewels, cards and the rest drop at the solo rate.
-    public static bool IsPartyScaled(Drop drop) =>
-        drop.Item.Rarity == ItemRarity.Unique
-        || drop.Type.Class is "StackableCurrency" or "Body Armour" or "Helmet" or "Gloves" or "Boots" or "Shield" or "Quiver"
-            or "Ring" or "Amulet" or "Belt" or "Active Skill Gem" or "Support Skill Gem";
 
     /// <summary>A monster's own item quantity by rarity as a multiplier: the rarity mods' +600% (magic), +1400% (rare)
     /// and +2850% (unique) item quantity (Mods MonsterMagic/MonsterRare/MonsterUnique, 3.29.3 client).</summary>

@@ -40,7 +40,7 @@ public readonly record struct ContainerLoot(LootModifiers Area, PartyFactors Par
     /// party part of the pile's quantity.</summary>
     public DropCategoryMultipliers Categories => Party.Currency > 1.0 || Party.Quantity > 1.0
         ? new(PartyCurrencyRatio: Party.Currency / Party.Quantity, PartyUniqueMultiplier: UniqueChanceRatio,
-            ScarabQuantityRatio: 1.0 / Party.Quantity, PartyQuantityFactor: Party.Quantity)
+            ScarabQuantityRatio: 1.0 / Party.Quantity, PartyQuantityFactor: Party.Quantity, PartyScaled: PartyScaledRule)
         : DropCategoryMultipliers.Neutral;
 
     /// <summary>Drops the unlisted item classes again with probability 1 - 1/party factor (as <see cref="ItemDrops.Roll"/>
@@ -52,7 +52,7 @@ public readonly record struct ContainerLoot(LootModifiers Area, PartyFactors Par
         if (Party.Quantity <= 1.0 && Party.Currency <= 1.0) return;
         double keep = 1.0 / Party.Quantity;
         for (int i = drops.Count - 1; i >= 0; i--)
-            if ((drops[i].Type.IgnoreQuantBonus || !ItemDrops.IsPartyScaled(drops[i])) && keep < 1.0 && rng.NextDouble() >= keep)
+            if ((drops[i].Type.IgnoreQuantBonus || !IsPartyScaled(drops[i])) && keep < 1.0 && rng.NextDouble() >= keep)
                 drops.RemoveAt(i);
         double extra = Party.Currency / Party.Quantity - 1.0;
         if (extra <= 0) return;

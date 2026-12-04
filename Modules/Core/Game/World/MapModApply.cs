@@ -276,7 +276,8 @@ public static partial class Game
             PartyCurrencyRatio: partyCurRatio,
             PartyUniqueMultiplier: loot.SafePartyFactor > 0 ? loot.SafePartyUniqueFactor / loot.SafePartyFactor : 1.0,
             ScarabQuantityRatio: scarabQuantityRatio,
-            PartyQuantityFactor: loot.SafePartyFactor);
+            PartyQuantityFactor: loot.SafePartyFactor,
+            PartyScaled: PartyScaledRule);
     }
 
     public static int SocketedVoidstoneMask(Player player) =>

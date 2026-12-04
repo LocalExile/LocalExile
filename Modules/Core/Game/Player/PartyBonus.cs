@@ -21,6 +21,17 @@ public static partial class Game
     const double PartyLootProximitySq = PartyLootProximityCells * PartyLootProximityCells;
     const double PartyUniquePerPlayer = 0.5;
 
+    /// <summary>The items a party drops more of: armour, jewellery, gems and unique items (ClientStrings
+    /// PartyModifierInfoHoverLootNoArgs, 3.29.3 client: "Armour, Jewellery, Currency, Gold, Gems and Unique Items";
+    /// currency and gold have their own factor). Weapons, flasks, jewels, cards and the rest drop at the solo rate.</summary>
+    public static bool IsPartyScaled(ItemDrops.Drop drop) =>
+        drop.Item.Rarity == ItemRarity.Unique
+        || drop.Type.Class is "StackableCurrency" or "Body Armour" or "Helmet" or "Gloves" or "Boots" or "Shield" or "Quiver"
+            or "Ring" or "Amulet" or "Belt" or "Active Skill Gem" or "Support Skill Gem";
+
+    /// <summary>Cached delegate of <see cref="IsPartyScaled"/> for <see cref="DropCategoryMultipliers.PartyScaled"/>.</summary>
+    public static readonly Func<ItemDrops.Drop, bool> PartyScaledRule = IsPartyScaled;
+
     static readonly (int NormalLife, int MagicLife, int RareLife, int UniqueLife, double QtyNormal, double QtyHardMode) PartyConstants = LoadPartyConstants();
 
     static (int, int, int, int, double, double) LoadPartyConstants()
