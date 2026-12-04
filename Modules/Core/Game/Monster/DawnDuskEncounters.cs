@@ -57,14 +57,6 @@ public static class DawnDuskEncounters
         player.Layout.Id is SolarisArea or LunarisArea && CurrentGameWork && player.Connection.PlayerSent
         && !player.Closed && !player.LeavingArea && !player.Paused;
 
-    /// <summary>The rollback path until Batch C's co-op check: the old per-player tick with its gates.</summary>
-    public static async Task Tick(Player player)
-    {
-        if (!Current(player)) return;
-        if (player.Layout.Id == SolarisArea) await TickDawn(player);
-        else if (player.Layout.Id == LunarisArea) await TickDusk(player);
-    }
-
     static async Task StepDawn(Player player)
     {
         if (!DawnFights.TryGetValue(player.Instance, out var fight))
@@ -85,40 +77,6 @@ public static class DawnDuskEncounters
             fight = DuskFights.GetValue(player.Instance, _ => new DuskFight());
         }
         await fight.Step(player, AreaTime(player));
-    }
-
-    static async Task TickDawn(Player player)
-    {
-        if (!DawnFights.TryGetValue(player.Instance, out var fight))
-        {
-            if (!player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id == Dawn))
-                return;
-            fight = DawnFights.GetValue(player.Instance, _ => new DawnFight());
-        }
-        await fight.Gate.WaitAsync();
-        try
-        {
-            if (IsMonsterRunner(player))
-                await fight.Step(player, AreaTime(player));
-        }
-        finally { fight.Gate.Release(); }
-    }
-
-    static async Task TickDusk(Player player)
-    {
-        if (!DuskFights.TryGetValue(player.Instance, out var fight))
-        {
-            if (!player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id == Dusk))
-                return;
-            fight = DuskFights.GetValue(player.Instance, _ => new DuskFight());
-        }
-        await fight.Gate.WaitAsync();
-        try
-        {
-            if (IsMonsterRunner(player))
-                await fight.Step(player, AreaTime(player));
-        }
-        finally { fight.Gate.Release(); }
     }
 
     public static Task Leaving(Player player) => ColdGroundHolders.TryGetValue(player, out var holder)
@@ -160,7 +118,6 @@ public static class DawnDuskEncounters
 
     sealed class DawnFight
     {
-        public readonly SemaphoreSlim Gate = new(1, 1);
         readonly List<TimedEffect> effects = [];
         readonly List<ScheduledHit> hits = [];
         readonly List<IonBeam> ionBeams = [];
@@ -373,7 +330,6 @@ public static class DawnDuskEncounters
 
     sealed class DuskFight
     {
-        public readonly SemaphoreSlim Gate = new(1, 1);
         readonly List<TimedEffect> effects = [];
         readonly List<ScheduledHit> hits = [];
         readonly List<ColdPatch> coldGround = [];

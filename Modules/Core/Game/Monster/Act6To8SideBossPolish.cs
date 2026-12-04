@@ -70,21 +70,6 @@ public static class Act6To8SideBossPolish
         player.Layout.Id is WesternForest or CavernOfAnger or ToxicConduits or BathHouse or LunarisConcourse or SolarisConcourse
         && CurrentGameWork && player.Connection.PlayerSent && !player.Closed && !player.LeavingArea && !player.Paused;
 
-    /// <summary>The rollback path until Batch C's co-op check: the old per-player tick with its gate.</summary>
-    public static async Task Tick(Player player)
-    {
-        if (!Current(player)) return;
-        string area = player.Layout.Id;
-        var state = States.GetValue(player.Instance, _ => new AreaPolish(player.Area, area));
-        await state.Gate.WaitAsync();
-        try
-        {
-            if (IsMonsterRunner(player))
-                await state.Step(player, AreaTime(player));
-        }
-        finally { state.Gate.Release(); }
-    }
-
     public static Task OnMonsterKilled(MonsterKill kill)
     {
         var player = kill.Player;
@@ -115,7 +100,6 @@ public static class Act6To8SideBossPolish
 
     sealed class AreaPolish(GameArea gameArea, string area)
     {
-        public readonly SemaphoreSlim Gate = new(1, 1);
         readonly List<TimedEffect> effects = [];
         readonly List<ScheduledHit> hits = [];
         readonly List<MagmaPatch> magma = [];
