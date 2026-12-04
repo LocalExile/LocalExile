@@ -68,6 +68,7 @@ public sealed class PlayerHitRecovery
             || hit.Suppressed && get(Stat.CannotBeStunnedBySuppressedSpellDamage) != 0
             || hit.OnlyPhysical && get(Stat.CannotBeStunnedByHitsOfOnlyPhysicalDamage) != 0
             || hit.Blocked && get(Stat.CannotBeStunnedByBlockedHits) != 0
+            || hit.HasCurrentEnergyShield && get(Stat.OccultistImmuneToStunWhileHasEnergyShield) != 0
             // Unwavering Stance: "Cannot be Stunned".
             || get(Stat.KeystoneUnwaveringStance) != 0
             || get(Stat.MaximumLifeIsOne) != 0
@@ -126,23 +127,25 @@ public sealed class PlayerHitRecovery
         || name.StartsWith("stun_recovery_+%_", StringComparison.Ordinal) && !ChargeEffects.Expands(id)
         || name.StartsWith("skill_cannot_be_stunned", StringComparison.Ordinal)
         || id is Stat.StunThresholdPlus or Stat.StunThresholdIncreasedByOvercappedFireResistance
-            or Stat.LocalFlaskStunRecoveryPlusPctWhileHealing or Stat.BlockAndStunPlusPctRecoveryPerFortification;
+            or Stat.LocalFlaskStunRecoveryPlusPctWhileHealing;
 
     public static float Duration(Func<uint, int> get, double actionSpeed = 1) =>
         Duration(get, actionSpeed, melee: true);
 
-    public static float Duration(Func<uint, int> get, double actionSpeed, bool melee)
+    public static float Duration(Func<uint, int> get, double actionSpeed, bool melee, double stunDurationIncrease = 0)
     {
         int stunRecovery = get(Stat.StunRecoveryPlusPct);
         if (stunRecovery == 0) stunRecovery = get(Stat.BaseStunRecoveryPlusPct);
         int durationPct = get(Stat.StunDurationOnSelfPlusPct);
         double recovery = 1 + stunRecovery / 100.0;
-        double duration = 1 + durationPct / 100.0;
+        double duration = 1 + (durationPct + stunDurationIncrease) / 100.0;
         if (!double.IsFinite(actionSpeed)) return 0;
+        // Action speed also scales the recovery animation; stun_recovery_+% is the separate, additive stun stat.
+        // Monster.ot adds 20% more melee stun duration (object_inherent_melee_hit_stun_duration_+%_final = 20).
         double code = recovery <= 0 || duration <= 0 || actionSpeed <= 0 ? 0
             : Math.Ceiling(.35 * (melee ? 1.2 : 1.0) * duration / recovery / actionSpeed / .033) * .033;
         if (code is not (> 0 and <= 60)) code = 0;
-        double seconds = StunDurationFormula is { } f ? f(durationPct, stunRecovery, actionSpeed, melee, code) : code;
+        double seconds = stunDurationIncrease == 0 && StunDurationFormula is { } f ? f(durationPct, stunRecovery, actionSpeed, melee, code) : code;
         // Do not let malformed developer stats create an unrepresentable native time or an unbounded input lockout.
         return seconds is > 0 and <= 60 ? (float)seconds : 0;
     }

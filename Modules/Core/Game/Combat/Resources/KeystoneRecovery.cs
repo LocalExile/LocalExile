@@ -81,7 +81,8 @@ public static partial class Game
         if (now <= start) return 0;
         double rate = EnergyShield.BaseRechargePerMinute(player.PlayerMaxLife, get)
             * Math.Max(0, 1 + get(Stat.LifeRecoveryRatePlusPct) / 100d)
-            * PanelStats.MapRecoveryMultiplier(get);
+            * PanelStats.MapRecoveryMultiplier(get)
+            * PanelStats.FinalRecoverySpeedMultiplier(get, Stat.LifeRecoverySpeedPlusPctFinalFromMap);
         if (rate > 0 && !double.IsFinite(state.LifeRechargeBeganAt)) state.LifeRechargeBeganAt = start;
         return rate * (now - start) / 60;
     }

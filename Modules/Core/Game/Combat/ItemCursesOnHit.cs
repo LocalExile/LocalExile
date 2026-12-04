@@ -104,6 +104,20 @@ public static partial class Game
                 ApplyCurseLocked(player, target, hex.Skill, now, aura: false, hex.Gem, hitStats);
     }
 
+    static void ItemHexesOnHitLocked(Player player, SpawnedMonster target, IReadOnlyDictionary<uint, int> stats,
+        double now, uint? casterId = null)
+    {
+        foreach (var (stat, effect) in ItemCurseOnHitStats)
+        {
+            int level = stats.GetValueOrDefault(stat);
+            if (level <= 0) continue;
+            if (target.HasCurses && target.Curses.All.TryGetValue((casterId ?? player.Id, effect), out var held)
+                && now < held.Until && now - held.Applied < 1) continue;
+            var curse = ItemCurseStats(SkillsFor(player), effect, level);
+            if (curse.Count != 0) ApplyCurseDataLocked(player, target, 0, effect, curse, now, false, stats, casterId: casterId);
+        }
+    }
+
     static void TryDeathmarkedLocked(Player player, SpawnedMonster target, double now, IReadOnlyDictionary<uint, int> stats) =>
         TryTriggeredAssassinsMarkLocked(player, target,
             stats.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXAssassinsMarkWhenYouCriticallyHitRareOrUniqueEnemyWithAttacks),

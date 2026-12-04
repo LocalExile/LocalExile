@@ -759,7 +759,7 @@ public sealed class MonsterElementalAilments
     static double EffectModifier(Kind kind, Func<uint, int> attacker, Func<uint, int> target) =>
         ComputeEffectModifier(
             attacker(Stat.Of($"virtual_{Name(kind)}_effect_+%")),
-            attacker(Stat.RangerHiddenAscendancyNonDamagingElementalAilmentEffectPlusPctFinal),
+            attacker(Stat.VirtualNonDamagingAilmentEffectPlusPctFinal),
             kind == Kind.Chill
                 ? (long)target(Stat.ChillEffectivenessOnSelfPlusPct) + target(Stat.ColdAilmentEffectOnSelfPlusPct)
                 : (long)target(Stat.ShockedEffectOnSelfPlusPct) + target(Stat.LightningAilmentEffectOnSelfPlusPct));

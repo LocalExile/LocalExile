@@ -9,6 +9,7 @@ public static partial class Game
         public readonly int Epoch = epoch;
         public readonly object? Rules = rules;
         public double Until, NextPulseAt;
+        public bool Ended;
         public int CooldownVersion = -1;
         public ushort[] PublishedGuardSkills = [];
         public int Percent, Remaining, Absorbed, AbsorbedSincePulse, Armour, Reflection, LightningDamage, LifeRegenPerMinute;
@@ -76,6 +77,7 @@ public static partial class Game
             guard.ElementalDamageWindow = guard.ElementalDamageWindow with { End = now };
         }
         guard.Until = guard.NextPulseAt = 0;
+        guard.Ended = true;
         guard.Armour = 0;
         guard.LightningDamage = 0;
         guard.LifeRegenPerMinute = 0;
@@ -315,6 +317,7 @@ public static partial class Game
         }
         duration /= RecipientEffectTime.Rate(1, key => GolemStat(playerStats, key));
         guard.Until = now + duration;
+        guard.Ended = false;
         if (guard.Effect == "QuickGuard")
             player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
         if (guard.Effect == "ImmortalCall")

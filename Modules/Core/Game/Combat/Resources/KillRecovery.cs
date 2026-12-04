@@ -193,8 +193,9 @@ public static partial class Game
             RecordHardcoreDeath(player);
             return player.IncomingHitEpoch;
         }
-        player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), Math.Max(0, Amount(k.Mana, k.ManaPct, player.Pools.Mana)),
-            ref session.ManaInstantCarry);
+        if (!ManaRecoveryBlocked(player, ProjectileWorldTime(player)))
+            player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), Math.Max(0, Amount(k.Mana, k.ManaPct, player.Pools.Mana)),
+                ref session.ManaInstantCarry);
         player.EnergyShield.Gain(Math.Max(0, Amount(k.EnergyShield, k.EnergyShieldPct, player.EnergyShield.Maximum)));
         session.InstantManaChanged |= mana != player.PlayerMana;
         return null;

@@ -130,9 +130,15 @@ public static partial class Game
     // The original per-type damage draws still precede the original critical Next(10000). Conditional luck adds
     // at most one following draw. This RNG order is a local policy, not evidence of the official server's sequence.
     public static bool RollCriticalStrike(Player player, int chance, IReadOnlyDictionary<uint, int>? own = null,
-        bool attack = true, SkillCriticalRoll? skillRoll = null, IReadOnlyDictionary<uint, int>? playerStats = null)
+        bool attack = true, SkillCriticalRoll? skillRoll = null, IReadOnlyDictionary<uint, int>? playerStats = null) =>
+        RollCriticalStrike(player, chance, out _, own, attack, skillRoll, playerStats);
+
+    public static bool RollCriticalStrike(Player player, int chance, out bool twice,
+        IReadOnlyDictionary<uint, int>? own = null, bool attack = true, SkillCriticalRoll? skillRoll = null,
+        IReadOnlyDictionary<uint, int>? playerStats = null, bool forced = false, Random? random = null)
     {
-        if (chance <= 0 && !(playerStats is null
+        twice = false;
+        if (!forced && chance <= 0 && !(playerStats is null
             ? BoundFateRotations.TryGetValue(player, out _)
             : playerStats.GetValueOrDefault(Stat.AlwaysCrit) != 0) && !HoldingFishingRod(player)) return false;
         playerStats ??= CharacterPlayerStats(player);
@@ -140,9 +146,21 @@ public static partial class Game
             return !CriticalProhibitedBy(playerStats, attack, own);
         if (chance <= 0) return false;
         int allowedChance = CriticalProhibitedBy(playerStats, attack, own) ? 0 : chance;
-        return skillRoll is not null ? skillRoll.Check(allowedChance, player.CriticalRandom)
-            : CriticalStrikePolicy.Roll(allowedChance, player.CriticalRandom, CriticalExtraRollsFor(player, playerStats, own));
+        if (allowedChance == 0) return false;
+        random ??= player.CriticalRandom;
+        int luck = skillRoll is null ? CriticalExtraRollsFor(player, playerStats, own) : 0;
+        bool first = skillRoll?.Check(allowedChance, random) ?? CriticalStrikePolicy.Roll(allowedChance, random, luck);
+        if (attack || forced || !BifurcatesSpellCritical(playerStats, own)) return first;
+        bool second = skillRoll?.CheckSecond(allowedChance, random) ?? CriticalStrikePolicy.Roll(allowedChance, random, luck);
+        twice = first && second;
+        return first || second;
     }
+
+    static bool BifurcatesSpellCritical(IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int>? own) =>
+        player.GetValueOrDefault(Stat.SpellCriticalStrikesBifurcate) != 0 || (own?.GetValueOrDefault(Stat.SpellCriticalStrikesBifurcate) ?? 0) != 0;
+
+    static int BifurcatedCriticalMultiplier(int multiplier, bool twice) => twice && multiplier > 100
+        ? ActorScale.Saturate(100L + 2L * (multiplier - 100)) : multiplier;
 
     public static SkillCriticalRoll CaptureSkillCriticalRoll(Player player, ushort skillId)
     {

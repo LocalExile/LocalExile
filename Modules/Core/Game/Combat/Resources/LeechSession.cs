@@ -1,10 +1,12 @@
 
 
 /// <summary>Owner-local leech state. All callers hold the owner's combat lock and use its pausable game clock.</summary>
-public sealed class LeechSession
+public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
 {
+    public LeechSession() : this(null) { }
+
     public LeechRecoveryState Life { get; } = new();
-    public LeechRecoveryState Mana { get; } = new();
+    public LeechRecoveryState Mana { get; } = new(manaRestrictions);
     public LeechRecoveryState EnergyShield { get; } = new();
     LeechLimits.Snapshot? limits;
     bool keepLife, keepEnergyShield, keepAttackEnergyShield;
@@ -139,6 +141,12 @@ public sealed class LeechSession
                 || get(Stat.TotalRecoveryPerMinuteFromLifeLeechIsDoubled) != 0)) total *= 2;
             double recovery = Math.Max(0, 1 + get(Stat.Of($"{resource.Pool}_recovery_rate_+%")) / 100.0);
             if (resource.Pool is "life" or "energy_shield") recovery *= PanelStats.MapRecoveryMultiplier(get);
+            recovery *= PanelStats.FinalRecoverySpeedMultiplier(get, resource.Pool switch
+            {
+                "life" => Stat.LifeRecoverySpeedPlusPctFinalFromMap,
+                "mana" => Stat.ManaRecoverySpeedPlusPctFinalFromMap,
+                _ => Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap,
+            });
             if (resource.Pool == "life" && (!recoverLife || get(Stat.KeystoneStrengthOfBlood) != 0)
                 || resource.Pool == "energy_shield" && !recoverEnergyShield) recovery = 0;
             state.Configure(now, new(total, resource.MaximumPerSecond, recovery));

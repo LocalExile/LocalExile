@@ -488,7 +488,7 @@ public static partial class Game
                             recipient.PhasingUntil = 0;
                             break;
                         case "arcane_surge":
-                            recipient.SupportGems.ArcaneSurgeUntil = 0;
+                            recipient.SupportGems.ClearArcaneSurge();
                             break;
                         case "fortify":
                             FortificationOf(recipient).Clear();

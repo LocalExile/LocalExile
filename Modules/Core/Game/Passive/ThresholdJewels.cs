@@ -76,6 +76,21 @@ public static class ThresholdJewels
                         ? Stat.FireballCannotIgnite : Stat.FireballChanceToScorchPct, value));
                     continue;
                 }
+                var combatFocus = id switch
+                {
+                    Stat.LocalUniqueJewelElementalHit50PctLessFireDamagePer40IntAndDex =>
+                        new Effect(Attributes.Intelligence | Attributes.Dexterity, 40, Stat.ElementalHitDeals50PctLessFireDamage, 1),
+                    Stat.LocalUniqueJewelElementalHit50PctLessColdDamagePer40StrAndInt =>
+                        new Effect(Attributes.Strength | Attributes.Intelligence, 40, Stat.ElementalHitDeals50PctLessColdDamage, 1),
+                    Stat.LocalUniqueJewelElementalHit50PctLessLightningDamagePer40StrAndDex =>
+                        new Effect(Attributes.Strength | Attributes.Dexterity, 40, Stat.ElementalHitDeals50PctLessLightningDamage, 1),
+                    _ => null,
+                };
+                if (combatFocus is not null)
+                {
+                    effects.Add(combatFocus);
+                    continue;
+                }
                 if (!TryParse(Program.Stats.Name(id), out string target, out Attributes attributes, out int required)) continue;
                 // Legacy *_with_50_*_in_radius threshold jewel keys all require 40 in current client stat descriptions.
                 if (required == 50) required = 40;

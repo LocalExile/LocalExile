@@ -137,8 +137,10 @@ public sealed class GoalWave1To3Tests
         var against = baseMods.Against(target, 1.0);
         Assert.Equal(20, against.TargetShockExtraColdPct); // 40% shock / 2 * 1% = +20% lightning as extra cold
 
-        // 100 Lightning -> +20 Cold (Replica Heatshiver) -> +25% of 120 = +30 Chaos (Harness the Void) -> *1.5 (Bomb Specialist)
-        var rolled = against.RollOutgoingHit(DamagePacket.Of(DamageType.Lightning, 100, 100), new Random(7));
+        // 100 Lightning -> +20 Cold (Replica Heatshiver) -> +25% of 120 pending chaos = +30 Chaos (Harness the Void) -> *1.5 (Bomb Specialist)
+        var basePacket = DamagePacket.Of(DamageType.Lightning, 100, 100)
+            .WithPendingChaosGainFrom(DamagePacket.Of(DamageType.Lightning, 100, 100).Add(DamageType.Chaos, new(120, 120)));
+        var rolled = against.RollOutgoingHit(basePacket, new Random(7));
         Assert.Equal(150, rolled[DamageType.Lightning].Min, 1);
         Assert.Equal(30, rolled[DamageType.Cold].Min, 1);
         Assert.Equal(45, rolled[DamageType.Chaos].Min, 1);

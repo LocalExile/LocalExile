@@ -63,6 +63,7 @@ public sealed class SkillTypeEffectTests
         bool GuardReadyAfter(bool allocate, double offsetAfterBuff)
         {
             using var f = new TriggeredSummonTests.Fixture();
+            using var clock = new FixedAreaClock(f.Lifetime);
             var player = f.Player;
             using var stats = GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
             {
@@ -74,7 +75,7 @@ public sealed class SkillTypeEffectTests
             var gem = Game.SupportedSkill(player, skill);
             double duration = gem.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
             double baseCooldown = Game.SkillsFor(player).CooldownMs(gem.Effect, gem.Level) / 1000d;
-            double start = 10;
+            double start = Game.AreaTime(player);
             Game.StartTriggeredGuard(player, Game.ProjectilesFor(player), skill, start);
             return Game.TriggerGuardReady(player, start + duration + baseCooldown * offsetAfterBuff);
         }

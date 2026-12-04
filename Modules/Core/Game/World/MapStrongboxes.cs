@@ -672,6 +672,7 @@ public static partial class MapStrongboxes
         box = ReleaseWaves(box with { Phase = 1, Pending = [], DropAtTicks = dropAt, Waves = [.. arrivals.Concat(waves).OrderBy(w => w.AtTicks)] }, now);
         area.Boxes![box.Index] = box;
         Keep(player, area);
+        await AdvanceAchievementCounter(player, "DeepwaterAdditionalLeagues1_2");
         // The object the client has stays while its clip plays; OpenPresentation presents it opened once the clip is over.
         // One call: world objects are the area's (created once and shown to every client), so the open effect must not
         // be made once per member.
@@ -957,6 +958,7 @@ public static partial class MapStrongboxes
         // and Cartographer's Strongboxes "do not drop extra items for additional party members".
         if (type.Kind is not (StrongboxCatalog.Contents.Card or StrongboxCatalog.Contents.Map) && box.Unique != StrongboxCatalog.AtziriVessel)
             contents.AddRange(PartyCurrency(player, contents, AreaRng(player)));
+        GameEvents.RunChestDrops(player, box.Corrupted ? "corrupted strongbox" : "strongbox", box.Type, contents);
         var items = ItemDrops.Stacked(contents);
         foreach (var drop in items)
         {

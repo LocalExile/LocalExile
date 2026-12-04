@@ -19,6 +19,7 @@ public sealed class PlayerElementalAilments
         public bool AllDamageCanFreeze { get; init; }
         public bool PhysicalDamageCanChill { get; init; }
         public bool AllDamageCanShock { get; init; }
+        public int IgniteDamageIncreasedPct { get; init; }
         /// <summary>The source skill's own stats, for the rules that read more of them than the fields above.</summary>
         public Func<uint, int>? SourceStats { get; init; }
     }
@@ -327,7 +328,8 @@ public sealed class PlayerElementalAilments
             if (!settings.NoIgnite && (critGuaranteesAilment || RandomRolls.Chance(settings.IgniteChance, 100, random)))
             {
                 double fire = settings.AllDamageCanIgnite ? baseHit.MinTotal : baseHit[DamageType.Fire].Min;
-                Add(Kind.Ignite, ComputeIgniteDps(fire, critical, settings.IgniteDamageFinalPct, settings.SourceStats?.Invoke(Stat.BurnDamagePlusPct) ?? 0),
+                Add(Kind.Ignite, ComputeIgniteDps(fire, critical, settings.IgniteDamageFinalPct,
+                    (int)Math.Clamp((settings.SourceStats?.Invoke(Stat.BurnDamagePlusPct) ?? 0) + (long)settings.IgniteDamageIncreasedPct, int.MinValue, int.MaxValue)),
                     4 * SourceFactor(Stat.ActiveSkillIgniteDurationPlusPctFinal));
             }
             if (maxLife == 0) return;
