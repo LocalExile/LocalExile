@@ -71,7 +71,8 @@ public static partial class Game
         player.ApplyMovementSpeed();
     }
 
-    static int GuardianBlessingMinionDamage(Player player, GolemState.Golem minion, double from, double to)
+    static int GuardianBlessingMinionDamage(Player player, GolemState.Golem minion, double from, double to,
+        double companionshipReduction)
     {
         int rate = GolemStat(minion.Own, GuardianDamage);
         if (rate <= 0 || !GuardianBlessingTimes.TryGetValue(player, out var timing) || to <= timing.Started
@@ -81,7 +82,8 @@ public static partial class Game
         var carry = GuardianBlessingCarries.GetOrCreateValue(minion);
         if (carry.Buff != aura.Buff) { carry.Buff = aura.Buff; carry.Fraction = 0; }
         double elapsed = to - Math.Max(from, timing.Started);
-        double taken = MonsterDotTaken(minion.Monster, DamageType.Physical, to)
+        double taken = MonsterDotTaken(minion.Monster, DamageType.Physical, to) * companionshipReduction
+            * (100 - minion.Monster.Effects.PhysicalReduction) / 100d
             * Math.Max(0, 1 + GolemStat(minion.Own, Stat.SupportMinionDefensiveStanceMinionDamageTakenPlusPctFinal) / 100d);
         double total = carry.Fraction + ((double)minion.Monster.MaxLife + minion.MaximumShield) * rate / 6000 * elapsed * taken;
         double whole = Math.Floor(total);

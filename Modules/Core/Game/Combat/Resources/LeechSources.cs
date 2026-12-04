@@ -33,7 +33,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
     public int OverkillLifePct { get; init; }
     // The Retch: "200% of Life Leech applies to Enemies as Chaos Damage".
     public int LifeLeechAppliesToEnemiesPct { get; init; }
-    internal static DamagePacket Coefficients(string pool, Func<uint, int> get, bool attack, Func<uint, int>? local)
+    internal static DamagePacket Coefficients(string pool, Func<uint, int> get, bool? attack, Func<uint, int>? local)
     {
         if (pool == "life"
             && get(Stat.LifeLeechUsesChaosDamageWhenXCorruptedItemsEquipped) is int required and > 0
@@ -41,14 +41,14 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
         {
             double chaos = (double)get(Stat.LifeLeechFromAnyDamagePermyriad)
                 + get(Stat.BaseLifeLeechFromElementalDamagePermyriad)
-                + (attack
+                + (attack == true
                     ? (double)get(Stat.BaseLifeLeechFromAttackDamagePermyriad)
                         + (local?.Invoke(Stat.LocalLifeLeechFromAnyDamagePermyriad) ?? 0)
                         + get(Stat.LifeLeechFromPhysicalAttackDamagePermyriad)
                         + (local?.Invoke(Stat.LocalLifeLeechFromPhysicalDamagePermyriad) ?? 0)
                         + get(Stat.LifeAndManaLeechFromPhysicalDamagePermyriad)
                         + (local?.Invoke(Stat.LocalLifeAndManaLeechFromPhysicalDamagePermyriad) ?? 0)
-                    : get(Stat.BaseLifeLeechFromSpellDamagePermyriad));
+                    : attack == false ? get(Stat.BaseLifeLeechFromSpellDamagePermyriad) : 0);
             foreach (var type in DamageTypes.ConversionOrder)
             {
                 string name = DamageTypes.Name(type).ToLowerInvariant();
@@ -66,8 +66,8 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
             if (type is DamageType.Fire or DamageType.Cold or DamageType.Lightning)
                 coefficient += get(Stat.Of($"base_{pool}_leech_from_elemental_damage_permyriad"));
             if (pool == "life") coefficient += get(Stat.Of($"horrible_ugly_life_leech_from_{name}_damage_perhundredthousand")) / 10.0;
-            if (!attack) coefficient += get(Stat.Of($"base_{pool}_leech_from_spell_damage_permyriad"));
-            else
+            if (attack == false) coefficient += get(Stat.Of($"base_{pool}_leech_from_spell_damage_permyriad"));
+            if (attack == true)
             {
                 coefficient += get(Stat.Of($"base_{pool}_leech_from_attack_damage_permyriad"))
                     + (local?.Invoke(Stat.Of($"local_{pool}_leech_from_any_damage_permyriad")) ?? 0);

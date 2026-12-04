@@ -89,7 +89,9 @@ public static partial class Game
     {
         if (!ShieldRecoup.TryGetValue(player, out var recovery)) return;
         double amount = recovery.Take(now);
-        if (amount > 0 && !ShieldRecoupBlocked(get)) player.EnergyShield.Gain(amount * mapRecovery, esCeiling);
+        if (amount > 0 && !ShieldRecoupBlocked(get))
+            player.EnergyShield.Gain(amount * mapRecovery
+                * PanelStats.FinalRecoverySpeedMultiplier(get, Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap), esCeiling);
     }
 
     public static double LifeRecoupSeconds(Func<uint, int> get) =>

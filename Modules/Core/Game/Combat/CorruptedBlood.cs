@@ -131,7 +131,7 @@ public static partial class Game
         if (immune || unaffected || physicalImmune || player.Immune || InGracePeriod(player) || Get(Stat.BaseCannotBeDamaged) != 0)
             damage = state.Carry = 0;
         else if (damage > 0)
-            damage *= PlayerAilmentDamageTakenFactor(player, now, 0) * letheFactor;
+            damage *= PlayerAilmentDamageTakenFactor(player, now, 0) * letheFactor * MonsterPrideTakenFactorLocked(player, now);
         int whole = PlayerTakenOverTime(player, damage, Get, ref state.Carry,
             IncomingResourceDefences.LessTakenPct(player.Pools, Get),
             typedIncreasedPct: Get(Stat.PhysicalDamageTakenPlusPct) + Get(Stat.BasePhysicalDamageOverTimeTakenPlusPct)

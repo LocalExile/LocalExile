@@ -8,7 +8,8 @@ namespace GameServer.Modules.Delve;
 /// <summary>Account/league progress; coordinates describe the chart, not a particular area's terrain cells.</summary>
 sealed record DelveMine(int Version, uint Seed, DelveMine.Point Current, IReadOnlyList<DelveMine.Point> Opened, DelveMine.Plan? Pending = null,
     IReadOnlyList<DelveMine.Edge>? Links = null, IReadOnlyList<uint>? SeenTerrain = null,
-    IReadOnlyList<string>? SeenRoutes = null, DelveMine.Plan? LastScene = null, IReadOnlyList<uint>? SceneSeeds = null)
+    IReadOnlyList<string>? SeenRoutes = null, DelveMine.Plan? LastScene = null, IReadOnlyList<uint>? SceneSeeds = null,
+    int NikoDepth = 0)
 {
     public const string Key = "delve.mine.v1";
     public sealed record Edge(Point A, Point B);
@@ -65,6 +66,18 @@ sealed record DelveMine(int Version, uint Seed, DelveMine.Point Current, IReadOn
     public static int FirstDepthCost => Depths.Length > 0 ? Math.Max(1, Depths[0].SulphiteCost) : 1;
     public static byte MonsterLevel(int depth) => Scaling(depth).Level;
     public static double PackMultiplier(int depth) => Wave18LiveContentFormulas.ComputeDelvePackMultiplierLive(depth);
+
+    internal bool CanExtendNikoTunnel => Pending is null && LastScene is null
+        && Current.X == 2 && Current.Depth == Math.Max(1, NikoDepth)
+        && Opened.Count == Current.Depth;
+
+    public DelveMine? ExtendNikoTunnel(int depth)
+    {
+        if (!CanExtendNikoTunnel || depth <= Current.Depth) return null;
+        var tunnel = Enumerable.Range(Current.Depth, depth - Current.Depth).Select(y => new Point(2, y)).ToArray();
+        var links = tunnel.Prepend(Current).Zip(tunnel, (a, b) => new Edge(a, b));
+        return this with { Current = tunnel[^1], NikoDepth = depth, Opened = [.. Opened, .. tunnel], Links = [.. (Links ?? []), .. links] };
+    }
 
     public Plan? Select(IReadOnlyList<InstanceDelve.RoutePoint> selected, Func<int, int> price, out string why)
     {

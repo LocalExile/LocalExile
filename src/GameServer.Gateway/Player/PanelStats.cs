@@ -512,6 +512,9 @@ public static class PanelStats
     public static int ProjectileArmour(CharacterStats.Pools pools, int projectilePct) =>
         ComputeProjectileArmour(pools.Armour, pools.ArmourPct, projectilePct);
 
+    static int ProjectileArmour(int armour, int armourPct, int projectilePct) =>
+        ComputeProjectileArmour(armour, armourPct, projectilePct);
+
     public static int ComputeProjectileArmour(int armour, int armourPct, int projectilePct)
     {
         int code;
@@ -538,7 +541,10 @@ public static class PanelStats
     }
 
     public static List<(uint Stat, int Value)> Defence(Func<uint, int> get, CharacterStats.Pools pools,
-        int? referenceDamage, int? referenceAccuracy)
+        int? referenceDamage, int? referenceAccuracy) => Defence(get, pools, pools.Armour, referenceDamage, referenceAccuracy);
+
+    public static List<(uint Stat, int Value)> Defence(Func<uint, int> get, CharacterStats.Pools pools,
+        int armour, int? referenceDamage, int? referenceAccuracy)
     {
         var result = new List<(uint, int)>();
         int additional = ChargeEffects.Reduction(get).Physical;
@@ -547,19 +553,19 @@ public static class PanelStats
             ComputePhysicalReductionEstimate(DamageModel.ArmourReduction(armour, damage), extra, noPhysicalReduction);
         if (referenceDamage is int damage)
         {
-            result.Add((Stat.DisplayEstimatedPhysicalDamageReducitonPct, Estimate(pools.Armour, damage, additional)));
+            result.Add((Stat.DisplayEstimatedPhysicalDamageReducitonPct, Estimate(armour, damage, additional)));
             if (get(Stat.PhysicalDamageReductionRatingPlusPctAgainstProjectiles) is int projectilePct and not 0)
             {
-                int armour = ProjectileArmour(pools, projectilePct);
-                result.Add((Stat.PhysicalDamageReductionRatingAgainstProjectiles, armour));
+                int projectileArmour = ProjectileArmour(armour, pools.ArmourPct, projectilePct);
+                result.Add((Stat.PhysicalDamageReductionRatingAgainstProjectiles, projectileArmour));
                 result.Add((Stat.ArmourDiffersAgainstProjectiles, 1));
-                result.Add((Stat.DisplayEstimatedPhysicalDamageReducitonAgainstProjectilesPct, Estimate(armour, damage, additional)));
+                result.Add((Stat.DisplayEstimatedPhysicalDamageReducitonAgainstProjectilesPct, Estimate(projectileArmour, damage, additional)));
             }
             if (get(Stat.AdditionalPhysicalDamageReductionPctAgainstHits) is int againstHits and not 0)
             {
                 result.Add((Stat.ArmourDiffersAgainstHits, 1));
                 result.Add((Stat.DisplayEstimatedPhysicalDamageReductionAgainstHitsPct,
-                    Estimate(pools.Armour, damage, additional + againstHits)));
+                    Estimate(armour, damage, additional + againstHits)));
             }
         }
         if (referenceAccuracy is int accuracy)
@@ -636,6 +642,11 @@ public static class PanelStats
     public static double MapRecoveryMultiplier(Func<uint, int> get) =>
         ComputeMapRecoveryMultiplier(get(Stat.MapPlayerLifeAndEsRecoverySpeedPlusPctFinal));
 
+    public static double FinalRecoverySpeedMultiplier(Func<uint, int> get, uint stat) =>
+        Math.Max(0, 1 + get(stat) / 100.0);
+
+    /// <summary>Whether Life regeneration is disabled by <c>no_life_regeneration</c>, <c>cannot_recover_life</c>, or the
+    /// map's no-regeneration modifier. Vaal Pact blocks committing non-leech recovery to Life, not the stats themselves.</summary>
     public static bool LifeRegenerationBlocked(Func<uint, int> get) =>
         get(Stat.MapPlayersNoRegenerationIncludingEs) != 0 || get(Stat.NoLifeRegeneration) != 0
         || get(Stat.CannotRecoverLife) != 0;
@@ -648,7 +659,8 @@ public static class PanelStats
 
     public static double LifeRegenerationMultiplier(Func<uint, int> get) =>
         ComputeLifeRegenerationMultiplier(LifeRegenerationBlocked(get), get(Stat.LifeRegenerationRatePlusPct),
-            get(Stat.LifeRecoveryRatePlusPct), MapRecoveryMultiplier(get));
+            get(Stat.LifeRecoveryRatePlusPct),
+            MapRecoveryMultiplier(get) * FinalRecoverySpeedMultiplier(get, Stat.LifeRecoverySpeedPlusPctFinalFromMap));
 
     /// <summary>Flat plus percentage Life regeneration, scaled by regeneration and recovery increases.
     /// PoB 3.29.x CalcDefence's regeneration calculation; conditional/conversion operators remain separate.
@@ -743,9 +755,10 @@ public static class PanelStats
             if (sharePct > 0)
                 es += ComputeLifeToEsShareRegen(flatLife, maxEnergyShield, pctLife, sharePct, EnergyShield.RegenerationMultiplier(get));
             if (PiousPathActive(get))
-                es += ComputePiousPathEsRegen(lifeBeforeRecovery, get(Stat.EnergyShieldRecoveryRatePlusPct), MapRecoveryMultiplier(get));
+                es += ComputePiousPathEsRegen(lifeBeforeRecovery, get(Stat.EnergyShieldRecoveryRatePlusPct),
+                    MapRecoveryMultiplier(get) * FinalRecoverySpeedMultiplier(get, Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap));
         }
-        return (life, es);
+        return (life * FinalRecoverySpeedMultiplier(get, Stat.LifeRecoverySpeedPlusPctFinalFromMap), es);
     }
 
     /// <summary>
@@ -762,10 +775,11 @@ public static class PanelStats
             + get(Stat.BaseManaRegenerationRatePerMinute))
             * Math.Max(0, 1 + get(Stat.ManaRegenerationRatePlusPct) / 100.0)
             * Math.Max(0, 1 + get(Stat.ManaRecoveryRatePlusPct) / 100.0);
-        return Quantities.For("mana_regeneration_per_minute", ManaRegenerationInputs, inDoubles: true) is { } formula
+        double regen = Quantities.For("mana_regeneration_per_minute", ManaRegenerationInputs, inDoubles: true) is { } formula
             ? Quantities.RunDouble(formula, code, [maxMana, get(Stat.ManaRegenerationRatePerMinutePct), get(Stat.BaseManaRegenerationRatePerMinute),
                 get(Stat.ManaRegenerationRatePlusPct), get(Stat.ManaRecoveryRatePlusPct)])
             : code;
+        return regen * FinalRecoverySpeedMultiplier(get, Stat.ManaRecoverySpeedPlusPctFinalFromMap);
     }
 
     // The inputs the regeneration formulas take (fx_quantities), after "code".

@@ -185,7 +185,8 @@ public sealed class EnergyShield
             || get(Stat.KeystoneGhostReaver) != 0;
         double baseRate = blocked ? 0 : BaseRechargePerMinute(max, get);
         int recoveryInc = blocked ? 0 : get(Stat.EnergyShieldRecoveryRatePlusPct);
-        double mapMult = blocked ? 1 : PanelStats.MapRecoveryMultiplier(get);
+        double mapMult = blocked ? 1
+            : PanelStats.MapRecoveryMultiplier(get) * PanelStats.FinalRecoverySpeedMultiplier(get, Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap);
         double code = blocked ? 0 : baseRate * Math.Max(0, 1 + recoveryInc / 100.0) * mapMult;
         return RechargeFormula is { } f ? f(baseRate, recoveryInc, mapMult, blocked, code) : code;
     }
@@ -221,7 +222,8 @@ public sealed class EnergyShield
 
     public static double RegenerationMultiplier(Func<uint, int> get) =>
         ComputeRegenerationMultiplier(RegenerationBlocked(get), get(Stat.EnergyShieldRegenerationRatePlusPct),
-            get(Stat.EnergyShieldRecoveryRatePlusPct), PanelStats.MapRecoveryMultiplier(get));
+            get(Stat.EnergyShieldRecoveryRatePlusPct),
+            PanelStats.MapRecoveryMultiplier(get) * PanelStats.FinalRecoverySpeedMultiplier(get, Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap));
 
     public static double RegenPerMinute(uint max, Func<uint, int> get)
     {

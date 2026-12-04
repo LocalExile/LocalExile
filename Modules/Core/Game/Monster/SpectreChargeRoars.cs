@@ -99,7 +99,8 @@ public static partial class Game
                 new(ChargeType.Power, 1, "minion kill"), includeOwner: true, exceptFighter: fighter.Id);
     }
 
-    static void GrantMinionChargeLocked(Player owner, GolemState.Golem fighter, ChargeType type, int amount, double now)
+    static void GrantMinionChargeLocked(Player owner, GolemState.Golem fighter, ChargeType type, int amount, double now,
+        bool toMaximum = false)
     {
         if (PlayerStat(owner, Stat.MinionsHaveSameNumOfChargesAsOwner) != 0) return;
         ExpireMinionChargesLocked(owner, fighter, now);
@@ -107,8 +108,19 @@ public static partial class Game
         int? maximum = PlayerStat(owner, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
             ? ChargeMaxima.Of(type, key => PlayerStat(owner, key)) : null;
         var limits = Charges.LimitsOf(type, name => fighter.Monster.Effects[name], charges.Held(type), maximum);
-        var (_, count) = charges.Gain(type, amount, now, limits);
+        var (before, count) = charges.Gain(type, amount, now, limits, toMaximum);
         if (count == 0) return;
+        if (fighter.Definition.Kind == "AnimatedGuardian" && type == ChargeType.Power
+            && before < limits.Maximum && count == limits.Maximum)
+        {
+            var monster = fighter.Monster;
+            var effects = monster.Effects;
+            if (effects[Stat.LoseAllPowerChargesOnReachingMaximumPowerCharges] != 0)
+                (_, count) = charges.Lose(type, int.MaxValue, limits);
+            if (effects[Stat.ShockedFor4SecondsOnReachingMaximumPowerCharges] != 0)
+                monster.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock, 4, now,
+                    static _ => 0, key => effects[key]);
+        }
         PublishMinionChargeLocked(owner, fighter, type, count, charges.ExpiresAt(type), now);
     }
 
