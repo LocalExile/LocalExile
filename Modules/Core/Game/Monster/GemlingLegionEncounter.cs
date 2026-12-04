@@ -42,16 +42,17 @@ public static class GemlingLegionEncounter
 
     public static bool IsLegionnaire(string? id) => id is Fireball or Earthquake or GlacialCascade or Captain;
 
+    /// <summary>One step from the area host: the host already owns the single pass and the runner.</summary>
+    internal static async Task HostStep(Player player)
+    {
+        if (!Current(player) || !FightFor(player, out var fight)) return;
+        await fight.Step(player, AreaTime(player));
+    }
+
+    /// <summary>The rollback path until Batch C's co-op check: the old per-player tick with its gate.</summary>
     public static async Task Tick(Player player)
     {
-        if (player.Layout.Id != Area || !CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
-            return;
-        if (!Fights.TryGetValue(player.Instance, out var fight))
-        {
-            if (!player.Area.Monsters.Values.Any(m => m.Hostile && IsLegionnaire(m.Variety?.Id)))
-                return;
-            fight = Fights.GetValue(player.Instance, _ => new Fight(player.Area));
-        }
+        if (!Current(player) || !FightFor(player, out var fight)) return;
         await fight.Gate.WaitAsync();
         try
         {
@@ -61,17 +62,29 @@ public static class GemlingLegionEncounter
         finally { fight.Gate.Release(); }
     }
 
-    public static async Task OnMonsterKilled(MonsterKill kill)
+    static bool Current(Player player) =>
+        player.Layout.Id == Area && CurrentGameWork && player.Connection.PlayerSent
+        && !player.Closed && !player.LeavingArea && !player.Paused;
+
+    static bool FightFor(Player player, out Fight fight)
+    {
+        if (Fights.TryGetValue(player.Instance, out fight!)) return true;
+        if (!player.Area.Monsters.Values.Any(m => m.Hostile && IsLegionnaire(m.Variety?.Id)))
+        {
+            fight = null!;
+            return false;
+        }
+        fight = Fights.GetValue(player.Instance, _ => new Fight(player.Area));
+        return true;
+    }
+
+    public static Task OnMonsterKilled(MonsterKill kill)
     {
         var player = kill.Player;
-        if (player.Layout.Id != Area || !IsLegionnaire(kill.Monster.VarietyId)) return;
-        if (!Fights.TryGetValue(player.Instance, out var fight)) return;
-        await fight.Gate.WaitAsync();
-        try
-        {
-            await fight.OnLegionnaireDied(player, kill.Monster.ObjectId, AreaTime(player));
-        }
-        finally { fight.Gate.Release(); }
+        if (player.Layout.Id != Area || !IsLegionnaire(kill.Monster.VarietyId)) return Task.CompletedTask;
+        // The host pass is the single writer: the kill hook only reports the death and Step applies it next frame.
+        if (Fights.TryGetValue(player.Instance, out var fight)) fight.ReportDeath(kill.Monster.ObjectId);
+        return Task.CompletedTask;
     }
 
     public static Task Leaving(Player player)
@@ -107,6 +120,7 @@ public static class GemlingLegionEncounter
         readonly List<ScheduledHit> hits = [];
         readonly Dictionary<uint, MemberState> members = [];
         readonly HashSet<uint> countedDead = [];
+        readonly System.Collections.Concurrent.ConcurrentQueue<uint> reportedDeaths = new();
 
         bool cleaned, stopped;
 
@@ -121,11 +135,7 @@ public static class GemlingLegionEncounter
                 }
         }
 
-        public async Task OnLegionnaireDied(Player runner, uint deadId, double now)
-        {
-            if (stopped || !countedDead.Add(deadId)) return;
-            await TriggerRestoreAndEscalate(runner, now);
-        }
+        public void ReportDeath(uint id) => reportedDeaths.Enqueue(id);
 
         public async Task Step(Player runner, double now)
         {
@@ -136,8 +146,10 @@ public static class GemlingLegionEncounter
             var all = runner.Area.Monsters.Where(p => p.Value.Hostile && IsLegionnaire(p.Value.Variety?.Id)).ToArray();
             if (all.Length == 0) return;
 
-            // Detect any death missed between ticks (e.g. DoT or portal re-entry)
+            // The kill hook only reports ids; the host applies them here, together with deaths found by the scan.
             bool newDeaths = false;
+            while (reportedDeaths.TryDequeue(out uint reported))
+                if (countedDead.Add(reported)) newDeaths = true;
             foreach (var (id, m) in all)
                 if (!Alive(m) && countedDead.Add(id))
                     newDeaths = true;

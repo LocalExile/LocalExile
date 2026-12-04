@@ -113,11 +113,11 @@ public static class Act6To8Encounters
         lifetime?.Own(GruthkulEncounter.CleanupOnUnload());
 
         // Act 8
-        GameEvents.AreaTick.Add(owner, GameEvents.InArea(TolmanEncounter.Area, TolmanEncounter.Tick));
+        BindEncounter(new(TolmanEncounter.Area, nameof(TolmanEncounter), null, TolmanEncounter.HostStep));
         GameEvents.PlayerLeaving.Add(owner, (p, _) => TolmanEncounter.Leaving(p));
         lifetime?.Own(TolmanEncounter.CleanupOnUnload());
 
-        GameEvents.AreaTick.Add(owner, GameEvents.InArea(GemlingLegionEncounter.Area, GemlingLegionEncounter.Tick));
+        BindEncounter(new(GemlingLegionEncounter.Area, nameof(GemlingLegionEncounter), null, GemlingLegionEncounter.HostStep));
         GameEvents.MonsterKilled.Add(owner, GemlingLegionEncounter.OnMonsterKilled);
         GameEvents.Kill.Add(owner, kill =>
         {

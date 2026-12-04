@@ -46,10 +46,18 @@ public static class TolmanEncounter
     static readonly RuleTable<InstanceState, Fight> Fights = new();
     static readonly RuleTable<Player, ArenaHazards.Exposure> GroundExposures = new();
 
+    /// <summary>One step from the area host: the host already owns the single pass and the runner.</summary>
+    internal static async Task HostStep(Player player)
+    {
+        if (!Current(player)) return;
+        var fight = Fights.GetValue(player.Instance, _ => new Fight(player));
+        await fight.Step(player, AreaTime(player));
+    }
+
+    /// <summary>The rollback path until Batch C's co-op check: the old per-player tick with its gate.</summary>
     public static async Task Tick(Player player)
     {
-        if (player.Layout.Id != Area || !CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
-            return;
+        if (!Current(player)) return;
         var fight = Fights.GetValue(player.Instance, _ => new Fight(player));
         await fight.Gate.WaitAsync();
         try
@@ -59,6 +67,10 @@ public static class TolmanEncounter
         }
         finally { fight.Gate.Release(); }
     }
+
+    static bool Current(Player player) =>
+        player.Layout.Id == Area && CurrentGameWork && player.Connection.PlayerSent
+        && !player.Closed && !player.LeavingArea && !player.Paused;
 
     public static Task Leaving(Player player)
     {
