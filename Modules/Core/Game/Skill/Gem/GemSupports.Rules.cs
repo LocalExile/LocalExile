@@ -138,6 +138,7 @@ public static partial class Game
 
     public static SupportedGem SupportedSkillAt(Player player, ushort skillId, GemRequirementSnapshot? requirements)
     {
+        using var leagueScope = new GameEvents.ItemLeagueScope(player);
         using var rawSources = new GemSourceScope(player);
         rawSources.Enter();
         string name = CharacterName(player);
@@ -191,8 +192,10 @@ public static partial class Game
         candidates.AddRange(OffhandSupportsForMainHand(player, skillId, selected.Place.ItemId, equipment, places, requirements));
         if (PearlSlotOf(selected.Place.Row) is int pearlSlot)
             candidates.AddRange(PearlSupports(player, skillId, pearlSlot, equipment, requirements?.Inactive ?? inactive));
+        var extraTypes = GameHooks.ResolveSkillTypes(player, selected.Place.Gem);
         var supports = ResolveEquippedSupports(player, selected.Effect, ItemsFor(player).GemLevel(selected.Place.Gem),
-            candidates, equipment, requirements?.Inactive ?? inactive, sourceIsGem: true);
+            candidates, equipment, requirements?.Inactive ?? inactive, sourceIsGem: true, extraTypes);
+        supports = GameHooks.ResolveSupports(player, host, supports);
         int Value(uint k) => supports.Sum(s => s.Stats.Where(v => v.Key == k).Sum(v => v.Value));
         // "+1 to Supported <type> Skill Gems" (Awakened supports): active skill gem bonuses apply unconditionally,
         // while typed bonuses require the active skill gem to carry the matching GemTags entry (or any element for elemental).
@@ -239,6 +242,7 @@ public static partial class Game
             && !(requirements?.Inactive ?? player.StatSourcesCache?.Inactive
                 ?? CurrentGemRequirements(player, equipment).Inactive).Contains(helmet.Id))
             own[sparkProjectiles] = own.GetValueOrDefault(sparkProjectiles) + bonus;
+        GameHooks.RunSkillStats(player, skillId, selected.Effect, level, quality, selected.Place.Gem, host, own);
         ApplySocketedGolemEquipment(player, selected.Effect, host, local, own);
         AddIntensityBaseStats(player, selected.Effect, own);
         if (MasteryMechanics.GrantsCruelty(own)
@@ -397,7 +401,7 @@ public static partial class Game
 
     static IReadOnlyList<GemSupports.Applied> ResolveEquippedSupports(Player player, int effect, int level,
         List<GemSupports.Candidate> candidates, IReadOnlyList<(byte Row, InventoryItem Item)> equipment,
-        IReadOnlySet<uint>? inactive, bool sourceIsGem)
+        IReadOnlySet<uint>? inactive, bool sourceIsGem, IReadOnlyList<int>? extraSkillTypes = null)
     {
         // An empty or inactive main hand attacks with the Unarmed class.
         int? weaponClass = UnarmedClassRow;
@@ -413,7 +417,7 @@ public static partial class Game
                 break;
             }
         }
-        return Supports.Resolve(effect, candidates, SkillsFor(player), weaponClass, level, sourceIsGem, allOneHandMelee);
+        return Supports.Resolve(effect, candidates, SkillsFor(player), weaponClass, level, sourceIsGem, allOneHandMelee, extraSkillTypes);
     }
 
     static void ApplySupportStats(Player player, Dictionary<uint, int> own, IReadOnlyList<GemSupports.Applied> supports)
