@@ -5,93 +5,115 @@ using GameServer.Modding;
 namespace GameServer.Modules.Betrayal;
 
 /// <summary>
-/// Jun's Unveiling window: Unveil (C→S 0x0243) on an item in the slot with a still-veiled affix (Mods domain 26) rolls
-/// three unveiled modifiers of its side (Mods domain 28, <c>JunMasterVeiled…</c>) by their spawn weights for the item's
-/// tags and the Syndicate member's tag the veiled affix names (<c>LeoVeiledPrefix</c> opens <c>leo_veiled_prefix</c>);
-/// they are sent in S→C 0x0244. The chosen index (C→S 0x0245) replaces the veiled affix in its place. Pressing Unveil
-/// again on the same item shows the same options. Not built: unlocking the unveiled modifier at the crafting bench.
+/// Jun's Unveiling window (S→C 0x7b kind 0x21, <c>UnveilingWindow</c>), opened from her "Unveil Items" option (NPCTalk
+/// <c>triggerer.SendOpenScreen(UnveilingWindow)</c>). While it is open, Unveil (C→S 0x0243) on an item in the slot with a
+/// still-veiled affix (Mods domain 26) offers three unveiled modifiers of its side (Mods domain 28,
+/// <c>JunMasterVeiled…</c>) by their spawn weights for the item's tags and the Syndicate member's tag the veiled affix
+/// names (<c>LeoVeiledPrefix</c> opens <c>leo_veiled_prefix</c>), in S→C 0x0244. The picks and their values come from the
+/// veiled affix's own <c>veiled_mod_seed</c>, so an item always offers the same three. The chosen index (C→S 0x0245)
+/// replaces the veiled affix in its place and teaches the matching Jun bench crafts.
 /// </summary>
 static class Unveiling
 {
     /// <summary>The client's BetrayalUnveiling inventory row.</summary>
     public const byte Slot = 33;
-    const int VeiledDomain = 26, UnveiledDomain = 28, OptionCount = 3;
+    const string Window = "unveiling";
+    const int UnveiledDomain = 28, OptionCount = 3;
 
-    sealed record Session(uint ItemId, int ModIndex, ushort VeiledHash, IReadOnlyList<ItemMod> Options);
+    /// <summary>The offer shown for one item: its id, the veiled affix (index and the whole mod, seed included) and the
+    /// options in the order shown.</summary>
+    sealed record Offer(uint ItemId, int ModIndex, ItemMod Veiled, IReadOnlyList<ItemMod> Options);
 
-    static readonly ConditionalWeakTable<Player, Session> Sessions = new();
+    static readonly ConditionalWeakTable<Player, Offer> Offers = new();
 
-    public static void Clear() => Sessions.Clear();
+    public static void Clear() => Offers.Clear();
 
-    /// <summary>C→S 0x0243: roll (or show again) the options for the item in the slot.</summary>
+    /// <summary>Jun's "Unveil Items": close her dialogue and open the window.</summary>
+    public static async Task<bool> OnNpcOption(NpcOption talk)
+    {
+        if (!talk.Script.Contains("UnveilingWindow", StringComparison.Ordinal)) return false;
+        Offers.Remove(talk.Player);
+        var world = WorldOf(talk.Player);
+        await world.NpcClose("0x0084 close NPC dialogue for UnveilingWindow");
+        await world.OpenWindow(Window, InstanceUnveiling.WindowUi, "0x007b open UnveilingWindow");
+        return true;
+    }
+
+    static bool Open(Player player) => WorldOf(player).OpenWindowOwner == Window
+        && !player.Closed && !player.LeavingArea && player.PlayerLife > 0;
+
+    /// <summary>C→S 0x0243: the options for the item in the slot. False when Jun's window is not open.</summary>
     public static async Task<bool> Request(Player player)
     {
-        var items = ItemsOf(player);
-        if (items.Items(Slot) is not [var slotted])
+        if (!Open(player)) return false;
+        Offers.Remove(player);
+        if (ItemsOf(player).Items(Slot) is not [var slotted])
         {
             await Send(player, InstanceUnveiling.Options([]), "0x0244 unveil options: no item in the slot");
             return true;
         }
-        if (!Sessions.TryGetValue(player, out var session) || session.ItemId != slotted.Id)
+        if (OfferFor(ItemsFor(player), RollsFor(player), slotted.Id, slotted.Item) is not { } offer)
         {
-            var catalog = ItemsFor(player);
-            int index = -1;
-            for (int i = 0; i < slotted.Item.Mods.Count && index < 0; i++)
-                if (slotted.Item.Mods[i].Section == ModSection.Explicit && catalog.Mods.ByHash(slotted.Item.Mods[i].Hash) is { Domain: VeiledDomain })
-                    index = i;
-            if (index < 0 || catalog.ByHash(slotted.Item.TypeHash) is not { } type)
-            {
-                await Send(player, InstanceUnveiling.Options([]), $"0x0244 unveil options: item {slotted.Id} has no veiled modifier");
-                await PlayerOf(player).Tell("Item has no veiled mods");
-                return true;
-            }
-            var veiled = catalog.Mods.ByHash(slotted.Item.Mods[index].Hash)!;
-            var rng = global::Game.AreaRng(player);
-            var tags = new HashSet<string>(RollsFor(player).TagsWith(type, slotted.Item.Influences));
-            if (MemberTag(veiled.Id) is { } member) tags.Add(member);
-            var others = slotted.Item.Mods.Where((m, i) => i != index && m.Section == ModSection.Explicit)
-                .Select(m => catalog.Mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>().ToList();
-            var pool = catalog.Mods.All
-                .Where(m => m.Domain == UnveiledDomain && m.GenerationType == veiled.GenerationType
-                    && !others.Any(o => o.Families.Intersect(m.Families).Any()))
-                .Select(m => (Mod: m, Weight: m.WeightFor(tags))).Where(p => p.Weight > 0).ToList();
-            var options = new List<ItemMod>();
-            while (options.Count < OptionCount && pool.Count > 0)
-            {
-                var picked = Pick(pool, rng);
-                options.Add(picked.Roll(ModSection.Explicit, rng));
-                pool.RemoveAll(p => p.Mod.Families.Intersect(picked.Families).Any() || p.Mod.Hash == picked.Hash);
-            }
-            if (options.Count == 0)
-            {
-                await Send(player, InstanceUnveiling.Options([]), $"0x0244 unveil options: no unveiled modifier fits item {slotted.Id}");
-                return true;
-            }
-            session = new Session(slotted.Id, index, slotted.Item.Mods[index].Hash, options);
-            Sessions.AddOrUpdate(player, session);
+            await Send(player, InstanceUnveiling.Options([]), $"0x0244 unveil options: nothing to unveil on item {slotted.Id}");
+            await PlayerOf(player).Tell("Item has no veiled mods");
+            return true;
         }
-        await Send(player, InstanceUnveiling.Options(session.Options),
-            $"0x0244 unveil options for item {session.ItemId}: {string.Join(", ", session.Options.Select(o => ItemsFor(player).Mods.ByHash(o.Hash)?.Id))}");
+        Offers.AddOrUpdate(player, offer);
+        await Send(player, InstanceUnveiling.Options(offer.Options),
+            $"0x0244 unveil options for item {offer.ItemId}: {string.Join(", ", offer.Options.Select(o => ItemsFor(player).Mods.ByHash(o.Hash)?.Id))}");
         return true;
     }
 
-    /// <summary>C→S 0x0245: the chosen option replaces the veiled affix. False when no unveiling is pending (the Divine
-    /// Font shares the id).</summary>
+    /// <summary>The offer for an item, rolled from its veiled affix's seed; null without a veiled affix or a fitting option.</summary>
+    static Offer? OfferFor(ItemCatalog catalog, ItemRolls rolls, uint itemId, Item item)
+    {
+        int index = -1;
+        for (int i = 0; i < item.Mods.Count && index < 0; i++)
+            if (item.Mods[i].Section == ModSection.Explicit && catalog.Mods.ByHash(item.Mods[i].Hash) is { Domain: VeiledOrbs.VeiledDomain })
+                index = i;
+        if (index < 0 || catalog.ByHash(item.TypeHash) is not { } type) return null;
+        var veiled = item.Mods[index];
+        var definition = catalog.Mods.ByHash(veiled.Hash)!;
+        int seedAt = Enumerable.Range(0, definition.Stats.Count).FirstOrDefault(i => definition.Stats[i].Id == Stat.VeiledModSeed, -1);
+        int seed = seedAt >= 0 && seedAt < veiled.Values.Count ? veiled.Values[seedAt] : 0;
+        var rng = new Random(seed);
+        var tags = new HashSet<string>(rolls.TagsWith(type, item.Influences));
+        if (MemberTag(definition.Id) is { } member) tags.Add(member);
+        var others = item.Mods.Where((m, i) => i != index && m.Section == ModSection.Explicit)
+            .Select(m => catalog.Mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>().ToList();
+        // Mods.All in row order, so the same seed walks the same pool.
+        var pool = catalog.Mods.All
+            .Where(m => m.Domain == UnveiledDomain && m.GenerationType == definition.GenerationType
+                && !others.Any(o => o.Families.Intersect(m.Families).Any()))
+            .Select(m => (Mod: m, Weight: m.WeightFor(tags))).Where(p => p.Weight > 0).ToList();
+        var options = new List<ItemMod>();
+        while (options.Count < OptionCount && pool.Count > 0)
+        {
+            var picked = Pick(pool, rng);
+            options.Add(picked.Roll(ModSection.Explicit, rng));
+            pool.RemoveAll(p => p.Mod.Families.Intersect(picked.Families).Any() || p.Mod.Hash == picked.Hash);
+        }
+        return options.Count == 0 ? null : new Offer(itemId, index, veiled, options);
+    }
+
+    /// <summary>C→S 0x0245: the chosen option replaces the veiled affix. False when Jun's window is not open or nothing was
+    /// offered (the Divine Font shares the id).</summary>
     public static async Task<bool> Choose(Player player, byte index)
     {
-        if (!Sessions.TryGetValue(player, out var session)) return false;
+        if (!Open(player) || !Offers.TryGetValue(player, out var offer)) return false;
+        Offers.Remove(player);
         var items = ItemsOf(player);
-        if (items.Items(Slot) is not [var slotted] || slotted.Id != session.ItemId || index >= session.Options.Count
-            || session.ModIndex >= slotted.Item.Mods.Count || slotted.Item.Mods[session.ModIndex].Hash != session.VeiledHash)
+        // The slotted item must still be the one that produced the offer: same id, same veiled affix in the same place.
+        if (items.Items(Slot) is not [var slotted] || slotted.Id != offer.ItemId || index >= offer.Options.Count
+            || offer.ModIndex >= slotted.Item.Mods.Count || slotted.Item.Mods[offer.ModIndex] is not { } now
+            || now.Hash != offer.Veiled.Hash || !now.Values.SequenceEqual(offer.Veiled.Values))
         {
-            Sessions.Remove(player);
             await Send(player, InstanceUnveiling.Options([]), $"0x0245 unveil option {index}: refused (the item changed)");
             return true;
         }
-        var chosen = session.Options[index];
+        var chosen = offer.Options[index];
         var changed = items.Change(Slot, slotted.Id, item =>
-            item with { Mods = [.. item.Mods.Select((m, i) => i == session.ModIndex ? chosen : m)] });
-        Sessions.Remove(player);
+            item with { Mods = [.. item.Mods.Select((m, i) => i == offer.ModIndex ? chosen : m)] });
         if (changed is null) return true;
         uint inventory = PlayerInventories.InventoryId(Slot);
         // Clear and refill the slot in separate changes: the panel watching the slot sees the item replaced.

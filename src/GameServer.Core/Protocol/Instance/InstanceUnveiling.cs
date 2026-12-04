@@ -9,6 +9,10 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public static class InstanceUnveiling
 {
+    /// <summary>S→C 0x7b kind of the <c>UnveilingWindow</c> screen (the client's screen-name table at 0x142fd89f0, the entry
+    /// at 0x142fd9278).</summary>
+    public const byte WindowUi = 0x21;
+
     /// <summary>C→S 0x0243 (2 bytes, the id only): Unveil pressed with an item in the slot.</summary>
     public const ushort RequestId = 0x0243;
 
