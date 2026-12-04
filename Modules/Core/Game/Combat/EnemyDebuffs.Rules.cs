@@ -155,6 +155,7 @@ public static partial class Game
         public readonly Lock Gate = new();
         public int Scope;
         public bool Stepped, HadCursedCorpses, HadSurveillanceTotems;
+        public uint[] LinkZoneOwners = [];
         public readonly HashSet<uint> Changed = [];
         public readonly Dictionary<uint, SpawnedMonster> NearbyChills = [];
         // Nearby chill writes to monsters that survive reload. The previous generation can clear its own aura even
@@ -233,7 +234,8 @@ public static partial class Game
     const uint FleshZone = 0x10000, BlindZone = 0x10001, AegisBlindZone = 0x10002, DoryaniZone = 0x10003, CurseZone = 0x20000;
     const uint NearbyChillZone = 0x10004, NearbyFireExposureZone = 0x10005, NearbyColdExposureZone = 0x10006,
         NearbyLightningExposureZone = 0x10007, RamakoZone = 0x10008, SettlingAshZone = 0x10009, ChampionTauntZone = 0x1000A,
-        FortifyTakenZone = 0x1000B, OriginalSinZone = 0x1000C, PresenceZone = 0x1000D;
+        FortifyTakenZone = 0x1000B, OriginalSinZone = 0x1000C, PresenceZone = 0x1000D,
+        LinkExposureZone = 0x10100; // "Enemies near your Linked targets have Fire, Cold and Lightning Exposure", per target
     static readonly uint[] NearbyExposureZones = [NearbyFireExposureZone, NearbyColdExposureZone, NearbyLightningExposureZone];
     const int OriginalSinAuraTemplate = 280, OriginalSinAuraRadius = 60;
     const string OriginalSinZeroChaosResistance = "original_sin_zero_chaos_resistance";
@@ -455,7 +457,7 @@ public static partial class Game
         int? RamakoFireDotResist, bool SettlingAsh, int ChampionTauntRadius,
         int PerAilmentType, CurseAura[] Curses, IReadOnlyDictionary<uint, int>? CurseStats, uint[] CursedCorpses, bool MarkBlind,
         IReadOnlyDictionary<ushort, double>? Impurities, IReadOnlyDictionary<uint, int>? ChillStats, int ChillRadius,
-        (int Fire, int Cold, int Lightning) NearbyExposures,
+        (int Fire, int Cold, int Lightning) NearbyExposures, (int Fire, int Cold, int Lightning) LinkExposures, uint[] LinkTargets,
         int TotemDamageTaken, TotemState.Totem[] SurveillanceTotems, int FortifyDamageTaken, bool TrackPresence, int Hash);
 
     static EnemyDebuffScope PrepareEnemyDebuffs(Player player, double now, IReadOnlyList<PassiveBuffAuras.Aura> current,
@@ -504,6 +506,20 @@ public static partial class Game
                 ? InflictedExposure(playerStats.GetValueOrDefault, DamageType.Cold, DefaultExposure) : 0,
             Lightning: alive && heraldryLightning
                 ? InflictedExposure(playerStats.GetValueOrDefault, DamageType.Lightning, DefaultExposure) : 0);
+        // Link Mastery: the same exposures within the nearby radius of each linked target, a zone that follows it.
+        var linked = alive && playerStats.GetValueOrDefault(Stat.EnemiesNearLinkSkillTargetHaveExposure) != 0
+            ? player.Links.All.Select(link => (link.Target, At: LinkTargetPosition(player, link, now)))
+                .Where(t => t.At is not null).Select(t => (t.Target, At: t.At!.Value)).ToArray() : [];
+        uint[] linkTargets = [.. linked.Select(t => t.Target)];
+        foreach (uint gone in steps.LinkZoneOwners.Except(linkTargets)) DropZones(player, gone, ZoneKind.LinkTargets);
+        foreach (var (target, at) in linked)
+            SyncZones(player, target, ZoneKind.LinkTargets, [(LinkExposureZone, 30, at)],
+                new(ReachesHostileMonsters(player, body: false), new EntityId(target), id => MonsterDebuffsChanged(player, id.Value)));
+        steps.LinkZoneOwners = linkTargets;
+        var linkExposures = linkTargets.Length == 0 ? default : (
+            Fire: InflictedExposure(playerStats.GetValueOrDefault, DamageType.Fire, DefaultExposure),
+            Cold: InflictedExposure(playerStats.GetValueOrDefault, DamageType.Cold, DefaultExposure),
+            Lightning: InflictedExposure(playerStats.GetValueOrDefault, DamageType.Lightning, DefaultExposure));
         // Ramako, Sun's Light (Chieftain) & Settling Ash (tree notable): stationary-conditioned radius-0 templates.
         int? ramakoFireDotResist = null;
         bool settlingAsh = false;
@@ -609,7 +625,8 @@ public static partial class Game
             foreach (var s in a.Stats) hash.Add(s);
         }
         hash.Add(nearbyChill); hash.Add(chillRadius);
-        hash.Add(nearbyExposures);
+        hash.Add(nearbyExposures); hash.Add(linkExposures);
+        foreach (uint target in linkTargets) hash.Add(target);
         hash.Add(ramakoFireDotResist); hash.Add(settlingAsh); hash.Add(championTauntRadius);
         hash.Add(totemDamageTaken);
         hash.Add(fortifyDamageTaken);
@@ -629,7 +646,7 @@ public static partial class Game
         return new(alive, auras, pride?.Buff, prideValues, fleshRadius, fleshPhysical, lightningEquals, zeroChaosResistance,
             ramakoFireDotResist, settlingAsh, championTauntRadius, perAilmentType, curses, curseStats,
             [.. cursedCorpses.Select(c => c.Id)], alive && StatOf(playerStats, Stat.EnemiesNearMarkedEnemyAreBlinded) > 0,
-            impurities, nearbyChill ? playerStats : null, chillRadius, nearbyExposures,
+            impurities, nearbyChill ? playerStats : null, chillRadius, nearbyExposures, linkExposures, linkTargets,
             totemDamageTaken, surveillance, fortifyDamageTaken, trackPresence, hash.ToHashCode());
     }
 
@@ -725,7 +742,12 @@ public static partial class Game
                 1 => scope.NearbyExposures.Cold,
                 _ => scope.NearbyExposures.Lightning,
             };
-            if (SetNearbyExposure(m, i, player.Id, living && val < 0 && In(NearbyExposureZones[i]) ? val : 0, out bool newlyApplied)
+            int link = i switch { 0 => scope.LinkExposures.Fire, 1 => scope.LinkExposures.Cold, _ => scope.LinkExposures.Lightning };
+            bool nearLink = link < 0
+                && scope.LinkTargets.Any(target => InZone(player, target, ZoneKind.LinkTargets, LinkExposureZone, id));
+            // Exposure does not stack: the stronger of the player's and the linked targets' applies.
+            int exposure = Math.Min(val < 0 && In(NearbyExposureZones[i]) ? val : 0, nearLink ? link : 0);
+            if (SetNearbyExposure(m, i, player.Id, living ? exposure : 0, out bool newlyApplied)
                 && newlyApplied)
                 player.RecentEvents.Record("inflicted_exposure", now);
         }

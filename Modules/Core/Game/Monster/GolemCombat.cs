@@ -350,6 +350,7 @@ public static partial class Game
                 .Single(a => a.Effect == ElementalHitCloneShot);
             g.LastPrismaticElement = element;
         }
+        ResyncGuardianLocked(player, g, now);
         int generation = ++m.ActionGeneration;
         g.Pending = new(ability, target, victim, aim, now + ability.Attack.Seconds * ability.Contact, generation);
         m.BusyUntil = double.PositiveInfinity;
@@ -416,6 +417,9 @@ public static partial class Game
         if (m.ActionGeneration != timing.Generation || now >= m.BusyUntil)
         {
             GolemActionClocks.Remove(g);
+            // The client never finishes a guardian's Smite itself: its walk orders then run in place. End it here.
+            if (g.Definition.Kind == "AnimatedGuardian" && m.ActionGeneration == timing.Generation && player.Connection.LockstepClient)
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), "guardian attack ended", g.Id, m, WorldId: g.Id));
             return;
         }
         if (timing.LastIcePatch is { } last)
@@ -596,6 +600,15 @@ public static partial class Game
         }
     }
 
+    // shortcut: a safety net that puts the client's copy of the guardian where the server has it before each order (no
+    // visible change when in step). The running-in-place bug was the missing ActionEnded; drop this if no drift shows up.
+    static void ResyncGuardianLocked(Player player, GolemState.Golem g, double now)
+    {
+        if (g.Definition.Kind != "AnimatedGuardian" || !player.Connection.LockstepClient) return;
+        var at = g.Monster.Walk.Position(now);
+        player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(g.Id, at.X, at.Y), null, g.Id, g.Monster, WorldId: g.Id));
+    }
+
     static void GolemMoveLocked(Player player, GolemState.Golem g, (int X, int Y) to, double now, (int X, int Y)? fallbackToOwner = null)
     {
         if (now < g.NextMove || g.Monster.LastTarget is { } old && Dist(old, to) < 5 && now < g.Monster.Walk.ArrivesAt) return;
@@ -613,6 +626,7 @@ public static partial class Game
         if (player.Connection.LockstepClient)
         {
             if (!LockstepTakesMove(from, to)) return;
+            ResyncGuardianLocked(player, g, now);
             if (InAreaFrame(player))
             {
                 g.NextMove = now + .5;
@@ -814,22 +828,7 @@ public static partial class Game
                 : id != action.Target || Dist(m.Walk.Position(now), at) > a.Attack.Range + LivingCollision.Size(m) + 2) continue;
             bool landed = GolemHitLocked(player, g, a, id, m, now);
             if (!landed || area || !MinionMelee(player, a)) continue;
-            int? animatedSplash = AnimatedMinionSplashPenalty(g);
-            int SplashStat(uint n) => g.Monster.Mods.Effects[n] + GolemStat(a.Stats, n);
-            var regularSplash = animatedSplash is not null || MinionSupportMatches(a.Effect, "SupportMeleeSplash")
-                ? MeleeSplash.Settings(SplashStat, animatedSplash) : null;
-            bool fireOnly = regularSplash is null && g.Definition.Kind == "RagingSpirit"
-                && GolemStat(g.Player, Stat.SummonRagingSpiritMeleeSplashFireDamageOnly) != 0;
-            if ((regularSplash ?? (fireOnly ? MeleeSplash.Settings(SplashStat, inherentDamagePct: 0) : null)) is { } splash)
-            {
-                var splashAt = m.Walk.Position(now);
-                var spread = MinionDamageScale(a, splash.More, splash.More);
-                foreach (var (otherId, other) in player.Area.Monsters.ToArray())
-                    if (otherId != id && other.Hostile && !other.Dead && other.Life > 0
-                        && Dist(other.Walk.Position(now), splashAt) <= splash.Radius + LivingCollision.Size(other))
-                        ResolveGolemHitLocked(player, g, spread, otherId, other, now, 1, false, fireOnly);
-            }
-
+            MinionMeleeSplashLocked(player, g, a, id, m, now);
         }
         if (a.Effect == 5268)
         {
@@ -897,6 +896,25 @@ public static partial class Game
         }
     }
 
+    /// <summary>A minion's landed melee hit on <paramref name="id"/> splashes to the enemies around it (Melee Splash, an
+    /// animated minion's inherent splash, Raging Spirits' fire-only splash).</summary>
+    static void MinionMeleeSplashLocked(Player player, GolemState.Golem g, GolemState.Ability a, uint id, SpawnedMonster m, double now)
+    {
+        int? animatedSplash = AnimatedMinionSplashPenalty(g);
+        int SplashStat(uint n) => g.Monster.Mods.Effects[n] + GolemStat(a.Stats, n);
+        var regularSplash = animatedSplash is not null || MinionSupportMatches(a.Effect, "SupportMeleeSplash")
+            ? MeleeSplash.Settings(SplashStat, animatedSplash) : null;
+        bool fireOnly = regularSplash is null && g.Definition.Kind == "RagingSpirit"
+            && GolemStat(g.Player, Stat.SummonRagingSpiritMeleeSplashFireDamageOnly) != 0;
+        if ((regularSplash ?? (fireOnly ? MeleeSplash.Settings(SplashStat, inherentDamagePct: 0) : null)) is not { } splash) return;
+        var splashAt = m.Walk.Position(now);
+        var spread = MinionDamageScale(a, splash.More, splash.More);
+        foreach (var (otherId, other) in player.Area.Monsters.ToArray())
+            if (otherId != id && other.Hostile && !other.Dead && other.Life > 0
+                && Dist(other.Walk.Position(now), splashAt) <= splash.Radius + LivingCollision.Size(other))
+                ResolveGolemHitLocked(player, g, spread, otherId, other, now, 1, false, fireOnly);
+    }
+
     public static bool GolemHitLocked(Player player, GolemState.Golem g,
         GolemState.Ability a, uint id, SpawnedMonster target, double now)
         => ResolveGolemHitLocked(player, g, a, id, target, now, 1, false);
@@ -956,11 +974,13 @@ public static partial class Game
             || supported.Stats.ContainsKey(Stat.SupportPowerChargeOnCritDamagePlusPctFinalPerPowerCharge)
             || supported.Stats.ContainsKey(Stat.EnduranceChargeOnMeleeStunDamagePlusPctFinalPerEnduranceCharge)
             || supported.Stats.ContainsKey(Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal)
-            || supported.Stats.ContainsKey(Stat.SupportExecutionerDamageVsEnemiesOnLowLifePlusPctFinal))
+            || supported.Stats.ContainsKey(Stat.SupportExecutionerDamageVsEnemiesOnLowLifePlusPctFinal)
+            || supported.Stats.ContainsKey(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies))
             factor *= ConditionalSupportMore(supported.Stats, attack: !a.Attack.Spell,
                 chilled: target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
                 lowLife: FlaskRecovery.LowLife(target.Life, target.MaxLife),
                 fullLife: g.Monster.Life >= g.Monster.MaxLife, lifetap: false, poisonStacks: target.Poisons.Stacks(now),
+                bleeding: MinionMelee(player, a) && target.Bleeds.Burning,
                 powerCharges: g.CombatCharges?.Held(ChargeType.Power) ?? 0,
                 enduranceCharges: g.CombatCharges?.Held(ChargeType.Endurance) ?? 0);
         if (!a.Attack.Spell && !a.Attack.Secondary && g.Definition.Kind == "Spectre" && g.Monster.Variety?.Id is
@@ -996,6 +1016,10 @@ public static partial class Game
             + HighImpactDoubleDamage(target, now));
         MinionHitProfiles.TryGetValue(a, out var profile);
         var hitPacket = MinionHitAgainst(a, profile, target, now);
+        // Immolate: "Supported Skills have Added Fire Damage against Burning Enemies".
+        // shortcut: added as is, without the minion's own increases; scale it through GolemAbilities if it matters.
+        if (ImmolateAddedFire(player, supported.Stats, target, now) is { IsZero: false } immolate)
+            hitPacket = hitPacket.Add(DamageType.Fire, immolate);
         var rolled = GolemRollHit(hitPacket.Scale(factor), effects, a.Attack.Spell, AreaRng(player),
             fullLife, SkeletonWeaponTripleDamage(player, g, a, now), extraDoubleDamage);
         var random = AreaRng(player);
@@ -1051,6 +1075,10 @@ public static partial class Game
             ? new(physicalAttack ? rolled[DamageType.Physical].Min : 0, now, settings, random) : null;
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: from, cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale) is not { } hit) return false;
+        // Knockback Support and the minion's other knockback chances: pushed away from the minion.
+        if (damage > 0 && !target.Dead)
+            KnockbackOnHitLocked(player, target, effects.Stats, a.Stats, now, random, origin: from,
+                attackerSize: Math.Max(0, LivingCollision.Size(g.Monster)), attackerHasReversedStat: false, spell: a.Attack.Spell);
         if (!a.Attack.Spell && !a.Attack.Secondary && damage > 0)
             MinionGainsLifeOnHitLocked(player, g, a);
         if (damage > 0 && profile is not null)

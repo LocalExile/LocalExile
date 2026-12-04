@@ -105,8 +105,27 @@ public static partial class Game
         var fortAlly = MinionAllyFortificationLocked(player, minion, at, auraTime);
         Add(Stat.BaseCriticalStrikeMultiplierPlus, fortAlly.KingmakerCritMulti);
         AddMinionSigilLightning(player, at, auraTime, values);
+        // Headhunter's stolen monster auras make the player their source: "Nearby Allies have ..." (Speed Aura etc.),
+        // shown as his aura-source buff (UniqueBelts publishes it while the stolen mod lasts).
+        if (minion.Monster is not null && player.PlayerLife > 0 && !InTown(player)
+            && Dist(at, player.Walk.Position(auraTime)) <= StolenAllyAuraRadius)
+            foreach (var (row, stats) in StolenAllyAuras)
+                if (player.Area.Buffs.Has(player.Id, row, player.Id, auraSource: true))
+                    foreach (var (stat, value) in stats) Add(stat, value);
         return values;
     }
+
+    // shortcut: one radius (of Haste's monster_aura_speed, 50) for all five; the wiki gives each mod its own radius.
+    const int StolenAllyAuraRadius = 50;
+    /// <summary>The allied stolen monster auras (BuffDefinitions rows) and the stats they grant, as the player gets them.</summary>
+    static readonly (ushort Row, (uint Stat, int Value)[] Stats)[] StolenAllyAuras =
+    [
+        (89, [(Stat.AttackSpeedPlusPct, 40), (Stat.BaseCastSpeedPlusPct, 40), (Stat.BaseMovementVelocityPlusPct, 30)]), // Speed Aura
+        (88, [(Stat.PhysicalDamagePlusPct, 40)]),                                                                       // Large Physical Damage Aura
+        (94, [(Stat.AccuracyRatingPlusPct, 100), (Stat.CriticalStrikeChancePlusPct, 300)]),                              // Accuracy and Crits Aura
+        (92, [(Stat.MaximumLifePctToAddAsMaximumEnergyShield, 40)]),                                                    // Energy Shield Aura
+        (90, [(Stat.LifeRegenerationRatePerMinutePct, 240)]),                                                           // Life Regen Aura
+    ];
 
     /// <summary>The aura stats a Mercenary (an ally, not a minion) receives where it stands: every non-curse aura of its
     /// owner and of the other players whose radius reaches it, at the caster's own aura effect, as a minion gets them

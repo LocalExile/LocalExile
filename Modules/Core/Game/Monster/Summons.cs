@@ -1337,6 +1337,7 @@ public static partial class Game
         if (InTown(player)) return;
         await HitSummonsTick(player, now);
         await GuardianWeaponsTick(player);
+        if (state.Restored) await SyncAnimatedGuardianPanel(player);
         await SpectreChildrenTick(player);
         if (player.PlayerLife > 0 && state.LostPersistentOnDeath)
         {
