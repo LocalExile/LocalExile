@@ -43,6 +43,10 @@ Do not start the contract stage from a compressed summary. Open:
 
 The sub-plans repeat this list on purpose; if one is missing, stop and restore it before coding.
 
+The Stage 6 plan also contains the concrete evidence table ([06d](06d-migration-batches.md#evidence-table)),
+the fake-encounter test fixture ([06a](06a-contract-and-registry.md#tests)), and the public-hook
+decision ([06c](06c-mob-authoring.md#public-hook-decision)).
+
 ## Current exact state
 
 - Batch A code: `1d7fbc64d` table + Gruthkul, `7773ebc65` Ryslatha, `7fcb91834` Abberath,

@@ -192,6 +192,32 @@ Add to `tests/GameServer.Gateway.Tests/MonsterAi/AreaEncounterHostTests.cs` (or 
 
 No live area is needed; use the existing fake/area test harness.
 
+Illustrative fixture (compiles once the 06a types land; the first test to add):
+
+```csharp
+sealed class FakeEncounter : IEncounter
+{
+    public readonly List<string> Calls = [];
+
+    public Task Bind(Player viewer) { Calls.Add($"bind:{viewer.Id}"); return Task.CompletedTask; }
+    public Task Step(Player runner, double now) { Calls.Add("step"); return Task.CompletedTask; }
+    public Task Leaving(Player player) { Calls.Add($"leaving:{player.Id}"); return Task.CompletedTask; }
+    public void Stop() => Calls.Add("stop");
+}
+
+[Fact]
+public async Task Bind_runs_for_each_viewer_before_one_step()
+{
+    var fake = new FakeEncounter();
+    await RunHostPass(factory: _ => fake, viewers: [first, second]);
+
+    Assert.Equal([$"bind:{first.Id}", $"bind:{second.Id}", "step"], fake.Calls);
+}
+```
+
+`RunHostPass` is the small harness helper in the same test class; it drives the pass with the fake
+viewers and does not sleep. Add the mirror tests for `Leaving`/`Stop` and for `Register` replacement.
+
 ## Files
 
 - `Modules/Core/Game/Monster/AreaEncounterHost.cs` — registration, store, loop, cleanup.

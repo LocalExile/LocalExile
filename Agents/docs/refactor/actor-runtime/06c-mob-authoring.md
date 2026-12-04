@@ -77,6 +77,20 @@ with a real consumer and a test, not a public controller interface by accident.
 Do not add a second dispatcher. Delete or wire each dead hook with a real consumer; do not copy
 TrinityCore's full virtual surface.
 
+### Public hook decision
+
+Default: **no public hook**. Use data (`MonsterKit`) or an existing `MonsterKitHooks` delegate.
+Only when a real content/league mob cannot be expressed that way:
+
+- the gap must be a concrete behavior, not "it would be convenient";
+- add one narrowly scoped `MonsterKitHooks`-style delegate with a real consumer and a focused test;
+- do not expose `IMonsterController` wholesale or add a second dispatcher;
+- record the decision here and in the PR (`hook: <name>`, consumer, why data/hook was insufficient);
+- if the hook is only for Game-owned content, keep it internal and skip the public surface.
+
+A public interface is the last option, not the first; it becomes a mod binary contract and needs the
+same care as a public `Game` method.
+
 ### 4. Authored encounter
 
 Use when the mob needs:
