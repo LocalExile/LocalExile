@@ -38,6 +38,10 @@ public sealed record MonsterModSet(IReadOnlyList<ItemMod> Mods, IReadOnlyList<ui
             return count;
         }
     }
+
+    /// <summary>Permanent shrine buffs whose stats have already been folded into <see cref="Effects"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ushort>? ShrineBuffRows { get; init; }
 }
 
 /// <summary>

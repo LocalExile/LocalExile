@@ -9,7 +9,11 @@ namespace GameServer.Modules.Delve;
 public sealed partial class DelveModule
 {
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
-    public static void LoadDelveRoutesData() => DelveMine.LoadDepthScaling();
+    public static void LoadDelveRoutesData()
+    {
+        DelveMine.LoadDepthScaling();
+        CatchupDepths = ClientTables.Table("DelveCatchupDepths").ToDictionary(row => row.Int("Level"), row => row.Int("Depth"));
+    }
 
     static string DestinationFlag(IPlayer player) => $"Delve.Destination.{CharacterName(PlayerOf(player))}";
     sealed class Attempt(DelveMine.Plan plan, ISavedData account)
@@ -23,7 +27,19 @@ public sealed partial class DelveModule
         public uint Seed => Plan.SceneSeed == 0 ? DelveTerrain.Seed(Plan.From, Plan.To) : Plan.SceneSeed;
     }
     readonly ConcurrentDictionary<Guid, Attempt> _attempts = new();
+    static Dictionary<int, int> CatchupDepths = [];
     static int Price(int depth) => DelveMine.Scaling(depth).SulphiteCost;
+
+    static void PrepareNikoTunnel(IPlayer player)
+    {
+        var world = WorldOf(player);
+        var mine = DelveMine.Load(world.AccountData);
+        if (!mine.CanExtendNikoTunnel) return;
+        int highest = Math.Max(player.Level, world.GetLeagueCharacters().Select(character => character.Level).DefaultIfEmpty(0).Max());
+        int depth = CatchupDepths.GetValueOrDefault(highest);
+        if (depth > mine.Current.Depth)
+            DelveMine.Change(world.AccountData, current => current.ExtendNikoTunnel(depth));
+    }
 
     // Each native window starts at the current checkpoint; only the initial route contains the camp entrance.
     byte MineLevel(IModuleContext module, IPlayer player)

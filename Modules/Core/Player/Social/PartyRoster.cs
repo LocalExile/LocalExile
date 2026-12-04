@@ -542,6 +542,26 @@ public static class PartyRoster
         return true;
     }
 
+    public static async Task<bool> Promote(Player actor, string name)
+    {
+        uint party;
+        lock (Gate)
+        {
+            party = Find(actor);
+            if (party == 0) return false;
+            var members = Humans[party];
+            if (!ReferenceEquals(members[0], actor) || !Available(actor)) return true;
+            int target = members.FindIndex(1, member => Available(member) && InGame.ContainsKey(member)
+                && string.Equals(CharacterName(member), name, StringComparison.OrdinalIgnoreCase));
+            if (target < 0) return true;
+            var leader = members[target];
+            members.RemoveAt(target);
+            members.Insert(0, leader);
+        }
+        await Publish(party);
+        return true;
+    }
+
     public static async Task<bool> Kick(Player actor, string name)
     {
         uint party;

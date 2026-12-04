@@ -87,6 +87,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> own, uint id, SpawnedMonster target, double now)
     {
         var effects = fighter.Monster.Effects;
+        if (GolemStat(own, Stat.MinionsCannotTauntEnemies) != 0) return;
         // Keep the body's taunt and owner-granted modifiers, but resolve links from the accepted hit.
         long Current(uint direct, uint minionScoped) => (long)effects[direct]
             - GolemStat(fighter.Own, direct) - GolemStat(fighter.Own, minionScoped)

@@ -455,6 +455,7 @@ public static class RadiusJewelCatalogue
         AddMove(result, Stat.MeleeWeaponCriticalStrikeMultiplierPlus, Stat.BowCriticalStrikeMultiplierPlus);
         AddMove(result, Stat.MeleeAttacksUsableWithoutManaCost, Stat.BowAttacksUsableWithoutManaCost);
         AddMove(result, Stat.StaffBlockPct, Stat.WithBowAdditionalBlockPct);
+        AddMove(result, Stat.AreaOfEffectPlusPctWhileWieldingStaff, Stat.AreaOfEffectPlusPctWhileWieldingBow);
         return result;
     }
 

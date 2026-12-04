@@ -1988,8 +1988,14 @@ public sealed class ItemDrops
         if (uniqueMapPermillage > 0 && rng.Next(1000) < uniqueMapPermillage
             && UniqueMapDrop(monsterLevel, rng, itemLevel: monsterLevel + ItemLevelBonus(monster)) is { } uMap)
             return uMap;
-        if (maps.KeyOfTier(tier) is not uint hash || catalog.ByHash(hash) is not { Supported: true } type
-            || (mapTier <= 0 && monsterLevel < type.DropLevel)) return null;
+        return MapAtTier(tier, monsterLevel, monster, rng, increasedRarity, corruptEightMods, fromCampaign: mapTier <= 0);
+    }
+
+    public Drop? MapAtTier(int tier, int monsterLevel, MonsterRarity monster, Random rng, int increasedRarity,
+        bool corruptEightMods, bool fromCampaign = false)
+    {
+        if (maps?.KeyOfTier(tier) is not uint hash || catalog.ByHash(hash) is not { Supported: true } type
+            || (fromCampaign && monsterLevel < type.DropLevel)) return null;
         var item = ItemCatalog.Create(type) with { ItemLevel = (byte)Math.Clamp(monsterLevel + ItemLevelBonus(monster), 1, 100) };
         if (corruptEightMods)
         {

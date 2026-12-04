@@ -3,23 +3,24 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
-    // Party scaling:
-    // - Monster life per additional player: +50% normal, +60% magic, +80% rare, +100% unique (client.db GameConstants,
-    //   the party panel 0x14023bbc0).
-    // - Item quantity per additional player: +23% (PartyQuantityBonusPerAdditionalPlayer), +53% in HardMode
-    //   (PartyQuantityBonusPerAdditionalPlayerHardMode); no item rarity (PartyRarityBonusPerAdditionalPlayer 0).
-    // - Currency and gold: +100% more per additional player (3.26.0 patch notes). Divination cards are not named there; they
-    //   drop at the solo rate (not an item class of the party panel).
-    // - Uniques: the poewiki Partying table (27%/17% quantity/rarity equivalent for 2 players up to 112%/65% for 6)
-    //   multiplies out to about +50% uniques per additional player.
-    // - A mercenary is not a party member (3.29.0 patch notes): it adds no monster life, quantity or rarity.
-    // - Only living party members in the same instance (and within 220 cells of a kill) count; party members AFK in
-    //   another instance or a hideout add nothing.
-    // The quantity bonus applies to monster drops and to strongboxes other than Cartographer's and Diviner's; never to
-    // map drops or fixed league reward chests.
     const double PartyLootProximityCells = 220.0;
     const double PartyLootProximitySq = PartyLootProximityCells * PartyLootProximityCells;
     const double PartyUniquePerPlayer = 0.5;
+
+    sealed class PartyMembersRegistration(Func<Player, IReadOnlyList<Player>> provider) : IDisposable
+    {
+        public void Dispose() => Interlocked.CompareExchange(ref partyMembersProvider, null, provider);
+    }
+
+    static volatile Func<Player, IReadOnlyList<Player>>? partyMembersProvider;
+
+    public static IDisposable RegisterPartyMembers(Func<Player, IReadOnlyList<Player>> provider)
+    {
+        partyMembersProvider = provider;
+        return new PartyMembersRegistration(provider);
+    }
+
+    internal static IReadOnlyList<Player>? HumanPartyMembers(Player player) => partyMembersProvider?.Invoke(player);
 
     /// <summary>The items a party drops more of: armour, jewellery, gems and unique items (ClientStrings
     /// PartyModifierInfoHoverLootNoArgs, 3.29.3 client: "Armour, Jewellery, Currency, Gold, Gems and Unique Items";
