@@ -132,7 +132,7 @@ Fill this in as each family lands. `pending` is the only allowed placeholder; do
 | Family | Classes/areas | Commit | Live evidence (solo / co-op / reload) | Status |
 |---|---|---|---|---|
 | Act 6 | Ryslatha `2_6_11`; Abberath `2_6_8`; Tukohama `2_6_5`; Shavronne/Brutus `2_6_7_2` | `3e9a834c5` + `ff759f02b` | solo: Ryslatha `controller active` + `Parasite Spit`; Abberath jump-out markers + `Meteor Upheaval`; Tukohama `Sunder`; Shavronne `Lightning Pulse`/`Summon Tome`/`Barrage`; Ryslatha smoke after the context split (`Parasite Spit`, `Spawn Eggs`). reload: Game unloaded/loaded mid-Ryslatha (19:19:58/19:20:01), one action cadence after. leave/re-enter: no duplicate controller. Co-op: `pending` (private-arena `/goto` limit). | verified |
-| Act 7 | Maligaro `2_7_5_map`; Ralakesh `2_7_7`; Gruthkul `2_7_9` | `pending` | `pending` | pending |
+| Act 7 | Maligaro `2_7_5_map`; Ralakesh `2_7_7`; Gruthkul `2_7_9` | `8c38a9a1f` | solo: Gruthkul `controller active` + `[Gruthkul] Upheaval`/`Despair Wave 1`; Maligaro `Sanctum controller active` + `[Maligaro] Teleport Slam`; Ralakesh/Greust `controller active` + `[Greust] Spear Barrage`. No static fight store, no `using static Game`; Gruthkul's old `Tick` removed with the host move. Co-op: `pending`. | verified |
 | Act 8 | Tolman `2_8_8`; Gemling `2_8_9`; Dawn `2_8_12_2`; Dusk `2_8_7_2`; side bosses `2_6_9`, `2_6_13`, `2_8_2_1`, `2_8_5`, `2_8_6`, `2_8_11` | `pending` | `pending` | pending |
 | Act 9 | Shakari `2_9_4`; Garukhan/Kira `2_9_8`; Rotting Core `2_9_10_2`; General Adus/Basilisk/Mummy `2_9_9`, `2_9_6`, `2_9_3` | `pending` | `pending` | pending |
 | Act 10 | Plaguewing/Bannon `2_10_1`; Avarius `2_10_4`; Vilenta `2_10_7` | `pending` | `pending` | pending |
