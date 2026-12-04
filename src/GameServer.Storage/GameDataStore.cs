@@ -31,6 +31,7 @@ public sealed class GameDataStore : IDisposable
         string Source, string? Notes);
     public sealed record RewardPoolRow(string PoolId, string EntryId, double Weight, int MinLevel,
         int MinStack, int MaxStack, bool Enabled, string Source, string? Notes, string Confidence = "unknown");
+    public sealed record LootConstantRow(string Key, double Value, string Source, string Confidence, string? Notes);
     public sealed record UniqueDropLevelRow(string Name, string Tier, int MinDropLevel, string Source,
         string Confidence = "unknown");
     public sealed record ServerLevelAreaRow(string AreaId, bool Generated, uint? SeedInPlaceOfOne);
@@ -299,6 +300,7 @@ public sealed class GameDataStore : IDisposable
                   ON d.boss_id = o.boss_id AND d.item_id = o.item_id
                 WHERE d.enabled = 1
                 UNION ALL
+                -- an override-only pair: a drop_boss_items row, enabled or not, owns the pair, so a disabled item never drops
                 SELECT o.boss_id, o.item_id, 'unique', NULL, 'unknown', 'operator override', NULL, o.chance
                 FROM encounter_jewel_drop_overrides AS o
                 WHERE NOT EXISTS (SELECT 1 FROM drop_boss_items AS d WHERE d.boss_id = o.boss_id AND d.item_id = o.item_id)
@@ -417,6 +419,21 @@ public sealed class GameDataStore : IDisposable
             var rows = new List<UniqueDropLevelRow>();
             while (reader.Read())
                 rows.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2), reader.GetString(3), reader.GetString(4)));
+            return rows;
+        }
+    }
+
+    public IReadOnlyList<LootConstantRow> LoadLootConstants()
+    {
+        lock (_gate)
+        {
+            if (!TableExists("loot_constants")) return [];
+            using var command = Command("SELECT key, value, source, confidence, notes FROM loot_constants ORDER BY key");
+            using var reader = command.ExecuteReader();
+            var rows = new List<LootConstantRow>();
+            while (reader.Read())
+                rows.Add(new(reader.GetString(0), reader.GetDouble(1), reader.GetString(2), reader.GetString(3),
+                    reader.IsDBNull(4) ? null : reader.GetString(4)));
             return rows;
         }
     }

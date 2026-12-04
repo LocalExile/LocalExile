@@ -34,6 +34,12 @@ public sealed class DropDataTests
         Assert.Equal(0.50, drops.BossItems[("Metadata/Monsters/LeagueHarvest/Oshabi/OshabiBoss", "Forbidden Shako")].Chance);
         Assert.Equal("3.27.0", drops.ItemWeights[("card", "Metadata/Items/DivinationCards/DivinationCardRainOfChaos")].Patch);
 
+        Assert.Equal(3, LootConstants.Get("boss_first_kill.act.rares", -1, provider));
+        Assert.Equal(2, LootConstants.Get("boss_first_kill.act.currency", -1, provider));
+        Assert.Equal(2, LootConstants.Get("boss_first_kill.quest.rares", -1, provider));
+        Assert.Equal(1, new LootConstant("boss_first_kill.quest.currency", -1, provider).Value);
+        Assert.Equal(7.5, LootConstants.Get("no.such.key", 7.5, provider));
+
         CheckDisabledCardOverlays();
         CheckBadRowsFailTheLoad();
     }

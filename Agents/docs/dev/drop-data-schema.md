@@ -162,6 +162,15 @@ provenance. A change to the rows is a world update file (`sql/updates/pending_wo
   added to `drop_currency_weights` without a `core` source.
 
 
+## loot_constants
+
+Loot numbers that were literals in module code, one row each with its `source` and `confidence`
+(`verified`, `estimated`, `unknown`). Keys are `<area>.<thing>`, lowercase and dotted (for example
+`boss_first_kill.act.rares`). Rows load and validate with the drop tables (finite value, known confidence, non-empty
+source). Read them with `LootConstants.Get(key, fallback)`, or a `LootConstant` handle on a hot path (it re-reads only
+when the drop data revision changes). A missing key returns the fallback and logs
+`[drops] loot_constants: missing key <key>, using <fallback>` once per data revision.
+
 ## Future mapping work
 
 - `drop_card_areas.area_id` currently carries the PoEDB area name; map them to

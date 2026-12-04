@@ -20,7 +20,7 @@ manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for 
 | Divine Vessel | `ItemDrops.DivineVessel` | level 68+ or maps | 0.025/0.08/0.25/1.0 × `drop_divine_vessel_chance_pct` | `system_settings` | drop level: client; rate: unknown-source | unknown-source | `SpecialStashStackTests` | none |
 | Global rare drops | `ItemDrops.Roll` | Valdo box, Reliquary key, Reflecting Mist, Forbidden Tome | per-row chance | `drop_currency_sources` (GlobalRare) | unknown-source chances | partial | `LootSystemParityTests` | none |
 | Gold | `KillRewards`, `ItemDrops.Gold` | kills | caps 3.0/4.0, quality +2%/q | `GameConstants GoldPlusPercentPerQuality` | player rarity on gold: unknown-source | partial | none | 2026-12-02: gold per kill |
-| Campaign first-kill bonus | `ItemDrops.RollBossFirstKillBonus` | act/quest bosses | 3 rare + 2 currency / 2 + 1 | code | unknown-source | hardcoded | `CampaignRetailParityTests` | none |
+| Campaign first-kill bonus | `ItemDrops.RollBossFirstKillBonus` | act/quest bosses | 3 rare + 2 currency / 2 + 1 | `loot_constants` | unknown-source | partial | `CampaignRetailParityTests` | none |
 | Hillock starter | `ItemDrops.RollHillockStarterDrop` | Twilight Strand | 2 flasks, 2 wisdom, class weapon | code | unknown-source | hardcoded | `CampaignRetailParityTests` | 2026-12-02: Hillock drops |
 
 ## Bosses

@@ -85,6 +85,18 @@ public static class DropDataValidation
             Level("unique_drop_levels", $"name={r.Name}", "min_drop_level", r.MinDropLevel, 1);
             Confidence("unique_drop_levels", $"name={r.Name}", r.Confidence);
         }
+        Constants(store);
+    }
+
+    static void Constants(GameDataStore store)
+    {
+        foreach (var r in store.LoadLootConstants())
+        {
+            string key = $"key={r.Key}";
+            if (!double.IsFinite(r.Value)) Fail("loot_constants", key, "value", r.Value, "must be a finite number");
+            if (string.IsNullOrWhiteSpace(r.Source)) Fail("loot_constants", key, "source", r.Source, "must not be empty");
+            Confidence("loot_constants", key, r.Confidence);
+        }
     }
 
     static void Weight(string table, string key, string column, double value)

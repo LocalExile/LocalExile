@@ -1256,8 +1256,14 @@ public sealed class ItemDrops
         return WithRarity(RarityChances(rarity), increasedRarity, rarityMultiplier, mult);
     }
 
+    LootConstant FirstKillActRares => _firstKillActRares ??= new("boss_first_kill.act.rares", 3, _dropDataProvider);
+    LootConstant FirstKillActCurrency => _firstKillActCurrency ??= new("boss_first_kill.act.currency", 2, _dropDataProvider);
+    LootConstant FirstKillQuestRares => _firstKillQuestRares ??= new("boss_first_kill.quest.rares", 2, _dropDataProvider);
+    LootConstant FirstKillQuestCurrency => _firstKillQuestCurrency ??= new("boss_first_kill.quest.currency", 1, _dropDataProvider);
+    LootConstant? _firstKillActRares, _firstKillActCurrency, _firstKillQuestRares, _firstKillQuestCurrency;
+
     /// <summary>First-kill bonus loot for campaign quest bosses (2 guaranteed rares + 1 currency) and act bosses
-    /// (3 guaranteed rares + 2 currency), gated by <c>drop_first_kill_boss_bonus</c>. A server rule (no known retail
+    /// (3 guaranteed rares + 2 currency; counts from <c>loot_constants</c>), gated by <c>drop_first_kill_boss_bonus</c>. A server rule (no known retail
     /// source); it rolls with the boss kill's own rarity.</summary>
     public IReadOnlyList<Drop> RollBossFirstKillBonus(int monsterLevel, Random rng, bool actBoss = true,
         int increasedRarity = 0, double rarityMultiplier = 1, DropContext? context = null)
@@ -1268,8 +1274,8 @@ public sealed class ItemDrops
         int level = Math.Clamp(monsterLevel, 1, 100);
         int itemLevel = Math.Clamp(level + ItemLevelBonus(MonsterRarity.Unique), 1, 100);
         var chances = KillChances(MonsterRarity.Unique, increasedRarity, rarityMultiplier);
-        int rareCount = actBoss ? 3 : 2;
-        int currencyCount = actBoss ? 2 : 1;
+        int rareCount = Math.Max(0, (int)(actBoss ? FirstKillActRares.Value : FirstKillQuestRares.Value));
+        int currencyCount = Math.Max(0, (int)(actBoss ? FirstKillActCurrency.Value : FirstKillQuestCurrency.Value));
         var drops = new List<Drop>(rareCount + currencyCount);
         for (int i = 0; i < rareCount; i++)
         {

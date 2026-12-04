@@ -16,6 +16,69 @@ public static class GameDataDrops
     }
 
     public static void Reset() => DropDataProvider.Default.Reset();
+}
+
+/// <summary>Loot numbers kept in world.db's <c>loot_constants</c> (Agents/docs/dev/drop-data-schema.md), read from a drop
+/// snapshot. A missing key returns the caller's fallback and logs once per data revision.</summary>
+public static class LootConstants
+{
+    static readonly object Gate = new();
+    static readonly HashSet<(DropDataProvider, long, string)> Logged = [];
+
+    /// <summary>The value of <paramref name="key"/> in <paramref name="provider"/>'s snapshot (default provider when null).
+    /// For a hot path, use <see cref="LootConstant"/> to re-read only when the revision changes.</summary>
+    public static double Get(string key, double fallback, DropDataProvider? provider = null)
+    {
+        provider ??= DropDataProvider.Default;
+        if (provider.Current.LootConstantsOrEmpty.TryGetValue(key, out var row)) return row.Value;
+        LogMissing(provider, provider.Revision, key, fallback);
+        return fallback;
+    }
+
+    internal static void LogMissing(DropDataProvider provider, long revision, string key, double fallback)
+    {
+        lock (Gate)
+        {
+            if (!Logged.Add((provider, revision, key))) return;
+            if (Logged.Count > 4096) { Logged.Clear(); Logged.Add((provider, revision, key)); }
+        }
+        Console.WriteLine($"[drops] loot_constants: missing key {key}, using {fallback.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+    }
+}
+
+/// <summary>A cached handle to one <c>loot_constants</c> key: <see cref="Value"/> re-reads the snapshot only when the
+/// provider's revision changed, and allocates nothing.</summary>
+public sealed class LootConstant
+{
+    readonly DropDataProvider _provider;
+    readonly double _fallback;
+    long _revision = -1;
+    double _value;
+
+    public LootConstant(string key, double fallback, DropDataProvider? provider = null)
+    {
+        Key = key;
+        _fallback = fallback;
+        _value = fallback;
+        _provider = provider ?? DropDataProvider.Default;
+    }
+
+    public string Key { get; }
+
+    public double Value
+    {
+        get
+        {
+            long rev = _provider.Revision;
+            if (rev == Volatile.Read(ref _revision)) return _value;
+            double v;
+            if (_provider.Current.LootConstantsOrEmpty.TryGetValue(Key, out var row)) v = row.Value;
+            else { v = _fallback; LootConstants.LogMissing(_provider, rev, Key, _fallback); }
+            _value = v;
+            Volatile.Write(ref _revision, rev);
+            return v;
+        }
+    }
 
 }
 
@@ -31,7 +94,8 @@ public sealed class DropDataProvider
         IReadOnlyDictionary<(string Category, string ItemId), GameDataStore.ItemWeightRow> ItemWeights,
         IReadOnlyDictionary<string, IReadOnlyList<GameDataStore.BossPoolRow>>? BossPools = null,
         IReadOnlyDictionary<string, IReadOnlyList<GameDataStore.RewardPoolRow>>? RewardPools = null,
-        IReadOnlyDictionary<string, GameDataStore.UniqueDropLevelRow>? UniqueDropLevels = null)
+        IReadOnlyDictionary<string, GameDataStore.UniqueDropLevelRow>? UniqueDropLevels = null,
+        IReadOnlyDictionary<string, GameDataStore.LootConstantRow>? LootConstants = null)
     {
         static readonly IReadOnlyDictionary<string, IReadOnlyList<GameDataStore.BossPoolRow>> EmptyBossPools =
             new Dictionary<string, IReadOnlyList<GameDataStore.BossPoolRow>>(StringComparer.Ordinal);
@@ -42,6 +106,9 @@ public sealed class DropDataProvider
 
         public IReadOnlyDictionary<string, IReadOnlyList<GameDataStore.BossPoolRow>> BossPoolsOrEmpty => BossPools ?? EmptyBossPools;
         public IReadOnlyDictionary<string, IReadOnlyList<GameDataStore.RewardPoolRow>> RewardPoolsOrEmpty => RewardPools ?? EmptyRewardPools;
+        static readonly IReadOnlyDictionary<string, GameDataStore.LootConstantRow> EmptyLootConstants =
+            new Dictionary<string, GameDataStore.LootConstantRow>(StringComparer.Ordinal);
+        public IReadOnlyDictionary<string, GameDataStore.LootConstantRow> LootConstantsOrEmpty => LootConstants ?? EmptyLootConstants;
         public IReadOnlyDictionary<string, GameDataStore.UniqueDropLevelRow> UniqueDropLevelsOrEmpty => UniqueDropLevels ?? EmptyUniqueDropLevels;
 
         public static Snapshot Empty { get; } = new(
@@ -102,10 +169,11 @@ public sealed class DropDataProvider
             .ToDictionary(g => g.Key, g => (IReadOnlyList<GameDataStore.RewardPoolRow>)g.ToArray(), StringComparer.Ordinal);
         var uniqueDropLevels = store.LoadUniqueDropLevels()
             .ToDictionary(row => row.Name, StringComparer.OrdinalIgnoreCase);
+        var lootConstants = store.LoadLootConstants().ToDictionary(row => row.Key, StringComparer.Ordinal);
         Volatile.Write(ref _snapshot, new Snapshot(weights, sources, bosses, items, areas, cards, itemWeights,
-            bossPools, rewardPools, uniqueDropLevels));
+            bossPools, rewardPools, uniqueDropLevels, lootConstants));
         Volatile.Write(ref _hasTable, weights.Count + sources.Count + bosses.Count + items.Count + areas.Count + cards.Count
-            + itemWeights.Count + bossPools.Count + rewardPools.Count + uniqueDropLevels.Count > 0 ? 1 : 0);
+            + itemWeights.Count + bossPools.Count + rewardPools.Count + uniqueDropLevels.Count + lootConstants.Count > 0 ? 1 : 0);
         Interlocked.Increment(ref _dataRevision);
     }
 
