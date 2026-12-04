@@ -106,6 +106,9 @@ static partial class QuestobjectsRules
         lock (byChar) return byChar.GetValueOrDefault(CharacterName(player));
     }
 
+    /// <summary>S→C 0x007b kind of the Labyrinth's Divine Font window (LabyrinthCraftingWindow).</summary>
+    const byte DivineFontUi = 7;
+
     static Task SendFont(Player player, byte[] bytes, string log) =>
         player.Connection.Outbox is { } outbox ? outbox(bytes, log) : Send(player, bytes, log);
 
@@ -136,6 +139,10 @@ static partial class QuestobjectsRules
         }
         var session = GetOrCreateDivineFontSession(player, tier);
         await SendDivineFontOptions(player, session);
+        // 0x0246 only marks LabyrinthCraftingWindow dirty (0x140bc9ce0); the window opens on S→C 0x007b kind 7, whose
+        // event (slot 0x18f8) reaches the UI's opener (vtable +0xd50 → 0x140ddd4d0 → 0x140bc9be0). Without it the font
+        // lit up and no window opened (live 2026-12-02; /ui 7 at the font opened it).
+        await SendFont(player, InstanceWaypoints.OpenUi(DivineFontUi), "0x007b open the Divine Font window");
         List<Item> pending;
         lock (session.Gate)
         {
@@ -316,6 +323,23 @@ static partial class QuestobjectsRules
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         if (TryGetDivineFontSession(player) is not { } session) return;
+        // The client numbers the offered gems from 1 and sends 0 when the player declines them ("Are you sure you don't
+        // want to transform this gem?"), which still spends the use: read as 0-based, Confirm (1) was ignored and the
+        // decline (0) transformed the gem (live 2026-12-02).
+        if (choiceIndex == 0)
+        {
+            bool declined;
+            lock (session.Gate)
+            {
+                declined = session.RemainingUses > 0 && session.PendingResults.Count > 0;
+                if (declined) session.ConsumeUse();
+            }
+            if (!declined) return;
+            await SendDivineFontOptions(player, session);
+            await SendFont(player, InstanceLabyrinth.CraftResultOptionsList([]), "0x02a2 Divine Font clear results (declined)");
+            return;
+        }
+        choiceIndex--;
         Item chosen;
         uint expectedItemId;
         Item? expectedItem;

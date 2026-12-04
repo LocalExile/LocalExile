@@ -140,6 +140,7 @@ public sealed class QuestObjectsModule : IModule
             return true;
         });
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (conn, why) => BanditChoices.OnPlayerLeaving(conn, why));
+        GameEvents.MonsterKilled.Add(module.Manifest.Id, QuestobjectsRules.ArgusKilled);
         Console.WriteLine($"[gateway] quest engine: {string.Join(", ", acts)}");
         // The player's quest view: what their quest state shows them (the walls and blockers they have not opened, quest
         // objects and chests as they left them, NPCs, the opening tutorial) is theirs alone to see and to bump into.
@@ -167,6 +168,8 @@ public sealed class QuestObjectsModule : IModule
                 await QuestobjectsRules.SpawnHideoutClaim(player);
                 await SpawnLoreObjects(player);
                 await SpawnTrickChests(player);
+                await QuestobjectsRules.SpawnIzaroChests(player);
+                await QuestobjectsRules.SpawnArgus(player);
                 await TickBeacon(player);
                 await SyncWaypointTutorial(player);
                 if (player.Layout.Id == Act2Areas.VaalRuins)
@@ -261,6 +264,7 @@ public sealed class QuestObjectsModule : IModule
                 await SyncWaypointTutorial(player, usedWaypoint: nonTown);
                 return false;
             }
+            if (await QuestobjectsRules.OpenIzaroChest(player, use, requestedAt)) return true;
             if (player.TutorialChestId == use.TargetId && player.TutorialChest is { } tutorialChest)
             {
                 await OpenTutorialChest(player, use, tutorialChest, requestedAt);
