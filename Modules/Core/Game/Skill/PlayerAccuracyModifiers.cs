@@ -80,11 +80,11 @@ public static partial class Game
 
     /// <summary>Undeniable's "{0}% increased Attack Speed per 150 Accuracy Rating" (attack_speed_+%_per_200_accuracy_rating)
     /// with this hand's weapon and this skill's own accuracy (<paramref name="own"/>): the increase beyond what the pools
-    /// already counted from the character's accuracy (both without Blind). Zero without the stat.</summary>
-    internal static int AccuracyAttackSpeedDelta(Player player, SkillCatalog.Unarmed? weapon,
-        IReadOnlyDictionary<uint, int>? own, int effect)
+    /// already counted from the character's accuracy (both without Blind). Zero without the stat: the caller's player
+    /// stats are read, so the check costs one lookup.</summary>
+    internal static int AccuracyAttackSpeedDelta(Player player, IReadOnlyDictionary<uint, int> playerStats,
+        SkillCatalog.Unarmed? weapon, IReadOnlyDictionary<uint, int>? own, int effect)
     {
-        var playerStats = CharacterPlayerStats(player);
         if (playerStats.GetValueOrDefault(Stat.AttackSpeedPlusPctPer200AccuracyRating) is not (not 0 and var per150)) return 0;
         int rating = WeaponAccuracyFor(player, weapon, playerStats, own, effect, blind: false);
         return ActorScale.Saturate(((long)rating / 150 - player.Pools.Accuracy / 150) * per150);

@@ -41,8 +41,10 @@ public static partial class Game
         int rating = PlayerAccuracyModifiers.Selected(pools, profile, n => Own(n),
             Player(PlayerAccuracyModifiers.BootsMore), localDifference, blindLess);
         var accuracy = AttackAccuracyProfile.From(pools, player, Stats, own, offLocal) with { Rating = rating };
-        // Undeniable (as AccuracyAttackSpeedDelta): the off hand's own accuracy, without Blind like the pools' count.
-        int accuracySpeedDelta = Player(Stat.AttackSpeedPlusPctPer200AccuracyRating) is not (not 0 and var per150) ? 0
+        // Undeniable (as AccuracyAttackSpeedDelta): the off hand's own accuracy, without Blind like the pools' count. Only
+        // the default attack's row: a skill's main-hand speed already holds its own accuracy, and its off-hand row comes
+        // from SupportedOffHandAttackSeconds.
+        int accuracySpeedDelta = own is not null || Player(Stat.AttackSpeedPlusPctPer200AccuracyRating) is not (not 0 and var per150) ? 0
             : ActorScale.Saturate(((long)(blindLess == 0 ? rating : PlayerAccuracyModifiers.Selected(pools, profile, n => Own(n),
                 Player(PlayerAccuracyModifiers.BootsMore), localDifference, 0)) / 150 - pools.Accuracy / 150) * per150);
         // Critical chance: the off-hand weapon's base with its local mods, the same override and global increases.

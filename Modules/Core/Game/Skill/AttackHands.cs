@@ -260,7 +260,7 @@ public static partial class Game
             return Math.Max(TickSeconds, main.AttackMs / 1000d / Math.Max(0.01, 1 + speed / 100d));
         }
         int offSpeed = DefaultOffHandAttackSpeedPct(player.Pools, WeaponProfileFor(player, activeSet: true),
-            playerStats, main.IncreasedAttackSpeed(playerStats), AccuracyAttackSpeedDelta(player, off, null, effect: -1));
+            playerStats, main.IncreasedAttackSpeed(playerStats), AccuracyAttackSpeedDelta(player, playerStats, off, null, effect: -1));
         return DualWieldPanel.OffHandSeconds(off, offSpeed);
     }
 
