@@ -33,6 +33,12 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
     /// <summary>Resolves a WorldAreas Id (used by graph <c>subarea=...</c> tags) to its WorldAreas row index, or -1.</summary>
     public Func<string, int>? SubAreaWorldAreaRow { get; init; }
 
+    /// <summary>Resolves an area level to the <c>IncursionBrackets.Incursion_WorldAreasKey</c> WorldAreas row (<c>Incursion_Room1..10</c>), or -1.</summary>
+    public Func<int, int>? IncursionRoomWorldArea { get; init; }
+
+    /// <summary>Resolves an <c>IncursionRooms.HASH16</c> to its <c>PastARMFile</c> path, or null.</summary>
+    public Func<ushort, string?>? IncursionPastArm { get; init; }
+
     /// <summary>An area stat the server sends in 0x1d (1-based Stats ids), 0 when absent: what the generator reads through
     /// world +0x120's lookup (<c>0x142050dc0</c> and the league rolls). Without <see cref="Stats"/> every one is 0.</summary>
     public int Stat(int id) => Stats is { } s && s.TryGetValue(id, out int v) ? v : 0;
@@ -142,6 +148,7 @@ public static class LevelGenerator
     {
         if (!PortsLeaguePlugin(pluginId, state)) return null;
         if (pluginId == "ExpeditionPlugin") return "ExpeditionEncounter";
+        if (pluginId == IncursionPastGeneration.PluginId) return null;
         if (table is null) return null;
         var classes = table("MercenaryClasses");
         if (state[0] >= classes.Count || classes.Ref(state[0], 0x1c) is not (var feature and >= 0)) return null;
@@ -149,12 +156,13 @@ public static class LevelGenerator
         return feature < features.Count ? features.String(feature, 0) : null;
     }
 
-    /// <summary>Whether a listed terrain plugin's state is one whose extra terrain feature is ported
-    /// (<see cref="LeaguePluginFeature"/>): the client and the server then build the same level from it.</summary>
+    /// <summary>Whether a listed terrain plugin's state is one whose extra terrain feature or sub-area generation is ported
+    /// (<see cref="LeaguePluginFeature"/>, <see cref="IncursionPastGeneration"/>): the client and the server then build the same level from it.</summary>
     public static bool PortsLeaguePlugin(string? pluginId, ReadOnlySpan<byte> state) => pluginId switch
     {
         "ExpeditionPlugin" => state.Length >= 2 && (state[0] & 0x03) == 0 && state[0] >> 2 < 4,
         "MercenaryPlugin" => state.Length == 1,
+        IncursionPastGeneration.PluginId => IncursionPastGeneration.IsSupportedState(state),
         _ => false,
     };
 
@@ -172,14 +180,24 @@ public static class LevelGenerator
     /// (<see cref="LeaguePluginFeature"/>).</summary>
     public static GenerationResult Generate(TerrainCache files, AreaInfo area, uint seed, int topologyVariant = 60, LevelRandom? rng = null,
         List<string>? notes = null, Action<string, TileGraph>? onStage = null, LabyrinthNodeKey? labyrinthNode = null,
-        byte[]? delveTerrain = null, IReadOnlyDictionary<ushort, byte[]>? pluginStates = null)
+        byte[]? delveTerrain = null, IReadOnlyDictionary<ushort, byte[]>? pluginStates = null,
+        IReadOnlyList<(ushort Plugin, byte[] State)>? pluginStateList = null)
     {
         var pluginRows = new List<string>();
-        foreach (var (id, state) in pluginStates ?? new Dictionary<ushort, byte[]>())
+        var incursionEntries = new List<IncursionPastGeneration.Entry>();
+        IReadOnlyList<(ushort Plugin, byte[] State)> listedPlugins = pluginStateList
+            ?? (pluginStates is { Count: > 0 } ? [.. pluginStates.Select(p => (p.Key, p.Value))] : []);
+        foreach (var (id, state) in listedPlugins)
         {
             if (SupportsPluginState(id, state, area.TerrainPlugin, area.TerrainPluginId)) continue;
             if (id != area.TerrainPlugin && area.PluginName?.Invoke(id) is var name && PortsLeaguePlugin(name, state))
             {
+                if (name == IncursionPastGeneration.PluginId)
+                {
+                    var (roomHash, slot) = IncursionPastGeneration.DecodeState(state);
+                    incursionEntries.Add(new(roomHash, slot));
+                    continue;
+                }
                 if (LeaguePluginFeature(name, state, area.Table) is { } row) pluginRows.Add(row);
                 continue;
             }
@@ -201,10 +219,16 @@ public static class LevelGenerator
         var pool = ExtraRoomPool.Create(files.Raw, features);
         bool hideout = features.Any(f => f.Name == ExtraTerrainFeatures.DiscoverableHideout);
         // 0x141eca930 → 0x141ecb130: the area's own plugin, with the sent state or none; +0x20 adds its sub-area.
+        byte[]? ownState = pluginStates?.GetValueOrDefault(area.TerrainPlugin);
+        if (ownState is null && pluginStateList is not null)
+            for (int k = pluginStateList.Count - 1; k >= 0; k--)
+                if (pluginStateList[k].Plugin == area.TerrainPlugin) { ownState = pluginStateList[k].State; break; }
         var deepwater = area.TerrainPluginId == DeepwaterGeneration.PluginId
-            ? new DeepwaterGeneration(files, topology.Graph, pluginStates?.GetValueOrDefault(area.TerrainPlugin), r => area.SubAreaRow?.Invoke(r)) : null;
+            ? new DeepwaterGeneration(files, topology.Graph, ownState, r => area.SubAreaRow?.Invoke(r)) : null;
         if (deepwater is not null) notes.Add($"Deepwater grid {deepwater.Size}x{deepwater.Size}: " + string.Join(", ", deepwater.Cells.Select(c => $"{c.Room}/{c.Orientation}")));
-        var secondaries = SubAreas(files, area, topology.Graph, hideout, topologyVariant, pool, rng, notes, delveTerrain is not null, deepwater is not null);
+        var incursionPast = incursionEntries.Count > 0
+            ? new IncursionPastGeneration(files, incursionEntries, hash => area.IncursionPastArm?.Invoke(hash)) : null;
+        var secondaries = SubAreas(files, area, topology.Graph, hideout, topologyVariant, pool, rng, notes, delveTerrain is not null, deepwater is not null, incursionPast);
         var delve = delveTerrain is null ? null : new DelveGeneration(files, delveTerrain);
         var labyrinth = area.IsLabyrinth ? new LabyrinthPass(files.Raw, area.Id, area.IsLabyrinthBoss, labyrinthNode) : null;
         // A tile graph with sub-areas goes through the subgraph records too (0x142050560), as their primary.
@@ -217,7 +241,7 @@ public static class LevelGenerator
             var tiler = new DungeonTiler(files, rng, notes, pool)
             {
                 Hideout = hideout, Labyrinth = labyrinth, Delve = delve, Deepwater = deepwater, SanctumState = sanctumState,
-                Secondaries = secondaries, Master = area.Master, Town = area.IsTown,
+                IncursionPast = incursionPast, Secondaries = secondaries, Master = area.Master, Town = area.IsTown,
                 VaalSideArea = features.Any(f => f.Name == ExtraTerrainFeatures.VaalSideArea),
             };
             grid = tiler.Generate(topology.Graph, orientation);
@@ -255,7 +279,8 @@ public static class LevelGenerator
     /// mask. The node filter <c>0x14203cce0</c> (league= nodes) is left to <see cref="TileGraphGenerator.Prepare"/>,
     /// which stops on them.</summary>
     static List<SubArea> SubAreas(TerrainCache files, AreaInfo area, string graphPath, bool hideout, int variant,
-        ExtraRoomPool pool, LevelRandom rng, List<string> notes, bool delve = false, bool deepwater = false)
+        ExtraRoomPool pool, LevelRandom rng, List<string> notes, bool delve = false, bool deepwater = false,
+        IncursionPastGeneration? incursionPast = null)
     {
         var graph = TileGraph.Parse(files.Text(graphPath) ?? throw new FileNotFoundException(graphPath));
         var ids = new List<(string Id, string? Tag)>();
@@ -275,13 +300,26 @@ public static class LevelGenerator
                 else ids.Add((id, id));
             }
         var result = new List<SubArea>();
-        void Add(string id, IReadOnlyList<TopologyInfo>? topologies, ExtraFeatureRow? row = null, string? subAreaTag = null, int subAreaWorldArea = -1)
+        void Add(string id, IReadOnlyList<TopologyInfo>? topologies, ExtraFeatureRow? row = null, string? subAreaTag = null, int subAreaWorldArea = -1,
+            string? featureName = null, int featureWorldArea = -1)
         {
             var choices = Choices(topologies ?? throw new InvalidOperationException($"Unknown sub world area: {id}"), variant, id);
             var topology = choices[(int)rng.Next((uint)choices.Count)];
             int orientation = LevelRandom.OrientationFromMask(LevelRandom.OrientationMask(topology.Orientations), rng.Next(840u));
             notes.Add($"sub-area {id}: {topology.Graph}, orientation {orientation}");
-            result.Add(new SubArea(topology.Graph, orientation, row?.Name, row?.WorldArea ?? -1, subAreaTag, subAreaWorldArea));
+            result.Add(new SubArea(topology.Graph, orientation, row?.Name ?? featureName, row?.WorldArea ?? featureWorldArea, subAreaTag, subAreaWorldArea));
+        }
+        // IncursionPastPlugin's +0x20 (0x141f4c3b0 → 0x14204da40): runs in 0x14204dde0 before the graph's own sub-areas.
+        if (incursionPast is not null)
+        {
+            int wa = area.IncursionRoomWorldArea?.Invoke(area.Level) ?? -1;
+            if (wa < 0) throw new InvalidOperationException($"Invalid Incursion past area or level ({area.Level})");
+            for (int k = 0; k < incursionPast.Entries.Count; k++)
+            {
+                incursionPast.Entries[k].Record = 1 + result.Count;
+                Add($"IncursionPast#{k} (world area #{wa})", area.SubAreaRow?.Invoke(wa),
+                    featureName: IncursionPastGeneration.FeatureRow, featureWorldArea: wa);
+            }
         }
         foreach (var (id, tag) in ids)
             Add(id, area.SubArea?.Invoke(id), subAreaTag: tag, subAreaWorldArea: tag is null ? -1 : area.SubAreaWorldAreaRow?.Invoke(id) ?? -1);
@@ -312,6 +350,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     public DeepwaterGeneration? Deepwater { get; init; }
     /// <summary>SanctumPlugin state bytes (first room row, second/reward room row in Data/SanctumRooms), when sent by the server.</summary>
     public byte[]? SanctumState { get; init; }
+    public IncursionPastGeneration? IncursionPast { get; init; }
     /// <summary>The discoverable hideout rolled (generator +0xb).</summary>
     public bool Hideout { get; init; }
 
@@ -529,7 +568,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
             }
             else
             {
-                var t = i == 0 ? this : new DungeonTiler(files, rng, notes, pool) { Hideout = Hideout, Labyrinth = Labyrinth, Delve = Delve, Deepwater = Deepwater, Town = Town, _records = records, _areaMaster = _areaMaster,
+                var t = i == 0 ? this : new DungeonTiler(files, rng, notes, pool) { Hideout = Hideout, Labyrinth = Labyrinth, Delve = Delve, Deepwater = Deepwater, IncursionPast = IncursionPast, Town = Town, _records = records, _areaMaster = _areaMaster,
                     _fixHeights = Delve is not null && r.Path == DelveGeneration.CellGraph ? new(false) : _fixHeights };
                 t.Tilise(r, grid, records, i);
                 store = t._store;
@@ -761,6 +800,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         var graph = TileGraph.Parse(files.Text(graphPath) ?? throw new FileNotFoundException(graphPath));
         Delve?.Prepare(graph, graphPath, record, rng);
         Deepwater?.Prepare(graph, record, rng);
+        IncursionPast?.Prepare(graph, record);
         // A Sanctum floor's .dgr is one node tagged "land"; the client rebuilds the first graph (0x141f65080): 6 × 4
         // cells of 23 units, a node at cell (0, 0) with "default" for the server's first room and one at (4, 2) for its
         // second (0x141f65300: the room's .arm tag, any orientation). Without server data both are SanctumRooms row 0,
@@ -782,6 +822,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         notes.Add($"dungeon graph {graphPath}: {graph.Nodes.Count} nodes, {graph.Edges.Count} edges after exist rolls");
         var roomSet = RoomSetOf(master, masterPath);
         Delve?.Inject(roomSet, record);
+        IncursionPast?.Inject(roomSet, record);
         var map = new DungeonMap(graph.Width, graph.Height, unit, int.Parse(master.GetValueOrDefault("RoomOverlap", "1")));
         var swap = (master.TryGetValue("SwapDungeonDoorsFrom", out var from) ? TerrainText.Resolve(masterPath, from) : null,
             master.TryGetValue("SwapDungeonDoorsTo", out var to) ? TerrainText.Resolve(masterPath, to) : null);

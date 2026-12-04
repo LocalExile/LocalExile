@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Data.Terrain.Generation;
 using PlayerWalk = GameServer.Core.World.PlayerWalk;
 
 namespace GameServer.Modules.Incursion;
@@ -29,9 +30,8 @@ namespace GameServer.Modules.Incursion;
 /// and the run's outcome is applied to it and saved under the owner's character. The temple panel (0x223 state and 0x7b
 /// kind 0x18) opens at a run's start and closes at its end.</item>
 /// </list>
-/// Not built: the past section the client builds from the area header's Alva entries (and with it IncursionPortal2, a
-/// type the client knows only where that section was loaded, so the run ends on its timer), the Temple of Atzoatl area
-/// itself (and so the IncursionTempleReady flag that would offer it), and what a cursed treasure drops.
+/// Not built: IncursionPortal2 (its wire body is not captured yet, so the run ends on its timer), the Temple of Atzoatl
+/// area itself (and so the IncursionTempleReady flag that would offer it), and what a cursed treasure drops.
 /// </summary>
 public sealed class IncursionEncounter
 {
@@ -225,6 +225,103 @@ public sealed class IncursionEncounter
             layout.Id.StartsWith("Incursion_", StringComparison.Ordinal), rng, ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")));
     }
 
+    /// <summary><see cref="InstanceEvents.TerrainPluginStates"/>: when a new map rolls Alva's master mission, declares
+    /// up to <see cref="IncursionTables.SpotsPerArea"/> <c>IncursionPastPlugin</c> states so both the client and
+    /// <see cref="ServerLevels"/> generate each past room sub-area (<c>Incursion_Room*</c> / <c>roomsingle_1.dgr</c>)
+    /// beside the map.</summary>
+    public static IReadOnlyList<(ushort Plugin, byte[] State)>? PlanTerrain(AreaStatsRequest request)
+    {
+        if (IncursionTables.PluginId is not { } plugin || IncursionTables.RulesetRow is null || IncursionTemple.TempleGraph is null) return null;
+        if (IncursionTables.AreaId(request.Area) is not { Length: > 0 } areaId || !AllowsRandomLeagueEncounters(request.Area, areaId, request.Map)) return null;
+        var rollRng = new Random(unchecked((int)request.Seed) ^ 0x496e6375);
+        if (!Rolled(request.AreaStats ?? new Dictionary<uint, int>(), MapDevices.IsMapArea(request.Area),
+            areaId.StartsWith("Incursion_", StringComparison.Ordinal), rollRng, ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES"))))
+            return null;
+
+        int level = request.Map is { Area.Level: > 0 } map ? Math.Clamp(map.Area.Level, 1, 100) : ServerLevels.AreaLevel(areaId);
+        IncursionTemple? temple = null;
+        var opener = InGame.Keys.FirstOrDefault(p => !p.Closed
+            && string.Equals(CharacterName(p), request.Character, StringComparison.OrdinalIgnoreCase));
+        if (opener is not null) temple = IncursionTemple.FromJson(WorldOf(opener).CharacterData.Get(TempleKey));
+        temple ??= IncursionTemple.Create(request.Character, level);
+
+        var pickRng = new Random(unchecked((int)request.Seed) ^ 0x50617374);
+        var states = new List<(ushort Plugin, byte[] State)>(IncursionTables.SpotsPerArea);
+        var usedSlots = new HashSet<int>();
+        var usedClientSlots = new HashSet<int>();
+        var fillers = IncursionTables.FillerRooms.Where(r => r.Hash16 is > 0 and <= ushort.MaxValue && r.PastArm.Length > 0).ToList();
+
+        for (int i = 0; i < IncursionTables.SpotsPerArea; i++)
+        {
+            if (temple?.Pick(level, pickRng, usedSlots) is { } pick
+                && pick.Room >= 0 && pick.Room < IncursionTables.AllRooms.Count
+                && IncursionTables.AllRooms[pick.Room] is { Hash16: > 0 and <= ushort.MaxValue, PastArm.Length: > 0 } room
+                && temple.ClientSlotIndex(pick.Slot) is int clientSlot and >= 0)
+            {
+                usedSlots.Add(pick.Slot);
+                usedClientSlots.Add(clientSlot);
+                states.Add((plugin, IncursionPastGeneration.EncodeState((ushort)room.Hash16, clientSlot)));
+                continue;
+            }
+            if (fillers.Count == 0) break;
+            var filler = fillers[pickRng.Next(fillers.Count)];
+            int fallbackSlot = Enumerable.Range(0, IncursionTemple.RoomNodes).FirstOrDefault(s => !usedClientSlots.Contains(s), i % IncursionTemple.RoomNodes);
+            usedClientSlots.Add(fallbackSlot);
+            states.Add((plugin, IncursionPastGeneration.EncodeState((ushort)filler.Hash16, fallbackSlot)));
+        }
+        return states.Count > 0 ? states : null;
+    }
+
+    static IReadOnlyList<(ushort RoomHash, int ClientSlot)> DeclaredPastStates(Player player)
+    {
+        if (IncursionTables.PluginId is not { } plugin
+            || ServerLevels.PluginStateListOf(player.Layout.Id, player.Seed) is not { Count: > 0 } states) return [];
+        var list = new List<(ushort RoomHash, int ClientSlot)>();
+        foreach (var (id, state) in states)
+            if (id == plugin && IncursionPastGeneration.IsSupportedState(state))
+                list.Add(IncursionPastGeneration.DecodeState(state));
+        return list;
+    }
+
+    static List<DoodadRecord> PastRecordsOf(AreaLayout layout) =>
+        layout.Level?.Records.Where(r => r.FeatureRow == IncursionPastGeneration.FeatureRow).ToList() ?? [];
+
+    static PlacedRoom? FindPastRoom(DoodadRecord record, string? expectedArm)
+    {
+        if (!string.IsNullOrEmpty(expectedArm))
+            foreach (var room in record.Rooms)
+                if (string.Equals(room.Room.Path, expectedArm, StringComparison.OrdinalIgnoreCase)) return room;
+        return record.Rooms.OrderByDescending(r => r.Room.Width * r.Room.Height).FirstOrDefault();
+    }
+
+    static (int X, int Y) RoomCentreOf(PlacedRoom placed) =>
+        (placed.X * IncursionRoom.TileCells + placed.Room.Width * IncursionRoom.TileCells / 2,
+         placed.Y * IncursionRoom.TileCells + placed.Room.Height * IncursionRoom.TileCells / 2);
+
+    static bool InRecord(DoodadRecord record, (int X, int Y) c) =>
+        c.X >= record.X * IncursionRoom.TileCells && c.X < (record.X + record.W) * IncursionRoom.TileCells
+        && c.Y >= record.Y * IncursionRoom.TileCells && c.Y < (record.Y + record.H) * IncursionRoom.TileCells;
+
+    static (int X, int Y)? NearInRecord(AreaLayout layout, DoodadRecord record, (int X, int Y) target)
+    {
+        if (InRecord(record, target) && OnFloor(layout, target)) return target;
+        int x0 = Math.Max(0, record.X * IncursionRoom.TileCells);
+        int y0 = Math.Max(0, record.Y * IncursionRoom.TileCells);
+        int x1 = Math.Min(layout.GridW, (record.X + record.W) * IncursionRoom.TileCells);
+        int y1 = Math.Min(layout.GridH, (record.Y + record.H) * IncursionRoom.TileCells);
+        (int X, int Y)? best = null;
+        long bestDistSq = long.MaxValue;
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++)
+            {
+                if (!layout.WalkableFor(x, y, 0)) continue;
+                long dx = x - target.X, dy = y - target.Y;
+                long d2 = dx * dx + dy * dy;
+                if (d2 < bestDistSq) { bestDistSq = d2; best = (x, y); }
+            }
+        return best;
+    }
+
     // ---- the area ------------------------------------------------------------------------------------------------
 
     /// <summary>A new instance's incursion: up to three spots where a league encounter stands
@@ -234,11 +331,25 @@ public sealed class IncursionEncounter
     {
         var player = area.Player;
         var layout = player.Layout;
-        if (!AllowsRandomLeagueEncounters(player) || player.Instance is not { } instance || layout.Walkable is not { } walkable || !RolledFor(player, area.Seed, out var rng)) return Task.CompletedTask;
+        if (!AllowsRandomLeagueEncounters(player) || player.Instance is not { } instance || layout.Walkable is not { } walkable) return Task.CompletedTask;
+        Random rng;
+        int maxSpots;
+        if (layout.Level is not null)
+        {
+            var pastRecords = PastRecordsOf(layout);
+            if (pastRecords.Count == 0) return Task.CompletedTask;
+            rng = new Random(area.Seed ^ 0x496e6375);
+            maxSpots = Math.Min(IncursionTables.SpotsPerArea, pastRecords.Count);
+        }
+        else
+        {
+            if (!RolledFor(player, area.Seed, out rng)) return Task.CompletedTask;
+            maxSpots = IncursionTables.SpotsPerArea;
+        }
         var taken = area.Taken.ToList();
         var arrival = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY));
         var spots = new List<(int X, int Y)>();
-        for (int tries = 0; tries < IncursionTables.SpotsPerArea * 2 && spots.Count < IncursionTables.SpotsPerArea; tries++)
+        for (int tries = 0; tries < maxSpots * 2 && spots.Count < maxSpots; tries++)
         {
             if (AreaPopulation.EncounterSpot(area, taken, rng)
                 is not { } at) break;
@@ -263,7 +374,9 @@ public sealed class IncursionEncounter
     {
         if (IncursionTables.RulesetRow is not byte rules || player.Layout.Walkable is null) return [];
         bool has = LiveOf(player) is not null
-            || player.Instance?.World.Populated != true && RolledFor(player, AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed), out _);
+            || DeclaredPastStates(player).Count > 0
+            || (player.Layout.Level is null && player.Instance?.World.Populated != true
+                && RolledFor(player, AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed), out _));
         return has ? [($"0x001f ruleset IncursionRules (row {rules})", InstanceProtocol.AddRuleset(rules))] : [];
     }
 
@@ -611,31 +724,69 @@ public sealed class IncursionEncounter
         live.RoomObjects.Clear();
         live.Treasures.Clear();
         int level = run.Level;
-        var near = layout.Near(live.AlvaCell);
-        live.RoomCentre = OnFloor(layout, near) ? near : live.AlvaCell;
-        var centre = live.RoomCentre;
         var rng = new Random(run.Seed ^ 0x496e6375 ^ (run.Used + 1) * 7919);
 
-        // The room: the temple plan's slot's; a filler room when the plan draws nothing (the plan then does not advance).
+        // When IncursionPastPlugin generated the past room sub-area beside the map, place the run inside that sub-area
+        // rather than on the original map around Alva.
+        var pastRecords = PastRecordsOf(layout);
+        var declared = DeclaredPastStates(player);
+        int spotIndex = run.Used;
+        DoodadRecord? subRecord = spotIndex >= 0 && spotIndex < pastRecords.Count ? pastRecords[spotIndex] : null;
+        (ushort RoomHash, int ClientSlot)? decl = spotIndex >= 0 && spotIndex < declared.Count ? declared[spotIndex] : null;
+        var declaredRoom = decl is { } d ? IncursionTables.RoomByHash16(d.RoomHash) : null;
+
+        (int X, int Y) centre;
+        if (subRecord is not null)
+        {
+            var placed = FindPastRoom(subRecord, declaredRoom?.PastArm);
+            centre = placed is not null ? RoomCentreOf(placed)
+                : ((subRecord.X * 2 + subRecord.W) * IncursionRoom.TileCells / 2, (subRecord.Y * 2 + subRecord.H) * IncursionRoom.TileCells / 2);
+        }
+        else
+        {
+            var near = layout.Near(live.AlvaCell);
+            centre = OnFloor(layout, near) ? near : live.AlvaCell;
+        }
+        live.RoomCentre = centre;
+
+        // The room: match the generated past sub-area's slot & room when present, else draw from the owner's temple plan.
         var temple = live.Temple = await TempleFor(player, level);
-        var pick = live.Pick = temple?.Pick(level, rng);
+        IncursionTemple.PickedRoom? pick = null;
+        if (temple is not null && !temple.IsOpen)
+        {
+            if (decl is { } d2 && declaredRoom is not null
+                && temple.SlotNodeForClientSlot(d2.ClientSlot) is int slotNode
+                && temple.Rooms.TryGetValue(slotNode, out int roomRow) && roomRow == declaredRoom.Row)
+                pick = temple.PickForSlot(slotNode, level, rng);
+            pick ??= temple.Pick(level, rng);
+        }
+        live.Pick = pick;
+
         IncursionTables.Room? room;
         List<IncursionTables.Architect> architects;
         if (pick is null)
         {
             var fillers = IncursionTables.FillerRooms;
-            room = fillers.Count == 0 ? null : fillers[rng.Next(fillers.Count)];
+            room = declaredRoom ?? (fillers.Count == 0 ? null : fillers[rng.Next(fillers.Count)]);
             architects = ArchitectsFor(level, rng, null);
         }
         else
         {
-            room = IncursionTables.AllRooms[pick.Room];
+            room = declaredRoom ?? IncursionTables.AllRooms[pick.Room];
             architects = ArchitectsFor(level, rng, pick);
         }
         live.RoomId = room?.Id ?? "";
         live.Room = room is null ? null : IncursionRoom.Read(room.PastArm);
         // The ground the character lands on: a point of the room that is not on floor connected to it is not placed.
-        live.Landing = FitFloor(layout, centre, live.Room?.Telepad) ?? (OnFloor(layout, centre) ? centre : live.AlvaCell);
+        if (subRecord is not null)
+        {
+            var desired = live.Room?.Telepad is { } tp ? IncursionRoom.At(centre, tp) : centre;
+            live.Landing = FitFloor(layout, centre, live.Room?.Telepad)
+                ?? NearInRecord(layout, subRecord, desired)
+                ?? (OnFloor(layout, centre) ? centre : live.AlvaCell);
+        }
+        else
+            live.Landing = FitFloor(layout, centre, live.Room?.Telepad) ?? (OnFloor(layout, centre) ? centre : live.AlvaCell);
         var reach = layout.Walkable is { } walkable ? AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, live.Landing) : null;
         bool Reaches((int X, int Y) c) => OnFloor(layout, c) && (reach is null || reach[c.Y * layout.GridW + c.X]);
         (int X, int Y)? Fit((int X, int Y)? offset) =>

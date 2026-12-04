@@ -119,7 +119,7 @@ public static class ServerLevels
     static readonly ConcurrentDictionary<(string Area, uint Seed), int> PlayedCategories = new();
     // The terrain plugin states an (area, seed) is played with (0x1d extra data, InstanceEvents.TerrainPluginStates): the
     // client's plugin builds its part of the level from them. Part of the cache key (StatsKey).
-    static readonly ConcurrentDictionary<(string Area, uint Seed), IReadOnlyDictionary<ushort, byte[]>> PlayedPluginStates = new();
+    static readonly ConcurrentDictionary<(string Area, uint Seed), IReadOnlyList<(ushort Plugin, byte[] State)>> PlayedPluginStates = new();
     static readonly ConcurrentDictionary<(string Area, uint Seed), string> PlayedStatsKeys = new();
     static readonly Dictionary<(string Area, uint Seed), (int Level, string Stats, int Category, string States)> PlayedContexts = new();
     static readonly ConcurrentDictionary<uint, byte[]> DelveTerrains = new();
@@ -165,14 +165,24 @@ public static class ServerLevels
         else PlayedStatsKeys.TryRemove((areaId, seed), out _);
     }
 
-    /// <summary>The terrain plugin states (area, seed) is played with, null for none.</summary>
-    public static IReadOnlyDictionary<ushort, byte[]>? PluginStatesOf(string areaId, uint seed) =>
+    /// <summary>The terrain plugin states (area, seed) is played with (last per plugin), null for none.</summary>
+    public static IReadOnlyDictionary<ushort, byte[]>? PluginStatesOf(string areaId, uint seed)
+    {
+        if (!PlayedPluginStates.TryGetValue((areaId, seed), out var states) || states.Count == 0) return null;
+        var map = new Dictionary<ushort, byte[]>(states.Count);
+        foreach (var (plugin, state) in states) map[plugin] = state;
+        return map;
+    }
+
+    /// <summary>The ordered terrain plugin state list (area, seed) is played with (preserving repeated plugins such as
+    /// <c>IncursionPastPlugin</c>), null for none.</summary>
+    public static IReadOnlyList<(ushort Plugin, byte[] State)>? PluginStateListOf(string areaId, uint seed) =>
         PlayedPluginStates.TryGetValue((areaId, seed), out var states) && states.Count > 0 ? states : null;
 
-    // A short stable key of the states: the first 8 hex digits of SHA-256 over "id:hex;" per plugin, in id order.
-    static string StatesKey(IReadOnlyDictionary<ushort, byte[]>? states) => states is not { Count: > 0 } ? "" :
+    // A short stable key of the states: the first 8 hex digits of SHA-256 over "id:hex;" per entry, in order.
+    static string StatesKey(IReadOnlyList<(ushort Plugin, byte[] State)>? states) => states is not { Count: > 0 } ? "" :
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(
-            string.Concat(states.OrderBy(p => p.Key).Select(p => $"{p.Key}:{Convert.ToHexString(p.Value)};")))))[..8];
+            string.Concat(states.Select(p => $"{p.Plugin}:{Convert.ToHexString(p.State)};")))))[..8];
 
     /// <summary>(area, seed) is played without the terrain plugin states <see cref="PlayableSeed(string, uint, int, IReadOnlyDictionary{uint, int}?, int, IReadOnlyList{ValueTuple{ushort, byte[]}}?)"/>
     /// recorded: 0x1d carries other extra data in their place, so the client builds the level without them.</summary>
@@ -385,7 +395,7 @@ public static class ServerLevels
         IReadOnlyList<(ushort Plugin, byte[] State)>? pluginStates)
     {
         category = LeagueCategory.Clamp(category);
-        var states = (pluginStates ?? []).ToDictionary(p => p.Plugin, p => p.State);
+        IReadOnlyList<(ushort Plugin, byte[] State)> states = pluginStates is { Count: > 0 } ? [.. pluginStates] : [];
         string statesKey = StatesKey(states);
         lock (Gate)
         {
@@ -442,13 +452,18 @@ public static class ServerLevels
         {
             var files = Files();
             // The listed plugins are named as their states were composed (InstanceEvents.ComposeTerrainPluginStates).
-            var area = AreaInfo.Load(Read, areaId, areaLevel) with { PluginName = AreaTerrainPlugins.NameOf };
+            var area = AreaInfo.Load(Read, areaId, areaLevel) with
+            {
+                PluginName = AreaTerrainPlugins.NameOf,
+                IncursionRoomWorldArea = IncursionRoomWorldAreaFor,
+                IncursionPastArm = IncursionPastArmFor,
+            };
             if (PlayedStats.TryGetValue((areaId, seed), out var played) && played.Count > 0)
                 area = area with { Stats = played.ToDictionary(s => (int)s.Key, s => s.Value) };
             int category = CategoryOf(areaId, seed);
-            var pluginStates = PluginStatesOf(areaId, seed);
+            var pluginStates = PluginStateListOf(areaId, seed);
             var result = LevelGenerator.Generate(files, area, seed, topologyVariant: category, labyrinthNode: node,
-                delveTerrain: areaId == "Delve_Main" ? DelveTerrain(seed) : null, pluginStates: pluginStates);
+                delveTerrain: areaId == "Delve_Main" ? DelveTerrain(seed) : null, pluginStateList: pluginStates);
             var walk = Walkability.Build(result.Grid, t => files.Walk(t.Path));
             // The doodad stage stamps the doodads' collision into the grids (re/011 §6c).
             var doodads = new DoodadStage(files, result.Random, result.Grid, walk, []);
@@ -595,4 +610,53 @@ public static class ServerLevels
 
     // The WorldAreas row's area level (the generator's AreaInfo reads level-dependent rows); 1 without the table.
     public static int AreaLevel(string areaId) => Math.Max(1, Levels.GetValueOrDefault(areaId, 1));
+
+    // IncursionBrackets / IncursionRooms lookups for IncursionPastPlugin sub-areas (loaded from client.db once).
+    static readonly Lock IncursionGate = new();
+    static List<(int MinLevel, int WorldArea)>? _incursionBrackets;
+    static Dictionary<ushort, string>? _incursionPastArms;
+
+    static int IncursionRoomWorldAreaFor(int level)
+    {
+        var brackets = _incursionBrackets;
+        if (brackets is null)
+            lock (IncursionGate)
+            {
+                brackets = _incursionBrackets;
+                if (brackets is null)
+                {
+                    brackets = [];
+                    if (ClientTables.Has("IncursionBrackets"))
+                        foreach (var row in ClientTables.Table("IncursionBrackets"))
+                            if (row.IntOrNull("Incursion_WorldAreasKey") is int wa && wa >= 0)
+                                brackets.Add((row.IntOrNull("MinLevel") ?? 0, wa));
+                    _incursionBrackets = brackets;
+                }
+            }
+        int found = -1;
+        foreach (var (min, wa) in brackets)
+            if (min <= level) found = wa;
+        return found >= 0 ? found : brackets.Count > 0 ? brackets[0].WorldArea : -1;
+    }
+
+    static string? IncursionPastArmFor(ushort roomHash)
+    {
+        var arms = _incursionPastArms;
+        if (arms is null)
+            lock (IncursionGate)
+            {
+                arms = _incursionPastArms;
+                if (arms is null)
+                {
+                    arms = [];
+                    if (ClientTables.Has("IncursionRooms"))
+                        foreach (var row in ClientTables.Table("IncursionRooms"))
+                            if (row.IntOrNull("HASH16") is int h and > 0 and <= ushort.MaxValue
+                                && row.TextOrNull("PastARMFile") is { Length: > 0 } arm)
+                                arms[(ushort)h] = arm;
+                    _incursionPastArms = arms;
+                }
+            }
+        return arms.GetValueOrDefault(roomHash);
+    }
 }
