@@ -2225,12 +2225,10 @@ public static partial class Game
         // PlayerAccuracyModifiers -- read once here, once per pool build, not per hit.
         int chargeAccuracyMore = (int)Math.Clamp(RawAccuracy(Stat.DeadeyeAccuracyRatingPlusPctFinalPerFrenzyCharge)
             * sources.GetValueOrDefault(Stat.CurrentFrenzyCharges), int.MinValue, int.MaxValue);
-        // The Reliquarian's Ahn's Might: "{0}% more Accuracy Rating while at maximum Frenzy Charges". Its plain name is
-        // no stat, so the id stays as it is; the charges held decide here. Another more multiplier, folded into the
-        // charge one (rounded down to a whole percent).
-        if (RawAccuracy(Stat.ReliquarianAccuracyRatingPlusPctFinalWhileAtMaximumFrenzyCharges) is var maxFrenzyMore and not 0
-            && sources.GetValueOrDefault(Stat.CurrentFrenzyCharges) is var frenzyHeld and > 0
-            && frenzyHeld >= ChargeMaxima.Of(ChargeType.Frenzy, key => sources.GetValueOrDefault(key)))
+        // The Reliquarian's Ahn's Might: "{0}% more Accuracy Rating while at maximum Frenzy Charges". The condition engine
+        // (FoldPassiveConditions) keeps the id only while the condition holds, "count as at maximum" included; this
+        // applies its value as another more multiplier, folded into the charge one (rounded down to a whole percent).
+        if (RawAccuracy(Stat.ReliquarianAccuracyRatingPlusPctFinalWhileAtMaximumFrenzyCharges) is var maxFrenzyMore and not 0)
             chargeAccuracyMore = (int)Math.Clamp(
                 (100L + chargeAccuracyMore) * Math.Max(0L, 100L + maxFrenzyMore) / 100 - 100, int.MinValue, int.MaxValue);
         int ResolveAccuracy(long basis, long increased) => PlayerAccuracyModifiers.Calculate(basis, increased,
