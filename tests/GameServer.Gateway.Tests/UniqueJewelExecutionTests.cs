@@ -75,6 +75,7 @@ public class UniqueJewelExecutionTests
                 Assert.NotEmpty(available);
                 Assert.DoesNotContain(target.GraphId, available.Keys);
                 Assert.All(available, pair => Assert.Contains(socket, pair.Value));
+                Assert.All(available.Keys, node => Assert.False(tree.Find(node)!.IsJewelSocket)); // Passage: no sockets.
                 Assert.Empty(Game.AllocationBypassNodes(player, [socket], skipItemId: 2));
                 Assert.Empty(Game.AllocationBypassNodes(player, [target.GraphId]));
                 if (target.Name == "Supreme Ego") Assert.Contains((ushort)9015, available.Keys);

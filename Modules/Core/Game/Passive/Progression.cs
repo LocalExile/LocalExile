@@ -2674,7 +2674,7 @@ public static partial class Game
                 if (ImpossibleEscapeCatalogue.ForStoredValue(escape.Value) is { GraphId: var keystone })
                     foreach (ushort node in tree.NodesInRadius(keystone, escape.Radius))
                         if (node != keystone && tree.Find(node) is { IsAscendancy: false, IsStart: false,
-                            IsMastery: false, IsProxy: false, IsExpansion: false })
+                            IsMastery: false, IsProxy: false, IsExpansion: false, IsJewelSocket: false })
                         {
                             if (!result.TryGetValue(node, out var providers)) result[node] = providers = [];
                             providers.Add(socket);

@@ -104,10 +104,11 @@ public static class RadiusJewelCatalogue
         _ => (0, 0),
     };
 
-    /// <summary>Whether the jewel's allocation rule can reach this ordinary passive. Intuitive Leap accepts every
-    /// passive in its disc; Thread of Hope follows the wiki and does not enable jewel sockets in its ring.</summary>
+    /// <summary>Whether the jewel's allocation rule can reach this ordinary passive. No Passage jewel (Intuitive Leap,
+    /// Thread of Hope, Impossible Escape) enables a jewel socket in its radius (poewiki "Jewel", "Intuitive Leap",
+    /// "Thread of Hope").</summary>
     public static bool BypassIncludes(Conversion conversion, PassiveTree.Node node) =>
-        conversion.AllocateDisconnected && !(conversion.Ring > 0 && node.IsJewelSocket)
+        conversion.AllocateDisconnected && !node.IsJewelSocket
             && (!conversion.KeystonesOnly || node.IsKeystone);
 
     /// <summary>A per-node stat scaling: count <see cref="Count"/> on allocated or unallocated passives in radius,

@@ -52,8 +52,9 @@ why `RingRadii` returns 960-1320, 1320-1680, 1680-2040, 2040-2400 and 2400-2880.
 
 For stat effects, the same node exclusions as the timeless radius apply: class starts, jewel sockets, ascendancy nodes,
 masteries, proxy/expansion nodes and cluster-jewel passives are not ordinary passive-tree nodes for this purpose. The
-socket itself is excluded. The allocation bypass may target any ordinary passive node in the disc/ring, including jewel
-sockets, notables and keystones, but not starts, ascendancy, masteries, proxy/expansion or cluster nodes. A passive
+socket itself is excluded. The allocation bypass may target any ordinary passive node in the disc/ring, notables and
+keystones included, but not jewel sockets, starts, ascendancy, masteries, proxy/expansion or cluster nodes (poewiki
+"Jewel", "Intuitive Leap", "Thread of Hope", "Impossible Escape": no Passage jewel enables a jewel socket). A passive
 conquered by a timeless jewel cannot be modified by another jewel; the client enforces this and Path of Building's
 radius functions skip `node.conqueredBy` nodes, so the radius layer must do the same. Anoint-only passives
 (`PassiveSkills.IsAnointmentOnly`: Blight's 29 special notables and Worship the Blightheart) sit in a hidden graph
@@ -286,9 +287,9 @@ jewel's disc/ring stand without a path to the class start. Thread of Hope select
 server's `OrdinaryPassiveRules` allows a bypass node that is not otherwise connected, but it does **not** make that
 node a bridge: its neighbours are only reachable when the bypass node is itself adjacent to the normal connected
 component (Path of Building's dependency model, and the PoEDB Intuitive Leap restriction). The bypass map records the
-provider socket(s), and a bypass node is only honoured when one provider socket is itself connected to the tree. Thread
-of Hope follows the wiki and does not enable jewel sockets in its ring; Intuitive Leap does. The bypass set is rebuilt
-from the candidate allocation, and taking the jewel out is refused while a passive still depends on it.
+provider socket(s), and a bypass node is only honoured when one provider socket is itself connected to the tree. No
+Passage jewel enables a jewel socket (Thread of Hope, Intuitive Leap and Impossible Escape alike). The bypass set is
+rebuilt from the candidate allocation, and taking the jewel out is refused while a passive still depends on it.
 `PassiveTree.NodesInRing` uses the client's inclusive-inner/inclusive-outer check.
 
 **Unnatural Instinct** (Viridian, Small, limit 1) zeroes allocated small passives in radius and grants the stats of
