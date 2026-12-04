@@ -42,12 +42,14 @@ public static partial class Game
         var scheduler = SchedulerFor(area);
         var executor = ExecutorFor(area);
         var runtime = RuntimeFor(area);
+        var host = HostFor(area);
         long expected = executor.Completed + executor.Cancelled + executor.ActiveCount;
         string invariant = executor.Started == expected ? "ok" : $"BROKEN expected={expected}";
         Console.WriteLine($"[gateway] ai ownership area {area.Frame}: scheduler={scheduler.Count} "
             + $"planned={scheduler.Planned} "
             + $"budgetHits={runtime.Budget.Overruns} tickMs={runtime.Budget.LastMilliseconds:0.000} "
             + $"paths={runtime.Cadence.Paths.LastServed} pathDeferred={runtime.Cadence.Paths.Deferred} "
+            + $"host={host.Passes} hostSkipped={host.Skipped} "
             + $"started={executor.Started} completed={executor.Completed} rejected={executor.Rejected} "
             + $"cancelled={executor.Cancelled} active={executor.ActiveCount} pending={executor.PendingCount} "
             + $"invariant={invariant}");
@@ -77,6 +79,7 @@ public static partial class Game
             if (a.Frame % 600 == 0) TraceOwnership(a);
         }, order: -1, source: source);
         area.Systems.Add("monster ai", AreaPhase.Ai, a => AreaMonsterAiNext(a, frames), source: source);
+        area.Systems.Add("encounter host", AreaPhase.Ai, a => AreaEncountersNext(a, frames), order: 1, source: source);
     }
 
     /// <summary>The area's one AI pass on the new path. The scheduler has already opened the frame's due set; this pass
