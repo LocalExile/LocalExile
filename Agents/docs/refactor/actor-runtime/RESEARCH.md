@@ -35,6 +35,22 @@ not executed, and the maintainer can approve them.
 | 5 - King + cleanup | Keep async methods alive, Task cancellation, Assembly unloadability, State, Single Writer | the King is a long-lived task; cancellation and hot-reload ownership are the main risks |
 | 6 - final validation | Feature Flag, Characterization Testing, Assembly unloadability, Single Writer | retire temporary switches, prove behavior, prove unload, prove one writer |
 
+## Decisions backed by the pack
+
+| Decision in this plan | Source | Stage |
+|---|---|---|
+| migrate one boss/family at a time; keep the old path callable | Strangler Fig, Branch by Abstraction | 0-5 |
+| keep a co-existence period, then remove the old registration and gate | Parallel Change, Feature Flag | 1-6 |
+| the host is a seam; `Bind`/`Step` are enabling points | Legacy Seam | 1-4 |
+| one area pass, one step per encounter per frame | Game Loop, Update Method | 1-4 |
+| no universal `Entity`/ECS; keep `SpawnedMonster` | Update Method (scheduling only), Game AI Pro | 3-6 |
+| authored phases/FSMs remain; ownership is what changes | State, Game AI Pro, Siu et al. | 2-5 |
+| host pass and King task must be stored, observed and cancelled | Keep async methods alive, TAP, Task cancellation | 1-5 |
+| `_ = Run(...)`/`_ = new Fight(...).Run()` are lifetime bugs | Keep async methods alive | 3-5 |
+| hot reload must release tasks and static references | Assembly unloadability | 1-6 |
+| parity tests record current behavior before changing ownership | Characterization Testing | 1-6 |
+| one writer per body/encounter; gates are not ownership | Single Writer Principle | 1-6 |
+
 ## Migration mechanics
 
 ### Strangler Fig
