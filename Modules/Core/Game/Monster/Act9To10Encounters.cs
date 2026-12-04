@@ -94,12 +94,12 @@ public static class Act9To10Encounters
         lifetime?.Own(PlaguewingBannonEncounter.CleanupOnUnload());
 
         // Act 10 — Avarius, Reassembled (2_10_4 Desecrated Chambers)
-        GameEvents.AreaTick.Add(id, GameEvents.InArea(AvariusReassembledEncounter.Area, AvariusReassembledEncounter.Tick));
+        BindEncounter(new(AvariusReassembledEncounter.Area, nameof(AvariusReassembledEncounter), null, AvariusReassembledEncounter.HostStep));
         GameEvents.PlayerLeaving.Add(id, (player, _) => AvariusReassembledEncounter.Leaving(player));
         lifetime?.Own(AvariusReassembledEncounter.CleanupOnUnload());
 
         // Act 10 — Vilenta (2_10_7 Control Blocks)
-        GameEvents.AreaTick.Add(id, GameEvents.InArea(VilentaEncounter.Area, VilentaEncounter.Tick));
+        BindEncounter(new(VilentaEncounter.Area, nameof(VilentaEncounter), VilentaEncounter.Bind, VilentaEncounter.HostStep));
         GameEvents.PlayerLeaving.Add(id, (player, _) => VilentaEncounter.Leaving(player));
         lifetime?.Own(VilentaEncounter.CleanupOnUnload());
     }

@@ -79,16 +79,25 @@ public static class VilentaEncounter
 
     static readonly RuleTable<InstanceState, Fight> Fights = new();
 
+    /// <summary>Per-viewer arena doors, synced before the one host step.</summary>
+    public static Task Bind(Player player)
+    {
+        if (player.Layout.Id == Area && FightFor(player, out var fight))
+            SyncGatesForPlayer(player, fight.Gates);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>One step from the area host: the host already owns the single pass and the runner.</summary>
+    internal static async Task HostStep(Player player)
+    {
+        if (!Current(player) || !FightFor(player, out var fight)) return;
+        await fight.Step(player, AreaTime(player));
+    }
+
+    /// <summary>The rollback path until Batch E's co-op check: the old per-player tick with its gate.</summary>
     public static async Task Tick(Player player)
     {
-        if (player.Layout.Id != Area || !CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
-            return;
-        if (!Fights.TryGetValue(player.Instance, out var fight))
-        {
-            bool present = player.Area.Monsters.Values.Any(m => m.Variety?.Id == Vilenta);
-            if (!present) return;
-            fight = Fights.GetValue(player.Instance, _ => new Fight(player));
-        }
+        if (!Current(player) || !FightFor(player, out var fight)) return;
         await fight.Gate.WaitAsync();
         try
         {
@@ -97,6 +106,22 @@ public static class VilentaEncounter
                 await fight.Step(player, AreaTime(player));
         }
         finally { fight.Gate.Release(); }
+    }
+
+    static bool Current(Player player) =>
+        player.Layout.Id == Area && CurrentGameWork && player.Connection.PlayerSent
+        && !player.Closed && !player.LeavingArea && !player.Paused;
+
+    static bool FightFor(Player player, out Fight fight)
+    {
+        if (Fights.TryGetValue(player.Instance, out fight!)) return true;
+        if (!player.Area.Monsters.Values.Any(m => m.Variety?.Id == Vilenta))
+        {
+            fight = null!;
+            return false;
+        }
+        fight = Fights.GetValue(player.Instance, _ => new Fight(player));
+        return true;
     }
 
     public static async Task Leaving(Player player)
