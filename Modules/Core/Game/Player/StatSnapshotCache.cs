@@ -91,9 +91,11 @@ public static partial class Game
             recoveryGet, player.Pools.Life, player.Pools.EnergyShield,
             LifeRegenerationKeystoneFactor(name => stats.GetValueOrDefault(name)));
         uint recoveryMargin = PetrifiedBlood.RecoveryMargin(lifeRegenPerMinute / 60);
+        var pools = player.Pools;
+        int evasion = PlayerEvasion(player, stats);
         return new()
         {
-            Stats = stats, Pools = player.Pools with { Evasion = PlayerEvasion(player, stats) },
+            Stats = stats, Pools = evasion == pools.Evasion ? pools : pools with { Evasion = evasion },
             Skills = SkillsFor(player), Items = ItemsFor(player), ClassRow = player.Character.ClassRow,
             MainRow = mainRow, OffRow = offRow,
             MainInactive = [.. mainRow.Select(i => IsInactive(player, i.Id))], OffInactive = [.. offRow.Select(i => IsInactive(player, i.Id))],
