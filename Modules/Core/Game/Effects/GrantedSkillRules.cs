@@ -445,7 +445,7 @@ public static partial class Game
         // effect_skills table (how "area"): a ground effect, a chain or a storm is not one hit because its stat set
         // has damage. A row may ask for several hits (hits, every, spread): a storm's bolts around the spot.
         TriggeredSkillExecutor area = null!;
-        area = new("area", (_, grant) => TriggeredAreaOf(grant.EffectId) is not null,
+        area = new("area", (_, grant) => grant.EffectId != ShieldShatterEffect && TriggeredAreaOf(grant.EffectId) is not null,
             (fire, grant) =>
             {
                 var player = fire.Conn;
