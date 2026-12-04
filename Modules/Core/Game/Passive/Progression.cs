@@ -1238,8 +1238,9 @@ public static partial class Game
         flagReads.MarkRead("_if_left_ring_is_magic_item");
         flagReads.MarkRead("_if_right_ring_is_magic_item");
         conditionFlags = flagReads;
+        var qualifiedItemStats = WornItemSum(player, itemBonuses);
         int qualifiedItemReservationPercent = LifeReservation.ItemPercentStat is var itemReservationKey
-            ? WornItemSum(player, itemBonuses).GetValueOrDefault(itemReservationKey)
+            ? qualifiedItemStats.GetValueOrDefault(itemReservationKey)
             : 0;
         sourcesKey = sourcesKey with
         {
@@ -1254,6 +1255,7 @@ public static partial class Game
         var conditionSubject = ConditionSubject(rawAttributes, active, equippedActive);
         var sources = ItemModStats.Plus(FoldPassiveConditions(passives, conditionSubject, out bool hasConditionalPassives),
             ItemModStats.Global(itemBonuses, ItemsFor(player).Mods, Stats, conditionSubject));
+        ApplyRecentManaDamageCap(sources, qualifiedItemStats, passives, recentAmounts);
         // The tree's base_devotion and the item's ..._per_10_devotion stats meet here: replace the latter with their
         // normal stat at floor(Devotion / 10) steps before the pools and panels read this view.
         DevotionStats.Apply(sources, Stats, conditionFlags);

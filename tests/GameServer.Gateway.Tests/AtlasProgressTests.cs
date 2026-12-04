@@ -82,13 +82,13 @@ public sealed class AtlasProgressTests
         Assert.NotEqual(0, split[7 + alleyways.Row / 8] & (1 << (alleyways.Row & 7)));
         Assert.NotEqual(0, split[7 + 22 + Chateau.Row / 8] & (1 << (Chateau.Row & 7)));
         Assert.Equal(0, split[7 + 22 + alleyways.Row / 8] & (1 << (alleyways.Row & 7)));
-        Assert.All(AtlasProgress.FullMessage(new HashSet<string>(), new HashSet<string>())[7..], b => Assert.Equal(0, b));
+        Assert.All(AtlasProgress.FullMessage(new HashSet<string>(), new HashSet<string>())[29..], b => Assert.Equal(0, b));
         Assert.Equal(new byte[] { 0x01, 0xa4, 0x9a, 0x23, 0, 0, 0x02 }, AtlasProgress.NodeMessage(Chateau));
         Assert.Equal(new byte[] { 0x01, 0xa4, 0x9a, 0x23, 0, 0, 0x00 }, AtlasProgress.NodeMessage(Chateau, bonus: false));
         byte[] empty = AtlasProgress.EmptyMessage();
         Assert.Equal(split.Length, empty.Length);
         Assert.Equal(split[..7], empty[..7]);
-        Assert.All(empty[7..], b => Assert.Equal(0, b));
+        Assert.Equal(AtlasProgress.FullMessage(new HashSet<string>(), new HashSet<string>())[7..], empty[7..]);
     }
 
     [Fact]

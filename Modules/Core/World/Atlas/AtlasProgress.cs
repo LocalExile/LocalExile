@@ -38,12 +38,13 @@ public static class AtlasProgress
     /// RandomContent nodes).</summary>
     const int MaskRows = 170, MaskBytes = 22;
 
-    static (IReadOnlyList<Node> Maps, IReadOnlySet<int> OnAtlas, IReadOnlyDictionary<string, Node> ByArea) Loaded = default!;
+    static (IReadOnlyList<Node> Maps, IReadOnlySet<int> OnAtlas, IReadOnlySet<int> Sockets,
+        IReadOnlyDictionary<string, Node> ByArea) Loaded = default!;
 
     public static IReadOnlyList<Node> Maps => Loaded.Maps;
 
     /// <summary>Every AtlasNode row the client draws (NotOnAtlas false, row &lt; 170), including voidstone
-    /// sockets and pinnacle bosses. The first 0x1a3 mask uses this so the bottom citadels stay on screen.</summary>
+    /// sockets and pinnacle bosses. These rows include non-map UI anchors, not just completable maps.</summary>
     public static IReadOnlySet<int> OnAtlasRows => Loaded.OnAtlas;
 
     public static Node? Find(string idOrName) => Maps.FirstOrDefault(n =>
@@ -262,15 +263,13 @@ public static class AtlasProgress
         return mask;
     }
 
-    /// <summary>S→C 0x1a3 with empty masks. The client rebuilds its instance per area and treats a filled 0x1a3 as a
-    /// burst of completions (chat / notifications); this only clears the two AtlasNode sets. Completed maps then go
+    /// <summary>S→C 0x1a3 clearing map completion while retaining the four socket anchors. Completed maps then go
     /// out as 0x1a4. <paramref name="voidstones"/> is the +0xd0f8 T16 region mask and is kept across a progress reset.
     /// <paramref name="tangleCount"/> (+0xc408) and <paramref name="cleansingCount"/> (+0xc409) are the Eater of Worlds
     /// and Searing Exarch 28-map tracker counts (0..28).</summary>
     public static byte[] EmptyMessage(byte voidstones = 0, byte tangleCount = 0, byte cleansingCount = 0, bool clearWitnessed = false) =>
-        clearWitnessed
-            ? [0x01, 0xa3, tangleCount, cleansingCount, voidstones, 0x07, 0, .. new byte[MaskBytes], .. new byte[MaskBytes], 0]
-            : [0x01, 0xa3, tangleCount, cleansingCount, voidstones, 0x03, 0, .. new byte[MaskBytes], .. new byte[MaskBytes]];
+        FullMessage(new HashSet<string>(), new HashSet<string>(), voidstones, tangleCount, cleansingCount,
+            witnessedAreas: clearWitnessed ? Array.Empty<ushort>() : null);
 
     static void SetBit(byte[] mask, int row)
     {
@@ -309,6 +308,8 @@ public static class AtlasProgress
     {
         var revealed = new byte[MaskBytes];
         var done = new byte[MaskBytes];
+        // These non-map rows anchor the socket controls and connected pinnacle nodes. They grant no completion.
+        foreach (int row in Loaded.Sockets) SetBit(revealed, row);
         foreach (var node in Maps)
         {
             if (completed.Contains(node.Id)) SetBit(revealed, node.Row);
@@ -427,10 +428,11 @@ public static class AtlasProgress
         [0x01, 0xa4, (byte)(node.Hash16 >> 8), (byte)node.Hash16, tangleCount, cleansingCount,
             (byte)((bonus ? 0x02 : 0) | (witnessed ? 0x04 : 0))];
 
-    static (IReadOnlyList<Node> Maps, IReadOnlySet<int> OnAtlas, IReadOnlyDictionary<string, Node> ByArea) Load(string folder)
+    static (IReadOnlyList<Node> Maps, IReadOnlySet<int> OnAtlas, IReadOnlySet<int> Sockets,
+        IReadOnlyDictionary<string, Node> ByArea) Load(string folder)
     {
         if (!ClientTables.Has("AtlasNode") || !ClientTables.Has("WorldAreas"))
-            return ([], new HashSet<int>(), new Dictionary<string, Node>(StringComparer.Ordinal));
+            return ([], new HashSet<int>(), new HashSet<int>(), new Dictionary<string, Node>(StringComparer.Ordinal));
         var areaRows = new List<(string Id, string Name, ushort Hash16, int[] Bosses, int AreaLevel)>();
         var a = ClientTables.Table("WorldAreas");
         foreach (var row in a)
@@ -448,6 +450,7 @@ public static class AtlasProgress
                 if (i >= 0 && i < areaRows.Count) cur.Areas.Add(i);
         }
         var onAtlas = new HashSet<int>();
+        var sockets = new HashSet<int>();
         var nTable = ClientTables.Table("AtlasNode");
         {
             int index = 0;
@@ -459,6 +462,7 @@ public static class AtlasProgress
                 if (!row.Bool("NotOnAtlas")) onAtlas.Add(r);
                 if (row.Bool("NotOnAtlas")) continue;
                 bool map = row.Bool("IsNormalMap") || row.Bool("IsUniqueMap");
+                if (!map && row.IntOrNull("VoidstoneSlot") is >= 0 and < 4) sockets.Add(r);
                 int[] rowAreas = [.. new[] { "Area1", "Area2" }
                     .Select(c => row.IntOrNull(c) ?? -1)
                     .Where(i => i >= 0 && i < areaRows.Count).Distinct()];
@@ -542,6 +546,6 @@ public static class AtlasProgress
         foreach (var node in maps)
             foreach (string areaId in node.Areas)
                 byArea.TryAdd(areaId, node);
-        return (maps, onAtlas, byArea);
+        return (maps, onAtlas, sockets, byArea);
     }
 }

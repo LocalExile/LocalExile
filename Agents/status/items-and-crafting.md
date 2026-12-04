@@ -38,6 +38,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Indigon caps recent-Mana Spell Damage at 2000%; costs, Arcane Capacitor and the 200-Mana curse gate share a window.
+
 - Voidbringer loses mana after a successful skill use, independently of the skill cost.
 - Equipped jewel, weapon and flask modifiers affect qualifying hits, projectiles and recovery.
 - Read-only inventories emit `0x00c2` permissions; Heist NPC equipment handles `0x00fd` and controller `0x002d` moves.

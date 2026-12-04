@@ -27,6 +27,7 @@ essence upgrading remain separate features.
   rarity, implicits and every mod list are sent and saved (13 §2a);
   magic and rare items roll, drop unidentified and a Scroll of Wisdom identifies them (13 §2b);
   equipped items' mods count on the character (13 §2c).
+  Recent-mana operators share the four-second history; Indigon's damage cap and the 200-Mana curse gate are supported.
   Life/mana flask charges, recovery, native drinking sound and full-pool refusal are implemented (13 §8).
   Item states are in and verified live (13 §2f); open: currency that creates them and the mechanics that read them
   (#60's follow-ups), and area and monster mods (#61).
