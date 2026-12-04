@@ -1,7 +1,8 @@
 # Loot parity checklist (3.29.3d)
 
 Every loot-producing path, where its numbers live and how far it is checked. Status: **covered** (source, test and live
-evidence), **partial**, **hardcoded** (code literals without a data row), **missing**, **unknown-source** (no retail value
+evidence), **partial**, **data** (numbers in world.db rows with their source and confidence, read with a code fallback; the retail value is
+unknown or unchecked), **hardcoded** (code literals without a data row), **missing**, **unknown-source** (no retail value
 exists publicly; the fallback is named), **out-of-scope** (reason given). Sources are ranked client data, patch notes,
 manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for pre-3.30 behaviour. Live evidence is a
 `logs/live-gateway.log` run through `scripts/dev/live.ps1`. Facts behind the drop engine: [drop data](../dev/drop-data-schema.md).
@@ -71,33 +72,33 @@ manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for 
 | Trick chest | `Rules.TrickChests.DropTrickChestLoot` | Merveil chest | 3 items, rarity 50 (unknown source); area × party | `loot_constants` (`trick_chest.*`) | poewiki Drop rate; client map_disable_chest_drop_scaling | partial | none | none |
 | Vault piles | `MapVaultMechanism.DropTreasurePileLoot` | piles | area × party × league | client | poewiki Drop rate; client map_disable_chest_drop_scaling | partial | `MapMechanicsBatchTests` | none |
 | Breach chests | `BreachTables.DropBreachChestRewards` | chests | no area IIQ/IIR | code | poewiki (area applies) | missing | `BreachRulesetTests` | none |
-| Expedition chests | `ExpeditionEncounter.RollChestRewards` | chests | 0.22/0.08, 3–5/5–8/8–12 | code | unknown-source | hardcoded | `ExpeditionTests` | none |
+| Expedition chests | `ExpeditionEncounter.RollChestRewards` | chests | 0.22/0.08, 3–5/5–8/8–12 | `loot_constants` (`expedition.chest.*`, `expedition.dirt.*`, `expedition.monster.*`) | unknown-source | data | `ExpeditionTests` | none |
 | Deepwater chests | `DeepwaterLoot` | chests | 2–4 items, rarity 100 | client `Chests`, `loot_constants` (`deepwater.rare_chest.*`) | unknown-source | data | none | none |
-| Smuggler's Cache | `HeistCacheEncounter.DropLoot` | markers, contracts, blueprints | literal formulas, 50%, 15/35% | code | unknown-source | hardcoded | `HeistCacheTests` | none |
-| Settlers shipment | `MapOreEncounter.DropLostShipmentLoot` | runegrafts, currency | 2–5, gold ×2 | code | unknown-source | hardcoded | `SettlersTests` | none |
+| Smuggler's Cache | `HeistCacheEncounter.DropLoot` | markers, contracts, blueprints | literal formulas, 50%, 15/35% | `loot_constants` (`heist.cache.*`) | unknown-source | data | `HeistCacheTests` | none |
+| Settlers shipment | `MapOreEncounter.DropLostShipmentLoot` | runegrafts, currency | 2–5, gold ×2 | `loot_constants` (`settlers.map_ore.*`) | unknown-source | data | `SettlersTests` | none |
 | Chests in Ruthless | `Chests.IsHardmode`/`StatsHardmode` | — | unused | client | client | missing | none | none |
 
 ## League content
 
 | Area | File/function | Loot source | Current weights/chances | Data table | Retail source | Status | Test | Live evidence |
 |---|---|---|---|---|---|---|---|---|
-| Legion | `LegionRewards` | splinters, chests, hoards | literals (GUESS) + icons | `legion_reward_icons` | unknown-source | partial | `LegionTests` | none |
-| Blight chests | `BlightChests.RollChestItems` | category rewards | literals | code | unknown-source | hardcoded | none | none |
-| Blight oils | `BlightChests.RollOil` | oils | 6%/5%/30% | `blight_oils` (pool) | unknown-source | hardcoded | none | none |
-| Blight monsters | `BlightEncounter.OnDrops` | kills | ×1.5 qty/rarity | code | unknown-source | hardcoded | none | none |
-| Anointing | `BlightAnointing` | anointed jewellery | 50/50 | code | unknown-source | hardcoded | `BlightAnointingAndSporesTests` | none |
-| Ritual | `RitualFavours`, `RitualOmens` | favours, omens | literals + pools | `ritual_omens`, `ritual_unique_tier_price` | unknown-source | partial | `RitualTests` | none |
-| Settlers bosses | `SettlersBosses` | 4 uniques, runegrafts | 0.25/0.25/0.15, uniform runegrafts | code | unknown-source | hardcoded | `SettlersTests` | none |
-| Mercenary | `MercenaryEquipment`, `MercenaryEncounter` | gear, rucksack | 3%/20%, 50%, 8/5% | code | unknown-source | hardcoded | `MercenaryTests` | none |
-| Expedition vendor | `ExpeditionVendor.RollGambleOutcome` | Gwennen | 8% unique | code | unknown-source | hardcoded | `GamblingTests` | none |
-| Breach | `BreachTables`, `BreachEncounter` | wombgifts | 0.35/0.40/0.14 | code | unknown-source | hardcoded | `BreachWaveTests` | none |
-| Abyss | `AbyssEncounter` | troves | 65% rare | `AbyssTables` | unknown-source | partial | `AbyssEncounterTests` | none |
+| Legion | `LegionRewards` | splinters, chests, hoards | literals (GUESS) + icons | `loot_constants` (`legion.*`), `legion_reward_icons` | unknown-source | partial | `LegionTests` | none |
+| Blight chests | `BlightChests.RollChestItems` | category rewards | literals | `loot_constants` (`blight.chest.*`, `blight.unique.*`), `drop_reward_pools` (`blight_chest_categories`, `_hardmode`) | unknown-source | data | none | none |
+| Blight oils | `BlightChests.RollOil` | oils | 6%/5%/30% | `loot_constants` (`blight.oil.*`), `blight_oils` (pool) | unknown-source | data | none | none |
+| Blight monsters | `BlightEncounter.OnDrops` | kills | ×1.5 qty/rarity | `loot_constants` (`blight.enhanced_monster.*`, `blight.ravaged_map.*`) | unknown-source | data | none | none |
+| Anointing | `BlightAnointing` | anointed jewellery | 50/50 | `loot_constants` (`blight.anoint.*`) | unknown-source | data | `BlightAnointingAndSporesTests` | none |
+| Ritual | `RitualFavours`, `RitualOmens` | favours, omens | literals + pools | `loot_constants` (`ritual.favour.*`), `drop_reward_pools` (`ritual_favour_currency`), `ritual_omens`, `ritual_unique_tier_price` | unknown-source | partial | `RitualTests` | none |
+| Settlers bosses | `SettlersBosses` | 4 uniques, runegrafts | 0.25/0.25/0.15, uniform runegrafts | `loot_constants` (`settlers.boss.*`), `drop_reward_pools` (Settlers boss unique pools) | unknown-source | data | `SettlersTests` | none |
+| Mercenary | `MercenaryEquipment`, `MercenaryEncounter` | gear, rucksack | 3%/20%, 50%, 8/5% | `loot_constants` (`mercenary.gear.*`, `mercenary.rucksack.*`), `drop_reward_pools` (`mercenary_rucksack`) | unknown-source | data | `MercenaryTests` | none |
+| Expedition vendor | `ExpeditionVendor.RollGambleOutcome` | Gwennen | 8% unique | `loot_constants` (`expedition.gamble.*`) | unknown-source | data | `GamblingTests` | none |
+| Breach | `BreachTables`, `BreachEncounter` | wombgifts | 0.35/0.40/0.14 | `loot_constants` (`breach.wombgift.*`) | unknown-source | data | `BreachWaveTests` | none |
+| Abyss | `AbyssEncounter` | troves | 65% rare | `loot_constants` (`abyss.trove.*`), `AbyssTables` | unknown-source | partial | `AbyssEncounterTests` | none |
 | Delirium | `DeliriumMirrorEncounter`, `SimulacrumRewards` | fog, Simulacrum | fog 3.14 formula | data | 3.14 manifesto | partial | `DeliriumHeistTests` | none |
 | Ultimatum | `UltimatumRewards.RollReward` | rewards | category weights | code | unknown-source | partial | `UltimatumCompletionTests` | none |
 | Anarchy | `AnarchyModule.Drops` | rogue exiles | quality 5–20, 1–4 scarabs | code | unknown-source | partial | `AnarchyScarabTests` | none |
 | Essence | `MapEssences` | monolith | data + `Random.Shared` | data | client | partial | `EssenceCorruptionTests` | none |
-| Harvest lifeforce | `HarvestLifeforce.Roll` | lifeforce | [0,2,10,100,100] | code | unknown-source | hardcoded | none | none |
-| Delve | `DelveRewards`, `DelveTrips` | chests, Azurite | settings; Azurite literal | `system_settings delve_reward_*` | unknown-source | partial | `DelveGenerationTests` | none |
+| Harvest lifeforce | `HarvestLifeforce.Roll` | lifeforce | [0,2,10,100,100] | `loot_constants` (`harvest.lifeforce.*`, `harvest.blossom.*`) | unknown-source | data | none | none |
+| Delve | `DelveRewards`, `DelveTrips` | chests, Azurite | settings; Azurite literal | `loot_constants` (`delve.azurite.*`), `system_settings delve_reward_*` | unknown-source | partial | `DelveGenerationTests` | none |
 | Heist missions | — | curio rewards | `heist_curio_rewards` unread | `heist_curio_rewards` | — | missing | none | none |
 | Incursion | `IncursionEncounter` | architect item; treasure (no drop) | code | none | unknown-source | partial | `IncursionTests` | none |
 | Sanctum | `SanctumRelics` | relics | `Random.Shared` | none | unknown-source | partial | none | none |
