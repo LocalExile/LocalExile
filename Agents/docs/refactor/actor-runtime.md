@@ -83,6 +83,8 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   the upstream code, not this refactor (the pre-merge refactor head was 156.017 on the older base).
 - Live co-op: Gruthkul before/after the 50% enrage and a Shaper 75% intermission in a shared campaign
   instance sent the same cast packet hex to both connections, with one controller/fight start.
+- Pause: with Gruthkul mid-rotation, the paused interval sent no `[Gruthkul]` cast; the next cast
+  followed the resume. `pause` is now a client-bridge command (`C→S 0x1d4`).
 - Known limitations: the King's captured-player owner; private arenas do not share a `/goto` party
   instance; the Vastiri mummy `Use` wave was not repeated; the Stage 5 one-hit King run skipped the
   92/73/55 rituals.
