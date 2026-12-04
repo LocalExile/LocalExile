@@ -103,12 +103,12 @@ public static class StrongboxLoot
             AreaIiqPct = stats.Quantity + (appraiser ? 0 : altarIiq),
             AreaIirPct = stats.Rarity + altarIir + (appraiser ? 3 * altarIiq : 0),
         };
-        bool partyExempt = box.Kind is Contents.Map or Contents.Card || boxStat("chest_no_regular_drops") != 0;
-        double partyScale = partyExempt ? 1.0 : PartyQuantityFactor(player);
+        bool partyExempt = box.Kind is Contents.Map or Contents.Card || boxStat("chest_no_regular_drops") != 0
+            || boxStat("map_disable_chest_drop_scaling") != 0;
+        var scale = ContainerLoot.Of(player, boxLoot, partyExempt);
         int boxIiqPct = Stat("map_strongbox_item_quantity_+%") + boxStat("chest_item_quantity_+%") + boxStat("chest_hidden_item_quantity_+%");
         double quantity = box.Items
-            * boxLoot.ContainerQuantityFactor(boxIiqPct)
-            * partyScale
+            * scale.Quantity(boxIiqPct)
             * Math.Max(0, rules.ItemDropMultiplier);
         int count = Math.Max(1, (int)Math.Floor(quantity) + (rng.NextDouble() < quantity - Math.Floor(quantity) ? 1 : 0));
         // The box's "more rarity" on top of its hidden rarity, multiplied by Area/Map IIR (never Player IIR).
@@ -141,6 +141,8 @@ public static class StrongboxLoot
                 if (One() is { } drop) result.Add(drop);
             result.AddRange(drops.RollSourceExtras(level, rng, boxContext, increasedRarity, rules.EquipmentRarityMultiplier));
         }
+        // The party bonus covers only the listed item classes; the rest stay at the solo rate.
+        scale.KeepSoloRate(result, rng);
 
         // The contents the box's mods and the area add.
         int normal = boxStat("chest_drop_additional_normal_items_up_to"), magic = boxStat("chest_drop_additional_magic_items_up_to");

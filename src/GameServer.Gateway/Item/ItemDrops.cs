@@ -1131,7 +1131,7 @@ public sealed class ItemDrops
     // The items a party drops more of: armour, jewellery, gems and unique items (ClientStrings
     // PartyModifierInfoHoverLootNoArgs, 3.29.3 client: "Armour, Jewellery, Currency, Gold, Gems and Unique Items";
     // currency and gold have their own factor). Weapons, flasks, jewels, cards and the rest drop at the solo rate.
-    static bool IsPartyScaled(Drop drop) =>
+    public static bool IsPartyScaled(Drop drop) =>
         drop.Item.Rarity == ItemRarity.Unique
         || drop.Type.Class is "StackableCurrency" or "Body Armour" or "Helmet" or "Gloves" or "Boots" or "Shield" or "Quiver"
             or "Ring" or "Amulet" or "Belt" or "Active Skill Gem" or "Support Skill Gem";

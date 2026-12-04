@@ -208,11 +208,15 @@ static partial class QuestobjectsRules
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return;
         var rules = LeagueFor(player).Rules;
-        int count = Math.Max(1, (int)Math.Round(3 * Math.Max(0, rules.ItemDropMultiplier)));
+        // 3 items at the chest's own +50% rarity (source unknown), scaled by the area and the party, never the player.
+        var scale = ContainerLoot.Of(player, areaLevel: level);
+        double quantity = 3 * scale.Quantity() * Math.Max(0, rules.ItemDropMultiplier);
         var rng = AreaRng(player);
-        var drops = new List<ItemDrops.Drop>(DropsFor(player).Container(level, count, 50, rng));
+        int count = Math.Max(1, (int)Math.Floor(quantity) + (rng.NextDouble() < quantity - Math.Floor(quantity) ? 1 : 0));
+        var drops = new List<ItemDrops.Drop>(DropsFor(player).Container(level, count, scale.IncreasedRarity(50), rng));
+        scale.KeepSoloRate(drops, rng);
         if (DropsFor(player).Gold(level, MonsterRarity.Magic, rng,
-            rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier) is { } gold)
+            rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier, scale.IncreasedRarity(), scale.GoldQuantity) is { } gold)
             drops.Add(gold);
         foreach (var drop in ItemDrops.Stacked(drops))
         {
