@@ -97,19 +97,6 @@ public static class ShakariEncounter
         await fight.Step(player, AreaTime(player));
     }
 
-    /// <summary>The rollback path until Batch D's co-op check: the old per-player tick with its gate.</summary>
-    public static async Task Tick(Player player)
-    {
-        if (!Current(player) || !FightFor(player, out var fight)) return;
-        await fight.Gate.WaitAsync();
-        try
-        {
-            if (IsMonsterRunner(player))
-                await fight.Step(player, AreaTime(player));
-        }
-        finally { fight.Gate.Release(); }
-    }
-
     static bool Current(Player player) =>
         player.Layout.Id == Area && CurrentGameWork && player.Connection.PlayerSent
         && !player.Closed && !player.LeavingArea && !player.Paused;
@@ -147,7 +134,6 @@ public static class ShakariEncounter
 
     sealed class Fight
     {
-        public readonly SemaphoreSlim Gate = new(1, 1);
         readonly GameArea area;
         readonly List<TimedEffect> effects = [];
         readonly List<PoolHazard> pools = [];

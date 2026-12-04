@@ -144,26 +144,6 @@ public static class GeneralAdusBasiliskEncounters
         return true;
     }
 
-    public static async Task Tick(Player player)
-    {
-        if (!CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
-            return;
-        string area = player.Layout.Id;
-        if (area is not (Refinery or BoilingLake or VastiriDesert)) return;
-        var state = States.GetValue(player.Instance, _ => new AreaState(player));
-        await state.Gate.WaitAsync();
-        try
-        {
-            if (area == VastiriDesert)
-                await state.EnsureMummyChest(player);
-            if (area == Refinery)
-                SyncGatesForPlayer(player, state.Gates);
-            if (IsMonsterRunner(player))
-                await state.Step(player, AreaTime(player));
-        }
-        finally { state.Gate.Release(); }
-    }
-
     public static async Task Leaving(Player player)
     {
         if (player.Layout.Id is not (Refinery or BoilingLake or VastiriDesert)) return;
@@ -256,7 +236,6 @@ public static class GeneralAdusBasiliskEncounters
 
     sealed class AreaState
     {
-        public readonly SemaphoreSlim Gate = new(1, 1);
         public readonly List<ArenaGate> Gates = [];
         public uint ChestId;
         public (int X, int Y) ChestAt;
