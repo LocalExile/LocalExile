@@ -1296,8 +1296,8 @@ public static partial class Game
                 GameEvents.WithOutgoingDamage(Player, player, target,
                     damageRoll.RollBeforeCritical(packet, random, criticalDoubleDamage)), at,
                 immolateResolved: immolateResolved);
-            bool consumesHallowingFlame = ownHit && !shot.Spell && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect))
-                && AddHallowingFlameDamageLocked(Player, target, ref rolled, at);
+            var hallowingFlame = ownHit && !shot.Spell && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect))
+                ? AddHallowingFlameDamageLocked(Player, target, ref rolled, at) : null;
             if (exertedAttack)
                 rolled = WithExertedAttackDamage(rolled, shot.SkillStats, shot.IntimidatingCryExerted, shot.OtherWarcryExertions,
                     shot.RallyingDamage, player, ambush: shot.CriticalRoll?.AmbushExerted == true);
@@ -1393,7 +1393,7 @@ public static partial class Game
                 cull: Cull.Of(player, shot.SkillStats, critical, shot.Spell).WithWeapon(weaponLocal),
                 cullPlayer: null, chaosDamage: chaosDamage,
                 bypassesShell: shot.BypassesSomaticShell, ownHit: ownHit && !immune, critical: critical,
-                onAccepted: consumesHallowingFlame ? () => ConsumeHallowingFlameLocked(Player, target) : null);
+                onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(Player, target, hallowingFlame, at));
             if (hit is null) return ProjectileHitResult.Miss;
             ApplyFlameWallBurn(contact, target, Player.Area);
             if (shot.FromTotem && !immune) LeechFromTotemHitLocked(Player, target, directDamage, at, player, totemPhysicalLeech);
