@@ -173,6 +173,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   Live: Gruthkul, Maligaro and Greust cast their authored skills.
   Code: `MaligaroSanctumEncounter.cs`, `RalakeshEncounter.cs`, `GruthkulEncounter.cs`.
   Docs: [actor-runtime stage 6](../docs/refactor/actor-runtime/06-encounter-contract.md).
+- Act 8 (Tolman, Gemling, Dawn/Dusk, side bosses) is on the same contract: instance objects, no static
+  fight store, no `using static Game`; kill hooks report to the live encounter through the host.
+  Live: Gemling tiers, Dawn/Dusk casts, Tolman waves and the Toxic Conduits giant.
+  Code: `TolmanEncounter.cs`, `GemlingLegionEncounter.cs`, `DawnDuskEncounters.cs`,
+  `Act6To8SideBossPolish.cs`.
+  Docs: [actor-runtime stage 6](../docs/refactor/actor-runtime/06-encounter-contract.md).
 - Monsters fight back: their first granted effect as a non-pathing skill with MonsterVarieties attack time, reach and
   level damage. Leap goats use their melee swing when their first attack is the leap damage payload.
   Monsters swing when in reach and the player's life goes down after evasion, armour and block;

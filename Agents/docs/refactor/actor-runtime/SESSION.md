@@ -1,6 +1,6 @@
 # Session state — actor-runtime refactor
 
-Updated: 2026-12-04 (Stage 6 in progress: contract + Acts 6-7 delivered; Acts 8-10/Atlas next)
+Updated: 2026-12-04 (Stage 6 in progress: contract + Acts 6-8 delivered; Acts 9-10/Atlas next)
 Branch: `refactor/actor-runtime-stage-1`; run `git log -1` for the current head.
 Local base: `18ec3c584` (planning docs head); no PR, no push.
 Docs: `Agents/docs/refactor/actor-runtime/` (`PLAN.md`, `00`-`07`, `RESEARCH.md`, this file).
@@ -92,19 +92,21 @@ decision ([06c](06c-mob-authoring.md#public-hook-decision)).
 - Stage 6 code: `2c8913104` `IEncounter`/`EncounterContext`/factory registry + `StaticEncounterAdapter`
   + host store/leaving/stop + tests; `3e9a834c5` Act 6 (Ryslatha/Abberath/Tukohama/Shavronne) as
   instance objects with no static fight store; `ff759f02b` Act 6 uses the context services and has no
-  `using static Game`; `8c38a9a1f` Act 7 (Maligaro/Ralakesh/Gruthkul) instance objects + context.
+  `using static Game`; `8c38a9a1f` Act 7 (Maligaro/Ralakesh/Gruthkul) instance objects + context;
+  `04eecfe95` Act 8 (Tolman/Gemling/Dawn-Dusk/side bosses) instance objects + context, kill hooks
+  routed through the live encounter.
 - Plan/docs: `8c3938b92` plan, `14c1f7c4b` review tightening, `ee08717e6` evidence/test additions,
   `a637a667f` Stage 5 handoff; the working tree is clean except the untracked
   `src/GameServer.Patch/Properties/`.
-- Full Gateway suite on the Stage 6 Act 7 tree: **1471 passed, 1 skipped, 0 failed** (1472 total);
+- Full Gateway suite on the Stage 6 Act 8 tree: **1471 passed, 1 skipped, 0 failed** (1472 total);
   Data 47/47, Core 568/568; `mod-compat` 9 published mods, 0 missing server references.
 - Stage 5 is delivered (see [05](05-king-in-the-mists.md#evidence)). Stage 6 is in progress: contract,
-  Acts 6-7 and the context services are in; Acts 8-10/Atlas are next. King stays on its `FightHost`
+  Acts 6-8 and the context services are in; Acts 9-10/Atlas are next. King stays on its `FightHost`
   (recorded exception).
 
 ## Next exact actions
 
-1. Migrate Act 8 (Tolman/Gemling/Dawn-Dusk/side bosses), then Act 9-10 and Atlas in
+1. Migrate Act 9 (Shakari/Garukhan/Rotting Core/General Adus), then Act 10 and Atlas in
    [06d](06d-migration-batches.md) order; fill the evidence table per family. Reuse
    `Output`/`Formulas`/`Combat`/`Rng`; add a service only when the family consumes it.
 2. Stage 7: final validation matrix, remove scaffolding, full suites/live co-op, docs/status.
@@ -229,6 +231,11 @@ Contract/host (Stage 6):
   by the `GruthkulEncounter` object; the static `Tick` fallback is gone, and `Leaving`/`Stop` release
   the same exposures/slows as before. `BossCombat` adds the per-player debuff and visibility/shield
   wrappers the family needs.
+- Act 8: Tolman creates its fight on the first pass (the event starts from a quest flag); Gemling's
+  kill hook reaches the live encounter through `Game.TryGetLiveEncounter`, so there is no second
+  store. The side bosses register one encounter per area with the area captured by the factory, and
+  the Toxic Conduits hook creates the state if absent. Dawn/Dusk register one object per area and
+  branch on `runner.Layout.Id` in `Step`.
 
 Atlas:
 - `AtlasBossFight.Bind` is per player; the ctor no longer pre-adds `bound` (creator bar fix);
@@ -298,6 +305,9 @@ Open:
 
 - Stage 6 contract (06a): focused 26/26; full Gateway **1471 passed, 1 skipped, 0 failed** (1472) on
   `2c8913104`; Data 47/47, Core 568/568.
+- Stage 6 Act 8: full Gateway **1471 passed, 1 skipped, 0 failed** (1472) on `04eecfe95`; live solo:
+  Gemling T1 casts + `/kill all` -> Tier 2; Dawn Bladefall/Ion Cannon/Thrown Shield; Dusk
+  Barrage/Glaives/Cold Flame Dash; Tolman event + Waves 1-3; Toxic Conduits -> Towering Aberration.
 - Stage 6 Act 7: full Gateway **1471 passed, 1 skipped, 0 failed** (1472) on `8c38a9a1f`; live solo:
   Gruthkul `controller active` + `Upheaval`/`Despair Wave 1`; Maligaro `Sanctum controller active` +
   `Teleport Slam`; Ralakesh/Greust `controller active` + `[Greust] Spear Barrage`.
@@ -377,7 +387,8 @@ Open:
 
 - Stage 6: `2c8913104` contract + registry + adapter + tests; `3e9a834c5` Act 6 instance objects;
   `ff759f02b` Act 6 context services (no `using static Game`); `8c38a9a1f` Act 7 instance objects +
-  context (no `using static Game`, Gruthkul `Tick` removed).
+  context (no `using static Game`, Gruthkul `Tick` removed); `04eecfe95` Act 8 instance objects +
+  context (kill hooks through the live encounter).
 - Stage 5: `1130db912` King host + cancellation + `AreaDelay` registration fix + tests;
   `10af62e5c` removed the four dead controller hooks.
 - Stage 4: `1d7fbc64d`, `7773ebc65`, `7fcb91834`, `38f993814`, `722e6b7e6` (Batch A);
