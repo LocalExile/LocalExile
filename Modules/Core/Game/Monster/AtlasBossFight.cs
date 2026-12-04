@@ -32,7 +32,8 @@ abstract class AtlasBossFight
         this.id = id;
         this.boss = boss;
         players.Add(player);
-        bound.Add(player);
+        // The creator is bound (and given the bar) by the host's first Bind pass, like any other viewer. Do not
+        // pre-add it to `bound`: that made Bind return early and the creator never received the bar.
     }
 
     protected LifePhaseGate? Phases => boss.LifePhases;
