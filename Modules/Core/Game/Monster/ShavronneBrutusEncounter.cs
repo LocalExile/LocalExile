@@ -19,7 +19,7 @@ using static Program;
 /// dying first cleanly.</item>
 /// </list>
 /// </summary>
-public static class ShavronneBrutusEncounter
+internal sealed class ShavronneBrutusEncounter : IEncounter
 {
     public const string Area = "2_6_7_2";
     public const string Shavronne = "Metadata/Monsters/Shavronne/ShavronneTower";             // MV 5488
@@ -38,45 +38,35 @@ public static class ShavronneBrutusEncounter
     const string BrutusBigSlamArt = "Metadata/Effects/Spells/monsters_effects/act4/shavronne/bruteslam_big.ao";
     const string BrutusSmallSlamArt = "Metadata/Effects/Spells/monsters_effects/act4/shavronne/bruteslam_smol.ao";
 
-    static readonly RuleTable<InstanceState, Fight> Fights = new();
+    // Per-instance fight: the host owns one encounter object for the area instance.
+    Fight? fight;
 
-    /// <summary>One step from the area host; the host already owns the single pass and the runner.</summary>
-    internal static async Task HostStep(Player player)
+    public ShavronneBrutusEncounter(EncounterContext context) { }
+
+    public Task Bind(Player viewer) => Task.CompletedTask;
+
+    public async Task Step(Player runner, double now)
     {
-        if (!Current(player) || !FightFor(player, out var fight)) return;
-        await fight.Step(player, AreaTime(player));
+        if (!Current(runner)) return;
+        fight ??= HasBoss(runner) ? new Fight(runner) : null;
+        if (fight is null) return;
+        await fight.Step(runner, now);
+    }
+
+    public Task Leaving(Player player) => Task.CompletedTask;
+
+    public void Stop()
+    {
+        fight?.StopAndClear();
+        fight = null;
     }
 
     static bool Current(Player player) =>
         player.Layout.Id == Area && CurrentGameWork && player.Connection.PlayerSent
         && !player.Closed && !player.LeavingArea && !player.Paused;
 
-    static bool FightFor(Player player, out Fight fight)
-    {
-        if (Fights.TryGetValue(player.Instance, out var found))
-        {
-            fight = found;
-            return true;
-        }
-        if (!player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id is Shavronne or Brutus))
-        {
-            fight = null!;
-            return false;
-        }
-        fight = Fights.GetValue(player.Instance, _ => new Fight(player));
-        return true;
-    }
-
-    public static Task Leaving(Player player) => Task.CompletedTask;
-
-    public static IDisposable CleanupOnUnload() => new Cleanup();
-    sealed class Cleanup : IDisposable
-    {
-        public void Dispose()
-        {
-            foreach (var pair in Fights) pair.Value.StopAndClear();
-        }
-    }
+    static bool HasBoss(Player player) =>
+        player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id is Shavronne or Brutus);
 
     sealed record PendingHook(double At, uint TargetId, (int X, int Y) BossPos, (int X, int Y) AimSpot,
         bool Empowered, int Generation);

@@ -80,21 +80,14 @@ public static class Act6To8Encounters
     static void Register(string owner, IModuleLifetime? lifetime)
     {
         // Act 6
-        BindEncounter(new(TukohamaEncounter.Area, nameof(TukohamaEncounter), null, TukohamaEncounter.HostStep));
-        GameEvents.PlayerLeaving.Add(owner, (p, _) => TukohamaEncounter.Leaving(p));
-        lifetime?.Own(TukohamaEncounter.CleanupOnUnload());
+        RegisterEncounter(new(TukohamaEncounter.Area, nameof(TukohamaEncounter), ctx => new TukohamaEncounter(ctx)));
 
-        BindEncounter(new(ShavronneBrutusEncounter.Area, nameof(ShavronneBrutusEncounter), null, ShavronneBrutusEncounter.HostStep));
-        GameEvents.PlayerLeaving.Add(owner, (p, _) => ShavronneBrutusEncounter.Leaving(p));
-        lifetime?.Own(ShavronneBrutusEncounter.CleanupOnUnload());
+        RegisterEncounter(new(ShavronneBrutusEncounter.Area, nameof(ShavronneBrutusEncounter),
+            ctx => new ShavronneBrutusEncounter(ctx)));
 
-        BindEncounter(new(AbberathEncounter.Area, nameof(AbberathEncounter), AbberathEncounter.Bind, AbberathEncounter.HostStep));
-        GameEvents.PlayerLeaving.Add(owner, (p, _) => AbberathEncounter.Leaving(p));
-        lifetime?.Own(AbberathEncounter.CleanupOnUnload());
+        RegisterEncounter(new(AbberathEncounter.Area, nameof(AbberathEncounter), ctx => new AbberathEncounter(ctx)));
 
-        BindEncounter(new(RyslathaEncounter.Area, nameof(RyslathaEncounter), null, RyslathaEncounter.HostStep));
-        GameEvents.PlayerLeaving.Add(owner, (p, _) => RyslathaEncounter.Leaving(p));
-        lifetime?.Own(RyslathaEncounter.CleanupOnUnload());
+        RegisterEncounter(new(RyslathaEncounter.Area, nameof(RyslathaEncounter), ctx => new RyslathaEncounter(ctx)));
 
         // Act 7
         BindEncounter(new(MaligaroSanctumEncounter.Area, nameof(MaligaroSanctumEncounter), null, MaligaroSanctumEncounter.HostStep));

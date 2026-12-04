@@ -18,7 +18,7 @@ using static Program;
 /// upheaval, leap slam, and arena door management (<c>DoorAbberathPhase1</c>/<c>DoorAbberathPhase2</c>).</item>
 /// </list>
 /// </summary>
-public static class AbberathEncounter
+internal sealed class AbberathEncounter : IEncounter
 {
     public const string Area = "2_6_8";
     public const string Phase1 = "Metadata/Monsters/Abberath/Abberath";                       // MV 6008
@@ -45,69 +45,69 @@ public static class AbberathEncounter
     const string FireballBigArt = "Metadata/Effects/Spells/monsters_effects/act6/abberath/combofireballbig.ao";
     const string FireballSmallArt = "Metadata/Effects/Spells/monsters_effects/act6/abberath/combofireballsmall.ao";
 
-    static readonly RuleTable<InstanceState, Fight> Fights = new();
-    static readonly RuleTable<Player, ArenaHazards.Exposure> BurnExposures = new();
+    // Per-instance fight and per-player hazard state: the host owns one encounter object for the area instance.
+    readonly Dictionary<Player, ArenaHazards.Exposure> burnExposures = [];
+    Fight? fight;
+
+    public AbberathEncounter(EncounterContext context) { }
 
     /// <summary>Per-viewer state only: the arena gates are genuinely per-player blockers. The bar and scene markers
     /// are area broadcasts and stay in <see cref="Fight.Step"/>.</summary>
-    internal static Task Bind(Player viewer)
+    public Task Bind(Player viewer)
     {
         if (viewer.Paused) return Task.CompletedTask;
-        if (Fights.TryGetValue(viewer.Instance, out var fight))
+        if (fight is not null)
             SyncGatesForPlayer(viewer, fight.AllGates);
         return Task.CompletedTask;
     }
 
-    /// <summary>One step from the area host; the host already owns the single pass and the runner.</summary>
-    internal static async Task HostStep(Player player)
+    public async Task Step(Player runner, double now)
     {
-        if (!Current(player) || !FightFor(player, out var fight)) return;
-        await fight.Step(player, AreaTime(player));
+        if (!Current(runner)) return;
+        fight ??= HasBoss(runner) ? new Fight(this, runner) : null;
+        if (fight is null) return;
+        await fight.Step(runner, now);
+    }
+
+    public Task Leaving(Player player)
+    {
+        if (burnExposures.TryGetValue(player, out var exposure)) exposure.Last = double.NaN;
+        if (fight is not null) ReleaseGatesForPlayer(player, fight.AllGates);
+        return Task.CompletedTask;
+    }
+
+    public void Stop()
+    {
+        fight?.StopAndClear();
+        fight = null;
+        foreach (var exposure in burnExposures.Values) exposure.Last = double.NaN;
+        burnExposures.Clear();
+        ReleaseAllGatesOnUnload();
     }
 
     static bool Current(Player player) =>
         player.Layout.Id == Area && CurrentGameWork && player.Connection.PlayerSent
         && !player.Closed && !player.LeavingArea && !player.Paused;
 
-    static bool FightFor(Player player, out Fight fight)
-    {
-        if (Fights.TryGetValue(player.Instance, out var found))
-        {
-            fight = found;
-            return true;
-        }
-        if (!player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id is Phase1 or Phase2))
-        {
-            fight = null!;
-            return false;
-        }
-        fight = Fights.GetValue(player.Instance, _ => new Fight(player));
-        return true;
-    }
+    static bool HasBoss(Player player) =>
+        player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id is Phase1 or Phase2);
 
-    public static Task Leaving(Player player)
-    {
-        if (BurnExposures.TryGetValue(player, out var exp)) exp.Last = double.NaN;
-        if (Fights.TryGetValue(player.Instance, out var fight))
-            ReleaseGatesForPlayer(player, fight.AllGates);
-        return Task.CompletedTask;
-    }
+    ArenaHazards.Exposure ExposureFor(Player player) =>
+        burnExposures.TryGetValue(player, out var exposure) ? exposure : burnExposures[player] = new();
 
-    public static IDisposable CleanupOnUnload() => new Cleanup();
-    sealed class Cleanup : IDisposable
+    bool TryExposure(Player player, out ArenaHazards.Exposure exposure) =>
+        burnExposures.TryGetValue(player, out exposure!);
+
+    void ResetExposures()
     {
-        public void Dispose()
-        {
-            foreach (var pair in Fights) pair.Value.StopAndClear();
-            foreach (var pair in BurnExposures) pair.Value.Last = double.NaN;
-            ReleaseAllGatesOnUnload();
-        }
+        foreach (var exposure in burnExposures.Values) exposure.Last = double.NaN;
     }
 
     sealed record BurnPatch((int X, int Y) At, double Ends, double Radius);
 
     sealed class Fight
     {
+        readonly AbberathEncounter encounter;
         readonly GameArea area;
         readonly List<GlyphQuest.Placement> phase1Doors;
         readonly List<GlyphQuest.Placement> phase2Doors;
@@ -133,8 +133,9 @@ public static class AbberathEncounter
         double nextChaseAt, nextHoofAt, nextUpheavalAt, nextLeapAt, nextHellfireAt, nextAddAt;
         int hellfirePattern;
 
-        public Fight(Player owner)
+        public Fight(AbberathEncounter encounter, Player owner)
         {
+            this.encounter = encounter;
             area = owner.Area;
             var placed = AreaPlacements(owner);
             phase1Doors = placed.Of(DoorPhase1Type);
@@ -445,14 +446,14 @@ public static class AbberathEncounter
             if (hoofBurns.Count == 0 || source is null)
             {
                 foreach (var p in ActivePlayers(runner))
-                    if (BurnExposures.TryGetValue(p, out var e)) e.Last = double.NaN;
+                    if (encounter.TryExposure(p, out var e)) e.Last = double.NaN;
                 return;
             }
             var (min, max) = Monsters.BaseDamage(source.Variety!, source.Level) ?? (25, 35);
             double burnDps = (min + max) * 0.45;
             foreach (var p in ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)))
             {
-                var exp = BurnExposures.GetValue(p, _ => new());
+                var exp = encounter.ExposureFor(p);
                 await ArenaHazards.Ground(p, exp, now, (at, _) =>
                     hoofBurns.Any(b => Distance(at, b.At) <= b.Radius)
                         ? DamagePacket.Of(DamageType.Fire, burnDps, burnDps)
@@ -496,7 +497,7 @@ public static class AbberathEncounter
             adds.Clear();
             await ClearAllEffects(runner, effects);
             foreach (var p in ActivePlayers(runner))
-                if (BurnExposures.TryGetValue(p, out var e)) e.Last = double.NaN;
+                if (encounter.TryExposure(p, out var e)) e.Last = double.NaN;
             Console.WriteLine("[gateway] Abberath defeated; canyon doors unlocked and hazards cleared");
         }
     }
