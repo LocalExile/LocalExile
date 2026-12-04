@@ -94,6 +94,13 @@ public class UniqueJewelExecutionTests
             Assert.Null(Game.PassiveJewelRefusal(player, child, 0, inCluster));
             inventory.Put(PlayerInventories.PassiveJewels, new(4, child, 0, inCluster));
             Assert.Empty(Game.AllocationBypassNodes(player, [largeSocket]));
+
+            // Blight's anoint-only passives sit in a hidden group, not on the drawn tree: no position, so no radius
+            // effect or bypass reaches them.
+            var anointOnly = GameServer.Core.ClientTables.TableOrEmpty("PassiveSkills").Where(r => r.BoolOrNull("IsAnointmentOnly") == true)
+                .Select(r => (ushort)r.Int("PassiveSkillGraphId")).ToList();
+            Assert.NotEmpty(anointOnly);
+            Assert.All(anointOnly, id => Assert.Null(tree.Position(id)));
         }
         finally
         {

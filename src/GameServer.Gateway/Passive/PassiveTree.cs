@@ -304,6 +304,10 @@ public sealed class PassiveTree
         var positions = new Dictionary<ushort, (double X, double Y)>();
         if (PassiveGraphs.Graph(AscendancyCatalog.NormalGraph) is not { } normal) return positions;
         int[] orbits = normal.Ints("orbits");
+        // PassiveSkills.IsAnointmentOnly (Blight's 29 special notables and its keystone): the graph keeps them in a
+        // group, but they are not on the drawn tree, so they have no tree position and no jewel radius reaches them.
+        var anointOnly = ClientTables.TableOrEmpty("PassiveSkills").Where(r => r.BoolOrNull("IsAnointmentOnly") == true)
+            .Select(r => r.Int("PassiveSkillGraphId")).ToHashSet();
         var members = ClientTables.TableOrEmpty("passive_graph_group_nodes").By("grp");
         foreach (var group in ClientTables.TableOrEmpty("passive_graph_groups").By("graph")[normal.Index])
         {
@@ -313,6 +317,7 @@ public sealed class PassiveTree
                 int id = node.Int("id");
                 int orbit = node.Int("orbit");
                 int index = node.Int("orbitIndex");
+                if (anointOnly.Contains(id)) continue;
                 if (id is <= 0 or > ushort.MaxValue || orbit < 0 || orbit >= orbits.Length
                     || orbit >= OrbitRadii.Length || orbits[orbit] <= 0) continue;
                 if (index < 0 || index >= orbits[orbit]) continue;
