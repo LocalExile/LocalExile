@@ -483,16 +483,17 @@ public static partial class Game
 
     /// <summary>The allocated nodes of that one cluster jewel and what refunding them all costs, as the client's Refund
     /// Subtree dialog counts it (0x141f034e0 sums each node's PassiveSkills cost, +0xb2): one refund point for each
-    /// allocated jewel socket or keystone, none for a small or a notable. Null when the jewel's layout is not known, so its
-    /// own ids cannot be told from another jewel's.</summary>
+    /// allocated jewel socket or keystone, none for a small or a notable. A stale id in the jewel's block (no position of
+    /// its layout) goes with it for free: the blocks of two cells never overlap. Null when the jewel's layout is not known,
+    /// so its own ids cannot be told from another jewel's.</summary>
     public static (ushort[] Ids, int RefundCost)? ClusterSubtree(Player player, InventoryItem item)
     {
         if (ClusterSize(item.Item) is null) return ([], 0);
         if (ClusterJewelLayout.For(item.X, item.Item) is not { } layout)
             return ClusterOwnPassives(player, item) == 0 ? ([], 0) : null;
-        ushort[] ids = [.. player.Character.ClusterPassives.Where(id => id >= layout.Base && id < layout.Base + layout.Total
-            && layout.ByOffset.GetValueOrDefault(id - layout.Base) != ClusterJewelLayout.Kind.None).Order()];
-        int cost = ids.Count(id => layout.ByOffset[id - layout.Base] is ClusterJewelLayout.Kind.Socket or ClusterJewelLayout.Kind.Keystone);
+        ushort[] ids = [.. player.Character.ClusterPassives.Where(id => id >= layout.Base && id < layout.Base + layout.Total).Order()];
+        int cost = ids.Count(id => layout.ByOffset.GetValueOrDefault(id - layout.Base)
+            is ClusterJewelLayout.Kind.Socket or ClusterJewelLayout.Kind.Keystone);
         return (ids, cost);
     }
 
