@@ -127,6 +127,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   take-back/cancel restores the view, disconnect/crash preserves items, and acceptance exchanges items/payment in one
   save.
   Recipe quotes cover rare sets, gem transforms, Books of Reform (20 Regrets + amulet), salvage, upgrades and gear.
+  Maps: three of one tier (any rarity) give a normal one a tier up; five corrupted of one base give an uncorrupted one.
   Acceptance pays the cached outputs atomically, refuses a full inventory and preserves ingredients on save failure.
   Exact affix prices and special league/unique recipes remain partial; real-client recipe verification is pending.
   See [vendor recipes](../docs/protocol/24-vendor-recipes.md) for supported cases and explicit limitations.

@@ -17,16 +17,20 @@ Atlas: the player picks the layout on the Atlas, the map item sets the tier.
 | `Metadata/Items/Maps/MapKeyVaalTemple` | Vaal Temple Map | 16 | 83 |
 | `Metadata/Items/Maps/MapKeyReliquary` | Valdo Map | 17 | 84 |
 
+Unidentified non-unique maps give +30% item quantity (poewiki Map), only for the map slots the opening consumes; the
+in-area panel hides their explicit mod lines and shows the totals.
+
 Their item class is `MapKey` (ItemClassCategory 63, which StashtabAffinityByItemClassCategory gives the Maps affinity).
 
-- **Nightmare Map:** modifiable only with Chaos Orbs, Vaal Orbs, Delirium Orbs and chisels. Tier 16 maps have a chance
-  to drop as a Nightmare Map when Voidstones are socketed into the Atlas. It is the tier-17 map item.
+- **Nightmare Map:** modifiable only with Chaos, Vaal and Delirium Orbs, chisels and Scrolls of Wisdom (client string
+  7277); corrupted ones take nothing. Tier 16 maps have a chance to drop as a Nightmare Map when Voidstones are
+  socketed into the Atlas. It is the tier-17 map item.
 - **Originator influence:** the `MapZanaInfluenced` implicit (`map_zana_influence`) makes the area "Influenced by the
   Originator's Memories"; the client shows that line on the map item. The map device does not read this implicit yet,
   so Nessa's stock only carries the item identity for now.
 - **Shaper Guardian Map:** the area is influenced by the Shaper.
-- **Vaal Temple Map:** the area contains 10 additional guarded Vaal Vessels; always corrupted. Obtained by corrupting
-  tier 16 maps.
+- **Vaal Temple Map:** the area contains 10 additional guarded Vaal Vessels. Obtained by corrupting tier 16 maps
+  (~2.25%, rare) or by vendoring five corrupted magic/rare ones of one base into an uncorrupted one.
 - **Valdo Map:** acquired from a Valdo's Puzzle Box. Each is a supporter-made outcome: a layout, fixed MapSupporter
   modifiers and a Celestial foil unique reward. The client data holds neither the outcomes nor their weights (3.29
   weights them by the reward's rarity and a factor per modifier, unpublished), so world.db keeps poewiki's

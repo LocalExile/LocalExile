@@ -31,8 +31,10 @@ all original items. Socketed equipment cannot enter the sale until its gems have
   individually reach 40, so a bare sum of 80 does not necessarily pay twice. Chisel recipes remain disabled.
 - Identical rare-name pairs/triples, their quality bonuses; same-base normal/magic/rare(/unique) sets; five matching
   magic/rare bases; three identical uncorrupted unique variants with matching explicit modifier identities.
-- Three-to-one essence tiers, oils and table-defined map upgrades; five-to-one Kalguuran rune upgrades. No upgrade
-  when the data has no next tier. Unspent units of a successfully matched currency upgrade are returned.
+- Three generic maps of one tier (T1-15, any rarity) -> one normal map a tier higher; five corrupted magic/rare maps
+  of one base -> one uncorrupted (Vaal Temple; never Valdo, 3.26.0e). Three-to-one essence tiers, oils and other
+  table-defined upgrades; five-to-one Kalguuran rune upgrades. No upgrade when the data has no next tier.
+  Unspent units of a successfully matched currency upgrade are returned.
 - Three tattoos of one tribe -> one random tattoo of that tribe (`TattooCatalogue.VendorPool`/`VendorTattoo`). The
   client tables carry `PassiveSkillTattoos.Tribe` (11 on the untagged Honoured/Journey/Ancestral/Forbidden rows) but
   not the recipe weights; they are the wiki's 60,000-tattoo vendoring sample (3:3:3:1:1 per tribe, Kitava may be
