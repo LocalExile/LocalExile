@@ -44,6 +44,7 @@ public sealed class RadiantFaithAndMtxTests
 
         int increasedArmour = 0;
         int increasedEs = 0;
+        bool boostIntelligence = false;
         using var sources = GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
         {
             if (ReferenceEquals(owner, guardian))
@@ -55,6 +56,11 @@ public sealed class RadiantFaithAndMtxTests
                 values[Stat.VirtualIntelligenceForRequirements] = 1000;
                 if (increasedArmour != 0) values[Stat.PhysicalDamageReductionRatingPlusPct] = increasedArmour;
                 if (increasedEs != 0) values[Stat.MaximumEnergyShieldPlusPct] = increasedEs;
+                if (boostIntelligence)
+                {
+                    values[Stat.BaseMaximumMana] = 2000;
+                    values[Stat.MaximumManaPlusPct] = 100;
+                }
             }
             return values;
         });
@@ -166,6 +172,32 @@ public sealed class RadiantFaithAndMtxTests
             await Game.SummonsTick(guardian, clock.Time);
             Assert.Empty(guardian.Summons.Fighters);
             Assert.Equal(0, Game.ActiveRadiantFaithMinionCount(guardian));
+
+            // Steady-state regression: percentage mana reservation when final Pools.Mana diverges from
+            // RadiantFaithReservationPools (e.g. bonus attributes / flasks / god-mode stats) must reconcile
+            // against final Pools so RadiantFaithTick does not loop every frame.
+            boostIntelligence = true;
+            guardian.God = true;
+            guardian.Auras.Clear();
+            ushort wrathSkill = Assert.Single(f.Equip(("Wrath", 20)),
+                s => Game.SkillsFor(guardian).EffectId(Game.SupportedSkill(guardian, s).Effect) == "Wrath");
+            var wrathGem = Game.SupportedSkill(guardian, wrathSkill);
+            guardian.Auras[wrathSkill] = new AuraCatalog.Aura(wrathSkill, wrathGem.Effect, "Wrath", "Wrath", 1,
+                AuraCatalog.BuffRow("Wrath"), 0, 5000, Level: wrathGem.Level, Quality: wrathGem.Quality,
+                SkillStats: [.. wrathGem.Stats.Select(kv => (kv.Key, kv.Value))]);
+            guardian.Pools = Game.PoolsFor(guardian, 100);
+            int pctReserved = Game.ReservedMana(guardian);
+            Assert.True(pctReserved > 2000, $"Expected scaled percentage mana reservation, got {pctReserved}");
+            Assert.Equal(baseArmourBeforeAura + pctReserved * 25 / 100, guardian.Pools.Armour);
+            guardian.AuraStatsDirty = false;
+            int tickSends = 0;
+            guardian.Connection.Outbox = (_, _) => { tickSends++; return Task.CompletedTask; };
+            for (int i = 0; i < 5; i++)
+                Game.RadiantFaithTick(guardian, clock.Time + i * 0.033);
+            Assert.False(guardian.AuraStatsDirty);
+            Assert.False(Game.RadiantFaithReservationChanged(guardian));
+            Assert.Equal(0, tickSends);
+            guardian.God = false;
         }
         finally
         {

@@ -12,6 +12,7 @@ public static partial class Game
         public int AppliedEnergyShield;
         public bool HasAura;
         public bool InCombatArea;
+        public bool AppliedInCurrentBuild;
     }
 
     sealed class MinionRadiantFaithState
@@ -149,12 +150,39 @@ public static partial class Game
 
         state.AppliedArmour = totalArmour;
         state.AppliedEnergyShield = totalEs;
+        state.AppliedInCurrentBuild = true;
         if (totalArmour > 0)
             sources[Stat.BasePhysicalDamageReductionRating] = ActorScale.Saturate(
                 (long)sources.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating) + totalArmour);
         if (totalEs > 0)
             sources[Stat.BaseMaximumEnergyShield] = ActorScale.Saturate(
                 (long)sources.GetValueOrDefault(Stat.BaseMaximumEnergyShield) + totalEs);
+    }
+
+    /// <summary>Reconciles Radiant Faith's cached and applied base Armour/ES against the final completed
+    /// <paramref name="pools"/> in <see cref="BuildPoolsFor"/> (whose Mana/Life include all attribute, mastery, and
+    /// flask modifiers that <see cref="RadiantFaithReservationPools"/> omits). Prevents <see cref="RadiantFaithTick"/>
+    /// from seeing a permanent mismatch against <c>player.Pools</c> and rebuilding stats every frame.</summary>
+    internal static (int ArmourDelta, int EnergyShieldDelta) ReconcileRadiantFaithForPools(
+        Player player, IReadOnlyDictionary<uint, int> sources, CharacterStats.Pools pools)
+    {
+        if (!RadiantFaithStates.TryGetValue(player, out var state) || !state.AppliedInCurrentBuild)
+            return default;
+        state.AppliedInCurrentBuild = false;
+        bool hasOwn = HasRadiantFaithSource(sources);
+        (int selfArmour, int selfEs) = hasOwn ? ComputeOwnRadiantFaith(player, sources, pools) : default;
+        state.SelfArmour = selfArmour;
+        state.SelfEnergyShield = selfEs;
+        state.InCombatArea = player.PlayerLife > 0 && !InTown(player) && !player.Closed && !player.LeavingArea;
+        SetRadiantFaithAuraActive(state, (selfArmour > 0 || selfEs > 0) && state.InCombatArea);
+        double now = AreaTime(player);
+        var (totalArmour, totalEs) = NearbyPeerRadiantFaith(player, player.Walk.Position(now), now,
+            selfCandidate: true, selfArmour, selfEs);
+        int armourDelta = totalArmour - state.AppliedArmour;
+        int esDelta = totalEs - state.AppliedEnergyShield;
+        state.AppliedArmour = totalArmour;
+        state.AppliedEnergyShield = totalEs;
+        return (armourDelta, esDelta);
     }
 
     internal static bool RadiantFaithReservationChanged(Player player, IReadOnlyDictionary<uint, int>? sources = null)
@@ -319,8 +347,9 @@ public static partial class Game
             return;
 
         var sources = StatSourceValues(player);
-        var (selfArmour, selfEs) = hasOwnSource ? ComputeOwnRadiantFaith(player, sources, player.Pools) : default;
-        if (state is null && (hasOwnSource || peersActive))
+        bool activeOwnSource = hasOwnSource || HasRadiantFaithSource(sources);
+        var (selfArmour, selfEs) = activeOwnSource ? ComputeOwnRadiantFaith(player, sources, player.Pools) : default;
+        if (state is null && (activeOwnSource || peersActive))
             state = RadiantFaithStates.GetOrCreateValue(player);
 
         if (state is not null)
