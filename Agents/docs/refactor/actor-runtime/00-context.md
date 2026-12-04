@@ -181,7 +181,7 @@ experiment cannot contaminate its evidence.
 8. **Test budget**: at most one new major test per stage; the AI suite is the regression suite and
    needs the `extra-tests` label.
 9. **Performance**: one area pass that awaits every Atlas fight serially may exceed the 4 ms area
-   budget. Measure a boss-scale scene before stage 6.
+   budget. Measure a boss-scale scene before stage 7.
 
 ## Hybrid and unregistered bosses (not migrated by this plan)
 
@@ -232,7 +232,7 @@ need an audit before a generic host can claim them:
 6. **Data authoring**: timelines stay in code for this refactor; moving them to `world.db` is a
    separate change.
 7. **Test budget**: one new test per stage unless the maintainer grants more.
-8. **Performance target**: define the boss-scale budget in stage 6 from a measured baseline, not a
+8. **Performance target**: define the boss-scale budget in stage 7 from a measured baseline, not a
    guess.
 
 ## Test map

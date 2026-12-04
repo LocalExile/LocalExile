@@ -33,7 +33,8 @@ not executed, and the maintainer can approve them.
 | 3 - Atlas host | Parallel Change, Update Method, Keep async methods alive, Task exception handling, Single Writer | one base and 15 subclasses need a co-existence period, one step per area, and no dropped tasks |
 | 4 - static batches | Branch by Abstraction, Legacy Seam, Characterization Testing, State, Update Method | each family moves behind the same host seam; per-player setup becomes an explicit bind step |
 | 5 - King + cleanup | Keep async methods alive, Task cancellation, Assembly unloadability, State, Single Writer | the King is a long-lived task; cancellation and hot-reload ownership are the main risks |
-| 6 - final validation | Feature Flag, Characterization Testing, Assembly unloadability, Single Writer | retire temporary switches, prove behavior, prove unload, prove one writer |
+| 6 - encounter contract | CreatureAI/BossAI/SmartAI (TrinityCore), SmartAI (AzerothCore), EQEmu, Single Writer, Branch by Abstraction | per-instance contract, registration, context; data-first mobs; `Game` as facade |
+| 7 - final validation | Feature Flag, Characterization Testing, Assembly unloadability, Single Writer | retire temporary switches, prove behavior, prove unload, prove one writer |
 
 ## Decisions backed by the pack
 
@@ -50,6 +51,10 @@ not executed, and the maintainer can approve them.
 | hot reload must release tasks and static references | Assembly unloadability | 1-6 |
 | parity tests record current behavior before changing ownership | Characterization Testing | 1-6 |
 | one writer per body/encounter; gates are not ownership | Single Writer Principle | 1-6 |
+| an encounter is a per-instance object created by a registered factory | TrinityCore `CreatureAI`/`BossAI`, EQEmu per-NPC AI | 6 |
+| most mobs are data-driven; code only when data/hooks cannot express it | AzerothCore SmartAI, TrinityCore SmartAI | 6 |
+| `Game` is a facade/composition root, not a boss container | TrinityCore/EQEmu module layout, Legacy Seam | 6 |
+| no ECS/GOAP rewrite for a parity server | Overwatch/Bestia are whole-simulation ECS; our packet/behavior contract is fixed | 6-7 |
 
 ## Migration mechanics
 
@@ -64,7 +69,7 @@ transitional architecture that will be removed later.
 
 Use in this plan: justifies one boss/family at a time instead of a big-bang rewrite; keeps the old
 `Tick`/`Run` entry points callable during a stage; makes "transitional architecture" explicit so it
-is removed in stage 6.
+is removed in stage 7.
 
 Limit: written for large legacy systems, not a game loop. Do not infer that every old path must be
 kept forever; the contract phase still has to happen.
@@ -124,7 +129,7 @@ should be a last choice, tested at a small number of toggle points, and retired 
 established.
 
 Use in this plan: a temporary internal switch is allowed inside one stage only, never a permanent
-`Game_AI_*`-style flag. Stage 6 explicitly removes it. Prefer small slices over flags.
+`Game_AI_*`-style flag. Stage 7 explicitly removes it. Prefer small slices over flags.
 
 Limit: do not use a flag to keep two simulation owners alive indefinitely.
 
@@ -333,6 +338,128 @@ stage.
 Limit: a characterization test locks in current behavior, including bugs. If a behavior is known to
 be wrong, record it explicitly and do not silently "fix" it inside an ownership slice.
 
+## MMO server and mob AI
+
+These sources answer the Stage 6 question: how do other MMO servers organize mobs, bosses and
+encounter state without a god class? They are **orientation**, not instructions; the repository's
+frame, lockstep, packet and hot-reload constraints still win.
+
+### TrinityCore: per-creature AI and a boss ladder
+
+Primary code (GPL, current `master`):
+
+- `CreatureAI` — https://github.com/TrinityCore/TrinityCore/blob/master/src/server/game/AI/CreatureAI.h
+- `ScriptedAI` / `BossAI` — https://github.com/TrinityCore/TrinityCore/blob/master/src/server/game/AI/ScriptedAI/ScriptedCreature.h
+- `SmartAI` — https://github.com/TrinityCore/TrinityCore/blob/master/src/server/game/AI/SmartScripts/SmartAI.h
+
+Key idea: `CreatureAI` is an object per creature with lifecycle hooks (`JustEngagedWith`,
+`JustDied`, `SpellHit`, `DamageTaken`, ...). `ScriptedAI : CreatureAI` is the C++ authoring surface;
+`BossAI` adds `EventMap`, `TaskScheduler` and `SummonList`. `SmartAI : CreatureAI` is the
+data-driven surface (event → action → target).
+
+Use in Stage 6: `IEncounter` is the per-instance equivalent of this object; `Bind/Step/Leaving/Stop`
+are the hooks we actually consume. `BossAI`'s scheduler is not copied — we already have
+`EncounterTimeline`/`Fight.Step`.
+
+Limit: the full virtual surface is much larger than our needs; copying every hook would add dead
+members. The plan keeps only hooks with consumers.
+
+### AzerothCore: SmartAI for the long tail
+
+Project docs: https://www.azerothcore.org/wiki/introduction-to-smartai
+
+Key idea: most creatures use data-driven SmartAI (events, actions, targets, phases, conditions,
+per-GUID overrides); complex raid bosses stay C++. The doc explicitly separates the two authoring
+surfaces.
+
+Use in Stage 6: `MonsterKit` + `MonsterKitHooks` are our SmartAI-equivalent data path. We do not add
+a second event/action DSL; a code-only mob is the exception, not the default.
+
+Limit: SmartAI is a large, mature DSL with editors and validation. Building a clone now would be a
+content pipeline project, not an ownership refactor.
+
+### EQEmu: per-NPC state, hate list, separate AI files
+
+Primary code/docs:
+
+- https://github.com/EQEmu/Server (`zone/npc.cpp`, `zone/mob.cpp`, hate/aggro rules)
+- https://github.com/EQEmu/eqemu-docs-v2 (`server/npc/npc-aggro.md`)
+
+Key idea: a mob is an object with its own hate list, aggro state, spell list and AI cycle; the files
+are split by domain, not by boss. This is the same direction as per-instance `IEncounter` and a
+`Game` facade.
+
+Limit: EQEmu's combat model and packet surface are different; use the ownership lesson, not the
+numbers.
+
+### EVE Online and Photon: area/node ownership
+
+- EVE GDC talk: https://gdcvault.com/play/1014168/The-Server-Technology-of-EVE
+- HighScalability summary (secondary): https://highscalability.com/eve-online-architecture/
+- Photon MMO backend (company engineering blog):
+  https://blog.photonengine.com/building-a-seamless-mmo-backend-across-machines/
+
+Key idea: one owner per area/region, explicit handoff, simulation split across nodes; the client
+does not learn which node owns what. EVE uses Stackless Python tasklets to keep one shard.
+
+Use in Stage 6: the area-owned host pass is the same ownership rule; `EncounterContext` carries the
+area/runner/time so an encounter cannot reach another area's state.
+
+Limit: these are distributed-backend talks, not mob-AI templates; do not infer a cluster design for
+LocalExile.
+
+### Overwatch and Bestia: ECS is a whole-simulation choice
+
+- Overwatch GDC 2017 (Tim Ford): https://www.gdcvault.com/play/1024001/-Overwatch-Gameplay-Architecture-and
+- Bestia MMO docs (secondary; direct page currently 404):
+  https://docs.bestia-game.net/docs/server/ai/
+
+Key idea: Overwatch's ECS works because the whole deterministic simulation is designed around it;
+Bestia uses ECS + GOAP/BT with an `AiAgent` per NPC, detail tiers and YAML archetypes.
+
+Use in Stage 6: take detail tiers, data profiles and per-agent state as ideas; do **not** rewrite
+`SpawnedMonster`/`MonsterBrain` into ECS. Our packet and authored-behavior contract is fixed.
+
+Limit: both are greenfield systems with different netcode and content pipelines. ECS is not a drop-in
+for a parity server.
+
+### Game AI Pro: hybrid AI, data-driven behavior
+
+- Modular AI (GAIA): http://www.gameaipro.com/GameAIPro3/GameAIPro3_Chapter08_Modular_AI.pdf
+- Data-driven behavior trees:
+  http://www.gameaipro.com/GameAIProOnlineEdition2021/GameAIProOnlineEdition2021_Chapter13_Template_Tricks_for_Data-Driven_Behavior_Trees.pdf
+- Utility decisions in a behavior tree:
+  http://www.gameaipro.com/GameAIPro/GameAIPro_Chapter10_Building_Utility_Decisions_into_Your_Existing_Behavior_Tree.pdf
+- Precomputed pathfinding for MMO servers:
+  http://www.gameaipro.com/GameAIPro/GameAIPro_Chapter20_Precomputed_Pathfinding_for_Large_and_Detailed_Worlds_on_MMO_Servers.pdf
+
+Key idea: modular/hybrid AI is normal; data-driven behavior trees cover the long tail; bosses often
+stay authored. No single architecture is mandated.
+
+Use in Stage 6: data-first mobs, authored bosses, one execution contract. The pathfinding chapter is
+background for area/LOD, not a Stage 6 change.
+
+Limit: book chapters are engine-agnostic; they do not define our packet order or lifecycle.
+
+### Authenticity notes
+
+- **Primary:** raw GitHub code (TrinityCore, EQEmu), project docs (AzerothCore, Photon), GDC talks,
+  Game AI Pro PDFs.
+- **Secondary:** HighScalability, DeepWiki, Reddit, YouTube, Medium. DeepWiki is AI-generated; use it
+  only as an index and verify against raw code.
+- **Unavailable:** the Bestia AI page returned 404 when checked; its content is known only from a
+  search cache. Do not treat it as a primary source.
+- GDC Vault pages may require registration; the talk description/title is still primary, the video
+  content is not verified here.
+
+### Applied in Stage 6
+
+- `IEncounter` + `EncounterContext` + factory registration — per-entity ownership from
+  TrinityCore/EQEmu.
+- `Game` facade split — module/domain layout from TrinityCore/AzerothCore.
+- `MonsterKit` + `MonsterKitHooks` — SmartAI-equivalent data path, no second DSL.
+- No ECS/GOAP rewrite — Overwatch/Bestia are whole-simulation choices, not a migration seam.
+
 ## Not adopted
 
 These are deliberately outside this plan:
@@ -345,6 +472,8 @@ These are deliberately outside this plan:
 - **A distributed actor framework (for example Orleans).** The actor model is a useful mental model
   for identity/state/ownership, but adding a distributed runtime or virtual-actor layer is far
   outside this refactor.
+- **A second SmartAI-like event/action DSL.** `MonsterKit` + `MonsterKitHooks` cover skills and
+  reactions; a new DSL is a content-pipeline project, not an ownership slice.
 - **A data-driven timeline migration.** Moving phases/timelines to `world.db`/JSON is a separate
   content/data change; it must not be mixed with an ownership slice.
 - **A permanent feature flag.** Feature flags are a temporary migration tool; the plan removes them

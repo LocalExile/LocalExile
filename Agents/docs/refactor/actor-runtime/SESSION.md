@@ -1,9 +1,9 @@
 # Session state — actor-runtime refactor
 
-Updated: 2026-12-04 (Stage 4 delivered; Stage 5 next; full Gateway suite green)
-Branch: `refactor/actor-runtime-stage-1`; HEAD `1b715f886`
+Updated: 2026-12-04 (Stage 4 delivered; Stage 5 next; Stage 6 contract planned)
+Branch: `refactor/actor-runtime-stage-1`; HEAD `0a061879b`
 Local base: `18ec3c584` (planning docs head); no PR, no push.
-Docs: `Agents/docs/refactor/actor-runtime/` (`PLAN.md`, `00`-`06`, `RESEARCH.md`, this file).
+Docs: `Agents/docs/refactor/actor-runtime/` (`PLAN.md`, `00`-`07`, `RESEARCH.md`, this file).
 
 ## Mission and hard constraints
 
@@ -26,7 +26,22 @@ diff review (`Code Reviewer`) -> suites + live -> docs/status. Verify every suba
 | 3 Atlas host | delivered | one `TickFight` per area; all viewers bound; executor swings |
 | 4 static batches | delivered | all Act 6-10 static encounters on the host; gates gone |
 | 5 King | planned | store/cancel the long task |
-| 6 final validation | planned | remove scaffolding, full matrix |
+| 6 encounter contract | planned | `IEncounter`/context/registry; `Game` facade; data-first mobs |
+| 7 final validation | planned | remove scaffolding, full matrix |
+
+## Read first for Stage 6
+
+Do not start the contract stage from a compressed summary. Open:
+
+- [06-encounter-contract.md](06-encounter-contract.md) — master plan;
+- [06a-contract-and-registry.md](06a-contract-and-registry.md) — `IEncounter`/context/store/tests;
+- [06b-game-facade-split.md](06b-game-facade-split.md) — moving helpers out of `Game`;
+- [06c-mob-authoring.md](06c-mob-authoring.md) — data/hooks/code/encounter decision guide;
+- [06d-migration-batches.md](06d-migration-batches.md) — family order and per-family evidence;
+- [RESEARCH.md](RESEARCH.md#mmo-server-and-mob-ai) — TrinityCore/AzerothCore/EQEmu/Photon/EVE/Game AI
+  Pro sources with authenticity notes.
+
+The sub-plans repeat this list on purpose; if one is missing, stop and restore it before coding.
 
 ## Current exact state
 
@@ -40,20 +55,24 @@ diff review (`Code Reviewer`) -> suites + live -> docs/status. Verify every suba
 - Batch E code: `c746128e6` Plaguewing + Bannon, `10a3288e9` Avarius + Vilenta, `1b715f886`
   removed their `Gate`/old `Tick`.
 - Dev tooling: `ecae712ca` party invite/accept in the client bridge.
-- Docs: `04` + `SESSION.md` + `PLAN.md` + `Agents/status/monsters.md` modified, uncommitted; last
-  docs commit `311e5d693`.
+- Docs: `06`/`06a`-`06d`/`07`, `PLAN.md`, `SESSION.md`, `RESEARCH.md` modified, uncommitted; last
+  docs commit `0a061879b`.
 - Full Gateway suite on `1b715f886`: **1466 passed, 1 skipped, 0 failed** (1467 total); focused
   Batch E set 24/24.
-- Stage 4 is delivered; next is Stage 5 (King in the Mists).
+- Stage 4 is delivered; next is Stage 5 (King in the Mists). Stage 6 is the contract; Stage 7 is
+  the final validation gate.
 
 ## Next exact actions
 
-1. Wait for the suite; commit `docs(actor-runtime): record the Batch E and Stage 4 evidence`.
+1. Commit this plan (`docs(actor-runtime): plan the encounter contract`).
 2. Stage 5: read [05-king-in-the-mists.md](05-king-in-the-mists.md) and `KingInMists.cs`; the King's
    long `Fight.Run()` is started with `_ =`, so the stage is about storing/cancelling that task and
-   the dead `IMonsterController` hooks, not behavior.
-3. Stage 6: final validation matrix, remove scaffolding, full suites/live co-op, docs/status.
-4. Keep `SESSION.md` current after each commit.
+   the dead `IMonsterController` hooks, not behavior. Record whether King uses the minimal
+   `IEncounter` pilot or stays on the old contract.
+3. Stage 6: read the master + sub-plans above; add `IEncounter`/context/registry behind the adapter,
+   then migrate families in [06d](06d-migration-batches.md) order.
+4. Stage 7: final validation matrix, remove scaffolding, full suites/live co-op, docs/status.
+5. Keep `SESSION.md` current after each commit.
 
 ## Research links (read in full; details/limits in RESEARCH.md)
 
@@ -83,6 +102,23 @@ Runtime/ownership:
 - Siu/Butler/Zook boss model — https://doi.org/10.1609/aiide.v12i2.12891 — authored behavior +
   separate world state/encounter direction.
 
+MMO server/mob AI (Stage 6; full list in `RESEARCH.md#mmo-server-and-mob-ai`):
+- TrinityCore `CreatureAI` — https://github.com/TrinityCore/TrinityCore/blob/master/src/server/game/AI/CreatureAI.h —
+  per-creature object + lifecycle hooks.
+- TrinityCore `ScriptedAI`/`BossAI` — https://github.com/TrinityCore/TrinityCore/blob/master/src/server/game/AI/ScriptedAI/ScriptedCreature.h —
+  `EventMap`/`TaskScheduler`/`SummonList` on top of the same contract.
+- TrinityCore `SmartAI` — https://github.com/TrinityCore/TrinityCore/blob/master/src/server/game/AI/SmartScripts/SmartAI.h —
+  data-driven event/action/target for most mobs.
+- AzerothCore SmartAI — https://www.azerothcore.org/wiki/introduction-to-smartai — data first,
+  C++ only for complex bosses.
+- EQEmu — https://github.com/EQEmu/Server — per-NPC AI/hate list, domain-split files.
+- Photon MMO backend — https://blog.photonengine.com/building-a-seamless-mmo-backend-across-machines/ —
+  area/node ownership and handoff.
+- Overwatch ECS (GDC 2017) — https://www.gdcvault.com/play/1024001/-Overwatch-Gameplay-Architecture-and —
+  ECS works when the whole simulation is designed around it; not a drop-in.
+- Game AI Pro Modular AI — http://www.gameaipro.com/GameAIPro3/GameAIPro3_Chapter08_Modular_AI.pdf —
+  hybrid/modular AI, not one god architecture.
+
 Async/hot reload:
 - TAP — https://learn.microsoft.com/en-us/dotnet/standard/asynchronous-programming-patterns/task-based-asynchronous-pattern-tap
 - Keep async methods alive — https://learn.microsoft.com/en-us/dotnet/standard/asynchronous-programming-patterns/keep-async-methods-alive
@@ -93,7 +129,9 @@ Async/hot reload:
 
 Stage 4 applied: binding table = Branch by Abstraction/Legacy Seam; per-class characterization;
 `Bind` only per-player state (State/Update Method); atomic switch + later gate removal (Parallel
-Change). Stage 5 rows: Keep async, cancellation, unloadability, State.
+Change). Stage 5 rows: Keep async, cancellation, unloadability, State. Stage 6 rows: per-entity
+contract (TrinityCore/EQEmu), data-first mobs (SmartAI), facade split (Legacy Seam/Branch by
+Abstraction), no ECS.
 
 ## Important nuances (verified in code/live — do not relearn)
 
@@ -248,8 +286,13 @@ Open:
 ## Open questions for the next session
 
 - Stage 5: where is `KingInMists.Fight.Run()` started with `_ =`, and what owns/cancels it across
-  area exit and hot reload?
+  area exit and hot reload? Does King land on the minimal `IEncounter` pilot or the old contract?
 - Stage 5: which `IMonsterController` hooks are truly dead, and which module consumes them today?
-- Stage 6: does any temporary scaffolding remain after Stage 4 (the Gruthkul `Tick` fallback, the
-  binding table's reload path)?
+- Stage 6: is the live encounter store keyed by `InstanceState` or by `GameArea`, and where is it
+  cleared on area close?
+- Stage 6: how is `PlayerLeaving` routed to every live encounter without keeping the old per-class
+  rows as a second owner?
+- Stage 6: which public `Game` methods are actually mod-visible, so the facade wrappers are kept?
+- Stage 7: does any temporary scaffolding remain after Stage 6 (the `StaticEncounterAdapter`, the
+  Gruthkul `Tick` fallback, the binding table's reload path)?
 - Is a real-client co-op action sample still needed for Abberath, or is the marker/bind proof enough?

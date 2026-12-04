@@ -1,7 +1,7 @@
-# 06 - Final validation and delivery
+# 07 - Final validation and delivery
 
-Status: planned. Depends on [01](01-area-controller-host.md) through [05](05-king-in-the-mists.md).
-Parent: [PLAN.md](PLAN.md).
+Status: planned. Depends on [01](01-area-controller-host.md) through
+[06](06-encounter-contract.md). Parent: [PLAN.md](PLAN.md).
 
 ## Goal
 
@@ -13,7 +13,7 @@ stage is fixed or reverted.
 
 ## Preconditions
 
-- Stages 1-5 are merged or stacked on the same branch and their stage docs have evidence.
+- Stages 1-6 are merged or stacked on the same branch and their stage docs have evidence.
 - No open PR overlaps `Modules/Core/Game/Monster` in a way that cannot be rebased.
 - The maintainer has agreed to the `extra-tests` label for the AI suite.
 - The integration base is the latest `upstream/main`; `git fetch` is done before the final run.
@@ -33,6 +33,10 @@ Check these and remove only what is truly unused:
 - [ ] `IMonsterController` has no member without a caller; delete or wire with a test.
 - [ ] No temporary feature switch, debug flag or duplicate legacy entry point added by the
       migration.
+- [ ] No `StaticEncounterAdapter` row or `EncounterBinding` registration remains; every migrated
+      encounter is an `IEncounter` created by a factory.
+- [ ] No `using static Game` remains in a migrated `*Encounter.cs`.
+- [ ] No encounter-named `Game` partial file or boss-specific `Game` member remains.
 - [ ] `MonsterControllers.For` still excludes scripted actors from the ordinary planner; do not
       remove it as "dead" until the replacement ownership check is proven.
 - [ ] `LifePhaseGate`, `BossEncounter`, `PhaseController` and `EncounterTimeline` are still used;

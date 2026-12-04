@@ -197,6 +197,13 @@ The annotated versions and limits are in [RESEARCH.md](RESEARCH.md#async-ownersh
 | Removing hooks breaks a mod | Hooks are internal `IMonsterController` members, not public mod API; verify `mod-compat` |
 | Cleanup deletes a used seam | Grep for each symbol and run the full suite; keep `LifePhaseGate` and the model types |
 
+## Hand-off to Stage 6
+
+- If this stage introduces the minimal `IEncounter` for King, record the exact file/commit and use it
+  as the pilot in [06](06-encounter-contract.md); do not migrate King twice.
+- If King lands on the old static contract, [06d](06d-migration-batches.md) wraps King first.
+- Keep the King task stored and cancelled regardless of which contract shape lands here.
+
 ## Cleanup exit criteria
 
 - [ ] No `_ =` start for a migrated fight; the King task is stored and cancelled.
@@ -212,7 +219,8 @@ The annotated versions and limits are in [RESEARCH.md](RESEARCH.md#async-ownersh
 ## References
 
 - [PLAN.md](PLAN.md), [00-context.md](00-context.md), [04](04-static-encounter-batches.md)
-- [06-final-validation.md](06-final-validation.md)
+- [06-encounter-contract.md](06-encounter-contract.md)
+- [07-final-validation.md](07-final-validation.md)
 - `Modules/Core/Game/Monster/KingInMists.cs`
 - `Modules/Core/Game/Monster/MonsterControllers.cs`
 - `Modules/Core/Game/Player/PlayerTimers.cs`

@@ -1,0 +1,138 @@
+# 06d - Migration batches
+
+Concrete plan for [06-encounter-contract.md](06-encounter-contract.md). Status: planned.
+
+> **Read first:** [PLAN.md](PLAN.md), [SESSION.md](SESSION.md), [06-encounter-contract.md](06-encounter-contract.md),
+> [06a](06a-contract-and-registry.md), [06b](06b-game-facade-split.md), [06c](06c-mob-authoring.md),
+> and [RESEARCH.md](RESEARCH.md#mmo-server-and-mob-ai). Do not migrate a family without the adapter
+> and the host tests from 06a.
+
+## Goal
+
+Move the authored encounters from static classes to `IEncounter` instances one family at a time,
+with no behavior change and a one-commit rollback per family.
+
+This is the Strangler Fig contract phase: the adapter from [06a](06a-contract-and-registry.md) keeps
+every old row callable; each family then moves behind the same host seam.
+
+## Order
+
+| Batch | Family | Classes/areas | Why this order |
+|---|---|---|---|
+| 1 | Act 6 | Ryslatha, Abberath, Tukohama, Shavronne, Gruthkul | smallest, already co-op verified in Stage 4 |
+| 2 | Act 7 | Maligaro, Ralakesh, Gruthkul (row) | Gruthkul is the pilot; Maligaro/Ralakesh are zero-`Bind` |
+| 3 | Act 8 | Tolman, Gemling, Dawn/Dusk, side bosses | kill/entry/use hooks already host-deferred |
+| 4 | Act 9 | Shakari, Garukhan, Rotting Core, General Adus | `Bind` gates and the mummy event |
+| 5 | Act 10 | Plaguewing, Avarius, Vilenta | Vilenta `Bind` gates; the rest zero-`Bind` |
+| 6 | Atlas | `AtlasBosses` + 15 subclasses | Stage 3 already host-owned; wrap last to avoid touching all subclasses early |
+| 7 | King | `KingInMists` | Stage 5 pilot; host-owned task is the reason this stage exists |
+
+If Stage 5 already moved King to `IEncounter`, King is done; do not migrate it twice.
+
+## Per-family recipe
+
+1. **Adapter check.** The family is already wrapped by `StaticEncounterAdapter` from 06a. Run
+   focused tests; behavior must be identical.
+2. **Instance object.**
+   - Convert `public static class XEncounter` to `sealed class XEncounter : IEncounter` (or
+     `BossEncounter` if the thin base helps).
+   - Move `Fight` from a static `RuleTable<InstanceState, Fight>` to a field on the instance.
+   - Constructor takes `EncounterContext`; no `using static Game`.
+   - Keep `Step`/`Bind` bodies as they are; only the receiver and state location change.
+3. **Registration.**
+   - `host.Register(area, name, ctx => new XEncounter(ctx));`
+   - Remove the old delegate row in the **same commit**; never leave two owners.
+4. **Lifecycle.**
+   - `Leaving` moves to `IEncounter.Leaving`; remove the old `PlayerLeaving` row only when the host
+     routes it.
+   - `CleanupOnUnload` becomes `Stop`; keep the old hook until the host calls `Stop`.
+5. **Context services.**
+   - Replace `using static Game` with `ctx.Output`/`ctx.Combat`/`ctx.Math` per
+     [06b](06b-game-facade-split.md). If a helper is not in the context yet, add the wrapper first;
+     do not change behavior.
+6. **Live evidence.**
+   - Solo: one controller/step, existing cast cadence, kill/cleanup.
+   - Co-op: second viewer `Bind`, one cast packet on both connections.
+   - Hot reload: `Stop` old instance, new registration, no stale task, no duplicate step.
+   - Leave/re-enter: `Leaving` clears per-player state; saved phases still restore.
+7. **Record.** Area, class, boss, solo/co-op, log excerpts, commit range in the stage doc.
+
+Do not combine two families in one commit. Do not combine a family move with a helper
+implementation move; wrappers first, implementation after evidence.
+
+### Illustrative shape (not final code)
+
+```csharp
+// before: static class, static store, delegates
+public static class RalakeshEncounter
+{
+    static readonly RuleTable<InstanceState, Fight> Fights = new();
+    public static async Task HostStep(Player player) { /* FightFor + Step */ }
+}
+
+// after: one object per instance, host owns it
+sealed class RalakeshEncounter(EncounterContext context) : IEncounter
+{
+    readonly Fight fight = new(context);
+
+    public Task Bind(Player viewer) => Task.CompletedTask;
+    public Task Step(Player runner, double now) => fight.Step(runner, now);
+    public Task Leaving(Player player) => Task.CompletedTask;
+    public void Stop() => fight.StopAndClear();
+}
+```
+
+The `Fight` keeps its authored `Step` body; only its state location and the call receiver change.
+`Bind` is `null` behavior for Ralakesh, `SyncGatesForPlayer` for Garukhan, and so on.
+
+## Tests per family
+
+- Focused: `AreaEncounterHostTests`, `MonsterControllerTests`, `CampaignActs6To10ParityTests`,
+  `BossKitsTests`.
+- The family's own encounter tests, if any.
+- Full Gateway suite only at the batch boundary, not per class (unless a shared seam changed).
+- `mod-compat` after a `Game` helper move.
+
+## Acceptance per family
+
+- One `Step` per area frame; no duplicate `controller active`/`fight started` log.
+- `Bind` runs for every viewer before `Step`.
+- `Leaving` clears the same per-player buffs/gates.
+- `Stop` clears the same fight state as `CleanupOnUnload`.
+- No static `RuleTable`/`Gate` left in the family.
+- No `using static Game` left in the family.
+- Co-op cast packet hex identical on both connections.
+- Rollback is one revert; the adapter still serves the old rows.
+
+## Commit names
+
+```
+refactor(act6): make the encounters instance objects
+refactor(act7): make the encounters instance objects
+refactor(act8): make the encounters instance objects
+refactor(act9): make the encounters instance objects
+refactor(act10): make the encounters instance objects
+refactor(atlas): make the Atlas fights instance objects
+refactor(king): make the King encounter instance-owned
+```
+
+Each commit is one family (or one tightly coupled pair, as in Stage 4). The commit body names the
+deleted static store and the live evidence.
+
+## Rollback
+
+- Revert the family commit; the adapter row from 06a is restored.
+- Do not revert 06a while a family still depends on the contract.
+- A failed family stays on the adapter; later families can still move.
+
+## Exit
+
+- All families are `IEncounter` instances; the adapter is unused and deleted.
+- No `using static Game` in `*Encounter.cs`.
+- No static encounter store/gate.
+- Stage 7 matrix green.
+
+## Read next
+
+- [07-final-validation.md](07-final-validation.md) — the gate after all families.
+- [06c-mob-authoring.md](06c-mob-authoring.md) — why mobs are not in this migration.

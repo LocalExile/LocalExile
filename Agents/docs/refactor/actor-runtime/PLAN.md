@@ -12,6 +12,10 @@ of it.
 2. Read [00-context.md](00-context.md) for the snapshot, inventory and decisions.
 3. Open only the stage being worked on; each stage doc has the files, parity contract, commits,
    tests, rollback and exit checklist.
+4. For Stage 6, read [06-encounter-contract.md](06-encounter-contract.md) first, then the concrete
+   sub-plan you are executing ([06a](06a-contract-and-registry.md),
+   [06b](06b-game-facade-split.md), [06c](06c-mob-authoring.md),
+   [06d](06d-migration-batches.md)). The sub-plans repeat the read-first list deliberately.
 
 The docs are the durable memory for this refactor. Code references are symbol-first; the line
 numbers are from `05a25a7ae` and may drift. When code and doc disagree, the code wins, but update
@@ -19,7 +23,7 @@ the doc in the same commit that changes the behavior.
 
 Stage status: **planned** until its first code commit lands; then **in progress**; after live
 evidence and review, **delivered**. The final summary lives in
-[06-final-validation.md](06-final-validation.md).
+[07-final-validation.md](07-final-validation.md).
 
 ## Research context
 
@@ -75,7 +79,8 @@ GameArea
   |    +- EncounterHost        one async controller pass per area frame
   +- Behaviors
   |    +- ReactivePlanner      existing MonsterAiPass
-  |    +- ScriptedBehavior     adapter for the authored encounter classes
+  |    +- IEncounter            Bind(viewer) + Step(runner) per instance
+  |    +- EncounterContext      area, runner, time, viewers, services
   +- Presentation              per-viewer bars, effects, packets (unchanged)
 ```
 
@@ -86,6 +91,10 @@ Rules:
   its actions start/cancel.
 - An encounter has **one simulation owner** (the area), even when several players watch it.
 - Per-viewer output remains per viewer. A single owner must still bind every player in the area.
+- An encounter is an instance created by a registered factory; no static `RuleTable`, no per-fight
+  `Gate`, no boss-specific member in `Game`.
+- Mobs stay data-first (`MonsterKit` + `MonsterKitHooks`); code-only mobs use a small controller
+  hook, not the encounter lifecycle.
 - `LifePhaseGate` stays authoritative until `PhaseController` parity is proven.
 
 ## Stages
@@ -98,9 +107,15 @@ Rules:
 | 3 | delivered | [03-atlas-boss-host.md](03-atlas-boss-host.md) | one `AtlasBossFight` step per area; all 15 subclasses unchanged; every viewer bound | high |
 | 4 | delivered | [04-static-encounter-batches.md](04-static-encounter-batches.md) | Act 6-10 static encounters move in family batches; lifecycle hooks become real | high |
 | 5 | planned | [05-king-in-the-mists.md](05-king-in-the-mists.md) | King in the Mists gets a host-owned lifecycle; dead hooks and fallbacks removed | very high |
-| 6 | planned | [06-final-validation.md](06-final-validation.md) | fallbacks removed, full suites, boss-scale perf, live co-op matrix, docs/status | medium |
+| 6 | planned | [06-encounter-contract.md](06-encounter-contract.md) | per-instance `IEncounter`/`EncounterContext`/registry; `Game` becomes a facade; mobs stay data-first | high |
+| 7 | planned | [07-final-validation.md](07-final-validation.md) | contract scaffolding removed, full suites, boss-scale perf, live co-op matrix, docs/status | medium |
 
 Stages are cumulative. Each one is independently revertible and leaves the game working.
+
+Stage 6 has concrete sub-plans:
+[06a](06a-contract-and-registry.md), [06b](06b-game-facade-split.md),
+[06c](06c-mob-authoring.md), [06d](06d-migration-batches.md). Read the master plan before any
+sub-plan; the sub-plans repeat the read-first list so a compressed session does not lose context.
 
 ## Why this order
 
@@ -112,6 +127,9 @@ Stages are cumulative. Each one is independently revertible and leaves the game 
   so they can move in family batches.
 - **King last**: the largest authored loop with the least test coverage; it needs the host and the
   executor already stable.
+- **Contract after King, before validation**: King is the first real consumer of a long-lived task;
+  the per-instance contract is proven there, then the static families move behind the same seam.
+  Final validation runs after the contract so it validates the architecture we keep.
 - **Hybrid campaign bosses** (Dominus, Malachai, Izaro, Kitava, ...) are inventoried in
   [00-context.md](00-context.md) but are **not** migrated by this plan; they need their own audit
   because several are only partly scripted.
@@ -129,6 +147,12 @@ Stages are cumulative. Each one is independently revertible and leaves the game 
    that stage closes.
 8. No public `Game` signature or mod binary contract changes; new runtime types stay internal.
 9. No build or hot reload while a live soak is collecting evidence.
+10. An encounter is one `IEncounter` instance per `(area instance, registration name)`, created by a
+    registered factory; no static `RuleTable`, no per-fight `Gate`, no boss-specific `Game` member.
+11. Mobs are data-first (`MonsterKit` + `MonsterKitHooks`); a code-only mob uses a small controller
+    hook, not the encounter lifecycle.
+12. No ECS and no universal `Entity`; the shared contract is ownership and action execution, not
+    inheritance.
 
 ## Verification ladder
 
@@ -140,7 +164,7 @@ Every stage uses the same ladder, scaled to its risk:
 3. **Live solo** - real client through `scripts/dev/live.ps1`; check the stage's log lines.
 4. **Live co-op** - two clients, a joining player, boss bars, effects and no duplicate actions.
 5. **Hot reload** - unload/load Game; state resets; no stale fight or actor.
-6. **Performance** - `PerfBench` planner/busy plus a boss-scale scene before stage 6 closes.
+6. **Performance** - `PerfBench` planner/busy plus a boss-scale scene before Stage 7 closes.
 
 Evidence is recorded in the stage doc and summarized in the final PR.
 
@@ -156,9 +180,12 @@ Evidence is recorded in the stage doc and summarized in the final PR.
 
 - [Monster AI refactor](../monster-ai.md) - the runtime this plan extends.
 - [RESEARCH.md](RESEARCH.md) - annotated reading pack mapped to the stages.
+- [06-encounter-contract.md](06-encounter-contract.md) - per-encounter contract and `Game` facade.
+- [07-final-validation.md](07-final-validation.md) - the final gate.
 - [00-context.md](00-context.md) - inventory, ownership map, decisions and open questions.
 - [Modules/Core/Game/Monster/MonsterAiSystem.cs](../../../../Modules/Core/Game/Monster/MonsterAiSystem.cs)
 - [Modules/Core/Game/Monster/MonsterControllers.cs](../../../../Modules/Core/Game/Monster/MonsterControllers.cs)
+- [Modules/Core/Game/Monster/MonsterKitHooks.cs](../../../../Modules/Core/Game/Monster/MonsterKitHooks.cs)
 - [Modules/Core/Game/Monster/BossEncounter.cs](../../../../Modules/Core/Game/Monster/BossEncounter.cs)
 - [Modules/Core/Game/Monster/MonsterEncounterTimeline.cs](../../../../Modules/Core/Game/Monster/MonsterEncounterTimeline.cs)
 - [dev/performance.md](../../dev/performance.md), [dev/live-testing.md](../../dev/live-testing.md),
