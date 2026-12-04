@@ -92,6 +92,9 @@ Guidelines:
 - Anything in the current `Step` that sends to a specific player only on first initialisation
   belongs in `Bind`: scene markers, quest objects, boss bar, per-player effect records.
 - Anything that changes the fight simulation, adds, phases, hazards or damage stays in `Step`.
+- A model/timeline registration is **per fight**, not per viewer. `Bind(viewer)` must not reset
+  the timeline's start time or the phase index; register once on the first fight step and keep the
+  registration idempotent.
 - If a class currently calls `BindSceneMarkers(runner, ...)` inside `Step`, move that call to
   `Bind(viewer)` or make it iterate `ActivePlayers`. Do not leave it runner-only.
 - Keep the `Fight` store keyed by `InstanceState`; do not re-key in this stage.

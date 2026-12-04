@@ -54,15 +54,20 @@ static readonly RuleTable<InstanceState, FightHost> Hosts = new();
 ```
 
 - `Begin(player, id)` gets or creates the host for `player.Instance`.
-- If a fight for `id` is already running, do nothing. This makes repeated `Bind` calls (spawn,
-  re-entry, hot reload) idempotent.
+- If a fight for `id` is already running, do nothing. If the stored task has completed (a previous
+  fight ended), remove it and allow a fresh start. This makes repeated `Bind` calls (spawn,
+  re-entry, hot reload) idempotent without blocking a new fight forever.
 - Otherwise create `Fight`, store it, and start `fight.Run(host.Stop.Token)` **through the host**:
   the task is stored on the `Fight`/host, not discarded.
 - A new form with a new `id` starts a new fight; the old fight exits through `Present()` because
   its actor is gone. Do not cancel the whole host on a form swap.
-- On boss death, `Present()` ends the loop and the host removes the entry.
+- A wrapper around `Run` removes the fight from the dictionary in `finally` when the loop ends, so
+  the next `Begin` for the same `id` starts cleanly.
 - `Stop()` / `CleanupOnUnload` cancels `host.Stop`, clears the dictionary and resets per-player
   portent state. Register it with the Game module lifetime, next to the other encounter cleanups.
+  Do **not** cancel the host on a single player's `PlayerLeaving`: `Present()` ends the loop, and
+  the instance may still be alive for another viewer. Cancelling there would make a later
+  re-entry start on an already-cancelled token.
 
 ### 2. Cancellation
 
