@@ -1,6 +1,6 @@
 # 06 - Encounter contract and Game facade
 
-Status: planned. Depends on [05-king-in-the-mists.md](05-king-in-the-mists.md). Parent:
+Status: in progress (contract and Act 6 delivered). Depends on [05-king-in-the-mists.md](05-king-in-the-mists.md). Parent:
 [PLAN.md](PLAN.md).
 
 > **Read first, before changing code:** [PLAN.md](PLAN.md), [SESSION.md](SESSION.md),

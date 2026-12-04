@@ -163,6 +163,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   bind starts no second loop and a module unload cancels the fight and resets its script flags.
   Code: `KingInMists.FightHost`, `CleanupOnUnload`, `Game.AreaDelay`.
   Docs: [actor-runtime stage 5](../docs/refactor/actor-runtime/05-king-in-the-mists.md).
+- Act 6 encounters (Ryslatha, Abberath, Tukohama, Shavronne/Brutus) are per-instance `IEncounter`
+  objects from registered factories: no static fight store, `Bind` before the single step, and
+  `Leaving`/`Stop` through the host. Live: all four cast their authored skills.
+  Code: `EncounterContract.cs`, `Act6To8Encounters.cs`, the four Act 6 encounter files.
+  Docs: [actor-runtime stage 6](../docs/refactor/actor-runtime/06-encounter-contract.md).
 - Monsters fight back: their first granted effect as a non-pathing skill with MonsterVarieties attack time, reach and
   level damage. Leap goats use their melee swing when their first attack is the leap damage payload.
   Monsters swing when in reach and the player's life goes down after evasion, armour and block;

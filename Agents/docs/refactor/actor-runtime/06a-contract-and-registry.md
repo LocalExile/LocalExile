@@ -1,6 +1,6 @@
 # 06a - Contract, context and registry
 
-Concrete plan for [06-encounter-contract.md](06-encounter-contract.md). Status: planned.
+Concrete plan for [06-encounter-contract.md](06-encounter-contract.md). Status: delivered.
 
 > **Read first:** [PLAN.md](PLAN.md), [SESSION.md](SESSION.md), [06-encounter-contract.md](06-encounter-contract.md),
 > [06b](06b-game-facade-split.md), [06d](06d-migration-batches.md), and
@@ -242,6 +242,25 @@ Rollback: revert both commits; the old `EncounterBinding` rows remain untouched.
 - No family migrated yet; no `using static Game` change yet.
 - A fake encounter proves `Bind` before `Step` and `Stop` on cleanup.
 - Hot reload drops the live store; no duplicate `Step`.
+
+## Implementation record (delivered)
+
+Commit `2c8913104`. The contract lives in `Modules/Core/Game/Monster/EncounterContract.cs`.
+
+- `IEncounter` is `Bind`/`Step`/`Leaving`/`Stop`; `EncounterRegistration` is the factory row and `StaticEncounterAdapter`
+  forwards the old delegates. `EncounterContext` carries `Area`, `Instance` and `Rng`; its `Output`/`Combat`/`Math`
+  services land with [06b](06b-game-facade-split.md) so this commit adds no empty service shells.
+- The host API is on `Game` in `AreaEncounterHost.cs`: `RegisterEncounter`, `RegistrationsFor`,
+  `RunEncounterRows`, `LiveEncounter`, `EncounterLeaving`, `StopEncounters`, `CleanupEncounters`. The live objects
+  are `AreaEncounterRuntime.Live`, one per `(area instance, registration name)`. `BindEncounter(EncounterBinding)` is
+  the adapter path and keeps the two registries unchanged in this commit.
+- `GameModule.Load` owns `CleanupEncounters` and registers the single `EncounterLeaving` player-leaving route. The
+  adapter's `Leaving` is a no-op, so the old per-class rows remain the owner until their family migration removes them.
+- Tests (`AreaEncounterHostTests`): pass guard, `Bind` for every viewer before one `Step`, register/replace in place
+  and one live object across passes, stop/clear, adapter order.
+
+Evidence: solution build Debug 0 warnings/0 errors; focused set 26/26; full Gateway on the commit tree **1471 passed,
+1 skipped, 0 failed** (1472 total); Data 47/47, Core 568/568.
 
 ## Read next
 

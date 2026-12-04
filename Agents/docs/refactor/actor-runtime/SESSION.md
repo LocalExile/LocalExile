@@ -1,6 +1,6 @@
 # Session state — actor-runtime refactor
 
-Updated: 2026-12-04 (Stage 5 delivered; Stage 6 next; plan docs frozen for handoff)
+Updated: 2026-12-04 (Stage 6 in progress: contract + Act 6 delivered; 06b/Acts 7-10 next)
 Branch: `refactor/actor-runtime-stage-1`; run `git log -1` for the current head.
 Local base: `18ec3c584` (planning docs head); no PR, no push.
 Docs: `Agents/docs/refactor/actor-runtime/` (`PLAN.md`, `00`-`07`, `RESEARCH.md`, this file).
@@ -54,7 +54,7 @@ diff review (`Code Reviewer`) -> suites + live -> docs/status. Verify every suba
 | 3 Atlas host | delivered | one `TickFight` per area; all viewers bound; executor swings |
 | 4 static batches | delivered | all Act 6-10 static encounters on the host; gates gone |
 | 5 King | delivered | one stored, cancellable fight task per instance and actor; dead hooks gone |
-| 6 encounter contract | planned | `IEncounter`/context/registry; `Game` facade; data-first mobs |
+| 6 encounter contract | in progress | `IEncounter`/context/registry + Act 6 delivered; context split next |
 | 7 final validation | planned | remove scaffolding, full matrix |
 
 ## Read first for Stage 6
@@ -89,21 +89,26 @@ decision ([06c](06c-mob-authoring.md#public-hook-decision)).
 - Dev tooling: `ecae712ca` party invite/accept in the client bridge.
 - Stage 5 code: `1130db912` King `FightHost` + cancellation + `AreaDelay` registration fix + host
   tests, `10af62e5c` removed the four dead `IMonsterController` hooks.
+- Stage 6 code: `2c8913104` `IEncounter`/`EncounterContext`/factory registry + `StaticEncounterAdapter`
+  + host store/leaving/stop + tests; `3e9a834c5` Act 6 (Ryslatha/Abberath/Tukohama/Shavronne) as
+  instance objects with no static fight store.
 - Plan/docs: `8c3938b92` plan, `14c1f7c4b` review tightening, `ee08717e6` evidence/test additions,
   `a637a667f` Stage 5 handoff; the working tree is clean except the untracked
   `src/GameServer.Patch/Properties/`.
-- Full Gateway suite on the Stage 5 tree: **1469 passed, 1 skipped, 0 failed** (1470 total);
+- Full Gateway suite on the Stage 6 Act 6 tree: **1471 passed, 1 skipped, 0 failed** (1472 total);
   Data 47/47, Core 568/568; `mod-compat` 9 published mods, 0 missing server references.
-- Stage 5 is delivered (see [05](05-king-in-the-mists.md#evidence)); next is Stage 6 (the contract),
-  then Stage 7 (final validation). Plan docs are frozen in the commits above.
+- Stage 5 is delivered (see [05](05-king-in-the-mists.md#evidence)). Stage 6 is in progress: the
+  contract and Act 6 are in; the `Game` context split (06b) and Acts 7-10/Atlas are next. King stays
+  on its `FightHost` (recorded exception).
 
 ## Next exact actions
 
-1. Stage 6: read the master + sub-plans above; add `IEncounter`/context/registry behind the adapter,
-   then migrate families in [06d](06d-migration-batches.md) order. Fill the
-   [evidence table](06d-migration-batches.md#evidence-table) per family. King stays on `FightHost`.
-2. Stage 7: final validation matrix, remove scaffolding, full suites/live co-op, docs/status.
-3. Keep `SESSION.md` current after each commit.
+1. 06b: add `EncounterOutput`/`BossCombat`/`EncounterMath` delegating to today's `Game` helpers, then
+   move Act 6 to `ctx.*` and remove its `using static Game` (one family, no behavior move).
+2. Migrate Act 7 (Maligaro/Ralakesh/Gruthkul), then Act 8-10 and Atlas in
+   [06d](06d-migration-batches.md) order; fill the evidence table per family.
+3. Stage 7: final validation matrix, remove scaffolding, full suites/live co-op, docs/status.
+4. Keep `SESSION.md` current after each commit.
 
 ## Research links (read in full; details/limits in RESEARCH.md)
 
@@ -198,6 +203,22 @@ King:
 - `/goto AzmeriLeagueBoss` gave the second party member its **own** instance (like
   `MapWorldsShapersRealm`), so the shared-instance co-op owner-leave check is not reachable that way.
 
+Contract/host (Stage 6):
+- `IEncounter`/`EncounterContext`/`EncounterRegistration` live in `EncounterContract.cs`; the host API
+  is on `Game` in `AreaEncounterHost.cs` (`RegisterEncounter`, `RegistrationsFor`, `RunEncounterRows`,
+  `LiveEncounter`, `EncounterLeaving`, `StopEncounters`, `CleanupEncounters`).
+- One live object per `(area instance, registration name)`; `Register` replaces the factory in place
+  and never the live object. `Bind` runs for every active viewer before the single `Step`; a busy pass
+  skips. The context is created with the object and carries `Area`/`Instance`/`Rng`.
+- `StaticEncounterAdapter.Leaving` is a no-op, so a family's old per-class `PlayerLeaving` row must be
+  removed in the same commit as its `IEncounter` migration. The single host route is registered in
+  `GameModule.Load`; its position is earlier than the old per-class rows (watch handlers that read
+  state a later row clears).
+- Act 6: the authored `Fight` stays lazy (created when a boss exists) but is a field on the encounter,
+  and per-player exposures are per-encounter dictionaries. On a reload the old encounter `Stop`s and
+  the next pass creates a new one (same as the old cleared static store), so the fight continues with
+  one step; a kept re-entry starts no duplicate.
+
 Atlas:
 - `AtlasBossFight.Bind` is per player; the ctor no longer pre-adds `bound` (creator bar fix);
   `players.Contains` prevents double append. `Stop` locks `players`, clears `players`/`bound`, and
@@ -264,6 +285,13 @@ Open:
 
 ## Evidence / suites
 
+- Stage 6 contract (06a): focused 26/26; full Gateway **1471 passed, 1 skipped, 0 failed** (1472) on
+  `2c8913104`; Data 47/47, Core 568/568.
+- Stage 6 Act 6: full Gateway **1471 passed, 1 skipped, 0 failed** on `3e9a834c5`; live solo (real
+  client) Ryslatha `controller active` + `Parasite Spit`, Abberath jump-out markers + `Meteor
+  Upheaval`, Tukohama `Sunder`, Shavronne `Lightning Pulse`/`Summon Tome`/`Barrage`; hot reload
+  unloaded/loaded Game mid-Ryslatha (19:19:58/19:20:01) with one action cadence after; leave/re-enter
+  made no duplicate controller. No `failed`/unobserved line.
 - Stage 5: full Gateway 1469 passed / 1 skipped / 0 failed (1470) on the Stage 5 tree; Data 47/47,
   Core 568/568; `KingFightHostTests` 2/2; `mod-compat` 9 mods, 0 missing.
 - Stage 5 solo (real client, `Game_KING_BASIC=0`): one controller line for the phase-1 humanoid and
@@ -330,6 +358,7 @@ Open:
 
 ## Commits / rollback
 
+- Stage 6: `2c8913104` contract + registry + adapter + tests; `3e9a834c5` Act 6 instance objects.
 - Stage 5: `1130db912` King host + cancellation + `AreaDelay` registration fix + tests;
   `10af62e5c` removed the four dead controller hooks.
 - Stage 4: `1d7fbc64d`, `7773ebc65`, `7fcb91834`, `38f993814`, `722e6b7e6` (Batch A);
@@ -348,11 +377,16 @@ Open:
 - Stage 5 answered: `Fight.Run` was started with `_ =` in `KingInMists.Begin`; `FightHost` now stores
   and cancels it. `OnDamaged`/`OnAddDied`/`OnPlayerLeft`/`Cleanup` had no callers and are deleted;
   `Tick` remains only as `BossEncounter`'s seam (no caller) and goes with the Stage 6 contract.
-- Stage 6: is the live encounter store keyed by `InstanceState` or by `GameArea`, and where is it
-  cleared on area close?
-- Stage 6: how is `PlayerLeaving` routed to every live encounter without keeping the old per-class
-  rows as a second owner?
+- Stage 6 answered so far: the live store is keyed by `GameArea` (`AreaEncounterRuntime` in
+  `RuleTable<GameArea, ...>`), one object per `(instance, name)`, cleared by `CleanupEncounters` on
+  unload; there is no per-area close hook, and no migrated family owns a long task. `PlayerLeaving` is
+  one `Game.EncounterLeaving` row; the adapter's `Leaving` is a no-op, so a family's old row goes in
+  its own migration commit.
+- Stage 6 next: which `Game` helpers do the Act 6 files actually use, so 06b adds only those service
+  wrappers and removes the family's `using static Game` without behavior change?
 - Stage 6: which public `Game` methods are actually mod-visible, so the facade wrappers are kept?
+- Stage 6: Act 6 co-op is still unrecorded; `/goto` gives the second player its own private instance,
+  so the shared viewer/`Bind` sample needs the map-device/portal travel path.
 - Stage 7: does any temporary scaffolding remain after Stage 6 (the `StaticEncounterAdapter`, the
   Gruthkul `Tick` fallback, the binding table's reload path)?
 - Is a real-client co-op action sample still needed for Abberath, or is the marker/bind proof enough?

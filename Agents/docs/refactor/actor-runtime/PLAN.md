@@ -108,7 +108,7 @@ Rules:
 | 3 | delivered | [03-atlas-boss-host.md](03-atlas-boss-host.md) | one `AtlasBossFight` step per area; all 15 subclasses unchanged; every viewer bound | high |
 | 4 | delivered | [04-static-encounter-batches.md](04-static-encounter-batches.md) | Act 6-10 static encounters move in family batches; lifecycle hooks become real | high |
 | 5 | delivered | [05-king-in-the-mists.md](05-king-in-the-mists.md) | King in the Mists runs one stored, cancellable fight task per instance and actor; dead hooks removed | very high |
-| 6 | planned | [06-encounter-contract.md](06-encounter-contract.md) | per-instance `IEncounter`/`EncounterContext`/registry; `Game` becomes a facade; mobs stay data-first | high |
+| 6 | in progress | [06-encounter-contract.md](06-encounter-contract.md) | per-instance `IEncounter`/`EncounterContext`/registry; `Game` becomes a facade; mobs stay data-first | high |
 | 7 | planned | [07-final-validation.md](07-final-validation.md) | contract scaffolding removed, full suites, boss-scale perf, live co-op matrix, docs/status | medium |
 
 Stages are cumulative. Each one is independently revertible and leaves the game working.

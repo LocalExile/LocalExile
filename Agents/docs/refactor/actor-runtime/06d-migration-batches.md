@@ -1,6 +1,6 @@
 # 06d - Migration batches
 
-Concrete plan for [06-encounter-contract.md](06-encounter-contract.md). Status: planned.
+Concrete plan for [06-encounter-contract.md](06-encounter-contract.md). Status: in progress.
 
 > **Read first:** [PLAN.md](PLAN.md), [SESSION.md](SESSION.md), [06-encounter-contract.md](06-encounter-contract.md),
 > [06a](06a-contract-and-registry.md), [06b](06b-game-facade-split.md), [06c](06c-mob-authoring.md),
@@ -131,7 +131,7 @@ Fill this in as each family lands. `pending` is the only allowed placeholder; do
 
 | Family | Classes/areas | Commit | Live evidence (solo / co-op / reload) | Status |
 |---|---|---|---|---|
-| Act 6 | Ryslatha `2_6_11`; Abberath `2_6_8`; Tukohama `2_6_5`; Shavronne/Brutus `2_6_7_2` | `pending` | `pending` | pending |
+| Act 6 | Ryslatha `2_6_11`; Abberath `2_6_8`; Tukohama `2_6_5`; Shavronne/Brutus `2_6_7_2` | `3e9a834c5` | solo: Ryslatha `controller active` + `Parasite Spit`; Abberath jump-out markers + `Meteor Upheaval`; Tukohama `Sunder`; Shavronne `Lightning Pulse`/`Summon Tome`/`Barrage`. reload: Game unloaded/loaded mid-Ryslatha (19:19:58/19:20:01), one action cadence after. leave/re-enter: no duplicate controller. Co-op: `pending` (private-arena `/goto` limit). | verified (object/store; context split pending) |
 | Act 7 | Maligaro `2_7_5_map`; Ralakesh `2_7_7`; Gruthkul `2_7_9` | `pending` | `pending` | pending |
 | Act 8 | Tolman `2_8_8`; Gemling `2_8_9`; Dawn `2_8_12_2`; Dusk `2_8_7_2`; side bosses `2_6_9`, `2_6_13`, `2_8_2_1`, `2_8_5`, `2_8_6`, `2_8_11` | `pending` | `pending` | pending |
 | Act 9 | Shakari `2_9_4`; Garukhan/Kira `2_9_8`; Rotting Core `2_9_10_2`; General Adus/Basilisk/Mummy `2_9_9`, `2_9_6`, `2_9_3` | `pending` | `pending` | pending |
