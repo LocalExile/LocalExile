@@ -126,3 +126,20 @@ INSERT INTO loot_constants (key, value, source, confidence, notes) VALUES
     ('harvest.lifeforce.base_max.tier4', 280, 'ForgottenArbiter lifeforce measurements 3.19-3.22 (cited in HarvestLifeforce.cs)', 'estimated', 'Maximum base lifeforce of a tier 4 seed, HarvestLifeforce.Roll'),
     ('harvest.lifeforce.quantity_divisor', 200, 'server estimate (no retail source)', 'unknown', 'Map item quantity percent divisor in the lifeforce amount, HarvestLifeforce.Roll'),
     ('harvest.blossom.quantity_divisor', 100, 'server estimate (no retail source)', 'unknown', 'Map item quantity percent divisor in the Sacred Blossom chance, HarvestLifeforce.Blossom');
+
+-- Heist: Smuggler's Cache numbers (HeistCache/HeistCacheEncounter.cs DropLoot).
+INSERT INTO loot_constants (key, value, source, confidence, notes) VALUES
+    ('heist.cache.markers.high.base', 120, 'server estimate (no retail source)', 'unknown', 'Rogue''s Markers base at area level 68+, HeistCacheEncounter.DropLoot'),
+    ('heist.cache.markers.high.per_level', 10, 'server estimate (no retail source)', 'unknown', 'Rogue''s Markers per area level above 68, HeistCacheEncounter.DropLoot'),
+    ('heist.cache.markers.high.random_min', 40, 'server estimate (no retail source)', 'unknown', 'Rogue''s Markers random addition minimum at area level 68+, HeistCacheEncounter.DropLoot'),
+    ('heist.cache.markers.high.random_max', 140, 'server estimate (no retail source)', 'unknown', 'Rogue''s Markers random addition maximum at area level 68+, HeistCacheEncounter.DropLoot'),
+    ('heist.cache.markers.low.base', 45, 'server estimate (no retail source)', 'unknown', 'Rogue''s Markers base below area level 68, HeistCacheEncounter.DropLoot'),
+    ('heist.cache.markers.low.per_level', 3, 'server estimate (no retail source)', 'unknown', 'Rogue''s Markers per area level above 45 below level 68, HeistCacheEncounter.DropLoot'),
+    ('heist.cache.markers.low.random_min', 15, 'server estimate (no retail source)', 'unknown', 'Rogue''s Markers random addition minimum below level 68, HeistCacheEncounter.DropLoot'),
+    ('heist.cache.markers.low.random_max', 55, 'server estimate (no retail source)', 'unknown', 'Rogue''s Markers random addition maximum below level 68, HeistCacheEncounter.DropLoot'),
+    ('heist.cache.markers.first_cache_min', 120, 'server estimate (no retail source)', 'unknown', 'Rogue''s Markers minimum of the first campaign Smuggler''s Cache (introduces Rogue Harbour), HeistCacheEncounter.DropLoot'),
+    ('heist.cache.contract_double_chance_pct', 50, 'server estimate (no retail source)', 'unknown', 'Percent chance a cache expects 2 contracts instead of 1, HeistCacheEncounter.DropLoot'),
+    ('heist.cache.blueprint_chance_pct.with_contracts', 15, 'server estimate (no retail source)', 'unknown', 'Percent chance of a Blueprint (area level 50+) when contracts are available, HeistCacheEncounter.DropLoot'),
+    ('heist.cache.blueprint_chance_pct.no_contracts', 35, 'server estimate (no retail source)', 'unknown', 'Percent chance of a Blueprint (area level 50+) when no contracts are available, HeistCacheEncounter.DropLoot'),
+    ('heist.cache.item_rare_chance_pct', 10, 'server estimate (no retail source)', 'unknown', 'Percent chance a cache contract/blueprint is Rare, HeistCacheEncounter.DropLoot'),
+    ('heist.cache.item_magic_chance_pct', 25, 'server estimate (no retail source)', 'unknown', 'Percent chance a cache contract/blueprint is Magic (after the Rare band; the old threshold was 35 cumulative), HeistCacheEncounter.DropLoot');

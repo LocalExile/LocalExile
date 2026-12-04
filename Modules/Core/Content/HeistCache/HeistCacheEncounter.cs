@@ -254,6 +254,17 @@ public sealed class HeistCacheEncounter
         return true;
     }
 
+    // Smuggler's Cache numbers live in world.db loot_constants (heist.cache.*); the literals are the logged fallbacks.
+    static readonly LootConstant MarkersHighBase = new("heist.cache.markers.high.base", 120), MarkersHighPerLevel = new("heist.cache.markers.high.per_level", 10),
+        MarkersHighMin = new("heist.cache.markers.high.random_min", 40), MarkersHighMax = new("heist.cache.markers.high.random_max", 140),
+        MarkersLowBase = new("heist.cache.markers.low.base", 45), MarkersLowPerLevel = new("heist.cache.markers.low.per_level", 3),
+        MarkersLowMin = new("heist.cache.markers.low.random_min", 15), MarkersLowMax = new("heist.cache.markers.low.random_max", 55),
+        MarkersFirstCache = new("heist.cache.markers.first_cache_min", 120),
+        ContractDoubleChance = new("heist.cache.contract_double_chance_pct", 50),
+        BlueprintChanceWithContracts = new("heist.cache.blueprint_chance_pct.with_contracts", 15),
+        BlueprintChanceNoContracts = new("heist.cache.blueprint_chance_pct.no_contracts", 35),
+        RareChance = new("heist.cache.item_rare_chance_pct", 10), MagicChance = new("heist.cache.item_magic_chance_pct", 25);
+
     static async Task DropLoot(Player player, Box box)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return;
@@ -272,11 +283,11 @@ public sealed class HeistCacheEncounter
         if (catalog.Find(HeistCoinId) is { Supported: true } coinType)
         {
             int count = level >= 68
-                ? 120 + (level - 68) * 10 + rng.Next(40, 141)
-                : 45 + Math.Max(0, level - 45) * 3 + rng.Next(15, 56);
+                ? (int)MarkersHighBase.Value + (level - 68) * (int)MarkersHighPerLevel.Value + rng.Next((int)MarkersHighMin.Value, (int)MarkersHighMax.Value + 1)
+                : (int)MarkersLowBase.Value + Math.Max(0, level - 45) * (int)MarkersLowPerLevel.Value + rng.Next((int)MarkersLowMin.Value, (int)MarkersLowMax.Value + 1);
             // First Smuggler's Cache opened in Acts 6-10 guarantees enough Rogue's Markers to introduce Rogue Harbour.
             if (isCampaign && !player.Character.QuestFlags.Contains(UsedHeistCoinFlag))
-                count = Math.Max(count, 120);
+                count = Math.Max(count, (int)MarkersFirstCache.Value);
             int doublePct = stats.GetValueOrDefault(Stat.HeistCoinsFromWorldChestsDoublePct);
             if (doublePct > 0 && rng.Next(100) < doublePct) count *= 2;
             ushort stack = (ushort)Math.Clamp(count, 1, Math.Max(1, (int)coinType.MaxStack));
@@ -292,7 +303,7 @@ public sealed class HeistCacheEncounter
         if (contracts.Length > 0)
         {
             double contractScale = Math.Max(0, 100 + stats.GetValueOrDefault(Stat.MapHeistContractItemDropChancePlusPct)) / 100.0 * leagueScale;
-            double expected = (rng.Next(100) < 50 ? 2.0 : 1.0) * contractScale;
+            double expected = (rng.Next(100) < ContractDoubleChance.Value ? 2.0 : 1.0) * contractScale;
             int contractCount = (int)Math.Floor(expected) + (rng.NextDouble() < expected - Math.Floor(expected) ? 1 : 0);
             for (int i = 0; i < contractCount; i++)
             {
@@ -306,7 +317,7 @@ public sealed class HeistCacheEncounter
         // 3. Blueprints (DropLevel <= areaLevel, L50+; scaled by Atlas map_heist_blueprint_drop_chance_+% and league rules).
         if (level >= 50)
         {
-            int bpChance = contracts.Length > 0 ? 15 : 35;
+            int bpChance = (int)(contracts.Length > 0 ? BlueprintChanceWithContracts.Value : BlueprintChanceNoContracts.Value);
             int increasedChance = isCampaign ? 0 : stats.GetValueOrDefault(Stat.MapHeistBlueprintDropChancePlusPct);
             int chancePermyriad = (int)Math.Clamp(Math.Round(bpChance * (100.0 + increasedChance) * leagueScale), 0, 10_000);
             bool dropsBlueprint = increasedChance == 0 && Math.Abs(leagueScale - 1.0) < 1e-9
@@ -348,8 +359,9 @@ public sealed class HeistCacheEncounter
     static Item RollHeistItemRarity(Item item, ItemRolls rolls, Random rng)
     {
         int roll = rng.Next(100);
-        if (roll < 10) return rolls.Roll(item, ItemRarity.Rare, rng) with { Identified = false };
-        if (roll < 35) return rolls.Roll(item, ItemRarity.Magic, rng) with { Identified = false };
+        double rare = RareChance.Value;
+        if (roll < rare) return rolls.Roll(item, ItemRarity.Rare, rng) with { Identified = false };
+        if (roll < rare + MagicChance.Value) return rolls.Roll(item, ItemRarity.Magic, rng) with { Identified = false };
         return item;
     }
 
