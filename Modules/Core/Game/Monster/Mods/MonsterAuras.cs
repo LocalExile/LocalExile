@@ -249,7 +249,11 @@ public static partial class Game
     }
 
     /// <summary>Steps allied monster auras and player-affecting monster aura debuffs/siphon once per recovery tick.</summary>
-    public static void StepMonsterAurasLocked(GameArea area, AreaFrames frames, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double seconds, double now)
+    public static void StepMonsterAurasLocked(GameArea area, AreaFrames frames, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double seconds, double now) =>
+        StepMonsterAurasForPlayersLocked(area, frames.Players(), living, seconds, now);
+
+    internal static void StepMonsterAurasForPlayersLocked(GameArea area, Player[] players,
+        IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double seconds, double now)
     {
         StepMonsterCastShieldsLocked(area, now);
         // 1. Gather living aura carriers (fast pass; avoids allocations when no carriers exist).
@@ -289,7 +293,6 @@ public static partial class Game
                 (carriers ??= []).Add((id, m, m.Walk.Position(now), flags));
         }
 
-        var players = frames.Players();
         MonsterConsecratedGrounds.TryGetValue(area, out var grounds);
         if (grounds is not null)
             for (int i = grounds.Count - 1; i >= 0; i--)

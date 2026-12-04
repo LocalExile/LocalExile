@@ -22,9 +22,9 @@ public static class MonsterRegeneration
             last = now;
             if (seconds <= 0) return;
             var living = a.SyncLivingMonsters();
+            var players = frames.Players();
             if (living.Count > 0)
             {
-                var players = frames.Players();
                 List<((int X, int Y) At, int Pct)>? recoveryMasteries = null;
                 foreach (var member in players)
                 {
@@ -56,7 +56,7 @@ public static class MonsterRegeneration
                     return strongest;
                 }
             }
-            Game.StepMonsterAurasLocked(a, frames, living, seconds, now);
+            Game.StepMonsterAurasForPlayersLocked(a, players, living, seconds, now);
         }, every: EveryFrames, source: source);
     }
 
