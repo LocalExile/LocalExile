@@ -3250,8 +3250,10 @@ public static partial class Game
 
     // Allocates (or, with allocate false, refunds) passive nodes: checked against the tree's nodes and the character's
     // points and complete ordinary/ascendancy connectivity, then saved, applied to the stats and sent back (0x33).
-    // A gold respec (goldRespec) refunds only allocated nodes and charges their cost (PassiveTree.GoldRespecCost); a
-    // refund-point refund (refundPoints) spends one saved point per node. /reset_passives sets neither.
+    // A gold respec (goldRespec) refunds only allocated nodes and charges their cost (PassiveTree.GoldRespecCost, and an
+    // ascendancy node's refund-point cost in GoldRespecCostPerPassive); a refund-point refund (refundPoints) spends each
+    // node's refund-point cost (1, 0 for a multiple-choice parent, 5 for an ascendancy node or choice effect).
+    // /reset_passives sets neither.
     public static async Task<string?> ChangePassives(Player player,
         IReadOnlyList<ushort> nodes, bool allocate, string why, ushort? masteryEffect = null, bool goldRespec = false,
         bool refundPoints = false, bool consumeFreeReset = false)
@@ -3348,10 +3350,12 @@ public static partial class Game
                         int mainSpent = Game.AscendancyRules.SpentPoints(baseClass, ascendancy);
                         Game.Descendancies.Validate(player.Character.DescendancyRow, descendancyNext, mainSpent, ascendancy.EarnedPoints,
                             DescendancyCatalog.BonusPoints(player.Character.DescendancyRow));
-                        if (refundPoints && !allocate)
-                            refundsSpent += descendancyChanges.Count * AscendancyRules.RefundPointsPerAscendancyPoint;
-                        else if (goldRespec && !allocate)
-                            ascendancyGoldUnits += descendancyChanges.Count * AscendancyRules.RefundPointsPerAscendancyPoint;
+                        // The client's per-node refund cost (0x141f01950) gives a descendancy node an ordinary node's
+                        // multiplier, not GameConstants.AscendancyRespecCost: one regret or one node's gold, none for a
+                        // multiple-choice parent.
+                        int descendancyCost = descendancyChanges.Sum(n => PassivesFor(player).Find(n)?.RespecMultiplier ?? 1);
+                        if (refundPoints && !allocate) refundsSpent += descendancyCost;
+                        else if (goldRespec && !allocate) ascendancyGoldUnits += descendancyCost;
                     }
                     catch (AscendancyRuleException e) { error = e.Message; }
                 }

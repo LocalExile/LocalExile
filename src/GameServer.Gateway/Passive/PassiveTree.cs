@@ -210,8 +210,9 @@ public sealed class PassiveTree
     /// <summary>
     /// The gold a respec of these nodes costs at the character's level (client 0x141f019b0): GoldRespecCost of the
     /// VillageBalancePerLevelShared.dat row for the level, times each node's multiplier (1; 0 for a multiple-choice
-    /// node; an expansion node's own value). Ascendancy nodes are not part of a gold respec (the client's full cost
-    /// skips them too). Unknown nodes cost nothing.
+    /// node; an expansion node's own value). Ascendancy nodes are not priced here: a single-node gold respec of one
+    /// costs its refund points' worth of GoldRespecCostPerPassive (ChangePassives), and the client's full cost skips
+    /// them. Unknown nodes cost nothing.
     /// </summary>
     public long GoldRespecCost(IEnumerable<ushort> nodes, int level)
     {
