@@ -137,12 +137,21 @@ public static partial class Game
         int clusterBudget = ClusterNodeBudget(player);
         player.Character.ClusterPassives = clusterBudget > 0 ? [.. (save?.ClusterPassives ?? []).Take(clusterBudget)] : [];
         player.Character.Experience = save?.Experience ?? CharacterStats.ExperienceFor(level);
+        int socketedBefore = ItemsOf(player).Items(PlayerInventories.PassiveJewels).Count;
         TrimPassives(player, level);
-        // A socket given up above (level trim, an old Passage socket) returned its jewel: a cluster jewel that left has
-        // no room for its passives any more.
-        int keptBudget = ClusterNodeBudget(player);
-        if (player.Character.ClusterPassives.Count > keptBudget)
-            player.Character.ClusterPassives = [.. player.Character.ClusterPassives.Take(keptBudget)];
+        // A socket given up above (level trim, an old Passage socket) returned its jewel: a cluster jewel that left keeps
+        // none of its passives (listing them for a slot without a graph breaks the client), the others what fits. Saved,
+        // like the jewel's move, or the next load would bring them back.
+        if (ItemsOf(player).Items(PlayerInventories.PassiveJewels).Count < socketedBefore)
+        {
+            HashSet<ushort> kept = [.. player.Character.ClusterPassives
+                .Where(id => ClusterNodeExists(player, id)).Take(ClusterNodeBudget(player))];
+            if (!kept.SetEquals(player.Character.ClusterPassives))
+            {
+                CharacterSaves.SetClusterPassives(CharacterName(player), kept);
+                player.Character.ClusterPassives = kept;
+            }
+        }
         player.Character.MasteryEffects = (save?.MasteryEffects ?? []).Where(kv => player.Character.Passives.Contains(kv.Key)
             && PassivesFor(player).FindEffect(kv.Value) is { } effect && PassivesFor(player).IsEffectFor(kv.Key, effect))
             .ToDictionary(kv => kv.Key, kv => kv.Value);
