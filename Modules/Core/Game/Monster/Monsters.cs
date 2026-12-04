@@ -836,6 +836,7 @@ public static partial class Game
         ushort animationSeed = (ushort)(((id * 2654435761u) ^ ((uint)variety.Hash16 << 16)) >> 16);
         if (animationSeed == 0) animationSeed = 1;
         bool isAlliedMinion = friendly && !instanceOwned && !scripted && owned is not null;
+        if (GameEvents.MonsterName.Any) name = GameEvents.NameMonster(player, variety.Id, rarity, level, friendly, name);
         var monster = new MonsterObject(x, y, wireLife, variety.ComponentsOrBase, ao, rarity, name, states, BossKits.StartState(variety, SolarisLunaris.StartState(player, variety, MonsterEmerge.CreateState(variety, emerge, waits))), team,
             skills, stats)
         {
@@ -2861,6 +2862,7 @@ public static partial class Game
         int opportunistic = StatOf(Stat.DamageTakenPlusPctIfThereAreAtLeast2RareOrUniqueEnemiesNearby);
         double opportunisticFactor = opportunistic != 0 && !AtMostOneRareEnemy(player, now)
             ? DamageFactor(opportunistic) : 1;
+        double focalPointFactor = FocalPointNearMarkedFactor(player, m, now, StatOf);
         bool hitRecently = player.RecentEvents.Happened(StatConditions.BeenHit, now);
         int pantheonElemTakenPct = hitRecently
             ? StatOf(Stat.ElementalDamageTakenPlusPctIfBeenHitRecently)
@@ -2895,7 +2897,7 @@ public static partial class Game
             double unblockedRaw = value * PlayerAilmentDamageTakenFactor(player, now,
                     extraTakenPct + PlayerDamageTaken.IncreasedPct(type, melee: !a.Ranged && attackHit, StatOf, spell: spellHit, projectile: projectile))
                 * reservationFactor * ReservationTypedHitTakenFactor(player, type, now, StatOf) * windDancer * opportunisticFactor
-                * spellTakenFinal * (halfAreaDamage ? 0.5 : 1.0);
+                * spellTakenFinal * focalPointFactor * (halfAreaDamage ? 0.5 : 1.0);
             value = (int)Math.Round(unblockedRaw * (blocked ? PlayerDamageTaken.BlockedPct(type, StatOf) / 100.0 : 1));
             int unblockedValue = blocked ? (int)Math.Round(unblockedRaw) : value;
             // Suppression prevents calculated damage. Armour must see the unsuppressed hit, and flat taken damage

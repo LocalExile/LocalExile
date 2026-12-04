@@ -274,6 +274,23 @@ public static partial class Game
         return true;
     }
 
+    /// <summary>Deadeye Focal Point: 25% less Damage taken from other Enemies near your Marked Enemy (60 cells).</summary>
+    internal static double FocalPointNearMarkedFactor(Player player, SpawnedMonster attacker, double now, Func<uint, int> statOf)
+    {
+        int pct = statOf(Stat.DamageTakenPlusPctFinalFromEnemiesNearMarkedEnemy);
+        if (pct == 0) return 1;
+        var pos = attacker.Walk.Position(now);
+        foreach (var (_, other) in player.Area.MonstersNear(pos, 60))
+        {
+            if (ReferenceEquals(other, attacker) || !other.Hostile || other.Dead || other.Life == 0 || !other.HasCurses) continue;
+            if (Dist(pos, other.Walk.Position(now)) > 60) continue;
+            foreach (var curse in other.Curses.All.Values)
+                if (curse.Mark && curse.Caster == player.Id && curse.Until > now)
+                    return Math.Max(0, 1 + pct / 100.0);
+        }
+        return 1;
+    }
+
     static readonly ConcurrentDictionary<string, uint> CurseEffectStats = new();
 
     static int CasterCurseEffect(string effect, bool mark, IReadOnlyDictionary<uint, int> caster,

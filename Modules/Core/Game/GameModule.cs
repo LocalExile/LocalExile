@@ -158,6 +158,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.LoadSelfBuffSkillsData();
         Rules.LoadPactConditionData();
         Rules.LoadMapAreaStats();
+        AtlasKeystoneMechanics.LoadGameData();
         Rules.LoadAchievementsData();
     }
 
@@ -181,6 +182,7 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(Rules.CleanupRemnantAuras());
         module.Lifetime.Own(Rules.InstallKeystoneMechanics());
         GameEvents.PlayerHitMonster.Add(module.Manifest.Id, global::Game.MonsterHitWakes);
+        module.Lifetime.Own(Rules.InstallAscendancyEventRules());
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea(global::Sirus.Area, global::Sirus.Tick));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.CloseInteractionsIfMovingAway(player, null, Rules.AreaTime(player))));
         // A map device's portal labels read "<area> (Completed)" once that run's boss is dead (World/Portals.cs).
@@ -206,6 +208,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => global::Sirus.Leaving(player));
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, global::Sirus.PlayerStats);
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, global::Game.MapPlayerStatSources);
+        GameEvents.PlayerStatSources.Add(module.Manifest.Id, AtlasKeystoneMechanics.ApplyPackedWithEnergyPlayerStats);
         InstanceEvents.AreaStats.Add(module.Manifest.Id, Rules.MapAreaStats);
         InstanceEvents.AreaDisplayStats.Add(module.Manifest.Id, Rules.MapAreaDisplayStats);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapScarabContent.Describe);
@@ -220,6 +223,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.MapOpening.Add(module.Manifest.Id, MapInfluence.Opening);
         GameEvents.Drops.Add(module.Manifest.Id, MapInfluence.Drops);
         GameEvents.Drops.Add(module.Manifest.Id, MapScarabPacks.Drops);
+        GameEvents.Drops.Add(module.Manifest.Id, AtlasKeystoneMechanics.OnDrops);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapStrongboxes.Opening);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, MapStrongboxes.Enter);
         GameEvents.ObjectUse.Add(module.Manifest.Id, MapStrongboxes.Use);

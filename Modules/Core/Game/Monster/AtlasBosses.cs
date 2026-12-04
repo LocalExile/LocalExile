@@ -138,10 +138,9 @@ static class AtlasBosses
     internal const int ExarchLanternExplosionEffect = 7396;
     internal const int ExarchDashSlashEffect = 7372;
 
-    // Maven & Nucleus GrantedEffects.
+    // Maven & Nucleus GrantedEffects (MavenMemoryGame 11736 intentionally omitted: client ActionTypes 1100 dereferences null ArenaMiddle).
     internal const int MavenProjectileEffect = 11748;
     internal const int MavenLaserBarrageEffect = 11739;
-    internal const int MavenMemoryGameEffect = 11736;
     internal const int MavenCannonCastEffect = 11740;
     internal const int MavenCircleSlamCastEffect = 11741;
     internal const int MavenCircleSlamEffect = 11725;
@@ -397,7 +396,7 @@ static class AtlasBosses
     internal static readonly int[] ExarchEffects = [FireUniqueMeleeEffect, ExarchBugBarrageCastEffect, ExarchMurderLanternCastEffect,
         ExarchDashSlashCastEffect, ExarchFireWallEffect, ExarchSummonFlameWallEffect, ExarchPushFlameWallEffect,
         ExarchBugMortarEffect, ExarchLanternExplosionEffect, ExarchDashSlashEffect];
-    internal static readonly int[] MavenEffects = [MavenProjectileEffect, MavenLaserBarrageEffect, MavenMemoryGameEffect,
+    internal static readonly int[] MavenEffects = [MavenProjectileEffect, MavenLaserBarrageEffect,
         MavenCannonCastEffect, MavenCircleSlamCastEffect, MavenCircleSlamEffect, MavenColdCannonEffect,
         MavenSuperFireEffect, MavenSuperFireImpactEffect, MavenCollapseVolatilesEffect];
     internal static readonly int[] MavenBrainEffects = [BrainChargeBeamEffect, BrainIonCannonEffect, BrainBeamBlastEffect,

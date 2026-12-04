@@ -70,7 +70,7 @@ public static partial class Game
         int area = SkillRadius(player, own, spell: true, effect);
         int radius = (int)Math.Max(1, Math.Floor(area * Math.Sqrt(areaMore)));
         uint life = minion?.Monster.MaxLife ?? 0;
-        if (minion is not null) GolemDieLocked(player, minion, now);
+        if (minion is not null) GolemDieLocked(player, minion, now, ownerConsumed: true);   // consumed, not killed
         return (at, radius, life);
     }
 

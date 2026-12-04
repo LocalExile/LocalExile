@@ -78,6 +78,14 @@ public sealed class ElementalArmyExposureTests
         var far = Game.MinionHitTargetLocked(f.Player, beast.Id, beast.Monster, 900, target, 1,
             new Random(1), checkReach: false, accuracy: 1000000);
         Assert.True(near!.Value.Damage > far!.Value.Damage);
+
+        target.Exposures.Clear();
+        Game.HallowOnMeleeHit(f.Player, target, new Dictionary<uint, int> { [Stat.SupportHallowInflictHallowingFlameOnMeleeHit] = 1 }, 1);
+        Assert.True(target.HallowingFlameUntil > 1);
+        Assert.NotNull(Game.MinionHitTargetLocked(f.Player, beast.Id, beast.Monster, 900, target, 1,
+            new Random(1), checkReach: false, accuracy: 1000000));
+        Assert.Equal(0, target.HallowingFlameUntil);
+        Assert.Equal(-10, Game.MonsterExposure(target, DamageType.Fire, 1));
     }
 
     [Fact]

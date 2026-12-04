@@ -32,7 +32,7 @@ public static partial class Game
             return progress.Completed || MapBossesDefeatedLocked(player, progress);
     }
 
-    static int[] CompletionBosses(string area)
+    internal static int[] CompletionBosses(string area)
     {
         var bosses = (Packs.For(area)?.Bosses ?? []).Select(row => Monsters.Find(row.ToString()))
             .OfType<MonsterCatalog.Variety>().ToArray();

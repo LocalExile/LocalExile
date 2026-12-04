@@ -181,14 +181,14 @@ public static class CosmeticsFeature
                 "0x01f4 microtransactions: the guild's list, empty");
         if (asked.HasFlag(InstanceMicrotransactions.Lists.Hideouts))
         {
-            byte[] personalRows = global::Game.AccountSelectableHideoutRows(player);
+            byte[] personalRows = GameEvents.HideoutsOwnedBy(player, global::Game.AccountSelectableHideoutRows(player));
             await Send(player, InstanceMicrotransactions.Hideouts(personalRows),
                 $"0x01f5 owned hideouts: {personalRows.Length} unlocked template(s)");
         }
         if (asked.HasFlag(InstanceMicrotransactions.Lists.GuildHideouts))
         {
             byte[] guildRows = GameEvents.ResolveGuildStorageKey(player) is not null
-                ? global::Game.AccountSelectableHideoutRows(player) : [];
+                ? GameEvents.HideoutsOwnedBy(player, global::Game.AccountSelectableHideoutRows(player)) : [];
             await Send(player, InstanceMicrotransactions.Hideouts(guildRows, guild: true),
                 guildRows.Length > 0
                     ? $"0x01f5 guild hideouts: {guildRows.Length} template(s)"

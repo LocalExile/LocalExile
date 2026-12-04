@@ -374,6 +374,29 @@ public static class GameEvents
                 Console.WriteLine($"[map-content] {message}");
     }
 
+    /// <summary>A monster's name as it is created: the player it is created for, its variety's Id, rarity, level, whether it
+    /// is friendly, and the name it would show (a name its spawner gave it, else null: its own, or its rare name words).
+    /// Return a name to show instead, or null to keep that one.</summary>
+    public static readonly GameEvent<Func<Player, string, MonsterRarity, int, bool, string?, string?>> MonsterName = new();
+
+    public static string? NameMonster(Player player, string variety, MonsterRarity rarity, int level, bool friendly, string? name)
+    {
+        var subscribers = MonsterName.Snapshot;
+        if (subscribers.IsEmpty) return name;
+        var league = Program.LeagueFor(player);
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league)) continue;
+            try
+            {
+                if (subscriber.Run(player, variety, rarity, level, friendly, name) is { Length: > 0 } given) name = given;
+            }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterName), ex); }
+        }
+        return name;
+    }
+
     /// <summary>A hostile monster died by the player's hand, after its kill was committed (<see cref="Kill"/> runs inside the commit).</summary>
     public static readonly GameEvent<Func<MonsterKill, Task>> MonsterKilled = new();
 
@@ -391,6 +414,25 @@ public static class GameEvents
 
     /// <summary>Whether a subscriber of the connection's league fills the row's sub-area (<see cref="FeatureFilled"/>).</summary>
     public static bool FillsFeature(Player player, string row) => FeatureFilled.For(player).Any(run => run(player, row));
+
+    /// <summary>What a chest or strongbox drops, after the server rolled it and before it lies on the ground: a
+    /// subscriber may add, change or remove drops. The kind is "chest", "strongbox" or "corrupted strongbox", the id the
+    /// chest's or the box type's own.</summary>
+    public static readonly GameEvent<Action<Player, string, string, List<ItemDrops.Drop>>> ChestDrops = new();
+
+    public static void RunChestDrops(Player player, string kind, string id, List<ItemDrops.Drop> drops)
+    {
+        var subscribers = ChestDrops.Snapshot;
+        if (subscribers.IsEmpty) return;
+        var league = Program.LeagueFor(player);
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league)) continue;
+            try { subscriber.Run(player, kind, id, drops); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(ChestDrops), ex); }
+        }
+    }
 
     /// <summary>A killed monster's drops, before they are rolled: scale them, add items, or cancel them.</summary>
     public static readonly GameEvent<Action<DropRoll>> Drops = new();
@@ -410,6 +452,109 @@ public static class GameEvents
 
     /// <summary>The experience of a kill, after the level penalty, before the character and its gems gain it.</summary>
     public static readonly GameEvent<Action<ExperienceGain>> Experience = new();
+
+    /// <summary>A gem skill's own stats at a level, as the game data has them (GrantedEffects Id, gem level, stats by
+    /// <c>Stats.dat</c> row + 1): change, add or remove them. Filtered by the active league (<see cref="GameArea.Current"/>
+    /// / <see cref="Program.ViewOf"/> / <see cref="Program.ActingPlayer"/>; league-only subscribers are skipped when no
+    /// league context is active).</summary>
+    public static readonly GameEvent<Action<string, int, Dictionary<uint, int>>> GemLevelStats = new();
+
+    public static void RunGemLevelStats(string effect, int level, Dictionary<uint, int> stats)
+    {
+        var subscribers = GemLevelStats.Snapshot;
+        if (subscribers.IsEmpty) return;
+        var league = CurrentLeague();
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (league is not null ? !subscriber.AppliesTo(league)
+                : subscriber.Rank is GameEventOwners.LeagueRank or GameEventOwners.LeagueModRank)
+                continue;
+            try { subscriber.Run(effect, level, stats); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(GemLevelStats), ex); }
+        }
+    }
+
+    /// <summary>How many times a player's spell cast repeats (Spell Echo and the like) for the gem skill on that slot id
+    /// (GrantedEffects Id, the game's count): return another count, or null to leave it.</summary>
+    public static readonly GameEvent<Func<Player, ushort, string, int, int?>> SpellRepeatCount = new();
+
+    public static int RunSpellRepeatCount(Player player, ushort skill, string effect, int repeats)
+    {
+        var subscribers = SpellRepeatCount.Snapshot;
+        if (subscribers.IsEmpty) return repeats;
+        var league = Program.LeagueFor(player);
+        int count = repeats;
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league)) continue;
+            try { if (subscriber.Run(player, skill, effect, count) is int n) count = n; }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(SpellRepeatCount), ex); }
+        }
+        return count;
+    }
+
+    /// <summary>Whether a kill by the player's minion, totem, trap or mine counts as the player's own as well: true runs
+    /// the player's on-kill effects, charges and kill events for it.</summary>
+    public static readonly GameEvent<Func<Player, SpawnedMonster, bool>> OwnedKillCountsAsYours = new();
+
+    public static bool RunOwnedKillCountsAsYours(Player player, SpawnedMonster monster)
+    {
+        var subscribers = OwnedKillCountsAsYours.Snapshot;
+        if (subscribers.IsEmpty) return false;
+        var league = Program.LeagueFor(player);
+        bool yours = false;
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league)) continue;
+            try { if (subscriber.Run(player, monster)) yours = true; }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(OwnedKillCountsAsYours), ex); }
+        }
+        return yours;
+    }
+
+    /// <summary>Whether a corpse may be raised by a minion skill (the skill's SummonCatalog family: "Spectre", "Zombie",
+    /// ...): true or false decides, null leaves it to the game (no unique monsters, the corpse's own rules).</summary>
+    public static readonly GameEvent<Func<Player, SpawnedMonster, string, bool?>> CorpseRaisable = new();
+
+    public static bool? RunCorpseRaisable(Player player, SpawnedMonster corpse, string family)
+    {
+        var subscribers = CorpseRaisable.Snapshot;
+        if (subscribers.IsEmpty) return null;
+        var league = Program.LeagueFor(player);
+        bool? said = null;
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league)) continue;
+            try { if (subscriber.Run(player, corpse, family) is bool b) said = b; }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(CorpseRaisable), ex); }
+        }
+        return said;
+    }
+
+    /// <summary>Overrides the attribute value checked against gem attribute requirements (<see cref="Stat.Strength"/>,
+    /// <see cref="Stat.Dexterity"/>, <see cref="Stat.Intelligence"/>): return a replacement value or null to keep the
+    /// character's attribute, so mods using <c>virtual_*_for_requirements</c> keep server gem checks in step.</summary>
+    public static readonly GameEvent<Func<Player, uint, int, int?>> RequirementAttribute = new();
+
+    public static int ResolveRequirementAttribute(Player player, uint attribute, int value)
+    {
+        var subscribers = RequirementAttribute.Snapshot;
+        if (subscribers.IsEmpty) return value;
+        var league = Program.LeagueFor(player);
+        int resolved = value;
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league)) continue;
+            try { if (subscriber.Run(player, attribute, resolved) is int next) resolved = next; }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(RequirementAttribute), ex); }
+        }
+        return resolved;
+    }
 
     /// <summary>Stats added to the character's own, by <c>Stats.dat</c> id, whenever the server rebuilds its stats.</summary>
     public static readonly GameEvent<Action<StatSheet>> Stats = new();
@@ -709,6 +854,55 @@ public static class GameEvents
 
     public static bool AllowsLoot(Player player) => LootAllowed.For(player).All(run => run(player));
 
+    /// <summary>Which cosmetics a player owns: the Microtransactions panel's records, the store's owned marks, what the
+    /// Cosmetics tab and the hideout decorations can pick and what stays worn. Each subscriber gets the list so far and returns
+    /// the records the player owns; it may add copies of a record (its hash under another id, from
+    /// <see cref="ModCosmeticIds"/> up) so one cosmetic can be worn in two places. No subscriber: every cosmetic.</summary>
+    public static readonly GameEvent<Func<Player, IReadOnlyList<InstanceMicrotransactions.Record>, IReadOnlyList<InstanceMicrotransactions.Record>>> OwnedCosmetics = new();
+
+    /// <summary>Which personal hideouts (Hideouts rows) a player can pick at Helena and in the hideout list: each subscriber
+    /// gets the rows so far and returns the ones the player owns. No subscriber: all of them.</summary>
+    public static readonly GameEvent<Func<Player, IReadOnlyList<byte>, IReadOnlyList<byte>>> OwnedHideouts = new();
+
+    /// <summary>The first record id a mod's cosmetic copies use (the shop's local grants start at 0x100000).</summary>
+    public const uint ModCosmeticIds = 0x40000000;
+
+    /// <summary>The cosmetics this player owns out of <paramref name="all"/> (<see cref="OwnedCosmetics"/>).</summary>
+    public static IReadOnlyList<InstanceMicrotransactions.Record> CosmeticsOwnedBy(Player player, IReadOnlyList<InstanceMicrotransactions.Record> all)
+    {
+        var subscribers = OwnedCosmetics.Snapshot;
+        if (subscribers.IsEmpty) return all;
+        var league = Program.LeagueFor(player);
+        var owned = all;
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league)) continue;
+            var before = owned;
+            try { owned = subscriber.Run(player, before); }
+            catch (Exception ex) { owned = before; GameEventOwners.Failed(subscriber.Owner, nameof(OwnedCosmetics), ex); }
+        }
+        return owned;
+    }
+
+    /// <summary>The hideout rows this player owns out of <paramref name="all"/> (<see cref="OwnedHideouts"/>).</summary>
+    public static byte[] HideoutsOwnedBy(Player player, byte[] all)
+    {
+        var subscribers = OwnedHideouts.Snapshot;
+        if (subscribers.IsEmpty) return all;
+        var league = Program.LeagueFor(player);
+        IReadOnlyList<byte> owned = all;
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league)) continue;
+            var before = owned;
+            try { owned = subscriber.Run(player, before); }
+            catch (Exception ex) { owned = before; GameEventOwners.Failed(subscriber.Owner, nameof(OwnedHideouts), ex); }
+        }
+        return owned as byte[] ?? [.. owned];
+    }
+
     /// <summary>True from any subscriber: the cell belongs to a league encounter's own space (a sub-area built inside the
     /// area), where other league content (altars, encounters a kill rolls) is not placed.</summary>
     public static readonly GameEvent<Func<Player, (int X, int Y), bool>> LeagueContentBlockedAt = new();
@@ -759,6 +953,10 @@ public static class GameEvents
     /// built from: a module returns it changed. A hit is built without a connection, so this runs for every player's attacks:
     /// a subscriber acts only on a stat of its own.</summary>
     public static readonly GameEvent<Func<DamagePacket, Func<uint, int>, DamagePacket>> AttackHit = new();
+    /// <summary>A spell's hit by damage type, after conversion and the increases and before the roll, with the stats and the
+    /// skill types it was built from: a module returns it changed. Like <see cref="AttackHit"/>, it runs for every player's
+    /// spells, so a subscriber acts only on a stat of its own.</summary>
+    public static readonly GameEvent<Func<DamagePacket, Func<uint, int>, IReadOnlySet<int>, DamagePacket>> SpellHit = new();
     /// <summary>More cast speed for this cast in percent, from the stats the cast reads; 0 for none. Each answer multiplies.</summary>
     public static readonly GameEvent<Func<Player, Func<uint, int>, int>> CastSpeedMore = new();
     /// <summary>A module's own final percent on the radius within which Beyond portals merge, from the stats the area
@@ -784,6 +982,11 @@ public static class GameEvents
     /// <summary>C→S 0x00e1 with tab 0xffff: stores an inventory item directly into the league locker matching the affinity
     /// byte (22..28). The first subscriber returning a non-null result owns that affinity.</summary>
     public static readonly GameEvent<Func<Player, byte, uint, Task<LockerAffinityResult?>>> LockerAffinityStore = new();
+    /// <summary>Additional Atlas Passive Points spent in mod-provided Atlas trees (such as Atlas Tree Expansion) for
+    /// <c>(player, preset)</c>. Deducted from the player's shared Atlas Passive Point pool.</summary>
+    public static readonly GameEvent<Func<Player, int, int>> AtlasExtraPointsSpent = new();
+    /// <summary>Fired whenever the player's Atlas passive tree preset, points, or allocations change.</summary>
+    public static readonly GameEvent<Action<Player, int>> AtlasPresetChanged = new();
     /// <summary>A held item clicked onto an item in an inventory (C→S 0x4a); true when handled.</summary>
     public static readonly GameEvent<Func<Player, InstanceItems.ItemAction, Task<bool>>> InventoryItemAction = new();
     /// <summary>Fired after an inventory row's items changed (pickup, place, swap, or quick-move).</summary>
@@ -892,6 +1095,8 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, uint, SpawnedNpc, NpcCatalog.Talk, string, Task<bool>>> RulesetEvent = new();
     /// <summary>The player interacted with a Map Device (hideout or Karui Shores) right before the Map Device window opens.</summary>
     public static readonly GameEvent<Func<Player, Task>> MapDeviceOpened = new();
+    /// <summary>Fired per peer when an Atlas map objective completes (boss kill or bossless map completion).</summary>
+    public static readonly GameEvent<Func<Player, Task>> MapCompleted = new();
 
     /// <summary>An NPCTalk row's end script ran (e.g. a custom script verb or screen action); return true when handled.</summary>
     public static readonly GameEvent<Func<Player, uint, SpawnedNpc, NpcCatalog.Talk, Task<bool>>> NpcTalkScript = new();
@@ -994,6 +1199,12 @@ public static class GameEvents
         return hit;
     }
 
+    public static DamagePacket WithSpellHit(DamagePacket hit, Func<uint, int> get, IReadOnlySet<int> skillTypes)
+    {
+        foreach (var subscriber in SpellHit.Snapshot) hit = subscriber.Run(hit, get, skillTypes);
+        return hit;
+    }
+
     public static DamagePacket WithOutgoingDamage(Player player, IReadOnlyDictionary<uint, int> playerStats, SpawnedMonster monster, DamagePacket rolled)
     {
         foreach (var run in OutgoingDamage.For(player)) rolled = run(player, playerStats, monster, rolled);
@@ -1035,6 +1246,12 @@ public static class GameEvents
             await GameEventOwners.Guard(owner, nameof(MapDeviceOpened), () => run(player));
     }
 
+    public static async Task RunMapCompleted(Player player)
+    {
+        foreach (var (owner, run) in MapCompleted.Subscribers(player))
+            await GameEventOwners.Guard(owner, nameof(MapCompleted), () => run(player));
+    }
+
     public static bool UsesNpcLeagueFlags(Player player, NpcCatalog.Npc npc)
     {
         foreach (var (owner, run) in NpcUsesLeagueFlags.Subscribers(player))
@@ -1073,6 +1290,40 @@ public static class GameEvents
             if (result is not null) return result;
         }
         return null;
+    }
+
+    public static int ResolveAtlasExtraPointsSpent(Player player, int preset)
+    {
+        var subscribers = AtlasExtraPointsSpent.Snapshot;
+        if (subscribers.IsEmpty) return 0;
+        var league = Program.LeagueFor(player);
+        int total = 0;
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league)) continue;
+            try
+            {
+                int spent = subscriber.Run(player, preset);
+                if (spent > 0) total += spent;
+            }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(AtlasExtraPointsSpent), ex); }
+        }
+        return total;
+    }
+
+    public static void RunAtlasPresetChanged(Player player, int preset)
+    {
+        var subscribers = AtlasPresetChanged.Snapshot;
+        if (subscribers.IsEmpty) return;
+        var league = Program.LeagueFor(player);
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league)) continue;
+            try { subscriber.Run(player, preset); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(AtlasPresetChanged), ex); }
+        }
     }
 
     public static async Task<bool> AnyInventoryItemAction(Player player, InstanceItems.ItemAction action)
@@ -1258,15 +1509,15 @@ public static class GameEvents
         return context.Result;
     }
 
-    /// <summary>The active league for ambient item hooks (<see cref="ItemModsWire"/>, <see cref="ItemExtraMods"/>):
-    /// checks the explicit viewer/acting player first, then the current thread's <see cref="GameArea"/>.</summary>
+    /// <summary>The active league for ambient item/skill hooks (<see cref="ItemModsWire"/>, <see cref="ItemExtraMods"/>,
+    /// <see cref="GemLevelStats"/>): checks the explicit viewer/acting player first, then the current thread's <see cref="GameArea"/>.</summary>
     internal static LeagueRuntime? CurrentLeague() =>
         (Program.ViewOf.Value ?? Program.ActingPlayer.Value) is { } player ? Program.LeagueFor(player)
         : GameArea.Current?.League;
 
-    /// <summary>Temporarily binds <see cref="Program.ActingPlayer"/> on a synchronous path when ambient item hooks are
-    /// subscribed and no league context is active (for example, direct off-frame calls). Zero-allocation fast path when
-    /// no ambient item hook has subscribers.</summary>
+    /// <summary>Temporarily binds <see cref="Program.ActingPlayer"/> on a synchronous path when ambient item/skill hooks are
+    /// subscribed and the active league context is missing or belongs to another league (for example, direct off-frame calls).
+    /// Zero-allocation fast path when no ambient hook has subscribers.</summary>
     public readonly ref struct ItemLeagueScope
     {
         readonly Player? _previous;
@@ -1274,11 +1525,15 @@ public static class GameEvents
 
         public ItemLeagueScope(Player player)
         {
-            if ((ItemExtraMods.Any || ItemModsWire.Any) && CurrentLeague() is null)
+            if (ItemExtraMods.Any || ItemModsWire.Any || GemLevelStats.Any)
             {
-                _previous = Program.ActingPlayer.Value;
-                Program.ActingPlayer.Value = player;
-                _active = true;
+                var current = CurrentLeague();
+                if (current is null || !ReferenceEquals(current, Program.LeagueFor(player)))
+                {
+                    _previous = Program.ActingPlayer.Value;
+                    Program.ActingPlayer.Value = player;
+                    _active = true;
+                }
             }
         }
 
