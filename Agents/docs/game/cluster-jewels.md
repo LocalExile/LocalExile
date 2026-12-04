@@ -81,9 +81,12 @@ Voices, the unique large cluster jewel, is the exception the server uses as its 
   point instead.
 - **Notables**: one jewel never has the same notable twice; the same notable in two jewels stacks.
 - **Radius**: cluster passives are never in the radius of a jewel, and a radius jewel socketed into a cluster jewel
-  socket has no radius effect. Path of Building precomputes `socket.nodesInRadius` in `PassiveTree.lua` before
-  `PassiveSpec:BuildClusterJewelGraphs` adds the synthetic cluster nodes, so its radius functions do not see them
-  either; the client also draws cluster passives in the separate PassiveJewels pane.
+  socket has no radius effect, a Passage jewel's bypass included (poewiki "Cluster jewel"); it may still be socketed
+  there, and the client only warns (`PassiveNodeExpansionJewelRadiusWarning`: "Jewel Radius will not function in a
+  Socket added by a Cluster Jewel"). A timeless jewel stays refused there (not checked). Path of Building precomputes
+  `socket.nodesInRadius` in `PassiveTree.lua` before `PassiveSpec:BuildClusterJewelGraphs` adds the synthetic cluster
+  nodes, so its radius functions do not see them either; the client also draws cluster passives in the separate
+  PassiveJewels pane.
 - **Refunds**: a socket that still holds a jewel cannot be refunded until the jewel is taken out (the client has no
   automatic return).
 - **Taking a nested jewel out**: only the leaving jewel's own passives block its removal. A nested cluster jewel (in an
@@ -122,7 +125,7 @@ Rules, as a checklist:
 | Allocating the cluster's passives costs points | **works**: a point each, counted in the tree message's unspent; the ids ride in its third list and are saved with the character (see below) |
 | Cluster notables, small passives and keystones give their stats | **partly**: a tree-socket cluster gives the theme on each small passive as it is taken, nothing on a socket, and its notables' rows once all of its passives are allocated. A measured 4-passive medium in an expansion cell gives the theme on each of its smalls and nothing on its socket; other expansion-cell shapes count once all passives are allocated. Keystones are not modelled |
 | One copy of a notable per jewel, the same notable stacked across jewels | **no**: notables are not tracked |
-| Cluster passives are never in another jewel's radius; a radius jewel in a cluster socket has no radius | **by design**: Path of Building precomputes each socket's `nodesInRadius` before `BuildClusterJewelGraphs` adds the cluster nodes, and the client draws them in a separate pane; the server's radius query covers only the ordinary PSG |
+| Cluster passives are never in another jewel's radius; a radius jewel may go in a cluster socket and has no radius there | **works**: Path of Building precomputes each socket's `nodesInRadius` before `BuildClusterJewelGraphs` adds the cluster nodes, and the client draws them in a separate pane; the server's radius query covers only the ordinary PSG |
 | Abyss jewels in cluster sockets | **no**: abyss sockets live on items, out of scope |
 | Vendor recipe (5 magic or 5 rare of one size for one new unidentified jewel of that size and rarity, lowest item level, new enchantments and affixes, corruption not kept) | **works**: the general five-matching-bases recipe (`Rules.VendorRecipes.cs`) makes the output as a new item, so it gets a new theme and count |
 

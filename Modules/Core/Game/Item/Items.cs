@@ -762,8 +762,8 @@ public static partial class Game
                 placed.X != x && RadiusJewelCatalogue.ReadConversion(placed.Item, jewelMods) is { TattooEffectPct: > 0 }) >= limit)
                 return $"only {limit} Warrior's Tale can be socketed";
         }
-        if (expansion && radius is not null)
-            return "radius unique jewels go in an ordinary passive tree socket";
+        // A radius jewel may sit in a socket a cluster jewel adds, where its radius (and a Passage bypass) does nothing:
+        // the client only warns (PassiveNodeExpansionJewelRadiusWarning), and the radius passes skip expansion cells.
         if (RadiusJewelCatalogue.EntryOf(item, ItemsFor(player).Mods) is { } limited)
         {
             int baseLimit = limited.Limit > 0 ? limited.Limit : SystemSettings.Default.RadiusJewelDefaultLimit;

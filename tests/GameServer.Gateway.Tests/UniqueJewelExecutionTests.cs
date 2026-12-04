@@ -80,6 +80,20 @@ public class UniqueJewelExecutionTests
                 if (target.Name == "Supreme Ego") Assert.Contains((ushort)9015, available.Keys);
                 inventory.Remove(PlayerInventories.PassiveJewels, 2);
             }
+
+            // A socket a cluster jewel adds takes the jewel, but its radius does nothing there (the client only warns).
+            const byte largeSlot = 20;
+            ushort largeSocket = tree.JewelNodeForSlot(largeSlot)!.Value;
+            player.Character.Passives.Add(largeSocket);
+            var largeType = Program.Items.Find("Large Cluster Jewel")!;
+            var cluster = ClusterJewels.Create(largeType, ClusterJewels.FindTheme(largeType.Cluster!, "Fire Damage"), 8, 2)!;
+            inventory.Put(PlayerInventories.PassiveJewels, new(3, largeSlot, 0, cluster));
+            byte child = (byte)ClusterJewelLayout.For(largeSlot, cluster)!.ChildSockets.Keys.First();
+            var inCluster = ImpossibleEscapeCatalogue.Create(Program.Items, ImpossibleEscapeCatalogue.All.First().Name)!;
+            player.Pools = Game.PoolsFor(player, 20);
+            Assert.Null(Game.PassiveJewelRefusal(player, child, 0, inCluster));
+            inventory.Put(PlayerInventories.PassiveJewels, new(4, child, 0, inCluster));
+            Assert.Empty(Game.AllocationBypassNodes(player, [largeSocket]));
         }
         finally
         {
