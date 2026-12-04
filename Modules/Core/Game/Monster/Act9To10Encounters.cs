@@ -80,7 +80,8 @@ public static class Act9To10Encounters
             ctx => new RottingCoreSoulsEncounter(ctx)));
 
         // Act 10 — Bannon Defense & Plaguewing (2_10_1 Cathedral Rooftop)
-        BindEncounter(new(PlaguewingBannonEncounter.Area, nameof(PlaguewingBannonEncounter), null, PlaguewingBannonEncounter.HostStep));
+        RegisterEncounter(new(PlaguewingBannonEncounter.Area, nameof(PlaguewingBannonEncounter),
+            ctx => new PlaguewingBannonEncounter(ctx)));
         GameEvents.MonsterKilled.Add(id, PlaguewingBannonEncounter.OnMonsterKilled);
         GameEvents.Kill.Add(id, kill =>
         {
@@ -88,18 +89,13 @@ public static class Act9To10Encounters
             var payload = new MonsterKill(kill.Player, global::Game.ModMonster(kill.Monster, kill.At));
             kill.Later(() => PlaguewingBannonEncounter.OnMonsterKilled(payload));
         });
-        GameEvents.PlayerLeaving.Add(id, (player, _) => PlaguewingBannonEncounter.Leaving(player));
-        lifetime?.Own(PlaguewingBannonEncounter.CleanupOnUnload());
 
         // Act 10 — Avarius, Reassembled (2_10_4 Desecrated Chambers)
-        BindEncounter(new(AvariusReassembledEncounter.Area, nameof(AvariusReassembledEncounter), null, AvariusReassembledEncounter.HostStep));
-        GameEvents.PlayerLeaving.Add(id, (player, _) => AvariusReassembledEncounter.Leaving(player));
-        lifetime?.Own(AvariusReassembledEncounter.CleanupOnUnload());
+        RegisterEncounter(new(AvariusReassembledEncounter.Area, nameof(AvariusReassembledEncounter),
+            ctx => new AvariusReassembledEncounter(ctx)));
 
         // Act 10 — Vilenta (2_10_7 Control Blocks)
-        BindEncounter(new(VilentaEncounter.Area, nameof(VilentaEncounter), VilentaEncounter.Bind, VilentaEncounter.HostStep));
-        GameEvents.PlayerLeaving.Add(id, (player, _) => VilentaEncounter.Leaving(player));
-        lifetime?.Own(VilentaEncounter.CleanupOnUnload());
+        RegisterEncounter(new(VilentaEncounter.Area, nameof(VilentaEncounter), ctx => new VilentaEncounter(ctx)));
     }
 
     // ---- Shared internal combat primitives for owned Act 9–10 boss controllers ----
