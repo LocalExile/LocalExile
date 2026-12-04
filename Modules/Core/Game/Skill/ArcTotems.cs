@@ -183,7 +183,7 @@ public static partial class Game
         int range = Get(Stat.ArcChainDistance);
         int chains = Math.Max(0, Get(Stat.NumberOfChains));
         string? effect = SkillsFor(player).EffectId(skill.Effect);
-        int extraRolls = hitRolls.WithSkillLuck(ArcExtraRolls(player, effect, caster)).DamageExtraRolls;
+        var skillRolls = hitRolls.WithSkillLuck(ArcExtraRolls(player, effect, caster));
         void Land(uint id, int remaining, (int X, int Y) from)
         {
             if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0) return;
@@ -193,7 +193,7 @@ public static partial class Game
             var contactHit = addedPhysical.IsZero ? hit : damageContext.Hit(
                 SupportedHitFrom(inputs, suppress: false, addedPhysical: addedPhysical));
             var rolled = WithConditionalSupportDamageLocked(player, skill.Stats, false, m,
-                GameEvents.WithOutgoingDamage(player, caster, m, hitRolls.RollWithExtraRolls(contactHit.Scale(more), AreaRng(player), extraRolls)), now);
+                GameEvents.WithOutgoingDamage(player, caster, m, skillRolls.RollBeforeDamageMultiplier(contactHit.Scale(more), AreaRng(player))), now);
             int chance = CriticalChanceOn(player, id, SupportedCriticalChance(player, skillId),
                 SupportedCriticalChanceVsBlinded(player, skillId, false), SupportedCriticalChanceVsGround(player, skillId, false));
             bool crit = RollCriticalStrike(player, chance, skill.Stats, attack: false, skillRoll: criticalRoll, playerStats: caster);
