@@ -698,7 +698,9 @@ public static class BlightChests
         // In Blight-ravaged maps, small chance to roll special oils (Tainted/Reflective/Prismatic).
         if (uberBlighted && rng.Next(100) < LootConstants.Get("blight.oil.special_chance_pct", 6))
         {
-            var specials = BlightTables.Oils.Where(o => o.UseType is 1 or 2 || o.Id.Contains("Prismatic", StringComparison.OrdinalIgnoreCase)).ToList();
+            var specials = BlightTables.Oils.Where(o => o.UseType is 1 or 2
+                || o.NameShort == "Prismatic" && catalog.Find(o.Id) is { Supported: true } prism
+                    && level >= prism.DropLevel).ToList();
             if (specials.Count > 0 && catalog.Find(specials[rng.Next(specials.Count)].Id) is { Supported: true } sBt)
                 return ItemCatalog.Create(sBt) with { ItemLevel = (byte)Math.Clamp(level, 1, 100), StackSize = 1 };
         }

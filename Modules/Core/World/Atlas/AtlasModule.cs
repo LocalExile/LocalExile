@@ -81,6 +81,7 @@ public sealed class AtlasModule : IModule
         if (ValdoMaps.InValdoMap(player)) return;
         if (AtlasProgress.OfArea(PlayerOf(player).AreaId) is not { } node
             || !AtlasProgress.CompletesMap(node, monster, player.Area)) return;
+        await AtlasFeature.DropHigherTierMapOnCompletion(player, monster, node);
         await AtlasFeature.DropScryingOrbOnCompletion(player, monster, node);
         await CompleteMapObjective(player, node, monster.Name, monster);
     }
@@ -1082,6 +1083,28 @@ public static class AtlasFeature
     const string ScryingOrb = "Metadata/Items/Currency/CurrencyScryingOrb";
     const string ScouringOrb = "Metadata/Items/Currency/CurrencyConvertToNormal";
 
+    internal static async Task DropHigherTierMapOnCompletion(Player player, MonsterInfo monster, AtlasProgress.Node node)
+    {
+        if (!node.IsNormalMap || node.RequiresSpecificItem
+            || global::Game.MapRunOf(player) is not { Atlas: true, Area.Tier: >= 1 and < 16 } run
+            || global::Game.MapModsOf(player) is not { } mods
+            || mods.Get(Stat.MapMonsterNoMapDrops) > 0 || mods.Get(Stat.MapMonsterNoDrops) > 0
+            || player.Area.Monsters.TryGetValue(monster.ObjectId, out var boss) && global::Game.MonsterGivesNoItems(boss)
+            || !GameEvents.AllowsLoot(player)) return;
+        // The native stat retains its old "adjacent map" name. Shaping the World now specifies one tier higher.
+        int chance = mods.Get(Stat.MapBossAdditionalChanceToDropAdjacentMapPermyriad);
+        var random = Random.Shared;
+        if (chance <= 0 || !player.Instance.ContentState.TryAdd("Atlas.HigherTierMapRolled", "1")
+            || random.Next(10_000) >= chance
+            || DropsFor(player).MapAtTier(run.Area.Tier + 1, monster.Level, monster.Rarity, random,
+                // A map drop takes the area's rarity only, never the player's (as RollMapDropForKill).
+                global::Game.AreaQuantityRarityPct(mods, player.Instance).Iir, mods.Get(Stat.MapDroppedMapsAreCorruptedWith8Mods) > 0) is not { } drop) return;
+        var at = player.Layout.Near((monster.X, monster.Y));
+        var ground = new WorldItemObject(at.X, at.Y, drop.Item);
+        uint id = player.Instance.Ground.Add(ground, player);
+        await global::Game.SendGroundItem(player, id, ground, "Atlas map completion drops a higher-tier map", justDropped: true);
+    }
+
     internal static async Task DropScryingOrbOnCompletion(Player player, MonsterInfo monster, AtlasProgress.Node node)
     {
         if (!node.IsNormalMap || global::Game.MapRunOf(player) is not { Atlas: true, Area.Tier: >= 14 } run
@@ -1543,6 +1566,7 @@ public static class AtlasFeature
         bool hadFlag = stone.Flag.Length > 0 && player.Character.HasQuestFlag(stone.Flag);
         InventoryItem? placedLocal = null;
         InventoryItem? placedShared = null;
+        int socketed = 0;
         uint removedSharedId = 0;
         uint removedLocalId = 0;
 
@@ -1560,6 +1584,7 @@ public static class AtlasFeature
                     removedLocalId = taken.Id;
                     placedShared = new InventoryItem(nextId(), (byte)stone.Slot, 0, taken.Item);
                     shared.Add(placedShared);
+                    socketed = shared.Count;
                     MapBossFights.UpdateCachedVoidstoneMask(stash, shared, catalog);
                     return (true, true);
                 });
@@ -1606,6 +1631,10 @@ public static class AtlasFeature
             await BroadcastVoidstoneChangeAsync(player, [], [placedShared!], stone.Slot, true,
                 $"0x00f6 Voidstone: item {placedShared!.Id} into shared row {PlayerInventories.AtlasUpgrades} slot {placedShared.X}",
                 newLeagueFlags);
+            if (socketed >= 1) await AwardAchievementItem(player, "AllWhiteMaps");
+            if (socketed >= 2) await AwardAchievementItem(player, "AllYellowMaps");
+            if (socketed >= 3) await AwardAchievementItem(player, "AllRedMaps");
+            if (socketed >= 4) await AwardAchievementItem(player, "UpgradeAllCountriesTier5");
         }
         else
         {

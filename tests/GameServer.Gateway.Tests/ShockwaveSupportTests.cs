@@ -1,4 +1,5 @@
 using GameServer.Core.Projectiles;
+using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Gateway.Tests;
 
@@ -98,6 +99,20 @@ public sealed class ShockwaveSupportTests
         var shockwave = Game.GemSkillEffects(player).Single(g => Program.Skills.EffectId(g.Effect) == "SupportBluntWeaponShockwave");
         Assert.NotNull(Game.GemSkillInstanceDisabled(player, shockwave.Effect, shockwave.Id));
         Assert.Equal(4, Game.CooldownForSkill(player, shockwave.Id)?.Uses);
+        var items = Game.ItemsOf(player);
+        var ringMod = Program.Items.Mods.ById("ShockwaveUnleashCountEssence1")!;
+        var ring = ItemCatalog.Create(Program.Items.Find("Metadata/Items/Rings/Ring5")!) with
+        {
+            ItemLevel = 86, Rarity = ItemRarity.Magic,
+            Mods = [new(ModSection.Explicit, ringMod.Hash, [1, 1])],
+        };
+        var left = items.Add(PlayerInventories.Ring1, 0, 0, ring)!;
+        Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+        Assert.Equal(4, Game.CooldownForSkill(player, shockwave.Id)?.Uses);
+        items.Remove(PlayerInventories.Ring1, left.Id);
+        Assert.NotNull(items.Add(PlayerInventories.Ring2, 0, 0, ring));
+        Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+        Assert.Equal(5, Game.CooldownForSkill(player, shockwave.Id)?.Uses);
         using var accuracy = GameEvents.PlayerStatSources.Add("Game", (owner, stats) =>
         {
             if (ReferenceEquals(owner, player)) stats[Stat.GlobalAlwaysHit] = 1;
@@ -118,7 +133,7 @@ public sealed class ShockwaveSupportTests
             Assert.True(await Game.CastGemSkill(player, slam.Id, (100, 100), (120, 100)));
             clock.At += 1;
             fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
-            Assert.Equal(4, Game.SingleUseState(player, shockwave.Effect, shockwave.Id)?.SpentUses);
+            Assert.Equal(5, Game.SingleUseState(player, shockwave.Effect, shockwave.Id)?.SpentUses);
             Assert.All(player.Area.Monsters.Values, monster => Assert.True(monster.Life < monster.MaxLife));
         }
         finally { Game.AreaUpdateContext.Value = previous; }

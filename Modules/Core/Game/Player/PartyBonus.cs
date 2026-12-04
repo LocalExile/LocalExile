@@ -3,6 +3,21 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
+    sealed class PartyMembersRegistration(Func<Player, IReadOnlyList<Player>> provider) : IDisposable
+    {
+        public void Dispose() => Interlocked.CompareExchange(ref partyMembersProvider, null, provider);
+    }
+
+    static volatile Func<Player, IReadOnlyList<Player>>? partyMembersProvider;
+
+    public static IDisposable RegisterPartyMembers(Func<Player, IReadOnlyList<Player>> provider)
+    {
+        partyMembersProvider = provider;
+        return new PartyMembersRegistration(provider);
+    }
+
+    internal static IReadOnlyList<Player>? HumanPartyMembers(Player player) => partyMembersProvider?.Invoke(player);
+
     // Party scaling:
     // - Monster life per additional player: +50% normal, +60% magic, +80% rare, +100% unique (client.db GameConstants,
     //   the party panel 0x14023bbc0).
