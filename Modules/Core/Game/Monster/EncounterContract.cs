@@ -92,16 +92,3 @@ internal sealed record EncounterRegistration(string Area, string Name, Func<Enco
     /// family needs it: its bosses appear in many map/arena areas, so a list of area ids would drift from the data.</summary>
     internal const string AllAreas = "*";
 }
-
-/// <summary>The transitional adapter for today's <see cref="Game.EncounterBinding"/> rows: same delegates, same order,
-/// one object per instance. A family replaces this with its own <see cref="IEncounter"/> in its migration commit.</summary>
-internal sealed class StaticEncounterAdapter(
-    Func<Player, Task>? bind,
-    Func<Player, Task> step,
-    Func<Player, Task>? leaving = null) : IEncounter
-{
-    public Task Bind(Player viewer) => bind?.Invoke(viewer) ?? Task.CompletedTask;
-    public Task Step(Player runner, double now) => step(runner);
-    public Task Leaving(Player player) => leaving?.Invoke(player) ?? Task.CompletedTask;
-    public void Stop() { }
-}

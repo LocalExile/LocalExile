@@ -83,22 +83,6 @@ public sealed class AreaEncounterHostTests
         Assert.Empty(runtime.Live);
     }
 
-    [Fact]
-    public async Task Static_adapter_forwards_the_old_delegates_in_order()
-    {
-        var calls = new List<string>();
-        var adapter = new StaticEncounterAdapter(
-            player => { calls.Add($"bind:{player.Id}"); return Task.CompletedTask; },
-            _ => { calls.Add("step"); return Task.CompletedTask; });
-        var player = NewPlayer(5);
-
-        await adapter.Bind(player);
-        await adapter.Step(player, now: 0);
-        await adapter.Leaving(player);
-
-        Assert.Equal(["bind:5", "step"], calls);
-    }
-
     static Player NewPlayer(uint id) =>
         new(new(1, "encounter-host", 100, 100, 10, 10, null, []), 1, 1) { Id = id };
 

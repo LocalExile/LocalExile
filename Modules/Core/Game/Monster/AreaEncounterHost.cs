@@ -61,13 +61,6 @@ public static partial class Game
         runtime.Pass.TryStart(() => RunEncounters(area, runner, updates));
     }
 
-    /// <summary>One authored encounter behind the host table: an optional per-viewer <see cref="EncounterBinding.Bind"/> and
-    /// the one per-area <see cref="EncounterBinding.Step"/>. The area id and name make the row idempotent across module
-    /// registrations. This is the input shape of the old delegate rows; a family migrates to an
-    /// <see cref="EncounterRegistration"/> factory.</summary>
-    internal readonly record struct EncounterBinding(string Area, string Name,
-        Func<Player, Task>? Bind, Func<Player, Task> Step);
-
     // Module-static on purpose: the keys are interned area-id strings and the delegates point into this assembly, so
     // nothing outside the module is retained (unlike the RuleTable keys, which exist for GameArea/Player identity).
     // The assembly unloads with the module and Register rebuilds the rows.
@@ -85,12 +78,6 @@ public static partial class Game
         if (index >= 0) rows[index] = registration;
         else rows.Add(registration);
     }
-
-    /// <summary>Registers today's delegate row behind the adapter; the family migration commit replaces it with a
-    /// factory and removes this call.</summary>
-    internal static void BindEncounter(EncounterBinding binding) =>
-        RegisterEncounter(new(binding.Area, binding.Name,
-            _ => new StaticEncounterAdapter(binding.Bind, binding.Step)));
 
     internal static IReadOnlyList<EncounterRegistration> RegistrationsFor(string area) =>
         Registrations.TryGetValue(area, out var rows) ? rows : NoRegistrations;
