@@ -78,7 +78,9 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
 - `PerfBench boss` (The Shaper, `MapWorldsShapersRealm`, seed 1, fixed adds; 75% intermission warmed,
   50% measured): host pass **0.028 ms average / 1.269 ms peak** against the 4 ms per-area-frame
   budget; executor invariant `ok`; phases 2. Planner 818.562 µs/step against the 728 reference
-  (within the shared-machine ±20% band).
+  (within the shared-machine ±20% band). The same `upstream/main` checkout alone measured planner
+  846.733 µs/step and busy 196.778 ms/game second; the merged head's busy 187.301/226.368 is therefore
+  the upstream code, not this refactor (the pre-merge refactor head was 156.017 on the older base).
 - Live co-op: Gruthkul before/after the 50% enrage and a Shaper 75% intermission in a shared campaign
   instance sent the same cast packet hex to both connections, with one controller/fight start.
 - Known limitations: the King's captured-player owner; private arenas do not share a `/goto` party
