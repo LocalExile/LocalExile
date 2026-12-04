@@ -1,7 +1,7 @@
 # Session state — actor-runtime refactor
 
-Updated: 2026-12-04 (Stage 4 Batches A-C closed; Batch D next; full Gateway suite green)
-Branch: `refactor/actor-runtime-stage-1`; HEAD `dae8a4476`
+Updated: 2026-12-04 (Stage 4 Batches A-D closed; Batch E next; full Gateway suite green)
+Branch: `refactor/actor-runtime-stage-1`; HEAD `334ce854c`
 Local base: `18ec3c584` (planning docs head); no PR, no push.
 Docs: `Agents/docs/refactor/actor-runtime/` (`PLAN.md`, `00`-`06`, `RESEARCH.md`, this file).
 
@@ -24,7 +24,7 @@ diff review (`Code Reviewer`) -> suites + live -> docs/status. Verify every suba
 | 1 host + Gruthkul | delivered | one area pass; `AreaTick` removed; `Fight.Gate` gone |
 | 2 Gruthkul model | delivered | per-fight `BossEncounter`/`PhaseController`; gate authoritative |
 | 3 Atlas host | delivered | one `TickFight` per area; all viewers bound; executor swings |
-| 4 static batches | in progress | Batches A-C closed (Act 6-8); Batch D next |
+| 4 static batches | in progress | Batches A-D closed (Act 6-9); Batch E next |
 | 5 King | planned | store/cancel the long task |
 | 6 final validation | planned | remove scaffolding, full matrix |
 
@@ -35,23 +35,23 @@ diff review (`Code Reviewer`) -> suites + live -> docs/status. Verify every suba
 - Batch B code: `48f82a455` Maligaro + Ralakesh, `7a06be2fd` removed their `Gate`/old `Tick`.
 - Batch C code: `502ade1a6` Tolman + Gemling, `27b472138` Dawn/Dusk + side bosses,
   `dae8a4476` removed their `Gate`/old `Tick`.
+- Batch D code: `b9528bd88` Shakari + Garukhan, `ef1fa2cc4` General Adus/Basilisk + Rotting Core,
+  `334ce854c` removed their `Gate`/old `Tick`.
 - Dev tooling: `ecae712ca` party invite/accept in the client bridge.
-- Docs: `04` + `SESSION.md` modified, uncommitted; last docs commit `a1340caf8`.
-- Full Gateway suite on `dae8a4476`: **1466 passed, 1 skipped, 0 failed** (1467 total); focused
-  Batch C set 24/24.
-- Next: Batch D (`ShakariEncounter`, `GarukhanKiraEncounter`, `RottingCoreSoulsEncounter`,
-  `GeneralAdusBasiliskEncounters`).
+- Docs: `04` + `SESSION.md` modified, uncommitted; last docs commit `d7508cdda`.
+- Full Gateway suite on `334ce854c`: **1466 passed, 1 skipped, 0 failed** (1467 total); focused
+  Batch D set 24/24.
+- Next: Batch E (`PlaguewingBannonEncounter`, `AvariusReassembledEncounter`, `VilentaEncounter`).
 
 ## Next exact actions
 
-1. Wait for the suite; commit `docs(actor-runtime): record the Batch C host evidence` (stage doc,
+1. Wait for the suite; commit `docs(actor-runtime): record the Batch D host evidence` (stage doc,
    SESSION, PLAN if needed).
-2. Batch D: read each class; split genuinely per-player setup into `Bind`; register atomically with
+2. Batch E: read each class; split genuinely per-player setup into `Bind`; register atomically with
    removing the `AreaTick` row; keep `Tick`/`Gate` as rollback; solo + co-op; then batch-end delete
-   `Gate`/`Tick`. `GeneralAdusBasiliskEncounters` has three areas and entry/use events; check
-   whether they are kill/entry hooks like Batch C.
-3. Batch E (Act 10): `PlaguewingBannonEncounter`, `AvariusReassembledEncounter`, `VilentaEncounter`.
-4. Stage 4 close: lifecycle audit, docs, status line.
+   `Gate`/`Tick`. `PlaguewingBannonEncounter` has a defense event and a kill hook; check whether
+   the hook mutates the fight (queue) or only flags.
+3. Stage 4 close: lifecycle audit, docs, status line.
 
 ## Research links (read in full; details/limits in RESEARCH.md)
 
@@ -133,6 +133,12 @@ Static encounters:
   not mutate the fight from the event: they only enqueue the death in a `ConcurrentQueue`, and the
   host `Step` applies it next frame. This is what lets the batch remove the `Gate` instead of
   keeping a second writer.
+- Batch D: Garukhan and General Adus have real per-viewer state, so their `Bind` is
+  `SyncGatesForPlayer` (sandwall gates / Refinery doors). Shakari and Rotting Core are `null`.
+- General Adus Vastiri Desert: `Use` only calls `RequestMummyEvent` (`Interlocked`), and the host
+  starts the event on the next `Step`; the `PlayerEntered` hook was removed because the host's
+  `EnsureMummyChest` creates the chest on its first pass. The Kira kill hook only grants quest
+  flags, so it needs no queue.
 - Tolman waves advance immediately on spawn because the buried wave adds live in
   `Area.DormantMonsters`, not `Area.Monsters`, so the existing `Alive` check sees none; the same
   check is in the pre-host `Fight.Step`. Reproduce on base before calling it a regression.
@@ -192,6 +198,18 @@ Open:
   Aberration via the deferred kill hook.
 - Co-op Dawn: party 257, B joins party instance 4, one controller, the same cast hex to both
   connections.
+- Stage 4 Batch D: focused 24/24; full Gateway 1466 passed / 1 skipped / 0 failed on `334ce854c`
+  (1467 total).
+- Solo Shakari: `[Shakari P1] Melee`/`ShakariTailStrike`.
+- Solo Garukhan: Kira spawned; `chase`/`Melee`/`GarukhanTornadoCascade`/`ChargedDash`; gate `Bind`
+  path ran (no sandwall placements in this seed).
+- Solo General Adus: `Melee`/`QuakeSlam`/`LivingBomb`; Refinery gate `Bind` ran.
+- Solo Basilisk: melee/`IguanaProjectileBasilisk`/`EmptyActionSpellBasilisk`, `basilisk_slow`.
+- Solo Vastiri: host created `MummyEventChest`; `object:interact` requested the event, waves 1-3,
+  chest opened and `Storm Blade` dropped once.
+- Solo Rotting Core: `DoedreSoul` wand strikes, stone pillar vulnerability, zombies, `DoedreScreech`.
+- Co-op Garukhan: party 257, B joins party instance 3, same cast hex for `Melee`/`ChargedDash` on
+  both connections.
 - Stage 3: full Gateway 1465/1466; Shaper `started=14 completed=14 invariant=ok`; Maven
   `started=47 completed=46 active=1`; co-op bind path; hot reload resets the fight.
 - Stage 2: enrage once at 50% (`337554 -> 168777`); hot reload restores `enraged=True` with no
@@ -201,8 +219,8 @@ Open:
 ## Commits / rollback
 
 - Stage 4: `1d7fbc64d`, `7773ebc65`, `7fcb91834`, `38f993814`, `722e6b7e6` (Batch A);
-  `48f82a455`, `7a06be2fd` (Batch B); `502ade1a6`, `27b472138`, `dae8a4476` (Batch C); tooling
-  `ecae712ca`.
+  `48f82a455`, `7a06be2fd` (Batch B); `502ade1a6`, `27b472138`, `dae8a4476` (Batch C);
+  `b9528bd88`, `ef1fa2cc4`, `334ce854c` (Batch D); tooling `ecae712ca`.
 - Stage 3: `a10bf5e26`, `d5c3c3aa7`, `baa5eddb9`, `974c2bb1d`, `f32433cf6`; docs `6f8a2f5e0`,
   `7b4fb00ce`.
 - Stage 2: `e3fc6e498`, `1cc4e193f`, `8d1f47d76`; docs `81f28b9d5`.
@@ -212,8 +230,8 @@ Open:
 
 ## Open questions for the next session
 
-- Does Batch D have any genuinely per-player setup (blockers/private entities), or is `Bind` null?
-- Which static classes use `ActivePlayers` for per-viewer sends that must stay in `Step`?
-- `GeneralAdusBasiliskEncounters` has three areas and entry/use events: do those events mutate the
-  fight (needing a host queue like Batch C's kill hooks) or only set instance flags?
+- Does Batch E have any genuinely per-player setup (blockers/private entities), or is `Bind` null?
+- `PlaguewingBannonEncounter` has a defense event and a kill hook: does the hook mutate the fight
+  (needing a host queue like Batch C) or only set flags?
+- `AvariusReassembledEncounter` has guardians; check whether the phase/add state is per-instance.
 - Is a real-client co-op action sample still needed for Abberath, or is the marker/bind proof enough?

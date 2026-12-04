@@ -1,6 +1,6 @@
 # 04 - Static encounter batches (Act 6-10)
 
-Status: in progress (Batches A-C closed; Batch D next). Depends on
+Status: in progress (Batches A-D closed; Batch E next). Depends on
 [01](01-area-controller-host.md). Parent: [PLAN.md](PLAN.md).
 
 ## Goal
@@ -173,6 +173,12 @@ enqueue the death and the host `Step` applies it next frame, so the host stays t
 | `RottingCoreSoulsEncounter` | `2_9_10_2` | three souls + adds |
 | `GeneralAdusBasiliskEncounters` | `2_9_9`, `2_9_6`, `2_9_3` | three areas, entry/use events |
 
+`Bind`: Shakari/Rotting Core `null`; Garukhan syncs the per-player sandwall gates; General Adus
+syncs the Refinery gates. The Vastiri Desert chest `Use` no longer mutates the state: it calls
+`RequestMummyEvent`, and the host starts the event on its next step. `PlayerEntered` was removed:
+the host's `EnsureMummyChest` creates the chest on its first pass. The Kira kill hook only grants
+quest flags, so it needs no queue.
+
 ### Batch E - Act 10
 
 | Class | Area | Notes |
@@ -205,10 +211,15 @@ enqueue the death and the host `Step` applies it next frame, so the host stays t
    - Two rows for Dawn/Dusk and six for `Act6To8SideBossPolish`; the Toxic Conduits kill hook only
      reports the death.
 10. **`refactor(act8): drop the migrated per-fight gates and ticks`** (`dae8a4476`)
-11. Batch D-E: one family per batch, one class/pair per commit.
-12. **`chore(actor-runtime): audit the static encounter lifecycle`**
+11. **`refactor(act9): own Shakari and Garukhan from the host`** (`b9528bd88`)
+    - Garukhan binds the per-player gates; the Kira kill hook only grants flags.
+12. **`refactor(act9): own General Adus/Basilisk and the Rotting Core from the host`** (`ef1fa2cc4`)
+    - Refinery gates bind per viewer; Vastiri `Use` requests the event and the host starts it.
+13. **`refactor(act9): drop the migrated per-fight gates and ticks`** (`334ce854c`)
+14. Batch E (Act 10): one class/pair per commit.
+15. **`chore(actor-runtime): audit the static encounter lifecycle`**
     - List every remaining `AreaTick`; decide each unused hook.
-13. **`docs(actor-runtime): record the static encounter evidence`**
+16. **`docs(actor-runtime): record the static encounter evidence`**
 
 Do not register a binding and leave the `AreaTick` row live: both would step the fight. Do not
 combine two families in one commit.
@@ -362,6 +373,41 @@ Co-op, Dawn (`2_8_12_2`), party formed through the bridge (party 257):
   fight produced no second `Dawn controller active`.
 - Both players stood in the arena: each `[Dawn] Ion Cannon 1`, `Divine Fire Beam`, `Bladefall` and
   `Thrown Shield` was one cast, logged as the same packet hex on both connections.
+
+Stage 4 Batch D, 2026-12-04, branch `refactor/actor-runtime-stage-1`.
+
+Commits: `b9528bd88` Shakari + Garukhan, `ef1fa2cc4` General Adus/Basilisk + Rotting Core,
+`334ce854c` gates/ticks removed.
+
+Automated:
+
+- Focused set: 24/24 after the batch-end commit.
+- Full Gateway stage gate: 1466 passed, 1 skipped
+  (`PublishedGmCommandsTests.Published_mod_sends_position_and_death_screen`), 0 failed on the
+  final Batch D head `334ce854c` (1467 total).
+
+Live solo, real client, level 90, god mode:
+
+- Shakari (`2_9_4`, instance 2): `[Shakari P1] Melee` and `ShakariTailStrike` on cadence.
+- Garukhan (`2_9_8`, instance 3): `Quarry arena: spawned Kira ... alongside Garukhan`; `chase`,
+  `Melee`, `GarukhanTornadoCascade`, `GarukhanChargedDashMedium`; Sand Warrior adds. The per-viewer
+  gate bind ran, but this seed placed no sandwall gates.
+- General Adus (`2_9_9`, instance 4): `chase`, `Melee`, `QuakeSlamGeneralAdus`,
+  `LivingBombLightningAdus`; the Refinery gate bind ran with no door placements in this seed.
+- The Basilisk (`2_9_6`, instance 6): melee, `IguanaProjectileBasilisk`, `EmptyActionSpellBasilisk`,
+  and the `basilisk_slow` debuff.
+- Vastiri Desert (`2_9_3`, instance 5): the host created `MummyEventChest 0x4000036` at (811, 816);
+  `object:interact` requested the event, which started on the host's next step
+  (`Storm Blade Mummy Event started`, `Mummy Event wave 1/3`), then waves 2/3, `chest opened and
+  Storm Blade dropped` once.
+- Rotting Core (`2_9_10_2`, instance 7): `[DoedreSoul] WandStrikeTrio`,
+  `TriggerDoedreStonePillarVulnerability`, unholy zombies and `DoedreScreech`.
+
+Co-op, Garukhan (`2_9_8`), party formed through the bridge (party 257):
+
+- B entered with `transfer: joins party instance 3`; both players stood in the arena.
+- Each `[Garukhan] Melee` and `GarukhanChargedDashMedium` was one cast, logged as the same packet
+  hex on both connections. The gate `Bind` runs for both viewers before the one step.
 
 ## Research notes
 
