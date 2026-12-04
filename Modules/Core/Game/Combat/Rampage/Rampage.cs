@@ -32,10 +32,11 @@ public static partial class Game
 
     static (uint Life, bool StageStarts) TakeOwnerDamageLocked(Player player, SpawnedMonster m, int damage,
         bool? rampageSource = null, IReadOnlyDictionary<uint, int>? playerStats = null, bool poisonDeath = false,
-        bool deferLifeLoss = false)
+        bool deferLifeLoss = false, string source = "", [System.Runtime.CompilerServices.CallerFilePath] string caller = "")
     {
         var result = deferLifeLoss ? TakeDamageLocked(m, damage, player.Area)
             : TakeAreaDamageLocked(player.Area, m, damage, ProjectileWorldTime(player));
+        if (!deferLifeLoss) ReportOwnerDamageDealt(player, m, m.Life, result.Life, source.Length > 0 ? source : caller);
         if (result.Life > 0 && result.Life < m.Life && m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
             HarvestVaalSoulsAtLifeThresholdLocked(player, m, m.Life, result.Life);
         if (m.Life > 0 && result.Life == 0)

@@ -222,6 +222,12 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 The other `GameEvents` entries (kills, damage, skills, items, travel, …) are the game module's hand-overs to the other
 modules; a mod subscribes to them the same way.
 
+The game module also offers, for meters, `Game.PlayerDamageDealtEvent` (each hit a player or what they own lands on a
+monster, with its skill id and damage by type after mitigation, and each tick of damage over time they own, named by the
+file that applied it), `Game.PlayerHealedEvent` (the life a player actually recovered, by source: Regeneration, Leech,
+Recoup, Life flask, Life on hit, Instant leech, Life on kill, Other) and `Game.PlayerSkillInfo(player, skillId)` (the
+skill's name and its gem's colour). Both events run under the combat lock: count, and do nothing else there.
+
 Switches are plain Gateway members, held under the owner's id until it unloads:
 
 | Call | Does |

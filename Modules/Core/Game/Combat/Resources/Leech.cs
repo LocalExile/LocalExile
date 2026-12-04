@@ -201,6 +201,8 @@ public static partial class Game
         player.PlayerLife = PetrifiedBlood.RecoverLife(player, life,
             instant.Life + (session.RecoversLife && !session.LifeGainOnHitBlocked ? gain.Life + percentageLife : 0),
             ref session.LifeInstantCarry, minimum: 1);
+        ReportHealedShares(player, (long)player.PlayerLife - life, ("Instant leech", instant.Life),
+            ("Life on hit", session.RecoversLife && !session.LifeGainOnHitBlocked ? gain.Life + percentageLife : 0));
         player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), instant.Mana + gain.Mana,
             ref session.ManaInstantCarry);
         player.EnergyShield.Gain(instant.EnergyShield + (session.RecoversEnergyShield ? gain.EnergyShield : 0));
@@ -260,6 +262,7 @@ public static partial class Game
         {
             uint before = player.PlayerLife;
             player.PlayerLife = PetrifiedBlood.RecoverLife(player, before, instant.Life, ref session.LifeInstantCarry, minimum: 1);
+            ReportHealed(player, "Instant leech", (long)player.PlayerLife - before);
             session.InstantLifeChanged |= player.PlayerLife != before;
         }
         if (instant.Mana > 0)
