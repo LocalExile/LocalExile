@@ -2,7 +2,6 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Act9To10Encounters;
 using static CampaignBossHelpers;
-using static Game;
 using static Program;
 
 /// <summary>
@@ -19,7 +18,7 @@ using static Program;
 /// and <c>ShakariTrailBurrow2[8877]</c> ambush lunges.</item>
 /// </list>
 /// </summary>
-public static class ShakariEncounter
+internal sealed class ShakariEncounter : IEncounter
 {
     public const string Area = "2_9_4";
     sealed record GateCheckpoint(InstanceState Instance, (int X, int Y) Position);
@@ -88,52 +87,56 @@ public static class ShakariEncounter
         [Stat.BaseMovementVelocityPlusPct] = -20,
     };
 
-    static readonly RuleTable<InstanceState, Fight> Fights = new();
+    // Per-instance fight: the host owns one encounter object for the area instance.
+    readonly EncounterContext context;
+    Fight? fight;
 
-    /// <summary>One step from the area host: the host already owns the single pass and the runner.</summary>
-    internal static async Task HostStep(Player player)
+    public ShakariEncounter(EncounterContext context) => this.context = context;
+
+    EncounterOutput Output => context.Output;
+    EncounterMath Formulas => context.Formulas;
+    BossCombat Combat => context.Combat;
+    EncounterRng Rng => context.Rng;
+
+    public Task Bind(Player viewer) => Task.CompletedTask;
+
+    public async Task Step(Player runner, double now)
     {
-        if (!Current(player) || !FightFor(player, out var fight)) return;
-        await fight.Step(player, AreaTime(player));
+        if (!Current(runner)) return;
+        fight ??= HasBoss(runner) ? new Fight(this, runner) : null;
+        if (fight is null) return;
+        await fight.Step(runner, now);
+    }
+
+    public async Task Leaving(Player player)
+    {
+        if (player.Layout.Id != Area) return;
+        if (fight is not null) await fight.ReleasePlayerDebuffs(player);
+    }
+
+    public void Stop()
+    {
+        fight?.StopAndClear();
+        fight = null;
     }
 
     static bool Current(Player player) =>
-        player.Layout.Id == Area && CurrentGameWork && player.Connection.PlayerSent
+        player.Layout.Id == Area && Game.CurrentGameWork && player.Connection.PlayerSent
         && !player.Closed && !player.LeavingArea && !player.Paused;
 
-    static bool FightFor(Player player, out Fight fight)
-    {
-        if (Fights.TryGetValue(player.Instance, out fight!)) return true;
-        if (!player.Area.Monsters.Values.Any(m => m.Variety?.Id is ShakariP1 or ShakariP2))
-        {
-            fight = null!;
-            return false;
-        }
-        fight = Fights.GetValue(player.Instance, _ => new Fight(player));
-        return true;
-    }
-
-    public static async Task Leaving(Player player)
-    {
-        if (player.Layout.Id != Area) return;
-        if (Fights.TryGetValue(player.Instance, out var fight))
-            await fight.ReleasePlayerDebuffs(player);
-    }
-
-    public static IDisposable CleanupOnUnload() => new Cleanup();
-    sealed class Cleanup : IDisposable
-    {
-        public void Dispose()
-        {
-            foreach (var pair in Fights) pair.Value.StopAndClear();
-        }
-    }
+    static bool HasBoss(Player player) =>
+        player.Area.Monsters.Values.Any(m => m.Variety?.Id is ShakariP1 or ShakariP2);
 
     sealed record PoolHazard((int X, int Y) At, double Radius, double Until, bool IsCaustic);
     sealed record DelayedHit(double At, int Gen, uint SourceId, SpawnedMonster Source, MonsterAttack Attack, (int X, int Y) Spot, double Radius, string? BurstAo);
 
     sealed class Fight
     {
+        readonly ShakariEncounter encounter;
+        EncounterOutput Output => encounter.Output;
+        EncounterMath Formulas => encounter.Formulas;
+        BossCombat Combat => encounter.Combat;
+        EncounterRng Rng => encounter.Rng;
         readonly GameArea area;
         readonly List<TimedEffect> effects = [];
         readonly List<PoolHazard> pools = [];
@@ -163,8 +166,9 @@ public static class ShakariEncounter
         bool sandstormActive;
         int rotation;
 
-        public Fight(Player owner)
+        public Fight(ShakariEncounter encounter, Player owner)
         {
+            this.encounter = encounter;
             area = owner.Area;
             var placed = AreaPlacements(owner);
             cachedBoss2Middle = placed.Of("Metadata/Monsters/Shakari/ArenaMiddle").FirstOrDefault() is { } mid ? (mid.X, mid.Y) : null;
@@ -191,9 +195,9 @@ public static class ShakariEncounter
             }
             foreach (var p in groundExposures.Keys.ToArray())
             {
-                _ = ReleasePlayerDebuff(p, quicksandHolder);
-                _ = ReleasePlayerDebuff(p, sandstormHolder);
-                _ = ReleasePlayerDebuff(p, causticHolder);
+                _ = Combat.ReleasePlayerDebuff(p, quicksandHolder);
+                _ = Combat.ReleasePlayerDebuff(p, sandstormHolder);
+                _ = Combat.ReleasePlayerDebuff(p, causticHolder);
             }
             groundExposures.Clear();
         }
@@ -201,14 +205,14 @@ public static class ShakariEncounter
         public async Task ReleasePlayerDebuffs(Player p)
         {
             groundExposures.Remove(p);
-            await ReleasePlayerDebuff(p, quicksandHolder);
-            await ReleasePlayerDebuff(p, sandstormHolder);
-            await ReleasePlayerDebuff(p, causticHolder);
+            await Combat.ReleasePlayerDebuff(p, quicksandHolder);
+            await Combat.ReleasePlayerDebuff(p, sandstormHolder);
+            await Combat.ReleasePlayerDebuff(p, causticHolder);
         }
 
         public async Task Step(Player runner, double now)
         {
-            if (stopped || !CurrentGameWork || runner.Paused) return;
+            if (stopped || !Game.CurrentGameWork || runner.Paused) return;
             await ExpireEffects(runner, effects, now);
             pools.RemoveAll(p => now >= p.Until);
             await StepDelayedHits(runner, now);
@@ -258,7 +262,7 @@ public static class ShakariEncounter
             if (!canyonSpawned && (ulong)boss.Life * 100 <= (ulong)Math.Max(1u, boss.MaxLife) * 68)
                 await TriggerCanyonChase(runner, pos, boss.Level, now);
 
-            if (now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
+            if (now < boss.BusyUntil || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
 
             var aim = target.Walk.Position(now);
             double dist = Distance(pos, aim);
@@ -298,7 +302,7 @@ public static class ShakariEncounter
         async Task TriggerCanyonChase(Player runner, (int X, int Y) retreatFrom, byte level, double now)
         {
             canyonSpawned = true;
-            var rng = AreaRng(runner);
+            var rng = Rng;
             await SpawnTimedEffect(runner, effects, retreatFrom, BurrowSubmergeArt, now + 2.5, scale: 1.25f);
 
             // Activate quicksand daemon pools along the canyon path.
@@ -350,7 +354,7 @@ public static class ShakariEncounter
                 if (p2Burrowed)
                 {
                     SetInvulnerable(runner, bossId, boss, true, CannotBeDamagedBuff);
-                    await SetWorldHidden(runner, bossId, boss, true);
+                    await Combat.SetWorldHidden(runner, bossId, boss, true);
                 }
                 Console.WriteLine($"[gateway] Shakari P2 controller synced for 0x{bossId:x} (phases done={phases.Completed}/2)");
             }
@@ -382,7 +386,7 @@ public static class ShakariEncounter
                 return;
             }
 
-            if (now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
+            if (now < boss.BusyUntil || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
 
             var aim = target.Walk.Position(now);
             double dist = Distance(pos, aim);
@@ -390,8 +394,8 @@ public static class ShakariEncounter
             if (now >= nextP2Pool)
             {
                 nextP2Pool = now + 6.5;
-                var poolSpot = boss2QuicksandSpots.Count > 0 && AreaRng(runner).Next(2) == 0
-                    ? boss2QuicksandSpots[AreaRng(runner).Next(boss2QuicksandSpots.Count)]
+                var poolSpot = boss2QuicksandSpots.Count > 0 && Rng.Next(2) == 0
+                    ? boss2QuicksandSpots[Rng.Next(boss2QuicksandSpots.Count)]
                     : aim;
                 await SpawnQuicksandPool(runner, poolSpot, 11, now + 12);
             }
@@ -438,11 +442,11 @@ public static class ShakariEncounter
             await SpawnTimedEffect(runner, effects, pos, BurrowSubmergeArt, now + 2.2, scale: 1.3f);
             await SpawnTimedEffect(runner, effects, sandPitCenter, SandstormArt, now + 18.0, scale: 1.5f);
             SetInvulnerable(runner, bossId, boss, true, CannotBeDamagedBuff);
-            await SetWorldHidden(runner, bossId, boss, true);
+            await Combat.SetWorldHidden(runner, bossId, boss, true);
 
             // Spawn miniboss (Tamulus at 66%, Tamipin at 33%) + scorpion wave, all NoRewards = true.
             string miniBoss = phaseIdx == 0 ? Tamulus : Tamipin;
-            var rng = AreaRng(runner);
+            var rng = Rng;
             var miniSpot = boss2ScorpionSpawners.Count > 0
                 ? boss2ScorpionSpawners[0]
                 : RingSpot(runner, sandPitCenter, rng.NextDouble() * Math.Tau, 16);
@@ -479,9 +483,9 @@ public static class ShakariEncounter
             p2Burrowed = false;
             previousP2WaveAdds.UnionWith(p2WaveAdds);
             p2WaveAdds.Clear();
-            var emergeSpot = RingSpot(runner, target.Walk.Position(now), AreaRng(runner).NextDouble() * Math.Tau, 10);
+            var emergeSpot = RingSpot(runner, target.Walk.Position(now), Rng.NextDouble() * Math.Tau, 10);
             await TeleportBoss(runner, bossId, boss, emergeSpot, now);
-            await SetWorldHidden(runner, bossId, boss, false);
+            await Combat.SetWorldHidden(runner, bossId, boss, false);
             SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
             await SpawnTimedEffect(runner, effects, emergeSpot, BurrowEmergeArt, now + 2.0, scale: 1.3f);
             MarkPhaseCompleted(runner.Instance, PhaseKey, boss.LifePhases!.Completed);
@@ -537,7 +541,7 @@ public static class ShakariEncounter
             var spot = WalkableNear(runner, at);
             pools.Add(new(spot, radius, until, IsCaustic: false));
             await SpawnTimedEffect(runner, effects, spot, QuicksandArt, until, scale: 1.25f);
-            await SpawnTimedEffect(runner, effects, spot, QuicksandRippleArt, Math.Min(until, AreaTime(runner) + 3.0), scale: 1.15f);
+            await SpawnTimedEffect(runner, effects, spot, QuicksandRippleArt, Math.Min(until, Game.AreaTime(runner) + 3.0), scale: 1.15f);
         }
 
         async Task StepDelayedHits(Player runner, double now)
@@ -566,31 +570,31 @@ public static class ShakariEncounter
                     : default;
             if (activeBoss.Monster is null) return;
 
-            var (minDmg, maxDmg) = Monsters.BaseDamage(activeBoss.Monster.Variety!, activeBoss.Monster.Level) ?? (25, 40);
+            var (minDmg, maxDmg) = Game.Monsters.BaseDamage(activeBoss.Monster.Variety!, activeBoss.Monster.Level) ?? (25, 40);
             double baseDps = (minDmg + maxDmg) * 0.55;
 
             foreach (var p in ActivePlayers(runner))
             {
                 var at = p.Walk.Position(now);
-                bool alive = p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p);
+                bool alive = p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p);
                 bool inQuicksand = alive && pools.Any(h => !h.IsCaustic && Distance(at, h.At) <= h.Radius);
                 bool inCaustic = alive && pools.Any(h => h.IsCaustic && Distance(at, h.At) <= h.Radius);
                 bool inStorm = alive && sandstormActive && Distance(at, sandPitCenter) > sandstormSafeRadius && Distance(at, sandPitCenter) <= 135;
 
                 if (inQuicksand)
-                    await HoldPlayerDebuff(p, quicksandHolder, QuicksandBuff, activeBoss.Id, QuicksandSlowStats);
+                    await Combat.HoldPlayerDebuff(p, quicksandHolder, QuicksandBuff, activeBoss.Id, QuicksandSlowStats);
                 else
-                    await ReleasePlayerDebuff(p, quicksandHolder);
+                    await Combat.ReleasePlayerDebuff(p, quicksandHolder);
 
                 if (inCaustic)
-                    await HoldPlayerDebuff(p, causticHolder, CausticCloudBuff, activeBoss.Id, EmptyStats);
+                    await Combat.HoldPlayerDebuff(p, causticHolder, CausticCloudBuff, activeBoss.Id, EmptyStats);
                 else
-                    await ReleasePlayerDebuff(p, causticHolder);
+                    await Combat.ReleasePlayerDebuff(p, causticHolder);
 
                 if (inStorm)
-                    await HoldPlayerDebuff(p, sandstormHolder, BlindedBuff, activeBoss.Id, SandstormBlindStats);
+                    await Combat.HoldPlayerDebuff(p, sandstormHolder, BlindedBuff, activeBoss.Id, SandstormBlindStats);
                 else
-                    await ReleasePlayerDebuff(p, sandstormHolder);
+                    await Combat.ReleasePlayerDebuff(p, sandstormHolder);
 
                 if (!groundExposures.TryGetValue(p, out var exp))
                     groundExposures[p] = exp = new();
@@ -619,7 +623,7 @@ public static class ShakariEncounter
             if (p2BossId != 0 && runner.Area.Monsters.TryGetValue(p2BossId, out var b2))
             {
                 SetInvulnerable(runner, p2BossId, b2, false, CannotBeDamagedBuff);
-                if (b2.WorldHidden) await SetWorldHidden(runner, p2BossId, b2, false);
+                if (b2.WorldHidden) await Combat.SetWorldHidden(runner, p2BossId, b2, false);
             }
             await RetireMonsters(runner, canyonAdds.Concat(previousP2WaveAdds).Concat(p2WaveAdds));
             previousP2WaveAdds.Clear();

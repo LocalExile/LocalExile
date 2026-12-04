@@ -39,6 +39,10 @@ internal sealed class EncounterOutput
         Game.SendWorldRecord(player, id, bytes, log);
 
     public Task AreaDelay(Player player, double seconds) => Game.AreaDelay(player, seconds);
+
+    public Task<bool> SendWorldCreate(Player player, uint id, Func<byte[]?> create, string? log = null,
+        Func<bool>? still = null, bool wake = false, bool awaitBirth = true) =>
+        Game.SendWorldCreate(player, id, create, log, still, wake, awaitBirth);
 }
 
 /// <summary>Shared combat/math helpers an encounter uses. Pure or read-only; no per-fight state.</summary>

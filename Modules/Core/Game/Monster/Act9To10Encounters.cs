@@ -53,12 +53,11 @@ public static class Act9To10Encounters
     static void Register(string id, IModuleLifetime? lifetime)
     {
         // Act 9 — Shakari (2_9_4 The Oasis)
-        BindEncounter(new(ShakariEncounter.Area, nameof(ShakariEncounter), null, ShakariEncounter.HostStep));
-        GameEvents.PlayerLeaving.Add(id, (player, _) => ShakariEncounter.Leaving(player));
-        lifetime?.Own(ShakariEncounter.CleanupOnUnload());
+        RegisterEncounter(new(ShakariEncounter.Area, nameof(ShakariEncounter), ctx => new ShakariEncounter(ctx)));
 
         // Act 9 — Kira & Garukhan (2_9_8 The Quarry)
-        BindEncounter(new(GarukhanKiraEncounter.Area, nameof(GarukhanKiraEncounter), GarukhanKiraEncounter.Bind, GarukhanKiraEncounter.HostStep));
+        RegisterEncounter(new(GarukhanKiraEncounter.Area, nameof(GarukhanKiraEncounter),
+            ctx => new GarukhanKiraEncounter(ctx)));
         GameEvents.MonsterKilled.Add(id, GarukhanKiraEncounter.OnMonsterKilled);
         GameEvents.Kill.Add(id, kill =>
         {
@@ -66,20 +65,19 @@ public static class Act9To10Encounters
             var payload = new MonsterKill(kill.Player, global::Game.ModMonster(kill.Monster, kill.At));
             kill.Later(() => GarukhanKiraEncounter.OnMonsterKilled(payload));
         });
-        GameEvents.PlayerLeaving.Add(id, (player, _) => GarukhanKiraEncounter.Leaving(player));
-        lifetime?.Own(GarukhanKiraEncounter.CleanupOnUnload());
 
         // Act 9 — General Adus (2_9_9), The Basilisk (2_9_6), Storm Blade Mummy Event (2_9_3)
         GameEvents.ObjectUse.Add(id, GeneralAdusBasiliskEncounters.Use);
         foreach (string area in GeneralAdusBasiliskEncounters.Areas)
-            BindEncounter(new(area, nameof(GeneralAdusBasiliskEncounters), GeneralAdusBasiliskEncounters.Bind, GeneralAdusBasiliskEncounters.HostStep));
-        GameEvents.PlayerLeaving.Add(id, (player, _) => GeneralAdusBasiliskEncounters.Leaving(player));
-        lifetime?.Own(GeneralAdusBasiliskEncounters.CleanupOnUnload());
+        {
+            string captured = area;
+            RegisterEncounter(new(captured, nameof(GeneralAdusBasiliskEncounters),
+                ctx => new GeneralAdusBasiliskEncounters(ctx, captured)));
+        }
 
         // Act 9 — Rotting Core Organ Souls (2_9_10_2)
-        BindEncounter(new(RottingCoreSoulsEncounter.Area, nameof(RottingCoreSoulsEncounter), null, RottingCoreSoulsEncounter.HostStep));
-        GameEvents.PlayerLeaving.Add(id, (player, _) => RottingCoreSoulsEncounter.Leaving(player));
-        lifetime?.Own(RottingCoreSoulsEncounter.CleanupOnUnload());
+        RegisterEncounter(new(RottingCoreSoulsEncounter.Area, nameof(RottingCoreSoulsEncounter),
+            ctx => new RottingCoreSoulsEncounter(ctx)));
 
         // Act 10 — Bannon Defense & Plaguewing (2_10_1 Cathedral Rooftop)
         BindEncounter(new(PlaguewingBannonEncounter.Area, nameof(PlaguewingBannonEncounter), null, PlaguewingBannonEncounter.HostStep));
