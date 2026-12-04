@@ -17,6 +17,12 @@ public static partial class Game
         if (life == 0) OwnedKills.AddOrUpdate(m, Owned);
     }
 
+    /// <summary>A kill by what the player owns counts as the player's own when a mod says so
+    /// (<see cref="GameEvents.OwnedKillCountsAsYours"/>): their on-kill effects, charges and kill events then run for it too.</summary>
+    static bool CountsAsPlayerKill(Player player, SpawnedMonster m, bool playerKill) =>
+        playerKill || (GameEvents.OwnedKillCountsAsYours.Any && OwnedKills.TryGetValue(m, out _)
+            && GameEvents.RunOwnedKillCountsAsYours(player, m));
+
     /// <summary>Marks that the player's own totem dealt the killing hit (<paramref name="life"/> 0).</summary>
     public static void TotemKillLocked(SpawnedMonster m, uint life)
     {
