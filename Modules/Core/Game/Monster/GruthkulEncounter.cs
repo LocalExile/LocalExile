@@ -59,6 +59,16 @@ public static class GruthkulEncounter
         ]);
     }
 
+    /// <summary>The authored markers for debug. No event executes in this stage: the fight keeps its repeating
+    /// cadence in <see cref="Fight.Step"/>, and the timeline only describes the fight's start.</summary>
+    internal static class GruthkulTimeline
+    {
+        public static EncounterTimeline New() => new(
+        [
+            new TimelineEvent(0, null, TargetSelectorKind.Self, EncounterAction.SetState("gruthkul.started", 1)),
+        ]);
+    }
+
     static readonly RuleTable<InstanceState, Fight> Fights = new();
     static readonly RuleTable<Player, ArenaHazards.Exposure> FissureExposures = new();
     static readonly RuleTable<Player, object> FissureSlows = new();
@@ -120,7 +130,9 @@ public static class GruthkulEncounter
         }
     }
 
-    sealed class Fight
+    // Dispatch only through HostStep (AreaEncounterHost): the inherited Bind/Tick/SkillsFor are the
+    // BossEncounter seam, not this fight's call path, and this type must not enter MonsterControllers.
+    sealed class Fight : BossEncounter
     {
         readonly GameArea area;
         readonly List<(int X, int Y)> crackSpots;
@@ -130,16 +142,13 @@ public static class GruthkulEncounter
         readonly List<DarkFissure> fissures = [];
         readonly List<ShadowOrb> orbs = [];
         readonly List<PendingOrb> pendingOrbs = [];
-        // The shared model declares the same transition the instance's LifePhaseGate enforces. The gate stays
-        // authoritative in this migration; the model is advanced with it once the gate opens.
-        readonly PhaseController phaseModel = GruthkulPhases.New();
 
         uint bossId;
         bool initialized, enraged, cleaned, stopped;
-        double nextChaseAt, nextWaveAt, nextUpheavalAt, nextQuakeAt;
+        double startedAt, nextChaseAt, nextWaveAt, nextUpheavalAt, nextQuakeAt;
         int waveCursor;
 
-        public Fight(Player owner)
+        public Fight(Player owner) : base(GruthkulPhases.New(), GruthkulTimeline.New())
         {
             area = owner.Area;
             var placed = AreaPlacements(owner);
@@ -147,6 +156,13 @@ public static class GruthkulEncounter
                 .Concat(placed.Of("Metadata/Monsters/DespairBear/BearCrackInert"))
                 .Select(p => (p.X, p.Y))];
         }
+
+        public override string Name => "gruthkul";
+
+        public override bool Matches(MonsterCatalog.Variety variety) => variety.Id == Boss;
+
+        // Unreachable while the fight is not registered: stage 3 dispatch will call Tick, not Bind again.
+        public override Task Tick(Player player, uint id, SpawnedMonster monster, double now) => Step(player, now);
 
         public void StopAndClear()
         {
@@ -201,12 +217,18 @@ public static class GruthkulEncounter
             {
                 initialized = true;
                 boss.Aggro = true;
+                // Both the fight's start and the timeline's start read the same area clock in the same
+                // synchronous block, so the debug snapshot and the model cannot drift a frame apart.
+                startedAt = AreaTime(runner);
                 MarkStarted(runner.Instance, PhaseKey);
+                // The base registers this fight's timeline and phase controller for the debug snapshot; the
+                // fight itself is not a registry controller. A second bind would reset the timeline's start.
+                await Bind(runner, bossId, boss);
                 await BindEffects(runner, bossId, boss, BossEffects);
                 await EnsureBossBar(runner, bossId, boss);
                 if (boss.LifePhases!.Completed > 0)
                 {
-                    phaseModel.Seek(1);
+                    Phases.Seek(1);
                     ApplyEnrage(runner, boss);
                 }
                 nextWaveAt = now + 4.5;
@@ -222,12 +244,12 @@ public static class GruthkulEncounter
 
             // Sub-50% HP enrage
             var phases = boss.LifePhases!;
-            var phaseContext = new TriggerContext(now,
+            var phaseContext = new TriggerContext(now - startedAt,
                 boss.MaxLife == 0 ? 0 : boss.Life * 100.0 / boss.MaxLife);
-            if (!enraged && phases.Completed < 1 && phaseModel.CanAdvance(phaseContext)
+            if (!enraged && phases.Completed < 1 && Phases.CanAdvance(phaseContext)
                 && phases.Begin(boss.Life, boss.MaxLife))
             {
-                phaseModel.TryAdvance(phaseContext, out _);
+                Phases.TryAdvance(phaseContext, out _);
                 ApplyEnrage(runner, boss);
                 MarkPhaseCompleted(runner.Instance, PhaseKey, 0);
                 phases.Finish();
@@ -282,7 +304,7 @@ public static class GruthkulEncounter
                 {
                     double angle = Math.Atan2(aim.Y - pos.Y, aim.X - pos.X);
                     var atk = HybridAttack(boss, DamageType.Chaos, 0.85, 0.65, 11);
-                    var native = GolemData.Skill(SkillsFor(runner), 6763, boss.Level).Stats;
+                    var native = GolemData.Skill(Game.SkillsFor(runner), 6763, boss.Level).Stats;
                     int movePct = native.GetValueOrDefault(Stat.DepairBearUpheavalMovementSpeedPlusPct);
                     double duration = native.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
                     for (int s = 1; s <= 4; s++)
@@ -315,7 +337,7 @@ public static class GruthkulEncounter
             // 4 cardinal/diagonal curtain directions matching TriggerSpawnersDespairBearProjectiles1..4
             double dirAngle = pattern * (Math.PI / 2.0) + (enraged ? Math.PI / 4.0 : 0.0);
             double perpAngle = dirAngle + Math.PI / 2.0;
-            var native = GolemData.Skill(SkillsFor(runner), effect, boss.Level).Stats;
+            var native = GolemData.Skill(Game.SkillsFor(runner), effect, boss.Level).Stats;
             int count = Math.Clamp(native.GetValueOrDefault(Stat.TriggerSpawnersMaxCount), 1, 32);
             int minDelay = Math.Max(1, native.GetValueOrDefault(Stat.TriggerSpawnersTimeBetweenMinMs));
             int maxDelay = Math.Max(minDelay, native.GetValueOrDefault(Stat.TriggerSpawnersTimeBetweenMaxMs));
