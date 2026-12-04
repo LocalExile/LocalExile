@@ -1,6 +1,6 @@
 # 04 - Static encounter batches (Act 6-10)
 
-Status: in progress (Batches A-B closed; Batch C next). Depends on
+Status: in progress (Batches A-C closed; Batch D next). Depends on
 [01](01-area-controller-host.md). Parent: [PLAN.md](PLAN.md).
 
 ## Goal
@@ -160,6 +160,10 @@ Gruthkul (`2_7_9`) is the table's first row from stage 1.
 | `DawnDuskEncounters` | `2_8_12_2`, `2_8_7_2` | pair, two areas, one binding per area |
 | `Act6To8SideBossPolish` | 6 areas | one binding per area; kill hooks |
 
+`Bind`: `null` for all four; the exposures and bars are handled in `Step`. The two kill hooks
+(`GemlingLegionEncounter`, `Act6To8SideBossPolish` Toxic Conduits) no longer mutate the fight: they
+enqueue the death and the host `Step` applies it next frame, so the host stays the single writer.
+
 ### Batch D - Act 9
 
 | Class | Area | Notes |
@@ -194,10 +198,17 @@ Gruthkul (`2_7_9`) is the table's first row from stage 1.
      `AreaTick` rows.
 7. **`refactor(act7): drop the migrated per-fight gates and ticks`** (`7a06be2fd`)
    - Deletes both `Gate`s and old `Tick`s after Batch B's solo/co-op check.
-8. Batch C-E: one family per batch, one class/pair per commit.
-9. **`chore(actor-runtime): audit the static encounter lifecycle`**
-   - List every remaining `AreaTick`; decide each unused hook.
-10. **`docs(actor-runtime): record the static encounter evidence`**
+8. **`refactor(act8): own Tolman and Gemling from the host`** (`502ade1a6`)
+   - Tolman always creates its fight (the event starts by quest flag); Gemling reports kills to the
+     host instead of stepping from the kill hook.
+9. **`refactor(act8): own Dawn/Dusk and the side bosses from the host`** (`27b472138`)
+   - Two rows for Dawn/Dusk and six for `Act6To8SideBossPolish`; the Toxic Conduits kill hook only
+     reports the death.
+10. **`refactor(act8): drop the migrated per-fight gates and ticks`** (`dae8a4476`)
+11. Batch D-E: one family per batch, one class/pair per commit.
+12. **`chore(actor-runtime): audit the static encounter lifecycle`**
+    - List every remaining `AreaTick`; decide each unused hook.
+13. **`docs(actor-runtime): record the static encounter evidence`**
 
 Do not register a binding and leave the `AreaTick` row live: both would step the fight. Do not
 combine two families in one commit.
@@ -313,6 +324,44 @@ Co-op, Ralakesh (`2_7_7`), party formed through the client bridge (`party:invite
   packet hex on both connections; B also received the monster's `where the area has it` record.
 - The 50% possession and the final kill ran once for the instance (`Greust possessed`, one
   `Ralakesh avatar defeated`) while both connections were subscribed.
+
+Stage 4 Batch C, 2026-12-04, branch `refactor/actor-runtime-stage-1`.
+
+Commits: `502ade1a6` Tolman + Gemling, `27b472138` Dawn/Dusk + side bosses, `dae8a4476`
+gates/ticks removed.
+
+Automated:
+
+- Focused set: 24/24 after the batch-end commit.
+- Full Gateway stage gate: 1466 passed, 1 skipped
+  (`PublishedGmCommandsTests.Published_mod_sends_position_and_death_screen`), 0 failed on the
+  final Batch C head `dae8a4476` (1467 total).
+
+Live solo, real client, level 90, god mode:
+
+- Tolman (`2_8_8`, instance 2): `/quest_flag a8q6-DeliveredItem` and a teleport to Clarissa
+  started the event (`Tolman resurrection event started: Wave 1`); Waves 2/3 spawned, and
+  `/kill all` ended it with `Tolman defeated; a8q6-KilledBoss granted to active players`.
+- Gemling (`2_8_9`, instance 3): `[Gemling] Fireball/Earthquake/Glacial Cascade T1` and
+  `[Gemling Captain] Taunt` on cadence. `/kill all` left three dead Legionnaires and logged
+  `Gemling Legion: 3 fallen -> 5 survivors healed to full & escalated to Tier 2`, with
+  `[Gemling] Restore Life` and `Full heal` records; the survivors then cast `T2` skills. The kill
+  hook reports the ids and the host pass applies them.
+- Dawn (`2_8_12_2`, instance 4): one `Dawn controller active`; `Bladefall`, `Ion Cannon 0/1`,
+  `Thrown Shield`, `Divine Fire Beam`.
+- Dusk (`2_8_7_2`, instance 5): one `Dusk controller active`; `Barrage`, `Curved Glaives`,
+  `Cold Flame Dash`, `Carpet Bomb Mortar`.
+- Titucius (`2_8_5`, instance 6): `[Titucius] Shield Charge` after the shield/charge setup.
+- Toxic Conduits (`2_8_2_1`, instance 7): `/kill all` killed the five Lingering Aberrations and
+  logged `Toxic Conduits: all 5 Lingering Aberrations defeated -> Towering Aberration 0x... spawned`
+  once; the kill hook only reports the death and `Step` spawns the giant.
+
+Co-op, Dawn (`2_8_12_2`), party formed through the bridge (party 257):
+
+- B entered with `transfer: joins party instance 4` and the instance-4 ticket; the existing Dawn
+  fight produced no second `Dawn controller active`.
+- Both players stood in the arena: each `[Dawn] Ion Cannon 1`, `Divine Fire Beam`, `Bladefall` and
+  `Thrown Shield` was one cast, logged as the same packet hex on both connections.
 
 ## Research notes
 
