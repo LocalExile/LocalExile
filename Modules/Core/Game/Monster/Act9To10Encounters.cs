@@ -70,15 +70,14 @@ public static class Act9To10Encounters
         lifetime?.Own(GarukhanKiraEncounter.CleanupOnUnload());
 
         // Act 9 — General Adus (2_9_9), The Basilisk (2_9_6), Storm Blade Mummy Event (2_9_3)
-        GameEvents.PlayerEntered.Add(id, GeneralAdusBasiliskEncounters.OnPlayerEntered);
         GameEvents.ObjectUse.Add(id, GeneralAdusBasiliskEncounters.Use);
         foreach (string area in GeneralAdusBasiliskEncounters.Areas)
-            GameEvents.AreaTick.Add(id, GameEvents.InArea(area, GeneralAdusBasiliskEncounters.Tick));
+            BindEncounter(new(area, nameof(GeneralAdusBasiliskEncounters), GeneralAdusBasiliskEncounters.Bind, GeneralAdusBasiliskEncounters.HostStep));
         GameEvents.PlayerLeaving.Add(id, (player, _) => GeneralAdusBasiliskEncounters.Leaving(player));
         lifetime?.Own(GeneralAdusBasiliskEncounters.CleanupOnUnload());
 
         // Act 9 — Rotting Core Organ Souls (2_9_10_2)
-        GameEvents.AreaTick.Add(id, GameEvents.InArea(RottingCoreSoulsEncounter.Area, RottingCoreSoulsEncounter.Tick));
+        BindEncounter(new(RottingCoreSoulsEncounter.Area, nameof(RottingCoreSoulsEncounter), null, RottingCoreSoulsEncounter.HostStep));
         GameEvents.PlayerLeaving.Add(id, (player, _) => RottingCoreSoulsEncounter.Leaving(player));
         lifetime?.Own(RottingCoreSoulsEncounter.CleanupOnUnload());
 

@@ -97,14 +97,28 @@ public static class GeneralAdusBasiliskEncounters
 
     static readonly RuleTable<InstanceState, AreaState> States = new();
 
-    public static async Task OnPlayerEntered(Player player)
+    /// <summary>Per-viewer Refinery gates, synced before the one host step.</summary>
+    public static Task Bind(Player player)
     {
-        if (player.Layout.Id != VastiriDesert || !CurrentGameWork || player.Closed || player.LeavingArea) return;
-        var state = States.GetValue(player.Instance, _ => new AreaState(player));
-        await state.Gate.WaitAsync();
-        try { await state.EnsureMummyChest(player); }
-        finally { state.Gate.Release(); }
+        if (player.Layout.Id == Refinery && States.TryGetValue(player.Instance, out var state))
+            SyncGatesForPlayer(player, state.Gates);
+        return Task.CompletedTask;
     }
+
+    /// <summary>One step from the area host: the host already owns the single pass and the runner.</summary>
+    internal static async Task HostStep(Player player)
+    {
+        if (!Current(player)) return;
+        string area = player.Layout.Id;
+        var state = States.GetValue(player.Instance, _ => new AreaState(player));
+        if (area == VastiriDesert)
+            await state.EnsureMummyChest(player);
+        await state.Step(player, AreaTime(player));
+    }
+
+    static bool Current(Player player) =>
+        player.Layout.Id is Refinery or BoilingLake or VastiriDesert && CurrentGameWork
+        && player.Connection.PlayerSent && !player.Closed && !player.LeavingArea && !player.Paused;
 
     public static async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
@@ -123,9 +137,8 @@ public static class GeneralAdusBasiliskEncounters
         try
         {
             if (!PlayerWalk.InReach(stop, at, 8, player.Layout.Walkable)) return true;
-            await state.Gate.WaitAsync();
-            try { await state.BeginMummyEvent(player, AreaTime(player)); }
-            finally { state.Gate.Release(); }
+            // The host pass owns the event state: this only asks it to start on the next step.
+            state.RequestMummyEvent();
         }
         finally { await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null); }
         return true;
@@ -281,6 +294,7 @@ public static class GeneralAdusBasiliskEncounters
         StateMachineData? chestStateMachine;
         int chestOpenState; // 0 = ready, 1 = active ambush, 2 = opened
         int mummyWave;
+        int beginMummyEventRequested;
         double nextMummyWaveAt;
         readonly HashSet<uint> mummyWaveAdds = [];
         bool stopped;
@@ -337,6 +351,9 @@ public static class GeneralAdusBasiliskEncounters
             if (stopped || !CurrentGameWork || runner.Paused) return;
             await ExpireEffects(runner, effects, now);
             await StepBursts(runner, now);
+
+            if (areaId == VastiriDesert && System.Threading.Interlocked.Exchange(ref beginMummyEventRequested, 0) != 0)
+                await BeginMummyEvent(runner, now);
 
             switch (areaId)
             {
@@ -713,9 +730,10 @@ public static class GeneralAdusBasiliskEncounters
 
         // ---- Storm Blade Mummy Event (2_9_3 Vastiri Desert) ----
 
+        public void RequestMummyEvent() => System.Threading.Interlocked.Exchange(ref beginMummyEventRequested, 1);
+
         public async Task EnsureMummyChest(Player player)
-        {
-            if (ChestId != 0 || chestPlacement is not { } cp) return;
+        {            if (ChestId != 0 || chestPlacement is not { } cp) return;
             if (QuestObjectTypes.Find(MummyEventChestType) is not { } info) return;
             int smIdx = info.Components.ToList().IndexOf("StateMachine");
             if (smIdx < 0 || !QuestObject.CanSerialize(info.Components, haveStateMachine: true)) return;

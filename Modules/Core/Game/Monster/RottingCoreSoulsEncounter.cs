@@ -103,16 +103,17 @@ public static class RottingCoreSoulsEncounter
 
     static readonly RuleTable<InstanceState, SoulsState> States = new();
 
+    /// <summary>One step from the area host: the host already owns the single pass and the runner.</summary>
+    internal static async Task HostStep(Player player)
+    {
+        if (!Current(player) || !FightFor(player, out var state)) return;
+        await state.Step(player, AreaTime(player));
+    }
+
+    /// <summary>The rollback path until Batch D's co-op check: the old per-player tick with its gate.</summary>
     public static async Task Tick(Player player)
     {
-        if (player.Layout.Id != Area || !CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
-            return;
-        if (!States.TryGetValue(player.Instance, out var state))
-        {
-            bool present = player.Area.Monsters.Values.Any(m => m.Variety?.Id is DoedreSoul or MaligaroSoul or ShavronneSoul);
-            if (!present) return;
-            state = States.GetValue(player.Instance, _ => new SoulsState(player));
-        }
+        if (!Current(player) || !FightFor(player, out var state)) return;
         await state.Gate.WaitAsync();
         try
         {
@@ -120,6 +121,22 @@ public static class RottingCoreSoulsEncounter
                 await state.Step(player, AreaTime(player));
         }
         finally { state.Gate.Release(); }
+    }
+
+    static bool Current(Player player) =>
+        player.Layout.Id == Area && CurrentGameWork && player.Connection.PlayerSent
+        && !player.Closed && !player.LeavingArea && !player.Paused;
+
+    static bool FightFor(Player player, out SoulsState state)
+    {
+        if (States.TryGetValue(player.Instance, out state!)) return true;
+        if (!player.Area.Monsters.Values.Any(m => m.Variety?.Id is DoedreSoul or MaligaroSoul or ShavronneSoul))
+        {
+            state = null!;
+            return false;
+        }
+        state = States.GetValue(player.Instance, _ => new SoulsState(player));
+        return true;
     }
 
     public static async Task Leaving(Player player)
