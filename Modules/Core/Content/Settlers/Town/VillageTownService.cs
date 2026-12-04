@@ -538,7 +538,8 @@ public static class VillageTownService
 
     internal static bool SettleMutationLocked(VillageTownState state, long now)
     {
-        state.Dirty |= SimulateLocked(state, now);
+        // Already accrued time remains payable even if UTC moves backwards.
+        state.Dirty |= SimulateLocked(state, Math.Max(now, state.LastSimulatedUtc));
         return state.PendingSimulationSeconds <= 0;
     }
 

@@ -114,7 +114,8 @@ public sealed class TownStabilityTests
         Saves.Open(path);
         try
         {
-            async Task<VillageTownState> Run(bool drainFirst, byte[] command, bool concurrent = false, bool disconnect = false)
+            async Task<VillageTownState> Run(bool drainFirst, byte[] command, bool concurrent = false, bool disconnect = false,
+                bool rewindClock = false)
             {
                 VillageTownService.Reset();
                 VillageTownService.ClockUtcSeconds = () => 1_003_600;
@@ -143,6 +144,7 @@ public sealed class TownStabilityTests
                     Assert.Equal(0, state.PendingSimulationSeconds);
                 }
                 if (drainFirst) Drain();
+                if (rewindClock) VillageTownService.ClockUtcSeconds = () => 1_003_599;
                 var context = new CommandContext();
                 var original = SynchronizationContext.Current;
                 Task<bool[]> request;
@@ -195,6 +197,12 @@ public sealed class TownStabilityTests
             Assert.Equal(serial.Resources, simultaneous.Resources);
             Assert.Equal(serial.TreasuryGold, simultaneous.TreasuryGold);
             Assert.Equal(serial.Workers.Select(w => w.AssignedJobRow), simultaneous.Workers.Select(w => w.AssignedJobRow));
+            var beforeRewind = await Run(true, [3, 1, 0], rewindClock: true);
+            var afterRewind = await Run(false, [3, 1, 0], rewindClock: true);
+            Assert.Equal(beforeRewind.Resources, afterRewind.Resources);
+            Assert.Equal(beforeRewind.ProductionProgress, afterRewind.ProductionProgress);
+            Assert.Equal(beforeRewind.TreasuryGold, afterRewind.TreasuryGold);
+            Assert.Equal(beforeRewind.GoldBurnRemainder, afterRewind.GoldBurnRemainder);
             await Run(false, [3, 1, 0], disconnect: true);
         }
         finally
