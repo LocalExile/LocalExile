@@ -18,8 +18,9 @@ Game data: `PassiveTreeExpansionJewels` (indices per size), `PassiveJewelSlots` 
 | Large | 8-12 | 2 | 3 | `Metadata/Items/Jewels/JewelPassiveTreeExpansionLarge` |
 
 A non-unique cluster jewel carries one enchantment for its passives, and a medium or large one a second for its
-sockets (one and two respectively since 3.11). Its affixes add notables, more to the small passives ("also grant") or
-their effect.
+sockets (one and two respectively since 3.11.1; a legacy large one says one). The server takes the socket count from
+that enchantment, and only a jewel made before it wrote the enchantment falls back to its size's count. Its affixes add
+notables, more to the small passives ("also grant") or their effect.
 
 ### The theme
 
@@ -108,7 +109,7 @@ Rules, as a checklist:
 | Rule | Status |
 |---|---|
 | A cluster jewel goes into a large tree socket (pane cells 11, 12, 13, 15, 17, 20) | **works** |
-| A cluster jewel opens only the cluster sockets it has (Voices 3, large 2, medium 1, small 0; the small template's socket is a stat-less node) | **works** |
+| A cluster jewel opens only the cluster sockets it has (Voices 3, else its socket enchantment: large 2, legacy large 1, medium 1, small 0; the small template's socket is a stat-less node) | **works** |
 | Nesting by size: a cluster jewel fits only a socket of its own size (large tree socket → large, large jewel's sockets → medium, medium one's socket → small) | **works** |
 | A normal jewel (ordinary/magic/rare/unique) in any open cluster socket counts like a tree jewel | **works** |
 | Removing a cluster jewel needs its own sockets empty, its passives refunded, and costs one refund point | **works**: a jewel with allocated passives cannot leave, because the tree would keep listing nodes of a jewel the client no longer has (`PassiveAllocation::IsAllocatedLeaf`) |

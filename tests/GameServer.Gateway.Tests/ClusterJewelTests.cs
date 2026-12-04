@@ -37,6 +37,10 @@ public class ClusterJewelTests
         Assert.Equal([13, 8], jewel.Mods[0].Values);
         Assert.Same(fire, ClusterJewels.ThemeOf(large, jewel));
         Assert.Equal((8, 2), (Game.ClusterNodeBudget(jewel), Game.ClusterSocketCount(jewel)));
+        // The socket enchantment decides: a legacy one-socket large keeps one, a jewel without it its size's two.
+        var legacy = ClusterJewels.Create(large, fire, 8, 1)!;
+        Assert.Equal((8, 1), (Game.ClusterNodeBudget(legacy), Game.ClusterSocketCount(legacy)));
+        Assert.Equal(2, Game.ClusterSocketCount(jewel with { Mods = [jewel.Mods[0]] }));
 
         // Its notables are behind the theme's tag: they roll on this jewel, and not on one without a theme.
         var pool = rolls.Pool(large, jewel).Select(p => p.Mod.Id).ToList();

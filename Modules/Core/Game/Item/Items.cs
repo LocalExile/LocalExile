@@ -804,16 +804,21 @@ public static partial class Game
                 && (Passives.JewelNodeForSlot(i.X) is not null || ClusterSlotOpen(player, i.X)))
             .Sum(i => ClusterNodeBudget(i.Item));
 
-    /// <summary>The jewel sockets a cluster jewel creates: its own override (Voices adds three) or the base size's
-    /// two for large, one for medium, none for small (the 3.11 socket enchantment is not read yet).</summary>
+    /// <summary>The jewel sockets a cluster jewel creates: its own override (Voices adds three), else its socket
+    /// enchantment (two on a large jewel since 3.11.1, one on a legacy large or a medium), else the base size's two for
+    /// large, one for medium, none for small.</summary>
     public static int ClusterSocketCount(Item item)
     {
         int size = ClusterSize(item) ?? -1;
         if (size < 0) return 0;
-        int over = ItemModStats.Local(item, Items.Mods).GetValueOrDefault(Stat.LocalJewelExpansionJewelsCountOverride);
+        var local = ItemModStats.Local(item, Items.Mods);
+        int over = local.GetValueOrDefault(Stat.LocalJewelExpansionJewelsCountOverride);
         if (over > 0) return over;
         if (size == 1 && ClusterJewelStats.Entries(item).Any(e => e.Stat == Stat.LocalAfflictionJewelDisplaySmallNodesGrantNothing && e.Value != 0))
             return 0; // Megalomaniac: one empty small and three notables.
+        // A jewel made before the server wrote the socket enchantment has none and keeps its size's count.
+        int enchanted = local.GetValueOrDefault(Stat.LocalJewelExpansionJewelsCount);
+        if (enchanted > 0) return Math.Min(enchanted, size);
         return size switch { 2 => 2, 1 => 1, _ => 0 };
     }
 
