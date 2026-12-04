@@ -20,6 +20,8 @@ namespace GameServer.Modules.Abyss;
 /// </summary>
 public sealed partial class AbyssEncounter
 {
+    static readonly LootConstant TroveJewelRareChance = new("abyss.trove.jewel_rare_chance_pct", 65);
+
     public enum Stage { Arms, Wave, Reward, Over }
 
     public sealed class Piece
@@ -1023,7 +1025,7 @@ public sealed partial class AbyssEncounter
             {
                 var jt = abyssJewels[state.Random.Next(abyssJewels.Length)];
                 var jItem = ItemCatalog.Create(jt, random: state.Random) with { ItemLevel = ilvl };
-                var rarity = state.Random.Next(100) < 65 ? ItemRarity.Rare : ItemRarity.Magic;
+                var rarity = state.Random.Next(100) < TroveJewelRareChance.Value ? ItemRarity.Rare : ItemRarity.Magic;
                 jItem = rolls.Roll(jItem, rarity, state.Random) with { Identified = false };
                 drops.Add(new ItemDrops.Drop(jItem, jt));
             }

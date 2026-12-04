@@ -105,3 +105,7 @@ INSERT INTO loot_constants (key, value, source, confidence, notes) VALUES
     ('breach.wombgift.max_chance', 0.95, 'server estimate (no retail source)', 'unknown', 'Cap of a Breach chest''s Wombgift chance after Atlas factors, BreachTables.DropBreachChestRewards'),
     ('breach.wombgift.stabilised_bonus_chance', 0.75, 'server estimate (no retail source)', 'unknown', 'Chance of a bonus Wombgift on a stabilised Unstable Breach before Atlas factors, BreachEncounter'),
     ('breach.wombgift.stabilised_bonus_max', 1.5, 'server estimate (no retail source)', 'unknown', 'Cap of the stabilised-breach bonus Wombgift chance (above 1 can give two), BreachEncounter');
+
+-- Abyss: Abyssal Trove jewel rarity (AbyssEncounter.DropReward).
+INSERT INTO loot_constants (key, value, source, confidence, notes) VALUES
+    ('abyss.trove.jewel_rare_chance_pct', 65, 'server estimate (no retail source)', 'unknown', 'Percent chance an Abyssal Trove Eye Jewel is Rare instead of Magic, AbyssEncounter.DropReward');
