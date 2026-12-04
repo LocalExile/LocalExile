@@ -163,14 +163,15 @@ can still be partly inert even after the mapping.
 
 ## The client's cluster node ids
 
-The client sends the allocated cluster nodes as small ids (196, 198, 202, 206 for a Voices), not
-`PassiveSkillGraphId`s. The set mirrors the client's own (0x34 adds, 0x36 refunds) and is **saved with the character**, so
-a relog restores it: the block base is fixed per pane cell and the layout is deterministic for the same jewel, so the ids
-the client builds again are the same. On load the server only keeps as many as the socketed cluster jewels still have
-room for (`ClusterNodeBudget`: the `Adds N Passive Skills` count per jewel, or Voices' empty passives plus its sockets)
-and drops them all when no cluster jewel is socketed. A cluster jewel leaves with allocated passives only through
-Refund Subtree (above), whose tree goes out before the jewel leaves: a tree that lists nodes of a jewel the client no
-longer has crashes it in `PassiveAllocation::IsAllocatedLeaf`.
+The client sends the allocated cluster nodes as small ids (196, 198, 202, 206 for a Voices), not `PassiveSkillGraphId`s.
+The set mirrors the client's own (0x34 adds, 0x36 refunds) and is **saved with the character**, so a relog restores it:
+the block base is fixed per pane cell and the layout is deterministic for the same jewel, so the ids the client builds
+again are the same. On load the server only keeps as many as the socketed cluster jewels still have room for
+(`ClusterNodeBudget`: the `Adds N Passive Skills` count per jewel, or Voices' empty passives plus its sockets) and drops
+them all when no cluster jewel is socketed; a load whose trims return a jewel (a socket given up) also drops the ids no
+socketed jewel's layout has, and saves that. A cluster jewel leaves with allocated passives only through Refund Subtree
+(above), whose tree goes out before the jewel leaves: a tree that lists nodes of a jewel the client no longer has
+crashes it in `PassiveAllocation::IsAllocatedLeaf`.
 
 The ids come from the client's own node-id function (`FUN_141f15060`; the generator is `FUN_141f16a00` and the
 constructor `FUN_141f17de0`, all decompiled after the full analysis and traced live with
