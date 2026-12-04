@@ -209,7 +209,8 @@ public static class Slayer
         int attackSpeed = now < state.AttackSpeedUntil ? Raw(player, AttackSpeedOnRareKill) : 0;
         // The counts sent are the real ones; a resend happens only when a reader's effective value/threshold changes.
         int Kills(int count) => otherKills ? count : areaPerKill != 0 ? UpToCap(count, areaPerKill, 50) : Math.Min(count, 1);
-        bool nearbyChanged = countNearby ? NearbyEffectsChanged(state.Nearby, nearby, critPerEnemy, currentStats) : state.Nearby != 0;
+        bool nearbyChanged = alive && countNearby
+            ? NearbyEffectsChanged(state.Nearby, nearby, critPerEnemy, currentStats) : state.Nearby != 0;
         changed = nearbyChanged || (Kills(killed), movement, attackSpeed, close)
             != (Kills(state.Killed), state.Movement, state.AttackSpeed, state.Close);
         Present(player, ref state.MovementBuff, ref state.MovementShown, MovementBuffRow, movement != 0, state.MovementUntil, now, packets);

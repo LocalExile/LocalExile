@@ -137,24 +137,38 @@ public sealed class SlayerNodesTests
         Assert.Equal(1, Slayer.Of(player).Close);
         Assert.Equal(baseSpeed + 5, Game.CharacterPlayerStats(player).GetValueOrDefault(Stat.AttackSpeedPlusPct));
 
-        // Losing the last nearby reader clears the published count even while the monsters stay in range.
-        using (GameEvents.PlayerStatSources.Add("Game", (owner, sources) =>
-            owner == player ? new Dictionary<uint, int>(sources) { [Stat.PhysicalDamageReductionPctPerNearbyEnemy] = 1 } : sources))
-        {
-            Game.MarkPlayerStats(player, PlayerStatStep.Sources);
-            Game.StepPlayerStats(player);
-            await Slayer.Tick(player);
-            Assert.Equal(2, Slayer.Of(player).Nearby);
-        }
-        Game.MarkPlayerStats(player, PlayerStatStep.Sources);
-        Game.StepPlayerStats(player);
-        await Slayer.Tick(player);
-        Assert.Equal(0, Slayer.Of(player).Nearby);
-        Assert.Equal(0, Game.CharacterPlayerStats(player).GetValueOrDefault(Slayer.NearbyEnemies));
-
         player.PlayerLife = 0;
         await Slayer.Tick(player);
         Assert.Equal(0, Slayer.Of(player).Close);
         Assert.Equal(baseSpeed, Game.CharacterPlayerStats(player).GetValueOrDefault(Stat.AttackSpeedPlusPct));
+
+        player.PlayerLife = 1000;
+        uint nearbyStat = 0;
+        using var nearbySource = GameEvents.PlayerStatSources.Add("Game", (owner, sources) =>
+            owner == player && nearbyStat != 0 ? new Dictionary<uint, int>(sources) { [nearbyStat] = 1 } : sources);
+        void SetNearbyStat(uint stat)
+        {
+            nearbyStat = stat;
+            Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+            Game.StepPlayerStats(player);
+        }
+        // Losing the last nearby reader clears the published count even while the monsters stay in range.
+        SetNearbyStat(Stat.PhysicalDamageReductionPctPerNearbyEnemy);
+        await Slayer.Tick(player);
+        Assert.Equal(2, Slayer.Of(player).Nearby);
+        SetNearbyStat(0);
+        await Slayer.Tick(player);
+        Assert.Equal(0, Slayer.Of(player).Nearby);
+        Assert.Equal(0, Game.CharacterPlayerStats(player).GetValueOrDefault(Slayer.NearbyEnemies));
+
+        // Leaving close range publishes two nearby enemies. Death must clear those two even though neither count grants block.
+        SetNearbyStat(Stat.AdditionalBlockPctWith5OrMoreNearbyEnemies);
+        player.Walk.Teleport(95, 100, Game.AreaTime(player));
+        await Slayer.Tick(player);
+        Assert.Equal(2, Slayer.Of(player).Nearby);
+        Assert.Equal(0, Slayer.Of(player).Close);
+        player.PlayerLife = 0;
+        await Slayer.Tick(player);
+        Assert.Equal(0, Slayer.Of(player).Nearby);
     }
 }
