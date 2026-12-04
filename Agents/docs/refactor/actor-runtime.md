@@ -85,6 +85,9 @@ EncounterContext: Area | Instance | Rng | Output | Formulas | Combat
   instance sent the same cast packet hex to both connections, with one controller/fight start.
 - Pause: with Gruthkul mid-rotation, the paused interval sent no `[Gruthkul]` cast; the next cast
   followed the resume. `pause` is now a client-bridge command (`C→S 0x1d4`).
+- Ordinary AI: `/ai off` froze the crowd's positions for the checked interval; `/ai on` was accepted.
+  Gemling's deferred kill hook: `/kill near 50` produced `3 fallen -> 4 survivors healed -> Tier 2`
+  and the Tier 2 casts, so the host applied the deaths on its next step.
 - Known limitations: the King's captured-player owner; private arenas do not share a `/goto` party
   instance; the Vastiri mummy `Use` wave was not repeated; the Stage 5 one-hit King run skipped the
   92/73/55 rituals.
