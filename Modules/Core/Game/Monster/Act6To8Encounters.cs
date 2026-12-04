@@ -100,11 +100,10 @@ public static class Act6To8Encounters
         RegisterEncounter(new(GruthkulEncounter.Area, nameof(GruthkulEncounter), ctx => new GruthkulEncounter(ctx)));
 
         // Act 8
-        BindEncounter(new(TolmanEncounter.Area, nameof(TolmanEncounter), null, TolmanEncounter.HostStep));
-        GameEvents.PlayerLeaving.Add(owner, (p, _) => TolmanEncounter.Leaving(p));
-        lifetime?.Own(TolmanEncounter.CleanupOnUnload());
+        RegisterEncounter(new(TolmanEncounter.Area, nameof(TolmanEncounter), ctx => new TolmanEncounter(ctx)));
 
-        BindEncounter(new(GemlingLegionEncounter.Area, nameof(GemlingLegionEncounter), null, GemlingLegionEncounter.HostStep));
+        RegisterEncounter(new(GemlingLegionEncounter.Area, nameof(GemlingLegionEncounter),
+            ctx => new GemlingLegionEncounter(ctx)));
         GameEvents.MonsterKilled.Add(owner, GemlingLegionEncounter.OnMonsterKilled);
         GameEvents.Kill.Add(owner, kill =>
         {
@@ -112,17 +111,18 @@ public static class Act6To8Encounters
             var payload = new MonsterKill(kill.Player, global::Game.ModMonster(kill.Monster, kill.At));
             kill.Later(() => GemlingLegionEncounter.OnMonsterKilled(payload));
         });
-        GameEvents.PlayerLeaving.Add(owner, (p, _) => GemlingLegionEncounter.Leaving(p));
-        lifetime?.Own(GemlingLegionEncounter.CleanupOnUnload());
 
-        BindEncounter(new(DawnDuskEncounters.SolarisArea, nameof(DawnDuskEncounters), null, DawnDuskEncounters.HostStep));
-        BindEncounter(new(DawnDuskEncounters.LunarisArea, nameof(DawnDuskEncounters), null, DawnDuskEncounters.HostStep));
-        GameEvents.PlayerLeaving.Add(owner, (p, _) => DawnDuskEncounters.Leaving(p));
-        lifetime?.Own(DawnDuskEncounters.CleanupOnUnload());
+        RegisterEncounter(new(DawnDuskEncounters.SolarisArea, nameof(DawnDuskEncounters),
+            ctx => new DawnDuskEncounters(ctx)));
+        RegisterEncounter(new(DawnDuskEncounters.LunarisArea, nameof(DawnDuskEncounters),
+            ctx => new DawnDuskEncounters(ctx)));
 
         // Act 6 & 8 side boss polish
         foreach (string sideArea in Act6To8SideBossPolish.Areas)
-            BindEncounter(new(sideArea, nameof(Act6To8SideBossPolish), null, Act6To8SideBossPolish.HostStep));
+        {
+            string area = sideArea;
+            RegisterEncounter(new(area, nameof(Act6To8SideBossPolish), ctx => new Act6To8SideBossPolish(ctx, area)));
+        }
         GameEvents.MonsterKilled.Add(owner, Act6To8SideBossPolish.OnMonsterKilled);
         GameEvents.Kill.Add(owner, kill =>
         {
@@ -131,8 +131,6 @@ public static class Act6To8Encounters
             var payload = new MonsterKill(kill.Player, global::Game.ModMonster(kill.Monster, kill.At));
             kill.Later(() => Act6To8SideBossPolish.OnMonsterKilled(payload));
         });
-        GameEvents.PlayerLeaving.Add(owner, (p, _) => Act6To8SideBossPolish.Leaving(p));
-        lifetime?.Own(Act6To8SideBossPolish.CleanupOnUnload());
     }
 }
 

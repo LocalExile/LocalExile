@@ -59,6 +59,9 @@ internal sealed class BossCombat
     public void SetEncounterProximityShield(GameArea area, SpawnedMonster monster, int radius) =>
         Game.SetEncounterProximityShield(area, monster, radius);
 
+    public void SetChargeProjectileBlock(SpawnedMonster monster, double until) =>
+        Game.SetChargeProjectileBlock(monster, until);
+
     public Task AddPlayerDebuff(Player player, ushort row, uint caster, IReadOnlyDictionary<uint, int> stats,
         double seconds) => Game.AddPlayerDebuff(player, row, caster, stats, seconds);
 

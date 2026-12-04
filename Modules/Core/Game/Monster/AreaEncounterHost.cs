@@ -155,6 +155,16 @@ public static partial class Game
         return encounter;
     }
 
+    /// <summary>A module event (a kill hook) reaching the live encounter of an area without a second owner: the hook
+    /// only reports, the encounter's <see cref="IEncounter.Step"/> applies it on the next frame.</summary>
+    internal static bool TryGetLiveEncounter(GameArea area, string name, out IEncounter encounter)
+    {
+        if (AreaEncounterRuntimes.TryGetValue(area, out var runtime) && runtime.Live.TryGetValue(name, out encounter!))
+            return true;
+        encounter = null!;
+        return false;
+    }
+
     /// <summary>The single player-leaving route into every live encounter of the player's area. During the adapter phase
     /// the adapter's <see cref="IEncounter.Leaving"/> is a no-op, so a family's old per-class row still owns its cleanup
     /// until that family migrates and removes the row in the same commit.</summary>

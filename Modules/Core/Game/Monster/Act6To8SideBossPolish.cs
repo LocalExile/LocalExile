@@ -2,7 +2,6 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Act6To8Driver;
 using static CampaignBossHelpers;
-using static Game;
 using static Program;
 
 /// <summary>
@@ -23,7 +22,7 @@ using static Program;
 /// magma orbs + burning ground + <c>AxisLeapSlam[814]</c>.</item>
 /// </list>
 /// </summary>
-public static class Act6To8SideBossPolish
+internal sealed class Act6To8SideBossPolish : IEncounter
 {
     public const string WesternForest = "2_6_9";
     public const string CavernOfAnger = "2_6_13";
@@ -54,52 +53,93 @@ public static class Act6To8SideBossPolish
     const string MagmaImpactArt = "Metadata/Effects/Spells/monsters_effects/act4/kaom/volcano/volcanicimpact.ao";
     const string MagmaPoolArt = "Metadata/Effects/Spells/monsters_effects/act4/kaom/volcano/loop_lavapool.ao";
 
-    static readonly RuleTable<InstanceState, AreaPolish> States = new();
-    static readonly RuleTable<Player, ArenaHazards.Exposure> MagmaExposures = new();
+    // Per-instance state and per-player hazard state: the host owns one encounter object for the area instance.
+    readonly EncounterContext context;
+    readonly string area;
+    readonly Dictionary<Player, ArenaHazards.Exposure> magmaExposures = [];
+    AreaPolish? state;
 
-    /// <summary>One step from the area host: the host already owns the single pass and the runner.</summary>
-    internal static async Task HostStep(Player player)
+    public Act6To8SideBossPolish(EncounterContext context, string area)
     {
-        if (!Current(player)) return;
-        string area = player.Layout.Id;
-        var state = States.GetValue(player.Instance, _ => new AreaPolish(player.Area, area));
-        await state.Step(player, AreaTime(player));
+        this.context = context;
+        this.area = area;
     }
 
-    static bool Current(Player player) =>
-        player.Layout.Id is WesternForest or CavernOfAnger or ToxicConduits or BathHouse or LunarisConcourse or SolarisConcourse
-        && CurrentGameWork && player.Connection.PlayerSent && !player.Closed && !player.LeavingArea && !player.Paused;
+    EncounterOutput Output => context.Output;
+    EncounterMath Formulas => context.Formulas;
+    BossCombat Combat => context.Combat;
+    EncounterRng Rng => context.Rng;
 
+    public Task Bind(Player viewer) => Task.CompletedTask;
+
+    public async Task Step(Player runner, double now)
+    {
+        if (!Current(runner)) return;
+        state ??= new AreaPolish(this, runner, area);
+        await state.Step(runner, now);
+    }
+
+    public Task Leaving(Player player)
+    {
+        if (magmaExposures.TryGetValue(player, out var exposure)) exposure.Last = double.NaN;
+        return Task.CompletedTask;
+    }
+
+    public void Stop()
+    {
+        state?.StopAndClear();
+        state = null;
+        foreach (var exposure in magmaExposures.Values) exposure.Last = double.NaN;
+        magmaExposures.Clear();
+    }
+
+    bool Current(Player player) =>
+        player.Layout.Id == area && Game.CurrentGameWork && player.Connection.PlayerSent
+        && !player.Closed && !player.LeavingArea && !player.Paused;
+
+    ArenaHazards.Exposure ExposureFor(Player player) =>
+        magmaExposures.TryGetValue(player, out var exposure) ? exposure : magmaExposures[player] = new();
+
+    bool TryExposure(Player player, out ArenaHazards.Exposure exposure) =>
+        magmaExposures.TryGetValue(player, out exposure!);
+
+    void ResetExposures()
+    {
+        foreach (var exposure in magmaExposures.Values) exposure.Last = double.NaN;
+    }
+
+    /// <summary>The kill hook only reports the death; the host pass applies it on the next step.</summary>
     public static Task OnMonsterKilled(MonsterKill kill)
     {
         var player = kill.Player;
         if (player.Layout.Id != ToxicConduits || kill.Monster.VarietyId != LingeringAberration) return Task.CompletedTask;
-        // The host pass is the single writer: the kill hook only reports the death and Step applies it next frame.
-        var state = States.GetValue(player.Instance, _ => new AreaPolish(player.Area, ToxicConduits));
-        state.ReportLingeringAberrationDeath((kill.Monster.X, kill.Monster.Y), (byte)Math.Clamp(kill.Monster.Level, 1, 100));
-        return Task.CompletedTask;
-    }
-
-    public static Task Leaving(Player player)
-    {
-        if (MagmaExposures.TryGetValue(player, out var exp)) exp.Last = double.NaN;
-        return Task.CompletedTask;
-    }
-
-    public static IDisposable CleanupOnUnload() => new Cleanup();
-    sealed class Cleanup : IDisposable
-    {
-        public void Dispose()
+        if (Game.TryGetLiveEncounter(player.Area, nameof(Act6To8SideBossPolish), out var live)
+            && live is Act6To8SideBossPolish encounter)
         {
-            foreach (var p in States) p.Value.StopAndClear();
-            foreach (var p in MagmaExposures) p.Value.Last = double.NaN;
+            encounter.state ??= new AreaPolish(encounter, player, ToxicConduits);
+            encounter.state.ReportLingeringAberrationDeath((kill.Monster.X, kill.Monster.Y),
+                (byte)Math.Clamp(kill.Monster.Level, 1, 100));
         }
+        return Task.CompletedTask;
     }
 
     sealed record MagmaPatch((int X, int Y) At, double Ends, double Radius);
 
-    sealed class AreaPolish(GameArea gameArea, string area)
+    sealed class AreaPolish
     {
+        readonly Act6To8SideBossPolish encounter;
+        readonly GameArea gameArea;
+        readonly string area;
+        EncounterOutput Output => encounter.Output;
+        EncounterMath Formulas => encounter.Formulas;
+        BossCombat Combat => encounter.Combat;
+        EncounterRng Rng => encounter.Rng;
+        public AreaPolish(Act6To8SideBossPolish encounter, Player owner, string area)
+        {
+            this.encounter = encounter;
+            gameArea = owner.Area;
+            this.area = area;
+        }
         readonly List<TimedEffect> effects = [];
         readonly List<ScheduledHit> hits = [];
         readonly List<MagmaPatch> magma = [];
@@ -115,8 +155,8 @@ public static class Act6To8SideBossPolish
             stopped = true;
             if (tituciusId != 0 && gameArea.Monsters.TryGetValue(tituciusId, out var t))
             {
-                SetEncounterProximityShield(gameArea, t, 0);
-                SetChargeProjectileBlock(t, 0);
+                Combat.SetEncounterProximityShield(gameArea, t, 0);
+                Combat.SetChargeProjectileBlock(t, 0);
                 gameArea.Buffs.Clear(tituciusId, FrontalShieldBuffRow, tituciusId);
             }
         }
@@ -126,7 +166,7 @@ public static class Act6To8SideBossPolish
 
         public async Task Step(Player runner, double now)
         {
-            if (stopped || !CurrentGameWork || runner.Paused) return;
+            if (stopped || !Game.CurrentGameWork || runner.Paused) return;
             await ExpireEffects(runner, effects, now);
             await ResolveHits(runner, hits, effects, now, () => !stopped);
             magma.RemoveAll(m => now >= m.Ends);
@@ -158,8 +198,8 @@ public static class Act6To8SideBossPolish
                 if (!cleaned)
                 {
                     cleaned = true;
-                    SetEncounterProximityShield(runner.Area, boss, 0);
-                    SetChargeProjectileBlock(boss, 0);
+                    Combat.SetEncounterProximityShield(runner.Area, boss, 0);
+                    Combat.SetChargeProjectileBlock(boss, 0);
                     runner.Area.Buffs.Clear(tituciusId, FrontalShieldBuffRow, tituciusId);
                     hits.Clear();
                     await ClearAllEffects(runner, effects);
@@ -170,7 +210,7 @@ public static class Act6To8SideBossPolish
             if (tituciusShielded && now >= tituciusShieldEndsAt)
             {
                 tituciusShielded = false;
-                SetEncounterProximityShield(runner.Area, boss, 0);
+                Combat.SetEncounterProximityShield(runner.Area, boss, 0);
                 runner.Area.Buffs.Clear(tituciusId, FrontalShieldBuffRow, tituciusId);
             }
 
@@ -188,15 +228,15 @@ public static class Act6To8SideBossPolish
                 int tier = (chargeTier++ % 3) + 1;
                 tituciusShielded = true;
                 tituciusShieldEndsAt = now + 2.2;
-                SetEncounterProximityShield(runner.Area, boss, 16);
+                Combat.SetEncounterProximityShield(runner.Area, boss, 16);
                 runner.Area.Buffs.Set(tituciusId, new(FrontalShieldBuffRow, tituciusId, U68: Buff.Seconds(2.2)));
 
                 var dest = WalkableNear(runner, aim);
                 boss.BusyUntil = now + 1.4;
-                SetChargeProjectileBlock(boss, boss.BusyUntil);
+                Combat.SetChargeProjectileBlock(boss, boss.BusyUntil);
                 await SpawnTimedEffect(runner, effects, pos, TituciusChargeAoeArt, now + 1.5, scale: 1.15f);
                 boss.Walk.Teleport(dest.X, dest.Y, now);
-                await SendWorldRecord(runner, tituciusId, InstanceProtocol.Teleport(tituciusId, dest.X, dest.Y), "[Titucius] Shield Charge");
+                await Output.SendWorldRecord(runner, tituciusId, InstanceProtocol.Teleport(tituciusId, dest.X, dest.Y), "[Titucius] Shield Charge");
                 hits.Add(new(now + 0.65, tituciusId, boss, dest, 13, PhysicalAttack(boss, 1.0 + tier * 0.15, 13), null, TituciusImpactArt, 1.15f));
 
                 // TriggeredFireOrbs[7848] radial burst at end of charge
@@ -230,13 +270,13 @@ public static class Act6To8SideBossPolish
             }
             giantSpawned = true;
             runner.Instance.SetState(Quests.InstanceFlag("ToxicConduits-GiantSpawned"));
-            if (Monsters.Find(ToweringAberration) is { Supported: true, Id: ToweringAberration } giantVar)
+            if (Game.Monsters.Find(ToweringAberration) is { Supported: true, Id: ToweringAberration } giantVar)
             {
                 var spot = WalkableNear(runner, lastDeathPos);
-                uint gid = await SpawnMonster(runner, giantVar, level, MonsterRarity.Unique, spot.X, spot.Y,
+                uint gid = await Game.SpawnMonster(runner, giantVar, level, MonsterRarity.Unique, spot.X, spot.Y,
                     instanceOwned: true, owned: (_, m) => { m.Aggro = true; m.NoRewards = false; },
                     ownedCurrent: () => !stopped);
-                await SpawnTimedEffect(runner, effects, spot, TituciusSlamArt, AreaTime(runner) + 1.4, scale: 1.35f);
+                await SpawnTimedEffect(runner, effects, spot, TituciusSlamArt, Game.AreaTime(runner) + 1.4, scale: 1.35f);
                 Console.WriteLine($"[gateway] Toxic Conduits: all 5 Lingering Aberrations defeated -> Towering Aberration 0x{gid:x} spawned");
             }
         }
@@ -316,7 +356,7 @@ public static class Act6To8SideBossPolish
                 nextSpecialAt = now + 7.0;
                 var dest = WalkableNear(runner, aim);
                 boss.Walk.Teleport(dest.X, dest.Y, now);
-                await SendWorldRecord(runner, entry.Key, InstanceProtocol.Teleport(entry.Key, dest.X, dest.Y), "[Brinecrack] Whirling Blades");
+                await Output.SendWorldRecord(runner, entry.Key, InstanceProtocol.Teleport(entry.Key, dest.X, dest.Y), "[Brinecrack] Whirling Blades");
                 await SpawnTimedEffect(runner, effects, dest, CrabLeapArt, now + 1.0, scale: 1.1f);
                 hits.Add(new(now + 0.45, entry.Key, boss, dest, 12,
                     HybridAttack(boss, DamageType.Cold, 0.85, 0.55, 12), null));
@@ -358,7 +398,7 @@ public static class Act6To8SideBossPolish
                 nextSecondaryAt = now + 9.0;
                 var dest = WalkableNear(runner, aim);
                 boss.Walk.Teleport(dest.X, dest.Y, now);
-                await SendWorldRecord(runner, entry.Key, InstanceProtocol.Teleport(entry.Key, dest.X, dest.Y), "[Lucius] Shield Charge");
+                await Output.SendWorldRecord(runner, entry.Key, InstanceProtocol.Teleport(entry.Key, dest.X, dest.Y), "[Lucius] Shield Charge");
                 hits.Add(new(now + 0.55, entry.Key, boss, dest, 14,
                     HybridAttack(boss, DamageType.Cold, 0.75, 0.8, 14), null, IonCannonArt, 1.15f));
             }
@@ -375,7 +415,7 @@ public static class Act6To8SideBossPolish
                 {
                     magma.Clear();
                     foreach (var p in ActivePlayers(runner))
-                        if (MagmaExposures.TryGetValue(p, out var e)) e.Last = double.NaN;
+                        if (encounter.TryExposure(p, out var e)) e.Last = double.NaN;
                 }
                 return;
             }
@@ -384,7 +424,7 @@ public static class Act6To8SideBossPolish
             if (target is null)
             {
                 foreach (var p in ActivePlayers(runner))
-                    if (MagmaExposures.TryGetValue(p, out var e)) e.Last = double.NaN;
+                    if (encounter.TryExposure(p, out var e)) e.Last = double.NaN;
                 return;
             }
             if (nextSpecialAt == 0) { nextSpecialAt = now + 4.5; nextSecondaryAt = now + 8.0; }
@@ -394,7 +434,7 @@ public static class Act6To8SideBossPolish
             if (now >= nextSpecialAt)
             {
                 nextSpecialAt = now + 8.5;
-                var rng = AreaRng(runner);
+                var rng = Rng;
                 var atk = ElementalSpellAttack(boss, DamageType.Fire, 1.1, 10.5);
                 for (int i = 0; i < 3; i++)
                 {
@@ -410,18 +450,18 @@ public static class Act6To8SideBossPolish
                 nextSecondaryAt = now + 9.0;
                 var dest = WalkableNear(runner, aim);
                 boss.Walk.Teleport(dest.X, dest.Y, now);
-                await SendWorldRecord(runner, entry.Key, InstanceProtocol.Teleport(entry.Key, dest.X, dest.Y), "[Regulus] Leap Slam");
+                await Output.SendWorldRecord(runner, entry.Key, InstanceProtocol.Teleport(entry.Key, dest.X, dest.Y), "[Regulus] Leap Slam");
                 hits.Add(new(now + 0.6, entry.Key, boss, dest, 14,
                     HybridAttack(boss, DamageType.Fire, 0.85, 0.75, 14), null, MagmaImpactArt, 1.2f));
             }
 
             if (magma.Count > 0)
             {
-                var (min, max) = Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (28, 38);
+                var (min, max) = Game.Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (28, 38);
                 double burnDps = (min + max) * 0.42;
-                foreach (var p in ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)))
+                foreach (var p in ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p)))
                 {
-                    var exp = MagmaExposures.GetValue(p, _ => new());
+                    var exp = encounter.ExposureFor(p);
                     await ArenaHazards.Ground(p, exp, now, (at, _) =>
                         magma.Any(m => Distance(at, m.At) <= m.Radius)
                             ? DamagePacket.Of(DamageType.Fire, burnDps, burnDps)

@@ -2,7 +2,6 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Act6To8Driver;
 using static CampaignBossHelpers;
-using static Game;
 using static Program;
 
 /// <summary>
@@ -17,7 +16,7 @@ using static Program;
 /// <c>MortarInRectangleDusk[8526]</c>), <c>DuskBarrage[3168]</c>, and charged <c>MonsterSnipeDuskBoss[5152]</c>.</item>
 /// </list>
 /// </summary>
-public static class DawnDuskEncounters
+internal sealed class DawnDuskEncounters : IEncounter
 {
     public const string SolarisArea = "2_8_12_2";
     public const string LunarisArea = "2_8_7_2";
@@ -41,58 +40,64 @@ public static class DawnDuskEncounters
     const string SnipeShotArt = "Metadata/Effects/Spells/monsters_effects/act8/dusk/snipe/powershot.ao";
     const string ColdDashArt = "Metadata/Effects/Spells/flame_dash/flame_dash.ao";
 
-    static readonly RuleTable<InstanceState, DawnFight> DawnFights = new();
-    static readonly RuleTable<InstanceState, DuskFight> DuskFights = new();
-    static readonly RuleTable<Player, object> ColdGroundHolders = new();
+    // Per-instance fights and per-player hazard state: the host owns one encounter object for the area instance.
+    readonly EncounterContext context;
+    readonly Dictionary<Player, object> coldGroundHolders = [];
+    DawnFight? dawn;
+    DuskFight? dusk;
 
-    /// <summary>One step from the area host: the host already owns the single pass and the runner.</summary>
-    internal static async Task HostStep(Player player)
+    public DawnDuskEncounters(EncounterContext context) => this.context = context;
+
+    EncounterOutput Output => context.Output;
+    EncounterMath Formulas => context.Formulas;
+    BossCombat Combat => context.Combat;
+    EncounterRng Rng => context.Rng;
+
+    public Task Bind(Player viewer) => Task.CompletedTask;
+
+    public async Task Step(Player runner, double now)
     {
-        if (!Current(player)) return;
-        if (player.Layout.Id == SolarisArea) await StepDawn(player);
-        else if (player.Layout.Id == LunarisArea) await StepDusk(player);
+        if (!Current(runner)) return;
+        if (runner.Layout.Id == SolarisArea)
+        {
+            dawn ??= HasBoss(runner, Dawn) ? new DawnFight(this) : null;
+            if (dawn is not null) await dawn.Step(runner, now);
+        }
+        else if (runner.Layout.Id == LunarisArea)
+        {
+            dusk ??= HasBoss(runner, Dusk) ? new DuskFight(this) : null;
+            if (dusk is not null) await dusk.Step(runner, now);
+        }
+    }
+
+    public async Task Leaving(Player player)
+    {
+        if (coldGroundHolders.TryGetValue(player, out var holder))
+            await Combat.ReleasePlayerDebuff(player, holder);
+    }
+
+    public void Stop()
+    {
+        dawn?.Stop();
+        dusk?.Stop();
+        dawn = null;
+        dusk = null;
+        foreach (var (player, holder) in coldGroundHolders)
+            _ = Combat.ReleasePlayerDebuff(player, holder);
+        coldGroundHolders.Clear();
     }
 
     static bool Current(Player player) =>
-        player.Layout.Id is SolarisArea or LunarisArea && CurrentGameWork && player.Connection.PlayerSent
+        player.Layout.Id is SolarisArea or LunarisArea && Game.CurrentGameWork && player.Connection.PlayerSent
         && !player.Closed && !player.LeavingArea && !player.Paused;
 
-    static async Task StepDawn(Player player)
-    {
-        if (!DawnFights.TryGetValue(player.Instance, out var fight))
-        {
-            if (!player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id == Dawn))
-                return;
-            fight = DawnFights.GetValue(player.Instance, _ => new DawnFight());
-        }
-        await fight.Step(player, AreaTime(player));
-    }
+    static bool HasBoss(Player player, string boss) =>
+        player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id == boss);
 
-    static async Task StepDusk(Player player)
-    {
-        if (!DuskFights.TryGetValue(player.Instance, out var fight))
-        {
-            if (!player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id == Dusk))
-                return;
-            fight = DuskFights.GetValue(player.Instance, _ => new DuskFight());
-        }
-        await fight.Step(player, AreaTime(player));
-    }
+    object ColdGroundFor(Player player) =>
+        coldGroundHolders.TryGetValue(player, out var holder) ? holder : coldGroundHolders[player] = new();
 
-    public static Task Leaving(Player player) => ColdGroundHolders.TryGetValue(player, out var holder)
-        ? ReleasePlayerDebuff(player, holder) : Task.CompletedTask;
-
-    public static IDisposable CleanupOnUnload() => new Cleanup();
-    sealed class Cleanup : IDisposable
-    {
-        public void Dispose()
-        {
-            foreach (var p in DawnFights) p.Value.Stop();
-            foreach (var p in DuskFights) p.Value.Stop();
-            foreach (var (player, holder) in ColdGroundHolders)
-                _ = ReleasePlayerDebuff(player, holder);
-        }
-    }
+    bool TryColdGround(Player player, out object holder) => coldGroundHolders.TryGetValue(player, out holder!);
 
     // ---- Dawn, Harbinger of Solaris (2_8_12_2) ----
 
@@ -118,6 +123,12 @@ public static class DawnDuskEncounters
 
     sealed class DawnFight
     {
+        readonly DawnDuskEncounters encounter;
+        EncounterOutput Output => encounter.Output;
+        EncounterMath Formulas => encounter.Formulas;
+        BossCombat Combat => encounter.Combat;
+        EncounterRng Rng => encounter.Rng;
+        public DawnFight(DawnDuskEncounters encounter) => this.encounter = encounter;
         readonly List<TimedEffect> effects = [];
         readonly List<ScheduledHit> hits = [];
         readonly List<IonBeam> ionBeams = [];
@@ -132,7 +143,7 @@ public static class DawnDuskEncounters
 
         public async Task Step(Player runner, double now)
         {
-            if (stopped || !CurrentGameWork || runner.Paused) return;
+            if (stopped || !Game.CurrentGameWork || runner.Paused) return;
             await ExpireEffects(runner, effects, now);
             await ResolveHits(runner, hits, effects, now, () => !stopped);
 
@@ -266,7 +277,7 @@ public static class DawnDuskEncounters
             foreach (var (from, to) in lanes)
             {
                 uint fx = await SpawnTimedEffect(runner, effects, from, SolarBeamArt, now + duration, scale: 1.15f);
-                await SendWorldRecord(runner, fx, InstanceProtocol.MoveTo(fx, to.X, to.Y, (float)duration, InstanceProtocol.FollowTerrain), null);
+                await Output.SendWorldRecord(runner, fx, InstanceProtocol.MoveTo(fx, to.X, to.Y, (float)duration, InstanceProtocol.FollowTerrain), null);
                 ionBeams.Add(new(fx, from, to, now, now + duration));
             }
         }
@@ -274,7 +285,7 @@ public static class DawnDuskEncounters
         async Task StepIonBeams(Player runner, SpawnedMonster boss, double now)
         {
             if (ionBeams.Count == 0) return;
-            var players = ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).ToArray();
+            var players = ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p)).ToArray();
             var atk = ElementalSpellAttack(boss, DamageType.Fire, 0.8, 9);
             for (int i = ionBeams.Count - 1; i >= 0; i--)
             {
@@ -330,6 +341,12 @@ public static class DawnDuskEncounters
 
     sealed class DuskFight
     {
+        readonly DawnDuskEncounters encounter;
+        EncounterOutput Output => encounter.Output;
+        EncounterMath Formulas => encounter.Formulas;
+        BossCombat Combat => encounter.Combat;
+        EncounterRng Rng => encounter.Rng;
+        public DuskFight(DawnDuskEncounters encounter) => this.encounter = encounter;
         readonly List<TimedEffect> effects = [];
         readonly List<ScheduledHit> hits = [];
         readonly List<ColdPatch> coldGround = [];
@@ -347,7 +364,7 @@ public static class DawnDuskEncounters
 
         public async Task Step(Player runner, double now)
         {
-            if (stopped || !CurrentGameWork || runner.Paused) return;
+            if (stopped || !Game.CurrentGameWork || runner.Paused) return;
             await ExpireEffects(runner, effects, now);
             await ResolveHits(runner, hits, effects, now, () => !stopped);
             coldGround.RemoveAll(c => now >= c.Ends);
@@ -424,7 +441,7 @@ public static class DawnDuskEncounters
             if (now >= nextCarpetAt && dist <= 68)
             {
                 nextCarpetAt = now + 9.0;
-                int eff = AreaRng(runner).Next(2) == 0 ? 8524 : 8526;
+                int eff = Rng.Next(2) == 0 ? 8524 : 8526;
                 if (await CastAction(runner, bossId, boss, eff, aim, 1.45, now, "[Dusk] Carpet Bomb Mortar") is { } gen)
                 {
                     double angle = Math.Atan2(aim.Y - pos.Y, aim.X - pos.X);
@@ -462,7 +479,7 @@ public static class DawnDuskEncounters
                         var startPt = RingSpot(runner, pos, startA, arcRadius);
                         var endPt = RingSpot(runner, pos, startA + sweep, arcRadius);
                         uint fx = await SpawnTimedEffect(runner, effects, startPt, GlaiveProjArt, now + 2.0, scale: 1.1f);
-                        await SendWorldRecord(runner, fx, InstanceProtocol.MoveTo(fx, endPt.X, endPt.Y, 2.0f, InstanceProtocol.FollowTerrain), null);
+                        await Output.SendWorldRecord(runner, fx, InstanceProtocol.MoveTo(fx, endPt.X, endPt.Y, 2.0f, InstanceProtocol.FollowTerrain), null);
                         glaives.Add(new(fx, pos, arcRadius, startA, sweep, now, now + 2.0));
                     }
                     return;
@@ -474,11 +491,11 @@ public static class DawnDuskEncounters
             {
                 const int dashEffect = 4978;
                 nextDashAt = now + 8.0;
-                double escapeAngle = Math.Atan2(pos.Y - aim.Y, pos.X - aim.X) + (AreaRng(runner).NextDouble() - 0.5) * 1.4;
+                double escapeAngle = Math.Atan2(pos.Y - aim.Y, pos.X - aim.X) + (Rng.NextDouble() - 0.5) * 1.4;
                 var dest = RingSpot(runner, aim, escapeAngle, 28);
                 if (await CastAction(runner, bossId, boss, dashEffect, dest, 0.85, now, "[Dusk] Cold Flame Dash") is { } gen)
                 {
-                    var native = GolemData.Skill(SkillsFor(runner), dashEffect, boss.Level);
+                    var native = Game.GolemData.Skill(Game.SkillsFor(runner), dashEffect, boss.Level);
                     int hitRadius = native.Stats.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius);
                     var hit = BossKits.AttackFor(runner, boss.Variety!, boss.Level, dashEffect, SkillIdFor(boss, dashEffect))
                         with { Spell = true, Effect = dashEffect };
@@ -495,7 +512,7 @@ public static class DawnDuskEncounters
                         coldGround.Add(new(pt, expires, 8.5));
                     }
                     boss.Walk.Teleport(dest.X, dest.Y, now);
-                    await SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, dest.X, dest.Y), null);
+                    await Output.SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, dest.X, dest.Y), null);
                     return;
                 }
             }
@@ -517,7 +534,7 @@ public static class DawnDuskEncounters
         async Task StepGlaives(Player runner, SpawnedMonster boss, double now)
         {
             if (glaives.Count == 0) return;
-            var players = ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).ToArray();
+            var players = ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p)).ToArray();
             var atk = HybridAttack(boss, DamageType.Cold, 0.55, 0.75, 8.5);
             for (int i = glaives.Count - 1; i >= 0; i--)
             {
@@ -538,31 +555,31 @@ public static class DawnDuskEncounters
         {
             foreach (var p in ActivePlayers(runner))
             {
-                if (p.PlayerLife == 0 || p.Paused || InGracePeriod(p)
+                if (p.PlayerLife == 0 || p.Paused || Formulas.InGracePeriod(p)
                     || !coldGround.Any(c => Distance(p.Walk.Position(now), c.At) <= c.Radius))
                 {
-                    await Leaving(p);
+                    await encounter.Leaving(p);
                     continue;
                 }
-                var stats = PlayerStatValues(p);
-                if (UnaffectedByGround(p).Chilled || stats.GetValueOrDefault(Stat.CannotBeChilled) != 0
+                var stats = Game.PlayerStatValues(p);
+                if (Game.UnaffectedByGround(p).Chilled || stats.GetValueOrDefault(Stat.CannotBeChilled) != 0
                     || stats.GetValueOrDefault(Stat.ImmuneToChill) != 0)
                 {
-                    await Leaving(p);
+                    await encounter.Leaving(p);
                     continue;
                 }
                 int slow = (int)Math.Clamp(10 * (1 + (stats.GetValueOrDefault(Stat.ChilledGroundEffectOnSelfPlusPct)
                     + (long)stats.GetValueOrDefault(Stat.ChillEffectivenessOnSelfPlusPct)) / 100d), 0, 30);
-                var holder = ColdGroundHolders.GetValue(p, _ => new());
-                await HoldPlayerDebuff(p, holder, ChilledGroundBuff, bossId,
+                var holder = encounter.ColdGroundFor(p);
+                await Combat.HoldPlayerDebuff(p, holder, Game.ChilledGroundBuff, bossId,
                     new Dictionary<uint, int> { [Stat.ActionSpeedMinusPctFromChill] = slow });
             }
         }
 
-        static async Task ClearColdGround(Player runner)
+        async Task ClearColdGround(Player runner)
         {
             foreach (var p in ActivePlayers(runner))
-                await Leaving(p);
+                await encounter.Leaving(p);
         }
 
         async Task Cleanup(Player runner)
