@@ -1,6 +1,6 @@
 # Session state — actor-runtime refactor
 
-Updated: 2026-12-04 (Stage 6 in progress: contract + Acts 6-10 delivered; Atlas next)
+Updated: 2026-12-04 (Stage 6 delivered; Stage 7 final validation next)
 Branch: `refactor/actor-runtime-stage-1`; run `git log -1` for the current head.
 Local base: `18ec3c584` (planning docs head); no PR, no push.
 Docs: `Agents/docs/refactor/actor-runtime/` (`PLAN.md`, `00`-`07`, `RESEARCH.md`, this file).
@@ -11,8 +11,8 @@ Open a new chat and read only these, in order:
 
 1. this file (`SESSION.md`);
 2. [PLAN.md](PLAN.md) — stage order and status;
-3. the one stage being worked on: [06](06-encounter-contract.md) and its sub-plans now (Stage 5 is
-   delivered and its [05](05-king-in-the-mists.md) record is reference);
+3. the one stage being worked on: [07](07-final-validation.md) now (Stage 6 is delivered; its
+   [06](06-encounter-contract.md) record is reference);
 4. only the code symbols the stage names.
 
 Do **not** paste the old conversation or bulk-read every doc. The durable memory is this file plus
@@ -22,16 +22,16 @@ Before coding, verify:
 
 ```powershell
 git status --short          # expect only ?? src/GameServer.Patch/Properties/
-git log --oneline -5        # code head 10af62e5c; plan docs after it
+git log --oneline -5        # code head af90a3c92; plan docs after it
 git branch --show-current   # refactor/actor-runtime-stage-1
 ```
 
 If a live stack is running, stop it before a build/hot reload. If a suite is running, wait for its
 result; do not start a second build.
 
-The first action is **Stage 6**, not Stage 5: read [06](06-encounter-contract.md) and its sub-plans,
-then migrate families in [06d](06d-migration-batches.md) order. King stays on its `FightHost`
-(recorded exception).
+The first action is **Stage 7**: read [07-final-validation.md](07-final-validation.md). Stage 6 is
+delivered (all in-scope families are `IEncounter` objects; the adapter is gone). King stays on its
+`FightHost` (recorded exception).
 
 ## Mission and hard constraints
 
@@ -54,7 +54,7 @@ diff review (`Code Reviewer`) -> suites + live -> docs/status. Verify every suba
 | 3 Atlas host | delivered | one `TickFight` per area; all viewers bound; executor swings |
 | 4 static batches | delivered | all Act 6-10 static encounters on the host; gates gone |
 | 5 King | delivered | one stored, cancellable fight task per instance and actor; dead hooks gone |
-| 6 encounter contract | in progress | `IEncounter`/context/registry + Act 6 delivered; context split next |
+| 6 encounter contract | delivered | `IEncounter`/context/registry; all Act 6-10 + Atlas instance objects; adapter removed |
 | 7 final validation | planned | remove scaffolding, full matrix |
 
 ## Read first for Stage 6
@@ -96,25 +96,24 @@ decision ([06c](06c-mob-authoring.md#public-hook-decision)).
   `04eecfe95` Act 8 (Tolman/Gemling/Dawn-Dusk/side bosses) instance objects + context, kill hooks
   routed through the live encounter; `857c85b9e` Act 9 (Shakari/Garukhan/Rotting Core/General Adus)
   instance objects + context, gates/`Use` through the live encounter; `a13eea7ca` Act 10
-  (Plaguewing/Avarius/Vilenta) instance objects + context.
+  (Plaguewing/Avarius/Vilenta) instance objects + context; `c3cb6f536` Atlas as the area encounter
+  (wildcard `AllAreas`, no trailing `Tick`, no `Store`); `af90a3c92` removed the static encounter
+  adapter and its test.
 - Plan/docs: `8c3938b92` plan, `14c1f7c4b` review tightening, `ee08717e6` evidence/test additions,
   `a637a667f` Stage 5 handoff; the working tree is clean except the untracked
   `src/GameServer.Patch/Properties/`.
-- Full Gateway suite on the Stage 6 Act 10 tree: **1471 passed, 1 skipped, 0 failed** (1472 total);
+- Final Gateway suite on the Stage 6 tree: **1470 passed, 1 skipped, 0 failed** (1471 total);
   Data 47/47, Core 568/568; `mod-compat` 9 published mods, 0 missing server references.
-- Stage 5 is delivered (see [05](05-king-in-the-mists.md#evidence)). Stage 6 is in progress: contract
-  and Acts 6-10 are in; **Atlas is the last family**, then Stage 7. King stays on its `FightHost`
-  (recorded exception).
+- Stage 5 and Stage 6 are delivered (see [05](05-king-in-the-mists.md#evidence) and
+  [06d](06d-migration-batches.md#evidence-table)); next is Stage 7 (final validation). King stays on
+  its `FightHost` (recorded exception).
 
 ## Next exact actions
 
-1. Migrate Atlas: wrap `AtlasBosses.Tick` as the area `IEncounter` (the `Store<InstanceState,
-   Dictionary<uint, AtlasBossFight>>` fights become the encounter's field), keep all 15 subclasses,
-   and remove the trailing `AtlasBosses.Tick` call in `StepEncounters` in the same commit so the
-   fights do not step twice. Fill the evidence row.
-2. Delete/retire the now-unused `StaticEncounterAdapter`/`BindEncounter` path if no family uses it
-   (Stage 6 exit), then Stage 7: full matrix, scaffolding, live co-op, docs/status.
-3. Keep `SESSION.md` current after each commit.
+1. Stage 7: read [07-final-validation.md](07-final-validation.md); run the final matrix (Data/Core/
+   Gateway/AI), remove any remaining scaffolding, run the live co-op matrix and boss-scale perf, and
+   update docs/status.
+2. Keep `SESSION.md` current after each commit.
 
 ## Research links (read in full; details/limits in RESEARCH.md)
 
@@ -247,6 +246,11 @@ Contract/host (Stage 6):
 - Act 10: Plaguewing creates its fight on the first pass (Bannon's defense starts by proximity);
   Avarius is lazy; Vilenta keeps the per-viewer door `Bind`. The Plaguewing kill hook only grants
   `a10q1-RescuedBannon`; the fight's own cleanup runs from `Stop`/`Step`.
+- Atlas: `AtlasEncounters` is the wildcard (`EncounterRegistration.AllAreas`) row, so it runs in every
+  area after that area's exact rows (the old trailing call's position). Its `fights` dictionary is the
+  encounter's field; `Tick`/`TickFight` moved into it, `Bind` is a no-op because `Step` binds every
+  viewer before stepping each fight, and `Stop`/`Leaving` own the fight and player-effect cleanup.
+  `AtlasBosses.CreateFight` and the 15 subclasses are unchanged. The static adapter path is gone.
 
 Atlas:
 - `AtlasBossFight.Bind` is per player; the ctor no longer pre-adds `bound` (creator bar fix);
@@ -316,6 +320,10 @@ Open:
 
 - Stage 6 contract (06a): focused 26/26; full Gateway **1471 passed, 1 skipped, 0 failed** (1472) on
   `2c8913104`; Data 47/47, Core 568/568.
+- Stage 6 Atlas + exit: final Gateway **1470 passed, 1 skipped, 0 failed** (1471) on `af90a3c92`;
+  live Shaper `fight started` + `uses area skill 0x4003`, a spawned second Shaper with its own fight.
+  The wildcard row replaced the trailing `AtlasBosses.Tick`; the static adapter and its test are
+  deleted.
 - Stage 6 Act 10: full Gateway **1471 passed, 1 skipped, 0 failed** (1472) on `a13eea7ca`; live solo:
   Vilenta Dash/GeometryAttackRight/Melee + door Bind; Avarius RapidProjectile/Cleave/Melee; Bannon
   defense Wave 1 -> Plaguewing kill -> `a10q1-RescuedBannon` and cleanup.
@@ -407,7 +415,8 @@ Open:
   `ff759f02b` Act 6 context services (no `using static Game`); `8c38a9a1f` Act 7 instance objects +
   context (no `using static Game`, Gruthkul `Tick` removed); `04eecfe95` Act 8 instance objects +
   context (kill hooks through the live encounter); `857c85b9e` Act 9 instance objects + context
-  (gates/`Use` through the live encounter); `a13eea7ca` Act 10 instance objects + context.
+  (gates/`Use` through the live encounter); `a13eea7ca` Act 10 instance objects + context;
+  `c3cb6f536` Atlas area encounter + wildcard; `af90a3c92` adapter removal.
 - Stage 5: `1130db912` King host + cancellation + `AreaDelay` registration fix + tests;
   `10af62e5c` removed the four dead controller hooks.
 - Stage 4: `1d7fbc64d`, `7773ebc65`, `7fcb91834`, `38f993814`, `722e6b7e6` (Batch A);
@@ -423,21 +432,14 @@ Open:
 
 ## Open questions for the next session
 
-- Stage 5 answered: `Fight.Run` was started with `_ =` in `KingInMists.Begin`; `FightHost` now stores
-  and cancels it. `OnDamaged`/`OnAddDied`/`OnPlayerLeft`/`Cleanup` had no callers and are deleted;
-  `Tick` remains only as `BossEncounter`'s seam (no caller) and goes with the Stage 6 contract.
-- Stage 6 answered so far: the live store is keyed by `GameArea` (`AreaEncounterRuntime` in
-  `RuleTable<GameArea, ...>`), one object per `(instance, name)`, cleared by `CleanupEncounters` on
-  unload; there is no per-area close hook, and no migrated family owns a long task. `PlayerLeaving` is
-  one `Game.EncounterLeaving` row; the adapter's `Leaving` is a no-op, so a family's old row goes in
-  its own migration commit.
-- Stage 6 next: Act 7 (Maligaro/Ralakesh/Gruthkul) reuses `Output`/`Formulas`/`Rng`; add a service only
-  when it consumes a name not covered. Act 6 needed nine `Game` names: `SendWorldRecord`, `AreaDelay`,
-  `InGracePeriod`, `MonsterActionFactor`, `AreaRng`, `CurrentGameWork`, `Monsters`, `SpawnMonster`,
-  `Scenes`; the first four are services, `AreaRng` is `Rng`, the rest are qualified `Game.` calls.
-- Stage 6: which public `Game` methods are actually mod-visible, so the facade wrappers are kept?
-- Stage 6: Act 6 co-op is still unrecorded; `/goto` gives the second player its own private instance,
-  so the shared viewer/`Bind` sample needs the map-device/portal travel path.
-- Stage 7: does any temporary scaffolding remain after Stage 6 (the `StaticEncounterAdapter`, the
-  Gruthkul `Tick` fallback, the binding table's reload path)?
-- Is a real-client co-op action sample still needed for Abberath, or is the marker/bind proof enough?
+- Stage 5/6 answered: the King stores/cancels its task; the encounter store is keyed by `GameArea`
+  (`AreaEncounterRuntime`), one object per `(instance, name)`, cleared by `CleanupEncounters` on
+  unload; `PlayerLeaving` is one `Game.EncounterLeaving` row; all Act 6-10 families and Atlas are
+  `IEncounter` objects; the static adapter is deleted; Atlas runs as the `AllAreas` wildcard row.
+- Stage 7: confirm no temporary scaffolding remains (any `using static Game`/static `Fight` store in a
+  migrated family, the old `BossEncounter.Tick` seam, `AreaTick` rows for migrated classes).
+- Stage 7: run the boss-scale performance pass (`PerfBench` planner/busy) and record before/after.
+- Stage 7: the private-arena co-op sample (Abberath/Act 6 and Atlas) still needs the map-device/portal
+  travel path; `/goto` gives the second player its own instance.
+- Stage 7: update [Agents/status/monsters.md](../../../status/monsters.md) and
+  [07-final-validation.md](07-final-validation.md) with the final matrix.

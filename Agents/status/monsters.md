@@ -191,6 +191,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   Avarius and the Bannon defense/Plaguewing kill run.
   Code: `PlaguewingBannonEncounter.cs`, `AvariusReassembledEncounter.cs`, `VilentaEncounter.cs`.
   Docs: [actor-runtime stage 6](../docs/refactor/actor-runtime/06-encounter-contract.md).
+- Atlas pinnacle/memory fights are the area encounter's own dictionary (`AtlasEncounters`), registered
+  as the `AllAreas` wildcard after each area's exact rows; the trailing `AtlasBosses.Tick` and the
+  per-instance fight `Store` are gone, and all 15 subclasses are unchanged. Live: Shaper fight start
+  and `uses area skill`.
+  Code: `AtlasBosses.cs`, `AreaEncounterHost.cs`.
+  Docs: [actor-runtime stage 6](../docs/refactor/actor-runtime/06-encounter-contract.md).
 - Monsters fight back: their first granted effect as a non-pathing skill with MonsterVarieties attack time, reach and
   level damage. Leap goats use their melee swing when their first attack is the leap damage payload.
   Monsters swing when in reach and the player's life goes down after evasion, armour and block;

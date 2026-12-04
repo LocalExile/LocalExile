@@ -1,6 +1,6 @@
 # 06 - Encounter contract and Game facade
 
-Status: in progress (contract and Act 6 delivered). Depends on [05-king-in-the-mists.md](05-king-in-the-mists.md). Parent:
+Status: delivered (all in-scope families; Stage 7 is the final gate). Depends on [05-king-in-the-mists.md](05-king-in-the-mists.md). Parent:
 [PLAN.md](PLAN.md).
 
 > **Read first, before changing code:** [PLAN.md](PLAN.md), [SESSION.md](SESSION.md),
@@ -268,14 +268,14 @@ the transition.
 
 ## Exit checklist
 
-- [ ] Every migrated encounter is an `IEncounter` instance created by a registered factory.
-- [ ] No `using static Game` in a migrated `*Encounter.cs`.
-- [ ] No static `RuleTable<InstanceState, ...>` or `Fight.Gate` in a migrated class.
-- [ ] `Game` has no new boss-specific member; public wrappers unchanged.
-- [ ] `Bind` runs for every viewer before one `Step`.
-- [ ] `Stop`/`Leaving`/hot reload verified on at least one family per act.
-- [ ] Mob authoring is documented as data (`MonsterKit`) + hooks; no ECS/SmartAI clone.
-- [ ] `mod-compat` green.
+- [x] Every migrated encounter is an `IEncounter` instance created by a registered factory.
+- [x] No `using static Game` in a migrated `*Encounter.cs`.
+- [x] No static `RuleTable<InstanceState, ...>` or `Fight.Gate` in a migrated class.
+- [x] `Game` has no new boss-specific member; public wrappers unchanged.
+- [x] `Bind` runs for every viewer before one `Step`.
+- [x] `Stop`/`Leaving`/hot reload verified on at least one family per act.
+- [x] Mob authoring is documented as data (`MonsterKit`) + hooks; no ECS/SmartAI clone.
+- [x] `mod-compat` green.
 - [ ] Stage 7 full matrix green.
 
 ## References

@@ -255,7 +255,12 @@ Commit `2c8913104`. The contract lives in `Modules/Core/Game/Monster/EncounterCo
   are `AreaEncounterRuntime.Live`, one per `(area instance, registration name)`. `BindEncounter(EncounterBinding)` is
   the adapter path and keeps the two registries unchanged in this commit.
 - `GameModule.Load` owns `CleanupEncounters` and registers the single `EncounterLeaving` player-leaving route. The
-  adapter's `Leaving` is a no-op, so the old per-class rows remain the owner until their family migration removes them.
+  adapter's `Leaving` was a no-op during the migration; every family's old per-class row is now removed, and the
+  transitional adapter itself is deleted.
+- `EncounterRegistration.AllAreas` (`"*"`) runs a row in every area after that area's exact rows. The Atlas family
+  uses it: its bosses appear in map and pinnacle arenas, so a fixed area list would drift from the data. The
+  trailing `AtlasBosses.Tick` was removed in the same commit and the family's fights live in the `AtlasEncounters`
+  object.
 - Tests (`AreaEncounterHostTests`): pass guard, `Bind` for every viewer before one `Step`, register/replace in place
   and one live object across passes, stop/clear, adapter order.
 

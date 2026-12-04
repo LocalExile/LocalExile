@@ -1,6 +1,6 @@
 # 06d - Migration batches
 
-Concrete plan for [06-encounter-contract.md](06-encounter-contract.md). Status: in progress.
+Concrete plan for [06-encounter-contract.md](06-encounter-contract.md). Status: delivered.
 
 > **Read first:** [PLAN.md](PLAN.md), [SESSION.md](SESSION.md), [06-encounter-contract.md](06-encounter-contract.md),
 > [06a](06a-contract-and-registry.md), [06b](06b-game-facade-split.md), [06c](06c-mob-authoring.md),
@@ -136,7 +136,7 @@ Fill this in as each family lands. `pending` is the only allowed placeholder; do
 | Act 8 | Tolman `2_8_8`; Gemling `2_8_9`; Dawn `2_8_12_2`; Dusk `2_8_7_2`; side bosses `2_6_9`, `2_6_13`, `2_8_2_1`, `2_8_5`, `2_8_6`, `2_8_11` | `04eecfe95` | solo: Gemling `Fireball/Glacial Cascade/Earthquake T1`, `/kill all` -> `3 fallen -> 4 survivors healed ... Tier 2`; Dawn `Bladefall`/`Ion Cannon`/`Thrown Shield`; Dusk `Barrage`/`Curved Glaives`/`Cold Flame Dash`; Tolman event + Waves 1-3; Toxic Conduits 5 Aberrations -> `Towering Aberration`. No static fight store, no `using static Game`; kill hooks route to the live encounter via the host. Co-op: `pending`. | verified |
 | Act 9 | Shakari `2_9_4`; Garukhan/Kira `2_9_8`; Rotting Core `2_9_10_2`; General Adus/Basilisk/Mummy `2_9_9`, `2_9_6`, `2_9_3` | `857c85b9e` | solo: Shakari P1 `Melee`/`ShakariTailStrike`; Garukhan `Melee`/`GarukhanTornadoCascade`/`GarukhanChargedDashMedium` with the `Bind` gate sync; DoedreSoul `WandStrikeTrio`/`StonePillarVulnerability`/`SummonZombies`/`DoedreScreech`; General Adus `Melee`/`QuakeSlam`/`LivingBomb`. Mummy chest is created by the host (`EnsureMummyChest`); its `Use` wave run was not repeated because the kept instance had `open=2`. No static fight store, no `using static Game`; kill/use hooks route to the live encounter. Co-op: `pending`. | verified (mummy `Use` pending) |
 | Act 10 | Plaguewing/Bannon `2_10_1`; Avarius `2_10_4`; Vilenta `2_10_7` | `a13eea7ca` | solo: Vilenta `VilentaDash`/`VilentaGeometryAttackRight`/Melee with the door `Bind`; Avarius `AvariusWickermanRapidProjectile`/`AvariusCleaveWickerman`/Melee; Bannon defense Wave 1 -> `/kill all` -> Plaguewing -> `a10q1-RescuedBannon` and the cleanup line. No static fight store, no `using static Game`; the Plaguewing kill hook only grants the flag. Co-op: `pending`. | verified |
-| Atlas | `AtlasBosses` + 15 subclasses | `pending` | `pending` | pending |
+| Atlas | `AtlasBosses` + 15 subclasses | `c3cb6f536` + `af90a3c92` | live: `0x8000001 The Shaper ... fight started, its steps run here`, then `uses area skill 0x4003` and an area hit; a second spawned Shaper starts its own fight. The family registers under `EncounterRegistration.AllAreas` (runs after every area's exact rows); the trailing `AtlasBosses.Tick` call and the `Store` fight table are gone. Co-op: `pending`. | verified |
 | King | `KingInMists` (`FightHost`, or `IEncounter` if it fits) | `pending` | `pending` | pending |
 
 Template for a filled row:
@@ -160,6 +160,15 @@ step>; logs: <path:line excerpt>.
   out-of-scope hybrid bosses are the recorded exception.
 - No static encounter store/gate.
 - Stage 7 matrix green.
+
+## Delivered record
+
+All seven families are on the host: Acts 6-10 (`3e9a834c5`/`ff759f02b`, `8c38a9a1f`, `04eecfe95`,
+`857c85b9e`, `a13eea7ca`), Atlas (`c3cb6f536`), King on its `FightHost` (Stage 5 exception). The
+transitional `StaticEncounterAdapter`/`BindEncounter` path is deleted (`af90a3c92`), and the host's
+`EncounterRegistration.AllAreas` wildcard runs the Atlas family after each area's exact rows. The
+evidence table above records the solo/reload/leave checks; co-op for the private-arena families is
+still open, and Stage 7 runs the full matrix.
 
 ## Read next
 
