@@ -90,6 +90,7 @@ public static class ActionClasses
             BaseRadius = 18,
             Debuffs = [new("hinder", Stat.BaseSkillEffectDuration), new("withered", Stat.BaseSecondarySkillEffectDuration)],
         },
+        new("Puncture") { Projectile = _ => "Metadata/Projectiles/PunctureArrow" },
         new("CausticArrow")
         {
             RadiusStat = Stat.CausticArrowExplodeOnHitBaseAreaOfEffectRadius,

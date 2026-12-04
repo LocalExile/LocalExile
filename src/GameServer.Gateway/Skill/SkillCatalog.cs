@@ -1583,13 +1583,13 @@ public sealed class SkillCatalog
         // Monster Raging Spirit uses alternate_minion as an art variant (1 = ghostflame for Fairgraves), NOT a
         // SummonedSpecificMonsters Id (where 1 is Adolescent Rhoa). Merveil's statue/daughter/spawn skills likewise
         // omit alternate_minion and name their summons by skill type.
-        if (effectId is "SummonRagingSpiritFairgraves" or "MonsterSummonRagingSpirit"
+        if (effectId is "SummonRagingSpiritFairgraves" or "MonsterSummonRagingSpirit" or "GladiatorBossSummonRagingSpirit"
             or "MerveilSummonStatue" or "MerveilSummonDaughters" or "MerveilSummonSpawn")
         {
             string targetId = effectId switch
             {
                 "SummonRagingSpiritFairgraves" => "Metadata/Monsters/MonsterSummonedSkull/MonsterSummonedSkullGhostly",
-                "MonsterSummonRagingSpirit" => "Metadata/Monsters/MonsterSummonedSkull/MonsterSummonedSkull",
+                "MonsterSummonRagingSpirit" or "GladiatorBossSummonRagingSpirit" => "Metadata/Monsters/MonsterSummonedSkull/MonsterSummonedSkull",
                 "MerveilSummonStatue" => "Metadata/Monsters/Statue/GoldStatueFemaleSwordMerveil",
                 "MerveilSummonDaughters" => "Metadata/Monsters/Seawitch/SeaWitchMerveilSummonFire",
                 _ => "Metadata/Monsters/Seawitch/SeaWitchSpawnExploding",
@@ -1598,8 +1598,12 @@ public sealed class SkillCatalog
             int rawCount = Get(Stat.NumberOfMonstersToSummon);
             int count = effectId == "MerveilSummonSpawn" ? Math.Clamp(rawCount > 0 ? rawCount : 3, 1, 4)
                 : Math.Max(1, rawCount > 0 ? rawCount : 2);
+            int durationMs = Get(Stat.BaseSkillEffectDuration);
             return new(specialVariety, count, Get(Stat.SummonSpecificMonstersInFrontOffset),
-                NoRewards: true, CastMs(effectRow) / 1000.0, CooldownMs(effectRow, level) / 1000.0);
+                NoRewards: true, CastMs(effectRow) / 1000.0, CooldownMs(effectRow, level) / 1000.0)
+            {
+                Lifetime = durationMs > 0 ? durationMs / 1000.0 : double.PositiveInfinity,
+            };
         }
         // Only the SummonSpecificMonsters action classes (SummonSpecificMonsters, ...CannotDie, ...FromMortars, ...InFront)
         // read alternate_minion as a SummonedSpecificMonsters Id: Sawbones' 400 is SkeletonMeleeSawbones, Ryslatha's 227

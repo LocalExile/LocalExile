@@ -468,6 +468,85 @@ public sealed class BossKitsTests
         });
     }
 
+    [Fact]
+    public void Gladiator_trio_and_monster_ChargedBlast_kits_shape_and_gate_skills()
+    {
+        InGame(player =>
+        {
+            var catalog = Game.SkillsFor(player);
+
+            // Mevion (GladiatorBossLeader): keeps ChargedBlast with shared cooldown group, cooldown floor,
+            // repeat suppression in ActionSkillStats, and finite-lifetime SRS summon.
+            var mevion = Assert.IsType<MonsterCatalog.Variety>(
+                Game.Monsters.Find("Metadata/Monsters/GladiatorBosses/GladiatorBossLeader"));
+            var mevionKit = BossKits.Kit(player, mevion, 38, Game.MavenNucleus.CombatEffect(catalog, mevion), unique: true);
+            var flameblasts = mevionKit.Where(k => SkillCatalog.ActionTypeId(k.Effect) == "ChargedBlast").ToList();
+            Assert.NotEmpty(flameblasts);
+            foreach (var fb in flameblasts)
+            {
+                Assert.True(fb.CooldownSeconds >= 3.0, $"ChargedBlast {catalog.EffectId(fb.Effect)} needs cooldown floor");
+                Assert.True(fb.CooldownGroup > 0, $"ChargedBlast {catalog.EffectId(fb.Effect)} needs shared cooldown group");
+                Assert.True(fb.Attack.AreaRadius >= 1);
+                var actionStats = Game.MonsterActionSkillStats(player, fb.Effect, 38, fb.Attack);
+                Assert.Contains((Stat.SkillRepeatCount, 0), actionStats);
+            }
+            var srs = Assert.Single(mevionKit, k => catalog.EffectId(k.Effect) == "GladiatorBossSummonRagingSpirit");
+            Assert.NotNull(srs.Attack.Summon);
+            Assert.True(double.IsFinite(srs.Attack.Summon!.Lifetime) && srs.Attack.Summon.Lifetime > 0);
+
+            // Negative/contrast case: DarkExileFlameblast is a totem-summoning ChargedBlast and must keep its totem summon.
+            int totemFb = catalog.EffectRow("DarkExileFlameblast");
+            Assert.True(totemFb >= 0);
+            var exile = Assert.IsType<MonsterCatalog.Variety>(Game.Monsters.Find("Metadata/Monsters/DarkExiles/DarkExileTemplar1"));
+            var totemAttack = BossKits.AttackFor(player, exile, 68, totemFb, 0x4001);
+            Assert.NotNull(totemAttack.Summon);
+            Assert.Equal(0, totemAttack.AreaRadius);
+
+            // Rudiarius Felix (GladiatorBossSupport) throws ranged traps and keeps Barrage.
+            var felix = Assert.IsType<MonsterCatalog.Variety>(
+                Game.Monsters.Find("Metadata/Monsters/GladiatorBosses/GladiatorBossSupport"));
+            var felixKit = BossKits.Kit(player, felix, 38, Game.MavenNucleus.CombatEffect(catalog, felix), unique: true);
+            Assert.Contains(felixKit, k => catalog.EffectId(k.Effect) == "GladiatorBossPunctureTrap" && k.Attack.Ranged && k.Attack.Trap is not null);
+            Assert.Contains(felixKit, k => catalog.EffectId(k.Effect) == "GladiatorBossCausticArrowTrap" && k.Attack.Ranged && k.Attack.Trap is not null);
+            Assert.Contains(felixKit, k => catalog.EffectId(k.Effect) == "GladiatorBossBarrage" && k.IsBarrage);
+
+            // Mevion keeps temporary Vaal Haste aura on kit.
+            Assert.Contains(mevionKit, k => catalog.EffectId(k.Effect) == "GladiatorBossVaalHaste");
+
+            // Dimachaeri Cassius (GladiatorBossElite) keeps Ice Crash, Vaal Ground Slam, and Cyclone with cooldown floor.
+            var cassius = Assert.IsType<MonsterCatalog.Variety>(
+                Game.Monsters.Find("Metadata/Monsters/GladiatorBosses/GladiatorBossElite"));
+            var cassiusKit = BossKits.Kit(player, cassius, 38, Game.MavenNucleus.CombatEffect(catalog, cassius), unique: true);
+            Assert.Contains(cassiusKit, k => SkillCatalog.ActionTypeId(k.Effect) == "IceCrash_" && k.Attack.AreaRadius >= 1);
+            Assert.Contains(cassiusKit, k => SkillCatalog.ActionTypeId(k.Effect) == "VaalGroundSlam" && k.Attack.AreaRadius >= 1);
+            var cyclone = Assert.Single(cassiusKit, k => SkillCatalog.ActionTypeId(k.Effect) == "Cyclone");
+            Assert.True(cyclone.CooldownSeconds >= 5.0);
+        });
+    }
+
+    [Fact]
+    public void Monster_spell_entity_stats_omit_SkillIsNonPathing_and_ScaleOverTime_packs_floats()
+    {
+        var entityStats = Game.MonsterSpellEntityStats(0.8);
+        Assert.Contains((Stat.BaseSpellCastTimeMs, 800), entityStats);
+        Assert.Contains((Stat.VirtualBaseSpellCastTimeMs, 800), entityStats);
+        Assert.Contains((Stat.HundredTimesCastsPerSecond, 125), entityStats);
+        Assert.DoesNotContain(entityStats, s => s.Item1 == Stat.SkillIsNonPathing);
+        Assert.DoesNotContain(entityStats, s => s.Item1 == Stat.CastingSpell);
+
+        // Contrast: skill-record stats for an in-place spell attack still carry SkillIsNonPathing on GrantedSkill.
+        var skillStats = new MonsterAttack(0x4000, 0.8, 40, GameServer.Core.World.DamagePacket.Empty) { Spell = true }.InPlaceSkillStats();
+        Assert.Contains((Stat.SkillIsNonPathing, 1), skillStats);
+
+        // ScaleOverTime (GameObjectTasks 0xe6d1) encodes 4 little-endian f32 values with a 0.05 s duration floor.
+        var payload = Game.ScaleOverTimeData(0.25f, 1.5f, 0f, 0.01f);
+        Assert.Equal(16, payload.Length);
+        Assert.Equal(0.25f, System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(payload.AsSpan(0, 4)));
+        Assert.Equal(1.5f, System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(payload.AsSpan(4, 4)));
+        Assert.Equal(0f, System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(payload.AsSpan(8, 4)));
+        Assert.Equal(0.05f, System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(payload.AsSpan(12, 4)));
+    }
+
     static void CheckAulenFormation(Player player)
     {
         const uint parentId = 0x500;
