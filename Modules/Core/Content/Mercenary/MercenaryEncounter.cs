@@ -297,19 +297,34 @@ public sealed partial class MercenaryModule
         ("AddModToRare", 2, 1, 1, false),
     ];
 
+    static readonly HashSet<string> CommonRucksackIds = new(
+        ["UpgradeToMagic", "AddModToMagic", "Portal", "ArmourQuality", "WeaponQuality", "RerollMagic", "RerollSocketColours"], StringComparer.Ordinal);
+
+    /// <summary>The Rucksack currency entries for a level: the <c>mercenary_rucksack</c> reward pool (entry_id = the
+    /// <c>Currency&lt;Id&gt;</c> suffix; min_level, min_stack and max_stack are its columns), or the code table when the pool is missing.</summary>
+    static (string Id, int Weight, int Min, int Max, bool Common)[] RucksackPool(byte level)
+    {
+        if (LootConstants.RewardPool("mercenary_rucksack") is not { } rows)
+            return [.. RucksackCurrency.Where(c => c.Id != "AddModToRare" || level >= 68)];
+        var pool = new List<(string Id, int Weight, int Min, int Max, bool Common)>(rows.Count);
+        foreach (var r in rows)
+            if (r.Enabled && r.Weight > 0 && r.MinLevel <= level)
+                pool.Add((r.EntryId, Math.Max(1, (int)Math.Round(r.Weight)), r.MinStack, Math.Max(r.MinStack, r.MaxStack), CommonRucksackIds.Contains(r.EntryId)));
+        return [.. pool];
+    }
+
     /// <summary>Fills the 2x2 Rucksack: each of its four cells rolls on its own (all four with <paramref name="full"/>), at
     /// least one is filled, and a cell holds a currency stack or, for a Mercenary using a Trarthan skill, that gem.</summary>
     static List<InventoryItem> RollRucksack(byte level, Random rng, bool infamous, bool map, IReadOnlyList<MercenaryTables.RolledSkill> skills,
         bool full)
     {
-        var currency = RucksackCurrency.Where(c => !(infamous && c.Common) && !(map && c.Id is "UpgradeToMagic" or "AddModToMagic")
-            && (c.Id != "AddModToRare" || level >= 68)).ToArray();
+        var currency = RucksackPool(level).Where(c => !(infamous && c.Common) && !(map && c.Id is "UpgradeToMagic" or "AddModToMagic")).ToArray();
         var trarthan = skills.Select(s => MercenaryTables.SkillOf(s.SkillRow)?.Name).FirstOrDefault(n => n?.EndsWith(" of Trarthus") == true)
             is { } name
             ? Program.Items.All.Where(t => t.Supported).SelectMany(t => Program.Items.Gem(t)?.Variants.Where(v => v.Name == name)
                 .Select(v => (Type: t, Variant: v)) ?? []).FirstOrDefault()
             : default;
-        bool[] filled = [.. Enumerable.Range(0, 4).Select(_ => full || rng.Next(100) < 50)];
+        bool[] filled = [.. Enumerable.Range(0, 4).Select(_ => full || rng.Next(100) < LootConstants.Get("mercenary.rucksack.cell_fill_chance_pct", 50))];
         if (!filled.Contains(true)) filled[rng.Next(4)] = true;
 
         var result = new List<InventoryItem>();
@@ -318,7 +333,7 @@ public sealed partial class MercenaryModule
         {
             if (!filled[cell]) continue;
             Item? item = null;
-            if (!gemTaken && trarthan.Type is not null && rng.Next(100) < (infamous ? 8 : 5))
+            if (!gemTaken && trarthan.Type is not null && rng.Next(100) < LootConstants.Get(infamous ? "mercenary.rucksack.gem_chance_pct_infamous" : "mercenary.rucksack.gem_chance_pct", infamous ? 8 : 5))
             {
                 item = ItemCatalog.Create(trarthan.Type) with { GemVariant = trarthan.Variant.Index };
                 gemTaken = true;

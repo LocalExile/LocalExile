@@ -41,3 +41,37 @@ INSERT INTO loot_constants (key, value, source, confidence, notes) VALUES
     ('expedition.chest.quantity_floor', 0.1,  'server estimate (no retail source)', 'unknown', 'Lowest item-quantity multiplier of a chest (ExpeditionEncounter chest roll)'),
     ('expedition.chest.drop_multiplier_floor', 0.2, 'server estimate (no retail source)', 'unknown', 'Lowest league item-drop multiplier applied to a chest (ExpeditionEncounter chest roll)'),
     ('expedition.gamble.unique_chance_pct', 8, 'server estimate (no retail source)', 'unknown', 'Percent chance a Gwennen gamble yields a drop-eligible unique of the base (ExpeditionVendor.RollGambleOutcome)');
+
+-- Mercenary (Modules/Core/Content/Mercenary/MercenaryEquipment.cs, MercenaryEncounter.cs).
+INSERT INTO loot_constants (key, value, source, confidence, notes) VALUES
+    ('mercenary.gear.unique_chance_pct', 3, 'server estimate (no retail source)', 'unknown', 'Percent chance (x100 permyriad scale with unique-chance mods) a non-body Mercenary gear slot rolls a unique (MercenaryEquipment.Roll)'),
+    ('mercenary.gear.magic_chance_pct', 20, 'server estimate (no retail source)', 'unknown', 'Percent chance non-unique gear of a non-Infamous Mercenary is magic instead of rare'),
+    ('mercenary.gear.exclusive_unique_weight', 10, 'server estimate (no retail source)', 'unknown', 'Weight of a Mercenary-exclusive unique among candidates of weight 1'),
+    ('mercenary.rucksack.cell_fill_chance_pct', 50, 'server estimate (no retail source)', 'unknown', 'Percent chance each of the four Rucksack cells is filled (MercenaryEncounter.RollRucksack)'),
+    ('mercenary.rucksack.gem_chance_pct', 5, 'server estimate (no retail source)', 'unknown', 'Percent chance a filled cell is the Trarthan gem for a normal Mercenary'),
+    ('mercenary.rucksack.gem_chance_pct_infamous', 8, 'server estimate (no retail source)', 'unknown', 'Percent chance a filled cell is the Trarthan gem for an Infamous Mercenary');
+
+-- Rucksack currency: entry_id is the Metadata/Items/Currency/Currency<entry_id> suffix. Common entries (UpgradeToMagic, AddModToMagic, Portal,
+-- ArmourQuality, WeaponQuality, RerollMagic, RerollSocketColours) are left out for Infamous Mercenaries in code; AddModToRare needs level 68.
+INSERT INTO drop_reward_pools (pool_id, entry_id, weight, min_level, min_stack, max_stack, enabled, source, confidence, notes) VALUES
+    ('mercenary_rucksack', 'UpgradeToMagic', 100, 1, 2, 8, 1, 'server estimate (no retail source)', 'unknown', 'Rucksack currency stack (MercenaryEncounter.RucksackCurrency)'),
+    ('mercenary_rucksack', 'AddModToMagic', 80, 1, 2, 6, 1, 'server estimate (no retail source)', 'unknown', 'Rucksack currency stack (MercenaryEncounter.RucksackCurrency)'),
+    ('mercenary_rucksack', 'Portal', 60, 1, 2, 5, 1, 'server estimate (no retail source)', 'unknown', 'Rucksack currency stack (MercenaryEncounter.RucksackCurrency)'),
+    ('mercenary_rucksack', 'ArmourQuality', 60, 1, 2, 6, 1, 'server estimate (no retail source)', 'unknown', 'Rucksack currency stack (MercenaryEncounter.RucksackCurrency)'),
+    ('mercenary_rucksack', 'WeaponQuality', 50, 1, 2, 5, 1, 'server estimate (no retail source)', 'unknown', 'Rucksack currency stack (MercenaryEncounter.RucksackCurrency)'),
+    ('mercenary_rucksack', 'RerollMagic', 70, 1, 2, 6, 1, 'server estimate (no retail source)', 'unknown', 'Rucksack currency stack (MercenaryEncounter.RucksackCurrency)'),
+    ('mercenary_rucksack', 'RerollSocketColours', 50, 1, 3, 8, 1, 'server estimate (no retail source)', 'unknown', 'Rucksack currency stack (MercenaryEncounter.RucksackCurrency)'),
+    ('mercenary_rucksack', 'RerollSocketNumbers', 40, 1, 2, 6, 1, 'server estimate (no retail source)', 'unknown', 'Rucksack currency stack (MercenaryEncounter.RucksackCurrency)'),
+    ('mercenary_rucksack', 'UpgradeRandomly', 30, 1, 1, 4, 1, 'server estimate (no retail source)', 'unknown', 'Rucksack currency stack (MercenaryEncounter.RucksackCurrency)'),
+    ('mercenary_rucksack', 'UpgradeToRare', 30, 1, 1, 3, 1, 'server estimate (no retail source)', 'unknown', 'Rucksack currency stack (MercenaryEncounter.RucksackCurrency)'),
+    ('mercenary_rucksack', 'RerollSocketLinks', 25, 1, 1, 4, 1, 'server estimate (no retail source)', 'unknown', 'Rucksack currency stack (MercenaryEncounter.RucksackCurrency)'),
+    ('mercenary_rucksack', 'ConvertToNormal', 20, 1, 1, 3, 1, 'server estimate (no retail source)', 'unknown', 'Rucksack currency stack (MercenaryEncounter.RucksackCurrency)'),
+    ('mercenary_rucksack', 'PassiveRefund', 15, 1, 1, 2, 1, 'server estimate (no retail source)', 'unknown', 'Rucksack currency stack (MercenaryEncounter.RucksackCurrency)'),
+    ('mercenary_rucksack', 'RerollImplicit', 12, 1, 1, 3, 1, 'server estimate (no retail source)', 'unknown', 'Rucksack currency stack (MercenaryEncounter.RucksackCurrency)'),
+    ('mercenary_rucksack', 'MapQuality', 15, 1, 1, 3, 1, 'server estimate (no retail source)', 'unknown', 'Rucksack currency stack (MercenaryEncounter.RucksackCurrency)'),
+    ('mercenary_rucksack', 'FlaskQuality', 15, 1, 1, 3, 1, 'server estimate (no retail source)', 'unknown', 'Rucksack currency stack (MercenaryEncounter.RucksackCurrency)'),
+    ('mercenary_rucksack', 'Corrupt', 10, 1, 1, 2, 1, 'server estimate (no retail source)', 'unknown', 'Rucksack currency stack (MercenaryEncounter.RucksackCurrency)'),
+    ('mercenary_rucksack', 'GemQuality', 6, 1, 1, 1, 1, 'server estimate (no retail source)', 'unknown', 'Rucksack currency stack (MercenaryEncounter.RucksackCurrency)'),
+    ('mercenary_rucksack', 'UpgradeMagicToRare', 8, 1, 1, 2, 1, 'server estimate (no retail source)', 'unknown', 'Rucksack currency stack (MercenaryEncounter.RucksackCurrency)'),
+    ('mercenary_rucksack', 'RerollRare', 15, 1, 1, 3, 1, 'server estimate (no retail source)', 'unknown', 'Rucksack currency stack (MercenaryEncounter.RucksackCurrency)'),
+    ('mercenary_rucksack', 'AddModToRare', 2, 68, 1, 1, 1, 'server estimate (no retail source)', 'unknown', 'Rucksack currency stack (MercenaryEncounter.RucksackCurrency)');
