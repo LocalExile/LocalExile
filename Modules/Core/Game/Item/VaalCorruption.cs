@@ -293,7 +293,7 @@ public static class VaalCorruption
 
             case 1:
             {
-                if (rolls.RollCorruptedImplicit(type, item.ItemLevel, random) is not { } corruption)
+                if (rolls.RollCorruptedImplicit(type, item.ItemLevel, random, item: item) is not { } corruption)
                     return item with { Corrupted = true };
                 var mods = item.Mods.ToList();
                 int at = mods.FindLastIndex(m => m.Section == ModSection.Implicit) + 1;

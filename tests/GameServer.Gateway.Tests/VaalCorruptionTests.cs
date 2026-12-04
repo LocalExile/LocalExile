@@ -209,7 +209,22 @@ public class VaalCorruptionTests
         var implicitMap = Apply(rareT10, new OutcomeRandom(1));
         Assert.True(implicitMap.Corrupted);
         Assert.Equal(rareT10.Mods.Count + 1, implicitMap.Mods.Count);
-        Assert.Equal(rareT10.Mods, implicitMap.Mods.Where((_, i) => i != rareT10.Mods.Count(m => m.Section == ModSection.Implicit)));
+        int insertAt = rareT10.Mods.Count(m => m.Section == ModSection.Implicit);
+        Assert.Equal(rareT10.Mods, implicitMap.Mods.Where((_, i) => i != insertAt));
+        Assert.True(implicitMap.Identified);
+        var added = implicitMap.Mods[insertAt];
+        Assert.Equal(ModSection.Implicit, added.Section);
+        var addedRow = items.Mods.ByHash(added.Hash)!;
+        Assert.Equal(5, addedRow.GenerationType);
+        Assert.Equal(5, addedRow.Domain);
+
+        // An infected_map implicit (Blighted map) keeps the weight-0 corruption mods out of the pool.
+        var infectedMod = items.Mods.ById("InfectedMap")!;
+        var blighted = rareT10 with { Mods = [.. rareT10.Mods, infectedMod.Roll(ModSection.Implicit, new Random(3))] };
+        var plainPool = rolls.CorruptedImplicitPool(t10Type, 77, item: rareT10);
+        var blightedPool = rolls.CorruptedImplicitPool(t10Type, 77, item: blighted);
+        Assert.NotEmpty(blightedPool);
+        Assert.True(blightedPool.Count < plainPool.Count);
 
         // Outcome 2: 8-mod Corrupted Rare (4 prefixes + 4 suffixes).
         var eightMod = Apply(rareT10, new OutcomeRandom(2));
@@ -229,8 +244,10 @@ public class VaalCorruptionTests
         Assert.Equal(t11Type.Hash, upgradedT11.TypeHash);
 
         var rareT16 = rolls.Roll(ItemCatalog.Create(t16Type) with { ItemLevel = 83 }, ItemRarity.Rare, new Random(2)) with { Identified = true };
-        Assert.Equal(t16Type.Hash, Apply(rareT16, new OutcomeRandom(3, roll: 0.5)).TypeHash);
+        Assert.Equal(t16Type.Hash, Apply(rareT16, new OutcomeRandom(3, roll: 0.1)).TypeHash);
+        Assert.Equal(t11Type.Hash, Apply(rareT10, new OutcomeRandom(3, roll: 0.4)).TypeHash);
         Assert.Equal(t10Type.Hash, Apply(rareT10, new OutcomeRandom(3, roll: 0.99)).TypeHash);
+        Assert.Equal(vaalTempleType.Hash, Apply(rareT16, new OutcomeRandom(3, roll: 0.02)).TypeHash);
         var upgradedVaalTemple = Apply(rareT16, new OutcomeRandom(3, roll: 0.0));
         Assert.True(upgradedVaalTemple.Corrupted);
         Assert.Equal(ItemRarity.Rare, upgradedVaalTemple.Rarity);

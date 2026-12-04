@@ -95,24 +95,34 @@ public sealed class ItemRolls
     /// <paramref name="itemLevel"/>, filtered by domain, level bounds (<c>Level &lt;= itemLevel &lt;= MaxLevel</c>)
     /// and positive spawn weight for the base's tags.</summary>
     public IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> CorruptedImplicitPool(
-        ItemCatalog.BaseType type, int itemLevel, int? domainOverride = null)
+        ItemCatalog.BaseType type, int itemLevel, int? domainOverride = null, Item? item = null)
     {
         int domain = domainOverride ?? type.ModDomain;
         if (!CurrentTables().CorruptedImplicitsByDomain.TryGetValue(domain, out var domainMods)) return [];
+        // An item's non-explicit mods add item tags (as in ItemPool), e.g. an implicit that makes a map infected_map.
+        IReadOnlySet<string> tags = type.Tags;
+        if (item is not null)
+        {
+            HashSet<string>? merged = null;
+            foreach (var mod in item.Mods)
+                if (mod.Section != ModSection.Explicit && catalog.Mods.ByHash(mod.Hash) is { AddedTags.Count: > 0 } row)
+                    (merged ??= new HashSet<string>(type.Tags)).UnionWith(row.AddedTags);
+            if (merged is not null) tags = merged;
+        }
         var result = new List<(ModCatalog.Mod, int)>();
         for (int i = 0; i < domainMods.Length; i++)
         {
             var m = domainMods[i];
             if (m.Level > itemLevel || itemLevel > m.MaxLevel) continue;
-            int weight = m.WeightFor(type.Tags);
+            int weight = m.WeightFor(tags);
             if (weight > 0) result.Add((m, weight));
         }
         return result;
     }
 
-    public ItemMod? RollCorruptedImplicit(ItemCatalog.BaseType type, int itemLevel, Random random, int? domainOverride = null)
+    public ItemMod? RollCorruptedImplicit(ItemCatalog.BaseType type, int itemLevel, Random random, int? domainOverride = null, Item? item = null)
     {
-        var pool = CorruptedImplicitPool(type, itemLevel, domainOverride);
+        var pool = CorruptedImplicitPool(type, itemLevel, domainOverride, item);
         if (pool.Count == 0) return null;
         long pick = random.NextInt64(pool.Sum(entry => (long)entry.Weight));
         foreach (var (mod, weight) in pool)
