@@ -80,6 +80,18 @@ public class ClusterJewelTests
         var given = ItemCrafter.Build(items, rolls, $$"""{"base":"{{large.Id}}","mods":[{"id":"JewelExpansionPassiveNodes","section":"enchant","values":[13,10]}]}""", 84, new Random(4), out _)!;
         Assert.Equal((fire, 10, 1), (ClusterJewels.ThemeOf(large, given), Game.ClusterNodeBudget(given), given.Mods.Count));
         Assert.DoesNotContain(new UniqueCatalog(items).Create("Megalomaniac", new Random(202))!.Mods, m => m.Section == ModSection.Enchant);
+
+        // Five of one size and rarity vendor into one new unidentified jewel of that size and rarity at the lowest item
+        // level, with a new theme, count and affixes; a corrupted input does not carry over (poewiki "Vendor recipe system").
+        var five = Enumerable.Range(0, 5).Select(i => new InventoryItem((uint)(100 + i), 0, 0,
+            ClusterJewels.Create(large, fire, 8, 2, notables, itemLevel: 70 + i)! with { Rarity = ItemRarity.Rare, Corrupted = i == 0 })).ToArray();
+        var quote = new VendorRecipes(items).Evaluate(five, new Random(3));
+        Assert.Contains("five matching bases", quote.Recipes);
+        var renewed = Assert.Single(quote.Rewards);
+        Assert.Equal((large.Hash, ItemRarity.Rare, false, false, (byte)70),
+            (renewed.TypeHash, renewed.Rarity, renewed.Identified, renewed.Corrupted, renewed.ItemLevel));
+        Assert.NotNull(ClusterJewels.ThemeOf(large, renewed));
+        Assert.InRange(Game.ClusterNodeBudget(renewed), 8, 12);
     }
 
     [Fact]

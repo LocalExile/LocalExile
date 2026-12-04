@@ -43,7 +43,9 @@ the suffix's life, two sockets and the fire mastery, and read as the game's own 
 
 A new item of a cluster base gets these enchantments as it is made (`ItemCatalog.Create`): a theme of its size (not one
 whose tag says `old_do_not_use`), a count in the base's range and the size's sockets. The game's own weights for the
-theme and the count are not known; each is as likely as another.
+theme and the count are not published (no weight column in `PassiveTreeExpansionSkills`, none on the
+`JewelExpansionPassiveNodes` mod, none in Craft of Exile's or poedb's cluster data, 2026-12-04); each is as likely as
+another.
 
 The client builds the layout from the **cell's size** (`PassiveTreeExpansionJewels` keyed by the base type), not from the
 jewel's: a large cell has 8-12 nodes of which 2 are sockets, a medium 4-6 of which 1, a small 2-3 of which 1. The
@@ -122,7 +124,7 @@ Rules, as a checklist:
 | One copy of a notable per jewel, the same notable stacked across jewels | **no**: notables are not tracked |
 | Cluster passives are never in another jewel's radius; a radius jewel in a cluster socket has no radius | **by design**: Path of Building precomputes each socket's `nodesInRadius` before `BuildClusterJewelGraphs` adds the cluster nodes, and the client draws them in a separate pane; the server's radius query covers only the ordinary PSG |
 | Abyss jewels in cluster sockets | **no**: abyss sockets live on items, out of scope |
-| Vendor recipe (5 of the same size and rarity for one new jewel) | **no** |
+| Vendor recipe (5 magic or 5 rare of one size for one new unidentified jewel of that size and rarity, lowest item level, new enchantments and affixes, corruption not kept) | **works**: the general five-matching-bases recipe (`Rules.VendorRecipes.cs`) makes the output as a new item, so it gets a new theme and count |
 
 Mods, kind by kind:
 
