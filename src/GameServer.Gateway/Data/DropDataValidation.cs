@@ -79,6 +79,8 @@ public static class DropDataValidation
             Weight("drop_reward_pools", key, "weight", r.Weight);
             Level("drop_reward_pools", key, "min_level", r.MinLevel, 1);
             Confidence("drop_reward_pools", key, r.Confidence);
+            if (r.EntryKind is not ("item" or "unique" or "opaque"))
+                Fail("drop_reward_pools", key, "entry_kind", r.EntryKind, "must be item, unique or opaque");
         }
         foreach (var r in store.LoadUniqueDropLevels())
         {

@@ -101,7 +101,6 @@ public sealed partial class MercenaryModule : IModule
     {
         LoadData();
         context = module;
-        module.Lifetime.Own(RewardPoolEntryKinds.Declare("mercenary_rucksack", RewardEntryKind.Opaque));
         string id = module.Manifest.Id;
         module.Lifetime.Own(new Cleanup(() =>
         {

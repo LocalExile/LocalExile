@@ -26,6 +26,8 @@ Every loot data row has `source` and `confidence` (`unique_weights`, `unique_wei
 `pending_world/7_loot_row_metadata.sql`). `verified` needs a source anyone can check; weights derived from the client's
 disenchant values or calibrated by tier are `estimated`; a row with no recorded origin is `unknown`.
 
+`drop_reward_pools.entry_kind` (`pending_world/9_u_reward_pool_entry_kind.sql`) says how a pool's `entry_id` resolves: `item` (an item id, the default), `unique` (a unique name) or `opaque` (the reader's own key, such as a category or tier label; the start-up audit skips it).
+
 Retired content stays as `enabled = 0` (`drop_boss_items`, `drop_card_areas`, `drop_card_sources`, `drop_boss_pools`,
 `drop_reward_pools`, the currency and item-weight tables; the loaders skip those rows) and is not deleted, so the row and
 its source remain. DELETE is only for duplicates and broken rows.

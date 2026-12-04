@@ -20,7 +20,6 @@ public sealed class LegionModule : IModule
     public void Load(IModuleContext module)
     {
         LoadData();
-        module.Lifetime.Own(RewardPoolEntryKinds.Declare("legion_reward_icons", RewardEntryKind.Opaque));
         var data = LegionData.Current;
         module.Lifetime.Own(new Cleanup(() => { LegionSkillHooks.UnloadData(); LegionDomain.UnloadData(); LegionMonolith.UnloadData(); LegionData.Unload(); }));
         module.Lifetime.Own(LegionSkillHooks.Register());

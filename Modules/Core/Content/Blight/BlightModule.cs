@@ -19,8 +19,6 @@ public sealed class BlightModule : IModule
     {
         LoadData();
         string id = module.Manifest.Id;
-        module.Lifetime.Own(RewardPoolEntryKinds.Declare("blight_chest_categories", RewardEntryKind.Opaque));
-        module.Lifetime.Own(RewardPoolEntryKinds.Declare("blight_chest_categories_hardmode", RewardEntryKind.Opaque));
         var encounter = new BlightEncounter();
         module.Lifetime.Own(new Cleanup(() =>
         {

@@ -36,37 +36,3 @@ sealed class DropDataDiagnostics
         }
     }
 }
-
-/// <summary>How the entries of a <c>drop_reward_pools</c> pool resolve, so the start-up audit checks them the way their reader
-/// does. A pool nobody declares holds item ids. A module declares its pool on load and disposes the handle on unload.</summary>
-public enum RewardEntryKind
-{
-    /// <summary>Entries are item ids (the default).</summary>
-    ItemId,
-    /// <summary>Entries are unique item names.</summary>
-    UniqueName,
-    /// <summary>Entries are the reader's own keys (categories, id suffixes, indices); nothing to check against a catalogue.</summary>
-    Opaque,
-}
-
-public static class RewardPoolEntryKinds
-{
-    static readonly object Gate = new();
-    static readonly Dictionary<string, RewardEntryKind> Kinds = new(StringComparer.Ordinal);
-
-    public static IDisposable Declare(string poolId, RewardEntryKind kind)
-    {
-        lock (Gate) Kinds[poolId] = kind;
-        return new Handle(poolId);
-    }
-
-    internal static RewardEntryKind Of(string poolId)
-    {
-        lock (Gate) return Kinds.GetValueOrDefault(poolId, RewardEntryKind.ItemId);
-    }
-
-    sealed class Handle(string poolId) : IDisposable
-    {
-        public void Dispose() { lock (Gate) Kinds.Remove(poolId); }
-    }
-}

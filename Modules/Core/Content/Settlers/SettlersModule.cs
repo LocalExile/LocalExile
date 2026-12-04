@@ -32,9 +32,6 @@ public sealed partial class SettlersModule : IModule
     public void Load(IModuleContext module)
     {
         _module = module;
-        module.Lifetime.Own(RewardPoolEntryKinds.Declare("settlers_admiral_uniques", RewardEntryKind.UniqueName));
-        module.Lifetime.Own(RewardPoolEntryKinds.Declare("settlers_bandit_lord_uniques", RewardEntryKind.UniqueName));
-        module.Lifetime.Own(RewardPoolEntryKinds.Declare("settlers_black_knight_uniques", RewardEntryKind.UniqueName));
         Settings = module.Settings<SettlersSettings>();
         LoadData();
 

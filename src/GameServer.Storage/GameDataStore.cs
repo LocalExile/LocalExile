@@ -31,7 +31,8 @@ public sealed class GameDataStore : IDisposable
         double WeightOrChance, int MinCount, int MaxCount, bool UberOnly, bool Enabled, string Confidence,
         string Source, string? Notes);
     public sealed record RewardPoolRow(string PoolId, string EntryId, double Weight, int MinLevel,
-        int MinStack, int MaxStack, bool Enabled, string Source, string? Notes, string Confidence = "unknown");
+        int MinStack, int MaxStack, bool Enabled, string Source, string? Notes, string Confidence = "unknown",
+        string EntryKind = "item");
     public sealed record LootConstantRow(string Key, double Value, string Source, string Confidence, string? Notes);
     public sealed record UniqueDropLevelRow(string Name, string Tier, int MinDropLevel, string Source,
         string Confidence = "unknown");
@@ -397,7 +398,7 @@ public sealed class GameDataStore : IDisposable
         {
             if (!TableExists("drop_reward_pools")) return [];
             using var command = Command("""
-                SELECT pool_id, entry_id, weight, min_level, min_stack, max_stack, enabled, source, notes, confidence
+                SELECT pool_id, entry_id, weight, min_level, min_stack, max_stack, enabled, source, notes, confidence, entry_kind
                 FROM drop_reward_pools ORDER BY pool_id, entry_id
                 """);
             using var reader = command.ExecuteReader();
@@ -405,7 +406,7 @@ public sealed class GameDataStore : IDisposable
             while (reader.Read())
                 rows.Add(new(reader.GetString(0), reader.GetString(1), reader.GetDouble(2), reader.GetInt32(3),
                     reader.GetInt32(4), reader.GetInt32(5), reader.GetInt32(6) != 0, reader.GetString(7),
-                    reader.IsDBNull(8) ? null : reader.GetString(8), reader.GetString(9)));
+                    reader.IsDBNull(8) ? null : reader.GetString(8), reader.GetString(9), reader.GetString(10)));
             return rows;
         }
     }
