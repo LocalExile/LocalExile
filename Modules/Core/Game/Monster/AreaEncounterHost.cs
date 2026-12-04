@@ -101,27 +101,30 @@ public static partial class Game
         AsPlayer(runner, updates, () => StepEncounters(area, runner));
 
     // Bind first: only genuinely per-player state (blockers, exposures, private entities) belongs there; a record about
-    // a shared monster or scene is area-routed by AreaDelta, so it stays in Step. Atlas runs last so it sees any
-    // monster change made by an earlier row in this pass.
+    // a shared monster or scene is area-routed by AreaDelta, so it stays in Step. Exact-area rows run first; the
+    // all-area rows (the Atlas family) run last, as the old trailing `AtlasBosses.Tick` did.
     static async Task StepEncounters(GameArea area, Player runner)
     {
         var rows = RegistrationsFor(runner.Layout.Id);
-        if (rows.Count > 0)
+        if (rows.Count > 0) await StepRows(area, runner, rows);
+        var everyArea = RegistrationsFor(EncounterRegistration.AllAreas);
+        if (everyArea.Count > 0) await StepRows(area, runner, everyArea);
+    }
+
+    static async Task StepRows(GameArea area, Player runner, IReadOnlyList<EncounterRegistration> rows)
+    {
+        var runtime = HostFor(area);
+        var viewers = CampaignBossHelpers.ActivePlayers(runner);
+        double now = AreaTime(runner);
+        await RunEncounterRows(runtime, rows, viewers, runner, now, () => new EncounterContext
         {
-            var runtime = HostFor(area);
-            var viewers = CampaignBossHelpers.ActivePlayers(runner);
-            double now = AreaTime(runner);
-            await RunEncounterRows(runtime, rows, viewers, runner, now, () => new EncounterContext
-            {
-                Area = area,
-                Instance = runner.Instance,
-                Rng = new(runner.Frames.Rng),
-                Output = new(),
-                Formulas = new(),
-                Combat = new(),
-            });
-        }
-        await AtlasBosses.Tick(runner);
+            Area = area,
+            Instance = runner.Instance,
+            Rng = new(runner.Frames.Rng),
+            Output = new(),
+            Formulas = new(),
+            Combat = new(),
+        });
     }
 
     /// <summary>The pass body: every viewer is bound to each running encounter before that encounter's one step. A row's

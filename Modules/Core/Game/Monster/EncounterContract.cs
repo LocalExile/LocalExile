@@ -86,7 +86,12 @@ internal sealed class EncounterRng(Random random)
 
 /// <summary>A registered factory for one encounter family in one area. The host keeps one live object per
 /// <c>(GameArea, Name)</c> and replaces the factory, not the live object, on a repeated registration.</summary>
-internal sealed record EncounterRegistration(string Area, string Name, Func<EncounterContext, IEncounter> Factory);
+internal sealed record EncounterRegistration(string Area, string Name, Func<EncounterContext, IEncounter> Factory)
+{
+    /// <summary>Registered under this area id, the row runs in every area after that area's exact rows. The Atlas
+    /// family needs it: its bosses appear in many map/arena areas, so a list of area ids would drift from the data.</summary>
+    internal const string AllAreas = "*";
+}
 
 /// <summary>The transitional adapter for today's <see cref="Game.EncounterBinding"/> rows: same delegates, same order,
 /// one object per instance. A family replaces this with its own <see cref="IEncounter"/> in its migration commit.</summary>
