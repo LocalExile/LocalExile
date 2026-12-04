@@ -70,7 +70,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   threshold, per-dagger suppression and the shield, claw and dual-wield effects.
   Staff Mastery can recover life from blocked attacks while wielding the staff.
   Not checked live: the socket, ring and amulet conditions, Claw2, Leech2 and Reservation2.
-- Hierophant (8/8 nodes; Brand damage and Sign of Purpose recall). Docs: [Hierophant](../docs/game/hierophant.md).
+- Hierophant (8/8 nodes; Brand damage, Sign of Purpose recall and activation from 75% attached duration). Docs: [Hierophant](../docs/game/hierophant.md).
 - Ordinary ascendancy notables (checked offline, not live): Assassin Mistwalker and Toxic Delivery; Deadeye Focal Point,
   Far Shot, Endless Munitions and Occupying Force; Inquisitor Instruments of Zeal; Chieftain Ngamahu, Flame's Advance;
   Occultist Vile Bastion and Unhallowed Rite; Elementalist Liege of the Primordial; Gladiator More Than Skill; Guardian
