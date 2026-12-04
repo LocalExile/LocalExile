@@ -659,11 +659,14 @@ public static partial class Game
         definition.Corpse && (definition.Family != "Zombie" || GolemStat(playerStats, Stat.RaiseZombieDoesNotUseCorpses) == 0);
 
     static SpawnedMonster? SummonCorpse(Player player, (int X, int Y) aim, uint target, double radius = 15,
-        bool cannotUseSpectreCorpses = false, SpawnedMonster? preferred = null, bool raisingSpectre = false)
+        bool cannotUseSpectreCorpses = false, SpawnedMonster? preferred = null, string? family = null, bool raisingSpectre = false)
     {
+        bool hooked = family is not null && GameEvents.CorpseRaisable.Any;
+        bool isSpectre = raisingSpectre || family == "Spectre";
         bool Allowed(SpawnedMonster m) => m.Hostile && m.Dead && !m.CorpseConsumed && !m.Ailments.Shattered
-            && (!raisingSpectre || m.Effects[Stat.CannotBeUsedAsMinion] == 0)
-            && CorpseTypeAllowsUse(m, minionSkill: true, cannotUseSpectreCorpses) && m.Rarity != MonsterRarity.Unique;
+            && ((hooked ? GameEvents.RunCorpseRaisable(player, m, family!) : null)
+                ?? ((!isSpectre || m.Effects[Stat.CannotBeUsedAsMinion] == 0)
+                    && CorpseTypeAllowsUse(m, minionSkill: true, cannotUseSpectreCorpses) && m.Rarity != MonsterRarity.Unique));
         // The corpse the cast was planned on, while it is still present and usable; otherwise the lookup runs as it always did.
         if (preferred is not null && Allowed(preferred)
             && (preferred.ObjectId != 0
@@ -688,7 +691,7 @@ public static partial class Game
         var gem = SupportedSkill(player, skillId);
         if (!SummonNeedsCorpse(definition, new Dictionary<uint, int>(CharacterPlayerStats(player)))) return true;
         corpse = SummonCorpse(player, aim, target, cannotUseSpectreCorpses: GolemStat(gem.Stats, Stat.CannotUseSpectreCorpses) != 0,
-            raisingSpectre: definition.Family == "Spectre");
+            family: definition.Family, raisingSpectre: definition.Family == "Spectre");
         return corpse is not null;
     }
 
@@ -874,7 +877,7 @@ public static partial class Game
         if (restoredVariety is null && SummonNeedsCorpse(definition, playerStats))
         {
             corpse = SummonCorpse(player, aim, target, cannotUseSpectreCorpses: GolemStat(gem.Stats, Stat.CannotUseSpectreCorpses) != 0,
-                preferred: plannedCorpse, raisingSpectre: definition.Family == "Spectre");
+                preferred: plannedCorpse, family: definition.Family, raisingSpectre: definition.Family == "Spectre");
             if (corpse is null) return 0;
             if (definition.Family == "Spectre") corpseVariety = corpse.Variety;
             aim = corpse.Walk.Position(AreaTime(player));

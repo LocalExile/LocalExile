@@ -52,6 +52,11 @@ converted portion reaches the next type and can be converted again. Skill conver
 conversion fills whatever remains of the 100% cap, and the final conversion for a pair is stored as a whole percent,
 as in Path of Building. Gains are added to the destination without reducing the source, matching the wiki's
 "gain as extra" rule.
+A chance to gain 25/50/100% of non-chaos damage as extra chaos (Harness the Void) rolls each chance per hit and gains
+the sum of the rolled percents. It is still a gain: `PlayerHitDamage.Resolve` keeps the modified chaos of a 100% gain
+on the packet and the hit roll adds the rolled share. Avatar of Fire prohibits the chaos gain. Bloodlust scales its
+physical-origin share against bleeding enemies. Brands, reservation hits, traps, mines, spell totems, Void Shot and
+player-owned corpse explosions roll the owner's chances. Minion attacks use the minion's own stats.
 
 A player hit on a monster rolls each type once and then takes the monster's own base resistance on each type
 (MonsterResistanceCatalog, §4), before the critical multiplier and the life update. A monster's attack on the player

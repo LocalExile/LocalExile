@@ -335,10 +335,39 @@ public static class AstrolabesAndVaults
         bool regionUpdated = false;
         bool regionCompleted = false;
         byte completedQuadrant = 0;
+        bool collapseFromDifferentMap = (global::Game.MapModsOf(player)?.Get(Stat.MapShapedRegionCollapsesFromDifferentMap) ?? 0) > 0;
 
         Saves.Atomically(() =>
         {
             var regions = LoadShapedRegions(data);
+            if (collapseFromDifferentMap)
+            {
+                for (int i = 0; i < regions.Count; i++)
+                {
+                    var target = regions[i];
+                    if (!target.RemainingNodeIds.Contains(node.Id)) continue;
+                    var others = target.RemainingNodeIds.Where(id => !string.Equals(id, node.Id, StringComparison.Ordinal)).ToList();
+                    if (others.Count > 0)
+                    {
+                        var rng = global::Game.AreaRng(player);
+                        target.RemainingNodeIds.Remove(others[rng.Next(others.Count)]);
+                    }
+                    else
+                    {
+                        target.RemainingNodeIds.Remove(node.Id);
+                    }
+                    regionUpdated = true;
+                    if (target.RemainingNodeIds.Count == 0)
+                    {
+                        regionCompleted = true;
+                        completedQuadrant = target.QuadrantId;
+                        regions.RemoveAt(i);
+                    }
+                    SaveShapedRegions(data, regions);
+                    break;
+                }
+                return;
+            }
             for (int i = 0; i < regions.Count; i++)
             {
                 if (!regions[i].RemainingNodeIds.Remove(node.Id)) continue;
