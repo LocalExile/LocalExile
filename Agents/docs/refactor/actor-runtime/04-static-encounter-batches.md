@@ -1,6 +1,6 @@
 # 04 - Static encounter batches (Act 6-10)
 
-Status: in progress (Batch A closed; Batch B next). Depends on
+Status: in progress (Batches A-B closed; Batch C next). Depends on
 [01](01-area-controller-host.md). Parent: [PLAN.md](PLAN.md).
 
 ## Goal
@@ -146,6 +146,9 @@ markers are area broadcasts and stay in `Step`). `Act6To8SideBossPolish` later h
 | `MaligaroSanctumEncounter` | `2_7_5_map` | Maligaro + Black Death + Fidelitas |
 | `RalakeshEncounter` | `2_7_7` | four avatars, shared phase |
 
+`Bind`: both `null`. The caustic/desecrate exposures are created and reset inside `Step` over
+`ActivePlayers`, and the boss bar is an area broadcast; neither has per-viewer setup to bind.
+
 Gruthkul (`2_7_9`) is the table's first row from stage 1.
 
 ### Batch C - Act 8
@@ -186,10 +189,15 @@ Gruthkul (`2_7_9`) is the table's first row from stage 1.
    - The two zero-`Bind` cases, one commit each in the original plan; they are mechanically identical.
 5. **`refactor(act6): drop the migrated per-fight gates and ticks`** (`722e6b7e6`)
    - Deletes the four `Gate`s and old `Tick`s after Batch A's solo/co-op check.
-6. Batch B-E: one family per batch, one class/pair per commit.
-7. **`chore(actor-runtime): audit the static encounter lifecycle`**
+6. **`refactor(act7): own Maligaro and Ralakesh from the host`** (`48f82a455`)
+   - `HostStep` + `FightFor`; `Bind` is `null` for both; atomic registration removes the two
+     `AreaTick` rows.
+7. **`refactor(act7): drop the migrated per-fight gates and ticks`** (`7a06be2fd`)
+   - Deletes both `Gate`s and old `Tick`s after Batch B's solo/co-op check.
+8. Batch C-E: one family per batch, one class/pair per commit.
+9. **`chore(actor-runtime): audit the static encounter lifecycle`**
    - List every remaining `AreaTick`; decide each unused hook.
-8. **`docs(actor-runtime): record the static encounter evidence`**
+10. **`docs(actor-runtime): record the static encounter evidence`**
 
 Do not register a binding and leave the `AreaTick` row live: both would step the fight. Do not
 combine two families in one commit.
@@ -265,6 +273,46 @@ party 257 -> `party:accept 257`):
 
 Batch A then removed its rollback lines: `722e6b7e6` deletes the four `Fight.Gate`s and the old
 public `Tick`s; the host is the only path.
+
+Stage 4 Batch B, 2026-12-04, branch `refactor/actor-runtime-stage-1`.
+
+Commits: `48f82a455` Maligaro + Ralakesh, `7a06be2fd` gates/ticks removed.
+
+Automated:
+
+- Focused set (host table, controllers, campaign parity, boss kits): 24/24 after both commits.
+- Full Gateway stage gate: 1466 passed, 1 skipped
+  (`PublishedGmCommandsTests.Published_mod_sends_position_and_death_screen`), 0 failed on the
+  final Batch B head `7a06be2fd` (1467 total).
+- `AreaEncounterHostTests` is unchanged; both classes register through the same table.
+
+Live solo, real client, level 90, god mode:
+
+- Maligaro (`2_7_5_map`, instance 2, seed 530214678): one
+  `Maligaro Sanctum controller active for 0x8000001 (phases done 0)`; `Whirling Blades`,
+  `Teleport Slam` and `Telekinetic Blades` on cadence.
+- `/kill Maligaro` was clamped at 66% (`408787/619375`) and the fight logged
+  `Maligaro 0x8000001: Vanished -> Black Death 0x8000002 enters`; Black Death then cast
+  `Caustic Mortar Barrage` and `Caustic Nova` from the same single step.
+- The Black Death intermission was not completed in this run: the second `/kill` left her at
+  `2534/101122`, a non-lethal floor this class does not set (open note in [SESSION.md](SESSION.md)).
+- Ralakesh (`2_7_7`, instance 3, seed 930397927): one
+  `Ralakesh controller active for Greust, Lord of the Forest (0x8000001, blessed=False)`;
+  `[Greust] Spear Barrage` on cadence. `/kill Greust` was clamped at 50% (`121894/243789`),
+  then `Ralakesh: Greust ... possessed - empowered Blessing skills active` and
+  `[Ralakesh] Blessing heal`; the next kill logged
+  `Ralakesh avatar defeated; spirits, bandits, and hazards cleared` once.
+
+Co-op, Ralakesh (`2_7_7`), party formed through the client bridge (`party:invite GruthkulBuddy`
+-> server party 257 -> `party:accept 257`):
+
+- The server logged `Party bonus (2 players)` and `party modifiers` for both connections.
+- B entered with `transfer: joins party instance 4` and the instance-4 ticket. The fight had been
+  started once by A at 15:42:18; B's join produced no second `Ralakesh controller active`.
+- A and B both stood in the arena: each `[Greust] Spear Barrage` was one cast, logged as the same
+  packet hex on both connections; B also received the monster's `where the area has it` record.
+- The 50% possession and the final kill ran once for the instance (`Greust possessed`, one
+  `Ralakesh avatar defeated`) while both connections were subscribed.
 
 ## Research notes
 

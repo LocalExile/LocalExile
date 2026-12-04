@@ -1,7 +1,7 @@
 # Session state — actor-runtime refactor
 
-Updated: 2026-12-04 (Stage 4 Batch A closed; Batch B next; full Gateway suite running)
-Branch: `refactor/actor-runtime-stage-1`; HEAD `722e6b7e6`
+Updated: 2026-12-04 (Stage 4 Batches A-B closed; Batch C next; full Gateway suite green)
+Branch: `refactor/actor-runtime-stage-1`; HEAD `7a06be2fd`
 Local base: `18ec3c584` (planning docs head); no PR, no push.
 Docs: `Agents/docs/refactor/actor-runtime/` (`PLAN.md`, `00`-`06`, `RESEARCH.md`, this file).
 
@@ -24,7 +24,7 @@ diff review (`Code Reviewer`) -> suites + live -> docs/status. Verify every suba
 | 1 host + Gruthkul | delivered | one area pass; `AreaTick` removed; `Fight.Gate` gone |
 | 2 Gruthkul model | delivered | per-fight `BossEncounter`/`PhaseController`; gate authoritative |
 | 3 Atlas host | delivered | one `TickFight` per area; all viewers bound; executor swings |
-| 4 static batches | in progress | Batch A closed (Act 6); Batch B next |
+| 4 static batches | in progress | Batches A-B closed (Act 6-7); Batch C next |
 | 5 King | planned | store/cancel the long task |
 | 6 final validation | planned | remove scaffolding, full matrix |
 
@@ -32,20 +32,23 @@ diff review (`Code Reviewer`) -> suites + live -> docs/status. Verify every suba
 
 - Batch A code: `1d7fbc64d` table + Gruthkul, `7773ebc65` Ryslatha, `7fcb91834` Abberath,
   `38f993814` Tukohama + Shavronne, `722e6b7e6` removed their `Gate`/old `Tick`.
+- Batch B code: `48f82a455` Maligaro + Ralakesh, `7a06be2fd` removed their `Gate`/old `Tick`.
 - Dev tooling: `ecae712ca` party invite/accept in the client bridge.
-- Docs: `04` + `SESSION.md` modified, uncommitted; last docs commit `cbe709d79`.
-- Full Gateway suite on `722e6b7e6`: **1466 passed, 1 skipped, 0 failed** (1467 total).
-- Next: Batch B (`MaligaroSanctumEncounter` `2_7_5_map`, `RalakeshEncounter` `2_7_7`).
+- Docs: `04` + `SESSION.md` modified, uncommitted; last docs commit `0f23485a2`.
+- Full Gateway suite on `7a06be2fd`: **1466 passed, 1 skipped, 0 failed** (1467 total); focused
+  Batch B set 24/24.
+- Next: Batch C (`TolmanEncounter`, `GemlingLegionEncounter`, `DawnDuskEncounters`,
+  `Act6To8SideBossPolish`).
 
 ## Next exact actions
 
-1. Wait for the suite; commit `docs(actor-runtime): close Batch A` (stage doc, SESSION, PLAN if
+1. Wait for the suite; commit `docs(actor-runtime): close Batch B` (stage doc, SESSION, PLAN if
    needed).
-2. Batch B: read both classes; split genuinely per-player setup into `Bind` (bar/markers are area
+2. Batch C: read each class; split genuinely per-player setup into `Bind` (bar/markers are area
    broadcasts and stay in `Step`); register atomically with removing the `AreaTick` row; keep
-   `Tick`/`Gate` as rollback; solo + co-op; then batch-end delete `Gate`/`Tick`.
-3. Batch C (Tolman, Gemling, DawnDusk, SideBossPolish 6 areas), D (Act 9), E (Act 10) with the same
-   pattern.
+   `Tick`/`Gate` as rollback; solo + co-op; then batch-end delete `Gate`/`Tick`. `DawnDusk` needs
+   one binding per area; `SideBossPolish` has 6 areas.
+3. Batch D (Act 9) and E (Act 10) with the same pattern.
 4. Stage 4 close: lifecycle audit, docs, status line.
 
 ## Research links (read in full; details/limits in RESEARCH.md)
@@ -128,12 +131,16 @@ Static encounters:
 
 Live tooling:
 - Party: `party:invite <name>` sends C→S 0x93 with compact `WStr`; `party:accept [id]` sends C→S
-  0x95 (6 bytes, u32 BE). The server's S→C 0xa9 invite hook is unreliable; take the party id from
-  `[party] sending invite party=N` in the Gateway log and pass it explicitly. This formed a real
-  2-player party (`Party bonus (2 players)`).
+  0x95 (6 bytes, u32 BE). The invite is accepted server-side without a readable S→C 0xa9 in the
+  bridge (the hook is unreliable); the first party after a Gateway restart is id **257**
+  (`nextId` starts at 0x100 and `Allocate` pre-increments). For later parties pass the known id,
+  or re-add a temporary `[party]` log in `PartyRoster.InviteHuman`. This formed a real 2-player
+  party (`Party bonus (2 players)`).
 - Frida bridge needs frida 17.9.1 with `frida.RPCException` read from `frida.core`; `.venv` is
   local (gitignored). Local accounts: `offline` (GruthkulTest), `offline2` (GruthkulBuddy),
-  `offline3` (GruthkulSaved), passwords `localdev1/2/3`.
+  `offline3` (GruthkulSaved), passwords `localdev1/2/3`. Log in with `login:offline2` /
+  `login:offline3`; `login:offline` always means the `offline` account (a wrong password returns
+  result 6).
 - Useful commands: `/god immune`, `/set_level 90`, `/set_stat physical_damage_+% <n>`, `/kill <id>`,
   `/spawn_mob <row@level>`, `/goto <area>`, `/tp x y`.
 
@@ -141,7 +148,11 @@ Open:
 - "Boss runs in place" reported during co-op; movement code untouched. `CastAction` orders a
   zero-length walk at the boss's cell for casts. Reproduce on base `18ec3c584` with the same
   area/seed before calling it a regression.
-- `Tick` public fallback was deleted for Batch A; mod-visible API risk is recorded in the stage doc.
+- Black Death (`2_7_5_map`) stayed at `2534/101122` under repeated `/kill` after the first hit took
+  her to 2.5%; the class sets no `OnNonLethalZero`, and the ownership move did not change the damage
+  path. Reproduce with normal player damage on base `18ec3c584` before calling it a bug.
+- The public `Tick` fallback was deleted for Batches A-B; mod-visible API risk is recorded in the
+  stage doc.
 
 ## Evidence / suites
 
@@ -150,6 +161,15 @@ Open:
 - Solo: Ryslatha `Parasite Spit`; Abberath `Meteor Upheaval` + markers; Tukohama `Sunder`;
   Shavronne `Lightning Pulse`/`Summon Tome`. One controller per instance.
 - Co-op Abberath: party instance 2; B got all jump-out markers; one fight; bind path exercised.
+- Stage 4 Batch B: focused 24/24; full Gateway 1466 passed / 1 skipped / 0 failed on `7a06be2fd`
+  (1467 total).
+- Solo Maligaro (`2_7_5_map`): one controller, `Whirling Blades`/`Teleport Slam`/`Telekinetic
+  Blades`; `/kill` clamped at 66% and `Vanished -> Black Death` with her `Caustic Mortar Barrage` and
+  `Caustic Nova`.
+- Solo Ralakesh (`2_7_7`, Greust): one controller, `Spear Barrage`; `/kill` clamped at 50%,
+  possession + `Blessing heal`, then kill and one `Ralakesh avatar defeated` cleanup.
+- Co-op Ralakesh: party 257, B `transfer: joins party instance 4`, one controller, the same cast
+  packet hex to both connections, phase and kill once for the instance.
 - Stage 3: full Gateway 1465/1466; Shaper `started=14 completed=14 invariant=ok`; Maven
   `started=47 completed=46 active=1`; co-op bind path; hot reload resets the fight.
 - Stage 2: enrage once at 50% (`337554 -> 168777`); hot reload restores `enraged=True` with no
@@ -158,7 +178,8 @@ Open:
 
 ## Commits / rollback
 
-- Stage 4: `1d7fbc64d`, `7773ebc65`, `7fcb91834`, `38f993814`, `722e6b7e6`; tooling `ecae712ca`.
+- Stage 4: `1d7fbc64d`, `7773ebc65`, `7fcb91834`, `38f993814`, `722e6b7e6` (Batch A);
+  `48f82a455`, `7a06be2fd` (Batch B); tooling `ecae712ca`.
 - Stage 3: `a10bf5e26`, `d5c3c3aa7`, `baa5eddb9`, `974c2bb1d`, `f32433cf6`; docs `6f8a2f5e0`,
   `7b4fb00ce`.
 - Stage 2: `e3fc6e498`, `1cc4e193f`, `8d1f47d76`; docs `81f28b9d5`.
@@ -168,7 +189,7 @@ Open:
 
 ## Open questions for the next session
 
-- Does Batch B have any genuinely per-player setup (blockers/private entities), or is `Bind` null?
+- Does Batch C have any genuinely per-player setup (blockers/private entities), or is `Bind` null?
 - Which static classes use `ActivePlayers` for per-viewer sends that must stay in `Step`?
 - Does `Act6To8SideBossPolish` need one binding per area or one row with area dispatch?
 - Is a real-client co-op action sample still needed for Abberath, or is the marker/bind proof enough?
