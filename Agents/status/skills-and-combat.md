@@ -141,6 +141,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) Â§4â€“5, [20](../docs/protocol/20-damage.md) Â§2h.
 - Armour, Evasion and Energy Shield from passives and equipment, Iron Reflexes and Chaos Inoculation. A change of
   maximum Energy Shield keeps the current percentage.
+  "+X to Armour and Evasion Rating" adds X to both ratings.
   Docs: [11](../docs/protocol/11-skills.md) Â§4, [13](../docs/protocol/13-items.md) Â§2.
 - Gem skills, their projectiles and triggered releases, including linked summons and Desecrate's corpses and chaos
   ground.
