@@ -3,7 +3,7 @@
 An ascendancy is a second class chosen for an existing character.
 This change supplies the server's choice and passive-point lifecycle through chat commands.
 The Ascendancy Chamber's font opens the native class selector (S→C 0x7b kind 0x0a; the client picks the selector for an
-unascended class byte, else the passive tree) and its Ascend sends C→S 0x39 with the Ascendancy.dat row (0x3a: a
+unascended class byte or a tree with no main ascendancy node, else the passive tree) and its Ascend sends C→S 0x39 with the Ascendancy.dat row (0x3a: a
 Descendancy row). It does not implement every special effect of the 19 Phrecia classes.
 
 ## What can be used
@@ -75,9 +75,9 @@ times an ordinary passive's gold at the character's level (one per refund point 
 gold, as an ordinary node. Refund All (0x37) and `/reset_passives` affect ordinary nodes only. Not checked live.
 The server refuses any refund that would disconnect a branch or remove ordinary points that are still spent.
 Refund the dependent ordinary nodes first.
-Once all ascendancy nodes (descendancy ones included) are refunded, `/ascendancy normal <name>`, or the Altar's
-selector in any Labyrinth's Ascendancy Chamber (C→S 0x39), can choose another ordinary class. Whether the client offers
-the selector to an ascended character with no points spent is not traced live.
+Once all main ascendancy nodes are refunded, `/ascendancy normal <name>`, or the Altar's selector in any Labyrinth's
+Ascendancy Chamber (C→S 0x39; the client offers it again then, statically traced at `0x140dcb330`), can choose another
+ordinary class; descendancy nodes do not block it. Not checked live.
 
 ## Saves and validation
 
