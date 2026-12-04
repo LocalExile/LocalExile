@@ -642,13 +642,15 @@ public static class MercenaryEquipment
         int incEs = stats.GetValueOrDefault(Stat.MaximumEnergyShieldPlusPct);
         uint maxEs = (uint)Math.Max(0, (long)Math.Round(baseEs * Math.Max(0, 1 + incEs / 100.0)));
 
-        int baseArmour = stats.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating);
+        // "+X to Armour and Evasion Rating" adds X to each rating.
+        int armourAndEvasion = stats.GetValueOrDefault(Stat.BasePhysicalDamageReductionAndEvasionRating);
+        int baseArmour = stats.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating) + armourAndEvasion;
         int incArmour = stats.GetValueOrDefault(Stat.PhysicalDamageReductionRatingPlusPct)
             + stats.GetValueOrDefault(Stat.CombinedArmourAndEvasionRatingPlusPct);
         int finalArmour = Math.Max(0, (int)Math.Round(baseArmour * Math.Max(0, 1 + incArmour / 100.0)
             * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.DeterminationAuraArmourPlusPctFinal) / 100.0)));
 
-        int baseEvasion = (Monsters.BaseEvasion(mercLevel) ?? 0) + stats.GetValueOrDefault(Stat.BaseEvasionRating);
+        int baseEvasion = (Monsters.BaseEvasion(mercLevel) ?? 0) + stats.GetValueOrDefault(Stat.BaseEvasionRating) + armourAndEvasion;
         int incEvasion = stats.GetValueOrDefault(Stat.EvasionRatingPlusPct)
             + stats.GetValueOrDefault(Stat.CombinedArmourAndEvasionRatingPlusPct);
         int finalEvasion = Math.Max(0, (int)Math.Round(baseEvasion * Math.Max(0, 1 + incEvasion / 100.0)
