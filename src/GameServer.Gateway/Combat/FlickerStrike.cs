@@ -40,4 +40,97 @@ public static class FlickerStrike
         }
         return best;
     }
+
+    /// <summary>A uniformly random hostile monster in range (for Multistrike repeat auto-targeting), or null when none is in range.</summary>
+    public static (uint Id, (int X, int Y) At)? PickRandom(IEnumerable<(uint Id, (int X, int Y) At, int Size, bool Hostile)> monsters,
+        (int X, int Y) player, int range, Random rng)
+    {
+        (uint Id, (int X, int Y) At)? picked = null;
+        int seen = 0;
+        foreach (var (id, at, size, hostile) in monsters)
+        {
+            if (!hostile || !InRange(player, at, size, range)) continue;
+            seen++;
+            if (rng.Next(seen) == 0) picked = (id, at);
+        }
+        return picked;
+    }
+
+    /// <summary>Preferred outer radius around a monster of <paramref name="monsterSize"/> for Flicker Strike's landing ring.</summary>
+    public static int LandingOuterRadius(int monsterSize)
+    {
+        int size = Math.Max(0, monsterSize);
+        int minDist = Math.Max(2, size + 1);
+        return Math.Max(minDist + 2, size + 3);
+    }
+
+    /// <summary>Picks a random reachable cell around <paramref name="target"/> instead of stacking on its center,
+    /// preferring positions away from <paramref name="playerAt"/> so repeated strikes on a single target flicker around it.</summary>
+    public static (int X, int Y) PickLanding((int X, int Y) playerAt, (int X, int Y) target, int monsterSize,
+        (int X, int Y) fallback, Func<int, int, bool> canStand, Random rng)
+    {
+        int size = Math.Max(0, monsterSize);
+        int minDist = Math.Max(2, size + 1);
+        int maxDist = LandingOuterRadius(size);
+        int minDistSq = minDist * minDist;
+        int maxDistSq = maxDist * maxDist;
+        int minStep = Math.Max(3, minDist);
+        int minStepSq = minStep * minStep;
+
+        (int X, int Y) preferred = fallback, ringOther = fallback, innerOther = fallback;
+        int preferredCount = 0, ringOtherCount = 0, innerOtherCount = 0;
+
+        for (int dy = -maxDist; dy <= maxDist; dy++)
+        {
+            int dySq = dy * dy;
+            int y = target.Y + dy;
+            for (int dx = -maxDist; dx <= maxDist; dx++)
+            {
+                int dSq = dx * dx + dySq;
+                if (dSq == 0 || dSq > maxDistSq) continue;
+                int x = target.X + dx;
+                if (x == playerAt.X && y == playerAt.Y) continue;
+
+                bool inRing = dSq >= minDistSq;
+                if (preferredCount > 0)
+                {
+                    if (!inRing) continue;
+                    int sdx = x - playerAt.X, sdy = y - playerAt.Y;
+                    if (sdx * sdx + sdy * sdy < minStepSq) continue;
+                    if (!canStand(x, y)) continue;
+                    preferredCount++;
+                    if (rng.Next(preferredCount) == 0) preferred = (x, y);
+                    continue;
+                }
+
+                if (ringOtherCount > 0 && !inRing) continue;
+                if (!canStand(x, y)) continue;
+
+                if (inRing)
+                {
+                    int sdx = x - playerAt.X, sdy = y - playerAt.Y;
+                    if (sdx * sdx + sdy * sdy >= minStepSq)
+                    {
+                        preferredCount = 1;
+                        preferred = (x, y);
+                    }
+                    else
+                    {
+                        ringOtherCount++;
+                        if (rng.Next(ringOtherCount) == 0) ringOther = (x, y);
+                    }
+                }
+                else
+                {
+                    innerOtherCount++;
+                    if (rng.Next(innerOtherCount) == 0) innerOther = (x, y);
+                }
+            }
+        }
+
+        if (preferredCount > 0) return preferred;
+        if (ringOtherCount > 0) return ringOther;
+        if (innerOtherCount > 0) return innerOther;
+        return fallback;
+    }
 }

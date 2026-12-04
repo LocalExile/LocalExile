@@ -2,6 +2,7 @@ using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
+using ClientPathfinder = GameServer.Core.World.ClientPathfinder;
 
 public static partial class Game
 {
@@ -35,31 +36,146 @@ public static partial class Game
         });
     }
 
-    /// <summary>Where Flicker Strike takes the player: the monster the client's action picks (FlickerStrike) and the
-    /// landing next to it. Null when no monster is in range: the use is then refused (FlickerRefused).</summary>
+    /// <summary>Where Flicker Strike takes the player: a reachable monster in range (nearest to aim / clicked on initial
+    /// cast, or uniformly random on Multistrike repeats) and a random reachable landing beside it. Null when no
+    /// reachable monster is in range: the use is then refused (FlickerRefused) without spending mana or charges.</summary>
     public static (uint Id, (int X, int Y) At, (int X, int Y) Landing)? FlickerDestination(Player player, int effect,
-        ushort skillId, (int X, int Y) playerAt, (int X, int Y) aim, uint clicked, double now)
+        ushort skillId, (int X, int Y) playerAt, (int X, int Y) aim, uint clicked, double now, bool randomTarget = false)
     {
         var stats = SupportedSkill(player, skillId).Stats;
         int range = FlickerStrike.Range(GolemStat(stats, Stat.FlickerStrikeTeleportRangePlusPct),
             GolemStat(stats, Stat.ApplyCutDebuffOnHit) != 0);
-        var monsters = new List<(uint, (int, int), int, bool)>();
+        var monsters = new List<(uint Id, (int X, int Y) At, int Size, bool Hostile)>();
         foreach (var (id, m) in player.Area.Monsters)
         {
-            if (m.Dead || m.Life <= 0 || m.OwnerId is not null || MonsterAsleep(player, id)
+            if (m.Dead || m.Life <= 0 || m.OwnerId is not null || m.WorldHidden || MonsterAsleep(player, id)
                 || player.Instance is not null && !MonsterShown(player, id)) continue;
+            var effects = m.Effects;
+            if (effects[Stat.BaseCannotBeDamaged] > 0
+                || effects[Stat.IgnoredByEnemyTargetSelection] != 0
+                || effects[Stat.IsTrapObject] != 0
+                || effects[Stat.IsRemoteMine] != 0
+                || effects[Stat.IsWaterSphereOwnerId] != 0) continue;
             monsters.Add((id, m.Walk.Position(now), Math.Clamp((m.Variety?.ObjectSize ?? 1) - 1, -1, 127), m.Hostile));
         }
-        if (FlickerStrike.Pick(monsters, playerAt, aim, range, clicked) is not { } pick) return null;
-        return (pick.Id, pick.At, MovementLanding(player, effect, playerAt, pick.At));
+        var rng = AreaRng(player);
+        int blocked = 0;
+        while (monsters.Count > 0)
+        {
+            var picked = randomTarget
+                ? FlickerStrike.PickRandom(monsters, playerAt, range, rng)
+                : FlickerStrike.Pick(monsters, playerAt, aim, range, clicked);
+            if (picked is not { } pick) break;
+            var direct = MovementLanding(player, effect, playerAt, pick.At);
+            if (TryFlickerLandingAround(player, effect, stats, playerAt, pick.Id, pick.At, direct, range, rng) is { } landing)
+                return (pick.Id, pick.At, landing);
+            blocked++;
+            monsters.RemoveAll(entry => entry.Id == pick.Id);
+            if (clicked == pick.Id) clicked = 0;
+        }
+        if (!randomTarget)
+        {
+            double nearest = double.PositiveInfinity;
+            foreach (var entry in monsters)
+            {
+                if (!entry.Hostile) continue;
+                double d = Math.Max(0, Dist(playerAt, entry.At) - Math.Max(0, entry.Size));
+                if (d < nearest) nearest = d;
+            }
+            string detail = blocked > 0 ? $" ({blocked} in-range blocked by obstacle)"
+                : double.IsFinite(nearest) ? $" (nearest {nearest:0.1} > {range})" : " (no awake hostile)";
+            LastFlickerRefusalDetail.AddOrUpdate(player, detail);
+        }
+        return null;
+    }
+
+    static readonly Store<Player, string> LastFlickerRefusalDetail = new();
+
+    static (int X, int Y)? TryFlickerLandingAround(Player player, int effect, IReadOnlyDictionary<uint, int> stats,
+        (int X, int Y) playerAt, uint targetId, (int X, int Y) targetAt, (int X, int Y) direct, int range, Random rng)
+    {
+        var layout = player.Layout;
+        if (layout.Walkable is not { } floor) return direct;
+        player.Area.Monsters.TryGetValue(targetId, out var targetMonster);
+        int size = Math.Clamp((targetMonster?.Variety?.ObjectSize ?? 1) - 1, 0, 127);
+        int outer = FlickerStrike.LandingOuterRadius(size);
+
+        var sight = layout.Sight;
+        var sightBarrier = player.SightBarrier;
+        var barrier = player.Barrier;
+        int strikeReach = MeleeSkillReach(player, WeaponFor(player), effect, stats) + 2;
+        if (OffhandWeaponFor(player) is { } offWeapon)
+            strikeReach = Math.Min(strikeReach, MeleeSkillReach(player, offWeapon, effect, stats) + 2);
+
+        bool InBounds(int x, int y) =>
+            (layout.GridW <= 0 || (uint)x < (uint)layout.GridW)
+            && (layout.GridH <= 0 || (uint)y < (uint)layout.GridH);
+
+        bool WalkableCell(int x, int y) => InBounds(x, y) && floor(x, y) && !barrier.Contains((x, y));
+
+        bool InStrikeReach((int X, int Y) cell) =>
+            targetMonster is null || SwingInReach(player, targetMonster, cell, targetAt, strikeReach);
+
+        bool HasSight((int X, int Y) a, (int X, int Y) b)
+        {
+            foreach (var cell in ClientPathfinder.Line(a, b))
+            {
+                if (sightBarrier.Contains(cell) || sight is not null && sight(cell.X, cell.Y) < 1) return false;
+                if (sight is null && cell != a && (!floor(cell.X, cell.Y) || barrier.Contains(cell))) return false;
+            }
+            return true;
+        }
+
+        int SightCell(int x, int y) =>
+            !InBounds(x, y) || sightBarrier.Contains((x, y)) ? 0
+            : sight is not null ? sight(x, y)
+            : ((x, y) == targetAt || WalkableCell(x, y) ? 1 : 0);
+
+        long ddx = (long)direct.X - targetAt.X, ddy = (long)direct.Y - targetAt.Y;
+        bool directReached = ddx * ddx + ddy * ddy <= (long)outer * outer && HasSight(direct, targetAt);
+        (int X, int Y)? fallback = directReached && InStrikeReach(direct) ? direct : null;
+
+        if (!directReached)
+        {
+            // Direct sight clipped an obstacle (tree, pillar, corner, or solid wall). Allow blinking straight to
+            // the target when a short walkable detour connects to a cell with sight of it; reject sealed walls /
+            // closed doors instead of stopping short and spending a Frenzy Charge to swing at empty air.
+            int mapW = layout.GridW > 0 ? layout.GridW : 4096;
+            int mapH = layout.GridH > 0 ? layout.GridH : 4096;
+            var path = ClientPathfinder.FindPath(playerAt, targetAt, WalkableCell, mapW, mapH,
+                blockers: null, moverSize: 1, minRange: 0, maxRange: Math.Max(outer, strikeReach),
+                tolerance: -1, limit: ClientPathfinder.SearchLimit.Expansions1000,
+                sight: SightCell, precision: 1, out bool reached);
+            if (!reached) return null;
+            double pathLen = 0;
+            for (int i = 1; i < path.Count; i++) pathLen += Dist(path[i - 1], path[i]);
+            if (pathLen > Math.Max(80, range * 2.5)) return null;
+            if (WalkableCell(targetAt.X, targetAt.Y) && InStrikeReach(targetAt))
+                fallback = targetAt;
+            else if (path.Count > 0 && WalkableCell(path[^1].X, path[^1].Y) && InStrikeReach(path[^1]))
+                fallback = path[^1];
+        }
+
+        bool CanStand(int x, int y, int clearance) =>
+            WalkableCell(x, y) && layout.WalkableFor(x, y, clearance)
+            && HasSight(targetAt, (x, y)) && InStrikeReach((x, y));
+
+        (int X, int Y) none = (int.MinValue, int.MinValue);
+        var chosen = FlickerStrike.PickLanding(playerAt, targetAt, size, none, (x, y) => CanStand(x, y, 1), rng);
+        if (chosen == none)
+            chosen = FlickerStrike.PickLanding(playerAt, targetAt, size, none, (x, y) => CanStand(x, y, 0), rng);
+        return chosen != none ? chosen : fallback;
     }
 
     // A Flicker Strike use refused for want of a monster in range (the client sent it for one it had not yet seen die):
     // nothing is paid, so the mana the client spent when it started the use is given back, as for an attack-move.
     public static Task FlickerRefused(Player player,
-        string skill)
+        string skill, (int X, int Y)? playerAt = null)
     {
-        Console.WriteLine($"[gateway] {player.Connection.Remote} {skill}: refused, no monster in range");
+        string where = playerAt is { } p ? $" from ({p.X}, {p.Y})" : "";
+        string detail = LastFlickerRefusalDetail.TryGetValue(player, out var d) ? d : "";
+        LastFlickerRefusalDetail.Remove(player);
+        Console.WriteLine($"[gateway] {player.Connection.Remote} {skill}: refused, no monster in range{where}{detail}");
         return SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} ({skill} refused, cost back)");
     }
 
