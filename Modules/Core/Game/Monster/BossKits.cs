@@ -12,6 +12,14 @@ public static class BossKits
 {
     internal const int GlaceIceNovaEffect = 75;
     internal const int VaultHunterFrenzyEffect = 371;
+    /// <summary>Brutus, Lord Incarcerator and the values his kit is tuned with: his spiked ground (16 cells of area,
+    /// a 0.15 s delay before the impact, impact art for 3.5 s), his chain hook (ranged 30-80, its hit resolved by
+    /// BrutusHookPolish) and his ground slam (ranged so he casts it from afar instead of walking into the player).
+    /// </summary>
+    const string BrutusVariety = "Metadata/Monsters/Brute/BossBrute";
+    public const double BrutusSpikeRadius = 16, BrutusSpikeDelay = 0.15, BrutusSpikeImpactSeconds = 3.5;
+    public const double BrutusHookRange = 80, BrutusHookMinRange = 30, BrutusSlamRange = 80;
+
     static uint ProjectileMinimumRangeStat;
     static uint LeapSlamMinimumDistanceStat;
 
@@ -369,8 +377,55 @@ public static class BossKits
         var catalog = SkillsFor(player);
         if (!IsKitBoss(catalog, variety) && !(unique && UniqueEffects(catalog, variety).Count > 1)) return [];
         IReadOnlyList<int> effects = unique ? UniqueEffects(catalog, variety) : Effects(catalog, variety);
+        // Brutus, Lord Incarcerator: the whole kit the tables give him, with our tuning for the three abilities that
+        // needed it. His spiked ground places a delayed strike whose impact art is the boss's own spike effect at the
+        // skill's radius, laid out on rings by BossMoves. His chain hook is a ranged skill whose hit BrutusHookPolish
+        // resolves. His ground slam casts from range too, so he does not have to walk into the player for it.
+        if (variety.Id == BrutusVariety)
+            return [.. BuildKit(player, variety, level, effects, defaultAttack: null, unique, keepFirst: true,
+                    modifiers, mapDamage)
+                .Select(entry => entry.Effect switch
+                {
+                    3971 => entry with
+                    {
+                        Attack = entry.Attack with
+                        {
+                            AreaRadius = BrutusSpikeRadius,
+                            Strike = new MonsterDelayedStrike(BrutusSpikeDelay, null, BrutusSpikeArt(),
+                                BrutusSpikeImpactSeconds, false),
+                        },
+                    },
+                    2395 => entry with
+                    {
+                        // The engine contact stays (a clip-only action would leave his AI waiting), but lands no damage:
+                        // BrutusHookPolish applies the skill's own damage where its own hit test lands the hook.
+                        Attack = entry.Attack with
+                        {
+                            Ranged = true,
+                            Range = BrutusHookRange,
+                            Damage = DamagePacket.Empty,
+                        },
+                        MinRange = BrutusHookMinRange,
+                    },
+                    4003 => entry with { Attack = entry.Attack with { Ranged = true, Range = BrutusSlamRange } },
+                    _ => entry,
+                })];
         if (defaultEffect >= 0 && effects.Contains(defaultEffect) && !IsDamageTakenTrigger(catalog, defaultEffect)) effects = [defaultEffect, .. effects.Where(e => e != defaultEffect)];
         return BuildKit(player, variety, level, effects, defaultAttack, unique, keepFirst: true, modifiers, mapDamage);
+    }
+
+    /// <summary>The client's own Brutus spike art: the MiscAnimated row <c>BrutusGroundSpike</c>, looked up by Id so a
+    /// patch that reorders the table cannot move it.</summary>
+    static string BrutusSpikeArt()
+    {
+        const string fallback = "Metadata/Effects/Spells/monsters_effects/act1/brute/spikes/spike.ao";
+        try
+        {
+            foreach (var row in GameServer.Core.ClientTables.TableOrEmpty("MiscAnimated"))
+                if (row.TextOrNull("Id") == "BrutusGroundSpike") return row.TextOrNull("AOFile") ?? fallback;
+        }
+        catch { }
+        return fallback;
     }
 
     /// <summary>The entries of a kit for these effects, in order. <paramref name="keepFirst"/>: the first entry is kept whatever
