@@ -1,6 +1,6 @@
 # 02 - Gruthkul on the shared encounter model
 
-Status: planned. Depends on [01](01-area-controller-host.md). Parent: [PLAN.md](PLAN.md).
+Status: delivered (2026-12-04). Depends on [01](01-area-controller-host.md). Parent: [PLAN.md](PLAN.md).
 
 ## Goal
 
@@ -25,22 +25,27 @@ Make the shared phase/timeline model real on one encounter:
 - Do not migrate another boss.
 - Do not move data to `world.db`.
 
-## Current state
+## Starting state
 
 After stage 1, `GruthkulEncounter.Fight` is the per-instance state:
 
-- `phaseModel` (`GruthkulEncounter.cs:122`) is a local `PhaseController` mirror with two phases.
-- `Step` (`:153`) reads `boss.LifePhases`, checks `CanAdvance`, and calls
-  `LifePhaseGate.Begin`; only when the gate opens does it call `phaseModel.TryAdvance` and apply
-  enrage (`:224-236`). This is the correct authority order and must be kept.
+- `phaseModel` (`GruthkulEncounter.cs:124-128`) is a local `PhaseController` mirror with two phases.
+- `Step` (`:155`) reads `boss.LifePhases`, checks `CanAdvance`, and calls `LifePhaseGate.Begin`;
+  only when the gate opens does it call `phaseModel.TryAdvance` and apply enrage (`:216-229`). This
+  is the correct authority order and must be kept.
 - The timeline types exist (`MonsterEncounterTimeline.cs`): `PhaseController` `:125`,
-  `EncounterTimeline` `:164`, triggers/actions/events `:1-103`.
-- `BossEncounter` (`BossEncounter.cs:6`) takes one `PhaseController` and one `EncounterTimeline` in
-  its constructor. That is safe for a **per-instance** object and unsafe for a singleton registry
-  controller, because `PhaseController` has a mutable index and `EncounterTimeline` has fired
-  flags.
+  `EncounterTimeline` `:164`, triggers/actions/events `:1-104`.
+- `BossEncounter` (`BossEncounter.cs:6`, `internal`) takes one `PhaseController` and one
+  `EncounterTimeline` in its constructor and is an `IMonsterController`. `Bind` registers the
+  timeline per monster (`MonsterAiTimelines.Register(monster, Timeline, AreaTime(player), Phases)`);
+  calling it twice replaces the entry and resets `StartedAt`. Nothing subclasses it in production.
 - `MonsterAiTimelines` (`MonsterAiDebug.cs:18`) registers `(timeline, startedAt, phases)` per
   monster; `Game.Snapshot` already reports the next events.
+- There is no `StartedAt` field on the fight. The first active step is the `initialized` block
+  (`GruthkulEncounter.cs:193-209`).
+- There is no Gruthkul-specific `MonsterControllers` row. The shared `act-6-to-8` predicate
+  (`MonsterControllers.cs:100`) matches Gruthkul's variety and is stateless; the fight must not be
+  added to that registry because it would be a per-process singleton with mutable phases.
 
 This is the key design constraint for the stage: **the model is per instance, the registry is
 stateless.** Do not "solve" it by putting mutable phases in a registry row.
@@ -49,10 +54,11 @@ stateless.** Do not "solve" it by putting mutable phases in a registry row.
 
 ### 1. Definitions
 
-Add immutable factories in `GruthkulEncounter`:
+Add immutable factories in `GruthkulEncounter` (nested `internal`, so a public member never returns
+an internal type):
 
 ```
-static class GruthkulPhases
+internal static class GruthkulPhases
 {
     public static PhaseController New() => new(
     [
@@ -61,25 +67,19 @@ static class GruthkulPhases
     ]);
 }
 
-static class GruthkulTimeline
+internal static class GruthkulTimeline
 {
     public static EncounterTimeline New() => new(
     [
-        // Authored markers for debug and for later stages; one-shot.
         new TimelineEvent(0, null, TargetSelectorKind.Self,
             EncounterAction.SetState("gruthkul.started", 1)),
-        new TimelineEvent(0, new Trigger(TriggerKind.Custom, 0, "enraged"),
-            TargetSelectorKind.Self, EncounterAction.SetState("gruthkul.enraged", 1)),
     ]);
 }
 ```
 
-The exact event list is not a behavior contract. Keep it small and descriptive: start, enrage
-marker, and any one-shot the fight already performs (the enrage roar is a candidate). Repeating
-combat actions stay in `Step`.
-
-If a later stage wants the timeline to execute actions, `Custom` maps to a fight method and the
-event is the only trigger. That is not part of this stage.
+The timeline is a single descriptive start marker. It does not execute: no `Due`, no `Custom`
+mapping, no packet and no state write in this stage. The repeating wave/quake/upheaval cadence stays
+in `Step`.
 
 ### 2. Per-instance adapter
 
@@ -103,10 +103,14 @@ sealed class Fight : BossEncounter
 - Create the fight lazily as today (`Fights.GetValue(player.Instance, _ => new Fight(player))`).
 - Do **not** add this fight to `MonsterControllers`; the registry row remains the Act 6-8
   predicate until the host dispatches controllers in a later stage.
-- `BossEncounter.Bind` is called once when the boss is first found, and registers
-  `Timeline`/`Phases` in `MonsterAiTimelines` for `Game.Snapshot`. If `Bind` cannot be called
-  without a monster (it currently registers per monster), call it from the first `Step` after the
-  boss lookup and guard it with a `bound` flag.
+- Call `Bind` once, as the first statement after `initialized = true` in the first active step. The
+  base registers `Timeline`/`Phases` in `MonsterAiTimelines` for `Game.Snapshot`, and its
+  `Game.AreaTime(player)` equals the step's `now` there. `initialized` is the once-guard; do not add
+  a second `bound` flag, and do not override `Bind` (it has no `now` to choose a start).
+- Set `startedAt = AreaTime(runner)` immediately before `Bind` in the same synchronous block.
+  `MonsterAiTimelines` keeps the debug start; the fight keeps `startedAt` only because
+  `TriggerContext.Elapsed` needs it. `Bind` reads the same area clock and does not yield today, so
+  the two starts cannot drift a frame apart.
 - `HostStep` from stage 1 can call `fight.Tick`/`fight.Step`; keep one entry so the host does not
   need to know about the interface yet.
 
@@ -122,7 +126,7 @@ Keep the existing order, only replace the field:
 
 ```
 var phases = boss.LifePhases!;
-var context = new TriggerContext(elapsed, lifePercent, ...);
+var context = new TriggerContext(now - startedAt, lifePercent);
 if (!enraged && phases.Completed < 1 && Phases.CanAdvance(context)
     && phases.Begin(boss.Life, boss.MaxLife))
 {
@@ -137,48 +141,49 @@ if (!enraged && phases.Completed < 1 && Phases.CanAdvance(context)
 - `CanAdvance` is an observation; `LifePhaseGate.Begin` is still the transition.
 - If the gate fails (for example, the boss is already past the threshold through a save), the
   model must not advance. Call `Phases.Seek(1)` on the same saved-phase path that seeks today
-  (`GruthkulEncounter.cs:193-196`).
-- Add an assertion/log when the model and gate disagree; it is the parity signal for the next
-  stage.
+  (`GruthkulEncounter.cs:200-204`).
+- `TriggerContext.Elapsed` must be `now - startedAt`, not `now`: area time starts at server boot,
+  so an `Elapsed` trigger would be instantly true. `LifePercent` ignores it, so the enrage behavior
+  is unchanged. There is no separate assertion/log: `CanAdvance` is a precondition of `Begin`, so a
+  disagreement branch cannot fire. The live parity signal is `Game.Snapshot`'s phase index against
+  the saved phase.
 
 ### 4. Timeline
 
-On each `Step`, after the boss is known:
+Do **not** call `Timeline.Due` in `Step`. `Due` allocates a list and marks one-shot events fired;
+`Next` filters those same flags, so firing the marker with nothing to execute would only blank the
+debug view. The timeline exists as the registered description of the fight:
 
-```
-double elapsed = now - StartedAt;
-var due = Timeline.Due(elapsed, context);
-foreach (var e in due) RecordEvent(e);   // trace/debug only in this stage
-```
-
-- `StartedAt` is the fight's first active step, not the bind time. Store it explicitly so
-  `Game.Snapshot` and the debug trace agree.
-- `TriggerContext.Custom` maps `"enraged"` to `enraged`; other keys return false.
+- `Bind` registers `Timeline`, the step's `now`, and `Phases` with `MonsterAiTimelines`.
+- `Game.Snapshot` reports `PhaseOf` (the per-fight phase index). The single `At=0` marker is not in
+  `NextEvents` after the first step (`Next` keeps events with `At >= elapsed`); that is intended
+  until a later stage executes events.
 - No event may send a packet, spawn an add or hit a player in this stage. That keeps parity
   trivial and makes the first "execute a timeline event" change a separate, testable commit in
   stage 4/5.
-- `MonsterAiTimelines.Register` gets `Timeline`, `StartedAt`, and `Phases`. `Game.Snapshot` must
-  show the same phase index and next events before and after a reload.
+- The `At=0` marker is a `SetState("gruthkul.started", 1)` description; it is never executed and has
+  no store to write to.
 
 ### 5. Debug surface
 
-- `Game.Snapshot(player, bossId)` already reports phase, current effect, and next encounter
-  events. Verify it shows the Gruthkul timeline after `Bind`.
+- `Game.Snapshot(player, bossId)` already reports phase, current effect and next events. Verify the
+  Gruthkul phase index after `Bind`; the start marker is not expected in `NextEvents` after the
+  first step.
 - Do not add a chat command in Core; `/ai` stays a `gm-commands` mod concern.
 - If a new trace line is useful, extend the existing `Game_TRACE=ai` output; do not add a second
   tracing system.
 
 ## Work plan and commits
 
-1. **`refactor(gruthkul): extract phase and timeline definitions`**
-   - Add `GruthkulPhases.New()` / `GruthkulTimeline.New()`.
-   - No behavior change; the old `phaseModel` can still be constructed from the factory.
+1. **`refactor(gruthkul): extract phase definitions`**
+   - Add `GruthkulPhases.New()`; `phaseModel = GruthkulPhases.New()`.
+   - No behavior change.
 2. **`refactor(gruthkul): own the model per fight`**
-   - Make `Fight` the per-instance adapter; replace `phaseModel` with `Phases`.
-   - Register the timeline on the first boss step.
-   - Keep the gate authoritative.
+   - Make `Fight` the per-instance `BossEncounter`; replace `phaseModel` with `Phases`.
+   - Add `GruthkulTimeline.New()`, `startedAt`, `Bind` and the `now - startedAt` context.
+   - Keep the gate authoritative; no `Due`.
 3. **`test(gruthkul): characterize the phase model`**
-   - One test for the definitions and the timeline (see below).
+   - One test for per-fight independence, the 50% threshold and the authored timeline.
 4. **`docs(actor-runtime): record the Gruthkul model evidence`**
    - Fill evidence; update the stage status.
 
@@ -197,11 +202,10 @@ foreach (var e in due) RecordEvent(e);   // trace/debug only in this stage
 Automated:
 
 - New `GruthkulEncounterModelTests` (one test):
-  - `GruthkulPhases.New()` starts at index 0;
+  - two `GruthkulPhases.New()` calls are independent: advancing one leaves the other at 0;
   - a `TriggerContext` at 51% cannot advance, at 50% can advance once, and a second advance at 0%
     stays at index 1;
-  - `GruthkulTimeline.New().Next(0)` returns the authored events in order and `Due` marks one-shot
-    events fired.
+  - `GruthkulTimeline.New().Events` has the one authored start marker.
 - `MonsterEncounterTimelineTests` stays green.
 - `MonsterAiDebugTests` stays green; extend it only if the snapshot contract changes.
 - AI suite and Gateway suite.
@@ -214,6 +218,35 @@ Live:
 - `Game_TRACE=ai` / `Game.Snapshot`: phase index and next timeline events are visible and match
   the live transition.
 - Hot reload mid-fight: model state is rebuilt from the instance save and does not double-advance.
+
+## Evidence
+
+Stage 2, 2026-12-04. Local branch `refactor/actor-runtime-stage-1`, base `f8d3c666c`.
+
+Commits:
+
+- `e3fc6e498` refactor(gruthkul): extract phase definitions
+- `1cc4e193f` refactor(gruthkul): own the model per fight
+- `8d1f47d76` test(gruthkul): characterize the phase model
+
+Automated:
+
+- Focused set (model, timeline, debug, controllers, host, campaign parity, Atlas): 35/35.
+- Gateway stage gate: 1464 passed, 1 skipped
+  (`PublishedGmCommandsTests.Published_mod_sends_position_and_death_screen`), 0 failed.
+
+Live, `2_7_9`, level-1 dev character, `/god immune` and `/set_stat physical_damage_+%`:
+
+- Enrage crossed exactly at 50%: one run went `337554 -> 168777` life and logged
+  `Gruthkul 0x8000002: sub-50% HP enraged!` once; further hits did not log it again.
+- Re-entering the same live instance reuses the same `Fight` (no second `controller active`), so
+  that path does not exercise the saved phase.
+- Hot reload mid-fight is the saved-phase proof: the module was rebuilt, `RuleTables` emptied the
+  fights, a new `Fight` initialized from the instance save, and the log shows
+  `Gruthkul controller active ... (enraged=True)` with **no second `sub-50%`**. `Phases.Seek(1)`
+  restored the model and `ApplyEnrage` re-applied the state without re-firing the transition.
+- `Game.Snapshot`'s phase index is not exposed through `gm-commands`; the debug model stays covered
+  by `MonsterAiDebugTests`, and the restored `enraged` state above is the live parity signal.
 
 ## Research notes
 
@@ -229,32 +262,43 @@ Live:
 
 The annotated versions and limits are in [RESEARCH.md](RESEARCH.md#authored-boss-behavior-and-encounter-direction).
 
+Applied in this stage:
+
+- State -> the two-phase authored FSM stays; the controller is created per fight, not once per
+  process.
+- Game AI Pro / Siu et al. -> behavior, world state and encounter direction stay separate; the
+  timeline describes but does not execute.
+- Characterization Testing -> the model test records per-fight independence and the 50% threshold.
+- Single Writer Principle -> the fight owns its `PhaseController`/`EncounterTimeline`; the registry
+  stays stateless.
+
 ## Rollback
 
-- Revert the model commit; the old local `phaseModel` and `Fight.Step` are self-contained.
-- Definitions can stay if unused, or be reverted with the stage.
+- Revert the adapter commit (`1cc4e193f`); `e3fc6e498` still compiles and is used by the remaining
+  `phaseModel`.
+- The test commit is independent and can stay or be reverted with the stage.
 - No save or data migration.
 
 ## Risks and mitigations
 
 | Risk | Mitigation |
 |---|---|
-| Model advances before the gate | Advance only inside the `Begin` success branch; log disagreements |
+| Model advances before the gate | Advance only inside the `Begin` success branch; `CanAdvance` is a precondition, not the transition |
 | Mutable phases shared across instances | Create per `Fight`; never store in `MonsterControllers` |
-| Timeline start time drifts | Store `StartedAt` at the first active step, not at static construction |
-| Debug view costs per step | `Due`/`Next` are bounded; call once per step; no per-player loop |
+| Timeline start drifts | `startedAt` and `Bind` read the same area clock in one synchronous block; the debug start stays in `MonsterAiTimelines` |
+| Debug view costs per step | No `Due` in `Step`; `Game.Snapshot` reads the registered timeline on demand |
 | Hot reload loses model state | Rebuild from the instance save; `Seek` to the saved phase index |
 | Base class becomes a de facto singleton | Per-instance only in this stage; split definition/state before generic dispatch |
 
 ## Exit checklist
 
-- [ ] Phase/timeline definitions are immutable and per-fight instances are independent.
-- [ ] `LifePhaseGate` is still the transition authority.
-- [ ] Timeline is registered and visible in `Game.Snapshot`.
-- [ ] New model test passes; AI suite passes.
-- [ ] Solo live transition and hot reload recorded.
-- [ ] No mutable model state added to `MonsterControllers`.
-- [ ] [PLAN.md](PLAN.md) stage status updated.
+- [x] Phase/timeline definitions are immutable and per-fight instances are independent.
+- [x] `LifePhaseGate` is still the transition authority.
+- [x] Timeline is registered and visible in `Game.Snapshot`.
+- [x] New model test passes; AI suite passes.
+- [x] Solo live transition and hot reload recorded.
+- [x] No mutable model state added to `MonsterControllers`.
+- [x] [PLAN.md](PLAN.md) stage status updated.
 
 ## References
 
