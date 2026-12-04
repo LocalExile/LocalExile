@@ -45,27 +45,34 @@ Stage 2 (delivered):
 - `8d1f47d76` characterize the phase model.
 - Stage 2 live: enrage once at 50%, hot reload restores `controller active (enraged=True)` with no
   second `sub-50`; evidence in `02-shared-encounter-model.md`.
+- Stage 3 commits: `a10bf5e26` bind all viewers, `d5c3c3aa7` remove gate, `baa5eddb9` executor
+  swings, `974c2bb1d` creator bar.
 
 ## In progress
 
-- Stage 2 delivered. Stage 3 reconnaissance is the next step.
+- Stage 3 code landed and solo live recorded (Shaper + Sirus, executor invariant `ok`). Remaining:
+  co-op with the real client and hot reload mid-fight.
 
 ## Blocked
 
-- Nothing.
+- Co-op only: the headless client does not form a party (`/invite` produces no notice), so the
+  second client creates its own instance. Needs the real client.
 
 ## Next exact action
 
-- Run the `explore` recon for stage 3: `AtlasBossFight` family, `AtlasBosses.Tick`, per-fight `Gate`,
-  per-connection `players`, fire-and-forget swings, Sirus dual model, and the host seam.
+- Real-client co-op: A in the Shaper/Elder fight, B joins the same instance, both get the bar and
+  effects, no duplicate casts; then a module reload mid-fight.
 
 ## Evidence
 
+- stage 3 automated: full Gateway 1465 passed / 1 skipped / 0 failed; focused Atlas/model/host 21/21
+- stage 3 live Shaper: one `fight started`, kit `0x4000`-`0x4004`, executor
+  `started=14 completed=14 ... invariant=ok`, `host` increments
+- stage 3 live Sirus: static `[Sirus] laboratory arrival`/native skills; Atlas scan creates no
+  fight (`started=0`), `SirusFight` only for Gauntlet/Standalone/Mirage
+- stage 2 live: enrage once at 50%; hot reload restores `enraged=True` with no second `sub-50`
 - stage 2 automated: focused 35/35; Gateway 1464 passed / 1 skipped / 0 failed
-- stage 2 live: enrage once at 50% (`337554 -> 168777`); hot reload restores
-  `controller active (enraged=True)` with no second `sub-50`
-- stage 1 suites: Data 47/47, Core 568/568, AI 133/133, Gateway 1463 passed / 1 skipped / 0 failed
-- live stage 1: solo + co-op + trace + hot reload recorded in `01-area-controller-host.md`
+- rollback stage 3: revert `f32433cf6`, `974c2bb1d`, `baa5eddb9`, `d5c3c3aa7`, `a10bf5e26`
 - rollback stage 2: `1cc4e193f` then `e3fc6e498`; `8d1f47d76` is test-only
 - rollback stage 1: `1c4c8ae05` then `410960d81`
 
@@ -79,6 +86,13 @@ Stage 2 (delivered):
 - Code Reviewer -> Stage 2 diff -> APPROVE, no blockers. Applied: `startedAt` and `Bind` read the
   same area clock in one synchronous block; the model test now also proves the timeline's fired
   flags are per instance; `Fight`/`Tick` carry dispatch-only comments.
+- explore -> Stage 3 fact sheet -> verified: `AtlasBosses.Tick` per player at `GameModule.cs:320`;
+  `TickFight` binds only the caller under `Gate`; `Bind` idempotent; `SwingWith` mutates then
+  `_ = Run`; `IntentExecutor.Start` rejects an active body; Sirus has two real paths.
+- Software Architect -> Stage 3 GO-WITH-CHANGES -> applied: host runs Atlas in every area, bind
+  all viewers, cancel-and-replace swings, creator bar fix, Stop cancel/area.
+- Code Reviewer -> Stage 3 diff -> BLOCKING: creator appended to `players` twice. Fixed with
+  `players.Contains`; `Stop` now locks and uses the creation area. Re-review/regression suite green.
 
 ## Open questions
 

@@ -1,6 +1,7 @@
 # 03 - Atlas boss host (one base, fifteen subclasses)
 
-Status: planned. Depends on [01](01-area-controller-host.md). Parent: [PLAN.md](PLAN.md).
+Status: in progress (code + solo live recorded 2026-12-04; co-op/hot reload pending). Depends on
+[01](01-area-controller-host.md). Parent: [PLAN.md](PLAN.md).
 
 ## Goal
 
@@ -45,123 +46,154 @@ After this stage:
 
 ### 1. Host entry
 
-Append the Atlas entry to the stage 1 pass (`AreaEncounterHost.cs`):
+Append the Atlas entry to the stage 3 pass (`AreaEncounterHost.cs`). `HasEncounter` is gone: the
+host starts in every area and `AtlasBosses.Tick` scans once per area frame (the old path scanned
+once per player per frame).
 
-```
-static async Task RunEncounters(AreaEncounterRuntime runtime, GameArea area, Player runner)
+```csharp
+static async Task StepEncounters(Player runner)
 {
-    if (runner.Layout.Id == GruthkulEncounter.Area)
-        await GruthkulEncounter.HostStep(runner);
-    await AtlasBosses.Tick(runner);          // scans; cheap no-op in areas without a fight
+    switch (EncounterIn(runner))
+    {
+        case EncounterKind.Gruthkul: await GruthkulEncounter.HostStep(runner); break;
+    }
+    await AtlasBosses.Tick(runner);
 }
 ```
 
-Remove `GameModule.cs:320` (`AreaTick.Always(AtlasBosses.Tick)`). Keep the cleanup, stat-source and
-`PlayerLeaving` registrations at `:396-398`.
+Remove the `GameEvents.AreaTick.Add(id, GameEvents.Always(...AtlasBosses.Tick...))` registration
+(`GameModule.cs:320`). Keep the cleanup, stat-source and `PlayerLeaving` registrations at `:395-397`.
 
-`AtlasBosses.Tick` stays as the single area entry; its early-return checks remain as a guard. It may
-be called only from the host after this commit.
+`AtlasBosses.Tick` stays as the single area entry; its guards remain. It is called only by the host.
 
 ### 2. Bind every viewer, step once
 
-Change `AtlasBosses.Tick` and `TickFight` so the per-fight work is:
+`AtlasBosses.Tick` computes `ActivePlayers` once after its early exit and calls:
 
-```
-var viewers = ActivePlayers(runner);          // area's players, join order
-foreach (var (id, monster, _) in found)
-    await TickFight(runner, id, monster, now, viewers);
-
-internal static async Task TickFight(Player runner, uint id, SpawnedMonster monster, double now,
-    Player[]? viewers = null)
-{
-    var fight = GetOrCreate(id, monster, runner);
-    foreach (var viewer in viewers ?? ActivePlayers(runner))
-        await fight.Bind(viewer);              // idempotent; shows the bar once
-    if (!IsMonsterRunner(runner)) return;      // the host passes the view; this is a safety net
-    await fight.Step(runner, now);
-}
+```csharp
+await TickFight(player, id, monster, AreaTime(player), viewers);
 ```
 
-- Bind before step. A player who joins between frames is in `ActivePlayers` on the next pass and is
-  bound before the next step, so `All`/`Watchers` include them.
-- `viewers` is computed once per host pass, not once per fight, to avoid an array per fight.
-- The Sirus fallback branch keeps the same `TickFight` call and therefore gets the same binding.
-- `AtlasBossController.Tick` can delegate to `TickFight` or become unused; either way it must not
-  bind or step twice. Prefer direct `TickFight` in the scan and keep the controller for
-  `Matches`/`SkillsFor`.
+`TickFight(player, id, monster, now, viewers = null)` creates the fight once, binds every viewer,
+then steps only the view. `Bind` is idempotent (`bound`), and the creator is no longer pre-added to
+`bound` in the constructor, so the first pass sends its bar; `players` is appended only once.
+
+- A player who joins between frames is in `ActivePlayers` on the next pass and is bound before the
+  next step.
+- `viewers` is computed once per host pass.
+- `IsMonsterRunner` remains a cheap safety net around `Step`.
+- The Sirus fallback branch uses the same `TickFight` and binding.
 
 ### 3. Remove the per-fight gate
 
-- Delete `AtlasBossFight.Gate` and the `WaitAsync`/`Release` in `TickFight`.
+- `AtlasBossFight.Gate` is deleted; `TickFight` no longer waits/releases.
 - The host pass never overlaps itself, so one `Step` per fight is guaranteed.
-- `TickFight` may still be called directly by tests; document that it is single-owner and must not
-  be used by a second production path.
-- If a temporary fallback is needed, keep `AtlasBosses.Tick` callable but remove its `AreaTick`
-  subscription; do not keep both paths live.
+- `TickFight` remains internal and single-owner; tests may call it, production may not add a second
+  path.
+- `AtlasBossController.Tick` is removed; the scan calls `TickFight` directly, and the controller
+  keeps `Matches`/`SkillsFor`.
 
 ### 4. Executor-owned swings
 
-Replace the fire-and-forget in `SwingWith`:
+`SwingWith` no longer fire-and-forgets. It supersedes the previous clip and starts the new one on
+the area executor:
 
-```
-action = ++boss.ActionGeneration;
-busyUntil = Math.Max(busyUntil, now) + attack.Seconds + 0.2;
-bool started = Game.ExecutorFor(player.Area).Start(boss, action, () => Run(player, action, attack, area, radius, effect));
-if (!started)
-    Console.WriteLine($"[gateway] {Name} 0x{id:x} skill {effect} rejected: another action owns the body");
-```
-
-- `IntentExecutor.Start` already tracks one active/pending action per body and releases the
-  generation when the task ends; a rejected start means the body is still busy (a bug in
-  `busyUntil`), so log it rather than starting a second task.
-- `Run` keeps its exception handling and never throws to the caller.
-- This also makes `Game_TRACE=ai` ownership counts include scripted boss swings.
-- Do not move `Effect`, `Move`, `Teleport` or `Hit` to the executor in this stage; they are awaited
-  by `Step` and already ordered.
-
-### 5. Sirus note
-
-`AtlasBosses.Tick` keeps the old scan fallback for Sirus actors:
-
-```
-else if (IsBoss(monster.Variety)
-    && !(player.Layout.Id == Sirus.Area && monster.Variety?.Id is Sirus.Body or Sirus.Throne))
-    found.Add(...);
+```csharp
+int action = boss.ActionGeneration + 1;
+var executor = ExecutorFor(player.Area);
+executor.CancelOwned(boss);
+if (!executor.Start(boss, action, () =>
+    {
+        boss.ActionGeneration = action;
+        busyUntil = Math.Max(busyUntil, now) + attack.Seconds + 0.2;
+        return Run(player, action, attack, area, radius, effect);
+    }))
+    log rejected;
 ```
 
-Do not change which Sirus model is authoritative in this stage. Record the observed behavior
-(static `Sirus.Fight` vs `SirusFight`) in the evidence section; stage 5 can clean it up.
+- `CancelOwned` + `Start` keeps the old "newest action owns the body" rule and lets
+  `SirusFight.Ticks` queue several blasts in one step without `Start` rejecting all but the first.
+- The mutations happen inside the accepted task; a rejected start does not extend `busyUntil` and
+  is logged as a bug.
+- `Run` still catches its exceptions. `Stop` cancels the body's executor slot and clears
+  `players`/`bound`; the cancel uses the fight's creation area, not a transferred player's current
+  area.
+- `Effect`, `Move`, `Teleport` and `Hit` remain awaited by `Step`.
+
+### 5. Sirus
+
+`AtlasBosses.Tick` keeps the old scan fallback for Sirus actors and excludes `Sirus.Body`/`Throne`
+inside `AtlasExilesBoss5`. Recorded live: in that area the static `Sirus.Fight`
+(`GameEvents.InArea(Sirus.Area, Sirus.Tick)`, `GameModule.cs:182`) owns the encounter; the Atlas
+scan creates no fight for it (`host` increments, `started=0`). `SirusFight` is only the
+`CreateFight` path for the Gauntlet/Standalone/Mirage varieties. Do not unify them in this stage.
 
 ## Work plan and commits
 
-1. **`refactor(atlas): bind all viewers and step once per area`**
-   - Add the host entry and remove the `AreaTick` registration.
-   - Compute viewers once; bind every viewer in `TickFight`; keep `Gate` for this commit.
-   - Run `AtlasBossDriveTests`; this commit should be behavior-identical for solo.
-2. **`refactor(atlas): remove the per-fight gate`**
-   - Delete `Gate` and the wait/release block.
-   - Verify no other caller of `TickFight` or `Step` relies on it.
-3. **`refactor(atlas): own swings in the intent executor`**
-   - Replace `_ = Run` with `ExecutorFor(...).Start`.
-   - Run the full AI suite and `AtlasBossDriveTests`.
-4. **`docs(actor-runtime): record the Atlas host evidence`**
+1. **`refactor(atlas): bind all viewers and step once per area`** (`a10bf5e26`)
+   - Host entry, remove the `AreaTick` registration, bind every viewer, keep `Gate` for one commit.
+2. **`refactor(atlas): remove the per-fight gate`** (`d5c3c3aa7`)
+   - Delete `Gate` and the wait/release.
+3. **`refactor(atlas): own swings in the intent executor`** (`baa5eddb9`)
+   - Cancel-and-replace in `SwingWith`; `Stop` cancels the body and clears viewers.
+4. **`fix(atlas): show the creator's bar on the first bind`** (`974c2bb1d`)
+   - The constructor no longer pre-adds the creator to `bound`.
+5. **`fix(atlas): bind one viewer entry and stop in the fight's area`** (`f32433cf6`)
+   - `players.Contains` before append; `Stop` reads under the lock and uses the creation area.
+6. **`docs(actor-runtime): record the Atlas host evidence`**
    - Fill evidence; update the stage status.
 
-Do not combine the binding change and the executor change: if a late joiner breaks, it must be
-obvious which commit caused it.
+The binding and executor changes are separate commits; a failed late-joiner test can be reverted
+without losing the executor ownership.
+
+## Evidence
+
+Stage 3, 2026-12-04, local branch `refactor/actor-runtime-stage-1`.
+
+Automated:
+
+- Full Gateway stage gate: 1465 passed, 1 skipped
+  (`PublishedGmCommandsTests.Published_mod_sends_position_and_death_screen`), 0 failed.
+- `AtlasBossDriveTests`, the model/host tests and the focused controller set pass.
+- New two-player test: not added; the existing harness is one player, so live co-op is the evidence.
+
+Live, `MapWorldsShapersRealm` (Shaper), `Game_TRACE=ai`:
+
+- One `fight started, its steps run here` for `0x8000001`.
+- The authored kit reached the wire: `ShaperMelee 0x4000`, attacks `0x4001`-`0x4004`, area skill
+  `0x4003`.
+- Executor ownership: `started=14 completed=14 rejected=0 cancelled=0 active=0 invariant=ok`;
+  `host` increments every frame.
+- `host=381` at the first sample; no `Gate`, no duplicate fight.
+
+Live, `AtlasExilesBoss5` (Sirus):
+
+- Static path owns it: `[Sirus] laboratory arrival`, `[Sirus] native skills`; the Atlas scan
+  creates no fight for Body/Throne (`host` increments, `started=0`).
+- `SirusFight` remains the path for Gauntlet/Standalone/Mirage varieties.
+
+Pending:
+
+- Co-op: the headless client does not form the party (`/invite` produces no notice), so B creates
+  its own instance. Needs the real client: A mid-fight, B joins, both bars/effects, no duplicate
+  casts; A leaves, B stays, A returns.
+- Hot reload mid-fight for an Atlas fight.
 
 ## Parity contract
 
 - All 15 subclasses keep their `Act`, `Intermission`, `Ticks`, `OnCleanup`, `OnStop`, shield and
   effect code untouched.
 - `LifePhaseGate` thresholds and intermission entry/exit are unchanged.
-- `Bind` still shows the bar exactly once per player; `Watchers`/`All` recipients and packet order
-  are unchanged.
-- One `Step` per fight per area frame; no duplicate action generations.
+- `Bind` still shows the bar exactly once per player; the creator now receives it on the first bind
+  (`974c2bb1d`), and a viewer is appended to `players` once (`f32433cf6`).
+- `Watchers`/`All` recipients and packet order are unchanged.
+- One `Step` per fight per area frame (the host may skip a frame while the previous pass runs);
+  no duplicate action generations.
 - `MonsterSwing` contact and `MonsterAreaContact` timing unchanged.
-- Sirus fallback selection unchanged.
-- The host pass runs after the ordinary AI pass; fight action deadlines are absolute, so a skipped
-  frame catches up without drift.
+- Sirus fallback selection unchanged; the static `Sirus.Fight` stays authoritative in
+  `AtlasExilesBoss5`.
+- The host pass runs after the ordinary AI pass is started; fight action deadlines are absolute, so
+  a skipped frame catches up without drift.
 
 ## Tests and evidence
 
@@ -225,15 +257,16 @@ The annotated versions and limits are in [RESEARCH.md](RESEARCH.md#async-ownersh
 
 ## Exit checklist
 
-- [ ] No production `AreaTick` for `AtlasBosses.Tick`.
-- [ ] `TickFight` binds all area viewers before the step.
-- [ ] `AtlasBossFight.Gate` is gone.
-- [ ] Scripted swings are executor-owned; invariant `ok`.
-- [ ] `AtlasBossDriveTests` and the AI suite pass.
-- [ ] Solo and co-op live evidence for Shaper/Elder/Sirus plus one more family.
-- [ ] Hot reload verified.
-- [ ] Sirus path recorded.
-- [ ] [PLAN.md](PLAN.md) stage status updated.
+- [x] No production `AreaTick` for `AtlasBosses.Tick`.
+- [x] `TickFight` binds all area viewers before the step.
+- [x] `AtlasBossFight.Gate` is gone.
+- [x] Scripted swings are executor-owned; invariant `ok`.
+- [x] `AtlasBossDriveTests` and the AI suite pass.
+- [ ] Solo and co-op live evidence for Shaper/Elder/Sirus plus one more family (solo Shaper/Sirus
+      recorded; co-op pending).
+- [ ] Hot reload verified for an Atlas fight.
+- [x] Sirus path recorded.
+- [x] [PLAN.md](PLAN.md) stage status updated.
 
 ## References
 
