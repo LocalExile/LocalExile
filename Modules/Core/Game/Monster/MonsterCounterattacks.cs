@@ -27,6 +27,12 @@ public static partial class Game
             Ranged = true,
             Spell = true,
         };
+        EnqueueMonsterTempestShield(player, monster, payload, buff);
+    }
+
+    static void EnqueueMonsterTempestShield(Player player, SpawnedMonster monster, MonsterAttack payload,
+        IReadOnlyDictionary<uint, int> buff)
+    {
         var instance = player.Instance;
         uint source = monster.ObjectId;
         ushort sequence = monster.NextSequence();
@@ -75,6 +81,11 @@ public static partial class Game
         int maximum = buff.GetValueOrDefault(Stat.MaximumColdDamageToReturnWhenHit);
         if (maximum <= 0) return;
         int minimum = Math.Clamp(buff.GetValueOrDefault(Stat.MinimumColdDamageToReturnWhenHit), 0, maximum);
+        EnqueueMonsterColdThorns(player, minimum, maximum);
+    }
+
+    static void EnqueueMonsterColdThorns(Player player, int minimum, int maximum)
+    {
         int epoch = player.IncomingHitEpoch;
         var session = ProjectilesFor(player);
         session.Enqueue(async () =>
