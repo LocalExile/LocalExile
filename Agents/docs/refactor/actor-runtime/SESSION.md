@@ -1,6 +1,6 @@
 # Session state — actor-runtime refactor
 
-Updated: 2026-12-04 (Stage 6 delivered; Stage 7 started: scaffolding/suites/perf done, live co-op open)
+Updated: 2026-12-04 (Stage 6 delivered; Stage 7 in progress: audit/suites/perf done, boss scene + live co-op open)
 Branch: `refactor/actor-runtime-stage-1`; run `git log -1` for the current head.
 Local base: `18ec3c584` (planning docs head); no PR, no push.
 Docs: `Agents/docs/refactor/actor-runtime/` (`PLAN.md`, `00`-`07`, `RESEARCH.md`, this file).
@@ -22,7 +22,7 @@ Before coding, verify:
 
 ```powershell
 git status --short          # expect only ?? src/GameServer.Patch/Properties/
-git log --oneline -5        # code head af90a3c92; plan docs after it
+git log --oneline -5        # code head c53f0d90a; docs head after it (1097cb1bc)
 git branch --show-current   # refactor/actor-runtime-stage-1
 ```
 
@@ -32,6 +32,35 @@ result; do not start a second build.
 The first action is **Stage 7**: read [07-final-validation.md](07-final-validation.md). Stage 6 is
 delivered (all in-scope families are `IEncounter` objects; the adapter is gone). King stays on its
 `FightHost` (recorded exception).
+
+## Stage 7 remaining (exact)
+
+The audit, dead-`Tick` removal, final suites and the perf baseline are done (numbers below). Only
+these remain:
+
+1. **Boss perf scene.** `scripts/perf/PerfBench/Program.cs` handles `planner` and `busy` (switch at
+   the top) but has no `boss` mode. Add the deterministic scene from 07 section 3: one pinnacle boss
+   with its adds and one phase transition, with the area host pass, boss controller step and executor
+   active; fixed seed/spawn, no wall clock. Record CPU ms per game second, allocations, gen0/gen2, GC
+   pause, the slowest area systems, and the host pass average/peak against the 4 ms per-area-frame
+   budget.
+2. **Live co-op matrix.** One row per family (07 section 4): Gruthkul, Atlas (Shaper/Elder/Sirus/
+   Maven/Eater/Exarch), Act 6-10, King. Join before and after the first phase; bar/effects and one
+   shared cast packet hex; leave/re-enter; hot reload. Private arenas do **not** accept party travel
+   via `/goto` (it gives the second player its own instance): enter through the map device/portal
+   path, or record the limitation again.
+3. **Final integration.** `git fetch origin` (and `upstream/main` if that remote exists), rerun
+   `dotnet build GameServer.slnx -c Release`, Data/Core/Gateway, `mod-compat`, docs scan on the final
+   head; update [07](07-final-validation.md), this file and `Agents/status/monsters.md` with the
+   tested base/head. No PR/push unless the user asks.
+
+Known limitations to repeat in the final record: the King's captured-player owner (a co-op fight
+stops when that player leaves); private-arena `/goto` co-op; the Vastiri mummy `Use` wave run was not
+repeated (kept instance had `open=2`); Stage 5's one-hit King run skipped the 92/73/55 rituals.
+
+Live command recipe: `scripts/dev/live.ps1 -NoClient -NoBuild`, then `-ClientOnly -Session king`,
+`login:offline` / `localdev1`, `character:play:GruthkulTest`, `/goto <area>`, `/god immune`,
+`/mobs`, then `/tp <id>`; `/god immune` is per area. Stop with `live.ps1 -Stop`.
 
 ## Mission and hard constraints
 
