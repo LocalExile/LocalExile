@@ -19,15 +19,20 @@ every old row callable; each family then moves behind the same host seam.
 
 | Batch | Family | Classes/areas | Why this order |
 |---|---|---|---|
-| 1 | Act 6 | Ryslatha, Abberath, Tukohama, Shavronne, Gruthkul | smallest, already co-op verified in Stage 4 |
-| 2 | Act 7 | Maligaro, Ralakesh, Gruthkul (row) | Gruthkul is the pilot; Maligaro/Ralakesh are zero-`Bind` |
+| 1 | Act 6 | Ryslatha, Abberath, Tukohama, Shavronne | smallest; all four already host-owned and live-tested in Stage 4 |
+| 2 | Act 7 | Maligaro, Ralakesh, Gruthkul | Gruthkul is the Stage 1 pilot; Maligaro/Ralakesh are zero-`Bind` |
 | 3 | Act 8 | Tolman, Gemling, Dawn/Dusk, side bosses | kill/entry/use hooks already host-deferred |
 | 4 | Act 9 | Shakari, Garukhan, Rotting Core, General Adus | `Bind` gates and the mummy event |
 | 5 | Act 10 | Plaguewing, Avarius, Vilenta | Vilenta `Bind` gates; the rest zero-`Bind` |
 | 6 | Atlas | `AtlasBosses` + 15 subclasses | Stage 3 already host-owned; wrap last to avoid touching all subclasses early |
-| 7 | King | `KingInMists` | Stage 5 pilot; host-owned task is the reason this stage exists |
+| 7 | King | `KingInMists` | Stage 5 `FightHost`; migrate only if it is an area encounter |
 
-If Stage 5 already moved King to `IEncounter`, King is done; do not migrate it twice.
+If Stage 5 already moved King to `IEncounter`, King is done; if it uses `FightHost`, record the
+exception and do not force it into the area table.
+
+Atlas note: while `AtlasBosses.Tick` is still called after the binding rows in `StepEncounters`,
+the Atlas family must not also be registered as an `IEncounter`. When Atlas moves, remove the
+trailing `AtlasBosses.Tick` call in the same commit, or the fight steps twice.
 
 ## Per-family recipe
 
@@ -127,12 +132,13 @@ deleted static store and the live evidence.
 
 ## Exit
 
-- All families are `IEncounter` instances; the adapter is unused and deleted.
-- No `using static Game` in `*Encounter.cs`.
+- All in-scope families are `IEncounter` instances; the adapter is unused and deleted.
+- No `using static Game` in a migrated `*Encounter.cs`; the two registration facades and the
+  out-of-scope hybrid bosses are the recorded exception.
 - No static encounter store/gate.
 - Stage 7 matrix green.
 
 ## Read next
 
-- [07-final-validation.md](07-final-validation.md) — the gate after all families.
+- [07-final-validation.md](07-final-validation.md) - the gate after all in-scope families.
 - [06c-mob-authoring.md](06c-mob-authoring.md) — why mobs are not in this migration.

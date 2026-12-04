@@ -63,8 +63,9 @@ executor. Bosses still have three independent execution models:
 - `KingInMists`: a bespoke async `Fight.Run()` started with `_ =`.
 
 `MonsterControllers` looks like a dispatcher but is mainly a **variety exclusion list** for the
-ordinary planner. Four of its six lifecycle hooks have no callers. The result is not one runtime
-with different behaviors, but four runtimes with different owners.
+ordinary planner. `Name`, `Matches`, `SkillsFor` and `Bind` have consumers; `Tick`, `OnDamaged`,
+`OnAddDied`, `OnPlayerLeft` and `Cleanup` have no callers. The result is not one runtime with
+different behaviors, but four runtimes with different owners.
 
 This refactor unifies **actor ownership, scheduling and execution**, not behavior. Authored boss
 code stays where it is and is adapted through a behavior/controller seam.

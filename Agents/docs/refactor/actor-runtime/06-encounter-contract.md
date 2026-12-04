@@ -10,8 +10,8 @@ Status: planned. Depends on [05-king-in-the-mists.md](05-king-in-the-mists.md). 
 > [06c](06c-mob-authoring.md), [06d](06d-migration-batches.md).
 >
 > Do not start this stage while [05](05-king-in-the-mists.md) has no recorded evidence. King is the
-> first real consumer of the contract; starting earlier would make the migration abstract and
-> unverified.
+> first real consumer of host-owned lifecycle and cancellation; the contract may be shaped around
+> its `FightHost`, and King is not forced into the area table if it does not fit.
 
 ## Goal
 
@@ -25,7 +25,7 @@ timing, drops, quest flags and the public `Game` API stay unchanged.
 The output is:
 
 - one `IEncounter` per running encounter instance;
-- one `EncounterContext` with the area/runner/time/services the encounter needs;
+- one `EncounterContext` with the area, instance and services the encounter needs;
 - `EncounterHost.Register(area, name, factory)` instead of static delegate rows;
 - a thin `BossEncounter` base only where it removes duplication, never a god base;
 - `MonsterKit` + `MonsterKitHooks` as the mob-authoring contract, with no ECS and no second
@@ -78,7 +78,7 @@ GameArea (one instance)
 │  ├─ AreaAiScheduler          ordinary monster think clock
 │  ├─ IntentExecutor           one active action per body
 │  ├─ AreaEncounterHost        one async pass per area frame
-│  │   ├─ EncounterContext     area, runner, time, viewers, services
+│  │   ├─ EncounterContext     area, instance, services
 │  │   ├─ IEncounter.Bind      per-viewer gates/doors/exposures
 │  │   └─ IEncounter.Step      one authored step per area frame
 │  ├─ AtlasBosses              same pass, family dispatch
@@ -95,7 +95,7 @@ step. `Leaving` and `Stop` are the only lifecycle exits.
 ### `IEncounter`
 
 ```csharp
-public interface IEncounter
+internal interface IEncounter
 {
     Task Bind(Player viewer);
     Task Step(Player runner, double now);
@@ -108,24 +108,25 @@ public interface IEncounter
   phases, timelines or the fight's start time.
 - `Step` is the one simulation step for the instance. It uses `AreaTime`, never wall time.
 - `Leaving` is per player and mirrors today's `Leaving` cleanup.
-- `Stop` is called on area unload, hot reload and registry replacement; it stops tasks and clears
-  references.
+- `Stop` is called on module unload/reload and explicit host replacement; it stops tasks and clears
+  references. A per-area close hook does not exist today; if a migrated family owns a long task,
+  add one framework hook (see [06a](06a-contract-and-registry.md)).
 
 ### `EncounterContext`
 
-A narrow object passed to the factory; it replaces `using static Game` in encounter files.
+A narrow object passed to the factory; it replaces `using static Game` in encounter files. It is
+created once per running instance and carries only stable services; the per-pass runner and time
+are `Step` parameters, so the context never holds a stale frame.
 
 ```csharp
-public sealed class EncounterContext
+internal sealed class EncounterContext
 {
-    public Player Runner { get; }
     public GameArea Area { get; }
     public InstanceState Instance { get; }
-    public double Now { get; }
-    public IReadOnlyList<Player> Viewers { get; }
     public EncounterRng Rng { get; }
     public EncounterOutput Output { get; }   // SendWorldRecord, bars, effects
     public BossCombat Combat { get; }        // CastAction, SpawnAdd, ResolveHits, hazards
+    public EncounterMath Math { get; }       // damage packets, distance, ring/walkable helpers
 }
 ```
 
@@ -136,6 +137,8 @@ Rules:
 - Boss-specific helpers must not become context members. Shared combat math goes to
   `BossCombat`/`EncounterMath`; presentation goes to `EncounterOutput`.
 - If the context starts to become a god object, split it by consumer, not by boss.
+- `ActivePlayers` is read through `Output` when a step needs the viewer list; `Bind` already receives
+  one viewer at a time.
 
 ### Host registration
 
@@ -151,7 +154,7 @@ host.Register("2_7_5_map", "Maligaro", ctx => new MaligaroEncounter(ctx));
 ### `BossEncounter` (optional, thin)
 
 ```csharp
-public abstract class BossEncounter(EncounterContext context) : IEncounter
+internal abstract class BossEncounter(EncounterContext context) : IEncounter
 {
     protected EncounterContext Context { get; } = context;
     public virtual Task Bind(Player viewer) => Task.CompletedTask;
@@ -180,12 +183,15 @@ become the god class this stage exists to avoid; keep those in the authored figh
 
 ## Migration strategy
 
-1. **Pilot in Stage 5.** King is the first consumer: host-owned task, cancellation and reload. If
-   Stage 5 lands with the old static contract, Stage 6 wraps King first.
+1. **Pilot in Stage 5.** King is the first consumer of the **host-owned task/lifecycle** pattern
+   (cancellation and reload). If Stage 5's `FightHost` fits `IEncounter`, use it as the pilot; if
+   King is not an area-table encounter, keep its `FightHost` and record the exception. Do not force
+   King into the area encounter table just to have a pilot.
 2. **Add the contract and a `StaticEncounterAdapter`.** The adapter wraps today's
    `Bind`/`Step` delegates so every family can move without behavior change.
-3. **Migrate one family per commit:** Act 6, Act 7, Act 8, Act 9, Act 10, Atlas, King. In each
-   family: adapter first, then object/context, then delete the static store/gate/`using static Game`.
+3. **Migrate one family per commit:** Act 6, Act 7, Act 8, Act 9, Act 10, Atlas; King only if it is
+   an area encounter. In each family: adapter first, then object/context, then delete the static
+   store/gate/`using static Game`.
 4. **Split `Game` after the first family proves the context.** Keep public wrappers for mods.
 5. **Audit mobs.** `MonsterKit`/`MonsterKitHooks` stay; code-only mobs get a small adapter only if a
    real consumer appears. Delete dead `IMonsterController` members in Stage 7.
@@ -195,7 +201,7 @@ Family order and per-family evidence are in [06d-migration-batches.md](06d-migra
 
 ## Lifecycle, hot reload and mod API
 
-- `Stop` runs on area unload, module reload and replacement; no `_ =` task survives it.
+- `Stop` runs on module unload/reload and explicit replacement; no `_ =` task survives it.
 - The registry and factories are module-static and die with the assembly; the host store is
   per-instance and is dropped on `Stop`.
 - `Leaving` stays the per-player exit; `CleanupOnUnload` becomes the host's `Stop` call.
@@ -258,7 +264,7 @@ the transition.
 | Hot reload leaves a stale encounter | `Stop` on reload; registry drops old factories/instances; test it |
 | Over-abstraction | Base has only `Bind`/`Step`/`Leaving`/`Stop`; no universal actor |
 | Static mob behavior drift | Keep `MonsterKit`/hooks; no new DSL until a consumer needs it |
-| King is migrated twice | Stage 5 pilot or Stage 6 wraps King first; record which |
+| King is migrated twice | Stage 5 `FightHost` or Stage 6 `IEncounter`, never both; record the exception if King is not an area encounter |
 
 ## Exit checklist
 

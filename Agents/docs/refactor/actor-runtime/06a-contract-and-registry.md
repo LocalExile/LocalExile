@@ -51,28 +51,27 @@ internal interface IEncounter
 
 internal sealed class EncounterContext
 {
-    public required Player Runner { get; init; }
     public required GameArea Area { get; init; }
     public required InstanceState Instance { get; init; }
-    public required double Now { get; init; }
-    public required IReadOnlyList<Player> Viewers { get; init; }
     public required EncounterOutput Output { get; init; }
     public required BossCombat Combat { get; init; }
+    public required EncounterMath Math { get; init; }
+    public required EncounterRng Rng { get; init; }
 }
 
 internal sealed record EncounterRegistration(string Area, string Name,
     Func<EncounterContext, IEncounter> Factory);
 ```
 
-`EncounterOutput` and `BossCombat` are thin service groups (see
+`EncounterOutput`, `BossCombat` and `EncounterMath` are thin service groups (see
 [06b](06b-game-facade-split.md)); in this commit they may simply delegate to today's `Game`
-helpers, so no behavior moves yet.
+helpers, so no behavior moves yet. The context is created once per running instance and carries no
+per-pass runner/time; `Step(runner, now)` receives those.
 
 ### 2. Store
 
-The host needs one live encounter per `(instance, registration name)`. Keep the store on the
-existing `AreaEncounterRuntime` or a module-static `RuleTable<InstanceState, ...>`; either is fine
-if it is dropped on unload.
+The host needs one live encounter per `(GameArea, registration name)`. The existing
+`AreaEncounterRuntime` is already per `GameArea`, so put the live objects there:
 
 ```csharp
 sealed class AreaEncounterRuntime
@@ -84,9 +83,9 @@ sealed class AreaEncounterRuntime
 
 - `Register` replaces the factory at the same `(Area, Name)` position, preserving packet order.
 - On the first pass, create the encounter from the factory and store it.
-- A repeated `Register` for the same area/name does **not** replace a live object; it replaces the
-  factory for the next instance. Hot reload drops the old object through `Stop`.
-- `Stop` all live objects when the area/module unloads.
+- `Register` does **not** replace a live object; it changes the factory for the next instance. Hot
+  reload or an explicit `Stop` drops the old object.
+- `Stop` all live objects when the module unloads or is reloaded.
 
 ### 3. Host loop
 
@@ -100,7 +99,15 @@ if (rows.Count > 0)
     {
         var encounter = runtime.Live.TryGetValue(row.Name, out var live)
             ? live
-            : runtime.Live[row.Name] = row.Factory(new EncounterContext { ... });
+            : runtime.Live[row.Name] = row.Factory(new EncounterContext
+            {
+                Area = runner.Area,
+                Instance = runner.Instance,
+                Output = output,
+                Combat = combat,
+                Math = math,
+                Rng = rng,
+            });
 
         foreach (var viewer in viewers)
             await encounter.Bind(viewer);
@@ -112,10 +119,27 @@ await AtlasBosses.Tick(runner);
 ```
 
 - `Bind` for every viewer before the one `Step`, exactly as today.
-- `Leaving` is routed from the existing `GameEvents.PlayerLeaving` to every live encounter of that
-  instance; during the adapter phase the old per-class `Leaving` row may still exist, but it must be
+- `Leaving` is routed from a single host `PlayerLeaving` registration to every live encounter of
+  that area; during the adapter phase the old per-class `Leaving` row may still exist, but it must be
   removed in the family migration commit.
-- `Stop` on unload/reload; no `_ =` task.
+- `Stop` on module unload/reload; no `_ =` task.
+- `AtlasBosses.Tick` stays until the Atlas family moves to an `IEncounter`; then remove this call to
+  avoid a double step.
+- A per-area close hook does not exist today. `AreaEncounterRuntime` is per `GameArea`; the pass task
+  is stored and observed, so a closed area does not keep a running pass. If a migrated family owns a
+  long-lived task, add one framework `AreaClosed`/`AreaFrames` callback that calls `Stop` for that
+  area — do not rely on GC for a task.
+
+### Host entry points
+
+- `EncounterHost.Leaving(Player)` — one `GameEvents.PlayerLeaving` registration; calls `Leaving` on
+  every live encounter of that area and drops nothing else.
+- `EncounterHost.Stop(AreaEncounterRuntime)` — module cleanup/reload or an area-close hook; calls
+  `Stop` on each live encounter and clears `Live`.
+- `EncounterHost.StopAll()` — module cleanup across areas; the only path that must be registered with
+  the module lifetime.
+- `EncounterRng` is per area/instance and deterministic; never use `Random.Shared` inside an
+  encounter.
 
 ### 4. Adapter
 
@@ -146,8 +170,10 @@ The adapter has no `Stop` state; real encounters override it.
 
 - Register one host cleanup with the module lifetime (`lifetime.Own(...)`), calling `Stop` on every
   live encounter and clearing the store.
-- `AreaEncounterRuntime` is per area; a closed area must not leave encounters in a module-static
-  table. If the store is `RuleTable<InstanceState, ...>`, remove the entry on area close.
+- `AreaEncounterRuntime` is per `GameArea`; a closed area leaves its runtime to the weak area table.
+  The host pass task is stored and observed, so a closed area does not keep a running pass. If a
+  migrated family owns a long-lived task, add one framework `AreaClosed`/`AreaFrames` callback that
+  calls `Stop` for that area; do not rely on GC for a task.
 - A hot reload rebuilds the registration table; old factories and live objects must be unreachable.
   Add a test or a trace counter if the existing host tests can observe it.
 

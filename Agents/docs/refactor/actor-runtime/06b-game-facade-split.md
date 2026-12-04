@@ -19,8 +19,13 @@ methods remain as wrappers for mods.
 ## Current smell (measured 2026-12-04)
 
 - **24** files matching `Modules/Core/Game/Monster/*Encounter*.cs` contain `using static Game;`.
+  The count includes the two registration facades and the out-of-scope hybrid files in that glob
+  (Dominus, Malachai, Daresso/Kaom, Piety/Lunaris, Innocence); other hybrids live in differently
+  named files. The Stage 6 metric is per migrated in-scope file, not a global zero.
 - Many also contain `using static Act6To8Driver;`, `using static Act9To10Encounters;` and
-  `using static CampaignBossHelpers;` — four static facades in one file.
+  `using static CampaignBossHelpers;` — four static facades in one file. Those three are stateless
+  helper groups: fold them into `BossCombat`/`EncounterMath` when a migrated family uses them, or
+  keep them as module-static helpers with **no per-fight state**. Do not add state to them.
 - `Game` is a large `partial` class spread across `Combat/`, `StatsSystem.cs`, connection/area
   partials and more. Encounter code can reach all of it.
 
@@ -84,15 +89,16 @@ consumer; the first consumer can call the existing helper directly.
 
 ## Migration steps
 
-1. Add `EncounterContext` with `Output`, `Combat`, `Math` delegating to today's helpers.
+1. Add `EncounterContext` with `Output`, `Combat`, `Math` (and `Rng`) delegating to today's helpers.
 2. Migrate **one** family (Act 6) to `ctx.Output`/`ctx.Combat`/`ctx.Math`; keep `using static Game`
    out of that family only.
 3. Run focused tests + live solo/co-op on that family. Packet order must be identical.
 4. Move the implementations of the helpers that family uses into the service classes; keep `Game`
    wrappers.
 5. Repeat family by family; a helper moves only when its second consumer appears.
-6. After all families: `using static Game` count in `*Encounter.cs` is 0; `Game` contains only
-   facade/adapters.
+6. After all in-scope families: `using static Game` count in the migrated `*Encounter.cs` files is 0;
+   the out-of-scope hybrid bosses keep their current path and are listed in
+   [00-context.md](00-context.md). `Game` contains only facade/adapters.
 
 ## What stays in `Game`
 
@@ -115,8 +121,9 @@ consumer; the first consumer can call the existing helper directly.
 - Full Data/Core/Gateway/AI matrix in Stage 7.
 - `mod-compat`: 9 published mods, 0 missing references.
 - Live: one migrated family solo + co-op; same cast packets, bars, markers; hot reload.
-- Metric: `using static Game` in `*Encounter.cs` goes 24 → 0; `partial class Game` has no
-  encounter-named file.
+- Metric: `using static Game` in the migrated `*Encounter.cs` files goes to 0; the two registration
+  facades and the out-of-scope hybrid files in that glob are the recorded exception. `partial class
+  Game` has no encounter-named file.
 
 ## Commits
 

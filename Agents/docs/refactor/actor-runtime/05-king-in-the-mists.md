@@ -34,8 +34,8 @@ as the rest of the plan: **one owner, no fire-and-forget, cancellable on unload*
   one today. On module unload the timers are dropped, so a pending `AreaDelay` may never complete
   and the task can leak.
 - There is no direct King test suite; `LockstepMonsterTests` covers sequence helpers only.
-- `IMonsterController` still exposes `OnDamaged`, `OnAddDied`, `OnPlayerLeft` and `Cleanup`; none
-  has a caller after stages 1-4.
+- `IMonsterController` still exposes `Tick`, `OnDamaged`, `OnAddDied`, `OnPlayerLeft` and
+  `Cleanup`; none has a caller after stages 1-4.
 
 ## Design
 
@@ -201,7 +201,8 @@ The annotated versions and limits are in [RESEARCH.md](RESEARCH.md#async-ownersh
 
 - If this stage introduces the minimal `IEncounter` for King, record the exact file/commit and use it
   as the pilot in [06](06-encounter-contract.md); do not migrate King twice.
-- If King lands on the old static contract, [06d](06d-migration-batches.md) wraps King first.
+- If King lands on the `FightHost` from this doc and is not an area-table encounter, keep that
+  lifecycle and record the exception; Stage 6 does not force King into the area table.
 - Keep the King task stored and cancelled regardless of which contract shape lands here.
 
 ## Cleanup exit criteria

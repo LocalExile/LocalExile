@@ -66,16 +66,16 @@ sealed class MyMobController : IMonsterController
 }
 ```
 
-`MonsterControllers` is currently a **variety exclusion list** for the ordinary planner. Do not add
-a second dispatcher. If a code-only mob needs a per-frame think step that the ordinary planner cannot
-express, add **one** `Think`-style hook to `IMonsterController` with a real consumer and a test; do
-not introduce `IEntity`/`IActorBehavior` for it.
+`MonsterControllers` is currently a **variety exclusion list** for the ordinary planner. `Name`,
+`Matches`, `SkillsFor` and `Bind` have consumers; `Tick`, `OnDamaged`, `OnAddDied`,
+`OnPlayerLeft` and `Cleanup` are dead today.
 
-Audit the existing hooks:
+`IMonsterController` is internal to the Game assembly. Content/league modules use
+`MonsterKitHooks`; if a content module ever needs a code-only mob, add a small public hook in Game
+with a real consumer and a test, not a public controller interface by accident.
 
-- `Matches` and `Bind` have consumers;
-- `OnDamaged`, `OnAddDied`, `OnPlayerLeft` are dead today: either wire one with a real consumer or
-  delete them in the cleanup stage. Do not copy TrinityCore's full virtual surface.
+Do not add a second dispatcher. Delete or wire each dead hook with a real consumer; do not copy
+TrinityCore's full virtual surface.
 
 ### 4. Authored encounter
 
