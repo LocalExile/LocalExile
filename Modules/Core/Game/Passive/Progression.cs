@@ -2087,12 +2087,14 @@ public static partial class Game
         int armourIncrease = armourPer50ManaReserved == 0 ? 0
             : ReservedManaArmourIncrease(ReservedManaFor(player, pools), armourPer50ManaReserved);
         int lifeArmourPct = EquipmentInput(Stat.MaximumLifePctToAddAsMaximumArmour);
-        if (reservationEnergyShield != 0 || armourIncrease != 0 || lifeArmourPct != 0)
+        var (radiantArmourDelta, radiantEsDelta) = ReconcileRadiantFaithForPools(player, sources, pools);
+        if (reservationEnergyShield != 0 || armourIncrease != 0 || lifeArmourPct != 0
+            || radiantArmourDelta != 0 || radiantEsDelta != 0)
         {
             bonus = bonus with
             {
-                Armour = bonus.Armour + pools.Life * (decimal)lifeArmourPct / 100m,
-                EnergyShield = (int)Math.Min(int.MaxValue, (long)bonus.EnergyShield + reservationEnergyShield),
+                Armour = bonus.Armour + radiantArmourDelta + pools.Life * (decimal)lifeArmourPct / 100m,
+                EnergyShield = ActorScale.Saturate((long)bonus.EnergyShield + reservationEnergyShield + radiantEsDelta),
                 ArmourPct = ActorScale.Saturate((long)bonus.ArmourPct + armourIncrease),
             };
             pools = CharacterStats.For(classInfo, level, bonus, ResolveAccuracy);
