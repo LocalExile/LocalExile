@@ -248,7 +248,8 @@ public sealed class ItemDrops
         IReadOnlyList<ResolvedOverlayEntry> BossOverlays,
         IReadOnlyList<ResolvedOverlayEntry> GeneralOverlays,
         Dictionary<string, List<ResolvedOverlayEntry>> UniqueOverlaysByName,
-        HashSet<string> OverlayBaseIds);
+        HashSet<string> OverlayBaseIds,
+        DropDataDiagnostics Diag);
 
     long _stateBuildCount;
 
@@ -383,12 +384,13 @@ public sealed class ItemDrops
 
         UniqueIndex? uniqueIndex = BuildUniqueIndex(dropData, uniqueOverlaysByName);
         long stamp = Interlocked.Increment(ref _stateBuildCount);
+        AuditDropData(dropData);
         return new PoolState(
             stamp, dropData, dropOverlayRev, itemRev, uniqueRev, uniqueWeightRev, gemRev,
             pools, cards, genericCards, cardWeights, disabledCardIds, scarabs, scarabWeights, uniqueIndex,
             currencyOverlays, equipmentOverlays, flaskOverlays, tinctureOverlays, gemOverlays,
             cardOverlays, scarabOverlays, uniqueOverlays, bossOverlays, generalOverlays, uniqueOverlaysByName,
-            overlayBaseIds);
+            overlayBaseIds, new DropDataDiagnostics());
 
         ItemCatalog.BaseType? ResolveBase(string idOrName)
         {
@@ -410,6 +412,43 @@ public sealed class ItemDrops
                     return all[j];
             return null;
         }
+    }
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DropDataProvider.Snapshot, object> AuditedSnapshots = new();
+
+    /// <summary>Once per published drop snapshot (per data revision), logs for each table how many rows name an item or
+    /// unique the catalogues do not know or do not support, so a typo in world.db is not a silent missing drop.</summary>
+    void AuditDropData(DropDataProvider.Snapshot data)
+    {
+        if (ReferenceEquals(data, DropDataProvider.Snapshot.Empty) || !AuditedSnapshots.TryAdd(data, data)) return;
+        bool Known(string id) => catalog.Find(id) is { Supported: true };
+        HashSet<string>? uniqueKeys = null;
+        bool KnownUnique(string name)
+        {
+            if (uniques is null) return true;
+            uniqueKeys ??= [.. uniques.All.Select(d => UniqueCatalog.NameKey(d.Name))];
+            return uniqueKeys.Contains(UniqueCatalog.NameKey(name));
+        }
+        void Report(string table, IEnumerable<string> ids)
+        {
+            var skips = new DropDataDiagnostics.Skips(table);
+            foreach (string id in ids) skips.Add(id);
+            skips.Log();
+        }
+        Report("drop_currency_weights", data.CurrencyWeights.Values.Where(r => r.Enabled && !Known(r.CurrencyId)).Select(r => r.CurrencyId));
+        Report("drop_currency_sources", data.CurrencySources.Values.Where(r => r.Enabled && !Known(r.CurrencyId)).Select(r => r.CurrencyId));
+        Report("drop_item_weights", data.ItemWeights.Values.Where(r => r.Enabled && !Known(r.ItemId)).Select(r => r.ItemId));
+        Report("drop_card_areas", data.CardAreas.Values.Where(r => !Known(r.CardId)).Select(r => r.CardId));
+        Report("drop_card_sources", data.CardSources.Values.Where(r => !Known(r.CardId)).Select(r => r.CardId));
+        Report("drop_boss_items", data.BossItems.Values
+            .Where(r => r.ItemKind == "unique" ? !KnownUnique(r.ItemId) : !Known(r.ItemId)).Select(r => r.BossId + "/" + r.ItemId));
+        Report("drop_boss_pools", data.BossPoolsOrEmpty.Values.SelectMany(rows => rows)
+            .Where(r => r.Enabled && (r.ItemKind == "unique" ? !KnownUnique(r.ItemId) : !Known(r.ItemId))).Select(r => r.BossId + "/" + r.ItemId));
+        Report("drop_reward_pools", data.RewardPoolsOrEmpty.Values.SelectMany(rows => rows)
+            .Where(r => r.Enabled && !Known(r.EntryId)).Select(r => r.PoolId + "/" + r.EntryId));
+        Report("unique_drop_levels", data.UniqueDropLevelsOrEmpty.Values.Where(r => !KnownUnique(r.Name)).Select(r => r.Name));
+        if (_uniqueWeightProvider.HasTable)
+            Report("unique_weights", _uniqueWeightProvider.Names.Where(n => !KnownUnique(n)));
     }
 
     DropContext NormalizeContext(DropContext? context, DropSourceMask defaultSource, MonsterRarity? rarity = null,
@@ -733,6 +772,7 @@ public sealed class ItemDrops
             if (weights.Count > 0 && types.Where(t => weights.ContainsKey(t.Id) && Allowed(t, level))
                     .Select(t => (Value: t, Weight: weights[t.Id] * (factors?.Item(t.Id) ?? 1))).ToList() is { Count: > 0 } published)
                 return Pick(published, rng) is { } p ? (p, (ushort)1) : null;
+            if (weights.Count > 0) state.Diag.Fallback(category, level, "no published weight covers an eligible type");
             var pool = Droppable(types, level);
             if (pool.Count == 0) return null;
             var chosen = factors is { Items.Count: > 0 }
@@ -754,6 +794,7 @@ public sealed class ItemDrops
         }
         else
         {
+            if (weights.Count > 0) state.Diag.Fallback(category, level, "no published weight covers an eligible type");
             foreach (var t in Droppable(types, level))
             {
                 double scaled = factors?.Item(t.Id) ?? 1;
@@ -3045,12 +3086,16 @@ public sealed class ItemDrops
                 if (w > 0) currency.Add((t, w, Math.Max(t.DropLevel, row.DropLevel)));
             }
         if (currency.Count == 0)
+        {
+            if (seeded.Count > 0)
+                Console.WriteLine($"[drops] drop_currency_weights: none of {seeded.Count} row(s) is usable (enabled, weight > 0, known id), rolling the compiled currency table instead");
             foreach (var (id, weight) in Currency)
                 if (catalog.Find(id) is { Supported: true } t && t.Id == id)
                 {
                     double w = weight * (ruthlessCurrencyScale?.GetValueOrDefault(id, 1.0) ?? 1.0);
                     if (w > 0) currency.Add((t, w, t.DropLevel));
                 }
+        }
         var globalRareDrops = new List<(ItemCatalog.BaseType Type, double Chance, int DropLevel)>();
         foreach (var src in dropData.CurrencySources.Values)
             if (src is { Enabled: true, Weight: > 0 }

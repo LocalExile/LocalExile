@@ -139,9 +139,16 @@ provenance. A change to the rows is a world update file (`sql/updates/pending_wo
   tier caps (+0/+1/+2) and, in Ruthless, twice the map modifiers' quantity as
   increased map chance (Announcing Ruthless); completed Atlas bonus objectives
   give +1% map item quantity per 4 (`AtlasProgress.ApplyCompletionQuantity`).
-- A bad row fails the load with a line naming the table, key and value. Accept
-  nothing silently: non-finite or negative weights, `chance` outside 0..1,
-  duplicate keys and a confidence outside the three values are errors.
+- A bad row fails the load with one message naming the table, key and value
+  (`DropDataValidation`): non-finite or negative weights, a chance outside 0..1,
+  a `confidence` outside the three values, a drop level outside 1..100 (0 = any
+  level is allowed in `drop_card_sources`) and duplicate keys. At startup the
+  server stops; on `/reload` the previous snapshot stays.
+- An id the catalogues do not know is not an error: `ItemDrops` skips the row and
+  logs `[drops] <table>: <n> row(s) skipped (unknown or unsupported id): ...`
+  once per data revision, and a card or scarab roll no published weight covers
+  (or a currency table with no usable row) logs once per level band before it
+  rolls the substitute pool.
 - A boss-only or league-only currency stays in `drop_currency_sources` and is not
   added to `drop_currency_weights` without a `core` source.
 

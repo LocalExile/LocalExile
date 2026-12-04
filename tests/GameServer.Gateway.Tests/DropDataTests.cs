@@ -35,6 +35,62 @@ public sealed class DropDataTests
         Assert.Equal("3.27.0", drops.ItemWeights[("card", "Metadata/Items/DivinationCards/DivinationCardRainOfChaos")].Patch);
 
         CheckDisabledCardOverlays();
+        CheckBadRowsFailTheLoad();
+    }
+
+    // A bad row fails the load with a message naming the table, and a reload keeps the previous snapshot.
+    static void CheckBadRowsFailTheLoad()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "localexile-bad-drop-rows-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            string path = Path.Combine(folder, "world.db");
+            using var store = new GameServer.Storage.GameDataStore(path);
+            var provider = new DropDataProvider();
+            GameDataDrops.Reload(store, provider);
+            var before = provider.Current;
+
+            (string Insert, string Delete, string Table, string Value)[] bad =
+            [
+                ("INSERT INTO drop_item_weights VALUES ('card', 'BadCard', 9e999, 1, 't', 'estimated', 'p', 's', NULL)",
+                    "DELETE FROM drop_item_weights WHERE item_id = 'BadCard'", "drop_item_weights", "BadCard"),
+                ("INSERT INTO drop_item_weights VALUES ('card', 'BadCard', -1, 1, 't', 'estimated', 'p', 's', NULL)",
+                    "DELETE FROM drop_item_weights WHERE item_id = 'BadCard'", "drop_item_weights", "-1"),
+                ("INSERT INTO drop_item_weights VALUES ('card', 'BadCard', 1, 1, 't', 'sure', 'p', 's', NULL)",
+                    "DELETE FROM drop_item_weights WHERE item_id = 'BadCard'", "drop_item_weights", "sure"),
+                ("INSERT INTO drop_boss_items VALUES ('BadBoss', 'BadItem', 'other', 1.5, 'estimated', 't', NULL)",
+                    "DELETE FROM drop_boss_items WHERE boss_id = 'BadBoss'", "drop_boss_items", "1.5"),
+                ("INSERT INTO drop_currency_weights VALUES ('BadCurrency', 1, 101, 1, 't', 'estimated', NULL)",
+                    "DELETE FROM drop_currency_weights WHERE currency_id = 'BadCurrency'", "drop_currency_weights", "101"),
+            ];
+            foreach (var (insert, delete, table, value) in bad)
+            {
+                Execute(path, "PRAGMA ignore_check_constraints = ON; " + insert);
+                var error = Assert.Throws<InvalidOperationException>(() => GameDataDrops.Reload(store, provider));
+                Assert.Contains(table, error.Message);
+                Assert.Contains(value, error.Message);
+                Assert.Same(before, provider.Current);
+                Execute(path, delete);
+            }
+            Execute(path, "PRAGMA ignore_check_constraints = ON; INSERT INTO unique_weights VALUES ('Bad Unique', 1.5, 1)");
+            Assert.Contains("unique_weights", Assert.Throws<InvalidOperationException>(() => GameDataWeights.Reload(store, new UniqueWeightProvider())).Message);
+            Execute(path, "DELETE FROM unique_weights WHERE name = 'Bad Unique'");
+            GameDataDrops.Reload(store, provider); // the clean rows load again
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { Directory.Delete(folder, recursive: true); } catch (IOException) { }
+        }
+
+        static void Execute(string path, string sql)
+        {
+            using var db = GameServer.Storage.SqlUpdater.Open(path);
+            using var command = db.CreateCommand();
+            command.CommandText = sql;
+            command.ExecuteNonQuery();
+        }
     }
 
     static void CheckDisabledCardOverlays()

@@ -8,8 +8,12 @@ using GameServer.Core;
 /// </summary>
 public static class GameDataDrops
 {
-    public static void Reload(GameDataStore store, DropDataProvider? provider = null) =>
+    /// <summary>Checks the rows first (<see cref="DropDataValidation"/>): a bad row throws and the previous snapshot stays.</summary>
+    public static void Reload(GameDataStore store, DropDataProvider? provider = null)
+    {
+        DropDataValidation.Drops(store);
         (provider ?? DropDataProvider.Default).Replace(store);
+    }
 
     public static void Reset() => DropDataProvider.Default.Reset();
 

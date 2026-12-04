@@ -1,0 +1,108 @@
+using GameServer.Storage;
+
+/// <summary>
+/// Load-time checks of the drop tables (Agents/docs/dev/drop-data-schema.md): a bad row throws one
+/// <see cref="InvalidOperationException"/> naming the table, the row key and the value, so the first load stops the
+/// server and a reload keeps the previous snapshot.
+/// </summary>
+public static class DropDataValidation
+{
+    /// <summary>Reads and checks every drop and unique-weight table of <paramref name="store"/>; publishes nothing.</summary>
+    public static void Validate(GameDataStore store)
+    {
+        Weights(store.LoadUniqueWeights(), "unique_weights");
+        Weights(store.LoadUniqueWeightOverrides(), "unique_weight_overrides");
+        Drops(store);
+    }
+
+    public static void Weights(IEnumerable<GameDataStore.UniqueWeightRow> rows, string table)
+    {
+        foreach (var r in rows)
+        {
+            Chance(table, $"name={r.Name}", "weight", r.Weight, nullable: false);
+            Chance(table, $"name={r.Name}", "ruthless_weight", r.RuthlessWeight, nullable: false);
+        }
+    }
+
+    public static void Drops(GameDataStore store)
+    {
+        foreach (var r in store.LoadCurrencyWeights())
+        {
+            string key = $"currency_id={r.CurrencyId}";
+            Weight("drop_currency_weights", key, "weight", r.Weight);
+            Level("drop_currency_weights", key, "drop_level", r.DropLevel, 1);
+            Confidence("drop_currency_weights", key, r.Confidence);
+        }
+        foreach (var r in store.LoadCurrencySources())
+        {
+            string key = $"currency_id={r.CurrencyId}, source={r.SourceKind}/{r.SourceId}";
+            Weight("drop_currency_sources", key, "weight", r.Weight);
+            Level("drop_currency_sources", key, "drop_level", r.DropLevel, 1);
+            Confidence("drop_currency_sources", key, r.Confidence);
+        }
+        foreach (var r in store.LoadBossItems())
+        {
+            string key = $"boss_id={r.BossId}, item_id={r.ItemId}";
+            Chance("drop_boss_items", key, "chance", r.Chance, nullable: true);
+            Chance("drop_boss_items", key, "override chance", r.OverrideChance, nullable: true);
+            Confidence("drop_boss_items", key, r.Confidence);
+        }
+        foreach (var r in store.LoadCardAreas())
+            Level("drop_card_areas", $"area_id={r.AreaId}, card_id={r.CardId}", "min_map_tier", r.MinMapTier, 0, 16);
+        foreach (var r in store.LoadCardSources())
+        {
+            string key = $"card_id={r.CardId}, source={r.SourceKind}/{r.SourceId}";
+            if (r.MinMapTier is { } tier) Level("drop_card_sources", key, "min_map_tier", tier, 0, 16);
+            Level("drop_card_sources", key, "drop_level", r.DropLevel, 0); // 0 = any level
+            Confidence("drop_card_sources", key, r.Confidence);
+        }
+        foreach (var r in store.LoadItemWeights())
+        {
+            string key = $"category={r.Category}, item_id={r.ItemId}";
+            Weight("drop_item_weights", key, "weight", r.Weight);
+            Confidence("drop_item_weights", key, r.Confidence);
+        }
+        foreach (var r in store.LoadBossPools())
+        {
+            string key = $"boss_id={r.BossId}, group={r.PoolGroup}, item_id={r.ItemId}";
+            Weight("drop_boss_pools", key, "weight_or_chance", r.WeightOrChance);
+            Confidence("drop_boss_pools", key, r.Confidence);
+        }
+        foreach (var r in store.LoadRewardPools())
+        {
+            string key = $"pool_id={r.PoolId}, entry_id={r.EntryId}";
+            Weight("drop_reward_pools", key, "weight", r.Weight);
+            Level("drop_reward_pools", key, "min_level", r.MinLevel, 1);
+        }
+        foreach (var r in store.LoadUniqueDropLevels())
+            Level("unique_drop_levels", $"name={r.Name}", "min_drop_level", r.MinDropLevel, 1);
+    }
+
+    static void Weight(string table, string key, string column, double value)
+    {
+        if (!double.IsFinite(value) || value < 0) Fail(table, key, column, value, "must be a finite number >= 0");
+    }
+
+    static void Chance(string table, string key, string column, double? value, bool nullable)
+    {
+        if (value is null) { if (!nullable) Fail(table, key, column, "NULL", "must not be NULL"); return; }
+        if (!double.IsFinite(value.Value) || value < 0 || value > 1) Fail(table, key, column, value, "must be a finite number in 0..1");
+    }
+
+    static void Level(string table, string key, string column, int value, int min, int max = 100)
+    {
+        if (value < min || value > max) Fail(table, key, column, value, $"must be in {min}..{max}");
+    }
+
+    static void Confidence(string table, string key, string value)
+    {
+        if (value is not ("verified" or "estimated" or "unknown"))
+            Fail(table, key, "confidence", value, "must be verified, estimated or unknown");
+    }
+
+    static void Fail(string table, string key, string column, object? value, string rule) =>
+        throw new InvalidOperationException($"{table} {key}: {column} = {FormatValue(value)} {rule}");
+
+    static string FormatValue(object? value) =>
+        value is double d ? d.ToString("R", System.Globalization.CultureInfo.InvariantCulture) : value?.ToString() ?? "NULL";
+}
