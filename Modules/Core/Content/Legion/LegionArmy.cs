@@ -102,11 +102,18 @@ static class LegionArmy
         _ => 40.0,
     };
 
+    static bool _loggedIconFallback;
+
     static (int Row, double Weight)[] WeightedRewardPool(LegionData data, int level)
     {
         var published = DropDataProvider.Default.Current.RewardPoolsOrEmpty.TryGetValue("legion_reward_icons", out var rows)
             ? rows : null;
         Dictionary<int, double>? byRow = null;
+        if (published is not { Count: > 0 } && !_loggedIconFallback)
+        {
+            _loggedIconFallback = true;
+            Console.WriteLine("[drops] drop_reward_pools: missing pool legion_reward_icons, using the Legion code fallback weights");
+        }
         if (published is { Count: > 0 })
         {
             byRow = new Dictionary<int, double>(published.Count);
