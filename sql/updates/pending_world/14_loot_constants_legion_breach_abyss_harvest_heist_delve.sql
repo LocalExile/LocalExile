@@ -96,3 +96,12 @@ INSERT INTO loot_constants (key, value, source, confidence, notes) VALUES
     ('legion.essence.weight.weeping', 45, 'server estimate (no retail source)', 'unknown', 'Weight of Weeping essences in the Legion essence reward pool, LegionRewards.Weight'),
     ('legion.essence.weight.muttering', 40, 'server estimate (no retail source)', 'unknown', 'Weight of Muttering essences in the Legion essence reward pool, LegionRewards.Weight'),
     ('legion.essence.weight.other', 35, 'server estimate (no retail source)', 'unknown', 'Weight of other essence tiers in the Legion essence reward pool, LegionRewards.Weight');
+
+-- Breach: Breach wombgift chances (BreachTables.DropBreachChestRewards, BreachEncounter stabilised bonus).
+INSERT INTO loot_constants (key, value, source, confidence, notes) VALUES
+    ('breach.wombgift.base_chance.fortress', 0.35, 'server estimate (no retail source)', 'unknown', 'Base Wombgift chance of a fortress Breach chest, BreachTables.DropBreachChestRewards'),
+    ('breach.wombgift.base_chance.large', 0.4, 'server estimate (no retail source)', 'unknown', 'Base Wombgift chance of a large Breach chest, BreachTables.DropBreachChestRewards'),
+    ('breach.wombgift.base_chance.small', 0.14, 'server estimate (no retail source)', 'unknown', 'Base Wombgift chance of a small Breach chest, BreachTables.DropBreachChestRewards'),
+    ('breach.wombgift.max_chance', 0.95, 'server estimate (no retail source)', 'unknown', 'Cap of a Breach chest''s Wombgift chance after Atlas factors, BreachTables.DropBreachChestRewards'),
+    ('breach.wombgift.stabilised_bonus_chance', 0.75, 'server estimate (no retail source)', 'unknown', 'Chance of a bonus Wombgift on a stabilised Unstable Breach before Atlas factors, BreachEncounter'),
+    ('breach.wombgift.stabilised_bonus_max', 1.5, 'server estimate (no retail source)', 'unknown', 'Cap of the stabilised-breach bonus Wombgift chance (above 1 can give two), BreachEncounter');

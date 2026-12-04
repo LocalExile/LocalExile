@@ -548,6 +548,10 @@ public static class BreachTables
         await global::Game.SendToAreaMembers(live, member => SendWorldRecord(member, id, update.ToArray(), null));
     }
 
+    static readonly LootConstant WombgiftFortress = new("breach.wombgift.base_chance.fortress", 0.35),
+        WombgiftLarge = new("breach.wombgift.base_chance.large", 0.40), WombgiftSmall = new("breach.wombgift.base_chance.small", 0.14),
+        WombgiftMax = new("breach.wombgift.max_chance", 0.95);
+
     /// <summary>Drops loot from a Breach Clasped Hand / Grasping Coffer (<c>BrequelChestBase</c>).</summary>
     public static async Task DropBreachChestRewards(Player player, (int X, int Y) cell, int level,
         BreachAtlas atlas, Random rng, int brokenSpawners = 0, bool isLarge = false, bool isFortress = false)
@@ -558,8 +562,8 @@ public static class BreachTables
         await GiveHiveblood(player, atlas.ScaleHiveblood(player, baseBlood, brokenSpawners));
 
         // Wombgift roll
-        double baseGiftChance = isFortress ? 0.35 : isLarge ? 0.40 : 0.14;
-        double giftChance = Math.Min(0.95, baseGiftChance * atlas.WombgiftChanceFactor(brokenSpawners, fortressChest: isFortress));
+        double baseGiftChance = isFortress ? WombgiftFortress.Value : isLarge ? WombgiftLarge.Value : WombgiftSmall.Value;
+        double giftChance = Math.Min(WombgiftMax.Value, baseGiftChance * atlas.WombgiftChanceFactor(brokenSpawners, fortressChest: isFortress));
         if (rng.NextDouble() < giftChance)
         {
             string giftId = atlas.RollWombgiftBaseId(player, rng);

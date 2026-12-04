@@ -141,6 +141,9 @@ public sealed class BreachWorldHost
 /// </summary>
 public sealed class BreachEncounter
 {
+    static readonly LootConstant StabilisedBonusBase = new("breach.wombgift.stabilised_bonus_chance", 0.75),
+        StabilisedBonusMax = new("breach.wombgift.stabilised_bonus_max", 1.5);
+
     const string StateKey = "Breach.Encounter";
     const uint RollSalt = 0x42726561;
 
@@ -827,7 +830,7 @@ public sealed class BreachEncounter
             if (stabilised)
             {
                 // Guaranteed Wombgift on stabilised Unstable Breach, plus chance for a second with Atlas bonuses.
-                double bonusChance = Math.Min(1.5, 0.75 * atlas.WombgiftChanceFactor(enragedBonus: true));
+                double bonusChance = Math.Min(StabilisedBonusMax.Value, StabilisedBonusBase.Value * atlas.WombgiftChanceFactor(enragedBonus: true));
                 int drops = bonusChance >= 1.0 ? 1 + (rng.NextDouble() < bonusChance - 1.0 ? 1 : 0) : (rng.NextDouble() < bonusChance ? 1 : 0);
                 for (int d = 0; d < drops; d++)
                 {
