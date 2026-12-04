@@ -3429,7 +3429,7 @@ public static partial class Game
                 await Send(player, InstanceEntities.Gold(gold), $"0x02aa gold: {gold} (respec, {cost} paid)");
             }
             await SendCharacterStats(player, PlayerStatChange.Build);
-            await Send(player, [], "0x01c1/0x01c2 passive buffs (passives)", atGate: () => PassiveBuffAuras.Presentation(player));
+            await Send(player, [], "0x01c1/0x01c2 passive buffs (passives)", atGate: () => ForbiddenPassives.PassiveBuffPresentation(player));
             await SendFortification(player);
             // A refund can lower the maximum life: the current life needs its own 0x1b1 (0x1b3 only carries the maximum).
             Note($"0x01b1 player life {player.PlayerLife} (passives)");

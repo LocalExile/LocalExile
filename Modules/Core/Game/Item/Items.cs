@@ -899,6 +899,8 @@ public static partial class Game
             (timeless is null ? "" : $", timeless {timeless.Name} {timeless.DisplayedSeed} {timeless.ConquerorName}"));
         Note($"0x01b1 player life {player.PlayerLife} (passive jewels)");
         await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (passive jewels)");
+        // A Forbidden pair coming or going changes which notable's self buffs show (their stats are already in).
+        await Send(player, [], "0x01c1/0x01c2 passive buffs (passive jewels)", atGate: () => ForbiddenPassives.PassiveBuffPresentation(player));
     }
 
     /// <summary>Why these ordinary nodes cannot be refunded, or null: a jewel socket that still holds a jewel must be

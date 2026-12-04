@@ -86,4 +86,9 @@ public static class ForbiddenPassives
 
     public static ushort[] GrantedArrayFor(Player player) =>
         GrantedFor(player) is ushort node ? [node] : [];
+
+    /// <summary>The passive self buffs' 0x1c1/0x1c2 (run at the send gate), the Forbidden pair's notable's buffs included:
+    /// they already count in the stats, and a jewel change must also publish or clear their icon.</summary>
+    public static byte[]? PassiveBuffPresentation(Player player) =>
+        PassiveBuffAuras.Presentation(player, GrantedArrayFor(player));
 }

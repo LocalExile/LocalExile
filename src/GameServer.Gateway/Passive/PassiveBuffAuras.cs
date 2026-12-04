@@ -232,11 +232,13 @@ public static class PassiveBuffAuras
     }
 
     /// <summary>The 0x1c1/0x1c2 that bring the player's published self buffs to the allocated ones, or null. Run at the
-    /// send gate; a new area's connection starts with none, so area entry publishes them again.</summary>
-    public static byte[]? Presentation(Player player)
+    /// send gate; a new area's connection starts with none, so area entry publishes them again. <paramref name="granted"/>
+    /// are passives a module grants without allocating them (an item that grants a notable), whose buffs show too.</summary>
+    public static byte[]? Presentation(Player player, IReadOnlyCollection<ushort>? granted = null)
     {
         if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return null;
-        var wanted = SelfBuffsFor([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated], Program.LeagueFor(player).HardMode)
+        var wanted = SelfBuffsFor([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. granted ?? []],
+                Program.LeagueFor(player).HardMode)
             .Select(b => b.Definition).ToHashSet();
         var bytes = new List<byte>();
         foreach (var (definition, _) in player.PassiveBuffs.Where(b => !wanted.Contains(b.Key)).ToArray())
