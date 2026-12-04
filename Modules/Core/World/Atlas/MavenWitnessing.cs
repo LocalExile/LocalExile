@@ -537,7 +537,11 @@ public static class MavenWitnessing
                 if (extraChance > 0 && (extraChance >= 100 || global::Game.AreaRng(p).Next(100) < extraChance))
                 {
                     var rng = global::Game.AreaRng(p);
-                    var pool = MapScarabBosses.Bosses.Where(v => v.Supported).ToArray();
+                    var supported = MapScarabBosses.Bosses.Where(v => v.Supported).ToArray();
+                    var pool = node is { FinalBosses.Count: > 0 }
+                        ? supported.Where(v => !node.FinalBosses.Contains(v.Id)).ToArray()
+                        : supported;
+                    if (pool.Length == 0) pool = supported;
                     if (pool.Length > 0)
                     {
                         int count = DestructivePlayBossCount(global::Game.LivingMonstersLocked(p));
@@ -548,7 +552,8 @@ public static class MavenWitnessing
                             var chosen = pool[rng.Next(pool.Length)];
                             double angle = 2.0 * Math.PI * i / count;
                             var pos = p.Layout.Near((origin.X + (int)Math.Round(Math.Cos(angle) * 16), origin.Y + (int)Math.Round(Math.Sin(angle) * 16)));
-                            uint extraId = await global::Game.SpawnMonster(p, chosen, lvl, MonsterRarity.Unique, pos.X, pos.Y, log: true, alone: false, bulk: true);
+                            uint extraId = await global::Game.SpawnMonster(p, chosen, lvl, MonsterRarity.Unique, pos.X, pos.Y, log: true, alone: false, unrisen: false, bulk: true,
+                                owned: (id, _) => AtlasKeystoneMechanics.MarkDestructivePlayBoss(p.Instance, id));
                             if (extraId != 0) AtlasKeystoneMechanics.MarkDestructivePlayBoss(p.Instance, extraId);
                         }
                         await PlayMavenDialog(p, "MavenReleaseBossIntoArena", state.SpectatorId);

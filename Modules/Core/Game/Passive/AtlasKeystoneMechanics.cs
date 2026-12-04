@@ -261,13 +261,16 @@ public static class AtlasKeystoneMechanics
         return new(candidates[i].AreaId, candidates[j].AreaId);
     }
 
+    static bool IsDestructivePlayBoss(InstanceState? instance, uint objectId) =>
+        objectId != 0 && instance?.HasState($"destructivePlay.boss.{objectId}") == true;
+
     /// <summary>True when <paramref name="monster"/> is the final map boss of the current area (reusing
     /// <see cref="CompletionBosses"/> and checking no other living/dormant final boss remains) or a
     /// <c>Destructive Play</c> summoned boss.</summary>
     public static bool IsMapBoss(Player player, MonsterInfo monster)
     {
         if (monster.Rarity != MonsterRarity.Unique || MapRunOf(player) is null) return false;
-        if (monster.ObjectId != 0 && player.Instance?.HasState($"destructivePlay.boss.{monster.ObjectId}") == true)
+        if (IsDestructivePlayBoss(player.Instance, monster.ObjectId))
             return true;
         var finalRows = CompletionBosses(player.Layout.Id);
         if (finalRows.Length == 0)
@@ -280,6 +283,7 @@ public static class AtlasKeystoneMechanics
             {
                 if (!MonsterLiving(remaining)) continue;
                 if (monster.ObjectId != 0 && remaining.ObjectId == monster.ObjectId) continue;
+                if (IsDestructivePlayBoss(player.Instance, remaining.ObjectId)) continue;
                 if (remaining.Variety is { } rv && Array.IndexOf(finalRows, rv.Row) >= 0)
                     return false;
             }
@@ -287,6 +291,7 @@ public static class AtlasKeystoneMechanics
             {
                 if (!MonsterLiving(remaining)) continue;
                 if (monster.ObjectId != 0 && remaining.ObjectId == monster.ObjectId) continue;
+                if (IsDestructivePlayBoss(player.Instance, remaining.ObjectId)) continue;
                 if (remaining.Variety is { } rv && Array.IndexOf(finalRows, rv.Row) >= 0)
                     return false;
             }

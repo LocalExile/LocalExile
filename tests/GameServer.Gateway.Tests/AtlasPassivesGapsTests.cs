@@ -296,6 +296,8 @@ public sealed class AtlasPassivesGapsTests
             Game.CombatLifetime = lifetime;
             Program.SetGameLogic(new GameServer.Modules.Game.GameLogic(lifetime));
             AtlasModule.LoadData();
+            MapWisps.LoadGameData();
+            AtlasKeystoneMechanics.LoadGameData();
             MapScarabBosses.LoadGameData();
 
             var strand = AtlasProgress.Find("Strand")!;
@@ -313,6 +315,7 @@ public sealed class AtlasPassivesGapsTests
             {
                 [Stat.AtlasKeystoneMavenSpawnsExtraMapBossesWhileWitnessingChancePct] = 100,
                 [Stat.MapMavenCollectsAdditionalRandomMapChancePct] = 100,
+                [Stat.MapBossesHaveAzmeriDustIfFewerThanXMonstersRemain] = 50,
             };
             var instance = new InstanceState();
             instance.AreaStats(() => stats);
@@ -346,13 +349,18 @@ public sealed class AtlasPassivesGapsTests
             Assert.NotNull(tick);
             await tick!(player, 0.1);
 
-            // Only 1 monster remaining (< 50) => Destructive Play summons 3 extra bosses.
+            // Only 1 monster remaining (< 50) => Destructive Play summons 3 extra bosses (never duplicating the map's own boss)
+            // and marks them before SendRemainingMonsters so Thorough Exploration empowers them immediately.
             var spawnedExtras = player.Area.Monsters.Values
                 .Where(m => m.ObjectId != primaryBoss.ObjectId && m.Rarity == MonsterRarity.Unique)
                 .ToList();
             Assert.Equal(3, spawnedExtras.Count);
             Assert.All(spawnedExtras, extra =>
-                Assert.True(AtlasKeystoneMechanics.IsMapBoss(player, new MonsterInfo(extra.Variety!.Id, "Extra", 83, MonsterRarity.Unique, 0, 0) { ObjectId = extra.ObjectId })));
+            {
+                Assert.DoesNotContain(extra.Variety!.Id, strand.FinalBosses);
+                Assert.True(AtlasKeystoneMechanics.IsMapBoss(player, new MonsterInfo(extra.Variety!.Id, "Extra", 83, MonsterRarity.Unique, 0, 0) { ObjectId = extra.ObjectId }));
+                Assert.True(extra.Effects[Stat.NumberOfWispTypesOnMonster] > 0);
+            });
 
             // Second instance with 140 dormant monsters remaining (>= 120) => Destructive Play summons only 1 extra boss.
             var crowdedInstance = new InstanceState();
