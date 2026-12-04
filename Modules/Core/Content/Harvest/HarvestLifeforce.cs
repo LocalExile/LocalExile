@@ -18,8 +18,11 @@ public static class HarvestLifeforce
 
     // The drop chance (percent) and the base amount range by seed tier 1–4 (ForgottenArbiter's measurements, 3.19–3.22;
     // the server tables hold no lifeforce amounts).
-    static readonly int[] Chance = [0, 2, 10, 100, 100];
-    static readonly (double Min, double Max)[] Base = [(0, 0), (4.5, 10), (12, 25), (37, 57), (190, 280)];
+    // The numbers live in world.db loot_constants (harvest.lifeforce.*); these literals are the logged fallbacks.
+    static readonly LootConstant[] Chance = [null!, new("harvest.lifeforce.chance_pct.tier1", 2), new("harvest.lifeforce.chance_pct.tier2", 10), new("harvest.lifeforce.chance_pct.tier3", 100), new("harvest.lifeforce.chance_pct.tier4", 100)];
+    static readonly LootConstant[] BaseMin = [null!, new("harvest.lifeforce.base_min.tier1", 4.5), new("harvest.lifeforce.base_min.tier2", 12), new("harvest.lifeforce.base_min.tier3", 37), new("harvest.lifeforce.base_min.tier4", 190)];
+    static readonly LootConstant[] BaseMax = [null!, new("harvest.lifeforce.base_max.tier1", 10), new("harvest.lifeforce.base_max.tier2", 25), new("harvest.lifeforce.base_max.tier3", 57), new("harvest.lifeforce.base_max.tier4", 280)];
+    static readonly LootConstant QuantityDivisor = new("harvest.lifeforce.quantity_divisor", 200), BlossomQuantityDivisor = new("harvest.blossom.quantity_divisor", 100);
 
     // The lifeforce BaseItemTypes Ids by colour (HarvestSeedItems.BaseItem), resolved on the first grove kill.
     static string?[]? _items;
@@ -40,11 +43,11 @@ public static class HarvestLifeforce
     {
         second = 0;
         tier = Math.Clamp(tier, 1, 4);
-        if (random.Next(100) >= Chance[tier]) return 0;
-        var (min, max) = Base[tier];
+        if (random.Next(100) >= Chance[tier].Value) return 0;
+        double min = BaseMin[tier].Value, max = BaseMax[tier].Value;
         double amount = min + random.NextDouble() * (max - min);
         if (stats.DoubleLifeforce) amount *= 2;
-        amount *= Math.Max(0, 1 + stats.Quantity / 200.0 + stats.LifeforceIncrease / 100.0);
+        amount *= Math.Max(0, 1 + stats.Quantity / QuantityDivisor.Value + stats.LifeforceIncrease / 100.0);
         int count = (int)Math.Round(amount);
         if (count <= 0) return 0;
         if (stats.DuplicateLifeforceChance > 0 && random.Next(100) < stats.DuplicateLifeforceChance) second = count;

@@ -109,3 +109,20 @@ INSERT INTO loot_constants (key, value, source, confidence, notes) VALUES
 -- Abyss: Abyssal Trove jewel rarity (AbyssEncounter.DropReward).
 INSERT INTO loot_constants (key, value, source, confidence, notes) VALUES
     ('abyss.trove.jewel_rare_chance_pct', 65, 'server estimate (no retail source)', 'unknown', 'Percent chance an Abyssal Trove Eye Jewel is Rare instead of Magic, AbyssEncounter.DropReward');
+
+-- Harvest: Harvest lifeforce and Sacred Blossom numbers (HarvestLifeforce.cs).
+INSERT INTO loot_constants (key, value, source, confidence, notes) VALUES
+    ('harvest.lifeforce.chance_pct.tier1', 2, 'ForgottenArbiter lifeforce measurements 3.19-3.22 (cited in HarvestLifeforce.cs)', 'estimated', 'Percent chance a seed of tier 1 drops lifeforce, HarvestLifeforce.Roll'),
+    ('harvest.lifeforce.base_min.tier1', 4.5, 'ForgottenArbiter lifeforce measurements 3.19-3.22 (cited in HarvestLifeforce.cs)', 'estimated', 'Minimum base lifeforce of a tier 1 seed, HarvestLifeforce.Roll'),
+    ('harvest.lifeforce.base_max.tier1', 10, 'ForgottenArbiter lifeforce measurements 3.19-3.22 (cited in HarvestLifeforce.cs)', 'estimated', 'Maximum base lifeforce of a tier 1 seed, HarvestLifeforce.Roll'),
+    ('harvest.lifeforce.chance_pct.tier2', 10, 'ForgottenArbiter lifeforce measurements 3.19-3.22 (cited in HarvestLifeforce.cs)', 'estimated', 'Percent chance a seed of tier 2 drops lifeforce, HarvestLifeforce.Roll'),
+    ('harvest.lifeforce.base_min.tier2', 12, 'ForgottenArbiter lifeforce measurements 3.19-3.22 (cited in HarvestLifeforce.cs)', 'estimated', 'Minimum base lifeforce of a tier 2 seed, HarvestLifeforce.Roll'),
+    ('harvest.lifeforce.base_max.tier2', 25, 'ForgottenArbiter lifeforce measurements 3.19-3.22 (cited in HarvestLifeforce.cs)', 'estimated', 'Maximum base lifeforce of a tier 2 seed, HarvestLifeforce.Roll'),
+    ('harvest.lifeforce.chance_pct.tier3', 100, 'ForgottenArbiter lifeforce measurements 3.19-3.22 (cited in HarvestLifeforce.cs)', 'estimated', 'Percent chance a seed of tier 3 drops lifeforce, HarvestLifeforce.Roll'),
+    ('harvest.lifeforce.base_min.tier3', 37, 'ForgottenArbiter lifeforce measurements 3.19-3.22 (cited in HarvestLifeforce.cs)', 'estimated', 'Minimum base lifeforce of a tier 3 seed, HarvestLifeforce.Roll'),
+    ('harvest.lifeforce.base_max.tier3', 57, 'ForgottenArbiter lifeforce measurements 3.19-3.22 (cited in HarvestLifeforce.cs)', 'estimated', 'Maximum base lifeforce of a tier 3 seed, HarvestLifeforce.Roll'),
+    ('harvest.lifeforce.chance_pct.tier4', 100, 'ForgottenArbiter lifeforce measurements 3.19-3.22 (cited in HarvestLifeforce.cs)', 'estimated', 'Percent chance a seed of tier 4 drops lifeforce, HarvestLifeforce.Roll'),
+    ('harvest.lifeforce.base_min.tier4', 190, 'ForgottenArbiter lifeforce measurements 3.19-3.22 (cited in HarvestLifeforce.cs)', 'estimated', 'Minimum base lifeforce of a tier 4 seed, HarvestLifeforce.Roll'),
+    ('harvest.lifeforce.base_max.tier4', 280, 'ForgottenArbiter lifeforce measurements 3.19-3.22 (cited in HarvestLifeforce.cs)', 'estimated', 'Maximum base lifeforce of a tier 4 seed, HarvestLifeforce.Roll'),
+    ('harvest.lifeforce.quantity_divisor', 200, 'server estimate (no retail source)', 'unknown', 'Map item quantity percent divisor in the lifeforce amount, HarvestLifeforce.Roll'),
+    ('harvest.blossom.quantity_divisor', 100, 'server estimate (no retail source)', 'unknown', 'Map item quantity percent divisor in the Sacred Blossom chance, HarvestLifeforce.Blossom');
