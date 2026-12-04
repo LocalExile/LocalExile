@@ -208,6 +208,22 @@ read, so persistent RPC is needed to observe a recovery interval. This measures 
 per second since the previous call (a session client with the cheap preset runs at about 9.2;
 [headless client](headless-client.md)).
 
+**Map device run** (a real `MapDevice.Run` without the UI; [21](../protocol/21-hideouts.md) §5). `map:open` with the
+device object `id` (the 0x24 click that opens the window), `map:put` / `map:take` with an inventory / device item `id`
+(C→S 0xe4 / 0xe5, 12 bytes; optional `device`, default 0), `map:activate` with a **required** `target` and an optional
+`boss` (0-3, default 0; C→S 0xd8, 5 bytes) and `map:portal` with a portal object `id` (0x24 on it, to enter). The
+bridge's whitelist also allows 0x297 and 0x298 (3 bytes, memory-line / Maven-invitation Activate), which have no command yet.
+Example (`id` args accept `0x`; get ids from the Gateway log or `game:status` neighbours):
+
+```
+character:play:Name      /league_flag 350      /item Map (Tier 5)       (chat; flag 350 = UnlockedMapDevice)
+map:open <device id>   map:put <map item id>   map:activate --target <T>   map:portal <portal id from 0x8f>
+```
+
+Open unknowns (R6): the `target` of the first map button (the Gateway only logs it; capture one real click, or try 0);
+whether the device window must be open before 0xe4 (the Gateway does not check); the 0x8f portal list comes about 1 s
+after the 0xd8 (see the log before `map:portal`); scarab slots 5 and 6 need the league flags (LQF 983 for the sixth).
+
 Live interaction checks included Tarkleigh's reward claim, starter weapon pickup/equip, the biting zombie's death and
 gem pickup, walking to the support chest and opening it. The client stayed attached through these tests. RPC completion
 is deferred until its native callback has returned, so a one-shot process can detach without unloading a hook while
