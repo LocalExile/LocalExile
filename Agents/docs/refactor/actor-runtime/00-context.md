@@ -7,6 +7,10 @@ Snapshot: `ai` @ `05a25a7ae` (`docs(monster-ai): keep one final architecture not
 already contains merge `e0b20dd42` of `upstream/main` @ `4891197d6`. Line numbers below are from that
 snapshot; symbol names are the stable reference.
 
+External reading for the decisions in this file: [RESEARCH.md](RESEARCH.md). Use its stage map when
+this context is reopened for a later stage; it records the source, the key idea and the limit of each
+reference.
+
 ## Stage 0 - safety and inventory
 
 ### Planning-time checks (done)

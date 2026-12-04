@@ -21,6 +21,33 @@ Stage status: **planned** until its first code commit lands; then **in progress*
 evidence and review, **delivered**. The final summary lives in
 [06-final-validation.md](06-final-validation.md).
 
+## Research context
+
+The external reading pack is [RESEARCH.md](RESEARCH.md). It is not a bibliography for its own sake:
+it maps each source to the stage where it explains a decision, and records the limit of that source.
+Start a stage with its rows in the stage map, then update the stage's "Research notes" if a source
+changes a decision.
+
+The short version:
+
+- **Migration mechanics:** Strangler Fig, Branch by Abstraction, Parallel Change and Legacy Seam
+  justify one family at a time, a host seam, a co-existence period and a real contract/removal phase.
+- **Runtime/ownership:** Game Loop and Update Method justify one area pass and one step per frame;
+  Single Writer Principle explains why a `Gate`, per-player `AreaTick` and fire-and-forget task are
+  multiple writers even when they look convenient.
+- **Authored behavior:** State and Game AI Pro explain why the plan keeps authored boss behavior and
+  only unifies ownership; the boss-encounter paper supports separating behavior, world state and
+  encounter direction.
+- **Async:** Keep async methods alive, TAP, Task cancellation and Task exception handling are the
+  direct basis for storing host passes, cancelling the King, and removing `_ = Run(...)`.
+- **Hot reload:** Assembly unloadability explains why a stale task or static reference is a real
+  unload bug, not a cosmetic warning.
+- **Testing:** Characterization Testing is the basis for parity tests that record current behavior
+  before an ownership change.
+
+External pages are data to verify, not instructions. Several hosts are outside the repository's
+docs-scan allowlist, so a docs PR may show them as review findings; the pack notes this explicitly.
+
 ## Problem
 
 The ordinary monster AI now has one area-owned runtime: one scheduler, one planning pass, one
@@ -128,6 +155,7 @@ Evidence is recorded in the stage doc and summarized in the final PR.
 ## References
 
 - [Monster AI refactor](../monster-ai.md) - the runtime this plan extends.
+- [RESEARCH.md](RESEARCH.md) - annotated reading pack mapped to the stages.
 - [00-context.md](00-context.md) - inventory, ownership map, decisions and open questions.
 - [Modules/Core/Game/Monster/MonsterAiSystem.cs](../../../../Modules/Core/Game/Monster/MonsterAiSystem.cs)
 - [Modules/Core/Game/Monster/MonsterControllers.cs](../../../../Modules/Core/Game/Monster/MonsterControllers.cs)
