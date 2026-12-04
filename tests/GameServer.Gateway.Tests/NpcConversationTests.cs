@@ -75,6 +75,30 @@ public sealed class NpcConversationTests
     }
 
     [Fact]
+    public void A_click_plays_the_talk_the_client_marks_with_an_exclamation_mark()
+    {
+        var catalog = NpcCatalog.Load();
+        // Isla in Rogue Harbour: her "Introduction" (NPCTalk 2534) is a Gossip row with no QuestFlag4; its __col19 league
+        // flag 763 makes it pending until heard. Her other Gossip rows have no marker and stay in the list.
+        var isla = catalog.Find("Metadata/NPC/League/Heist/Engineer1")!;
+        var none = new HashSet<string>();
+        var league = new HashSet<int>();
+        var intro = catalog.NextConversationOf(isla, none, new HashSet<int>(), league);
+        Assert.Equal(2534, intro?.Row);
+        Assert.Equal("Gossip", intro!.Category);
+        league.Add(763);
+        Assert.Null(catalog.NextConversationOf(isla, none, new HashSet<int>(), league));
+        // Without the NPC's league flags the server cannot tell it was heard: the row stays manual.
+        Assert.Null(catalog.NextConversationOf(isla, none, new HashSet<int>()));
+
+        // A row whose QuestFlag4 is NEVER_SET never wins a click: the client draws no "!" for it.
+        foreach (var npc in catalog.Rows)
+            foreach (var talk in catalog.TalksOf(npc).Where(t => t.StartNeverSet && t.Automatic))
+                Assert.NotEqual(talk.Row, catalog.NextConversationOf(npc, talk.RequiredFlags.ToHashSet(), new HashSet<int>(),
+                    talk.LeagueFlagsRequired.ToHashSet())?.Row);
+    }
+
+    [Fact]
     public void Ctrl_and_alt_pick_the_option_the_client_tables_give_each_shortcut()
     {
         var catalog = NpcCatalog.Load();
