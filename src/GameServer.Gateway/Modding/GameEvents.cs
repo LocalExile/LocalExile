@@ -953,6 +953,10 @@ public static class GameEvents
     /// built from: a module returns it changed. A hit is built without a connection, so this runs for every player's attacks:
     /// a subscriber acts only on a stat of its own.</summary>
     public static readonly GameEvent<Func<DamagePacket, Func<uint, int>, DamagePacket>> AttackHit = new();
+    /// <summary>A spell's hit by damage type, after conversion and the increases and before the roll, with the stats and the
+    /// skill types it was built from: a module returns it changed. Like <see cref="AttackHit"/>, it runs for every player's
+    /// spells, so a subscriber acts only on a stat of its own.</summary>
+    public static readonly GameEvent<Func<DamagePacket, Func<uint, int>, IReadOnlySet<int>, DamagePacket>> SpellHit = new();
     /// <summary>More cast speed for this cast in percent, from the stats the cast reads; 0 for none. Each answer multiplies.</summary>
     public static readonly GameEvent<Func<Player, Func<uint, int>, int>> CastSpeedMore = new();
     /// <summary>A module's own final percent on the radius within which Beyond portals merge, from the stats the area
@@ -1091,6 +1095,8 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, uint, SpawnedNpc, NpcCatalog.Talk, string, Task<bool>>> RulesetEvent = new();
     /// <summary>The player interacted with a Map Device (hideout or Karui Shores) right before the Map Device window opens.</summary>
     public static readonly GameEvent<Func<Player, Task>> MapDeviceOpened = new();
+    /// <summary>Fired per peer when an Atlas map objective completes (boss kill or bossless map completion).</summary>
+    public static readonly GameEvent<Func<Player, Task>> MapCompleted = new();
 
     /// <summary>An NPCTalk row's end script ran (e.g. a custom script verb or screen action); return true when handled.</summary>
     public static readonly GameEvent<Func<Player, uint, SpawnedNpc, NpcCatalog.Talk, Task<bool>>> NpcTalkScript = new();
@@ -1193,6 +1199,12 @@ public static class GameEvents
         return hit;
     }
 
+    public static DamagePacket WithSpellHit(DamagePacket hit, Func<uint, int> get, IReadOnlySet<int> skillTypes)
+    {
+        foreach (var subscriber in SpellHit.Snapshot) hit = subscriber.Run(hit, get, skillTypes);
+        return hit;
+    }
+
     public static DamagePacket WithOutgoingDamage(Player player, IReadOnlyDictionary<uint, int> playerStats, SpawnedMonster monster, DamagePacket rolled)
     {
         foreach (var run in OutgoingDamage.For(player)) rolled = run(player, playerStats, monster, rolled);
@@ -1232,6 +1244,12 @@ public static class GameEvents
     {
         foreach (var (owner, run) in MapDeviceOpened.Subscribers(player))
             await GameEventOwners.Guard(owner, nameof(MapDeviceOpened), () => run(player));
+    }
+
+    public static async Task RunMapCompleted(Player player)
+    {
+        foreach (var (owner, run) in MapCompleted.Subscribers(player))
+            await GameEventOwners.Guard(owner, nameof(MapCompleted), () => run(player));
     }
 
     public static bool UsesNpcLeagueFlags(Player player, NpcCatalog.Npc npc)
