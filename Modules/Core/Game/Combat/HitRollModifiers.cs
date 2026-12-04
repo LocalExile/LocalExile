@@ -195,10 +195,10 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         return RollHitPacket(factor == 1 ? hit : hit.Scale(factor), random);
     }
 
-    /// <summary>A hit rolled without the double/triple damage multiplier (Brands and their placed area hits and reservation
-    /// skill hits apply it once their critical strike is known; item triggers and placed/Arc skills with their own luck
-    /// through <see cref="WithSkillLuck"/>): the per-hit chances that change the packet itself still apply here, and each
-    /// type is rolled with its own lucky count.</summary>
+    /// <summary>A hit rolled without the double/triple damage multiplier: Brands and their placed area hits, reservation
+    /// skill hits and placed/Arc skills (with their own luck through <see cref="WithSkillLuck"/>) apply it once their
+    /// critical strike is known; item triggers do not apply it yet. The per-hit chances that change the packet itself
+    /// still apply here, and each type is rolled with its own lucky count.</summary>
     internal DamagePacket RollBeforeDamageMultiplier(DamagePacket hit, Random random) =>
         RollHitPacket(WithPerHitChances(hit, random), random);
 

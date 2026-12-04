@@ -183,7 +183,10 @@ public static partial class Game
         int range = Get(Stat.ArcChainDistance);
         int chains = Math.Max(0, Get(Stat.NumberOfChains));
         string? effect = SkillsFor(player).EffectId(skill.Effect);
-        var skillRolls = hitRolls.WithSkillLuck(ArcExtraRolls(player, effect, caster));
+        // A totem's hits are the totem's: the owner's luck while shocked or after a recent block or suppress is the
+        // owner's state, not the totem's. Placed Arc mines are the player's own hits and keep it.
+        var skillRolls = (totem ? hitRolls with { ElementalExtraRolls = 0, FireExtraRolls = 0, ColdExtraRolls = 0, LightningExtraRolls = 0 }
+            : hitRolls).WithSkillLuck(ArcExtraRolls(player, effect, caster));
         void Land(uint id, int remaining, (int X, int Y) from)
         {
             if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0) return;
