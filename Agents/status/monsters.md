@@ -186,6 +186,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `ShakariEncounter.cs`, `GarukhanKiraEncounter.cs`, `RottingCoreSoulsEncounter.cs`,
   `GeneralAdusBasiliskEncounters.cs`.
   Docs: [actor-runtime stage 6](../docs/refactor/actor-runtime/06-encounter-contract.md).
+- Act 10 (Plaguewing/Bannon, Avarius, Vilenta) is on the same contract: instance objects, no static
+  fight store, no `using static Game`; Vilenta keeps the per-viewer door `Bind`. Live: Vilenta,
+  Avarius and the Bannon defense/Plaguewing kill run.
+  Code: `PlaguewingBannonEncounter.cs`, `AvariusReassembledEncounter.cs`, `VilentaEncounter.cs`.
+  Docs: [actor-runtime stage 6](../docs/refactor/actor-runtime/06-encounter-contract.md).
 - Monsters fight back: their first granted effect as a non-pathing skill with MonsterVarieties attack time, reach and
   level damage. Leap goats use their melee swing when their first attack is the leap damage payload.
   Monsters swing when in reach and the player's life goes down after evasion, armour and block;

@@ -1,6 +1,6 @@
 # Session state — actor-runtime refactor
 
-Updated: 2026-12-04 (Stage 6 in progress: contract + Acts 6-9 delivered; Act 10/Atlas next)
+Updated: 2026-12-04 (Stage 6 in progress: contract + Acts 6-10 delivered; Atlas next)
 Branch: `refactor/actor-runtime-stage-1`; run `git log -1` for the current head.
 Local base: `18ec3c584` (planning docs head); no PR, no push.
 Docs: `Agents/docs/refactor/actor-runtime/` (`PLAN.md`, `00`-`07`, `RESEARCH.md`, this file).
@@ -95,21 +95,25 @@ decision ([06c](06c-mob-authoring.md#public-hook-decision)).
   `using static Game`; `8c38a9a1f` Act 7 (Maligaro/Ralakesh/Gruthkul) instance objects + context;
   `04eecfe95` Act 8 (Tolman/Gemling/Dawn-Dusk/side bosses) instance objects + context, kill hooks
   routed through the live encounter; `857c85b9e` Act 9 (Shakari/Garukhan/Rotting Core/General Adus)
-  instance objects + context, gates/`Use` through the live encounter.
+  instance objects + context, gates/`Use` through the live encounter; `a13eea7ca` Act 10
+  (Plaguewing/Avarius/Vilenta) instance objects + context.
 - Plan/docs: `8c3938b92` plan, `14c1f7c4b` review tightening, `ee08717e6` evidence/test additions,
   `a637a667f` Stage 5 handoff; the working tree is clean except the untracked
   `src/GameServer.Patch/Properties/`.
-- Full Gateway suite on the Stage 6 Act 9 tree: **1471 passed, 1 skipped, 0 failed** (1472 total);
+- Full Gateway suite on the Stage 6 Act 10 tree: **1471 passed, 1 skipped, 0 failed** (1472 total);
   Data 47/47, Core 568/568; `mod-compat` 9 published mods, 0 missing server references.
-- Stage 5 is delivered (see [05](05-king-in-the-mists.md#evidence)). Stage 6 is in progress: contract,
-  Acts 6-9 and the context services are in; Act 10/Atlas are next. King stays on its `FightHost`
+- Stage 5 is delivered (see [05](05-king-in-the-mists.md#evidence)). Stage 6 is in progress: contract
+  and Acts 6-10 are in; **Atlas is the last family**, then Stage 7. King stays on its `FightHost`
   (recorded exception).
 
 ## Next exact actions
 
-1. Migrate Act 10 (Plaguewing/Bannon, Avarius, Vilenta), then Atlas; fill the evidence table. Reuse
-   `Output`/`Formulas`/`Combat`/`Rng`; add a service only when the family consumes it.
-2. Stage 7: final validation matrix, remove scaffolding, full suites/live co-op, docs/status.
+1. Migrate Atlas: wrap `AtlasBosses.Tick` as the area `IEncounter` (the `Store<InstanceState,
+   Dictionary<uint, AtlasBossFight>>` fights become the encounter's field), keep all 15 subclasses,
+   and remove the trailing `AtlasBosses.Tick` call in `StepEncounters` in the same commit so the
+   fights do not step twice. Fill the evidence row.
+2. Delete/retire the now-unused `StaticEncounterAdapter`/`BindEncounter` path if no family uses it
+   (Stage 6 exit), then Stage 7: full matrix, scaffolding, live co-op, docs/status.
 3. Keep `SESSION.md` current after each commit.
 
 ## Research links (read in full; details/limits in RESEARCH.md)
@@ -240,6 +244,9 @@ Contract/host (Stage 6):
   per-viewer `Bind` for their gates. Adus registers one encounter per area with the area captured and
   the mummy `Use` event routes through `Game.TryGetLiveEncounter`; the Kira kill hook only grants
   flags and needs no encounter. `EncounterOutput.SendWorldCreate` was added for the mummy chest.
+- Act 10: Plaguewing creates its fight on the first pass (Bannon's defense starts by proximity);
+  Avarius is lazy; Vilenta keeps the per-viewer door `Bind`. The Plaguewing kill hook only grants
+  `a10q1-RescuedBannon`; the fight's own cleanup runs from `Stop`/`Step`.
 
 Atlas:
 - `AtlasBossFight.Bind` is per player; the ctor no longer pre-adds `bound` (creator bar fix);
@@ -309,6 +316,9 @@ Open:
 
 - Stage 6 contract (06a): focused 26/26; full Gateway **1471 passed, 1 skipped, 0 failed** (1472) on
   `2c8913104`; Data 47/47, Core 568/568.
+- Stage 6 Act 10: full Gateway **1471 passed, 1 skipped, 0 failed** (1472) on `a13eea7ca`; live solo:
+  Vilenta Dash/GeometryAttackRight/Melee + door Bind; Avarius RapidProjectile/Cleave/Melee; Bannon
+  defense Wave 1 -> Plaguewing kill -> `a10q1-RescuedBannon` and cleanup.
 - Stage 6 Act 9: full Gateway **1471 passed, 1 skipped, 0 failed** (1472) on `857c85b9e`; live solo:
   Shakari P1 Melee/TailStrike; Garukhan Melee/Cascade/Charged Dash; DoedreSoul WandStrike/Pillar/
   Zombies/Screech; General Adus Melee/Quake/Living Bomb. Mummy chest created; its wave `Use` run not
@@ -397,7 +407,7 @@ Open:
   `ff759f02b` Act 6 context services (no `using static Game`); `8c38a9a1f` Act 7 instance objects +
   context (no `using static Game`, Gruthkul `Tick` removed); `04eecfe95` Act 8 instance objects +
   context (kill hooks through the live encounter); `857c85b9e` Act 9 instance objects + context
-  (gates/`Use` through the live encounter).
+  (gates/`Use` through the live encounter); `a13eea7ca` Act 10 instance objects + context.
 - Stage 5: `1130db912` King host + cancellation + `AreaDelay` registration fix + tests;
   `10af62e5c` removed the four dead controller hooks.
 - Stage 4: `1d7fbc64d`, `7773ebc65`, `7fcb91834`, `38f993814`, `722e6b7e6` (Batch A);
