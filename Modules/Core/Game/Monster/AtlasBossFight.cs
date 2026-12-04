@@ -127,13 +127,23 @@ abstract class AtlasBossFight
     /// built from); <paramref name="effect"/> still names the clip.</summary>
     protected void SwingWith(Player player, MonsterAttack attack, int effect, bool area = false, double radius = 0)
     {
-        int action;
         double now = AreaTime(player);
         var at = boss.Walk.Position(now);
         boss.Walk.Order(at.X, at.Y, now);
-        action = ++boss.ActionGeneration;
-        busyUntil = Math.Max(busyUntil, now) + attack.Seconds + 0.2;
-        _ = Run(player, action, attack, area, radius, effect);
+        int action = boss.ActionGeneration + 1;
+        var executor = ExecutorFor(player.Area);
+        // Supersede the previous clip the way the generation bump did: its contact is dropped, and the newest
+        // swing owns the body. A plain Start would reject every blast of a multi-cast step (SirusFight.Ticks).
+        executor.CancelOwned(boss);
+        if (!executor.Start(boss, action, () =>
+            {
+                boss.ActionGeneration = action;
+                busyUntil = Math.Max(busyUntil, now) + attack.Seconds + 0.2;
+                return Run(player, action, attack, area, radius, effect);
+            }))
+        {
+            Console.WriteLine($"[gateway] {Name} 0x{id:x} skill {effect} rejected: another action owns the body");
+        }
     }
 
     async Task Run(Player player,
@@ -323,7 +333,12 @@ abstract class AtlasBossFight
         if (Phases is { } gate) gate.DamageTakenPercent = 100;
         OnStop();
         if (players.FirstOrDefault() is { } player)
+        {
+            ExecutorFor(player.Area).CancelOwned(boss);
             boss.Walk.SetSpeed(boss.Variety?.MovementSpeed ?? 30, AreaTime(player));
+        }
+        lock (players) players.Clear();
+        bound.Clear();
     }
 
     protected static double Distance((int X, int Y) a, (int X, int Y) b) =>
