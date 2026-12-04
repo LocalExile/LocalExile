@@ -47,33 +47,38 @@ public static partial class Game
     static AreaEncounterRuntime HostFor(GameArea area) => AreaEncounterRuntimes.GetOrCreateValue(area);
 
     /// <summary>The area's encounter pass, registered after the ordinary AI pass. The view is captured once; the next
-    /// frame uses the new one, and a busy pass makes this frame skip. Areas with no migrated encounter pay nothing.</summary>
+    /// frame uses the new one, and a busy pass makes this frame skip. Every area pays one scan; the old per-player
+    /// `AtlasBosses.Tick` paid that scan once per player per frame.</summary>
     static void AreaEncountersNext(GameArea area, AreaFrames frames)
     {
         if (!CurrentGameWork) return;
-        if (frames.View is not { } runner || !HasEncounter(runner)) return;
+        if (frames.View is not { } runner) return;
         if (!AreaAiPlayerCurrent(runner, out var updates) || !IsMonsterRunner(runner)) return;
         var runtime = HostFor(area);
         runtime.Pass.TryStart(() => RunEncounters(runner, updates));
     }
 
-    // The areas whose encounters this host steps. Stage 1: Gruthkul only; later stages append their families here.
+    // The areas whose authored encounter this host steps first. Atlas bosses are scanned by AtlasBosses.Tick
+    // in every area, so they need no entry here; later stages append their families.
     enum EncounterKind { None, Gruthkul }
 
     static EncounterKind EncounterIn(Player runner) =>
         runner.Layout.Id == GruthkulEncounter.Area ? EncounterKind.Gruthkul : EncounterKind.None;
-
-    static bool HasEncounter(Player runner) => EncounterIn(runner) != EncounterKind.None;
 
     /// <summary>Runs the area's encounters as the runner, as the old per-player tick did: <c>AsPlayer</c> sets the frame
     /// values the sends and the area waits read.</summary>
     static Task RunEncounters(Player runner, PlayerUpdatesState updates) =>
         AsPlayer(runner, updates, () => StepEncounters(runner));
 
-    // Stage 1: one entry. Later stages append their families without changing the pass guard.
-    static Task StepEncounters(Player runner) => EncounterIn(runner) switch
+    // Stage 1: Gruthkul first. Atlas runs last so it sees any monster change made by an earlier entry in this pass.
+    static async Task StepEncounters(Player runner)
     {
-        EncounterKind.Gruthkul => GruthkulEncounter.HostStep(runner),
-        _ => Task.CompletedTask,
-    };
+        switch (EncounterIn(runner))
+        {
+            case EncounterKind.Gruthkul:
+                await GruthkulEncounter.HostStep(runner);
+                break;
+        }
+        await AtlasBosses.Tick(runner);
+    }
 }

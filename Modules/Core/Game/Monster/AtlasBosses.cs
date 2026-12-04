@@ -653,30 +653,29 @@ static class AtlasBosses
             player.Area.Buffs.Clear(player.Id, row);
     }
 
-    /// <summary>Runs the fight of every pinnacle and memory boss in this connection's instance. Atlas-owned varieties
-    /// go through <see cref="AtlasBossController.Tick"/>; the Sirus actors the old scan also covered keep the fallback
-    /// until Sirus has its own lifecycle adapter.</summary>
+    /// <summary>Runs the fight of every pinnacle and memory boss in this connection's instance. The area host is the
+    /// only production caller; every active viewer is bound before the one step. The old per-player path scanned once
+    /// per player per frame; this scans once per area frame and steps the view.</summary>
     internal static async Task Tick(Player player)
     {
         if (!player.Connection.PlayerSent || player.Closed || player.LeavingArea) return;
-        List<(uint Id, SpawnedMonster Monster, AtlasBossController? Controller)> found = [];
+        List<(uint Id, SpawnedMonster Monster)> found = [];
         foreach (var (id, monster) in player.Area.Monsters)
         {
-            if (MonsterControllers.For(monster.Variety) is AtlasBossController controller)
-                found.Add((id, monster, controller));
+            if (MonsterControllers.For(monster.Variety) is AtlasBossController)
+                found.Add((id, monster));
             else if (IsBoss(monster.Variety)
                 && !(player.Layout.Id == global::Sirus.Area && monster.Variety?.Id is global::Sirus.Body or global::Sirus.Throne))
-                found.Add((id, monster, null));
+                found.Add((id, monster));
         }
         if (found.Count == 0 && !Fights.TryGetValue(player.Instance, out _)) return;
-        foreach (var (id, monster, controller) in found)
-        {
-            if (controller is not null) await controller.Tick(player, id, monster, AreaTime(player));
-            else await TickFight(player, id, monster, AreaTime(player));
-        }
+        var viewers = CampaignBossHelpers.ActivePlayers(player);
+        foreach (var (id, monster) in found)
+            await TickFight(player, id, monster, AreaTime(player), viewers);
     }
 
-    internal static async Task TickFight(Player player, uint id, SpawnedMonster monster, double now)
+    internal static async Task TickFight(Player player, uint id, SpawnedMonster monster, double now,
+        Player[]? viewers = null)
     {
         if (!Fights.TryGetValue(player.Instance, out var byMonster))
             Fights.Add(player.Instance, byMonster = new Dictionary<uint, AtlasBossFight>());
@@ -692,7 +691,8 @@ static class AtlasBosses
         await fight.Gate.WaitAsync();
         try
         {
-            await fight.Bind(player);
+            foreach (var viewer in viewers ?? CampaignBossHelpers.ActivePlayers(player))
+                await fight.Bind(viewer);
             if (IsMonsterRunner(player)) await fight.Step(player, now);
         }
         catch (Exception ex)
