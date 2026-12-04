@@ -106,7 +106,9 @@ public static class Act6To8Encounters
         lifetime?.Own(RalakeshEncounter.CleanupOnUnload());
 
         // Act 7 - Dread Thicket (Gruthkul): stepped once per area frame by the encounter host
-        // (AreaEncounterHost.cs), not by an AreaTick per player.
+        // (AreaEncounterHost.cs), not by an AreaTick per player. Its per-viewer state is the bar and the
+        // hazard exposures, both handled by Step; the row has no Bind.
+        BindEncounter(new(GruthkulEncounter.Area, nameof(GruthkulEncounter), null, GruthkulEncounter.HostStep));
         GameEvents.PlayerLeaving.Add(owner, (p, _) => GruthkulEncounter.Leaving(p));
         lifetime?.Own(GruthkulEncounter.CleanupOnUnload());
 

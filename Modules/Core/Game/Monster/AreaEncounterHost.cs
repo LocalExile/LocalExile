@@ -58,26 +58,52 @@ public static partial class Game
         runtime.Pass.TryStart(() => RunEncounters(runner, updates));
     }
 
-    // The areas whose authored encounter this host steps first. Atlas bosses are scanned by AtlasBosses.Tick
-    // in every area, so they need no entry here; later stages append their families.
-    enum EncounterKind { None, Gruthkul }
+    /// <summary>One authored encounter behind the host table: an optional per-viewer <see cref="Bind"/> and the one
+    /// per-area <see cref="Step"/>. The area id and name make the row idempotent across module registrations.</summary>
+    internal readonly record struct EncounterBinding(string Area, string Name,
+        Func<Player, Task>? Bind, Func<Player, Task> Step);
 
-    static EncounterKind EncounterIn(Player runner) =>
-        runner.Layout.Id == GruthkulEncounter.Area ? EncounterKind.Gruthkul : EncounterKind.None;
+    // Module-static on purpose: the keys are interned area-id strings and the delegates point into this assembly, so
+    // nothing outside the module is retained (unlike the RuleTable keys, which exist for GameArea/Player identity).
+    // The assembly unloads with the module and Register rebuilds the rows.
+    static readonly Dictionary<string, List<EncounterBinding>> Bindings = new(StringComparer.Ordinal);
+    static readonly EncounterBinding[] NoBindings = [];
+
+    /// <summary>Adds or replaces the row for its <c>(Area, Name)</c>. A repeated registration keeps the row's position
+    /// so the pass order, which is part of the packet contract, does not change.</summary>
+    internal static void BindEncounter(EncounterBinding binding)
+    {
+        if (!Bindings.TryGetValue(binding.Area, out var rows))
+            Bindings[binding.Area] = rows = [];
+        int index = rows.FindIndex(row => string.Equals(row.Name, binding.Name, StringComparison.Ordinal));
+        if (index >= 0) rows[index] = binding;
+        else rows.Add(binding);
+    }
+
+    internal static IReadOnlyList<EncounterBinding> BindingsFor(string area) =>
+        Bindings.TryGetValue(area, out var rows) ? rows : NoBindings;
 
     /// <summary>Runs the area's encounters as the runner, as the old per-player tick did: <c>AsPlayer</c> sets the frame
     /// values the sends and the area waits read.</summary>
     static Task RunEncounters(Player runner, PlayerUpdatesState updates) =>
         AsPlayer(runner, updates, () => StepEncounters(runner));
 
-    // Stage 1: Gruthkul first. Atlas runs last so it sees any monster change made by an earlier entry in this pass.
+    // Bind first: only genuinely per-player state (blockers, exposures, private entities) belongs there; a record about
+    // a shared monster or scene is area-routed by AreaDelta, so it stays in Step. Atlas runs last so it sees any
+    // monster change made by an earlier row in this pass.
     static async Task StepEncounters(Player runner)
     {
-        switch (EncounterIn(runner))
+        var rows = BindingsFor(runner.Layout.Id);
+        if (rows.Count > 0)
         {
-            case EncounterKind.Gruthkul:
-                await GruthkulEncounter.HostStep(runner);
-                break;
+            var viewers = CampaignBossHelpers.ActivePlayers(runner);
+            foreach (var binding in rows)
+            {
+                if (binding.Bind is { } bind)
+                    foreach (var viewer in viewers)
+                        await bind(viewer);
+                await binding.Step(runner);
+            }
         }
         await AtlasBosses.Tick(runner);
     }
