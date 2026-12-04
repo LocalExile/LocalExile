@@ -83,11 +83,11 @@ public static class ClientPackets
         P(InstanceProtocol.TickId, 7),
         P(InstanceProtocol.AreaGeneratedId, 10),
         P(InstanceProtocol.UseSkillAtLocationId, 16, Predictive),
-        // 0x015a and 0x01ef are id only; 0x0099 is two u8 (class 0x1435cac90, write 0x141f9bc30, meaning unknown),
+        // 0x015a and 0x01ef are id only; 0x0099 is the party options (allocation mode, level scaling: InstanceSocial.PartyOptionsId),
         // sent on entering an area with the chat channel joins (live captures 2026-10-16).
         P(0x015a, 2),
         P(0x01ef, 2),
-        P(0x0099, 4),
+        P(InstanceSocial.PartyOptionsId, InstanceSocial.PartyOptionsLength),
         P(InstanceEntities.AtlasWindowRequestId, 2),
         P(InstanceChat.LinkItemId, InstanceChat.LinkItemLength),
         P(InstanceChat.LinkOtherId, InstanceChat.LinkOtherLength),
