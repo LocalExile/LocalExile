@@ -701,7 +701,7 @@ public static partial class Game
                 var hitRolls = HitRollsFor(playerStats);
                 int SkillStat(uint k) => skillStats.GetValueOrDefault(k);
                 var damageRoll = hitRolls.WithoutDamageScaling().ForSkill(SkillStat, spell: false,
-                    elementalSkill: IsElementalSkill(player, gem.Effect)).ForWeapon(local);
+                    elementalSkill: IsElementalSkill(player, gem.Effect), area: SkillsFor(player).IsArea(gem.Effect)).ForWeapon(local);
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
                 var dualStrikeBonuses = DualStrikeBonuses.From(skillStats);
                 foreach (var (id, m, targetAt) in victims)

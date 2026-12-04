@@ -677,6 +677,7 @@ public sealed class MonsterElementalAilments
 
     static double EffectModifier(Kind kind, Func<uint, int> attacker, Func<uint, int> target) =>
         Math.Max(0, 1 + attacker(Stat.Of($"virtual_{Name(kind)}_effect_+%")) / 100.0)
+        * Math.Max(0, 1 + attacker(Stat.VirtualNonDamagingAilmentEffectPlusPctFinal) / 100.0)
         * Math.Max(0, 1 + (kind == Kind.Chill
             ? (long)target(Stat.ChillEffectivenessOnSelfPlusPct) + target(Stat.ColdAilmentEffectOnSelfPlusPct)
             : (long)target(Stat.ShockedEffectOnSelfPlusPct) + target(Stat.LightningAilmentEffectOnSelfPlusPct)) / 100.0);

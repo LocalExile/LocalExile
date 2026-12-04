@@ -5,12 +5,28 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    // Assassin Toxic Delivery: poisons the player inflicted recently, counted in RecentEvents (pruned to its window and
+    // cleared with the player's other recent events).
+    const string PoisonsInflictedEvent = "poisons_inflicted";
+
+    static int RecentPoisonDurationPct(Player? player, Func<uint, int> get)
+    {
+        int perPoison = get(Stat.PoisonDurationPlusPctPerPoisonAppliedRecently);
+        if (perPoison == 0 || player is null) return 0;
+        long count = player.RecentEvents.Amount(PoisonsInflictedEvent, AreaTime(player));
+        if (count <= 0) return 0;
+        long pct = count * perPoison;
+        // "up to a maximum of 100%" applies to the increase; the reduced form has no cap.
+        return ActorScale.Saturate(perPoison > 0 ? Math.Min(100L, pct) : pct);
+    }
+
     static MonsterPoisons.Settings PoisonSettingsFrom(IEnumerable<(uint Stat, int Value)> rows, string hand, Func<uint, int> get,
         IReadOnlyDictionary<uint, int>? local = null, bool projectileAttack = false,
         bool applyTriggeredSpellPoison = false, Player? player = null)
     {
         var settings = MonsterPoisons.Settings.From(rows, hand, get, local, projectileAttack,
-            UnappliedAilmentDurationPct(player, StatConditions.PoisonedEnemy, get));
+            ActorScale.Saturate((long)UnappliedAilmentDurationPct(player, StatConditions.PoisonedEnemy, get)
+                + RecentPoisonDurationPct(player, get)));
         double factor = Math.Max(0, 1 + get(Stat.UniqueVolkuursClutchPoisonDurationPlusPctFinal) / 100d);
         bool alwaysPoisons = applyTriggeredSpellPoison && get(Stat.TriggeredSpellsPoisonOnHit) != 0;
         return settings with
@@ -126,19 +142,29 @@ public static partial class Game
         int extraWithWeapon = additionalAllowed && !spell && !settings.Secondary ? settings.AdditionalWithWeapon : 0;
         int extraFromChance = additionalAllowed
             && RandomRolls.Chance(Get(Stat.AdditionalPoisonChancePctWhenInflictingPoison), 100, random) ? 1 : 0;
-        if (!ApplyHitPoisonsLocked(target.Poisons, now, perSecond, seconds, extraOnFreshTarget, out double appliedDps, doubleChance, random,
+        if (!ApplyHitPoisonsLocked(target.Poisons, now, perSecond, seconds, extraOnFreshTarget, out double appliedDps, out int appliedCount, doubleChance, random,
             ActorScale.Saturate((long)extraWithWeapon + extraFromChance), poisonSkill, KillLootSupport.Read(skill), playerOwned ? player : null)) return false;
         if (playerOwned)
         {
             PlagueBearerOnPoisonInflictedLocked(player, appliedDps * seconds);
             InflictedLocked(player, target, AilmentType.Poison, now + seconds / target.RecipientDebuffRate);
-            if (target.Hostile) player.RecentEvents.Record(StatConditions.PoisonedEnemy, now);
+            if (target.Hostile)
+            {
+                player.RecentEvents.Record(StatConditions.PoisonedEnemy, now);
+                if (appliedCount > 0 && Get(Stat.PoisonDurationPlusPctPerPoisonAppliedRecently) != 0)
+                    player.RecentEvents.RecordAmount(PoisonsInflictedEvent, now, appliedCount);
+            }
         }
         ReservationPoisonLocked(player, now);
         return true;
     }
 
     static bool ApplyHitPoisonsLocked(MonsterPoisons target, double now, double perSecond, double seconds, int additional, out double appliedDps,
+        int doubleChance = 0, Random? random = null, int additionalAlways = 0, SkillPoisonStats poisonSkill = default,
+        KillLootSupport loot = default, Player? owner = null) =>
+        ApplyHitPoisonsLocked(target, now, perSecond, seconds, additional, out appliedDps, out _, doubleChance, random, additionalAlways, poisonSkill, loot, owner);
+
+    static bool ApplyHitPoisonsLocked(MonsterPoisons target, double now, double perSecond, double seconds, int additional, out double appliedDps, out int appliedCount,
         int doubleChance = 0, Random? random = null, int additionalAlways = 0, SkillPoisonStats poisonSkill = default,
         KillLootSupport loot = default, Player? owner = null)
     {
@@ -147,17 +173,20 @@ public static partial class Game
         extra = ActorScale.Saturate((long)extra + Math.Max(0, additionalAlways));
         int totalDouble = Math.Clamp(doubleChance + poisonSkill.DoubleChance, 0, 100);
         double totalDps = 0;
+        int count = 0;
         bool AddPoison()
         {
             double dps = totalDouble > 0 && random is not null && RandomRolls.Chance(totalDouble, 100, random)
                 ? perSecond * 2 : perSecond;
             if (!target.Add(now, dps, seconds, loot, owner)) return false;
             totalDps += dps;
+            count++;
             return true;
         }
         bool applied = AddPoison();
         for (int i = 0; i < extra; i++) applied |= AddPoison();
         appliedDps = totalDps;
+        appliedCount = count;
         return applied;
     }
 

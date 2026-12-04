@@ -273,6 +273,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Leap Slam: landing hits and full-life stuns; recovery cadence awaits a client check. Docs: [11](../docs/protocol/11-skills.md) Â§9a.
   A lockstep Leap Slam aimed beyond its range is echoed with its in-range point, so the client plays the leap.
+  Another attack may start at a Leap Slam's landing; a held Leap Slam still repeats at its attack time.
 
 - Contagion and Contagion of Subsiding spread on death. Contagion of Transference spreads on hit even while another
   application deals more damage. Each spread keeps its remaining duration. The debuff icon and some kill paths remain
@@ -487,7 +488,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Lightpoacher can earn Spirit Charges on kills with an equipped Abyss Jewel. An accepted skill use can spend a
   live charge to launch Spirit Burst.
 - Approaching Flames from Annihilation's Approach toggles Flame-Touched, its Adrenaline and its fire damage.
-- Owned minions: relics, chieftains and the 17 golems. Docs: [11](../docs/protocol/11-skills.md) §10h.
+- Owned minions: relics, chieftains and the 17 golems; a dead golem stays dead unless Liege of the Primordial resummons
+  it (live check pending). Docs: [11](../docs/protocol/11-skills.md) §10h.
   Mindless Aggression and minion area mastery scale minions. Fresh Meat grants timed Adrenaline and Wakened Fury.
   Ice Cyclone leaves chilled ground along the minion's path.
   Flame Golem of the Meteor lands on clear terrain within its summoner's skill range.
@@ -861,7 +863,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   cadence, `ActiveSigil`/`magma_pustule`/`immolation_brand_burn` buffs and `SigilDisplay` counters.
   A delayed frame settles activations and Wintertide damage through each brand's actual expiration.
   Conduction removes its spread energy on teardown and keeps the shared monster stacks visible to area observers.
-  Storm Brand beams apply splash once per enemy per activation. Indecision can switch targets every 0.3 seconds.
+  Storm Brand beams retain live endpoints; Wintertide intensity tracks stages. Indecision switches every 0.3 seconds.
   A brand whose enemy dies returns to its cast or recall position.
   Base Penance Brand and Brand Recall were exercised against Amarissa in Predictive and Lockstep on the
   3.29.3d DX12 client. Conduction currently spreads only from its attached monster to two nearby targets.

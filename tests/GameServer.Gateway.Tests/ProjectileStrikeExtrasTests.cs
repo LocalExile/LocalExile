@@ -5,6 +5,33 @@ namespace GameServer.Gateway.Tests;
 
 public sealed class ProjectileStrikeExtrasTests
 {
+    [Fact]
+    public void Ancestral_fury_publishes_the_previous_location_on_default_and_gem_strikes()
+    {
+        using var fixture = new TriggeredSummonTests.Fixture();
+        var player = fixture.Player;
+        player.Character.Passives.Add(38999); // Ancestral Fury
+        fixture.Equip(("Heavy Strike", 1), ("Ground Slam", 1));
+        var gems = Game.GemSkillEffects(player).ToDictionary(g => g.Name, g => g.Id);
+        var records = Game.PlayerSkills(player).ToDictionary(s => s.Id);
+        int PreviousLocations(ushort id) => records[id].Stats!
+            .FirstOrDefault(s => s.Key == Stat.MeleeStrikeSkillNumberOfPreviousLocationsToStrike).Value;
+
+        Assert.Equal(1, PreviousLocations(gems["Heavy Strike"]));
+        Assert.Equal(0, PreviousLocations(gems["Ground Slam"]));
+        Assert.Equal(1, PreviousLocations(SkillCatalog.FirstSkillId));
+
+        var items = Game.ItemsOf(player);
+        var staff = items.Items(PlayerInventories.Weapon1).Single().Item;
+        var bow = ItemCatalog.Create(Program.Items.Find("Crude Bow")!) with { Sockets = staff.Sockets, Links = staff.Links };
+        items.Add(PlayerInventories.Weapon2, 0, 0, bow);
+        items.SwapWeaponSets();
+        records = Game.PlayerSkills(player).ToDictionary(s => s.Id);
+        ushort bowSetStrike = Game.GemSkillEffects(player).Single(g => g.Name == "Heavy Strike").Id;
+        Assert.Equal(0, PreviousLocations(bowSetStrike));
+        Assert.Equal(0, PreviousLocations(SkillCatalog.FirstSkillId));
+    }
+
     [Theory]
     [InlineData("Frost Blades")]
     [InlineData("Lightning Strike")]

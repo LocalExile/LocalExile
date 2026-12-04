@@ -115,7 +115,12 @@ public sealed class KillExplosionBatchTests
             // 5) Annihilation Support: triggers ONLY from killing skillStats, NOT global playerStats.
             using (GameEvents.PlayerStatSources.Add("Game", (owner, v) =>
             {
-                if (ReferenceEquals(owner, player)) v[Stat.ExplodeEnemiesFor10PctLifeAsRandomElementOnKillingBlowChancePct] = 100;
+                if (ReferenceEquals(owner, player))
+                {
+                    v[Stat.ExplodeEnemiesFor10PctLifeAsRandomElementOnKillingBlowChancePct] = 100;
+                    v[Stat.PctChanceToDeal150PctAreaDamagePlusPctFinal] = 100;
+                    v[Stat.PctChanceToGain100PctNonChaosDamageToAddAsChaosDamage] = 100;
+                }
                 return v;
             }))
             {
@@ -128,7 +133,7 @@ public sealed class KillExplosionBatchTests
 
                 var skillStats = new Dictionary<uint, int> { [Stat.ExplodeEnemiesFor10PctLifeAsRandomElementOnKillingBlowChancePct] = 100 };
                 Assert.True(await Game.ExplodeOnKill(player, 0xC007, c1, (110, 100), skillStats: skillStats));
-                Assert.Equal(9900u, t1.Life);
+                Assert.Equal(9700u, t1.Life); // (100 elemental + 100 Harness chaos) × 1.5 from Bomb Specialist.
             }
 
             // 6) Gravebind: local-stat-only read, cached equipment check, 60-cell radius, credits owned kills.
@@ -227,11 +232,15 @@ public sealed class KillExplosionBatchTests
             var player = f.Player;
             var madnessVariety = new MonsterCatalog().Find("Metadata/Monsters/Zombies/Zombie");
             var madCorpse = new SpawnedMonster("mad", new(100, 100, 0), 1, 0, 1000) { Hostile = true, Dead = true, Life = 0, Variety = madnessVariety };
-            madCorpse.MadnessExplosion = new(Game.CombatLifetime!, player, new Dictionary<uint, int>(),
+            var bombStats = new Dictionary<uint, int> { [Stat.PctChanceToDeal150PctAreaDamagePlusPctFinal] = 100 };
+            madCorpse.MadnessExplosion = new(Game.CombatLifetime!, player, bombStats,
                 DamagePacket.Of(DamageType.Chaos, 250, 250), Game.MadnessExplosionBaseRadius, (100, 100));
             player.Area.Monsters[0xD001] = madCorpse;
+            var blastTarget = new SpawnedMonster("blast target", new(105, 100, 0), 1, 0, 1000) { Hostile = true };
+            player.Area.Monsters[0xD004] = blastTarget;
             Game.QueueMadnessExplosionLocked(player, 0xD001, madCorpse);
             Game.MadnessExplosionsLocked(player, 1);
+            Assert.Equal(625u, blastTarget.Life); // Guaranteed Bomb Specialist: 250 × 1.5.
             Assert.Contains(player.Minions.OutputQueue, o => o.CreatesObject && (o.Log?.Contains("Madness", StringComparison.Ordinal) ?? false));
             player.Minions.OutputQueue.Clear();
 

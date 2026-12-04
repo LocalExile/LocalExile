@@ -287,7 +287,7 @@ public static partial class Game
         int Player(uint n) => GolemStat(playerStats, n);
         int Own(uint n) => GolemStat(skill.Stats, n);
         var hitRolls = HitRollsFor(playerStats).ForSkill(Own, spell,
-            elementalSkill: IsElementalSkill(player, aura.Effect));
+            elementalSkill: IsElementalSkill(player, aura.Effect), area: SkillsFor(player).IsArea(aura.Effect));
         player.Reservations.Secondary = true;
         try
         {
@@ -314,7 +314,7 @@ public static partial class Game
                 int multiplier = spell ? SupportedCriticalMultiplier(player, aura.SkillId)
                     : CriticalHitMultiplier(150L + Player(Stat.BaseCriticalStrikeMultiplierPlus)
                         + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, skill.Stats);
-                var rolled = hitRolls.RollHitPacket(targetPacket, AreaRng(player)).Scale(critical ? multiplier / 100.0 : 1);
+                var rolled = hitRolls.RollBeforeDamageMultiplier(targetPacket, AreaRng(player)).Scale(critical ? multiplier / 100.0 : 1);
                 rolled = hitRolls.Against(m, now).ForCriticalStrike(critical, playerStats, skill.Stats)
                     .ApplyDamageMultiplier(rolled, AreaRng(player));
                 var mitigated = MitigateMonsterHit(m, rolled, now, cannotPenetrateOrIgnore:

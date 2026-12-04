@@ -173,7 +173,7 @@ public static partial class Game
     {
         var player = session.Player;
         string id = SkillsFor(player).EffectId(gem.Effect)!;
-        // from: where the volley leaves when it is not the player or a totem (a trap or mine).
+        // from: where the volley leaves when it is not the player or a totem (a trap or mine, or a detached Mirage Archer).
         var use = CaptureGemProjectile(player, session, skill, gem, aim, critical, sequence, from: from, totem: totem,
             fromMirage: mirage, capturedSkill: capturedSkill);
         var shot = (ProjectileOffense)use.Payload!;
@@ -194,7 +194,7 @@ public static partial class Game
         if (transform is not null) shot = transform(shot);
         use = use with { Payload = shot with { AreaVisual = null, Presentation = new(), ClientPredicted = true,
             VoidstormDriver = transform is null ? shot.VoidstormDriver : null,
-            FromTrapOrMine = shot.FromTrapOrMine || from is not null,
+            FromTrapOrMine = shot.FromTrapOrMine || from is not null && !mirage,
             FromMine = shot.FromMine || placedKind.Mine,
             Penetration = from is not null && !shot.FromTrapOrMine
                 ? WithPlacedPenetration(shot.Penetration, shot.ActualCaster ?? playerStats, own, placedKind.Mine) : shot.Penetration } };
