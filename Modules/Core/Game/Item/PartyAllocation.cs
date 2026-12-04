@@ -56,7 +56,7 @@ public static partial class Game
         var rng = AreaRng(player);
         // One pass, reservoir-sampled: the dropper and every living party member in range have the same chance.
         Consider(player);
-        foreach (var peer in instance.PlayersExcept(player.Id)) Consider(peer);
+        foreach (var peer in instance.InGamePlayers()) if (peer.Id != player.Id) Consider(peer);
         if (chosen is null) return null;
         long duration;
         if (mode == AllocationShort)
@@ -68,7 +68,7 @@ public static partial class Game
             duration = (long)(AllocationShortBaseMs.Value + AllocationShortRunFactor.Value * runMs);
         }
         else duration = (long)AllocationPermanentMaxMs.Value;
-        return GroundAllocation.For(chosen, duration);
+        return GroundAllocation.For(chosen, duration, party);
 
         void Consider(Player member)
         {
@@ -108,10 +108,21 @@ public static partial class Game
     // S→C 0x02bc on the WorldItem component (index 3): u32 owner 0 frees the item at once, then u8 "has an item" 0.
     static readonly byte[] FreeGroundItemData = [0, 0, 0, 0, 0];
 
-    /// <summary>GameEvents.AreaTick: frees the area's allocated items whose time is up or whose owner left, for every client.</summary>
+    // The release rule (the time itself is the ground's): the owner left the area or the game, or is no longer in the party the
+    // item was allocated for. Retail behaviour for a kicked or departed owner is not known from the client; the conservative
+    // choice is to free the item. A switch of the party to free-for-all leaves existing holds to run out (also unknown).
+    static bool OwnerLostHold(InstanceGround ground, GroundAllocation held)
+    {
+        var owner = held.Owner;
+        return owner.Closed || owner.LeavingArea || !ReferenceEquals(owner.Instance?.Ground, ground)
+            || (held.Group != 0 && owner.PartyId != held.Group);
+    }
+
+    /// <summary>GameEvents.AreaTick: frees the area's allocated items whose time is up or whose owner lost the hold, for every client.</summary>
     internal static async Task ReleaseEndedAllocations(Player player)
     {
-        if (player.Instance?.Ground.ReleaseEnded(Environment.TickCount64) is not { } ended) return;
+        if (player.Instance is not { } instance) return;
+        if (instance.Ground.ReleaseEnded(Environment.TickCount64, held => OwnerLostHold(instance.Ground, held)) is not { } ended) return;
         foreach (uint id in ended)
         {
             if (player.Instance.Ground.Get(id) is null) continue;

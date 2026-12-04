@@ -389,7 +389,7 @@ public sealed partial class DelveModule
         foreach (var (id, ground) in groundItems)
         {
             await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
-                InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), ground.Blob(justDropped: true)), "Delve completion reward", valid);
+                InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), global::Game.GroundBlob(player, id, ground, justDropped: true)), "Delve completion reward", valid);
             await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), null, valid);
         }
         Console.WriteLine($"[gateway] {player.Connection.Remote} Delve depth {trip.Depth} completed: {groundItems.Count} items, +{reward.QuantityPercent}% quantity, +{reward.Rarity}% rarity");

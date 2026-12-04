@@ -1441,7 +1441,7 @@ public static partial class Game
                     || HardcoreProgressBlocked(player) || !GameEvents.AllowsLoot(player)) return null;
                 var here = player.Walk.Position(AreaTime(player));
                 double radius = SystemSettings.Default.GoldAutoLootRadius;
-                List<(uint Id, WorldItemObject Gold, WorldObject Target, (object? By, bool Shared) Origin)>? taken = null;
+                List<(uint Id, WorldItemObject Gold, WorldObject Target, (object? By, bool Shared) Origin, GroundAllocation? Held)>? taken = null;
                 long added = 0;
                 for (int i = 0; i < ready.Count; i++)
                 {
@@ -1450,8 +1450,9 @@ public static partial class Game
                     var origin = player.Instance.Ground.Origin(id);
                     if (!origin.Shared && !ReferenceEquals(origin.By, player)) continue;
                     if (player.Instance.Ground.AllocatedToOther(id, player)) continue;
+                    var held = player.Instance.Ground.AllocationOf(id);
                     if (player.Instance.Ground.Take(id, gold) is null) continue;
-                    (taken ??= new(ready.Count)).Add((id, gold, target, origin));
+                    (taken ??= new(ready.Count)).Add((id, gold, target, origin, held));
                     added += gold.Item.StackSize;
                 }
                 if (taken is null) return null;
@@ -1460,7 +1461,7 @@ public static partial class Game
                 catch
                 {
                     for (int i = 0; i < taken.Count; i++)
-                        player.Instance.Ground.Restore(taken[i].Id, taken[i].Gold, taken[i].Origin.By, taken[i].Origin.Shared);
+                        player.Instance.Ground.Restore(taken[i].Id, taken[i].Gold, taken[i].Origin.By, taken[i].Origin.Shared, taken[i].Held);
                     throw;
                 }
                 int popupAmount = (int)Math.Min(added, int.MaxValue);
@@ -1571,8 +1572,10 @@ public static partial class Game
         if (IsTrackedGroundDrop(player, id)) return;
         var origin = player.Instance.Ground.Origin(id);
         if (!origin.Shared && !ReferenceEquals(origin.By, player)) return;
+        var held = player.Instance.Ground.AllocationOf(id); // a re-drop keeps the owner and the time left
         if (player.Instance.Ground.Take(id, ground) is null) return;
         uint redroppedId = player.Instance.Ground.Add(ground, origin.By, shared: origin.Shared, justDropped: true);
+        player.Instance.Ground.Allocate(redroppedId, held);
         await SendWorldRemoval(player, id, $"0x02bd remove world item 0x{id:x} (inventory full re-drop)");
         await SendGroundItem(player, redroppedId, ground,
             $"0x02bb re-drop world item 0x{redroppedId:x} at ({ground.GridX}, {ground.GridY}) (inventory full)", justDropped: true);
@@ -1604,9 +1607,10 @@ public static partial class Game
         if (!IsGold(ground) && ShapeOf(ground.Item) is not { MaxStack: > 1 }) return null;
         if (IsGold(ground))
         {
+            var heldGold = player.Instance.Ground.AllocationOf(id);
             if (player.Instance.Ground.Take(id, ground) is null) return null;
             uint total = KeepOnGroundIfNotSaved(player, ground,
-                () => PersonalStashOf(player).AddGold(ground.Item.StackSize), id, origin);
+                () => PersonalStashOf(player).AddGold(ground.Item.StackSize), id, origin, heldGold);
             return new(InstanceEntities.Gold(total), $"0x02aa gold: {total} (+{ground.Item.StackSize})");
         }
         var items = ItemsOf(player);
@@ -1620,7 +1624,7 @@ public static partial class Game
         var held = player.Instance.Ground.AllocationOf(id);
         if (player.Instance.Ground.Take(id, ground) is null) return null;
         var stacked = KeepOnGroundIfNotSaved(player, ground,
-            () => items.StackAcross(rows, ground.Item, ShapeOf), id, origin);
+            () => items.StackAcross(rows, ground.Item, ShapeOf), id, origin, held);
         WorldItemObject? rest = null;
         uint restId = 0;
         int left = stacked.Values.First().Left;
@@ -1642,12 +1646,12 @@ public static partial class Game
         => KeepOnGroundIfNotSaved(player, ground, pickUp, originalId, (null, true));
 
     static T KeepOnGroundIfNotSaved<T>(Player player, WorldItemObject ground, Func<T> pickUp, uint? originalId,
-        (object? By, bool Shared) origin)
+        (object? By, bool Shared) origin, GroundAllocation? held = null)
     {
         try { return pickUp(); }
         catch
         {
-            if (originalId is uint id) player.Instance.Ground.Restore(id, ground, origin.By, origin.Shared);
+            if (originalId is uint id) player.Instance.Ground.Restore(id, ground, origin.By, origin.Shared, held);
             else player.Instance.Ground.Add(ground, player);
             throw;
         }

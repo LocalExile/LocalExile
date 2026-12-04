@@ -20,6 +20,11 @@ public sealed class InstancePresence
             ? []
             : [.. _players.Values.Where(p => p.Id != id && InGame(p))];
     public Player? Player(uint id) => _players.TryGetValue(id, out var p) && InGame(p) ? p : null;
+    /// <summary>The players in game here now, one by one (no array built; for per-drop loops).</summary>
+    public IEnumerable<Player> InGamePlayers()
+    {
+        foreach (var (_, p) in _players) if (InGame(p)) yield return p;
+    }
     static bool InGame(Player p) => !p.Closed && !p.LeavingArea && p.Connection.PlayerSent;
 }
 
@@ -220,6 +225,7 @@ public sealed partial class InstanceState : IHasComponents
     public void RemovePlayer(uint id) => Presence.RemovePlayer(id);
     public Player[] PlayersExcept(uint id) => Presence.PlayersExcept(id);
     public Player? Player(uint id) => Presence.Player(id);
+    public IEnumerable<Player> InGamePlayers() => Presence.InGamePlayers();
 }
 
 public sealed partial class Player

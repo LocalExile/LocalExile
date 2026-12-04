@@ -491,10 +491,15 @@ public sealed partial class InstanceState
 }
 
 /// <summary>A ground item held for one player for a while (party loot allocation): nobody else can pick it up until
-/// <see cref="ExpiresAt"/> (<see cref="Environment.TickCount64"/> milliseconds) or until the owner leaves the instance.</summary>
-public sealed record GroundAllocation(Player Owner, long ExpiresAt)
+/// <see cref="ExpiresAt"/> (<see cref="Environment.TickCount64"/> milliseconds) or until a module's rule releases it. <see cref="Group"/>
+/// is an opaque id the module that allocated it can compare later (0: none). A released item keeps a record with
+/// <see cref="ExpiresAt"/> 0, so late joiners are still sent a create that carries no owner.</summary>
+public sealed record GroundAllocation(Player Owner, long ExpiresAt, uint Group = 0)
 {
-    public static GroundAllocation For(Player owner, long durationMs) => new(owner, Environment.TickCount64 + Math.Max(0, durationMs));
+    public static GroundAllocation For(Player owner, long durationMs, uint group = 0) =>
+        new(owner, Environment.TickCount64 + Math.Max(0, durationMs), group);
+
+    public bool Released => ExpiresAt == 0;
 
     /// <summary>Milliseconds left at <paramref name="now"/> (0 when over).</summary>
     public long Remaining(long now) => Math.Max(0, ExpiresAt - now);
@@ -528,7 +533,7 @@ public sealed class InstanceGround
 
     public void Restore(uint id, WorldItemObject item) => Restore(id, item, null, true);
 
-    public void Restore(uint id, WorldItemObject item, object? by, bool shared)
+    public void Restore(uint id, WorldItemObject item, object? by, bool shared, GroundAllocation? allocation = null)
     {
         lock (_items)
         {
@@ -536,6 +541,7 @@ public sealed class InstanceGround
             _cells.Set(new(id), (item.GridX, item.GridY));
             if (by is not null) _by[id] = by;
             if (!shared) _private.Add(id);
+            if (allocation is not null) _allocations[id] = allocation;
             births.Remove(id);
         }
     }
@@ -570,9 +576,9 @@ public sealed class InstanceGround
         }
     }
 
-    /// <summary>Frees the items whose allocation is over (time up, or the owner left the instance, or is gone) and returns
-    /// them; each is returned once.</summary>
-    public List<uint>? ReleaseEnded(long now)
+    /// <summary>Frees the items whose allocation is over (time up, or <paramref name="shouldRelease"/> says the module's rule
+    /// no longer holds) and returns them; each is returned once.</summary>
+    public List<uint>? ReleaseEnded(long now, Func<GroundAllocation, bool> shouldRelease)
     {
         if (_allocations.Count == 0) return null; // every frame of every player gets here: no lock for the common case
         lock (_items)
@@ -581,11 +587,10 @@ public sealed class InstanceGround
             List<uint>? ended = null;
             foreach (var (id, held) in _allocations)
             {
-                var owner = held.Owner;
-                if (held.ExpiresAt > now && !owner.Closed && !owner.LeavingArea && ReferenceEquals(owner.Instance.Ground, this)) continue;
+                if (held.Released || (held.ExpiresAt > now && !shouldRelease(held))) continue;
                 (ended ??= []).Add(id);
             }
-            if (ended is not null) foreach (uint id in ended) _allocations.Remove(id);
+            if (ended is not null) foreach (uint id in ended) _allocations[id] = _allocations[id] with { ExpiresAt = 0 };
             return ended;
         }
     }
@@ -598,7 +603,7 @@ public sealed class InstanceGround
         if (justDropped && !item.PlayerDropped && by is Player player)
         {
             item.Prepare(contents => preparedItems.GetValue(contents, original => GameEvents.PrepareGroundItem(player, original)));
-            allocation = GameEvents.AllocateGroundItem(player, item);
+            if (shared) allocation = GameEvents.AllocateGroundItem(player, item); // an owner-only drop is never held for another
         }
         lock (_items)
         {
